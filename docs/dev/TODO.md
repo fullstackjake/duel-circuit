@@ -549,9 +549,10 @@ Known gaps from the spec's "As built" section:
 - [ ] **Windows is untested.**
 - [ ] **Measure frame times** (page turn, Every copy at 20,000 copies); only `Build`'s time is measured.
 
-Follow-up tickets: T1 Front page showcase, T2 milestones and cosmetic covers, T3 themed spreads, T4 "The Road" page and
-the album-only gift card, T5 slab case page, T6 page-turn sound, T7 editor link and keyword search; also extract a
-shared Find in packs panel (the Album has its own copy).
+Next round, designed 2026-11-29 (docs/dev/ALBUM-NEXT-SPEC-2026-11-29.md, owner decisions recorded): JAK-40 front page,
+Champion's shelf and slab case (all free); JAK-41 stamps and covers with JAK-42 Gus's keepsake and the keepsake flag;
+JAK-44 themed spreads; JAK-43 polish (page-turn sound, foil sweep, view memory, `#` tags, editor link, shared Find in
+packs); JAK-45 the Road page (after JAK-26). Build order is in the spec.
 
 ## Keep copies (built 2026-11-29; docs/dev/KEEP-COPIES-SPEC-2026-11-28.md)
 
