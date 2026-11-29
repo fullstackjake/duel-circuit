@@ -191,6 +191,15 @@ Ban list menu, Save as / Rename, Find in packs (Linear JAK-35, JAK-37). Not veri
 - [ ] The Recipe Book -> editor -> buy -> shop route through the real UI (the check used `Open(visit:false)`).
 - [ ] A 1920x1080 shop-opening tag clip that predates this change.
 
+## Card Trader in Find in packs (built 2026-11-29; docs/dev/EDITOR-TOKENS-SPEC-2026-11-29.md; Linear JAK-48)
+
+The deck editor's and the Album's Find in packs show a Card Trader row (key T), and the Album's buy no longer shows the
+duel board behind its question. Not verified:
+
+- [ ] Real mouse and controller outside the checks (the pad's Up to the row, A on it, the Trader's question).
+- [ ] Windows.
+- [ ] Audio: the `token` sound on a trade was only logged, never heard.
+
 ## Card looks (from the 2026-11-07 build; docs/dev/CARD-LOOKS-PLAN-2026-11-07.md)
 
 - [ ] **Frame time not measured.** The app has no fps or frame-time log. Measure the deck editor and a full board on

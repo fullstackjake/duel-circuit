@@ -833,7 +833,7 @@ namespace YgoCampaign.Game
                         button.shown && findOpened && at >= 0 && offers[at].State == OfferState.OnSale && expected.Count > 0 && row.Contains(findSet.Info.Name)
                         && expected.All(e => row.Contains($"{Rarities.Name(e.Rarity)} · {e.Text}")) && row.Contains($"{findSet.Price:N0} DP"));
                     Report($"its own line says how many you own (\"{_editor.DebugFindPacksText.Split('\n').FirstOrDefault(l => l.StartsWith("You "))}\")",
-                        _editor.DebugFindPacksText.Contains(profile.Collection.Count(findCode) == 0 ? "You don't own it yet." : $"You own {profile.Collection.Count(findCode)}."));
+                        _editor.DebugFindPacksText.Contains(profile.Collection.Count(findCode) == 0 ? "You don't own it yet." : TraderScreen.OwnLine(profile.Collection.Count(findCode)) + "."));
                     yield return Shot("11-find-packs");
                     // Fix round: the question cancelled once charges nothing and opens nothing; the panel stays.
                     {
@@ -883,7 +883,7 @@ namespace YgoCampaign.Game
                     Report($"Esc is Done: back to the editor (over {_shop.DebugOverEditor}, shop open {_shop.IsOpen}, buying {_editor.DebugBuying}) with the panel still open ({_editor.DebugFindPacksOpen}), its cursor on the row ({_editor.DebugFindCursor} of {at}), the copies counted ({ownBefore} -> {ownAfter}): \"{message}\"",
                         !_shop.DebugOverEditor && !_shop.IsOpen && !_editor.DebugBuying && _editor.DebugFindPacksOpen && _editor.DebugFindCursor == at && ownMid == ownAfter
                         && (ownAfter > ownBefore ? message == $"You pulled {findInfo.Name}! You own {ownAfter} now." : message == $"No {findInfo.Name} this time. You own {ownAfter}.")
-                        && _editor.DebugFindPacksText.Contains(ownAfter == 0 ? "You don't own it yet." : $"You own {ownAfter}."));
+                        && _editor.DebugFindPacksText.Contains(ownAfter == 0 ? "You don't own it yet." : TraderScreen.OwnLine(ownAfter) + "."));
                     // Bought until it comes (at most 30 packs): then the editor under the panel shows it owned (its detail, the
                     // panel's own line and message), refreshed by Done.
                     {
@@ -900,7 +900,7 @@ namespace YgoCampaign.Game
                         var detailAfter = _editor.DebugDetailText;
                         Report($"bought until {findInfo.Name} came ({ownBefore} -> {pulled} copies): the editor's detail shows it owned (\"{detailStart.Split('\n').FirstOrDefault(l => l.Contains("owned") || l.Contains("own"))}\" -> \"{detailAfter.Split('\n').FirstOrDefault(l => l.Contains("own"))}\"), the panel too (\"{_editor.DebugFindPacksMessage}\")",
                             ownBefore == 0 && pulled > 0 && detailStart.Contains("Not owned.") && !detailAfter.Contains("Not owned.")
-                            && _editor.DebugFindPacksMessage == $"You pulled {findInfo.Name}! You own {pulled} now." && _editor.DebugFindPacksText.Contains($"You own {pulled}."));
+                            && _editor.DebugFindPacksMessage == $"You pulled {findInfo.Name}! You own {pulled} now." && _editor.DebugFindPacksText.Contains(TraderScreen.OwnLine(pulled) + "."));
                     }
                     var saved = Profile.Load(_campaign.SavePath);
                     Report($"the save has the pack ({saved?.PacksOpened} packs, {saved?.Dp} DP)", saved != null && saved.PacksOpened == profile.PacksOpened && saved.Dp == profile.Dp);

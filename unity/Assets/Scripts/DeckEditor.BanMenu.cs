@@ -329,6 +329,8 @@ namespace YgoCampaign.Game
             public bool Up, Down, PageUp, PageDown, Home, End, Enter, Esc, L, P, F2;
             /// <summary>The copy picker's keys (DeckEditor.Copies): Left/Right fewer/more, Backspace/Delete none, C the tab or the picker.</summary>
             public bool Left, Right, Back, C;
+            /// <summary>Find in packs: T trades a Card Token for the card (DeckEditor.FindTrader).</summary>
+            public bool T;
         }
 
         private static NavKeys ReadNav()
@@ -344,6 +346,7 @@ namespace YgoCampaign.Game
                 F2 = Down(UnityEngine.InputSystem.Key.F2),
                 Left = Down(UnityEngine.InputSystem.Key.LeftArrow), Right = Down(UnityEngine.InputSystem.Key.RightArrow),
                 Back = Down(UnityEngine.InputSystem.Key.Backspace) || Down(UnityEngine.InputSystem.Key.Delete), C = Down(UnityEngine.InputSystem.Key.C),
+                T = Down(UnityEngine.InputSystem.Key.T),
             };
 #else
             return new NavKeys
@@ -356,6 +359,7 @@ namespace YgoCampaign.Game
                 F2 = Input.GetKeyDown(KeyCode.F2),
                 Left = Input.GetKeyDown(KeyCode.LeftArrow), Right = Input.GetKeyDown(KeyCode.RightArrow),
                 Back = Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.Delete), C = Input.GetKeyDown(KeyCode.C),
+                T = Input.GetKeyDown(KeyCode.T),
             };
 #endif
         }

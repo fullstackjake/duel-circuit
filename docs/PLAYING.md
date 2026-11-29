@@ -238,11 +238,12 @@ further down work in more places.
 | **Ctrl+Shift+S** | Save as... (a new name) | Works |
 | **F2** | Rename... | Works |
 | **P** | Find in packs for the selected card (campaign only) | Types a P |
+| **T** | In the Find in packs panel: trade Card Tokens for the card (see below) | Types a T |
 | **C** | Open the **Your copies** tab for the selected card (campaign, your own collection); in the bigger card view it switches between **Card text** and **Your copies** | Types a C |
 | **Esc** | Close the top thing, then leave (see below) | Only leaves the box |
 
 - **Esc** closes one thing at a time, in this order (the ban list menu, the name box and the Find in packs panel close
-  first, when open): the "Save changes?" question, the bar that asks how to save, the
+  first, when open; the Card Trader's question closes before the panel): the "Save changes?" question, the bar that asks how to save, the
   bigger card view, the deck list, the test hand, the More filters. With none of them open, it goes Back.
 - Undo and Redo do nothing while the bigger card view, the deck list, the bar that asks how to save, or the test hand
   covers the deck. Save and search do nothing under the bigger card view, the deck list and that bar.
@@ -328,6 +329,24 @@ card comes from, owned or not. The panel lists the packs on sale that hold it, e
 pulling it, its price and a **Buy** button. Packs that arrive later come below, greyed out. **Buy** asks you to confirm,
 then opens the pack over the editor as the shop does; **Done** brings you back with your collection updated. It isn't
 offered in free play or on a borrowed (loaner) collection.
+
+**Card Trader row.** While you have at least one Card Token, a **Card Trader** row sits above the packs. It trades your
+tokens for one copy of the card, with the same rules as the [Card Trader](CAMPAIGN.md#the-card-trader):
+
+- You get the card's least rare printing. The game picks the printing, and you can't choose it. The copy's condition is
+  rolled like any copy from the shop.
+- The button reads "Trade 2 Card Tokens for it", with "You have 5." beside it. When the Trader won't trade, the button is
+  greyed and says why, in the Trader's words ("Can't trade: it costs 3 Card Tokens and you have 1", "Can't trade: enough
+  for a deck", "Can't trade: first printed in 2008; the shop's era is up to 2004").
+- It stops at 3 copies, and copies at the Grading Desk count. Under Historic Rules it takes only cards from the shop's
+  era. When you edit a Library cup's deck, the cup's cards are the pool, as at the Library's Card Trader.
+- It costs tokens only. No DP move. With no tokens, the row isn't there.
+- Click the button, press **T**, or press **Enter** on the row. A question asks "Trade 2 Card Tokens for Dark Magician?":
+  **Enter** trades, **Esc** or **Cancel** cancels. After a trade the panel updates in place, and you can put the new
+  copy in your deck at once.
+- On the keyboard or a controller, press **Up** from the first pack to reach the row; **A** presses it.
+- The panel's "You own" line counts desk copies too: "You own 3 (1 at the Grading Desk): enough for a deck, so the
+  Trader won't trade more."
 
 ### Ban lists
 
@@ -548,7 +567,7 @@ opens the panel. Placing is free. Press **C** for your covers. Hover the spine t
 | **G** | Pages or grid |
 | **X** | Missing / owned / all in an open set's checklist |
 | **W** | Add or remove the selected card on your wishlist |
-| **P** | Find in packs for the selected card |
+| **P** | Find in packs for the selected card. Inside the panel, **T** trades Card Tokens for the card (the Card Trader row, as in the deck editor) |
 | **L** | Related cards for the selected card |
 | **A** | Put the selected copy on your front page: pick a pocket, press Enter (Cards, Front, the panel) |
 | **D** | Put the selected slab on a stand: pick a stand, press Enter. A Raw card is refused. |

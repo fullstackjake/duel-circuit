@@ -61,6 +61,8 @@ namespace YgoCampaign.Game
             }
             // A pack bought from Find in packs: the shop's confirm and opening have the keys (Esc and B are theirs).
             if (BuyingLately) { Take(); return; }
+            // The Card Trader's question over Find in packs (DeckEditor.FindTrader): Enter trades, Esc cancels, nothing else.
+            if (_tradeConfirm.Update()) { Take(); return; }
             // The name dialog takes Enter (its primary button) and Esc (Cancel), typing or not; nothing under it sees a key.
             if (_nameDialog != null) { Take(); NameDialogKeys(esc, enter); return; }
             if (_dragging) return;
@@ -68,7 +70,7 @@ namespace YgoCampaign.Game
             // The menus and the Find in packs panel take every key while open (their own arrows, Enter and Esc).
             if (_banMenu != null) { Take(); BanMenuKeys(nav); return; }
             if (_nameMenu != null) { Take(); NameMenuKeys(nav); return; }
-            if (_findPanel != null) { Take(); FindPanelKeys(nav); return; }
+            if (_findPanel != null) { Take(); FindPanelKeys(FindNav(nav)); return; }
             bool command = CommandHeld();
             // Overlays over the deck: the reading view, the deck list and Save's bar take Ctrl+S and Ctrl+F too (Save would re-ask
             // and wipe a typed name; the search box is out of sight); Undo / Redo also wait while the test hand covers the deck.

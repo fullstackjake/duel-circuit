@@ -137,6 +137,8 @@ namespace YgoCampaign.Game
             if (Pad) ControllerSupport.Legend = PadLegendCached();
 #endif
             _hints.gameObject.SetActive(!Pad);
+            // The Card Trader's question over Find in packs (AlbumScreen.FindPacks): Enter trades, Esc cancels, nothing else.
+            if (_tradeConfirm.Update()) return;
             var arrows = _keys.Read(_root, _probe);
             bool front = ArrowNav.InFront(_root, _probe);
             bool wasFront = _wasFront;
@@ -224,7 +226,7 @@ namespace YgoCampaign.Game
             if (_confirm != null) { ConfirmKeys(arrows, k); return; }
             if (DrawerOpen) { DrawerKeys(arrows, k); return; }
             if (_plateMenu != null) { PlateKeys(arrows, k); return; }
-            if (FindOpen) { FindKeys(move.y < 0, move.y > 0, k.PageUp, k.PageDown, arrows.Enter, k.Esc || k.P); return; }
+            if (FindOpen) { FindKeys(move.y < 0, move.y > 0, k.PageUp, k.PageDown, arrows.Enter, k.Esc || k.P, k.T); return; }
             if (_sortMenu != null)
             {
                 if (k.Esc) { CloseMenus(); BuildToolbar(); return; }

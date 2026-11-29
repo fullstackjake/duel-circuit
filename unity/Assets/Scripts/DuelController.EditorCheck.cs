@@ -1014,12 +1014,395 @@ namespace YgoCampaign.Game
                 _campaign.DeckTitle(campaignRenamed) == campaignRenamed && titleLine.Contains(campaignRenamed) && profile.PartnerDecks.GetValueOrDefault("bundle-check") == campaignRenamed
                 && profile.LibraryDecks.GetValueOrDefault("bundle-check")?.Contains(campaignRenamed) == true);
 
+            // ==== EDITOR-TOKENS (docs/dev/EDITOR-TOKENS-SPEC-2026-11-29.md section 3) ========================================
+            yield return EditorTokensRows(folder, Report, Shot, Press, Frames, PadPress, mouse);
+
             InputSystem.RemoveDevice(mouse);
             InputSystem.RemoveDevice(keys);
             InputSystem.RemoveDevice(pad);
             Debug.Log($"editor check: done, {bad} failed");
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();
+        }
+
+        /// <summary>The duel board's own canvas (BoardView builds it as "Canvas" on this object).</summary>
+        private Canvas? BoardCanvas => transform.Find("Canvas")?.GetComponent<Canvas>();
+
+        /// <summary>
+        /// For checks: whether the duel board can show this frame. "hidden" (its canvas off), "covered (order N)" (a screen
+        /// with an opaque fill over the whole window draws above it: CoveredBelow, the text rule's test), or "SHOWS ...".
+        /// </summary>
+        private string BoardSeen()
+        {
+            var board = BoardCanvas;
+            if (board == null || !board.isActiveAndEnabled) return "hidden";
+            int covered = CoveredBelow(new Rect(0, 0, Screen.width, Screen.height), new Vector3[4]);
+            return covered > board.sortingOrder ? $"covered (order {covered})" : $"SHOWS (the highest full cover is {(covered == int.MinValue ? "none" : covered.ToString())})";
+        }
+
+        /// <summary>
+        /// The deck editor's Card Trader row and the duel board behind its buy path (docs/dev/EDITOR-TOKENS-SPEC-2026-11-29.md
+        /// section 3, rows a-f), at the end of -editorcheck.
+        /// </summary>
+        private IEnumerator EditorTokensRows(string folder, Action<string, bool> Report, Func<string, IEnumerator> Shot, Func<Key[], IEnumerator> Press,
+            Func<int, IEnumerator> Frames, Func<GamepadButton, IEnumerator> PadPress, Mouse mouse)
+        {
+            string Plain(string s) => Regex.Replace(s ?? "", "<.*?>", "");
+            var profile = _campaign.Profile!;
+            if (_editor.IsOpen) _editor.Close();
+            DebugAtLeastDp(profile, 50_000);
+            _campaign.Save();
+            // A card you don't own in the pack on sale most likely to give it (as -shopcheck's Find in packs rows pick one).
+            PackSet? findSet = null;
+            uint findCode = 0;
+            double best = 0;
+            foreach (var set in _campaign.Shelves()?.OnSale ?? new List<PackSet>())
+            {
+                if (set.Info.Name.Length > 40) continue;
+                foreach (var code in set.Pool.Values.SelectMany(c => c).Distinct())
+                {
+                    if (profile.Collection.Count(code) > 0 || _cardPack!.Get(code) == null) continue;
+                    double perPack = PackOdds.ForCard(set, code).Sum(o => o.PerPack);
+                    if (perPack > best) { best = perPack; findSet = set; findCode = code; }
+                }
+            }
+            var findInfo = findCode != 0 ? _cardPack!.Get(findCode) : null;
+            if (findSet == null || findInfo == null) { Report("(tokens) a booster on sale with a card you don't own", false); yield break; }
+            Debug.Log($"editor check: (tokens: {findInfo.Name} from {findSet.Info.Name}, {best:0.00} a pack; window {Screen.width}x{Screen.height})");
+
+            // ---- (a) the duel board never shows behind the editor's buy path ---------------------------------------------
+            // Every frame of the walk is sampled (a frame or two of the board would be missed by the screenshots alone), and
+            // each step has its screenshot and its state logged.
+            string step = "start";
+            var seen = new List<string>();
+            bool watching = true;
+            IEnumerator Watch()
+            {
+                while (watching)
+                {
+                    yield return new WaitForEndOfFrame();
+                    var state = BoardSeen();
+                    if (state.StartsWith("SHOWS") && (seen.Count == 0 || !seen[seen.Count - 1].StartsWith(step + ":"))) seen.Add($"{step}: {state}");
+                }
+            }
+            var watcher = StartCoroutine(Watch());
+            IEnumerator At(string name, string shot)
+            {
+                step = name;
+                yield return Frames(2);
+                Debug.Log($"editor check: (board at \"{name}\": {BoardSeen()})");
+                yield return Shot(shot);
+            }
+            foreach (bool reading in new[] { true, false })
+            {
+                string via = reading ? "reading" : "selected";
+                // From the campaign screen, as the player opens the editor (Edit deck), so the screens behind are the real ones.
+                _campaignScreen.Open();
+                yield return Frames(3);
+                _campaignScreen.DebugEditDeck();
+                yield return new WaitForSecondsRealtime(0.5f);
+                _editor.DebugShow(findInfo);
+                yield return Frames(2);
+                if (reading)
+                {
+                    _editor.DebugReading();
+                    yield return At("the reading view", "tokens-a-1-reading");
+                }
+                else yield return At("the selected card", "tokens-a-1-selected");
+                yield return Press(new[] { Key.P }); // Find in packs on the reading view's card, else the selected one
+                yield return At("Find in packs", $"tokens-a-2-find-{via}");
+                int at = _editor.DebugFindPacksOffers.FindIndex(o => o.Set == findSet);
+                _editor.DebugFindPacksBuy(Math.Max(0, at));
+                yield return At("the buy question", $"tokens-a-3-confirm-{via}");
+                yield return Press(new[] { Key.Enter });
+                yield return Frames(3);
+                yield return _shop.DebugRevealAll();
+                yield return new WaitForSecondsRealtime(1.0f);
+                yield return At("the opening", $"tokens-a-4-opening-{via}");
+                _shop.DebugAnother();
+                yield return Frames(3);
+                yield return At("Another", $"tokens-a-5-another-{via}");
+                yield return _shop.DebugRevealAll();
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Press(new[] { Key.Escape }); // Done
+                yield return At("Done", $"tokens-a-6-done-{via}");
+                yield return Press(new[] { Key.Escape }); // the panel
+                if (reading) yield return Press(new[] { Key.Escape }); // the reading view
+                yield return At("back in the editor", $"tokens-a-7-editor-{via}");
+                Report($"(a) from the {(reading ? "reading view" : "selected card")}, the buy path ran (the panel {at >= 0}, the editor still open {_editor.IsOpen}, the shop off the editor {!_shop.DebugOverEditor})",
+                    at >= 0 && _editor.IsOpen && !_shop.DebugOverEditor && !_shop.IsOpen);
+                _editor.Close();
+                yield return Frames(3);
+            }
+            // The same shop path from the Album's Find in packs (the Album, drawn above the shop, steps aside while the shop
+            // asks and opens): the owner's "purchase part" seen from a card, where the board showed behind the question.
+            {
+                step = "album";
+                _campaignScreen.Close(); // as the campaign header's Album button does
+                _album.Open(findSet);
+                yield return Frames(3);
+                int ghostAt = -1;
+                SetChecklist? sx = null;
+                foreach (var cand in (_album.DebugIndex?.Sets ?? new List<SetChecklist>()).Where(x => !x.Sealed && x.Owned < x.Total).Take(12))
+                {
+                    _album.DebugOpenChecklist(cand);
+                    yield return Frames(2);
+                    ghostAt = _album.DebugPockets.FindIndex(p => p.kind == "Ghost" && _album.DebugOffers(p.code).Any(o => o.onSale));
+                    if (ghostAt >= 0) { sx = cand; break; }
+                    _album.DebugCloseSet();
+                }
+                bool albumRan = false;
+                if (sx != null)
+                {
+                    _album.DebugSelectIndex(ghostAt);
+                    yield return Press(new[] { Key.P });
+                    yield return At("the Album's Find in packs", "tokens-a-8-album-find");
+                    bool asked = _album.DebugFindBuy();
+                    yield return At("the Album's buy question", "tokens-a-9-album-confirm");
+                    yield return Press(new[] { Key.Enter });
+                    yield return Frames(3);
+                    yield return _shop.DebugRevealAll();
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    yield return At("the Album's opening", "tokens-a-10-album-opening");
+                    yield return Press(new[] { Key.Escape });
+                    yield return At("back in the Album", "tokens-a-11-album-done");
+                    albumRan = asked && _album.IsOpen && !_shop.DebugOverEditor;
+                }
+                Report($"(a) from a card in the Album ({sx?.Set.Info.Name}), the same buy path ran (back in the Album {albumRan})", albumRan);
+                _album.Close();
+                yield return Frames(3);
+            }
+            watching = false;
+            yield return Frames(2);
+            StopCoroutine(watcher);
+            Report($"(a) the duel board shows at no frame of the buy path, from the editor's reading view, its selected card or the Album ({(seen.Count == 0 ? "never" : string.Join("; ", seen))})", seen.Count == 0);
+            if (_campaignScreen.IsOpen) _campaignScreen.Close();
+
+            // ---- (b)-(f): the Card Trader row in the editor's Find in packs -----------------------------------------------
+            var printings = CardFoil.Printings;
+            if (printings == null) { Report("(tokens) the printings are loaded", false); yield break; }
+            int shopYear = _campaign.ShopYear;
+            string? Blocked(uint code, string pool = "") => CardTrader.Blocked(code, profile, shopYear, printings, _cardPack!, pool);
+            int Cost(uint code) => CardTrader.Cost(code, printings, _cardPack!);
+            // Base cards of the main game, in a fixed order (the same picks every run).
+            var bases = _cardPack!.All.Where(c => c.Alias == 0 && c.Code < 100000000).OrderBy(c => c.Code).ToList();
+            profile.Tokens = 5;
+            // A: a card in a pack on sale that the Trader takes (Fighting Spirit if it does: its panel has pack rows under the
+            // Trader's row), B: another, dearer than a token, C: one you have 3 of.
+            var onSaleCodes = new[] { findCode }.Concat((_campaign.Shelves()?.OnSale ?? new List<PackSet>()).SelectMany(st => st.Pool.Values.SelectMany(c => c))).Distinct();
+            var cardA = onSaleCodes.Where(c => Blocked(c) == null && Cost(c) <= 2).Select(c => _cardPack!.Get(c)).FirstOrDefault(c => c != null && c.Alias == 0);
+            var cardB = bases.FirstOrDefault(c => c.Code != cardA?.Code && profile.Collection.Owned(c.Code) == 0 && Blocked(c.Code) == null && Cost(c.Code) >= 2);
+            var cardC = bases.FirstOrDefault(c => profile.Collection.Owned(c.Code) >= Collection.DeckCopies);
+            if (cardA == null || cardB == null || cardC == null) { Report($"(tokens) cards to trade for (A {cardA?.Name}, B {cardB?.Name}, C {cardC?.Name})", false); yield break; }
+            Debug.Log($"editor check: (tokens: A {cardA.Name} costs {Cost(cardA.Code)}, B {cardB.Name} costs {Cost(cardB.Code)}, C {cardC.Name} owned {profile.Collection.Owned(cardC.Code)}; shop year {shopYear}, era-limited {profile.EraLimited})");
+            IEnumerator OpenOn(CardInfo info)
+            {
+                _editor.DebugShow(info);
+                yield return Frames(2);
+                _editor.DebugOpenFindPacks();
+                yield return Frames(3);
+            }
+            string Tokens(int n) => $"{n} Card Token{(n == 1 ? "" : "s")}";
+            _campaignScreen.Open();
+            yield return Frames(3);
+            _campaignScreen.DebugEditDeck(); // the campaign's own opening (the circuit's list; no cup)
+            yield return new WaitForSecondsRealtime(0.5f);
+
+            // ---- (b) no Card Token: no row ---------------------------------------------------------------------------------
+            profile.Tokens = 0;
+            yield return OpenOn(cardA);
+            var none = _editor.DebugTraderRow;
+            bool hintNoT = !_editor.DebugFindPacksText.Contains("T trade");
+            yield return Shot("tokens-b-none");
+            Report($"(b) with 0 Card Tokens the panel has no Card Trader row (shown {none.shown}) and its hint no T ({hintNoT})", _editor.DebugFindPacksOpen && !none.shown && hintNoT);
+            yield return Press(new[] { Key.Escape });
+
+            // ---- (c) enough tokens: the row, the Trader's question, the trade ---------------------------------------------
+            profile.Tokens = 5;
+            int dpC = profile.Dp, spentC = profile.TokensSpent, costA = Cost(cardA.Code), ownA = profile.Collection.Owned(cardA.Code);
+            var idsBefore = new HashSet<int>(profile.Collection.CopiesOf(cardA.Code).Select(x => x.Id));
+            var detailBefore = _editor.DebugDetailText;
+            yield return OpenOn(cardA);
+            var rowA = _editor.DebugTraderRow;
+            Report($"(c) with 5 tokens the row is on: \"{rowA.label}\" beside \"{rowA.side}\"; the hint names T",
+                rowA.shown && rowA.on && rowA.label == $"Trade {Tokens(costA)} for it" && rowA.side.Contains("You have 5.") && rowA.side.Contains("CARD TRADER")
+                && _editor.DebugFindPacksText.Contains("T trade"));
+            yield return Shot("tokens-c-row");
+            // The controller: from the first pack row one d-pad Up is the Trader's row (the panel's own cursor: the pad's pointer
+            // doesn't jump, so nothing else, the dim around the panel included, is a stop), and A asks.
+            if (_editor.DebugFindPacksOffers.Count > 0)
+            {
+                // The pad's pointer on the first pack row (where a jump up used to land on the dim at the window's centre first).
+                if (_editor.DebugFindRowOnScreen(0) is Vector2 rowAt) _controller.DebugMoveTo(rowAt);
+                yield return Frames(3);
+                int padFrom = _editor.DebugFindCursor;
+                var pointerBefore = _controller.CursorPosition;
+                yield return PadPress(GamepadButton.DpadUp);
+                bool padOnRow = _editor.DebugFindOnTrader, stillOpen = _editor.DebugFindPacksOpen, highlight = ControllerSupport.HighlightMode;
+                var pointerAfter = _controller.CursorPosition;
+                yield return PadPress(GamepadButton.South);
+                yield return Frames(2);
+                var padAsked = _editor.DebugTradeQuestion;
+                Report($"(c) pad: from the first pack row (cursor {padFrom}) one d-pad Up is the Trader's row ({padOnRow}; the panel open {stillOpen}), the panel's own cursor (highlight {highlight}; the pointer stays put {pointerBefore} -> {pointerAfter}, no jump to the dim); A asks (\"{Plain(padAsked)}\")",
+                    padFrom == 0 && padOnRow && stillOpen && highlight && Vector2.Distance(pointerBefore, pointerAfter) < 1 && padAsked.Length > 0);
+                if (padAsked.Length > 0) yield return Press(new[] { Key.Escape });
+                yield return Frames(2);
+                yield return Press(new[] { Key.DownArrow }); // back on the first pack row for the keys' rows
+            }
+            else Report($"(c) pad: a pack row under the Trader's row ({_editor.DebugFindPacksOffers.Count} rows)", false);
+            // Enter on the row: Up from the first pack row, then Enter asks; (e) Esc trades nothing.
+            if (_editor.DebugFindPacksOffers.Count > 0)
+            {
+                yield return Press(new[] { Key.DownArrow });
+                yield return Press(new[] { Key.UpArrow });
+                for (int i = 0; i < 6 && !_editor.DebugFindOnTrader; i++) yield return Press(new[] { Key.UpArrow });
+            }
+            bool onRow = _editor.DebugFindOnTrader;
+            yield return Press(new[] { Key.Enter });
+            yield return Frames(2);
+            var enterAsked = _editor.DebugTradeQuestion;
+            yield return Shot("tokens-e-question");
+            yield return Press(new[] { Key.Escape });
+            yield return Frames(3);
+            Report($"(e) Enter on the row (cursor on it {onRow}) asks \"{Plain(enterAsked)}\"; Esc trades nothing (tokens {profile.Tokens}, owned {profile.Collection.Owned(cardA.Code)}, DP {dpC} -> {profile.Dp}); the panel stays ({_editor.DebugFindPacksOpen})",
+                onRow && Plain(enterAsked) == $"Trade {(costA == 1 ? "a Card Token" : $"{costA} Card Tokens")} for {cardA.Name}?" && profile.Tokens == 5
+                && profile.Collection.Owned(cardA.Code) == ownA && profile.Dp == dpC && _editor.DebugFindPacksOpen && _editor.DebugTradeQuestion.Length == 0);
+            // The button's click asks too; Cancel there trades nothing either.
+            _editor.DebugTraderClick();
+            yield return Frames(2);
+            bool clickAsked = _editor.DebugTradeQuestion.Length > 0;
+            yield return Press(new[] { Key.Escape });
+            yield return Frames(2);
+            Report($"(e) the trade button asks the same ({clickAsked}); cancelled, nothing traded (tokens {profile.Tokens}, owned {profile.Collection.Owned(cardA.Code)})",
+                clickAsked && profile.Tokens == 5 && profile.Collection.Owned(cardA.Code) == ownA);
+            // T asks, Enter trades.
+            yield return Press(new[] { Key.T });
+            yield return Frames(2);
+            var tAsked = _editor.DebugTradeQuestion;
+            yield return Press(new[] { Key.Enter });
+            yield return Frames(4);
+            var copies = profile.Collection.CopiesOf(cardA.Code).Where(x => !idsBefore.Contains(x.Id)).ToList();
+            var commonest = printings.Commonest(cardA.Code, cardA.Alias);
+            var rowAfter = _editor.DebugTraderRow;
+            var detailAfter = _editor.DebugDetailText;
+            var status = Plain(_editor.DebugDeck.status);
+            Report($"(c) T asks (\"{Plain(tAsked)}\") and Enter trades: tokens 5 -> {profile.Tokens} (cost {costA}; spent {spentC} -> {profile.TokensSpent}), one copy more ({ownA} -> {profile.Collection.Owned(cardA.Code)}; new {copies.Count}) at {(copies.Count > 0 ? copies[0].Rarity.ToString() : "-")} (commonest {commonest}), from the shop, paid {(copies.Count > 0 ? copies[0].Paid : -1)}; DP unchanged ({dpC} -> {profile.Dp})",
+                Plain(tAsked).StartsWith("Trade ") && profile.Tokens == 5 - costA && profile.TokensSpent == spentC + costA && copies.Count == 1 && profile.Collection.Owned(cardA.Code) == ownA + 1 && copies[0].Rarity == commonest
+                && copies[0].Source == CopySource.Shop && copies[0].Paid == 0 && profile.Dp == dpC);
+            Report($"(c) the panel rebuilt in place: its own line (\"{_editor.DebugFindPacksText.Split('\n').FirstOrDefault(l => l.StartsWith("You "))}\"), the row \"{rowAfter.side}\", the cursor still on the row ({_editor.DebugFindOnTrader}), the message \"{_editor.DebugFindPacksMessage}\"",
+                _editor.DebugFindPacksOpen && _editor.DebugFindPacksText.Contains(TraderScreen.OwnLine(ownA + 1) + ".") && rowAfter.shown && rowAfter.side.Contains($"You have {5 - costA}.")
+                && _editor.DebugFindOnTrader && _editor.DebugFindPacksMessage.StartsWith($"Traded {(costA == 1 ? "a Card Token" : $"{costA} Card Tokens")} for {cardA.Name}."));
+            Report($"(c) the editor refreshed: the card's detail (\"{detailBefore.Replace("\n", " / ")}\" -> \"{detailAfter.Replace("\n", " / ")}\") and the status line (\"{status}\"); the save holds the copy",
+                detailAfter != detailBefore && !detailAfter.Contains("Not owned") && status.StartsWith("Traded ") && status.Contains($"You now own {ownA + 1}"));
+            yield return Shot("tokens-c-traded");
+            yield return Press(new[] { Key.Escape });
+            {
+                _campaign.DebugReload();
+                profile = _campaign.Profile!;
+                Report($"(c) after a reload the copy and the tokens stay (owned {profile.Collection.Owned(cardA.Code)}, tokens {profile.Tokens})",
+                    profile.Collection.Owned(cardA.Code) == ownA + 1 && profile.Tokens == 5 - costA);
+                _editor.Close();
+                yield return Frames(2);
+                _campaignScreen.Open();
+                yield return Frames(2);
+                _campaignScreen.DebugEditDeck();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            // ---- (d) disabled: too few tokens, and at 3 copies, in the Trader's words --------------------------------------
+            profile.Tokens = 1;
+            int costB = Cost(cardB.Code);
+            yield return OpenOn(cardB);
+            var rowB = _editor.DebugTraderRow;
+            yield return Shot("tokens-d-too-few");
+            yield return Press(new[] { Key.T });
+            yield return Frames(2);
+            bool askedB = _editor.DebugTradeQuestion.Length > 0;
+            Report($"(d) 1 token for {cardB.Name} (costs {costB}): the row is off, \"{rowB.label}\"; T asks nothing ({askedB}) and says why (\"{_editor.DebugFindPacksMessage}\")",
+                rowB.shown && !rowB.on && rowB.label == $"Can't trade: it costs {costB} Card Tokens and you have 1" && !askedB
+                && _editor.DebugFindPacksMessage == $"Can't trade: it costs {costB} Card Tokens and you have 1." && profile.Tokens == 1);
+            yield return Press(new[] { Key.Escape });
+            profile.Tokens = 5;
+            yield return OpenOn(cardC);
+            var rowC = _editor.DebugTraderRow;
+            yield return Shot("tokens-d-enough");
+            Report($"(d) {cardC.Name} at {profile.Collection.Owned(cardC.Code)} copies: the row is off, \"{rowC.label}\" (\"{rowC.side}\")",
+                rowC.shown && !rowC.on && rowC.label == "Can't trade: enough for a deck" && rowC.side.Contains("You have 5."));
+            yield return Press(new[] { Key.Escape });
+            // ---- (g) a copy at the Grading Desk counts as the Trader counts it: the own line, the row and a trade agree ------
+            {
+                var deskCard = bases.FirstOrDefault(c => profile.Collection.Owned(c.Code) == 0 && Blocked(c.Code) == null && c.Code != cardB.Code && (c.Type & CardType.Monster) != 0);
+                if (deskCard == null) Report("(g) a card for the desk row", false);
+                else
+                {
+                    profile.Collection.Add(deskCard.Code, Rarity.Common, 2, CopySource.Shop, 0, "", "");
+                    profile.Collection.CopiesOf(deskCard.Code)[0].ReadyAt = profile.DuelsPlayed + 3; // 1 at the desk, 1 in hand
+                    yield return OpenOn(deskCard);
+                    var own2 = _editor.DebugFindPacksText.Split('\n').FirstOrDefault(l => l.StartsWith("You own")) ?? "";
+                    var row2 = _editor.DebugTraderRow;
+                    yield return Press(new[] { Key.T });
+                    yield return Frames(2);
+                    yield return Press(new[] { Key.Enter });
+                    yield return Frames(4);
+                    var own3 = _editor.DebugFindPacksText.Split('\n').FirstOrDefault(l => l.StartsWith("You own")) ?? "";
+                    var row3 = _editor.DebugTraderRow;
+                    var said3 = _editor.DebugFindPacksMessage;
+                    yield return Shot("tokens-g-desk");
+                    Report($"(g) 2 owned, 1 at the desk: \"{own2}\" (row on {row2.on}); traded: \"{said3}\", \"{own3}\", the row \"{row3.label}\"",
+                        own2 == "You own 2 (1 at the Grading Desk) of the 3 a deck can play." && row2.on
+                        && said3.Contains("You now own 3;") && own3 == "You own 3 (1 at the Grading Desk): enough for a deck, so the Trader won't trade more."
+                        && !row3.on && row3.label == "Can't trade: enough for a deck");
+                    yield return Press(new[] { Key.Escape });
+                }
+            }
+            _editor.Close();
+            yield return Frames(2);
+
+            // ---- (f) a Library cup's deck: the cup's pool, as at the Library's Trader --------------------------------------
+            {
+                int cupAt = -1;
+                CardInfo? outOfPool = null, inPool = null;
+                string pool = "";
+                for (int i = 0; i < _campaign.Library.Cups.Count && cupAt < 0; i++)
+                {
+                    var rules = _campaign.CupRules(i);
+                    if (rules.Pool.Length == 0) continue;
+                    var outCard = bases.FirstOrDefault(c => profile.Collection.Owned(c.Code) == 0 && Blocked(c.Code) == null && Blocked(c.Code, rules.Pool) is string w && w.StartsWith("first printed"));
+                    var inCard = bases.FirstOrDefault(c => profile.Collection.Owned(c.Code) == 0 && Blocked(c.Code, rules.Pool) == null && Cost(c.Code) <= 2);
+                    if (outCard == null || inCard == null) continue;
+                    cupAt = i; outOfPool = outCard; inPool = inCard; pool = rules.Pool;
+                }
+                if (cupAt < 0 || outOfPool == null || inPool == null) Report("(f) a cup with a card out of its pool the shop's Trader would take", false);
+                else
+                {
+                    // Opened as Edit deck does with the cup's panel shown (the campaign screen steps aside; OpenCampaignEditor).
+                    _editorFromCampaign = true;
+                    _campaignScreen.Close();
+                    _editor.Open(profile.Deck, EditorCollection(profile.Deck), _campaign.CupRules(cupAt));
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    yield return OpenOn(outOfPool);
+                    var rowOut = _editor.DebugTraderRow;
+                    var reason = TraderScreen.Reworded(Blocked(outOfPool.Code, pool)!);
+                    yield return Shot("tokens-f-cup");
+                    Report($"(f) editing under {_campaign.Library.Cups[cupAt].Name} (pool {pool}; the editor's {_editor.DebugTraderPool}): {outOfPool.Name} is off, \"{rowOut.label}\" (the shop's Trader would take it)",
+                        _editor.DebugTraderPool == pool && rowOut.shown && !rowOut.on && rowOut.label == $"Can't trade: {reason}" && reason.StartsWith("first printed"));
+                    yield return Press(new[] { Key.Escape });
+                    int tokensF = profile.Tokens, costIn = Cost(inPool.Code);
+                    yield return OpenOn(inPool);
+                    bool onIn = _editor.DebugTraderRow.on;
+                    yield return Press(new[] { Key.T });
+                    yield return Frames(2);
+                    yield return Press(new[] { Key.Enter });
+                    yield return Frames(4);
+                    Report($"(f) {inPool.Name}, out by the cup's month: on ({onIn}) and traded (tokens {tokensF} -> {profile.Tokens}, owned {profile.Collection.Owned(inPool.Code)})",
+                        onIn && profile.Tokens == tokensF - costIn && profile.Collection.Owned(inPool.Code) == 1);
+                    yield return Press(new[] { Key.Escape });
+                    _editor.Close();
+                    yield return Frames(2);
+                }
+            }
+            Report($"(tokens) no DP moved in the Card Trader rows ({dpC} -> {profile.Dp})", profile.Dp == dpC);
+            if (_campaignScreen.IsOpen) _campaignScreen.Close();
         }
     }
 }

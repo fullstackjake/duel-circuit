@@ -1490,8 +1490,12 @@ namespace YgoCampaign.Game
         /// list behind it; doesn't count a shop visit). "Another" buys one more the same way; Done (and Esc) closes it,
         /// saves, runs CheckSets, and calls done. Refuses with a status line when DP are short or the set is locked (then
         /// done runs at once: the editor's Find in packs panel says why before it asks).
+        /// <paramref name="screenBehind"/>: the screen that asks stays drawn under the shop's canvas (the deck editor, sort
+        /// 10), so the question shows over it and the shop's background fill goes. False for a screen that has to step aside
+        /// (the Album, drawn above the shop): the fill stays, or the question's see-through dim would show whatever is under
+        /// both canvases, the duel board (EDITOR-TOKENS-SPEC 1).
         /// </summary>
-        public void BuyAndOpenOver(PackSet set, Action done)
+        public void BuyAndOpenOver(PackSet set, Action done, bool screenBehind = true)
         {
             var profile = _state.Profile;
             if (profile == null || _over || _prizing) { done(); return; }
@@ -1513,7 +1517,7 @@ namespace YgoCampaign.Game
             if (!wasOpen) _root.gameObject.SetActive(true);
             foreach (Transform child in _root)
                 if (child != _opening && child.gameObject.activeSelf) { _overHidden.Add(child.gameObject); child.gameObject.SetActive(false); }
-            if (_root.GetComponent<Image>() is Image fill) fill.enabled = false;
+            if (screenBehind && _root.GetComponent<Image>() is Image fill) fill.enabled = false;
             _overWasOpen = wasOpen;
             _opening.gameObject.SetActive(false);
             _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {set.Price:N0} DP?", "Buy", () => Buy(set, 1));

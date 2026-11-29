@@ -316,7 +316,9 @@ namespace YgoCampaign.Game
             _album.Init(_campaign, _cardPack);
             _album.Archetypes = archetypes;
             _album.BuildIndex = () => _campaign.BuildAlbum(archetypes, _editor.DebugCardSearch);
-            _album.BuyPack = (set, done) => _shop.BuyAndOpenOver(set, done);
+            // The Album steps aside while the shop asks and opens the pack (it's drawn above the shop): the shop keeps its own
+            // background, so the duel board under both never shows behind the question (EDITOR-TOKENS-SPEC 1).
+            _album.BuyPack = (set, done) => _shop.BuyAndOpenOver(set, done, screenBehind: false);
             _campaignScreen.AlbumNew = () => _album.NewCards();
             _campaignScreen.AlbumStampWaiting = () => _campaign.StampsWaiting;
             _album.HasScene = id => _story.Scenes.Any(s => s.Id == id);
@@ -348,6 +350,21 @@ namespace YgoCampaign.Game
                 ? PackFinder.WithCard(shelves, catalog, _campaign.ShopYear, code) : new List<PackOffer>();
             _editor.BuyPackFromEditor = (set, done) => _shop.BuyAndOpenOver(set, done);
             _editor.DuelPoints = () => _campaign.Profile?.Dp ?? 0;
+            // The Card Trader in Find in packs (EDITOR-TOKENS-SPEC 2): the Trader's own rules (CardTrader, the shop's year, the
+            // pool the editor passes: a Library cup's under its format), tokens only; a trade saves and completes sets as the
+            // Trader screen's does.
+            _editor.CardTokens = () => _campaign.Profile?.Tokens ?? 0;
+            _editor.TokenCost = code => CardTrader.Cost(code, CardFoil.Printings, _cardPack!);
+            _editor.TokenBlocked = (code, pool) => _campaign.Profile is Profile p
+                ? CardTrader.Blocked(code, p, _campaign.ShopYear, CardFoil.Printings, _cardPack!, pool) : "no campaign";
+            _editor.TradeToken = (code, pool) =>
+            {
+                if (_campaign.Profile is not Profile p || !CardTrader.Trade(code, p, _campaign.ShopYear, CardFoil.Printings, _cardPack!, pool)) return null;
+                _campaign.Save();
+                var sets = _campaign.CheckSets(); // a set it completed: Gus frames a card (card unlocks), as at the Trader
+                _campaign.Save();
+                return sets;
+            };
             _editor.IsOwnCollection = c => ReferenceEquals(c, _campaign.Profile?.Collection);
             // A renamed deck: the deck you play, partners' picks, the wishlist's deck and cup winners follow its new name.
             _editor.PlaysDeck = name => _editor.OwnedCards != null && _campaign.Profile?.Deck == name;

@@ -190,7 +190,8 @@ In the campaign you build decks from **the cards you own**. Use **New deck** and
 Each change can be undone.
 
 **Where to get a card.** Select a card and click **Find in packs** (or press **P**) to see which packs on sale hold
-it, your odds in each, and buy one from there. See [PLAYING.md](PLAYING.md#find-in-packs). Renaming a deck in the
+it, your odds in each, and buy one from there. With a Card Token you can also trade it for the card, from the panel's
+Card Trader row (key **T**). See [PLAYING.md](PLAYING.md#find-in-packs). Renaming a deck in the
 editor updates your current deck, partners, wishlists, Library decks and a bracket in progress.
 
 ## Stuck? Scouting, advice and loaner decks
@@ -348,6 +349,10 @@ Open the **Card Trader** from the Card Shop. Card Tokens buy one copy of almost 
 - With an empty search, the trader shows the cards missing from your wishlist first.
 - **Buy a token:** 1,000 DP for the first, then 500 DP more each time.
 - The 3-copy limit still applies (copies at the Grading Desk count; the trader says how many are there). Under Historic Rules, tokens only buy cards that were out in the shop's current era.
+- You get the card's least rare printing. The game picks it, and its condition is rolled like any shop copy.
+- **Without leaving the editor or the Album.** The deck editor's and the Album's Find in packs panels show a Card Trader
+  row above the packs while you have a Card Token. It trades for one copy with these same rules and costs, and asks
+  first. See [PLAYING.md](PLAYING.md#find-in-packs).
 
 ## The Recipe Book
 
@@ -534,7 +539,8 @@ Select a pocket (Enter or a click) to open the **detail panel** on the right. It
 
 - a big card face, and every **version** and copy you own: rarity, printing, text, condition, slab, value,
   whether it's at the desk or picked for a deck;
-- **Find in packs**: the packs that hold the card, your odds, and a way to buy one. It works as the deck editor's does.
+- **Find in packs**: the packs that hold the card, your odds, and a way to buy one. It works as the deck editor's does,
+  Card Trader row included (any card; no cup's pool here). Buying a pack from it asks over the Album, not over the duel board.
   A pack that arrives later shows as "Also in a pack that arrives later." without a name;
 - **Wishlist**: adds or removes the card from your wishlist;
 - **Related cards**: cards in the same archetype, and cards that name it or that it names, whether you own them or not.

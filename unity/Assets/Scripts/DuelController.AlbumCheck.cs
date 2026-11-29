@@ -676,6 +676,8 @@ namespace YgoCampaign.Game
                 Report($"the purchase cleared the old status line (\"{album.DebugStatus}\")", !album.DebugStatus.Contains("Sealed till"));
                 album.DebugCloseFind();
                 album.DebugCloseSet();
+                // EDITOR-TOKENS: the Card Trader's row in the Album's Find in packs (the editor's rows b-e and g, mirrored).
+                yield return AlbumTraderRows(Report, Shot, Press, Frames);
                 dpBefore = profile.Dp;
                 spentBefore = profile.DpSpent.Values.Sum();
                 idsBefore = Ids();
@@ -842,6 +844,155 @@ namespace YgoCampaign.Game
         /// page of 4 wells, labels at the card floor (the house dropped at 720p); a vanished front copy and plated stand copy;
         /// reduced motion; frame times on the shelf and case spreads; no DP moved.
         /// </summary>
+        /// <summary>
+        /// The Card Trader's row in the Album's Find in packs (docs/dev/EDITOR-TOKENS-SPEC-2026-11-29.md; the owner's decision:
+        /// the same row as the deck editor's, no pool, exactly CardTrader.Trade): rows (b)-(e) of -editorcheck's, mirrored, and
+        /// (g), a copy at the Grading Desk counted as the Trader counts it. The album is open on its Cards tab.
+        /// </summary>
+        private IEnumerator AlbumTraderRows(Action<string, bool> Report, Func<string, IEnumerator> Shot, Func<Key[], IEnumerator> Press, Func<int, IEnumerator> Frames)
+        {
+            var album = _album;
+            var profile = _campaign.Profile!;
+            var c = profile.Collection;
+            var printings = CardFoil.Printings;
+            string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", "<.*?>", "");
+            if (printings == null || !album.IsOpen) { Report($"(trader) the album is open ({album.IsOpen}) with printings", false); yield break; }
+            int shopYear = _campaign.ShopYear;
+            int savedTokens = profile.Tokens;
+            profile.Tokens = 5;
+            string? Blocked(uint code) => CardTrader.Blocked(code, profile, shopYear, printings, _cardPack!);
+            int Cost(uint code) => CardTrader.Cost(code, printings, _cardPack!);
+            string OwnLine() => album.DebugFindText.Split('\n').FirstOrDefault(l => l.StartsWith("You ")) ?? "";
+            var bases = _cardPack!.All.Where(k => k.Alias == 0 && k.Code < 100000000).OrderBy(k => k.Code).ToList();
+            var onSale = (_campaign.Shelves()?.OnSale ?? new List<PackSet>()).SelectMany(st => st.Pool.Values.SelectMany(x => x)).Distinct();
+            var cardA = onSale.Where(k => c.Owned(k) == 0 && Blocked(k) == null && album.DebugOffers(k).Any(o => o.onSale)).Select(k => _cardPack.Get(k)).FirstOrDefault(k => k != null && k.Alias == 0);
+            var cardB = bases.FirstOrDefault(k => k.Code != cardA?.Code && c.Owned(k.Code) == 0 && Blocked(k.Code) == null && Cost(k.Code) >= 2);
+            var cardC = bases.FirstOrDefault(k => c.Owned(k.Code) >= Collection.DeckCopies);
+            if (cardA == null || cardB == null || cardC == null) { Report($"(trader) cards to trade for (A {cardA?.Name}, B {cardB?.Name}, C {cardC?.Name})", false); profile.Tokens = savedTokens; yield break; }
+            Debug.Log($"album check: (trader: A {cardA.Name} costs {Cost(cardA.Code)}, B {cardB.Name} costs {Cost(cardB.Code)}, C {cardC.Name})");
+            IEnumerator Open(CardInfo info)
+            {
+                album.DebugOpenFind(info.Code);
+                yield return Frames(3);
+            }
+
+            // (b) no Card Token: no row.
+            profile.Tokens = 0;
+            yield return Open(cardA);
+            var none = album.DebugTraderRow;
+            yield return Shot("trader-b-none");
+            Report($"(trader b) with 0 Card Tokens the Album's panel has no Card Trader row ({none.shown}) and its hint no T ({!album.DebugFindText.Contains("T trade")})",
+                album.DebugFindOpen && !none.shown && !album.DebugFindText.Contains("T trade"));
+            yield return Press(new[] { Key.Escape });
+
+            // (c) enough tokens: the row, the pad stop, the Trader's question, the trade.
+            profile.Tokens = 5;
+            int dp0 = profile.Dp, spent0 = profile.TokensSpent, costA = Cost(cardA.Code), builds0 = album.DebugShelvesBuilds;
+            var ids0 = new HashSet<int>(c.CopiesOf(cardA.Code).Select(x => x.Id));
+            yield return Open(cardA);
+            var rowA = album.DebugTraderRow;
+            Report($"(trader c) with 5 tokens the row is on: \"{rowA.label}\" beside \"{rowA.side}\"; the own line \"{OwnLine()}\"; the hint names T",
+                rowA.shown && rowA.on && rowA.label == $"Trade {costA} Card Token{(costA == 1 ? "" : "s")} for it" && rowA.side.Contains("You have 5.") && rowA.side.Contains("CARD TRADER")
+                && OwnLine() == "You don't own it yet." && album.DebugFindText.Contains("T trade"));
+            yield return Shot("trader-c-row");
+            {
+                var pad = InputSystem.AddDevice<Gamepad>("AlbumTraderPad");
+                IEnumerator PadPress(GamepadButton button)
+                {
+                    pad.MakeCurrent();
+                    InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(button));
+                    yield return Frames(3);
+                    InputSystem.QueueStateEvent(pad, new GamepadState());
+                    yield return Frames(3);
+                }
+                int from = album.DebugFindCursor;
+                yield return PadPress(GamepadButton.DpadUp);
+                bool onRow = album.DebugFindOnTrader, open = album.DebugFindOpen;
+                yield return PadPress(GamepadButton.South);
+                yield return Frames(2);
+                var asked = album.DebugTradeQuestion;
+                Report($"(trader c) pad: from the first pack row (cursor {from}) one d-pad Up is the Trader's row ({onRow}; the panel open {open}); A asks (\"{Plain(asked)}\")",
+                    from == 0 && onRow && open && asked.Length > 0);
+                if (asked.Length > 0) yield return Press(new[] { Key.Escape });
+                InputSystem.RemoveDevice(pad);
+                yield return Frames(3);
+            }
+            yield return Press(new[] { Key.DownArrow });
+            yield return Press(new[] { Key.UpArrow });
+            bool keyRow = album.DebugFindOnTrader;
+            yield return Press(new[] { Key.Enter });
+            yield return Frames(2);
+            var enterAsked = album.DebugTradeQuestion;
+            yield return Shot("trader-e-question");
+            yield return Press(new[] { Key.Escape });
+            yield return Frames(3);
+            Report($"(trader e) Up from the first pack row is the row ({keyRow}); Enter asks \"{Plain(enterAsked)}\"; Esc trades nothing (tokens {profile.Tokens}, owned {c.Owned(cardA.Code)}, DP {dp0} -> {profile.Dp}); the panel stays ({album.DebugFindOpen})",
+                keyRow && Plain(enterAsked) == $"Trade {(costA == 1 ? "a Card Token" : $"{costA} Card Tokens")} for {cardA.Name}?" && profile.Tokens == 5
+                && c.Owned(cardA.Code) == 0 && profile.Dp == dp0 && album.DebugFindOpen && album.DebugTradeQuestion.Length == 0);
+            album.DebugTraderClick();
+            yield return Frames(2);
+            bool clickAsked = album.DebugTradeQuestion.Length > 0;
+            yield return Press(new[] { Key.Escape });
+            yield return Frames(2);
+            Report($"(trader e) the trade button asks the same ({clickAsked}); cancelled, nothing traded (tokens {profile.Tokens}, owned {c.Owned(cardA.Code)})",
+                clickAsked && profile.Tokens == 5 && c.Owned(cardA.Code) == 0);
+            yield return Press(new[] { Key.T });
+            yield return Frames(2);
+            var tAsked = album.DebugTradeQuestion;
+            yield return Press(new[] { Key.Enter });
+            yield return Frames(5);
+            var fresh = c.CopiesOf(cardA.Code).Where(x => !ids0.Contains(x.Id)).ToList();
+            var commonest = printings.Commonest(cardA.Code, cardA.Alias);
+            Report($"(trader c) T asks (\"{Plain(tAsked)}\") and Enter trades, exactly the Trader's: tokens 5 -> {profile.Tokens} (cost {costA}; spent {spent0} -> {profile.TokensSpent}), one copy ({fresh.Count}) at {(fresh.Count > 0 ? fresh[0].Rarity.ToString() : "-")} (commonest {commonest}), from the shop, paid {(fresh.Count > 0 ? fresh[0].Paid : -1)}; DP unchanged ({dp0} -> {profile.Dp})",
+                Plain(tAsked).StartsWith("Trade ") && profile.Tokens == 5 - costA && profile.TokensSpent == spent0 + costA && fresh.Count == 1 && fresh[0].Rarity == commonest
+                && fresh[0].Source == CopySource.Shop && fresh[0].Paid == 0 && profile.Dp == dp0);
+            var rowAfter = album.DebugTraderRow;
+            Report($"(trader c) the panel rebuilt in place: \"{OwnLine()}\", the row \"{rowAfter.side}\", the cursor on the row ({album.DebugFindOnTrader}), \"{album.DebugFindMessage}\"; the status \"{album.DebugStatus}\"",
+                album.DebugFindOpen && OwnLine() == TraderScreen.OwnLine(1) + "." && rowAfter.side.Contains($"You have {5 - costA}.") && album.DebugFindOnTrader
+                && album.DebugFindMessage == $"Traded {(costA == 1 ? "a Card Token" : $"{costA} Card Tokens")} for {cardA.Name}. You now own 1; {5 - costA} token{(5 - costA == 1 ? "" : "s")} left."
+                && album.DebugStatus.StartsWith("Traded "));
+            Report($"(trader c) the Album's index rebuilt as after a buy ({builds0} -> {album.DebugShelvesBuilds} builds; {album.DebugIndex?.Stats.Copies} copies, the collection's {c.Total}): the new copy is in it",
+                album.DebugShelvesBuilds == builds0 + 1 && album.DebugIndex?.Stats.Copies == c.Total);
+            yield return Shot("trader-c-traded");
+            yield return Press(new[] { Key.Escape });
+
+            // (d) disabled: too few tokens, and at 3 copies, in the Trader's words.
+            profile.Tokens = 1;
+            int costB = Cost(cardB.Code);
+            yield return Open(cardB);
+            var rowB = album.DebugTraderRow;
+            yield return Shot("trader-d-too-few");
+            yield return Press(new[] { Key.T });
+            yield return Frames(2);
+            Report($"(trader d) 1 token for {cardB.Name} (costs {costB}): the row is off, \"{rowB.label}\"; T asks nothing ({album.DebugTradeQuestion.Length > 0}) and says why (\"{album.DebugFindMessage}\")",
+                rowB.shown && !rowB.on && rowB.label == $"Can't trade: it costs {costB} Card Tokens and you have 1" && album.DebugTradeQuestion.Length == 0
+                && album.DebugFindMessage == $"Can't trade: it costs {costB} Card Tokens and you have 1." && profile.Tokens == 1);
+            yield return Press(new[] { Key.Escape });
+            profile.Tokens = 5;
+            yield return Open(cardC);
+            var rowC = album.DebugTraderRow;
+            Report($"(trader d) {cardC.Name} at {c.Owned(cardC.Code)} copies: the row is off, \"{rowC.label}\"", rowC.shown && !rowC.on && rowC.label == "Can't trade: enough for a deck");
+            yield return Press(new[] { Key.Escape });
+
+            // (g) a copy at the Grading Desk: the own line counts it, as the Trader does.
+            var deskCard = bases.FirstOrDefault(k => c.Owned(k.Code) == 0 && Blocked(k.Code) == null && k.Code != cardB.Code && (k.Type & CardType.Monster) != 0);
+            if (deskCard == null) Report("(trader g) a card for the desk row", false);
+            else
+            {
+                c.Add(deskCard.Code, Rarity.Common, 3, CopySource.Shop, 0, "", "");
+                c.CopiesOf(deskCard.Code)[0].ReadyAt = profile.DuelsPlayed + 3;
+                yield return Open(deskCard);
+                var own = OwnLine();
+                var rowD = album.DebugTraderRow;
+                yield return Shot("trader-g-desk");
+                Report($"(trader g) 3 owned, 1 at the desk: \"{own}\" beside \"{rowD.label}\"",
+                    own == "You own 3 (1 at the Grading Desk): enough for a deck, so the Trader won't trade more." && !rowD.on && rowD.label == "Can't trade: enough for a deck");
+                yield return Press(new[] { Key.Escape });
+            }
+            profile.Tokens = savedTokens;
+            _campaign.Save();
+        }
+
         private IEnumerator AlbumFrontCheck(string folder, Action<string, bool> report, Keyboard keys)
         {
             void Report(string what, bool ok) => report("JAK-40: " + what, ok);

@@ -22,6 +22,11 @@ namespace YgoCampaign.Game
         private Text? _findMessage;
         private readonly List<(PackOffer offer, RectTransform row, Button? buy)> _findRows = new List<(PackOffer, RectTransform, Button?)>();
         private int _findCursor;
+        /// <summary>The Card Trader's row (FindTraderRow, as the deck editor's), while you have a Card Token; the cursor on it.</summary>
+        private FindTraderRow? _trader;
+        private bool _findOnTrader;
+        /// <summary>"Trade N Card Tokens for X?" (the Trader's KeyConfirm): Enter trades, Esc cancels.</summary>
+        private readonly KeyConfirm _tradeConfirm = new KeyConfirm();
 
         private bool FindOpen => _findPanel != null;
 
@@ -35,6 +40,8 @@ namespace YgoCampaign.Game
             _findCode = code;
             var offers = Offers(code);
             int own = Collection.Count(code);
+            // The own line counts as the Card Trader does (desk copies too), so it agrees with its row and a trade's words.
+            int owned = Collection.Owned(code);
             int dp = Profile.Dp;
             var onSale = offers.Where(o => o.State == OfferState.OnSale).ToList();
             var later = offers.Where(o => o.State != OfferState.OnSale).ToList();
@@ -44,7 +51,10 @@ namespace YgoCampaign.Game
             else listHeight += 96 + 4;
             if (later.Count > 0) listHeight += 40; // one line for them: no set, year or odds (spoilers)
             bool note = own >= Collection.DeckCopies;
-            float listTop = note ? 176 : 132;
+            // The Card Trader's row above the packs while you have a Card Token (any card: no cup's pool here).
+            bool trader = Profile.Tokens > 0;
+            float traderTop = note ? 176 : 132;
+            float listTop = traderTop + (trader ? FindTraderRow.Height + 12 : 0);
             float height = Mathf.Clamp(listTop + listHeight + 104, 440, 960);
 
             var root = Ui.Stretched("FindPacks", _root, Vector2.zero, Vector2.one);
@@ -57,13 +67,16 @@ namespace YgoCampaign.Game
             var name = Line(panel, 28, 42, 640, 40, NameOf(code), TextRole.Heading, T.Text, strong: true);
             Line(panel, 680, 22, 292, 20, "DUEL POINTS", TextRole.Caption, T.Caption, TextAnchor.MiddleRight);
             Typography.Counter(Line(panel, 680, 42, 292, 40, $"{dp:N0} DP", TextRole.Heading, T.Gold, TextAnchor.MiddleRight));
-            Line(panel, 28, 92, 944, 26, own == 0 ? $"<color={T.BadHex}>You don't own it yet.</color>" : $"You own <b>{own}</b>.", TextRole.Body, T.TextSoft);
+            Line(panel, 28, 92, 944, 26, FindTraderRow.OwnLine(owned, owned - own), TextRole.Body, T.TextSoft).name = "OwnLine";
             if (note)
             {
                 var box = Ui.Box(panel, 28, 124, 944, 44);
                 Ui.Image(box, T.Inset);
                 Line(box, 14, 0, 916, 44, "You keep every new version. A copy identical to 3 you have sells back for up to half the pack's price.", TextRole.Small, T.TextSoft);
             }
+            if (trader)
+                _trader = FindTraderRow.Build(panel, traderTop, Profile.Tokens, CardTrader.Cost(code, CardFoil.Printings, _cards), TraderBlocked(code), AskTrade,
+                    MoveTraderCursor, () => false); // (the pack rows move the cursor on a click, not a hover: the same here)
             Ui.Image(Ui.Box(panel, 28, listTop - 8, 944, 1), T.Divider).raycastTarget = false;
             var viewport = Ui.Box(panel, 20, listTop, 960, height - listTop - 104);
             Ui.Image(viewport, new Color(0, 0, 0, 0.001f));
@@ -150,7 +163,7 @@ namespace YgoCampaign.Game
                 y += 40;
             }
             _findMessage = Line(panel, 28, height - 96, 944, 24, message, TextRole.Small, messageColor ?? T.TextSoft);
-            Line(panel, 28, height - 54, 380, 22, "Up/Down choose · Enter buy · Esc close", TextRole.Caption, T.TextDim);
+            Line(panel, 28, height - 54, 400, 22, trader ? "Up/Down choose · Enter buy · T trade · Esc close" : "Up/Down choose · Enter buy · Esc close", TextRole.Caption, T.TextDim);
             Ui.BoxButton(panel, 445, height - 64, 110, 44, "Close", CloseFindPanel, TextRole.Label);
             root.SetAsLastSibling();
             _findMark = null;
@@ -160,10 +173,14 @@ namespace YgoCampaign.Game
                 int start = cursor >= 0 && cursor < _findRows.Count ? cursor : Math.Max(0, _findRows.FindIndex(r => r.offer.State == OfferState.OnSale));
                 MoveFindCursor(start, scroll: true);
             }
+            else if (_trader != null) MoveTraderCursor(); // no pack has it: the Trader's row is the only stop
         }
 
         private void CloseFindPanel()
         {
+            _tradeConfirm.Close();
+            _trader = null;
+            _findOnTrader = false;
             if (_findPanel != null) Destroy(_findPanel.gameObject);
             _findPanel = _findContent = _findViewport = _findMark = null;
             _findMessage = null;
@@ -175,6 +192,8 @@ namespace YgoCampaign.Game
             if (_findContent == null || at < 0 || at >= _findRows.Count) return;
             var T = UiTheme.Current;
             _findCursor = at;
+            _findOnTrader = false;
+            _trader?.Paint(false);
             for (int i = 0; i < _findRows.Count; i++)
             {
                 if (_findRows[i].buy is not Button b || !b.interactable) continue;
@@ -191,10 +210,20 @@ namespace YgoCampaign.Game
             _findContent.anchoredPosition = new Vector2(0, Mathf.Clamp(y, 0, Mathf.Max(0, _findContent.sizeDelta.y - view)));
         }
 
-        private void FindKeys(bool up, bool down, bool pageUp, bool pageDown, bool enter, bool close)
+        private void FindKeys(bool up, bool down, bool pageUp, bool pageDown, bool enter, bool close, bool trade)
         {
             if (close) { CloseFindPanel(); return; }
+            // T: the Card Trader's trade (its question), from anywhere in the panel; Enter on its row does the same.
+            if (trade) { AskTrade(); return; }
+            if (_findOnTrader)
+            {
+                if ((down || pageDown) && _findRows.Count > 0) MoveFindCursor(0, scroll: true);
+                else if (enter) AskTrade();
+                return;
+            }
             if (_findRows.Count == 0) return;
+            // Up from the first row: the Card Trader's row above the packs (one press, the d-pad too).
+            if ((up || pageUp) && _findCursor == 0 && _trader != null) { MoveTraderCursor(); return; }
             int to = _findCursor + (down ? 1 : 0) - (up ? 1 : 0) + (pageDown ? 5 : 0) - (pageUp ? 5 : 0);
             if (to != _findCursor) MoveFindCursor(Mathf.Clamp(to, 0, _findRows.Count - 1), scroll: true);
             if (!enter) return;
@@ -228,7 +257,7 @@ namespace YgoCampaign.Game
                 return;
             }
             uint code = _findCode;
-            int before = Collection.Count(code), cursor = _findCursor;
+            int before = Collection.Owned(code), cursor = _findCursor;
             Buying = true;
             ClearStatus();
             _root.gameObject.SetActive(false);
@@ -237,7 +266,7 @@ namespace YgoCampaign.Game
                 Buying = false;
                 _root.gameObject.SetActive(true);
                 _root.SetAsLastSibling();
-                int after = Collection.Count(code);
+                int after = Collection.Owned(code);
                 bool bought = Profile.Dp < dp || after != before;
                 Rebuild();
                 ShowTab(_tab);
@@ -245,6 +274,70 @@ namespace YgoCampaign.Game
                 BuildFindPanel(code, cursor, message, after > before ? T.Good : T.TextSoft);
                 _buyDoneFrame = Time.frameCount;
             });
+        }
+
+        // ---- The Card Trader's row (EDITOR-TOKENS: the deck editor's, DeckEditor.FindTrader, on the Album) ------------------
+
+        /// <summary>Why the Trader won't trade for a card now (CardTrader.Blocked: the shop's year, no pool), or null.</summary>
+        private string? TraderBlocked(uint code) => CardTrader.Blocked(code, Profile, _state.ShopYear, CardFoil.Printings, _cards);
+
+        /// <summary>The cursor on the Trader's row: its frame, and its button is the red one (what Enter presses).</summary>
+        private void MoveTraderCursor()
+        {
+            if (_trader == null || _findPanel == null) return;
+            var T = UiTheme.Current;
+            _findOnTrader = true;
+            for (int i = 0; i < _findRows.Count; i++)
+            {
+                if (_findRows[i].buy is not Button b || !b.interactable) continue;
+                b.targetGraphic.color = T.Button;
+                b.GetComponentInChildren<Text>().color = T.Text;
+            }
+            _trader.Paint(true);
+            ArrowNav.Mark(ref _findMark, (RectTransform)_trader.Row.parent, _trader.Row, 2);
+        }
+
+        /// <summary>The Trader's question (a card it won't trade for says why on the message line instead).</summary>
+        private void AskTrade()
+        {
+            var T = UiTheme.Current;
+            if (_findPanel == null || Buying) return;
+            if (Profile.Tokens <= 0 || _trader == null) { FindMessage(FindTraderRow.NoTokens, T.TextSoft); return; }
+            if (!_findOnTrader) MoveTraderCursor();
+            uint code = _findCode;
+            var blocked = TraderBlocked(code);
+            if (blocked != null) { FindMessage(FindTraderRow.Refused(blocked), T.Bad); return; }
+            int cost = CardTrader.Cost(code, CardFoil.Printings, _cards), cursor = _findCursor;
+            _tradeConfirm.Open(_findPanel, FindTraderRow.Question(cost, NameOf(code)), "Trade", () => Trade(code, cursor));
+        }
+
+        /// <summary>
+        /// Trade: exactly the Card Trader's (CardTrader.Trade: one copy at the least rare printing the game picks, tokens only), the
+        /// token sound, the save and set completion; then the index rebuilt as after a buy, the new copy in its pockets, the
+        /// panel back with the cursor on the Trader's row.
+        /// </summary>
+        private void Trade(uint code, int cursor)
+        {
+            var T = UiTheme.Current;
+            if (!IsOpen) return;
+            int cost = CardTrader.Cost(code, CardFoil.Printings, _cards);
+            if (!CardTrader.Trade(code, Profile, _state.ShopYear, CardFoil.Printings, _cards))
+            {
+                Sounds.Play("error");
+                FindMessage(FindTraderRow.Failed, T.Bad);
+                return;
+            }
+            Sounds.Play("token");
+            _state.Save();
+            var sets = _state.CheckSets(); // a set it completed: Gus frames a card (card unlocks), as at the Trader
+            _state.Save();
+            var said = FindTraderRow.Said(cost, NameOf(code), Collection.Owned(code), Profile.Tokens);
+            Rebuild();
+            ShowTab(_tab);
+            BuildFindPanel(code, cursor, said, T.Good);
+            MoveTraderCursor();
+            _statusLine = FindTraderRow.Status(said, sets);
+            _status.text = _statusLine;
         }
 
         /// <summary>The frame the shop handed back (its Esc or B was its Done, not the panel's).</summary>
@@ -266,6 +359,18 @@ namespace YgoCampaign.Game
         }
         public PackSet? DebugFindFirstSale => _findRows.FirstOrDefault(r => r.offer.State == OfferState.OnSale).offer?.Set;
         public string DebugFindText => _findPanel == null ? "" : string.Join("\n", _findPanel.GetComponentsInChildren<Text>().Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")));
+        /// <summary>For checks: Find in packs on a card (as P on its pocket).</summary>
+        public void DebugOpenFind(uint code) => OpenFindPanel(code);
+        /// <summary>For checks: the Trader's row (shown, its button on, the button's words, the words beside it).</summary>
+        public (bool shown, bool on, string label, string side) DebugTraderRow => _trader != null ? _trader.Debug : (false, false, "", "");
+        /// <summary>For checks: the Trader's button, as a click on it does.</summary>
+        public void DebugTraderClick() { if (_trader != null && _trader.Button.interactable) _trader.Button.onClick.Invoke(); }
+        /// <summary>For checks: the Trader's question as shown ("" when none is up).</summary>
+        public string DebugTradeQuestion => _tradeConfirm.Question;
+        /// <summary>For checks: the panel's cursor is on the Trader's row.</summary>
+        public bool DebugFindOnTrader => _findPanel != null && _findOnTrader;
+        public int DebugFindCursor => _findPanel == null ? -1 : _findCursor;
+        public string DebugFindMessage => _findMessage?.text ?? "";
         /// <summary>For checks: a card's offers as (on sale, set name), from this build's shelves.</summary>
         public List<(bool onSale, string set)> DebugOffers(uint code) => Offers(code).Select(o => (o.State == OfferState.OnSale, o.Set.Info.Name)).ToList();
     }
