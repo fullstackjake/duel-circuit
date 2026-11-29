@@ -82,7 +82,7 @@ namespace YgoCampaign.Game
         private void SetCardButtons(bool on)
         {
             var T = UiTheme.Current;
-            foreach (var b in new[] { _starterButton, _favoriteButton, _findButton })
+            foreach (var b in new[] { _starterButton, _favoriteButton, _findButton, _copiesButton })
             {
                 if (b == null) continue;
                 b.interactable = on;
@@ -287,7 +287,7 @@ namespace YgoCampaign.Game
             var passes = BanPasses.Of(_deck);
             if (!CanPass(key)) { SetStatus(NoPass?.Contains(key) == true ? $"{_selected.Name} can't be passed: it wins on its own." : $"{_selected.Name} isn't limited by this ban list."); return; }
             if (passes.Count >= Passes) { SetStatus($"All {Passes} Ban Passes are in use. Remove one first."); return; }
-            if (_banlists[_banIndex].Allowed(key, _cards) + passes.Count(c => c == key) >= Collection.MaxCopies) { SetStatus($"{_selected.Name} is already allowed at 3."); return; }
+            if (_banlists[_banIndex].Allowed(key, _cards) + passes.Count(c => c == key) >= Collection.DeckCopies) { SetStatus($"{_selected.Name} is already allowed at 3."); return; }
             Change(d => BanPasses.Set(d, passes.Append(key)), $"+ Pass on {_selected.Name}", $"Ban Pass: + {_selected.Name}");
             SetStatus($"Ban Pass on {_selected.Name}: one more copy allowed ({BanPasses.Of(_deck).Count} of {Passes} passes used).");
         }
@@ -342,6 +342,7 @@ namespace YgoCampaign.Game
             DropFormatLists(format);
             CloseLeaveDialog(); // a question left open last time (Close from outside)
             CloseBundleOverlays(); // the ban list menu, the name menu and dialog, Find in packs, Save's bar (DeckEditor.BanMenu)
+            CloseReading(); // a reading view left open when the editor was closed from outside (its copy picker read the old deck)
             // Free play and the campaign keep the list each showed last apart: free play's default (the newest TCG list)
             // never reaches the campaign editor, which stays as it was (spec part B).
             if (OwnedCards == null && _format == null) _freeBanIndex = _banIndex;
@@ -371,6 +372,7 @@ namespace YgoCampaign.Game
             foreach (var go in _freeTools) go.SetActive(owned == null);
             foreach (var go in _campaignTools) go.SetActive(owned != null);
             ShowFindButton(); // campaign only (DeckEditor.FindPacks)
+            ShowCopiesButton(); // campaign, your own collection only (DeckEditor.Copies)
             _root.gameObject.SetActive(true);
             _shownFrame = Time.frameCount;
             _root.SetAsLastSibling();
@@ -659,6 +661,7 @@ namespace YgoCampaign.Game
             _shownFrame = Time.frameCount;
             CloseLeaveDialog();
             CloseBundleOverlays();
+            CloseReading();
             _buying = false;
             ClearFeedback();
             _dragging = false;
@@ -822,12 +825,13 @@ namespace YgoCampaign.Game
             // A third card-action row (EDITOR-BUNDLE-UI section 5.1): Find in packs (campaign only) and the Ban Passes beside it;
             // the deck-wide blocks under it moved down 38 px.
             BuildFindButton(); // (DeckEditor.FindPacks)
+            BuildCopiesButton(); // the copy picker's button (DeckEditor.Copies)
             SetCardButtons(false);
 
             // Ban Passes (campaign): shown for cards the ban list limits.
-            var passButtons = Ui.Box(_root, 200, 640, 180, 34);
-            Button(0, 0, 87, 34, "+ Pass", AddPass, passButtons);
-            Button(93, 0, 87, 34, "− Pass", RemovePass, passButtons);
+            var passButtons = Ui.Box(_root, 264, 640, 116, 34);
+            Button(0, 0, 56, 34, "+ Pass", AddPass, passButtons);
+            Button(60, 0, 56, 34, "− Pass", RemovePass, passButtons);
             _passButtons = passButtons.gameObject;
             _passButtons.SetActive(false);
             Label(20, 684, 360, 24, "OPENING HAND", 13).color = T.Caption;
@@ -1056,17 +1060,32 @@ namespace YgoCampaign.Game
 
         private RectTransform? _reading;
 
-        private void ShowReading(CardInfo info)
+        /// <summary>The reading view on its Card text tab (a click on the card or a result).</summary>
+        private void ShowReading(CardInfo info) => ShowReading(info, keepTab: false);
+
+        /// <summary>
+        /// The reading view. In the campaign on your own collection (<see cref="PicksOffered"/>) it has two tabs, Card text and Your
+        /// copies (DeckEditor.Copies): <paramref name="keepTab"/> keeps the tab asked for (the Copies button, C), else Card text.
+        /// </summary>
+        private void ShowReading(CardInfo info, bool keepTab)
         {
             var T = UiTheme.Current;
             Viewed(info);
             if (_reading != null) Destroy(_reading.gameObject);
+            if (!keepTab) _copiesTab = false;
+            if (_readingInfo == null || Key(_readingInfo.Code) != Key(info.Code)) { _copiesCursor = -1; _copiesMessage = ""; }
+            _copiesView = null;
+            _copiesContent = null;
+            _readingText = null;
+            _readingHint = null;
+            bool picker = PicksOffered;
             var root = Ui.Stretched("Reading", _root, Vector2.zero, Vector2.one);
             _reading = root;
             _readingInfo = info;
             var dim = Ui.Image(root, T.Scrim.WithAlpha(0.75f));
             Ui.Clickable((RectTransform)dim.transform, CloseReading);
             var panel = Box(root, 330, 140, 1260, 800);
+            panel.name = "Panel";
             Ui.Image(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             var artBox = Box(panel, 30, 30, 360, 525);
@@ -1084,8 +1103,10 @@ namespace YgoCampaign.Game
             Typography.Strong(name);
             name.color = T.Text;
             Label(420, 80, 800, 28, Describe(info), 17, parent: panel).color = T.TextSoft;
-            // The text, large, scrolling when long.
-            var view = Box(panel, 420, 120, 800, 470);
+            // The text, large, scrolling when long (under the tab bar with the picker).
+            var view = picker ? Box(panel, 420, 162, 800, 428) : Box(panel, 420, 120, 800, 470);
+            view.name = "TextView";
+            _readingText = view;
             Ui.Image(view, T.Scrim.WithAlpha(0.25f));
             view.gameObject.AddComponent<RectMask2D>();
             var content = Ui.Rect("Text", view);
@@ -1108,7 +1129,8 @@ namespace YgoCampaign.Game
             var limits = _banlists[_banIndex];
             int allowed = limits.Allowed(info.Code, _cards);
             var lines = new List<string>();
-            if (OwnedCards != null)
+            if (picker) lines.Add(CopiesFactsLine(key)); // the per-copy lines are on the Your copies tab
+            else if (OwnedCards != null)
             {
                 int own = OwnedCards.Count(key);
                 lines.Add(own == 0 ? $"<color={T.BadHex}>You don't own it.</color> Get it {WhereToGet?.Invoke(key) ?? "in the Card Shop"}." : $"You own <b>{own}</b>." + (own < 3 ? $" More {WhereToGet?.Invoke(key) ?? "in the Card Shop"}." : ""));
@@ -1122,15 +1144,22 @@ namespace YgoCampaign.Game
             var printings = CardFoil.PrintingsText(info, 6);
             if (printings.Length > 0) lines.Add(printings);
             var facts = Label(30, 570, 1200, 170, string.Join("\n", lines), 15, TextAnchor.UpperLeft, panel);
+            facts.name = "Facts";
             facts.supportRichText = true;
             facts.resizeTextForBestFit = true; // many copies: down to the floor, not past the box
-            facts.resizeTextMinSize = UiTheme.Floor;
+            facts.resizeTextMinSize = UiTheme.Floor; // (a long printings list still needs the floor)
             facts.resizeTextMaxSize = facts.fontSize;
             Button(1100, 740, 130, 40, "Close", CloseReading, panel);
             Button(950, 740, 140, 40, "Related cards", () => { CloseReading(); _selected = info; ShowRelated(); }, panel);
             Button(800, 740, 140, 40, "Add to deck", () => Add(info, side: false), panel);
             // Campaign only: the packs on sale with this card (DeckEditor.FindPacks); the reading view stays open under it.
             if (FindOffered) Button(650, 740, 140, 40, "Find in packs", () => OpenFindPacks(info), panel);
+            if (picker)
+            {
+                BuildReadingTabs(panel, info);
+                if (_copiesTab) BuildCopiesView(info, keepScroll: false);
+                ShowReadingTab();
+            }
             root.SetAsLastSibling();
         }
 
@@ -1139,6 +1168,12 @@ namespace YgoCampaign.Game
             if (_reading != null) Destroy(_reading.gameObject);
             _reading = null;
             _readingInfo = null;
+            _copiesView = null;
+            _copiesContent = null;
+            _copiesMark = null;
+            _readingText = null;
+            _readingHint = null;
+            _copyRows.Clear();
         }
 
         /// <summary>The card the reading view shows (Find in packs and P act on it), or null.</summary>
@@ -1566,6 +1601,8 @@ namespace YgoCampaign.Game
             _undo.Push((before, what));
             _redo.Clear();
             edit(_deck);
+            // The deck changed under its copy picks (a removal, a text switch): they still fit it (DeckEditor.Copies).
+            var dropped = TrimPicks(_deck);
             MarkDirty();
             RefreshDeck();
             // Every change signals: its counts and a message (with Undo) that replaces the one before.
@@ -1573,8 +1610,16 @@ namespace YgoCampaign.Game
             // A bulk change names itself on the status line ("Sorted."), so an older line ("Added Pot of Greed (2 of 3).") never
             // stays under it; a caller with more to say (Recipe, Import...) writes its own after this. (Single-card changes write theirs.)
             var said = words ?? what;
+            // (What it dropped of the picks follows the change's own words on the status line, this frame: SetStatus adds it.)
+            _pickDropped = dropped;
+            _pickDroppedFrame = Time.frameCount;
             if (kind == ChangeKind.Bulk && said != "Change") SetStatus(said.EndsWith(".") ? said : said + ".");
+            else if (dropped != null) SetStatus(dropped);
         }
+
+        /// <summary>What the last change dropped of the copy picks ("Sangan: 1 pick dropped: the deck has 2 now."), and its frame.</summary>
+        private string? _pickDropped;
+        private int _pickDroppedFrame = -10;
 
         /// <summary>Clear: the whole deck out (Undo puts it back: "Undone: Clear (40 cards)").</summary>
         private void ClearDeck()
@@ -2770,6 +2815,9 @@ namespace YgoCampaign.Game
             _problemKeys.Clear();
             foreach (var p in problems) if (p.Code != 0) _problemKeys.Add(Key(p.Code));
 
+            // The copy each slot plays (the deck's picks honoured) and the tiles' pick chips, once a redraw (DeckEditor.Copies).
+            AssignForPicks();
+            ShowCopiesButton();
             Grid(_deck.Main, DeckSection.Main, 152, 4);
             Grid(_deck.Extra, DeckSection.Extra, 564, 1);
             Grid(_deck.Side, DeckSection.Side, 688, 1);
@@ -2845,6 +2893,8 @@ namespace YgoCampaign.Game
                 if (_problemKeys.Contains(baseCode)) Badge(view.transform, ProblemBadge(baseCode), ProblemRed);
                 else if (allowed < 3 && OwnedCards != null && BanPasses.Of(_deck).Contains(baseCode) && NoPass?.Contains(baseCode) != true) Badge(view.transform, "P", Ui.Hex("#C9A227"));
                 else if (allowed < 3) Badge(view.transform, allowed == 0 ? "X" : allowed.ToString(), allowed == 0 ? ProblemRed : Ui.Hex("#E3A21A"));
+                // A slot playing a picked copy: a blue ✓ top right; one whose pick is away or gone: an amber ! (DeckEditor.Copies).
+                if (section != DeckSection.Side) PickChip(view.transform, section == DeckSection.Main ? index : _deck.Main.Count + index);
                 var code = codes[i];
                 var drag = view.gameObject.AddComponent<DragSource>();
                 drag.Began = p => { FocusDeck(section, index, viewed: false); BeginDrag(code, p); }; // a drag focuses the dragged card (not "viewed")
@@ -3232,9 +3282,14 @@ namespace YgoCampaign.Game
                 ? $"  ·  in your opening hand {OpeningOdds.AtLeastOne(_deck.Main.Count, inMain, 5):P0}" : "";
             int owned = OwnedCards?.Count(key) ?? -1;
             var ownCopies = owned > 0 ? OwnCopiesLine(key, owned) : "";
+            // The copy picker (DeckEditor.Copies): " · 2 picked" after the deck count, and an amber line when a pick isn't playing.
+            int picks = PickCount(key);
+            var picked = picks > 0 ? $"<color={T.TextSoftHex}> · {picks} picked</color>" : "";
+            var pickWarn = PickWarning(key) is { Length: > 0 } warn ? $"\n<color={T.WarnHex}>{warn}</color>" : "";
             // Per version (spec 5.4) on a line of its own when the card has an original text; else beside the deck count.
+            bool ownApart = ownCopies.Contains(" · ");
             var ownLine = owned < 0 ? "" : owned == 0 ? $"\n<color={T.BadHex}>Not owned.</color> Get it {WhereToGet?.Invoke(key) ?? "in the Card Shop"}"
-                : ownCopies.Contains(" · ") ? $"\n{ownCopies}" : $"  ·  {ownCopies}";
+                : ownApart ? $"\n{ownCopies}" : $"  ·  {ownCopies}";
             // Which text this card plays under the picked list, and why (spec 5.4): right under the CARD TEXT switch.
             var note = TextNote(info);
             // (Not owned and where to get it goes last: the longest, and the first the block shrinks for.)
@@ -3244,7 +3299,11 @@ namespace YgoCampaign.Game
             SetCardButtons(true);
             ShowVersions(info);
             // (After the versions: without their panel the block has its room too.)
-            FitDetail($"In deck: <b>{CopiesInDeck(info.Code)}</b>{(notOwned ? "" : ownLine)}{draw}{(note.Length > 0 ? $"\n{note}" : "")}{legality}{(notOwned ? ownLine : "")}");
+            // Lines: the deck count (picks, a short own part, the odds), the pick warning, the own line, the text note, legality,
+            // Not owned (FitDetail cuts from the end).
+            var shortOwn = notOwned || ownApart ? "" : ownLine;
+            var apartOwn = !notOwned && ownApart ? ownLine : "";
+            FitDetail($"In deck: <b>{CopiesInDeck(info.Code)}</b>{picked}{shortOwn}{draw}{pickWarn}{apartOwn}{(note.Length > 0 ? $"\n{note}" : "")}{legality}{(notOwned ? ownLine : "")}");
         }
 
         private void ShowVersions(CardInfo info)
@@ -3478,6 +3537,8 @@ namespace YgoCampaign.Game
         /// </summary>
         private void SetStatus(string text)
         {
+            // A change that dropped copy picks says so after its own words (the same frame's status lines).
+            if (_pickDropped != null && _pickDroppedFrame == Time.frameCount && !text.Contains(_pickDropped)) text = text + " " + _pickDropped;
             _statusFull = text;
             _status.fontSize = UiTheme.Size(TextRole.Small);
             _status.text = text;

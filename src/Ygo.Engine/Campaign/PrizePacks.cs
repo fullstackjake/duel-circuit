@@ -18,12 +18,14 @@ namespace Ygo.Engine.Campaign
         public int Slab;
         /// <summary>The printing's set (slot 4: the tournament set it came from).</summary>
         public string SetCode = "", SetName = "";
-        /// <summary>Set by <see cref="PrizePacks.Give"/>: the copy (null when a 4th copy wasn't kept), whether it was new to you, its value.</summary>
+        /// <summary>Set by <see cref="PrizePacks.Give"/>: the copy (null when a 4th identical copy wasn't kept), whether it was new to you, its value.</summary>
         public CardCopy? Copy;
         public bool Kept, IsNew;
         public int Value;
-        /// <summary>The rarity of a Raw copy this one replaced as a 4th copy (it goes for 0 DP: prizes never pay DP).</summary>
+        /// <summary>The rarity of a Raw copy this one replaced as a 4th copy under the old rule (always null now: nothing is displaced).</summary>
         public Rarity? Replaced;
+        /// <summary>Kept, and the first copy of its version you own (<see cref="Added.NewVersion"/>): the reveal's NEW VERSION badge.</summary>
+        public bool NewVersion;
     }
 
     /// <summary>A Prize Pack's odds (<see cref="PrizePacks.Odds"/>): each mix is (rarity, share) least rare first, summing to 1 (empty when the slot can't fill).</summary>
@@ -264,7 +266,7 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Opens pack <paramref name="pack"/> of a bracket into your collection: each pull a <see cref="CopySource.Prize"/> copy,
-        /// paid 0 (the slab sealed at its grade). A 4th copy keeps your best three as any pull does, but pays no DP. Returns the
+        /// paid 0 (the slab sealed at its grade). A 4th copy identical to three you own isn't kept, as any pull, and pays no DP. Returns the
         /// pulls in reveal order (least rare first).
         /// </summary>
         public List<PrizePull> Give(Profile profile, Bracket b, string pool, int pack)
@@ -283,6 +285,7 @@ namespace Ygo.Engine.Campaign
                 pull.Kept = added.Kept;
                 pull.Copy = added.Copy;
                 pull.Replaced = added.Replaced;
+                pull.NewVersion = added.NewVersion;
             }
             return RevealOrder(pulls);
         }

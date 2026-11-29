@@ -42,6 +42,16 @@ namespace YgoCampaign.Game
         private float _armedAt;
         private RectTransform? _overlay;
         private readonly Queue<CardCopy> _reveals = new Queue<CardCopy>();
+        /// <summary>Sell spares' confirm (SellSpares.cs) and the Sell tab's "Spares only" chip (KEEP-COPIES-UI 3-4).</summary>
+        private readonly SparesConfirm _sparesConfirm = new SparesConfirm();
+        private bool _sparesOnly;
+        private RectTransform _chips = null!;
+        /// <summary>What Sell spares would sell, what decks need and who picks what: taken on each redraw of a copy list, never per frame.</summary>
+        private (List<CardCopy> spares, Func<uint, int> needed, Dictionary<int, List<string>> pickedIn) _now =
+            (new List<CardCopy>(), _ => 0, new Dictionary<int, List<string>>());
+        private HashSet<CardCopy> _spareSet = new HashSet<CardCopy>();
+        /// <summary>The spares (<see cref="_now"/>) need taking again: the screen opened, the tab changed, a sale or a tick.</summary>
+        private bool _nowStale = true;
 
         public event Action? Closed;
         private Profile Profile => _state.Profile!;
@@ -62,6 +72,7 @@ namespace YgoCampaign.Game
             if (_state.Profile == null) return;
             _root.gameObject.SetActive(true);
             _picks.Clear();
+            _nowStale = true;
             Say(GradingDesk.Ready(Profile) > 0
                 ? $"{GradingDesk.Ready(Profile)} of yours {(GradingDesk.Ready(Profile) == 1 ? "is" : "are")} back from the case room. Collect {(GradingDesk.Ready(Profile) == 1 ? "it" : "them")} below."
                 : "Bring me something worth looking at. I grade what's in front of me, not what you hope it is.");
@@ -70,6 +81,7 @@ namespace YgoCampaign.Game
 
         public void Close()
         {
+            _sparesConfirm.Close();
             if (_overlay != null) Destroy(_overlay.gameObject);
             _overlay = null;
             _root.gameObject.SetActive(false);
@@ -91,6 +103,7 @@ namespace YgoCampaign.Game
             Ui.BoxButton(_root, 1720, 22, 160, 46, "Back", Close, TextRole.Label);
             _tabs = Ui.Box(_root, 40, 104, 900, 48);
             _searchBox = Ui.Input(Ui.Box(_root, 40, 168, 820, 44), "Search your copies by name", UiTheme.Size(TextRole.Small), v => { _search = v; _page = 0; Show(_tab); }).gameObject;
+            _chips = Ui.Box(_root, 610, 168, 250, 44); // the Sell tab's All copies / Spares only (the search box is 560 wide there)
             _list = Ui.Box(_root, 40, 222, 820, PerPage * 70);
             _prev = Ui.BoxButton(_root, 40, 940, 140, 40, "< Prev", () => { _page--; Show(_tab); }, TextRole.Label).gameObject;
             _pageLabel = Ui.Text(Ui.Box(_root, 190, 940, 480, 40), "", TextRole.Small, Color.white);
@@ -109,7 +122,7 @@ namespace YgoCampaign.Game
         private void Show(Tab tab)
         {
             // A different tab (or page) drops anything armed; a redraw of the same screen keeps it, so the second click confirms.
-            if (_tab != tab) { _page = 0; _selected = null; _focus = null; _listing = null; _picks.Clear(); _armed = null; }
+            if (_tab != tab) { _page = 0; _selected = null; _focus = null; _listing = null; _picks.Clear(); _armed = null; _nowStale = true; }
             _tab = tab;
             _dp.text = $"{Profile.Dp:N0} DP";
             Clear(_tabs);
@@ -125,36 +138,118 @@ namespace YgoCampaign.Game
             }
             Clear(_list);
             Clear(_detail);
+            Clear(_chips);
             _searchBox.SetActive(tab != Tab.Used);
+            ((RectTransform)_searchBox.transform).sizeDelta = new Vector2(tab == Tab.Sell ? 560 : 820, 44);
             _prev.SetActive(tab != Tab.Used);
             _next.SetActive(tab != Tab.Used);
             if (tab == Tab.Used) { ShowMarket(); return; }
+            // The spares, what decks need and the picks (SparesNow loads every saved deck): taken when the Sell tab opens and after
+            // a sale, a Sell spares or a tick; an arrow, a page or a search keystroke reuses them.
+            if (tab == Tab.Sell)
+            {
+                if (_nowStale)
+                {
+                    _now = _state.SparesNow();
+                    _spareSet = new HashSet<CardCopy>(_now.spares);
+                    _nowStale = false;
+                }
+                Chips(_chips, _sparesOnly, on => { _sparesOnly = on; _page = 0; Show(_tab); });
+            }
             ShowCopies(tab);
+        }
+
+        /// <summary>The Sell tab's two chips, All copies and Spares only (F switches): the one on has the tab look.</summary>
+        internal static void Chips(RectTransform group, bool sparesOnly, Action<bool> pick)
+        {
+            var T = UiTheme.Current;
+            foreach (var (words, x, spares) in new[] { ("All copies", 0f, false), ("Spares only", 128f, true) })
+            {
+                bool on = spares == sparesOnly;
+                var chip = Ui.BoxButton(group, x, 0, 122, 44, words, () => pick(spares), TextRole.Label);
+                chip.name = spares ? "ChipSpares" : "ChipAll";
+                chip.targetGraphic.color = on ? T.TabOn : T.Button;
+                chip.GetComponentInChildren<Text>().color = T.Text;
+                if (on) Ui.Image(Ui.Box(group, x, 41, 122, 3), T.Gold).raycastTarget = false;
+            }
         }
 
         // ---- Copy lists (Grade and Sell) -----------------------------------------------------------------
 
         private List<CardCopy> CopiesFor(Tab tab)
         {
-            var copies = Collection.All.Where(c => !c.AtDesk);
+            var copies = tab == Tab.Sell && _sparesOnly ? _now.spares.Where(c => !c.AtDesk) : Collection.All.Where(c => !c.AtDesk);
             if (_search.Length > 0)
                 copies = copies.Where(c => (_cards.Get(c.Code)?.Name ?? "").IndexOf(_search, StringComparison.OrdinalIgnoreCase) >= 0);
-            return copies.OrderByDescending(Collection.Value).ThenBy(c => _cards.Get(c.Code)?.Name).ThenBy(c => c.Id).ToList();
+            return Grouped(copies, Collection, _cards);
         }
+
+        /// <summary>
+        /// A long copy list grouped by card (KEEP-COPIES-UI 4.1): the cards by their best copy's value (most first), then name;
+        /// inside a card, its copies by value, then id. The valuable copies stay on top and a card's copies sit together.
+        /// </summary>
+        internal static List<CardCopy> Grouped(IEnumerable<CardCopy> copies, Collection collection, ICardDataProvider cards) =>
+            copies.GroupBy(c => c.Code)
+                .Select(g => (g, best: g.Max(collection.Value), name: cards.Get(g.Key)?.Name ?? ""))
+                .OrderByDescending(x => x.best).ThenBy(x => x.name, StringComparer.Ordinal).ThenBy(x => x.g.Key)
+                .SelectMany(x => x.g.OrderByDescending(collection.Value).ThenBy(c => c.Id)).ToList();
+
+        /// <summary>"3 copies of 2 cards · page 1 of 1" (Spares only: "spares").</summary>
+        internal static string PageLabel(List<CardCopy> copies, bool spares, int page, int pages) =>
+            $"{copies.Count} {(spares ? "spares" : "copies")} of {copies.Select(c => c.Code).Distinct().Count()} cards · page {page + 1} of {pages}";
 
         private void ShowCopies(Tab tab)
         {
+            var T = UiTheme.Current;
             var copies = CopiesFor(tab);
             int pages = Math.Max(1, (copies.Count + PerPage - 1) / PerPage);
             _page = Mathf.Clamp(_page, 0, pages - 1);
-            _pageLabel.text = $"{copies.Count} copies · page {_page + 1} of {pages}";
+            bool spares = tab == Tab.Sell && _sparesOnly;
+            _pageLabel.text = PageLabel(copies, spares, _page, pages);
             for (int i = 0; i < PerPage && _page * PerPage + i < copies.Count; i++)
-                CopyRow(copies[_page * PerPage + i], i * 70, tab, _page * PerPage + i);
+            {
+                int at = _page * PerPage + i;
+                CopyRow(copies[at], i * 70, tab, at, first: i == 0 || copies[at - 1].Code != copies[at].Code, topOfPage: i == 0,
+                    cardCopies: copies.Count(c => c.Code == copies[at].Code));
+            }
+            if (spares && copies.Count == 0) EmptySpares(_list);
             if (tab == Tab.Grade) GradeDetail();
             else SellDetail();
         }
 
-        private void CopyRow(CardCopy copy, float y, Tab tab, int index)
+        /// <summary>An empty Spares only list says why.</summary>
+        internal static void EmptySpares(RectTransform list)
+        {
+            var T = UiTheme.Current;
+            Ui.Text(Ui.Box(list, 0, 260, 820, 30), "No spares to sell.", TextRole.Body, T.TextSoft).raycastTarget = false;
+            Ui.Text(Ui.Box(list, 0, 296, 820, 24), "Every copy is in a playset, a deck, a pick, or is the best of its version.", TextRole.Small, T.TextFaint).raycastTarget = false;
+        }
+
+        /// <summary>
+        /// A row's name in a list grouped by card (KEEP-COPIES-UI 4.2): the card's first row on the page with its count, the
+        /// later ones muted, a line over each card's first row but the page's first.
+        /// </summary>
+        internal static void GroupName(RectTransform row, float x, string name, bool first, bool topOfPage, int cardCopies, Color text)
+        {
+            var T = UiTheme.Current;
+            var label = Ui.Text(Ui.Box(row, x, 4, 500, 26), first && cardCopies > 1 ? $"{name}  <size=16><color={T.Tag(T.TextMuted)}>{cardCopies} copies</color></size>" : name,
+                TextRole.Body, first ? text : T.TextMuted, TextAnchor.MiddleLeft);
+            label.supportRichText = true;
+            label.raycastTarget = false;
+            if (first && !topOfPage) Ui.Image(Ui.Box(row, 0, -4, 820, 1), T.Divider).raycastTarget = false;
+        }
+
+        /// <summary>The second line's Sell-tab tag: " · spare" for a copy Sell spares would sell, " · picked in Deck (+1)" for a picked one.</summary>
+        internal static string SellTag(CardCopy copy, HashSet<CardCopy> spares, Dictionary<int, List<string>> pickedIn)
+        {
+            var T = UiTheme.Current;
+            if (spares.Contains(copy)) return $" · <color={T.GoodHex}>spare</color>";
+            if (pickedIn.TryGetValue(copy.Id, out var decks) && decks.Count > 0)
+                return $" · <color={T.WarnHex}>picked in {decks[0]}</color>" + (decks.Count > 1 ? $" +{decks.Count - 1}" : "");
+            return "";
+        }
+
+        private void CopyRow(CardCopy copy, float y, Tab tab, int index, bool first, bool topOfPage, int cardCopies)
         {
             var info = _cards.Get(copy.Code);
             var row = Ui.Box(_list, 0, y, 820, 64);
@@ -172,16 +267,17 @@ namespace YgoCampaign.Game
                 x = 44;
             }
             Thumb(row, new Vector2(x + 20 - 410, 0), new Vector2(40, 58), copy, info);
-            var name = Ui.Text(Ui.Box(row, x + 52, 4, 500, 26), info?.Name ?? copy.Code.ToString(), TextRole.Body, Color.white, TextAnchor.MiddleLeft);
-            name.raycastTarget = false;
+            GroupName(row, x + 52, info?.Name ?? copy.Code.ToString(), first, topOfPage, cardCopies, Color.white);
             var line = Ui.Text(Ui.Box(row, x + 52, 32, 520, 26),
-                $"{CardFoil.ColoredName(copy.Rarity)} · <color={Grades.Color(copy.Shown)}>{Grades.Glyph(copy.Shown)} {Grades.Describe(copy)}</color>", TextRole.Caption, Color.white, TextAnchor.MiddleLeft);
+                $"{CardFoil.ColoredName(copy.Rarity)} · <color={Grades.Color(copy.Shown)}>{Grades.Glyph(copy.Shown)} {Grades.Describe(copy)}</color> · {CardDetail.PrintingTag(copy)}"
+                + (tab == Tab.Sell ? SellTag(copy, _spareSet, _now.pickedIn) : ""), TextRole.Caption, Color.white, TextAnchor.MiddleLeft);
             line.supportRichText = true;
             line.raycastTarget = false;
+            Ui.OneLine(line);
             string right;
             if (tab == Tab.Sell)
             {
-                var blocked = SellDesk.Blocked(Profile, copy, _state.NeededByDecks);
+                var blocked = SellDesk.Blocked(Profile, copy, _now.needed);
                 right = blocked == null ? $"Pays {Collection.SellPrice(copy):N0} DP\n<size=14><color=#8A8F9A>{SellReason(copy)}</color></size>"
                     : $"<size=14><color=#8A8F9A>{blocked}</color></size>";
             }
@@ -192,9 +288,20 @@ namespace YgoCampaign.Game
             Ui.Clickable(row, () =>
             {
                 if (tab == Tab.Grade) _selected = copy;
-                else if (SellDesk.Blocked(Profile, copy, _state.NeededByDecks) == null && !_picks.Remove(copy)) _picks.Add(copy);
+                else TogglePick(copy);
                 Show(_tab);
             }, hover: () => _keys.Point(index), style: HoverStyle.Row);
+        }
+
+        /// <summary>A Sell row's tick (a click, or Enter): on or off, if the desk would buy it; a picked copy can be ticked, and Odile says what that does.</summary>
+        private void TogglePick(CardCopy copy)
+        {
+            if (SellDesk.Blocked(Profile, copy, _now.needed) != null) return;
+            _nowStale = true;
+            if (_picks.Remove(copy)) return;
+            _picks.Add(copy);
+            if (_now.pickedIn.TryGetValue(copy.Id, out var decks) && decks.Count > 0)
+                Say($"That one's picked in {decks[0]}. Sell it and the deck plays your next best.");
         }
 
         private string SellReason(CardCopy copy)
@@ -219,7 +326,7 @@ namespace YgoCampaign.Game
         private void GradeDetail()
         {
             var copy = _selected;
-            if (copy != null && (copy.AtDesk || !Collection.All.Contains(copy))) copy = _selected = null;
+            if (copy != null && (copy.AtDesk || !Collection.CopiesOf(copy.Code).Contains(copy))) copy = _selected = null;
             if (copy == null)
                 Ui.Text(Ui.Box(_detail, 30, 20, 920, 60), "Pick a copy on the left. A Raw copy goes into a sealed slab with its exact grade; a slab can be cracked and tried again.",
                     TextRole.Body, new Color(0.8f, 0.83f, 0.9f), TextAnchor.UpperLeft);
@@ -440,13 +547,22 @@ namespace YgoCampaign.Game
 
         private void SellDetail()
         {
-            var picks = _picks.Where(c => Collection.All.Contains(c)).ToList();
+            var picks = _picks.Where(c => Collection.CopiesOf(c.Code).Contains(c)).ToList();
             Ui.Text(Ui.Box(_detail, 30, 20, 920, 24), picks.Count == 0 ? "SELLING NOTHING YET · tick copies on the left" : $"SELLING {picks.Count} COP{(picks.Count == 1 ? "Y" : "IES")}",
                 TextRole.Caption, new Color(1, 1, 1, 0.5f), TextAnchor.MiddleLeft);
-            for (int i = 0; i < picks.Count && i < 12; i++)
+            // Past 12 ticked: 11 lines and "and N more copies · DP" (KEEP-COPIES-UI 4.5).
+            int lines = picks.Count > 12 ? 11 : picks.Count;
+            for (int i = 0; i < lines; i++)
                 Ui.Text(Ui.Box(_detail, 30, 52 + i * 30, 920, 28), $"{_cards.Get(picks[i].Code)?.Name} · {CardFoil.ColoredName(picks[i].Rarity)} · pays <color=#FFC940>{Collection.SellPrice(picks[i]):N0} DP</color>",
                     TextRole.Small, Color.white, TextAnchor.MiddleLeft).supportRichText = true;
+            if (picks.Count > 12)
+            {
+                int more = picks.Count - 11, moreDp = picks.Skip(11).Sum(Collection.SellPrice);
+                Ui.Text(Ui.Box(_detail, 30, 52 + 11 * 30, 920, 28), $"and {more} more cop{(more == 1 ? "y" : "ies")} · {moreDp:N0} DP", TextRole.Small, UiTheme.Current.TextMuted, TextAnchor.MiddleLeft);
+            }
             int total = picks.Sum(Collection.SellPrice);
+            // Sell spares, beside the ticked sale (its own confirm lists what sells).
+            SparesConfirm.Button(_detail, 500, 720, _now.spares, Collection, OpenSpares);
             Ui.Text(Ui.Box(_detail, 30, 520, 920, 40), $"You get {total:N0} DP", TextRole.Heading, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
             Ui.Text(Ui.Box(_detail, 30, 562, 920, 24), $"DP after: {Profile.Dp + total:N0}", TextRole.Small, new Color(0.8f, 0.83f, 0.9f), TextAnchor.MiddleLeft);
             Ui.Text(Ui.Box(_detail, 30, 600, 920, 40), "The desk pays 25% of a copy's value, never more than half of what you paid for it. Gifts (your starter, the trader, rewards) aren't for sale; "
@@ -462,13 +578,42 @@ namespace YgoCampaign.Game
         private void Sell(List<CardCopy> picks, string key)
         {
             if (!Arm(key)) return;
-            int got = picks.Sum(c => SellDesk.Sell(Profile, c, _state.NeededByDecks));
+            int got = picks.Sum(c => SellDesk.Sell(Profile, c, _state.NeededByDecksNow()));
+            _nowStale = true;
             _picks.Clear();
             _state.Save();
             Sounds.Play("dp", 0.7f);
             Say($"{got:N0} DP. I'll find them good homes.");
             Show(_tab);
         }
+
+        /// <summary>Sell spares' button (or S): the confirm with the whole list; at none, Odile says so.</summary>
+        private void OpenSpares()
+        {
+            if (_tab != Tab.Sell) return;
+            if (_now.spares.Count == 0) { Say("No spares to sell."); Sounds.Play("error"); return; }
+            var spares = _now.spares.ToList();
+            int shown = spares.Sum(Collection.SellPrice);
+            _sparesConfirm.Open(_root, spares, Collection, _cards, Profile.Dp, () => SellSpares(spares, shown));
+        }
+
+        /// <summary>The confirm's Sell: SellDesk.SellSpares (ledger "sell"), saved, the ticks of sold copies dropped, Odile's line.</summary>
+        private void SellSpares(List<CardCopy> spares, int shown)
+        {
+            int got = SellDesk.SellSpares(Profile, spares, _state.NeededByDecksNow());
+            _nowStale = true;
+            int sold = spares.Count(c => !Collection.CopiesOf(c.Code).Contains(c));
+            _picks.RemoveWhere(c => !Collection.CopiesOf(c.Code).Contains(c));
+            _state.Save();
+            Sounds.Play("dp", 0.7f);
+            LastSpares = (sold, got, shown);
+            Say($"{sold} spare{(sold == 1 ? "" : "s")}, {got:N0} DP. Every deck still has its cards."
+                + (got < shown ? $" ({spares.Count - sold} weren't for sale after all.)" : ""));
+            Show(_tab);
+        }
+
+        /// <summary>For checks: the last Sell spares (copies sold, DP paid, DP the confirm showed).</summary>
+        public (int sold, int got, int shown) LastSpares { get; private set; }
 
         // ---- Used market --------------------------------------------------------------------------------
 
@@ -549,7 +694,8 @@ namespace YgoCampaign.Game
             int sold = UsedMarket.Buy(Profile, l);
             _state.Save();
             Sounds.Play("dp", 0.7f);
-            Say(sold > 0 ? $"Yours. Your least valuable Raw copy went to the bin for {sold:N0} DP." : "Yours. Look after it.");
+            // (A 4th identical copy is refused before it's bought, so nothing of yours goes to the bin: JAK-38.)
+            Say(sold > 0 ? $"Yours. A copy identical to three of yours went back for {sold:N0} DP." : "Yours. Look after it.");
             // A set it completed: Gus frames a card (card unlocks).
             if (_state.CheckSets() is { Length: > 0 } sets) _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{sets}</color>";
             Show(_tab);
@@ -589,9 +735,10 @@ namespace YgoCampaign.Game
                         {
                             if (!(_armed == key && Time.unscaledTime - _armedAt < 5)) { _armed = key; _armedAt = Time.unscaledTime; Find(text); return; }
                             _armed = null;
-                            var copy = UsedMarket.Order(Profile, info.Code, rarity, _state.ShopYear, _state.Printings!, _cards);
+                            var why = UsedMarket.OrderBlocked(Profile, info.Code, rarity, _state.ShopYear, _state.Printings!, _cards);
+                            var copy = why == null ? UsedMarket.Order(Profile, info.Code, rarity, _state.ShopYear, _state.Printings!, _cards) : null;
                             _state.Save();
-                            Say(copy != null ? $"One {Rarities.Name(rarity)} {info.Name}, ordered and here." : "I can't place that order: not enough DP, or you have three better copies.");
+                            Say(copy != null ? $"One {Rarities.Name(rarity)} {info.Name}, ordered and here." : $"I can't place that order: {why ?? "not enough DP."}");
                             if (copy != null && _state.CheckSets() is { Length: > 0 } sets) _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{sets}</color>";
                             Destroy(_overlay!.gameObject);
                             _overlay = null;
@@ -623,8 +770,10 @@ namespace YgoCampaign.Game
         {
             if (!IsOpen) { _confirm.Close(); return; }
             ArrowNav.DropButtonFocus(_root); // a clicked Confirm mustn't take Enter
-            if (_overlay != null) { _confirm.Close(); return; } // a slab reveal or a special order is up
+            if (_overlay != null) { _confirm.Close(); _sparesConfirm.Close(); return; } // a slab reveal or a special order is up
+            if (_sparesConfirm.Update()) return; // Sell spares' list: Enter sells, Esc cancels, the arrows scroll it
             if (_confirm.Update()) return;
+            if (_tab != Tab.Used && !ArrowNav.TypingSomewhere() && ArrowNav.InFront(_root, _list) && ListKeys()) return;
             var k = _keys.Read(_root, _list);
             if (!k.Any) return;
             if (_tab == Tab.Used) { MarketKeys(k); return; }
@@ -644,10 +793,32 @@ namespace YgoCampaign.Game
             if (k.Enter && at >= 0 && at / PerPage == _page && _tab == Tab.Sell)
             {
                 // As a click on the row: tick it (if the desk would buy it), or untick it.
-                var copy = copies[at];
-                if (SellDesk.Blocked(Profile, copy, _state.NeededByDecks) == null && !_picks.Remove(copy)) _picks.Add(copy);
+                TogglePick(copies[at]);
             }
             Show(_tab);
+        }
+
+        /// <summary>
+        /// The copy lists' own keys beside the arrows (KEEP-COPIES-UI 4.3-4.4): Page Up / Down a page, Home / End the first and
+        /// last copy, and on the Sell tab F (the chip) and S (Sell spares). True when one was pressed.
+        /// </summary>
+        private bool ListKeys()
+        {
+            if (_tab == Tab.Sell && ScreenKeys.Down(ScreenKey.S)) { OpenSpares(); return true; }
+            if (_tab == Tab.Sell && ScreenKeys.Down(ScreenKey.F)) { _sparesOnly = !_sparesOnly; _page = 0; Show(_tab); return true; }
+            bool pageDown = ScreenKeys.Down(ScreenKey.PageDown), pageUp = ScreenKeys.Down(ScreenKey.PageUp), home = ScreenKeys.Down(ScreenKey.Home), end = ScreenKeys.Down(ScreenKey.End);
+            if (!pageDown && !pageUp && !home && !end) return false;
+            var copies = CopiesFor(_tab);
+            if (copies.Count == 0) return true;
+            var current = _tab == Tab.Grade ? _selected : _focus;
+            int at = current == null ? -1 : copies.IndexOf(current);
+            int to = home ? 0 : end ? copies.Count - 1 : Mathf.Clamp((at < 0 ? _page * PerPage : at) + (pageDown ? PerPage : -PerPage), 0, copies.Count - 1);
+            _keys.Used = true;
+            _page = to / PerPage;
+            if (_tab == Tab.Grade) _selected = copies[to];
+            else _focus = copies[to];
+            Show(_tab);
+            return true;
         }
 
         private void MarketKeys(ArrowNav.Keys k)
@@ -745,5 +916,25 @@ namespace YgoCampaign.Game
             return copy == null ? 0 : Collection.SellPrice(copy);
         }
         public string DebugStatus => _status.text;
+
+        /// <summary>For checks: the Sell tab's spares now, the chip, and the spares button's label.</summary>
+        public (List<CardCopy> spares, bool sparesOnly, string button) DebugSpares =>
+            (_now.spares.ToList(), _sparesOnly, _detail.GetComponentsInChildren<Button>().FirstOrDefault(b => b.name == "SellSpares")?.GetComponentInChildren<Text>()?.text ?? "");
+        /// <summary>For checks: the Sell spares confirm (open it as the button does, its text, its Sell).</summary>
+        public void DebugOpenSpares() => OpenSpares();
+        public string DebugSparesQuestion => _sparesConfirm.Question;
+        public string DebugSparesText => _sparesConfirm.Text;
+        public void DebugConfirmSpares() => _sparesConfirm.DebugConfirm();
+        /// <summary>For checks: a Sell row's tick, as a click on it does.</summary>
+        public void DebugTick(CardCopy copy) { TogglePick(copy); Show(_tab); }
+        /// <summary>For checks: types into the search box (its text set, as typing does: the list redraws).</summary>
+        public void DebugSearch(string text) => _searchBox.GetComponent<InputField>().text = text;
+        /// <summary>For checks: the chip (as F does).</summary>
+        public void DebugSparesOnly(bool on) { _sparesOnly = on; _page = 0; Show(Tab.Sell); }
+        /// <summary>For checks: the list's rows as drawn (each row's texts, no markup, joined by " | ") and the page label.</summary>
+        public (List<string> rows, string page) DebugList => (_list.GetComponentsInChildren<Clickable>().Select(c => string.Join(" | ",
+            c.GetComponentsInChildren<Text>().Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")).Where(t => t.Length > 0))).ToList(), _pageLabel.text);
+        /// <summary>For checks: the copies the tab lists (all pages), in order.</summary>
+        public List<CardCopy> DebugCopies => CopiesFor(_tab);
     }
 }

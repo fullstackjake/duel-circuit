@@ -99,7 +99,8 @@ namespace Ygo.Engine.Campaign
             var info = cards.Get(baseCode);
             if (info == null) return "unknown card";
             if (profile.Tokens <= 0) return "you have no Card Tokens";
-            if (profile.Collection.Owned(baseCode) >= Collection.MaxCopies) return $"you already have {Collection.MaxCopies}";
+            // A deck-completion service: it stops at a deck's 3 (copies at the desk counted, as before the version rule).
+            if (profile.Collection.Owned(baseCode) >= Collection.DeckCopies) return $"you already have {Collection.DeckCopies}";
             int cost = Cost(baseCode, printings, cards);
             if (profile.Tokens < cost) return $"it costs {cost} Card Tokens and you have {profile.Tokens}";
             if (pool.Length > 0 && printings != null)

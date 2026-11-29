@@ -529,9 +529,9 @@ public static partial class AlleyTest
                 && BackAlley.NextSeat(p, data, dumpster) == 2 && guardDen?.Ante?.Outcome == "firstturn" && guardDen.Ante.Lost == 0 && guardDen.Ante.Returned == AlleyEconomy.DenStake
                 && Balanced());
 
-            // A won 4th copy: three bought Raw copies of their next card, then the win.
+            // A won 4th copy: three bought Raw copies of their next card (worn: not the won copy's version), then the win.
             var next = Ante.Next(p, seat2.Binder, ctx)!;
-            while (p.Collection.Owned(next.Code) < Collection.MaxCopies)
+            while (p.Collection.Owned(next.Code) < Collection.DeckCopies)
             {
                 var c = p.Collection.NewCopy(next.Code, printings.Commonest(next.Code, cards.Get(next.Code)?.Alias ?? 0), CopySource.Shop);
                 c.Grade = 1;
@@ -541,9 +541,9 @@ public static partial class AlleyTest
             }
             int earnedBefore = p.DpEarned.Values.Sum(), dpFourth = p.Dp;
             var fourth = Settle(0, 10, 0, out _);
-            Check($"ante: a won 4th copy ({Name(next.Code)}) keeps your best three and pays 0 DP (the displaced copy's refund is dropped)",
-                fourth?.Outcome == "win" && fourth.Added != null && p.Collection.Owned(next.Code) == Collection.MaxCopies && p.DpEarned.Values.Sum() == earnedBefore
-                && p.Dp == dpFourth && (fourth.Added.Value.Kept ? p.Collection.All.Contains(fourth.Won!) : !p.Collection.All.Contains(fourth.Won!)) && Balanced());
+            Check($"ante: a won 4th copy ({Name(next.Code)}, not identical to your three worn ones) is kept beside them ({p.Collection.Owned(next.Code)} owned), nothing is pushed out, and it pays 0 DP",
+                fourth?.Outcome == "win" && fourth.Added != null && fourth.Added.Value.Kept && fourth.Added.Value.Replaced == null && p.Collection.Owned(next.Code) == Collection.DeckCopies + 1
+                && p.DpEarned.Values.Sum() == earnedBefore && p.Dp == dpFourth && p.Collection.All.Contains(fourth.Won!) && Balanced());
 
             // An empty binder: nothing of theirs, nothing of yours held; leaving still counts as a loss at the seat.
             var seat3 = BackAlley.Lineup(p, data, dumpster, ctx)[2];
@@ -1069,11 +1069,11 @@ public static partial class AlleyTest
             && odds.SlabTenPercent == (int)Math.Round((1 - AlleyEconomy.PackSlabNine) * 100) && fieldOff <= FieldTolerance && slabOff <= SlabTolerance && tenOff <= SlabTolerance
             && odds.TournamentSet == null && odds.Tournament.Count == 0 && odds.Slab.All(x => x.rarity >= AlleyEconomy.PackSlabMinRarity));
         {
-            // Give: a 4th copy (three worn copies of the first pack's first card owned already) keeps your best three for 0 DP.
+            // Give: a 4th copy (three worn copies of the first pack's first card owned already: another version) is kept beside them for 0 DP.
             var g = Opened(starter, cards, printings, library, 0xA11E0B10);
             var firstPack = packs.Roll(77);
             var fourth = firstPack[0].Code;
-            for (int i = 0; i < Collection.MaxCopies; i++)
+            for (int i = 0; i < Collection.DeckCopies; i++)
             {
                 var c = g.Collection.NewCopy(fourth, firstPack[0].Rarity, CopySource.Shop);
                 c.Grade = 1;
@@ -1087,11 +1087,12 @@ public static partial class AlleyTest
             var copies = given.Where(x => x.Copy != null).Select(x => x.Copy!).ToList();
             bool same = packs.Roll(77).Select(x => (x.Code, x.Rarity, x.Slab, x.SetCode)).SequenceEqual(firstPack.Select(x => (x.Code, x.Rarity, x.Slab, x.SetCode)));
             Check($"Contraband Packs: Give puts every pull in as a Prize copy, Paid 0 (the Sell desk pays 0: \"{(copies.Count > 0 ? SellDesk.Blocked(g, copies[0], none) : "")}\"), "
-                  + $"the slab sealed at its grade, revealed last; a 4th copy ({Name(fourth)}) keeps your best three and pays no DP; the same seed rolls the same pack",
+                  + $"the slab sealed at its grade, revealed last; a 4th copy ({Name(fourth)}, another version) is kept beside your three and pays no DP; the same seed rolls the same pack",
                 same && copies.Count > 0 && copies.All(c => c.Paid == 0 && c.Source == CopySource.Prize && SellDesk.Sell(g, c, none) == 0)
                 && given.Where(x => x.Slab > 0 && x.Copy != null).All(x => x.Copy!.Slab == x.Slab && x.Copy.Grade == x.Slab && x.Copy.Floor == x.Slab)
                 && given.Where(x => x.Slab == 0 && x.Copy != null).All(x => !x.Copy!.IsSlab) && opened.Count == ContrabandPacks.Size && opened[^1].Slab > 0
-                && g.Collection.Owned(fourth) == Collection.MaxCopies && g.Dp == dp0 && g.DpEarned.Values.Sum() == earned0);
+                && opened.Any(x => x.Code == fourth && x.Kept && x.Replaced == null)
+                && g.Collection.Owned(fourth) == Collection.DeckCopies + given.Count(x => x.Code == fourth && x.Kept) && g.Dp == dp0 && g.DpEarned.Values.Sum() == earned0);
         }
 
         // ---- Moth's van: the shelf and the used tab ----
@@ -1154,9 +1155,10 @@ public static partial class AlleyTest
             int usedSpent = v.DpSpent.GetValueOrDefault(Ledger.AlleyUsed);
             int usedRefund = MothsVan.Buy(v, dear, shelf: false);
             var gotUsed = v.Collection.CopiesOf(dear.Copy.Code).FirstOrDefault(c => c.Seed == dear.Copy.Seed && c.Paid == dear.Price);
-            // A 4th copy from the van: three worn copies of a Raw listing's card owned already; the one it displaces pays refund.alley.
+            // A 4th copy from the van: three worn copies of a Raw listing's card owned already (another version): it's kept beside them,
+            // nothing is displaced, refund.alley pays nothing. Then three copies identical to another listing: the van refuses it.
             var rawListing = MothsVan.Used(v, packs, ctx).Where(l => !l.Sold && !l.Copy.IsSlab && l.Copy.Grade >= 5 && v.Collection.Owned(l.Copy.Code) == 0).OrderByDescending(l => l.Price).First();
-            for (int i = 0; i < Collection.MaxCopies; i++)
+            for (int i = 0; i < Collection.DeckCopies; i++)
             {
                 var c = v.Collection.NewCopy(rawListing.Copy.Code, rawListing.Copy.Rarity, CopySource.Shop);
                 c.Grade = 1;
@@ -1166,14 +1168,30 @@ public static partial class AlleyTest
             }
             int refundBefore = v.DpEarned.GetValueOrDefault(Ledger.AlleyRefund);
             int fourthRefund = MothsVan.Buy(v, rawListing, shelf: false);
+            var vanTwin = MothsVan.Used(v, packs, ctx).Where(l => !l.Sold && !l.Copy.IsSlab && v.Collection.Owned(l.Copy.Code) == 0).OrderByDescending(l => l.Price).FirstOrDefault()
+                       ?? MothsVan.Used(v, packs, ctx).First(l => !l.Sold && !l.Copy.IsSlab);
+            for (int i = 0; i < Collection.IdenticalCopies && v.Collection.Identical(vanTwin.Copy) < Collection.IdenticalCopies; i++)
+            {
+                var c = v.Collection.NewCopy(vanTwin.Copy.Code, vanTwin.Copy.Rarity, CopySource.Shop);
+                c.Grade = vanTwin.Copy.Grade;
+                c.Text = vanTwin.Copy.Text; c.Set = vanTwin.Copy.Set; c.Printed = vanTwin.Copy.Printed;
+                c.Paid = 400;
+                v.Spend(Ledger.Order, 400);
+                v.Collection.Insert(c);
+            }
+            int vanTwinDp = v.Dp;
+            string? vanTwinSays = MothsVan.Blocked(v, vanTwin);
+            bool vanTwinRefused = vanTwinSays == Collection.ExactCopyRefusal && MothsVan.Buy(v, vanTwin, shelf: false) == -1 && v.Dp == vanTwinDp && !vanTwin.Sold
+                               && v.Collection.Identical(vanTwin.Copy) == Collection.IdenticalCopies;
             var poor = Opened(starter, cards, printings, library, 0xA11E0B21);
             poor.Spend(Ledger.Debug, poor.Dp - 100);
             var poorShelf = MothsVan.Shelf(poor, packs, ctx)[0];
             Check($"buying at the van: a shelf slab ({Name(buy.Copy.Code)}, {buy.Price:N0} DP) and a used copy ({Name(dear.Copy.Code)}, {dear.Price:N0}) spend {Ledger.AlleyShelf} and "
-                  + $"{Ledger.AlleyUsed}, come in Paid their price, their slots sold (a second buy refused); a listing shown before a restock is refused; a 4th copy displaces your worst "
-                  + $"and pays its Sell price to {Ledger.AlleyRefund} ({fourthRefund} DP); short of DP: \"{MothsVan.Blocked(poor, poorShelf)}\"",
+                  + $"{Ledger.AlleyUsed}, come in Paid their price, their slots sold (a second buy refused); a listing shown before a restock is refused; a 4th copy of another version "
+                  + $"is kept beside your three ({v.Collection.Owned(rawListing.Copy.Code)} owned, {fourthRefund} DP to {Ledger.AlleyRefund}); a 4th identical copy is refused (\"{vanTwinSays}\"); "
+                  + $"short of DP: \"{MothsVan.Blocked(poor, poorShelf)}\"",
                 shelfBuy && staleRefused && usedRefund == 0 && gotUsed != null && v.DpSpent.GetValueOrDefault(Ledger.AlleyUsed) == usedSpent + dear.Price + rawListing.Price
-                && fourthRefund > 0 && v.DpEarned.GetValueOrDefault(Ledger.AlleyRefund) == refundBefore + fourthRefund && v.Collection.Owned(rawListing.Copy.Code) == Collection.MaxCopies
+                && fourthRefund == 0 && v.DpEarned.GetValueOrDefault(Ledger.AlleyRefund) == refundBefore && v.Collection.Owned(rawListing.Copy.Code) == Collection.DeckCopies + 1 && vanTwinRefused
                 && MothsVan.Blocked(poor, poorShelf)!.StartsWith("It costs") && MothsVan.Buy(poor, poorShelf, true) == -1 && Ledger.Net(v) == v.Dp - Profile.StartingDp);
 
             // Moth's Sell tab is the Sell desk: the same price for the same copy, ledger "sell", the same refusals.
@@ -1521,7 +1539,7 @@ public static partial class AlleyTest
 
         // ---- The Phase B review's fixes ----
         // Orvel's Table, your card and his slab the same card, three owned: your copy comes home before his goes in, so the
-        // 4th-copy rule sees all of them (never 4 owned) and your copy (id, seed, slab) stays.
+        // arrival rule sees all of them; his slab is kept beside your three (slabs never sell on arrival) and your copy (id, seed, slab) stays.
         {
             CardCopy? orig = null;
             AlleyResult? won4 = null;
@@ -1536,7 +1554,7 @@ public static partial class AlleyTest
                     if (p.Collection.Owned(st.Code) > 0) continue;
                     for (int g = st.Slab - 1; g >= 1 && won4 == null; g--)
                     {
-                        var mines = Enumerable.Range(0, Collection.MaxCopies).Select(k =>
+                        var mines = Enumerable.Range(0, Collection.DeckCopies).Select(k =>
                         {
                             var c = Ante.ToCopy(new Stake { Code = st.Code, Rarity = st.Rarity, Grade = g, Slab = g, Seed = (uint)k + 1 }, p);
                             c.Source = CopySource.Prize;
@@ -1554,8 +1572,8 @@ public static partial class AlleyTest
             int ownedAfter = q?.Collection.Owned(code) ?? -1, reloaded = q != null ? RoundTrip(q, printings, cards).Collection.Owned(code) : -1;
             bool origStays = q != null && orig != null && q.Collection.CopiesOf(code).Any(c => c == orig && c.Id == idBefore && c.Seed == seedBefore && c.IsSlab);
             Check($"Orvel's Table: staking one of 3 {(code != 0 ? Name(code) : "-")} against his slab of the same card and winning leaves {ownedAfter} owned ({reloaded} after a reload; "
-                  + $"{ownedBefore} before), your staked copy back as it was ({origStays}), his slab {(won4?.Ante?.Added?.Kept == true ? "kept" : "a 4th copy, for 0 DP")}",
-                won4?.Ante?.Outcome == "win" && ownedBefore == Collection.MaxCopies && ownedAfter <= Collection.MaxCopies && reloaded <= Collection.MaxCopies && origStays
+                  + $"{ownedBefore} before), your staked copy back as it was ({origStays}), his slab {(won4?.Ante?.Added?.Kept == true ? "kept beside your three" : "sold on arrival")}",
+                won4?.Ante?.Outcome == "win" && ownedBefore == Collection.DeckCopies && won4.Ante.Added?.Kept == true && ownedAfter == ownedBefore + 1 && reloaded == ownedAfter && origStays
                 && Ledger.Net(q!) == q!.Dp - Profile.StartingDp);
 
             // Hold at Orvel's refuses a card that isn't in the collection (sold, or a copy never yours): nothing moves.

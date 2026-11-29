@@ -584,12 +584,20 @@ public static class CampaignTest
         var again = circuits.Record(profile, 0, 0, 0);
         Check($"replaying a cleared match is a rematch: {Circuits.RepeatWinDp} DP, no bonus or prize ({again.Summary})", again.Dp == Circuits.RepeatWinDp && again.Repeat && again.ClearedCircuit == null);
 
-        // The 3-copy cap: a 4th copy becomes DP, or replaces a less rare copy.
+        // Keeping copies (JAK-38): every version is kept; a 4th Raw copy identical to three you own (rarity, printing, condition
+        // word) becomes DP, and nothing you own is ever displaced.
         var c3 = new Collection();
         uint card = 89631139;
-        for (int i = 0; i < 3; i++) c3.AddPulled(card, Rarity.Common);
-        var extra = c3.AddPulled(card, Rarity.Common);
-        Check($"a 4th common copy is sold for {extra.Dp} DP", !extra.Kept && extra.Dp == Collection.SellValue(Rarity.Common) && c3.Count(card) == 3);
+        CardCopy Pulled(Rarity rarity, int grade)
+        {
+            var c = c3.NewCopy(card, rarity, CopySource.Pack);
+            c.Grade = grade;
+            c.Paid = 2 * Collection.SellValue(rarity);
+            return c;
+        }
+        for (int i = 0; i < 3; i++) c3.Take(Pulled(Rarity.Common, 8));
+        var extra = c3.Take(Pulled(Rarity.Common, 7));
+        Check($"a 4th identical common copy (Raw Near Mint) is sold for {extra.Dp} DP", !extra.Kept && extra.Dp == c3.SellPrice(Pulled(Rarity.Common, 7)) && extra.Dp > 0 && c3.Count(card) == 3);
         // A pack of nothing but extra copies must never pay back its price (or packs of a finished set print DP).
         var payback = catalog.Sets.Select(set =>
         {
@@ -602,11 +610,12 @@ public static class CampaignTest
             return (set, average: dp / 100 / set.Price);
         }).OrderByDescending(x => x.average).First();
         Check($"a pack of extra copies pays back at most {payback.average:P0} of its price ({payback.set.Info.Name})", payback.average <= 0.5);
-        var upgrade = c3.AddPulled(card, Rarity.SecretRare);
-        Check($"a rarer 4th copy replaces a common (sold for {upgrade.Dp} DP)",
-            upgrade.Kept && upgrade.Replaced == Rarity.Common && c3.Count(card) == 3 && c3.Best(card) == Rarity.SecretRare);
-        var cheaper = c3.AddPulled(card, Rarity.Common);
-        Check("a 4th copy no rarer than the rest is sold", !cheaper.Kept && c3.Count(card) == 3);
+        var rarer = c3.Take(Pulled(Rarity.SecretRare, 8));
+        Check($"a rarer 4th copy is kept beside the three commons, nothing replaced ({c3.Count(card)} copies, best {c3.Best(card)})",
+            rarer.Kept && rarer.Replaced == null && rarer.Dp == 0 && c3.Count(card) == 4 && c3.Best(card) == Rarity.SecretRare && c3.CopiesOf(card).Count(c => c.Rarity == Rarity.Common) == 3);
+        var otherWord = c3.Take(Pulled(Rarity.Common, 9));
+        var cheaper = c3.Take(Pulled(Rarity.Common, 8));
+        Check($"a 4th common in another condition (Raw Mint) is kept; another Near Mint common is sold ({c3.Count(card)} copies)", otherWord.Kept && !cheaper.Kept && c3.Count(card) == 5);
 
         foreach (var pull in PackCatalog.Open(catalog.Sets[0], rng)) profile.Collection.AddPulled(pull.Code, pull.Rarity);
         profile.PacksOpened = 1;
@@ -1341,6 +1350,17 @@ public static class CampaignTest
             && gift.Rarity == printings.Commonest(veraSig, 0) && gift.Event == "beat:vera" && firstReward.WinsAdded.SequenceEqual(new[] { ("vera", 1) })
             && firstReward.Grants.Contains(gift) && CardUnlocks.Events(firstGrants).Contains("beat:vera") && gifted.Unlocks.Contains("gift:vera")
             && CardUnlocks.For("beat:vera", firstGrants) == gift && gift.Text.StartsWith("Vera's gift: Gearfried the Swordmaster · Raw · Near Mint"));
+        // With three copies of her signature owned already, the gift is its rarest printing, kept beside them (JAK-38: nothing swapped out).
+        {
+            var full3 = Fresh(20261128);
+            full3.Collection.Add(veraSig, printings.Commonest(veraSig, 0), 3, CopySource.Shop, 50);
+            var three = full3.Collection.CopiesOf(veraSig).ToList();
+            var g3 = Beat(full3, "vera").grants.FirstOrDefault(g => g.Kind == GrantKind.RivalGift);
+            var veraRarest = printings.Rarest(veraSig, 0);
+            Check($"three copies of Vera's signature owned: her gift is its rarest printing ({g3?.Rarity}), kept as a 4th beside the three ({full3.Collection.Owned(veraSig)} owned), none swapped out",
+                g3 != null && g3.Copy != null && g3.Rarity == veraRarest && full3.Collection.Owned(veraSig) == 4 && three.All(full3.Collection.CopiesOf(veraSig).Contains)
+                && full3.Collection.CopiesOf(veraSig).Contains(g3.Copy));
+        }
         // The story queue in the save (TODO 2026-11-06): a result's batch (its events, fill, partner and grants) written as optional
         // "storyq" lines and read back the same; an old save loads with none, and an old build skips the lines (the rest reads
         // the same). The grants are display only: a save holding the gift's batch loads with the gift owned once, the queued

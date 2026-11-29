@@ -35,8 +35,8 @@ public static class VersionSetup
 
 /// <summary>
 /// `--copies-test`, card versions phase 2 (docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md 4, 9.2, 12): a copy records its printing
-/// and text; the save round-trips them and reads an older line; stamps come from seeds, not from a shared Random; a 4th
-/// copy keeps the lone version; Assign and Count work per text.
+/// and text; the save round-trips them and reads an older line; stamps come from seeds, not from a shared Random; every
+/// version is kept (a 4th identical copy sells: JAK-38); Assign and Count work per text.
 /// </summary>
 public static partial class CopiesTest
 {
@@ -256,7 +256,7 @@ public static partial class CopiesTest
         Check($"a won stake's text is derived when it is won, from the printing's month (2002 Sangan: text {won1.Text}; 2023: {won2.Text}; no printing: {won3.Text}); Paid stays 0",
             won1.Text == SanganPre && won1.Set == "MRD-069" && won2.Text == 0 && won2.Printed == "2023-04" && won3.Text == 0 && won3.Set == "" && won1.Paid == 0 && won1.Source == CopySource.Ante);
 
-        // ---- The lone-text keep (4.3) -----------------------------------------------------------------------------
+        // ---- Keeping copies: the version rule (JAK-38; it replaced the lone-text keep of 4.3) ---------------------------
         Collection Owning(params (Rarity rarity, uint text, int slab)[] copies)
         {
             var col = Fresh(0xC0).Collection;
@@ -277,84 +277,85 @@ public static partial class CopiesTest
             col.Stamp(c, text == 0 ? "MRD-EN069" : "MRD-069", text == 0 ? "2023-04" : "2002-06");
             return c;
         }
-        var saved = Collection.KeepLoneText;
-        try
+        // The version rule (JAK-38, KEEP-COPIES-SPEC section 3): every version is kept; a 4th Raw copy sells on arrival only
+        // when three Raw copies identical to it (rarity, printing, text, condition word) are owned; nothing is ever displaced.
+        // (Scenarios A-G were the lone-text rule's: under the version rule each 4th copy here is another version, so it stays.)
         {
-            foreach (var keep in new[] { true, false })
+            bool Kept4(Added got, bool wouldKeep, Collection col, int originals, int current) =>
+                got.Kept && wouldKeep && got.Replaced == null && got.Dp == 0 && col.Owned(SanganBase) == 4 && col.Count(SanganBase, SanganPre) == originals && col.Count(SanganBase, 0) == current;
+            // A: three current copies worth more, a lone original arrives.
+            var col = Owning((Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0));
+            var incoming = NewOne(col, Rarity.Common, SanganPre);
+            bool wouldKeep = col.WouldKeep(incoming);
+            var got = col.Take(incoming);
+            Check($"versions: a 4th copy that is a new original is kept beside three current Ultras, nothing goes (kept {got.Kept}, {col.Count(SanganBase, SanganPre)} original, {col.Count(SanganBase, 0)} current, {got.Dp} DP)",
+                Kept4(got, wouldKeep, col, 1, 3));
+            // B: a lone original and two current copies; another current Ultra arrives (identical to two: not three).
+            col = Owning((Rarity.Common, SanganPre, 0), (Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0));
+            incoming = NewOne(col, Rarity.UltraRare, 0);
+            wouldKeep = col.WouldKeep(incoming);
+            got = col.Take(incoming);
+            Check($"versions: a 3rd identical current Ultra is kept and the lone original stays ({col.Count(SanganBase, SanganPre)} original, {col.Count(SanganBase, 0)} current, owned {col.Owned(SanganBase)})",
+                Kept4(got, wouldKeep, col, 1, 3));
+            // C: three originals of three rarities, a current Common arrives.
+            col = Owning((Rarity.Common, SanganPre, 0), (Rarity.SuperRare, SanganPre, 0), (Rarity.UltraRare, SanganPre, 0));
+            incoming = NewOne(col, Rarity.Common, 0);
+            wouldKeep = col.WouldKeep(incoming);
+            got = col.Take(incoming);
+            Check($"versions: a new text's copy is kept beside three originals, none goes ({col.Count(SanganBase, 0)} current, {col.Count(SanganBase, SanganPre)} original)",
+                Kept4(got, wouldKeep, col, 3, 1) && col.All.Any(c => c.Text == SanganPre && c.Rarity == Rarity.Common));
+            // D: three slabs of the same version: slabs never count toward a version's three, so a Raw copy arrives and stays.
+            col = Owning((Rarity.UltraRare, 0, 9), (Rarity.UltraRare, 0, 9), (Rarity.UltraRare, 0, 9));
+            incoming = NewOne(col, Rarity.UltraRare, 0);
+            wouldKeep = col.WouldKeep(incoming);
+            got = col.Take(incoming);
+            Check($"versions: beside three slabs a Raw copy of their card and printing is kept (slabs don't count: kept {got.Kept}, owned {col.Owned(SanganBase)})", Kept4(got, wouldKeep, col, 0, 4));
+            // F: a better original beside a Common original and two current slabs: both originals stay.
+            col = Owning((Rarity.Common, SanganPre, 0), (Rarity.UltraRare, 0, 9), (Rarity.UltraRare, 0, 9));
+            var worse = col.CopiesOf(SanganBase).First(c => c.Text == SanganPre);
+            incoming = NewOne(col, Rarity.UltraRare, SanganPre);
+            wouldKeep = col.WouldKeep(incoming);
+            got = col.Take(incoming);
+            Check($"versions: a better original joins the Common one beside two current slabs; the Common original {(col.CopiesOf(SanganBase).Contains(worse) ? "stays" : "goes")}",
+                Kept4(got, wouldKeep, col, 2, 2) && col.CopiesOf(SanganBase).Contains(worse));
+            // G: a worse original beside a better one and two current slabs: another rarity, so it's kept too.
+            col = Owning((Rarity.UltraRare, SanganPre, 0), (Rarity.UltraRare, 0, 9), (Rarity.UltraRare, 0, 9));
+            incoming = NewOne(col, Rarity.Common, SanganPre);
+            wouldKeep = col.WouldKeep(incoming);
+            got = col.Take(incoming);
+            Check($"versions: a worse original of another rarity is kept beside the better one (kept {got.Kept}, {col.Count(SanganBase, SanganPre)} originals)", Kept4(got, wouldKeep, col, 2, 2));
+            // H: three identical Raw copies: the 4th identical one sells on arrival for its Sell price, the three untouched.
+            col = Owning((Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0));
+            var three = col.CopiesOf(SanganBase).ToList();
+            incoming = NewOne(col, Rarity.UltraRare, 0);
+            wouldKeep = col.WouldKeep(incoming);
+            int identical = col.Identical(incoming);
+            got = col.Take(incoming);
+            Check($"versions: a 4th identical Raw copy ({identical} identical owned) sells on arrival for {got.Dp} DP (its Sell price {col.SellPrice(incoming)}); the three stay, nothing replaced",
+                identical == 3 && !wouldKeep && !got.Kept && got.Copy == null && got.Replaced == null && got.Dp == col.SellPrice(incoming) && col.CopiesOf(SanganBase).SequenceEqual(three));
+            // KeyOf: Raw 9 and 10 are one version (Mint); a slab is never a Raw copy's version; "" printing is its own.
+            var k9 = NewOne(col, Rarity.UltraRare, 0); k9.Grade = 9;
+            var k10 = NewOne(col, Rarity.UltraRare, 0); k10.Grade = 10;
+            var kSlab = NewOne(col, Rarity.UltraRare, 0); kSlab.Grade = 9; kSlab.Slab = 9;
+            var kUnstamped = col.NewCopy(SanganBase, Rarity.UltraRare, CopySource.Pack); kUnstamped.Grade = 8;
+            Check($"KeyOf: Raw 9 and Raw 10 are one version ({col.KeyOf(k9).Word}), a slab 9 another ({col.KeyOf(kSlab).Word}), an unrecorded printing another ({col.KeyOf(kUnstamped)})",
+                col.KeyOf(k9) == col.KeyOf(k10) && col.KeyOf(k9).Word == "Mint" && col.KeyOf(kSlab) != col.KeyOf(k9) && col.KeyOf(kUnstamped) != col.KeyOf(incoming)
+                && col.KeyOf(kUnstamped).Set == "" && col.KeyOf(incoming).Set == "MRD-EN069" && col.KeyOf(incoming).Text == 0 && col.KeyOf(worse).Text == SanganPre);
+            // The harness knob: Three plays the old rule exactly (scenario A: the original stays and a current copy goes), All keeps even an identical 4th.
+            var savedKeep = Collection.Keep;
+            try
             {
-                Collection.KeepLoneText = keep;
-                string mode = keep ? "KeepLoneText" : "KeepLoneText off";
-                // A: three current copies worth more, a lone original arrives (the 2002 Sangan worth less than your three 2023 ones).
-                var col = Owning((Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0));
-                var incoming = NewOne(col, Rarity.Common, SanganPre);
-                bool wouldKeep = col.WouldKeep(incoming);
-                var got = col.Take(incoming);
-                Check(keep
-                    ? $"{mode}: a 4th copy that is a new original is kept, and a current one goes (kept {got.Kept}, {col.Count(SanganBase, SanganPre)} original, {col.Count(SanganBase, 0)} current, {got.Dp} DP)"
-                    : $"{mode}: the 4th copy, a cheaper original, is sold on the spot as before (kept {got.Kept}, {col.Count(SanganBase, SanganPre)} original, {got.Dp} DP)",
-                    keep ? got.Kept && wouldKeep && col.Count(SanganBase, SanganPre) == 1 && col.Count(SanganBase, 0) == 2 && col.Owned(SanganBase) == 3 && got.Dp > 0
-                         : !got.Kept && !wouldKeep && col.Count(SanganBase, SanganPre) == 0 && col.Count(SanganBase, 0) == 3 && got.Dp == col.SellPrice(incoming));
-                // B: a lone original (the cheapest) and two current copies; a current one arrives. Its text is a duplicate: it goes, the lone original stays.
-                col = Owning((Rarity.Common, SanganPre, 0), (Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0));
-                incoming = NewOne(col, Rarity.UltraRare, 0);
-                wouldKeep = col.WouldKeep(incoming);
-                got = col.Take(incoming);
-                Check(keep
-                    ? $"{mode}: a lone original is never the copy that goes: a 4th current copy displaces a duplicate text ({col.Count(SanganBase, SanganPre)} original kept, {col.Count(SanganBase, 0)} current, owned {col.Owned(SanganBase)})"
-                    : $"{mode}: today's rule: the cheapest copy goes even if it's the only original ({col.Count(SanganBase, SanganPre)} original left, {col.Count(SanganBase, 0)} current)",
-                    keep ? col.Count(SanganBase, SanganPre) == 1 && col.Count(SanganBase, 0) == 2 && col.Owned(SanganBase) == 3
-                         : col.Count(SanganBase, SanganPre) == 0 && col.Count(SanganBase, 0) == 3 && got.Kept && wouldKeep);
-                // C: three originals, a current copy you don't own a text of arrives: it stays, the cheapest original goes.
-                col = Owning((Rarity.Common, SanganPre, 0), (Rarity.SuperRare, SanganPre, 0), (Rarity.UltraRare, SanganPre, 0));
-                incoming = NewOne(col, Rarity.Common, 0);
-                wouldKeep = col.WouldKeep(incoming);
-                got = col.Take(incoming);
-                Check(keep
-                    ? $"{mode}: a new copy of a text you don't own yet stays; the cheapest of the duplicates goes ({col.Count(SanganBase, 0)} current, {col.Count(SanganBase, SanganPre)} original)"
-                    : $"{mode}: the new Common current copy is the cheapest, so it is sold ({col.Count(SanganBase, 0)} current, {col.Count(SanganBase, SanganPre)} original)",
-                    keep ? got.Kept && wouldKeep && col.Count(SanganBase, 0) == 1 && col.Count(SanganBase, SanganPre) == 2 && !col.All.Any(c => c.Text == SanganPre && c.Rarity == Rarity.Common)
-                         : !got.Kept && !wouldKeep && col.Count(SanganBase, 0) == 0 && col.Count(SanganBase, SanganPre) == 3);
-                // D: no copy qualifies (three slabs: nothing Raw to swap, today's rule): the new one sells either way.
-                col = Owning((Rarity.UltraRare, 0, 9), (Rarity.UltraRare, 0, 9), (Rarity.UltraRare, 0, 9));
-                incoming = NewOne(col, Rarity.UltraRare, SanganPre);
-                wouldKeep = col.WouldKeep(incoming);
-                got = col.Take(incoming);
-                Check($"{mode}: with three slabs and no Raw copy to swap, the 4th copy sells as it always did (kept {got.Kept}, owned {col.Owned(SanganBase)})", !got.Kept && !wouldKeep && col.Owned(SanganBase) == 3);
-                // F: same-text copies swap (a lone original at the bottom, two current slabs, a better original arrives): the better one stays, the worse goes.
-                col = Owning((Rarity.Common, SanganPre, 0), (Rarity.UltraRare, 0, 9), (Rarity.UltraRare, 0, 9));
-                var worse = col.CopiesOf(SanganBase).First(c => c.Text == SanganPre);
-                incoming = NewOne(col, Rarity.UltraRare, SanganPre);
-                wouldKeep = col.WouldKeep(incoming);
-                got = col.Take(incoming);
-                Check($"{mode}: a better original replaces the Common one beside two current slabs (kept {got.Kept}, the Common original {(col.CopiesOf(SanganBase).Contains(worse) ? "stays" : "goes")}, {col.Count(SanganBase, SanganPre)} original, {col.Count(SanganBase, 0)} current)",
-                    got.Kept && wouldKeep && !col.CopiesOf(SanganBase).Contains(worse) && col.Count(SanganBase, SanganPre) == 1 && col.Count(SanganBase, 0) == 2 && col.CopiesOf(SanganBase).Any(c => c.Rarity == Rarity.UltraRare && c.Text == SanganPre));
-                // G: and the reverse: a worse original does not displace the better one; it is the copy that goes (a text held twice).
-                col = Owning((Rarity.UltraRare, SanganPre, 0), (Rarity.UltraRare, 0, 9), (Rarity.UltraRare, 0, 9));
-                incoming = NewOne(col, Rarity.Common, SanganPre);
-                wouldKeep = col.WouldKeep(incoming);
-                got = col.Take(incoming);
-                Check($"{mode}: a worse original beside two current slabs is the copy that goes (kept {got.Kept}, {col.Count(SanganBase, SanganPre)} original, {col.Count(SanganBase, 0)} current)",
-                    !got.Kept && !wouldKeep && col.Count(SanganBase, SanganPre) == 1 && col.Count(SanganBase, 0) == 2 && col.CopiesOf(SanganBase).Any(c => c.Rarity == Rarity.UltraRare && c.Text == SanganPre));
+                Collection.Keep = Collection.KeepRule.Three;
+                col = Owning((Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0));
+                var oldRule = col.Take(NewOne(col, Rarity.Common, SanganPre));
+                Collection.Keep = Collection.KeepRule.All;
+                var all = Owning((Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0), (Rarity.UltraRare, 0, 0));
+                var allGot = all.Take(NewOne(all, Rarity.UltraRare, 0));
+                Check($"Collection.Keep: Three is the old rule (the original kept, a current copy displaced: {oldRule.Replaced}, owned {col.Owned(SanganBase)}); All keeps an identical 4th (owned {all.Owned(SanganBase)})",
+                    oldRule.Kept && oldRule.Replaced == Rarity.UltraRare && col.Owned(SanganBase) == 3 && col.Count(SanganBase, SanganPre) == 1 && allGot.Kept && all.Owned(SanganBase) == 4);
             }
-            // E: a card with no timeline row (every copy text 0): the rule changes nothing, the same copy goes with it on or off.
-            string Play(bool keep)
-            {
-                Collection.KeepLoneText = keep;
-                var col = Fresh(0xD0).Collection;
-                var log = new List<string>();
-                for (int i = 0; i < 12; i++)
-                {
-                    var c = col.NewCopy(darkMagician, i % 3 == 0 ? Rarity.UltraRare : Rarity.Common, CopySource.Pack);
-                    c.Paid = 2 * Collection.SellValue(c.Rarity);
-                    col.Stamp(c, "LOB-005", "2002-03-08");
-                    var got = col.Take(c);
-                    log.Add($"{got.Kept}/{got.Dp}/{string.Join(",", col.CopiesOf(darkMagician).Select(x => x.Id))}");
-                }
-                return string.Join(";", log);
-            }
-            Check("a card with no timeline row keeps and sells exactly the same copies with KeepLoneText on or off (12 pulls)", Play(true) == Play(false));
+            finally { Collection.Keep = savedKeep; }
         }
-        finally { Collection.KeepLoneText = saved; }
 
         // ---- Assign per text, Count(base, text) ------------------------------------------------------------------------
         Collection Mixed(params (Rarity rarity, uint text)[] copies) => Owning(copies.Select(c => (c.rarity, c.text, 0)).ToArray());

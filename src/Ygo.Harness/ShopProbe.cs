@@ -334,7 +334,7 @@ public static class ShopProbe
                 double singlesPerDp = Run(0, false, out _), box20 = Run(0.20, true, out var fired20), box25 = Run(0.25, true, out _);
                 // What the guarantee adds: the box with it, against the same boxes without it (worth per box).
                 double added = (box20 - singlesPerDp / 0.8) * Pricing.Round5(ShopPrices.BoxPacks * set.Price * 0.8);
-                // Arbitrage: a finished collection (every pull is a 4th copy, or replaces a less rare one), then sell everything paid for.
+                // Arbitrage: a finished collection (3 gift copies of each card: a pull identical to them, Raw Near Mint at its commonest, sells on arrival), then sell everything paid for.
                 var full = Fresh();
                 foreach (var c in set.Pool.Values.SelectMany(x => x).Distinct()) full.Collection.Add(c, Commonest(c), 3, CopySource.Starter, 0);
                 ShopPrices.BoxDiscount = 0.25;

@@ -905,8 +905,8 @@ namespace YgoCampaign.Game
             void RestoreBrackets()
             {
                 _bracketScreen.Close();
-                // The collection exactly as it was: prize copies (and any set-completion copy) out, and any copy a prize
-                // replaced back in (a 4th copy swaps out your least valuable one; without it a deck can come up short).
+                // The collection exactly as it was: prize copies (and any set-completion copy) out, and any copy that left put
+                // back (nothing is pushed out by a prize since JAK-38, but a deck must never come up short if one ever is).
                 var now = profile.Collection.All.ToList();
                 foreach (var copy in now.Where(x => !copiesBefore.Contains(x))) profile.Collection.Remove(copy);
                 foreach (var copy in copiesBefore.Where(x => !now.Contains(x))) profile.Collection.Insert(copy);

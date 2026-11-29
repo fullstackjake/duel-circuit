@@ -27,7 +27,7 @@ namespace YgoCampaign.Game
         /// <summary>Your copies (not at the desk) carrying the text this entry asks for; every copy for an entry any copy plays.</summary>
         private int OwnedOfText(uint code)
         {
-            if (OwnedCards == null) return Collection.MaxCopies;
+            if (OwnedCards == null) return Collection.DeckCopies;
             var key = Banlist.BaseCode(code, _cards);
             var asked = AskedText(code);
             return asked == 0 ? OwnedCards.Count(key) : OwnedCards.Count(key, asked);
@@ -69,13 +69,21 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// The own-copies part of the detail line, per version for a card with an original text (spec 5.4): "own 3 · 1 original
-        /// (MRD-069, 2002) · 2 current"; "own 3" for any other card.
+        /// The own-copies part of the detail line (KEEP-COPIES-UI 2.2): "own 12 · 6 versions · 1 at the desk" for a card with one
+        /// text; per text for a card with an original (spec 5.4): "own 12 · 4 original (3 printings) · 8 current · 6 versions",
+        /// the printings named when there are one or two ("1 original (MRD-069, 2002)"). The versions part shows only when it
+        /// says more than the text parts; n counts the copies not at the desk.
         /// </summary>
         private string OwnCopiesLine(uint key, int owned)
         {
-            if (OwnedCards == null || !_versions.TextRows.Timeline(key).Any(r => r.Collectible)) return $"own {owned}";
-            var copies = OwnedCards.CopiesOf(key).Where(c => !c.AtDesk).ToList();
+            if (OwnedCards == null) return $"own {owned}";
+            var T = UiTheme.Current;
+            var all = OwnedCards.CopiesOf(key);
+            var copies = all.Where(c => !c.AtDesk).ToList();
+            int versions = copies.Select(OwnedCards.KeyOf).Distinct().Count(), desk = all.Count - copies.Count;
+            var deskPart = desk > 0 ? $" · <color={T.TextDimHex}>{desk} at the desk</color>" : "";
+            if (!_versions.TextRows.Timeline(key).Any(r => r.Collectible))
+                return $"own {owned}" + (versions >= 2 ? $" · {versions} versions" : "") + deskPart;
             var parts = new List<string> { $"own {owned}" };
             var rows = _versions.TextRows;
             bool several = rows.Timeline(key).Count(r => r.Collectible) > 1;
@@ -84,18 +92,20 @@ namespace YgoCampaign.Game
             {
                 var prints = text.Where(c => c.Set.Length > 0).Select(c => c.Printed.Length >= 4 ? $"{c.Set}, {c.Printed.Substring(0, 4)}" : c.Set).Distinct().ToList();
                 var until = several && rows.Row(text.Key) is TextRow row && row.Until.Length >= 7 ? $" until {CardTexts.ShortMonth(row.Until)}" : "";
-                parts.Add($"{text.Count()} original{until}{(prints.Count > 0 ? $" ({string.Join("; ", prints)})" : "")}");
+                var printed = prints.Count == 0 ? "" : prints.Count <= 2 ? $" ({string.Join("; ", prints)})" : $" ({prints.Count} printings)";
+                parts.Add($"{text.Count()} original{until}{printed}");
             }
             int current = copies.Count(c => !CardDetail.CarriesOriginal(c, rows));
             if (current > 0 || parts.Count == 1) parts.Add($"{current} current");
-            return string.Join(" · ", parts);
+            int groups = parts.Count - 1;
+            return string.Join(" · ", parts) + (versions > groups ? $" · {versions} versions" : "") + deskPart;
         }
 
         /// <summary>For automated checks: the own-copies line for a card (no markup).</summary>
         public string DebugOwnCopies(uint code)
         {
             var key = Banlist.BaseCode(code, _cards);
-            return OwnCopiesLine(key, OwnedCards?.Count(key) ?? 0);
+            return Plain(OwnCopiesLine(key, OwnedCards?.Count(key) ?? 0));
         }
 
         /// <summary>For automated checks: the texts the CARD TEXT switch offers for a card, and the shortfall notes under the deck.</summary>
@@ -165,12 +175,15 @@ namespace YgoCampaign.Game
             Report($"CARD TEXT on Sangan offers {string.Join(", ", sanganTexts.Select(c => _cards.Get(c)?.Name))} (every text: {_versions.PlayerTexts(sangan.Code).Count})",
                 sanganTexts.Contains(sanganRow.Code) && sanganTexts.Contains(sangan.Code) && sanganTexts.All(OwnedText));
             var ownLine = DebugOwnCopies(sangan.Code);
-            Report($"the own-copies line reads \"{ownLine}\"", ownLine == $"own 3 · 1 original ({original.Set}, {original.Printed.Substring(0, 4)}) · 2 current");
+            // (Its versions part shows only when the two current copies differ in condition: then 3 versions over 2 text parts.)
+            int sanganVersions = owned.CopiesOf(sangan.Code).Select(owned.KeyOf).Distinct().Count();
+            Report($"the own-copies line reads \"{ownLine}\" ({sanganVersions} versions)", ownLine == $"own 3 · 1 original ({original.Set}, {original.Printed.Substring(0, 4)}) · 2 current"
+                + (sanganVersions > 2 ? $" · {sanganVersions} versions" : ""));
             var detail = Plain(_detail.text);
             Report($"the detail shows it: \"{detail}\"", detail.Contains(ownLine));
             var sanganCopies = _cardDetail.DebugCopiesShown;
-            Report($"the card detail lists each copy's printing: \"{sanganCopies.Replace("\n", " / ")}\"",
-                sanganCopies.Split('\n').Length == 3 && sanganCopies.Contains($"{original.Set} {original.Printed.Substring(0, 4)} · ORIGINAL TEXT")
+            Report($"the card detail lists each version's printing, one line a version: \"{sanganCopies.Replace("\n", " / ")}\"",
+                sanganCopies.Split('\n').Length == sanganVersions && sanganCopies.Contains($"{original.Set} {original.Printed.Substring(0, 4)} · ORIGINAL TEXT")
                 && sanganCopies.Split('\n').Count(l => l.Contains("ORIGINAL TEXT")) == 1);
             yield return Shot("versions-campaign-sangan");
 

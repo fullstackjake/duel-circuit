@@ -504,7 +504,7 @@ namespace YgoCampaign.Game
                 else if (ante.Returned > 0) r.Stakes.Add(("Your stake", $"{ante.Returned:N0} DP back", T.Good));
                 if (ante.Won != null)
                     r.Stakes.Add(("Their card", $"{_campaign.StakeText(stake ?? new Stake { Code = ante.Won.Code, Rarity = ante.Won.Rarity, Grade = ante.Won.Grade, Slab = ante.Won.Slab })}"
-                        + (ante.Added is { Kept: false } ? " (a 4th copy: you keep your best three)" : " · yours"), T.Gold));
+                        + (ante.Added is { Kept: false } ? " (a 4th identical copy: you keep your three)" : " · yours"), T.Gold));
                 else if (stake != null) r.Stakes.Add(("Their card", $"{_cardPack!.Get(stake.Code)?.Name} · back in their binder", T.TextMuted));
                 if (ante.Outcome == "firstturn") r.Stakes.Add(("First-turn rule", "lost before your first turn: nothing charged", T.Good));
                 // Your card at Orvel's: back, or on Moth's rail at its tag.

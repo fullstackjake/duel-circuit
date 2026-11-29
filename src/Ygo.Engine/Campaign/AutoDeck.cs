@@ -59,7 +59,7 @@ namespace Ygo.Engine.Campaign
         /// Copies of a card you may put in a deck: what you own, within the ban list (base card code).
         /// </summary>
         private static int Allowed(uint code, Collection owned, Banlist list, ICardDataProvider cards, Func<uint, bool>? released = null) =>
-            released != null && !released(code) ? 0 : Math.Min(owned.Count(code), Math.Min(Collection.MaxCopies, list.Allowed(code, cards)));
+            released != null && !released(code) ? 0 : Math.Min(owned.Count(code), Math.Min(Collection.DeckCopies, list.Allowed(code, cards)));
 
         /// <summary>
         /// Makes <paramref name="deck"/> legal for the campaign: drops copies over the ban list or over what you own, then

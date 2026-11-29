@@ -721,6 +721,9 @@ namespace YgoCampaign.Game
             // `-editorcheck <folder>` (absolute; with -mods <empty folder>): the deck editor's leave question, lists, keys, red
             // badges and problem links (DuelController.EditorCheck).
             if (Arg("-editorcheck") is string editorCheck) StartCoroutine(EditorCheck(editorCheck));
+            // `-copiescheck <folder>` (absolute; with -mods <empty folder>): keep every version, pick which copy plays, Sell spares
+            // (JAK-38, DuelController.CopiesCheck).
+            if (Arg("-copiescheck") is string copiesCheck) StartCoroutine(CopiesCheck(copiesCheck));
 #endif
             // `-aboutcheck <folder> [-aboutlicenses <folder>]` (absolute): the About screen from the menu (DuelController.AboutCheck).
             var aboutCheck = Arg("-aboutcheck");
@@ -738,7 +741,7 @@ namespace YgoCampaign.Game
             if (Arg("-typecheck") is string typeCheck) StartCoroutine(TypeCheck(typeCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // A check that throws stops its coroutine; without this the app would sit there forever. Fail and quit instead.
             if (PromptTiming)
@@ -861,6 +864,11 @@ namespace YgoCampaign.Game
 
         /// <summary>The deck picked on the versus screen: one of your campaign decks, or a loaner ("loaner:..."); null: your campaign deck.</summary>
         private string? _versusDeck;
+
+        /// <summary>The copies your seat's slots played in the last duel started (Main then Extra; null outside the campaign), for checks.</summary>
+        private List<CardCopy?>? _lastYourCopies;
+        /// <summary>The copies your deck lent to a tag partner played in the last duel started (null when none was lent), for checks.</summary>
+        private List<CardCopy?>? _lastPartnerCopies;
 
         /// <summary>The cards (base codes) whose originals your deck played as current text in the last duel started (for checks).</summary>
         private List<uint> _textsDowngraded = new List<uint>();
@@ -1685,15 +1693,20 @@ namespace YgoCampaign.Game
             bool campaignDuel = campaignMatch != null || campaignTag != null || campaignCup != null || campaignRound != null
                                 || guestDuel != null || bracketMatch != null || alleyTable != null || ladderSeat != null;
             var owner = humanSeat && lesson == null ? _campaign.Profile : null;
-            // Your copies: each of your deck's slots plays one (best first), and the cards carry their slot through the duel.
+            // Your copies: each of your deck's slots plays one, the copies picked in the editor first (the deck's #pins, your
+            // seat only: JAK-38), the rest best first; the cards carry their slot through the duel.
             var yourCopies = owner?.Collection.Assign(decks[0], _cardPack!);
+            _lastYourCopies = yourCopies;
+            _lastPartnerCopies = null;
             if (humanSeat && lesson == null && _showDuel == null && campaignDuel)
                 decks[0] = PlayTexts.ForTable(decks[0], yourCopies, rules.Texts, _campaign.Texts, _cardPack!, out _textsDowngraded);
             // Your deck in your partner's hands (lent to Kit, or your edit of theirs) plays the same texts, from your copies;
             // their own decks and loaners play as authored.
             if (tag != null && lesson == null && _showDuel == null && campaignDuel && _campaign.PlaysYourTexts(tag.Decks[1]))
             {
-                var partnerCopies = _campaign.Profile?.Collection.Assign(partnerDecks[0], _cardPack!);
+                // (Pins are your seat's only: your deck lent to a partner plays best-first, as before.)
+                var partnerCopies = _campaign.Profile?.Collection.Assign(partnerDecks[0], _cardPack!, usePins: false);
+                _lastPartnerCopies = partnerCopies;
                 partnerDecks[0] = PlayTexts.ForTable(partnerDecks[0], partnerCopies, rules.Texts, _campaign.Texts, _cardPack!, out var partnerDown);
                 _textsDowngraded.AddRange(partnerDown.Where(c => !_textsDowngraded.Contains(c)));
             }

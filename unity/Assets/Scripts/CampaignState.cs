@@ -371,6 +371,57 @@ namespace YgoCampaign.Game
             return most;
         }
 
+        /// <summary>Your saved campaign decks (not loaners), loaded once: what <see cref="NeededByDecks"/> reads, and the decks' picks.</summary>
+        public List<Deck> SavedDecks()
+        {
+            var decks = new List<Deck>();
+            foreach (var name in _library.CampaignNames)
+            {
+                if (IsLoanerDeck(name)) continue;
+                var deck = _library.Load(name);
+                deck.Name = name;
+                decks.Add(deck);
+            }
+            return decks;
+        }
+
+        /// <summary>
+        /// <see cref="NeededByDecks"/> for every card at once, from one load of each deck (Sell spares and the long copy lists:
+        /// NeededByDecks loads every deck per call).
+        /// </summary>
+        public Func<uint, int> NeededByDecksNow(IReadOnlyList<Deck>? decks = null)
+        {
+            var most = new Dictionary<uint, int>();
+            foreach (var deck in decks ?? SavedDecks())
+                foreach (var g in deck.Main.Concat(deck.Extra).Concat(deck.Side).GroupBy(c => Banlist.BaseCode(c, _cards)))
+                    most[g.Key] = Math.Max(most.TryGetValue(g.Key, out var n) ? n : 0, g.Count());
+            return code => most.TryGetValue(code, out var n) ? n : 0;
+        }
+
+        /// <summary>
+        /// What Sell spares would sell now (docs/dev/KEEP-COPIES-SPEC-2026-11-28.md section 3): <see cref="Collection.Spares"/>
+        /// with what your saved decks need and every copy they pick (<see cref="CopyPins.PinnedIds"/>), and, per picked copy, the
+        /// decks that pick it (the Sell tabs' "picked in" tags). Computed on a redraw, never per frame.
+        /// </summary>
+        public (List<CardCopy> spares, Func<uint, int> needed, Dictionary<int, List<string>> pickedIn) SparesNow()
+        {
+            SparesNowCalls++;
+            var decks = SavedDecks();
+            var needed = NeededByDecksNow(decks);
+            var pickedIn = new Dictionary<int, List<string>>();
+            foreach (var deck in decks)
+                foreach (var id in CopyPins.Read(deck).Values.Distinct())
+                {
+                    if (!pickedIn.TryGetValue(id, out var names)) pickedIn[id] = names = new List<string>();
+                    names.Add(DeckTitle(deck.Name));
+                }
+            var spares = Profile?.Collection.Spares(needed, CopyPins.PinnedIds(decks)) ?? new List<CardCopy>();
+            return (spares, needed, pickedIn);
+        }
+
+        /// <summary>How many times <see cref="SparesNow"/> ran (for the checks: never on every key).</summary>
+        public int SparesNowCalls { get; private set; }
+
         /// <summary>Every saved deck that plays a card (for the desks' warnings).</summary>
         public List<string> DecksUsing(uint baseCode) =>
             _library.CampaignNames.Where(n => !IsLoanerDeck(n) && _library.Load(n).Main.Concat(_library.Load(n).Extra).Any(c => Banlist.BaseCode(c, _cards) == baseCode)).ToList();
@@ -520,9 +571,10 @@ namespace YgoCampaign.Game
             var down = new List<uint>();
             var byList = new List<uint>();
             var shortOf = new List<uint>();
-            void Map(Deck d)
+            void Map(Deck d, bool yours)
             {
-                PlayTexts.ForTable(d, owned?.Assign(d, _cards), texts, Texts, _cards, out var played);
+                // Your deck honours its copy picks (#pins); your deck in a partner's hands doesn't (pins are your seat's only).
+                PlayTexts.ForTable(d, owned?.Assign(d, _cards, usePins: yours), texts, Texts, _cards, out var played);
                 down.AddRange(played.Where(c => !down.Contains(c)));
                 // The cards the table itself plays as current text (owning every copy wouldn't help).
                 PlayTexts.ForTable(d, null, texts, Texts, _cards, out var listed);
@@ -530,8 +582,8 @@ namespace YgoCampaign.Game
                 if (owned != null)
                     shortOf.AddRange(CollectionRules.TextShortfalls(d, owned, Texts, _cards).Select(p => p.Code).Where(c => !shortOf.Contains(c)));
             }
-            Map(deck);
-            if (PlaysYourTexts(partnerDeck)) Map(_library.Load(partnerDeck));
+            Map(deck, yours: true);
+            if (PlaysYourTexts(partnerDeck)) Map(_library.Load(partnerDeck), yours: false);
             if (down.Count == 0) return "";
             string Names(IEnumerable<uint> codes) => string.Join(", ", codes.Select(c => _cards.Get(c)?.Name ?? c.ToString()));
             var line = down.Count == 1 ? $"1 card plays its current text here: {Names(down)}." : $"{down.Count} cards play their current text here: {Names(down)}.";

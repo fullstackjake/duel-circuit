@@ -23,8 +23,8 @@ namespace Ygo.Engine
         public Dictionary<string, string> Notes = new Dictionary<string, string>();
         // "passes": Ban Pass cards (campaign); "loaner": the recipe a custom loaner was made from; "originals": the deck
         // plays its era's original texts, and "current" the ids it keeps on current text on purpose (the `#originals`
-        // lint, docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md S3).
-        public static readonly string[] NoteKeys = { "era", "tier", "about", "why", "source", "banlist", "price", "title", "label", "passes", "loaner", "recipe", "partner", "rating", "originals", "current", "set" };
+        // lint, docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md S3); "pins": the copy each slot plays (Campaign.CopyPins, JAK-38).
+        public static readonly string[] NoteKeys = { "era", "tier", "about", "why", "source", "banlist", "price", "title", "label", "passes", "loaner", "recipe", "partner", "rating", "originals", "current", "set", "pins" };
 
         public string Note(string key) => Notes.TryGetValue(key, out var v) ? v : "";
 

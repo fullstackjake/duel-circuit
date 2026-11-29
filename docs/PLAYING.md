@@ -238,6 +238,7 @@ further down work in more places.
 | **Ctrl+Shift+S** | Save as... (a new name) | Works |
 | **F2** | Rename... | Works |
 | **P** | Find in packs for the selected card (campaign only) | Types a P |
+| **C** | Open the **Your copies** tab for the selected card (campaign, your own collection); in the bigger card view it switches between **Card text** and **Your copies** | Types a C |
 | **Esc** | Close the top thing, then leave (see below) | Only leaves the box |
 
 - **Esc** closes one thing at a time, in this order (the ban list menu, the name box and the Find in packs panel close
@@ -367,7 +368,25 @@ Some cards have more than one look or wording:
   **Current text** and the original.
 
 Your choice applies to every copy of that card in the deck, and to the copies you add after. All versions count as
-the same card for limits and for your collection.
+the same card for limits and for your collection. In the campaign you can own copies of several versions at once (see
+[Your copies](#your-copies) below and [CAMPAIGN.md](CAMPAIGN.md#a-4th-copy)). In the card's detail, the list of your
+copies is grouped by version, with a line like "and 2 more versions".
+
+### Your copies
+
+In the campaign, on your own collection, you choose which copies of a card a deck plays. Select a card and click
+**Copies** (left side) or press **C**. The bigger card view opens on **Your copies**, with one row per version you own:
+its rarity, printing, text and condition word, how many you have, and how many this deck plays.
+
+- **+** picks the best copy of that version that isn't picked yet. **−** takes the last pick off. A deck holds at most 3 of a card, so you can't pick more than the deck has slots for.
+- A copy at the Grading Desk is listed apart and can't be picked.
+- **Clear picks** puts every slot of that card back on your best copies.
+- Picks are saved with the deck. A pick counts as a deck change: the Save dot lights, and **Undo** takes it back.
+- The picked copies play in your duels. They don't play when you lend the deck to a tag partner.
+- A pick is a preference, not a lock. You can still sell, grade or stake a picked copy. If a pick is away at the Grading
+  Desk, gone, or doesn't fit the deck's text (for example, an original-text copy in a deck that plays the current
+  text), its slot plays your next best copy. A card with such a pick wears an amber **!** chip, and its row says why.
+- The **Copies** button and **C** are hidden on a loaner collection and in free play.
 
 ### Planning your opening
 
@@ -475,7 +494,9 @@ An empty **Favorites** says how to fill it: "Cards you mark ☆ Favorite show he
 | Look at the whole field | Hold **Space** |
 | Close a window, go back | **Esc** (in the deck editor it closes one thing at a time, then goes Back) |
 | Save, undo, redo, search in the deck editor | **Ctrl+S**, **Ctrl+Z**, **Ctrl+Y**, **Ctrl+F** or **/** (**Cmd** on a Mac) |
-| Save as, rename, ban lists, find in packs in the deck editor | **Ctrl+Shift+S**, **F2**, **L**, **P** |
+| Save as, rename, ban lists, find in packs, your copies in the deck editor | **Ctrl+Shift+S**, **F2**, **L**, **P**, **C** |
+| Sell spares (Grading Desk Sell tab, Moth's van) | **S** |
+| All copies / Spares only (Sell tab) | **F** |
 | Move through menus and the shop | Arrow keys, then **Enter** (or **Space**) |
 | Next line in a story scene | Click, **Space** or **Enter** |
 

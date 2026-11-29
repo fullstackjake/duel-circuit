@@ -275,7 +275,7 @@ public static partial class Arbitrage
                     ToSeat(p, k);
                     var st = Seat(p) is AlleyOpponent o ? Ante.Next(p, o.Binder, ctx) : null;
                     if (st == null) return;
-                    while (p.Collection.Owned(st.Code) < Collection.MaxCopies)
+                    while (p.Collection.Owned(st.Code) < Collection.DeckCopies)
                     {
                         var r = printings.Commonest(st.Code, cards.Get(st.Code)?.Alias ?? 0);
                         var c = p.Collection.NewCopy(st.Code, r, CopySource.Shop);

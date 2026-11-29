@@ -109,7 +109,7 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Opens a pack into your collection: each pull a <see cref="CopySource.Prize"/> copy (Raw at the foil odds, or the
-        /// slab sealed at its grade), Paid 0. A 4th copy keeps your best three as any pull does, and pays no DP. Returns the
+        /// slab sealed at its grade), Paid 0. A 4th copy identical to three you own isn't kept, as any pull, and pays no DP. Returns the
         /// pulls in reveal order (least rare first, the slab last), as <see cref="PrizePacks.Give"/> does.
         /// </summary>
         public List<PrizePull> Give(Profile profile, uint seed)
@@ -128,6 +128,7 @@ namespace Ygo.Engine.Campaign
                 pull.Kept = added.Kept;
                 pull.Copy = added.Copy;
                 pull.Replaced = added.Replaced;
+                pull.NewVersion = added.NewVersion;
             }
             return PrizePacks.RevealOrder(pulls);
         }

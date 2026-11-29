@@ -539,6 +539,16 @@ art, no likeness to Yu-Gi-Oh! anime characters or other franchises. Their full l
   for the others.
   - Done 2026-11-05: every result queues its scenes when the duel ends (the alley's queue); the results screen takes them, Rematch and the shop put them back.
 
+## Keep copies (built 2026-11-29; docs/dev/KEEP-COPIES-SPEC-2026-11-28.md)
+
+Keep every version, pick which copies a deck plays, Sell spares (Linear JAK-38). Not verified:
+
+- [ ] Windows (the whole feature).
+- [ ] Controller pad A beyond the van's confirm (Sell spares at the desk, the Your copies tab).
+- [ ] A paid pack's "+N DP" badge on screen (4TH COPY and NEW VERSION were seen).
+- [ ] A 1920x1080 shop pack-tag clip ("Captain Brask and 1 more play...") that predates this change.
+- [ ] The owner's save has no spares yet (old rule): run Sell spares on it once it has some.
+
 ## Card versions (planned 2026-11-03; spec docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md)
 
 Collectible original and current texts by printing; an original plays as printed where its text was in force.

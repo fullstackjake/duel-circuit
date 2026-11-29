@@ -9,7 +9,8 @@ namespace YgoCampaign.Game
     /// The editor's shortcuts (docs/dev/EDITOR-QUICK-FIXES-SPEC-2026-11-20.md part D). Ctrl and Cmd both work on both systems.
     /// <list type="table">
     /// <item>Ctrl/Cmd+S: Save, also while a text field has the keyboard. Ctrl/Cmd+Shift+S: Save as…; F2: Rename… (DeckEditor.Names).</item>
-    /// <item>L: the ban list menu (DeckEditor.BanMenu); P: Find in packs, campaign only (DeckEditor.FindPacks). Not while typing.</item>
+    /// <item>L: the ban list menu (DeckEditor.BanMenu); P: Find in packs, campaign only (DeckEditor.FindPacks); C: the copy picker,
+    /// campaign on your own collection (DeckEditor.Copies; in the reading view it switches the tab). Not while typing.</item>
     /// <item>Ctrl/Cmd+Z: Undo; Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z: Redo. Not while typing (the field keeps the key).</item>
     /// <item>Ctrl/Cmd+F (also while typing) or "/" (a slash while typing): the search box takes the keyboard, its text selected.</item>
     /// <item>Esc: closes the top thing (the leave question, Save's bar, the reading view, the deck list, the test hand, the More
@@ -83,6 +84,10 @@ namespace YgoCampaign.Game
             // L: the ban list menu; P: Find in packs (campaign; also over the reading view, for its card). Not while typing.
             if (nav.L && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf) { OpenBanMenu(); Take(); return; }
             if (nav.P && !command && !grace && FindOffered && _browser == null && _savePrompt == null) { KeyFindPacks(); Take(); return; }
+            // The reading view's copy picker (C switches its tab; arrows, Enter, Backspace on Your copies), and C over the editor:
+            // the reading view on Your copies for the selected card (DeckEditor.Copies). Campaign, your own collection; not while typing.
+            if (_reading != null && !command && !grace && _savePrompt == null && ReadingKeys(nav)) { Take(); return; }
+            if (nav.C && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf && PicksOffered) { KeyCopies(); Take(); return; }
             if (command && f) { if (!overlay) AskSearchKeyboard(); Take(); return; }
             if (command && !typing && (y || (z && ShiftHeld()))) { if (!covered) Redo(); Take(); return; }
             if (command && !typing && z) { if (!covered) Undo(); Take(); return; }

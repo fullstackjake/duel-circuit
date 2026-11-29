@@ -330,7 +330,8 @@ namespace YgoCampaign.Game
             for (int s = 1; s <= 400 && seed < 0; s++)
             {
                 var pulls = PackCatalog.Open(db1, new System.Random(s));
-                bool Keeps(uint c) => profile.Collection.Count(c) + pulls.Count(p => p.Code == c) <= Collection.MaxCopies;
+                // (Kept whatever its version: fewer than 3 copies of the card at all can't make a 4th identical one.)
+                bool Keeps(uint c) => profile.Collection.Count(c) + pulls.Count(p => p.Code == c) <= Collection.IdenticalCopies;
                 var played = pulls.Where(p => Keeps(p.Code) && PackTags.For(p.Code, context).PlayedBy.Count > 0).ToList();
                 var plain = pulls.Where(p => Keeps(p.Code) && PackTags.For(p.Code, context).PlayedBy.Count == 0 && played.All(q => q.Code != p.Code)).ToList();
                 if (played.Count > 0 && plain.Count > 0) { seed = s; wish = plain[0].Code; }
@@ -338,7 +339,7 @@ namespace YgoCampaign.Game
             if (seed < 0) Report("a DB1 seed with a card someone plays and one nobody does", false);
             else
             {
-                profile.Wishlist[wish] = Collection.MaxCopies;
+                profile.Wishlist[wish] = Collection.DeckCopies;
                 profile.WishlistFor = profile.Deck;
                 _campaign.Save();
                 _shop.Open(visit: false);
@@ -492,7 +493,7 @@ namespace YgoCampaign.Game
             if (box == null || !box.Opened) Report($"a box of DB2 ({price} DP) opened", false);
             else
             {
-                int kept = box.Pulls.Count(p => p.added.Kept && p.added.Replaced == null) + _shop.DebugUnlockCopies;
+                int kept = box.Pulls.Count(p => p.added.Kept) + _shop.DebugUnlockCopies;
                 var promise = ShopPrices.BoxTop(db2);
                 Report($"a box of DB2 costs {price:N0} DP less its {box.Refund} DP refund ({dp} -> {profile.Dp})", profile.Dp == dp - price + box.Refund && box.Refund <= price / 2);
                 Report($"its {box.Pulls.Count} cards are in the collection ({kept} copies kept: {total} -> {profile.Collection.Total})",
@@ -500,12 +501,14 @@ namespace YgoCampaign.Game
                 Report($"its promise is a {promise}: {_cardPack!.Get(box.Topper.Code)?.Name} ({box.Topper.Rarity}{(box.Upgraded ? ", upgraded" : "")})",
                     promise == null || box.Topper.Rarity == promise);
                 Report($"it counts {ShopPrices.BoxPacks} packs opened ({opened} -> {profile.PacksOpened})", profile.PacksOpened == opened + ShopPrices.BoxPacks);
-                // The summary's parts add up: kept, upgrades and extra copies sold are every card of the box.
-                int boxKept = box.Pulls.Count(p => p.added.Kept && p.added.Replaced == null), boxUp = box.Pulls.Count(p => p.added.Kept && p.added.Replaced != null);
-                int boxSold = box.Pulls.Count(p => !p.added.Kept);
+                // The summary's parts add up: the copies kept and the identical extra copies sold are every card of the box; nothing
+                // you own is pushed out (no "upgrade" any more, JAK-38), and the new versions are counted apart.
+                int boxKept = box.Pulls.Count(p => p.added.Kept), boxSwapped = box.Pulls.Count(p => p.added.Replaced != null);
+                int boxSold = box.Pulls.Count(p => !p.added.Kept), boxVersions = box.Pulls.Count(p => !p.isNew && p.added.NewVersion);
                 var boxSummary = _shop.DebugSummary;
-                Report($"the box summary adds up ({boxSummary})", boxKept + boxUp + boxSold == box.Pulls.Count && boxSummary.Contains($"{boxKept} copies kept")
-                    && (boxUp == 0 || boxSummary.Contains($"{boxUp} upgrade")) && (boxSold == 0 || boxSummary.Contains($"{boxSold} extra cop")));
+                Report($"the box summary adds up ({boxSummary}; {boxVersions} new versions)", boxKept + boxSold == box.Pulls.Count && boxSwapped == 0 && boxSummary.Contains($"{boxKept} copies kept")
+                    && !boxSummary.Contains("upgrade") && (boxVersions == 0 ? !boxSummary.Contains("new version") : boxSummary.Contains($"{boxVersions} new version"))
+                    && (boxSold == 0 || boxSummary.Contains($"{boxSold} identical extra cop")));
                 var shownBox = _shop.DebugPack;
                 Report($"the box shows its {shownBox.Count} best pulls face down, the promise last, and Gus's box line (\"{_shop.DebugVoice}\")",
                     shownBox.Count == 10 && shownBox[shownBox.Count - 1].code == box.Topper.Code && _shop.DebugVoice.Length > 0);

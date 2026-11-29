@@ -483,7 +483,7 @@ namespace YgoCampaign.Game
             // over the list, one problem each, and no other problem at all.
             var list = ListForDeck(deck, rules);
             var over = deck.Main.Concat(deck.Extra).Concat(deck.Side).GroupBy(c => Banlist.BaseCode(c, _cards))
-                .Where(g => g.Count() > Math.Min(Collection.MaxCopies, list.Allowed(g.Key, _cards))).Select(g => g.Key).ToHashSet();
+                .Where(g => g.Count() > Math.Min(Collection.DeckCopies, list.Allowed(g.Key, _cards))).Select(g => g.Key).ToHashSet();
             return problems.Count > 0 && problems.Count == over.Count && problems.All(p => p.Code != 0 && over.Contains(p.Code));
         }
 

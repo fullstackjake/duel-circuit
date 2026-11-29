@@ -218,6 +218,8 @@ must not reroll on update.
 
 ### 4.3 Owning several versions
 
+> Superseded (2026-11-29): the 3-copies-across-versions cap, the 4th-copy rule and `KeepLoneText` are replaced by [KEEP-COPIES-SPEC-2026-11-28.md](KEEP-COPIES-SPEC-2026-11-28.md). A deck still holds 3 of a card; every version is kept.
+
 - **The cap is unchanged** (D4). There are 3 copies per card across all its versions, so you can own 2 originals and 1
   current. Since an original plays current text wherever the original isn't allowed, 3 originals work everywhere.
   The collection goal is therefore "3 originals" for the cards whose originals matter.

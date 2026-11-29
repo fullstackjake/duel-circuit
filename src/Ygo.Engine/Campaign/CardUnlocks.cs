@@ -419,18 +419,18 @@ namespace Ygo.Engine.Campaign
             return h;
         }
 
-        /// <summary>Adds a gift copy (Raw Near Mint, paid 0) under the 3-copy rule; a 4th copy that isn't better isn't kept (and pays nothing).</summary>
+        /// <summary>Adds a gift copy (Raw Near Mint, paid 0) by the arrival rule; a 4th copy identical to three you own isn't kept (and pays nothing).</summary>
         private CardCopy? Give(Profile profile, uint code, Rarity rarity)
         {
             var copy = profile.Collection.NewCopy(code, rarity, CopySource.Reward);
             copy.Paid = 0;
             // A gift from the duelist's time (spec 4.2): the newest printing at that rarity by the band's era, else the newest.
             if (_printings != null) profile.Collection.Stamp(copy, CopyPrints.Shop(code, rarity, _circuits.BandEra(profile), _printings, _cards), _printings);
-            return profile.Collection.Take(copy).Kept ? copy : null; // a replaced copy's DP is never paid
+            return profile.Collection.Take(copy).Kept ? copy : null; // an identical 4th's DP is never paid (Paid 0: it sells for 0)
         }
 
         private static string Look(CardCopy? copy, Rarity rarity, bool showRarity) =>
-            (showRarity ? Rarities.Name(rarity) + " · " : "") + (copy != null ? Grades.RawLabel(copy.Grade) : Grades.RawLabel(Grades.Fresh) + " (a 4th copy: you keep your three)");
+            (showRarity ? Rarities.Name(rarity) + " · " : "") + (copy != null ? Grades.RawLabel(copy.Grade) : Grades.RawLabel(Grades.Fresh) + " (a 4th identical copy: you keep your three)");
 
         // ---- After a duel -------------------------------------------------------------------------
 
@@ -517,8 +517,8 @@ namespace Ygo.Engine.Campaign
         {
             profile.Unlocks.Remove("giftowed:" + id);
             profile.Unlocks.Add("gift:" + id);
-            // Three copies already: the gift is the rarest printing instead, so it upgrades your least rare copy.
-            var rarity = profile.Collection.Owned(sig) >= Collection.MaxCopies ? Rarest(sig) : Commonest(sig);
+            // Three copies already: the gift is the rarest printing instead, kept as an extra beside your three (nothing is swapped out).
+            var rarity = profile.Collection.Owned(sig) >= Collection.DeckCopies ? Rarest(sig) : Commonest(sig);
             var copy = Give(profile, sig, rarity);
             return new Grant
             {
@@ -547,7 +547,7 @@ namespace Ygo.Engine.Campaign
             if (seed % 1000 >= DropPerMille) return null;
             uint sig = SignatureOf(id);
             var candidates = DeckCards(id).Where(c => c != sig && !_noPass.Contains(c) && Commonest(c) <= Rarity.NormalParallelRare
-                && profile.Collection.Owned(c) < Collection.MaxCopies && InEra(profile, c) && ShopHas(profile, c)).ToList();
+                && profile.Collection.Owned(c) < Collection.DeckCopies && InEra(profile, c) && ShopHas(profile, c)).ToList();
             if (candidates.Count == 0) return null;
             var code = candidates[(int)(Hash.Mix(seed, 0xD50Fu) % (uint)candidates.Count)];
             var rarity = Commonest(code);
@@ -568,7 +568,7 @@ namespace Ygo.Engine.Campaign
         public uint BountyCard(Profile profile) =>
             // A wishlist from one of your own recipes (an imported .ydk) pays nothing: they're a plan, not a source of cards
             // (docs/dev/YDK-IMPORT-2026-11-07.md), so a bounty then pays as if no Recipe were set.
-            MyRecipes.IsMine(profile.WishlistFor) ? 0u : profile.Wanted().Where(c => !_noPass.Contains(c) && profile.Collection.Owned(c) < Collection.MaxCopies && InEra(profile, c))
+            MyRecipes.IsMine(profile.WishlistFor) ? 0u : profile.Wanted().Where(c => !_noPass.Contains(c) && profile.Collection.Owned(c) < Collection.DeckCopies && InEra(profile, c))
                 .OrderByDescending(c => profile.Wishlist[c] - profile.Collection.Count(c)).ThenByDescending(Cost).ThenBy(c => c)
                 .DefaultIfEmpty(0u).First();
 
@@ -697,7 +697,7 @@ namespace Ygo.Engine.Campaign
         {
             if (!CanTrade(profile, id)) return new List<uint>();
             uint sig = SignatureOf(id);
-            return DeckCards(id).Where(c => c != sig && !_noPass.Contains(c) && profile.Collection.Owned(c) < Collection.MaxCopies && InEra(profile, c))
+            return DeckCards(id).Where(c => c != sig && !_noPass.Contains(c) && profile.Collection.Owned(c) < Collection.DeckCopies && InEra(profile, c))
                 .OrderByDescending(Cost).ThenBy(Name, StringComparer.Ordinal).ToList();
         }
 

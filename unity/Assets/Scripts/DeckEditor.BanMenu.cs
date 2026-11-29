@@ -327,6 +327,8 @@ namespace YgoCampaign.Game
         private struct NavKeys
         {
             public bool Up, Down, PageUp, PageDown, Home, End, Enter, Esc, L, P, F2;
+            /// <summary>The copy picker's keys (DeckEditor.Copies): Left/Right fewer/more, Backspace/Delete none, C the tab or the picker.</summary>
+            public bool Left, Right, Back, C;
         }
 
         private static NavKeys ReadNav()
@@ -340,6 +342,8 @@ namespace YgoCampaign.Game
                 Enter = Down(UnityEngine.InputSystem.Key.Enter) || Down(UnityEngine.InputSystem.Key.NumpadEnter),
                 Esc = Down(UnityEngine.InputSystem.Key.Escape), L = Down(UnityEngine.InputSystem.Key.L), P = Down(UnityEngine.InputSystem.Key.P),
                 F2 = Down(UnityEngine.InputSystem.Key.F2),
+                Left = Down(UnityEngine.InputSystem.Key.LeftArrow), Right = Down(UnityEngine.InputSystem.Key.RightArrow),
+                Back = Down(UnityEngine.InputSystem.Key.Backspace) || Down(UnityEngine.InputSystem.Key.Delete), C = Down(UnityEngine.InputSystem.Key.C),
             };
 #else
             return new NavKeys
@@ -350,6 +354,8 @@ namespace YgoCampaign.Game
                 Enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter),
                 Esc = Input.GetKeyDown(KeyCode.Escape), L = Input.GetKeyDown(KeyCode.L), P = Input.GetKeyDown(KeyCode.P),
                 F2 = Input.GetKeyDown(KeyCode.F2),
+                Left = Input.GetKeyDown(KeyCode.LeftArrow), Right = Input.GetKeyDown(KeyCode.RightArrow),
+                Back = Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.Delete), C = Input.GetKeyDown(KeyCode.C),
             };
 #endif
         }

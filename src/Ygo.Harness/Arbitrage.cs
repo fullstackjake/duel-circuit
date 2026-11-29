@@ -21,10 +21,11 @@ public static partial class Arbitrage
     public static int Run(ICardDataProvider cards, string root, string? load, int seed, string only = "")
     {
         // Card versions phase 2: every collection here carries the text timeline and the printings, as the app's does, so packs and
-        // listings stamp their copies and the 4th-copy rule (Collection.KeepLoneText) tells texts apart (VersionSetup).
+        // listings stamp their copies and the arrival rule (Collection.Keep, JAK-38: a version is rarity, printing, text and condition word) tells them apart (VersionSetup).
         if (Environment.GetEnvironmentVariable("YGO_CV2_OFF") != "1") VersionSetup.Use(VersionSetup.Load(cards, root)); // YGO_CV2_OFF=1: collections as the harness built them before
-        if (Environment.GetEnvironmentVariable("YGO_KEEPLONE") == "0") Collection.KeepLoneText = false; // the rule as it was, for a side-by-side run
-        Console.WriteLine($"Texts loaded: {VersionSetup.Texts.Rows.Count()} rows; KeepLoneText {Collection.KeepLoneText}.");
+        // YGO_KEEP=three|versions|all: the arrival rule for a side-by-side run (three: the rule before JAK-38; all: nothing sells on arrival).
+        if (Enum.TryParse<Collection.KeepRule>(Environment.GetEnvironmentVariable("YGO_KEEP") ?? "", ignoreCase: true, out var keepRule)) Collection.Keep = keepRule;
+        Console.WriteLine($"Texts loaded: {VersionSetup.Texts.Rows.Count()} rows; arrival rule Collection.Keep = {Collection.Keep}.");
         // `--arbitrage --only "No Limits"`: only the No Limits loops and their search (Arbitrage.NoLimits.cs), for quick iterations.
         if (only.Length > 0 && "No Limits".Contains(only, StringComparison.OrdinalIgnoreCase))
         {
@@ -68,7 +69,7 @@ public static partial class Arbitrage
         // A collection with 3 gift copies of every card in these codes (refund loops need a full collection).
         void Fill(Profile p, IEnumerable<uint> codes)
         {
-            foreach (var c in codes.Distinct()) if (p.Collection.Owned(c) < Collection.MaxCopies) p.Collection.Add(c, Commonest(c), Collection.MaxCopies - p.Collection.Owned(c), CopySource.Starter, 0);
+            foreach (var c in codes.Distinct()) if (p.Collection.Owned(c) < Collection.DeckCopies) p.Collection.Add(c, Commonest(c), Collection.DeckCopies - p.Collection.Owned(c), CopySource.Starter, 0);
         }
         int Liquidate(Profile p)
         {
@@ -88,14 +89,27 @@ public static partial class Arbitrage
         }
 
         var verdicts = new List<(string loop, string best, double ratio, int net)>();
-        void Verdict(string loop, IEnumerable<(string what, int spent, int back)> tries)
+        // JAK-38's new loops must also return at most half what they took (KEEP-COPIES-ECONOMY section 5's pass bar).
+        int overHalf = 0;
+        void Verdict(string loop, IEnumerable<(string what, int spent, int back)> tries, double cap = double.MaxValue)
         {
             var list = tries.Where(t => t.spent > 0).ToList();
             if (list.Count == 0) { Console.WriteLine($"  {loop}: nothing to try"); return; }
             var best = list.OrderByDescending(t => t.back / (double)t.spent).First();
-            verdicts.Add((loop, best.what, best.back / (double)best.spent, best.back - best.spent));
-            Console.WriteLine($"  {(best.back > best.spent ? "FAIL" : "ok  ")} {loop}: best {best.what}: {best.back:N0} back for {best.spent:N0} = {best.back / (double)best.spent:P1}"
-                              + $" ({list.Count} tried, mean {list.Average(t => t.back / (double)t.spent):P1})");
+            double ratio = best.back / (double)best.spent;
+            verdicts.Add((loop, best.what, ratio, best.back - best.spent));
+            bool over = ratio > cap;
+            if (over) overHalf++;
+            Console.WriteLine($"  {(best.back > best.spent || over ? "FAIL" : "ok  ")} {loop}: best {best.what}: {best.back:N0} back for {best.spent:N0} = {ratio:P1}"
+                              + $" ({list.Count} tried, mean {list.Average(t => t.back / (double)t.spent):P1}{(cap <= 1 ? $"; at most {cap:P0}" : "")})");
+        }
+        // Runs a part with another arrival rule (JAK-38's side-by-side loops), then puts the rule back.
+        T With<T>(Collection.KeepRule rule, Func<T> run)
+        {
+            var saved = Collection.Keep;
+            Collection.Keep = rule;
+            try { return run(); }
+            finally { Collection.Keep = saved; }
         }
         (string, int, int) Measure(string what, Action<Profile>? setup, Action<Profile> buy, Func<Profile, int>? after = null)
         {
@@ -114,9 +128,12 @@ public static partial class Arbitrage
         var sets = catalog.Sets.Where(s => s.Price > 0).ToList();
         var rng = new Random(seed);
 
-        // 1. Boosters -> 4th-copy refunds (a finished collection: every pull is a 4th copy).
-        Verdict("boosters -> 4th-copy refunds (set finished)", sets.Select(s => Measure(s.Info.Code, p => Fill(p, s.Pool.Values.SelectMany(x => x)),
-            p => { for (int i = 0; i < 8; i++) if (p.Spend(s.Sink, s.Price)) p.OpenPack(s, new Random(seed + i), out _); })));
+        // 1. Boosters -> 4th-copy refunds (JAK-38: a gift-filled set no longer meets its pulls' versions, so the loop that reaches
+        // the identical-copy rule is 300 packs of one set from nothing, every 4th identical pull sold on arrival, then everything sold).
+        void Packs(Profile p, PackSet s, int n) { for (int i = 0; i < n; i++) if (p.Spend(s.Sink, s.Price)) p.OpenPack(s, new Random(seed + i), out _); }
+        var timer1 = System.Diagnostics.Stopwatch.StartNew();
+        Verdict("300 packs of one set -> 4th identical copies refunded -> sell everything", sets.AsParallel().AsOrdered().Select(s => Measure(s.Info.Code, null, p => Packs(p, s, 300))).ToList(), cap: 0.5);
+        Console.WriteLine($"    (300 packs of each of {sets.Count} sets: {timer1.Elapsed.TotalSeconds:0} s)");
         // 1b. The same, with text-aware 4th copies (card versions phase 2, spec 7 loop 3): the set finished with copies that were paid for
         // in full (as an old save's: Paid = twice the sell value), either as current text bought elsewhere (so an original arriving is
         // the lone version of its text and displaces a current copy) or as this set's own packs stamp them (originals owned already).
@@ -126,7 +143,7 @@ public static partial class Arbitrage
             {
                 var rarity = s.Pool.Where(r => r.Value.Contains(code)).Select(r => r.Key).OrderBy(r => r).First();
                 var (setCode, printed) = ownPacks ? Profile.PackPrint(s, new Pull(code, rarity), printings) : ("", "");
-                while (p.Collection.Owned(code) < Collection.MaxCopies) p.Collection.AddPulled(code, rarity, CopySource.Pack, -1, setCode, printed);
+                while (p.Collection.Owned(code) < Collection.DeckCopies) p.Collection.AddPulled(code, rarity, CopySource.Pack, -1, setCode, printed);
             }
         }
         // (The pre-filled copies are paid for, so what selling them would have returned anyway is taken off: the loop's own return.)
@@ -143,6 +160,15 @@ public static partial class Arbitrage
         void EightPacks(Profile p, PackSet s) { for (int i = 0; i < 8; i++) if (p.Spend(s.Sink, s.Price)) p.OpenPack(s, new Random(seed + i), out _); }
         Verdict("boosters -> 4th-copy refunds (set finished with paid current-text copies; originals arrive)", sets.Select(s => MeasureOver(s.Info.Code, p => FillPaid(p, s, false), p => EightPacks(p, s))));
         Verdict("boosters -> 4th-copy refunds (set finished by its own packs, paid; originals owned)", sets.Select(s => MeasureOver(s.Info.Code, p => FillPaid(p, s, true), p => EightPacks(p, s))));
+        // 1c. JAK-38's new loops: boosters then Sell spares then everything; boosters with nothing sold on arrival (All) then
+        // everything; boosters then every Raw Mint graded (to 10s, crack and resubmit) then everything; each at most half back.
+        var bigSets = sets.Where((x, i) => i % 3 == 0).ToList();
+        Verdict("100 boosters (every version kept) -> Sell spares -> sell everything", bigSets.AsParallel().AsOrdered().Select(s => Measure(s.Info.Code, null, p => Packs(p, s, 100),
+            p => SellDesk.SellSpares(p, p.Collection.Spares(none, new HashSet<int>())))).ToList(), cap: 0.5);
+        Verdict("100 boosters (Collection.Keep All: nothing sold on arrival) -> sell everything", With(Collection.KeepRule.All, () =>
+            bigSets.Select(s => Measure(s.Info.Code, null, p => Packs(p, s, 100))).ToList()), cap: 0.5);
+        Verdict("20 boosters -> grade every Raw Mint (to 10s) -> sell everything", sets.Take(60).Select(s => Measure(s.Info.Code, null, p => Packs(p, s, 20),
+            p => { GradeAll(p, p.Collection.All.Where(c => !c.IsSlab && !c.AtDesk && c.Grade >= 9 && c.Paid > 0), resubmit: true); return 0; })).ToList(), cap: 0.5);
         // 2. Boosters -> Sell desk (an empty collection), and -> grade (crack and resubmit to 10) -> sell.
         Verdict("boosters -> Sell desk", sets.Select(s => Measure(s.Info.Code, null,
             p => { for (int i = 0; i < 8; i++) if (p.Spend(s.Sink, s.Price)) p.OpenPack(s, new Random(seed + i), out _); })));
@@ -209,6 +235,40 @@ public static partial class Arbitrage
             }
             Verdict(grade ? "used market -> grade (to 10s) -> sell" : "used market -> Sell desk", tries);
         }
+        // 7b. JAK-38: every used listing over 20 periods bought as a 4th copy of another version (three worn copies of its card
+        // owned, bought at their price), graded (to 10s), then everything sold; net of the three sold without it.
+        {
+            var tries = new List<(string, int, int)>();
+            for (int epoch = 0; epoch < 20; epoch++)
+            {
+                var probe = Fresh();
+                for (int d = 0; d < epoch * UsedMarket.Every; d++) probe.NoteResult("arb", 0);
+                foreach (var l in UsedMarket.Listings(probe, marketPool, 2026, printings, cards))
+                {
+                    int e = epoch;
+                    void Three(Profile p)
+                    {
+                        for (int d = 0; d < e * UsedMarket.Every; d++) p.NoteResult("arb", 0);
+                        for (int k = 0; k < Collection.DeckCopies; k++)
+                        {
+                            var c = p.Collection.NewCopy(l.Copy.Code, Commonest(l.Copy.Code), CopySource.Shop);
+                            c.Grade = 1;
+                            c.Paid = RecipeShop.CopyPrice(Commonest(l.Copy.Code));
+                            p.Spend(Ledger.Order, c.Paid);
+                            p.Collection.Insert(c);
+                        }
+                    }
+                    tries.Add(MeasureOver($"{cards.Get(l.Copy.Code)?.Name} {l.Copy.Rarity} {(l.Copy.IsSlab ? "slab " + l.Copy.Slab : "raw " + l.Copy.Grade)}", Three, p =>
+                    {
+                        var mine = UsedMarket.Listings(p, marketPool, 2026, printings, cards)[l.Slot];
+                        if (UsedMarket.Buy(p, mine) < 0) return;
+                        GradeAll(p, p.Collection.All.Where(c => c.Source == CopySource.Used && c.Code == l.Copy.Code), resubmit: true);
+                    }));
+                }
+            }
+            // MeasureOver nets the three's own sale out of both sides: what's left is the listing's DP against what it returned.
+            Verdict("used market, a 4th copy of another version -> grade (to 10s) -> sell everything", tries, cap: 0.5);
+        }
         // 8. Special orders -> sell, and -> grade -> sell.
         var orderable = marketPool.Where(c => UsedMarket.Orderable(c, printings, cards).Count > 0).Where((c, i) => i % 40 == 0).Take(150).ToList();
         foreach (var grade in new[] { false, true })
@@ -262,6 +322,7 @@ public static partial class Arbitrage
             ("grade std", p => { var c = p.Collection.All.Where(x => !x.AtDesk && !x.IsSlab).OrderByDescending(x => p.Collection.Value(x)).FirstOrDefault(); if (c != null) GradingDesk.Submit(p, c, false, none); }),
             ("crack+regrade", p => { var c = p.Collection.All.FirstOrDefault(x => x.IsSlab); if (c != null) { GradingDesk.Crack(p, c); GradingDesk.Submit(p, c, true, none); } }),
             ("sell best", p => { var c = p.Collection.All.Where(x => x.Paid > 0 && !x.AtDesk).OrderByDescending(x => p.Collection.SellPrice(x)).FirstOrDefault(); if (c != null) SellDesk.Sell(p, c, none); }),
+            ("sell spares", p => SellDesk.SellSpares(p, p.Collection.Spares(none, new HashSet<int>()))),
             ("wait 5 duels", p => { for (int d = 0; d < 5; d++) p.NoteResult("arb", 0); }),
         };
         var seqs = new List<(string, int, int)>();
@@ -324,6 +385,8 @@ public static partial class Arbitrage
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");
         int bad = verdicts.Count(v => v.net > 0);
         Console.WriteLine(bad == 0 ? "\nNo buy -> sell loop is DP-positive." : $"\n{bad} loops are DP-positive.");
+        if (overHalf > 0) Console.WriteLine($"{overHalf} of JAK-38's new loops return more than half what they took.");
+        bad += overHalf;
         if (overCap > 0 || positiveLocals > 0)
             Console.WriteLine($"Level-up DP: {overCap} of {levels.Count} levels farm a cleared cup over 300 DP a duel; {positiveLocals} of {levels.Count} make a Locals title DP-positive "
                               + "(proposed fix, not applied: post-game duels earn EXP but their level-ups pay no DP, or level DP only from first wins).");
@@ -460,7 +523,7 @@ public static partial class Arbitrage
                         for (int k = 1; k < seatNo; k++) AlleyTest.Duel(p, s, t, 0);
                         var st = NextStake(p, t);
                         if (st == null) return;
-                        while (p.Collection.Owned(st.Code) < Collection.MaxCopies)
+                        while (p.Collection.Owned(st.Code) < Collection.DeckCopies)
                         {
                             var r = printings.Commonest(st.Code, cards.Get(st.Code)?.Alias ?? 0);
                             var c = p.Collection.NewCopy(st.Code, r, CopySource.Shop);
@@ -582,6 +645,77 @@ public static partial class Arbitrage
             }));
         }
         VanVerdict("Orvel's Table: win his slab, stake it, lose it, buy it back, grade, sell", wonTries);
+
+        // ---- JAK-38: extra copies kept (every version) in the alley's loops; each at most half back ----
+        void CapVerdict(string loop, List<(string what, int spent, int net)> tries, double cap, string note = "")
+        {
+            var list = tries.Where(t => t.spent > 0).ToList();
+            if (list.Count == 0) { bad++; Console.WriteLine($"  FAIL {loop}: nothing reached the loop{note}"); return; }
+            var best = list.OrderByDescending(t => (t.spent + t.net) / (double)t.spent).First();
+            double ratio = (best.spent + best.net) / (double)best.spent;
+            bool fail = list.Any(t => t.net > 0) || ratio > cap;
+            if (fail) bad++;
+            results.Add((loop, best.what, best.spent, best.net));
+            vanRatios.Add((loop, best.what, best.spent, best.net));
+            Console.WriteLine($"  {(fail ? "FAIL" : "ok  ")} {loop}: best {best.what}: {ratio:P1} back (net {best.net:+#,0;-#,0;0} DP on {best.spent:N0}; {list.Count} tried; at most {cap:P0}){note}");
+        }
+        // Three worn copies of a card bought at their price (another version than anything the alley hands out: Damaged, no printing).
+        void Worn3(Profile p, uint code)
+        {
+            var r = printings.Commonest(code, cards.Get(code)?.Alias ?? 0);
+            for (int k = 0; k < Collection.DeckCopies; k++)
+            {
+                var c = p.Collection.NewCopy(code, r, CopySource.Shop);
+                c.Grade = 1;
+                c.Paid = RecipeShop.CopyPrice(r);
+                p.Spend(Ledger.Order, c.Paid);
+                p.Collection.Insert(c);
+            }
+        }
+        // Every used-tab listing of ten restocks bought as a 4th copy of another version, graded (to 10s), then everything sold, net of the three sold without it.
+        var extraVan = UsedSlots().Select(x =>
+        {
+            var pr = Fresh();
+            pr.DuelsPlayed = x.epoch * AlleyEconomy.VanUsedEvery;
+            var code = MothsVan.Used(pr, packs, s.Ctx)[x.slot].Copy.Code;
+            var with = Measure(UsedName(x.epoch, x.slot), p => { Worn3(p, code); if (BuyUsed(p, x.epoch, x.slot) is CardCopy c) GradeAll(p, new[] { c }); });
+            var without = Measure("", p => Worn3(p, code));
+            return (with.what, with.spent - without.spent, with.net - without.net);
+        }).ToList();
+        CapVerdict("Moth's used tab, a 4th copy of another version -> grade (to 10s) -> sell everything", extraVan, 0.5);
+        // Ante wins kept as extras: three worn copies of the card Orvel puts up against your spare, his slab won (kept beside them),
+        // staked back at his table, lost, bought back off the rail, then everything sold; net of the three sold without it.
+        var extraAnte = new List<(string, int, int)>();
+        int extraReached = 0;
+        for (int k = 0; k < spareNames.Count; k++)
+        {
+            int kk = k;
+            bool reached = false;
+            uint StakeCode(Profile p)
+            {
+                var o = BackAlley.Lineup(p, data, orvel, s.Ctx).FirstOrDefault(x => x.Seat == BackAlley.NextSeat(p, data, orvel));
+                return o != null && Ante.Next(p, o.Binder, s.Ctx, Spares(p)[kk]) is Stake st ? st.Code : 0;
+            }
+            var with = Measure($"{spareNames[k]}: his slab won as a 4th copy, staked, lost, bought back", p =>
+            {
+                var spare = Spares(p)[kk];
+                uint code = StakeCode(p);
+                if (code == 0) return;
+                Worn3(p, code);
+                var won = AlleyTest.OrvelDuel(p, s, spare, 0)?.Ante?.Won;
+                if (won == null || !p.Collection.All.Contains(won) || p.Collection.Owned(won.Code) <= Collection.DeckCopies) return;
+                if (AlleyTest.OrvelDuel(p, s, won, 1)?.Ante?.Railed is RailEntry e && Ante.BuyBack(p, e)) reached = true;
+            });
+            var without = Measure("", p => { uint code = StakeCode(p); if (code != 0) Worn3(p, code); });
+            // Only runs that reached the buy-back measure the loop (one that stopped early is a different, shorter loop).
+            if (!reached) continue;
+            extraReached++;
+            extraAnte.Add((with.what, with.spent - without.spent, with.net - without.net));
+        }
+        // CapVerdict fails an empty list, so the loop fails when no spare reaches the buy-back.
+        CapVerdict("ante wins kept as extras (Orvel's slab beside your three) -> staked at Orvel's, lost, bought back -> sell everything", extraAnte, 0.5,
+            $" ({extraReached} of {spareNames.Count} spares reached the buy-back)");
+        if (extraReached == 0) Console.WriteLine("  FAIL no spare reached the ante-extras loop's buy-back: the loop measured nothing");
         Verdict("Orvel's Table: win every sitting (10x, each spare), sell everything: exactly 0", Enumerable.Range(0, spareNames.Count).Select(k => Measure(spareNames[k], p =>
         {
             for (int d = 0; d < 10; d++) AlleyTest.OrvelDuel(p, s, Spares(p)[k], 0);

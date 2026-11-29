@@ -47,7 +47,8 @@ namespace YgoCampaign.Game
 
         private void BuildFindButton()
         {
-            _findButton = Button(20, 640, 174, 34, "Find in packs", () =>
+            // Row 3 (KEEP-COPIES-UI 1.2): Find in packs 136 wide, then Copies (DeckEditor.Copies), then the Ban Pass pair.
+            _findButton = Button(20, 640, 136, 34, "Find in packs", () =>
             {
                 if (_selected != null) OpenFindPacks(_selected);
             });
@@ -93,7 +94,7 @@ namespace YgoCampaign.Game
             if (onSale.Count > 0) listHeight += 36 + onSale.Sum(o => RowHeight(o) + 4);
             else listHeight += 96 + 4;
             if (later.Count > 0) listHeight += 36 + later.Sum(o => RowHeight(o) + 4);
-            bool note = own >= Collection.MaxCopies;
+            bool note = own >= Collection.DeckCopies;
             float listTop = note ? 176 : 132;
             float height = Mathf.Clamp(listTop + listHeight + 104, 440, 960);
 
@@ -116,7 +117,7 @@ namespace YgoCampaign.Game
             {
                 var box = Box(panel, 28, 124, 944, 44);
                 Ui.Image(box, T.Inset);
-                Ui.Text(Box(box, 14, 0, 916, 44), "A 4th copy is kept only if it's better; the extra sells back for up to half the pack's price.",
+                Ui.Text(Box(box, 14, 0, 916, 44), "You keep every new version. A copy identical to 3 you have sells back for up to half the pack's price.",
                     TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             }
             Ui.Image(Box(panel, 28, listTop - 8, 944, 1), T.Divider).raycastTarget = false;
@@ -322,7 +323,7 @@ namespace YgoCampaign.Game
                 _recipes = null;
                 RunSearch();
                 RefreshDeck();
-                if (_reading != null && _readingInfo != null) ShowReading(_readingInfo);
+                if (_reading != null && _readingInfo != null) ShowReading(_readingInfo, keepTab: true);
                 var message = !bought ? "" : after > before ? $"You pulled {card.Name}! You own {after} now." : $"No {card.Name} this time. You own {after}.";
                 BuildFindPanel(card, cursor, message, after > before ? T.Good : T.TextSoft);
                 _buyDoneFrame = Time.frameCount; // the shop's Done, Esc or B isn't also the panel's (DeckEditor.Keys)

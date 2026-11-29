@@ -64,7 +64,7 @@ namespace Ygo.Engine.Campaign
         public string Outcome = "";
         /// <summary>Your DP back, your DP lost (spent to <see cref="Ledger.AlleyStake"/>).</summary>
         public int Returned, Lost;
-        /// <summary>Their card, yours now (Source Ante, Paid 0); <see cref="Added"/> says whether a 4th copy kept it (for 0 DP).</summary>
+        /// <summary>Their card, yours now (Source Ante, Paid 0); <see cref="Added"/> says whether it was kept (a 4th identical copy isn't, for 0 DP).</summary>
         public CardCopy? Won;
         public Added? Added;
         /// <summary>Your card on Moth's rail (Orvel's Table).</summary>
@@ -426,7 +426,7 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Settles the held stakes (called by <see cref="BackAlley.Record"/>): a win returns your DP and makes their card
-        /// yours (a 4th copy keeps your best three, for 0 DP); a draw or a first-turn loss returns everything; a loss spends
+        /// yours (a 4th copy identical to three you own isn't kept, for 0 DP); a draw or a first-turn loss returns everything; a loss spends
         /// your DP to alley.stake, puts their card back on top of its binder and your card (Orvel's) on Moth's rail.
         /// </summary>
         public static AnteSettlement Settle(Profile profile, int winner, bool firstTurnLoss, AlleyContext ctx) =>
@@ -478,7 +478,7 @@ namespace Ygo.Engine.Campaign
                 result.Returned = live.Held;
                 if (live.Held > 0) parts.Add($"{live.Held:N0} DP stake back");
             }
-            // Your copy (Orvel's) comes home before their card goes in, so the 4th-copy rule sees every copy: the same copy
+            // Your copy (Orvel's) comes home before their card goes in, so the arrival rule sees every copy: the same copy
             // (id, grade, seed, slab) as it left. A loss puts it on Moth's rail instead (below).
             if (live.Yours != null && !lost) profile.Collection.Insert(live.Yours);
             if (live.Theirs != null)
@@ -489,7 +489,7 @@ namespace Ygo.Engine.Campaign
                     var added = profile.Collection.Take(copy);
                     result.Won = copy;
                     result.Added = added;
-                    parts.Add(added.Kept ? $"{Describe(live.Theirs, ctx)} is yours" : $"{Describe(live.Theirs, ctx)} won (a 4th copy: you keep your best three)");
+                    parts.Add(added.Kept ? $"{Describe(live.Theirs, ctx)} is yours" : $"{Describe(live.Theirs, ctx)} won (a 4th identical copy: you keep your three)");
                 }
                 else
                 {
@@ -536,11 +536,14 @@ namespace Ygo.Engine.Campaign
         {
             if (!profile.Rail.Contains(entry) || profile.DuelsPlayed >= entry.ExpiresAt) return "Moth sold it.";
             if (profile.Dp < entry.Price) return $"The tag's {entry.Price:N0} DP; you have {profile.Dp:N0}.";
-            if (!profile.Collection.WouldKeep(entry.Copy)) return "You have 3 copies worth more already.";
+            if (!profile.Collection.WouldKeep(entry.Copy)) return Collection.ExactCopyRefusal;
             return null;
         }
 
-        /// <summary>Claims a card back at its tag: the same copy (id, grade, seed, slab), the price added to its Paid. A copy a 4th displaces pays refund.alley.</summary>
+        /// <summary>
+        /// Claims a card back at its tag: the same copy (id, grade, seed, slab), the price added to its Paid. A 4th copy identical
+        /// to three you own is refused (<see cref="BuyBackBlocked"/>), so the claim always keeps it (refund.alley stays 0).
+        /// </summary>
         public static bool BuyBack(Profile profile, RailEntry entry)
         {
             if (BuyBackBlocked(profile, entry) != null || !profile.Spend(Ledger.AlleyRail, entry.Price)) return false;

@@ -307,6 +307,17 @@ namespace YgoCampaign.Game
         public static bool AnyOpen => _open > 0 || Time.frameCount - _closedFrame <= 1;
         private static int _open, _closedFrame = -10;
 
+        /// <summary>
+        /// Another confirm of this kind (Sell spares' list, SellSpares.cs) opened or closed: it counts in <see cref="AnyOpen"/>, so
+        /// the controller's back is its cancel (not the screen's Back) and the d-pad keeps the highlight.
+        /// </summary>
+        internal static void OtherOpened() => _open++;
+        internal static void OtherClosed()
+        {
+            _open = Math.Max(0, _open - 1);
+            _closedFrame = Time.frameCount;
+        }
+
         public bool IsOpen => _isOpen && _root != null;
 
         /// <summary>The question as shown ("" when closed), for checks.</summary>

@@ -125,8 +125,9 @@ public static class LedgerCheck
         Ante.SettleAbandoned(p, alley.Ctx);
         bool alleyOk = opened && heldOk && Balanced();
 
-        // Phase B: Orvel's Table (a card staked and lost, then claimed off Moth's rail), the van's shelf and used tab, and a
-        // 4th copy bought at the van (the copy it displaces pays refund.alley). The ledger balances after each.
+        // Phase B: Orvel's Table (a card staked and lost, then claimed off Moth's rail), the van's shelf and used tab, a 4th
+        // copy of another version bought at the van (kept beside your three: Owned 4, 0 DP, nothing displaced), and a 4th
+        // identical copy refused ("You have 3 of this exact copy."). The ledger balances after each.
         foreach (var id in new[] { "dumpster-row", "basement", "black-market" })
         {
             if (!p.AlleyTables.TryGetValue(id, out var st)) p.AlleyTables[id] = st = new AlleyTableState();
@@ -139,7 +140,7 @@ public static class LedgerCheck
         var shelfBuy = MothsVan.Shelf(p, packs, alley.Ctx).First(l => MothsVan.Blocked(p, l) == null);
         vanOk &= MothsVan.Buy(p, shelfBuy, shelf: true) == 0 && Balanced();
         var fourth = MothsVan.Used(p, packs, alley.Ctx).Where(l => !l.Sold && !l.Copy.IsSlab && l.Copy.Grade >= 5 && p.Collection.Owned(l.Copy.Code) == 0).OrderByDescending(l => l.Price).First();
-        for (int i = 0; i < Collection.MaxCopies; i++)
+        for (int i = 0; i < Collection.DeckCopies; i++)
         {
             var worn = p.Collection.NewCopy(fourth.Copy.Code, fourth.Copy.Rarity, CopySource.Shop);
             worn.Grade = 1;
@@ -147,7 +148,26 @@ public static class LedgerCheck
             p.Spend(Ledger.Order, 400);
             p.Collection.Insert(worn);
         }
-        vanOk &= MothsVan.Buy(p, fourth, shelf: false) > 0 && Balanced();
+        int alleyRefund0 = p.DpEarned.GetValueOrDefault(Ledger.AlleyRefund), vanDp0 = p.Dp;
+        bool vanKept = MothsVan.Buy(p, fourth, shelf: false) == 0 && p.Collection.Owned(fourth.Copy.Code) == Collection.DeckCopies + 1
+                       && p.Dp == vanDp0 - fourth.Price && p.DpEarned.GetValueOrDefault(Ledger.AlleyRefund) == alleyRefund0 && Balanced();
+        // A 4th identical copy: three copies the same version as another Raw listing (rarity, printing, text, condition word).
+        var twin = MothsVan.Used(p, packs, alley.Ctx).Where(l => !l.Sold && !l.Copy.IsSlab && p.Collection.Owned(l.Copy.Code) == 0).OrderByDescending(l => l.Price).First();
+        for (int i = 0; i < Collection.IdenticalCopies; i++)
+        {
+            var alike = p.Collection.NewCopy(twin.Copy.Code, twin.Copy.Rarity, CopySource.Shop);
+            alike.Grade = twin.Copy.Grade; alike.Text = twin.Copy.Text; alike.Set = twin.Copy.Set; alike.Printed = twin.Copy.Printed;
+            alike.Paid = 400;
+            p.Spend(Ledger.Order, 400);
+            p.Collection.Insert(alike);
+        }
+        int twinDp = p.Dp;
+        var twinSays = MothsVan.Blocked(p, twin);
+        bool vanRefused = twinSays == Collection.ExactCopyRefusal && MothsVan.Buy(p, twin, shelf: false) == -1 && p.Dp == twinDp
+                          && p.Collection.Owned(twin.Copy.Code) == Collection.IdenticalCopies && p.DpEarned.GetValueOrDefault(Ledger.AlleyRefund) == alleyRefund0 && Balanced();
+        Check($"the van: a 4th copy of another version is kept beside your three (Owned {p.Collection.Owned(fourth.Copy.Code)}, 0 DP to {Ledger.AlleyRefund}); "
+              + $"a 4th identical copy is refused (\"{twinSays}\"), nothing moves; the ledger balances", vanKept && vanRefused);
+        vanOk &= vanKept && vanRefused;
         alleyOk &= vanOk;
 
         // Phase C: an Alley Brawl lost in the semi-finals (its placement paid at the loss) and a Midnight Open won 2-1 in the
@@ -239,7 +259,7 @@ public static class LedgerCheck
             duelsOk && shopOk && gradeOk && libraryOk && alleyOk && Balanced());
         Check($"the alley's held stakes: a duel held mid-way reconciles as Dp + held ({AlleyEconomy.StreetStake} held), every settled one as Dp; lost stakes are {Ledger.AlleyStake} "
               + $"({p.DpSpent.GetValueOrDefault(Ledger.AlleyStake):N0} DP: two at Dumpster Row, one at Orvel's Table), stakes that come back write no line; Orvel's rail, the shelf, "
-              + $"the used tab and a 4th copy at the van balance ({Ledger.AlleyRail} {p.DpSpent.GetValueOrDefault(Ledger.AlleyRail):N0}, {Ledger.AlleyShelf} "
+              + $"the used tab and a 4th copy of another version at the van balance ({Ledger.AlleyRail} {p.DpSpent.GetValueOrDefault(Ledger.AlleyRail):N0}, {Ledger.AlleyShelf} "
               + $"{p.DpSpent.GetValueOrDefault(Ledger.AlleyShelf):N0}, {Ledger.AlleyUsed} {p.DpSpent.GetValueOrDefault(Ledger.AlleyUsed):N0}, {Ledger.AlleyRefund} "
               + $"{p.DpEarned.GetValueOrDefault(Ledger.AlleyRefund):N0}); an Alley Brawl and a Midnight Open spend {Ledger.AlleyBrackets} ({bracketEntries:N0}) and pay {Ledger.Alley} "
               + $"({bracketPay:N0}: a semi-final's {AlleyEconomy.BrawlPay[2]} at the loss, the Open's {AlleyEconomy.OpenPay[0]} title at the end), nothing into Locals' lines",
@@ -248,7 +268,7 @@ public static class LedgerCheck
         {
             Ledger.Circuit, Ledger.Prize(Ledger.Circuit), Ledger.Loss(Ledger.Circuit), Ledger.Tag, Ledger.Loss(Ledger.Tag), Ledger.Guest,
             Ledger.Prize(Ledger.Guest), Ledger.Loss(Ledger.Guest), Ledger.Cup, Ledger.Prize(Ledger.Cup), Ledger.Loss(Ledger.Cup), Ledger.Final,
-            Ledger.Loss(Ledger.Final), Ledger.Locals, Ledger.LevelUp, Ledger.Sell, Ledger.StructureRefund, Ledger.Debug, Ledger.AlleyRefund, Ledger.Alley,
+            Ledger.Loss(Ledger.Final), Ledger.Locals, Ledger.LevelUp, Ledger.Sell, Ledger.StructureRefund, Ledger.Debug, Ledger.Alley,
             Ledger.NoLimits,
         };
         var wantSinks = new[]
@@ -262,12 +282,13 @@ public static class LedgerCheck
               + (missing.Count > 0 ? $"; missing: {string.Join(", ", missing)}" : ""), missing.Count == 0);
         // Every ledger key is listed here: the mix's and the refunds the mix may not hit.
         // (No Limits, NO-LIMITS-ECONOMY 6.2: the mix has nolimits.stake and, from the Invitational, nolimits.entry and nolimits.)
-        var notInMix = new[] { Ledger.PackRefund, Ledger.RecipeRefund, Ledger.UsedRefund, Ledger.OrderRefund, Ledger.PassRefund };
+        // refund.alley (like refund.used and refund.order) is unreachable since JAK-38: those shops refuse a 4th identical copy.
+        var notInMix = new[] { Ledger.PackRefund, Ledger.RecipeRefund, Ledger.UsedRefund, Ledger.OrderRefund, Ledger.PassRefund, Ledger.AlleyRefund };
         var listed = wantSources.Concat(wantSinks).Concat(notInMix).Concat(ladderSources).ToHashSet();
         var keys = typeof(Ledger).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
             .Where(f => f.IsLiteral && f.FieldType == typeof(string)).Select(f => (string)f.GetRawConstantValue()!).ToList();
         var unlisted = keys.Where(k => !listed.Contains(k)).ToList();
-        Check($"every Ledger key ({keys.Count}) is listed in this check, the alley's 7 and No Limits' 3 included, all in the mix ({Ledger.AlleyStake}, {Ledger.AlleyRail}, {Ledger.AlleyShelf}, "
+        Check($"every Ledger key ({keys.Count}) is listed in this check, the alley's 7 and No Limits' 3 included, all but {Ledger.AlleyRefund} in the mix ({Ledger.AlleyStake}, {Ledger.AlleyRail}, {Ledger.AlleyShelf}, "
               + $"{Ledger.AlleyUsed}, {Ledger.AlleyRefund}, {Ledger.AlleyBrackets}, {Ledger.Alley}, {Ledger.NoLimitsStake}, {Ledger.NoLimitsEntry}, {Ledger.NoLimits}){(unlisted.Count > 0 ? "; unlisted: " + string.Join(", ", unlisted) : "")}",
             unlisted.Count == 0 && keys.Count == keys.Distinct().Count() && new[] { "alley.stake", "alley.rail", "alley.shelf", "alley.used", "alley.brackets", "alley", "refund.alley", "nolimits.stake", "nolimits.entry", "nolimits" }.All(keys.Contains));
 
@@ -316,19 +337,19 @@ public static class LedgerCheck
         back.NewGamePlus();
         Check("New Game+ keeps the ledger", back.DpEarned.Count == p.DpEarned.Count + 1 && back.DpSpent.Count == p.DpSpent.Count);
 
-        // The 3-copy cap counts copies at the Grading Desk: own 3, send one away, and neither the trader nor a recipe takes a 4th.
+        // The deck-completion services stop at a deck's 3, copies at the Grading Desk counted: own 3, send one away, and neither the trader nor a recipe takes a 4th.
         const uint ash = 14558127;
         var capped = Profile.New(starter, cards, printings);
         capped.Dp = 100000;
         capped.Tokens = 10;
-        for (int i = 0; i < Collection.MaxCopies; i++) capped.Collection.Add(ash, printings.Commonest(ash, 0), 1, CopySource.Shop, 300);
+        for (int i = 0; i < Collection.DeckCopies; i++) capped.Collection.Add(ash, printings.Commonest(ash, 0), 1, CopySource.Shop, 300);
         GradingDesk.Submit(capped, capped.Collection.CopiesOf(ash).First(), express: false, none);
         var ashRecipe = new Deck { Name = "ash-test" };
-        for (int i = 0; i < Collection.MaxCopies; i++) ashRecipe.Main.Add(ash);
+        for (int i = 0; i < Collection.DeckCopies; i++) ashRecipe.Main.Add(ash);
         var traderSays = CardTrader.Blocked(ash, capped, 2026, printings, cards);
         int completed = RecipeShop.Complete(ashRecipe, capped, Banlist.None, 2026, printings, cards, 300, Ledger.MakeItYours);
         Check($"own 3, send 1 to grading: the trader refuses a 4th (\"{traderSays}\"), the recipe misses nothing and Make it yours buys nothing",
-            capped.Collection.Count(ash) == 2 && traderSays == $"you already have {Collection.MaxCopies}" && !CardTrader.Trade(ash, capped, 2026, printings, cards)
+            capped.Collection.Count(ash) == 2 && traderSays == $"you already have {Collection.DeckCopies}" && !CardTrader.Trade(ash, capped, 2026, printings, cards)
             && RecipeShop.Missing(ashRecipe, capped, Banlist.None, 2026, printings, cards).Count == 0 && completed == 0 && capped.Collection.Owned(ash) == 3);
 
         // A structure deck's refund for extra copies is at most half its price (a deck bought three times: the 2nd and 3rd are all extras).
@@ -346,6 +367,7 @@ public static class LedgerCheck
         Check($"a structure deck's refund is at most half its price (refunds {string.Join(", ", refunds.Select((r, i) => $"{r}/{prices[i]}"))})",
             refunds.Select((r, i) => r <= prices[i] / 2).All(x => x) && refunds[1] > 0);
 
+        failures += KeepCopiesTest.Ledger(cards, root, printings, catalog, starter, roster, library);
         failures += AcrossSaves(Check, cards, root, printings, catalog, starter);
         failures += SourceGuard(Check, root);
         failures += CampaignGates.Run(cards, root, printings, catalog, roster, circuits, library, guests, starter);

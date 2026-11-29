@@ -35,23 +35,33 @@ namespace Ygo.Engine.Campaign
         };
     }
 
-    /// <summary>What happened to a pulled card: kept, kept in place of a less rare copy, or turned into DP.</summary>
+    /// <summary>
+    /// What happened to a new copy: kept, or turned into DP (a 4th Raw copy identical to three you own: see
+    /// <see cref="Collection.Take"/>). Nothing you own is ever pushed out, so <see cref="Replaced"/> is always null in play
+    /// (only the harness's old rule, <see cref="Collection.KeepRule.Three"/>, still swaps a copy out).
+    /// </summary>
     public readonly struct Added
     {
-        /// <summary>The card is in your collection now (false: a 4th copy that wasn't rarer, sold for DP).</summary>
+        /// <summary>The card is in your collection now (false: a 4th identical copy, sold for DP).</summary>
         public readonly bool Kept;
-        /// <summary>The less rare copy it replaced (sold for DP), if any.</summary>
+        /// <summary>The copy it replaced (sold for DP): always null under the version rule (kept for the old rule and the UI protocol).</summary>
         public readonly Rarity? Replaced;
         public readonly int Dp;
         /// <summary>The copy kept (null when it was sold).</summary>
         public readonly CardCopy? Copy;
+        /// <summary>
+        /// A kept copy that is the first of its version you own (<see cref="Collection.KeyOf"/>: no copy you held, desk and slabs
+        /// included, had its rarity, printing, text and condition word): the shop's NEW VERSION badge. False when it wasn't kept.
+        /// </summary>
+        public readonly bool NewVersion;
 
-        public Added(bool kept, Rarity? replaced, int dp, CardCopy? copy = null)
+        public Added(bool kept, Rarity? replaced, int dp, CardCopy? copy = null, bool newVersion = false)
         {
             Kept = kept;
             Replaced = replaced;
             Dp = dp;
             Copy = copy;
+            NewVersion = kept && newVersion;
         }
     }
 
@@ -80,7 +90,7 @@ namespace Ygo.Engine.Campaign
 
     /// <summary>
     /// One copy of a card you own: the rarity it was printed at, its true grade (1-10, set when you got it and never
-    /// rerolled), a seed for how its wear looks, and an id that stays with it (decks and replays point at copies by id).
+    /// rerolled), a seed for how its wear looks, and an id that stays with it (a deck's pins point at copies by id: <see cref="CopyPins"/>).
     /// </summary>
     public sealed class CardCopy
     {
@@ -281,15 +291,71 @@ namespace Ygo.Engine.Campaign
     }
 
     /// <summary>
-    /// The cards you own, one record per copy (<see cref="CardCopy"/>: rarity, grade, seed, id), at most
-    /// <see cref="MaxCopies"/> of a card (you can't use more in a deck). Alternate artworks count as their base card.
-    /// A copy's seed comes from the save's salt, its id and the card, so its grade is fixed the moment you get it.
-    /// Copies are ordered by value (<see cref="Pricing.V"/>): the best one plays first, the worst is the one a 4th copy
-    /// replaces. Copies at the Grading Desk stay yours but can't be played or sold until they're back.
+    /// The cards you own, one record per copy (<see cref="CardCopy"/>: rarity, grade, seed, id). Alternate artworks count as
+    /// their base card. A copy's seed comes from the save's salt, its id and the card, so its grade is fixed the moment you
+    /// get it. Every version of a card is kept (docs/dev/KEEP-COPIES-SPEC-2026-11-28.md, JAK-38): a new Raw copy sells on
+    /// arrival only when you already hold <see cref="IdenticalCopies"/> Raw copies identical to it (<see cref="KeyOf"/>), and
+    /// nothing you own is ever pushed out. A deck plays at most <see cref="DeckCopies"/> of a card. Copies are ordered by
+    /// value (<see cref="Pricing.V"/>): the best one plays first. Copies at the Grading Desk stay yours but can't be played
+    /// or sold until they're back. Decks name the copy a slot plays with an optional <see cref="CopyPins"/> note.
     /// </summary>
     public sealed class Collection
     {
-        public const int MaxCopies = 3;
+        /// <summary>The most copies of a card a deck plays (AutoDeck, Ban Passes, loaner top-ups, the editor, validation), and
+        /// what the deck-completion services (the Card Trader, recipes, Make it yours, gifts, drops, bounties, trades) stop at.</summary>
+        public const int DeckCopies = 3;
+        /// <summary>Raw, not-at-desk copies of one version (<see cref="KeyOf"/>) kept before a new identical one sells on arrival.</summary>
+        public const int IdenticalCopies = 3;
+        /// <summary>What the shops that sell single copies (used market, special orders, Moth's van, the rail) say instead of selling a 4th identical copy.</summary>
+        public const string ExactCopyRefusal = "You have 3 of this exact copy.";
+
+        /// <summary>
+        /// Which copies stay on arrival (a harness knob for side-by-side runs; the game always plays <see cref="KeepRule.Versions"/>).
+        /// </summary>
+        public enum KeepRule
+        {
+            /// <summary>The rule before JAK-38: at most 3 owned; a 4th copy sells, or displaces the lowest-valued Raw copy (keeping the lone text).</summary>
+            Three,
+            /// <summary>Every version is kept; a 4th Raw copy identical to three you own sells on arrival.</summary>
+            Versions,
+            /// <summary>Everything is kept (nothing sells on arrival).</summary>
+            All,
+        }
+
+        /// <summary>The arrival rule in force (<see cref="KeepRule.Versions"/> in play).</summary>
+        public static KeepRule Keep = KeepRule.Versions;
+
+        /// <summary>
+        /// A copy's version (spec 3): its card, rarity, printing (<see cref="CardCopy.Set"/>; "" is "printing not recorded", a
+        /// version of its own), the text it plays (canonical row, 0 = current) and its condition word as anyone can see it
+        /// (<see cref="Grades.Word"/> of min(grade, 9), so Raw 9 and 10 are both "Mint"; a slab reads its label, "9 Mint", so a
+        /// slab is never the same version as a Raw copy).
+        /// </summary>
+        public readonly struct VersionKey : IEquatable<VersionKey>
+        {
+            public readonly uint Code;
+            public readonly Rarity Rarity;
+            public readonly string Set;
+            public readonly uint Text;
+            public readonly string Word;
+
+            public VersionKey(uint code, Rarity rarity, string set, uint text, string word)
+            {
+                Code = code;
+                Rarity = rarity;
+                Set = set ?? "";
+                Text = text;
+                Word = word ?? "";
+            }
+
+            public bool Equals(VersionKey other) => Code == other.Code && Rarity == other.Rarity && Text == other.Text
+                                                    && string.Equals(Set, other.Set, StringComparison.Ordinal) && string.Equals(Word, other.Word, StringComparison.Ordinal);
+            public override bool Equals(object? obj) => obj is VersionKey other && Equals(other);
+            public override int GetHashCode() => HashCode.Combine(Code, (int)Rarity, Set ?? "", Text, Word ?? "");
+            public static bool operator ==(VersionKey a, VersionKey b) => a.Equals(b);
+            public static bool operator !=(VersionKey a, VersionKey b) => !a.Equals(b);
+            public override string ToString() => $"{Code} {Rarity} {(string.IsNullOrEmpty(Set) ? "(not recorded)" : Set)} text {Text} {Word}";
+        }
 
         /// <summary>
         /// What a 4th copy paid before copies had prices (5 Common up to 300 Starlight/Ghost). Copies from older saves count
@@ -325,12 +391,6 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public PrintingIndex? Printings;
 
-        /// <summary>
-        /// Keep the lone version (spec 4.3, knob KeepLoneText): a 4th copy never displaces your only copy of its text, and a
-        /// new copy of a text you don't own yet stays. False: the lowest-valued Raw copy goes, whatever its text.
-        /// </summary>
-        public static bool KeepLoneText = true;
-
         private Func<uint, Rarity>? _commonest;
 
         /// <summary>
@@ -357,7 +417,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>The copy's Raw Near Mint value (its rarity against the card's commonest printing): the grading fee's basis.</summary>
         public int Basis(CardCopy copy) => Pricing.Basis(copy.Rarity, _commonest?.Invoke(copy.Code) ?? copy.Rarity);
 
-        /// <summary>What the Sell desk (and a replaced 4th copy) pays: a quarter of its value, at most half of what you paid.</summary>
+        /// <summary>What every sale pays (the Sell desk, Sell spares, Moth's Sell tab, a 4th identical copy on arrival): a quarter of its value, at most half of what you paid.</summary>
         public int SellPrice(CardCopy copy) => Math.Min(Value(copy) / 4, copy.Paid / 2);
 
         /// <summary>Best first: the higher value, then a slab before a Raw copy, then the older, so the order never changes on its own.</summary>
@@ -443,10 +503,31 @@ namespace Ygo.Engine.Campaign
         /// <summary>Puts a copy in as it is (loading a save, or copying another collection's).</summary>
         public void Insert(CardCopy copy)
         {
+            var list = Append(copy);
+            list.Sort(Compare);
+        }
+
+        /// <summary>
+        /// Puts many copies in as they are, each card's list sorted once at the end (a save's copy lines, a collection copied
+        /// whole): <see cref="Insert"/> one by one re-sorts a card's list on every copy.
+        /// </summary>
+        public void InsertAll(IEnumerable<CardCopy> copies)
+        {
+            var touched = new HashSet<uint>();
+            foreach (var copy in copies)
+            {
+                Append(copy);
+                touched.Add(copy.Code);
+            }
+            foreach (var code in touched) _cards[code].Sort(Compare);
+        }
+
+        private List<CardCopy> Append(CardCopy copy)
+        {
             if (!_cards.TryGetValue(copy.Code, out var list)) _cards[copy.Code] = list = new List<CardCopy>();
             list.Add(copy);
-            list.Sort(Compare);
             if (copy.Id >= NextId) NextId = copy.Id + 1;
+            return list;
         }
 
         /// <summary>Takes a copy out (sold); false if it isn't here.</summary>
@@ -464,10 +545,9 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// Adds a pulled card, stamped with the printing <paramref name="setCode"/> dated <paramref name="printedYm"/> ("": unstamped).
-        /// A 4th copy isn't kept: of your Raw copies not at the desk and the new one, the lowest value goes and sells
-        /// (<see cref="SellPrice"/>), keeping the lone version (<see cref="Take"/>); if all three you own are slabs or at the
-        /// desk, the new one sells. A booster's Super Rare and up are graded at the foil slot's odds. <paramref name="paid"/>
+        /// Adds a pulled card, stamped with the printing <paramref name="setCode"/> dated <paramref name="printedYm"/> ("": unstamped),
+        /// by the arrival rule (<see cref="Take"/>): kept unless it's a 4th Raw copy identical to three you own, which sells
+        /// (<see cref="SellPrice"/>). A booster's Super Rare and up are graded at the foil slot's odds. <paramref name="paid"/>
         /// is its share of what you paid (-1: as an old save's copy).
         /// </summary>
         public Added AddPulled(uint baseCode, Rarity rarity, CopySource source = CopySource.Pack, int paid = -1, string setCode = "", string printedYm = "")
@@ -479,43 +559,115 @@ namespace Ygo.Engine.Campaign
             return Take(copy);
         }
 
+        /// <summary>A copy's version (spec 3): see <see cref="VersionKey"/>.</summary>
+        public VersionKey KeyOf(CardCopy copy) =>
+            new VersionKey(copy.Code, copy.Rarity, copy.Set ?? "", Canonical(copy.Text), copy.IsSlab ? Grades.Label(copy.Slab) : Grades.Word(Math.Min(copy.Grade, 9)));
+
+        /// <summary>Raw, not-at-desk copies you own with this copy's version (the copy itself not counted, if it's yours).</summary>
+        public int Identical(CardCopy copy)
+        {
+            if (copy.IsSlab || !_cards.TryGetValue(copy.Code, out var list)) return 0;
+            var key = KeyOf(copy);
+            int n = 0;
+            foreach (var c in list)
+                if (!ReferenceEquals(c, copy) && !c.IsSlab && !c.AtDesk && KeyOf(c) == key) n++;
+            return n;
+        }
+
         /// <summary>
-        /// The copy a 4th copy displaces, or the new copy itself when it isn't kept (spec 4.3). Of your Raw copies not at the
-        /// desk and the new one, the lowest value goes; with <see cref="KeepLoneText"/>, only among those whose text the four
-        /// copies hold at least twice (the new one counted), so whichever goes, every text you'd have held is still held: your
-        /// only copy of a text never goes, a new copy of a text you don't own stays, and a better copy of a text you own swaps
-        /// with the worse one. When no copy qualifies, the lowest value goes as before. Either way one of the four goes.
+        /// Distinct versions owned of a card (desk copies included), each group best first, the groups in the order of their
+        /// best copy (for the binder later, and the editor's lines).
+        /// </summary>
+        public IReadOnlyList<IGrouping<VersionKey, CardCopy>> Versions(uint baseCode) => CopiesOf(baseCode).GroupBy(KeyOf).ToList();
+
+        /// <summary>
+        /// The old rule's copy a 4th copy displaces, or the new copy itself when it isn't kept (<see cref="KeepRule.Three"/> only,
+        /// a harness knob): of your Raw copies not at the desk and the new one, the lowest value goes, only among those whose text
+        /// the four copies hold at least twice when any does (the lone text stays), else the lowest value.
         /// </summary>
         private CardCopy Outgoing(CardCopy copy)
         {
             var mine = _cards[copy.Code];
             var raw = mine.Where(c => !c.IsSlab && !c.AtDesk).ToList();
             var order = Comparer<CardCopy>.Create(Compare);
-            if (KeepLoneText)
-            {
-                var held = mine.Append(copy).Select(c => Canonical(c.Text)).ToList();
-                var eligible = raw.Append(copy).Where(c => held.Count(t => t == Canonical(c.Text)) >= 2).ToList();
-                if (eligible.Count > 0) return eligible.OrderBy(c => c, order).Last();
-            }
+            var held = mine.Append(copy).Select(c => Canonical(c.Text)).ToList();
+            var eligible = raw.Append(copy).Where(c => held.Count(t => t == Canonical(c.Text)) >= 2).ToList();
+            if (eligible.Count > 0) return eligible.OrderBy(c => c, order).Last();
             return raw.Append(copy).OrderBy(c => c, order).Last();
         }
 
-        /// <summary>Whether a copy would stay if it joined (not a 4th copy that <see cref="Take"/> would sell on the spot).</summary>
-        public bool WouldKeep(CardCopy copy) => Owned(copy.Code) < MaxCopies || Outgoing(copy) != copy;
+        /// <summary>
+        /// Whether a copy would stay if it joined: false only for a Raw copy identical to <see cref="IdenticalCopies"/> Raw,
+        /// not-at-desk copies you own (<see cref="Identical"/>). Slabs always stay.
+        /// </summary>
+        public bool WouldKeep(CardCopy copy) => Keep switch
+        {
+            KeepRule.All => true,
+            KeepRule.Three => Owned(copy.Code) < DeckCopies || Outgoing(copy) != copy,
+            _ => copy.IsSlab || Identical(copy) < IdenticalCopies,
+        };
 
-        /// <summary>Adds a copy made elsewhere (bought used), with the 4th-copy rule (<see cref="Outgoing"/>); the result says what went.</summary>
+        /// <summary>
+        /// Adds a copy made elsewhere (a pull, a purchase, a gift, a win) by the arrival rule: kept, unless it's a 4th Raw copy
+        /// identical to three you own (<see cref="WouldKeep"/>), which isn't added and sells for <see cref="SellPrice"/> (the
+        /// result's Dp: the caller pays it under its own refund kind, capped as it caps). The copy that sells is always the new
+        /// one, so nothing you own is ever displaced: <see cref="Added.Replaced"/> is null.
+        /// </summary>
         public Added Take(CardCopy copy)
         {
-            if (Owned(copy.Code) < MaxCopies)
+            bool isNew = !HasVersion(copy);
+            if (Keep == KeepRule.Three)
             {
+                if (Owned(copy.Code) < DeckCopies)
+                {
+                    Insert(copy);
+                    return new Added(true, null, 0, copy, isNew);
+                }
+                var worst = Outgoing(copy);
+                if (worst == copy) return new Added(false, null, SellPrice(copy), null);
+                Remove(worst);
                 Insert(copy);
-                return new Added(true, null, 0, copy);
+                return new Added(true, worst.Rarity, SellPrice(worst), copy, isNew);
             }
-            var worst = Outgoing(copy);
-            if (worst == copy) return new Added(false, null, SellPrice(copy), null);
-            Remove(worst);
+            if (!WouldKeep(copy)) return new Added(false, null, SellPrice(copy), null);
             Insert(copy);
-            return new Added(true, worst.Rarity, SellPrice(worst), copy);
+            return new Added(true, null, 0, copy, isNew);
+        }
+
+        /// <summary>Whether you own a copy (other than this one) of this copy's version, desk copies and slabs included.</summary>
+        public bool HasVersion(CardCopy copy)
+        {
+            if (!_cards.TryGetValue(copy.Code, out var list)) return false;
+            var key = KeyOf(copy);
+            foreach (var c in list)
+                if (!ReferenceEquals(c, copy) && KeyOf(c) == key) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// What Sell spares would sell (spec 3), per card: every copy but the best <see cref="DeckCopies"/> playable copies of
+        /// each text, the best copy of every version, slabs, copies at the desk, gifts (Paid 0) and pinned copies
+        /// (<paramref name="pinnedIds"/>, <see cref="CopyPins.PinnedIds"/>), and never so many that a card's playable copies
+        /// drop below what a saved deck needs (<paramref name="neededByDecks"/>: the worst go first). Cards in code order.
+        /// </summary>
+        public List<CardCopy> Spares(Func<uint, int> neededByDecks, ISet<int> pinnedIds)
+        {
+            var spares = new List<CardCopy>();
+            foreach (var code in _cards.Keys.OrderBy(c => c).ToList())
+            {
+                var list = _cards[code];
+                var keep = new HashSet<CardCopy>();
+                foreach (var text in list.Where(c => !c.AtDesk).GroupBy(c => Canonical(c.Text)))
+                    foreach (var c in text.Take(DeckCopies)) keep.Add(c);
+                // The best copy in hand of each version (desk copies are kept anyway, and may come back slabs: another version).
+                foreach (var version in list.Where(c => !c.AtDesk).GroupBy(KeyOf)) keep.Add(version.First());
+                int room = Count(code) - Math.Max(0, neededByDecks(code));
+                if (room <= 0) continue;
+                // Worst first (the list is best first), so the copies a deck would play stay.
+                var sell = list.Where(c => !keep.Contains(c) && !c.IsSlab && !c.AtDesk && c.Paid > 0 && !pinnedIds.Contains(c.Id)).Reverse().Take(room);
+                spares.AddRange(sell);
+            }
+            return spares;
         }
 
         /// <summary>
@@ -532,7 +684,7 @@ namespace Ygo.Engine.Campaign
             return c.Count(x => !x.AtDesk && Canonical(x.Text) == want);
         }
 
-        /// <summary>Every copy you own of a card, those at the desk included (the 3-copy cap counts these).</summary>
+        /// <summary>Every copy you own of a card, those at the desk included (the deck-completion services' "you have 3" counts these).</summary>
         public int Owned(uint baseCode) => _cards.TryGetValue(baseCode, out var c) ? c.Count : 0;
 
         public bool Owns(uint baseCode) => _cards.ContainsKey(baseCode);
@@ -558,8 +710,20 @@ namespace Ygo.Engine.Campaign
         /// whatever is left (it plays its current text). Within each pass a card's slots go in deck order and copies best
         /// first, so the same deck shows the same copies every duel. Null where you don't own enough (a borrowed card in a
         /// loaner) or the copy is at the Grading Desk. Alternate artworks use their base card's copies.
+        /// A deck's pins (<see cref="CopyPins"/>, the "#pins" note: per card, the picked copy ids in pick order) come first: of a
+        /// card's first n picks (n = its Main+Extra slots), each pick that is yours, isn't at the desk and isn't already placed
+        /// goes into the first free slot of that card (deck order) its text fits: slots asking for an original first (its own
+        /// text, then a GOAT slot for any original), then current slots (any copy). Picks that fit no free slot, and the slots
+        /// no pick fills, fall back to the passes above. Pick order, not slot position, is what's saved, so a sort, a removal or
+        /// a text switch never loses or misplaces a pick.
         /// </summary>
-        public List<CardCopy?> Assign(Deck deck, ICardDataProvider cards)
+        public List<CardCopy?> Assign(Deck deck, ICardDataProvider cards) => Assign(deck, cards, usePins: true);
+
+        /// <summary>
+        /// <see cref="Assign(Deck, ICardDataProvider)"/>, with the deck's pins honoured or not (<paramref name="usePins"/> false:
+        /// a Tag Cup partner's lent deck, which assigns from the same collection as today: pins are your seat's only).
+        /// </summary>
+        public List<CardCopy?> Assign(Deck deck, ICardDataProvider cards, bool usePins)
         {
             var codes = deck.Main.Concat(deck.Extra).ToList();
             var bases = codes.Select(c => Banlist.BaseCode(c, cards)).ToList();
@@ -579,6 +743,36 @@ namespace Ygo.Engine.Campaign
                     if (copy == null) continue;
                     list.Remove(copy);
                     slots[i] = copy;
+                }
+            }
+            // The deck's pins: per card, its first n picks (n = its slots), placed into the slots they fit, originals' slots first.
+            var pins = usePins ? CopyPins.Read(deck) : null;
+            if (pins != null && pins.Count > 0)
+            {
+                foreach (var card in pins.GroupBy(p => p.Key.code))
+                {
+                    var cardSlots = Enumerable.Range(0, codes.Count).Where(i => bases[i] == card.Key).ToList();
+                    if (cardSlots.Count == 0) continue;
+                    var list = Free(card.Key);
+                    var picks = card.OrderBy(p => p.Key.k).Take(cardSlots.Count).Select(p => list.FirstOrDefault(c => c.Id == p.Value)).ToList();
+                    void Place(Func<int, CardCopy, bool> fits)
+                    {
+                        for (int j = 0; j < picks.Count; j++)
+                        {
+                            var copy = picks[j];
+                            if (copy == null || !list.Contains(copy)) continue;
+                            foreach (var i in cardSlots)
+                            {
+                                if (slots[i] != null || !fits(i, copy)) continue;
+                                list.Remove(copy);
+                                slots[i] = copy;
+                                break;
+                            }
+                        }
+                    }
+                    Place((i, c) => asked[i] != 0 && !goat[i] && Canonical(c.Text) == asked[i]);
+                    Place((i, c) => goat[i] && Canonical(c.Text) != 0);
+                    Place((i, c) => asked[i] == 0);
                 }
             }
             Pass(i => asked[i] != 0 && !goat[i], (i, c) => Canonical(c.Text) == asked[i]);
@@ -627,7 +821,10 @@ namespace Ygo.Engine.Campaign
         /// <summary>A clear's prize (or a guest's first-win prize): "circuit.prize", "tag.prize", "guest.prize", "cup.prize", "final.prize".</summary>
         public static string Prize(string kind) => kind + ".prize";
         public const string LevelUp = "levelup";
-        /// <summary>4th copies turned into DP: boosters and selection packs, recipe packs, structure decks, the used market, special orders.</summary>
+        /// <summary>
+        /// 4th identical copies turned into DP: boosters and selection packs, recipe packs, structure decks; the used market and
+        /// special orders (unreachable since JAK-38: those shops refuse a 4th identical copy; kept, saves hold lines under them).
+        /// </summary>
         public const string PackRefund = "refund.pack", RecipeRefund = "refund.recipe", StructureRefund = "refund.structure",
             UsedRefund = "refund.used", OrderRefund = "refund.order";
         public const string Sell = "sell";
@@ -635,7 +832,10 @@ namespace Ygo.Engine.Campaign
         public const string PassRefund = "passrefund";
         /// <summary>DP a check or a debug tool added (never in play).</summary>
         public const string Debug = "debug";
-        /// <summary>The Back Alley's: bracket placement pay (Alley Brawl, the Midnight Open), and a copy a van purchase or a rail claim displaced (the 4th-copy rule).</summary>
+        /// <summary>
+        /// The Back Alley's: bracket placement pay (Alley Brawl, the Midnight Open), and a copy a van purchase or a rail claim
+        /// displaced (the old 4th-copy rule; unreachable since JAK-38, which refuses a 4th identical copy there; kept for saves).
+        /// </summary>
         public const string Alley = "alley", AlleyRefund = "refund.alley";
 
         // ---- Sinks ----
@@ -940,9 +1140,9 @@ namespace Ygo.Engine.Campaign
         public Dictionary<string, int> VoiceCounts { get; } = new Dictionary<string, int>();
 
         /// <summary>
-        /// Opens a pack you've paid for: every card goes into the collection, and extra copies (past 3) turn into DP, at
-        /// most half the pack's price per pack, so packs of a finished set never make DP. <paramref name="refund"/> is
-        /// the DP credited.
+        /// Opens a pack you've paid for: every card goes into the collection, and a 4th copy identical to three you own turns
+        /// into DP (<see cref="Collection.Take"/>), at most half the pack's price per pack, so packs of a finished set never make
+        /// DP. <paramref name="refund"/> is the DP credited.
         /// </summary>
         public List<(Pull pull, bool isNew, Added added)> OpenPack(PackSet set, Random rng, out int refund)
         {
@@ -983,8 +1183,8 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// Buys a structure deck: every card goes into the collection (up to 3 of each; extra copies pay DP like a
-        /// pack's would). Returns the cards kept. The caller saves the deck as a campaign deck. Each copy is the deck's set's
+        /// Buys a structure deck: every card goes into the collection (a 4th identical copy pays DP like a pack's would:
+        /// a deck's copies are one printing, Raw Near Mint, so a second deck's are identical to the first's). Returns the cards kept. The caller saves the deck as a campaign deck. Each copy is the deck's set's
         /// printing when the deck file names it (`#set &lt;prefix&gt;`), else a shop copy by <paramref name="shopYear"/>.
         /// </summary>
         public int BuyStructureDeck(Deck deck, int price, ICardDataProvider cards, int shopYear = 9999)
@@ -1042,7 +1242,7 @@ namespace Ygo.Engine.Campaign
                 var list = printings?.Of(baseCode, info?.Alias ?? 0);
                 var rarity = list != null && list.Length > 0 ? list[list.Length - 1].Rarity : Rarity.Common;
                 var print = printings != null ? CopyPrints.Newest(baseCode, rarity, 9999, printings, cards) : null;
-                if (profile.Collection.Count(baseCode) < Collection.MaxCopies)
+                if (profile.Collection.Count(baseCode) < Collection.DeckCopies)
                     profile.Collection.Add(baseCode, rarity, 1, CopySource.Starter, 0, print?.SetCode ?? "", print is Printing p ? printings!.DateOf(p) : "");
             }
             return profile;
@@ -1127,6 +1327,7 @@ namespace Ygo.Engine.Campaign
             if (!File.Exists(path)) return null;
             var profile = new Profile();
             var oldCards = new List<(uint code, Rarity rarity, int copies)>();
+            var loadedCopies = new List<CardCopy>();
             foreach (var raw in File.ReadAllLines(path))
             {
                 var line = raw.Trim();
@@ -1221,7 +1422,8 @@ namespace Ygo.Engine.Campaign
                         break;
                     case "copy" when parts.Length >= 5 && uint.TryParse(parts[0], out var copyCode) && Enum.TryParse<Rarity>(parts[1], out var copyRarity)
                                      && int.TryParse(parts[2], out var grade) && uint.TryParse(parts[3], out var seed) && int.TryParse(parts[4], out var id):
-                        profile.Collection.Insert(new CardCopy
+                        // Sorted once, after the last line (InsertAll): a card held many times would re-sort its list on every copy.
+                        loadedCopies.Add(new CardCopy
                         {
                             Code = copyCode, Rarity = copyRarity, Grade = Math.Max(1, Math.Min(10, grade)), Seed = seed, Id = id,
                             Source = parts.Length > 5 && Enum.TryParse<CopySource>(parts[5], out var source) ? source : CopySource.Old,
@@ -1244,6 +1446,7 @@ namespace Ygo.Engine.Campaign
                         break;
                 }
             }
+            profile.Collection.InsertAll(loadedCopies);
             // An old save's counts become copies, in a fixed order (by card, then rarity) so their grades never change.
             if (oldCards.Count > 0)
             {

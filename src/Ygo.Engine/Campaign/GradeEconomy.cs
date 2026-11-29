@@ -170,6 +170,22 @@ namespace Ygo.Engine.Campaign
             profile.Earn(Ledger.Sell, price);
             return price;
         }
+
+        /// <summary>
+        /// Sell spares (spec 3): sells each copy through <see cref="Sell"/> (ledger "sell"), one by one; returns the DP paid.
+        /// Skips any it refuses (gone, at the desk, a gift, or, with <paramref name="neededByDecks"/>, one a saved deck needs).
+        /// The list is <see cref="Collection.Spares"/>'s, which already keeps what decks need and pin.
+        /// </summary>
+        public static int SellSpares(Profile profile, IReadOnlyList<CardCopy> spares, Func<uint, int>? neededByDecks = null)
+        {
+            int total = 0;
+            foreach (var copy in spares.ToList())
+            {
+                if (!profile.Collection.CopiesOf(copy.Code).Contains(copy)) continue;
+                total += Sell(profile, copy, neededByDecks ?? (_ => 0));
+            }
+            return total;
+        }
     }
 
     /// <summary>One copy on the used market.</summary>
@@ -255,11 +271,14 @@ namespace Ygo.Engine.Campaign
         {
             if (listing.Sold) return "Sold.";
             if (profile.Dp < listing.Price) return $"It costs {listing.Price:N0} DP; you have {profile.Dp:N0}.";
-            if (!profile.Collection.WouldKeep(listing.Copy)) return "You have 3 copies worth more already.";
+            if (!profile.Collection.WouldKeep(listing.Copy)) return Collection.ExactCopyRefusal;
             return null;
         }
 
-        /// <summary>Buys a listing: the copy joins your collection (a 4th copy replaces your least valuable Raw one). Returns what that sold for, or -1.</summary>
+        /// <summary>
+        /// Buys a listing: the copy joins your collection (a 4th identical copy is refused, <see cref="Blocked"/>, so nothing
+        /// sells: the refund is 0 in play). Returns what an arrival sale paid (refund.used), or -1.
+        /// </summary>
         public static int Buy(Profile profile, Listing listing)
         {
             if (Blocked(profile, listing) != null) return -1;
@@ -290,21 +309,42 @@ namespace Ygo.Engine.Campaign
             return printings.Of(code, alias).Select(p => p.Rarity).Where(r => r != commonest).Distinct().OrderBy(r => r).ToList();
         }
 
-        /// <summary>Orders a printing: it arrives now, Raw Near Mint. Returns the copy, or null if it can't be ordered or afforded.</summary>
+        /// <summary>
+        /// Orders a printing: it arrives now, Raw Near Mint. Returns the copy, or null if it can't be ordered or afforded, or
+        /// would be a 4th copy identical to three you own (<see cref="OrderBlocked"/> says why).
+        /// </summary>
         public static CardCopy? Order(Profile profile, uint code, Rarity rarity, int shopYear, PrintingIndex printings, ICardDataProvider cards)
         {
             if (!Orderable(code, printings, cards).Contains(rarity) || !RecipeShop.InEra(code, profile, shopYear, printings, cards)) return null;
             int price = OrderPrice(code, rarity, printings, cards);
             var copy = profile.Collection.NewCopy(code, rarity, CopySource.Shop);
             copy.Paid = price;
-            // Current text only (OrdersGiveOriginals is off, D5): the newest printing at that rarity with the current text, else unstamped.
-            profile.Collection.Stamp(copy, CopyPrints.OrdersGiveOriginals ? CopyPrints.Newest(code, rarity, 9999, printings, cards)
-                : CopyPrints.Current(code, rarity, profile.Collection.Texts, printings, cards), printings);
+            StampOrder(profile, copy, printings, cards);
             if (profile.Dp < price || !profile.Collection.WouldKeep(copy)) return null;
             if (!profile.Spend(Ledger.Order, price)) return null;
             var added = profile.Collection.Take(copy);
             profile.Earn(Ledger.OrderRefund, added.Dp);
             return copy;
         }
+
+        /// <summary>
+        /// Why a printing can't be ordered now (null: it can): not orderable, out of era, short of DP, or a 4th copy identical to
+        /// three you own (<see cref="Collection.ExactCopyRefusal"/>). Uses no copy id.
+        /// </summary>
+        public static string? OrderBlocked(Profile profile, uint code, Rarity rarity, int shopYear, PrintingIndex printings, ICardDataProvider cards)
+        {
+            if (!Orderable(code, printings, cards).Contains(rarity)) return "That printing can't be ordered.";
+            if (!RecipeShop.InEra(code, profile, shopYear, printings, cards)) return "Not in the shop's era yet.";
+            int price = OrderPrice(code, rarity, printings, cards);
+            if (profile.Dp < price) return $"It costs {price:N0} DP; you have {profile.Dp:N0}.";
+            var probe = new CardCopy { Code = code, Rarity = rarity, Source = CopySource.Shop, Grade = Grades.Fresh, Paid = price };
+            StampOrder(profile, probe, printings, cards);
+            return profile.Collection.WouldKeep(probe) ? null : Collection.ExactCopyRefusal;
+        }
+
+        /// <summary>An order's printing: current text only (OrdersGiveOriginals is off, D5): the newest printing at that rarity with the current text, else unstamped.</summary>
+        private static void StampOrder(Profile profile, CardCopy copy, PrintingIndex printings, ICardDataProvider cards) =>
+            profile.Collection.Stamp(copy, CopyPrints.OrdersGiveOriginals ? CopyPrints.Newest(copy.Code, copy.Rarity, 9999, printings, cards)
+                : CopyPrints.Current(copy.Code, copy.Rarity, profile.Collection.Texts, printings, cards), printings);
     }
 }

@@ -556,6 +556,7 @@ public static class DeckBuildingTest
         Check(tester.Error == null && tester.Completed == 40,
             $"40 games in {timer.Elapsed.TotalSeconds:F1}s: won {tester.Wins} ({tester.WinsFirst}/{tester.GamesFirst} first, {tester.WinsSecond}/{tester.GamesSecond} second), avg {tester.TotalTurns / Math.Max(1.0, tester.Completed):F1} turns{(tester.Error != null ? ", error: " + tester.Error : "")}");
 
+        failures += KeepCopiesTest.DeckFiles(); // JAK-38: the #pins note in deck files
         Console.WriteLine(failures == 0 ? "\nAll deck-building checks passed." : $"\n{failures} check(s) FAILED.");
         return failures == 0 ? 0 : 3;
     }

@@ -6,13 +6,14 @@ using Ygo.Engine.DeckBuilding;
 namespace Ygo.Harness;
 
 /// <summary>
-/// `--pack-ev [--seed N] [--games N]` (card versions phase 2, spec 7 loop 3): the same seeded packs of every booster set opened
-/// with the 4th-copy rule as it was (<see cref="Collection.KeepLoneText"/> off) and as it is now (on), in three states of the
+/// `--pack-ev [--seed N] [--games N]` (card versions phase 2, spec 7 loop 3; JAK-38): the same seeded packs of every booster set
+/// opened with the arrival rule as it was (<see cref="Collection.KeepRule.Three"/>: 3 a card, a 4th copy displacing the worst
+/// Raw one) and as it is now (<see cref="Collection.KeepRule.Versions"/>: every version kept), in three states of the
 /// collection: from nothing, a set finished with current-text copies (an old save's, or gifts), and a set finished by its own
 /// packs (each copy stamped as its pack stamps it). It reports the DP refunded for 4th copies, what they sold for before the
 /// pack's cap, the value of the collection afterwards, and how many originals it holds. The rule is DP-neutral or negative when
 /// the refund with it never exceeds the refund without it, and never exceeds half a pack's price. Pack contents are the same in
-/// both runs (the check compares them): only which copy a 4th copy displaces changes.
+/// both runs (the check compares them): only which copies stay changes.
 /// </summary>
 public static class PackEv
 {
@@ -45,7 +46,7 @@ public static class PackEv
         Console.WriteLine($"Pack EV: {sets.Count} booster sets, {packsPer} seeded packs each per state, seed {seed}; {texts.Rows.Count()} text rows ({timelineCards.Count} cards with an original); "
                           + $"{sets.Count(s => s.Pool.Values.SelectMany(x => x).Any(timelineCards.Contains))} sets hold at least one such card.");
 
-        SetRun One(PackSet set, string state, bool keep)
+        SetRun One(PackSet set, string state)
         {
             var run = new SetRun { Code = set.Info.Code };
             var p = new Profile { Dp = 1_000_000_000 };
@@ -60,12 +61,11 @@ public static class PackEv
                 {
                     var rarity = set.Pool.Where(r => r.Value.Contains(code)).Select(r => r.Key).OrderBy(r => r).First();
                     var (setCode, printed) = state == "own packs" ? Profile.PackPrint(set, new Pull(code, rarity), printings) : ("", "");
-                    for (int i = 0; i < Collection.MaxCopies; i++) p.Collection.AddPulled(code, rarity, CopySource.Pack, -1, setCode, printed);
+                    for (int i = 0; i < Collection.DeckCopies; i++) p.Collection.AddPulled(code, rarity, CopySource.Pack, -1, setCode, printed);
                 }
             }
             int valueBefore = p.Collection.All.Sum(c => p.Collection.Value(c));
             var pulls = new System.Text.StringBuilder();
-            bool saved = Collection.KeepLoneText;
             for (int k = 0; k < packsPer; k++)
             {
                 var rng = new Random(unchecked((int)Hash.Mix((uint)seed, CardUnlocks.StableHash(set.Info.Code), (uint)k)));
@@ -89,7 +89,7 @@ public static class PackEv
             return run;
         }
 
-        var saved = Collection.KeepLoneText;
+        var saved = Collection.Keep;
         int failures = 0;
         var states = new[] { "empty", "current copies", "own packs" };
         var summary = new List<string>();
@@ -100,12 +100,12 @@ public static class PackEv
                 var results = new Dictionary<bool, SetRun[]>();
                 foreach (var keep in new[] { false, true })
                 {
-                    Collection.KeepLoneText = keep;
+                    Collection.Keep = keep ? Collection.KeepRule.Versions : Collection.KeepRule.Three;
                     var runs = new SetRun[sets.Count];
-                    Parallel.For(0, sets.Count, i => runs[i] = One(sets[i], state, keep));
+                    Parallel.For(0, sets.Count, i => runs[i] = One(sets[i], state));
                     results[keep] = runs;
                 }
-                Collection.KeepLoneText = saved;
+                Collection.Keep = saved;
                 var off = results[false];
                 var on = results[true];
                 bool samePulls = off.Zip(on, (a, b) => a.Pulls == b.Pulls).All(x => x);
@@ -121,7 +121,7 @@ public static class PackEv
                     var o = Sum(off, idx); var n = Sum(on, idx);
                     Console.WriteLine($"  {label}:");
                     Console.WriteLine($"    {"",-22} {"packs",7} {"spent DP",13} {"4th copies",11} {"sold (raw)",12} {"refunded",12} {"refund/spent",12} {"value kept",13} {"originals held",15}");
-                    foreach (var (mode, t) in new[] { ("as it was (off)", o), ("keep lone text (on)", n) })
+                    foreach (var (mode, t) in new[] { ("as it was (Three)", o), ("every version (now)", n) })
                         Console.WriteLine($"    {mode,-22} {t.Packs,7:N0} {t.Spent,13:N0} {t.Fourths,11:N0} {t.Sold,12:N0} {t.Refund,12:N0} {(t.Spent == 0 ? 0 : t.Refund / (double)t.Spent),12:P2} {t.ValueKept,13:N0} {t.Originals,15:N0}");
                     Console.WriteLine($"    {"change",-22} {"",7} {"",13} {n.Fourths - o.Fourths,11:+#,0;-#,0;0} {n.Sold - o.Sold,12:+#,0;-#,0;0} {n.Refund - o.Refund,12:+#,0;-#,0;0} {"",12} {n.ValueKept - o.ValueKept,13:+#,0;-#,0;0} {n.Originals - o.Originals,15:+#,0;-#,0;0}");
                     summary.Add($"{state} / {label}: refund {o.Refund:N0} -> {n.Refund:N0} ({n.Refund - o.Refund:+#,0;-#,0;0}), value kept {o.ValueKept:N0} -> {n.ValueKept:N0}, originals held {o.Originals:N0} -> {n.Originals:N0}");
@@ -140,10 +140,10 @@ public static class PackEv
                 if (!ok) failures++;
             }
         }
-        finally { Collection.KeepLoneText = saved; }
+        finally { Collection.Keep = saved; }
         Console.WriteLine("\nSummary:");
         foreach (var l in summary) Console.WriteLine("  " + l);
-        Console.WriteLine($"\n{(failures == 0 ? "The 4th-copy rule is DP-neutral or negative in every state." : $"{failures} pack-EV checks failed.")}");
+        Console.WriteLine($"\n{(failures == 0 ? "The version rule is DP-neutral or negative against the old rule in every state." : $"{failures} pack-EV checks failed.")}");
         return failures == 0 ? 0 : 1;
     }
 }

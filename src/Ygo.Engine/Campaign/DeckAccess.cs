@@ -57,7 +57,7 @@ namespace Ygo.Engine.Campaign
             {
                 var withStaples = Borrowed(recipe, cards);
                 foreach (var code in Staples.Where(c => cards.Get(c) != null && withStaples.Count(c) == 0))
-                    withStaples.Add(code, Rarity.Common, Collection.MaxCopies);
+                    withStaples.Add(code, Rarity.Common, Collection.DeckCopies);
                 var topped = AutoDeck.Fix(result.Deck, withStaples, list, cards, released);
                 result.Deck = topped.Deck;
                 result.Changes.AddRange(topped.Changes);
@@ -83,15 +83,14 @@ namespace Ygo.Engine.Campaign
                 borrowed.Texts = yours.Texts;
                 borrowed.Printings = yours.Printings;
                 borrowed.CommonestOf = yours.CommonestOf;
-                foreach (var c in yours.All)
-                    borrowed.Insert(new CardCopy
-                    {
-                        Code = c.Code, Rarity = c.Rarity, Grade = c.Grade, Seed = c.Seed, Id = c.Id, Source = c.Source, Paid = c.Paid, Slab = c.Slab,
-                        Floor = c.Floor, Submissions = c.Submissions, ReadyAt = c.ReadyAt, Text = c.Text, Set = c.Set, Printed = c.Printed,
-                    });
+                borrowed.InsertAll(yours.All.Select(c => new CardCopy
+                {
+                    Code = c.Code, Rarity = c.Rarity, Grade = c.Grade, Seed = c.Seed, Id = c.Id, Source = c.Source, Paid = c.Paid, Slab = c.Slab,
+                    Floor = c.Floor, Submissions = c.Submissions, ReadyAt = c.ReadyAt, Text = c.Text, Set = c.Set, Printed = c.Printed,
+                }).ToList());
             }
             foreach (var code in recipe.Main.Concat(recipe.Extra).Concat(recipe.Side).Select(c => Banlist.BaseCode(c, cards)).Distinct())
-                if (borrowed.Count(code) < Collection.MaxCopies) borrowed.Add(code, Rarity.Common, Collection.MaxCopies - borrowed.Count(code));
+                if (borrowed.Count(code) < Collection.DeckCopies) borrowed.Add(code, Rarity.Common, Collection.DeckCopies - borrowed.Count(code));
             return borrowed;
         }
 
@@ -226,7 +225,7 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Opens a targeted pack you've paid for: 9 cards from the recipe's list, missing copies first (in a random
-        /// order), then any of its cards. Extra copies past 3 pay DP like a normal pack's. Returns the pulls.
+        /// order), then any of its cards. A 4th copy identical to three you own pays DP like a normal pack's. Returns the pulls.
         /// </summary>
         public static List<(Pull pull, bool isNew)> OpenPack(Deck recipe, Profile profile, Banlist list, int shopYear, PrintingIndex printings,
             ICardDataProvider cards, Random rng, int packPrice = BasePackPrice)

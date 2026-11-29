@@ -458,7 +458,7 @@ namespace YgoCampaign.Game
                 for (int trade = 0; trade < 3 && profile.Tokens > 0; trade++)
                 {
                     var wants = staples.Concat(deckNow.Main.Concat(deckNow.Extra).GroupBy(c => c).OrderByDescending(g => g.Count()).Select(g => g.Key))
-                        .Concat(profile.Wanted()).Distinct().Where(c => profile.Collection.Count(c) < Collection.MaxCopies).ToList();
+                        .Concat(profile.Wanted()).Distinct().Where(c => profile.Collection.Count(c) < Collection.DeckCopies).ToList();
                     int tokens = profile.Tokens;
                     var (card, refused) = _trader.DebugTradeFor(wants);
                     if (refused.Count > 0 && trade == 0) Log($"trader refused: {string.Join("; ", refused.Take(4).Select(StripTags))}{(refused.Count > 4 ? $" (+{refused.Count - 4} more)" : "")}");

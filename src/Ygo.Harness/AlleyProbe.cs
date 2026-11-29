@@ -481,7 +481,7 @@ public static partial class AlleyProbe
             foreach (var c in p.Collection.All.Where(c => !c.AtDesk).ToList()) got += SellDesk.Sell(p, c, none);
             return got;
         }
-        // A won stake or prize: paid 0; a 4th copy replaces your least valuable Raw copy for 0 DP, as Prize Packs do.
+        // A won stake or prize: paid 0; kept unless it is a 4th copy identical to three you own (then it sells for 0 DP), as Prize Packs do.
         CardCopy Win(Profile p, Stake st)
         {
             var copy = p.Collection.NewCopy(st.Code, st.Rarity, CopySource.Prize);

@@ -174,7 +174,9 @@ Pass the three chain lessons (1 to 3) to unlock a [special guest](#special-guest
 In the campaign you build decks from **the cards you own**. Use **New deck** and **Edit deck** on the campaign screen.
 
 - The search shows only your cards, and a deck can't use more copies than you have.
-- You can own up to 3 copies of a card.
+- A deck holds at most 3 of a card. You can own more: every version you get is kept (see
+  [A 4th copy?](#a-4th-copy)).
+- To choose which copies a deck plays, press **C** in the editor ([PLAYING.md](PLAYING.md#your-copies)).
 
 **Help with building:**
 
@@ -247,8 +249,24 @@ to your collection and saves it as one of your decks.
 **Your wishlist.** Cards you're missing for a recipe can go on a wishlist. In the shop, the wishlist button sorts sets
 by how many of those cards each pack might give you.
 
-**A 4th copy?** You keep at most 3 copies of a card. When a 4th arrives, the least valuable copy is sold for DP. If
-the new copy is the better one, it says **UPGRADE**.
+### A 4th copy?
+
+You keep every **version** of a card. A version is the rarity, the printing, the original or current text, and the
+condition word (Mint covers grades 9 and 10). A slab is its own version. Nothing you own is ever pushed out: a rarer
+copy no longer replaces your least rare one.
+
+A new copy sells on arrival only when you already hold 3 **identical** copies (same version, ungraded, not at the Grading
+Desk). It pays its sell price, and a pack, box, recipe or structure deck refunds at most half of what it cost. A new
+copy that is any different is kept. Pack tags say so:
+
+| Tag | Meaning |
+|---|---|
+| **NEW VERSION** | A kept copy of a version you didn't have |
+| **4TH COPY** | An identical copy was sold |
+
+The used market, special orders, Moth's van and the rail refuse a 4th identical copy: "You have 3 of this exact copy."
+The Card Trader, gifts, drops, bounties and trade offers still stop at 3 copies of a card (copies at the Grading Desk
+count). **Sell spares** (below) clears the extras in one go.
 
 ## Every copy is its own card
 
@@ -291,7 +309,14 @@ In the Card Shop, open the **Grading Desk**. Odile Varga runs it.
 4. You can crack a slab open for free and send it again. It never comes back lower.
 
 **Sell** a copy for a quarter of its value (never more than half of what you paid). You can't sell gifts, copies your
-saved decks need, or cards you won in the Back Alley (unless you paid to grade them).
+saved decks need, or cards you won in the Back Alley (unless you paid to grade them). The Sell and Grade lists group
+copies by card. On the Sell tab, the **All copies / Spares only** chip (or **F**) hides everything but your spares.
+
+**Sell spares** (button on the Sell tab, or **S**) sells every spare at once. It lists everything first, with the total,
+and sells nothing until you confirm. It keeps:
+- your best 3 copies of each text of a card, and the best copy of every other version;
+- slabs, gifts, and copies at the Grading Desk;
+- copies your saved decks need, and copies you picked for a deck.
 
 **Used** cards: 24 second-hand copies of real printings, some of them slabs. New stock arrives every 5 duels, with up
 to 4 cards from your wishlist. **Special orders** get you a particular printing.
@@ -319,7 +344,7 @@ Open the **Card Trader** from the Card Shop. Card Tokens buy one copy of almost 
 
 - With an empty search, the trader shows the cards missing from your wishlist first.
 - **Buy a token:** 1,000 DP for the first, then 500 DP more each time.
-- The 3-copy limit still applies. Under Historic Rules, tokens only buy cards that were out in the shop's current era.
+- The 3-copy limit still applies (copies at the Grading Desk count; the trader says how many are there). Under Historic Rules, tokens only buy cards that were out in the shop's current era.
 
 ## The Recipe Book
 
@@ -535,7 +560,7 @@ aren't in the game yet; another duelist sits in their seat for now.
 |---|---|
 | **Shelf** | 6 graded slabs of banned cards. New stock every 10 Alley duels. |
 | **Used & graded** | 18 second-hand cards. New stock every 5 duels. |
-| **Sell** | Sell cards like at the shop's sell desk. Moth won't buy cards you won in the Alley (unless you paid to grade them). |
+| **Sell** | Sell cards like at the shop's sell desk, with the same **All copies / Spares only** chip and **Sell spares** (**S**). Moth won't buy cards you won in the Alley (unless you paid to grade them). |
 
 **Your reputation.** Baz keeps a chalkboard. As you clear tables and win the Midnight Open, he gives you a new nickname.
 

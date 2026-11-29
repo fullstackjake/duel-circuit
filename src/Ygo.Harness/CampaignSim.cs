@@ -288,7 +288,7 @@ public static class CampaignSim
                         foreach (var code in wanted.OrderByDescending(c => printings.Commonest(c, cards.Get(c)?.Alias ?? 0)).ToList())
                         {
                             if (profile.Tokens == 0) break;
-                            while (profile.Tokens > 0 && profile.Collection.Count(code) < Collection.MaxCopies
+                            while (profile.Tokens > 0 && profile.Collection.Count(code) < Collection.DeckCopies
                                    && profile.Collection.Count(code) < (target != null ? AutoDeck.Wants(target, list, cards).GetValueOrDefault(code, 1) : 1)
                                    && CardTrader.Trade(code, profile, circuits.ShopYear(profile), printings, cards))
                                 bought++;

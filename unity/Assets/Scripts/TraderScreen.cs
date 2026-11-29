@@ -210,10 +210,11 @@ namespace YgoCampaign.Game
                 Ui.Text(Ui.Box(rt, 50, 4, 560, 26), info.Name, TextRole.Small, T.Text, TextAnchor.MiddleLeft);
                 if (_state.Imports.IsOcgOnly(info.Code)) OcgBadge(rt, 750, 6);
                 var blocked = CardTrader.Blocked(info.Code, profile, ShopYear, CardFoil.Printings, _cards, Pool);
-                var owned = profile.Collection.Count(info.Code);
+                // The number the Trader's gate counts (Owned: copies at the desk too), and how many of them are at the desk.
+                int owned = profile.Collection.Owned(info.Code), desk = owned - profile.Collection.Count(info.Code);
                 int cost = CardTrader.Cost(info.Code, CardFoil.Printings, _cards);
-                var line = $"you own {owned} · <color={T.GoldHex}>{cost} token{(cost == 1 ? "" : "s")}</color>" + (blocked == null ? $" · <color={T.GoodHex}>can trade</color>"
-                    : blocked.StartsWith("you have no") || blocked.StartsWith("it costs") ? "" : $" · <color={T.BadHex}>{blocked}</color>")
+                var line = $"you own {owned}{(desk > 0 ? $" ({desk} at the desk)" : "")} · <color={T.GoldHex}>{cost} token{(cost == 1 ? "" : "s")}</color>" + (blocked == null ? $" · <color={T.GoodHex}>can trade</color>"
+                    : blocked.StartsWith("you have no") || blocked.StartsWith("it costs") ? "" : $" · <color={T.BadHex}>{Reworded(blocked)}</color>")
                     + (AheadOfBand(info) ? $" · {AheadTag}" : "") + ListTag(info, " · ");
                 Ui.Text(Ui.Box(rt, 50, 30, 760, 24), line, TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft).supportRichText = true;
                 var pick = info;
@@ -277,7 +278,7 @@ namespace YgoCampaign.Game
             bool ocg = _state.Imports.IsOcgOnly(info.Code);
             if (ocg) OcgBadge(_detail, 30, 478); // under the card picture
             var facts = Ui.Text(Ui.Box(_detail, 360, 78, 590, 60),
-                $"{(year > 0 ? $"First printed {year}" : ocg ? "OCG-only: printed in Japan and Asia, never in the TCG" : "Not printed in the TCG")}{(AheadOfBand(info) ? $" ({AheadTag}: the shop's at {ShopYear})" : "")}{ListTag(info, " · ")} · you'd get it as {CardFoil.ColoredName(rarity)}\nYou own {profile.Collection.Count(info.Code)} of {Collection.MaxCopies}",
+                $"{(year > 0 ? $"First printed {year}" : ocg ? "OCG-only: printed in Japan and Asia, never in the TCG" : "Not printed in the TCG")}{(AheadOfBand(info) ? $" ({AheadTag}: the shop's at {ShopYear})" : "")}{ListTag(info, " · ")} · you'd get it as {CardFoil.ColoredName(rarity)}\n{OwnLine(profile.Collection.Owned(info.Code), profile.Collection.Owned(info.Code) - profile.Collection.Count(info.Code))}",
                 TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
             facts.supportRichText = true;
             var text = Ui.Text(Ui.Box(_detail, 360, 150, 590, 320), info.Text, TextRole.Small, T.TextBody, TextAnchor.UpperLeft);
@@ -285,10 +286,27 @@ namespace YgoCampaign.Game
 
             var blocked = CardTrader.Blocked(info.Code, profile, ShopYear, printings, _cards, Pool);
             int cost = CardTrader.Cost(info.Code, printings, _cards);
-            var button = Ui.BoxButton(_detail, 30, 520, 920, 80, blocked == null ? $"Trade {cost} Card Token{(cost == 1 ? "" : "s")} for it" : $"Can't trade: {blocked}", () => Trade(info), TextRole.Heading);
+            var button = Ui.BoxButton(_detail, 30, 520, 920, 80, blocked == null ? $"Trade {cost} Card Token{(cost == 1 ? "" : "s")} for it" : $"Can't trade: {Reworded(blocked)}", () => Trade(info), TextRole.Heading);
             button.interactable = blocked == null;
             if (blocked == null) button.targetGraphic.color = T.Primary; // the screen's commit action
         }
+
+        /// <summary>
+        /// The detail's own line (KEEP-COPIES-UI 5 #10): a collection keeps more than 3 copies now, so it reads against what a
+        /// deck plays ("You own 2 of the 3 a deck can play"), and at 3 or more why the Trader stops. It counts as the Trader's
+        /// gate counts (copies at the desk too: owner decision) and says how many are at the desk ("You own 3 (1 at the
+        /// Grading Desk): enough for a deck"); the list row uses the same number.
+        /// </summary>
+        internal static string OwnLine(int owned, int desk = 0)
+        {
+            var at = desk > 0 ? $" ({desk} at the Grading Desk)" : "";
+            return owned < Collection.DeckCopies
+                ? $"You own {owned}{at} of the {Collection.DeckCopies} a deck can play"
+                : $"You own {owned}{at}: enough for a deck, so the Trader won't trade more";
+        }
+
+        /// <summary>The Trader's "you already have 3" (CardTrader.Blocked) in the list's and the button's words: "enough for a deck" (5 #11).</summary>
+        internal static string Reworded(string blocked) => blocked == $"you already have {Collection.DeckCopies}" ? "enough for a deck" : blocked;
 
         private void Trade(CardInfo info)
         {
@@ -298,7 +316,7 @@ namespace YgoCampaign.Game
             if (!CardTrader.Trade(info.Code, profile, ShopYear, CardFoil.Printings, _cards, Pool)) { Sounds.Play("error"); return; }
             Sounds.Play("token");
             _state.Save();
-            _status.text = $"<color={T.GoodHex}>Traded {(cost == 1 ? "a Card Token" : $"{cost} Card Tokens")} for {info.Name}.</color> You now own {profile.Collection.Count(info.Code)}; "
+            _status.text = $"<color={T.GoodHex}>Traded {(cost == 1 ? "a Card Token" : $"{cost} Card Tokens")} for {info.Name}.</color> You now own {profile.Collection.Owned(info.Code)}; "
                            + $"{profile.Tokens} token{(profile.Tokens == 1 ? "" : "s")} left.";
             // A set it completed: Gus frames a card (card unlocks).
             if (_state.CheckSets() is { Length: > 0 } sets) _status.text += $"  <color={T.GoldSoftHex}>{sets}</color>";
@@ -392,6 +410,24 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the title over the trader ("CARD TRADER", or "LIBRARY TRADER" for a cup).</summary>
         public string Title => _title.text;
+
+        /// <summary>For checks: selects a card as a click on its row does, and returns the detail's and the list's words (no markup).</summary>
+        public (string detail, string list) DebugShowCard(CardInfo info)
+        {
+            Select(info);
+            string Words(RectTransform rt) => string.Join("\n", rt.GetComponentsInChildren<Text>().Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")));
+            return (Words(_detail), Words(_list));
+        }
+
+        /// <summary>For checks: the detail's and the list's words now (read a frame after a redraw: the old ones go at its end).</summary>
+        public (string detail, string list) DebugTexts
+        {
+            get
+            {
+                string Words(RectTransform rt) => string.Join("\n", rt.GetComponentsInChildren<Text>().Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")));
+                return (Words(_detail), Words(_list));
+            }
+        }
 
         /// <summary>For automated checks: searches the trader.</summary>
         public List<CardInfo> DebugSearch(string query)

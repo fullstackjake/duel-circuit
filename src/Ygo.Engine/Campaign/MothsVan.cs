@@ -246,13 +246,14 @@ namespace Ygo.Engine.Campaign
         {
             if (listing.Sold) return "Sold.";
             if (profile.Dp < listing.Price) return $"It costs {listing.Price:N0} DP; you have {profile.Dp:N0}.";
-            if (!profile.Collection.WouldKeep(listing.Copy)) return "You have 3 copies worth more already.";
+            if (!profile.Collection.WouldKeep(listing.Copy)) return Collection.ExactCopyRefusal;
             return null;
         }
 
         /// <summary>
-        /// Buys a shelf or used listing: alley.shelf or alley.used, the copy Paid its price (a new id; the 4th-copy rule
-        /// through <see cref="Collection.Take"/>), its slot marked sold. Returns the DP a displaced copy paid (refund.alley),
+        /// Buys a shelf or used listing: alley.shelf or alley.used, the copy Paid its price (a new id; the arrival rule
+        /// through <see cref="Collection.Take"/>: a 4th identical copy is refused by <see cref="Blocked"/>, so it's always kept),
+        /// its slot marked sold. Returns the DP an arrival sale paid (refund.alley: 0 in play),
         /// or -1 if refused (blocked, the tab restocked since the listing was shown, its slot sold since, or, for a listing the
         /// shelf drew, the slab no longer at its slot on the shelf as drawn now: the wall opened or a build turned ready
         /// mid-period). A listing built by hand (a check's) isn't the shelf's, so only the period and the sold marks apply to it.

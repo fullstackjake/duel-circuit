@@ -306,6 +306,7 @@ namespace YgoCampaign.Game
             _version.text = kind == CardVersions.TextKind.Current ? "" : $"◆ {CardVersions.Label(kind)}";
             _printingFull = CardFoil.PrintingsText(info, 1);
             _copiesText = ShowOwnership ? CopiesText(info) : "";
+            _copiesMore = ShowOwnership ? CopiesMore(info) : null;
             _printing.text = _copiesText.Length > 0 ? _copiesText : _printingFull;
             _type.text = TypeLine(info);
             BuildTags(info);
@@ -627,21 +628,50 @@ namespace YgoCampaign.Game
         public static Func<uint, IReadOnlyList<CardCopy>>? CopiesOf { get; set; }
 
         /// <summary>
-        /// In the campaign, a line per copy you own in place of the printings: rarity and condition, the glyph beside
-        /// the word so it never reads by color alone ("◆ UR · Raw · Near Mint"), then its printing's set and
-        /// year with an ORIGINAL TEXT tag where it carries one (docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md 5.4), or "printing
-        /// not recorded" for a copy from before printings were (4.4).
+        /// In the campaign, a line per version you own in place of the printings (KEEP-COPIES-UI 2.3): rarity and condition, the
+        /// glyph beside the word so it never reads by color alone ("◆ UR · Raw · Near Mint"), then its printing's set and year
+        /// with an ORIGINAL TEXT tag where it carries one (docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md 5.4), or "printing not
+        /// recorded" for a copy from before printings were (4.4), and "×2" for a version held twice. Each slab is a line of its
+        /// own, desk copies are grouped apart; best first. Past 3 versions: the first 2, then "and N more versions · M copies".
         /// </summary>
         private static string CopiesText(CardInfo info)
         {
             if (CopiesOf == null) return "";
             var copies = CopiesOf(info.Alias != 0 ? info.Alias : info.Code);
             if (copies.Count == 0) return "<color=#8A8F9A>Not owned</color>";
-            return string.Join("\n", copies.Take(3).Select(c =>
-                $"<color={Grades.Color(c.Shown)}>{Grades.Glyph(c.Shown)}</color> {CardFace.RarityShort(c.Rarity)} · <color={Grades.Color(c.Shown)}>{ShortCondition(c)}</color>"
-                + $" · {PrintingTag(c)}"
-                + (c.AtDesk ? " <color=#8A93A6>(at the desk)</color>" : "")));
+            var versions = copies.GroupBy(VersionOf).Select(g => g.ToList()).ToList();
+            string Line(List<CardCopy> v)
+            {
+                var c = v[0];
+                return $"<color={Grades.Color(c.Shown)}>{Grades.Glyph(c.Shown)}</color> {CardFace.RarityShort(c.Rarity)} · <color={Grades.Color(c.Shown)}>{ShortCondition(c)}</color>"
+                       + $" · {PrintingTag(c)}"
+                       + (v.Count > 1 ? $"  <color=#9AA3B5>×{v.Count}</color>" : "")
+                       + (c.AtDesk ? " <color=#8A93A6>(at the desk)</color>" : "");
+            }
+            if (versions.Count <= 3) return string.Join("\n", versions.Select(Line));
+            return string.Join("\n", versions.Take(2).Select(Line)) + "\n" + MoreLine(versions.Count - 2, copies.Count);
         }
+
+        /// <summary>The list's "and N more" counts (versions past the first 2, copies in all) when it has more than 3 versions, else null.</summary>
+        private (int more, int total)? _copiesMore;
+
+        private static (int more, int total)? CopiesMore(CardInfo info)
+        {
+            if (CopiesOf == null) return null;
+            var copies = CopiesOf(info.Alias != 0 ? info.Alias : info.Code);
+            int v = copies.GroupBy(VersionOf).Count();
+            return v > 3 ? (v - 2, copies.Count) : ((int, int)?)null;
+        }
+
+        /// <summary>The copy list's last line past 3 versions: "and 4 more versions · 12 copies".</summary>
+        private static string MoreLine(int more, int copies) => $"<color=#8A93A6>and {more} more version{(more == 1 ? "" : "s")} · {copies} copies</color>";
+
+        /// <summary>
+        /// A copy's version for the list (Collection.KeyOf's parts: rarity, printing, text, condition word), each slab its own
+        /// line and desk copies apart.
+        /// </summary>
+        private static string VersionOf(CardCopy c) =>
+            c.IsSlab ? $"slab {c.Id}" : $"{c.Rarity}|{c.Set}|{OriginalRow(c)?.Code ?? 0}|{Grades.Word(Math.Min(c.Grade, 9))}|{(c.AtDesk ? "desk" : "")}";
 
         /// <summary>
         /// A copy's condition in a few words, its printing following on the same line: "Raw · Near Mint", "Grade 9 · Mint"
@@ -668,6 +698,21 @@ namespace YgoCampaign.Game
             if (c.Set.Length == 0) return "<color=#8A93A6>printing not recorded</color>";
             var year = c.Printed.Length >= 4 ? " " + c.Printed.Substring(0, 4) : "";
             return $"<color=#A9B4C8>{c.Set}{year}</color>" + (CarriesOriginal(c) ? $" · <color={UiTheme.Current.GoldSoftHex}>ORIGINAL TEXT</color>" : "");
+        }
+
+        /// <summary>
+        /// A version's words (KEEP-COPIES-UI 1.4.2), its text left to a header: "Ultra Rare · LOB-EN005 2002 · ◆ Near Mint", a
+        /// slab "Ultra Rare · LOB-EN005 2002 · ◆ Grade 9 · Mint slab", "printing not recorded" for an unstamped copy.
+        /// </summary>
+        public static string VersionWords(CardCopy c)
+        {
+            var T = UiTheme.Current;
+            var printing = c.Set.Length == 0 ? $"<color={T.TextDimHex}>printing not recorded</color>"
+                : $"<color=#A9B4C8>{c.Set}{(c.Printed.Length >= 4 ? " " + c.Printed.Substring(0, 4) : "")}</color>";
+            var grade = Grades.Color(c.Shown);
+            return c.IsSlab
+                ? $"{CardFoil.ColoredName(c.Rarity)} · {printing} · <color={grade}>{Grades.Glyph(c.Slab)} Grade {c.Slab} · {Grades.Word(c.Slab)} slab</color>"
+                : $"{CardFoil.ColoredName(c.Rarity)} · {printing} · <color={grade}>{Grades.Glyph(c.Shown)} {Grades.Word(c.Shown)}</color>";
         }
 
         /// <summary>A listing's tag for a copy printing an original text: "ORIGINAL TEXT · 2004" (spec 4.2); "" for any other copy.</summary>
@@ -704,6 +749,21 @@ namespace YgoCampaign.Game
             }
         }
 
+        /// <summary>
+        /// For checks: the copy box as rendered (its text after FitPrinting, no markup) and whether it fits its box at the size it's
+        /// drawn (nothing cut off the bottom).
+        /// </summary>
+        public (string text, bool fits) DebugCopiesRendered
+        {
+            get
+            {
+                if (_copiesText.Length == 0) return ("", true);
+                int size = _printing.resizeTextForBestFit ? _printing.resizeTextMinSize : _printing.fontSize;
+                bool fits = HeightAt(_printing, _printing.text, size) <= _printing.rectTransform.rect.height + 0.5f;
+                return (System.Text.RegularExpressions.Regex.Replace(_printing.text, "<.*?>", ""), fits);
+            }
+        }
+
         /// <summary>For checks: the copies lines shown for the card on show (no markup); "" outside the campaign.</summary>
         public string DebugCopiesShown => System.Text.RegularExpressions.Regex.Replace(_copiesText, "<.*?>", "");
 
@@ -725,6 +785,25 @@ namespace YgoCampaign.Game
                 float space = _printing.rectTransform.rect.height;
                 if (space <= 0 || HeightAt(_printing, _copiesText, UiTheme.Floor) <= space + 0.5f) return;
                 var kept = _copiesText.Split('\n').ToList();
+                // Past 3 versions the list ends in "and N more versions": when the box holds two lines, line 1 and that line
+                // (recounted), not the more line cut off (KEEP-COPIES-UI 2.3).
+                if (_copiesMore is (int more, int total) && kept.Count == 3)
+                {
+                    var moreLine = MoreLine(more + 1, total);
+                    var two = kept[0] + "\n" + moreLine;
+                    _printing.resizeTextForBestFit = false;
+                    _printing.fontSize = UiTheme.Floor;
+                    if (HeightAt(_printing, two, UiTheme.Floor) > space + 0.5f)
+                    {
+                        // Line 1 wraps (a slab's long words): cut it to one line with "…", so the "more" line still shows; with no
+                        // room for both, the "more" line alone.
+                        var first = System.Text.RegularExpressions.Regex.Replace(kept[0], "<.*?>", "");
+                        while (first.Length > 1 && HeightAt(_printing, first + "…\n" + moreLine, UiTheme.Floor) > space + 0.5f) first = first.Substring(0, first.Length - 1);
+                        two = HeightAt(_printing, first + "…\n" + moreLine, UiTheme.Floor) <= space + 0.5f ? first.TrimEnd(' ', '·') + "…\n" + moreLine : moreLine;
+                    }
+                    _printing.text = two;
+                    return;
+                }
                 while (kept.Count > 1 && HeightAt(_printing, string.Join("\n", kept) + " …", UiTheme.Floor) > space + 0.5f) kept.RemoveAt(kept.Count - 1);
                 string head = string.Join("\n", kept.Take(kept.Count - 1));
                 string last = kept[kept.Count - 1];

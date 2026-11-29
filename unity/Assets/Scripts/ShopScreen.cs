@@ -100,7 +100,7 @@ namespace YgoCampaign.Game
             public bool Topper;
             /// <summary>A Prize Pack's sealed slab: its grade (0 for every other card).</summary>
             public int Slab;
-            /// <summary>Kept, kept in place of a less rare copy, or (a 4th copy) turned into DP.</summary>
+            /// <summary>Kept (a new version of a card you own, <see cref="Added.NewVersion"/>, or not), or a 4th identical copy turned into DP.</summary>
             public Added Added;
             /// <summary>Why the card matters: your wishlist, who plays it, your decks.</summary>
             public PackCardTags? Tags;
@@ -615,7 +615,7 @@ namespace YgoCampaign.Game
                     : $"{ShopPrices.BoxDiscount * 100:0}% off {ShopPrices.BoxPacks} packs", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft).supportRichText = true;
             }
             Ui.Text(Ui.Box(_detail, 30, 840, 920, 36),
-                $"The best card is always last. You keep up to {Collection.MaxCopies} of a card: extra copies turn into DP (a rarer one replaces your least rare copy).",
+                "The best card is always last. You keep every version of a card (rarity, printing, text, condition); only a 4th identical copy turns into DP.",
                 TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft);
         }
 
@@ -826,7 +826,7 @@ namespace YgoCampaign.Game
             string opened = "";
             if (_showing == Showing.Pack && _packsLeft > 0 && _openSet != null && _state.Profile is Profile profile)
             {
-                int packs = _packsLeft, cards = 0, news = 0, sold = 0, refund = 0;
+                int packs = _packsLeft, cards = 0, news = 0, sold = 0, refund = 0, versions = 0;
                 var (before, _) = _state.SetProgress(_openSet);
                 for (; _packsLeft > 0; _packsLeft--)
                 {
@@ -835,12 +835,14 @@ namespace YgoCampaign.Game
                     cards += pulls.Count;
                     news += pulls.Count(x => x.isNew);
                     sold += pulls.Count(x => !x.added.Kept);
+                    versions += pulls.Count(x => !x.isNew && x.added.NewVersion);
                 }
                 _state.Save();
                 var unlocks = _state.CheckSets();
                 var (owned, total) = _state.SetProgress(_openSet);
                 opened = $"Opened the other {packs} pack{(packs == 1 ? "" : "s")} of {_openSet.Info.Name} into your collection: {cards} cards, {news} new"
-                         + (sold > 0 ? $", {sold} extra cop{(sold == 1 ? "y" : "ies")} sold for {refund} DP" : "")
+                         + (versions > 0 ? $", {versions} new version{(versions == 1 ? "" : "s")}" : "")
+                         + (sold > 0 ? $", {sold} identical extra cop{(sold == 1 ? "y" : "ies")} sold for {refund} DP" : "")
                          + (IsReal(_openSet) && total > 0 && owned > before ? $" · Set {owned}/{total} (+{owned - before})" : "") + ".";
                 if (unlocks.Length > 0) opened += $" <color={T.GoldSoftHex}>{unlocks}</color>";
             }
@@ -934,17 +936,18 @@ namespace YgoCampaign.Game
                 _pack.Add(new PackCard { Pull = pull, New = isNew, Added = added, Hit = PackOdds.IsHit(set, pull.Rarity), Tags = TagsOf(pull.Code) });
             if (topper >= 0) _pack[_pack.Count - 1].Topper = true;
 
-            // Every pull is one of: kept as a new copy, kept in place of a less rare copy (an upgrade), or an extra copy sold,
-            // so the parts add up to the box's cards.
-            int news = box.Pulls.Count(p => p.isNew), kept = box.Pulls.Count(p => p.added.Kept && p.added.Replaced == null);
-            int upgrades = box.Pulls.Count(p => p.added.Kept && p.added.Replaced != null);
+            // Every pull is one of: kept (some of them a new version of a card you own), or a 4th identical copy sold, so the
+            // kept and the sold add up to the box's cards (nothing you own is pushed out: Added.Replaced is always null).
+            int news = box.Pulls.Count(p => p.isNew), kept = box.Pulls.Count(p => p.added.Kept);
+            int versions = box.Pulls.Count(p => !p.isNew && p.added.NewVersion);
             var sold = box.Pulls.Where(p => !p.added.Kept).ToList();
             var progress = _state.SetProgress(set);
             _openingTitle.text = $"{set.Info.Name} · Booster Box";
             _openingUnlocks.text = unlocks;
-            _openingSummary.text = $"{box.Pulls.Count} cards · {news} new · {kept} copies kept"
-                                   + (upgrades > 0 ? $" · {upgrades} upgrade{(upgrades == 1 ? "" : "s")}" : "")
-                                   + (sold.Count > 0 ? $" · {sold.Count} extra cop{(sold.Count == 1 ? "y" : "ies")} sold for {box.Refund} DP"
+            _openingSummary.text = $"{box.Pulls.Count} cards · {news} new"
+                                   + (versions > 0 ? $" · {versions} new version{(versions == 1 ? "" : "s")}" : "")
+                                   + $" · {kept} copies kept"
+                                   + (sold.Count > 0 ? $" · {sold.Count} identical extra cop{(sold.Count == 1 ? "y" : "ies")} sold for {box.Refund} DP"
                                                      + (box.Refund < sold.Sum(p => p.added.Dp) ? " (at most half the box's price)" : "") : "")
                                    + SetLine(set, progress)
                                    + $" · You have <color={T.GoldHex}>{profile.Dp:N0} DP</color>";
@@ -1075,7 +1078,11 @@ namespace YgoCampaign.Game
             var tags = card.Added.Kept ? card.Tags : null;
             // A pull printing an original text reads as that text in the side panel (its texts.txt entry), as it plays.
             var read = card.Added.Copy is CardCopy own && CardDetail.OriginalRow(own) is TextRow row ? _cards.Get(row.Code) ?? info : info;
-            card.Read = () => ShowCardInfo(read, pulled.Rarity, grade, slab, tags);
+            // A new version of a card you own, or a 4th identical copy sold: a line under the condition (KEEP-COPIES-UI 5 #6).
+            var T0 = UiTheme.Current;
+            var keepLine = card.New ? "" : card.Added.Kept && card.Added.NewVersion ? $"<color={T0.GoodHex}>A new version of a card you own: yours to keep.</color>"
+                : !card.Added.Kept ? $"<color={T0.Tag(T0.TextMuted)}>A 4th identical copy: {(card.Added.Dp > 0 ? $"sold for {card.Added.Dp} DP" : "not kept")}.</color>" : "";
+            card.Read = () => ShowCardInfo(read, pulled.Rarity, grade, slab, tags, keepLine);
             Ui.Clickable(card.Slot, null, hover: () => ReadCard(card));
             ReadCard(card);
             var foil = face.GetComponentInChildren<CardFoil>();
@@ -1141,9 +1148,10 @@ namespace YgoCampaign.Game
             string? tag = null;
             var badge = Ui.Hex("#E8433F");
             if (card.New) tag = "NEW";
-            // A 4th copy turned into DP (a Prize Pack's pays none: it's just not kept).
+            // A 4th identical copy turned into DP; one that pays nothing (a Prize or Contraband Pack's) is just not kept.
             else if (!card.Added.Kept) { tag = card.Added.Dp > 0 ? $"+{card.Added.Dp} DP" : "4TH COPY"; badge = Ui.Hex("#B8860B"); }
-            else if (card.Added.Replaced != null) { tag = "UPGRADE"; badge = Ui.Hex("#2E8B57"); }
+            // A kept copy of a card you owned, in a version you held none of (KEEP-COPIES-UI 5 #5: the old UPGRADE green).
+            else if (card.Added.NewVersion) { tag = "NEW VERSION"; badge = Ui.Hex("#2E8B57"); }
             // The copy's condition, top left (glyph and word, never color alone); every pull is Raw until it's graded.
             if (card.Added.Copy is CardCopy copy)
             {
@@ -1189,7 +1197,7 @@ namespace YgoCampaign.Game
         private bool _summarized;
 
         /// <summary>Shows what a card does in the pack-opening info panel, and every tag of a kept copy.</summary>
-        private void ShowCardInfo(CardInfo? info, Rarity rarity, int grade = 0, bool slab = false, PackCardTags? tags = null)
+        private void ShowCardInfo(CardInfo? info, Rarity rarity, int grade = 0, bool slab = false, PackCardTags? tags = null, string keepLine = "")
         {
             if (info == null) return;
             var T = UiTheme.Current;
@@ -1208,7 +1216,7 @@ namespace YgoCampaign.Game
                 if (tags.PlayedBy.Count > 0) why.Add($"<color={T.InfoHex}>{CampaignState.JoinNames(tags.PlayedBy)} play{(tags.PlayedBy.Count == 1 ? "s" : "")} this</color>");
                 if (tags.InDeck.Length > 0) why.Add($"<color={T.InfoSoftHex}>In {tags.InDeck}</color>");
             }
-            _cardInfo.text = $"<b><size=22>{info.Name}</size></b>\n{CardFoil.ColoredName(rarity)}{condition}" + (why.Count > 0 ? "\n" + string.Join("\n", why) : "") + $"\n{kind}\n\n{info.Text}";
+            _cardInfo.text = $"<b><size=22>{info.Name}</size></b>\n{CardFoil.ColoredName(rarity)}{condition}" + (keepLine.Length > 0 ? "\n" + keepLine : "") + (why.Count > 0 ? "\n" + string.Join("\n", why) : "") + $"\n{kind}\n\n{info.Text}";
         }
 
         private void Summarize()
@@ -1232,8 +1240,10 @@ namespace YgoCampaign.Game
             var best = _pack.OrderByDescending(c => c.Pull.Rarity).First();
             var news = _pack.Count(c => c.New);
             var sold = _pack.Where(c => c.Added.Dp > 0).ToList();
+            int versions = _pack.Count(c => !c.New && c.Added.NewVersion);
             _openingSummary.text = $"{_pack.Count} cards · {news} new · best pull: {CardFoil.ColoredName(best.Pull.Rarity)} {_cards.Get(best.Pull.Code)?.Name}"
-                                   + (sold.Count > 0 ? $" · {sold.Count} extra cop{(sold.Count == 1 ? "y" : "ies")} sold for {_refund} DP"
+                                   + (versions > 0 ? $" · {versions} new version{(versions == 1 ? "" : "s")}" : "")
+                                   + (sold.Count > 0 ? $" · {sold.Count} identical extra cop{(sold.Count == 1 ? "y" : "ies")} sold for {_refund} DP"
                                                      + (_refund < sold.Sum(c => c.Added.Dp) ? " (at most half the pack's price)" : "") : "")
                                    + SetLine(set, _state.SetProgress(set))
                                    + $" · You have <color={T.GoldHex}>{_state.Profile!.Dp:N0} DP</color>";
@@ -1248,7 +1258,7 @@ namespace YgoCampaign.Game
                 var tags = c.Tags!;
                 if (tags.Key && moment.OpponentKey == 0) { moment.OpponentKey = c.Pull.Code; moment.OpponentId = tags.KeyOf; }
                 if (tags.Wanted && moment.RecipeCard == 0) moment.RecipeCard = c.Pull.Code;
-                if ((c.New || c.Added.Replaced != null) && tags.InDeck.Length > 0 && moment.DeckCard == 0) moment.DeckCard = c.Pull.Code;
+                if ((c.New || c.Added.NewVersion) && tags.InDeck.Length > 0 && moment.DeckCard == 0) moment.DeckCard = c.Pull.Code;
             }
             var line = _state.Voice.Pull(moment, _state.Profile!, _state.Circuits);
             _lastPackHadLine = line != null;
@@ -1345,7 +1355,7 @@ namespace YgoCampaign.Game
             foreach (var pull in pulls)
                 _pack.Add(new PackCard
                 {
-                    Pull = new Pull(pull.Code, pull.Rarity), New = pull.IsNew, Added = new Added(pull.Kept, pull.Replaced, 0, pull.Copy), Slab = pull.Slab,
+                    Pull = new Pull(pull.Code, pull.Rarity), New = pull.IsNew, Added = new Added(pull.Kept, pull.Replaced, 0, pull.Copy, pull.NewVersion), Slab = pull.Slab,
                     Hit = pull.Rarity >= Rarity.SuperRare || pull.Slab > 0, Tags = TagsOf(pull.Code),
                 });
             _prizeNumber++;
@@ -1752,7 +1762,7 @@ namespace YgoCampaign.Game
                 yield return RevealAll();
                 yield return new WaitForSecondsRealtime(1.2f);
                 if (p == 0) yield return shot("pack");
-                int kept = _pack.Count(c => c.Added.Kept && c.Added.Replaced == null) + _unlockCopies;
+                int kept = _pack.Count(c => c.Added.Kept) + _unlockCopies;
                 if (profile.Dp != dp - set.Price + _refund) issue($"pack DP: had {dp}, paid {set.Price}, refund {_refund}, now {profile.Dp}");
                 if (profile.Collection.Total != total + kept) issue($"pack cards: had {total}, {kept} new copies kept, now {profile.Collection.Total}");
                 if (!_pack.All(c => c.Revealed)) issue("Reveal all left cards face down");
@@ -1776,7 +1786,7 @@ namespace YgoCampaign.Game
                     yield return RevealAll();
                     yield return new WaitForSecondsRealtime(1.2f);
                     yield return shot("box");
-                    int kept = result.Pulls.Count(x => x.added.Kept && x.added.Replaced == null) + _unlockCopies;
+                    int kept = result.Pulls.Count(x => x.added.Kept) + _unlockCopies;
                     var topRarity = ShopPrices.BoxTop(boxSet);
                     if (profile.Dp != dp - price + result.Refund) issue($"box DP: had {dp}, paid {price}, refund {result.Refund}, now {profile.Dp}");
                     if (profile.Collection.Total != total + kept) issue($"box cards: had {total}, {kept} new copies kept, now {profile.Collection.Total}");
@@ -1878,7 +1888,10 @@ namespace YgoCampaign.Game
         public (int tags, int originals) DebugOriginalTags =>
             (_pack.Count(c => c.Slot != null && c.Slot.Find("Original") != null), _pack.Count(c => c.Added.Copy is CardCopy k && CardDetail.CarriesOriginal(k)));
 
-        public IReadOnlyList<(uint code, bool kept, bool upgrade)> DebugPack => _pack.Select(c => (c.Pull.Code, c.Added.Kept, c.Added.Replaced != null)).ToList();
+        /// <summary>For checks: the pack shown, each card's code, whether it was kept, and whether it's a new version of a card you owned (its NEW VERSION badge).</summary>
+        public IReadOnlyList<(uint code, bool kept, bool newVersion)> DebugPack => _pack.Select(c => (c.Pull.Code, c.Added.Kept, !c.New && c.Added.Kept && c.Added.NewVersion)).ToList();
+        /// <summary>For checks: the badges on the pack's face-up cards, in order ("" where none).</summary>
+        public List<string> DebugBadges => _pack.Select(c => c.Slot != null && c.Slot.Find("Tag") is Transform t && t.GetComponentInChildren<Text>() is Text x ? x.text : "").ToList();
 
         /// <summary>Buys (its price added first) and reveals one pack of a set with a seeded rng, or a box of it.</summary>
         public IEnumerator DebugSeeded(string code, int seed, bool box)

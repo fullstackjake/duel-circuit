@@ -50,7 +50,7 @@ namespace Ygo.Engine.Campaign
             if (passes.Count == 0 || Loaners.IsLoaner(deck.Name) || deck.Note("loaner").Length > 0) return list;
             var bent = new Banlist { Name = list.Name, Whitelist = list.Whitelist, Limits = new Dictionary<uint, int>(list.Limits) };
             foreach (var group in passes.GroupBy(c => c))
-                bent.Limits[group.Key] = Math.Min(Collection.MaxCopies, list.Allowed(group.Key, cards) + group.Count());
+                bent.Limits[group.Key] = Math.Min(Collection.DeckCopies, list.Allowed(group.Key, cards) + group.Count());
             return bent;
         }
 

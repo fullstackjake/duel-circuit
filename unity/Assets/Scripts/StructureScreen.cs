@@ -114,7 +114,10 @@ namespace YgoCampaign.Game
                 return;
             }
             // Its cards are the deck's set's printings when the file names one, else shop copies by the shop's year (spec 4.2).
+            int dpBefore = profile.Dp;
             int kept = profile.BuyStructureDeck(deck, price, _cards, _state.ShopYear);
+            // A 4th copy identical to three you own sold back (KEEP-COPIES-UI 5 #7): the deck's cards not kept, and what they paid.
+            int sold = deck.Main.Count + deck.Extra.Count - kept, refund = price - (dpBefore - profile.Dp);
             // Saved as a campaign deck you can pick and edit.
             var copy = deck.Clone();
             copy.Name = DeckLibrary.SafeName(Title(name, deck));
@@ -124,7 +127,8 @@ namespace YgoCampaign.Game
             _library.Refresh();
             _state.Save();
             Sounds.Play("burst");
-            _status.text = $"<color=#7BD88F>Bought {copy.Name}!</color> {kept} cards added to your collection; it's in your campaign decks now.";
+            _status.text = $"<color=#7BD88F>Bought {copy.Name}!</color> {kept} cards added to your collection"
+                           + (sold > 0 ? $"; {sold} identical extra cop{(sold == 1 ? "y" : "ies")} sold for {refund} DP" : "") + ". It's in your campaign decks now.";
             // A set it completed: Gus frames a card (card unlocks).
             if (_state.CheckSets() is { Length: > 0 } sets) _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{sets}</color>";
             LastBought = copy.Name;
@@ -134,6 +138,8 @@ namespace YgoCampaign.Game
         /// <summary>For automated checks: the decks shown, and buying the first one on sale.</summary>
         public string LastBought { get; private set; } = "";
         public int DebugOnSale() => _library.StructureNames.Count(n => Number(_library.Load(n).Note("era"), 0) <= _state.Circuits.ShopYear(_state.Profile!));
+        /// <summary>For checks: the status line, without markup.</summary>
+        public string DebugStatus => System.Text.RegularExpressions.Regex.Replace(_status.text, "<.*?>", "");
         public void DebugBuyFirst()
         {
             var name = _library.StructureNames.First(n => Number(_library.Load(n).Note("era"), 0) <= _state.Circuits.ShopYear(_state.Profile!));

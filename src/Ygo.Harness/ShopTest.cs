@@ -547,9 +547,10 @@ public static class ShopTest
                 var p = new Profile { Dp = price + 1000 };
                 p.Collection.Salt = (uint)(7000 + i);
                 p.Collection.CommonestOf = c => printings.Commonest(c, cards.Get(c)?.Alias ?? 0);
-                // Every third box into a finished set: every pull a 4th copy, so the refund cap is what holds.
+                // Every third box into a finished set (3 Raw Near Mint copies of each card at the set's top rarity, printing not
+                // recorded, as these unstamped pulls are): a pull identical to them is a 4th copy and sells, so the refund cap is what holds.
                 if (i % 3 == 2)
-                    foreach (var c in set.Pool.Values.SelectMany(x => x).Distinct()) p.Collection.Add(c, set.Pool.Keys.Max(), Collection.MaxCopies, CopySource.Starter, 0);
+                    foreach (var c in set.Pool.Values.SelectMany(x => x).Distinct()) p.Collection.Add(c, set.Pool.Keys.Max(), Collection.IdenticalCopies, CopySource.Starter, 0);
                 int dp0 = p.Dp, total0 = p.Collection.Total, opened0 = p.PacksOpened;
                 var unUpgraded = BoxRoll(set, i);
                 var r = BoosterBox.Open(p, set, price, new Random(i));
