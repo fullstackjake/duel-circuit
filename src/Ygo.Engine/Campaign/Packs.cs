@@ -130,6 +130,12 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
+        /// A printing's card number without its region, as the shop counts a set's numbers ("MRD-EN069" -> "069"): the Album's
+        /// set-number order and checklist numbers (docs/dev/ALBUM-SPEC-2026-11-29.md, Part E). "" for "".
+        /// </summary>
+        public static string NumberOf(string setCode) => string.IsNullOrEmpty(setCode) ? "" : Number(setCode);
+
+        /// <summary>
         /// A printing's card number without its region ("LOB-001", "LOB-E001" and "LOB-EN001" -> "001"; a Legendary Decks
         /// box's "LDK2-ENK01" -> "K01").
         /// </summary>

@@ -67,6 +67,11 @@ namespace YgoCampaign.Game
         private bool _lastPackHadLine;
 
         public event Action? Closed;
+        /// <summary>
+        /// The Album on a set's checklist (JAK-39, owner decision 14): the detail's "Open in Album" button, or a click on the
+        /// "41/144" of a set row.
+        /// </summary>
+        public event Action<PackSet>? AlbumClicked;
         /// <summary>The Card Trader button (spend Card Tokens on any card), the Structure Decks and the Recipe Book.</summary>
         public event Action? TraderClicked, StructureClicked, RecipeClicked;
         private Text _traderLabel = null!;
@@ -433,8 +438,45 @@ namespace YgoCampaign.Game
             var wishText = _byWishlist && _wishValue.TryGetValue(set, out var perPack) ? $" · <color={T.GoldSoftHex}>≈ {perPack:0.0} wishlist cards per pack</color>" : "";
             var second = Ui.Text(Ui.Box(rt, 14, 34, 640, 26), RowLine(r) + wishText, TextRole.Small, T.TextFaint, TextAnchor.MiddleLeft);
             second.supportRichText = true;
+            if (real && !r.Locked && AlbumClicked != null) CountLink(rt, second, set, slot);
             Typography.Counter(Ui.Text(Ui.Box(rt, 660, 0, 150, 64), $"{set.Price:N0} DP", TextRole.Body, r.Locked ? T.TextDim : T.Gold, TextAnchor.MiddleRight));
             Ui.Clickable(rt, () => Select(set), hover: () => _keys.Point(_page * PerPage + slot), style: HoverStyle.Row);
+        }
+
+        /// <summary>
+        /// The row's "41/144" as a link to the set's checklist in the Album (ALBUM-UI 12.4): an invisible hit zone over the count
+        /// (measured with the line's own font and size), an underline on hover, the count drawn lighter; a click selects the row
+        /// as a row click does, then opens the Album. Only where the row shows a count (a set you own a card of).
+        /// </summary>
+        private void CountLink(RectTransform row, Text line, PackSet set, int slot)
+        {
+            var T = UiTheme.Current;
+            var (owned, total) = _state.SetProgress(set);
+            if (owned <= 0 || total <= 0) return;
+            string prefix = $"{set.Info.Code} · {set.Year} · ", count = owned >= total ? $"{owned}/{total} ✓" : $"{owned}/{total}";
+            float before = Ui.LineWidth(prefix, line.font, line.fontSize), width = Ui.LineWidth(count, line.font, line.fontSize);
+            var zone = Ui.Box(row, 14 + before - 4, 34, width + 8, 26);
+            zone.name = "CountLink";
+            var underline = Ui.Image(Ui.Box(row, 14 + before, 56, width, 1), T.TextSoft);
+            underline.raycastTarget = false;
+            underline.enabled = false;
+            Ui.Clickable(zone, () => { Select(set); AlbumClicked?.Invoke(set); }, hover: () => _keys.Point(_page * PerPage + slot));
+            var link = zone.gameObject.AddComponent<LinkHover>();
+            link.Underline = underline;
+            var tip = zone.gameObject.AddComponent<TipOnHover>();
+            tip.Title = "Open in Album";
+            tip.Body = owned >= total ? $"See {set.Info.Name}'s checklist: complete." : $"See {set.Info.Name}'s checklist: {total - owned} missing.";
+        }
+
+        /// <summary>The count link's underline: shown while the pointer is on it, gold while pressed.</summary>
+        private sealed class LinkHover : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler, UnityEngine.EventSystems.IPointerExitHandler,
+            UnityEngine.EventSystems.IPointerDownHandler, UnityEngine.EventSystems.IPointerUpHandler
+        {
+            public Image? Underline;
+            public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e) { if (Underline != null) { Underline.enabled = true; Underline.color = UiTheme.Current.TextSoft; } }
+            public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e) { if (Underline != null) Underline.enabled = false; }
+            public void OnPointerDown(UnityEngine.EventSystems.PointerEventData e) { if (Underline != null) Underline.color = UiTheme.Current.Gold; }
+            public void OnPointerUp(UnityEngine.EventSystems.PointerEventData e) { if (Underline != null) Underline.color = UiTheme.Current.TextSoft; }
         }
 
         /// <summary>A real booster set (not a house pack or an OCG import): it has a year, set progress, a box when featured.</summary>
@@ -570,9 +612,17 @@ namespace YgoCampaign.Game
                 var (owned, total) = _state.SetProgress(set);
                 var framed = _state.Unlocks.FramedCard(set.Info.Code, _state.Profile);
                 var framedName = framed == 0 ? "a card" : _cards.Get(framed)?.Name ?? "a card";
+                // The line narrows for "Open in Album" at its right (the keyboard and pad path to the set's checklist).
+                float lineY = y;
                 y = Line(y, owned >= total && total > 0
                     ? $"<color={T.GoodHex}>{owned}/{total} ✓ Set complete: Gus framed {framedName}.</color>"
-                    : $"You have {owned} of its {total} cards. Finish it and Gus frames {framedName}.", 16, T.Text);
+                    : $"You have {owned} of its {total} cards. Finish it and Gus frames {framedName}.", 16, T.Text, 30, AlbumClicked != null ? 730 : 920);
+                if (AlbumClicked != null)
+                {
+                    var album = Ui.BoxButton(_detail, 980 - 20 - 180, lineY - 4, 180, 32, "Open in Album", () => AlbumClicked?.Invoke(set), TextRole.Label);
+                    album.name = "OpenInAlbum";
+                    y = Mathf.Max(y, lineY + 30);
+                }
             }
             else y = Line(y, $"You have {_state.OwnedFromSet(set)} of its {set.CardCount} cards.", 16, T.Text);
 
@@ -1865,6 +1915,23 @@ namespace YgoCampaign.Game
             Select(row.Set!, page: true);
             return true;
         }
+
+        /// <summary>For checks: the detail's Open in Album button (null when none), and a set row's count link (its centre on screen).</summary>
+        public Button? DebugOpenInAlbum => _detail.GetComponentsInChildren<Button>().FirstOrDefault(b => b.name == "OpenInAlbum");
+        public Vector2? DebugCountLink(PackSet set)
+        {
+            foreach (var c in _list.GetComponentsInChildren<RectTransform>().Where(r => r.name == "CountLink"))
+            {
+                var tip = c.GetComponent<TipOnHover>();
+                if (tip != null && tip.Body.Contains(set.Info.Name + "'s"))
+                    return RectTransformUtility.WorldToScreenPoint(null, c.TransformPoint(c.rect.center));
+            }
+            return null;
+        }
+        /// <summary>For checks: a set row's second line (no markup) as drawn.</summary>
+        public string DebugRowLine(PackSet set) => StripTags(_rowOf.TryGetValue(set, out var row) ? RowLine(row) : "");
+        /// <summary>For checks: selects a set (its detail shown, its row's page).</summary>
+        public void DebugSelectSet(PackSet set) => Select(set, page: true);
 
         /// <summary>Every text in the detail panel, the list (this page) and the opening screen, tags stripped.</summary>
         public string DebugDetailText() => string.Join("\n", _detail.GetComponentsInChildren<Text>().Select(t => StripTags(t.text)));

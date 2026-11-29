@@ -264,7 +264,7 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed class MainMenu : MonoBehaviour
     {
-        public enum Choice { Campaign, FreeDuel, TagDuel, DeckEditor, Replays, Settings, Quit, BackToDuel, Concede, About, ImportCards }
+        public enum Choice { Campaign, FreeDuel, TagDuel, DeckEditor, Replays, Settings, Quit, BackToDuel, Concede, About, ImportCards, NewGame }
 
         private sealed class Item
         {
@@ -316,6 +316,18 @@ namespace YgoCampaign.Game
         public Func<bool> CanConcede = () => true;
         /// <summary>Whether quitting now loses a duel (the save has it live: the next launch settles it, CampaignState.LiveDuel).</summary>
         public Func<bool> QuitLoses = () => false;
+        /// <summary>
+        /// Whether a campaign save exists: the Campaign item then shows New game on its right (ALBUM-UI 12.3; owner decision 16
+        /// moved it here from the campaign header). Hidden over a duel.
+        /// </summary>
+        public Func<bool> HasCampaign = () => false;
+        private Button _newGame = null!;
+        private Outline _newGameRing = null!;
+        /// <summary>The keys' focus is on New game (Right on the Campaign item; Left goes back).</summary>
+        private bool _newGameFocus;
+
+        /// <summary>For checks: New game shows in the Campaign item, and whether the keys are on it.</summary>
+        public (bool shown, bool focused) DebugNewGame => (_newGame != null && _newGame.gameObject.activeInHierarchy, _newGameFocus);
 
         /// <summary>For checks: each option as shown (its title, and whether it's shut).</summary>
         public List<(Choice choice, string title, bool locked)> DebugItems => _items.Select(i => (i.Choice, i.Title.text, i.Locked)).ToList();
@@ -385,6 +397,11 @@ namespace YgoCampaign.Game
                 item.Title.color = item.Locked ? new Color(1, 1, 1, 0.35f) : Color.white;
                 item.Subtitle.text = subtitle;
             }
+            // New game, inside the Campaign item: with a save, and not over a duel. The subtitle wraps before it.
+            bool newGame = midDuel == null && HasCampaign();
+            _newGame.gameObject.SetActive(newGame);
+            _newGameFocus = false;
+            if (_items.Count > 0) _items[0].Subtitle.rectTransform.sizeDelta = new Vector2(newGame ? 490 : 700, 50);
             _stats.text = StatsLine();
             ShowCard();
             Focus(0);
@@ -438,6 +455,19 @@ namespace YgoCampaign.Game
                 Ui.Clickable(rt, () => Choose(index), hover: () => Focus(index));
                 _items.Add(new Item { Home = choice, Choice = choice, Label = label, Background = bg, Title = text, Subtitle = sub, Box = rt });
                 y += h + (big ? 18 : 0);
+                if (big)
+                {
+                    _newGame = Ui.BoxButton(rt, 540, 14, 196, 46, "New game", () => { _newGameFocus = true; Chosen?.Invoke(Choice.NewGame); }, TextRole.Label);
+                    _newGame.name = "NewGame";
+                    _newGame.GetComponentInChildren<Text>().color = UiTheme.Current.Bad;
+                    var tip = _newGame.gameObject.AddComponent<TipOnHover>();
+                    tip.Title = "New game";
+                    tip.Body = "Start a new campaign. You're asked before anything is replaced.";
+                    _newGameRing = _newGame.gameObject.AddComponent<Outline>();
+                    _newGameRing.effectColor = UiTheme.Current.Gold;
+                    _newGameRing.effectDistance = new Vector2(2, -2);
+                    _newGameRing.enabled = false;
+                }
             }
 
             _showcase = Ui.Placed("Showcase", _root, new Vector2(470, 40), new Vector2(380, 554));
@@ -473,7 +503,11 @@ namespace YgoCampaign.Game
             if (k == null || Time.frameCount == _openedFrame) return;
             if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) Focus((_focus + 1) % _items.Count);
             if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) Focus((_focus - 1 + _items.Count) % _items.Count);
-            if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame) Choose(_focus);
+            // On the Campaign item: Right to New game, Left back (the d-pad too: ControllerSupport snaps the cursor to it).
+            if (_focus == 0 && _newGame.gameObject.activeInHierarchy && k.rightArrowKey.wasPressedThisFrame) { _newGameFocus = true; Focus(0); }
+            if (_newGameFocus && k.leftArrowKey.wasPressedThisFrame) { _newGameFocus = false; Focus(0); }
+            if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame) && _newGameFocus && _focus == 0) Chosen?.Invoke(Choice.NewGame);
+            else if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame) Choose(_focus);
             // Over a duel, Esc goes back to it.
             else if (k.escapeKey.wasPressedThisFrame && _items.Count > 0 && _items[0].Choice == Choice.BackToDuel) Choose(0);
 #endif
@@ -481,7 +515,9 @@ namespace YgoCampaign.Game
 
         private void Focus(int index)
         {
+            if (index != 0) _newGameFocus = false;
             _focus = index;
+            if (_newGameRing != null) _newGameRing.enabled = _newGameFocus;
             for (int i = 0; i < _items.Count; i++)
                 _items[i].Background.color = i == index ? Ui.Hex(_items[i].Locked ? "#242A38" : "#2F3F66") : Ui.Hex("#1A2030");
         }

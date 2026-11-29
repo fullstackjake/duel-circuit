@@ -1,0 +1,1023 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
+using Ygo.Engine;
+using Ygo.Engine.Campaign;
+using Ygo.Engine.Data;
+
+namespace YgoCampaign.Game
+{
+    /// <summary>
+    /// The Album's book (ALBUM-UI sections 2-3, 9): two facing 3x3 pages of pockets drawn in code, turned in 0.2 s by a leaf
+    /// that carries the turning page's 9 pockets (a pool of 27 pocket objects: 18 shown, 9 spare; a turn rebinds 9 at its
+    /// start and 9 at its half, never destroys one), or a 5x5 grid of tiles (25, its own pool). Input never waits on a
+    /// turn: any key or click during one finishes it first. Reduced motion, Home/End, the scrubber and the grid: instant.
+    /// A pocket draws its face copy's look (CardFace.Draw, then CardFoil.Apply with the copy's own look: never the best
+    /// copy's), a slab in its case (SlabView.Rim/RimGlass), ghosts and sealed pockets as text only (no face, no picture).
+    /// </summary>
+    public sealed partial class AlbumScreen
+    {
+        private enum PocketKind { Card, Ghost, Sealed, Divider }
+
+        /// <summary>One place in a view: a card (its face copy), a checklist's ghost or sealed pocket, or a theme's divider.</summary>
+        private sealed class Pocket
+        {
+            public PocketKind Kind;
+            public AlbumEntry? Entry;
+            public CardCopy? Copy;
+            public uint Code;
+            public ChecklistSlot? Slot;
+            public SetChecklist? List;
+            public string Theme = "";
+            public ushort ThemeCode;
+            public int ThemeOwned, ThemeTotal, ThemeHere;
+            public bool Filtered, NoArchetype, Framed;
+            public int Rank;
+            /// <summary>A checklist's owned pocket: its rarities held printed in this set / all its rarities here.</summary>
+            public int RaritiesHave, RaritiesAll;
+        }
+
+        /// <summary>A list of pockets with its own cursor (the Cards tab, the open checklist, the Appraisal).</summary>
+        private sealed class View
+        {
+            public List<Pocket> Pockets = new List<Pocket>();
+            public int Cursor;
+        }
+
+        private readonly View _cardsView = new View(), _setView = new View(), _appraisalView = new View();
+        private View CurrentView => _tab == Tab.Cards ? _cardsView : _tab == Tab.Appraisal ? _appraisalView : _setView;
+        private Pocket? CursorPocket => CurrentView.Cursor >= 0 && CurrentView.Cursor < CurrentView.Pockets.Count ? CurrentView.Pockets[CurrentView.Cursor] : null;
+
+        private const int PerPage = 9, PerSpread = 18, PerGrid = 25;
+        private static readonly Vector2 SleeveSize = new Vector2(150, 226), CardSize = new Vector2(140, 204), GridCard = new Vector2(84, 122);
+        /// <summary>The card's centre in its sleeve (from the sleeve's centre): the card at 5,5 140x204 in 150x226.</summary>
+        private static readonly Vector2 CardCenter = new Vector2(0, 6);
+
+        private sealed class PocketView
+        {
+            public RectTransform Root = null!, Back = null!, Front = null!, Ghost = null!, Divider = null!, Frame = null!, Chips = null!;
+            public Image Sleeve = null!, Rule = null!, KindEdge = null!;
+            public GameObject Edges = null!, Outline = null!;
+            public RawImage Card = null!;
+            public CanvasGroup CardGroup = null!;
+            public Text LipLeft = null!, LipRight = null!, Star = null!, GNumber = null!, GName = null!, GRarity = null!, GWhere = null!,
+                DCaption = null!, DName = null!, DCount = null!, DHere = null!;
+            public int Index = -1;
+            public bool Slab;
+        }
+
+        private sealed class GridTile
+        {
+            public RectTransform Root = null!, Back = null!, Front = null!, Chips = null!, Divider = null!;
+            public Image Fill = null!;
+            public RawImage Card = null!;
+            public CanvasGroup CardGroup = null!;
+            public Text Name = null!, Rarity = null!, Cond = null!, Key = null!, Star = null!, DCaption = null!, DName = null!, DCount = null!;
+            public int Index = -1;
+        }
+
+        private RectTransform _book = null!, _pageL = null!, _pageR = null!, _leaf = null!, _gridRoot = null!, _scrub = null!, _track = null!, _thumb = null!,
+            _bubble = null!, _empty = null!, _cursorFrame = null!;
+        private Image _leafScrim = null!;
+        private Text _pageNumL = null!, _pageNumR = null!, _bubbleText = null!, _emptyText = null!;
+        private Button _prev = null!, _next = null!, _emptyButton = null!, _emptyButton2 = null!;
+        private readonly List<PocketView> _pool = new List<PocketView>();
+        private List<PocketView> _left = new List<PocketView>(), _right = new List<PocketView>(), _spare = new List<PocketView>();
+        private GridTile[]? _tiles;
+        /// <summary>The spread (pages) or page (grid) drawn now; -1: none yet.</summary>
+        private int _shown = -1;
+        private bool _shownGrid;
+        private View? _shownView;
+
+        // The turn in progress (pages mode, one spread either way).
+        private bool _turning, _turnHalf;
+        private float _turnStart;
+        private int _turnDir, _turnTo;
+        private List<PocketView> _leafTiles = new List<PocketView>();
+        private float _lastFlip = -10;
+
+        /// <summary>For checks: how many pocket objects the pages have built (27), and how many binds the last turn did.</summary>
+        public int DebugPoolSize => _pool.Count;
+        public int DebugTurnBinds { get; private set; }
+        public bool DebugTurning => _turning;
+        public float DebugLeafScale => _leaf.gameObject.activeSelf ? _leaf.localScale.x : -1;
+
+        private void BuildBook()
+        {
+            var T = UiTheme.Current;
+            _book = Ui.Box(_zone, 0, 0, 1036, 728);
+            Ui.Image(_book, AlbumLook.Cover);
+            Stitch(_book, 1036, 728, T.Brass.WithAlpha(0.35f), 3);
+            _pageL = Page(6, true);
+            var spine = Ui.Box(_book, 508, 0, 20, 728);
+            Ui.Image(spine, AlbumLook.Spine).raycastTarget = false;
+            Ui.Image(Ui.Box(spine, 1, 0, 1, 728), T.Text.WithAlpha(0.06f)).raycastTarget = false;
+            Ui.Image(Ui.Box(spine, 18, 0, 1, 728), T.Text.WithAlpha(0.06f)).raycastTarget = false;
+            _pageR = Page(528, false);
+            _pageNumL = Line(_book, 14, 709, 200, 18, "", TextRole.Caption, T.TextQuiet);
+            _pageNumR = Line(_book, 816, 709, 200, 18, "", TextRole.Caption, T.TextQuiet, TextAnchor.MiddleRight);
+            _leaf = Ui.Box(_book, 528, 6, 502, 702);
+            Ui.Image(_leaf, T.PanelDeep);
+            _leafScrim = Ui.Image(Ui.Stretched("Shade", _leaf, Vector2.zero, Vector2.one), T.Scrim.WithAlpha(0));
+            _leafScrim.raycastTarget = false;
+            _leaf.gameObject.SetActive(false);
+            for (int i = 0; i < 27; i++) _pool.Add(MakePocket(_pageR));
+            _left = _pool.Take(9).ToList();
+            _right = _pool.Skip(9).Take(9).ToList();
+            _spare = _pool.Skip(18).ToList();
+            for (int i = 0; i < 9; i++) { Place(_left[i], _pageL, i); Place(_right[i], _pageR, i); Place(_spare[i], _pageR, i); _spare[i].Root.gameObject.SetActive(false); }
+            // Wheel over the book turns it.
+            _book.gameObject.AddComponent<WheelTurns>().Turn = d => { FinishTurn(); TurnBy(d); };
+
+            _gridRoot = Ui.Box(_zone, 0, 0, 1036, 728);
+            _gridRoot.gameObject.AddComponent<WheelTurns>().Turn = d => TurnBy(d);
+            _gridRoot.gameObject.SetActive(false);
+
+            _scrub = Ui.Box(_zone, 0, 734, 1036, 28);
+            _prev = Ui.BoxButton(_scrub, 0, 0, 56, 28, "<", () => { FinishTurn(); TurnBy(-1); }, TextRole.Label);
+            _next = Ui.BoxButton(_scrub, 980, 0, 56, 28, ">", () => { FinishTurn(); TurnBy(1); }, TextRole.Label);
+            _track = Ui.Box(_scrub, 64, 11, 908, 6);
+            Ui.Image(_track, T.Well);
+            var drag = _track.gameObject.AddComponent<TrackClick>();
+            drag.Clicked = pos => ScrubTo(pos, jump: true);
+            _thumb = Ui.Box(_scrub, 64, 7, 28, 14);
+            Ui.Image(_thumb, T.TabOn);
+            UiHover.Add(_thumb, HoverStyle.Button);
+            var source = _thumb.gameObject.AddComponent<DragSource>();
+            source.Began = pos => ScrubTo(pos, jump: false);
+            source.Moved = pos => ScrubTo(pos, jump: false);
+            source.Dropped = pos => { ScrubTo(pos, jump: true); _bubble.gameObject.SetActive(false); };
+            _bubble = Ui.Box(_zone, 0, 702, 220, 30);
+            Ui.Image(_bubble, T.PanelDeep).raycastTarget = false;
+            var edge = _bubble.gameObject.AddComponent<Outline>();
+            edge.effectColor = T.Focus;
+            _bubbleText = Line(_bubble, 6, 0, 208, 30, "", TextRole.Small, T.Text, TextAnchor.MiddleCenter);
+            _bubble.gameObject.SetActive(false);
+
+            _empty = Ui.Box(_zone, 0, 300, 1036, 100);
+            _emptyText = Ui.Text(Ui.Box(_empty, 0, 12, 1036, 30), "", TextRole.Body, T.TextSoft);
+            _emptyText.supportRichText = true;
+            _emptyButton = Ui.BoxButton(_empty, 448, 52, 140, 40, "Clear filters", () => EmptyAction(0), TextRole.Label);
+            _emptyButton2 = Ui.BoxButton(_empty, 598, 52, 200, 40, "Open its checklist", () => EmptyAction(1), TextRole.Label);
+            _empty.gameObject.SetActive(false);
+
+            _cursorFrame = Ui.Rect("KeyHighlight", _book);
+            _cursorFrame.gameObject.AddComponent<KeyFrame>();
+            foreach (var (ax, ay, bx, by, w, h) in new[] { (0f, 1f, 1f, 1f, 0f, 2f), (0f, 0f, 1f, 0f, 0f, 2f), (0f, 0f, 0f, 1f, 2f, 0f), (1f, 0f, 1f, 1f, 2f, 0f) })
+            {
+                var bar = Ui.Stretched("Edge", _cursorFrame, new Vector2(ax, ay), new Vector2(bx, by));
+                bar.sizeDelta = new Vector2(w, h);
+                bar.pivot = new Vector2(ax == bx ? ax : 0.5f, ay == by ? ay : 0.5f);
+                Ui.Image(bar, T.Gold).raycastTarget = false;
+            }
+            _cursorFrame.gameObject.SetActive(false);
+        }
+
+        private RectTransform Page(float x, bool left)
+        {
+            var T = UiTheme.Current;
+            var page = Ui.Box(_book, x, 6, 502, 702);
+            Ui.Image(page, T.PanelDeep);
+            // The gutter: shade on the spine side.
+            for (int i = 0; i < 4; i++)
+                Ui.Image(Ui.Box(page, left ? 502 - 5 * (i + 1) : 5 * i, 0, 5, 702), T.Scrim.WithAlpha(0.3f * (1 - i / 4f))).raycastTarget = false;
+            return page;
+        }
+
+        private static void Stitch(RectTransform rt, float w, float h, Color c, float inset)
+        {
+            foreach (var (x, y, bw, bh) in new[] { (inset, inset, w - 2 * inset, 1f), (inset, h - inset - 1, w - 2 * inset, 1f), (inset, inset, 1f, h - 2 * inset), (w - inset - 1, inset, 1f, h - 2 * inset) })
+                Ui.Image(Ui.Box(rt, x, y, bw, bh), c).raycastTarget = false;
+        }
+
+        private static Vector2 PocketAt(int i) => new Vector2(14 + 162 * (i % 3), 8 + 232 * (i / 3));
+
+        private static void Place(PocketView v, RectTransform page, int slot)
+        {
+            v.Root.SetParent(page, false);
+            var at = PocketAt(slot);
+            v.Root.anchoredPosition = new Vector2(at.x, -at.y);
+        }
+
+        private PocketView MakePocket(RectTransform parent)
+        {
+            var T = UiTheme.Current;
+            var v = new PocketView();
+            v.Root = Ui.Box(parent, 0, 0, SleeveSize.x, SleeveSize.y);
+            v.Root.name = "Pocket";
+            v.Sleeve = Ui.Image(v.Root, T.Text.WithAlpha(0.04f));
+            var edges = Ui.Stretched("Edges", v.Root, Vector2.zero, Vector2.one);
+            Stitch(edges, SleeveSize.x, SleeveSize.y, T.Text.WithAlpha(0.12f), 0);
+            Ui.Image(Ui.Box(edges, 0, 0, SleeveSize.x, 1), T.Text.WithAlpha(0.25f)).raycastTarget = false; // the mouth
+            v.Edges = edges.gameObject;
+            v.Back = Ui.Stretched("Back", v.Root, Vector2.zero, Vector2.one);
+            v.Card = Ui.Box(v.Root, 5, 5, CardSize.x, CardSize.y).gameObject.AddComponent<RawImage>();
+            v.Card.raycastTarget = false;
+            v.CardGroup = v.Card.gameObject.AddComponent<CanvasGroup>();
+            v.CardGroup.blocksRaycasts = false;
+            v.Front = Ui.Stretched("Front", v.Root, Vector2.zero, Vector2.one);
+            // The ghost's pencil drawing.
+            v.Ghost = Ui.Stretched("Ghost", v.Root, Vector2.zero, Vector2.one);
+            var outline = Ui.Box(v.Ghost, 5, 5, 140, 204);
+            Stitch(outline, 140, 204, T.TextDim.WithAlpha(0.35f), 0);
+            v.Outline = outline.gameObject;
+            v.KindEdge = Ui.Image(Ui.Box(v.Ghost, 6, 6, 3, 202), Color.white);
+            v.KindEdge.raycastTarget = false;
+            v.GNumber = Ui.Text(Ui.Box(v.Ghost, 14, 12, 124, 30), "", TextRole.Heading, T.TextQuiet, TextAnchor.MiddleLeft);
+            v.GNumber.verticalOverflow = VerticalWrapMode.Overflow;
+            v.GName = Ui.Text(Ui.Box(v.Ghost, 14, 46, 124, 60), "", TextRole.Small, T.TextMuted, TextAnchor.UpperLeft);
+            v.GRarity = Ui.Text(Ui.Box(v.Ghost, 14, 110, 124, 18), "", TextRole.Caption, T.Text, TextAnchor.MiddleLeft);
+            v.GRarity.verticalOverflow = VerticalWrapMode.Overflow;
+            v.GWhere = Ui.Text(Ui.Box(v.Ghost, 14, 152, 124, 54), "", TextRole.Caption, T.TextFaint, TextAnchor.UpperLeft);
+            foreach (var t in new[] { v.GNumber, v.GName, v.GRarity, v.GWhere }) t.supportRichText = true;
+            // The theme's divider: an index card.
+            v.Divider = Ui.Stretched("Divider", v.Root, Vector2.zero, Vector2.one);
+            var stock = Ui.Box(v.Divider, 5, 5, 140, 221);
+            Ui.Image(stock, T.Quote).raycastTarget = false;
+            Stitch(stock, 140, 221, T.Brass.WithAlpha(0.6f), 0);
+            Ui.Image(Ui.Box(stock, 0, 0, 56, 16), T.Brass).raycastTarget = false;
+            v.DCaption = Ui.Text(Ui.Box(v.Divider, 14, 26, 124, 18), "", TextRole.Caption, T.OnAccent.WithAlpha(0.7f), TextAnchor.MiddleLeft);
+            Typography.Strong(v.DCaption);
+            v.DCaption.verticalOverflow = VerticalWrapMode.Overflow;
+            v.DName = Ui.Text(Ui.Box(v.Divider, 14, 48, 124, 84), "", TextRole.Subhead, T.OnAccent, TextAnchor.UpperLeft);
+            Typography.Strong(v.DName);
+            v.DCount = Ui.Text(Ui.Box(v.Divider, 14, 140, 124, 22), "", TextRole.Small, T.OnAccent, TextAnchor.MiddleLeft);
+            v.DHere = Ui.Text(Ui.Box(v.Divider, 14, 166, 124, 20), "", TextRole.Caption, T.OnAccent.WithAlpha(0.7f), TextAnchor.MiddleLeft);
+            v.DHere.verticalOverflow = VerticalWrapMode.Overflow;
+            v.Frame = Ui.Box(v.Root, 3, 3, 144, 220);
+            Stitch(v.Frame, 144, 220, T.LibraryGold, 0);
+            Stitch(v.Frame, 144, 220, T.LibraryGold, 1);
+            v.Rule = Ui.Image(Ui.Box(v.Root, 5, 209, 140, 2), Color.white);
+            v.Rule.raycastTarget = false;
+            v.LipLeft = Ui.Text(Ui.Box(v.Root, 5, 210, 20, 16), "", TextRole.Caption, T.Text, TextAnchor.MiddleLeft);
+            v.LipRight = Ui.Text(Ui.Box(v.Root, 27, 210, 118, 16), "", TextRole.Caption, T.TextMuted, TextAnchor.MiddleRight);
+            foreach (var t in new[] { v.LipLeft, v.LipRight }) { t.supportRichText = true; t.verticalOverflow = VerticalWrapMode.Overflow; }
+            v.Chips = Ui.Box(v.Root, 6, 6, 138, 18);
+            v.Star = Ui.Text(Ui.Box(v.Root, 126, 6, 18, 18), "", TextRole.Caption, T.Gold);
+            v.Star.verticalOverflow = VerticalWrapMode.Overflow;
+            var pv = v;
+            Ui.Clickable(v.Root, () => ClickPocket(pv.Index));
+            UiHover.Add(v.Root, HoverStyle.Tile, fill: v.Sleeve);
+            return v;
+        }
+
+        // ---- Binding ------------------------------------------------------------------------------------------------
+
+        private static void Clear(RectTransform rt)
+        {
+            for (int i = rt.childCount - 1; i >= 0; i--) Destroy(rt.GetChild(i).gameObject);
+        }
+
+        private void BindPocket(PocketView v, int index)
+        {
+            DebugTurnBinds++;
+            var T = UiTheme.Current;
+            v.Index = index;
+            var list = CurrentView.Pockets;
+            var p = index >= 0 && index < list.Count ? list[index] : null;
+            if (v.Slab) { Clear(v.Back); Clear(v.Front); v.Slab = false; }
+            v.Card.gameObject.SetActive(false);
+            v.Ghost.gameObject.SetActive(false);
+            v.Divider.gameObject.SetActive(false);
+            v.Frame.gameObject.SetActive(false);
+            v.Rule.enabled = false;
+            v.LipLeft.text = v.LipRight.text = v.Star.text = "";
+            Clear(v.Chips);
+            v.Sleeve.color = T.Text.WithAlpha(0.04f);
+            v.Edges.SetActive(true);
+            v.CardGroup.alpha = 1;
+            if (p == null) return; // a bare sleeve past the last pocket
+            switch (p.Kind)
+            {
+                case PocketKind.Card:
+                {
+                    var copy = p.Copy!;
+                    var info = Info(copy.Code);
+                    if (copy.IsSlab)
+                    {
+                        // A slab stands in its case: no sleeve drawn round it.
+                        v.Slab = true;
+                        v.Sleeve.color = T.Text.WithAlpha(0.001f);
+                        v.Edges.SetActive(false);
+                        SlabView.Rim(v.Back, CardCenter, CardSize);
+                    }
+                    v.Card.gameObject.SetActive(true);
+                    CardFace.Draw(v.Card, copy.Code, info, CardSize);
+                    CardFoil.Apply(v.Card, info, copy.Rarity, 0.6f, copy.Look);
+                    if (copy.IsSlab) SlabView.RimGlass(v.Front, CardCenter, CardSize);
+                    if (copy.Rarity != Rarity.Common && copy.Rarity != Rarity.ShortPrint)
+                    {
+                        v.Rule.enabled = true;
+                        v.Rule.color = CardFace.RarityColor(copy.Rarity);
+                    }
+                    if (p.Framed)
+                    {
+                        v.Frame.gameObject.SetActive(true);
+                        v.LipLeft.rectTransform.sizeDelta = new Vector2(120, 16);
+                        v.LipLeft.text = $"<color={T.Tag(T.LibraryGold)}>Framed by Gus</color>";
+                    }
+                    else
+                    {
+                        v.LipLeft.rectTransform.sizeDelta = new Vector2(20, 16);
+                        v.LipLeft.text = $"<color={Grades.Color(copy.Shown)}>{Grades.Glyph(copy.Shown)}</color>";
+                        v.LipRight.text = LipKey(p);
+                        Ui.OneLine(v.LipRight, UiTheme.Floor);
+                    }
+                    Chips(v.Chips, ChipsOf(p), 138);
+                    if (p.Entry?.Wanted == true || Profile.Wishlist.ContainsKey(copy.Code)) v.Star.text = "★";
+                    if (p.Entry != null && p.Entry.AllDesk) v.CardGroup.alpha = 0.55f;
+                    break;
+                }
+                case PocketKind.Ghost:
+                {
+                    var info = Info(p.Code);
+                    v.Sleeve.color = T.Well;
+                    v.Ghost.gameObject.SetActive(true);
+                    v.Outline.SetActive(true);
+                    v.KindEdge.enabled = true;
+                    v.KindEdge.color = PlainCards.KindColor(info).WithAlpha(0.7f);
+                    v.GNumber.color = T.TextQuiet;
+                    v.GNumber.text = GhostNumber(p);
+                    Ui.OneLine(v.GNumber, UiTheme.Floor);
+                    v.GName.color = T.TextMuted;
+                    v.GName.text = info?.Name ?? "";
+                    v.GName.fontSize = UiTheme.Size(TextRole.Small);
+                    FitLines(v.GName);
+                    v.GRarity.text = GhostRarity(p.Slot!, 124);
+                    v.GWhere.text = GhostWhere(p.Code);
+                    v.GWhere.fontSize = UiTheme.Size(TextRole.Caption);
+                    FitLines(v.GWhere);
+                    v.LipLeft.rectTransform.sizeDelta = new Vector2(80, 16);
+                    v.LipLeft.text = $"<color={T.TextDimHex}>Missing</color>";
+                    v.LipRight.text = Profile.Wishlist.ContainsKey(p.Code) ? $"<color={T.GoldHex}>★</color>" : $"<color={T.TextDimHex}>☆</color>";
+                    break;
+                }
+                case PocketKind.Sealed:
+                {
+                    v.Sleeve.color = T.Well;
+                    v.Ghost.gameObject.SetActive(true);
+                    v.Outline.SetActive(false);
+                    v.KindEdge.enabled = false;
+                    v.GNumber.color = T.TextDim;
+                    // A shop set's sealed pocket keeps its number; a theme's says "?" (its place in the theme says enough).
+                    v.GNumber.text = p.List?.Archetype != 0 ? "?" : p.Slot?.Number ?? "?";
+                    v.GName.color = T.TextDim;
+                    v.GName.text = p.List?.Archetype != 0 ? "Not in the shop yet" : "Sealed";
+                    v.GName.fontSize = UiTheme.Size(TextRole.Small);
+                    FitLines(v.GName);
+                    v.GRarity.text = v.GWhere.text = "";
+                    v.LipLeft.rectTransform.sizeDelta = new Vector2(80, 16);
+                    v.LipLeft.text = $"<color={T.TextDimHex}>Sealed</color>";
+                    break;
+                }
+                case PocketKind.Divider:
+                {
+                    v.Sleeve.color = T.Text.WithAlpha(0.04f);
+                    v.Divider.gameObject.SetActive(true);
+                    v.DCaption.text = p.NoArchetype ? "NO ARCHETYPE" : "THEME";
+                    v.DName.text = p.NoArchetype ? "No archetype" : p.Theme;
+                    v.DName.fontSize = UiTheme.Size(TextRole.Subhead);
+                    FitLines(v.DName);
+                    v.DCount.text = p.NoArchetype ? $"{p.ThemeHere} cards" : $"{p.ThemeOwned} of {p.ThemeTotal} cards";
+                    Ui.OneLine(v.DCount, UiTheme.Floor);
+                    // "On these pages" only when the whole theme is on this spread (a long one runs on: its count says enough).
+                    int spreadEnd = (index / PerSpread + 1) * PerSpread;
+                    bool fits = index + p.ThemeHere < spreadEnd;
+                    v.DHere.text = p.Filtered ? $"{p.ThemeHere} shown" : fits ? $"{p.ThemeHere} on these pages" : "";
+                    Ui.OneLine(v.DHere, UiTheme.Floor);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Chips left to right (NEW, PICKED, AT DESK, a rank), at most 2 then "+".</summary>
+        private static void Chips(RectTransform holder, List<(string text, Color fill, Color ink)> chips, float room)
+        {
+            float x = 0;
+            int shown = 0;
+            for (int i = 0; i < chips.Count; i++)
+            {
+                if (shown == 2 && chips.Count > 2)
+                {
+                    var plus = Ui.Box(holder, x, 0, 18, 18);
+                    Ui.Image(plus, UiTheme.Current.TabOn).raycastTarget = false;
+                    var pt = Ui.Text(plus, "+", TextRole.Caption, UiTheme.Current.Text);
+                    pt.verticalOverflow = VerticalWrapMode.Overflow;
+                    break;
+                }
+                var (text, fill, ink) = chips[i];
+                float w = Mathf.Ceil(Ui.LineWidth(text, Typography.Font(Face.Strong), UiTheme.Size(TextRole.Caption))) + 12;
+                if (x + w > room) break;
+                var box = Ui.Box(holder, x, 0, w, 18);
+                Ui.Image(box, fill).raycastTarget = false;
+                var t = Ui.Text(box, text, TextRole.Caption, ink);
+                Typography.Strong(t);
+                t.verticalOverflow = VerticalWrapMode.Overflow;
+                x += w + 4;
+                shown++;
+            }
+        }
+
+        private List<(string text, Color fill, Color ink)> ChipsOf(Pocket p)
+        {
+            var T = UiTheme.Current;
+            var chips = new List<(string, Color, Color)>();
+            if (p.Rank > 0) chips.Add(($"#{p.Rank}", p.Rank <= 3 ? T.Gold : T.TabOn, p.Rank <= 3 ? T.OnAccent : T.Text));
+            var e = p.Entry;
+            if (e == null) return chips;
+            if (p.Rank == 0 && e.IsNew) chips.Add(("NEW", AlbumLook.NewTag, T.Text));
+            if (p.Rank == 0 && e.AnyPicked) chips.Add(("PICKED", T.Info, T.OnAccent));
+            if (e.AllDesk) chips.Add(("AT DESK", T.WarnBar, T.Warn));
+            return chips;
+        }
+
+        /// <summary>The lip's right side: the active sort's key (UI doc 2.2 / 2.3; checklists and the Appraisal their own).</summary>
+        private string LipKey(Pocket p)
+        {
+            var T = UiTheme.Current;
+            var e = p.Entry;
+            var copy = p.Copy!;
+            if (p.Rank > 0) return $"<color={T.GoldHex}>{(e?.Value ?? 0):N0} DP</color>";
+            if (_tab == Tab.Sets)
+            {
+                int n = Collection.Owned(copy.Code);
+                return $"×{n}" + (p.RaritiesAll > 1 ? $" · {p.RaritiesHave}/{p.RaritiesAll} rarities" : "");
+            }
+            if (e == null) return "";
+            string Condition() => copy.IsSlab ? $"Grade {copy.Slab} slab" : Grades.Word(copy.Shown);
+            if (_query.EveryCopy)
+                return _query.Sort == AlbumSort.Value ? $"<color={T.GoldHex}>{e.Value:N0} DP</color>" : $"<color={Grades.Color(copy.Shown)}>{Condition()}</color>";
+            switch (_query.Sort)
+            {
+                case AlbumSort.Value: return $"<color={T.GoldHex}>{e.Value:N0} DP</color>";
+                case AlbumSort.Rarity: return $"<color=#{ColorUtility.ToHtmlStringRGB(CardFace.RarityColor(copy.Rarity))}>{CardFace.RarityShort(copy.Rarity)}</color>";
+                case AlbumSort.Condition: return $"<color={Grades.Color(copy.Shown)}>{Condition()}</color>";
+                default:
+                    if (e.Copies <= 1) return "";
+                    return e.Versions > 1 ? $"×{e.Copies} · {e.Versions} versions" : $"×{e.Copies}";
+            }
+        }
+
+        private string GhostNumber(Pocket p)
+        {
+            var slot = p.Slot!;
+            if (p.List?.Archetype != 0)
+            {
+                var label = slot.Number; // "MRD-069": the earliest printing
+                int dash = label.IndexOf('-');
+                return dash > 0 ? label.Substring(0, dash) + " " + label.Substring(dash + 1) : label;
+            }
+            return slot.Number;
+        }
+
+        /// <summary>The rarity (in this set): its name if it fits, else its short form; several: the rarest + " +k".</summary>
+        private static string GhostRarity(ChecklistSlot slot, float room)
+        {
+            if (slot.Rarities.Count == 0) return "";
+            var rarest = slot.Rarities.OrderByDescending(Pricing.Unit).ThenByDescending(r => (int)r).First();
+            var more = slot.Rarities.Count > 1 ? $" +{slot.Rarities.Count - 1}" : "";
+            var color = "#" + ColorUtility.ToHtmlStringRGB(CardFace.RarityColor(rarest));
+            var name = Rarities.Name(rarest) + more;
+            bool fits = Ui.LineWidth(name, Typography.Font(Face.Body), UiTheme.Size(TextRole.Caption)) <= room;
+            return $"<color={color}>{(fits ? Rarities.Name(rarest) : CardFace.RarityShort(rarest))}</color>{more}";
+        }
+
+        private readonly Dictionary<uint, string> _whereCache = new Dictionary<uint, string>();
+
+        /// <summary>A ghost's best path, two lines: "Metal Raiders\n1 in 7 packs", "Card Trader\n2 tokens", "On sale from 2008".</summary>
+        private string GhostWhere(uint code)
+        {
+            if (_whereCache.TryGetValue(code, out var known)) return known;
+            var offers = Offers(code);
+            var sale = offers.Where(o => o.State == OfferState.OnSale).OrderByDescending(o => BestOdds(o)).FirstOrDefault();
+            string words;
+            // Only packs on sale are named (a sealed set's name, year or level is a spoiler): else the Card Trader.
+            if (sale != null) words = $"{(_openSet != null && sale.Set.Info.Code == _openSet.Set.Info.Code ? "This set" : sale.Set.Info.Name)}\n{(sale.Odds.Count > 0 ? sale.Odds.OrderByDescending(x => x.PerPack).First().Text : "")}";
+            else
+            {
+                int cost = _state.Printings != null ? CardTrader.Cost(code, _state.Printings, _cards) : 0;
+                words = cost > 0 ? $"Card Trader\n{cost} token{(cost == 1 ? "" : "s")}" : "Arrives later";
+            }
+            return _whereCache[code] = words;
+        }
+
+        /// <summary>An offer's best odds: the most copies a pack gives of the card at any of its rarities.</summary>
+        private static double BestOdds(PackOffer o) => o.Odds.Count == 0 ? 0 : o.Odds.Max(x => x.PerPack);
+
+        // ---- Grid tiles -------------------------------------------------------------------------------------------
+
+        private void BuildGrid()
+        {
+            if (_tiles != null) return;
+            var T = UiTheme.Current;
+            _tiles = new GridTile[PerGrid];
+            for (int i = 0; i < PerGrid; i++)
+            {
+                var g = new GridTile();
+                g.Root = Ui.Box(_gridRoot, 209 * (i % 5), 147 * (i / 5), 200, 140);
+                g.Root.name = "Tile";
+                g.Fill = Ui.Image(g.Root, T.Inset);
+                g.Back = Ui.Stretched("Back", g.Root, Vector2.zero, Vector2.one);
+                g.Card = Ui.Box(g.Root, 6, 9, GridCard.x, GridCard.y).gameObject.AddComponent<RawImage>();
+                g.Card.raycastTarget = false;
+                g.CardGroup = g.Card.gameObject.AddComponent<CanvasGroup>();
+                g.CardGroup.blocksRaycasts = false;
+                g.Front = Ui.Stretched("Front", g.Root, Vector2.zero, Vector2.one);
+                g.Name = Ui.Text(Ui.Box(g.Root, 98, 8, 96, 42), "", TextRole.Small, T.Text, TextAnchor.UpperLeft);
+                g.Rarity = Ui.Text(Ui.Box(g.Root, 98, 54, 96, 18), "", TextRole.Caption, T.Text, TextAnchor.MiddleLeft);
+                g.Cond = Ui.Text(Ui.Box(g.Root, 98, 74, 96, 18), "", TextRole.Caption, T.Text, TextAnchor.MiddleLeft);
+                g.Key = Ui.Text(Ui.Box(g.Root, 98, 94, 96, 18), "", TextRole.Caption, T.TextMuted, TextAnchor.MiddleLeft);
+                g.Chips = Ui.Box(g.Root, 98, 114, 96, 18);
+                g.Star = Ui.Text(Ui.Box(g.Root, 178, 8, 18, 18), "", TextRole.Caption, T.Gold);
+                foreach (var t in new[] { g.Name, g.Rarity, g.Cond, g.Key, g.Star }) { t.supportRichText = true; t.verticalOverflow = VerticalWrapMode.Overflow; }
+                g.Divider = Ui.Stretched("Divider", g.Root, Vector2.zero, Vector2.one);
+                Ui.Image(g.Divider, T.Quote).raycastTarget = false;
+                Stitch(g.Divider, 200, 140, T.Brass.WithAlpha(0.6f), 0);
+                g.DCaption = Ui.Text(Ui.Box(g.Divider, 12, 6, 176, 18), "", TextRole.Caption, T.OnAccent.WithAlpha(0.7f), TextAnchor.MiddleLeft);
+                Typography.Strong(g.DCaption);
+                g.DName = Ui.Text(Ui.Box(g.Divider, 12, 26, 176, 60), "", TextRole.Subhead, T.OnAccent, TextAnchor.UpperLeft);
+                Typography.Strong(g.DName);
+                g.DCount = Ui.Text(Ui.Box(g.Divider, 12, 92, 176, 22), "", TextRole.Small, T.OnAccent, TextAnchor.MiddleLeft);
+                g.Divider.gameObject.SetActive(false);
+                var tile = g;
+                Ui.Clickable(g.Root, () => ClickPocket(tile.Index));
+                UiHover.Add(g.Root, HoverStyle.Row, fill: g.Fill);
+                _tiles[i] = g;
+            }
+        }
+
+        private void BindTile(GridTile g, int index)
+        {
+            var T = UiTheme.Current;
+            g.Index = index;
+            var list = CurrentView.Pockets;
+            var p = index >= 0 && index < list.Count ? list[index] : null;
+            g.Root.gameObject.SetActive(p != null);
+            if (p == null) return;
+            Clear(g.Back);
+            Clear(g.Front);
+            Clear(g.Chips);
+            g.Card.gameObject.SetActive(false);
+            g.Divider.gameObject.SetActive(false);
+            g.Fill.color = T.Inset;
+            g.Name.text = g.Rarity.text = g.Cond.text = g.Key.text = g.Star.text = "";
+            g.CardGroup.alpha = 1;
+            switch (p.Kind)
+            {
+                case PocketKind.Card:
+                {
+                    var copy = p.Copy!;
+                    var info = Info(copy.Code);
+                    var center = new Vector2(6 + 42 - 100, 70 - (9 + 61));
+                    if (copy.IsSlab) SlabView.Rim(g.Back, center, GridCard);
+                    g.Card.gameObject.SetActive(true);
+                    CardFace.Draw(g.Card, copy.Code, info, GridCard);
+                    CardFoil.Apply(g.Card, info, copy.Rarity, 0.6f, copy.Look);
+                    if (copy.IsSlab) SlabView.RimGlass(g.Front, center, GridCard);
+                    g.Name.text = info?.Name ?? "";
+                    g.Name.fontSize = UiTheme.Size(TextRole.Small);
+                    FitLines(g.Name);
+                    g.Rarity.text = $"<color=#{ColorUtility.ToHtmlStringRGB(CardFace.RarityColor(copy.Rarity))}>{CardFace.RarityShort(copy.Rarity)}</color>";
+                    g.Cond.text = _query.EveryCopy && _tab == Tab.Cards ? CardDetail.PrintingTag(copy)
+                        : $"<color={Grades.Color(copy.Shown)}>{Grades.Glyph(copy.Shown)} {(copy.IsSlab ? $"Grade {copy.Slab}" : Grades.Word(copy.Shown))}</color>";
+                    Ui.OneLine(g.Cond, UiTheme.Floor);
+                    g.Key.text = p.Rank > 0 ? $"#{p.Rank} · <color={T.GoldHex}>{(p.Entry?.Value ?? 0):N0} DP</color>" : p.Framed ? $"<color={T.Tag(T.LibraryGold)}>Framed by Gus</color>" : LipKey(p);
+                    Ui.OneLine(g.Key, UiTheme.Floor);
+                    Chips(g.Chips, ChipsOf(p).Where(c => p.Rank == 0 || !c.text.StartsWith("#")).ToList(), 96);
+                    if (Profile.Wishlist.ContainsKey(copy.Code)) g.Star.text = "★";
+                    if (p.Entry != null && p.Entry.AllDesk) g.CardGroup.alpha = 0.55f;
+                    break;
+                }
+                case PocketKind.Ghost:
+                    g.Fill.color = T.Well;
+                    g.Name.text = Info(p.Code)?.Name ?? "";
+                    g.Name.color = T.TextMuted;
+                    FitLines(g.Name);
+                    g.Rarity.text = $"<color={T.TextQuiet.ToHex()}>{GhostNumber(p)}</color>";
+                    g.Cond.text = GhostRarity(p.Slot!, 96);
+                    g.Key.text = $"<color={T.TextDimHex}>Missing</color>";
+                    g.Star.text = Profile.Wishlist.ContainsKey(p.Code) ? "★" : "";
+                    break;
+                case PocketKind.Sealed:
+                    g.Fill.color = T.Well;
+                    g.Name.text = $"<color={T.TextDimHex}>{(p.List?.Archetype != 0 ? "Not in the shop yet" : "Sealed")}</color>";
+                    FitLines(g.Name);
+                    g.Rarity.text = $"<color={T.TextDimHex}>{(p.List?.Archetype != 0 ? "?" : p.Slot?.Number ?? "?")}</color>";
+                    g.Key.text = $"<color={T.TextDimHex}>Sealed</color>";
+                    break;
+                case PocketKind.Divider:
+                    g.Divider.gameObject.SetActive(true);
+                    g.DCaption.text = p.NoArchetype ? "NO ARCHETYPE" : "THEME";
+                    g.DName.text = p.NoArchetype ? "No archetype" : p.Theme;
+                    g.DName.fontSize = UiTheme.Size(TextRole.Subhead);
+                    FitLines(g.DName);
+                    g.DCount.text = p.NoArchetype ? $"{p.ThemeHere} cards" : $"{p.ThemeOwned} of {p.ThemeTotal} cards";
+                    Ui.OneLine(g.DCount, UiTheme.Floor);
+                    break;
+            }
+            if (p.Kind != PocketKind.Divider) g.Name.color = p.Kind == PocketKind.Card ? T.Text : g.Name.color;
+        }
+
+        // ---- Showing, turning ---------------------------------------------------------------------------------
+
+        private int Count => CurrentView.Pockets.Count;
+        private int Spreads => Math.Max(1, (Count + PerSpread - 1) / PerSpread);
+        private int GridPages => Math.Max(1, (Count + PerGrid - 1) / PerGrid);
+        private int PageOf(int index) => _grid ? index / PerGrid : index / PerSpread;
+        private int Pages => _grid ? GridPages : Spreads;
+
+        private void HideBook()
+        {
+            FinishTurn();
+            _book.gameObject.SetActive(false);
+            _gridRoot.gameObject.SetActive(false);
+            _scrub.gameObject.SetActive(false);
+            _empty.gameObject.SetActive(false);
+            _bubble.gameObject.SetActive(false);
+            _shown = -1;
+        }
+
+        /// <summary>The book (or grid) at the cursor's spread, drawn at once (a tab, a sort, a filter: no turn).</summary>
+        private void ShowBook()
+        {
+            FinishTurn();
+            var view = CurrentView;
+            view.Cursor = Mathf.Clamp(view.Cursor, 0, Math.Max(0, view.Pockets.Count - 1));
+            _book.gameObject.SetActive(!_grid);
+            _gridRoot.gameObject.SetActive(_grid);
+            _scrub.gameObject.SetActive(true);
+            if (_grid) BuildGrid();
+            DrawSpread(PageOf(view.Cursor));
+            EmptyState();
+        }
+
+        /// <summary>Binds every shown pocket for page / spread <paramref name="page"/> (18 or 25 in one frame).</summary>
+        private void DrawSpread(int page)
+        {
+            _shown = page;
+            _shownGrid = _grid;
+            _shownView = CurrentView;
+            if (_grid)
+                for (int i = 0; i < PerGrid; i++) BindTile(_tiles![i], page * PerGrid + i);
+            else
+                for (int i = 0; i < PerPage; i++)
+                {
+                    _left[i].Root.gameObject.SetActive(true);
+                    _right[i].Root.gameObject.SetActive(true);
+                    BindPocket(_left[i], page * PerSpread + i);
+                    BindPocket(_right[i], page * PerSpread + PerPage + i);
+                }
+            PageWords();
+            PlaceCursor();
+            Summary();
+        }
+
+        private void PageWords()
+        {
+            int n = Count;
+            int pagesAll = Math.Max(1, (n + PerPage - 1) / PerPage);
+            if (n == 0) _pageText.text = "Page 1 of 1";
+            else if (_grid) _pageText.text = $"Page {_shown + 1} of {GridPages}";
+            else if (_shown * PerSpread + PerPage >= n && n > 0 && _shown == Spreads - 1) _pageText.text = $"Page {pagesAll} of {pagesAll}";
+            else _pageText.text = $"Pages {_shown * 2 + 1}-{_shown * 2 + 2} of {pagesAll}";
+            _pageNumL.text = $"{_shown * 2 + 1}";
+            _pageNumR.text = _shown * PerSpread + PerPage < n ? $"{_shown * 2 + 2}" : "";
+            _prev.interactable = _shown > 0;
+            _next.interactable = _shown < Pages - 1;
+            int spreads = Pages;
+            float w = Mathf.Max(28, 908f / spreads);
+            float x = 64 + (spreads <= 1 ? 0 : (908 - w) * _shown / (spreads - 1));
+            _thumb.anchoredPosition = new Vector2(x, _thumb.anchoredPosition.y);
+            _thumb.sizeDelta = new Vector2(w, 14);
+        }
+
+        /// <summary>The gold frame round the cursor's pocket (hidden while the mouse drives, as everywhere).</summary>
+        private void PlaceCursor()
+        {
+            int at = CurrentView.Cursor;
+            RectTransform? target = null;
+            if (_grid && _tiles != null) target = _tiles.FirstOrDefault(t => t.Index == at && t.Root.gameObject.activeSelf)?.Root;
+            else if (!_grid) target = _left.Concat(_right).FirstOrDefault(v => v.Index == at && v.Root.gameObject.activeInHierarchy)?.Root;
+            if (target == null || at >= Count) { _cursorFrame.gameObject.SetActive(false); return; }
+            _cursorFrame.gameObject.SetActive(true);
+            _cursorFrame.SetParent(target, false);
+            _cursorFrame.anchorMin = Vector2.zero;
+            _cursorFrame.anchorMax = Vector2.one;
+            _cursorFrame.offsetMin = new Vector2(-4, -4);
+            _cursorFrame.offsetMax = new Vector2(4, 4);
+            _cursorFrame.SetAsLastSibling();
+        }
+
+        private void Flip()
+        {
+            if (Time.unscaledTime - _lastFlip < 0.12f) return;
+            _lastFlip = Time.unscaledTime;
+            Sounds.Play("flip", 0.6f, 0.85f, ui: true);
+        }
+
+        /// <summary>
+        /// Moves the cursor to <paramref name="to"/> (clamped to the pockets); another spread turns to it: animated by one
+        /// spread in pages mode (unless reduced motion), else at once. The panel follows.
+        /// </summary>
+        private void MoveCursor(int to, bool animate = true)
+        {
+            FinishTurn();
+            var view = CurrentView;
+            if (view.Pockets.Count == 0) return;
+            to = Mathf.Clamp(to, 0, view.Pockets.Count - 1);
+            int from = PageOf(view.Cursor), page = PageOf(to);
+            view.Cursor = to;
+            if (page != _shown || _shownGrid != _grid || _shownView != view)
+            {
+                if (animate && !_grid && !FxSettings.ReducedMotion && Math.Abs(page - _shown) == 1 && _shownView == view && _shownGrid == _grid)
+                    StartTurn(page > _shown ? 1 : -1);
+                else
+                {
+                    Flip();
+                    DrawSpread(page);
+                }
+            }
+            else PlaceCursor();
+            PanelChanged();
+        }
+
+        /// <summary>Q/E, LB/RB, PageUp/Down, the wheel, the arrows: a spread (or grid page) on, the cursor at its place on it.</summary>
+        private void TurnBy(int delta)
+        {
+            var view = CurrentView;
+            if (view.Pockets.Count == 0) return;
+            int per = _grid ? PerGrid : PerSpread;
+            int page = PageOf(view.Cursor) + delta;
+            if (page < 0 || page >= Pages) return;
+            int slot = view.Cursor % per;
+            int to = Math.Min(page * per + slot, view.Pockets.Count - 1);
+            MoveCursor(to);
+        }
+
+        private void StartTurn(int dir)
+        {
+            _turning = true;
+            _turnHalf = false;
+            _turnStart = Time.unscaledTime;
+            _turnDir = dir;
+            _turnTo = _shown + dir;
+            DebugTurnBinds = 0;
+            Flip();
+            var T = UiTheme.Current;
+            _leaf.gameObject.SetActive(true);
+            _leaf.SetAsLastSibling();
+            _cursorFrame.SetParent(_book, false);
+            _cursorFrame.gameObject.SetActive(false);
+            // Forward: the right page lifts (pivot at the spine, its left edge); backward: the left page.
+            _leafTiles = dir > 0 ? _right : _left;
+            Leaf(dir > 0 ? 528 : 6, dir > 0 ? 0 : 1);
+            foreach (var t in _leafTiles) { var at = t.Root.anchoredPosition; t.Root.SetParent(_leaf, false); t.Root.anchoredPosition = at; }
+            _leafScrim.transform.SetAsLastSibling();
+            // Under it, the next spread's page on that side is already in place.
+            var under = _spare;
+            for (int i = 0; i < PerPage; i++)
+            {
+                Place(under[i], dir > 0 ? _pageR : _pageL, i);
+                under[i].Root.gameObject.SetActive(true);
+                BindPocket(under[i], _turnTo * PerSpread + (dir > 0 ? PerPage : 0) + i);
+            }
+            if (dir > 0) _right = under; else _left = under;
+            _spare = new List<PocketView>();
+            _pageNumL.text = _pageNumR.text = "";
+        }
+
+        /// <summary>The leaf over a page: its left edge at <paramref name="x"/> with the pivot at <paramref name="pivotX"/> (the spine).</summary>
+        private void Leaf(float x, float pivotX)
+        {
+            _leaf.pivot = new Vector2(pivotX, 1);
+            _leaf.anchoredPosition = new Vector2(x + 502 * pivotX, -6);
+            _leaf.localScale = Vector3.one;
+        }
+
+        private void AdvanceTurn()
+        {
+            if (!_turning) return;
+            float t = (Time.unscaledTime - _turnStart) / 0.2f;
+            if (t >= 1) { FinishTurn(); return; }
+            if (t < 0.5f)
+            {
+                float k = t / 0.5f;
+                _leaf.localScale = new Vector3(1 - k * k, 1, 1);
+                _leafScrim.color = UiTheme.Current.Scrim.WithAlpha(0.35f * k);
+            }
+            else
+            {
+                if (!_turnHalf) Half();
+                float k = (t - 0.5f) / 0.5f;
+                _leaf.localScale = new Vector3(1 - (1 - k) * (1 - k), 1, 1);
+                _leafScrim.color = UiTheme.Current.Scrim.WithAlpha(0.35f * (1 - k));
+            }
+        }
+
+        /// <summary>The turn's half: the leaf over the other page, its tiles rebound to the new spread's page on that side.</summary>
+        private void Half()
+        {
+            _turnHalf = true;
+            Leaf(_turnDir > 0 ? 6 : 528, _turnDir > 0 ? 1 : 0);
+            for (int i = 0; i < PerPage; i++) BindPocket(_leafTiles[i], _turnTo * PerSpread + (_turnDir > 0 ? 0 : PerPage) + i);
+        }
+
+        /// <summary>Ends a turn now (its end state drawn this frame): any input during a turn calls this first.</summary>
+        private void FinishTurn()
+        {
+            if (!_turning) return;
+            if (!_turnHalf) Half();
+            _turning = false;
+            var page = _turnDir > 0 ? _pageL : _pageR;
+            var old = _turnDir > 0 ? _left : _right;
+            for (int i = 0; i < PerPage; i++) Place(_leafTiles[i], page, i);
+            foreach (var o in old) o.Root.gameObject.SetActive(false);
+            if (_turnDir > 0) _left = _leafTiles; else _right = _leafTiles;
+            _spare = old;
+            _leaf.gameObject.SetActive(false);
+            _leaf.localScale = Vector3.one;
+            _shown = _turnTo;
+            PageWords();
+            PlaceCursor();
+            Summary();
+        }
+
+        // ---- The scrubber -------------------------------------------------------------------------------------------
+
+        private void ScrubTo(Vector2 screen, bool jump)
+        {
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_track, screen, null, out var local)) return;
+            int pages = Pages;
+            int page = pages <= 1 ? 0 : Mathf.Clamp(Mathf.RoundToInt(local.x / 908f * (pages - 1)), 0, pages - 1);
+            if (jump)
+            {
+                _bubble.gameObject.SetActive(false);
+                FinishTurn();
+                int per = _grid ? PerGrid : PerSpread;
+                if (page != _shown) MoveCursor(page * per, animate: false);
+                return;
+            }
+            _bubble.gameObject.SetActive(true);
+            _bubble.SetAsLastSibling();
+            float x = 64 + (pages <= 1 ? 0 : 908f * page / (pages - 1));
+            _bubble.anchoredPosition = new Vector2(Mathf.Clamp(x - 110, 0, 1036 - 220), _bubble.anchoredPosition.y);
+            _bubbleText.text = BubbleWords(page);
+            _bubbleText.fontSize = UiTheme.Size(TextRole.Small);
+            Ui.OneLine(_bubbleText, UiTheme.Floor);
+        }
+
+        private string BubbleWords(int page)
+        {
+            int per = _grid ? PerGrid : PerSpread;
+            var pockets = CurrentView.Pockets.Skip(page * per).Take(per).ToList();
+            string where = _grid ? $"Page {page + 1}" : $"Pages {page * 2 + 1}-{page * 2 + 2}";
+            var first = pockets.FirstOrDefault();
+            if (first == null) return where;
+            if (_tab == Tab.Cards && _query.Sort == AlbumSort.Theme)
+            {
+                var divider = pockets.FirstOrDefault(p => p.Kind == PocketKind.Divider) ?? first;
+                return $"{where} · {(divider.Kind == PocketKind.Divider ? (divider.NoArchetype ? "No archetype" : divider.Theme) : ThemeOf(divider))}";
+            }
+            if (first.Kind != PocketKind.Card) return $"{where} · {first.Slot?.Number ?? ""}";
+            var key = _tab == Tab.Cards && _query.Sort == AlbumSort.Name ? Cut12(NameOf(first.Copy!.Code))
+                : _tab == Tab.Cards && _query.Sort == AlbumSort.SetNumber ? SetKeyWords(first)
+                : System.Text.RegularExpressions.Regex.Replace(LipKey(first), "<.*?>", "");
+            return key.Length > 0 ? $"{where} · {key}" : where;
+        }
+
+        private static string Cut12(string s) => s.Length > 12 ? s.Substring(0, 12) + "…" : s;
+
+        /// <summary>"PGD 2003": a pocket's set number key as the scrubber shows it.</summary>
+        private string SetKeyWords(Pocket p)
+        {
+            var label = p.Entry?.SetNumber ?? "";
+            int dash = label.IndexOf('-');
+            var prefix = dash > 0 ? label.Substring(0, dash) : label;
+            var year = _state.Printings != null && _state.Printings.Sets.TryGetValue(prefix, out var si) && si.Date.Length >= 4 ? si.Date.Substring(0, 4) : "";
+            return $"{prefix} {year}".Trim();
+        }
+
+        private string ThemeOf(Pocket p)
+        {
+            var list = CurrentView.Pockets;
+            for (int i = list.IndexOf(p); i >= 0; i--)
+                if (list[i].Kind == PocketKind.Divider) return list[i].NoArchetype ? "No archetype" : list[i].Theme;
+            return "";
+        }
+
+        /// <summary>Prefetch: in idle frames, the next spread's faces (2 a frame), so a turn doesn't wait on a decode.</summary>
+        private int _prefetchAt = -1, _prefetchPage = -1;
+
+        private void Prefetch()
+        {
+            if (_turning || _grid || _shown < 0 || _book == null || !_book.gameObject.activeInHierarchy) return;
+            int next = _shown + 1;
+            if (_prefetchPage != next) { _prefetchPage = next; _prefetchAt = next * PerSpread; }
+            var list = CurrentView.Pockets;
+            for (int n = 0; n < 2 && _prefetchAt < Math.Min(list.Count, (next + 1) * PerSpread); _prefetchAt++)
+            {
+                var p = list[_prefetchAt];
+                if (p.Kind != PocketKind.Card || p.Copy == null) continue;
+                CardFace.Picture(p.Copy.Code, Info(p.Copy.Code), CardSize);
+                n++;
+            }
+        }
+
+        // ---- Empty states -------------------------------------------------------------------------------------------
+
+        private int _emptyKind;
+
+        /// <summary>For checks: the empty state (shown, its words, whether its button shows).</summary>
+        public (bool shown, string text, bool button) DebugEmpty => (_empty.gameObject.activeSelf, _emptyText.text, _emptyButton.gameObject.activeSelf);
+        /// <summary>For checks: the dividers drawn on the spread (name, its "here" line).</summary>
+        public List<(string name, string here)> DebugDividers => _left.Concat(_right).Where(v => v.Root.gameObject.activeInHierarchy && v.Divider.gameObject.activeSelf)
+            .Select(v => (v.DName.text, v.DHere.text)).ToList();
+
+        private void EmptyState()
+        {
+            var T = UiTheme.Current;
+            bool empty = Count == 0;
+            _empty.gameObject.SetActive(empty);
+            if (!empty) return;
+            _emptyButton2.gameObject.SetActive(false);
+            _emptyButton.gameObject.SetActive(true);
+            var label = _emptyButton.GetComponentInChildren<Text>();
+            _emptyText.color = T.TextSoft;
+            if (_tab == Tab.Sets && _openSet != null)
+            {
+                if (_checkFilter == 2) { _emptyText.text = "Nothing from this set yet."; label.text = "Show all"; _emptyKind = 2; }
+                else { _emptyText.text = "Every card is here."; _emptyText.color = T.Good; _emptyButton.gameObject.SetActive(false); }
+                return;
+            }
+            if (_tab == Tab.Cards && _query.Archetype is ushort arch && FilterCount == 1 && _searchText.Length == 0)
+            {
+                _emptyText.text = $"You have none of {Archetypes.Name(arch)} yet.";
+                label.text = "Clear filters";
+                _emptyButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(598, -52);
+                _emptyButton2.gameObject.SetActive(true);
+                ((RectTransform)_emptyButton2.transform).anchoredPosition = new Vector2(388, -52);
+                _emptyKind = 0;
+                return;
+            }
+            _emptyButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(448, -52);
+            if (_tab == Tab.Appraisal || (_tab == Tab.Cards && !AnyFilter))
+            {
+                // Nothing to filter: an empty collection says so, with no Clear filters.
+                _emptyText.text = _tab == Tab.Appraisal ? "Nothing to appraise yet. Bring Odile some cards." : "No cards yet. Packs are in the Card Shop.";
+                _emptyButton.gameObject.SetActive(false);
+                return;
+            }
+            _emptyText.text = "No cards match.";
+            label.text = "Clear filters";
+            _emptyKind = 0;
+        }
+
+        private void EmptyAction(int button)
+        {
+            if (button == 1 && _query.Archetype is ushort arch) { OpenThemeChecklist(arch); return; }
+            if (_emptyKind == 2) { _checkFilter = 0; SetChecklistView(_openSet!, keepCursor: false); Redraw(); return; }
+            ClearFilters();
+        }
+
+        /// <summary>A click on a pocket: selects it (the panel shows it); a click on the selected one gives the panel focus.</summary>
+        private void ClickPocket(int index)
+        {
+            FinishTurn();
+            if (index < 0 || index >= Count) return;
+            if (index == CurrentView.Cursor && _focus == Focus.Pages && Time.frameCount - _clickFrame > 1) { FocusPanel(true); return; }
+            _clickFrame = Time.frameCount;
+            ClearStatus();
+            if (_focus != Focus.Pages) FocusPanel(false);
+            if (_tab == Tab.Appraisal) _appraisalDetail = true; // a click on a pocket swaps the stats for its panel
+            MoveCursor(index);
+            if (_tab == Tab.Appraisal) DrawPanel();
+        }
+
+        private int _clickFrame = -10;
+
+        /// <summary>The mouse wheel over the book or the grid: a turn per notch.</summary>
+        private sealed class WheelTurns : MonoBehaviour, UnityEngine.EventSystems.IScrollHandler
+        {
+            public Action<int>? Turn;
+            public void OnScroll(UnityEngine.EventSystems.PointerEventData e)
+            {
+                if (Mathf.Abs(e.scrollDelta.y) < 0.01f) return;
+                Turn?.Invoke(e.scrollDelta.y < 0 ? 1 : -1);
+            }
+        }
+
+        /// <summary>A click on the scrubber's track: the spread under it.</summary>
+        private sealed class TrackClick : MonoBehaviour, UnityEngine.EventSystems.IPointerClickHandler
+        {
+            public Action<Vector2>? Clicked;
+            public void OnPointerClick(UnityEngine.EventSystems.PointerEventData e) => Clicked?.Invoke(e.position);
+        }
+    }
+
+    internal static class AlbumColorExt
+    {
+        public static string ToHex(this Color c) => "#" + ColorUtility.ToHtmlStringRGB(c);
+    }
+}

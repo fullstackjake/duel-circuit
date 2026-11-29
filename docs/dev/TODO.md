@@ -539,6 +539,20 @@ art, no likeness to Yu-Gi-Oh! anime characters or other franchises. Their full l
   for the others.
   - Done 2026-11-05: every result queues its scenes when the duel ends (the alley's queue); the results screen takes them, Rematch and the shop put them back.
 
+## Album (built 2026-11-29; docs/dev/ALBUM-SPEC-2026-11-29.md)
+
+Known gaps from the spec's "As built" section:
+
+- [ ] **Listen to it.** Nothing was heard; the page turn reuses `flip`.
+- [ ] **Try a real gamepad.** LT/RT (tabs) and X (Every copy, wishlist, missing/owned, shelf switch) especially.
+- [ ] **Try the mouse by hand:** hover states and dragging the page scrubber.
+- [ ] **Windows is untested.**
+- [ ] **Measure frame times** (page turn, Every copy at 20,000 copies); only `Build`'s time is measured.
+
+Follow-up tickets: T1 Front page showcase, T2 milestones and cosmetic covers, T3 themed spreads, T4 "The Road" page and
+the album-only gift card, T5 slab case page, T6 page-turn sound, T7 editor link and keyword search; also extract a
+shared Find in packs panel (the Album has its own copy).
+
 ## Keep copies (built 2026-11-29; docs/dev/KEEP-COPIES-SPEC-2026-11-28.md)
 
 Keep every version, pick which copies a deck plays, Sell spares (Linear JAK-38). Not verified:

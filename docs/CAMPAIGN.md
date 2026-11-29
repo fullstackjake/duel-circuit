@@ -21,6 +21,7 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
 - [Levels, EXP and Card Tokens](#levels-exp-and-card-tokens)
 - [The Card Trader](#the-card-trader)
 - [The Recipe Book](#the-recipe-book)
+- [The Album](#the-album)
 
 **Part 3: The people**
 - [Bonds](#bonds)
@@ -217,7 +218,8 @@ then click again to confirm.
 
 ## The Card Shop
 
-Open the **Card Shop** from the campaign screen.
+Open the **Card Shop** from the campaign screen. A set's detail has an **Open in Album** button, and the count on a
+set's row (like "41/144") opens its checklist in the [Album](#the-album).
 
 **Booster packs**
 - Packs from real TCG sets. You can search for a set.
@@ -371,6 +373,83 @@ by map region. (These are different from the 74 historic tournament decks.)
 
 A deck built from a recipe remembers it, so it can be [borrowed as a loaner](#stuck-scouting-advice-and-loaner-decks).
 
+## The Album
+
+The **Album** is where your cards live on pages. It spends nothing and pays nothing: it only shows what you have.
+
+The first time you open it, Gus hands it over: "Binders are for trading, kid. Albums are for keeping." After that it
+opens straight to your cards.
+
+**Open it** with the **Album** button in the campaign header, or press **B** on the campaign screen. The button shows
+how many cards are new since your last visit, for example "Album (12)". The Card Shop opens it too: **Open in Album**
+on a set's detail, or a click on the set's count (like "41/144") on its row. Both land on that set's checklist. Close it
+with **Esc**.
+
+It has three tabs: **Cards**, **Sets** and **Appraisal**. Switch with the tab buttons or **Tab**.
+
+### Cards
+
+One **pocket** per card you own. The pocket shows your best copy, and a line on its lip such as "x4 - 3 versions".
+
+- **Pages.** Two facing pages of 9 pockets (3 by 3). Turn with **Q** / **E**, or the arrows at a page's edge. A turn takes a fifth of a second, and you can keep pressing keys during it. With reduced motion on, it's
+  instant. The **grid** shows 25 pockets (5 by 5) instead.
+- **Every copy.** Switch it on to get one pocket per copy instead of per card.
+- **Sort.** Set number (the default), Name, Rarity, Condition, Value, Newest, or **Theme**. Theme groups the pages under
+  archetype headings (Dark Magician, Blue-Eyes...), with a card under each archetype it belongs to, and cards with no
+  archetype at the end. A sort can run either way.
+- **Filters.** Rarity, card type, set and **archetype** (type two letters, like the deck editor's Archetype box). The
+  state filters are Slabs, Spares, Picked, At desk, Original text, New and Wishlist; when you pick more than one, a
+  copy matches if it fits any of them. Active filters show as chips you can click away.
+- **Search** by name or set code (for example `dragon` or `MRD`). Press **/** or **Ctrl+F** (**Cmd+F** on a Mac).
+- **New** marks copies that arrived since you last closed the Album. The first time you open it, nothing is new.
+
+Select a pocket (Enter or a click) to open the **detail panel** on the right. It shows:
+
+- a big card face, and every **version** and copy you own: rarity, printing, text, condition, slab, value,
+  whether it's at the desk or picked for a deck;
+- **Find in packs**: the packs that hold the card, your odds, and a way to buy one. It works as the deck editor's does.
+  A pack that arrives later shows as "Also in a pack that arrives later." without a name;
+- **Wishlist**: adds or removes the card from your wishlist;
+- **Related cards**: cards in the same archetype, and cards that name it or that it names, whether you own them or not.
+  A card you own opens in the Album. A card you don't offers Find in packs.
+
+### Sets
+
+Two shelves, switched with **T** or the **Themes** switch.
+
+**Sets** are the Card Shop's sets, one album spine each, with "41 of 144": the same count the shop shows. An **Every
+rarity** count sits beside it. It counts each card at each rarity the set printed, and only copies printed *in that
+set* count. A copy with no recorded printing (an old save's) counts for the main number, not for Every rarity.
+
+Open a spine to see the **checklist** in set-number order:
+- A pocket you own shows your best copy.
+- A **ghost pocket** is a card you're missing. It shows its number, name, rarity and where to get it, never its text.
+- Filter the list to **Missing only** or **Owned only**.
+- Finish a set and Gus's red **COMPLETE** stamp lands on it, once, with a burst. The shop's set reward is unchanged.
+
+**Sealed sets.** A set the shop hasn't reached yet (by year, or by your level) is a sealed spine: it shows only a name
+and "Sealed" or "Arrives at level N". Gus says "No peeking." The checklist stays shut until you own a card from it.
+
+**Themes** work the same way, by archetype: "Dark Magician: 12 of 31". A theme card you're missing shows its name and
+where to get it when a pack with it is on sale now. If none is on sale, its pocket is sealed ("Not in the shop yet"), with
+no name. Sealed pockets come last in the list. Themes you can't see yet are counted ("12 more arrive with later sets").
+
+### Appraisal
+
+Odile Varga ranks your **36 most valuable copies** on two spreads, slabs in their cases. She adds a line about your
+collection. Beside the ranks:
+
+- copies, distinct cards, versions, sets complete;
+- worth (Odile's estimate) and what it would **sell for**;
+- your rarest pull, your newest arrival, the rarities you own;
+- the sets **closest to complete**.
+
+Worth is her estimate at today's prices. A buyer pays the "sells for" price.
+
+### Keys and controller
+
+See [Playing: The Album](PLAYING.md#the-album).
+
 ---
 
 # Part 3: The people
@@ -463,7 +542,8 @@ You can also hang a gold emblem instead.
 
 ## New Game+
 
-Click **New game** on the campaign screen. You get two choices; each is explained when you point at it, and needs a
+Open the main menu and click **New game**, on the right of the **Campaign** item (it shows when you have a campaign
+save, and not during a duel). With the keys, press Right on **Campaign**. You get two choices; each is explained when you point at it, and needs a
 second click to confirm.
 
 - **New Game+:** the circuits start over. You keep your cards, decks, DP, level and tokens. Each new cycle is counted

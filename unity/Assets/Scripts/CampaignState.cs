@@ -931,6 +931,29 @@ namespace YgoCampaign.Game
             return TagContext.Build(Profile, Circuits, decks, name => _library.Contains(name) ? _library.Load(name) : null, DeckTitle, _cards, Scouting);
         }
 
+        /// <summary>
+        /// The Album's index (JAK-39, docs/dev/ALBUM-SPEC-2026-11-29.md): the collection with every copy's value and flags worked
+        /// out once, the shop's sets as checklists (open by the shop's own shelves and year), the themes from the editor's
+        /// archetype names, the picks of your saved decks and what they need (one load of each deck). Also, per picked copy,
+        /// the decks that pick it (the pocket panel's "Picked in"), and the shop's shelves it was built with. Null index before a campaign starts or without card-set data.
+        /// </summary>
+        public (AlbumIndex? index, Dictionary<int, List<string>> pickedIn, ShopShelves? shelves) BuildAlbum(Archetypes? archetypes, CardSearch? search)
+        {
+            var pickedIn = new Dictionary<int, List<string>>();
+            if (Profile == null || _printings == null || Shop == null) return (null, pickedIn, null);
+            var decks = SavedDecks();
+            foreach (var deck in decks)
+                foreach (var id in CopyPins.Read(deck).Values.Distinct())
+                {
+                    if (!pickedIn.TryGetValue(id, out var names)) pickedIn[id] = names = new List<string>();
+                    names.Add(DeckTitle(deck.Name));
+                }
+            // One shelves per build: the index's open sets and the Album's where-to-get and Find in packs read the same one.
+            var shelves = Shelves();
+            var index = AlbumIndex.Build(Profile, _cards, _printings, Shop, shelves, ShopYear, CopyPins.PinnedIds(decks), NeededByDecksNow(decks), archetypes, search);
+            return (index, pickedIn, shelves);
+        }
+
         /// <summary>A shop set's progress as set completion counts it (owned, total); (0, 0) for house packs and imports.</summary>
         public (int owned, int total) SetProgress(PackSet set) => Profile == null ? (0, 0) : Unlocks.Progress(Profile, set.Info.Code);
     }

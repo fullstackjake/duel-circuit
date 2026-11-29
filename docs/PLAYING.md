@@ -22,7 +22,7 @@ This guide covers duels, the deck editor, controls and settings. For the campaig
 
 | Menu item | What it does |
 |---|---|
-| **Campaign** | Your story mode. It shows where you are, for example "Continue: Rookie Cup (1/3 won)". |
+| **Campaign** | Your story mode. It shows where you are, for example "Continue: Rookie Cup (1/3 won)". With a save, **New game** sits on its right. |
 | **Free Duel** | Any deck against any duelist you've unlocked, or watch two CPU duelists duel. |
 | **Tag Duel** | Two against two, with any decks. |
 | **Deck Editor** | Build decks with every card. |
@@ -495,6 +495,7 @@ An empty **Favorites** says how to fill it: "Cards you mark ☆ Favorite show he
 | Close a window, go back | **Esc** (in the deck editor it closes one thing at a time, then goes Back) |
 | Save, undo, redo, search in the deck editor | **Ctrl+S**, **Ctrl+Z**, **Ctrl+Y**, **Ctrl+F** or **/** (**Cmd** on a Mac) |
 | Save as, rename, ban lists, find in packs, your copies in the deck editor | **Ctrl+Shift+S**, **F2**, **L**, **P**, **C** |
+| Open the Album (campaign screen) | **B** (see [The Album](#the-album)) |
 | Sell spares (Grading Desk Sell tab, Moth's van) | **S** |
 | All copies / Spares only (Sell tab) | **F** |
 | Move through menus and the shop | Arrow keys, then **Enter** (or **Space**) |
@@ -511,12 +512,12 @@ of button hints along the bottom. Move the mouse and the cursor hides again.
 | D-pad | Jump to the nearest button or card in that direction |
 | **A** | Click. Hold **A** and move to drag a card. |
 | **B** | Back: say no, cancel or close |
-| **X** | Right-click |
-| **Y** | The screen's extra action. In a duel: on your turn the **Change phase** panel, on your opponent's turn **Skip to my turn**. In the deck editor: favorite a card. |
-| **LB** / **RB** | Previous / next page |
-| **LT** (hold) | Be asked "Chain?" at the next chance |
-| **RT** (hold) | Look at the whole field |
-| **View** (the small button with two squares) | In a duel: explain the next blue term in the card text. In the deck editor: open **More** filters. |
+| **X** | Right-click. In the Album: Every copy, or wishlist in the detail panel. |
+| **Y** | The screen's extra action. In a duel: on your turn the **Change phase** panel, on your opponent's turn **Skip to my turn**. In the deck editor: favorite a card. In the Album: sort and filters. |
+| **LB** / **RB** | Previous / next page. In the Album: turn the pages. |
+| **LT** (hold) | Be asked "Chain?" at the next chance. In the Album: previous tab. |
+| **RT** (hold) | Look at the whole field. In the Album: next tab. |
+| **View** (the small button with two squares) | In a duel: explain the next blue term in the card text. In the deck editor: open **More** filters. In the Album: pages or grid. |
 | **Start** | Pause a duel you're watching |
 
 On a PlayStation controller: **A** is Cross, **B** is Circle, **X** is Square, **Y** is Triangle, **LB**/**RB** are
@@ -524,6 +525,44 @@ L1/R1, **LT**/**RT** are L2/R2, **View** is Share or Create, and **Start** is Op
 
 **To change a button:** open **Settings**, scroll to **CONTROLLER**, click an action, then press the button you want.
 **Reset buttons** puts them all back.
+
+### The Album
+
+Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Letter keys work while no text box has the
+keyboard.
+
+| Key | What it does |
+|---|---|
+| Arrows | Move between pockets. At a page's edge they move to the other page, then the next spread. |
+| **Q** / **E**, **Page Up** / **Page Down** | Turn the pages |
+| **Home** / **End** | First / last pocket |
+| **Enter** | Look closer: move into the detail panel. In the panel, press the focused button. |
+| **Tab** / **Shift+Tab** | Next / previous tab (Cards, Sets, Appraisal) |
+| **/** or **Ctrl+F** (**Cmd+F** on a Mac) | Search |
+| **S** / **Shift+S** | Next / previous sort (Cards) |
+| **R** | Reverse the sort order (Cards) |
+| **F** | Filters (Cards) |
+| **T** | Theme: the archetype filter (Cards); sets or themes shelf (Sets). In the filters it jumps to the Archetype box. |
+| **C** | Every copy on or off (Cards) |
+| **G** | Pages or grid |
+| **X** | Missing / owned / all in an open set's checklist |
+| **W** | Add or remove the selected card on your wishlist |
+| **P** | Find in packs for the selected card |
+| **L** | Related cards for the selected card |
+| **Esc** | Close the top thing, one at a time: Find in packs, a menu, the filters, a text box, the Related view, the panel, an open set, then the Album |
+
+On a controller:
+
+| Button | What it does |
+|---|---|
+| D-pad | Move between pockets |
+| **A** | Look closer, or press the focused button |
+| **B** | Back, as **Esc** |
+| **LB** / **RB** | Turn the pages (on the Sets shelf, the shelf's pages) |
+| **LT** / **RT** | Previous / next tab |
+| **X** | Every copy (Cards), wishlist (detail panel), missing / owned (open set), sets or themes (shelf) |
+| **Y** | The View panel: sort and filters together |
+| **View** | Pages or grid |
 
 ## Settings
 

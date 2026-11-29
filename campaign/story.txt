@@ -11,6 +11,7 @@
 #                        | bond:<character>:3 (a trade is offered) | bond:<character>:5 (they give you their signature, {card})
 #                        | setcomplete (the first set you complete: {set} is its name, {card} the card it pays)
 #                        | setcomplete:<set code> (that set completed)
+#                        | album (the first time the Album opens, from the campaign bar or the shop: Gus hands it over)
 #                        | the Back Alley's (docs/dev/ALLEY-SPEC-2026-11-01.md section 12): alley | alleyvisit | open:<table> | alleyclear:<table>
 #                        | headliner:<id> | headlinerbeat:<id> | combobreaker:<id> | encore | fence | antewin | antelose | rail
 #                        | buyback | railgone | turncap | firstturn | unlisted | brawl | midnight | bracketwin:Alley Brawl
@@ -279,6 +280,12 @@ when: setcomplete
 old-gus: Every card in {set}? Every last common? Most folks sell the commons. You kept them all.
 old-gus: That earns the best copy in my case: {card}, the rarest printing. Don't sleeve it with the commons.
 old-gus: And a set like that gets a frame. I'll hang it where you can see it.
+
+scene: album-gift
+when: album
+old-gus: Binders are for trading, kid. Albums are for keeping.
+old-gus: Here. It was mine before the shop. Best copy up front, the rest behind it.
+old-gus: Empty pockets live on the Sets side. Each one says where to look. Don't let 'em nag you.
 
 scene: beginner-clear
 when: clear:Beginner Circuit

@@ -142,7 +142,8 @@ namespace YgoCampaign.Game
             _view.SettingsClicked += () => { _settingsFromDuel = true; _pausedBeforeSettings = _paused; _paused = true; UpdateControls(); _settings.Open(); };
             _view.IsPaused = () => _paused;
             // Screens over the board (a story, the menu, Settings): the board's keys (Space, P, B, E) are theirs then.
-            _view.KeysElsewhere = () => _storyScreen.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _editor.IsOpen || _shop.IsOpen;
+            _view.KeysElsewhere = () => _storyScreen.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _editor.IsOpen || _shop.IsOpen
+                                       || (_album != null && _album.IsOpen);
             _view.CanConcede = () => _runner != null && !_runner.IsFinished && _human != null && _watching == null && _lessonJudge == null;
             _view.Concede = ConcedeDuel;
             _view.CanSkipTurn = CanSkipTurn;
@@ -209,7 +210,8 @@ namespace YgoCampaign.Game
                 : new[] { lists, historic, Path.Combine(modsRoot, "lflists") });
             _editor = gameObject.AddComponent<DeckEditor>();
             _editor.Init(_cardPack, _scripts, _library, banlists, _roster);
-            _editor.SetAnalysisData(Archetypes.Load(Path.Combine(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")), "archetype_setcode_constants.lua")));
+            var archetypes = Archetypes.Load(Path.Combine(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")), "archetype_setcode_constants.lua"));
+            _editor.SetAnalysisData(archetypes);
             _editor.WishlistChanged += (deck, wants) =>
             {
                 if (_campaign?.Profile is not Profile profile || _editor.OwnedCards == null) return;
@@ -308,6 +310,22 @@ namespace YgoCampaign.Game
                 else _campaignScreen.Open();
             };
             _recipeBook.WatchLesson += PrepareLesson;
+            // The Album (JAK-39): from the campaign header (button or B) and the shop's set detail and row counts; back to where
+            // it opened. Its index is built once per open (CampaignState.BuildAlbum, the editor's archetypes and Related search).
+            _album = gameObject.AddComponent<AlbumScreen>();
+            _album.Init(_campaign, _cardPack);
+            _album.Archetypes = archetypes;
+            _album.BuildIndex = () => _campaign.BuildAlbum(archetypes, _editor.DebugCardSearch);
+            _album.BuyPack = (set, done) => _shop.BuyAndOpenOver(set, done);
+            _campaignScreen.AlbumNew = () => _album.NewCards();
+            _campaignScreen.AlbumClicked += () => { MainStreetTheme(); _albumFromShop = false; _campaignScreen.Close(); OpenAlbum(null); };
+            _shop.AlbumClicked += set => { _albumFromShop = true; OpenAlbum(set); };
+            _album.Closed += () =>
+            {
+                if (_albumFromShop && _shop.IsOpen) _shop.RefreshHeader();
+                else if (!_shop.IsOpen) _campaignScreen.Open();
+                _albumFromShop = false;
+            };
             // Build and "Customize as loaner" open the editor; from the shop's book the shop steps aside (its canvas is
             // over the editor's) and comes back when the editor closes.
             _recipeBook.EditDeck += deck =>
@@ -473,6 +491,7 @@ namespace YgoCampaign.Game
             _menu.MidDuel = () => CampaignDuelLive ? "Your duel is waiting." : null;
             _menu.CanConcede = () => _view.CanConcede?.Invoke() == true;
             _menu.QuitLoses = () => _campaign.Profile?.LiveDuel != null;
+            _menu.HasCampaign = () => _campaign.Profile != null;
             _view.ResponsesClicked += CycleResponses;
             _view.HoldingAsk = HoldingAsk;
             _menu.FindInfo = code => _cardPack.Get(code);
@@ -540,6 +559,8 @@ namespace YgoCampaign.Game
                     case MainMenu.Choice.BackToDuel: ResumeFromMenu(); break;
                     case MainMenu.Choice.Concede: ResumeFromMenu(); ConcedeDuel(); break;
                     case MainMenu.Choice.Campaign: _menu.Close(); _campaignScreen.Open(); break;
+                    // New game, in the Campaign item (owner decision 16): the campaign screen's own confirm, unchanged.
+                    case MainMenu.Choice.NewGame: _menu.Close(); _campaignScreen.Open(); _campaignScreen.OpenNewGame(); break;
                     case MainMenu.Choice.FreeDuel:
                         _menu.Close();
                         _paused = true;
@@ -563,18 +584,19 @@ namespace YgoCampaign.Game
             // Game controllers drive a virtual mouse; these are the buttons that aren't clicks.
             _controller = gameObject.AddComponent<ControllerSupport>();
             _controller.Back += ControllerBack;
-            _controller.Page += delta => { if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
+            _controller.Page += delta => { if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
             // Y: the deck editor's favorite; in a duel, the phase bar on your turn, Skip to my turn on theirs.
             _controller.North += () =>
             {
-                if (_editor.IsOpen) _editor.ControllerFavorite();
+                if (_album.IsOpen) _album.ControllerView();
+                else if (_editor.IsOpen) _editor.ControllerFavorite();
                 else if (_bracketScreen.IsOpen) _bracketScreen.ControllerSkip();
                 else if (_human != null && CanSkipTurn()) _view.RequestSkip();
                 else if (_human != null) _view.OpenPhasePicker();
             };
             _controller.Pause += () => { if (!_editor.IsOpen) { _paused = !_paused; UpdateControls(); } };
             // View: in the deck editor its More filters panel; in a duel the next explained term.
-            _controller.Terms += () => { if (_editor.IsOpen) _editor.ControllerMore(); else _view.NextTerm(); };
+            _controller.Terms += () => { if (_album.IsOpen) _album.ControllerLayout(); else if (_editor.IsOpen) _editor.ControllerMore(); else _view.NextTerm(); };
 #endif
             _view.AppendLog($"Loaded {_cardPack.Count} cards, {_roster.Count} characters, {_allDecks.Count} decks. ocgcore {Duel.CoreVersion}.");
             var art = CardView.Art!;
@@ -724,6 +746,8 @@ namespace YgoCampaign.Game
             // `-copiescheck <folder>` (absolute; with -mods <empty folder>): keep every version, pick which copy plays, Sell spares
             // (JAK-38, DuelController.CopiesCheck).
             if (Arg("-copiescheck") is string copiesCheck) StartCoroutine(CopiesCheck(copiesCheck));
+            // `-albumcheck <folder>` (absolute; with -mods <empty folder>): the Album (JAK-39, DuelController.AlbumCheck).
+            if (Arg("-albumcheck") is string albumCheck) StartCoroutine(AlbumCheck(albumCheck));
 #endif
             // `-aboutcheck <folder> [-aboutlicenses <folder>]` (absolute): the About screen from the menu (DuelController.AboutCheck).
             var aboutCheck = Arg("-aboutcheck");
@@ -741,7 +765,7 @@ namespace YgoCampaign.Game
             if (Arg("-typecheck") is string typeCheck) StartCoroutine(TypeCheck(typeCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // A check that throws stops its coroutine; without this the app would sit there forever. Fail and quit instead.
             if (PromptTiming)
@@ -838,6 +862,22 @@ namespace YgoCampaign.Game
         }
         private TraderScreen _trader = null!;
         private RecipeBookScreen _recipeBook = null!;
+        private AlbumScreen _album = null!;
+        /// <summary>The Album was opened from the shop (it goes back there).</summary>
+        private bool _albumFromShop;
+
+        /// <summary>Opens the Album; the first time, Gus's scene plays first (story trigger "album").</summary>
+        private void OpenAlbum(PackSet? set)
+        {
+            var profile = _campaign.Profile;
+            if (profile == null) return;
+            if (!profile.AlbumOpened)
+            {
+                PlayStory(new[] { "album" }, "", () => { _album.DebugFirstOpenTip(); _album.Open(set); });
+                return;
+            }
+            _album.Open(set);
+        }
         private StructureScreen _structures = null!;
 
         /// <summary>Before a campaign duel: who you face, their deck, and their opening line.</summary>
@@ -2400,7 +2440,7 @@ namespace YgoCampaign.Game
         {
             bool others = _editor.IsOpen || _browser.IsOpen || _campaignScreen.IsOpen || _shop.IsOpen || _about.IsOpen
                          || _import.IsOpen || _trader.IsOpen || _recipeBook.IsOpen || _structures.IsOpen || _scenes.IsOpen || _tagSetup.IsOpen || _storyScreen.IsOpen || (_title.IsOpen && !_title.InAttract)
-                         || _van.IsOpen;
+                         || _van.IsOpen || _album.IsOpen;
             bool menus = others || _menu.IsOpen || _settings.IsOpen;
             // A duel paused under the menu or Settings, to go back to (the gear's Settings, or a campaign duel waiting behind
             // the menu): its theme carries on at half volume, from where it was.
@@ -2457,7 +2497,7 @@ namespace YgoCampaign.Game
             WatchChainLesson();
             UpdateMusic();
             if (_runner == null || _duel == null || _runner.IsFinished || _editor.IsOpen || _browser.IsOpen
-                || _campaignScreen.IsOpen || _shop.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _tagSetup.IsOpen || _van.IsOpen
+                || _campaignScreen.IsOpen || _shop.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _tagSetup.IsOpen || _van.IsOpen || _album.IsOpen
                 || _storyScreen.IsOpen // a story scene holds the duel until it's read
                 || (_title.IsOpen && !_title.InAttract)) return;
             if (SkipStep()) return; // skipping the opponent's turn: it runs the duel itself
@@ -6245,7 +6285,8 @@ namespace YgoCampaign.Game
         /// </summary>
         private void ControllerBack()
         {
-            if (_about.IsOpen) _about.Back();
+            if (_album.IsOpen && !_storyScreen.IsOpen) _album.ControllerBack();
+            else if (_about.IsOpen) _about.Back();
             else if (_import.IsOpen) _import.Back();
             else if (_editor.IsOpen) _editor.ControllerBack();
             else if (_bracketScreen.IsOpen || _bracketScreen.EntryOpen) _bracketScreen.ControllerBack();

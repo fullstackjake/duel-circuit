@@ -1,0 +1,745 @@
+using System.Diagnostics;
+using System.Reflection;
+using Ygo.Engine;
+using Ygo.Engine.AI;
+using Ygo.Engine.Campaign;
+using Ygo.Engine.Data;
+using Ygo.Engine.DeckBuilding;
+
+namespace Ygo.Harness;
+
+/// <summary>
+/// `--album-test [save file]`: the Album's engine (JAK-39, docs/dev/ALBUM-SPEC-2026-11-29.md Part E, <see cref="AlbumIndex"/>).
+/// Parity with the shop's set count for every shop set (<see cref="CardUnlocks.Progress"/>, <see cref="CardUnlocks.CheckSets"/>),
+/// Every rarity (only copies printed in that set), sealed sets by year and by level, theme checklists and their sealed
+/// pockets, ghosts carry no text, every sort order and filter, Every-copy counts, Themes, Related, the `album` save line,
+/// and Build's time on a 20,000-copy collection. A save file given after the flag is read (never written) and checked for
+/// parity too.
+/// </summary>
+public static class AlbumTest
+{
+    /// <summary>Build's budget at 20,000 copies (docs/dev/BINDER-DESIGN-2026-11-29.md section 7: 300 ms [placeholder]).</summary>
+    public const int BudgetMs = 300;
+
+    public static int Run(ICardDataProvider cards, string root, string? savePath)
+    {
+        int failures = 0;
+        void Check(string what, bool ok)
+        {
+            Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
+            if (!ok) failures++;
+        }
+
+        var printings = PrintingIndex.Load(Path.Combine(root, "unity", "Assets", "StreamingAssets", "printings.bin"));
+        var catalog = new PackCatalog(printings, cards);
+        var roster = Personality.LoadFolder(Path.Combine(root, "personalities")).ToList();
+        var circuits = Circuits.Load(Path.Combine(root, "campaign", "circuits.txt"), roster);
+        var featured = FeaturedShelves.Load(Path.Combine(root, "campaign", FeaturedShelves.FileName));
+        var archetypes = Archetypes.Load(Path.Combine(root, "vendor", "CardScripts", "archetype_setcode_constants.lua"));
+        var texts = VersionSetup.Load(cards, root);
+        var unlocks = new CardUnlocks(cards, printings, circuits, roster, new HashSet<uint>(), _ => null, catalog);
+        Rarity Commonest(uint c) => printings.Commonest(c, cards.Get(c)?.Alias ?? 0);
+        Console.WriteLine($"Album: {catalog.Sets.Count} shop sets, {archetypes.Count} archetype names, {texts.Rows.Count()} text rows.");
+
+        Profile Fresh(uint salt)
+        {
+            var p = new Profile { Dp = 5000 };
+            p.Collection.Salt = salt;
+            p.Collection.CommonestOf = Commonest;
+            p.Collection.Texts = texts;
+            p.Collection.Printings = printings;
+            return p;
+        }
+        // A copy made by hand: its rarity, true grade, slab, printing (set code, "" for none) and source.
+        CardCopy Put(Profile p, uint code, Rarity rarity, int grade = 8, int slab = 0, string set = "", string printed = "", CopySource source = CopySource.Shop, int paid = 40)
+        {
+            var c = p.Collection.NewCopy(code, rarity, source);
+            c.Grade = grade;
+            c.Slab = slab;
+            c.Paid = paid;
+            if (set.Length > 0) p.Collection.Stamp(c, set, printed.Length > 0 ? printed : "2002-01");
+            p.Collection.Insert(c);
+            return c;
+        }
+        var empty = new HashSet<int>();
+        int None(uint _) => 0;
+        AlbumIndex Index(Profile p, int year = 9999, ShopShelves? shelves = null, ISet<int>? pins = null, Func<uint, int>? needed = null) =>
+            AlbumIndex.Build(p, cards, printings, catalog, shelves, year, pins ?? empty, needed ?? None, archetypes);
+        uint Code(string name) => cards.All.First(c => c.Name == name && c.Alias == 0).Code;
+        string Name(uint code) => cards.Get(code)?.Name ?? code.ToString();
+        // A card's first printing date by set name, worked out apart from the album (PrintingIndex.DateOf, the earliest).
+        string FirstByName(uint code) => printings.Of(code, cards.Get(code)?.Alias ?? 0).Select(printings.DateOf).Where(d => d.Length > 0).DefaultIfEmpty("").Min(StringComparer.Ordinal)!;
+
+        var coldTimer = Stopwatch.StartNew();
+        Index(Fresh(1));
+        Console.WriteLine($"First Build in this process (an empty collection; it includes the one-time set numbering table): {coldTimer.ElapsedMilliseconds} ms.");
+
+        // ---- 1. Parity with the shop's count, every shop set ------------------------------------------------------------
+        Console.WriteLine("\nParity with CardUnlocks.Progress (the shop row's 41/144), every shop set:");
+        var parity = Fresh(0xA1B0);
+        {
+            var given = new HashSet<uint>();
+            for (int i = 0; i < catalog.Sets.Count; i++)
+            {
+                var set = catalog.Sets[i];
+                foreach (var pair in set.Pool)
+                    foreach (var code in pair.Value)
+                        if ((i % 9 == 0 || Hash.Mix(code, (uint)i) % 3 == 0) && given.Add(code))
+                            Put(parity, code, pair.Key, set: printings.Of(code).Where(p => PrintingIndex.SetPrefix(p.SetCode) == set.Info.Code).Select(p => p.SetCode).FirstOrDefault() ?? "");
+            }
+        }
+        int ParityFailures(Profile p, AlbumIndex index, string label)
+        {
+            int bad = 0, full = 0;
+            var codes = catalog.Sets.Select(s => s.Info.Code).Distinct().ToList();
+            foreach (var list in index.Sets)
+            {
+                var (owned, total) = unlocks.Progress(p, list.Set.Info.Code);
+                bool ok = list.Owned == owned && list.Total == total && list.Slots.Count == total && list.Slots.Count(s => s.Owned) == owned
+                          && list.Slots.Where(s => s.Owned).All(s => p.Collection.Owns(s.Code)) && list.Complete == (total > 0 && owned == total);
+                if (list.Complete) full++;
+                if (!ok)
+                {
+                    if (bad < 5) Console.WriteLine($"    {label} {list.Set.Info.Code}: album {list.Owned}/{list.Total} ({list.Slots.Count} pockets), shop {owned}/{total}");
+                    bad++;
+                }
+            }
+            Check($"{label}: {index.Sets.Count} checklists, one per shop set ({codes.Count}); each one's owned pockets == Progress and pockets == its total ({bad} differ; {full} full)",
+                bad == 0 && index.Sets.Count == codes.Count && index.Sets.Select(s => s.Set.Info.Code).Distinct().Count() == codes.Count);
+            return bad;
+        }
+        var parityIndex = Index(parity);
+        ParityFailures(parity, parityIndex, "a collection over every set");
+        var paidBefore = parity.Collection.Total;
+        var completed = unlocks.CheckSets(parity);
+        var afterSets = Index(parity);
+        var fullSets = afterSets.Sets.Where(s => unlocks.Progress(parity, s.Set.Info.Code) is var pr && pr.total > 0 && pr.owned == pr.total).ToList();
+        Check($"after CheckSets ({completed.Count} sets paid), every set whose Progress is full is Complete and in SetsDone ({fullSets.Count}), and no other set is Complete",
+            completed.Count > 0 && fullSets.All(s => s.Complete && parity.SetsDone.ContainsKey(s.Set.Info.Code))
+            && afterSets.Sets.Where(s => s.Complete).All(s => fullSets.Contains(s)) && afterSets.Stats.SetsComplete == fullSets.Count);
+        ParityFailures(parity, afterSets, "after CheckSets' framed copies");
+
+        // ---- 2. Every rarity: only copies printed in that set ------------------------------------------------------------
+        Console.WriteLine("\nEvery rarity counts only copies printed in that set (owner decision 5):");
+        {
+            // A card in two shop sets' pools at the same rarity, each with a real printing.
+            (uint code, Rarity rarity, PackSet a, PackSet b, string setA, string setB)? pick = null;
+            foreach (var a in catalog.Sets)
+            {
+                foreach (var pair in a.Pool)
+                {
+                    foreach (var code in pair.Value)
+                    {
+                        var b = catalog.Sets.FirstOrDefault(s => s != a && s.Info.Code != a.Info.Code && s.Pool.TryGetValue(pair.Key, out var l) && l.Contains(code));
+                        if (b == null) continue;
+                        var pa = printings.Of(code).Where(p => PrintingIndex.SetPrefix(p.SetCode) == a.Info.Code && p.Rarity == pair.Key).Select(p => p.SetCode).FirstOrDefault();
+                        var pb = printings.Of(code).Where(p => PrintingIndex.SetPrefix(p.SetCode) == b.Info.Code && p.Rarity == pair.Key).Select(p => p.SetCode).FirstOrDefault();
+                        if (pa == null || pb == null || !pa.Contains("-EN")) continue;
+                        pick = (code, pair.Key, a, b, pa, pb);
+                        break;
+                    }
+                    if (pick != null) break;
+                }
+                if (pick != null) break;
+            }
+            Check($"found a card in two shop sets at one rarity ({(pick is { } k ? $"{Name(k.code)} {k.rarity} in {k.setA} and {k.setB}" : "none")})", pick != null);
+            if (pick is { } x)
+            {
+                SetChecklist Of(AlbumIndex i, PackSet s) => i.Sets.First(l => l.Set.Info.Code == s.Info.Code);
+                ChecklistSlot SlotOf(SetChecklist l) => l.Slots.First(s => s.Code == x.code);
+                var own = Fresh(1); Put(own, x.code, x.rarity, set: x.setA);
+                var other = Fresh(2); Put(other, x.code, x.rarity, set: x.setB);
+                var none = Fresh(3); Put(none, x.code, x.rarity);
+                var wrongRarity = Fresh(4); Put(wrongRarity, x.code, x.rarity == Rarity.Common ? Rarity.UltraRare : Rarity.Common, set: x.setA);
+                var region = Fresh(5); Put(region, x.code, x.rarity, set: x.setA.Replace("-EN", "-"));
+                var iOwn = Index(own); var iOther = Index(other); var iNone = Index(none); var iWrong = Index(wrongRarity); var iRegion = Index(region);
+                Check($"a copy printed in {x.a.Info.Code} ({x.setA}) counts for {x.a.Info.Code}'s Every rarity ({Of(iOwn, x.a).EveryRarityOwned} of {Of(iOwn, x.a).EveryRarityTotal}) "
+                      + $"and not {x.b.Info.Code}'s ({Of(iOwn, x.b).EveryRarityOwned})",
+                    Of(iOwn, x.a).EveryRarityOwned == 1 && SlotOf(Of(iOwn, x.a)).OwnedRarities.SequenceEqual(new[] { x.rarity }) && Of(iOwn, x.b).EveryRarityOwned == 0);
+                Check($"another set's printing ({x.setB}) counts for {x.b.Info.Code} only ({Of(iOther, x.b).EveryRarityOwned}), not {x.a.Info.Code} ({Of(iOther, x.a).EveryRarityOwned}); "
+                      + "the main number counts both",
+                    Of(iOther, x.a).EveryRarityOwned == 0 && Of(iOther, x.b).EveryRarityOwned == 1 && Of(iOther, x.a).Owned == 1 && Of(iOther, x.b).Owned == 1);
+                Check($"a copy with no recorded printing (Set \"\") counts for no set's Every rarity ({iNone.Sets.Sum(s => s.EveryRarityOwned)}) but for the main number ({Of(iNone, x.a).Owned})",
+                    iNone.Sets.Sum(s => s.EveryRarityOwned) == 0 && Of(iNone, x.a).Owned == 1 && SlotOf(Of(iNone, x.a)).Owned);
+                Check($"a {x.a.Info.Code} copy at another rarity doesn't fill the {x.rarity} pair ({SlotOf(Of(iWrong, x.a)).OwnedRarities.Count} pairs)",
+                    !SlotOf(Of(iWrong, x.a)).OwnedRarities.Contains(x.rarity));
+                Check($"the region is normalized: a copy stamped {x.setA.Replace("-EN", "-")} counts like {x.setA} ({Of(iRegion, x.a).EveryRarityOwned})",
+                    Of(iRegion, x.a).EveryRarityOwned == 1);
+                Check($"{x.a.Info.Code}'s Every rarity total is its pool's (card, rarity) pairs ({Of(iOwn, x.a).EveryRarityTotal})",
+                    Of(iOwn, x.a).EveryRarityTotal == x.a.Pool.Sum(p => p.Value.Distinct().Count()));
+            }
+        }
+
+        // ---- 3. Sealed sets: by year and by level ------------------------------------------------------------------------
+        Console.WriteLine("\nSealed sets, by the shop year and by level (featured rows that open at a level):");
+        {
+            int Year(PackSet s) => int.TryParse(s.Year, out var y) ? y : 0;
+            const int shopYear = 2003;
+            var later = catalog.Sets.Where(s => Year(s) > shopYear).OrderBy(s => s.Info.Date, StringComparer.Ordinal).ToList();
+            var levelSet = later.First();
+            var yearSet = later.First(s => Year(s) >= 2008);
+            var openSet = catalog.Sets.First(s => Year(s) > 0 && Year(s) <= shopYear);
+            var shelves = new ShopShelves
+            {
+                OnSale = catalog.Sets.Where(s => Year(s) > 0 && Year(s) <= shopYear).ToList(),
+                Featured = new List<ShelfRow> { new ShelfRow { Section = ShelfSection.Featured, Set = levelSet, Locked = true, OpensAtLevel = 14 } },
+            };
+            var p = Fresh(7);
+            var yearCard = yearSet.Pool.First().Value.First();
+            Put(p, yearCard, yearSet.Pool.First().Key); // owned from a sealed set (a trade): its pocket shows
+            var index = Index(p, shopYear, shelves);
+            var lv = index.Sets.First(s => s.Set == levelSet);
+            var yr = index.Sets.First(s => s.Set == yearSet);
+            var op = index.Sets.First(s => s.Set == openSet);
+            Check($"{levelSet.Info.Code} ({levelSet.Year}, a locked featured row) is sealed: \"{lv.SealedNote}\"", lv.Sealed && lv.SealedNote == "ARRIVES AT LEVEL 14");
+            Check($"{yearSet.Info.Code} ({yearSet.Year}) is sealed by the year: \"{yr.SealedNote}\"", yr.Sealed && yr.SealedNote == $"SEALED · {yearSet.Year}");
+            Check($"{openSet.Info.Code} ({openSet.Year}) is open", !op.Sealed && op.SealedNote == "");
+            var noShelves = Index(p, shopYear);
+            Check($"without shelves the shop year alone seals: {yearSet.Info.Code} \"{noShelves.Sets.First(s => s.Set == yearSet).SealedNote}\", {levelSet.Info.Code} \"{noShelves.Sets.First(s => s.Set == levelSet).SealedNote}\" "
+                  + $"({noShelves.Stats.SetsOpen} open: every set up to {shopYear})",
+                noShelves.Sets.First(s => s.Set == yearSet).SealedNote == $"SEALED · {yearSet.Year}" && noShelves.Sets.First(s => s.Set == levelSet).SealedNote == $"SEALED · {levelSet.Year}"
+                && noShelves.Stats.SetsOpen == catalog.Sets.Count(s => Year(s) > 0 && Year(s) <= shopYear) && !noShelves.Sets.First(s => s.Set == openSet).Sealed);
+            var ghosts = index.Sets.Where(s => s.Sealed).SelectMany(s => s.Slots).Where(s => !s.Owned).ToList();
+            Check($"a sealed set's missing pockets show only a number ({ghosts.Count} pockets: no code, no rarities); an open set's ghosts name their card",
+                ghosts.Count > 0 && ghosts.All(s => s.Sealed && s.Code == 0 && s.Rarities.Count == 0 && s.Number.Length > 0)
+                && op.Slots.Where(s => !s.Owned).All(s => !s.Sealed && s.Code != 0 && s.Rarities.Count > 0));
+            var mine = yr.Slots.Where(s => s.Owned).ToList();
+            Check($"a sealed set opens with your own card in place ({string.Join(", ", mine.Select(s => Name(s.Code)))}) and still counts like the shop ({yr.Owned} of {yr.Total})",
+                mine.Count == 1 && mine[0].Code == yearCard && !mine[0].Sealed && yr.Owned == unlocks.Progress(p, yearSet.Info.Code).owned);
+            int firstSealed = index.Sets.ToList().FindIndex(s => s.Sealed);
+            Check($"open sets come first ({index.Stats.SetsOpen}), then sealed ones ({index.Sets.Count - index.Stats.SetsOpen})",
+                firstSealed == index.Stats.SetsOpen && index.Sets.Skip(firstSealed).All(s => s.Sealed) && index.Stats.SetsOpen == shelves.OnSale.Count);
+
+            // The real shelves of a fresh campaign (the Beginner Circuit's soon: rows).
+            var fresh = Fresh(8);
+            var real = ShopShelves.Build(fresh, circuits, catalog, featured, Array.Empty<PackSet>(), Array.Empty<PackSet>());
+            int year = circuits.ShopYear(fresh);
+            var realIndex = Index(fresh, year, real);
+            var lockedRows = real.Featured.Where(r => r.Locked).ToList();
+            Check($"a fresh campaign (shop year {year}): the open sets are exactly the shop's real sets on sale ({realIndex.Stats.SetsOpen}); "
+                  + $"its locked featured rows are sealed by level ({string.Join(", ", lockedRows.Select(r => $"{r.Set!.Info.Code} \"{realIndex.Sets.First(s => s.Set == r.Set).SealedNote}\""))})",
+                lockedRows.Count > 0
+                && realIndex.Sets.Where(s => !s.Sealed).Select(s => s.Set).ToHashSet().SetEquals(real.OnSale.Where(s => catalog.Sets.Contains(s)))
+                && lockedRows.All(r => realIndex.Sets.First(s => s.Set == r.Set).SealedNote == $"ARRIVES AT LEVEL {r.OpensAtLevel}"));
+        }
+
+        // ---- 4. Theme checklists -----------------------------------------------------------------------------------------
+        Console.WriteLine("\nTheme checklists (owner decision 17):");
+        var darkMagician = Code("Dark Magician");
+        var dmg = Code("Dark Magician Girl");
+        var dma = Code("Dark Magic Attack");
+        ushort dmArch = archetypes.All.First(a => a.name == "Dark Magician").code;
+        {
+            const int year = 2002;
+            var p = Fresh(9);
+            Put(p, darkMagician, Rarity.UltraRare, set: "LOB-EN005");
+            var later = cards.All.Where(c => c.Alias == 0 && Archetypes.IsIn(c, dmArch) && printings.FirstYear(c.Code) > year).Select(c => c.Code).OrderBy(c => c).ToList();
+            var tradedLater = later.First();
+            Put(p, tradedLater, Commonest(tradedLater)); // a card from after the shop year, owned (a gift or a trade)
+            var index = Index(p, year);
+            var theme = index.ThemeChecklists.FirstOrDefault(t => t.Archetype == dmArch);
+            Check($"a Dark Magician theme checklist exists ({theme?.Set.Info.Name}: {theme?.Owned} of {theme?.Total})", theme != null && theme.Set.Info.Name == "Dark Magician");
+            if (theme != null)
+            {
+                var sealedSlots = theme.Slots.Where(s => s.Sealed).ToList();
+                int expectSealed = cards.All.Count(c => (c.Alias == 0 || cards.Get(c.Alias) == null) && (c.Type & CardType.Token) == 0 && c.Name.Length > 0 && Archetypes.IsIn(c, dmArch)
+                                                         && printings.Of(c.Code, c.Alias).Length > 0 && !p.Collection.Owns(c.Code) && !index.OnSale(c.Code));
+                Check($"at shop year {year}, its missing cards no pack on sale holds are sealed pockets ({sealedSlots.Count}, expected {expectSealed}): no code, no number, no rarities",
+                    sealedSlots.Count == expectSealed && sealedSlots.Count > 0 && sealedSlots.All(s => s.Code == 0 && s.Number == "" && s.Rarities.Count == 0 && !s.Owned));
+                Check($"the owned later card ({Name(tradedLater)}) shows, and so does every in-era ghost with its name and number",
+                    theme.Slots.Any(s => s.Code == tradedLater && s.Owned && !s.Sealed)
+                    && theme.Slots.Where(s => !s.Sealed && !s.Owned).All(s => s.Code != 0 && s.Number.Length > 0 && index.OnSale(s.Code)));
+                Check($"owned pockets == owned cards of the theme ({theme.Owned}); sealed pockets come last",
+                    theme.Owned == theme.Slots.Count(s => s.Owned) && theme.Owned == 2 && theme.Slots.SkipWhile(s => !s.Sealed).All(s => s.Sealed));
+                var all = Index(p);
+                var at9999 = all.ThemeChecklists.First(t => t.Archetype == dmArch);
+                var inNoPack = theme.Slots.Count - at9999.Slots.Count(s => !s.Sealed);
+                var noBooster = cards.All.Where(c => c.Alias == 0 && Archetypes.IsIn(c, dmArch) && printings.Of(c.Code).Length > 0 && !p.Collection.Owns(c.Code)
+                                                     && !catalog.Sets.Any(set => set.Pool.Values.Any(v => v.Contains(c.Code)))).Select(c => c.Name).ToList();
+                Check($"with every year open only the cards no booster holds stay sealed ({at9999.Slots.Count(s => s.Sealed)}: {string.Join(", ", noBooster)}) and the total is the same ({at9999.Total})",
+                    at9999.Slots.Count(s => s.Sealed) == noBooster.Count && at9999.Total == theme.Total);
+            }
+            ushort blackwing = archetypes.All.First(a => a.name == "Blackwing").code;
+            Check("a theme whose every card is still to come is hidden, name and all (Blackwing at 2002), and listed when its year opens",
+                index.ThemeChecklists.All(t => t.Archetype != blackwing) && Index(p).ThemeChecklists.Any(t => t.Archetype == blackwing));
+        }
+
+        // ---- 4b. One numbering region per set -----------------------------------------------------------------------------
+        Console.WriteLine("\nSet numbers: one numbering region per set (LOB-E### numbers its cards differently):");
+        {
+            var idx = Index(Fresh(15));
+            var lobList = idx.Sets.First(s => s.Set.Info.Code == "LOB");
+            var skull = Code("Skull Servant");
+            Check($"LOB: Dark Magician is {idx.NumberIn("LOB", darkMagician)}, Skull Servant {idx.NumberIn("LOB", skull)} (European LOB-E003 / LOB-E002 not mixed in); its checklist agrees",
+                idx.NumberIn("LOB", darkMagician) == "005" && idx.NumberIn("LOB", skull) == "004"
+                && lobList.Slots.First(s => s.Code == darkMagician).Number == "005" && lobList.Slots.First(s => s.Code == skull).Number == "004");
+            int unique = 0;
+            var notUnique = new List<string>();
+            int unexplained = 0;
+            foreach (var list in idx.Sets)
+            {
+                var dups = list.Slots.Where(s => s.Number.Length > 0).GroupBy(s => s.Number).Where(g => g.Count() > 1).ToList();
+                if (dups.Count == 0) { unique++; continue; }
+                // Why: which region each duplicated card's numbers come from.
+                string Why(uint code) => string.Join("/", printings.Of(code).Where(p => PrintingIndex.SetPrefix(p.SetCode) == list.Set.Info.Code).Select(p => p.SetCode).Distinct());
+                notUnique.Add($"{list.Set.Info.Code}: " + string.Join("; ", dups.Take(3).Select(g => g.Key + " = " + string.Join(" & ", g.Select(x => $"{Name(x.Code)} ({Why(x.Code)})")))));
+                // The data's own fault only: every card sharing the number is printed in the set under that number and no other.
+                foreach (var g in dups)
+                    if (!g.All(x => printings.Of(x.Code).Where(p => PrintingIndex.SetPrefix(p.SetCode) == list.Set.Info.Code).Select(p => PackCatalog.NumberOf(p.SetCode)).Distinct().SequenceEqual(new[] { g.Key })))
+                        unexplained++;
+            }
+            foreach (var n in notUnique) Console.WriteLine($"    not unique: {n}");
+            Check($"numbers are unique within {unique} of {idx.Sets.Count} shop sets; the others ({notUnique.Count}) share a number only where the data prints two cards under that one number and no other (listed above; {unexplained} unexplained)",
+                unexplained == 0 && notUnique.Count <= 2);
+            var blcr = idx.Sets.FirstOrDefault(l => l.Set.Info.Code == "BLCR");
+            Check("a card the data lists under two numbers takes one no other card has (BLCR's Crystal Beasts: 012 and 013 each once)",
+                blcr == null || blcr.Slots.Where(sl => sl.Number.Length > 0).GroupBy(sl => sl.Number).All(g => g.Count() == 1));
+            Check("every shop set's pockets are in number order, and no ghost is unnumbered",
+                idx.Sets.All(l => l.Slots.Zip(l.Slots.Skip(1)).All(z => !(int.TryParse(z.First.Number, out var a) && int.TryParse(z.Second.Number, out var b)) || a <= b))
+                && idx.Sets.All(l => l.Slots.All(sl => sl.Number.Length > 0)));
+        }
+
+        // ---- 4c. On sale: themes and Related tiles ---------------------------------------------------------------------
+        Console.WriteLine("\nOn sale (a card is open only with a pack on sale that holds it):");
+        {
+            int Year(PackSet s) => int.TryParse(s.Year, out var y) ? y : 0;
+            var poolYear = new Dictionary<uint, int>();
+            foreach (var set in catalog.Sets)
+                foreach (var c in set.Pool.Values.SelectMany(v => v))
+                    if (Year(set) > 0) poolYear[c] = poolYear.TryGetValue(c, out var y0) ? Math.Min(y0, Year(set)) : Year(set);
+            // A theme card printed early in a promo or tin, its first booster years later.
+            var candidates = cards.All.Where(c => c.Alias == 0 && c.Setcodes.Any(x => x != 0) && poolYear.ContainsKey(c.Code)
+                    && printings.FirstYear(c.Code) is var fy && fy > 0 && fy < poolYear[c.Code])
+                .OrderBy(c => c.Code).ToList();
+            var probe = Fresh(16);
+            (CardInfo card, SetChecklist theme, int early, int booster)? found = null;
+            foreach (var c in candidates)
+            {
+                int early = printings.FirstYear(c.Code), booster = poolYear[c.Code];
+                var theme = Index(probe, early).ThemeChecklists.FirstOrDefault(t => Archetypes.IsIn(c, t.Archetype));
+                if (theme == null) continue;
+                found = (c, theme, early, booster);
+                break;
+            }
+            Check($"found a theme card first printed before its boosters ({(found is { } f0 ? $"{f0.card.Name}: first printed {f0.early}, first booster {f0.booster}, theme {f0.theme.Set.Info.Name}" : "none")})", found != null);
+            if (found is { } f)
+            {
+                var early = Index(probe, f.early);
+                var theme = early.ThemeChecklists.First(t => t.Archetype == f.theme.Archetype);
+                var later = Index(probe, f.booster);
+                var laterTheme = later.ThemeChecklists.First(t => t.Archetype == f.theme.Archetype);
+                Check($"at {f.early} it is not on sale and its theme pocket is sealed (no code), though printed that year; at {f.booster} it is on sale and a ghost with its name",
+                    !early.OnSale(f.card.Code) && !theme.Slots.Any(s => s.Code == f.card.Code) && theme.Slots.Count(s => s.Sealed) > 0
+                    && later.OnSale(f.card.Code) && laterTheme.Slots.Any(s => s.Code == f.card.Code && !s.Sealed && s.Rarities.Count > 0));
+                Check("a ghost's rarities are the ones it is on sale at",
+                    laterTheme.Slots.Where(s => s.Code != 0 && !s.Owned).All(s => s.Rarities.All(r => catalog.Sets.Any(set => Year(set) > 0 && Year(set) <= f.booster && set.Pool.TryGetValue(r, out var l) && l.Contains(s.Code)))));
+            }
+            // A fresh campaign's real shelves: on sale == in a pool of a set on sale (shop sets open by year and level, house packs, imports).
+            var fresh = Fresh(17);
+            var shelves = ShopShelves.Build(fresh, circuits, catalog, featured, Array.Empty<PackSet>(), Array.Empty<PackSet>());
+            var real = Index(fresh, circuits.ShopYear(fresh), shelves);
+            var inPools = shelves.OnSale.SelectMany(s => s.Pool.Values.SelectMany(v => v)).ToHashSet();
+            var lockedOnly = shelves.Featured.Where(r => r.Locked).SelectMany(r => r.Set!.Pool.Values.SelectMany(v => v)).Where(c => !inPools.Contains(c)).Distinct().ToList();
+            Check($"OnSale is the shelves' pools ({inPools.Count} cards); a card only in a level-locked featured set is not on sale ({lockedOnly.Count} such, e.g. {(lockedOnly.Count > 0 ? Name(lockedOnly[0]) : "-")})",
+                inPools.All(real.OnSale) && lockedOnly.Count > 0 && lockedOnly.All(c => !real.OnSale(c)) && !real.OnSale(1));
+
+            // The hidden themes, counted independently with the editor's archetype chips.
+            var editor = new CardSearch(cards);
+            editor.SetArchetypes(archetypes);
+            var membersOf = new Dictionary<ushort, List<uint>>();
+            foreach (var c in cards.All)
+            {
+                if (c.Code == 0 || (c.Alias != 0 && cards.Get(c.Alias) != null) || (c.Type & CardType.Token) != 0 || c.Name.Length == 0) continue;
+                if (printings.Of(c.Code, c.Alias).Length == 0 && !fresh.Collection.Owns(c.Code)) continue;
+                foreach (var (a, _) in editor.ArchetypesOf(c))
+                {
+                    if (!membersOf.TryGetValue(a, out var l)) membersOf[a] = l = new List<uint>();
+                    l.Add(c.Code);
+                }
+            }
+            var eligible = membersOf.Where(m => m.Value.Count >= 2).ToList();
+            int hidden = eligible.Count(m => m.Value.All(c => !fresh.Collection.Owns(c) && !real.OnSale(c)));
+            Check($"HiddenThemeCount counts the themes left out ({real.HiddenThemeCount}; counted apart {hidden}) and listed + hidden = every theme ({real.ThemeChecklists.Count} + {real.HiddenThemeCount} = {eligible.Count})",
+                real.HiddenThemeCount == hidden && real.ThemeChecklists.Count + real.HiddenThemeCount == eligible.Count && hidden > 0);
+        }
+
+        // ---- 4d. First printing: dated and named by its set name -----------------------------------------------------------
+        Console.WriteLine("\nFirst printing (by the printing's set name, never a prefix's promo or sneak peek name):");
+        {
+            var idx = Index(Fresh(18));
+            var dm = idx.FirstPrinting(darkMagician);
+            Check($"Dark Magician: {dm?.setName} ({dm?.year})", dm is { } d0 && d0.setName == "Legend of Blue Eyes White Dragon" && d0.year == "2002");
+            // A card first printed in Starter Deck: Yugi (the SDY prefix's table entry is a 2001 promo card's).
+            var sdyCard = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code).Any(p => p.SetCode.StartsWith("SDY-"))
+                && printings.Of(c.Code).OrderBy(p => printings.DateOf(p), StringComparer.Ordinal).First().SetCode.StartsWith("SDY-")).Select(c => c.Code).OrderBy(c => c).First();
+            var sdy = idx.FirstPrinting(sdyCard);
+            var sdyTable = printings.Sets["SDY"];
+            Check($"an SDY card ({Name(sdyCard)}): {sdy?.setName} ({sdy?.year}); the old rule (the prefix's table) would say \"{sdyTable.Name}\" ({sdyTable.Date.Substring(0, 4)})",
+                sdy is { } d1 && d1.setName == "Starter Deck: Yugi" && d1.year == "2002" && sdyTable.Name != "Starter Deck: Yugi" && !sdyTable.Date.StartsWith("2002"));
+            var storCard = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code).Length > 0 && printings.Of(c.Code).All(p => p.SetCode.StartsWith("STOR-EN0"))).Select(c => c.Code).OrderBy(c => c).First();
+            var stor = idx.FirstPrinting(storCard);
+            Check($"a STOR card ({Name(storCard)}): {stor?.setName} ({stor?.year}), not the prefix's \"{printings.Sets["STOR"].Name}\"",
+                stor is { } d2 && !d2.setName.Contains("Sneak Peek") && d2.setName == printings.Of(storCard)[0].SetName);
+            var allFirst = idx.Sets.SelectMany(l => l.Slots).Where(sl => sl.Code != 0).Select(sl => sl.Code).Distinct().ToList();
+            Check($"every shop card's first printing names one of its own printings and is its earliest by set name ({allFirst.Count} cards)",
+                allFirst.All(c => idx.FirstPrinting(c) is { } f && printings.Of(c).Any(p => p.SetName == f.setName) && f.year == FirstByName(c).Substring(0, 4))
+                && idx.FirstPrinting(1) == null);
+            var dmTheme = idx.ThemeChecklists.First(t => t.Archetype == dmArch);
+            var themeDates = dmTheme.Slots.Where(sl => sl.Code != 0).Select(sl => FirstByName(sl.Code)).ToList();
+            Check($"a theme checklist's pockets are in first-printing order by set name ({string.Join(", ", dmTheme.Slots.Where(sl => sl.Code != 0).Take(3).Select(sl => $"{Name(sl.Code)} {idx.FirstPrinting(sl.Code)?.year}"))}...)",
+                themeDates.Zip(themeDates.Skip(1)).All(z => string.CompareOrdinal(z.First, z.Second) <= 0) && dmTheme.Slots.First(sl => sl.Code != 0).Code == darkMagician);
+        }
+
+        // ---- 5. Ghosts carry no text -------------------------------------------------------------------------------------
+        Console.WriteLine("\nGhost pockets carry no card text (by construction):");
+        {
+            var fields = typeof(ChecklistSlot).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            var props = typeof(ChecklistSlot).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            var strings = fields.Where(f => f.FieldType == typeof(string)).Select(f => f.Name).ToList();
+            Check($"ChecklistSlot's only text is its number (fields: {string.Join(", ", fields.Select(f => f.Name))}); no properties, no card data",
+                strings.SequenceEqual(new[] { "Number" }) && props.Length == 0 && fields.All(f => f.FieldType != typeof(CardInfo)));
+            var ghosts = parityIndex.Sets.SelectMany(s => s.Slots).Where(s => !s.Owned).ToList();
+            Check($"every ghost's number is a card number, never text ({ghosts.Count} ghosts, longest \"{ghosts.Select(g => g.Number).OrderByDescending(n => n.Length).FirstOrDefault()}\")",
+                ghosts.Count > 0 && ghosts.All(g => g.Number.Length <= 6 && !g.Number.Contains(' ')));
+        }
+
+        // ---- 6. Sort orders ----------------------------------------------------------------------------------------------
+        Console.WriteLine("\nSort orders:");
+        var sorts = Fresh(0x50F7);
+        // Condition: a Gem Mint slab, a 9 slab, Raw 9 and Raw 10 (both read Mint: they tie), a Raw 8.
+        var lob = printings.Of(darkMagician).First(p => p.SetCode.StartsWith("LOB")).SetCode; // LOB-EN005 or LOB-005
+        var numbering = Index(Fresh(99));
+        var conditionCards = catalog.Sets.Where(s => s.Info.Code == "LOB").SelectMany(s => s.Pool[Rarity.Common]).Distinct().OrderBy(c => int.Parse(numbering.NumberIn("LOB", c))).Take(5).ToList();
+        // In set-number order: raw9 (earliest), raw10, raw8, slab9, gem10.
+        var raw9 = Put(sorts, conditionCards[0], Rarity.Common, grade: 9);
+        var raw10 = Put(sorts, conditionCards[1], Rarity.Common, grade: 10);
+        var raw8 = Put(sorts, conditionCards[2], Rarity.Common, grade: 8);
+        var slab9 = Put(sorts, conditionCards[3], Rarity.Common, grade: 9, slab: 9);
+        var gem = Put(sorts, conditionCards[4], Rarity.Common, grade: 10, slab: 10);
+        var dmCopy = Put(sorts, darkMagician, Rarity.UltraRare, grade: 7, set: lob);
+        var dmCopy2 = Put(sorts, darkMagician, Rarity.SecretRare, grade: 6, set: "", source: CopySource.Pack);
+        Put(sorts, dmg, Rarity.SecretRare, grade: 9);
+        Put(sorts, dma, Rarity.Common, grade: 5);
+        var sangan = Code("Sangan");
+        var sanganOld = Put(sorts, sangan, Rarity.Common, grade: 8, set: "MRD-069", printed: "2002-06");
+        Put(sorts, Code("Pot of Greed"), Rarity.Rare, grade: 8);
+        Put(sorts, Code("Mirror Force"), Rarity.UltraRare, grade: 9, slab: 8);
+        var si = Index(sorts);
+        List<AlbumEntry> P(AlbumQuery q) => si.Pockets(q).ToList();
+        string Names(IEnumerable<AlbumEntry> es) => string.Join(", ", es.Select(e => Name(e.Code)));
+        {
+            var cond = P(new AlbumQuery { Sort = AlbumSort.Condition }).Where(e => conditionCards.Contains(e.Code)).Select(e => e.Face).ToList();
+            Check($"Condition: by Shown, slabs first at equal; Raw 9 and Raw 10 tie (set number decides: {Name(raw9.Code)} before {Name(raw10.Code)}): {string.Join(", ", cond.Select(c => $"{Name(c.Code)} {(c.IsSlab ? "slab " + c.Slab : "raw " + c.Grade)}"))}",
+                cond.SequenceEqual(new[] { gem, slab9, raw9, raw10, raw8 }));
+            var condRev = P(new AlbumQuery { Sort = AlbumSort.Condition, Descending = true }).Where(e => conditionCards.Contains(e.Code)).Select(e => e.Face).ToList();
+            Check("Condition reversed: worst first, the Raw 9 / 10 tie keeps its set-number order", condRev.SequenceEqual(new[] { raw8, raw9, raw10, slab9, gem }));
+            var dmPocket = P(new AlbumQuery { Sort = AlbumSort.Condition }).First(e => e.Code == darkMagician);
+            var dmValue = P(new AlbumQuery { Sort = AlbumSort.Value }).First(e => e.Code == darkMagician);
+            Check($"a pocket's face is its top copy for the sort: Condition shows the grade-7 copy ({dmPocket.Face.Grade}), Value the most valuable ({dmValue.Face.Rarity}, {dmValue.Value} DP)",
+                dmPocket.Face == dmCopy && dmValue.Face == sorts.Collection.CopiesOf(darkMagician)[0] && dmValue.Value == sorts.Collection.Value(dmValue.Face)
+                && dmPocket.Copies == 2 && dmPocket.Versions == 2);
+
+            var value = P(new AlbumQuery { Sort = AlbumSort.Value, EveryCopy = true });
+            var valueCards = P(new AlbumQuery { Sort = AlbumSort.Value });
+            Check($"Value: highest first, by copy ({string.Join(", ", value.Take(4).Select(e => e.Value))}...) and by card",
+                value.Zip(value.Skip(1)).All(z => z.First.Value >= z.Second.Value) && valueCards.Zip(valueCards.Skip(1)).All(z => z.First.Value >= z.Second.Value)
+                && value.All(e => e.Value == sorts.Collection.Value(e.Face)) && value[0].Value > value[^1].Value);
+            var valueRev = P(new AlbumQuery { Sort = AlbumSort.Value, EveryCopy = true, Descending = true });
+            Check("Value reversed: lowest first", valueRev.Zip(valueRev.Skip(1)).All(z => z.First.Value <= z.Second.Value));
+
+            var byName = P(new AlbumQuery { Sort = AlbumSort.Name });
+            Check($"Name: A to Z ({Names(byName.Take(3))}...)", byName.Zip(byName.Skip(1)).All(z => string.Compare(Name(z.First.Code), Name(z.Second.Code), StringComparison.OrdinalIgnoreCase) <= 0));
+            var byNameRev = P(new AlbumQuery { Sort = AlbumSort.Name, Descending = true });
+            Check("Name reversed: Z to A", byNameRev.Select(e => e.Code).SequenceEqual(byName.Select(e => e.Code).Reverse()));
+
+            var rarity = P(new AlbumQuery { Sort = AlbumSort.Rarity, EveryCopy = true });
+            Check($"Rarity: by price, rarest first ({string.Join(", ", rarity.Take(3).Select(e => e.Face.Rarity))}...)",
+                rarity.Zip(rarity.Skip(1)).All(z => Pricing.Unit(z.First.Face.Rarity) >= Pricing.Unit(z.Second.Face.Rarity)) && rarity[0].Face.Rarity == Rarity.SecretRare);
+
+            var newest = P(new AlbumQuery { Sort = AlbumSort.Newest, EveryCopy = true });
+            Check($"Newest: by copy id, newest first ({string.Join(", ", newest.Take(4).Select(e => e.Face.Id))}...)",
+                newest.Zip(newest.Skip(1)).All(z => z.First.Face.Id > z.Second.Face.Id) && newest.Count == sorts.Collection.Total);
+            var newestCards = P(new AlbumQuery { Sort = AlbumSort.Newest });
+            Check("Newest by card: the card's newest copy is its face and its key",
+                newestCards.All(e => e.Face.Id == sorts.Collection.CopiesOf(e.Code).Max(c => c.Id)) && newestCards.Zip(newestCards.Skip(1)).All(z => z.First.Face.Id > z.Second.Face.Id));
+
+            var bySet = P(new AlbumQuery { Sort = AlbumSort.SetNumber, EveryCopy = true });
+            var lobCopies = bySet.Where(e => e.SetNumber.StartsWith("LOB-")).Select(e => e.SetNumber).ToList();
+            var dm2 = bySet.First(e => e.Face == dmCopy2).SetNumber;
+            Check($"Set number: oldest set first, region stripped (\"{dmCopy.Set}\" shows as {bySet.First(e => e.Face == dmCopy).SetNumber}; "
+                  + $"MRD's Sangan as {bySet.First(e => e.Face == sanganOld).SetNumber}; a copy with no printing as its card's first printing by set name, {dm2})",
+                bySet.First(e => e.Face == dmCopy).SetNumber == "LOB-005" && bySet.First(e => e.Face == sanganOld).SetNumber == "MRD-069" && dm2 == "LOB-005"
+                && bySet.FindIndex(e => e.Face == dmCopy) < bySet.FindIndex(e => e.Face == sanganOld));
+            var bySetCards = P(new AlbumQuery { Sort = AlbumSort.SetNumber });
+            bool numbersInOrder = bySetCards.Zip(bySetCards.Skip(1)).All(z => PrintingIndex.SetPrefix(z.First.SetNumber) != PrintingIndex.SetPrefix(z.Second.SetNumber)
+                || int.Parse(PackCatalog.NumberOf(z.First.SetNumber)) <= int.Parse(PackCatalog.NumberOf(z.Second.SetNumber)));
+            var cardDates = bySetCards.Select(e => FirstByName(e.Code)).ToList();
+            Check($"Set number by card: each card at its first printing by set name ({string.Join(", ", bySetCards.Take(4).Select(e => e.SetNumber))}...), oldest first, numbers in order within a set",
+                bySetCards.All(e => si.FirstPrinting(e.Code) is { } fp && fp.year == FirstByName(e.Code).Substring(0, 4))
+                && cardDates.Zip(cardDates.Skip(1)).All(z => string.CompareOrdinal(z.First, z.Second) <= 0) && numbersInOrder);
+            // A stamp from another region reads the set's one numbering: European LOB-E003 is Dark Magician's LOB-005, LOB-E002 Skull Servant's LOB-004.
+            var regions = Fresh(11);
+            var skullServant = Code("Skull Servant");
+            var eDm = Put(regions, darkMagician, Rarity.UltraRare, set: "LOB-E003");
+            var eSkull = Put(regions, skullServant, Rarity.Common, set: "LOB-E002");
+            var naGaia = Put(regions, Code("Gaia The Fierce Knight"), Rarity.UltraRare, set: "LOB-006");
+            var regionPockets = Index(regions).Pockets(new AlbumQuery { Sort = AlbumSort.SetNumber, EveryCopy = true }).ToList();
+            var regionOrder = regionPockets.Select(e => e.Face).ToList();
+            Check($"copies stamped in another region show and sort by the set's numbering: {string.Join(", ", regionPockets.Select(e => $"{e.Face.Set} -> {e.SetNumber}"))}",
+                regionOrder.SequenceEqual(new[] { eSkull, eDm, naGaia }) && regionPockets.Select(e => e.SetNumber).SequenceEqual(new[] { "LOB-004", "LOB-005", "LOB-006" }));
+
+            // Theme: a two-archetype card under both; no archetype last.
+            var themes = si.Themes(new AlbumQuery { Sort = AlbumSort.Theme });
+            var dmgArchetypes = new CardSearchArchetypes(cards, archetypes).Of(dmg);
+            var withDmg = themes.Where(t => t.pockets.Any(e => e.Code == dmg)).Select(t => t.theme).ToList();
+            Check($"Themes: {Name(dmg)} is under each of its archetypes ({string.Join(", ", withDmg)}; the editor's chips: {string.Join(", ", dmgArchetypes)})",
+                withDmg.Count >= 2 && withDmg.SequenceEqual(dmgArchetypes.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)));
+            Check($"Themes: \"{AlbumIndex.NoArchetype}\" is last and holds the cards with none ({Names(themes[^1].pockets)}); groups A to Z ({string.Join(", ", themes.Select(t => t.theme))})",
+                themes[^1].theme == AlbumIndex.NoArchetype && themes[^1].pockets.Any(e => e.Code == Code("Pot of Greed"))
+                && themes.Take(themes.Count - 1).Zip(themes.Skip(1).Take(themes.Count - 2)).All(z => string.Compare(z.First.theme, z.Second.theme, StringComparison.OrdinalIgnoreCase) <= 0)
+                && themes.Take(themes.Count - 1).All(t => t.theme != AlbumIndex.NoArchetype));
+            var themesDesc = si.Themes(new AlbumQuery { Sort = AlbumSort.Theme, Descending = true });
+            var named = themes.Take(themes.Count - 1).ToList();
+            Check($"Themes reversed: the themes in reverse ({string.Join(", ", themesDesc.Select(t => t.theme))}), \"{AlbumIndex.NoArchetype}\" still last, each theme's cards in the same set-number order",
+                themesDesc.Take(themesDesc.Count - 1).Select(t => t.theme).SequenceEqual(named.Select(t => t.theme).Reverse()) && themesDesc[^1].theme == AlbumIndex.NoArchetype
+                && themesDesc.All(d => d.pockets.Select(e => e.Code).SequenceEqual(themes.First(t => t.theme == d.theme).pockets.Select(e => e.Code)))
+                && themes.Any(t => t.pockets.Count >= 2));
+            var themePockets = P(new AlbumQuery { Sort = AlbumSort.Theme });
+            Check($"Pockets with the Theme sort are the groups in order ({themePockets.Count} pockets for {si.Stats.Cards} cards: a card per archetype)",
+                themePockets.Select(e => e.Code).SequenceEqual(themes.SelectMany(t => t.pockets).Select(e => e.Code)) && themePockets.Count > si.Stats.Cards);
+        }
+
+        // ---- 7. Filters --------------------------------------------------------------------------------------------------
+        Console.WriteLine("\nFilters:");
+        {
+            var f = Fresh(0xF117);
+            var a1 = Put(f, darkMagician, Rarity.UltraRare, grade: 9, slab: 9, set: lob);
+            var a2 = Put(f, darkMagician, Rarity.Common, grade: 7, set: "", paid: 40);
+            var a3 = Put(f, darkMagician, Rarity.Common, grade: 7, set: "", paid: 40);
+            var a4 = Put(f, darkMagician, Rarity.Common, grade: 7, set: "", paid: 40);
+            var a5 = Put(f, darkMagician, Rarity.Common, grade: 5, set: "", paid: 40);
+            var b1 = Put(f, dmg, Rarity.SecretRare, grade: 8);
+            b1.ReadyAt = 99;
+            var c1 = Put(f, sangan, Rarity.Common, grade: 8, set: "MRD-069", printed: "2002-06");
+            var c2 = Put(f, sangan, Rarity.Common, grade: 8, set: "MRD-EN069", printed: "2023-04");
+            var d1 = Put(f, dma, Rarity.Common, grade: 8);
+            var pot = Put(f, Code("Pot of Greed"), Rarity.Rare, grade: 8);
+            var mirror = Put(f, Code("Mirror Force"), Rarity.UltraRare, grade: 8);
+            var fusion = Put(f, Code("Polymerization"), Rarity.Common, grade: 8);
+            var bfusion = Put(f, Code("Blue-Eyes Ultimate Dragon"), Rarity.UltraRare, grade: 8);
+            f.AlbumLastSeen = d1.Id; // pot, mirror, fusion and the Ultimate Dragon arrived since
+            f.Wishlist[dmg] = 3;
+            var pins = new HashSet<int> { a2.Id, c2.Id };
+            var fi = AlbumIndex.Build(f, cards, printings, catalog, null, 9999, pins, None, archetypes);
+            List<AlbumEntry> Q(AlbumQuery q) => fi.Pockets(q).ToList();
+            HashSet<uint> Codes(IEnumerable<AlbumEntry> es) => es.Select(e => e.Code).ToHashSet();
+            var spares = f.Collection.Spares(None, pins).ToHashSet();
+            Check($"Every copy: one pocket per copy ({Q(new AlbumQuery { EveryCopy = true }).Count}) == Collection.Total ({f.Collection.Total}); cards: one per card ({Q(new AlbumQuery()).Count}) == Distinct",
+                Q(new AlbumQuery { EveryCopy = true }).Count == f.Collection.Total && Q(new AlbumQuery()).Count == f.Collection.Distinct);
+            Check("Rarity Secret Rare: only Dark Magician Girl", Codes(Q(new AlbumQuery { Rarities = new HashSet<Rarity> { Rarity.SecretRare } })).SetEquals(new[] { dmg }));
+            var commons = Q(new AlbumQuery { Rarities = new HashSet<Rarity> { Rarity.Common }, EveryCopy = true });
+            Check($"Rarity Common, every copy: {commons.Count} copies, all Common", commons.Count == f.Collection.All.Count(c => c.Rarity == Rarity.Common) && commons.All(e => e.Face.Rarity == Rarity.Common));
+            var slabs = Q(new AlbumQuery { SlabsOnly = true });
+            Check("Slabs: Dark Magician, its face the slab", slabs.Count == 1 && slabs[0].Face == a1 && slabs[0].AnySlab);
+            var desk = Q(new AlbumQuery { AtDeskOnly = true });
+            Check("At desk: Dark Magician Girl (every copy at the desk: AllDesk)", desk.Count == 1 && desk[0].Code == dmg && desk[0].AnyDesk && desk[0].AllDesk);
+            var spareRows = Q(new AlbumQuery { SparesOnly = true, EveryCopy = true });
+            Check($"Spares: exactly Collection.Spares' copies ({spareRows.Count}: {string.Join(", ", spareRows.Select(e => $"{Name(e.Code)} #{e.Face.Id}"))})",
+                spareRows.Count == spares.Count && spareRows.All(e => spares.Contains(e.Face)) && spares.Count > 0);
+            var picked = Q(new AlbumQuery { PickedOnly = true, EveryCopy = true });
+            Check("Picked: the pinned copies only", picked.Select(e => e.Face.Id).ToHashSet().SetEquals(pins) && Q(new AlbumQuery()).First(e => e.Code == darkMagician).AnyPicked);
+            var original = Q(new AlbumQuery { OriginalOnly = true, EveryCopy = true });
+            Check($"Original text: the 2002 Sangan only (text {c1.Text}; the 2023 reprint's {c2.Text})", original.Count == 1 && original[0].Face == c1 && c1.Text != 0 && c2.Text == 0);
+            var fresh = Q(new AlbumQuery { NewOnly = true });
+            Check($"New: copies above the last seen id ({Names(fresh)})", Codes(fresh).SetEquals(new[] { pot.Code, mirror.Code, fusion.Code, bfusion.Code }) && fresh.All(e => e.IsNew)
+                && Q(new AlbumQuery()).Where(e => !Codes(fresh).Contains(e.Code)).All(e => !e.IsNew));
+            Check("Wanted: wishlist cards (Dark Magician Girl)", Codes(Q(new AlbumQuery { WantedOnly = true })).SetEquals(new[] { dmg }) && Q(new AlbumQuery()).First(e => e.Code == dmg).Wanted);
+            Check($"Card type spell ({Names(Q(new AlbumQuery { CardType = "spell" }))}), trap, fusion, effect",
+                Codes(Q(new AlbumQuery { CardType = "spell" })).SetEquals(new[] { pot.Code, fusion.Code, dma })
+                && Codes(Q(new AlbumQuery { CardType = "Trap" })).SetEquals(new[] { mirror.Code })
+                && Codes(Q(new AlbumQuery { CardType = "fusion" })).SetEquals(new[] { bfusion.Code })
+                && Codes(Q(new AlbumQuery { CardType = "effect" })).SetEquals(new[] { dmg, sangan })
+                && Q(new AlbumQuery { CardType = "nonsense" }).Count == 0);
+            var arch = Q(new AlbumQuery { Archetype = dmArch });
+            Check($"Archetype Dark Magician: {Names(arch)} (the editor's membership rule)", Codes(arch).SetEquals(cards.All.Where(c => f.Collection.Owns(c.Code) && Archetypes.IsIn(c, dmArch)).Select(c => c.Code))
+                && Codes(arch).Contains(darkMagician) && Codes(arch).Contains(dmg) && !Codes(arch).Contains(sangan));
+            Check($"Set filter MRD: cards with an MRD printing ({Names(Q(new AlbumQuery { SetPrefix = "MRD" }))})",
+                Q(new AlbumQuery { SetPrefix = "MRD" }).All(e => printings.Of(e.Code).Any(p => p.SetCode.StartsWith("MRD-")) || f.Collection.CopiesOf(e.Code).Any(c => c.Set.StartsWith("MRD-")))
+                && Codes(Q(new AlbumQuery { SetPrefix = "MRD" })).Contains(sangan) && !Codes(Q(new AlbumQuery { SetPrefix = "MRD" })).Contains(darkMagician));
+            Check($"Search: a name part (\"magician\": {Names(Q(new AlbumQuery { Search = "magician" }))}), a set code (\"LOB-005\", \"lob-en005\", \"MRD-EN069\")",
+                Codes(Q(new AlbumQuery { Search = "magician" })).SetEquals(new[] { darkMagician, dmg })
+                && Codes(Q(new AlbumQuery { Search = "LOB-005" })).SetEquals(new[] { darkMagician })
+                && Codes(Q(new AlbumQuery { Search = "lob-en005" })).SetEquals(new[] { darkMagician })
+                && Codes(Q(new AlbumQuery { Search = "MRD-EN069" })).Contains(sangan));
+            Check("filters AND together (Common + every copy + spares)", Q(new AlbumQuery { Rarities = new HashSet<Rarity> { Rarity.Common }, SparesOnly = true, EveryCopy = true })
+                .All(e => e.Face.Rarity == Rarity.Common && spares.Contains(e.Face)));
+
+            // Stats and Top.
+            var st = fi.Stats;
+            Check($"Stats: {st.Copies} copies, {st.Cards} cards, {st.Versions} versions, worth {st.Worth}, sells for {st.SellsFor}; rarest {Name(st.Rarest!.Code)} {st.Rarest.Rarity}, newest #{st.Newest!.Id}",
+                st.Copies == f.Collection.Total && st.Cards == f.Collection.Distinct && st.Versions == f.Collection.Codes.Sum(c => f.Collection.Versions(c).Count)
+                && st.Worth == f.Collection.All.Sum(f.Collection.Value) && st.SellsFor == f.Collection.All.Sum(f.Collection.SellPrice)
+                && st.Newest == f.Collection.All.OrderByDescending(c => c.Id).First() && st.Rarest.Rarity == Rarity.SecretRare);
+            var top = fi.Top(36);
+            Check($"Top: copies by value, highest first ({string.Join(", ", top.Take(3).Select(e => $"{Name(e.Code)} {e.Value}"))}), slabs included, at most n",
+                top.Count == Math.Min(36, f.Collection.Total) && top.Zip(top.Skip(1)).All(z => z.First.Value >= z.Second.Value)
+                && top[0].Value == f.Collection.All.Max(f.Collection.Value) && top.Any(e => e.Face.IsSlab) && fi.Top(2).Count == 2);
+
+            // The Album changes nothing: building and querying leave the save as it was.
+            var tmp = Path.Combine(Path.GetTempPath(), $"ygo-album-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tmp);
+            f.Save(Path.Combine(tmp, "before.txt"));
+            var again = Index(f);
+            again.Pockets(new AlbumQuery { Sort = AlbumSort.Value, EveryCopy = true });
+            _ = again.ThemeChecklists; again.Top(36); again.Related(darkMagician); _ = again.Themes(new AlbumQuery());
+            f.Save(Path.Combine(tmp, "after.txt"));
+            Check("building and reading the album writes nothing: the save is byte-identical (no DP, no ledger, no copies)",
+                File.ReadAllBytes(Path.Combine(tmp, "before.txt")).SequenceEqual(File.ReadAllBytes(Path.Combine(tmp, "after.txt"))));
+            Directory.Delete(tmp, true);
+        }
+
+        // ---- 8. Related --------------------------------------------------------------------------------------------------
+        Console.WriteLine("\nRelated cards (the editor's Related button):");
+        {
+            var related = Index(Fresh(12)).Related(darkMagician);
+            var editor = new CardSearch(cards).Related(cards.Get(darkMagician)!).Select(c => c.Code).ToList();
+            Check($"Dark Magician: {related.Count} cards ({string.Join(", ", related.Take(4).Select(Name))}...), Dark Magician Girl and Dark Magic Attack among them, itself not; the editor's list exactly",
+                related.Contains(dmg) && related.Contains(dma) && !related.Contains(darkMagician) && related.SequenceEqual(editor));
+            Check("an unknown card has none", Index(Fresh(12)).Related(1).Count == 0);
+            var cached = Index(Fresh(12));
+            var first = cached.Related(darkMagician);
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < 1000; i++) cached.Related(darkMagician);
+            sw.Stop();
+            Check($"Related is worked out once per card per index (the same list back; 1,000 more calls {sw.Elapsed.TotalMilliseconds:F1} ms)",
+                ReferenceEquals(first, cached.Related(darkMagician)) && sw.Elapsed.TotalMilliseconds < 50);
+        }
+
+        // ---- 9. The save line --------------------------------------------------------------------------------------------
+        Console.WriteLine("\nThe album save line:");
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), $"ygo-album-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tmp);
+            var path = Path.Combine(tmp, "profile.txt");
+            var p = Fresh(13);
+            Put(p, darkMagician, Rarity.UltraRare);
+            p.AlbumLastSeen = 123;
+            p.AlbumOpened = true;
+            p.Save(path);
+            var lines = File.ReadAllLines(path);
+            var back = Profile.Load(path)!;
+            Check($"\"{lines.FirstOrDefault(l => l.StartsWith("album "))}\" round-trips (last seen {back.AlbumLastSeen}, opened {back.AlbumOpened})",
+                lines.Count(l => l.StartsWith("album ")) == 1 && lines.Contains("album 123 1") && back.AlbumLastSeen == 123 && back.AlbumOpened);
+            File.WriteAllLines(path, lines.Where(l => !l.StartsWith("album ")));
+            var old = Profile.Load(path)!;
+            Check($"an old save without it loads (last seen {old.AlbumLastSeen}, opened {old.AlbumOpened}; {old.Collection.Total} copy, {old.Dp} DP)",
+                old.AlbumLastSeen == 0 && !old.AlbumOpened && old.Collection.Total == 1 && old.Dp == p.Dp);
+            var unopened = Fresh(14);
+            unopened.Save(path);
+            Check("a save that never opened the album has no album line", !File.ReadAllLines(path).Any(l => l.StartsWith("album")));
+            File.WriteAllLines(path, lines.Select(l => l.StartsWith("album ") ? "album 77" : l).Append("album x y"));
+            var partial = Profile.Load(path)!;
+            Check($"a short line reads its last seen id (\"album 77\": {partial.AlbumLastSeen}, opened {partial.AlbumOpened}); a broken one is ignored",
+                partial.AlbumLastSeen == 77 && !partial.AlbumOpened);
+            Directory.Delete(tmp, true);
+        }
+
+        // ---- 10. Build time on 20,000 copies ----------------------------------------------------------------------------
+        Console.WriteLine($"\nBuild time on a 20,000-copy collection (budget {BudgetMs} ms):");
+        {
+            var big = Fresh(0xB16);
+            var rng = new Random(20261129);
+            var pool = catalog.Sets.SelectMany(s => s.Pool.SelectMany(p => p.Value.Select(c => (c, p.Key, s.Info.Code)))).ToList();
+            var copies = new List<CardCopy>();
+            for (int i = 0; i < 20000; i++)
+            {
+                var (code, rarity, set) = pool[rng.Next(pool.Count)];
+                var c = big.Collection.NewCopy(code, rarity, CopySource.Pack);
+                var printing = printings.Of(code).Where(p => PrintingIndex.SetPrefix(p.SetCode) == set && p.Rarity == rarity).Select(p => (Printing?)p).FirstOrDefault();
+                if (printing is Printing pr && rng.Next(10) > 0) big.Collection.Stamp(c, pr.SetCode, printings.DateOf(pr));
+                if (rng.Next(20) == 0) c.Slab = Math.Max(1, c.Grade - rng.Next(2));
+                if (rng.Next(50) == 0) c.ReadyAt = 99;
+                c.Paid = 10 + rng.Next(100);
+                copies.Add(c);
+            }
+            big.Collection.InsertAll(copies);
+            var pins = copies.Where((_, i) => i % 200 == 0).Select(c => c.Id).ToHashSet();
+            int Needed(uint code) => (int)(code % 3);
+            var real = ShopShelves.Build(big, circuits, catalog, featured, Array.Empty<PackSet>(), Array.Empty<PackSet>());
+            var times = new List<double>();
+            double cold = 0;
+            AlbumIndex? built = null;
+            for (int run = 0; run < 6; run++)
+            {
+                var sw = Stopwatch.StartNew();
+                built = AlbumIndex.Build(big, cards, printings, catalog, real, 2010, pins, Needed, archetypes);
+                sw.Stop();
+                if (run > 0) times.Add(sw.Elapsed.TotalMilliseconds); // the first run warms the JIT
+                else cold = sw.Elapsed.TotalMilliseconds;
+            }
+            times.Sort();
+            double median = times[times.Count / 2];
+            var q = Stopwatch.StartNew();
+            var everyCopy = built!.Pockets(new AlbumQuery { Sort = AlbumSort.Value, EveryCopy = true });
+            double pocketsMs = q.Elapsed.TotalMilliseconds;
+            q.Restart();
+            var byCard = built.Pockets(new AlbumQuery { Sort = AlbumSort.SetNumber });
+            double cardMs = q.Elapsed.TotalMilliseconds;
+            q.Restart();
+            var themes = built.ThemeChecklists;
+            double themeMs = q.Elapsed.TotalMilliseconds;
+            q.Restart();
+            var related = built.Related(darkMagician);
+            double relatedMs = q.Elapsed.TotalMilliseconds;
+            Console.WriteLine($"    {big.Collection.Total} copies, {big.Collection.Distinct} cards: Build min {times[0]:F0} ms, median {median:F0} ms, max {times[^1]:F0} ms "
+                              + $"(first, cold JIT: {cold:F0} ms); Pockets every copy by value {pocketsMs:F0} ms ({everyCopy.Count}), by card by set number {cardMs:F0} ms ({byCard.Count}); "
+                              + $"ThemeChecklists on first use {themeMs:F0} ms ({themes.Count} themes); Related on first use {relatedMs:F0} ms");
+            Check($"Build on {big.Collection.Total} copies: median {median:F0} ms, within {BudgetMs} ms", median <= BudgetMs && big.Collection.Total == 20000);
+            Check($"a query on the built index stays quick (every copy by value {pocketsMs:F0} ms, under 100 ms)", pocketsMs < 100 && everyCopy.Count == 20000);
+        }
+
+        // ---- 11. A real save (read only) ---------------------------------------------------------------------------------
+        if (savePath != null)
+        {
+            Console.WriteLine($"\nA real save, read only ({Path.GetFileName(savePath)}):");
+            var real = Profile.Load(savePath);
+            if (real == null) Check($"the save loads ({savePath})", false);
+            else
+            {
+                real.Collection.CommonestOf = Commonest;
+                real.Collection.Texts = texts;
+                int shopYear = circuits.ShopYear(real);
+                var shelves = ShopShelves.Build(real, circuits, catalog, featured, Array.Empty<PackSet>(), Array.Empty<PackSet>());
+                var sw = Stopwatch.StartNew();
+                var index = AlbumIndex.Build(real, cards, printings, catalog, shelves, shopYear, new HashSet<int>(), None, archetypes);
+                sw.Stop();
+                Console.WriteLine($"    {real.Collection.Total} copies, {real.Collection.Distinct} cards, shop year {shopYear}, level {real.Level}: Build {sw.ElapsedMilliseconds} ms; "
+                                  + $"{index.Stats.SetsOpen} sets open, {index.Stats.SetsComplete} complete, worth {index.Stats.Worth}, {index.ThemeChecklists.Count} themes");
+                ParityFailures(real, index, "the real save");
+                Check($"every card is in the album ({index.Pockets(new AlbumQuery()).Count} pockets == {real.Collection.Distinct}; every copy {index.Pockets(new AlbumQuery { EveryCopy = true }).Count} == {real.Collection.Total})",
+                    index.Pockets(new AlbumQuery()).Count == real.Collection.Distinct && index.Pockets(new AlbumQuery { EveryCopy = true }).Count == real.Collection.Total);
+                Check($"the complete sets are the ones in SetsDone that are still full ({index.Sets.Count(s => s.Complete)})",
+                    index.Sets.Where(s => s.Complete).All(s => real.SetsDone.ContainsKey(s.Set.Info.Code)));
+            }
+        }
+
+        Console.WriteLine($"\n{(failures == 0 ? "All album checks passed." : $"{failures} album checks failed.")}");
+        return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>The editor's archetype chips for a card (<see cref="CardSearch.ArchetypesOf"/>), names only: what Themes must match.</summary>
+    private sealed class CardSearchArchetypes
+    {
+        private readonly CardSearch _search;
+        private readonly ICardDataProvider _cards;
+
+        public CardSearchArchetypes(ICardDataProvider cards, Archetypes archetypes)
+        {
+            _cards = cards;
+            _search = new CardSearch(cards);
+            _search.SetArchetypes(archetypes);
+        }
+
+        public List<string> Of(uint code) => _search.ArchetypesOf(_cards.Get(code)!).Select(a => a.name).ToList();
+    }
+}

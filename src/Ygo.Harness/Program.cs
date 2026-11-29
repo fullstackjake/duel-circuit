@@ -11,6 +11,7 @@ using Ygo.Harness;
 //   dotnet run --project src/Ygo.Harness -- [--seed N] [--games N] [--p0 BOT] [--p1 BOT]
 //       [--peak-check <pilot|all>]   (No Limits builds: the use rate of each restored card and pick, gain over base, speed against base; docs/dev/NO-LIMITS-SPEC-2026-11-02.md 5.1)
 //       [--nolimits-test]            (only the No Limits checks of --campaign-test)
+//       [--album-test [save file]]   (the Album's engine, JAK-39: docs/dev/ALBUM-SPEC-2026-11-29.md Part E; a save given is read only)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
 //       [--download-pictures data/ygoprodeck/cardinfo.json mods/cards/images [--limit N]]
@@ -41,6 +42,8 @@ var replayTest = false;
 var campaignTest = false;
 var noLimitsTest = false;
 var copiesTest = false;
+var albumTest = false;
+string? albumSave = null;
 string? libraryMode = null, alleyMode = null, peakCheck = null;
 var splashCount = 6;
 string? copiesReplays = null;
@@ -181,6 +184,10 @@ for (int i = 0; i < args.Length; i++)
             if (i + 1 < args.Length && Directory.Exists(args[i + 1])) copiesReplays = args[++i];
             break;
         case "--campaign-test": campaignTest = true; break;
+        case "--album-test":
+            albumTest = true;
+            if (i + 1 < args.Length && File.Exists(args[i + 1])) albumSave = Path.GetFullPath(args[++i]);
+            break;
         case "--nolimits-test": noLimitsTest = true; break;
         case "--peak-check": peakCheck = args[++i]; break;
         case "--rate-decks": rateDecks = true; break;
@@ -319,6 +326,7 @@ if (args.Contains("--extra-gaps"))
 }
 if (replayTest) return ReplayTest.Run(cards, scripts, root, games, seed);
 if (copiesTest) return CopiesTest.Run(cards, scripts, root, games, seed, copiesReplays);
+if (albumTest) return AlbumTest.Run(cards, root, albumSave);
 if (libraryMode == "check") return LibraryStudy.Check(cards, root);
 if (libraryMode == "locals") return BracketStudy.LocalsCheck(cards, root);
 if (libraryMode == "prize") return BracketStudy.PrizeCheck(cards, root, games > 1 ? games : 1000);

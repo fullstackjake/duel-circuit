@@ -359,7 +359,7 @@ public static class CampaignTest
         var guestIds = GuestList.Load(Path.Combine(root, "campaign", "guests.txt"), roster, library).All.Select(g => g.Character.Id).ToHashSet();
         // The Champion's Ladder's triggers (ladder, ladderseat:, ladderbeat:, ladderrung:, laddertop): Ladder.IsTrigger.
         var ladderData = Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster);
-        bool TriggerOk(string t) => ladderData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" ||
+        bool TriggerOk(string t) => ladderData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
             t == Story.FirstLossEvent || t == Story.FinaleEvent || (t.StartsWith("guest:") && guestIds.Contains(t.Substring(6))) ||
             (t.StartsWith("guestbeat:") && guestIds.Contains(t.Substring(10))) ||
             (t.StartsWith("bracketwin:") && library.Cups.Any(c => t.Substring(11) == c.Name + " Locals")) || t.StartsWith("level:")

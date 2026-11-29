@@ -31,6 +31,13 @@ namespace YgoCampaign.Game
         private Text _lessonsLabel = null!;
         private Text _recipesLabel = null!;
         private GameObject _recipesButton = null!;
+        /// <summary>The Album (JAK-39): its header button and label ("Album (12)": cards new since its last visit).</summary>
+        private Text _albumLabel = null!;
+        private GameObject _albumButton = null!;
+        /// <summary>The Album button or B: open the Album.</summary>
+        public event Action? AlbumClicked;
+        /// <summary>Distinct cards with a copy newer than the Album's last visit (its button's count).</summary>
+        public Func<int>? AlbumNew;
         /// <summary>Edit a campaign deck (null: a new one) in collection mode.</summary>
         public event Action<string?>? EditDeck;
         /// <summary>Edit deck under a partner's deck: your edit of it (saved first), and the circuit whose list it answers to.</summary>
@@ -74,8 +81,8 @@ namespace YgoCampaign.Game
             // Moth sells what's past its time on the rail (any duel counts): the notice shows below (AlleyOnOpen).
             if (profile != null) _state.TickAlleyRail();
             _starters.gameObject.SetActive(profile == null);
-            _newGameButton.SetActive(profile != null);
             _recipesButton.SetActive(profile != null);
+            _albumButton.SetActive(profile != null);
             _lockerButton.SetActive(profile != null);
             // Gus's board is up once he's introduced it (the Beginner Circuit's clear and its scene, or New Game+).
             _bountiesButton.SetActive(profile != null && _state.Unlocks.Bounties.All.Count > 0 && _state.Unlocks.BountiesOpen(profile));
@@ -85,6 +92,8 @@ namespace YgoCampaign.Game
                 _lockerLabel.text = posters > 0 ? $"Locker <color={T.GoodHex}>({posters})</color>" : "Locker";
                 int fresh = RecipeBook.New(_state.Circuits, profile);
                 _recipesLabel.text = fresh > 0 ? $"Recipe Book <color={T.GoodHex}>({fresh})</color>" : "Recipe Book";
+                int albumNew = AlbumNew?.Invoke() ?? 0;
+                _albumLabel.text = albumNew > 0 ? $"Album <color={T.GoodHex}>({albumNew})</color>" : "Album";
                 // Lessons not passed yet, counted like the Recipe Book's new recipes (the persona walkthrough: players missed them).
                 int lessonsLeft = ChainLessons.All.Count(l => !profile.Seen.Contains(l.SeenKey));
                 _lessonsLabel.text = lessonsLeft > 0 ? $"Lessons <color={T.GoodHex}>({lessonsLeft})</color>" : "Lessons";
@@ -261,16 +270,19 @@ namespace YgoCampaign.Game
             _recipesLabel = recipes.GetComponentInChildren<Text>();
             _recipesLabel.supportRichText = true;
             _recipesButton = recipes.gameObject;
+            // The Album, between the Recipe Book and the Locker (owner decision 16: New game moved into the Menu to make room).
+            var album = Ui.BoxButton(_root, 1150, 22, 120, 46, "Album", () => { if (_state.Profile != null) AlbumClicked?.Invoke(); }, TextRole.Label);
+            album.name = "AlbumButton";
+            _albumLabel = album.GetComponentInChildren<Text>();
+            _albumLabel.supportRichText = true;
+            _albumButton = album.gameObject;
             var locker = Ui.BoxButton(_root, 1150, 22, 120, 46, "Locker", ShowLocker, TextRole.Label);
             _lockerLabel = locker.GetComponentInChildren<Text>();
             _lockerLabel.supportRichText = true;
             _lockerButton = locker.gameObject;
             var shop = Ui.BoxButton(_root, 1290, 22, 150, 46, "Card Shop", () => { if (_state.Profile != null) ShopClicked?.Invoke(); }, TextRole.Label);
-            // New game resets the campaign: after the navigation, and tinted so it doesn't read as one more screen.
-            var newGame = Ui.BoxButton(_root, 1506, 22, 146, 46, "New game", ShowNewGame, TextRole.Label);
-            newGame.GetComponentInChildren<Text>().color = T.Bad;
-            _newGameButton = newGame.gameObject;
-            _nav = new[] { guests, lessons, bounties, recipes, locker, shop, newGame }.Select(b => (RectTransform)b.transform).ToArray();
+            // New game lives in the Menu's Campaign item now (owner decision 16): OpenNewGame shows its confirm here.
+            _nav = new[] { guests, lessons, bounties, recipes, album, locker, shop }.Select(b => (RectTransform)b.transform).ToArray();
             Ui.BoxButton(_root, 1720, 22, 160, 46, "Menu", () => { Close(); MenuClicked?.Invoke(); }, TextRole.Label);
             _status = Ui.Text(Ui.Box(_root, 40, 1018, 1840, 50), "", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             _status.supportRichText = true;
@@ -368,7 +380,6 @@ namespace YgoCampaign.Game
 
         // ---- New game: start over, or New Game+ ------------------------------------------------------------
 
-        private GameObject _newGameButton = null!;
         private RectTransform? _newGame;
         private RectTransform? _locker;
         // The Locker's tab (posters, or the Library's era mats) and its note line (what a click just did).
@@ -384,6 +395,36 @@ namespace YgoCampaign.Game
         private const string NewGamePlusHelp =
             "<b>New Game+.</b> The circuits start over from the first one (and the shop's era with them), but you keep everything "
             + "you've earned: every card, your decks, DP, level and Card Tokens. Each cycle is counted (NG+1, NG+2...).";
+
+        /// <summary>The Menu's New game: this screen's New game confirm (New Game+ or Start over), unchanged.</summary>
+        public void OpenNewGame() => ShowNewGame();
+
+        /// <summary>For checks: the New game confirm is up.</summary>
+        public bool DebugNewGameOpen => _newGame != null;
+
+        /// <summary>For checks: closes the New game confirm (as Cancel).</summary>
+        public void DebugCancelNewGame() { if (_newGame != null) Destroy(_newGame.gameObject); _newGame = null; }
+
+        /// <summary>For checks: the Album button's label and whether it shows.</summary>
+        public (bool shown, string label) DebugAlbumButton => (_albumButton.activeInHierarchy, _albumLabel.text);
+
+        /// <summary>For checks: the header buttons' labels, left to right as packed.</summary>
+        public List<string> DebugNavLabels => _nav.Where(n => n.gameObject.activeSelf).OrderBy(n => n.anchoredPosition.x).Select(n => n.GetComponentInChildren<Text>().text).ToList();
+
+        // B opens the Album from the campaign screen (no other letter key is used here), when nothing covers its button.
+        private void Update()
+        {
+            if (!IsOpen || _state.Profile == null || _newGame != null || _locker != null || _albumButton == null || !_albumButton.activeInHierarchy) return;
+            if (ArrowNav.TypingSomewhere() || !ArrowNav.InFront(_root, (RectTransform)_albumButton.transform)) return;
+#if ENABLE_INPUT_SYSTEM
+            bool b = false;
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+                if (device is UnityEngine.InputSystem.Keyboard k && k.enabled && k.bKey.wasPressedThisFrame) b = true;
+#else
+            bool b = Input.GetKeyDown(KeyCode.B);
+#endif
+            if (b) AlbumClicked?.Invoke();
+        }
 
         private void ShowNewGame()
         {

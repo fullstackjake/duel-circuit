@@ -1130,6 +1130,14 @@ namespace Ygo.Engine.Campaign
         public string WishlistFor = "";
 
         /// <summary>
+        /// The Album (JAK-39, docs/dev/ALBUM-SPEC-2026-11-29.md): the highest copy id seen when it last closed (copies above it
+        /// are "new": <see cref="AlbumIndex"/>) and whether it has been opened (Gus's first-open scene). Saved as one optional
+        /// "album &lt;last seen&gt; &lt;opened 0/1&gt;" line; an older save has none (0, false), an older build ignores it.
+        /// </summary>
+        public int AlbumLastSeen;
+        public bool AlbumOpened;
+
+        /// <summary>
         /// The card shop's memory (SHOP-REWORK-SPEC section 7): visits from the campaign (<see cref="Arrivals.Visit"/>), the
         /// newest shop year seen (0: never visited; it only grows, so New Game+ brings nothing back as new), the years whose
         /// sets arrived on which visit (dropped once they're no longer new), and each voice hook's count of lines played once
@@ -1299,6 +1307,7 @@ namespace Ygo.Engine.Campaign
             if (TagCupLayout != null) sb.AppendLine($"tagcups {string.Join("|", TagCupLayout)}");
             if (WishlistFor.Length > 0) sb.AppendLine($"wishfor {WishlistFor}");
             foreach (var w in Wishlist.OrderBy(p => p.Key)) sb.AppendLine($"wish {w.Key} {w.Value}");
+            if (AlbumLastSeen > 0 || AlbumOpened) sb.AppendLine($"album {AlbumLastSeen} {(AlbumOpened ? 1 : 0)}");
             foreach (var b in BandStartLevel.OrderBy(p => p.Key)) sb.AppendLine($"bandlevel {b.Key} {b.Value}");
             if (ShopVisits > 0) sb.AppendLine($"shopvisits {ShopVisits}");
             if (ShopYearSeen > 0) sb.AppendLine($"shopseen {ShopYearSeen}");
@@ -1415,6 +1424,11 @@ namespace Ygo.Engine.Campaign
                         break;
                     case "wish" when parts.Length == 2 && uint.TryParse(parts[0], out var wish) && int.TryParse(parts[1], out var want):
                         profile.Wishlist[wish] = want;
+                        break;
+                    // The Album: "album <last seen id> <opened 0/1>" (later fields, if any, are ignored).
+                    case "album" when parts.Length >= 1 && int.TryParse(parts[0], out var albumSeen):
+                        profile.AlbumLastSeen = Math.Max(0, albumSeen);
+                        profile.AlbumOpened = parts.Length > 1 && parts[1] != "0";
                         break;
                     case "copies" when parts.Length == 2 && uint.TryParse(parts[0], out var salt) && int.TryParse(parts[1], out var next):
                         profile.Collection.Salt = salt;
