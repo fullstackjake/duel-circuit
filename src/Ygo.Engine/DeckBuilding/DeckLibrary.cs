@@ -94,6 +94,67 @@ namespace Ygo.Engine.DeckBuilding
             return true;
         }
 
+        /// <summary>The existing deck name equal to this one ignoring case ("My Deck" vs "my deck"), or null. The name is
+        /// compared as it would be saved (<see cref="SafeName"/>).</summary>
+        public string? Clash(string name)
+        {
+            var safe = SafeName(name);
+            return _paths.Keys.Where(n => string.Equals(n, safe, System.StringComparison.OrdinalIgnoreCase))
+                .OrderBy(n => n == safe ? 0 : 1).ThenBy(n => n, System.StringComparer.Ordinal).FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Renames an own deck's file (keeps its #campaign line and contents: the file is moved, not rewritten). False with a
+        /// reason when: it's built-in, it doesn't exist, the new name is empty, the same, or clashes (ignoring case) with
+        /// another deck. A rename that only changes case ("my deck" to "My Deck") works on a case-insensitive file system
+        /// too (it moves through a temporary name). On success <paramref name="finalName"/> is the SafeName saved under.
+        /// </summary>
+        public bool Rename(string oldName, string newName, out string finalName, out string error)
+        {
+            finalName = oldName;
+            error = "";
+            if (!_paths.ContainsKey(oldName)) { error = $"There's no deck called {oldName}."; return false; }
+            if (!IsOwn(oldName)) { error = $"{oldName} is a built-in deck: save a copy under a new name instead."; return false; }
+            if (string.IsNullOrWhiteSpace(newName)) { error = "Type a name for the deck."; return false; }
+            var safe = SafeName(newName);
+            if (safe == oldName) { error = $"The deck is already called {oldName}."; return false; }
+            var other = _paths.Keys.FirstOrDefault(n => n != oldName && string.Equals(n, safe, System.StringComparison.OrdinalIgnoreCase));
+            if (other != null) { error = $"There's already a deck called {other}."; return false; }
+            var from = _paths[oldName];
+            var to = Path.Combine(_own, safe + ".ydk");
+            bool IoFailure(System.Exception e) => e is IOException || e is System.UnauthorizedAccessException;
+            if (string.Equals(safe, oldName, System.StringComparison.OrdinalIgnoreCase))
+            {
+                // Only the case changes: on macOS / Windows both names are one file, so go through a temporary name. If the
+                // second move fails, the file goes back under its old name.
+                var temp = Path.Combine(_own, $".rename-{System.Guid.NewGuid():N}.tmp");
+                try { File.Move(from, temp); }
+                catch (System.Exception e) when (IoFailure(e)) { error = $"Couldn't rename {oldName}: the decks folder refused the move."; return false; }
+                try { File.Move(temp, to); }
+                catch (System.Exception e) when (IoFailure(e))
+                {
+                    try { File.Move(temp, from); }
+                    catch (System.Exception back) when (IoFailure(back)) { }
+                    Refresh();
+                    error = $"Couldn't rename {oldName}: the decks folder refused the move.";
+                    return false;
+                }
+            }
+            else
+            {
+                if (File.Exists(to)) { error = $"There's already a deck called {safe}."; return false; }
+                try { File.Move(from, to); }
+                catch (System.Exception e) when (IoFailure(e)) { error = $"Couldn't rename {oldName}: the decks folder refused the move."; return false; }
+            }
+            Refresh();
+            finalName = safe;
+            return true;
+        }
+
+        /// <summary>The longest deck name the editor lets you type (<see cref="SafeName"/> itself never shortens a name, so an
+        /// old long-named deck still saves in place).</summary>
+        public const int MaxNameLength = 64;
+
         /// <summary>A deck name that is safe as a file name.</summary>
         public static string SafeName(string name)
         {

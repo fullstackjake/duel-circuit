@@ -192,7 +192,12 @@ namespace YgoCampaign.Game
             Report("saved without a list picked by hand, the deck has no banlist note", File.Exists(plainFile) && !File.ReadAllText(plainFile).Contains("#banlist"));
             Name("editor check c"); // a second deck without a note (for the B / C steps)
             yield return ClickButton("Save");
+            // (Bundle: the name was edited on a saved deck, so Save asks rename or save as new; Save as new keeps both.)
+            bool askedC = _editor.DebugRenameBarOpen;
+            _editor.DebugRenameAnswer("new");
             var cFile = DeckFile("editor check c");
+            Report($"the name edited on a saved deck, Save asks rename or save as new ({askedC}: \"{_editor.DebugDeck.status}\"); Save as new keeps both ({File.Exists(plainFile)}, {File.Exists(cFile)})",
+                askedC && File.Exists(plainFile) && File.Exists(cFile) && !_editor.DebugDirty);
             yield return ClickButton("Back");
             Report($"Back with nothing unsaved leaves at once (open {_editor.IsOpen}, asked {_editor.DebugLeaveDialogOpen})", !_editor.IsOpen && !_editor.DebugLeaveDialogOpen);
             yield return Frames(3);
@@ -207,10 +212,14 @@ namespace YgoCampaign.Game
             yield return Frames(3);
             Report($"a saved deck without a note opens on the newest TCG list, whatever the last opening showed ({_editor.BanlistName})", _editor.BanlistName == newestName);
             var goat = _editor.DebugBanlist(b => b.Whitelist);
+            // (Bundle: in free play a hand-picked list is a change, so the deck list asks first; Don't save opens it.)
             _editor.DebugOpenFromList("editor check plain");
             yield return Frames(3);
-            Report($"a list picked by hand ({goat}) survives opening a note-less deck from the list ({_editor.BanlistName}, asked {_editor.DebugLeaveDialogOpen})",
-                goat != null && _editor.BanlistName == goat && !_editor.DebugLeaveDialogOpen && _editor.CurrentDeckName == "editor check plain");
+            bool pickAsked = _editor.DebugLeaveDialogOpen;
+            if (pickAsked) _editor.DebugLeaveAnswer("discard");
+            yield return Frames(2);
+            Report($"a list picked by hand ({goat}) survives opening a note-less deck from the list ({_editor.BanlistName}; it asked first: {pickAsked})",
+                goat != null && _editor.BanlistName == goat && pickAsked && !_editor.DebugLeaveDialogOpen && _editor.CurrentDeckName == "editor check plain");
             var april = _editor.DebugBanlist(b => b.Name == "TCG April 2004");
             yield return Press(Key.LeftCtrl, Key.S);
             var noted = File.Exists(plainFile) ? File.ReadAllLines(plainFile).FirstOrDefault(l => l.StartsWith("#banlist")) ?? "" : "";
@@ -252,6 +261,8 @@ namespace YgoCampaign.Game
                 var x = _editor.DebugBanlist(b => b.Whitelist);
                 _editor.DebugOpenFromList(historic.name);
                 yield return Frames(2);
+                if (_editor.DebugLeaveDialogOpen) _editor.DebugLeaveAnswer("discard"); // (the hand pick is a change: Don't save)
+                yield return Frames(2);
                 var underB = _editor.BanlistName;
                 _editor.DebugOpenFromList("editor check c");
                 yield return Frames(2);
@@ -272,7 +283,7 @@ namespace YgoCampaign.Game
             var noLimits = _editor.DebugProblemsText;
             yield return Shot("no-limits");
             Report($"\"No limits\" with no problems is amber with the new words (\"{Plain(noLimits).Split('\n').LastOrDefault()}\")",
-                noLimits.Contains($"<color={T.WarnHex}>No ban list picked (No limits): only deck size and 3 copies are checked. Pick a list with < >.</color>"));
+                noLimits.Contains($"<color={T.WarnHex}>No ban list picked (No limits): only deck size and 3 copies are checked. Click Ban list above or press L to pick one.</color>"));
             // A pictured result tile keeps its name under it (a picture doesn't carry the name); a plain face doesn't repeat it.
             {
                 var tiles = _editor.ResultUnders.ToList();
@@ -622,6 +633,297 @@ namespace YgoCampaign.Game
                 Report($"with the editor shut, Esc closes the board's reader as before ({_view.ReaderOpen})", !_view.ReaderOpen);
             }
 
+            // ==== Bundle (EDITOR-BUNDLE-SPEC-2026-11-28 part U): the ban list menu, Save as / Rename, the rename question ========
+            {
+                string[] Files() => Directory.GetFiles(own, "*.ydk").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n, StringComparer.Ordinal).ToArray()!;
+                _editor.Open(null);
+                yield return Frames(3);
+                _editor.DebugSetDeck(forty, Array.Empty<uint>());
+                Name("bundle deck");
+                yield return Press(Key.LeftCtrl, Key.S);
+                var bundleFile = DeckFile("bundle deck");
+                var opened = _editor.BanlistName;
+                Report($"a free deck saved for the bundle steps ({File.Exists(bundleFile)}, under {opened}, dirty {_editor.DebugDirty})", File.Exists(bundleFile) && !_editor.DebugDirty);
+
+                // ---- The ban list menu: by click, its order, the cursor ---------------------------------------------------
+                var labelBefore = _editor.DebugBanLabel;
+                var tipText = _editor.DebugBanSelect.tip;
+                yield return Click(_editor.DebugBanSelectOnScreen);
+                var rows = _editor.DebugBanMenuRows();
+                int Row(string start) => rows.FindIndex(r => r.StartsWith(start));
+                var history = rows.Where(r => r.StartsWith("TCG ") || r.StartsWith("✓ TCG ")).Select(r => r.TrimStart('✓', ' ').Split(new[] { " · " }, StringSplitOptions.None)[0]).ToList();
+                var historyDates = history.Select(n => lists.First(l => l.Name == n).Date).ToList();
+                bool newestFirst = historyDates.Count > 2 && historyDates.Zip(historyDates.Skip(1), (a, b) => string.CompareOrdinal(a, b) >= 0).All(x => x);
+                Report($"a click on the ban list label opens the menu ({_editor.DebugBanMenuOpen}; glyph {_editor.DebugBanSelect.glyph}); the tooltip says how (\"{tipText.Split('\n').Last()}\")",
+                    _editor.DebugBanMenuOpen && _editor.DebugBanSelect.glyph == "▲" && tipText.EndsWith("Click or press L to pick a list."));
+                Report($"its rows: No limits first ({rows.FirstOrDefault()}), then LATEST LISTS ({Row("# LATEST")}), CLASSIC FORMATS ({Row("# CLASSIC")}), TCG HISTORY ({Row("# TCG HISTORY")}) newest first ({history.FirstOrDefault()} .. {history.LastOrDefault()}); every list once ({rows.Count(r => !r.StartsWith("# "))} of {lists.Count})",
+                    rows.Count > 0 && rows[0].Contains("No limits") && Row("# LATEST") > 0 && Row("# CLASSIC") > Row("# LATEST") && Row("# TCG HISTORY") > Row("# CLASSIC")
+                    && newestFirst && rows.Count(r => !r.StartsWith("# ")) == lists.Count && rows.Count(r => r.StartsWith("✓ ")) == 1 && rows.Any(r => r.StartsWith($"✓ {opened} · ")));
+                Report($"the cursor starts on the current list ({_editor.DebugBanCursor})", _editor.DebugBanCursor == opened);
+                yield return Shot("ban-menu");
+                var deckM = Deck();
+                yield return Press(Key.DownArrow);
+                var order = _editor.DebugMenuOrder();
+                int at0 = order.IndexOf(opened);
+                Report($"Down moves the menu's cursor ({_editor.DebugBanCursor}, the next in order {(at0 + 1 < order.Count ? order[at0 + 1] : "-")}), not the editor's focus (deck kept {Deck() == deckM})",
+                    at0 >= 0 && at0 + 1 < order.Count && _editor.DebugBanCursor == order[at0 + 1] && Deck() == deckM);
+                yield return Press(Key.Escape);
+                Report($"Esc closes it with no change ({_editor.DebugBanMenuOpen}; {_editor.BanlistName}; dirty {_editor.DebugDirty}; the editor open {_editor.IsOpen})",
+                    !_editor.DebugBanMenuOpen && _editor.BanlistName == opened && !_editor.DebugDirty && _editor.IsOpen);
+                // ---- By L, a pick by click ------------------------------------------------------------------------------------
+                yield return Press(Key.L);
+                bool byL = _editor.DebugBanMenuOpen;
+                var target = at0 + 1 < order.Count ? order[at0 + 1] : order[0];
+                var rowAt = _editor.DebugBanRowOnScreen(target);
+                if (rowAt != null) yield return Click(rowAt.Value);
+                yield return Frames(2);
+                Report($"L opens the menu ({byL}); a click on {target} picks it and closes the menu (now {_editor.BanlistName}, open {_editor.DebugBanMenuOpen}); the label says it (\"{_editor.DebugBanLabel}\", was \"{labelBefore}\"); the status too (\"{_editor.DebugDeck.status}\")",
+                    byL && rowAt != null && _editor.BanlistName == target && !_editor.DebugBanMenuOpen && _editor.DebugBanLabel.Contains(target) && _editor.DebugBanLabel != labelBefore
+                    && _editor.DebugDeck.status == $"Ban list: {target}.");
+                Report($"free play: the pick is a change (dot {_editor.DebugUnsavedMark}, dirty {_editor.DebugDirty})", _editor.DebugUnsavedMark && _editor.DebugDirty);
+                yield return ClickButton("Back");
+                bool backAsked = _editor.DebugLeaveDialogOpen;
+                yield return ClickButton("Cancel");
+                Report($"and Back asks first ({backAsked}); Cancel keeps it ({_editor.IsOpen}, {_editor.BanlistName})", backAsked && _editor.IsOpen && _editor.BanlistName == target);
+                // Picking the opened list back isn't a false clean; Enter in the menu picks. (The pointer away first: a row it
+                // rests on takes the cursor.)
+                Put(off);
+                yield return Frames(2);
+                yield return Press(Key.L);
+                for (int g = 0; g < 3 && _editor.DebugBanCursor != opened; g++) yield return Press(Key.UpArrow);
+                yield return Press(Key.Enter);
+                Report($"Up and Enter in the menu pick {opened} back ({_editor.BanlistName}); it's still a change to save (dirty {_editor.DebugDirty})", _editor.BanlistName == opened && _editor.DebugDirty);
+                // The arrows step through the menu's order.
+                _editor.DebugBanlist(b => b.Name == opened);
+                _editor.DebugCycleBanlist(+1);
+                var right = _editor.BanlistName;
+                _editor.DebugCycleBanlist(-1);
+                _editor.DebugCycleBanlist(-1);
+                var left = _editor.BanlistName;
+                Report($"> and < step through the menu's order ({opened} -> {right} / {left}; the menu has {(at0 + 1 < order.Count ? order[at0 + 1] : "-")} / {(at0 > 0 ? order[at0 - 1] : order[order.Count - 1])})",
+                    right == order[(at0 + 1) % order.Count] && left == order[(at0 - 1 + order.Count) % order.Count]);
+                _editor.DebugBanlist(b => b.Name == opened);
+                yield return Press(Key.LeftCtrl, Key.S);
+                Report($"Ctrl+S saves it (dirty {_editor.DebugDirty})", !_editor.DebugDirty);
+
+                // ---- Save as… --------------------------------------------------------------------------------------------------
+                _editor.DebugSelect(Code(sangan));
+                var bundleBefore = File.ReadAllText(bundleFile);
+                yield return Press(Key.LeftCtrl, Key.LeftShift, Key.S);
+                var dialogTitle = _editor.DebugNameDialogTitle;
+                var input = _editor.DebugTextFields().FirstOrDefault(t => t.name == "name dialog").field;
+                var nameField = _editor.DebugTextFields().First(t => t.name == "deck name").field;
+                Report($"the name field and the dialog's input take at most {DeckLibrary.MaxNameLength} characters ({nameField.characterLimit}, {input?.characterLimit})",
+                    nameField.characterLimit == DeckLibrary.MaxNameLength && input != null && input.characterLimit == DeckLibrary.MaxNameLength);
+                Report($"Ctrl+Shift+S opens Save as ({_editor.DebugNameDialogOpen}: \"{dialogTitle}\"), the input with the keyboard ({input?.isFocused}), starting with \"{input?.text}\"",
+                    _editor.DebugNameDialogOpen && dialogTitle == "Save as a new deck" && input != null && input.text == "bundle deck (new)");
+                yield return Shot("name-dialog");
+                if (input != null) input.text = "Bundle Deck";
+                yield return Frames(2);
+                var clashState = _editor.DebugNameDialogState;
+                yield return Press(Key.Enter);
+                Report($"a name another deck has (ignoring case) is refused there (\"{clashState.message}\", Save on {clashState.primaryOn}); Enter does nothing ({_editor.DebugNameDialogOpen})",
+                    clashState.message == "There's already a deck called bundle deck." && !clashState.primaryOn && _editor.DebugNameDialogOpen);
+                if (input != null) input.text = "bundle copy";
+                yield return Frames(2);
+                yield return Press(Key.Enter);
+                var copyFile = DeckFile("bundle copy");
+                Report($"Save as: Enter saves the new deck ({File.Exists(copyFile)}, with the change: {File.Exists(copyFile) && File.ReadAllLines(copyFile).Contains(Code(sangan).ToString())}); {_editor.CurrentDeckName} open; the original as it was ({File.ReadAllText(bundleFile) == bundleBefore})",
+                    !_editor.DebugNameDialogOpen && File.Exists(copyFile) && File.ReadAllLines(copyFile).Contains(Code(sangan).ToString()) && File.ReadAllText(bundleFile) == bundleBefore
+                    && _editor.CurrentDeckName == "bundle copy" && !_editor.DebugDirty);
+                // Esc cancels the dialog.
+                yield return Press(Key.LeftMeta, Key.LeftShift, Key.S);
+                bool cmdOpened = _editor.DebugNameDialogOpen;
+                yield return Press(Key.Escape);
+                Report($"Cmd+Shift+S opens it too ({cmdOpened}); Esc cancels ({_editor.DebugNameDialogOpen}, the editor open {_editor.IsOpen})", cmdOpened && !_editor.DebugNameDialogOpen && _editor.IsOpen);
+
+                // ---- Rename… through the ▼ menu ------------------------------------------------------------------------------
+                string? renamedFrom = null, renamedTo = null;
+                void OnRenamed(string a, string b) { renamedFrom = a; renamedTo = b; }
+                _editor.Renamed += OnRenamed;
+                yield return Click(_editor.DebugNameMenuButtonOnScreen);
+                bool nameMenu = _editor.DebugNameMenuOpen;
+                yield return Shot("name-menu");
+                var renameItem = _editor.DebugNameMenuItemOnScreen(1);
+                if (renameItem != null) yield return Click(renameItem.Value);
+                var renameTitle = _editor.DebugNameDialogTitle;
+                input = _editor.DebugTextFields().FirstOrDefault(t => t.name == "name dialog").field;
+                Report($"the name field's ▼ opens its menu ({nameMenu}); Rename… opens the dialog (\"{renameTitle}\", starting with \"{input?.text}\")",
+                    nameMenu && renameTitle == "Rename bundle copy" && input?.text == "bundle copy");
+                if (input != null) input.text = "bundle copy";
+                yield return Frames(2);
+                var sameState = _editor.DebugNameDialogState;
+                if (input != null) input.text = "bundle renamed";
+                yield return Frames(2);
+                yield return ClickButton("Rename");
+                var renamedFile = DeckFile("bundle renamed");
+                Report($"the same name is refused (\"{sameState.message}\", on {sameState.primaryOn}); Rename moves the file: the old gone ({!Files().Contains("bundle copy")}), the new there ({File.Exists(renamedFile)}); the event ({renamedFrom} -> {renamedTo}); the status \"{_editor.DebugDeck.status}\"",
+                    sameState.message == "That's already its name." && !sameState.primaryOn && !Files().Contains("bundle copy") && File.Exists(renamedFile)
+                    && renamedFrom == "bundle copy" && renamedTo == "bundle renamed" && _editor.CurrentDeckName == "bundle renamed" && _editor.DebugDeck.status == "Renamed bundle copy to bundle renamed.");
+
+                // ---- The name field edited, then Save: the question; Enter under it adds no card --------------------------------
+                _editor.DebugSearch("");
+                yield return Frames(3);
+                yield return Click(R(1)); // a result focused: Enter alone would add it
+                Name("bundle renamed 2");
+                yield return Frames(2);
+                int cards = _editor.CardCount(DeckSection.Main) + _editor.CardCount(DeckSection.Extra) + _editor.CardCount(DeckSection.Side);
+                var renamedBefore = File.ReadAllText(renamedFile);
+                yield return ClickButton("Save");
+                var question = _editor.DebugRenameBarText;
+                Report($"the name edited, Save asks (\"{question}\") and writes nothing yet ({File.ReadAllText(renamedFile) == renamedBefore}, {File.Exists(DeckFile("bundle renamed 2"))})",
+                    question == "Rename bundle renamed to bundle renamed 2, or save it as a new deck?" && File.ReadAllText(renamedFile) == renamedBefore && !File.Exists(DeckFile("bundle renamed 2")));
+                yield return Shot("rename-bar");
+                yield return Press(Key.Enter);
+                int cardsAfter = _editor.CardCount(DeckSection.Main) + _editor.CardCount(DeckSection.Extra) + _editor.CardCount(DeckSection.Side);
+                Report($"Enter under it is Rename (old gone {!Files().Contains("bundle renamed")}, new there {File.Exists(DeckFile("bundle renamed 2"))}) and adds no card ({cards} -> {cardsAfter}); \"{_editor.DebugDeck.status}\"",
+                    !Files().Contains("bundle renamed") && File.Exists(DeckFile("bundle renamed 2")) && cardsAfter == cards && !_editor.DebugRenameBarOpen && !_editor.DebugDirty);
+                // Enter under Save's other bar (it replaces most of the deck) reaches nothing either (the result still focused).
+                _editor.DebugAskHowToSave(true);
+                yield return Frames(2);
+                cards = _editor.CardCount(DeckSection.Main) + _editor.CardCount(DeckSection.Extra) + _editor.CardCount(DeckSection.Side);
+                yield return Press(Key.Enter);
+                cardsAfter = _editor.CardCount(DeckSection.Main) + _editor.CardCount(DeckSection.Extra) + _editor.CardCount(DeckSection.Side);
+                Report($"Enter under Save's \"how to save\" bar adds no card ({cards} -> {cardsAfter}; the bar {_editor.DebugTextFields().Any(t => t.name == "save-as name")})", cardsAfter == cards);
+                _editor.DebugAskHowToSave(false);
+                // ---- A clashing name is refused on Save ----------------------------------------------------------------------
+                Name("Bundle Deck");
+                yield return Frames(2);
+                var filesBefore = string.Join(",", Files());
+                bundleBefore = File.ReadAllText(bundleFile);
+                yield return ClickButton("Save");
+                Report($"Save under another deck's name (ignoring case) refuses (\"{_editor.DebugDeck.status}\"): nothing written ({string.Join(",", Files()) == filesBefore}, bundle deck as it was {File.ReadAllText(bundleFile) == bundleBefore}), no question ({_editor.DebugRenameBarOpen})",
+                    Plain(_editor.DebugDeck.status) == "There's already a deck called bundle deck: pick another name." && string.Join(",", Files()) == filesBefore
+                    && File.ReadAllText(bundleFile) == bundleBefore && !_editor.DebugRenameBarOpen);
+                // ---- Fix round: capitals only, a long old name, imports, recovery copies ------------------------------------
+                {
+                    string Ydk(IEnumerable<uint> main) => "#created by check\n#main\n" + string.Join("\n", main) + "\n#extra\n!side\n";
+                    // Only the capitals changed on your free deck: Save renames it (no question, no second file).
+                    _editor.Close();
+                    _editor.Open("bundle deck");
+                    yield return Frames(3);
+                    Name("BUNDLE DECK");
+                    yield return Frames(2);
+                    yield return ClickButton("Save");
+                    Report($"capitals only on a free deck: Save renames it (\"{_editor.DebugDeck.status}\"; files: {string.Join(", ", Files().Where(f => f.ToLowerInvariant() == "bundle deck"))}; question {_editor.DebugRenameBarOpen})",
+                        Files().Contains("BUNDLE DECK") && !Files().Contains("bundle deck") && !_editor.DebugRenameBarOpen && _editor.DebugDeck.status == "Renamed bundle deck to BUNDLE DECK." && !_editor.DebugDirty);
+                    // An old deck with a 70-character name: Save saves it in place; Copy and Save as end.
+                    var longName = "bundle long " + new string('x', 58);
+                    var longFile = Path.Combine(own, longName + ".ydk");
+                    File.WriteAllText(longFile, Ydk(forty));
+                    _editor.Close();
+                    _editor.Open(longName);
+                    yield return Frames(3);
+                    _editor.DebugSelect(Code(sangan));
+                    int filesLong = Files().Length;
+                    yield return ClickButton("Save");
+                    Report($"a 70-character deck opens ({_editor.CurrentDeckName.Length} characters) and Save saves it in place (with the change {File.ReadAllLines(longFile).Contains(Code(sangan).ToString())}; files {filesLong} -> {Files().Length}; question {_editor.DebugRenameBarOpen}; \"{_editor.DebugDeck.status}\")",
+                        _editor.CurrentDeckName == longName && File.ReadAllLines(longFile).Contains(Code(sangan).ToString()) && Files().Length == filesLong && !_editor.DebugRenameBarOpen && !_editor.DebugDirty);
+                    yield return ClickButton("Copy");
+                    Report($"Copy on it ends with a copy ({_editor.CurrentDeckName})", _editor.CurrentDeckName == longName + " (copy)" && File.Exists(Path.Combine(own, longName + " (copy).ydk")));
+                    _editor.Close();
+                    _editor.Open(longName);
+                    yield return Frames(3);
+                    yield return Press(Key.LeftCtrl, Key.LeftShift, Key.S);
+                    var longInput = _editor.DebugTextFields().FirstOrDefault(t => t.name == "name dialog").field;
+                    Report($"Save as on it opens with a name to start from (\"{longInput?.text}\", {longInput?.text.Length} characters)", _editor.DebugNameDialogOpen && longInput != null && longInput.text.EndsWith(" (new)") && longInput.text.Length <= DeckLibrary.MaxNameLength);
+                    yield return Press(Key.Escape);
+                    // Polish: L waits while the test hand covers the deck (the menu is one of the overlays it lists).
+                    _editor.DebugShowTestHand();
+                    yield return Frames(2);
+                    yield return Press(Key.L);
+                    Report($"L under the test hand opens no ban list menu ({_editor.DebugBanMenuOpen}; hand {_editor.TestHandOpen})", !_editor.DebugBanMenuOpen && _editor.TestHandOpen);
+                    if (_editor.DebugBanMenuOpen) yield return Press(Key.Escape);
+                    _editor.ControllerBack(); // the test hand closes
+                    yield return Frames(2);
+                    // Polish: Rename on a 64-character name: the dialog's title fits its box (shrinks, then ends in "…").
+                    var name64 = "bundle 64 " + new string('y', 54);
+                    File.WriteAllText(Path.Combine(own, name64 + ".ydk"), Ydk(forty));
+                    _editor.Close();
+                    _editor.Open(name64);
+                    yield return Frames(3);
+                    yield return Press(Key.F2);
+                    var title64 = _editor.DebugNameDialogTitle;
+                    Report($"F2 on a 64-character deck opens Rename with its title cut to fit (\"{title64}\")", _editor.DebugNameDialogOpen && title64.StartsWith("Rename bundle 64") && title64.EndsWith("…"));
+                    yield return Shot("rename-long");
+                    yield return Press(Key.Escape);
+                    // Polish: Save as on a deck never saved says only where it went (no file was kept).
+                    _editor.Close();
+                    _editor.Open(null);
+                    yield return Frames(3);
+                    _editor.DebugSelect(Code(sangan));
+                    yield return Press(Key.LeftCtrl, Key.LeftShift, Key.S);
+                    var freshInput = _editor.DebugTextFields().FirstOrDefault(t => t.name == "name dialog").field;
+                    if (freshInput != null) freshInput.text = "bundle fresh";
+                    yield return Frames(2);
+                    yield return Press(Key.Enter);
+                    Report($"Save as on a new deck says only where it went (\"{_editor.DebugDeck.status}\")", _editor.DebugDeck.status == "Saved as bundle fresh." && File.Exists(DeckFile("bundle fresh")));
+                    _editor.Close();
+                    _editor.Open(longName);
+                    yield return Frames(3);
+                    // Import .ydk on an open saved deck: a new deck (no rename question); named like one of your decks, Save offers Overwrite.
+                    var importFile = Path.Combine(folder, "bundle import.ydk");
+                    File.WriteAllText(importFile, Ydk(forty.Take(20)));
+                    var longBefore = File.ReadAllText(longFile);
+                    bool importedOk = _editor.ImportYdkFile(importFile);
+                    var importStatus = _editor.DebugDeck.status;
+                    yield return ClickButton("Save");
+                    var importedName = YdkImport.NameFromFile(importFile);
+                    Report($"Import .ydk on a saved deck is a new deck: \"{importStatus.Split('.').Last(x => x.Trim().Length > 0).Trim()}\"; Save asks nothing ({_editor.DebugRenameBarOpen}) and saves {importedName} ({File.Exists(DeckFile(importedName))}); the open deck's file as it was ({File.ReadAllText(longFile) == longBefore})",
+                        importedOk && importStatus.EndsWith($"Save keeps it as a new deck, {importedName}.") && !_editor.DebugRenameBarOpen && File.Exists(DeckFile(importedName)) && File.ReadAllText(longFile) == longBefore);
+                    var clashImport = Path.Combine(folder, "editor check a.ydk");
+                    File.WriteAllText(clashImport, Ydk(forty.Take(30)));
+                    var aBeforeImport = File.ReadAllText(aFile);
+                    _editor.ImportYdkFile(clashImport);
+                    var clashStatus = _editor.DebugDeck.status;
+                    yield return ClickButton("Save");
+                    bool overwriteBar = _editor.DebugTextFields().Any(t => t.name == "save-as name") && _editor.DebugButtonOnScreen("Overwrite it") != null;
+                    Report($"an import named like your deck editor check a: \"{clashStatus.Split(new[] { ". " }, StringSplitOptions.None).Last()}\"; Save offers Overwrite / Save as new ({overwriteBar}), nothing written yet ({File.ReadAllText(aFile) == aBeforeImport})",
+                        clashStatus.EndsWith("Save asks whether to overwrite editor check a or save it as a new deck.") && overwriteBar && File.ReadAllText(aFile) == aBeforeImport);
+                    yield return Press(Key.Escape);
+                    _editor.Close();
+                    // A recovery copy keeps the name its deck is saved under: a name typed over another deck's is refused after Restore.
+                    _editor.Open(importedName);
+                    yield return Frames(3);
+                    Name("editor check a");
+                    yield return Frames(2);
+                    var recoveryText = File.Exists(Recovery()) ? File.ReadAllText(Recovery()) : "";
+                    _editor.DebugOfferRecovery();
+                    yield return ClickButton("Restore them");
+                    yield return ClickButton("Save");
+                    Report($"the recovery copy names the saved file ({recoveryText.Contains($"#recovery-saved {importedName}")}); restored, Save under another deck's name refuses (\"{Plain(_editor.DebugDeck.status)}\") and editor check a is as it was ({File.ReadAllText(aFile) == aBeforeImport})",
+                        recoveryText.Contains($"#recovery-saved {importedName}") && Plain(_editor.DebugDeck.status) == "There's already a deck called editor check a: pick another name." && File.ReadAllText(aFile) == aBeforeImport);
+                    // An old recovery copy (no saved name) still loads; Save then asks before writing over editor check a.
+                    File.WriteAllText(Recovery(), "#recovery editor check a\n#recovery-time 2026-11-01 10:00\n" + Ydk(forty.Take(10)));
+                    _editor.DebugOfferRecovery();
+                    bool oldOffered = _editor.DebugRecoveryOffered;
+                    yield return ClickButton("Restore them");
+                    var restoredName = _editor.CurrentDeckName;
+                    yield return ClickButton("Save");
+                    bool askedOld = _editor.DebugTextFields().Any(t => t.name == "save-as name");
+                    Report($"an old recovery copy loads ({oldOffered}, {restoredName}); Save asks first ({askedOld}) and writes nothing ({File.ReadAllText(aFile) == aBeforeImport})",
+                        oldOffered && restoredName == "editor check a" && askedOld && File.ReadAllText(aFile) == aBeforeImport);
+                    yield return Press(Key.Escape);
+                    _editor.Close();
+                    yield return Frames(2);
+                }
+                // Rename is off for a built-in deck (F2 says why).
+                var builtIn = _library.Names.FirstOrDefault(n => !_library.IsOwn(n));
+                if (builtIn != null)
+                {
+                    _editor.DebugLeaveAnswer("cancel");
+                    _editor.Close();
+                    _editor.Open(builtIn);
+                    yield return Frames(3);
+                    yield return Press(Key.F2);
+                    Report($"F2 on the built-in {builtIn} opens nothing ({_editor.DebugNameDialogOpen}) and says why (\"{_editor.DebugDeck.status}\")",
+                        !_editor.DebugNameDialogOpen && _editor.DebugDeck.status == "Built-in decks can't be renamed. Save as… makes your own copy.");
+                }
+                _editor.Renamed -= OnRenamed;
+                _editor.Close();
+                yield return Frames(2);
+            }
+
             // ==== The campaign editor: unchanged lists, its ownership line ==================================================
             _campaign.Start(CampaignState.Starters[0]);
             var profile = _campaign.Profile!;
@@ -651,11 +953,66 @@ namespace YgoCampaign.Game
             campaignText = _editor.DebugProblemsText;
             Report($"its \"No limits\" stays green (\"{Plain(campaignText).Split('\n').LastOrDefault()}\")", !campaignText.Contains("No ban list picked")
                 && campaignText.Contains($"<color={T.GoodHex}>This deck is legal under No limits.</color>") && !campaignText.Contains("•"));
+            // Bundle: in the campaign a hand-picked list isn't a change (campaign decks keep no list).
+            Report($"campaign: a list picked by hand isn't a change (dot {_editor.DebugUnsavedMark}, dirty {_editor.DebugDirty})", !_editor.DebugUnsavedMark && !_editor.DebugDirty);
+            {
+                yield return Click(_editor.DebugBanSelectOnScreen);
+                var pickTo = _editor.DebugMenuOrder().FirstOrDefault(n => n != _editor.BanlistName && n != Banlist.None.Name);
+                bool picked = pickTo != null && _editor.DebugPickBanMenu(pickTo);
+                Report($"campaign: a pick in the menu ({pickTo}: {picked}, now {_editor.BanlistName}) leaves no dot ({_editor.DebugUnsavedMark})", picked && _editor.BanlistName == pickTo && !_editor.DebugUnsavedMark && !_editor.DebugDirty);
+            }
+            // Bundle: Rename of your campaign deck in the campaign: the file moves and the campaign plays it under its new name.
+            // (Fix round: it has a title, a partner's pick and a cup's winners name it: all follow, through a reload.)
+            var campaignDeck = profile.Deck;
+            var campaignRenamed = "bundle campaign deck";
+            _editor.Close();
+            {
+                var titled = _library.Load(campaignDeck);
+                titled.Name = campaignDeck;
+                titled.Notes["title"] = "Bundle Old Title";
+                _library.Save(titled);
+            }
+            profile.PartnerDecks["bundle-check"] = campaignDeck;
+            profile.LibraryDecks["bundle-check"] = new HashSet<string> { campaignDeck };
+            _editor.Open(profile.Deck, EditorCollection(profile.Deck), (string?)null);
+            yield return Frames(3);
+            _editor.DebugOpenNameDialog(rename: true);
+            var campaignInput = _editor.DebugTextFields().FirstOrDefault(t => t.name == "name dialog").field;
+            if (campaignInput != null) campaignInput.text = campaignRenamed;
+            yield return Frames(2);
+            _editor.DebugNameDialogAnswer("ok");
+            Report($"campaign: Rename moves {campaignDeck} to {campaignRenamed} (old file {File.Exists(DeckFile(campaignDeck))}, new {File.Exists(DeckFile(campaignRenamed))}, still a campaign deck {_library.IsCampaign(campaignRenamed)}) and profile.Deck follows ({profile.Deck}): \"{_editor.DebugDeck.status}\"",
+                campaignInput != null && !File.Exists(DeckFile(campaignDeck)) && File.Exists(DeckFile(campaignRenamed)) && _library.IsCampaign(campaignRenamed) && profile.Deck == campaignRenamed
+                && _editor.DebugDeck.status == $"Renamed {campaignDeck} to {campaignRenamed}. It's still your campaign deck.");
+            _editor.Close();
+            // Rename is off for a campaign deck opened outside the campaign (it would leave the campaign's deck behind).
+            _editor.Open(campaignRenamed);
+            yield return Frames(3);
+            _editor.DebugOpenNameDialog(rename: true);
+            Report($"free play: Rename of the campaign deck opens nothing ({_editor.DebugNameDialogOpen}) and says why (\"{_editor.DebugDeck.status}\")",
+                !_editor.DebugNameDialogOpen && _editor.DebugDeck.status == "Rename campaign decks from the campaign.");
+            // Capitals only on it in free play: refused (it would write over the campaign deck as a free one).
+            {
+                var upper = campaignRenamed.ToUpperInvariant();
+                var campaignBefore = File.ReadAllText(DeckFile(campaignRenamed));
+                Name(upper);
+                yield return Frames(2);
+                yield return ClickButton("Save");
+                var names = Directory.GetFiles(own, "*.ydk").Select(Path.GetFileNameWithoutExtension).Where(n => string.Equals(n, campaignRenamed, StringComparison.OrdinalIgnoreCase)).ToList();
+                Report($"free play: capitals only on the campaign deck refuse (\"{Plain(_editor.DebugDeck.status)}\"): the file as it was ({File.ReadAllText(DeckFile(campaignRenamed)) == campaignBefore}, still #campaign, named {string.Join(", ", names)}; question {_editor.DebugRenameBarOpen})",
+                    Plain(_editor.DebugDeck.status) == "Rename campaign decks from the campaign." && File.ReadAllText(DeckFile(campaignRenamed)) == campaignBefore
+                    && campaignBefore.Contains("#campaign") && names.SequenceEqual(new[] { campaignRenamed }) && !_editor.DebugRenameBarOpen);
+            }
             _editor.Close();
             _campaign.Save();
             _campaign.DebugReload();
             profile = _campaign.Profile!;
             Report($"no DP changed ({dp} -> {profile.Dp}) and no cards ({total} -> {profile.Collection.Total}); the save reloads", profile.Dp == dp && profile.Collection.Total == total);
+            Report($"the renamed campaign deck is still the one you play after the reload ({profile.Deck})", profile.Deck == campaignRenamed);
+            var titleLine = File.ReadAllLines(DeckFile(campaignRenamed)).FirstOrDefault(l => l.StartsWith("#title")) ?? "";
+            Report($"after the reload its title follows (\"{titleLine}\"; the campaign shows \"{_campaign.DeckTitle(campaignRenamed)}\"), and so do a partner's pick ({profile.PartnerDecks.GetValueOrDefault("bundle-check")}) and a cup's winners ({string.Join(", ", profile.LibraryDecks.GetValueOrDefault("bundle-check") ?? new HashSet<string>())})",
+                _campaign.DeckTitle(campaignRenamed) == campaignRenamed && titleLine.Contains(campaignRenamed) && profile.PartnerDecks.GetValueOrDefault("bundle-check") == campaignRenamed
+                && profile.LibraryDecks.GetValueOrDefault("bundle-check")?.Contains(campaignRenamed) == true);
 
             InputSystem.RemoveDevice(mouse);
             InputSystem.RemoveDevice(keys);

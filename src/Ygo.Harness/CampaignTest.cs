@@ -894,6 +894,8 @@ public static class CampaignTest
         failures += HeadlinerTest.Run(cards, root, printings, roster, circuits, library, starter);
         failures += LiveDuelTest.Run(cards, root, printings, catalog, roster, circuits, library, guests, starter);
         failures += StoryPlacesTest.Run(cards, root, library);
+        // Find in packs (docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md, Part E): one card's odds in a pack, and the packs that hold it.
+        failures += FindInPacksChecks(cards, root, printings, catalog, circuits, starter);
         // The climb (docs/dev/THE-CLIMB-SPEC-2026-11-20.md, Part E): repeat pay, billed finals, former recipes, deck stars.
         failures += ClimbTest.Run(cards, root, printings, roster, circuits, guests, starter);
         // The Champion's Ladder (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 9; also alone as --ladder-test).
@@ -908,6 +910,221 @@ public static class CampaignTest
     /// backed by original copies is legal, and the slots without one play current text (a note, not a refusal); a pack's pull
     /// is stamped with the printing its set gave it, so an old set gives the original and a reprint shares nothing with it.
     /// </summary>
+    /// <summary>
+    /// Find in packs (EDITOR-BUNDLE-SPEC-2026-11-28 section 3, Part E): <see cref="PackOdds.ForCard"/> against seeded
+    /// <see cref="PackCatalog.Open"/> runs (a set with Short Prints and foils, a rarity set, a real house pack and a house
+    /// pack with no Commons), exact totals, the wording, and <see cref="PackFinder.WithCard"/>'s order and states on built
+    /// shelves (on sale, a locked featured row, later boosters; house packs, imports, an alternate artwork).
+    /// </summary>
+    private static int FindInPacksChecks(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog, Circuits circuits, Deck starter)
+    {
+        int failures = 0;
+        void Check(string what, bool ok)
+        {
+            Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
+            if (!ok) failures++;
+        }
+        Console.WriteLine("\nFind in packs:");
+        string Name(uint c) => cards.Get(c)?.Name ?? c.ToString();
+        string Rows(List<CardOdds> odds) => string.Join(", ", odds.Select(o => $"{Rarities.Name(o.Rarity)} {o.PerPack:0.0000} ({o.Text})"));
+        int YearOf(PackSet s) => int.TryParse(s.Year, out var y) ? y : 0;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+        // ---- PackOdds.ForCard: the wording, then exact totals and seeded packs per kind of pack. ----
+        Check($"wording: {new CardOdds(Rarity.UltraRare, 1 / 54.0).Text} / {new CardOdds(Rarity.SuperRare, 1 / 3.0).Text} / {new CardOdds(Rarity.Common, 1.3).Text} / {new CardOdds(Rarity.SecretRare, 0).Text}",
+            new CardOdds(Rarity.UltraRare, 1 / 54.0).Text == "1 in 54 packs" && new CardOdds(Rarity.SuperRare, 1 / 3.0).Text == "1 in 3.0 packs"
+            && new CardOdds(Rarity.Common, 1.3).Text == "about 1.3 a pack" && new CardOdds(Rarity.SecretRare, 0).Text == "never");
+
+        // The pack kinds: a real set with Short Prints and a foil above Super, a card at two rarities if one has it; a rarity set
+        // with two foil rarities; a real house pack (Commons: the normal layout); a house pack with no Commons (7 of its lowest
+        // rarity, 2 foil slots), made of filler card codes.
+        bool HasFoil(PackSet s) => s.Pool.Keys.Any(r => PackCatalog.FoilWeight(r) is double w && w > 0);
+        bool TwoRarities(PackSet s) => s.Pool.Values.SelectMany(c => c).GroupBy(c => c).Any(g => g.Count() > 1);
+        var normal = catalog.Sets.Where(s => !PackCatalog.IsRaritySet(s) && s.Pool.ContainsKey(Rarity.ShortPrint) && HasFoil(s))
+            .OrderBy(s => TwoRarities(s) ? 0 : 1).FirstOrDefault();
+        var raritySet = catalog.Sets.FirstOrDefault(s => PackCatalog.IsRaritySet(s) && s.Pool.Keys.Count(r => PackCatalog.FoilWeight(r) is double w && w > 0 && r > PackCatalog.BaseRarity(s)) >= 2);
+        var classicCards = starter.Main.Concat(starter.Extra).Select(c => Ygo.Engine.DeckBuilding.Banlist.BaseCode(c, cards)).Distinct().ToList();
+        var house = SelectionPacks.Build("classic", "SP-classic", classicCards, null, 9999, printings, cards);
+        var filler = Enumerable.Range(0, 14).Select(i => 900000001u + (uint)i).ToList();
+        var noCommons = new PackSet
+        {
+            Info = new SetInfo { Code = "SP-filler", Name = "House Pack: filler" }, Sink = Ledger.SelectionPacks,
+            Pool = { [Rarity.Rare] = filler.Take(8).ToList(), [Rarity.SuperRare] = filler.Skip(8).Take(3).ToList(), [Rarity.UltraRare] = filler.Skip(10).Take(3).ToList(), [Rarity.SecretRare] = filler.Skip(13).Concat(filler.Take(1)).ToList() },
+        };
+        foreach (var (kind, set) in new (string, PackSet?)[] { ("a set with Short Prints", normal), ("a rarity set", raritySet), ("a house pack", house), ("a house pack with no Commons", noCommons) })
+        {
+            if (set == null) { Check($"{kind}: found in the shop", false); continue; }
+            var codes = set.Pool.Values.SelectMany(c => c).Distinct().ToList();
+            var all = codes.ToDictionary(c => c, c => PackOdds.ForCard(set, c));
+            // Exact: a pack's 9 cards are shared out over its cards, and each rarity's share is PackOdds.For's.
+            double total = all.Values.SelectMany(o => o).Sum(o => o.PerPack);
+            var byRarity = PackOdds.For(set).ToDictionary(o => o.Rarity, o => o.PerPack);
+            bool rarityTotals = byRarity.All(r => Math.Abs(all.Values.SelectMany(o => o).Where(o => o.Rarity == r.Key).Sum(o => o.PerPack) - r.Value) < 1e-9);
+            bool rarestFirst = all.Values.All(o => o.Zip(o.Skip(1), (a, b) => a.Rarity > b.Rarity).All(x => x));
+            bool everyRarity = all.All(p => p.Value.Select(o => o.Rarity).OrderBy(r => r).SequenceEqual(set.Pool.Where(q => q.Value.Contains(p.Key)).Select(q => q.Key).OrderBy(r => r)));
+            Check($"{kind} ({set.Info.Code}, {codes.Count} cards): ForCard's copies add up to {total.ToString("0.000000", inv)} a pack ({PackCatalog.PackSize}), "
+                  + $"each rarity's to PackOdds.For's, rarest first, every rarity the card is printed at",
+                Math.Abs(total - PackCatalog.PackSize) < 1e-9 && rarityTotals && rarestFirst && everyRarity);
+            // Seeded packs: every card's count at each rarity within 4.5 standard deviations (and 0.002 a pack) of ForCard's.
+            const int packs = 100000;
+            var rng = new Random(20261128);
+            var seen = new Dictionary<(uint, Rarity), int>();
+            for (int i = 0; i < packs; i++)
+                foreach (var pull in PackCatalog.Open(set, rng))
+                    seen[(pull.Code, pull.Rarity)] = seen.GetValueOrDefault((pull.Code, pull.Rarity)) + 1;
+            var misses = new List<string>();
+            foreach (var (code, odds) in all)
+                foreach (var o in odds)
+                {
+                    double got = seen.GetValueOrDefault((code, o.Rarity)) / (double)packs;
+                    if (Math.Abs(got - o.PerPack) > 4.5 * Math.Sqrt(Math.Max(o.PerPack, 1e-6) / packs) + 0.002)
+                        misses.Add($"{Name(code)} {Rarities.Name(o.Rarity)} {got:0.0000} vs {o.PerPack:0.0000}");
+                }
+            misses.AddRange(seen.Keys.Where(k => !all.TryGetValue(k.Item1, out var o) || !o.Any(x => x.Rarity == k.Item2)).Select(k => $"{Name(k.Item1)} {Rarities.Name(k.Item2)} pulled, not in ForCard"));
+            // The cases worth naming: a Short Print, the rarest foil, a card at two rarities.
+            var named = new List<(string what, uint code)>();
+            if (set.Pool.TryGetValue(Rarity.ShortPrint, out var sps) && sps.Count > 0) named.Add(("Short Print", sps[0]));
+            var topFoil = set.Pool.Keys.Where(r => PackCatalog.FoilWeight(r) is double w && w > 0).DefaultIfEmpty(Rarity.Common).Max();
+            if (topFoil != Rarity.Common) named.Add(("foil", set.Pool[topFoil][0]));
+            var twice = codes.FirstOrDefault(c => all[c].Count > 1);
+            if (twice != 0) named.Add(("two rarities", twice));
+            if (set.Pool.TryGetValue(Rarity.Common, out var cs) && cs.Count > 0) named.Add(("Common", cs[0]));
+            Check($"{kind}: ForCard matches {packs:N0} seeded packs for all {all.Values.Sum(o => o.Count)} card-rarities{(misses.Count > 0 ? ": " + string.Join("; ", misses.Take(4)) : "")}. "
+                  + string.Join(" · ", named.Select(n => $"{n.what}: {Name(n.code)}: {Rows(all[n.code])} (seen {string.Join("/", all[n.code].Select(o => (seen.GetValueOrDefault((n.code, o.Rarity)) / (double)packs).ToString("0.0000", inv)))})")),
+                misses.Count == 0 && (set != normal || named.Any(n => n.what == "Short Print") && named.Any(n => n.what == "foil")));
+        }
+        if (normal != null)
+        {
+            var lacking = catalog.Sets.SelectMany(s => s.Pool.Values.SelectMany(c => c)).FirstOrDefault(c => !normal.Pool.Values.Any(p => p.Contains(c)));
+            Check($"a card the pack lacks ({Name(lacking)} in {normal.Info.Code}) has no odds; so does an empty pack",
+                lacking != 0 && PackOdds.ForCard(normal, lacking).Count == 0 && PackOdds.ForCard(new PackSet(), lacking).Count == 0);
+        }
+
+        // ---- PackFinder.WithCard on built shelves. ----
+        var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
+            .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
+        var featured = FeaturedShelves.Load(Path.Combine(root, "campaign", FeaturedShelves.FileName));
+        var imports = ImportShelf.Load(Path.Combine(root, "campaign", "ocg-imports.txt"), cards).Packs;
+        Profile At(int circuit)
+        {
+            var p = Profile.New(starter, cards, printings);
+            for (int i = 0; i < Math.Min(circuit, circuits.All.Count); i++)
+                for (int m = 0; m < circuits.All[i].Matches.Count; m++) p.MatchWins[Profile.MatchKey(i, m)] = 1;
+            circuits.NoteBand(p);
+            Arrivals.Visit(p, circuits.ShopYear(p));
+            return p;
+        }
+        ShopShelves Shelves(Profile p)
+        {
+            int year = circuits.ShopYear(p);
+            var housePacks = new List<PackSet>();
+            foreach (var (_, _, m) in circuits.HouseMatches(p))
+            {
+                if (!deckFiles.TryGetValue(m.Deck, out var f)) continue;
+                var deck = Deck.LoadYdk(f);
+                var set = SelectionPacks.Build(m.Deck, "SP-" + m.Deck, deck.Main.Concat(deck.Extra).Select(c => Ygo.Engine.DeckBuilding.Banlist.BaseCode(c, cards)), p, year, printings, cards,
+                    SelectionPacks.PriceFor(m.Deck, circuits));
+                if (set.CardCount > 0) housePacks.Add(set);
+            }
+            return ShopShelves.Build(p, circuits, catalog, featured, housePacks, ImportShelf.IsOpen(p, circuits) ? imports : Array.Empty<PackSet>());
+        }
+        bool Holds(PackSet s, uint c) => PackOdds.ForCard(s, c).Any(o => o.PerPack > 0);
+        // The same lists built by hand from the shelves: on sale in their order, locked featured rows, the 3 oldest later boosters.
+        List<(PackSet set, OfferState state)> Expected(ShopShelves shelves, int shopYear, uint c)
+        {
+            var onSale = shelves.OnSale.Where(s => Holds(s, c)).Select(s => (s, OfferState.OnSale));
+            var lockedSets = shelves.Featured.Where(r => r.Locked).Select(r => r.Set!).ToList();
+            var locked = lockedSets.Where(s => Holds(s, c)).Select(s => (s, OfferState.Locked));
+            var later = catalog.Sets.Where(s => YearOf(s) > shopYear && !lockedSets.Contains(s) && Holds(s, c))
+                .OrderBy(s => s.Info.Date, StringComparer.Ordinal).ThenBy(s => s.Info.Name, StringComparer.Ordinal).Take(3).Select(s => (s, OfferState.Later));
+            return onSale.Concat(locked).Concat(later).ToList();
+        }
+        string Show(List<PackOffer> offers) => string.Join(", ", offers.Select(o => o.State switch
+        {
+            OfferState.Locked => $"{o.Set.Info.Code} (opens at level {o.OpensAtLevel})",
+            OfferState.Later => $"{o.Set.Info.Code} (on sale from {o.OnSaleFrom})",
+            _ => o.Set.Info.Code,
+        }));
+
+        // A circuit whose featured shelf has a soon: row still locked on arrival.
+        int lockedAt = -1;
+        Profile? lp = null;
+        ShopShelves? ls = null;
+        for (int ci = 0; ci < circuits.All.Count && lockedAt < 0; ci++)
+        {
+            if (!featured.For(circuits.All[ci].Name).Any(x => x.Soon)) continue;
+            var p = At(ci);
+            var sh = Shelves(p);
+            if (sh.Featured.Any(r => r.Locked)) { lockedAt = ci; lp = p; ls = sh; }
+        }
+        if (lp == null || ls == null) Check("a circuit with a locked featured row (a soon: line)", false);
+        else
+        {
+            int year = circuits.ShopYear(lp);
+            var lockedRows = ls.Featured.Where(r => r.Locked).ToList();
+            // The card to look up: one of a locked row's cards that's also on sale and in later boosters, so all three states show.
+            var candidates = lockedRows.SelectMany(r => r.Set!.Pool.Values.SelectMany(c => c)).Distinct().ToList();
+            uint pick = 0;
+            List<PackOffer> offers = new List<PackOffer>();
+            foreach (var c in candidates)
+            {
+                var found = PackFinder.WithCard(ls, catalog, year, c);
+                if (pick == 0 || found.Select(o => o.State).Distinct().Count() > offers.Select(o => o.State).Distinct().Count()) { pick = c; offers = found; }
+                if (offers.Select(o => o.State).Distinct().Count() == 3) break;
+            }
+            var expected = Expected(ls, year, pick);
+            bool sameList = offers.Select(o => (o.Set, o.State)).SequenceEqual(expected);
+            bool ordered = offers.Zip(offers.Skip(1), (a, b) => a.State <= b.State).All(x => x);
+            bool fields = offers.All(o => o.Odds.SequenceEqual(PackOdds.ForCard(o.Set, pick))
+                && (o.State == OfferState.Locked ? o.OpensAtLevel == lockedRows.First(r => r.Set == o.Set).OpensAtLevel && o.OpensAtLevel > 0 : o.OpensAtLevel == 0)
+                && (o.State == OfferState.Later ? o.OnSaleFrom == o.Set.Year && YearOf(o.Set) > year : o.OnSaleFrom == "")
+                && o.IsHouse == SelectionPacks.IsHousePack(o.Set) && o.IsImport == ImportShelf.IsImport(o.Set));
+            var laterYears = offers.Where(o => o.State == OfferState.Later).Select(o => YearOf(o.Set)).ToList();
+            Check($"{circuits.All[lockedAt].Name} (shop {year}), {Name(pick)}: {Show(offers)}: on sale in the shelves' order, then the locked featured row, "
+                  + "then at most 3 later boosters oldest first, with their odds, levels and years",
+                sameList && ordered && fields && offers.Select(o => o.State).Distinct().Count() == 3
+                && laterYears.Count <= PackFinder.MaxLater && laterYears.Zip(laterYears.Skip(1), (a, b) => a <= b).All(x => x));
+            // A card on many shelves: more than 3 later boosters hold it, only the oldest 3 are listed.
+            var reprinted = catalog.Sets.Where(s => YearOf(s) > year).SelectMany(s => s.Pool.Values.SelectMany(c => c).Distinct())
+                .GroupBy(c => c).Where(g => g.Count() > 3).Select(g => g.Key).FirstOrDefault();
+            var many = reprinted == 0 ? new List<PackOffer>() : PackFinder.WithCard(ls, catalog, year, reprinted);
+            Check($"a card in more than 3 later boosters ({Name(reprinted)}) lists the oldest 3: {Show(many.Where(o => o.State == OfferState.Later).ToList())}",
+                reprinted != 0 && many.Count(o => o.State == OfferState.Later) == 3 && many.Select(o => (o.Set, o.State)).SequenceEqual(Expected(ls, year, reprinted)));
+            // House packs: on sale, marked, in the shelves' order.
+            var houseRow = ls.House.FirstOrDefault();
+            var houseCard = houseRow == null ? 0 : houseRow.Set!.Pool.Values.SelectMany(c => c).FirstOrDefault(c => Holds(houseRow.Set!, c));
+            var withHouse = houseCard == 0 ? new List<PackOffer>() : PackFinder.WithCard(ls, catalog, year, houseCard);
+            Check($"a house pack's card ({Name(houseCard)}): {Show(withHouse)}, the house pack on sale and marked",
+                withHouse.Any(o => o.Set == houseRow!.Set && o.State == OfferState.OnSale && o.IsHouse && !o.IsImport)
+                && withHouse.Select(o => (o.Set, o.State)).SequenceEqual(Expected(ls, year, houseCard)));
+            // An alternate artwork: the base card's offers once mapped, none as it is (pools hold base codes).
+            var onSaleCards = new HashSet<uint>(ls.OnSale.Where(s => !SelectionPacks.IsHousePack(s)).SelectMany(s => s.Pool.Values.SelectMany(c => c)));
+            var alt = cards.All.FirstOrDefault(c => c.Alias != 0 && cards.Get(c.Alias) != null && onSaleCards.Contains(c.Alias));
+            if (alt == null) Check("an alternate artwork of a card on sale", false);
+            else
+            {
+                var mapped = PackFinder.WithCard(ls, catalog, year, Ygo.Engine.DeckBuilding.Banlist.BaseCode(alt.Code, cards));
+                var direct = PackFinder.WithCard(ls, catalog, year, alt.Alias);
+                Check($"an alternate artwork ({alt.Name}, {alt.Code} -> {alt.Alias}) mapped with Banlist.BaseCode gives the base card's {mapped.Count} offers; unmapped, none",
+                    mapped.Count > 0 && mapped.Select(o => (o.Set, o.State)).SequenceEqual(direct.Select(o => (o.Set, o.State)))
+                    && PackFinder.WithCard(ls, catalog, year, alt.Code).Count == 0);
+            }
+            Check("a card in no pack gives no offers", PackFinder.WithCard(ls, catalog, year, filler[0]).Count == 0);
+        }
+
+        // Imports: from the Expert band on, an OCG-only card's import pack is on sale and marked.
+        int late = Enumerable.Range(0, circuits.All.Count).FirstOrDefault(i => circuits.IsLateBand(i));
+        var ip = At(late);
+        var ish = Shelves(ip);
+        var importSet = ish.Imports.Select(r => r.Set!).FirstOrDefault();
+        var importCard = importSet == null ? 0 : importSet.Pool.Values.SelectMany(c => c).FirstOrDefault(c => Holds(importSet, c));
+        var withImport = importCard == 0 ? new List<PackOffer>() : PackFinder.WithCard(ish, catalog, circuits.ShopYear(ip), importCard);
+        Check($"an import's card at {circuits.All[late].Name} ({Name(importCard)}): {Show(withImport)}, the import on sale and marked",
+            importSet != null && withImport.Any(o => o.Set == importSet && o.State == OfferState.OnSale && o.IsImport && !o.IsHouse)
+            && withImport.Select(o => (o.Set, o.State)).SequenceEqual(Expected(ish, circuits.ShopYear(ip), importCard)));
+        return failures;
+    }
+
     private static int VersionChecks(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog, Ygo.Engine.DeckBuilding.CardTexts texts,
         List<Ygo.Engine.DeckBuilding.Banlist> allLists, Ygo.Engine.DeckBuilding.TextRules masterTexts, Ygo.Engine.DeckBuilding.TextRules alleyTexts)
     {

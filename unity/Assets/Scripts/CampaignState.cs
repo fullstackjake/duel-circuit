@@ -841,6 +841,31 @@ namespace YgoCampaign.Game
                    ?? Voice.Pick("house-pack:about", Profile, Circuits, fill)?.Text ?? "";
         }
 
+        /// <summary>
+        /// A deck of yours was renamed in the editor (its file moved): every stored reference to its old name follows, the deck
+        /// you play, the Tag Cup partners' picks, the wishlist's deck, the Library cups' winning decks and your seat in a bracket under way; the save is
+        /// written when one changed. False when nothing named it.
+        /// </summary>
+        public bool RenameDeckReferences(string oldName, string newName)
+        {
+            if (Profile == null || oldName == newName) return false;
+            bool changed = false;
+            if (Profile.Deck == oldName) { Profile.Deck = newName; changed = true; }
+            foreach (var partner in Profile.PartnerDecks.Where(p => p.Value == oldName).Select(p => p.Key).ToList())
+            {
+                Profile.PartnerDecks[partner] = newName;
+                changed = true;
+            }
+            if (Profile.WishlistFor == oldName) { Profile.WishlistFor = newName; changed = true; }
+            foreach (var decks in Profile.LibraryDecks.Values)
+                if (decks.Remove(oldName)) { decks.Add(newName); changed = true; }
+            // A bracket under way: the deck you entered with.
+            if (Profile.Bracket?.Slots is BracketEntrant[] slots)
+                foreach (var seat in slots.Where(e => e != null && e.You && e.Deck == oldName)) { seat.Deck = newName; changed = true; }
+            if (changed) Save();
+            return changed;
+        }
+
         /// <summary>The shop's list for this visit: the featured shelf, New arrivals, house packs, imports and the back shelves.</summary>
         public ShopShelves? Shelves() =>
             Profile == null || Shop == null ? null : ShopShelves.Build(Profile, Circuits, Shop, Featured, HousePackSets(), ImportPackSets());

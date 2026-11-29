@@ -80,7 +80,7 @@ can't break them.
 ## Working conventions
 
 - Commit and push only when the owner says so. Never commit `vendor/ygopro-core`.
-- Tickets live in Linear (team "Jake", key JAK; projects First hour, Post-game, Polish, End game), not GitHub Issues.
+- Tickets live in Linear (team "Jake", key JAK; projects First hour, New content, Post-game, Polish, End game), not GitHub Issues.
   File new findings there and put the JAK id in the commit message.
 - Specs end with an "Owner decisions" section, recommendation first; record answers as "Decided (owner, date)".
 - Report in short sentences; say what was verified and what wasn't (audio is never heard: checks run muted).

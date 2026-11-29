@@ -36,7 +36,7 @@ Duel Circuit is a **free, fan-made, single-player** Yu-Gi-Oh! game for Windows a
 - **After the Gauntlet:** the Format Library (12 cups that replay famous formats, from Goat format to Ryzeal), the Back Alley (duels where you bet DP or a card), and the Champion's Ladder (10 steps to the top).
 - **Duels:** click a card to act, tag duels, Free Duel, 41 historic ban lists, and replays you can share as a text code.
 - **CPU duelists:** they read card text, only use what a real player could see, and plan ahead. 50 decks have their own playbook.
-- **Deck building:** a card search, test games, EDOPro deck import, a Recipe Book of 82 decks, and 74 historic tournament decks (a different set).
+- **Deck building:** a card search, a ban list menu, Save as and Rename, Find in packs (which packs hold a card, and your odds), test games, EDOPro deck import, a Recipe Book of 82 decks, and 74 historic tournament decks (a different set).
 - **Collecting:** packs from real TCG sets. Every copy has its own rarity (26 rarity finishes), a grade from 1 to 10, and wear.
 - **Look and sound:** summon scenes, a big banner when an ace monster arrives, music made in code, controller support.
 

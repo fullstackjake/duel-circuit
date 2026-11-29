@@ -456,6 +456,96 @@ public static class DeckBuildingTest
                   && viaYdk.Main.SequenceEqual(deck.Main), $"{deck.Name}: YDKE and .ydk round trip");
         }
 
+        Console.WriteLine("\nDeck library: Rename, Clash, name length (EDITOR-BUNDLE-SPEC-2026-11-28)");
+        {
+            var temp = Path.Combine(Path.GetTempPath(), "ygo-decklib-" + Guid.NewGuid().ToString("N"));
+            var builtInDir = Path.Combine(temp, "decks");
+            var ownDir = Path.Combine(temp, "mods", "decks");
+            try
+            {
+                Directory.CreateDirectory(builtInDir);
+                var filler = new Deck { Main = Enumerable.Repeat(89631139u, 3).Concat(Enumerable.Repeat(46986414u, 3)).ToList(), Extra = { 63977008 } };
+                File.WriteAllText(Path.Combine(builtInDir, "Builtin.ydk"), DeckCodes.ToYdk(filler));
+                var lib = new DeckLibrary(builtInDir, ownDir);
+                lib.Save(new Deck { Name = "Alpha", Campaign = true, Main = filler.Main.ToList(), Extra = filler.Extra.ToList() });
+                lib.Save(new Deck { Name = "Gamma", Main = filler.Main.Take(2).ToList() });
+                string OwnFiles() => string.Join(", ", Directory.GetFiles(ownDir).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
+                var alphaText = File.ReadAllText(Path.Combine(ownDir, "Alpha.ydk"));
+
+                bool ok = lib.Rename("Alpha", "Beta", out var final, out var err);
+                var betaPath = Path.Combine(ownDir, "Beta.ydk");
+                Check(ok && final == "Beta" && err == "" && !File.Exists(Path.Combine(ownDir, "Alpha.ydk")) && File.Exists(betaPath)
+                      && File.ReadAllText(betaPath) == alphaText && alphaText.Contains("#campaign\n") && lib.IsCampaign("Beta") && lib.IsOwn("Beta")
+                      && !lib.Contains("Alpha") && lib.Load("Beta").Main.SequenceEqual(filler.Main) && lib.Load("Beta").Name == "Beta",
+                    $"Rename Alpha -> {final}: the file moves (old one gone), contents and #campaign kept, the library's names follow ({OwnFiles()})");
+
+                ok = lib.Rename("Builtin", "Mine", out final, out err);
+                Check(!ok && err.Length > 0 && File.Exists(Path.Combine(builtInDir, "Builtin.ydk")) && !lib.Contains("Mine"), $"a built-in deck isn't renamed (\"{err}\")");
+                ok = lib.Rename("Nobody", "Mine", out final, out err);
+                Check(!ok && err.Length > 0 && !lib.Contains("Mine"), $"a deck that doesn't exist isn't renamed (\"{err}\")");
+                bool empty = lib.Rename("Beta", "   ", out _, out var errEmpty), same = lib.Rename("Beta", " Beta ", out _, out var errSame);
+                Check(!empty && !same && errEmpty.Length > 0 && errSame.Length > 0 && File.Exists(betaPath), $"an empty name (\"{errEmpty}\") and the same name (\"{errSame}\") are refused");
+                var gammaText = File.ReadAllText(Path.Combine(ownDir, "Gamma.ydk"));
+                bool clashOwn = lib.Rename("Beta", "gamma", out _, out var errClash), clashBuiltIn = lib.Rename("Beta", "BUILTIN", out _, out var errBuiltIn);
+                Check(!clashOwn && !clashBuiltIn && errClash.Contains("Gamma") && errBuiltIn.Contains("Builtin") && File.ReadAllText(Path.Combine(ownDir, "Gamma.ydk")) == gammaText
+                      && File.ReadAllText(betaPath) == alphaText && lib.Contains("Beta") && lib.Contains("Gamma"),
+                    $"a name another deck has, ignoring case, is refused and nothing moves (\"{errClash}\"; \"{errBuiltIn}\")");
+
+                ok = lib.Rename("Beta", "BETA", out final, out err);
+                var listed = Directory.GetFiles(ownDir).Select(Path.GetFileName).ToList();
+                Check(ok && final == "BETA" && lib.Contains("BETA") && !lib.Contains("Beta") && listed.Contains("BETA.ydk") && !listed.Contains("Beta.ydk")
+                      && listed.Count == 2 && File.ReadAllText(Path.Combine(ownDir, "BETA.ydk")) == alphaText && lib.IsCampaign("BETA"),
+                    $"a rename that only changes case works (\"{err}\"; files: {OwnFiles()})");
+
+                Check(lib.Clash("gamma") == "Gamma" && lib.Clash("Gamma") == "Gamma" && lib.Clash(" beta ") == "BETA" && lib.Clash("builtin") == "Builtin" && lib.Clash("Nobody") == null,
+                    $"Clash: gamma -> {lib.Clash("gamma")}, \" beta \" -> {lib.Clash(" beta ")}, builtin -> {lib.Clash("builtin")}, Nobody -> {lib.Clash("Nobody") ?? "null"}");
+
+                // SafeName never shortens a name (the editor limits what you type), so an old long-named deck saves in place.
+                var longName = new string('x', 63) + " " + new string('y', 6);
+                lib.Save(new Deck { Name = longName, Main = filler.Main.ToList() });
+                bool savedWhole = lib.Contains(longName);
+                if (savedWhole)
+                {
+                    var reloaded = lib.Load(longName);
+                    reloaded.Main.Add(89631139u);
+                    lib.Save(reloaded);
+                }
+                var longFiles = Directory.GetFiles(ownDir).Where(f => Path.GetFileName(f).StartsWith("xxx")).ToList();
+                Check(DeckLibrary.MaxNameLength == 64 && DeckLibrary.SafeName(longName) == longName && DeckLibrary.SafeName(" a/b ") == "a-b" && DeckLibrary.SafeName("  ") == "new deck"
+                      && savedWhole && longFiles.Count == 1 && Path.GetFileNameWithoutExtension(longFiles[0]) == longName && lib.Load(longName).Main.Count == filler.Main.Count + 1,
+                    $"SafeName keeps a {longName.Length}-character name whole, so a long-named deck saves in place ({longFiles.Count} file); the editor's limit is {DeckLibrary.MaxNameLength}");
+
+                // A move the file system refuses (a read-only folder): false with a reason, no exception, the deck still under its
+                // old name, no temporary file left. Needs Unix permissions (and not root); skipped elsewhere.
+                if (!OperatingSystem.IsWindows() && Environment.UserName != "root")
+                {
+                    var before = File.ReadAllText(Path.Combine(ownDir, "Gamma.ydk"));
+                    File.SetUnixFileMode(ownDir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                    bool movedNormal, movedCase;
+                    string errNormal, errCase;
+                    try
+                    {
+                        movedNormal = lib.Rename("Gamma", "Delta", out _, out errNormal);
+                        movedCase = lib.Rename("Gamma", "GAMMA", out _, out errCase);
+                    }
+                    finally
+                    {
+                        File.SetUnixFileMode(ownDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    }
+                    var names = Directory.GetFiles(ownDir).Select(Path.GetFileName).ToList();
+                    Check(!movedNormal && !movedCase && errNormal.StartsWith("Couldn't rename Gamma") && errCase.StartsWith("Couldn't rename Gamma")
+                          && names.Contains("Gamma.ydk") && !names.Any(n => n!.EndsWith(".tmp")) && File.ReadAllText(Path.Combine(ownDir, "Gamma.ydk")) == before
+                          && lib.Contains("Gamma") && !lib.Contains("Delta") && !lib.Contains("GAMMA"),
+                        $"a refused move (read-only folder) returns false and leaves the deck as it was (\"{errNormal}\")");
+                }
+                else Console.WriteLine("  (skipped: the read-only folder check needs Unix permissions)");
+            }
+            finally
+            {
+                if (Directory.Exists(temp)) Directory.Delete(temp, true);
+            }
+        }
+
         Console.WriteLine("\nBot test (background thread)");
         var tester = new DeckTester();
         var mine = Deck.LoadYdk(Path.Combine(root, "decks", "warriors.ydk"));

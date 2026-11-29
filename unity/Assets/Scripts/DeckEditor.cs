@@ -75,13 +75,16 @@ namespace YgoCampaign.Game
         private List<Deck>? _references;
         private Text _favoriteLabel = null!;
         private Button _starterButton = null!, _favoriteButton = null!;
+        /// <summary>The left column's Find in packs (campaign only, DeckEditor.FindPacks); null until built.</summary>
+        private Button? _findButton;
 
         /// <summary>Mark starter and Favorite act on the picked card: dimmed until there is one.</summary>
         private void SetCardButtons(bool on)
         {
             var T = UiTheme.Current;
-            foreach (var b in new[] { _starterButton, _favoriteButton })
+            foreach (var b in new[] { _starterButton, _favoriteButton, _findButton })
             {
+                if (b == null) continue;
                 b.interactable = on;
                 b.GetComponentInChildren<Text>().color = on ? T.Text : T.Text.WithAlpha(0.4f);
             }
@@ -338,6 +341,7 @@ namespace YgoCampaign.Game
         {
             DropFormatLists(format);
             CloseLeaveDialog(); // a question left open last time (Close from outside)
+            CloseBundleOverlays(); // the ban list menu, the name menu and dialog, Find in packs, Save's bar (DeckEditor.BanMenu)
             // Free play and the campaign keep the list each showed last apart: free play's default (the newest TCG list)
             // never reaches the campaign editor, which stays as it was (spec part B).
             if (OwnedCards == null && _format == null) _freeBanIndex = _banIndex;
@@ -366,6 +370,7 @@ namespace YgoCampaign.Game
             if (owned == null && _look != LookAny && _look != LookAltArt) _look = LookAny;
             foreach (var go in _freeTools) go.SetActive(owned == null);
             foreach (var go in _campaignTools) go.SetActive(owned != null);
+            ShowFindButton(); // campaign only (DeckEditor.FindPacks)
             _root.gameObject.SetActive(true);
             _shownFrame = Time.frameCount;
             _root.SetAsLastSibling();
@@ -378,6 +383,7 @@ namespace YgoCampaign.Game
                 _banIndex = list;
                 RefreshDeck();
             }
+            _openedList = _banlists[_banIndex].Name; // what a hand pick is compared with (free play's Save dot)
             RunSearch();
             // On open the first result is focused (shown on the left, ringed, not armed); searches and pages never move the focus.
             _focusZone = FocusZone.None;
@@ -394,7 +400,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>Controller Y: star / unstar the selected card.</summary>
-        public void ControllerFavorite() { if (_leaveDialog == null) ToggleFavorite(); } // (nothing under the leave question)
+        public void ControllerFavorite() { if (!Modal) ToggleFavorite(); } // (nothing under the leave question)
 
         // ------------------------------------------------------------------ Controller
 
@@ -405,10 +411,10 @@ namespace YgoCampaign.Game
         public void ControllerBack() => BackOne();
 
         /// <summary>Controller LB / RB: previous / next page of search results (the More panel covers them while it's open).</summary>
-        public void ControllerPage(int delta) { if (_leaveDialog == null) TurnPage(delta); }
+        public void ControllerPage(int delta) { if (!Modal) TurnPage(delta); }
 
         /// <summary>Controller View (the hint bar's "more filters"): opens or closes the More filters panel.</summary>
-        public void ControllerMore() { if (_leaveDialog == null) ToggleMore(); }
+        public void ControllerMore() { if (!Modal) ToggleMore(); }
 
         // Read-outs for automated checks.
         public int CardCount(DeckSection section) => Section(_deck, section).Count;
@@ -567,7 +573,7 @@ namespace YgoCampaign.Game
 
             // Artwork switch on a card with many artworks, outside any deck.
             NewDeck();
-            CycleBanlist(-_banIndex); // no limits
+            SetBanlist(0); // no limits
             _searchField.text = "dark magician";
             var dm = _results.FirstOrDefault(c => c.Name == "Dark Magician");
             if (dm != null)
@@ -652,6 +658,8 @@ namespace YgoCampaign.Game
             if (_dirty) ClearRecovery();
             _shownFrame = Time.frameCount;
             CloseLeaveDialog();
+            CloseBundleOverlays();
+            _buying = false;
             ClearFeedback();
             _dragging = false;
 #if ENABLE_INPUT_SYSTEM
@@ -811,34 +819,39 @@ namespace YgoCampaign.Game
             _favoriteButton = Button(282, 598, 98, 34, "☆ Favorite", ToggleFavorite);
             _favoriteLabel = _favoriteButton.GetComponentInChildren<Text>();
             _starterLabel = _starterButton.GetComponentInChildren<Text>();
+            // A third card-action row (EDITOR-BUNDLE-UI section 5.1): Find in packs (campaign only) and the Ban Passes beside it;
+            // the deck-wide blocks under it moved down 38 px.
+            BuildFindButton(); // (DeckEditor.FindPacks)
             SetCardButtons(false);
 
-            Label(20, 646, 360, 24, "OPENING HAND", 13).color = T.Caption;
             // Ban Passes (campaign): shown for cards the ban list limits.
-            var passButtons = Ui.Box(_root, 196, 642, 184, 28);
-            Button(0, 0, 88, 28, "+ Pass", AddPass, passButtons);
-            Button(94, 0, 88, 28, "− Pass", RemovePass, passButtons);
+            var passButtons = Ui.Box(_root, 200, 640, 180, 34);
+            Button(0, 0, 87, 34, "+ Pass", AddPass, passButtons);
+            Button(93, 0, 87, 34, "− Pass", RemovePass, passButtons);
             _passButtons = passButtons.gameObject;
             _passButtons.SetActive(false);
-            _odds = Label(20, 672, 360, 92, "", 14, TextAnchor.UpperLeft);
+            Label(20, 684, 360, 24, "OPENING HAND", 13).color = T.Caption;
+            _odds = Label(20, 710, 360, 92, "", 14, TextAnchor.UpperLeft);
             _odds.supportRichText = true;
 
-            Label(20, 776, 360, 24, "TEST AGAINST A BOT", 13).color = T.Caption;
-            Button(20, 804, 34, 30, "<", () => CycleOpponent(-1));
-            _opponentLabel = Label(58, 804, 284, 30, "", 15, TextAnchor.MiddleCenter);
-            Button(346, 804, 34, 30, ">", () => CycleOpponent(+1));
-            Button(20, 840, 34, 30, "<", () => CycleOpponentDeck(-1));
-            _opponentDeckLabel = Label(58, 840, 284, 30, "", 15, TextAnchor.MiddleCenter);
-            Button(346, 840, 34, 30, ">", () => CycleOpponentDeck(+1));
-            Button(20, 878, 220, 34, "Play 100 games", RunTest);
-            Button(250, 878, 130, 34, "Cancel", () => { _tester.Cancel(); ShowTestProgress(); });
-            _testResult = Label(20, 920, 360, 150, "Your deck plays quick games against the bot, alternating who goes first.", 14, TextAnchor.UpperLeft);
+            Label(20, 814, 360, 24, "TEST AGAINST A BOT", 13).color = T.Caption;
+            Button(20, 842, 34, 30, "<", () => CycleOpponent(-1));
+            _opponentLabel = Label(58, 842, 284, 30, "", 15, TextAnchor.MiddleCenter);
+            Button(346, 842, 34, 30, ">", () => CycleOpponent(+1));
+            Button(20, 878, 34, 30, "<", () => CycleOpponentDeck(-1));
+            _opponentDeckLabel = Label(58, 878, 284, 30, "", 15, TextAnchor.MiddleCenter);
+            Button(346, 878, 34, 30, ">", () => CycleOpponentDeck(+1));
+            Button(20, 916, 220, 34, "Play 100 games", RunTest);
+            Button(250, 916, 130, 34, "Cancel", () => { _tester.Cancel(); ShowTestProgress(); });
+            _testResult = Label(20, 958, 360, 112, "Your deck plays quick games against the bot, alternating who goes first.", 14, TextAnchor.UpperLeft);
             _testResult.supportRichText = true;
         }
 
         private void BuildToolbar()
         {
-            _nameField = Ui.Input(Box(_root, 410, 10, 250, 40), "deck name", UiTheme.Size(TextRole.Body), v => { _deck.Name = v; MarkDirty(); FitName(false); });
+            _nameField = Ui.Input(Box(_root, 410, 10, 216, 40), "deck name", UiTheme.Size(TextRole.Body), v => { _deck.Name = v; MarkDirty(); FitName(false); });
+            _nameField.characterLimit = DeckLibrary.MaxNameLength; // what you type (an older deck's longer name still shows its first 64)
+            BuildNameMenuButton(); // "▼" on the field's end: Save as… and Rename… (DeckEditor.Names)
             BuildUnsavedMark(Button(668, 10, 70, 40, "Save", Save)); // its dot while the deck has unsaved changes (DeckEditor.Leave)
             Button(744, 10, 64, 40, "New", () => AskFirst(NewDeck));
             Button(814, 10, 80, 40, "Delete", Delete);
@@ -871,7 +884,7 @@ namespace YgoCampaign.Game
                 Button(942, 58, 100, 34, "Import .ydk", PickYdkFile).gameObject,
             };
             Button(1048, 58, 30, 34, "<", () => CycleBanlist(-1));
-            _banLabel = Label(1080, 58, 278, 34, "", 15, TextAnchor.MiddleCenter);
+            _banLabel = BuildBanSelect(); // the label is a select box: a click (or L) opens the ban list menu (DeckEditor.BanMenu)
             Button(1360, 58, 30, 34, ">", () => CycleBanlist(+1));
             _status = Label(410, 98, 980, 26, "", 16);
             // One line (Small); a longer message (Build's comparison, Save as new's how-to) ends in "…" and its tooltip has it whole.
@@ -1050,6 +1063,7 @@ namespace YgoCampaign.Game
             if (_reading != null) Destroy(_reading.gameObject);
             var root = Ui.Stretched("Reading", _root, Vector2.zero, Vector2.one);
             _reading = root;
+            _readingInfo = info;
             var dim = Ui.Image(root, T.Scrim.WithAlpha(0.75f));
             Ui.Clickable((RectTransform)dim.transform, CloseReading);
             var panel = Box(root, 330, 140, 1260, 800);
@@ -1115,6 +1129,8 @@ namespace YgoCampaign.Game
             Button(1100, 740, 130, 40, "Close", CloseReading, panel);
             Button(950, 740, 140, 40, "Related cards", () => { CloseReading(); _selected = info; ShowRelated(); }, panel);
             Button(800, 740, 140, 40, "Add to deck", () => Add(info, side: false), panel);
+            // Campaign only: the packs on sale with this card (DeckEditor.FindPacks); the reading view stays open under it.
+            if (FindOffered) Button(650, 740, 140, 40, "Find in packs", () => OpenFindPacks(info), panel);
             root.SetAsLastSibling();
         }
 
@@ -1122,7 +1138,11 @@ namespace YgoCampaign.Game
         {
             if (_reading != null) Destroy(_reading.gameObject);
             _reading = null;
+            _readingInfo = null;
         }
+
+        /// <summary>The card the reading view shows (Find in packs and P act on it), or null.</summary>
+        private CardInfo? _readingInfo;
 
         /// <summary>For automated checks: the card detail (its Artwork button), showing a card.</summary>
         public CardDetail DebugDetail(CardInfo info)
@@ -1760,6 +1780,8 @@ namespace YgoCampaign.Game
             _rebuilt = false;
             // New keeps the list showing: a hand-picked one showing is picked for this deck too.
             _deckListPicked = _handList != null && _banlists[_banIndex].Name == _handList;
+            _savedName = null; // not on disk yet
+            _openedList = _banlists[_banIndex].Name;
             ShowName(_deck.Name);
             _labelField.SetTextWithoutNotify("");
             RefreshDeck();
@@ -1831,6 +1853,8 @@ namespace YgoCampaign.Game
             else if (FreePlay && _handList != null && _banlists.FindIndex(b => b.Name == _handList) is int picked && picked >= 0) _banIndex = picked;
             else if (FreePlay && Banlist.NewestTcg(_banlists) is int newest && newest >= 0) _banIndex = newest;
             _deckListPicked = false; // not picked for this deck yet
+            _savedName = name;
+            _openedList = _banlists[_banIndex].Name;
             RefreshDeck();
             SetStatus(_deck.Campaign && OwnedCards == null
                 ? $"Opened campaign deck {name}. You can play it anywhere; saving here makes a free copy (edit the original in the campaign)."
@@ -1841,6 +1865,8 @@ namespace YgoCampaign.Game
         public event Action<string>? SavedAsNew;
 
         private RectTransform? _savePrompt;
+        /// <summary>The most names a "find a free name" loop tries before it stops (it never hangs).</summary>
+        private const int MaxNameTries = 1000;
         /// <summary>Recipe, Build or Import made a whole new deck since it was opened or saved: Save asks how to save.</summary>
         private bool _rebuilt;
 
@@ -1854,6 +1880,43 @@ namespace YgoCampaign.Game
             CloseSavePrompt();
             NoteListPick(); // before the comparison: a list picked by hand is a change to save
             var name = DeckLibrary.SafeName(string.IsNullOrWhiteSpace(_deck.Name) ? "new deck" : _deck.Name);
+            // A name that belongs to another deck (ignoring case) is refused: nothing is written (it overwrote it before).
+            if (_library.Clash(name) is string other && other != _savedName)
+            {
+                // A deck not saved yet (new, imported, or a recovery copy) named exactly like one of your decks of this kind: ask
+                // to overwrite that one or save as a new deck (Save's bar), never silently.
+                if (_savedName == null && other == name && OfThisKind(other))
+                {
+                    var there = _library.Load(other);
+                    if (Contents(there) == Contents(_deck)) NothingToSave(name, there);
+                    else AskHowToSave(name);
+                    return;
+                }
+                SetStatus($"<color={UiTheme.Current.BadHex}>There's already a deck called {other}: pick another name.</color>");
+                return;
+            }
+            // Only the capitals changed: a rename, never a plain save (on a case-insensitive disk that would write over the old
+            // file, as the other kind when it's a campaign deck opened in free play). Off for a deck Rename is off for.
+            if (_savedName != null && name != _savedName && string.Equals(name, _savedName, StringComparison.OrdinalIgnoreCase) && _library.Contains(_savedName))
+            {
+                if (RenameBlocked() is string why) { SetStatus($"<color={UiTheme.Current.BadHex}>{why}</color>"); return; }
+                if (OfThisKind(_savedName))
+                {
+                    if (RenameTo(name))
+                    {
+                        var renamed = StatusText;
+                        SaveNow();
+                        SetStatus(renamed);
+                    }
+                    return;
+                }
+            }
+            // The name field was edited on a saved deck of yours: rename it, or save these cards as a new deck (DeckEditor.Names).
+            if (_savedName != null && name != _savedName && _library.Contains(_savedName) && OfThisKind(_savedName) && RenameBlocked() == null)
+            {
+                AskRenameOrSaveAs(_savedName, name);
+                return;
+            }
             var saved = _library.Contains(name) && _library.IsOwn(name) ? _library.Load(name) : null;
             // Nothing changed but at most the title (Recipe on a deck that already is that recipe, starters and notes
             // included): say so, and make no copy. Anything else Recipe, Build or Import changed (they replace your starters
@@ -1899,6 +1962,8 @@ namespace YgoCampaign.Game
             ShowName(name);
             _dirty = false;
             _rebuilt = false;
+            _savedName = name;
+            _openedList = _banlists[_banIndex].Name;
             ClearRecovery();
             if (_recoveryBar != null) { Destroy(_recoveryBar.gameObject); _recoveryBar = null; }
             RefreshDeck();
@@ -1919,7 +1984,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var suggestion = _deck.Note("title").Length > 0 && DeckLibrary.SafeName(_deck.Note("title")) != name ? _deck.Note("title") : $"{name} (new)";
-            for (int n = 2; _library.Contains(DeckLibrary.SafeName(suggestion)); n++) suggestion = $"{(_deck.Note("title").Length > 0 ? _deck.Note("title") : name)} ({n})";
+            for (int n = 2; n < MaxNameTries && _library.Clash(suggestion) != null; n++) suggestion = $"{(_deck.Note("title").Length > 0 ? _deck.Note("title") : name)} ({n})";
             var bar = Box(_root, 406, 92, 998, 40);
             _savePrompt = bar;
             Ui.Image(bar, T.NoticeBar);
@@ -1941,6 +2006,7 @@ namespace YgoCampaign.Game
         {
             if (_savePrompt != null) Destroy(_savePrompt.gameObject);
             _savePrompt = null;
+            _renameAsk = null;
         }
 
         /// <summary>
@@ -1948,11 +2014,13 @@ namespace YgoCampaign.Game
         /// gave it, so it never reads the same as the old one. With <paramref name="play"/> (the campaign) it becomes the
         /// deck you play; otherwise your campaign deck stays as it was.
         /// </summary>
-        private void SaveAsNew(string typed, bool play)
+        private void SaveAsNew(string typed, bool play, bool named = false)
         {
-            var from = _deck.Name;
-            // These cards are already one of your decks: open that one (and play it) instead of saving a copy of it.
-            if (SavedCopyOf(_deck) is string same)
+            var from = _savedName ?? _deck.Name;
+            var savedBefore = _savedName; // null: never saved, no file to keep
+            // These cards are already one of your decks: open that one (and play it) instead of saving a copy of it. (Not when
+            // the player named the new deck: Save as… and "Save as new" after editing the name make the copy asked for.)
+            if (!named && SavedCopyOf(_deck) is string same)
             {
                 CloseSavePrompt();
                 LoadDeck(same);
@@ -1963,7 +2031,7 @@ namespace YgoCampaign.Game
             }
             var title = typed.Trim().Length > 0 ? typed.Trim() : $"{_deck.Name} (new)";
             var name = DeckLibrary.SafeName(title);
-            if (_library.Contains(name)) { SetStatus($"There's already a deck called {name}: pick another name."); return; }
+            if (_library.Clash(name) is string taken) { SetStatus($"There's already a deck called {taken}: pick another name."); return; }
             CloseSavePrompt();
             _deck.Name = name;
             // A copied title (a recipe's "Stall Burn") would show both decks under one name in the campaign and duels.
@@ -1977,9 +2045,11 @@ namespace YgoCampaign.Game
                 _library.Save(_deck);
             }
             if (play && OwnedCards != null) SavedAsNew?.Invoke(_deck.Name);
-            SetStatus(play && OwnedCards != null ? $"Saved as {_deck.Name}, now your campaign deck; {from} is kept as it was."
-                : OwnedCards != null ? $"Saved as {_deck.Name}; {from} is kept, and your campaign deck hasn't changed. To play {_deck.Name}, pick it with < > under your deck on the campaign screen."
-                : $"Saved as {_deck.Name}; {from} is kept as it was.");
+            // A deck never saved had no file to keep: then just where it went.
+            bool kept = savedBefore != null && savedBefore != _deck.Name && _library.Contains(savedBefore);
+            SetStatus(play && OwnedCards != null ? $"Saved as {_deck.Name}, now your campaign deck" + (kept ? $"; {from} is kept as it was." : ".")
+                : OwnedCards != null ? $"Saved as {_deck.Name}" + (kept ? $"; {from} is kept, and" : ";") + $" your campaign deck hasn't changed. To play {_deck.Name}, pick it with < > under your deck on the campaign screen."
+                : kept ? $"Saved as {_deck.Name}; {from} is kept as it was." : $"Saved as {_deck.Name}.");
         }
 
         /// <summary>
@@ -2002,18 +2072,21 @@ namespace YgoCampaign.Game
             {
                 // Campaign decks are marked as such, and never overwrite a free deck of the same name.
                 _deck.Campaign = true;
-                while (_library.Contains(_deck.Name) && !_library.IsCampaign(_deck.Name)) _deck.Name += " (campaign)";
+                // (Ignoring case: on a case-insensitive disk "foo deck" is the file "Foo Deck".)
+                for (int n = 0; n < MaxNameTries && _library.Clash(_deck.Name) is string other && !_library.IsCampaign(other); n++) _deck.Name += " (campaign)";
             }
             else if (_deck.Campaign)
             {
                 // Outside the campaign a campaign deck is a recipe: saving changes makes a free copy.
                 _deck.Campaign = false;
-                while (_library.IsCampaign(_deck.Name)) _deck.Name += " (copy)";
+                for (int n = 0; n < MaxNameTries && _library.Clash(_deck.Name) is string other && _library.IsCampaign(other); n++) _deck.Name += " (copy)";
             }
             ShowName(_deck.Name);
             _library.Save(_deck);
             _dirty = false;
             _rebuilt = false;
+            _savedName = _deck.Name;
+            _openedList = _banlists[_banIndex].Name; // saved under it: picking it back isn't a change
             ClearRecovery();
             if (_recoveryBar != null) { Destroy(_recoveryBar.gameObject); _recoveryBar = null; }
             _openIndex = Math.Max(0, OpenableDecks.IndexOf(_deck.Name));
@@ -2424,7 +2497,7 @@ namespace YgoCampaign.Game
             {
                 var baseName = deck.Name + " (imported)";
                 var free = baseName;
-                for (int n = 2; _library.Names.Any(x => string.Equals(x, free, StringComparison.OrdinalIgnoreCase)); n++) free = $"{deck.Name} (imported {n})";
+                for (int n = 2; n < MaxNameTries && _library.Names.Any(x => string.Equals(x, free, StringComparison.OrdinalIgnoreCase)); n++) free = $"{deck.Name} (imported {n})";
                 deck.Name = free;
             }
             Change(d =>
@@ -2438,7 +2511,15 @@ namespace YgoCampaign.Game
             }, "Import .ydk", $"Imported {System.IO.Path.GetFileName(path)}");
             ShowName(_deck.Name);
             _rebuilt = true;
-            SetStatus(read.Summary(System.IO.Path.GetFileName(path)) + " Save asks how to save it.");
+            // An imported deck is a new deck (never a rename of the one that was open): Save keeps it under its own name, or,
+            // named like one of your decks, asks to overwrite that one or save it as a new deck.
+            _savedName = null;
+            var importName = DeckLibrary.SafeName(_deck.Name);
+            var taken = _library.Clash(importName);
+            SetStatus(read.Summary(System.IO.Path.GetFileName(path))
+                      + (taken == null ? $" Save keeps it as a new deck, {importName}."
+                          : taken == importName && OfThisKind(taken) ? $" Save asks whether to overwrite {taken} or save it as a new deck."
+                          : $" There's already a deck called {taken}: rename this one, then Save."));
             return true;
         }
 
@@ -2482,7 +2563,9 @@ namespace YgoCampaign.Game
         {
             try
             {
-                var text = $"#recovery {_deck.Name}\n#recovery-time {DateTime.Now:yyyy-MM-dd HH:mm}\n" + DeckCodes.ToYdk(_deck);
+                // The name it's saved under too (a typed name may be another deck's): Restore keeps saving to the right file.
+                var text = $"#recovery {_deck.Name}\n#recovery-time {DateTime.Now:yyyy-MM-dd HH:mm}\n"
+                           + (_savedName != null ? $"#recovery-saved {_savedName}\n" : "") + DeckCodes.ToYdk(_deck);
                 System.IO.File.WriteAllText(RecoveryPath, text);
             }
             catch (System.IO.IOException) { }
@@ -2522,6 +2605,9 @@ namespace YgoCampaign.Game
                 _undo.Clear();
                 _redo.Clear();
                 _dirty = true;
+                // The file it was saved under (a recovery copy from before this line: none, so Save's name checks apply).
+                var savedAs = lines.FirstOrDefault(l => l.StartsWith("#recovery-saved "))?.Substring(16).Trim();
+                _savedName = savedAs != null && _library.Contains(savedAs) ? savedAs : null;
                 ShowName(name);
                 Destroy(bar.gameObject);
                 RefreshDeck();
@@ -2536,7 +2622,7 @@ namespace YgoCampaign.Game
         {
             var copy = _deck.Clone();
             var name = $"{_deck.Name} (copy)";
-            for (int n = 2; _library.Contains(DeckLibrary.SafeName(name)); n++) name = $"{_deck.Name} (copy {n})";
+            for (int n = 2; n < MaxNameTries && _library.Clash(name) != null; n++) name = $"{_deck.Name} (copy {n})";
             copy.Name = name;
             copy.Campaign = OwnedCards != null;
             // A titled deck's copy gets its own title too, or both read the same everywhere.
@@ -2671,6 +2757,9 @@ namespace YgoCampaign.Game
             _banLabel.fontSize = UiTheme.Size(TextRole.Small);
             Ui.OneLine(_banLabel, UiTheme.Floor);
             ShowTip(banTip, banFull, _banLabel.text != banFull);
+            // Always on: the full text when it's cut, then how to open the menu (EDITOR-BUNDLE-UI 1.1).
+            banTip.Body = (banTip.Body.Length > 0 ? banTip.Body + "\n\n" : "") + "Click or press L to pick a list.";
+            banTip.enabled = true;
             var problems = DeckRules.Validate(_deck, EffectiveList, _cards);
             if (OwnedCards != null) problems.AddRange(CollectionRules.Validate(_deck, OwnedCards, _cards));
             // Cards that weren't out yet in the list's format (in the campaign only when it's era-limited).
@@ -2691,7 +2780,7 @@ namespace YgoCampaign.Game
             // is picked); a real list, and the campaign's No limits, read green.
             _problems.text = problems.Count == 0
                 ? OwnedCards == null && banlist.Name == Banlist.None.Name
-                    ? $"<color={T.WarnHex}>No ban list picked ({banlist.Name}): only deck size and 3 copies are checked. Pick a list with < >.</color>"
+                    ? $"<color={T.WarnHex}>No ban list picked ({banlist.Name}): only deck size and 3 copies are checked. Click Ban list above or press L to pick one.</color>"
                     : $"<color={T.GoodHex}>This deck is legal under {banlist.Name}.</color>"
                 : string.Join("\n", problems.Take(7).Select(p => $"<color={T.BadHex}>•</color> {p.Message}"))
                   + (problems.Count > 7 ? $"\n...and {problems.Count - 7} more." : "");
@@ -3341,21 +3430,6 @@ namespace YgoCampaign.Game
             if (names.Count == 0) return;
             _openIndex = (_openIndex + delta + names.Count) % names.Count;
             _openLabel.text = DeckLabel(names[_openIndex]);
-        }
-
-        private void CycleBanlist(int delta)
-        {
-            _recipes = null;
-            _banIndex = (_banIndex + delta + _banlists.Count) % _banlists.Count;
-            _listPickedByHand = true;
-            _handList = _banlists[_banIndex].Name;
-            _deckListPicked = true;
-            RefreshDeck();
-            // The Limit filter (or a typed limit: / legal) reads the picked list: the results follow it.
-            if (BanFilterOn) RunSearch();
-            else if (MoreOpen) ShowMorePanel(); // the LIMIT caption names the list
-            // The text note reads the picked list.
-            if (_selected != null && _versions.PlayerTexts(_versions.Canonical(_selected.Code)).Count > 1) ShowDetail(_selected);
         }
 
         /// <summary>

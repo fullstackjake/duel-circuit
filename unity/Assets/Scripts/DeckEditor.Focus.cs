@@ -320,10 +320,12 @@ namespace YgoCampaign.Game
 
             bool typing = Typing();
             // (The leave question takes Enter and Esc itself, DeckEditor.Keys: nothing under it moves.)
-            bool blocked = typing || _typingLastFrame || _reading != null || _browser != null || _leaveDialog != null || _keysTakenFrame == Time.frameCount;
+            // (So do Save's bars, the menus, the name dialog, Find in packs and a pack bought from it: Enter there is theirs.)
+            bool blocked = typing || _typingLastFrame || _reading != null || _browser != null || _leaveDialog != null || _savePrompt != null || Modal
+                           || _keysTakenFrame == Time.frameCount;
             _typingLastFrame = typing;
             if (!blocked) Keys();
-            if (_reading == null && _leaveDialog == null) Wheel();
+            if (_reading == null && !Modal) Wheel();
         }
 
 #if ENABLE_INPUT_SYSTEM
@@ -657,6 +659,7 @@ namespace YgoCampaign.Game
             var list = new List<(string, InputField)> { ("deck name", _nameField), ("label", _labelField), ("search", _searchField) };
             if (MoreOpen) list.Add(("archetype", _archetypeField));
             if (_savePrompt != null && _savePrompt.GetComponentInChildren<InputField>() is InputField saveAs) list.Add(("save-as name", saveAs));
+            if (_nameDialog != null && _nameInput != null) list.Add(("name dialog", _nameInput));
             return list;
         }
 

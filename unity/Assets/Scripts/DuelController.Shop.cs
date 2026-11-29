@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -778,6 +779,208 @@ namespace YgoCampaign.Game
                 yield return Frames(2);
                 _campaignScreen.Close();
                 UiTheme.Current = UiTheme.MainStreet;
+            }
+#endif
+
+#if ENABLE_INPUT_SYSTEM
+            // 11. Find in packs (EDITOR-BUNDLE-SPEC-2026-11-28 part U, JAK-37): from the campaign editor, a card on sale is listed
+            // with its odds; Buy asks, charges exactly the price through the shop's path (the set's sink), shows the shop's
+            // opening over the editor (no shop list, no visit counted); Done (Esc) comes back with the copy counted; Esc closes
+            // the panel; the free-play editor has none.
+            {
+                if (_shop.IsOpen) _shop.Close();
+                _campaignScreen.Close();
+                DebugAtLeastDp(profile, 50_000);
+                _campaign.Save();
+                var shelvesNow = _campaign.Shelves();
+                // A card you don't own yet, in the pack on sale most likely to give it (so buying until it comes is quick and sure):
+                // the panel, the editor's detail and the copies must all change when it does.
+                PackSet? findSet = null;
+                uint findCode = 0;
+                double best = 0;
+                foreach (var set in shelvesNow?.OnSale ?? new List<PackSet>())
+                {
+                    if (set.Info.Name.Length > 40) continue; // its row's name line whole
+                    foreach (var code in set.Pool.Values.SelectMany(c => c).Distinct())
+                    {
+                        if (profile.Collection.Count(code) > 0 || _cardPack!.Get(code) == null) continue;
+                        double perPack = PackOdds.ForCard(set, code).Sum(o => o.PerPack);
+                        if (perPack > best) { best = perPack; findSet = set; findCode = code; }
+                    }
+                }
+                Debug.Log($"shop check: (find in packs on {findCode} from {findSet?.Info.Name}: {best:0.00} a pack)");
+                var findInfo = findCode != 0 ? _cardPack!.Get(findCode) : null;
+                if (findSet == null || findInfo == null) Report("a real booster on sale with a common to find", false);
+                else
+                {
+                    _editor.Open(profile.Deck, EditorCollection(profile.Deck));
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    var button = _editor.DebugFindButton;
+                    _editor.DebugShow(findInfo);
+                    yield return Frames(2);
+                    var detailStart = _editor.DebugDetailText; // before any pack: "Not owned."
+                    bool findOpened = _editor.DebugOpenFindPacks();
+                    yield return Frames(2);
+                    var offers = _editor.DebugFindPacksOffers;
+                    var findRows = _editor.DebugFindPacksRows;
+                    int at = offers.FindIndex(o => o.Set == findSet);
+                    var expected = PackOdds.ForCard(findSet, findCode);
+                    var row = at >= 0 ? findRows[at] : "";
+                    Report($"the campaign editor shows Find in packs ({button.shown}); on {findInfo.Name} the panel opens ({findOpened}) and lists {findSet.Info.Name} on sale ({at}: \"{row}\") with the odds {(expected.Count > 0 ? expected[0].Text : "-")}",
+                        button.shown && findOpened && at >= 0 && offers[at].State == OfferState.OnSale && expected.Count > 0 && row.Contains(findSet.Info.Name)
+                        && expected.All(e => row.Contains($"{Rarities.Name(e.Rarity)} · {e.Text}")) && row.Contains($"{findSet.Price:N0} DP"));
+                    Report($"its own line says how many you own (\"{_editor.DebugFindPacksText.Split('\n').FirstOrDefault(l => l.StartsWith("You "))}\")",
+                        _editor.DebugFindPacksText.Contains(profile.Collection.Count(findCode) == 0 ? "You don't own it yet." : $"You own {profile.Collection.Count(findCode)}."));
+                    yield return Shot("11-find-packs");
+                    // Fix round: the question cancelled once charges nothing and opens nothing; the panel stays.
+                    {
+                        int dpCancel = profile.Dp, spentCancel = profile.DpSpent.GetValueOrDefault(findSet.Sink), packsCancel = profile.PacksOpened;
+                        _editor.DebugFindPacksBuy(at);
+                        yield return Frames(3);
+                        bool asked = _shop.DebugConfirm.Length > 0;
+                        yield return Press(UnityEngine.InputSystem.Key.Escape);
+                        yield return Frames(3);
+                        Report($"Buy, then Esc on the question: nothing charged ({dpCancel} -> {profile.Dp} DP, spent {spentCancel} -> {profile.DpSpent.GetValueOrDefault(findSet.Sink)}, packs {packsCancel} -> {profile.PacksOpened}), no opening ({_shop.DebugOpeningShown}); back to the panel ({_editor.DebugFindPacksOpen}, buying {_editor.DebugBuying}, over {_shop.DebugOverEditor})",
+                            asked && profile.Dp == dpCancel && profile.DpSpent.GetValueOrDefault(findSet.Sink) == spentCancel && profile.PacksOpened == packsCancel
+                            && !_shop.DebugOpeningShown && _editor.DebugFindPacksOpen && !_editor.DebugBuying && !_shop.DebugOverEditor && _editor.DebugFindPacksMessage.Length == 0);
+                    }
+                    // Buy: the shop's question over the editor, then Enter buys.
+                    int dpBefore = profile.Dp, spentBefore = profile.DpSpent.GetValueOrDefault(findSet.Sink), visits = profile.ShopVisits, packs = profile.PacksOpened;
+                    int earnedBefore = profile.DpEarned.Values.Sum();
+                    int ownBefore = profile.Collection.Count(findCode);
+                    _editor.DebugFindPacksBuy(at);
+                    yield return Frames(3);
+                    var question = _shop.DebugConfirm;
+                    Report($"Buy asks on the shop's canvas over the editor (\"{StripTags(question)}\"; over {_shop.DebugOverEditor}; the shop's list hidden {!_shop.DebugShopListShown}; the editor open {_editor.IsOpen}); nothing charged yet ({profile.Dp == dpBefore})",
+                        StripTags(question) == $"Buy a pack of {findSet.Info.Name} for {findSet.Price:N0} DP?" && _shop.DebugOverEditor && !_shop.DebugShopListShown && _editor.IsOpen && profile.Dp == dpBefore);
+                    yield return Shot("11-find-confirm");
+                    yield return Press(Enter);
+                    yield return Frames(3);
+                    int spent = profile.DpSpent.GetValueOrDefault(findSet.Sink) - spentBefore;
+                    Report($"Enter buys: {findSet.Sink} spent grows by exactly the price ({spent} of {findSet.Price}), one pack findOpened ({packs} -> {profile.PacksOpened}), no shop visit counted ({visits} -> {profile.ShopVisits}); the opening shows ({_shop.DebugOpeningShown}) with no shop list ({!_shop.DebugShopListShown})",
+                        spent == findSet.Price && profile.PacksOpened == packs + 1 && profile.ShopVisits == visits && _shop.DebugOpeningShown && !_shop.DebugShopListShown && _editor.IsOpen);
+                    yield return _shop.DebugRevealAll();
+                    yield return new WaitForSecondsRealtime(1.5f);
+                    var buttons = _shop.DebugOpeningButtons();
+                    Report($"the opening's buttons: {string.Join(", ", buttons)}", buttons.Contains("Done") && buttons.Any(b => b.StartsWith("Another")) && !buttons.Contains("Back to shop"));
+                    yield return Shot("11-find-opening");
+                    // Another: one more pack, bought the same way (charged twice in all; DP exact, a 4th copy's refund counted).
+                    _shop.DebugAnother();
+                    yield return Frames(3);
+                    yield return _shop.DebugRevealAll();
+                    yield return new WaitForSecondsRealtime(1.0f);
+                    int spentTwo = profile.DpSpent.GetValueOrDefault(findSet.Sink) - spentBefore, refunds = profile.DpEarned.Values.Sum() - earnedBefore;
+                    Report($"Another buys one more the same way: spent {spentTwo} (2 x {findSet.Price}), packs {packs} -> {profile.PacksOpened}, DP {dpBefore} -> {profile.Dp} (= {dpBefore} - {2 * findSet.Price} + {refunds} sold back)",
+                        spentTwo == 2 * findSet.Price && profile.PacksOpened == packs + 2 && profile.Dp == dpBefore - 2 * findSet.Price + refunds && _shop.DebugOpeningShown && _shop.DebugOverEditor);
+                    int ownMid = profile.Collection.Count(findCode);
+                    yield return Press(UnityEngine.InputSystem.Key.Escape);
+                    yield return Frames(3);
+                    int ownAfter = profile.Collection.Count(findCode);
+                    var message = _editor.DebugFindPacksMessage;
+                    Report($"Esc is Done: back to the editor (over {_shop.DebugOverEditor}, shop open {_shop.IsOpen}, buying {_editor.DebugBuying}) with the panel still open ({_editor.DebugFindPacksOpen}), its cursor on the row ({_editor.DebugFindCursor} of {at}), the copies counted ({ownBefore} -> {ownAfter}): \"{message}\"",
+                        !_shop.DebugOverEditor && !_shop.IsOpen && !_editor.DebugBuying && _editor.DebugFindPacksOpen && _editor.DebugFindCursor == at && ownMid == ownAfter
+                        && (ownAfter > ownBefore ? message == $"You pulled {findInfo.Name}! You own {ownAfter} now." : message == $"No {findInfo.Name} this time. You own {ownAfter}.")
+                        && _editor.DebugFindPacksText.Contains(ownAfter == 0 ? "You don't own it yet." : $"You own {ownAfter}."));
+                    // Bought until it comes (at most 30 packs): then the editor under the panel shows it owned (its detail, the
+                    // panel's own line and message), refreshed by Done.
+                    {
+                        for (int tries = 0; tries < 30 && profile.Collection.Count(findCode) <= ownBefore; tries++)
+                        {
+                            _editor.DebugFindPacksBuy(at);
+                            yield return Frames(3);
+                            yield return Press(Enter);
+                            yield return Frames(3);
+                            yield return Press(UnityEngine.InputSystem.Key.Escape);
+                            yield return Frames(3);
+                        }
+                        int pulled = profile.Collection.Count(findCode);
+                        var detailAfter = _editor.DebugDetailText;
+                        Report($"bought until {findInfo.Name} came ({ownBefore} -> {pulled} copies): the editor's detail shows it owned (\"{detailStart.Split('\n').FirstOrDefault(l => l.Contains("owned") || l.Contains("own"))}\" -> \"{detailAfter.Split('\n').FirstOrDefault(l => l.Contains("own"))}\"), the panel too (\"{_editor.DebugFindPacksMessage}\")",
+                            ownBefore == 0 && pulled > 0 && detailStart.Contains("Not owned.") && !detailAfter.Contains("Not owned.")
+                            && _editor.DebugFindPacksMessage == $"You pulled {findInfo.Name}! You own {pulled} now." && _editor.DebugFindPacksText.Contains($"You own {pulled}."));
+                    }
+                    var saved = Profile.Load(_campaign.SavePath);
+                    Report($"the save has the pack ({saved?.PacksOpened} packs, {saved?.Dp} DP)", saved != null && saved.PacksOpened == profile.PacksOpened && saved.Dp == profile.Dp);
+                    yield return Shot("11-find-after");
+                    // Short of DP: Enter on the pack says so, no question, no charge; the shop refuses the same way when asked directly.
+                    {
+                        int dpRich = profile.Dp;
+                        DebugSetDp(profile, findSet.Price - 1);
+                        int dpPoor = profile.Dp, packsPoor = profile.PacksOpened, spentPoor = profile.DpSpent.GetValueOrDefault(findSet.Sink);
+                        yield return Press(Enter);
+                        yield return Frames(2);
+                        var poorMessage = _editor.DebugFindPacksMessage;
+                        bool poorAsked = _shop.DebugConfirm.Length > 0 || _shop.DebugOverEditor;
+                        bool doneAtOnce = false;
+                        _shop.BuyAndOpenOver(findSet, () => doneAtOnce = true);
+                        yield return Frames(2);
+                        Report($"short of DP ({dpPoor}): Enter says so (\"{poorMessage}\"), no question ({poorAsked}); the shop asked directly refuses at once ({doneAtOnce}, over {_shop.DebugOverEditor}, opening {_shop.DebugOpeningShown}); nothing charged ({dpPoor} -> {profile.Dp}, packs {packsPoor} -> {profile.PacksOpened})",
+                            poorMessage == $"Not enough DP: a pack costs {findSet.Price:N0} DP, you have {dpPoor:N0}. Win campaign duels for more." && !poorAsked && doneAtOnce
+                            && !_shop.DebugOverEditor && !_shop.DebugOpeningShown && profile.Dp == dpPoor && profile.PacksOpened == packsPoor && profile.DpSpent.GetValueOrDefault(findSet.Sink) == spentPoor);
+                        DebugSetDp(profile, dpRich);
+                    }
+                    yield return Press(UnityEngine.InputSystem.Key.Escape);
+                    Report($"Esc closes the panel ({_editor.DebugFindPacksOpen}), the editor stays ({_editor.IsOpen})", !_editor.DebugFindPacksOpen && _editor.IsOpen);
+                    // The reading view has its own Find in packs.
+                    _editor.DebugReading();
+                    yield return Frames(2);
+                    var readingButtons = _editor.DebugReadingButtons;
+                    yield return Press(UnityEngine.InputSystem.Key.P);
+                    Report($"the reading view has Find in packs ({string.Join(", ", readingButtons)}); P there opens the panel for its card ({_editor.DebugFindPacksOpen})",
+                        readingButtons.Contains("Find in packs") && _editor.DebugFindPacksOpen);
+                    yield return Press(UnityEngine.InputSystem.Key.Escape);
+                    yield return Press(UnityEngine.InputSystem.Key.Escape);
+                    // Fix round: bought while the shop itself is open (the editor over it from the Recipe Book): Done puts the shop
+                    // back with its header and rows worked out again (the pack counted), no visit counted.
+                    {
+                        _shop.Open(visit: false);
+                        yield return Frames(3);
+                        int visitsOpen = profile.ShopVisits;
+                        _editor.DebugShow(findInfo);
+                        _editor.DebugOpenFindPacks();
+                        yield return Frames(2);
+                        _editor.DebugFindPacksBuy(Math.Max(0, _editor.DebugFindPacksOffers.FindIndex(o => o.Set == findSet)));
+                        yield return Frames(3);
+                        yield return Press(Enter);
+                        yield return Frames(3);
+                        bool openedOver = _shop.DebugOpeningShown;
+                        _shop.DebugFinishOver();
+                        yield return Frames(2);
+                        var meta = _shop.DebugMeta;
+                        Report($"bought with the shop open under it: Done puts the shop back ({_shop.IsOpen}, its list {_shop.DebugShopListShown}) with its header up to date (\"{meta}\", {profile.PacksOpened} packs), no visit ({visitsOpen} -> {profile.ShopVisits})",
+                            openedOver && _shop.IsOpen && _shop.DebugShopListShown && meta.Contains($"{profile.PacksOpened} packs") && profile.ShopVisits == visitsOpen);
+                        _shop.Hide();
+                        yield return Press(UnityEngine.InputSystem.Key.Escape);
+                    }
+                    _editor.Close();
+                    yield return Frames(2);
+                    // Fix round: a borrowed collection (a loaner's, a partner edit's) has no Find in packs: its counts aren't yours.
+                    _editor.Open(profile.Deck, new Collection());
+                    yield return Frames(3);
+                    _editor.DebugShow(findInfo);
+                    yield return Frames(2);
+                    var borrowedButton = _editor.DebugFindButton;
+                    bool borrowedOpened = _editor.DebugOpenFindPacks();
+                    Report($"an editor on a borrowed collection has no Find in packs (button {borrowedButton.shown}, panel {borrowedOpened})", !borrowedButton.shown && !borrowedOpened);
+                    _editor.Close();
+                    yield return Frames(2);
+                    // Free play: no Find in packs.
+                    _editor.Open(null);
+                    yield return Frames(3);
+                    _editor.DebugShow(findInfo);
+                    yield return Frames(2);
+                    var freeButton = _editor.DebugFindButton;
+                    bool freeOpened = _editor.DebugOpenFindPacks();
+                    yield return Press(UnityEngine.InputSystem.Key.P);
+                    _editor.DebugReading();
+                    yield return Frames(2);
+                    var freeReading = _editor.DebugReadingButtons;
+                    Report($"the free-play editor has no Find in packs (button {freeButton.shown}, panel {freeOpened}, P {_editor.DebugFindPacksOpen}, reading view: {string.Join(", ", freeReading)})",
+                        !freeButton.shown && !freeOpened && !_editor.DebugFindPacksOpen && !freeReading.Contains("Find in packs"));
+                    _editor.Close();
+                    _campaignScreen.Close();
+                    yield return Frames(2);
+                }
             }
 #endif
 

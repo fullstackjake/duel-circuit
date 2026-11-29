@@ -141,7 +141,8 @@ Built and reviewed (one fix round). The Evidence Collector's report is
 
 - [x] **Plain cards** (docs/dev/PLAIN-CARDS-SPEC-2026-11-20.md): built 2026-11-21 (section above).
 - [ ] **From the game review** (docs/dev/PRODUCTION-REVIEW-GAME-2026-11-20.md), each its own spec: Vera's rival matches,
-  the Champion's Circuit (New Game+), Hollis's lessons, Gus's puzzle book.
+  the Champion's Circuit (New Game+), Hollis's lessons, Gus's puzzle book. Tickets: Linear JAK-30 to JAK-33 (project
+  "New content"); the rewards screen, editor extras and audio pass 2 are JAK-34 to JAK-36.
 - [ ] **From the UI review** (docs/dev/PRODUCTION-REVIEW-UI-2026-11-20.md), each its own spec: the type scale and
   fonts (the owner picks one of the three font pairs in the Plain cards spec's appendix), then pack opening and results.
 
@@ -160,9 +161,8 @@ Built and reviewed (one fix round). The Evidence Collector's report is
     Save), "No limits" as the default list (free play opens on the newest TCG list), two-word search ranking (exact
     words first, in the editor only) and free play's "Not owned" (no ownership line in free play).
   - [ ] Small text at 1280x720 (M1).
-- [ ] **The ban list menu (M2)**, not built: the arrows are still the only way to pick a list (the spec's "Not in this
-  build").
-- [ ] **Save as / Rename (M5)**, not built.
+- [x] **The ban list menu (M2)**: built 2026-11-28 (docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md, "As built").
+- [x] **Save as / Rename (M5)**: built 2026-11-28 (same spec).
 - [ ] **Delete still uses "click Delete again"** (owner decision 5 of the quick-fixes spec: leave it for now). The
   alternative is the same dialog (Delete / Cancel), about an hour.
 - [ ] **Not verified (2026-11-20 quick fixes):** the keyboard, mouse and controller by hand (the checks use test devices,
@@ -170,8 +170,8 @@ Built and reviewed (one fix round). The Evidence Collector's report is
   targets; the Back Alley theme; sound; Windows; the legacy Input Manager branches (`#else` paths of the new key code).
 - [ ] **Back, then Save on a rebuilt deck:** "Choose how to save, then leave." is set on the status line under Save's
   own bar, so nobody sees it (`DeckEditor.Leave.cs:110`; docs/dev/EVIDENCE-2026-11-20.md, finding 1).
-- [ ] **Picking a ban list by hand isn't an unsaved change:** no dot, Back doesn't ask, and the pick is lost unless you
-  Save. Owner to decide whether a pick counts as a change (EVIDENCE-2026-11-20.md, finding 2).
+- [x] **Picking a ban list by hand isn't an unsaved change:** now it is, in free play only (campaign decks don't store a
+  list). Built 2026-11-28 (docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md; EVIDENCE-2026-11-20.md, finding 2).
 - [ ] **A 200-character search with no results** shows only "On: …" and a chip that wraps into two tiny lines
   (EVIDENCE-2026-11-20.md, finding 3).
 - [ ] **From code reading only (EVIDENCE-2026-11-20.md, smaller notes):** a leave-dialog title over about 140 characters
@@ -181,6 +181,15 @@ Built and reviewed (one fix round). The Evidence Collector's report is
   Ctrl+F's selected text, the `/` step, Delete's old question, Extra/Side order for problem clicks, the Ban Pass P.
 - [ ] **Decks with no ban list note** (campaign decks opened in free play, older free decks) now open under the newest
   TCG list and can read illegal there. As decided; noted so it isn't a surprise (EVIDENCE-2026-11-20.md, finding notes).
+
+## Editor bundle (built 2026-11-28; docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md)
+
+Ban list menu, Save as / Rename, Find in packs (Linear JAK-35, JAK-37). Not verified:
+
+- [ ] Windows (the whole bundle).
+- [ ] Controller B on the new panels (ban list menu, name dialog, Find in packs).
+- [ ] The Recipe Book -> editor -> buy -> shop route through the real UI (the check used `Open(visit:false)`).
+- [ ] A 1920x1080 shop-opening tag clip that predates this change.
 
 ## Card looks (from the 2026-11-07 build; docs/dev/CARD-LOOKS-PLAN-2026-11-07.md)
 

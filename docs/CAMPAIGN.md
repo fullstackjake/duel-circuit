@@ -186,6 +186,10 @@ In the campaign you build decks from **the cards you own**. Use **New deck** and
 
 Each change can be undone.
 
+**Where to get a card.** Select a card and click **Find in packs** (or press **P**) to see which packs on sale hold
+it, your odds in each, and buy one from there. See [PLAYING.md](PLAYING.md#find-in-packs). Renaming a deck in the
+editor updates your current deck, partners, wishlists, Library decks and a bracket in progress.
+
 ## Stuck? Scouting, advice and loaner decks
 
 **Scouting reports.** Click **Scout** on the versus screen, or read one after a loss. A report tells you the deck's

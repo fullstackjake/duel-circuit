@@ -8,7 +8,8 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The editor's shortcuts (docs/dev/EDITOR-QUICK-FIXES-SPEC-2026-11-20.md part D). Ctrl and Cmd both work on both systems.
     /// <list type="table">
-    /// <item>Ctrl/Cmd+S: Save, also while a text field has the keyboard.</item>
+    /// <item>Ctrl/Cmd+S: Save, also while a text field has the keyboard. Ctrl/Cmd+Shift+S: Save as…; F2: Rename… (DeckEditor.Names).</item>
+    /// <item>L: the ban list menu (DeckEditor.BanMenu); P: Find in packs, campaign only (DeckEditor.FindPacks). Not while typing.</item>
     /// <item>Ctrl/Cmd+Z: Undo; Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z: Redo. Not while typing (the field keeps the key).</item>
     /// <item>Ctrl/Cmd+F (also while typing) or "/" (a slash while typing): the search box takes the keyboard, its text selected.</item>
     /// <item>Esc: closes the top thing (the leave question, Save's bar, the reading view, the deck list, the test hand, the More
@@ -57,14 +58,31 @@ namespace YgoCampaign.Game
                 else if (enter) LeaveAnswer("save");
                 return;
             }
+            // A pack bought from Find in packs: the shop's confirm and opening have the keys (Esc and B are theirs).
+            if (BuyingLately) { Take(); return; }
+            // The name dialog takes Enter (its primary button) and Esc (Cancel), typing or not; nothing under it sees a key.
+            if (_nameDialog != null) { Take(); NameDialogKeys(esc, enter); return; }
             if (_dragging) return;
+            var nav = ReadNav();
+            // The menus and the Find in packs panel take every key while open (their own arrows, Enter and Esc).
+            if (_banMenu != null) { Take(); BanMenuKeys(nav); return; }
+            if (_nameMenu != null) { Take(); NameMenuKeys(nav); return; }
+            if (_findPanel != null) { Take(); FindPanelKeys(nav); return; }
             bool command = CommandHeld();
             // Overlays over the deck: the reading view, the deck list and Save's bar take Ctrl+S and Ctrl+F too (Save would re-ask
             // and wipe a typed name; the search box is out of sight); Undo / Redo also wait while the test hand covers the deck.
             // (Under the More panel all four work.)
             bool overlay = _reading != null || _browser != null || _savePrompt != null;
             bool covered = overlay || _handOverlay.gameObject.activeSelf;
+            // Ctrl/Cmd+Shift+S: Save as… (before Ctrl/Cmd+S, which would match first); F2: Rename…. Off under an overlay, as Save is.
+            if (command && s && ShiftHeld()) { if (!overlay) OpenNameDialog(rename: false); Take(); return; }
             if (command && s) { if (!overlay) Save(); Take(); return; }
+            if (nav.F2) { if (!overlay) AskRename(); Take(); return; }
+            // The rename question on Save's bar: Enter is Rename (never the focus keys' add).
+            if (_renameAsk != null && enter && !grace && Time.frameCount != _savePromptFrame) { RenameAnswer("rename"); Take(); return; }
+            // L: the ban list menu; P: Find in packs (campaign; also over the reading view, for its card). Not while typing.
+            if (nav.L && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf) { OpenBanMenu(); Take(); return; }
+            if (nav.P && !command && !grace && FindOffered && _browser == null && _savePrompt == null) { KeyFindPacks(); Take(); return; }
             if (command && f) { if (!overlay) AskSearchKeyboard(); Take(); return; }
             if (command && !typing && (y || (z && ShiftHeld()))) { if (!covered) Redo(); Take(); return; }
             if (command && !typing && z) { if (!covered) Undo(); Take(); return; }
@@ -95,7 +113,13 @@ namespace YgoCampaign.Game
         /// </summary>
         private void BackOne()
         {
+            if (BuyingLately) return; // the shop's confirm or opening over the editor has Esc and B
             if (_leaveDialog != null) LeaveAnswer("cancel");
+            else if (_nameDialog != null) CloseNameDialog();
+            else if (_nameMenu != null) CloseNameMenu();
+            else if (_banMenu != null) CloseBanMenu();
+            else if (_findPanel != null) CloseFindPanel();
+            else if (_renameAsk != null) RenameAnswer("cancel");
             else if (_savePrompt != null) CloseSavePrompt();
             else if (_reading != null) CloseReading();
             else if (_browser != null) CloseBrowser();

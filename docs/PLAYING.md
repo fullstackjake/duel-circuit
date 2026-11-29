@@ -234,9 +234,14 @@ further down work in more places.
 | **Ctrl+Z** | Undo | Does nothing (the box keeps the key) |
 | **Ctrl+Y** or **Ctrl+Shift+Z** | Redo | Does nothing |
 | **Ctrl+F** or **/** | Put the cursor in the search box, with its text selected | **Ctrl+F** works; **/** types a slash |
+| **L** | Open the ban list menu | Types an L |
+| **Ctrl+Shift+S** | Save as... (a new name) | Works |
+| **F2** | Rename... | Works |
+| **P** | Find in packs for the selected card (campaign only) | Types a P |
 | **Esc** | Close the top thing, then leave (see below) | Only leaves the box |
 
-- **Esc** closes one thing at a time, in this order: the "Save changes?" question, the bar that asks how to save, the
+- **Esc** closes one thing at a time, in this order (the ban list menu, the name box and the Find in packs panel close
+  first, when open): the "Save changes?" question, the bar that asks how to save, the
   bigger card view, the deck list, the test hand, the More filters. With none of them open, it goes Back.
 - Undo and Redo do nothing while the bigger card view, the deck list, the bar that asks how to save, or the test hand
   covers the deck. Save and search do nothing under the bigger card view, the deck list and that bar.
@@ -257,7 +262,8 @@ drag. The right stick scrolls the card's text. **B** does what **Esc** does: it 
 ### The main buttons
 
 The top row has **Save**, **New**, **Delete**, **Decks...** (open another deck), **Copy** and **Back**. A small amber
-dot on the **Save** button shows that the deck has changes you haven't saved. Under it:
+dot on the **Save** button shows that the deck has changes you haven't saved. The **▼** button on the deck's name field
+opens **Save as...** (**Ctrl+Shift+S**) and **Rename...** (**F2**). Under the top row:
 
 | Button | What it does |
 |---|---|
@@ -301,14 +307,32 @@ press **Back** again. With no unsaved changes, these buttons act at once. **Dele
 then click it again.
 
 **Saving over a deck:** if your changes would replace a saved deck with a very different one, the editor asks:
-**Overwrite it**, or **Save as new**.
+**Overwrite it**, or **Save as new**. A deck you've never saved, or one you import, that has another deck's name asks
+the same way.
 
-**Built-in decks** can't be changed. Saving one makes your own copy with the same name.
+**Names.** A deck's name holds up to 64 characters.
+- **Save as...** asks for a name and saves the deck under it. The deck you started from stays as it was saved.
+- **Rename...** asks for a name and renames the deck. No copy is left behind. In the campaign, your current deck, your
+  partners' decks, wishlists, Library decks and a bracket in progress follow the new name.
+- Change the name in the name field and press **Save**, and the editor asks **Rename**, **Save as new** or **Cancel**.
+- A name another deck already has, in any capital letters, is refused: the editor says so and writes nothing. That
+  includes the built-in decks. Changing only the capital letters of a name renames the deck.
+
+**Built-in decks** can't be changed or renamed. Saving one makes your own copy under a new name.
+
+### Find in packs
+
+In the campaign, click **Find in packs** (left side, or in the bigger card view) or press **P** to see where the selected
+card comes from, owned or not. The panel lists the packs on sale that hold it, each with its rarities, your odds of
+pulling it, its price and a **Buy** button. Packs that arrive later come below, greyed out. **Buy** asks you to confirm,
+then opens the pack over the editor as the shop does; **Done** brings you back with your collection updated. It isn't
+offered in free play or on a borrowed (loaner) collection.
 
 ### Ban lists
 
 The editor checks your deck as you build: 40 to 60 cards in the Main Deck, up to 15 in the Extra and 15 in the Side,
-and no more than 3 copies of a card. Choose a ban list with the arrows beside its name and it checks that too.
+and no more than 3 copies of a card. Choose a ban list and it checks that too: click its name (or press **L**) to open the list of ban lists, then click one,
+or use the arrow keys and **Enter**. The arrows beside the name step through the same list in the same order.
 
 You can pick today's lists, or dozens of historic TCG lists from 2004 to 2026. A historic deck switches to its own era's list
 when you open it.
@@ -321,7 +345,8 @@ when you open it.
 - **Save** remembers a list only if you picked it while that deck was open. For a new deck, a list you picked before
   starting it counts if it was still showing. A deck you never picked a list for keeps the list it had.
 
-Picking a list yourself isn't an unsaved change, so it doesn't light the dot; **Save** still writes it.
+In free play, picking a list yourself counts as an unsaved change: the dot lights, and **Back**, **New** and **Decks...**
+ask first. In the campaign it changes nothing, because the circuit picks the list.
 
 **"No limits"** checks only the deck size and 3 copies. If a free-play deck has no problems under it, the line under
 the deck reads amber and says no ban list is picked, instead of green "legal".
@@ -450,6 +475,7 @@ An empty **Favorites** says how to fill it: "Cards you mark ☆ Favorite show he
 | Look at the whole field | Hold **Space** |
 | Close a window, go back | **Esc** (in the deck editor it closes one thing at a time, then goes Back) |
 | Save, undo, redo, search in the deck editor | **Ctrl+S**, **Ctrl+Z**, **Ctrl+Y**, **Ctrl+F** or **/** (**Cmd** on a Mac) |
+| Save as, rename, ban lists, find in packs in the deck editor | **Ctrl+Shift+S**, **F2**, **L**, **P** |
 | Move through menus and the shop | Arrow keys, then **Enter** (or **Space**) |
 | Next line in a story scene | Click, **Space** or **Enter** |
 

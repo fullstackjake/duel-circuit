@@ -546,12 +546,12 @@ namespace YgoCampaign.Game
             _resultsLayer.GetComponentsInChildren<Text>().Where(t => t.transform.parent?.name == "Under" || t.name == "Under")
                 .Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")).ToList();
 
-        /// <summary>Picks the last ban list whose name passes <paramref name="match"/> (as the list arrows would); its name, or null.</summary>
+        /// <summary>Picks the last ban list whose name passes <paramref name="match"/> (as the list arrows or the menu would); its name, or null.</summary>
         public string? DebugBanlist(Func<Banlist, bool> match)
         {
             int at = _banlists.FindLastIndex(b => match(b));
             if (at < 0) return null;
-            CycleBanlist(at - _banIndex);
+            SetBanlist(at);
             return _banlists[_banIndex].Name;
         }
 

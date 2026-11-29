@@ -797,6 +797,7 @@ namespace YgoCampaign.Game
             _openingBack = Ui.BoxButton(_opening, 990, 984, 240, 56, "Back to shop", () =>
             {
                 if (_prizing) { FinishPrizes(); return; }
+                if (_over) { FinishOver(); return; }
                 BackToShop();
             }, TextRole.Label);
             _opening.gameObject.SetActive(false);
@@ -1390,7 +1391,7 @@ namespace YgoCampaign.Game
         {
             if (_prizing) return;
             _openAnother.gameObject.SetActive(true);
-            _openingBack.GetComponentInChildren<Text>().text = "Back to shop";
+            _openingBack.GetComponentInChildren<Text>().text = _over ? "Done" : "Back to shop";
             _openingBack.targetGraphic.color = UiTheme.Current.Button;
             ArrangeButtons();
         }
@@ -1416,6 +1417,106 @@ namespace YgoCampaign.Game
             return true;
         }
 
+        // ---- A pack bought from the deck editor (Find in packs) -----------------------------------------------------------
+
+        /// <summary>The opening shows over the deck editor (<see cref="BuyAndOpenOver"/>): the shop's own list stays hidden.</summary>
+        private bool _over;
+        private Action? _overDone;
+        /// <summary>The shop's parts that were showing before the opening came over the editor (put back after it).</summary>
+        private readonly List<GameObject> _overHidden = new List<GameObject>();
+
+        /// <summary>
+        /// Confirms, charges through the same path as Buy (Profile.Spend with set.Sink), and shows the opening only (no shop
+        /// list behind it; doesn't count a shop visit). "Another" buys one more the same way; Done (and Esc) closes it,
+        /// saves, runs CheckSets, and calls done. Refuses with a status line when DP are short or the set is locked (then
+        /// done runs at once: the editor's Find in packs panel says why before it asks).
+        /// </summary>
+        public void BuyAndOpenOver(PackSet set, Action done)
+        {
+            var profile = _state.Profile;
+            if (profile == null || _over || _prizing) { done(); return; }
+            Restock(); // the shelves as they are now (a set's locked row, the tags): no visit counted
+            bool onSale = _shelves?.OnSale.Contains(set) == true && !(_rowOf.TryGetValue(set, out var row) && row.Locked);
+            if (!onSale || profile.Dp < set.Price)
+            {
+                var T = UiTheme.Current;
+                _status.text = !onSale ? $"<color={T.BadHex}>{set.Info.Name} isn't on sale yet.</color>"
+                    : $"<color={T.BadHex}>Not enough DP:</color> a pack costs {set.Price} DP, you have {profile.Dp}. Win campaign duels for more.";
+                done();
+                return;
+            }
+            _over = true;
+            _overDone = done;
+            // The shop's canvas (over the editor's) with only the opening on it: the list, the header and the base hidden.
+            _overHidden.Clear();
+            bool wasOpen = _root.gameObject.activeSelf;
+            if (!wasOpen) _root.gameObject.SetActive(true);
+            foreach (Transform child in _root)
+                if (child != _opening && child.gameObject.activeSelf) { _overHidden.Add(child.gameObject); child.gameObject.SetActive(false); }
+            if (_root.GetComponent<Image>() is Image fill) fill.enabled = false;
+            _overWasOpen = wasOpen;
+            _opening.gameObject.SetActive(false);
+            _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {set.Price:N0} DP?", "Buy", () => Buy(set, 1));
+        }
+
+        private bool _overWasOpen;
+
+        /// <summary>Esc or the controller's back on the opening over the editor: Done.</summary>
+        private bool OverBack()
+        {
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+                if (device is UnityEngine.InputSystem.Keyboard k && k.enabled && k.escapeKey.wasPressedThisFrame) return true;
+            return UnityEngine.InputSystem.Gamepad.current != null && ControllerSupport.WasPressed(PadAction.Back);
+#else
+            return Input.GetKeyDown(KeyCode.Escape);
+#endif
+        }
+
+        /// <summary>Done over the editor: the opening goes, the shop's canvas is as it was, the save and set completion, then back.</summary>
+        private void FinishOver()
+        {
+            if (!_over) return;
+            _over = false;
+            _confirm.Close();
+            StopAllCoroutines();
+            _opening.gameObject.SetActive(false);
+            foreach (var go in _overHidden) if (go != null) go.SetActive(true);
+            _overHidden.Clear();
+            if (_root.GetComponent<Image>() is Image fill) fill.enabled = true;
+            ShopButtons();
+            // The collection grew: the shop's rows (set progress, tags) and its header worked out again for when it shows.
+            Restock();
+            _rows = RowsNow();
+            if (_overWasOpen && _state.Profile != null)
+            {
+                if (_backSelected) ShowBack();
+                else if (_selected != null) Select(_selected);
+                else ShowList();
+            }
+            if (!_overWasOpen) _root.gameObject.SetActive(false);
+            _state.Save();
+            _state.CheckSets();
+            _state.Save();
+            var done = _overDone;
+            _overDone = null;
+            done?.Invoke();
+        }
+
+        /// <summary>For checks: the header's line under the DP ("Sets up to 2005 · 333 cards · 34 packs").</summary>
+        public string DebugMeta => _meta.text;
+        /// <summary>For checks: the opening's "Another" (one more pack, bought the same way).</summary>
+        public void DebugAnother() { if (_openAnother.gameObject.activeInHierarchy) _openAnother.onClick.Invoke(); }
+        /// <summary>For checks: the opening (or its question) is over the editor.</summary>
+        public bool DebugOverEditor => _over;
+        /// <summary>For checks: Done on the opening over the editor.</summary>
+        public void DebugFinishOver() => FinishOver();
+        /// <summary>For checks: the opening screen's buttons' labels (active ones).</summary>
+        public List<string> DebugOpeningButtons() => new[] { _revealAll, _openAnother.gameObject, _openingBack.gameObject }
+            .Where(b => b.activeInHierarchy).Select(b => b.GetComponentInChildren<Text>().text).ToList();
+        /// <summary>For checks: the shop's own list or header is showing (it must not be over the editor).</summary>
+        public bool DebugShopListShown => _list.gameObject.activeInHierarchy;
+
         // ---- The keyboard ------------------------------------------------------------------------------
 
         // The arrows (or the d-pad) move the highlight and Enter (or Space) acts on it (ArrowNav): the shelves' rows (up/down,
@@ -1436,6 +1537,14 @@ namespace YgoCampaign.Game
             ArrowNav.DropButtonFocus(_root);
             if (_opening.gameObject.activeSelf) _confirm.Close();
             if (_confirm.Update()) return; // "Buy a pack?" is up: Enter buys, Escape cancels
+            if (_over)
+            {
+                // Over the editor: the question cancelled (nothing bought) or Done / Esc / B on the opening hands back to it.
+                if (!_opening.gameObject.activeSelf || OverBack()) { FinishOver(); return; }
+                var k = _keys.Read(_opening, _opening);
+                if (k.Any) PackKeys(k);
+                return;
+            }
             if (_opening.gameObject.activeSelf)
             {
                 var k = _keys.Read(_opening, _opening);

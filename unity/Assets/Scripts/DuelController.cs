@@ -322,6 +322,16 @@ namespace YgoCampaign.Game
                 OpenCampaignEditor(deck);
             };
             _editor.WhereToGet = code => _campaign.WhereToGet(code);
+            // Find in packs (campaign editor only: the editor offers it with a collection): the shop's packs with a card, and a
+            // pack bought there opened on the shop's canvas over the editor (EDITOR-BUNDLE-SPEC part U).
+            _editor.PacksWithCard = code => _campaign.Shelves() is ShopShelves shelves && _campaign.Shop is PackCatalog catalog
+                ? PackFinder.WithCard(shelves, catalog, _campaign.ShopYear, code) : new List<PackOffer>();
+            _editor.BuyPackFromEditor = (set, done) => _shop.BuyAndOpenOver(set, done);
+            _editor.DuelPoints = () => _campaign.Profile?.Dp ?? 0;
+            _editor.IsOwnCollection = c => ReferenceEquals(c, _campaign.Profile?.Collection);
+            // A renamed deck: the deck you play, partners' picks, the wishlist's deck and cup winners follow its new name.
+            _editor.PlaysDeck = name => _editor.OwnedCards != null && _campaign.Profile?.Deck == name;
+            _editor.Renamed += (from, to) => _campaign.RenameDeckReferences(from, to);
             _editor.PassAllowance = () => _campaign.PassAllowance;
             _editor.NoPass = _campaign.NoPass;
             _editor.EraLimited = () => _campaign.Profile?.EraLimited ?? false;
