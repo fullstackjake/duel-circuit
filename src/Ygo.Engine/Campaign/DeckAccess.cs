@@ -87,6 +87,7 @@ namespace Ygo.Engine.Campaign
                 {
                     Code = c.Code, Rarity = c.Rarity, Grade = c.Grade, Seed = c.Seed, Id = c.Id, Source = c.Source, Paid = c.Paid, Slab = c.Slab,
                     Floor = c.Floor, Submissions = c.Submissions, ReadyAt = c.ReadyAt, Text = c.Text, Set = c.Set, Printed = c.Printed,
+                    Keepsake = c.Keepsake,
                 }).ToList());
             }
             foreach (var code in recipe.Main.Concat(recipe.Extra).Concat(recipe.Side).Select(c => Banlist.BaseCode(c, cards)).Distinct())

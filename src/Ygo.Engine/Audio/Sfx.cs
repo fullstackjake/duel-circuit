@@ -88,6 +88,13 @@ namespace Ygo.Engine.Audio
             // A draw game: an open A chord (A, D, E) over a low A, neither win nor loss.
             ["draw_game"] = () => Normalize(Echo(Mix(Chord(new[] { 440.0, 587.3, 659.3 }, 1.2, 0, 1.1, 0.2),
                 Tone(220, 220, 1.2, Wave.Triangle, 0.01, 1.15, 0.3)), 0.18, 0.3), 0.6),
+            // The Album (Sfx.Album.cs): a page turning (three variants), two short ones for flipping through, a stamp.
+            ["pageturn"] = () => PageTurn(0),
+            ["pageturn_2"] = () => PageTurn(1),
+            ["pageturn_3"] = () => PageTurn(2),
+            ["pageturn_fast"] = () => PageTurnFast(0),
+            ["pageturn_fast_2"] = () => PageTurnFast(1),
+            ["stamp"] = Stamp,
         };
 
         /// <summary>Music loops by name: "menu" (calm). It loops cleanly. Duels play layered themes (<see cref="Themes"/>).</summary>
@@ -148,9 +155,9 @@ namespace Ygo.Engine.Audio
         }
 
         /// <summary>Filtered noise: the cutoff glides from <paramref name="c0"/> to <paramref name="c1"/>.</summary>
-        private static float[] Noise(double seconds, double c0, double c1, double attack, double decay, double volume, bool crackle = false)
+        private static float[] Noise(double seconds, double c0, double c1, double attack, double decay, double volume, bool crackle = false, int seed = 1234)
         {
-            var rng = new Random(1234);
+            var rng = new Random(seed);
             int n = Samples(seconds);
             var s = new float[n];
             double y = 0;

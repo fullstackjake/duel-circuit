@@ -116,4 +116,25 @@ public static class Loudness
         }
         return a * a + b * b - k * a * b;
     }
+
+    /// <summary>The spectral centroid in Hz: the power-weighted mean of the Goertzel powers at 25, 50 ... 16000 Hz.</summary>
+    public static double Centroid(float[] s, int rate)
+    {
+        double sum = 0, weighted = 0;
+        for (double f = 25; f <= 16000; f += 25)
+        {
+            double p = Goertzel(s, 0, s.Length, f, rate);
+            sum += p;
+            weighted += p * f;
+        }
+        return sum <= 0 ? 0 : weighted / sum;
+    }
+
+    /// <summary>The index of the loudest sample.</summary>
+    public static int PeakIndex(float[] s)
+    {
+        int best = 0;
+        for (int i = 1; i < s.Length; i++) if (Math.Abs(s[i]) > Math.Abs(s[best])) best = i;
+        return best;
+    }
 }

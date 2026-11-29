@@ -12,6 +12,10 @@
 #                        | setcomplete (the first set you complete: {set} is its name, {card} the card it pays)
 #                        | setcomplete:<set code> (that set completed)
 #                        | album (the first time the Album opens, from the campaign bar or the shop: Gus hands it over)
+#                        | albumcover:<cover id> (an Album open after the stamp paying that earned cover, covers.txt, is recorded:
+#                        at most 2 an open, the rest on later opens) | albumcovers (the first Album open after the Library opens)
+#                        | albumstamp:<stamp id> (an Album open after that stamp is recorded; gus-last-page waits for Gus's card).
+#                        All three fire only on an open where album-gift was seen or plays first: never gate them after: album-gift
 #                        | the Back Alley's (docs/dev/ALLEY-SPEC-2026-11-01.md section 12): alley | alleyvisit | open:<table> | alleyclear:<table>
 #                        | headliner:<id> | headlinerbeat:<id> | combobreaker:<id> | encore | fence | antewin | antelose | rail
 #                        | buyback | railgone | turncap | firstturn | unlisted | brawl | midnight | bracketwin:Alley Brawl
@@ -286,6 +290,73 @@ when: album
 old-gus: Binders are for trading, kid. Albums are for keeping.
 old-gus: Here. It was mine before the shop. Best copy up front, the rest behind it.
 old-gus: Empty pockets live on the Sets side. Each one says where to look. Don't let 'em nag you.
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The Album's covers (docs/dev/ALBUM-NEXT-DESIGN-2026-11-29.md section 2.3; lines: ALBUM-NEXT-LINES-2026-11-29.md).
+# albumcover:<cover id> fires on the next Album open after the stamp that pays it is recorded, at most 2 per open.
+# A cover scene never names a card; the stamp's own line lands after it, in the Album. They sit after album-gift on purpose:
+# an old save's first open plays Gus handing over the album before he hands over a cover for it.
+# ---------------------------------------------------------------------------------------------------------------------
+
+scene: album-cover-green-baize
+when: albumcover:green-baize
+-: Gus ducks under the counter and comes up with something wrapped in brown paper.
+old-gus: Five hundred cards. That old album's earned a change of clothes.
+old-gus: Green baize, same as the counter. Every card you own crossed it at least once.
+
+scene: album-cover-waxed-canvas
+when: albumcover:waxed-canvas
+old-gus: Two thousand cards. That's real weight, kid. Old leather won't carry it forever.
+old-gus: Waxed canvas. Takes rain, takes coffee, takes a Friday crowd. Wear whichever you like.
+
+scene: album-cover-gilt-edge
+when: albumcover:gilt-edge
+old-gus: Ten sets complete. A book like that ought to have gold on its edges.
+-: He fans the pages. The edges catch the light like a fresh pack's foil.
+old-gus: Had it done the old way. The binder said nobody asks for gilt anymore. Somebody does.
+
+scene: album-cover-archive-board
+when: albumcover:archive-board
+odile: Every rarity of one set. Someone who does that deserves better than glue and cardboard.
+odile: Archive board. Acid-free. Forty years from now, your commons will be as white as today.
+
+scene: album-cover-frosted-acrylic
+when: albumcover:frosted-acrylic
+odile: A ten. I looked for a long time under the loupe. I wanted to find something. Nothing.
+odile: Frosted acrylic, cut from my slab stock. Now the book looks like what's inside it.
+
+scene: album-cover-patchwork
+when: albumcover:patchwork
+old-gus: Six spreads, and every one of them picked by somebody in this shop.
+-: He sets down a cover stitched from scraps: red cloth, grey tweed, green baize, a tournament pin.
+old-gus: A bit from everyone who gave you a page. That's an album, in the end.
+
+scene: album-cover-library-buckram
+when: albumcover:library-buckram
+hollis: Eight spans of years, eight cards, and not one date wrong. The survey is complete.
+hollis: Library buckram: the cloth we bind the reference shelf in. It's built to be opened daily.
+hollis: Do open it daily. That's rather the point of a reference.
+
+# The premium covers (ALBUM-NEXT-DESIGN 2.3): albumcovers fires on the first Album open after LibraryOpen.
+# No price and no hurry in it: they're in the drawer, and the old cover is fine.
+scene: album-covers
+when: albumcovers
+old-gus: A champion's album shouldn't look like it came out of my back room. Even if it did.
+old-gus: I ordered in a few covers. They're in the drawer with the others. No rush. Yours suits you fine.
+
+# Gus's keepsake (ALBUM-NEXT-DESIGN 3.3-3.4): albumstamp:gus-last-page fires on the next Album open after the stamp is
+# recorded and Gus's card is given (Keepsakes.GusCard, a 9 slab: with the card missing from the data, the scene waits for it).
+# The card's name below is Keepsakes.GusCard's (`--album-test` checks it).
+scene: album-gus-card
+when: albumstamp:gus-last-page
+place: shop-night
+-: After closing, Gus waves you over to the counter. Half the lights are already off.
+old-gus: My first ten sets. Every last common. I'd stopped thinking anybody but me would bother.
+old-gus: When I gave you that album, I took one card out of the back pocket first. Wasn't ready to.
+-: He sets a slab on the counter: Gaia The Fierce Knight.
+-: The label's worn smooth where a thumb sat for twenty years.
+old-gus: Odile gave it a nine. Says the tenth point's my thumbprint. I'm keeping the thumbprint.
+old-gus: Back pocket's yours now. Albums are for keeping, kid. I did tell you that.
 
 scene: beginner-clear
 when: clear:Beginner Circuit

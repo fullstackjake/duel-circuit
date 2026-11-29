@@ -141,7 +141,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// The front page's 10 slots (0 = the hero). A slot you filled shows its copy (Raw, slab or at the desk); every other
         /// slot takes Odile's next pick: the most valuable copies in <see cref="AlbumIndex.Top"/> order, one per card, never
-        /// a copy or a card already placed on the page. With too few cards the rest are empty sleeves (Copy null).
+        /// a copy or a card already placed on the page, never a keepsake (Gus's has its own page; placing one by hand is fine). With too few cards the rest are empty sleeves (Copy null).
         /// </summary>
         public static IReadOnlyList<ShownCopy> Showcase(Profile profile, AlbumIndex index)
         {
@@ -158,8 +158,9 @@ namespace Ygo.Engine.Campaign
                     result[i] = new ShownCopy { Slot = i, Copy = copy, AtDesk = copy.AtDesk };
                 }
             }
+            // Odile never picks a keepsake (it has its own page: Gus's); you may still place one by hand.
             using var picks = index.Top(int.MaxValue).Select(e => e.Face)
-                .Where(c => byId.TryGetValue(c.Id, out var live) && ReferenceEquals(live, c)).GetEnumerator();
+                .Where(c => !c.IsKeepsake && byId.TryGetValue(c.Id, out var live) && ReferenceEquals(live, c)).GetEnumerator();
             for (int i = 0; i < Slots; i++)
             {
                 if (result[i] != null) continue;
@@ -183,7 +184,8 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// The 10 stands. A stand you filled shows its copy while it is a slab or at the desk; every other stand takes the
-        /// best slab not on a stand (grade high to low, then value, then set number). Copy null: no slab left (dust).
+        /// best slab not on a stand (grade high to low, then value, then set number), never a keepsake (placed by hand, one shows).
+        /// Copy null: no slab left (dust).
         /// </summary>
         public static IReadOnlyList<ShownCopy> StandsView(Profile profile, AlbumIndex index)
         {
@@ -206,25 +208,25 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// Stands drawn: max(5, min(10, slabs)) (UI doc 3.1). Slabs counts every slab you own plus a copy you placed on a stand
-        /// that is at the desk; a stand you placed past that count is still drawn (so a placed copy never hides).
+        /// Stands drawn: max(5, min(10, slabs)) (UI doc 3.1). Slabs counts every slab you own but keepsakes, plus a copy you placed
+        /// on a stand that is at the desk or a keepsake; a stand you placed past that count is still drawn (so a placed copy never hides).
         /// </summary>
         public static int StandsDrawn(Profile profile)
         {
             var byId = ById(profile);
-            int slabs = profile.Collection.All.Count(c => c.IsSlab), furthest = 0;
+            int slabs = profile.Collection.All.Count(c => c.IsSlab && !c.IsKeepsake), furthest = 0;
             var seen = new HashSet<int>();
             for (int i = 0; i < Stands; i++)
             {
                 var copy = PlacedStand(profile, byId, i);
                 if (copy == null || !seen.Add(copy.Id)) continue;
-                if (!copy.IsSlab) slabs++;
+                if (!copy.IsSlab || copy.IsKeepsake) slabs++;
                 furthest = i + 1;
             }
             return Math.Max(MinStandsDrawn, Math.Min(Stands, Math.Max(slabs, furthest)));
         }
 
-        /// <summary>The slab case: every slab not on a stand (placed or picked), grade high to low, then value, then set number.</summary>
+        /// <summary>The slab case: every slab not on a stand (placed or picked) and not a keepsake, grade high to low, then value, then set number.</summary>
         public static IReadOnlyList<CardCopy> Case(Profile profile, AlbumIndex index)
         {
             var onStands = new HashSet<int>(StandsView(profile, index).Where(s => s.Copy != null).Select(s => s.Copy!.Id));
@@ -432,13 +434,13 @@ namespace Ygo.Engine.Campaign
             return r;
         });
 
-        /// <summary>Your slabs, grade high to low, then value (high first), then set number, then copy id.</summary>
+        /// <summary>Your slabs but keepsakes (Odile's picks and the case leave them out), grade high to low, then value (high first), then set number, then copy id.</summary>
         private static IEnumerable<CardCopy> SlabsInOrder(Profile profile, AlbumIndex index)
         {
             var ranks = RanksOf(index);
             int Value(CardCopy c) => ranks.Value.TryGetValue(c.Id, out var v) ? v : profile.Collection.Value(c);
             int SetPlace(CardCopy c) => ranks.SetOrder.TryGetValue(c.Id, out var s) ? s : int.MaxValue;
-            return profile.Collection.All.Where(c => c.IsSlab)
+            return profile.Collection.All.Where(c => c.IsSlab && !c.IsKeepsake)
                 .OrderByDescending(c => c.Slab).ThenByDescending(Value).ThenBy(SetPlace).ThenBy(c => c.Id).ToList();
         }
     }

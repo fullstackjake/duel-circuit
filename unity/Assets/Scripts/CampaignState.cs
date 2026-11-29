@@ -246,6 +246,8 @@ namespace YgoCampaign.Game
             Featured = FeaturedShelves.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", FeaturedShelves.FileName));
             Voice = ShopVoice.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", ShopVoice.FileName));
             Voice.CardName = code => cards.Get(code)?.Name ?? code.ToString();
+            // The Album's covers (JAK-41: campaign/covers.txt; a missing file draws Gus's Old Album only).
+            Covers = CoverCatalog.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", CoverCatalog.FileName));
             Profile = Profile.Load(SavePath);
             WireCollection(Profile);
             // Saves count circuits by position: move their wins if circuits were added in between since.
@@ -301,16 +303,27 @@ namespace YgoCampaign.Game
         /// A campaign result's unlocks (call after the result is recorded, before saving): <paramref name="band"/> is the
         /// circuit's band for a one-on-one circuit duel, "" otherwise. The grants are on <see cref="DuelReward.Grants"/> too.
         /// </summary>
-        public List<Grant> AfterDuel(DuelReward reward, string band, DuelTally? tally, bool loaner, bool tag) =>
-            Profile == null ? new List<Grant>() : Announce(Unlocks.AfterDuel(Profile, reward, band, tally, loaner, tag));
+        public List<Grant> AfterDuel(DuelReward reward, string band, DuelTally? tally, bool loaner, bool tag)
+        {
+            if (Profile == null) return new List<Grant>();
+            var grants = Announce(Unlocks.AfterDuel(Profile, reward, band, tally, loaner, tag));
+            // A stamp met by the duel (its gifts, its drops): one results row (LINES 2.3), on every results screen through the
+            // reward's grants (display only: no card, no event, never announced as a card grant).
+            int stamps = CheckStamps().Count;
+            if (stamps > 0) reward.Grants.Add(new Grant { Kind = GrantKind.BountyToken, Character = StampRowCharacter, Text = StampResultsRow(stamps) });
+            return grants;
+        }
 
-        /// <summary>Set completion after the collection grew (packs, structure decks, trades, the used market): saves; the grants' line.</summary>
+        /// <summary>
+        /// Set completion after the collection grew (packs, structure decks, trades, the used market): saves; the grants' line,
+        /// with the Album stamp clause when a stamp was met (ALBUM-NEXT-DESIGN 2.2 "Told": "…and a new Album stamp.").
+        /// </summary>
         public string CheckSets()
         {
             if (Profile == null) return "";
             var grants = Announce(Unlocks.CheckSets(Profile));
             if (grants.Count > 0) Save();
-            return GrantsLine(grants);
+            return WithStampClause(GrantsLine(grants), CheckStamps().Count);
         }
 
         /// <summary>What's held and can be paid now (a Recipe set, the campaign screen opened): saves; the grants' line.</summary>
@@ -320,8 +333,52 @@ namespace YgoCampaign.Game
             var grants = Announce(Unlocks.PayOwed(Profile));
             grants.AddRange(Announce(Unlocks.CheckSets(Profile)));
             if (grants.Count > 0) Save();
-            return GrantsLine(grants);
+            return WithStampClause(GrantsLine(grants), CheckStamps().Count);
         }
+
+        // ---- The Album's stamps and covers (JAK-41) ----------------------------------------------------------------------
+
+        /// <summary>The Album's covers (campaign/covers.txt).</summary>
+        public CoverCatalog Covers { get; private set; } = CoverCatalog.Empty;
+
+        /// <summary>Today's date for a stamp (a check can set its own).</summary>
+        public static Func<DateTime> Today = () => DateTime.Today;
+
+        /// <summary>
+        /// Records the Album stamps the cheap measures now meet (cards, sets, slabs, Gem Mint, Gus's ten: AlbumStamps.Check
+        /// with no index), saving when any was; the ids recorded. Called wherever set completion is checked and after every
+        /// duel result. Moves no DP and writes no ledger line.
+        /// </summary>
+        public IReadOnlyList<string> CheckStamps()
+        {
+            if (Profile == null || Shop == null) return Array.Empty<string>();
+            var ids = AlbumStamps.Check(Profile, null, Shop, Today(), Unlocks);
+            // A progress-only save (the backup isn't rotated mid-result): the caller's own save follows.
+            if (ids.Count > 0) { SaveProgress(); StampsChecked?.Invoke(ids.Count); }
+            return ids;
+        }
+
+        /// <summary>Raised with how many stamps were just recorded (the campaign header redraws its Album button's mark).</summary>
+        public event Action<int>? StampsChecked;
+
+        /// <summary>Stamps recorded and not yet landed on the bookplate (the Album button's mark while any wait).</summary>
+        public int StampsWaiting => Profile == null ? 0 : AlbumStamps.Waiting(Profile).Count;
+
+        /// <summary>LINES 2.3: "…and a new Album stamp." / "…and {n} new Album stamps.", appended to a status line.</summary>
+        public static string StampClause(int n) => n <= 0 ? "" : n == 1 ? "…and a new Album stamp." : $"…and {n} new Album stamps.";
+
+        /// <summary>A status line with the stamp clause after it ("" stays "" with no stamp).</summary>
+        public static string WithStampClause(string line, int stamps) =>
+            stamps <= 0 ? line : line.Length == 0 ? StampClause(stamps) : $"{line}  ·  {StampClause(stamps)}";
+
+        /// <summary>The results row's marker: a display-only grant that no story batch, queue or save ever carries.</summary>
+        public const string StampRowCharacter = "album-stamp-row";
+
+        /// <summary>A result's grants without the stamp row (what a story batch and the saved queue may carry).</summary>
+        public static IReadOnlyList<Grant> WithoutStampRow(IEnumerable<Grant> grants) => grants.Where(g => g.Character != StampRowCharacter).ToList();
+
+        /// <summary>LINES 2.3, the duel results row: "A new stamp waits in your Album." / "{n} new stamps wait in your Album."</summary>
+        public static string StampResultsRow(int n) => n == 1 ? "A new stamp waits in your Album." : $"{n} new stamps wait in your Album.";
 
         /// <summary>
         /// The bond 3 trade: <paramref name="give"/> for <paramref name="take"/> (a copy a saved deck needs is refused), then

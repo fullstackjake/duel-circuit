@@ -83,9 +83,13 @@ namespace Ygo.Engine.Campaign
         /// <summary>The odds shown: one lower, its true grade, one higher (per cent), and the floor from a cracked slab.</summary>
         public const int OddsLower = 15, OddsSame = 75, OddsHigher = 10;
 
-        /// <summary>Why a copy can't go in now (null: it can). A standard submission may not leave a saved deck short.</summary>
+        /// <summary>
+        /// Why a copy can't go in now (null: it can). A keepsake never goes in, Raw or slab (spec change 3: Odile's line). A
+        /// standard submission may not leave a saved deck short.
+        /// </summary>
         public static string? Blocked(Profile profile, CardCopy copy, bool express, Func<uint, int> neededByDecks)
         {
+            if (copy.IsKeepsake) return Keepsakes.DeskRefusal(copy);
             if (copy.AtDesk) return "It's already at the desk.";
             int fee = FeeFor(profile.Collection, copy, express);
             if (profile.Dp < fee) return $"Grading it costs {fee:N0} DP; you have {profile.Dp:N0}.";
@@ -124,17 +128,34 @@ namespace Ygo.Engine.Campaign
         /// <summary>Duels until a copy at the desk is back (0: ready).</summary>
         public static int DuelsLeft(Profile profile, CardCopy copy) => copy.AtDesk ? Math.Max(0, copy.ReadyAt - profile.DuelsPlayed) : 0;
 
-        /// <summary>Collects a ready copy, sealed: its slab's grade (0 if it isn't ready).</summary>
-        public static int Collect(Profile profile, CardCopy copy) => IsReady(profile, copy) ? Grade(profile, copy) : 0;
+        /// <summary>
+        /// Collects a ready copy, sealed: its slab's grade (0 if it isn't ready). A keepsake (only a hand-edited save puts one at the
+        /// desk) comes back exactly as it went in: no new roll, its slab, floor and submissions unchanged.
+        /// </summary>
+        public static int Collect(Profile profile, CardCopy copy)
+        {
+            if (!IsReady(profile, copy)) return 0;
+            if (!copy.IsKeepsake) return Grade(profile, copy);
+            copy.ReadyAt = 0;
+            profile.Collection.Resort(copy.Code);
+            return copy.Slab;
+        }
 
-        /// <summary>Cracks a slab (free): the copy is Raw again, and a resubmission can never come back lower than this slab.</summary>
+        /// <summary>
+        /// Cracks a slab (free): the copy is Raw again, and a resubmission can never come back lower than this slab. A keepsake's
+        /// slab stays sealed (nothing happens: <see cref="CrackBlocked"/> says why).
+        /// </summary>
         public static void Crack(Profile profile, CardCopy copy)
         {
-            if (!copy.IsSlab) return;
+            if (!copy.IsSlab || copy.IsKeepsake) return;
             copy.Floor = Math.Max(copy.Floor, copy.Slab);
             copy.Slab = 0;
             profile.Collection.Resort(copy.Code);
         }
+
+        /// <summary>Why a slab can't be cracked (null: it can): a keepsake's stays sealed (Odile's line); a Raw copy has no slab.</summary>
+        public static string? CrackBlocked(CardCopy copy) =>
+            copy.IsKeepsake ? Keepsakes.DeskRefusal(copy) : !copy.IsSlab ? "It isn't in a slab." : null;
 
         public static IEnumerable<CardCopy> AtDesk(Profile profile) => profile.Collection.All.Where(c => c.AtDesk);
 
@@ -153,8 +174,13 @@ namespace Ygo.Engine.Campaign
         /// <summary>The refusal for a card won at ante that nothing has been paid into (grading it adds the fee to Paid).</summary>
         public const string AnteRefusal = "Won at ante: Moth doesn't buy back his own.";
 
+        /// <summary>
+        /// Why a copy can't be sold (null: it can): a keepsake first, whatever it's paid (ALBUM-NEXT-ECONOMY 5.2 row 1), then one at
+        /// the desk, a gift or a card won at ante (Paid 0), one a saved deck needs.
+        /// </summary>
         public static string? Blocked(Profile profile, CardCopy copy, Func<uint, int> neededByDecks)
         {
+            if (copy.IsKeepsake) return Keepsakes.SellRefusal(copy);
             if (copy.AtDesk) return "It's at the Grading Desk.";
             if (copy.Paid <= 0) return copy.Source == CopySource.Ante ? AnteRefusal : "A gift: not for sale.";
             if (profile.Collection.Count(copy.Code) - 1 < neededByDecks(copy.Code)) return "A saved deck needs it.";

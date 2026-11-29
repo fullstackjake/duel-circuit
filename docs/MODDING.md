@@ -330,6 +330,7 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/circuits.txt` | The circuits, their matches and the Tag Cups. The top of the file explains the format |
 | `campaign/guests.txt` | The special guests |
 | `campaign/mats.txt` | The painted signature mats |
+| `campaign/covers.txt` | The Album's covers: name, how it is earned or bought, price and a one-line look. The top of the file explains the format. Covers are drawn in code from the look line, so a new cover is a new block; a new material word needs code |
 | `campaign/shop.txt` | What the shop's people say |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |

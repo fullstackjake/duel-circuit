@@ -71,6 +71,8 @@ namespace YgoCampaign.Game
         {
             _state = state;
             _cards = cards;
+            // The covers' tiles start painting on a worker now (one uploads a frame once the Album shows).
+            AlbumMaterials.Warm();
             Build();
             _root.gameObject.SetActive(false);
         }
@@ -108,12 +110,18 @@ namespace YgoCampaign.Game
             _queue.Clear();
             CancelPlace(restore: false);
             ClosePlateMenu();
+            CloseConfirm();
+            CloseDrawer(redraw: false);
             Rebuild();
+            ApplyCover();
             _statusLine = "";
-            // The first open of each app session opens on Front (a shop link skips it, and the next open still does it).
+            // The first open of each app session opens on Front (a shop link skips it, and the next open still does it); so
+            // does an open with a stamp waiting to land (UI 13.1). The closed cover shows on the session's first open.
             bool sessionFirst = set == null && !_sessionOpened;
             if (set == null) _sessionOpened = true;
-            if (sessionFirst) { _tab = Tab.Front; _fSpread = 0; _fCursor = -1; }
+            bool stampsWait = set == null && !DebugHoldStamps && AlbumStamps.Waiting(profile).Count > 0;
+            if (sessionFirst || stampsWait) { _tab = Tab.Front; _fSpread = 0; _fCursor = -1; }
+            if (sessionFirst) _coverDue = true;
             if (first || _firstOpenTip)
             {
                 _firstOpenTip = false;
@@ -125,6 +133,13 @@ namespace YgoCampaign.Game
             }
             if (set != null) OpenSetFromShop(set);
             else ShowTab(_tab);
+            // The opening order (UI 13.1): the closed cover if due, then the stamps land, then Gus's reveal, then the queue.
+            if (set == null && _tab == Tab.Front)
+            {
+                if (_coverDue && !FxSettings.ReducedMotion && !DebugSkipCoverMoment) StartClosedCover();
+                else StartLandings();
+            }
+            _coverDue = false;
             ShowNextQueued();
         }
 
@@ -137,6 +152,9 @@ namespace YgoCampaign.Game
 
         public void Close()
         {
+            CloseMoments();
+            CloseConfirm();
+            CloseDrawer(redraw: false);
             CloseMenus();
             CloseFindPanel();
             ClosePlateMenu();
@@ -210,6 +228,9 @@ namespace YgoCampaign.Game
                     }
             _whereCache.Clear();
             _stale = false;
+            // Master sets need the index: their stamp is checked here (on open, and after a Find in packs buy).
+            // With the unlocks, a recorded gus-last-page also gives Gus's card in the same call (an old save: stamp, card, scene).
+            if (_state.Profile != null && _state.Shop != null && AlbumStamps.Check(Profile, _index, _state.Shop, CampaignState.Today(), _state.Unlocks).Count > 0) _state.SaveProgress();
             PruneFront();
             RefreshCards(keepCode: true);
             if (_openSet != null)
@@ -287,22 +308,10 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             // Place mode lives on the Front tab: any other tab (a click on its button, a theme chip, Related) ends it unplaced.
             if (tab != Tab.Front && _placing != null) EndPlace();
-            if (_tab != tab) { CloseMenus(); ClosePlateMenu(); _focus = Focus.Pages; _related = null; DropQueued(Tab.Front); }
+            if (_tab != tab) { CloseMenus(); ClosePlateMenu(); CloseConfirm(); CloseDrawer(redraw: false); _focus = Focus.Pages; _related = null; DropQueued(Tab.Front); }
             _tab = tab;
             Header();
-            for (int i = _tabs.childCount - 1; i >= 0; i--) Destroy(_tabs.GetChild(i).gameObject);
-            int fresh = FreshStamps().Count;
-            var names = new[] { "Front", "Cards", fresh > 0 ? $"Sets <color={T.GoodHex}>({fresh})</color>" : "Sets", "Appraisal" };
-            for (int i = 0; i < 4; i++)
-            {
-                var t = (Tab)i;
-                var b = Ui.BoxButton(_tabs, i * 208, 0, 200, 48, names[i], () => { Sounds.Play("click"); SwitchTab(t); }, TextRole.Label);
-                b.name = "Tab" + t;
-                Ui.OneLine(b.GetComponentInChildren<Text>(), UiTheme.Floor);
-                b.targetGraphic.color = t == tab ? T.TabOn : T.Button;
-                b.GetComponentInChildren<Text>().supportRichText = true;
-                if (t == tab) Ui.Image(Ui.Box(_tabs, i * 208, 45, 200, 3), T.Gold).raycastTarget = false;
-            }
+            int waiting = BuildTabs();
             int news = NewCards();
             _newChip.gameObject.SetActive(tab == Tab.Cards && news > 0);
             _newChipText.text = $"{news} new since last time";
@@ -321,9 +330,32 @@ namespace YgoCampaign.Game
             }
             Redraw();
             if (tab == Tab.Front) FrontVisited();
+            // Stamps met while the Album was open land the next time Front shows.
+            if (tab == Tab.Front && waiting > 0 && !MomentRunning && IsOpen && Time.frameCount != _openedAt) StartLandings();
         }
 
         private int _appraisalVisit = -20;
+
+        /// <summary>The four tab buttons: Front with the stamps waiting to land, Sets with fresh set stamps; returns the waiting count.</summary>
+        private int BuildTabs()
+        {
+            var T = UiTheme.Current;
+            for (int i = _tabs.childCount - 1; i >= 0; i--) Destroy(_tabs.GetChild(i).gameObject);
+            int fresh = FreshStamps().Count;
+            int waiting = _state.Profile == null || DebugHoldStamps ? 0 : AlbumStamps.Waiting(Profile).Count;
+            var names = new[] { waiting > 0 ? $"Front <color={T.GoodHex}>({waiting})</color>" : "Front", "Cards", fresh > 0 ? $"Sets <color={T.GoodHex}>({fresh})</color>" : "Sets", "Appraisal" };
+            for (int i = 0; i < 4; i++)
+            {
+                var t = (Tab)i;
+                var b = Ui.BoxButton(_tabs, i * 208, 0, 200, 48, names[i], () => { Sounds.Play("click"); SwitchTab(t); }, TextRole.Label);
+                b.name = "Tab" + t;
+                Ui.OneLine(b.GetComponentInChildren<Text>(), UiTheme.Floor);
+                b.targetGraphic.color = t == _tab ? T.TabOn : T.Button;
+                b.GetComponentInChildren<Text>().supportRichText = true;
+                if (t == _tab) Ui.Image(Ui.Box(_tabs, i * 208, 45, 200, 3), T.Gold).raycastTarget = false;
+            }
+            return waiting;
+        }
 
         private void SwitchTab(Tab tab)
         {
@@ -336,6 +368,16 @@ namespace YgoCampaign.Game
         private void Redraw()
         {
             BuildToolbar();
+            if (DrawerOpen)
+            {
+                // The cover drawer stands in the book's place (the Sets shelf's way) until it closes.
+                HideBook();
+                _panel.gameObject.SetActive(true);
+                DrawPanel();
+                Hints();
+                _status.text = _statusLine;
+                return;
+            }
             bool shelf = _tab == Tab.Sets && _openSet == null;
             _panel.gameObject.SetActive(!shelf);
             _panelCaption.gameObject.SetActive(!shelf);
@@ -360,6 +402,8 @@ namespace YgoCampaign.Game
         /// <summary>The status line's message goes with the next action (UI doc 1.7); the action may then say its own.</summary>
         private void ClearStatus()
         {
+            // An input that just finished a moment (the closed cover, the landings, the reveal) keeps the line that moment set.
+            if (FinishedByInput) return;
             _statusLine = "";
             if (_status != null) _status.text = "";
             if (_placing != null) PlaceHint();
@@ -382,7 +426,7 @@ namespace YgoCampaign.Game
         /// <summary>The next queued line, when the status line is free (each frame: so one shows per action).</summary>
         private void ShowNextQueued()
         {
-            if (_queue.Count == 0 || _statusLine.Length > 0 || _placing != null) return;
+            if (_queue.Count == 0 || _statusLine.Length > 0 || _placing != null || _closed != null || _landing.Count > 0) return;
             var (who, line, seen, tab) = _queue[0];
             _queue.RemoveAt(0);
             if (tab != null && tab != _tab) { ShowNextQueued(); return; }

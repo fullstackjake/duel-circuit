@@ -1,0 +1,114 @@
+# Duel Circuit: the Album's covers (JAK-41; docs/dev/ALBUM-NEXT-SPEC-2026-11-29.md, ALBUM-NEXT-DESIGN 2.3, ALBUM-NEXT-ART 1.4-1.5,
+# names and drawer lines ALBUM-NEXT-LINES 3.1, prices ALBUM-NEXT-ECONOMY 2). A cover is drawn in code from its look row: no pictures.
+#   cover: <id>          starts a cover (one word; ids are saved: "albumwear <id>", "albumcover <id>")
+#   name: <text>         its name in the drawer
+#   tier: default | earned | premium
+#                        default: always owned (exactly one); earned: paid by a stamp or a spread; premium: bought with DP
+#                        once the Library opens (hidden before it), never sold back
+#   unlock: <stamp id>   earned only: the stamp that pays it (src/Ygo.Engine/Campaign/AlbumStamps.cs), or spread:<id> (a
+#                        themed spread, JAK-44: not earnable yet)
+#   price: <dp>          premium only
+#   drawer: <text>       the drawer's line under it
+#   look: <board kind> #hex | <part> <words> | ...
+#                        the board first, then any of: binding full|quarter|half; spine [kind] #hex; thread #hex[@alpha]|none;
+#                        metal none|brass|silver|gold|copper|gunmetal|holo [#hex]; corners none|cloth|cap|filigree|riveted [#hex];
+#                        ornament (one or two of rule rule2 frame lattice hexgauge ring rays stars cartouche quilt patch);
+#                        title blind|foil|plate|label [#hex]; bands n; edges paper|gilt|holo; endpaper plain #hex | marbled #a #b #c;
+#                        extras worn | ribbon #hex | zip | strap | bookplate. Kinds: cloth linen canvas leather pebble morocco board
+#                        lacquer padded leaf acrylic marbled. A colour can be mat:<era mat id>. A new word is new code (a painter).
+# Unknown keys are ignored; `--album-test` fails on an unknown look word or a duplicate id. Earned covers cap at a 3 px bevel and
+# cloth or cap corners; premium covers are drawn richer whatever their row says (the art doc's tier floor).
+
+cover: gus-old
+name: Gus's Old Album
+tier: default
+drawer: Worn brown leather. It was Gus's before the shop.
+look: leather #3B2A1F | binding full | spine leather #2B2118 | thread #B8862B@0.35 | metal none | corners none | ornament rule | title blind | extras worn
+
+# ---- Earned (7): stamps and a spread pay them -------------------------------------------------------------------------------
+
+cover: green-baize
+name: Green Baize
+tier: earned
+unlock: cards-500
+drawer: The counter's green. Earned at 500 cards.
+look: cloth #1F4A30 | binding full | spine cloth #14311F | thread #9DBF9A@0.5 | metal none | corners cloth #14311F | ornament rule2 | title foil #C9D2DE
+
+cover: waxed-canvas
+name: Waxed Canvas
+tier: earned
+unlock: cards-2000
+drawer: Built to carry weight. Earned at 2,000 cards.
+look: canvas #5A4A2E | binding full | spine canvas #3A2F1C | thread #C9A04A | metal brass #C9A04A | corners cap | ornament rule | title foil | bands 3
+
+cover: gilt-edge
+name: Gilt Edge
+tier: earned
+unlock: sets-10
+drawer: Gold on every page edge. Earned with 10 sets complete.
+look: linen #23392C | binding full | spine linen #15241B | thread none | metal none | corners none | ornament lattice | title foil #E6C27A | edges gilt
+
+cover: archive-board
+name: Archive Board
+tier: earned
+unlock: master-1
+drawer: Acid-free board, from Odile. Earned with every rarity of one set.
+look: board #3A3D42 | binding quarter | spine cloth #26282C | thread none | metal gunmetal #6E747C | corners cap | title plate #B8862B
+
+cover: frosted-acrylic
+name: Frosted Acrylic
+tier: earned
+unlock: gem-1
+drawer: Cut from Odile's slab stock. Earned with a Gem Mint slab.
+look: acrylic #B9C6CE | binding full | spine acrylic #8E9DA7 | thread none | metal silver #D8DEE4 | corners cap | ornament hexgauge | title foil #D8DEE4
+
+cover: patchwork
+name: Patchwork
+tier: earned
+unlock: spreads-6
+drawer: A scrap from everyone who gave you a page. Earned with 6 spreads.
+look: cloth #4A2323 | binding full | spine cloth #2B2118 | thread #F2E6B8 | metal none | corners cloth #2B2118 | ornament patch | title blind
+
+cover: library-buckram
+name: Library Buckram
+tier: earned
+unlock: spread:lecture
+drawer: Hollis's reference-shelf cloth. Earned by finishing Hollis's Lecture.
+look: cloth #5A2328 | binding full | spine cloth #3D171B | thread none | metal none | corners none | ornament frame | title label #E9DFC4 | bands 4
+
+# ---- Premium (5): Gus's stock, on sale once the Library opens, in price order --------------------------------------------------
+
+cover: zip-folio
+name: Zip Folio
+tier: premium
+price: 2500
+drawer: Zip-around vinyl. Nothing falls out, ever.
+look: padded #1C2233 | binding full | spine padded #1C2233 | thread none | metal gunmetal #8A9099 | corners cap | ornament quilt | title label #2A3246 | extras zip ribbon #5FB4FF
+
+cover: brass-ledger
+name: Brass-Cornered Ledger
+tier: premium
+price: 4000
+drawer: Ledger boards with brass corners. Made for a counter, not a backpack.
+look: cloth #6B2A1E | binding half | spine leather #3B2A1F | metal brass #C9A04A | corners riveted | bands 4 | title label #23392C | edges gilt | endpaper marbled #6B2A1E #23392C #E6C27A | extras ribbon #23392C
+
+cover: tooled-leather
+name: Tooled Leather
+tier: premium
+price: 5500
+drawer: Hand-tooled leather. The pattern took a week. The leather lasts forever.
+look: morocco #12352A | binding full | spine morocco #0C261E | metal gold #E6C27A | corners filigree | ornament frame | title label #7A1E1E | edges gilt | endpaper marbled #12352A #7A1E1E #E6C27A | extras ribbon #7A1E1E
+
+cover: night-lacquer
+name: Night Lacquer
+tier: premium
+price: 7500
+drawer: Black lacquer, polished deep. Shows every fingerprint. Worth it.
+look: lacquer #0B0B0E | binding full | spine lacquer #0B0B0E | metal brass #C9A04A | corners cap | title plate #C9A04A | endpaper plain #1A1A20 | extras ribbon #C9A04A
+
+cover: gold-leaf
+name: Gold Leaf
+tier: premium
+price: 10000
+drawer: Gold leaf on walnut boards, Gus's own pattern. Overdoing it on purpose.
+look: leaf #8A6A2A | binding full | spine leaf #8A6A2A | metal gold #F6DE8E | corners filigree | ornament lattice rays | title blind | edges gilt | endpaper marbled #8A6A2A #E6C27A #F3E3B5 | extras ribbon #7A1E1E

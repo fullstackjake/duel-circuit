@@ -376,12 +376,13 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Copies you could stake at Orvel's Table, most valuable first: spares (no saved deck needs them), not at the Grading
-        /// Desk, not on the Album's front page or a stand (<see cref="AlbumFront.IsShown"/>), worth at least <paramref name="minValue"/>.
+        /// Desk, not on the Album's front page or a stand (<see cref="AlbumFront.IsShown"/>), never a keepsake, worth at least
+        /// <paramref name="minValue"/>.
         /// </summary>
         public static List<CardCopy> Stakeable(Profile profile, Func<uint, int> neededByDecks, int minValue)
         {
             var shown = AlbumFront.ShownIds(profile);
-            return profile.Collection.All.Where(c => !c.AtDesk && !shown.Contains(c.Id) && profile.Collection.Value(c) >= minValue && profile.Collection.Count(c.Code) - 1 >= neededByDecks(c.Code))
+            return profile.Collection.All.Where(c => !c.AtDesk && !c.IsKeepsake && !shown.Contains(c.Id) && profile.Collection.Value(c) >= minValue && profile.Collection.Count(c.Code) - 1 >= neededByDecks(c.Code))
                 .OrderByDescending(c => profile.Collection.Value(c)).ThenBy(c => c.Id).ToList();
         }
 
@@ -393,6 +394,7 @@ namespace Ygo.Engine.Campaign
             {
                 if (yours == null) return Stakeable(profile, neededByDecks, AlleyEconomy.OrvelMinCard).Count == 0
                     ? "Orvel looks through your binder. \"Nothing I'd take.\"" : "Pick a spare card to stake.";
+                if (yours.IsKeepsake) return Keepsakes.OrvelRefusal;
                 if (yours.AtDesk) return "It's at the Grading Desk.";
                 if (AlbumFront.OrvelRefusal(profile, yours.Id) is string shown) return shown;
                 if (profile.Collection.Value(yours) < AlleyEconomy.OrvelMinCard) return $"Orvel takes cards worth {AlleyEconomy.OrvelMinCard:N0} DP or more.";

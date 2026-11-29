@@ -78,6 +78,23 @@ public static class LedgerCheck
         if (library.Rounds.Count > 0) { library.RecordFinal(p, 0, 1, "my-goat"); library.RecordFinal(p, 0, 0, "my-goat"); }
         Cosmetics.BuyMat(p, library, 0);
         Cosmetics.Engrave(p, library, 0, "my-goat", "My Goat");
+        // The Album's premium covers (JAK-41, ALBUM-NEXT-ECONOMY 8.1 checks 1-4): the first one bought once (album.cover), bought
+        // again refused, worn and switched for free; a save without LibraryOpen can't buy one. Nothing ever earns album.*.
+        var covers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
+        var cover1 = covers.All.First(c => c.Tier == CoverTier.Premium);
+        int coverSpent0 = p.DpSpent.GetValueOrDefault(Ledger.AlbumCover);
+        bool coverBought = AlbumCovers.BuyCover(p, covers, cover1.Id) && Balanced();
+        int coverPaid = p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) - coverSpent0;
+        var afterCover = (p.Dp, Ledger.Net(p), p.DpSpent.Count, p.DpEarned.Count);
+        bool coverOnce = !AlbumCovers.BuyCover(p, covers, cover1.Id) && AlbumCovers.WearCover(p, covers, covers.Default.Id) == null
+                         && AlbumCovers.WearCover(p, covers, cover1.Id) == null && AlbumCovers.WearCover(p, covers, covers.Default.Id) == null
+                         && (p.Dp, Ledger.Net(p), p.DpSpent.Count, p.DpEarned.Count) == afterCover;
+        var noLibrary = new Profile();
+        noLibrary.Earn(Ledger.Debug, 50000);
+        bool coverGated = !AlbumCovers.BuyCover(noLibrary, covers, cover1.Id) && noLibrary.Dp == Profile.StartingDp + 50000 && !noLibrary.DpSpent.ContainsKey(Ledger.AlbumCover);
+        Check($"the Album's covers: {cover1.Name} pays {coverPaid:N0} once to {Ledger.AlbumCover} (the ledger balances), buying it again and wearing or switching covers move nothing, "
+              + "and a save without the Library open can't buy one",
+            coverBought && coverPaid == cover1.Price && coverOnce && coverGated && AlbumCovers.Worn(p, covers) == covers.Default);
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));
         var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
             .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
@@ -275,7 +292,7 @@ public static class LedgerCheck
         {
             Ledger.Packs, Ledger.SelectionPacks, Ledger.Boxes, Ledger.Tokens, Ledger.RecipePack, Ledger.RecipeOutright, Ledger.MakeItYours, Ledger.Structure,
             Ledger.Grading, Ledger.Used, Ledger.Order, Ledger.Mats, Ledger.Engrave, Ledger.Brackets, Ledger.AlleyStake, Ledger.AlleyRail, Ledger.AlleyShelf,
-            Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry,
+            Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry, Ledger.AlbumCover,
         };
         var missing = wantSources.Where(s => !p.DpEarned.ContainsKey(s)).Concat(wantSinks.Where(s => !p.DpSpent.ContainsKey(s))).ToList();
         Check($"every source and sink the mix touched is counted under its name ({wantSources.Length} sources, {wantSinks.Length} sinks)"
@@ -334,6 +351,9 @@ public static class LedgerCheck
         bool same = p.DpEarned.All(e => back.DpEarned.GetValueOrDefault(e.Key) == e.Value) && p.DpSpent.All(s => back.DpSpent.GetValueOrDefault(s.Key) == s.Value);
         Check($"the ledger round-trips a save; a bought Ban Pass is refunded at load as {Ledger.PassRefund} ({back.DpEarned.GetValueOrDefault(Ledger.PassRefund):N0} DP) and it still balances",
             same && back.DpEarned.GetValueOrDefault(Ledger.PassRefund) == DpServices.BoughtPassRefund(1) && Ledger.Net(back) == back.Dp - Profile.StartingDp);
+        Check($"no ledger key starting with album is ever earned (the mix's {p.DpEarned.Count} sources, and the same after a save and load); {Ledger.AlbumCover} is a sink only",
+            !p.DpEarned.Keys.Any(k => k.StartsWith("album")) && !back.DpEarned.Keys.Any(k => k.StartsWith("album"))
+            && back.DpSpent.GetValueOrDefault(Ledger.AlbumCover) == p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) && p.DpSpent.ContainsKey(Ledger.AlbumCover));
         back.NewGamePlus();
         Check("New Game+ keeps the ledger", back.DpEarned.Count == p.DpEarned.Count + 1 && back.DpSpent.Count == p.DpSpent.Count);
 
@@ -367,9 +387,13 @@ public static class LedgerCheck
         Check($"a structure deck's refund is at most half its price (refunds {string.Join(", ", refunds.Select((r, i) => $"{r}/{prices[i]}"))})",
             refunds.Select((r, i) => r <= prices[i] / 2).All(x => x) && refunds[1] > 0);
 
+        // These count their failures through Check (a closure over failures), so they run as statements: `failures += F(Check, ...)`
+        // would read failures before F's checks add to it and lose them.
+        KeepsakeChecks(Check, cards, root, printings, catalog, roster, circuits, library, starter);
         failures += KeepCopiesTest.Ledger(cards, root, printings, catalog, starter, roster, library);
-        failures += AcrossSaves(Check, cards, root, printings, catalog, starter);
-        failures += SourceGuard(Check, root);
+        AcrossSaves(Check, cards, root, printings, catalog, starter);
+        SourceGuard(Check, root);
+        AlbumGuard(Check, root);
         failures += CampaignGates.Run(cards, root, printings, catalog, roster, circuits, library, guests, starter);
         return failures;
     }
@@ -468,10 +492,222 @@ public static class LedgerCheck
             int price = UsedMarket.OrderPrice(code, rarity, printings, cards);
             return UsedMarket.Order(p, code, rarity, 2026, printings, cards) != null ? price : -1;
         });
+        // The Album's covers (JAK-41, ALBUM-NEXT-ECONOMY 8.1 check 6): two bought, each then saved and loaded; the albumcover and
+        // albumwear lines come back, and an old save without them reads as Gus's Old Album and still balances.
+        var covers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
+        var oldNoCovers = (s.CoverWorn, s.CoversBought.Count, Ledger.Net(s) == s.Dp - Profile.StartingDp);
+        foreach (var cover in covers.All.Where(c => c.Tier == CoverTier.Premium).Take(2))
+            Step(Ledger.AlbumCover, true, p => { p.LibraryOpen = true; return AlbumCovers.BuyCover(p, covers, cover.Id) ? cover.Price : -1; });
+        var twoCovers = covers.All.Where(c => c.Tier == CoverTier.Premium).Take(2).Select(c => c.Id).ToList();
+        Check($"covers across saves: an old save reads as the default cover ({(oldNoCovers.CoverWorn.Length == 0 ? "Gus's Old Album" : oldNoCovers.CoverWorn)}, {oldNoCovers.Count} bought) and balances; "
+              + $"after two buys and loads, albumcover ({string.Join(", ", s.CoversBought.OrderBy(x => x))}) and albumwear ({s.CoverWorn}) came back",
+            oldNoCovers.CoverWorn == "" && oldNoCovers.Count == 0 && oldNoCovers.Item3 && s.CoversBought.SetEquals(twoCovers) && s.CoverWorn == twoCovers[1]
+            && AlbumCovers.Worn(s, covers).Id == twoCovers[1]);
         Check($"across {saves} saves (each sink, then save and load): the loaded save's Dp - {Profile.StartingDp:N0} == Ledger.Net every time "
               + $"(now {s.Dp - Profile.StartingDp:N0} == {Ledger.Net(s):N0}), and each step moved its own line by the price quoted ({string.Join(", ", rows)})"
               + (bad.Count > 0 ? "; WRONG: " + string.Join("; ", bad) : ""),
             bad.Count == 0 && rows.Count == saves && Ledger.Net(s) == s.Dp - Profile.StartingDp);
+        return 0;
+    }
+
+    /// <summary>
+    /// Keepsakes (JAK-42, ALBUM-NEXT-ECONOMY 8.1 checks 7-12, with spec change 3: no keepsake is ever graded): a profile granted
+    /// gus-album as a Starlight Rare slab 10 (the worst case) and a Raw road:3. The grant writes no ledger line and gives once (also
+    /// after New Game+); the Sell desk refuses both (still with Paid raised by hand), Sell spares skips them; the Grading Desk refuses
+    /// submit (standard, express), crack and a Raw submit; Orvel's Stakeable leaves one out, Blocked refuses it, Hold moves nothing;
+    /// the bond trade never offers or takes one; the arrival rule never counts or displaces one (under KeepRule.Three too). Each
+    /// is set up so it would pass without its rule (the copy is worth enough, spare, and matches Orvel's binder). Check 13 (the
+    /// copy line, the loaner clone) is `--album-test`'s section 13.6.
+    /// </summary>
+    private static int KeepsakeChecks(Action<string, bool> Check, ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog,
+        List<Personality> roster, Circuits circuits, Library library, Deck starter)
+    {
+        int none(uint _) => 0;
+        var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
+            .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
+        Deck? LoadDeck(string name) { if (!deckFiles.TryGetValue(name, out var f)) return null; var d = Deck.LoadYdk(f); d.Name = name; return d; }
+        var unlocks = new CardUnlocks(cards, printings, circuits, roster, new HashSet<uint>(), LoadDeck, catalog);
+        var alley = AlleyTest.Load(cards, root, printings, roster, library);
+        var p = AlleyTest.OrvelOpen(starter, cards, printings, library, 0x4EE95A4E, dp: 200000);
+        (int, int, int) Ledgers() => (p.Dp, p.DpSpent.Values.Sum(), p.DpEarned.Values.Sum());
+        // The worst case (ALBUM-NEXT-ECONOMY 5.2): a Starlight Rare printing, granted as a Gem Mint slab.
+        var starlight = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code, 0).Any(x => x.Rarity == Rarity.StarlightRare)).Select(c => c.Code)
+            .OrderByDescending(c => Pricing.Basis(Rarity.StarlightRare, printings.Commonest(c, 0))).ThenBy(c => c).First();
+        const uint blueEyes = 89631139;
+        var l0 = Ledgers();
+        var gus = unlocks.GiveKeepsake(p, starlight, Rarity.StarlightRare, 10, Keepsakes.GusAlbum);
+        var road = unlocks.GiveKeepsake(p, blueEyes, printings.Commonest(blueEyes, 0), 0, "road:3");
+        if (gus == null || road == null) { Check("the keepsakes for the checks are granted", false); return 0; }
+        bool granted = Ledgers() == l0 && gus.Paid == 0 && gus.Source == CopySource.Reward && gus.Keepsake == Keepsakes.GusAlbum
+                       && gus.Slab == 10 && road.Slab == 0 && road.Paid == 0 && p.Collection.Value(gus) >= 10000;
+        var again = unlocks.GiveKeepsake(p, starlight, Rarity.StarlightRare, 10, Keepsakes.GusAlbum);
+        var ngPath = Path.Combine(Path.GetTempPath(), $"ygo-keepsake-{Guid.NewGuid():N}.txt");
+        p.Save(ngPath);
+        var ng = Profile.Load(ngPath)!;
+        File.Delete(ngPath);
+        ng.NewGamePlus();
+        Check($"a keepsake grant writes no ledger line: Paid 0, Source Reward, the flag (a Starlight Gem Mint slab worth {p.Collection.Value(gus):N0}, and a Raw road:3); "
+              + "a second grant of the same id gives nothing, after New Game+ too",
+            granted && again == null && unlocks.GiveKeepsake(ng, starlight, Rarity.StarlightRare, 10, Keepsakes.GusAlbum) == null && ng.Collection.All.Count(c => c.IsKeepsake) == 2);
+
+        // 8. The Sell desk (and the van, through it), even once Paid has risen (a fee or a buy-back standing in).
+        int sell0 = p.DpEarned.GetValueOrDefault(Ledger.Sell), dp0 = p.Dp;
+        var says = SellDesk.Blocked(p, gus, none);
+        bool sellOk = says == Keepsakes.SellGus && SellDesk.Sell(p, gus, none) == 0 && SellDesk.Blocked(p, road, none) == Keepsakes.SellRoad;
+        gus.Paid = road.Paid = 5000;
+        sellOk &= SellDesk.Blocked(p, gus, none) == Keepsakes.SellGus && SellDesk.Sell(p, gus, none) == 0 && SellDesk.Sell(p, road, none) == 0
+                  && p.Collection.SellPrice(gus) == 0 && SellDesk.SellSpares(p, new[] { gus, road }) == 0
+                  && !p.Collection.Spares(none, new HashSet<int>()).Any(c => c.IsKeepsake);
+        Check($"the Sell desk refuses a keepsake first (\"{says}\"; the road's \"{Keepsakes.SellRoad}\"), still with Paid set to 5,000 by hand; Sell, Sell spares and Spares sell or list neither; DP and {Ledger.Sell} unchanged",
+            sellOk && p.Dp == dp0 && p.DpEarned.GetValueOrDefault(Ledger.Sell) == sell0 && p.Collection.CopiesOf(gus.Code).Contains(gus) && p.Collection.CopiesOf(road.Code).Contains(road));
+
+        // 9. The Grading Desk: submit (standard, express), crack, a Raw keepsake's submit (spec change 3).
+        var before = (p.Dp, gus.Paid, gus.Slab, gus.Floor, gus.Submissions, p.DpSpent.GetValueOrDefault(Ledger.Grading));
+        var deskSays = GradingDesk.Blocked(p, gus, false, none);
+        int std = GradingDesk.Submit(p, gus, false, none), exp = GradingDesk.Submit(p, gus, true, none);
+        GradingDesk.Crack(p, gus);
+        int raw = GradingDesk.Submit(p, road, true, none);
+        Check($"the Grading Desk refuses a keepsake (\"{deskSays}\"): submit standard and express return 0, crack leaves Slab {gus.Slab} (\"{GradingDesk.CrackBlocked(gus)}\"), "
+              + $"a Raw keepsake's submit too (\"{GradingDesk.Blocked(p, road, true, none)}\"); DP, Paid, Slab, Floor and {Ledger.Grading} unchanged",
+            deskSays == Keepsakes.DeskGus && std == 0 && exp == 0 && raw == 0 && GradingDesk.CrackBlocked(gus) == Keepsakes.DeskGus
+            && GradingDesk.Blocked(p, road, true, none) == Keepsakes.DeskRoad && !gus.AtDesk && !road.AtDesk && road.Slab == 0
+            && (p.Dp, gus.Paid, gus.Slab, gus.Floor, gus.Submissions, p.DpSpent.GetValueOrDefault(Ledger.Grading)) == before);
+
+        // 10. Orvel's Table: a keepsake that matches his binder and is worth more than anything else you'd stake.
+        int orvel = alley.Data.IndexOf("orvels-table");
+        foreach (var o in BackAlley.Lineup(p, alley.Data, orvel, alley.Ctx)) Ante.Binder(p, o.Binder, alley.Ctx);
+        var spare = AlleyTest.SpareFor(p, alley, 0.0);
+        var match = AlleyTest.SpareFor(p, alley, 1.0);
+        p.Collection.Remove(match);
+        match.Keepsake = "road:7";
+        p.Collection.Insert(match);
+        var seat = BackAlley.Lineup(p, alley.Data, orvel, alley.Ctx).First(o => o.Seat == BackAlley.NextSeat(p, alley.Data, orvel));
+        var stakeable = Ante.Stakeable(p, none, AlleyEconomy.OrvelMinCard);
+        var theirs = Ante.Next(p, seat.Binder, alley.Ctx, match);
+        var orvelSays = Ante.Blocked(p, AlleyTier.Orvel, theirs, match, none, alley.Ctx);
+        int orvelDp = p.Dp;
+        var held = Ante.Hold(p, alley.Data, orvel, seat, match, none, alley.Ctx);
+        bool spareOk = stakeable.Contains(spare) && Ante.Blocked(p, AlleyTier.Orvel, Ante.Next(p, seat.Binder, alley.Ctx, spare), spare, none, alley.Ctx) == null;
+        Check($"Orvel's Table: Stakeable leaves keepsakes out ({stakeable.Count} stakeable, the slab matching his binder not among them), Blocked refuses one ({orvelSays}), Hold returns null and nothing moves "
+              + "(the copy still yours, no stake held); an ordinary spare still stakes",
+            theirs != null && !stakeable.Any(c => c.IsKeepsake) && orvelSays == Keepsakes.OrvelRefusal && held == null && p.AnteLive == null && p.Dp == orvelDp
+            && p.Collection.CopiesOf(match.Code).Contains(match) && spareOk);
+
+        // 11. The bond trade: a keepsake worth the trade (its card dearer in tokens than the take) is never offered or taken.
+        var trader = roster.Select(r => r.Id).Where(id => unlocks.DeckCards(id).Count > 0 && id != "kit").OrderBy(id => id, StringComparer.Ordinal)
+            .First(id => { p.Unlocks.Add("bondtrade:" + id); var n = unlocks.TradeOffers(p, id).Count; p.Unlocks.Remove("bondtrade:" + id); return n >= 2; });
+        p.Unlocks.Add("bondtrade:" + trader);
+        var offers = unlocks.TradeOffers(p, trader);
+        uint take = offers.Last();
+        var gift = p.Collection.NewCopy(offers.First(), printings.Commonest(offers.First(), 0), CopySource.Reward);
+        gift.Keepsake = "road:9";
+        p.Collection.Insert(gift);
+        var gives = unlocks.TradeGives(p, take, none);
+        var traded = unlocks.Trade(p, trader, take, gift, none, out var tradeSays);
+        Check($"the bond trade ({trader}, {cards.Get(take)?.Name} for a keepsake {cards.Get(gift.Code)?.Name}, dearer in tokens): TradeGives leaves it out ({gives.Count} offered), Trade refuses it (\"{tradeSays}\"); still owned, no trade spent",
+            CardTrader.Cost(gift.Code, printings, cards) >= CardTrader.Cost(take, printings, cards) && !gives.Contains(gift) && !gives.Any(c => c.IsKeepsake) && traded == null
+            && tradeSays == Keepsakes.TradeRefusal && p.Collection.CopiesOf(gift.Code).Contains(gift) && unlocks.CanTrade(p, trader));
+
+        // 12. The arrival rule: a keepsake never counts toward a version's three, and is never displaced (KeepRule.Three too).
+        var q = new Profile();
+        q.Collection.Salt = 0xA77;
+        q.Collection.CommonestOf = c => printings.Commonest(c, cards.Get(c)?.Alias ?? 0);
+        CardCopy Raw(Profile owner, int grade, string keepsake = "")
+        {
+            var c = owner.Collection.NewCopy(blueEyes, Rarity.UltraRare, CopySource.Pack);
+            c.Grade = grade;
+            c.Paid = 100;
+            c.Keepsake = keepsake;
+            return c;
+        }
+        q.Collection.Insert(Raw(q, 8, "road:3"));
+        q.Collection.Insert(Raw(q, 8));
+        q.Collection.Insert(Raw(q, 8));
+        int identicalWithTwo = q.Collection.Identical(Raw(q, 8));
+        var third = q.Collection.Take(Raw(q, 8));
+        int identicalWithThree = q.Collection.Identical(Raw(q, 8));
+        var fourth = q.Collection.Take(Raw(q, 8));
+        bool keepsakeArrives = q.Collection.WouldKeep(Raw(q, 8, "road:5")) && q.Collection.Take(Raw(q, 8, "road:5")).Kept;
+        // KeepRule.Three: the keepsake is the lowest-valued Raw copy (Near Mint beside Mint ones), so the old rule would push it out.
+        var r3 = new Profile();
+        r3.Collection.Salt = 0xA78;
+        r3.Collection.CommonestOf = q.Collection.CommonestOf;
+        var low = Raw(r3, 7, "road:3");
+        r3.Collection.Insert(low);
+        r3.Collection.Insert(Raw(r3, 9));
+        r3.Collection.Insert(Raw(r3, 9));
+        var saved = Collection.Keep;
+        Collection.Keep = Collection.KeepRule.Three;
+        Added pulled, keepPulled;
+        try { pulled = r3.Collection.Take(Raw(r3, 9)); keepPulled = r3.Collection.Take(Raw(r3, 7, "road:6")); }
+        finally { Collection.Keep = saved; }
+        Check($"arrival: beside a keepsake, two identical Raw copies count {identicalWithTwo} and a third is kept; with three, Identical counts {identicalWithThree} (not 4) and a 4th sells; "
+              + $"a keepsake always arrives; under KeepRule.Three a 4th pull never displaces the keepsake ({(pulled.Replaced == null ? (pulled.Kept ? "nothing" : "the pull itself sold") : "a " + pulled.Replaced)} went) and a keepsake joins whatever is owned",
+            identicalWithTwo == 2 && third.Kept && identicalWithThree == 3 && !fourth.Kept && keepsakeArrives
+            && r3.Collection.CopiesOf(blueEyes).Contains(low) && pulled.Replaced == null && keepPulled.Kept && keepPulled.Replaced == null && r3.Collection.Owned(blueEyes) == 4);
+        return 0;
+    }
+
+    /// <summary>
+    /// SourceGuard for the Album (ALBUM-NEXT-ECONOMY 8.3): in the Album's engine files (Album*.cs, Covers.cs, Keepsakes.cs) no
+    /// `.Earn(` and every `.Spend(` at an album.* kind (Ledger.AlbumCover); and `Keepsake =` is assigned, in the whole engine, only
+    /// in CardUnlocks.GiveKeepsake, the save's readers (Profile.Load, Profile.ReadCopy), the loaner clone (Loaners.Borrowed) and the
+    /// field's own declaration. Comments and strings are blanked first (<see cref="CodeOnly"/>). A probe file shows each form caught.
+    /// </summary>
+    private static int AlbumGuard(Action<string, bool> Check, string root)
+    {
+        var engine = Path.Combine(root, "src", "Ygo.Engine");
+        if (!Directory.Exists(engine)) { Console.WriteLine("  (the Album source scan is skipped: no src/Ygo.Engine here)"); return 0; }
+        var earn = new System.Text.RegularExpressions.Regex(@"\.\s*Earn\s*\(");
+        var spend = new System.Text.RegularExpressions.Regex(@"\.\s*Spend\s*\(\s*(?<kind>[^,()]*)");
+        var keep = new System.Text.RegularExpressions.Regex(@"(?<![\w])Keepsake\s*=(?![=>])");
+        var allowedKeep = new HashSet<string> { "CardUnlocks.cs|GiveKeepsake", "Profile.cs|Load", "Profile.cs|ReadCopy", "DeckAccess.cs|Borrowed", "Profile.cs|(field)" };
+        var allowedSpend = new HashSet<string> { "Ledger.AlbumCover", "Sink", "AlbumCovers.Sink" };
+        bool IsAlbumFile(string name) => name.StartsWith("Album", StringComparison.Ordinal) || name is "Covers.cs" or "Keepsakes.cs";
+        List<string> Scan(string fileName, string code)
+        {
+            var bad = new List<string>();
+            var methodAt = MethodsOf(code);
+            string At(int i) => $"{fileName}:{code.Take(i).Count(c => c == '\n') + 1}";
+            if (IsAlbumFile(fileName))
+            {
+                foreach (System.Text.RegularExpressions.Match m in earn.Matches(code)) bad.Add($"{At(m.Index)}: an Earn in {methodAt(m.Index) ?? "(no method)"}");
+                foreach (System.Text.RegularExpressions.Match m in spend.Matches(code))
+                {
+                    var kind = m.Groups["kind"].Value.Trim();
+                    if (!allowedSpend.Contains(kind)) bad.Add($"{At(m.Index)}: a Spend at {kind}");
+                }
+            }
+            foreach (System.Text.RegularExpressions.Match m in keep.Matches(code))
+            {
+                var where = fileName + "|" + (methodAt(m.Index) ?? "(field)");
+                if (!allowedKeep.Contains(where)) bad.Add($"{At(m.Index)}: Keepsake assigned in {where}");
+            }
+            return bad;
+        }
+        var stray = new List<string>();
+        int scanned = 0, albumFiles = 0, spends = 0;
+        foreach (var file in Directory.GetFiles(engine, "*.cs", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+        {
+            scanned++;
+            var name = Path.GetFileName(file);
+            var code = CodeOnly(File.ReadAllText(file));
+            if (IsAlbumFile(name)) { albumFiles++; spends += spend.Matches(code).Count; }
+            stray.AddRange(Scan(name, code));
+        }
+        // The scan on made-up files: an Earn, a Spend at another kind, and Keepsake set outside the allowed methods are each caught;
+        // the allowed forms, comparisons, comments and strings are not.
+        const string probe = "static class AlbumProbe {\n void A(Profile p, CardCopy c) { p.Earn(Ledger.Sell, 5); p.Spend(Ledger.Mats, 5); p.Spend(Ledger.AlbumCover, 5); c.Keepsake = \"x\"; }\n"
+            + " void B(CardCopy c) { var n = new CardCopy { Keepsake = \"y\" }; bool k = c.IsKeepsake; bool e = c.Keepsake == \"z\"; // p.Earn(1); c.Keepsake = \"w\";\n  var s = \"p.Earn( Keepsake = \"; }\n}\n";
+        var probed = Scan("AlbumProbe.cs", CodeOnly(probe));
+        const string allowedProbe = "class CardUnlocks {\n public CardCopy GiveKeepsake(CardCopy copy) { copy.Keepsake = \"gus\"; return copy; }\n}\n";
+        bool probeOk = probed.Count == 4 && probed.Count(x => x.Contains("an Earn")) == 1 && probed.Count(x => x.Contains("Spend at Ledger.Mats")) == 1
+                       && probed.Count(x => x.Contains("Keepsake assigned in AlbumProbe.cs|A")) == 1 && probed.Count(x => x.Contains("Keepsake assigned in AlbumProbe.cs|B")) == 1
+                       && Scan("CardUnlocks.cs", CodeOnly(allowedProbe)).Count == 0;
+        if (!probeOk) stray.Add("the scan's own probe: " + string.Join(" | ", probed));
+        Check($"the Album's engine files ({albumFiles}) never Earn and Spend only at {Ledger.AlbumCover} ({spends} Spend calls), and Keepsake is set only in GiveKeepsake, the save readers "
+              + $"and the loaner clone ({scanned} engine files scanned; the probe catches each form)" + (stray.Count > 0 ? "; outside them: " + string.Join(" | ", stray) : ""),
+            stray.Count == 0 && albumFiles >= 4 && spends >= 1);
         return 0;
     }
 

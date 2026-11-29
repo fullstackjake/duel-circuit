@@ -382,8 +382,11 @@ namespace YgoCampaign.Game
                 }
                 if (blocked != null)
                 {
-                    var why = Ui.Text(Ui.Box(_detail, 30, 526, 920, 22), $"<color=#FF8A8A>▲ {blocked}</color>", TextRole.Caption, Color.white, TextAnchor.MiddleLeft);
+                    // A keepsake (JAK-42): the desk's plain words on the ▲ line; Odile's own line when it's chosen.
+                    var line = copy.IsKeepsake ? KeepsakeDeskLine(copy) : blocked;
+                    var why = Ui.Text(Ui.Box(_detail, 30, 526, 920, 22), $"<color=#FF8A8A>▲ {line}</color>", TextRole.Caption, Color.white, TextAnchor.MiddleLeft);
                     why.supportRichText = true;
+                    why.name = "Blocked";
                 }
                 var key = $"grade:{copy.Id}:{_express}";
                 bool armed = _armed == key && Time.unscaledTime - _armedAt < 5;
@@ -465,8 +468,14 @@ namespace YgoCampaign.Game
             }
         }
 
+        /// <summary>The ▲ line for a keepsake (LINES 5.3 desk.keepsake-ui; a Road keepsake's own words, UI doc 16 flag 4).</summary>
+        internal static string KeepsakeDeskLine(CardCopy copy) =>
+            Keepsakes.IsRoad(copy) ? "A Road keepsake: it can't be graded or cracked." : Keepsakes.DeskGusUi;
+
         private void Crack(CardCopy copy, string key)
         {
+            // A keepsake's slab stays sealed (Odile's line), refused before the arming click.
+            if (GradingDesk.CrackBlocked(copy) is string refused) { Say(refused); Sounds.Play("error"); DebugCrackRefusals++; return; }
             if (!Arm(key)) return;
             GradingDesk.Crack(Profile, copy);
             _state.Save();
@@ -482,10 +491,27 @@ namespace YgoCampaign.Game
             Reveal(copy);
         }
 
+        /// <summary>For checks: crack clicks refused (a keepsake).</summary>
+        public int DebugCrackRefusals { get; private set; }
+        /// <summary>For checks: the status line's words.</summary>
+        public string DebugStatusText => System.Text.RegularExpressions.Regex.Replace(_status.text, "<.*?>", "");
+        /// <summary>For checks: the Grade tab's ▲ line for the selected copy ("" when none).</summary>
+        public string DebugBlockedLine => _detail.GetComponentsInChildren<Text>().FirstOrDefault(t => t.name == "Blocked" || t.transform.parent.name == "Blocked")?.text is string b
+            ? System.Text.RegularExpressions.Regex.Replace(b, "<.*?>", "") : "";
+        /// <summary>For checks: select a copy on the Grade tab, submit it, crack it (the buttons' paths).</summary>
+        public void DebugSelect(CardCopy copy) { _selected = copy; Show(_tab); }
+        public void DebugSubmit(CardCopy copy) => Submit(copy, $"grade:{copy.Id}:{_express}");
+        public void DebugCrack(CardCopy copy) => Crack(copy, $"crack:{copy.Id}");
+
+        /// <summary>A slab came back (collected, or express): the Album's stamps it meets (a first slab, a Gem Mint), told after Odile's word.</summary>
+        private string _stampNote = "";
+
         // ---- The reveal: a slab comes back, number first -------------------------------------------------
 
         private void Reveal(CardCopy copy)
         {
+            int stamps = _state.CheckStamps().Count;
+            if (stamps > 0) _stampNote = CampaignState.StampClause(stamps);
             _reveals.Enqueue(copy);
             if (_overlay == null) StartCoroutine(PlayReveals());
         }
@@ -522,6 +548,7 @@ namespace YgoCampaign.Game
                         $"Worth now <color=#FFC940>{Collection.Value(copy):N0} DP</color>", TextRole.Body, Color.white);
                     worth.supportRichText = true;
                     Say(copy.Slab >= 10 ? "Gem Mint. I don't say that often." : copy.Slab >= 9 ? "Mint. A clean card." : copy.Slab >= 7 ? "Near Mint. Honest wear." : "It is what it is. The slab keeps it that way.");
+                    if (_stampNote.Length > 0) { _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{_stampNote}</color>"; _stampNote = ""; }
                     Ui.BoxButton(overlay, 760, 960, 400, 60, _reveals.Count > 0 ? $"Next slab ({_reveals.Count} left)" : "To collection", () => _revealDone = true, TextRole.Label).targetGraphic.color = Ui.Hex("#B8432F");
                 });
                 while (!_revealDone && _overlay != null) yield return null;

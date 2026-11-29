@@ -38,6 +38,9 @@ namespace YgoCampaign.Game
         public event Action? AlbumClicked;
         /// <summary>Distinct cards with a copy newer than the Album's last visit (its button's count).</summary>
         public Func<int>? AlbumNew;
+        /// <summary>Album stamps recorded and not landed yet (JAK-41): the Album button carries an ink pip while any wait.</summary>
+        public Func<int>? AlbumStampWaiting;
+        private GameObject _albumMark = null!;
         /// <summary>Edit a campaign deck (null: a new one) in collection mode.</summary>
         public event Action<string?>? EditDeck;
         /// <summary>Edit deck under a partner's deck: your edit of it (saved first), and the circuit whose list it answers to.</summary>
@@ -50,6 +53,7 @@ namespace YgoCampaign.Game
         public void Init(CampaignState state, DeckLibrary library, ICardDataProvider cards)
         {
             _state = state;
+            _state.StampsChecked += _ => RefreshStampMark();
             _library = library;
             _cards = cards;
             Build();
@@ -94,6 +98,7 @@ namespace YgoCampaign.Game
                 _recipesLabel.text = fresh > 0 ? $"Recipe Book <color={T.GoodHex}>({fresh})</color>" : "Recipe Book";
                 int albumNew = AlbumNew?.Invoke() ?? 0;
                 _albumLabel.text = albumNew > 0 ? $"Album <color={T.GoodHex}>({albumNew})</color>" : "Album";
+                _albumMark.SetActive((AlbumStampWaiting?.Invoke() ?? 0) > 0);
                 // Lessons not passed yet, counted like the Recipe Book's new recipes (the persona walkthrough: players missed them).
                 int lessonsLeft = ChainLessons.All.Count(l => !profile.Seen.Contains(l.SeenKey));
                 _lessonsLabel.text = lessonsLeft > 0 ? $"Lessons <color={T.GoodHex}>({lessonsLeft})</color>" : "Lessons";
@@ -132,6 +137,7 @@ namespace YgoCampaign.Game
                 _status.text = $"<color={T.GoodHex}>New poster:</color> <b>{pinned.Title}</b> is in your Locker. Hang it on your plate for your next duel.";
             // Card unlocks held for you: an old save's catch-up (once), and gifts or bounties that can be paid now.
             var unlockNews = string.Join("  ·  ", new[] { _state.CatchUpNote, _state.PayOwed() }.Where(n => n.Length > 0));
+            RefreshStampMark(); // PayOwed may have recorded a stamp
             _state.CatchUpNote = "";
             if (unlockNews.Length > 0)
             {
@@ -276,6 +282,17 @@ namespace YgoCampaign.Game
             _albumLabel = album.GetComponentInChildren<Text>();
             _albumLabel.supportRichText = true;
             _albumButton = album.gameObject;
+            // The stamp mark (ALBUM-NEXT-UI 12, C2): a 12 px ink pip in Gus red at the button's top right, tooltip "A stamp waits".
+            var mark = Ui.Rect("StampMark", album.transform);
+            mark.anchorMin = mark.anchorMax = mark.pivot = new Vector2(1, 1);
+            mark.sizeDelta = new Vector2(12, 12);
+            mark.anchoredPosition = new Vector2(-4, -4);
+            var pip = Ui.Image(mark, Ui.Hex("#D9433F").WithAlpha(0.9f));
+            pip.sprite = AlbumMaterials.Disc;
+            pip.raycastTarget = false;
+            album.gameObject.AddComponent<StampMarkTip>().Shown = () => _albumMark != null && _albumMark.activeSelf;
+            _albumMark = mark.gameObject;
+            _albumMark.SetActive(false);
             var locker = Ui.BoxButton(_root, 1150, 22, 120, 46, "Locker", ShowLocker, TextRole.Label);
             _lockerLabel = locker.GetComponentInChildren<Text>();
             _lockerLabel.supportRichText = true;
@@ -407,6 +424,28 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the Album button's label and whether it shows.</summary>
         public (bool shown, string label) DebugAlbumButton => (_albumButton.activeInHierarchy, _albumLabel.text);
+
+        /// <summary>The Album button's stamp mark from the save now (a stamp recorded on a screen over this one, or by PayOwed).</summary>
+        private void RefreshStampMark()
+        {
+            if (_albumMark != null) _albumMark.SetActive(_state.Profile != null && (AlbumStampWaiting?.Invoke() ?? 0) > 0);
+        }
+        /// <summary>For checks: whether the Album button shows its stamp mark.</summary>
+        public bool DebugAlbumStampMark => _albumMark != null && _albumMark.activeInHierarchy;
+
+        /// <summary>The Album button's tooltip while its stamp mark shows: "A stamp waits" (LINES 2.3, bar.stamp-mark).</summary>
+        private sealed class StampMarkTip : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler, UnityEngine.EventSystems.IPointerExitHandler
+        {
+            public Func<bool>? Shown;
+
+            public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e)
+            {
+                if (Shown?.Invoke() == true) TermTooltip.Show(this, "Album", "A stamp waits", e.position, e.enterEventCamera);
+            }
+
+            public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e) => TermTooltip.Hide();
+            private void OnDisable() => TermTooltip.Hide();
+        }
 
         /// <summary>For checks: the header buttons' labels, left to right as packed.</summary>
         public List<string> DebugNavLabels => _nav.Where(n => n.gameObject.activeSelf).OrderBy(n => n.anchoredPosition.x).Select(n => n.GetComponentInChildren<Text>().text).ToList();

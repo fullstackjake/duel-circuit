@@ -655,7 +655,15 @@ namespace YgoCampaign.Game
             {
                 // Won at a table: Moth doesn't buy back his own (the desk's words, then his).
                 // A No Limits pilot's restored card has its own refusal ("That one's got somewhere to be").
-                if (copy.Source == CopySource.Ante)
+                // A keepsake (JAK-42): Moth's line from van.txt's keepsake pool (LINES 5.3), else the same words.
+                if (copy.IsKeepsake)
+                {
+                    // (van.txt's pool falls back to the general refusal when the keepsake pool is missing: the words here.)
+                    if (Keepsakes.IsRoad(copy)) Speak("", Keepsakes.SellRoad);
+                    else Speak("Moth", "Not that one. That's from Gus. It stays in your book.");
+                    DebugKeepsakeRefusals++;
+                }
+                else if (copy.Source == CopySource.Ante)
                 {
                     bool restored = _state.AlleyReady && _state.AlleyData.Builds.Any(b => b.Restored.Contains(copy.Code));
                     if (!restored || _state.VanLine("van:sell-refused:restored") is not { } r) Say("van:sell-refused");
@@ -675,6 +683,11 @@ namespace YgoCampaign.Game
             }
             Show(_tab);
         }
+
+        /// <summary>For checks: keepsakes refused on the Sell tab, the status line's words, a Sell row's tick by copy.</summary>
+        public int DebugKeepsakeRefusals { get; private set; }
+        public string DebugStatusText => System.Text.RegularExpressions.Regex.Replace(_status.text, "<.*?>", "");
+        public void DebugTogglePick(CardCopy copy) => TogglePick(copy, _cursor);
 
         private void SellDetail()
         {

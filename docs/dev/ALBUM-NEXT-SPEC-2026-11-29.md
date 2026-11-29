@@ -248,3 +248,174 @@ owner's real save, reduced-motion and foil-off screenshots, a no-pictures run, t
 **Small polish left** (also filed under JAK-43): stand labels at 720p lose the word space ("GEMMINT"); the shelf key hints
 are fixed per spread, so they offer keys that do nothing on a pick or with 0 slabs; with 0 slabs the panel shows Gus's
 pocket, not the empty-case text; the check's test slabs carry a 2002 printed date for modern sets.
+
+## JAK-41 + JAK-42 build interfaces (fixed for the parallel build)
+
+Scope: stamps (15, design 2.2 with `spreads-6`; `spread-1`/`spreads-6` stay unearnable until JAK-44 ships spreads),
+covers (default, 7 earned, 5 premium; the Narrative names, change 11 and 18), the cover drawer, the closed cover, spine
+pips, Gus's back page with progress, the keepsake flag and Gus's keepsake, the `stamp` sound. Not in scope: spreads
+(JAK-44), page-turn wiring and the foil sweep (JAK-43), the Road (JAK-45).
+
+**Engine (general-purpose): new `Campaign/Covers.cs`, `Campaign/AlbumStamps.cs`, `Campaign/Keepsakes.cs`,
+`campaign/covers.txt`; edits to Profile.cs, Ledger, CardUnlocks.cs, GradeEconomy.cs (SellDesk, GradingDesk), Ante.cs,
+Story.cs (triggers), DeckAccess.cs (clone the flag), `campaign/story.txt` (the LINES scenes for covers, stamps and the
+keepsake), harness AlbumTest.cs, LedgerCheck.cs, the arbitrage code, CampaignTest.cs (TriggerOk).**
+
+```csharp
+namespace Ygo.Engine.Campaign
+{
+    public enum CoverTier { Default, Earned, Premium }
+    public sealed class Cover
+    {
+        public string Id = "", Name = "", Look = "", Unlock = "", Drawer = "";  // Unlock: a stamp id (earned) or ""
+        public CoverTier Tier; public int Price;                                 // Price: premium only
+    }
+    public sealed class CoverCatalog
+    {
+        public static CoverCatalog Load(string path);       // blocks like story.txt; unknown keys ignored
+        public IReadOnlyList<Cover> All { get; }             // file order
+        public Cover Default { get; }                        // tier default (gus-old)
+        public Cover? Get(string id);
+    }
+    public static class AlbumCovers
+    {
+        public static bool Owns(Profile p, CoverCatalog cat, string id);           // default always; earned = its stamp recorded; premium = bought
+        public static IReadOnlyList<Cover> Listed(Profile p, CoverCatalog cat);    // premium hidden before p.LibraryOpen
+        public static string? CoverBlocked(Profile p, CoverCatalog cat, string id); // null = can buy; else "You own it." / not listed / "It costs N DP; you have M."
+        public static bool BuyCover(Profile p, CoverCatalog cat, string id);       // Spend(Ledger.AlbumCover, price), own, wear
+        public static string? WearCover(Profile p, CoverCatalog cat, string id);   // free; refuses an unowned cover
+        public static Cover Worn(Profile p, CoverCatalog cat);                     // falls back to Default
+    }
+    // Ledger: public const string AlbumCover = "album.cover";  (a sink only; nothing ever Earns it)
+
+    public enum StampMeasure { Cards, Sets, MasterSets, Slabs, GemSlabs, Spreads, GusTen }
+    public sealed class StampDef
+    {
+        public string Id = "", Voice = "", Face = "", Requirement = "", CoverId = "";
+        public StampMeasure Measure; public int Step;
+    }
+    public sealed class StampRecord { public string Id = ""; public string Date = ""; public bool Landed; }
+    public static class AlbumStamps
+    {
+        public static IReadOnlyList<StampDef> All { get; }   // the 15, in bookplate order
+        // Records every stamp whose measure now meets its step (once; never re-tested). index == null: cheap measures
+        // only (cards, sets, slabs, gem slabs, Gus's ten); with an index also master sets (and spreads later).
+        // Returns the ids recorded by this call. Writes no ledger line.
+        public static IReadOnlyList<string> Check(Profile p, AlbumIndex? index, PackCatalog catalog, DateTime today);
+        public static IReadOnlyList<StampRecord> Waiting(Profile p);   // recorded, not landed, oldest first
+        public static void Land(Profile p, string id);
+        public static (int have, int need) Progress(Profile p, AlbumIndex? index, PackCatalog catalog, string id);
+    }
+    // Profile: Dictionary<string, StampRecord> Stamps   line: albumstamp <id> <yyyy-mm-dd> <0|1 landed>
+    //          HashSet<string> CoversBought              line: albumcover <id>
+    //          string CoverWorn = ""                     line: albumwear <id>   (absent = default)
+
+    public static class Keepsakes
+    {
+        public const string GusAlbum = "gus-album";          // later "road:<rank>"
+        // The first ten booster sets the shop sells, by release date (computed from the catalog, printed by the test).
+        public static IReadOnlyList<PackSet> GusTen(PackCatalog catalog);
+        public static (int done, int of) GusProgress(Profile p, PackCatalog catalog);
+        public static uint GusCard { get; }                  // one fixed code; the build picks it per design 3.3
+    }
+    // CardCopy: public string Keepsake = ""; public bool IsKeepsake => Keepsake.Length > 0;
+    //   saved as the optional 15th `copy` field (and in ReadCopy/CopyFields for rail and stake lines); economy doc 5.1.
+    // CardUnlocks: public CardCopy? GiveKeepsake(Profile profile, uint code, Rarity rarity, int slab, string id);
+    //   once per save via Seen "keepsake:<id>"; Source Reward, Paid 0, no ledger line. Gus's: slab 9, floor 9,
+    //   the card's rarest printing in Gus's ten sets.
+}
+```
+
+Every path in economy doc 5.2 refuses or skips keepsakes, **including the Grading Desk** (submit, crack, resubmit;
+change 3); LINES' refusal words. Story triggers `albumcover:<id>`, `albumcovers`, `albumstamp:<id>` (change 12).
+Checks: LedgerCheck and `--arbitrage` from economy doc section 8, minus case and plate rows; each fails without its
+code. Stamp steps printed against the owner's save copy and a `--campaign-sim` run (design 2.2).
+
+**Audio (general-purpose): `src/Ygo.Engine/Audio/Sfx.cs` (the `Noise` seed parameter), new `Sfx.Album.cs` (all six
+effects from the audio doc: `pageturn`, `_2`, `_3`, `pageturn_fast`, `_2`, `stamp`), the Effects list,
+`src/Ygo.Harness/fixtures/audio-baseline.txt`, and the `--audio-check` rules.** Old WAVs byte-identical. Unity uses only
+`stamp` in this round.
+
+**Unity (Unity Architect): new `AlbumCovers.cs` (`CoverLook.Parse`, `CoverView.Build(RectTransform parent, CoverLook
+look, CoverFace face)`), `AlbumMaterials.cs`, `AlbumScreen.Cover.cs` (drawer, closed cover, pips),
+`Resources/AlbumPrint.shader`; edits to AlbumScreen*.cs (stamps on the bookplate, Gus's page progress and keepsake
+reveal, the keepsake panel line), CampaignState.cs and the duel results (call `AlbumStamps.Check` where `CheckSets` runs;
+the results row; the Album button's stamp mark), the Grading Desk, van and Alley screens (keepsake refusals),
+DuelController.AlbumCheck.cs and the lists.** UI doc sections 2.3, 2.7-2.9, 6, 7, 8.4, 13-17; art doc sections 1, 4, 6.
+
+## As built: JAK-41 + JAK-42 (2026-11-29)
+
+**Shipped.** The Album's 15 milestone stamps, 13 covers drawn in code, the cover drawer, five premium covers bought with
+DP, the closed cover, spine pips, six new sounds, Gus's back page, the keepsake flag and Gus's keepsake card. The engine
+is `Campaign/AlbumStamps.cs`, `Campaign/Covers.cs`, `Campaign/Keepsakes.cs` and `campaign/covers.txt`, plus the `albumstamp`,
+`albumcover` and `albumwear` save lines and the optional 15th `copy` field. The screen is `AlbumScreen.Cover.cs`,
+`AlbumCovers.cs` (`CoverLook`, `CoverView`) and `AlbumMaterials.cs`. The sounds are `Audio/Sfx.Album.cs`. The checks are
+`--album-test` (section 13), the keepsake and cover checks in LedgerCheck, `--arbitrage` A1-A3 and A5, `--audio-check` rows,
+the `--album-stamps <save|folder>` flag and the new `-albumcheck` rows. Docs: CAMPAIGN.md, PLAYING.md, DEVELOPING.md,
+MODDING.md, README.md, TODO.md.
+
+**Keys.** C opens the cover drawer on Front (the pad's X on the Front pages). In the drawer: arrows move, Enter wears (or
+opens the Buy confirm for a premium cover), Esc, C or X close. Esc closes the buy confirm first, then the drawer.
+
+**Stamps.**
+- 15 stamps. `spread-1`, `spreads-6` and the Library Buckram cover (unlock `spread:lecture`) can't be earned until JAK-44
+  (spreads). Patchwork (`spreads-6`) waits with them.
+- A stamp is recorded once with a date and never re-tested. An old save gets its stamps on the first check (the owner's
+  save: cards-100, 250, 500 and slab-1).
+- Keepsakes don't count toward `slab-1` or `gem-1`. `slab-1` reads "Own a slab".
+- An unknown stamp id in a save loads and stays, but never waits.
+- Told in three places: a status-line clause after shop, trader, van, Recipe Book and Grading Desk actions; a
+  display-only row on duel results (never a story batch); the Album button's mark. They land on the bookplate at the next
+  Album open: a `stamp` sound for each, the chime once. At most 2 cover scenes play per open.
+
+**Covers.**
+- Gus's Old Album (default); 7 earned (Green Baize, Waxed Canvas, Gilt Edge, Archive Board, Frosted Acrylic, Patchwork,
+  Library Buckram); 5 premium at 2,500 / 4,000 / 5,500 / 7,500 / 10,000 DP (Zip Folio, Brass-Cornered Ledger, Tooled
+  Leather, Night Lacquer, Gold Leaf).
+- Premium covers are hidden until the Library opens. They are bought in the Album's cover drawer (ledger `album.cover`),
+  never refunded or sold back. Wearing is free.
+- The closed cover shows on a session's first open and after wearing a different cover.
+- A cover never changes a card, its text or its rarity colours.
+- `covers.txt` has one block per cover with a `look:` row of tokens. A new cover is data. A new material word is code. The
+  `acrylic` material was added for Frosted Acrylic.
+
+**Gus's keepsake.**
+- Gus's first ten, computed from the catalog: LOB, MRD, MRL, SRL, PSV, LON, LOD, PGD, MFC, DCR.
+- When all ten are complete: the stamp, then Gus's scene, then the keepsake: Gaia The Fierce Knight, Ultra Rare
+  (LOB-006), a grade 9 slab, label "FROM GUS'S ALBUM". Given once per save (`Seen` key `keepsake:gus-album`). An old save
+  that was already done gets the stamp, the card and the scene on the same Album open.
+- Keepsakes (`gus-album`; later `road:0`..`road:10`) are refused at the Sell desk, Sell spares, the van, Orvel's stake,
+  bond trades and the Grading Desk (submit, crack and resubmit; Collect returns one unchanged). They are never counted by
+  the 3-copy arrival rule. The Appraisal says "sells for 0". Odile's picks and the slab case skip them; a player may still
+  place one.
+- Saved as the optional 15th `copy` field. A build before JAK-42 drops it on re-save: the card becomes an ordinary Paid 0
+  slab (not DP-positive), and it can't be granted again.
+
+**Sounds.** Six new synthesized effects: `pageturn` (3 variants), `pageturn_fast` (2) and `stamp`. Only `stamp` and the
+closed cover's swing (`pageturn`) are used this round. Wiring the page turns is JAK-43. Old effects are byte-identical.
+
+**Checks.**
+- `--album-test` section 13 (covers.txt, the drawer rules, stamps, Gus's ten and card, the keepsake, save lines, story events).
+- LedgerCheck: keepsake and cover checks. A fix: `failures += AcrossSaves(...)` and `SourceGuard(...)` used to drop their
+  failures; they are now added.
+- `--arbitrage`: A1-A3 and A5, and the Album's 5 actions in the shop's exhaustive search (7,239 sequences). A4 (the Road)
+  waits for JAK-26.
+- `--audio-check` rows for the six sounds, and the baseline file.
+- `--album-stamps <save|folder>` prints each save's stamp steps, read only.
+
+**Deviations from the design:**
+- Spreads aren't built, so two stamps and two covers can't be earned yet (above).
+- Premium covers are hidden before the Library opens (no silhouette teaser; `AlbumCovers.ForChampions` is unused).
+- The Grading Desk's grade and crack buttons still look enabled for a keepsake. Pressing one refuses.
+- The Road's keepsake words (`road:<rank>`) exist (`Keepsakes.SellRoad`, `DeskRoad`) but nothing grants one until JAK-26.
+
+**Not tested / left** (see TODO.md, Album):
+- The reveal has no foil sweep (needs `SlabView`).
+- Tile painting takes 153 ms on a worker thread (budget 60 ms).
+- Cover colour delta E is up to 9.9 (target 8).
+- The drawer's thumbs use about 59 elements (target 30).
+- Audio was never heard.
+- A real gamepad, a real mouse, Windows.
+- The real save was not opened in the app.
+- The `DebugRevealLog` switch is left in (off).
+- Filed outside this round: JAK-46 (seen-line order), JAK-47 (shop DB1 tag at 1080p).

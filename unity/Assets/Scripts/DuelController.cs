@@ -318,6 +318,8 @@ namespace YgoCampaign.Game
             _album.BuildIndex = () => _campaign.BuildAlbum(archetypes, _editor.DebugCardSearch);
             _album.BuyPack = (set, done) => _shop.BuyAndOpenOver(set, done);
             _campaignScreen.AlbumNew = () => _album.NewCards();
+            _campaignScreen.AlbumStampWaiting = () => _campaign.StampsWaiting;
+            _album.HasScene = id => _story.Scenes.Any(s => s.Id == id);
             _campaignScreen.AlbumClicked += () => { MainStreetTheme(); _albumFromShop = false; _campaignScreen.Close(); OpenAlbum(null); };
             _shop.AlbumClicked += set => { _albumFromShop = true; OpenAlbum(set); };
             _album.Closed += () =>
@@ -866,17 +868,24 @@ namespace YgoCampaign.Game
         /// <summary>The Album was opened from the shop (it goes back there).</summary>
         private bool _albumFromShop;
 
-        /// <summary>Opens the Album; the first time, Gus's scene plays first (story trigger "album").</summary>
+        /// <summary>
+        /// Opens the Album, its scenes first in one batch (ALBUM-NEXT-UI 13.1; Story.AlbumOpenEvents): the first open's gift
+        /// ("album"), then, once the gift has played, up to two earned covers' scenes ("albumcover:&lt;id&gt;"), the premium
+        /// covers' ("albumcovers", once the Library opens) and a stamp's ("albumstamp:gus-last-page": Gus's keepsake). Stamps
+        /// the cheap measures meet are recorded first, so a stamp met since the last check plays its scene now.
+        /// </summary>
         private void OpenAlbum(PackSet? set)
         {
             var profile = _campaign.Profile;
             if (profile == null) return;
-            if (!profile.AlbumOpened)
-            {
-                PlayStory(new[] { "album" }, "", () => { _album.DebugFirstOpenTip(); _album.Open(set); });
-                return;
-            }
-            _album.Open(set);
+            _campaign.CheckStamps();
+            bool first = !profile.AlbumOpened;
+            var events = _story.AlbumOpenEvents(profile, _campaign.Covers);
+            // The gift scene belongs to the first open only (as before covers): an opened Album never plays it again.
+            if (!first) events.Remove(Story.AlbumEvent);
+            // -albumcheck's older rows hold the stamps (their saves meet stamps that pay covers): no cover scene for them.
+            if (AlbumScreen.DebugHoldStamps) events.RemoveAll(e => e != Story.AlbumEvent);
+            PlayStory(events, "", () => { if (first) _album.DebugFirstOpenTip(); _album.Open(set); });
         }
         private StructureScreen _structures = null!;
 

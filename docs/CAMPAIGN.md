@@ -309,15 +309,16 @@ In the Card Shop, open the **Grading Desk**. Odile Varga runs it.
 3. It comes back in a **slab** (a sealed glass case) with its grade. Most of the time that's its true grade; sometimes one higher or
    one lower. The odds are on screen.
 4. You can crack a slab open for free and send it again. It never comes back lower.
+5. A [keepsake](#guss-keepsake) can't be graded, cracked or sent again.
 
 **Sell** a copy for a quarter of its value (never more than half of what you paid). You can't sell gifts, copies your
-saved decks need, or cards you won in the Back Alley (unless you paid to grade them). The Sell and Grade lists group
+saved decks need, keepsakes, or cards you won in the Back Alley (unless you paid to grade them). The Sell and Grade lists group
 copies by card. On the Sell tab, the **All copies / Spares only** chip (or **F**) hides everything but your spares.
 
 **Sell spares** (button on the Sell tab, or **S**) sells every spare at once. It lists everything first, with the total,
 and sells nothing until you confirm. It keeps:
 - your best 3 copies of each text of a card, and the best copy of every other version;
-- slabs, gifts, and copies at the Grading Desk;
+- slabs, gifts, keepsakes and copies at the Grading Desk;
 - copies your saved decks need, and copies you picked for a deck.
 
 **Used** cards: 24 second-hand copies of real printings, some of them slabs. New stock arrives every 5 duels, with up
@@ -375,7 +376,8 @@ A deck built from a recipe remembers it, so it can be [borrowed as a loaner](#st
 
 ## The Album
 
-The **Album** is where your cards live on pages. It spends nothing and pays nothing: it only shows what you have.
+The **Album** is where your cards live on pages. It pays nothing. It costs DP in one place only: the five premium
+[covers](#covers). Everything else in it is free.
 
 The first time you open it, Gus hands it over: "Binders are for trading, kid. Albums are for keeping." Then it opens on
 the **Front** tab. Each time you start the game, your first open of the Album lands on Front too. Later opens in the same
@@ -394,15 +396,15 @@ The Front tab is your showcase. Everything on it is **free**. Placing, moving an
 
 The tab is a short book of pages, two to a spread. Turn with **Q** / **E** (or the arrows at a page's edge).
 
-- **Bookplate and hero.** The left page shows your name, your cover and three count lines: cards and copies, sets
-  complete and slabs, and how many things you placed. Beside it stands your **hero** on an easel. A slab hero shows in its
+- **Bookplate and hero.** The left page shows the cover you wear, three count lines (cards and copies, sets complete and
+  slabs, and how many things you placed) and your 15 [stamps](#stamps). Beside it stands your **hero** on an easel. A slab hero shows in its
   case; a Raw card shows its face.
 - **Front page.** Nine showcase pockets. Place any copy you own, Raw or slab.
 - **The Champion's shelf.** Ten stands, five to a page. Only slabs (and copies at the Grading Desk) stand here. A stand
   has a brass **plate** you can choose. Five stands show at first. With six to ten slabs, one stand shows per slab, and the
   second shelf page appears.
 - **Case pages.** Slabs that are not on a stand, four to a page, best grade first. They show up once you own more than ten slabs.
-- **Gus's page.** For now it shows Gus's note and a sealed pocket. It opens in a later update.
+- **Gus's page.** His note, a sealed pocket and how far you are through his first ten sets. See [Gus's keepsake](#guss-keepsake).
 
 **Odile's picks.** A pocket you did not fill shows one of Odile's picks: your most valuable copies, one per card. Empty
 stands show your best slabs that are not already on a stand. Picks are for show. They are not protected (see below), and
@@ -433,6 +435,84 @@ on the shelf, with a plate. The plate goes with it.").
 **Odile's lines.** Gus tells you what the front is for the first time you visit it. While nothing is placed, Odile says she put
 up her picks, once each time you open the Album. The first time you reach the shelf with no slabs she says "No slabs yet",
 once per save. The first time you reach it with slabs, she adds one more line.
+
+### Stamps
+
+The Album stamps your milestones on the bookplate. There are 15. Each stamp counts a number you already see somewhere.
+
+| Stamp | When |
+|---|---|
+| 100, 250, 500, 1,000, 2,000, 4,000 cards | Distinct cards owned |
+| First set, 3 sets, 10 sets | Sets complete |
+| Every rarity | Every rarity of one set |
+| First slab | You own a slab |
+| Gem Mint | You own a Gem Mint slab |
+| First spread, 6 spreads | Finished spreads (not earnable yet: spreads come in a later update) |
+| Gus's ten | Gus's first ten sets complete |
+
+A stamp is recorded once, with the date you met it. It is never tested again, so selling cards later takes nothing away.
+A keepsake does not count toward the slab or Gem Mint stamp. "Own a slab" means a slab you made or bought.
+
+**How you hear of a stamp.** Right after a shop buy, a trade, a van sale, a Recipe Book action or a Grading Desk
+action, the status line adds "...and a new Album stamp." A duel's results show one extra row, "A new stamp waits in your
+Album." (it is for show: it is not a reward and not a story scene). The **Album** button gets a mark while a stamp waits.
+
+**The landing.** The stamps land on the bookplate the next time you open the Album: a `stamp` sound for each, one chime
+for the batch. Any key finishes it at once. An old save gets its stamps on its first check, dated that day.
+
+### Covers
+
+Your album wears a **cover**. It frames the open book, shows on the spine, and carries one small pip down the spine for
+each stamp that has landed. A cover never changes how a card, its text or its rarity colour looks.
+
+Press **C** on Front (or **X** on a controller) to open the **cover drawer**, or use **Covers...** in the panel.
+Pick a cover and press **Enter** to wear it. Wearing is free and you can switch at any time.
+
+| Cover | How you get it |
+|---|---|
+| Gus's Old Album | You start with it |
+| Green Baize | The 500 cards stamp |
+| Waxed Canvas | The 2,000 cards stamp |
+| Gilt Edge | The 10 sets stamp |
+| Archive Board | The Every rarity stamp (Odile's) |
+| Frosted Acrylic | The Gem Mint stamp |
+| Patchwork | The 6 spreads stamp (not earnable yet) |
+| Library Buckram | Finishing Hollis's Lecture spread (not earnable yet) |
+| Zip Folio | 2,500 DP |
+| Brass-Cornered Ledger | 4,000 DP |
+| Tooled Leather | 5,500 DP |
+| Night Lacquer | 7,500 DP |
+| Gold Leaf | 10,000 DP |
+
+An earned cover you don't own yet shows as a dark shape with the way to get it. The five **premium covers** are hidden
+until the Format Library opens. Then they appear in the drawer under "Gus's stock". **Buy...** asks you to confirm the
+price and your DP, and you wear it at once. A bought cover is never refunded or sold back. This is the only DP the
+Album spends.
+
+**The closed cover.** The first time you open the Album in a session, and after you wear a different cover, the cover
+shows closed for half a second, then swings open. Any key skips it. Reduced motion skips it.
+
+**Cover scenes.** An earned cover comes with a short scene on the next Album open after its stamp is recorded, at most
+two scenes per open. When the Library opens, Gus tells you the premium covers are in the drawer.
+
+### Gus's keepsake
+
+Gus's page keeps a sealed pocket and a note: finish his first ten sets, every common, and it is yours. His ten are the
+first ten booster sets the shop sells, by release date: LOB, MRD, MRL, SRL, PSV, LON, LOD, PGD, MFC and DCR. The page
+shows a bar and the ten sets (a set the shop hasn't opened yet reads "a set for later").
+
+Complete all ten and the stamp lands. Then Gus plays a scene, and the pocket opens: **Gaia The Fierce Knight**, Ultra
+Rare (LOB-006), in a grade 9 slab. Its label reads "FROM GUS'S ALBUM". You get it once per save. A save that had
+already finished the ten before this update gets the stamp, the card and the scene on its first Album open.
+
+**A keepsake** is a copy marked as a gift from the story. It is yours to keep, show and put in a deck, but:
+- it can't be sold, not at the Sell desk, in **Sell spares** or from the van;
+- it can't be staked at Orvel's Table, and bond trades never take it;
+- it can't go to the Grading Desk: not to grade, crack or send again (Odile says so);
+- it never counts toward the 3-copy rule, and a new card never pushes it out;
+- Odile's Appraisal says "sells for 0".
+
+Odile's picks and the slab case skip keepsakes, but you can still place one yourself.
 
 ### Cards
 

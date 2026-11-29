@@ -69,6 +69,7 @@ public static class AudioCheck
 
         // ---- 3. Families -----------------------------------------------------------------------------------------------
         CheckFamilies(momentary);
+        CheckAlbumShapes(effects);
 
         // ---- 4. Themes and the menu loop -------------------------------------------------------------------------------
         var rendered = CheckThemes();
@@ -160,6 +161,18 @@ public static class AudioCheck
             ("coin_spin <= -18", new[] { "coin_spin" }, () => m["coin_spin"] <= -18),
             ("banish within destroy +-3", new[] { "banish", "destroy" }, () => Math.Abs(m["banish"] - m["destroy"]) <= 3),
             ("draw_game -18 .. -12", new[] { "draw_game" }, () => m["draw_game"] >= -18 && m["draw_game"] <= -12),
+            // The Album (docs/dev/ALBUM-NEXT-AUDIO-2026-11-29.md section 4.2).
+            ("pageturn, _2, _3 each -28 .. -25", new[] { "pageturn", "pageturn_2", "pageturn_3" },
+                () => new[] { "pageturn", "pageturn_2", "pageturn_3" }.All(n => m[n] >= -28 && m[n] <= -25)),
+            ("pageturn, _2, _3 within 1 LU", new[] { "pageturn", "pageturn_2", "pageturn_3" },
+                () => new[] { "pageturn", "pageturn_2", "pageturn_3" }.Max(n => m[n]) - new[] { "pageturn", "pageturn_2", "pageturn_3" }.Min(n => m[n]) <= 1.0),
+            ("pageturn* <= flip - 3", new[] { "pageturn", "pageturn_2", "pageturn_3", "flip" },
+                () => new[] { "pageturn", "pageturn_2", "pageturn_3" }.All(n => m[n] <= m["flip"] - 3)),
+            ("pageturn_fast, _2 <= the quietest turn - 4", new[] { "pageturn_fast", "pageturn_fast_2", "pageturn", "pageturn_2", "pageturn_3" },
+                () => Math.Max(m["pageturn_fast"], m["pageturn_fast_2"]) <= new[] { "pageturn", "pageturn_2", "pageturn_3" }.Min(n => m[n]) - 4),
+            ("pageturn_fast, _2 within 1 LU", new[] { "pageturn_fast", "pageturn_fast_2" }, () => Math.Abs(m["pageturn_fast"] - m["pageturn_fast_2"]) <= 1.0),
+            ("stamp within place +-3", new[] { "stamp", "place" }, () => Math.Abs(m["stamp"] - m["place"]) <= 3),
+            ("stamp <= rare - 6 and <= burst - 6", new[] { "stamp", "rare", "burst" }, () => m["stamp"] <= m["rare"] - 6 && m["stamp"] <= m["burst"] - 6),
         };
         foreach (var (what, names, ok) in rules)
         {
@@ -168,6 +181,33 @@ public static class AudioCheck
             string values = string.Join(", ", names.Distinct().Select(n => $"{n} {F(m[n])}"));
             Check(ok(), $"3 family {what} ({values})");
         }
+    }
+
+    /// <summary>Row 3b: the Album's shapes: where the sound's weight sits in frequency and in time.</summary>
+    private static void CheckAlbumShapes(Dictionary<string, float[]> effects)
+    {
+        int rate = Sfx.Rate;
+        var full = new[] { "pageturn", "pageturn_2", "pageturn_3" };
+        var fast = new[] { "pageturn_fast", "pageturn_fast_2" };
+        var all = full.Concat(fast).Append("stamp").Append("flip").ToList();
+        var missing = all.Where(n => !effects.ContainsKey(n)).ToList();
+        if (missing.Count > 0) { Fail($"3b shapes: no effect {string.Join(", ", missing)}"); return; }
+        double Ms(string n) => Loudness.PeakIndex(effects[n]) * 1000.0 / rate;
+        double Len(string n) => effects[n].Length / (double)rate;
+        double Cen(string n) => Loudness.Centroid(effects[n], rate);
+        string J(IEnumerable<string> names, Func<string, double> f, string fmt) => string.Join(" / ", names.Select(n => F(f(n), fmt)));
+
+        Check(full.All(n => Cen(n) >= 2500 && Cen(n) <= 3800), $"3b full turns centroid 2500-3800 Hz ({J(full, Cen, "F0")})");
+        Check(full.All(n => Cen(n) <= Cen("flip") - 1500), $"3b full turns centroid <= flip's {F(Cen("flip"), "F0")} - 1500 Hz");
+        Check(fast.All(n => Cen(n) >= 3000 && Cen(n) <= 4500), $"3b fast turns centroid 3000-4500 Hz ({J(fast, Cen, "F0")})");
+        Check(Cen("stamp") >= 120 && Cen("stamp") <= 400, $"3b stamp centroid 120-400 Hz ({F(Cen("stamp"), "F0")})");
+        Check(full.All(n => Len(n) >= 0.25 && Len(n) <= 0.31 && Ms(n) >= 170 && Ms(n) <= 240),
+            $"3b full turns length 0.25-0.31 s, peak at 170-240 ms ({J(full, Len, "F3")} s; {J(full, Ms, "F0")} ms)");
+        Check(fast.All(n => Len(n) <= 0.13 && Ms(n) <= 60), $"3b fast turns length <= 0.13 s, peak in the first 60 ms ({J(fast, Len, "F3")} s; {J(fast, Ms, "F0")} ms)");
+        Check(Len("stamp") <= 0.20 && Ms("stamp") <= 20, $"3b stamp length <= 0.20 s, peak in the first 20 ms ({F(Len("stamp"), "F3")} s; {F(Ms("stamp"), "F0")} ms)");
+        bool Differ(string a, string b) => !effects[a].AsSpan().SequenceEqual(effects[b]);
+        Check(Differ("pageturn", "pageturn_2") && Differ("pageturn", "pageturn_3") && Differ("pageturn_2", "pageturn_3") && Differ("pageturn_fast", "pageturn_fast_2"),
+            "3b the variants differ from each other (a seed reaches Noise)");
     }
 
     // ---- Row 4 -------------------------------------------------------------------------------------------------------
@@ -487,6 +527,14 @@ public static class AudioCheck
         bool bigAbove = low["damage_big"].above > low["damage"].above;
         if (bigAbove) Ok($"8 small speakers (150 Hz high-pass): {table}");
         else Warn($"8 small speakers (150 Hz high-pass): damage_big {F(low["damage_big"].above)} isn't above damage {F(low["damage"].above)} ({table})");
+
+        // The stamp on a laptop speaker (a 4th-order 400 Hz high-pass): it should keep within 8 LU of its full loudness.
+        if (effects.TryGetValue("stamp", out var stamp))
+        {
+            double full = Loudness.MomentaryMax(stamp, rate), above = Loudness.MomentaryMax(Loudness.HighPass(Loudness.HighPass(stamp, 400, rate), 400, rate), rate);
+            if (full - above <= 8) Ok($"8 stamp on small speakers (400 Hz high-pass x2): {F(full)} -> {F(above)}");
+            else Warn($"8 stamp on small speakers (400 Hz high-pass x2): {F(full)} -> {F(above)}, loses more than 8 LU");
+        }
 
         // The strongest alias of a naive square: its odd harmonics above Nyquist, folded back, against the note.
         foreach (var (name, start, length, f0) in new[] { ("dp", 0.12, 0.12, 2093.0), ("lp_tick", 0.0, 0.02, 1500.0), ("click", 0.0, 0.01, 1200.0) })

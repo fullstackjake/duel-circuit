@@ -359,7 +359,9 @@ public static class CampaignTest
         var guestIds = GuestList.Load(Path.Combine(root, "campaign", "guests.txt"), roster, library).All.Select(g => g.Character.Id).ToHashSet();
         // The Champion's Ladder's triggers (ladder, ladderseat:, ladderbeat:, ladderrung:, laddertop): Ladder.IsTrigger.
         var ladderData = Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster);
-        bool TriggerOk(string t) => ladderData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
+        // The Album's (JAK-41, JAK-42): albumcovers, albumcover:<earned cover in covers.txt>, albumstamp:<stamp id>.
+        var albumCovers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
+        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers) || ladderData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
             t == Story.FirstLossEvent || t == Story.FinaleEvent || (t.StartsWith("guest:") && guestIds.Contains(t.Substring(6))) ||
             (t.StartsWith("guestbeat:") && guestIds.Contains(t.Substring(10))) ||
             (t.StartsWith("bracketwin:") && library.Cups.Any(c => t.Substring(11) == c.Name + " Locals")) || t.StartsWith("level:")
@@ -393,6 +395,13 @@ public static class CampaignTest
             TriggerOk("beat:vera") && TriggerOk("bond:ines:3") && TriggerOk("bond:vera:5") && TriggerOk("setcomplete") && TriggerOk("setcomplete:" + catalog.Sets[0].Info.Code)
             && !TriggerOk("bond:vera:4") && !TriggerOk("beat:nobody") && !TriggerOk("setcomplete:NOPE")
             && new[] { "beat:", "bond:", "setcomplete", "setcomplete:" }.All(k => storyHeader.Any(l => l.Contains(k))));
+        Check("the Album's triggers pass (albumcovers, albumcover:<earned cover>, albumstamp:<stamp>; not albumcover:<premium or unknown>, albumstamp:<unknown>) "
+              + "and the story header lists them; every earned cover with a stamp has its scene, and Gus's keepsake has its",
+            TriggerOk("albumcovers") && TriggerOk("albumcover:green-baize") && TriggerOk("albumstamp:gus-last-page")
+            && !TriggerOk("albumcover:gold-leaf") && !TriggerOk("albumcover:nope") && !TriggerOk("albumstamp:nope") && !TriggerOk("album-covers")
+            && new[] { "albumcover:", "albumcovers", "albumstamp:" }.All(k => storyHeader.Any(l => l.Contains(k)))
+            && albumCovers.All.Where(c => c.Tier == CoverTier.Earned).All(c => story.Scenes.Any(sc => sc.Trigger == Story.AlbumCoverEvent(c.Id)))
+            && story.Scenes.Any(sc => sc.Trigger == Story.AlbumStampEvent(AlbumStamps.GusLastPage)));
         Check("{card} and {set} fill in", Story.Fill("A {card} from {set}", null, reader, card: "Sangan", set: "Legend of Blue Eyes White Dragon") == "A Sangan from Legend of Blue Eyes White Dragon");
         GateChecks(Check, story, starter, cards, printings, storyHeader);
 

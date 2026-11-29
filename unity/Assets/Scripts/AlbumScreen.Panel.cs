@@ -73,6 +73,7 @@ namespace YgoCampaign.Game
             _panelHint.text = !InputMode.Pointer && _focus == Focus.Pages && p != null ? "Enter to look closer" : "";
             _panelCaption.text = "IN THIS POCKET";
             _panelCtx = PanelCtx.Owned;
+            if (DrawerOpen) { _panelHint.text = ""; CoverPanel(_drawerTiles.Count > 0 ? _drawerTiles[Mathf.Clamp(_drawerCursor, 0, _drawerTiles.Count - 1)].cover : null, inDrawer: true); return; }
             if (_placing != null) { _panelHint.text = ""; PlacingPanel(); MarkPanel(scroll: false); return; }
             if (_tab == Tab.Front && _related == null) { FrontPanel(); MarkPanel(scroll: false); return; }
             float top = 0;
@@ -141,11 +142,13 @@ namespace YgoCampaign.Game
             Line(_panel, 300, top + 222, 460, 22, original != null ? "Original text" : "Current text", TextRole.Small, T.TextMuted);
             int worth = Collection.Value(shown), sells = Collection.SellPrice(shown);
             Line(_panel, 300, top + 248, 460, 26, $"Worth <color={T.GoldHex}>{worth:N0} DP</color>"
-                + (shown.Paid > 0 ? $"<size={UiTheme.Size(TextRole.Small)}><color={T.Tag(T.TextMuted)}> · sells for {sells:N0} DP</color></size>"
+                + (shown.IsKeepsake ? $"<size={UiTheme.Size(TextRole.Small)}><color={T.Tag(T.TextMuted)}> · {Keepsakes.AppraisalCell}</color></size>"
+                    : shown.Paid > 0 ? $"<size={UiTheme.Size(TextRole.Small)}><color={T.Tag(T.TextMuted)}> · sells for {sells:N0} DP</color></size>"
                     : $"<size={UiTheme.Size(TextRole.Small)}><color={T.TextDimHex}> · a gift: can't be sold</color></size>"), TextRole.Body, T.Text);
-            // The Where line: the desk, then a plate, then the decks it's picked in (ALBUM-NEXT-UI 8.2).
+            // The Where line: a keepsake first, then the desk, then a plate, then the decks it's picked in (ALBUM-NEXT-UI 8.2).
             var plate = AlbumFront.OnShelf(Profile, shown.Id) ? AlbumFront.PlateText(Profile, shown, info?.Name ?? NameOf(code)) : "";
-            var where = shown.AtDesk ? $"<color={T.WarnHex}>At the Grading Desk: {(GradingDesk.IsReady(Profile, shown) ? "ready to collect" : $"back in {Ago(GradingDesk.DuelsLeft(Profile, shown), "duel")}")}</color>"
+            var where = shown.IsKeepsake ? $"<color={T.Tag(T.LibraryGold)}>{(Keepsakes.IsRoad(shown) ? "A Road keepsake. It can't be sold, staked, traded or graded." : Keepsakes.GusPanel)}</color>"
+                : shown.AtDesk ? $"<color={T.WarnHex}>At the Grading Desk: {(GradingDesk.IsReady(Profile, shown) ? "ready to collect" : $"back in {Ago(GradingDesk.DuelsLeft(Profile, shown), "duel")}")}</color>"
                 : plate.Length > 0 ? $"<color={T.GoldSoftHex}>Plate: {plate}</color>"
                 : _pickedIn.TryGetValue(shown.Id, out var decks) && decks.Count > 0 ? $"<color={T.InfoHex}>Picked in {decks[0]}{(decks.Count > 1 ? $" +{decks.Count - 1}" : "")}</color>" : "";
             Line(_panel, 300, top + 276, 460, 22, where, TextRole.Small, T.Text);

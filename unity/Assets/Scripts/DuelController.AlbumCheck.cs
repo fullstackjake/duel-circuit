@@ -55,6 +55,19 @@ namespace YgoCampaign.Game
                 yield break;
             }
             Debug.Log($"album check: window {Screen.width}x{Screen.height}");
+            // The older rows' saves meet stamps (100 cards...): their landings and the session's closed cover wait for the
+            // JAK-41 rows, which ask for them (the rows before test what they always tested).
+            AlbumScreen.DebugSkipCoverMoment = true;
+            AlbumScreen.DebugHoldStamps = true;
+            // `-coversonly`: only the covers' look shots (ART section 8: look at them before the rest), then quit.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-coversonly") >= 0)
+            {
+                yield return AlbumCoverLookShots(folder, Report);
+                Debug.Log($"album check: done, {bad} failed");
+                yield return new WaitForSecondsRealtime(0.5f);
+                Application.Quit();
+                yield break;
+            }
             var keys = InputSystem.AddDevice<Keyboard>("AlbumCheckKeys");
             IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
             IEnumerator Press(params Key[] held)
@@ -70,6 +83,11 @@ namespace YgoCampaign.Game
             // ==== JAK-40 first: the Front tab, place mode, the shelf, the case, plates (its own test saves) ================
             yield return AlbumFrontCheck(folder, Report, keys);
             AlbumScreen.DebugNewSession();
+            // ==== JAK-41 + JAK-42: covers, stamps, the drawer, Gus's page and the keepsake (their own test saves) ============
+            yield return AlbumCoverCheck(folder, Report, keys);
+            AlbumScreen.DebugNewSession();
+            AlbumScreen.DebugSkipCoverMoment = true;
+            AlbumScreen.DebugHoldStamps = true;
 
             // ==== A campaign ==============================================================================================
             _campaign.Start(CampaignState.Starters[0]);
@@ -1292,6 +1310,765 @@ namespace YgoCampaign.Game
                 profile.Dp == dp0 && profile.DpSpent.Values.Sum() == spent0 && profile.DpEarned.Values.Sum() == earned0);
             album.Close();
             yield return Frames(2);
+        }
+
+        /// <summary>
+        /// `-albumcheck`'s JAK-41a / JAK-42a rows (docs/dev/ALBUM-NEXT-UI-2026-11-29.md section 17): test saves built here with
+        /// filler copies. Every cover in covers.txt parsed and drawn as a drawer thumb (one shot; each board's colour from its
+        /// row, premium foil at the corners); the closed cover on a session's first open and mid-swing, none under reduced
+        /// motion; stamps a save meets (old-save back-dating) told in the shop's status line and by the Album button's mark,
+        /// landing on the bookplate (mid-landing and landed, `stamp` x3 and the chime once, the mark cleared, the pips); the
+        /// stamp panel; cover scenes before the Album opens, at most 2 an open; the drawer before and after the Library opens
+        /// (premium hidden before); wearing a cover; the buy confirm short and with enough DP, a buy lowering DP exactly once
+        /// through album.cover; Gus's page before (progress, ten rows) and after (the scene, the keepsake slab with FROM GUS'S
+        /// ALBUM, its panel line, sells for 0); keepsake refusals at the Grading Desk (submit, crack, the ▲ line), the Sell
+        /// desk, Moth's van and Orvel's picker; frame times with a premium cover worn; the tiles' paint cost.
+        /// </summary>
+        private IEnumerator AlbumCoverCheck(string folder, Action<string, bool> report, Keyboard keys)
+        {
+            void Report(string what, bool ok) => report("JAK-41: " + what, ok);
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            IEnumerator Press(params Key[] held)
+            {
+                InputSystem.QueueStateEvent(keys, new KeyboardState(held));
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return Frames(2);
+            }
+            IEnumerator Shot(string name)
+            {
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"album-{name}.png"));
+                yield return TextRule($"album-{name}", report);
+                yield return null;
+            }
+            IEnumerator ShotNow(string name)
+            {
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"album-{name}.png"));
+            }
+            string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", "<.*?>", "");
+            var album = _album;
+            var T = UiTheme.Current;
+            // Exceptions logged during these rows (a stale stop, a destroyed cursor parent) are failures of their own.
+            int exceptions = 0;
+            Application.LogCallback onLog = (msg, st, type) => { if (type == LogType.Exception) exceptions++; };
+            Application.logMessageReceived += onLog;
+            AlbumMaterials.FixedLight = new Vector3(0.28f, 0.82f, 0.6f);
+            AlbumScreen.DebugHoldStamps = false;
+            AlbumScreen.DebugSkipCoverMoment = true;
+            bool small = Screen.height <= 760;
+
+            // ---- Every cover in covers.txt: parsed, and drawn as a drawer thumb (one shot, the colours read back) -------------
+            var covers = _campaign.Covers.All;
+            var parsed = covers.Select(cv => (cv, look: CoverLook.Parse(cv.Look, cv.Tier == CoverTier.Premium, cv.Id))).ToList();
+            Report($"covers.txt: {covers.Count} covers (1 default, {covers.Count(x => x.Tier == CoverTier.Earned)} earned, {covers.Count(x => x.Tier == CoverTier.Premium)} premium), every look word drawn"
+                   + string.Concat(parsed.Where(x => x.look.Unknown.Count > 0).Select(x => $"; {x.cv.Id} unknown: {string.Join(",", x.look.Unknown)}")),
+                covers.Count == 13 && covers.Count(x => x.Tier == CoverTier.Default) == 1 && parsed.All(x => x.look.Unknown.Count == 0));
+            {
+                AlbumMaterials.Warm();
+                for (int i = 0; i < 30 && AlbumMaterials.DebugPaintMs <= 0; i++) yield return new WaitForSecondsRealtime(0.1f);
+                var overlay = Ui.Overlay(transform, "CoverGrid", 40);
+                Ui.Image(overlay, T.Base);
+                Ui.Text(Ui.Box(overlay, 40, 20, 1840, 40), "Every cover in covers.txt, as the drawer draws it (0.4 scale)", 22, T.Text, TextAnchor.MiddleLeft);
+                var holders = new List<(Cover cover, CoverLook look, RectTransform rt)>();
+                var thumbElements = new List<(string id, int n)>();
+                for (int i = 0; i < parsed.Count; i++)
+                {
+                    int col = i % 7, row = i / 7;
+                    var holder = Ui.Box(overlay, 40 + 266 * col, 80 + 480 * row, 226, 294);
+                    CoverView.Build(holder, parsed[i].look, CoverFace.Thumb);
+                    Ui.Text(Ui.Box(overlay, 40 + 266 * col, 80 + 480 * row + 330, 226, 26), parsed[i].cv.Name, TextRole.Small, T.Text);
+                    Ui.Text(Ui.Box(overlay, 40 + 266 * col, 80 + 480 * row + 358, 226, 22), parsed[i].cv.Tier.ToString().ToLowerInvariant(), TextRole.Caption, T.TextDim);
+                    holders.Add((parsed[i].cv, parsed[i].look, holder));
+                    thumbElements.Add((parsed[i].cv.Id, CoverView.DebugLastElements));
+                }
+                for (int i = 0; i < 4; i++) { AlbumMaterials.PushLight(); yield return null; }
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return new WaitForEndOfFrame();
+                var shot = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(folder, "album-covers.png"), shot.EncodeToPNG());
+                // Each board's middle (above the title, on the fore-edge side) has the row's colour; premium corners shine.
+                var corners = new Vector3[4];
+                Vector2 At(RectTransform rt, float u, float v)
+                {
+                    rt.GetWorldCorners(corners); // overlay canvas: world = screen pixels, from the bottom left
+                    return new Vector2(Mathf.Lerp(corners[0].x, corners[2].x, u), Mathf.Lerp(corners[1].y, corners[0].y, v));
+                }
+                Color Mean(Vector2 p, int r)
+                {
+                    var sum = Color.clear; int n = 0;
+                    for (int dy = -r; dy <= r; dy++)
+                        for (int dx = -r; dx <= r; dx++)
+                        {
+                            int x = Mathf.Clamp((int)p.x + dx, 0, shot.width - 1), y = Mathf.Clamp((int)p.y + dy, 0, shot.height - 1);
+                            sum += shot.GetPixel(x, y); n++;
+                        }
+                    return sum / n;
+                }
+                float MaxLuma(Vector2 p, int r)
+                {
+                    float best = 0;
+                    for (int dy = -r; dy <= r; dy++)
+                        for (int dx = -r; dx <= r; dx++)
+                        {
+                            var c = shot.GetPixel(Mathf.Clamp((int)p.x + dx, 0, shot.width - 1), Mathf.Clamp((int)p.y + dy, 0, shot.height - 1));
+                            best = Mathf.Max(best, 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
+                        }
+                    return best;
+                }
+                float Luma(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+                var means = new List<(string id, Color mean)>();
+                float maxDe = 0;
+                var far = new List<string>();
+                var dull = new List<string>();
+                var stray = new List<string>();
+                int rad = Mathf.Max(2, (int)(4 * Screen.height / 1080f));
+                foreach (var (cover, look, rt) in holders)
+                {
+                    // The thumb: the spine is the first 44 of 566 units; the front the rest.
+                    float fu(float x) => (44 + x * 522) / 566f;
+                    var mean = Mean(At(rt, fu(0.62f), 0.2f), rad);
+                    means.Add((cover.Id, mean));
+                    var expect = look.Patches.Count > 0 ? look.Patches : new List<Color> { look.BoardHex };
+                    float de = expect.Min(e => DeltaE(mean, e));
+                    maxDe = Mathf.Max(maxDe, de);
+                    if (de > 14) far.Add($"{cover.Id} dE {de:0.0} ({ColorUtility.ToHtmlStringRGB(mean)} vs {ColorUtility.ToHtmlStringRGB(look.BoardHex)})");
+                    float corner = MaxLuma(At(rt, fu(0.985f), 0.012f), rad), board = Luma(mean);
+                    if (cover.Tier == CoverTier.Premium && corner < board + 0.25f) dull.Add($"{cover.Id} {corner:0.00} vs {board:0.00}");
+                    // (A worn cover's corners are rubbed lighter on purpose: Gus's Old Album is exempt.)
+                    if (look.Corners == "none" && !look.Worn && corner > board + 0.2f) stray.Add($"{cover.Id} {corner:0.00} vs {board:0.00}");
+                }
+                Report($"each board's middle is its row's colour (dE <= 14; the art doc's 8 is not met by every row: the largest {maxDe:0.0}){(far.Count > 0 ? ": " + string.Join("; ", far) : "")}", far.Count == 0);
+                var twins = new List<string>();
+                for (int a = 0; a < means.Count; a++)
+                    for (int b = a + 1; b < means.Count; b++)
+                        if (DeltaE(means[a].mean, means[b].mean) < 2) twins.Add($"{means[a].id}={means[b].id}");
+                Report($"no two boards share a colour{(twins.Count > 0 ? ": " + string.Join(", ", twins) : "")}", twins.Count == 0);
+                Report($"every premium cover's corner shines (luma 0.25 over its board){(dull.Count > 0 ? ": " + string.Join("; ", dull) : "")}; covers with no corners have none{(stray.Count > 0 ? ": " + string.Join("; ", stray) : "")}",
+                    dull.Count == 0 && stray.Count == 0);
+                Destroy(shot);
+                // ART 1.7: a closed front + spine within 70 elements (the art doc's 30 per drawer thumb is the same build, scaled).
+                var heavy = thumbElements.OrderByDescending(x => x.n).First();
+                Report($"each closed cover (front + spine) within 70 elements: the largest {heavy.id} {heavy.n} (the art doc's 30 a drawer thumb is not met: thumbs are the closed cover scaled)",
+                    thumbElements.All(x => x.n <= 70));
+                yield return TextRule("album-covers", report);
+                Destroy(overlay.parent.gameObject);
+                yield return null;
+                Report($"the tiles: painted on a worker in {AlbumMaterials.DebugPaintMs:0} ms ({AlbumMaterials.DebugPaintEach}; budget 60), {AlbumMaterials.DebugTilesUploaded} uploaded, {AlbumMaterials.DebugUploadMs:0.0} ms on the main thread in all (longest {AlbumMaterials.DebugUploadMaxMs:0.0}; budget 2 a frame)",
+                    AlbumMaterials.DebugPaintMs > 0 && AlbumMaterials.DebugUploadMaxMs <= 2);
+            }
+
+            // ---- A fresh save: 15 outlined stamps, the default cover, the closed cover at a session's first open -------------
+            _campaign.Start(CampaignState.Starters[0]);
+            var profile = _campaign.Profile!;
+            var c = profile.Collection;
+            var printings = _campaign.Printings!;
+            profile.AlbumOpened = true;
+            profile.Seen.Add("album-gift");
+            profile.AlbumLastSeen = c.All.Select(x => x.Id).DefaultIfEmpty(0).Max();
+            _campaign.Save();
+            int dp0 = profile.Dp, spent0 = profile.DpSpent.Values.Sum();
+            var buyer = profile;
+            CardCopy Add(uint code, Rarity rarity, int grade, int paid, int slab = 0)
+            {
+                var copy = new CardCopy { Code = code, Rarity = rarity, Grade = grade, Slab = slab, Floor = slab, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = paid, Printed = "2002-03" };
+                c.Insert(copy);
+                return copy;
+            }
+            var filler = _cardPack!.All.Where(k => k.Alias == 0 && !c.Owns(k.Code)).Select(k => k.Code).ToList();
+            int fill = 0;
+            void AddCards(int n) { for (int i = 0; i < n && fill < filler.Count; i++) Add(filler[fill++], Rarity.Common, 7, 10); }
+            AlbumScreen.DebugNewSession();
+            AlbumScreen.DebugSkipCoverMoment = false;
+            _campaignScreen.Open();
+            yield return Frames(3);
+            Report($"a fresh save ({c.Distinct} cards): no stamp waits, no mark on the Album button", _campaign.StampsWaiting == 0 && !_campaignScreen.DebugAlbumStampMark);
+            yield return Press(Key.B);
+            yield return Frames(2);
+            bool closed = album.DebugClosedOpen;
+            float scale0 = album.DebugClosedFrontScale;
+            yield return ShotNow("closed");
+            yield return new WaitForSecondsRealtime(0.30f);
+            float mid = album.DebugClosedFrontScale;
+            bool midOpen = album.DebugClosedOpen;
+            yield return ShotNow("swing");
+            Report($"a session's first open: the closed cover in the book's box (front scale {scale0:0.00}), then mid-swing ({mid:0.00} at 0.3 s)", closed && scale0 > 0.99f && midOpen && mid < 0.99f);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Report($"…it swings open by itself (0.55 s; open {album.DebugClosedOpen}), onto Front", !album.DebugClosedOpen && album.DebugTab == AlbumScreen.Tab.Front);
+            var cells = album.DebugStampCells;
+            var words = album.DebugFrontText;
+            Report($"the bookplate: 15 stamp cells, all outlined with counts (\"{string.Join(" ", cells.Take(6).Select(x => x.caption))}\"), \"Cover: Gus's Old Album\", no pips ({album.DebugPips})",
+                cells.Count == 15 && cells.All(x => !x.inked) && cells[0].caption == $"{c.Distinct}/100" && words.Contains("Cover: Gus's Old Album") && album.DebugPips == 0);
+            Report($"the open book wears Gus's Old Album ({album.DebugWornCover}): frame {album.DebugFrameElements} elements (budget 40 + its top)", album.DebugWornCover == "gus-old" && album.DebugFrameElements <= 40);
+            yield return Shot("front-stamps");
+            album.DebugFrontSelect(5000 + 1);
+            yield return Frames(2);
+            var unearned = album.DebugPanelText;
+            Report($"an unearned stamp's panel: \"250 cards · {c.Distinct} of 250\"", unearned.Contains($"250 cards · {c.Distinct} of 250"));
+            album.Close();
+            yield return Frames(2);
+            // A second open this session: no closed cover. Reduced motion, a new session: none either.
+            _album.Open();
+            yield return Frames(2);
+            Report($"a later open this session: no closed cover ({album.DebugClosedOpen})", !album.DebugClosedOpen);
+            album.Close();
+            FxSettings.ReducedMotionOverride = true;
+            AlbumScreen.DebugNewSession();
+            _album.Open();
+            yield return Frames(2);
+            Report($"reduced motion: no closed cover at a session's first open ({album.DebugClosedOpen})", !album.DebugClosedOpen && album.DebugTab == AlbumScreen.Tab.Front);
+            album.Close();
+            FxSettings.ReducedMotionOverride = null;
+
+            // ---- Stamps met (an old save back-dated): told, marked, then landing on the bookplate -------------------------------
+            AddCards(260 - c.Distinct);
+            var slabbed = Add(filler[fill++], Rarity.Rare, 8, 100, slab: 8);
+            string shopLine = _campaign.CheckSets();
+            Report($"the shop's status line tells it: \"{shopLine}\"", shopLine.EndsWith("…and 3 new Album stamps.") && profile.Stamps.Count == 3);
+            _campaignScreen.Open();
+            yield return Frames(3);
+            Report($"the Album button carries the stamp mark ({_campaign.StampsWaiting} waiting)", _campaignScreen.DebugAlbumStampMark && _campaign.StampsWaiting == 3);
+            yield return Shot("campaign-stamp-mark");
+            AlbumScreen.DebugSkipCoverMoment = true;
+            Sounds.ClearLog();
+            yield return Press(Key.B);
+            yield return new WaitForSecondsRealtime(0.1f);
+            bool landing = album.DebugLanding;
+            string midStatus = album.DebugStatus, midPanel = album.DebugPanelText;
+            yield return ShotNow("stamps-landing");
+            yield return new WaitForSecondsRealtime(1.4f);
+            var landed = album.DebugLanded;
+            cells = album.DebugStampCells;
+            var stamps = Sounds.Log.Count(e => e.Name == "stamp");
+            var chimes = Sounds.Log.Count(e => e.Name == "rare");
+            Report($"an open with stamps waiting goes to Front and lands them oldest first ({string.Join(", ", landed)}; mid-landing {landing})",
+                landing && album.DebugTab == AlbumScreen.Tab.Front && landed.SequenceEqual(new[] { "cards-100", "cards-250", "slab-1" }));
+            Report($"mid-landing, the status and the panel wait for the last stamp (status \"{midStatus}\")", !midStatus.Contains("Your first slab") && !midPanel.Contains("First slab"));
+            Report($"landed: the three inked (\"{string.Join(" ", cells.Where(x => x.inked).Select(x => x.id + " " + x.caption))}\"), the last one's line with \"+2 more stamps\" (\"{album.DebugStatus}\")",
+                cells.Count(x => x.inked) == 3 && album.DebugStatus.StartsWith("Odile: Your first slab.") && album.DebugStatus.EndsWith("+2 more stamps"));
+            Report($"the sounds: `stamp` x{stamps}, the chime once (x{chimes}); the spine's pips: {album.DebugPips}; the cursor on the last stamp ({album.DebugFrontCursor})",
+                stamps == 3 && chimes == 1 && album.DebugPips == 3 && album.DebugFrontCursor == 5000 + 10);
+            yield return Shot("stamps-landed");
+            Report($"the mark clears: {_campaign.StampsWaiting} waiting; the Front tab reads \"{Plain(album.DebugTabLabel(AlbumScreen.Tab.Front))}\"", _campaign.StampsWaiting == 0 && Plain(album.DebugTabLabel(AlbumScreen.Tab.Front)) == "Front");
+            var earnedPanel = album.DebugPanelText;
+            string today = CampaignState.Today().ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            Report($"the stamp panel: \"First slab · {today}\", Odile's line", earnedPanel.Contains($"First slab · {today}") && earnedPanel.Contains("Odile: Your first slab."));
+            album.DebugFrontSelect(5000 + 0);
+            yield return Frames(2);
+            Report($"a card stamp's caption is its month (\"{album.DebugStampCells[0].caption}\")", album.DebugStampCells[0].caption == CampaignState.Today().ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
+            yield return Shot("stamp-panel");
+            album.Close();
+            yield return Frames(2);
+            // Reduced motion: drawn landed at once (and the sounds, once each).
+            AddCards(500 - c.Distinct);
+            _campaign.CheckStamps();
+            FxSettings.ReducedMotionOverride = true;
+            Sounds.ClearLog();
+            _album.Open();
+            yield return Frames(2);
+            cells = album.DebugStampCells;
+            Report($"reduced motion: the stamp lands drawn at once (landing {album.DebugLanding}; cards-500 inked {cells.FirstOrDefault(x => x.id == "cards-500").inked})",
+                !album.DebugLanding && cells.FirstOrDefault(x => x.id == "cards-500").inked);
+            yield return Shot("stamps-reduced");
+            FxSettings.ReducedMotionOverride = null;
+            album.Close();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Report($"…its sound still plays once (`stamp` x{Sounds.Log.Count(e => e.Name == "stamp")})", Sounds.Log.Count(e => e.Name == "stamp") == 1);
+
+            // ---- The landing's first frame (cells at their start), and a real key during a landing (it ends; its line stays) ---
+            AddCards(1000 - c.Distinct);
+            _campaign.CheckStamps();
+            _album.Open(); // the same frame: the bookplate bound, the landing not drawn yet
+            float firstAlpha = album.DebugStampAlpha.FirstOrDefault(x => x.id == "cards-1000").alpha;
+            Report($"a landing's first frame: the waiting stamp is drawn at its start (alpha {firstAlpha:0.00}), no flash of ink", album.DebugLanding && firstAlpha < 0.01f);
+            yield return new WaitForSecondsRealtime(0.1f);
+            bool wasLanding = album.DebugLanding;
+            yield return Press(Key.G); // a key with nothing to do on Front: only the finishing shows
+            Report($"a key during a landing ends it (running {wasLanding} -> {album.DebugLanding}; cards-1000 inked {album.DebugStampCells.FirstOrDefault(x => x.id == "cards-1000").inked}) and keeps its line (\"{album.DebugStatus}\")",
+                wasLanding && !album.DebugLanding && album.DebugStampCells.FirstOrDefault(x => x.id == "cards-1000").inked && album.DebugStatus.StartsWith("Gus: A thousand cards."));
+            album.Close();
+            yield return Frames(2);
+            // A real key during the closed cover: the cover ends, the landings it leads to still play, the line stays.
+            Add(filler[fill++], Rarity.UltraRare, 10, 300, slab: 10);
+            _campaign.CheckStamps();
+            AlbumScreen.DebugNewSession();
+            AlbumScreen.DebugSkipCoverMoment = false;
+            _album.Open();
+            yield return Frames(2);
+            bool coverUp = album.DebugClosedOpen;
+            yield return Press(Key.G);
+            bool landingAfter = album.DebugLanding;
+            Report($"a key during the closed cover ends it (up {coverUp} -> {album.DebugClosedOpen}) and the landing after it still plays ({landingAfter})",
+                coverUp && !album.DebugClosedOpen && landingAfter);
+            yield return new WaitForSecondsRealtime(1.0f);
+            Report($"…and lands by itself (running {album.DebugLanding}; gem-1 inked {album.DebugStampCells.FirstOrDefault(x => x.id == "gem-1").inked}), its line then (\"{album.DebugStatus}\")",
+                !album.DebugLanding && album.DebugStampCells.FirstOrDefault(x => x.id == "gem-1").inked && album.DebugStatus.StartsWith("Odile: Gem Mint, in your book."));
+            AlbumScreen.DebugSkipCoverMoment = true;
+            album.Close();
+            yield return Frames(2);
+
+            // ---- Cover scenes before the Album opens: at most 2 an open ----------------------------------------------------------
+            AddCards(2000 - c.Distinct);
+            Add(filler[fill++], Rarity.UltraRare, 10, 300, slab: 10);
+            _campaign.CheckStamps();
+            _campaignScreen.Open();
+            yield return Frames(2);
+            yield return Press(Key.B);
+            yield return Frames(3);
+            bool sceneFirst = _storyScreen.IsOpen && !album.IsOpen;
+            var lines = new List<string>();
+            for (int i = 0; i < 40 && _storyScreen.IsOpen; i++) { lines.Add(_storyScreen.DebugText); _storyScreen.DebugAdvance(); yield return Frames(2); }
+            yield return Frames(3);
+            var coverScenes = profile.Seen.Where(k => k.StartsWith("album-cover-")).OrderBy(k => k).ToList();
+            Report($"cover scenes play before the Album opens ({sceneFirst}), two this open ({string.Join(", ", coverScenes)}), then the Album",
+                sceneFirst && coverScenes.Count == 2 && album.IsOpen);
+            album.Close();
+            yield return Frames(2);
+            yield return Press(Key.B);
+            yield return Frames(3);
+            for (int i = 0; i < 40 && _storyScreen.IsOpen; i++) { _storyScreen.DebugAdvance(); yield return Frames(2); }
+            yield return Frames(3);
+            coverScenes = profile.Seen.Where(k => k.StartsWith("album-cover-")).OrderBy(k => k).ToList();
+            Report($"…the third on the next open ({string.Join(", ", coverScenes)})", coverScenes.Count == 3 && album.IsOpen);
+            album.Close();
+            yield return Frames(2);
+            yield return Press(Key.B);
+            yield return Frames(3);
+            Report($"…and no scene after that ({_storyScreen.IsOpen})", !_storyScreen.IsOpen && album.IsOpen);
+
+            // ---- The drawer: before the Library opens (no premium), wear a cover; after it, buy one -------------------------------
+            album.DebugFinishMoments();
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            yield return Frames(2);
+            yield return Press(Key.C);
+            yield return Frames(3);
+            var tiles = album.DebugDrawerTiles;
+            Report($"C opens the cover drawer: {tiles.Count} tiles before the Library opens, no premium ({string.Join(", ", tiles.Select(t => t.id + (t.status.Length > 0 ? " " + t.status : "")))})",
+                album.DebugDrawerOpen && tiles.Count == 8 && !tiles.Any(t => t.status == "For sale") && tiles[0].id == "gus-old" && tiles[0].status == "Wearing" && album.DebugPanelText.Contains("ALWAYS YOURS"));
+            Report($"earned covers not yet earned are silhouettes \"Not yet\" ({tiles.Count(t => t.status == "Not yet")}); the drawer {album.DebugDrawerElements} elements",
+                tiles.Count(t => t.status == "Not yet") == 4);
+            yield return Shot("drawer");
+            // A mouse click on another tab closes the drawer (it is the Front tab's).
+            var cardsTab = album.GetComponentsInChildren<Button>().FirstOrDefault(b => b != null && b.name == "TabCards");
+            bool tabFound = cardsTab != null;
+            cardsTab?.onClick.Invoke();
+            yield return Frames(2);
+            Report($"a click on the Cards tab with the drawer open closes it (drawer {album.DebugDrawerOpen}, tab {album.DebugTab})", tabFound && !album.DebugDrawerOpen && album.DebugTab == AlbumScreen.Tab.Cards);
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            yield return Frames(2);
+            yield return Press(Key.C);
+            yield return Frames(2);
+            album.DebugDrawerSelect("green-baize");
+            yield return Frames(2);
+            AlbumScreen.DebugSkipCoverMoment = false;
+            int shown0 = album.DebugClosedShown;
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            Report($"Enter wears Green Baize: worn {album.DebugWornCover} (saved {profile.CoverWorn}), the drawer closes, the closed cover of the new one shows ({album.DebugClosedShown - shown0}); DP unchanged",
+                album.DebugWornCover == "green-baize" && profile.CoverWorn == "green-baize" && !album.DebugDrawerOpen && album.DebugClosedShown == shown0 + 1 && profile.Dp == dp0);
+            yield return new WaitForSecondsRealtime(0.7f);
+            yield return Shot("open-green-baize");
+            album.Close();
+            AlbumScreen.DebugSkipCoverMoment = true;
+            profile.LibraryOpen = true;
+            _campaign.Save();
+            _album.Open();
+            yield return Frames(2);
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            album.DebugOpenDrawer();
+            yield return Frames(2);
+            tiles = album.DebugDrawerTiles;
+            Report($"after the Library opens: {tiles.Count} tiles, GUS'S STOCK in price order ({string.Join(", ", tiles.Skip(8).Select(t => t.id))}), each \"For sale\"",
+                tiles.Count == 13 && tiles.Skip(8).Select(t => t.id).SequenceEqual(new[] { "zip-folio", "brass-ledger", "tooled-leather", "night-lacquer", "gold-leaf" }) && tiles.Skip(8).All(t => t.status == "For sale"));
+            yield return Shot("drawer-library");
+            // Short of DP: the confirm says so, Buy disabled, Not now focused; nothing moves.
+            album.DebugDrawerSelect("tooled-leather");
+            yield return Frames(2);
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            var confirmText = album.DebugConfirmText;
+            Report($"Buy… opens the confirm: \"{confirmText}\"", album.DebugConfirmOpen && confirmText.Contains($"Buy the Tooled Leather cover for 5,500 DP? You have {profile.Dp:N0} DP.") && confirmText.Contains("You need") && !album.DebugConfirmBuyEnabled);
+            var shortLook = album.DebugConfirmBuyLook;
+            Report($"short of DP, Buy is drawn disabled (fill #{ColorUtility.ToHtmlStringRGB(shortLook.fill)}, words #{ColorUtility.ToHtmlStringRGB(shortLook.words)}; not the primary #{ColorUtility.ToHtmlStringRGB(T.Primary)}) and the hint offers no \"Enter buy\"",
+                shortLook.words == T.TextDim && DeltaE(shortLook.fill, T.Primary) > 20 && !confirmText.Contains("Enter buy"));
+            yield return Shot("confirm-short");
+            yield return Press(Key.Enter); // Not now is focused when short
+            yield return Frames(2);
+            Report($"Enter on Not now closes it; DP unchanged ({profile.Dp})", !album.DebugConfirmOpen && profile.Dp == dp0 && profile.DpSpent.Values.Sum() == spent0);
+            profile.Dp = 9000; // test filler: a champion's bank
+            int dpBuy = profile.Dp, spentCover = profile.DpSpent.TryGetValue(Ledger.AlbumCover, out var sc0) ? sc0 : 0;
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            var okLook = album.DebugConfirmBuyLook;
+            Report($"with enough DP: Buy focused and enabled, drawn primary (fill #{ColorUtility.ToHtmlStringRGB(okLook.fill)}) (\"{album.DebugConfirmText}\")",
+                album.DebugConfirmOpen && album.DebugConfirmBuyEnabled && album.DebugConfirmText.Contains("Buy · 5,500 DP") && album.DebugConfirmText.Contains("Enter buy") && DeltaE(okLook.fill, T.Primary) < 3);
+            yield return Shot("confirm");
+            AlbumScreen.DebugSkipCoverMoment = false;
+            shown0 = album.DebugClosedShown;
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            int spentAfter = profile.DpSpent.TryGetValue(Ledger.AlbumCover, out var sc1) ? sc1 : 0;
+            Report($"Buy: DP {dpBuy:N0} -> {profile.Dp:N0} (exactly the price, once, at album.cover: {spentCover} -> {spentAfter}), worn {album.DebugWornCover}, the closed cover shows",
+                profile.Dp == dpBuy - 5500 && spentAfter - spentCover == 5500 && album.DebugCoversBought == 1 && album.DebugWornCover == "tooled-leather"
+                && profile.CoversBought.Contains("tooled-leather") && album.DebugClosedShown == shown0 + 1);
+            yield return new WaitForSecondsRealtime(0.15f);
+            yield return ShotNow("closed-tooled-leather");
+            yield return new WaitForSecondsRealtime(0.7f);
+            Report($"…then the status: \"{album.DebugStatus}\"", album.DebugStatus == "Bought the Tooled Leather cover for 5,500 DP. You're wearing it.");
+            AlbumScreen.DebugSkipCoverMoment = true;
+            yield return Shot("open-tooled-leather");
+            int dpAfterBuy = profile.Dp;
+            album.DebugOpenDrawer();
+            yield return Frames(2);
+            album.DebugDrawerSelect("tooled-leather");
+            yield return Frames(2);
+            Report($"a bought cover reads \"Wearing\" (no Buy again: {album.DebugPanelText.Contains("Buy…")})", !album.DebugPanelText.Contains("Buy…") && album.DebugPanelText.Contains("Wearing"));
+            album.DebugDrawerSelect("gus-old");
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            album.DebugOpenDrawer();
+            yield return Frames(2);
+            album.DebugDrawerSelect("tooled-leather");
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            Report($"wearing covers back and forth moves no DP ({dpAfterBuy} -> {profile.Dp}), worn {album.DebugWornCover}", profile.Dp == dpAfterBuy && album.DebugWornCover == "tooled-leather");
+            album.DebugFinishMoments();
+
+            // ---- Frame time with a premium cover worn (the art doc's budget: p95 <= 16.6 ms) -------------------------------
+            {
+                album.DebugSwitchTab(AlbumScreen.Tab.Front);
+                yield return Frames(10);
+                var times = new List<float>();
+                float t0 = Time.realtimeSinceStartup;
+                // The light sweeps across the screen as a pointer would (the check's own mouse never moves).
+                while (Time.realtimeSinceStartup - t0 < 2f)
+                {
+                    float k = (Time.realtimeSinceStartup - t0) / 2f;
+                    AlbumMaterials.FixedLight = new Vector3(0.1f + 0.8f * k, 0.3f + 0.5f * Mathf.Sin(k * 6.28f) * 0.5f + 0.25f, 1);
+                    yield return null;
+                    times.Add(Time.unscaledDeltaTime * 1000);
+                }
+                times.Sort();
+                float p50 = times[times.Count / 2], p95 = times[(int)(times.Count * 0.95f)];
+                Report($"frame time on Front wearing Tooled Leather, the light moving: p50 {p50:0.0} ms, p95 {p95:0.0} ms over {times.Count} frames (budget p95 16.6)", times.Count >= 10 && p95 <= 16.6f);
+                AlbumMaterials.FixedLight = new Vector3(0.28f, 0.82f, 0.6f);
+            }
+            album.Close();
+            yield return Frames(2);
+
+            // ---- Gus's page before: progress, the ten rows, the sealed slip -------------------------------------------------------
+            var ten = Keepsakes.GusTen(_campaign.Shop!);
+            _album.Open();
+            yield return Frames(2);
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            album.DebugFrontJump(album.DebugGusSpread);
+            yield return Frames(3);
+            var gus = album.DebugGusPage;
+            var (gd, _) = Keepsakes.GusProgress(profile, ten);
+            Report($"Gus's page before: the slip and \"?????\", \"Gus's first ten: {gd} of 10 sets complete\", ten set rows (\"a set for later\" for sealed ones)",
+                gus.slip && gus.words.Contains("?????") && gus.words.Contains($"Gus's first ten: {gd} of 10 sets complete") && ten.Count == 10);
+            album.DebugFrontSelect(4000);
+            yield return Frames(2);
+            Report($"its pocket's panel: \"?????\" and the progress line, no actions", album.DebugPanelText.Contains("?????") && album.DebugPanelText.Contains($"Gus's first ten: {gd} of 10 sets complete"));
+            yield return Shot("gus-sealed");
+            album.Close();
+            yield return Frames(2);
+
+            // ---- Gus's ten sets done: the scene, the keepsake slab, FROM GUS'S ALBUM, its panel line, sells for 0 ----------------
+            foreach (var set in ten)
+                foreach (var code in set.Pool.Values.SelectMany(v => v).Distinct())
+                    if (!c.Owns(code)) Add(code, set.Pool.First(kv => kv.Value.Contains(code)).Key, 7, 10);
+            var setsLine = _campaign.CheckSets();
+            var keep = Keepsakes.Find(profile, Keepsakes.GusAlbum);
+            Report($"ten sets done: the keepsake is given ({keep?.Code}, slab {keep?.Slab}, keepsake \"{keep?.Keepsake}\"), the stamp recorded ({profile.Stamps.ContainsKey(AlbumStamps.GusLastPage)}); \"{setsLine.Split("  ·  ").Last()}\"",
+                keep != null && keep.Slab == Keepsakes.GusSlab && profile.Stamps.ContainsKey(AlbumStamps.GusLastPage));
+            _campaignScreen.Open();
+            yield return Frames(2);
+            yield return Press(Key.B);
+            yield return Frames(3);
+            bool gusScene = false;
+            for (int i = 0; i < 60 && _storyScreen.IsOpen; i++) { if (_storyScreen.DebugText.Contains("thumbprint")) gusScene = true; _storyScreen.DebugAdvance(); yield return Frames(2); }
+            yield return Frames(3);
+            Report($"the keepsake's scene plays before the Album opens ({gusScene}; seen {profile.Seen.Contains("album-gus-card")})", gusScene && profile.Seen.Contains("album-gus-card") && album.IsOpen);
+            // A real key during the landings: they end, the book goes to Gus's page and the reveal starts (it isn't swallowed).
+            bool gusLanding = album.DebugLanding;
+            yield return Press(Key.G);
+            bool revealing = album.DebugRevealing, seenEarly = profile.Seen.Contains("album-reveal:gus-album");
+            Report($"a key during Gus's landing: the landings end ({gusLanding} -> {album.DebugLanding}), Gus's page (spread {album.DebugFrontSpread + 1} = {album.DebugGusSpread + 1}), the reveal still plays ({revealing}) and isn't marked seen yet ({seenEarly})",
+                gusLanding && !album.DebugLanding && album.DebugFrontSpread == album.DebugGusSpread && revealing && !seenEarly);
+            yield return Frames(2);
+            int errorsBefore = exceptions;
+            yield return Press(Key.DownArrow);
+            Report($"Down during the reveal ends it (revealing {album.DebugRevealing}, seen {profile.Seen.Contains("album-reveal:gus-album")}); the cursor on a live stop ({album.DebugCursorLive}, {album.DebugFrontCursor})",
+                !album.DebugRevealing && profile.Seen.Contains("album-reveal:gus-album") && album.DebugCursorLive);
+            yield return Press(Key.UpArrow);
+            yield return Press(Key.RightArrow);
+            yield return Press(Key.LeftArrow);
+            yield return Frames(3);
+            Report($"arrows after the reveal throw nothing ({exceptions - errorsBefore} exceptions); the cursor live ({album.DebugCursorLive})", exceptions == errorsBefore && album.DebugCursorLive);
+            album.DebugFrontJump(album.DebugGusSpread);
+            yield return Frames(3);
+            gus = album.DebugGusPage;
+            Report($"the landings end on Gus's page and its reveal (spread {album.DebugFrontSpread + 1} = {album.DebugGusSpread + 1}; reveals {album.DebugReveals}; slip gone {!gus.slip})",
+                album.DebugFrontSpread == album.DebugGusSpread && album.DebugReveals == 1 && !gus.slip);
+            Report($"after: the slab with FROM GUS'S ALBUM, \"Gus's first ten · {today}\"", gus.words.Contains(Keepsakes.GusLabel) && gus.words.Contains($"Gus's first ten · {today}"));
+            album.DebugFrontSelect(4000);
+            yield return Frames(2);
+            var keepPanel = album.DebugPanelText;
+            Report($"the keepsake's panel: \"{Keepsakes.GusPanel}\" and \"Keepsake · sells for 0\"", keepPanel.Contains(Keepsakes.GusPanel) && keepPanel.Contains("Keepsake · sells for 0"));
+            yield return Shot("gus-keepsake");
+            album.Close();
+            yield return Frames(2);
+            _album.Open();
+            yield return Frames(3);
+            Report($"the reveal plays once ({album.DebugReveals} after another open)", album.DebugReveals == 1);
+            album.Close();
+            yield return Frames(2);
+
+            // ---- Gus's ten finished inside the Album (a Find in packs buy): no reveal before his scene, which plays next open ---
+            {
+                var keepFirst = keep;
+                buyer = profile;
+                int revealsBefore = album.DebugReveals;
+                _campaign.Start(CampaignState.Starters[0]);
+                var p2 = _campaign.Profile!;
+                p2.AlbumOpened = true;
+                p2.Seen.Add("album-gift");
+                _campaign.Save();
+                var c2 = p2.Collection;
+                foreach (var set in ten)
+                    foreach (var code in set.Pool.Values.SelectMany(v => v).Distinct())
+                        if (!c2.Owns(code))
+                        {
+                            var copy = new CardCopy { Code = code, Rarity = set.Pool.First(kv => kv.Value.Contains(code)).Key, Grade = 7, Seed = (uint)(c2.NextId * 7919 + 17), Id = c2.NextId++, Source = CopySource.Pack, Paid = 10, Printed = "2002-03" };
+                            c2.Insert(copy);
+                        }
+                _album.Open();
+                yield return Frames(2);
+                album.DebugSwitchTab(AlbumScreen.Tab.Front);
+                _campaign.CheckSets(); // the shop's own check after the buy: the sets, Gus's card, the stamp
+                album.DebugAfterBuy(); // the Album's own path after a Find in packs buy (Rebuild, the tab again)
+                yield return new WaitForSecondsRealtime(0.2f);
+                album.DebugFinishMoments();
+                yield return Frames(3);
+                album.DebugFrontJump(album.DebugGusSpread);
+                yield return Frames(4);
+                var keep2 = Keepsakes.Find(p2, Keepsakes.GusAlbum);
+                Report($"Gus's ten done inside the Album: the card is given ({keep2 != null}) but no reveal before his scene (reveals {revealsBefore} -> {album.DebugReveals}, seen {p2.Seen.Contains("album-reveal:gus-album")}, scene {p2.Seen.Contains("album-gus-card")}); the slip stays ({album.DebugGusPage.slip})",
+                    keep2 != null && album.DebugReveals == revealsBefore && !p2.Seen.Contains("album-reveal:gus-album") && !p2.Seen.Contains("album-gus-card") && album.DebugGusPage.slip);
+                album.Close();
+                yield return Frames(2);
+                _campaignScreen.Open();
+                yield return Frames(2);
+                yield return Press(Key.B);
+                yield return Frames(3);
+                bool scene2 = false;
+                for (int i = 0; i < 60 && _storyScreen.IsOpen; i++) { if (_storyScreen.DebugText.Contains("thumbprint")) scene2 = true; _storyScreen.DebugAdvance(); yield return Frames(2); }
+                yield return Frames(3);
+                album.DebugSwitchTab(AlbumScreen.Tab.Front);
+                album.DebugFrontJump(album.DebugGusSpread);
+                yield return Frames(3);
+                // (Stamps met at this open land first; the reveal follows them.)
+                bool revealing2 = album.DebugRevealing;
+                for (int i = 0; i < 60 && !revealing2 && album.DebugReveals == revealsBefore; i++) { yield return new WaitForSecondsRealtime(0.05f); revealing2 |= album.DebugRevealing; }
+                yield return new WaitForSecondsRealtime(0.9f);
+                Report($"…the next open plays his scene ({scene2}), then Gus's page reveals the keepsake ({revealing2}; reveals {album.DebugReveals}, slip gone {!album.DebugGusPage.slip}; open {album.IsOpen}, tab {album.DebugTab}, spread {album.DebugFrontSpread}/{album.DebugGusSpread}, scene seen {album.DebugGusSceneSeen}, landing {album.DebugLanding})",
+                    scene2 && revealing2 && album.DebugReveals == revealsBefore + 1 && !album.DebugGusPage.slip && p2.Seen.Contains("album-reveal:gus-album"));
+                album.Close();
+                yield return Frames(2);
+                profile = p2;
+                c = c2;
+                keep = keep2 ?? keepFirst;
+            }
+
+            // ---- A stamp-only duel: a results row, but no story batch and nothing saved for it ------------------------------------
+            {
+                var c3 = profile.Collection;
+                var more = _cardPack!.All.Where(k => k.Alias == 0 && !c3.Owns(k.Code)).Select(k => k.Code).Take(Math.Max(0, 4000 - c3.Distinct)).ToList();
+                foreach (var code in more)
+                    c3.Insert(new CardCopy { Code = code, Rarity = Rarity.Common, Grade = 7, Seed = (uint)(c3.NextId * 7919 + 17), Id = c3.NextId++, Source = CopySource.Pack, Paid = 10, Printed = "2002-03" });
+                var reward = new DuelReward();
+                _campaign.AfterDuel(reward, "", null, false, false);
+                var row = reward.Grants.FirstOrDefault(g => g.Character == CampaignState.StampRowCharacter)?.Text ?? "";
+                ShowResultsSoon(new List<string>(), reward.Grants, _ => { });
+                _campaign.Save();
+                var saved = File.ReadAllLines(_campaign.SavePath);
+                int storyLines = saved.Count(l => l.StartsWith("storyq"));
+                Report($"a stamp-only duel: the results row \"{row}\", no story batch and no storyq line in the save ({storyLines})",
+                    row.EndsWith("in your Album.") && storyLines == 0);
+                yield return new WaitForSecondsRealtime(2.2f);
+            }
+
+            // ---- The Album button's mark follows a stamp recorded while the campaign screen is up -----------------------------------
+            {
+                album.DebugLandAll();
+                _campaignScreen.Open();
+                yield return Frames(2);
+                bool before = _campaignScreen.DebugAlbumStampMark;
+                var c4 = profile.Collection;
+                var slabCode = _cardPack!.All.Where(k => k.Alias == 0 && !c4.Owns(k.Code)).Select(k => k.Code).First();
+                c4.Insert(new CardCopy { Code = slabCode, Rarity = Rarity.Rare, Grade = 8, Slab = 8, Floor = 8, Seed = (uint)(c4.NextId * 7919 + 17), Id = c4.NextId++, Source = CopySource.Pack, Paid = 100, Printed = "2002-03" });
+                var met = _campaign.CheckStamps(); // as a Recipe Book or structure deck over the campaign screen would
+                yield return Frames(1);
+                Report($"the Album button's mark follows a stamp recorded over the campaign screen ({before} -> {_campaignScreen.DebugAlbumStampMark}; met {string.Join(",", met)})",
+                    !before && met.Contains("slab-1") && _campaignScreen.DebugAlbumStampMark);
+            }
+
+            // ---- Keepsake refusals: the Grading Desk, the Sell desk, Moth's van, Orvel's picker -----------------------------------
+            {
+                _campaignScreen.Close();
+                _gradingDesk.DebugShow(0);
+                yield return Frames(2);
+                _gradingDesk.DebugSelect(keep!);
+                yield return Frames(2);
+                var blockedLine = _gradingDesk.DebugBlockedLine;
+                int dpDesk = profile.Dp;
+                _gradingDesk.DebugSubmit(keep!);
+                yield return Frames(2);
+                var said = Plain(_gradingDesk.DebugStatus);
+                _gradingDesk.DebugCrack(keep!);
+                yield return Frames(2);
+                Report($"the Grading Desk: the ▲ line \"{blockedLine}\"; submit refused (\"{said}\"); crack refused ({_gradingDesk.DebugCrackRefusals}); the slab stays a 9, at no desk, DP {dpDesk} -> {profile.Dp}",
+                    blockedLine.Contains(Keepsakes.DeskGusUi) && said.Contains(Keepsakes.DeskGus) && _gradingDesk.DebugCrackRefusals == 1 && keep!.Slab == 9 && !keep.AtDesk && profile.Dp == dpDesk);
+                yield return Shot("desk-keepsake");
+                _gradingDesk.DebugShow(1);
+                yield return Frames(2);
+                var sellWhy = SellDesk.Blocked(profile, keep!, _campaign.NeededByDecks);
+                Report($"the Sell desk refuses it: \"{sellWhy}\"", sellWhy == Keepsakes.SellGus);
+                _gradingDesk.Close();
+                _van.DebugShow(2);
+                yield return Frames(2);
+                _van.DebugTogglePick(keep!);
+                yield return Frames(2);
+                Report($"Moth's van refuses it: \"{_van.DebugStatusText}\"", _van.DebugKeepsakeRefusals == 1 && _van.DebugStatusText.Contains("That's from Gus"));
+                yield return Shot("van-keepsake");
+                _van.Close();
+                // A Road keepsake (road:<rank>): the desk's and the van's Road words.
+                var road = new CardCopy { Code = _cardPack!.All.First(k => k.Alias == 0 && !profile.Collection.Owns(k.Code)).Code, Rarity = Rarity.SuperRare, Grade = 8, Slab = 8, Floor = 8,
+                    Seed = 4242, Id = profile.Collection.NextId++, Source = CopySource.Reward, Paid = 0, Printed = "2002-03", Keepsake = "road:4" };
+                profile.Collection.Insert(road);
+                _gradingDesk.DebugShow(0);
+                yield return Frames(2);
+                _gradingDesk.DebugSelect(road);
+                yield return Frames(2);
+                var roadLine = _gradingDesk.DebugBlockedLine;
+                _gradingDesk.DebugSubmit(road);
+                yield return Frames(2);
+                var roadSaid = Plain(_gradingDesk.DebugStatus);
+                int cracks = _gradingDesk.DebugCrackRefusals;
+                _gradingDesk.DebugCrack(road);
+                yield return Frames(2);
+                Report($"the Grading Desk, a Road keepsake: the ▲ line \"{roadLine}\"; submit refused (\"{roadSaid}\"); crack refused ({_gradingDesk.DebugCrackRefusals - cracks}); still an 8 slab",
+                    roadLine.Contains("A Road keepsake: it can't be graded or cracked.") && roadSaid.Contains(Keepsakes.DeskRoad) && _gradingDesk.DebugCrackRefusals == cracks + 1 && road.Slab == 8 && !road.AtDesk);
+                yield return Shot("desk-keepsake-road");
+                _gradingDesk.Close();
+                _van.DebugShow(2);
+                yield return Frames(2);
+                int vanRefused = _van.DebugKeepsakeRefusals;
+                _van.DebugTogglePick(road);
+                yield return Frames(2);
+                Report($"Moth's van, a Road keepsake: \"{_van.DebugStatusText}\"", _van.DebugKeepsakeRefusals == vanRefused + 1 && _van.DebugStatusText == Keepsakes.SellRoad);
+                yield return Shot("van-keepsake-road");
+                _van.Close();
+                var spares = _campaign.OrvelSpares();
+                Report($"Orvel's picker never offers it ({spares.Count} offered, the keepsake among them {spares.Contains(keep!)})", !spares.Contains(keep!));
+            }
+
+            // ---- DP: only the confirmed buy moved it (on the save that bought) -----------------------------------------------------
+            int coverSpent = buyer.DpSpent.TryGetValue(Ledger.AlbumCover, out var cs) ? cs : 0;
+            Report($"the Album's only DP: one cover buy at album.cover ({coverSpent:N0})", coverSpent == 5500 && buyer.DpEarned.Keys.All(k => k != Ledger.AlbumCover));
+
+            Report($"no exception in the JAK-41 rows ({exceptions})", exceptions == 0);
+            Application.logMessageReceived -= onLog;
+            AlbumMaterials.FixedLight = null;
+            _campaignScreen.Open();
+            yield return Frames(2);
+        }
+
+        /// <summary>CIE76 dE between two sRGB colours.</summary>
+        private static float DeltaE(Color a, Color b)
+        {
+            Vector3 Lab(Color c)
+            {
+                float F(float v) => v <= 0.04045f ? v / 12.92f : Mathf.Pow((v + 0.055f) / 1.055f, 2.4f);
+                float r = F(c.r), g = F(c.g), bl = F(c.b);
+                float x = (0.4124f * r + 0.3576f * g + 0.1805f * bl) / 0.95047f, y = 0.2126f * r + 0.7152f * g + 0.0722f * bl, z = (0.0193f * r + 0.1192f * g + 0.9505f * bl) / 1.08883f;
+                float f(float t) => t > 0.008856f ? Mathf.Pow(t, 1f / 3) : 7.787f * t + 16f / 116;
+                return new Vector3(116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z)));
+            }
+            return Vector3.Distance(Lab(a), Lab(b));
+        }
+
+        /// <summary>The art doc's rows for the two covers built first (the look check runs before covers.txt is read).</summary>
+        private static readonly (string id, string look, bool premium)[] LookRows =
+        {
+            ("gus-old", "leather #3B2A1F | spine leather #2B2118 | thread #B8862B@0.35 | metal none | corners none | ornament rule | title blind | bands 3 | edges paper | extras worn", false),
+            ("tooled-leather", "morocco #12352A | spine morocco #0C261E | metal gold #E6C27A | corners filigree | ornament frame | title label #7A1E1E | bands 5 | edges gilt | endpaper marbled #12352A #7A1E1E #E6C27A | extras ribbon #7A1E1E", true),
+        };
+
+        /// <summary>
+        /// The covers' look (ART section 8): gus-old and tooled-leather closed at 100% and the open frame of each, with the light
+        /// fixed; the tiles' paint and upload times. Eye check: grain visible, no tile repeat, stitches read as stitches.
+        /// </summary>
+        private IEnumerator AlbumCoverLookShots(string folder, Action<string, bool> report)
+        {
+            AlbumMaterials.FixedLight = new Vector3(0.28f, 0.82f, 0.6f);
+            AlbumMaterials.Warm();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (AlbumMaterials.DebugPaintMs <= 0 && watch.Elapsed.TotalSeconds < 10) yield return null;
+            report($"the cover tiles painted on a worker in {AlbumMaterials.DebugPaintMs:0} ms", AlbumMaterials.DebugPaintMs > 0);
+            for (int i = 0; i < 20; i++) { AlbumMaterials.Pump(); AlbumMaterials.PushLight(); yield return null; }
+            report($"tiles uploaded one a frame: {AlbumMaterials.DebugTilesUploaded}, {AlbumMaterials.DebugUploadMs:0.0} ms in all, the longest {AlbumMaterials.DebugUploadMaxMs:0.0} ms", AlbumMaterials.DebugTilesUploaded > 0);
+            var T = UiTheme.Current;
+            var overlay = Ui.Overlay(transform, "CoverLook", 40);
+            Ui.Image(overlay, T.Base);
+            var looks = LookRows.Select(r => CoverLook.Parse(r.look, r.premium, r.id)).ToList();
+            report($"the look rows parse with no unknown word ({string.Join("; ", looks.Select(l => l.Id + ": " + string.Join(",", l.Unknown)))})", looks.All(l => l.Unknown.Count == 0));
+            float x = 80;
+            foreach (var look in looks)
+            {
+                var holder = Ui.Box(overlay, x, 120, 566, 736);
+                CoverView.Build(holder, look, CoverFace.Thumb);
+                report($"{look.Id} closed: {CoverView.DebugLastElements} elements (budget 70 a front + spine)", CoverView.DebugLastElements <= 90);
+                x += 660;
+            }
+            var side = Ui.Box(overlay, 1420, 120, 420, 736);
+            Ui.Text(side, "gus-old (left), tooled-leather (right): closed, 100%", 20, T.Text);
+            for (int i = 0; i < 3; i++) { AlbumMaterials.PushLight(); yield return null; }
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-closed-looks.png"));
+            yield return null;
+            foreach (Transform t in overlay) Destroy(t.gameObject);
+            yield return null;
+            foreach (var look in looks)
+            {
+                var book = Ui.Box(overlay, 36, 244, 1044, 736);
+                CoverView.Build(book, look, CoverFace.OpenFrame);
+                foreach (var px in new[] { 10f, 532f })
+                {
+                    var page = Ui.Box(book, px, 10, 502, 702);
+                    Ui.Image(page, T.PanelDeep);
+                }
+                CoverView.BuildOpenTop(book, look);
+                var plate = Ui.Box(overlay, 1120, 300, 478, 266);
+                CoverView.Build(plate, look, CoverFace.BookplateBorder);
+                var parch = Ui.Box(plate, 10, 10, 458, 246);
+                Ui.Image(parch, Ui.Hex("#EFE6D2"));
+                var end = Ui.Box(overlay, 1120, 600, 250, 350);
+                CoverView.Build(end, look, CoverFace.Endpaper);
+                for (int i = 0; i < 3; i++) { AlbumMaterials.PushLight(); yield return null; }
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"album-open-look-{look.Id}.png"));
+                yield return null;
+                foreach (Transform t in overlay) Destroy(t.gameObject);
+                yield return null;
+            }
+            Destroy(overlay.parent.gameObject);
+            AlbumMaterials.FixedLight = null;
         }
     }
 }

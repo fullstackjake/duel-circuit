@@ -48,7 +48,10 @@ namespace YgoCampaign.Game
             public ShowcasePart? Show;
             public ShelfPart? Shelf;
             public CasePart? Case;
-            public RectTransform? Gus, Back;
+            public GusPart? Gus;
+            public RectTransform? Back;
+            /// <summary>A premium cover's marbled endpaper on the bookplate and back-cover pages (AlbumScreen.Cover).</summary>
+            public RawImage? Marble;
         }
 
         private sealed class BookplatePart
@@ -59,7 +62,11 @@ namespace YgoCampaign.Game
             /// <summary>What the hero slab was built from (copy, grade, finish...): a regraded or changed copy builds it again.</summary>
             public string HeroSlabKey = "";
             public GameObject Target = null!, Dim = null!;
-            public Text Owner = null!, Cover = null!, Counts1 = null!, Counts2 = null!, Counts3 = null!;
+            public Text Owner = null!, Cover = null!;
+            /// <summary>The cover's 10 px border (built again when the worn cover changes), the Cover button, the 15 stamp cells.</summary>
+            public RectTransform Border = null!, CoverButton = null!;
+            public string BorderCover = "";
+            public readonly List<StampCell> Stamps = new List<StampCell>();
         }
 
         private sealed class ShowcasePart
@@ -195,12 +202,12 @@ namespace YgoCampaign.Game
             if (h.Show != null) h.Show.Root.gameObject.SetActive(false);
             if (h.Shelf != null) h.Shelf.Root.gameObject.SetActive(false);
             if (h.Case != null) h.Case.Root.gameObject.SetActive(false);
-            h.Gus?.gameObject.SetActive(false);
+            h.Gus?.Root.gameObject.SetActive(false);
             h.Back?.gameObject.SetActive(false);
+            EndpaperFill(h, kind == FrontPage.Bookplate || kind == FrontPage.BackCover);
             switch (kind)
             {
                 case FrontPage.Bookplate:
-                    h.Fill.color = AlbumLook.Endpaper;
                     h.Plate ??= MakeBookplate(h.Root);
                     h.Plate.Root.gameObject.SetActive(true);
                     BindBookplate(h.Plate);
@@ -226,11 +233,11 @@ namespace YgoCampaign.Game
                     break;
                 case FrontPage.Gus:
                     h.Fill.color = T.PanelDeep;
-                    h.Gus ??= MakeGusPage(h.Root);
-                    h.Gus.gameObject.SetActive(true);
+                    h.Gus ??= MakeGusPart(h.Root);
+                    h.Gus.Root.gameObject.SetActive(true);
+                    BindGusPart(h.Gus);
                     break;
                 default:
-                    h.Fill.color = AlbumLook.Endpaper;
                     h.Back ??= MakeBackCover(h.Root);
                     h.Back.gameObject.SetActive(true);
                     break;
@@ -278,19 +285,16 @@ namespace YgoCampaign.Game
             Ui.Image(Ui.Box(ledge, 0, 8, 280, 6), T.Scrim.WithAlpha(0.25f)).raycastTarget = false;
             b.Target = Dashed(b.Root, 113, 10, 276, 395, T.Gold.WithAlpha(0.8f), 2).gameObject;
             b.Target.name = "HeroTarget";
-            // The bookplate: the cover's board as a 10 px frame, parchment inside, the counts (stamps land in JAK-41).
+            // The bookplate: the worn cover's board as a 10 px frame (AlbumScreen.Cover), parchment inside, the 15 stamps.
             var border = Ui.Box(b.Root, 12, 426, 478, 266);
-            Ui.Image(border, AlbumLook.Cover).raycastTarget = false;
-            Stitch(border, 478, 266, T.Brass.WithAlpha(0.45f), 3);
+            b.Border = Ui.Box(border, 0, 0, 478, 266);
+            b.Border.name = "Border";
             var parchment = Ui.Box(border, 10, 10, 458, 246);
             Ui.Image(parchment, AlbumLook.Parchment).raycastTarget = false;
             Stitch(parchment, 458, 246, AlbumLook.Rule, 4);
             b.Owner = Line(parchment, 14, 8, 316, 26, "This album belongs to you", TextRole.Body, AlbumLook.Umber, strong: true);
             b.Cover = Line(parchment, 14, 36, 316, 20, "Cover: Gus's Old Album", TextRole.Small, AlbumLook.House);
-            Ui.Image(Ui.Box(parchment, 14, 64, 430, 1), AlbumLook.Rule.WithAlpha(0.6f)).raycastTarget = false;
-            b.Counts1 = Line(parchment, 14, 74, 430, 26, "", TextRole.Body, AlbumLook.Umber);
-            b.Counts2 = Line(parchment, 14, 104, 430, 22, "", TextRole.Small, AlbumLook.House);
-            b.Counts3 = Line(parchment, 14, 128, 430, 22, "", TextRole.Small, AlbumLook.House);
+            MakeStampGrid(b, parchment);
             b.Dim = Ui.Box(b.Root, 12, 426, 478, 266).gameObject;
             Ui.Image((RectTransform)b.Dim.transform, T.Scrim.WithAlpha(0.35f)).raycastTarget = false;
             return b;
@@ -352,14 +356,11 @@ namespace YgoCampaign.Game
             }
             b.Target.SetActive(_placing != null && !_placeStand);
             b.Dim.SetActive(_placing != null);
-            var s = _index?.Stats;
-            int cards = s?.Cards ?? Collection.Distinct, copies = s?.Copies ?? Collection.Total;
-            int done = s?.SetsComplete ?? 0, open = _index?.Sets.Count(x => !x.Sealed) ?? 0, slabs = SlabCount;
-            b.Counts1.text = $"{cards:N0} cards in {copies:N0} copies";
-            b.Counts2.text = $"{done} of {open} sets complete · {slabs} slab{(slabs == 1 ? "" : "s")}";
-            int front = Profile.Front.Count(x => x != null), shelf = Profile.Shelf.Count(x => x != null);
-            b.Counts3.text = front + shelf == 0 ? "Nothing placed yet: Odile has put up her picks." : $"You placed {front} on the front page and {shelf} on the shelf.";
-            foreach (var t in new[] { b.Counts1, b.Counts2, b.Counts3 }) Ui.OneLine(t, UiTheme.Floor);
+            b.Dim.transform.SetAsLastSibling();
+            BindBorder(b);
+            b.Cover.text = $"Cover: {WornName}";
+            Ui.OneLine(b.Cover, UiTheme.Floor);
+            BindStamps(b);
         }
 
         /// <summary>A dashed outline (the place mode's targets, a dust stand's case): dashes of 6 with gaps of 4.</summary>
@@ -421,35 +422,7 @@ namespace YgoCampaign.Game
             }
         }
 
-        // ---- Gus's page (sealed: JAK-42 fills it) and the inside back cover ----------------------------------------------
-
-        private RectTransform MakeGusPage(RectTransform parent)
-        {
-            var T = UiTheme.Current;
-            var root = Ui.Box(parent, 0, 0, 502, 702);
-            root.name = "GusPage";
-            Lines(root, 24, 20, 454, 56, "My first ten sets, every common. Finish them and this pocket's yours. Don't ask me what's in it.", TextRole.Body, T.TextBody);
-            Line(root, 24, 78, 454, 20, "— Gus", TextRole.Caption, T.GoldSoft, TextAnchor.MiddleRight);
-            var pocket = Ui.Box(root, 128, 108, 245, 345);
-            pocket.name = "GusPocket";
-            Ui.Image(pocket, T.Text.WithAlpha(0.03f));
-            Stitch(pocket, 245, 345, T.Text.WithAlpha(0.12f), 0);
-            Notch(pocket, 245);
-            var slip = Ui.Box(pocket, 13, 6, 218, 318);
-            Ui.Image(slip, Ui.Hex("#141418")).raycastTarget = false;
-            Ui.Image(Ui.Box(slip, 0, 48, 218, 34), T.Text.WithAlpha(0.035f)).raycastTarget = false;
-            Line(slip, 0, 104, 218, 34, "?????", TextRole.Heading, T.TextDim, TextAnchor.MiddleCenter).raycastTarget = false;
-            var seal = Ui.Box(slip, 91, 150, 36, 36);
-            var sealImage = Ui.Image(seal, Color.white);
-            sealImage.sprite = SlabTextures.RoundRect(18, 0, Ui.Hex("#7A1E1E"));
-            sealImage.type = Image.Type.Sliced;
-            sealImage.raycastTarget = false;
-            var g = Ui.Text(seal, "G", TextRole.Label, Ui.Hex("#E8C9A0"));
-            Typography.Strong(g);
-            g.raycastTarget = false;
-            Ui.Clickable(pocket, () => ClickFrontStop(StopGus));
-            return root;
-        }
+        // ---- The inside back cover (Gus's page: AlbumScreen.Cover) ------------------------------------------------------
 
         /// <summary>A rigid pocket's finger notch and mouth line.</summary>
         private static void Notch(RectTransform pocket, float w)
@@ -534,6 +507,9 @@ namespace YgoCampaign.Game
                 {
                     case FrontPage.Bookplate:
                         if (_placing != null ? !_placeStand : Shown(0)?.Copy != null) _fStops.Add((StopSlot, h.Plate!.HeroBox));
+                        if (_placing != null) break;
+                        _fStops.Add((StopCover, h.Plate!.CoverButton));
+                        for (int i = 0; i < h.Plate.Stamps.Count; i++) _fStops.Add((StopStamp + i, h.Plate.Stamps[i].Root));
                         break;
                     case FrontPage.Showcase:
                         for (int i = 0; i < PerPage; i++)
@@ -550,7 +526,9 @@ namespace YgoCampaign.Game
                             if (arg * 4 + i < _fCase.Count) _fStops.Add((StopWell + arg * 4 + i, h.Case!.Wells[i].Root));
                         break;
                     case FrontPage.Gus:
-                        if (_placing == null) _fStops.Add((StopGus, (RectTransform)h.Gus!.Find("GusPocket")));
+                        if (_placing != null) break;
+                        _fStops.Add((StopGus, h.Gus!.Pocket));
+                        for (int i = 0; i < h.Gus.Rows.Count; i++) if (h.Gus.Rows[i].open) _fStops.Add((StopGusRow + i, h.Gus.Rows[i].rt));
                         break;
                 }
             }
@@ -755,7 +733,12 @@ namespace YgoCampaign.Game
                     int b = Math.Min(_fCase.Count, (rk == FrontPage.Case ? rarg : arg) * 4 + 4);
                     return $"The slab case · slabs {N(a)}-{N(b)} of {N(_fCase.Count)}";
                 }
-                default: return "Gus's page";
+                default:
+                {
+                    if (GusKeepsake != null && Profile.Seen.Contains(GusRevealKey)) return "Gus's page";
+                    var (done, _) = Keepsakes.GusProgress(Profile, GusTen);
+                    return $"Gus's page · Gus's first ten: {N(done)} of {N(Keepsakes.GusSets)} sets complete";
+                }
             }
         }
 
@@ -812,6 +795,7 @@ namespace YgoCampaign.Game
         private void FrontSpreadVisited()
         {
             if (_placing != null) return;
+            if (PageAt(_fSpread * 2).kind == FrontPage.Gus || PageAt(_fSpread * 2 + 1).kind == FrontPage.Gus) MaybeReveal();
             bool shelf = PageAt(_fSpread * 2).kind == FrontPage.ShelfA;
             if (!shelf) return;
             if (SlabCount == 0)
@@ -835,6 +819,7 @@ namespace YgoCampaign.Game
                 return;
             }
             if (!_fStops.Any(s => s.code == code)) return;
+            if (code >= StopGusRow && code == _fCursor && Time.frameCount - _clickFrame > 1) { OpenGusRow(code - StopGusRow); return; }
             if (code == _fCursor && _focus == Focus.Pages && Time.frameCount - _clickFrame > 1) { FocusPanel(true); return; }
             _clickFrame = Time.frameCount;
             ClearStatus();
@@ -1068,7 +1053,10 @@ namespace YgoCampaign.Game
             float top = 0;
             if (slabs) { LedgerHeader(); top = 96; }
             int code = _fCursor;
-            if (code >= StopGus) { _panelCaption.text = "GUS'S POCKET"; GusPanel(top); return; }
+            if (code >= StopStamp && code < StopCover) { StampPanel(code - StopStamp); return; }
+            if (code >= StopCover && code < StopGusRow) { CoverPanel(WornCover, inDrawer: false); return; }
+            if (code >= StopGusRow) { GusPocketPanel(top); return; }
+            if (code >= StopGus) { GusPocketPanel(top); return; }
             var copy = CopyOfStop(code);
             if (copy == null)
             {
@@ -1084,15 +1072,13 @@ namespace YgoCampaign.Game
             CardPanel(p, top);
         }
 
-        /// <summary>Gus's pocket, sealed (G1): the slip at panel size, "?????", his note; no actions.</summary>
-        private void GusPanel(float top)
+        /// <summary>A set row on Gus's page: the Sets tab with that set's checklist at its first missing pocket.</summary>
+        private void OpenGusRow(int i)
         {
-            var T = UiTheme.Current;
-            var face = Ui.Box(_panel, 20, top + 20, 260, 379);
-            Ui.Image(face, Ui.Hex("#141418")).raycastTarget = false;
-            Line(face, 0, 150, 260, 40, "?????", TextRole.Heading, T.TextDim, TextAnchor.MiddleCenter);
-            Line(_panel, 300, top + 20, 460, 34, "?????", TextRole.Subhead, T.TextMuted);
-            Lines(_panel, 300, top + 60, 460, 72, "My first ten sets, every common. Finish them and this pocket's yours.", TextRole.Small, T.TextSoft);
+            var g = ShownHolders.Select(h => h.Gus).FirstOrDefault(x => x != null && x.Root.gameObject.activeInHierarchy);
+            if (g == null || i < 0 || i >= g.Rows.Count || !g.Rows[i].open) return;
+            Sounds.Play("click");
+            OpenSetFromShop(g.Rows[i].set);
         }
 
         private static Texture2D? _poolTexture;

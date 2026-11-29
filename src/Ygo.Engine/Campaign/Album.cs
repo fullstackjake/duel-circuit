@@ -234,7 +234,7 @@ namespace Ygo.Engine.Campaign
                     // Sell: Collection.SellPrice's formula on the value just worked out (SellPrice would price the copy again).
                     var rec = new Rec
                     {
-                        Copy = c, Card = card, Value = value, Sell = Math.Min(value / 4, c.Paid / 2), RarityPrice = Pricing.Unit(c.Rarity),
+                        Copy = c, Card = card, Value = value, Sell = c.IsKeepsake ? 0 : Math.Min(value / 4, c.Paid / 2), RarityPrice = Pricing.Unit(c.Rarity),
                         Spare = spares.Contains(c), Picked = pinnedIds.Contains(c.Id), New = c.Id > lastSeen, Original = key.Text != 0,
                     };
                     var set = c.Set ?? "";

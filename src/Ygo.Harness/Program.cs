@@ -12,6 +12,7 @@ using Ygo.Harness;
 //       [--peak-check <pilot|all>]   (No Limits builds: the use rate of each restored card and pick, gain over base, speed against base; docs/dev/NO-LIMITS-SPEC-2026-11-02.md 5.1)
 //       [--nolimits-test]            (only the No Limits checks of --campaign-test)
 //       [--album-test [save file]]   (the Album's engine, JAK-39: docs/dev/ALBUM-SPEC-2026-11-29.md Part E; a save given is read only)
+//       [--album-stamps <save|folder>] (each save's Album stamp steps against its real counts, read only: JAK-41, ALBUM-NEXT-DESIGN 2.2)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
 //       [--download-pictures data/ygoprodeck/cardinfo.json mods/cards/images [--limit N]]
@@ -188,6 +189,7 @@ for (int i = 0; i < args.Length; i++)
             albumTest = true;
             if (i + 1 < args.Length && File.Exists(args[i + 1])) albumSave = Path.GetFullPath(args[++i]);
             break;
+        case "--album-stamps": i++; break; // see below (JAK-41)
         case "--nolimits-test": noLimitsTest = true; break;
         case "--peak-check": peakCheck = args[++i]; break;
         case "--rate-decks": rateDecks = true; break;
@@ -327,6 +329,7 @@ if (args.Contains("--extra-gaps"))
 if (replayTest) return ReplayTest.Run(cards, scripts, root, games, seed);
 if (copiesTest) return CopiesTest.Run(cards, scripts, root, games, seed, copiesReplays);
 if (albumTest) return AlbumTest.Run(cards, root, albumSave);
+if (args.Contains("--album-stamps")) return AlbumTest.Stamps(cards, root, Path.GetFullPath(ArgAfter("--album-stamps") ?? "."));
 if (libraryMode == "check") return LibraryStudy.Check(cards, root);
 if (libraryMode == "locals") return BracketStudy.LocalsCheck(cards, root);
 if (libraryMode == "prize") return BracketStudy.PrizeCheck(cards, root, games > 1 ? games : 1000);

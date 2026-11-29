@@ -266,6 +266,67 @@ namespace Ygo.Engine.Campaign
             return !noLimitsReady || profile.Seen.Contains(NoLimitsStrandScene);
         }
 
+        // ---- The Album's triggers (JAK-41, JAK-42; ALBUM-NEXT-LINES 0, spec change 12) -----------------------------------
+
+        /// <summary>The Album's first open (Gus hands it over: scene <see cref="AlbumGiftScene"/>).</summary>
+        public const string AlbumEvent = "album", AlbumGiftScene = "album-gift";
+        /// <summary>The first Album open after the Library opens (scene album-covers: the premium covers are in the drawer).</summary>
+        public const string AlbumCoversEvent = "albumcovers";
+        public const string AlbumCoverPrefix = "albumcover:", AlbumStampPrefix = "albumstamp:";
+        /// <summary>Cover scenes played on one Album open at most (design 2.2); the rest wait for later opens.</summary>
+        public const int AlbumCoverScenesPerOpen = 2;
+
+        /// <summary>"albumcover:&lt;cover id&gt;": an earned cover's scene, on the next Album open after its stamp is recorded.</summary>
+        public static string AlbumCoverEvent(string coverId) => AlbumCoverPrefix + coverId;
+        /// <summary>"albumstamp:&lt;stamp id&gt;": a stamp's scene, on the next Album open after it's recorded (Gus's keepsake: gus-last-page).</summary>
+        public static string AlbumStampEvent(string stampId) => AlbumStampPrefix + stampId;
+
+        /// <summary>
+        /// Whether a trigger is one of the Album's new ones (`--campaign-test`'s TriggerOk): "albumcovers", "albumcover:&lt;id&gt;" for an
+        /// earned cover in covers.txt, "albumstamp:&lt;id&gt;" for one of <see cref="AlbumStamps.All"/>. (The first open's "album" is older.)
+        /// </summary>
+        public static bool IsAlbumTrigger(string trigger, CoverCatalog covers) =>
+            trigger == AlbumCoversEvent
+            || trigger.StartsWith(AlbumCoverPrefix, StringComparison.Ordinal) && covers.Get(trigger.Substring(AlbumCoverPrefix.Length)) is Cover c && c.Tier == CoverTier.Earned
+            || trigger.StartsWith(AlbumStampPrefix, StringComparison.Ordinal) && AlbumStamps.Get(trigger.Substring(AlbumStampPrefix.Length)) != null;
+
+        /// <summary>
+        /// The events an Album open raises, for <see cref="Pending"/> and the app's story player (in this order): "album" (the first
+        /// open's gift scene; Seen keeps it once), then, only when <see cref="AlbumGiftScene"/> has been seen or is due first in this
+        /// batch (never gated with after:, so an old save's first open plays the gift before a cover for it): up to
+        /// <see cref="AlbumCoverScenesPerOpen"/> "albumcover:&lt;id&gt;" for earned covers you own whose scene hasn't played (oldest stamp
+        /// first), "albumcovers" once the Library is open, and "albumstamp:&lt;id&gt;" for each recorded stamp (Gus's
+        /// gus-last-page only once his keepsake is given: with the card missing from the data, the scene waits for it).
+        /// Read only: nothing is marked seen here.
+        /// </summary>
+        public List<string> AlbumOpenEvents(Profile profile, CoverCatalog covers)
+        {
+            var events = new List<string> { AlbumEvent };
+            bool giftDone = profile.Seen.Contains(AlbumGiftScene)
+                            || !Scenes.Any(s => s.Id == AlbumGiftScene)
+                            || Pending(profile, events).Any(s => s.Id == AlbumGiftScene);
+            if (!giftDone) return events;
+            int covered = 0;
+            foreach (var cover in covers.All.Where(c => c.Tier == CoverTier.Earned && AlbumCovers.Owns(profile, covers, c.Id))
+                         .OrderBy(c => profile.Stamps.TryGetValue(c.Unlock, out var r) ? r.Date : "", StringComparer.Ordinal)
+                         .ThenBy(c => AlbumStamps.All.TakeWhile(s => s.Id != c.Unlock).Count()))
+            {
+                if (covered >= AlbumCoverScenesPerOpen) break;
+                var ev = AlbumCoverEvent(cover.Id);
+                if (Pending(profile, new[] { ev }).Count == 0) continue;
+                events.Add(ev);
+                covered++;
+            }
+            if (profile.LibraryOpen) events.Add(AlbumCoversEvent);
+            foreach (var stamp in AlbumStamps.All)
+            {
+                if (!profile.Stamps.ContainsKey(stamp.Id)) continue;
+                if (stamp.Id == AlbumStamps.GusLastPage && !Keepsakes.Given(profile, Keepsakes.GusAlbum)) continue;
+                events.Add(AlbumStampEvent(stamp.Id));
+            }
+            return events;
+        }
+
         /// <summary>The trigger a special guest's first duel raises before the versus screen ("guest:&lt;character&gt;").</summary>
         public static string GuestEvent(string character) => "guest:" + character;
 

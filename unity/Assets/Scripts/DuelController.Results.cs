@@ -32,7 +32,8 @@ namespace YgoCampaign.Game
         private void ShowResultsSoon(List<string> events, IReadOnlyList<Grant> grants, Action<List<CampaignState.QueuedStory>> show,
             string partner = "", IReadOnlyDictionary<string, string>? fill = null)
         {
-            _campaign.QueueAlleyStory(events, fill ?? NoFill, grants, partner);
+            // The Album's stamp row is a results line only: never a story batch, never in the saved queue.
+            _campaign.QueueAlleyStory(events, fill ?? NoFill, CampaignState.WithoutStampRow(grants), partner);
             StartCoroutine(After(_duelSerial));
             System.Collections.IEnumerator After(int serial)
             {

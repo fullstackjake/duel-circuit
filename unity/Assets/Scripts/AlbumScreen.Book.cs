@@ -110,15 +110,14 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             // The book grows 4 px each side (ALBUM-NEXT-UI 1.2): the pages stay where they were, the rim is 10 px.
+            // The worn cover is drawn round the pages (JAK-41, AlbumScreen.Cover: CoverView.Build(..., OpenFrame)): its frame and
+            // spine under them, its corners, page edges, ribbon and foot mark over them (under the leaf), the stamp pips on the spine.
             _book = Ui.Box(_zone, -4, -4, 1044, 736);
             Ui.Image(_book, AlbumLook.Cover);
-            Stitch(_book, 1044, 736, T.Brass.WithAlpha(0.35f), 3);
+            BuildCoverBack();
             _pageL = Page(10, true);
-            var spine = Ui.Box(_book, 512, 0, 20, 736);
-            Ui.Image(spine, AlbumLook.Spine).raycastTarget = false;
-            Ui.Image(Ui.Box(spine, 1, 0, 1, 736), T.Text.WithAlpha(0.06f)).raycastTarget = false;
-            Ui.Image(Ui.Box(spine, 18, 0, 1, 736), T.Text.WithAlpha(0.06f)).raycastTarget = false;
             _pageR = Page(532, false);
+            BuildCoverTop();
             _pageNumL = Line(_book, 18, 714, 200, 18, "", TextRole.Caption, T.TextQuiet);
             _pageNumR = Line(_book, 826, 714, 200, 18, "", TextRole.Caption, T.TextQuiet, TextAnchor.MiddleRight);
             _leaf = Ui.Box(_book, 532, 10, 502, 702);
@@ -132,7 +131,7 @@ namespace YgoCampaign.Game
             _spare = _pool.Skip(18).ToList();
             for (int i = 0; i < 9; i++) { Place(_left[i], _pageL, i); Place(_right[i], _pageR, i); Place(_spare[i], _pageR, i); _spare[i].Root.gameObject.SetActive(false); }
             // Wheel over the book turns it.
-            _book.gameObject.AddComponent<WheelTurns>().Turn = d => { FinishTurn(); TurnBy(d); };
+            _book.gameObject.AddComponent<WheelTurns>().Turn = d => { FinishTurn(); if (FinishMoments()) return; TurnBy(d); };
 
             _gridRoot = Ui.Box(_zone, 0, 0, 1036, 728);
             _gridRoot.gameObject.AddComponent<WheelTurns>().Turn = d => TurnBy(d);

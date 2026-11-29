@@ -128,6 +128,9 @@ namespace YgoCampaign.Game
             if (_panelDirty && Time.unscaledTime - _panelDrawn >= 0.08f) DrawPanel();
             AdvanceTurn();
             AnimateStamp();
+            AlbumMaterials.Pump();
+            AlbumMaterials.PushLight();
+            AnimateMoments();
             ShowNextQueued();
             if (_pendingSearch != null && Time.unscaledTime - _searchAt >= 0.15f) ApplySearch();
 #if ENABLE_INPUT_SYSTEM
@@ -147,7 +150,9 @@ namespace YgoCampaign.Game
             var k = ReadLetters();
             if (!arrows.Any && !AnyLetter(k)) { Repeat(); Prefetch(); return; }
             FinishTurn(); // a key during a turn finishes it first, then acts
-            ClearStatus();
+            FinishMoments(); // the closed cover, landings, a reveal: drawn at their end, then the key acts
+            // The status line goes with the next action, except the line a moment this key just finished put there.
+            if (!FinishedByInput) ClearStatus();
             Keys(arrows, k);
             StartRepeat();
         }
@@ -215,6 +220,9 @@ namespace YgoCampaign.Game
         private void Keys(ArrowNav.Keys arrows, AlbumKeys k)
         {
             var move = arrows.Move;
+            // Esc order (UI 15.1): the cover confirm, the cover drawer, the plate menu, place mode, ...
+            if (_confirm != null) { ConfirmKeys(arrows, k); return; }
+            if (DrawerOpen) { DrawerKeys(arrows, k); return; }
             if (_plateMenu != null) { PlateKeys(arrows, k); return; }
             if (FindOpen) { FindKeys(move.y < 0, move.y > 0, k.PageUp, k.PageDown, arrows.Enter, k.Esc || k.P); return; }
             if (_sortMenu != null)
@@ -270,9 +278,14 @@ namespace YgoCampaign.Game
             if (arrows.Enter)
             {
                 if (panel) { if (_panelRows.Count > 0) _panelRows[Mathf.Clamp(_panelCursor, 0, _panelRows.Count - 1)].enter(); }
+                else if (_fCursor == StopCover) OpenDrawer();
+                else if (_fCursor >= StopGusRow) OpenGusRow(_fCursor - StopGusRow);
+                else if (_fCursor >= StopStamp && _fCursor < StopCover) { }
                 else FocusPanel(true);
                 return;
             }
+            // C (and the pad's X on the pages): the cover drawer.
+            if (!panel && (k.C || k.PadX)) { OpenDrawer(); return; }
             if (k.Q || k.PageUp) { FrontTurnBy(-1); return; }
             if (k.E || k.PageDown) { FrontTurnBy(1); return; }
             if (panel && k.Home) { _panelCursor = 0; MarkPanel(scroll: true); return; }
@@ -324,6 +337,8 @@ namespace YgoCampaign.Game
         /// <summary>Esc / B: the Related view, then panel focus, then an open set, then the album closes.</summary>
         private void Back()
         {
+            if (_confirm != null) { CloseConfirm(); return; }
+            if (DrawerOpen) { Flip(); CloseDrawer(); return; }
             if (_plateMenu != null) { ClosePlateMenu(); return; }
             if (_placing != null) { CancelPlace(restore: true); return; }
             if (FindOpen) { CloseFindPanel(); return; }
@@ -484,6 +499,7 @@ namespace YgoCampaign.Game
         public void ControllerBack()
         {
             FinishTurn();
+            FinishMoments();
             Back();
         }
 
@@ -491,7 +507,8 @@ namespace YgoCampaign.Game
         public void ControllerPage(int delta)
         {
             FinishTurn();
-            if (FindOpen || MenuOpen || _placing != null || _plateMenu != null) return;
+            FinishMoments();
+            if (FindOpen || MenuOpen || _placing != null || _plateMenu != null || DrawerOpen || _confirm != null) return;
             if (_tab == Tab.Sets && _openSet == null) ShelfTurn(delta);
             else if (_focus == Focus.Related) RelatedPage(delta);
             else { TurnBy(delta); if (_focus == Focus.Panel) DrawPanel(); }
@@ -501,7 +518,7 @@ namespace YgoCampaign.Game
         public void ControllerView()
         {
             FinishTurn();
-            if (FindOpen || _tab == Tab.Front || _placing != null || _plateMenu != null) return;
+            if (FindOpen || _tab == Tab.Front || _placing != null || _plateMenu != null || DrawerOpen) return;
             if (_filters != null) { CloseMenus(); BuildToolbar(); return; }
             if (_tab == Tab.Cards) OpenFilters(false, true);
             else if (_tab == Tab.Sets && _openSet == null) NextShelfSort(1);
@@ -520,6 +537,8 @@ namespace YgoCampaign.Game
         {
             string text;
             if (typing) text = "Enter go to the first match · Esc stop typing";
+            else if (_confirm != null) text = "Left/Right choose · Enter press · Esc not now";
+            else if (DrawerOpen) text = "Arrows move · Enter wear or buy · Esc close the drawer";
             else if (_plateMenu != null) text = "Up/Down choose · Enter choose · Esc close";
             else if (_placing != null) text = _placeStand ? "Arrows pick a stand · Enter put it here · Esc go back" : "Arrows pick a pocket · Enter put it here · Esc go back";
             else if (_tab == Tab.Front && _focus == Focus.Panel)
@@ -527,9 +546,10 @@ namespace YgoCampaign.Game
             else if (_tab == Tab.Front)
                 text = PageAt(_fSpread * 2).kind switch
                 {
-                    FrontPage.Bookplate => "Arrows move · Q/E turn · Enter look closer · H make hero · M move · Del take off · Tab tabs · Esc back",
+                    FrontPage.Bookplate => "Arrows move · Q/E turn · Enter look closer · H make hero · M move · Del take off · C covers · Tab tabs · Esc back",
                     FrontPage.ShelfA => "Arrows move · Q/E turn · Enter look closer · M move · Del take off · N choose plate · Tab tabs · Esc back",
                     FrontPage.Case => "Arrows move · Q/E turn · Enter look closer · A front page · D stand · Tab tabs · Esc back",
+                    FrontPage.Gus => "Arrows move · Q/E turn · Enter open the set · Tab tabs · Esc back",
                     _ => "Arrows move · Q/E turn · Home/End first/last · Tab tabs · Esc back",
                 };
             else if (_tab == Tab.Sets && _openSet == null)
@@ -552,7 +572,8 @@ namespace YgoCampaign.Game
         /// <summary>The pad legend, built again only when what it depends on (tab, level, focus) changes, not every frame.</summary>
         private string PadLegendCached()
         {
-            int state = (int)_tab * 100 + (_openSet == null ? 0 : 10) + (int)_focus + (_placing != null ? 1000 : 0) + (_plateMenu != null ? 2000 : 0);
+            int state = (int)_tab * 100 + (_openSet == null ? 0 : 10) + (int)_focus + (_placing != null ? 1000 : 0) + (_plateMenu != null ? 2000 : 0)
+                        + (DrawerOpen ? 4000 : 0) + (_confirm != null ? 8000 : 0);
             if (state != _legendState || _legend.Length == 0) { _legendState = state; _legend = PadLegend(); }
             return _legend;
         }
@@ -560,10 +581,12 @@ namespace YgoCampaign.Game
         private string PadLegend()
         {
             string L(PadAction a) => ControllerBindings.Label(a);
+            if (_confirm != null) return $"D-pad choose · {L(PadAction.Select)} press · {L(PadAction.Back)} not now";
+            if (DrawerOpen) return $"D-pad move · {L(PadAction.Select)} wear or buy · {L(PadAction.Back)} close";
             if (_plateMenu != null) return $"D-pad choose · {L(PadAction.Select)} choose · {L(PadAction.Back)} close";
             if (_placing != null) return $"D-pad pick a pocket · {L(PadAction.Select)} put it here · {L(PadAction.Back)} cancel";
             if (_tab == Tab.Front && _focus == Focus.Pages)
-                return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Ask)}/{L(PadAction.CheckField)} tab · {L(PadAction.Select)} look closer · {L(PadAction.Back)} back";
+                return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Ask)}/{L(PadAction.CheckField)} tab · {L(PadAction.Select)} look closer · {L(PadAction.Back)} back · {L(PadAction.RightClick)} covers";
             if (_tab == Tab.Sets && _openSet == null) return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Select)} open · {L(PadAction.Back)} back · {L(PadAction.Extra)} sort";
             if (_focus == Focus.Related) return $"D-pad move · {L(PadAction.PagePrev)}/{L(PadAction.PageNext)} page · {L(PadAction.Select)} go or find · {L(PadAction.RightClick)} wishlist · {L(PadAction.Back)} back to the card";
             if (_focus == Focus.Panel) return $"D-pad versions and cards · {L(PadAction.RightClick)} wishlist · {L(PadAction.Select)} press · {L(PadAction.Back)} back to the pages";

@@ -120,8 +120,15 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public uint Text;
         public string Set = "", Printed = "";
+        /// <summary>
+        /// A keepsake's id ("" = an ordinary copy): "gus-album" (Gus's, <see cref="Keepsakes"/>), later "road:&lt;rank&gt;". A keepsake
+        /// can't be sold, staked, traded or graded, and the arrival rule never counts or displaces it (ALBUM-NEXT-ECONOMY 5.2). Set
+        /// only by <see cref="CardUnlocks.GiveKeepsake"/> and the save's readers; saved as the copy line's optional 15th field.
+        /// </summary>
+        public string Keepsake = "";
 
         public bool IsSlab => Slab > 0;
+        public bool IsKeepsake => Keepsake.Length > 0;
         public bool AtDesk => ReadyAt > 0;
 
         /// <summary>The grade you can see: the slab's, or a Raw copy's word (Raw 9 and 10 both read Mint: the desk tells them apart).</summary>
@@ -418,7 +425,7 @@ namespace Ygo.Engine.Campaign
         public int Basis(CardCopy copy) => Pricing.Basis(copy.Rarity, _commonest?.Invoke(copy.Code) ?? copy.Rarity);
 
         /// <summary>What every sale pays (the Sell desk, Sell spares, Moth's Sell tab, a 4th identical copy on arrival): a quarter of its value, at most half of what you paid.</summary>
-        public int SellPrice(CardCopy copy) => Math.Min(Value(copy) / 4, copy.Paid / 2);
+        public int SellPrice(CardCopy copy) => copy.IsKeepsake ? 0 : Math.Min(Value(copy) / 4, copy.Paid / 2);
 
         /// <summary>Best first: the higher value, then a slab before a Raw copy, then the older, so the order never changes on its own.</summary>
         public int Compare(CardCopy a, CardCopy b)
@@ -451,14 +458,19 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public void Stamp(CardCopy copy, string setCode, string printedYm)
         {
-            setCode ??= "";
-            printedYm ??= "";
+            // One token each (the copy line is space-separated: a space would shift its later fields, the keepsake's included).
+            setCode = NoSpaces(setCode);
+            printedYm = NoSpaces(printedYm);
             // No timeline loaded (a missing texts.txt, a caller that never set Texts): unstamped, so no copy is frozen as current.
             bool known = setCode.Length > 0 && printedYm.Length >= 7 && Texts.Count > 0;
             copy.Set = known ? setCode : "";
             copy.Printed = known ? printedYm.Substring(0, 7) : "";
             copy.Text = known ? Texts.PrintedText(copy.Code, copy.Printed) : 0;
         }
+
+        /// <summary>A field with any whitespace taken out ("" for null).</summary>
+        internal static string NoSpaces(string? field) =>
+            string.IsNullOrEmpty(field) ? "" : field!.Any(char.IsWhiteSpace) ? new string(field!.Where(c => !char.IsWhiteSpace(c)).ToArray()) : field!;
 
         /// <summary>Stamps a copy with a printing dated by <see cref="PrintingIndex.DateOf"/> (null: unstamped).</summary>
         public void Stamp(CardCopy copy, Printing? printing, PrintingIndex printings)
@@ -563,14 +575,17 @@ namespace Ygo.Engine.Campaign
         public VersionKey KeyOf(CardCopy copy) =>
             new VersionKey(copy.Code, copy.Rarity, copy.Set ?? "", Canonical(copy.Text), copy.IsSlab ? Grades.Label(copy.Slab) : Grades.Word(Math.Min(copy.Grade, 9)));
 
-        /// <summary>Raw, not-at-desk copies you own with this copy's version (the copy itself not counted, if it's yours).</summary>
+        /// <summary>
+        /// Raw, not-at-desk copies you own with this copy's version (the copy itself not counted, if it's yours). Keepsakes never
+        /// count, and a keepsake has none (it always arrives: ALBUM-NEXT-ECONOMY 5.2 row 9).
+        /// </summary>
         public int Identical(CardCopy copy)
         {
-            if (copy.IsSlab || !_cards.TryGetValue(copy.Code, out var list)) return 0;
+            if (copy.IsSlab || copy.IsKeepsake || !_cards.TryGetValue(copy.Code, out var list)) return 0;
             var key = KeyOf(copy);
             int n = 0;
             foreach (var c in list)
-                if (!ReferenceEquals(c, copy) && !c.IsSlab && !c.AtDesk && KeyOf(c) == key) n++;
+                if (!ReferenceEquals(c, copy) && !c.IsSlab && !c.AtDesk && !c.IsKeepsake && KeyOf(c) == key) n++;
             return n;
         }
 
@@ -588,7 +603,7 @@ namespace Ygo.Engine.Campaign
         private CardCopy Outgoing(CardCopy copy)
         {
             var mine = _cards[copy.Code];
-            var raw = mine.Where(c => !c.IsSlab && !c.AtDesk).ToList();
+            var raw = mine.Where(c => !c.IsSlab && !c.AtDesk && !c.IsKeepsake).ToList();
             var order = Comparer<CardCopy>.Create(Compare);
             var held = mine.Append(copy).Select(c => Canonical(c.Text)).ToList();
             var eligible = raw.Append(copy).Where(c => held.Count(t => t == Canonical(c.Text)) >= 2).ToList();
@@ -600,7 +615,7 @@ namespace Ygo.Engine.Campaign
         /// Whether a copy would stay if it joined: false only for a Raw copy identical to <see cref="IdenticalCopies"/> Raw,
         /// not-at-desk copies you own (<see cref="Identical"/>). Slabs always stay.
         /// </summary>
-        public bool WouldKeep(CardCopy copy) => Keep switch
+        public bool WouldKeep(CardCopy copy) => copy.IsKeepsake || Keep switch
         {
             KeepRule.All => true,
             KeepRule.Three => Owned(copy.Code) < DeckCopies || Outgoing(copy) != copy,
@@ -618,7 +633,8 @@ namespace Ygo.Engine.Campaign
             bool isNew = !HasVersion(copy);
             if (Keep == KeepRule.Three)
             {
-                if (Owned(copy.Code) < DeckCopies)
+                // A keepsake always arrives and pushes nothing out (ALBUM-NEXT-ECONOMY 5.2 row 9), under the old rule too.
+                if (Owned(copy.Code) < DeckCopies || copy.IsKeepsake)
                 {
                     Insert(copy);
                     return new Added(true, null, 0, copy, isNew);
@@ -652,7 +668,7 @@ namespace Ygo.Engine.Campaign
         /// each text, the best copy of every version, slabs, copies at the desk, gifts (Paid 0) and pinned copies
         /// (<paramref name="pinnedIds"/>, <see cref="CopyPins.PinnedIds"/>), copies on the Album's front page or a stand
         /// (<see cref="AlbumFront.IsShown"/>, through <see cref="ShownIds"/>), and never so many that a card's playable copies
-        /// drop below what a saved deck needs (<paramref name="neededByDecks"/>: the worst go first). Cards in code order.
+        /// drop below what a saved deck needs (<paramref name="neededByDecks"/>: the worst go first). Keepsakes are never spares. Cards in code order.
         /// </summary>
         public List<CardCopy> Spares(Func<uint, int> neededByDecks, ISet<int> pinnedIds)
         {
@@ -669,7 +685,7 @@ namespace Ygo.Engine.Campaign
                 int room = Count(code) - Math.Max(0, neededByDecks(code));
                 if (room <= 0) continue;
                 // Worst first (the list is best first), so the copies a deck would play stay.
-                var sell = list.Where(c => !keep.Contains(c) && !c.IsSlab && !c.AtDesk && c.Paid > 0 && !pinnedIds.Contains(c.Id) && !shown.Contains(c.Id)).Reverse().Take(room);
+                var sell = list.Where(c => !keep.Contains(c) && !c.IsSlab && !c.AtDesk && c.Paid > 0 && !c.IsKeepsake && !pinnedIds.Contains(c.Id) && !shown.Contains(c.Id)).Reverse().Take(room);
                 spares.AddRange(sell);
             }
             return spares;
@@ -864,6 +880,8 @@ namespace Ygo.Engine.Campaign
         public const string NoLimitsStake = "nolimits.stake", NoLimitsEntry = "nolimits.entry", NoLimits = "nolimits";
         /// <summary>The Champion's Ladder's duels (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 5): "ladder", "ladder.loss", "ladder.prize".</summary>
         public const string Ladder = Campaign.Ladder.LedgerKind;
+        /// <summary>The Album's premium covers (JAK-41, <see cref="AlbumCovers.BuyCover"/>): a sink only; nothing ever earns it.</summary>
+        public const string AlbumCover = "album.cover";
 
         /// <summary>sum(earned) - sum(spent): what the ledger says DP moved since a save started (== Dp - StartingDp for a save started with it).</summary>
         public static int Net(Profile profile) => profile.DpEarned.Values.Sum() - profile.DpSpent.Values.Sum();
@@ -1153,6 +1171,16 @@ namespace Ygo.Engine.Campaign
         public ShownSlot?[] Shelf = new ShownSlot?[AlbumFront.Stands];
         public Dictionary<int, Plate> Plates = new Dictionary<int, Plate>();
 
+        /// <summary>
+        /// The Album's stamps and covers (JAK-41, <see cref="AlbumStamps"/>, <see cref="AlbumCovers"/>): each stamp recorded (id ->
+        /// its date and whether it has landed), the premium covers bought, and the cover worn ("" = the default). Saved as
+        /// optional "albumstamp &lt;id&gt; &lt;yyyy-mm-dd&gt; &lt;0|1&gt;", "albumcover &lt;id&gt;" and "albumwear &lt;id&gt;" lines, written only when set,
+        /// so an old save re-saves byte-identical. New Game+ keeps them.
+        /// </summary>
+        public Dictionary<string, StampRecord> Stamps { get; } = new Dictionary<string, StampRecord>(StringComparer.Ordinal);
+        public HashSet<string> CoversBought { get; } = new HashSet<string>(StringComparer.Ordinal);
+        public string CoverWorn = "";
+
         /// <summary>Hooks the collection to this profile's front page and shelf, so <see cref="Collection.Spares"/> keeps shown copies.</summary>
         public Profile()
         {
@@ -1333,6 +1361,9 @@ namespace Ygo.Engine.Campaign
             for (int i = 0; i < Front.Length; i++) if (Front[i] is ShownSlot f) sb.AppendLine($"front {i} {f.CopyId} {f.Code}");
             for (int i = 0; i < Shelf.Length; i++) if (Shelf[i] is ShownSlot f) sb.AppendLine($"shelf {i} {f.CopyId} {f.Code}");
             foreach (var pl in Plates.OrderBy(p => p.Key)) sb.AppendLine($"plate {pl.Key} {pl.Value.Kind.ToString().ToLowerInvariant()} {pl.Value.Date}");
+            foreach (var st in Stamps.Values.OrderBy(x => x.Id, StringComparer.Ordinal)) sb.AppendLine($"albumstamp {st.Id} {st.Date} {(st.Landed ? 1 : 0)}");
+            foreach (var cv in CoversBought.OrderBy(x => x, StringComparer.Ordinal)) sb.AppendLine($"albumcover {cv}");
+            if (CoverWorn.Length > 0) sb.AppendLine($"albumwear {CoverWorn}");
             foreach (var b in BandStartLevel.OrderBy(p => p.Key)) sb.AppendLine($"bandlevel {b.Key} {b.Value}");
             if (ShopVisits > 0) sb.AppendLine($"shopvisits {ShopVisits}");
             if (ShopYearSeen > 0) sb.AppendLine($"shopseen {ShopYearSeen}");
@@ -1470,6 +1501,13 @@ namespace Ygo.Engine.Campaign
                                       && DateTime.TryParseExact(parts[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _):
                         profile.Plates[plateId] = new Plate { Kind = plateKind, Date = parts[2] };
                         break;
+                    // The Album's stamps and covers (JAK-41): "albumstamp <id> <yyyy-mm-dd> <0|1 landed>", "albumcover <id>", "albumwear <id>" (bad lines skipped).
+                    case "albumstamp" when parts.Length >= 2 && parts[0].Length > 0
+                                           && DateTime.TryParseExact(parts[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _):
+                        profile.Stamps[parts[0]] = new StampRecord { Id = parts[0], Date = parts[1], Landed = parts.Length > 2 && parts[2] != "0" };
+                        break;
+                    case "albumcover" when parts.Length == 1 && rest.Length > 0: profile.CoversBought.Add(rest); break;
+                    case "albumwear" when parts.Length == 1 && rest.Length > 0: profile.CoverWorn = rest; break;
                     case "copies" when parts.Length == 2 && uint.TryParse(parts[0], out var salt) && int.TryParse(parts[1], out var next):
                         profile.Collection.Salt = salt;
                         profile.Collection.NextId = Math.Max(profile.Collection.NextId, next);
@@ -1491,6 +1529,8 @@ namespace Ygo.Engine.Campaign
                             Text = parts.Length > 11 && uint.TryParse(parts[11], out var copyText) ? copyText : 0,
                             Set = parts.Length > 12 ? Undash(parts[12]) : "",
                             Printed = parts.Length > 13 ? Undash(parts[13]) : "",
+                            // A keepsake (JAK-42: the optional 15th field; an older line is an ordinary copy).
+                            Keepsake = parts.Length > 14 && Keepsakes.ValidId(parts[14]) ? parts[14] : "",
                         });
                         break;
                     // Saves from before copies were recorded one by one: counts by rarity.
@@ -1580,6 +1620,8 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>A positional field that may be empty ("-").</summary>
         private static string Dash(string field) => field.Length > 0 ? field : "-";
+        /// <summary>A copy's printing field as one token: whitespace taken out, "-" for none (a stray space must not shift field 15).</summary>
+        private static string Token(string field) => Collection.NoSpaces(field) is { Length: > 0 } t ? t : "-";
         private static string Undash(string field) => field == "-" ? "" : field;
 
         private static string Csv(IEnumerable<uint> codes) => codes.Any() ? string.Join(",", codes) : "-";
@@ -1595,11 +1637,13 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// A copy's fields as the "copy" line writes them: code rarity grade seed id source paid slab floor submissions readyAt,
         /// then its printing (text set printed; "-" for none) when it has one (spec 9.2: optional trailing fields, which an
-        /// older build ignores; an unstamped copy writes the 11 fields it always did).
+        /// older build ignores; an unstamped copy writes the 11 fields it always did), then a keepsake's id (JAK-42, the 15th
+        /// field, only when set: its printing triple is written too, "0 - - gus-album" for a copy with no printing).
         /// </summary>
         private static string CopyFields(CardCopy c) =>
             $"{c.Code} {c.Rarity} {c.Grade} {c.Seed} {c.Id} {c.Source} {c.Paid} {c.Slab} {c.Floor} {c.Submissions} {c.ReadyAt}"
-            + (c.Text != 0 || c.Set.Length > 0 || c.Printed.Length > 0 ? $" {c.Text} {Dash(c.Set)} {Dash(c.Printed)}" : "");
+            + (c.Text != 0 || c.Set.Length > 0 || c.Printed.Length > 0 || c.IsKeepsake ? $" {c.Text} {Token(c.Set)} {Token(c.Printed)}" : "")
+            + (c.IsKeepsake ? $" {c.Keepsake}" : "");
 
         private static CardCopy? ReadCopy(string[] p, int at)
         {
@@ -1618,6 +1662,7 @@ namespace Ygo.Engine.Campaign
                 Code = code, Rarity = rarity, Grade = Math.Max(1, Math.Min(10, grade)), Seed = seed, Id = id, Source = source, Paid = paid,
                 Slab = Math.Max(0, Math.Min(10, slab)), Floor = floor, Submissions = subs, ReadyAt = ready,
                 Text = text, Set = p.Length > at + 12 ? Undash(p[at + 12]) : "", Printed = p.Length > at + 13 ? Undash(p[at + 13]) : "",
+                Keepsake = p.Length > at + 14 && Keepsakes.ValidId(p[at + 14]) ? p[at + 14] : "",
             };
         }
 

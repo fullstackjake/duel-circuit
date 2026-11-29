@@ -530,21 +530,21 @@ L1/R1, **LT**/**RT** are L2/R2, **View** is Share or Create, and **Start** is Op
 
 Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Letter keys work while no text box has the
 keyboard. On the Front tab, **Q** / **E** turn the spreads, the arrows move between slots and stands, and **Enter**
-opens the panel. Placing is free.
+opens the panel. Placing is free. Press **C** for your covers. Hover the spine to see how many stamps you have. See [Stamps](CAMPAIGN.md#stamps) and [Covers](CAMPAIGN.md#covers).
 
 | Key | What it does |
 |---|---|
 | Arrows | Move between pockets. At a page's edge they move to the other page, then the next spread. |
 | **Q** / **E**, **Page Up** / **Page Down** | Turn the pages |
 | **Home** / **End** | First / last pocket |
-| **Enter** | Look closer: move into the detail panel. In the panel, press the focused button. |
+| **Enter** | Look closer: move into the detail panel. In the panel, press the focused button. In the cover drawer: wear the cover, or open the Buy confirm for a premium one. |
 | **Tab** / **Shift+Tab** | Next / previous tab (Front, Cards, Sets, Appraisal) |
 | **/** or **Ctrl+F** (**Cmd+F** on a Mac) | Search |
 | **S** / **Shift+S** | Next / previous sort (Cards) |
 | **R** | Reverse the sort order (Cards) |
 | **F** | Filters (Cards) |
 | **T** | Theme: the archetype filter (Cards); sets or themes shelf (Sets). In the filters it jumps to the Archetype box. |
-| **C** | Every copy on or off (Cards) |
+| **C** | Every copy on or off (Cards). On Front: open the cover drawer. In the drawer: close it. |
 | **G** | Pages or grid |
 | **X** | Missing / owned / all in an open set's checklist |
 | **W** | Add or remove the selected card on your wishlist |
@@ -556,7 +556,7 @@ opens the panel. Placing is free.
 | **M** | Move the selected front-page or stand copy (Front tab). Drop it on a full spot to swap. |
 | **N** | Choose a plate for the selected stand's copy (Front tab). Up/Down, Enter, Esc. |
 | **Delete** / **Backspace** | Take the selected copy off its slot or stand (Front tab). Odile's picks can't be taken off. |
-| **Esc** | Close the top thing, one at a time: a placement, the plate menu, Find in packs, a menu, the filters, a text box, the Related view, the panel, an open set, then the Album |
+| **Esc** | Close the top thing, one at a time: the cover Buy confirm, the cover drawer, a placement, the plate menu, Find in packs, a menu, the filters, a text box, the Related view, the panel, an open set, then the Album |
 
 On a controller:
 
@@ -567,13 +567,15 @@ On a controller:
 | **B** | Back, as **Esc** |
 | **LB** / **RB** | Turn the pages (on the Sets shelf, the shelf's pages; on Front, the spreads) |
 | **LT** / **RT** | Previous / next tab (Front, Cards, Sets, Appraisal) |
-| **X** | Every copy (Cards), wishlist (detail panel), missing / owned (open set), sets or themes (shelf) |
+| **X** | Every copy (Cards), wishlist (detail panel), missing / owned (open set), sets or themes (shelf), the cover drawer (Front pages; in the drawer, close it) |
 | **Y** | The View panel: sort and filters together |
 | **View** | Pages or grid (not on Front) |
 
-On the Front tab the pad has no letter-key buttons. Press **A** on a slot to open its panel, then use the panel's buttons:
+On the Front tab the pad has no letter-key buttons, except **X** on the pages, which opens the cover drawer. Press **A** on a slot to open its panel, then use the panel's buttons:
 Put on front page, Put on a stand, Make hero, Move, Take off, Choose plate. **Y** and **View** do nothing there. In a
 placement or the plate menu, the D-pad picks, **A** confirms and **B** cancels.
+In the cover drawer, the D-pad moves between covers, **A** wears one (or opens a premium cover's Buy confirm) and **B** closes it.
+In the Buy confirm, left and right choose, **A** presses and **B** is Not now.
 
 ## Settings
 

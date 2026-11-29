@@ -42,6 +42,13 @@ public static partial class Arbitrage
         var roster = Personality.LoadFolder(Path.Combine(root, "personalities")).ToList();
         var circuits = Circuits.Load(Path.Combine(root, "campaign", "circuits.txt"), roster);
         var library = Library.Load(Path.Combine(root, "campaign", Library.CupsFile), roster, circuits);
+        // `--arbitrage --only Album`: only the Album's loops (Arbitrage.Album.cs), for quick iterations.
+        if (only.Length > 0 && "Album".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badAlbum = AlbumLoops(cards, root, printings, catalog, roster, circuits, library, seed);
+            Console.WriteLine(badAlbum == 0 ? "\nNo Album loop is DP-positive." : $"\n{badAlbum} Album loops fail.");
+            return badAlbum == 0 ? 0 : 1;
+        }
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));
         var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
             .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
@@ -304,6 +311,10 @@ public static partial class Arbitrage
         }
 
         // 10. The exhaustive search: every sequence of up to 3 actions from an empty collection, then sell everything.
+        var albumCovers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
+        var albumUnlocks = new CardUnlocks(cards, printings, circuits, roster, new HashSet<uint>(), LoadDeck, catalog);
+        uint keepsakeCard = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code, 0).Any(x => x.Rarity == Rarity.StarlightRare)).Select(c => c.Code)
+            .OrderByDescending(c => Pricing.Basis(Rarity.StarlightRare, printings.Commonest(c, 0))).ThenBy(c => c).First();
         var best = sets.OrderByDescending(s => s.Pool.Values.Sum(x => x.Count)).First();
         var structure = structures[0];
         var recipe = recipes.First(r => r.Name == "mitsurugi");
@@ -324,8 +335,17 @@ public static partial class Arbitrage
             ("sell best", p => { var c = p.Collection.All.Where(x => x.Paid > 0 && !x.AtDesk).OrderByDescending(x => p.Collection.SellPrice(x)).FirstOrDefault(); if (c != null) SellDesk.Sell(p, c, none); }),
             ("sell spares", p => SellDesk.SellSpares(p, p.Collection.Spares(none, new HashSet<int>()))),
             ("wait 5 duels", p => { for (int d = 0; d < 5; d++) p.NoteResult("arb", 0); }),
+            // The Album's (ALBUM-NEXT-ECONOMY 8.2 A3; the case page went with the case, and staking a keepsake needs Orvel's Table, so
+            // that one is in the Album's own search, Arbitrage.Album.cs): a keepsake granted (a Starlight Rare Gem Mint slab, the worst
+            // case), sold with Paid raised by hand, graded, cracked and regraded; a premium cover bought.
+            ("grant keepsake", p => albumUnlocks.GiveKeepsake(p, keepsakeCard, Rarity.StarlightRare, 10, Keepsakes.GusAlbum)),
+            ("sell keepsake", p => { if (p.Collection.All.FirstOrDefault(x => x.IsKeepsake) is CardCopy k) { k.Paid = Math.Max(k.Paid, 5000); SellDesk.Sell(p, k, none); } }),
+            ("grade keepsake", p => { if (p.Collection.All.FirstOrDefault(x => x.IsKeepsake) is CardCopy k) GradingDesk.Submit(p, k, true, none); }),
+            ("crack keepsake", p => { if (p.Collection.All.FirstOrDefault(x => x.IsKeepsake) is CardCopy k) { GradingDesk.Crack(p, k); GradingDesk.Submit(p, k, false, none); } }),
+            ("buy cover", p => { var c = albumCovers.All.FirstOrDefault(x => x.Tier == CoverTier.Premium && !p.CoversBought.Contains(x.Id)); if (c != null) AlbumCovers.BuyCover(p, albumCovers, c.Id); }),
         };
         var seqs = new List<(string, int, int)>();
+        var searchTimer = System.Diagnostics.Stopwatch.StartNew();
         int positives = 0;
         foreach (var len in new[] { 1, 2, 3 })
             foreach (var seq in Sequences(actions.Count, len))
@@ -335,7 +355,8 @@ public static partial class Arbitrage
                 seqs.Add(r);
                 if (r.Item3 > r.Item2) positives++;
             }
-        Verdict($"exhaustive: every sequence of 1-3 of {actions.Count} actions, then sell all ({seqs.Count} sequences, {positives} DP-positive)", seqs);
+        Verdict($"exhaustive (the shop's): every sequence of 1-3 of {actions.Count} actions, the Album's 5 among them, then sell all ({seqs.Count} sequences, {positives} DP-positive)", seqs);
+        Console.WriteLine($"    (the shop's exhaustive search: {seqs.Count} sequences in {searchTimer.Elapsed.TotalSeconds:0} s)");
 
         // 11. Duel-paid DP at a realistic champion level: farming a cleared cup, the final's repeats, a Locals run.
         int champExp = 0;
@@ -380,6 +401,8 @@ public static partial class Arbitrage
         alleyBad += NoLimitsLoops(cards, root, printings, roster, library, seed);
         // 14. The Champion's Ladder (CHAMPIONS-LADDER-SPEC section 9): Arbitrage.Ladder.cs.
         alleyBad += LadderLoops(root, roster, circuits, library, Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster), load);
+        // 15. The Album (ALBUM-NEXT-ECONOMY 8.2: covers, keepsakes, stamps): Arbitrage.Album.cs.
+        alleyBad += AlbumLoops(cards, root, printings, catalog, roster, circuits, library, seed);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");

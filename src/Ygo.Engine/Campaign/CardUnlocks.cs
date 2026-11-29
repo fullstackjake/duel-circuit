@@ -253,6 +253,8 @@ namespace Ygo.Engine.Campaign
         private readonly Dictionary<string, uint> _signatures = new Dictionary<string, uint>();
         private readonly Dictionary<string, HashSet<string>> _deckNames = new Dictionary<string, HashSet<string>>();
         private readonly Dictionary<string, List<uint>> _deckCards = new Dictionary<string, List<uint>>();
+        /// <summary>Gus's first ten (<see cref="Keepsakes.GusTen"/>) of the shop's sets, worked out once.</summary>
+        private IReadOnlyList<PackSet>? _gusTen;
         /// <summary>Each shop set's distinct cards, and each card's rarest printing in it.</summary>
         private readonly List<(PackSet set, Dictionary<uint, Rarity> cards)> _sets = new List<(PackSet, Dictionary<uint, Rarity>)>();
 
@@ -427,6 +429,52 @@ namespace Ygo.Engine.Campaign
             // A gift from the duelist's time (spec 4.2): the newest printing at that rarity by the band's era, else the newest.
             if (_printings != null) profile.Collection.Stamp(copy, CopyPrints.Shop(code, rarity, _circuits.BandEra(profile), _printings, _cards), _printings);
             return profile.Collection.Take(copy).Kept ? copy : null; // an identical 4th's DP is never paid (Paid 0: it sells for 0)
+        }
+
+        /// <summary>
+        /// Gives a keepsake (JAK-42, ALBUM-NEXT-ECONOMY 5.1): a copy of <paramref name="code"/> at <paramref name="rarity"/>, Source
+        /// Reward, Paid 0, flagged <paramref name="id"/> (one word: "gus-album", later "road:&lt;rank&gt;"); a slab at
+        /// <paramref name="slab"/> (grade, slab and floor all that, graded once) or, with 0, Raw Near Mint; stamped with the card's
+        /// earliest real printing at that rarity. Once per save: null when <see cref="Profile.Seen"/> holds
+        /// <see cref="Keepsakes.SeenKey"/> or a copy already carries the id (that key is set here, and Seen survives New Game+,
+        /// reloads and older builds), and null when the card data lacks the card (it can be given later, when it's back). The
+        /// arrival rule always keeps it. Writes no ledger line; the caller saves.
+        /// </summary>
+        public CardCopy? GiveKeepsake(Profile profile, uint code, Rarity rarity, int slab, string id)
+        {
+            if (!Keepsakes.ValidId(id) || Keepsakes.Given(profile, id) || _cards.Get(code) == null) return null;
+            var copy = profile.Collection.NewCopy(code, rarity, CopySource.Reward);
+            copy.Paid = 0;
+            slab = Math.Max(0, Math.Min(10, slab));
+            if (slab > 0)
+            {
+                copy.Grade = copy.Slab = copy.Floor = slab;
+                copy.Submissions = 1;
+            }
+            else copy.Grade = Grades.Fresh;
+            if (_printings != null)
+                profile.Collection.Stamp(copy, CopyPrints.Earliest(code, rarity, "", _printings, _cards) ?? CopyPrints.Newest(code, rarity, 9999, _printings, _cards), _printings);
+            copy.Keepsake = id;
+            profile.Seen.Add(Keepsakes.SeenKey(id));
+            profile.Collection.Insert(copy);
+            return copy;
+        }
+
+        /// <summary>
+        /// Gus's keepsake (design 3.3-3.4), once Gus's first ten (<see cref="Keepsakes.GusTen"/>, the shop's first ten booster sets)
+        /// are all complete, the <c>gus-last-page</c> stamp's measure: <see cref="Keepsakes.GusCard"/> at its rarest printing in those
+        /// sets, a 9 slab with floor 9, flagged <see cref="Keepsakes.GusAlbum"/>. Once per save (<see cref="GiveKeepsake"/>); null when
+        /// it isn't due, was given, or the card data lacks the card (then the next call gives it). <see cref="CheckSets"/> calls it,
+        /// so every path that completes a set pays it; the Album's scene (albumstamp:gus-last-page) waits until it's given.
+        /// </summary>
+        public CardCopy? GiveGusKeepsake(Profile profile)
+        {
+            // Cheapest test first: CheckSets runs this after every pack (ten set lookups, then the given-once test).
+            var ten = _gusTen ??= Keepsakes.GusTen(_sets.Select(x => x.set));
+            if (!Keepsakes.GusDone(profile, ten) || Keepsakes.Given(profile, Keepsakes.GusAlbum)) return null;
+            var code = Keepsakes.GusCard;
+            var rarity = Keepsakes.GusRarity(ten, code) ?? Rarest(code);
+            return GiveKeepsake(profile, code, rarity, Keepsakes.GusSlab, Keepsakes.GusAlbum);
         }
 
         private static string Look(CardCopy? copy, Rarity rarity, bool showRarity) =>
@@ -704,21 +752,21 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// Your copies you could give for <paramref name="take"/>: worth at least its token cost, not at the Grading Desk,
         /// spare (your saved decks still have enough without it: <paramref name="neededByDecks"/>, the copies they need), and
-        /// not on the Album's front page or a stand (<see cref="AlbumFront.IsShown"/>).
+        /// not on the Album's front page or a stand (<see cref="AlbumFront.IsShown"/>), and never a keepsake (<see cref="CardCopy.IsKeepsake"/>).
         /// </summary>
         public List<CardCopy> TradeGives(Profile profile, uint take, Func<uint, int> neededByDecks)
         {
             int cost = Cost(take);
             var shown = AlbumFront.ShownIds(profile);
-            return profile.Collection.All.Where(c => c.Code != take && !c.AtDesk && !shown.Contains(c.Id) && Cost(c.Code) >= cost && profile.Collection.Count(c.Code) - 1 >= neededByDecks(c.Code))
+            return profile.Collection.All.Where(c => c.Code != take && !c.AtDesk && !c.IsKeepsake && !shown.Contains(c.Id) && Cost(c.Code) >= cost && profile.Collection.Count(c.Code) - 1 >= neededByDecks(c.Code))
                 .OrderBy(c => Cost(c.Code)).ThenBy(c => profile.Collection.Value(c)).ThenBy(c => c.Code).ThenBy(c => c.Id).ToList();
         }
 
         /// <summary>
         /// The bond 3 trade: <paramref name="give"/> goes, one copy of <paramref name="take"/> comes (Raw Near Mint at its
         /// commonest printing, paid 0). Null with the reason in <paramref name="refused"/> when it can't: no trade on
-        /// offer, a card they don't offer, a copy worth fewer tokens, one at the desk, one on the Album's front page or a
-        /// stand, or one a saved deck needs.
+        /// offer, a card they don't offer, a copy worth fewer tokens, one at the desk, a keepsake, one on the Album's front page
+        /// or a stand, or one a saved deck needs.
         /// </summary>
         public Grant? Trade(Profile profile, string id, uint take, CardCopy give, Func<uint, int> neededByDecks, out string? refused)
         {
@@ -726,6 +774,7 @@ namespace Ygo.Engine.Campaign
                 : !TradeOffers(profile, id).Contains(take) ? $"{Who(id)} doesn't trade {Name(take)}"
                 : !profile.Collection.CopiesOf(give.Code).Contains(give) ? "that copy isn't in your collection"
                 : give.AtDesk ? "that copy is at the Grading Desk"
+                : give.IsKeepsake ? Keepsakes.TradeRefusal
                 : AlbumFront.IsShown(profile, give.Id) ? AlbumFront.TradeRefusal
                 : Cost(give.Code) < Cost(take) ? $"{Name(give.Code)} is worth fewer Card Tokens than {Name(take)}"
                 : profile.Collection.Count(give.Code) - 1 < neededByDecks(give.Code) ? $"a saved deck needs that {Name(give.Code)}"
@@ -776,7 +825,8 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Shop sets you now own every card of: each pays, once, its rarest-printed card (no-pass cards skipped; ties to the
-        /// lowest code) at that rarity, records it in <see cref="Profile.SetsDone"/> and earns the set's poster. Call it
+        /// lowest code) at that rarity, records it in <see cref="Profile.SetsDone"/> and earns the set's poster. Then gives Gus's
+        /// keepsake if his first ten are now all complete (<see cref="GiveGusKeepsake"/>: once per save, no grant). Call it
         /// after every pack opening, structure deck, trade (Card Trader and bond) and used-market buy, then save.
         /// </summary>
         public List<Grant> CheckSets(Profile profile)
@@ -799,6 +849,8 @@ namespace Ygo.Engine.Campaign
                 else grant.Text = $"Set complete: {set.Info.Name}! New poster";
                 grants.Add(grant);
             }
+            // Gus's keepsake, once his first ten are all complete (no grant: the Album's scene shows it, ALBUM-NEXT-DESIGN 3.3).
+            GiveGusKeepsake(profile);
             return grants;
         }
 

@@ -1060,6 +1060,9 @@ public static class AlbumTest
             Directory.Delete(tmp, true);
         }
 
+        // ---- 13. Stamps, covers and Gus's keepsake (JAK-41, JAK-42) --------------------------------------------------------
+        StampsCoversKeepsakes(Check, cards, root, printings, catalog, unlocks, circuits, roster, Fresh, p => Index(p));
+
         // ---- 11. A real save (read only) ---------------------------------------------------------------------------------
         if (savePath != null)
         {
@@ -1082,6 +1085,17 @@ public static class AlbumTest
                     index.Pockets(new AlbumQuery()).Count == real.Collection.Distinct && index.Pockets(new AlbumQuery { EveryCopy = true }).Count == real.Collection.Total);
                 Check($"the complete sets are the ones in SetsDone that are still full ({index.Sets.Count(s => s.Complete)})",
                     index.Sets.Where(s => s.Complete).All(s => real.SetsDone.ContainsKey(s.Set.Info.Code)));
+
+                // JAK-41 on the real save (in memory only): its stamp steps against its real counts, and what a first check back-dates.
+                PrintStampSteps(real, index, catalog, "the real save");
+                var realStamps0 = real.Stamps.Count;
+                var realLedger = (real.Dp, real.DpSpent.Values.Sum(), real.DpEarned.Values.Sum());
+                var firstCheck = AlbumStamps.Check(real, index, catalog, new DateTime(2026, 11, 29));
+                Console.WriteLine($"    its first check records {firstCheck.Count} stamps at once (back-dated: recorded now, 2026-11-29): {(firstCheck.Count > 0 ? string.Join(", ", firstCheck) : "none")}");
+                Check($"the real save's first check records exactly the stamps its counts meet ({firstCheck.Count}; {realStamps0} before), moves no DP and writes no ledger line, and a second check records none",
+                    firstCheck.All(id => AlbumStamps.Progress(real, index, catalog, id) is var pr && pr.have >= pr.need)
+                    && AlbumStamps.All.Where(d => !real.Stamps.ContainsKey(d.Id)).All(d => d.Measure == StampMeasure.Spreads || AlbumStamps.Progress(real, index, catalog, d.Id) is var q && q.have < q.need)
+                    && (real.Dp, real.DpSpent.Values.Sum(), real.DpEarned.Values.Sum()) == realLedger && AlbumStamps.Check(real, index, catalog, new DateTime(2026, 12, 1)).Count == 0);
 
                 // JAK-40 on the real save: nothing placed yet, so Odile's picks fill the front page and the stands. Saves go to a
                 // temporary folder only (the file given is never written).
@@ -1113,6 +1127,18 @@ public static class AlbumTest
                 var tmp = Path.Combine(Path.GetTempPath(), $"ygo-album-real-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(tmp);
                 var copyPath = Path.Combine(tmp, "profile.txt");
+                // The stamps the check above recorded round-trip on their own copy; the byte checks below are the save as loaded.
+                {
+                    var stamped = Path.Combine(tmp, "stamped.txt");
+                    real.Save(stamped, backup: false);
+                    var once1 = File.ReadAllBytes(stamped);
+                    var back1 = Profile.Load(stamped)!;
+                    back1.Save(stamped, backup: false);
+                    var stampLines = File.ReadAllLines(stamped).Where(l => l.StartsWith("albumstamp ")).ToList();
+                    Check($"the real save with its stamps re-saves byte-identical harness to harness ({stampLines.Count} albumstamp lines: {string.Join(" | ", stampLines.Take(5))}{(stampLines.Count > 5 ? " ..." : "")})",
+                        File.ReadAllBytes(stamped).SequenceEqual(once1) && stampLines.Count == real.Stamps.Count && back1.Stamps.Count == real.Stamps.Count);
+                    foreach (var id in firstCheck) real.Stamps.Remove(id);
+                }
                 real.Save(copyPath, backup: false);
                 var once = File.ReadAllBytes(copyPath);
                 Profile.Load(copyPath)!.Save(copyPath, backup: false);
@@ -1127,6 +1153,546 @@ public static class AlbumTest
 
         Console.WriteLine($"\n{(failures == 0 ? "All album checks passed." : $"{failures} album checks failed.")}");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Prints each stamp's step against a save's real counts (ALBUM-NEXT-DESIGN 2.2: "the build agent prints Collection.Distinct at
+    /// each band's clear ... and from the owner's save copy"): cards, sets, master sets (by the index), slabs, Gem Mint slabs, Gus's ten.
+    /// </summary>
+    private static void PrintStampSteps(Profile p, AlbumIndex? index, PackCatalog catalog, string label)
+    {
+        int slabs = p.Collection.All.Count(c => c.IsSlab && !c.IsKeepsake), gems = p.Collection.All.Count(c => c.Slab >= 10 && !c.IsKeepsake);
+        var (gusDone, gusOf) = Keepsakes.GusProgress(p, catalog);
+        Console.WriteLine($"    {label}: {p.Collection.Distinct} cards (Collection.Distinct), {p.Collection.Total} copies, {p.SetsDone.Count} sets complete, "
+                          + $"{(index != null ? AlbumStamps.MasterSets(index).ToString() : "?")} master sets, {slabs} slabs, {gems} Gem Mint, Gus's ten {gusDone} of {gusOf}, level {p.Level}");
+        Console.WriteLine("      " + string.Join(", ", AlbumStamps.All.Select(d =>
+        {
+            var (have, need) = AlbumStamps.Progress(p, index, catalog, d.Id);
+            string mark = p.Stamps.ContainsKey(d.Id) ? "recorded" : d.Measure == StampMeasure.Spreads ? "JAK-44" : have >= need ? "MET" : $"{have}/{need}";
+            return $"{d.Id} {mark}";
+        })));
+    }
+
+    /// <summary>
+    /// `--album-stamps &lt;save or folder&gt;`: each save's stamp steps against its real counts (read only), for the owner's save and a
+    /// `--campaign-sim` run's band snapshots (YGO_SIM_SNAPSHOTS). A folder's *.txt saves are read in name order.
+    /// </summary>
+    public static int Stamps(ICardDataProvider cards, string root, string path)
+    {
+        var printings = PrintingIndex.Load(Path.Combine(root, "unity", "Assets", "StreamingAssets", "printings.bin"));
+        var catalog = new PackCatalog(printings, cards);
+        var texts = VersionSetup.Load(cards, root);
+        var files = Directory.Exists(path) ? Directory.GetFiles(path, "*.txt").OrderBy(f => File.GetLastWriteTimeUtc(f)).ThenBy(f => f, StringComparer.Ordinal).ToArray()
+            : File.Exists(path) ? new[] { path } : Array.Empty<string>();
+        if (files.Length == 0) { Console.WriteLine($"No saves at {path}."); return 1; }
+        Console.WriteLine($"Album stamp steps (ALBUM-NEXT-DESIGN 2.2), {files.Length} save{(files.Length == 1 ? "" : "s")}, read only:");
+        foreach (var f in files)
+        {
+            var p = Profile.Load(f);
+            if (p == null) { Console.WriteLine($"  {Path.GetFileName(f)}: doesn't load"); continue; }
+            p.Collection.CommonestOf = c => printings.Commonest(c, cards.Get(c)?.Alias ?? 0);
+            p.Collection.Texts = texts;
+            var index = AlbumIndex.Build(p, cards, printings, catalog, null, 9999, new HashSet<int>(), _ => 0);
+            PrintStampSteps(p, index, catalog, Path.GetFileName(f));
+            var met = AlbumStamps.Check(p, index, catalog, DateTime.Today);
+            Console.WriteLine($"      a first check here would record: {(met.Count > 0 ? string.Join(", ", met) : "none")}");
+        }
+        return 0;
+    }
+
+    /// <summary>A card data provider without one card (a mod that removed it): Gus's keepsake waits for it.</summary>
+    private sealed class Without : ICardDataProvider
+    {
+        private readonly ICardDataProvider _inner;
+        private readonly uint _hide;
+        public Without(ICardDataProvider inner, uint hide) { _inner = inner; _hide = hide; }
+        public CardInfo? Get(uint code) => code == _hide ? null : _inner.Get(code);
+        public IEnumerable<CardInfo> All => _inner.All.Where(c => c.Code != _hide);
+    }
+
+    /// <summary>
+    /// Section 13 (JAK-41, JAK-42; ALBUM-NEXT-DESIGN 2.7 and 3.6, ALBUM-NEXT-SPEC "JAK-41 + JAK-42 build interfaces"): covers.txt,
+    /// the cover drawer's rules, the stamps, Gus's first ten and his card, the keepsake given once per save, the save lines, and
+    /// the Album's story events. The keepsake's refusal paths and the ledger are `--campaign-test`'s (LedgerCheck).
+    /// </summary>
+    private static void StampsCoversKeepsakes(Action<string, bool> Check, ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog,
+        CardUnlocks unlocks, Circuits circuits, List<Personality> roster, Func<uint, Profile> Fresh, Func<Profile, AlbumIndex> Index)
+    {
+        var today = new DateTime(2026, 11, 29);
+        var tmp = Path.Combine(Path.GetTempPath(), $"ygo-album-jak41-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+        var path = Path.Combine(tmp, "profile.txt");
+        string Name(uint code) => cards.Get(code)?.Name ?? code.ToString();
+        var codes = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code, 0).Length > 0).Select(c => c.Code).OrderBy(c => c).ToList();
+        CardCopy Put(Profile p, uint code, Rarity rarity, int slab = 0, int paid = 40, string set = "")
+        {
+            var c = p.Collection.NewCopy(code, rarity, CopySource.Shop);
+            c.Grade = Math.Max(slab, 8);
+            c.Slab = slab;
+            c.Paid = paid;
+            if (set.Length > 0) p.Collection.Stamp(c, set, "2002-03");
+            p.Collection.Insert(c);
+            return c;
+        }
+        (int, int, int) LedgerOf(Profile p) => (p.Dp, p.DpSpent.Values.Sum(), p.DpEarned.Values.Sum());
+        // A stamp's record, or a blank one (a broken Check that drops a stamp then fails its line instead of throwing).
+        StampRecord St(Profile p, string id) => p.Stamps.TryGetValue(id, out var r) ? r : new StampRecord { Id = id, Date = "(not recorded)" };
+
+        // ---- 13.1 covers.txt ----------------------------------------------------------------------------------------------
+        Console.WriteLine("\nCovers (JAK-41, campaign/covers.txt):");
+        var cat = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
+        Check($"covers.txt parses every block with no problems ({cat.All.Count} covers){(cat.Problems.Count > 0 ? ": " + string.Join(" | ", cat.Problems) : "")}",
+            cat.Problems.Count == 0 && cat.All.Count == 13 && cat.All.All(c => c.Look.Length > 0 && c.Name.Length > 0 && c.Drawer.Length > 0));
+        var premium = cat.All.Where(c => c.Tier == CoverTier.Premium).ToList();
+        var earned = cat.All.Where(c => c.Tier == CoverTier.Earned).ToList();
+        Console.WriteLine($"    default {cat.Default.Name}; earned {string.Join(", ", earned.Select(c => $"{c.Name} ({c.Unlock})"))}; premium {string.Join(", ", premium.Select(c => $"{c.Name} {c.Price:N0}"))}");
+        Check("the default is Gus's Old Album; 7 earned covers with the LINES names; 5 premium covers in LINES' price order at 2,500 / 4,000 / 5,500 / 7,500 / 10,000",
+            cat.Default.Id == CoverCatalog.DefaultId && cat.Default.Name == "Gus's Old Album"
+            && earned.Select(c => c.Name).SequenceEqual(new[] { "Green Baize", "Waxed Canvas", "Gilt Edge", "Archive Board", "Frosted Acrylic", "Patchwork", "Library Buckram" })
+            && premium.Select(c => c.Name).SequenceEqual(new[] { "Zip Folio", "Brass-Cornered Ledger", "Tooled Leather", "Night Lacquer", "Gold Leaf" })
+            && premium.Select(c => c.Price).SequenceEqual(new[] { 2500, 4000, 5500, 7500, 10000 }));
+        var stampCovers = AlbumStamps.All.Where(d => d.CoverId.Length > 0).ToList();
+        Check($"every stamp that pays a cover names an earned cover unlocked by it ({string.Join(", ", stampCovers.Select(d => $"{d.Id} -> {d.CoverId}"))}), "
+              + "and every earned cover's unlock is such a stamp or Hollis's spread (JAK-44)",
+            stampCovers.All(d => cat.Get(d.CoverId) is Cover c && c.Tier == CoverTier.Earned && c.Unlock == d.Id)
+            && earned.All(c => c.Unlock == "spread:lecture" || AlbumStamps.Get(c.Unlock)?.CoverId == c.Id) && stampCovers.Count == 6);
+        var good = "cover: a\nname: A\ntier: default\nlook: cloth #112233\n";
+        var unknownLook = CoverCatalog.Parse(good + "cover: b\nname: B\nlook: cloth #112233 | sparkle on\n");
+        var unknownKind = CoverCatalog.Parse(good + "cover: b\nname: B\nlook: velour #112233\n");
+        var badWords = CoverCatalog.Parse(good + "cover: b\nname: B\nlook: cloth #11223 | metal tin | ornament rule rays stars | thread #FFFFFF@2 | extras ribbon\n");
+        var dup = CoverCatalog.Parse(good + "cover: a\nname: Again\ntier: premium\nprice: 10\nlook: cloth #112233\n");
+        var noDefault = CoverCatalog.Parse("cover: b\nname: B\nlook: cloth #112233\nunlock: cards-100\n");
+        var ignored = CoverCatalog.Parse(good + "artist: someone\n# a comment\n");
+        Check($"covers.txt's parser rejects an unknown look word ({unknownLook.Problems.FirstOrDefault()}), an unknown board kind ({unknownKind.Problems.FirstOrDefault()}), "
+              + $"bad words ({badWords.Problems.Count}: a short hex, an unknown metal, three ornaments, an alpha over 1, a ribbon without its colour), "
+              + $"a duplicate id ({dup.Problems.FirstOrDefault()}; the first kept), a file with no default ({noDefault.Problems.LastOrDefault()}: a built-in one stands in); unknown keys are ignored",
+            unknownLook.Problems.Any(x => x.Contains("sparkle")) && unknownKind.Problems.Any(x => x.Contains("velour")) && badWords.Problems.Count >= 5
+            && dup.Problems.Any(x => x.Contains("duplicate")) && dup.All.Count == 1 && dup.Get("a")!.Name == "A"
+            && noDefault.Problems.Any(x => x.Contains("default")) && noDefault.Default.Id == CoverCatalog.DefaultId
+            && ignored.Problems.Count == 0 && CoverCatalog.Empty.Default.Id == CoverCatalog.DefaultId && CoverCatalog.Load(Path.Combine(tmp, "none.txt")).All.Count == 1);
+
+        // ---- 13.2 The drawer: Owns, Listed, CoverBlocked, BuyCover, WearCover ---------------------------------------------
+        {
+            var p = Fresh(0x41C0);
+            p.Dp = 50000;
+            var zip = premium[0];
+            var l0 = LedgerOf(p);
+            Check($"before the Library opens: premium covers aren't listed ({AlbumCovers.Listed(p, cat).Count} listed), buying one is refused (\"{AlbumCovers.CoverBlocked(p, cat, zip.Id)}\") and nothing moves",
+                AlbumCovers.Listed(p, cat).Count == 8 && AlbumCovers.Listed(p, cat).All(c => c.Tier != CoverTier.Premium)
+                && AlbumCovers.CoverBlocked(p, cat, zip.Id) == AlbumCovers.RefuseNotListed && !AlbumCovers.BuyCover(p, cat, zip.Id) && LedgerOf(p) == l0 && p.CoversBought.Count == 0 && p.CoverWorn == "");
+            p.LibraryOpen = true;
+            p.Dp = 1000;
+            var l1 = LedgerOf(p);
+            var shortSays = AlbumCovers.CoverBlocked(p, cat, zip.Id);
+            Check($"with too little DP: \"{shortSays}\", and buying moves nothing",
+                shortSays == "It costs 2,500 DP; you have 1,000." && !AlbumCovers.BuyCover(p, cat, zip.Id) && LedgerOf(p) == l1 && !AlbumCovers.Owns(p, cat, zip.Id));
+            p.Dp = 50000;
+            bool bought = AlbumCovers.BuyCover(p, cat, zip.Id);
+            Check($"after the Library opens: all 13 listed; Zip Folio pays 2,500 once to {Ledger.AlbumCover} ({p.DpSpent.GetValueOrDefault(Ledger.AlbumCover):N0}), is owned and worn at once",
+                AlbumCovers.Listed(p, cat).Count == 13 && bought && p.Dp == 47500 && p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) == 2500 && p.DpSpent.Count == 1 && p.DpEarned.Count == 0
+                && AlbumCovers.Owns(p, cat, zip.Id) && AlbumCovers.Worn(p, cat) == zip && p.CoverWorn == zip.Id);
+            var l2 = LedgerOf(p);
+            Check($"buying it again is refused (\"{AlbumCovers.CoverBlocked(p, cat, zip.Id)}\"), an earned cover isn't sold (\"{AlbumCovers.CoverBlocked(p, cat, earned[0].Id)}\"), the default is owned; nothing moves",
+                !AlbumCovers.BuyCover(p, cat, zip.Id) && AlbumCovers.CoverBlocked(p, cat, zip.Id) == AlbumCovers.RefuseOwned && !AlbumCovers.BuyCover(p, cat, earned[0].Id)
+                && AlbumCovers.CoverBlocked(p, cat, earned[0].Id) == AlbumCovers.RefuseNotForSale && AlbumCovers.CoverBlocked(p, cat, cat.Default.Id) == AlbumCovers.RefuseOwned
+                && AlbumCovers.CoverBlocked(p, cat, "nope") == AlbumCovers.RefuseNoCover && LedgerOf(p) == l2);
+            var wearDefault = AlbumCovers.WearCover(p, cat, cat.Default.Id);
+            var wearUnowned = AlbumCovers.WearCover(p, cat, premium[4].Id);
+            var wearEarned0 = AlbumCovers.WearCover(p, cat, "green-baize");
+            p.Stamps["cards-500"] = new StampRecord { Id = "cards-500", Date = "2026-11-29" };
+            var wearEarned1 = AlbumCovers.WearCover(p, cat, "green-baize");
+            Check($"wearing is free and only what you own: the default (\"\" worn), Gold Leaf refused (\"{wearUnowned}\"), Green Baize refused before cards-500 (\"{wearEarned0}\") and worn after; switching back to Zip Folio; no DP or ledger line moves",
+                wearDefault == null && wearUnowned == AlbumCovers.RefuseNotOwned && wearEarned0 == AlbumCovers.RefuseNotOwned && wearEarned1 == null
+                && AlbumCovers.Worn(p, cat).Id == "green-baize" && AlbumCovers.WearCover(p, cat, zip.Id) == null && AlbumCovers.Worn(p, cat) == zip && LedgerOf(p) == l2);
+            p.CoverWorn = "a-cover-from-a-later-build";
+            Check("a worn cover the file doesn't have falls back to the default; library-buckram (Hollis's spread, JAK-44) can't be owned yet; nothing earns album.*",
+                AlbumCovers.Worn(p, cat) == cat.Default && !AlbumCovers.Owns(p, cat, "library-buckram") && !p.DpEarned.Keys.Any(k => k.StartsWith("album")));
+        }
+
+        // ---- 13.3 Stamps -----------------------------------------------------------------------------------------------------
+        Console.WriteLine("\nStamps (JAK-41, AlbumStamps):");
+        Check($"15 stamps in bookplate order, spreads-6 (not spreads-8): {string.Join(" ", AlbumStamps.All.Select(d => d.Id))}",
+            AlbumStamps.All.Select(d => d.Id).SequenceEqual(new[] { "cards-100", "cards-250", "cards-500", "cards-1000", "cards-2000", "cards-4000", "sets-1", "sets-3", "sets-10",
+                "master-1", "slab-1", "gem-1", "spread-1", "spreads-6", "gus-last-page" })
+            && AlbumStamps.All.All(d => d.Face.Length > 0 && d.Line.Length > 0 && d.Done.Contains("{date}") && (d.Requirement.Length > 0 || d.Id == AlbumStamps.GusLastPage)
+                                        && (d.Voice == "old-gus" || d.Voice == "odile") && roster.Any(r => r.Id == d.Voice)));
+        {
+            var p = Fresh(0x5747);
+            var given = codes.Take(99).Select(c => Put(p, c, Rarity.Common)).ToList();
+            var l0 = LedgerOf(p);
+            var none = AlbumStamps.Check(p, null, catalog, today);
+            Put(p, codes[99], Rarity.Common);
+            var first = AlbumStamps.Check(p, null, catalog, today);
+            var again = AlbumStamps.Check(p, null, catalog, today.AddDays(3));
+            Check($"99 cards record nothing ({none.Count}); the 100th records cards-100 once, dated {p.Stamps.GetValueOrDefault("cards-100")?.Date}, not landed; a later check records nothing new",
+                none.Count == 0 && first.SequenceEqual(new[] { "cards-100" }) && St(p, "cards-100").Date == "2026-11-29" && !St(p, "cards-100").Landed && again.Count == 0 && p.Stamps.Count == 1);
+            foreach (var c in given.Take(30)) p.Collection.Remove(c);
+            var afterSale = AlbumStamps.Check(p, null, catalog, today.AddDays(5));
+            Check($"selling down to {p.Collection.Distinct} cards keeps cards-100 (and its date); its progress still reads earned ({AlbumStamps.Progress(p, null, catalog, "cards-100")})",
+                afterSale.Count == 0 && St(p, "cards-100").Date == "2026-11-29" && AlbumStamps.Progress(p, null, catalog, "cards-100") == (100, 100)
+                && AlbumStamps.Progress(p, null, catalog, "cards-250") == (p.Collection.Distinct, 250));
+            p.SetsDone[catalog.Sets[0].Info.Code] = 0;
+            Put(p, codes[200], Rarity.Rare, slab: 7);
+            var day2 = AlbumStamps.Check(p, null, catalog, today.AddDays(1));
+            Put(p, codes[201], Rarity.Rare, slab: 10);
+            var day3 = AlbumStamps.Check(p, null, catalog, today.AddDays(2));
+            Check($"a set complete records sets-1 and a slab slab-1 ({string.Join(", ", day2)}); a Gem Mint slab gem-1 ({string.Join(", ", day3)}); each dated its own day",
+                day2.SequenceEqual(new[] { "sets-1", "slab-1" }) && day3.SequenceEqual(new[] { "gem-1" }) && St(p, "sets-1").Date == "2026-11-30" && St(p, "gem-1").Date == "2026-12-01");
+            var waiting = AlbumStamps.Waiting(p).Select(w => w.Id).ToList();
+            AlbumStamps.Land(p, "sets-1");
+            AlbumStamps.Land(p, "not-a-stamp");
+            Check($"Waiting is oldest first ({string.Join(", ", waiting)}); Land flips one ({string.Join(", ", AlbumStamps.Waiting(p).Select(w => w.Id))} left) and ignores an unknown id",
+                waiting.SequenceEqual(new[] { "cards-100", "sets-1", "slab-1", "gem-1" }) && St(p, "sets-1").Landed
+                && AlbumStamps.Waiting(p).Select(w => w.Id).SequenceEqual(new[] { "cards-100", "slab-1", "gem-1" }) && p.Stamps.Count == 4);
+            Check($"no check writes a ledger line or moves DP; the outline line fills its count (\"{AlbumStamps.RequirementText(AlbumStamps.Get("cards-500")!, 431)}\") and the dated line its date (\"{AlbumStamps.DoneText(AlbumStamps.Get("cards-100")!, St(p, "cards-100"))}\")",
+                LedgerOf(p) == l0 && AlbumStamps.RequirementText(AlbumStamps.Get("cards-500")!, 431) == "500 cards · 431 of 500" && AlbumStamps.DoneText(AlbumStamps.Get("cards-100")!, St(p, "cards-100")) == "100 cards · 2026-11-29");
+            p.NewGamePlus();
+            Check("New Game+ keeps the stamps", p.Stamps.Count == 4 && St(p, "cards-100").Date == "2026-11-29");
+        }
+        {
+            // Master sets need the Album's index: the smallest shop set's every rarity, each copy printed in it.
+            var empty = Index(Fresh(0x5748));
+            var target = empty.Sets.Where(x => x.Archetype == 0 && x.EveryRarityTotal > 0).OrderBy(x => x.EveryRarityTotal).ThenBy(x => x.Set.Info.Code).First();
+            var p = Fresh(0x5749);
+            foreach (var slot in target.Slots)
+                foreach (var r in slot.Rarities)
+                {
+                    var printing = printings.Of(slot.Code, cards.Get(slot.Code)?.Alias ?? 0).Where(x => x.Rarity == r && PrintingIndex.SetPrefix(x.SetCode) == target.Set.Info.Code)
+                        .OrderBy(x => PrintingIndex.SetPrefix(x.SetCode) == x.SetCode ? 1 : 0).ThenBy(x => x.SetCode, StringComparer.Ordinal).Select(x => x.SetCode).FirstOrDefault() ?? "";
+                    Put(p, slot.Code, r, set: printing);
+                }
+            var idx = Index(p);
+            var full = idx.Sets.First(x => x.Set.Info.Code == target.Set.Info.Code);
+            var cheap = AlbumStamps.Check(p, null, catalog, today);
+            var withIndex = AlbumStamps.Check(p, idx, catalog, today);
+            Check($"master-1 ({target.Set.Info.Code}, every rarity {full.EveryRarityOwned} of {full.EveryRarityTotal}) records only with the index: {(cheap.Contains("master-1") ? "cheap check too (wrong)" : "not by the cheap check")}, then {string.Join(", ", withIndex)}",
+                full.EveryRarityOwned == full.EveryRarityTotal && !cheap.Contains("master-1") && withIndex.Contains("master-1") && AlbumStamps.MasterSets(idx) >= 1);
+            Check("spread-1 and spreads-6 can't be earned before JAK-44 (no check records them; their progress reads 0)",
+                !p.Stamps.ContainsKey("spread-1") && !p.Stamps.ContainsKey("spreads-6") && AlbumStamps.Progress(p, idx, catalog, "spreads-6") == (0, 6));
+        }
+        {
+            // An old save (no albumstamp line) at 631 cards: its first check records every met stamp at once, dated now.
+            var p = Fresh(0x574A);
+            foreach (var c in codes.Take(631)) Put(p, c, Rarity.Common);
+            Put(p, codes[700], Rarity.Rare, slab: 8);
+            p.Save(path);
+            var plain = File.ReadAllBytes(path);
+            var old = Profile.Load(path)!;
+            var back = AlbumStamps.Check(old, null, catalog, today);
+            Check($"an old save at 631 cards and a slab back-dates on its first check ({string.Join(", ", back)}, all dated 2026-11-29: recorded now) and had no albumstamp line",
+                back.SequenceEqual(new[] { "cards-100", "cards-250", "cards-500", "slab-1" }) && old.Stamps.Values.All(s => s.Date == "2026-11-29" && !s.Landed)
+                && !File.ReadAllLines(path).Any(l => l.StartsWith("albumstamp ") || l.StartsWith("albumcover ") || l.StartsWith("albumwear ")));
+            var reloaded = Profile.Load(path)!;
+            reloaded.Save(path);
+            Check("an old save without the new lines loads (no stamps, the default cover) and re-saves byte-identical",
+                reloaded.Stamps.Count == 0 && reloaded.CoversBought.Count == 0 && reloaded.CoverWorn == "" && File.ReadAllBytes(path).SequenceEqual(plain));
+        }
+
+        // ---- 13.4 Gus's first ten and his card -------------------------------------------------------------------------
+        Console.WriteLine("\nGus's first ten and his keepsake (JAK-42, Keepsakes):");
+        var ten = Keepsakes.GusTen(catalog);
+        foreach (var x in ten) Console.WriteLine($"    {x.Info.Date}  {x.Info.Code,-5} {x.Info.Name} ({x.CardCount} cards)");
+        Check($"Gus's first ten: the shop's first ten booster sets by release date ({string.Join(", ", ten.Select(x => x.Info.Code))}; {ten.Sum(x => x.CardCount)} cards)",
+            ten.Count == 10 && ten.Select(x => x.Info.Date).SequenceEqual(ten.Select(x => x.Info.Date).OrderBy(d => d, StringComparer.Ordinal))
+            && catalog.Sets.Where(x => !ten.Contains(x)).All(x => string.CompareOrdinal(x.Info.Date, ten[9].Info.Date) >= 0) && ten.Select(x => x.Info.Code).Distinct().Count() == 10);
+        var gus = Keepsakes.GusCard;
+        var gusInfo = cards.Get(gus);
+        var firstPrint = CopyPrints.Earliest(gus, null, "", printings, cards);
+        var gusRarity = Keepsakes.GusRarity(ten, gus);
+        var lists = Banlist.LoadFolders(new[] { Path.Combine(root, "vendor", "LFLists"), Path.Combine(root, "lflists") });
+        var limited = lists.Where(l => l.Limits.TryGetValue(gus, out var n) && n < 3).Select(l => $"{l.Name} {l.Limits[gus]}").ToList();
+        var story = Story.Load(Path.Combine(root, "campaign", "story.txt"));
+        var gusScene = story.Scenes.FirstOrDefault(sc => sc.Trigger == Story.AlbumStampEvent(AlbumStamps.GusLastPage));
+        Console.WriteLine($"    Gus's card: {Name(gus)} ({gus}), first printed {firstPrint?.SetCode} ({(firstPrint is Printing fp ? printings.DateOf(fp) : "?")}), given at {gusRarity}; "
+                          + $"{lists.Count} ban lists, limited on {limited.Count}; signature of {string.Join(", ", unlocks.Signatures.Where(x => x.Value == gus).Select(x => x.Key).DefaultIfEmpty("nobody"))}");
+        Check($"Gus's card fits design 3.3: in the card data, first printed in one of Gus's ten ({firstPrint?.SetCode}), a real printing at {gusRarity} in them, on no ban list's "
+              + $"Forbidden/Limited/Semi-Limited rows ({(limited.Count > 0 ? string.Join(", ", limited) : "none")}), not a staple, nobody's signature (Gus's is {Name(unlocks.SignatureOf("old-gus"))}), "
+              + "and the keepsake scene names it",
+            gusInfo != null && firstPrint is Printing f0 && ten.Any(x => x.Info.Code == PrintingIndex.SetPrefix(f0.SetCode)) && gusRarity is Rarity gr
+            && ten.Any(x => CopyPrints.InSet(gus, gr, x.Info.Code, printings, cards) != null) && limited.Count == 0
+            && !Loaners.Staples.Contains(gus) && !TagContext.Staples.Contains(gus) && !unlocks.Signatures.Values.Contains(gus)
+            && gusScene != null && gusScene.Lines.Any(l => l.Text.Contains(Name(gus))));
+
+        // ---- 13.5 The keepsake, given once per save ----------------------------------------------------------------------
+        {
+            var p = Fresh(0x6A5);
+            foreach (var x in ten.Take(9)) p.SetsDone[x.Info.Code] = 0;
+            var l0 = LedgerOf(p);
+            var early = unlocks.GiveGusKeepsake(p);
+            unlocks.CheckSets(p);
+            var noStamp = AlbumStamps.Check(p, null, catalog, today);
+            Check($"nine of Gus's ten: no keepsake (GiveGusKeepsake, CheckSets), no gus-last-page ({AlbumStamps.Progress(p, null, catalog, AlbumStamps.GusLastPage)})",
+                early == null && !p.Collection.All.Any(c => c.IsKeepsake) && !noStamp.Contains(AlbumStamps.GusLastPage) && Keepsakes.GusProgress(p, catalog) == (9, 10));
+            p.SetsDone[ten[9].Info.Code] = 0;
+            unlocks.CheckSets(p);
+            var stamped = AlbumStamps.Check(p, null, catalog, today);
+            var k = p.Collection.All.FirstOrDefault(c => c.IsKeepsake);
+            Check($"all ten: CheckSets gives the keepsake ({(k == null ? "none" : $"{Name(k.Code)} {k.Rarity} slab {k.Slab} floor {k.Floor}, {k.Set} {k.Printed}, {k.Source}, paid {k.Paid}, \"{k.Keepsake}\"")}) "
+                  + $"and gus-last-page records ({string.Join(", ", stamped)}; the keepsake's slab is not slab-1); no ledger line, no DP",
+                k != null && k.Code == gus && k.Keepsake == Keepsakes.GusAlbum && k.Slab == 9 && k.Floor == 9 && k.Grade == 9 && k.Paid == 0 && k.Source == CopySource.Reward
+                && k.Rarity == gusRarity && k.Set.Length > 0 && p.Seen.Contains("keepsake:gus-album") && stamped.Contains(AlbumStamps.GusLastPage)
+                && !stamped.Contains("slab-1") && LedgerOf(p) == l0);
+            unlocks.CheckSets(p);
+            var twice = unlocks.GiveGusKeepsake(p);
+            var direct = unlocks.GiveKeepsake(p, gus, Rarity.UltraRare, 9, Keepsakes.GusAlbum);
+            p.Save(path);
+            var loaded = Profile.Load(path)!;
+            var afterLoad = unlocks.GiveGusKeepsake(loaded);
+            unlocks.CheckSets(loaded);
+            Check("given once: again, through CheckSets or GiveKeepsake, and after a reload, nothing (1 keepsake copy each time)",
+                twice == null && direct == null && p.Collection.All.Count(c => c.IsKeepsake) == 1 && afterLoad == null && loaded.Collection.All.Count(c => c.IsKeepsake) == 1
+                && loaded.Collection.All.FirstOrDefault(c => c.IsKeepsake)?.Keepsake == Keepsakes.GusAlbum);
+            // The Seen key alone stops a second copy (the copy gone: an older build's save, or a mod); the copy alone too (Seen edited away).
+            var seenOnly = Profile.Load(path)!;
+            if (seenOnly.Collection.All.FirstOrDefault(c => c.IsKeepsake) is CardCopy seenCopy) seenOnly.Collection.Remove(seenCopy);
+            var copyOnly = Profile.Load(path)!;
+            copyOnly.Seen.Remove(Keepsakes.SeenKey(Keepsakes.GusAlbum));
+            var ngp = Profile.Load(path)!;
+            ngp.NewGamePlus();
+            Check("the Seen key alone and the copy alone each stop a second keepsake, and New Game+ gives none",
+                unlocks.GiveGusKeepsake(seenOnly) == null && seenOnly.Collection.All.Count(c => c.IsKeepsake) == 0
+                && unlocks.GiveGusKeepsake(copyOnly) == null && copyOnly.Collection.All.Count(c => c.IsKeepsake) == 1
+                && unlocks.GiveGusKeepsake(ngp) == null && unlocks.CheckSets(ngp) is var _ && ngp.Collection.All.Count(c => c.IsKeepsake) == 1);
+            // A mod that removed the card: the stamp records, the keepsake waits (no Seen key), the scene waits; the card back, it's given.
+            var modded = new CardUnlocks(new Without(cards, gus), printings, circuits, roster, new HashSet<uint>(), _ => null, catalog);
+            var m = Fresh(0x6A6);
+            foreach (var x in ten) m.SetsDone[x.Info.Code] = 0;
+            modded.CheckSets(m);
+            AlbumStamps.Check(m, null, catalog, today);
+            var waitingEvents = story.AlbumOpenEvents(m, cat);
+            bool waited = m.Stamps.ContainsKey(AlbumStamps.GusLastPage) && !m.Collection.All.Any(c => c.IsKeepsake) && !m.Seen.Contains(Keepsakes.SeenKey(Keepsakes.GusAlbum))
+                          && !waitingEvents.Contains(Story.AlbumStampEvent(AlbumStamps.GusLastPage));
+            var later = unlocks.GiveGusKeepsake(m);
+            Check($"with the card missing from the data: the stamp records, no keepsake and no Seen key, the scene waits; with the card back it's given ({(later == null ? "no" : "yes")}) and the scene is due",
+                waited && later != null && story.AlbumOpenEvents(m, cat).Contains(Story.AlbumStampEvent(AlbumStamps.GusLastPage)));
+            var bad = unlocks.GiveKeepsake(Fresh(0x6A7), gus, Rarity.Common, 0, "two words");
+            var road = unlocks.GiveKeepsake(Fresh(0x6A7), gus, Rarity.Common, 0, "road:3");
+            Check($"GiveKeepsake refuses an id with a space; a Raw keepsake (road:3) is Raw Near Mint (grade {road?.Grade}, slab {road?.Slab}), Paid 0, Reward",
+                bad == null && road != null && road.Slab == 0 && road.Floor == 0 && road.Grade == Grades.Fresh && road.Paid == 0 && road.Source == CopySource.Reward && road.Keepsake == "road:3");
+        }
+
+        // ---- 13.6 Save lines: albumstamp, albumcover, albumwear, the 15th copy field ---------------------------------------
+        {
+            var p = Fresh(0x5A7E);
+            p.LibraryOpen = true;
+            p.Dp = 100000;
+            Put(p, codes[0], Rarity.Common);
+            p.Stamps["cards-100"] = new StampRecord { Id = "cards-100", Date = "2026-11-29", Landed = true };
+            p.Stamps["gem-1"] = new StampRecord { Id = "gem-1", Date = "2026-12-01" };
+            AlbumCovers.BuyCover(p, cat, "gold-leaf");
+            AlbumCovers.BuyCover(p, cat, "zip-folio");
+            p.Save(path);
+            var lines = File.ReadAllLines(path).Where(l => l.StartsWith("albumstamp ") || l.StartsWith("albumcover ") || l.StartsWith("albumwear ")).ToArray();
+            var back = Profile.Load(path)!;
+            var once = File.ReadAllBytes(path);
+            back.Save(path);
+            Check($"albumstamp/albumcover/albumwear lines round-trip ({string.Join(" | ", lines)}) and re-save byte-identical",
+                lines.SequenceEqual(new[] { "albumstamp cards-100 2026-11-29 1", "albumstamp gem-1 2026-12-01 0", "albumcover gold-leaf", "albumcover zip-folio", "albumwear zip-folio" })
+                && back.Stamps.Count == 2 && St(back, "cards-100").Landed && !St(back, "gem-1").Landed && St(back, "gem-1").Date == "2026-12-01"
+                && back.CoversBought.SetEquals(new[] { "gold-leaf", "zip-folio" }) && back.CoverWorn == "zip-folio" && File.ReadAllBytes(path).SequenceEqual(once));
+            File.WriteAllLines(path, File.ReadAllLines(path).Where(l => !l.StartsWith("album"))
+                .Concat(new[] { "albumstamp cards-100", "albumstamp x 2026-13-01 0", "albumcover a b", "albumcover", "albumwear two words" }));
+            var junk = Profile.Load(path)!;
+            Check("bad album lines are skipped", junk.Stamps.Count == 0 && junk.CoversBought.Count == 0 && junk.CoverWorn == "");
+
+            // The 15th copy field.
+            var q = new Profile();
+            q.Collection.Salt = 7;
+            var plain = q.Collection.NewCopy(codes[1], Rarity.Common, CopySource.Shop);
+            plain.Paid = 10;
+            q.Collection.Insert(plain);
+            var printed = q.Collection.NewCopy(codes[2], Rarity.Rare, CopySource.Pack);
+            printed.Text = 0; printed.Set = "LOB-EN001"; printed.Printed = "2002-03";
+            q.Collection.Insert(printed);
+            var keep = unlocks.GiveKeepsake(q, gus, Rarity.UltraRare, 9, Keepsakes.GusAlbum)!;
+            var keepPrinted = q.Collection.NewCopy(codes[3], Rarity.Rare, CopySource.Reward);
+            keepPrinted.Set = "MRD-EN001"; keepPrinted.Printed = "2002-06"; keepPrinted.Keepsake = "road:3";
+            q.Collection.Insert(keepPrinted);
+            var railCopy = q.Collection.NewCopy(codes[4], Rarity.Rare, CopySource.Reward);
+            railCopy.Keepsake = "road:4";
+            q.Rail.Add(new RailEntry { Copy = railCopy, Price = 100, ExpiresAt = 5 });
+            q.Save(path);
+            string LineOf(CardCopy c) => File.ReadAllLines(path).First(l => l.StartsWith("copy ") && l.Split(' ')[5] == c.Id.ToString());
+            var qLines = (plain: LineOf(plain), printed: LineOf(printed), keep: LineOf(keep), keepPrinted: LineOf(keepPrinted));
+            var rail = File.ReadAllLines(path).First(l => l.StartsWith("rail "));
+            var qBack = Profile.Load(path)!;
+            var qOnce = File.ReadAllBytes(path);
+            qBack.Save(path);
+            CardCopy ById(Profile x, int id) => x.Collection.All.First(c => c.Id == id);
+            Check($"the 15th copy field: a keepsake with no printing writes \"0 - - gus-album\" ({qLines.keep.Substring(qLines.keep.IndexOf(" Reward") + 1)}), with one its printing then the id "
+                  + $"({qLines.keepPrinted.Substring(qLines.keepPrinted.IndexOf(" Reward") + 1)}); ordinary lines keep 11 and 14 fields ({qLines.plain.Split(' ').Length - 1}, {qLines.printed.Split(' ').Length - 1}); "
+                  + "a rail line carries it; all round-trip byte-identical",
+                qLines.keep.Split(' ').Length - 1 == 15 && qLines.keep.EndsWith(" 0 - - gus-album") && qLines.keepPrinted.EndsWith(" 0 MRD-EN001 2002-06 road:3")
+                && qLines.plain.Split(' ').Length - 1 == 11 && qLines.printed.Split(' ').Length - 1 == 14 && rail.EndsWith(" 0 - - road:4")
+                && ById(qBack, keep.Id).Keepsake == Keepsakes.GusAlbum && ById(qBack, keepPrinted.Id).Keepsake == "road:3" && ById(qBack, keepPrinted.Id).Set == "MRD-EN001"
+                && ById(qBack, plain.Id).Keepsake == "" && ById(qBack, printed.Id).Keepsake == "" && qBack.Rail.Count == 1 && qBack.Rail[0].Copy.Keepsake == "road:4"
+                && File.ReadAllBytes(path).SequenceEqual(qOnce));
+            var borrowed = Loaners.Borrowed(new Deck(), cards, qBack.Collection);
+            Check("a loaner's borrowed collection keeps the keepsake flag (Loaners.Borrowed)",
+                borrowed.All.First(c => c.Id == keep.Id).Keepsake == Keepsakes.GusAlbum && borrowed.All.First(c => c.Id == plain.Id).Keepsake == "");
+        }
+
+        // ---- 13.7 The Album's story events ------------------------------------------------------------------------------
+        {
+            var p = Fresh(0x5707);
+            foreach (var id in new[] { "cards-500", "cards-2000", "sets-10", "gem-1" })
+                p.Stamps[id] = new StampRecord { Id = id, Date = id == "gem-1" ? "2026-11-28" : "2026-11-29" };
+            var firstOpen = story.AlbumOpenEvents(p, cat);
+            var firstScenes = story.Pending(p, firstOpen).Select(sc => sc.Id).ToList();
+            foreach (var sc in story.Pending(p, firstOpen)) Story.MarkSeen(p, sc);
+            var secondOpen = story.AlbumOpenEvents(p, cat);
+            var secondScenes = story.Pending(p, secondOpen).Select(sc => sc.Id).ToList();
+            foreach (var sc in story.Pending(p, secondOpen)) Story.MarkSeen(p, sc);
+            var thirdScenes = story.Pending(p, story.AlbumOpenEvents(p, cat)).Select(sc => sc.Id).ToList();
+            Check($"an old save's first open with 4 cover stamps: the gift scene first, then the 2 oldest stamps' cover scenes, in story order ({string.Join(", ", firstScenes)}); the next open the other 2 "
+                  + $"({string.Join(", ", secondScenes)}); then none ({thirdScenes.Count})",
+                firstOpen[0] == Story.AlbumEvent && firstScenes.SequenceEqual(new[] { Story.AlbumGiftScene, "album-cover-green-baize", "album-cover-frosted-acrylic" })
+                && secondScenes.SequenceEqual(new[] { "album-cover-waxed-canvas", "album-cover-gilt-edge" }) && thirdScenes.Count == 0
+                && firstOpen.Count(e => e.StartsWith(Story.AlbumCoverPrefix)) == 2);
+            p.LibraryOpen = true;
+            var lib = story.Pending(p, story.AlbumOpenEvents(p, cat)).Select(sc => sc.Id).ToList();
+            Check($"once the Library opens, the next open plays album-covers ({string.Join(", ", lib)}); the stamps' events are raised for every recorded stamp",
+                lib.SequenceEqual(new[] { "album-covers" }) && story.AlbumOpenEvents(p, cat).Count(e => e.StartsWith(Story.AlbumStampPrefix)) == 4);
+        }
+
+        // ---- 13.8 Review fixes (JAK-41/42 fix round) ------------------------------------------------------------------
+        Console.WriteLine("\nStamps and keepsakes, the review's cases:");
+        {
+            // 1. An albumstamp line with an id this build doesn't know never waits (the Album button's mark clears), and stays in the save.
+            var p = Fresh(0x7E1);
+            p.Stamps["cards-100"] = new StampRecord { Id = "cards-100", Date = "2026-11-29" };
+            p.Save(path);
+            File.AppendAllLines(path, new[] { "albumstamp spreads-8 2026-11-20 0", "albumstamp a-newer-stamp 2027-01-01 0" });
+            var q = Profile.Load(path)!;
+            var waiting = AlbumStamps.Waiting(q).Select(w => w.Id).ToList();
+            AlbumStamps.Land(q, "cards-100");
+            q.Save(path);
+            var kept = File.ReadAllLines(path).Where(l => l.StartsWith("albumstamp ")).ToList();
+            Check($"unknown albumstamp ids (spreads-8, a newer build's) load but never wait ({string.Join(", ", waiting)}); once the known one lands nothing waits; the lines stay in the save ({kept.Count})",
+                waiting.SequenceEqual(new[] { "cards-100" }) && AlbumStamps.Waiting(q).Count == 0 && kept.Contains("albumstamp spreads-8 2026-11-20 0")
+                && kept.Contains("albumstamp a-newer-stamp 2027-01-01 0") && kept.Contains("albumstamp cards-100 2026-11-29 1"));
+        }
+        {
+            // 2. A stray space can't make a copy a keepsake: field 15 must be a keepsake id, and printing fields are stamped and saved as one token.
+            Check("keepsake ids: gus-album and road:0..road:10 only (not road:11, road:01, road:x, 2002-03, LOB, -, two words)",
+                new[] { "gus-album", "road:0", "road:3", "road:10" }.All(Keepsakes.ValidId)
+                && !new[] { "road:11", "road:01", "road:x", "road:", "2002-03", "LOB", "-", "two words", "", "gus-album2" }.Any(Keepsakes.ValidId) && !Keepsakes.ValidId(null));
+            var p = Fresh(0x7E2);
+            var spaced = p.Collection.NewCopy(codes[5], Rarity.Rare, CopySource.Pack);
+            spaced.Paid = 40;
+            p.Collection.Stamp(spaced, "LOB EN 005", "2002 -03");
+            p.Collection.Insert(spaced);
+            var byHand = p.Collection.NewCopy(codes[6], Rarity.Rare, CopySource.Pack);
+            byHand.Paid = 40;
+            byHand.Set = "MRD EN001";
+            byHand.Printed = "2002-06";
+            p.Collection.Insert(byHand);
+            p.Save(path);
+            int nextId = p.Collection.NextId;
+            // Crafted lines: a set with a space in it written by something else (15 fields, the date in field 15), and a junk 15th word.
+            File.AppendAllLines(path, new[]
+            {
+                $"copy {codes[7]} Rare 8 12345 {nextId} Pack 40 0 0 0 0 0 LOB EN001 2002-03",
+                $"copy {codes[8]} Rare 8 12346 {nextId + 1} Pack 40 0 0 0 0 0 - - not-a-keepsake",
+                $"copy {codes[9]} Rare 8 12347 {nextId + 2} Reward 0 0 0 0 0 0 - - road:4",
+            });
+            string LineOf(string file, int id) => File.ReadAllLines(file).First(l => l.StartsWith("copy ") && l.Split(' ')[5] == id.ToString());
+            var savedSpaced = LineOf(path, spaced.Id);
+            var savedByHand = LineOf(path, byHand.Id);
+            var q = Profile.Load(path)!;
+            CardCopy? ById(int id) => q.Collection.All.FirstOrDefault(c => c.Id == id);
+            Check($"Stamp takes whitespace out ({spaced.Set} {spaced.Printed}); a Set set by hand with a space saves as one token ({savedByHand.Substring(savedByHand.IndexOf(" Pack") + 1)}); "
+                  + "crafted lines with a date or a junk word in field 15 load as ordinary copies (sellable), a real road:4 as a keepsake",
+                spaced.Set == "LOBEN005" && spaced.Printed == "2002-03" && savedSpaced.Split(' ').Length - 1 == 14 && savedByHand.Split(' ').Length - 1 == 14
+                && savedByHand.EndsWith(" 0 MRDEN001 2002-06") && ById(byHand.Id)?.Keepsake == "" && ById(spaced.Id)?.Keepsake == ""
+                && ById(nextId) is CardCopy shifted && !shifted.IsKeepsake && SellDesk.Blocked(q, shifted, _ => 0) == null
+                && ById(nextId + 1) is CardCopy junk && !junk.IsKeepsake && ById(nextId + 2)?.Keepsake == "road:4");
+        }
+        {
+            // 4. A keepsake's slab is not "your first slab" nor a Gem Mint one: neither stamp records from it alone.
+            var p = Fresh(0x7E4);
+            unlocks.GiveKeepsake(p, gus, Rarity.UltraRare, 10, Keepsakes.GusAlbum);
+            var alone = AlbumStamps.Check(p, null, catalog, today);
+            Put(p, codes[10], Rarity.Rare, slab: 6);
+            var withOwn = AlbumStamps.Check(p, null, catalog, today);
+            Check($"a keepsake slab 10 alone records no slab stamp ({(alone.Count == 0 ? "none" : string.Join(", ", alone))}; progress {AlbumStamps.Progress(p, null, catalog, "gem-1")}); a slab of your own then records slab-1 ({string.Join(", ", withOwn)}), still no gem-1; slab-1 reads \"{AlbumStamps.Get("slab-1")!.Requirement}\"",
+                !alone.Contains("slab-1") && !alone.Contains("gem-1") && withOwn.SequenceEqual(new[] { "slab-1" }) && !p.Stamps.ContainsKey("gem-1")
+                && AlbumStamps.Progress(p, null, catalog, "gem-1") == (0, 1) && AlbumStamps.Get("slab-1")!.Requirement == "Own a slab");
+        }
+        {
+            // 5. An old save with Gus's ten already complete: the Album open's Check (given the unlocks) records the stamp and gives the card in the same call.
+            var p = Fresh(0x7E5);
+            foreach (var x in ten) p.SetsDone[x.Info.Code] = 0;
+            p.Save(path);
+            var old = Profile.Load(path)!;
+            var recorded = AlbumStamps.Check(old, null, catalog, today, unlocks);
+            var given = Keepsakes.Find(old, Keepsakes.GusAlbum);
+            var events = story.AlbumOpenEvents(old, cat);
+            var again = AlbumStamps.Check(old, null, catalog, today.AddDays(1), unlocks);
+            // Recorded earlier by a Check without the unlocks (the 4-argument one): the next Check with them gives it.
+            var late = Profile.Load(path)!;
+            AlbumStamps.Check(late, null, catalog, today);
+            bool waited = Keepsakes.Find(late, Keepsakes.GusAlbum) == null;
+            AlbumStamps.Check(late, null, catalog, today, unlocks);
+            Check($"an old save with Gus's ten complete: one Check with the unlocks records gus-last-page ({string.Join(", ", recorded)}) and gives the keepsake ({(given == null ? "no" : Name(given.Code))}), "
+                  + "so the scene is due on that open; again gives nothing; a stamp recorded without the unlocks gets its card on the next Check with them",
+                recorded.Contains(AlbumStamps.GusLastPage) && given != null && given.Code == gus && events.Contains(Story.AlbumStampEvent(AlbumStamps.GusLastPage))
+                && again.Count == 0 && old.Collection.All.Count(c => c.IsKeepsake) == 1
+                && waited && late.Collection.All.Count(c => c.IsKeepsake) == 1);
+        }
+        {
+            // 6. A pre-JAK-42 build dropped field 15 on re-save: the slab is an ordinary Paid-0 copy, the Seen key stays. Nothing crashes or re-grants.
+            var p = Fresh(0x7E6);
+            foreach (var x in ten) p.SetsDone[x.Info.Code] = 0;
+            unlocks.CheckSets(p);
+            AlbumStamps.Check(p, null, catalog, today);
+            p.Save(path);
+            File.WriteAllLines(path, File.ReadAllLines(path).Select(l => l.StartsWith("copy ") && l.EndsWith(" " + Keepsakes.GusAlbum) ? l.Substring(0, l.Length - Keepsakes.GusAlbum.Length - 1) : l));
+            var down = Profile.Load(path)!;
+            var plainSlab = down.Collection.CopiesOf(gus).FirstOrDefault(c => c.Slab == Keepsakes.GusSlab);
+            var regrant = unlocks.GiveGusKeepsake(down);
+            unlocks.CheckSets(down);
+            AlbumStamps.Check(down, null, catalog, today, unlocks);
+            var events = story.AlbumOpenEvents(down, cat);
+            Check($"after an older build dropped field 15: Find is null, Given is true (the Seen key), nothing is given again, the scene's event is still raised ({events.Contains(Story.AlbumStampEvent(AlbumStamps.GusLastPage))}); "
+                  + $"the slab is an ordinary Paid-0 gift ({(plainSlab == null ? "missing" : $"slab {plainSlab.Slab}, sell desk: \"{SellDesk.Blocked(down, plainSlab, _ => 0)}\"")})",
+                Keepsakes.Find(down, Keepsakes.GusAlbum) == null && Keepsakes.Given(down, Keepsakes.GusAlbum) && regrant == null && !down.Collection.All.Any(c => c.IsKeepsake)
+                && plainSlab != null && plainSlab.Paid == 0 && SellDesk.Blocked(down, plainSlab, _ => 0) == "A gift: not for sale.");
+        }
+        {
+            // Odile's picks and the case leave keepsakes out (Gus's has its own page); placing one by hand still shows it.
+            var p = Fresh(0x7E7);
+            uint star = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code, 0).Any(x => x.Rarity == Rarity.StarlightRare)).Select(c => c.Code)
+                .OrderByDescending(c => Pricing.Basis(Rarity.StarlightRare, printings.Commonest(c, 0))).ThenBy(c => c).First();
+            var k = unlocks.GiveKeepsake(p, star, Rarity.StarlightRare, 10, "road:2")!;
+            var own = Enumerable.Range(0, 6).Select(i => Put(p, codes[20 + i], Rarity.Rare, slab: 6 + (i % 3))).ToList();
+            foreach (var c in codes.Skip(40).Take(12)) Put(p, c, Rarity.Common);
+            var idx = Index(p);
+            var stands = AlbumFront.StandsView(p, idx);
+            var shelfCase = AlbumFront.Case(p, idx);
+            var front = AlbumFront.Showcase(p, idx);
+            int drawn = AlbumFront.StandsDrawn(p);
+            bool topIsKeepsake = idx.Top(1).FirstOrDefault()?.Face == k;
+            Check($"Odile's picks skip a keepsake (the most valuable copy, a Starlight slab 10: top of the index {topIsKeepsake}): not on a picked stand, not in the case, not a front-page pick; "
+                  + $"stands drawn count your 6 slabs only ({drawn})",
+                topIsKeepsake && !stands.Any(x => x.Copy == k) && stands.Count(x => x.Copy != null) == 6 && !shelfCase.Contains(k) && shelfCase.Count == 0
+                && !front.Any(x => x.Copy == k) && front.Count(x => x.Copy != null) == 10 && drawn == 6);
+            var placeStand = AlbumFront.PlaceStand(p, 0, k);
+            var placeFront = AlbumFront.PlaceFront(p, 0, k);
+            var stands2 = AlbumFront.StandsView(p, idx);
+            var front2 = AlbumFront.Showcase(p, idx);
+            Check($"placed by hand, it shows once: stand 0 ({(placeStand ?? "placed")}) and the hero slot ({(placeFront ?? "placed")}); the stands drawn count it ({AlbumFront.StandsDrawn(p)})",
+                placeStand == null && placeFront == null && stands2[0].Copy == k && !stands2[0].Pick && stands2.Count(x => x.Copy == k) == 1
+                && front2[0].Copy == k && !front2[0].Pick && front2.Count(x => x.Copy == k) == 1 && AlbumFront.StandsDrawn(p) == 7 && !AlbumFront.Case(p, idx).Contains(k));
+            // A keepsake at the desk (a hand edit only: Submit refuses one) comes back unchanged, no new roll.
+            p.DuelsPlayed = 5;
+            k.ReadyAt = 5;
+            var before = (k.Grade, k.Slab, k.Floor, k.Submissions, k.Paid);
+            int collected = GradingDesk.Collect(p, k);
+            Check($"GradingDesk.Collect returns a keepsake at the desk unchanged (slab {collected}, submissions {k.Submissions}), off the desk",
+                collected == 10 && (k.Grade, k.Slab, k.Floor, k.Submissions, k.Paid) == before && !k.AtDesk);
+        }
+        Directory.Delete(tmp, true);
     }
 
     /// <summary>The first line two files differ at (1-based): "n: given | re-saved"; "none" when they match.</summary>

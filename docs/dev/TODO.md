@@ -567,6 +567,25 @@ Champion's shelf and slab case (all free; JAK-40 is built); JAK-41 stamps and co
 JAK-44 themed spreads; JAK-43 polish (page-turn sound, foil sweep, view memory, `#` tags, editor link, shared Find in
 packs); JAK-45 the Road page (after JAK-26). Build order is in the spec.
 
+JAK-41 (stamps, 13 covers, the cover drawer, premium covers, the closed cover, spine pips, new sounds) and JAK-42 (Gus's
+page, the keepsake flag, Gus's keepsake card) built 2026-11-29 ("As built: JAK-41 + JAK-42" at the end of the spec).
+Left or not tested:
+
+- [ ] **Unearnable until JAK-44 (spreads):** the `spread-1` and `spreads-6` stamps, and so the Patchwork and Library
+  Buckram covers. The drawer shows their way to them; nothing can pay them yet.
+- [ ] **The reveal has no foil sweep.** It needs `SlabView` (JAK-43's foil sweep).
+- [ ] **Page-turn sounds are not wired** (`pageturn`, `pageturn_fast` are built and checked; only `stamp` and the closed
+  cover's `pageturn` play). JAK-43.
+- [ ] **Tile painting takes 153 ms** on a worker thread (budget 60 ms).
+- [ ] **Cover colour distance** (delta E) is up to 9.9 against a target of 8.
+- [ ] **The drawer's thumbs use about 59 elements** each (target 30).
+- [ ] **The Grading Desk's grade and crack buttons still look enabled for a keepsake.** Pressing one refuses. Grey them.
+- [ ] **Audio was never heard** (the six new sounds are checked by numbers only).
+- [ ] A real gamepad on the drawer, the buy confirm and Gus's page; real mouse; Windows.
+- [ ] The app on the owner's real save (its back-dated stamps: cards-100, 250, 500 and slab-1; nothing lost on re-save).
+- [ ] The `DebugRevealLog` switch in `AlbumScreen.Cover.cs` is left in (off). Remove it.
+- [ ] Filed outside this round: JAK-46 (the order of the seen line), JAK-47 (the shop's DB1 tag at 1080p).
+
 ## Keep copies (built 2026-11-29; docs/dev/KEEP-COPIES-SPEC-2026-11-28.md)
 
 Keep every version, pick which copies a deck plays, Sell spares (Linear JAK-38). Not verified:
