@@ -1,7 +1,10 @@
 # The Borrowed Road: spec (2026-11-25)
 
 A procedurally generated end-game mode and a DP sink. **Status: designed, not built; owner decisions recorded 2026-11-26 (§7).** Nothing in the game has changed;
-every number below is a placeholder until measured in the app. The owner decisions at the end are not yet confirmed.
+every number below is a placeholder until measured in the app. The owner decisions at the end were made 2026-11-26.
+
+**Parked 2026-11-28** by the owner, to build other features first. The next steps (design the Regional Season and the
+sealed draft, then build this) are in [TODO.md](TODO.md), "End game".
 
 How it was made (CLAUDE.md pipeline, step 2: design first). Every claim about code was spot-checked by the session:
 - **Research** (Sonnet, web): [ENDGAME-RESEARCH-2026-11-25.md](ENDGAME-RESEARCH-2026-11-25.md), how other games do it.

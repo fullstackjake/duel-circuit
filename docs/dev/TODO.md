@@ -4,6 +4,26 @@ Open follow-ups noticed while building, not yet scheduled. Check one off (`[x]`)
 UI polish ideas live in [UI-ROADMAP.md](UI-ROADMAP.md); the post-game's phases in
 [POST-GAME-PLAN-2026-10-31.md](POST-GAME-PLAN-2026-10-31.md).
 
+## End game (parked 2026-11-28; docs/dev/ENDGAME-SPEC-2026-11-25.md)
+
+The owner parked this to build other features first. Tickets: Linear project "End game" (JAK-24 to JAK-29). Pick it up
+in this order:
+
+- [ ] **Design Mika's Regional Season** (concept C in ENDGAME-CONCEPT-2026-11-25.md): generated weekend events played
+  with your own deck. Same pass as the road: reuse ENDGAME-RESEARCH and ENDGAME-FACTS, then Game, Level, Economy and
+  Narrative designers (Opus), a Reality Checker, one fix round, and a spec with "Owner decisions". Its known problem: it
+  can duplicate the Library and Locals, and a champion's collection solves it.
+- [ ] **Design the sealed draft, Gus's Time Capsule** (concept A): crack era packs and play what's inside. Its known
+  problems: CPU sealed decks have no Elo or playbook (may need a harness study to rate them, a few hours unattended),
+  and paid random packs next to the Alley's stakes read as gambling. The Narrative pass can be cut to save ~15%.
+- Estimate for both designs side by side: 2-3 hours wall-clock, about 10 Opus agents.
+- [ ] **Then build the Borrowed Road** (spec §5, parts A-D, ~9-13 days; Opus builds A, C, D; Sonnet does data and
+  docs). First step: the Economy Designer picks the 11 rare cards (one per first clear of each Road Rank), and
+  `--arbitrage` proves selling all 11 returns less than the fares. The owner chose "design all three, then build".
+- [ ] **Follow-ups decided later:** Kit's own Tag Cup deck after RR10; the B4 sinks, separately, in DP.
+- Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
+  rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
+
 ## Audio pass 1 (built 2026-11-21; docs/dev/AUDIO-PASS-1-SPEC-2026-11-20.md)
 
 - [ ] **The owner's listening pass.** Nothing has been heard: every check runs muted. Do the spec's "Listening pass"
