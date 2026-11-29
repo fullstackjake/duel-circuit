@@ -35,6 +35,8 @@ namespace YgoCampaign.Game
             public int ThemeOwned, ThemeTotal, ThemeHere;
             public bool Filtered, NoArchetype, Framed;
             public int Rank;
+            /// <summary>Odile's pick on the front page or a stand (display only: not placed).</summary>
+            public bool Pick;
             /// <summary>A checklist's owned pocket: its rarities held printed in this set / all its rarities here.</summary>
             public int RaritiesHave, RaritiesAll;
         }
@@ -47,7 +49,7 @@ namespace YgoCampaign.Game
         }
 
         private readonly View _cardsView = new View(), _setView = new View(), _appraisalView = new View();
-        private View CurrentView => _tab == Tab.Cards ? _cardsView : _tab == Tab.Appraisal ? _appraisalView : _setView;
+        private View CurrentView => _tab == Tab.Cards ? _cardsView : _tab == Tab.Appraisal ? _appraisalView : _tab == Tab.Front ? _frontView : _setView;
         private Pocket? CursorPocket => CurrentView.Cursor >= 0 && CurrentView.Cursor < CurrentView.Pockets.Count ? CurrentView.Pockets[CurrentView.Cursor] : null;
 
         private const int PerPage = 9, PerSpread = 18, PerGrid = 25;
@@ -101,24 +103,25 @@ namespace YgoCampaign.Game
         /// <summary>For checks: how many pocket objects the pages have built (27), and how many binds the last turn did.</summary>
         public int DebugPoolSize => _pool.Count;
         public int DebugTurnBinds { get; private set; }
-        public bool DebugTurning => _turning;
+        public bool DebugTurning => _turning || _fTurning;
         public float DebugLeafScale => _leaf.gameObject.activeSelf ? _leaf.localScale.x : -1;
 
         private void BuildBook()
         {
             var T = UiTheme.Current;
-            _book = Ui.Box(_zone, 0, 0, 1036, 728);
+            // The book grows 4 px each side (ALBUM-NEXT-UI 1.2): the pages stay where they were, the rim is 10 px.
+            _book = Ui.Box(_zone, -4, -4, 1044, 736);
             Ui.Image(_book, AlbumLook.Cover);
-            Stitch(_book, 1036, 728, T.Brass.WithAlpha(0.35f), 3);
-            _pageL = Page(6, true);
-            var spine = Ui.Box(_book, 508, 0, 20, 728);
+            Stitch(_book, 1044, 736, T.Brass.WithAlpha(0.35f), 3);
+            _pageL = Page(10, true);
+            var spine = Ui.Box(_book, 512, 0, 20, 736);
             Ui.Image(spine, AlbumLook.Spine).raycastTarget = false;
-            Ui.Image(Ui.Box(spine, 1, 0, 1, 728), T.Text.WithAlpha(0.06f)).raycastTarget = false;
-            Ui.Image(Ui.Box(spine, 18, 0, 1, 728), T.Text.WithAlpha(0.06f)).raycastTarget = false;
-            _pageR = Page(528, false);
-            _pageNumL = Line(_book, 14, 709, 200, 18, "", TextRole.Caption, T.TextQuiet);
-            _pageNumR = Line(_book, 816, 709, 200, 18, "", TextRole.Caption, T.TextQuiet, TextAnchor.MiddleRight);
-            _leaf = Ui.Box(_book, 528, 6, 502, 702);
+            Ui.Image(Ui.Box(spine, 1, 0, 1, 736), T.Text.WithAlpha(0.06f)).raycastTarget = false;
+            Ui.Image(Ui.Box(spine, 18, 0, 1, 736), T.Text.WithAlpha(0.06f)).raycastTarget = false;
+            _pageR = Page(532, false);
+            _pageNumL = Line(_book, 18, 714, 200, 18, "", TextRole.Caption, T.TextQuiet);
+            _pageNumR = Line(_book, 826, 714, 200, 18, "", TextRole.Caption, T.TextQuiet, TextAnchor.MiddleRight);
+            _leaf = Ui.Box(_book, 532, 10, 502, 702);
             Ui.Image(_leaf, T.PanelDeep);
             _leafScrim = Ui.Image(Ui.Stretched("Shade", _leaf, Vector2.zero, Vector2.one), T.Scrim.WithAlpha(0));
             _leafScrim.raycastTarget = false;
@@ -133,6 +136,7 @@ namespace YgoCampaign.Game
 
             _gridRoot = Ui.Box(_zone, 0, 0, 1036, 728);
             _gridRoot.gameObject.AddComponent<WheelTurns>().Turn = d => TurnBy(d);
+            BuildFrontHolders();
             _gridRoot.gameObject.SetActive(false);
 
             _scrub = Ui.Box(_zone, 0, 734, 1036, 28);
@@ -178,7 +182,7 @@ namespace YgoCampaign.Game
         private RectTransform Page(float x, bool left)
         {
             var T = UiTheme.Current;
-            var page = Ui.Box(_book, x, 6, 502, 702);
+            var page = Ui.Box(_book, x, 10, 502, 702);
             Ui.Image(page, T.PanelDeep);
             // The gutter: shade on the spine side.
             for (int i = 0; i < 4; i++)
@@ -272,11 +276,16 @@ namespace YgoCampaign.Game
 
         private void BindPocket(PocketView v, int index)
         {
+            var list = CurrentView.Pockets;
+            BindPocketTo(v, index, index >= 0 && index < list.Count ? list[index] : null);
+        }
+
+        /// <summary>Draws pocket <paramref name="p"/> (null: a bare sleeve) in a pocket object, which reports <paramref name="index"/> when clicked.</summary>
+        private void BindPocketTo(PocketView v, int index, Pocket? p)
+        {
             DebugTurnBinds++;
             var T = UiTheme.Current;
             v.Index = index;
-            var list = CurrentView.Pockets;
-            var p = index >= 0 && index < list.Count ? list[index] : null;
             if (v.Slab) { Clear(v.Back); Clear(v.Front); v.Slab = false; }
             v.Card.gameObject.SetActive(false);
             v.Ghost.gameObject.SetActive(false);
@@ -425,6 +434,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var chips = new List<(string, Color, Color)>();
             if (p.Rank > 0) chips.Add(($"#{p.Rank}", p.Rank <= 3 ? T.Gold : T.TabOn, p.Rank <= 3 ? T.OnAccent : T.Text));
+            if (p.Pick) chips.Add(("ODILE'S PICK", AlbumLook.OdileInk, T.Text));
             var e = p.Entry;
             if (e == null) return chips;
             if (p.Rank == 0 && e.IsNew) chips.Add(("NEW", AlbumLook.NewTag, T.Text));
@@ -446,6 +456,7 @@ namespace YgoCampaign.Game
                 return $"×{n}" + (p.RaritiesAll > 1 ? $" · {p.RaritiesHave}/{p.RaritiesAll} rarities" : "");
             }
             if (e == null) return "";
+            if (_tab == Tab.Front) return e.Copies <= 1 ? "" : e.Versions > 1 ? $"×{e.Copies} · {e.Versions} versions" : $"×{e.Copies}";
             string Condition() => copy.IsSlab ? $"Grade {copy.Slab} slab" : Grades.Word(copy.Shown);
             if (_query.EveryCopy)
                 return _query.Sort == AlbumSort.Value ? $"<color={T.GoldHex}>{e.Value:N0} DP</color>" : $"<color={Grades.Color(copy.Shown)}>{Condition()}</color>";
@@ -626,7 +637,7 @@ namespace YgoCampaign.Game
         private int Spreads => Math.Max(1, (Count + PerSpread - 1) / PerSpread);
         private int GridPages => Math.Max(1, (Count + PerGrid - 1) / PerGrid);
         private int PageOf(int index) => _grid ? index / PerGrid : index / PerSpread;
-        private int Pages => _grid ? GridPages : Spreads;
+        private int Pages => _tab == Tab.Front ? FrontSpreads : _grid ? GridPages : Spreads;
 
         private void HideBook()
         {
@@ -643,6 +654,8 @@ namespace YgoCampaign.Game
         private void ShowBook()
         {
             FinishTurn();
+            if (_tab == Tab.Front) { ShowFrontBook(); return; }
+            HideFrontPages();
             var view = CurrentView;
             view.Cursor = Mathf.Clamp(view.Cursor, 0, Math.Max(0, view.Pockets.Count - 1));
             _book.gameObject.SetActive(!_grid);
@@ -676,6 +689,7 @@ namespace YgoCampaign.Game
 
         private void PageWords()
         {
+            if (_tab == Tab.Front) { FrontPageWords(); return; }
             int n = Count;
             int pagesAll = Math.Max(1, (n + PerPage - 1) / PerPage);
             if (n == 0) _pageText.text = "Page 1 of 1";
@@ -696,6 +710,7 @@ namespace YgoCampaign.Game
         /// <summary>The gold frame round the cursor's pocket (hidden while the mouse drives, as everywhere).</summary>
         private void PlaceCursor()
         {
+            if (_tab == Tab.Front) { PlaceFrontCursor(); return; }
             int at = CurrentView.Cursor;
             RectTransform? target = null;
             if (_grid && _tiles != null) target = _tiles.FirstOrDefault(t => t.Index == at && t.Root.gameObject.activeSelf)?.Root;
@@ -746,6 +761,7 @@ namespace YgoCampaign.Game
         /// <summary>Q/E, LB/RB, PageUp/Down, the wheel, the arrows: a spread (or grid page) on, the cursor at its place on it.</summary>
         private void TurnBy(int delta)
         {
+            if (_tab == Tab.Front) { FrontTurnBy(delta); return; }
             var view = CurrentView;
             if (view.Pockets.Count == 0) return;
             int per = _grid ? PerGrid : PerSpread;
@@ -772,7 +788,7 @@ namespace YgoCampaign.Game
             _cursorFrame.gameObject.SetActive(false);
             // Forward: the right page lifts (pivot at the spine, its left edge); backward: the left page.
             _leafTiles = dir > 0 ? _right : _left;
-            Leaf(dir > 0 ? 528 : 6, dir > 0 ? 0 : 1);
+            Leaf(dir > 0 ? 532 : 10, dir > 0 ? 0 : 1);
             foreach (var t in _leafTiles) { var at = t.Root.anchoredPosition; t.Root.SetParent(_leaf, false); t.Root.anchoredPosition = at; }
             _leafScrim.transform.SetAsLastSibling();
             // Under it, the next spread's page on that side is already in place.
@@ -792,12 +808,13 @@ namespace YgoCampaign.Game
         private void Leaf(float x, float pivotX)
         {
             _leaf.pivot = new Vector2(pivotX, 1);
-            _leaf.anchoredPosition = new Vector2(x + 502 * pivotX, -6);
+            _leaf.anchoredPosition = new Vector2(x + 502 * pivotX, -10);
             _leaf.localScale = Vector3.one;
         }
 
         private void AdvanceTurn()
         {
+            if (_fTurning) { AdvanceFrontTurn(); return; }
             if (!_turning) return;
             float t = (Time.unscaledTime - _turnStart) / 0.2f;
             if (t >= 1) { FinishTurn(); return; }
@@ -820,13 +837,14 @@ namespace YgoCampaign.Game
         private void Half()
         {
             _turnHalf = true;
-            Leaf(_turnDir > 0 ? 6 : 528, _turnDir > 0 ? 1 : 0);
+            Leaf(_turnDir > 0 ? 10 : 532, _turnDir > 0 ? 1 : 0);
             for (int i = 0; i < PerPage; i++) BindPocket(_leafTiles[i], _turnTo * PerSpread + (_turnDir > 0 ? 0 : PerPage) + i);
         }
 
         /// <summary>Ends a turn now (its end state drawn this frame): any input during a turn calls this first.</summary>
         private void FinishTurn()
         {
+            if (_fTurning) { FinishFrontTurn(); return; }
             if (!_turning) return;
             if (!_turnHalf) Half();
             _turning = false;
@@ -855,6 +873,7 @@ namespace YgoCampaign.Game
             {
                 _bubble.gameObject.SetActive(false);
                 FinishTurn();
+                if (_tab == Tab.Front) { if (page != _fSpread) FrontJump(page); return; }
                 int per = _grid ? PerGrid : PerSpread;
                 if (page != _shown) MoveCursor(page * per, animate: false);
                 return;
@@ -870,6 +889,7 @@ namespace YgoCampaign.Game
 
         private string BubbleWords(int page)
         {
+            if (_tab == Tab.Front) return FrontBubble(page);
             int per = _grid ? PerGrid : PerSpread;
             var pockets = CurrentView.Pockets.Skip(page * per).Take(per).ToList();
             string where = _grid ? $"Page {page + 1}" : $"Pages {page * 2 + 1}-{page * 2 + 2}";
@@ -912,7 +932,7 @@ namespace YgoCampaign.Game
 
         private void Prefetch()
         {
-            if (_turning || _grid || _shown < 0 || _book == null || !_book.gameObject.activeInHierarchy) return;
+            if (_turning || _grid || _shown < 0 || _tab == Tab.Front || _book == null || !_book.gameObject.activeInHierarchy) return;
             int next = _shown + 1;
             if (_prefetchPage != next) { _prefetchPage = next; _prefetchAt = next * PerSpread; }
             var list = CurrentView.Pockets;
@@ -985,6 +1005,7 @@ namespace YgoCampaign.Game
         private void ClickPocket(int index)
         {
             FinishTurn();
+            if (_tab == Tab.Front) { ClickFrontStop(index); return; }
             if (index < 0 || index >= Count) return;
             if (index == CurrentView.Cursor && _focus == Focus.Pages && Time.frameCount - _clickFrame > 1) { FocusPanel(true); return; }
             _clickFrame = Time.frameCount;

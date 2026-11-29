@@ -703,19 +703,22 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Your copies you could give for <paramref name="take"/>: worth at least its token cost, not at the Grading Desk,
-        /// and spare (your saved decks still have enough without it: <paramref name="neededByDecks"/>, the copies they need).
+        /// spare (your saved decks still have enough without it: <paramref name="neededByDecks"/>, the copies they need), and
+        /// not on the Album's front page or a stand (<see cref="AlbumFront.IsShown"/>).
         /// </summary>
         public List<CardCopy> TradeGives(Profile profile, uint take, Func<uint, int> neededByDecks)
         {
             int cost = Cost(take);
-            return profile.Collection.All.Where(c => c.Code != take && !c.AtDesk && Cost(c.Code) >= cost && profile.Collection.Count(c.Code) - 1 >= neededByDecks(c.Code))
+            var shown = AlbumFront.ShownIds(profile);
+            return profile.Collection.All.Where(c => c.Code != take && !c.AtDesk && !shown.Contains(c.Id) && Cost(c.Code) >= cost && profile.Collection.Count(c.Code) - 1 >= neededByDecks(c.Code))
                 .OrderBy(c => Cost(c.Code)).ThenBy(c => profile.Collection.Value(c)).ThenBy(c => c.Code).ThenBy(c => c.Id).ToList();
         }
 
         /// <summary>
         /// The bond 3 trade: <paramref name="give"/> goes, one copy of <paramref name="take"/> comes (Raw Near Mint at its
         /// commonest printing, paid 0). Null with the reason in <paramref name="refused"/> when it can't: no trade on
-        /// offer, a card they don't offer, a copy worth fewer tokens, one at the desk, or one a saved deck needs.
+        /// offer, a card they don't offer, a copy worth fewer tokens, one at the desk, one on the Album's front page or a
+        /// stand, or one a saved deck needs.
         /// </summary>
         public Grant? Trade(Profile profile, string id, uint take, CardCopy give, Func<uint, int> neededByDecks, out string? refused)
         {
@@ -723,6 +726,7 @@ namespace Ygo.Engine.Campaign
                 : !TradeOffers(profile, id).Contains(take) ? $"{Who(id)} doesn't trade {Name(take)}"
                 : !profile.Collection.CopiesOf(give.Code).Contains(give) ? "that copy isn't in your collection"
                 : give.AtDesk ? "that copy is at the Grading Desk"
+                : AlbumFront.IsShown(profile, give.Id) ? AlbumFront.TradeRefusal
                 : Cost(give.Code) < Cost(take) ? $"{Name(give.Code)} is worth fewer Card Tokens than {Name(take)}"
                 : profile.Collection.Count(give.Code) - 1 < neededByDecks(give.Code) ? $"a saved deck needs that {Name(give.Code)}"
                 : null;

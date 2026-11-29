@@ -17,6 +17,8 @@ namespace YgoCampaign.Game
         private static bool _shaderMissing;
 
         private Material? _material;
+        /// <summary>Whether the material is this glass's own (destroyed with it), not one shared by pooled slabs.</summary>
+        private bool _ownsMaterial;
         private RectTransform _card = null!;
         private CardFoil? _foil;
         private Vector2 _caseSize, _cardMin, _cardSize;
@@ -44,8 +46,9 @@ namespace YgoCampaign.Game
         /// placed from its centre), with <paramref name="material"/> already given the case's measures (see
         /// <see cref="SlabView"/>) and scuffs from the copy's <paramref name="seed"/>.
         /// </summary>
-        public void Init(SlabView.Size size, RawImage image, RectTransform card, Vector2 caseSize, Material material, uint seed)
+        public void Init(SlabView.Size size, RawImage image, RectTransform card, Vector2 caseSize, Material material, uint seed, bool ownsMaterial = true)
         {
+            _ownsMaterial = ownsMaterial;
             Size = size;
             _card = card;
             _caseSize = caseSize;
@@ -110,7 +113,7 @@ namespace YgoCampaign.Game
 
         private void OnDestroy()
         {
-            if (_material != null) Destroy(_material);
+            if (_material != null && _ownsMaterial) Destroy(_material);
         }
     }
 }

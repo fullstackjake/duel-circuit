@@ -561,6 +561,12 @@ namespace YgoCampaign.Game
                 Ui.Text(Ui.Box(_detail, 30, 52 + 11 * 30, 920, 28), $"and {more} more cop{(more == 1 ? "y" : "ies")} · {moreDp:N0} DP", TextRole.Small, UiTheme.Current.TextMuted, TextAnchor.MiddleLeft);
             }
             int total = picks.Sum(Collection.SellPrice);
+            // One copy on the Album's front page or shelf: the sale says so once (it still goes ahead; ALBUM-NEXT-DESIGN 1.5).
+            if (picks.Count == 1 && AlbumFront.ShownWarning(Profile, picks[0].Id) is string shownLine)
+            {
+                var warn = Ui.Text(Ui.Box(_detail, 30, 476, 920, 30), shownLine, TextRole.Small, UiTheme.Current.Warn, TextAnchor.MiddleLeft);
+                warn.name = "ShownWarning";
+            }
             // Sell spares, beside the ticked sale (its own confirm lists what sells).
             SparesConfirm.Button(_detail, 500, 720, _now.spares, Collection, OpenSpares);
             Ui.Text(Ui.Box(_detail, 30, 520, 920, 40), $"You get {total:N0} DP", TextRole.Heading, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);

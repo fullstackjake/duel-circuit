@@ -374,10 +374,16 @@ namespace Ygo.Engine.Campaign
             return copy;
         }
 
-        /// <summary>Copies you could stake at Orvel's Table, most valuable first: spares (no saved deck needs them), not at the Grading Desk, worth at least <paramref name="minValue"/>.</summary>
-        public static List<CardCopy> Stakeable(Profile profile, Func<uint, int> neededByDecks, int minValue) =>
-            profile.Collection.All.Where(c => !c.AtDesk && profile.Collection.Value(c) >= minValue && profile.Collection.Count(c.Code) - 1 >= neededByDecks(c.Code))
+        /// <summary>
+        /// Copies you could stake at Orvel's Table, most valuable first: spares (no saved deck needs them), not at the Grading
+        /// Desk, not on the Album's front page or a stand (<see cref="AlbumFront.IsShown"/>), worth at least <paramref name="minValue"/>.
+        /// </summary>
+        public static List<CardCopy> Stakeable(Profile profile, Func<uint, int> neededByDecks, int minValue)
+        {
+            var shown = AlbumFront.ShownIds(profile);
+            return profile.Collection.All.Where(c => !c.AtDesk && !shown.Contains(c.Id) && profile.Collection.Value(c) >= minValue && profile.Collection.Count(c.Code) - 1 >= neededByDecks(c.Code))
                 .OrderByDescending(c => profile.Collection.Value(c)).ThenBy(c => c.Id).ToList();
+        }
 
         /// <summary>Why a duel can't start with these stakes (null: it can). The caller checks the deck's legality (the Alley's rules).</summary>
         public static string? Blocked(Profile profile, AlleyTier tier, Stake? theirs, CardCopy? yours, Func<uint, int> neededByDecks, AlleyContext ctx)
@@ -388,6 +394,7 @@ namespace Ygo.Engine.Campaign
                 if (yours == null) return Stakeable(profile, neededByDecks, AlleyEconomy.OrvelMinCard).Count == 0
                     ? "Orvel looks through your binder. \"Nothing I'd take.\"" : "Pick a spare card to stake.";
                 if (yours.AtDesk) return "It's at the Grading Desk.";
+                if (AlbumFront.OrvelRefusal(profile, yours.Id) is string shown) return shown;
                 if (profile.Collection.Value(yours) < AlleyEconomy.OrvelMinCard) return $"Orvel takes cards worth {AlleyEconomy.OrvelMinCard:N0} DP or more.";
                 if (profile.Collection.Count(yours.Code) - 1 < neededByDecks(yours.Code)) return "A saved deck needs it. Spares only.";
                 if (theirs == null) return "\"Nothing in my binder matches that.\"";

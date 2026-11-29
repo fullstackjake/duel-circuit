@@ -529,7 +529,8 @@ L1/R1, **LT**/**RT** are L2/R2, **View** is Share or Create, and **Start** is Op
 ### The Album
 
 Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Letter keys work while no text box has the
-keyboard.
+keyboard. On the Front tab, **Q** / **E** turn the spreads, the arrows move between slots and stands, and **Enter**
+opens the panel. Placing is free.
 
 | Key | What it does |
 |---|---|
@@ -537,7 +538,7 @@ keyboard.
 | **Q** / **E**, **Page Up** / **Page Down** | Turn the pages |
 | **Home** / **End** | First / last pocket |
 | **Enter** | Look closer: move into the detail panel. In the panel, press the focused button. |
-| **Tab** / **Shift+Tab** | Next / previous tab (Cards, Sets, Appraisal) |
+| **Tab** / **Shift+Tab** | Next / previous tab (Front, Cards, Sets, Appraisal) |
 | **/** or **Ctrl+F** (**Cmd+F** on a Mac) | Search |
 | **S** / **Shift+S** | Next / previous sort (Cards) |
 | **R** | Reverse the sort order (Cards) |
@@ -549,7 +550,13 @@ keyboard.
 | **W** | Add or remove the selected card on your wishlist |
 | **P** | Find in packs for the selected card |
 | **L** | Related cards for the selected card |
-| **Esc** | Close the top thing, one at a time: Find in packs, a menu, the filters, a text box, the Related view, the panel, an open set, then the Album |
+| **A** | Put the selected copy on your front page: pick a pocket, press Enter (Cards, Front, the panel) |
+| **D** | Put the selected slab on a stand: pick a stand, press Enter. A Raw card is refused. |
+| **H** | Make the selected front-page copy your hero (Front tab) |
+| **M** | Move the selected front-page or stand copy (Front tab). Drop it on a full spot to swap. |
+| **N** | Choose a plate for the selected stand's copy (Front tab). Up/Down, Enter, Esc. |
+| **Delete** / **Backspace** | Take the selected copy off its slot or stand (Front tab). Odile's picks can't be taken off. |
+| **Esc** | Close the top thing, one at a time: a placement, the plate menu, Find in packs, a menu, the filters, a text box, the Related view, the panel, an open set, then the Album |
 
 On a controller:
 
@@ -558,11 +565,15 @@ On a controller:
 | D-pad | Move between pockets |
 | **A** | Look closer, or press the focused button |
 | **B** | Back, as **Esc** |
-| **LB** / **RB** | Turn the pages (on the Sets shelf, the shelf's pages) |
-| **LT** / **RT** | Previous / next tab |
+| **LB** / **RB** | Turn the pages (on the Sets shelf, the shelf's pages; on Front, the spreads) |
+| **LT** / **RT** | Previous / next tab (Front, Cards, Sets, Appraisal) |
 | **X** | Every copy (Cards), wishlist (detail panel), missing / owned (open set), sets or themes (shelf) |
 | **Y** | The View panel: sort and filters together |
-| **View** | Pages or grid |
+| **View** | Pages or grid (not on Front) |
+
+On the Front tab the pad has no letter-key buttons. Press **A** on a slot to open its panel, then use the panel's buttons:
+Put on front page, Put on a stand, Make hero, Move, Take off, Choose plate. **Y** and **View** do nothing there. In a
+placement or the plate menu, the D-pad picks, **A** confirms and **B** cancels.
 
 ## Settings
 

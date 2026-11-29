@@ -71,6 +71,10 @@ namespace YgoCampaign.Game
             var p = CursorPocket;
             _panelPocket = p;
             _panelHint.text = !InputMode.Pointer && _focus == Focus.Pages && p != null ? "Enter to look closer" : "";
+            _panelCaption.text = "IN THIS POCKET";
+            _panelCtx = PanelCtx.Owned;
+            if (_placing != null) { _panelHint.text = ""; PlacingPanel(); MarkPanel(scroll: false); return; }
+            if (_tab == Tab.Front && _related == null) { FrontPanel(); MarkPanel(scroll: false); return; }
             float top = 0;
             if (_tab == Tab.Sets && _openSet != null) { SetHeader(_openSet); top = 96; }
             if (_tab == Tab.Appraisal && !_appraisalDetail) { StatsPanel(); return; }
@@ -139,7 +143,10 @@ namespace YgoCampaign.Game
             Line(_panel, 300, top + 248, 460, 26, $"Worth <color={T.GoldHex}>{worth:N0} DP</color>"
                 + (shown.Paid > 0 ? $"<size={UiTheme.Size(TextRole.Small)}><color={T.Tag(T.TextMuted)}> · sells for {sells:N0} DP</color></size>"
                     : $"<size={UiTheme.Size(TextRole.Small)}><color={T.TextDimHex}> · a gift: can't be sold</color></size>"), TextRole.Body, T.Text);
+            // The Where line: the desk, then a plate, then the decks it's picked in (ALBUM-NEXT-UI 8.2).
+            var plate = AlbumFront.OnShelf(Profile, shown.Id) ? AlbumFront.PlateText(Profile, shown, info?.Name ?? NameOf(code)) : "";
             var where = shown.AtDesk ? $"<color={T.WarnHex}>At the Grading Desk: {(GradingDesk.IsReady(Profile, shown) ? "ready to collect" : $"back in {Ago(GradingDesk.DuelsLeft(Profile, shown), "duel")}")}</color>"
+                : plate.Length > 0 ? $"<color={T.GoldSoftHex}>Plate: {plate}</color>"
                 : _pickedIn.TryGetValue(shown.Id, out var decks) && decks.Count > 0 ? $"<color={T.InfoHex}>Picked in {decks[0]}{(decks.Count > 1 ? $" +{decks.Count - 1}" : "")}</color>" : "";
             Line(_panel, 300, top + 276, 460, 22, where, TextRole.Small, T.Text);
             Ui.Image(Ui.Box(_panel, 300, top + 306, 460, 1), T.Divider).raycastTarget = false;
@@ -152,9 +159,12 @@ namespace YgoCampaign.Game
                 Line(_panel, 300, top + 342, 460, 22, "In this set: " + string.Join(" · ", parts) + (p.Slot.Rarities.Count > 3 ? $" +{p.Slot.Rarities.Count - 3}" : ""), TextRole.Small, T.TextSoft);
             }
             else Line(_panel, 300, top + 342, 460, 22, FirstPrinted(code), TextRole.Small, T.TextFaint);
-            ThemeChips(code, top + 368);
+            // While placing, the panel only shows the copy and Cancel: its theme chips, Find in packs, the wishlist and
+            // Related would leave place mode half-open (UI doc 15.1's Esc order).
+            if (_panelCtx != PanelCtx.Place) ThemeChips(code, top + 368);
 
-            float listTop = top + 444, listHeight = top > 0 ? 122 : 218;
+            // The versions list ends at 614, over the display row (ALBUM-NEXT-UI 8.1): 170 tall, 74 under a 96 header.
+            float listTop = top + 444, listHeight = 614 - listTop;
             Line(_panel, 20, top + 420, 600, 22, $"VERSIONS  <color={T.TextDimHex}>{versions.Count}</color>", TextRole.Caption, T.Caption);
             var view = Ui.Box(_panel, 20, listTop, 740, listHeight);
             Ui.Image(view, new Color(0, 0, 0, 0.001f));
@@ -223,7 +233,61 @@ namespace YgoCampaign.Game
                 }
             }
             content.sizeDelta = new Vector2(740, y);
-            Actions(code, top);
+            DisplayRow(shown);
+            if (_panelCtx != PanelCtx.Place) Actions(code, top);
+        }
+
+        // ---- The display row (ALBUM-NEXT-UI 8.1): putting a copy on show -------------------------------------------------
+
+        private enum PanelCtx { Owned, Slot, Stand, Well, Place }
+        private PanelCtx _panelCtx = PanelCtx.Owned;
+
+        /// <summary>A display-row button (a panel row for the d-pad).</summary>
+        private void RowButton(RectTransform row, float x, float w, string label, string name, Action act)
+        {
+            var b = Ui.BoxButton(row, x, 0, w, 40, label, act, TextRole.Label);
+            b.name = name;
+            Ui.OneLine(b.GetComponentInChildren<Text>(), UiTheme.Floor);
+            _panelRows.Add(((RectTransform)b.transform, act, null));
+        }
+
+        /// <summary>The row above the actions: Put on front page / a stand, the front page's and the shelf's own buttons, Cancel.</summary>
+        private void DisplayRow(CardCopy shown)
+        {
+            var T = UiTheme.Current;
+            var row = Ui.Box(_panel, 20, 624, 740, 40);
+            row.name = "DisplayRow";
+            float right = 338;
+            switch (_panelCtx)
+            {
+                case PanelCtx.Place:
+                    RowButton(row, 0, 120, "Cancel", "Cancel", () => CancelPlace(restore: true));
+                    return;
+                case PanelCtx.Slot: right = SlotButtons(row); break;
+                case PanelCtx.Stand: right = StandButtons(row); break;
+                case PanelCtx.Well:
+                    RowButton(row, 0, 150, "Put on a stand", "PutStand", () => BeginPlace(shown, stand: true));
+                    RowButton(row, 158, 170, "Put on front page", "PutFront", () => BeginPlace(shown, stand: false));
+                    break;
+                default:
+                    RowButton(row, 0, 170, "Put on front page", "PutFront", () => BeginPlace(shown, stand: false));
+                    if (shown.IsSlab) RowButton(row, 178, 150, "Put on a stand", "PutStand", () => BeginPlace(shown, stand: true));
+                    break;
+            }
+            var state = ShownState(shown.Id);
+            if (state != null) Line(row, right, 0, 740 - right, 40, state, TextRole.Small, T.Info, TextAnchor.MiddleRight).name = "ShownState";
+            else if (_panelCtx == PanelCtx.Owned)
+                Line(row, right, 0, 740 - right, 40, shown.IsSlab ? "A front page · D stand" : "A front page", TextRole.Caption, T.TextDim, TextAnchor.MiddleRight);
+        }
+
+        /// <summary>"On your front page", "On the shelf", "On the shelf, with a plate", both; null when not on show.</summary>
+        private string? ShownState(int copyId)
+        {
+            bool front = AlbumFront.OnFront(Profile, copyId), shelf = AlbumFront.OnShelf(Profile, copyId);
+            if (front && shelf) return "On your front page and the shelf";
+            if (front) return "On your front page";
+            if (shelf) return Profile.Plates.ContainsKey(copyId) ? "On the shelf, with a plate" : "On the shelf";
+            return null;
         }
 
         /// <summary>A card's versions: slabs first, then raw best first, the desk-only ones last (KEEP-COPIES 1.4.1), current text first.</summary>
@@ -321,6 +385,7 @@ namespace YgoCampaign.Game
         /// <summary>The pockets on screen again (a star changed): no turn, no new faces.</summary>
         private void RedrawShownPockets()
         {
+            if (_tab == Tab.Front) { DrawFrontSpread(); return; }
             if (_grid && _tiles != null) foreach (var t in _tiles) BindTile(t, t.Index);
             else foreach (var v in _left.Concat(_right)) BindPocket(v, v.Index);
             PlaceCursor();
@@ -638,7 +703,7 @@ namespace YgoCampaign.Game
         // ---- For checks ---------------------------------------------------------------------------------------------
 
         /// <summary>For checks: the panel's words, no markup.</summary>
-        public string DebugPanelText => string.Join("\n", _panel.GetComponentsInChildren<Text>().Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")));
+        public string DebugPanelText => FlushPanel() + string.Join("\n", _panel.GetComponentsInChildren<Text>().Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")));
         /// <summary>For checks: the version rows' words.</summary>
         public List<string> DebugVersionRows => _versionsContent == null ? new List<string>() : _versionsContent.GetComponentsInChildren<RectTransform>()
             .Where(r => r.name == "Version").Select(r => string.Join(" | ", r.GetComponentsInChildren<Text>().Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")))).ToList();
@@ -656,5 +721,27 @@ namespace YgoCampaign.Game
         public int DebugCursor => CurrentView.Cursor;
         public (string kind, uint code, int copy) DebugCursorPocket => CursorPocket is Pocket p ? (p.Kind.ToString(), p.Code, p.Copy?.Id ?? 0) : ("", 0u, 0);
         public void DebugAppraisalDetail(bool on) { _appraisalDetail = on; DrawPanel(); }
+        /// <summary>For checks: the display row's buttons (names) and its right part's words.</summary>
+        public (List<string> buttons, string state) DebugDisplayRow
+        {
+            get
+            {
+                FlushPanel();
+                // The last one: a panel drawn again this frame still holds the old row until the frame ends (Destroy).
+                var row = _panel.GetComponentsInChildren<RectTransform>().LastOrDefault(r => r.name == "DisplayRow");
+                if (row == null) return (new List<string>(), "");
+                var buttons = row.GetComponentsInChildren<Button>().Select(b => b.name).ToList();
+                var words = string.Join(" ", row.GetComponentsInChildren<Text>().Where(t => t.GetComponentInParent<Button>() == null).Select(t => t.text));
+                return (buttons, System.Text.RegularExpressions.Regex.Replace(words, "<.*?>", ""));
+            }
+        }
+        /// <summary>For checks: the panel's buttons by name (Find in packs is "FindInPacks", the wishlist "Wishlist"...).</summary>
+        public List<string> DebugPanelButtons { get { FlushPanel(); return _panel.GetComponentsInChildren<Button>().Where(b => b.gameObject.activeInHierarchy).Select(b => b.name).ToList(); } }
+        /// <summary>For checks: the panel's button of that name as drawn now (no redraw), or null.</summary>
+        public Button? DebugPanelButton(string name) => _panel.GetComponentsInChildren<Button>(true).LastOrDefault(b => b.name == name);
+        /// <summary>For checks: the panel's caption.</summary>
+        public string DebugPanelCaption => FlushPanel() + _panelCaption.text;
+        /// <summary>For checks: a panel redraw waiting on the 0.08 s throttle is done now (returns "" to prefix a getter).</summary>
+        private string FlushPanel() { if (_panelDirty) DrawPanel(); return ""; }
     }
 }

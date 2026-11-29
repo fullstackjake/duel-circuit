@@ -13,7 +13,9 @@ namespace Ygo.Harness;
 /// Parity with the shop's set count for every shop set (<see cref="CardUnlocks.Progress"/>, <see cref="CardUnlocks.CheckSets"/>),
 /// Every rarity (only copies printed in that set), sealed sets by year and by level, theme checklists and their sealed
 /// pockets, ghosts carry no text, every sort order and filter, Every-copy counts, Themes, Related, the `album` save line,
-/// and Build's time on a 20,000-copy collection. A save file given after the flag is read (never written) and checked for
+/// and Build's time on a 20,000-copy collection; the front page, the Champion's shelf and the slab case (JAK-40,
+/// <see cref="AlbumFront"/>: save lines, pruning and its notes, plates, Odile's picks, stands, the case, and the protections
+/// in Ante, Sell spares and the bond trade). A save file given after the flag is read (never written) and checked for
 /// parity too.
 /// </summary>
 public static class AlbumTest
@@ -698,6 +700,366 @@ public static class AlbumTest
             Check($"a query on the built index stays quick (every copy by value {pocketsMs:F0} ms, under 100 ms)", pocketsMs < 100 && everyCopy.Count == 20000);
         }
 
+        // ---- 12. The front page, the Champion's shelf and the slab case (JAK-40) -----------------------------------------
+        Console.WriteLine("\nThe front page, the shelf and the slab case (JAK-40, AlbumFront):");
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), $"ygo-album-front-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tmp);
+            var path = Path.Combine(tmp, "profile.txt");
+            var today = new DateTime(2026, 11, 29);
+            var orvelCtx = new AlleyContext { Cards = cards, Printings = printings };
+            string Lines(IEnumerable<string> notes) => string.Join(" | ", notes);
+            var potCode = Code("Pot of Greed");
+            var mirrorCode = Code("Mirror Force");
+
+            // 12.1 The three save lines round-trip; nothing set writes none; bad lines are skipped.
+            {
+                var p = Fresh(40);
+                var a = Put(p, darkMagician, Rarity.UltraRare, grade: 9, slab: 9);
+                var b = Put(p, sangan, Rarity.Common, grade: 8, slab: 8, set: "MRD-EN069", printed: "2002-06");
+                var c = Put(p, potCode, Rarity.Rare);
+                p.Save(path);
+                var plain = File.ReadAllBytes(path);
+                Check("a save with nothing placed has no front, shelf or plate line",
+                    !File.ReadAllLines(path).Any(l => l.StartsWith("front ") || l.StartsWith("shelf ") || l.StartsWith("plate ")));
+                var old = Profile.Load(path)!;
+                old.Save(path);
+                Check($"an old save with none loads (no slot set, no plate) and re-saves byte-identical ({plain.Length} bytes)",
+                    old.Front.All(s => s == null) && old.Shelf.All(s => s == null) && old.Plates.Count == 0 && old.Front.Length == AlbumFront.Slots
+                    && old.Shelf.Length == AlbumFront.Stands && File.ReadAllBytes(path).SequenceEqual(plain));
+                AlbumFront.PlaceFront(p, 0, a);
+                AlbumFront.PlaceFront(p, 3, c);
+                AlbumFront.PlaceStand(p, 0, b);
+                AlbumFront.PlaceStand(p, 9, a);
+                AlbumFront.SetPlate(p, b.Id, PlateKind.Grade, today);
+                AlbumFront.SetPlate(p, a.Id, PlateKind.Date, today);
+                p.Save(path);
+                var lines = File.ReadAllLines(path);
+                var expect = new[]
+                {
+                    $"front 0 {a.Id} {darkMagician}", $"front 3 {c.Id} {potCode}", $"shelf 0 {b.Id} {sangan}", $"shelf 9 {a.Id} {darkMagician}",
+                    $"plate {Math.Min(a.Id, b.Id)} {(a.Id < b.Id ? "date" : "grade")} 2026-11-29", $"plate {Math.Max(a.Id, b.Id)} {(a.Id < b.Id ? "grade" : "date")} 2026-11-29",
+                };
+                var written = lines.Where(l => l.StartsWith("front ") || l.StartsWith("shelf ") || l.StartsWith("plate ")).ToArray();
+                var back = Profile.Load(path)!;
+                var first = File.ReadAllBytes(path);
+                back.Save(path);
+                Check($"front/shelf/plate lines round-trip ({string.Join(" | ", written)}), and re-save byte-identical",
+                    written.SequenceEqual(expect) && back.Front[0]?.CopyId == a.Id && back.Front[0]?.Code == darkMagician && back.Front[3]?.CopyId == c.Id
+                    && back.Shelf[0]?.CopyId == b.Id && back.Shelf[9]?.CopyId == a.Id && back.Front.Count(s => s != null) == 2 && back.Shelf.Count(s => s != null) == 2
+                    && back.Plates[b.Id].Kind == PlateKind.Grade && back.Plates[a.Id].Kind == PlateKind.Date && back.Plates[a.Id].Date == "2026-11-29"
+                    && File.ReadAllBytes(path).SequenceEqual(first));
+                File.WriteAllLines(path, File.ReadAllLines(path).Where(l => !l.StartsWith("front ") && !l.StartsWith("shelf ") && !l.StartsWith("plate "))
+                    .Concat(new[] { "front 10 5 5", "front -1 5 5", "front x 5 5", "front 2 5", "shelf 12 1 1", "shelf 1 a 7", "plate 5 bogus 2026-11-29",
+                                    "plate 5 grade 2026-13-45", "plate 5 0 2026-11-29", "plate 5 grade", "plate x name 2026-11-29", "plate 5 Name,Grade 2026-11-29" }));
+                var bad = Profile.Load(path)!;
+                bad.Save(path);
+                Check("bad front/shelf/plate lines are skipped on load (and gone on the next save)",
+                    bad.Front.All(s => s == null) && bad.Shelf.All(s => s == null) && bad.Plates.Count == 0 && File.ReadAllBytes(path).SequenceEqual(plain));
+            }
+
+            // 12.2 Prune: sold, staked and lost (scripted), cracked, at the desk, card missing from the card data.
+            {
+                var p = Fresh(41);
+                p.Dp = 100000;
+                var sold = Put(p, darkMagician, Rarity.UltraRare, grade: 8, paid: 400);                // front 1, sold
+                var soldSlab = Put(p, dmg, Rarity.SecretRare, grade: 9, slab: 9, paid: 900);            // shelf 2 + plate, sold
+                var staked = Put(p, mirrorCode, Rarity.UltraRare, grade: 8, slab: 8, paid: 500);       // shelf 3, staked and lost
+                var cracked = Put(p, sangan, Rarity.Common, grade: 8, slab: 8, set: "MRD-EN069", printed: "2002-06"); // front 2 + shelf 0 + plate, cracked
+                var desk = Put(p, potCode, Rarity.Rare, grade: 9, slab: 9, paid: 300);                // front 4 + shelf 1, sent to the desk
+                var ghost = Put(p, 1, Rarity.Common, grade: 8, slab: 7);                              // a card the data doesn't have: front 5 + shelf 4 + plate
+                var keep = Put(p, dma, Rarity.Common, grade: 8);                                      // front 6, untouched
+                Check("placing them all: front 1, 2, 4, 5, 6; stands 0-4",
+                    new[] { (1, sold), (2, cracked), (4, desk), (5, ghost), (6, keep) }.All(x => AlbumFront.PlaceFront(p, x.Item1, x.Item2) == null)
+                    && new[] { (0, cracked), (1, desk), (2, soldSlab), (3, staked), (4, ghost) }.All(x => AlbumFront.PlaceStand(p, x.Item1, x.Item2) == null));
+                AlbumFront.SetPlate(p, soldSlab.Id, PlateKind.Name, today);
+                AlbumFront.SetPlate(p, cracked.Id, PlateKind.Printing, today);
+                AlbumFront.SetPlate(p, ghost.Id, PlateKind.Grade, today);
+                Check("the first prune clears only the card the data doesn't have (front 5, stand 4), with no note",
+                    AlbumFront.Prune(p, cards, out var ghostCleared).Count == 0 && ghostCleared && p.Front[5] == null && p.Shelf[4] == null
+                    && p.Front.Count(x => x != null) == 4 && p.Shelf.Count(x => x != null) == 4 && p.Plates.ContainsKey(ghost.Id));
+                Check("then nothing to prune: no notes, nothing changed", AlbumFront.Prune(p, cards, out var noChange).Count == 0 && !noChange);
+                int sale1 = SellDesk.Sell(p, sold, None), sale2 = SellDesk.Sell(p, soldSlab, None);
+                // Staked and lost, as Ante.Hold and the loss settle it: the copy leaves the collection for Moth's rail.
+                p.Collection.Remove(staked);
+                p.Rail.Add(new RailEntry { Copy = staked, Price = 999, ExpiresAt = p.DuelsPlayed + 5 });
+                GradingDesk.Crack(p, cracked);
+                int deskGrade = GradingDesk.Submit(p, desk, express: false, None);
+                var notes = AlbumFront.Prune(p, cards, out var changed);
+                var want = new[]
+                {
+                    $"{Name(darkMagician)} left your front page.",
+                    $"{Name(sangan)} left the shelf.",
+                    $"{Name(dmg)} left the shelf.", $"The plate for {Name(dmg)} went with it.",
+                    $"{Name(mirrorCode)} left the shelf.",
+                };
+                Check($"prune notes: {Lines(notes)}", notes.SequenceEqual(want) && changed && sale1 > 0 && sale2 > 0 && deskGrade == 0 && desk.AtDesk && !cracked.IsSlab);
+                Check("sold: front 1 cleared; staked and lost: stand 3 cleared; cracked: stand 0 cleared, front 2 kept (the showcase takes Raw)",
+                    p.Front[1] == null && p.Shelf[3] == null && p.Shelf[0] == null && p.Front[2]?.CopyId == cracked.Id && p.Shelf[2] == null);
+                Check("at the desk: front 4 and stand 1 stay, drawn at the desk",
+                    p.Front[4]?.CopyId == desk.Id && p.Shelf[1]?.CopyId == desk.Id
+                    && AlbumFront.Showcase(p, Index(p))[4] is var s4 && s4.Copy == desk && s4.AtDesk && !s4.Pick
+                    && AlbumFront.StandsView(p, Index(p))[1] is var st1 && st1.Copy == desk && st1.AtDesk && !st1.Pick);
+                Check("card missing from the card data: front 5 and stand 4 cleared with no note; its plate stays while the copy does",
+                    p.Front[5] == null && p.Shelf[4] == null && p.Plates.ContainsKey(ghost.Id) && notes.All(n => !n.Contains(" 1 ")));
+                Check("the plate survives the crack; the sold slab's plate went with it",
+                    p.Plates.ContainsKey(cracked.Id) && !p.Plates.ContainsKey(soldSlab.Id) && p.Front[6]?.CopyId == keep.Id);
+                Check("a second prune finds nothing", AlbumFront.Prune(p, cards, out var again).Count == 0 && !again);
+                // The cracked copy comes back a slab (express): back on a stand, its plate shows again.
+                int regraded = GradingDesk.Submit(p, cracked, express: true, None);
+                var placedBack = AlbumFront.PlaceStand(p, 0, cracked);
+                Check($"the cracked copy regraded ({regraded}) goes back on a stand with its plate (\"{AlbumFront.PlateText(p, cracked, Name(sangan))}\"; plate line \"{AlbumFront.PlateLine(p, cracked)}\")",
+                    regraded > 0 && placedBack == null && AlbumFront.PlateText(p, cracked, Name(sangan)) == $"{Name(sangan)} · MRD-EN069 · 2002"
+                    && AlbumFront.PlateLine(p, cracked) == "MRD-EN069 · 2002");
+                // The ghost copy goes (sold away by hand): its plate dies silently (the card data can't name it).
+                p.Collection.Remove(ghost);
+                var ghostNotes = AlbumFront.Prune(p, cards, out var ghostChanged);
+                Check($"a gone copy whose card the data doesn't have: its plate is dropped with no note ({ghostNotes.Count} notes)",
+                    ghostNotes.Count == 0 && ghostChanged && !p.Plates.ContainsKey(ghost.Id));
+                // A vanished front-page copy with a plate (not on a stand): named by the code saved with its slot.
+                var lone = Put(p, dmg, Rarity.UltraRare, grade: 8, paid: 300);
+                AlbumFront.PlaceFront(p, 7, lone);
+                AlbumFront.SetPlate(p, lone.Id, PlateKind.Name, today);
+                SellDesk.Sell(p, lone, None);
+                var loneNotes = AlbumFront.Prune(p, cards);
+                Check($"a sold front-page copy with a plate: {Lines(loneNotes)}",
+                    loneNotes.SequenceEqual(new[] { $"{Name(dmg)} left your front page.", $"The plate for {Name(dmg)} went with it." }));
+            }
+
+            // 12.3 Plates: the fixed texts.
+            {
+                var p = Fresh(42);
+                var slab = Put(p, sangan, Rarity.Common, grade: 9, slab: 9, set: "MRD-EN069", printed: "2002-06");
+                var bare = Put(p, darkMagician, Rarity.UltraRare, grade: 9, slab: 10);
+                string Text(PlateKind? k, CardCopy c) { AlbumFront.SetPlate(p, c.Id, k, new DateTime(2026, 9, 3)); return $"{AlbumFront.PlateText(p, c, Name(c.Code))} / {AlbumFront.PlateLine(p, c)}"; }
+                var plateTexts = new[] { Text(PlateKind.Name, slab), Text(PlateKind.Grade, slab), Text(PlateKind.Printing, slab), Text(PlateKind.Date, slab), Text(null, slab) };
+                Check($"plate texts: {string.Join(" | ", plateTexts)}",
+                    plateTexts.SequenceEqual(new[] { "Sangan / ", "Sangan · Grade 9 · Mint / Grade 9 · Mint", "Sangan · MRD-EN069 · 2002 / MRD-EN069 · 2002",
+                                                "Sangan · Placed September 2026 / Placed Sep 2026", " / " }) && !p.Plates.ContainsKey(slab.Id));
+                Check($"menu rows: Printing only with a printing ({string.Join(", ", AlbumFront.PlateKinds(bare))}); \"{AlbumFront.PlateMenuText(PlateKind.Grade, bare, Name(darkMagician), today)}\", \"{AlbumFront.PlateMenuText(null, bare, "", today)}\"",
+                    !AlbumFront.PlateKinds(bare).Contains(PlateKind.Printing) && AlbumFront.PlateKinds(slab).Contains(PlateKind.Printing)
+                    && AlbumFront.PlateMenuText(PlateKind.Grade, bare, Name(darkMagician), today) == $"{Name(darkMagician)} · Grade 10 · Gem Mint"
+                    && AlbumFront.PlateMenuText(null, bare, "", today) == "No plate"
+                    && AlbumFront.PlateMenuText(PlateKind.Date, bare, "X", today) == "X · Placed November 2026");
+                AlbumFront.SetPlate(p, 999999, PlateKind.Name, today);
+                Check("a plate for a copy you don't own isn't set", !p.Plates.ContainsKey(999999));
+            }
+
+            // 12.4 Odile's picks: distinct cards, never a placed copy or card, in Top order.
+            {
+                var p = Fresh(43);
+                var rng = new Random(43);
+                var pool = catalog.Sets.SelectMany(s => s.Pool.SelectMany(pr => pr.Value.Select(c => (c, pr.Key)))).Distinct().Take(400).ToList();
+                foreach (var (code, rarity) in pool.Take(40)) Put(p, code, rarity, grade: 5 + rng.Next(5), slab: rng.Next(4) == 0 ? 8 : 0);
+                var index0 = Index(p);
+                var top = index0.Top(int.MaxValue).Select(e => e.Face).ToList();
+                // Three more copies of the two most valuable cards, so distinctness matters.
+                foreach (var c in top.Take(2).ToList()) for (int i = 0; i < 3; i++) Put(p, c.Code, c.Rarity, grade: c.Grade, slab: c.Slab);
+                var index = Index(p);
+                top = index.Top(int.MaxValue).Select(e => e.Face).ToList();
+                var placedCopy = top[0];                         // the best copy, placed in slot 4
+                var placedCard = top.First(c => c.Code != placedCopy.Code && top.IndexOf(c) > 3); // a mid card, placed in slot 7
+                AlbumFront.PlaceFront(p, 4, placedCopy);
+                AlbumFront.PlaceFront(p, 7, placedCard);
+                var shown = AlbumFront.Showcase(p, index);
+                var expectPicks = new List<CardCopy>();
+                var usedCodes = new HashSet<uint> { placedCopy.Code, placedCard.Code };
+                foreach (var c in top)
+                    if (expectPicks.Count < 8 && c.Id != placedCopy.Id && c.Id != placedCard.Id && usedCodes.Add(c.Code)) expectPicks.Add(c);
+                var picks = shown.Where(s => s.Pick).Select(s => s.Copy!).ToList();
+                Check($"showcase: 10 slots, placed 4 and 7 as placed, 8 picks ({string.Join(", ", picks.Take(4).Select(c => Name(c.Code)))}...) in Top order, distinct cards, no placed copy or card",
+                    shown.Count == 10 && shown[4].Copy == placedCopy && !shown[4].Pick && shown[7].Copy == placedCard && !shown[7].Pick
+                    && picks.SequenceEqual(expectPicks) && shown.Select(s => s.Copy!.Code).Distinct().Count() == 10
+                    && shown.Select((s, i) => (s, i)).All(x => x.s.Slot == x.i));
+                var none = Fresh(44);
+                Put(none, darkMagician, Rarity.UltraRare);
+                Put(none, darkMagician, Rarity.Common);
+                Put(none, dmg, Rarity.SecretRare);
+                var few = AlbumFront.Showcase(none, Index(none));
+                Check("with 2 cards: 2 picks (one per card), 8 empty sleeves", few.Count(s => s.Pick) == 2 && few.Skip(2).All(s => s.Copy == null && !s.Pick));
+                Check("picks are display only: not shown, not protected", picks.All(c => !AlbumFront.IsShown(p, c.Id)) && AlbumFront.IsShown(p, placedCopy.Id));
+            }
+
+            // 12.5 Stands drawn, StandsView and the case.
+            {
+                IEnumerable<uint> Commons() => catalog.Sets.SelectMany(s => s.Pool.Where(kv => kv.Key == Rarity.Common).SelectMany(kv => kv.Value)).Distinct();
+                Profile WithSlabs(int n, uint salt)
+                {
+                    var p = Fresh(salt);
+                    var codes = Commons().Where(c => c != darkMagician).Take(n).ToList();
+                    for (int i = 0; i < n; i++) Put(p, codes[i], Rarity.Common, grade: 9, slab: 5 + i % 5);
+                    Put(p, darkMagician, Rarity.UltraRare);  // a Raw copy: never on a stand
+                    return p;
+                }
+                var drawn = new[] { 0, 3, 6, 12 }.Select(n => AlbumFront.StandsDrawn(WithSlabs(n, (uint)(50 + n)))).ToList();
+                Check($"stands drawn for 0, 3, 6, 12 slabs: {string.Join(", ", drawn)} (max(5, min(10, slabs)))", drawn.SequenceEqual(new[] { 5, 5, 6, 10 }));
+                var three = WithSlabs(3, 53);
+                var view3 = AlbumFront.StandsView(three, Index(three));
+                Check("3 slabs: 3 stands hold Odile's picks, 7 are dust; the case is empty",
+                    view3.Count == 10 && view3.Take(3).All(s => s.Pick && s.Copy!.IsSlab) && view3.Skip(3).All(s => s.Copy == null) && AlbumFront.Case(three, Index(three)).Count == 0);
+                var raw = three.Collection.CopiesOf(darkMagician)[0];
+                var before = three.Shelf.ToArray();
+                Check($"PlaceStand refuses a Raw copy (\"{AlbumFront.PlaceStand(three, 0, raw)}\") and changes nothing",
+                    AlbumFront.PlaceStand(three, 0, raw) == "Only slabs go on a stand." && three.Shelf.SequenceEqual(before));
+                Check("PlaceStand takes a copy at the desk; refuses a bad stand and a copy you don't own",
+                    AlbumFront.PlaceStand(three, 5, new CardCopy { Id = 999999, Slab = 9 }) == AlbumFront.RefuseNoCopy
+                    && AlbumFront.PlaceStand(three, 10, view3[0].Copy!) == AlbumFront.RefuseNoSlot
+                    && (raw.ReadyAt = 99) > 0 && AlbumFront.PlaceStand(three, 4, raw) == null && three.Shelf[4]?.CopyId == raw.Id);
+                raw.ReadyAt = 0;
+                AlbumFront.TakeOffStand(three, 4);
+
+                // 14 slabs with ties: the case holds the 4 the stands leave, grade then value then set number.
+                var p = WithSlabs(10, 60);
+                // A card printed in two sets of different years, two Common slabs at grade 4 (lower than all 10 above), one per printing.
+                uint twin = 0; string early = "", late = "", earlyYm = "", lateYm = "";
+                foreach (var code in Commons())
+                {
+                    var dated = printings.Of(code).Where(pr => pr.Rarity == Rarity.Common && pr.SetCode.Contains("-EN")).Select(pr => (pr.SetCode, date: printings.DateOf(pr)))
+                        .Where(x => x.date.Length >= 7).GroupBy(x => x.date.Substring(0, 4)).Select(g => g.First()).OrderBy(x => x.date, StringComparer.Ordinal).ToList();
+                    if (dated.Count < 2 || p.Collection.Owns(code)) continue;
+                    twin = code; early = dated[0].SetCode; earlyYm = dated[0].date.Substring(0, 7); late = dated[^1].SetCode; lateYm = dated[^1].date.Substring(0, 7);
+                    break;
+                }
+                var lateSlab = Put(p, twin, Rarity.Common, grade: 9, slab: 3, set: late, printed: lateYm);
+                var earlySlab = Put(p, twin, Rarity.Common, grade: 9, slab: 3, set: early, printed: earlyYm);
+                var cheap4 = Put(p, Code("Sangan"), Rarity.Common, grade: 9, slab: 4);
+                var dear4 = Put(p, Code("Mirror Force"), Rarity.UltraRare, grade: 9, slab: 4);
+                var idx = Index(p);
+                var stands = AlbumFront.StandsView(p, idx);
+                var caseList = AlbumFront.Case(p, idx);
+                var slabsAll = p.Collection.All.Where(c => c.IsSlab).ToList();
+                Check($"14 slabs: 10 on stands (picks), the case holds 4: {string.Join(", ", caseList.Select(c => $"{Name(c.Code)} {c.Slab} {c.Set}"))}",
+                    stands.All(s => s.Pick && s.Copy != null) && caseList.Count == 4
+                    && stands.Select(s => s.Copy!).Concat(caseList).ToHashSet().SetEquals(slabsAll) && AlbumFront.StandsDrawn(p) == 10);
+                var dmVal = idx.Top(int.MaxValue).ToDictionary(e => e.Face.Id, e => e.Value);
+                Check($"case order: grade high-low, then value ({Name(dear4.Code)} {dmVal[dear4.Id]} before {Name(cheap4.Code)} {dmVal[cheap4.Id]}), then set number ({early} before {late})",
+                    twin != 0 && dmVal[dear4.Id] > dmVal[cheap4.Id] && dmVal[earlySlab.Id] == dmVal[lateSlab.Id]
+                    && caseList.SequenceEqual(new[] { dear4, cheap4, earlySlab, lateSlab }));
+                Check("stand picks run in the same order (grade high-low)", stands.Zip(stands.Skip(1)).All(z => z.First.Copy!.Slab >= z.Second.Copy!.Slab));
+                // Placing a case slab on stand 2 puts it there; the pick it replaced drops to the case's head.
+                var bumped = stands[2].Copy!;
+                AlbumFront.PlaceStand(p, 2, lateSlab);
+                var stands2 = AlbumFront.StandsView(p, idx);
+                var case2 = AlbumFront.Case(p, idx);
+                Check("a placed slab takes its stand, the picks shift past it, and the case never repeats a stand's slab",
+                    stands2[2].Copy == lateSlab && !stands2[2].Pick && stands2.Count(s => s.Copy == lateSlab) == 1 && !case2.Contains(lateSlab)
+                    && case2.Count == 4 && stands2.Select(s => s.Copy!).Concat(case2).ToHashSet().SetEquals(slabsAll) && stands2.Any(s => s.Copy == bumped) | case2.Contains(bumped));
+                // Moving: placing the same slab on stand 5 swaps with stand 5's (unfilled: stand 2 is Odile's again).
+                AlbumFront.PlaceStand(p, 5, lateSlab);
+                Check("placing a stand's slab on another stand moves it (a copy is on at most one stand)", p.Shelf[5]?.CopyId == lateSlab.Id && p.Shelf[2] == null);
+                AlbumFront.SwapStand(p, 5, 0);
+                Check("SwapStand swaps two stands", p.Shelf[0]?.CopyId == lateSlab.Id && p.Shelf[5] == null);
+            }
+
+            // 12.6 Place, move, make hero, take off on the front page.
+            {
+                var p = Fresh(45);
+                var x = Put(p, darkMagician, Rarity.UltraRare);
+                var y = Put(p, dmg, Rarity.SecretRare);
+                var z = Put(p, sangan, Rarity.Common);
+                AlbumFront.PlaceFront(p, 1, x);
+                AlbumFront.PlaceFront(p, 3, y);
+                AlbumFront.PlaceFront(p, 3, x);   // x moves to 3, y goes to 1 (a swap)
+                bool swapped = p.Front[3]?.CopyId == x.Id && p.Front[1]?.CopyId == y.Id && p.Front.Count(s => s?.CopyId == x.Id) == 1;
+                AlbumFront.SwapFront(p, 1, 0);    // make hero
+                bool hero = p.Front[0]?.CopyId == y.Id && p.Front[1] == null;
+                AlbumFront.PlaceFront(p, 3, z);   // replaces x
+                bool replaced = p.Front[3]?.CopyId == z.Id && !AlbumFront.IsShown(p, x.Id);
+                AlbumFront.TakeOffFront(p, 0);
+                Check("place, move (swap), make hero, replace, take off", swapped && hero && replaced && p.Front[0] == null && !AlbumFront.IsShown(p, y.Id)
+                    && AlbumFront.PlaceFront(p, 10, x) == AlbumFront.RefuseNoSlot && AlbumFront.PlaceFront(p, 2, new CardCopy { Id = 99999 }) == AlbumFront.RefuseNoCopy);
+                // A copy may be on the front page and a stand at once.
+                var s = Put(p, mirrorCode, Rarity.UltraRare, slab: 9);
+                AlbumFront.PlaceFront(p, 5, s);
+                AlbumFront.PlaceStand(p, 0, s);
+                var w1 = AlbumFront.ShownWarning(p, s.Id);
+                AlbumFront.SetPlate(p, s.Id, PlateKind.Name, today);
+                var w2 = AlbumFront.ShownWarning(p, s.Id);
+                AlbumFront.TakeOffFront(p, 5);
+                var w3 = AlbumFront.ShownWarning(p, s.Id);
+                AlbumFront.SetPlate(p, s.Id, null, today);
+                var w4 = AlbumFront.ShownWarning(p, s.Id);
+                Check($"sale warnings: \"{AlbumFront.ShownWarning(p, z.Id)}\" | \"{w1}\" | \"{w2}\" | \"{w3}\" | \"{w4}\" | none for an unshown copy",
+                    AlbumFront.ShownWarning(p, z.Id) == "It's on your front page." && w1 == "It's on your front page and the shelf."
+                    && w2 == "It's on your front page and the shelf, with a plate. The plate goes with it." && w3 == "It's on the shelf, with a plate. The plate goes with it."
+                    && w4 == "It's on the shelf." && AlbumFront.ShownWarning(p, x.Id) == null);
+            }
+
+            // 12.7 Protections: Orvel's table, Sell spares, the bond trade.
+            {
+                var p = Fresh(46);
+                var dear = Put(p, mirrorCode, Rarity.UltraRare, grade: 9, slab: 9, paid: 900);
+                var dear2 = Put(p, dmg, Rarity.SecretRare, grade: 9, paid: 900);
+                var other = Put(p, darkMagician, Rarity.UltraRare, grade: 9, paid: 900);
+                var spares = Enumerable.Range(0, 6).Select(_ => Put(p, potCode, Rarity.Rare, grade: 8, paid: 40)).ToList();
+                var stake0 = Ante.Stakeable(p, None, 0);
+                AlbumFront.PlaceFront(p, 0, dear2);
+                AlbumFront.PlaceStand(p, 0, dear);
+                var stake1 = Ante.Stakeable(p, None, 0);
+                string? orvelFront = Ante.Blocked(p, AlleyTier.Orvel, null, dear2, None, orvelCtx);
+                string? orvelShelf = Ante.Blocked(p, AlleyTier.Orvel, null, dear, None, orvelCtx);
+                string? orvelOther = Ante.Blocked(p, AlleyTier.Orvel, null, other, None, orvelCtx);
+                Check($"Orvel: Stakeable leaves out shown copies ({stake0.Count} -> {stake1.Count}); Blocked: {orvelFront} / {orvelShelf}; an unshown copy isn't refused for it (\"{orvelOther}\")",
+                    stake0.Contains(dear) && stake0.Contains(dear2) && !stake1.Contains(dear) && !stake1.Contains(dear2) && stake1.Contains(other)
+                    && orvelFront == "\"That one's on your front page. Take it down first, if you mean it.\""
+                    && orvelShelf == "\"That one's on your shelf. Take it down first, if you mean it.\"" && orvelOther != orvelFront && orvelOther != orvelShelf);
+                var pins = new HashSet<int>();
+                var sp0 = p.Collection.Spares(None, pins);
+                var worst = sp0.First(c => c.Code == potCode);
+                AlbumFront.PlaceFront(p, 3, worst);
+                var sp1 = p.Collection.Spares(None, pins);
+                int dpBefore = p.Dp;
+                int got = SellDesk.SellSpares(p, sp0, None);   // the old list, shown copy and all
+                Check($"Sell spares: Collection.Spares skips a shown copy ({sp0.Count} -> {sp1.Count}); SellSpares given it anyway keeps it (sold {got} DP, it's still yours)",
+                    sp0.Contains(worst) && !sp1.Contains(worst) && sp1.Count == sp0.Count - 1 && p.Collection.CopiesOf(potCode).Contains(worst) && got > 0 && p.Dp == dpBefore + got);
+                // The bond trade's give list and the trade itself (an unlocks table that reads the decks, as the game's does).
+                var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
+                    .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
+                var bonds = new CardUnlocks(cards, printings, circuits, roster, new HashSet<uint>(), n => deckFiles.TryGetValue(n, out var f) ? Deck.LoadYdk(f) : null, catalog);
+                p.Unlocks.Add("bondtrade:vera");
+                var offers = bonds.TradeOffers(p, "vera");
+                Put(p, Code("Blue-Eyes Ultimate Dragon"), Rarity.UltraRare, grade: 9, paid: 900);
+                uint take = offers.LastOrDefault();
+                var gives0 = take == 0 ? new List<CardCopy>() : bonds.TradeGives(p, take, None);
+                var giveShown = gives0.FirstOrDefault(c => !AlbumFront.IsShown(p, c.Id));
+                if (giveShown != null) AlbumFront.PlaceFront(p, 8, giveShown);
+                var gives1 = take == 0 ? new List<CardCopy>() : bonds.TradeGives(p, take, None);
+                string? refused = null;
+                var traded = giveShown == null ? null : bonds.Trade(p, "vera", take, giveShown, None, out refused);
+                Check($"bond trade ({offers.Count} offers; take {Name(take)}): TradeGives leaves out shown copies ({gives0.Count} -> {gives1.Count}; the stand slab and hero never offered); Trade refuses one (\"{refused}\")",
+                    giveShown != null && !gives1.Contains(giveShown) && gives1.Count == gives0.Count - 1 && !gives0.Contains(dear) && !gives0.Contains(dear2)
+                    && traded == null && refused == AlbumFront.TradeRefusal && p.Collection.CopiesOf(giveShown.Code).Contains(giveShown));
+            }
+
+            // 12.8 Opening the album and placing cards writes no ledger line and moves no DP.
+            {
+                var p = Fresh(47);
+                p.Dp = 7777;
+                p.Spend(Ledger.Grading, 100);
+                p.Earn(Ledger.Sell, 50);
+                var a = Put(p, darkMagician, Rarity.UltraRare, grade: 9, slab: 9);
+                var b = Put(p, dmg, Rarity.SecretRare);
+                Put(p, sangan, Rarity.Common);
+                p.Save(path);
+                string Ledgers() => string.Join("\n", File.ReadAllLines(path).Where(l => l.StartsWith("spent ") || l.StartsWith("earned ") || l.StartsWith("dp ")));
+                var ledger0 = Ledgers();
+                int dp0 = p.Dp;
+                var spent0 = p.DpSpent.ToDictionary(k => k.Key, k => k.Value);
+                var earned0 = p.DpEarned.ToDictionary(k => k.Key, k => k.Value);
+                var idx = Index(p);
+                AlbumFront.Prune(p, cards);
+                AlbumFront.Showcase(p, idx); AlbumFront.StandsView(p, idx); AlbumFront.Case(p, idx); AlbumFront.StandsDrawn(p);
+                AlbumFront.PlaceFront(p, 0, b); AlbumFront.PlaceFront(p, 1, a); AlbumFront.SwapFront(p, 0, 1); AlbumFront.PlaceStand(p, 0, a);
+                AlbumFront.SetPlate(p, a.Id, PlateKind.Grade, today); AlbumFront.SetPlate(p, a.Id, PlateKind.Date, today);
+                AlbumFront.TakeOffFront(p, 1); AlbumFront.Prune(p, cards);
+                p.Save(path);
+                Check($"opening the album and placing cards writes no ledger line ({ledger0.Replace("\n", "; ")}) and moves no DP",
+                    Ledgers() == ledger0 && p.Dp == dp0 && p.DpSpent.Count == spent0.Count && p.DpSpent.All(k => spent0[k.Key] == k.Value)
+                    && p.DpEarned.Count == earned0.Count && p.DpEarned.All(k => earned0[k.Key] == k.Value));
+            }
+            Directory.Delete(tmp, true);
+        }
+
         // ---- 11. A real save (read only) ---------------------------------------------------------------------------------
         if (savePath != null)
         {
@@ -720,11 +1082,59 @@ public static class AlbumTest
                     index.Pockets(new AlbumQuery()).Count == real.Collection.Distinct && index.Pockets(new AlbumQuery { EveryCopy = true }).Count == real.Collection.Total);
                 Check($"the complete sets are the ones in SetsDone that are still full ({index.Sets.Count(s => s.Complete)})",
                     index.Sets.Where(s => s.Complete).All(s => real.SetsDone.ContainsKey(s.Set.Info.Code)));
+
+                // JAK-40 on the real save: nothing placed yet, so Odile's picks fill the front page and the stands. Saves go to a
+                // temporary folder only (the file given is never written).
+                int slabCount = real.Collection.All.Count(c => c.IsSlab);
+                var notes = AlbumFront.Prune(real, cards, out var pruned);
+                var showcase = AlbumFront.Showcase(real, index);
+                var stands = AlbumFront.StandsView(real, index);
+                var caseList = AlbumFront.Case(real, index);
+                Console.WriteLine($"    front page: {string.Join(", ", showcase.Select(s => s.Copy == null ? "-" : $"{cards.Get(s.Copy.Code)?.Name ?? s.Copy.Code.ToString()}{(s.Pick ? "" : " (placed)")}"))}");
+                Console.WriteLine($"    {slabCount} slabs: {AlbumFront.StandsDrawn(real)} stands drawn ({string.Join(", ", stands.Where(s => s.Copy != null).Select(s => $"{cards.Get(s.Copy!.Code)?.Name} {s.Copy!.Slab}{(s.AtDesk ? " at desk" : "")}"))}); case {caseList.Count}");
+                Check($"the real save prunes cleanly ({notes.Count} notes{(notes.Count > 0 ? ": " + string.Join(" | ", notes) : "")}) and its front page shows {Math.Min(10, real.Collection.Distinct)} distinct cards",
+                    showcase.Count == 10 && showcase.Where(s => s.Copy != null).Select(s => s.Copy!.Code).Distinct().Count() == showcase.Count(s => s.Copy != null)
+                    && showcase.Count(s => s.Copy != null) == Math.Min(10, real.Collection.Distinct));
+                // Placed stands (a save that has some): each live one holds a slab or a copy at the desk, worked out here apart from AlbumFront.
+                var liveIds = real.Collection.All.ToDictionary(c => c.Id);
+                var placedStands = real.Shelf.Select((s, i) => (s, i)).Where(x => x.s != null && liveIds.TryGetValue(x.s.CopyId, out var c) && (c.IsSlab || c.AtDesk))
+                    .GroupBy(x => x.s!.CopyId).Select(g => (copy: liveIds[g.Key], at: g.First().i)).ToList();
+                int placedAway = placedStands.Count(x => !x.copy.IsSlab);
+                int furthest = placedStands.Count == 0 ? 0 : placedStands.Max(x => x.at) + 1;
+                int expectDrawn = Math.Max(5, Math.Min(10, Math.Max(slabCount + placedAway, furthest)));
+                var onStands = stands.Where(s => s.Copy != null).Select(s => s.Copy!).ToList();
+                Check($"every slab is on a stand or in the case, once ({onStands.Count} on stands, {placedStands.Count} placed, {caseList.Count} in the case, {slabCount} slabs)",
+                    onStands.Where(c => c.IsSlab).Concat(caseList).ToHashSet().SetEquals(real.Collection.All.Where(c => c.IsSlab))
+                    && onStands.Count + caseList.Count == slabCount + placedAway && onStands.Distinct().Count() == onStands.Count
+                    && !caseList.Intersect(onStands).Any() && caseList.Distinct().Count() == caseList.Count
+                    && placedStands.All(x => stands[x.at].Copy == x.copy && !stands[x.at].Pick));
+                Check($"stands drawn: {AlbumFront.StandsDrawn(real)} (expected {expectDrawn}: max(5, min(10, slabs{(placedStands.Count > 0 ? ", furthest placed stand" : "")})))",
+                    AlbumFront.StandsDrawn(real) == expectDrawn);
+                var tmp = Path.Combine(Path.GetTempPath(), $"ygo-album-real-{Guid.NewGuid():N}");
+                Directory.CreateDirectory(tmp);
+                var copyPath = Path.Combine(tmp, "profile.txt");
+                real.Save(copyPath, backup: false);
+                var once = File.ReadAllBytes(copyPath);
+                Profile.Load(copyPath)!.Save(copyPath, backup: false);
+                bool sameAsGiven = once.SequenceEqual(File.ReadAllBytes(savePath));
+                Console.WriteLine($"    re-saved to a temporary copy: {(sameAsGiven ? "byte-identical to the file given" : $"differs from the file given ({once.Length} vs {new FileInfo(savePath).Length} bytes; lines only in the given file: {File.ReadAllLines(savePath).Except(File.ReadAllLines(copyPath)).Count()}, only in the re-save: {File.ReadAllLines(copyPath).Except(File.ReadAllLines(savePath)).Count()}; first difference at line {FirstDiff(File.ReadAllLines(savePath), File.ReadAllLines(copyPath))})")}");
+                Check($"the real save re-saves {(real.Front.Concat(real.Shelf).Any(x => x != null) || real.Plates.Count > 0 ? "with its front, shelf and plate lines" : "with no front, shelf or plate line (none placed)")}, and a second load+save is byte-identical",
+                    File.ReadAllBytes(copyPath).SequenceEqual(once) && (pruned || real.Front.Any(s => s != null) || real.Shelf.Any(s => s != null) || real.Plates.Count > 0
+                        || !File.ReadAllLines(copyPath).Any(l => l.StartsWith("front ") || l.StartsWith("shelf ") || l.StartsWith("plate "))));
+                Directory.Delete(tmp, true);
             }
         }
 
         Console.WriteLine($"\n{(failures == 0 ? "All album checks passed." : $"{failures} album checks failed.")}");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>The first line two files differ at (1-based): "n: given | re-saved"; "none" when they match.</summary>
+    private static string FirstDiff(string[] a, string[] b)
+    {
+        for (int i = 0; i < Math.Max(a.Length, b.Length); i++)
+            if (i >= a.Length || i >= b.Length || a[i] != b[i]) return $"{i + 1}: \"{(i < a.Length ? a[i] : "")}\" | \"{(i < b.Length ? b[i] : "")}\"";
+        return "none";
     }
 
     /// <summary>The editor's archetype chips for a card (<see cref="CardSearch.ArchetypesOf"/>), names only: what Themes must match.</summary>

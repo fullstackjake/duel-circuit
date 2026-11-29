@@ -377,15 +377,62 @@ A deck built from a recipe remembers it, so it can be [borrowed as a loaner](#st
 
 The **Album** is where your cards live on pages. It spends nothing and pays nothing: it only shows what you have.
 
-The first time you open it, Gus hands it over: "Binders are for trading, kid. Albums are for keeping." After that it
-opens straight to your cards.
+The first time you open it, Gus hands it over: "Binders are for trading, kid. Albums are for keeping." Then it opens on
+the **Front** tab. Each time you start the game, your first open of the Album lands on Front too. Later opens in the same
+session return to the tab you left. A shop link (**Open in Album**, a set's count) opens the set it points to.
 
 **Open it** with the **Album** button in the campaign header, or press **B** on the campaign screen. The button shows
 how many cards are new since your last visit, for example "Album (12)". The Card Shop opens it too: **Open in Album**
 on a set's detail, or a click on the set's count (like "41/144") on its row. Both land on that set's checklist. Close it
 with **Esc**.
 
-It has three tabs: **Cards**, **Sets** and **Appraisal**. Switch with the tab buttons or **Tab**.
+It has four tabs: **Front**, **Cards**, **Sets** and **Appraisal**. Switch with the tab buttons or **Tab**.
+
+### Front
+
+The Front tab is your showcase. Everything on it is **free**. Placing, moving and taking off cost no DP and pay none.
+
+The tab is a short book of pages, two to a spread. Turn with **Q** / **E** (or the arrows at a page's edge).
+
+- **Bookplate and hero.** The left page shows your name, your cover and three count lines: cards and copies, sets
+  complete and slabs, and how many things you placed. Beside it stands your **hero** on an easel. A slab hero shows in its
+  case; a Raw card shows its face.
+- **Front page.** Nine showcase pockets. Place any copy you own, Raw or slab.
+- **The Champion's shelf.** Ten stands, five to a page. Only slabs (and copies at the Grading Desk) stand here. A stand
+  has a brass **plate** you can choose. Five stands show at first. With six to ten slabs, one stand shows per slab, and the
+  second shelf page appears.
+- **Case pages.** Slabs that are not on a stand, four to a page, best grade first. They show up once you own more than ten slabs.
+- **Gus's page.** For now it shows Gus's note and a sealed pocket. It opens in a later update.
+
+**Odile's picks.** A pocket you did not fill shows one of Odile's picks: your most valuable copies, one per card. Empty
+stands show your best slabs that are not already on a stand. Picks are for show. They are not protected (see below), and
+you can place your own copy over one at any time. A stand with no slab to show stays bare.
+
+**Put a copy on display.** Select a card in the Cards tab (or a slot on Front) and use the panel buttons or keys:
+
+- **Put on front page** puts the copy in a showcase pocket. Pick the pocket, then press Enter.
+- **Put on a stand** does the same for a slab. A Raw card can't stand.
+- **Make hero** swaps a slot with the hero spot.
+- **Move** picks the copy up again and drops it elsewhere. Dropping on a full spot swaps the two.
+- **Take off** empties the slot.
+- **Choose plate** (on a stand) offers four plates: the card's name; name with grade and condition; name with the printing
+  (only when the copy has one); name with the date you engraved it. Or **No plate**. A plate belongs to the copy.
+
+A copy sits in one showcase slot and one stand at most. Esc backs out of a placement.
+
+**Things leave by themselves.** If you sell, stake, lose or crack a copy, it leaves its spot. Cracking a slab keeps it on the
+front page but takes it off its stand. A copy at the Grading Desk stays. Open the Album and a status line tells
+you, for example "Dark Magician left your front page." The plate goes with the copy. With more than three at once,
+the line shows three, then "...and 2 more left the front page and shelf."
+
+**Placed copies are protected.** A copy on the front page or a stand is skipped by **Sell spares**, left out of Orvel's
+stake picker, and never given in a bond trade. Orvel says so if you try to stake one by name. The Album's **Spares**
+filter leaves them out too. You can still sell one at the Grading Desk or from the van; the confirm warns you first ("It's
+on the shelf, with a plate. The plate goes with it.").
+
+**Odile's lines.** Gus tells you what the front is for the first time you visit it. While nothing is placed, Odile says she put
+up her picks, once each time you open the Album. The first time you reach the shelf with no slabs she says "No slabs yet",
+once per save. The first time you reach it with slabs, she adds one more line.
 
 ### Cards
 

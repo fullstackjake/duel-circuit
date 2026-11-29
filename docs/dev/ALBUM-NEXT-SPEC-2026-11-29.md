@@ -154,3 +154,97 @@ Decided (owner, 2026-11-29), through two forms:
 Defaults I chose (not asked; say if one should change): premium covers sold in the Album's cover drawer; 4 slabs per
 case page; the cover names above; `spreads-6`; the closed cover on first open per session; reuse `prize_glint` for the
 Road reveal; keepsakes never at the Grading Desk; shown copies skipped by Sell spares and Orvel.
+
+## JAK-40 build interfaces (fixed for the parallel build)
+
+Everything is free: no stand count, no buys, no ledger kind. 10 showcase slots (0 = hero), 10 stands, plates from a
+fixed list. Stands drawn: max(5, min(10, slabs)) (UI doc 3.1); case pages only for slabs not on a stand.
+
+**Engine (general-purpose agent): `src/Ygo.Engine/Campaign/AlbumFront.cs` (new) and edits to Profile.cs, Ante.cs,
+GradeEconomy.cs (SellDesk), Leveling.cs / CardUnlocks (trade), the harness.**
+
+```csharp
+namespace Ygo.Engine.Campaign
+{
+    public enum PlateKind { Name, Grade, Printing, Date }
+    public sealed class ShownSlot { public int CopyId; public uint Code; }          // code only names a vanished copy
+    public sealed class Plate { public PlateKind Kind; public string Date = ""; }  // Date "yyyy-mm-dd" when engraved
+
+    // Profile (new fields; save lines written only when set; old saves byte-identical):
+    //   public ShownSlot?[] Front = new ShownSlot?[AlbumFront.Slots];    line: front <slot> <copyId> <code>
+    //   public ShownSlot?[] Shelf = new ShownSlot?[AlbumFront.Stands];   line: shelf <slot> <copyId> <code>
+    //   public Dictionary<int, Plate> Plates = new();                    line: plate <copyId> <kind> <yyyy-mm-dd>
+
+    public sealed class ShownCopy { public int Slot; public CardCopy? Copy; public bool Pick; public bool AtDesk; }
+
+    public static class AlbumFront
+    {
+        public const int Slots = 10, Stands = 10;
+        // Clears dead slots (copy gone, card missing from data; a stand whose copy is no longer a slab and not at the
+        // desk) and plates whose copy is gone. Returns one note per clear, in UI-doc words, e.g.
+        // "Dark Magician left your front page." Called by the Album on open; the caller saves when non-empty.
+        public static IReadOnlyList<string> Prune(Profile profile, ICardDataProvider cards);
+        // 10 entries; unfilled slots take Odile's picks (index.Top order, distinct cards, never a placed copy).
+        public static IReadOnlyList<ShownCopy> Showcase(Profile profile, AlbumIndex index);
+        // Stands(): Stands entries; unfilled stands take the best slabs not on a stand (grade, value, set number).
+        public static IReadOnlyList<ShownCopy> StandsView(Profile profile, AlbumIndex index);
+        public static int StandsDrawn(Profile profile);                 // max(5, min(10, slab count))
+        // Slabs not on a stand (placed or picked), grade high-low, then value, then set number.
+        public static IReadOnlyList<CardCopy> Case(Profile profile, AlbumIndex index);
+        // Place / move / hero / take off. A copy sits in at most one showcase slot (placing it elsewhere swaps).
+        // Returns null on success or a refusal reason ("Only slabs go on a stand.").
+        public static string? PlaceFront(Profile profile, int slot, CardCopy copy);
+        public static string? PlaceStand(Profile profile, int stand, CardCopy copy);
+        public static void TakeOffFront(Profile profile, int slot);
+        public static void TakeOffStand(Profile profile, int stand);
+        public static void SwapFront(Profile profile, int a, int b);    // Make hero = SwapFront(p, slot, 0)
+        public static void SwapStand(Profile profile, int a, int b);
+        public static void SetPlate(Profile profile, int copyId, PlateKind? kind, DateTime today);  // null = No plate
+        public static string PlateText(Profile profile, CardCopy copy, string cardName);            // "" if none
+        public static bool IsShown(Profile profile, int copyId);        // placed on the front page or a stand
+        public static string? ShownWarning(Profile profile, int copyId); // "It's on your front page." / "It's on the shelf (with a plate)."
+    }
+}
+```
+
+Protections (engine): Sell spares skips shown copies; `Ante.Stakeable` leaves them out and `Ante.Blocked` refuses one
+with Orvel's line; the bond trade never gives one. Picks are display only: they are not "shown" and get no protection.
+
+**Unity (Unity Architect): new `AlbumScreen.Front.cs`, `AlbumScreen.Shelf.cs`; edits to AlbumScreen.cs, .Panel.cs,
+.Keys.cs, .Book.cs, SlabView.cs (a `Shelf` and a `Case` size, the shared static glass), DuelController.AlbumCheck.cs,
+the DuelController lists, and the sale confirms (shop Sell tab, the van) for `ShownWarning`.** UI doc sections 1-5,
+8.1-8.2, 13-17 (JAK-40 parts only: the bookplate shows the counts line, no stamps; default cover only; Gus's page
+sealed).
+
+## As built: JAK-40 (2026-11-29)
+
+**Shipped.** The Album's Front tab: the bookplate with its hero on an easel, 9 showcase pockets, the Champion's shelf
+(10 stands, 5 to a page, drawn as max(5, min(10, slabs))) with brass plates, slab case pages (4 a page) and Gus's page. The
+engine is `Campaign/AlbumFront.cs` plus the `front`, `shelf` and `plate` save lines; the screen is `AlbumScreen.Front.cs`,
+`AlbumScreen.Shelf.cs` and the keys in `AlbumScreen.Keys.cs`. Everything is free: no DP moves and no ledger kind. The
+checks are `--album-test` (section 12) and the new `-albumcheck` rows. Docs: CAMPAIGN.md, PLAYING.md, DEVELOPING.md.
+
+**Keys.** A put on front page (place mode), D put on a stand (slabs only), H make hero, M move, N choose plate,
+Delete / Backspace take off. The pad has no letter equivalents: the panel's rows do the same. Tab cycles four tabs.
+
+**Deviations from the design:**
+- The Album opens on Front on the first open of each app session. A shop link opens where it points, and the next open
+  still lands on Front.
+- The slab hero uses `SlabView.Size.Full` at scale 0.64. The UI doc's Reveal at 1.4 clipped at 720p.
+- Case labels drop "GAUGE & GILT" when it does not fit.
+- Gus's page shows only his note and the sealed pocket until JAK-42. There are no covers, stamps or spine pips until
+  JAK-41.
+- Odile's "No slabs yet" line shows once per save (`Seen` key `album-tip:case-empty`). The script doc wanted it on every
+  visit.
+- Protection: Sell spares, Orvel's stake picker and bond trades skip copies on the front page or a stand. A single sale at
+  the Grading Desk or the van warns (`ShownWarning`) and goes ahead. Odile's picks are display only and not protected. The
+  Album's Spares filter now leaves out shown copies too.
+- Removal notes: up to 3 are joined in the status line, then "...and N more left the front page and shelf."
+- Older builds drop the `front`, `shelf` and `plate` lines on their next save.
+
+**Not tested** (see TODO.md, Album): a real gamepad, real mouse hover and clicks on Front, Windows, audio, the app on the
+owner's real save, reduced-motion and foil-off screenshots, a no-pictures run, the sale-warning screenshot.
+
+**Small polish left** (also filed under JAK-43): stand labels at 720p lose the word space ("GEMMINT"); the shelf key hints
+are fixed per spread, so they offer keys that do nothing on a pick or with 0 slabs; with 0 slabs the panel shows Gus's
+pocket, not the empty-case text; the check's test slabs carry a 2002 printed date for modern sets.

@@ -295,7 +295,8 @@ namespace YgoCampaign.Game
             string N(int n) => $"<color={T.Tag(T.Text)}>{n:N0}</color>";
             var view = CurrentView;
             string text = "";
-            if (_tab == Tab.Cards)
+            if (_tab == Tab.Front) text = FrontSummary();
+            else if (_tab == Tab.Cards)
             {
                 var cards = view.Pockets.Where(p => p.Kind == PocketKind.Card).ToList();
                 int distinct = cards.Select(p => p.Code).Distinct().Count();
@@ -410,6 +411,7 @@ namespace YgoCampaign.Game
                 Toggle(d, 940, 170, "Incomplete only", ShelfIncomplete, () => { ShelfIncomplete = !ShelfIncomplete; _shelfPage = 0; _shelfCursor = 0; Redraw(); });
                 Toggle(d, 1118, 150, "Started only", ShelfStarted, () => { ShelfStarted = !ShelfStarted; _shelfPage = 0; _shelfCursor = 0; Redraw(); });
             }
+            else if (_tab == Tab.Front) FrontToolbar(d);
             else if (setOpen)
             {
                 Ui.BoxButton(d, 40, 0, 140, 44, _openSet!.Archetype != 0 ? "< All themes" : "< All sets", CloseSet, TextRole.Label).name = "AllSets";

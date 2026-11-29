@@ -693,6 +693,12 @@ namespace YgoCampaign.Game
                 Ui.Text(Ui.Box(_detail, 30, 52 + 11 * 30, 920, 28), $"and {more} more cop{(more == 1 ? "y" : "ies")} · {moreDp:N0} DP", TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
             }
             int total = picks.Sum(Collection.SellPrice);
+            // One copy on the Album's front page or shelf: the sale says so once (it still goes ahead; ALBUM-NEXT-DESIGN 1.5).
+            if (picks.Count == 1 && AlbumFront.ShownWarning(Profile, picks[0].Id) is string shownLine)
+            {
+                var warn = Ui.Text(Ui.Box(_detail, 30, 476, 920, 30), shownLine, TextRole.Small, T.Warn, TextAnchor.MiddleLeft);
+                warn.name = "ShownWarning";
+            }
             // Sell spares, beside the ticked sale (its own confirm lists what sells; the sale is the van's, at the desk's price).
             SparesConfirm.Button(_detail, 500, 700, _now.spares, Collection, OpenSpares);
             Ui.Text(Ui.Box(_detail, 30, 520, 920, 40), $"You get {total:N0} DP", TextRole.Heading, T.Gold, TextAnchor.MiddleLeft);
@@ -773,6 +779,8 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the keyboard's buy or sell question as shown ("" when none is up).</summary>
         public string DebugConfirm => _confirm.Question;
+        /// <summary>For checks: Enter on a Sell row for this copy ("Sell X for N DP?", with the Album's line when it's on show).</summary>
+        public void DebugAskSell(CardCopy copy) => AskSell(copy, 0);
 
         /// <summary>For checks: the screen point of the confirm's yes (or Cancel) button; null when none is up.</summary>
         public Vector2? DebugConfirmButton(bool yes) => _confirm.ButtonPoint(yes);
@@ -809,7 +817,9 @@ namespace YgoCampaign.Game
         {
             _cursor = index;
             if (SellDesk.Blocked(Profile, copy, _state.NeededByDecks) != null) { TogglePick(copy, index); return; }
-            _confirm.Open(_root, $"Sell <b>{_cards.Get(copy.Code)?.Name}</b> ({CardFoil.ColoredName(copy.Rarity)}, {Grades.Describe(copy)}) for {Collection.SellPrice(copy):N0} DP?",
+            var shown = AlbumFront.ShownWarning(Profile, copy.Id);
+            _confirm.Open(_root, $"Sell <b>{_cards.Get(copy.Code)?.Name}</b> ({CardFoil.ColoredName(copy.Rarity)}, {Grades.Describe(copy)}) for {Collection.SellPrice(copy):N0} DP?"
+                + (shown != null ? $" <color={UiTheme.Current.WarnHex}>{shown}</color>" : ""),
                 "Sell", () => SellCopies(new List<CardCopy> { copy }));
         }
 

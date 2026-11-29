@@ -18,7 +18,9 @@ namespace YgoCampaign.Game
     /// </summary>
     public static class SlabView
     {
-        public enum Size { Full, Compact, Reveal }
+        /// <summary>Full, Compact and Reveal are built one at a time (<see cref="Create"/>); Shelf (a stand on the Champion's
+        /// shelf) and Case (a slab case page) are pooled (<see cref="Pocketed"/>), with a shared static glass.</summary>
+        public enum Size { Full, Compact, Reveal, Shelf, Case }
 
         /// <summary>The reveal's stages: the label sealed, then the number stamped into the gauge, then printed.</summary>
         public enum LabelStage { Sealed, Number, Printed }
@@ -59,7 +61,31 @@ namespace YgoCampaign.Game
             Crest = 1, WellBand = 1, Contact = 1.5f, Pad = 3, Fringe = false, Bands = false, RidgeDark = false, Scuffs = 0,
         };
 
-        private static Shape ShapeOf(Size size) => size switch { Size.Full => FullShape, Size.Reveal => RevealShape, _ => CompactShape };
+        /// <summary>A slab case page's slab (ALBUM-NEXT-ART 2.1): the Reveal shape x 1.185, no scuffs.</summary>
+        private static readonly Shape CaseShape = new Shape
+        {
+            Case = new Vector2(218, 318), Radius = 9, Bevel = 5, Card = new Vector2(170, 246), CardAt = new Vector2(0, 22), Margin = 3.5f,
+            LabelWell = new Vector2(199, 39), LabelWellAt = new Vector2(0, -130), LabelInset = 2, LabelRadius = 2.5f,
+            ShadowOffset = new Vector2(0, -7), ShadowBlur = 12, ShadowAlpha = 0.45f, SideOffset = new Vector2(2, -3),
+            Crest = 1.2f, WellBand = 1.8f, Contact = 2.4f, Pad = 5, Fringe = true, Bands = true, RidgeDark = true, Scuffs = 0,
+        };
+
+        /// <summary>A stand's slab on the Champion's shelf (ALBUM-NEXT-ART 2.4): case 152x222, no name on the label.</summary>
+        private static readonly Shape ShelfShape = new Shape
+        {
+            Case = new Vector2(152, 222), Radius = 7, Bevel = 3.5f, Card = new Vector2(118, 172), CardAt = new Vector2(0, 15.5f), Margin = 2.5f,
+            LabelWell = new Vector2(142, 28), LabelWellAt = new Vector2(0, -91), LabelInset = 1.5f, LabelRadius = 2,
+            ShadowOffset = new Vector2(0, -5), ShadowBlur = 9, ShadowAlpha = 0.42f, SideOffset = new Vector2(2, -2),
+            Crest = 1, WellBand = 1.3f, Contact = 1.8f, Pad = 4, Fringe = true, Bands = false, RidgeDark = true, Scuffs = 0,
+        };
+
+        private static Shape ShapeOf(Size size) => size switch
+        {
+            Size.Full => FullShape, Size.Reveal => RevealShape, Size.Case => CaseShape, Size.Shelf => ShelfShape, _ => CompactShape,
+        };
+
+        /// <summary>A size's case (layout px), for callers that lay pockets out round it.</summary>
+        public static Vector2 CaseSize(Size size) => ShapeOf(size).Case;
 
         // House colours: parchment and umber, gilt rules; the label never changes colour by grade.
         private static readonly Color Parchment = Ui.Hex("#EFE6D2"), Rule = Ui.Hex("#A8823A"), Ring = Ui.Hex("#C9A04A"), RingFlash = Ui.Hex("#F6DE8E");
@@ -178,6 +204,8 @@ namespace YgoCampaign.Game
         {
             Size.Full => new LabelLayout(new Vector2(58, 50), 2.5f, -132, 28, -95, 121, new Vector2(34, 39), 145, 2),
             Size.Reveal => new LabelLayout(new Vector2(29, 25), 1.5f, -63.5f, 15, -44, 56, new Vector2(17, 20), 69.5f, 1),
+            Size.Case => new LabelLayout(new Vector2(34, 30), 1.8f, -77.5f, 18, -57, 70, new Vector2(20, 24), 84, 1),
+            Size.Shelf => new LabelLayout(new Vector2(28, 24), 1.5f, -53.5f, 19, -37, 66, Vector2.zero, 0, 1),
             _ => new LabelLayout(new Vector2(23, 20), 1.5f, -42, 11, -26, 52, Vector2.zero, 0, 1),
         };
 
@@ -497,6 +525,204 @@ namespace YgoCampaign.Game
                 result.Add((t.name, used, width, room, width <= room + 0.5f));
             }
             return result;
+        }
+
+        // ---- Pooled slabs: the Champion's shelf and the slab case (ALBUM-NEXT-ART 2.2) ----------------------------
+
+        /// <summary>
+        /// A pooled slab (Shelf or Case size): built once, rebound per copy, never destroyed. Its label is static (plain
+        /// Images and Texts sized once per bind for the canvas scale; no <see cref="LabelFit"/>) and its glass uses one
+        /// material shared by every pocket of its size (the idle light, no Update). The selected one gets the live glass
+        /// (<see cref="SetLive"/>): one <see cref="SlabGlass"/> with its own material, following the card's light.
+        /// </summary>
+        public sealed class SlabPocket
+        {
+            public RectTransform Root = null!, Label = null!, ArtRt = null!;
+            public RawImage Art = null!, Glass = null!;
+            public Text Number = null!, Grade = null!, Name = null!, House = null!;
+            public Size Size;
+            public CardCopy? Copy;
+            public CanvasGroup Group = null!;
+            public bool Live;
+        }
+
+        private static readonly Dictionary<Size, Material> SharedGlasses = new Dictionary<Size, Material>();
+        private static readonly Dictionary<Size, Material> LiveGlasses = new Dictionary<Size, Material>();
+
+        /// <summary>For checks: pockets now holding the live glass (at most 1).</summary>
+        public static int DebugLiveGlasses { get; private set; }
+
+        /// <summary>The one static glass material for a pooled size (its measures, the sticker, the idle light), made once.</summary>
+        public static Material? SharedGlass(Size size)
+        {
+            if (SharedGlasses.TryGetValue(size, out var m) && m != null) return m;
+            if (SlabGlass.LoadShader() is not Shader shader) return null;
+            m = new Material(shader) { name = $"Slab glass ({size}, shared)" };
+            MeasurePooled(m, size);
+            var s = ShapeOf(size);
+            var idle = CardFoil.IdleLight;
+            var cardMin = s.CardAt - s.Card / 2;
+            m.SetVector("_Light", new Vector4((cardMin.x + idle.x * s.Card.x + s.Case.x / 2) / s.Case.x, (cardMin.y + idle.y * s.Card.y + s.Case.y / 2) / s.Case.y, 0, 0));
+            m.SetFloat("_Seed", 0);
+            SharedGlasses[size] = m;
+            return m;
+        }
+
+        private static Material? LiveGlass(Size size)
+        {
+            if (LiveGlasses.TryGetValue(size, out var m) && m != null) return m;
+            if (SlabGlass.LoadShader() is not Shader shader) return null;
+            m = new Material(shader) { name = $"Slab glass ({size}, live)" };
+            MeasurePooled(m, size);
+            LiveGlasses[size] = m;
+            return m;
+        }
+
+        private static void MeasurePooled(Material m, Size size)
+        {
+            var s = ShapeOf(size);
+            Measure(m, s, size);
+            var l = LayoutOf(size);
+            if (l.Sticker.x > 0)
+            {
+                var c = s.LabelWellAt + new Vector2(l.StickerX, 0);
+                var h = l.Sticker / 2;
+                m.SetVector("_StickerRect", new Vector4(c.x - h.x, c.y - h.y, c.x + h.x, c.y + h.y));
+            }
+        }
+
+        /// <summary>A pooled slab at <paramref name="center"/> (from the parent's centre), empty until <see cref="Bind"/>.</summary>
+        public static SlabPocket Pocketed(Transform parent, Vector2 center, Size size)
+        {
+            var s = ShapeOf(size);
+            var l = LayoutOf(size);
+            var p = new SlabPocket { Size = size };
+            p.Root = Ui.Placed("PocketSlab", parent, center, s.Case);
+            p.Group = p.Root.gameObject.AddComponent<CanvasGroup>();
+            p.Group.blocksRaycasts = false;
+            Sliced(p.Root, "Shadow", s.ShadowOffset, s.Case + 2 * s.ShadowBlur * Vector2.one, SlabTextures.RoundRect(s.Radius, s.ShadowBlur, new Color(0, 0, 0, s.ShadowAlpha)));
+            var well = s.Card + 2 * s.Margin * Vector2.one;
+            Sliced(p.Root, "WellFloor", s.CardAt, well, SlabTextures.RoundRect(s.CardRadius + s.Margin, 0, new Color(0.024f, 0.031f, 0.047f, 0.6f)));
+            Sliced(p.Root, "LabelWellFloor", s.LabelWellAt, s.LabelWell, SlabTextures.RoundRect(s.LabelRadius, 0, new Color(0.024f, 0.031f, 0.047f, 0.45f)));
+            p.ArtRt = Ui.Placed("Art", p.Root, s.CardAt, s.Card);
+            p.Art = p.ArtRt.gameObject.AddComponent<RawImage>();
+            p.Art.raycastTarget = false;
+            p.Label = Ui.Placed("Label", p.Root, s.LabelWellAt, s.LabelWell - 2 * s.LabelInset * Vector2.one);
+            Ui.Image(p.Label, Parchment).raycastTarget = false;
+            var lw = p.Label.sizeDelta;
+            Bar(p.Label, "RuleTop", new Vector2(0, lw.y / 2 - l.Rules / 2), new Vector2(lw.x, l.Rules), Rule);
+            Bar(p.Label, "RuleBottom", new Vector2(0, -lw.y / 2 + l.Rules / 2), new Vector2(lw.x, l.Rules), Rule);
+            var at = new Vector2(l.GaugeX, 0);
+            Hex(p.Label, "Gauge", at, l.Gauge, Ring);
+            Hex(p.Label, "GaugeInner", at, new Vector2(l.Gauge.x - 2 * l.Ring * 1.155f, l.Gauge.y - 2 * l.Ring), Umber);
+            Text StaticText(string name, Vector2 c, Vector2 sz, int fontSize, Color color, TextAnchor anchor, bool strong)
+            {
+                var t = Ui.Text(Ui.Placed(name, p.Label, c, sz), "", fontSize, color, anchor);
+                t.raycastTarget = false;
+                t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                t.verticalOverflow = VerticalWrapMode.Overflow;
+                if (strong) Typography.Strong(t);
+                // Judged by the layout rule at a card's floor in screen pixels (7 px), never refitted (no per-frame work).
+                t.gameObject.AddComponent<CardText>();
+                return t;
+            }
+            p.Number = StaticText("Number", at, l.Gauge, l.Number, Numeral, TextAnchor.MiddleCenter, true);
+            float colW = l.To - l.From, colX = (l.From + l.To) / 2;
+            if (size == Size.Case)
+            {
+                // Row 1: the grade (left) and the house (right, dropped first); row 2: the card's name, cut with "…".
+                float inner = lw.y - 2 * l.Rules - 2;
+                p.Grade = StaticText("Grade", new Vector2(colX, inner / 2 - 8), new Vector2(colW, 16), 14, Umber, TextAnchor.MiddleLeft, true);
+                p.House = StaticText("House", new Vector2(colX, inner / 2 - 8), new Vector2(colW, 16), 10, House, TextAnchor.MiddleRight, true);
+                p.Name = StaticText("Name", new Vector2(colX, inner / 2 - 16 - 7), new Vector2(colW, 14), 12, Brown, TextAnchor.MiddleLeft, false);
+            }
+            else
+            {
+                p.Grade = StaticText("Grade", new Vector2(colX, 0), new Vector2(colW, 14), 11, Umber, TextAnchor.MiddleLeft, true);
+                p.House = StaticText("House", new Vector2(colX, 0), new Vector2(colW, 12), 10, House, TextAnchor.MiddleRight, true);
+                p.Name = StaticText("Name", new Vector2(colX, 0), new Vector2(colW, 12), 12, Brown, TextAnchor.MiddleLeft, false);
+                p.House.gameObject.SetActive(false);
+                p.Name.gameObject.SetActive(false);
+            }
+            var glassRt = Ui.Placed("Glass", p.Root, Vector2.zero, s.Case + 2 * s.Pad * Vector2.one);
+            p.Glass = glassRt.gameObject.AddComponent<RawImage>();
+            p.Glass.raycastTarget = false;
+            p.Glass.texture = SlabTextures.Sticker;
+            var shared = SharedGlass(size);
+            if (shared != null) p.Glass.material = shared;
+            else p.Glass.enabled = false;
+            p.Root.gameObject.SetActive(false);
+            return p;
+        }
+
+        /// <summary>
+        /// Shows <paramref name="copy"/> in a pooled slab (null hides it): its face and finish, its label for the canvas
+        /// scale now (a text under the 7 px card floor on screen drops: the house first; the name is cut with "…").
+        /// </summary>
+        public static void Bind(SlabPocket p, CardCopy? copy, CardInfo? info, string setCode)
+        {
+            // Another copy: its live glass (if any) is set up again for it by the caller's next SetLive.
+            if (p.Live && !ReferenceEquals(p.Copy, copy)) SetLive(p, false);
+            p.Copy = copy;
+            if (copy == null) { SetLive(p, false); p.Root.gameObject.SetActive(false); return; }
+            p.Root.gameObject.SetActive(true);
+            var s = ShapeOf(p.Size);
+            CardFace.Draw(p.Art, copy.Code, info, s.Card);
+            CardFoil.Apply(p.Art, info, copy.Rarity, 0.6f, copy.Look);
+            int g = copy.IsSlab ? copy.Slab : copy.Floor;
+            float ppu = LabelFit.PxPerUnit(p.Label);
+            bool Reads(Text t) => t.fontSize * ppu >= CardText.NameFloor - 0.01f;
+            p.Number.text = g > 0 ? g.ToString() : "";
+            var word = g > 0 ? Grades.Word(g).ToUpperInvariant() : "";
+            p.Grade.text = p.Size == Size.Case ? $"{word} {(g > 0 ? Grades.Glyph(g) : "")}".Trim() : word;
+            p.Grade.enabled = Reads(p.Grade);
+            if (p.Size == Size.Case)
+            {
+                p.House.text = "GAUGE & GILT";
+                float room = p.Grade.rectTransform.sizeDelta.x;
+                bool both = WidthAt(p.Grade, p.Grade.text, p.Grade.fontSize) + WidthAt(p.House, p.House.text, p.House.fontSize) + 6 <= room;
+                p.House.gameObject.SetActive(Reads(p.House) && both);
+                var name = info?.Name ?? copy.Code.ToString();
+                p.Name.text = CutTo(p.Name, name, p.Name.rectTransform.sizeDelta.x);
+                p.Name.enabled = Reads(p.Name);
+            }
+        }
+
+        /// <summary><paramref name="text"/> on one line at the text's size, cut with "…" to <paramref name="room"/>.</summary>
+        private static string CutTo(Text t, string text, float room)
+        {
+            if (WidthAt(t, text, t.fontSize) <= room) return text;
+            for (int n = text.Length - 1; n > 0; n--)
+            {
+                var cut = text.Substring(0, n).TrimEnd() + "…";
+                if (WidthAt(t, cut, t.fontSize) <= room) return cut;
+            }
+            return "…";
+        }
+
+        /// <summary>
+        /// Gives a pooled slab the live glass (its own material, following the card's light and the pointer) or puts it back
+        /// on the shared static one. The caller keeps one live at a time.
+        /// </summary>
+        public static void SetLive(SlabPocket p, bool live)
+        {
+            if (p.Live == live) return;
+            var glass = p.Glass.GetComponent<SlabGlass>();
+            if (!live)
+            {
+                p.Live = false;
+                DebugLiveGlasses = Mathf.Max(0, DebugLiveGlasses - 1);
+                if (glass != null) glass.enabled = false;
+                if (SharedGlass(p.Size) is Material shared) p.Glass.material = shared;
+                return;
+            }
+            if (p.Copy == null || LiveGlass(p.Size) is not Material material) return;
+            if (glass == null) glass = p.Glass.gameObject.AddComponent<SlabGlass>();
+            glass.enabled = true;
+            glass.Init(p.Size, p.Glass, p.ArtRt, ShapeOf(p.Size).Case, material, p.Copy.Seed, ownsMaterial: false);
+            glass.Follow(p.Art.GetComponent<CardFoil>());
+            p.Live = true;
+            DebugLiveGlasses++;
         }
 
         // ---- Grid tiles -------------------------------------------------------------------------------------

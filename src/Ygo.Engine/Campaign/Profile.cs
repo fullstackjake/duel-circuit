@@ -644,15 +644,20 @@ namespace Ygo.Engine.Campaign
             return false;
         }
 
+        /// <summary>The copy ids the owning profile shows on the Album's front page and shelf (set by <see cref="Profile"/>'s constructor; null: none).</summary>
+        public Func<ISet<int>>? ShownIds;
+
         /// <summary>
         /// What Sell spares would sell (spec 3), per card: every copy but the best <see cref="DeckCopies"/> playable copies of
         /// each text, the best copy of every version, slabs, copies at the desk, gifts (Paid 0) and pinned copies
-        /// (<paramref name="pinnedIds"/>, <see cref="CopyPins.PinnedIds"/>), and never so many that a card's playable copies
+        /// (<paramref name="pinnedIds"/>, <see cref="CopyPins.PinnedIds"/>), copies on the Album's front page or a stand
+        /// (<see cref="AlbumFront.IsShown"/>, through <see cref="ShownIds"/>), and never so many that a card's playable copies
         /// drop below what a saved deck needs (<paramref name="neededByDecks"/>: the worst go first). Cards in code order.
         /// </summary>
         public List<CardCopy> Spares(Func<uint, int> neededByDecks, ISet<int> pinnedIds)
         {
             var spares = new List<CardCopy>();
+            var shown = ShownIds?.Invoke() ?? (ISet<int>)new HashSet<int>();
             foreach (var code in _cards.Keys.OrderBy(c => c).ToList())
             {
                 var list = _cards[code];
@@ -664,7 +669,7 @@ namespace Ygo.Engine.Campaign
                 int room = Count(code) - Math.Max(0, neededByDecks(code));
                 if (room <= 0) continue;
                 // Worst first (the list is best first), so the copies a deck would play stay.
-                var sell = list.Where(c => !keep.Contains(c) && !c.IsSlab && !c.AtDesk && c.Paid > 0 && !pinnedIds.Contains(c.Id)).Reverse().Take(room);
+                var sell = list.Where(c => !keep.Contains(c) && !c.IsSlab && !c.AtDesk && c.Paid > 0 && !pinnedIds.Contains(c.Id) && !shown.Contains(c.Id)).Reverse().Take(room);
                 spares.AddRange(sell);
             }
             return spares;
@@ -1138,6 +1143,23 @@ namespace Ygo.Engine.Campaign
         public bool AlbumOpened;
 
         /// <summary>
+        /// The Album's front page and Champion's shelf (JAK-40, <see cref="AlbumFront"/>): the copies you placed in the 10
+        /// front-page slots (0 = the hero) and on the 10 stands (null: Odile's pick fills it), and the plates engraved for
+        /// copies (copy id -> plate). Saved as optional "front &lt;slot&gt; &lt;copy id&gt; &lt;code&gt;", "shelf &lt;stand&gt; &lt;copy id&gt; &lt;code&gt;"
+        /// and "plate &lt;copy id&gt; &lt;kind&gt; &lt;yyyy-mm-dd&gt;" lines, written only when set; load keeps them as read
+        /// (<see cref="AlbumFront.Prune"/> clears dead ones when the Album opens). New Game+ keeps them.
+        /// </summary>
+        public ShownSlot?[] Front = new ShownSlot?[AlbumFront.Slots];
+        public ShownSlot?[] Shelf = new ShownSlot?[AlbumFront.Stands];
+        public Dictionary<int, Plate> Plates = new Dictionary<int, Plate>();
+
+        /// <summary>Hooks the collection to this profile's front page and shelf, so <see cref="Collection.Spares"/> keeps shown copies.</summary>
+        public Profile()
+        {
+            Collection.ShownIds = () => AlbumFront.ShownIds(this);
+        }
+
+        /// <summary>
         /// The card shop's memory (SHOP-REWORK-SPEC section 7): visits from the campaign (<see cref="Arrivals.Visit"/>), the
         /// newest shop year seen (0: never visited; it only grows, so New Game+ brings nothing back as new), the years whose
         /// sets arrived on which visit (dropped once they're no longer new), and each voice hook's count of lines played once
@@ -1308,6 +1330,9 @@ namespace Ygo.Engine.Campaign
             if (WishlistFor.Length > 0) sb.AppendLine($"wishfor {WishlistFor}");
             foreach (var w in Wishlist.OrderBy(p => p.Key)) sb.AppendLine($"wish {w.Key} {w.Value}");
             if (AlbumLastSeen > 0 || AlbumOpened) sb.AppendLine($"album {AlbumLastSeen} {(AlbumOpened ? 1 : 0)}");
+            for (int i = 0; i < Front.Length; i++) if (Front[i] is ShownSlot f) sb.AppendLine($"front {i} {f.CopyId} {f.Code}");
+            for (int i = 0; i < Shelf.Length; i++) if (Shelf[i] is ShownSlot f) sb.AppendLine($"shelf {i} {f.CopyId} {f.Code}");
+            foreach (var pl in Plates.OrderBy(p => p.Key)) sb.AppendLine($"plate {pl.Key} {pl.Value.Kind.ToString().ToLowerInvariant()} {pl.Value.Date}");
             foreach (var b in BandStartLevel.OrderBy(p => p.Key)) sb.AppendLine($"bandlevel {b.Key} {b.Value}");
             if (ShopVisits > 0) sb.AppendLine($"shopvisits {ShopVisits}");
             if (ShopYearSeen > 0) sb.AppendLine($"shopseen {ShopYearSeen}");
@@ -1429,6 +1454,21 @@ namespace Ygo.Engine.Campaign
                     case "album" when parts.Length >= 1 && int.TryParse(parts[0], out var albumSeen):
                         profile.AlbumLastSeen = Math.Max(0, albumSeen);
                         profile.AlbumOpened = parts.Length > 1 && parts[1] != "0";
+                        break;
+                    // The Album's front page and shelf: "front|shelf <slot> <copy id> <code>", "plate <copy id> <kind> <yyyy-mm-dd>" (bad lines skipped).
+                    case "front" or "shelf" when parts.Length >= 3 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var shownAt)
+                                                 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var shownId)
+                                                 && uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var shownCode):
+                    {
+                        var slots = key == "front" ? profile.Front : profile.Shelf;
+                        if (shownAt < slots.Length) slots[shownAt] = new ShownSlot { CopyId = shownId, Code = shownCode };
+                        break;
+                    }
+                    case "plate" when parts.Length >= 3 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var plateId)
+                                      && Enum.TryParse<PlateKind>(parts[1], true, out var plateKind) && Enum.IsDefined(typeof(PlateKind), plateKind)
+                                      && parts[1].All(char.IsLetter)
+                                      && DateTime.TryParseExact(parts[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _):
+                        profile.Plates[plateId] = new Plate { Kind = plateKind, Date = parts[2] };
                         break;
                     case "copies" when parts.Length == 2 && uint.TryParse(parts[0], out var salt) && int.TryParse(parts[1], out var next):
                         profile.Collection.Salt = salt;

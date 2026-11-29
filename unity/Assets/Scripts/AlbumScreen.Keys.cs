@@ -62,7 +62,7 @@ namespace YgoCampaign.Game
 
         private struct AlbumKeys
         {
-            public bool Esc, Tab, Shift, Q, E, PageUp, PageDown, Home, End, S, R, F, C, G, T, X, W, P, L, Slash, Find, LT, RT, PadX;
+            public bool Esc, Tab, Shift, Q, E, PageUp, PageDown, Home, End, S, R, F, C, G, T, X, W, P, L, Slash, Find, LT, RT, PadX, A, D, H, M, N, Del;
         }
 
         private static AlbumKeys ReadLetters()
@@ -91,6 +91,12 @@ namespace YgoCampaign.Game
             k.P = K(UnityEngine.InputSystem.Key.P);
             k.L = K(UnityEngine.InputSystem.Key.L);
             k.Slash = K(UnityEngine.InputSystem.Key.Slash);
+            k.A = K(UnityEngine.InputSystem.Key.A) && !mod;
+            k.D = K(UnityEngine.InputSystem.Key.D) && !mod;
+            k.H = K(UnityEngine.InputSystem.Key.H);
+            k.M = K(UnityEngine.InputSystem.Key.M);
+            k.N = K(UnityEngine.InputSystem.Key.N);
+            k.Del = K(UnityEngine.InputSystem.Key.Delete) || K(UnityEngine.InputSystem.Key.Backspace);
             if (UnityEngine.InputSystem.Gamepad.current != null)
             {
                 k.LT = ControllerSupport.WasPressed(PadAction.Ask);
@@ -108,6 +114,9 @@ namespace YgoCampaign.Game
             k.C = Input.GetKeyDown(KeyCode.C); k.G = Input.GetKeyDown(KeyCode.G); k.T = Input.GetKeyDown(KeyCode.T);
             k.X = Input.GetKeyDown(KeyCode.X); k.W = Input.GetKeyDown(KeyCode.W); k.P = Input.GetKeyDown(KeyCode.P);
             k.L = Input.GetKeyDown(KeyCode.L); k.Slash = Input.GetKeyDown(KeyCode.Slash);
+            k.A = Input.GetKeyDown(KeyCode.A); k.D = Input.GetKeyDown(KeyCode.D); k.H = Input.GetKeyDown(KeyCode.H);
+            k.M = Input.GetKeyDown(KeyCode.M); k.N = Input.GetKeyDown(KeyCode.N);
+            k.Del = Input.GetKeyDown(KeyCode.Delete) || Input.GetKeyDown(KeyCode.Backspace);
 #endif
             return k;
         }
@@ -119,6 +128,7 @@ namespace YgoCampaign.Game
             if (_panelDirty && Time.unscaledTime - _panelDrawn >= 0.08f) DrawPanel();
             AdvanceTurn();
             AnimateStamp();
+            ShowNextQueued();
             if (_pendingSearch != null && Time.unscaledTime - _searchAt >= 0.15f) ApplySearch();
 #if ENABLE_INPUT_SYSTEM
             if (Pad) ControllerSupport.Legend = PadLegendCached();
@@ -200,11 +210,12 @@ namespace YgoCampaign.Game
         public int DebugRepeats { get; private set; }
 
         private static bool AnyLetter(AlbumKeys k) => k.Esc || k.Tab || k.Q || k.E || k.PageUp || k.PageDown || k.Home || k.End || k.S || k.R || k.F || k.C || k.G
-            || k.T || k.X || k.W || k.P || k.L || k.Slash || k.Find || k.LT || k.RT || k.PadX;
+            || k.T || k.X || k.W || k.P || k.L || k.Slash || k.Find || k.LT || k.RT || k.PadX || k.A || k.D || k.H || k.M || k.N || k.Del;
 
         private void Keys(ArrowNav.Keys arrows, AlbumKeys k)
         {
             var move = arrows.Move;
+            if (_plateMenu != null) { PlateKeys(arrows, k); return; }
             if (FindOpen) { FindKeys(move.y < 0, move.y > 0, k.PageUp, k.PageDown, arrows.Enter, k.Esc || k.P); return; }
             if (_sortMenu != null)
             {
@@ -227,18 +238,72 @@ namespace YgoCampaign.Game
                 return;
             }
             if (k.Esc) { Back(); return; }
+            if (_placing != null) { PlaceKeys(arrows, k); return; }
             if (k.Tab || k.LT || k.RT)
             {
                 int delta = k.LT || (k.Tab && k.Shift) ? -1 : 1;
-                SwitchTab((Tab)(((int)_tab + delta + 3) % 3));
+                SwitchTab((Tab)(((int)_tab + delta + 4) % 4));
                 return;
             }
             if (k.Slash || k.Find) { FocusSearch(); return; }
             bool shelf = _tab == Tab.Sets && _openSet == null;
             if (shelf) { ShelfKeys(arrows, k); return; }
             if (_focus == Focus.Related) { RelatedKeys(arrows, k); return; }
+            if (_tab == Tab.Front) { FrontKeys(arrows, k); return; }
             if (_focus == Focus.Panel) { PanelKeys(arrows, k); return; }
             PageKeys(arrows, k);
+        }
+
+        // ---- The Front tab (UI doc 15.1) --------------------------------------------------------------------------------
+
+        private void FrontKeys(ArrowNav.Keys arrows, AlbumKeys k)
+        {
+            var move = arrows.Move;
+            bool panel = _focus == Focus.Panel;
+            if (panel && move.y != 0) { PanelStep(move.y); return; }
+            if (move != Vector2Int.zero)
+            {
+                FrontStep(move);
+                if (panel) { _focus = Focus.Panel; DrawPanel(); }
+                return;
+            }
+            if (arrows.Enter)
+            {
+                if (panel) { if (_panelRows.Count > 0) _panelRows[Mathf.Clamp(_panelCursor, 0, _panelRows.Count - 1)].enter(); }
+                else FocusPanel(true);
+                return;
+            }
+            if (k.Q || k.PageUp) { FrontTurnBy(-1); return; }
+            if (k.E || k.PageDown) { FrontTurnBy(1); return; }
+            if (panel && k.Home) { _panelCursor = 0; MarkPanel(scroll: true); return; }
+            if (panel && k.End) { _panelCursor = Math.Max(0, _panelRows.Count - 1); MarkPanel(scroll: true); return; }
+            if (k.Home) { FrontJump(0); return; }
+            if (k.End) { FrontJump(FrontSpreads - 1); return; }
+            int code = _fCursor;
+            var copy = CopyOfStop(code);
+            bool slot = code >= StopSlot && code < StopStand, stand = code >= StopStand && code < StopWell, well = code >= StopWell && code < StopGus;
+            if (copy != null)
+            {
+                if (k.H && slot && code > StopSlot) { MakeHero(code - StopSlot); return; }
+                if (k.M && (slot || stand)) { BeginPlace(copy, stand, from: code); return; }
+                if (k.Del && slot) { TakeOffSlot(code - StopSlot); return; }
+                if (k.Del && stand) { TakeOffStandAt(code - StopStand); return; }
+                if (k.N && stand) { OpenPlateMenu(code - StopStand); return; }
+                if (k.A && (well || stand)) { BeginPlace(copy, stand: false); return; }
+                if (k.D && (well || (slot && copy.IsSlab))) { BeginPlace(copy, stand: true); return; }
+                if (panel && k.PadX) { ToggleWish(copy.Code); return; }
+            }
+            CardKeys(k);
+        }
+
+        /// <summary>Place mode: the arrows between the targets, Enter puts it there; Q / E, tabs and the chips do nothing.</summary>
+        private void PlaceKeys(ArrowNav.Keys arrows, AlbumKeys k)
+        {
+            var move = arrows.Move;
+            if (move != Vector2Int.zero) { FrontStep(move); return; }
+            if (arrows.Enter) { if (_fStops.Any(s => s.code == _fCursor)) CommitPlace(_fCursor); return; }
+            if (k.Home && _fStops.Count > 0) { SetFrontCursor(_fStops[0].code); return; }
+            if (k.End && _fStops.Count > 0) { SetFrontCursor(_fStops[_fStops.Count - 1].code); return; }
         }
 
         private static Vector2 Center(RectTransform rt)
@@ -259,6 +324,8 @@ namespace YgoCampaign.Game
         /// <summary>Esc / B: the Related view, then panel focus, then an open set, then the album closes.</summary>
         private void Back()
         {
+            if (_plateMenu != null) { ClosePlateMenu(); return; }
+            if (_placing != null) { CancelPlace(restore: true); return; }
             if (FindOpen) { CloseFindPanel(); return; }
             if (MenuOpen) { CloseMenus(); BuildToolbar(); return; }
             if (_focus == Focus.Related) { CloseRelated(); return; }
@@ -300,6 +367,13 @@ namespace YgoCampaign.Game
             if (k.W) { ToggleWish(p.Code); return true; }
             if (k.P) { OpenFindPanel(p.Code); return true; }
             if (k.L && p.Kind == PocketKind.Card && RelatedOf(p.Code).Count > 0) { OpenRelated(p.Code); return true; }
+            if (p.Kind == PocketKind.Card && _tab != Tab.Front && p.Copy != null)
+            {
+                // A: Put on front page; D: Put on a stand (the shown copy a slab), from any owned-card pocket or its panel.
+                var shown = _focus == Focus.Panel ? _shownCopy ?? p.Copy : p.Copy;
+                if (k.A) { BeginPlace(shown, stand: false); return true; }
+                if (k.D && shown.IsSlab) { BeginPlace(shown, stand: true); return true; }
+            }
             return false;
         }
 
@@ -417,7 +491,7 @@ namespace YgoCampaign.Game
         public void ControllerPage(int delta)
         {
             FinishTurn();
-            if (FindOpen || MenuOpen) return;
+            if (FindOpen || MenuOpen || _placing != null || _plateMenu != null) return;
             if (_tab == Tab.Sets && _openSet == null) ShelfTurn(delta);
             else if (_focus == Focus.Related) RelatedPage(delta);
             else { TurnBy(delta); if (_focus == Focus.Panel) DrawPanel(); }
@@ -427,7 +501,7 @@ namespace YgoCampaign.Game
         public void ControllerView()
         {
             FinishTurn();
-            if (FindOpen) return;
+            if (FindOpen || _tab == Tab.Front || _placing != null || _plateMenu != null) return;
             if (_filters != null) { CloseMenus(); BuildToolbar(); return; }
             if (_tab == Tab.Cards) OpenFilters(false, true);
             else if (_tab == Tab.Sets && _openSet == null) NextShelfSort(1);
@@ -436,7 +510,7 @@ namespace YgoCampaign.Game
         /// <summary>View: pages or grid.</summary>
         public void ControllerLayout()
         {
-            if (FindOpen || MenuOpen || (_tab == Tab.Sets && _openSet == null)) return;
+            if (FindOpen || MenuOpen || (_tab == Tab.Sets && _openSet == null) || _tab == Tab.Front || _placing != null || _plateMenu != null) return;
             ToggleLayout();
         }
 
@@ -446,13 +520,25 @@ namespace YgoCampaign.Game
         {
             string text;
             if (typing) text = "Enter go to the first match · Esc stop typing";
+            else if (_plateMenu != null) text = "Up/Down choose · Enter choose · Esc close";
+            else if (_placing != null) text = _placeStand ? "Arrows pick a stand · Enter put it here · Esc go back" : "Arrows pick a pocket · Enter put it here · Esc go back";
+            else if (_tab == Tab.Front && _focus == Focus.Panel)
+                text = "Up/Down buttons and versions · Left/Right previous or next · P find in packs · W wishlist · L related · Esc back to the pages";
+            else if (_tab == Tab.Front)
+                text = PageAt(_fSpread * 2).kind switch
+                {
+                    FrontPage.Bookplate => "Arrows move · Q/E turn · Enter look closer · H make hero · M move · Del take off · Tab tabs · Esc back",
+                    FrontPage.ShelfA => "Arrows move · Q/E turn · Enter look closer · M move · Del take off · N choose plate · Tab tabs · Esc back",
+                    FrontPage.Case => "Arrows move · Q/E turn · Enter look closer · A front page · D stand · Tab tabs · Esc back",
+                    _ => "Arrows move · Q/E turn · Home/End first/last · Tab tabs · Esc back",
+                };
             else if (_tab == Tab.Sets && _openSet == null)
                 text = "Arrows move · Q/E turn · Enter open · T sets or themes · S sort · / search · Tab tabs · Esc back";
             else if (_focus == Focus.Related) text = "Arrows move · Q/E page · Enter go to it (owned) or find in packs (missing) · W wishlist · Esc back to the card";
-            else if (_focus == Focus.Panel) text = "Up/Down versions and copies · Left/Right previous or next card · P find in packs · W wishlist · L related · Esc back to the pages";
+            else if (_focus == Focus.Panel) text = "Up/Down versions and copies · Left/Right previous or next card · P find in packs · W wishlist · L related · A front page · D stand · Esc back to the pages";
             else if (_tab == Tab.Sets) text = "Arrows move · Q/E turn · Enter look closer · X missing / owned · G grid · W wishlist · Esc all sets";
             else if (_tab == Tab.Appraisal) text = "Arrows move · Q/E turn · Home/End first/last · Enter look closer · G grid · Tab tabs · Esc back";
-            else text = "Arrows move · Q/E turn · Home/End first/last · Enter look closer · S sort · R order · F filters · T theme · C every copy · G grid · / search · Tab tabs · Esc back";
+            else text = "Arrows move · Q/E turn · Home/End first/last · Enter look closer · S sort · R order · F filters · T theme · C every copy · G grid · A front page · D stand · / search · Tab tabs · Esc back";
             if (_hints.text == text) return;
             _hints.text = text;
             _hints.fontSize = UiTheme.Size(TextRole.Caption);
@@ -466,7 +552,7 @@ namespace YgoCampaign.Game
         /// <summary>The pad legend, built again only when what it depends on (tab, level, focus) changes, not every frame.</summary>
         private string PadLegendCached()
         {
-            int state = (int)_tab * 100 + (_openSet == null ? 0 : 10) + (int)_focus;
+            int state = (int)_tab * 100 + (_openSet == null ? 0 : 10) + (int)_focus + (_placing != null ? 1000 : 0) + (_plateMenu != null ? 2000 : 0);
             if (state != _legendState || _legend.Length == 0) { _legendState = state; _legend = PadLegend(); }
             return _legend;
         }
@@ -474,6 +560,10 @@ namespace YgoCampaign.Game
         private string PadLegend()
         {
             string L(PadAction a) => ControllerBindings.Label(a);
+            if (_plateMenu != null) return $"D-pad choose · {L(PadAction.Select)} choose · {L(PadAction.Back)} close";
+            if (_placing != null) return $"D-pad pick a pocket · {L(PadAction.Select)} put it here · {L(PadAction.Back)} cancel";
+            if (_tab == Tab.Front && _focus == Focus.Pages)
+                return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Ask)}/{L(PadAction.CheckField)} tab · {L(PadAction.Select)} look closer · {L(PadAction.Back)} back";
             if (_tab == Tab.Sets && _openSet == null) return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Select)} open · {L(PadAction.Back)} back · {L(PadAction.Extra)} sort";
             if (_focus == Focus.Related) return $"D-pad move · {L(PadAction.PagePrev)}/{L(PadAction.PageNext)} page · {L(PadAction.Select)} go or find · {L(PadAction.RightClick)} wishlist · {L(PadAction.Back)} back to the card";
             if (_focus == Focus.Panel) return $"D-pad versions and cards · {L(PadAction.RightClick)} wishlist · {L(PadAction.Select)} press · {L(PadAction.Back)} back to the pages";

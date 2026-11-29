@@ -67,6 +67,10 @@ namespace YgoCampaign.Game
             string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", "<.*?>", "");
             var album = _album;
 
+            // ==== JAK-40 first: the Front tab, place mode, the shelf, the case, plates (its own test saves) ================
+            yield return AlbumFrontCheck(folder, Report, keys);
+            AlbumScreen.DebugNewSession();
+
             // ==== A campaign ==============================================================================================
             _campaign.Start(CampaignState.Starters[0]);
             var profile = _campaign.Profile!;
@@ -108,8 +112,9 @@ namespace YgoCampaign.Game
             for (int i = 0; i < 20 && _storyScreen.IsOpen; i++) { _storyScreen.DebugAdvance(); yield return Frames(2); }
             if (_storyScreen.IsOpen) _storyScreen.DebugFinish();
             yield return Frames(4);
-            Report($"the first open plays Gus's scene (\"{_storyScreen.DebugText}\": {scene}), then the Album opens on Cards with his tip (\"{album.DebugStatus}\")",
-                scene && album.IsOpen && album.DebugTab == AlbumScreen.Tab.Cards && album.DebugStatus.Contains("turn the pages") && profile.AlbumOpened && profile.Seen.Contains("album-gift"));
+            // JAK-40: the first open of a session opens on Front (it was Cards in v1); Gus's tip still comes first.
+            Report($"the first open plays Gus's scene (\"{_storyScreen.DebugText}\": {scene}), then the Album opens on Front with his tip (\"{album.DebugStatus}\")",
+                scene && album.IsOpen && album.DebugTab == AlbumScreen.Tab.Front && album.DebugStatus.Contains("turn the pages") && profile.AlbumOpened && profile.Seen.Contains("album-gift"));
             yield return Press(Key.Escape);
             yield return Frames(2);
             Report("Esc closes the Album, back to the campaign screen", !album.IsOpen && _campaignScreen.IsOpen);
@@ -185,6 +190,9 @@ namespace YgoCampaign.Game
             Report($"the header button counts the new cards (\"{buttonLabel}\")", buttonLabel == $"Album ({news})");
             yield return Press(Key.B);
             yield return Frames(4);
+            // (The Album opens where it was: Front, since this session's first open; the New chip is the Cards tab's.)
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            yield return Frames(2);
             Report($"the New chip: \"{album.DebugNewChip}\" ({news} cards with a copy newer than the last visit)", news > 0 && album.DebugNewChip == $"{news} new since last time");
             List<(string kind, uint code, int copy, string theme)> Cards() => album.DebugPockets.Where(p => p.kind == "Card").ToList();
             var cards = Cards();
@@ -713,6 +721,8 @@ namespace YgoCampaign.Game
             Report($"Appraisal: #1 is the most valuable copy ({Name(best.Code)}, {c.Value(best):N0} DP: #{first.copy} of {best.Id}); 36 ranked",
                 album.DebugTab == AlbumScreen.Tab.Appraisal && first.copy == best.Id && album.DebugPockets.Count == Math.Min(36, c.Total));
             int odile = album.DebugOdileComputed;
+            // Four tabs now (Front, Cards, Sets, Appraisal): four Tabs come back.
+            yield return Press(Key.Tab);
             yield return Press(Key.Tab);
             yield return Press(Key.Tab);
             yield return Press(Key.Tab);
@@ -802,6 +812,486 @@ namespace YgoCampaign.Game
             Debug.Log($"album check: done, {bad} failed");
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();
+        }
+
+        /// <summary>
+        /// `-albumcheck`'s JAK-40 rows (docs/dev/ALBUM-NEXT-UI-2026-11-29.md section 17, the JAK-40 rows): test saves built
+        /// here with filler copies. A fresh save opens on Front at a session's first open (B) with 10 faces, all Odile's
+        /// picks; place mode from a Cards pocket (A) and back; Esc cancels; Move swaps, Make hero, Take off (a top copy stays
+        /// on show, tagged); a slab hero (one live slab); 6 slabs: shelf A 5 stands, shelf B 1 centred, the ledger, Gus's page
+        /// and the inside back cover, no blank page, one live glass; plates (5 rows, 4 with no printing; the plate on the base
+        /// and in the panel); the display row on Cards; 0 slabs: dust and Odile's empty line, no buy button; 14 slabs: a case
+        /// page of 4 wells, labels at the card floor (the house dropped at 720p); a vanished front copy and plated stand copy;
+        /// reduced motion; frame times on the shelf and case spreads; no DP moved.
+        /// </summary>
+        private IEnumerator AlbumFrontCheck(string folder, Action<string, bool> report, Keyboard keys)
+        {
+            void Report(string what, bool ok) => report("JAK-40: " + what, ok);
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            IEnumerator Press(params Key[] held)
+            {
+                InputSystem.QueueStateEvent(keys, new KeyboardState(held));
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return Frames(2);
+            }
+            IEnumerator Shot(string name)
+            {
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"album-{name}.png"));
+                yield return TextRule($"album-{name}", report);
+                yield return null;
+            }
+            var album = _album;
+            bool small = Screen.height <= 760;
+            const int Slot = 1000, Stand = 2000;
+
+            // ---- A fresh save: B opens on Front, all Odile's picks ------------------------------------------------------
+            _campaign.Start(CampaignState.Starters[0]);
+            var profile = _campaign.Profile!;
+            var c = profile.Collection;
+            var printings = _campaign.Printings!;
+            profile.AlbumOpened = true; // the first-open scene is v1's row
+            profile.AlbumLastSeen = c.All.Select(x => x.Id).DefaultIfEmpty(0).Max();
+            _campaign.Save();
+            CardCopy Add(uint code, Rarity rarity, int grade, int paid, int slab = 0, string set = "")
+            {
+                var copy = new CardCopy { Code = code, Rarity = rarity, Grade = grade, Slab = slab, Floor = slab, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = paid, Set = set, Printed = "2002-03" };
+                c.Insert(copy);
+                return copy;
+            }
+            string SetOf(uint code) => printings.Of(code, _cardPack!.Get(code)?.Alias ?? 0).Select(pr => pr.SetCode).FirstOrDefault() ?? "";
+            string Name(uint code) => _cardPack!.Get(code)?.Name ?? "";
+            int dp0 = profile.Dp, spent0 = profile.DpSpent.Values.Sum(), earned0 = profile.DpEarned.Values.Sum();
+            AlbumScreen.DebugNewSession();
+            _campaignScreen.Open();
+            yield return Frames(3);
+            yield return Press(Key.B);
+            yield return Frames(4);
+            var show = album.DebugShowcase;
+            Report($"B opens the Album on Front at the session's first open (tab {album.DebugTab}, spread {album.DebugFrontSpread + 1}; pages {string.Join(", ", album.DebugFrontPages)})",
+                album.IsOpen && album.DebugTab == AlbumScreen.Tab.Front && album.DebugFrontSpread == 0);
+            Report($"a fresh save: hero + 9 pockets, all Odile's picks, ten different cards ({show.Count(x => x.pick)} picks; summary \"{album.DebugSummary}\")",
+                show.Count == 10 && show.All(x => x.pick && x.copy != 0) && show.Select(x => c.All.First(y => y.Id == x.copy).Code).Distinct().Count() == 10
+                && album.DebugSummary == "The front page · Odile's picks");
+            var words = album.DebugFrontText;
+            int pickTags = words.Split('\n').Count(l => l == "ODILE'S PICK");
+            Report($"10 faces exactly ({album.DebugFrontFaces}), 10 ODILE'S PICK tags ({pickTags}), no slab built ({album.DebugHeroSlabs}); the bookplate: \"This album belongs to you\", \"Cover: Gus's Old Album\"",
+                album.DebugFrontFaces == 10 && pickTags == 10 && album.DebugHeroSlabs == 0 && words.Contains("This album belongs to you") && words.Contains("Cover: Gus's Old Album"));
+            Report($"the first visit: Gus's front-page tip, then Odile's picks line (\"{album.DebugStatus}\"; queued {string.Join(" / ", album.DebugQueue)})",
+                album.DebugStatus.Contains("Up front's for showing off") && album.DebugQueue.Any(q => q.Contains("Until you choose")));
+            yield return Shot("front-picks");
+            yield return Press(Key.DownArrow);
+            yield return Frames(2);
+            Report($"…one per action: Odile's picks line next (\"{album.DebugStatus}\")", album.DebugStatus.Contains("Until you choose"));
+            Report($"the Front toolbar has the section chips and no search or sort (\"{album.DebugHints}\")",
+                album.DebugHints.StartsWith("Arrows move · Q/E turn") && !album.DebugHints.Contains("search"));
+
+            // ---- Place mode from a Cards pocket (A), and back ------------------------------------------------------------
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            yield return Frames(2);
+            var pockets = album.DebugPockets.Where(x => x.kind == "Card").ToList();
+            var picked = new HashSet<int>(show.Select(x => x.copy));
+            var first = pockets.First(x => !picked.Contains(x.copy));
+            album.DebugSelect(first.code);
+            int cardsCursor = album.DebugCursor;
+            yield return Press(Key.A);
+            yield return Frames(2);
+            string hint = $"Pick a pocket for {Name(first.code)}. Enter puts it there. Esc goes back.";
+            var row = album.DebugDisplayRow;
+            Report($"A on a Cards pocket: place mode on Front spread 1 ({album.DebugTab}, {album.DebugFrontSpread + 1}), 10 dashed targets ({album.DebugPlaceTargets}), the cursor on the hero ({album.DebugFrontCursor}), status the place hint (\"{album.DebugStatus}\"), PLACING ({album.DebugPanelCaption}), only Cancel ({string.Join(",", row.buttons)})",
+                album.DebugPlacing && album.DebugTab == AlbumScreen.Tab.Front && album.DebugFrontSpread == 0 && album.DebugPlaceTargets == 10 && album.DebugFrontCursor == Slot
+                && album.DebugStatus == hint && album.DebugPanelCaption == "PLACING" && row.buttons.SequenceEqual(new[] { "Cancel" }));
+            yield return Shot("place");
+            yield return Press(Key.Escape);
+            yield return Frames(2);
+            Report($"Esc cancels: back on Cards at the same pocket ({album.DebugTab}, {album.DebugCursor} of {cardsCursor}), nothing placed",
+                !album.DebugPlacing && album.DebugTab == AlbumScreen.Tab.Cards && album.DebugCursor == cardsCursor && profile.Front.All(x => x == null));
+            // A click on another tab while placing ends place mode (nothing placed); the placing panel offers only Cancel.
+            {
+                yield return Press(Key.A);
+                yield return Frames(2);
+                var placingButtons = album.DebugPanelButtons;
+                var setsTab = transform.Find("AlbumCanvas")?.GetComponentsInChildren<Button>().FirstOrDefault(b => b.name == "TabSets");
+                bool foundTab = setsTab != null; // (the click rebuilds the tabs: the button is destroyed after it)
+                setsTab?.onClick.Invoke();
+                yield return Frames(3);
+                Report($"while placing the panel has no Find in packs, wishlist or Related ({string.Join(",", placingButtons)}); a click on the Sets tab ({foundTab}) ends place mode (placing {album.DebugPlacing}, tab {album.DebugTab}, caption {album.DebugPanelCaption}), nothing placed ({string.Join(",", profile.Front.Select(x => x?.CopyId ?? 0))})",
+                    foundTab && placingButtons.Contains("Cancel") && !placingButtons.Contains("FindInPacks") && !placingButtons.Contains("Wishlist") && !placingButtons.Contains("Related")
+                    && !album.DebugPlacing && album.DebugTab == AlbumScreen.Tab.Sets && album.DebugPanelCaption != "PLACING" && profile.Front.All(x => x == null));
+                album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+                yield return Frames(2);
+                album.DebugSelect(first.code);
+                yield return Frames(2);
+            }
+            yield return Press(Key.A);
+            yield return Press(Key.RightArrow);
+            int target = album.DebugFrontCursor;
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            row = album.DebugDisplayRow;
+            Report($"Right then Enter puts it in pocket {target - Slot} and returns to Cards ({album.DebugTab}, cursor {album.DebugCursor}): \"{album.DebugStatus}\", the display row says \"{row.state}\"",
+                target == Slot + 1 && profile.Front[1]?.CopyId == first.copy && album.DebugTab == AlbumScreen.Tab.Cards && album.DebugCursor == cardsCursor
+                && album.DebugStatus == $"{Name(first.code)} is on your front page." && row.state.Contains("On your front page"));
+            // Two more: the hero, then pocket 2 (each the first slot that isn't yours).
+            var second = pockets.First(x => !picked.Contains(x.copy) && x.copy != first.copy);
+            var third = pockets.First(x => !picked.Contains(x.copy) && x.copy != first.copy && x.copy != second.copy);
+            foreach (var x in new[] { second, third })
+            {
+                album.DebugSelect(x.code);
+                yield return Press(Key.A);
+                yield return Press(Key.Enter);
+                yield return Frames(2);
+            }
+            Report($"two more placed where nothing of yours was: the hero ({profile.Front[0]?.CopyId == second.copy}) and pocket 2 ({profile.Front[2]?.CopyId == third.copy})",
+                profile.Front[0]?.CopyId == second.copy && profile.Front[2]?.CopyId == third.copy);
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            yield return Frames(3);
+            words = album.DebugFrontText;
+            pickTags = words.Split('\n').Count(l => l == "ODILE'S PICK");
+            Report($"3 placed: \"{album.DebugSummary}\", 7 ODILE'S PICK tags ({pickTags})", album.DebugSummary == "The front page · 3 yours · 7 Odile's picks" && pickTags == 7);
+            yield return Shot("front-mixed");
+            album.DebugFrontSelect(Slot + 2);
+            yield return Frames(2);
+            row = album.DebugDisplayRow;
+            Report($"a placed pocket's panel: Make hero, Move, Take off ({string.Join(",", row.buttons)}; \"{row.state}\")",
+                row.buttons.SequenceEqual(new[] { "MakeHero", "Move", "TakeOff" }) && row.state.Contains("On your front page"));
+            yield return Shot("front-actions");
+            // Move (M): place mode from pocket 2; Enter on the first slot not yours (3) moves it there (pocket 2 is Odile's again).
+            yield return Press(Key.M);
+            int moveTo = album.DebugFrontCursor;
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            Report($"Move then Enter: pocket 2's copy to pocket {moveTo - Slot} (stays on Front: {album.DebugTab}); pocket 2 back to a pick",
+                moveTo == Slot + 3 && profile.Front[3]?.CopyId == third.copy && profile.Front[2] == null && album.DebugTab == AlbumScreen.Tab.Front && !album.DebugPlacing
+                && album.DebugShowcase[2].pick);
+            // A swap: Move pocket 3 onto pocket 1 (yours): they trade places.
+            album.DebugFrontSelect(Slot + 3);
+            yield return Press(Key.M);
+            album.DebugFrontSelect(Slot + 1);
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            Report($"Move onto a pocket of yours swaps them (1: {profile.Front[1]?.CopyId == third.copy}, 3: {profile.Front[3]?.CopyId == first.copy})",
+                profile.Front[1]?.CopyId == third.copy && profile.Front[3]?.CopyId == first.copy);
+            // Make hero (H): pocket 3 to the hero; the old hero (yours) to pocket 3.
+            album.DebugFrontSelect(Slot + 3);
+            yield return Press(Key.H);
+            yield return Frames(2);
+            Report($"H makes pocket 3 the hero and the old hero takes its pocket (hero {profile.Front[0]?.CopyId == first.copy}, 3: {profile.Front[3]?.CopyId == second.copy}); panel caption {album.DebugPanelCaption}",
+                profile.Front[0]?.CopyId == first.copy && profile.Front[3]?.CopyId == second.copy && album.DebugFrontCursor == Slot && album.DebugPanelCaption == "THE HERO");
+            // Take off a top copy: it stays on show as Odile's pick.
+            var top = album.DebugIndex!.Top(1)[0].Face;
+            album.DebugPlace(top, stand: false);
+            album.DebugFrontSelect(Slot + 5);
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            bool topPlaced = profile.Front[5]?.CopyId == top.Id;
+            album.DebugFrontSelect(Slot + 5);
+            yield return Press(Key.Delete);
+            yield return Frames(2);
+            Report($"Take off (Delete) on Odile's #1 placed in pocket 5 ({topPlaced}): the slot is hers again and the copy stays on show tagged ({string.Join(",", album.DebugShowcase.Where(x => x.copy == top.Id))}); \"{album.DebugStatus}\"",
+                topPlaced && profile.Front[5] == null && album.DebugShowcase.Any(x => x.copy == top.Id && x.pick) && album.DebugStatus == $"{Name(top.Code)} goes back to Odile's picks.");
+
+            // ---- A slab hero: its case, one live slab ------------------------------------------------------------------
+            album.Close();
+            var spare = _cardPack!.All.Where(k => k.Alias == 0 && (k.Type & CardType.Monster) != 0 && !k.IsExtraDeckMonster && !c.Owns(k.Code)).Select(k => k.Code).Take(40).ToList();
+            var heroSlab = Add(spare[0], Rarity.UltraRare, 10, 300, slab: 10, set: SetOf(spare[0]));
+            _campaign.Save();
+            _album.Open();
+            yield return Frames(3);
+            int slabs0 = album.DebugHeroSlabs;
+            album.DebugPlace(heroSlab, stand: false);
+            album.DebugFrontSelect(Slot);
+            yield return Press(Key.Enter);
+            yield return Frames(3);
+            var glass = album.DebugGlass;
+            Report($"a slab made hero: in its case (built {album.DebugHeroSlabs - slabs0}), one live slab glass on the spread ({glass.live}), 9 faces in the pockets + the slab's ({album.DebugFrontFaces})",
+                profile.Front[0]?.CopyId == heroSlab.Id && album.DebugHeroSlabs == slabs0 + 1 && glass.live == 1 && album.DebugFrontFaces == 10);
+            yield return Shot("front-slab-hero");
+            // Regraded under the same id (an express resubmit): the hero's label shows the new grade on the next open.
+            {
+                string before = album.DebugHeroLabel;
+                album.Close();
+                heroSlab.Slab = heroSlab.Floor = 8;
+                _campaign.Save();
+                _album.Open();
+                yield return Frames(3);
+                string after = album.DebugHeroLabel;
+                Report($"a regraded hero shows its new grade (\"{before}\" -> \"{after}\")", before.Contains("GEM MINT") && after.Contains("NEAR MINT") && !after.Contains("GEM MINT"));
+                album.Close();
+                heroSlab.Slab = heroSlab.Floor = 10;
+                _campaign.Save();
+                _album.Open();
+                yield return Frames(3);
+            }
+
+            // ---- 6 slabs: shelf A 5 stands, shelf B 1 centred, Gus's page and the inside back cover ------------------
+            album.Close();
+            var slabs = new List<CardCopy> { heroSlab };
+            for (int i = 1; i <= 5; i++) slabs.Add(Add(spare[i], i % 2 == 0 ? Rarity.SecretRare : Rarity.Rare, 9 - i % 3, 200, slab: 9 - i % 3, set: i == 1 ? "" : SetOf(spare[i])));
+            _campaign.Save();
+            _album.Open();
+            yield return Frames(3);
+            var pages = album.DebugFrontPages;
+            Report($"6 slabs: the pages {string.Join(", ", pages)} (no case page; Gus's page then the inside back cover; no blank page)",
+                pages.SequenceEqual(new[] { "Bookplate", "Showcase", "ShelfA", "ShelfB", "Gus", "BackCover" }));
+            album.DebugFrontJump(album.DebugShelfSpread);
+            yield return Frames(3);
+            var standWords = album.DebugStandWords;
+            var xs = album.DebugStandX;
+            glass = album.DebugGlass;
+            var panelWords = album.DebugPanelText;
+            Report($"the shelf: {standWords.Count} stands drawn, none dust ({standWords.Count(x => x.dust)}); shelf B's one stand centred (x {xs.LastOrDefault().x}); \"{album.DebugSummary}\"",
+                standWords.Count == 6 && standWords.All(x => !x.dust) && xs.Count == 6 && Mathf.Approximately(xs[5].x, 175) && album.DebugSummary.StartsWith("The Champion's shelf · 6 slabs on stands"));
+            Report($"Odile's ledger in the panel's header (\"{panelWords.Split('\n').FirstOrDefault(l => l.Contains("slabs ·"))}\"), the stand panel ON THIS STAND ({album.DebugPanelCaption})",
+                panelWords.Contains("ODILE'S LEDGER") && panelWords.Contains("6 slabs · Best grade: Gem Mint") && panelWords.Contains("The case's worth:") && album.DebugPanelCaption == "ON THIS STAND");
+            Report($"shelf glass: {glass.materials} glass materials (<= 2), {glass.live} live (1, on the cursor's slab), no LabelFit on the shelf ({album.DebugLabelFits})",
+                glass.materials <= 2 && glass.materials >= 1 && glass.live == 1 && album.DebugLabelFits == 0);
+            Report($"first visit with slabs: Odile's case line (\"{album.DebugStatus}\" / queued {string.Join(" / ", album.DebugQueue)})",
+                album.DebugStatus.Contains("A slab belongs on a stand") || album.DebugQueue.Any(q => q.Contains("A slab belongs on a stand")));
+            yield return Shot("shelf-6");
+            row = album.DebugDisplayRow;
+            Report($"an Odile's-pick stand's panel: Move, Choose plate ({string.Join(",", row.buttons)})", row.buttons.SequenceEqual(new[] { "Move", "ChoosePlate" }));
+
+            // ---- Plates: Choose plate (N), 5 rows (4 with no printing), the plate on the base and in the panel ------------
+            int withSet = album.DebugStands.FindIndex(x => x.copy != 0 && c.All.First(y => y.Id == x.copy).Set.Length > 0 && !AlbumFront.OnFront(profile, x.copy));
+            int noSet = album.DebugStands.FindIndex(x => x.copy != 0 && c.All.First(y => y.Id == x.copy).Set.Length == 0);
+            album.DebugFrontSelect(Stand + withSet);
+            yield return Press(Key.N);
+            yield return Frames(2);
+            var plateRows = album.DebugPlateRows;
+            Report($"N opens Choose plate: {plateRows.Count} rows ({string.Join(" / ", plateRows.Select(r => r.Split('|')[0].Trim()))})",
+                album.DebugPlateMenuOpen && plateRows.Count == 5 && plateRows.Last().StartsWith("No plate"));
+            yield return Shot("plate-menu");
+            yield return Press(Key.Home);
+            yield return Press(Key.DownArrow);
+            yield return Press(Key.Enter);
+            yield return Frames(2);
+            var plated = c.All.First(y => y.Id == album.DebugStands[withSet].copy);
+            var line2 = $"Grade {plated.Slab} · {Grades.Word(plated.Slab)}";
+            standWords = album.DebugStandWords;
+            panelWords = album.DebugPanelText;
+            Report($"Grade chosen: the stand is yours ({profile.Shelf[withSet]?.CopyId == plated.Id}), its base reads \"{standWords.FirstOrDefault(x => x.stand == withSet).words}\", the panel \"Plate: {Name(plated.Code)} · {line2}\"; Odile's brass line; DP unchanged",
+                profile.Plates.TryGetValue(plated.Id, out var pl) && pl.Kind == PlateKind.Grade && profile.Shelf[withSet]?.CopyId == plated.Id
+                && standWords.Any(x => x.stand == withSet && x.words.Contains(line2)) && panelWords.Contains($"Plate: {Name(plated.Code)} · {line2}")
+                && album.DebugStatus.Contains("Brass.") && profile.Dp == dp0);
+            yield return Shot("plate");
+            row = album.DebugDisplayRow;
+            Report($"your stand's panel: Move, Take off, Choose plate ({string.Join(",", row.buttons)}; \"{row.state}\")",
+                row.buttons.SequenceEqual(new[] { "Move", "TakeOff", "ChoosePlate" }) && row.state.Contains("On the shelf, with a plate"));
+            if (noSet >= 0)
+            {
+                album.DebugFrontSelect(Stand + noSet);
+                yield return Press(Key.N);
+                Report($"a copy with no printing: {album.DebugPlateRows.Count} rows (no printing row)", album.DebugPlateRows.Count == 4);
+                yield return Press(Key.Escape);
+                Report("Esc closes the plate menu, the Album stays", !album.DebugPlateMenuOpen && album.IsOpen);
+            }
+            else Report("a stand slab with no printing exists", false);
+            // The display row on Cards for the plated stand slab.
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            yield return Frames(2);
+            album.DebugSelect(plated.Code);
+            yield return Frames(2);
+            row = album.DebugDisplayRow;
+            Report($"Cards, the plated stand slab's panel: {string.Join(",", row.buttons)} and \"{row.state}\"",
+                row.buttons.SequenceEqual(new[] { "PutFront", "PutStand" }) && row.state == "On the shelf, with a plate");
+            yield return Shot("display-row");
+            // D on Cards: Put on a stand → the shelf spread, the drawn stands outlined; Esc back.
+            yield return Press(Key.D);
+            yield return Frames(2);
+            Report($"D: stand place mode on the shelf spread ({album.DebugFrontSpread} = {album.DebugShelfSpread}), {album.DebugPlaceTargets} stands outlined (6)",
+                album.DebugPlacing && album.DebugFrontSpread == album.DebugShelfSpread && album.DebugPlaceTargets == 6);
+            yield return Press(Key.Escape);
+            Report("Esc: back to Cards", !album.DebugPlacing && album.DebugTab == AlbumScreen.Tab.Cards);
+            // The sale confirms say it once: the desk's Sell tab with that one copy ticked, and the van's "Sell X?".
+            {
+                album.Close();
+                var warning = AlbumFront.ShownWarning(profile, plated.Id) ?? "(none)";
+                _gradingDesk.DebugShow(1);
+                yield return Frames(2);
+                _gradingDesk.DebugTick(plated);
+                yield return Frames(2);
+                var detail = _gradingDesk.DebugDetailText();
+                _gradingDesk.DebugTick(plated);
+                _gradingDesk.Close();
+                _van.DebugShow(2);
+                yield return Frames(2);
+                _van.DebugAskSell(plated);
+                yield return Frames(2);
+                var ask = System.Text.RegularExpressions.Regex.Replace(_van.DebugConfirm, "<.*?>", "");
+                _van.Close();
+                yield return Frames(3);
+                Report($"one shown copy for sale: the desk says \"{warning}\" ({detail.Contains(warning)}), the van's confirm too (\"{ask}\"); nothing sold",
+                    warning == "It's on the shelf, with a plate. The plate goes with it." && detail.Contains(warning) && ask.Contains(warning) && c.All.Contains(plated) && profile.Dp == dp0);
+                _album.Open();
+                yield return Frames(3);
+            }
+
+            // ---- Reduced motion: a Front turn at once; with motion, a leaf ----------------------------------------------
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            album.DebugFrontJump(0);
+            // A click in the panel during a turn (the wishlist: it redraws the pages) throws nothing and finishes the turn.
+            {
+                int errors = 0;
+                var caught = "";
+                void OnLog(string message, string stack, LogType type) { if (type == LogType.Exception) { errors++; caught = message; } }
+                Application.logMessageReceived += OnLog;
+                FxSettings.ReducedMotionOverride = false;
+                album.DebugFrontSelect(Slot);
+                yield return Frames(2);
+                var beforeTurn = string.Join(",", album.DebugPanelButtons);
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.E));
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return null;
+                bool midTurn = album.DebugTurning;
+                var wish = album.DebugPanelButton("Wishlist");
+                bool foundWish = wish != null; // (the click redraws the panel: the button is destroyed after it)
+                try { wish?.onClick.Invoke(); }
+                catch (Exception e) { errors++; caught = e.GetType().Name + ": " + e.Message; }
+                yield return new WaitForSecondsRealtime(0.3f);
+                Application.logMessageReceived -= OnLog;
+                FxSettings.ReducedMotionOverride = null;
+                Report($"a wishlist click during a Front turn (turning {midTurn}, button {foundWish}; panel {beforeTurn}) throws nothing ({errors}{(caught.Length > 0 ? ": " + caught : "")}) and the turn ends on spread {album.DebugFrontSpread + 1}",
+                    midTurn && foundWish && errors == 0 && !album.DebugTurning && album.DebugFrontSpread == 1);
+                album.DebugFrontJump(0);
+            }
+            FxSettings.ReducedMotionOverride = false;
+            yield return Press(Key.E);
+            bool leaf = album.DebugTurning;
+            yield return new WaitForSecondsRealtime(0.3f);
+            int afterLeaf = album.DebugFrontSpread;
+            FxSettings.ReducedMotionOverride = true;
+            yield return Press(Key.Q);
+            Report($"E turns Front with a leaf ({leaf}, on spread {afterLeaf + 1}); reduced motion: Q at once (turning {album.DebugTurning}, spread {album.DebugFrontSpread + 1})",
+                leaf && afterLeaf == 1 && !album.DebugTurning && album.DebugFrontSpread == 0);
+            FxSettings.ReducedMotionOverride = null;
+
+            // ---- 0 slabs: 5 dust stands, the empty ledger, Odile's line, no buy button ------------------------------------
+            album.Close();
+            _campaign.Start(CampaignState.Starters[0]);
+            profile = _campaign.Profile!;
+            c = profile.Collection;
+            profile.AlbumOpened = true;
+            profile.AlbumLastSeen = c.All.Select(x => x.Id).DefaultIfEmpty(0).Max();
+            profile.Seen.Add("album-tip:front");
+            _campaign.Save();
+            dp0 = profile.Dp;
+            spent0 = profile.DpSpent.Values.Sum();
+            earned0 = profile.DpEarned.Values.Sum();
+            _album.Open();
+            yield return Frames(3);
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            album.DebugFrontJump(album.DebugShelfSpread);
+            yield return Frames(2);
+            for (int i = 0; i < 4 && !album.DebugStatus.Contains("No slabs yet"); i++) yield return Press(Key.UpArrow);
+            standWords = album.DebugStandWords;
+            panelWords = album.DebugPanelText;
+            bool buy = transform.Find("AlbumCanvas")?.GetComponentsInChildren<Button>().Any(b => b.gameObject.activeInHierarchy && b.GetComponentInChildren<Text>()?.text.Contains("Buy") == true) == true;
+            Report($"0 slabs: {standWords.Count} dust stands ({standWords.Count(x => x.dust)}), \"No slabs yet.\" and the grading line, Odile's empty-case line (\"{album.DebugStatus}\"), no buy button ({buy}); stops {string.Join(",", album.DebugFrontStops)}",
+                standWords.Count == 5 && standWords.All(x => x.dust) && panelWords.Contains("No slabs yet.") && panelWords.Contains("Send a card to the Grading Desk")
+                && album.DebugStatus.Contains("No slabs yet. The stands keep.") && !buy && album.DebugFrontStops.All(s => s >= 4000));
+            Report($"0 slabs: the pages {string.Join(", ", album.DebugFrontPages)}", album.DebugFrontPages.SequenceEqual(new[] { "Bookplate", "Showcase", "ShelfA", "Gus" }));
+            // Odile's empty-case line is once only (Seen album-tip:case-empty): back to the shelf, more actions, no repeat.
+            {
+                bool again = false;
+                album.DebugFrontJump(0);
+                yield return Frames(2);
+                album.DebugFrontJump(album.DebugShelfSpread);
+                for (int i = 0; i < 4; i++)
+                {
+                    yield return Press(Key.UpArrow);
+                    again |= album.DebugStatus.Contains("No slabs yet. The stands keep") || album.DebugQueue.Any(q => q.Contains("No slabs yet. The stands keep"));
+                }
+                Report($"Odile's empty-case line shows once (Seen {profile.Seen.Contains("album-tip:case-empty")}; again after a jump back: {again})",
+                    profile.Seen.Contains("album-tip:case-empty") && !again);
+            }
+            yield return Shot("shelf-0");
+
+            // ---- 14 slabs: a case page of 4 wells; labels at the card floor -------------------------------------------
+            album.Close();
+            spare = _cardPack.All.Where(k => k.Alias == 0 && (k.Type & CardType.Monster) != 0 && !k.IsExtraDeckMonster && !c.Owns(k.Code)).Select(k => k.Code).Take(40).ToList();
+            var many = new List<CardCopy>();
+            var finishes = new[] { Rarity.Common, Rarity.Rare, Rarity.SuperRare, Rarity.UltraRare, Rarity.SecretRare };
+            for (int i = 0; i < 14; i++) many.Add(Add(spare[i], finishes[i % 5], 4 + i % 7, 150, slab: 4 + i % 7, set: SetOf(spare[i])));
+            _campaign.Save();
+            _album.Open();
+            yield return Frames(3);
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            pages = album.DebugFrontPages;
+            Report($"14 slabs: the pages {string.Join(", ", pages)} (one case page, no blank page)", pages.SequenceEqual(new[] { "Bookplate", "Showcase", "ShelfA", "ShelfB", "Case", "Gus" }));
+            album.DebugFrontJump(album.DebugCaseSpread);
+            yield return Frames(3);
+            var wells = album.DebugWells;
+            var labels = album.DebugSlabLabels;
+            var caseIds = album.DebugCase;
+            glass = album.DebugGlass;
+            Report($"the case page: {wells.Count} wells ({string.Join(" ; ", wells.Select(w => w.lip))}), the 4 slabs not on stands in Odile's order; \"{album.DebugSummary}\"; caption {album.DebugPanelCaption}",
+                wells.Count == 4 && wells.All(w => w.lip.Contains("Grade ") && w.lip.EndsWith(" DP")) && caseIds.Count == 4
+                && caseIds.Select(id => c.All.First(x => x.Id == id).Slab).SequenceEqual(caseIds.Select(id => c.All.First(x => x.Id == id).Slab).OrderByDescending(g => g))
+                && album.DebugSummary == "The slab case · slabs 1-4 of 4" && album.DebugPanelCaption == "IN THE CASE");
+            Report($"case labels at {(small ? "720p" : "1080p")}: {labels.Count} texts, the least {labels.Select(l => l.px).DefaultIfEmpty(0).Min():0.0} px on screen (>= 7); \"GAUGE & GILT\" {(labels.Any(l => l.text == "GAUGE & GILT") ? "shown" : "dropped")}{(small ? " (must drop at 720p)" : "")}",
+                labels.Count >= 12 && labels.All(l => l.px >= 6.99f) && (!small || !labels.Any(l => l.text == "GAUGE & GILT")));
+            Report($"case glass: {glass.materials} materials (<= 2), {glass.live} live; no LabelFit ({album.DebugLabelFits}); the case well's panel: {string.Join(",", album.DebugDisplayRow.buttons)}",
+                glass.materials <= 2 && glass.live == 1 && album.DebugLabelFits == 0 && album.DebugDisplayRow.buttons.SequenceEqual(new[] { "PutStand", "PutFront" }));
+            yield return Shot(small ? "case-720" : "case");
+            // Frame time: the case spread and the shelf spread idle, then turns between them.
+            {
+                var times = new List<float>();
+                IEnumerator Sample(int n) { for (int i = 0; i < n; i++) { yield return null; times.Add(Time.unscaledDeltaTime * 1000); } }
+                string Stats(List<float> t) { var o = t.OrderBy(x => x).ToList(); return $"p50 {o[o.Count / 2]:0.0} ms, p95 {o[(int)(o.Count * 0.95f)]:0.0} ms, max {o.Last():0.0} ms over {o.Count} frames"; }
+                yield return Sample(120);
+                var caseIdle = Stats(times);
+                times.Clear();
+                album.DebugFrontJump(album.DebugShelfSpread);
+                yield return Frames(5);
+                yield return Sample(120);
+                var shelfIdle = Stats(times);
+                times.Clear();
+                FxSettings.ReducedMotionOverride = false;
+                for (int i = 0; i < 10; i++)
+                {
+                    yield return Press(i % 2 == 0 ? Key.E : Key.Q);
+                    yield return Sample(14);
+                }
+                FxSettings.ReducedMotionOverride = null;
+                var turns = Stats(times);
+                Debug.Log($"album check: note frame time {Screen.width}x{Screen.height}: case spread idle {caseIdle}; shelf spread (10 stands) idle {shelfIdle}; 10 turns {turns}");
+                Report($"frame times measured (case idle {caseIdle}; shelf idle {shelfIdle}; turns {turns})", true);
+            }
+
+            // ---- A vanished front copy and a plated stand copy: the note, then picks fill ----------------------------
+            album.DebugFrontJump(0);
+            var raw = c.All.First(x => !x.IsSlab && !x.AtDesk && x.Paid >= 0);
+            AlbumFront.PlaceFront(profile, 1, raw);
+            var onStand = many.OrderByDescending(x => x.Slab).First();
+            AlbumFront.PlaceStand(profile, 0, onStand);
+            AlbumFront.SetPlate(profile, onStand.Id, PlateKind.Date, DateTime.Today);
+            album.Close();
+            c.Remove(raw);
+            c.Remove(onStand);
+            _campaign.Save();
+            _album.Open();
+            yield return Frames(3);
+            var notes = album.DebugPruneNotes;
+            Report($"sold before the open: the note names both (\"{album.DebugStatus}\"), \"The plate for {Name(onStand.Code)} went with it.\"; the slots are clear and picks fill them",
+                album.DebugStatus.Contains($"{Name(raw.Code)} left your front page.") && album.DebugStatus.Contains($"{Name(onStand.Code)} left the shelf.")
+                && notes.Contains($"The plate for {Name(onStand.Code)} went with it.") && profile.Front[1] == null && profile.Shelf[0] == null
+                && !profile.Plates.ContainsKey(onStand.Id) && album.DebugShowcase[1].pick && album.DebugStands[0].pick);
+            yield return Shot("vanished");
+            album.Close();
+            _album.Open();
+            yield return Frames(3);
+            Report($"…opened again: no note (\"{album.DebugStatus}\", {album.DebugPruneNotes.Count} notes)", album.DebugPruneNotes.Count == 0 && !album.DebugStatus.Contains("left your front page"));
+
+            // ---- At 720p every shot above ran the text rule; and no DP moved --------------------------------------------
+            Report($"JAK-40 moved no DP and wrote no ledger line ({dp0} -> {profile.Dp}; spent {spent0} -> {profile.DpSpent.Values.Sum()}, earned {earned0} -> {profile.DpEarned.Values.Sum()})",
+                profile.Dp == dp0 && profile.DpSpent.Values.Sum() == spent0 && profile.DpEarned.Values.Sum() == earned0);
+            album.Close();
+            yield return Frames(2);
         }
     }
 }

@@ -549,8 +549,21 @@ Known gaps from the spec's "As built" section:
 - [ ] **Windows is untested.**
 - [ ] **Measure frame times** (page turn, Every copy at 20,000 copies); only `Build`'s time is measured.
 
+JAK-40 built 2026-11-29 (Front tab: bookplate, hero, 9 showcase pockets, the Champion's shelf of 10 free stands with plates,
+slab case pages; "As built: JAK-40" at the end of the spec). Not tested:
+
+- [ ] A real gamepad on Front (A, LT/RT, LB/RB, the panel rows).
+- [ ] Real mouse hover and clicks on Front.
+- [ ] Windows, and audio.
+- [ ] The app on the owner's real save (6 slabs on stands and in the case; nothing lost on re-save).
+- [ ] Reduced-motion and foil-off screenshots, and a no-pictures run.
+- [ ] A screenshot of the sale warning (Grading Desk and van).
+- [ ] Small polish (also filed under JAK-43): stand labels at 720p lose the word space ("GEMMINT"); the shelf key hints are
+  fixed per spread (they offer keys that do nothing on a pick or with 0 slabs); with 0 slabs the panel shows Gus's pocket,
+  not the empty-case text; the check's test slabs carry a 2002 printed date for modern sets.
+
 Next round, designed 2026-11-29 (docs/dev/ALBUM-NEXT-SPEC-2026-11-29.md, owner decisions recorded): JAK-40 front page,
-Champion's shelf and slab case (all free); JAK-41 stamps and covers with JAK-42 Gus's keepsake and the keepsake flag;
+Champion's shelf and slab case (all free; JAK-40 is built); JAK-41 stamps and covers with JAK-42 Gus's keepsake and the keepsake flag;
 JAK-44 themed spreads; JAK-43 polish (page-turn sound, foil sweep, view memory, `#` tags, editor link, shared Find in
 packs); JAK-45 the Road page (after JAK-26). Build order is in the spec.
 

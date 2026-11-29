@@ -174,14 +174,16 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// Sell spares (spec 3): sells each copy through <see cref="Sell"/> (ledger "sell"), one by one; returns the DP paid.
         /// Skips any it refuses (gone, at the desk, a gift, or, with <paramref name="neededByDecks"/>, one a saved deck needs).
-        /// The list is <see cref="Collection.Spares"/>'s, which already keeps what decks need and pin.
+        /// The list is <see cref="Collection.Spares"/>'s, which already keeps what decks need and pin; a copy on the Album's
+        /// front page or a stand (<see cref="AlbumFront.IsShown"/>) is skipped here too, whatever list is passed.
         /// </summary>
         public static int SellSpares(Profile profile, IReadOnlyList<CardCopy> spares, Func<uint, int>? neededByDecks = null)
         {
             int total = 0;
+            var shown = AlbumFront.ShownIds(profile);
             foreach (var copy in spares.ToList())
             {
-                if (!profile.Collection.CopiesOf(copy.Code).Contains(copy)) continue;
+                if (!profile.Collection.CopiesOf(copy.Code).Contains(copy) || shown.Contains(copy.Id)) continue;
                 total += Sell(profile, copy, neededByDecks ?? (_ => 0));
             }
             return total;

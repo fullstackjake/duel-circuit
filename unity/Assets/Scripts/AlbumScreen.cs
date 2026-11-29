@@ -23,13 +23,18 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class AlbumScreen : MonoBehaviour
     {
-        public enum Tab { Cards, Sets, Appraisal }
+        public enum Tab { Front, Cards, Sets, Appraisal }
 
         /// <summary>The album's fixed colours (UI doc 2.1): leather and stitching don't follow the theme.</summary>
         private static class AlbumLook
         {
             public static readonly Color Cover = Ui.Hex("#3B2A1F"), Spine = Ui.Hex("#2B2118"), Cloth = Ui.Hex("#2C3340"), NewTag = Ui.Hex("#E8433F"),
                 Parchment = Ui.Hex("#EFE6D2"), Umber = Ui.Hex("#2B2118"), Odile = Ui.Hex("#C9A04A");
+            // The next round's (ALBUM-NEXT-UI section 0): Odile's ink, the shelf's wood, the house brown, the endpaper.
+            public static readonly Color OdileInk = Ui.Hex("#5B4A9E"), Wood = Ui.Hex("#5A3A22"), House = Ui.Hex("#6B5226"), Rule = Ui.Hex("#A8823A"),
+                Pool = Ui.Hex("#FFE9C4"), Engraved = Ui.Hex("#2B2118");
+            /// <summary>The worn cover's deep hex darkened to 0.55 (the default cover, Gus's Old Album, until covers land).</summary>
+            public static readonly Color Endpaper = Color.Lerp(Color.black, Ui.Hex("#3B2A1F"), 0.55f), Velvet = Ui.Hex("#3B2A1F");
             public static readonly Color[] Spines = { Ui.Hex("#4A2323"), Ui.Hex("#23392C"), Ui.Hex("#22304A"), Ui.Hex("#3A2A1E") };
         }
 
@@ -100,18 +105,31 @@ namespace YgoCampaign.Game
             _shelfSearch.SetTextWithoutNotify("");
             _shelfText = "";
             _openedAt = Time.frameCount;
+            _queue.Clear();
+            CancelPlace(restore: false);
+            ClosePlateMenu();
             Rebuild();
             _statusLine = "";
+            // The first open of each app session opens on Front (a shop link skips it, and the next open still does it).
+            bool sessionFirst = set == null && !_sessionOpened;
+            if (set == null) _sessionOpened = true;
+            if (sessionFirst) { _tab = Tab.Front; _fSpread = 0; _fCursor = -1; }
             if (first || _firstOpenTip)
             {
                 _firstOpenTip = false;
-                _tab = Tab.Cards;
+                _tab = Tab.Front;
+                _fSpread = 0;
+                _fCursor = -1;
                 _cardsView.Cursor = 0;
-                Say("Gus", Pad ? "LB and RB turn the pages. Take your time." : "Q and E turn the pages. Take your time.");
+                Enqueue("Gus", Pad ? "LB and RB turn the pages. Take your time." : "Q and E turn the pages. Take your time.");
             }
             if (set != null) OpenSetFromShop(set);
             else ShowTab(_tab);
+            ShowNextQueued();
         }
+
+        /// <summary>Whether the Album has opened (not from a link) in this app session: the first such open goes to Front.</summary>
+        private static bool _sessionOpened;
 
         /// <summary>For the first-open scene: the next <see cref="Open"/> starts on Cards, page 1, with Gus's tip.</summary>
         private bool _firstOpenTip;
@@ -121,6 +139,9 @@ namespace YgoCampaign.Game
         {
             CloseMenus();
             CloseFindPanel();
+            ClosePlateMenu();
+            CancelPlace(restore: false);
+            LiveSlab(null);
             if (_state.Profile != null)
             {
                 // What's here now is no longer new next time.
@@ -189,6 +210,7 @@ namespace YgoCampaign.Game
                     }
             _whereCache.Clear();
             _stale = false;
+            PruneFront();
             RefreshCards(keepCode: true);
             if (_openSet != null)
             {
@@ -198,6 +220,7 @@ namespace YgoCampaign.Game
                 else _openSet = null;
             }
             BuildAppraisalView();
+            RefreshFront();
         }
 
         // ---- The frame --------------------------------------------------------------------------------------------
@@ -214,7 +237,7 @@ namespace YgoCampaign.Game
             _summaryHead.supportRichText = true;
             Ui.BoxButton(_root, 1720, 22, 160, 46, "Back", Close, TextRole.Label);
 
-            _tabs = Ui.Box(_root, 40, 104, 640, 48);
+            _tabs = Ui.Box(_root, 40, 104, 848, 48);
             _newChip = Ui.Box(_root, 1640, 108, 240, 40);
             Ui.Image(_newChip, AlbumLook.NewTag);
             _newChipText = Ui.Text(_newChip, "", TextRole.Label, T.Text);
@@ -262,17 +285,20 @@ namespace YgoCampaign.Game
         private void ShowTab(Tab tab)
         {
             var T = UiTheme.Current;
-            if (_tab != tab) { CloseMenus(); _focus = Focus.Pages; _related = null; }
+            // Place mode lives on the Front tab: any other tab (a click on its button, a theme chip, Related) ends it unplaced.
+            if (tab != Tab.Front && _placing != null) EndPlace();
+            if (_tab != tab) { CloseMenus(); ClosePlateMenu(); _focus = Focus.Pages; _related = null; DropQueued(Tab.Front); }
             _tab = tab;
             Header();
             for (int i = _tabs.childCount - 1; i >= 0; i--) Destroy(_tabs.GetChild(i).gameObject);
             int fresh = FreshStamps().Count;
-            var names = new[] { "Cards", fresh > 0 ? $"Sets <color={T.GoodHex}>({fresh})</color>" : "Sets", "Appraisal" };
-            for (int i = 0; i < 3; i++)
+            var names = new[] { "Front", "Cards", fresh > 0 ? $"Sets <color={T.GoodHex}>({fresh})</color>" : "Sets", "Appraisal" };
+            for (int i = 0; i < 4; i++)
             {
                 var t = (Tab)i;
                 var b = Ui.BoxButton(_tabs, i * 208, 0, 200, 48, names[i], () => { Sounds.Play("click"); SwitchTab(t); }, TextRole.Label);
                 b.name = "Tab" + t;
+                Ui.OneLine(b.GetComponentInChildren<Text>(), UiTheme.Floor);
                 b.targetGraphic.color = t == tab ? T.TabOn : T.Button;
                 b.GetComponentInChildren<Text>().supportRichText = true;
                 if (t == tab) Ui.Image(Ui.Box(_tabs, i * 208, 45, 200, 3), T.Gold).raycastTarget = false;
@@ -294,6 +320,7 @@ namespace YgoCampaign.Game
                 SayOdile(OdileLine());
             }
             Redraw();
+            if (tab == Tab.Front) FrontVisited();
         }
 
         private int _appraisalVisit = -20;
@@ -335,6 +362,34 @@ namespace YgoCampaign.Game
         {
             _statusLine = "";
             if (_status != null) _status.text = "";
+            if (_placing != null) PlaceHint();
+        }
+
+        // ---- The status queue (UI doc 1.5): several once-only lines from one open show one per action, in order --------
+
+        private readonly List<(string who, string line, string? seen, Tab? tab)> _queue = new List<(string, string, string?, Tab?)>();
+
+        /// <summary>A line for the status queue: <paramref name="who"/> "" for a plain note; <paramref name="seen"/>, a once-only
+        /// key set when it shows; <paramref name="tab"/>, a line that belongs to a tab (dropped when you leave it first).</summary>
+        private void Enqueue(string who, string line, string? seen = null, Tab? tab = null)
+        {
+            if (_queue.Any(q => q.line == line)) return;
+            _queue.Add((who, line, seen, tab));
+        }
+
+        private void DropQueued(Tab tab) => _queue.RemoveAll(q => q.tab == tab);
+
+        /// <summary>The next queued line, when the status line is free (each frame: so one shows per action).</summary>
+        private void ShowNextQueued()
+        {
+            if (_queue.Count == 0 || _statusLine.Length > 0 || _placing != null) return;
+            var (who, line, seen, tab) = _queue[0];
+            _queue.RemoveAt(0);
+            if (tab != null && tab != _tab) { ShowNextQueued(); return; }
+            if (seen != null) Profile.Seen.Add(seen);
+            if (who.Length == 0) Note(line);
+            else if (who == "Odile") SayOdile(line);
+            else Say(who, line);
         }
 
         private void Say(string who, string line)
@@ -486,6 +541,10 @@ namespace YgoCampaign.Game
         public string DebugTabLabel(Tab t) => System.Text.RegularExpressions.Regex.Replace(
             _tabs.GetComponentsInChildren<Button>().FirstOrDefault(b => b.name == "Tab" + t)?.GetComponentInChildren<Text>()?.text ?? "", "<.*?>", "");
         public void DebugSwitchTab(Tab t) => SwitchTab(t);
+        /// <summary>For checks: the next open is the session's first again (it opens on Front).</summary>
+        public static void DebugNewSession() => _sessionOpened = false;
+        /// <summary>For checks: the status lines still queued.</summary>
+        public List<string> DebugQueue => _queue.Select(q => q.line).ToList();
         public void DebugFirstOpenTip() => _firstOpenTip = true;
         /// <summary>For checks: the New chip's words ("" when hidden).</summary>
         public string DebugNewChip => _newChip.gameObject.activeSelf ? _newChipText.text : "";
