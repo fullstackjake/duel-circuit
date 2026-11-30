@@ -9,11 +9,13 @@ UI polish ideas live in [UI-ROADMAP.md](UI-ROADMAP.md); the post-game's phases i
 The owner parked this to build other features first. Tickets: Linear project "End game" (JAK-24 to JAK-29). Pick it up
 in this order:
 
-- [ ] **Design Mika's Regional Season** (concept C in ENDGAME-CONCEPT-2026-11-25.md): generated weekend events played
+- [x] **Design Mika's Regional Season** (designed 2026-11-30: docs/dev/SEASON-SPEC-2026-11-30.md; the owner took every
+  recommended option on 2026-11-30, so it is Design B: no ban list binds anyone). Original note: (concept C in ENDGAME-CONCEPT-2026-11-25.md): generated weekend events played
   with your own deck. Same pass as the road: reuse ENDGAME-RESEARCH and ENDGAME-FACTS, then Game, Level, Economy and
   Narrative designers (Opus), a Reality Checker, one fix round, and a spec with "Owner decisions". Its known problem: it
   can duplicate the Library and Locals, and a champion's collection solves it.
-- [ ] **Design the sealed draft, Gus's Time Capsule** (concept A): crack era packs and play what's inside. Its known
+- [x] **Design the sealed draft, Gus's Time Capsule** (designed 2026-11-30: docs/dev/CAPSULE-SPEC-2026-11-30.md; the owner took
+  every recommended option on 2026-11-30; its first build step is a 3-hour unattended pilot with no code change). Original note: (concept A): crack era packs and play what's inside. Its known
   problems: CPU sealed decks have no Elo or playbook (may need a harness study to rate them, a few hours unattended),
   and paid random packs next to the Alley's stakes read as gambling. The Narrative pass can be cut to save ~15%.
 - Estimate for both designs side by side: 2-3 hours wall-clock, about 10 Opus agents.
