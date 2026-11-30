@@ -24,7 +24,7 @@
 #       race:<word> type:<word> attr:<word>   a monster's race ("dragon", "winged-beast"), a card type (monster normal
 #                             effect ritual extra fusion synchro xyz link pendulum tuner spell trap), an attribute ("dark")
 #       starter               a card in your starter deck
-#       road:<rank>           the card the Borrowed Road paid for that rank's first clear (JAK-45; no spread uses it yet)
+#       road:<rank>           the card the Borrowed Road paid for that rank's first clear (JAK-45; the-road below uses it)
 # `--album-test` fails on any problem, an unknown curator or cover, a slot with no way to get it by the time its spread opens
 # (a pack on sale then, a gift still to earn, or the Card Trader), a slot whose only pack is rarer than 1 in 100, or a card:
 # slot in a spread that opens before that card is in the shop.
@@ -155,3 +155,22 @@ slot: slab:10
 slot: slab:10
 slot: slab:10
 slot: slab:10
+
+# The Road (JAK-45; docs/dev/ROAD-PAGE-SPEC-2026-11-30.md): one pocket per Road Rank, each filled only by the keepsake copy
+# road:<rank> the Road pays on that rank's first clear. Opens with the road-invite scene, or once any Road keepsake is given.
+spread: the-road | The Road | kit
+opens: road
+count: no
+note: Eleven pockets, one per rank. Whatever the road pays, it pays once. No peeking.
+done: Eleven for eleven. I've driven that road more times than I can count. Never filled the page.
+slot: road:0
+slot: road:1
+slot: road:2
+slot: road:3
+slot: road:4
+slot: road:5
+slot: road:6
+slot: road:7
+slot: road:8
+slot: road:9
+slot: road:10

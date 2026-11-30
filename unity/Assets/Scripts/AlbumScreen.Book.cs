@@ -19,7 +19,7 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class AlbumScreen
     {
-        private enum PocketKind { Card, Ghost, Sealed, Divider, Note, Spread }
+        private enum PocketKind { Card, Ghost, Sealed, Divider, Note, Spread, Mystery }
 
         /// <summary>One place in a view: a card (its face copy), a checklist's ghost or sealed pocket, or a theme's divider.</summary>
         private sealed class Pocket
@@ -74,6 +74,8 @@ namespace YgoCampaign.Game
             public uint Key;
             /// <summary>The copy drawn in it (-1: none), so a redraw of the same copy keeps its sweep.</summary>
             public int BoundId = -1;
+            /// <summary>The Road's locked slip (JAK-45, AlbumScreen.Road), built the first time a Road pocket binds here.</summary>
+            public RoadSlip? Road;
         }
 
         private sealed class GridTile
@@ -137,7 +139,7 @@ namespace YgoCampaign.Game
             _spare = _pool.Skip(18).ToList();
             for (int i = 0; i < 9; i++) { Place(_left[i], _pageL, i); Place(_right[i], _pageR, i); Place(_spare[i], _pageR, i); _spare[i].Root.gameObject.SetActive(false); }
             // Wheel over the book turns it.
-            _book.gameObject.AddComponent<WheelTurns>().Turn = d => { FinishTurn(); if (FinishMoments()) return; TurnBy(d); };
+            _book.gameObject.AddComponent<WheelTurns>().Turn = d => { FinishTurn(); bool road = RoadRevealing; FinishRoadReveal(byInput: true); if (FinishMoments() || road) return; TurnBy(d); };
 
             _gridRoot = Ui.Box(_zone, 0, 0, 1036, 728);
             _gridRoot.gameObject.AddComponent<WheelTurns>().Turn = d => TurnBy(d);
@@ -307,6 +309,7 @@ namespace YgoCampaign.Game
             v.Sleeve.color = T.Text.WithAlpha(0.04f);
             v.Edges.SetActive(true);
             v.CardGroup.alpha = 1;
+            HideRoadSlip(v);
             if (p == null) return; // a bare sleeve past the last pocket
             switch (p.Kind)
             {
@@ -347,6 +350,7 @@ namespace YgoCampaign.Game
                     Chips(v.Chips, ChipsOf(p), 138);
                     if (p.Entry?.Wanted == true || Profile.Wishlist.ContainsKey(copy.Code)) v.Star.text = "★";
                     if (p.Entry != null && p.Entry.AllDesk) v.CardGroup.alpha = 0.55f;
+                    if (p.Sp != null && p.Sp.RoadRank >= 0) BindRoadCard(v, p);
                     break;
                 }
                 case PocketKind.Ghost:
@@ -381,6 +385,9 @@ namespace YgoCampaign.Game
                     break;
                 case PocketKind.Sealed when p.Sp != null:
                     BindSealedSpreadPocket(v, p);
+                    break;
+                case PocketKind.Mystery:
+                    BindMystery(v, p);
                     break;
                 case PocketKind.Sealed:
                 {
@@ -597,6 +604,9 @@ namespace YgoCampaign.Game
             g.CardGroup.alpha = 1;
             switch (p.Kind)
             {
+                case PocketKind.Card when RoadUnrevealed(p):
+                    BindRoadSealedTile(g, p);
+                    break;
                 case PocketKind.Card:
                 {
                     var copy = p.Copy!;
@@ -634,6 +644,7 @@ namespace YgoCampaign.Game
                 case PocketKind.Note:
                 case PocketKind.Spread:
                 case PocketKind.Sealed when p.Sp != null:
+                case PocketKind.Mystery:
                     BindSpreadTile(g, p);
                     break;
                 case PocketKind.Sealed:
@@ -1030,7 +1041,7 @@ namespace YgoCampaign.Game
             {
                 if (!v.Root.gameObject.activeInHierarchy) continue;
                 var pocket = v.Index >= 0 && v.Index < CurrentView.Pockets.Count ? CurrentView.Pockets[v.Index] : null;
-                bool card = pocket != null && pocket.Kind == PocketKind.Card && pocket.Copy != null && v.Card.gameObject.activeSelf;
+                bool card = pocket != null && pocket.Kind == PocketKind.Card && pocket.Copy != null && v.Card.gameObject.activeSelf && !RoadPending(pocket);
                 var at = v.Root.anchoredPosition;
                 int col = Mathf.Clamp(Mathf.RoundToInt((at.x - 14) / 162f), 0, 2) + (right ? 3 : 0);
                 int row = Mathf.Clamp(Mathf.RoundToInt((-at.y - 8) / 232f), 0, 2);

@@ -88,6 +88,7 @@ namespace YgoCampaign.Game
             if (_related != null) { RelatedView(); return; }
             switch (p.Kind)
             {
+                case PocketKind.Card when RoadUnrevealed(p): RoadSealedPanel(p, top); break;
                 case PocketKind.Card: CardPanel(p, top); break;
                 case PocketKind.Ghost: GhostPanel(p, top); break;
                 case PocketKind.Sealed when p.Sp != null: SpreadSealedPanel(p, top); break;
@@ -95,6 +96,7 @@ namespace YgoCampaign.Game
                 case PocketKind.Divider: DividerPanel(p); break;
                 case PocketKind.Note: NotePanel(); break;
                 case PocketKind.Spread: SpreadPocketPanel(p, top); break;
+                case PocketKind.Mystery: RoadSealedPanel(p, top); break;
             }
             MarkPanel(scroll: false);
         }

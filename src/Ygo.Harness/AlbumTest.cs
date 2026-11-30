@@ -1085,6 +1085,9 @@ public static class AlbumTest
         // ---- 14. Themed spreads (JAK-44) ----------------------------------------------------------------------------------
         ThemedSpreads(Check, cards, root, printings, catalog, unlocks, circuits, roster, Fresh, (p, year) => Index(p, year));
 
+        // ---- 16. The Road page (JAK-45) -----------------------------------------------------------------------------------
+        RoadPage(Check, cards, root, printings, catalog, unlocks, Fresh, (p, year) => Index(p, year));
+
         // ---- 15. Search tags and view memory (JAK-43) ---------------------------------------------------------------------
         SearchTags(Check, cards, Fresh, Put, Index, Code, Name, darkMagician, dmg, sangan, lob);
         ViewMemory(Check, Fresh, Put, darkMagician);
@@ -1783,12 +1786,12 @@ public static class AlbumTest
         var story = Story.Load(Path.Combine(root, "campaign", "story.txt"));
         var ids = roster.Select(r => r.Id).ToHashSet();
         Check($"spreads.txt parses with no problems ({cat.All.Count} spreads){(cat.Problems.Count > 0 ? ": " + string.Join(" | ", cat.Problems) : "")}",
-            cat.Problems.Count == 0 && cat.All.Count == 8);
-        Check($"the 8 launch spreads in shelf order ({string.Join(", ", cat.All.Select(s => s.Id))}), 8-12 slots each, a note and a done line each, every curator a character "
-              + $"({string.Join(", ", cat.All.Select(s => s.Curator).Distinct())}), First Pages the only one that doesn't count, and no the-road yet",
-            cat.All.Select(s => s.Id).SequenceEqual(new[] { "first-pages", "ryos-notebook", "first-box", "rivals", "lecture", "foil-case", "dragon-shelf", "gem-row" })
+            cat.Problems.Count == 0 && cat.All.Count == 9);
+        Check($"the 8 launch spreads and the Road in shelf order ({string.Join(", ", cat.All.Select(s => s.Id))}), 8-12 slots each, a note and a done line each, every curator a character "
+              + $"({string.Join(", ", cat.All.Select(s => s.Curator).Distinct())}), First Pages and the Road the only ones that don't count",
+            cat.All.Select(s => s.Id).SequenceEqual(new[] { "first-pages", "ryos-notebook", "first-box", "rivals", "lecture", "foil-case", "dragon-shelf", "gem-row", "the-road" })
             && cat.All.All(s => s.Slots.Count >= 8 && s.Slots.Count <= 12 && s.Note.Length > 0 && s.Note.Length <= 105 && s.Done.Length > 0 && ids.Contains(s.Curator))
-            && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages" }) && cat.Get("the-road") == null && cat.Get("rivals")!.Title == "First Rivals");
+            && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", "the-road" }) && cat.Get("the-road") != null && cat.Get("rivals")!.Title == "First Rivals");
         var paying = cat.All.Where(s => s.PaysCover.Length > 0).ToList();
         Check($"only Hollis's Lecture pays, and what it pays is an earned cover unlocked by its stamp ({string.Join(", ", paying.Select(s => $"{s.Id} -> {s.PaysCover}"))})",
             paying.Count == 1 && paying[0].Id == "lecture" && covers.Get(paying[0].PaysCover) is Cover lb && lb.Tier == CoverTier.Earned && lb.Unlock == AlbumSpreads.StampId("lecture")
@@ -1877,6 +1880,7 @@ public static class AlbumTest
             {
                 if (cond == "always") continue;
                 if (cond == "library") { year = Math.Max(year, lastEra); continue; }
+                if (cond == "road") { year = Math.Max(year, lastEra); continue; } // JAK-45: the Road is post-game
                 if (cond.StartsWith("era:")) { year = Math.Max(year, int.Parse(cond.Substring(4))); continue; }
                 if (cond.StartsWith("after:"))
                 {
@@ -1967,6 +1971,9 @@ public static class AlbumTest
                 bool gift = false, trader = false;
                 var sig = slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Sig);
                 if (sig != null && unlocks.SignatureOf(sig.Arg) is uint sc0 && sc0 != 0 && unlocks.MeetCircuit(sig.Arg) >= 0) { gift = true; got.Add(sc0); }
+                // JAK-45 (ROAD-PAGE-SPEC rule 6): a road: slot is a gift still to earn (its rank's first clear), its copy fixed by id, so
+                // it takes no card from the other slots (a code of its own here, outside the card data's range).
+                if (slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Road) is SpreadRule road0) { gift = true; got.Add(0xFFFF0000u + uint.Parse(road0.Arg)); }
                 if (slab == null && !slot.Rules.Any(r => r.Kind == SpreadRuleKind.Road))
                 {
                     IEnumerable<uint> pool = slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Card) is SpreadRule cr ? cr.Arg.Split(',').Select(uint.Parse)
@@ -2135,7 +2142,7 @@ public static class AlbumTest
             var all8 = Stopwatch.StartNew();
             foreach (var s in cat.All) AlbumSpreads.Match(big, s, bigIndex, Ctx(big, 9999));
             all8.Stop();
-            Console.WriteLine($"    12 slots over {big.Collection.Total} copies ({big.Collection.Distinct} cards): median {times[times.Count / 2]:F2} ms, max {times[^1]:F2} ms (first call, cold JIT: {coldMs:F1} ms), {bp!.Filled} filled; all 8 launch spreads {all8.Elapsed.TotalMilliseconds:F1} ms");
+            Console.WriteLine($"    12 slots over {big.Collection.Total} copies ({big.Collection.Distinct} cards): median {times[times.Count / 2]:F2} ms, max {times[^1]:F2} ms (first call, cold JIT: {coldMs:F1} ms), {bp!.Filled} filled; all {cat.All.Count} spreads {all8.Elapsed.TotalMilliseconds:F1} ms");
             Check($"a 12-slot spread over 20,000 copies matches in under 5 ms (median {times[times.Count / 2]:F2} ms; {bp.Filled} of 12 filled)", times[times.Count / 2] < 5 && big.Collection.Total == 20000 && bp.Filled >= 9);
         }
         {
@@ -2186,10 +2193,10 @@ public static class AlbumTest
             var pageD = AlbumSpreads.Match(big, gem, fresh, shared);
             bool changed = !ReferenceEquals(pageC, pageD) && pageD.Pockets.All(x => x.Copy != sold);
             big.Collection.Insert(sold);
-            Console.WriteLine($"    {big.Collection.Total} copies, {big.Collection.Distinct} cards: first open (fresh index, its lists built) all 8 in {openMs:F1} ms; then all 8 median {allTimes[allTimes.Count / 2]:F1} ms; "
+            Console.WriteLine($"    {big.Collection.Total} copies, {big.Collection.Distinct} cards: first open (fresh index, its lists built) all {cat.All.Count} in {openMs:F1} ms; then all {cat.All.Count} median {allTimes[allTimes.Count / 2]:F1} ms; "
                               + $"each: {string.Join(", ", each.Select(e => $"{e.id} {e.median:F2} ms ({e.filled})"))}; the stamp check after the shelf {checkMs:F2} ms (finished {string.Join(",", reuse)})");
-            Check($"on the evidence's shape every launch spread matches in under 5 ms (slowest {each.Max(e => e.median):F2} ms, {each.OrderByDescending(e => e.median).First().id}) "
-                  + $"and all 8 in under 20 ms (median {allTimes[allTimes.Count / 2]:F1} ms; a first open with a fresh index, not asserted: {openMs:F1} ms)",
+            Check($"on the evidence's shape every spread matches in under 5 ms (slowest {each.Max(e => e.median):F2} ms, {each.OrderByDescending(e => e.median).First().id}) "
+                  + $"and all {cat.All.Count} in under 20 ms (median {allTimes[allTimes.Count / 2]:F1} ms; a first open with a fresh index, not asserted: {openMs:F1} ms)",
                 big.Collection.Distinct > 10000 && each.All(e => e.median < 5) && allTimes[allTimes.Count / 2] < 20);
             Check($"one context for the shelf and the stamp check: the check reuses the pages ({checkMs:F2} ms), the same page comes back for the same context and a new one for a new "
                   + "context or a changed collection",
@@ -2443,6 +2450,274 @@ public static class AlbumTest
                 && story.Scenes.Where(sc => sc.Trigger.StartsWith(Story.FirstSpreadPrefix)).All(sc => Story.IsAlbumTrigger(sc.Trigger, covers, cat))
                 && !Story.IsAlbumTrigger("firstspread:first-pages", covers, cat) && !Story.IsAlbumTrigger("firstspread:nope", covers, cat)
                 && !Story.IsAlbumTrigger("firstspread:lecture", covers));
+        }
+        Directory.Delete(tmp, true);
+    }
+
+    /// <summary>
+    /// Section 16 (JAK-45; docs/dev/ROAD-PAGE-SPEC-2026-11-30.md Part E): the Road page. The spread in spreads.txt; when it opens
+    /// (the road-invite scene, or any Road keepsake given; then it stays open); 11 sealed pockets carrying no card data; a keepsake
+    /// fills its rank's pocket only (an ordinary copy of the card fills nothing; two ranks paying one card fill two); the pockets,
+    /// reveal keys and stamp survive a save and reload, and a save with no Road data re-saves byte-identical; ToReveal and
+    /// MarkRevealed; all 11 record the stamp once without counting for spread-1 or a first-spread scene; Gone; New Game+; timing.
+    /// Card codes are the first cards in the card data (never a list of the Road's rewards). Nothing here moves DP.
+    /// </summary>
+    private static void RoadPage(Action<string, bool> Check, ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog,
+        CardUnlocks unlocks, Func<uint, Profile> Fresh, Func<Profile, int, AlbumIndex> Index)
+    {
+        Console.WriteLine("\nThe Road page (JAK-45, AlbumRoad, spreads.txt the-road):");
+        var today = new DateTime(2026, 11, 30);
+        (int, int, int) LedgerOf(Profile p) => (p.Dp, p.DpSpent.Values.Sum(), p.DpEarned.Values.Sum());
+        // RoadOpen false: the page opens from the profile alone (rule 2), as the app's own context would say anyway.
+        SpreadContext Ctx(Profile p) => new SpreadContext { Level = p.Level, ShopYear = 2026, LibraryOpen = p.LibraryOpen, ScenesSeen = p.Seen, SignatureOf = unlocks.SignatureOf, Cards = cards };
+        var cat = SpreadCatalog.Load(Path.Combine(root, "campaign", SpreadCatalog.FileName));
+        var road = cat.Get(AlbumRoad.SpreadId);
+        if (road == null) { Check("spreads.txt has the-road", false); return; }
+        var codes = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code, 0).Any()).Select(c => c.Code).OrderBy(c => c).Take(Keepsakes.RoadRanks).ToList();
+        CardCopy? Give(Profile p, int rank, uint? code = null) => unlocks.GiveKeepsake(p, code ?? codes[rank], Rarity.Common, 0, AlbumRoad.KeepsakeId(rank));
+        SpreadPage Page(Profile p) => AlbumSpreads.Match(p, road, Index(p, 2026), Ctx(p));
+        string Pockets(SpreadPage page) => string.Join(" ", page.Pockets.Select(x => x.Copy != null ? x.Copy.Id.ToString() : x.Gone ? "g" : x.Sealed ? "#" : "-"));
+        bool SealedOnly(SpreadPocket x) => x.Sealed && !x.Gone && x.Copy == null && x.NamedCode == 0 && x.Text == AlbumRoad.SealedWords(x.RoadRank);
+        var tmp = Path.Combine(Path.GetTempPath(), $"ygo-album-jak45-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+
+        // ---- 16.1 The file ---------------------------------------------------------------------------------------------
+        var ranks = road.Slots.Select(x => x.Rules.Count == 1 && x.Rules[0].Kind == SpreadRuleKind.Road ? x.Rules[0].Arg : "?").ToList();
+        Check($"the-road: The Road, curated by kit, opens: road, count: no, LINES 4.2's note and done, 11 slots road:0..road:10 in rank order ({string.Join(" ", ranks)}); "
+              + $"9 spreads, no problems, the two that don't count are {string.Join(" and ", cat.All.Where(s => !s.Counts).Select(s => s.Id))}",
+            cat.Problems.Count == 0 && cat.All.Count == 9 && cat.All[^1] == road && road.Title == "The Road" && road.Curator == "kit" && road.Opens.SequenceEqual(new[] { "road" }) && !road.Counts
+            && road.Note == "Eleven pockets, one per rank. Whatever the road pays, it pays once. No peeking."
+            && road.Done == "Eleven for eleven. I've driven that road more times than I can count. Never filled the page." && road.PaysCover == ""
+            && ranks.SequenceEqual(Enumerable.Range(0, 11).Select(i => i.ToString())) && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", AlbumRoad.SpreadId }));
+        Check($"the words: \"{AlbumRoad.SealedWords(4)}\", \"{AlbumRoad.LipWords(4)}\", \"{AlbumRoad.GoneWords(4, null)}\", \"{AlbumRoad.GoneWords(4, "X")}\"; ids road:0..road:10 valid keepsake ids, reveal keys album-road:<n>",
+            AlbumRoad.SealedWords(4) == "Road Rank 4 · ?????" && AlbumRoad.LipWords(10) == "Road Rank 10" && AlbumRoad.GoneWords(4, null) == "Road Rank 4 · Gone"
+            && AlbumRoad.GoneWords(4, "X") == "X · Gone" && Enumerable.Range(0, 11).All(r => Keepsakes.ValidId(AlbumRoad.KeepsakeId(r))) && AlbumRoad.RevealKey(7) == "album-road:7");
+
+        // ---- 16.2 Opening ---------------------------------------------------------------------------------------------
+        {
+            var fresh = Fresh(0x4501);
+            var post = Fresh(0x4502);
+            post.LibraryOpen = true; // post-Gauntlet: the Library is open, the Road's invite not seen
+            foreach (var id in new[] { "vera", "hollis", "old-gus" }) post.Wins[id] = 3;
+            bool shutFresh = !AlbumRoad.IsOpen(fresh) && !AlbumSpreads.IsOpen(fresh, road, Ctx(fresh)) && AlbumSpreads.MarkOpen(fresh, cat, Ctx(fresh)).All(id => id != AlbumRoad.SpreadId);
+            bool shutPost = !AlbumRoad.IsOpen(post) && !AlbumSpreads.IsOpen(post, road, Ctx(post)) && AlbumSpreads.MarkOpen(post, cat, Ctx(post)).All(id => id != AlbumRoad.SpreadId)
+                            && !post.Seen.Contains(AlbumSpreads.SeenKey(AlbumRoad.SpreadId));
+            var invited = Fresh(0x4503);
+            invited.Seen.Add(AlbumRoad.InviteScene);
+            bool openInvite = AlbumRoad.IsOpen(invited) && AlbumSpreads.IsOpen(invited, road, Ctx(invited));
+            var given = Fresh(0x4504);
+            Give(given, 6);
+            bool openGiven = AlbumRoad.IsOpen(given) && AlbumSpreads.IsOpen(given, road, Ctx(given)) && !given.Seen.Contains(AlbumRoad.InviteScene);
+            var byCtx = Fresh(0x450E);
+            var roadCtx = Ctx(byCtx);
+            roadCtx.RoadOpen = true;
+            bool openCtx = AlbumSpreads.IsOpen(byCtx, road, roadCtx) && !AlbumRoad.IsOpen(byCtx) && !AlbumSpreads.IsOpen(byCtx, road, Ctx(byCtx));
+            Check($"ctx.RoadOpen alone (no invite key, no keepsake) opens the page ({openCtx})", openCtx);
+            var opened = AlbumSpreads.MarkOpen(invited, cat, Ctx(invited));
+            invited.Seen.Remove(AlbumRoad.InviteScene);
+            bool stays = !AlbumRoad.IsOpen(invited) && AlbumSpreads.IsOpen(invited, road, Ctx(invited)) && invited.Seen.Contains(AlbumSpreads.SeenKey(AlbumRoad.SpreadId));
+            Check($"the Road page is shut on a fresh save ({shutFresh}) and on a post-Gauntlet save without the invite ({shutPost}); open with road-invite seen ({openInvite}); "
+                  + $"open with one Road keepsake and no invite ({openGiven}); stays open after the invite key is removed, by its own seen key ({string.Join(", ", opened)}: {stays})",
+                shutFresh && shutPost && openInvite && openGiven && opened.Contains(AlbumRoad.SpreadId) && stays);
+        }
+
+        // ---- 16.3 Sealed, and one rank filled ---------------------------------------------------------------------------
+        var p = Fresh(0x4505);
+        p.Seen.Add(AlbumRoad.InviteScene);
+        var l0 = LedgerOf(p);
+        var sealedPage = Page(p);
+        Console.WriteLine($"    sealed: {string.Join(" | ", sealedPage.Pockets.Select(x => $"{x.RoadRank} \"{x.Text}\"{(x.Sealed ? " sealed" : "")}{(x.NamedCode != 0 ? " names " + x.NamedCode : "")}"))}");
+        Check($"11 sealed pockets: each Sealed, RoadRank 0..10 in order, NamedCode 0, no copy, the words exactly SealedWords(rank) ({sealedPage.Filled} filled)",
+            sealedPage.Pockets.Count == 11 && sealedPage.Pockets.All(SealedOnly) && sealedPage.Pockets.Select(x => x.RoadRank).SequenceEqual(Enumerable.Range(0, 11))
+            && sealedPage.Filled == 0 && !sealedPage.Complete && AlbumRoad.Filled(p) == 0 && AlbumRoad.ToReveal(p).Count == 0);
+        var four = Give(p, 4)!;
+        var page4 = Page(p);
+        var plain = Fresh(0x4506);
+        plain.Seen.Add(AlbumRoad.InviteScene);
+        var ordinary = plain.Collection.NewCopy(codes[4], Rarity.Common, CopySource.Pack);
+        plain.Collection.Insert(ordinary);
+        var plainPage = Page(plain);
+        // The same card's ordinary copy beside the keepsake: pocket 4 still shows the keepsake.
+        var extra = p.Collection.NewCopy(codes[4], Rarity.SecretRare, CopySource.Pack);
+        extra.Grade = 10;
+        p.Collection.Insert(extra);
+        var page4b = Page(p);
+        p.Collection.Remove(extra);
+        Console.WriteLine($"    road:4 given: {Pockets(page4)}; an ordinary copy alone: {Pockets(plainPage)}; with a better ordinary copy beside it: {Pockets(page4b)}");
+        Check($"GiveKeepsake(..., \"road:4\") fills pocket 4 and only pocket 4 (copy #{four.Id}, \"{page4.Pockets[4].Text}\", names {page4.Pockets[4].NamedCode}); an ordinary copy of the same card fills nothing, "
+              + "alone or beside the keepsake (pocket 4 keeps the keepsake copy)",
+            four.Keepsake == "road:4" && page4.Pockets[4].Copy == four && !page4.Pockets[4].Sealed && !page4.Pockets[4].Gone && page4.Pockets[4].Text == AlbumRoad.LipWords(4)
+            && page4.Pockets[4].NamedCode == codes[4] && page4.Pockets[4].RoadRank == 4 && page4.Filled == 1 && page4.Pockets.Where(x => x.Slot != 4).All(SealedOnly)
+            && plainPage.Filled == 0 && plainPage.Pockets.All(SealedOnly) && page4b.Pockets[4].Copy == four && page4b.Filled == 1 && page4b.Pockets.Where(x => x.Slot != 4).All(SealedOnly)
+            && AlbumRoad.Filled(p) == 1 && AlbumRoad.CopyOf(p, 4) == four && AlbumRoad.Earned(p, 4) && !AlbumRoad.Earned(p, 3));
+
+        // ---- 16.4 ToReveal and MarkRevealed ---------------------------------------------------------------------------
+        var two = Give(p, 2)!;
+        var toReveal = AlbumRoad.ToReveal(p).ToList();
+        bool first2 = AlbumRoad.MarkRevealed(p, 2), again2 = AlbumRoad.MarkRevealed(p, 2), sealed5 = AlbumRoad.MarkRevealed(p, 5), bad = AlbumRoad.MarkRevealed(p, 11) || AlbumRoad.MarkRevealed(p, -1);
+        var left = AlbumRoad.ToReveal(p).ToList();
+        Check($"ToReveal lists the filled ranks not yet revealed, ascending ({string.Join(",", toReveal)}); MarkRevealed once per rank ({first2}, then {again2}), nothing for a sealed rank ({sealed5}) "
+              + $"or a rank out of range; then {string.Join(",", left)}",
+            toReveal.SequenceEqual(new[] { 2, 4 }) && first2 && !again2 && !sealed5 && !bad && left.SequenceEqual(new[] { 4 }) && p.Seen.Contains("album-road:2") && !p.Seen.Contains("album-road:5"));
+
+        // ---- 16.5 Save, load from the file, match again -----------------------------------------------------------------
+        {
+            AlbumSpreads.Check(p, cat, Index(p, 2026), Ctx(p), today);
+            var before = Page(p);
+            var path = Path.Combine(tmp, "road.txt");
+            p.Save(path, backup: false);
+            var back = Profile.Load(path)!;
+            back.Collection.CommonestOf = p.Collection.CommonestOf;
+            var after = Page(back);
+            back.Save(path + "2", backup: false);
+            var lines = File.ReadAllLines(path).Where(l => l.Contains("road")).ToList();
+            Console.WriteLine($"    save lines: {string.Join(" | ", lines)}");
+            Check($"save, load from the file, match again: the same pockets with the same copy ids ({Pockets(before)} / {Pockets(after)}), the reveal key, the open key and the "
+                  + "keepsake keys survive (ToReveal still 4 only), and the reloaded save re-saves byte-identical",
+                Pockets(after) == Pockets(before) && after.Filled == 2 && after.Pockets[4].Copy?.Keepsake == "road:4" && after.Pockets[2].Copy?.Id == two.Id && after.Pockets[4].Copy?.Id == four.Id
+                && after.Pockets.Where(x => x.Slot != 2 && x.Slot != 4).All(SealedOnly) && back.Seen.Contains("album-road:2") && AlbumRoad.ToReveal(back).SequenceEqual(new[] { 4 })
+                && back.Seen.Contains(AlbumSpreads.SeenKey(AlbumRoad.SpreadId)) && AlbumRoad.Earned(back, 2) && AlbumRoad.IsOpen(back)
+                && File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(path + "2")));
+            // No Road data: an ordinary save loads and re-saves byte-identical; after the spreads check its file still has no road line.
+            var old = Fresh(0x4507);
+            foreach (var c in codes) { var cc = old.Collection.NewCopy(c, Rarity.Rare, CopySource.Pack); old.Collection.Insert(cc); }
+            old.Seen.Add("novice");
+            var oldPath = Path.Combine(tmp, "old.txt");
+            old.Save(oldPath, backup: false);
+            var oldBack = Profile.Load(oldPath)!;
+            oldBack.Collection.CommonestOf = old.Collection.CommonestOf;
+            oldBack.Save(oldPath + "2", backup: false);
+            AlbumSpreads.Check(oldBack, cat, Index(oldBack, 2026), Ctx(oldBack), today);
+            var oldPage = Page(oldBack);
+            oldBack.Save(oldPath + "3", backup: false);
+            Check("a save with no Road data re-saves byte-identical; after the spreads check it stays shut and sealed and its file has no road line",
+                File.ReadAllBytes(oldPath).SequenceEqual(File.ReadAllBytes(oldPath + "2")) && !File.ReadAllText(oldPath + "3").Contains("road")
+                && !oldBack.Seen.Contains(AlbumSpreads.SeenKey(AlbumRoad.SpreadId)) && oldPage.Pockets.All(SealedOnly) && !AlbumRoad.IsOpen(oldBack));
+            // The stamp survives too: all 11 on a scratch save, recorded, saved and loaded.
+            var full = Fresh(0x4508);
+            for (int r = 0; r < 11; r++) Give(full, r);
+            AlbumSpreads.Check(full, cat, Index(full, 2026), Ctx(full), today);
+            var fullPath = Path.Combine(tmp, "full.txt");
+            full.Save(fullPath, backup: false);
+            var fullBack = Profile.Load(fullPath)!;
+            fullBack.Collection.CommonestOf = full.Collection.CommonestOf;
+            Check($"the Road's stamp survives the reload ({fullBack.Stamps.GetValueOrDefault(AlbumSpreads.StampId(AlbumRoad.SpreadId))?.Date}) and the page is still complete",
+                fullBack.Stamps.TryGetValue(AlbumSpreads.StampId(AlbumRoad.SpreadId), out var fr) && fr.Date == "2026-11-30" && Page(fullBack).Complete && Pockets(Page(fullBack)) == Pockets(Page(full)));
+        }
+        Check("filling, revealing, checking and saving moved no DP and wrote no ledger line", LedgerOf(p) == l0);
+
+        // ---- 16.6 All 11 -----------------------------------------------------------------------------------------------
+        {
+            var all = Fresh(0x4509);
+            all.Seen.Add(Story.AlbumGiftScene);
+            var l1 = LedgerOf(all);
+            int countedBefore = AlbumSpreads.FinishedCount(all, cat);
+            for (int r = 0; r < 10; r++) Give(all, r);
+            var ten = AlbumSpreads.Check(all, cat, Index(all, 2026), Ctx(all), today);
+            Give(all, 10);
+            var idx = Index(all, 2026);
+            var stamps = AlbumStamps.Check(all, idx, catalog, today, null, cat, Ctx(all), out var finished);
+            var again = AlbumSpreads.Check(all, cat, Index(all, 2026), Ctx(all), today.AddDays(1));
+            var pg = Page(all);
+            Console.WriteLine($"    all 11: {Pockets(pg)}; finished {string.Join(", ", finished)}; stamps {string.Join(", ", stamps.DefaultIfEmpty("none"))}");
+            Check($"all 11 given: Complete, spread:the-road recorded once ({all.Stamps.GetValueOrDefault("spread:the-road")?.Date}, not at 10 of 11, not again a day later), "
+                  + $"FinishedCount unchanged ({countedBefore} -> {AlbumSpreads.FinishedCount(all, cat)}), no spread-1, no firstspread: key, no DP",
+                ten.Count == 0 && pg.Complete && pg.Filled == 11 && finished.SequenceEqual(new[] { AlbumRoad.SpreadId }) && again.Count == 0
+                && all.Stamps.TryGetValue(AlbumSpreads.StampId(AlbumRoad.SpreadId), out var rec) && rec.Date == "2026-11-30" && !rec.Landed
+                && AlbumSpreads.FinishedCount(all, cat) == countedBefore && !stamps.Contains("spread-1") && !stamps.Contains("spreads-6") && !all.Stamps.ContainsKey("spread-1")
+                && AlbumSpreads.FirstFinished(all) == null && !all.Seen.Any(k => k.StartsWith(AlbumSpreads.FirstSeenPrefix, StringComparison.Ordinal)) && LedgerOf(all) == l1
+                && AlbumRoad.Filled(all) == 11 && AlbumRoad.ToReveal(all).Count == 11);
+            // New Game+ (the profile's own reset) keeps the pockets and the keys.
+            AlbumRoad.MarkRevealed(all, 0);
+            var beforeNg = Pockets(Page(all));
+            all.NewGamePlus();
+            Check($"New Game+ keeps the pockets ({Pockets(Page(all))}), the reveal key, the keepsake keys, the open key and the stamp",
+                Pockets(Page(all)) == beforeNg && Page(all).Complete && all.Seen.Contains(AlbumRoad.RevealKey(0)) && AlbumRoad.ToReveal(all).Count == 10
+                && Enumerable.Range(0, 11).All(r => all.Seen.Contains(Keepsakes.SeenKey(AlbumRoad.KeepsakeId(r)))) && AlbumRoad.IsOpen(all)
+                && all.Seen.Contains(AlbumSpreads.SeenKey(AlbumRoad.SpreadId)) && all.Stamps.ContainsKey(AlbumSpreads.StampId(AlbumRoad.SpreadId)));
+        }
+
+        // ---- 16.7 Gone, and one card at two ranks ------------------------------------------------------------------------
+        {
+            var g = Fresh(0x450A);
+            var three = Give(g, 3)!;
+            var idx = Index(g, 2026);
+            var ctx = Ctx(g);
+            var withCopy = AlbumSpreads.Match(g, road, idx, ctx);
+            g.Collection.Remove(three);
+            var gone = AlbumSpreads.Match(g, road, idx, ctx);
+            var regive = Give(g, 3);
+            var x = gone.Pockets[3];
+            Console.WriteLine($"    Gone: pocket 3 \"{x.Text}\" (sealed {x.Sealed}, gone {x.Gone}, names {x.NamedCode}); re-given: {(regive == null ? "refused" : "#" + regive.Id)}");
+            // The keepsake key alone (no copy ever held, an edited save): Gone too, with the same context (the page isn't stale).
+            var keyOnly = Fresh(0x450B);
+            var kctx = Ctx(keyOnly);
+            var kidx = Index(keyOnly, 2026);
+            var kBefore = AlbumSpreads.Match(keyOnly, road, kidx, kctx);
+            keyOnly.Seen.Add(Keepsakes.SeenKey("road:8"));
+            var kAfter = AlbumSpreads.Match(keyOnly, road, kidx, kctx);
+            Check($"Gone: the copy removed by hand with its keepsake:road:3 key kept gives Gone, not Sealed (\"{x.Text}\", no card data), and can't be re-given; "
+                  + "a keepsake key with no copy (an edited save) is Gone too, on the same context",
+                withCopy.Pockets[3].Copy == three && x.Gone && !x.Sealed && x.Copy == null && x.NamedCode == 0 && x.Text == "Road Rank 3 · Gone" && x.RoadRank == 3
+                && gone.Filled == 0 && gone.Pockets.Where(y => y.Slot != 3).All(SealedOnly) && regive == null && AlbumRoad.Earned(g, 3) && AlbumRoad.CopyOf(g, 3) == null
+                && AlbumRoad.Filled(g) == 0 && AlbumRoad.ToReveal(g).Count == 0 && !AlbumRoad.MarkRevealed(g, 3)
+                && SealedOnly(kBefore.Pockets[8]) && kAfter.Pockets[8].Gone && !kAfter.Pockets[8].Sealed && kAfter.Pockets[8].NamedCode == 0);
+            var twin = Fresh(0x450C);
+            var five = Give(twin, 5, codes[0])!;
+            var six = Give(twin, 6, codes[0])!;
+            var tp = Page(twin);
+            Check($"the same card code at two ranks fills both pockets with their own copies (#{tp.Pockets[5].Copy?.Id}, #{tp.Pockets[6].Copy?.Id})",
+                tp.Filled == 2 && tp.Pockets[5].Copy == five && tp.Pockets[6].Copy == six && five.Code == six.Code && five.Id != six.Id);
+        }
+
+        // ---- 16.8 Timing ------------------------------------------------------------------------------------------------
+        {
+            var big = Fresh(0x450D);
+            big.LibraryOpen = true;
+            var rng = new Random(45);
+            var pool = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code, 0).Any()).Select(c => c.Code).ToList();
+            while (big.Collection.Total < 20000 - 11)
+            {
+                var c = big.Collection.NewCopy(pool[rng.Next(pool.Count)], Rarity.Common, CopySource.Shop);
+                c.Grade = rng.Next(5, 11);
+                if (rng.Next(10) == 0) c.Slab = c.Grade;
+                big.Collection.Insert(c);
+            }
+            // The Road shut on 20,000 copies: MarkOpen (every cheap stamp check) and IsOpen read Seen keys only, never the collection.
+            double Median(Action a, int n)
+            {
+                var t = new List<double>();
+                var w = new Stopwatch();
+                for (int i = 0; i < n; i++) { w.Restart(); a(); t.Add(w.Elapsed.TotalMilliseconds * 1000); }
+                t.Sort();
+                return t[t.Count / 2];
+            }
+            var shutCtx = Ctx(big);
+            AlbumSpreads.MarkOpen(big, cat, shutCtx);
+            bool shutOpen = false;
+            for (int w = 0; w < 50; w++) { AlbumSpreads.MarkOpen(big, cat, shutCtx); shutOpen |= AlbumRoad.IsOpen(big); }
+            double markUs = Median(() => AlbumSpreads.MarkOpen(big, cat, shutCtx), 400), openUs = Median(() => AlbumRoad.IsOpen(big), 400);
+            Console.WriteLine($"    the Road shut on {big.Collection.Total} copies: MarkOpen median {markUs:F1} us, AlbumRoad.IsOpen median {openUs:F2} us");
+            Check($"the Road shut on {big.Collection.Total} copies: MarkOpen (the cheap stamp check's) median {markUs:F1} us and AlbumRoad.IsOpen median {openUs:F2} us, both under 50 us (no walk of the collection)",
+                markUs < 50 && openUs < 50 && !shutOpen && !big.Seen.Contains(AlbumSpreads.SeenKey(AlbumRoad.SpreadId)));
+            for (int r = 0; r < 11; r++) Give(big, r);
+            for (int w = 0; w < 20; w++) { AlbumRoad.Filled(big); AlbumRoad.ToReveal(big); }
+            double filledUs = Median(() => AlbumRoad.Filled(big), 100), revealUs = Median(() => AlbumRoad.ToReveal(big), 100);
+            Console.WriteLine($"    all 11 given on {big.Collection.Total} copies: Filled median {filledUs / 1000:F3} ms, ToReveal median {revealUs / 1000:F3} ms");
+            Check($"all 11 given on {big.Collection.Total} copies: Filled ({AlbumRoad.Filled(big)}) median {filledUs / 1000:F3} ms and ToReveal ({AlbumRoad.ToReveal(big).Count}) median {revealUs / 1000:F3} ms, both under 1.5 ms (one pass, not one scan per rank)",
+                filledUs < 1500 && revealUs < 1500 && AlbumRoad.Filled(big) == 11 && AlbumRoad.ToReveal(big).SequenceEqual(Enumerable.Range(0, 11)));
+            var idx = Index(big, 2026);
+            for (int w = 0; w < 30; w++) AlbumSpreads.Match(big, road, idx, Ctx(big));
+            var ts = new List<double>();
+            SpreadPage pg = null!;
+            var sw = new Stopwatch();
+            for (int i = 0; i < 15; i++) { var ctx = Ctx(big); sw.Restart(); pg = AlbumSpreads.Match(big, road, idx, ctx); ts.Add(sw.Elapsed.TotalMilliseconds); }
+            ts.Sort();
+            var allTimes = new List<double>();
+            for (int i = 0; i < 9; i++) { sw.Restart(); foreach (var s in cat.All) AlbumSpreads.Match(big, s, idx, Ctx(big)); allTimes.Add(sw.Elapsed.TotalMilliseconds); }
+            allTimes.Sort();
+            Check($"timing on {big.Collection.Total} copies: the Road matches in under 5 ms (median {ts[ts.Count / 2]:F2} ms, {pg.Filled} filled) and all 9 spreads in under 20 ms (median {allTimes[allTimes.Count / 2]:F1} ms)",
+                ts[ts.Count / 2] < 5 && pg.Complete && allTimes[allTimes.Count / 2] < 20);
         }
         Directory.Delete(tmp, true);
     }

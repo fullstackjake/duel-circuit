@@ -66,7 +66,7 @@ namespace YgoCampaign.Game
         }
 
         private List<Spread> OpenSpreads => SpreadCat.All.Where(s => _spPages.ContainsKey(s.Id)).ToList();
-        private int SealedSpreadCount => SpreadCat.All.Count(s => !_spPages.ContainsKey(s.Id));
+        private int SealedSpreadCount => SpreadCat.All.Count(s => !_spPages.ContainsKey(s.Id) && !IsRoadSpread(s)); // JAK-45: a shut Road is absent (R1), not sealed
         private SpreadPage? PageOfSpread(Spread? s) => s != null && _spPages.TryGetValue(s.Id, out var p) ? p : null;
 
         /// <summary>Spread stamps recorded and not landed yet (the Sets tab's count and the spines' NEW chips).</summary>
@@ -135,12 +135,13 @@ namespace YgoCampaign.Game
             {
                 int i = at++;
                 var spine = Ui.Box(_shelfRoot, i < 11 ? 0 : 940, (i % 11) * 66, 900, 60);
-                spine.name = "SpreadSpine";
-                SpreadSpine(spine, s, _spPages[s.Id]);
+                spine.name = IsRoadSpread(s) ? "RoadSpine" : "SpreadSpine";
+                if (IsRoadSpread(s)) RoadSpine(spine, s, _spPages[s.Id]);
+                else SpreadSpine(spine, s, _spPages[s.Id]);
                 var spread = s;
                 Ui.Clickable(spine, () => { _spShelfCursor = i; OpenSpread(spread); }, style: HoverStyle.Tile);
                 _spSpines.Add((spine, s));
-                _spAllSpines.Add(("SpreadSpine", spine));
+                _spAllSpines.Add((spine.name, spine));
             }
             if (sealedN > 0 && at < 22)
             {
@@ -292,6 +293,7 @@ namespace YgoCampaign.Game
                     Kind = PocketKind.Card, Copy = sp.Copy, Code = sp.Copy.Code, Sp = sp,
                     Entry = _entryByCode.TryGetValue(sp.Copy.Code, out var e) ? e : null,
                 };
+            if (sp.RoadRank >= 0 && sp.Sealed) return new Pocket { Kind = PocketKind.Mystery, Sp = sp };
             if (sp.Sealed) return new Pocket { Kind = PocketKind.Sealed, Sp = sp };
             return new Pocket { Kind = PocketKind.Spread, Code = sp.NamedCode, Sp = sp };
         }
@@ -341,6 +343,8 @@ namespace YgoCampaign.Game
         private void HideSpreadPages()
         {
             if (_spL == null) return;
+            DropRoadReveal(); // leaving the pages ends a reveal silently (it was saved at its start)
+            HideRoadRoute();
             if (_cursorFrame != null && (_cursorFrame.IsChildOf(_spL) || _cursorFrame.IsChildOf(_spR!))) { _cursorFrame.SetParent(_book, false); _cursorFrame.gameObject.SetActive(false); }
             _spL.gameObject.SetActive(false);
             _spR!.gameObject.SetActive(false);
@@ -393,6 +397,7 @@ namespace YgoCampaign.Game
                 v.Root.anchoredPosition = new Vector2(at.x, -at.y);
                 BindPocketTo(v, i + 1, view.Pockets[i + 1]);
             }
+            BindRoadRoute();
             Arrive(_spLeftViews.Select(x => (x, false)).Concat(_spRightViews.Select(x => (x, true))));
             _shown = 0;
             _shownGrid = false;
@@ -537,6 +542,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var sp = p.Sp!;
+            if (sp.Gone) { BindRoadGone(v, p); return; }
             v.Sleeve.color = T.Well;
             v.Ghost.gameObject.SetActive(true);
             v.Outline.SetActive(true);
@@ -668,7 +674,9 @@ namespace YgoCampaign.Game
                 var sp = page.Pockets[i];
                 string words = sp.Copy != null ? NameOf(sp.Copy.Code) : sp.Sealed ? PocketWords(sp) : sp.NamedCode != 0 ? NameOf(sp.NamedCode) : PocketWords(sp);
                 var color = sp.Sealed ? T.TextDim : sp.Copy != null ? T.Text : T.TextSoft;
-                Line(_panel, 20, 200 + 32 * i, 740, 30, $"{sp.Slot + 1}. {words}" + (sp.Copy != null ? $"<color={T.GoodHex}> ✓</color>" : ""), TextRole.Small, color).name = "SlotRow";
+                bool unrevealed = RoadUnrevealed(sp); // JAK-45: a Road card not revealed yet reads as sealed
+                if (unrevealed) { words = AlbumRoad.SealedWords(sp.RoadRank); color = T.TextDim; }
+                Line(_panel, 20, 200 + 32 * i, 740, 30, $"{sp.Slot + 1}. {words}" + (sp.Copy != null && !unrevealed ? $"<color={T.GoodHex}> ✓</color>" : ""), TextRole.Small, color).name = "SlotRow";
             }
         }
 
@@ -677,6 +685,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var sp = p.Sp!;
+            if (sp.Gone) { RoadGonePanel(p, top); return; }
             var face = Ui.Box(_panel, 20, top + 20, 260, 379);
             Ui.Image(face, T.Well).raycastTarget = false;
             Stitch(face, 260, 379, T.TextDim.WithAlpha(0.35f), 0);
@@ -766,6 +775,9 @@ namespace YgoCampaign.Game
         /// </summary>
         private void MaybeLandSpread()
         {
+            // The Road page (JAK-45): its reveals first; the stamp lands after the last one has ended (EndRoadReveal).
+            MaybeRevealRoad();
+            if (RoadRevealing) return;
             var s = _openSpread;
             if (s == null || _spLandFor != null || DebugHoldSpreads || _state.Profile == null || !IsOpen || _closing || !StampWaits(s)) return;
             if (FindOpen || Buying || !SpreadPagesShown) return;
@@ -859,6 +871,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void CloseSpreadLanding()
         {
+            DropRoadReveal(); // JAK-45: a reveal was saved at its start; closing just ends it
             if (_spLandFor == null) return;
             if (_spStampAt < 0)
             {

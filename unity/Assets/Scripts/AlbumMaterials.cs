@@ -816,6 +816,58 @@ namespace YgoCampaign.Game
             return new Color(1, 1, 1, (along % 6) < 3 ? 1 : 0);
         });
 
+        /// <summary>The Road pocket's slip (JAK-45, ART 6): a rectangle with 4 px round corners, white on clear, 9-sliced.</summary>
+        public static Sprite SlipCard => MakeSprite("slip-card", 16, 16, (x, y) =>
+        {
+            float cx = Math.Max(0, Math.Max(4 - x, x - 12)), cy = Math.Max(0, Math.Max(4 - y, y - 12));
+            return new Color(1, 1, 1, SmoothStep(4.5f, 3.5f, (float)Math.Sqrt(cx * cx + cy * cy)));
+        }, 5);
+
+        /// <summary>The Road pocket's escutcheon (JAK-45, ART 6): a rounded 34x44 plate (painted at 2x) with two pin dots, white on clear (tint it brass).</summary>
+        public static Sprite Escutcheon => MakeSprite("escutcheon", 68, 88, (x, y) =>
+        {
+            float dx = Math.Max(0, Math.Abs(x - 34) - 22), dy = Math.Max(0, Math.Abs(y - 44) - 32);
+            float r = (float)Math.Sqrt(dx * dx + dy * dy);
+            float a = SmoothStep(12.5f, 11f, r);
+            // A soft bevel: lighter towards the top, a darker rim.
+            float rim = SmoothStep(9f, 11.5f, r);
+            float shade = 0.80f + 0.2f * (y / 88f) - 0.25f * rim;
+            foreach (var py in new[] { 12f, 76f })
+            {
+                float pr = (float)Math.Sqrt((x - 34) * (x - 34) + (y - py) * (y - py));
+                if (pr < 4.5f) shade = pr < 2.5f ? 1.1f : 0.55f;
+            }
+            return new Color(Clamp01(shade), Clamp01(shade), Clamp01(shade), a);
+        });
+
+        /// <summary>A keyhole (JAK-45, ART 6): a disc over a trapezoid, 14x22 (painted at 2x), white on clear (tint it near-black).</summary>
+        public static Sprite Keyhole => MakeSprite("keyhole", 28, 44, (x, y) =>
+        {
+            float disc = SmoothStep(7.5f, 6.5f, (float)Math.Sqrt((x - 14) * (x - 14) + (y - 31) * (y - 31)));
+            // The trapezoid: 6 px wide at the disc, 14 px at the foot (y up from the bottom).
+            float half = 3 + 4 * Clamp01((30 - y) / 28f);
+            float trap = y > 2 && y < 30 ? SmoothStep(half + 0.75f, half - 0.75f, Math.Abs(x - 14)) : 0;
+            return new Color(1, 1, 1, Math.Max(disc, trap));
+        });
+
+        /// <summary>The Road page's route (JAK-45, UI 9.6): a 3 px dash 10 px long and an 8 px gap (2 texels per px), white on clear; wrap Repeat.</summary>
+        public static Texture2D RouteDash
+        {
+            get
+            {
+                if (_route != null) return _route;
+                const int w = 36, h = 6;
+                var px = new Color32[w * h];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++) px[y * w + x] = new Color(1, 1, 1, x < 20 ? 1 : 0);
+                var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, name = "Album route" };
+                t.SetPixels32(px);
+                t.Apply(false, true);
+                return _route = t;
+            }
+        }
+        private static Texture2D? _route;
+
         /// <summary>A soft drop shadow, 9-sliced (black, alpha falling off over 16 px).</summary>
         public static Sprite Shadow => MakeSprite("shadow", 64, 64, (x, y) =>
         {

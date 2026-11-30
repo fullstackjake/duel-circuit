@@ -96,6 +96,9 @@ namespace YgoCampaign.Game
             // ==== JAK-43: page-turn sounds, the arrival sweep, the view kept, # tags, the shared Find in packs (own saves) =====
             yield return AlbumPolishCheck(folder, Report, keys);
             AlbumScreen.DebugNewSession();
+            // ==== JAK-45: the Road page (its own test saves) ==================================================================
+            yield return AlbumRoadCheck(folder, Report, keys);
+            AlbumScreen.DebugNewSession();
             AlbumScreen.DebugSkipCoverMoment = true;
             AlbumScreen.DebugHoldStamps = true;
             AlbumScreen.DebugHoldSpreads = true;
@@ -2928,7 +2931,7 @@ namespace YgoCampaign.Game
 
             var cat = _campaign.Spreads;
             Report($"spreads.txt: {cat.All.Count} spreads, {cat.Problems.Count} problems ({string.Join("; ", cat.Problems.Take(3))}); the Album shows its shelf ({album.DebugSpreadsOn})",
-                cat.All.Count == 8 && cat.Problems.Count == 0 && album.DebugSpreadsOn);
+                cat.All.Count == 9 && cat.Problems.Count == 0 && album.DebugSpreadsOn); // JAK-45: the 8 launch spreads and the-road
 
             _campaign.Start(CampaignState.Starters[0]);
             var p = _campaign.Profile!;
@@ -2988,7 +2991,7 @@ namespace YgoCampaign.Game
             Report($"Gus's first-visit line on the Spreads shelf (\"{album.DebugStatus}\")", album.DebugStatus.Contains("Spreads are small pages for small goals"));
             var spines = album.DebugSpreadSpines;
             var openIds = cat.All.Where(s => s.Opens.All(o => o == "always")).Select(s => s.Id).ToList();
-            var shut = cat.All.Where(s => !openIds.Contains(s.Id)).ToList();
+            var shut = cat.All.Where(s => !openIds.Contains(s.Id) && s.Id != AlbumRoad.SpreadId).ToList(); // JAK-45: a shut Road is absent, not sealed
             var openSpines = spines.Where(s => s.kind == "SpreadSpine").ToList();
             var sealedSpines = spines.Where(s => s.kind == "SealedSpreadSpine").ToList();
             Report($"open spines in file order ({string.Join(" / ", openSpines.Select(s => s.words.Split(" | ").Skip(1).FirstOrDefault()))}), then one sealed spine \"{sealedSpines.FirstOrDefault().words}\"",

@@ -303,6 +303,10 @@ namespace Ygo.Engine.Campaign
         public bool Sealed;
         public string Text = "";
         public uint NamedCode;
+        /// <summary>The slot's Road rank (a <c>road:&lt;rank&gt;</c> slot), else -1 (JAK-45, <see cref="AlbumRoad"/>).</summary>
+        public int RoadRank = -1;
+        /// <summary>A road slot whose keepsake was given and whose copy is no longer in the collection (a mod or an edited save).</summary>
+        public bool Gone;
     }
 
     /// <summary>A spread matched against a collection: its pockets in slot order, how many are filled, and its finished date ("" until its stamp is recorded).</summary>
@@ -358,7 +362,7 @@ namespace Ygo.Engine.Campaign
         {
             if (cond == "always") return true;
             if (cond == "library") return ctx.LibraryOpen || p.LibraryOpen;
-            if (cond == "road") return ctx.RoadOpen;
+            if (cond == "road") return ctx.RoadOpen || AlbumRoad.IsOpen(p);
             int colon = cond.IndexOf(':');
             if (colon <= 0) return false;
             var arg = cond.Substring(colon + 1);
@@ -595,7 +599,7 @@ namespace Ygo.Engine.Campaign
             // The same index, collection and context object: the page worked out before (the Album draws a spread, then its
             // stamp check matches it again).
             lock (pool)
-                if (pool.Pages.TryGetValue(s, out var known) && ReferenceEquals(known.ctx, ctx))
+                if (pool.Pages.TryGetValue(s, out var known) && ReferenceEquals(known.ctx, ctx) && known.road == RoadGiven(p, s))
                 {
                     known.page.FinishedDate = p.Stamps.TryGetValue(StampId(s.Id), out var r0) ? r0.Date : "";
                     return known.page;
@@ -615,6 +619,8 @@ namespace Ygo.Engine.Campaign
             var unique = new List<int>();
             for (int i = 0; i < n; i++)
             {
+                // A road: slot is filled by its keepsake id, outside the matching (below): it takes no card from the others.
+                if (rules[i].Road != null) { sameAs[i] = i; continue; }
                 var sig = Signature(s.Slots[i]);
                 int j = -1;
                 foreach (int k in unique)
@@ -650,6 +656,7 @@ namespace Ygo.Engine.Campaign
                 }
             }
             var candidates = new uint[n][];
+            for (int i = 0; i < n; i++) candidates[i] = Array.Empty<uint>();
             foreach (int i in scan)
             {
                 var arr = keys[i].ToArray();
@@ -678,7 +685,18 @@ namespace Ygo.Engine.Campaign
             {
                 var slot = s.Slots[i];
                 var pocket = new SpreadPocket { Slot = i };
-                if (slotCard[i] != 0)
+                if (rules[i].Road != null)
+                {
+                    // JAK-45: the copy carrying the slot's keepsake id fills it, whatever the other slots hold (two ranks paying
+                    // the same card fill two pockets).
+                    var copy = slot.Unreadable ? null : RoadCopy(col, pool, rules[i].Road!);
+                    if (copy != null && rules[i].CopyFits(copy))
+                    {
+                        pocket.Copy = copy;
+                        page.Filled++;
+                    }
+                }
+                else if (slotCard[i] != 0)
                 {
                     uint code = slotCard[i];
                     pocket.Copy = Face(col, col.CopiesOf(code).Where(rules[i].CopyFits));
@@ -688,7 +706,7 @@ namespace Ygo.Engine.Campaign
                 page.Pockets.Add(pocket);
             }
             page.Complete = n > 0 && page.Filled == n;
-            lock (pool) pool.Pages[s] = (ctx, page);
+            lock (pool) pool.Pages[s] = (ctx, RoadGiven(p, s), page);
             return page;
         }
 
@@ -706,7 +724,7 @@ namespace Ygo.Engine.Campaign
             public readonly List<uint> Slabs = new(), StarterCopies = new(), Road = new();
             public Dictionary<int, List<uint>>? ByYear;
             public Dictionary<ulong, List<uint>>? ByRace;
-            public readonly Dictionary<Spread, (SpreadContext ctx, SpreadPage page)> Pages = new();
+            public readonly Dictionary<Spread, (SpreadContext ctx, int road, SpreadPage page)> Pages = new();
         }
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AlbumIndex, Pool> Pools = new();
@@ -770,6 +788,31 @@ namespace Ygo.Engine.Campaign
                 pool.All = all.ToArray();
                 return pool;
             }
+        }
+
+        /// <summary>
+        /// A spread's road: slots whose keepsake was given by its Seen key, as bits by slot (0 for a spread with none): the one
+        /// thing a road pocket reads that the collection's fingerprint doesn't hold (a given keepsake with no copy is Gone).
+        /// </summary>
+        private static int RoadGiven(Profile p, Spread s)
+        {
+            int bits = 0;
+            for (int i = 0; i < s.Slots.Count && i < 31; i++)
+                foreach (var r in s.Slots[i].Rules)
+                    if (r.Kind == SpreadRuleKind.Road && p.Seen.Contains(Keepsakes.SeenKey(Keepsakes.RoadPrefix + r.Arg))) bits |= 1 << i;
+            return bits;
+        }
+
+        /// <summary>The copy carrying a road keepsake id, read from the pool's road cards only (not the whole collection).</summary>
+        private static CardCopy? RoadCopy(Collection col, Pool pool, string id)
+        {
+            foreach (var code in pool.Road)
+            {
+                var copies = col.CopiesOf(code);
+                for (int k = 0; k < copies.Count; k++)
+                    if (copies[k].Keepsake == id) return copies[k];
+            }
+            return null;
         }
 
         /// <summary>The cards a slot is tried on: the smallest list one of its rules allows (every rule is still checked on each).</summary>
@@ -1101,12 +1144,38 @@ namespace Ygo.Engine.Campaign
         /// <summary>A pocket's words, sealing and named card (the spoiler rules).</summary>
         private static void Describe(SpreadPocket pocket, SpreadSlot slot, Profile p, AlbumIndex index, SpreadContext ctx, ICardDataProvider? cards, Func<string, string> setName)
         {
+            var road = slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Road);
+            if (road != null) pocket.RoadRank = int.Parse(road.Arg, CultureInfo.InvariantCulture);
             if (slot.Unreadable)
             {
                 pocket.Text = UnreadableWords;
                 return;
             }
             bool filled = pocket.Copy != null;
+            if (road != null)
+            {
+                // JAK-45 (ROAD-PAGE-SPEC rule 4): the copy, else sealed with no card data at all, else (given, copy gone) Gone.
+                int rank = pocket.RoadRank;
+                pocket.NamedCode = 0;
+                if (filled)
+                {
+                    pocket.Sealed = false;
+                    pocket.Text = AlbumRoad.LipWords(rank);
+                    pocket.NamedCode = pocket.Copy!.Code;
+                }
+                else if (p.Seen.Contains(Keepsakes.SeenKey(AlbumRoad.KeepsakeId(rank))))
+                {
+                    pocket.Gone = true;
+                    pocket.Sealed = false;
+                    pocket.Text = AlbumRoad.GoneWords(rank, null);
+                }
+                else
+                {
+                    pocket.Sealed = true;
+                    pocket.Text = AlbumRoad.SealedWords(rank);
+                }
+                return;
+            }
             bool OnSale(uint code) => ctx.OnSale(code) || index.OnSale(code);
             var card = slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Card);
             var sig = slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Sig);

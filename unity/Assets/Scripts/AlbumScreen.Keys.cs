@@ -133,6 +133,7 @@ namespace YgoCampaign.Game
             AlbumMaterials.Pump();
             AlbumMaterials.PushLight();
             AnimateMoments();
+            if (AnimateRoad()) return; // JAK-45: the input that ends a Road reveal does nothing else this frame
             ShowNextQueued();
             if (_pendingSearch != null && Time.unscaledTime - _searchAt >= 0.15f) ApplySearch();
 #if ENABLE_INPUT_SYSTEM
@@ -389,7 +390,7 @@ namespace YgoCampaign.Game
         private bool CardKeys(AlbumKeys k)
         {
             var p = CursorPocket;
-            if (p == null || p.Kind == PocketKind.Divider || p.Kind == PocketKind.Sealed || p.Kind == PocketKind.Note || p.Code == 0) return false;
+            if (p == null || p.Kind == PocketKind.Divider || p.Kind == PocketKind.Sealed || p.Kind == PocketKind.Note || p.Code == 0 || RoadUnrevealed(p)) return false;
             if (k.W) { ToggleWish(p.Code); return true; }
             if (k.P) { OpenFindPanel(p.Code); return true; }
             if (k.L && p.Kind == PocketKind.Card && RelatedOf(p.Code).Count > 0) { OpenRelated(p.Code); return true; }
@@ -456,7 +457,7 @@ namespace YgoCampaign.Game
             if (k.E || k.PageDown) { TurnBy(1); _focus = Focus.Panel; DrawPanel(); return; }
             if (k.Home) { _panelCursor = 0; MarkPanel(scroll: true); return; }
             if (k.End) { _panelCursor = Math.Max(0, _panelRows.Count - 1); MarkPanel(scroll: true); return; }
-            if (k.PadX) { var p = CursorPocket; if (p != null && p.Kind != PocketKind.Divider && p.Kind != PocketKind.Sealed && p.Kind != PocketKind.Note && p.Code != 0) ToggleWish(p.Code); return; }
+            if (k.PadX) { var p = CursorPocket; if (p != null && p.Kind != PocketKind.Divider && p.Kind != PocketKind.Sealed && p.Kind != PocketKind.Note && p.Code != 0 && !RoadUnrevealed(p)) ToggleWish(p.Code); return; }
             CardKeys(k);
         }
 

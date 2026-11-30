@@ -385,7 +385,7 @@ namespace YgoCampaign.Game
                 Level = profile.Level,
                 ShopYear = ShopYear,
                 LibraryOpen = profile.LibraryOpen,
-                RoadOpen = false, // the Borrowed Road (JAK-26) isn't built yet
+                RoadOpen = AlbumRoad.IsOpen(profile),
                 StarterCodes = StarterCodes(profile),
                 SignatureOf = id => Unlocks.SignatureOf(id),
                 RivalMet = id => met.Contains(id) || profile.HasBeaten(id),

@@ -21,6 +21,10 @@ in this order:
   docs). First step: the Economy Designer picks the 11 rare cards (one per first clear of each Road Rank), and
   `--arbitrage` proves selling all 11 returns less than the fares. The owner chose "design all three, then build".
 - [ ] **Follow-ups decided later:** Kit's own Tag Cup deck after RR10; the B4 sinks, separately, in DP.
+- [x] **The Album's Road page is built** (JAK-45, 2026-11-30; docs/dev/ROAD-PAGE-SPEC-2026-11-30.md, "As built"): 11
+  pockets filled by the keepsake copy `road:<rank>`, hidden until the `road-invite` scene is seen or a Road keepsake
+  is given. Nothing pays one yet: JAK-26 (the 11 cards) and JAK-27 (the Road) must call
+  `CardUnlocks.GiveKeepsake(..., "road:<rank>")` on each rank's first clear and write the `road-invite` scene.
 - Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
   rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
 

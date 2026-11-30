@@ -18,7 +18,9 @@ public static partial class Arbitrage
     /// keepsake, buy and wear a cover, check stamps), Ledger.Net == Dp - 1000 after every step, 0 DP-positive. A5 300 packs of
     /// one set with the stamps checked after each (and CheckSets) against the same packs unchecked: a delta of exactly 0 DP and
     /// 0 copies; Gus's first ten completed: its keepsake is the only copy added, and selling everything returns the same.
-    /// (A4, the Road's 11, waits for JAK-26.) Returns the loops that fail.
+    /// A4 (JAK-45) the Road's 11 keepsakes (road:0..road:10, given by GiveKeepsake: the worst-case Starlight Gem Mint slab at every
+    /// rank, a card picked from the data, not the Road's list) on one save, through every sell, stake, trade and desk route, also
+    /// with Paid raised by hand: 0 DP back, all 11 still owned and the Road page still full. Returns the loops that fail.
     /// </summary>
     private static int AlbumLoops(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog, List<Personality> roster,
         Circuits circuits, Library library, int seed)
@@ -227,6 +229,45 @@ public static partial class Arbitrage
         if (!searchOk) bad++;
         Console.WriteLine($"  {(searchOk ? "ok  " : "FAIL")} A3 the Album's own search (Orvel's Table open, the ledger checked after every step): every sequence of 1-3 of {actions.Count} actions (the Album's 8 among them), then sell all: {seqCount} sequences, {positives} DP-positive, "
                           + $"{unbalanced} steps where Ledger.Net != Dp - 1,000; best {bestRatio:P1} back ({bestSeq})");
+
+        // ---- A4. The Road's 11 keepsakes on every path to DP (JAK-45) ---------------------------------------------------------
+        {
+            if (trader.Length == 0) TradeKeepsake(Fresh(), out _);
+            var routes = new (string what, Action<Profile, CardCopy> act)[]
+            {
+                ("sell", (p, k) => SellDesk.Sell(p, k, none)),
+                ("grade standard", (p, k) => GradingDesk.Submit(p, k, false, none)),
+                ("grade express, sell", (p, k) => { GradingDesk.Submit(p, k, true, none); SellDesk.Sell(p, k, none); }),
+                ("crack and grade, sell", (p, k) => { GradingDesk.Crack(p, k); GradingDesk.Submit(p, k, true, none); SellDesk.Sell(p, k, none); }),
+                ("stake at Orvel's and lose, claim, sell", (p, k) => { if (AlleyTest.OrvelDuel(p, s, k, 1)?.Ante?.Railed is RailEntry e && Ante.BuyBack(p, e)) SellDesk.Sell(p, e.Copy, none); }),
+                ("stake at Orvel's and win", (p, k) => AlleyTest.OrvelDuel(p, s, k, 0)),
+                ("bond trade, sell what came", (p, k) =>
+                {
+                    p.Unlocks.Add("bondtrade:" + trader);
+                    if (unlocks.Trade(p, trader, unlocks.TradeOffers(p, trader).Last(), k, none, out _) is Grant g && g.Copy != null) SellDesk.Sell(p, g.Copy, none);
+                }),
+            };
+            var roadRows = new List<string>();
+            int roadBad = 0;
+            foreach (bool paidByHand in new[] { false, true })
+                foreach (var (what, act) in routes.Append(("sell spares", (Action<Profile, CardCopy>)((_, _) => { }))))
+                {
+                    var p = Fresh();
+                    int n0 = Net(p);
+                    var road = Enumerable.Range(0, Keepsakes.RoadRanks).Select(r => unlocks.GiveKeepsake(p, starlight, Rarity.StarlightRare, 10, AlbumRoad.KeepsakeId(r))!).ToList();
+                    if (paidByHand) foreach (var k in road) k.Paid = 5000;
+                    if (what == "sell spares") SellDesk.SellSpares(p, p.Collection.Spares(none, new HashSet<int>()).Concat(road).Distinct().ToList());
+                    else foreach (var k in road) act(p, k);
+                    Liquidate(p);
+                    int back = Net(p) - n0 - baseNet;
+                    bool kept = road.All(k => p.Collection.All.Any(c => c.Id == k.Id && c.Keepsake == k.Keepsake)) && AlbumRoad.Filled(p) == Keepsakes.RoadRanks;
+                    if (back != 0 || !kept) roadBad++;
+                    roadRows.Add($"{what}{(paidByHand ? " (Paid 5,000)" : "")} {back:+#,0;-#,0;0}{(kept ? "" : " MOVED")}");
+                }
+            if (roadBad > 0) bad++;
+            Console.WriteLine($"  {(roadBad == 0 ? "ok  " : "FAIL")} A4 the Road's 11 keepsakes (road:0..road:10, each a Starlight Gem Mint slab) on one save, every sell, stake, trade and desk route, "
+                              + $"{roadRows.Count} tries: 0 DP back, all 11 still owned and the page full in each ({string.Join(", ", roadRows)})");
+        }
 
         // ---- A5. Stamps (and Gus's first ten) pay nothing that sells ------------------------------------------------------
         {
