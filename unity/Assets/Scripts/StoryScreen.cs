@@ -168,6 +168,8 @@ namespace YgoCampaign.Game
             if (place == _place && _back.texture != null) return;
             var texture = StoryBackdrops.Get(place);
             var tint = StoryBackdrops.IsArt(place) ? StoryBackdrops.ArtTint : Color.white;
+            // Kit's bus (the Road's "bus" place), drawn in code at its restoration stage unless the owner's art is there (RoadArt).
+            if (place == StoryPlaces.Bus && !StoryBackdrops.IsArt(place)) texture = RoadArt.Bus(BusStage?.Invoke() ?? 0);
             bool alley = StoryPlaces.IsAlley(place);
             _box.color = alley ? UiTheme.BackAlley.PanelDeep : BoxMain;
             _plateColor = alley ? UiTheme.BackAlley.Button : PlateMain;
@@ -189,6 +191,9 @@ namespace YgoCampaign.Game
             _fade = 0;
             Crossfades++;
         }
+
+        /// <summary>Kit's bus's restoration stage now (the save's), for the "bus" place's picture; null draws it as found.</summary>
+        public Func<int>? BusStage;
 
         /// <summary>For checks: the place shown (the one fading in during a crossfade), its backdrop, and whether a crossfade is running.</summary>
         public string DebugPlace => _place;

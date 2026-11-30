@@ -115,7 +115,7 @@ namespace YgoCampaign.Game
             // hovering it still reads it, and a small tag names it.
             if (!card.IsFaceUp && !offField && (card.Position & 0x0f) != 0)
             {
-                DrawBack(face);
+                DrawBack(face, owner: owner);
                 if (!reveal || info == null) { view._info = null; return view; }
                 // A Trap set this turn wears its "set this turn" tag along the bottom: the name goes just above it.
                 bool setTag = card.SetThisTurn && (card.Type & CardType.Trap) != 0;
@@ -129,7 +129,7 @@ namespace YgoCampaign.Game
             bool showFace = card.IsFaceUp || reveal;
             if (!showFace)
             {
-                DrawBack(face);
+                DrawBack(face, owner: owner);
                 view._info = null; // hovering a hidden card must not reveal it
                 return view;
             }
@@ -502,9 +502,12 @@ namespace YgoCampaign.Game
         /// The back of a card over a rect: the player's card back picture if they have one, else one drawn here: deep navy
         /// with a gold border set in from the edge and a gold star in the middle. Returns the rect's own graphic.
         /// </summary>
-        public static Graphic DrawBack(RectTransform rt, bool star = true)
+        public static Graphic DrawBack(RectTransform rt, bool star = true, int owner = -1)
         {
             var picture = Art?.Back;
+            // Your own cards in a duel wear the Road card back you equipped (RoadArt); a mods/cards/back.png still wins.
+            // (An EDOPro install's cover doesn't: only your own mods/cards/back.png or .jpg.)
+            if (owner == 0 && OwnBack != null && !ModsBack) picture = OwnBack;
             if (picture != null)
             {
                 var raw = rt.gameObject.AddComponent<RawImage>();
@@ -535,6 +538,15 @@ namespace YgoCampaign.Game
             mark.raycastTarget = false;
             return fill;
         }
+
+        /// <summary>The card back your own cards wear in this duel (the Road's equipped back; null: the drawn one). Set by NewDuel.</summary>
+        public static Texture2D? OwnBack;
+
+        private static bool? _modsBack;
+
+        /// <summary>Whether mods/cards/back.png (or .jpg) exists: the player's own back beats the Road's.</summary>
+        private static bool ModsBack => _modsBack ??= Art != null && (System.IO.File.Exists(System.IO.Path.Combine(Art.ModsRoot, "cards", "back.png"))
+            || System.IO.File.Exists(System.IO.Path.Combine(Art.ModsRoot, "cards", "back.jpg")));
 
         private static Texture2D? _sparkle;
 
@@ -595,7 +607,7 @@ namespace YgoCampaign.Game
                     var back = Ui.Stretched("Back", slot, Vector2.zero, Vector2.one);
                     if (highlight) back.offsetMin = new Vector2(4, 4);
                     if (highlight) back.offsetMax = new Vector2(-4, -4);
-                    DrawBack(back, star: false).raycastTarget = false;
+                    DrawBack(back, star: false, owner: owner).raycastTarget = false;
                 }
             }
             if (count > 0)

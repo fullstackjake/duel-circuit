@@ -49,6 +49,13 @@ public static partial class Arbitrage
             Console.WriteLine(badAlbum == 0 ? "\nNo Album loop is DP-positive." : $"\n{badAlbum} Album loops fail.");
             return badAlbum == 0 ? 0 : 1;
         }
+        // `--arbitrage --only Road`: only the Borrowed Road's loops (Arbitrage.Road.cs), for quick iterations.
+        if (only.Length > 0 && "Road".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badRoad = RoadLoops(cards, root, printings, roster, circuits, library, seed);
+            Console.WriteLine(badRoad == 0 ? "\nNo Road loop is DP-positive or pays." : $"\n{badRoad} Road loops fail.");
+            return badRoad == 0 ? 0 : 1;
+        }
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));
         var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
             .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
@@ -403,6 +410,8 @@ public static partial class Arbitrage
         alleyBad += LadderLoops(root, roster, circuits, library, Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster), load);
         // 15. The Album (ALBUM-NEXT-ECONOMY 8.2: covers, keepsakes, stamps): Arbitrage.Album.cs.
         alleyBad += AlbumLoops(cards, root, printings, catalog, roster, circuits, library, seed);
+        // 16. The Borrowed Road (ENDGAME-ECONOMY 6, ROAD-BUILD-SPEC 2): Arbitrage.Road.cs.
+        alleyBad += RoadLoops(cards, root, printings, roster, circuits, library, seed);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");

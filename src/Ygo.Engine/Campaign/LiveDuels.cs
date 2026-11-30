@@ -56,6 +56,12 @@ namespace Ygo.Engine.Campaign
         public const string Circuit = "circuit", TagCup = "tag", Cup = "cup", Round = "round", Guest = "guest", Locals = "locals", Ladder = "ladder";
 
         /// <summary>
+        /// The Borrowed Road's mirror guard (ROAD-BUILD-SPEC section 2): no other campaign duel, alley stake or bracket starts while a
+        /// road duel is live (<see cref="RoadState.LiveDuel"/>); null when none is. Callers that start a duel check it first.
+        /// </summary>
+        public static string? RoadBlocked(Profile profile) => profile.Road.LiveDuel != null ? "A road duel is still live." : null;
+
+        /// <summary>
         /// The live duel, settled as a loss and cleared (once: the record goes either way). <paramref name="unlocks"/> runs
         /// <see cref="CardUnlocks.AfterDuel"/> as a result screen's caller does (null skips it); <paramref name="nameOf"/>
         /// names a Locals entrant by character id; <paramref name="ladder"/> is the Champion's Ladder a ladder duel is settled on

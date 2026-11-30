@@ -164,6 +164,8 @@ namespace YgoCampaign.Game
                 if (_alleyTable is int alleyTable) { ShowAlleyVersus(alleyTable, _alleyOpp?.Seat == 0 ? _alleyOpp.Character : null); return; }
                 // A ladder duel again from its versus: the sitting may have moved on, and a rung taken can't be played again before the top.
                 if (_ladderDuel is LadderSeat ladderSeat) { ShowLadderVersus(ladderSeat.Key); return; }
+                // A road duel: back to Kit's bus (the run's next duel comes from its versus).
+                if (RoadRematch()) return;
                 seed++;
                 Action again;
                 if (_campaignMatch is { } m) again = () => StartCampaignDuel(m.circuit, m.match);
@@ -436,6 +438,8 @@ namespace YgoCampaign.Game
             _storyScreen.Init(_cardPack, _library, _roster.Concat(cast.Where(p => _roster.All(r => r.Id != p.Id))));
             _storyScreen.PartnerDeckName = p => _campaign.SpokenTitle(_campaign.PartnerDeck(p));
             _storyScreen.PlaceOf = scene => StoryPlaces.Of(scene, _campaign.AlleyData, _campaign.Library);
+            // The Borrowed Road: Kit's bus's screen to its duels, scenes and scout view (DuelController.Road).
+            InitRoad();
             _campaignScreen.TagDuel += (cup, match, partner) =>
                 PlayStory(new[] { "partner", "partner:" + partner }, partner, () => ShowTagVersus(cup, match, partner));
             _campaignScreen.CampaignStarted += () => { _campaignScreen.Close(); PlayStory(new[] { "start" }, "", OfferFirstDuel); };
@@ -753,6 +757,13 @@ namespace YgoCampaign.Game
             if (finalCheck != null) StartCoroutine(FinalCheck(finalCheck));
             // `-laddercheck <folder>`: the Champion's Ladder from its locked plaque to the top (DuelController.LadderCheck).
             if (Arg("-laddercheck") is string ladderCheck) StartCoroutine(LadderCheck(ladderCheck));
+            // `-roadcheck <folder>` (absolute; with -mods <empty folder>): the Borrowed Road from a shut hub to a first clear,
+            // the bus, the stand and the Log (DuelController.RoadCheck). `-roadsaveclear <folder>` (with -mods <a scratch copy
+            // of a real mods folder>): a first rank-0 clear on that save.
+#if ENABLE_INPUT_SYSTEM
+            if (Arg("-roadcheck") is string roadCheck) StartCoroutine(RoadCheck(roadCheck));
+            if (Arg("-roadsaveclear") is string roadSaveClear) StartCoroutine(RoadSaveClear(roadSaveClear));
+#endif
             // `-themecheck <folder>`: the shell screens in both UI themes (Main Street, the Back Alley), screenshotted.
             var themeCheck = Arg("-themecheck");
             if (themeCheck != null) StartCoroutine(ThemeCheck(themeCheck));
@@ -808,9 +819,10 @@ namespace YgoCampaign.Game
             // (JAK-38, DuelController.CopiesCheck).
             if (Arg("-copiescheck") is string copiesCheck) StartCoroutine(CopiesCheck(copiesCheck));
             // `-albumcheck <folder>` (absolute; with -mods <empty folder>): the Album (JAK-39, DuelController.AlbumCheck).
-            if (Arg("-albumcheck") is string albumCheck) StartCoroutine(AlbumCheck(albumCheck));
+            // (Its saves open the Library with the hub's scenes all accounted for: the Road's invite is held, as for -roadsavecheck.)
+            if (Arg("-albumcheck") is string albumCheck) { CampaignScreen.HoldRoadInvite = true; StartCoroutine(AlbumCheck(albumCheck)); }
             // `-roadsavecheck <folder>` (absolute; with -mods <a scratch copy of a real mods folder>): JAK-45 on that save (DuelController.AlbumRoadCheck).
-            if (Arg("-roadsavecheck") is string roadSaveCheck) StartCoroutine(RoadSaveCheck(roadSaveCheck));
+            if (Arg("-roadsavecheck") is string roadSaveCheck) { CampaignScreen.HoldRoadInvite = true; StartCoroutine(RoadSaveCheck(roadSaveCheck)); }
 #endif
             // `-aboutcheck <folder> [-aboutlicenses <folder>]` (absolute): the About screen from the menu (DuelController.AboutCheck).
             var aboutCheck = Arg("-aboutcheck");
@@ -830,7 +842,7 @@ namespace YgoCampaign.Game
             if (Arg("-typecheck") is string typeCheck) StartCoroutine(TypeCheck(typeCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -1713,6 +1725,8 @@ namespace YgoCampaign.Game
         {
             // The last duel's results, still waiting their 2 s, aren't this one's: they stay away (DuelController.Results).
             _duelSerial++;
+            // A road duel's setup, when Duel! on the road's versus started this one (DuelController.Road).
+            TakeRoadDuel();
             // A held alley duel left for another one is a loss (DuelController.Alley).
             AbandonAlleyDuel();
             _alleyTable = alleyTable;
@@ -1813,6 +1827,8 @@ namespace YgoCampaign.Game
                     humanSeat ? You() : alleyBracket && _bracketSides[0] != null ? _bracketSides[0]! : _roster[_pickCharacter[0]],
                     // A ladder seat's holder plays at skill 1.0 whatever their profile says (Ladder.Opponent).
                     ladderSeat != null ? Ladder.Opponent(ladderSeat)
+                    // A road seat: RoadPlay.Next's copy at skill 1.0 (DuelController.Road).
+                    : _roadDuel != null ? _roadDuel.Opponent
                     : alleyTable != null && _alleyWho != null ? _alleyWho : alleyBracket && _bracketSides[1] != null ? _bracketSides[1]! : _roster[_pickCharacter[1]],
                 };
                 _partners = Array.Empty<Personality>();
@@ -1826,6 +1842,7 @@ namespace YgoCampaign.Game
                 : campaignTag is { } ct ? BossMusic.ForTagCup(_campaign.Circuits, ct.cup, ct.match)
                 : guestDuel is { } gd ? BossMusic.ForGuest(gd.guest)
                 : ladderSeat != null ? LadderMusic(_campaign.Ladder, ladderSeat)
+                : _roadDuel != null ? RoadMusic(_roadDuel)
                 : campaignCup is { } lc ? CupMusic(lc.cup, lc.match)
                 : campaignRound is int mround ? RoundMusic(mround)
                 : bracketMatch != null || bracketWatch ? BracketMusic(bracketMatch)
@@ -1845,7 +1862,8 @@ namespace YgoCampaign.Game
             _textsDowngraded = new List<uint>();
             bool campaignDuel = campaignMatch != null || campaignTag != null || campaignCup != null || campaignRound != null
                                 || guestDuel != null || bracketMatch != null || alleyTable != null || ladderSeat != null;
-            var owner = humanSeat && lesson == null ? _campaign.Profile : null;
+            // (A road rental is a shop's deck, not yours: your copies don't play in it. DuelController.Road.)
+            var owner = humanSeat && lesson == null && _roadDuel == null ? _campaign.Profile : null;
             // Your copies: each of your deck's slots plays one, the copies picked in the editor first (the deck's #pins, your
             // seat only: JAK-38), the rest best first; the cards carry their slot through the duel.
             var yourCopies = owner?.Collection.Assign(decks[0], _cardPack!);
@@ -1983,6 +2001,8 @@ namespace YgoCampaign.Game
                 campaignTitle = _showDuel.Title;
             else if (ladderSeat != null)
                 campaignTitle = $"The Champion's Ladder  <color=#B8C0D0>·  {(ladderSeat.IsVisitor ? $"{ladderSeat.Character.Name}, visiting" : $"Rung {ladderSeat.Rung}, {ladderSeat.Character.Name}")}</color>";
+            else if (_roadDuel != null)
+                campaignTitle = _roadDuel.Title;
             else if (guestDuel is { } gduel)
                 campaignTitle = $"Special guest  <color=#B8C0D0>·  {gduel.guest.Character.Name}{(gduel.tag ? " & " + gduel.guest.Partner.Name : "")}</color>";
             if (lesson != null) campaignTitle = lesson == ChainLessons.FirstDuel ? "Gus's Lessons  <color=#B8C0D0>·  First duel</color>"
@@ -2016,6 +2036,8 @@ namespace YgoCampaign.Game
                 else if (picture != null) _view.Mat.SetTheme(seat, Playmat.ThemeFor(matDeck, _cardPack!), picture);
                 else _view.Mat.SetTheme(seat, Playmat.Space(seat), null, "space"); // the default: the space look
             }
+            // Your own cards' Road back and your half's Road tint, in a duel you play (DuelController.Road).
+            RoadLooks(humanSeat && lesson == null && _showDuel == null);
             // Portraits by the LP: in a tag duel, whoever is in play (your lead, and their partner at first).
             _view.SetPortrait(0, _players[0].Id);
             _view.SetPortrait(1, tag != null ? _partners[1].Id : _players[1].Id);
@@ -2385,6 +2407,10 @@ namespace YgoCampaign.Game
             _watching = replay;
             _recording = null;
             _chainLesson = null;
+            // A replay wears no Road back or tint (DuelController.Road).
+            CardView.OwnBack = null;
+            _view.Mat.SetTint(0, null);
+            _view.Mat.SetTint(1, null);
             _duel?.Dispose();
             _board = new BoardState();
             _tally = null; // a replay pays no bounties
@@ -6077,7 +6103,7 @@ namespace YgoCampaign.Game
             if (seen == null || _watching != null) return;
             string mode = _campaignTag != null ? "campaign tag" : _campaignMatch != null ? "campaign"
                 : _campaignCup != null || _campaignRound != null ? "library" : _guestDuel != null ? "guest"
-                : _alleyTable != null ? "alley" : _ladderDuel != null ? "ladder" : _bracketMatch != null ? "bracket"
+                : _alleyTable != null ? "alley" : _ladderDuel != null ? "ladder" : _roadDuel != null ? "the road" : _bracketMatch != null ? "bracket"
                 : _tag != null ? "tag" : "free play";
             try { _editor.AddSeenDuel(TeamName(1), mode, seen); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Debug.LogWarning($"Could not save the cards seen: {ex.Message}"); }
@@ -6109,6 +6135,7 @@ namespace YgoCampaign.Game
             if (FinishShowDuel()) return;
             if (FinishGuestDuel()) return;
             if (FinishLadderDuel()) return;
+            if (FinishRoadDuel()) return;
             if (FinishAlleyDuel()) return;
             if (FinishBracketDuel()) return;
             if (_campaignTag is { } ct && _watching == null && _campaign.Profile != null)
@@ -6449,6 +6476,8 @@ namespace YgoCampaign.Game
         /// </summary>
         private void ControllerBack()
         {
+            // Kit's bus's screen (DuelController.Road), when nothing is over it.
+            if (!_scenes.UnlockShowing && !_album.IsOpen && !_scenes.IsOpen && RoadControllerBack()) return;
             if (_scenes.UnlockShowing && !_storyScreen.IsOpen) _scenes.SkipAll(); // an unlock card: Skip all (REWARDS-UI 2.5)
             else if (_album.IsOpen && !_storyScreen.IsOpen) _album.ControllerBack();
             else if (_about.IsOpen) _about.Back();

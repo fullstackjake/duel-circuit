@@ -172,13 +172,18 @@ public static class CampaignTest
         everything.AlleyTables["no-limits"] = new AlleyTableState { Cleared = true }; // the-wall (NO-LIMITS-SPEC section 11)
         foreach (var kind in new[] { "brawl", "midnight", "invitational" }) everything.AlleyBrackets[kind] = new LocalsRecord { Entries = 1, Titles = 1 };
         everything.Ladder.Wins[Ladder.TopKey] = 1; // the Champion's Ladder's top
+        // (and the Borrowed Road's four Pilot's Log posters: every reachable deck in the Log; Road.Load gives Posters the Road's data)
+        var posterRoad = Road.Load(Path.Combine(root, "campaign"), roster);
+        foreach (var d in posterRoad.Pool) everything.Road.Log[d.Slug] = 0;
         // (and every headliner's Combo Breaker poster)
         foreach (var p in Posters.All.Where(p => p.Id.StartsWith(Posters.BreakerPrefix))) everything.Headliners[p.Id.Substring(Posters.BreakerPrefix.Length)] = new HeadlinerState { Breaker = 1 };
         Check($"posters: {Posters.Unlocked(circuits, player).Count} at the start ({Posters.Current(circuits, player)?.Title}), "
-              + $"{Posters.Unlocked(circuits, everything).Count} of {Posters.All.Count} with every band, the Novice Tag Cup, the Every Era final and the alley's cleared, every one framing a real card",
+              + $"{Posters.Unlocked(circuits, everything).Count} of {Posters.All.Count} with every band, the Novice Tag Cup, the Every Era final, the alley's and the Road's Log cleared, "
+              + $"every one framing a real card but the Road's {Posters.All.Count(p => p.Card == 0)} ink-only Log posters (ROAD-BUILD-SPEC 3: Card = 0)",
             Posters.Unlocked(circuits, player).Count == 1 && Posters.Current(circuits, player)?.Id == "shop-bell" && Posters.New(circuits, player).Count == 0
             && Posters.Unlocked(circuits, everything).Count == Posters.All.Count && Posters.New(circuits, everything).Count == Posters.All.Count - 1
-            && Posters.All.All(p => cards.Get(p.Card) != null));
+            && Posters.All.All(p => cards.Get(p.Card) != null || p.Card == 0 && p.Id.StartsWith("road-log-", StringComparison.Ordinal))
+            && Posters.All.Where(p => p.Card == 0).Select(p => p.Id).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(new[] { "road-log-10", "road-log-25", "road-log-50", "road-log-all" }));
         // The Every Era poster asks the Library: a final renamed with one round fewer is earned by its own keys (and not by
         // the old ones), one round short isn't, and no Library loaded yet leaves it unearned.
         var everyEra = Posters.Find("every-era")!;
@@ -359,11 +364,13 @@ public static class CampaignTest
         var guestIds = GuestList.Load(Path.Combine(root, "campaign", "guests.txt"), roster, library).All.Select(g => g.Character.Id).ToHashSet();
         // The Champion's Ladder's triggers (ladder, ladderseat:, ladderbeat:, ladderrung:, laddertop): Ladder.IsTrigger.
         var ladderData = Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster);
+        // The Borrowed Road's (road, roadclear:<0-10>, roadchamp:/roadchampbeat:<champion>, bus:<1-5>): Road.IsTrigger.
+        var roadData = Road.Load(Path.Combine(root, "campaign"), roster);
         // The Album's (JAK-41, JAK-42): albumcovers, albumcover:<earned cover in covers.txt>, albumstamp:<stamp id>.
         var albumCovers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
         // The themed spreads' (JAK-44): firstspread:<a counted spread in spreads.txt>.
         var albumSpreads = SpreadCatalog.Load(Path.Combine(root, "campaign", SpreadCatalog.FileName));
-        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers, albumSpreads) || ladderData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
+        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers, albumSpreads) || ladderData.IsTrigger(t) || roadData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
             t == Story.FirstLossEvent || t == Story.FinaleEvent || (t.StartsWith("guest:") && guestIds.Contains(t.Substring(6))) ||
             (t.StartsWith("guestbeat:") && guestIds.Contains(t.Substring(10))) ||
             (t.StartsWith("bracketwin:") && library.Cups.Any(c => t.Substring(11) == c.Name + " Locals")) || t.StartsWith("level:")
@@ -412,6 +419,7 @@ public static class CampaignTest
             && albumSpreads.All.All(sp => ids.Contains(sp.Curator)));
         Check("{card} and {set} fill in", Story.Fill("A {card} from {set}", null, reader, card: "Sangan", set: "Legend of Blue Eyes White Dragon") == "A Sangan from Legend of Blue Eyes White Dragon");
         GateChecks(Check, story, starter, cards, printings, storyHeader);
+        RoadStoryChecks(Check, story, roadData, storyHeader, TriggerOk);
 
         // Tag Cups: closed until their circuit is cleared; partners are duelists you've beaten; a win pays and counts.
         var tagger = Profile.New(starter, cards, printings);
@@ -926,6 +934,8 @@ public static class CampaignTest
         failures += ClimbTest.Run(cards, root, printings, roster, circuits, guests, starter);
         // The Champion's Ladder (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 9; also alone as --ladder-test).
         if (LadderTest.Run(cards, root) != 0) failures++;
+        // The Borrowed Road (docs/dev/ROAD-BUILD-SPEC-2026-11-30.md part C; also alone as --road-test).
+        if (RoadTest.Run(cards, root) != 0) failures++;
 
         Console.WriteLine($"\n{(failures == 0 ? "All campaign checks passed." : $"{failures} campaign checks failed.")}");
         return failures == 0 ? 0 : 1;
@@ -936,6 +946,42 @@ public static class CampaignTest
     /// backed by original copies is legal, and the slots without one play current text (a note, not a refusal); a pack's pull
     /// is stamped with the printing its set gave it, so an old set gives the original and a reprint shares nothing with it.
     /// </summary>
+    /// <summary>
+    /// The Borrowed Road's story (ROAD-BUILD-SPEC 3, part B's scenes): the triggers are the Road's and no others pass; the scenes exist
+    /// (road-invite on "road" at the corkboard, postcard-0..10 on roadclear:<n>, bus-1..5 on bus:<n> at the bus, each house champion's
+    /// roadchamp:/roadchampbeat: pair); no Road scene grants a card ({card} or {set}) and every {token} in them is one Story.Fill fills
+    /// ({deck}, {deck2}, {town} among them), with the Road's three filled from a scene's fill; the bus is a known place.
+    /// </summary>
+    private static void RoadStoryChecks(Action<string, bool> Check, Story story, Road road, List<string> storyHeader, Func<string, bool> triggerOk)
+    {
+        Console.WriteLine("\nThe Borrowed Road's story:");
+        var good = new[] { "road", "roadclear:0", "roadclear:10", "bus:1", "bus:5" }.Concat(road.Champions.SelectMany(c => new[] { Road.ChampPrefix + c.Id, Road.ChampBeatPrefix + c.Id })).ToList();
+        var bad = new[] { "roadclear:11", "roadclear:-1", "roadclear:x", "bus:0", "bus:6", "roadchamp:nobody", "roadchampbeat:vera", "roads", "roadclear:" };
+        Check($"the Road's triggers pass ({good.Count}: road, roadclear:0-10, bus:1-5, roadchamp:/roadchampbeat: for {road.Champions.Count} champions) and nothing else does ({string.Join(", ", bad)})",
+            road.Champions.Count == 10 && good.All(triggerOk) && !bad.Any(triggerOk));
+        var unlisted = new[] { "roadclear:", "roadchamp:", "roadchampbeat:", "bus:", "| bus" }.Where(k => !storyHeader.Any(l => l.Contains(k))).ToList();
+        if (unlisted.Count > 0) Console.WriteLine($"  (note) story.txt's header doesn't list the Road's triggers or the bus place yet ({string.Join(", ", unlisted)}); the Ladder's and the Album's are listed there");
+        var want = new List<(string id, string trigger, string place)> { (Road.InviteScene, Road.OpenEvent, StoryPlaces.Corkboard) };
+        for (int n = 0; n < Road.Ranks; n++) want.Add(($"postcard-{n}", Road.ClearPrefix + n, ""));
+        for (int n = 1; n <= Road.MaxBusStage; n++) want.Add(($"bus-{n}", Road.BusPrefix + n, StoryPlaces.Bus));
+        var missing = want.Where(w => !story.Scenes.Any(sc => sc.Id == w.id && sc.Trigger == w.trigger && (w.place.Length == 0 || sc.Place == w.place))).Select(w => $"{w.id} ({w.trigger})").ToList();
+        var champMissing = road.Champions.SelectMany(c => new[] { Road.ChampPrefix + c.Id, Road.ChampBeatPrefix + c.Id }).Where(t => !story.Scenes.Any(sc => sc.Trigger == t)).ToList();
+        Check($"the Road's scenes exist: road-invite (road, corkboard), postcard-0..10 (roadclear:<n>), bus-1..5 (bus:<n>, the bus), a scene for each champion's meeting and beating"
+              + (missing.Count + champMissing.Count > 0 ? $"; missing: {string.Join(", ", missing.Concat(champMissing))}" : ""),
+            missing.Count == 0 && champMissing.Count == 0);
+        var roadScenes = story.Scenes.Where(sc => road.IsTrigger(sc.Trigger)).ToList();
+        var known = new[] { "{partner}", "{partnerdeck}", "{partnerline}", "{you}", "{level}", "{nick}", "{table}", "{handle}", "{grade}", "{sold}", "{deck}", "{deck2}", "{town}" };
+        var tokens = roadScenes.SelectMany(sc => sc.Lines.SelectMany(l => System.Text.RegularExpressions.Regex.Matches(l.Text, @"\{[^{}]*\}").Select(m => (sc.Id, m.Value)))).ToList();
+        var grants = tokens.Where(t => t.Value is "{card}" or "{set}").Select(t => t.Id).Distinct().ToList();
+        var unknown = tokens.Where(t => !known.Contains(t.Value) && t.Value is not ("{card}" or "{set}")).Select(t => $"{t.Id} {t.Value}").Distinct().ToList();
+        var reader = new Profile();
+        var fill = new Dictionary<string, string> { ["deck"] = "Spyral", ["deck2"] = "Nekroz", ["town"] = "Wirecross" };
+        string filled = Story.Fill("{deck} and {deck2} at {town}", null, reader, fill: fill), bare = Story.Fill("{deck} {deck2} {town}", null, reader);
+        Check($"{roadScenes.Count} Road scenes grant no card ({(grants.Count > 0 ? string.Join(", ", grants) : "none")}) and use only tokens Story.Fill fills ({tokens.Count} uses{(unknown.Count > 0 ? "; unknown: " + string.Join(", ", unknown) : "")}); "
+              + $"{{deck}}, {{deck2}}, {{town}} fill from a scene's fill (\"{filled}\") and have words without one (\"{bare}\"); the bus is a place the story draws",
+            roadScenes.Count >= want.Count && grants.Count == 0 && unknown.Count == 0 && filled == "Spyral and Nekroz at Wirecross" && !bare.Contains('{') && StoryPlaces.IsKnown(StoryPlaces.Bus));
+    }
+
     /// <summary>
     /// Find in packs (EDITOR-BUNDLE-SPEC-2026-11-28 section 3, Part E): <see cref="PackOdds.ForCard"/> against seeded
     /// <see cref="PackCatalog.Open"/> runs (a set with Short Prints and foils, a rarity set, a real house pack and a house

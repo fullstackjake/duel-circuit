@@ -1,0 +1,363 @@
+# The Borrowed Road (JAK-26, JAK-27; docs/dev/ROAD-BUILD-SPEC-2026-11-30.md, ENDGAME-SPEC-2026-11-25.md sections 2-4).
+# Kit's summer bus tour: six stops on a rented deck. Read by Road.Parse (src/Ygo.Engine/Campaign/Road.cs). Every number
+# the generator uses lives here, not in code. A missing file shuts the mode; a bad line is named in Road.Problems.
+# One fact per line, "key: value". "#" starts a comment (after a space). Fields inside a line are split by "|".
+#
+# Decks (the pool; ENDGAME-LEVEL section 1). Elo, turns and the first/second split come from deck-ratings.txt; the name,
+# the "how" line and the era from history.json. A deck with a same-id character sits seats; one without is wall-only.
+#   deck: <slug> <style> <mechanic> <easy 0|1> <uses>
+#                       style/mechanic/easy: tools/road-prototype/tags.py; uses: places the campaign already plays it
+#                       (data.py usage_all: circuits, Library, ladder, guests, alley events)
+#   era: <slug> <year>  for decks history.json doesn't date (root and structure decks)
+#   name: <slug> | <text>        how: <slug> | <text>     for decks history.json doesn't have
+#   out: <slug> | <reason>       never in the pool
+#   host: <character>   Kit: the last stop's seat, and the profile a wall-only deck plays with in Kit's hands
+#
+# Places and people.
+#   town: <name>                                   twelve towns; Kit's stop is always "the end of the line"
+#   champion: <id> | <home town> | <bus stage>     a house champion (stop 3); id = character = deck
+#   poster: <id> | <name> | <bus stage> | <constraint> | <bus-stop line>
+#       constraint clauses, ";"-separated (a "featured" fork shows at least one seat meeting the test):
+#         feature <stops> <test>   stops "1,2,4" (forks are 1, 2, 4, 5)     offerneed <test>   a start offer deck meets it
+#         offereasy <n>  offerstyles <n>  offerbuckets <n>                  startshift <elo>   the start offer moves
+#         s1low <lo>-<hi>   S1's low road from that window                  offerbin <lo>-<hi> one offer slot from there
+#         champ <test>      the house champion meets it
+#       tests: era<=Y era>=Y turns<=T turns>=T uses<=N elo>=E mech=a/b style=a/b easy=1
+#   boon: <id> | <name> | <bus stage> | <what it does>    ids: toss tire scout detour second rest postcard longway
+#   bus: <stage> | <DP> | <what it adds>
+#
+# Numbers.
+#   fare: <base> <per rank>             spare: <rank> <miles percent>   Kit's spare seat: that rank, DP under its fare
+#   miles: <kind> <base> ...            low high third champion kit postcard; "step" = percent added per rank
+#   rule: <key> <values>                rank 0's numbers (tools/road-prototype/road.py TUNED):
+#       start <S1 centre> <offset> <half>   centres <S1> <S2> - <S4> <S5>   forkhalf   champ <centre> <half>
+#       kit <lo> <hi>   walls <n>   walloff   wallhalf   walltargets <after S1..S5>   strikes   maxstrikes   boons
+#       pmin   kitpmin   himargin (the high road's p allowance)   seatturns   eracap   span <eras> <styles>
+#       prefer   rentalturns   retries (seat refills)   gate (attempts)   offertries
+#   base: <words>                        rank 0's rule as shown
+#   rank: <n> | <edits> | <words>       cumulative edits: key=v, key+=v, key-=v, kit=lo-hi, kittwo=lo-hi, ban=<boon>,
+#                                       and the flags champtoss, alltoss, kitwall, kitreplay
+#
+# The stand (ENDGAME-ECONOMY section 4). Miles only.
+#   pin: <price>                         one pin per rental: open once you've beaten or flown that deck; gold rim in the Log
+#   souvenir: <back|tint|frame> | <id> | <name> | <price> | <opens> | <look>
+#       opens: kitwins <n>, clear <rank>, runs <n>, or "-"
+#       look: words a renderer draws in code: bg=#hex fg=#hex [accent=#hex] motif=<id> (no pictures)
+#
+# The authored safe route (the generator's last fallback; never reached in the checks):
+#   safe: offer <a>, <b>, <c>        safe: reroll <a>, <b>, <c>
+#   safe: stop <1-5> | low <deck> | high <deck> | wall <a>, <b>       (stop 3: | champion <deck> |)
+#
+# Rewards: one keepsake per first clear of a rank (ROAD-REWARDS-2026-11-30.md). No line for a rank: no keepsake.
+#   reward: <rank> | <passcode> | <Rarity enum name> | # <card name> (<printing>)
+#
+# Line pools (shop.txt's form): "pool: <name>", then "speaker: text" lines. {deck}, {deck2}, {town} are filled.
+
+host: kit
+
+# ---- The pool: 72 seat decks and 14 wall-only decks, strongest first (Elo in the comment, Oct 29 ratings) ----
+deck: tearlaments                 graveyard fusion   0 3   # 1947
+deck: chaos-ritual                combo     ritual   0 2   # 1896
+deck: ishizu-tearlaments          graveyard fusion   0 2   # 1879
+deck: ryzeal                      combo     xyz      0 4   # 1867
+deck: dark-magician-chaos-ritual  midrange  ritual   0 2   # 1839
+deck: branded-despia              midrange  fusion   0 3   # 1830
+deck: kashtira                    stun      xyz      0 3   # 1828
+deck: angelechy                   control   synchro  0 2   # 1810
+deck: light-and-darkness          midrange  ritual   0 4   # 1768
+deck: eldlich                     control   main     1 5   # 1764
+deck: mitsurugi                   midrange  ritual   0 1   # 1742
+deck: thunder-dragon              midrange  fusion   0 6   # 1693
+deck: spright                     combo     link     0 3   # 1693
+deck: mekk-knight-invoked         midrange  fusion   0 0   # 1692
+deck: bystial-dragon-link         combo     link     0 3   # 1686
+deck: tenpai-dragon               beatdown  synchro  1 4   # 1675
+deck: radiant-typhoon             control   main     0 0   # 1674
+deck: k9-vanquish-soul            midrange  xyz      0 4   # 1673
+deck: sacred-beast                beatdown  main     1 1   # 1670
+deck: fire-king-snake-eye         combo     link     0 2   # 1654
+deck: yubel                       burn      fusion   0 4   # 1653
+deck: magistus-fairy-tail         midrange  fusion   0 0   # 1628
+deck: blitzclique                 beatdown  fusion   1 1   # 1619
+deck: danger-dark-world           graveyard link     0 4   # 1618
+deck: artmage                     combo     fusion   0 1   # 1613
+deck: kozmo                       beatdown  main     1 5   # 1613
+deck: snake-eye                   combo     link     0 5   # 1612
+deck: unchained                   combo     link     0 3   # 1598
+deck: shaddoll                    control   fusion   0 6   # 1592
+deck: abc                         midrange  fusion   0 3   # 1585
+deck: mermail-atlantean           midrange  xyz      0 1   # 1578
+deck: drytron                     combo     ritual   0 1   # 1566
+deck: lunalight                   beatdown  fusion   0 1   # 1563
+deck: elfnote                     combo     synchro  0 1   # 1557
+deck: dracotail                   midrange  fusion   0 1   # 1549
+deck: power-patron                combo     pendulum 0 0   # 1546
+deck: exosister                   stun      xyz      0 3   # 1531
+deck: synchron                    combo     synchro  0 2   # 1527
+deck: wind-up                     stun      xyz      0 5   # 1526
+deck: adamancipator               combo     synchro  0 2   # 1526
+deck: dragon-ruler                midrange  xyz      1 4   # 1522
+deck: mekk-knight                 midrange  link     0 0   # 1522
+deck: six-samurai                 beatdown  synchro  1 5   # 1491
+deck: nekroz                      combo     ritual   0 1   # 1481
+deck: tri-brigade                 graveyard link     0 1   # 1480
+deck: hat                         stun      xyz      0 4   # 1478
+deck: orcust                      graveyard link     0 3   # 1472
+deck: spyral                      combo     link     0 1   # 1466
+deck: teledad                     midrange  synchro  1 5   # 1465
+deck: dino-rabbit                 beatdown  xyz      1 4   # 1438
+deck: true-draco                  stun      tribute  0 2   # 1435
+deck: machine-re-volt             beatdown  fusion   1 3   # 1435
+deck: dragunity-legion            combo     synchro  0 1   # 1433
+deck: blackwing                   beatdown  synchro  1 3   # 1430
+deck: modern                      midrange  link     0 2   # 1419
+deck: plant-synchro               graveyard synchro  0 3   # 1418
+deck: warriors                    beatdown  main     1 6   # 1418
+deck: inzektor                    beatdown  xyz      1 3   # 1416
+deck: chaos-yata                  stun      main     0 4   # 1414
+deck: performapal                 combo     pendulum 0 1   # 1412
+deck: goat-control                control   fusion   0 7   # 1401
+deck: spellcasters-command        midrange  main     1 0   # 1399
+deck: sky-striker                 control   link     0 2   # 1397
+deck: maliss                      combo     link     0 3   # 1392
+deck: floowandereeze              stun      tribute  0 1   # 1387
+deck: satellarknight              midrange  xyz      1 1   # 1386
+deck: zombies                     graveyard main     1 4   # 1384
+deck: salamangreat                midrange  link     0 2   # 1376
+deck: pendulum-magician           combo     pendulum 0 1   # 1371
+deck: lightsworn                  graveyard synchro  0 2   # 1368
+deck: infernity                   combo     synchro  0 2   # 1351
+deck: synchron-extreme            combo     synchro  0 0   # 1316
+deck: burning-abyss               graveyard xyz      0 2   # 1297
+deck: zoodiac                     combo     xyz      0 2   # 1289
+deck: classic                     beatdown  main     1 2   # 1276
+deck: fury-from-the-deep          beatdown  main     1 0   # 1273
+deck: gouki                       combo     link     0 1   # 1259
+deck: dinosaurs-rage              beatdown  main     1 0   # 1252
+deck: altergeist                  control   link     0 3   # 1237
+deck: lost-sanctuary              control   main     0 0   # 1234
+deck: qliphort                    stun      pendulum 0 3   # 1225
+deck: runick-spright              control   link     0 1   # 1206
+deck: domain-monarch              stun      tribute  0 1   # 1202
+deck: yummy                       control   synchro  0 1   # 1198
+deck: spellbook                   control   main     0 2   # 1180
+deck: purrely                     midrange  xyz      0 2   # 1179
+
+out: frog-ftk | Elo 1054, 285 under the next deck; a turn-one burn loop, not a duel
+out: geargia | 16.9-turn average, used nowhere, a trap stall
+out: stall-burn | 18.6-turn average; the alley already skips it
+out: gadgets | 14.7-turn average, over the 14.0 rental cap
+
+# Wall-only decks: dated by hand (their .ydk's era, or the first circuit that uses them), named and described here.
+era: mekk-knight-invoked 2026
+era: synchron 2009
+era: mekk-knight 2018
+era: machine-re-volt 2008
+era: dragunity-legion 2013
+era: modern 2019
+era: warriors 2005
+era: spellcasters-command 2005
+era: zombies 2005
+era: synchron-extreme 2015
+era: classic 2005
+era: fury-from-the-deep 2005
+era: dinosaurs-rage 2009
+era: lost-sanctuary 2011
+name: mekk-knight-invoked | Mekk-Knight Invoked
+how: mekk-knight-invoked | Goes second on purpose: breaks the board, then drops knights into crowded columns.
+name: synchron | Synchron Climb
+how: synchron | Small tuners stack into a ladder of Synchro summons, one rung a turn.
+name: mekk-knight | Mekk-Knight Crusade
+how: mekk-knight | Knights land in busy columns and Link monsters shuffle them where they hurt.
+name: machine-re-volt | Machine Re-Volt
+how: machine-re-volt | Free machine summons early, then a two-headed attacker to finish.
+name: dragunity-legion | Dragunity Legion
+how: dragunity-legion | Small dragons equip each other from the deck and climb into Synchros.
+name: modern | Modern Engine
+how: modern | A machine and tuner engine with a hand full of interruptions.
+name: warriors | Warrior's Charge
+how: warriors | Equip a swordmaster, clear a monster, swing again.
+name: spellcasters-command | Spellcaster's Command
+how: spellcasters-command | Spellcasters trade places with their aces and fetch the big one from the deck.
+name: zombies | Undead Legion
+how: zombies | Zombies that keep coming back from the graveyard.
+name: synchron-extreme | Synchron Extreme
+how: synchron-extreme | Revive a small monster, tune it, and climb toward a star-bright Synchro.
+name: classic | Legendary Dragons
+how: classic | Old-school dragons called out from the hand, with trades for the ones stuck there.
+name: fury-from-the-deep | Fury from the Deep
+how: fury-from-the-deep | Water monsters shrink their levels, so the sea serpent hits the field fast.
+name: dinosaurs-rage | Dinosaur's Rage
+how: dinosaurs-rage | Big dinosaurs without tributes, and one that attacks everything.
+name: lost-sanctuary | Lost Sanctuary
+how: lost-sanctuary | Fairies behind a sanctuary that keeps the battle damage off you.
+
+# ---- Towns and house champions (ENDGAME-LINES 7) ----
+town: Wirecross
+town: Spindleford
+town: Glassmere
+town: Tollgate Ferry
+town: Cinder Hollow
+town: Fermata Falls
+town: Orrery Point
+town: Saltmarsh Reach
+town: Moonwell
+town: Gallery Hill
+town: Shufflebury
+town: Quarry End
+
+champion: spyral | Wirecross | 0
+champion: tri-brigade | Spindleford | 0
+champion: nekroz | Glassmere | 0
+champion: power-patron | Tollgate Ferry | 0
+champion: dracotail | Cinder Hollow | 0
+champion: elfnote | Fermata Falls | 0
+champion: drytron | Orrery Point | 0
+champion: mermail-atlantean | Saltmarsh Reach | 0
+champion: lunalight | Moonwell | 4
+champion: artmage | Gallery Hill | 4
+
+# ---- Run posters (tools/road-prototype/posters.py; lines from ENDGAME-LINES 5) ----
+poster: throwback | Throwback Weekend | 0 | feature 1,2,4 era<=2016 | -: The flyer at the stop is photocopied, a bit crooked, and dated in a year nobody's sure of.
+poster: fresh-truck | Fresh Off the Truck | 0 | feature 4,5 era>=2024 | -: The last two shops have boxes stacked by the door, still taped. Somebody's unpacking decks.
+poster: extra-deck-expo | Extra Deck Expo | 0 | feature 1 mech=synchro; feature 2 mech=xyz; feature 4 mech=fusion | -: Every shop on the route has pushed two tables together. They're going to need the room.
+poster: speed-week | Speed Week | 0 | feature 2,4,5 turns<=10 | kit: Speed Week. Don't blink at the stops. The bus won't wait, and neither will they.
+poster: long-game | The Long Game | 0 | feature 1,2 turns>=12 | -: The bench at the stop has a thermos on it, and a sign: DUELS MAY RUN LONG. BRING A SNACK.
+poster: fusion-festival | Fusion Festival | 0 | feature 4,5 mech=fusion | -: The bunting at the last two stops is two strings of bunting, knotted together in the middle.
+poster: graveyard-shift | Graveyard Shift | 0 | offerneed style=graveyard; feature 1 style=graveyard | -: The bus runs late on purpose. Every shop on this route opens at dusk.
+poster: trap-night | Trap Night | 0 | feature 1,2 style=control/stun | -: The flyer says TRAP NIGHT. Somebody has set a second flyer face-down underneath it.
+poster: beatdown-boulevard | Beatdown Boulevard | 0 | feature 2,5 style=beatdown | -: Someone has punched clean through the flyer. There's a red thread caught in the staple.
+poster: rookie-road | Rookie Road | 0 | offereasy 2; offerstyles 2 | -: Someone has chalked training wheels on the bus stop sign. Kit swears it wasn't them.
+poster: bargain-bin | Bargain Bin | 0 | s1low 1170-1330; offerbin 1230-1330 | -: A box by the bus door says EVERYTHING MUST GO. Kit is already elbow-deep in it.
+poster: underdog-day | Underdog Day | 1 | startshift -60 | mabel: Underdog Day. Long odds at the start, dear. The best stories on this bus begin that way.
+poster: back-roads | Back Roads | 1 | champ uses<=1; feature 1,2,4 uses<=2 | -: The bus turns off the main road. The sign at this stop has never once been painted.
+
+# ---- Boons (one from the offer after each win, each at most once a run) ----
+boon: toss | Call the Toss | 0 | You pick first or second at the next stop, over any CPU's call.
+boon: tire | Spare Tire | 0 | Repairs one strike, up to the run's most.
+boon: scout | Scouting Report | 0 | See the next fork's full deck lists.
+boon: detour | Detour | 0 | Reroll one seat at the next fork.
+boon: second | Second Look | 0 | Swap for either of your last two beaten decks.
+boon: rest | Rest Stop | 0 | Your next loss costs no strike.
+boon: postcard | Postcard | 0 | Send one home: Miles now.
+boon: longway | Long Way Round | 3 | The next fork shows three seats.
+
+# ---- Kit's bus (paid once, in stages) ----
+bus: 1 | 10000 | Two more posters: Underdog Day and Back Roads
+bus: 2 | 15000 | Route codes
+bus: 3 | 20000 | The Long Way Round boon
+bus: 4 | 30000 | Two more house champions; the Pilot's Log wall
+bus: 5 | 45000 | The bus mat; a photo of the finished bus
+
+# ---- Numbers ----
+fare: 600 200
+spare: 0 50
+miles: low 20 high 35 third 35 champion 50 kit 100 postcard 25 step 10
+
+rule: start 1400 60 40
+rule: centres 1390 1460 - 1580 1630
+rule: forkhalf 60
+rule: champ 1520 55
+rule: kit 1660 1740
+rule: walls 2
+rule: walloff 40
+rule: wallhalf 40
+rule: walltargets 1460 1520 1580 1630 1700
+rule: strikes 3
+rule: maxstrikes 3
+rule: boons 3
+rule: pmin 0.40
+rule: himargin 0.10
+rule: seatturns 13.5
+rule: eracap 15
+rule: span 3 3
+rule: prefer 0.75
+rule: rentalturns 14.0
+rule: retries 8
+rule: gate 32
+rule: offertries 80
+
+base: Three strikes, three boons to pick from, two decks on each wall
+rank: 1 | walls=1 | The wall offers one deck
+rank: 2 | champ+=40 champtoss | The house champion is stronger, and calls the toss
+rank: 3 | boons=2 | Boon offers show two
+rank: 4 | walloff-=20 | Wall decks are weaker
+rank: 5 | alltoss pmin=0.33 | Every opponent calls the toss
+rank: 6 | kit=1760-1840 kitwall centres+=20 | Kit brings stronger decks; the last wall shows one (leave it and Kit plays it)
+rank: 7 | strikes=2 maxstrikes=3 | Two strikes (a Spare Tire repairs back to three)
+rank: 8 | boons=1 | Boon offers show one
+rank: 9 | ban=tire centres+=15 | No Spare Tire; the forks get stronger
+rank: 10 | kittwo=1740-1950 kitpmin=0.33 kitreplay | Kit plays two decks in one sitting; a loss replays the deck that beat you
+
+# ---- Mabel's stand ----
+pin: 40
+souvenir: back | road-map | Road Map | 250 | kitwins 1 | bg=#E8DDC4 fg=#3F6F8A accent=#B8432F motif=roadmap
+souvenir: back | bus-ticket | Bus Ticket | 350 | kitwins 2 | bg=#F2C14E fg=#2B2B2B accent=#B8432F motif=ticket-punch
+souvenir: back | postmark | Postmark | 450 | kitwins 4 | bg=#F4EEE0 fg=#5A3F8A accent=#2F6FB8 motif=wavy-cancel
+souvenir: back | mileage-grid | Mileage Grid | 550 | kitwins 6 | bg=#1F3A5F fg=#9FB4C7 accent=#F2C14E motif=grid
+souvenir: back | night-route | Night Route | 650 | kitwins 9 | bg=#141B2D fg=#F2C14E accent=#3FE0D0 motif=dotted-line
+souvenir: back | souvenir-stamp | Souvenir Stamp | 800 | clear 4 | bg=#B8432F fg=#F4EEE0 accent=#C8901E motif=stamp-ring
+souvenir: back | kits-doodles | Kit's Doodles | 950 | clear 7 | bg=#F4EEE0 fg=#2F6FB8 accent=#1F8A5A motif=doodle-bus
+souvenir: back | the-long-way | The Long Way | 1200 | clear 10 | bg=#0F2A1F fg=#C8A24A accent=#E8DDC4 motif=winding-road
+souvenir: tint | harbor-fog | Harbor Fog | 125 | runs 4 | bg=#9FB4C7 motif=wash
+souvenir: tint | rain-shelter | Rain Shelter | 125 | runs 8 | bg=#5A6F8A motif=wash
+souvenir: tint | mill-smoke | Mill Smoke | 125 | runs 12 | bg=#6A6F78 motif=wash
+souvenir: tint | quarry-dust | Quarry Dust | 125 | runs 16 | bg=#B8A88A motif=wash
+souvenir: tint | ferry-grey | Ferry Grey | 125 | runs 20 | bg=#8A8A80 motif=wash
+souvenir: tint | market-bunting | Market Bunting | 125 | runs 24 | bg=#C83F3F accent=#F2C14E motif=wash
+souvenir: tint | lighthouse-beam | Lighthouse Beam | 125 | runs 28 | bg=#F2E6A8 motif=wash
+souvenir: tint | observatory-night | Observatory Night | 125 | runs 32 | bg=#1F2A4F motif=wash
+souvenir: tint | moonwell-dusk | Moonwell Dusk | 125 | runs 36 | bg=#7A4FB8 motif=wash
+souvenir: tint | glassworks-green | Glassworks Green | 125 | runs 40 | bg=#2F9A6A motif=wash
+souvenir: tint | foundry-ember | Foundry Ember | 125 | runs 44 | bg=#C8601E motif=wash
+souvenir: tint | swap-meet-canvas | Swap-Meet Canvas | 125 | runs 48 | bg=#D8C8A0 motif=wash
+souvenir: frame | postcard-frame | Postcard | 200 | runs 2 | bg=#F4EEE0 fg=#B8432F motif=scalloped-edge
+souvenir: frame | brass-frame | Brass | 250 | runs 6 | bg=#B8862F fg=#5A3F1F motif=beveled
+souvenir: frame | timber-frame | Timber | 300 | runs 12 | bg=#8A5A2F fg=#5A3A1F motif=wood-grain
+souvenir: frame | chrome-frame | Chrome | 350 | runs 20 | bg=#C7CDD4 fg=#5A6F8A motif=beveled
+souvenir: frame | neon-frame | Neon | 400 | runs 30 | bg=#141B2D fg=#FF4FA3 accent=#3FE0D0 motif=glow-tube
+souvenir: frame | gold-leaf-frame | Gold Leaf | 500 | runs 40 | bg=#C8A24A fg=#7A5A1F motif=leaf-corners
+
+# ---- The authored safe route ----
+# A rank-0 route the generator made once (seed 77, run 1), checked by Road.Parse.
+safe: offer orcust, nekroz, machine-re-volt
+safe: reroll true-draco, teledad, dino-rabbit
+safe: stop 1 | low satellarknight | high chaos-yata | wall six-samurai, adamancipator
+safe: stop 2 | low blackwing | high hat | wall dracotail, wind-up
+safe: stop 3 | champion spyral | wall abc, danger-dark-world
+safe: stop 4 | low exosister | high snake-eye | wall radiant-typhoon, bystial-dragon-link
+safe: stop 5 | low kozmo | high k9-vanquish-soul | wall light-and-darkness, eldlich
+
+# ---- Rewards (JAK-26, docs/dev/ROAD-REWARDS-2026-11-30.md, "Decided (owner, 2026-11-30): the trophy list") ----
+reward: 0 | 4538826 | SecretRare | # Chaos Emperor, the Dragon of Armageddon (BLAR-EN051)
+reward: 1 | 25366484 | SecretRare | # Elemental HERO Shining Flare Wingman (CT03-EN004)
+reward: 2 | 6007213 | PrismaticSecretRare | # Uria, Lord of Searing Flames (MP21-EN252)
+reward: 3 | 1546123 | PlatinumSecretRare | # Cyber End Dragon (RA03-EN156)
+reward: 4 | 9748752 | UltimateRare | # Caius the Shadow Monarch (TU03-EN000)
+reward: 5 | 63746411 | CollectorsRare | # Number 106: Giant Hand (RA04-EN066)
+reward: 6 | 65192027 | GhostRare | # Dark Armed Dragon (GFP2-EN179)
+reward: 7 | 7359741 | QuarterCenturySecretRare | # Mechanicalchaser (RA03-EN094)
+reward: 8 | 14087893 | QuarterCenturySecretRare | # Book of Moon (RA02-EN050)
+reward: 9 | 12381100 | StarlightRare | # Dragon Master Magia (BLGG-EN137)
+reward: 10 | 33396948 | StarlightRare | # Exodia the Forbidden One (BLCR-EN101)
+
+# ---- Line pools (ENDGAME-LINES 3 and 6, verbatim) ----
+pool: road-kit
+kit: Remember {deck}? Back down the road, the one you didn't pick? I picked it.
+kit: You walked right past {deck}. I didn't. Let's find out which of us was right.
+kit: {deck}. You passed it up in {town}. It's been riding in the back all week, sulking.
+kit: Every road you didn't take ends here. Tonight it's {deck}, and I'm driving.
+
+pool: road-kit-double
+kit: Two decks tonight, {deck} and {deck2}. One sitting. I've been saving them all summer.
+
+pool: road-kit-fallback
+kit: Nothing you passed up was heavy enough tonight. So I picked {deck}. You haven't met it yet.
+
+pool: stand
+mabel: Pins, backs, frames and tints. Miles only, dear. Duel Points are the shop's business, not mine.
+mabel: Beat a deck on the road and its pin's on my table. Log it with Kit, and I rim it in gold.
+mabel: To your left, a card back. To your right, a better card back. Thirty years of tours. Habit.
+mabel: Can't afford it yet? Then it's a reason for the next town. That's how souvenirs work.
+mabel: Kit's jacket started with one pin. Ask them which. They'll pretend they don't remember.
+mabel: No refunds. A souvenir is a promise to remember, and you don't get those back.

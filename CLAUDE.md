@@ -60,6 +60,7 @@ Before finishing a change, run the checks that cover it (none may report a failu
 
 - `--campaign-test`, `--deckbuilding-test`, `--texts-check`
 - `--arbitrage` for anything touching DP/economy (0 DP-positive)
+- `--road-test`, `--road-check` for Road changes (`campaign/road.txt`, `Road*.cs`); `--road-sim` takes hours
 - `python3 tools/check_history_decks.py` for deck/ban-list changes
 - Bot changes: compare before/after with `--matrix`, `--rate-decks` or the fitting study, same seeds
 - Screen changes: the matching app checks (docs/DEVELOPING.md#app-checks)

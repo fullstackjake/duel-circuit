@@ -25,6 +25,13 @@ namespace YgoCampaign.Game
             var ink = Ui.Hex(poster.Ink);
 
             Image(root, "Shadow", new Vector2(5, -7), Size + new Vector2(8, 8), new Color(0, 0, 0, 0.45f));
+            // Your posters hang in the Road poster frame you equipped (RoadArt), when you have one on.
+            if (Frame?.Invoke() is Texture2D frame)
+            {
+                var framed = Ui.Placed("RoadFrame", root, Vector2.zero, Size + new Vector2(36, 36)).gameObject.AddComponent<RawImage>();
+                framed.texture = frame;
+                framed.raycastTarget = false;
+            }
             // A faint edge, a little darker than the sheet.
             Image(root, "Edge", Vector2.zero, Size + new Vector2(2, 2), new Color(0.55f, 0.48f, 0.36f, 0.9f));
             Image(root, "Paper", Vector2.zero, Size, Ui.Hex("#EFE6D2"));
@@ -38,23 +45,33 @@ namespace YgoCampaign.Game
             title.resizeTextMaxSize = UiTheme.Size(TextRole.Heading);
             title.raycastTarget = false;
 
-            // The artwork: the picture's art square, or the middle of a plain card's window (its glyph), square.
-            var window = Ui.Placed("Art", root, new Vector2(0, -12), new Vector2(222, 222));
-            var raw = window.gameObject.AddComponent<RawImage>();
-            raw.raycastTarget = false;
-            var art = CardView.Art?.Get(poster.Card);
-            // A Standard face (its window has the glyph in the middle) wide enough that the square crop is sharp.
-            var texture = art ?? CardFace.PlainOnly(poster.Card, Cards?.Get(poster.Card), CardLayout.Standard,
-                CardFace.PixelWidth(CardLayout.Standard, 222 / (0.29f / CardFace.Aspect)));
-            raw.texture = texture;
-            CardFace.Tag(raw, poster.Card, new Vector2(200, 292), CardFit.Normal);
-            var uv = CardFace.WindowUv(texture);
-            if (CardFace.IsPlain(texture))
+            // An ink-only poster (Card 0: the Road's Pilot's Log milestones) has no artwork: its ink band and title only, and
+            // a quiet wash of its ink where a picture would be. No card face is asked for.
+            if (poster.Card == 0)
             {
-                float side = uv.height * texture.height / texture.width; // the window's height, as a width in UV
-                uv = new Rect(uv.center.x - side / 2, uv.y, side, uv.height);
+                Image(root, "Ink", new Vector2(0, -12), new Vector2(222, 222), new Color(ink.r, ink.g, ink.b, 0.16f));
+                Image(root, "InkRule", new Vector2(0, -12), new Vector2(150, 4), new Color(ink.r, ink.g, ink.b, 0.55f));
             }
-            raw.uvRect = uv;
+            else
+            {
+                // The artwork: the picture's art square, or the middle of a plain card's window (its glyph), square.
+                var window = Ui.Placed("Art", root, new Vector2(0, -12), new Vector2(222, 222));
+                var raw = window.gameObject.AddComponent<RawImage>();
+                raw.raycastTarget = false;
+                var art = CardView.Art?.Get(poster.Card);
+                // A Standard face (its window has the glyph in the middle) wide enough that the square crop is sharp.
+                var texture = art ?? CardFace.PlainOnly(poster.Card, Cards?.Get(poster.Card), CardLayout.Standard,
+                    CardFace.PixelWidth(CardLayout.Standard, 222 / (0.29f / CardFace.Aspect)));
+                raw.texture = texture;
+                CardFace.Tag(raw, poster.Card, new Vector2(200, 292), CardFit.Normal);
+                var uv = CardFace.WindowUv(texture);
+                if (CardFace.IsPlain(texture))
+                {
+                    float side = uv.height * texture.height / texture.width; // the window's height, as a width in UV
+                    uv = new Rect(uv.center.x - side / 2, uv.y, side, uv.height);
+                }
+                raw.uvRect = uv;
+            }
 
             if (tagline)
             {
@@ -74,6 +91,9 @@ namespace YgoCampaign.Game
             }
             return root;
         }
+
+        /// <summary>The Road's equipped poster frame for your posters (null: none). Set once at start.</summary>
+        public static System.Func<Texture2D?>? Frame { get; set; }
 
         private static Image Image(RectTransform parent, string name, Vector2 center, Vector2 size, Color color)
         {

@@ -413,6 +413,11 @@ evidence, 1-2 days. About **9-13 working days**.
    - It comes once per rank, never per run, so it can't be farmed.
    - `--arbitrage` must prove that selling all 11 at the sell desk returns less than the fares needed to clear the ranks.
    - The list goes in `campaign/road.txt`, picked by the Economy Designer before the build.
+   - **Changed (owner, 2026-11-29): the 11 cards are keepsakes.** They can't be sold, staked, traded or graded, so the
+     proof above is now "the 11 return 0 DP by every route" (`--arbitrage` A4). Each is given once per save by
+     `CardUnlocks.GiveKeepsake(..., "road:<rank>")` and fills its pocket on the Album's Road page (JAK-45). The build
+     is specified in [ROAD-BUILD-SPEC-2026-11-30.md](ROAD-BUILD-SPEC-2026-11-30.md); the list and its rule are in
+     [ROAD-REWARDS-2026-11-30.md](ROAD-REWARDS-2026-11-30.md) (JAK-26).
 7. **Kit hosts; Mabel is a new character; the 12 towns are named.**
 8. **Named towns** (as 7).
 9. **No re-rating first:** use the current `deck-ratings.txt`. Part 0 is dropped. The risk stays: those ratings used the

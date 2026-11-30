@@ -19,9 +19,15 @@ in this order:
   problems: CPU sealed decks have no Elo or playbook (may need a harness study to rate them, a few hours unattended),
   and paid random packs next to the Alley's stakes read as gambling. The Narrative pass can be cut to save ~15%.
 - Estimate for both designs side by side: 2-3 hours wall-clock, about 10 Opus agents.
-- [ ] **Then build the Borrowed Road** (spec §5, parts A-D, ~9-13 days; Opus builds A, C, D; Sonnet does data and
-  docs). First step: the Economy Designer picks the 11 rare cards (one per first clear of each Road Rank), and
-  `--arbitrage` proves selling all 11 returns less than the fares. The owner chose "design all three, then build".
+- [x] **The Borrowed Road is built** (JAK-26, JAK-27, 2026-11-30; docs/dev/ROAD-BUILD-SPEC-2026-11-30.md, "As built";
+  not committed until the owner says). The 11 rewards are the owner's trophy list (docs/dev/ROAD-REWARDS-2026-11-30.md),
+  keepsakes worth 0 DP (`--arbitrage` A4). Open after the build:
+  - [ ] **A human playtest at ranks 0-2.** Nobody has played a run by hand.
+  - [ ] **Tune from `--road-sim`** (build spec, "Owner decisions after the build" 1): Rank 0 measured 48% (target
+    50-65%); the house champions and a few combo decks play 20-36 points above their balanced-bot rating.
+  - [ ] Small: the Pilot's Log and pin grids cut a row with no scroll hint; the "Gone" pocket has no card name; no
+    button from the cleared panel to the Album page; sounds never heard; no gamepad or Windows run.
+- [ ] **Next: Kit's own Tag Cup deck after Rank 10 (JAK-28).**
 - [ ] **Follow-ups decided later:** Kit's own Tag Cup deck after RR10; the B4 sinks, separately, in DP.
 - [x] **The Album's Road page is built** (JAK-45, 2026-11-30; docs/dev/ROAD-PAGE-SPEC-2026-11-30.md, "As built"): 11
   pockets filled by the keepsake copy `road:<rank>`, hidden until the `road-invite` scene is seen or a Road keepsake

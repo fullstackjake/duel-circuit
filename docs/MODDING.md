@@ -333,6 +333,7 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/covers.txt` | The Album's covers: name, how it is earned or bought, price and a one-line look. The top of the file explains the format. Covers are drawn in code from the look line, so a new cover is a new block; a new material word needs code |
 | `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
 | `campaign/shop.txt` | What the shop's people say |
+| `campaign/road.txt` | The Borrowed Road: its deck pool, towns, house champions, posters, boons, bus stages, fares, ranks, Mabel's souvenirs, the keepsake rewards and Kit's lines. The top of the file explains the format; [details below](#the-borrowed-roads-data). A missing file shuts the mode, and nothing else changes |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |
 
@@ -353,3 +354,52 @@ dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --campaign-test
 ```
 
 It prints its checks and ends with `All campaign checks passed.` (or how many failed, with `FAIL` beside each).
+
+### The Borrowed Road's data
+
+`campaign/road.txt` is read by `Road.Parse`. One fact to a line, `key: value`, fields split by `|`, `#` starts a comment.
+A bad line is named in `Road.Problems` (it never stops the game); `--road-test` fails on any problem.
+
+| Line | What it says |
+|---|---|
+| `deck: <slug> <style> <mechanic> <easy 0\|1> <uses>` | A deck in the pool. It needs a rating in `campaign/deck-ratings.txt`, a `.ydk` in `decks/`, and an era (from `campaign/history.json`, or an `era:` line). A deck with a character of the same id (`personalities/<id>.profile`) can sit at a seat; one without is wall-only. It is rentable when its average game is at most 14 turns |
+| `era: <slug> <year>` | An era for a deck `history.json` doesn't date |
+| `name: <slug> \| <text>`, `how: <slug> \| <text>` | The name and the "how it plays" line for a deck `history.json` doesn't have |
+| `out: <slug> \| <reason>` | A deck kept out of the pool |
+| `host: <character>` | Kit: the last stop's seat. Needs a profile |
+| `town: <name>` | A town. At least 5 |
+| `champion: <id> \| <town> \| <bus stage>` | A house champion (stop 3): a seat deck and its town, and the bus stage they arrive at |
+| `poster: <id> \| <name> \| <bus stage> \| <constraint> \| <line>` | A run's theme. The constraint clauses are listed at the top of the file |
+| `boon: <id> \| <name> \| <bus stage> \| <text>` | A boon's name, words and the bus stage it arrives at. The eight ids are fixed in code |
+| `bus: <stage> \| <DP> \| <what it adds>` | One of the 5 bus stages. All five are needed |
+| `fare: <base> <per rank>`, `spare: <rank> <miles percent>` | The fare, and Kit's spare seat |
+| `miles: <kind> <base> ...` | The Miles per win (`low high third champion kit postcard`) and `step`, the percent added per rank |
+| `rule: <key> <values>`, `base:`, `rank: <n> \| <edits> \| <words>` | Rank 0's numbers, and what each rank changes. The keys and edits are at the top of the file |
+| `pin: <price>`, `souvenir: <back\|tint\|frame> \| <id> \| <name> \| <price> \| <opens> \| <look>` | Mabel's stand. `opens` is `kitwins N`, `clear N`, `runs N` or `-`. `look` is colours and a motif word for a pattern the game draws; it takes no picture |
+| `safe: ...` | The authored fallback route, checked on load |
+| `reward: <rank> \| <passcode> \| <Rarity name> \| # <card name>` | The keepsake for the first clear of a rank. A rank with no line has none |
+| `pool: <name>`, then `speaker: text` lines | Line pools: `road-kit`, `road-kit-double`, `road-kit-fallback` (Kit's last-stop lines) and `stand` (Mabel's) |
+
+`personalities/mabel.profile` is Mabel, who runs the souvenir stand. She isn't a duelist: she has no portrait and no
+campaign place (`ladder: 0`). Kit's profile is `personalities/kit.profile`.
+
+**Story triggers.** A scene in `campaign/story.txt` can use these `when:` values:
+
+| Trigger | When it plays |
+|---|---|
+| `road` | The first time the campaign screen opens with the Road open (Kit's invite) |
+| `roadclear:<0-10>` | A rank is cleared for the first time (Kit's postcard) |
+| `roadchamp:<id>` | A house champion's stop, before the versus |
+| `roadchampbeat:<id>` | That champion beaten |
+| `bus:<1-5>` | A bus stage paid for |
+
+`<id>` is a `champion:` line's id. A scene with a `bus:` trigger is set at the `bus` place by default; any scene can
+name `place: bus`. Besides the usual tokens, a Road scene can use `{deck}`, `{deck2}` and `{town}`. The game fills them
+for Kit's last-stop lines and for a house champion's scene (`{town}` and `{deck}`). Anywhere else they read "that
+deck", "the other deck" and "the last town". A Road scene must not give a card (`{card}` or `{set}`): `--campaign-test` fails on it.
+
+**What is safe to change.** The `reward:` cards, the towns, the posters, the words of the boons (not their names), and the prices
+(fare, bus stages, pins, souvenirs). After any change, run `--road-test` and `--road-check` (see
+[DEVELOPING.md](DEVELOPING.md#the-harness)). Rank rules and deck tags move how hard the Road is: `--road-check` fails when a
+route breaks the rules, and `--arbitrage` fails when anything on the Road pays DP. The Road never pays DP, EXP or ordinary
+cards. Its opponents always play at full strength: don't weaken them.

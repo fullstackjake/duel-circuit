@@ -40,6 +40,7 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
 - [The Back Alley](#the-back-alley)
 - [Brackets](#brackets)
 - [The Champion's Ladder](#the-champions-ladder)
+- [The Borrowed Road](#the-borrowed-road)
 - [Coming later: No Limits](#coming-later-no-limits)
 
 ---
@@ -887,6 +888,7 @@ You get posters for:
 - clearing the Beginner, Intermediate, Advanced and Master bands, the Novice Tag Cup and the Tier 0 Gauntlet,
 - winning the Every Era final,
 - reaching the top of the Champion's Ladder,
+- filling the Pilot's Log on the Borrowed Road (10, 25 and 50 decks, then every deck),
 - owning every card in a shop set,
 - big moments in the Back Alley and its brackets.
 
@@ -915,6 +917,7 @@ Clear the **Tier 0 Gauntlet** to become champion. That's not the end: new places
 | **Back Alley** | You clear your first Library cup | A **Back Alley** tab |
 | **Brackets** | You clear a Library cup or an Alley table | On the cup's page, and Baz's chalkboard in the Alley |
 | **Champion's Ladder** | You win the Every Era final and win one duel against Duchess Ilse | A plaque on the Library shelf |
+| **Borrowed Road** | You clear the Tier 0 Gauntlet (it opens with the Library) | A **Kit's bus** tab, the last one in the district switch |
 
 ## The Format Library
 
@@ -1040,6 +1043,70 @@ duel against Duchess Ilse.
 **Rewards:**
 - 800 DP the first time you climb each rung; 150 DP for a rematch.
 - The top rung pays 5,000 DP, 3 Card Tokens and a poster.
+
+## The Borrowed Road
+
+The last place to open. Kit, the Shop Regular, takes you on a summer bus tour of other towns' card shops. House rule out
+there: **you play off the shop's deck wall, never your own binder.** It opens with the Library, after the Tier 0
+Gauntlet. The first time you open the campaign screen after that, Kit's invite scene plays. Then you get a **Kit's bus**
+tab. Before the Gauntlet is cleared, nothing on the screen changes.
+
+**A run:**
+1. Pick one of 3 rented decks. You can ask for a second offer once. Each deck shows its era and a line on how it plays.
+2. A run is six stops. At each of the first five, you pick one of two opponents. The third stop is a house champion.
+3. After each win you may swap your deck for the one you just beat, or for a deck off the town's wall. Or keep yours.
+4. After each win you also pick one boon: a small help for the next stop, such as Call the Toss, Spare Tire or Detour.
+5. You have three strikes. A loss costs one and replays the same opponent. A draw replays it with no strike. The third
+   strike ends the run. You can forfeit, with no refund.
+6. The sixth stop is Kit, who plays the best deck you passed up. Beat Kit and the run is cleared.
+
+Rented decks are played as built. They never enter your collection, and no ban list applies. Every opponent plays at
+full strength. Each run's route is made from your save and saved with it, so a reload shows the same route.
+
+**Road Ranks.** There are 11 ranks, 0 to 10. Clear a rank to open the next. Each one changes the rules, never the CPUs.
+Ranks you have opened stay open. The rules add up as you climb:
+
+| Rank | What changes |
+|---|---|
+| 0 | Three strikes, three boons to pick from, two decks on each wall |
+| 1 | The wall offers one deck |
+| 2 | The house champion is stronger, and calls the toss |
+| 3 | Boon offers show two |
+| 4 | Wall decks are weaker |
+| 5 | Every opponent calls the toss |
+| 6 | Kit brings stronger decks; the last wall shows one (leave it and Kit plays it) |
+| 7 | Two strikes (a Spare Tire repairs back to three) |
+| 8 | Boon offers show one |
+| 9 | No Spare Tire; the forks get stronger |
+| 10 | Kit plays two decks in one sitting; a loss replays the deck that beat you |
+
+"Calls the toss" means the CPU picks to go first or second, whichever side is worse for your deck. The Call the Toss
+boon wins over that. Each run also has a poster, the theme of the week, such as Throwback Weekend or Speed Week. It shows
+on the route strip.
+
+**What it costs:**
+- **A fare**, paid when you pick your rental: 600 DP plus 200 DP per rank (600 at rank 0, 2,600 at rank 10).
+- **Kit's spare seat:** at rank 0, with less than 600 DP and no run under way, you ride free. It pays half the Miles. It
+  still counts for your rank, your Log and the keepsake. It makes no DP, so it only keeps a broke player from being locked out.
+- **The bus.** You can restore Kit's bus, in 5 stages: 10,000, 15,000, 20,000, 30,000 and 45,000 DP. That is **120,000 DP**
+  in all. Each stage adds something: two more posters, route codes, the Long Way Round boon, two more house champions and
+  the Pilot's Log wall, then the bus mat and a photo of the finished bus. From stage 2 the rank picker has a route
+  code box: six letters or digits give the same six towns every time. A route code run costs no fare and counts for
+  nothing (no Miles, Log, rank or card).
+
+**What it pays.** The Road pays **no DP, no EXP and no ordinary cards**. Instead:
+- **Miles.** Each win pays Miles: 20 on the low road, 35 on the high road, 50 for a house champion and 100 for Kit,
+  plus 10% per rank. Miles never turn into DP, cards or tokens, and are never refunded.
+- **Mabel's stand.** Mabel sells souvenirs for Miles only: a deck pin for each deck you have rented (40 Miles; it opens once you have
+  beaten or flown that deck), card backs, mat tints and poster frames. They are drawn in the game, with no pictures. Most open as you
+  beat Kit, clear ranks or finish runs. An equipped back and tint show in your duels. A `mods/cards/back.png` of your own still wins.
+- **The Pilot's Log.** Each time you beat Kit holding a deck, it goes in the Log, with the best rank you did it at.
+  Filling it earns four posters.
+- **A keepsake card.** The first time you clear each rank, you get one card from the Road. There are 11, one per rank.
+  They live on the **Road page of the Album** (on the Spreads shelf), which shows a locked pocket for each rank. A
+  keepsake works like [Gus's](#guss-keepsake): it can't be sold, staked, traded or graded. The reveal plays in the Album.
+
+Everything on the Road stays when you start New Game+.
 
 ## Coming later: No Limits
 

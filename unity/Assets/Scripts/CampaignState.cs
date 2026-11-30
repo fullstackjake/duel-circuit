@@ -231,6 +231,8 @@ namespace YgoCampaign.Game
             Guests = GuestList.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "guests.txt"), roster, Library);
             // The Champion's Ladder after them: its opening asks the final (and Ilse beaten). CampaignState.Ladder.
             LoadLadder(Path.GetDirectoryName(circuitsFile) ?? "", roster);
+            // The Borrowed Road after it (CampaignState.Road): shut until the Library opens, absent without campaign/road.txt.
+            LoadRoad(Path.GetDirectoryName(circuitsFile) ?? "", roster);
             Scouting = Scouting.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "scouting.txt"));
             Advice = WallAdvice.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "wall-advice.txt"));
             TossAdvice = WallAdvice.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "toss-advice.txt"));

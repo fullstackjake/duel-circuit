@@ -1856,3 +1856,226 @@ old-gus: Level 10. You've been spending your Card Tokens wisely, I hope. The Car
 scene: level-25
 when: level:25
 vera: Level 25. I checked. You're ahead of me. Don't get used to it.
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The Borrowed Road (docs/dev/ENDGAME-SPEC-2026-11-25.md)
+# ---------------------------------------------------------------------------------------------------------------------
+
+scene: road-invite
+when: road
+place: corkboard
+-: Your name is on the corkboard now. Kit is standing in front of it, holding a bus timetable.
+kit: Champion! Great. Next question: can you win with a deck you've never shuffled?
+kit: I've watched you since your first night. You didn't learn that deck. You turned into it.
+kit: So I found a bus. It runs. ...Mostly. Six towns, six card shops, one summer.
+kit: House rules out there: you play off the shop's deck wall. Your binder stays home.
+old-gus: Every deck plays by the list of its own year. Hollis made Kit a chart. Then one for himself.
+kit: Beat a deck and it's yours for the next town. The last stop's mine.
+kit: I'll be holding the best deck you passed up on the way. So pass carefully.
+old-gus: Fare's on you, kid. Kit pays in spares, and the bus company doesn't take spares.
+
+scene: postcard-0
+when: roadclear:0
+place: corkboard
+-: A postcard on the corkboard: a bus shelter in the rain, a tourist-board slogan peeling off it.
+kit: Six towns, six decks you'd never shuffled, and you still beat me. I told Gus. Gus said "told you."
+kit: Rank 1 next. The walls get thinner from here. Pack light.
+
+scene: postcard-1
+when: roadclear:1
+place: corkboard
+-: Postcard: a ferry on a grey river. Kit's handwriting gets smaller toward the edge.
+kit: You asked on the bus why I never bring my own deck. I pretended to be asleep. Sorry.
+kit: Even my Synchrons are spares. Forty cards I'd never miss. That's the whole point of them.
+
+scene: postcard-2
+when: roadclear:2
+place: corkboard
+-: Postcard: a market town strung with bunting. Someone has drawn a tiny bus in the corner.
+kit: Every deck on every wall plays a little like whoever built it. You feel them in the shuffle.
+kit: That's the part I like. Forty cards of somebody else's stubbornness, on loan.
+
+scene: postcard-3
+when: roadclear:3
+place: corkboard
+-: Postcard: a quarry, very grey. Kit has written "beautiful" on it and underlined it twice.
+kit: Okay, the long answer. I had a deck once. My own. Built it a card at a time, like everybody.
+kit: More next stop. I'm out of postcard.
+
+scene: postcard-4
+when: roadclear:4
+place: corkboard
+-: Postcard: a harbor. The stamp is crooked, as if it went on in a hurry.
+kit: I lost a card once. Fair and square. It was meant to be a spare. It was the middle of my deck.
+kit: Every deck I built after had a hole right where it went. So I stopped building.
+kit: Borrowed decks don't have holes. Somebody else's whole heart is in them. Easier to carry.
+
+scene: postcard-5
+when: roadclear:5
+place: corkboard
+-: Postcard: a lighthouse. Two handwritings on the back, one of them much bigger.
+vera: Kit let me ride one stop. Couldn't bring my deck, so I borrowed one and attacked anyway. GREAT.
+kit: Every table got to pick who went first. Vera didn't care which. Won two of three, then slept.
+vera: I rested my eyes. And let them pick. First or second, I'm attacking.
+
+scene: postcard-6
+when: roadclear:6
+place: corkboard
+-: Postcard: a mill town, all chimneys. Kit has circled one chimney for no clear reason.
+kit: Twenty decks this summer, and I played every one a little wrong. The same wrong, every time.
+kit: I hold one card back a turn too long. Always. That's the "mostly". It was me all along.
+
+scene: postcard-7
+when: roadclear:7
+place: corkboard
+-: Postcard: an observatory on a hill. On the back, a list.
+kit: My habits, so far: hold one card back. Go second if they let me. Never set two traps. Ever.
+kit: Looks a lot like a decklist, if you squint. I'm not squinting. Yet.
+kit: Two strikes from here. Vera says two is plenty. Vera says that about everything.
+
+scene: postcard-8
+when: roadclear:8
+place: corkboard
+-: Postcard: a town square full of folding tables and binders. A swap meet.
+kit: Forty binders at the swap meet, and I didn't look for it once. Not in one.
+kit: Gus says that's either growth or a cold. I'll let you know.
+
+scene: postcard-9
+when: roadclear:9
+place: corkboard
+-: Postcard: an empty deck box on a bus seat. Kit had the photo printed specially.
+kit: Bought a deck box. My own. It's been empty for a week. Mabel says that's how they all start.
+kit: No spare tire in the trunk this time, and you still beat me. Mabel checked twice. I took notes.
+
+scene: postcard-10
+when: roadclear:10
+place: corkboard
+-: No picture this time. The postcard is a decklist, forty lines in Kit's handwriting.
+kit: My deck. Every habit on the list, built in. Not one card borrowed. Not that card, either.
+kit: It holds one card back a turn too long. On purpose, now.
+kit: Next Friday I'm bringing my own. Save me the seat by the radiator, partner?
+
+scene: bus-1
+when: bus:1
+place: bus
+kit: The windows open now! I put a poster frame in each one. Towns are already sending us more.
+
+scene: bus-2
+when: bus:2
+place: bus
+kit: The destination sign works. Punch in a route code and it shows the same six towns every time.
+
+scene: bus-3
+when: bus:3
+place: bus
+kit: New tires. We can take the long way round now. Scenic, and no extra fare.
+
+scene: bus-4
+when: bus:4
+place: bus
+kit: Pulled the back seats out for a Pilot's Log wall. Two more towns called. They want a turn.
+
+scene: bus-5
+when: bus:5
+place: bus
+-: Kit has a photo taken of the bus, finished, with every house champion squeezed in front of it.
+
+scene: roadchamp-spyral
+when: roadchamp:spyral
+place: bus
+spyral: Cover story: I run this shop's deck wall. Real story: I've watched that bus since the last town.
+
+scene: roadchampbeat-spyral
+when: roadchampbeat:spyral
+place: bus
+spyral: Debrief: borrowed kit, strange terrain, mission complete. Take my deck. It's been reassigned.
+
+scene: roadchamp-tri-brigade
+when: roadchamp:tri-brigade
+place: bus
+tri-brigade: Nobody here owns a deck. Brigade rules: we share the wall and march what's on it. You'll fit in.
+
+scene: roadchampbeat-tri-brigade
+when: roadchampbeat:tri-brigade
+place: bus
+tri-brigade: You marched a stranger's deck straight through mine. Take one of ours along. It likes the road.
+
+scene: roadchamp-nekroz
+when: roadchamp:nekroz
+place: bus
+nekroz: A borrowed deck. Look in my mirror, then, and tell me whose face looks back.
+
+scene: roadchampbeat-nekroz
+when: roadchampbeat:nekroz
+place: bus
+nekroz: The mirror showed me you, not the deck. I had hoped it would show me otherwise.
+
+scene: roadchamp-power-patron
+when: roadchamp:power-patron
+place: bus
+power-patron: Every shop on this road keeps a house champion. In this town, the house is me. It suits.
+
+scene: roadchampbeat-power-patron
+when: roadchampbeat:power-patron
+place: bus
+power-patron: The house settles its accounts. Take what you like from the wall. My compliments to the driver.
+
+scene: roadchamp-dracotail
+when: roadchamp:dracotail
+place: bus
+dracotail: Every deck on my wall bites. The ones on your bus too? Good. Whose dragons are hungrier?
+
+scene: roadchampbeat-dracotail
+when: roadchampbeat:dracotail
+place: bus
+dracotail: You rode in on somebody else's dragons and tamed mine. Take one along. They travel well.
+
+scene: roadchamp-elfnote
+when: roadchamp:elfnote
+place: bus
+elfnote: A visiting soloist, on a borrowed instrument. The good ones always sound like themselves anyway.
+
+scene: roadchampbeat-elfnote
+when: roadchampbeat:elfnote
+place: bus
+elfnote: You played a stranger's score and made it yours. That is the whole of conducting, really.
+
+scene: roadchamp-drytron
+when: roadchamp:drytron
+place: bus
+drytron: Port rules are fleet rules: you fly what's in the hangar, not what's in your bag.
+
+scene: roadchampbeat-drytron
+when: roadchampbeat:drytron
+place: bus
+drytron: Log it: one visiting pilot, flying a borrowed ship, broke my fleet. I'll want to read that entry.
+
+scene: roadchamp-mermail-atlantean
+when: roadchamp:mermail-atlantean
+place: bus
+mermail-atlantean: Harbor town, harbor rules. Everybody sails somebody else's ship here. Mind the tide.
+
+scene: roadchampbeat-mermail-atlantean
+when: roadchampbeat:mermail-atlantean
+place: bus
+mermail-atlantean: Good seamanship, in a stranger's ship. Take mine for the next leg. It's earned a voyage.
+
+scene: roadchamp-lunalight
+when: roadchamp:lunalight
+place: bus
+lunalight: The bus always gets in at dusk here. We dance at the shop until the moon's done with us.
+
+scene: roadchampbeat-lunalight
+when: roadchampbeat:lunalight
+place: bus
+lunalight: Take my deck to the next town, if you like. It knows the steps. You only have to follow.
+
+scene: roadchamp-artmage
+when: roadchamp:artmage
+place: bus
+artmage: This town hangs its best decks on the wall like paintings. I'm the one they don't lend out.
+
+scene: roadchampbeat-artmage
+when: roadchampbeat:artmage
+place: bus
+artmage: Take a deck off my wall on your way out. Not that one. ...Fine. That one.

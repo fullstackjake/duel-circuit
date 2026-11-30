@@ -90,7 +90,7 @@ namespace YgoCampaign.Game
         public static readonly Theme SpaceThem = new Theme("#02060F", "#12397E", "#5FB4FF");
         public static Theme Space(int seat) => seat == 0 ? SpaceYou : SpaceThem;
 
-        private readonly RawImage[] _base = new RawImage[2], _field = new RawImage[2];
+        private readonly RawImage[] _base = new RawImage[2], _field = new RawImage[2], _tint = new RawImage[2];
         private readonly Theme[] _themes = { Neutral, Neutral };
         private readonly uint[] _fieldCode = new uint[2];
         private readonly float[] _fieldAlpha = new float[2], _fieldTarget = new float[2];
@@ -110,6 +110,11 @@ namespace YgoCampaign.Game
                 var half = Ui.Stretched($"Half{p}", root, new Vector2(0, p == 0 ? 0 : 0.5f), new Vector2(1, p == 0 ? 0.5f : 1));
                 mat._base[p] = half.gameObject.AddComponent<RawImage>();
                 mat._base[p].raycastTarget = false;
+                // The Road's mat tint (a wash over your half; RoadArt), off until a duel sets one.
+                var tint = Ui.Stretched("RoadTint", half, Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
+                tint.raycastTarget = false;
+                tint.enabled = false;
+                mat._tint[p] = tint;
                 var art = Ui.Stretched("FieldSpell", half, Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
                 art.raycastTarget = false;
                 art.color = new Color(1, 1, 1, 0);
@@ -163,6 +168,17 @@ namespace YgoCampaign.Game
                 if (s == side) g.color = new Color(theme.Accent.r, theme.Accent.g, theme.Accent.b, g.color.a);
             foreach (var m in _motes.Where(m => m.side == side)) m.img.color = new Color(theme.Accent.r, theme.Accent.g, theme.Accent.b, 0);
         }
+
+        /// <summary>The Road's equipped mat tint over one side (null: none), above the mat, under a Field Spell's art.</summary>
+        public void SetTint(int side, Texture2D? wash)
+        {
+            if (_tint[side] == null) return;
+            _tint[side].texture = wash;
+            _tint[side].enabled = wash != null;
+        }
+
+        /// <summary>For checks: whether a side wears a tint now.</summary>
+        public bool TintShown(int side) => _tint[side] != null && _tint[side].enabled && _tint[side].texture != null;
 
         /// <summary>A mat picture: &lt;name&gt;.png (or .jpg) in the mat folders, the first name that has one.</summary>
         public static Texture2D? LoadCustom(params string[] names)

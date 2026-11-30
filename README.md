@@ -33,7 +33,7 @@ Duel Circuit is a **free, fan-made, single-player** Yu-Gi-Oh! game for Windows a
 ## Features
 
 - **Campaign:** 22 circuits in 7 bands, over 180 story scenes, over 100 original duelists, 7 Tag Cups (2 against 2).
-- **After the Gauntlet:** the Format Library (12 cups that replay famous formats, from Goat format to Ryzeal), the Back Alley (duels where you bet DP or a card), and the Champion's Ladder (10 steps to the top).
+- **After the Gauntlet:** the Format Library (12 cups that replay famous formats, from Goat format to Ryzeal), the Back Alley (duels where you bet DP or a card), the Champion's Ladder (10 steps to the top), and the Borrowed Road (a bus tour of six stops on rented decks, 11 Road Ranks).
 - **Duels:** click a card to act, tag duels, Free Duel, 41 historic ban lists, and replays you can share as a text code.
 - **CPU duelists:** they read card text, only use what a real player could see, and plan ahead. 50 decks have their own playbook.
 - **Deck building:** a card search, a ban list menu, Save as and Rename, Find in packs (which packs hold a card, and your odds), test games, EDOPro deck import, a Recipe Book of 82 decks, and 74 historic tournament decks (a different set).

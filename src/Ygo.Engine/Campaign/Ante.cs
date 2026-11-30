@@ -390,6 +390,7 @@ namespace Ygo.Engine.Campaign
         public static string? Blocked(Profile profile, AlleyTier tier, Stake? theirs, CardCopy? yours, Func<uint, int> neededByDecks, AlleyContext ctx)
         {
             if (profile.AnteLive != null) return "A duel's stakes are already on the table.";
+            if (LiveDuels.RoadBlocked(profile) is string road) return road;
             if (tier == AlleyTier.Orvel)
             {
                 if (yours == null) return Stakeable(profile, neededByDecks, AlleyEconomy.OrvelMinCard).Count == 0

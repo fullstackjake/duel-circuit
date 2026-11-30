@@ -264,7 +264,7 @@ namespace YgoCampaign.Game
                     }
                     // The match is live from here, with its own duel seed (the toss and the shuffle): closing the app now loses it
                     // at the next launch (DuelController.LiveDuel), as at the alley's.
-                    uint duelSeed = Brackets.StartYours(b);
+                    uint duelSeed = Brackets.StartYours(_campaign.Profile!, b); // 0 while a road duel is live (the Road)
                     if (duelSeed == 0) { ShowBracket(); return; }
                     BeginLiveDuel(LiveDuels.Locals, match: b.LiveMatch);
                     _campaign.Save();
@@ -426,7 +426,7 @@ namespace YgoCampaign.Game
                         return;
                     }
                     // The match (a final's game) is live from here (a reload replays it), with its own duel seed.
-                    uint duelSeed = Brackets.StartYours(b);
+                    uint duelSeed = Brackets.StartYours(_campaign.Profile!, b); // 0 while a road duel is live (the Road)
                     if (duelSeed == 0) { ShowBracket(); return; }
                     _campaign.Save();
                     seed = (int)(duelSeed & 0x7FFFFFFF);

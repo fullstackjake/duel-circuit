@@ -13,6 +13,9 @@ using Ygo.Harness;
 //       [--nolimits-test]            (only the No Limits checks of --campaign-test)
 //       [--album-test [save file]]   (the Album's engine, JAK-39: docs/dev/ALBUM-SPEC-2026-11-29.md Part E; a save given is read only)
 //       [--album-stamps <save|folder>] (each save's Album stamp steps against its real counts, read only: JAK-41, ALBUM-NEXT-DESIGN 2.2)
+//       [--road-test [--break rule,...]] (the Borrowed Road's engine: docs/dev/ROAD-BUILD-SPEC-2026-11-30.md part C)
+//       [--road-check [--seeds N]]   (the Road's generator over N runs per rank, no duels; exit 1 on a broken rule)
+//       [--road-sim --rr N --runs K [--seed S] [--out file]] (the Road with real duels, the greedy pilot; hours: run from a copy)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
 //       [--download-pictures data/ygoprodeck/cardinfo.json mods/cards/images [--limit N]]
@@ -99,6 +102,13 @@ for (int i = 0; i < args.Length; i++)
         case "--audio-check": return AudioCheck.Run(args.Skip(i + 1).ToArray());
         case "--characters": return CharacterSheet.Run(FindProjectRoot(), args[++i]);
         case "--ladder-test": return LadderTest.Run(FindProjectRoot()); // the Champion's Ladder (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 9)
+        // The Borrowed Road (docs/dev/ROAD-BUILD-SPEC-2026-11-30.md section 3, part C). Each reads its own flags from the whole command line:
+        //   --road-test [--break <rule,...>]: the engine's rules, each line failing when its rule breaks (--break feeds one a wrong state to show it);
+        //   --road-check [--seeds N] [--threads T]: N generated runs per rank (10,000), no duels, every generator rule and the oatmeal metrics;
+        //   --road-sim --rr N --runs K [--seed S] [--threads T] [--out file]: real duels at skill 1.0 with the greedy pilot of road.py (run it from a copy).
+        case "--road-test": return RoadTest.Run(FindProjectRoot(), args);
+        case "--road-check": return RoadCheck.Run(FindProjectRoot(), args);
+        case "--road-sim": return RoadSim.Run(FindProjectRoot(), args);
         case "--download-pictures":
         {
             var info = args[++i];

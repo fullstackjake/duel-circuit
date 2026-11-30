@@ -168,6 +168,7 @@ namespace YgoCampaign.Game
             Refresh();
             ScrollToSelected();
             AlleyOnOpen(message);
+            RoadOnOpen(); // the Road's invite, once it opens (CampaignScreen.Road)
         }
 
         private const string CircuitsHelp = "Clear every match in a circuit to open the next. Wins pay DP; spend it on packs in the Card Shop.";
@@ -481,6 +482,7 @@ namespace YgoCampaign.Game
         // nothing covers its button and no text field has the keyboard.
         private void Update()
         {
+            if (RoadKeys()) return; // Kit's bus's screen is up (CampaignScreen.Road)
             if (!IsOpen || _state.Profile == null || _newGame != null || _locker != null || ArrowNav.TypingSomewhere()) return;
 #if ENABLE_INPUT_SYSTEM
             bool b = false, t = false;
@@ -1731,6 +1733,7 @@ namespace YgoCampaign.Game
             _alleyTab = Ui.BoxButton(box, 250, 0, 140, 36, "Back Alley", () => ShowDistrictView(District.Alley), TextRole.Label);
             _alleyTab.GetComponentInChildren<Text>().supportRichText = true;
             _alleyTab.gameObject.SetActive(false);
+            BuildRoadTab(box); // Kit's bus, once the Road opens (CampaignScreen.Road)
             _districts.SetActive(false);
         }
 
@@ -1739,6 +1742,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             LayOutDistricts(profile);
+            LayOutRoadTab(profile); // Kit's bus's tab: nothing while the Road is shut (CampaignScreen.Road)
             foreach (var (tab, on) in new[] { (_circuitsTab, !_libraryView && !_alleyView), (_libraryTab, _libraryView), (_alleyTab, _alleyView) })
             {
                 tab.targetGraphic.color = on ? T.TabOn : T.ButtonOff;
@@ -1752,6 +1756,7 @@ namespace YgoCampaign.Game
             _mapTitle.text = _alleyView ? AlleyTitle(profile) : _libraryView
                 ? $"THE FORMAT LIBRARY  ·  {library.ClearedCount(profile)}/{library.Cups.Count} cups cleared · {stamps} stamp{(stamps == 1 ? "" : "s")}"
                 : CircuitsTitle;
+            FitRoadTitle(profile); // the title's room with Kit's bus's tab (CampaignScreen.Road)
         }
 
         private void ShowDistrict(bool library) => ShowDistrictView(library ? District.Library : District.Circuits);

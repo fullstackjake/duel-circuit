@@ -193,6 +193,7 @@ public static class ProjectSetup
         CopyFiles(Path.Combine(RepoRoot, "decks"), Path.Combine(streaming, "decks"), "*.ydk");
         CopyFiles(Path.Combine(RepoRoot, "personalities"), Path.Combine(streaming, "personalities"), "*.profile");
         CopyFiles(Path.Combine(RepoRoot, "campaign"), Path.Combine(streaming, "campaign"), "*.txt");
+        CopyFiles(Path.Combine(RepoRoot, "campaign"), Path.Combine(streaming, "campaign"), "history.json");  // the Road's deck names, "how" lines and eras (Road.Load)
         CopyFiles(Path.Combine(RepoRoot, "vendor", "LFLists"), Path.Combine(streaming, "lflists"), "*.conf");
         CopyFiles(Path.Combine(RepoRoot, "lflists"), Path.Combine(streaming, "lflists"), "*.conf");  // historic era lists
         CopyFiles(Path.Combine(RepoRoot, "art", "portraits"), Path.Combine(streaming, "portraits"), "*.png");  // character portraits

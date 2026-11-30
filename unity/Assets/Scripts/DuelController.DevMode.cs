@@ -38,7 +38,9 @@ namespace YgoCampaign.Game
         /// <summary>A campaign duel: its result counts in the save. Free Duel, exhibitions and lessons aren't.</summary>
         private bool CampaignDuel =>
             _campaignMatch != null || _campaignTag != null || _campaignCup != null || _campaignRound != null || _guestDuel != null || _ladderDuel != null
-            || _alleyTable != null || _bracketMatch != null || _bracketWatch;
+            || _alleyTable != null || _bracketMatch != null || _bracketWatch
+            // A road duel (DuelController.Road): locked like the others; its result still goes only through RoadPlay.RecordDuel.
+            || _roadDuel != null;
 
         private bool DuelLive => _runner != null && !_runner.IsFinished && _watching == null && _showDuel == null;
 

@@ -268,6 +268,44 @@ public static class LedgerCheck
               + $"nothing into {Ledger.AlleyBrackets} or {Ledger.Alley}; the ledger balances at every step",
             invOk);
 
+        // The Borrowed Road (ENDGAME-ECONOMY 6, ROAD-BUILD-SPEC 2): on the mix's save an RR0 fare and an RR3 fare (each run forfeited) and
+        // bus stage 1; on a broke save of its own (599 DP, spent through a real sink) Kit's spare seat. road.fare and road.bus are sinks,
+        // nothing is ever earned under road.*, and the ledger balances after every step.
+        var road = Road.Load(Path.Combine(root, "campaign"), roster, deckFiles.ContainsKey);
+        bool roadOk = road.Pool.Count > 0 && road.BusStages.Count > 0;
+        var roadRows = new List<string>();
+        if (roadOk)
+        {
+            p.Earn(Ledger.Debug, 20000);
+            p.Road.MaxRank = Math.Max(p.Road.MaxRank, 3); // ranks 0-3 opened (the climb itself is --road-test's)
+            int fare0 = p.DpSpent.GetValueOrDefault(Ledger.RoadFare), bus0 = p.DpSpent.GetValueOrDefault(Ledger.RoadBus);
+            foreach (var rank in new[] { 0, 3 })
+            {
+                int dpBefore = p.Dp;
+                var started = RoadPlay.Start(p, road, rank, RoadPlay.Preview(p, road, rank).StartOffer[0]);
+                roadOk &= started != null && Balanced() && dpBefore - p.Dp == road.Fare(rank);
+                RoadPlay.Forfeit(p);
+                roadOk &= Balanced() && p.Road.Active == null;
+                roadRows.Add($"RR{rank} fare {dpBefore - p.Dp:N0}");
+            }
+            int busDp = p.Dp;
+            roadOk &= RoadPlay.PayBus(p, road) && Balanced() && p.Road.BusStage == 1;
+            roadRows.Add($"bus stage 1 {busDp - p.Dp:N0}");
+            roadOk &= p.DpSpent.GetValueOrDefault(Ledger.RoadFare) - fare0 == road.Fare(0) + road.Fare(3) && p.DpSpent.GetValueOrDefault(Ledger.RoadBus) - bus0 == road.BusStages[0].Dp;
+            var broke = new Profile { LibraryOpen = true };
+            broke.Collection.Salt = 0x599;
+            broke.Spend(Ledger.Mats, Profile.StartingDp - 599);
+            bool brokeBalanced = Ledger.Net(broke) == broke.Dp - Profile.StartingDp;
+            var seat = RoadPlay.Start(broke, road, 0, RoadPlay.Preview(broke, road, 0).StartOffer[0]);
+            bool spareOk = seat != null && seat.FreeSeat && broke.Dp == 599 && !broke.DpSpent.ContainsKey(Ledger.RoadFare) && Ledger.Net(broke) == broke.Dp - Profile.StartingDp;
+            RoadPlay.Forfeit(broke);
+            spareOk &= brokeBalanced && broke.Dp == 599 && Ledger.Net(broke) == broke.Dp - Profile.StartingDp && !broke.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal));
+            roadRows.Add($"spare seat at 599 DP {(spareOk ? "free" : "WRONG")}");
+            roadOk &= spareOk;
+        }
+        Check($"the Borrowed Road: {string.Join(", ", roadRows)} under {Ledger.RoadFare} and {Ledger.RoadBus}; Kit's spare seat at 599 DP writes no line; the ledger balances after each "
+              + $"and no road.* key is ever earned", roadOk && !p.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal)));
+
         string Show(Dictionary<string, int> d) => string.Join(", ", d.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key} {x.Value:N0}"));
         Console.WriteLine($"    earned: {Show(p.DpEarned)}");
         Console.WriteLine($"    spent:  {Show(p.DpSpent)}");
@@ -292,7 +330,7 @@ public static class LedgerCheck
         {
             Ledger.Packs, Ledger.SelectionPacks, Ledger.Boxes, Ledger.Tokens, Ledger.RecipePack, Ledger.RecipeOutright, Ledger.MakeItYours, Ledger.Structure,
             Ledger.Grading, Ledger.Used, Ledger.Order, Ledger.Mats, Ledger.Engrave, Ledger.Brackets, Ledger.AlleyStake, Ledger.AlleyRail, Ledger.AlleyShelf,
-            Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry, Ledger.AlbumCover,
+            Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry, Ledger.AlbumCover, Ledger.RoadFare, Ledger.RoadBus,
         };
         var missing = wantSources.Where(s => !p.DpEarned.ContainsKey(s)).Concat(wantSinks.Where(s => !p.DpSpent.ContainsKey(s))).ToList();
         Check($"every source and sink the mix touched is counted under its name ({wantSources.Length} sources, {wantSinks.Length} sinks)"
@@ -351,6 +389,11 @@ public static class LedgerCheck
         bool same = p.DpEarned.All(e => back.DpEarned.GetValueOrDefault(e.Key) == e.Value) && p.DpSpent.All(s => back.DpSpent.GetValueOrDefault(s.Key) == s.Value);
         Check($"the ledger round-trips a save; a bought Ban Pass is refunded at load as {Ledger.PassRefund} ({back.DpEarned.GetValueOrDefault(Ledger.PassRefund):N0} DP) and it still balances",
             same && back.DpEarned.GetValueOrDefault(Ledger.PassRefund) == DpServices.BoughtPassRefund(1) && Ledger.Net(back) == back.Dp - Profile.StartingDp);
+        Check($"no ledger key starting with road is ever earned (the mix's {p.DpEarned.Count} sources, and the same after a save and load); {Ledger.RoadFare} and {Ledger.RoadBus} "
+              + $"come back as sinks ({back.DpSpent.GetValueOrDefault(Ledger.RoadFare):N0}, {back.DpSpent.GetValueOrDefault(Ledger.RoadBus):N0})",
+            !p.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal)) && !back.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal))
+            && back.DpSpent.GetValueOrDefault(Ledger.RoadFare) == p.DpSpent.GetValueOrDefault(Ledger.RoadFare) && p.DpSpent.ContainsKey(Ledger.RoadFare)
+            && back.DpSpent.GetValueOrDefault(Ledger.RoadBus) == p.DpSpent.GetValueOrDefault(Ledger.RoadBus) && p.DpSpent.ContainsKey(Ledger.RoadBus));
         Check($"no ledger key starting with album is ever earned (the mix's {p.DpEarned.Count} sources, and the same after a save and load); {Ledger.AlbumCover} is a sink only",
             !p.DpEarned.Keys.Any(k => k.StartsWith("album")) && !back.DpEarned.Keys.Any(k => k.StartsWith("album"))
             && back.DpSpent.GetValueOrDefault(Ledger.AlbumCover) == p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) && p.DpSpent.ContainsKey(Ledger.AlbumCover));
@@ -394,6 +437,7 @@ public static class LedgerCheck
         AcrossSaves(Check, cards, root, printings, catalog, starter);
         SourceGuard(Check, root);
         AlbumGuard(Check, root);
+        RoadGuard(Check, root);
         failures += CampaignGates.Run(cards, root, printings, catalog, roster, circuits, library, guests, starter);
         return failures;
     }
@@ -492,6 +536,26 @@ public static class LedgerCheck
             int price = UsedMarket.OrderPrice(code, rarity, printings, cards);
             return UsedMarket.Order(p, code, rarity, 2026, printings, cards) != null ? price : -1;
         });
+        // The Borrowed Road (ENDGAME-ECONOMY 6): a fare (the run then saved and loaded mid-way, then forfeited in the next step) and bus stage 1.
+        var roadRoster = Personality.LoadFolder(Path.Combine(root, "personalities")).ToList();
+        var road = Road.Load(Path.Combine(root, "campaign"), roadRoster);
+        if (road.Pool.Count > 0)
+        {
+            Step(Ledger.RoadFare, true, p =>
+            {
+                p.LibraryOpen = true;
+                int fare = road.Fare(0);
+                return RoadPlay.Start(p, road, 0, RoadPlay.Preview(p, road, 0).StartOffer[0]) != null ? fare : -1;
+            });
+            Step(Ledger.RoadBus, true, p =>
+            {
+                bool live = p.Road.Active != null; // the run came back through the save
+                RoadPlay.Forfeit(p);
+                int price = road.BusStages.FirstOrDefault(b => b.Stage == p.Road.BusStage + 1)?.Dp ?? -1;
+                return live && RoadPlay.PayBus(p, road) ? price : -1;
+            });
+        }
+        else Check("road.txt loads for the across-saves steps", false);
         // The Album's covers (JAK-41, ALBUM-NEXT-ECONOMY 8.1 check 6): two bought, each then saved and loaded; the albumcover and
         // albumwear lines come back, and an old save without them reads as Gus's Old Album and still balances.
         var covers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
@@ -662,6 +726,9 @@ public static class LedgerCheck
         var spend = new System.Text.RegularExpressions.Regex(@"\.\s*Spend\s*\(\s*(?<kind>[^,()]*)");
         var keep = new System.Text.RegularExpressions.Regex(@"(?<![\w])Keepsake\s*=(?![=>])");
         var allowedKeep = new HashSet<string> { "CardUnlocks.cs|GiveKeepsake", "Profile.cs|Load", "Profile.cs|ReadCopy", "DeckAccess.cs|Borrowed", "Profile.cs|(field)" };
+        // RoadPlay.RecordDuel may set its result's Keepsake (RoadDuelResult.Keepsake: the CardCopy GiveKeepsake returned, ROAD-BUILD-SPEC 2),
+        // and only on the result object (receiver res or result); a copy's Keepsake set there is caught like anywhere else.
+        var resultKeep = new System.Text.RegularExpressions.Regex(@"\b(?:res|result)\s*\.\s*$");
         var allowedSpend = new HashSet<string> { "Ledger.AlbumCover", "Sink", "AlbumCovers.Sink" };
         bool IsAlbumFile(string name) => name.StartsWith("Album", StringComparison.Ordinal) || name is "Covers.cs" or "Keepsakes.cs";
         List<string> Scan(string fileName, string code)
@@ -681,6 +748,7 @@ public static class LedgerCheck
             foreach (System.Text.RegularExpressions.Match m in keep.Matches(code))
             {
                 var where = fileName + "|" + (methodAt(m.Index) ?? "(field)");
+                if (where == "RoadPlay.cs|RecordDuel" && resultKeep.IsMatch(code.Substring(Math.Max(0, m.Index - 40), m.Index - Math.Max(0, m.Index - 40)))) continue;
                 if (!allowedKeep.Contains(where)) bad.Add($"{At(m.Index)}: Keepsake assigned in {where}");
             }
             return bad;
@@ -704,10 +772,182 @@ public static class LedgerCheck
         bool probeOk = probed.Count == 4 && probed.Count(x => x.Contains("an Earn")) == 1 && probed.Count(x => x.Contains("Spend at Ledger.Mats")) == 1
                        && probed.Count(x => x.Contains("Keepsake assigned in AlbumProbe.cs|A")) == 1 && probed.Count(x => x.Contains("Keepsake assigned in AlbumProbe.cs|B")) == 1
                        && Scan("CardUnlocks.cs", CodeOnly(allowedProbe)).Count == 0;
-        if (!probeOk) stray.Add("the scan's own probe: " + string.Join(" | ", probed));
+        // RecordDuel: the result's Keepsake passes, a copy's Keepsake set in the same method is caught.
+        const string recordProbe = "static class RoadPlay {\n static RoadDuelResult RecordDuel(CardCopy copy, RoadDuelResult res) { res.Keepsake = u.GiveKeepsake(); result.Keepsake = null; copy.Keepsake = \"road:1\"; return res; }\n}\n";
+        var recordHits = Scan("RoadPlay.cs", CodeOnly(recordProbe));
+        probeOk &= recordHits.Count == 1 && recordHits[0].Contains("Keepsake assigned in RoadPlay.cs|RecordDuel");
+        if (!probeOk) stray.Add("the scan's own probe: " + string.Join(" | ", probed.Concat(recordHits)));
         Check($"the Album's engine files ({albumFiles}) never Earn and Spend only at {Ledger.AlbumCover} ({spends} Spend calls), and Keepsake is set only in GiveKeepsake, the save readers "
               + $"and the loaner clone ({scanned} engine files scanned; the probe catches each form)" + (stray.Count > 0 ? "; outside them: " + string.Join(" | ", stray) : ""),
             stray.Count == 0 && albumFiles >= 4 && spends >= 1);
+        return 0;
+    }
+
+    /// <summary>
+    /// SourceGuard for the Borrowed Road (ENDGAME-ECONOMY 4 and 6; ROAD-BUILD-SPEC 2 "Zero pay"), comments and strings blanked
+    /// (<see cref="CodeOnly"/>): (1) Miles (the balance, and its MilesEarned/MilesSpent books on RoadState) are written only in
+    /// RoadState.EarnMiles, SpendMiles and ReadLine, in the engine and in unity/Assets/Scripts; (2) EarnMiles is called only from
+    /// RoadPlay.RecordDuel and the Postcard boon (RoadPlay.TakeBoon), SpendMiles only from Souvenirs.Buy; (3) no file named Road*.cs
+    /// or Souvenirs.cs calls .Earn(, PayDuel, AddExp, AddWin, AfterDuel or NoteResult, writes Tokens or adds to the collection
+    /// (Add, Insert, Take, NewCopy, Grant, GiveGusKeepsake), and it spends only at Ledger.RoadFare (in RoadPlay.Start) and
+    /// Ledger.RoadBus (in RoadPlay.PayBus); (4) exactly one GiveKeepsake call there, in RoadPlay.RecordDuel; (5) no method both touches
+    /// Miles and calls Spend/Earn. A probe file shows each form caught and the allowed forms passed. Skipped without the sources.
+    /// </summary>
+    private static int RoadGuard(Action<string, bool> Check, string root)
+    {
+        var engine = Path.Combine(root, "src", "Ygo.Engine");
+        if (!Directory.Exists(engine)) { Console.WriteLine("  (the Road source scan is skipped: no src/Ygo.Engine here)"); return 0; }
+        const System.Text.RegularExpressions.RegexOptions O = System.Text.RegularExpressions.RegexOptions.None;
+        // A write to Miles, MilesEarned or MilesSpent: =, op=, ++/--, out/ref. (MilesThisRun and a result's MilesEarned are named apart below.)
+        var milesWrite = new System.Text.RegularExpressions.Regex(
+            @"(?<recv>[\w.]*?)\b(?<f>Miles|MilesEarned|MilesSpent)\s*(?:\+=|-=|\*=|/=|%=|\?\?=|=(?![=>])|\+\+|--)|(?:\+\+|--)\s*(?<recv>[\w.]*?)\b(?<f>Miles|MilesEarned|MilesSpent)\b|\b(?:out|ref)\s+(?<recv>[\w.]*?)\b(?<f>Miles|MilesEarned|MilesSpent)\b", O);
+        var earnMiles = new System.Text.RegularExpressions.Regex(@"\bEarnMiles\s*\(", O);
+        var spendMiles = new System.Text.RegularExpressions.Regex(@"\bSpendMiles\s*\(", O);
+        var forbidden = new (string what, System.Text.RegularExpressions.Regex re)[]
+        {
+            (".Earn(", new System.Text.RegularExpressions.Regex(@"\.\s*Earn\s*\(", O)),
+            ("PayDuel", new System.Text.RegularExpressions.Regex(@"\bPayDuel\s*\(", O)),
+            ("AddExp", new System.Text.RegularExpressions.Regex(@"\bAddExp\s*\(", O)),
+            ("AddWin", new System.Text.RegularExpressions.Regex(@"\bAddWin\s*\(", O)),
+            ("AfterDuel", new System.Text.RegularExpressions.Regex(@"\bAfterDuel\s*\(", O)),
+            ("NoteResult", new System.Text.RegularExpressions.Regex(@"\bNoteResult\s*\(", O)),
+            ("a Tokens write", new System.Text.RegularExpressions.Regex(@"\bTokens\s*(?:\+=|-=|=(?![=>])|\+\+|--)|(?:\+\+|--)\s*[\w.]*\bTokens\b", O)),
+            // Any use of a Collection but reading its Salt (so an alias can't hide a mutator), and every Collection mutator by name
+            // (Add, AddPulled, AddOld, Insert, InsertAll, NewCopy, Take, Remove, Resort, Stamp), and the grants.
+            ("a collection change", new System.Text.RegularExpressions.Regex(@"\bCollection\b(?!\s*\.\s*Salt\b)|\.\s*(?:AddPulled|AddOld|InsertAll|NewCopy|Resort|GiveGusKeepsake|Grant|GiveCard)\s*\(", O)),
+            ("an Exp write", new System.Text.RegularExpressions.Regex(@"\bExp\s*(?:\+=|-=|=(?![=>])|\+\+|--)|(?:\+\+|--)\s*[\w.]*\bExp\b", O)),
+            ("a DuelsPlayed write", new System.Text.RegularExpressions.Regex(@"\bDuelsPlayed\s*(?:\+=|-=|=(?![=>])|\+\+|--)|(?:\+\+|--)\s*[\w.]*\bDuelsPlayed\b", O)),
+            ("a record write", new System.Text.RegularExpressions.Regex(
+                @"\b(?:Wins|Losses|MatchWins|LibraryWins|LossStreaks|Unlocks)\s*(?:\[[^\]]*\]\s*(?:\+=|-=|=(?![=>])|\+\+|--)|\.\s*(?:Add|TryAdd|Remove|Clear)\s*\()|(?:\+\+|--)\s*[\w.]*\b(?:Wins|Losses|MatchWins|LibraryWins|LossStreaks)\s*\[", O)),
+        };
+        var spend = new System.Text.RegularExpressions.Regex(@"\.\s*Spend\s*\(\s*(?<kind>[^,()]*)", O);
+        var give = new System.Text.RegularExpressions.Regex(@"\bGiveKeepsake\s*\(", O);
+        bool IsRoadFile(string name) => name.StartsWith("Road", StringComparison.Ordinal) && name.EndsWith(".cs", StringComparison.Ordinal) || name == "Souvenirs.cs";
+        var milesWriters = new HashSet<string> { "RoadState.cs|EarnMiles", "RoadState.cs|SpendMiles", "RoadState.cs|ReadLine" };
+        var earnCallers = new HashSet<string> { "RoadPlay.cs|RecordDuel", "RoadPlay.cs|TakeBoon" };
+        var spendCallers = new HashSet<string> { "Souvenirs.cs|Buy" };
+        var spendAt = new Dictionary<string, string> { ["Ledger.RoadFare"] = "RoadPlay.cs|Start", ["Ledger.RoadBus"] = "RoadPlay.cs|PayBus" };
+        // file name, code (from CodeOnly) -> what breaks a rule; gives counts the GiveKeepsake calls and where they sit.
+        List<string> Scan(string fileName, string code, List<string> gives, bool unity = false)
+        {
+            var bad = new List<string>();
+            var methodAt = MethodsOf(code);
+            string Key(int i) => fileName + "|" + (methodAt(i) ?? "(field)");
+            string At(int i) => $"{fileName}:{code.Take(i).Count(c => c == '\n') + 1}";
+            var touchesMiles = new HashSet<string>();
+            var movesDp = new HashSet<string>();
+            foreach (System.Text.RegularExpressions.Match m in milesWrite.Matches(code))
+            {
+                var recv = m.Groups["recv"].Value.TrimEnd('.');
+                var key = Key(m.Index);
+                touchesMiles.Add(key);
+                // A RoadDuelResult's own MilesEarned (what a duel paid, for the panel) is a report field, not the RoadState book:
+                // allowed in RoadPlay.cs on a receiver named result/r/res or in an object initializer (no receiver, after "new RoadDuelResult").
+                if (m.Groups["f"].Value == "MilesEarned" && fileName == "RoadPlay.cs" && (recv is "result" or "r" or "res" || recv.Length == 0 && IsResultInit(code, m.Index))) continue;
+                if (unity || !milesWriters.Contains(key)) bad.Add($"{At(m.Index)}: {m.Groups["f"].Value} written in {key}");
+            }
+            foreach (System.Text.RegularExpressions.Match m in earnMiles.Matches(code))
+            {
+                var key = Key(m.Index);
+                touchesMiles.Add(key);
+                if (fileName == "RoadState.cs" && methodAt(m.Index) == null) continue; // the declaration
+                if (unity || !earnCallers.Contains(key)) bad.Add($"{At(m.Index)}: EarnMiles called in {key}");
+            }
+            foreach (System.Text.RegularExpressions.Match m in spendMiles.Matches(code))
+            {
+                var key = Key(m.Index);
+                touchesMiles.Add(key);
+                if (fileName == "RoadState.cs" && methodAt(m.Index) == null) continue;
+                if (unity || !spendCallers.Contains(key)) bad.Add($"{At(m.Index)}: SpendMiles called in {key}");
+            }
+            if (!unity && IsRoadFile(fileName))
+            {
+                foreach (var (what, re) in forbidden)
+                    foreach (System.Text.RegularExpressions.Match m in re.Matches(code))
+                    {
+                        bad.Add($"{At(m.Index)}: {what} in {Key(m.Index)}");
+                        if (what == ".Earn(") movesDp.Add(Key(m.Index));
+                    }
+                foreach (System.Text.RegularExpressions.Match m in spend.Matches(code))
+                {
+                    var kind = m.Groups["kind"].Value.Trim();
+                    movesDp.Add(Key(m.Index));
+                    if (!spendAt.TryGetValue(kind, out var where) || where != Key(m.Index)) bad.Add($"{At(m.Index)}: a Spend at {kind} in {Key(m.Index)}");
+                }
+                foreach (System.Text.RegularExpressions.Match m in give.Matches(code)) gives.Add($"{At(m.Index)} in {Key(m.Index)}");
+                foreach (var key in touchesMiles.Intersect(movesDp)) bad.Add($"{key} both touches Miles and moves DP");
+            }
+            return bad;
+        }
+        static bool IsResultInit(string code, int at)
+        {
+            int open = code.LastIndexOf('{', at);
+            if (open < 0) return false;
+            var head = code.Substring(Math.Max(0, open - 40), open - Math.Max(0, open - 40));
+            return head.Contains("RoadDuelResult") || head.TrimEnd().EndsWith("new");
+        }
+        var stray = new List<string>();
+        var gives = new List<string>();
+        int scanned = 0, roadFiles = 0, unityFiles = 0;
+        foreach (var file in Directory.GetFiles(engine, "*.cs", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+        {
+            scanned++;
+            var name = Path.GetFileName(file);
+            if (IsRoadFile(name)) roadFiles++;
+            stray.AddRange(Scan(name, CodeOnly(File.ReadAllText(file)), gives));
+        }
+        var unityDir = Path.Combine(root, "unity", "Assets", "Scripts");
+        if (Directory.Exists(unityDir))
+            foreach (var file in Directory.GetFiles(unityDir, "*.cs", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+            {
+                unityFiles++;
+                stray.AddRange(Scan("unity/" + Path.GetFileName(file), CodeOnly(File.ReadAllText(file)), new List<string>(), unity: true));
+            }
+        bool oneGive = gives.Count == 1 && gives[0].EndsWith("in RoadPlay.cs|RecordDuel");
+        if (!oneGive) stray.Add($"GiveKeepsake calls in the Road's files: {gives.Count} ({string.Join("; ", gives)}), want exactly one, in RoadPlay.RecordDuel");
+
+        // The scan on made-up files: each forbidden form is caught in the method it sits in; the allowed forms, a comparison,
+        // MilesThisRun, a comment and a string are not.
+        const string probe = "static class RoadProbe {\n"
+            + " void A(Profile p, RoadState s) { p.Earn(Ledger.Sell, 5); Circuits.PayDuel(p); Leveling.AddExp(p, 9); p.AddWin(\"x\"); u.AfterDuel(p); p.NoteResult(\"a\", 0); }\n"
+            + " void B(Profile p, RoadState s) { p.Tokens += 1; s.Miles = 5; s.Miles++; s.MilesEarned += 3; p.Collection.Add(1, r, 1, src, 0); p.Collection.Insert(c); }\n"
+            + " void F(Profile p) { var col = p.Collection; col.AddPulled(1, r); col.InsertAll(cs); col.AddOld(1, r, 1); }\n"
+            + " void G(Profile p) { p.Exp += 5; }\n void H(Profile p) { p.DuelsPlayed++; }\n void I(Profile p) { p.Wins[\"vera\"] = 1; }\n void J(Profile p) { ++p.Losses[\"x\"]; }\n"
+            + " void K(Profile p) { p.MatchWins[\"m\"] += 1; }\n void L(Profile p) { p.LibraryWins.Add(\"k\", 1); }\n void M(Profile p) { p.Tokens = 0; }\n"
+            + " void N(Profile p) { uint salt = p.Collection.Salt; int k = s.KitWins++; int d = s.Duels++; bool w = p.Wins.ContainsKey(\"v\"); int e = p.Exp; }\n"
+            + " void C(Profile p, RoadState s) { s.EarnMiles(5); p.Spend(Ledger.RoadFare, 600); }\n"
+            + " void D(Profile p, RoadState s) { s.SpendMiles(5); p.Spend(Ledger.Mats, 5); u.GiveKeepsake(p, 1, r, 0, \"road:1\"); }\n"
+            + " void E(RoadState s) { bool b = s.Miles == 5; var t = s.MilesThisRun; s.Active.MilesThisRun += 5; int x = s.Miles; // s.Miles = 9; p.Earn(\n  var q = \"s.Miles = 1; p.Earn(\"; }\n}\n";
+        var probeGives = new List<string>();
+        var probed = Scan("RoadProbe.cs", CodeOnly(probe), probeGives);
+        string[] want =
+        {
+            ".Earn( in RoadProbe.cs|A", "PayDuel in RoadProbe.cs|A", "AddExp in RoadProbe.cs|A", "AddWin in RoadProbe.cs|A", "AfterDuel in RoadProbe.cs|A", "NoteResult in RoadProbe.cs|A",
+            "a Tokens write in RoadProbe.cs|B", "Miles written in RoadProbe.cs|B", "MilesEarned written in RoadProbe.cs|B", "a collection change in RoadProbe.cs|B",
+            "EarnMiles called in RoadProbe.cs|C", "a Spend at Ledger.RoadFare in RoadProbe.cs|C", "RoadProbe.cs|C both touches Miles and moves DP",
+            "SpendMiles called in RoadProbe.cs|D", "a Spend at Ledger.Mats in RoadProbe.cs|D", "RoadProbe.cs|D both touches Miles and moves DP",
+            "a collection change in RoadProbe.cs|F", "an Exp write in RoadProbe.cs|G", "a DuelsPlayed write in RoadProbe.cs|H", "a record write in RoadProbe.cs|I",
+            "a record write in RoadProbe.cs|J", "a record write in RoadProbe.cs|K", "a record write in RoadProbe.cs|L", "a Tokens write in RoadProbe.cs|M",
+        };
+        int fCount = probed.Count(x => x.Contains("a collection change in RoadProbe.cs|F"));
+        var missed = want.Where(w => !probed.Any(x => x.Contains(w))).ToList();
+        bool eClean = !probed.Any(x => x.Contains("RoadProbe.cs|E") || x.Contains("RoadProbe.cs|N")) && fCount >= 4;
+        const string allowed = "sealed class RoadState {\n internal void EarnMiles(int m) { Miles += m; MilesEarned += m; }\n internal bool SpendMiles(int m) { if (Miles < m) return false; Miles -= m; MilesSpent += m; return true; }\n"
+            + " public bool ReadLine(string k, string[] p) { Miles = 1; return true; }\n}\n";
+        const string allowedPlay = "static class RoadPlay {\n static RoadDuelResult RecordDuel(Profile p, RoadState s) { var r = new RoadDuelResult { MilesEarned = 5 }; s.EarnMiles(5); r.MilesEarned += 1; u.GiveKeepsake(p, 1, x, 0, \"road:0\"); return r; }\n"
+            + " static RoadProgress Start(Profile p) { p.Spend(Ledger.RoadFare, 600); return null; }\n static bool PayBus(Profile p) { return p.Spend(Ledger.RoadBus, 10000); }\n"
+            + " static void TakeBoon(RoadState s) { s.EarnMiles(25); }\n}\nstatic class Souvenirs { static bool Buy(RoadState s) { return s.SpendMiles(40); } }\n";
+        var allowedGives = new List<string>();
+        var allowedHits = Scan("RoadState.cs", CodeOnly(allowed), new List<string>()).Concat(Scan("RoadPlay.cs", CodeOnly(allowedPlay.Split("static class Souvenirs")[0]), allowedGives))
+            .Concat(Scan("Souvenirs.cs", CodeOnly("static class Souvenirs" + allowedPlay.Split("static class Souvenirs")[1]), new List<string>())).ToList();
+        bool probeOk = missed.Count == 0 && eClean && probeGives.Count == 1 && allowedHits.Count == 0 && allowedGives.Count == 1;
+        if (!probeOk)
+            stray.Add($"the scan's own probe: missed {string.Join(", ", missed)}; E clean {eClean}; allowed forms flagged: {string.Join(" | ", allowedHits)}");
+        Check($"the Road's source rules (ENDGAME-ECONOMY 4 and 6): Miles written only in RoadState.EarnMiles/SpendMiles/ReadLine, EarnMiles called only from RoadPlay.RecordDuel "
+              + $"and the Postcard boon, SpendMiles only from Souvenirs.Buy; the Road's {roadFiles} files never Earn, pay a duel, add EXP or wins, write Tokens or add to the collection, "
+              + $"spend only the fare in Start and the bus in PayBus, give exactly one keepsake (in RecordDuel), and no method mixes Miles with DP "
+              + $"({scanned} engine files and {unityFiles} unity scripts scanned; the probe catches each form)" + (stray.Count > 0 ? "; outside them: " + string.Join(" | ", stray) : ""),
+            stray.Count == 0 && roadFiles >= 5);
         return 0;
     }
 
@@ -731,6 +971,9 @@ public static class LedgerCheck
             ["Profile.cs|Spend"] = 1, ["Profile.cs|Earn"] = 1, ["Profile.cs|HoldStake"] = 1, ["Profile.cs|ReturnStake"] = 1,
             ["Profile.cs|Load"] = 1, ["Profile.cs|(field)"] = 1, ["Profile.cs|Added"] = 1, ["Leveling.cs|LevelUp"] = 1,
         };
+        // A road.txt bus stage's price (new RoadBusStage { Dp = ... } in Road.Parse; ROAD-BUILD-SPEC 2 names the field Dp): data, not a save's DP.
+        // Allowed only as that initializer, so it doesn't count among the methods that must be hit.
+        var dataDp = new Dictionary<string, string> { ["Road.cs|Parse"] = "RoadBusStage" };
         var hits = new Dictionary<string, List<string>>();
         var stray = new List<string>();
         int scanned = 0;
@@ -742,6 +985,11 @@ public static class LedgerCheck
             string Where(int at) => $"{Path.GetRelativePath(root, file)}:{code.Take(at).Count(c => c == '\n') + 1}";
             foreach (var (key, at, what) in DpWrites(Path.GetFileName(file), code))
             {
+                if (dataDp.TryGetValue(key, out var type))
+                {
+                    int brace = code.LastIndexOf('{', at);
+                    if (brace > 0 && code.LastIndexOf(';', at) < brace && code.Substring(Math.Max(0, brace - 40), brace - Math.Max(0, brace - 40)).TrimEnd().EndsWith("new " + type, StringComparison.Ordinal)) continue;
+                }
                 if (!hits.TryGetValue(key, out var list)) hits[key] = list = new List<string>();
                 list.Add($"{Where(at)}: {what}");
             }

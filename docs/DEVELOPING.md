@@ -38,7 +38,7 @@ alias harness='dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll'
 | `patches/ygopro-core/` | Our three patches to the rules engine, applied by `tools/build_core.sh` |
 | `personalities/` | One `.profile` per character: name, deck pool, dialogue, play-style knobs ([MODDING.md](MODDING.md#characters)) |
 | `decks/` | Built-in decks: the starter decks and other built-in decks directly in `decks/`; `history/` (74 historic tournament decks and `SOURCES.md`), `structure/` (the shop's structure decks), `alley/` and `headliners/` (Back Alley tables), `no-limits/` (the locked No Limits table), `recipes/` (card-name recipes for `tools/build_deck.py`) |
-| `campaign/` | The campaign as data: circuits, story, guests, shop lines, the Library, the Back Alley, the Ladder, mats, card text timeline, deck ratings, measured advice. Each file explains its format at the top |
+| `campaign/` | The campaign as data: circuits, story, guests, shop lines, the Library, the Back Alley, the Ladder, the Borrowed Road (`road.txt`), mats, card text timeline, deck ratings, measured advice. Each file explains its format at the top |
 | `lflists/` | `history.lflist.conf`: the 41 historic TCG lists, April 2004 to October 2026 |
 | `art/` | Shipped art: `portraits/` (duelists and alley regulars), `mats/` (boss duel mats), `map/` (circuit map regions), `coin/` (coin toss faces), `logo/` |
 | `tools/` | Scripts: `build_core.sh` (rules engine), deck and ban-list fetchers and checkers, `build_deck.py`, foil screenshot tools, `qa_copy.sh` |
@@ -200,7 +200,7 @@ closed cover, drawer, buy confirm, Gus's page and reveal), `AlbumCovers.cs` (`Co
 - The closed cover (`StartClosedCover`) shows on the session's first Album open and after wearing a different cover. It
   is skipped under Reduced motion. It plays the `pageturn` sound at the swing.
 
-*Keepsakes.* `CardCopy.Keepsake` is a string id ("" = an ordinary copy; `gus-album`, later `road:0`..`road:10`).
+*Keepsakes.* `CardCopy.Keepsake` is a string id ("" = an ordinary copy; `gus-album`, and `road:0`..`road:10` from the Borrowed Road).
 `IsKeepsake` is true when it is set. `CardUnlocks.GiveKeepsake(profile, code, rarity, slab, id)` gives one once per save
 (`Seen` key `keepsake:<id>`; Source Reward, Paid 0, no ledger line). `CardUnlocks.GiveGusKeepsake(profile)` gives Gus's:
 `Keepsakes.GusCard` (Gaia The Fierce Knight, 6368038) at its rarest printing in Gus's ten (Ultra Rare, LOB-006), grade 9
@@ -248,7 +248,7 @@ spread is a new block. A new rule word is code (`SpreadRuleKind`, `SpreadCatalog
   (`parallel`). `+` means that rarity's price rank or rarer (`ultra+`).
 - `set:` with `rarity:` needs one printing that meets both: the copy's own. A copy with no recorded printing falls back to
   the card's printing in that set at the copy's rarity.
-- `road:<rank>` is parsed and inert. No spread uses it, and `SpreadContext.RoadOpen` is false until JAK-45.
+- `road:<rank>` is filled by the Borrowed Road's keepsake for that rank (`road:<rank>` copies; JAK-45's Road page uses it). `SpreadContext.RoadOpen` is `AlbumRoad.IsOpen`: the invite scene seen, or any Road keepsake given.
 - `SpreadCatalog.Load(path)` reads the file (a missing file is an empty catalog, and the Spreads shelf hides). `Problems`
   lists every fault: unknown words, slot counts outside 8-12, an unknown curator or cover, a `pays:` cover that is not an
   earned cover unlocked by `spread:<id>`. The shelf also hides when `Problems` is not empty.
@@ -285,7 +285,7 @@ spread is a new block. A new rule word is code (`SpreadRuleKind`, `SpreadCatalog
 
 *The screen.* `CampaignState.Spreads` loads the catalog beside `circuits.txt`. `CampaignState.SpreadContextFor(index)`
 fills the context: `Circuits.IsUnlocked` and `HasBeaten` for met and beaten rivals, `Unlocks.SignatureOf`, the index's
-`OnSale`. `RoadOpen` is false. `StarterCodes` is the shipped starter deck (or its Historic edition) whose cards best
+`OnSale`. `RoadOpen` is `AlbumRoad.IsOpen(profile)`. `StarterCodes` is the shipped starter deck (or its Historic edition) whose cards best
 match the save's starter copies, when at least half match. A save doesn't record which starter it began with. Without a
 match it falls back to the codes of the starter copies. It is worked out once per save and starter copy count.
 `AlbumScreen.Open` calls `CheckAlbumStamps(index, ctx)`.
@@ -372,6 +372,36 @@ hides its odds, and the slab sits higher so its grade label shows for every copy
 words. The shelf's key hints follow the stop (M, Delete and N only on a stand with your own copy), and a shelf with 0 slabs shows
 the empty-case text. The `-albumcheck` test slabs carry their set's printed month. `DebugRevealLog` is gone.
 `AlbumMaterials` paints its tiles on a worker thread.
+
+**The Borrowed Road (JAK-26, JAK-27, [docs/dev/ROAD-BUILD-SPEC-2026-11-30.md](dev/ROAD-BUILD-SPEC-2026-11-30.md)).** The
+end-game mode: six stops on rented decks, 11 Road Ranks. The rules and numbers are in
+[ENDGAME-SPEC-2026-11-25.md](dev/ENDGAME-SPEC-2026-11-25.md), sections 2 to 4. The numbers live in data, not code. A missing
+`campaign/road.txt` gives `Road.Empty` and the mode stays shut. It is open when the Library is (`Road.IsOpen`).
+
+| Where | File | What it is |
+|---|---|---|
+| Data | `campaign/road.txt` | The pool, towns, champions, posters, boons, bus stages, fares, rank rules, souvenirs, the safe route, the keepsake rewards and line pools. The top of the file is the format; [MODDING.md](MODDING.md#the-borrowed-roads-data) lists the lines |
+| Data | `personalities/mabel.profile` | Mabel, who keeps the souvenir stand. Not a duelist |
+| Engine | `Campaign/Rated.cs` | Mode-neutral helpers: the ratings reader, the toss call, the rated-pool picker, `SeedRng` |
+| Engine | `Campaign/Road.cs` | `Road.Parse` and `Road.Load`: the data, the rules per rank, fares, Miles, triggers; `Problems` names bad lines |
+| Engine | `Campaign/RoadRoute.cs` | `RoadRoute.Generate`: one route from the save's seed; `Describe` and `FromText` are its save form |
+| Engine | `Campaign/RoadState.cs` | `Profile.Road`: rank, Log, Miles, souvenirs, the active run. A default state writes nothing |
+| Engine | `Campaign/RoadPlay.cs` | Playing it with no Unity: start, forks, duels, swaps, boons, Kit, the bus |
+| Engine | `Campaign/Souvenirs.cs` | Mabel's stand: the catalogue, `Buy` (the only Miles spender), `Equip` |
+| Harness | `RoadTest.cs`, `RoadCheck.cs`, `RoadSim.cs`, `Arbitrage.Road.cs` | `--road-test`, `--road-check`, `--road-sim`, and the Road's DP loops in `--arbitrage` |
+| Unity | `CampaignState.Road.cs`, `CampaignScreen.Road.cs`, `.RoadLog.cs`, `.RoadStand.cs` | The Kit's bus tab and its four tabs: the run, the bus, Mabel's stand, the Pilot's Log |
+| Unity | `DuelController.Road.cs`, `RoadArt.cs` | The road's duels (the Ladder's path, with the rental as your deck and no ban list) and the pictures drawn in code (pins, backs, tints, frames) |
+| Unity | `DuelController.RoadCheck.cs` | The app checks `-roadcheck` and `-roadsaveclear` |
+
+Rules to keep:
+- **Zero pay.** Road duels pay no DP, EXP, tokens or ordinary cards. DP moves only at `RoadPlay.Start` (the fare,
+  `Ledger.RoadFare`) and `RoadPlay.PayBus` (`Ledger.RoadBus`), both sinks. The one grant is a rank's first-clear keepsake
+  in `RoadPlay.RecordDuel`. A source scan in `--campaign-test` (`RoadGuard`, in `LedgerCheck.cs`) fails on anything else.
+- **Miles are firewalled.** `RoadState.EarnMiles` and `SpendMiles` are the only writers. No method both changes Miles and
+  calls `Spend` or `Earn`.
+- **A reload never rerolls.** The whole route and every choice are saved. Use `SeedRng`, not `System.Random`.
+- **Old saves load.** A save with no Road data re-saves byte for byte. New Game+ leaves `Profile.Road` alone.
+- **CPUs.** `RoadPlay.Next` returns the character at skill 1.0. Nothing else about a CPU changes.
 
 **Developer mode.** The editor, a development build, `-dev`, or any `-<name>check` flag turns it on: **F12** then shows
 the developer panel (matchup picker, decision list, log, test buttons). A normal build keeps these tools locked.
@@ -489,6 +519,9 @@ than one game (`--games N`) runs quietly and prints totals. Pass two `.ydk` path
 | `--copies-test` | Each card keeps its copy's look through a duel; old replays still deal the same. `KeepCopiesTest.Pins` adds deck pins: `Collection.Assign` plays a picked copy, falls back when it is at the desk, sold or doesn't fit the slot's text, and `Added.NewVersion` marks the first kept copy of a version |
 | `--album-test [save]` | The Album's engine (`Campaign/Album.cs`, JAK-39). Parity: every shop set's checklist `Owned` equals `CardUnlocks.Progress` (and `Complete` matches `SetsDone`); one-region numbering (`NumberIn`, a set's numbers come from one region; LDS3 has one data duplicate); Every rarity counts only copies printed in that set (a copy with no printing never counts); sealing by year and by level; theme checklists, with a sealed pocket for a missing card with no printing on sale (`OnSale`, `HiddenThemeCount`); ghosts carry no text; every sort and filter; Every copy equals `Collection.Total`; `Themes` groups; the `Related` cache; the `album` save line round-trips and an old save loads; timing: `Build` on 20,000 copies against a 300 ms budget. A save file after the flag is read, never written, and checked for parity too. JAK-40 (AlbumFront): the `front`/`shelf`/`plate` lines (none written when nothing is placed; round-trip; bad lines skipped); pruning and its notes (sold, staked, cracked, at the desk, a card missing from the data, orphan plates); Odile's picks (one per card, display only); stands drawn and the case; place, move, hero, swap and take off; plates; the protections in Ante, Sell spares and the bond trade JAK-41 and JAK-42 (section 13): `covers.txt` parses with no problems (every look word known, one default, prices on premium covers only); `Owns`, `Listed`, `CoverBlocked`, `BuyCover` and `WearCover`; the 15 stamps recorded once, back-dated on an old save, never re-tested; `spread-1` and `spreads-6` unearned; unknown stamp ids kept and never waiting; Gus's ten computed and printed; his card (a plain Normal Monster, never limited, first printed in LOB at Ultra Rare); the keepsake given once per save, also on an old save that was already done; the `albumstamp`, `albumcover`, `albumwear` lines and the 15th copy field round-trip, an old save re-saves byte-identical; the story events and the 2-scene limit. JAK-44 (section 14): `spreads.txt` parses with no problems (8 spreads, 8 to 12 slots, a note and a done line each, every curator a character, only First Pages not counting, only the Lecture paying and its cover an earned one unlocked by its stamp, ASCII only); bad files report their faults; every slot has a way to get it by the time its spread opens (a pack on sale then, a gift still to earn, or the Card Trader; no slot whose only pack is rarer than 1 in 100; worked out in the test from the shop's packs, apart from `AlbumSpreads`); no `card:` slot before its card is in the shop; every `card:` code a base code (no alternate-art codes, which could never fill); matching on a hand-built collection (different cards per spread, the best copy, one copy in several spreads, set with rarity as one printing, copies with no printing, every rule's words); 12 slots over 20,000 copies in about 2.5 ms (the check fails over 5 ms; the median is printed); the spoiler rules; opening once and staying open (New Game+ too); finishing once and staying finished; First Pages on the first visit; the spread stamps, `spread-1`, `spreads-6` and Library Buckram; the first-spread scene once per save; no DP and no ledger line. JAK-43 (section 15, `SearchTags` and `ViewMemory`): on a hand-built collection every `#` tag's pockets equal its chip's or filter's exactly (by card with two sorts, and by copy, faces included), and a tag with no chip equals the copies its rule names worked out apart from `AlbumSearch`; tags AND, rarity tags OR, card-type tags OR, `-` on tags and words, copy tags on one copy with a passing copy as the face; names with tag words still found by name; the parse of every tag, unknown tags, `#missing` with and without a code, the Reading and Hint lines; real names from the card data with `#` and `-` in them ("#2" is never a tag, "-Assault-" is never a "leave out"); each tag keeps its typed words; a tag search over 20,000 copies in under 60 ms (the median of 5 runs, by copy and by card); the `albumview` line (defaults are v1's and write nothing, a view round-trips, unknown keys are ignored and dropped, bad values fall back, a save with no line re-saves byte-identical); on a real save, `#slab` against the Slabs chip |
 | `--album-stamps <save or folder>` | Prints each save's 15 stamp steps against its real counts (cards, sets, master sets, slabs, Gem Mint slabs, Gus's ten) and what a first check would record. Read only: it never writes a save. Use it on a copy of a real save to see which stamps an old save gets on its first Album open |
+| `--road-test [--break <rules>]` | The Borrowed Road's engine (`Road*.cs`, `Souvenirs.cs`) with no Unity and no duel: parse with no problems, determinism through a save and load, fares, the spare seat, strikes, boons, Kit, RR7 and RR10, route codes, the keepsake grant, an old save loading, New Game+, a live road duel settling. Each line fails when its rule is broken: `--break` feeds one rule a wrong state (the names are `RoadTest.Breaks`) and that line must then FAIL. `--campaign-test` runs it too |
+| `--road-check [--seeds N] [--threads T]` | The route generator over N runs per rank (default 10,000), no duels: every constraint, the same route from `Describe`, `FromText` and a second `Generate`, the oatmeal metrics, every rental reachable, and the predicted clear rate beside the prototype's. Exit 1 on a failure. It prints its own run time |
+| `--road-sim --rr N --runs K [--seed S] [--threads T] [--out file]` | The Road with real duels, both seats at skill 1.0, flown by a greedy pilot. Prints a line per run, then the clear rate, the measured win rate per stop against the predicted one (flagged beyond 8 points), turns, draws and duels past turn 40. **It takes hours**: run it from a copy of the harness ([Long runs](#the-harness)). It writes nothing but the optional `--out` file. Defaults: `--rr 0 --runs 50 --seed 1` |
 | `--arbitrage [--load <save>]` | Buys and sells every way the shop allows and reports any loop that gains DP (must be 0) and each loop's share paid back (new keep-rule loops must stay at 50% or less). `YGO_KEEP=three\|versions\|all` picks the arrival rule for a side-by-side run (`Collection.Keep`: `three` is the rule before JAK-38, `versions` the game's, `all` sells nothing on arrival); it replaces `YGO_KEEPLONE`. The Album's loops (`Arbitrage.Album.cs`, or `--arbitrage --only Album`): A1 every premium cover bought, worn and switched, then everything sold, exactly 0 back; A2 a keepsake on every path to DP (sell, Sell spares, the van, Orvel, bond trade, the Grading Desk); A3 an exhaustive search over the Album's actions beside the shop's; A5 300 packs with stamps checked after each against unchecked (stamps pay nothing that sells). The shop's exhaustive search now has the Album's 5 actions in it (7,239 sequences). A4 (the Road's 11) waits for JAK-26 |
 | `--profile-check <save>` | Loads a save (migrating an old one), reports its copies by grade; only reads the file |
 | `--replay-test` | Bot duels round-tripped through replay codes, every core message compared |
@@ -559,6 +592,17 @@ Run one check:
 APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/campaign"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -campaigncheck "$OUT/out" -mute -logFile "$OUT/log.txt"
 ```
 
+The Road's checks use the same form. `-roadcheck` needs an empty `-mods` folder. `-roadsaveclear` needs a scratch copy of a
+mods folder with `save/profile.txt` in it (never the real one; the check refuses that):
+
+```bash
+APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/road"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -roadcheck "$OUT/out" -mute -logFile "$OUT/log.txt"
+```
+
+```bash
+APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; MODS="$HOME/Library/Application Support/YgoCampaign/YgoCampaign/mods"; OUT="$PWD/build/qa/checks/road-clear"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && cp -R "$MODS/save" "$MODS/decks" "$OUT/mods/" && "$APP" -mods "$OUT/mods" -roadsaveclear "$OUT/out" -roadopen -mute -logFile "$OUT/log.txt"
+```
+
 Read the result:
 
 ```bash
@@ -610,6 +654,8 @@ run, so working beside it can't press anything in the check. Its window still co
 | `-alleycheck <folder>` | The Back Alley's loop. Orvel's stake lines keep both DP values (a long line shortens the names, never the values). A stake line that sells a copy says "a 4th identical copy: you keep your three" |
 | `-finalcheck <folder>` | The Library's "Every Era" final to its epilogue (the guests' decks line now carries deck stars, not a skill number) |
 | `-laddercheck <folder>` | The Champion's Ladder from its locked plaque to the top (a holder's skill is read from `Ladder.Opponent`: 1.0) |
+| `-roadcheck <folder> -mods <empty folder>` | The Borrowed Road as a player meets it, on its own scratch saves at 1280x720: the hub shut before the Gauntlet (the same with the Road's data gone), the invite, the rank picker, the offer, the fare paid once, a reload mid-run, real duels (a loss and a win), the swap and boon, the champion, Kit, the first clear's keepsake and the Album's Road page (filled, and still filled after a reload), a second clear (no second copy), forfeit, the bus, the stand, an equipped back and tint in a duel, a live road duel settled as a strike, the Pilot's Log, and no DP moved but fares and the bus. Rows that set a result through `RoadPlay.RecordDuel` say so |
+| `-roadsaveclear <folder> -mods <scratch copy> [-roadopen]` | A first rank-0 clear on a copy of a real save. The Road open, the invite if due, a run started (the fare or the spare seat) and driven to Kit through `RoadPlay.RecordDuel` (not real duels), the keepsake `road:0` and its Album pocket, saved, reloaded, checked again, and the DP change (only the fare). It refuses the game's own mods folder (anything under `~/Library/Application Support`, the editor's `mods/`, no `-mods` at all) and a folder with no `save/profile.txt`. `-roadopen` opens the Library on the copy when the save hadn't cleared the Gauntlet. Copy the save and decks into a fresh folder first |
 | `-themecheck <folder>` | The shell screens in both UI themes. With no pictures it also audits the card faces on its screens (below) |
 | `-musiccheck <folder>` | (20 steps) The duel music, including a real boss duel to the end (run it with `-mute`) |
 | `-soundcheck <folder>` | (51 steps) The sound groups and Settings sliders (mouse, `<` `>`, keys, pad), the old-settings conversion, hover, the pause (the duel theme at half volume under Settings from the gear), the background fade, moves and chains, a real duel's phases, LP ticks and climbing chains, the coin, the draw game, packs and grading, tuning to the music, the voices, the limiter on a final blow's pile-up, a simulated output-device change. Run it with `-mute` and `-mods <empty folder>`: `-mute` zeroes the output after the limiter, so the check still reads real levels |
@@ -987,6 +1033,19 @@ harness --texts-check
 ```bash
 python3 tools/check_history_decks.py
 ```
+
+For a change to the Borrowed Road (`campaign/road.txt`, `Road*.cs`, `Souvenirs.cs`, `Rated.cs`), also run:
+
+```bash
+harness --road-test
+```
+
+```bash
+harness --road-check
+```
+
+`--arbitrage` (its Road loops alone: `--arbitrage --only Road`) must still report nothing DP-positive. `--road-sim` is a
+study, not a gate: run it from a harness copy when you change the generator or the numbers.
 
 `--texts-check` also fails when the glyph corpus is stale: rerun `python3 tools/glyph_corpus.py` (see [Fonts and text](#fonts-and-text)).
 Each ends with its own summary; none should report a failure. For changes to the game's screens, run the matching

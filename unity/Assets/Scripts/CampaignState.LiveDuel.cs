@@ -26,6 +26,8 @@ namespace YgoCampaign.Game
                 if (was.Loaner == live.Loaner) return;
             }
             else SettleLiveDuel();
+            // The Road's mirror guard (ROAD-BUILD-SPEC section 2): a road duel still live is settled as its strike first.
+            if (LiveDuels.RoadBlocked(Profile) != null) SettleRoadLive();
             Profile.LiveDuel = live;
             Save();
         }
@@ -56,7 +58,10 @@ namespace YgoCampaign.Game
         /// <summary>What a load does for a duel left live: settles it and saves.</summary>
         private void AfterLiveLoad()
         {
-            if (SettleLiveDuel()) Save();
+            bool changed = SettleLiveDuel();
+            // A road duel left live: a strike, beside the other modes' settling (CampaignState.Road).
+            changed |= SettleRoadLive();
+            if (changed) Save();
         }
     }
 }

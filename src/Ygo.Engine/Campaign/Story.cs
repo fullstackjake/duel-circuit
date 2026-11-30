@@ -44,6 +44,10 @@ namespace Ygo.Engine.Campaign
         /// pressed against a rung's holder or a visitor, before the versus, until their seat is taken), "ladderbeat:&lt;character&gt;"
         /// (the first ladder win against them; Ilse's rung falling), "ladderrung:&lt;n&gt;" (rung n first climbed) and "laddertop" (the
         /// top first reached, after its rung's two).
+        /// The Borrowed Road's (<see cref="Campaign.Road"/>; docs/dev/ROAD-BUILD-SPEC-2026-11-30.md): "road" (the first campaign-screen
+        /// Open with it open: <see cref="Campaign.Road.OpenDue"/>), "roadclear:&lt;0-10&gt;" (a rank cleared; Seen keeps each postcard once),
+        /// "roadchamp:&lt;id&gt;" (a house champion's stop, before the versus: <see cref="RoadPlay.MeetEvent"/>), "roadchampbeat:&lt;id&gt;"
+        /// (that champion beaten) and "bus:&lt;1-5&gt;" (a bus stage paid: <see cref="RoadPlay.PayBus"/>).
         /// </summary>
         public string Trigger = "";
         public List<StoryLine> Lines = new List<StoryLine>();
@@ -196,7 +200,7 @@ namespace Ygo.Engine.Campaign
         private static string SeenKey(StoryScene scene, string partner) => scene.PerPartner ? $"{scene.Id}:{partner}" : scene.Id;
 
         /// <summary>Every placeholder <see cref="Fill"/> fills (story.txt's scenes may use these and no others).</summary>
-        public static readonly string[] Placeholders = { "partnerline", "partner", "partnerdeck", "you", "level", "card", "set", "nick", "table", "handle", "grade", BackAlley.SoldKey };
+        public static readonly string[] Placeholders = { "partnerline", "partner", "partnerdeck", "you", "level", "card", "set", "nick", "table", "handle", "grade", BackAlley.SoldKey, "deck", "deck2", "town" };
 
         /// <summary>
         /// Fills in {partner}, {partnerdeck} (<paramref name="partnerDeck"/>: the deck's name as shown), {you}, {level},
@@ -225,7 +229,11 @@ namespace Ygo.Engine.Campaign
                 .Replace("{table}", Last("table", "the table"))
                 .Replace("{handle}", Last("handle", "your opponent"))
                 .Replace("{grade}", Last("grade", ""))
-                .Replace("{sold}", Last(BackAlley.SoldKey, "your card"));
+                .Replace("{sold}", Last(BackAlley.SoldKey, "your card"))
+                // The Road's (RoadPlay.KitLine fills Kit's own; a scene gets them from the fill): the deck, a second deck, the town.
+                .Replace("{deck2}", Last("deck2", "the other deck"))
+                .Replace("{deck}", Last("deck", "that deck"))
+                .Replace("{town}", Last("town", "the last town"));
         }
 
         public const string PartnerLineToken = "{partnerline}";
@@ -400,9 +408,11 @@ namespace Ygo.Engine.Campaign
         public const string Van = "van";
         /// <summary>No Limits' bus depot: strip lights, the route board, one warm bulb over the end chair.</summary>
         public const string Depot = "depot";
+        /// <summary>Kit's bus (the Borrowed Road's bus scenes): a retired route bus, its destination sign stuck on "9 DEPOT".</summary>
+        public const string Bus = "bus";
 
         /// <summary>Every place a scene can name, main street's first.</summary>
-        public static readonly IReadOnlyList<string> Known = new[] { ShopFloor, ShopNight, Corkboard, CorkboardTop, BackRoom, Library, EveryEra, Hall, Alley, Basement, Van, Depot };
+        public static readonly IReadOnlyList<string> Known = new[] { ShopFloor, ShopNight, Corkboard, CorkboardTop, BackRoom, Library, EveryEra, Hall, Alley, Basement, Van, Depot, Bus };
 
         public static bool IsKnown(string place) => Known.Contains(place);
 
@@ -426,6 +436,7 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public static string Default(string trigger, AlleyData? alley = null, Library? library = null)
         {
+            if (trigger.StartsWith(Campaign.Road.BusPrefix, StringComparison.Ordinal)) return Bus;
             if (trigger.StartsWith(BackAlley.OutOfTownerEvent + ":") || trigger == BackAlley.OutOfTownerEvent) return Alley;
             if (BackAlley.IsNoLimitsTrigger(trigger)) return Depot;
             if (trigger == BackAlley.FenceEvent) return Van;

@@ -882,6 +882,8 @@ namespace Ygo.Engine.Campaign
         public const string Ladder = Campaign.Ladder.LedgerKind;
         /// <summary>The Album's premium covers (JAK-41, <see cref="AlbumCovers.BuyCover"/>): a sink only; nothing ever earns it.</summary>
         public const string AlbumCover = "album.cover";
+        /// <summary>The Borrowed Road's sinks (ENDGAME-ECONOMY section 6): a run's fare and the bus's stages. No Road source exists.</summary>
+        public const string RoadFare = "road.fare", RoadBus = "road.bus";
 
         /// <summary>sum(earned) - sum(spent): what the ledger says DP moved since a save started (== Dp - StartingDp for a save started with it).</summary>
         public static int Net(Profile profile) => profile.DpEarned.Values.Sum() - profile.DpSpent.Values.Sum();
@@ -1064,6 +1066,12 @@ namespace Ygo.Engine.Campaign
         /// first climb never pays twice.
         /// </summary>
         public LadderState Ladder = new LadderState();
+
+        /// <summary>
+        /// The Borrowed Road (see <see cref="Campaign.Road"/>, <see cref="RoadPlay"/>): rank, Pilot's Log, Miles, souvenirs, bus,
+        /// counters and the run in progress. Saved as optional "road*" lines (a default state writes none); New Game+ leaves it alone.
+        /// </summary>
+        public RoadState Road = new RoadState();
 
         /// <summary>
         /// The DP ledger (plan step 11): DP spent at each sink and earned from each source (<see cref="Ledger"/> names them).
@@ -1354,6 +1362,7 @@ namespace Ygo.Engine.Campaign
             LiveDuels.Write(this, sb);
             WriteAlley(sb);
             Ladder.Write(sb);
+            Road.Write(sb);
             foreach (var id in Seen.OrderBy(s => s)) sb.AppendLine($"seen {id}");
             WriteStoryQueue(sb);
             foreach (var w in Wins.OrderBy(p => p.Key)) sb.AppendLine($"win {w.Key} {w.Value}");
@@ -1548,6 +1557,10 @@ namespace Ygo.Engine.Campaign
                                      && Enum.TryParse<Rarity>(parts[1], out var rarity) && int.TryParse(parts[2], out var copies):
                         oldCards.Add((code, rarity, copies));
                         break;
+                    // The Borrowed Road's "road*" lines (RoadState.Write); any other unknown key is ignored, as before.
+                    default:
+                        if (key.StartsWith(RoadState.Prefix, StringComparison.Ordinal)) profile.Road.ReadLine(key, parts);
+                        break;
                 }
             }
             profile.Collection.InsertAll(loadedCopies);
@@ -1559,6 +1572,7 @@ namespace Ygo.Engine.Campaign
                     profile.Collection.AddOld(code, rarity, copies);
             }
             Brackets.AfterLoad(profile);
+            profile.Road.DropBroken();   // a Road run that didn't load whole is dropped (nothing counted)
             foreach (var b in profile.Binders.Values) b.Cards.RemoveAll(c => c == null);
             // Ban Passes are earned only now: slots bought when they were sold come back as DP.
             if (profile.PassesBought > 0)

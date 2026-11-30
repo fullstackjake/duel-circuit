@@ -82,11 +82,37 @@ namespace Ygo.Engine.Campaign
                 HiddenUntil = BackAlley.WallEvent, Unlock = "Win the No Limits Invitational", Earned = (c, p) => p.AlleyBrackets.TryGetValue(Brackets.InvitationalKind, out var r) && r.Titles > 0 },
             // The Champion's Ladder's top (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 5): Stairway to a Fabled Realm.
             Ladder.MakePoster(p => p.Ladder),
+            // The Borrowed Road's Pilot's Log milestones (ROAD-BUILD-SPEC Part A, ENDGAME-LINES 7): ink only (Card 0, no artwork),
+            // hidden until the road's invite; before midnight-bill, so Posters.All[^1] stays midnight-bill.
+            RoadLog("road-log-10", "ten decks that weren't yours", 10, "#C8901E"),
+            RoadLog("road-log-25", "twenty-five decks, one bus", 25, "#2F9AA8"),
+            RoadLog("road-log-50", "fifty decks", 50, "#B8432F"),
+            RoadLog(RoadLogAll, "every deck on the road", 0, "#1F8A5A"),
             new Poster { Id = "midnight-bill", Title = "Midnight Open", Tagline = "Sixteen seats · best of three at two in the morning", Card = 53129443, Ink = "#3FE0D0",
                 Unlock = "Win the Midnight Open", Earned = (c, p) => p.AlleyBrackets.TryGetValue("midnight", out var r) && r.Titles > 0 },
         };
 
         public static Poster? Find(string id) => All.FirstOrDefault(p => p.Id == id);
+
+        /// <summary>The last Pilot's Log poster's id: earned with every reachable deck in the Log (the live pool's count).</summary>
+        public const string RoadLogAll = "road-log-all";
+
+        /// <summary>The Road's data the last Log poster counts against (set by <see cref="Campaign.Road.Load(string, IEnumerable{AI.Personality}, Func{string, bool}, Func{uint, bool})"/>; null leaves it unearned).</summary>
+        public static Road? RoadData { get; set; }
+
+        /// <summary>A Pilot's Log poster: ink only, earned at <paramref name="decks"/> decks in the Log (0: every reachable deck).</summary>
+        private static Poster RoadLog(string id, string tagline, int decks, string ink) => new Poster
+        {
+            Id = id, Title = "The Borrowed Road", Tagline = tagline, Card = 0, Ink = ink, HiddenUntil = AlbumRoad.InviteScene,
+            Unlock = decks > 0 ? $"Beat Kit with {decks} different decks (the Pilot's Log)" : "Beat Kit with every deck on the road",
+            Earned = (c, p) => decks > 0 ? p.Road.Log.Count >= decks : RoadData is Road r && RoadLogFull(r, p),
+        };
+
+        private static bool RoadLogFull(Road road, Profile p)
+        {
+            var reach = road.Pool.Where(d => d.Reachable).ToList();
+            return reach.Count > 0 && reach.All(d => p.Road.Log.ContainsKey(d.Slug));
+        }
 
         /// <summary>
         /// The Library the Every Era poster asks (set by <see cref="Campaign.Library.Load"/>; a later load, New Game+ or a
