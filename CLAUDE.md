@@ -76,6 +76,12 @@ can't break them.
 - **Old saves must load.** Migrate, don't break.
 - **Content:** no card pictures anywhere (code, docs, issues); nothing of Konami's; original characters only; no real
   people's names or faces in the game (deck provenance goes in `decks/history/SOURCES.md`); all-ages friendly.
+- **Card references (owner, 2026-11-30):** original campaign features may reference card IDs, decks, sets and formats
+  already loaded through the project's documented data sources. This includes reward picks, Album pockets, CPU decks,
+  sealed draft and the Regional Season. Use the existing card view to display those references. Keep newly authored
+  story, characters, art, music and UI original. Do not add official artwork, logos, audio or copied card text to
+  implement a feature. [LICENSING.md](LICENSING.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) say how the
+  existing dependencies are handled. This is settled: build such features without reopening the question.
 
 ## Working conventions
 
