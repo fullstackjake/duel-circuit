@@ -57,6 +57,7 @@ namespace YgoCampaign.Game
             _fSets.Clear();
             _query.Archetype = null;
             _searchText = "";
+            _parse = new AlbumSearchParse();
             _pendingSearch = null;
         }
 
@@ -301,11 +302,13 @@ namespace YgoCampaign.Game
                 var cards = view.Pockets.Where(p => p.Kind == PocketKind.Card).ToList();
                 int distinct = cards.Select(p => p.Code).Distinct().Count();
                 var order = $"{SortName}, {OrderLower}";
-                if (_query.EveryCopy) text = $"Showing {N(cards.Count)} of {N(_index?.Stats.Copies ?? 0)} copies · {order}";
+                var tagged = _query.EveryCopy ? TagSummary(cards.Count, _index?.Stats.Copies ?? 0, "copies") : TagSummary(distinct, _index?.Stats.Cards ?? 0, "cards");
+                if (tagged != null) text = tagged;
+                else if (_query.EveryCopy) text = $"Showing {N(cards.Count)} of {N(_index?.Stats.Copies ?? 0)} copies · {order}";
                 else if (_query.Sort == AlbumSort.Theme && distinct != cards.Count) text = $"Showing {N(distinct)} cards in {N(cards.Count)} pockets · {order}";
                 else text = $"Showing {N(distinct)} of {N(_index?.Stats.Cards ?? 0)} cards · {order}";
-                if (_searchText.Length > 0) text += $" · \"{_searchText}\"";
-                if (_query.Sort == AlbumSort.Theme)
+                if (_searchText.Length > 0 && tagged == null) text += $" · \"{_searchText}\"";
+                if (_query.Sort == AlbumSort.Theme && tagged == null)
                 {
                     int per = _grid ? PerGrid : PerSpread;
                     var here = view.Pockets.Skip(Math.Max(0, _shown) * per).Take(per).Select(p => p.Kind == PocketKind.Divider ? p.Theme : ThemeOf(p)).Where(s => s.Length > 0).Distinct().ToList();
@@ -330,7 +333,7 @@ namespace YgoCampaign.Game
         private void BuildToolbarFields()
         {
             _toolbarDyn = Ui.Stretched("Tools", _toolbar, Vector2.zero, Vector2.one);
-            _searchField = Ui.Input(Ui.Box(_toolbar, 40, 0, 400, 44), "Search: name or set code (e.g. dragon, MRD)", UiTheme.Size(TextRole.Small), v =>
+            _searchField = Ui.Input(Ui.Box(_toolbar, 40, 0, 400, 44), "Search: name, code or #tag (dragon, MRD, #slab)", UiTheme.Size(TextRole.Small), v =>
             {
                 _pendingSearch = v;
                 _searchAt = Time.unscaledTime;
@@ -340,7 +343,13 @@ namespace YgoCampaign.Game
                 // Esc leaves the box with the text kept (InputField would put the old text back).
                 if (v != (_pendingSearch ?? _searchText)) _searchField.SetTextWithoutNotify(_pendingSearch ?? _searchText);
                 ApplySearch();
-                if (EnterHeld()) { MoveCursor(0, animate: false); EventSystem.current?.SetSelectedGameObject(null); }
+                if (EnterHeld())
+                {
+                    EventSystem.current?.SetSelectedGameObject(null);
+                    // "#missing MRD": Enter opens that set's checklist on Missing only (the box keeps its words for the Cards tab).
+                    if (_parse.MissingSet.Length > 0) { OpenMissing(_parse.MissingSet); return; }
+                    MoveCursor(0, animate: false);
+                }
             });
             _shelfSearch = Ui.Input(Ui.Box(_toolbar, 410, 0, 360, 44), "Search sets: name, code or year", UiTheme.Size(TextRole.Small), v =>
             {
@@ -359,7 +368,113 @@ namespace YgoCampaign.Game
             _pendingSearch = null;
             if (text == _searchText) return;
             _searchText = text;
+            _parse = AlbumSearch.Parse(text);
             Requery();
+        }
+
+        // ---- Search tags (JAK-43; ALBUM-NEXT-DESIGN 4.2, UI 10): the engine reads the box (AlbumSearch.Parse) and AlbumIndex
+        // applies the tags itself; here the chips, the reading or hint line, and Enter on "#missing CODE" ---------------------
+
+        private AlbumSearchParse _parse = new AlbumSearchParse();
+
+        /// <summary>The set "#missing CODE" names, if it's one the shelf shows (on sale, or sealed with a card owned).</summary>
+        private SetChecklist? MissingSetList(string code) => _index?.Sets.FirstOrDefault(x => string.Equals(x.Set.Info.Code, code, StringComparison.OrdinalIgnoreCase) && (!x.Sealed || x.Owned > 0));
+
+        /// <summary>Enter on "#missing MRD": the Sets tab, that set's checklist, Missing only, at its first missing pocket.</summary>
+        private void OpenMissing(string code)
+        {
+            var list = MissingSetList(code);
+            if (list == null) { Note($"No open set has the code {code}."); return; }
+            _themesShelf = false;
+            _spreadsShelf = false;
+            _openSpread = null;
+            OpenChecklist(list);
+            SetCheckFilter(1);
+            MoveCursor(0, animate: false);
+            DebugMissingJumps++;
+        }
+
+        /// <summary>For checks: Enter on "#missing CODE" opened a checklist.</summary>
+        public int DebugMissingJumps { get; private set; }
+
+        /// <summary>The box without a tag (a chip's ×): every word typed as that tag ("#Pharaoh's", "-#slab", a repeat) goes;
+        /// the engine's parse of each word says which tag it is.</summary>
+        private static string WithoutTag(string box, AlbumTag tag)
+        {
+            var words = box.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+            words.RemoveAll(w =>
+            {
+                if (string.Equals(w, tag.Typed, StringComparison.OrdinalIgnoreCase)) return true;
+                if (!w.TrimStart('-').StartsWith("#")) return false;
+                var t = AlbumSearch.Parse(w).Tags.FirstOrDefault();
+                return t != null && t.Kind == tag.Kind && t.Not == tag.Not && t.Word == tag.Word;
+            });
+            return string.Join(" ", words);
+        }
+
+        private void RemoveTag(AlbumTag tag)
+        {
+            var text = WithoutTag(_searchText, tag);
+            _searchField.SetTextWithoutNotify(text);
+            _pendingSearch = text;
+            ApplySearch();
+        }
+
+        /// <summary>The recognised tags as chips ("#slab ×", "-#slab ×"), before the filter chips.</summary>
+        private IEnumerable<AlbumTag> TagChips => _parse.MissingSet.Length > 0 ? Enumerable.Empty<AlbumTag>()
+            : _parse.Tags.Where(t => t.Kind != AlbumTagKind.Unknown && t.Kind != AlbumTagKind.Missing).GroupBy(t => (t.Kind, t.Word, t.Not)).Select(g => g.First());
+
+        /// <summary>The summary line while the box has a tag: how the box was read (no sort words: the toolbar shows the sort), or the hint.</summary>
+        private string? TagSummary(int shown, int of, string unit)
+        {
+            var T = UiTheme.Current;
+            if (_parse.Hint.Length > 0) return $"<color={T.WarnHex}>{_parse.Hint}</color>";
+            if (_parse.MissingSet.Length > 0)
+            {
+                var list = MissingSetList(_parse.MissingSet);
+                return list != null ? $"<color={T.TextSoftHex}>Enter opens {list.Set.Info.Name} on Missing only.</color>"
+                    : $"<color={T.WarnHex}>No open set has the code {_parse.MissingSet}.</color>";
+            }
+            if (_parse.Reading.Length == 0) return null;
+            var reading = System.Text.RegularExpressions.Regex.Replace(_parse.Reading, @"-?#[\w-]+", m => $"<color={T.InfoHex}>{m.Value}</color>");
+            return $"Showing <color={T.Tag(T.Text)}>{shown:N0}</color> of <color={T.Tag(T.Text)}>{of:N0}</color> {unit} · {reading}";
+        }
+
+        // ---- The view kept across sessions (ALBUM-NEXT-DESIGN 4.1): sort, order, layout, Every copy, the shelf and its sorts --
+
+        /// <summary>The shelf you chose (T, the shelf's toggles): a link that opens a checklist (#missing, the shop's) doesn't change it.</summary>
+        private int _savedShelf;
+
+        /// <summary>The profile whose saved view was read in (a new or reloaded save reads its own once).</summary>
+        private Profile? _viewOf;
+
+        private void LoadView()
+        {
+            if (_state.Profile == null || ReferenceEquals(_viewOf, Profile)) return;
+            _viewOf = Profile;
+            var v = Profile.AlbumView ?? new AlbumView();
+            _savedShelf = AlbumView.IndexOf(AlbumView.Shelves, v.Shelf);
+            _query.Sort = v.Sort;
+            _query.Descending = v.Descending;
+            _query.EveryCopy = v.EveryCopy;
+            _grid = v.Grid;
+            int shelf = AlbumView.IndexOf(AlbumView.Shelves, v.Shelf);
+            _themesShelf = shelf == 1;
+            _spreadsShelf = shelf == 2;
+            _setSort = Mathf.Clamp(AlbumView.IndexOf(AlbumView.SetSorts, v.SetSort), 0, SetSorts.Length - 1);
+            _themeSort = Mathf.Clamp(AlbumView.IndexOf(AlbumView.ThemeSorts, v.ThemeSort), 0, ThemeSorts.Length - 1);
+        }
+
+        private void SaveView()
+        {
+            if (_state.Profile == null) return;
+            Profile.AlbumView = new AlbumView
+            {
+                Sort = _query.Sort, Descending = _query.Descending, Grid = _grid, EveryCopy = _query.EveryCopy,
+                Shelf = AlbumView.Shelves[Mathf.Clamp(_savedShelf, 0, AlbumView.Shelves.Length - 1)], SetSort = AlbumView.SetSorts[Mathf.Clamp(_setSort, 0, AlbumView.SetSorts.Length - 1)],
+                ThemeSort = AlbumView.ThemeSorts[Mathf.Clamp(_themeSort, 0, AlbumView.ThemeSorts.Length - 1)],
+            };
+            _viewOf = Profile;
         }
 
         private static Button Toggle(RectTransform parent, float x, float w, string label, bool on, Action act, float y = 0, float h = 44)
@@ -447,6 +562,8 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var chips = new List<(string label, Action remove)>();
+            int tagChips = 0;
+            foreach (var t in TagChips.ToList()) { var tag = t; chips.Add(($"{(t.Not ? "-" : "")}#{t.Word} ×", () => RemoveTag(tag))); tagChips++; }
             if (_query.Archetype is ushort a) chips.Add(($"Theme: {Archetypes.Name(a)} ×", () => { _query.Archetype = null; Requery(); }));
             foreach (var r in _fRarity.OrderByDescending(Pricing.Unit).ToList()) chips.Add(($"{Rarities.Name(r)} ×", () => { _fRarity.Remove(r); Requery(); }));
             foreach (var t in _fType.ToList()) chips.Add(($"{t} ×", () => { _fType.Remove(t); Requery(); }));
@@ -459,8 +576,16 @@ namespace YgoCampaign.Game
                 float w = Mathf.Min(end - x - (i < chips.Count - 1 ? 54 : 0), Ui.LineWidth(chips[i].label, Typography.Font(Face.Body), UiTheme.Size(TextRole.Small)) + 20);
                 if (w < 60) break;
                 var b = Ui.BoxButton(d, x, 4, w, 36, chips[i].label, chips[i].remove, TextRole.Small);
-                b.name = "Chip";
-                b.targetGraphic.color = T.Chip;
+                b.name = i < tagChips ? "TagChip" : "Chip";
+                b.targetGraphic.color = i < tagChips ? T.Well : T.Chip;
+                if (i < tagChips)
+                {
+                    // A tag's chip: the well's fill, a 1 px Info edge, Info words (UI 10.1).
+                    var edge = b.gameObject.AddComponent<Outline>();
+                    edge.effectColor = T.Info;
+                    edge.effectDistance = new Vector2(1, -1);
+                    b.GetComponentInChildren<Text>().color = T.Info;
+                }
                 Ui.OneLine(b.GetComponentInChildren<Text>(), UiTheme.Floor);
                 x += w + 6;
             }
@@ -743,6 +868,27 @@ namespace YgoCampaign.Game
         public void DebugArchetype(ushort? code) { _query.Archetype = code; Requery(); }
         public void DebugClearFilters() => ClearFilters();
         public void DebugSearch(string text) { _searchField.text = text; _pendingSearch = text; ApplySearch(); }
+        /// <summary>For checks: the tag chips on the toolbar, as shown ("#slab ×"), left to right.</summary>
+        public List<string> DebugTagChips => _toolbarDyn.GetComponentsInChildren<Button>().Where(b => b.name == "TagChip").Select(b => b.GetComponentInChildren<Text>().text).ToList();
+        /// <summary>For checks: a tag chip's ×, as a click on it does.</summary>
+        public void DebugRemoveTagChip(int i) { var b = _toolbarDyn.GetComponentsInChildren<Button>().Where(x => x.name == "TagChip").ElementAtOrDefault(i); b?.onClick.Invoke(); }
+        public string DebugSearchText => _searchField.text;
+        public string DebugSearchPlaceholder => ((Text)_searchField.placeholder).text;
+        /// <summary>For checks: Enter in the search box, as typing's Enter does (#missing CODE jumps).</summary>
+        public void DebugSearchEnter() { ApplySearch(); if (_parse.MissingSet.Length > 0) OpenMissing(_parse.MissingSet); else MoveCursor(0, animate: false); }
+        public AlbumSearchParse DebugParse => _parse;
+        /// <summary>For checks: as a relaunch leaves it: v1's view in memory, nothing read from a save yet.</summary>
+        public void DebugForgetView()
+        {
+            _query = new AlbumQuery();
+            _grid = false;
+            _themesShelf = _spreadsShelf = false;
+            _setSort = _themeSort = 0;
+            _savedShelf = 0;
+            _viewOf = null;
+        }
+        /// <summary>For checks: the remembered view as the Album holds it now (sort, order, grid, every copy, shelf, set sort, theme sort).</summary>
+        public (AlbumSort sort, bool desc, bool grid, bool every, int shelf, int setSort, int themeSort) DebugView => (_query.Sort, _query.Descending, _grid, _query.EveryCopy, ShelfKind, _setSort, _themeSort);
         public bool DebugMenuOpen => MenuOpen;
         public string DebugFiltersText => _filters == null ? "" : string.Join("\n", _filters.GetComponentsInChildren<Text>().Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")));
         public void DebugTypeArchetype(string text) { if (_archetypeBox != null) _archetypeBox.text = text; }

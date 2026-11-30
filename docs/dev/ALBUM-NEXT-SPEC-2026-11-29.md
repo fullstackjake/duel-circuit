@@ -557,3 +557,118 @@ scene plays ever, on an Album open before the Album shows. No DP, tokens or card
   is 8 of 12. First Rivals is the first counted spread, so its scene plays first.
 
 **Not tested.** A real gamepad, a real mouse, Windows, audio by ear, and the real save in the app.
+
+## JAK-43 build interfaces (fixed for the parallel build)
+
+Scope (Linear JAK-43): the page-turn sounds wired (audio doc: `TurnSound(dir)`, `pageturn` / `pageturn_fast`, gap
+rules); the foil sweep on arriving at a spread (art doc 5, sweep kind 3); view memory (design 4.1); `#` search tags
+(design 4.2); "Open in Album" from the deck editor and back (UI doc 11); one shared Find in packs panel for the editor
+and the Album (keeping the Album's spoiler line and both panels' Card Trader row); and the small leftovers listed on
+JAK-43 (720p stand labels, shelf key hints per stop, the 0-slab panel text, test-slab dates, Grading Desk buttons greyed
+for keepsakes with the odds hidden, Gus's reveal sweep if SlabView allows, DebugRevealLog removed, tile painting toward
+the 60 ms budget, the trade's "Set complete" line inside the panel, the disabled Trader tooltip, the "Enter trade" hint
+on the Trader row, the AlbumCheck summary order). Not in scope: JAK-45, JAK-50.
+
+**Engine (general-purpose): new `Campaign/AlbumSearch.cs`; edits to Album.cs (AlbumQuery copy-level predicates as
+needed), Profile.cs (the `albumview` line), harness AlbumTest.cs.**
+
+```csharp
+namespace Ygo.Engine.Campaign
+{
+    public sealed class AlbumView                 // design 4.1; defaults are v1's; unknown keys/values fall back
+    {
+        public AlbumSort Sort = AlbumSort.SetNumber; public bool Descending, Grid, EveryCopy;
+        public string Shelf = "sets", SetSort = "release", ThemeSort = "release";
+        public bool IsDefault { get; }
+    }
+    // Profile: public AlbumView AlbumView = new();   line: albumview sort=Value desc=1 layout=grid every=0 shelf=themes ...
+    //          (written only when not default; unknown keys kept? no: ignored and dropped)
+
+    public enum AlbumTagKind { Copy, Card, Rarity, CardType, Missing, Unknown }
+    public sealed class AlbumTag { public string Word = ""; public AlbumTagKind Kind; public bool Not; public string Arg = ""; }
+    public sealed class AlbumSearchParse
+    {
+        public List<AlbumTag> Tags = new(); public string Name = "";        // name words joined, as v1
+        public string MissingSet = "";                                      // "#missing MRD" → "MRD"
+        public string Reading = "";                                         // "Reading: #slab · #secret · name 'dragon'"
+        public string Hint = "";                                            // unknown tag → closest tag; "#missing" alone
+    }
+    public static class AlbumSearch
+    {
+        public static AlbumSearchParse Parse(string box);
+        // Applied by AlbumIndex.Pockets when AlbumQuery.Search contains tags: every tag uses exactly its chip's predicate;
+        // rarity tags OR each other, card-type tags OR each other, everything else ANDs; "-" negates; copy tags must all
+        // hold on the same copy (per-card mode shows the first passing copy as the face).
+        public static bool CopyPasses(AlbumSearchParse p, CardCopy copy, /* the index's per-copy facts */ object facts);
+    }
+}
+```
+(The builder may reshape `CopyPasses`' facts argument to whatever AlbumIndex already has per copy; keep `Parse` and the
+`AlbumSearchParse` fields as written — Unity reads `Reading`, `Hint` and `MissingSet`.)
+
+**Unity (Unity Architect): AlbumScreen*.cs, DeckEditor*.cs (Open in Album, the shared panel), a new shared
+`FindPacksPanel.cs` (both screens use it; DeckEditor.FindPacks.cs / AlbumScreen.FindPacks.cs / DeckEditor.FindTrader.cs
+shrink to adapters), GradingDeskScreen.cs, SlabView.cs (only for the reveal sweep if cheap), AlbumMaterials.cs (tile
+painting time), CardFoil.cs (sweep kind 3), DuelController.cs (editor ↔ Album wiring), the check files.** Audio doc
+"the call" section; art doc 5; UI doc 10-11.
+
+## As built: JAK-43 (2026-11-30)
+
+**Shipped.** The Album's polish round: page-turn sounds, the foil sweep on arriving at a spread, view memory, `#` search tags,
+Open in Album from the deck editor, one shared Find in packs panel, and the leftovers. The engine is the new
+`Campaign/AlbumSearch.cs` (`AlbumView`, the tag parser and predicates), with edits to `Album.cs` (tags applied in
+`Pockets`) and `Profile.cs` (the `albumview` line). The screen is `FindPacksPanel.cs`, `DeckEditor.Album.cs`, `AlbumScreen.Book.cs`
+(`TurnSound`, the sweep), `AlbumScreen.Front.cs`, `AlbumScreen.Cards.cs` (tag chips, view memory), `AlbumScreen.cs`,
+`CardFoil.cs` (sweep kind 3), `GradingDeskScreen.cs` and `AlbumMaterials.cs`. No DP, token or card moves. The checks are
+`--album-test` (section 15) and the new `-albumcheck` and `-editorcheck` rows. Docs: CAMPAIGN.md, PLAYING.md, DEVELOPING.md, TODO.md.
+
+**Page-turn sounds.** A spread turn in pages mode plays one of three `pageturn` variants, never the same twice running. A turn
+less than 0.45 s after the last plays a quieter `pageturn_fast` instead, and one less than 0.12 s after it plays nothing. A turn
+back is a little lower (pitch 0.94). Grid pages, the layout toggle, the Sets shelf and the cover drawer keep the old `flip`.
+
+**The sweep.** A light band (shader kind 3, 0.48 s) crosses each Rare-or-better card when you arrive at a spread: the book,
+the spread pages, and the Front tab's hero, showcase, stands and case. 45 ms a column, 15 ms a row. A spread passed while a
+turn key is held gets none; the one you stop on sweeps when the key lets go. None in grid mode, with foils off or under reduced
+motion. Gus's keepsake reveal sweeps too. Input never waits on it.
+
+**View memory.** One `albumview` line holds sort, direction, pages or grid, Every copy, the Sets shelf and the set and theme
+sorts. It is written only when not default, with every key in a fixed order. Filters, search and the page reset each open; the
+first open of a session still lands on Front. A `#missing` jump or a shop link leaves the remembered shelf alone.
+
+**Search tags** (Cards tab):
+- Copy: `#slab #raw #gem #mint #foil #spare #picked #desk #original #new #gift #front`. Card: `#wish`. Rarity: any word of a
+  rarity's name (`#secret #ultra #gold #ghost`...). Card type: `#monster #spell #trap #normal #effect #ritual #fusion #synchro #xyz
+  #link #pendulum`. Set: `#missing CODE`.
+- Rarity tags OR, card-type tags OR, everything else ANDs. `-` negates. Copy tags must fit one copy.
+- A recognised tag is a chip (× removes the words as typed). A "Reading:" line shows how the box was read. An unknown tag
+  gives "No tag #x: did you mean #y?" and is ignored.
+- `#missing MRD` plus Enter opens that set's checklist on Missing only. A `#` and a digit ("Luster Dragon #2") and a word ending
+  in `-` ("-Assault-") are name text. Typing the whole "I.A.S. -Invasive Alien Species-" still reads "-Invasive" as "not".
+
+**Open in Album.** A button on the deck editor's card view, and key **A**, open the Album on that card. Back reads "Back to
+deck". Esc returns to the editor exactly as left. A buy or a trade there refreshes the editor. Off when you own no copy.
+
+**One Find in packs panel.** `FindPacksPanel` serves the editor and the Album with the same rows, keys and Card Trader row. The
+Album still hides later packs behind "Also in a pack that arrives later." A trade that completes a set says so in the panel.
+
+**Grading Desk and leftovers.** A keepsake's speed choices, Crack and resubmit and Crack are greyed and its odds hidden; the slab
+sits higher so its grade label shows for every copy. Fixed: 720p stand labels, shelf hints per stop, the 0-slab panel text,
+the disabled Trader button's tooltip, the "Enter or T trade" hint, test-slab dates, `DebugRevealLog` removed.
+
+**Deviations from the interfaces:**
+- `CopyPasses` takes an `AlbumCopyFacts` (spare, picked, new, original, shown), not an object. `AlbumTag` has a `Typed` field
+  and `AlbumSearchParse` has `NotWords` and `HasTags`.
+- `AlbumView` lives in `AlbumSearch.cs`. The save line writes every key, in a fixed order.
+- `#missing` makes no chip, and `-#missing` means `#missing`. A hint beats the Reading line in the summary.
+- `#gift` is a keepsake or a copy that cost nothing. `#normal` is the card type, not Normal Parallel Rare.
+- The tile painting budget was not met: see Known.
+
+**Checks.**
+- `--album-test` section 15: every tag against its chip, how tags combine, names holding tag words, the parse, real card names,
+  typed words, the `albumview` line and a tag search on 20,000 copies (budget 60 ms).
+- `-albumcheck` JAK-43 rows (`AlbumPolishCheck`): the sounds, the sweep, view memory, the tags, a trade finishing a set, the
+  Trader row, and the leftovers. `-editorcheck` JAK-43 rows (`EditorAlbumRows`): Open in Album, Back to deck, and the shared panel.
+
+**Known.** Cover texture painting takes 133 to 141 ms on its worker thread (budget 60 ms). Mono timings are not measured.
+
+**Not tested.** A real gamepad, a real mouse, Windows, audio by ear, and the real save in the app.

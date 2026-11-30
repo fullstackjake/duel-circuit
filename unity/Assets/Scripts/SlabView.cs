@@ -110,7 +110,7 @@ namespace YgoCampaign.Game
         /// <paramref name="scale"/>: the case's own scale (set before its card and label are drawn, so both fit their size
         /// on screen from the start).
         public static RectTransform Create(Transform parent, Vector2 center, Size size, CardCopy copy, CardInfo? info, string setCode, bool sealedLabel = false,
-            float scale = 1)
+            float scale = 1, uint cover = 0)
         {
             var s = ShapeOf(size);
             var root = Ui.Placed("Slab", parent, center, s.Case);
@@ -129,7 +129,7 @@ namespace YgoCampaign.Game
             // The picture (Full is big enough for the whole one), else the plain card at the slab's size.
             // (At its size on screen: CardFace.Draw reads the case's scale; LabelFit draws it again when that settles elsewhere.)
             CardFace.Draw(art, copy.Code, info, s.Card, full: size == Size.Full);
-            CardFoil.Apply(art, info, copy.Rarity, 1f, copy.Look);
+            CardFoil.Apply(art, info, copy.Rarity, 1f, copy.Look, cover); // cover: a key for a prize run (the Album's sweep)
 
             // The label, flat print in its well.
             var label = Ui.Placed("Label", root, s.LabelWellAt, s.LabelWell - 2 * s.LabelInset * Vector2.one);
@@ -409,7 +409,7 @@ namespace YgoCampaign.Game
                 if (CardSize.x > 0 && transform.Find("Art") is Transform artT && artT.TryGetComponent<RawImage>(out var art) && CardFace.IsPlain(art.texture))
                 {
                     CardFace.Draw(art, Copy.Code, Info, CardSize, full: FullPicture);
-                    CardFoil.Apply(art, Info, Copy.Rarity, 1f, Copy.Look);
+                    CardFoil.Apply(art, Info, Copy.Rarity, 1f, Copy.Look, art.GetComponent<CardFoil>()?.Cover ?? 0); // a prize run's key kept
                 }
                 // The label is laid out again only when its rows or their sizes change; else its texts (CardText) have
                 // fitted themselves already.
@@ -659,7 +659,7 @@ namespace YgoCampaign.Game
         /// Shows <paramref name="copy"/> in a pooled slab (null hides it): its face and finish, its label for the canvas
         /// scale now (a text under the 7 px card floor on screen drops: the house first; the name is cut with "…").
         /// </summary>
-        public static void Bind(SlabPocket p, CardCopy? copy, CardInfo? info, string setCode)
+        public static void Bind(SlabPocket p, CardCopy? copy, CardInfo? info, string setCode, uint cover = 0)
         {
             // Another copy: its live glass (if any) is set up again for it by the caller's next SetLive.
             if (p.Live && !ReferenceEquals(p.Copy, copy)) SetLive(p, false);
@@ -668,12 +668,14 @@ namespace YgoCampaign.Game
             p.Root.gameObject.SetActive(true);
             var s = ShapeOf(p.Size);
             CardFace.Draw(p.Art, copy.Code, info, s.Card);
-            CardFoil.Apply(p.Art, info, copy.Rarity, 0.6f, copy.Look);
+            CardFoil.Apply(p.Art, info, copy.Rarity, 0.6f, copy.Look, cover); // cover: a key for a prize run (the Album's reveal sweep)
             int g = copy.IsSlab ? copy.Slab : copy.Floor;
             float ppu = LabelFit.PxPerUnit(p.Label);
             bool Reads(Text t) => t.fontSize * ppu >= CardText.NameFloor - 0.01f;
             p.Number.text = g > 0 ? g.ToString() : "";
             var word = g > 0 ? Grades.Word(g).ToUpperInvariant() : "";
+            // Under about 9 px on screen (a stand's label at 720p) the font's space rounds away ("GEMMINT"): two spaces then.
+            if (p.Grade.fontSize * ppu < 9f) word = word.Replace(" ", "  ");
             p.Grade.text = p.Size == Size.Case ? $"{word} {(g > 0 ? Grades.Glyph(g) : "")}".Trim() : word;
             p.Grade.enabled = Reads(p.Grade);
             if (p.Size == Size.Case)
@@ -686,6 +688,15 @@ namespace YgoCampaign.Game
                 p.Name.text = CutTo(p.Name, name, p.Name.rectTransform.sizeDelta.x);
                 p.Name.enabled = Reads(p.Name);
             }
+        }
+
+        /// <summary>For checks: a pocketed slab's grade words and the space between them on screen in px (0 for one word).</summary>
+        public static (string text, float gapPx) DebugGradeGap(SlabPocket p)
+        {
+            if (p.Grade == null || !p.Grade.enabled || !p.Grade.text.Contains(" ")) return (p.Grade?.text ?? "", 0);
+            float ppu = LabelFit.PxPerUnit(p.Label);
+            var t = p.Grade.text;
+            return (t, (WidthAt(p.Grade, t, p.Grade.fontSize) - WidthAt(p.Grade, t.Replace(" ", ""), p.Grade.fontSize)) * ppu);
         }
 
         /// <summary><paramref name="text"/> on one line at the text's size, cut with "…" to <paramref name="room"/>.</summary>

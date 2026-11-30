@@ -25,7 +25,7 @@ namespace YgoCampaign.Game
         private static readonly Color GusInk = Ui.Hex("#D9433F"), HollisInk = Ui.Hex("#2F4F3A"), KitInk = Ui.Hex("#1F2E62");
 
         /// <summary>For checks: hold the closed cover (a step asks for it) and the stamp landings (older rows' saves meet stamps).</summary>
-        public static bool DebugSkipCoverMoment, DebugHoldStamps, DebugRevealLog;
+        public static bool DebugSkipCoverMoment, DebugHoldStamps;
 
         private readonly Dictionary<string, CoverLook> _looks = new Dictionary<string, CoverLook>();
         private RectTransform _coverBack = null!, _coverTop = null!, _pips = null!;
@@ -1143,7 +1143,7 @@ namespace YgoCampaign.Game
             bool revealed = keep != null && (Profile.Seen.Contains(GusRevealKey) || _revealAt >= 0);
             // The slab under the slip (bound once given; hidden behind the slip until the reveal).
             var info = keep != null ? Info(keep.Code) : null;
-            SlabView.Bind(g.Slab, keep, info, keep?.Set ?? "");
+            SlabView.Bind(g.Slab, keep, info, keep?.Set ?? "", GusSweepKey);
             if (keep != null) KeepsakeRow(g, keep);
             g.Slip.gameObject.SetActive(!revealed || _revealAt >= 0);
             if (!revealed) { g.SlipGroup.alpha = 1; g.Slip.anchoredPosition = new Vector2(13, -6); g.SealGroup.alpha = 1; ResetSeal(g); }
@@ -1226,12 +1226,15 @@ namespace YgoCampaign.Game
         private float _revealAt = -1, _revealT0 = -1;
         private GusPart? _revealPart;
         public int DebugReveals { get; private set; }
+        /// <summary>For checks: the reveal's sweeps started (one per reveal, with motion and foils on).</summary>
+        public int DebugGusSweeps { get; private set; }
+        /// <summary>The cover key of Gus's keepsake slab (in the Album's reserved range).</summary>
+        private const uint GusSweepKey = CardFoil.AlbumKeys | 0xFF00;
         public bool DebugRevealing => _revealAt >= 0;
 
         /// <summary>Gus's page on show, his keepsake given and never revealed: the reveal plays (once, a Seen key).</summary>
         private void MaybeReveal()
         {
-            if (DebugRevealLog) Debug.Log($"album reveal: ask (reveal {_revealAt}, closed {_closed != null}, landing {_landing.Count}, tab {_tab}, keep {GusKeepsake != null}, seen {Profile.Seen.Contains(GusRevealKey)}, scene {GusSceneSeen}, pages {PageAt(_fL?.Page ?? -1).kind}/{PageAt(_fR?.Page ?? -1).kind}, active {_fR?.Gus?.Root.gameObject.activeInHierarchy})");
             if (_state.Profile == null || _revealAt >= 0 || _closed != null || _landing.Count > 0 || _tab != Tab.Front) return;
             if (GusKeepsake == null || Profile.Seen.Contains(GusRevealKey) || !GusSceneSeen) return;
             GusPart? part = null;
@@ -1287,6 +1290,15 @@ namespace YgoCampaign.Game
                 _state.SaveProgress();
                 DebugReveals++;
                 BindGusPart(g);
+                // The keepsake's arrival: the Album's sweep over the slab's card (not with foils off or reduced motion).
+                var keep = GusKeepsake;
+                if (keep != null && CardFoil.Mode != CardFoil.Display.Off && !FxSettings.ReducedMotion)
+                {
+                    var color = CardFoil.PrizeColor(keep.Rarity);
+                    color.a = Mathf.Max(0.18f, CardFoil.SweepStrength(keep.Rarity));
+                    CardFoil.Prizes[GusSweepKey] = new CardFoil.PrizeRun { Start = Time.unscaledTime, Duration = 0.48f, Kind = CardFoil.PrizeKind.Sweep, Color = color };
+                    DebugGusSweeps++;
+                }
                 // The page's stops again (its rows are pooled, never rebuilt; the cursor stays on a live stop).
                 if (_tab == Tab.Front && !_closing) { CollectStops(); if (!_fStops.Any(s => s.code == _fCursor)) _fCursor = StopGus; PlaceFrontCursor(); }
             }

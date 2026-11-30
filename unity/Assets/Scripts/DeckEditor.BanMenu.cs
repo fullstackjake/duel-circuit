@@ -333,6 +333,8 @@ namespace YgoCampaign.Game
             public bool Left, Right, Back, C;
             /// <summary>Find in packs: T trades a Card Token for the card (DeckEditor.FindTrader).</summary>
             public bool T;
+            /// <summary>Open in Album (DeckEditor.Album).</summary>
+            public bool A;
         }
 
         private static NavKeys ReadNav()
@@ -348,7 +350,7 @@ namespace YgoCampaign.Game
                 F2 = Down(UnityEngine.InputSystem.Key.F2),
                 Left = Down(UnityEngine.InputSystem.Key.LeftArrow), Right = Down(UnityEngine.InputSystem.Key.RightArrow),
                 Back = Down(UnityEngine.InputSystem.Key.Backspace) || Down(UnityEngine.InputSystem.Key.Delete), C = Down(UnityEngine.InputSystem.Key.C),
-                T = Down(UnityEngine.InputSystem.Key.T), R = Down(UnityEngine.InputSystem.Key.R),
+                T = Down(UnityEngine.InputSystem.Key.T), R = Down(UnityEngine.InputSystem.Key.R), A = Down(UnityEngine.InputSystem.Key.A),
             };
 #else
             return new NavKeys
@@ -361,7 +363,7 @@ namespace YgoCampaign.Game
                 F2 = Input.GetKeyDown(KeyCode.F2),
                 Left = Input.GetKeyDown(KeyCode.LeftArrow), Right = Input.GetKeyDown(KeyCode.RightArrow),
                 Back = Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.Delete), C = Input.GetKeyDown(KeyCode.C),
-                T = Input.GetKeyDown(KeyCode.T), R = Input.GetKeyDown(KeyCode.R),
+                T = Input.GetKeyDown(KeyCode.T), R = Input.GetKeyDown(KeyCode.R), A = Input.GetKeyDown(KeyCode.A),
             };
 #endif
         }

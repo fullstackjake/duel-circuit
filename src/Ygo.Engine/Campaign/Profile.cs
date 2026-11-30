@@ -1181,6 +1181,13 @@ namespace Ygo.Engine.Campaign
         public HashSet<string> CoversBought { get; } = new HashSet<string>(StringComparer.Ordinal);
         public string CoverWorn = "";
 
+        /// <summary>
+        /// How you like to look at the Album (JAK-43, <see cref="Campaign.AlbumView"/>): the Cards tab's sort, direction, layout and
+        /// Every copy, the Sets tab's shelf and sorts. Saved as one optional "albumview key=value ..." line, written only when
+        /// not v1's defaults, so an old save re-saves byte-identical. Unknown keys and bad values fall back to defaults.
+        /// </summary>
+        public AlbumView AlbumView = new();
+
         /// <summary>Hooks the collection to this profile's front page and shelf, so <see cref="Collection.Spares"/> keeps shown copies.</summary>
         public Profile()
         {
@@ -1364,6 +1371,7 @@ namespace Ygo.Engine.Campaign
             foreach (var st in Stamps.Values.OrderBy(x => x.Id, StringComparer.Ordinal)) sb.AppendLine($"albumstamp {st.Id} {st.Date} {(st.Landed ? 1 : 0)}");
             foreach (var cv in CoversBought.OrderBy(x => x, StringComparer.Ordinal)) sb.AppendLine($"albumcover {cv}");
             if (CoverWorn.Length > 0) sb.AppendLine($"albumwear {CoverWorn}");
+            if (AlbumView?.Line() is string albumView) sb.AppendLine(albumView);
             foreach (var b in BandStartLevel.OrderBy(p => p.Key)) sb.AppendLine($"bandlevel {b.Key} {b.Value}");
             if (ShopVisits > 0) sb.AppendLine($"shopvisits {ShopVisits}");
             if (ShopYearSeen > 0) sb.AppendLine($"shopseen {ShopYearSeen}");
@@ -1508,6 +1516,8 @@ namespace Ygo.Engine.Campaign
                         break;
                     case "albumcover" when parts.Length == 1 && rest.Length > 0: profile.CoversBought.Add(rest); break;
                     case "albumwear" when parts.Length == 1 && rest.Length > 0: profile.CoverWorn = rest; break;
+                    // The Album's view (JAK-43): "albumview sort=Value desc=1 layout=grid ..." (unknown keys and bad values: defaults).
+                    case AlbumView.Key: profile.AlbumView = AlbumView.Read(rest); break;
                     case "copies" when parts.Length == 2 && uint.TryParse(parts[0], out var salt) && int.TryParse(parts[1], out var next):
                         profile.Collection.Salt = salt;
                         profile.Collection.NextId = Math.Max(profile.Collection.NextId, next);

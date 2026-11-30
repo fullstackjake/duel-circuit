@@ -111,6 +111,7 @@ namespace YgoCampaign.Game
             ClearStatus();
             _themesShelf = kind == 1;
             _spreadsShelf = kind == 2;
+            _savedShelf = kind; // the shelf you chose is the one kept
             _shelfPage = 0;
             _shelfCursor = 0;
             _shelfText = "";
@@ -392,6 +393,7 @@ namespace YgoCampaign.Game
                 v.Root.anchoredPosition = new Vector2(at.x, -at.y);
                 BindPocketTo(v, i + 1, view.Pockets[i + 1]);
             }
+            Arrive(_spLeftViews.Select(x => (x, false)).Concat(_spRightViews.Select(x => (x, true))));
             _shown = 0;
             _shownGrid = false;
             _shownView = view;

@@ -698,6 +698,25 @@ public static class AlbumTest
                               + $"ThemeChecklists on first use {themeMs:F0} ms ({themes.Count} themes); Related on first use {relatedMs:F0} ms");
             Check($"Build on {big.Collection.Total} copies: median {median:F0} ms, within {BudgetMs} ms", median <= BudgetMs && big.Collection.Total == 20000);
             Check($"a query on the built index stays quick (every copy by value {pocketsMs:F0} ms, under 100 ms)", pocketsMs < 100 && everyCopy.Count == 20000);
+            // JAK-43: a tag search is a keystroke's work (the box re-reads on every key): the median of 5 runs, by copy and by card.
+            const string tagBox = "#secret #ultra #slab -#new #monster #spell -dragon -magician";
+            const string tagBox2 = "#rare #common -#gift -#desk -#front -#picked -#wish -#new e";
+            double TagMs(string box, bool every)
+            {
+                built.Pockets(new AlbumQuery { Search = box, EveryCopy = every });
+                var runs = new List<double>();
+                for (int i = 0; i < 5; i++)
+                {
+                    var t = Stopwatch.StartNew();
+                    built.Pockets(new AlbumQuery { Search = box, EveryCopy = every, Sort = AlbumSort.Value });
+                    runs.Add(t.Elapsed.TotalMilliseconds);
+                }
+                runs.Sort();
+                return runs[2];
+            }
+            double t1 = TagMs(tagBox, true), t2 = TagMs(tagBox, false), t3 = TagMs(tagBox2, true), t4 = TagMs(tagBox2, false);
+            Console.WriteLine($"    tag search on {big.Collection.Total} copies (median of 5): \"{tagBox}\" every copy {t1:F1} ms, by card {t2:F1} ms; \"{tagBox2}\" every copy {t3:F1} ms, by card {t4:F1} ms");
+            Check($"a tag search stays quick on 20,000 copies (slowest {Math.Max(Math.Max(t1, t2), Math.Max(t3, t4)):F1} ms, under 60 ms)", Math.Max(Math.Max(t1, t2), Math.Max(t3, t4)) < 60);
         }
 
         // ---- 12. The front page, the Champion's shelf and the slab case (JAK-40) -----------------------------------------
@@ -1066,6 +1085,10 @@ public static class AlbumTest
         // ---- 14. Themed spreads (JAK-44) ----------------------------------------------------------------------------------
         ThemedSpreads(Check, cards, root, printings, catalog, unlocks, circuits, roster, Fresh, (p, year) => Index(p, year));
 
+        // ---- 15. Search tags and view memory (JAK-43) ---------------------------------------------------------------------
+        SearchTags(Check, cards, Fresh, Put, Index, Code, Name, darkMagician, dmg, sangan, lob);
+        ViewMemory(Check, Fresh, Put, darkMagician);
+
         // ---- 11. A real save (read only) ---------------------------------------------------------------------------------
         if (savePath != null)
         {
@@ -1088,6 +1111,20 @@ public static class AlbumTest
                     index.Pockets(new AlbumQuery()).Count == real.Collection.Distinct && index.Pockets(new AlbumQuery { EveryCopy = true }).Count == real.Collection.Total);
                 Check($"the complete sets are the ones in SetsDone that are still full ({index.Sets.Count(s => s.Complete)})",
                     index.Sets.Where(s => s.Complete).All(s => real.SetsDone.ContainsKey(s.Set.Info.Code)));
+
+                // JAK-43 on the real save: #slab against the Slabs chip, by card and by copy (read only, in memory).
+                {
+                    var tagCards = index.Pockets(new AlbumQuery { Search = "#slab" });
+                    var chipCards = index.Pockets(new AlbumQuery { SlabsOnly = true });
+                    var tagCopies = index.Pockets(new AlbumQuery { Search = "#slab", EveryCopy = true });
+                    var chipCopies = index.Pockets(new AlbumQuery { SlabsOnly = true, EveryCopy = true });
+                    Console.WriteLine($"    #slab: {tagCards.Count} pockets ({tagCopies.Count} copies); the Slabs chip: {chipCards.Count} pockets ({chipCopies.Count} copies); slab copies in the save: {real.Collection.All.Count(c => c.IsSlab)}");
+                    Check($"the real save's #slab equals the Slabs chip ({tagCards.Count} == {chipCards.Count} pockets, {tagCopies.Count} == {chipCopies.Count} copies, faces alike)",
+                        tagCards.Select(e => (e.Code, e.Face.Id)).SequenceEqual(chipCards.Select(e => (e.Code, e.Face.Id)))
+                        && tagCopies.Select(e => e.Face.Id).SequenceEqual(chipCopies.Select(e => e.Face.Id)) && tagCopies.Count == real.Collection.All.Count(c => c.IsSlab));
+                    var view = real.AlbumView;
+                    Console.WriteLine($"    its album view: {(view.IsDefault ? "v1's defaults (no albumview line)" : view.Line())}");
+                }
 
                 // JAK-41 on the real save (in memory only): its stamp steps against its real counts, and what a first check back-dates.
                 PrintStampSteps(real, index, catalog, "the real save");
@@ -2407,6 +2444,417 @@ public static class AlbumTest
                 && !Story.IsAlbumTrigger("firstspread:first-pages", covers, cat) && !Story.IsAlbumTrigger("firstspread:nope", covers, cat)
                 && !Story.IsAlbumTrigger("firstspread:lecture", covers));
         }
+        Directory.Delete(tmp, true);
+    }
+
+    /// <summary>A hand-made copy (the test's local <c>Put</c>): rarity, true grade, slab, printing, source, DP paid.</summary>
+    private delegate CardCopy PutCopy(Profile p, uint code, Rarity rarity, int grade = 8, int slab = 0, string set = "", string printed = "",
+        CopySource source = CopySource.Shop, int paid = 40);
+
+    /// <summary>The test's local <c>Index</c>: an AlbumIndex at shop year 9999 with these pinned ids.</summary>
+    private delegate AlbumIndex BuildIndex(Profile p, int year = 9999, ShopShelves? shelves = null, ISet<int>? pins = null, Func<uint, int>? needed = null);
+
+    /// <summary>
+    /// Section 15a (JAK-43; ALBUM-NEXT-DESIGN 4.2, ALBUM-NEXT-SPEC "JAK-43 build interfaces"): on a hand-built collection every
+    /// "#" tag's pockets equal its chip's or filter's exactly (by card and by copy, faces included), or, for a tag with no chip,
+    /// the copies its rule names worked out here apart from <see cref="AlbumSearch"/>; AND, rarity OR, card-type OR, "-" on tags
+    /// and words, copy tags on one copy, the face being the passing copy; names with tag words still found by name; the parse
+    /// of every tag, unknown tags, #missing with and without a code, and the Reading and Hint lines.
+    /// </summary>
+    private static void SearchTags(Action<string, bool> Check, ICardDataProvider cards, Func<uint, Profile> Fresh, PutCopy Put, BuildIndex Index,
+        Func<string, uint> Code, Func<uint, string> Name, uint darkMagician, uint dmg, uint sangan, string lob)
+    {
+        Console.WriteLine("\nSearch tags (JAK-43):");
+        uint Named(string name) => cards.All.FirstOrDefault(c => c.Name == name && c.Alias == 0)?.Code ?? 0;
+        var p = Fresh(0x7A65);
+        // Dark Magician: an Ultra slab 9 (LOB), a raw Secret at 9 (mint), a gift Common, a Secret slab 10 (gem).
+        var a1 = Put(p, darkMagician, Rarity.UltraRare, grade: 9, slab: 9, set: lob);
+        var a2 = Put(p, darkMagician, Rarity.SecretRare, grade: 9);
+        var a3 = Put(p, darkMagician, Rarity.Common, grade: 7, paid: 0);
+        var a4 = Put(p, darkMagician, Rarity.SecretRare, grade: 10, slab: 10);
+        var a5 = Put(p, darkMagician, Rarity.Common, grade: 6);
+        // Dark Magician Girl: a raw Secret at the desk and a Common slab: a Secret copy and a slab, but no slabbed Secret.
+        var b1 = Put(p, dmg, Rarity.SecretRare, grade: 8);
+        b1.ReadyAt = 99;
+        var b2 = Put(p, dmg, Rarity.Common, grade: 8, slab: 8);
+        // Sangan: the 2002 printing (an original text), the 2023 reprint, a Platinum Secret.
+        var c1 = Put(p, sangan, Rarity.Common, grade: 8, set: "MRD-069", printed: "2002-06");
+        var c2 = Put(p, sangan, Rarity.Common, grade: 8, set: "MRD-EN069", printed: "2023-04");
+        var c3 = Put(p, sangan, Rarity.PlatinumSecretRare, grade: 9);
+        // Three more worn reprints: past the three a deck plays, so Sell spares lists some.
+        for (int i = 0; i < 3; i++) Put(p, sangan, Rarity.Common, grade: 5, set: "MRD-EN069", printed: "2023-04");
+        uint giftElf = Named("Gift of The Mystical Elf"), garnet = Named("Gem-Knight Garnet"), rareMetal = Named("Rare Metal Dragon"), relinquished = Named("Relinquished");
+        Check($"the filler cards exist (Gift of The Mystical Elf {giftElf}, Gem-Knight Garnet {garnet}, Rare Metal Dragon {rareMetal}, Relinquished {relinquished})",
+            giftElf != 0 && garnet != 0 && rareMetal != 0 && relinquished != 0);
+        var e1 = Put(p, giftElf, Rarity.Common, grade: 8);
+        var e2 = Put(p, garnet, Rarity.Common, grade: 8);
+        var e3 = Put(p, rareMetal, Rarity.ShortPrint, grade: 8);
+        var e4 = Put(p, relinquished, Rarity.GhostGoldRare, grade: 8);
+        // One each of the Extra Deck and Pendulum types, so every card-type tag has a card.
+        var extras = new[] { "Junk Warrior", "Number 39: Utopia", "Decode Talker", "Timegazer Magician" }.Select(n => (n, code: Named(n))).ToList();
+        Check($"the type fillers exist ({string.Join(", ", extras.Select(x => $"{x.n} {x.code}"))})", extras.All(x => x.code != 0));
+        CardCopy last = e4;
+        foreach (var x in extras) last = Put(p, x.code, Rarity.SuperRare, grade: 8);
+        p.AlbumLastSeen = last.Id;
+        // New since the last close: Pot of Greed (Rare: a silver name, so foil), Mirror Force (a keepsake that cost DP), Polymerization (Ghost), the Ultimate Dragon.
+        var n1 = Put(p, Code("Pot of Greed"), Rarity.Rare, grade: 8);
+        var n2 = Put(p, Code("Mirror Force"), Rarity.UltraRare, grade: 8, paid: 40);
+        n2.Keepsake = "gus-album";
+        var n3 = Put(p, Code("Polymerization"), Rarity.GhostRare, grade: 8);
+        var n4 = Put(p, Code("Blue-Eyes Ultimate Dragon"), Rarity.UltraParallelRare, grade: 8);
+        p.Wishlist[dmg] = 3;
+        p.Wishlist[sangan] = 1;
+        Check("placing the front page and a stand works", AlbumFront.PlaceFront(p, 2, a3) == null && AlbumFront.PlaceStand(p, 0, b2) == null && AlbumFront.PlaceFront(p, 4, e2) == null);
+        var pins = new HashSet<int> { a2.Id, c2.Id, e1.Id };
+        var ix = Index(p, pins: pins);
+        int None(uint _) => 0;
+        var spares = p.Collection.Spares(None, pins).ToHashSet();
+        List<AlbumEntry> Q(AlbumQuery q) => ix.Pockets(q).ToList();
+        AlbumQuery S(string box, bool every = false, AlbumSort sort = AlbumSort.SetNumber) => new AlbumQuery { Search = box, EveryCopy = every, Sort = sort };
+        string Key(IEnumerable<AlbumEntry> es) => string.Join(",", es.Select(e => $"{e.Code}:{e.Face.Id}"));
+        string Show(IEnumerable<AlbumEntry> es) => string.Join(", ", es.Select(e => $"{Name(e.Code)} #{e.Face.Id}"));
+        HashSet<int> Ids(IEnumerable<AlbumEntry> es) => es.Select(e => e.Face.Id).ToHashSet();
+        var all = p.Collection.All.ToList();
+        Console.WriteLine($"    {all.Count} copies of {p.Collection.Distinct} cards; spares {spares.Count}; pinned {pins.Count}; shown {AlbumFront.ShownIds(p).Count}");
+
+        // 15.1 Each tag against its chip or filter: the same pockets, faces and order, by card (two sorts) and by copy.
+        bool Same(string box, Func<AlbumQuery> chip, out string detail)
+        {
+            bool ok = true;
+            detail = "";
+            foreach (var every in new[] { false, true })
+                foreach (var sort in new[] { AlbumSort.SetNumber, AlbumSort.Value })
+                {
+                    var q = chip();
+                    q.EveryCopy = every;
+                    q.Sort = sort;
+                    var tag = Q(S(box, every, sort));
+                    var want = Q(q);
+                    ok &= Key(tag) == Key(want) && want.Count > 0;
+                    if (every && sort == AlbumSort.SetNumber) detail = $"{tag.Count} copies";
+                }
+            var cardsOnly = Q(chip());
+            return ok && cardsOnly.Count < p.Collection.Distinct;
+        }
+        var chips = new (string tag, Func<AlbumQuery> chip)[]
+        {
+            ("#slab", () => new AlbumQuery { SlabsOnly = true }),
+            ("#spare", () => new AlbumQuery { SparesOnly = true }),
+            ("#picked", () => new AlbumQuery { PickedOnly = true }),
+            ("#desk", () => new AlbumQuery { AtDeskOnly = true }),
+            ("#original", () => new AlbumQuery { OriginalOnly = true }),
+            ("#new", () => new AlbumQuery { NewOnly = true }),
+            ("#wish", () => new AlbumQuery { WantedOnly = true }),
+        };
+        foreach (var (tag, chip) in chips)
+            Check($"{tag} == its chip, by card and by copy, set-number and value sorts ({(Same(tag, chip, out var d) ? d : "differs")})", Same(tag, chip, out _));
+        // Rarity words: the Rarity filter with every rarity whose name has the word. The sets are spelled out here for five.
+        var spelled = new Dictionary<string, Rarity[]>
+        {
+            ["secret"] = new[] { Rarity.SecretRare, Rarity.PrismaticSecretRare, Rarity.GoldSecretRare, Rarity.ExtraSecretRare, Rarity.PlatinumSecretRare, Rarity.QuarterCenturySecretRare },
+            ["gold"] = new[] { Rarity.GoldRare, Rarity.PremiumGoldRare, Rarity.GoldSecretRare, Rarity.GhostGoldRare },
+            ["ghost"] = new[] { Rarity.GhostRare, Rarity.GhostGoldRare },
+            ["ultra"] = new[] { Rarity.UltraRare, Rarity.UltraParallelRare },
+            ["parallel"] = new[] { Rarity.NormalParallelRare, Rarity.RareParallelRare, Rarity.SuperParallelRare, Rarity.UltraParallelRare },
+            ["common"] = new[] { Rarity.Common },
+        };
+        Check($"rarity words name the rarities by hand: {string.Join("; ", spelled.Select(s => $"#{s.Key} = {string.Join(", ", AlbumSearch.RaritiesFor(s.Key).Select(Rarities.Name))}"))}",
+            spelled.All(s => AlbumSearch.RaritiesFor(s.Key).ToHashSet().SetEquals(s.Value)) && AlbumSearch.RaritiesFor("normal").Count == 0 && AlbumSearch.RaritiesFor("shiny").Count == 0);
+        Check($"every rarity word is a word of some rarity's name and every rarity has one ({AlbumSearch.RarityTags.Count} words: {string.Join(" ", AlbumSearch.RarityTags.Select(w => "#" + w))})",
+            AlbumSearch.RarityTags.All(w => AlbumSearch.RaritiesFor(w).All(r => Rarities.Name(r).ToLowerInvariant().Replace("'s", "").Split(' ', '/').Contains(w)))
+            && Enum.GetValues<Rarity>().All(r => AlbumSearch.RarityTags.Any(w => AlbumSearch.RaritiesFor(w).Contains(r))));
+        var rarityFails = new List<string>();
+        int rarityRun = 0;
+        foreach (var w in AlbumSearch.RarityTags)
+        {
+            var set = spelled.TryGetValue(w, out var hand) ? hand.ToHashSet() : AlbumSearch.RaritiesFor(w).ToHashSet();
+            if (!all.Any(c => set.Contains(c.Rarity))) continue;
+            rarityRun++;
+            foreach (var every in new[] { false, true })
+                if (Key(Q(S("#" + w, every))) != Key(Q(new AlbumQuery { Rarities = set, EveryCopy = every }))) rarityFails.Add(w);
+        }
+        Check($"each rarity tag the collection holds ({rarityRun}) == the Rarity filter with its rarities, by card and by copy{(rarityFails.Count > 0 ? ": differ " + string.Join(", ", rarityFails.Distinct()) : "")}",
+            rarityFails.Count == 0 && rarityRun >= 8);
+        var typeFails = new List<string>();
+        foreach (var t in AlbumSearch.TypeTags)
+            foreach (var every in new[] { false, true })
+                if (Key(Q(S("#" + t, every))) != Key(Q(new AlbumQuery { CardType = t, EveryCopy = every }))) typeFails.Add(t);
+        var typeCounts = AlbumSearch.TypeTags.Select(t => $"#{t} {Q(S("#" + t)).Count}");
+        Check($"each card-type tag == the Card type filter's word, by card and by copy ({string.Join(", ", typeCounts)}){(typeFails.Count > 0 ? ": differ " + string.Join(", ", typeFails.Distinct()) : "")}",
+            typeFails.Count == 0 && AlbumSearch.TypeTags.All(t => Q(S("#" + t)).Count > 0));
+        // Tags with no chip: the copies their rule names, worked out here.
+        var shownIds = new HashSet<int> { a3.Id, b2.Id, e2.Id };
+        var rules = new (string tag, Func<CardCopy, bool> rule)[]
+        {
+            ("#raw", c => c.Slab == 0),
+            ("#gem", c => c.Slab == 10),
+            ("#mint", c => c.Shown >= 9),
+            ("#foil", c => !Rarities.FinishOf(c.Rarity).IsPlain),
+            ("#gift", c => c.Paid <= 0 || c.Keepsake.Length > 0),
+            ("#front", c => shownIds.Contains(c.Id)),
+        };
+        foreach (var (tag, rule) in rules)
+        {
+            var want = all.Where(rule).Select(c => c.Id).ToHashSet();
+            var got = Q(S(tag, true));
+            var byCard = Q(S(tag));
+            Check($"{tag}: the copies its rule names ({Show(got)}), and by card one pocket per card with one, its face one of them",
+                Ids(got).SetEquals(want) && got.Count == want.Count && want.Count > 0 && want.Count < all.Count
+                && byCard.Select(e => e.Code).ToHashSet().SetEquals(all.Where(rule).Select(c => c.Code)) && byCard.All(e => want.Contains(e.Face.Id)));
+        }
+        Check($"#gem never shows a raw 10 (a raw Grade 10 copy is #raw, not #gem); #mint holds the raw 9s and 10s ({Show(Q(S("#mint", true)))})",
+            !Ids(Q(S("#gem", true))).Contains(a2.Id) && Ids(Q(S("#mint", true))).Contains(a2.Id) && Ids(Q(S("#gem", true))).SetEquals(new[] { a4.Id }));
+        Check("#gift is the Sell desk's gift refusal: a Paid-0 copy and a keepsake that cost DP; the desk refuses each of them",
+            Ids(Q(S("#gift", true))).SetEquals(new[] { a3.Id, n2.Id }) && SellDesk.Blocked(p, a3, None) != null && SellDesk.Blocked(p, n2, None) != null);
+        AlbumFront.TakeOffFront(p, 4);
+        Check("#front is read when asked (a copy taken off leaves it with no rebuild)", Ids(Q(S("#front", true))).SetEquals(new[] { a3.Id, b2.Id }));
+        AlbumFront.PlaceFront(p, 4, e2);
+
+        // 15.2 How they combine.
+        var secretSlab = Q(S("#secret #slab"));
+        Check($"copy tags hold on one copy: #secret #slab is Dark Magician only, its face the Secret slab #{a4.Id} ({Show(secretSlab)}); Dark Magician Girl (a raw Secret, a Common slab) is out",
+            secretSlab.Count == 1 && secretSlab[0].Code == darkMagician && secretSlab[0].Face == a4 && Q(S("#secret")).Any(e => e.Code == dmg) && Q(S("#slab")).Any(e => e.Code == dmg));
+        Check("copy tags and chips hold on one copy too: #secret with the Slabs chip == #secret #slab",
+            Key(Q(new AlbumQuery { Search = "#secret", SlabsOnly = true })) == Key(secretSlab) && Key(Q(new AlbumQuery { Search = "#secret", SlabsOnly = true, EveryCopy = true })) == $"{darkMagician}:{a4.Id}");
+        var rawSecret = Q(S("#secret -#slab", true));
+        var rawSecretCards = Q(S("#secret -#slab"));
+        Check($"a negative copy tag removes copies: #secret -#slab is the raw Secrets ({Show(rawSecret)}); by card Dark Magician's face is its raw Secret #{a2.Id}",
+            Ids(rawSecret).SetEquals(new[] { a2.Id, b1.Id, c3.Id }) && rawSecretCards.First(e => e.Code == darkMagician).Face == a2);
+        Check($"per-card face is the passing copy: #gift shows Dark Magician by its gift Common #{a3.Id} (sorted by value, too), not its best copy",
+            Q(S("#gift")).First(e => e.Code == darkMagician).Face == a3 && Q(S("#gift", sort: AlbumSort.Value)).First(e => e.Code == darkMagician).Face == a3
+            && Q(new AlbumQuery()).First(e => e.Code == darkMagician).Face != a3);
+        var notSlab = Q(S("-#slab"));
+        Check($"-#slab by card keeps a card with any raw copy, its face raw (Dark Magician Girl's #{b1.Id}); by copy it is #raw exactly",
+            notSlab.First(e => e.Code == dmg).Face == b1 && Key(Q(S("-#slab", true))) == Key(Q(S("#raw", true))) && notSlab.All(e => !e.Face.IsSlab));
+        var ultraGhost = Q(S("#ultra #ghost", true));
+        Check($"rarity tags OR each other: #ultra #ghost == the Rarity filter with Ultra, Ultra Parallel, Ghost, Ghost/Gold ({Show(ultraGhost)})",
+            Key(ultraGhost) == Key(Q(new AlbumQuery { Rarities = new HashSet<Rarity> { Rarity.UltraRare, Rarity.UltraParallelRare, Rarity.GhostRare, Rarity.GhostGoldRare }, EveryCopy = true }))
+            && ultraGhost.Count >= 4);
+        Check("rarity OR, then AND with a copy tag: #ultra #ghost #new is the new Ultras and Ghosts only",
+            Ids(Q(S("#ultra #ghost #new", true))).SetEquals(new[] { n2.Id, n3.Id, n4.Id }));
+        var spellTrap = Q(S("#spell #trap"));
+        Check($"card-type tags OR each other: #spell #trap == spell cards + trap cards ({Show(spellTrap)})",
+            spellTrap.Select(e => e.Code).ToHashSet().SetEquals(Q(new AlbumQuery { CardType = "spell" }).Concat(Q(new AlbumQuery { CardType = "trap" })).Select(e => e.Code)) && spellTrap.Count >= 3);
+        Check("a type tag ANDs a rarity tag: #trap #common is Gift of The Mystical Elf; #trap #ultra Mirror Force",
+            Q(S("#trap #common")).Select(e => e.Code).SequenceEqual(new[] { giftElf }) && Q(S("#trap #ultra")).Select(e => e.Code).SequenceEqual(new[] { n2.Code }));
+        Check("a tag ANDs the name: #secret girl is Dark Magician Girl; #slab magician both Magicians; #wish -#secret is Sangan and Dark Magician Girl (its Common slab)",
+            Q(S("#secret girl")).Select(e => e.Code).SequenceEqual(new[] { dmg }) && Q(S("#slab magician")).Select(e => e.Code).ToHashSet().SetEquals(new[] { darkMagician, dmg })
+            && Q(S("#wish -#secret")).Select(e => e.Code).ToHashSet().SetEquals(new[] { dmg, sangan }) && Q(S("#wish -#secret")).First(e => e.Code == dmg).Face == b2);
+        Check("a tag ANDs the filters: #secret with the set filter MRD is Sangan's Platinum Secret; with card type spell, nothing",
+            Key(Q(new AlbumQuery { Search = "#secret", SetPrefix = "MRD", EveryCopy = true })) == $"{sangan}:{c3.Id}" && Q(new AlbumQuery { Search = "#secret", CardType = "spell" }).Count == 0);
+        Check("-#wish and -#spell leave out cards; -#monster leaves only spells and traps",
+            !Q(S("-#wish")).Any(e => e.Code == dmg || e.Code == sangan) && !Q(S("-#spell")).Any(e => e.Code == n1.Code)
+            && Q(S("-#monster")).All(e => (cards.Get(e.Code)!.Type & (CardType.Spell | CardType.Trap)) != 0) && Q(S("-#monster")).Count >= 3);
+        Check("a \"-\" word leaves out what the word finds: -dragon drops Rare Metal Dragon and the Ultimate Dragon; #ultra -dragon is Dark Magician and Mirror Force; -MRD drops Sangan",
+            !Q(S("-dragon")).Any(e => e.Code == rareMetal || e.Code == n4.Code) && Q(S("-dragon")).Count == p.Collection.Distinct - 2
+            && Q(S("#ultra -dragon")).Select(e => e.Code).ToHashSet().SetEquals(new[] { darkMagician, n2.Code }) && !Q(S("-MRD")).Any(e => e.Code == sangan));
+        Check("name words left over join into one phrase as v1: \"#new blue-eyes  ultimate\" finds the Ultimate Dragon; \"#new ultimate blue-eyes\" nothing",
+            Q(S("#new blue-eyes  ultimate")).Select(e => e.Code).SequenceEqual(new[] { n4.Code }) && Q(S("#new ultimate blue-eyes")).Count == 0);
+        Check("a set code still searches with tags: \"#slab LOB-005\" is Dark Magician",
+            Q(S("#slab LOB-005")).Select(e => e.Code).SequenceEqual(new[] { darkMagician }));
+
+        // 15.3 Names that hold tag words, unknown tags, #missing in the Cards tab.
+        Check($"names with tag words are still found by name: gem -> {Show(Q(S("gem")))}; gift -> {Show(Q(S("gift")))}; rare -> {Show(Q(S("rare")))}; secret, ghost, gold find no rarity",
+            Q(S("gem")).Select(e => e.Code).SequenceEqual(new[] { garnet }) && Q(S("gift")).Select(e => e.Code).SequenceEqual(new[] { giftElf })
+            && Q(S("rare")).Select(e => e.Code).SequenceEqual(new[] { rareMetal }) && Q(S("secret")).Count == 0 && Q(S("ghost")).Count == 0);
+        Check("a tag word and the name word differ: #gem is the gem slab, not Gem-Knight Garnet; #gift gift finds nothing (the Elf cost DP); #gem gem nothing",
+            Q(S("#gem")).Select(e => e.Code).SequenceEqual(new[] { darkMagician }) && Q(S("#gift gift")).Count == 0 && Q(S("#gem gem")).Count == 0);
+        Check("an unknown tag is ignored, never name text: #shiny == the empty box; #shiny dragon == dragon",
+            Key(Q(S("#shiny"))) == Key(Q(S(""))) && Key(Q(S("#shiny dragon"))) == Key(Q(S("dragon"))) && Q(S("dragon")).Count == 2);
+        Check("#missing MRD leaves the Cards tab's box out (no ghosts: the owned cards only); #missing alone is ignored, its other tags apply",
+            Key(Q(S("#missing MRD #slab dragon"))) == Key(Q(S(""))) && Key(Q(S("#missing #slab"))) == Key(Q(S("#slab"))));
+        Check("a box with no tag searches exactly as v1 (\"dark magician\", \"magician girl\", \"MRD-EN069\")",
+            Q(S("dark magician")).Select(e => e.Code).ToHashSet().SetEquals(new[] { darkMagician, dmg }) && Q(S("magician girl")).Select(e => e.Code).SequenceEqual(new[] { dmg })
+            && Q(S("MRD-EN069")).Select(e => e.Code).SequenceEqual(new[] { sangan }));
+
+        // 15.4 The parse: every tag's kind, unknown tags, #missing, Reading and Hint.
+        var kinds = AlbumSearch.CopyTags.Select(t => (t, AlbumTagKind.Copy)).Concat(new[] { ("wish", AlbumTagKind.Card), ("missing", AlbumTagKind.Missing) })
+            .Concat(AlbumSearch.TypeTags.Select(t => (t, AlbumTagKind.CardType))).Concat(AlbumSearch.RarityTags.Select(t => (t, AlbumTagKind.Rarity))).ToList();
+        var badKinds = kinds.Where(k => AlbumSearch.Parse("#" + k.Item1) is var pp && (pp.Tags.Count != 1 || pp.Tags[0].Kind != k.Item2 || pp.Tags[0].Word != k.Item1 || pp.Tags[0].Not || pp.Name != "")).ToList();
+        Check($"every tag parses to its kind ({kinds.Count}: {AlbumSearch.CopyTags.Length} copy, 1 card, {AlbumSearch.TypeTags.Length} card type, #missing, {AlbumSearch.RarityTags.Count} rarity){(badKinds.Count > 0 ? ": wrong " + string.Join(", ", badKinds.Select(k => k.Item1)) : "")}",
+            badKinds.Count == 0 && AlbumSearch.CopyTags.SequenceEqual(new[] { "slab", "raw", "gem", "mint", "foil", "spare", "picked", "desk", "original", "new", "gift", "front" })
+            && AlbumSearch.TypeTags.SequenceEqual(new[] { "monster", "spell", "trap", "normal", "effect", "ritual", "fusion", "synchro", "xyz", "link", "pendulum" }));
+        Check("tags ignore case and a trailing 's: #SLAB, #Secret, #Pharaoh's",
+            AlbumSearch.Parse("#SLAB").Tags[0].Word == "slab" && AlbumSearch.Parse("#Secret").Tags[0].Kind == AlbumTagKind.Rarity
+            && AlbumSearch.Parse("#Pharaoh's").Tags[0].Word == "pharaoh" && AlbumSearch.RaritiesFor("pharaoh").SequenceEqual(new[] { Rarity.PharaohsRare }));
+        var r1 = AlbumSearch.Parse("#slab #secret dragon");
+        Check($"Reading: \"{r1.Reading}\"", r1.Reading == "Reading: #slab · #secret · name 'dragon'" && r1.Hint == "" && r1.Name == "dragon" && r1.MissingSet == "");
+        var r2 = AlbumSearch.Parse("-#slab blue-eyes  white -dragon #slab");
+        Check($"Reading with negations and a repeat: \"{r2.Reading}\" (name \"{r2.Name}\", not {string.Join(",", r2.NotWords)})",
+            r2.Reading == "Reading: -#slab · #slab · name 'blue-eyes white' · not name 'dragon'" && r2.Name == "blue-eyes white" && r2.NotWords.SequenceEqual(new[] { "dragon" })
+            && r2.Tags.Count(t => t.Word == "slab") == 2);
+        var plain = AlbumSearch.Parse("dark magician");
+        Check("a box with no tag has no Reading and no hint, and isn't read as tags", plain.Reading == "" && plain.Hint == "" && !plain.HasTags && plain.Name == "dark magician"
+            && !AlbumSearch.MayHaveTags("dark magician") && !AlbumSearch.MayHaveTags("blue-eyes - white") && AlbumSearch.MayHaveTags("-dragon") && AlbumSearch.MayHaveTags("#x"));
+        var u = AlbumSearch.Parse("#shiny dragon");
+        Check($"an unknown tag: kind Unknown, not in the name, the hint names the closest tag (\"{u.Hint}\"; \"{u.Reading}\")",
+            u.Tags.Count == 1 && u.Tags[0].Kind == AlbumTagKind.Unknown && u.Name == "dragon" && u.Hint == $"No tag #shiny: did you mean #{AlbumSearch.Closest("shiny")}?"
+            && u.Reading == "Reading: name 'dragon'");
+        Check($"closest tags: #slb -> #{AlbumSearch.Closest("slb")}, #secrte -> #{AlbumSearch.Closest("secrte")}, #spel -> #{AlbumSearch.Closest("spel")}, #mising -> #{AlbumSearch.Closest("mising")}; hint \"{AlbumSearch.Parse("#slb").Hint}\"",
+            AlbumSearch.Closest("slb") == "slab" && AlbumSearch.Closest("secrte") == "secret" && AlbumSearch.Closest("spel") == "spell" && AlbumSearch.Closest("mising") == "missing"
+            && AlbumSearch.Parse("#slb").Hint == "No tag #slb: did you mean #slab?");
+        var m1 = AlbumSearch.Parse("#missing MRD");
+        var m2 = AlbumSearch.Parse("#slab #missing lob dragon");
+        var m3 = AlbumSearch.Parse("#missing");
+        var m4 = AlbumSearch.Parse("#missing #slab dragon");
+        Check($"#missing MRD: MissingSet \"{m1.MissingSet}\", \"{m1.Reading}\", no hint", m1.MissingSet == "MRD" && m1.Reading == "Reading: #missing MRD" && m1.Hint == ""
+            && m1.Tags.Count == 1 && m1.Tags[0].Kind == AlbumTagKind.Missing && m1.Tags[0].Arg == "MRD" && m1.Name == "");
+        Check($"#missing with other words: MissingSet \"{m2.MissingSet}\" (upper case), the others ignored with a hint (\"{m2.Hint}\")",
+            m2.MissingSet == "LOB" && m2.Reading == "Reading: #missing LOB" && m2.Hint == "#missing LOB opens that set's checklist: the other words are ignored");
+        Check($"#missing alone: no set, the hint \"{m3.Hint}\"; with tags and no code the hint leads and the rest still reads (\"{m4.Reading}\")",
+            m3.MissingSet == "" && m3.Hint == "Add a set code: #missing MRD" && m3.Reading == "" && m4.MissingSet == "" && m4.Hint == "Add a set code: #missing MRD"
+            && m4.Reading == "Reading: #slab · name 'dragon'");
+        var both = AlbumSearch.Parse("#missing #shny");
+        Check($"two hints join: \"{both.Hint}\"", both.Hint == $"Add a set code: #missing MRD · No tag #shny: did you mean #{AlbumSearch.Closest("shny")}?");
+        Check("a lone \"#\": the hint asks for a word; a lone \"-\" is name text (\"ark - soul\")", AlbumSearch.Parse("#").Hint == "Add a word after #, like #slab"
+            && AlbumSearch.Parse("#slab ark - soul").Name == "ark - soul" && !AlbumSearch.Parse("- dragon").HasTags && AlbumSearch.Parse("- dragon").Name == "- dragon");
+
+        // 15.5 Real names with '#' and '-' in them (vendor/BabelCDB): "#2" is never a tag, "-Assault-" never a "leave out".
+        {
+            var r = Fresh(0x7A66);
+            uint luster = Named("Luster Dragon"), luster2 = Named("Luster Dragon #2"), jinzo = Named("Jinzo"), jinzo7 = Named("Jinzo #7"), assault = Named("Artmage Vandalism -Assault-");
+            Check($"the named cards exist (Luster Dragon {luster}, Luster Dragon #2 {luster2}, Jinzo {jinzo}, Jinzo #7 {jinzo7}, Artmage Vandalism -Assault- {assault})",
+                luster != 0 && luster2 != 0 && jinzo != 0 && jinzo7 != 0 && assault != 0);
+            Put(r, luster, Rarity.Common);
+            var l2raw = Put(r, luster2, Rarity.Common);
+            var l2slab = Put(r, luster2, Rarity.SuperRare, grade: 9, slab: 9);
+            Put(r, jinzo, Rarity.UltraRare);
+            Put(r, jinzo7, Rarity.Common);
+            Put(r, assault, Rarity.Common);
+            var ri = Index(r);
+            List<uint> RQ(string box, bool every = false) => ri.Pockets(new AlbumQuery { Search = box, EveryCopy = every }).Select(e => e.Code).ToList();
+            var ld2 = AlbumSearch.Parse("luster dragon #2");
+            Check($"\"luster dragon #2\" finds Luster Dragon #2 alone ({string.Join(", ", RQ("luster dragon #2").Select(Name))}); \"Jinzo #7\" Jinzo #7 alone; \"#7\" too",
+                RQ("luster dragon #2").SequenceEqual(new[] { luster2 }) && RQ("Jinzo #7").SequenceEqual(new[] { jinzo7 }) && RQ("#7").SequenceEqual(new[] { jinzo7 })
+                && RQ("luster dragon").ToHashSet().SetEquals(new[] { luster, luster2 }));
+            Check($"\"#2\" is name text: no tag, no hint, no Reading, not read as tags (name \"{ld2.Name}\")",
+                ld2.Tags.Count == 0 && ld2.Name == "luster dragon #2" && ld2.Hint == "" && ld2.Reading == "" && !ld2.HasTags
+                && !AlbumSearch.MayHaveTags("luster dragon #2") && !AlbumSearch.MayHaveTags("Jinzo #7") && AlbumSearch.MayHaveTags("jinzo #slab"));
+            Check($"\"#2\" with tags: \"#slab luster dragon #2\" is its slab (#{l2slab.Id}), \"#raw luster dragon #2\" its raw copy; \"{AlbumSearch.Parse("#raw luster dragon #2").Reading}\"",
+                ri.Pockets(new AlbumQuery { Search = "#slab luster dragon #2", EveryCopy = true }).Select(e => e.Face.Id).SequenceEqual(new[] { l2slab.Id })
+                && ri.Pockets(new AlbumQuery { Search = "#raw luster dragon #2", EveryCopy = true }).Select(e => e.Face.Id).SequenceEqual(new[] { l2raw.Id })
+                && AlbumSearch.Parse("#raw luster dragon #2").Reading == "Reading: #raw \u00b7 name 'luster dragon #2'");
+            Check("\"-#2\" leaves the #2 out: \"luster dragon -#2\" is Luster Dragon alone", RQ("luster dragon -#2").SequenceEqual(new[] { luster })
+                && AlbumSearch.Parse("luster dragon -#2").NotWords.SequenceEqual(new[] { "#2" }));
+            var asl = AlbumSearch.Parse("-assault-");
+            Check($"a word ending in \"-\" is name text: \"-assault-\" finds Artmage Vandalism -Assault- ({string.Join(", ", RQ("-assault-").Select(Name))}); \"#common -Assault-\" too",
+                RQ("-assault-").SequenceEqual(new[] { assault }) && asl.NotWords.Count == 0 && asl.Name == "-assault-" && !AlbumSearch.MayHaveTags("-assault-")
+                && RQ("#common -Assault-").SequenceEqual(new[] { assault }));
+            Check("-dragon still leaves out: no Luster Dragon, both Jinzos and the Artmage stay",
+                RQ("-dragon").ToHashSet().SetEquals(new[] { jinzo, jinzo7, assault }) && AlbumSearch.Parse("-dragon").NotWords.SequenceEqual(new[] { "dragon" }));
+        }
+
+        // 15.5b A "-…-" span over several words ("I.A.S. -Invasive Alien Species-", 71768839) is name text as a whole.
+        {
+            var r = Fresh(0x7A67);
+            uint ias = Named("I.A.S. -Invasive Alien Species-"), assault = Named("Artmage Vandalism -Assault-"), turmoil = Named("Artmage Peripeteia -Turmoil-"), luster = Named("Luster Dragon");
+            Check($"the named cards exist (I.A.S. -Invasive Alien Species- {ias}, Artmage Vandalism -Assault- {assault}, Artmage Peripeteia -Turmoil- {turmoil}, Luster Dragon {luster})",
+                ias == 71768839 && assault != 0 && turmoil != 0 && luster != 0);
+            Put(r, ias, Rarity.Common);
+            Put(r, assault, Rarity.Common);
+            Put(r, turmoil, Rarity.SecretRare);
+            Put(r, luster, Rarity.Common);
+            var ri = Index(r);
+            List<uint> RQ(string box) => ri.Pockets(new AlbumQuery { Search = box }).Select(e => e.Code).ToList();
+            var full = AlbumSearch.Parse("I.A.S. -Invasive Alien Species-");
+            Check($"its full name, \"-Invasive Alien Species-\" and \"invasive alien\" each find it ({string.Join(" | ", new[] { "I.A.S. -Invasive Alien Species-", "-Invasive Alien Species-", "invasive alien" }.Select(b => string.Join(", ", RQ(b).Select(Name))))})",
+                RQ("I.A.S. -Invasive Alien Species-").SequenceEqual(new[] { ias }) && RQ("-Invasive Alien Species-").SequenceEqual(new[] { ias }) && RQ("invasive alien").SequenceEqual(new[] { ias }));
+            Check($"the span is name text, not a leave-out (name \"{full.Name}\", no tags, not read as tags)",
+                full.Name == "I.A.S. -Invasive Alien Species-" && full.NotWords.Count == 0 && !full.HasTags && !AlbumSearch.MayHaveTags("I.A.S. -Invasive Alien Species-")
+                && !AlbumSearch.MayHaveTags("-invasive alien species-"));
+            Check("with a tag: \"#common -invasive alien species-\" finds it; \"#common -invasive\" leaves it out (no closing \"-\")",
+                RQ("#common -invasive alien species-").SequenceEqual(new[] { ias }) && !RQ("#common -invasive").Contains(ias) && RQ("#common -invasive").Count == 2);
+            Check("the Artmage names still work, one word or with tags: \"-assault-\", \"peripeteia -turmoil-\", \"#secret -Turmoil-\"",
+                RQ("-assault-").SequenceEqual(new[] { assault }) && RQ("peripeteia -turmoil-").SequenceEqual(new[] { turmoil }) && RQ("#secret -Turmoil-").SequenceEqual(new[] { turmoil }));
+            var mixed = AlbumSearch.Parse("-dragon -assault-");
+            Check($"-dragon still leaves out, beside a span too (\"-dragon -assault-\": not {string.Join(",", mixed.NotWords)}, name \"{mixed.Name}\"); -#common next to a span stays a tag",
+                RQ("-dragon").ToHashSet().SetEquals(new[] { ias, assault, turmoil }) && mixed.NotWords.SequenceEqual(new[] { "dragon" }) && mixed.Name == "-assault-"
+                && RQ("-dragon -assault-").SequenceEqual(new[] { assault })
+                && AlbumSearch.Parse("-#common peripeteia -turmoil-") is var nc && nc.Tags.Count == 1 && nc.Tags[0].Not && nc.Name == "peripeteia -turmoil-"
+                && RQ("-#common peripeteia -turmoil-").SequenceEqual(new[] { turmoil }));
+        }
+
+        // 15.6 Each tag keeps the words as typed (the chip's × takes out exactly those).
+        {
+            var regions = new[] { ("#missing MRD-EN", "MRD"), ("#missing LOB-E", "LOB"), ("#missing mrd-en069", "MRD"), ("#missing sdk", "SDK") }
+                .Select(x => (x.Item1, want: x.Item2, got: AlbumSearch.Parse(x.Item1))).ToList();
+            Check($"#missing takes a code with a region suffix as its set prefix ({string.Join(", ", regions.Select(x => $"\"{x.Item1}\" -> {x.got.MissingSet}"))}); hint none; a bad code (\"MRD-E!\") is name text",
+                regions.All(x => x.got.MissingSet == x.want && x.got.Hint == "" && x.got.Reading == "Reading: #missing " + x.want)
+                && regions[0].got.Tags[0].Typed == "#missing MRD-EN" && AlbumSearch.Parse("#missing MRD-E!").MissingSet == "" && AlbumSearch.Parse("#missing MRD-E!").Hint == AlbumSearch.MissingAloneHint);
+            var typed = AlbumSearch.Parse("-#Pharaoh's  #missing mrd #SLAB #shiny #");
+            Check($"each tag keeps the box's own words: {string.Join(" | ", typed.Tags.Select(t => $"{t.Word}=\"{t.Typed}\""))}",
+                typed.Tags.Select(t => t.Typed).SequenceEqual(new[] { "-#Pharaoh's", "#missing mrd", "#SLAB", "#shiny", "#" })
+                && typed.Tags[0].Word == "pharaoh" && typed.Tags[0].Not && typed.Tags[1].Arg == "MRD" && typed.Tags[2].Word == "slab");
+        }
+    }
+
+    /// <summary>
+    /// Section 15b (JAK-43; ALBUM-NEXT-DESIGN 4.1): the `albumview` line round-trips, unknown keys are ignored and dropped,
+    /// bad values fall back to defaults, defaults are never written, and a save with no view re-saves byte-identical.
+    /// </summary>
+    private static void ViewMemory(Action<string, bool> Check, Func<uint, Profile> Fresh, PutCopy Put, uint darkMagician)
+    {
+        Console.WriteLine("\nThe album's view memory (JAK-43):");
+        var tmp = Path.Combine(Path.GetTempPath(), $"ygo-albumview-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+        var path = Path.Combine(tmp, "profile.txt");
+        var p = Fresh(0xA1B1);
+        Put(p, darkMagician, Rarity.UltraRare);
+        p.AlbumLastSeen = 5;
+        p.AlbumOpened = true;
+        var d = new AlbumView();
+        Check($"the defaults are v1's: set number, ascending, pages, per card, the Sets shelf, Release, Name ({d.Sort} {d.Descending} {d.Grid} {d.EveryCopy} {d.Shelf} {d.SetSort} {d.ThemeSort})",
+            d.IsDefault && d.Sort == AlbumSort.SetNumber && !d.Descending && !d.Grid && !d.EveryCopy && d.Shelf == "sets" && d.SetSort == "release" && d.ThemeSort == "name" && d.Line() == null
+            && p.AlbumView.IsDefault);
+        p.Save(path, backup: false);
+        var plain = File.ReadAllBytes(path);
+        Check("a default view writes no albumview line", !File.ReadAllLines(path).Any(l => l.StartsWith("albumview")));
+        Profile.Load(path)!.Save(path, backup: false);
+        Check("a save with no albumview line loads with the defaults and re-saves byte-identical", File.ReadAllBytes(path).SequenceEqual(plain) && Profile.Load(path)!.AlbumView.IsDefault);
+
+        p.AlbumView = new AlbumView { Sort = AlbumSort.Value, Descending = true, Grid = true, EveryCopy = true, Shelf = "themes", SetSort = "closest", ThemeSort = "size" };
+        p.Save(path, backup: false);
+        var lines = File.ReadAllLines(path);
+        var back = Profile.Load(path)!.AlbumView;
+        var line = lines.FirstOrDefault(l => l.StartsWith("albumview")) ?? "";
+        Check($"\"{line}\" round-trips",
+            lines.Count(l => l.StartsWith("albumview")) == 1 && line == "albumview sort=Value desc=1 layout=grid every=1 shelf=themes setsort=closest themesort=size"
+            && back.Sort == AlbumSort.Value && back.Descending && back.Grid && back.EveryCopy && back.Shelf == "themes" && back.SetSort == "closest" && back.ThemeSort == "size");
+        var once = File.ReadAllBytes(path);
+        Profile.Load(path)!.Save(path, backup: false);
+        Check("a save with a view re-saves byte-identical", File.ReadAllBytes(path).SequenceEqual(once));
+        Check($"the line sits right after the album lines (line {Array.FindIndex(lines, l => l.StartsWith("albumview")) + 1}, after \"album 5 1\")",
+            Array.FindIndex(lines, l => l.StartsWith("albumview")) > Array.IndexOf(lines, "album 5 1") && Array.IndexOf(lines, "album 5 1") >= 0);
+        var allSorts = Enum.GetValues<AlbumSort>().All(s => AlbumView.Read($"sort={s}").Sort == s && AlbumView.Read($"sort={s.ToString().ToLowerInvariant()}").Sort == s);
+        Check("every sort, shelf and shelf sort reads back (case ignored)", allSorts
+            && AlbumView.Shelves.All(s => AlbumView.Read("shelf=" + s.ToUpperInvariant()).Shelf == s) && AlbumView.SetSorts.All(s => AlbumView.Read("setsort=" + s).SetSort == s)
+            && AlbumView.ThemeSorts.All(s => AlbumView.Read("themesort=" + s).ThemeSort == s));
+        Check("one key off its default writes the line (layout=grid); the screen's indexes map to the words",
+            new AlbumView { Grid = true }.Line() == "albumview sort=SetNumber desc=0 layout=grid every=0 shelf=sets setsort=release themesort=name"
+            && AlbumView.IndexOf(AlbumView.SetSorts, "complete") == 2 && AlbumView.IndexOf(AlbumView.ThemeSorts, "size") == 3 && AlbumView.IndexOf(AlbumView.ThemeSorts, "bogus") == 0);
+
+        string Edit(params string[] replace)
+        {
+            File.WriteAllLines(path, lines.Where(l => !l.StartsWith("albumview")).Concat(replace));
+            return path;
+        }
+        var unknown = Profile.Load(Edit("albumview sort=Name colour=blue zoom=3 desc=1 =x layout= junk"))!;
+        unknown.Save(path, backup: false);
+        var unknownLine = File.ReadAllLines(path).FirstOrDefault(l => l.StartsWith("albumview")) ?? "";
+        Check($"unknown keys and stray words are ignored and dropped (\"{unknownLine}\")",
+            unknown.AlbumView.Sort == AlbumSort.Name && unknown.AlbumView.Descending && !unknown.AlbumView.Grid && unknownLine == "albumview sort=Name desc=1 layout=pages every=0 shelf=sets setsort=release themesort=name");
+        var bad = Profile.Load(Edit("albumview sort=Bogus desc=2 layout=round every=yes shelf=attic setsort=fastest themesort=release"))!;
+        Check("bad values fall back to defaults (sort=Bogus desc=2 layout=round every=yes shelf=attic setsort=fastest themesort=release)", bad.AlbumView.IsDefault && bad.Dp == p.Dp
+            && bad.Collection.Total == 1 && bad.AlbumLastSeen == 5);
+        bad.Save(path, backup: false);
+        Check("an all-default view (read back from bad values) writes no line", !File.ReadAllLines(path).Any(l => l.StartsWith("albumview")));
+        var numeric = Profile.Load(Edit("albumview sort=4 sort=-1 desc=1"))!;
+        Check($"a numeric sort is a bad value ({numeric.AlbumView.Sort}), the good key beside it still reads", numeric.AlbumView.Sort == AlbumSort.SetNumber && numeric.AlbumView.Descending);
+        var empty = Profile.Load(Edit("albumview"))!;
+        Check("a bare albumview line loads as the defaults", empty.AlbumView.IsDefault);
+        var odd = new AlbumView { Shelf = "attic", SetSort = "Closest", ThemeSort = "" };
+        Check($"an odd value set in code is written as its word or the default (\"{odd.Line()}\"); only odd values: default", odd.Line() == "albumview sort=SetNumber desc=0 layout=pages every=0 shelf=sets setsort=closest themesort=name"
+            && new AlbumView { Shelf = "attic", ThemeSort = "" }.IsDefault);
         Directory.Delete(tmp, true);
     }
 

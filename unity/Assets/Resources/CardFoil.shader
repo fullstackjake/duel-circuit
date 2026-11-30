@@ -47,7 +47,7 @@ Shader "YgoCampaign/CardFoil"
         // The prized moment (keyword _PRIZE, on only while it runs).
         _PrizeTime ("Prize time 0..1 (set from C#)", Float) = -1
         _PrizeColor ("Prize color (alpha: strength)", Color) = (1,0.56,0.88,1)
-        _PrizeKind ("0 full sweep, 1 glint, 2 static luster", Float) = 0
+        _PrizeKind ("0 full sweep, 1 glint, 2 static luster, 3 album sweep", Float) = 0
         // Not a property: _FoilIntensity is global (the Foil intensity setting, see CardFoil.PushIntensity), so changing
         // it reaches every card at once.
 
@@ -1000,6 +1000,25 @@ Shader "YgoCampaign/CardFoil"
                 }
 
                 #ifdef _PRIZE
+                // The Album's arrival sweep (kind 3, ALBUM-NEXT-ART 5): one soft band about 24 degrees off vertical crosses the
+                // card left to right over the first 80% of its time and fades over the rest; at the top rarities its red and blue
+                // split a little. Strength is the colour's alpha, times the Foil intensity setting.
+                if (_PrizeKind > 2.5)
+                {
+                    float t = _PrizeTime;
+                    float2 q = float2(p.x, p.y * 1.457); // card widths, so the angle holds on screen
+                    float2 n = normalize(float2(1, -0.45));
+                    float s = dot(q - float2(0, 1.457), n) / 1.51; // 0 top left .. 1 bottom right
+                    float h = lerp(-0.15, 1.15, saturate(t / 0.8));
+                    float env = (1 - smoothstep(0.8, 1, t)) * step(0, t);
+                    float wB = 0.073; // half-width 0.11 card widths
+                    float split = step(0.33, _PrizeColor.a) * 0.015;
+                    float3 bands = float3(exp(-pow((s - h + split) / wB, 2)), exp(-pow((s - h) / wB, 2)), exp(-pow((s - h - split) / wB, 2)));
+                    float lift = (0.35 + 0.65 * Luma(c)) * (0.55 + 0.45 * art);
+                    float3 tint = lerp(float3(1, 1, 1), _PrizeColor.rgb, 0.5);
+                    c += tint * bands * (_PrizeColor.a * _FoilIntensity) * env * lift;
+                }
+                else
                 // A prized copy arriving: a band of light sweeps corner to corner (the wear stays under it).
                 {
                     float t = _PrizeTime;

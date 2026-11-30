@@ -488,6 +488,7 @@ namespace YgoCampaign.Game
         public void DebugCloseSet() => CloseSet();
         public void DebugShelf(bool themes) { if (_tab != Tab.Sets) ShowTab(Tab.Sets); if (_openSet != null) CloseSet(); if (_openSpread != null) CloseSpread(); SwitchShelf(themes); }
         public void DebugCheckFilter(int filter) => SetCheckFilter(filter);
+        public int DebugCheckFilterValue => _checkFilter;
         /// <summary>For checks: each spine shown, its words (no markup) and kind.</summary>
         public List<(string kind, string words)> DebugSpines => _spines.Select(s => (s.rt.name, string.Join(" | ", s.rt.GetComponentsInChildren<Text>()
             .Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")).Where(t => t.Length > 0)))).ToList();

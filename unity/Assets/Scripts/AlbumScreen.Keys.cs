@@ -128,6 +128,7 @@ namespace YgoCampaign.Game
             ArrowNav.DropButtonFocus(_root);
             if (_panelDirty && Time.unscaledTime - _panelDrawn >= 0.08f) DrawPanel();
             AdvanceTurn();
+            PendingSweep();
             AnimateStamp();
             AlbumMaterials.Pump();
             AlbumMaterials.PushLight();
@@ -548,7 +549,7 @@ namespace YgoCampaign.Game
         private void Hints(bool typing = false)
         {
             string text;
-            if (typing) text = "Enter go to the first match · Esc stop typing";
+            if (typing) text = _tab == Tab.Cards ? "Enter go to the first match · # starts a tag · Esc stop typing" : "Enter go to the first match · Esc stop typing";
             else if (_confirm != null) text = "Left/Right choose · Enter press · Esc not now";
             else if (DrawerOpen) text = "Arrows move · Enter wear or buy · Esc close the drawer";
             else if (_plateMenu != null) text = "Up/Down choose · Enter choose · Esc close";
@@ -559,7 +560,7 @@ namespace YgoCampaign.Game
                 text = PageAt(_fSpread * 2).kind switch
                 {
                     FrontPage.Bookplate => "Arrows move · Q/E turn · Enter look closer · H make hero · M move · Del take off · C covers · Tab tabs · Esc back",
-                    FrontPage.ShelfA => "Arrows move · Q/E turn · Enter look closer · M move · Del take off · N choose plate · Tab tabs · Esc back",
+                    FrontPage.ShelfA => ShelfHint(),
                     FrontPage.Case => "Arrows move · Q/E turn · Enter look closer · A front page · D stand · Tab tabs · Esc back",
                     FrontPage.Gus => "Arrows move · Q/E turn · Enter open the set · Tab tabs · Esc back",
                     _ => "Arrows move · Q/E turn · Home/End first/last · Tab tabs · Esc back",
@@ -579,6 +580,16 @@ namespace YgoCampaign.Game
             _hints.text = text;
             _hints.fontSize = UiTheme.Size(TextRole.Caption);
             Ui.OneLine(_hints, UiTheme.Floor);
+        }
+
+        /// <summary>The shelf spread's hint follows the stop (JAK-43 leftover): M, Del and N only on a stand with your own copy.</summary>
+        private string ShelfHint()
+        {
+            bool stand = _fCursor >= StopStand && _fCursor < StopWell;
+            if (stand && CopyOfStop(_fCursor) != null && !PickAt(_fCursor))
+                return "Arrows move · Q/E turn · Enter look closer · M move · Del take off · N choose plate · Tab tabs · Esc back";
+            if (_fStops.Count == 0) return "Q/E turn · Tab tabs · Esc back";
+            return "Arrows move · Q/E turn · Enter look closer · Tab tabs · Esc back";
         }
 
 #if ENABLE_INPUT_SYSTEM

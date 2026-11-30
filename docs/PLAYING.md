@@ -240,12 +240,15 @@ further down work in more places.
 | **F2** | Rename... | Works |
 | **P** | Find in packs for the selected card (campaign only) | Types a P |
 | **T** | In the Find in packs panel: trade Card Tokens for the card (see below) | Types a T |
+| **A** | Open the selected card, or the card in the bigger view, in the Album (campaign, your own collection, a card you own). **Esc** brings you back to the editor as you left it | Types an A |
 | **C** | Open the **Your copies** tab for the selected card (campaign, your own collection); in the bigger card view it switches between **Card text** and **Your copies** | Types a C |
 | **Esc** | Close the top thing, then leave (see below) | Only leaves the box |
 
 - **Esc** closes one thing at a time, in this order (the ban list menu, the name box and the Find in packs panel close
   first, when open; the Card Trader's question closes before the panel): the "Save changes?" question, the bar that asks how to save, the
   bigger card view, the deck list, the test hand, the More filters. With none of them open, it goes Back.
+- While the Album is open over the editor, the editor's keys wait. **Esc** or **B** closes the Album and returns you to the
+  editor. See [Open in Album](CAMPAIGN.md#open-in-album-from-the-deck-editor).
 - Undo and Redo do nothing while the bigger card view, the deck list, the bar that asks how to save, or the test hand
   covers the deck. Save and search do nothing under the bigger card view, the deck list and that bar.
 - Nothing here works while you drag a card, and nothing but **Enter** (Save) and **Esc** (Cancel) works while the
@@ -330,6 +333,10 @@ card comes from, owned or not. The panel lists the packs on sale that hold it, e
 pulling it, its price and a **Buy** button. Packs that arrive later come below, greyed out. **Buy** asks you to confirm,
 then opens the pack over the editor as the shop does; **Done** brings you back with your collection updated. It isn't
 offered in free play or on a borrowed (loaner) collection.
+
+The Album's **Find in packs** (key **P** there) is the same panel: the same rows, keys and Card Trader row. One
+difference: the Album names no pack from a set the shop hasn't reached. It shows one line, "Also in a pack that arrives
+later.", where the editor lists those packs greyed out. A trade that finishes a set says so in the panel.
 
 **Card Trader row.** While you have at least one Card Token, a **Card Trader** row sits above the packs. It trades your
 tokens for one copy of the card, with the same rules as the [Card Trader](CAMPAIGN.md#the-card-trader):
@@ -549,7 +556,10 @@ L1/R1, **LT**/**RT** are L2/R2, **View** is Share or Create, and **Start** is Op
 ### The Album
 
 Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Letter keys work while no text box has the
-keyboard. On the Front tab, **Q** / **E** turn the spreads, the arrows move between slots and stands, and **Enter**
+keyboard. A turn with **Q** / **E** plays a paper sound: three variants, quieter while you hold the key, a little lower
+going back. When you arrive at a spread, a light band sweeps over its Rare and rarer cards (not while you hold a turn key,
+in grid mode, with foils off or with reduced motion). The Album keeps your sort, order, pages or grid, Every copy and the Sets shelf for next time.
+On the Front tab, **Q** / **E** turn the spreads, the arrows move between slots and stands, and **Enter**
 opens the panel. Placing is free. Press **C** for your covers. Hover the spine to see how many stamps you have. See [Stamps](CAMPAIGN.md#stamps) and [Covers](CAMPAIGN.md#covers).
 
 **Themed spreads** are on the Sets tab: press **T** until the Spreads shelf shows (Sets, Themes, Spreads; **Shift+T** goes back; on a controller **X** goes the same way). On that shelf the arrows move between spines and **Enter** opens one. In a spread the arrows move between pockets, **Enter** opens a filled pocket's panel, **X** filters Missing / Owned / All, **G** switches to the grid and **Esc** returns to the shelf. Nothing in a spread is placed by hand. See [Spreads](CAMPAIGN.md#spreads).
@@ -561,7 +571,7 @@ opens the panel. Placing is free. Press **C** for your covers. Hover the spine t
 | **Home** / **End** | First / last pocket |
 | **Enter** | Look closer: move into the detail panel. In the panel, press the focused button. In the cover drawer: wear the cover, or open the Buy confirm for a premium one. |
 | **Tab** / **Shift+Tab** | Next / previous tab (Front, Cards, Sets, Appraisal) |
-| **/** or **Ctrl+F** (**Cmd+F** on a Mac) | Search |
+| **/** or **Ctrl+F** (**Cmd+F** on a Mac) | Search (Cards). Words that start with `#` are tags: see below |
 | **S** / **Shift+S** | Next / previous sort (Cards) |
 | **R** | Reverse the sort order (Cards) |
 | **F** | Filters (Cards) |
@@ -578,7 +588,21 @@ opens the panel. Placing is free. Press **C** for your covers. Hover the spine t
 | **M** | Move the selected front-page or stand copy (Front tab). Drop it on a full spot to swap. |
 | **N** | Choose a plate for the selected stand's copy (Front tab). Up/Down, Enter, Esc. |
 | **Delete** / **Backspace** | Take the selected copy off its slot or stand (Front tab). Odile's picks can't be taken off. |
-| **Esc** | Close the top thing, one at a time: the cover Buy confirm, the cover drawer, a placement, the plate menu, Find in packs, a menu, the filters, a text box, the Related view, the panel, an open set, then the Album |
+| **Esc** | Close the top thing, one at a time: the cover Buy confirm, the cover drawer, a placement, the plate menu, Find in packs, a menu, the filters, a text box, the Related view, the panel, an open set, then the Album. If you came from the deck editor, the last **Esc** goes back to it |
+
+**Search tags.** In the Cards tab's search box, a word that starts with `#` is a tag. A
+chip appears for each tag as you type, and **×** takes it out. The list:
+
+- Copy: `#slab` `#raw` `#gem` `#mint` `#foil` `#spare` `#picked` `#desk` `#original` `#new` `#gift` `#front`
+- Wishlist: `#wish`
+- Rarity: any word in a rarity's name, like `#common` `#ultra` `#secret` `#ghost` `#gold`
+- Card type: `#monster` `#spell` `#trap` `#normal` `#effect` `#ritual` `#fusion` `#synchro` `#xyz` `#link` `#pendulum`
+- Set: `#missing MRD`, then **Enter**, opens that set's checklist on Missing only (no chip)
+
+Tags narrow the search, except that two rarity tags (or two card-type tags) mean either. A `-` in front means not:
+`-#new`. A "Reading:" line, after "Showing n of m", shows how it was read. An unknown tag gets "No tag #x: did you mean #y?". A `#`
+and a digit ("Luster Dragon #2") and a word ending in `-` ("-Assault-") are names, not tags. See
+[Search tags](CAMPAIGN.md#search-tags) for every rule.
 
 On a controller:
 
@@ -586,7 +610,7 @@ On a controller:
 |---|---|
 | D-pad | Move between pockets |
 | **A** | Look closer, or press the focused button |
-| **B** | Back, as **Esc** |
+| **B** | Back, as **Esc** (to the deck editor, if you came from it) |
 | **LB** / **RB** | Turn the pages (on the Sets shelf, the shelf's pages; on Front, the spreads) |
 | **LT** / **RT** | Previous / next tab (Front, Cards, Sets, Appraisal) |
 | **X** | Every copy (Cards), wishlist (detail panel), missing / owned (open set or spread), sets, themes or spreads (shelf), the cover drawer (Front pages; in the drawer, close it) |

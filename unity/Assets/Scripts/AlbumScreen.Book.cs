@@ -70,6 +70,10 @@ namespace YgoCampaign.Game
                 DCaption = null!, DName = null!, DCount = null!, DHere = null!;
             public int Index = -1;
             public bool Slab;
+            /// <summary>Its card's cover key for the arrival sweep (CardFoil.AlbumKeys | n, fixed for the object's life).</summary>
+            public uint Key;
+            /// <summary>The copy drawn in it (-1: none), so a redraw of the same copy keeps its sweep.</summary>
+            public int BoundId = -1;
         }
 
         private sealed class GridTile
@@ -209,7 +213,7 @@ namespace YgoCampaign.Game
         private PocketView MakePocket(RectTransform parent)
         {
             var T = UiTheme.Current;
-            var v = new PocketView();
+            var v = new PocketView { Key = CardFoil.AlbumKeys | (uint)_pocketKeys++ };
             v.Root = Ui.Box(parent, 0, 0, SleeveSize.x, SleeveSize.y);
             v.Root.name = "Pocket";
             v.Sleeve = Ui.Image(v.Root, T.Text.WithAlpha(0.04f));
@@ -287,6 +291,11 @@ namespace YgoCampaign.Game
             DebugTurnBinds++;
             var T = UiTheme.Current;
             v.Index = index;
+            // Another card in this pocket drops its sweep (a turn mid-sweep simply ends it); the same copy redrawn (a star, a
+            // panel) keeps it running.
+            int bound = p != null && p.Kind == PocketKind.Card && p.Copy != null ? p.Copy.Id : -1;
+            if (bound != v.BoundId) CardFoil.Prizes.Remove(v.Key);
+            v.BoundId = bound;
             if (v.Slab) { Clear(v.Back); Clear(v.Front); v.Slab = false; }
             v.Card.gameObject.SetActive(false);
             v.Ghost.gameObject.SetActive(false);
@@ -315,7 +324,7 @@ namespace YgoCampaign.Game
                     }
                     v.Card.gameObject.SetActive(true);
                     CardFace.Draw(v.Card, copy.Code, info, CardSize);
-                    CardFoil.Apply(v.Card, info, copy.Rarity, 0.6f, copy.Look);
+                    CardFoil.Apply(v.Card, info, copy.Rarity, 0.6f, copy.Look, v.Key);
                     if (copy.IsSlab) SlabView.RimGlass(v.Front, CardCenter, CardSize);
                     if (copy.Rarity != Rarity.Common && copy.Rarity != Rarity.ShortPrint)
                     {
@@ -658,6 +667,7 @@ namespace YgoCampaign.Game
         private void HideBook()
         {
             FinishTurn();
+            CardFoil.ClearAlbumSweeps(GusSweepKey); // hidden pockets never update, so their sweeps end here
             _book.gameObject.SetActive(false);
             _gridRoot.gameObject.SetActive(false);
             _scrub.gameObject.SetActive(false);
@@ -692,6 +702,7 @@ namespace YgoCampaign.Game
             _shown = page;
             _shownGrid = _grid;
             _shownView = CurrentView;
+            if (_grid) CardFoil.ClearAlbumSweeps(GusSweepKey); // the pages' sweeps end with them (a grid never sweeps)
             if (_grid)
                 for (int i = 0; i < PerGrid; i++) BindTile(_tiles![i], page * PerGrid + i);
             else
@@ -705,6 +716,7 @@ namespace YgoCampaign.Game
             PageWords();
             PlaceCursor();
             Summary();
+            if (!_grid) Arrive(BookViews());
         }
 
         private void PageWords()
@@ -753,6 +765,35 @@ namespace YgoCampaign.Game
             Sounds.Play("flip", 0.6f, 0.85f, ui: true);
         }
 
+        // ---- The page turn's sound (ALBUM-NEXT-AUDIO 2.4): the book's spreads; grid pages, the layout toggle and the Sets
+        // shelf keep Flip's light switch sound --------------------------------------------------------------------------
+
+        private static readonly string[] TurnNames = { "pageturn", "pageturn_2", "pageturn_3" };
+        private static readonly string[] FastNames = { "pageturn_fast", "pageturn_fast_2" };
+        private readonly System.Random _turnRng = new System.Random(0xA1B0); // its own generator, never UnityEngine.Random
+        private float _lastTurnSound = -10;
+        private int _turnVariant = -1, _fastVariant;
+
+        /// <summary>A spread turning in pages mode (animated or not): a full turn when the last was 0.45 s ago or more, a short
+        /// one while flipping through, nothing when faster than about 8 a second. Backward turns play a little lower.</summary>
+        private void TurnSound(int dir)
+        {
+            float now = Time.unscaledTime, gap = now - _lastTurnSound;
+            if (gap < 0.12f) return;
+            _lastTurnSound = now;
+            float pitch = dir < 0 ? 0.94f : 1f;
+            if (gap >= 0.45f)
+            {
+                _turnVariant = (_turnVariant + 1 + _turnRng.Next(2)) % 3; // never the same variant twice running
+                Sounds.Play(TurnNames[_turnVariant], 1f, pitch, ui: true);
+            }
+            else
+            {
+                _fastVariant ^= 1;
+                Sounds.Play(FastNames[_fastVariant], 1f, pitch, ui: true);
+            }
+        }
+
         /// <summary>
         /// Moves the cursor to <paramref name="to"/> (clamped to the pockets); another spread turns to it: animated by one
         /// spread in pages mode (unless reduced motion), else at once. The panel follows.
@@ -771,7 +812,7 @@ namespace YgoCampaign.Game
                     StartTurn(page > _shown ? 1 : -1);
                 else
                 {
-                    Flip();
+                    if (_grid) Flip(); else TurnSound(page >= _shown ? 1 : -1);
                     DrawSpread(page);
                 }
             }
@@ -801,7 +842,7 @@ namespace YgoCampaign.Game
             _turnDir = dir;
             _turnTo = _shown + dir;
             DebugTurnBinds = 0;
-            Flip();
+            TurnSound(dir);
             var T = UiTheme.Current;
             _leaf.gameObject.SetActive(true);
             _leaf.SetAsLastSibling();
@@ -881,6 +922,121 @@ namespace YgoCampaign.Game
             PageWords();
             PlaceCursor();
             Summary();
+            // While the turn key is held (the repeat is coming) the spread is only passed through: no sweep, so flipping never
+            // strobes; the spread you stop on sweeps once the key is let go (PendingSweep).
+            TurnArrival(() => Arrive(BookViews(), force: true));
+        }
+
+        // ---- The arrival sweep (ALBUM-NEXT-ART 5): a band of light over each Rare-or-better pocket, staggered by column ----
+
+        private int _pocketKeys;
+        /// <summary>What the last sweep (or skipped sweep) showed: the same pockets redrawn (a wishlist star, a panel) don't sweep again.</summary>
+        private string _sweepSig = "";
+        /// <summary>An arrival waiting for the turn key to be let go (or for the closed cover, the landings or a reveal to end).</summary>
+        private Action? _pendingArrive;
+        /// <summary>For checks: arrivals that swept, and turns whose spread got none (held or fast).</summary>
+        public int DebugSweeps { get; private set; }
+        public int DebugSweepsSkipped { get; private set; }
+        /// <summary>For checks: the sweeps started by the last arrival (pocket index or Front stop, rarity, start delay after it).</summary>
+        public List<(int index, Rarity rarity, float delay)> DebugLastSweep { get; } = new List<(int, Rarity, float)>();
+        /// <summary>For checks: an arrival is waiting (a held key, a moment).</summary>
+        public bool DebugSweepPending => _pendingArrive != null;
+        private readonly List<(int index, RectTransform art)> _arrived = new List<(int, RectTransform)>();
+        /// <summary>For checks: the last arrival's card pictures (pocket index or Front stop, its screen rect), swept or not.</summary>
+        public List<(int index, Rect screen)> DebugArrivalRects => _arrived.Where(a => a.art != null && a.art.gameObject.activeInHierarchy).Select(a => (a.index, ScreenRect(a.art))).ToList();
+        /// <summary>For checks: the pocket objects on screen (index in the view, its cover key, its card's screen rect).</summary>
+        public List<(int index, uint key, Rect screen)> DebugPocketRects => _left.Concat(_right).Concat(_spLeftViews).Concat(_spRightViews)
+            .Where(v => v.Root.gameObject.activeInHierarchy && v.Card.gameObject.activeSelf).Select(v => (v.Index, v.Key, ScreenRect(v.Card.rectTransform))).ToList();
+
+        private static Rect ScreenRect(RectTransform rt)
+        {
+            var corners = new Vector3[4];
+            rt.GetWorldCorners(corners);
+            var a = RectTransformUtility.WorldToScreenPoint(null, corners[0]);
+            var b = RectTransformUtility.WorldToScreenPoint(null, corners[2]);
+            return Rect.MinMaxRect(a.x, a.y, b.x, b.y);
+        }
+
+        private IEnumerable<(PocketView v, bool right)> BookViews() => _left.Select(v => (v, false)).Concat(_right.Select(v => (v, true)));
+
+        /// <summary>A turn ended: its spread arrives now, or once the held turn key is let go.</summary>
+        private void TurnArrival(Action arrive)
+        {
+            var held = HeldNow();
+            if (held != Held.TurnOn && held != Held.TurnBack) { _pendingArrive = null; arrive(); return; }
+            _pendingArrive = arrive;
+            _sweepSig = "";
+            CardFoil.ClearAlbumSweeps(GusSweepKey); // the spread left behind stops sweeping as it's passed
+            DebugSweepsSkipped++;
+        }
+
+        /// <summary>Each frame: a waiting arrival goes once nothing holds it (no turn, no held turn key, no moment).</summary>
+        private void PendingSweep()
+        {
+            if (_pendingArrive == null || _turning || _fTurning || MomentRunning || Time.frameCount - _openedAt <= 2) return;
+            var held = HeldNow();
+            if (held == Held.TurnOn || held == Held.TurnBack) return;
+            var arrive = _pendingArrive;
+            _pendingArrive = null;
+            arrive();
+        }
+
+        /// <summary>One card picture that may sweep: its index (or stop), cover key, picture, rarity (null: no card), column and row.</summary>
+        private readonly struct SweepItem
+        {
+            public readonly int Index; public readonly uint Key; public readonly RectTransform Art; public readonly Rarity? Rarity; public readonly int Col, Row; public readonly int CopyId;
+            public SweepItem(int index, uint key, RectTransform art, Rarity? rarity, int col, int row, int copyId)
+            {
+                Index = index; Key = key; Art = art; Rarity = rarity; Col = col; Row = row; CopyId = copyId;
+            }
+        }
+
+        /// <summary>
+        /// The arrival: when what's shown differs from the last arrival (or <paramref name="force"/>), every Rare-or-better
+        /// picture gets a sweep, 45 ms a column (left page 0-2, right 3-5) and 15 ms a row after the first. None in grid mode,
+        /// with foils off or under reduced motion. Nothing waits on it (CardFoil.Update drives it in the shader).
+        /// </summary>
+        private void Sweep(List<SweepItem> items, string place, bool force)
+        {
+            var sig = place + "|" + string.Join(",", items.Select(i => $"{i.Index}:{i.CopyId}"));
+            if (!force && sig == _sweepSig) return;
+            _sweepSig = sig;
+            _pendingArrive = null;
+            DebugLastSweep.Clear();
+            _arrived.Clear();
+            foreach (var it in items) if (it.Rarity != null) _arrived.Add((it.Index, it.Art));
+            CardFoil.ClearAlbumSweeps(GusSweepKey); // a new arrival starts its own; the last one's stop
+            if ((_grid && _tab != Tab.Front) || CardFoil.Mode == CardFoil.Display.Off || FxSettings.ReducedMotion) return;
+            float now = Time.unscaledTime;
+            bool any = false;
+            foreach (var it in items)
+            {
+                if (it.Rarity is not Rarity r || r < Rarity.Rare) continue;
+                float delay = 0.045f * it.Col + 0.015f * it.Row;
+                var color = CardFoil.PrizeColor(r);
+                color.a = CardFoil.SweepStrength(r);
+                CardFoil.Prizes[it.Key] = new CardFoil.PrizeRun { Start = now + delay, Duration = 0.48f, Kind = CardFoil.PrizeKind.Sweep, Color = color };
+                DebugLastSweep.Add((it.Index, r, delay));
+                any = true;
+            }
+            if (any) DebugSweeps++;
+        }
+
+        /// <summary>A book spread arrived (a turn ended, a jump, a tab, the Album opening, a filter or sort with other pockets).</summary>
+        private void Arrive(IEnumerable<(PocketView v, bool right)> views, bool force = false)
+        {
+            var items = new List<SweepItem>();
+            foreach (var (v, right) in views)
+            {
+                if (!v.Root.gameObject.activeInHierarchy) continue;
+                var pocket = v.Index >= 0 && v.Index < CurrentView.Pockets.Count ? CurrentView.Pockets[v.Index] : null;
+                bool card = pocket != null && pocket.Kind == PocketKind.Card && pocket.Copy != null && v.Card.gameObject.activeSelf;
+                var at = v.Root.anchoredPosition;
+                int col = Mathf.Clamp(Mathf.RoundToInt((at.x - 14) / 162f), 0, 2) + (right ? 3 : 0);
+                int row = Mathf.Clamp(Mathf.RoundToInt((-at.y - 8) / 232f), 0, 2);
+                items.Add(new SweepItem(v.Index, v.Key, v.Card.rectTransform, card ? pocket!.Copy!.Rarity : (Rarity?)null, col, row, pocket?.Copy?.Id ?? 0));
+            }
+            Sweep(items, $"{_tab}:{(CurrentView == _spreadView ? "spread" : "book")}", force);
         }
 
         // ---- The scrubber -------------------------------------------------------------------------------------------

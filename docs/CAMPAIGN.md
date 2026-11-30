@@ -204,7 +204,8 @@ offers the recipe's name. If no recipe is ready, the menu shows one line that sa
 
 **Where to get a card.** Select a card and click **Find in packs** (or press **P**) to see which packs on sale hold
 it, your odds in each, and buy one from there. With a Card Token you can also trade it for the card, from the panel's
-Card Trader row (key **T**). See [PLAYING.md](PLAYING.md#find-in-packs). Renaming a deck in the
+Card Trader row (key **T**). See [PLAYING.md](PLAYING.md#find-in-packs). To see a card you own in the Album, click
+**Open in Album** or press **A** (see [Open in Album](#open-in-album-from-the-deck-editor)). Renaming a deck in the
 editor updates your current deck, partners, wishlists, Library decks and a bracket in progress.
 
 ## Stuck? Scouting, advice and loaner decks
@@ -413,7 +414,13 @@ The **Album** is where your cards live on pages. It pays nothing. It costs DP in
 
 The first time you open it, Gus hands it over: "Binders are for trading, kid. Albums are for keeping." Then it opens on
 the **Front** tab. Each time you start the game, your first open of the Album lands on Front too. Later opens in the same
-session return to the tab you left. A shop link (**Open in Album**, a set's count) opens the set it points to.
+session return to the tab you left. A shop link (**Open in Album**, a set's count) opens the set it points to. The deck
+editor opens it too, on one card (see [Open in Album](#open-in-album-from-the-deck-editor)).
+
+**It remembers how you like it.** The Album keeps your sort, its direction, pages or grid, **Every copy**, the Sets
+tab's shelf (Sets, Themes or Spreads) and the set and theme sorts, even after you quit the game. Filters, search and the
+page start fresh each time you open it. A shop link, or a `#missing` search (see [Search tags](#search-tags)), doesn't change the shelf you
+left.
 
 **Open it** with the **Album** button in the campaign header, or press **B** on the campaign screen. The button shows
 how many cards are new since your last visit, for example "Album (12)". The Card Shop opens it too: **Open in Album**
@@ -426,7 +433,9 @@ It has four tabs: **Front**, **Cards**, **Sets** and **Appraisal**. Switch with 
 
 The Front tab is your showcase. Everything on it is **free**. Placing, moving and taking off cost no DP and pay none.
 
-The tab is a short book of pages, two to a spread. Turn with **Q** / **E** (or the arrows at a page's edge).
+The tab is a short book of pages, two to a spread. Turn with **Q** / **E** (or the arrows at a page's edge). A turn plays a page-turn sound (see [Cards](#cards)). When you
+arrive at a spread, a light band sweeps across its Rare and rarer cards: the hero, the showcase, the stands and the
+slab case.
 
 - **Bookplate and hero.** The left page shows the cover you wear, three count lines (cards and copies, sets complete and
   slabs, and how many things you placed) and your 15 [stamps](#stamps). Beside it stands your **hero** on an easel. A slab hero shows in its
@@ -540,7 +549,8 @@ already finished the ten before this update gets the stamp, the card and the sce
 **A keepsake** is a copy marked as a gift from the story. It is yours to keep, show and put in a deck, but:
 - it can't be sold, not at the Sell desk, in **Sell spares** or from the van;
 - it can't be staked at Orvel's Table, and bond trades never take it;
-- it can't go to the Grading Desk: not to grade, crack or send again (Odile says so);
+- it can't go to the Grading Desk: not to grade, crack or send again (Odile says so). At the desk its speed choices,
+  **Crack and resubmit** and **Crack** are greyed, and the odds are hidden;
 - it never counts toward the 3-copy rule, and a new card never pushes it out;
 - Odile's Appraisal says "sells for 0".
 
@@ -552,6 +562,13 @@ One **pocket** per card you own. The pocket shows your best copy, and a line on 
 
 - **Pages.** Two facing pages of 9 pockets (3 by 3). Turn with **Q** / **E**, or the arrows at a page's edge. A turn takes a fifth of a second, and you can keep pressing keys during it. With reduced motion on, it's
   instant. The **grid** shows 25 pockets (5 by 5) instead.
+- **Page-turn sounds.** A turn plays a paper sound. There are three, and the same one never plays twice in a row.
+  Hold a turn key and the turns get shorter and quieter. Turning back sounds a little lower. Reduced motion keeps the
+  sound. Grid pages, the pages/grid switch, the Sets shelf and the cover drawer keep the old, lighter flip.
+- **The foil sweep.** When you arrive at a spread, a light band crosses each Rare, Super, Ultra, Secret or other rarer
+  card, one column after another. It plays once per arrival. It does not play on spreads you pass while you hold a turn
+  key (the one you stop on does). It also does not play in grid mode, with foils off or with reduced motion. Gus's
+  keepsake reveal gets the same sweep.
 - **Every copy.** Switch it on to get one pocket per copy instead of per card.
 - **Sort.** Set number (the default), Name, Rarity, Condition, Value, Newest, or **Theme**. Theme groups the pages under
   archetype headings (Dark Magician, Blue-Eyes...), with a card under each archetype it belongs to, and cards with no
@@ -559,19 +576,57 @@ One **pocket** per card you own. The pocket shows your best copy, and a line on 
 - **Filters.** Rarity, card type, set and **archetype** (type two letters, like the deck editor's Archetype box). The
   state filters are Slabs, Spares, Picked, At desk, Original text, New and Wishlist; when you pick more than one, a
   copy matches if it fits any of them. Active filters show as chips you can click away.
-- **Search** by name or set code (for example `dragon` or `MRD`). Press **/** or **Ctrl+F** (**Cmd+F** on a Mac).
+- **Search** by name or set code (for example `dragon` or `MRD`). Press **/** or **Ctrl+F** (**Cmd+F** on a Mac). Words
+  that start with `#` are [tags](#search-tags).
 - **New** marks copies that arrived since you last closed the Album. The first time you open it, nothing is new.
 
 Select a pocket (Enter or a click) to open the **detail panel** on the right. It shows:
 
 - a big card face, and every **version** and copy you own: rarity, printing, text, condition, slab, value,
   whether it's at the desk or picked for a deck;
-- **Find in packs**: the packs that hold the card, your odds, and a way to buy one. It works as the deck editor's does,
-  Card Trader row included (any card; no cup's pool here). Buying a pack from it asks over the Album, not over the duel board.
-  A pack that arrives later shows as "Also in a pack that arrives later." without a name;
+- **Find in packs**: the packs that hold the card, your odds, and a way to buy one. It is the same panel as the deck
+  editor's, with the same rows, keys and Card Trader row (any card; no cup's pool here). Buying a pack from it asks over
+  the Album, not over the duel board. A pack that arrives later shows as "Also in a pack that arrives later." without a
+  name. A trade that finishes a set says so in the panel;
 - **Wishlist**: adds or removes the card from your wishlist;
 - **Related cards**: cards in the same archetype, and cards that name it or that it names, whether you own them or not.
   A card you own opens in the Album. A card you don't offers Find in packs.
+
+### Search tags
+
+A word that starts with `#` is a **tag**. It picks cards by what you own, not by name. Type it in the Cards tab's
+search box, alone or with name words: `#slab dragon` finds slabs with "dragon" in the name.
+
+| Kind | Tags |
+|---|---|
+| Copy | `#slab` `#raw` `#gem` (Gem Mint, 10) `#mint` (9 or better) `#foil` (a finish that isn't plain) `#spare` `#picked` `#desk` (at the Grading Desk) `#original` (original text) `#new` `#gift` (a copy that cost you nothing, or a keepsake) `#front` (on your front page or a stand) |
+| Wishlist | `#wish` |
+| Rarity | Any word in a rarity's name: `#common` `#super` `#ultra` `#secret` `#ultimate` `#ghost` `#gold` `#starfoil` `#parallel` and so on. A word matches every rarity that has it: `#gold` is Gold Rare and Ghost/Gold Rare |
+| Card type | `#monster` `#spell` `#trap` `#normal` `#effect` `#ritual` `#fusion` `#synchro` `#xyz` `#link` `#pendulum` |
+| Set | `#missing MRD`: see below |
+
+Each tag does what its chip or filter does. `#slab` finds what the **Slabs** chip finds.
+
+**How they combine.**
+- Tags narrow the search. `#slab #ultra` is Ultra Rare slabs.
+- Two rarity tags mean either: `#secret #ultra` is Secret or Ultra. Two card-type tags mean either too.
+- A `-` in front means not: `-#new` leaves out new copies, and `-dragon` leaves out names with "dragon".
+- Copy tags must all fit **one copy**. `#slab #foil` needs a slab that is also a foil, not a slab of one version and a foil
+  of another. In the default view, the pocket shows a copy that fits.
+- Tags also combine with the chips and filters, which narrow as before.
+
+**What you see.** A tag you type becomes a chip in the row of active filters, and **×** on a chip takes it out. The
+"Showing 12 of 340 cards" line adds how the box was read, for example "Reading: #slab · #secret · name 'dragon'". A tag the
+Album doesn't know replaces that with a line like "No tag #sla: did you mean #slab?", and the tag is ignored.
+
+**`#missing`.** `#missing MRD` plus **Enter** opens that set's checklist on **Missing only**. It needs a set code, and
+the set must be open to you: with a code no open set has, the line says "No open set has the code MRD." and nothing
+opens. It makes no chip, and other words typed with it are ignored (the line says so). It leaves the Sets shelf you
+chose as it was.
+
+**Names with `#` or `-` in them.** A `#` followed by a digit is part of a name: "Luster Dragon #2" works. So does a word
+that ends in `-`, like "-Assault-". A leading `-` on other words means "not", so typing all of "I.A.S. -Invasive Alien
+Species-" reads "-Invasive" as "not invasive". Type the name without the dashes.
 
 ### Sets
 
@@ -648,6 +703,17 @@ A finished page reads "Finished" and the date.
 packs is open over the page, the stamp waits and lands when you close it. Your first finished spread (not First Pages)
 brings one scene, once: on the next Album open, before the Album shows, Gus and the spread's curator talk. Finishing one spread
 adds to the **First spread** stamp, and six add to **6 spreads**.
+
+### Open in Album from the deck editor
+
+In the deck editor's bigger card view (campaign, your own collection), **Open in Album** opens the Album on that
+card's pocket. You can also press **A** (not while typing in a box): it opens the card in the bigger view, or else the
+selected card. With no card picked, the status line says "Pick a card first, then press A." The button and **A** are off
+when you own no copy.
+
+Inside, **Back** reads "Back to deck". **Esc** (or **B** on a controller) closes the Album and puts the editor back exactly as you left it: the deck, the
+unsaved dot, the search and the selected card. A pack you buy or a card you trade for in the Album's Find in packs updates the editor's lists when you
+return.
 
 ### Appraisal
 

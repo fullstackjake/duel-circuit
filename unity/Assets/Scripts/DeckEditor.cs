@@ -396,6 +396,12 @@ namespace YgoCampaign.Game
             if (owned != null)
                 SetStatus($"Collection mode: you can use the {owned.Total} cards you own ({owned.Distinct} different). Buy packs in the Card Shop for more.");
             OfferRecovery();
+            PadLegend();
+        }
+
+        /// <summary>The pad's legend for the editor (on open, and again when the Album opened over it closes).</summary>
+        private static void PadLegend()
+        {
 #if ENABLE_INPUT_SYSTEM
             ControllerSupport.Legend = "A  look  ·  A again  add / remove  ·  X  to / from Side  ·  Y  favorite  ·  hold A  drag  ·  B  back  ·  LB / RB  page  ·  "
                                        + $"{ControllerBindings.Label(PadAction.Terms)}  more filters  ·  D-pad  jump";
@@ -679,6 +685,9 @@ namespace YgoCampaign.Game
         private void Update()
         {
             if (!IsOpen) return;
+            // The Album opened over the editor (Open in Album) has the keys until it closes; the editor stays as it was.
+            if (AlbumOver?.Invoke() == true) { _albumWasOver = true; return; }
+            if (_albumWasOver) { _albumWasOver = false; _keysTakenFrame = Time.frameCount; return; } // the Esc that closed it is the Album's
             _shownFrame = Time.frameCount;
             // Ctrl/Cmd+S, Z, Y, F, "/", and Esc closing the top thing, then leaving (DeckEditor.Keys); before FocusInput, which
             // moves the one-frame grace after typing on.
@@ -1163,6 +1172,7 @@ namespace YgoCampaign.Game
             if (picker)
             {
                 BuildReadingTabs(panel, info);
+                BuildAlbumButton(panel, info);
                 if (_copiesTab) BuildCopiesView(info, keepScroll: false);
                 ShowReadingTab();
             }

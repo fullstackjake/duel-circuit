@@ -333,15 +333,20 @@ namespace YgoCampaign.Game
             else
             {
                 var info = _cards.Get(copy.Code);
-                if (copy.IsSlab) SlabView.Create(_detail, new Vector2(-490 + 30 + 180, 411 - 20 - 293) , SlabView.Size.Full, copy, info, SetCode(copy), scale: 0.62f);
+                // The slab's top at the panel's 20 and its right edge clear of the facts at 300 (its label clear of the speed cards at 400:
+                // JAK-43 review).
+                if (copy.IsSlab) SlabView.Create(_detail, new Vector2(-490 + 30 + 140, 411 - 20 - 182), SlabView.Size.Full, copy, info, SetCode(copy), scale: 0.62f).name = "DeskSlab";
                 else Thumb(_detail, new Vector2(-490 + 30 + 120, 411 - 20 - 175), new Vector2(240, 350), copy, info);
                 var facts = Ui.Text(Ui.Box(_detail, 300, 20, 650, 160),
                     $"<b><size=26>{info?.Name}</size></b>\n{CardFoil.ColoredName(copy.Rarity)}\n<color={Grades.Color(copy.Shown)}>{Grades.Glyph(copy.Shown)} {Grades.Describe(copy)}</color>\n"
                     + $"Worth now <color=#FFC940>{Collection.Value(copy):N0} DP</color>", TextRole.Body, Color.white, TextAnchor.UpperLeft);
                 facts.supportRichText = true;
 
+                // A keepsake never goes to Gauge & Gilt (JAK-42): no odds, and its speed cards and buttons are greyed (JAK-43).
+                bool keepsake = copy.IsKeepsake;
                 // What comes back: the odds (a Raw copy's never show its number).
-                Ui.Text(Ui.Box(_detail, 300, 190, 600, 20), "WHAT COMES BACK", TextRole.Caption, new Color(1, 1, 1, 0.5f), TextAnchor.MiddleLeft);
+                if (!keepsake) {
+                Ui.Text(Ui.Box(_detail, 300, 190, 600, 20), "WHAT COMES BACK", TextRole.Caption, new Color(1, 1, 1, 0.5f), TextAnchor.MiddleLeft).name = "Odds";
                 var parts = copy.IsSlab
                     ? new[] { (100 - GradingDesk.OddsHigher, $"stays {copy.Slab}: {100 - GradingDesk.OddsHigher}%", "#C9A04A"), (GradingDesk.OddsHigher, $"{Math.Min(10, copy.Slab + 1)}: {GradingDesk.OddsHigher}%", "#7BD88F") }
                     : new[] { (GradingDesk.OddsLower, $"one lower {GradingDesk.OddsLower}%", "#5A6478"), (GradingDesk.OddsSame, $"its true grade {GradingDesk.OddsSame}%", "#C9A04A"), (GradingDesk.OddsHigher, $"one higher {GradingDesk.OddsHigher}%", "#7BD88F") };
@@ -355,6 +360,7 @@ namespace YgoCampaign.Game
                     bx += w;
                 }
                 if (copy.IsSlab) Ui.Text(Ui.Box(_detail, 300, 268, 600, 20), $"never lower than {copy.Slab}", TextRole.Caption, new Color(0.8f, 0.83f, 0.9f), TextAnchor.MiddleLeft);
+                }
 
                 // Standard or express.
                 for (int i = 0; i < 2; i++)
@@ -362,12 +368,14 @@ namespace YgoCampaign.Game
                     bool express = i == 1;
                     int fee = GradingDesk.FeeFor(Collection, copy, express);
                     var card = Ui.Box(_detail, 30 + i * 320, 400, 300, 96);
-                    Ui.Image(card, _express == express ? Ui.Hex("#C9A04A") : Ui.Hex("#1E2535"));
+                    card.name = express ? "Express" : "Standard";
+                    bool lit = _express == express && !keepsake;
+                    Ui.Image(card, lit ? Ui.Hex("#C9A04A") : Ui.Hex("#1E2535"));
                     var inner = Ui.Box(card, 2, 2, 296, 92);
-                    Ui.Image(inner, _express == express ? Ui.Hex("#2A2418") : Ui.Hex("#1E2535"));
-                    var t = Ui.Text(inner, $"<b>{(express ? "Express" : "Standard")}</b> · {fee:N0} DP\n<size=14>{(express ? "back now" : $"back after {GradingDesk.Turnaround} duels")}</size>", TextRole.Body, Color.white);
+                    Ui.Image(inner, lit ? Ui.Hex("#2A2418") : Ui.Hex("#1E2535"));
+                    var t = Ui.Text(inner, $"<b>{(express ? "Express" : "Standard")}</b> · {fee:N0} DP\n<size=14>{(express ? "back now" : $"back after {GradingDesk.Turnaround} duels")}</size>", TextRole.Body, keepsake ? new Color(1, 1, 1, 0.4f) : Color.white);
                     t.supportRichText = true;
-                    Ui.Clickable(card, () => { _express = express; Show(_tab); }, style: HoverStyle.Tile);
+                    if (!keepsake) Ui.Clickable(card, () => { _express = express; Show(_tab); }, style: HoverStyle.Tile);
                 }
                 Ui.Text(Ui.Box(_detail, 30, 500, 920, 20), "Fee by value: under 300 → 100 · under 900 → 300 · under 2,000 → 1,000 · 2,000 and up → 2,500", TextRole.Caption, new Color(0.6f, 0.65f, 0.75f), TextAnchor.MiddleLeft);
 
@@ -393,13 +401,17 @@ namespace YgoCampaign.Game
                 var submit = Ui.BoxButton(_detail, 30, 556, 440, 70,
                     armed ? $"Confirm · {cost:N0} DP" : copy.IsSlab ? $"Crack and resubmit · {cost:N0} DP" : $"Send to Gauge & Gilt · {cost:N0} DP",
                     () => Submit(copy, key), TextRole.Subhead);
+                submit.name = "Submit";
                 submit.targetGraphic.color = blocked != null ? Ui.Hex("#2A3448") : armed ? Ui.Hex("#FFC940") : Ui.Hex("#B8432F");
                 if (armed) submit.GetComponentInChildren<Text>().color = Ui.Hex("#161B27");
+                if (keepsake) { submit.interactable = false; submit.GetComponentInChildren<Text>().color = new Color(1, 1, 1, 0.4f); }
                 if (copy.IsSlab)
                 {
                     var crackKey = $"crack:{copy.Id}";
                     bool crackArmed = _armed == crackKey && Time.unscaledTime - _armedAt < 5;
-                    Ui.BoxButton(_detail, 490, 556, 300, 70, crackArmed ? "Crack: it becomes Raw again" : "Crack · free", () => Crack(copy, crackKey), TextRole.Label);
+                    var crack = Ui.BoxButton(_detail, 490, 556, 300, 70, crackArmed ? "Crack: it becomes Raw again" : "Crack · free", () => Crack(copy, crackKey), TextRole.Label);
+                    crack.name = "Crack";
+                    if (keepsake) { crack.interactable = false; crack.GetComponentInChildren<Text>().color = new Color(1, 1, 1, 0.4f); }
                 }
             }
             AtTheDesk();
@@ -494,6 +506,39 @@ namespace YgoCampaign.Game
         /// <summary>For checks: crack clicks refused (a keepsake).</summary>
         public int DebugCrackRefusals { get; private set; }
         /// <summary>For checks: the status line's words.</summary>
+        /// <summary>For checks: the slab's lowest point and the speed cards' highest, in the panel's px from its top (a slab
+        /// that ends above the cards shows its whole label); (-1, -1) with no slab shown.</summary>
+        public (float slabBottom, float cardsTop) DebugSlabClearance
+        {
+            get
+            {
+                var slab = _detail.GetComponentsInChildren<RectTransform>().FirstOrDefault(r => r.name == "DeskSlab");
+                var card = _detail.GetComponentsInChildren<RectTransform>().FirstOrDefault(r => r.name == "Standard");
+                if (slab == null || card == null) return (-1, -1);
+                float Top(Vector3 world) => -(_detail.InverseTransformPoint(world).y - _detail.rect.yMax); // px below the top
+                float bottom = slab.GetComponentsInChildren<RectTransform>().Where(r => r.gameObject.activeInHierarchy && r.name != "Shadow").Max(r =>
+                {
+                    var c = new Vector3[4];
+                    r.GetWorldCorners(c);
+                    return Top(c[0]);
+                });
+                var cc = new Vector3[4];
+                card.GetWorldCorners(cc);
+                return (bottom, Top(cc[1]));
+            }
+        }
+        /// <summary>For checks: the detail's controls (the Submit and Crack buttons on, the odds shown, a speed card clickable).</summary>
+        public (bool submit, bool crack, bool odds, bool speed) DebugDeskControls
+        {
+            get
+            {
+                var buttons = _detail.GetComponentsInChildren<Button>();
+                bool On(string name) => buttons.Any(b => b.name == name && b.interactable);
+                bool odds = _detail.GetComponentsInChildren<Text>().Any(t => t.name == "Odds" || t.transform.parent?.name == "Odds") || _detail.GetComponentsInChildren<RectTransform>().Any(r => r.name == "Odds");
+                bool speed = _detail.GetComponentsInChildren<RectTransform>().Any(r => (r.name == "Standard" || r.name == "Express") && r.GetComponent<Clickable>() != null);
+                return (On("Submit"), On("Crack"), odds, speed);
+            }
+        }
         public string DebugStatusText => System.Text.RegularExpressions.Regex.Replace(_status.text, "<.*?>", "");
         /// <summary>For checks: the Grade tab's ▲ line for the selected copy ("" when none).</summary>
         public string DebugBlockedLine => _detail.GetComponentsInChildren<Text>().FirstOrDefault(t => t.name == "Blocked" || t.transform.parent.name == "Blocked")?.text is string b

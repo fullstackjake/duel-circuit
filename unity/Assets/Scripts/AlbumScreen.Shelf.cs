@@ -23,6 +23,8 @@ namespace YgoCampaign.Game
         {
             public RectTransform Root = null!, Chips = null!;
             public SlabView.SlabPocket Slab = null!;
+            /// <summary>The slab card's cover key for the arrival sweep (the Album's reserved range).</summary>
+            public uint Key;
             public GameObject Pool = null!, Dust = null!, Plate = null!, NameOnly = null!, Pick = null!, Target = null!;
             public Text PlateLine1 = null!, PlateLine2 = null!, PlateName = null!, Name = null!, PickName = null!;
             public int Stand = -1;
@@ -40,6 +42,7 @@ namespace YgoCampaign.Game
         {
             public RectTransform Root = null!, Chips = null!;
             public SlabView.SlabPocket Slab = null!;
+            public uint Key;
             public GameObject Fill = null!;
             public Text LipLeft = null!, LipRight = null!;
             public int Index = -1;
@@ -85,6 +88,7 @@ namespace YgoCampaign.Game
             v.Pool = pool.gameObject;
             v.Dust = Dashed(v.Root, 0, 0, 152, 222, T.TextDim.WithAlpha(0.25f), 1).gameObject;
             v.Slab = SlabView.Pocketed(v.Root, new Vector2(0, 20), SlabView.Size.Shelf);
+            v.Key = CardFoil.AlbumKeys | (uint)_pocketKeys++;
             // The clear acrylic base: a veil, a lit top edge, a darker front face.
             var stand = Ui.Box(v.Root, -4, 222, 160, 40);
             Ui.Image(stand, T.Text.WithAlpha(0.06f)).raycastTarget = false;
@@ -161,7 +165,8 @@ namespace YgoCampaign.Game
             var sc = Stand(stand);
             var copy = sc?.Copy;
             var info = copy != null ? Info(copy.Code) : null;
-            SlabView.Bind(v.Slab, copy, info, copy?.Set ?? "");
+            if (!ReferenceEquals(v.Slab.Copy, copy)) CardFoil.Prizes.Remove(v.Key);
+            SlabView.Bind(v.Slab, copy, info, copy?.Set ?? "", v.Key);
             v.Slab.Group.alpha = sc?.AtDesk == true ? 0.55f : 1;
             v.Dust.SetActive(copy == null);
             v.Pool.SetActive(true);
@@ -227,6 +232,7 @@ namespace YgoCampaign.Game
                 Notch(w.Root, 245);
                 // The case at (13, 6, 218, 318) in the well: its centre from the well's.
                 w.Slab = SlabView.Pocketed(w.Root, new Vector2(13 + 109 - 122.5f, 172.5f - (6 + 159)), SlabView.Size.Case);
+                w.Key = CardFoil.AlbumKeys | (uint)_pocketKeys++;
                 w.LipLeft = Line(w.Root, 13, 326, 218, 17, "", TextRole.Caption, T.Text);
                 w.LipRight = Line(w.Root, 13, 326, 218, 17, "", TextRole.Caption, T.Gold, TextAnchor.MiddleRight);
                 w.Chips = Ui.Box(w.Root, 19, 12, 200, 18);
@@ -248,7 +254,8 @@ namespace YgoCampaign.Game
                 var copy = at < _fCase.Count ? _fCase[at] : null;
                 w.Index = copy != null ? at : -1;
                 var info = copy != null ? Info(copy.Code) : null;
-                SlabView.Bind(w.Slab, copy, info, copy?.Set ?? "");
+                if (!ReferenceEquals(w.Slab.Copy, copy)) CardFoil.Prizes.Remove(w.Key); // another slab here: the last one's sweep ends
+                SlabView.Bind(w.Slab, copy, info, copy?.Set ?? "", w.Key);
                 w.Fill.SetActive(copy != null);
                 Clear(w.Chips);
                 if (copy == null) { w.LipLeft.text = w.LipRight.text = ""; continue; }
@@ -459,6 +466,9 @@ namespace YgoCampaign.Game
         // ---- For checks -------------------------------------------------------------------------------------------------
 
         public int DebugPlatesChosen { get; private set; }
+        /// <summary>For checks: each shown stand's grade words and the space between its words on screen (px).</summary>
+        public List<(string text, float gap)> DebugStandGaps => ShownHolders.Where(h => h.Shelf != null && h.Shelf.Root.gameObject.activeInHierarchy)
+            .SelectMany(h => h.Shelf!.Stands).Where(v => v.Root.gameObject.activeInHierarchy && v.Slab.Copy != null).Select(v => SlabView.DebugGradeGap(v.Slab)).ToList();
         /// <summary>For checks: each shown stand's page (0 shelf A, 1 shelf B) and its case's left x on the page.</summary>
         public List<(int stand, float x)> DebugStandX => ShownHolders.Where(h => h.Shelf != null && h.Shelf.Root.gameObject.activeInHierarchy)
             .SelectMany(h => h.Shelf!.Stands.Where(v => v.Root.gameObject.activeInHierarchy)).Select(v => (v.Stand, v.Root.anchoredPosition.x)).ToList();

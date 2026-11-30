@@ -355,7 +355,9 @@ namespace YgoCampaign.Game
 
         // ---- The prized moment -------------------------------------------------------------------------
 
-        public enum PrizeKind { None, Glint, Full }
+        /// <summary>None; Glint and Full (a prized copy arriving face-up); Sweep (shader kind 3), the Album's arrival band over
+        /// a Rare-or-better pocket (ALBUM-NEXT-ART 5).</summary>
+        public enum PrizeKind { None, Glint, Full, Sweep }
 
         /// <summary>
         /// Which copies have a moment when they arrive face-up: the full one for a Gem Mint Secret Rare up to a Collector's
@@ -382,7 +384,31 @@ namespace YgoCampaign.Game
             public Color Color;
         }
 
+        /// <remarks>Keys <see cref="AlbumKeys"/> up to AlbumKeys + 0xFFFF belong to the Album (its pockets' sweeps); duel code
+        /// never uses that range, and the Album clears it when it closes.</remarks>
         public static readonly System.Collections.Generic.Dictionary<uint, PrizeRun> Prizes = new System.Collections.Generic.Dictionary<uint, PrizeRun>();
+
+        /// <summary>The Album's reserved cover keys: 0xA1B00000 | pool index.</summary>
+        public const uint AlbumKeys = 0xA1B00000;
+        public static bool IsAlbumKey(uint key) => (key & 0xFFFF0000) == AlbumKeys;
+
+        /// <summary>The Album sweep's strength (the colour's alpha): Rare to Shatterfoil 0.18, Ultra to Secret 0.28, Ghost,
+        /// Quarter Century and Starlight 0.35 (these split red and blue); below Rare none.</summary>
+        public static float SweepStrength(Rarity r) =>
+            r < Rarity.Rare ? 0
+            : r == Rarity.GhostRare || r == Rarity.GhostGoldRare || r == Rarity.QuarterCenturySecretRare || r == Rarity.StarlightRare ? 0.35f
+            : r >= Rarity.UltraRare ? 0.28f : 0.18f;
+
+        /// <summary>For checks: how many Album sweep runs are live (keys in the reserved range).</summary>
+        public static int AlbumSweeps { get { int n = 0; foreach (var k in Prizes.Keys) if (IsAlbumKey(k)) n++; return n; } }
+
+        /// <summary>Drops every Album sweep (the Album closing, a redraw that starts its own).</summary>
+        public static void ClearAlbumSweeps(uint keep = 0)
+        {
+            var drop = new System.Collections.Generic.List<uint>();
+            foreach (var k in Prizes.Keys) if (IsAlbumKey(k) && k != keep) drop.Add(k);
+            foreach (var k in drop) Prizes.Remove(k);
+        }
 
         /// <summary>The color a rarity's moment glows in (the sweep's tint and its stars).</summary>
         public static Color PrizeColor(Rarity r) => Ui.Hex(r switch
@@ -397,6 +423,8 @@ namespace YgoCampaign.Game
 
         private uint _cover;
         private bool _prizeOn;
+        /// <summary>The cover key a prize run is looked up by (0: none), kept when a picture is drawn again.</summary>
+        public uint Cover => _cover;
 
         private static Shader? LoadShader()
         {
@@ -527,9 +555,9 @@ namespace YgoCampaign.Game
             {
                 _material.EnableKeyword("_PRIZE");
                 var color = run.Color;
-                color.a = run.Calm && run.Kind == PrizeKind.Glint ? 0.5f : 1;
+                if (run.Kind != PrizeKind.Sweep) color.a = run.Calm && run.Kind == PrizeKind.Glint ? 0.5f : 1; // a sweep's alpha is its strength
                 _material.SetColor("_PrizeColor", color);
-                _material.SetFloat("_PrizeKind", run.Calm ? 2 : run.Kind == PrizeKind.Glint ? 1 : 0);
+                _material.SetFloat("_PrizeKind", run.Kind == PrizeKind.Sweep ? 3 : run.Calm ? 2 : run.Kind == PrizeKind.Glint ? 1 : 0);
                 _prizeOn = true;
             }
             _material.SetFloat("_PrizeTime", t); // below 0 until it starts: the shader shows nothing yet

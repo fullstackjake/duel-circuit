@@ -563,7 +563,7 @@ art, no likeness to Yu-Gi-Oh! anime characters or other franchises. Their full l
 
 Known gaps from the spec's "As built" section:
 
-- [ ] **Listen to it.** Nothing was heard; the page turn reuses `flip`.
+- [ ] **Listen to it.** Nothing was heard. The page turn plays its own sounds since JAK-43 (checked by numbers only).
 - [ ] **Try a real gamepad.** LT/RT (tabs) and X (Every copy, wishlist, missing/owned, shelf switch) especially.
 - [ ] **Try the mouse by hand:** hover states and dragging the page scrubber.
 - [ ] **Windows is untested.**
@@ -578,9 +578,9 @@ slab case pages; "As built: JAK-40" at the end of the spec). Not tested:
 - [ ] The app on the owner's real save (6 slabs on stands and in the case; nothing lost on re-save).
 - [ ] Reduced-motion and foil-off screenshots, and a no-pictures run.
 - [ ] A screenshot of the sale warning (Grading Desk and van).
-- [ ] Small polish (also filed under JAK-43): stand labels at 720p lose the word space ("GEMMINT"); the shelf key hints are
-  fixed per spread (they offer keys that do nothing on a pick or with 0 slabs); with 0 slabs the panel shows Gus's pocket,
-  not the empty-case text; the check's test slabs carry a 2002 printed date for modern sets.
+- [x] Small polish (filed under JAK-43): stand labels at 720p lose the word space ("GEMMINT"); the shelf key hints are
+  fixed per spread; with 0 slabs the panel shows Gus's pocket, not the empty-case text; the check's test slabs carry a
+  2002 printed date for modern sets. Done 2026-11-30 with JAK-43 (below).
 
 Next round, designed 2026-11-29 (docs/dev/ALBUM-NEXT-SPEC-2026-11-29.md, owner decisions recorded): JAK-40 front page,
 Champion's shelf and slab case (all free; JAK-40 is built); JAK-41 stamps and covers with JAK-42 Gus's keepsake and the keepsake flag;
@@ -593,17 +593,16 @@ Left or not tested:
 
 - [x] **Unearnable until JAK-44 (spreads):** the `spread-1` and `spreads-6` stamps, and so the Patchwork and Library
   Buckram covers. Done 2026-11-29 with JAK-44 (below).
-- [ ] **The reveal has no foil sweep.** It needs `SlabView` (JAK-43's foil sweep).
-- [ ] **Page-turn sounds are not wired** (`pageturn`, `pageturn_fast` are built and checked; only `stamp` and the closed
-  cover's `pageturn` play). JAK-43.
-- [ ] **Tile painting takes 153 ms** on a worker thread (budget 60 ms).
+- [x] **The reveal has no foil sweep.** Done 2026-11-30 with JAK-43.
+- [x] **Page-turn sounds are not wired.** Done 2026-11-30 with JAK-43.
+- [ ] **Tile painting takes 133 to 141 ms** on a worker thread (budget 60 ms; was 153 ms). JAK-43 did not reach the budget.
 - [ ] **Cover colour distance** (delta E) is up to 9.9 against a target of 8.
 - [ ] **The drawer's thumbs use about 59 elements** each (target 30).
-- [ ] **The Grading Desk's grade and crack buttons still look enabled for a keepsake.** Pressing one refuses. Grey them.
+- [x] **The Grading Desk's grade and crack buttons still look enabled for a keepsake.** Greyed 2026-11-30 with JAK-43.
 - [ ] **Audio was never heard** (the six new sounds are checked by numbers only).
 - [ ] A real gamepad on the drawer, the buy confirm and Gus's page; real mouse; Windows.
 - [ ] The app on the owner's real save (its back-dated stamps: cards-100, 250, 500 and slab-1; nothing lost on re-save).
-- [ ] The `DebugRevealLog` switch in `AlbumScreen.Cover.cs` is left in (off). Remove it.
+- [x] The `DebugRevealLog` switch in `AlbumScreen.Cover.cs` is left in (off). Removed 2026-11-30 with JAK-43.
 - [ ] Filed outside this round: JAK-46 (the order of the seen line), JAK-47 (the shop's DB1 tag at 1080p).
 
 JAK-44 (the 8 themed spreads, the Spreads shelf, spread stamps, Library Buckram, the first-spread scenes) built 2026-11-29
@@ -617,6 +616,16 @@ JAK-44 (the 8 themed spreads, the Spreads shelf, spread stamps, Library Buckram,
 - [ ] A met rival whose card is hidden can't occur with today's data, so no row covers it.
 - [ ] The `road:<rank>` rule word is parsed and inert. JAK-45 turns it on (`SpreadContext.RoadOpen`, the `the-road` spread).
 - [ ] The Foil Case has no Parallel Rare pocket (none in a booster before 2022). Revisit when 2022 sets reach the shop.
+
+JAK-43 (page-turn sounds, the foil sweep, view memory, `#` search tags, Open in Album from the deck editor, one shared Find
+in packs panel, and the leftovers) built 2026-11-30 ("As built: JAK-43" at the end of the spec). Not tested or left:
+
+- [ ] **Listen to the three page turns, the fast ones and the lower back turn.** Checked by numbers only.
+- [ ] **Tile painting is 133 to 141 ms** on its worker thread (budget 60 ms). The cover tiles still take too long.
+- [ ] **Mono timings are not measured** (the tag search, the sweep and the panel were timed in the editor and the harness).
+- [ ] A real gamepad on Open in Album (the pad's B back to the deck) and on the shared panel.
+- [ ] Real mouse on the tag chips and the Open in Album button; Windows.
+- [ ] The app on the owner's real save (the `albumview` line saving and loading; nothing lost on re-save).
 
 ## Keep copies (built 2026-11-29; docs/dev/KEEP-COPIES-SPEC-2026-11-28.md)
 

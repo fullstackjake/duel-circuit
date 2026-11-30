@@ -90,6 +90,8 @@ namespace YgoCampaign.Game
             // R: the recipe menu (campaign; DeckEditor.RecipeMenu). Not while typing or under an overlay.
             if (nav.R && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf && OwnedCards != null) { OpenRecipeMenu(); Take(); return; }
             if (nav.P && !command && !grace && FindOffered && _browser == null && _savePrompt == null) { KeyFindPacks(); Take(); return; }
+            // A: Open in Album (campaign, your own collection), on the reading view's card, else the selected one (DeckEditor.Album).
+            if (nav.A && !command && !grace && AlbumOffered && _browser == null && _savePrompt == null && !_handOverlay.gameObject.activeSelf && !MoreOpen) { KeyOpenInAlbum(); Take(); return; }
             // The reading view's copy picker (C switches its tab; arrows, Enter, Backspace on Your copies), and C over the editor:
             // the reading view on Your copies for the selected card (DeckEditor.Copies). Campaign, your own collection; not while typing.
             if (_reading != null && !command && !grace && _savePrompt == null && ReadingKeys(nav)) { Take(); return; }

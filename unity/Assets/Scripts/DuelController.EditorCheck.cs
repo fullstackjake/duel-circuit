@@ -1127,6 +1127,8 @@ namespace YgoCampaign.Game
 
             // ==== EDITOR-TOKENS (docs/dev/EDITOR-TOKENS-SPEC-2026-11-29.md section 3) ========================================
             yield return EditorTokensRows(folder, Report, Shot, Press, Frames, PadPress, mouse);
+            // ==== JAK-43: Open in Album from the editor and back; the shared Find in packs panel ===========================
+            yield return EditorAlbumRows(Report, Shot, Press, Frames, PadPress);
 
             InputSystem.RemoveDevice(mouse);
             InputSystem.RemoveDevice(keys);
@@ -1513,6 +1515,303 @@ namespace YgoCampaign.Game
                 }
             }
             Report($"(tokens) no DP moved in the Card Trader rows ({dpC} -> {profile.Dp})", profile.Dp == dpC);
+            if (_campaignScreen.IsOpen) _campaignScreen.Close();
+        }
+
+        /// <summary>
+        /// JAK-43's rows in -editorcheck (ALBUM-NEXT-UI 11; the shared Find in packs panel): Open in Album on the reading view's
+        /// tab bar (off for a card you don't own) and key A; the Album over the editor on that card's pocket, Back reading
+        /// "Back to deck"; Esc, B and Back to deck coming back to the editor exactly as it was; the panel's hint on the Trader's
+        /// row, no tooltip on a disabled Trader button, and a trade that completes a set said in the panel.
+        /// </summary>
+        private IEnumerator EditorAlbumRows(Action<string, bool> report, Func<string, IEnumerator> Shot, Func<Key[], IEnumerator> Press,
+            Func<int, IEnumerator> Frames, Func<GamepadButton, IEnumerator> PadPress)
+        {
+            void Report(string what, bool ok) => report("JAK-43: " + what, ok);
+            var profile = _campaign.Profile!;
+            var album = _album;
+            if (_editor.IsOpen) _editor.Close();
+            var owned = profile.Collection.Codes.Select(code => _cardPack!.Get(code)).FirstOrDefault(k => k != null && k.Alias == 0 && (k.Type & CardType.Monster) != 0);
+            var notOwned = _cardPack!.All.FirstOrDefault(k => k.Alias == 0 && k.Code < 100000000 && profile.Collection.Owned(k.Code) == 0);
+            if (owned == null || notOwned == null) { Report("an owned and an unowned card", false); yield break; }
+
+            // ---- The Album's first-open scene over the editor: its Enters advance the story, never the editor -------------------
+            AlbumScreen.DebugSkipCoverMoment = false;
+            AlbumScreen.DebugNewSession();
+            profile.AlbumOpened = false;
+            profile.Seen.Remove("album-gift");
+            _campaign.Save();
+            _campaignScreen.Open();
+            yield return Frames(3);
+            _campaignScreen.DebugEditDeck();
+            yield return new WaitForSecondsRealtime(0.5f);
+            _editor.DebugShow(owned);
+            yield return Frames(2);
+            // No reading view: the focus is on the results, where an Enter that reached the editor would add a card.
+            var beforeScene = _editor.DebugEditorState;
+            yield return Press(new[] { Key.A });
+            yield return Frames(3);
+            bool sceneOpen = _storyScreen.IsOpen;
+            int enters = 0;
+            for (int i = 0; i < 30 && _storyScreen.IsOpen; i++) { yield return Press(new[] { Key.Enter }); enters++; yield return Frames(2); }
+            for (int i = 0; i < 20 && _storyScreen.IsOpen; i++) { _storyScreen.DebugAdvance(); yield return Frames(2); }
+            if (_storyScreen.IsOpen) _storyScreen.DebugFinish();
+            yield return Frames(4);
+            var duringScene = _editor.DebugEditorState;
+            Report($"A on a save that never opened the Album: Gus's scene plays over the editor ({sceneOpen}); its {enters} Enters add no card and touch nothing (deck {duringScene.deck == beforeScene.deck}, unsaved {duringScene.dirty}, focus {duringScene.focus}); then the Album opens on the card ({album.IsOpen && album.FromEditor}, tab {album.DebugTab})",
+                sceneOpen && enters > 0 && duringScene.Equals(beforeScene) && album.IsOpen && album.FromEditor && album.DebugTab == AlbumScreen.Tab.Cards);
+            yield return Shot("album-first-open-over-editor");
+            yield return Press(new[] { Key.Escape });
+            yield return Frames(3);
+            Report($"...and Esc puts the editor back as it was ({_editor.DebugEditorState.Equals(beforeScene)}, focus {_editor.DebugEditorState.focus})", !album.IsOpen && _editor.IsOpen && _editor.DebugEditorState.Equals(beforeScene));
+            _editor.Close();
+            yield return Frames(2);
+            if (_campaignScreen.IsOpen) _campaignScreen.Close();
+            AlbumScreen.DebugSkipCoverMoment = true;
+            profile.AlbumOpened = true;
+            profile.AlbumLastSeen = profile.Collection.All.Select(x => x.Id).DefaultIfEmpty(0).Max();
+            _campaign.Save();
+            _campaignScreen.Open();
+            yield return Frames(3);
+            _campaignScreen.DebugEditDeck();
+            yield return new WaitForSecondsRealtime(0.5f);
+
+            // The reading view's tab bar: Open in Album, and its tooltip; off for a card you don't own.
+            _editor.DebugShow(notOwned);
+            yield return Frames(2);
+            _editor.DebugReading();
+            yield return Frames(2);
+            var off = _editor.DebugAlbumButton;
+            Report($"the reading view of a card you don't own: Open in Album shown ({off.shown}) and off ({!off.on}), its tooltip \"{off.tip}\"", off.shown && !off.on && off.tip == "You don't own a copy yet.");
+            yield return Press(new[] { Key.A });
+            yield return Frames(2);
+            Report($"A on it opens no Album ({album.IsOpen})", !album.IsOpen && _editor.IsOpen);
+            yield return Press(new[] { Key.Escape });
+            _editor.DebugShow(owned);
+            yield return Frames(2);
+            _editor.DebugReading();
+            yield return Frames(2);
+            var on = _editor.DebugAlbumButton;
+            var buttons = _editor.DebugReadingButtons;
+            Report($"the reading view of a card you own: Open in Album on ({on.on}), its tooltip \"{on.tip}\"; the buttons {string.Join(", ", buttons)}",
+                on.shown && on.on && on.tip == "This card's pocket in your Album. (A)" && buttons.Contains("Open in Album"));
+            yield return Shot("album-link-button");
+            var before = _editor.DebugEditorState;
+            yield return Press(new[] { Key.A });
+            yield return Frames(4);
+            var pocket = album.DebugCursorPocket;
+            Report($"A: the Album over the editor ({album.IsOpen}, the editor open {_editor.IsOpen}) on Cards ({album.DebugTab}) at {owned.Name}'s pocket ({pocket.code}); Back reads \"{album.DebugBackLabel}\"; search empty (\"{album.DebugSearchText}\"); no closed cover",
+                album.IsOpen && _editor.IsOpen && album.FromEditor && album.DebugTab == AlbumScreen.Tab.Cards && pocket.code == Banlist.BaseCode(owned.Code, _cardPack)
+                && album.DebugBackLabel == "Back to deck" && album.DebugSearchText == "" && !album.DebugCoverShown);
+            yield return Shot("album-from-editor");
+            yield return Press(new[] { Key.Escape });
+            yield return Frames(3);
+            var afterEsc = _editor.DebugEditorState;
+            Report($"Esc closes the Album and the editor is as it was (reading {afterEsc.reading == before.reading}, tab {afterEsc.copiesTab == before.copiesTab}, selected {afterEsc.selected == before.selected}, search {afterEsc.search == before.search}; reading view open {_editor.DebugReadingOpen})",
+                !album.IsOpen && _editor.IsOpen && afterEsc.Equals(before) && _editor.DebugReadingOpen);
+            yield return Shot("album-back-in-editor");
+            // The tab bar's button itself, then the pad's B.
+            _editor.DebugAlbumClick();
+            yield return Frames(4);
+            bool clicked = album.IsOpen && album.FromEditor;
+            yield return PadPress(GamepadButton.East);
+            yield return Frames(3);
+            Report($"the Open in Album button opens it too ({clicked}); the pad's B closes it back to the editor ({!album.IsOpen && _editor.IsOpen && _editor.DebugReadingOpen})",
+                clicked && !album.IsOpen && _editor.IsOpen && _editor.DebugReadingOpen);
+            // A on the selected card (no reading view), and the header's Back to deck.
+            yield return Press(new[] { Key.Escape });
+            yield return Frames(2);
+            var sel = _editor.DebugEditorState;
+            yield return Press(new[] { Key.A });
+            yield return Frames(4);
+            bool openSel = album.IsOpen && album.DebugCursorPocket.code == Banlist.BaseCode(owned.Code, _cardPack);
+            album.DebugBack();
+            yield return Frames(3);
+            Report($"A with no reading view: the Album on the selected card ({openSel}); Back to deck returns to the editor as it was ({_editor.DebugEditorState.Equals(sel)})",
+                openSel && !album.IsOpen && _editor.IsOpen && !_editor.DebugReadingOpen && _editor.DebugEditorState.Equals(sel));
+            // ---- A pack bought in the Album over the editor: the shop's question and opening own the keys -----------------------
+            {
+                var sale = (_campaign.Shelves()?.OnSale ?? new List<PackSet>()).Where(st => st.Pool.Count > 0).SelectMany(st => st.Pool.Values.SelectMany(x => x)).Distinct()
+                    .Select(k => _cardPack.Get(k)).FirstOrDefault(k => k != null && k.Alias == 0 && profile.Collection.Owned(k.Code) == 0);
+                if (sale == null) Report("a card in a pack on sale", false);
+                else
+                {
+                    DebugAtLeastDp(profile, 50_000);
+                    _editor.DebugShow(owned);
+                    yield return Frames(2);
+                    _editor.DebugReading();
+                    yield return Frames(2);
+                    var beforeBuy = _editor.DebugEditorState;
+                    int dpBuy = profile.Dp;
+                    yield return Press(new[] { Key.A });
+                    yield return Frames(4);
+                    album.DebugOpenFind(sale.Code);
+                    yield return Frames(3);
+                    bool asked = album.DebugFindBuy();
+                    yield return Frames(3);
+                    yield return Press(new[] { Key.Escape }); // "Not now" on the shop's question
+                    yield return Frames(3);
+                    var declined = _editor.DebugEditorState;
+                    bool backInAlbum = album.IsOpen;
+                    yield return Press(new[] { Key.Escape }); // the panel
+                    yield return Press(new[] { Key.Escape }); // the Album
+                    yield return Frames(3);
+                    Report($"a declined buy in the Album over the editor: Esc on the shop's question stays with it (the Album back {backInAlbum}); the editor untouched (deck {declined.deck == beforeBuy.deck}, reading view {declined.reading == beforeBuy.reading}), no DP ({dpBuy} -> {profile.Dp}), no refresh asked ({!album.BoughtHere})",
+                        asked && backInAlbum && declined.Equals(beforeBuy) && profile.Dp == dpBuy && !album.BoughtHere && _editor.IsOpen && _editor.DebugEditorState.Equals(beforeBuy));
+                    yield return Press(new[] { Key.A });
+                    yield return Frames(4);
+                    album.DebugOpenFind(sale.Code);
+                    yield return Frames(3);
+                    album.DebugFindBuy();
+                    yield return Frames(3);
+                    yield return Press(new[] { Key.Enter }); // Buy on the question
+                    yield return Frames(3);
+                    yield return _shop.DebugRevealAll();
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    for (int i = 0; i < 3; i++) yield return Press(new[] { Key.Enter });
+                    var duringBuy = _editor.DebugEditorState;
+                    yield return Press(new[] { Key.Escape }); // Done
+                    yield return Frames(3);
+                    bool afterDone = album.IsOpen;
+                    yield return Press(new[] { Key.Escape }); // the panel
+                    yield return Press(new[] { Key.Escape }); // the Album
+                    yield return Frames(3);
+                    var afterBuy = _editor.DebugEditorState;
+                    Report($"a pack bought in the Album over the editor ({beforeBuy.deck.Split(':')[0]} deck): Enters on the question and the opening add no card (deck {duringBuy.deck == beforeBuy.deck}), Done goes back to the Album ({afterDone}), and closing it the editor is as left (deck {afterBuy.deck == beforeBuy.deck}, unsaved {afterBuy.dirty}, reading view {afterBuy.reading == beforeBuy.reading}, focus {afterBuy.focus}); DP {dpBuy} -> {profile.Dp}",
+                        duringBuy.deck == beforeBuy.deck && afterDone && afterBuy.deck == beforeBuy.deck && afterBuy.dirty == beforeBuy.dirty && afterBuy.reading == beforeBuy.reading
+                        && afterBuy.copiesTab == beforeBuy.copiesTab && afterBuy.focus == beforeBuy.focus && profile.Dp < dpBuy && _editor.IsOpen && !album.IsOpen);
+                    yield return Shot("album-bought-over-editor");
+                    yield return Press(new[] { Key.Escape }); // the reading view
+                }
+            }
+            // A with no card picked, and on a card you don't own; A with the More panel open; the pad's legend after a trip.
+            {
+                _editor.DebugNoSelection();
+                yield return Frames(2);
+                yield return Press(new[] { Key.A });
+                var none = _editor.DebugStatusLine;
+                _editor.DebugShow(notOwned);
+                yield return Frames(2);
+                yield return Press(new[] { Key.A });
+                var notMine = _editor.DebugStatusLine;
+                Report($"A with no card: \"{none}\"; on a card you don't own: \"{notMine}\"; no Album ({album.IsOpen})",
+                    none == "Pick a card first, then press A." && notMine == "You don't own a copy yet." && !album.IsOpen);
+                _editor.DebugShow(owned);
+                yield return Frames(2);
+                _editor.ControllerMore();
+                yield return Frames(2);
+                bool more = _editor.DebugMoreOpen;
+                yield return Press(new[] { Key.A });
+                bool openedOverMore = album.IsOpen;
+                if (album.IsOpen) album.Close();
+                _editor.ControllerMore();
+                yield return Frames(2);
+                Report($"A with the More panel open opens no Album (More {more}, Album {openedOverMore})", more && !openedOverMore);
+                var legend = ControllerSupport.Legend;
+                yield return Press(new[] { Key.A });
+                yield return Frames(3);
+                yield return Press(new[] { Key.Escape });
+                yield return Frames(3);
+                Report($"the pad's legend is the editor's again after the Album (\"{(ControllerSupport.Legend ?? "none").Substring(0, Math.Min(30, (ControllerSupport.Legend ?? "none").Length))}...\")",
+                    !string.IsNullOrEmpty(legend) && ControllerSupport.Legend == legend && !album.IsOpen);
+            }
+            // A trade in the Album's Find in packs over the editor: closing the Album refreshes the editor's counts.
+            {
+                var printingsT = CardFoil.Printings!;
+                var two = profile.Collection.Codes.Select(code => _cardPack.Get(code)).FirstOrDefault(k => k != null && k.Alias == 0 && profile.Collection.Owned(k.Code) == 1
+                    && CardTrader.Blocked(k.Code, profile, _campaign.ShopYear, printingsT, _cardPack) == null && CardTrader.Cost(k.Code, printingsT, _cardPack) <= 3);
+                if (two == null) Report("a card owned once the Trader takes", false);
+                else
+                {
+                    profile.Tokens = 5;
+                    _editor.DebugShow(two);
+                    yield return Frames(2);
+                    var detail0 = _editor.DebugDetailText;
+                    yield return Press(new[] { Key.A });
+                    yield return Frames(4);
+                    album.DebugOpenFind(two.Code);
+                    yield return Frames(3);
+                    yield return Press(new[] { Key.T });
+                    yield return Frames(2);
+                    yield return Press(new[] { Key.Enter });
+                    yield return Frames(4);
+                    yield return Press(new[] { Key.Escape }); // the panel
+                    yield return Press(new[] { Key.Escape }); // the Album
+                    yield return Frames(3);
+                    var detail1 = _editor.DebugDetailText;
+                    Report($"a trade in the Album over the editor ({profile.Collection.Owned(two.Code)} owned now): back in the editor its card reads the new count (\"{detail0.Split('\n').FirstOrDefault(l => l.Contains("own"))}\" -> \"{detail1.Split('\n').FirstOrDefault(l => l.Contains("own"))}\")",
+                        !album.IsOpen && _editor.IsOpen && profile.Collection.Owned(two.Code) == 2 && detail1 != detail0 && detail1.Contains("2"));
+                }
+            }
+            // The Album opened from the campaign afterwards: plain Back again.
+            _editor.Close();
+            yield return Frames(2);
+            _campaignScreen.Close();
+            _album.Open();
+            yield return Frames(3);
+            Report($"opened the usual way, its Back reads \"{album.DebugBackLabel}\"", album.DebugBackLabel == "Back" && !album.FromEditor);
+            album.Close();
+            yield return Frames(2);
+            if (_campaignScreen.IsOpen) _campaignScreen.Close();
+
+            // ---- The shared Find in packs panel: the hint on the Trader's row, a disabled button's tooltip, a set completed ----
+            var printings = CardFoil.Printings!;
+            int year = _campaign.ShopYear;
+            profile.Tokens = 5;
+            PackSet? target = null;
+            uint last = 0;
+            foreach (var set in (_campaign.Shelves()?.OnSale ?? new List<PackSet>()).Where(st => st.Pool.Count > 0 && _campaign.SetProgress(st).total > 0).OrderBy(st => st.Pool.Values.SelectMany(x => x).Distinct().Count()))
+            {
+                if (profile.SetsDone.ContainsKey(set.Info.Code)) continue;
+                var lastCode = set.Pool.Values.SelectMany(x => x).Distinct().FirstOrDefault(k => profile.Collection.Owned(k) == 0 && CardTrader.Blocked(k, profile, year, printings, _cardPack) == null && CardTrader.Cost(k, printings, _cardPack) <= 5);
+                if (lastCode == 0) continue;
+                target = set;
+                last = lastCode;
+                foreach (var pair in set.Pool) foreach (var k in pair.Value.Distinct()) if (k != lastCode && profile.Collection.Owned(k) == 0) profile.Collection.Add(k, pair.Key, 7, CopySource.Pack, 10, "", "");
+                break;
+            }
+            _campaign.Save();
+            _campaignScreen.Open();
+            yield return Frames(3);
+            _campaignScreen.DebugEditDeck();
+            yield return new WaitForSecondsRealtime(0.5f);
+            if (target == null || _cardPack.Get(last) is not CardInfo lastInfo) Report("a set on sale to finish with one trade", false);
+            else
+            {
+                _editor.DebugShow(lastInfo);
+                yield return Frames(2);
+                _editor.DebugOpenFindPacks();
+                yield return Frames(3);
+                var hintPack = _editor.DebugFindPacksHint;
+                yield return Press(new[] { Key.UpArrow });
+                var hintTrader = _editor.DebugFindPacksHint;
+                Report($"the editor's panel hint follows the cursor: \"{hintPack}\", then on the Trader's row \"{hintTrader}\"",
+                    hintPack.Contains("Enter buy") && _editor.DebugFindOnTrader && hintTrader.Contains("Enter or T trade") && !hintTrader.Contains("Enter buy"));
+                yield return Press(new[] { Key.T });
+                yield return Frames(2);
+                yield return Press(new[] { Key.Enter });
+                yield return Frames(5);
+                var msg = _editor.DebugFindPacksMessage;
+                var lines = msg.Split('\n');
+                Report($"a trade that completes {target.Info.Name} says so in the editor's panel, its second line (\"{Regex.Replace(msg, "<.*?>", "").Replace("\n", " / ")}\")",
+                    lines.Length == 2 && lines[0].StartsWith("Traded ") && lines[1].Length > 0 && profile.SetsDone.ContainsKey(target.Info.Code) && _editor.DebugFindPacksOpen);
+                yield return Shot("tokens-set-complete");
+                yield return Press(new[] { Key.Escape });
+            }
+            profile.Tokens = 1;
+            var dear = _cardPack.All.Where(k => k.Alias == 0 && k.Code < 100000000 && profile.Collection.Owned(k.Code) == 0).FirstOrDefault(k => CardTrader.Cost(k.Code, printings, _cardPack) >= 2);
+            if (dear != null)
+            {
+                _editor.DebugShow(dear);
+                yield return Frames(2);
+                _editor.DebugOpenFindPacks();
+                yield return Frames(3);
+                var row = _editor.DebugTraderRow;
+                Report($"a disabled Trader button shows its reason (\"{row.label}\") with no tooltip over it ({_editor.DebugTraderTip})", row.shown && !row.on && !_editor.DebugTraderTip);
+                yield return Press(new[] { Key.Escape });
+            }
+            _editor.Close();
+            yield return Frames(2);
             if (_campaignScreen.IsOpen) _campaignScreen.Close();
         }
     }

@@ -55,6 +55,11 @@ namespace YgoCampaign.Game
         private static readonly Dictionary<Kind, Color32[]> Painted = new Dictionary<Kind, Color32[]>();
         private static readonly Dictionary<Kind, Texture2D> Tiles = new Dictionary<Kind, Texture2D>();
         private static Task? _worker;
+        /// <summary>Tiles being painted now (by the worker or the main thread): nobody paints one twice.</summary>
+        private static readonly HashSet<Kind> Painting = new HashSet<Kind>();
+        /// <summary>For checks: tiles the main thread painted itself, and times it waited for the worker's tile instead.</summary>
+        public static int DebugMainPaints { get; private set; }
+        public static int DebugMainWaits { get; private set; }
 
         /// <summary>For checks: ms the worker spent painting every tile; ms the main thread spent on uploads (sum, and the longest).</summary>
         public static double DebugPaintMs { get; private set; }
@@ -72,15 +77,21 @@ namespace YgoCampaign.Game
             _worker = Task.Run(() =>
             {
                 var watch = Stopwatch.StartNew();
-                // The kinds covers.txt's rows use (pebble and velvet are painted only if something asks for them).
-                foreach (var k in All)
+                // The kinds covers.txt's rows use (pebble and velvet are painted only if something asks for them), side by side
+                // (each tile's rows are painted in parallel too; the small tiles fill the gaps the two big ones leave).
+                Parallel.ForEach(All.Where(k => k != Kind.Pebble && k != Kind.Velvet).OrderByDescending(k => Spec(k).size), k =>
                 {
-                    if (k == Kind.Pebble || k == Kind.Velvet) continue;
-                    lock (Gate) if (Painted.ContainsKey(k) || Tiles.ContainsKey(k)) continue;
+                    lock (Gate) { if (Painted.ContainsKey(k) || Tiles.ContainsKey(k) || !Painting.Add(k)) return; }
                     var one = Stopwatch.StartNew();
                     var px = PaintTile(k);
-                    lock (Gate) { if (!Tiles.ContainsKey(k)) Painted[k] = px; PaintMs[k] = one.Elapsed.TotalMilliseconds; }
-                }
+                    lock (Gate)
+                    {
+                        if (!Tiles.ContainsKey(k)) Painted[k] = px;
+                        PaintMs[k] = one.Elapsed.TotalMilliseconds;
+                        Painting.Remove(k);
+                        System.Threading.Monitor.PulseAll(Gate); // a main thread waiting on this tile (Upload) goes on
+                    }
+                });
                 // The ink's speckle tile too.
                 var ink = PaintInk();
                 lock (Gate) _inkPainted ??= ink;
@@ -108,12 +119,22 @@ namespace YgoCampaign.Game
         private static void Upload(Kind k)
         {
             Color32[]? px;
+            bool mine = false;
             lock (Gate)
             {
                 if (Tiles.TryGetValue(k, out var have) && have != null) { Painted.Remove(k); return; }
+                // The worker is on this tile already: wait for it (a fraction of a repaint) instead of painting it again.
+                if (Painting.Contains(k)) DebugMainWaits++;
+                while (Painting.Contains(k)) System.Threading.Monitor.Wait(Gate);
                 if (Painted.TryGetValue(k, out px)) Painted.Remove(k);
+                else mine = Painting.Add(k);
             }
-            px ??= PaintTile(k);
+            if (px == null)
+            {
+                px = PaintTile(k);
+                DebugMainPaints++;
+                if (mine) lock (Gate) { Painting.Remove(k); System.Threading.Monitor.PulseAll(Gate); }
+            }
             var watch = Stopwatch.StartNew();
             int n = Spec(k).size;
             var tex = new Texture2D(n, n, TextureFormat.RGBA32, true, true)
@@ -335,18 +356,35 @@ namespace YgoCampaign.Game
                 float x = u * _n, y = v * _n;
                 int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y);
                 float f1 = 81, f2 = 81;
+                // The near 3x3 first, then (stretched cells only) the outer ring, each of its cells skipped when even the
+                // nearest point of that cell can't beat F2: the metric is at least the plain distance squared times
+                // min(1, 1/stretch^2), so the result is exactly the full search's (JAK-43: painting time).
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        Try(ix + dx, iy + dy, x, y, ref f1, ref f2);
+                if (_reach < 2) return ((float)Math.Sqrt(f1), (float)Math.Sqrt(f2));
+                float k = Math.Min(1f, _inv2);
                 for (int dy = -_reach; dy <= _reach; dy++)
                     for (int dx = -_reach; dx <= _reach; dx++)
                     {
+                        if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) continue;
                         int cx = ix + dx, cy = iy + dy;
-                        int w = Wrap(cy, _n) * _n + Wrap(cx, _n);
-                        float px = cx + _x[w] - x, py = cy + _y[w] - y;
-                        float a = px * _c + py * _s, b = -px * _s + py * _c;
-                        float d = a * a * _inv2 + b * b; // squared: the roots only at the end
-                        if (d < f1) { f2 = f1; f1 = d; }
-                        else if (d < f2) f2 = d;
+                        float bx = cx > x ? cx - x : x > cx + 1 ? x - (cx + 1) : 0;
+                        float by = cy > y ? cy - y : y > cy + 1 ? y - (cy + 1) : 0;
+                        if ((bx * bx + by * by) * k >= f2) continue;
+                        Try(cx, cy, x, y, ref f1, ref f2);
                     }
                 return ((float)Math.Sqrt(f1), (float)Math.Sqrt(f2));
+            }
+
+            private void Try(int cx, int cy, float x, float y, ref float f1, ref float f2)
+            {
+                int w = Wrap(cy, _n) * _n + Wrap(cx, _n);
+                float px = cx + _x[w] - x, py = cy + _y[w] - y;
+                float a = px * _c + py * _s, b = -px * _s + py * _c;
+                float d = a * a * _inv2 + b * b; // squared: the roots only at the end
+                if (d < f1) { f2 = f1; f1 = d; }
+                else if (d < f2) f2 = d;
             }
         }
 

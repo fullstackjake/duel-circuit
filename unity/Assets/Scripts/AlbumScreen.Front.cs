@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Ygo.Engine;
 using Ygo.Engine.Campaign;
+using Ygo.Engine.Data;
 
 namespace YgoCampaign.Game
 {
@@ -329,7 +330,7 @@ namespace YgoCampaign.Game
                     if (b.HeroSlab == null)
                     {
                         // Full at 0.64 fills the 260x379 easel (233x375); the UI doc's Reveal at 1.4 clips its grade row at 720p.
-                        b.HeroSlab = SlabView.Create(b.HeroBox, Vector2.zero, SlabView.Size.Full, copy, info, copy.Set, scale: 0.64f);
+                        b.HeroSlab = SlabView.Create(b.HeroBox, Vector2.zero, SlabView.Size.Full, copy, info, copy.Set, scale: 0.64f, cover: HeroSweepKey);
                         b.HeroSlabKey = SlabKey(copy);
                         DebugHeroSlabs++;
                     }
@@ -341,7 +342,7 @@ namespace YgoCampaign.Game
                     face.raycastTarget = false;
                     face.transform.SetAsFirstSibling();
                     CardFace.Draw(face, copy.Code, info, new Vector2(260, 379));
-                    CardFoil.Apply(face, info, copy.Rarity, 1f, copy.Look);
+                    CardFoil.Apply(face, info, copy.Rarity, 1f, copy.Look, HeroSweepKey);
                     // Tilts only while it is the cursor (Card tilt on, Reduced motion off).
                     if (_fCursor == StopSlot && !FxSettings.ReducedMotion) CardFoil.Tilting(face);
                     if (sc!.AtDesk) face.color = new Color(1, 1, 1, 0.55f);
@@ -480,6 +481,10 @@ namespace YgoCampaign.Game
             if (_fPendingEdge > 0 || !_fStops.Any(s => s.code == keep)) keep = _fStops.Count > 0 ? _fStops[0].code : -1;
             else if (_fPendingEdge < 0) keep = _fStops.Count > 0 ? _fStops[_fStops.Count - 1].code : -1;
             if (_placing != null && !_fStops.Any(s => s.code == keep)) keep = PlaceStart();
+            // 0 slabs: the shelf spread arrives with no stop chosen, so its panel says the empty case's words (not Gus's pocket,
+            // the only stop on it); an arrow then reaches Gus's page.
+            if (_placing == null && PageAt(_fSpread * 2).kind == FrontPage.ShelfA && SlabCount == 0
+                && (_fPendingEdge != 0 || !_fStops.Any(s => s.code == _fCursor))) keep = -1;
             _fPendingEdge = 0;
             bool heroWas = _fCursor == StopSlot;
             _fCursor = keep;
@@ -494,7 +499,77 @@ namespace YgoCampaign.Game
             Hints();
             PanelChanged();
             FrontSpreadVisited();
+            FrontArrive();
         }
+
+        // ---- The arrival sweep on the Front tab (ALBUM-NEXT-ART 5: the hero, the showcase, the stands, the case) ---------------
+
+        /// <summary>The hero's cover key (one bookplate shows at a time).</summary>
+        private const uint HeroSweepKey = CardFoil.AlbumKeys | 0xFE00;
+
+        /// <summary>
+        /// A Front spread arrived (the Album opening, a turn, a jump, the tab): its Rare-or-better cards sweep, by column across
+        /// the spread and row down each page. A turn ended under a held key, or a closed cover, landing or reveal still running,
+        /// waits (PendingSweep) and sweeps when it's over.
+        /// </summary>
+        private void FrontArrive(bool force = false)
+        {
+            if (_tab != Tab.Front) return;
+            if (MomentRunning) { _pendingArrive = () => FrontArrive(force: true); _sweepSig = ""; return; }
+            var held = HeldNow();
+            if (_frontTurnEnded == Time.frameCount && (held == Held.TurnOn || held == Held.TurnBack)) { TurnArrival(() => FrontArrive(force: true)); return; }
+            var items = new List<SweepItem>();
+            foreach (var (h, right) in new[] { (_fL, false), (_fR, true) })
+            {
+                if (h == null || !h.Root.gameObject.activeInHierarchy) continue;
+                int side = right ? 3 : 0;
+                var (kind, _) = PageAt(h.Page);
+                switch (kind)
+                {
+                    case FrontPage.Bookplate when h.Plate != null:
+                    {
+                        var copy = Shown(0)?.Copy;
+                        RectTransform? art = h.Plate.HeroFace != null ? h.Plate.HeroFace.rectTransform
+                            : h.Plate.HeroSlab != null ? h.Plate.HeroSlab.Find("Art") as RectTransform : null;
+                        if (art != null) items.Add(new SweepItem(StopSlot, HeroSweepKey, art, copy?.Rarity, side + 1, 1, copy?.Id ?? 0));
+                        break;
+                    }
+                    case FrontPage.Showcase when h.Show != null:
+                        for (int i = 0; i < h.Show.Pockets.Count; i++)
+                        {
+                            var v = h.Show.Pockets[i];
+                            var copy = Shown(i + 1)?.Copy;
+                            items.Add(new SweepItem(StopSlot + i + 1, v.Key, v.Card.rectTransform, copy != null && v.Card.gameObject.activeSelf ? copy.Rarity : (Rarity?)null, side + i % 3, i / 3, copy?.Id ?? 0));
+                        }
+                        break;
+                    case FrontPage.ShelfA:
+                    case FrontPage.ShelfB:
+                        if (h.Shelf == null) break;
+                        foreach (var v in h.Shelf.Stands)
+                        {
+                            if (v.Stand < 0 || !v.Root.gameObject.activeInHierarchy) continue;
+                            var copy = v.Slab.Copy;
+                            var at = v.Root.anchoredPosition;
+                            int col = Mathf.Clamp(Mathf.RoundToInt((at.x - 11) / 164f), 0, 2);
+                            items.Add(new SweepItem(StopStand + v.Stand, v.Key, v.Slab.ArtRt, copy?.Rarity, side + col, at.y < -200 ? 1 : 0, copy?.Id ?? 0));
+                        }
+                        break;
+                    case FrontPage.Case when h.Case != null:
+                        for (int i = 0; i < h.Case.Wells.Length; i++)
+                        {
+                            var w = h.Case.Wells[i];
+                            if (w.Index < 0) continue;
+                            var copy = w.Slab.Copy;
+                            items.Add(new SweepItem(StopWell + w.Index, w.Key, w.Slab.ArtRt, copy?.Rarity, side + i % 2, i / 2, copy?.Id ?? 0));
+                        }
+                        break;
+                }
+            }
+            Sweep(items, $"Front:{_fSpread}", force);
+        }
+
+        /// <summary>The frame a Front turn ended (its arrival may wait for the held key).</summary>
+        private int _frontTurnEnded = -10;
 
         /// <summary>The stops on the spread: the hero and filled pockets, filled stands and wells, Gus's pocket; in place mode, the targets.</summary>
         private void CollectStops()
@@ -616,7 +691,7 @@ namespace YgoCampaign.Game
             if (to < 0 || to >= FrontSpreads) return;
             _fPendingEdge = edge;
             if (!FxSettings.ReducedMotion && Math.Abs(delta) == 1) StartFrontTurn(delta);
-            else { Flip(); _fSpread = to; DrawFrontSpread(); }
+            else { TurnSound(delta); _fSpread = to; DrawFrontSpread(); }
         }
 
         /// <summary>Home / End, the section chips, the scrubber: a jump (no leaf, one sound).</summary>
@@ -626,7 +701,7 @@ namespace YgoCampaign.Game
             if (_placing != null) return;
             spread = Mathf.Clamp(spread, 0, FrontSpreads - 1);
             if (spread == _fSpread) return;
-            Flip();
+            TurnSound(spread > _fSpread ? 1 : -1);
             _fSpread = spread;
             _fPendingEdge = 1;
             DrawFrontSpread();
@@ -640,7 +715,7 @@ namespace YgoCampaign.Game
             _fTurnDir = dir;
             _fTurnTo = _fSpread + dir;
             DebugTurnBinds = 0;
-            Flip();
+            TurnSound(dir);
             LiveSlab(null);
             _leaf.gameObject.SetActive(true);
             _leaf.SetAsLastSibling();
@@ -700,6 +775,7 @@ namespace YgoCampaign.Game
             _leaf.gameObject.SetActive(false);
             _leaf.localScale = Vector3.one;
             _fSpread = _fTurnTo;
+            _frontTurnEnded = Time.frameCount;
             AfterSpread();
         }
 

@@ -586,7 +586,9 @@ namespace Ygo.Engine.Campaign
         /// Rarity, the newest for Newest, else the best copy), or one per copy with <see cref="AlbumQuery.EveryCopy"/>. Card
         /// filters (search, set, type, archetype, wanted) pick cards; copy filters (rarity, slabs, spares, picked, at desk,
         /// original text, new) pick copies, and a card shows when any copy passes. Theme: the groups of <see cref="Themes"/>
-        /// one after another (a card in two archetypes appears twice).
+        /// one after another (a card in two archetypes appears twice). A search box with "#" tags or "-" words is read by
+        /// <see cref="AlbumSearch.Parse"/> (JAK-43): card tags pick cards, copy and rarity tags must all hold on one copy (with
+        /// the copy filters), and the face is chosen among the copies that pass; "#missing CODE" leaves the box out here.
         /// </summary>
         public IReadOnlyList<AlbumEntry> Pockets(AlbumQuery query)
         {
@@ -624,6 +626,13 @@ namespace Ygo.Engine.Campaign
         {
             var rows = new List<Row>();
             var search = (q.Search ?? "").Trim();
+            // "#" tags (JAK-43, AlbumSearch): a box with a tag or a "-" word is read; its name words left over search as v1.
+            // "#missing CODE" belongs to the Sets tab's checklist, so the Cards tab ignores the box then.
+            var tags = AlbumSearch.MayHaveTags(search) ? AlbumSearch.Parse(search) : null;
+            if (tags != null && tags.MissingSet.Length > 0) { search = ""; tags = null; }
+            else if (tags != null && !tags.HasTags) tags = null;
+            else if (tags != null) search = tags.Name;
+            var shown = tags != null && AlbumSearch.NeedsShown(tags) ? AlbumFront.ShownIds(_profile) : null;
             var searchLower = search.ToLowerInvariant();
             var setPrefix = string.IsNullOrWhiteSpace(q.SetPrefix) ? null : PrintingIndex.SetPrefix(q.SetPrefix!.Trim());
             var type = string.IsNullOrWhiteSpace(q.CardType) ? null : q.CardType!.Trim().ToLowerInvariant();
@@ -636,9 +645,10 @@ namespace Ygo.Engine.Campaign
                 if (type != null && !IsType(card.Info, type)) continue;
                 if (q.Archetype is ushort arch && (card.Info == null || !Archetypes.IsIn(card.Info, arch))) continue;
                 if (q.WantedOnly && !card.Wanted) continue;
+                if (tags != null && (!AlbumSearch.CardPasses(tags, card.Info, card.Wanted) || AnyFinds(card, tags.NotWords))) continue;
                 passing.Clear();
                 foreach (var r in card.Recs)
-                    if (CopyPasses(q, r)) passing.Add(r);
+                    if (CopyPasses(q, r) && (tags == null || AlbumSearch.CopyPasses(tags, r.Copy, Facts(r, shown)))) passing.Add(r);
                 if (passing.Count == 0) continue;
                 if (q.EveryCopy)
                     foreach (var r in passing)
@@ -666,6 +676,26 @@ namespace Ygo.Engine.Campaign
             Wanted = r.Card.Wanted, SetNumber = r.Key.Label,
         };
 
+        /// <summary>
+        /// Whether v1's search would find the card with any of <paramref name="lowered"/> (lower-case words, "-" words): the
+        /// name holds it or one of its set codes starts with it (case ignored). No allocation per card.
+        /// </summary>
+        private static bool AnyFinds(CardRec card, List<string> lowered)
+        {
+            for (int i = 0; i < lowered.Count; i++)
+            {
+                var w = lowered[i];
+                if (card.NameLower.Contains(w)) return true;
+                foreach (var s in card.SetCodes)
+                    if (s.StartsWith(w, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>A copy's chip facts for <see cref="AlbumSearch.CopyPasses"/> (<paramref name="shown"/>: the placed ids, when #front asks).</summary>
+        private static AlbumCopyFacts Facts(Rec r, HashSet<int>? shown) =>
+            new AlbumCopyFacts(r.Spare, r.Picked, r.New, r.Original, shown != null && shown.Contains(r.Copy.Id));
+
         private static bool CopyPasses(AlbumQuery q, Rec r)
         {
             var c = r.Copy;
@@ -683,7 +713,7 @@ namespace Ygo.Engine.Campaign
         /// The card-type filter's words (case ignored): monster, normal, effect (Main Deck Effect monsters), ritual (monsters),
         /// extra, fusion, synchro, xyz, link, pendulum, tuner, spell, trap. Any other word matches nothing.
         /// </summary>
-        private static bool IsType(CardInfo? info, string type)
+        internal static bool IsType(CardInfo? info, string type)
         {
             if (info == null) return false;
             uint t = info.Type;

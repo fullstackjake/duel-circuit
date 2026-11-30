@@ -84,9 +84,25 @@ namespace YgoCampaign.Game
         /// search (the design: nothing hides an owned copy by default). <paramref name="set"/>: the Sets tab with that set's
         /// checklist open at its first missing pocket (the shop's links).
         /// </summary>
-        public void Open(PackSet? set = null)
+        public void Open(PackSet? set = null) => Open(set, 0);
+
+        /// <summary>
+        /// Open in Album from the deck editor (ALBUM-NEXT-UI 11): over the editor on the Cards tab, search and filters cleared,
+        /// the sort kept, the cursor on that card's pocket (in Every copy, its first copy), no closed cover and no Front-first;
+        /// Back reads "Back to deck". Esc at the top, B or Back to deck close it (DuelController puts the editor back).
+        /// </summary>
+        public void OpenFromEditor(uint code) => Open(null, code);
+
+        /// <summary>Opened from the deck editor (its Back reads "Back to deck").</summary>
+        public bool FromEditor { get; private set; }
+
+        private void Open(PackSet? set, uint editorCode)
         {
             if (_state.Profile == null) return;
+            FromEditor = editorCode != 0;
+            BoughtHere = false;
+            _backButton.GetComponentInChildren<Text>().text = FromEditor ? "Back to deck" : "Back";
+            bool link = set != null || editorCode != 0;
             var profile = Profile;
             bool first = !profile.AlbumOpened;
             // First open: nothing reads New (an old save has no last-seen id, and every copy would be new).
@@ -101,12 +117,15 @@ namespace YgoCampaign.Game
             Buying = false;
             CloseMenus();
             DropFindPanel();
+            // The view kept across sessions (a save's first open in this run reads its albumview line); filters and search are empty.
+            LoadView();
             _query = new AlbumQuery { Sort = _query.Sort, Descending = _query.Descending, EveryCopy = _query.EveryCopy };
             ClearFilterState();
             _searchField.SetTextWithoutNotify("");
             _shelfSearch.SetTextWithoutNotify("");
             _shelfText = "";
             _openedAt = Time.frameCount;
+            _sweepSig = ""; // the Album opening is an arrival
             _queue.Clear();
             EnqueueCarried();
             CancelPlace(restore: false);
@@ -118,30 +137,49 @@ namespace YgoCampaign.Game
             _statusLine = "";
             // The first open of each app session opens on Front (a shop link skips it, and the next open still does it); so
             // does an open with a stamp waiting to land (UI 13.1). The closed cover shows on the session's first open.
-            bool sessionFirst = set == null && !_sessionOpened;
-            if (set == null) _sessionOpened = true;
-            bool stampsWait = set == null && !DebugHoldStamps && AlbumStamps.Waiting(profile).Count > 0;
+            bool sessionFirst = !link && !_sessionOpened;
+            if (!link) _sessionOpened = true;
+            bool stampsWait = !link && !DebugHoldStamps && AlbumStamps.Waiting(profile).Count > 0;
             if (sessionFirst || stampsWait) { _tab = Tab.Front; _fSpread = 0; _fCursor = -1; }
             if (sessionFirst) _coverDue = true;
             if (first || _firstOpenTip)
             {
                 _firstOpenTip = false;
-                _tab = Tab.Front;
+                if (!FromEditor) _tab = Tab.Front;
                 _fSpread = 0;
                 _fCursor = -1;
                 _cardsView.Cursor = 0;
                 Enqueue("Gus", Pad ? "LB and RB turn the pages. Take your time." : "Q and E turn the pages. Take your time.");
             }
             if (set != null) OpenSetFromShop(set);
+            else if (FromEditor) OpenOnCard(editorCode);
             else ShowTab(_tab);
             // The opening order (UI 13.1): the closed cover if due, then the stamps land, then Gus's reveal, then the queue.
-            if (set == null && _tab == Tab.Front)
+            if (!link && _tab == Tab.Front)
             {
                 if (_coverDue && !FxSettings.ReducedMotion && !DebugSkipCoverMoment) StartClosedCover();
                 else StartLandings();
             }
             _coverDue = false;
+            // The opening's arrival sweep waits two frames (the open's own heavy frames would eat it), and on Front for the closed
+            // cover and the landings too (PendingSweep).
+            _sweepSig = "";
+            CardFoil.ClearAlbumSweeps(GusSweepKey);
+            _pendingArrive = _tab == Tab.Front ? () => FrontArrive(force: true)
+                : SpreadPagesShown ? () => Arrive(_spLeftViews.Select(x => (x, false)).Concat(_spRightViews.Select(x => (x, true))), force: true)
+                : !OnShelf && !_grid ? () => Arrive(BookViews(), force: true) : (Action?)null;
             ShowNextQueued();
+        }
+
+        /// <summary>The Cards tab with the cursor on a card's first pocket (pages, focus on them).</summary>
+        private void OpenOnCard(uint code)
+        {
+            _focus = Focus.Pages;
+            _related = null;
+            _tab = Tab.Cards;
+            int at = _cardsView.Pockets.FindIndex(p => p.Kind == PocketKind.Card && p.Code == code);
+            if (at >= 0) _cardsView.Cursor = at;
+            ShowTab(Tab.Cards);
         }
 
         /// <summary>Whether the Album has opened (not from a link) in this app session: the first such open goes to Front.</summary>
@@ -161,10 +199,13 @@ namespace YgoCampaign.Game
             ClosePlateMenu();
             CancelPlace(restore: false);
             LiveSlab(null);
+            CardFoil.ClearAlbumSweeps(); // no key of the Album's range outlives it
+            _pendingArrive = null;
             if (_state.Profile != null)
             {
-                // What's here now is no longer new next time.
+                // What's here now is no longer new next time; how you were looking is kept (the albumview line).
                 Profile.AlbumLastSeen = Math.Max(Profile.AlbumLastSeen, MaxId());
+                SaveView();
                 _state.Save();
             }
             _root.gameObject.SetActive(false);
@@ -266,7 +307,8 @@ namespace YgoCampaign.Game
             Typography.Strong(Ui.Text(Ui.Box(_root, 40, 0, 260, 90), "THE ALBUM", TextRole.Title, T.Sign, TextAnchor.MiddleLeft));
             _summaryHead = Ui.Text(Ui.Box(_root, 300, 0, 1380, 90), "", TextRole.Label, T.GoldSoft, TextAnchor.MiddleLeft);
             _summaryHead.supportRichText = true;
-            Ui.BoxButton(_root, 1720, 22, 160, 46, "Back", Close, TextRole.Label);
+            _backButton = Ui.BoxButton(_root, 1720, 22, 160, 46, "Back", Close, TextRole.Label);
+            _backButton.name = "Back";
 
             _tabs = Ui.Box(_root, 40, 104, 848, 48);
             _newChip = Ui.Box(_root, 1640, 108, 240, 40);
@@ -300,6 +342,13 @@ namespace YgoCampaign.Game
         }
 
         private Outline _panelOutline = null!;
+        private Button _backButton = null!;
+        /// <summary>For checks: the header's Back button's words ("Back", or "Back to deck" over the editor).</summary>
+        public string DebugBackLabel => _backButton.GetComponentInChildren<Text>().text;
+        /// <summary>For checks: the header's Back (or Back to deck), as a click on it does.</summary>
+        public void DebugBack() => _backButton.onClick.Invoke();
+        /// <summary>For checks: the closed cover is showing (its moment).</summary>
+        public bool DebugCoverShown => _closed != null;
 
         private void Header()
         {
@@ -318,7 +367,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             // Place mode lives on the Front tab: any other tab (a click on its button, a theme chip, Related) ends it unplaced.
             if (tab != Tab.Front && _placing != null) EndPlace();
-            if (_tab != tab) { CloseMenus(); ClosePlateMenu(); CloseConfirm(); CloseDrawer(redraw: false); _focus = Focus.Pages; _related = null; DropQueued(Tab.Front); }
+            if (_tab != tab) { CloseMenus(); ClosePlateMenu(); CloseConfirm(); CloseDrawer(redraw: false); _focus = Focus.Pages; _related = null; DropQueued(Tab.Front); _sweepSig = ""; _pendingArrive = null; }
             _tab = tab;
             Header();
             int waiting = BuildTabs();

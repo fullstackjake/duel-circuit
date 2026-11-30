@@ -93,6 +93,9 @@ namespace YgoCampaign.Game
             // ==== JAK-44: the themed spreads (their own test saves) =========================================================
             yield return AlbumSpreadCheck(folder, Report, keys);
             AlbumScreen.DebugNewSession();
+            // ==== JAK-43: page-turn sounds, the arrival sweep, the view kept, # tags, the shared Find in packs (own saves) =====
+            yield return AlbumPolishCheck(folder, Report, keys);
+            AlbumScreen.DebugNewSession();
             AlbumScreen.DebugSkipCoverMoment = true;
             AlbumScreen.DebugHoldStamps = true;
             AlbumScreen.DebugHoldSpreads = true;
@@ -844,15 +847,564 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// `-albumcheck`'s JAK-40 rows (docs/dev/ALBUM-NEXT-UI-2026-11-29.md section 17, the JAK-40 rows): test saves built
-        /// here with filler copies. A fresh save opens on Front at a session's first open (B) with 10 faces, all Odile's
-        /// picks; place mode from a Cards pocket (A) and back; Esc cancels; Move swaps, Make hero, Take off (a top copy stays
-        /// on show, tagged); a slab hero (one live slab); 6 slabs: shelf A 5 stands, shelf B 1 centred, the ledger, Gus's page
-        /// and the inside back cover, no blank page, one live glass; plates (5 rows, 4 with no printing; the plate on the base
-        /// and in the panel); the display row on Cards; 0 slabs: dust and Odile's empty line, no buy button; 14 slabs: a case
-        /// page of 4 wells, labels at the card floor (the house dropped at 720p); a vanished front copy and plated stand copy;
-        /// reduced motion; frame times on the shelf and case spreads; no DP moved.
+        /// `-albumcheck`'s JAK-43 rows (docs/dev/ALBUM-NEXT-SPEC-2026-11-29.md, "JAK-43 build interfaces"; ALBUM-NEXT-AUDIO 4.3,
+        /// ART 5, DESIGN 4.1-4.2, UI 10): the page-turn sounds (a full variant, never the same twice running, the fast ones
+        /// while held, nothing under 0.12 s, backward lower, grid / layout / shelf keep flip); the arrival sweep (Rare and up
+        /// only, staggered, none in grid / foils off / reduced motion / held turns, input never waits, keys cleared on close);
+        /// the view kept across a reload of the save (sort, order, layout, Every copy, shelf, its sorts; filters and search
+        /// empty; Front first); the # tags (chips, the Reading line, #slab = the Slabs chip, #missing CODE, an unknown tag's
+        /// hint); a trade that completes a set says so in the panel; the Trader row's hint and its disabled button. Own saves.
         /// </summary>
+        private IEnumerator AlbumPolishCheck(string folder, Action<string, bool> report, Keyboard keys)
+        {
+            void Report(string what, bool ok) => report("JAK-43: " + what, ok);
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            IEnumerator Press(params Key[] held)
+            {
+                InputSystem.QueueStateEvent(keys, new KeyboardState(held));
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return Frames(2);
+            }
+            IEnumerator Shot(string name)
+            {
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"album-{name}.png"));
+                yield return TextRule($"album-{name}", report);
+                yield return null;
+            }
+            var album = _album;
+            AlbumScreen.DebugNewSession();
+            AlbumScreen.DebugSkipCoverMoment = true;
+            AlbumScreen.DebugHoldStamps = true;
+            AlbumScreen.DebugHoldSpreads = true;
+            FxSettings.ReducedMotionOverride = false;
+            CardFoil.Override = CardFoil.Display.On;
+            _campaign.Start(CampaignState.Starters[0]);
+            var profile = _campaign.Profile!;
+            var c = profile.Collection;
+            var printings = _campaign.Printings!;
+            profile.AlbumOpened = true;
+            profile.AlbumLastSeen = c.All.Select(x => x.Id).DefaultIfEmpty(0).Max();
+            profile.Seen.Add("album-tip:front");
+            CardCopy Add(uint code, Rarity rarity, int grade, int paid, int slab = 0)
+            {
+                var copy = new CardCopy { Code = code, Rarity = rarity, Grade = grade, Slab = slab, Floor = slab, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = paid, Printed = "2002-03" };
+                c.Insert(copy);
+                return copy;
+            }
+            // 240 more cards (13+ spreads): every third a Rare or better, a few slabs and Secret Rares.
+            var fill = _cardPack!.All.Where(k => k.Alias == 0 && k.Code < 100000000 && !c.Owns(k.Code)).Select(k => k.Code).Take(240).ToList();
+            var looks = new[] { Rarity.Common, Rarity.Common, Rarity.SuperRare, Rarity.Common, Rarity.ShortPrint, Rarity.UltraRare, Rarity.Common, Rarity.Rare, Rarity.SecretRare };
+            for (int i = 0; i < fill.Count; i++) Add(fill[i], looks[i % looks.Length], 6 + i % 4, 30, slab: i % 17 == 0 ? 8 : 0);
+            _campaign.Save();
+            List<(string kind, uint code, int copy, string theme)> Cards() => album.DebugPockets.Where(p => p.kind == "Card").ToList();
+
+            // ---- The page-turn sounds (AUDIO 4.3) ---------------------------------------------------------------------------
+            Report($"the output is muted before any sound row (Sounds.OutputMuted {Sounds.OutputMuted})", Sounds.OutputMuted);
+            if (!Sounds.OutputMuted) yield break;
+            album.Open();
+            yield return Frames(3);
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            yield return Frames(2);
+            album.DebugSelectIndex(0);
+            yield return Frames(2);
+            List<SoundLogEntry> Turns() => Sounds.Log.Where(e => e.Played && (e.Name.StartsWith("pageturn") || e.Name == "flip")).ToList();
+            string Names(List<SoundLogEntry> l) => string.Join(", ", l.Select(e => $"{e.Name}@{e.Pitch:0.000}"));
+            bool Full(string n) => n == "pageturn" || n == "pageturn_2" || n == "pageturn_3";
+            bool Fast(string n) => n == "pageturn_fast" || n == "pageturn_fast_2";
+            yield return new WaitForSecondsRealtime(0.7f);
+            Sounds.ClearLog();
+            yield return Press(Key.E);
+            yield return new WaitForSecondsRealtime(0.3f);
+            var one = Turns();
+            Report($"one E: exactly one full page turn, Interface, pitch 0.97-1.03, no flip ({Names(one)}; spread {album.DebugShown + 1})",
+                one.Count == 1 && Full(one[0].Name) && one[0].Group == SoundGroup.Interface && one[0].Pitch >= 0.97f && one[0].Pitch <= 1.03f && album.DebugShown == 1);
+            yield return new WaitForSecondsRealtime(0.7f);
+            Sounds.ClearLog();
+            yield return Press(Key.Q);
+            yield return new WaitForSecondsRealtime(0.3f);
+            var back = Turns();
+            Report($"one Q: one full turn, backward pitch 0.912-0.968 ({Names(back)})", back.Count == 1 && Full(back[0].Name) && back[0].Pitch >= 0.912f && back[0].Pitch <= 0.968f);
+            // Two presses closer than 0.12 s: the second turns the page but makes no sound.
+            yield return new WaitForSecondsRealtime(0.7f);
+            Sounds.ClearLog();
+            float t0 = Time.unscaledTime;
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.E));
+            yield return Frames(1);
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            yield return Frames(1);
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.E));
+            yield return Frames(1);
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            float dt = Time.unscaledTime - t0;
+            yield return new WaitForSecondsRealtime(0.3f);
+            var quick = Turns();
+            Report($"two E presses {dt * 1000:0} ms apart: two turns (spread {album.DebugShown + 1}), one sound ({Names(quick)})",
+                dt < 0.12f && quick.Count == 1 && Full(quick[0].Name) && album.DebugShown == 2);
+            // Held E for 2 s: a full turn, then the fast ones; never two within 0.12 s; the repeat fade.
+            album.DebugSelectIndex(0);
+            yield return new WaitForSecondsRealtime(0.7f);
+            Sounds.ClearLog();
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.E));
+            yield return new WaitForSecondsRealtime(2.0f);
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            yield return Frames(3);
+            var held = Turns();
+            var gapsHeld = held.Zip(held.Skip(1), (a, b) => b.Time - a.Time).ToList();
+            var fasts = held.Where(e => Fast(e.Name)).ToList();
+            Report($"held E 2 s: {held.Count} sounds, the first full, the rest fast ({Names(held)}); closest {(gapsHeld.Count > 0 ? gapsHeld.Min() * 1000 : 0):0} ms apart; the last fast at {(fasts.Count > 1 ? fasts.Last().Volume / fasts.First().Volume : 0):0.00} x the first",
+                held.Count >= 5 && Full(held[0].Name) && held.Skip(1).All(e => Fast(e.Name)) && gapsHeld.All(g => g >= 0.12f) && fasts.Count >= 3 && fasts.Last().Volume <= 0.55f * fasts.First().Volume);
+            // Ten turns 0.5 s apart: never the same full variant twice running.
+            album.DebugSelectIndex(0);
+            yield return new WaitForSecondsRealtime(0.7f);
+            Sounds.ClearLog();
+            for (int i = 0; i < 10; i++)
+            {
+                yield return Press(i % 2 == 0 ? Key.E : Key.Q);
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+            var ten = Turns();
+            bool repeats = ten.Zip(ten.Skip(1), (a, b) => a.Name == b.Name).Any(x => x);
+            Report($"ten turns 0.5 s apart: {ten.Count} full turns, never the same variant twice running ({string.Join(" ", ten.Select(e => e.Name.Replace("pageturn", "p")))}), all three used",
+                ten.Count == 10 && ten.All(e => Full(e.Name)) && !repeats && ten.Select(e => e.Name).Distinct().Count() == 3);
+            // Grid pages, the layout toggle and the Sets shelf keep flip.
+            yield return new WaitForSecondsRealtime(0.5f);
+            Sounds.ClearLog();
+            yield return Press(Key.G);
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return Press(Key.E);
+            yield return new WaitForSecondsRealtime(0.3f);
+            var grid = Turns();
+            yield return Press(Key.G);
+            yield return new WaitForSecondsRealtime(0.3f);
+            album.DebugShelf(false);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Sounds.ClearLog();
+            yield return Press(Key.T);
+            yield return new WaitForSecondsRealtime(0.3f);
+            var shelfTurn = Turns();
+            Report($"the layout toggle and a grid page keep flip ({Names(grid)}); the shelf's Sets / Themes switch too ({Names(shelfTurn)})",
+                grid.Count == 2 && grid.All(e => e.Name == "flip") && shelfTurn.Count == 1 && shelfTurn[0].Name == "flip");
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            yield return Frames(2);
+            album.DebugSelectIndex(0);
+            // Reduced motion: the swap is instant and the same full turn plays.
+            FxSettings.ReducedMotionOverride = true;
+            yield return new WaitForSecondsRealtime(0.7f);
+            Sounds.ClearLog();
+            yield return Press(Key.E);
+            bool instant = !album.DebugTurning && album.DebugShown == 1;
+            var reduced = Turns();
+            Report($"reduced motion: E swaps at once ({instant}) and a full turn still plays ({Names(reduced)})", instant && reduced.Count == 1 && Full(reduced[0].Name));
+            FxSettings.ReducedMotionOverride = false;
+
+            // ---- The arrival sweep (ART 5) ------------------------------------------------------------------------------------
+            CardFoil.FixedLight = CardFoil.IdleLight; // the light holds still: only the sweep moves a pixel
+            album.DebugSelectIndex(0);
+            yield return new WaitForSecondsRealtime(1.0f);
+            yield return Press(Key.E);
+            for (int i = 0; i < 60 && album.DebugTurning; i++) yield return null;
+            // Mid-sweep for every pocket: the last starts 255 ms after the arrival, the first ends at 480 ms.
+            yield return new WaitForSecondsRealtime(0.33f);
+            var sweep = album.DebugLastSweep.ToList();
+            var view = album.DebugPockets;
+            var onSpread = Enumerable.Range(18, 18).Where(i => i < view.Count && view[i].kind == "Card").ToList();
+            Rarity RarityAt(int i) => c.All.First(x => x.Id == view[i].copy).Rarity;
+            var rare = onSpread.Where(i => RarityAt(i) >= Rarity.Rare).ToList();
+            var plain = onSpread.Where(i => RarityAt(i) < Rarity.Rare).ToList();
+            bool stagger = sweep.All(x => { int local = x.index - 18, page = local / 9, slot = local % 9; float want = 0.045f * (slot % 3 + 3 * page) + 0.015f * (slot / 3); return Mathf.Abs(x.delay - want) < 0.001f; });
+            Report($"a turn's arrival sweeps the {rare.Count} Rare-or-better pockets only (swept {string.Join(",", sweep.Select(x => x.index))}; not the {plain.Count} Common / Short Print), staggered 45 ms a column and 15 a row (last {(sweep.Count > 0 ? sweep.Max(x => x.delay) * 1000 : 0):0} ms)",
+                rare.Count > 0 && plain.Count > 0 && sweep.Select(x => x.index).OrderBy(i => i).SequenceEqual(rare) && stagger && sweep.Max(x => x.delay) <= 0.2551f);
+            // Pixels: mid-sweep against settled, inside each card.
+            yield return new WaitForEndOfFrame();
+            var mid = ScreenCapture.CaptureScreenshotAsTexture();
+            var rects = album.DebugPocketRects.ToDictionary(r => r.index, r => r.screen);
+            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep.png"));
+            yield return new WaitForSecondsRealtime(1.0f);
+            yield return new WaitForEndOfFrame();
+            var settled = ScreenCapture.CaptureScreenshotAsTexture();
+            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep-settled.png"));
+            float Diff(Rect r)
+            {
+                int x0 = Mathf.Clamp((int)r.xMin + 3, 0, mid.width - 1), x1 = Mathf.Clamp((int)r.xMax - 3, 0, mid.width - 1);
+                int y0 = Mathf.Clamp((int)r.yMin + 3, 0, mid.height - 1), y1 = Mathf.Clamp((int)r.yMax - 3, 0, mid.height - 1);
+                float sum = 0;
+                for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2)
+                {
+                    var a = mid.GetPixel(x, y); var b = settled.GetPixel(x, y);
+                    sum += Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b);
+                }
+                return sum;
+            }
+            var rareDiff = rare.Where(rects.ContainsKey).Select(i => Diff(rects[i])).ToList();
+            var plainDiff = plain.Where(rects.ContainsKey).Select(i => Diff(rects[i])).ToList();
+            Report($"the screenshots: every Rare-or-better card changes mid-sweep (least {(rareDiff.Count > 0 ? rareDiff.Min() : -1):0.00}) and no Common or Short Print does (most {(plainDiff.Count > 0 ? plainDiff.Max() : -1):0.000})",
+                rareDiff.Count == rare.Count && rareDiff.All(d => d > 0.05f) && plainDiff.Count == plain.Count && plainDiff.All(d => d == 0));
+            UnityEngine.Object.Destroy(mid);
+            UnityEngine.Object.Destroy(settled);
+            Report($"the {sweep.Count} sweeps ran out and left no key behind ({CardFoil.AlbumSweeps} live)", sweep.Count > 0 && CardFoil.AlbumSweeps == 0);
+            // Input never waits: E during a sweep turns at once.
+            yield return Press(Key.Q);
+            yield return new WaitForSecondsRealtime(0.25f);
+            int live = CardFoil.AlbumSweeps;
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.E));
+            yield return Frames(1);
+            bool turnedNow = album.DebugTurning;
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            yield return new WaitForSecondsRealtime(0.4f);
+            Report($"E during a sweep ({live} pockets sweeping) turns that frame (turning {turnedNow})", live > 0 && turnedNow);
+            // Held turns: no sweep on the spreads flipped through.
+            yield return new WaitForSecondsRealtime(1.0f);
+            int swept0 = album.DebugSweeps, skipped0 = album.DebugSweepsSkipped;
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.E));
+            yield return new WaitForSecondsRealtime(0.75f);
+            int heldSweeps = album.DebugSweeps - swept0, heldSkips = album.DebugSweepsSkipped - skipped0;
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            yield return new WaitForSecondsRealtime(0.5f);
+            int afterRelease = album.DebugSweeps - swept0;
+            var stoppedOn = album.DebugShown;
+            bool onFinal = album.DebugLastSweep.Count > 0 && album.DebugLastSweep.All(x => x.index / 18 == stoppedOn);
+            Report($"held E: the spreads turned through get no sweep ({heldSkips} skipped, {heldSweeps} swept while held); the spread you stop on sweeps once E is let go ({afterRelease}, on spread {stoppedOn + 1}: {onFinal})",
+                heldSkips >= 2 && heldSweeps == 0 && afterRelease == 1 && onFinal);
+            // A single E held a little past its turn (0.3 s): the spread sweeps when it's let go, not never.
+            yield return new WaitForSecondsRealtime(1.0f);
+            int swept2 = album.DebugSweeps;
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Q));
+            yield return new WaitForSecondsRealtime(0.27f);
+            bool pending = album.DebugSweepPending;
+            int whileHeld = album.DebugSweeps - swept2;
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            yield return new WaitForSecondsRealtime(0.3f);
+            Report($"one Q held 0.27 s: no sweep while held ({whileHeld}, waiting {pending}), then the spread sweeps on release ({album.DebugSweeps - swept2})",
+                whileHeld == 0 && pending && album.DebugSweeps - swept2 == 1);
+            // A redraw mid-sweep (the wishlist star) keeps the sweep running and doesn't start it again.
+            yield return new WaitForSecondsRealtime(1.0f);
+            yield return Press(Key.E);
+            for (int i = 0; i < 60 && album.DebugTurning; i++) yield return null;
+            yield return new WaitForSecondsRealtime(0.1f);
+            int sweepsMid = album.DebugSweeps, liveMid = CardFoil.AlbumSweeps;
+            yield return Press(Key.W);
+            yield return Frames(2);
+            int liveAfterRedraw = CardFoil.AlbumSweeps;
+            yield return Press(Key.W);
+            Report($"a redraw mid-sweep (W twice) keeps the {liveMid} running ({liveAfterRedraw} after the first W) and starts none again ({album.DebugSweeps - sweepsMid})",
+                liveMid > 0 && liveAfterRedraw == liveMid && album.DebugSweeps == sweepsMid);
+            // Grid, foils off, reduced motion: none.
+            album.DebugSelectIndex(40);
+            yield return Frames(2);
+            yield return Press(Key.G);
+            yield return Press(Key.Home);
+            yield return Frames(2);
+            int gridSweeps = CardFoil.AlbumSweeps;
+            yield return Press(Key.G);
+            yield return new WaitForSecondsRealtime(0.8f);
+            CardFoil.Override = CardFoil.Display.Off;
+            yield return Press(Key.End);
+            yield return Frames(2);
+            int offSweeps = CardFoil.AlbumSweeps;
+            CardFoil.Override = CardFoil.Display.On;
+            FxSettings.ReducedMotionOverride = true;
+            yield return Press(Key.Home);
+            yield return Frames(2);
+            int rmSweeps = CardFoil.AlbumSweeps;
+            FxSettings.ReducedMotionOverride = false;
+            yield return new WaitForSecondsRealtime(0.8f);
+            yield return Press(Key.End);
+            yield return Frames(2);
+            int onSweeps = CardFoil.AlbumSweeps;
+            Report($"no sweep in grid mode ({gridSweeps}), with foils off ({offSweeps}) or under reduced motion ({rmSweeps}); the same jump with them on sweeps ({onSweeps})",
+                gridSweeps == 0 && offSweeps == 0 && rmSweeps == 0 && onSweeps > 0);
+            yield return Press(Key.Home);
+            int liveAtClose = CardFoil.AlbumSweeps;
+            album.Close();
+            yield return Frames(2);
+            Report($"closing the Album mid-sweep ({liveAtClose} live) clears its key range ({CardFoil.AlbumSweeps} left; any key of it in Prizes: {CardFoil.Prizes.Keys.Any(CardFoil.IsAlbumKey)})",
+                liveAtClose > 0 && CardFoil.AlbumSweeps == 0 && !CardFoil.Prizes.Keys.Any(CardFoil.IsAlbumKey));
+            Report($"Gus's keepsake reveal swept its slab (JAK-41 rows: {album.DebugGusSweeps} reveal sweeps)", album.DebugGusSweeps > 0);
+            CardFoil.FixedLight = null;
+
+            // ---- The view kept across a reload (DESIGN 4.1) ------------------------------------------------------------------
+            AlbumScreen.DebugNewSession();
+            album.Open();
+            yield return Frames(3);
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            album.DebugSort(AlbumSort.Value, true);
+            album.DebugEveryCopy(true);
+            yield return Press(Key.G);
+            album.DebugFilter("state", "Slabs", true);
+            album.DebugSearch("dark");
+            album.DebugShelf(true);
+            yield return Press(Key.S); // the Themes shelf's sort: Closest to complete
+            var kept = album.DebugView;
+            album.Close();
+            yield return Frames(2);
+            var line = File.ReadAllLines(_campaign.SavePath).FirstOrDefault(l => l.StartsWith("albumview ")) ?? "";
+            _campaign.DebugReload();
+            AlbumScreen.DebugNewSession();
+            album.DebugForgetView(); // a relaunch: nothing of the view is left in memory, only the save has it
+            profile = _campaign.Profile!;
+            c = profile.Collection;
+            album.Open();
+            yield return Frames(3);
+            var tabAfter = album.DebugTab;
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            yield return Frames(2);
+            var after = album.DebugView;
+            Report($"the save keeps the view (\"{line}\")", line == "albumview sort=Value desc=1 layout=grid every=1 shelf=themes setsort=release themesort=closest");
+            Report($"after a reload and a new session: the first open on Front ({tabAfter}); Cards keeps Value, highest-last, grid, every copy ({after.sort}, {after.desc}, {after.grid}, {after.every}); the shelf Themes by Closest ({after.shelf}, {after.themeSort})",
+                tabAfter == AlbumScreen.Tab.Front && after.sort == AlbumSort.Value && after.desc && after.grid && after.every && after.shelf == 1 && after.themeSort == 1 && after.setSort == 0
+                && kept.sort == after.sort && kept.grid == after.grid);
+            Report($"...and the filters and search are empty (query slabs {album.DebugQuery.SlabsOnly}, search \"{album.DebugSearchText}\", summary \"{album.DebugSummary}\")",
+                !album.DebugQuery.SlabsOnly && album.DebugSearchText == "" && album.DebugQuery.Search == "" && Cards().Count == c.Total);
+            yield return Shot("view-kept");
+            // Back to the defaults: no line is written.
+            album.DebugSort(AlbumSort.SetNumber, false);
+            album.DebugEveryCopy(false);
+            yield return Press(Key.G);
+            album.DebugShelf(false);
+            album.DebugShelf(true);
+            for (int i = 0; i < 3; i++) yield return Press(Key.S);
+            album.DebugShelf(false);
+            album.Close();
+            yield return Frames(2);
+            var defaults = File.ReadAllLines(_campaign.SavePath).Any(l => l.StartsWith("albumview"));
+            Report($"the view back at v1's defaults writes no albumview line ({!defaults})", !defaults);
+
+            // ---- # search tags (DESIGN 4.2, UI 10) -----------------------------------------------------------------------------
+            album.Open();
+            yield return Frames(3);
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            yield return Frames(2);
+            Report($"the search box's placeholder: \"{album.DebugSearchPlaceholder}\"", album.DebugSearchPlaceholder == "Search: name, code or #tag (dragon, MRD, #slab)");
+            album.DebugFilter("state", "Slabs", true);
+            int slabChip = Cards().Count;
+            album.DebugFilter("state", "Slabs", false);
+            album.DebugSearch("#slab");
+            yield return Frames(2);
+            var slabTag = Cards();
+            Report($"#slab finds exactly the Slabs chip's cards ({slabTag.Count} = {slabChip}); its chip \"{string.Join(", ", album.DebugTagChips)}\" (not a filter: \"{album.DebugQuery.SlabsOnly}\"); the line \"{album.DebugSummary}\"",
+                slabChip > 0 && slabTag.Count == slabChip && album.DebugTagChips.SequenceEqual(new[] { "#slab ×" }) && album.DebugSummary.Contains("Reading: #slab") && !album.DebugSummary.Contains("Set number"));
+            yield return Shot("tags-slab");
+            album.DebugSearch("#secret -#slab dark");
+            yield return Frames(2);
+            var mixed = Cards();
+            Report($"\"#secret -#slab dark\": chips {string.Join(", ", album.DebugTagChips)}; \"{album.DebugSummary}\"; {mixed.Count} cards, each a raw Secret Rare named dark",
+                album.DebugTagChips.SequenceEqual(new[] { "#secret ×", "-#slab ×" }) && album.DebugSummary.Contains("Reading: #secret · -#slab · name 'dark'")
+                && mixed.Count > 0 && mixed.All(p => { var x = c.All.First(y => y.Id == p.copy); return x.Rarity == Rarity.SecretRare && !x.IsSlab && (_cardPack.Get(p.code)?.Name ?? "").IndexOf("dark", StringComparison.OrdinalIgnoreCase) >= 0; }));
+            yield return Shot("tags-mixed");
+            album.DebugRemoveTagChip(0);
+            yield return Frames(2);
+            Report($"a chip's × takes its word out of the box (\"{album.DebugSearchText}\"; chips {string.Join(", ", album.DebugTagChips)})",
+                album.DebugSearchText == "-#slab dark" && album.DebugTagChips.SequenceEqual(new[] { "-#slab ×" }));
+            album.DebugSearch("#slab #SLAB #slab's dark");
+            yield return Frames(2);
+            var dupChips = album.DebugTagChips;
+            album.DebugRemoveTagChip(0);
+            yield return Frames(2);
+            Report($"\"#slab #SLAB #slab's dark\": one chip ({string.Join(", ", dupChips)}); its × takes every spelling out (\"{album.DebugSearchText}\")",
+                dupChips.SequenceEqual(new[] { "#slab ×" }) && album.DebugSearchText == "dark");
+            album.DebugSearch("#shiny");
+            yield return Frames(2);
+            Report($"an unknown tag is ignored ({Cards().Count} of {c.Distinct} cards) and the line says the nearest (\"{album.DebugSummary}\")",
+                Cards().Count == c.Distinct && album.DebugSummary.StartsWith("No tag #shiny: did you mean #") && album.DebugTagChips.Count == 0);
+            yield return Shot("tags-unknown");
+            album.DebugSearch("#missing");
+            yield return Frames(2);
+            Report($"#missing alone: \"{album.DebugSummary}\"", album.DebugSummary == "Add a set code: #missing MRD");
+            var openSets = album.DebugIndex!.Sets.Where(x => !x.Sealed && x.Owned < x.Total).ToList();
+            var mrd = openSets.FirstOrDefault(x => x.Set.Info.Code == "MRD") ?? openSets.FirstOrDefault();
+            if (mrd == null) Report("an open set with a missing card", false);
+            else
+            {
+                var code = mrd.Set.Info.Code;
+                album.DebugSearch($"#missing {code}");
+                yield return Frames(2);
+                var said = album.DebugSummary;
+                album.DebugSearchEnter();
+                yield return Frames(3);
+                var (owned, total) = _campaign.SetProgress(mrd.Set);
+                var ghosts = album.DebugPockets.Count(p => p.kind == "Ghost");
+                Report($"#missing {code}: \"{said}\"; Enter opens {album.DebugOpenSet?.Set.Info.Name} on Missing only (filter {album.DebugCheckFilterValue}) with {album.DebugPockets.Count} pockets, all ghosts ({ghosts}) = the shop row's missing {total - owned}",
+                    said == $"Enter opens {mrd.Set.Info.Name} on Missing only." && album.DebugTab == AlbumScreen.Tab.Sets && album.DebugOpenSet?.Set.Info.Code == code
+                    && album.DebugCheckFilterValue == 1 && album.DebugPockets.Count == total - owned && ghosts == total - owned && album.DebugCursor == 0);
+                yield return Shot("tags-missing");
+                album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+                yield return Frames(2);
+                Report($"back on Cards after the jump ({album.DebugMissingJumps}) the box keeps \"{album.DebugSearchText}\"", album.DebugMissingJumps > 0 && album.DebugSearchText == $"#missing {code}");
+            }
+            {
+                album.DebugShelf(true); // the Themes shelf chosen
+                album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+                album.DebugSearch($"#missing {mrd?.Set.Info.Code ?? "MRD"}");
+                album.DebugSearchEnter();
+                yield return Frames(2);
+                album.Close();
+                yield return Frames(2);
+                var shelfLine = File.ReadAllLines(_campaign.SavePath).FirstOrDefault(l => l.StartsWith("albumview ")) ?? "";
+                Report($"a #missing jump leaves the chosen shelf kept (\"{shelfLine}\")", shelfLine.Contains("shelf=themes"));
+                album.Open();
+                yield return Frames(3);
+                album.DebugShelf(false);
+                album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+                yield return Frames(2);
+            }
+            album.DebugSearch("#missing ZZZ");
+            yield return Frames(2);
+            Report($"#missing with a code no open set has: \"{album.DebugSummary}\"", album.DebugSummary == "No open set has the code ZZZ.");
+            album.DebugSearch("");
+            album.Close();
+            yield return Frames(2);
+
+            // ---- Find in packs, shared: the Trader row's hint and its disabled button; a trade that completes a set ----------
+            {
+                profile.Tokens = 5;
+                var shop = _campaign.Shelves()?.OnSale ?? new List<PackSet>();
+                int year = _campaign.ShopYear;
+                // A small set on sale, every card but one owned; the last one the Trader will trade for.
+                PackSet? target = null;
+                uint last = 0;
+                foreach (var set in shop.Where(st => st.Pool.Count > 0 && _campaign.SetProgress(st).total > 0).OrderBy(st => st.Pool.Values.SelectMany(x => x).Distinct().Count()))
+                {
+                    var codes = set.Pool.Values.SelectMany(x => x).Distinct().ToList();
+                    var lastCode = codes.FirstOrDefault(k => !c.Owns(k) && CardTrader.Blocked(k, profile, year, printings, _cardPack) == null && CardTrader.Cost(k, printings, _cardPack) <= 5);
+                    if (lastCode == 0 || profile.SetsDone.ContainsKey(set.Info.Code)) continue;
+                    target = set;
+                    last = lastCode;
+                    foreach (var pair in set.Pool) foreach (var k in pair.Value.Distinct()) if (k != lastCode && !c.Owns(k)) Add(k, pair.Key, 7, 10);
+                    break;
+                }
+                _campaign.Save();
+                album.Open();
+                yield return Frames(3);
+                album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+                yield return Frames(2);
+                if (target == null) Report("a set on sale to finish with one trade", false);
+                else
+                {
+                    album.DebugOpenFind(last);
+                    yield return Frames(3);
+                    var hintPack = album.DebugFindHint;
+                    yield return Press(Key.UpArrow);
+                    var hintTrader = album.DebugFindHint;
+                    Report($"the panel's hint follows the cursor: on a pack row \"{hintPack}\", on the Trader's row \"{hintTrader}\" (on it {album.DebugFindOnTrader})",
+                        hintPack.Contains("Enter buy") && album.DebugFindOnTrader && hintTrader.Contains("Enter or T trade") && !hintTrader.Contains("Enter buy"));
+                    yield return Press(Key.T);
+                    yield return Frames(2);
+                    yield return Press(Key.Enter);
+                    yield return Frames(5);
+                    var msg = album.DebugFindMessage;
+                    var lines = msg.Split('\n');
+                    Report($"a trade that completes {target.Info.Name}: the panel's message says it on its second line (\"{System.Text.RegularExpressions.Regex.Replace(msg, "<.*?>", "").Replace("\n", " / ")}\"); the set done {profile.SetsDone.ContainsKey(target.Info.Code)}",
+                        lines.Length == 2 && lines[0].StartsWith("Traded ") && lines[1].Length > 0 && profile.SetsDone.ContainsKey(target.Info.Code) && album.DebugFindOpen);
+                    yield return Shot("trader-set-complete");
+                    yield return Press(Key.Escape);
+                }
+                // A disabled row: no tooltip over its words.
+                profile.Tokens = 1;
+                var dear = _cardPack.All.Where(k => k.Alias == 0 && k.Code < 100000000 && !c.Owns(k.Code)).FirstOrDefault(k => CardTrader.Cost(k.Code, printings, _cardPack) >= 2);
+                if (dear != null)
+                {
+                    album.DebugOpenFind(dear.Code);
+                    yield return Frames(3);
+                    var row = album.DebugTraderRow;
+                    Report($"a disabled Trader row carries its reason as its words (\"{row.label}\") and no tooltip over them ({album.DebugTraderTip})", row.shown && !row.on && !album.DebugTraderTip && row.label.StartsWith("Can't trade"));
+                    yield return Press(Key.Escape);
+                }
+                album.Close();
+                yield return Frames(2);
+                Report($"DebugRevealLog is gone ({typeof(AlbumScreen).GetField("DebugRevealLog") == null})", typeof(AlbumScreen).GetField("DebugRevealLog") == null);
+            }
+            // ---- The Front tab sweeps on arrival too: the showcase and the hero, the stands; it waits for the closed cover -------
+            {
+                CardFoil.FixedLight = CardFoil.IdleLight;
+                AlbumScreen.DebugNewSession();
+                album.Open();
+                yield return Frames(1);
+                bool openWaits = album.DebugSweepPending && CardFoil.AlbumSweeps == 0;
+                for (int i = 0; i < 60 && album.DebugSweepPending; i++) yield return null;
+                var show = album.DebugShowcase;
+                Rarity? RarityOfId(int id) => id == 0 ? (Rarity?)null : c.All.FirstOrDefault(x => x.Id == id)?.Rarity;
+                var wantStops = show.Select((s2, i) => (stop: 1000 + i, r: RarityOfId(s2.copy))).Where(x => x.r >= Rarity.Rare).Select(x => x.stop).OrderBy(x => x).ToList();
+                var plainStops = show.Select((s2, i) => (stop: 1000 + i, r: RarityOfId(s2.copy))).Where(x => x.r != null && x.r < Rarity.Rare).Select(x => x.stop).ToList();
+                var frontSwept = album.DebugLastSweep.Select(x => x.index).OrderBy(x => x).ToList();
+                Report($"the Album's opening waits past its first frames ({openWaits}), then the Front's first spread sweeps its Rare-or-better hero and showcase cards only (swept {string.Join(",", frontSwept)}; want {string.Join(",", wantStops)}; {plainStops.Count} plain)",
+                    album.DebugTab == AlbumScreen.Tab.Front && wantStops.Count > 0 && frontSwept.SequenceEqual(wantStops) && openWaits);
+                int liveFront = CardFoil.AlbumSweeps;
+                yield return new WaitForSecondsRealtime(0.3f);
+                int liveFront2 = CardFoil.AlbumSweeps;
+                yield return new WaitForEndOfFrame();
+                var fMid = ScreenCapture.CaptureScreenshotAsTexture();
+                var fRects = album.DebugArrivalRects.ToDictionary(r => r.index, r => r.screen);
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep-front.png"));
+                yield return new WaitForSecondsRealtime(1.0f);
+                yield return new WaitForEndOfFrame();
+                var fSettled = ScreenCapture.CaptureScreenshotAsTexture();
+                float FDiff(Rect r)
+                {
+                    int x0 = Mathf.Clamp((int)r.xMin + 3, 0, fMid.width - 1), x1 = Mathf.Clamp((int)r.xMax - 3, 0, fMid.width - 1);
+                    int y0 = Mathf.Clamp((int)r.yMin + 3, 0, fMid.height - 1), y1 = Mathf.Clamp((int)r.yMax - 3, 0, fMid.height - 1);
+                    float sum = 0;
+                    for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2)
+                    { var a = fMid.GetPixel(x, y); var b = fSettled.GetPixel(x, y); sum += Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b); }
+                    return sum;
+                }
+                var fRare = wantStops.Where(fRects.ContainsKey).Select(st => FDiff(fRects[st])).ToList();
+                var fPlain = plainStops.Where(fRects.ContainsKey).Select(st => FDiff(fRects[st])).ToList();
+                Debug.Log($"album check: (front sweep: live {liveFront} then {liveFront2}; rects {string.Join(" ", fRects.Select(kv => $"{kv.Key}@{kv.Value.xMin:0},{kv.Value.yMin:0}"))}; diffs {string.Join(" ", wantStops.Select(st => fRects.ContainsKey(st) ? $"{st}:{FDiff(fRects[st]):0.00}" : $"{st}:none"))})");
+                Report($"...and on screen: the swept Front cards change mid-sweep (least {(fRare.Count > 0 ? fRare.Min() : -1):0.00}), the plain ones don't (most {(fPlain.Count > 0 ? fPlain.Max() : -1):0.000})",
+                    fRare.Count == wantStops.Count && fRare.All(d => d > 0.05f) && fPlain.All(d => d == 0));
+                UnityEngine.Object.Destroy(fMid);
+                UnityEngine.Object.Destroy(fSettled);
+                album.DebugFrontJump(album.DebugShelfSpread);
+                yield return Frames(2);
+                var stands = album.DebugStands;
+                var standRare = stands.Select((s2, i) => (stop: 2000 + i, r: RarityOfId(s2.copy))).Where(x => x.r >= Rarity.Rare).Select(x => x.stop).OrderBy(x => x).ToList();
+                var standSwept = album.DebugLastSweep.Select(x => x.index).Where(x => x >= 2000 && x < 3000).OrderBy(x => x).ToList();
+                var standShown = standRare.Where(album.DebugFrontStops.Contains).ToList();
+                Report($"the shelf spread sweeps its Rare-or-better slabs (swept {string.Join(",", standSwept)}; want {string.Join(",", standShown)})",
+                    standShown.Count > 0 && standSwept.SequenceEqual(standShown));
+                album.Close();
+                yield return Frames(2);
+                // The closed cover: the sweep waits under it and runs once it's open.
+                AlbumScreen.DebugNewSession();
+                AlbumScreen.DebugSkipCoverMoment = false;
+                album.Open();
+                yield return Frames(3);
+                bool cover = album.DebugCoverShown, waiting = album.DebugSweepPending;
+                int sweepsUnder = CardFoil.AlbumSweeps;
+                for (int i = 0; i < 120 && album.DebugCoverShown; i++) yield return null;
+                yield return Frames(3);
+                Report($"under the closed cover ({cover}) the Front's sweep waits ({waiting}, {sweepsUnder} running) and runs once it's open ({CardFoil.AlbumSweeps} running)",
+                    cover && waiting && sweepsUnder == 0 && CardFoil.AlbumSweeps > 0);
+                AlbumScreen.DebugSkipCoverMoment = true;
+                album.Close();
+                yield return Frames(2);
+                CardFoil.FixedLight = null;
+            }
+            // ---- Another save in the same run reads its own view (never the last save's) ---------------------------------------
+            {
+                album.Open();
+                yield return Frames(3);
+                album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+                album.DebugSort(AlbumSort.Value, true);
+                album.Close();
+                yield return Frames(2);
+                _campaign.Start(CampaignState.Starters[1]);
+                _campaign.Profile!.AlbumOpened = true;
+                album.Open();
+                yield return Frames(3);
+                album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+                var fresh = album.DebugView;
+                Report($"a new save started in the same run opens with its own (v1) view: {fresh.sort}, highest-last {fresh.desc}, grid {fresh.grid}", fresh.sort == AlbumSort.SetNumber && !fresh.desc && !fresh.grid && !fresh.every);
+                album.Close();
+                yield return Frames(2);
+            }
+            CardFoil.Override = null;
+            FxSettings.ReducedMotionOverride = null;
+        }
+
         /// <summary>
         /// The Card Trader's row in the Album's Find in packs (docs/dev/EDITOR-TOKENS-SPEC-2026-11-29.md; the owner's decision:
         /// the same row as the deck editor's, no pool, exactly CardTrader.Trade): rows (b)-(e) of -editorcheck's, mirrored, and
@@ -1002,6 +1554,16 @@ namespace YgoCampaign.Game
             _campaign.Save();
         }
 
+        /// <summary>
+        /// `-albumcheck`'s JAK-40 rows (docs/dev/ALBUM-NEXT-UI-2026-11-29.md section 17, the JAK-40 rows): test saves built
+        /// here with filler copies. A fresh save opens on Front at a session's first open (B) with 10 faces, all Odile's
+        /// picks; place mode from a Cards pocket (A) and back; Esc cancels; Move swaps, Make hero, Take off (a top copy stays
+        /// on show, tagged); a slab hero (one live slab); 6 slabs: shelf A 5 stands, shelf B 1 centred, the ledger, Gus's page
+        /// and the inside back cover, no blank page, one live glass; plates (5 rows, 4 with no printing; the plate on the base
+        /// and in the panel); the display row on Cards; 0 slabs: dust and Odile's empty line, no buy button; 14 slabs: a case
+        /// page of 4 wells, labels at the card floor (the house dropped at 720p); a vanished front copy and plated stand copy;
+        /// reduced motion; frame times on the shelf and case spreads; no DP moved.
+        /// </summary>
         private IEnumerator AlbumFrontCheck(string folder, Action<string, bool> report, Keyboard keys)
         {
             void Report(string what, bool ok) => report("JAK-40: " + what, ok);
@@ -1035,7 +1597,10 @@ namespace YgoCampaign.Game
             _campaign.Save();
             CardCopy Add(uint code, Rarity rarity, int grade, int paid, int slab = 0, string set = "")
             {
-                var copy = new CardCopy { Code = code, Rarity = rarity, Grade = grade, Slab = slab, Floor = slab, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = paid, Set = set, Printed = "2002-03" };
+                // The copy's printed month is its set's (a modern set's slab no longer reads 2002: JAK-43 leftover).
+                var prefix = set.Length > 0 ? PrintingIndex.SetPrefix(set) : "";
+                var printed = prefix.Length > 0 && printings.Sets.TryGetValue(prefix, out var si) && si.Date.Length >= 7 ? si.Date.Substring(0, 7) : "2002-03";
+                var copy = new CardCopy { Code = code, Rarity = rarity, Grade = grade, Slab = slab, Floor = slab, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = paid, Set = set, Printed = printed };
                 c.Insert(copy);
                 return copy;
             }
@@ -1229,6 +1794,25 @@ namespace YgoCampaign.Game
             Report($"first visit with slabs: Odile's case line (\"{album.DebugStatus}\" / queued {string.Join(" / ", album.DebugQueue)})",
                 album.DebugStatus.Contains("A slab belongs on a stand") || album.DebugQueue.Any(q => q.Contains("A slab belongs on a stand")));
             yield return Shot("shelf-6");
+            // JAK-43 leftovers: the stand labels keep their word space at this size; the hint follows the stop.
+            {
+                var gaps = album.DebugStandGaps.Where(g => g.text.Trim().Contains(" ")).ToList();
+                Report($"JAK-43: the stand labels keep the space between their words on screen ({string.Join("; ", gaps.Select(g => $"\"{g.text}\" {g.gap:0.0} px"))}; at least 1.5 px each)",
+                    gaps.Count > 0 && gaps.All(g => g.gap >= 1.5f));
+                var hintRows = new List<string>();
+                bool hintsOk = true;
+                foreach (var stop in album.DebugFrontStops.Where(x => x >= 2000 && x < 3000).ToList())
+                {
+                    album.DebugFrontSelect(stop);
+                    yield return Frames(1);
+                    var st = album.DebugStands.ElementAtOrDefault(stop - 2000);
+                    bool own = st.copy != 0 && !st.pick;
+                    bool offers = album.DebugHints.Contains("M move") || album.DebugHints.Contains("Del take off") || album.DebugHints.Contains("N choose plate");
+                    hintRows.Add($"{stop - 2000}:{(own ? "own" : st.pick ? "pick" : "empty")}:{(offers ? "M/Del/N" : "none")}");
+                    hintsOk &= own == offers;
+                }
+                Report($"JAK-43: the shelf's hint offers M / Del / N only on a stand with your own copy ({string.Join(" ", hintRows)})", hintsOk && hintRows.Count > 0);
+            }
             row = album.DebugDisplayRow;
             Report($"an Odile's-pick stand's panel: Move, Choose plate ({string.Join(",", row.buttons)})", row.buttons.SequenceEqual(new[] { "Move", "ChoosePlate" }));
 
@@ -1365,6 +1949,12 @@ namespace YgoCampaign.Game
             album.DebugSwitchTab(AlbumScreen.Tab.Front);
             album.DebugFrontJump(album.DebugShelfSpread);
             yield return Frames(2);
+            {
+                var panel0 = album.DebugPanelText;
+                Report($"JAK-43: 0 slabs: the shelf spread arrives with no stop (cursor {album.DebugFrontCursor}), so the panel says the empty case's words ({panel0.Contains("The stands keep. When something's worth casing")}); the hint offers no M / Del / N (\"{album.DebugHints}\")",
+                    album.DebugFrontCursor == -1 && panel0.Contains("The stands keep. When something's worth casing") && !album.DebugHints.Contains("M move") && !album.DebugHints.Contains("N choose plate"));
+                yield return Shot("shelf-0-panel");
+            }
             for (int i = 0; i < 4 && !album.DebugStatus.Contains("No slabs yet"); i++) yield return Press(Key.UpArrow);
             standWords = album.DebugStandWords;
             panelWords = album.DebugPanelText;
@@ -1395,6 +1985,12 @@ namespace YgoCampaign.Game
             var many = new List<CardCopy>();
             var finishes = new[] { Rarity.Common, Rarity.Rare, Rarity.SuperRare, Rarity.UltraRare, Rarity.SecretRare };
             for (int i = 0; i < 14; i++) many.Add(Add(spare[i], finishes[i % 5], 4 + i % 7, 150, slab: 4 + i % 7, set: SetOf(spare[i])));
+            {
+                string DateOf(CardCopy x) => printings.Sets.TryGetValue(PrintingIndex.SetPrefix(x.Set), out var si2) && si2.Date.Length >= 7 ? si2.Date.Substring(0, 7) : "";
+                var dated = many.Where(x => x.Set.Length > 0 && DateOf(x).Length > 0).ToList();
+                Report($"JAK-43: the check's test slabs carry their set's printed month ({string.Join(", ", dated.Take(4).Select(x => $"{x.Set} {x.Printed}"))}...; {dated.Count(x => x.Printed == DateOf(x))} of {dated.Count})",
+                    dated.Count > 0 && dated.All(x => x.Printed == DateOf(x)));
+            }
             _campaign.Save();
             _album.Open();
             yield return Frames(3);
@@ -2084,6 +2680,32 @@ namespace YgoCampaign.Game
                 _gradingDesk.DebugSelect(keep!);
                 yield return Frames(2);
                 var blockedLine = _gradingDesk.DebugBlockedLine;
+                // JAK-43 leftover: a keepsake's speed cards, Crack and resubmit and Crack are greyed, its odds hidden.
+                var controls = _gradingDesk.DebugDeskControls;
+                Report($"JAK-43: the Grading Desk greys a keepsake's controls (Crack and resubmit on {controls.submit}, Crack on {controls.crack}, a speed card clickable {controls.speed}) and hides its odds (shown {controls.odds})",
+                    !controls.submit && !controls.crack && !controls.speed && !controls.odds);
+                yield return Shot("desk-keepsake-greyed");
+                var keepClear = _gradingDesk.DebugSlabClearance;
+                // A normal slab beside it: every control on, the odds shown; both slabs whole above the speed cards.
+                var normal = new CardCopy { Code = _cardPack!.All.First(k => k.Alias == 0 && (k.Type & CardType.Monster) != 0 && !profile.Collection.Owns(k.Code)).Code,
+                    Rarity = Rarity.UltraRare, Grade = 8, Slab = 8, Floor = 8, Seed = 777, Id = profile.Collection.NextId++, Source = CopySource.Pack, Paid = 300, Printed = "2002-03" };
+                profile.Collection.Insert(normal);
+                _gradingDesk.DebugShow(0);
+                yield return Frames(2);
+                _gradingDesk.DebugSelect(normal);
+                yield return Frames(2);
+                var normalControls = _gradingDesk.DebugDeskControls;
+                var normalClear = _gradingDesk.DebugSlabClearance;
+                Report($"JAK-43: a normal slab at the desk keeps every control on (Crack and resubmit {normalControls.submit}, Crack {normalControls.crack}, a speed card {normalControls.speed}) and its odds ({normalControls.odds})",
+                    normalControls.submit && normalControls.crack && normalControls.speed && normalControls.odds);
+                Report($"JAK-43: the desk's slab ends above the speed cards, label and all (keepsake {keepClear.slabBottom:0} / normal {normalClear.slabBottom:0} px, the cards at {normalClear.cardsTop:0})",
+                    keepClear.slabBottom > 0 && normalClear.slabBottom > 0 && keepClear.slabBottom <= keepClear.cardsTop && normalClear.slabBottom <= normalClear.cardsTop);
+                yield return Shot("desk-slab-normal");
+                profile.Collection.Remove(normal);
+                _gradingDesk.DebugShow(0);
+                yield return Frames(2);
+                _gradingDesk.DebugSelect(keep!);
+                yield return Frames(2);
                 int dpDesk = profile.Dp;
                 _gradingDesk.DebugSubmit(keep!);
                 yield return Frames(2);

@@ -329,6 +329,11 @@ namespace YgoCampaign.Game
             _shop.AlbumClicked += set => { _albumFromShop = true; OpenAlbum(set); };
             _album.Closed += () =>
             {
+                if (_albumFromEditor)
+                {
+                    _albumFromEditor = false;
+                    if (_editor.IsOpen) { _editor.AfterAlbum(_album.BoughtHere); return; }
+                }
                 if (_albumFromShop && _shop.IsOpen) _shop.RefreshHeader();
                 else if (!_shop.IsOpen) _campaignScreen.Open();
                 _albumFromShop = false;
@@ -369,6 +374,12 @@ namespace YgoCampaign.Game
                 return sets;
             };
             _editor.IsOwnCollection = c => ReferenceEquals(c, _campaign.Profile?.Collection);
+            // Open in Album (JAK-43, ALBUM-NEXT-UI 11): the Album over the editor on that card; closing it puts the editor back as
+            // it was (refreshed if a Find in packs buy or trade there changed the collection). The editor's keys wait meanwhile.
+            _editor.OpenInAlbum = code => { _albumFromEditor = true; _albumFromShop = false; OpenAlbum(null, code); };
+            // Over the editor: the Album itself, a pack it's buying (its root is off while the shop asks and opens), and its
+            // opening scenes (the Album opens after them).
+            _editor.AlbumOver = () => _album.IsOpen || _album.Buying || (_albumFromEditor && _storyScreen.IsOpen);
             // A renamed deck: the deck you play, partners' picks, the wishlist's deck and cup winners follow its new name.
             _editor.PlaysDeck = name => _editor.OwnedCards != null && _campaign.Profile?.Deck == name;
             _editor.Renamed += (from, to) => _campaign.RenameDeckReferences(from, to);
@@ -891,6 +902,8 @@ namespace YgoCampaign.Game
         private AlbumScreen _album = null!;
         /// <summary>The Album was opened from the shop (it goes back there).</summary>
         private bool _albumFromShop;
+        /// <summary>The Album was opened over the deck editor (Open in Album: it goes back there).</summary>
+        private bool _albumFromEditor;
 
         /// <summary>
         /// Opens the Album, its scenes first in one batch (ALBUM-NEXT-UI 13.1; Story.AlbumOpenEvents): the first open's gift
@@ -898,7 +911,7 @@ namespace YgoCampaign.Game
         /// covers' ("albumcovers", once the Library opens) and a stamp's ("albumstamp:gus-last-page": Gus's keepsake). Stamps
         /// the cheap measures meet are recorded first, so a stamp met since the last check plays its scene now.
         /// </summary>
-        private void OpenAlbum(PackSet? set)
+        private void OpenAlbum(PackSet? set, uint editorCode = 0)
         {
             var profile = _campaign.Profile;
             if (profile == null) return;
@@ -909,7 +922,11 @@ namespace YgoCampaign.Game
             if (!first) events.Remove(Story.AlbumEvent);
             // -albumcheck's older rows hold the stamps (their saves meet stamps that pay covers): no cover scene for them.
             if (AlbumScreen.DebugHoldStamps) events.RemoveAll(e => e != Story.AlbumEvent);
-            PlayStory(events, "", () => { if (first) _album.DebugFirstOpenTip(); _album.Open(set); });
+            PlayStory(events, "", () =>
+            {
+                if (first) _album.DebugFirstOpenTip();
+                if (editorCode != 0) _album.OpenFromEditor(editorCode); else _album.Open(set);
+            });
         }
         private StructureScreen _structures = null!;
 
