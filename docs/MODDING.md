@@ -331,6 +331,7 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/guests.txt` | The special guests |
 | `campaign/mats.txt` | The painted signature mats |
 | `campaign/covers.txt` | The Album's covers: name, how it is earned or bought, price and a one-line look. The top of the file explains the format. Covers are drawn in code from the look line, so a new cover is a new block; a new material word needs code |
+| `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
 | `campaign/shop.txt` | What the shop's people say |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |

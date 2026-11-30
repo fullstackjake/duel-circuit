@@ -6,7 +6,7 @@
 #                        default: always owned (exactly one); earned: paid by a stamp or a spread; premium: bought with DP
 #                        once the Library opens (hidden before it), never sold back
 #   unlock: <stamp id>   earned only: the stamp that pays it (src/Ygo.Engine/Campaign/AlbumStamps.cs), or spread:<id> (a
-#                        themed spread, JAK-44: not earnable yet)
+#                        themed spread, campaign/spreads.txt)
 #   price: <dp>          premium only
 #   drawer: <text>       the drawer's line under it
 #   look: <board kind> #hex | <part> <words> | ...

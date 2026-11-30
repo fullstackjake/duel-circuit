@@ -562,6 +562,8 @@ namespace YgoCampaign.Game
         /// <summary>Replays: save this duel, open the replay list; while watching, step back, skip a turn, restart, copy the code.</summary>
         public event Action? SaveReplayClicked, ReplaysClicked, BackClicked, NextTurnClicked, RestartClicked, CopyCodeClicked;
         public event Action? MenuClicked;
+        /// <summary>Esc with nothing of the board's own to close (a lesson leaves on it: DuelController.Lessons).</summary>
+        public event Action? EscapeUnused;
         private GameObject _liveRow = null!, _replayRow = null!;
         private bool _replayMode;
         // Campaign layout: the side panel keeps only what a player needs (see SetCampaignMode).
@@ -652,7 +654,7 @@ namespace YgoCampaign.Game
         {
             if (_lessonBanner != null) Destroy(_lessonBanner.gameObject);
             _lessonBanner = null;
-            if (title == null) { PointAt(null); return; }
+            if (title == null) { PointAt(null); _lessonBack = null; ApplyLessonControls(); return; }
             // At the top right, right of the opponent's hand (so it never covers it) and left of the recent-actions strip;
             // effect callouts and messages stack under it. The hint is the main instruction, so it's big.
             const float width = 620, height = 104;
@@ -665,9 +667,55 @@ namespace YgoCampaign.Game
             s.resizeTextForBestFit = true;
             s.resizeTextMinSize = 14;
             s.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
-            // Leaves the lesson (it isn't a step back within it).
-            if (back != null) Ui.Button(banner, "Leave lesson", new Vector2(width / 2 - 78, 0), new Vector2(136, 44), back);
+            // Leaves the lesson (it isn't a step back within it). At the banner's left end: its right end is under the card
+            // detail column whenever that shows (JAK-49), so the text moves right of the button.
+            if (back != null)
+            {
+                Ui.Button(banner, "Leave lesson", new Vector2(-width / 2 + 78, 0), new Vector2(136, 44), back).name = "LeaveLesson";
+                t.rectTransform.anchoredPosition = new Vector2(84, 32);
+                s.rectTransform.anchoredPosition = new Vector2(84, -14);
+            }
+            // The controls' own way back, bottom right and always in view (BuildControls).
+            _lessonBack = title != null ? back : null;
+            ApplyLessonControls();
         }
+
+        /// <summary>The lesson's Back to Recipe Book (null: not in a lesson).</summary>
+        private Action? _lessonBack;
+        private Button _lessonBackButton = null!, _rematchButton = null!, _copyCodeButton = null!, _replayListButton = null!;
+
+        /// <summary>
+        /// In a lesson the replay row's Copy code and Replays make room for Back to Recipe Book: on the controls' bottom row,
+        /// under the card detail column's bottom edge, so the column never covers it (JAK-49).
+        /// </summary>
+        private void ApplyLessonControls()
+        {
+            if (_lessonBackButton == null) return;
+            bool lesson = _lessonBack != null;
+            _lessonBackButton.gameObject.SetActive(lesson);
+            _copyCodeButton.gameObject.SetActive(!lesson);
+            _replayListButton.gameObject.SetActive(!lesson);
+        }
+
+        /// <summary>For checks: Back to Recipe Book is up, and its centre on screen.</summary>
+        public (bool shown, Vector2 at) DebugLessonBack => (_lessonBackButton != null && _lessonBackButton.gameObject.activeInHierarchy,
+            _lessonBackButton != null ? (Vector2)RectTransformUtility.WorldToScreenPoint(null, ((RectTransform)_lessonBackButton.transform).TransformPoint(((RectTransform)_lessonBackButton.transform).rect.center)) : Vector2.zero);
+
+        /// <summary>For checks: the button Back to Recipe Book is.</summary>
+        public GameObject? DebugLessonBackButton => _lessonBackButton != null ? _lessonBackButton.gameObject : null;
+
+        /// <summary>For checks: the banner's Leave lesson button (null when none).</summary>
+        public RectTransform? DebugLeaveLesson => _lessonBanner != null ? _lessonBanner.Find("LeaveLesson") as RectTransform : null;
+
+        /// <summary>For checks: Rematch is on screen (it never is while watching a replay).</summary>
+        public bool DebugRematchShown => _rematchButton != null && _rematchButton.gameObject.activeSelf;
+
+        /// <summary>For checks: the centre on screen of the top bar's Menu (the three-line button).</summary>
+        public Vector2 DebugMenuButtonOnScreen => _headerRt.Find("Menu") is RectTransform m
+            ? (Vector2)RectTransformUtility.WorldToScreenPoint(null, m.TransformPoint(m.rect.center)) : Vector2.zero;
+
+        /// <summary>For checks: Rematch asked for as its click would, whether it's shown or not.</summary>
+        public void DebugRematch() => RematchClicked?.Invoke();
         /// <summary>Where the lesson banner goes: 8 px under the field's top, its right edge at the callout column's.</summary>
         private Vector2 LessonSpot(Vector2 size) =>
             new Vector2(_field.rect.width / 2 - ColumnMargin - size.x / 2, _field.rect.height / 2 - 8 - size.y / 2);
@@ -1016,8 +1064,12 @@ namespace YgoCampaign.Game
             Ui.Button(replay, "Next turn", new Vector2(-120, -26), new Vector2(100, 40), () => NextTurnClicked?.Invoke());
             var moments = Ui.Button(replay, "Moments", new Vector2(-15, -26), new Vector2(100, 40), () => MomentsClicked?.Invoke());
             _momentsLabel = moments.GetComponentInChildren<Text>();
-            Ui.Button(replay, "Copy code", new Vector2(95, -26), new Vector2(110, 40), () => CopyCodeClicked?.Invoke());
-            Ui.Button(replay, "Replays", new Vector2(208, -26), new Vector2(106, 40), () => ReplaysClicked?.Invoke());
+            _copyCodeButton = Ui.Button(replay, "Copy code", new Vector2(95, -26), new Vector2(110, 40), () => CopyCodeClicked?.Invoke());
+            _replayListButton = Ui.Button(replay, "Replays", new Vector2(208, -26), new Vector2(106, 40), () => ReplaysClicked?.Invoke());
+            // A lesson's way back (SetLesson): in Copy code and Replays' place.
+            _lessonBackButton = Ui.Button(replay, "Back to Recipe Book", new Vector2(150, -26), new Vector2(226, 40), () => _lessonBack?.Invoke());
+            _lessonBackButton.name = "BackToRecipeBook";
+            ApplyLessonControls();
             _replayRow = replay.gameObject;
             _replayRow.SetActive(false);
             var spectator = Ui.Stretched("SpectatorButtons", bar, Vector2.zero, Vector2.one);
@@ -1025,7 +1077,8 @@ namespace YgoCampaign.Game
             var pause = Ui.Button(spectator, "Pause", new Vector2(-200, y), new Vector2(90, 40), () => PauseClicked?.Invoke());
             _pauseLabel = pause.GetComponentInChildren<Text>();
             Ui.Button(spectator, "Step", new Vector2(-100, y), new Vector2(80, 40), () => StepClicked?.Invoke());
-            _duelTools.Add(Ui.Button(spectator, "Rematch", new Vector2(200, y), new Vector2(120, 40), () => RematchClicked?.Invoke()));
+            _rematchButton = Ui.Button(spectator, "Rematch", new Vector2(200, y), new Vector2(120, 40), () => RematchClicked?.Invoke());
+            _duelTools.Add(_rematchButton);
             var logButton = Ui.Button(bar, "Duel log", new Vector2(-150, 0), new Vector2(150, 44), ToggleLog);
             _logButtonLabel = logButton.GetComponentInChildren<Text>();
             _logButton = logButton.gameObject;
@@ -1171,6 +1224,8 @@ namespace YgoCampaign.Game
             _campaignTitleRoot.SetActive(false); // the title is in the top bar now
             _spectatorButtons.SetActive(!_playLayout);
             _liveRow.SetActive(!_playLayout && !_replayMode);
+            // No Rematch for a replay (a lesson or the Replays browser's): it would play the last real duel again (JAK-49).
+            _rematchButton.gameObject.SetActive(!_replayMode);
             _logButton.SetActive(_playLayout);
             _logButtonLabel.text = _logOpen ? "Close log" : "Log";
             // One row of buttons in the campaign (log, speed); two rows otherwise.
@@ -2631,7 +2686,7 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
             var keys = UnityEngine.InputSystem.Keyboard.current;
             // (Not while the deck editor is open over the duel, or left it with this Esc: that Esc is the editor's.)
-            if (keys?.escapeKey.wasPressedThisFrame == true && !DeckEditor.ShownLately) CloseOverlays();
+            if (keys?.escapeKey.wasPressedThisFrame == true && !DeckEditor.ShownLately && !CloseOverlays()) EscapeUnused?.Invoke();
             if (_humanMode && keys != null && !TypingSomewhere() && KeysElsewhere?.Invoke() != true)
             {
                 if (keys.pKey.wasPressedThisFrame) TogglePin();                // pin (or unpin) the card the detail shows
@@ -2642,7 +2697,7 @@ namespace YgoCampaign.Game
                 if (keys.sKey.wasPressedThisFrame) RequestSkip();
             }
 #else
-            if (Input.GetKeyDown(KeyCode.Escape) && !DeckEditor.ShownLately) CloseOverlays();
+            if (Input.GetKeyDown(KeyCode.Escape) && !DeckEditor.ShownLately && !CloseOverlays()) EscapeUnused?.Invoke();
 #endif
         }
 

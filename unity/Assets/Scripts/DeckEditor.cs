@@ -150,6 +150,7 @@ namespace YgoCampaign.Game
         private Text _artLabel = null!, _textLabel = null!;
         private RectTransform _versionPanel = null!;
         private GameObject[] _freeTools = Array.Empty<GameObject>(), _campaignTools = Array.Empty<GameObject>();
+        private Button? _recipeButton;
         private InputField _nameField = null!, _searchField = null!, _labelField = null!;
         private readonly List<Image> _chipImages = new List<Image>();
 
@@ -879,12 +880,17 @@ namespace YgoCampaign.Game
                 Button(926, 58, 62, 34, "Export", Export).gameObject,
             };
             // In the campaign: fix the deck for the chosen ban list from your collection, or build one (around the selected card);
-            // Recipe cycles your recipes (yours first); Import .ydk keeps a .ydk file as one of your recipes and builds it.
+            // Recipe (or R) opens the recipe menu, yours first (DeckEditor.RecipeMenu); Import .ydk keeps a .ydk file as one of
+            // your recipes and builds it.
+            _recipeButton = Button(876, 58, 62, 34, "Recipe", ToggleRecipeMenu);
+            var recipeTip = _recipeButton.gameObject.AddComponent<TipOnHover>();
+            recipeTip.Title = "Recipe";
+            recipeTip.Body = "Build the deck from one of your recipes, from the cards you own (Undo reverts).\nClick or press R to pick a recipe.";
             _campaignTools = new[]
             {
                 Button(752, 58, 62, 34, "Auto-fix", AutoFix).gameObject,
                 Button(818, 58, 54, 34, "Build", BuildFromCollection).gameObject,
-                Button(876, 58, 62, 34, "Recipe", NextRecipe).gameObject,
+                _recipeButton.gameObject,
                 Button(942, 58, 100, 34, "Import .ydk", PickYdkFile).gameObject,
             };
             Button(1048, 58, 30, 34, "<", () => CycleBanlist(-1));
@@ -2234,14 +2240,12 @@ namespace YgoCampaign.Game
                 d.Starters = recipe.Starters.ToList();
             }, $"Recipe ({DeckTitle(recipe.Name)})", $"Built from {DeckTitle(recipe.Name)}");
             _rebuilt = true;
-            var next = _recipes[_recipeIndex % _recipes.Count];
             int missing = AutoDeck.Missing(recipe, OwnedCards, list, _cards).Count;
             WishlistChanged?.Invoke(recipe.Name, AutoDeck.Wants(recipe, list, _cards));
             var cuts = result.Changes.Where(c => c.StartsWith("Cut ")).ToList();
             SetStatus($"{DeckTitle(recipe.Name)}{(yours ? " (your recipe)" : "")}: you own {Math.Round(owned * 100)}% of it; {result.Changes.Count - 1} changes to fill the gaps (Undo to revert)."
                       + (cuts.Count > 0 ? " " + string.Join(". ", cuts) + "." : "")
-                      + (missing > 0 ? $" Its {missing} missing cards are on your wishlist in the Card Shop." : "")
-                      + $" Click Recipe again for {DeckTitle(next.recipe.Name)} ({Math.Round(next.owned * 100)}%).");
+                      + (missing > 0 ? $" Its {missing} missing cards are on your wishlist in the Card Shop." : ""));
             if (PayOwed?.Invoke() is { Length: > 0 } paid) SetStatus(StatusText + "  " + paid);
         }
 

@@ -80,6 +80,9 @@ namespace YgoCampaign.Game
         /// <summary>The duel's Menu button: an alley duel left is settled as a loss; any other campaign duel waits behind the menu.</summary>
         private void OpenMenuFromDuel()
         {
+            // A Replay Lesson: its own menu, Back to the Recipe Book first (DuelController.Lessons).
+            if (LessonPreparing) return;
+            if (LessonShowing) { ShowLessonMenu(); return; }
             AbandonAlleyDuel();
             AbandonAlleyBracketDuel();
             _pausedBeforeMenu = _paused;

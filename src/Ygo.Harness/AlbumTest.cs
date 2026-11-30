@@ -1063,6 +1063,9 @@ public static class AlbumTest
         // ---- 13. Stamps, covers and Gus's keepsake (JAK-41, JAK-42) --------------------------------------------------------
         StampsCoversKeepsakes(Check, cards, root, printings, catalog, unlocks, circuits, roster, Fresh, p => Index(p));
 
+        // ---- 14. Themed spreads (JAK-44) ----------------------------------------------------------------------------------
+        ThemedSpreads(Check, cards, root, printings, catalog, unlocks, circuits, roster, Fresh, (p, year) => Index(p, year));
+
         // ---- 11. A real save (read only) ---------------------------------------------------------------------------------
         if (savePath != null)
         {
@@ -1148,6 +1151,14 @@ public static class AlbumTest
                     File.ReadAllBytes(copyPath).SequenceEqual(once) && (pruned || real.Front.Any(s => s != null) || real.Shelf.Any(s => s != null) || real.Plates.Count > 0
                         || !File.ReadAllLines(copyPath).Any(l => l.StartsWith("front ") || l.StartsWith("shelf ") || l.StartsWith("plate "))));
                 Directory.Delete(tmp, true);
+
+                // JAK-44 on the real save: a fresh in-memory load (nothing above changes), its spreads open and how full.
+                var mine = Profile.Load(savePath)!;
+                mine.Collection.CommonestOf = Commonest;
+                mine.Collection.Texts = texts;
+                var mineIndex = AlbumIndex.Build(mine, cards, printings, catalog, ShopShelves.Build(mine, circuits, catalog, featured, Array.Empty<PackSet>(), Array.Empty<PackSet>()),
+                    circuits.ShopYear(mine), new HashSet<int>(), None, archetypes);
+                SpreadsOnSave(Check, mine, mineIndex, cards, root, unlocks, circuits, roster, catalog);
             }
         }
 
@@ -1367,7 +1378,7 @@ public static class AlbumTest
             var withIndex = AlbumStamps.Check(p, idx, catalog, today);
             Check($"master-1 ({target.Set.Info.Code}, every rarity {full.EveryRarityOwned} of {full.EveryRarityTotal}) records only with the index: {(cheap.Contains("master-1") ? "cheap check too (wrong)" : "not by the cheap check")}, then {string.Join(", ", withIndex)}",
                 full.EveryRarityOwned == full.EveryRarityTotal && !cheap.Contains("master-1") && withIndex.Contains("master-1") && AlbumStamps.MasterSets(idx) >= 1);
-            Check("spread-1 and spreads-6 can't be earned before JAK-44 (no check records them; their progress reads 0)",
+            Check("spread-1 and spreads-6 aren't earned by a check without the spreads catalog (no check records them; their progress reads 0)",
                 !p.Stamps.ContainsKey("spread-1") && !p.Stamps.ContainsKey("spreads-6") && AlbumStamps.Progress(p, idx, catalog, "spreads-6") == (0, 6));
         }
         {
@@ -1693,6 +1704,741 @@ public static class AlbumTest
                 collected == 10 && (k.Grade, k.Slab, k.Floor, k.Submissions, k.Paid) == before && !k.AtDesk);
         }
         Directory.Delete(tmp, true);
+    }
+
+    /// <summary>
+    /// Section 14 (JAK-44; ALBUM-NEXT-DESIGN 2.4-2.7, ALBUM-NEXT-SPEC "JAK-44 build interfaces"): spreads.txt parses with no
+    /// problems and bad files report theirs; every slot has a way to get it by the time its spread opens (worked out here from the
+    /// shop's packs, the gifts and the Card Trader, apart from <see cref="AlbumSpreads"/>); no card: slot before its card is in the
+    /// shop; matching on a hand-built collection; 12 slots over 20,000 copies; the spoiler rules; opening once and staying open;
+    /// finished staying finished; First Pages; the spread stamps; Library Buckram; the first-spread scene; no DP or ledger line.
+    /// </summary>
+    private static void ThemedSpreads(Action<string, bool> Check, ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog,
+        CardUnlocks unlocks, Circuits circuits, List<Personality> roster, Func<uint, Profile> Fresh, Func<Profile, int, AlbumIndex> Index)
+    {
+        var today = new DateTime(2026, 11, 29);
+        string Name(uint code) => cards.Get(code)?.Name ?? code.ToString();
+        uint Code(string name) => cards.All.First(c => c.Name == name && c.Alias == 0).Code;
+        (int, int, int) LedgerOf(Profile p) => (p.Dp, p.DpSpent.Values.Sum(), p.DpEarned.Values.Sum());
+        CardCopy Put(Profile p, uint code, Rarity rarity, int slab = 0, string set = "", CopySource source = CopySource.Pack, int grade = 8)
+        {
+            var c = p.Collection.NewCopy(code, rarity, source);
+            c.Grade = Math.Max(slab, grade);
+            c.Slab = slab;
+            c.Paid = 40;
+            if (set.Length > 0) p.Collection.Stamp(c, set, "2002-03");
+            p.Collection.Insert(c);
+            return c;
+        }
+        var names = roster.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First().Name);
+        SpreadContext Ctx(Profile p, int shopYear, bool withCards = true) => new SpreadContext
+        {
+            Level = p.Level, ShopYear = shopYear, LibraryOpen = p.LibraryOpen, ScenesSeen = p.Seen,
+            SignatureOf = unlocks.SignatureOf, RivalMet = id => p.Seen.Contains("met:" + id) || p.HasBeaten(id), RivalBeaten = p.HasBeaten,
+            NameOf = id => names.TryGetValue(id, out var n) ? n : id, Cards = withCards ? cards : null,
+        };
+        string Pockets(SpreadPage page) => string.Join(" ", page.Pockets.Select(x => x.Copy == null ? (x.Sealed ? "#" : "-") : x.Copy.Id.ToString()));
+
+        // ---- 14.1 spreads.txt ---------------------------------------------------------------------------------------------
+        Console.WriteLine("\nThemed spreads (JAK-44, campaign/spreads.txt):");
+        var covers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
+        var cat = SpreadCatalog.Load(Path.Combine(root, "campaign", SpreadCatalog.FileName));
+        var story = Story.Load(Path.Combine(root, "campaign", "story.txt"));
+        var ids = roster.Select(r => r.Id).ToHashSet();
+        Check($"spreads.txt parses with no problems ({cat.All.Count} spreads){(cat.Problems.Count > 0 ? ": " + string.Join(" | ", cat.Problems) : "")}",
+            cat.Problems.Count == 0 && cat.All.Count == 8);
+        Check($"the 8 launch spreads in shelf order ({string.Join(", ", cat.All.Select(s => s.Id))}), 8-12 slots each, a note and a done line each, every curator a character "
+              + $"({string.Join(", ", cat.All.Select(s => s.Curator).Distinct())}), First Pages the only one that doesn't count, and no the-road yet",
+            cat.All.Select(s => s.Id).SequenceEqual(new[] { "first-pages", "ryos-notebook", "first-box", "rivals", "lecture", "foil-case", "dragon-shelf", "gem-row" })
+            && cat.All.All(s => s.Slots.Count >= 8 && s.Slots.Count <= 12 && s.Note.Length > 0 && s.Note.Length <= 105 && s.Done.Length > 0 && ids.Contains(s.Curator))
+            && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages" }) && cat.Get("the-road") == null && cat.Get("rivals")!.Title == "First Rivals");
+        var paying = cat.All.Where(s => s.PaysCover.Length > 0).ToList();
+        Check($"only Hollis's Lecture pays, and what it pays is an earned cover unlocked by its stamp ({string.Join(", ", paying.Select(s => $"{s.Id} -> {s.PaysCover}"))})",
+            paying.Count == 1 && paying[0].Id == "lecture" && covers.Get(paying[0].PaysCover) is Cover lb && lb.Tier == CoverTier.Earned && lb.Unlock == AlbumSpreads.StampId("lecture")
+            && lb.Name == "Library Buckram" && covers.All.Where(c => c.Unlock.StartsWith(AlbumSpreads.StampPrefix)).All(c => cat.Get(c.Unlock.Substring(AlbumSpreads.StampPrefix.Length))?.PaysCover == c.Id));
+        Check("every spread line is ASCII (no new glyphs for the corpus)", File.ReadAllText(Path.Combine(root, "campaign", SpreadCatalog.FileName)).All(ch => ch < 128));
+        foreach (var s in cat.All)
+            Console.WriteLine($"    {s.Id,-13} {s.Title,-20} {s.Curator,-10} {s.Slots.Count,2} slots, opens {string.Join(" + ", s.Opens.DefaultIfEmpty("always"))}{(s.Counts ? "" : ", doesn't count")}"
+                              + $"{(s.PaysCover.Length > 0 ? ", pays cover " + s.PaysCover : "")}: {string.Join(" | ", s.Slots.Select(x => x.Text).Distinct())}");
+
+        // ---- 14.2 Bad files ----------------------------------------------------------------------------------------------
+        string Spread(string id, int slots, string slot = "slot: rarity:rare", string extra = "") =>
+            $"spread: {id} | Test | odile\nnote: n\ndone: d\n{extra}" + string.Concat(Enumerable.Repeat(slot + "\n", slots));
+        var unknownWord = SpreadCatalog.Parse(Spread("a", 8, "slot: colour:red"), covers);
+        var seven = SpreadCatalog.Parse(Spread("b", 7), covers);
+        var badCover = SpreadCatalog.Parse(Spread("c", 8, extra: "pays: cover:nope\n"), covers);
+        var wrongCover = SpreadCatalog.Parse(Spread("c2", 8, extra: "pays: cover:green-baize\n"), covers);
+        var paysDp = SpreadCatalog.Parse(Spread("d", 8, extra: "pays: dp:500\n"), covers);
+        var badKey = SpreadCatalog.Parse(Spread("e", 8, extra: "reward: cards\nopens: someday\n") + Spread("e", 13), covers);
+        var badArgs = SpreadCatalog.Parse(Spread("f", 8, "slot: rarity:sparkly slab:11 printed:2010-2004 race:robot card:abc road:12 set:L-B"), covers);
+        var good = SpreadCatalog.Parse(Spread("g", 12, "slot: race:winged-beast rarity:ultra+ attr:dark type:effect set:lob printed:2002-2004 slab:9+", "opens: era:2012\nopens: after:novice\nopens: level:3\nopens: library\ncount: no\n"), covers);
+        Console.WriteLine($"    bad files: \"{unknownWord.Problems.FirstOrDefault()}\" | \"{seven.Problems.FirstOrDefault()}\" | \"{badCover.Problems.FirstOrDefault()}\" | \"{wrongCover.Problems.FirstOrDefault()}\" | \"{paysDp.Problems.FirstOrDefault()}\"");
+        Check($"a bad file reports its problems: an unknown rule word, 7 slots, an unknown cover, a cover the spread doesn't unlock, pays: DP, an unknown key and opens: word, a duplicate id, 13 slots, "
+              + $"bad rule arguments ({badArgs.Problems.Count} of 7 caught); a good one has none ({string.Join(" | ", good.Problems)}); a missing file is an empty catalog",
+            unknownWord.Problems.Count == 8 && unknownWord.Problems.All(x => x.Contains("colour"))
+            && seven.Problems.Count == 1 && seven.Problems[0].Contains("7 slots")
+            && badCover.Problems.Count == 1 && badCover.Problems[0].Contains("unknown cover")
+            && wrongCover.Problems.Count == 1 && wrongCover.Problems[0].Contains("green-baize")
+            && paysDp.Problems.Count == 1 && paysDp.Problems[0].Contains("never pay DP")
+            && badKey.Problems.Any(x => x.Contains("unknown key \"reward:\"")) && badKey.Problems.Any(x => x.Contains("someday")) && badKey.Problems.Any(x => x.Contains("used twice"))
+            && badKey.Problems.Any(x => x.Contains("13 slots"))
+            && badArgs.Problems.Count == 8 * 7 && good.Problems.Count == 0 && !good.All[0].Counts && good.All[0].Opens.Count == 4
+            && SpreadCatalog.Load(Path.Combine(root, "campaign", "no-such-spreads.txt")).All.Count == 0);
+        Check($"rarity words: rare is Rare only, ultra+ is Ultra Rare and every rarity priced at it or above ({AlbumSpreads.RaritiesOf("ultra", true)!.Count}), parallel the four Parallel Rares, "
+              + $"starfoil,mosaic,shatterfoil those three",
+            AlbumSpreads.RaritiesOf("rare", false)!.SetEquals(new[] { Rarity.Rare }) && AlbumSpreads.RaritiesOf("secret", false)!.SetEquals(new[] { Rarity.SecretRare })
+            && AlbumSpreads.RaritiesOf("ghost/gold", false)!.SetEquals(new[] { Rarity.GhostGoldRare }) && AlbumSpreads.RaritiesOf("ghost", false)!.SetEquals(new[] { Rarity.GhostRare })
+            && AlbumSpreads.RaritiesOf("ultra", true)!.SetEquals(Enum.GetValues<Rarity>().Where(r => Pricing.Unit(r) >= Pricing.Unit(Rarity.UltraRare)))
+            && !AlbumSpreads.RaritiesOf("ultra", true)!.Contains(Rarity.SuperRare) && AlbumSpreads.RaritiesOf("ultra", true)!.Contains(Rarity.UltimateRare)
+            && AlbumSpreads.RaritiesOf("parallel", false)!.SetEquals(new[] { Rarity.NormalParallelRare, Rarity.RareParallelRare, Rarity.SuperParallelRare, Rarity.UltraParallelRare })
+            && AlbumSpreads.RaritiesOf("starfoil,mosaic,shatterfoil", false)!.SetEquals(new[] { Rarity.StarfoilRare, Rarity.MosaicRare, Rarity.ShatterfoilRare })
+            && AlbumSpreads.RaritiesOf("sparkly", false) == null);
+
+        // A file with a problem is treated as empty (the shelf hides): nothing opens, finishes, counts, waits or stamps, and the
+        // slot with the bad word never fills (it doesn't become an any-card pocket).
+        {
+            string Text(string bad) => "spread: t | Test | odile\nnote: n\ndone: d\n" + bad + string.Concat(Enumerable.Repeat("slot: rarity:common\n", 7));
+            var badCat = SpreadCatalog.Parse(Text("slot: colour:red\n"), covers);
+            // A problem outside the slots (an unknown key): every slot could fill, and still nothing happens.
+            var badKeyCat = SpreadCatalog.Parse(Text("reward: cards\nslot: rarity:common\n"), covers);
+            var goodCat = SpreadCatalog.Parse(Text("slot: rarity:common\n"), covers);
+            var p = Fresh(0x5921);
+            foreach (var c in cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code, 0).Any()).Select(c => c.Code).OrderBy(c => c).Take(20)) Put(p, c, Rarity.Common);
+            p.Seen.Add(Story.AlbumGiftScene);
+            var idx = Index(p, 2026);
+            var badSlot = badCat.All[0].Slots[0];
+            var badPage = AlbumSpreads.Match(p, badCat.All[0], idx, Ctx(p, 2026));
+            var ledgerBad = LedgerOf(p);
+            var badDone = AlbumSpreads.Check(p, badCat, idx, Ctx(p, 2026), today).Concat(AlbumSpreads.Check(p, badKeyCat, idx, Ctx(p, 2026), today)).ToList();
+            bool keyFills = AlbumSpreads.Match(p, badKeyCat.All[0], idx, Ctx(p, 2026)).Complete;
+            var badOpened = AlbumSpreads.MarkOpen(p, badCat, Ctx(p, 2026)).Concat(AlbumSpreads.MarkOpen(p, badKeyCat, Ctx(p, 2026))).ToList();
+            var badStamps = AlbumStamps.Check(p, idx, catalog, today, null, badKeyCat, Ctx(p, 2026), out var badFinished);
+            bool nothing = badDone.Count == 0 && badOpened.Count == 0 && badFinished.Count == 0 && !p.Seen.Contains(AlbumSpreads.SeenKey("t"))
+                           && !p.Stamps.ContainsKey(AlbumSpreads.StampId("t")) && !badStamps.Contains("spread-1") && AlbumSpreads.FirstFinished(p) == null;
+            p.Stamps[AlbumSpreads.StampId("t")] = new StampRecord { Id = AlbumSpreads.StampId("t"), Date = "2026-11-29" };
+            bool countsNone = AlbumSpreads.FinishedCount(p, badKeyCat) == 0 && AlbumSpreads.Waiting(p, badKeyCat).Count == 0 && AlbumSpreads.Waiting(p, goodCat).Count == 1
+                              && !AlbumStamps.Check(p, idx, catalog, today, null, badKeyCat, Ctx(p, 2026)).Contains("spread-1");
+            p.Stamps.Remove(AlbumSpreads.StampId("t"));
+            var goodDone = AlbumSpreads.Check(p, goodCat, idx, Ctx(p, 2026), today);
+            Check($"a spreads file with a problem is treated as empty: its bad slot is unreadable and never fills (\"{badPage.Pockets[0].Text}\", {badPage.Filled} of 8 filled, the other 7 do), "
+                  + $"and Check, MarkOpen, FinishedCount, Waiting and the stamp check open, finish, count and stamp nothing; the same file without the bad word finishes ({string.Join(", ", goodDone)})",
+                !badCat.Usable && goodCat.Usable && badSlot.Unreadable && badSlot.Rules.Count == 0 && badSlot.Text == AlbumSpreads.UnreadableWords
+                && badPage.Pockets[0].Copy == null && badPage.Pockets[0].Text == AlbumSpreads.UnreadableWords && badPage.Filled == 7
+                && keyFills && !badKeyCat.Usable && nothing && countsNone && goodDone.SequenceEqual(new[] { "t" }) && LedgerOf(p) == ledgerBad);
+        }
+
+        // ---- 14.3 Every slot has a path by its opens: ---------------------------------------------------------------------
+        // Worked out here, apart from AlbumSpreads: the year each spread opens (the shop's floor then), and for each slot the
+        // packs on sale by then (best per-pack chance of a fitting card), a gift still to earn (a rival's signature), or the
+        // Card Trader (any TCG card at its least rare printing, Raw Near Mint: never a slab).
+        Console.WriteLine("\n    Paths (packs on sale by the year a spread opens; G = a gift to earn, T = the Card Trader):");
+        int firstEra = circuits.All[0].Era, lastEra = circuits.All.Max(c => c.Era);
+        int? OpenYear(Spread s)
+        {
+            int year = firstEra;
+            foreach (var cond in s.Opens)
+            {
+                if (cond == "always") continue;
+                if (cond == "library") { year = Math.Max(year, lastEra); continue; }
+                if (cond.StartsWith("era:")) { year = Math.Max(year, int.Parse(cond.Substring(4))); continue; }
+                if (cond.StartsWith("after:"))
+                {
+                    var scene = story.Scenes.FirstOrDefault(sc => sc.Id == cond.Substring(6));
+                    if (scene == null || !scene.Trigger.StartsWith("clear:")) return null;
+                    int i = circuits.All.ToList().FindIndex(c => c.Name == scene.Trigger.Substring(6));
+                    if (i < 0) return null;
+                    year = Math.Max(year, circuits.All[Math.Min(i + 1, circuits.All.Count - 1)].Era);
+                    continue;
+                }
+                return null;
+            }
+            return year;
+        }
+        var starterNames = new[] { "classic", "warriors", "zombies", "gadgets", "stall-burn" };
+        var starterCodes = starterNames.Select(n => Deck.LoadYdk(Path.Combine(root, "decks", n + ".ydk"))).Select(d => d.Main.Concat(d.Extra).Concat(d.Side).Select(c => Banlist.BaseCode(c, cards)).ToHashSet()).ToList();
+        int FirstYearOf(uint code) => printings.Of(code, cards.Get(code)?.Alias ?? 0).Select(printings.DateOf).Where(d => d.Length >= 4).Select(d => int.Parse(d.Substring(0, 4))).DefaultIfEmpty(0).Min();
+        var shopSets = catalog.Sets.GroupBy(x => x.Info.Code).Select(g => g.First()).ToList();
+        int SetYear(string prefix) => shopSets.FirstOrDefault(x => x.Info.Code.Equals(prefix, StringComparison.OrdinalIgnoreCase)) is PackSet ps && int.TryParse(ps.Year, out var y) ? y : 9999;
+        var gemOdds = Grades.OddsFor(CopySource.Pack);
+        double GradeShare(SpreadRule slab) { int g = int.Parse(slab.Arg); return Enumerable.Range(0, 10).Where(i => slab.Plus ? 10 - i >= g : 10 - i == g).Sum(i => gemOdds[i]) / 1000.0; }
+        bool CardOk(SpreadSlot slot, uint code)
+        {
+            var info = cards.Get(code);
+            foreach (var r in slot.Rules)
+                switch (r.Kind)
+                {
+                    case SpreadRuleKind.Card: if (!r.Arg.Split(',').Select(uint.Parse).Contains(code)) return false; break;
+                    case SpreadRuleKind.Sig: if (unlocks.SignatureOf(r.Arg) != code) return false; break;
+                    case SpreadRuleKind.Set: if (!printings.Of(code, info?.Alias ?? 0).Any(x => PrintingIndex.SetPrefix(x.SetCode).Equals(r.Arg, StringComparison.OrdinalIgnoreCase))) return false; break;
+                    case SpreadRuleKind.Printed: { var y = FirstYearOf(code); var span = r.Arg.Split('-').Select(int.Parse).ToArray(); if (y < span[0] || y > span[1]) return false; break; }
+                    case SpreadRuleKind.Race: if (info == null || (info.Type & 1) == 0 || (info.Race & AlbumSpreads.RaceBit(r.Arg)) == 0) return false; break;
+                    case SpreadRuleKind.Attr: if (info == null || (info.Type & 1) == 0 || (info.Attribute & AlbumSpreads.AttrBit(r.Arg)) == 0) return false; break;
+                    case SpreadRuleKind.Type: if (info == null || r.Arg != "monster" && r.Arg != "spell" && r.Arg != "trap") return false;
+                        if ((info.Type & (r.Arg == "monster" ? 1u : r.Arg == "spell" ? 2u : 4u)) == 0) return false; break;
+                    case SpreadRuleKind.Starter: if (!starterCodes.Any(sc => sc.Contains(code))) return false; break;
+                    case SpreadRuleKind.Road: return false;
+                }
+            return true;
+        }
+        bool RarityOk(SpreadSlot slot, Rarity r) => slot.Rules.Where(x => x.Kind == SpreadRuleKind.Rarity).All(x => AlbumSpreads.RaritiesOf(x.Arg, x.Plus)!.Contains(r));
+        int pathFailures = 0;
+        var pathLines = new List<string>();
+        foreach (var s in cat.All)
+        {
+            var open = OpenYear(s);
+            if (open == null) { pathFailures++; pathLines.Add($"{s.Id}: opens on a condition with no year ({string.Join(", ", s.Opens)})"); continue; }
+            var obtainable = new List<HashSet<uint>>();
+            var words = new List<string>();
+            foreach (var slot in s.Slots)
+            {
+                int year = open.Value;
+                foreach (var r in slot.Rules)
+                {
+                    if (r.Kind == SpreadRuleKind.Set) year = Math.Max(year, SetYear(r.Arg));
+                    if (r.Kind == SpreadRuleKind.Printed) year = Math.Max(year, int.Parse(r.Arg.Substring(0, 4)));
+                }
+                var slab = slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Slab);
+                double factor = slab == null ? 1 : GradeShare(slab);
+                var got = new HashSet<uint>();
+                double best = 0;
+                string bestSet = "";
+                if (slot.Rules.Any(r => r.Kind == SpreadRuleKind.Starter))
+                {
+                    // The starter deck is the path: every starter has the cards.
+                    foreach (var sc in starterCodes) got.UnionWith(sc);
+                    words.Add($"starter ({starterCodes.Min(sc => sc.Count)}+ cards in each of {starterCodes.Count} starters)");
+                    obtainable.Add(got);
+                    continue;
+                }
+                // set: with rarity: needs one printing for both (fix round 5): only that set's own packs, and a Trader copy only when
+                // the printing it's stamped with is that set's.
+                var oneSet = slot.Rules.Any(r => r.Kind == SpreadRuleKind.Rarity) ? slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Set)?.Arg : null;
+                foreach (var set in shopSets.Where(x => int.TryParse(x.Year, out var y) && y <= year && (oneSet == null || x.Info.Code.Equals(oneSet, StringComparison.OrdinalIgnoreCase))))
+                {
+                    double chance = 0;
+                    foreach (var odds in PackOdds.For(set))
+                    {
+                        if (!RarityOk(slot, odds.Rarity)) continue;
+                        var pool = set.Pool[odds.Rarity];
+                        int fit = 0;
+                        foreach (var code in pool.Distinct()) if (CardOk(slot, code)) { fit++; got.Add(code); }
+                        chance += odds.PerPack * fit / Math.Max(1, pool.Distinct().Count());
+                    }
+                    chance *= factor;
+                    if (chance > best) { best = chance; bestSet = set.Info.Code; }
+                }
+                bool gift = false, trader = false;
+                var sig = slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Sig);
+                if (sig != null && unlocks.SignatureOf(sig.Arg) is uint sc0 && sc0 != 0 && unlocks.MeetCircuit(sig.Arg) >= 0) { gift = true; got.Add(sc0); }
+                if (slab == null && !slot.Rules.Any(r => r.Kind == SpreadRuleKind.Road))
+                {
+                    IEnumerable<uint> pool = slot.Rules.FirstOrDefault(r => r.Kind == SpreadRuleKind.Card) is SpreadRule cr ? cr.Arg.Split(',').Select(uint.Parse)
+                        : sig != null ? new[] { unlocks.SignatureOf(sig.Arg) } : cards.All.Where(c => c.Alias == 0).Select(c => c.Code);
+                    foreach (var code in pool)
+                    {
+                        int fy = printings.FirstYear(code, cards.Get(code)?.Alias ?? 0);
+                        var commonest = printings.Commonest(code, cards.Get(code)?.Alias ?? 0);
+                        if (fy == 0 || fy > year || !CardOk(slot, code) || !RarityOk(slot, commonest)) continue;
+                        if (oneSet != null && !(CopyPrints.Shop(code, commonest, year, printings, cards) is Printing tp && PrintingIndex.SetPrefix(tp.SetCode).Equals(oneSet, StringComparison.OrdinalIgnoreCase))) continue;
+                        trader = true;
+                        got.Add(code);
+                    }
+                }
+                bool packOk = best >= 0.01;
+                if (!packOk && !gift && !trader) pathFailures++;
+                words.Add($"{(best > 0 ? $"{bestSet} 1 in {Math.Max(1, Math.Round(1 / best)):0}" : "no pack")}{(best > 0 && !packOk ? " (too rare)" : "")}{(gift ? " +G" : "")}{(trader ? " +T" : "")}{(year > open.Value ? $" from {year}" : "")}");
+                obtainable.Add(got);
+            }
+            // All slots at once, with different cards (a matching over the cards each slot can get).
+            var slotOf = new Dictionary<uint, int>();
+            bool Aug(int i, HashSet<uint> seen)
+            {
+                foreach (var code in obtainable[i].OrderBy(c => c))
+                {
+                    if (!seen.Add(code)) continue;
+                    if (!slotOf.TryGetValue(code, out var o) || Aug(o, seen)) { slotOf[code] = i; return true; }
+                }
+                return false;
+            }
+            int filled = Enumerable.Range(0, obtainable.Count).Count(i => Aug(i, new HashSet<uint>()));
+            if (filled < s.Slots.Count) pathFailures++;
+            var compact = words.GroupBy(w => w).Select(g => g.Count() > 1 ? $"{g.Count()}x {g.Key}" : g.Key);
+            pathLines.Add($"{s.Id} (opens {open}): {string.Join("; ", compact)}; all {filled} of {s.Slots.Count} at once with different cards");
+        }
+        foreach (var l in pathLines) Console.WriteLine("      " + l);
+        Check($"every slot of every spread has a way to get it by its opens: (a pack on sale then at 1 in 100 packs or better, a gift, or the Card Trader), all slots at once with different cards ({pathFailures} failures)",
+            pathFailures == 0);
+        var early = cat.All.SelectMany(s => s.Slots.SelectMany(x => x.Rules).Where(r => r.Kind == SpreadRuleKind.Card).SelectMany(r => r.Arg.Split(',').Select(uint.Parse))
+            .Select(code => (s, code, first: printings.FirstYear(code, cards.Get(code)?.Alias ?? 0)))).Where(x => x.first == 0 || x.first > OpenYear(x.s)).ToList();
+        var notBase = cat.All.SelectMany(s => s.Slots.SelectMany(x => x.Rules).Where(r => r.Kind == SpreadRuleKind.Card).SelectMany(r => r.Arg.Split(',').Select(uint.Parse)))
+            .Where(code => cards.Get(code) is not CardInfo ci || ci.Alias != 0).ToList();
+        Check($"every card: code is a base code in the card data, never an alternate artwork, which no copy can carry ({(notBase.Count == 0 ? "none bad" : string.Join(", ", notBase))})", notBase.Count == 0);
+        Check($"no card: slot names a card before its first shop era ({(early.Count == 0 ? "none" : string.Join(", ", early.Select(x => $"{x.s.Id}: {Name(x.code)} {x.first}")))})", early.Count == 0);
+        var lists = Banlist.LoadFolders(new[] { Path.Combine(root, "vendor", "LFLists"), Path.Combine(root, "lflists") }).Where(l => l.Name.Contains("TCG") || l.Name.Contains("GOAT") || l.Name.Contains("Traditional")).ToList();
+        var box = cat.Get("first-box")!.Slots.SelectMany(x => x.Rules).Where(r => r.Kind == SpreadRuleKind.Card).Select(r => uint.Parse(r.Arg)).ToList();
+        var lob = catalog.Find("LOB")!;
+        var limited = box.Where(c => lists.Any(l => l.Limits.TryGetValue(c, out var n) && n < 3)).ToList();
+        Check($"Gus's First Box: nine different cards, each in LOB's pool ({string.Join(", ", box.Select(c => $"{Name(c)} 1 in {Math.Round(1 / PackOdds.ForCard(lob, c).Sum(o => o.PerPack)):0}"))}), "
+              + $"not Gus's keepsake or signature, none ever limited on {lists.Count} TCG lists ({string.Join(", ", limited.Select(Name).DefaultIfEmpty("none"))})",
+            box.Distinct().Count() == 9 && box.All(c => PackOdds.ForCard(lob, c).Sum(o => o.PerPack) >= 0.01) && !box.Contains(Keepsakes.GusCard)
+            && !box.Contains(unlocks.SignatureOf("old-gus")) && limited.Count == 0);
+        var rivalIds = cat.Get("rivals")!.Slots.SelectMany(x => x.Rules).Where(r => r.Kind == SpreadRuleKind.Sig).Select(r => r.Arg).ToList();
+        var bands = circuits.All.Where(c => c.Band is "Beginner" or "Novice").SelectMany(c => c.Matches.Select(m => m.Character.Id)).Distinct().Where(id => unlocks.SignatureOf(id) != 0).ToList();
+        Check($"First Rivals: the Beginner and Novice bands' rivals with a signature card, in meeting order ({string.Join(", ", rivalIds)}; the bands have {bands.Count})",
+            rivalIds.SequenceEqual(bands) && rivalIds.Select(unlocks.SignatureOf).Distinct().Count() == rivalIds.Count);
+        var ryo = cat.Get("ryos-notebook")!.Slots.Select(x => x.Rules.First(r => r.Kind == SpreadRuleKind.Set).Arg).ToList();
+        var first12 = shopSets.OrderBy(x => x.Info.Date, StringComparer.Ordinal).ThenBy(x => x.Info.Code, StringComparer.Ordinal).Take(12).Select(x => x.Info.Code).ToList();
+        Check($"Ryo's Notebook: a Common from each of the shop's first 12 booster sets by release date ({string.Join(" ", ryo)})",
+            ryo.SequenceEqual(first12) && cat.Get("ryos-notebook")!.Slots.All(x => x.Rules.Any(r => r.Kind == SpreadRuleKind.Rarity && r.Arg == "common")));
+        foreach (var (sc, i) in starterCodes.Select((c, i) => (c, i)))
+        {
+            var sp = Profile.New(Deck.LoadYdk(Path.Combine(root, "decks", starterNames[i] + ".ydk")), cards, printings);
+            var fp = AlbumSpreads.Match(sp, cat.Get("first-pages")!, Index(sp, 2005), Ctx(sp, 2005));
+            var fallback = AlbumSpreads.Match(sp, cat.Get("first-pages")!, Index(sp, 2005), new SpreadContext { ShopYear = 2005 });
+            var withCodes = Ctx(sp, 2005);
+            withCodes.StarterCodes = sc;
+            var viaCodes = AlbumSpreads.Match(sp, cat.Get("first-pages")!, Index(sp, 2005), withCodes);
+            if (i == 0 || !(fp.Complete && fallback.Complete && viaCodes.Complete))
+                Console.WriteLine($"    First Pages on a new {starterNames[i]} save ({sc.Count} cards in the deck): {fp.Filled} of 8 from its starter copies, {viaCodes.Filled} of 8 from the deck's codes");
+            Check($"First Pages fills on a new {starterNames[i]} save, from the deck's codes and from the copies it came with",
+                fp.Complete && fallback.Complete && viaCodes.Complete && sc.Count >= 8);
+        }
+
+        // ---- 14.4 Matching on a hand-built collection ----------------------------------------------------------------------
+        Console.WriteLine("\n    Matching (a hand-built collection):");
+        uint bewd = Code("Blue-Eyes White Dragon"), luster = Code("Luster Dragon"), redEyes = Code("Red-Eyes Black Dragon"), curse = Code("Curse of Dragon");
+        uint dm = Code("Dark Magician"), elf = Code("Mystical Elf"), hole = Code("Trap Hole"), fang = Code("Silver Fang");
+        var mt = SpreadCatalog.Parse("spread: m | Match | kit\nnote: n\ndone: d\n"
+            + "slot: race:dragon\n"                 // 1: any dragon: tries Blue-Eyes first, gives it up to slot 2
+            + "slot: race:dragon rarity:ultra+\n"   // 2: only Blue-Eyes (Ultra) fits
+            + "slot: race:dragon\n"                 // 3: the next dragon
+            + "slot: card:" + dm + "\n"             // 4: a named card
+            + "slot: card:" + dm + "\n"             // 5: the same card again: one card fills one slot only
+            + "slot: set:LOB rarity:common\n"       // 6: a LOB common (Silver Fang)
+            + "slot: slab:9+\n"                     // 7: a slab 9 or 10 (Mystical Elf's)
+            + "slot: printed:2002-2004 type:trap\n" // 8: an old trap (Trap Hole)
+            , covers);
+        Check($"the test spread parses ({string.Join(" | ", mt.Problems)})", mt.Problems.Count == 0);
+        var ms = mt.All[0];
+        var h = Fresh(0x44A1);
+        var lusterC = Put(h, luster, Rarity.Common);
+        var bewdC = Put(h, bewd, Rarity.UltraRare);
+        var curseC = Put(h, curse, Rarity.SuperRare);
+        var dmRaw = Put(h, dm, Rarity.UltraRare);
+        var dmSlab = Put(h, dm, Rarity.UltraRare, slab: 9);
+        var fangC = Put(h, fang, Rarity.Common, set: "LOB-EN000");
+        var elfSlab = Put(h, elf, Rarity.SuperRare, slab: 9);
+        var holeC = Put(h, hole, Rarity.SuperRare);
+        holeC.ReadyAt = 99; // at the Grading Desk: still counts
+        var l0 = LedgerOf(h);
+        var hi = Index(h, 2005);
+        var page = AlbumSpreads.Match(h, ms, hi, Ctx(h, 2005));
+        var want = new CardCopy?[] { curseC, bewdC, lusterC, dmSlab, null, fangC, elfSlab, holeC };
+        // Slot 1 ends with the lower of the two other dragons by the engine's order (Shown, then rarity price, then code): Curse
+        // of Dragon (Super) before Luster Dragon (Common); slot 3 takes the other.
+        Console.WriteLine($"      pockets: {string.Join(" | ", page.Pockets.Select(x => x.Copy == null ? $"({x.Text})" : $"{Name(x.Copy.Code)} #{x.Copy.Id}"))}");
+        Check($"the expected pockets: slot 1 gives Blue-Eyes up to slot 2 (the only Ultra dragon), slots 1 and 3 the other dragons, the named card's slab (its best copy) "
+              + $"in slot 4 and not again in 5, a LOB common, the 9 slab, the trap at the desk ({page.Filled} of 8 filled)",
+            page.Pockets.Select(x => x.Copy).SequenceEqual(want) && page.Filled == 7 && !page.Complete && page.Pockets[4].Text == Name(dm) && page.Pockets[4].NamedCode == dm);
+        var again = AlbumSpreads.Match(h, ms, Index(h, 2005), Ctx(h, 2005));
+        var noCards = AlbumSpreads.Match(h, ms, hi, Ctx(h, 2005, withCards: false));
+        Check($"deterministic: the same collection gives the same pockets twice, with a fresh index, and with no card data in the context (the index's own) ({Pockets(again)})",
+            Pockets(again) == Pockets(page) && Pockets(noCards) == Pockets(page));
+        // The same collection loaded back from a save (copies inserted in another order) matches the same cards.
+        var tmp = Path.Combine(Path.GetTempPath(), $"ygo-album-jak44-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+        var savePath = Path.Combine(tmp, "profile.txt");
+        h.Save(savePath, backup: false);
+        var hBack = Profile.Load(savePath)!;
+        hBack.Collection.CommonestOf = h.Collection.CommonestOf;
+        var pageBack = AlbumSpreads.Match(hBack, ms, Index(hBack, 2005), Ctx(hBack, 2005));
+        Check($"a saved and reloaded copy of the collection fills the same pockets with the same copies ({Pockets(pageBack)})", Pockets(pageBack) == Pockets(page));
+        var other = SpreadCatalog.Parse("spread: o | Other | kit\nnote: n\ndone: d\n" + string.Concat(Enumerable.Repeat("slot: race:dragon\n", 8)), covers).All[0];
+        var otherPage = AlbumSpreads.Match(h, other, hi, Ctx(h, 2005));
+        Check($"different cards per spread: eight any-dragon slots over three dragons fill three ({otherPage.Filled}); a copy counts in two spreads at once (Blue-Eyes #{bewdC.Id} in both)",
+            otherPage.Filled == 3 && otherPage.Pockets.Where(x => x.Copy != null).Select(x => x.Copy!.Code).Distinct().Count() == 3
+            && otherPage.Pockets.Any(x => x.Copy == bewdC) && page.Pockets.Any(x => x.Copy == bewdC));
+        Check("matching writes nothing: no DP, no ledger line, no copy, no Seen key, no stamp", LedgerOf(h) == l0 && h.Collection.Total == 8 && h.Seen.Count == 0 && h.Stamps.Count == 0);
+
+        // ---- 14.5 12 slots over 20,000 copies --------------------------------------------------------------------------------
+        {
+            var big = Fresh(0x44B16);
+            var rng = new Random(44);
+            var pool = shopSets.SelectMany(x => x.Pool.SelectMany(p => p.Value.Select(c => (c, p.Key, x.Info.Code)))).ToList();
+            var copies = new List<CardCopy>();
+            for (int i = 0; i < 20000; i++)
+            {
+                var (code, rarity, set) = pool[rng.Next(pool.Count)];
+                var c = big.Collection.NewCopy(code, rarity, CopySource.Pack);
+                var pr = printings.Of(code).Where(x => PrintingIndex.SetPrefix(x.SetCode) == set && x.Rarity == rarity).Select(x => (Printing?)x).FirstOrDefault();
+                if (pr is Printing pp && rng.Next(10) > 0) big.Collection.Stamp(c, pp.SetCode, printings.DateOf(pp));
+                if (rng.Next(20) == 0) c.Slab = Math.Max(1, c.Grade - rng.Next(2));
+                copies.Add(c);
+            }
+            big.Collection.InsertAll(copies);
+            var twelve = SpreadCatalog.Parse("spread: big | Big | kit\nnote: n\ndone: d\n"
+                + "slot: race:dragon rarity:ultra+\nslot: race:dragon rarity:ultra+\nslot: set:LOB rarity:common\nslot: set:MRD rarity:common\nslot: printed:2002-2004\nslot: printed:2023-2026\n"
+                + "slot: slab:10\nslot: slab:10\nslot: attr:dark type:effect\nslot: type:trap rarity:secret\nslot: card:" + dm + "," + bewd + "\nslot: starter\n", covers).All[0];
+            var bigIndex = Index(big, 9999);
+            var times = new List<double>();
+            SpreadPage? bp = null;
+            // Timed once the JIT has settled (the first 40 runs warm .NET's tiered JIT; Unity compiles optimized code up front).
+            double coldMs = 0;
+            for (int run = 0; run < 60; run++)
+            {
+                // A new context each run, so no page is reused: the matching itself is timed (the index's lists are kept, as in the Album).
+                var ctx = Ctx(big, 9999, withCards: false);
+                var sw = Stopwatch.StartNew();
+                bp = AlbumSpreads.Match(big, twelve, bigIndex, ctx);
+                sw.Stop();
+                if (run == 0) coldMs = sw.Elapsed.TotalMilliseconds;
+                if (run >= 40) times.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            times.Sort();
+            var all8 = Stopwatch.StartNew();
+            foreach (var s in cat.All) AlbumSpreads.Match(big, s, bigIndex, Ctx(big, 9999));
+            all8.Stop();
+            Console.WriteLine($"    12 slots over {big.Collection.Total} copies ({big.Collection.Distinct} cards): median {times[times.Count / 2]:F2} ms, max {times[^1]:F2} ms (first call, cold JIT: {coldMs:F1} ms), {bp!.Filled} filled; all 8 launch spreads {all8.Elapsed.TotalMilliseconds:F1} ms");
+            Check($"a 12-slot spread over 20,000 copies matches in under 5 ms (median {times[times.Count / 2]:F2} ms; {bp.Filled} of 12 filled)", times[times.Count / 2] < 5 && big.Collection.Total == 20000 && bp.Filled >= 9);
+        }
+        {
+            // The evidence pass's shape: 20,000 copies of about 10,700 different cards, 8 rarities, grades 5-10, a slab in ten.
+            var big = Fresh(0x44E);
+            big.LibraryOpen = true;
+            var rng = new Random(44);
+            var pool = cards.All.Where(c => c.Alias == 0 && printings.Of(c.Code, 0).Any()).Select(c => c.Code).ToList();
+            var rar = new[] { Rarity.Common, Rarity.Rare, Rarity.SuperRare, Rarity.UltraRare, Rarity.SecretRare, Rarity.UltimateRare, Rarity.GhostRare, Rarity.GoldRare };
+            while (big.Collection.Total < 20000)
+            {
+                var c = big.Collection.NewCopy(pool[rng.Next(pool.Count)], rar[rng.Next(rar.Length)], CopySource.Shop);
+                c.Grade = rng.Next(5, 11);
+                if (rng.Next(10) == 0) c.Slab = c.Grade;
+                big.Collection.Insert(c);
+            }
+            // A fresh index: all 8 matched once, the index's lists built on the way (what an Album open does), then each again.
+            var fresh = Index(big, 2026);
+            var sw = Stopwatch.StartNew();
+            foreach (var s in cat.All) AlbumSpreads.Match(big, s, fresh, Ctx(big, 2026));
+            double openMs = sw.Elapsed.TotalMilliseconds;
+            for (int w = 0; w < 30; w++) foreach (var s in cat.All) AlbumSpreads.Match(big, s, fresh, Ctx(big, 2026)); // warm the JIT
+            var each = new List<(string id, double median, int filled)>();
+            foreach (var s in cat.All)
+            {
+                var ts = new List<double>();
+                SpreadPage pg = null!;
+                for (int i = 0; i < 15; i++) { var ctx = Ctx(big, 2026); sw.Restart(); pg = AlbumSpreads.Match(big, s, fresh, ctx); ts.Add(sw.Elapsed.TotalMilliseconds); }
+                ts.Sort();
+                each.Add((s.Id, ts[ts.Count / 2], pg.Filled));
+            }
+            var allTimes = new List<double>();
+            for (int i = 0; i < 9; i++) { sw.Restart(); foreach (var s in cat.All) AlbumSpreads.Match(big, s, fresh, Ctx(big, 2026)); allTimes.Add(sw.Elapsed.TotalMilliseconds); }
+            allTimes.Sort();
+            // One context for the shelf and the stamp check: the check reuses the pages (no second matching).
+            var shared = Ctx(big, 2026);
+            foreach (var s in cat.All) AlbumSpreads.Match(big, s, fresh, shared);
+            sw.Restart();
+            var reuse = AlbumSpreads.Check(big, cat, fresh, shared, today);
+            double checkMs = sw.Elapsed.TotalMilliseconds;
+            var gem = cat.Get("gem-row")!;
+            var page0 = AlbumSpreads.Match(big, gem, fresh, shared);
+            bool samePage = ReferenceEquals(page0, AlbumSpreads.Match(big, gem, fresh, shared)) && !ReferenceEquals(page0, AlbumSpreads.Match(big, gem, fresh, Ctx(big, 2026)));
+            // A change to the collection is seen: a copy sold from a filled pocket empties it.
+            var pageC = AlbumSpreads.Match(big, gem, fresh, shared);
+            var sold = pageC.Pockets[0].Copy!;
+            big.Collection.Remove(sold);
+            var pageD = AlbumSpreads.Match(big, gem, fresh, shared);
+            bool changed = !ReferenceEquals(pageC, pageD) && pageD.Pockets.All(x => x.Copy != sold);
+            big.Collection.Insert(sold);
+            Console.WriteLine($"    {big.Collection.Total} copies, {big.Collection.Distinct} cards: first open (fresh index, its lists built) all 8 in {openMs:F1} ms; then all 8 median {allTimes[allTimes.Count / 2]:F1} ms; "
+                              + $"each: {string.Join(", ", each.Select(e => $"{e.id} {e.median:F2} ms ({e.filled})"))}; the stamp check after the shelf {checkMs:F2} ms (finished {string.Join(",", reuse)})");
+            Check($"on the evidence's shape every launch spread matches in under 5 ms (slowest {each.Max(e => e.median):F2} ms, {each.OrderByDescending(e => e.median).First().id}) "
+                  + $"and all 8 in under 20 ms (median {allTimes[allTimes.Count / 2]:F1} ms; a first open with a fresh index, not asserted: {openMs:F1} ms)",
+                big.Collection.Distinct > 10000 && each.All(e => e.median < 5) && allTimes[allTimes.Count / 2] < 20);
+            Check($"one context for the shelf and the stamp check: the check reuses the pages ({checkMs:F2} ms), the same page comes back for the same context and a new one for a new "
+                  + "context or a changed collection",
+                samePage && changed && checkMs < 2);
+        }
+
+        // ---- 14.6 Spoiler rules ----------------------------------------------------------------------------------------------
+        {
+            // A card first printed in 2019 that a 2019 booster sells, and a met rival whose signature isn't on sale at shop year 2005.
+            uint later = shopSets.Where(x => x.Year == "2019").SelectMany(x => x.Pool.Values.SelectMany(v => v)).Where(c => printings.FirstYear(c, cards.Get(c)?.Alias ?? 0) == 2019).OrderBy(c => c).First();
+            var sp = SpreadCatalog.Parse("spread: s | Spoil | kit\nnote: n\ndone: d\nslot: card:" + later + "\nslot: sig:frog-ftk\nslot: sig:six-samurai\nslot: sig:vera\n"
+                + "slot: set:BP01 rarity:starfoil\nslot: printed:2023-2026\nslot: printed:2002-2004\nslot: card:" + dm + "\n", covers).All[0];
+            var p = Fresh(0x5901);
+            p.Seen.Add("met:six-samurai");
+            p.Wins["vera"] = 1;
+            Put(p, unlocks.SignatureOf("vera"), Rarity.Common);
+            var idx = Index(p, 2005);
+            var pg = AlbumSpreads.Match(p, sp, idx, Ctx(p, 2005));
+            Console.WriteLine($"    spoilers at shop year 2005: {string.Join(" | ", pg.Pockets.Select(x => $"{(x.Sealed ? "sealed " : "")}\"{x.Text}\"{(x.NamedCode != 0 ? " names " + Name(x.NamedCode) : "")}"))}");
+            Check("a card: slot whose card isn't on sale or owned is sealed and names nothing (no code, \"Not in the shop yet\")",
+                pg.Pockets[0].Sealed && pg.Pockets[0].NamedCode == 0 && pg.Pockets[0].Text == AlbumSpreads.SealedWords && !pg.Pockets[0].Text.Contains(Name(later)));
+            Check("a sig: slot for a rival not met is sealed and names nothing (\"A rival you haven't met\"); met but not beaten names the rival, not the card "
+                  + $"(\"{pg.Pockets[2].Text}\"); beaten, with the card owned, names it (\"{pg.Pockets[3].Text}\", {Name(pg.Pockets[3].NamedCode)})",
+                pg.Pockets[1].Sealed && pg.Pockets[1].NamedCode == 0 && pg.Pockets[1].Text == AlbumSpreads.UnmetWords
+                && !idx.OnSale(unlocks.SignatureOf("six-samurai")) && !pg.Pockets[2].Sealed && pg.Pockets[2].NamedCode == 0 && pg.Pockets[2].Text == $"{names["six-samurai"]}'s signature card"
+                && pg.Pockets[3].Copy != null && pg.Pockets[3].NamedCode == unlocks.SignatureOf("vera") && pg.Pockets[3].Text == "Vera's signature card");
+            Check($"a set: slot whose set isn't on sale and a printed: slot whose years haven't come are sealed and name nothing; an open rule slot reads its rule (\"{pg.Pockets[6].Text}\"); "
+                  + $"a card: slot on sale names its card (\"{pg.Pockets[7].Text}\")",
+                pg.Pockets[4].Sealed && pg.Pockets[4].Text == AlbumSpreads.SealedWords && !pg.Pockets[4].Text.Contains("BP01")
+                && pg.Pockets[5].Sealed && pg.Pockets[5].Text == AlbumSpreads.SealedWords && !pg.Pockets[6].Sealed && pg.Pockets[6].Text == "Any card first printed 2002-2004"
+                && !pg.Pockets[7].Sealed && pg.Pockets[7].NamedCode == dm && pg.Pockets[7].Text == Name(dm));
+            var latePg = AlbumSpreads.Match(p, sp, Index(p, 2026), Ctx(p, 2026));
+            Check("the same pockets unseal once the shop sells them (shop year 2026)", !latePg.Pockets[0].Sealed && latePg.Pockets[0].NamedCode == later && !latePg.Pockets[4].Sealed && !latePg.Pockets[5].Sealed);
+            // A rival not met whose card you already own (a pull, a trade): the copy shows, the rival's name never does.
+            var unmet = SpreadCatalog.Parse("spread: u | Unmet | kit\nnote: n\ndone: d\nslot: sig:hollis\n", covers).All[0];
+            var up = Fresh(0x5911);
+            var hollisCopy = Put(up, unlocks.SignatureOf("hollis"), Rarity.Common);
+            var upg = AlbumSpreads.Match(up, unmet, Index(up, 2005), Ctx(up, 2005));
+            Console.WriteLine($"    a filled pocket for a rival not met: \"{upg.Pockets[0].Text}\", copy #{upg.Pockets[0].Copy?.Id}, named {upg.Pockets[0].NamedCode}");
+            Check($"a filled sig: pocket for a rival you haven't met shows the copy but never names the rival (\"{upg.Pockets[0].Text}\")",
+                upg.Pockets[0].Copy == hollisCopy && upg.Pockets[0].Text == AlbumSpreads.UnmetWords && !upg.Pockets[0].Text.Contains(names["hollis"])
+                && upg.Pockets[0].NamedCode == 0 && !upg.Pockets[0].Sealed);
+            up.Seen.Add("met:hollis");
+            var metPg = AlbumSpreads.Match(up, unmet, Index(up, 2005), Ctx(up, 2005));
+            Check($"once met, the same pocket names the rival (\"{metPg.Pockets[0].Text}\")", metPg.Pockets[0].Text == $"{names["hollis"]}'s signature card");
+            var launch = cat.All.SelectMany(s => s.Slots).Select(x => x.Text).Distinct().ToList();
+            Check($"no launch slot's words name a card, set or rival ({string.Join(" | ", launch)})",
+                launch.All(t => !cards.All.Any(c => c.Name.Length > 4 && t.Contains(c.Name)) && !shopSets.Any(x => t.Contains(x.Info.Name)) && !roster.Any(r => r.Name.Length > 2 && t.Contains(r.Name))));
+        }
+
+        // ---- 14.6b Every rule's words, and set: with rarity: as one printing -----------------------------------------------------
+        {
+            var cases = new (string slot, string words)[]
+            {
+                ("slab:10", "Any Gem Mint slab"), ("slab:9+", "Any slab graded 9 or better"), ("slab:7", "Any slab graded 7"),
+                ("rarity:ultra slab:9+", "Any Ultra Rare card in a slab graded 9 or better"), ("rarity:secret slab:10", "Any Secret Rare card in a Gem Mint slab"),
+                ("set:MRD rarity:common", "A Common from MRD"), ("rarity:ultimate set:SOD", "An Ultimate Rare from SOD"), ("set:LOB", "Any card from LOB"),
+                ("set:LOB slab:10", "Any card in a Gem Mint slab from LOB"), ("starter", "A card from your starter deck"),
+                ("starter rarity:rare", "Any Rare card from your starter deck"), ("starter slab:8+", "Any card in a slab graded 8 or better from your starter deck"),
+                ("race:dragon rarity:ultra+", "Any Ultra Rare Dragon, or rarer"), ("attr:dark type:effect", "Any DARK Effect monster"),
+                ("type:trap printed:2002-2004", "Any Trap card first printed 2002-2004"), ("printed:2005-2007", "Any card first printed 2005-2007"),
+                ("rarity:starfoil,mosaic,shatterfoil", "Any Starfoil Rare, Mosaic Rare or Shatterfoil Rare card"), ("race:winged-beast attr:wind", "Any WIND Winged Beast"),
+                ("type:monster", "Any Monster"), ("sig:vera", "A rival's signature card"), ("card:" + dm, "A named card"), ("road:3", "The road's card for that rank"),
+            };
+            var wrong = new List<string>();
+            foreach (var (line, expect) in cases)
+            {
+                var one = SpreadCatalog.Parse("spread: w | Words | kit\nnote: n\ndone: d\nslot: " + line + "\n", covers).All[0].Slots[0];
+                if (one.Text != expect) wrong.Add($"{line} -> \"{one.Text}\" (want \"{expect}\")");
+            }
+            Check($"every rule combination reads as words ({cases.Length} cases{(wrong.Count > 0 ? "; wrong: " + string.Join(" | ", wrong) : "")})", wrong.Count == 0);
+            // card: with more rules on the line: the card's name, then the rest in brackets.
+            var wp = Fresh(0x5912);
+            Put(wp, dm, Rarity.UltraRare, slab: 10);
+            Put(wp, dm, Rarity.UltraRare, source: CopySource.Starter);
+            var withRest = SpreadCatalog.Parse($"spread: w | Words | kit\nnote: n\ndone: d\nslot: card:{dm} starter\nslot: card:{dm} rarity:ultra slab:10\nslot: card:{bewd} set:LOB rarity:ultra\n", covers).All[0];
+            var wpg = AlbumSpreads.Match(wp, withRest, Index(wp, 2005), Ctx(wp, 2005));
+            var cardWords = wpg.Pockets.Select(x => x.Text).ToList();
+            Check($"a card: pocket with more rules reads its name and the rest in brackets ({string.Join(" | ", cardWords)})",
+                cardWords.SequenceEqual(new[] { $"{Name(dm)} (from your starter deck)", $"{Name(dm)} (Ultra Rare, in a Gem Mint slab)", $"{Name(bewd)} (Ultra Rare, from Legend of Blue Eyes White Dragon)" }));
+            // set: with rarity: one printing must meet both: the copy's own (its set and its rarity), or for a copy with no recorded
+            // printing, the card's printing in that set at the copy's rarity.
+            var one2 = SpreadCatalog.Parse("spread: r | Ryo | rookie-ryo\nnote: n\ndone: d\nslot: set:LOB rarity:common\n", covers).All[0];
+            Rarity LobRarity(uint code) => catalog.Find("LOB")!.Pool.First(x => x.Value.Contains(code)).Key;
+            bool Fills(CardCopy c, Profile q) => AlbumSpreads.Match(q, one2, Index(q, 2005), Ctx(q, 2005)).Pockets[0].Copy == c;
+            var q1 = Fresh(0x5913); var fangElsewhere = Put(q1, fang, Rarity.Common, set: "DB1-EN000");
+            var q2 = Fresh(0x5914); var fangUnstamped = Put(q2, fang, Rarity.Common);
+            var q3 = Fresh(0x5915); var dmCommon = Put(q3, dm, Rarity.Common);
+            var q4 = Fresh(0x5916); var fangLob = Put(q4, fang, Rarity.Common, set: "LOB-EN000");
+            var q5 = Fresh(0x5917); var dmLobCommon = Put(q5, dm, Rarity.Common, set: "LOB-EN000");
+            Check($"set:LOB rarity:common takes one printing for both: a LOB Common copy fills ({Fills(fangLob, q4)}); a Common copy printed in another set doesn't ({Fills(fangElsewhere, q1)}); "
+                  + $"an unrecorded Common copy fills only if LOB printed the card at Common (Silver Fang {LobRarity(fang)}: {Fills(fangUnstamped, q2)}; Dark Magician {LobRarity(dm)}: {Fills(dmCommon, q3)})",
+                LobRarity(fang) == Rarity.Common && LobRarity(dm) != Rarity.Common && Fills(fangLob, q4) && !Fills(fangElsewhere, q1) && Fills(fangUnstamped, q2) && !Fills(dmCommon, q3)
+                && Fills(dmLobCommon, q5));
+            var ryoWords = AlbumSpreads.Match(q4, cat.Get("ryos-notebook")!, Index(q4, 2005), Ctx(q4, 2005)).Pockets.Select(x => x.Text).Take(2).ToList();
+            Check($"Ryo's pockets read \"A Common from <set name>\" ({string.Join(" | ", ryoWords)})",
+                ryoWords[0] == "A Common from Legend of Blue Eyes White Dragon" && ryoWords[1] == "A Common from Metal Raiders");
+        }
+
+        // ---- 14.7 Opening, finishing and the stamps ---------------------------------------------------------------------------
+        {
+            var p = Fresh(0x5902);
+            var l1 = LedgerOf(p);
+            var foil = cat.Get("foil-case")!;
+            var closed = AlbumSpreads.IsOpen(p, foil, Ctx(p, 2011));
+            AlbumSpreads.Check(p, cat, Index(p, 2011), Ctx(p, 2011), today);
+            bool seenAt2011 = p.Seen.Contains(AlbumSpreads.SeenKey("foil-case"));
+            AlbumSpreads.Check(p, cat, Index(p, 2012), Ctx(p, 2012), today);
+            bool seenAt2012 = p.Seen.Contains(AlbumSpreads.SeenKey("foil-case"));
+            p.NewGamePlus();
+            Check($"a spread opens once its opens: hold (the Foil Case at shop year 2012, not 2011) and stays open: its Seen key, through New Game+ at the first era ({AlbumSpreads.SeenKey("foil-case")})",
+                !closed && !seenAt2011 && seenAt2012 && AlbumSpreads.IsOpen(p, foil, Ctx(p, 2005)) && p.Seen.Contains(AlbumSpreads.SeenKey("foil-case")));
+            bool lectureShut = !AlbumSpreads.IsOpen(p, cat.Get("lecture")!, Ctx(p, 2011)), gemShut = !AlbumSpreads.IsOpen(p, cat.Get("gem-row")!, Ctx(p, 2026));
+            p.Seen.Add("novice");
+            bool lectureOpen = AlbumSpreads.IsOpen(p, cat.Get("lecture")!, Ctx(p, 2011));
+            p.LibraryOpen = true;
+            bool gemOpen = AlbumSpreads.IsOpen(p, cat.Get("gem-row")!, Ctx(p, 2026));
+            Check("after:novice holds once the novice scene is seen; library once the Library opens; always at once",
+                lectureShut && gemShut && lectureOpen && gemOpen && AlbumSpreads.IsOpen(p, cat.Get("first-box")!, Ctx(p, 2005)));
+            Check("opening and checking moves no DP and writes no ledger line", LedgerOf(p) == l1 && p.Stamps.Count == 0);
+            // The cheap path (no index: shop, trader, van, desk, duel results) marks spreads open too, so one that opened while
+            // the Album stayed shut survives New Game+.
+            var cheap = Fresh(0x5908);
+            AlbumStamps.Check(cheap, null, catalog, today, null, cat, Ctx(cheap, 2011), out var none2011);
+            bool shutAt2011 = !cheap.Seen.Contains(AlbumSpreads.SeenKey("foil-case"));
+            AlbumStamps.Check(cheap, null, catalog, today);
+            bool oldOverload = !cheap.Seen.Contains(AlbumSpreads.SeenKey("foil-case"));
+            AlbumStamps.Check(cheap, null, catalog, today, null, cat, Ctx(cheap, 2012), out var none2012);
+            cheap.NewGamePlus();
+            Check($"the cheap stamp check with the spreads catalog marks a spread open without the Album (the Foil Case at 2012: {cheap.Seen.Contains(AlbumSpreads.SeenKey("foil-case"))}), "
+                  + "it stays open after New Game+, and it finishes nothing without an index",
+                shutAt2011 && oldOverload && cheap.Seen.Contains(AlbumSpreads.SeenKey("foil-case")) && AlbumSpreads.IsOpen(cheap, foil, Ctx(cheap, 2005))
+                && none2011.Count == 0 && none2012.Count == 0 && cheap.Stamps.Count == 0 && AlbumSpreads.MarkOpen(cheap, cat, Ctx(cheap, 2012)).Count == 0);
+        }
+        {
+            // Gus's First Box finished, then a card sold: the pocket empties, the stamp stays.
+            var p = Fresh(0x5903);
+            var copies = box.Select(c => Put(p, c, Rarity.UltraRare, set: "LOB-EN000")).ToList();
+            var l2 = LedgerOf(p);
+            int total = p.Collection.Total;
+            var idx = Index(p, 2005);
+            var done = AlbumSpreads.Check(p, cat, idx, Ctx(p, 2005), today);
+            var rec = p.Stamps.GetValueOrDefault(AlbumSpreads.StampId("first-box"));
+            var first = AlbumSpreads.FirstFinished(p);
+            p.Collection.Remove(copies[3]);
+            var idx2 = Index(p, 2005);
+            var after = AlbumSpreads.Match(p, cat.Get("first-box")!, idx2, Ctx(p, 2005));
+            var recheck = AlbumSpreads.Check(p, cat, idx2, Ctx(p, 2005), today.AddDays(2));
+            Check($"Gus's First Box finishes at one check ({string.Join(", ", done)}): its stamp spread:first-box dated {rec?.Date}, not landed, and it's the save's first counted spread ({first})",
+                done.SequenceEqual(new[] { "first-box" }) && rec != null && rec.Date == "2026-11-29" && !rec.Landed && first == "first-box");
+            Check($"finished stays finished: a slot's card sold empties its pocket ({after.Filled} of 9, slot 4 reads \"{after.Pockets[3].Text}\") and the page keeps its date ({after.FinishedDate}); "
+                  + "a later check records nothing",
+                after.Filled == 8 && after.Pockets[3].Copy == null && after.Pockets[3].Text == Name(box[3]) && !after.Complete && after.FinishedDate == "2026-11-29" && recheck.Count == 0
+                && p.Stamps.TryGetValue(AlbumSpreads.StampId("first-box"), out var kept) && kept.Date == "2026-11-29");
+            Check("finishing pays no DP, no ledger line, no card", LedgerOf(p) == l2 && p.Collection.Total == total - 1);
+            var waiting = AlbumSpreads.Waiting(p).Select(w => w.Id).ToList();
+            Check($"AlbumSpreads.Waiting lists the spread stamp ({string.Join(", ", waiting)}); AlbumStamps.Waiting doesn't (the bookplate's 15 only)",
+                waiting.SequenceEqual(new[] { "spread:first-box" }) && AlbumStamps.Waiting(p).All(w => !w.Id.StartsWith(AlbumSpreads.StampPrefix)));
+            // Save lines round-trip: albumstamp spread:first-box and seen album-spread:/album-firstspread:.
+            var path = Path.Combine(tmp, "spreads.txt");
+            p.Save(path, backup: false);
+            var lines = File.ReadAllLines(path);
+            var back = Profile.Load(path)!;
+            back.Save(path + "2", backup: false);
+            Check($"the spread's save lines round-trip ({string.Join(" | ", lines.Where(l => l.Contains("spread")))}) and re-save byte-identical",
+                lines.Contains("albumstamp spread:first-box 2026-11-29 0") && lines.Contains("seen album-spread:first-box") && lines.Contains("seen album-firstspread:first-box")
+                && File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(path + "2")) && back.Stamps.ContainsKey("spread:first-box"));
+        }
+        {
+            // First Pages on a starter save: finishes, doesn't count, no spread-1, no first-spread scene.
+            var starter = Deck.LoadYdk(Path.Combine(root, "decks", "classic.ydk"));
+            starter.Name = "Starter";
+            var p = Profile.New(starter, cards, printings);
+            p.Collection.CommonestOf = c => printings.Commonest(c, cards.Get(c)?.Alias ?? 0);
+            p.Seen.Add(Story.AlbumGiftScene);
+            var idx = Index(p, 2005);
+            var l3 = LedgerOf(p);
+            var rec = AlbumStamps.Check(p, idx, catalog, today, null, cat, Ctx(p, 2005));
+            Check($"First Pages finishes on a starter save's first Album check (spread:first-pages {p.Stamps.GetValueOrDefault("spread:first-pages")?.Date}) and doesn't count: "
+                  + $"FinishedCount {AlbumSpreads.FinishedCount(p, cat)}, no spread-1 ({string.Join(", ", rec)}), no first-spread scene",
+                p.Stamps.ContainsKey("spread:first-pages") && AlbumSpreads.FinishedCount(p, cat) == 0 && !p.Stamps.ContainsKey("spread-1") && AlbumSpreads.FirstFinished(p) == null
+                && !story.AlbumOpenEvents(p, covers).Any(e => e.StartsWith(Story.FirstSpreadPrefix)) && LedgerOf(p) == l3);
+        }
+        {
+            // spread-1 and spreads-6 from FinishedCount; only with the spreads catalog.
+            var p = Fresh(0x5904);
+            foreach (var c in box) Put(p, c, Rarity.UltraRare);
+            var idx = Index(p, 2005);
+            var oldWay = AlbumStamps.Check(p, idx, catalog, today);
+            var newWay = AlbumStamps.Check(p, idx, catalog, today, null, cat, Ctx(p, 2005), out var finishedNow);
+            Check($"the check reports the spreads it finished ({string.Join(", ", finishedNow)})", finishedNow.SequenceEqual(new[] { "first-box" }));
+            Check($"spread-1 records from FinishedCount in the same check that finishes the spread ({string.Join(", ", newWay)}; the check without spreads records {(oldWay.Count == 0 ? "nothing" : string.Join(", ", oldWay))}), "
+                  + $"progress {AlbumStamps.Progress(p, idx, catalog, "spreads-6", cat)}",
+                oldWay.Count == 0 && newWay.Contains("spread-1") && !newWay.Contains("spreads-6") && AlbumSpreads.FinishedCount(p, cat) == 1
+                && AlbumStamps.Progress(p, idx, catalog, "spreads-6", cat) == (1, 6) && AlbumStamps.Progress(p, idx, catalog, "spread-1", cat) == (1, 1));
+            foreach (var id in new[] { "ryos-notebook", "rivals", "lecture", "foil-case" }) p.Stamps[AlbumSpreads.StampId(id)] = new StampRecord { Id = AlbumSpreads.StampId(id), Date = "2026-11-30" };
+            p.Stamps[AlbumSpreads.StampId("first-pages")] = new StampRecord { Id = "spread:first-pages", Date = "2026-11-30" };
+            var five = AlbumStamps.Check(p, idx, catalog, today, null, cat, Ctx(p, 2005));
+            p.Stamps[AlbumSpreads.StampId("gem-row")] = new StampRecord { Id = "spread:gem-row", Date = "2026-11-30" };
+            var six = AlbumStamps.Check(p, idx, catalog, today, null, cat, Ctx(p, 2005));
+            Check($"spreads-6 waits at five counted spreads (First Pages recorded too: FinishedCount 5) and records at the sixth ({string.Join(", ", six)})",
+                five.Count == 0 && six.SequenceEqual(new[] { "spreads-6" }) && AlbumSpreads.FinishedCount(p, cat) == 6);
+        }
+        {
+            // Hollis's Lecture pays Library Buckram: one card from each span, opened by the novice scene.
+            var p = Fresh(0x5905);
+            p.Seen.Add("novice");
+            p.Seen.Add(Story.AlbumGiftScene);
+            var spans = new[] { (2002, 2004), (2005, 2007), (2008, 2010), (2011, 2013), (2014, 2016), (2017, 2019), (2020, 2022), (2023, 2026) };
+            foreach (var (a, b) in spans)
+                Put(p, cards.All.Where(c => c.Alias == 0 && FirstYearOf(c.Code) >= a && FirstYearOf(c.Code) <= b).Select(c => c.Code).OrderBy(c => c).First(), Rarity.Common);
+            var before = AlbumCovers.Owns(p, covers, "library-buckram");
+            var idx = Index(p, 2026);
+            var done = AlbumSpreads.Check(p, cat, idx, Ctx(p, 2026), today);
+            var events = story.AlbumOpenEvents(p, covers);
+            Check($"Library Buckram is owned once Hollis's Lecture is finished ({string.Join(", ", done)}; owned before: {before}), and the next open plays its cover scene and the first-spread scene ({string.Join(", ", story.Pending(p, events).Select(sc => sc.Id))})",
+                !before && done.Contains("lecture") && AlbumCovers.Owns(p, covers, "library-buckram") && AlbumCovers.WearCover(p, covers, "library-buckram") == null
+                && story.Pending(p, events).Select(sc => sc.Id).SequenceEqual(new[] { "album-cover-library-buckram", "first-spread-lecture" }));
+        }
+        {
+            // Only one first-spread scene ever plays.
+            var p = Fresh(0x5906);
+            p.Seen.Add(Story.AlbumGiftScene);
+            foreach (var c in box) Put(p, c, Rarity.UltraRare);
+            foreach (var id in cat.Get("rivals")!.Slots.Select(x => x.Rules[0].Arg)) { Put(p, unlocks.SignatureOf(id), Rarity.Common); p.Wins[id] = 1; }
+            var idx = Index(p, 2005);
+            var both = AlbumSpreads.Check(p, cat, idx, Ctx(p, 2005), today);
+            var e1 = story.AlbumOpenEvents(p, covers).Where(e => e.StartsWith(Story.FirstSpreadPrefix)).ToList();
+            var s1 = story.Pending(p, story.AlbumOpenEvents(p, covers)).Where(sc => sc.Trigger.StartsWith(Story.FirstSpreadPrefix)).ToList();
+            foreach (var sc in s1) Story.MarkSeen(p, sc);
+            foreach (var c in cat.Get("ryos-notebook")!.Slots.Select(x => x.Rules.First(r => r.Kind == SpreadRuleKind.Set).Arg))
+                Put(p, catalog.Find(c)!.Pool[Rarity.Common].OrderBy(x => x).First(x => !p.Collection.Owns(x)), Rarity.Common);
+            var third = AlbumSpreads.Check(p, cat, Index(p, 2005), Ctx(p, 2005), today.AddDays(1));
+            var s2 = story.Pending(p, story.AlbumOpenEvents(p, covers)).Where(sc => sc.Trigger.StartsWith(Story.FirstSpreadPrefix)).ToList();
+            Check($"two counted spreads finished at one check ({string.Join(", ", both)}) raise one firstspread event ({string.Join(", ", e1)}) and one scene ({string.Join(", ", s1.Select(x => x.Id))}); "
+                  + $"a third later ({string.Join(", ", third)}) plays none ({s2.Count})",
+                both.SequenceEqual(new[] { "first-box", "rivals" }) && e1.SequenceEqual(new[] { "firstspread:first-box" }) && s1.Count == 1 && s1[0].Id == "first-spread-first-box"
+                && third.SequenceEqual(new[] { "ryos-notebook" }) && s2.Count == 0);
+            // album-gift neither seen nor due (its gate fails), with a first spread recorded: the open raises only "album".
+            var gated = Story.Parse("scene: album-gift\nwhen: album\nafter: never-seen\nold-gus: Here.\n\nscene: first-spread-rivals\nwhen: firstspread:rivals\nvera: Every signature.\n");
+            var noGift = Fresh(0x5907);
+            noGift.Seen.Add(AlbumSpreads.FirstSeenPrefix + "rivals");
+            var gatedEvents = gated.AlbumOpenEvents(noGift, covers);
+            noGift.Seen.Add(Story.AlbumGiftScene);
+            var afterGift = gated.AlbumOpenEvents(noGift, covers);
+            Check($"the firstspread event waits for album-gift: neither seen nor due, the open raises only ({string.Join(", ", gatedEvents)}); once it's seen, firstspread:rivals ({string.Join(", ", afterGift)})",
+                gatedEvents.SequenceEqual(new[] { Story.AlbumEvent }) && afterGift.Contains("firstspread:rivals"));
+            Check($"every counted spread has its first-spread scene, First Pages none, and each trigger is an Album trigger; firstspread:first-pages and :nope are not",
+                cat.All.Where(s => s.Counts).All(s => story.Scenes.Count(sc => sc.Trigger == Story.FirstSpreadEvent(s.Id)) == 1)
+                && !story.Scenes.Any(sc => sc.Trigger == "firstspread:first-pages")
+                && story.Scenes.Where(sc => sc.Trigger.StartsWith(Story.FirstSpreadPrefix)).All(sc => Story.IsAlbumTrigger(sc.Trigger, covers, cat))
+                && !Story.IsAlbumTrigger("firstspread:first-pages", covers, cat) && !Story.IsAlbumTrigger("firstspread:nope", covers, cat)
+                && !Story.IsAlbumTrigger("firstspread:lecture", covers));
+        }
+        Directory.Delete(tmp, true);
+    }
+
+    /// <summary>The owner's save (read only, in memory): which spreads are open and how full, and what a first check would record.</summary>
+    private static void SpreadsOnSave(Action<string, bool> Check, Profile real, AlbumIndex index, ICardDataProvider cards, string root, CardUnlocks unlocks, Circuits circuits,
+        List<Personality> roster, PackCatalog catalog)
+    {
+        var ledger = (real.Dp, real.DpSpent.Values.Sum(), real.DpEarned.Values.Sum());
+        int total = real.Collection.Total;
+        var cat = SpreadCatalog.Load(Path.Combine(root, "campaign", SpreadCatalog.FileName));
+        var names = roster.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First().Name);
+        var ctx = new SpreadContext
+        {
+            Level = real.Level, ShopYear = circuits.ShopYear(real), LibraryOpen = real.LibraryOpen, ScenesSeen = real.Seen,
+            SignatureOf = unlocks.SignatureOf, RivalBeaten = real.HasBeaten,
+            RivalMet = id => real.HasBeaten(id) || unlocks.MeetCircuit(id) is int m && m >= 0 && circuits.IsUnlocked(m, real),
+            OnSale = index.OnSale, NameOf = id => names.TryGetValue(id, out var n) ? n : id, Cards = cards,
+        };
+        Console.WriteLine($"    spreads on this save (shop year {ctx.ShopYear}, level {ctx.Level}, library {(ctx.LibraryOpen ? "open" : "closed")}):");
+        foreach (var s in cat.All)
+        {
+            bool open = AlbumSpreads.IsOpen(real, s, ctx);
+            var page = AlbumSpreads.Match(real, s, index, ctx);
+            Console.WriteLine($"      {s.Id,-13} {(open ? "open  " : "sealed")} {page.Filled,2} of {s.Slots.Count,2}{(page.Complete ? " COMPLETE" : "")}"
+                              + $"{(open ? "  " + string.Join(" | ", page.Pockets.Where(x => x.Copy == null).Select(x => (x.Sealed ? "sealed: " : "") + x.Text).Distinct().Take(4)) : "")}");
+        }
+        var done = AlbumSpreads.Check(real, cat, index, ctx, new DateTime(2026, 11, 29));
+        var stamps = AlbumStamps.Check(real, index, catalog, new DateTime(2026, 11, 29), null, cat, ctx);
+        Console.WriteLine($"    a first Album check would finish: {(done.Count > 0 ? string.Join(", ", done) : "none")}; first counted spread: {AlbumSpreads.FirstFinished(real) ?? "none"}; "
+                          + $"spread stamps counted {AlbumSpreads.FinishedCount(real, cat)}; bookplate stamps it adds: {(stamps.Count > 0 ? string.Join(", ", stamps) : "none")}");
+        Check($"the real save's spreads check moves no DP, writes no ledger line and adds no card ({real.Collection.Total} copies)",
+            (real.Dp, real.DpSpent.Values.Sum(), real.DpEarned.Values.Sum()) == ledger && real.Collection.Total == total);
     }
 
     /// <summary>The first line two files differ at (1-based): "n: given | re-saved"; "none" when they match.</summary>

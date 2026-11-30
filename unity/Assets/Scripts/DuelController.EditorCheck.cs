@@ -1003,6 +1003,117 @@ namespace YgoCampaign.Game
                     Plain(_editor.DebugDeck.status) == "Rename campaign decks from the campaign." && File.ReadAllText(DeckFile(campaignRenamed)) == campaignBefore
                     && campaignBefore.Contains("#campaign") && names.SequenceEqual(new[] { campaignRenamed }) && !_editor.DebugRenameBarOpen);
             }
+            // ==== JAK-49 (docs/dev/RECIPES-LESSON-SPEC-2026-11-29.md section 1): the recipe menu ===============================
+            {
+                var keepDecks = _editor.RecipeDecks;
+                var keepMine = _editor.MyRecipeDecks;
+                var keepSource = _editor.RecipeSource;
+                // Recipes for the rows: the starter you began with (all yours) and your campaign deck, unlocked; one of your own
+                // (the zombies list as an imported .ydk, little of it owned, so a pick changes the deck).
+                var starter = CampaignState.Starters[0].Deck;
+                var mine = _library.Load("zombies");
+                mine.Name = Ygo.Engine.Campaign.MyRecipes.Prefix + "check zombies";
+                _editor.RecipeDecks = () => new List<string> { starter, profile.Deck };
+                _editor.MyRecipeDecks = () => new List<Deck> { mine };
+                _editor.RecipeSource = d => d == starter ? "Check Owner" : "";
+                _editor.Open(profile.Deck, EditorCollection(profile.Deck), circuitList, _campaign.CircuitTexts(listed));
+                yield return Frames(3);
+                _editor.DebugResetRecipes();
+                var titleNote = _editor.DebugDeckTitle;
+                var deckR = Deck();
+                yield return Click(_editor.DebugRecipeButtonOnScreen);
+                var rrows = _editor.DebugRecipeMenuRows();
+                int RRow(string start) => rrows.FindIndex(r => r.StartsWith(start));
+                Report($"Recipe opens the recipe menu ({_editor.DebugRecipeMenuOpen}): {Ascii(string.Join(" | ", rrows))}",
+                    _editor.DebugRecipeMenuOpen && RRow("# YOUR RECIPES") == 0 && RRow("# UNLOCKED RECIPES") > RRow("# YOUR RECIPES")
+                    && rrows.Count(r => !r.StartsWith("# ")) == 3 && rrows.Where(r => !r.StartsWith("# ")).All(r => r.EndsWith("% owned")));
+                Report($"yours first (\"{Ascii(rrows.ElementAtOrDefault(1) ?? "")}\"), then unlocked with who plays them; the current deck's recipe (title \"{titleNote}\") marked once",
+                    rrows.ElementAtOrDefault(1)?.StartsWith("check zombies · your .ydk · ") == true && rrows.Any(r => r.Contains(" · Check Owner · 100% owned"))
+                    && rrows.Count(r => r.StartsWith("✓ ")) == 1 && rrows.Any(r => r.StartsWith($"✓ {titleNote} · ")));
+                Report($"the cursor starts on the current recipe ({_editor.DebugRecipeCursor})", _editor.DebugRecipeCursor == titleNote);
+                yield return Shot("recipe-menu");
+                yield return Press(Key.UpArrow);
+                var upTo = _editor.DebugRecipeCursor;
+                yield return Press(Key.DownArrow);
+                var downTo = _editor.DebugRecipeCursor;
+                Report($"Up and Down move the menu's cursor ({upTo}, {downTo}), headers skipped, the deck untouched ({Deck() == deckR})", upTo != downTo && upTo.Length > 0 && downTo.Length > 0 && Deck() == deckR);
+                yield return Press(Key.Escape);
+                Report($"Esc closes it with no change (open {_editor.DebugRecipeMenuOpen}; deck kept {Deck() == deckR}; the editor open {_editor.IsOpen})",
+                    !_editor.DebugRecipeMenuOpen && Deck() == deckR && _editor.IsOpen);
+                yield return Press(Key.R);
+                bool byR = _editor.DebugRecipeMenuOpen;
+                yield return Click(_editor.DebugOutsideRecipeMenu);
+                Report($"R opens it ({byR}); a click outside closes it with no change (open {_editor.DebugRecipeMenuOpen}; deck kept {Deck() == deckR})", byR && !_editor.DebugRecipeMenuOpen && Deck() == deckR);
+                var tip = _editor.DebugRecipeTip;
+                Report($"the Recipe button's tooltip names the key (\"{Ascii(tip)}\")", tip.Contains("press R"));
+                // A pick by click: your zombies recipe is built (Undo reverts).
+                Put(off);
+                yield return Frames(2);
+                yield return Press(Key.R);
+                var rowAt = _editor.DebugRecipeRowOnScreen("check zombies");
+                if (rowAt != null) yield return Click(rowAt.Value);
+                yield return Frames(2);
+                var pickStatus = _editor.DebugDeck.status;
+                Report($"a click on a row builds it and closes the menu (open {_editor.DebugRecipeMenuOpen}; changed {Deck() != deckR}): \"{pickStatus}\"",
+                    rowAt != null && !_editor.DebugRecipeMenuOpen && Deck() != deckR && pickStatus.StartsWith("check zombies (your recipe): you own ") && !pickStatus.Contains("Click Recipe again"));
+                yield return Press(Key.LeftCtrl, Key.Z);
+                Report($"Undo reverts the pick ({Deck() == deckR})", Deck() == deckR);
+                // Enter picks the cursor's row.
+                yield return Press(Key.R);
+                for (int g = 0; g < 4 && _editor.DebugRecipeCursor != "check zombies"; g++) yield return Press(Key.UpArrow);
+                yield return Press(Key.Enter);
+                Report($"Enter picks the cursor's row (open {_editor.DebugRecipeMenuOpen}; changed {Deck() != deckR}; \"{_editor.DebugDeck.status}\")",
+                    !_editor.DebugRecipeMenuOpen && Deck() != deckR && _editor.DebugDeck.status.StartsWith("check zombies (your recipe)"));
+                yield return Press(Key.LeftCtrl, Key.Z);
+                // Two picks in a row: the title (it came from a recipe) follows the second, and the menu marks that one.
+                Put(off);
+                yield return Frames(2);
+                yield return Press(Key.R);
+                var firstAt = _editor.DebugRecipeRowOnScreen("check zombies");
+                if (firstAt != null) yield return Click(firstAt.Value);
+                yield return Frames(2);
+                var titleA = _editor.DebugDeckTitle;
+                yield return Press(Key.R);
+                var secondAt = _editor.DebugRecipeRowOnScreen("Classic");
+                if (secondAt != null) yield return Click(secondAt.Value);
+                yield return Frames(2);
+                var titleB = _editor.DebugDeckTitle;
+                Put(off);
+                yield return Frames(2);
+                yield return Press(Key.R);
+                var twoRows = _editor.DebugRecipeMenuRows();
+                var twoCursor = _editor.DebugRecipeCursor;
+                yield return Press(Key.Escape);
+                Report($"two picks (check zombies, then Classic): the title follows (\"{titleA}\" then \"{titleB}\"), the menu marks Classic ({Ascii(string.Join(" | ", twoRows.Where(r => r.StartsWith("\u2713"))))}) and its cursor starts there ({twoCursor})",
+                    firstAt != null && secondAt != null && titleA == "check zombies" && titleB == "Classic" && twoRows.Count(r => r.StartsWith("\u2713 ")) == 1
+                    && twoRows.Any(r => r.StartsWith("\u2713 Classic \u00B7 ")) && twoCursor == "Classic");
+                yield return Press(Key.LeftCtrl, Key.Z);
+                yield return Press(Key.LeftCtrl, Key.Z);
+                Report($"and Undo twice puts the deck and its title back ({Deck() == deckR}, \"{_editor.DebugDeckTitle}\")", Deck() == deckR && _editor.DebugDeckTitle == titleNote);
+                // No recipe ready: the menu says so in one row that can't be picked.
+                _editor.RecipeDecks = () => new List<string>();
+                _editor.MyRecipeDecks = () => new List<Deck>();
+                _editor.DebugResetRecipes();
+                var deckN = Deck();
+                yield return Click(_editor.DebugRecipeButtonOnScreen);
+                var none = _editor.DebugRecipeMenuRows();
+                yield return Shot("recipe-menu-empty");
+                yield return Press(Key.Enter);
+                Report($"with none ready the menu shows one row that can't be picked ({Ascii(string.Join(" | ", none))}); Enter changes nothing ({Deck() == deckN}, open {_editor.DebugRecipeMenuOpen})",
+                    none.Count == 1 && none[0].StartsWith("- No recipes yet: beat a duelist") && Deck() == deckN && _editor.DebugRecipeMenuOpen);
+                yield return Press(Key.Escape);
+                // DebugRecipe (the old cycling, for the checks) still builds.
+                _editor.RecipeDecks = () => new List<string> { starter, profile.Deck };
+                _editor.MyRecipeDecks = () => new List<Deck>();
+                _editor.DebugResetRecipes();
+                int recipeLeft = _editor.DebugRecipe(out var cycled);
+                Report($"DebugRecipe still builds a recipe ({recipeLeft} problems; \"{cycled}\"), no menu ({_editor.DebugRecipeMenuOpen})",
+                    recipeLeft == 0 && cycled.Contains("you own 100% of it") && !cycled.Contains("Click Recipe again") && !_editor.DebugRecipeMenuOpen);
+                _editor.RecipeDecks = keepDecks;
+                _editor.MyRecipeDecks = keepMine;
+                _editor.RecipeSource = keepSource;
+                _editor.DebugResetRecipes();
+            }
             _editor.Close();
             _campaign.Save();
             _campaign.DebugReload();

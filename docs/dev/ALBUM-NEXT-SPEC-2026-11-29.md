@@ -419,3 +419,141 @@ closed cover's swing (`pageturn`) are used this round. Wiring the page turns is 
 - The real save was not opened in the app.
 - The `DebugRevealLog` switch is left in (off).
 - Filed outside this round: JAK-46 (seen-line order), JAK-47 (shop DB1 tag at 1080p).
+
+## JAK-44 build interfaces (fixed for the parallel build)
+
+Scope: `campaign/spreads.txt` with the 8 launch spreads (design 2.4 table; LINES' notes, done lines and names, "First
+Rivals" for `rivals`); the Spreads shelf on the Sets tab and each spread's two pages (UI doc 9.1-9.5); matching; spread
+stamps (`spread:<id>`) and the bookplate's `spread-1` / `spreads-6`; Library Buckram (unlock `spread:lecture`) becomes
+earnable; the `firstspread:<id>` scenes (LINES). Not in scope: `the-road` spread (JAK-45; leave it out of the file,
+keep the `road:<rank>` rule word parsed and inert).
+
+**Engine (general-purpose): new `Campaign/Spreads.cs`, `campaign/spreads.txt`; edits to AlbumStamps.cs (the Spreads
+measure, a new overload), Story.cs (`firstspread:` in AlbumOpenEvents), campaign/story.txt (the LINES scenes),
+harness AlbumTest.cs and CampaignTest.cs.**
+
+```csharp
+namespace Ygo.Engine.Campaign
+{
+    public enum SpreadRuleKind { Card, Sig, Set, Rarity, Slab, Printed, Race, Type, Attr, Starter, Road }
+    public sealed class SpreadRule { public SpreadRuleKind Kind; public string Arg = ""; public bool Plus; }
+    public sealed class SpreadSlot { public List<SpreadRule> Rules = new(); public string Text = ""; } // Text: the rule in words
+    public sealed class Spread
+    {
+        public string Id = "", Title = "", Curator = "", Note = "", Done = "", PaysCover = "";
+        public bool Counts = true; public List<string> Opens = new(); public List<SpreadSlot> Slots = new();
+    }
+    public sealed class SpreadCatalog
+    {
+        public static SpreadCatalog Load(string path);       // missing file → empty catalog
+        public IReadOnlyList<Spread> All { get; }
+        public IReadOnlyList<string> Problems { get; }        // unknown words, slot counts outside 8-12, bad covers...
+        public Spread? Get(string id);
+    }
+    // Everything the rules need that isn't in the profile or the index (CampaignState fills it).
+    public sealed class SpreadContext
+    {
+        public int Level, ShopYear; public bool LibraryOpen, RoadOpen;
+        public ISet<uint> StarterCodes = new HashSet<uint>();
+        public Func<string, uint> SignatureOf = _ => 0;            // character id → base code (0: none)
+        public Func<string, bool> RivalMet = _ => false, RivalBeaten = _ => false;
+        public Func<uint, bool> OnSale = _ => false;               // a pack on sale has the card
+        public ISet<string> ScenesSeen = new HashSet<string>();
+    }
+    public sealed class SpreadPocket
+    {
+        public int Slot; public CardCopy? Copy; public bool Sealed; public string Text = ""; public uint NamedCode;
+    }
+    public sealed class SpreadPage
+    {
+        public Spread Spread = null!; public List<SpreadPocket> Pockets = new();
+        public int Filled; public bool Complete; public string FinishedDate = "";   // "" until its stamp is recorded
+    }
+    public static class AlbumSpreads
+    {
+        public static bool IsOpen(Profile p, Spread s, SpreadContext ctx);     // opens: all hold, or Seen "album-spread:<id>"
+        public static SpreadPage Match(Profile p, Spread s, AlbumIndex index, SpreadContext ctx); // deterministic bipartite match
+        // Marks newly open spreads seen; records "spread:<id>" stamps (date, not landed) for complete open spreads;
+        // never re-tests. Returns the spread ids finished by this call. Writes no ledger line.
+        public static IReadOnlyList<string> Check(Profile p, SpreadCatalog cat, AlbumIndex index, SpreadContext ctx, DateTime today);
+        public static int FinishedCount(Profile p, SpreadCatalog cat);          // recorded and Counts (spreads-6, spread-1)
+        public static IReadOnlyList<StampRecord> Waiting(Profile p);            // spread stamps recorded, not landed
+    }
+    // AlbumStamps: new overload Check(p, index, catalog, today, unlocks, SpreadCatalog? spreads, SpreadContext? ctx):
+    // with spreads + ctx + index, runs AlbumSpreads.Check first, then the Spreads measure counts FinishedCount.
+}
+```
+
+Rules: design 2.4 (fills by itself, different cards per spread, a copy may count in several spreads, best copy shown,
+finished stays finished, empty pockets show the rule in words, where-to-get for single-card slots, spoiler rules for
+`card:` and `sig:` slots, sealed spines with no name, First Pages finishes on the first visit and doesn't count). The
+harness enforces: the file parses with no problems; curators and covers exist; every slot has a path by its `opens:`
+(a pack on sale then, a gift still earnable, or the Trader); no `card:` slot names a card before its first shop era;
+matching is deterministic and fast (12 slots over 20,000 copies under 5 ms).
+
+**Unity (Unity Architect): `AlbumScreen.Spreads.cs` (new), edits to AlbumScreen*.cs (the Spreads shelf, T cycling
+Sets / Themes / Spreads, spread pages, sealed pockets, the note card and COMPLETE stamp landing), CampaignState.cs (build
+`SpreadContext`, load the catalog, pass it to the stamp checks), DuelController.AlbumCheck.cs.** UI doc 9.1-9.5 and
+16; art doc 4.3 (the COMPLETE stamp); LINES' spread texts.
+
+## As built: JAK-44 (2026-11-29)
+
+**Shipped.** The Album's themed spreads: 8 spreads in `campaign/spreads.txt`, the Spreads shelf on the Sets tab, each
+spread's two pages, matching that fills them by itself, `spread:<id>` stamps, the bookplate's `spread-1` and `spreads-6`,
+Library Buckram and Patchwork becoming earnable, and one `firstspread:<id>` scene per save. The engine is
+`Campaign/Spreads.cs` plus the spreads overloads in `AlbumStamps.cs` and `firstspread:` in `Story.cs`; the screen is
+`AlbumScreen.Spreads.cs`, with `CampaignState.SpreadContextFor` filling the context. The checks are `--album-test`
+(section 14) and the new `-albumcheck` rows. Docs: CAMPAIGN.md, PLAYING.md, DEVELOPING.md, MODDING.md, README.md, TODO.md.
+No DP, token or card moves, no ledger line, and no save format change beyond the existing `Seen` keys and `albumstamp` lines.
+
+**The 8 spreads** (as written in the file):
+
+| Spread | Curator | Opens | Pockets |
+|---|---|---|---|
+| `first-pages` | Gus | always | 8 starter cards. Doesn't count. |
+| `ryos-notebook` | Ryo | always | 12 Commons from the first 12 boosters (LOB to AST), each the copy's own printing |
+| `first-box` | Gus | always | 9 named LOB cards |
+| `rivals` ("First Rivals") | Vera | always | 9 signature cards (only 9 early rivals have one) |
+| `lecture` | Hollis | `after:novice` | 8 era spans, 2002-2004 to 2023-2026. Pays Library Buckram |
+| `foil-case` | Odile | `era:2012` | 9 finishes |
+| `dragon-shelf` | Kit | `after:intermediate` | 10 Ultra Rare or rarer Dragons |
+| `gem-row` | Odile | `library` | 9 Gem Mint slabs |
+
+**Rules.** Spreads fill by themselves. Each pocket shows the best copy. Every pocket in a spread needs a different card. A copy
+can count in several spreads. A finished spread stays finished ("Finished {date}"). Empty pockets say the rule in words, and
+a single-card pocket says where to get it. Sealed spreads ("A spread for later", "+N more later") and sealed pockets
+("Not in the shop yet") name nothing. An unmet rival is never named, even when you own the card. A slot with `set:` and
+`rarity:` needs the copy's own printing (a copy with no recorded printing falls back to the card's printing in that set).
+Spreads stay open through New Game+, marked open even while the Album is closed. First Pages finishes on the first visit.
+The COMPLETE stamp lands once on the note card (`stamp`, then `burst`) and never behind the Find in packs panel: it lands
+when that panel closes. `spread-1` and `spreads-6` sit on the bookplate, and Library Buckram can be earned. One first-spread
+scene plays ever, on an Album open before the Album shows. No DP, tokens or cards are paid.
+
+**Keys.** **T** / **Shift+T** / the pad's **X** cycle Sets, Themes, Spreads. In a spread, **X** filters Missing / Owned / All,
+**G** is the grid, **Esc** goes back to the shelf.
+
+**Deviations from the design and the interfaces:**
+- **First Rivals has 9 slots, not 10.** Only 9 early rivals have a signature card; the design's 10 was a count made before
+  the roster.
+- **The Foil Case's Parallel slot became Ghost/Gold.** No Parallel Rare is in a booster before 2022. The Case opens at shop
+  year 2012; the Grading Desk has no gate.
+- **Lecture opens `after:novice`** (the Regional Qualifier cleared). The Dragon Shelf opens `after:intermediate`.
+- **`StarterCodes`** is the shipped starter deck (or its Historic edition) that best matches the save's starter copies, when
+  at least half its cards match. The profile doesn't record which starter it began with. Without a match it falls back to the
+  starter copies' own codes.
+- **`SpreadContext` has two extra optional fields**, `Cards` (race, type and attribute data) and `NameOf` (a rival's name).
+- **Extra engine calls:** `AlbumSpreads.MarkOpen` and `FirstFinished`, and `AlbumStamps.Check(..., out finishedSpreads)`.
+- **`road:<rank>` is parsed and inert** until JAK-45. `RoadOpen` is false. No spread uses it.
+- **A met rival with a hidden card can't occur** with today's data, so no check covers it.
+
+**Checks.**
+- `--album-test` section 14: the file parses (8 spreads, no problems); bad files report their faults; every slot has a way
+  to get it by the time its spread opens; no `card:` slot before its card is in the shop; spoilers; matching; timing; opening,
+  finishing and the stamps; the base-code check. **Timing: about 2.5 ms for 12 slots over 20,000 copies** (budget 5 ms).
+- `-albumcheck` JAK-44 rows: the shelf, First Pages' landing, First Rivals early, the Lecture's sealed spans, a Card Trader
+  trade and a Find in packs buy finishing spreads, finished staying finished, spreads-6 and Library Buckram, reduced motion,
+  and interrupted landings.
+- The owner's save copy (read only): a first check finishes First Pages, First Rivals and Hollis's Lecture; Ryo's Notebook
+  is 8 of 12. First Rivals is the first counted spread, so its scene plays first.
+
+**Not tested.** A real gamepad, a real mouse, Windows, audio by ear, and the real save in the app.

@@ -319,6 +319,7 @@ namespace YgoCampaign.Game
                 text = view.Pockets.Count == 0 ? "No copies to rank yet." : $"Ranks {a}-{b} of {view.Pockets.Count}";
             }
             else if (_openSet != null) text = ChecklistSummary(_openSet);
+            else if (_openSpread != null) text = SpreadSummary();
             _summary.text = text;
             _summary.fontSize = UiTheme.Size(TextRole.Small);
             Ui.OneLine(_summary, UiTheme.Floor);
@@ -341,7 +342,7 @@ namespace YgoCampaign.Game
                 ApplySearch();
                 if (EnterHeld()) { MoveCursor(0, animate: false); EventSystem.current?.SetSelectedGameObject(null); }
             });
-            _shelfSearch = Ui.Input(Ui.Box(_toolbar, 286, 0, 380, 44), "Search sets: name, code or year", UiTheme.Size(TextRole.Small), v =>
+            _shelfSearch = Ui.Input(Ui.Box(_toolbar, 410, 0, 360, 44), "Search sets: name, code or year", UiTheme.Size(TextRole.Small), v =>
             {
                 _shelfText = v.Trim();
                 _shelfPage = 0;
@@ -376,9 +377,9 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             Clear(_toolbarDyn);
-            bool cards = _tab == Tab.Cards, shelf = _tab == Tab.Sets && _openSet == null, setOpen = _tab == Tab.Sets && _openSet != null;
+            bool cards = _tab == Tab.Cards, shelf = OnShelf, setOpen = _tab == Tab.Sets && _openSet != null, spreadOpen = _tab == Tab.Sets && _openSpread != null;
             _searchField.gameObject.SetActive(cards);
-            _shelfSearch.gameObject.SetActive(shelf);
+            _shelfSearch.gameObject.SetActive(shelf && !_spreadsShelf);
             var d = _toolbarDyn;
             if (cards)
             {
@@ -400,16 +401,28 @@ namespace YgoCampaign.Game
             }
             else if (shelf)
             {
-                Toggle(d, 40, 110, "Sets", !_themesShelf, () => SwitchShelf(false));
-                Toggle(d, 154, 120, "Themes", _themesShelf, () => SwitchShelf(true));
+                // Sets · Themes · Spreads (UI 9.1): the Spreads shelf has one fixed order and no search or filters.
+                Toggle(d, 40, 110, "Sets", ShelfKind == 0, () => SwitchShelfTo(0));
+                Toggle(d, 154, 120, "Themes", ShelfKind == 1, () => SwitchShelfTo(1));
+                if (SpreadsOn) Toggle(d, 278, 120, "Spreads", ShelfKind == 2, () => SwitchShelfTo(2));
+                if (_spreadsShelf) return;
                 ((Text)_shelfSearch.placeholder).text = _themesShelf ? "Search themes" : "Search sets: name, code or year";
-                var select = Ui.Box(d, 678, 0, 250, 44);
+                var select = Ui.Box(d, 782, 0, 250, 44);
                 Ui.Image(select, T.Well);
                 Line(select, 10, 0, 210, 44, $"Sort: {ShelfSortName}", TextRole.Small, T.TextBody);
                 Line(select, 224, 0, 22, 44, "▼", TextRole.Caption, T.TextSoft);
                 Ui.Clickable(select, () => NextShelfSort(1), style: HoverStyle.Button);
-                Toggle(d, 940, 170, "Incomplete only", ShelfIncomplete, () => { ShelfIncomplete = !ShelfIncomplete; _shelfPage = 0; _shelfCursor = 0; Redraw(); });
-                Toggle(d, 1118, 150, "Started only", ShelfStarted, () => { ShelfStarted = !ShelfStarted; _shelfPage = 0; _shelfCursor = 0; Redraw(); });
+                Toggle(d, 1044, 170, "Incomplete only", ShelfIncomplete, () => { ShelfIncomplete = !ShelfIncomplete; _shelfPage = 0; _shelfCursor = 0; Redraw(); });
+                Toggle(d, 1222, 150, "Started only", ShelfStarted, () => { ShelfStarted = !ShelfStarted; _shelfPage = 0; _shelfCursor = 0; Redraw(); });
+            }
+            else if (spreadOpen)
+            {
+                Ui.BoxButton(d, 40, 0, 140, 44, "< All spreads", CloseSpread, TextRole.Label).name = "AllSpreads";
+                Toggle(d, 192, 110, "All", _checkFilter == 0, () => SetCheckFilter(0));
+                Toggle(d, 306, 140, "Missing only", _checkFilter == 1, () => SetCheckFilter(1));
+                Toggle(d, 450, 140, "Owned only", _checkFilter == 2, () => SetCheckFilter(2));
+                Toggle(d, 1640, 118, "Pages", !_grid, () => ToggleLayout(false));
+                Toggle(d, 1762, 118, "Grid", _grid, () => ToggleLayout(true));
             }
             else if (_tab == Tab.Front) FrontToolbar(d);
             else if (setOpen)

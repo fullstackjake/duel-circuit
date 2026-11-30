@@ -235,6 +235,7 @@ further down work in more places.
 | **Ctrl+Y** or **Ctrl+Shift+Z** | Redo | Does nothing |
 | **Ctrl+F** or **/** | Put the cursor in the search box, with its text selected | **Ctrl+F** works; **/** types a slash |
 | **L** | Open the ban list menu | Types an L |
+| **R** | Open the recipe menu (campaign only; see [CAMPAIGN.md](CAMPAIGN.md#your-decks-in-the-campaign)) | Types an R |
 | **Ctrl+Shift+S** | Save as... (a new name) | Works |
 | **F2** | Rename... | Works |
 | **P** | Find in packs for the selected card (campaign only) | Types a P |
@@ -551,6 +552,8 @@ Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Lette
 keyboard. On the Front tab, **Q** / **E** turn the spreads, the arrows move between slots and stands, and **Enter**
 opens the panel. Placing is free. Press **C** for your covers. Hover the spine to see how many stamps you have. See [Stamps](CAMPAIGN.md#stamps) and [Covers](CAMPAIGN.md#covers).
 
+**Themed spreads** are on the Sets tab: press **T** until the Spreads shelf shows (Sets, Themes, Spreads; **Shift+T** goes back; on a controller **X** goes the same way). On that shelf the arrows move between spines and **Enter** opens one. In a spread the arrows move between pockets, **Enter** opens a filled pocket's panel, **X** filters Missing / Owned / All, **G** switches to the grid and **Esc** returns to the shelf. Nothing in a spread is placed by hand. See [Spreads](CAMPAIGN.md#spreads).
+
 | Key | What it does |
 |---|---|
 | Arrows | Move between pockets. At a page's edge they move to the other page, then the next spread. |
@@ -562,10 +565,10 @@ opens the panel. Placing is free. Press **C** for your covers. Hover the spine t
 | **S** / **Shift+S** | Next / previous sort (Cards) |
 | **R** | Reverse the sort order (Cards) |
 | **F** | Filters (Cards) |
-| **T** | Theme: the archetype filter (Cards); sets or themes shelf (Sets). In the filters it jumps to the Archetype box. |
+| **T** / **Shift+T** | Theme: the archetype filter (Cards). On the Sets tab, the next / previous shelf: Sets, Themes, Spreads. In the filters it jumps to the Archetype box. |
 | **C** | Every copy on or off (Cards). On Front: open the cover drawer. In the drawer: close it. |
 | **G** | Pages or grid |
-| **X** | Missing / owned / all in an open set's checklist |
+| **X** | Missing / owned / all in an open set's or spread's checklist |
 | **W** | Add or remove the selected card on your wishlist |
 | **P** | Find in packs for the selected card. Inside the panel, **T** trades Card Tokens for the card (the Card Trader row, as in the deck editor) |
 | **L** | Related cards for the selected card |
@@ -586,7 +589,7 @@ On a controller:
 | **B** | Back, as **Esc** |
 | **LB** / **RB** | Turn the pages (on the Sets shelf, the shelf's pages; on Front, the spreads) |
 | **LT** / **RT** | Previous / next tab (Front, Cards, Sets, Appraisal) |
-| **X** | Every copy (Cards), wishlist (detail panel), missing / owned (open set), sets or themes (shelf), the cover drawer (Front pages; in the drawer, close it) |
+| **X** | Every copy (Cards), wishlist (detail panel), missing / owned (open set or spread), sets, themes or spreads (shelf), the cover drawer (Front pages; in the drawer, close it) |
 | **Y** | The View panel: sort and filters together |
 | **View** | Pages or grid (not on Front) |
 
@@ -744,6 +747,22 @@ The game records every duel and keeps your **last 30**. You can watch them again
   **Replays** (back to the list).
 - **Moments** lists the key moments: each turn, every long chain or negation, big hits and ace summons. Click one to
   jump to just before it.
+- A watched replay has **no Rematch**, in the Replays menu or from the [Recipe Book](CAMPAIGN.md#the-recipe-book). Any
+  result buttons left from your last duel are gone too.
+
+**Replay Lessons.** In the campaign, the [Recipe Book](CAMPAIGN.md#the-recipe-book)'s **Watch** button opens a lesson: a
+replay at the deck owner's key turn.
+- A **Preparing the lesson…** screen stays up from **Watch** until the key turn is on the board. The first time you watch
+  a recipe, the game plays practice duels to make the lesson (a few seconds, up to about 10 on a slower machine). After that it's saved and opens fast.
+- **Esc** while it prepares cancels: you're back in the Recipe Book and nothing starts.
+- To leave a lesson, use any of these:
+  - **Back to Recipe Book**, in the bottom-right controls (it takes the place of **Copy code** and **Replays**).
+  - **Leave lesson** on the banner.
+  - **Esc**. It closes what's open first (the Moments list, the menu), then leaves.
+  - The **☰** button opens a lesson menu: **Back to the Recipe Book**, **Main menu** (ends the lesson) and **Settings**.
+- When the lesson ends, the result offers **Back to Recipe Book** and **Watch again**.
+- You return to the same recipe. A book you opened from the shop goes back to the shop when you close it.
+- In a lesson, **< Back**, **Restart** and **Moments** still jump in one go.
 
 A replay made in a different version of the game (with different card data) may play out differently. The game warns
 you.

@@ -35,7 +35,7 @@ namespace YgoCampaign.Game
         private void BuildFindPanel(uint code, int cursor, string message, Color? messageColor)
         {
             var T = UiTheme.Current;
-            CloseFindPanel();
+            DropFindPanel();
             if (_shelves == null) return;
             _findCode = code;
             var offers = Offers(code);
@@ -176,7 +176,15 @@ namespace YgoCampaign.Game
             else if (_trader != null) MoveTraderCursor(); // no pack has it: the Trader's row is the only stop
         }
 
+        /// <summary>The player closes Find in packs (Esc, Close, the scrim): a spread stamp a buy or trade finished lands now.</summary>
         private void CloseFindPanel()
+        {
+            DropFindPanel();
+            LandAfterModal();
+        }
+
+        /// <summary>The panel goes (rebuilt after a buy, or the Album opening, closing or leaving for the Front tab).</summary>
+        private void DropFindPanel()
         {
             _tradeConfirm.Close();
             _trader = null;
@@ -353,6 +361,15 @@ namespace YgoCampaign.Game
         public bool DebugFindBuy()
         {
             var row = _findRows.FirstOrDefault(r => r.offer.State == OfferState.OnSale && r.buy != null && r.buy.interactable);
+            if (row.row == null) return false;
+            BuyFromPanel(row.offer);
+            return true;
+        }
+        /// <summary>For checks: Buy on the row of that set (by code), as its button. False when it has no such row on sale.</summary>
+        public bool DebugFindBuySet(string setCode)
+        {
+            var row = _findRows.FirstOrDefault(r => r.offer.State == OfferState.OnSale && r.buy != null && r.buy.interactable
+                && string.Equals(r.offer.Set.Info.Code, setCode, StringComparison.OrdinalIgnoreCase));
             if (row.row == null) return false;
             BuyFromPanel(row.offer);
             return true;

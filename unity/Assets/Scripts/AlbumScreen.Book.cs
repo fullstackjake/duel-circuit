@@ -19,7 +19,7 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class AlbumScreen
     {
-        private enum PocketKind { Card, Ghost, Sealed, Divider }
+        private enum PocketKind { Card, Ghost, Sealed, Divider, Note, Spread }
 
         /// <summary>One place in a view: a card (its face copy), a checklist's ghost or sealed pocket, or a theme's divider.</summary>
         private sealed class Pocket
@@ -39,6 +39,8 @@ namespace YgoCampaign.Game
             public bool Pick;
             /// <summary>A checklist's owned pocket: its rarities held printed in this set / all its rarities here.</summary>
             public int RaritiesHave, RaritiesAll;
+            /// <summary>A themed spread's pocket (JAK-44, AlbumScreen.Spreads): its slot, copy and words.</summary>
+            public SpreadPocket? Sp;
         }
 
         /// <summary>A list of pockets with its own cursor (the Cards tab, the open checklist, the Appraisal).</summary>
@@ -49,7 +51,7 @@ namespace YgoCampaign.Game
         }
 
         private readonly View _cardsView = new View(), _setView = new View(), _appraisalView = new View();
-        private View CurrentView => _tab == Tab.Cards ? _cardsView : _tab == Tab.Appraisal ? _appraisalView : _tab == Tab.Front ? _frontView : _setView;
+        private View CurrentView => _tab == Tab.Cards ? _cardsView : _tab == Tab.Appraisal ? _appraisalView : _tab == Tab.Front ? _frontView : _openSpread != null ? _spreadView : _setView;
         private Pocket? CursorPocket => CurrentView.Cursor >= 0 && CurrentView.Cursor < CurrentView.Pockets.Count ? CurrentView.Pockets[CurrentView.Cursor] : null;
 
         private const int PerPage = 9, PerSpread = 18, PerGrid = 25;
@@ -350,9 +352,12 @@ namespace YgoCampaign.Game
                     v.GNumber.text = GhostNumber(p);
                     Ui.OneLine(v.GNumber, UiTheme.Floor);
                     v.GName.color = T.TextMuted;
+                    v.GName.rectTransform.sizeDelta = new Vector2(124, 60);
                     v.GName.text = info?.Name ?? "";
                     v.GName.fontSize = UiTheme.Size(TextRole.Small);
                     FitLines(v.GName);
+                    v.GRarity.rectTransform.sizeDelta = new Vector2(124, 18);
+                    v.GRarity.color = T.Text;
                     v.GRarity.text = GhostRarity(p.Slot!, 124);
                     v.GWhere.text = GhostWhere(p.Code);
                     v.GWhere.fontSize = UiTheme.Size(TextRole.Caption);
@@ -362,6 +367,12 @@ namespace YgoCampaign.Game
                     v.LipRight.text = Profile.Wishlist.ContainsKey(p.Code) ? $"<color={T.GoldHex}>★</color>" : $"<color={T.TextDimHex}>☆</color>";
                     break;
                 }
+                case PocketKind.Spread:
+                    BindSpreadPocket(v, p);
+                    break;
+                case PocketKind.Sealed when p.Sp != null:
+                    BindSealedSpreadPocket(v, p);
+                    break;
                 case PocketKind.Sealed:
                 {
                     v.Sleeve.color = T.Well;
@@ -372,6 +383,7 @@ namespace YgoCampaign.Game
                     // A shop set's sealed pocket keeps its number; a theme's says "?" (its place in the theme says enough).
                     v.GNumber.text = p.List?.Archetype != 0 ? "?" : p.Slot?.Number ?? "?";
                     v.GName.color = T.TextDim;
+                    v.GName.rectTransform.sizeDelta = new Vector2(124, 60);
                     v.GName.text = p.List?.Archetype != 0 ? "Not in the shop yet" : "Sealed";
                     v.GName.fontSize = UiTheme.Size(TextRole.Small);
                     FitLines(v.GName);
@@ -610,6 +622,11 @@ namespace YgoCampaign.Game
                     g.Key.text = $"<color={T.TextDimHex}>Missing</color>";
                     g.Star.text = Profile.Wishlist.ContainsKey(p.Code) ? "★" : "";
                     break;
+                case PocketKind.Note:
+                case PocketKind.Spread:
+                case PocketKind.Sealed when p.Sp != null:
+                    BindSpreadTile(g, p);
+                    break;
                 case PocketKind.Sealed:
                     g.Fill.color = T.Well;
                     g.Name.text = $"<color={T.TextDimHex}>{(p.List?.Archetype != 0 ? "Not in the shop yet" : "Sealed")}</color>";
@@ -627,7 +644,7 @@ namespace YgoCampaign.Game
                     Ui.OneLine(g.DCount, UiTheme.Floor);
                     break;
             }
-            if (p.Kind != PocketKind.Divider) g.Name.color = p.Kind == PocketKind.Card ? T.Text : g.Name.color;
+            if (p.Kind != PocketKind.Divider && p.Kind != PocketKind.Note && p.Kind != PocketKind.Spread) g.Name.color = p.Kind == PocketKind.Card ? T.Text : g.Name.color;
         }
 
         // ---- Showing, turning ---------------------------------------------------------------------------------
@@ -647,14 +664,17 @@ namespace YgoCampaign.Game
             _empty.gameObject.SetActive(false);
             _bubble.gameObject.SetActive(false);
             _shown = -1;
+            HideSpreadPages();
         }
 
         /// <summary>The book (or grid) at the cursor's spread, drawn at once (a tab, a sort, a filter: no turn).</summary>
         private void ShowBook()
         {
             FinishTurn();
-            if (_tab == Tab.Front) { ShowFrontBook(); return; }
+            if (_tab == Tab.Front) { HideSpreadPages(); ShowFrontBook(); return; }
             HideFrontPages();
+            if (SpreadPagesShown) { DrawSpreadPages(); return; }
+            HideSpreadPages();
             var view = CurrentView;
             view.Cursor = Mathf.Clamp(view.Cursor, 0, Math.Max(0, view.Pockets.Count - 1));
             _book.gameObject.SetActive(!_grid);
@@ -668,6 +688,7 @@ namespace YgoCampaign.Game
         /// <summary>Binds every shown pocket for page / spread <paramref name="page"/> (18 or 25 in one frame).</summary>
         private void DrawSpread(int page)
         {
+            if (SpreadPagesShown) { DrawSpreadPages(); return; }
             _shown = page;
             _shownGrid = _grid;
             _shownView = CurrentView;
@@ -710,6 +731,7 @@ namespace YgoCampaign.Game
         private void PlaceCursor()
         {
             if (_tab == Tab.Front) { PlaceFrontCursor(); return; }
+            if (SpreadPagesShown) { PlaceSpreadCursor(); return; }
             int at = CurrentView.Cursor;
             RectTransform? target = null;
             if (_grid && _tiles != null) target = _tiles.FirstOrDefault(t => t.Index == at && t.Root.gameObject.activeSelf)?.Root;

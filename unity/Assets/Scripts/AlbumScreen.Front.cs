@@ -902,7 +902,7 @@ namespace YgoCampaign.Game
             if (stand && !copy.IsSlab && !copy.AtDesk) { Note(AlbumFront.RefuseNotSlab); Sounds.Play("error"); return; }
             CloseMenus();
             ClosePlateMenu();
-            if (FindOpen) CloseFindPanel();
+            if (FindOpen) DropFindPanel();
             _placeReturn = from >= 0 ? null : (_tab, _focus, _appraisalDetail, _fSpread, _fCursor);
             _placing = copy;
             _placeStand = stand;

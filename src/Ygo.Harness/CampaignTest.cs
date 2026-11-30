@@ -361,7 +361,9 @@ public static class CampaignTest
         var ladderData = Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster);
         // The Album's (JAK-41, JAK-42): albumcovers, albumcover:<earned cover in covers.txt>, albumstamp:<stamp id>.
         var albumCovers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
-        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers) || ladderData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
+        // The themed spreads' (JAK-44): firstspread:<a counted spread in spreads.txt>.
+        var albumSpreads = SpreadCatalog.Load(Path.Combine(root, "campaign", SpreadCatalog.FileName));
+        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers, albumSpreads) || ladderData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
             t == Story.FirstLossEvent || t == Story.FinaleEvent || (t.StartsWith("guest:") && guestIds.Contains(t.Substring(6))) ||
             (t.StartsWith("guestbeat:") && guestIds.Contains(t.Substring(10))) ||
             (t.StartsWith("bracketwin:") && library.Cups.Any(c => t.Substring(11) == c.Name + " Locals")) || t.StartsWith("level:")
@@ -402,6 +404,12 @@ public static class CampaignTest
             && new[] { "albumcover:", "albumcovers", "albumstamp:" }.All(k => storyHeader.Any(l => l.Contains(k)))
             && albumCovers.All.Where(c => c.Tier == CoverTier.Earned).All(c => story.Scenes.Any(sc => sc.Trigger == Story.AlbumCoverEvent(c.Id)))
             && story.Scenes.Any(sc => sc.Trigger == Story.AlbumStampEvent(AlbumStamps.GusLastPage)));
+        Check($"the themed spreads' trigger passes (firstspread:<counted spread>; not firstspread:first-pages, :nope) and the story header lists it; spreads.txt has no problems "
+              + $"({albumSpreads.All.Count} spreads{(albumSpreads.Problems.Count > 0 ? ": " + string.Join(" | ", albumSpreads.Problems) : "")}); every counted spread has exactly one first-spread scene",
+            TriggerOk("firstspread:lecture") && TriggerOk("firstspread:ryos-notebook") && !TriggerOk("firstspread:first-pages") && !TriggerOk("firstspread:nope") && !TriggerOk("firstspread:")
+            && storyHeader.Any(l => l.Contains("firstspread:")) && albumSpreads.Problems.Count == 0 && albumSpreads.All.Count > 0
+            && albumSpreads.All.Where(sp => sp.Counts).All(sp => story.Scenes.Count(sc => sc.Trigger == Story.FirstSpreadEvent(sp.Id)) == 1)
+            && albumSpreads.All.All(sp => ids.Contains(sp.Curator)));
         Check("{card} and {set} fill in", Story.Fill("A {card} from {set}", null, reader, card: "Sangan", set: "Legend of Blue Eyes White Dragon") == "A Sangan from Legend of Blue Eyes White Dragon");
         GateChecks(Check, story, starter, cards, printings, storyHeader);
 

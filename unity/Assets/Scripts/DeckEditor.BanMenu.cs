@@ -327,6 +327,8 @@ namespace YgoCampaign.Game
         private struct NavKeys
         {
             public bool Up, Down, PageUp, PageDown, Home, End, Enter, Esc, L, P, F2;
+            /// <summary>The recipe menu (DeckEditor.RecipeMenu).</summary>
+            public bool R;
             /// <summary>The copy picker's keys (DeckEditor.Copies): Left/Right fewer/more, Backspace/Delete none, C the tab or the picker.</summary>
             public bool Left, Right, Back, C;
             /// <summary>Find in packs: T trades a Card Token for the card (DeckEditor.FindTrader).</summary>
@@ -346,7 +348,7 @@ namespace YgoCampaign.Game
                 F2 = Down(UnityEngine.InputSystem.Key.F2),
                 Left = Down(UnityEngine.InputSystem.Key.LeftArrow), Right = Down(UnityEngine.InputSystem.Key.RightArrow),
                 Back = Down(UnityEngine.InputSystem.Key.Backspace) || Down(UnityEngine.InputSystem.Key.Delete), C = Down(UnityEngine.InputSystem.Key.C),
-                T = Down(UnityEngine.InputSystem.Key.T),
+                T = Down(UnityEngine.InputSystem.Key.T), R = Down(UnityEngine.InputSystem.Key.R),
             };
 #else
             return new NavKeys
@@ -359,18 +361,19 @@ namespace YgoCampaign.Game
                 F2 = Input.GetKeyDown(KeyCode.F2),
                 Left = Input.GetKeyDown(KeyCode.LeftArrow), Right = Input.GetKeyDown(KeyCode.RightArrow),
                 Back = Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.Delete), C = Input.GetKeyDown(KeyCode.C),
-                T = Input.GetKeyDown(KeyCode.T),
+                T = Input.GetKeyDown(KeyCode.T), R = Input.GetKeyDown(KeyCode.R),
             };
 #endif
         }
 
         /// <summary>A modal overlay of this bundle (or the leave question) is up: the controller's page, More and favorite keys wait.</summary>
-        private bool Modal => _leaveDialog != null || _nameDialog != null || _nameMenu != null || _banMenu != null || _findPanel != null || _buying;
+        private bool Modal => _leaveDialog != null || _nameDialog != null || _nameMenu != null || _banMenu != null || _recipeMenu != null || _findPanel != null || _buying;
 
         /// <summary>The bundle's overlays and Save's bar, shut (Open and Close; a question left open last time).</summary>
         private void CloseBundleOverlays()
         {
             CloseBanMenu();
+            CloseRecipeMenu();
             CloseNameMenu();
             CloseNameDialog();
             CloseFindPanel();

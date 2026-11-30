@@ -37,7 +37,7 @@ namespace YgoCampaign.Game
 
         private void FocusPanel(bool on)
         {
-            if (on && CursorPocket == null) return;
+            if (on && (CursorPocket == null || CursorPocket.Kind == PocketKind.Note)) return; // a spread's note card: its panel has nothing to step through
             if (_tab == Tab.Appraisal && on) _appraisalDetail = true;
             _focus = on ? Focus.Panel : Focus.Pages;
             if (!on) { _related = null; _appraisalDetail = false; }
@@ -78,6 +78,7 @@ namespace YgoCampaign.Game
             if (_tab == Tab.Front && _related == null) { FrontPanel(); MarkPanel(scroll: false); return; }
             float top = 0;
             if (_tab == Tab.Sets && _openSet != null) { SetHeader(_openSet); top = 96; }
+            else if (_tab == Tab.Sets && _openSpread != null) { SpreadHeader(); top = 96; }
             if (_tab == Tab.Appraisal && !_appraisalDetail) { StatsPanel(); return; }
             if (p == null)
             {
@@ -89,8 +90,11 @@ namespace YgoCampaign.Game
             {
                 case PocketKind.Card: CardPanel(p, top); break;
                 case PocketKind.Ghost: GhostPanel(p, top); break;
+                case PocketKind.Sealed when p.Sp != null: SpreadSealedPanel(p, top); break;
                 case PocketKind.Sealed: SealedPanel(p, top); break;
                 case PocketKind.Divider: DividerPanel(p); break;
+                case PocketKind.Note: NotePanel(); break;
+                case PocketKind.Spread: SpreadPocketPanel(p, top); break;
             }
             MarkPanel(scroll: false);
         }
@@ -389,6 +393,7 @@ namespace YgoCampaign.Game
         private void RedrawShownPockets()
         {
             if (_tab == Tab.Front) { DrawFrontSpread(); return; }
+            if (SpreadPagesShown) { DrawSpreadPages(); return; }
             if (_grid && _tiles != null) foreach (var t in _tiles) BindTile(t, t.Index);
             else foreach (var v in _left.Concat(_right)) BindPocket(v, v.Index);
             PlaceCursor();

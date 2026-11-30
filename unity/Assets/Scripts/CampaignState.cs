@@ -248,6 +248,8 @@ namespace YgoCampaign.Game
             Voice.CardName = code => cards.Get(code)?.Name ?? code.ToString();
             // The Album's covers (JAK-41: campaign/covers.txt; a missing file draws Gus's Old Album only).
             Covers = CoverCatalog.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", CoverCatalog.FileName));
+            // The Album's themed spreads (JAK-44: campaign/spreads.txt; a missing file shows no Spreads shelf).
+            Spreads = SpreadCatalog.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", SpreadCatalog.FileName));
             Profile = Profile.Load(SavePath);
             WireCollection(Profile);
             // Saves count circuits by position: move their wins if circuits were added in between since.
@@ -352,9 +354,96 @@ namespace YgoCampaign.Game
         public IReadOnlyList<string> CheckStamps()
         {
             if (Profile == null || Shop == null) return Array.Empty<string>();
-            var ids = AlbumStamps.Check(Profile, null, Shop, Today(), Unlocks);
+            // No index here: the spreads' own stamps wait for the Album's (CheckAlbumStamps); spread-1 / spreads-6 count what's recorded.
+            // With the context, a spread whose opens: now hold is kept open (marked) even while the Album is closed.
+            var ids = AlbumStamps.Check(Profile, null, Shop, Today(), Unlocks, Spreads, SpreadContextFor(null));
             // A progress-only save (the backup isn't rotated mid-result): the caller's own save follows.
             if (ids.Count > 0) { SaveProgress(); StampsChecked?.Invoke(ids.Count); }
+            return ids;
+        }
+
+        /// <summary>The Album's themed spreads (campaign/spreads.txt; JAK-44).</summary>
+        public SpreadCatalog Spreads { get; private set; } = SpreadCatalog.Empty;
+
+        /// <summary>A character's display name from the roster (its id when unknown).</summary>
+        public string CharacterName(string id) => _roster.FirstOrDefault(p => p.Id == id)?.Name ?? id;
+
+        /// <summary>
+        /// Everything the spread rules need beside the profile and the index (JAK-44): the level, the shop's year, the Library,
+        /// the starter deck's cards (its copies' codes), signatures from the rival data, who you've met and beaten, what a
+        /// pack on sale has (the index's shelves), the scenes seen. Null before a campaign.
+        /// </summary>
+        public SpreadContext? SpreadContextFor(AlbumIndex? index)
+        {
+            if (Profile == null) return null;
+            var profile = Profile;
+            // Met: anyone in a match of a circuit you've unlocked (the circuits' own rule for "met"), or beaten anywhere.
+            var met = new HashSet<string>(Circuits.All.Where((c, ci) => Circuits.IsUnlocked(ci, profile)).SelectMany(c => c.Matches).Select(m => m.Character.Id));
+            return new SpreadContext
+            {
+                Level = profile.Level,
+                ShopYear = ShopYear,
+                LibraryOpen = profile.LibraryOpen,
+                RoadOpen = false, // the Borrowed Road (JAK-26) isn't built yet
+                StarterCodes = StarterCodes(profile),
+                SignatureOf = id => Unlocks.SignatureOf(id),
+                RivalMet = id => met.Contains(id) || profile.HasBeaten(id),
+                RivalBeaten = id => profile.HasBeaten(id),
+                OnSale = code => index != null && index.OnSale(code),
+                ScenesSeen = profile.Seen,
+                Cards = _cards,
+                NameOf = CharacterName,
+            };
+        }
+
+        /// <summary>
+        /// The starter deck's cards (base codes) for the spreads' starter rule, from the shipped starter decks only (never the
+        /// player's own decks: a card added to the campaign deck later isn't "from your starter deck"). A save doesn't record
+        /// which starter it began with, so the starter is the shipped deck (<see cref="StarterDeck.Deck"/> or its Historic
+        /// edition) whose distinct cards most overlap the copies that came with the starter (<see cref="CopySource.Starter"/>),
+        /// when at least half of its cards do. No such deck (an old or edited save, a modded starter): the starter copies'
+        /// own codes (Match's fallback).
+        /// </summary>
+        private HashSet<uint> StarterCodes(Profile profile)
+        {
+            // Worked out once per save and starter copy count (the cheap stamp checks ask after every duel and shop action).
+            int key = profile.Collection.All.Count(c => c.Source == CopySource.Starter);
+            if (_starterFor == profile && _starterKey == key && _starterCodes != null) return _starterCodes;
+            _starterFor = profile;
+            _starterKey = key;
+            return _starterCodes = WorkOutStarterCodes(profile);
+        }
+
+        private Profile? _starterFor;
+        private int _starterKey = -1;
+        private HashSet<uint>? _starterCodes;
+
+        private HashSet<uint> WorkOutStarterCodes(Profile profile)
+        {
+            var given = new HashSet<uint>(profile.Collection.All.Where(c => c.Source == CopySource.Starter).Select(c => c.Code));
+            HashSet<uint>? best = null;
+            int bestHits = 0;
+            foreach (var name in Starters.SelectMany(s => new[] { s.Deck, s.HistoricDeck }).Where(n => n.Length > 0).Distinct())
+            {
+                if (!_library.Contains(name)) continue;
+                var deck = _library.Load(name);
+                var cards = new HashSet<uint>(deck.Main.Concat(deck.Extra).Concat(deck.Side).Select(code => Banlist.BaseCode(code, _cards)));
+                int hits = cards.Count(given.Contains);
+                if (cards.Count > 0 && hits * 2 >= cards.Count && hits > bestHits) { best = cards; bestHits = hits; }
+            }
+            return best ?? given;
+        }
+
+        /// <summary>
+        /// The Album's stamp check with its index (JAK-44): the spreads first (newly open ones kept open, finished ones stamped),
+        /// then every bookplate stamp, master sets and spread-1 / spreads-6 included. <paramref name="ctx"/> null: no spreads
+        /// checked (the bookplate's count still reads the recorded ones). The bookplate ids recorded.
+        /// </summary>
+        public IReadOnlyList<string> CheckAlbumStamps(AlbumIndex? index, SpreadContext? ctx)
+        {
+            if (Profile == null || Shop == null) return Array.Empty<string>();
+            var ids = AlbumStamps.Check(Profile, index, Shop, Today(), Unlocks, Spreads, ctx);
+            if (ids.Count > 0) StampsChecked?.Invoke(ids.Count);
             return ids;
         }
 

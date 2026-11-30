@@ -124,6 +124,7 @@ namespace YgoCampaign.Game
         private void Update()
         {
             if (!IsOpen) return;
+            PumpSpreadSounds();
             ArrowNav.DropButtonFocus(_root);
             if (_panelDirty && Time.unscaledTime - _panelDrawn >= 0.08f) DrawPanel();
             AdvanceTurn();
@@ -256,8 +257,7 @@ namespace YgoCampaign.Game
                 return;
             }
             if (k.Slash || k.Find) { FocusSearch(); return; }
-            bool shelf = _tab == Tab.Sets && _openSet == null;
-            if (shelf) { ShelfKeys(arrows, k); return; }
+            if (OnShelf) { ShelfKeys(arrows, k); return; }
             if (_focus == Focus.Related) { RelatedKeys(arrows, k); return; }
             if (_tab == Tab.Front) { FrontKeys(arrows, k); return; }
             if (_focus == Focus.Panel) { PanelKeys(arrows, k); return; }
@@ -330,7 +330,7 @@ namespace YgoCampaign.Game
 
         private void FocusSearch()
         {
-            var field = _tab == Tab.Cards ? _searchField : _tab == Tab.Sets && _openSet == null ? _shelfSearch : null;
+            var field = _tab == Tab.Cards ? _searchField : OnShelf && !_spreadsShelf ? _shelfSearch : null;
             if (field == null || !field.gameObject.activeInHierarchy) return;
             EventSystem.current?.SetSelectedGameObject(field.gameObject);
             field.ActivateInputField();
@@ -349,6 +349,7 @@ namespace YgoCampaign.Game
             if (_focus == Focus.Panel) { FocusPanel(false); return; }
             if (_tab == Tab.Appraisal && _appraisalDetail) { _appraisalDetail = false; DrawPanel(); return; }
             if (_tab == Tab.Sets && _openSet != null) { CloseSet(); return; }
+            if (_tab == Tab.Sets && _openSpread != null) { CloseSpread(); return; }
             Close();
         }
 
@@ -357,8 +358,15 @@ namespace YgoCampaign.Game
         private void PageKeys(ArrowNav.Keys arrows, AlbumKeys k)
         {
             var move = arrows.Move;
-            if (move != Vector2Int.zero) { PageMove(move); return; }
-            if (arrows.Enter) { if (_tab == Tab.Appraisal) _appraisalDetail = true; FocusPanel(true); return; }
+            if (move != Vector2Int.zero) { if (SpreadPagesShown) SpreadStep(move); else PageMove(move); return; }
+            if (arrows.Enter)
+            {
+                // The note card: its panel is already the spread's list (nothing to focus).
+                if (_openSpread != null && CursorPocket?.Kind == PocketKind.Note) return;
+                if (_tab == Tab.Appraisal) _appraisalDetail = true;
+                FocusPanel(true);
+                return;
+            }
             if (k.Q || k.PageUp) { TurnBy(-1); return; }
             if (k.E || k.PageDown) { TurnBy(1); return; }
             if (k.Home) { MoveCursor(0, animate: false); return; }
@@ -372,7 +380,7 @@ namespace YgoCampaign.Game
                 if (k.T) { OpenFilters(true, false); return; }
                 if (k.C || k.PadX) { ToggleEveryCopy(); return; }
             }
-            if (_tab == Tab.Sets && _openSet != null && (k.X || k.PadX)) { SetCheckFilter((_checkFilter + 1) % 3); return; }
+            if (_tab == Tab.Sets && (_openSet != null || _openSpread != null) && (k.X || k.PadX)) { SetCheckFilter((_checkFilter + 1) % 3); return; }
             CardKeys(k);
         }
 
@@ -380,7 +388,7 @@ namespace YgoCampaign.Game
         private bool CardKeys(AlbumKeys k)
         {
             var p = CursorPocket;
-            if (p == null || p.Kind == PocketKind.Divider || p.Kind == PocketKind.Sealed) return false;
+            if (p == null || p.Kind == PocketKind.Divider || p.Kind == PocketKind.Sealed || p.Kind == PocketKind.Note || p.Code == 0) return false;
             if (k.W) { ToggleWish(p.Code); return true; }
             if (k.P) { OpenFindPanel(p.Code); return true; }
             if (k.L && p.Kind == PocketKind.Card && RelatedOf(p.Code).Count > 0) { OpenRelated(p.Code); return true; }
@@ -447,7 +455,7 @@ namespace YgoCampaign.Game
             if (k.E || k.PageDown) { TurnBy(1); _focus = Focus.Panel; DrawPanel(); return; }
             if (k.Home) { _panelCursor = 0; MarkPanel(scroll: true); return; }
             if (k.End) { _panelCursor = Math.Max(0, _panelRows.Count - 1); MarkPanel(scroll: true); return; }
-            if (k.PadX) { var p = CursorPocket; if (p != null && p.Kind != PocketKind.Divider && p.Kind != PocketKind.Sealed) ToggleWish(p.Code); return; }
+            if (k.PadX) { var p = CursorPocket; if (p != null && p.Kind != PocketKind.Divider && p.Kind != PocketKind.Sealed && p.Kind != PocketKind.Note && p.Code != 0) ToggleWish(p.Code); return; }
             CardKeys(k);
         }
 
@@ -478,7 +486,9 @@ namespace YgoCampaign.Game
         {
             var list = ShelfList();
             var move = arrows.Move;
-            if (k.T || k.PadX) { SwitchShelf(!_themesShelf); return; }
+            // T / Shift+T / pad X: Sets, Themes, Spreads (UI 9.1).
+            if (k.T || k.PadX) { CycleShelf(k.Shift ? -1 : 1); return; }
+            if (_spreadsShelf) { SpreadShelfKeys(arrows, k); return; }
             if (k.S) { NextShelfSort(k.Shift ? -1 : 1); return; }
             if (k.Q || k.PageUp) { ShelfTurn(-1); return; }
             if (k.E || k.PageDown) { ShelfTurn(1); return; }
@@ -511,7 +521,7 @@ namespace YgoCampaign.Game
             FinishTurn();
             FinishMoments();
             if (FindOpen || MenuOpen || _placing != null || _plateMenu != null || DrawerOpen || _confirm != null) return;
-            if (_tab == Tab.Sets && _openSet == null) ShelfTurn(delta);
+            if (OnShelf) { if (!_spreadsShelf) ShelfTurn(delta); }
             else if (_focus == Focus.Related) RelatedPage(delta);
             else { TurnBy(delta); if (_focus == Focus.Panel) DrawPanel(); }
         }
@@ -523,13 +533,13 @@ namespace YgoCampaign.Game
             if (FindOpen || _tab == Tab.Front || _placing != null || _plateMenu != null || DrawerOpen) return;
             if (_filters != null) { CloseMenus(); BuildToolbar(); return; }
             if (_tab == Tab.Cards) OpenFilters(false, true);
-            else if (_tab == Tab.Sets && _openSet == null) NextShelfSort(1);
+            else if (OnShelf && !_spreadsShelf) NextShelfSort(1);
         }
 
         /// <summary>View: pages or grid.</summary>
         public void ControllerLayout()
         {
-            if (FindOpen || MenuOpen || (_tab == Tab.Sets && _openSet == null) || _tab == Tab.Front || _placing != null || _plateMenu != null) return;
+            if (FindOpen || MenuOpen || OnShelf || _tab == Tab.Front || _placing != null || _plateMenu != null) return;
             ToggleLayout();
         }
 
@@ -554,10 +564,14 @@ namespace YgoCampaign.Game
                     FrontPage.Gus => "Arrows move · Q/E turn · Enter open the set · Tab tabs · Esc back",
                     _ => "Arrows move · Q/E turn · Home/End first/last · Tab tabs · Esc back",
                 };
-            else if (_tab == Tab.Sets && _openSet == null)
-                text = "Arrows move · Q/E turn · Enter open · T sets or themes · S sort · / search · Tab tabs · Esc back";
+            else if (OnShelf && _spreadsShelf)
+                text = "Arrows move · Enter open · T sets, themes or spreads · Tab tabs · Esc back";
+            else if (OnShelf)
+                text = SpreadsOn ? "Arrows move · Q/E turn · Enter open · T sets, themes or spreads · S sort · / search · Tab tabs · Esc back"
+                    : "Arrows move · Q/E turn · Enter open · T sets or themes · S sort · / search · Tab tabs · Esc back";
             else if (_focus == Focus.Related) text = "Arrows move · Q/E page · Enter go to it (owned) or find in packs (missing) · W wishlist · Esc back to the card";
             else if (_focus == Focus.Panel) text = "Up/Down versions and copies · Left/Right previous or next card · P find in packs · W wishlist · L related · A front page · D stand · Esc back to the pages";
+            else if (_tab == Tab.Sets && _openSpread != null) text = "Arrows move · Enter look closer · X missing / owned · G grid · W wishlist · Esc all spreads";
             else if (_tab == Tab.Sets) text = "Arrows move · Q/E turn · Enter look closer · X missing / owned · G grid · W wishlist · Esc all sets";
             else if (_tab == Tab.Appraisal) text = "Arrows move · Q/E turn · Home/End first/last · Enter look closer · G grid · Tab tabs · Esc back";
             else text = "Arrows move · Q/E turn · Home/End first/last · Enter look closer · S sort · R order · F filters · T theme · C every copy · G grid · A front page · D stand · / search · Tab tabs · Esc back";
@@ -574,7 +588,7 @@ namespace YgoCampaign.Game
         /// <summary>The pad legend, built again only when what it depends on (tab, level, focus) changes, not every frame.</summary>
         private string PadLegendCached()
         {
-            int state = (int)_tab * 100 + (_openSet == null ? 0 : 10) + (int)_focus + (_placing != null ? 1000 : 0) + (_plateMenu != null ? 2000 : 0)
+            int state = (int)_tab * 100 + (_openSet == null && _openSpread == null ? 0 : 10) + (_spreadsShelf ? 20 : 0) + (int)_focus + (_placing != null ? 1000 : 0) + (_plateMenu != null ? 2000 : 0)
                         + (DrawerOpen ? 4000 : 0) + (_confirm != null ? 8000 : 0);
             if (state != _legendState || _legend.Length == 0) { _legendState = state; _legend = PadLegend(); }
             return _legend;
@@ -589,7 +603,8 @@ namespace YgoCampaign.Game
             if (_placing != null) return $"D-pad pick a pocket · {L(PadAction.Select)} put it here · {L(PadAction.Back)} cancel";
             if (_tab == Tab.Front && _focus == Focus.Pages)
                 return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Ask)}/{L(PadAction.CheckField)} tab · {L(PadAction.Select)} look closer · {L(PadAction.Back)} back · {L(PadAction.RightClick)} covers";
-            if (_tab == Tab.Sets && _openSet == null) return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Select)} open · {L(PadAction.Back)} back · {L(PadAction.Extra)} sort";
+            if (OnShelf && _spreadsShelf) return $"D-pad move · {L(PadAction.Select)} open · {L(PadAction.RightClick)} sets, themes or spreads · {L(PadAction.Back)} back";
+            if (OnShelf) return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Select)} open · {L(PadAction.Back)} back · {L(PadAction.Extra)} sort";
             if (_focus == Focus.Related) return $"D-pad move · {L(PadAction.PagePrev)}/{L(PadAction.PageNext)} page · {L(PadAction.Select)} go or find · {L(PadAction.RightClick)} wishlist · {L(PadAction.Back)} back to the card";
             if (_focus == Focus.Panel) return $"D-pad versions and cards · {L(PadAction.RightClick)} wishlist · {L(PadAction.Select)} press · {L(PadAction.Back)} back to the pages";
             return $"{L(PadAction.PagePrev)}/{L(PadAction.PageNext)} turn · {L(PadAction.Ask)}/{L(PadAction.CheckField)} tab · {L(PadAction.Select)} look closer · {L(PadAction.Back)} back · "

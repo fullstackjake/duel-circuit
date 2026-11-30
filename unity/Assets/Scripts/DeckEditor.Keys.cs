@@ -9,6 +9,7 @@ namespace YgoCampaign.Game
     /// The editor's shortcuts (docs/dev/EDITOR-QUICK-FIXES-SPEC-2026-11-20.md part D). Ctrl and Cmd both work on both systems.
     /// <list type="table">
     /// <item>Ctrl/Cmd+S: Save, also while a text field has the keyboard. Ctrl/Cmd+Shift+S: Save as…; F2: Rename… (DeckEditor.Names).</item>
+    /// <item>R: the recipe menu, campaign only (DeckEditor.RecipeMenu).</item>
     /// <item>L: the ban list menu (DeckEditor.BanMenu); P: Find in packs, campaign only (DeckEditor.FindPacks); C: the copy picker,
     /// campaign on your own collection (DeckEditor.Copies; in the reading view it switches the tab). Not while typing.</item>
     /// <item>Ctrl/Cmd+Z: Undo; Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z: Redo. Not while typing (the field keeps the key).</item>
@@ -69,6 +70,7 @@ namespace YgoCampaign.Game
             var nav = ReadNav();
             // The menus and the Find in packs panel take every key while open (their own arrows, Enter and Esc).
             if (_banMenu != null) { Take(); BanMenuKeys(nav); return; }
+            if (_recipeMenu != null) { Take(); RecipeMenuKeys(nav); return; }
             if (_nameMenu != null) { Take(); NameMenuKeys(nav); return; }
             if (_findPanel != null) { Take(); FindPanelKeys(FindNav(nav)); return; }
             bool command = CommandHeld();
@@ -85,6 +87,8 @@ namespace YgoCampaign.Game
             if (_renameAsk != null && enter && !grace && Time.frameCount != _savePromptFrame) { RenameAnswer("rename"); Take(); return; }
             // L: the ban list menu; P: Find in packs (campaign; also over the reading view, for its card). Not while typing.
             if (nav.L && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf) { OpenBanMenu(); Take(); return; }
+            // R: the recipe menu (campaign; DeckEditor.RecipeMenu). Not while typing or under an overlay.
+            if (nav.R && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf && OwnedCards != null) { OpenRecipeMenu(); Take(); return; }
             if (nav.P && !command && !grace && FindOffered && _browser == null && _savePrompt == null) { KeyFindPacks(); Take(); return; }
             // The reading view's copy picker (C switches its tab; arrows, Enter, Backspace on Your copies), and C over the editor:
             // the reading view on Your copies for the selected card (DeckEditor.Copies). Campaign, your own collection; not while typing.
@@ -125,6 +129,7 @@ namespace YgoCampaign.Game
             else if (_nameDialog != null) CloseNameDialog();
             else if (_nameMenu != null) CloseNameMenu();
             else if (_banMenu != null) CloseBanMenu();
+            else if (_recipeMenu != null) CloseRecipeMenu();
             else if (_findPanel != null) CloseFindPanel();
             else if (_renameAsk != null) RenameAnswer("cancel");
             else if (_savePrompt != null) CloseSavePrompt();

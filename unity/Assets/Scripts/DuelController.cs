@@ -143,7 +143,7 @@ namespace YgoCampaign.Game
             _view.IsPaused = () => _paused;
             // Screens over the board (a story, the menu, Settings): the board's keys (Space, P, B, E) are theirs then.
             _view.KeysElsewhere = () => _storyScreen.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _editor.IsOpen || _shop.IsOpen
-                                       || (_album != null && _album.IsOpen);
+                                       || (_album != null && _album.IsOpen) || LessonPreparing;
             _view.CanConcede = () => _runner != null && !_runner.IsFinished && _human != null && _watching == null && _lessonJudge == null;
             _view.Concede = ConcedeDuel;
             _view.CanSkipTurn = CanSkipTurn;
@@ -153,6 +153,8 @@ namespace YgoCampaign.Game
             _view.SpeedChanged += delta => { speedIndex = Mathf.Clamp(speedIndex + delta, 0, Speeds.Length - 1); UpdateControls(); };
             _view.RematchClicked += () =>
             {
+                // A replay (a lesson, or one from the Replays browser) has no rematch: it would play the last real duel again.
+                if (_watching != null) return;
                 if (DuelToolRefused("Rematch")) return; // a campaign duel isn't played again from the developer panel
                 // The finished duel's results, still waiting their 2 s, stay away from what comes next (its scenes stay queued).
                 _duelSerial++;
@@ -310,6 +312,7 @@ namespace YgoCampaign.Game
                 else _campaignScreen.Open();
             };
             _recipeBook.WatchLesson += PrepareLesson;
+            _recipeBook.Busy = () => LessonPreparing;
             // The Album (JAK-39): from the campaign header (button or B) and the shop's set detail and row counts; back to where
             // it opened. Its index is built once per open (CampaignState.BuildAlbum, the editor's archetypes and Related search).
             _album = gameObject.AddComponent<AlbumScreen>();
@@ -377,6 +380,9 @@ namespace YgoCampaign.Game
                 : RecipeBook.Unlocked(_campaign.Circuits, _campaign.Profile).Select(r => r.Deck).Distinct().ToList();
             // Your own recipes (imported .ydk files, docs/dev/YDK-IMPORT-2026-11-07.md): the Recipe button's first ones, and
             // the campaign editor's Import .ydk keeps a file as one.
+            // The recipe menu's second column: who plays each unlocked recipe deck.
+            _editor.RecipeSource = deck => _campaign.Profile == null ? ""
+                : string.Join(" / ", RecipeBook.Unlocked(_campaign.Circuits, _campaign.Profile).Where(r => r.Deck == deck).Select(r => r.Owner.Name).Distinct());
             _editor.MyRecipeDecks = () => _campaign.Profile == null ? new List<Deck>() : _campaign.MyRecipes.All();
             _editor.ImportRecipe = path => (_campaign.ImportRecipe(path, out var status), status);
             _scenes = gameObject.AddComponent<CampaignScenes>();
@@ -507,6 +513,7 @@ namespace YgoCampaign.Game
             // Leaving a held alley duel, or an alley bracket duel, for the menu is a loss (DuelController.Alley, .Brackets);
             // any other campaign duel waits behind the menu, which keeps its other doors shut until it's over (.DevMode).
             _view.MenuClicked += OpenMenuFromDuel;
+            _view.EscapeUnused += LessonEscape; // a lesson: Esc cancels its preparing, or leaves it (DuelController.Lessons)
             _menu.MidDuel = () => CampaignDuelLive ? "Your duel is waiting." : null;
             _menu.CanConcede = () => _view.CanConcede?.Invoke() == true;
             _menu.QuitLoses = () => _campaign.Profile?.LiveDuel != null;
@@ -2281,8 +2288,13 @@ namespace YgoCampaign.Game
             _events.Clear();
         }
 
-        /// <summary>Plays a recorded duel, optionally jumping straight to a position (in redraws).</summary>
-        private void WatchReplay(Replay replay, int skipTo)
+        /// <summary>
+        /// Plays a recorded duel, optionally jumping straight to a position (in redraws). <paramref name="jumpToTurn"/> &gt; 0 (a
+        /// lesson): instead, to where that turn begins, a slice a frame behind the overlay (DuelController.Lessons).
+        /// <paramref name="created"/>: the replay's duel, made already on another thread (a lesson's: making one loads every
+        /// card script, a frame's worth of time).
+        /// </summary>
+        private void WatchReplay(Replay replay, int skipTo, int jumpToTurn = 0, Duel? created = null)
         {
             _duelSerial++; // the last duel's results, still waiting their 2 s, aren't this one's (DuelController.Results)
             AbandonAlleyDuel();
@@ -2310,12 +2322,13 @@ namespace YgoCampaign.Game
             _players = Enumerable.Range(0, 2).Select(seat =>
                 _roster.FirstOrDefault(p => p.Id == replay.Characters[seat] && p.Name == replay.Names[seat])
                 ?? new Personality { Id = replay.Characters[seat], Name = replay.Names[seat] }).ToArray();
-            _duel = replay.Recipe(_cardPack!, _scripts).Create();
+            _duel = created ?? replay.Recipe(_cardPack!, _scripts).Create();
             CardFoil.DuelLooks = _duel.Looks;
             _view.ResetPrizes();
             _duel.Log += (text, type) => { if (type == 0) _view.AppendLog($"[script error] {text}"); };
             var teamNames = replay.IsTag ? new[] { $"{replay.Names[0]} & {replay.PartnerNames![0]}", $"{replay.Names[1]} & {replay.PartnerNames[1]}" } : replay.Names;
             _view.SetPlayers(teamNames, replay.DeckNames.Select(DeckTitle).ToArray());
+            _view.SetResultButtons(null); // the last result's buttons (a lesson's Watch again) aren't this replay's
             _view.SetPortrait(0, replay.Characters[0]);
             _view.SetPortrait(1, replay.IsTag ? replay.PartnerCharacters![1] : replay.Characters[1]);
             if (!replay.IsTag && replay.Characters[1] == BackAlley.RegularId && YgoCampaign.Game.Portraits.GruntFor(replay.Names[1]) is string replayGrunt)
@@ -2361,16 +2374,12 @@ namespace YgoCampaign.Game
             _history = replayHistory;
             _view.SetHistory(replayHistory);
             _runner.MessageReceived += replayHistory.Handle;
-            // Its key moments are found on another thread (the duel is played through once more, unseen).
+            // Its key moments are found on another thread (the duel is played through once more, unseen); a lesson's once its
+            // key turn is on screen, so the search never holds the lesson up (DuelController.Lessons).
             if (_momentsFor != replay)
             {
-                _momentsFor = replay;
-                _moments = null;
-                _view.SetMomentsReady(false);
-                var cards = _cardPack!;
-                var scripts = _scripts;
-                System.Threading.Tasks.Task.Run(() => Ygo.Engine.Replays.ReplayMoments.Find(replay, cards, scripts))
-                    .ContinueWith(t => { if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) _pendingMoments = (replay, t.Result); });
+                if (jumpToTurn > 0) { _momentsFor = null; _moments = null; _view.SetMomentsReady(false); }
+                else FindMoments(replay);
             }
             WatchMessages();
 
@@ -2381,8 +2390,38 @@ namespace YgoCampaign.Game
                 _view.AppendLog($"Note: recorded with {replay.CardCount} cards in the database, you have {_cardPack.Count}. If cards changed since, the replay may play out differently.");
 
             _view.Fx.ArmOpeningShuffle(); // from the start: both Decks riffle before the opening hands (a jump clears it below)
+            if (jumpToTurn > 0)
+            {
+                // A lesson: the jump runs a slice a frame (ContinueLessonJump); nothing plays meanwhile.
+                _jumpTurn = jumpToTurn;
+                _jumpTurnsSeen = 0;
+                _paused = true;
+                ShowLessonPrep($"Getting to turn {jumpToTurn}...", 0);
+                UpdateControls();
+                return;
+            }
             // Jump: run the duel to that position without drawing or animating it.
+            var jumpClock = System.Diagnostics.Stopwatch.StartNew();
             while (_ticks < skipTo && !_runner.IsWaiting && Advance()) { }
+            _lastSyncJumpMs = jumpClock.Elapsed.TotalMilliseconds; // (checks: a jump done in one frame)
+            ShowJumped(skipTo);
+        }
+
+        /// <summary>Starts the search for a replay's key moments on another thread (the duel is played through once more, unseen).</summary>
+        private void FindMoments(Replay replay)
+        {
+            _momentsFor = replay;
+            _moments = null;
+            _view.SetMomentsReady(false);
+            var cards = _cardPack!;
+            var scripts = _scripts;
+            System.Threading.Tasks.Task.Run(() => Ygo.Engine.Replays.ReplayMoments.Find(replay, cards, scripts))
+                .ContinueWith(t => { if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) _pendingMoments = (replay, t.Result); });
+        }
+
+        /// <summary>After a jump: the board as it stands, drawn once, paused there (from a position past the start).</summary>
+        private void ShowJumped(int skipTo)
+        {
             _events.Clear();
             _board.Refresh(_duel);
             if (_board.Winner >= 0 && !_announcedResult) AnnounceResult();
@@ -2522,6 +2561,9 @@ namespace YgoCampaign.Game
             TakeLesson();
             WatchChainLesson();
             UpdateMusic();
+            UpdateLessonPrep();
+            if (ScreenOverBoard) _overBoardFrame = Time.frameCount;
+            if (ContinueLessonJump()) return; // a lesson's jump to its key turn: nothing else of the duel moves meanwhile
             if (_runner == null || _duel == null || _runner.IsFinished || _editor.IsOpen || _browser.IsOpen
                 || _campaignScreen.IsOpen || _shop.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _tagSetup.IsOpen || _van.IsOpen || _album.IsOpen
                 || _storyScreen.IsOpen // a story scene holds the duel until it's read
@@ -2543,6 +2585,7 @@ namespace YgoCampaign.Game
                 {
                     _shownReplayEnd = true;
                     _view.AppendLog("-- End of the replay (it was saved before the duel finished) --");
+                    OfferLessonExit(); // a lesson's end: back to the book, or watch it again
                 }
                 return;
             }
@@ -3198,13 +3241,17 @@ namespace YgoCampaign.Game
             // A Replay Lesson: the recipe's owner plays it, and it opens at their key turn.
             _campaignScreen.Close();
             var lessonRecipe = RecipeBook.All(_campaign.Circuits).First(r => r.Deck == bossDeck);
-            PrepareLesson(lessonRecipe);
-            var lessonDeadline = Time.realtimeSinceStartup + 90;
-            while (_lessonReplay == null && Time.realtimeSinceStartup < lessonDeadline) yield return null;
+            // (The first time: the owner plays it through. JAK-49: timed, and the overlay is up from the click.)
+            var firstLesson = new LessonTiming();
+            var firstFile = Path.Combine(LessonFolder, $"{lessonRecipe.Owner.Id}-{lessonRecipe.Deck}.txt");
+            if (File.Exists(firstFile)) File.Delete(firstFile); // the first time really is (whatever the mods folder held)
+            yield return TimeLesson(() => PrepareLesson(lessonRecipe), firstLesson, 120, Shot);
             yield return new WaitForSecondsRealtime(0.8f);
             yield return Shot("recipe-lesson");
             Report($"the lesson for {lessonRecipe.Owner.Name}'s {bossDeck} opens at turn {_board.Turn} ({_lessonSummary})",
                 _lessonReplay != null && _watching == _lessonReplay && (_board.Turn == _lessonTurn - 1 || _board.Turn == _lessonTurn));
+            // JAK-49: the lesson's lag and its ways out (DuelController.Lessons).
+            yield return LessonCheckRows(Report, Shot, lessonRecipe, firstLesson);
             if (_lessonReplay != null) EndLesson();
             _recipeBook.Close();
             _campaignScreen.Close();
@@ -6059,6 +6106,8 @@ namespace YgoCampaign.Game
                 return;
             }
 
+            // A Replay Lesson's end: back to the Recipe Book, or watch it again (DuelController.Lessons).
+            if (LessonShowing) OfferLessonExit();
             // Free and tag duels end with what's next on the banner (the campaign has its own results screen).
             if (_watching == null && _chainLesson == null)
                 _view.SetResultButtons(new List<(string, Action)>
@@ -6200,96 +6249,6 @@ namespace YgoCampaign.Game
             get { lock (_pendingLock) return _pendingMomentsValue; }
             set { lock (_pendingLock) _pendingMomentsValue = value; }
         }
-        private int _lessonTurn;
-        private Replay? _lessonReplay;
-        private string _lessonTitle = "", _lessonSummary = "";
-        private bool _lessonBusy;
-        private (Recipe recipe, ReplayLesson.Result lesson, List<Ygo.Engine.Replays.Moment> moments)? _pendingLessonValue;
-        private string? _lessonError;
-
-        private string LessonFolder => Path.Combine(_replays.SavedFolder, "lessons");
-
-        /// <summary>
-        /// A Replay Lesson for a recipe: loads it (lessons are kept in mods/replays/lessons) or makes one on another
-        /// thread: the recipe's owner plays their deck against another duelist of that circuit, and the duel opens at
-        /// the owner's key turn.
-        /// </summary>
-        private void PrepareLesson(Recipe recipe)
-        {
-            if (_lessonBusy) return;
-            Directory.CreateDirectory(LessonFolder);
-            var file = Path.Combine(LessonFolder, $"{recipe.Owner.Id}-{recipe.Deck}.txt");
-            var cards = _cardPack!;
-            var scripts = _scripts;
-            var circuit = _campaign.Circuits.All[recipe.Circuit];
-            var rivalMatch = circuit.Matches.FirstOrDefault(m => m.Character.Id != recipe.Owner.Id && _library.Contains(m.Deck));
-            var rival = rivalMatch?.Character ?? _roster.First(p => p.Id == "old-gus");
-            var rivalDeckName = rivalMatch?.Deck ?? "zombies";
-            if (!_library.Contains(recipe.Deck)) return;
-            var deck = _library.Load(recipe.Deck);
-            var rivalDeck = _library.Load(rivalDeckName);
-            _lessonBusy = true;
-            _recipeBook.SetStatus(File.Exists(file) ? "Opening the lesson..." : $"Preparing the lesson: {recipe.Owner.Name} is playing it through (about 10 seconds; only the first time).");
-            System.Threading.Tasks.Task.Run(() =>
-            {
-                ReplayLesson.Result lesson;
-                var saved = File.Exists(file) ? File.ReadAllLines(file) : null;
-                if (saved != null && saved.Length >= 3 && int.TryParse(saved[0], out var turn) && Replay.FromCode(saved[2]) is Replay stored)
-                    lesson = new ReplayLesson.Result { Replay = stored, Turn = turn, Summary = saved[1] };
-                else
-                {
-                    lesson = ReplayLesson.Make(recipe.Owner, deck, recipe.Deck, rival, rivalDeck, rivalDeckName, cards, scripts);
-                    File.WriteAllLines(file, new[] { lesson.Turn.ToString(), lesson.Summary, lesson.Replay.ToCode() });
-                }
-                return (lesson, Ygo.Engine.Replays.ReplayMoments.Find(lesson.Replay, cards, scripts));
-            }).ContinueWith(t =>
-            {
-                lock (_pendingLock)
-                {
-                    if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) _pendingLessonValue = (recipe, t.Result.lesson, t.Result.Item2);
-                    else _lessonError = t.Exception?.GetBaseException().Message ?? "it didn't start";
-                }
-            });
-        }
-
-        /// <summary>Starts a prepared lesson (called every frame).</summary>
-        private void TakeLesson()
-        {
-            (Recipe recipe, ReplayLesson.Result lesson, List<Ygo.Engine.Replays.Moment> moments)? ready;
-            string? error;
-            lock (_pendingLock) { ready = _pendingLessonValue; error = _lessonError; _pendingLessonValue = null; _lessonError = null; }
-            if (error != null) { _lessonBusy = false; _recipeBook.SetStatus($"<color=#FF8A8A>Couldn't make the lesson:</color> {error}"); }
-            if (ready is not { } r) return;
-            _lessonBusy = false;
-            // The lesson plays on the duel screen, with nothing over it: the book (and the shop, when the book came from
-            // there) step aside without their Closed. The book comes back when the lesson ends (EndLesson), and closing it
-            // goes back to the shop or the campaign it was opened from.
-            _recipeBook.Hide();
-            _shop.Hide();
-            _campaignScreen.Close();
-            _lessonReplay = r.lesson.Replay;
-            _lessonTurn = r.lesson.Turn;
-            _lessonTitle = $"{r.recipe.Owner.Name}'s {DeckTitle(r.recipe.Deck)}";
-            _lessonSummary = $"Key {r.lesson.Summary}. Opened just before it; press Pause or Step to watch, Moments for the rest.";
-            _momentsFor = r.lesson.Replay;
-            _moments = r.moments;
-            var start = r.moments.FirstOrDefault(m => m.Kind == Ygo.Engine.Replays.MomentKind.Turn && m.Turn == r.lesson.Turn)?.Tick ?? 0;
-            speedIndex = Mathf.Min(speedIndex, 3); // a lesson is for watching: 4 events/s at most
-            WatchReplay(r.lesson.Replay, start);
-            _view.SetMomentsReady(true);
-        }
-
-        /// <summary>Leaves a lesson for the Recipe Book.</summary>
-        private void EndLesson()
-        {
-            _lessonReplay = null;
-            _lessonTurn = 0;
-            _view.SetLesson(null, null, null);
-            _paused = true;
-            UpdateControls();
-            _recipeBook.Open();
-        }
-
         /// <summary>Picks up moments found on the other thread (called every frame).</summary>
         private void TakeMoments()
         {
@@ -6318,6 +6277,7 @@ namespace YgoCampaign.Game
             else if (_bracketScreen.IsOpen || _bracketScreen.EntryOpen) _bracketScreen.ControllerBack();
             else if (_view.ReaderOpen) _view.CloseReader();
             else if (_view.ActionMenuOpen) _view.CloseActionMenu(returnFocus: true);
+            else if (LessonPreparing || LessonShowing) LessonEscape(); // a lesson: cancel its preparing, close what's open, or leave
             else _view.Prompt.Back();
         }
 

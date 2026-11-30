@@ -73,7 +73,7 @@ namespace YgoCampaign.Game
             hit.raycastTarget = true;
             _pips.gameObject.AddComponent<HoverTip>().Tip = () =>
             {
-                int k = _state.Profile == null ? 0 : Profile.Stamps.Values.Count(s => s.Landed);
+                int k = _state.Profile == null ? 0 : Profile.Stamps.Values.Count(s => s.Landed && AlbumStamps.Get(s.Id) != null);
                 return ("Album stamps", k == 1 ? "1 stamp" : $"{k} stamps");
             };
         }
@@ -247,11 +247,17 @@ namespace YgoCampaign.Game
         {
             if (Profile.Stamps.TryGetValue(def.Id, out var rec)) return def.Done.Replace("{date}", LongDate(rec.Date));
             if (def.Id == AlbumStamps.GusLastPage) return "Turn to Gus's page.";
-            var (have, _) = AlbumStamps.Progress(Profile, _index, Catalog!, def.Id);
+            var (have, _) = StampProgress(def);
             return AlbumStamps.RequirementText(def, have);
         }
 
         private PackCatalog? Catalog => _state.Shop;
+
+        /// <summary>A stamp's (have, step): the engine's, but the spread stamps count finished spreads (the catalog is the Album's).</summary>
+        private (int have, int step) StampProgress(StampDef def)
+        {
+            return AlbumStamps.Progress(Profile, _index, Catalog!, def.Id, SpreadCat);
+        }
 
         private static string LongDate(string date) =>
             DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToString("d MMMM yyyy", CultureInfo.InvariantCulture) : date;
@@ -298,7 +304,7 @@ namespace YgoCampaign.Game
                     if (gus || def.Step <= 1) cell.Caption.text = "";
                     else
                     {
-                        var (have, step) = AlbumStamps.Progress(Profile, _index, Catalog!, def.Id);
+                        var (have, step) = StampProgress(def);
                         cell.Caption.text = step < 1000 ? $"{have}/{step}" : have.ToString("N0", CultureInfo.InvariantCulture);
                     }
                 }
@@ -462,7 +468,7 @@ namespace YgoCampaign.Game
 
         /// <summary>The Album is closing: a moment it finishes starts nothing after it.</summary>
         private bool _closing;
-        private bool MomentRunning => _closed != null || _landing.Count > 0 || _revealAt >= 0;
+        private bool MomentRunning => _closed != null || _landing.Count > 0 || _revealAt >= 0 || _spLandFor != null;
         /// <summary>The frame a moment started (the key or click that opened the Album doesn't finish it).</summary>
         private int _closedFrame = -10, _landingFrame = -10, _revealFrame = -10;
         /// <summary>The frame an input last finished a moment: that input then acts, but never clears the line the moment set.</summary>
@@ -480,6 +486,7 @@ namespace YgoCampaign.Game
             if (_closed != null && _closedFrame < f) { EndClosed(finished: true); any = true; }
             if (_landing.Count > 0 && _landingFrame < f) { FinishLandings(); any = true; }
             if (_revealAt >= 0 && _revealFrame < f) { FinishReveal(); any = true; }
+            if (_spLandFor != null && _spLandFrame < f) { FinishSpreadLanding(byInput: true); any = true; }
             if (any) { _finishedFrame = f; DebugMomentsFinished++; }
             return any;
         }
@@ -493,6 +500,7 @@ namespace YgoCampaign.Game
             _closing = true;
             if (_closed != null) EndClosed(finished: true);
             if (_landing.Count > 0) FinishLandings();
+            CloseSpreadLanding();
             if (_revealAt >= 0)
             {
                 if (_revealT0 < 0) { _revealAt = -1; _revealPart = null; }
@@ -512,6 +520,7 @@ namespace YgoCampaign.Game
             if (_closed != null) AnimateClosed();
             if (_landing.Count > 0) AnimateLandings();
             if (_revealAt >= 0) AnimateReveal();
+            if (_spLandFor != null) AnimateSpreadLanding();
         }
 
         private static bool AnyInputThisFrame()
@@ -827,7 +836,8 @@ namespace YgoCampaign.Game
             CoverView.Build(book, LookOf(c), silhouette ? CoverFace.Silhouette : CoverFace.Thumb);
             Line(_panel, 462, 20, 298, 20, c.Tier == CoverTier.Default ? "ALWAYS YOURS" : c.Tier == CoverTier.Premium ? "GUS'S STOCK" : "EARNED", TextRole.Caption, T.Caption);
             Lines(_panel, 462, 44, 298, 64, c.Name, TextRole.Heading, T.Text);
-            Lines(_panel, 462, 112, 298, 72, c.Drawer, TextRole.Small, T.TextSoft);
+            // A cover a sealed spread pays: its drawer line names the spread, so it waits until the spread opens.
+            if (!SealedSpreadCover(c)) Lines(_panel, 462, 112, 298, 72, c.Drawer, TextRole.Small, T.TextSoft);
             string status = "";
             if (!owned && c.Tier == CoverTier.Earned) status = EarnedAt(c);
             Lines(_panel, 462, 188, 298, 48, status, TextRole.Small, T.TextMuted);
@@ -857,13 +867,26 @@ namespace YgoCampaign.Game
             }
         }
 
+        /// <summary>Whether a cover is paid by a spread that isn't open yet (named nowhere until it opens).</summary>
+        private bool SealedSpreadCover(Cover c) => c.Unlock.StartsWith(AlbumSpreads.StampPrefix) && !Profile.Stamps.ContainsKey(c.Unlock)
+            && PageOfSpread(SpreadCat.Get(c.Unlock.Substring(AlbumSpreads.StampPrefix.Length))) == null;
+
         /// <summary>An earned cover's way to it: "Earned at 500 cards · 431 of 500" (its stamp's outline line), or Hollis's lecture.</summary>
         private string EarnedAt(Cover c)
         {
-            if (c.Unlock.StartsWith("spread:")) return "Earned by finishing Hollis's Lecture · 0 of 8";
+            if (c.Unlock.StartsWith(AlbumSpreads.StampPrefix))
+            {
+                // A spread's cover (Library Buckram: Hollis's Lecture): its pockets now, or done.
+                var sp = SpreadCat.Get(c.Unlock.Substring(AlbumSpreads.StampPrefix.Length));
+                var page = PageOfSpread(sp);
+                // A spread not open yet is named nowhere (the sealed spine's rule): no title, no count.
+                if (SealedSpreadCover(c)) return "Earned by finishing a spread for later";
+                int of = sp?.Slots.Count ?? 8, got = Profile.Stamps.ContainsKey(c.Unlock) ? of : page?.Filled ?? 0;
+                return $"Earned by finishing {sp?.Title ?? "Hollis's Lecture"} · {got} of {of}";
+            }
             var def = AlbumStamps.Get(c.Unlock);
             if (def == null) return "";
-            var (have, step) = AlbumStamps.Progress(Profile, _index, Catalog!, def.Id);
+            var (have, step) = StampProgress(def);
             string N(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
             return def.Measure switch
             {

@@ -1,0 +1,157 @@
+# Duel Circuit: the Album's themed spreads (JAK-44; docs/dev/ALBUM-NEXT-SPEC-2026-11-29.md "JAK-44 build interfaces",
+# ALBUM-NEXT-DESIGN 2.4-2.5, notes and done lines ALBUM-NEXT-LINES 4.2). Each spread fills by itself from your collection:
+# every slot needs a different card, and a copy can count in several spreads. Finishing one pays its stamp (and pays:
+# below), never DP, tokens or cards. A finished spread stays finished. The code is src/Ygo.Engine/Campaign/Spreads.cs.
+#   spread: <id> | <title> | <curator: a character id>
+#   opens: <condition>        any number, all must hold (none: always): always | level:<n> | era:<yyyy> (the shop's year)
+#                             | after:<scene id> (campaign/story.txt) | library (post-game) | road (the Borrowed Road has opened)
+#                             Once open, a spread stays open (seen album-spread:<id>), New Game+ included.
+#   note: <text>              the curator's line on the page (about 100 characters at most)
+#   done: <text>              the curator's line when it's finished
+#   pays: cover:<id>          optional; nothing else is allowed (an earned cover in covers.txt unlocked by spread:<id>)
+#   count: no                 optional: not counted for the spread-1 and spreads-6 stamps (First Pages, the Road)
+#   slot: <rule> [<rule>...]  8 to 12, in page order; rules on one line must all hold:
+#       card:<code>[,<code>]  that card (any listed code; any copy). Sealed, nameless, until it's on sale or owned
+#       sig:<character>       that rival's signature card ("A rival you haven't met" until you meet them)
+#       set:<prefix>          printed in that set (the copy's own printing, or any printing of the card); sealed until on sale.
+#                             With rarity: on the line, one printing must meet both: the copy's own (that set, that rarity),
+#                             or, for a copy with no recorded printing, the card's printing in that set at the copy's rarity
+#       rarity:<word>[+]      a rarity by name, "-" for a space, "," for any of several: "rare" is Rare, "ultra" Ultra
+#                             Rare, "secret" Secret Rare; a word that is no rarity's name matches every rarity with it
+#                             ("parallel"); "+": that rarity's price rank or rarer ("ultra+")
+#       slab:<grade>[+]       a slab at that grade ("+": or better); 10 is Gem Mint
+#       printed:<yyyy>-<yyyy> the card's first printing falls in those years; sealed until the shop reaches the first year
+#       race:<word> type:<word> attr:<word>   a monster's race ("dragon", "winged-beast"), a card type (monster normal
+#                             effect ritual extra fusion synchro xyz link pendulum tuner spell trap), an attribute ("dark")
+#       starter               a card in your starter deck
+#       road:<rank>           the card the Borrowed Road paid for that rank's first clear (JAK-45; no spread uses it yet)
+# `--album-test` fails on any problem, an unknown curator or cover, a slot with no way to get it by the time its spread opens
+# (a pack on sale then, a gift still to earn, or the Card Trader), a slot whose only pack is rarer than 1 in 100, or a card:
+# slot in a spread that opens before that card is in the shop.
+
+spread: first-pages | First Pages | old-gus
+opens: always
+count: no
+note: Eight cards from the deck you walked in with. Every collection starts somewhere.
+done: First page, full. That's the whole trick: you bring the cards, the page does the rest.
+slot: starter
+slot: starter
+slot: starter
+slot: starter
+slot: starter
+slot: starter
+slot: starter
+slot: starter
+
+# The shop's first twelve booster sets, by release date: LOB to AST (all on sale from the first night).
+spread: ryos-notebook | Ryo's Notebook | rookie-ryo
+opens: always
+note: One Common from each of the first twelve sets! I wrote them all down. Commons count!
+done: All twelve! A whole notebook page! I'm doing Rares next. ...Someday.
+slot: set:LOB rarity:common
+slot: set:MRD rarity:common
+slot: set:MRL rarity:common
+slot: set:SRL rarity:common
+slot: set:PSV rarity:common
+slot: set:LON rarity:common
+slot: set:LOD rarity:common
+slot: set:PGD rarity:common
+slot: set:MFC rarity:common
+slot: set:DCR rarity:common
+slot: set:IOC rarity:common
+slot: set:AST rarity:common
+
+# Legend of Blue Eyes White Dragon: Dark Magician, Red-Eyes Black Dragon, Curse of Dragon, Celtic Guardian, Mystical Elf,
+# Trap Hole, Giant Soldier of Stone, Silver Fang, Polymerization. Not Gus's keepsake (Gaia), not his signature, and no
+# card any ban list ever limited.
+spread: first-box | Gus's First Box | old-gus
+opens: always
+note: Nine cards out of the first box I ever opened. Two bucks a pack. Find your own copies.
+done: That's my first box, near enough. Smelled like cardboard and cheap ink. Still does, in my head.
+slot: card:46986414
+slot: card:74677422
+slot: card:28279543
+slot: card:91152256
+slot: card:15025844
+slot: card:4206964
+slot: card:13039848
+slot: card:90357090
+slot: card:24094653
+
+# The Beginner and Novice bands' rivals with a signature card, in the order you meet them: nine (the design's "10" was a
+# count before the roster; the other Novice duelists have no signature line).
+spread: rivals | First Rivals | vera
+opens: always
+note: The card each of your first rivals swears by. Mine's on here. Obviously.
+done: Nine rivals, nine signatures. Mine's still the best-looking one on the page.
+slot: sig:rookie-ryo
+slot: sig:brask
+slot: sig:old-gus
+slot: sig:tink
+slot: sig:vera
+slot: sig:hollis
+slot: sig:frog-ftk
+slot: sig:six-samurai
+slot: sig:geargia
+
+# Opens with the Novice band (scene novice: the Regional Qualifier cleared, where Hollis first speaks); later spans stay
+# sealed until the shop reaches them.
+spread: lecture | Hollis's Lecture | hollis
+opens: after:novice
+pays: cover:library-buckram
+note: One card first printed in each span of years. A survey course, in eight pockets.
+done: Eight spans, eight dates, all correct. Class dismissed, with honors.
+slot: printed:2002-2004
+slot: printed:2005-2007
+slot: printed:2008-2010
+slot: printed:2011-2013
+slot: printed:2014-2016
+slot: printed:2017-2019
+slot: printed:2020-2022
+slot: printed:2023-2026
+
+# One of every finish the shop has by 2012 (the Novice band's later sets): no Parallel Rare is in a booster before 2022,
+# so the design's Parallel pocket is a Ghost/Gold Rare instead.
+spread: foil-case | The Foil Case | odile
+opens: era:2012
+note: One of every finish. Not the dearest. The ones that take the light differently.
+done: Every finish accounted for. That's a proper case.
+slot: rarity:rare
+slot: rarity:super
+slot: rarity:ultra
+slot: rarity:secret
+slot: rarity:ultimate
+slot: rarity:ghost
+slot: rarity:gold
+slot: rarity:ghost/gold
+slot: rarity:starfoil,mosaic,shatterfoil
+
+# Opens with the Intermediate band (scene intermediate: the Small Engines Invitational cleared).
+spread: dragon-shelf | A Shelf of Dragons | kit
+opens: after:intermediate
+note: Ten dragons, Ultra or shinier. Synchron players end up with a dragon habit. Ask me how I know.
+done: Ten dragons on one shelf! That one goes on the corkboard, partner.
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+slot: race:dragon rarity:ultra+
+
+spread: gem-row | Gem Mint Row | odile
+opens: library
+note: Nine different cards, every one a ten. I don't give tens. The cards earn them.
+done: Nine tens in a row. I'd have bet against it, quietly. I'm glad I didn't.
+slot: slab:10
+slot: slab:10
+slot: slab:10
+slot: slab:10
+slot: slab:10
+slot: slab:10
+slot: slab:10
+slot: slab:10
+slot: slab:10

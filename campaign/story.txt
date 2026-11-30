@@ -15,7 +15,9 @@
 #                        | albumcover:<cover id> (an Album open after the stamp paying that earned cover, covers.txt, is recorded:
 #                        at most 2 an open, the rest on later opens) | albumcovers (the first Album open after the Library opens)
 #                        | albumstamp:<stamp id> (an Album open after that stamp is recorded; gus-last-page waits for Gus's card).
-#                        All three fire only on an open where album-gift was seen or plays first: never gate them after: album-gift
+#                        | firstspread:<spread id> (an Album open after the first counted themed spread is finished,
+#                        campaign/spreads.txt; once per save, so only one of those scenes ever plays)
+#                        All four fire only on an open where album-gift was seen or plays first: never gate them after: album-gift
 #                        | the Back Alley's (docs/dev/ALLEY-SPEC-2026-11-01.md section 12): alley | alleyvisit | open:<table> | alleyclear:<table>
 #                        | headliner:<id> | headlinerbeat:<id> | combobreaker:<id> | encore | fence | antewin | antelose | rail
 #                        | buyback | railgone | turncap | firstturn | unlisted | brawl | midnight | bracketwin:Alley Brawl
@@ -357,6 +359,44 @@ old-gus: When I gave you that album, I took one card out of the back pocket firs
 -: The label's worn smooth where a thumb sat for twenty years.
 old-gus: Odile gave it a nine. Says the tenth point's my thumbprint. I'm keeping the thumbprint.
 old-gus: Back pocket's yours now. Albums are for keeping, kid. I did tell you that.
+
+# The first spread finished (ALBUM-NEXT-DESIGN 2.4): firstspread:<spread id> fires once per save, on the next Album open
+# after the first counted spread finishes (not First Pages, not the Road). One scene per spread; only one ever plays.
+
+scene: first-spread-ryos-notebook
+when: firstspread:ryos-notebook
+rookie-ryo: You finished my notebook page! Every Common! I knew Commons counted!
+old-gus: That's one spread, kid. There's a shelf of them, and they all fill the same way.
+
+scene: first-spread-first-box
+when: firstspread:first-box
+old-gus: My first box, filled from yours. Didn't think I'd see that page again.
+old-gus: There's a whole shelf of these. Somebody in this shop always has a page in mind.
+
+scene: first-spread-rivals
+when: firstspread:rivals
+vera: Every signature on one page. You know that's a page of people you beat, right?
+old-gus: That's the idea, kid. More spines on that shelf, and they all fill themselves.
+
+scene: first-spread-lecture
+when: firstspread:lecture
+hollis: The survey, complete. I may have to assign you something harder.
+old-gus: He means there are more spreads. He just likes saying it the long way.
+
+scene: first-spread-foil-case
+when: firstspread:foil-case
+odile: Every finish, on one spread. The light does something different in each pocket.
+old-gus: Told you Odile'd find something to like. There's a shelf of those, kid.
+
+scene: first-spread-dragon-shelf
+when: firstspread:dragon-shelf
+kit: A whole shelf of dragons! First spread, and you went straight for the loud one.
+old-gus: There's more where that came from. Every spine on that shelf fills the same way.
+
+scene: first-spread-gem-row
+when: firstspread:gem-row
+odile: Nine tens, as a first spread. That's not starting small. That's starting at the end.
+old-gus: The other spines on that shelf are a lot friendlier, kid. Have a look.
 
 scene: beginner-clear
 when: clear:Beginner Circuit

@@ -242,6 +242,7 @@ namespace YgoCampaign.Game
             UpdateToast();
             UpdateCallouts();
             UpdateHistoryStrip();
+            LessonMenuKeys();
             if (!_playLayout) return;
             float now = Time.unscaledTime;
             if (CardView.PointerCard != null && !DebugIgnorePointer) _pointerSeenAt = now;
@@ -320,6 +321,129 @@ namespace YgoCampaign.Game
             if (!_gearMenu.gameObject.activeSelf) return list;
             for (int i = 0; i < _gearMenu.childCount; i++) if (_gearMenu.GetChild(i).name != "Bg") list.Add(_gearMenu.GetChild(i).name);
             return list;
+        }
+
+        // ---- The lesson's menu (the ☰ button during a Replay Lesson, JAK-49) --------------------------------------
+
+        private RectTransform? _lessonMenu;
+        private readonly List<(Button button, Action click)> _lessonMenuRows = new List<(Button, Action)>();
+        private int _lessonMenuCursor;
+        private RectTransform? _lessonMenuMark;
+
+        /// <summary>
+        /// The ☰ button's menu during a lesson: its rows (Back to the Recipe Book first) under the button, top left. A click
+        /// outside or Esc closes it; Up / Down and Enter pick.
+        /// </summary>
+        public void ShowLessonMenu(IReadOnlyList<(string label, Action click)> rows)
+        {
+            CloseLessonMenu();
+            if (_gearMenu.gameObject.activeSelf) _gearMenu.gameObject.SetActive(false);
+            if (_historyOpen) ToggleHistory();
+            var root = Ui.Stretched("LessonMenu", _canvas, Vector2.zero, Vector2.one);
+            _lessonMenu = root;
+            Ui.Clickable((RectTransform)Ui.Image(root, new Color(0, 0, 0, 0.001f)).transform, CloseLessonMenu);
+            const float rowH = 50, width = 330;
+            var panel = Ui.Rect("Panel", root);
+            panel.anchorMin = panel.anchorMax = new Vector2(0, 1);
+            panel.pivot = new Vector2(0, 1);
+            panel.anchoredPosition = new Vector2(12, -54);
+            panel.sizeDelta = new Vector2(width, rows.Count * rowH + 16);
+            var bg = Ui.Image(panel, new Color(0.06f, 0.08f, 0.13f, 0.97f));
+            bg.gameObject.AddComponent<Outline>().effectColor = new Color(1, 1, 1, 0.15f);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var (label, click) = rows[i];
+                var b = Ui.Button(panel, label, new Vector2(0, panel.sizeDelta.y / 2 - 8 - rowH / 2 - i * rowH), new Vector2(width - 24, rowH - 8), () => { CloseLessonMenu(); DebugLessonMenuPicks++; click(); });
+                b.name = label;
+                _lessonMenuRows.Add((b, click));
+            }
+            _lessonMenuCursor = 0;
+            MarkLessonMenu();
+            root.SetAsLastSibling();
+            DropUiSelection(); // the clicked Menu button mustn't keep the selection: Enter would submit it again
+        }
+
+        public void CloseLessonMenu()
+        {
+            if (_lessonMenu != null) Destroy(_lessonMenu.gameObject);
+            _lessonMenu = null;
+            _lessonMenuMark = null;
+            _lessonMenuRows.Clear();
+        }
+
+        private void MarkLessonMenu()
+        {
+            if (_lessonMenu == null || _lessonMenuRows.Count == 0) return;
+            var target = (RectTransform)_lessonMenuRows[_lessonMenuCursor].button.transform;
+            ArrowNav.Mark(ref _lessonMenuMark, (RectTransform)target.parent, target, 3);
+        }
+
+        /// <summary>The lesson menu's keys (Up / Down, Enter), each frame while it's open; Esc is the controller's (DuelController.Lessons).</summary>
+        private void LessonMenuKeys()
+        {
+            if (_lessonMenu == null || _lessonMenuRows.Count == 0) return;
+            DropUiSelection(); // its keys are these alone: the EventSystem's arrows and Submit stay off while it's open
+#if ENABLE_INPUT_SYSTEM
+            var k = UnityEngine.InputSystem.Keyboard.current;
+            if (k == null) return;
+            int move = (k.downArrowKey.wasPressedThisFrame ? 1 : 0) - (k.upArrowKey.wasPressedThisFrame ? 1 : 0);
+            bool enter = k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame;
+#else
+            int move = (Input.GetKeyDown(KeyCode.DownArrow) ? 1 : 0) - (Input.GetKeyDown(KeyCode.UpArrow) ? 1 : 0);
+            bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+#endif
+            if (move != 0)
+            {
+                _lessonMenuCursor = Mathf.Clamp(_lessonMenuCursor + move, 0, _lessonMenuRows.Count - 1);
+                MarkLessonMenu();
+            }
+            else if (enter)
+            {
+                var click = _lessonMenuRows[_lessonMenuCursor].click;
+                CloseLessonMenu();
+                DebugLessonMenuPicks++;
+                click();
+            }
+        }
+
+        public bool LessonMenuOpen => _lessonMenu != null;
+
+        /// <summary>For checks: lesson menu rows picked so far (by click, Enter or a check).</summary>
+        public int DebugLessonMenuPicks { get; private set; }
+
+        /// <summary>No UI selection (arrows would move it, Enter would submit it) while the lesson menu has the keys.</summary>
+        private static void DropUiSelection()
+        {
+            var events = UnityEngine.EventSystems.EventSystem.current;
+            if (events != null && events.currentSelectedGameObject != null) events.SetSelectedGameObject(null);
+        }
+
+        /// <summary>For checks: the lesson menu's rows, top to bottom (empty when shut).</summary>
+        public List<string> DebugLessonMenuRows => _lessonMenuRows.Select(r => r.button.name).ToList();
+
+        /// <summary>For checks: picks a lesson menu row as a click would (false when it isn't there).</summary>
+        public bool DebugPickLessonMenu(string label)
+        {
+            var row = _lessonMenuRows.FirstOrDefault(r => r.button.name == label);
+            if (row.button == null) return false;
+            CloseLessonMenu();
+            DebugLessonMenuPicks++;
+            row.click();
+            return true;
+        }
+
+        /// <summary>
+        /// During a lesson, Esc closes what's open over the board before it leaves: the lesson menu, the Moments list, the gear,
+        /// the History drawer. True when something closed.
+        /// </summary>
+        public bool CloseLessonOverlays()
+        {
+            bool any = _lessonMenu != null || MomentsOpen || _gearMenu.gameObject.activeSelf || _historyOpen;
+            CloseLessonMenu();
+            CloseMoments();
+            if (_gearMenu.gameObject.activeSelf) _gearMenu.gameObject.SetActive(false);
+            if (_historyOpen) ToggleHistory();
+            return any;
         }
 
         // ---- History: the recent-actions strip and the drawer --------------------------------------------------
@@ -595,6 +719,15 @@ namespace YgoCampaign.Game
                 Ui.Button(row, label, new Vector2((i - (buttons.Count - 1) / 2f) * 230, 0), new Vector2(210, 50), click);
             }
             _resultButtons = row;
+        }
+
+        /// <summary>For checks: a result banner button pressed by its label (false when it isn't there).</summary>
+        public bool DebugClickResult(string label)
+        {
+            var b = _resultButtons == null ? null : _resultButtons.GetComponentsInChildren<Button>().FirstOrDefault(x => x.GetComponentInChildren<Text>()?.text == label);
+            if (b == null) return false;
+            b.onClick.Invoke();
+            return true;
         }
 
         /// <summary>For checks: the result banner's button labels.</summary>

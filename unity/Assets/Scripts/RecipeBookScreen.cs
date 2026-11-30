@@ -112,6 +112,31 @@ namespace YgoCampaign.Game
         /// <summary>Steps aside without <see cref="Closed"/> (a lesson plays; <see cref="Open"/> brings it back).</summary>
         public void Hide() => _root.gameObject.SetActive(false);
 
+        /// <summary>Opens on a recipe (by <see cref="Recipe.Key"/>): back from its lesson, the same page (else as <see cref="Open"/>).</summary>
+        public void Reopen(string key)
+        {
+            Open();
+            int at = _recipes.FindIndex(r => r.Key == key);
+            if (at < 0) return;
+            _selected = at;
+            _scrollToSelected = true;
+            Refresh();
+        }
+
+        /// <summary>A lesson is being prepared over the book: its keys wait (Esc is the lesson's cancel).</summary>
+        public Func<bool>? Busy;
+
+        /// <summary>For checks: the recipe selected (its key; "" when none).</summary>
+        public string DebugSelectedKey => _recipes.Count == 0 ? "" : _recipes[Mathf.Clamp(_selected, 0, _recipes.Count - 1)].Key;
+
+        /// <summary>For checks: Watch on a recipe (by deck), as its button does (false when it isn't unlocked).</summary>
+        public bool DebugWatch(string deck)
+        {
+            if (!DebugSelect(deck)) return false;
+            WatchLesson?.Invoke(_recipes[_selected]);
+            return true;
+        }
+
         private bool Unlocked(Recipe r) => RecipeBook.IsUnlocked(r, Circuits, Profile);
 
         private Deck? Load(Recipe r)
@@ -245,6 +270,7 @@ namespace YgoCampaign.Game
         private void Update()
         {
             if (!IsOpen) { _confirm.Close(); return; }
+            if (Busy?.Invoke() == true) return;
             ArrowNav.DropButtonFocus(_root); // a clicked Build or pack button mustn't take Enter
             if (_confirm.Update()) return;
             var k = _keys.Read(_root, _detail);

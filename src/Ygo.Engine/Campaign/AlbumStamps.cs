@@ -36,7 +36,8 @@ namespace Ygo.Engine.Campaign
     /// met and never tested again (selling below a step changes nothing; an old save's met stamps are recorded, and dated,
     /// on its first check), then landed on the bookplate on the next Album open (<see cref="Waiting"/>, <see cref="Land"/>).
     /// Nothing here moves DP or writes a ledger line. Saved as optional "albumstamp &lt;id&gt; &lt;yyyy-mm-dd&gt; &lt;0|1 landed&gt;"
-    /// lines; New Game+ keeps them. <c>spread-1</c> and <c>spreads-6</c> can't be earned until JAK-44 ships spreads.
+    /// lines; New Game+ keeps them. <c>spread-1</c> and <c>spreads-6</c> count the finished themed spreads (JAK-44,
+    /// <see cref="AlbumSpreads.FinishedCount"/>) when a check is given the spreads catalog.
     /// The stamp <c>gus-last-page</c> is met when <see cref="Keepsakes.GusTen"/> is all complete; its keepsake is paid by
     /// <see cref="CardUnlocks.GiveGusKeepsake"/> (from <see cref="CardUnlocks.CheckSets"/>, and from <see cref="Check(Profile, AlbumIndex?,
     /// PackCatalog, DateTime, CardUnlocks?)"/> when it's given the unlocks). Slabs and Gem Mint slabs count no keepsake.
@@ -97,7 +98,7 @@ namespace Ygo.Engine.Campaign
         /// Records every stamp whose measure now meets its step (once: a recorded stamp is never tested again), dated
         /// <paramref name="today"/>, not landed. <paramref name="index"/> null: the cheap measures only (cards, sets, slabs, Gem
         /// Mint slabs, Gus's ten), as the shop, the trader, the van, the desk and the duel results check them; with the Album's
-        /// index also master sets (and spreads, JAK-44). Returns the ids recorded by this call, in bookplate order. Writes no
+        /// index also master sets (spreads: the overload with the spreads catalog). Returns the ids recorded by this call, in bookplate order. Writes no
         /// ledger line and moves no DP.
         /// </summary>
         public static IReadOnlyList<string> Check(Profile p, AlbumIndex? index, PackCatalog catalog, DateTime today) => Check(p, index, catalog, today, null);
@@ -108,14 +109,42 @@ namespace Ygo.Engine.Campaign
         /// keepsake isn't given yet: an old save whose ten were complete before JAK-42 gets the stamp and the card together on its
         /// first Album open, so the scene never waits for a later shop or duel. Once per save, like every keepsake.
         /// </summary>
-        public static IReadOnlyList<string> Check(Profile p, AlbumIndex? index, PackCatalog catalog, DateTime today, CardUnlocks? unlocks)
+        public static IReadOnlyList<string> Check(Profile p, AlbumIndex? index, PackCatalog catalog, DateTime today, CardUnlocks? unlocks) =>
+            Check(p, index, catalog, today, unlocks, null, null);
+
+        /// <summary>
+        /// <see cref="Check(Profile, AlbumIndex?, PackCatalog, DateTime, CardUnlocks?)"/> with the themed spreads (JAK-44): with
+        /// <paramref name="spreads"/>, <paramref name="ctx"/> and <paramref name="index"/> all given, <see cref="AlbumSpreads.Check"/>
+        /// runs first (spreads open, finished spreads record their "spread:&lt;id&gt;" stamps); then, with <paramref name="spreads"/>,
+        /// the Spreads measure (<c>spread-1</c>, <c>spreads-6</c>) counts <see cref="AlbumSpreads.FinishedCount"/>. With spreads and
+        /// ctx but no index (the cheap path: shop, trader, van, desk, duel results) spreads whose opens: now hold are only marked
+        /// open (<see cref="AlbumSpreads.MarkOpen"/>), so they stay open through New Game+. Returns the bookplate stamps
+        /// (<see cref="All"/>) recorded by this call only; the spreads' own stamps are <see cref="AlbumSpreads.Waiting"/>, and the
+        /// spreads finished by this call come from the overload with <c>out finishedSpreads</c>.
+        /// </summary>
+        public static IReadOnlyList<string> Check(Profile p, AlbumIndex? index, PackCatalog catalog, DateTime today, CardUnlocks? unlocks,
+                                                  SpreadCatalog? spreads, SpreadContext? ctx) =>
+            Check(p, index, catalog, today, unlocks, spreads, ctx, out _);
+
+        /// <summary>
+        /// <see cref="Check(Profile, AlbumIndex?, PackCatalog, DateTime, CardUnlocks?, SpreadCatalog?, SpreadContext?)"/>, also giving the
+        /// spread ids it finished (<see cref="AlbumSpreads.Check"/>'s list, file order; empty without an index), for a "spread finished" line.
+        /// </summary>
+        public static IReadOnlyList<string> Check(Profile p, AlbumIndex? index, PackCatalog catalog, DateTime today, CardUnlocks? unlocks,
+                                                  SpreadCatalog? spreads, SpreadContext? ctx, out IReadOnlyList<string> finishedSpreads)
         {
-            var recorded = Record(p, index, catalog, today);
+            finishedSpreads = Array.Empty<string>();
+            if (spreads != null && ctx != null)
+            {
+                if (index != null) finishedSpreads = AlbumSpreads.Check(p, spreads, index, ctx, today);
+                else AlbumSpreads.MarkOpen(p, spreads, ctx);
+            }
+            var recorded = Record(p, index, catalog, today, spreads);
             if (unlocks != null && p.Stamps.ContainsKey(GusLastPage) && !Keepsakes.Given(p, Keepsakes.GusAlbum)) unlocks.GiveGusKeepsake(p);
             return recorded;
         }
 
-        private static IReadOnlyList<string> Record(Profile p, AlbumIndex? index, PackCatalog catalog, DateTime today)
+        private static IReadOnlyList<string> Record(Profile p, AlbumIndex? index, PackCatalog catalog, DateTime today, SpreadCatalog? spreads)
         {
             var recorded = new List<string>();
             string date = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -123,7 +152,7 @@ namespace Ygo.Engine.Campaign
             foreach (var def in _all)
             {
                 if (p.Stamps.ContainsKey(def.Id)) continue;
-                int? have = Measure(p, index, catalog, def, ref ten);
+                int? have = Measure(p, index, catalog, def, ref ten, spreads);
                 if (have == null || have.Value < def.Step) continue;
                 p.Stamps[def.Id] = new StampRecord { Id = def.Id, Date = date };
                 recorded.Add(def.Id);
@@ -131,8 +160,8 @@ namespace Ygo.Engine.Campaign
             return recorded;
         }
 
-        /// <summary>A measure now, or null when it can't be measured here (master sets without an index; spreads before JAK-44).</summary>
-        private static int? Measure(Profile p, AlbumIndex? index, PackCatalog catalog, StampDef def, ref IReadOnlyList<PackSet>? ten)
+        /// <summary>A measure now, or null when it can't be measured here (master sets without an index; spreads without the spreads catalog).</summary>
+        private static int? Measure(Profile p, AlbumIndex? index, PackCatalog catalog, StampDef def, ref IReadOnlyList<PackSet>? ten, SpreadCatalog? spreads)
         {
             switch (def.Measure)
             {
@@ -147,7 +176,10 @@ namespace Ygo.Engine.Campaign
                     ten ??= Keepsakes.GusTen(catalog);
                     // Only a full list of ten counts (a shop with fewer sets can't earn it).
                     return ten.Count == Keepsakes.GusSets ? Keepsakes.GusProgress(p, ten).done : 0;
-                default: return null; // spreads: JAK-44
+                case StampMeasure.Spreads:
+                    // Recorded spread stamps that count (JAK-44): First Pages and the Road don't.
+                    return spreads == null ? (int?)null : AlbumSpreads.FinishedCount(p, spreads);
+                default: return null;
             }
         }
 
@@ -171,14 +203,17 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// A stamp's progress: (the measure now, its step). A recorded stamp reads at least its step (it stays earned). Master
-        /// sets without an index and spreads (before JAK-44) read 0.
+        /// sets without an index and spreads without the spreads catalog read 0.
         /// </summary>
-        public static (int have, int need) Progress(Profile p, AlbumIndex? index, PackCatalog catalog, string id)
+        public static (int have, int need) Progress(Profile p, AlbumIndex? index, PackCatalog catalog, string id) => Progress(p, index, catalog, id, null);
+
+        /// <summary><see cref="Progress(Profile, AlbumIndex?, PackCatalog, string)"/>, with the spreads catalog for <c>spread-1</c> and <c>spreads-6</c> ("6 spreads finished · 2 of 6").</summary>
+        public static (int have, int need) Progress(Profile p, AlbumIndex? index, PackCatalog catalog, string id, SpreadCatalog? spreads)
         {
             var def = Get(id);
             if (def == null) return (0, 0);
             IReadOnlyList<PackSet>? ten = null;
-            int have = Measure(p, index, catalog, def, ref ten) ?? 0;
+            int have = Measure(p, index, catalog, def, ref ten, spreads) ?? 0;
             if (p.Stamps.ContainsKey(id)) have = Math.Max(have, def.Step);
             return (have, def.Step);
         }

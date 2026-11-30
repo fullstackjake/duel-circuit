@@ -59,6 +59,8 @@ namespace YgoCampaign.Game
             // JAK-41 rows, which ask for them (the rows before test what they always tested).
             AlbumScreen.DebugSkipCoverMoment = true;
             AlbumScreen.DebugHoldStamps = true;
+            // The spreads (JAK-44) wait for their own rows too: any starter finishes First Pages at its first open.
+            AlbumScreen.DebugHoldSpreads = true;
             // `-coversonly`: only the covers' look shots (ART section 8: look at them before the rest), then quit.
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-coversonly") >= 0)
             {
@@ -88,6 +90,13 @@ namespace YgoCampaign.Game
             AlbumScreen.DebugNewSession();
             AlbumScreen.DebugSkipCoverMoment = true;
             AlbumScreen.DebugHoldStamps = true;
+            // ==== JAK-44: the themed spreads (their own test saves) =========================================================
+            yield return AlbumSpreadCheck(folder, Report, keys);
+            AlbumScreen.DebugNewSession();
+            AlbumScreen.DebugSkipCoverMoment = true;
+            AlbumScreen.DebugHoldStamps = true;
+            AlbumScreen.DebugHoldSpreads = true;
+            FxSettings.ReducedMotionOverride = null;
 
             // ==== A campaign ==============================================================================================
             _campaign.Start(CampaignState.Starters[0]);
@@ -2220,6 +2229,608 @@ namespace YgoCampaign.Game
             }
             Destroy(overlay.parent.gameObject);
             AlbumMaterials.FixedLight = null;
+        }
+
+        /// <summary>
+        /// `-albumcheck`'s JAK-44 rows (docs/dev/ALBUM-NEXT-UI-2026-11-29.md section 17, rows 16-19, and the spec's JAK-44 list):
+        /// spreads.txt loaded; the starter rule reads the shipped starter deck, never the player's own; T and pad X cycling
+        /// Sets, Themes, Spreads; the Spreads shelf (open spines, one sealed spine naming nothing, "+N more later", Gus's tip);
+        /// First Pages finishing on the first visit, its COMPLETE stamp landing once (`stamp`, then `burst`; the landing driven
+        /// to a fixed time for the mid shot), saved landed in the save file; First Rivals early (unmet rivals sealed, a met
+        /// rival's card named only when allowed); the Lecture's sealed spans naming nothing; a rule pocket; Gus's First Box
+        /// finished by a real Card Trader trade and Ryo's Notebook by a real Find in packs buy, neither landing behind the panel
+        /// (they land when it closes), a key the frame after the landing starts finishing it with its sounds from then; spread-1
+        /// and the firstspread scene once ever; finished stays finished after a sale; spreads-6 and Library Buckram; the grid
+        /// on a spread; reduced motion; a landing interrupted by Tab (its queued line kept across tabs) and by closing the Album
+        /// (before the contact: unlanded for next time; after: finished, its line kept; no sound after the close). Each assert
+        /// fails without its feature.
+        /// </summary>
+        private IEnumerator AlbumSpreadCheck(string folder, Action<string, bool> report, Keyboard keys)
+        {
+            static string Ascii(string s)
+            {
+                var sb = new System.Text.StringBuilder(s.Length);
+                foreach (char ch in s) sb.Append(ch == '·' ? '-' : ch == '✓' ? 'v' : ch == '…' ? '.' : ch == '×' ? 'x' : ch < 128 ? ch : '?');
+                return sb.ToString();
+            }
+            void Report(string what, bool ok) => report("JAK-44: " + Ascii(what), ok);
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            IEnumerator Press(params Key[] held)
+            {
+                InputSystem.QueueStateEvent(keys, new KeyboardState(held));
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return Frames(2);
+            }
+            // A key, then a second key exactly one frame later (the frame after whatever the first one started).
+            IEnumerator KeyThen(Key first, Key second)
+            {
+                InputSystem.QueueStateEvent(keys, new KeyboardState(first));
+                yield return null;
+                InputSystem.QueueStateEvent(keys, new KeyboardState(first, second));
+                yield return null;
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return Frames(2);
+            }
+            IEnumerator Shot(string name)
+            {
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"album-{name}.png"));
+                yield return TextRule($"album-{name}", report);
+                yield return null;
+            }
+            IEnumerator ShotNow(string name)
+            {
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"album-{name}.png"));
+            }
+            var album = _album;
+            int exceptions = 0;
+            Application.LogCallback onLog = (msg, st, type) => { if (type == LogType.Exception) exceptions++; };
+            Application.logMessageReceived += onLog;
+            AlbumScreen.DebugHoldSpreads = false;
+            AlbumScreen.DebugHoldStamps = true;
+            AlbumScreen.DebugSkipCoverMoment = true;
+            AlbumScreen.DebugLandAt = null;
+            FxSettings.ReducedMotionOverride = false;
+            string today = CampaignState.Today().ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            // The save file as written (not the profile in memory): a spread stamp's landed flag ("" when no line).
+            string SavedLanded(string id)
+            {
+                var line = File.ReadAllLines(_campaign.SavePath).FirstOrDefault(l => l.StartsWith($"albumstamp {id} "));
+                return line == null ? "" : line.Split(' ').Last();
+            }
+            int SoundsAfter(float t, params string[] names) => Sounds.Log.Count(e => e.Time > t && (names.Length == 0 || names.Contains(e.Name)));
+            float FirstSound(string name) => Sounds.Log.Where(e => e.Name == name).Select(e => e.Time).DefaultIfEmpty(-1).First();
+
+            var cat = _campaign.Spreads;
+            Report($"spreads.txt: {cat.All.Count} spreads, {cat.Problems.Count} problems ({string.Join("; ", cat.Problems.Take(3))}); the Album shows its shelf ({album.DebugSpreadsOn})",
+                cat.All.Count == 8 && cat.Problems.Count == 0 && album.DebugSpreadsOn);
+
+            _campaign.Start(CampaignState.Starters[0]);
+            var p = _campaign.Profile!;
+            p.AlbumOpened = true;
+            p.Seen.Add("album-gift");
+            p.Seen.Add("album-tip:front");
+            _campaign.Save();
+            var c = p.Collection;
+            int dp0 = p.Dp, spent0 = p.DpSpent.Values.Sum(), earned0 = p.DpEarned.Values.Sum(), packPrice = 0;
+            string packSink = "";
+            CardCopy Add(uint code, Rarity rarity = Rarity.Common)
+            {
+                var copy = new CardCopy { Code = code, Rarity = rarity, Grade = 7, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = 10, Printed = "2002-03" };
+                c.Insert(copy);
+                return copy;
+            }
+
+            // ---- The starter rule reads the shipped starter deck, never the player's own decks ------------------------------
+            var shipped = _library.Load(CampaignState.Starters[0].Deck);
+            var shippedCodes = new HashSet<uint>(shipped.Main.Concat(shipped.Extra).Concat(shipped.Side).Select(x => Banlist.BaseCode(x, _cardPack!)));
+            uint stranger = _cardPack!.All.Where(k => k.Alias == 0 && !shippedCodes.Contains(k.Code) && (k.Type & CardType.Monster) != 0).Select(k => k.Code).First();
+            var own = _library.Load(p.Deck);
+            own.Main.Add(stranger);
+            _library.Save(own);
+            Add(stranger, Rarity.SecretRare);
+            _album.Open();
+            yield return Frames(3);
+            var starter = album.DebugSpreadContext?.StarterCodes ?? new HashSet<uint>();
+            Report($"the starter rule's cards are the shipped starter deck's ({starter.Count} = {shippedCodes.Count}); a Secret Rare added to your own deck isn't one ({starter.Contains(stranger)})",
+                starter.SetEquals(shippedCodes) && !starter.Contains(stranger));
+
+            // ---- The cover drawer names no sealed spread: Library Buckram's way to it while the Lecture is sealed -------------
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            yield return Frames(2);
+            album.DebugOpenDrawer();
+            yield return Frames(2);
+            album.DebugDrawerSelect("library-buckram");
+            yield return Frames(2);
+            var buckramPanel = album.DebugPanelText;
+            Report($"the drawer's Library Buckram panel names no sealed spread (\"{buckramPanel.Split('\n').FirstOrDefault(l => l.StartsWith("Earned"))}\")",
+                buckramPanel.Contains("Earned by finishing a spread for later") && !buckramPanel.Contains("Lecture") && !buckramPanel.Contains("of 8"));
+            yield return Press(Key.Escape);
+            yield return Frames(2);
+
+            // ---- 16: the Spreads shelf (T from Sets: Themes, then Spreads; Shift+T back; pad X) ---------------------------------
+            album.DebugSwitchTab(AlbumScreen.Tab.Sets);
+            yield return Frames(2);
+            if (album.DebugOpenSet != null) album.DebugCloseSet();
+            yield return Press(Key.T);
+            int afterOne = album.DebugShelfKind;
+            yield return Press(Key.T);
+            yield return Frames(2);
+            Report($"T cycles the shelves: Sets, Themes ({afterOne}), Spreads ({album.DebugShelfKind})", afterOne == 1 && album.DebugShelfKind == 2);
+            var tools = album.DebugToolbarButtons;
+            Report($"the Spreads shelf's toolbar: three shelf chips, no search, no sort, no filters ({string.Join(", ", tools)}; search {album.DebugShelfSearchShown})",
+                tools.Contains("Sets") && tools.Contains("Themes") && tools.Contains("Spreads") && !tools.Contains("Incomplete only") && !tools.Contains("Started only") && !album.DebugShelfSearchShown);
+            Report($"Gus's first-visit line on the Spreads shelf (\"{album.DebugStatus}\")", album.DebugStatus.Contains("Spreads are small pages for small goals"));
+            var spines = album.DebugSpreadSpines;
+            var openIds = cat.All.Where(s => s.Opens.All(o => o == "always")).Select(s => s.Id).ToList();
+            var shut = cat.All.Where(s => !openIds.Contains(s.Id)).ToList();
+            var openSpines = spines.Where(s => s.kind == "SpreadSpine").ToList();
+            var sealedSpines = spines.Where(s => s.kind == "SealedSpreadSpine").ToList();
+            Report($"open spines in file order ({string.Join(" / ", openSpines.Select(s => s.words.Split(" | ").Skip(1).FirstOrDefault()))}), then one sealed spine \"{sealedSpines.FirstOrDefault().words}\"",
+                openSpines.Count == openIds.Count && openSpines.Select(s => s.words).Zip(openIds, (w, id) => w.Contains(cat.Get(id)!.Title)).All(x => x)
+                && sealedSpines.Count == 1 && sealedSpines[0].words == "A spread for later | SEALED" && spines.Last().kind == "SealedSpreadSpine");
+            string shelfWords = string.Join(" ", spines.Select(s => s.words)) + " " + album.DebugSummary + " " + album.DebugStatus + " " + album.DebugHints + " " + album.DebugPanelText;
+            var leaked = shut.Where(s => shelfWords.Contains(s.Title) || shelfWords.Contains(s.Note)).Select(s => s.Id).ToList();
+            Report($"sealed spreads name nothing on the shelf (titles or notes found: {leaked.Count})", leaked.Count == 0 && shut.Count > 0);
+            Report($"the summary \"{album.DebugSummary}\" counts the sealed as \"+{shut.Count} more later\"", album.DebugSummary == $"Spreads finished: 1 of {openIds.Count} · +{shut.Count} more later");
+            var fpSpine = openSpines.FirstOrDefault(s => s.words.Contains("First Pages")).words ?? "";
+            Report($"First Pages finished at the open: its spine \"{fpSpine}\" (8 of 8, NEW until its stamp lands)", fpSpine.Contains("Gus") && fpSpine.Contains("8 of 8") && fpSpine.Contains("NEW"));
+            yield return Shot("spreads-shelf");
+            yield return Press(Key.LeftShift, Key.T);
+            int back = album.DebugShelfKind;
+            yield return Press(Key.T);
+            Report($"Shift+T goes back to Themes ({back}); T again to Spreads ({album.DebugShelfKind})", back == 1 && album.DebugShelfKind == 2);
+            {
+                var pad = InputSystem.AddDevice<Gamepad>("AlbumSpreadPad");
+                IEnumerator PadPress(GamepadButton button)
+                {
+                    pad.MakeCurrent();
+                    InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(button));
+                    yield return Frames(3);
+                    InputSystem.QueueStateEvent(pad, new GamepadState());
+                    yield return Frames(3);
+                }
+                yield return PadPress(GamepadButton.DpadDown); // the pad drives (highlight mode)
+                var kinds = new List<int>();
+                for (int i = 0; i < 3; i++) { yield return PadPress(GamepadButton.West); kinds.Add(album.DebugShelfKind); }
+                InputSystem.RemoveDevice(pad);
+                yield return Frames(3);
+                Report($"pad X cycles the shelves too: Spreads -> {string.Join(" -> ", kinds)}", kinds.SequenceEqual(new[] { 0, 1, 2 }));
+                yield return Press(Key.Home);
+            }
+
+            // ---- 17: First Pages: its stamp lands on the note card once, `stamp` then `burst`; Gus's line; not spread-1 ---------
+            Sounds.ClearLog();
+            AlbumScreen.DebugLandAt = 0.1f; // the landing held 0.1 s in (before the contact) for the mid-landing look
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Enter));
+            for (int i = 0; i < 20 && !album.DebugSpreadLanding; i++) yield return null;
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            yield return Frames(3);
+            bool landing = album.DebugSpreadLanding;
+            var mid = album.DebugNoteStamp;
+            int stampsMid = Sounds.Log.Count(e => e.Name == "stamp");
+            yield return ShotNow("spread-first-pages-landing");
+            AlbumScreen.DebugLandAt = null;
+            yield return new WaitForSecondsRealtime(0.6f);
+            var done = album.DebugNoteStamp;
+            var log = Sounds.Log.ToList();
+            int stampAt = log.FindIndex(e => e.Name == "stamp"), burstAt = log.FindIndex(e => e.Name == "burst");
+            float gap = stampAt >= 0 && burstAt >= 0 ? log[burstAt].Time - log[stampAt].Time : -1;
+            Report($"Enter opens First Pages ({album.DebugOpenSpreadId}); its stamp lands on the note card: 0.1 s in, scale {mid.scale:0.00} alpha {mid.alpha:0.00} and no `stamp` yet ({stampsMid}); landed: scale {done.scale:0.00} alpha {done.alpha:0.00}",
+                album.DebugOpenSpreadId == "first-pages" && landing && mid.shown && Mathf.Abs(mid.scale - 1.12f) < 0.03f && mid.alpha < 0.9f && stampsMid == 0
+                && done.shown && Mathf.Abs(done.scale - 1) < 0.01f && done.alpha > 0.99f && !album.DebugSpreadLanding);
+            Report($"the sounds: `stamp` x{log.Count(e => e.Name == "stamp")}, then `burst` x{log.Count(e => e.Name == "burst")} {gap:0.00} s later",
+                log.Count(e => e.Name == "stamp") == 1 && log.Count(e => e.Name == "burst") == 1 && burstAt > stampAt && gap > 0.03f && gap < 0.12f);
+            Report($"saved landed in the save file (albumstamp spread:first-pages ... {SavedLanded("spread:first-pages")}); Gus's line (\"{album.DebugStatus}\"); the note card keeps \"{done.count}\"",
+                SavedLanded("spread:first-pages") == "1" && album.DebugStatus.StartsWith("Gus: See that? Your starter deck filled a page already.") && done.count == $"Finished {today}");
+            var fpPockets = album.DebugSpreadPockets;
+            Report($"8 pockets filled from the starter (faces {album.DebugSpreadFaces}), the cursor on the note card ({album.DebugSpreadCursor}), First Pages doesn't count for spread-1 ({p.Stamps.ContainsKey("spread-1")})",
+                fpPockets.Count == 9 && fpPockets.Skip(1).All(x => x.kind == "Card") && album.DebugSpreadFaces == 8 && album.DebugSpreadCursor == 0 && !p.Stamps.ContainsKey("spread-1"));
+            var notePanel = album.DebugPanelText;
+            Report($"the note card's panel: \"THIS SPREAD\", Gus's note and 8 ticked rows", album.DebugPanelCaption == "THIS SPREAD" && notePanel.Contains("Every collection starts somewhere") && notePanel.Split('\n').Count(l => l.EndsWith(" ✓")) == 8);
+            yield return Shot("spread-first-pages");
+            yield return Press(Key.DownArrow);
+            yield return Frames(3);
+            Report($"the next action shows Gus's done line (\"{album.DebugStatus}\")", album.DebugStatus.StartsWith("Gus: First page, full."));
+            yield return Press(Key.Escape);
+            yield return Frames(2);
+            fpSpine = album.DebugSpreadSpines.FirstOrDefault(s => s.words.Contains("First Pages")).words ?? "";
+            Report($"Esc: back to the shelf ({album.DebugOpenSpreadId == null}); First Pages' spine has its stamp and date, no NEW (\"{fpSpine}\")",
+                album.DebugOpenSpreadId == null && fpSpine.Contains("COMPLETE") && fpSpine.Contains("Finished") && !fpSpine.Contains("NEW"));
+            int landings = album.DebugSpreadLandings;
+            Sounds.ClearLog();
+            album.DebugOpenSpread("first-pages");
+            yield return new WaitForSecondsRealtime(0.5f);
+            Report($"opened again: it lands once (landings {landings} -> {album.DebugSpreadLandings}, `stamp` x{Sounds.Log.Count(e => e.Name == "stamp")}), drawn landed ({album.DebugNoteStamp.shown})",
+                album.DebugSpreadLandings == landings && Sounds.Log.Count(e => e.Name == "stamp") == 0 && album.DebugNoteStamp.shown);
+            album.DebugCloseSpread();
+            yield return Frames(2);
+
+            // ---- 18: First Rivals early: unmet rivals sealed; a met rival's card named only when it may be ---------------------
+            // (The first circuit's matches won: its rivals met. A met, unbeaten rival's card is always on sale in this data: the
+            // current and next circuits' decks have house packs on the shelves, and earlier rivals are beaten in real play; so
+            // the "card still hidden" state needs an edited save. What's asserted: nothing hidden is named, and a named card is
+            // one you may see: owned or on sale.)
+            for (int m = 0; m < _campaign.Circuits.All[0].Matches.Count; m++) p.MatchWins[Profile.MatchKey(0, m)] = 1;
+            album.DebugAfterBuy();
+            yield return Frames(2);
+            album.DebugOpenSpread("rivals");
+            yield return Frames(3);
+            var rivals = cat.Get("rivals")!;
+            var rp = album.DebugSpreadPockets.Skip(1).ToList();
+            var ctx = album.DebugSpreadContext!;
+            var unmet = rp.Where(x => x.kind == "Sealed" && x.words == AlbumSpreads.UnmetWords).ToList();
+            var metSig = rp.Where(x => x.kind == "Spread" && x.words.EndsWith("'s signature card")).ToList();
+            var hiddenSig = metSig.Where(x => x.code == 0).ToList();
+            var namedBad = metSig.Where(x => x.code != 0 && !(c.Owns(x.code) || ctx.OnSale(x.code) || album.DebugIndex!.OnSale(x.code))).ToList();
+            Report($"First Rivals early: {unmet.Count} \"A rival you haven't met\" (sealed, nothing named); {metSig.Count} met rivals' pockets read \"{metSig.FirstOrDefault().words}\" on the page, each card named only when owned or on sale ({namedBad.Count} not; {hiddenSig.Count} hidden)",
+                unmet.Count > 0 && unmet.All(x => x.code == 0) && metSig.Count > 0 && namedBad.Count == 0 && album.DebugSpreadPageText.Contains(metSig[0].words));
+            var secrets = new List<string>();
+            foreach (var x in rp.Where(x => x.kind != "Card" && x.code == 0))
+            {
+                var arg = rivals.Slots[x.slot].Rules.First(r => r.Kind == SpreadRuleKind.Sig).Arg;
+                uint sig = _campaign.Unlocks.SignatureOf(arg);
+                if (sig != 0 && _cardPack.Get(sig)?.Name is string cardName) secrets.Add(cardName);
+                // (Vera curates the page: her name is on its note card whether you've met her or not.)
+                if (x.words == AlbumSpreads.UnmetWords && arg != rivals.Curator) secrets.Add(_campaign.CharacterName(arg));
+            }
+            var seen = new System.Text.StringBuilder(album.DebugSpreadPageText + "\n" + album.DebugSummary + "\n" + album.DebugStatus);
+            foreach (var x in rp)
+            {
+                album.DebugSpreadSelectSlot(x.slot);
+                yield return Frames(1);
+                seen.Append("\n" + album.DebugPanelText);
+            }
+            album.DebugSelectIndex(0);
+            yield return Frames(1);
+            seen.Append("\n" + album.DebugPanelText);
+            var found = secrets.Distinct().Where(s => s.Length > 2 && seen.ToString().Contains(s)).ToList();
+            Report($"no hidden card or unmet rival is named on the pages, the header or any pocket's panel ({secrets.Distinct().Count()} secrets, found: {string.Join(", ", found)})", secrets.Count > 0 && found.Count == 0);
+            int filledRivals = rp.Count(x => x.kind == "Card");
+            Report($"sealed and ghost pockets request no face ({album.DebugSpreadFaces} faces for {filledRivals} filled)", album.DebugSpreadFaces == filledRivals);
+            if (unmet.Count > 0) album.DebugSpreadSelectSlot(unmet[0].slot);
+            yield return Frames(2);
+            Report($"an unmet rival's panel: \"A rival you haven't met\", no actions ({string.Join(",", album.DebugPanelButtons)})",
+                album.DebugPanelText.Contains("A rival you haven't met") && !album.DebugPanelButtons.Contains("FindInPacks"));
+            yield return Shot("spread-unmet");
+            if (metSig.Count > 0) album.DebugSpreadSelectSlot(metSig[0].slot);
+            yield return Frames(2);
+            yield return Shot("spread-sealed");
+            album.DebugCloseSpread();
+            yield return Frames(2);
+
+            // ---- Hollis's Lecture opens (after his scene): a later span's pocket is sealed and names nothing ----------------
+            p.Seen.Add("novice");
+            album.DebugAfterBuy();
+            yield return Frames(2);
+            bool lectureOpen = album.DebugOpenSpread("lecture");
+            yield return Frames(3);
+            var lp = album.DebugSpreadPockets.Skip(1).ToList();
+            var lecture = cat.Get("lecture")!;
+            var sealedSpans = lp.Where(x => x.kind == "Sealed").Select(x => lecture.Slots[x.slot].Rules.First(r => r.Kind == SpreadRuleKind.Printed).Arg).ToList();
+            var lectureWords = new System.Text.StringBuilder(album.DebugSpreadPageText);
+            foreach (var x in lp.Where(x => x.kind == "Sealed"))
+            {
+                album.DebugSpreadSelectSlot(x.slot);
+                yield return Frames(1);
+                lectureWords.Append("\n" + album.DebugPanelText);
+            }
+            var spanLeak = sealedSpans.Where(sp => lectureWords.ToString().Contains(sp)).ToList();
+            Report($"after Hollis's scene the Lecture opens ({lectureOpen}); its later spans are sealed \"Not in the shop yet\" ({string.Join(" ", sealedSpans)}) and their years show nowhere ({spanLeak.Count})",
+                lectureOpen && sealedSpans.Count > 0 && lp.Where(x => x.kind == "Sealed").All(x => x.words == AlbumSpreads.SealedWords && x.code == 0) && spanLeak.Count == 0);
+            yield return Shot("spread-lecture-sealed");
+            album.DebugCloseSpread();
+            yield return Frames(2);
+            album.DebugOpenSpread("ryos-notebook");
+            yield return Frames(3);
+            var ruleOne = album.DebugSpreadPockets.FirstOrDefault(x => x.kind == "Spread");
+            if (ruleOne.kind != null)
+            {
+                album.DebugSpreadSelectSlot(ruleOne.slot);
+                yield return Frames(2);
+                Report($"an empty rule pocket shows its rule in words (\"{ruleOne.words}\") on the page and in its panel, with whether you own a fit, and no Find in packs",
+                    ruleOne.words.Length > 0 && ruleOne.code == 0 && album.DebugSpreadPageText.Contains(ruleOne.words.Split(' ')[0]) && album.DebugPanelText.Contains(ruleOne.words)
+                    && (album.DebugPanelText.Contains("Nothing you own fits yet.") || album.DebugPanelText.Contains("What fits is already in another pocket here.")) && !album.DebugPanelButtons.Contains("FindInPacks"));
+            }
+            else Report("an empty rule pocket on Ryo's Notebook", false);
+            yield return Shot("spread-rule");
+            album.DebugCloseSpread();
+            yield return Frames(2);
+
+            // ---- Gus's First Box finished by a real Card Trader trade: it waits for the panel, then lands; a key finishes it ----
+            var box = cat.Get("first-box")!;
+            var boxCodes = box.Slots.Select(sl => uint.Parse(sl.Rules.First(r => r.Kind == SpreadRuleKind.Card).Arg.Split(',')[0])).ToList();
+            var last = boxCodes.Last(x => !c.Owns(x));
+            foreach (var code in boxCodes) if (!c.Owns(code) && code != last) Add(code);
+            album.DebugAfterBuy();
+            yield return Frames(2);
+            album.DebugOpenSpread("first-box");
+            yield return Frames(3);
+            var bp = album.DebugSpreadPockets.Skip(1).ToList();
+            var ghost = bp.FirstOrDefault(x => x.kind == "Spread");
+            if (ghost.kind != null) { album.DebugSpreadSelectSlot(ghost.slot); yield return Frames(2); }
+            string ghostName = _cardPack.Get(last)?.Name ?? "?";
+            Report($"Gus's First Box at 8 of 9: the missing pocket names its card ({ghost.words}) with WHERE TO GET IT and Find in packs",
+                bp.Count(x => x.kind == "Card") == 8 && ghost.code == last && ghost.words == ghostName && album.DebugPanelText.Contains("WHERE TO GET IT") && album.DebugPanelButtons.Contains("FindInPacks"));
+            int savedTokens = p.Tokens;
+            p.Tokens = 5;
+            yield return Press(Key.P);
+            yield return Frames(2);
+            yield return Press(Key.T);
+            yield return Frames(2);
+            yield return Press(Key.Enter);
+            yield return Frames(5);
+            var tradeStatus = album.DebugStatus;
+            Report($"a real trade (P, T, Enter) gets {ghostName} ({c.Owns(last)}) and finishes the spread (stamp {p.Stamps.ContainsKey("spread:first-box")}), but nothing lands behind the open panel (panel {album.DebugFindOpen}, landing {album.DebugSpreadLanding}, landed {p.Stamps.TryGetValue("spread:first-box", out var tr) && tr.Landed}, stamp drawn {album.DebugNoteStamp.shown}); the Trader's line stays (\"{tradeStatus}\")",
+                c.Owns(last) && p.Stamps.ContainsKey("spread:first-box") && album.DebugFindOpen && !album.DebugSpreadLanding && tr != null && !tr.Landed && !album.DebugNoteStamp.shown && tradeStatus.StartsWith("Traded "));
+            Sounds.ClearLog();
+            int finishedBefore = album.DebugMomentsFinished, landedBefore = album.DebugSpreadLandings;
+            yield return KeyThen(Key.Escape, Key.DownArrow); // Esc closes the panel (the stamp lands); Down the very next frame
+            var boxStamp = album.DebugNoteStamp;
+            float start = album.DebugSpreadLandStart;
+            yield return new WaitForSecondsRealtime(0.3f);
+            float sAt = FirstSound("stamp"), bAt = FirstSound("burst");
+            Report($"Esc closes the panel and the stamp lands then ({landedBefore} -> {album.DebugSpreadLandings}); Down the next frame finishes it, not skipped: landed (scale {boxStamp.scale:0.00}, alpha {boxStamp.alpha:0.00}, saved {SavedLanded("spread:first-box")}), `stamp` at the key ({sAt - start:0.000} s after the start), `burst` {bAt - sAt:0.00} s later",
+                !album.DebugFindOpen && album.DebugSpreadLandings == landedBefore + 1 && album.DebugMomentsFinished > finishedBefore && !album.DebugSpreadLanding && boxStamp.shown
+                && Mathf.Abs(boxStamp.scale - 1) < 0.01f && boxStamp.alpha > 0.99f && SavedLanded("spread:first-box") == "1"
+                && Sounds.Log.Count(e => e.Name == "stamp") == 1 && Sounds.Log.Count(e => e.Name == "burst") == 1 && sAt >= start && sAt - start < 0.12f && bAt - sAt > 0.03f && bAt - sAt < 0.12f);
+            Report($"Gus's done line (\"{album.DebugStatus}\"); spread-1 recorded ({p.Stamps.ContainsKey("spread-1")}); its scene is due ({p.Seen.Contains("album-firstspread:first-box")})",
+                album.DebugStatus.StartsWith("Gus: That's my first box, near enough.") && p.Stamps.ContainsKey("spread-1") && p.Seen.Contains("album-firstspread:first-box"));
+            p.Tokens = savedTokens;
+            yield return Shot("spread-traded");
+            album.Close();
+            yield return Frames(2);
+
+            // ---- The first counted spread's scene plays before the Album opens, once ever ------------------------------------
+            AlbumScreen.DebugHoldStamps = false;
+            _campaignScreen.Open();
+            yield return Frames(2);
+            yield return Press(Key.B);
+            yield return Frames(3);
+            bool firstScene = false;
+            for (int i = 0; i < 60 && _storyScreen.IsOpen; i++) { if (_storyScreen.DebugText.Contains("My first box, filled from yours")) firstScene = true; _storyScreen.DebugAdvance(); yield return Frames(2); }
+            yield return Frames(3);
+            Report($"the next open plays Gus's first-spread scene first ({firstScene}; seen {p.Seen.Contains("first-spread-first-box")}), then the Album opens ({album.IsOpen})", firstScene && album.IsOpen && p.Seen.Contains("first-spread-first-box"));
+            yield return new WaitForSecondsRealtime(1.2f);
+            album.DebugFinishMoments();
+            album.Close();
+            yield return Frames(2);
+            _campaignScreen.Open();
+            yield return Frames(2);
+            yield return Press(Key.B);
+            yield return Frames(3);
+            bool again = _storyScreen.IsOpen && _storyScreen.DebugText.Contains("My first box");
+            for (int i = 0; i < 60 && _storyScreen.IsOpen; i++) { _storyScreen.DebugAdvance(); yield return Frames(2); }
+            yield return Frames(3);
+            Report($"...and never again (story at the next open: {again})", !again && album.IsOpen);
+            album.DebugFinishMoments();
+            AlbumScreen.DebugHoldStamps = true;
+
+            // ---- 19: finished stays finished after a sale ---------------------------------------------------------------
+            foreach (var copy in c.CopiesOf(boxCodes[0]).ToList()) c.Remove(copy);
+            _campaign.Save();
+            album.DebugAfterBuy();
+            yield return Frames(2);
+            album.DebugSpreadShelf();
+            yield return Frames(2);
+            var boxSpine = album.DebugSpreadSpines.FirstOrDefault(s => s.words.Contains(box.Title)).words ?? "";
+            album.DebugOpenSpread("first-box");
+            yield return Frames(3);
+            var soldStamp = album.DebugNoteStamp;
+            var soldPocket = album.DebugSpreadPockets.FirstOrDefault(x => x.slot == 0);
+            string soldName = _cardPack.Get(boxCodes[0])?.Name ?? "?";
+            album.DebugSelectIndex(0);
+            yield return Frames(2);
+            string soldHeader = album.DebugPanelText;
+            Report($"a card sold: the stamp stays ({soldStamp.shown}), the note card counts \"{soldStamp.count}\", the header and spine keep \"Finished\"; the pocket shows its empty state (\"{soldPocket.words}\"); the spine \"{boxSpine}\"",
+                soldStamp.shown && soldStamp.count == "8 of 9" && soldHeader.Contains("9 pockets · Finished ") && soldPocket.kind == "Spread" && soldPocket.words == soldName
+                && boxSpine.Contains("8 of 9") && boxSpine.Contains("COMPLETE") && boxSpine.Contains("Finished ") && p.Stamps.ContainsKey("spread:first-box"));
+            album.DebugSpreadSelectSlot(0);
+            yield return Frames(2);
+            yield return Shot("spread-sold");
+            album.DebugCloseSpread();
+            yield return Frames(2);
+
+            // ---- Ryo's Notebook finished by a real Find in packs buy: a pack of its last set (7 commons) ---------------------
+            album.DebugOpenSpread("ryos-notebook");
+            yield return Frames(3);
+            var ryo = cat.Get("ryos-notebook")!;
+            string SetOf(int slot) => ryo.Slots[slot].Rules.First(r => r.Kind == SpreadRuleKind.Set).Arg;
+            var sets = album.DebugIndex!.Sets;
+            var ryoPockets = album.DebugSpreadPockets.Skip(1).ToList();
+            var targetPocket = ryoPockets.FirstOrDefault(x => x.kind == "Spread" && sets.FirstOrDefault(sx => sx.Set.Info.Code == SetOf(x.slot)) is SetChecklist tl && !tl.Sealed);
+            if (targetPocket.kind == null) Report("Ryo's Notebook has an empty pocket for a set on sale", false);
+            else
+            {
+                string target = SetOf(targetPocket.slot);
+                var targetSet = sets.First(sx => sx.Set.Info.Code == target).Set;
+                foreach (var x in ryoPockets.Where(x => x.kind != "Card" && x.slot != targetPocket.slot))
+                {
+                    var set = sets.FirstOrDefault(sx => sx.Set.Info.Code == SetOf(x.slot))?.Set;
+                    var common = set?.Pool.GetValueOrDefault(Rarity.Common)?.FirstOrDefault(k => _cardPack.Get(k)?.Alias == 0 && !c.Owns(k) && !targetSet.Pool.Values.Any(v => v.Contains(k)));
+                    if (common is uint cc && cc != 0) Add(cc);
+                }
+                _campaign.Save();
+                album.DebugAfterBuy();
+                yield return Frames(2);
+                int filled = album.DebugSpreadPockets.Count(x => x.kind == "Card");
+                uint findCode = targetSet.Pool.GetValueOrDefault(Rarity.Common)?.FirstOrDefault(k => _cardPack.Get(k)?.Alias == 0 && !c.Owns(k)) ?? 0;
+                album.DebugOpenFind(findCode);
+                yield return Frames(3);
+                int dpBuy = p.Dp, earnedBuy = p.DpEarned.Values.Sum();
+                bool asked = album.DebugFindBuySet(target);
+                yield return Frames(3);
+                packPrice = targetSet.Price;
+                packSink = targetSet.Sink;
+                int sinkBefore = p.DpSpent.GetValueOrDefault(packSink);
+                yield return Press(Key.Enter);
+                yield return Frames(3);
+                yield return _shop.DebugRevealAll();
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Press(Key.Escape);
+                yield return Frames(4);
+                int refund = p.DpEarned.Values.Sum() - earnedBuy;
+                Report($"a real Find in packs buy of a {target} pack ({asked}; 11 of 12 before: {filled}) finishes Ryo's Notebook (stamp {p.Stamps.ContainsKey("spread:ryos-notebook")}); {packSink} grew by the price ({p.DpSpent.GetValueOrDefault(packSink) - sinkBefore} of {packPrice}); back on the panel ({album.DebugFindOpen}), nothing landed behind it (landing {album.DebugSpreadLanding}, saved \"{SavedLanded("spread:ryos-notebook")}\", drawn {album.DebugNoteStamp.shown})",
+                    asked && filled == 11 && p.Stamps.ContainsKey("spread:ryos-notebook") && p.DpSpent.GetValueOrDefault(packSink) - sinkBefore == packPrice && p.Dp == dpBuy - packPrice + refund
+                    && album.IsOpen && album.DebugFindOpen && !album.DebugSpreadLanding && SavedLanded("spread:ryos-notebook") == "0" && !album.DebugNoteStamp.shown);
+                yield return Shot("spread-buy-waits");
+                Sounds.ClearLog();
+                yield return Press(Key.Escape);
+                yield return new WaitForSecondsRealtime(0.6f);
+                Report($"Esc closes the panel and Ryo's stamp lands then (drawn {album.DebugNoteStamp.shown}, saved {SavedLanded("spread:ryos-notebook")}; `stamp` x{Sounds.Log.Count(e => e.Name == "stamp")}, `burst` x{Sounds.Log.Count(e => e.Name == "burst")}); Ryo's line (\"{album.DebugStatus}\")",
+                    !album.DebugFindOpen && album.DebugNoteStamp.shown && SavedLanded("spread:ryos-notebook") == "1" && Sounds.Log.Count(e => e.Name == "stamp") == 1 && Sounds.Log.Count(e => e.Name == "burst") == 1
+                    && album.DebugStatus.StartsWith("Ryo: All twelve!"));
+                yield return Shot("spread-bought");
+            }
+            album.DebugCloseSpread();
+            yield return Frames(2);
+
+            // ---- spreads-6 and Library Buckram (Hollis's Lecture pays it) -----------------------------------------------------
+            var covers = _campaign.Covers;
+            bool buckramBefore = AlbumCovers.Owns(p, covers, "library-buckram");
+            string? refusedBefore = AlbumCovers.WearCover(p, covers, "library-buckram");
+            foreach (var id in new[] { "foil-case", "dragon-shelf" })
+                p.Stamps[AlbumSpreads.StampId(id)] = new StampRecord { Id = AlbumSpreads.StampId(id), Date = CampaignState.Today().ToString("yyyy-MM-dd"), Landed = true };
+            // First Rivals: recorded, not landed (the reduced-motion row lands it).
+            p.Stamps[AlbumSpreads.StampId("rivals")] = new StampRecord { Id = AlbumSpreads.StampId("rivals"), Date = CampaignState.Today().ToString("yyyy-MM-dd") };
+            int countBefore = AlbumSpreads.FinishedCount(p, cat);
+            var index = album.DebugIndex!;
+            foreach (var slot in lecture.Slots)
+            {
+                var span = AlbumSpreads.Years(slot.Rules.First(r => r.Kind == SpreadRuleKind.Printed).Arg)!.Value;
+                var pick = _cardPack.All.Where(k => k.Alias == 0 && !c.Owns(k.Code)).FirstOrDefault(k => index.FirstPrinting(k.Code) is var fp && fp != null
+                    && int.TryParse(fp.Value.year, out var y) && y >= span.from && y <= span.to);
+                if (pick != null) Add(pick.Code);
+            }
+            _campaign.Save();
+            album.DebugAfterBuy();
+            yield return Frames(2);
+            bool buckram = AlbumCovers.Owns(p, covers, "library-buckram"), patchwork = AlbumCovers.Owns(p, covers, "patchwork");
+            string? wear = AlbumCovers.WearCover(p, covers, "library-buckram");
+            Report($"the Lecture finished (stamp {p.Stamps.ContainsKey("spread:lecture")}); {countBefore} + 1 = {AlbumSpreads.FinishedCount(p, cat)} counted spreads record spreads-6 ({p.Stamps.ContainsKey("spreads-6")}, Patchwork {patchwork})",
+                p.Stamps.ContainsKey("spread:lecture") && countBefore == 5 && AlbumSpreads.FinishedCount(p, cat) == 6 && p.Stamps.ContainsKey("spreads-6") && patchwork);
+            Report($"Library Buckram: not owned before ({buckramBefore}, wear refused \"{refusedBefore}\"), owned and wearable now ({buckram}, wear {wear ?? "ok"}, worn {AlbumCovers.Worn(p, covers).Id})",
+                !buckramBefore && refusedBefore != null && buckram && wear == null && AlbumCovers.Worn(p, covers).Id == "library-buckram");
+            AlbumCovers.WearCover(p, covers, covers.Default.Id);
+            album.DebugOpenSpread("lecture");
+            yield return new WaitForSecondsRealtime(0.6f);
+            Report($"the Lecture's stamp landed in Hollis's ink ({album.DebugNoteStamp.shown}, \"{album.DebugNoteStamp.count}\")", album.DebugNoteStamp.shown && album.DebugNoteStamp.count == $"Finished {today}");
+            yield return Shot("spread-lecture");
+            // The grid on a spread: the note card as an index card tile first, then the pockets; G back to the pages.
+            yield return Press(Key.G);
+            yield return Frames(2);
+            var gridPockets = album.DebugPockets;
+            bool grid = album.DebugGrid;
+            int gridFaces = album.DebugSpreadFaces;
+            yield return Shot("spread-grid");
+            yield return Press(Key.G);
+            yield return Frames(2);
+            Report($"G on a spread: the grid ({grid}) with the note card first ({gridPockets.FirstOrDefault().kind}) and its {gridPockets.Count - 1} pockets, the pages hidden ({gridFaces} faces on them); G again: the pages ({!album.DebugGrid}, {album.DebugSpreadFaces} faces, stamp {album.DebugNoteStamp.shown})",
+                grid && gridPockets.Count == 9 && gridPockets[0].kind == "Note" && gridFaces == 0 && !album.DebugGrid && album.DebugSpreadFaces > 0 && album.DebugNoteStamp.shown);
+            album.DebugCloseSpread();
+            yield return Frames(2);
+            album.DebugSwitchTab(AlbumScreen.Tab.Front);
+            yield return Frames(2);
+            album.DebugFrontSelect(5000 + AlbumStamps.All.ToList().FindIndex(s => s.Id == "spreads-6"));
+            yield return Frames(2);
+            Report($"the bookplate's spreads-6 panel reads its dated line (\"{album.DebugPanelText.Split('\n').FirstOrDefault(l => l.Contains("spreads"))}\")", album.DebugPanelText.Contains($"6 spreads finished · {today}"));
+
+            // ---- Reduced motion: a waiting spread stamp drawn landed at once, the sounds still played --------------------------
+            album.DebugSpreadShelf();
+            yield return Frames(2);
+            var rivalSpine = album.DebugSpreadSpines.FirstOrDefault(s => s.words.Contains(rivals.Title)).words ?? "";
+            FxSettings.ReducedMotionOverride = true;
+            Sounds.ClearLog();
+            album.DebugOpenSpread("rivals");
+            var rm = album.DebugNoteStamp;
+            bool rmLanding = album.DebugSpreadLanding;
+            yield return new WaitForSecondsRealtime(0.3f);
+            Report($"reduced motion: First Rivals' waiting stamp (spine NEW: {rivalSpine.Contains("NEW")}) is drawn landed at once (landing {rmLanding}, scale {rm.scale:0.00}, alpha {rm.alpha:0.00}); `stamp` x{Sounds.Log.Count(e => e.Name == "stamp")}, `burst` x{Sounds.Log.Count(e => e.Name == "burst")}",
+                rivalSpine.Contains("NEW") && !rmLanding && rm.shown && Mathf.Abs(rm.scale - 1) < 0.01f && rm.alpha > 0.99f && Sounds.Log.Count(e => e.Name == "stamp") == 1 && Sounds.Log.Count(e => e.Name == "burst") == 1);
+            yield return Shot("spread-reduced");
+            FxSettings.ReducedMotionOverride = false;
+            album.DebugCloseSpread();
+            yield return Frames(2);
+
+            // ---- A landing interrupted by Tab: finished there, its queued line kept across tabs --------------------------------
+            p.Stamps["spread:first-pages"].Landed = false;
+            p.Seen.Remove("album-tip:first-pages");
+            Sounds.ClearLog();
+            album.DebugOpenSpread("first-pages");
+            bool tabLanding = album.DebugSpreadLanding;
+            float tabStart = album.DebugSpreadLandStart;
+            yield return Press(Key.Tab);
+            yield return new WaitForSecondsRealtime(0.3f);
+            float tabStamp = FirstSound("stamp");
+            var tabQueue = string.Join(" | ", album.DebugQueue);
+            Report($"Tab during a landing: it finishes (landing {tabLanding} -> {album.DebugSpreadLanding}, saved {SavedLanded("spread:first-pages")}, `stamp` {tabStamp - tabStart:0.000} s after the start, `burst` x{Sounds.Log.Count(e => e.Name == "burst")}), then the tab acts ({album.DebugTab}, \"{album.DebugStatus}\"); Gus's lines wait in the queue (\"{tabQueue}\")",
+                tabLanding && !album.DebugSpreadLanding && SavedLanded("spread:first-pages") == "1" && tabStamp >= tabStart && tabStamp - tabStart < 0.15f && Sounds.Log.Count(e => e.Name == "burst") == 1
+                && album.DebugTab == AlbumScreen.Tab.Appraisal && tabQueue.Contains("See that?") && tabQueue.Contains("First page, full."));
+            yield return Press(Key.Tab);
+            yield return Frames(3);
+            string onFront = album.DebugStatus;
+            yield return Press(Key.Tab);
+            yield return Frames(3);
+            Report($"...they show one per action on the next tabs (Front: \"{onFront}\"; {album.DebugTab}: \"{album.DebugStatus}\")",
+                onFront.StartsWith("Gus: See that?") && album.DebugTab == AlbumScreen.Tab.Cards && album.DebugStatus.StartsWith("Gus: First page, full."));
+
+            // ---- A landing interrupted by closing the Album before its contact: unlanded for next time, no sound after ---------
+            p.Stamps["spread:first-box"].Landed = false;
+            album.DebugSpreadShelf();
+            yield return Frames(2);
+            Sounds.ClearLog();
+            int undone = album.DebugSpreadLandingsUndone;
+            album.DebugOpenSpread("first-box");
+            bool closeLanding = album.DebugSpreadLanding;
+            float closedAt = Time.unscaledTime;
+            album.Close();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Report($"closing the Album before the contact: the stamp waits again (landing {closeLanding}, undone {undone} -> {album.DebugSpreadLandingsUndone}, saved \"{SavedLanded("spread:first-box")}\"); no sound after the close ({SoundsAfter(closedAt - 0.001f, "stamp", "burst")})",
+                closeLanding && album.DebugSpreadLandingsUndone == undone + 1 && SavedLanded("spread:first-box") == "0" && SoundsAfter(closedAt - 0.001f, "stamp", "burst") == 0);
+            _album.Open();
+            yield return Frames(2);
+            album.DebugSpreadShelf();
+            yield return Frames(2);
+            album.DebugOpenSpread("first-box");
+            yield return new WaitForSecondsRealtime(0.6f);
+            Report($"...it lands the next time the spread opens (drawn {album.DebugNoteStamp.shown}, saved {SavedLanded("spread:first-box")})", album.DebugNoteStamp.shown && SavedLanded("spread:first-box") == "1");
+
+            // ---- ...and after its contact: finished properly (Gus's tip seen, its line kept for the next open), no sound after --
+            p.Stamps["spread:first-pages"].Landed = false;
+            p.Seen.Remove("album-tip:first-pages");
+            album.DebugCloseSpread();
+            yield return Frames(2);
+            Sounds.ClearLog();
+            AlbumScreen.DebugLandAt = 0.2f; // past the contact (`stamp` heard), before the burst
+            album.DebugOpenSpread("first-pages");
+            for (int i = 0; i < 20 && Sounds.Log.Count(e => e.Name == "stamp") == 0; i++) yield return null;
+            int stampsBeforeClose = Sounds.Log.Count(e => e.Name == "stamp");
+            closedAt = Time.unscaledTime;
+            album.Close();
+            AlbumScreen.DebugLandAt = null;
+            yield return new WaitForSecondsRealtime(0.4f);
+            bool tipSeen = p.Seen.Contains("album-tip:first-pages");
+            Report($"closing after the contact (`stamp` x{stampsBeforeClose}): the landing finishes (saved {SavedLanded("spread:first-pages")}, Gus's tip seen {tipSeen}); no sound after the close ({SoundsAfter(closedAt, "stamp", "burst")})",
+                stampsBeforeClose == 1 && SavedLanded("spread:first-pages") == "1" && tipSeen && File.ReadAllText(_campaign.SavePath).Contains("album-tip:first-pages") && SoundsAfter(closedAt, "stamp", "burst") == 0);
+            _album.Open();
+            yield return Frames(3);
+            var carried = album.DebugStatus + " | " + string.Join(" | ", album.DebugQueue);
+            Report($"...and the next open shows its lines (\"{carried}\")", carried.Contains("See that? Your starter deck filled a page already.") && carried.Contains("First page, full."));
+            // The rows after these expect the Sets shelf (the Album keeps the shelf you were on).
+            album.DebugShelf(false);
+            yield return Frames(2);
+            album.Close();
+            yield return Frames(2);
+
+            int spentNow = p.DpSpent.Values.Sum() - spent0, earnedNow = p.DpEarned.Values.Sum() - earned0;
+            Report($"DP moved only by the pack bought ({dp0} -> {p.Dp}: spent {spentNow} = its price {packPrice} at {packSink}, {earnedNow} sold back); no exceptions ({exceptions})",
+                packPrice > 0 && spentNow == packPrice && p.Dp == dp0 - packPrice + earnedNow && exceptions == 0);
+            Application.logMessageReceived -= onLog;
+            AlbumScreen.DebugLandAt = null;
+            FxSettings.ReducedMotionOverride = null;
         }
     }
 }

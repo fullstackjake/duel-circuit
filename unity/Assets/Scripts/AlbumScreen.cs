@@ -100,7 +100,7 @@ namespace YgoCampaign.Game
             _root.SetAsLastSibling();
             Buying = false;
             CloseMenus();
-            CloseFindPanel();
+            DropFindPanel();
             _query = new AlbumQuery { Sort = _query.Sort, Descending = _query.Descending, EveryCopy = _query.EveryCopy };
             ClearFilterState();
             _searchField.SetTextWithoutNotify("");
@@ -108,6 +108,7 @@ namespace YgoCampaign.Game
             _shelfText = "";
             _openedAt = Time.frameCount;
             _queue.Clear();
+            EnqueueCarried();
             CancelPlace(restore: false);
             ClosePlateMenu();
             CloseConfirm();
@@ -156,7 +157,7 @@ namespace YgoCampaign.Game
             CloseConfirm();
             CloseDrawer(redraw: false);
             CloseMenus();
-            CloseFindPanel();
+            DropFindPanel();
             ClosePlateMenu();
             CancelPlace(restore: false);
             LiveSlab(null);
@@ -230,7 +231,15 @@ namespace YgoCampaign.Game
             _stale = false;
             // Master sets need the index: their stamp is checked here (on open, and after a Find in packs buy).
             // With the unlocks, a recorded gus-last-page also gives Gus's card in the same call (an old save: stamp, card, scene).
-            if (_state.Profile != null && _state.Shop != null && AlbumStamps.Check(Profile, _index, _state.Shop, CampaignState.Today(), _state.Unlocks).Count > 0) _state.SaveProgress();
+            // With the spreads (JAK-44): AlbumSpreads.Check first (newly open spreads marked open, finished ones stamped), then
+            // spread-1 / spreads-6. The older -albumcheck rows hold the spreads as they hold the stamps.
+            _spCtx = _index != null && _state.Profile != null ? _state.SpreadContextFor(_index) : null;
+            if (_state.Profile != null && _state.Shop != null)
+            {
+                int stampsBefore = Profile.Stamps.Count, seenBefore = Profile.Seen.Count;
+                _state.CheckAlbumStamps(_index, DebugHoldSpreads ? null : _spCtx);
+                if (Profile.Stamps.Count != stampsBefore || Profile.Seen.Count != seenBefore) _state.SaveProgress();
+            }
             PruneFront();
             RefreshCards(keepCode: true);
             if (_openSet != null)
@@ -240,6 +249,7 @@ namespace YgoCampaign.Game
                 if (again != null) SetChecklistView(again, keepCursor: true);
                 else _openSet = null;
             }
+            RefreshSpreads();
             BuildAppraisalView();
             RefreshFront();
         }
@@ -281,7 +291,7 @@ namespace YgoCampaign.Game
             _panelOutline.effectColor = T.Focus;
             _panelOutline.effectDistance = new Vector2(1, -1);
             _panelOutline.enabled = false;
-            Ui.Clickable(_panel, () => { if (_tab != Tab.Sets || _openSet != null) FocusPanel(true); });
+            Ui.Clickable(_panel, () => { if (!OnShelf) FocusPanel(true); });
 
             _status = Ui.Text(Ui.Box(_root, 40, 1012, 1840, 32), "", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             _status.supportRichText = true;
@@ -341,7 +351,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             for (int i = _tabs.childCount - 1; i >= 0; i--) Destroy(_tabs.GetChild(i).gameObject);
-            int fresh = FreshStamps().Count;
+            int fresh = FreshStamps().Count + FreshSpreadStamps;
             int waiting = _state.Profile == null || DebugHoldStamps ? 0 : AlbumStamps.Waiting(Profile).Count;
             var names = new[] { waiting > 0 ? $"Front <color={T.GoodHex}>({waiting})</color>" : "Front", "Cards", fresh > 0 ? $"Sets <color={T.GoodHex}>({fresh})</color>" : "Sets", "Appraisal" };
             for (int i = 0; i < 4; i++)
@@ -378,7 +388,7 @@ namespace YgoCampaign.Game
                 _status.text = _statusLine;
                 return;
             }
-            bool shelf = _tab == Tab.Sets && _openSet == null;
+            bool shelf = OnShelf;
             _panel.gameObject.SetActive(!shelf);
             _panelCaption.gameObject.SetActive(!shelf);
             _panelHint.gameObject.SetActive(!shelf);
@@ -426,7 +436,7 @@ namespace YgoCampaign.Game
         /// <summary>The next queued line, when the status line is free (each frame: so one shows per action).</summary>
         private void ShowNextQueued()
         {
-            if (_queue.Count == 0 || _statusLine.Length > 0 || _placing != null || _closed != null || _landing.Count > 0) return;
+            if (_queue.Count == 0 || _statusLine.Length > 0 || _placing != null || _closed != null || _landing.Count > 0 || _spLandFor != null || _spQueueHeld == Time.frameCount) return;
             var (who, line, seen, tab) = _queue[0];
             _queue.RemoveAt(0);
             if (tab != null && tab != _tab) { ShowNextQueued(); return; }

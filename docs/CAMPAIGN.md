@@ -21,6 +21,7 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
 - [Levels, EXP and Card Tokens](#levels-exp-and-card-tokens)
 - [The Card Trader](#the-card-trader)
 - [The Recipe Book](#the-recipe-book)
+  - [Replay Lessons](#replay-lessons)
 - [The Album](#the-album)
 
 **Part 3: The people**
@@ -185,9 +186,21 @@ In the campaign you build decks from **the cards you own**. Use **New deck** and
 |---|---|
 | **Auto-fix** | Removes every card the ban list (or your collection) doesn't allow, and fills the gaps from your best spare cards |
 | **Build** | Builds a whole deck from your collection, around the selected card if you own it |
-| **Recipe** | Builds a known deck you own most of, and fills the gaps. Click again for the next one. |
+| **Recipe** (or **R**) | Opens the recipe menu: pick a known deck and it builds it from what you own and fills the gaps |
 
 Each change can be undone.
+
+**The recipe menu.** **Recipe** (or **R**) opens a list like the ban list menu. It has two groups:
+- **Your recipes**: the `.ydk` decks you imported.
+- **Unlocked recipes**: decks you've unlocked in the [Recipe Book](#the-recipe-book) and own a quarter of.
+
+Each row shows the deck's name, who plays it, and "{n}% owned". The recipe your deck already is has a ✓.
+- **Move:** arrow keys, **Page Up** / **Page Down**, **Home** / **End**.
+- **Pick:** click a row, or press **Enter**. The deck is built and the menu closes.
+- **Close:** **Esc**, **R**, or a click outside the menu. Nothing changes.
+
+Picking a recipe works like the old button: **Undo** takes it back, its missing cards go on your wishlist, and **Save as**
+offers the recipe's name. If no recipe is ready, the menu shows one line that says why.
 
 **Where to get a card.** Select a card and click **Find in packs** (or press **P**) to see which packs on sale hold
 it, your odds in each, and buy one from there. With a Card Token you can also trade it for the card, from the panel's
@@ -370,7 +383,7 @@ by map region. (These are different from the 74 historic tournament decks.)
   - **Add missing to wishlist**,
   - **Build this deck**, which builds it from your collection and opens it in the editor,
   - **Watch [name] play it** (the button shows the duelist's name): a short replay of the deck's owner at their best
-    turn.
+    turn (a [Replay Lesson](#replay-lessons)).
 - A recipe you already own every card of says so ("You already own every card in it.") when you unlock it.
 - **Recipe packs:** a pack of 9 cards from that recipe, missing cards first. Price goes by the band where you meet the
   deck: from 300 DP (Beginner) to 2,500 DP (Master and Gauntlet).
@@ -378,6 +391,20 @@ by map region. (These are different from the 74 historic tournament decks.)
   extra fee on top, so it costs more than the cards alone.
 
 A deck built from a recipe remembers it, so it can be [borrowed as a loaner](#stuck-scouting-advice-and-loaner-decks).
+
+### Replay Lessons
+
+**Watch [name] play it** opens a lesson at the deck owner's key turn.
+- A **Preparing the lesson…** screen shows until the key turn is on the board. The first time you watch a recipe, the
+  game plays practice duels to make the lesson (a few seconds, up to about 10 on a slower machine). Later it's saved and quick.
+- **Esc** while it prepares cancels. You're back in the Recipe Book.
+- **Leave** with **Back to Recipe Book** (bottom-right controls), **Leave lesson** (banner), **Esc**, or the **☰** menu
+  (**Back to the Recipe Book**, **Main menu**, **Settings**). **Main menu** ends the lesson.
+- At the end, the result offers **Back to Recipe Book** and **Watch again**.
+- There is no **Rematch** in a lesson.
+- You return to the same recipe. A book opened from the shop goes back to the shop when you close it.
+
+See [PLAYING.md](PLAYING.md#replays) for the controls.
 
 ## The Album
 
@@ -452,7 +479,7 @@ The Album stamps your milestones on the bookplate. There are 15. Each stamp coun
 | Every rarity | Every rarity of one set |
 | First slab | You own a slab |
 | Gem Mint | You own a Gem Mint slab |
-| First spread, 6 spreads | Finished spreads (not earnable yet: spreads come in a later update) |
+| First spread, 6 spreads | Finished [spreads](#spreads) (First Pages doesn't count) |
 | Gus's ten | Gus's first ten sets complete |
 
 A stamp is recorded once, with the date you met it. It is never tested again, so selling cards later takes nothing away.
@@ -481,8 +508,8 @@ Pick a cover and press **Enter** to wear it. Wearing is free and you can switch 
 | Gilt Edge | The 10 sets stamp |
 | Archive Board | The Every rarity stamp (Odile's) |
 | Frosted Acrylic | The Gem Mint stamp |
-| Patchwork | The 6 spreads stamp (not earnable yet) |
-| Library Buckram | Finishing Hollis's Lecture spread (not earnable yet) |
+| Patchwork | The 6 spreads stamp |
+| Library Buckram | Finishing Hollis's Lecture [spread](#spreads) |
 | Zip Folio | 2,500 DP |
 | Brass-Cornered Ledger | 4,000 DP |
 | Tooled Leather | 5,500 DP |
@@ -548,7 +575,7 @@ Select a pocket (Enter or a click) to open the **detail panel** on the right. It
 
 ### Sets
 
-Two shelves, switched with **T** or the **Themes** switch.
+Three shelves, switched with **T** or the **Sets**, **Themes** and **Spreads** switches. The Spreads shelf has its own [section](#spreads).
 
 **Sets** are the Card Shop's sets, one album spine each, with "41 of 144": the same count the shop shows. An **Every
 rarity** count sits beside it. It counts each card at each rarity the set printed, and only copies printed *in that
@@ -566,6 +593,61 @@ and "Sealed" or "Arrives at level N". Gus says "No peeking." The checklist stays
 **Themes** work the same way, by archetype: "Dark Magician: 12 of 31". A theme card you're missing shows its name and
 where to get it when a pack with it is on sale now. If none is on sale, its pocket is sealed ("Not in the shop yet"), with
 no name. Sealed pockets come last in the list. Themes you can't see yet are counted ("12 more arrive with later sets").
+
+### Spreads
+
+A **spread** is a small themed page of 8 to 12 pockets. Each pocket has a rule, like "Any Common printed in LOB". A
+spread **fills by itself** from your collection. You never place a card in one. It pays no DP, no tokens and no cards.
+Finishing one pays a stamp, and Hollis's Lecture also pays the Library Buckram [cover](#covers).
+
+**Find them.** Open the **Sets** tab and press **T** twice (Sets, Themes, Spreads), or click **Spreads**. Each spine shows
+the title, the curator, "n of m" and a bar. The summary reads "Spreads finished: 2 of 5". A spread that has not opened
+yet is not named. One sealed spine reads "A spread for later", and the summary adds "+N more later". The first time you
+open the shelf, Gus says spreads are small pages for small goals.
+
+| Spread | Curator | Opens | Pockets |
+|---|---|---|---|
+| First Pages | Gus | At the start | 8 cards from your starter deck. It finishes on your first visit. It does not count toward the stamps. |
+| Ryo's Notebook | Ryo | At the start | 12 Commons, one printed in each of the shop's first 12 sets (LOB to AST). Each must be that copy's own printing. |
+| Gus's First Box | Gus | At the start | 9 named cards from Legend of Blue Eyes White Dragon. |
+| First Rivals | Vera | At the start | The signature cards of your first 9 rivals. Only 9 early rivals have one. |
+| Hollis's Lecture | Hollis | After the Regional Qualifier | 8 cards, one first printed in each span of years: 2002-2004, 2005-2007, and so on to 2023-2026. Pays Library Buckram. |
+| The Foil Case | Odile | When the shop reaches 2012 | 9 finishes: Rare, Super, Ultra, Secret, Ultimate, Ghost, Gold, Ghost/Gold, and one of Starfoil, Mosaic or Shatterfoil. |
+| A Shelf of Dragons | Kit | After the Small Engines Invitational | 10 different Dragons, Ultra Rare or rarer. |
+| Gem Mint Row | Odile | When the Library opens | 9 different cards, each in a Gem Mint (10) slab. |
+
+The Foil Case has no Parallel Rare pocket. No booster prints one before 2022, so Ghost/Gold took its place.
+
+**The rules.**
+- Every pocket in a spread needs a **different card**. The page finds the most pockets it can fill. Earlier pockets win
+  ties.
+- A pocket shows your **best copy**: the best condition or grade, then the most valuable, then the oldest. A copy at the
+  Grading Desk counts.
+- A copy can count in **several spreads**. It only has to be a different card within each one.
+- A pocket with a set and a rarity (Ryo's Notebook) needs one printing that meets both: the copy's own printing. A copy
+  with no recorded printing (an old save's) counts when the card has a printing in that set at the copy's rarity.
+- A spread stays **open** once it opens. That includes New Game+, even if you don't open the Album in between.
+- A spread **fills while you play**, and it is stamped when you open the Album with every pocket full. A **finished
+  spread stays finished**. Selling a card later empties its pocket but keeps the stamp and the date.
+
+**Reading a spread.** Open a spine for two pages. The first pocket is the curator's **note card**: their line, "n of m",
+and the **COMPLETE** stamp once it is done. Then the pockets, in order. A filled pocket opens the normal detail panel.
+An empty pocket says its rule in words ("Any Ultra Rare Dragon, or rarer"). A pocket for one named card also says where
+to get it, as a set's missing card does, with Find in packs. Filter the pockets to **Missing** or **Owned** with **X**.
+A finished page reads "Finished" and the date.
+
+**Sealed pockets.** A pocket you can't work toward yet names nothing:
+- "Not in the shop yet": a card no pack on sale holds and you don't own, a set the shop hasn't reached, or a span of
+  years the shop hasn't reached. Hollis's later spans stay sealed this way.
+- "A rival you haven't met": a rival's pocket before you meet them. It stays unnamed even if you already own their
+  card. Once you meet a rival, it reads "{Rival}'s signature card". The card's name shows when you own it, it's on sale,
+  or you've beaten them.
+
+**The stamp.** The first time you open a finished spread, the curator's red **COMPLETE** stamp lands on its note card: a
+`stamp` sound, then a burst. It lands once. Any key ends it at once. Reduced motion draws it already landed. If Find in
+packs is open over the page, the stamp waits and lands when you close it. Your first finished spread (not First Pages)
+brings one scene, once: on the next Album open, before the Album shows, Gus and the spread's curator talk. Finishing one spread
+adds to the **First spread** stamp, and six add to **6 spreads**.
 
 ### Appraisal
 

@@ -280,9 +280,11 @@ namespace Ygo.Engine.Campaign
             }
         }
 
-        /// <summary>An earned cover's unlock: its stamp recorded ("spread:&lt;id&gt;" covers wait for JAK-44's spreads: never yet).</summary>
-        private static bool Earned(Profile p, Cover c) =>
-            c.Unlock.Length > 0 && !c.Unlock.StartsWith("spread:", StringComparison.Ordinal) && p.Stamps.ContainsKey(c.Unlock);
+        /// <summary>
+        /// An earned cover's unlock: its stamp recorded, a bookplate stamp or a themed spread's ("spread:&lt;id&gt;", recorded by
+        /// <see cref="AlbumSpreads.Check"/> when that spread is finished; JAK-44).
+        /// </summary>
+        private static bool Earned(Profile p, Cover c) => c.Unlock.Length > 0 && p.Stamps.ContainsKey(c.Unlock);
 
         /// <summary>The drawer's covers, in file order: every one but the premium covers before the Library opens.</summary>
         public static IReadOnlyList<Cover> Listed(Profile p, CoverCatalog cat) =>

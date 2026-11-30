@@ -200,6 +200,17 @@ duel board behind its question. Not verified:
 - [ ] Windows.
 - [ ] Audio: the `token` sound on a trade was only logged, never heard.
 
+## Recipe menu and Replay Lessons (built 2026-11-29; docs/dev/RECIPES-LESSON-SPEC-2026-11-29.md; Linear JAK-49)
+
+The editor's Recipe button (or R) opens a recipe menu; Replay Lessons show a "Preparing the lesson…" overlay, jump to the
+key turn a slice a frame, have a way out (Back to Recipe Book, Esc, the lesson menu) and no Rematch. Not verified:
+
+- [ ] Real gamepad on the recipe menu and the lesson's exits.
+- [ ] Audio.
+- [ ] Other machines (the lesson's timing was measured on one Mac).
+- [ ] **First open of a lesson still has one ~0.2 s frame** while the playmats are painted. Not part of JAK-49.
+- [ ] In a lesson, **< Back**, **Restart** and **Moments** still jump in one go (as in every replay).
+
 ## Card looks (from the 2026-11-07 build; docs/dev/CARD-LOOKS-PLAN-2026-11-07.md)
 
 - [ ] **Frame time not measured.** The app has no fps or frame-time log. Measure the deck editor and a full board on
@@ -580,8 +591,8 @@ JAK-41 (stamps, 13 covers, the cover drawer, premium covers, the closed cover, s
 page, the keepsake flag, Gus's keepsake card) built 2026-11-29 ("As built: JAK-41 + JAK-42" at the end of the spec).
 Left or not tested:
 
-- [ ] **Unearnable until JAK-44 (spreads):** the `spread-1` and `spreads-6` stamps, and so the Patchwork and Library
-  Buckram covers. The drawer shows their way to them; nothing can pay them yet.
+- [x] **Unearnable until JAK-44 (spreads):** the `spread-1` and `spreads-6` stamps, and so the Patchwork and Library
+  Buckram covers. Done 2026-11-29 with JAK-44 (below).
 - [ ] **The reveal has no foil sweep.** It needs `SlabView` (JAK-43's foil sweep).
 - [ ] **Page-turn sounds are not wired** (`pageturn`, `pageturn_fast` are built and checked; only `stamp` and the closed
   cover's `pageturn` play). JAK-43.
@@ -594,6 +605,18 @@ Left or not tested:
 - [ ] The app on the owner's real save (its back-dated stamps: cards-100, 250, 500 and slab-1; nothing lost on re-save).
 - [ ] The `DebugRevealLog` switch in `AlbumScreen.Cover.cs` is left in (off). Remove it.
 - [ ] Filed outside this round: JAK-46 (the order of the seen line), JAK-47 (the shop's DB1 tag at 1080p).
+
+JAK-44 (the 8 themed spreads, the Spreads shelf, spread stamps, Library Buckram, the first-spread scenes) built 2026-11-29
+("As built: JAK-44" at the end of the spec). Not tested:
+
+- [ ] A real gamepad on the Spreads shelf and a spread page (X cycling the shelves, A on a pocket, B back).
+- [ ] Real mouse clicks and hover on the spines and pockets; Windows.
+- [ ] Audio by ear: the COMPLETE stamp's `stamp` and `burst`.
+- [ ] The app on the owner's real save (a first check should finish First Pages, First Rivals and Hollis's Lecture; Ryo's
+  Notebook 8 of 12; First Rivals is the first counted spread, so its scene plays first).
+- [ ] A met rival whose card is hidden can't occur with today's data, so no row covers it.
+- [ ] The `road:<rank>` rule word is parsed and inert. JAK-45 turns it on (`SpreadContext.RoadOpen`, the `the-road` spread).
+- [ ] The Foil Case has no Parallel Rare pocket (none in a booster before 2022). Revisit when 2022 sets reach the shop.
 
 ## Keep copies (built 2026-11-29; docs/dev/KEEP-COPIES-SPEC-2026-11-28.md)
 

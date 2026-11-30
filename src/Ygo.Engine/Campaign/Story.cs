@@ -273,6 +273,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>The first Album open after the Library opens (scene album-covers: the premium covers are in the drawer).</summary>
         public const string AlbumCoversEvent = "albumcovers";
         public const string AlbumCoverPrefix = "albumcover:", AlbumStampPrefix = "albumstamp:";
+        /// <summary>"firstspread:&lt;spread id&gt;": the first counted themed spread finished (JAK-44), once per save.</summary>
+        public const string FirstSpreadPrefix = "firstspread:";
         /// <summary>Cover scenes played on one Album open at most (design 2.2); the rest wait for later opens.</summary>
         public const int AlbumCoverScenesPerOpen = 2;
 
@@ -280,15 +282,24 @@ namespace Ygo.Engine.Campaign
         public static string AlbumCoverEvent(string coverId) => AlbumCoverPrefix + coverId;
         /// <summary>"albumstamp:&lt;stamp id&gt;": a stamp's scene, on the next Album open after it's recorded (Gus's keepsake: gus-last-page).</summary>
         public static string AlbumStampEvent(string stampId) => AlbumStampPrefix + stampId;
+        /// <summary>"firstspread:&lt;spread id&gt;": the first counted spread's scene, on the next Album open after it's finished (<see cref="AlbumSpreads.FirstFinished"/>).</summary>
+        public static string FirstSpreadEvent(string spreadId) => FirstSpreadPrefix + spreadId;
 
         /// <summary>
         /// Whether a trigger is one of the Album's new ones (`--campaign-test`'s TriggerOk): "albumcovers", "albumcover:&lt;id&gt;" for an
         /// earned cover in covers.txt, "albumstamp:&lt;id&gt;" for one of <see cref="AlbumStamps.All"/>. (The first open's "album" is older.)
         /// </summary>
-        public static bool IsAlbumTrigger(string trigger, CoverCatalog covers) =>
+        public static bool IsAlbumTrigger(string trigger, CoverCatalog covers) => IsAlbumTrigger(trigger, covers, null);
+
+        /// <summary>
+        /// <see cref="IsAlbumTrigger(string, CoverCatalog)"/>, and with the spreads catalog (JAK-44) "firstspread:&lt;id&gt;" for a
+        /// spread in spreads.txt that counts (First Pages and the Road can't be first, so they have no such scene).
+        /// </summary>
+        public static bool IsAlbumTrigger(string trigger, CoverCatalog covers, SpreadCatalog? spreads) =>
             trigger == AlbumCoversEvent
             || trigger.StartsWith(AlbumCoverPrefix, StringComparison.Ordinal) && covers.Get(trigger.Substring(AlbumCoverPrefix.Length)) is Cover c && c.Tier == CoverTier.Earned
-            || trigger.StartsWith(AlbumStampPrefix, StringComparison.Ordinal) && AlbumStamps.Get(trigger.Substring(AlbumStampPrefix.Length)) != null;
+            || trigger.StartsWith(AlbumStampPrefix, StringComparison.Ordinal) && AlbumStamps.Get(trigger.Substring(AlbumStampPrefix.Length)) != null
+            || spreads != null && trigger.StartsWith(FirstSpreadPrefix, StringComparison.Ordinal) && spreads.Get(trigger.Substring(FirstSpreadPrefix.Length)) is Spread sp && sp.Counts;
 
         /// <summary>
         /// The events an Album open raises, for <see cref="Pending"/> and the app's story player (in this order): "album" (the first
@@ -296,8 +307,9 @@ namespace Ygo.Engine.Campaign
         /// batch (never gated with after:, so an old save's first open plays the gift before a cover for it): up to
         /// <see cref="AlbumCoverScenesPerOpen"/> "albumcover:&lt;id&gt;" for earned covers you own whose scene hasn't played (oldest stamp
         /// first), "albumcovers" once the Library is open, and "albumstamp:&lt;id&gt;" for each recorded stamp (Gus's
-        /// gus-last-page only once his keepsake is given: with the card missing from the data, the scene waits for it).
-        /// Read only: nothing is marked seen here.
+        /// gus-last-page only once his keepsake is given: with the card missing from the data, the scene waits for it), then
+        /// "firstspread:&lt;id&gt;" for the first counted themed spread finished (<see cref="AlbumSpreads.FirstFinished"/>: one id per
+        /// save, ever, so only one first-spread scene can play). Read only: nothing is marked seen here.
         /// </summary>
         public List<string> AlbumOpenEvents(Profile profile, CoverCatalog covers)
         {
@@ -324,6 +336,7 @@ namespace Ygo.Engine.Campaign
                 if (stamp.Id == AlbumStamps.GusLastPage && !Keepsakes.Given(profile, Keepsakes.GusAlbum)) continue;
                 events.Add(AlbumStampEvent(stamp.Id));
             }
+            if (AlbumSpreads.FirstFinished(profile) is string first) events.Add(FirstSpreadEvent(first));
             return events;
         }
 

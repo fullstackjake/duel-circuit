@@ -45,18 +45,7 @@ namespace YgoCampaign.Game
             Redraw();
         }
 
-        private void SwitchShelf(bool themes)
-        {
-            if (_themesShelf == themes) return;
-            ClearStatus();
-            _themesShelf = themes;
-            _shelfPage = 0;
-            _shelfCursor = 0;
-            _shelfText = "";
-            _shelfSearch.SetTextWithoutNotify("");
-            Flip();
-            Redraw();
-        }
+        private void SwitchShelf(bool themes) => SwitchShelfTo(themes ? 1 : 0);
 
         /// <summary>The shelf's spines in order: filtered by the search and the chips, sorted, sealed sets always last.</summary>
         private List<SetChecklist> ShelfList()
@@ -95,6 +84,9 @@ namespace YgoCampaign.Game
             Clear(_shelfRoot);
             _spines.Clear();
             _shelfMark = null;
+            // The third shelf (JAK-44): the themed spreads (AlbumScreen.Spreads).
+            if (_spreadsShelf && SpreadsOn) { DrawSpreadShelf(); return; }
+            _spreadsShelf = false;
             var list = ShelfList();
             int pages = Math.Max(1, (list.Count + 21) / 22);
             _shelfPage = Mathf.Clamp(_shelfPage, 0, pages - 1);
@@ -294,6 +286,8 @@ namespace YgoCampaign.Game
             _tab = Tab.Sets;
             _focus = Focus.Pages;
             _related = null;
+            _openSpread = null;
+            _spreadsShelf = false;
             _openSet = c;
             _checkFilter = 0;
             SetChecklistView(c, keepCursor: false);
@@ -321,6 +315,13 @@ namespace YgoCampaign.Game
 
         private void SetCheckFilter(int filter)
         {
+            if (_openSpread != null)
+            {
+                _checkFilter = filter;
+                SpreadView(keepCursor: true);
+                Redraw();
+                return;
+            }
             if (_openSet == null) return;
             var keep = CursorPocket?.Code ?? 0;
             _checkFilter = filter;
@@ -456,6 +457,8 @@ namespace YgoCampaign.Game
         {
             var c = _index?.Sets.FirstOrDefault(s => s.Set.Info.Code == set.Info.Code);
             _themesShelf = false;
+            _spreadsShelf = false;
+            _openSpread = null;
             _openSet = null;
             if (c == null || (c.Sealed && c.Owned == 0))
             {
@@ -483,7 +486,7 @@ namespace YgoCampaign.Game
         public void DebugOpenChecklist(SetChecklist c) => OpenChecklist(c);
         public void DebugOpenSpine(SetChecklist c) => OpenSpine(c);
         public void DebugCloseSet() => CloseSet();
-        public void DebugShelf(bool themes) { if (_tab != Tab.Sets) ShowTab(Tab.Sets); if (_openSet != null) CloseSet(); SwitchShelf(themes); }
+        public void DebugShelf(bool themes) { if (_tab != Tab.Sets) ShowTab(Tab.Sets); if (_openSet != null) CloseSet(); if (_openSpread != null) CloseSpread(); SwitchShelf(themes); }
         public void DebugCheckFilter(int filter) => SetCheckFilter(filter);
         /// <summary>For checks: each spine shown, its words (no markup) and kind.</summary>
         public List<(string kind, string words)> DebugSpines => _spines.Select(s => (s.rt.name, string.Join(" | ", s.rt.GetComponentsInChildren<Text>()
