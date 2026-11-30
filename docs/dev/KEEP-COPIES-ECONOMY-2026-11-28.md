@@ -13,7 +13,7 @@ comes from a model.
 - the shop-price and proof sims (SHOP-PRICES-2026-11-01, PROOF-2026-11-01, `build/scratch-econ/campaign-sim.log`);
 - the bank model in ENDGAME-ECONOMY-2026-11-25;
 - a scratch Monte Carlo of one booster set's pulls under each keep rule:
-  `/private/tmp/claude-501/-Users-jeykjoseph-Games/4e3d2e53-7be3-4fae-aee3-c2bceb1ee7e6/scratchpad/keepsim.py`
+  `keepsim.py` in the session's scratch folder
   (not committed). The modelled set has 60 Commons, 20 Rares, 10 Supers, 8 Ultras and 5 Secrets: 7 Commons, 1 Rare
   slot and 1 foil slot a pack at 300 DP, the pack grade odds of `Grades`, and a sell price of min(V/4, Paid/2).
 

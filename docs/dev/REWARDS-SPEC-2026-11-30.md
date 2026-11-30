@@ -32,7 +32,7 @@ Defaults taken (the design's recommendations; say if one should change):
   RecipeBookScreen.cs (its packs open on the pack screen), a new DuelController.PackCheck.cs called from
   `-shopcheck` (DuelController.Shop.cs for the hook). Design sections 3 and 5 (P rows).
 - **Shared Unity:** only one Unity process or app check may run at a time. Before any Unity batch build or app run,
-  take the lock: `mkdir /Users/jeykjoseph/Games/YgoCampaign/build/.unity-lock` (retry every 30 s until it succeeds);
+  take the lock: `mkdir build/.unity-lock` (from the repository root) (retry every 30 s until it succeeds);
   remove it with `rmdir` right after. Never hold it while editing.
 
 ## How to verify

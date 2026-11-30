@@ -357,7 +357,7 @@ The owner should listen once: turn one page each way, hold E for two seconds, an
 
 ## 7. Prototype files (scratch, not in the repo)
 
-`/private/tmp/claude-501/-Users-jeykjoseph-Games/4e3d2e53-7be3-4fae-aee3-c2bceb1ee7e6/scratchpad/audio/proto/`
+The session's scratch folder, `scratchpad/audio/proto/`
 (`Sfx.Album.cs`, `Program.cs`, the copied sources) and `.../scratchpad/audio/wav/` (each sound, the held and wheel
 streams, the stamp layerings), measurements in `.../scratchpad/audio/measure.txt`. A reboot may clear them.
 
