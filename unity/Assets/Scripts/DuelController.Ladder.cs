@@ -195,6 +195,7 @@ namespace YgoCampaign.Game
                 TotalDp = profile.Dp,
                 Progress = ladder.Rungs.Select(s => Ladder.Beaten(state, s)).ToList(),
                 ProgressItem = "Rung", ProgressTitle = "THE LADDER",
+                Portrait = seat.Character.Id, // (the tally comes with the reward: CampaignState.FillNews)
             };
             if (winner == 0)
             {
@@ -236,6 +237,7 @@ namespace YgoCampaign.Game
             var againKey = same ? key : nextSeat?.Key;
             var againLabel = same ? "Rematch" : nextSeat == null ? "The ladder" : nextSeat.IsVisitor ? "Next visitor" : "Next rung";
             LadderAgainLabel = againLabel;
+            if (same) r.RetryButton = 1; // a loss's primary: the same seat again (REWARDS-UI 1.4, Quiet)
             Action cont = () => PlayResultStory(story, () => _campaignScreen.OpenLadder(reward.Summary));
             Action again = Requeued(story, () => { if (againKey != null) ShowLadderVersus(againKey); else _campaignScreen.OpenLadder(); });
             Action shop = Requeued(story, () => _shop.Open());

@@ -93,13 +93,19 @@ namespace YgoCampaign.Game
         /// </summary>
         public void OpenFromEditor(uint code) => Open(null, code);
 
+        /// <summary>
+        /// The Album on a card's pocket (the Cards tab, the cursor on it), opened the usual way: Back reads "Back" and closes it
+        /// (an unlock card's "See it in the Album", REWARDS-UI 2.4). Nothing of the editor's.
+        /// </summary>
+        public void OpenOnCard(uint code) => Open(null, code, fromEditor: false);
+
         /// <summary>Opened from the deck editor (its Back reads "Back to deck").</summary>
         public bool FromEditor { get; private set; }
 
-        private void Open(PackSet? set, uint editorCode)
+        private void Open(PackSet? set, uint editorCode, bool fromEditor = true)
         {
             if (_state.Profile == null) return;
-            FromEditor = editorCode != 0;
+            FromEditor = editorCode != 0 && fromEditor;
             BoughtHere = false;
             _backButton.GetComponentInChildren<Text>().text = FromEditor ? "Back to deck" : "Back";
             bool link = set != null || editorCode != 0;
@@ -152,7 +158,7 @@ namespace YgoCampaign.Game
                 Enqueue("Gus", Pad ? "LB and RB turn the pages. Take your time." : "Q and E turn the pages. Take your time.");
             }
             if (set != null) OpenSetFromShop(set);
-            else if (FromEditor) OpenOnCard(editorCode);
+            else if (editorCode != 0) ShowCardPocket(editorCode);
             else ShowTab(_tab);
             // The opening order (UI 13.1): the closed cover if due, then the stamps land, then Gus's reveal, then the queue.
             if (!link && _tab == Tab.Front)
@@ -172,7 +178,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The Cards tab with the cursor on a card's first pocket (pages, focus on them).</summary>
-        private void OpenOnCard(uint code)
+        private void ShowCardPocket(uint code)
         {
             _focus = Focus.Pages;
             _related = null;

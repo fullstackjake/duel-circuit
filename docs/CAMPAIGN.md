@@ -9,6 +9,8 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
 - [Two ways to play](#two-ways-to-play)
 - [The circuit map](#the-circuit-map)
 - [Before and after a duel](#before-and-after-a-duel)
+  - [The results screen](#the-results-screen)
+  - [Unlock cards](#unlock-cards)
 - [The story](#the-story)
 - [Gus's Lessons](#guss-lessons)
 - [Your decks in the campaign](#your-decks-in-the-campaign)
@@ -16,6 +18,7 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
 
 **Part 2: Cards and DP**
 - [The Card Shop](#the-card-shop)
+  - [Opening a pack](#opening-a-pack)
 - [Every copy is its own card](#every-copy-is-its-own-card)
 - [The Grading Desk](#the-grading-desk)
 - [Levels, EXP and Card Tokens](#levels-exp-and-card-tokens)
@@ -135,12 +138,64 @@ Gauntlet at the top.
 - a **Scout** button for a scouting report (see [Stuck?](#stuck-scouting-advice-and-loaner-decks)).
 
 **After:** a results screen shows:
-- your opponent's reaction,
-- the DP and EXP (experience points) you earned,
+- your opponent's portrait and their reaction,
+- the DP and EXP (experience points) you earned, counting up,
 - your progress in the circuit,
-- in gold, anything that just opened: the next circuit, new shop sets, a new ban list ahead.
+- four facts about the duel, and a line about what is next.
 
-From there: **Continue**, **Rematch**, or go to the **Card Shop**.
+From there: **Continue**, **Rematch**, or go to the **Card Shop**. Anything that just opened comes next, one
+[unlock card](#unlock-cards) at a time.
+
+### The results screen
+
+The numbers count up. The DP rows count one by one, then your total, then the EXP bar fills. A level-up wraps the bar and
+flashes "LEVEL UP!". A plain win takes about 3 seconds. Nothing takes longer than 4.5.
+
+**There is no speed setting.** Press any key, click, or press any pad button, and the whole count-up finishes at once.
+Until it ends, no button is highlighted, so **Enter** or **A** finishes it and nothing else.
+
+The celebration grows with what you did:
+
+| Tier | When | What you see |
+|---|---|---|
+| **Quiet** | Any loss or draw | A softer, shorter count-up. **Rematch** is the main button. DP and EXP still count. |
+| **Win** | A win with none of the rest | The full count-up, the facts and the next line. |
+| **Standout** | A win with no damage taken, or one that you won from 1,000 LP or less | A ribbon: "FLAWLESS" or "COMEBACK". The fact that earned it shows in green. |
+| **Clear** | A circuit, Tag Cup, Library cup, bracket title, alley table or ladder rung cleared, or a Format Master stamp earned | A ribbon with its name ("CIRCUIT CLEARED", "TITLE WON"...). The progress chips light up, and the last one stamps. |
+| **Crown** | The last circuit of a band, the Every Era final, or the top of the Champion's Ladder | A full-screen crown moment ("CLEARED", "WON", "THE TOP"), then everything Clear has. About 2 seconds; any input skips it. |
+
+**Facts.** Four chips under the panels: turns, your biggest hit, the finishing card (or your most damage in one turn), and
+damage taken (or your lowest LP, after a comeback). After a loss: turns, your biggest hit, your most in one turn, your
+lowest LP. A replay has no facts. **Next** says what is waiting ("Next: Match 4 against Vera"). Short notes under it
+cover what gives nothing, like "A loss keeps your rung."
+
+**Reduced motion** draws everything at its end at once, with one sound.
+
+### Unlock cards
+
+Each thing that just opened has its own card, shown after you press **Continue** and before the story scenes:
+
+| Card | What it tells you | Its button |
+|---|---|---|
+| **Gift**, **Bond gift**, **A spare**, **Trade** | A card from an opponent. It arrives face down and turns over. | See it in the Album |
+| **Trade offer** | A partner will trade with you (bond 3) | |
+| **Bounty** | What Gus paid: a card, or a Card Token | |
+| **Level up** | The level, its DP and what the next level pays. Several levels make one card. | |
+| **Card Tokens** | Every token from this result on one card, and where they came from | Spend token(s) |
+| **Recipe** | A deck you can now build | Open Recipe Book |
+| **New circuit** | The circuit or band, its first match, a new Tag Cup, a new ban list | Open my deck (when cards in it must go) |
+| **Card Shop** | New sets on sale | Visit the shop |
+| **New place** | The Format Library, the Every Era final, the Back Alley, a new alley table, a guest who can partner | |
+| **Set complete**, **New poster** | Gus's framed card and its poster | Hang it on my plate |
+| **Album stamp** | A new stamp waits | Open the Album |
+| **News** | Any other line | |
+
+- **Next** shows the next card. On the last card it reads **Continue**. **Skip all** goes straight to the story.
+- A card's button opens that screen over the results. Close it and the next card shows.
+- The cards come in that order: gifts, bounty, level, tokens, recipe, circuit, shop, places, sets and posters, stamps, news.
+- A circuit you cleared is not a card. The results screen celebrates it.
+- **Rematch** and **Card Shop** keep the cards for later. They show before the story on the next campaign screen. Quit
+  the game and they are gone: the news is still on the bar's counts.
 
 ## The story
 
@@ -242,7 +297,7 @@ set's row (like "41/144") opens its checklist in the [Album](#the-album).
 - Pull rates are a little kinder than the real sets: about 1 pack in 3 or 4 has an Ultra Rare, and 1 in 7 a Secret
   Rare.
 - Prices go by the set's year: from 150 DP for the oldest sets to 600 DP for the newest. Sets with no Commons cost more.
-- Cards come face down. Click each one, or **Reveal all**. Rare cards glow and burst as they flip.
+- A pack opens out of its wrapper. See [Opening a pack](#opening-a-pack).
 - New sets open as you clear bands.
 
 **Booster boxes.** The 3 or 4 sets at the top of the shop, under **FOR THE** and your circuit's name, hold cards your
@@ -265,6 +320,20 @@ to your collection and saves it as one of your decks.
 
 **Your wishlist.** Cards you're missing for a recipe can go on a wishlist. In the shop, the wishlist button sorts sets
 by how many of those cards each pack might give you.
+
+### Opening a pack
+
+The pack shows as a wrapper in the set's colour, with its name, its code and its odds printed on the back. It tears by
+itself after 0.35 seconds. Any key or click tears it at once. The cards fall into a grid, face down, **rarest last**.
+
+- Click a card, press **Enter**, or press **Reveal all** (**R**, or **Y** on a pad). Reveal all turns the common cards
+  quickly, waits a beat, then turns each hit on its own.
+- **Rare** and better show their rarity in a coloured pill under the card, and a shine sweeps over the card.
+  **Ultra Rare** and better also get a spotlight: the card lifts, the rest dim, and its rarity shows in big letters.
+- Any input while Reveal all runs finishes everything at once. Only the best card's sound plays.
+- Tags: **NEW** (a card you didn't own), **NEW VERSION**, **4TH COPY** or **+n DP** (sold on arrival).
+- Before you turn a card, the side panel shows the pack's odds.
+- Recipe Book packs open the same way. Prize Packs and Contraband Packs too.
 
 ### A 4th copy?
 
@@ -352,7 +421,8 @@ Every campaign duel earns **EXP** (experience points): more for wins, harder cir
 
 ## The Card Trader
 
-Open the **Card Trader** from the Card Shop. Card Tokens buy one copy of almost any card, from any era.
+Open the **Card Trader** from the **Trader** button on the campaign bar (key **T**), or from the Card Shop. The button
+reads **Trader (3)** when you have 3 Card Tokens to spend. Card Tokens buy one copy of almost any card, from any era.
 
 | If the card's lowest rarity is… | Price |
 |---|---|
@@ -373,7 +443,7 @@ Open the **Card Trader** from the Card Shop. Card Tokens buy one copy of almost 
 Open the **Recipe Book** on the campaign screen. It lists every deck the campaign's duelists play: 82 recipes, grouped
 by map region. (These are different from the 74 historic tournament decks.)
 
-- **Beat a duelist** while they play a deck to unlock its recipe. The results screen tells you.
+- **Beat a duelist** while they play a deck to unlock its recipe. A Recipe [unlock card](#unlock-cards) tells you.
 - **Decks change.** If a duelist's deck was swapped in a later version and you had already beaten the old one, you keep
   the old recipe: it shows "in an earlier version" and stays unlocked. You also have the new one, and no DP moves.
 - **A locked recipe** tells you who to beat, and where.
@@ -387,7 +457,8 @@ by map region. (These are different from the 74 historic tournament decks.)
     turn (a [Replay Lesson](#replay-lessons)).
 - A recipe you already own every card of says so ("You already own every card in it.") when you unlock it.
 - **Recipe packs:** a pack of 9 cards from that recipe, missing cards first. Price goes by the band where you meet the
-  deck: from 300 DP (Beginner) to 2,500 DP (Master and Gauntlet).
+  deck: from 300 DP (Beginner) to 2,500 DP (Master and Gauntlet). It opens on the pack screen, like a shop pack. A recipe
+  you own every card of sells no packs.
 - **Buy what's missing:** every missing card at once, at its lowest rarity. For decks from later bands there's an
   extra fee on top, so it costs more than the cards alone.
 
@@ -495,7 +566,7 @@ A stamp is recorded once, with the date you met it. It is never tested again, so
 A keepsake does not count toward the slab or Gem Mint stamp. "Own a slab" means a slab you made or bought.
 
 **How you hear of a stamp.** Right after a shop buy, a trade, a van sale, a Recipe Book action or a Grading Desk
-action, the status line adds "...and a new Album stamp." A duel's results show one extra row, "A new stamp waits in your
+action, the status line adds "...and a new Album stamp." After a duel, an Album stamp [unlock card](#unlock-cards) says "A new stamp waits in your
 Album." (it is for show: it is not a reward and not a story scene). The **Album** button gets a mark while a stamp waits.
 
 **The landing.** The stamps land on the bookplate the next time you open the Album: a `stamp` sound for each, one chime

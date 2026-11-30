@@ -285,6 +285,7 @@ namespace YgoCampaign.Game
                 Quote = winner == 0 ? g.Character.LoseLine : winner == 1 ? g.Character.WinLine : "",
                 Circuit = gd.tag ? $"Special guest · Tag duel against {g.Character.Name} & {g.Partner.Name}" : $"Special guest · {g.Character.DisplayName}",
                 TotalDp = profile.Dp,
+                Portrait = g.Character.Id, // (the tally comes with the reward: CampaignState.FillNews)
             };
             if (winner == 0)
             {

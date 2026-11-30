@@ -91,8 +91,11 @@ namespace YgoCampaign.Game
         }
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;
 
-        /// <summary>What the opening screen shows: a bought pack, a box's best pulls, or a bracket's Prize Packs.</summary>
-        private enum Showing { Pack, Box, Prize }
+        /// <summary>
+        /// What the opening screen shows: a bought pack, a box's best pulls, a bracket's Prize Packs, a Recipe Book pack (over
+        /// the book), or a check's showcase of given pulls.
+        /// </summary>
+        private enum Showing { Pack, Box, Prize, Recipe, Showcase }
         private Showing _showing;
 
         private sealed class PackCard
@@ -113,6 +116,15 @@ namespace YgoCampaign.Game
             public RawImage? Glow;
             /// <summary>Shows the face-up card in the side panel (set as it turns over).</summary>
             public Action? Read;
+            /// <summary>Where the card lies once dealt (its slot's place in the grid), and its fade (the deal, the spotlight's dim).</summary>
+            public Vector2 Home;
+            public CanvasGroup Group = null!;
+            /// <summary>Its turn is a moment still running (started on <see cref="TurnFrame"/>); its face is drawn; its sounds are queued.</summary>
+            public bool Turning, FaceShown, SoundsQueued;
+            public int TurnFrame;
+            public Coroutine? Routine;
+            /// <summary>The NEW or NEW VERSION tag, which pops as the face shows.</summary>
+            public RectTransform? Pop;
         }
 
         public void Init(CampaignState state, ICardDataProvider cards)
@@ -140,6 +152,7 @@ namespace YgoCampaign.Game
             int ready = profile == null ? 0 : GradingDesk.Ready(profile);
             _deskLabel.text = ready > 0 ? $"Grading Desk <color={T.GoodHex}>({ready})</color>" : "Grading Desk";
             _root.gameObject.SetActive(true);
+            if (_opening.gameObject.activeSelf) { StopAllCoroutines(); EndMoments(); } // a pack left open: its moments end with it
             _opening.gameObject.SetActive(false);
             if (_state.Shop == null || _state.Shop.Sets.Count == 0 || profile == null)
             {
@@ -173,10 +186,29 @@ namespace YgoCampaign.Game
             Select(pick, page: true);
         }
 
+        /// <summary>A visit (as <see cref="Open"/>) on the New arrivals shelf's first set (an unlock card's "Visit the shop").</summary>
+        public void OpenOnNewArrivals()
+        {
+            Open();
+            if (_shelves?.NewArrivals.FirstOrDefault(r => r.Set != null)?.Set is PackSet fresh && IsOpen) Select(fresh, page: true);
+        }
+
+        /// <summary>For checks: the set selected sits on the New arrivals shelf.</summary>
+        public bool DebugOnNewArrivals => _selected != null && _shelves != null && _shelves.NewArrivals.Any(r => r.Set == _selected);
+
         public void Close()
         {
+            StopMoments();
             _root.gameObject.SetActive(false);
             Closed?.Invoke();
+        }
+
+        /// <summary>The shop going away with a pack open: its moments, due sounds and sweeps end (the opening stays as it is).</summary>
+        private void StopMoments()
+        {
+            if (_opening == null || !_opening.gameObject.activeSelf) return;
+            StopAllCoroutines();
+            EndMoments();
         }
 
         /// <summary>
@@ -185,6 +217,7 @@ namespace YgoCampaign.Game
         /// </summary>
         public void Hide()
         {
+            StopMoments();
             if (_root != null) _root.gameObject.SetActive(false);
         }
 
@@ -755,7 +788,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A card face at a rarity, centered at a point in <paramref name="parent"/>.</summary>
-        private RectTransform Face(RectTransform parent, Vector2 center, Vector2 size, uint code, Rarity rarity, float strength, CopyLook look = default)
+        private RectTransform Face(RectTransform parent, Vector2 center, Vector2 size, uint code, Rarity rarity, float strength, CopyLook look = default, uint cover = 0)
         {
             var info = _cards.Get(code);
             var card = new FieldCard
@@ -764,7 +797,7 @@ namespace YgoCampaign.Game
                 Defense = info?.Defense ?? 0, Position = 0x1, IsPublic = true,
             };
             var view = CardView.Create(parent, center, size, card, info, 0, true, null, offField: true);
-            foreach (var art in view.GetComponentsInChildren<RawImage>()) CardFoil.Apply(art, info, rarity, strength, look);
+            foreach (var art in view.GetComponentsInChildren<RawImage>()) CardFoil.Apply(art, info, rarity, strength, look, cover);
             foreach (var g in view.GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
             return (RectTransform)view.transform;
         }
@@ -810,6 +843,10 @@ namespace YgoCampaign.Game
             // The cards are laid out on the same 1920x1080 frame as the title, summary and buttons (top-left anchored), so
             // their captions keep their room above the summary at any aspect ratio.
             _packCards = Ui.Box(_opening, 0, 0, 1920, 1080);
+            // An Ultra Rare or better's name, big above the pack, from its spotlight until the next card turns (10 px above the
+            // design's 128, clear of the top row's condition chips).
+            _bigName = Ui.Text(Ui.Box(_opening, 0, 118, 1660, 44), "", TextRole.Title, T.Gold);
+            Typography.Strong(_bigName);
             // What a revealed card does: hover it.
             var infoBox = Ui.Box(_opening, 1470, 150, 420, 700);
             Ui.Image(infoBox, T.GlassSoft.WithAlpha(0.92f));
@@ -836,11 +873,12 @@ namespace YgoCampaign.Game
             _openingSummary.supportRichText = true;
             _openingVoice = Ui.Text(Ui.Box(_opening, 0, 944, 1660, 32), "", TextRole.Body, T.TextSoft);
             _openingVoice.supportRichText = true;
-            _revealAll = Ui.BoxButton(_opening, 430, 984, 240, 56, "Reveal all", () => StartCoroutine(RevealAll()), TextRole.Label).gameObject;
+            _revealAll = Ui.BoxButton(_opening, 430, 984, 240, 56, "Reveal all", StartRevealAll, TextRole.Label).gameObject;
             _openAnother = Ui.BoxButton(_opening, 710, 984, 240, 56, "Next pack", () =>
             {
-                // Prize Packs: the next one won; the shop's: the next one bought (or another).
+                // Prize Packs: the next one won; a Recipe Book pack: another bought there; the shop's: the next one bought (or another).
                 if (_prizing) { if (_prizeQueue.Count > 0) OpenPrize(_prizeTitle, _prizeQueue.Dequeue()); }
+                else if (_showing == Showing.Recipe) RecipeAnother();
                 else if (_openSet != null) OpenPack(_openSet);
             }, TextRole.Label);
             _openAnother.targetGraphic.color = T.Primary; // the opening screen's one primary
@@ -896,6 +934,10 @@ namespace YgoCampaign.Game
                          + (IsReal(_openSet) && total > 0 && owned > before ? $" · Set {owned}/{total} (+{owned - before})" : "") + ".";
                 if (unlocks.Length > 0) opened += $" <color={T.GoldSoftHex}>{unlocks}</color>";
             }
+            StopAllCoroutines();
+            EndMoments();
+            var held = TakeHeldUnlocks();
+            if (held.Length > 0) opened += (opened.Length > 0 ? " " : "") + $"<color={T.GoldSoftHex}>{held}</color>";
             _opening.gameObject.SetActive(false);
             // The collection grew: the rows' set progress and tags again.
             Restock();
@@ -928,17 +970,19 @@ namespace YgoCampaign.Game
             _state.Save();
             // A set completed by this pack: its framed card and poster (card unlocks; saved when it pays).
             int copiesBefore = _state.Profile!.Collection.Total;
-            _openingUnlocks.text = _state.CheckSets();
+            // Held until the last card is face up (Summarize): "Gus frames..." or a new stamp would give the pull away.
+            _heldUnlocks = _state.CheckSets();
+            _openingUnlocks.text = "";
             _unlockCopies = _state.Profile!.Collection.Total - copiesBefore;
-            if (_openingUnlocks.text.Length > 0) _status.text = $"<color={T.GoldSoftHex}>{_openingUnlocks.text}</color>";
 
             _openingTitle.text = $"{set.Info.Name}";
             _openingSummary.text = "Click a card to flip it.";
             _openingVoice.text = "";
+            _cardInfo.text = OddsInfo(set); // the odds until the first card turns
             _revealAll.SetActive(true);
             _openAnother.GetComponentInChildren<Text>().text = _packsLeft > 0 ? $"Next pack ({_packsLeft} left)" : $"Another · {set.Price} DP";
             ArrangeButtons();
-            DealPack();
+            DealPack(WrapperOf(set));
         }
 
         private PackCardTags? TagsOf(uint code) => _tags == null ? null : PackTags.For(Banlist.BaseCode(code, _cards), _tags);
@@ -1003,10 +1047,11 @@ namespace YgoCampaign.Game
                                    + $" · You have <color={T.GoldHex}>{profile.Dp:N0} DP</color>";
             _openingVoice.text = Say(_state.Voice.Pick("box", profile, _state.Circuits, NoFill));
             _state.Save();
+            _cardInfo.text = OddsInfo(set);
             _revealAll.SetActive(true);
             _openAnother.gameObject.SetActive(false);
             ArrangeButtons();
-            DealPack();
+            DealPack(); // no wrapper: the box's summary is up from the start
         }
 
         /// <summary>" · Set 42/60 (+1)" for a real set (empty otherwise).</summary>
@@ -1021,6 +1066,8 @@ namespace YgoCampaign.Game
         private void ClearOpening()
         {
             StopAllCoroutines();
+            EndMoments();
+            if (TakeHeldUnlocks() is { Length: > 0 } held) _status.text = $"<color={UiTheme.Current.GoldSoftHex}>{held}</color>";
             _opening.gameObject.SetActive(true);
             _opening.SetAsLastSibling();
             for (int i = _packCards.childCount - 1; i >= 0; i--) Destroy(_packCards.GetChild(i).gameObject);
@@ -1032,8 +1079,11 @@ namespace YgoCampaign.Game
             _cardInfo.text = "Hover a revealed card to read it.";
         }
 
-        /// <summary>Lays <see cref="_pack"/> out face down and deals it in.</summary>
-        private void DealPack()
+        /// <summary>
+        /// Lays <see cref="_pack"/> out face down and deals it in: out of its drawn wrapper (<paramref name="wrap"/>: a pack),
+        /// or growing in place (a box). Reduced motion (and checks) put the cards straight in their slots.
+        /// </summary>
+        private void DealPack(WrapperLook? wrap = null)
         {
             // Two rows: 5 then the rest, the best cards at the end; left of center, clear of the card info box on the right.
             // A pack of five (a Prize Pack) is one row, a little lower. Under each card: its rarity, name and why it matters.
@@ -1043,7 +1093,9 @@ namespace YgoCampaign.Game
                 var card = _pack[i];
                 int row = i < 5 ? 0 : 1, col = i < 5 ? i : i - 5, inRow = row == 0 ? Math.Min(5, _pack.Count) : _pack.Count - 5;
                 var center = new Vector2((col - (inRow - 1) / 2f) * 220 - 130, row == 0 ? (_pack.Count <= 5 ? 60 : 226) : -152);
+                card.Home = center;
                 card.Slot = Ui.Placed("Slot", _packCards, center, size);
+                card.Group = card.Slot.gameObject.AddComponent<CanvasGroup>();
                 if (card.Hit)
                 {
                     // Hits glow through the back before they're turned.
@@ -1057,44 +1109,436 @@ namespace YgoCampaign.Game
                 // The player's card back picture, or the drawn one (navy, gold border and star) the duel uses too.
                 CardView.DrawBack(card.Back);
                 var flip = card;
-                Ui.Clickable(card.Back, () => StartCoroutine(Reveal(flip)), hover: () => PointCard(flip));
-                card.Slot.localScale = Vector3.one * 0.6f;
+                Ui.Clickable(card.Back, () => StartTurn(flip), hover: () => PointCard(flip));
             }
-            StartCoroutine(DealIn());
-        }
-
-        private IEnumerator DealIn()
-        {
-            PackSounds.Opened();
-            for (int i = 0; i < _pack.Count; i++)
+            if (Still)
             {
-                var slot = _pack[i].Slot;
-                PackSounds.Dealt(i);
-                StartCoroutine(Tween(0.22f, t => { if (slot != null) slot.localScale = Vector3.one * Mathf.Lerp(0.6f, 1f, EaseOutBack(t)); }));
-                yield return new WaitForSecondsRealtime(0.05f);
+                PackSounds.Opened(); // the tear is heard, with nothing to watch
+                return;
+            }
+            foreach (var card in _pack)
+            {
+                card.Slot.localScale = Vector3.one * 0.6f;
+                if (wrap == null) continue;
+                // Inside the pack until it tears: unseen, and not to be clicked through it.
+                card.Slot.anchoredPosition = Mouth;
+                card.Group.alpha = 0;
+                card.Group.blocksRaycasts = false;
+            }
+            if (wrap != null) BuildWrapper(wrap);
+            _dealing = true;
+            _torn = false;
+            _dealFrame = Time.frameCount;
+            _dealRoutine = StartCoroutine(Deal(wrap != null));
+        }
+
+        // ---- The reveal's moments (REWARDS-UI-2026-11-30 section 3) --------------------------------------------------------
+        //
+        // The wrapper and the deal, each card's turn (with its spotlight at Ultra Rare and up), Reveal all and the set count
+        // are moments: they only decorate, every button is live from the first frame, and any input (a key, a click, a pad
+        // button) finishes the ones running, drawn at their end, before it acts (the Album's rule; a moment that started this
+        // frame plays on). Reduced motion draws every end state at once (the pills, the halos and the big name still show);
+        // checks do the same unless a step turns DebugSkipMoments off.
+
+        /// <summary>For checks: every moment drawn at its end at once (on in check runs; the pack reveal's own steps turn it off).</summary>
+        public bool DebugSkipMoments { get; set; } = SkipsMoments(Environment.GetCommandLineArgs());
+
+        /// <summary>
+        /// Whether a launch skips the moments by default: an automated `-*check` only (not -p0/-p1, -editor or -autoclick,
+        /// which a person watches).
+        /// </summary>
+        public static bool SkipsMoments(IEnumerable<string> args) => args.Any(a => a.Length > 6 && a.StartsWith("-") && a.EndsWith("check", StringComparison.Ordinal));
+        private bool Still => FxSettings.ReducedMotion || DebugSkipMoments;
+
+        /// <summary>The pack's mouth (the wrapper's top edge, in the cards' frame), where the cards come out.</summary>
+        private static readonly Vector2 Mouth = new Vector2(-130, 196);
+        /// <summary>The opening shown: each pack moves it on, so a Reveal all from an earlier pack stops.</summary>
+        private int _gen;
+        private RectTransform? _wrapper, _wrapperTop;
+        private bool _dealing, _torn;
+        private int _dealFrame;
+        private Coroutine? _dealRoutine;
+        private bool _revealingAll;
+        private int _revealAllFrame, _revealToken;
+        /// <summary>The card in the spotlight (lifted, the rest dimmed), null when none.</summary>
+        private PackCard? _spot;
+        private Text _bigName = null!;
+        /// <summary>The turns' sounds, due at (unscaled) times: a fast-forward drops them and plays the best card's once.</summary>
+        private readonly List<(float at, string name, float volume, PackCard? card)> _due = new List<(float, string, float, PackCard?)>();
+        /// <summary>The cards in the order they turned (indexes in <see cref="_pack"/>).</summary>
+        private readonly List<int> _turnOrder = new List<int>();
+        private readonly List<float> _turnTimes = new List<float>();
+        private bool _counting;
+        private int _countFrame;
+        private string _countFinal = "";
+        private Coroutine? _countRoutine;
+
+        /// <summary>For checks: sweeps and prized moments started on turned cards, fast-forwards, moments an input finished.</summary>
+        public int DebugPackSweeps { get; private set; }
+        public int DebugPackFull { get; private set; }
+        public int DebugFastForwards { get; private set; }
+        public int DebugMomentsFinished { get; private set; }
+
+        private bool MomentRunning => _dealing || _revealingAll || _counting || _pack.Any(c => c.Turning);
+
+        /// <summary>The opening emptied: nothing runs on, nothing waits to sound, no sweep is left on a card that's gone.</summary>
+        private void EndMoments()
+        {
+            _gen++;
+            _dealing = _revealingAll = _counting = false;
+            _dealRoutine = _countRoutine = null;
+            foreach (var card in _pack) { card.Turning = false; card.Routine = null; } // (their coroutines were stopped)
+            _spot = null;
+            _wrapper = _wrapperTop = null; // (it goes with the cards)
+            _due.Clear();
+            _turnOrder.Clear();
+            _turnTimes.Clear();
+            if (_bigName != null) _bigName.text = "";
+            CardFoil.ClearPackSweeps();
+        }
+
+        /// <summary>An input this frame (any key, mouse button or pad button) finishes the moments running, drawn at their end.</summary>
+        private void FinishMoments()
+        {
+            int frame = Time.frameCount;
+            if (_dealing && _dealFrame < frame) { FinishDeal(); DebugMomentsFinished++; }
+            if (_revealingAll && _revealAllFrame < frame) FastForward();
+            foreach (var card in _pack.Where(c => c.Turning && c.TurnFrame < frame).ToList()) FinishTurn(card, sound: true);
+            if (_counting && _countFrame < frame) FinishCount();
+        }
+
+        private static bool AnyInputThisFrame()
+        {
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+            {
+                if (!device.enabled) continue;
+                if (device is UnityEngine.InputSystem.Keyboard k && k.anyKey.wasPressedThisFrame) return true;
+                if (device is UnityEngine.InputSystem.Mouse m && (m.leftButton.wasPressedThisFrame || m.rightButton.wasPressedThisFrame)) return true;
+                if (device is UnityEngine.InputSystem.Gamepad g)
+                    foreach (var c in g.allControls)
+                        if (c is UnityEngine.InputSystem.Controls.ButtonControl b && b.wasPressedThisFrame && !b.synthetic) return true;
+            }
+            return false;
+#else
+            return Input.anyKeyDown;
+#endif
+        }
+
+        /// <summary>R (or the pad's Y, its Extra action) on the opening: Reveal all.</summary>
+        private static bool RevealKey()
+        {
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+                if (device is UnityEngine.InputSystem.Keyboard k && k.enabled && k.rKey.wasPressedThisFrame) return true;
+            return UnityEngine.InputSystem.Gamepad.current != null && ControllerSupport.WasPressed(PadAction.Extra);
+#else
+            return Input.GetKeyDown(KeyCode.R);
+#endif
+        }
+
+        // The wrapper: a drawn pack in the set's colour (one of 8, picked by its code), its name, code and card count on the
+        // front, and the odds printed under them ("The odds are on the wrapper"). A Contraband Pack is in the alley's colours.
+        private sealed class WrapperLook
+        {
+            public string Name = "", Code = "", Count = "", OddsTitle = "ODDS PER PACK";
+            public List<string> Odds = new List<string>();
+            public Color Fill, Edge, Ink, Soft;
+        }
+
+        private static readonly string[] Hues = { "#9E2B3A", "#24599A", "#23744A", "#6E3A8E", "#A85E1E", "#17717A", "#8C2D68", "#4F6322" };
+
+        /// <summary>A pack's colour: one of <see cref="Hues"/>, the same every time for the same code (FNV-1a, not the runtime's hash).</summary>
+        private static WrapperLook Colored(WrapperLook w, string key, bool alley = false)
+        {
+            if (alley)
+            {
+                var a = UiTheme.BackAlley;
+                w.Fill = a.Panel; w.Edge = a.Deep; w.Ink = a.TextBright; w.Soft = a.Brass;
+                return w;
+            }
+            uint h = 2166136261;
+            foreach (var ch in key) h = (h ^ ch) * 16777619;
+            var fill = Ui.Hex(Hues[h % (uint)Hues.Length]);
+            w.Fill = fill;
+            w.Edge = Color.Lerp(fill, Color.black, 0.45f);
+            w.Ink = Ui.Hex("#F6F2E8");
+            w.Soft = Ui.Hex("#FFE3A0");
+            return w;
+        }
+
+        private WrapperLook WrapperOf(PackSet set) => Colored(new WrapperLook
+        {
+            Name = set.Info.Name, Code = set.Info.Code, Count = $"{_pack.Count} cards", Odds = OddsLines(set, all: false),
+        }, set.Info.Code);
+
+        /// <summary>A pack's odds, one line a rarity ("Ultra Rare · 1 in 3.0 packs"), rarest last; above the base only unless <paramref name="all"/>.</summary>
+        private static List<string> OddsLines(PackSet set, bool all)
+        {
+            bool rarity = IsReal(set) && PackCatalog.IsRaritySet(set);
+            var floor = rarity ? PackCatalog.BaseRarity(set) : Rarity.Common;
+            return PackOdds.For(set).Where(o => o.AtLeastOne > 0 && (all || o.Rarity > floor))
+                .Select(o => $"{CardFoil.ColoredName(o.Rarity)} · {PackOdds.Text(o)}").ToList();
+        }
+
+        /// <summary>The info panel before a card turns: "In a pack of {set}:" and its odds, one line a rarity.</summary>
+        private static string OddsInfo(PackSet set) =>
+            $"<b><size=22>In a pack of {set.Info.Name}:</size></b>\n" + string.Join("\n", OddsLines(set, all: true));
+
+        /// <summary>The drawn pack, 300 x 480 at layout 680, 300 (centred over the cards' columns), under the cards.</summary>
+        private void BuildWrapper(WrapperLook w)
+        {
+            var root = Ui.Placed("Wrapper", _packCards, new Vector2(-130, 0), new Vector2(300, 480));
+            root.SetAsFirstSibling(); // the cards slide out over it
+            root.gameObject.AddComponent<CanvasGroup>().blocksRaycasts = false;
+            var body = Ui.Stretched("Body", root, Vector2.zero, Vector2.one);
+            Ui.Image(body, w.Edge).raycastTarget = false;
+            var face = Ui.Box(body, 8, 8, 284, 434);
+            Ui.Image(face, w.Fill).raycastTarget = false;
+            var sheen = Ui.Placed("Sheen", face, new Vector2(-60, 90), new Vector2(360, 300)).gameObject.AddComponent<RawImage>();
+            sheen.texture = BoardFx.Textures.Glow;
+            sheen.color = new Color(1, 1, 1, 0.14f); // theme: kept, the pack's own print
+            sheen.raycastTarget = false;
+            // The bottom crimp: ridges across a dark band.
+            Crimp(Ui.Box(body, 0, 446, 300, 34), w.Edge);
+            var name = Ui.Text(Ui.Box(body, 20, 90, 260, 66), w.Name, TextRole.Heading, w.Ink);
+            Typography.Strong(name);
+            name.resizeTextForBestFit = true;
+            name.resizeTextMinSize = UiTheme.Size(TextRole.Body);
+            name.resizeTextMaxSize = UiTheme.Size(TextRole.Heading);
+            Ui.OneLine(Ui.Text(Ui.Box(body, 20, 158, 260, 28), w.Code, TextRole.Label, w.Soft), UiTheme.Floor);
+            Ui.Text(Ui.Box(body, 20, 186, 260, 24), w.Count, TextRole.Small, w.Ink.WithAlpha(0.85f));
+            var odds = Ui.Box(body, 18, 220, 264, Mathf.Clamp(44 + 17 * w.Odds.Count, 64, 218)); // as tall as its lines
+            Ui.Image(odds, new Color(0, 0, 0, 0.5f)).raycastTarget = false; // theme: kept, the pack's own print
+            Typography.Strong(Ui.Text(Ui.Box(odds, 12, 8, 240, 20), w.OddsTitle, TextRole.Caption, w.Soft, TextAnchor.MiddleLeft));
+            var lines = Ui.Text(Ui.Box(odds, 12, 32, 240, 180), string.Join("\n", w.Odds), TextRole.Caption, w.Ink, TextAnchor.UpperLeft);
+            lines.supportRichText = true;
+            // The top strip, torn off along its dashed line.
+            var top = Ui.Placed("Top", root, new Vector2(0, 240 - 37), new Vector2(300, 74));
+            Crimp(top, w.Edge);
+            for (int i = 0; i < 15; i++)
+                Ui.Image(Ui.Box(top, 6 + i * 20, 70, 10, 3), w.Soft.WithAlpha(0.8f)).raycastTarget = false;
+            _wrapper = root;
+            _wrapperTop = top;
+        }
+
+        /// <summary>A crimped band: its colour with darker ridges across it.</summary>
+        private static void Crimp(RectTransform band, Color color)
+        {
+            Ui.Image(band, color).raycastTarget = false;
+            var ridge = Color.Lerp(color, Color.black, 0.35f);
+            float w = band.sizeDelta.x;
+            for (float x = 4; x < w - 4; x += 12)
+                Ui.Image(Ui.Box(band, x, 6, 5, band.sizeDelta.y - 14), ridge).raycastTarget = false;
+        }
+
+        /// <summary>
+        /// The wrapper holds 0.35 s, its top strip tears off up and to the right (0.25 s, `pack_tear`), and the cards slide out
+        /// to their slots (0.3 s each, 0.04 s apart, a `draw` tick each) as the pack fades. A box's cards grow in place.
+        /// </summary>
+        private IEnumerator Deal(bool wrapped)
+        {
+            if (wrapped)
+            {
+                for (float end = Time.unscaledTime + 0.35f; Time.unscaledTime < end;) yield return null;
+                PackSounds.Opened();
+                _torn = true;
+                if (_wrapperTop is RectTransform top)
+                {
+                    var from = top.anchoredPosition;
+                    var group = top.gameObject.AddComponent<CanvasGroup>();
+                    yield return Tween(0.25f, t =>
+                    {
+                        float e = t * t;
+                        top.anchoredPosition = from + new Vector2(170, 120) * e;
+                        top.localRotation = Quaternion.Euler(0, 0, -28 * e);
+                        group.alpha = 1 - t;
+                    });
+                }
+            }
+            else
+            {
+                PackSounds.Opened();
+                _torn = true;
+            }
+            int n = _pack.Count;
+            float each = wrapped ? 0.04f : 0.05f, length = wrapped ? 0.3f : 0.22f, t0 = Time.unscaledTime, all = each * Math.Max(0, n - 1) + length;
+            var dealt = new bool[n];
+            var body = _wrapper != null ? _wrapper.GetComponent<CanvasGroup>() : null;
+            for (bool done = false; !done;)
+            {
+                float t = Time.unscaledTime - t0;
+                done = t >= all;
+                for (int i = 0; i < n; i++)
+                {
+                    var card = _pack[i];
+                    if (t < each * i) continue;
+                    if (!dealt[i])
+                    {
+                        dealt[i] = true;
+                        PackSounds.Dealt(i);
+                        card.Group.alpha = 1;
+                        card.Group.blocksRaycasts = true;
+                    }
+                    float k = Mathf.Clamp01((t - each * i) / length);
+                    if (wrapped)
+                    {
+                        float e = 1 - Mathf.Pow(1 - k, 3);
+                        card.Slot.anchoredPosition = Vector2.Lerp(Mouth, card.Home, e);
+                        card.Slot.localScale = Vector3.one * Mathf.Lerp(0.6f, 1f, e);
+                    }
+                    else card.Slot.localScale = Vector3.one * Mathf.Lerp(0.6f, 1f, EaseOutBack(k));
+                }
+                if (body != null) body.alpha = 1 - Mathf.Clamp01(t / all);
+                if (!done) yield return null;
+            }
+            FinishDeal(inside: true);
+        }
+
+        /// <summary>The wrapper and the deal at their end: the pack gone (its tear heard), every card face down in its slot.</summary>
+        private void FinishDeal(bool inside = false)
+        {
+            if (!_dealing) return;
+            if (!inside && _dealRoutine != null) StopCoroutine(_dealRoutine);
+            _dealRoutine = null;
+            _dealing = false;
+            if (!_torn) PackSounds.Opened();
+            _torn = true;
+            if (_wrapper != null) Destroy(_wrapper.gameObject);
+            _wrapper = _wrapperTop = null;
+            foreach (var card in _pack)
+            {
+                card.Slot.anchoredPosition = card.Home;
+                card.Slot.localScale = Vector3.one;
+                card.Group.alpha = 1;
+                card.Group.blocksRaycasts = true;
             }
         }
 
+        /// <summary>Reveal all: its button, R or the pad's Y; while it runs, a fast-forward.</summary>
+        private void StartRevealAll()
+        {
+            if (_revealingAll) { FastForward(); return; }
+            if (_pack.Count == 0 || _pack.All(c => c.Revealed)) return;
+            StartCoroutine(RevealAll());
+        }
+
+        /// <summary>
+        /// Turns the face-down cards in pack order (the rarest last), paced by rarity: below a hit 0.08 s apart, then a 0.4 s
+        /// beat, then each hit on its own (a Super Rare 0.35 s, an Ultra Rare or better its whole spotlight). Any input while
+        /// it runs fast-forwards it (<see cref="FastForward"/>). Checks run it 0.06 s a card.
+        /// </summary>
         private IEnumerator RevealAll()
         {
+            if (_revealingAll || _pack.Count == 0 || _pack.All(c => c.Revealed)) yield break;
+            if (_dealing) FinishDeal();
+            int token = ++_revealToken, gen = _gen;
+            _revealingAll = true;
+            _revealAllFrame = Time.frameCount;
+            bool quick = DebugSkipMoments, plain = false, beat = false;
             foreach (var card in _pack.ToList())
             {
+                if (token != _revealToken || gen != _gen) yield break;
                 if (card.Revealed) continue;
-                StartCoroutine(Reveal(card));
-                yield return new WaitForSecondsRealtime(card.Hit && card.Pull.Rarity >= Rarity.UltraRare ? 0.7f : 0.16f);
+                if (card.Hit && plain && !beat && !quick)
+                {
+                    beat = true;
+                    for (float end = Time.unscaledTime + 0.4f; Time.unscaledTime < end;)
+                    {
+                        yield return null;
+                        if (token != _revealToken || gen != _gen) yield break;
+                    }
+                }
+                StartTurn(card);
+                plain |= !card.Hit;
+                bool big = IsBig(card) && !quick;
+                float gap = quick ? 0.06f : !card.Hit ? 0.08f : big ? 0.9f : 0.35f;
+                for (float end = Time.unscaledTime + gap; Time.unscaledTime < end || (big && card.Turning);)
+                {
+                    yield return null;
+                    if (token != _revealToken || gen != _gen) yield break;
+                }
             }
+            if (token == _revealToken && gen == _gen) _revealingAll = false;
         }
 
-        private IEnumerator Reveal(PackCard card)
+        /// <summary>
+        /// Reveal all finished at once: every face drawn, every glow settled, no spotlight; only the best card's sounds play,
+        /// once: the other cards' sounds still due are dropped, and the best card's play from where they are if its turn had
+        /// started them (none twice), else from the start. The last card's big name stays when it's an Ultra Rare or better.
+        /// </summary>
+        private void FastForward()
         {
-            if (card.Revealed) yield break;
-            card.Revealed = true;
-            bool rare = card.Hit;
-            bool big = rare && card.Pull.Rarity >= Rarity.UltraRare;
-
-            // Anticipation: the glow swells before a rare card turns.
-            if (big && card.Glow != null)
+            _revealToken++;
+            _revealingAll = false;
+            var finishing = new List<PackCard>();
+            for (int i = 0; i < _pack.Count; i++)
             {
+                var card = _pack[i];
+                if (!card.Revealed)
+                {
+                    card.Revealed = card.Turning = true;
+                    card.TurnFrame = Time.frameCount;
+                    _turnOrder.Add(i);
+                    _turnTimes.Add(Time.unscaledTime);
+                }
+                if (card.Turning) finishing.Add(card);
+            }
+            if (finishing.Count == 0) { _due.Clear(); return; }
+            DebugFastForwards++;
+            DebugFastForwardAt = Time.unscaledTime;
+            var best = finishing.OrderByDescending(c => c.Pull.Rarity).ThenByDescending(c => c.Hit).First();
+            bool started = best.SoundsQueued;
+            _due.RemoveAll(d => d.card != best);
+            FaceUpAll();
+            foreach (var card in finishing)
+            {
+                card.SoundsQueued = true;
+                FinishTurn(card, sound: false);
+            }
+            if (!started) QueueSounds(best);
+        }
+
+        /// <summary>The last card is turning: the prompt and Reveal all go at once (the summary comes when its turn ends).</summary>
+        private void FaceUpAll()
+        {
+            _revealAll.SetActive(false);
+            ArrangeButtons();
+            if (_showing != Showing.Box) _openingSummary.text = ""; // a box's summary was up from the start
+        }
+
+        private static bool IsBig(PackCard c) => c.Hit && c.Pull.Rarity >= Rarity.UltraRare;
+        /// <summary>A hit's glow left on once it's face up: 0.25, an Ultra Rare or better's 0.35.</summary>
+        private static float Halo(PackCard c) => IsBig(c) ? 0.35f : 0.25f;
+        private PackCard? LastTurned => _turnOrder.Count > 0 ? _pack[_turnOrder[_turnOrder.Count - 1]] : null;
+
+        /// <summary>A card's turn starts (a click, Enter, Reveal all): the deal ends first, and an earlier card's big name goes.</summary>
+        private void StartTurn(PackCard card)
+        {
+            if (card.Revealed) return;
+            if (_dealing) FinishDeal();
+            if (_spot != null) FinishTurn(_spot, sound: true); // (its spotlight ends: the next card is turning)
+            _bigName.text = "";
+            card.Revealed = card.Turning = true;
+            card.TurnFrame = Time.frameCount;
+            _turnOrder.Add(_pack.IndexOf(card));
+            _turnTimes.Add(Time.unscaledTime);
+            if (_pack.All(c => c.Revealed)) FaceUpAll();
+            var routine = StartCoroutine(Turn(card));
+            if (card.Turning) card.Routine = routine; // (a still turn has ended already)
+        }
+
+        /// <summary>
+        /// One card's turn: an Ultra Rare or better's glow swells and it wobbles; it squashes, its face shows (the sweep, the
+        /// pill, the tags popping), and it unsquashes; then its spotlight (Ultra and up) or its glow's flare (Super Rare), and
+        /// the glow settles to a halo. Still (Reduced motion, checks): the face swaps in, with no motion.
+        /// </summary>
+        private IEnumerator Turn(PackCard card)
+        {
+            bool still = Still, big = IsBig(card);
+            if (big && card.Glow != null && !still)
+            {
+                // Anticipation: the glow swells before a rare card turns.
                 var glow = card.Glow;
                 yield return Tween(0.35f, t =>
                 {
@@ -1104,16 +1548,155 @@ namespace YgoCampaign.Game
                 });
                 card.Slot.localRotation = Quaternion.identity;
             }
-
             // Turn over: squash the back to nothing, swap in the face, and unsquash. The turn's sounds, all of them (PackSounds).
-            PackSounds.Turned(card.Pull.Rarity, card.Hit);
-            yield return Tween(0.12f, t => card.Slot.localScale = new Vector3(1 - t, 1 + 0.05f * t, 1));
+            QueueTurnSounds(card);
+            if (!still) yield return Tween(0.12f, t => card.Slot.localScale = new Vector3(1 - t, 1 + 0.05f * t, 1));
+            ShowFace(card, moments: !still);
+            if (!still)
+            {
+                var pop = card.Pop;
+                yield return Tween(0.15f, t =>
+                {
+                    float k = Mathf.Clamp01(t * 1.08f);
+                    card.Slot.localScale = new Vector3(k, 1.05f - 0.05f * k, 1);
+                    if (pop != null) pop.localScale = Vector3.one * Mathf.Lerp(1.3f, 1f, t);
+                });
+            }
+            if (big)
+            {
+                BigName(card);
+                if (!still) yield return Spotlight(card);
+            }
+            else if (card.Hit && card.Glow != null && !still)
+            {
+                var glow = card.Glow;
+                var color = RarityGlow(card.Pull.Rarity);
+                yield return Tween(0.35f, t =>
+                {
+                    glow.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.25f, 1.3f, t);
+                    glow.color = WithAlpha(color, Mathf.Lerp(0.95f, Halo(card), t));
+                    card.Slot.localScale = Vector3.one * (1 + 0.04f * Mathf.Sin(t * Mathf.PI));
+                });
+            }
+            EndTurn(card);
+        }
+
+        /// <summary>
+        /// The spotlight (0.9 s): the card lifts to 1.18 (0.2 s) above the others, which dim to 60 %; it holds 0.5 s while its
+        /// glow flares; all settles back (0.2 s). Its big name stays until the next card turns.
+        /// </summary>
+        private IEnumerator Spotlight(PackCard card)
+        {
+            _spot = card;
+            // Above its neighbours, its keyboard frame (a gold plate) still just behind it.
+            card.Slot.SetAsLastSibling();
+            if (_cardMark != null && _cardMark.gameObject.activeSelf && _cursor == _pack.IndexOf(card))
+                _cardMark.SetSiblingIndex(card.Slot.GetSiblingIndex() - 1);
+            var glow = card.Glow;
+            var color = RarityGlow(card.Pull.Rarity);
+            yield return Tween(0.9f, t =>
+            {
+                float s = t * 0.9f;
+                float lift = s < 0.2f ? Mathf.SmoothStep(0, 1, s / 0.2f) : s < 0.7f ? 1 : 1 - Mathf.SmoothStep(0, 1, (s - 0.7f) / 0.2f);
+                card.Slot.localScale = Vector3.one * (1 + 0.18f * lift);
+                foreach (var other in _pack) if (other != card) other.Group.alpha = 1 - 0.4f * lift;
+                if (glow != null)
+                {
+                    float g = Mathf.Clamp01(s / 0.6f);
+                    glow.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.25f, 1.7f, g);
+                    glow.color = WithAlpha(color, Mathf.Lerp(0.95f, Halo(card), g));
+                }
+            });
+            EndSpotlight();
+        }
+
+        private void EndSpotlight()
+        {
+            if (_spot == null) return;
+            foreach (var other in _pack) other.Group.alpha = 1;
+            _spot.Slot.localScale = Vector3.one;
+            _spot = null;
+        }
+
+        /// <summary>An Ultra Rare or better's name, big above the pack in its colour ("ULTRA RARE").</summary>
+        private void BigName(PackCard card)
+        {
+            _bigName.text = Rarities.Name(card.Pull.Rarity).ToUpperInvariant();
+            _bigName.color = Ui.Hex(CardFoil.RarityHex(card.Pull.Rarity));
+        }
+
+        /// <summary>A turn at its end: upright, full size, its tag still, its glow a halo; the pack summed up once all are.</summary>
+        private void EndTurn(PackCard card)
+        {
+            card.Slot.localRotation = Quaternion.identity;
+            card.Slot.localScale = Vector3.one;
+            if (card.Pop != null) card.Pop.localScale = Vector3.one;
+            if (card.Glow != null)
+            {
+                card.Glow.rectTransform.localScale = Vector3.one * (IsBig(card) ? 1.7f : 1.3f);
+                card.Glow.color = WithAlpha(RarityGlow(card.Pull.Rarity), Halo(card));
+            }
+            card.Turning = false;
+            card.Routine = null;
+            if (!_summarized && _pack.All(c => c.Revealed && !c.Turning)) { _summarized = true; Summarize(); }
+        }
+
+        /// <summary>A turn finished by an input: drawn at its end (no sweep); its sounds play if they hadn't started (<paramref name="sound"/>).</summary>
+        private void FinishTurn(PackCard card, bool sound)
+        {
+            if (!card.Turning) return;
+            if (card.Routine != null) StopCoroutine(card.Routine);
+            card.Routine = null;
+            if (sound) QueueTurnSounds(card);
+            if (!card.FaceShown) ShowFace(card, moments: false);
+            if (_spot == card) EndSpotlight();
+            if (IsBig(card) && card == LastTurned) BigName(card);
+            DebugMomentsFinished++;
+            EndTurn(card);
+        }
+
+        private void QueueTurnSounds(PackCard card)
+        {
+            if (card.SoundsQueued) return;
+            card.SoundsQueued = true;
+            QueueSounds(card);
+        }
+
+        /// <summary>A card's reveal sounds (<see cref="PackSounds.RevealSounds"/>), each at its delay from now.</summary>
+        private void QueueSounds(PackCard card)
+        {
+            float now = Time.unscaledTime;
+            foreach (var (name, delay, volume) in PackSounds.RevealSounds(card.Pull.Rarity, card.Hit)) _due.Add((now + delay, name, volume, card));
+        }
+
+        private void PumpSounds()
+        {
+            if (_due.Count == 0) return;
+            float now = Time.unscaledTime;
+            for (int i = 0; i < _due.Count; i++)
+            {
+                if (_due[i].at > now) continue;
+                var (_, name, volume, _) = _due[i];
+                _due.RemoveAt(i--);
+                Sounds.Play(name, volume);
+            }
+        }
+
+        /// <summary>
+        /// The card's face in place of its back: the copy you got (its rarity and condition; a Prize Pack's slab in its case),
+        /// its pill, name and tags, the side panel reading it. <paramref name="moments"/>: its glint and its arrival (a Rare or
+        /// better's sweep, or a prized copy's full moment), which a still or finished turn doesn't get.
+        /// </summary>
+        private void ShowFace(PackCard card, bool moments)
+        {
+            card.FaceShown = true;
             card.Back.gameObject.SetActive(false);
             // The copy you got: its rarity and its condition (a sold 4th copy shows plain).
             // A Prize Pack's slab shows as one, in its case, whatever copy the collection kept.
             var look = card.Added.Copy?.Look ?? default;
             if (card.Slab > 0) look = new CopyLook(card.Pull.Rarity, card.Slab, card.Added.Copy?.Seed ?? 0, card.Slab);
-            var face = Face(card.Slot, Vector2.zero, card.Slot.sizeDelta, card.Pull.Code, card.Pull.Rarity, 1f, look);
+            uint key = CardFoil.PackKeys | (uint)Math.Max(0, _pack.IndexOf(card));
+            var face = Face(card.Slot, Vector2.zero, card.Slot.sizeDelta, card.Pull.Code, card.Pull.Rarity, 1f, look, key);
             if (card.Slab > 0)
             {
                 SlabView.Rim(card.Slot, Vector2.zero, card.Slot.sizeDelta);
@@ -1135,24 +1718,36 @@ namespace YgoCampaign.Game
             card.Read = () => ShowCardInfo(read, pulled.Rarity, grade, slab, tags, keepLine);
             Ui.Clickable(card.Slot, null, hover: () => ReadCard(card));
             ReadCard(card);
-            var foil = face.GetComponentInChildren<CardFoil>();
-            if (foil != null) foil.Glint();
-            Spoken(card);
-            yield return Tween(0.14f, t => card.Slot.localScale = new Vector3(t, 1.05f - 0.05f * t, 1));
-
-            if (rare && card.Glow != null)
+            if (moments)
             {
-                var glow = card.Glow;
-                var color = RarityGlow(card.Pull.Rarity);
-                yield return Tween(big ? 0.6f : 0.35f, t =>
-                {
-                    glow.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.25f, big ? 1.7f : 1.3f, t);
-                    glow.color = WithAlpha(color, Mathf.Lerp(0.95f, 0.4f, t));
-                    card.Slot.localScale = Vector3.one * (1 + (big ? 0.08f : 0.04f) * Mathf.Sin(t * Mathf.PI));
-                });
+                var foil = face.GetComponentInChildren<CardFoil>();
+                if (foil != null) foil.Glint();
+                Arrive(card, look, key);
             }
-            // Every card is marked face up as its turn starts, so the first reveal to finish after the last one started sums up.
-            if (_pack.All(c => c.Revealed) && !_summarized) { _summarized = true; Summarize(); }
+            Spoken(card);
+        }
+
+        /// <summary>
+        /// A Rare or better arriving face up: the Album's sweep (<see cref="CardFoil.PrizeKind.Sweep"/>) at its rarity's
+        /// strength, or, for a copy whose look earns one (<see cref="CardFoil.PrizeOf"/>: a sealed Gem Mint Secret), the full
+        /// prized moment with `prize_ping`. Keys in the pack's range, cleared with the pack. None with foils off.
+        /// </summary>
+        private void Arrive(PackCard card, CopyLook look, uint key)
+        {
+            var r = card.Pull.Rarity;
+            if (CardFoil.Mode == CardFoil.Display.Off || r < Rarity.Rare) return;
+            float now = Time.unscaledTime;
+            if (CardFoil.PrizeOf(look) == CardFoil.PrizeKind.Full)
+            {
+                CardFoil.Prizes[key] = new CardFoil.PrizeRun { Start = now, Duration = 1.1f, Kind = CardFoil.PrizeKind.Full, Color = CardFoil.PrizeColor(r) };
+                _due.Add((now + 0.69f, "prize_ping", 0.85f, card));
+                DebugPackFull++;
+                return;
+            }
+            var color = CardFoil.PrizeColor(r);
+            color.a = CardFoil.SweepStrength(r);
+            CardFoil.Prizes[key] = new CardFoil.PrizeRun { Start = now, Duration = 0.48f, Kind = CardFoil.PrizeKind.Sweep, Color = color };
+            DebugPackSweeps++;
         }
 
         /// <summary>A line as a card turns over: the box's promise (box-best), a Prize Pack's slab or Secret Rare (prize-pull, once a bracket).</summary>
@@ -1171,13 +1766,18 @@ namespace YgoCampaign.Game
         private void Label(PackCard card, CardInfo? info)
         {
             var T = UiTheme.Current;
-            var rarity = Ui.Text(Ui.Placed("Rarity", card.Slot, new Vector2(0, -card.Slot.sizeDelta.y / 2 - 16), new Vector2(260, 24)),
-                CardFoil.ColoredName(card.Pull.Rarity), TextRole.Small, T.Text);
-            rarity.supportRichText = true;
-            Typography.Strong(rarity);
+            // A Rare or better's rarity in a pill of its colour under the card (dark letters, Label down to 16 to fit: "Quarter
+            // Century Secret Rare" fits a 172 card's 188 pill); a Common's name only.
+            if (card.Pull.Rarity >= Rarity.Rare)
+            {
+                var pill = Ui.Placed("Pill", card.Slot, new Vector2(0, -card.Slot.sizeDelta.y / 2 - 16), new Vector2(card.Slot.sizeDelta.x + 16, 26));
+                Ui.Image(pill, Ui.Hex(CardFoil.RarityHex(card.Pull.Rarity))).raycastTarget = false;
+                var word = Ui.Text(pill, Rarities.Name(card.Pull.Rarity), TextRole.Label, Ui.Hex("#101418")); // theme: kept, dark on the rarity's light hue
+                Ui.OneLine(word, 16);
+            }
             // Long names wrap to two lines within the card's width instead of running into the next card. The box is as tall
             // as the name's lines, so the tag line under it sits right below the name, one line or two.
-            float bottom = card.Slot.sizeDelta.y / 2, nameTop = bottom + 28, nameWidth = card.Slot.sizeDelta.x + 16;
+            float bottom = card.Slot.sizeDelta.y / 2, nameTop = bottom + 30, nameWidth = card.Slot.sizeDelta.x + 16;
             var name = Ui.Text(Ui.Placed("Name", card.Slot, new Vector2(0, -nameTop - 18), new Vector2(nameWidth, 36)),
                 info?.Name ?? card.Pull.Code.ToString(), TextRole.Caption, T.TextBody, TextAnchor.UpperCenter);
             float nameHeight = Mathf.Clamp(Mathf.Ceil(name.preferredHeight), 18, 36);
@@ -1238,6 +1838,8 @@ namespace YgoCampaign.Game
                 var box = Ui.Placed("Tag", card.Slot, new Vector2(card.Slot.sizeDelta.x / 2 - width / 2f + 8, card.Slot.sizeDelta.y / 2 + 15), new Vector2(width, 24));
                 Ui.Image(box, badge).raycastTarget = false;
                 Typography.Strong(Ui.Text(box, tag, TextRole.Caption, T.Text));
+                if (card.New || card.Added.NewVersion) card.Pop = box; // NEW and NEW VERSION pop as the face shows
+                if (card.Pop != null && !Still) box.localScale = Vector3.one * 1.3f;
             }
         }
 
@@ -1275,6 +1877,7 @@ namespace YgoCampaign.Game
             // Nothing left to reveal.
             _revealAll.SetActive(false);
             ArrangeButtons();
+            ShowHeldUnlocks();
             if (_showing == Showing.Prize)
             {
                 // The pack face up: what it gave (its lines came as it turned).
@@ -1285,18 +1888,39 @@ namespace YgoCampaign.Game
                                        + " · prize cards are for your binder and your decks";
                 return;
             }
-            if (_showing != Showing.Pack || _openSet == null) return; // a box's summary was up from the start
-            var set = _openSet;
             var best = _pack.OrderByDescending(c => c.Pull.Rarity).First();
             var news = _pack.Count(c => c.New);
+            if (_showing == Showing.Recipe || _showing == Showing.Showcase)
+            {
+                int extra = _pack.Count(c => !c.Added.Kept);
+                _openingSummary.text = $"{_pack.Count} cards · {news} new · best pull: {CardFoil.ColoredName(best.Pull.Rarity)} {_cards.Get(best.Pull.Code)?.Name}"
+                                       + (extra > 0 ? $" · {extra} identical extra cop{(extra == 1 ? "y" : "ies")} sold" : "")
+                                       + $" · You have <color={T.GoldHex}>{_state.Profile!.Dp:N0} DP</color>";
+                return;
+            }
+            if (_showing != Showing.Pack || _openSet == null) return; // a box's summary was up from the start
+            var set = _openSet;
             var sold = _pack.Where(c => c.Added.Dp > 0).ToList();
             int versions = _pack.Count(c => !c.New && c.Added.NewVersion);
-            _openingSummary.text = $"{_pack.Count} cards · {news} new · best pull: {CardFoil.ColoredName(best.Pull.Rarity)} {_cards.Get(best.Pull.Code)?.Name}"
-                                   + (versions > 0 ? $" · {versions} new version{(versions == 1 ? "" : "s")}" : "")
-                                   + (sold.Count > 0 ? $" · {sold.Count} identical extra cop{(sold.Count == 1 ? "y" : "ies")} sold for {_refund} DP"
-                                                     + (_refund < sold.Sum(c => c.Added.Dp) ? " (at most half the pack's price)" : "") : "")
-                                   + SetLine(set, _state.SetProgress(set))
-                                   + $" · You have <color={T.GoldHex}>{_state.Profile!.Dp:N0} DP</color>";
+            int dp = _state.Profile!.Dp;
+            string Line((int owned, int total) progress) =>
+                $"{_pack.Count} cards · {news} new · best pull: {CardFoil.ColoredName(best.Pull.Rarity)} {_cards.Get(best.Pull.Code)?.Name}"
+                + (versions > 0 ? $" · {versions} new version{(versions == 1 ? "" : "s")}" : "")
+                + (sold.Count > 0 ? $" · {sold.Count} identical extra cop{(sold.Count == 1 ? "y" : "ies")} sold for {_refund} DP"
+                                  + (_refund < sold.Sum(c => c.Added.Dp) ? " (at most half the pack's price)" : "") : "")
+                + SetLine(set, progress)
+                + $" · You have <color={T.GoldHex}>{dp:N0} DP</color>";
+            var now = _state.SetProgress(set);
+            _openingSummary.text = Line(now);
+            // The set's progress counts up from the old count to the new (0.4 s, a soft tick each).
+            if (!Still && IsReal(set) && now.total > 0 && now.owned > _progressBefore.owned)
+            {
+                _openingSummary.text = Line((_progressBefore.owned, now.total));
+                _countFinal = Line(now);
+                _counting = true;
+                _countFrame = Time.frameCount;
+                _countRoutine = StartCoroutine(CountSet(owned => Line((owned, now.total)), _progressBefore.owned, now.owned));
+            }
             // At most one line a pack, by the pull rules: a big pull, an opponent's key card, a recipe card, a deck card.
             var moment = new PackMoment
             {
@@ -1314,6 +1938,56 @@ namespace YgoCampaign.Game
             _lastPackHadLine = line != null;
             _openingVoice.text = Say(line);
             _state.Save();
+        }
+
+        /// <summary>A pack's set-completion line (held while its cards were face down), or a Prize Pack's on the first one.</summary>
+        private string _heldUnlocks = "";
+
+        /// <summary>The held line shown now: under the title (after a Prize Pack's slab odds) and in the status bar.</summary>
+        private void ShowHeldUnlocks()
+        {
+            var held = _heldUnlocks;
+            _heldUnlocks = "";
+            if (_showing == Showing.Prize)
+            {
+                if (_prizeNumber == 1 && _prizeUnlocks.Length > 0 && !_openingUnlocks.text.Contains(_prizeUnlocks)) _openingUnlocks.text += "  ·  " + _prizeUnlocks;
+                return;
+            }
+            if (held.Length == 0) return;
+            _openingUnlocks.text = held;
+            _status.text = $"<color={UiTheme.Current.GoldSoftHex}>{held}</color>";
+        }
+
+        /// <summary>A held line never shown (the pack left before its last card turned): the status bar has it.</summary>
+        private string TakeHeldUnlocks()
+        {
+            var held = _heldUnlocks;
+            _heldUnlocks = "";
+            return held;
+        }
+
+        /// <summary>The summary's set count, from <paramref name="from"/> up to <paramref name="to"/> over 0.4 s, `lp_tick` (0.2) a step.</summary>
+        private IEnumerator CountSet(Func<int, string> line, int from, int to)
+        {
+            float step = 0.4f / Math.Max(1, to - from);
+            for (int k = from + 1; k <= to; k++)
+            {
+                for (float end = Time.unscaledTime + step; Time.unscaledTime < end;) yield return null;
+                _openingSummary.text = line(k);
+                Sounds.Play("lp_tick", 0.2f);
+            }
+            _counting = false;
+            _countRoutine = null;
+        }
+
+        private void FinishCount()
+        {
+            if (!_counting) return;
+            if (_countRoutine != null) StopCoroutine(_countRoutine);
+            _countRoutine = null;
+            _counting = false;
+            _openingSummary.text = _countFinal;
+            DebugMomentsFinished++;
         }
 
         private static Color RarityGlow(Rarity r) => r switch
@@ -1412,7 +2086,8 @@ namespace YgoCampaign.Game
             _openingTitle.text = title;
             int ten = _prizeContraband ? (int)Math.Round((1 - AlleyEconomy.PackSlabNine) * 100) : PrizePacks.SlabTenPercent;
             var slab = $"slab: Grade 9 {100 - ten}%, Grade 10 {ten}%";
-            _openingUnlocks.text = $"{(_prizeContraband ? _prizePackName : "Prize Pack")} {_prizeNumber} of {_prizeCount} · {slab}" + (_prizeNumber == 1 && _prizeUnlocks.Length > 0 ? "  ·  " + _prizeUnlocks : "");
+            // (The prizes' set-completion line joins it once the first pack is face up: ShowHeldUnlocks.)
+            _openingUnlocks.text = $"{(_prizeContraband ? _prizePackName : "Prize Pack")} {_prizeNumber} of {_prizeCount} · {slab}";
             // Moth sealed them: his word on the first one (Contraband Packs are only ever bracket prizes).
             if (_prizeContraband && _prizeNumber == 1 && _state.Profile is Profile owner
                 && _state.VanVoice.Pick("van:pack", owner, _state.Circuits, NoFill) is VoiceLine moth)
@@ -1421,6 +2096,8 @@ namespace YgoCampaign.Game
                 _state.Save();
             }
             _openingSummary.text = "Click a card to flip it. The last one is a sealed slab.";
+            var packName = _prizeContraband ? _prizePackName : "Prize Pack";
+            _cardInfo.text = $"<b><size=22>In a {packName}:</size></b>\n{_pack.Count} cards from the field's decks, the sealed slab last.\nThe {slab}.";
             _revealAll.SetActive(true);
             bool more = _prizeQueue.Count > 0;
             _openAnother.gameObject.SetActive(more);
@@ -1429,7 +2106,12 @@ namespace YgoCampaign.Game
             // One primary: the next pack while there is one, then Done.
             _openingBack.targetGraphic.color = more ? T.Button : T.Primary;
             ArrangeButtons();
-            DealPack();
+            // Its wrapper: "Prize Pack 1 of 2" (a Contraband Pack in the alley's colours), the slab's odds printed on it.
+            DealPack(Colored(new WrapperLook
+            {
+                Name = $"{packName} {_prizeNumber} of {_prizeCount}", Code = title, Count = $"{_pack.Count} cards", OddsTitle = "THE SEALED SLAB",
+                Odds = new List<string> { $"Grade 9 · {100 - ten}%", $"Grade 10 · {ten}%" },
+            }, title, alley: _prizeContraband));
         }
 
         /// <summary>The prizes are revealed (or skipped: they're yours either way): the shop closes without its Closed, then what's next.</summary>
@@ -1438,6 +2120,7 @@ namespace YgoCampaign.Game
             _prizing = false;
             _prizeQueue.Clear();
             StopAllCoroutines();
+            EndMoments();
             ShopButtons();
             _opening.gameObject.SetActive(false);
             _root.gameObject.SetActive(false);
@@ -1544,7 +2227,12 @@ namespace YgoCampaign.Game
             _over = false;
             _confirm.Close();
             StopAllCoroutines();
+            EndMoments();
             _opening.gameObject.SetActive(false);
+            if (_raised is Canvas raised) raised.sortingOrder = _raisedFrom;
+            _raised = null;
+            _recipeBuy = null;
+            _recipeMore = null;
             foreach (var go in _overHidden) if (go != null) go.SetActive(true);
             _overHidden.Clear();
             if (_root.GetComponent<Image>() is Image fill) fill.enabled = true;
@@ -1581,6 +2269,211 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the shop's own list or header is showing (it must not be over the editor).</summary>
         public bool DebugShopListShown => _list.gameObject.activeInHierarchy;
 
+        // ---- A Recipe Book pack (owner decision 7: they open on the pack screen) ------------------------------------------
+
+        /// <summary>The shop's canvas raised over another screen's (the Recipe Book's), and the order it had.</summary>
+        private Canvas? _raised;
+        private int _raisedFrom;
+        private Func<List<(Pull pull, bool isNew, Added added)>?>? _recipeBuy;
+        /// <summary>Whether the recipe still wants cards (Another only then).</summary>
+        private Func<bool>? _recipeMore;
+        private string _recipeTitle = "";
+        private int _recipePrice;
+
+        /// <summary>Above the Recipe Book's canvas (15) while one of its packs opens.</summary>
+        private const int OverRecipeOrder = 16;
+
+        /// <summary>
+        /// A Recipe Book pack on the opening screen, over the book (the shop's canvas raised above it; the shop's own list
+        /// hidden): <paramref name="buy"/> buys and opens one (the book's own path: its price, its status line) and returns
+        /// its pulls, or null when it can't. The first is bought at once; "Another · {price} DP" buys the next the same way;
+        /// Done (Esc, the pad's back) closes the opening and calls <paramref name="done"/>. The cards show in rarity order.
+        /// </summary>
+        public void OpenRecipePack(string title, int price, Func<List<(Pull pull, bool isNew, Added added)>?> buy, Action done, Func<bool>? more = null)
+        {
+            if (_state.Profile == null || _over || _prizing) { done(); return; }
+            var pulls = buy();
+            if (pulls == null || pulls.Count == 0) { done(); return; }
+            _over = true;
+            _overDone = done;
+            _recipeBuy = buy;
+            _recipeMore = more;
+            _recipeTitle = title;
+            _recipePrice = price;
+            _overHidden.Clear();
+            bool wasOpen = _root.gameObject.activeSelf;
+            if (!wasOpen) _root.gameObject.SetActive(true);
+            foreach (Transform child in _root)
+                if (child != _opening && child.gameObject.activeSelf) { _overHidden.Add(child.gameObject); child.gameObject.SetActive(false); }
+            // The book stays drawn under the opening's glass: the shop's own background goes.
+            if (_root.GetComponent<Image>() is Image fill) fill.enabled = false;
+            _overWasOpen = wasOpen;
+            _raised = _root.GetComponentInParent<Canvas>()?.rootCanvas;
+            if (_raised != null)
+            {
+                _raisedFrom = _raised.sortingOrder;
+                _raised.sortingOrder = Math.Max(_raisedFrom, OverRecipeOrder);
+            }
+            ShowRecipe(pulls);
+        }
+
+        private void ShowRecipe(List<(Pull pull, bool isNew, Added added)> pulls)
+        {
+            var T = UiTheme.Current;
+            _showing = Showing.Recipe;
+            _openSet = null;
+            _packsLeft = 0;
+            ShopButtons();
+            ClearOpening();
+            _refund = 0;
+            _unlockCopies = 0;
+            _tags ??= _state.Tags();
+            // In rarity order, the rarest last (a recipe pack's own order is its missing cards first).
+            foreach (var (pull, isNew, added) in pulls.OrderBy(p => p.pull.Rarity))
+                _pack.Add(new PackCard { Pull = pull, New = isNew, Added = added, Hit = pull.Rarity >= Rarity.SuperRare, Tags = TagsOf(pull.Code) });
+            _openingTitle.text = $"Recipe pack · {_recipeTitle}";
+            _openingUnlocks.text = "";
+            _openingSummary.text = "Click a card to flip it.";
+            _cardInfo.text = $"<b><size=22>A recipe pack of {_recipeTitle}:</size></b>\n{_pack.Count} of its cards, the ones you're missing first.";
+            _revealAll.SetActive(true);
+            _openAnother.GetComponentInChildren<Text>().text = $"Another · {_recipePrice:N0} DP";
+            // A recipe this pack completed sells no more packs (the book offers none then either).
+            _openAnother.gameObject.SetActive(_recipeMore?.Invoke() ?? true);
+            ArrangeButtons();
+            DealPack(Colored(new WrapperLook
+            {
+                Name = _recipeTitle, Code = "RECIPE PACK", Count = $"{_pack.Count} cards", OddsTitle = "WHAT'S INSIDE",
+                Odds = new List<string> { "The deck's cards you're missing,", "first; then any of its cards." },
+            }, _recipeTitle));
+        }
+
+        /// <summary>The opening's Another on a Recipe Book pack: one more, bought through the book's path.</summary>
+        private void RecipeAnother()
+        {
+            if (_recipeMore?.Invoke() == false)
+            {
+                _openAnother.gameObject.SetActive(false);
+                ArrangeButtons();
+                return;
+            }
+            var pulls = _recipeBuy?.Invoke();
+            if (pulls == null || pulls.Count == 0)
+            {
+                _openingSummary.text = $"<color={UiTheme.Current.BadHex}>Not enough DP for another recipe pack ({_recipePrice:N0} DP).</color>";
+                return;
+            }
+            ShowRecipe(pulls);
+        }
+
+        /// <summary>The opening over another screen (Find in packs, a Recipe Book pack) closed as its Done does; nothing when none is up.</summary>
+        public void CloseOver() => FinishOver();
+
+        // ---- For checks: the pack reveal (REWARDS-UI section 5.3, rows P1-P13) ------------------------------------------
+
+        /// <summary>For checks: a showcase of given pulls on the opening screen (as kept copies, the collection untouched), wrapper and all.</summary>
+        public void DebugShowcase(string title, IReadOnlyList<(uint code, Rarity rarity)> pulls)
+        {
+            _root.gameObject.SetActive(true);
+            _showing = Showing.Showcase;
+            _openSet = null;
+            _packsLeft = 0;
+            ShopButtons();
+            ClearOpening();
+            _refund = 0;
+            _unlockCopies = 0;
+            foreach (var (code, rarity) in pulls)
+                _pack.Add(new PackCard { Pull = new Pull(code, rarity), New = false, Added = new Added(true, null, 0), Hit = rarity >= Rarity.SuperRare });
+            _openingTitle.text = title;
+            _openingUnlocks.text = "";
+            _openingSummary.text = "Click a card to flip it.";
+            _revealAll.SetActive(true);
+            _openAnother.gameObject.SetActive(false);
+            ArrangeButtons();
+            DealPack(Colored(new WrapperLook { Name = title, Code = "CHECK", Count = $"{_pack.Count} cards" }, title));
+        }
+
+        /// <summary>For checks: the opening is a Recipe Book pack over the book.</summary>
+        public bool DebugOverRecipe => _over && _showing == Showing.Recipe;
+        /// <summary>For checks: the wrapper is up, and its words (no markup).</summary>
+        public bool DebugWrapperShown => _wrapper != null && _wrapper.gameObject.activeInHierarchy;
+        public string DebugWrapperText => _wrapper == null ? "" : string.Join("\n", _wrapper.GetComponentsInChildren<Text>().Select(t => StripTags(t.text)));
+        /// <summary>For checks: the wrapper or the deal is running; Reveal all is running; a card is in the spotlight (its index, -1: none).</summary>
+        public bool DebugDealing => _dealing;
+        public bool DebugRevealingAll => _revealingAll;
+        public int DebugSpotlight => _spot == null ? -1 : _pack.IndexOf(_spot);
+        /// <summary>For checks: the cards' rarities in pack order, and the order they turned in (indexes).</summary>
+        public List<Rarity> DebugRarities => _pack.Select(c => c.Pull.Rarity).ToList();
+        public List<int> DebugTurnOrder => _turnOrder.ToList();
+        /// <summary>For checks: when each turn started (unscaled time), in turn order.</summary>
+        public List<float> DebugTurnTimes => _turnTimes.ToList();
+        public List<bool> DebugHits => _pack.Select(c => c.Hit).ToList();
+        /// <summary>For checks: each card's back showing, its glow showing (and the glow's alpha), its fade, its scale, its face drawn.</summary>
+        public List<bool> DebugBacks => _pack.Select(c => c.Back != null && c.Back.gameObject.activeSelf).ToList();
+        public List<float> DebugGlows => _pack.Select(c => c.Glow != null && c.Glow.gameObject.activeInHierarchy ? c.Glow.color.a : -1f).ToList();
+        public List<float> DebugAlphas => _pack.Select(c => c.Group != null ? c.Group.alpha : 1f).ToList();
+        public List<float> DebugScales => _pack.Select(c => Mathf.Max(Mathf.Abs(c.Slot.localScale.x - 1), Mathf.Abs(c.Slot.localScale.y - 1))).ToList();
+        public List<bool> DebugFaces => _pack.Select(c => c.FaceShown && c.Face != null && c.Face.gameObject.activeInHierarchy).ToList();
+        /// <summary>For checks: each card's pill (its words and its fill as #RRGGBB; "" where there's none).</summary>
+        public List<(string text, string fill)> DebugPills => _pack.Select(c =>
+        {
+            if (c.Slot == null || !(c.Slot.Find("Pill") is Transform pill)) return ("", "");
+            var text = pill.GetComponentInChildren<Text>()?.text ?? "";
+            var fill = pill.GetComponent<Image>() is Image image ? "#" + ColorUtility.ToHtmlStringRGB(image.color) : "";
+            return (text, fill);
+        }).ToList();
+        /// <summary>For checks: whether the pill's words fit its width at the size they're drawn.</summary>
+        public List<bool> DebugPillsFit => _pack.Select(c =>
+        {
+            if (c.Slot == null || !(c.Slot.Find("Pill") is RectTransform pill) || !(pill.GetComponentInChildren<Text>() is Text t)) return true;
+            return Ui.LineWidth(t.text, t.font, t.fontSize) <= pill.rect.width && t.fontSize >= 16;
+        }).ToList();
+        /// <summary>For checks: each card's NEW / NEW VERSION tag's scale (0 where there's none).</summary>
+        public List<float> DebugPopScales => _pack.Select(c => c.Pop != null ? c.Pop.localScale.x : 0f).ToList();
+        public List<bool> DebugNew => _pack.Select(c => c.New).ToList();
+        /// <summary>For checks: the big rarity name above the pack (its words and colour as #RRGGBB).</summary>
+        public (string text, string color) DebugBigName => (_bigName.text, "#" + ColorUtility.ToHtmlStringRGB(_bigName.color));
+        /// <summary>For checks: the moments running (any input would finish them); the slab's index on a Prize Pack (-1: none).</summary>
+        public bool DebugMomentRunning => MomentRunning;
+        public int DebugSlabAt => _pack.FindIndex(c => c.Slab > 0);
+        /// <summary>For checks: the odds lines a pack prints (on its wrapper: above its base; in the info panel: every rarity), no markup.</summary>
+        public List<string> DebugOddsLines(PackSet set, bool all) => OddsLines(set, all).Select(StripTags).ToList();
+        /// <summary>For checks: Reveal all as its button does (on the shop's own clock), and the info panel's text with its markup.</summary>
+        public void DebugStartRevealAll() => StartRevealAll();
+        /// <summary>For checks: the opening's Next pack / Another, as a click.</summary>
+        public void DebugNextPack() { if (_openAnother.gameObject.activeInHierarchy) _openAnother.onClick.Invoke(); }
+        /// <summary>For checks: turns one card (by index) as a click on it does.</summary>
+        public void DebugTurn(int i) { if (i >= 0 && i < _pack.Count) StartTurn(_pack[i]); }
+        /// <summary>For checks: the opening is what the pointer would hit (nothing over it).</summary>
+        public bool DebugOpeningInFront => ArrowNav.InFront(_opening, _opening);
+        /// <summary>For checks: the reveal's sounds still due; the line under the title (no markup); a held set-completion line.</summary>
+        public int DebugDue => _due.Count;
+        public string DebugSubtitle => StripTags(_openingUnlocks.text);
+        public string DebugHeldUnlocks => StripTags(_heldUnlocks);
+        /// <summary>For checks: the shop canvas's sort order (raised over the Recipe Book while its pack opens).</summary>
+        public int DebugCanvasOrder => _root.GetComponentInParent<Canvas>()?.rootCanvas.sortingOrder ?? -1;
+        /// <summary>For checks: the opening's Back to shop / Done, as a click.</summary>
+        public void DebugDone() { if (_openingBack.gameObject.activeInHierarchy) _openingBack.onClick.Invoke(); }
+        /// <summary>For checks: each card's face drawn with its pack cover key (its sweep can find it).</summary>
+        public List<bool> DebugCovers => _pack.Select((c, i) => c.Face != null && c.Face.GetComponentsInChildren<CardFoil>().Any(f => f.Cover == (CardFoil.PackKeys | (uint)i))).ToList();
+        /// <summary>For checks: when the last fast-forward happened (unscaled time).</summary>
+        public float DebugFastForwardAt { get; private set; } = -1;
+
+        /// <summary>For checks: the next packs' rng, seeded (Find in packs buys through the shop's own path).</summary>
+        public void DebugSeedNext(int seed) => _rng = new System.Random(seed);
+
+        /// <summary>For checks: buys one pack of a set on sale by code (its price added first) with a seeded rng; returns at once, the wrapper up.</summary>
+        public bool DebugBuySeeded(string code, int seed)
+        {
+            var set = Available().FirstOrDefault(s => s.Info.Code == code);
+            if (set == null) return false;
+            Select(set, page: true);
+            _rng = new System.Random(seed);
+            _state.Profile!.Earn(Ledger.Debug, set.Price);
+            Buy(set, 1);
+            _rng = new System.Random();
+            return _opening.gameObject.activeSelf;
+        }
+
         // ---- The keyboard ------------------------------------------------------------------------------
 
         // The arrows (or the d-pad) move the highlight and Enter (or Space) acts on it (ArrowNav): the shelves' rows (up/down,
@@ -1596,6 +2489,7 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
+            PumpSounds();
             if (!IsOpen) { _confirm.Close(); return; }
             // A clicked button keeps the UI's selection, and Enter would press it again (another pack bought).
             ArrowNav.DropButtonFocus(_root);
@@ -1605,20 +2499,34 @@ namespace YgoCampaign.Game
             {
                 // Over the editor: the question cancelled (nothing bought) or Done / Esc / B on the opening hands back to it.
                 if (!_opening.gameObject.activeSelf || OverBack()) { FinishOver(); return; }
-                var k = _keys.Read(_opening, _opening);
-                if (k.Any) PackKeys(k);
+                OpeningInput();
                 return;
             }
-            if (_opening.gameObject.activeSelf)
-            {
-                var k = _keys.Read(_opening, _opening);
-                if (k.Any) PackKeys(k);
-            }
+            if (_opening.gameObject.activeSelf) OpeningInput();
             else if (_shelves != null)
             {
                 var k = _keys.Read(_root, _list, except: _opening);
                 if (k.Any) ShelfKeys(k);
             }
+        }
+
+        /// <summary>Whether the opening was in front last frame (a key that closed what was over it isn't the opening's).</summary>
+        private int _openingFront = -10;
+
+        /// <summary>
+        /// The opening's input: a moment running finishes first on any input (drawn at its end), then the input acts: the
+        /// arrows and Enter (<see cref="PackKeys"/>), R or the pad's Y (Reveal all; again while it runs: fast-forward).
+        /// </summary>
+        private void OpeningInput()
+        {
+            var k = _keys.Read(_opening, _opening);
+            int frame = Time.frameCount;
+            bool front = ArrowNav.InFront(_opening, _opening) && !ArrowNav.TypingSomewhere();
+            bool live = front && _openingFront == frame - 1;
+            _openingFront = front ? frame : -10;
+            if (front && MomentRunning && AnyInputThisFrame()) FinishMoments();
+            if (k.Any) PackKeys(k);
+            if (live && RevealKey()) StartRevealAll();
         }
 
         /// <summary>A row the arrows stop on: a set (a soon row too: a click shows it) and the back shelves' row.</summary>
@@ -1662,7 +2570,7 @@ namespace YgoCampaign.Game
         public string DebugConfirm => _confirm.Question;
 
         /// <summary>The pack's cards laid out (y down), for moving between them.</summary>
-        private List<Vector2> PackPoints() => _pack.Select(c => new Vector2(c.Slot.anchoredPosition.x, -c.Slot.anchoredPosition.y)).ToList();
+        private List<Vector2> PackPoints() => _pack.Select(c => new Vector2(c.Home.x, -c.Home.y)).ToList();
 
         private void PackKeys(ArrowNav.Keys k)
         {
@@ -1677,7 +2585,7 @@ namespace YgoCampaign.Game
             // Enter with nothing highlighted takes the next card face down.
             if (_cursor < 0 || _cursor >= _pack.Count) Highlight(Math.Max(0, _pack.FindIndex(c => !c.Revealed)));
             var card = _pack[_cursor];
-            if (!card.Revealed) StartCoroutine(Reveal(card));
+            if (!card.Revealed) StartTurn(card);
         }
 
         /// <summary>The card the side panel reads (the last turned over or hovered).</summary>

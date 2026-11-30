@@ -486,7 +486,7 @@ namespace YgoCampaign.Game
             {
                 Won = winner == 0,
                 Headline = winner > 1 ? "Draw" : winner == 0 ? "Victory!" : "Defeat",
-                Speaker = who.Name, Quote = quote,
+                Speaker = who.Name, Quote = quote, Portrait = who.Id, // (the tally comes with the reward: CampaignState.FillNews)
                 Circuit = $"{t.Name} · {(o.Seat == 0 ? "Encore" : $"Seat {o.Seat}")} against {o.Handle}",
                 TotalDp = profile.Dp,
                 // Tonight's seats (all four when the night just ended).
@@ -541,6 +541,7 @@ namespace YgoCampaign.Game
                 ("Continue", () => Then(() => _campaignScreen.Open(result.Summary))),
                 (result.SeatWon ? "Next seat" : "Try again", () => Then(() => ShowAlleyVersus(table, again))),
             };
+            if (!result.SeatWon) r.RetryButton = 1; // a loss's primary: Try again (REWARDS-UI 1.4, Quiet)
             _scenes.ShowResults(r, () => Then(() => _campaignScreen.Open(result.Summary)), () => Then(() => ShowAlleyVersus(table, again)), () => { }, buttons);
         }
     }

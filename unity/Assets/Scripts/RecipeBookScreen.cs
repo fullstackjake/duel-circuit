@@ -105,12 +105,17 @@ namespace YgoCampaign.Game
 
         public void Close()
         {
+            ClosePack();
             _root.gameObject.SetActive(false);
             Closed?.Invoke();
         }
 
         /// <summary>Steps aside without <see cref="Closed"/> (a lesson plays; <see cref="Open"/> brings it back).</summary>
-        public void Hide() => _root.gameObject.SetActive(false);
+        public void Hide()
+        {
+            ClosePack();
+            _root.gameObject.SetActive(false);
+        }
 
         /// <summary>Opens on a recipe (by <see cref="Recipe.Key"/>): back from its lesson, the same page (else as <see cref="Open"/>).</summary>
         public void Reopen(string key)
@@ -271,6 +276,7 @@ namespace YgoCampaign.Game
         {
             if (!IsOpen) { _confirm.Close(); return; }
             if (Busy?.Invoke() == true) return;
+            if (_packOpen) { _confirm.Close(); return; } // a recipe pack opening over the book: its keys are the pack screen's
             ArrowNav.DropButtonFocus(_root); // a clicked Build or pack button mustn't take Enter
             if (_confirm.Update()) return;
             var k = _keys.Read(_root, _detail);
@@ -484,7 +490,11 @@ namespace YgoCampaign.Game
             EditDeck?.Invoke(name);
         }
 
-        /// <summary>A recipe pack: 9 of the recipe's cards, the ones you're missing first.</summary>
+        /// <summary>
+        /// A recipe pack: 9 of the recipe's cards, the ones you're missing first. It opens on the pack screen over the book
+        /// (owner decision 7, REWARDS-UI 3.4): the wrapper, the reveal, "Another · {price} DP" and Done back to the book, whose
+        /// status line says what the last pack gave, as before. With no pack screen it's only that line.
+        /// </summary>
         private void BuyRecipePack(Recipe r, Deck deck)
         {
             int packPrice = PackPrice(r);
@@ -493,14 +503,86 @@ namespace YgoCampaign.Game
                 _status.text = $"<color=#FF8A8A>Not enough DP:</color> a recipe pack for this deck costs {packPrice:N0} DP, you have {Profile.Dp:N0}.";
                 return;
             }
+            var screen = PackScreen;
+            if (screen == null)
+            {
+                OpenOne(r, deck, packPrice);
+                Sounds.Play("rare", 0.6f);
+                Refresh();
+                return;
+            }
+            _packOpen = true;
+            screen.OpenRecipePack(Title(r, deck), packPrice, () => OpenOne(r, deck, packPrice), () =>
+            {
+                _packOpen = false;
+                if (IsOpen) Refresh();
+            }, () => Wanting(r, deck));
+        }
+
+        /// <summary>
+        /// Buys and opens one recipe pack (RecipeShop.OpenPack: Profile.Spend, its refund), saves, sets the status line and
+        /// checks the sets; the pulls as the pack screen shows them (a 4th identical copy, which the shop sold, not kept), or
+        /// null when DP are short.
+        /// </summary>
+        private List<(Pull pull, bool isNew, Added added)>? OpenOne(Recipe r, Deck deck, int packPrice)
+        {
+            // A complete recipe sells no pack (the detail offers none then): nothing bought, as with DP short.
+            if (Profile.Dp < packPrice || !Wanting(r, deck)) return null;
+            // Each of the recipe's cards' copies before the pack: a pull is kept while the count grew by that much (counted
+            // before CheckSets, whose set rewards could add copies of the same cards).
+            var before = AutoDeck.Wants(deck, List(r), _cards).Keys.ToDictionary(c => c, c => Profile.Collection.Count(c));
             var pulls = RecipeShop.OpenPack(deck, Profile, List(r), _state.ShopYear, _state.Printings!, _cards, _rng, packPrice);
+            var grew = pulls.Select(p => p.pull.Code).Distinct()
+                .ToDictionary(c => c, c => Profile.Collection.Count(c) - (before.TryGetValue(c, out var n) ? n : 0));
             _state.Save();
             var names = pulls.Select(p => (_cards.Get(p.pull.Code)?.Name ?? "?") + (p.isNew ? " <color=#7BD88F>NEW</color>" : ""));
             _status.text = $"<b>Recipe pack ({Title(r, deck)}):</b> {string.Join(", ", names)}.  {Profile.Dp:N0} DP left.";
             if (_state.CheckSets() is { Length: > 0 } sets) _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{sets}</color>";
-            Sounds.Play("rare", 0.6f);
-            Refresh();
+            var kept = KeptPulls(pulls.Select(p => p.pull.Code).ToList(), grew);
+            return pulls.Select((p, i) => (p.pull, p.isNew, new Added(kept[i], null, 0))).ToList();
         }
+
+        /// <summary>
+        /// Which pulls were kept, in order, from how much each card's count grew: the first that many pulls of a card were kept,
+        /// the rest were 4th identical copies the shop sold.
+        /// </summary>
+        public static List<bool> KeptPulls(IReadOnlyList<uint> codes, IReadOnlyDictionary<uint, int> grew)
+        {
+            var left = grew.ToDictionary(g => g.Key, g => g.Value);
+            var kept = new List<bool>();
+            foreach (var code in codes)
+            {
+                bool k = left.TryGetValue(code, out var n) && n > 0;
+                if (k) left[code] = n - 1;
+                kept.Add(k);
+            }
+            return kept;
+        }
+
+        /// <summary>The recipe still wants cards you don't own (what the detail's pack button and Enter go by).</summary>
+        private bool Wanting(Recipe r, Deck deck)
+        {
+            var (owned, wanted) = Ownership(r, deck);
+            return wanted > 0 && owned < wanted;
+        }
+
+        /// <summary>A recipe pack is open on the pack screen over the book.</summary>
+        private bool _packOpen;
+
+        /// <summary>The pack screen (the shop's opening), on the same host as the book.</summary>
+        private ShopScreen? PackScreen => _packScreen != null ? _packScreen : _packScreen = GetComponent<ShopScreen>();
+        private ShopScreen? _packScreen;
+
+        /// <summary>The book closing (or stepping aside) closes a recipe pack open over it, as its Done would.</summary>
+        private void ClosePack()
+        {
+            if (!_packOpen) return;
+            PackScreen?.CloseOver();
+            _packOpen = false;
+        }
+
+        /// <summary>For checks: a recipe pack is open on the pack screen over the book.</summary>
+        public bool DebugPackOpen => _packOpen;
 
         /// <summary>Buys every card the recipe still needs, at a price by rarity.</summary>
         private void CompleteRecipe(Recipe r, Deck deck)
@@ -519,7 +601,23 @@ namespace YgoCampaign.Game
             Refresh();
         }
 
-        private readonly System.Random _rng = new System.Random();
+        private System.Random _rng = new System.Random();
+
+        /// <summary>For checks: the next recipe packs' rng, seeded.</summary>
+        public void DebugSeed(int seed) => _rng = new System.Random(seed);
+
+        /// <summary>For checks: "Buy what's missing" on the selected recipe (its DP added first); false when it has nothing to buy.</summary>
+        public bool DebugComplete()
+        {
+            var r = _recipes[Mathf.Clamp(_selected, 0, _recipes.Count - 1)];
+            var deck = Load(r);
+            if (deck == null || _state.Printings == null) return false;
+            int price = RecipeShop.CompletePrice(deck, Profile, List(r), _state.ShopYear, _state.Printings, _cards, PackPrice(r));
+            if (price <= 0) return false;
+            Profile.Earn(Ledger.Debug, price);
+            CompleteRecipe(r, deck);
+            return true;
+        }
 
         /// <summary>For checks: buys a recipe pack for the selected recipe; returns the DP it cost (0 if it couldn't).</summary>
         public int DebugRecipePack()

@@ -238,7 +238,8 @@ namespace YgoCampaign.Game
                     _editorFromCampaign = false;
                     // Built from the Recipe Book over the shop: back to the shop (not a visit); else the campaign.
                     if (_editorFromShop) { _editorFromShop = false; _shop.Open(visit: false); }
-                    else _campaignScreen.Open();
+                    // Opened from an unlock card ("Open my deck"): the next card (REWARDS-UI 2.1).
+                    else if (!_scenes.ResumeUnlocks()) _campaignScreen.Open();
                 }
                 else if (_editorFromMenu)
                 {
@@ -268,10 +269,11 @@ namespace YgoCampaign.Game
             _campaignScreen.Init(_campaign, _library, _cardPack);
             _shop = gameObject.AddComponent<ShopScreen>();
             _shop.Init(_campaign, _cardPack);
-            _shop.Closed += () => _campaignScreen.Open();
+            // (Opened from an unlock card: the next card shows instead, REWARDS-UI 2.1.)
+            _shop.Closed += () => { if (!_scenes.ResumeUnlocks()) _campaignScreen.Open(); };
             _trader = gameObject.AddComponent<TraderScreen>();
             _trader.Init(_campaign, _cardPack);
-            _shop.TraderClicked += () => _trader.Open();
+            _shop.TraderClicked += OpenTraderFromShop;
             _gradingDesk = gameObject.AddComponent<GradingDeskScreen>();
             _gradingDesk.Init(_campaign, _cardPack);
             _shop.GradingClicked += () => _gradingDesk.Open();
@@ -281,7 +283,15 @@ namespace YgoCampaign.Game
             _shop.StructureClicked += () => _structures.Open();
             _structures.Closed += () => _shop.RefreshHeader();
             // The Library Trader opens from a cup's panel and goes back to it; the shop's goes back to the shop.
-            _trader.Closed += () => { _shop.RefreshHeader(); if (!_shop.IsOpen) _campaignScreen.Open(); };
+            // (Opened by an unlock card: the next card. Opened from the shop, even a shop a card opened: back to the shop.)
+            _trader.Closed += () =>
+            {
+                bool fromShop = _traderFromShop;
+                _traderFromShop = false;
+                _shop.RefreshHeader();
+                if (!fromShop && _scenes.ResumeUnlocks()) return;
+                if (!_shop.IsOpen) _campaignScreen.Open();
+            };
             _campaignScreen.ShopClicked += () => { MainStreetTheme(); _campaignScreen.Close(); _shop.Open(); };
             // Scout from the campaign screen: the report on a match's decks, then back to the campaign.
             _campaignScreen.ScoutClicked += them => { _campaignScreen.Close(); _scenes.ShowScoutReport(Scouts(them.ToArray()), () => _campaignScreen.Open()); };
@@ -307,6 +317,7 @@ namespace YgoCampaign.Game
             _shop.RecipeClicked += () => { _bookFromShop = true; _recipeBook.Open(); };
             _recipeBook.Closed += () =>
             {
+                if (!_bookFromShop && _scenes.ResumeUnlocks()) return; // opened from an unlock card: the next card
                 if (_bookFromShop && !_shop.IsOpen) { _bookFromShop = false; _shop.Open(visit: false); }
                 else if (_shop.IsOpen) { _bookFromShop = false; _shop.RefreshHeader(); }
                 else _campaignScreen.Open();
@@ -329,6 +340,7 @@ namespace YgoCampaign.Game
             _shop.AlbumClicked += set => { _albumFromShop = true; OpenAlbum(set); };
             _album.Closed += () =>
             {
+                if (!_albumFromEditor && !_albumFromShop && _scenes.ResumeUnlocks()) return; // opened from an unlock card: the next card
                 if (_albumFromEditor)
                 {
                     _albumFromEditor = false;
@@ -398,11 +410,19 @@ namespace YgoCampaign.Game
             _editor.ImportRecipe = path => (_campaign.ImportRecipe(path, out var status), status);
             _scenes = gameObject.AddComponent<CampaignScenes>();
             _scenes.Init(_cardPack);
+            // Rewards that feel like rewards (JAK-34 part R): every results screen's unlock cards, notes and next line; the cards'
+            // actions; cards a Rematch held shown as the next campaign screen opens; the Card Trader on the campaign bar.
+            _scenes.FillNews = r => _campaign.FillNews(r);
+            _scenes.Pending = _campaign.PendingUnlocks;
+            _scenes.TokensNow = () => _campaign.Profile?.Tokens ?? 0;
+            _scenes.RunCardAction = RunUnlockAction;
+            _campaignScreen.UnlocksWaiting += (cards, message) => _scenes.ShowUnlockCards(cards, () => _campaignScreen.Open(message));
+            _campaignScreen.TraderClicked += () => { MainStreetTheme(); _traderFromShop = false; _campaignScreen.Close(); _trader.Open(); };
             _campaignScreen.Duel += (circuit, match) => ShowVersus(circuit, match);
             _campaignScreen.CupDuel += (cup, match) => ShowCupVersus(cup, match);
             _campaignScreen.RoundDuel += round => ShowRoundVersus(round);
             _campaignScreen.LadderDuel += key => ShowLadderVersus(key); // the Champion's Ladder (DuelController.Ladder)
-            _campaignScreen.CupTrader += cup => { _campaignScreen.Close(); _trader.Open(_campaign.CupRules(cup), _campaign.Library.Cups[cup].Name); };
+            _campaignScreen.CupTrader += cup => { _traderFromShop = false; _campaignScreen.Close(); _trader.Open(_campaign.CupRules(cup), _campaign.Library.Cups[cup].Name); };
             _campaignScreen.LessonsClicked += () => { MainStreetTheme(); _campaignScreen.Close(); ShowLessons(); };
             _campaignScreen.GuestsClicked += () => { MainStreetTheme(); _campaignScreen.Close(); ShowGuests(); };
             // Library Locals: a cleared cup's bracket (its button, entry dialog and screen).
@@ -625,7 +645,11 @@ namespace YgoCampaign.Game
             // Y: the deck editor's favorite; in a duel, the phase bar on your turn, Skip to my turn on theirs.
             _controller.North += () =>
             {
-                if (_album.IsOpen) _album.ControllerView();
+                if (_scenes.UnlockShowing) _scenes.CardAction(); // an unlock card's action (REWARDS-UI 2.5)
+                // The shop in front (a pack it opens over the Album or the editor, its confirm): Y is the shop's, never the editor's
+                // favorite or the Album's View under it.
+                else if (_shop.IsOpen) return;
+                else if (_album.IsOpen) _album.ControllerView();
                 else if (_editor.IsOpen) _editor.ControllerFavorite();
                 else if (_bracketScreen.IsOpen) _bracketScreen.ControllerSkip();
                 else if (_human != null && CanSkipTurn()) _view.RequestSkip();
@@ -797,13 +821,18 @@ namespace YgoCampaign.Game
             if (Arg("-soundcheck") is string soundCheck) StartCoroutine(SoundCheck(soundCheck));
             // `-climbcheck <folder>` (absolute; with -mods <empty folder>): billed finals, rematch pay, deck stars, the starter ribbon (DuelController.ClimbCheck).
             if (Arg("-climbcheck") is string climbCheck) StartCoroutine(ClimbCheck(climbCheck));
+            // `-rewardscheck <folder>` (absolute; with -mods <empty folder>): JAK-34 part R's rows alone (they also end -campaigncheck).
+            if (Arg("-rewardscheck") is string rewardsCheck) StartCoroutine(RewardsCheck(rewardsCheck));
             if (Arg("-plaincheck") is string plainCheck) StartCoroutine(PlainCheck(plainCheck));
             // `-typecheck <folder>` (absolute; with -mods <empty folder>, no pictures): the fonts, their coverage and licences (DuelController.TypeCheck).
             if (Arg("-typecheck") is string typeCheck) StartCoroutine(TypeCheck(typeCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
+            // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
+            // steps turn it off); QA play, replays and the other launches see them as a player does.
+            CampaignScenes.DebugSkipCeremony = CampaignScenes.DebugSkipUnlockCards = args.Any(a => a.StartsWith("-") && a.EndsWith("check", StringComparison.Ordinal));
             // A check that throws stops its coroutine; without this the app would sit there forever. Fail and quit instead.
             if (PromptTiming)
                 Application.logMessageReceived += (message, stack, type) =>
@@ -911,7 +940,7 @@ namespace YgoCampaign.Game
         /// covers' ("albumcovers", once the Library opens) and a stamp's ("albumstamp:gus-last-page": Gus's keepsake). Stamps
         /// the cheap measures meet are recorded first, so a stamp met since the last check plays its scene now.
         /// </summary>
-        private void OpenAlbum(PackSet? set, uint editorCode = 0)
+        private void OpenAlbum(PackSet? set, uint editorCode = 0, bool fromEditor = true)
         {
             var profile = _campaign.Profile;
             if (profile == null) return;
@@ -925,7 +954,9 @@ namespace YgoCampaign.Game
             PlayStory(events, "", () =>
             {
                 if (first) _album.DebugFirstOpenTip();
-                if (editorCode != 0) _album.OpenFromEditor(editorCode); else _album.Open(set);
+                if (editorCode != 0 && fromEditor) _album.OpenFromEditor(editorCode);
+                else if (editorCode != 0) _album.OpenOnCard(editorCode); // an unlock card's "See it in the Album"
+                else _album.Open(set);
             });
         }
         private StructureScreen _structures = null!;
@@ -1191,15 +1222,15 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>After a Tag Cup match: its scenes queued, then the results in 2 s (DuelController.Results).</summary>
-        private void BeginTagResults(int cup, int match, DuelReward reward, int winner, string partner)
+        private void BeginTagResults(int cup, int match, DuelReward reward, int winner, string partner, DuelTally? tally = null)
         {
             var events = reward.LevelUps.Select(u => "level:" + u.Level).ToList();
             if (reward.Summary.Contains("cleared")) events.Add("cupclear:" + _campaign.Circuits.TagCups[cup].Name);
             AddGrantEvents(events, reward);
-            ShowResultsSoon(events, reward.Grants, story => ShowTagResults(cup, match, reward, winner, partner, story), partner);
+            ShowResultsSoon(events, reward.Grants, story => ShowTagResults(cup, match, reward, winner, partner, story, tally), partner);
         }
 
-        private void ShowTagResults(int cup, int match, DuelReward reward, int winner, string partner, List<CampaignState.QueuedStory> story)
+        private void ShowTagResults(int cup, int match, DuelReward reward, int winner, string partner, List<CampaignState.QueuedStory> story, DuelTally? tally = null)
         {
             var circuits = _campaign.Circuits;
             var c = circuits.TagCups[cup];
@@ -1214,6 +1245,8 @@ namespace YgoCampaign.Game
                 Circuit = $"{c.Name} · Tag match {match + 1} against {lead.Character.Name} & {second.Character.Name}",
                 TotalDp = profile.Dp,
                 Progress = Enumerable.Range(0, c.Matches.Count).Select(m => profile.MatchWins.ContainsKey(Circuits.TagKey(cup, m))).ToList(),
+                Portrait = lead.Character.Id, Tally = tally, TallyKnown = true, ExpTotal = profile.Exp,
+                ProgressAt = match, ProgressNew = winner == 0 && reward.FirstWin,
             };
             if (winner == 0)
             {
@@ -1227,10 +1260,15 @@ namespace YgoCampaign.Game
                     r.Earnings.Add((WinLabel(reward, loaner: false), reward.Dp - prize - (reward.FirstWin ? Circuits.FirstWinBonus : 0)));
                     if (reward.FirstWin) r.Earnings.Add(("First win", Circuits.FirstWinBonus));
                 }
-                if (prize > 0) r.Earnings.Add(($"{c.Name} prize", prize));
             }
             else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
+            bool tagCleared = winner == 0 && reward.Summary.Contains("cleared");
+            if (tagCleared && c.Prize > 0) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
+            if (tagCleared) { r.Tier = RewardTier.Clear; r.Ribbon = $"TAG CUP CLEARED · {c.Name}"; }
+            if (winner != 0) r.Next = StuckLine;
+            else if (Enumerable.Range(0, c.Matches.Count).Where(m => !profile.MatchWins.ContainsKey(Circuits.TagKey(cup, m))).DefaultIfEmpty(-1).First() is int nextTag && nextTag >= 0)
+                r.Next = $"Next: Tag match {nextTag + 1} against {c.Matches[nextTag].lead.Character.Name} & {c.Matches[nextTag].partner.Character.Name}";
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (reward.Exp, profile.Level, into, needed);
             r.Record = $"Tag Cups cleared: {Enumerable.Range(0, circuits.TagCups.Count).Count(t => circuits.IsTagCupCleared(t, profile))} of {circuits.TagCups.Count}";
@@ -1241,6 +1279,7 @@ namespace YgoCampaign.Game
                 foreach (var recipe in RecipeBook.JustUnlockedTag(_campaign.Circuits, _campaign.Profile!, cup, match))
                     r.Unlocks.Add($"Recipe unlocked: {recipe.Owner.Name}'s {DeckTitle(recipe.Deck)}. Find it in the Recipe Book.");
             AddGrants(r, reward);
+            _campaign.FillNews(r, reward);
             _scenes.LastResults = r;
             _scenes.ShowResults(r,
                 continueAction: () => PlayResultStory(story, () => _campaignScreen.Open(reward.Summary)),
@@ -1468,15 +1507,15 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>After an "Every Era" round: its scenes queued, then the board for a moment and the results (DuelController.Results).</summary>
-        private void BeginRoundResults(int round, DuelReward reward, int winner)
+        private void BeginRoundResults(int round, DuelReward reward, int winner, DuelTally? tally = null)
         {
             var events = Library.Events(reward);
             AddGrantEvents(events, reward);
-            ShowResultsSoon(events, reward.Grants, story => ShowRoundResults(round, reward, winner, story));
+            ShowResultsSoon(events, reward.Grants, story => ShowRoundResults(round, reward, winner, story, tally));
         }
 
         /// <summary>An "Every Era" round's results (the round, the final's prize), then its story.</summary>
-        private void ShowRoundResults(int round, DuelReward reward, int winner, List<CampaignState.QueuedStory> story)
+        private void ShowRoundResults(int round, DuelReward reward, int winner, List<CampaignState.QueuedStory> story, DuelTally? tally = null)
         {
             var library = _campaign.Library;
             var rd = library.Rounds[round];
@@ -1493,15 +1532,28 @@ namespace YgoCampaign.Game
                 TotalDp = profile.Dp,
                 Progress = Enumerable.Range(0, library.Rounds.Count).Select(k => library.FinalWon(profile, k)).ToList(),
                 ProgressItem = "Round", ProgressTitle = "FINAL PROGRESS",
+                Portrait = opponent.Id, Tally = tally, TallyKnown = true, ExpTotal = profile.Exp,
+                ProgressAt = round, ProgressNew = winner == 0 && reward.FirstWin,
             };
             if (winner == 0)
             {
                 r.Earnings.Add(("Win", reward.FirstWin ? Library.WinDp : Library.RepeatWinDp));
                 if (reward.FirstWin) r.Earnings.Add(("First-win bonus", Circuits.FirstWinBonus));
-                if (reward.ClearedCircuit != null) r.Earnings.Add(($"{library.Final.Name} prize", library.Final.Prize));
             }
             else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
+            if (winner == 0 && reward.ClearedCircuit != null)
+            {
+                r.Earnings.Add(($"{library.Final.Name} prize", library.Final.Prize));
+                r.PrizeRow = r.Earnings.Count - 1;
+                // The crown: the Every Era final won (REWARDS-UI 1.4).
+                r.Tier = RewardTier.Crown;
+                r.Ribbon = "THE FINAL WON";
+                r.CrownOver = $"THE {library.Final.Name.ToUpperInvariant()} FINAL";
+                r.CrownBig = "WON";
+                r.CrownOpens = "Every era, every list: done.";
+                r.CrownPrize = $"+{library.Final.Prize:N0} DP prize · +{Library.FinalTokens} Card Token{(Library.FinalTokens == 1 ? "" : "s")}";
+            }
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (reward.Exp, profile.Level, into, needed);
             int wins = profile.WinsAgainst(opponent.Id), losses = profile.Losses.TryGetValue(opponent.Id, out var l) ? l : 0;
@@ -1522,6 +1574,7 @@ namespace YgoCampaign.Game
             }
             else if (winner != 0) r.Unlocks.Add("A lost round is just played again: your other rounds stay won");
             AddGrants(r, reward);
+            _campaign.FillNews(r, reward);
             _scenes.LastResults = r;
             _scenes.ShowResults(r,
                 continueAction: () => PlayResultStory(story, () => _campaignScreen.Open(reward.Summary)),
@@ -1533,7 +1586,7 @@ namespace YgoCampaign.Game
         /// After a Library cup match, as after a circuit's: its scenes queued (the first cup clear opens the Back Alley now:
         /// its rumor plays after the cup's own scenes), then the board for a moment and the results (DuelController.Results).
         /// </summary>
-        private void BeginCupResults(int cup, int match, DuelReward reward, int winner, bool lent, bool built, bool newLoaner)
+        private void BeginCupResults(int cup, int match, DuelReward reward, int winner, bool lent, bool built, bool newLoaner, DuelTally? tally = null)
         {
             var profile = _campaign.Profile!;
             bool alleyOpened = reward.ClearedCircuit != null && _campaign.AlleyReady && BackAlley.Open(profile, _campaign.Library);
@@ -1542,12 +1595,12 @@ namespace YgoCampaign.Game
             if (alleyOpened) events.Add(BackAlley.OpenEvent);
             _lastCupEvents = events.ToList();
             AddGrantEvents(events, reward);
-            ShowResultsSoon(events, reward.Grants, story => ShowCupResults(cup, match, reward, winner, lent, built, newLoaner, alleyOpened, story));
+            ShowResultsSoon(events, reward.Grants, story => ShowCupResults(cup, match, reward, winner, lent, built, newLoaner, alleyOpened, story, tally));
         }
 
         /// <summary>A Library cup match's results (what the win paid, the cup's clear and stamp), then the story the result raised.</summary>
         private void ShowCupResults(int cup, int match, DuelReward reward, int winner, bool lent, bool built, bool newLoaner, bool alleyOpened,
-            List<CampaignState.QueuedStory> story)
+            List<CampaignState.QueuedStory> story, DuelTally? tally = null)
         {
             var library = _campaign.Library;
             var c = library.Cups[cup];
@@ -1564,6 +1617,8 @@ namespace YgoCampaign.Game
                 TotalDp = profile.Dp,
                 Progress = Enumerable.Range(0, c.Matches.Count).Select(k => library.HasWon(profile, cup, k)).ToList(),
                 ProgressTitle = "CUP PROGRESS",
+                Portrait = opponent.Id, Tally = tally, TallyKnown = true, ExpTotal = profile.Exp,
+                ProgressAt = match, ProgressNew = winner == 0 && reward.FirstWin,
             };
             if (winner == 0)
             {
@@ -1576,10 +1631,15 @@ namespace YgoCampaign.Game
                     r.Earnings.Add(("Win", reward.FirstWin ? Library.WinDp : Library.RepeatWinDp));
                     if (reward.FirstWin) r.Earnings.Add(("First-win bonus", Circuits.FirstWinBonus));
                 }
-                if (prize > 0) r.Earnings.Add(($"{c.Name} prize", prize));
             }
             else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
+            if (winner == 0 && reward.ClearedCircuit != null && c.Prize > 0) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
+            if (winner == 0 && reward.ClearedCircuit != null) { r.Tier = RewardTier.Clear; r.Ribbon = $"CUP CLEARED · {c.Name}"; }
+            else if (winner == 0 && reward.StampedCup != null) { r.Tier = RewardTier.Clear; r.Ribbon = $"STAMP EARNED · {c.Name}"; }
+            if (winner != 0) r.Next = StuckLine;
+            else if (Enumerable.Range(0, c.Matches.Count).Where(k => !c.Matches[k].Champion && !library.HasWon(profile, cup, k)).DefaultIfEmpty(-1).First() is int nextCup && nextCup >= 0)
+                r.Next = $"Next: Match {nextCup + 1} against {c.Matches[nextCup].Character.Name}";
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (reward.Exp, profile.Level, into, needed);
             int wins = profile.WinsAgainst(opponent.Id), losses = profile.Losses.TryGetValue(opponent.Id, out var l) ? l : 0, stamps = library.StampCount(profile);
@@ -1608,6 +1668,7 @@ namespace YgoCampaign.Game
             }
             if (alleyOpened) r.Unlocks.Add("A new district: the Back Alley, beside the Library on the map");
             AddGrants(r, reward);
+            _campaign.FillNews(r, reward);
             _scenes.LastResults = r;
             _scenes.ShowResults(r,
                 continueAction: () => PlayResultStory(story, () =>
@@ -4198,6 +4259,8 @@ namespace YgoCampaign.Game
             yield return TextsCampaignCheck(Report, Shot);
             // The climb: billed finals, rematch pay, deck stars, the starter ribbon (DuelController.ClimbCheck).
             yield return ClimbCampaignCheck(Report, Shot);
+            // JAK-34 part R: the results' count-up and tiers, the unlock cards, the Trader button (DuelController.RewardsCheck).
+            yield return RewardsCampaignCheck(Report, Shot);
 
             // Start over: the save is backed up and the starter screen comes back.
             var saveDir = Path.GetDirectoryName(_campaign.SavePath)!;
@@ -5682,6 +5745,8 @@ namespace YgoCampaign.Game
             }
             // Hover: a test mouse over buttons in both themes, the gold frame and the arrows (DuelController.HoverCheck).
             yield return HoverCheck(folder, Report);
+            // JAK-34 part R, B1: the campaign bar with the Trader button (DuelController.RewardsCheck).
+            yield return RewardsLayoutCheck(Report, Shot);
             FaceAuditSummary("layout");
             yield return new WaitForSecondsRealtime(0.3f);
             Application.Quit();
@@ -6051,7 +6116,7 @@ namespace YgoCampaign.Game
                 _campaign.EndLiveDuel();
                 _campaign.AfterDuel(tagReward, "", _tally, TeamHasLoaner(_tag, ""), tag: true);
                 _campaign.Save();
-                BeginTagResults(ct.cup, ct.match, tagReward, _board.Winner, ct.partner);
+                BeginTagResults(ct.cup, ct.match, tagReward, _board.Winner, ct.partner, _tally);
                 // A Yata-lock ending says who's locked (the team), as a round's or a cup's result does.
                 var tagLine = _runner?.Result.Reason == DuelRunner.ReasonYataLock && _board.Winner is 0 or 1 ? YataLockLine(TeamName(1), _partners.Length > 0 ? _partners[0].Name : "your partner") : "";
                 _view.SetResult(_board.Winner > 1 ? "Draw!" : _board.Winner == 0 ? "You win!" : $"{TeamName(1)} win!", tagLine, $"{tagReward.Summary}   ·   {_campaign.Profile.Dp:N0} DP");
@@ -6066,7 +6131,7 @@ namespace YgoCampaign.Game
                 _campaign.EndLiveDuel();
                 _campaign.AfterDuel(reward, "", _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false);
                 _campaign.Save();
-                BeginRoundResults(fr, reward, _board.Winner);
+                BeginRoundResults(fr, reward, _board.Winner, _tally);
                 var headline = _board.Winner > 1 ? "Draw!" : _board.Winner == 0 ? "You win!" : $"{opponent.Name} wins!";
                 var line = _board.Winner == 0 ? opponent.LoseLine : _board.Winner == 1 ? opponent.WinLine : "";
                 if (_runner?.Result.Reason == DuelRunner.ReasonYataLock) line = YataLockLine(opponent.Name);
@@ -6091,7 +6156,7 @@ namespace YgoCampaign.Game
                 _campaign.AfterDuel(reward, "", _tally, lent, tag: false);
                 _campaign.Save();
                 bool newLoaner = !couldLend && _campaign.LoanerDecks().Contains(lendable);
-                BeginCupResults(lc.cup, lc.match, reward, _board.Winner, lent, built, newLoaner);
+                BeginCupResults(lc.cup, lc.match, reward, _board.Winner, lent, built, newLoaner, _tally);
                 var headline = _board.Winner > 1 ? "Draw!" : _board.Winner == 0 ? "You win!" : $"{opponent.Name} wins!";
                 var line = _board.Winner == 0 ? opponent.LoseLine : _board.Winner == 1 ? opponent.WinLine : "";
                 if (_runner?.Result.Reason == DuelRunner.ReasonYataLock) line = YataLockLine(opponent.Name);
@@ -6113,7 +6178,7 @@ namespace YgoCampaign.Game
                 // A one-on-one circuit duel: its band's bounties count too.
                 _campaign.AfterDuel(reward, _campaign.Circuits.All[cm.circuit].Band, _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false);
                 _campaign.Save();
-                BeginCampaignResults(cm.circuit, cm.match, reward, shopBefore, _board.Winner, libraryOpened);
+                BeginCampaignResults(cm.circuit, cm.match, reward, shopBefore, _board.Winner, libraryOpened, _tally);
                 var headline = _board.Winner > 1 ? "Draw!" : _board.Winner == 0 ? "You win!" : $"{opponent.Name} wins!";
                 var line = _board.Winner == 0 ? opponent.LoseLine : _board.Winner == 1 ? opponent.WinLine : "";
                 if (_runner?.Result.Reason == DuelRunner.ReasonYataLock) line = YataLockLine(opponent.Name);
@@ -6166,16 +6231,18 @@ namespace YgoCampaign.Game
                 : _board.Winner == 0 ? $"{opponent} are Yata-locked!" : $"You and {partner} are Yata-locked: no cards and no draws left.";
 
         /// <summary>After a circuit duel: its scenes queued, then a moment to see the board and the results screen (DuelController.Results).</summary>
-        private void BeginCampaignResults(int circuit, int match, DuelReward reward, int shopBefore, int winner, bool libraryOpened)
+        private void BeginCampaignResults(int circuit, int match, DuelReward reward, int shopBefore, int winner, bool libraryOpened, DuelTally? tally = null)
         {
             var events = Story.Events(_campaign.Circuits, circuit, reward);
             if (libraryOpened) events.Add("library");
             events.AddRange(Story.LossEvents(_campaign.Profile!, winner)); // the save's first loss: Gus's first-loss scene
             AddGrantEvents(events, reward);
-            ShowResultsSoon(events, reward.Grants, story => ShowCampaignResults(circuit, match, reward, shopBefore, winner, libraryOpened, story));
+            ShowResultsSoon(events, reward.Grants, story => ShowCampaignResults(circuit, match, reward, shopBefore, winner, libraryOpened, story, tally));
         }
 
-        private void ShowCampaignResults(int circuit, int match, DuelReward reward, int shopBefore, int winner, bool libraryOpened, List<CampaignState.QueuedStory> story)
+        /// <param name="tally">The played duel's tally (the facts strip, Standout); null for a result recorded without a duel.</param>
+        private void ShowCampaignResults(int circuit, int match, DuelReward reward, int shopBefore, int winner, bool libraryOpened, List<CampaignState.QueuedStory> story,
+            DuelTally? tally = null)
         {
             var circuits = _campaign.Circuits;
             var c = circuits.All[circuit];
@@ -6190,6 +6257,8 @@ namespace YgoCampaign.Game
                 Circuit = $"{c.Name} · Match {match + 1} against {opponent.DisplayName}",
                 TotalDp = profile.Dp,
                 Progress = Enumerable.Range(0, c.Matches.Count).Select(m => profile.HasWon(circuit, m)).ToList(),
+                Portrait = opponent.Id, Tally = tally, TallyKnown = true, ExpTotal = profile.Exp,
+                ProgressAt = match, ProgressNew = winner == 0 && reward.FirstWin,
             };
             if (winner == 0)
             {
@@ -6203,15 +6272,17 @@ namespace YgoCampaign.Game
                     r.Earnings.Add((WinLabel(reward, loaner: false), reward.Dp - prize - (reward.FirstWin ? Circuits.FirstWinBonus : 0)));
                     if (reward.FirstWin) r.Earnings.Add(("First-win bonus", Circuits.FirstWinBonus));
                 }
-                if (reward.ClearedCircuit != null) r.Earnings.Add(($"{c.Name} prize", prize));
             }
             else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
+            // The clear's prize counts last among the rows, with a brighter chime (REWARDS-UI 1.4, Clear).
+            if (winner == 0 && reward.ClearedCircuit != null) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (reward.Exp, profile.Level, into, needed);
             int wins = profile.WinsAgainst(opponent.Id), losses = profile.Losses.TryGetValue(opponent.Id, out var l) ? l : 0;
             r.Record = $"Against {opponent.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> loss{(losses == 1 ? "" : "es")}\n"
                        + $"Circuits cleared: {circuits.ClearedCount(profile)} of {circuits.All.Count}";
+            CircuitTier(r, circuit, match, reward, winner);
             foreach (var up in reward.LevelUps)
                 r.Unlocks.Add($"Level {up.Level}!" + (up.Tokens > 0 ? $" +{up.Tokens} Card Token{(up.Tokens > 1 ? "s" : "")}: trade {(up.Tokens > 1 ? "them" : "it")} for any card at the Card Trader" : ""));
             if (winner == 0 && RecipeBook.JustUnlocked(circuits, profile, circuit, match) is Recipe unlockedRecipe)
@@ -6247,11 +6318,100 @@ namespace YgoCampaign.Game
             }
             if (libraryOpened) r.Unlocks.Add($"The Format Library is open: {_campaign.Library.Cups.Count} historic cups, each under its year's list. Find it under Library on the circuit map");
             AddGrants(r, reward);
+            _campaign.FillNews(r, reward, new NewsHints
+            {
+                Recipe = winner == 0 ? RecipeBook.JustUnlocked(circuits, profile, circuit, match) : null, ShopBefore = shopBefore,
+                UnlockedIndex = reward.UnlockedCircuit != null ? circuit + 1 : -1,
+            });
             _scenes.LastResults = r;
             _scenes.ShowResults(r,
                 continueAction: () => PlayResultStory(story, () => _campaignScreen.Open(reward.Summary)),
                 rematch: Requeued(story, () => ShowVersus(circuit, match)),
                 shop: Requeued(story, () => _shop.Open()));
+        }
+
+        /// <summary>The Card Trader opened from the shop (its Close goes back to the shop, never to an unlock card).</summary>
+        private bool _traderFromShop;
+
+        private void OpenTraderFromShop()
+        {
+            _traderFromShop = true;
+            _trader.Open();
+        }
+
+        /// <summary>A loss's next line (REWARDS-UI 1.5).</summary>
+        private const string StuckLine = "Stuck? The versus screen's Scout button has tips for this deck.";
+
+        /// <summary>
+        /// A circuit result's celebration and next line (REWARDS-UI 1.4, 1.5): the last circuit of a band cleared is the Crown
+        /// (the band's moment before the results), another circuit cleared the Clear; a loss is Quiet (the screen's own).
+        /// </summary>
+        private void CircuitTier(CampaignScenes.Results r, int circuit, int match, DuelReward reward, int winner)
+        {
+            var circuits = _campaign.Circuits;
+            var c = circuits.All[circuit];
+            var profile = _campaign.Profile!;
+            if (winner != 0) { r.Tier = RewardTier.Quiet; r.Next = StuckLine; return; }
+            var next = circuit + 1 < circuits.All.Count ? circuits.All[circuit + 1] : null;
+            if (reward.ClearedCircuit != null)
+            {
+                if (next == null || next.Band != c.Band)
+                {
+                    r.Tier = RewardTier.Crown;
+                    r.Ribbon = $"BAND CLEARED · {c.Band}";
+                    r.CrownOver = $"{c.Band.ToUpperInvariant()} BAND";
+                    r.CrownBig = "CLEARED";
+                    r.CrownOpens = next != null ? $"The {next.Band} band opens: {next.Name}" : "Every band cleared.";
+                    r.CrownPrize = $"+{c.Prize:N0} DP prize" + (reward.Tokens > 0 ? $" · +{reward.Tokens} Card Token{(reward.Tokens == 1 ? "" : "s")}" : "");
+                }
+                else
+                {
+                    r.Tier = RewardTier.Clear;
+                    r.Ribbon = $"CIRCUIT CLEARED · {c.Name}";
+                }
+            }
+            if (reward.UnlockedCircuit != null && next != null && next.Matches.Count > 0)
+                r.Next = $"Next: {next.Name}, match 1 against {next.Matches[0].Character.Name}";
+            else if (Enumerable.Range(0, c.Matches.Count).Where(m => !profile.HasWon(circuit, m)).DefaultIfEmpty(-1).First() is int left && left >= 0)
+                r.Next = $"Next: Match {left + 1} against {c.Matches[left].Character.Name}";
+            else r.Next = $"Every match here is won. Rematches pay {Circuits.RepeatWinDp} DP.";
+        }
+
+        /// <summary>
+        /// An unlock card's action (REWARDS-UI 2.4): the Card Trader, the Recipe Book on its recipe, the shop, the Album, your
+        /// deck in the editor (each over the results; its Back or Close comes back to the next card), or a poster hung now.
+        /// </summary>
+        private bool RunUnlockAction(UnlockCard card)
+        {
+            if (_campaign.Profile is not Profile profile) return false;
+            switch (card.Action)
+            {
+                case UnlockAction.Trader:
+                    _traderFromShop = false;
+                    _trader.Open();
+                    return true;
+                case UnlockAction.RecipeBook:
+                    _bookFromShop = false;
+                    if (card.Key.Length > 0) _recipeBook.Reopen(card.Key); else _recipeBook.Open();
+                    return true;
+                case UnlockAction.Shop:
+                    MainStreetTheme();
+                    _shop.OpenOnNewArrivals();
+                    return true;
+                case UnlockAction.Album:
+                    // A gift's "See it in the Album": on its pocket (the Album's own Back); the stamp card's: the Album as it opens.
+                    _albumFromShop = false;
+                    _albumFromEditor = false;
+                    OpenAlbum(null, card.Kind == UnlockKind.Stamp ? 0 : card.Code, fromEditor: false);
+                    return true;
+                case UnlockAction.Deck:
+                    _editorFromCampaign = true;
+                    OpenCampaignEditor(card.Key.Length > 0 && _library.Contains(card.Key) ? card.Key : profile.Deck);
+                    return true;
+                case UnlockAction.Poster:
+                    return _campaign.HangPoster(card.Key);
+            }
+            return false;
         }
 
         private void OnDestroy() => _duel?.Dispose();
@@ -6287,7 +6447,8 @@ namespace YgoCampaign.Game
         /// </summary>
         private void ControllerBack()
         {
-            if (_album.IsOpen && !_storyScreen.IsOpen) _album.ControllerBack();
+            if (_scenes.UnlockShowing && !_storyScreen.IsOpen) _scenes.SkipAll(); // an unlock card: Skip all (REWARDS-UI 2.5)
+            else if (_album.IsOpen && !_storyScreen.IsOpen) _album.ControllerBack();
             else if (_about.IsOpen) _about.Back();
             else if (_import.IsOpen) _import.Back();
             else if (_editor.IsOpen) _editor.ControllerBack();

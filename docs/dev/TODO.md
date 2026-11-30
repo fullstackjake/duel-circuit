@@ -24,6 +24,18 @@ in this order:
 - Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
   rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
 
+## Rewards that feel like rewards (built 2026-11-30; docs/dev/REWARDS-SPEC-2026-11-30.md, "As built (2026-11-30)"; Linear JAK-34 with JAK-9)
+
+- [x] **Built:** the results count-up and five tiers, the unlock cards one at a time, the Trader button (key T), the pack
+  reveal (wrapper, rarity pills, spotlight, sweeps, fast-forward), Recipe Book packs on the pack screen.
+- [ ] **The owner's feel pass.** Nothing has been timed by hand: the wrapper's 0.35 s, the count-up's pace, the spotlight's
+  0.9 s, the crown's 1.8 s. Judge them at normal speed.
+- [ ] **Sounds never heard.** Every check runs muted and reads `Sounds.Log`. Listen to the count-up ticks, the chimes, a
+  card's arrival and a pack with an Ultra Rare or better.
+- [ ] **Not tested:** a real gamepad (the checks use a test pad), Windows.
+- [ ] **The crown's three lines are placeholders** (the spec's decision 10): a Narrative Designer may reword them.
+- [ ] **Not built, by choice:** a speed setting (any input finishes the count-up).
+
 ## Audio pass 1 (built 2026-11-21; docs/dev/AUDIO-PASS-1-SPEC-2026-11-20.md)
 
 - [ ] **The owner's listening pass.** Nothing has been heard: every check runs muted. Do the spec's "Listening pass"
@@ -142,7 +154,7 @@ Built and reviewed (one fix round). The Evidence Collector's report is
 - [x] **Plain cards** (docs/dev/PLAIN-CARDS-SPEC-2026-11-20.md): built 2026-11-21 (section above).
 - [ ] **From the game review** (docs/dev/PRODUCTION-REVIEW-GAME-2026-11-20.md), each its own spec: Vera's rival matches,
   the Champion's Circuit (New Game+), Hollis's lessons, Gus's puzzle book. Tickets: Linear JAK-30 to JAK-33 (project
-  "New content"); the rewards screen, editor extras and audio pass 2 are JAK-34 to JAK-36.
+  "New content"); the rewards screen (built 2026-11-30, see above), editor extras and audio pass 2 are JAK-34 to JAK-36.
 - [ ] **From the UI review** (docs/dev/PRODUCTION-REVIEW-UI-2026-11-20.md), each its own spec: the type scale and
   fonts (the owner picks one of the three font pairs in the Plain cards spec's appendix), then pack opening and results.
 

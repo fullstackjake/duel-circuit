@@ -15,7 +15,8 @@ namespace YgoCampaign.Game
     /// default pick, the Beginner Circuit's shelf, the collapsed back shelves, the opening-stock line); the back shelves
     /// open (every set on sale once); a rarity set after forced levels; a house pack; a seeded pack with its tags; a seeded
     /// box; New arrivals coming and going; the Recipe Book from the shop; a bracket entry's Prize Pack odds and a Prize
-    /// Pack's reveal; and the save matching the game. Reports "shop check: ok / FAIL" lines like the other checks.
+    /// Pack's reveal; the pack reveal's moments (DuelController.PackCheck); and the save matching the game. Reports "shop check:
+    /// ok / FAIL" lines like the other checks.
     /// </summary>
     public sealed partial class DuelController
     {
@@ -985,6 +986,14 @@ namespace YgoCampaign.Game
                     yield return Frames(2);
                 }
             }
+#endif
+
+            // 12. The pack reveal (JAK-34 part P, REWARDS-UI 5.3 rows P1-P13): DuelController.PackCheck, at normal speed.
+#if ENABLE_INPUT_SYSTEM
+            System.Collections.IEnumerator PressNamed(string key) => Press(key == "R" ? UnityEngine.InputSystem.Key.R : key == "Enter" ? Enter : UnityEngine.InputSystem.Key.Escape);
+            yield return PackCheck(Report, Shot, PressNamed);
+#else
+            yield return PackCheck(Report, Shot, null);
 #endif
 
             // 9. The save after the check: the same DP, cards and shop memory as the game.

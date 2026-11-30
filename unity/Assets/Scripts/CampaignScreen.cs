@@ -28,6 +28,15 @@ namespace YgoCampaign.Game
         /// <summary>Play a circuit match: (circuit, match). The screen has closed itself.</summary>
         public event Action<int, int>? Duel;
         public event Action? ShopClicked, MenuClicked, RecipesClicked, LessonsClicked, GuestsClicked;
+        /// <summary>The Trader button or T (JAK-9, REWARDS-UI 4): the shop's Card Trader; its Back comes back here.</summary>
+        public event Action? TraderClicked;
+        /// <summary>
+        /// Unlock cards a results screen's Rematch or Card Shop left waiting (CampaignState.PendingUnlocks): this open shows
+        /// them first (the screen stays shut), then opens again with the same message (REWARDS-UI 2.1, U4).
+        /// </summary>
+        public event Action<List<UnlockCard>, string?>? UnlocksWaiting;
+        private Text _traderLabel = null!;
+        private GameObject _traderButton = null!;
         private Text _lessonsLabel = null!;
         private Text _recipesLabel = null!;
         private GameObject _recipesButton = null!;
@@ -69,6 +78,14 @@ namespace YgoCampaign.Game
         public void Open(string? message = null)
         {
             Opened?.Invoke();
+            if (_state.Profile != null && _state.PendingUnlocks.Count > 0 && UnlocksWaiting != null)
+            {
+                var waiting = _state.PendingUnlocks.ToList();
+                _state.PendingUnlocks.Clear();
+                Close();
+                UnlocksWaiting(waiting, message);
+                return;
+            }
             // The Back Alley shown: its theme, the whole screen rebuilt in it (UI-THEME rule 9).
             if (_state.Profile is not Profile p0 || !p0.AlleyOpen || !_state.AlleyReady) _alleyView = false;
             // The wall (No Limits): checked each time the Back Alley tab is shown, this open included; the one time it opens, its
@@ -88,6 +105,7 @@ namespace YgoCampaign.Game
             _recipesButton.SetActive(profile != null);
             _albumButton.SetActive(profile != null);
             _lockerButton.SetActive(profile != null);
+            _traderButton.SetActive(profile != null);
             // Gus's board is up once he's introduced it (the Beginner Circuit's clear and its scene, or New Game+).
             _bountiesButton.SetActive(profile != null && _state.Unlocks.Bounties.All.Count > 0 && _state.Unlocks.BountiesOpen(profile));
             if (profile != null)
@@ -103,6 +121,7 @@ namespace YgoCampaign.Game
                 int lessonsLeft = ChainLessons.All.Count(l => !profile.Seen.Contains(l.SeenKey));
                 _lessonsLabel.text = lessonsLeft > 0 ? $"Lessons <color={T.GoodHex}>({lessonsLeft})</color>" : "Lessons";
                 BountiesLabel(profile);
+                TraderLabel(profile);
             }
             _main.gameObject.SetActive(profile != null);
             PackNav();
@@ -173,7 +192,7 @@ namespace YgoCampaign.Game
         /// <summary>Packs the visible header buttons toward Menu, right to left.</summary>
         private void PackNav()
         {
-            float right = 1720 - 14;
+            float right = MenuX - 14;
             for (int i = _nav.Length - 1; i >= 0; i--)
             {
                 var rt = _nav[i];
@@ -196,10 +215,11 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var dp = _dp.rectTransform;
-            dp.sizeDelta = new Vector2(1720 - 14 - _nav.Sum(n => n.sizeDelta.x + 14) - dp.anchoredPosition.x, dp.sizeDelta.y);
+            dp.sizeDelta = new Vector2(MenuX - 14 - _nav.Sum(n => n.sizeDelta.x + 14) - dp.anchoredPosition.x, dp.sizeDelta.y);
             _wallet = new List<(string, int, string?)[]>
             {
-                new (string, int, string?)[] { ("9,999,999 DP", 26, null), (" (12,500 held)", 18, T.TextDimHex), ("   9,999 tokens", 20, T.GoldSoftHex) },
+                // (The tokens are on the Trader button now: REWARDS-UI 4, owner decision 8.)
+                new (string, int, string?)[] { ("9,999,999 DP", 26, null), (" (12,500 held)", 18, T.TextDimHex) },
                 new (string, int, string?)[] { ("Level 99 · NG+12", 20, T.GoodHex), ("   44/44 circuits cleared", 16, T.TextDimHex) },
                 new (string, int, string?)[] { ("99,999 cards (12,345 different) · 9,999 packs opened", 16, T.TextDimHex) },
             };
@@ -263,8 +283,8 @@ namespace YgoCampaign.Game
             // FitWallet sizes it: it never wraps (a wrapped line broke as "Level 43 · NG+1  4 / tokens").
             _dp.horizontalOverflow = HorizontalWrapMode.Overflow;
             _dp.verticalOverflow = VerticalWrapMode.Overflow;
-            var guests = Ui.BoxButton(_root, 772, 22, 112, 46, "Guests", () => { if (_state.Profile != null) GuestsClicked?.Invoke(); }, TextRole.Label);
-            var lessons = Ui.BoxButton(_root, 916, 22, 142, 46, "Lessons", () => { if (_state.Profile != null) LessonsClicked?.Invoke(); }, TextRole.Label);
+            var guests = Ui.BoxButton(_root, 772, 22, 100, 46, "Guests", () => { if (_state.Profile != null) GuestsClicked?.Invoke(); }, TextRole.Label);
+            var lessons = Ui.BoxButton(_root, 916, 22, 124, 46, "Lessons", () => { if (_state.Profile != null) LessonsClicked?.Invoke(); }, TextRole.Label);
             _lessonsLabel = lessons.GetComponentInChildren<Text>();
             _lessonsLabel.supportRichText = true;
             // Gus's bounty board (the header packs the buttons, so its place is only its order).
@@ -272,7 +292,7 @@ namespace YgoCampaign.Game
             _bountiesLabel = bounties.GetComponentInChildren<Text>();
             _bountiesLabel.supportRichText = true;
             _bountiesButton = bounties.gameObject;
-            var recipes = Ui.BoxButton(_root, 1090, 22, 178, 46, "Recipe Book", () => { if (_state.Profile != null) RecipesClicked?.Invoke(); }, TextRole.Label);
+            var recipes = Ui.BoxButton(_root, 1090, 22, 152, 46, "Recipe Book", () => { if (_state.Profile != null) RecipesClicked?.Invoke(); }, TextRole.Label);
             _recipesLabel = recipes.GetComponentInChildren<Text>();
             _recipesLabel.supportRichText = true;
             _recipesButton = recipes.gameObject;
@@ -293,14 +313,21 @@ namespace YgoCampaign.Game
             album.gameObject.AddComponent<StampMarkTip>().Shown = () => _albumMark != null && _albumMark.activeSelf;
             _albumMark = mark.gameObject;
             _albumMark.SetActive(false);
-            var locker = Ui.BoxButton(_root, 1150, 22, 120, 46, "Locker", ShowLocker, TextRole.Label);
+            var locker = Ui.BoxButton(_root, 1150, 22, 112, 46, "Locker", ShowLocker, TextRole.Label);
             _lockerLabel = locker.GetComponentInChildren<Text>();
             _lockerLabel.supportRichText = true;
             _lockerButton = locker.gameObject;
-            var shop = Ui.BoxButton(_root, 1290, 22, 150, 46, "Card Shop", () => { if (_state.Profile != null) ShopClicked?.Invoke(); }, TextRole.Label);
+            var shop = Ui.BoxButton(_root, 1290, 22, 132, 46, "Card Shop", () => { if (_state.Profile != null) ShopClicked?.Invoke(); }, TextRole.Label);
+            // The Card Trader, after the Card Shop (JAK-9, REWARDS-UI 4): "Trader (n)" with n tokens to spend; T opens it too.
+            var trader = Ui.BoxButton(_root, 1290, 22, 124, 46, "Trader", () => { if (_state.Profile != null) TraderClicked?.Invoke(); }, TextRole.Label);
+            trader.name = "TraderButton";
+            _traderLabel = trader.GetComponentInChildren<Text>();
+            _traderLabel.supportRichText = true;
+            _traderButton = trader.gameObject;
+            trader.gameObject.AddComponent<TraderTip>();
             // New game lives in the Menu's Campaign item now (owner decision 16): OpenNewGame shows its confirm here.
-            _nav = new[] { guests, lessons, bounties, recipes, album, locker, shop }.Select(b => (RectTransform)b.transform).ToArray();
-            Ui.BoxButton(_root, 1720, 22, 160, 46, "Menu", () => { Close(); MenuClicked?.Invoke(); }, TextRole.Label);
+            _nav = new[] { guests, lessons, bounties, recipes, album, locker, shop, trader }.Select(b => (RectTransform)b.transform).ToArray();
+            Ui.BoxButton(_root, MenuX, 22, 120, 46, "Menu", () => { Close(); MenuClicked?.Invoke(); }, TextRole.Label);
             _status = Ui.Text(Ui.Box(_root, 40, 1018, 1840, 50), "", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             _status.supportRichText = true;
 
@@ -450,19 +477,72 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the header buttons' labels, left to right as packed.</summary>
         public List<string> DebugNavLabels => _nav.Where(n => n.gameObject.activeSelf).OrderBy(n => n.anchoredPosition.x).Select(n => n.GetComponentInChildren<Text>().text).ToList();
 
-        // B opens the Album from the campaign screen (no other letter key is used here), when nothing covers its button.
+        // B opens the Album and T the Card Trader from the campaign screen (no other letter keys are used here), each when
+        // nothing covers its button and no text field has the keyboard.
         private void Update()
         {
-            if (!IsOpen || _state.Profile == null || _newGame != null || _locker != null || _albumButton == null || !_albumButton.activeInHierarchy) return;
-            if (ArrowNav.TypingSomewhere() || !ArrowNav.InFront(_root, (RectTransform)_albumButton.transform)) return;
+            if (!IsOpen || _state.Profile == null || _newGame != null || _locker != null || ArrowNav.TypingSomewhere()) return;
 #if ENABLE_INPUT_SYSTEM
-            bool b = false;
+            bool b = false, t = false;
             foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
-                if (device is UnityEngine.InputSystem.Keyboard k && k.enabled && k.bKey.wasPressedThisFrame) b = true;
+                if (device is UnityEngine.InputSystem.Keyboard k && k.enabled)
+                {
+                    b |= k.bKey.wasPressedThisFrame;
+                    t |= k.tKey.wasPressedThisFrame;
+                }
 #else
-            bool b = Input.GetKeyDown(KeyCode.B);
+            bool b = Input.GetKeyDown(KeyCode.B), t = Input.GetKeyDown(KeyCode.T);
 #endif
-            if (b) AlbumClicked?.Invoke();
+            if (b && _albumButton != null && _albumButton.activeInHierarchy && ArrowNav.InFront(_root, (RectTransform)_albumButton.transform)) AlbumClicked?.Invoke();
+            else if (t && _traderButton != null && _traderButton.activeInHierarchy && ArrowNav.InFront(_root, (RectTransform)_traderButton.transform)) TraderClicked?.Invoke();
+        }
+
+        /// <summary>Where the header's Menu button starts (the row of buttons packs toward it).</summary>
+        private const float MenuX = 1760;
+
+        /// <summary>"Trader" with no tokens, "Trader (n)" with n to spend (the bar's count style).</summary>
+        private void TraderLabel(Profile profile)
+        {
+            if (_traderLabel == null) return;
+            var T = UiTheme.Current;
+            _traderLabel.text = profile.Tokens > 0 ? $"Trader <color={T.GoodHex}>({profile.Tokens})</color>" : "Trader";
+        }
+
+        /// <summary>For checks: the Trader button's label (rich text) and whether it shows.</summary>
+        public (bool shown, string label) DebugTraderButton => (_traderButton.activeInHierarchy, _traderLabel.text);
+
+        /// <summary>For checks: the wallet's first line as drawn (tags out).</summary>
+        public string DebugWalletFirstLine => System.Text.RegularExpressions.Regex.Replace(_dp.text.Split('\n')[0], "<.*?>", "");
+
+        /// <summary>
+        /// For checks (REWARDS-UI 4, B1): each header button with the widest label it can show ("Lessons (3)", "Trader (12)"...),
+        /// its width and that label's width as drawn. Open() puts the real labels back.
+        /// </summary>
+        public List<(string label, float width, float text)> DebugNavFit()
+        {
+            var widest = new Dictionary<string, string>
+            {
+                ["Guests"] = "Guests", ["Lessons"] = "Lessons (3)", ["Bounties"] = "Bounties (2 open)", ["Recipe Book"] = "Recipe Book (2)",
+                ["Album"] = "Album (12)", ["Locker"] = "Locker (1)", ["Card Shop"] = "Card Shop", ["Trader"] = "Trader (12)",
+            };
+            var fits = new List<(string, float, float)>();
+            foreach (var rt in _nav)
+            {
+                var text = rt.GetComponentInChildren<Text>();
+                var plain = System.Text.RegularExpressions.Regex.Replace(text.text, "<.*?>", "");
+                var key = widest.Keys.FirstOrDefault(k => plain.StartsWith(k)) ?? plain;
+                var label = widest.TryGetValue(key, out var w) ? w : plain;
+                fits.Add((label, rt.sizeDelta.x, Ui.LineWidth(label, text.font, text.fontSize)));
+            }
+            return fits;
+        }
+
+        /// <summary>The Trader button's tooltip (REWARDS-UI 4).</summary>
+        private sealed class TraderTip : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler, UnityEngine.EventSystems.IPointerExitHandler
+        {
+            public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e) => TermTooltip.Show(this, "Card Trader", "trade Card Tokens for any card", e.position, e.enterEventCamera);
+            public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e) => TermTooltip.Hide();
+            private void OnDisable() => TermTooltip.Hide();
         }
 
         private void ShowNewGame()
@@ -1076,16 +1156,18 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var profile = _state.Profile!;
             var circuits = _state.Circuits;
-            // Three lines, never wrapped: the wallet (DP, a held stake, tokens), level and circuits, the collection.
+            // Three lines, never wrapped: the wallet (DP, a held stake), level and circuits, the collection.
             var held = profile.AnteLive is { Held: > 0 } live ? $" ({live.Held:N0} held)" : "";
             _wallet = new List<(string, int, string?)[]>
             {
-                new (string, int, string?)[] { ($"{profile.Dp:N0} DP", 26, null), (held, 18, T.TextDimHex), ($"   {profile.Tokens:N0} token{(profile.Tokens == 1 ? "" : "s")}", 20, T.GoldSoftHex) },
+                // (The tokens show on the Trader button: REWARDS-UI 4, owner decision 8.)
+                new (string, int, string?)[] { ($"{profile.Dp:N0} DP", 26, null), (held, 18, T.TextDimHex) },
                 new (string, int, string?)[] { ($"Level {profile.Level}{(profile.Cycle > 0 ? $" · NG+{profile.Cycle}" : "")}", 20, T.GoodHex),
                     ($"   {circuits.ClearedCount(profile)}/{circuits.All.Count} circuits cleared", 16, T.TextDimHex) },
                 new (string, int, string?)[] { ($"{profile.Collection.Total:N0} cards ({profile.Collection.Distinct:N0} different) · {profile.PacksOpened:N0} pack{(profile.PacksOpened == 1 ? "" : "s")} opened", 16, T.TextDimHex) },
             };
             FitWallet();
+            TraderLabel(profile);
 
             for (int i = _circuitList.childCount - 1; i >= 0; i--) Destroy(_circuitList.GetChild(i).gameObject);
             ShowDistricts(profile);

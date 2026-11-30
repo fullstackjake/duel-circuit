@@ -98,6 +98,9 @@ namespace YgoCampaign.Game
         /// <summary>Rarity names colored like their foil, for detail panels.</summary>
         public static string ColoredName(Rarity r) => $"<color={RarityColor(r)}>{Rarities.Name(r)}</color>";
 
+        /// <summary>A rarity's colour as "#RRGGBB" (the colour of <see cref="ColoredName"/>: a pack's rarity pills, its spotlight name).</summary>
+        public static string RarityHex(Rarity r) => RarityColor(r);
+
         private static string RarityColor(Rarity r) => r switch
         {
             Rarity.Common or Rarity.ShortPrint => "#B8BCC6",
@@ -384,8 +387,9 @@ namespace YgoCampaign.Game
             public Color Color;
         }
 
-        /// <remarks>Keys <see cref="AlbumKeys"/> up to AlbumKeys + 0xFFFF belong to the Album (its pockets' sweeps); duel code
-        /// never uses that range, and the Album clears it when it closes.</remarks>
+        /// <remarks>Keys <see cref="AlbumKeys"/> up to AlbumKeys + 0xFFFF belong to the Album (its pockets' sweeps), and
+        /// <see cref="PackKeys"/> up to PackKeys + 0xFFFF to the pack reveal; duel code never uses those ranges, and the Album
+        /// and the pack screen clear theirs when they close.</remarks>
         public static readonly System.Collections.Generic.Dictionary<uint, PrizeRun> Prizes = new System.Collections.Generic.Dictionary<uint, PrizeRun>();
 
         /// <summary>The Album's reserved cover keys: 0xA1B00000 | pool index.</summary>
@@ -398,6 +402,21 @@ namespace YgoCampaign.Game
             r < Rarity.Rare ? 0
             : r == Rarity.GhostRare || r == Rarity.GhostGoldRare || r == Rarity.QuarterCenturySecretRare || r == Rarity.StarlightRare ? 0.35f
             : r >= Rarity.UltraRare ? 0.28f : 0.18f;
+
+        /// <summary>The pack reveal's reserved cover keys (the shop's opening screen): 0xA1C00000 | card slot.</summary>
+        public const uint PackKeys = 0xA1C00000;
+        public static bool IsPackKey(uint key) => (key & 0xFFFF0000) == PackKeys;
+
+        /// <summary>For checks: how many pack-reveal runs (sweeps, prized moments) are live (keys in the pack range).</summary>
+        public static int PackSweeps { get { int n = 0; foreach (var k in Prizes.Keys) if (IsPackKey(k)) n++; return n; } }
+
+        /// <summary>Drops every pack-reveal run (the next pack, Another, Back to shop, Done).</summary>
+        public static void ClearPackSweeps()
+        {
+            var drop = new System.Collections.Generic.List<uint>();
+            foreach (var k in Prizes.Keys) if (IsPackKey(k)) drop.Add(k);
+            foreach (var k in drop) Prizes.Remove(k);
+        }
 
         /// <summary>For checks: how many Album sweep runs are live (keys in the reserved range).</summary>
         public static int AlbumSweeps { get { int n = 0; foreach (var k in Prizes.Keys) if (IsAlbumKey(k)) n++; return n; } }

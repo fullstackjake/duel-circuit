@@ -575,12 +575,26 @@ APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; for c in campa
 
 A check that stops on an exception logs `check: FAIL the check stopped on an exception` and quits.
 
+**Debug switches.** The results screen and the pack opening play short animations ("moments"). Checks would wait on them,
+so three static switches turn them off:
+
+| Switch | Turns off |
+|---|---|
+| `CampaignScenes.DebugSkipCeremony` | The crown moment, the count-up and a card's entrance: each is drawn at its end on the first frame |
+| `CampaignScenes.DebugSkipUnlockCards` | The unlock cards: Continue goes straight on and Rematch holds nothing |
+| `ShopScreen.DebugSkipMoments` | The wrapper's tear, the deal, the turns, the spotlight and the sweeps |
+
+They default to on only when the launch has a `-*check` flag (`DuelController` for the first two, `ShopScreen.SkipsMoments`
+for the third). A normal game, `-p0`, `-p1`, `-qaplay` and the editor see the moments as a player does. The rows that test a
+moment (`-rewardscheck`, `-shopcheck`'s P rows) turn the switch off for their steps and put it back. Reduced motion has the
+same effect. Checks run muted, so they read sounds from `Sounds.Log`; nothing is heard.
+
 A check run answers only the test devices it adds: the computer's own mouse and keyboard are switched off for the
 run, so working beside it can't press anything in the check. Its window still comes to the front.
 
 | Check | What it covers |
 |---|---|
-| `-campaigncheck <folder>` | A fresh campaign: shop, a pack, collection deck building, a match with random clicks; checks it pays and saves. It ends with the climb's checks (below). With no pictures it also audits the card faces on its screens (below). JAK-49 rows (`DuelController.LessonCheck.cs`, Replay Lessons): (a) a cached lesson has no frame over 150 ms from Watch to the key turn, and the jump runs in slices of about 8 ms; (b) a cached lesson starts in under 3 s, and the moments search starts after the key turn is on screen; (c) the "Preparing the lesson…" overlay is up from the click; (d) no Rematch in a lesson or a Replays-browser replay (also none left from the last duel), and its handler starts nothing; (e) Back to Recipe Book is hit by a raycast at its centre with the card detail column out, and Leave lesson is clear of it; (f) Esc closes the lesson menu first, then leaves to the same recipe with nothing watched, and Esc while preparing cancels; (g) at the replay's end the result offers Back to Recipe Book and Watch again; (h) the ☰ menu offers the way back first; (i) a book opened from the shop returns to the shop. Each fails without its fix |
+| `-campaigncheck <folder>` | A fresh campaign: shop, a pack, collection deck building, a match with random clicks; checks it pays and saves. It ends with the climb's checks (below). With no pictures it also audits the card faces on its screens (below). JAK-49 rows (`DuelController.LessonCheck.cs`, Replay Lessons): (a) a cached lesson has no frame over 150 ms from Watch to the key turn, and the jump runs in slices of about 8 ms; (b) a cached lesson starts in under 3 s, and the moments search starts after the key turn is on screen; (c) the "Preparing the lesson…" overlay is up from the click; (d) no Rematch in a lesson or a Replays-browser replay (also none left from the last duel), and its handler starts nothing; (e) Back to Recipe Book is hit by a raycast at its centre with the card detail column out, and Leave lesson is clear of it; (f) Esc closes the lesson menu first, then leaves to the same recipe with nothing watched, and Esc while preparing cancels; (g) at the replay's end the result offers Back to Recipe Book and Watch again; (h) the ☰ menu offers the way back first; (i) a book opened from the shop returns to the shop. Each fails without its fix. JAK-34 rows (`DuelController.RewardsCheck.cs`, also run alone by `-rewardscheck`): see that row |
 | `-menucheck <folder>` | Title screen, attract mode, menu, settings, campaign start. Run it without `-mute` (its sound checks fail muted). With no pictures it also audits the card faces on its screens (below) |
 | `-replaycheck <folder>` | A duel, then its auto-saved replay played back to the same end |
 | `-tagcheck <folder>` | The tag setup screen, a four-bot tag duel past a swap, its result and replay |
@@ -588,10 +602,11 @@ run, so working beside it can't press anything in the check. Its window still co
 | `-matcheck <folder>` | Two Field Spell decks: the mats and a Field Spell taking over |
 | `-pilecheck <folder>` | Pile menus, the picker, double-click to view, face-down banished cards, Cancel |
 | `-controlscheck <folder>` | The phase bar, the attack arrow, pinning |
-| `-layoutcheck <folder>` | The play layout through a Free Duel and a replay's controls, including long prompts (a yes/no over a long card text, option tabs, a decision list whose long labels differ at the end) and a Card text size step (option text at Normal and Larger). With no pictures it also audits the card faces on its screens (below) |
+| `-layoutcheck <folder>` | The play layout through a Free Duel and a replay's controls, including long prompts (a yes/no over a long card text, option tabs, a decision list whose long labels differ at the end) and a Card text size step (option text at Normal and Larger). With no pictures it also audits the card faces on its screens (below). It ends with the Trader button's rows (B1: every header button fits its widest label) |
 | `-ordercheck <folder>` | Ordering effects that activate at once; the chain dialog's hint |
 | `-clickcheck <folder>` | Clicks that must land the first time (drags in lists, hand cards, a press across a redraw) |
-| `-shopcheck <folder>` | (about 132 or more ok lines) The card shop's shelves, tags, odds, a box, New arrivals, and a pack bought from the editor's Find in packs (the shop's own opening over the editor, charged once through `Profile.Spend`). With no pictures it also audits the card faces on its screens (below). Under JAK-38 its box summary counts "copies kept", "identical extra copies" and "new versions" (never "upgrade") |
+| `-shopcheck <folder>` | (about 132 or more ok lines) The card shop's shelves, tags, odds, a box, New arrivals, and a pack bought from the editor's Find in packs (the shop's own opening over the editor, charged once through `Profile.Spend`). With no pictures it also audits the card faces on its screens (below). Under JAK-38 its box summary counts "copies kept", "identical extra copies" and "new versions" (never "upgrade"). JAK-34 rows P1-P13 (`DuelController.PackCheck.cs`, run at normal speed with the moments on): the wrapper and its odds, the deal, Reveal all's order and pacing, the rarity pills, the spotlight (Ultra Rare and up), the sweeps in the pack key range (`0xA1C00000`), a fast-forward, the NEW and NEW VERSION tags, the buttons at each stage, a Recipe Book pack over the book (none for a complete recipe), a Prize Pack's slab, Reduced motion, the info panel's odds, every rarity's pill. Shots `shop-pack-*.png` |
+| `-rewardscheck <folder>` | (JAK-34, rows R1-R14, U1-U13, B2-B4) On its own fresh save: the results count-up at normal speed (one input finishes it, and its sound logs once), the five tiers and the crown moment, the facts strip, a loss with Rematch as the main button, the unlock cards one at a time with each action and the keys (Enter, Left, Esc, pad Y and B), cards held by Rematch and shown on the next campaign screen, and the Trader button and T. Sounds are read from `Sounds.Log`: run it with `-mute` and `-mods <empty folder>`. The same rows end `-campaigncheck`; B1 ends `-layoutcheck` |
 | `-alleycheck <folder>` | The Back Alley's loop. Orvel's stake lines keep both DP values (a long line shortens the names, never the values). A stake line that sells a copy says "a 4th identical copy: you keep your three" |
 | `-finalcheck <folder>` | The Library's "Every Era" final to its epilogue (the guests' decks line now carries deck stars, not a skill number) |
 | `-laddercheck <folder>` | The Champion's Ladder from its locked plaque to the top (a holder's skill is read from `Ladder.Opponent`: 1.0) |

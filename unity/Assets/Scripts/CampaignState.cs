@@ -308,6 +308,7 @@ namespace YgoCampaign.Game
         public List<Grant> AfterDuel(DuelReward reward, string band, DuelTally? tally, bool loaner, bool tag)
         {
             if (Profile == null) return new List<Grant>();
+            LastAfterDuel = (reward, tally);
             var grants = Announce(Unlocks.AfterDuel(Profile, reward, band, tally, loaner, tag));
             // A stamp met by the duel (its gifts, its drops): one results row (LINES 2.3), on every results screen through the
             // reward's grants (display only: no card, no event, never announced as a card grant).
@@ -597,6 +598,8 @@ namespace YgoCampaign.Game
             _storyQueue.Clear();
             _storyInHand.Clear();
             AlleyNotice = "";
+            PendingUnlocks.Clear();
+            LastAfterDuel = null;
             Profile = Profile.New(deck, _cards, _printings, Texts);
             WireCollection(Profile);
             Profile.EraLimited = eraLimited;
@@ -615,6 +618,8 @@ namespace YgoCampaign.Game
             _storyQueue.Clear();
             _storyInHand.Clear();
             AlleyNotice = "";
+            PendingUnlocks.Clear();
+            LastAfterDuel = null;
         }
 
         /// <summary>New Game+: circuits from the start, keeping everything earned.</summary>
@@ -1102,5 +1107,592 @@ namespace YgoCampaign.Game
 
         /// <summary>A shop set's progress as set completion counts it (owned, total); (0, 0) for house packs and imports.</summary>
         public (int owned, int total) SetProgress(PackSet set) => Profile == null ? (0, 0) : Unlocks.Progress(Profile, set.Info.Code);
+
+        // ---- Rewards that feel like rewards (JAK-34 part R): a result's unlock cards, notes and next line ----------------
+
+        /// <summary>
+        /// Unlock cards a results screen's Rematch or Card Shop left waiting (REWARDS-UI 2.1, U4): the next campaign screen
+        /// shows them before its queued story. Memory only, never in the save: a quit drops them (they only announce).
+        /// </summary>
+        public List<UnlockCard> PendingUnlocks { get; } = new List<UnlockCard>();
+
+        /// <summary>
+        /// The last result <see cref="AfterDuel"/> saw, with its duel's tally: a results screen built without its reward (the
+        /// ladder's, a guest's, the alley's, a bracket's) takes its typed grants, level-ups and tally from it when they match.
+        /// </summary>
+        public (DuelReward reward, DuelTally? tally)? LastAfterDuel { get; private set; }
+
+        /// <summary>Story batches queued or taken and not played yet (for checks: the queue is empty after a results screen's story).</summary>
+        public int StoryWaiting => _storyQueue.Count + _storyInHand.Count;
+
+        private static readonly System.Text.RegularExpressions.Regex LevelLineRx =
+            new System.Text.RegularExpressions.Regex(@"^Level (\d+)!(?: \((\d+) levels up\))?(?: \+(\d+) Card Tokens?)?");
+        private static readonly System.Text.RegularExpressions.Regex ClearedRx =
+            new System.Text.RegularExpressions.Regex(@"^(.+?) cleared!(?: \+(\d+) Card Tokens?)?");
+        private static readonly System.Text.RegularExpressions.Regex WonPrizeRx =
+            new System.Text.RegularExpressions.Regex(@"^(.+?) won! \+(\d+) Card Tokens?");
+        private static readonly System.Text.RegularExpressions.Regex StampTokensRx =
+            new System.Text.RegularExpressions.Regex(@"^★ Format Master stamp: (.+?)! \+(\d+) Card Tokens?");
+        private static readonly System.Text.RegularExpressions.Regex TopRx =
+            new System.Text.RegularExpressions.Regex(@"^The top of the Champion's Ladder! \+(\d+) Card Tokens?");
+        private static readonly System.Text.RegularExpressions.Regex StampRowRx =
+            new System.Text.RegularExpressions.Regex(@"^(?:A new stamp waits|(\d+) new stamps wait) in your Album\.$");
+
+        /// <summary>Lines that inform but give nothing (REWARDS-UI 1.5 item 4): notes under the facts, never cards.</summary>
+        private static readonly System.Text.RegularExpressions.Regex[] NoteRx =
+        {
+            new System.Text.RegularExpressions.Regex(@"^A (loss|draw) keeps your rung"),
+            new System.Text.RegularExpressions.Regex(@"^A lost round is just played again"),
+            new System.Text.RegularExpressions.Regex(@"^This win doesn't count toward"),
+            new System.Text.RegularExpressions.Regex(@"^A draw: the "),
+            new System.Text.RegularExpressions.Regex(@"^The night's over"),
+            new System.Text.RegularExpressions.Regex(@"^Through to the "),
+            new System.Text.RegularExpressions.Regex(@"^Game \d+ to "),
+            new System.Text.RegularExpressions.Regex(@"^Turn \d+: "),
+            new System.Text.RegularExpressions.Regex(@"^The sitting starts again"),
+            new System.Text.RegularExpressions.Regex(@"· \+[\d,]+ DP$"),
+            new System.Text.RegularExpressions.Regex(@" won!.*Your prizes wait on the bracket"),
+            new System.Text.RegularExpressions.Regex(@"^[^:“]{1,40}: “"),
+        };
+
+        /// <summary>Lines that say what's next (the ladder's, the final's): the results' next line, never a card.</summary>
+        private static readonly System.Text.RegularExpressions.Regex[] NextRx =
+        {
+            new System.Text.RegularExpressions.Regex(@"^Next: "),
+            new System.Text.RegularExpressions.Regex(@"^Round \d+ is next: "),
+            new System.Text.RegularExpressions.Regex(@"^Back to the climb: "),
+            new System.Text.RegularExpressions.Regex(@"^Next visitor: "),
+            new System.Text.RegularExpressions.Regex(@" is visiting: beat them to go on$"),
+            new System.Text.RegularExpressions.Regex(@"^Next in the sitting: "),
+        };
+
+        /// <summary>"a", "a and b", "a, b and c".</summary>
+        public static string JoinAnd(IReadOnlyList<string> items) =>
+            items.Count == 0 ? "" : items.Count == 1 ? items[0] : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[items.Count - 1];
+
+        /// <summary>
+        /// A results screen's unlock cards, notes and next line, from its <see cref="CampaignScenes.Results.Unlocks"/> strings
+        /// (kept exactly as they were) and the typed result: <paramref name="reward"/>'s grants and level-ups (null: the last
+        /// <see cref="AfterDuel"/>'s when its grants, level-ups and EXP match the screen's, else the lines alone) and what the
+        /// builder knows (<paramref name="hints"/>). Every line lands in exactly one place (<see cref="CampaignScenes.Results.NewsOf"/>):
+        /// a card, a card it folds into, the Card Tokens card's sources, a note, or the next line. Cards come in REWARDS-UI 2.3's order.
+        /// </summary>
+        public void FillNews(CampaignScenes.Results r, DuelReward? reward = null, NewsHints? hints = null)
+        {
+            hints ??= new NewsHints();
+            var profile = Profile;
+            var lines = r.Unlocks;
+            int levelLines = lines.Count(l => LevelLineRx.IsMatch(l));
+            DuelTally? tally = r.Tally;
+            if (reward == null && LastAfterDuel is { } last && last.reward.Exp == r.Exp.earned && last.reward.LevelUps.Count == levelLines
+                && last.reward.Grants.All(g => lines.Contains(g.Text)))
+            {
+                reward = last.reward;
+                if (!r.TallyKnown) tally = last.tally;
+            }
+            if (!r.TallyKnown) { r.Tally = tally; r.TallyKnown = true; }
+            var cards = new List<UnlockCard>();
+            r.NewsOf.Clear();
+            var grants = new Dictionary<string, Grant>();
+            if (reward != null) foreach (var g in reward.Grants) grants[g.Text] = g;
+            var levels = new List<(int level, int dp, int tokens)>();
+            var levelSources = new List<string>();
+            var tokenSources = new List<string>();
+            var tokenLines = new List<string>();
+            int parsedTokens = 0, bountyTokens = 0;
+            UnlockCard? circuitCard = null, shopCard = null;
+            var tagCups = new List<string>();
+            string banLine = "", ocgLine = "";
+            foreach (var line in lines)
+            {
+                System.Text.RegularExpressions.Match m;
+                if (grants.TryGetValue(line, out var g))
+                {
+                    if (g.Character == StampRowCharacter) { cards.Add(StampCard(line)); r.NewsOf[line] = "card:Stamp"; continue; }
+                    var card = GrantCard(g);
+                    if (g.Kind == GrantKind.BountyToken) { bountyTokens++; tokenSources.Add("Gus's bounty"); }
+                    cards.Add(card);
+                    r.NewsOf[line] = "card:" + card.Kind;
+                    continue;
+                }
+                if (StampRowRx.IsMatch(line)) { cards.Add(StampCard(line)); r.NewsOf[line] = "card:Stamp"; continue; }
+                if ((m = LevelLineRx.Match(line)).Success)
+                {
+                    int lv = int.Parse(m.Groups[1].Value);
+                    int tk = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0;
+                    levels.Add((lv, 0, tk));
+                    levelSources.Add(line);
+                    r.NewsOf[line] = "card:Level";
+                    continue;
+                }
+                if ((m = StampTokensRx.Match(line)).Success)
+                {
+                    tokenSources.Add($"the {m.Groups[1].Value} stamp");
+                    parsedTokens += int.Parse(m.Groups[2].Value);
+                    tokenLines.Add(line);
+                    r.NewsOf[line] = "tokens";
+                    continue;
+                }
+                if ((m = TopRx.Match(line)).Success)
+                {
+                    tokenSources.Add("the top of the ladder");
+                    parsedTokens += int.Parse(m.Groups[1].Value);
+                    tokenLines.Add(line);
+                    r.NewsOf[line] = "tokens";
+                    continue;
+                }
+                if ((m = WonPrizeRx.Match(line)).Success)
+                {
+                    tokenSources.Add($"the {m.Groups[1].Value} prize");
+                    parsedTokens += int.Parse(m.Groups[2].Value);
+                    tokenLines.Add(line);
+                    r.NewsOf[line] = "tokens";
+                    continue;
+                }
+                if ((m = ClearedRx.Match(line)).Success)
+                {
+                    // A circuit, cup or table cleared is the results screen's own celebration, not a card; its tokens go on the Card Tokens card.
+                    if (m.Groups[2].Success)
+                    {
+                        tokenSources.Add($"the {m.Groups[1].Value} prize");
+                        parsedTokens += int.Parse(m.Groups[2].Value);
+                    }
+                    tokenLines.Add(line);
+                    r.NewsOf[line] = "tokens";
+                    continue;
+                }
+                if (line.StartsWith("Recipe unlocked: ")) { cards.Add(RecipeCard(line, hints)); r.NewsOf[line] = "card:Recipe"; continue; }
+                if (line.StartsWith("Loaner unlocked: "))
+                {
+                    var what = line.Substring("Loaner unlocked: ".Length);
+                    int dot = what.IndexOf(". ", StringComparison.Ordinal);
+                    cards.Add(new UnlockCard
+                    {
+                        Kind = UnlockKind.Recipe, Chip = "LOANER", Title = "Loaner: " + (dot >= 0 ? what.Substring(0, dot) : what),
+                        Lines = { "Borrow it with the arrows on any versus screen. Loaners pay half DP." }, Sources = { line },
+                    });
+                    r.NewsOf[line] = "card:Recipe";
+                    continue;
+                }
+                if (line.StartsWith("New circuit: ")) { circuitCard = CircuitCard(line, hints); cards.Add(circuitCard); r.NewsOf[line] = "card:Circuit"; continue; }
+                if (line.StartsWith("New Tag Cup: ")) { tagCups.Add(line); continue; }
+                if (line.StartsWith("New ban list ahead: ")) { banLine = line; continue; }
+                if (line.StartsWith("Card Shop: sets up to ")) { shopCard = ShopCard(line, hints); cards.Add(shopCard); r.NewsOf[line] = "card:Shop"; continue; }
+                if (line.StartsWith("Card Shop: the OCG import shelf")) { ocgLine = line; continue; }
+                if (PlaceCard(line) is UnlockCard place) { cards.Add(place); r.NewsOf[line] = "card:Place"; continue; }
+                if (line.StartsWith("New poster: ") || line.StartsWith("Combo Breaker!")) { cards.Add(PosterCard(line)); r.NewsOf[line] = "card:Poster"; continue; }
+                if (NextRx.Any(rx => rx.IsMatch(line)))
+                {
+                    if (r.Next.Length == 0) r.Next = line;
+                    else r.Notes.Add((line, false));
+                    r.NewsOf[line] = "next";
+                    continue;
+                }
+                if (line.StartsWith("Moth's rail:")) { r.Notes.Add((line, true)); r.NewsOf[line] = "note"; continue; }
+                if (NoteRx.Any(rx => rx.IsMatch(line))) { r.Notes.Add((line, false)); r.NewsOf[line] = "note"; continue; }
+                cards.Add(new UnlockCard { Kind = UnlockKind.News, Chip = "NEWS", Title = line, Sources = { line } });
+                r.NewsOf[line] = "card:News";
+            }
+
+            // New Tag Cups and a ban list ahead fold into the New circuit card; the OCG shelf into New in the Card Shop.
+            foreach (var cupLine in tagCups)
+            {
+                var cup = cupLine.Substring("New Tag Cup: ".Length);
+                int dot = cup.IndexOf(". ", StringComparison.Ordinal);
+                if (dot >= 0) cup = cup.Substring(0, dot);
+                if (circuitCard != null) { circuitCard.Lines.Add($"Also open: the {cup}. Team up with a duelist you've beaten."); circuitCard.Sources.Add(cupLine); r.NewsOf[cupLine] = "fold:Circuit"; }
+                else
+                {
+                    cards.Add(new UnlockCard { Kind = UnlockKind.Place, Chip = "NEW PLACE", Title = cup, Plaque = cup, Lines = { "Team up with a duelist you've beaten." }, Sources = { cupLine } });
+                    r.NewsOf[cupLine] = "card:Place";
+                }
+            }
+            if (banLine.Length > 0)
+            {
+                var ban = System.Text.RegularExpressions.Regex.Match(banLine, @"^New ban list ahead: (.+?)(?: \((\d+) cards? in your deck must go\))?$");
+                string list = ban.Success ? ban.Groups[1].Value : banLine.Substring("New ban list ahead: ".Length);
+                int must = ban.Success && ban.Groups[2].Success ? int.Parse(ban.Groups[2].Value) : 0;
+                var warn = $"New ban list ahead: {list}." + (must > 0 ? $" {must} card{(must == 1 ? "" : "s")} in your deck must go." : "");
+                if (circuitCard != null)
+                {
+                    circuitCard.Lines.Add(warn);
+                    circuitCard.WarnLine = circuitCard.Lines.Count - 1;
+                    circuitCard.Sources.Add(banLine);
+                    if (must > 0) { circuitCard.Action = UnlockAction.Deck; circuitCard.ActionLabel = "Open my deck"; circuitCard.Key = profile?.Deck ?? ""; }
+                    r.NewsOf[banLine] = "fold:Circuit";
+                }
+                else
+                {
+                    cards.Add(new UnlockCard { Kind = UnlockKind.News, Chip = "NEWS", Title = warn, Sources = { banLine } });
+                    r.NewsOf[banLine] = "card:News";
+                }
+            }
+            if (ocgLine.Length > 0)
+            {
+                const string Ocg = "The OCG import shelf is open: packs of cards the TCG never printed.";
+                if (shopCard != null) { shopCard.Lines.Add(Ocg); shopCard.Sources.Add(ocgLine); r.NewsOf[ocgLine] = "fold:Shop"; }
+                else
+                {
+                    cards.Add(new UnlockCard { Kind = UnlockKind.Shop, Chip = "CARD SHOP", Title = "The OCG import shelf is open", Lines = { "Packs of cards the TCG never printed." },
+                        Action = UnlockAction.Shop, ActionLabel = "Visit the shop", Sources = { ocgLine } });
+                    r.NewsOf[ocgLine] = "card:Shop";
+                }
+            }
+
+            // Level up: every level of this result on one card (typed from the reward when there is one).
+            if (reward != null && reward.LevelUps.Count == levels.Count && levels.Count > 0)
+                levels = reward.LevelUps.Select(u => (u.Level, u.Dp, u.Tokens)).ToList();
+            if (levels.Count > 0) cards.Add(LevelCard(levels, levelSources));
+            // Card Tokens: every token of this result on one card (levels, the clear's prize, a bounty, a stamp, the top).
+            int levelTokens = levels.Sum(l => l.tokens);
+            int tokens = levelTokens + (reward != null ? reward.Tokens + bountyTokens : parsedTokens + bountyTokens);
+            if (tokens > 0)
+            {
+                var sources = levels.Where(l => l.tokens > 0).Select(l => $"Level {l.level}").Concat(tokenSources).Distinct().ToList();
+                cards.Add(TokensCard(tokens, sources, tokenLines, profile?.Tokens ?? tokens));
+            }
+            if (r.Tier == null && r.Won) LegacyTier(r);
+            // REWARDS-UI 2.3's order (a stable sort: two gifts keep theirs).
+            r.Cards = cards.Select((c, i) => (c, i)).OrderBy(p => p.c.Order).ThenBy(p => p.i).Select(p => p.c).ToList();
+        }
+
+        /// <summary>
+        /// The celebration of a result whose builder doesn't set one (the ladder's, a bracket's, the alley's: REWARDS-UI 1.4), from
+        /// its lines and rows, as those builders write them: the top of the ladder is the Crown; a rung taken, a bracket title and
+        /// a table's first clear are the Clear.
+        /// </summary>
+        private static void LegacyTier(CampaignScenes.Results r)
+        {
+            System.Text.RegularExpressions.Match m;
+            if (r.Unlocks.FirstOrDefault(l => TopRx.IsMatch(l)) is string top)
+            {
+                int tokens = int.Parse(TopRx.Match(top).Groups[1].Value);
+                int prize = r.Earnings.Where(e => e.what == "The top: prize").Select(e => e.dp).FirstOrDefault();
+                r.Tier = RewardTier.Crown;
+                r.Ribbon = "THE TOP OF THE LADDER";
+                r.CrownOver = "THE CHAMPION'S LADDER";
+                r.CrownBig = "THE TOP";
+                r.CrownOpens = "No one stands above you.";
+                r.CrownPrize = (prize > 0 ? $"+{prize:N0} DP prize · " : "") + $"+{tokens} Card Token{(tokens == 1 ? "" : "s")}";
+                return;
+            }
+            foreach (var line in r.Unlocks)
+            {
+                if ((m = System.Text.RegularExpressions.Regex.Match(line, @"^(.+?) won!.*Your prizes wait on the bracket")).Success)
+                { r.Tier = RewardTier.Clear; r.Ribbon = $"TITLE WON · {m.Groups[1].Value}"; return; }
+                if (r.Stakes.Count > 0 && (m = ClearedRx.Match(line)).Success)
+                { r.Tier = RewardTier.Clear; r.Ribbon = $"TABLE CLEARED · {m.Groups[1].Value}"; return; }
+            }
+            if (r.Earnings.Select(e => System.Text.RegularExpressions.Regex.Match(e.what, @"^Rung (\d+)$")).FirstOrDefault(x => x.Success) is { } rung)
+            { r.Tier = RewardTier.Clear; r.Ribbon = $"RUNG {rung.Groups[1].Value} TAKEN"; }
+        }
+
+        /// <summary>The Album stamp card: "A new stamp waits in your Album." (nothing spoiled: the Album shows which).</summary>
+        private static UnlockCard StampCard(string line)
+        {
+            var m = StampRowRx.Match(line);
+            return new UnlockCard
+            {
+                Kind = UnlockKind.Stamp, Chip = "ALBUM STAMP", Title = line, Count = m.Success && m.Groups[1].Success ? int.Parse(m.Groups[1].Value) : 1,
+                Lines = { "Open the Album to watch it land." }, Action = UnlockAction.Album, ActionLabel = "Open the Album", Sources = { line },
+            };
+        }
+
+        /// <summary>"You have {T} token(s)." (the Card Tokens card's last line, redrawn with the count when the card shows).</summary>
+        public static string TokensHave(int have) => $"You have {have} token{(have == 1 ? "" : "s")}.";
+
+        /// <summary>The Card Tokens card: every token of a result (or of several, merged) on one card.</summary>
+        private static UnlockCard TokensCard(int tokens, List<string> sources, IEnumerable<string> lines, int have) => new UnlockCard
+        {
+            Kind = UnlockKind.Tokens, Chip = tokens == 1 ? "CARD TOKEN" : "CARD TOKENS", Count = tokens,
+            Title = tokens == 1 ? "+1 Card Token" : $"+{tokens} Card Tokens",
+            Lines =
+            {
+                sources.Count > 0 ? $"From {JoinAnd(sources)}." : "Yours to spend.",
+                "Trade a token at the Card Trader for one copy of any card.",
+                "Most cards cost 1 token. Cards printed only as Super or Ultra cost 2, only Secret or rarer 3.",
+                TokensHave(have),
+            },
+            Action = UnlockAction.Trader, ActionLabel = tokens == 1 ? "Spend token" : "Spend tokens",
+            Sources = lines.ToList(), TokenSources = sources.ToList(),
+        };
+
+        /// <summary>
+        /// Cards from more than one result (held by a Rematch, then a new result's): one Level card for all the levels and one
+        /// Card Tokens card for all the tokens, in REWARDS-UI 2.3's order; the rest as they are.
+        /// </summary>
+        public static List<UnlockCard> MergeUnlocks(IEnumerable<UnlockCard> all, int have)
+        {
+            var list = all.ToList();
+            // (One card for the same news twice, a recipe or a circuit held and announced again; levels and tokens add up below.)
+            var merged = list.Where(c => c.Kind != UnlockKind.Level && c.Kind != UnlockKind.Tokens)
+                .GroupBy(c => (c.Kind, c.Title, c.Key, c.Code)).Select(g => g.First()).ToList();
+            var levels = list.Where(c => c.Kind == UnlockKind.Level).ToList();
+            if (levels.Count == 1) merged.Add(levels[0]);
+            else if (levels.Count > 1)
+                merged.Add(LevelCard(levels.SelectMany(c => c.Levels).GroupBy(l => l.level).Select(g => g.First()).OrderBy(l => l.level).ToList(),
+                    levels.SelectMany(c => c.Sources).ToList()));
+            var tokens = list.Where(c => c.Kind == UnlockKind.Tokens).ToList();
+            if (tokens.Count == 1) merged.Add(tokens[0]);
+            else if (tokens.Count > 1)
+                merged.Add(TokensCard(tokens.Sum(c => c.Count), tokens.SelectMany(c => c.TokenSources).Distinct().ToList(), tokens.SelectMany(c => c.Sources), have));
+            return merged.Select((c, i) => (c, i)).OrderBy(p => p.c.Order).ThenBy(p => p.i).Select(p => p.c).ToList();
+        }
+
+        private static UnlockCard LevelCard(List<(int level, int dp, int tokens)> levels, List<string> sources)
+        {
+            int top = levels.Max(l => l.level), low = levels.Min(l => l.level), dp = levels.Sum(l => l.dp);
+            var card = new UnlockCard { Kind = UnlockKind.Level, Chip = "LEVEL UP", Title = $"Level {top}", Level = top, Count = levels.Count, Sources = sources.ToList(), Levels = levels.ToList() };
+            if (dp > 0) card.Lines.Add($"+{dp:N0} DP");
+            if (levels.Count == 2) card.Lines.Add($"Two levels at once: Level {low} and Level {top}.");
+            else if (levels.Count > 2) card.Lines.Add($"{levels.Count} levels at once: Level {low} to Level {top}.");
+            if (top >= Leveling.MaxLevel) card.Lines.Add("Max level. Your EXP keeps counting.");
+            else
+            {
+                var next = Leveling.RewardFor(top + 1);
+                card.Lines.Add($"Level {top + 1} pays {next.Dp} DP" + (next.Tokens == 1 ? " and a Card Token" : next.Tokens > 1 ? $" and {next.Tokens} Card Tokens" : "") + ".");
+            }
+            return card;
+        }
+
+        /// <summary>A card unlock's card: a gift, a spare, a trade, a bounty, a set completed.</summary>
+        private UnlockCard GrantCard(Grant g)
+        {
+            var who = g.Character.Length > 0 ? CharacterName(g.Character) : "Gus";
+            string name = g.CardName.Length > 0 ? g.CardName : g.Code != 0 ? _cards.Get(g.Code)?.Name ?? "" : "";
+            string look = g.Copy != null ? $"{Rarities.Name(g.Copy.Rarity)} · {Grades.Describe(g.Copy)}" : Rarities.Name(g.Rarity);
+            var card = new UnlockCard { Code = g.Code, Rarity = g.Copy?.Rarity ?? g.Rarity, Copy = g.Copy, Owed = g.Owed, Sources = { g.Text }, Title = name };
+            string Bounty() { var m = System.Text.RegularExpressions.Regex.Match(g.Text, @"^Gus's bounty \((.+?)\)"); return m.Success ? m.Groups[1].Value : "Gus's bounty"; }
+            switch (g.Kind)
+            {
+                case GrantKind.RivalGift:
+                case GrantKind.BondGift:
+                case GrantKind.Drop:
+                    card.Kind = UnlockKind.Gift;
+                    card.Chip = g.Kind == GrantKind.RivalGift ? "GIFT" : g.Kind == GrantKind.BondGift ? "BOND GIFT" : "A SPARE";
+                    card.Lines.Add(g.Kind == GrantKind.RivalGift ? $"{who}'s gift for your first win: their signature card."
+                        : g.Kind == GrantKind.BondGift ? $"{who} trusts you with their signature card, at its rarest printing." : $"{who} had a spare.");
+                    if (g.Owed) card.Lines.Add("Gus holds it at the counter until the shop's era reaches it.");
+                    else { card.Lines.Add(look); card.Action = UnlockAction.Album; card.ActionLabel = "See it in the Album"; }
+                    break;
+                case GrantKind.BondTrade when g.Code == 0:
+                    card.Kind = UnlockKind.TradeOffer;
+                    card.Chip = "TRADE OFFER";
+                    card.Title = $"{who} will trade";
+                    card.Portrait = g.Character;
+                    card.Lines.Add("Bond 3: one trade for a card from their decks.");
+                    card.Lines.Add("Find Trade beside the partner picker on a Tag Cup.");
+                    break;
+                case GrantKind.BondTrade:
+                    card.Kind = UnlockKind.Gift;
+                    card.Chip = "TRADE";
+                    card.Lines.Add($"{who} traded it to you.");
+                    card.Lines.Add(look);
+                    card.Action = UnlockAction.Album;
+                    card.ActionLabel = "See it in the Album";
+                    break;
+                case GrantKind.Bounty:
+                    card.Kind = UnlockKind.Bounty;
+                    card.Chip = "BOUNTY";
+                    card.Title = Bounty();
+                    card.Lines.Add(g.Owed || g.Code == 0 ? "Set a Recipe and Gus pays it from there." : $"Gus pays a card your Recipe still needs: {name}.");
+                    if (!g.Owed && g.Code != 0) card.Lines.Add(look);
+                    break;
+                case GrantKind.BountyToken:
+                    card.Kind = UnlockKind.Bounty;
+                    card.Chip = "BOUNTY";
+                    card.Title = Bounty();
+                    card.Code = 0;
+                    card.Lines.Add("No Recipe set, so Gus paid a Card Token.");
+                    break;
+                case GrantKind.SetComplete:
+                    card.Kind = UnlockKind.SetComplete;
+                    card.Chip = "SET COMPLETE";
+                    card.Title = $"{(g.SetName.Length > 0 ? g.SetName : g.SetCode)} complete!";
+                    if (g.Code != 0 && name.Length > 0) card.Lines.Add($"Gus framed a {name} for you · {look}.");
+                    card.Lines.Add("Its poster is in your Locker.");
+                    card.Key = Posters.SetPrefix + g.SetCode;
+                    card.Action = UnlockAction.Poster;
+                    card.ActionLabel = "Hang it on my plate";
+                    break;
+                default:
+                    card.Kind = UnlockKind.News;
+                    card.Chip = "NEWS";
+                    card.Title = g.Text;
+                    break;
+            }
+            return card;
+        }
+
+        private UnlockCard RecipeCard(string line, NewsHints hints)
+        {
+            var recipe = hints.Recipe ?? RecipeBook.All(Circuits).FirstOrDefault(rc => line.StartsWith($"Recipe unlocked: {rc.Owner.Name}'s {DeckTitle(rc.Deck)}"));
+            var title = line.Substring("Recipe unlocked: ".Length);
+            int dot = title.IndexOf(". ", StringComparison.Ordinal);
+            if (dot >= 0) title = title.Substring(0, dot);
+            bool ownsAll = line.Contains("You already own every card in it.");
+            var card = new UnlockCard
+            {
+                Kind = UnlockKind.Recipe, Chip = "RECIPE", Title = recipe != null ? $"{recipe.Owner.Name}'s {DeckTitle(recipe.Deck)}" : title,
+                Lines = { "You beat it, so you can build it.", ownsAll ? "You already own every card in it." : "The Recipe Book lists its cards and sells recipe packs of them." },
+                Action = UnlockAction.RecipeBook, ActionLabel = "Open Recipe Book", Key = recipe?.Key ?? "", Sources = { line },
+            };
+            if (recipe != null && _library.Contains(recipe.Deck)) card.Codes = CampaignScenes.ShowcaseOf(_library.Load(recipe.Deck), _cards);
+            return card;
+        }
+
+        private UnlockCard CircuitCard(string line, NewsHints hints)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(line, @"^New circuit: (.+) \(([^()]+)\)$");
+            string name = m.Success ? m.Groups[1].Value : line.Substring("New circuit: ".Length);
+            int at = hints.UnlockedIndex >= 0 ? hints.UnlockedIndex : Circuits.All.ToList().FindIndex(c => c.Name == name);
+            var card = new UnlockCard { Kind = UnlockKind.Circuit, Chip = "NEW CIRCUIT", Title = name, Sources = { line } };
+            if (at < 0) return card;
+            var c = Circuits.All[at];
+            bool newBand = at > 0 && Circuits.All[at - 1].Band != c.Band;
+            if (newBand) card.Chip = "NEW BAND";
+            card.Plaque = c.Band;
+            card.Lines.Add($"{c.Band} band · {c.Matches.Count} match{(c.Matches.Count == 1 ? "" : "es")} · prize {c.Prize:N0} DP");
+            if (c.Matches.Count > 0) { card.Lines.Add($"First up: {c.Matches[0].Character.Name}."); card.Portrait = c.Matches[0].Character.Id; }
+            if (newBand) card.Lines.Add("A new band: harder decks, bigger prizes.");
+            return card;
+        }
+
+        private UnlockCard ShopCard(string line, NewsHints hints)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(line, @"sets up to (\d{4})");
+            int year = m.Success ? int.Parse(m.Groups[1].Value) : 0;
+            var card = new UnlockCard
+            {
+                Kind = UnlockKind.Shop, Chip = "CARD SHOP", Title = year > 0 ? $"Sets up to {year} are on sale" : line, SignYear = year > 0 ? year.ToString() : "",
+                Action = UnlockAction.Shop, ActionLabel = "Visit the shop", Sources = { line },
+            };
+            if (year > 0 && hints.ShopBefore > 0 && Shop != null)
+            {
+                int Year(PackSet s) => s.Info.Date.Length >= 4 && int.TryParse(s.Info.Date.Substring(0, 4), out var y) ? y : 0;
+                int fresh = Shop.Sets.Count(s => Year(s) > hints.ShopBefore && Year(s) <= year);
+                if (fresh > 0) card.Lines.Add($"{fresh} new set{(fresh == 1 ? "" : "s")} on the New arrivals shelf.");
+            }
+            return card;
+        }
+
+        /// <summary>A place that opens (REWARDS-UI 2.4 "A place opens"), or null when the line isn't one.</summary>
+        private static UnlockCard? PlaceCard(string line)
+        {
+            UnlockCard Place(string title, string plaque, params string[] text)
+            {
+                var card = new UnlockCard { Kind = UnlockKind.Place, Chip = "NEW PLACE", Title = title, Plaque = plaque, Sources = { line } };
+                card.Lines.AddRange(text);
+                return card;
+            }
+            System.Text.RegularExpressions.Match m;
+            if ((m = System.Text.RegularExpressions.Regex.Match(line, @"^The Format Library is open: (\d+) historic cups")).Success)
+                return Place("The Format Library is open", "The Format Library", $"{m.Groups[1].Value} historic cups, each under its year's list.", "Find it under Library on the circuit map.");
+            if ((m = System.Text.RegularExpressions.Regex.Match(line, @"^Every cup cleared: the (.+?) final is open")).Success)
+                return Place($"The {m.Groups[1].Value} final is open", m.Groups[1].Value, "Every cup cleared. Duchess Ilse's six rounds wait on the Library shelf.");
+            if (line.StartsWith("A new district: the Back Alley"))
+                return Place("The Back Alley", "The Back Alley", "A new district, beside the Library on the map.");
+            if (line.StartsWith("New table: "))
+                return Place(line, line.Substring("New table: ".Length));
+            if ((m = System.Text.RegularExpressions.Regex.Match(line, @"^(.+) can partner you in tag duels now")).Success)
+                return Place($"{m.Groups[1].Value} can partner you", m.Groups[1].Value, "Pick them for tag duels.");
+            return null;
+        }
+
+        private UnlockCard PosterCard(string line)
+        {
+            var card = new UnlockCard { Kind = UnlockKind.Poster, Chip = "NEW POSTER", Sources = { line } };
+            var m = System.Text.RegularExpressions.Regex.Match(line, @"^New poster: (.+?)\. ");
+            if (m.Success)
+            {
+                card.Title = $"New poster: {m.Groups[1].Value}";
+                card.Lines.Add("It's in your Locker, to hang on your plate.");
+                var poster = Profile == null ? null : Posters.AllFor(Profile).FirstOrDefault(p => p.Title == m.Groups[1].Value);
+                if (poster != null) { card.Key = poster.Id; card.Action = UnlockAction.Poster; card.ActionLabel = "Hang it on my plate"; }
+                return card;
+            }
+            card.Title = "Combo Breaker!";
+            card.Lines.Add(line.Substring("Combo Breaker!".Length).Trim());
+            return card;
+        }
+
+        /// <summary>A poster card's Hang it: the poster on your plate now (saved); false when it can't be hung.</summary>
+        public bool HangPoster(string id)
+        {
+            if (Profile == null || Posters.Find(id, Profile) is not Poster poster || !Posters.IsUnlocked(poster, Circuits, Profile)) return false;
+            Profile.Poster = id;
+            Save();
+            return true;
+        }
+    }
+
+    /// <summary>What a result's builder knows beside its lines, for its unlock cards (<see cref="CampaignState.FillNews"/>).</summary>
+    public sealed class NewsHints
+    {
+        /// <summary>The recipe this win unlocked (its key for the Recipe Book, its showcase).</summary>
+        public Recipe? Recipe;
+        /// <summary>The shop's year before the result (New in the Card Shop counts the sets after it), -1 unknown.</summary>
+        public int ShopBefore = -1;
+        /// <summary>The circuit this win opened (its index), -1 none or unknown.</summary>
+        public int UnlockedIndex = -1;
+    }
+
+    /// <summary>An unlock card's kind. <see cref="UnlockCard.Order"/> puts them in REWARDS-UI 2.3's order.</summary>
+    public enum UnlockKind { Gift, TradeOffer, Bounty, Level, Tokens, Recipe, Circuit, Shop, Place, SetComplete, Poster, Stamp, News }
+
+    /// <summary>What an unlock card's action button opens (or does in place: <see cref="Poster"/> hangs it).</summary>
+    public enum UnlockAction { None, Trader, RecipeBook, Shop, Album, Deck, Poster }
+
+    /// <summary>
+    /// One unlock, as its own card after the results screen (REWARDS-UI 2.2, 2.4): typed beside
+    /// <see cref="CampaignScenes.Results.Unlocks"/>, which keeps its strings for the logs and the older checks.
+    /// </summary>
+    public sealed class UnlockCard
+    {
+        public UnlockKind Kind;
+        /// <summary>The kind chip's words ("LEVEL UP", "CARD TOKENS", "GIFT"...).</summary>
+        public string Chip = "";
+        public string Title = "";
+        /// <summary>Up to four lines under the title; <see cref="WarnLine"/> (or -1) is drawn as a warning.</summary>
+        public List<string> Lines = new List<string>();
+        public int WarnLine = -1;
+        public UnlockAction Action;
+        public string ActionLabel = "";
+        /// <summary>A card it shows (a gift, a bounty's card, the framed card), its rarity and copy; held at the counter when owed.</summary>
+        public uint Code;
+        public Rarity Rarity;
+        public CardCopy? Copy;
+        public bool Owed;
+        /// <summary>Levels gained, tokens paid or stamps waiting; the level now for the level card.</summary>
+        public int Count, Level;
+        /// <summary>The recipe's three showcase cards.</summary>
+        public List<uint> Codes = new List<uint>();
+        /// <summary>The action's target: a recipe's key, a poster's id, a deck's name.</summary>
+        public string Key = "";
+        /// <summary>A character whose portrait it shows (a new circuit's first match, a trade partner), and a plaque's words without one.</summary>
+        public string Portrait = "", Plaque = "";
+        /// <summary>The shop sign's year.</summary>
+        public string SignYear = "";
+        /// <summary>The results lines it stands for.</summary>
+        public List<string> Sources = new List<string>();
+        /// <summary>A Level card's levels (level, DP, tokens) and a Card Tokens card's sources, for merging cards of two results.</summary>
+        public List<(int level, int dp, int tokens)> Levels = new List<(int, int, int)>();
+        public List<string> TokenSources = new List<string>();
+
+        /// <summary>REWARDS-UI 2.3's place: gifts, a bounty, the level, tokens, a recipe, a circuit, the shop, places, sets and posters, stamps, news.</summary>
+        public int Order => Kind switch
+        {
+            UnlockKind.Gift or UnlockKind.TradeOffer => 1,
+            UnlockKind.Bounty => 2,
+            UnlockKind.Level => 3,
+            UnlockKind.Tokens => 4,
+            UnlockKind.Recipe => 5,
+            UnlockKind.Circuit => 6,
+            UnlockKind.Shop => 7,
+            UnlockKind.Place => 8,
+            UnlockKind.SetComplete or UnlockKind.Poster => 9,
+            UnlockKind.Stamp => 10,
+            _ => 11,
+        };
     }
 }

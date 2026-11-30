@@ -608,6 +608,7 @@ namespace YgoCampaign.Game
                 Headline = winner > 1 ? "Draw" : winner == 0 ? "Victory!" : "Defeat",
                 Speaker = who.Name,
                 Quote = quote,
+                Portrait = who.Id, // (the tally comes with the reward: CampaignState.FillNews)
                 Circuit = $"{b.Name} · {round}{(bo3 && result.Game > 0 ? $", game {result.Game}" : "")} against {who.DisplayName}",
                 TotalDp = profile.Dp,
                 // A chip per round: won once your match in it is.

@@ -523,6 +523,10 @@ An empty **Favorites** says how to fill it: "Cards you mark ☆ Favorite show he
 | Save, undo, redo, search in the deck editor | **Ctrl+S**, **Ctrl+Z**, **Ctrl+Y**, **Ctrl+F** or **/** (**Cmd** on a Mac) |
 | Save as, rename, ban lists, find in packs, your copies in the deck editor | **Ctrl+Shift+S**, **F2**, **L**, **P**, **C** |
 | Open the Album (campaign screen) | **B** (see [The Album](#the-album)) |
+| Open the Card Trader (campaign screen) | **T**, or the **Trader** button |
+| Finish a results count-up, a pack's tear or Reveal all | Any key or click |
+| Reveal all (a pack opening) | **R** |
+| Next unlock card / skip them all | **Enter** / **Esc** |
 | Sell spares (Grading Desk Sell tab, Moth's van) | **S** |
 | All copies / Spares only (Sell tab) | **F** |
 | Move through menus and the shop | Arrow keys, then **Enter** (or **Space**) |
@@ -552,6 +556,26 @@ L1/R1, **LT**/**RT** are L2/R2, **View** is Share or Create, and **Start** is Op
 
 **To change a button:** open **Settings**, scroll to **CONTROLLER**, click an action, then press the button you want.
 **Reset buttons** puts them all back.
+
+### Results, unlock cards and packs
+
+These screens never make you wait. Every button works from the first frame.
+
+| Screen | Input | What it does |
+|---|---|---|
+| Results | Any key, click or pad button | Finishes the whole count-up at once. No button is highlighted until it ends, so **Enter** or **A** does nothing else. |
+| Results | **Enter**, **Space**, **A** | After the count-up: the main button. It is **Continue** for a win, **Rematch** for a loss. |
+| Unlock card | **Enter**, **Space**, **A** | **Next** (**Continue** on the last card) |
+| Unlock card | **Left**, **Right**, D-pad | Moves between the card's buttons. **Down** reaches **Skip all**. |
+| Unlock card | **Y** on a pad | The card's own button (Spend token, Open Recipe Book...) |
+| Unlock card | **Esc**, **B** | Skip all |
+| Pack opening | Any key, click or pad button | Tears the wrapper now, or finishes Reveal all |
+| Pack opening | **Enter**, a click | Turns a card |
+| Pack opening | **R**, **Y** on a pad | Reveal all |
+| Campaign screen | **T** | The Card Trader |
+
+There is no speed setting. See [The results screen](CAMPAIGN.md#the-results-screen),
+[Unlock cards](CAMPAIGN.md#unlock-cards) and [Opening a pack](CAMPAIGN.md#opening-a-pack).
 
 ### The Album
 

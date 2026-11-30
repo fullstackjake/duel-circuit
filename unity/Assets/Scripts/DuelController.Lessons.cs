@@ -158,6 +158,8 @@ namespace YgoCampaign.Game
             _recipeBook.Hide();
             _shop.Hide();
             _campaignScreen.Close();
+            // A book an unlock card opened: the results under it step aside too, and come back behind the book after.
+            if (_scenes.StepAside()) _resultsUnderLesson = true;
             _lessonRecipe = r.recipe;
             _lessonReplay = r.lesson.Replay;
             _lessonTurn = Math.Max(1, r.lesson.Turn); // (a key turn of 0 opens at the first turn: the jump always ends, and with it the overlay)
@@ -208,6 +210,7 @@ namespace YgoCampaign.Game
             var recipe = _lessonRecipe;
             QuitLesson();
             MainStreetTheme();
+            if (_resultsUnderLesson) { _resultsUnderLesson = false; _scenes.StepBack(); }
             if (recipe != null) _recipeBook.Reopen(recipe.Key);
             else _recipeBook.Open();
             UpdateMusic(); // the menu's music again, from this frame
@@ -258,6 +261,9 @@ namespace YgoCampaign.Game
             if (_view.CloseLessonOverlays()) return;
             EndLesson();
         }
+
+        /// <summary>The results (with an unlock card away at the book) stepped aside for this lesson.</summary>
+        private bool _resultsUnderLesson;
 
         /// <summary>The last frame a screen was over the board (its Esc was that screen's, not the lesson's).</summary>
         private int _overBoardFrame = -10;
