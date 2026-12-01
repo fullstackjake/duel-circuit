@@ -380,11 +380,18 @@ pilot; outputs in `build/qa-road-sim/`, not committed):
 | 0 | 48% | 62.7% | 49.9% |
 | 1 | 48% | 59.0% | 46.8% |
 | 2 | 39% | 54.8% | 42.3% |
+| 3 | 33% | - | - |
+| 4 | 36% | - | - |
 | 5 | 19% | 32.0% | 21.9% |
+| 6 | 19% | - | - |
 | 7 | 19% | 17.1% | 10.8% |
+| 8 | 10% | - | - |
+| 9 | 5% | - | - |
 | 10 | 5% | 5.0% | 2.3% |
-| 3, 4, 6, 8, 9 | still running when this was written: see `build/qa-road-sim/rr<n>.txt` | | |
 
+- Ranks 3, 4, 6, 8 and 9 finished after the first write-up (19:40). No model figure was worked out for them ("-").
+  The curve has two flat steps (ranks 5-7 at 19%, ranks 9-10 at 5%) and one big drop, from 36% at rank 4 to 19% at
+  rank 5; with +-4 to 5 points a figure, only the drop is certain.
 - Each figure is +-4 to 5 points. Rank 0 sits at the bottom edge of the 50-65% target; the measured curve follows the
   "human -5" column at ranks 0-5, not the greedy one.
 - **The house champion's stop is the outlier:** the pilot won 14, 8, 20, 7 and 11 points less than predicted at stop 3
