@@ -475,8 +475,11 @@ namespace YgoCampaign.Game
             _bracketMatch = null;
             int themSlot = b.Opponent(m);
             var handle = themSlot >= 0 ? BracketPerson(b, themSlot).Name : "";
+            var across = themSlot >= 0 ? b.Slots[themSlot].Character : "";
             var left = Brackets.SettleAbandoned(profile, _campaign.Library, _campaign.Matchups);
             if (left == null) return;
+            // Left mid-way: a loss in the Scorebook too (no plays, nothing paid).
+            _campaign.CountCareer(null, CareerContext(CareerMode.Bracket, left.Reward, across, false, end: DuelEnd.Left));
             _campaign.Save();
             _campaign.AlleyNotice = left.Reward.Summary;
             _campaign.QueueAlleyStory(left.Events, BracketFill(b, m, handle), left.Reward.Grants);
@@ -533,7 +536,8 @@ namespace YgoCampaign.Game
             if (result == null) return false;
             if (!alley) _campaign.EndLiveDuel(); // a Locals game's record goes with this save
             // Card unlocks as after any result (a bracket duel is a Library duel: no band).
-            _campaign.AfterDuel(result.Reward, "", _tally, loaner, tag: false);
+            _campaign.AfterDuel(result.Reward, "", _tally, loaner, tag: false,
+                CareerContext(alley ? CareerMode.Bracket : CareerMode.Locals, result.Reward, b.Slots[themSlot].Character, loaner), _stats);
             // The turn-40 line, as the log has it (alley brackets play under the cap); its first time is a scene.
             string capLine = "";
             if (alley && reason == DuelRunner.ReasonTurnCap && _turnCap != null)
@@ -546,6 +550,7 @@ namespace YgoCampaign.Game
             // or the shop opens in the 2 s before it, the next campaign screen plays them.
             var queued = result.Events.ToList();
             AddGrantEvents(queued, result.Reward);
+            AddCareerEvents(queued);
             _campaign.Save();
             var headline = winner > 1 ? "Draw!" : winner == 0 ? "You win!" : $"{who.Name} wins!";
             // Their last word: a splash regular's from the alley's pools, an out-of-towner's from its pool (outoftowner:win|lose:<id>,

@@ -260,14 +260,21 @@ namespace YgoCampaign.Game
             bool changed = AlleyReady && BackAlley.Open(Profile, Library);
             // A Phase A save's beaten headliners get their Unlisted pages (quietly: no scene).
             changed |= Unlisted.Backfill(Profile, AlleyData) > 0;
+            // (Who sat across, read before the stakes settle: the Scorebook counts the duel left against them.)
+            var anteOpponent = Profile.AnteLive is AnteLive held
+                ? Profile.AlleyOpponents.FirstOrDefault(o => o.Table == held.Table && o.Seat == held.Seat)?.Character ?? "" : "";
             if (Profile.AnteLive != null && AlleyContext != null && Ante.SettleAbandoned(Profile, AlleyContext) is AnteSettlement settled)
             {
+                CountLeft(CareerMode.Alley, anteOpponent, null);
                 AlleyNotice = settled.Summary;
                 QueueAlleyStory(settled.Events, settled.Fill);
                 changed = true;
             }
+            var bracketOpponent = Profile.Bracket is Bracket live && Brackets.IsAlley(live) && live.LiveMatch >= 0 && live.LiveMatch == live.YourMatch()
+                                  && live.Opponent(live.LiveMatch) >= 0 ? live.Slots[live.Opponent(live.LiveMatch)].Character : "";
             if (AlleyContext != null && Brackets.SettleAbandoned(Profile, Library, Matchups) is BracketResult left)
             {
+                CountLeft(CareerMode.Bracket, bracketOpponent, left.Reward);
                 AlleyNotice = string.Join("  ·  ", new[] { AlleyNotice, left.Reward.Summary }.Where(s => s.Length > 0));
                 QueueAlleyStory(left.Events, BackAlley.FillFor(Profile, AlleyData, null, null, _cards), left.Reward.Grants);
                 changed = true;

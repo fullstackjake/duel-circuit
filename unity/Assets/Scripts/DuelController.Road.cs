@@ -140,15 +140,22 @@ namespace YgoCampaign.Game
             }
             var result = _campaign.RecordRoad(winner)!;
             _lastRoadResult = result;
+            // Gus's Scorebook counts it (a rental: first-times and tiers, never a repeat; its cards wait for the campaign screen).
+            var career = _campaign.CountCareer(_stats, CareerContext(CareerMode.Road, null, rd.Opponent.Id, loaner: true, deck: _campaign.RoadDeckName(rd.Rental)));
             _campaign.Save();
-            _campaignScreen.RoadResultPending(result, rd.Opponent.Name);
+            foreach (var ev in CampaignState.CareerEvents(career)) if (!result.Events.Contains(ev)) result.Events.Add(ev);
+            // The panel's summary names what it accomplished ("You beat Vera. Accomplished: Heavy Hitter.").
+            var accomplished = career?.Earned.Where(e => e.First || e.Tier > 0)
+                .Select(e => e.Tier > 0 ? $"{e.Def.Name} {Accomplishments.Roman(e.Tier)}" : e.Def.Name).ToList() ?? new List<string>();
+            var who = winner == 0 && accomplished.Count > 0 ? $"{rd.Opponent.Name}. Accomplished: {CampaignState.JoinAnd(accomplished)}" : rd.Opponent.Name;
+            _campaignScreen.RoadResultPending(result, who);
             var line = winner == 0 ? rd.Opponent.LoseLine : winner == 1 ? rd.Opponent.WinLine : "";
             var summary = result.RunCleared ? "Run cleared!" : result.RunOver ? "The run is over." : result.Won ? $"+{result.MilesEarned} Miles"
                 : result.Draw ? "A draw: the seat again." : $"A strike: {result.StrikesLeft} left.";
             _view.SetResult(winner == 2 ? "Draw!" : winner == 0 ? "You win!" : $"{rd.Opponent.Name} wins!", line, summary);
             _view.AppendLog($"The Road: {summary}");
             ShowResultsSoon(result.Events, new List<Grant>(), story =>
-                _campaignScreen.OpenRoadResult(result, rd.Opponent.Name, () => PlayResultStory(story, () => _campaignScreen.OpenRoad())));
+                _campaignScreen.OpenRoadResult(result, who, () => PlayResultStory(story, () => _campaignScreen.OpenRoad())));
             return true;
         }
 

@@ -44,8 +44,16 @@ namespace YgoCampaign.Game
         public bool SettleRoadLive()
         {
             if (Profile?.Road.LiveDuel == null) return false;
+            // (The rental and who sat across, read before the strike: the Scorebook counts the duel left, CampaignState.Career.)
+            var rental = Profile.Road.Active is RoadProgress a ? a.Deck : "";
+            var across = Profile.Road.Active is { Phase: RoadPhase.Duel } ? RoadPlay.Next(Profile.Road, Road, _roster).opponent.Id : "";
             var result = RoadPlay.SettleLive(Profile, Road);
             if (result == null) return true;
+            CountCareer(null, new Ygo.Engine.Campaign.DuelContext
+            {
+                Mode = CareerMode.Road, End = DuelEnd.Left, Winner = 1, Opponent = across, Loaner = true,
+                DeckName = rental.Length > 0 ? RoadDeckName(rental) : Profile.Deck,
+            });
             RoadSettled = result;
             var words = result.RunOver ? "You left a road duel mid-way: a strike, and that was your last. The run is over."
                 : $"You left a road duel mid-way: that counts as a strike ({result.StrikesLeft} left).";

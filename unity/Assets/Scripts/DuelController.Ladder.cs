@@ -157,7 +157,7 @@ namespace YgoCampaign.Game
                 return true;
             }
             var reward = result.Reward;
-            _campaign.AfterDuel(reward, "", _tally, false, false);
+            _campaign.AfterDuel(reward, "", _tally, false, false, CareerContext(CareerMode.Ladder, reward, seat.Character.Id, _campaign.IsLoanerDeck(_pickDeck[0])), _stats);
             _campaign.Save();
             var line = winner == 0 ? seat.Character.LoseLine : winner == 1 ? seat.Character.WinLine : "";
             if (_runner?.Result.Reason == DuelRunner.ReasonYataLock && winner is 0 or 1) line = YataLockLine(seat.Character.Name, "");
@@ -175,6 +175,7 @@ namespace YgoCampaign.Game
             var events = Story.LossEvents(_campaign.Profile!, winner);
             AddGrantEvents(events, reward);
             events.AddRange(result.Events.Where(e => !events.Contains(e)));
+            AddCareerEvents(events);
             ShowResultsSoon(events, reward.Grants, story => ShowLadderResults(result, winner, story));
         }
 

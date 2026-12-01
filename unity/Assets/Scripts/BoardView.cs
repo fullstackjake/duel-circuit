@@ -49,6 +49,16 @@ namespace YgoCampaign.Game
         /// <summary>The poster for your plate (null: the emblem); asked each time your plate is drawn.</summary>
         public Func<Poster?>? YourPoster { get; set; }
 
+        /// <summary>
+        /// The title you wear (Gus's Scorebook, chosen in the Locker), drawn on your plate by your name: null or "" draws nothing
+        /// and leaves the plate as it was. Asked each time your plate is drawn (the controller answers only in one-on-one duels).
+        /// </summary>
+        public Func<string?>? YourTitle { get; set; }
+
+        /// <summary>For checks: the title drawn on your plate now ("" none).</summary>
+        public string DebugPlateTitle => _plateTitle != null ? _plateTitle.text : "";
+        private Text? _plateTitle;
+
         /// <summary>Shows a duelist's portrait by their LP ("" or "you": your poster or the emblem).</summary>
         public void SetPortrait(int player, string characterId)
         {
@@ -68,12 +78,38 @@ namespace YgoCampaign.Game
                 // Smaller than in the Locker and raised, so its foot ends behind the name tab and the LP stays on the dark plate.
                 if (YourPoster?.Invoke() is Poster poster) PosterView.Create(plate, poster, new Vector2(14, 34), tagline: false).localScale = Vector3.one * 0.85f;
                 else Emblem(plate);
+                if (player == 0) PlateTitle(plate, YourTitle?.Invoke());
             }
+            else if (player == 0) _plateTitle = null;
             else if (string.IsNullOrEmpty(characterId) || !Portraits.Place(plate, characterId, mirror: player == 1))
                 Typography.Strong(Ui.Text(Ui.Placed("You", plate, new Vector2(0, -10), new Vector2(300, 120)), "?", TextRole.Display, new Color(1, 1, 1, 0.16f)));
             // The portrait just placed is the last child (the old one is only destroyed at the end of the frame).
             else _portraitBase[player] = plate.GetChild(plate.childCount - 1).GetComponent<RawImage>();
             _moodUntil[player] = 0;
+        }
+
+        /// <summary>
+        /// Your title on your plate (CAREER-SPEC 9.6): one line in gold Caption, cut with "…" at 220, sitting on the name tab's
+        /// top edge (the row under the tab is the LP's). Nothing when no title is worn.
+        /// </summary>
+        private void PlateTitle(RectTransform plate, string? title)
+        {
+            _plateTitle = null;
+            if (string.IsNullOrEmpty(title)) return;
+            // The portrait window is centred at (-30, 50) on the panel; the tab's left edge sits at -176 and its top at -42.
+            var box = Ui.Placed("Title", plate, new Vector2(-172 + 110 + 30, -31 - 50), new Vector2(220, 22));
+            // A dark strip behind it (sized to the words), so the gold reads over any poster.
+            var back = Ui.Image(Ui.Stretched("Back", box, Vector2.zero, Vector2.one), new Color(0.03f, 0.05f, 0.1f, 0.88f));
+            back.raycastTarget = false;
+            var text = Ui.Text(Ui.Placed("Words", box, Vector2.zero, new Vector2(208, 22)), title!, TextRole.Caption, UiTheme.Current.Gold, TextAnchor.MiddleLeft);
+            Typography.Strong(text);
+            text.raycastTarget = false;
+            Ui.OneLine(text, UiTheme.Floor);
+            float width = Mathf.Min(220, text.preferredWidth + 14);
+            box.sizeDelta = new Vector2(width, 22);
+            box.anchoredPosition = new Vector2(-172 + width / 2 + 30, -31 - 50);
+            text.rectTransform.sizeDelta = new Vector2(width - 12, 22);
+            _plateTitle = text;
         }
 
         /// <summary>

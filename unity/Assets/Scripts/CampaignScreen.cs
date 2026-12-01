@@ -30,6 +30,9 @@ namespace YgoCampaign.Game
         public event Action? ShopClicked, MenuClicked, RecipesClicked, LessonsClicked, GuestsClicked;
         /// <summary>The Trader button or T (JAK-9, REWARDS-UI 4): the shop's Card Trader; its Back comes back here.</summary>
         public event Action? TraderClicked;
+        /// <summary>The wallet line, a button now (CAREER-SPEC 9.4, tooltip "Your scorebook"): Gus's Scorebook.</summary>
+        public event Action? ScorebookClicked;
+        private RectTransform _walletButton = null!;
         /// <summary>
         /// Unlock cards a results screen's Rematch or Card Shop left waiting (CampaignState.PendingUnlocks): this open shows
         /// them first (the screen stays shut), then opens again with the same message (REWARDS-UI 2.1, U4).
@@ -125,6 +128,7 @@ namespace YgoCampaign.Game
             }
             _main.gameObject.SetActive(profile != null);
             PackNav();
+            _walletButton.gameObject.SetActive(profile != null);
             if (profile == null)
             {
                 _wallet.Clear();
@@ -210,6 +214,7 @@ namespace YgoCampaign.Game
             // The wallet line ends where the buttons begin (it shrinks to fit rather than running under them).
             var dp = _dp.rectTransform;
             dp.sizeDelta = new Vector2(right - dp.anchoredPosition.x, dp.sizeDelta.y);
+            if (_walletButton != null) _walletButton.sizeDelta = dp.sizeDelta;
             FitWallet();
         }
 
@@ -290,6 +295,14 @@ namespace YgoCampaign.Game
             // FitWallet sizes it: it never wraps (a wrapped line broke as "Level 43 · NG+1  4 / tokens").
             _dp.horizontalOverflow = HorizontalWrapMode.Overflow;
             _dp.verticalOverflow = VerticalWrapMode.Overflow;
+            // The wallet line opens Gus's Scorebook: a clear button over its box, the bar's hover, first in the arrows' order.
+            _walletButton = Ui.Box(_root, 280, 0, 484, 90);
+            _walletButton.name = "WalletButton";
+            Ui.Clickable(_walletButton, () => { if (_state.Profile != null) ScorebookClicked?.Invoke(); }, style: HoverStyle.Button);
+            Ui.Focusable(_walletButton);
+            var walletTip = _walletButton.gameObject.AddComponent<TipOnHover>();
+            walletTip.Title = "Your scorebook";
+            walletTip.Body = "Gus's record of every duel you've played.";
             var guests = Ui.BoxButton(_root, 772, 22, 100, 46, "Guests", () => { if (_state.Profile != null) GuestsClicked?.Invoke(); }, TextRole.Label);
             var lessons = Ui.BoxButton(_root, 916, 22, 124, 46, "Lessons", () => { if (_state.Profile != null) LessonsClicked?.Invoke(); }, TextRole.Label);
             _lessonsLabel = lessons.GetComponentInChildren<Text>();
@@ -464,8 +477,8 @@ namespace YgoCampaign.Game
 
         private RectTransform? _newGame;
         private RectTransform? _locker;
-        // The Locker's tab (posters, or the Library's era mats) and its note line (what a click just did).
-        private bool _lockerMats;
+        // The Locker's tab (posters, the Library's era mats, or your titles) and its note line (what a click just did).
+        private bool _lockerMats, _lockerTitles;
         private Text? _lockerNote;
         private Text _lockerLabel = null!;
         private GameObject _lockerButton = null!;
@@ -679,18 +692,33 @@ namespace YgoCampaign.Game
             var panel = Ui.Box(_locker, 300, 130, 1320, 820);
             Ui.Image(panel, T.Panel);
             Typography.Strong(Ui.Text(Ui.Box(panel, 40, 18, 600, 50), "Locker", TextRole.Title, T.Text, TextAnchor.MiddleLeft));
-            bool mats = _lockerMats && profile.LibraryOpen;
-            _lockerNote = Ui.Text(Ui.Box(panel, 40, 66, 1240, 30), mats
+            // A title owned (Gus's Scorebook) adds a Titles tab after Mats (CAREER-SPEC 9.5).
+            bool hasTitles = _state.Career.TitlesOwned(profile).Count > 0;
+            bool titles = _lockerTitles && hasTitles;
+            bool mats = !titles && _lockerMats && profile.LibraryOpen;
+            _lockerNote = Ui.Text(Ui.Box(panel, 40, 66, 1240, 30), titles
+                    ? "A title from Gus's Scorebook, by your name on your plate in a one-on-one duel."
+                    : mats
                     ? $"The mat on your half of the duel board; your opponent brings their own. A cleared Library cup sells its era's mat: {Cosmetics.MatPrice:N0} DP."
                     : "Your plate shows this in a duel, where your opponent has a portrait. Clearing a band pins a new poster.", TextRole.Small,
                 T.TextSoft, TextAnchor.MiddleLeft);
             _lockerNote.supportRichText = true;
             Ui.BoxButton(panel, 1140, 24, 140, 44, "Close", CloseLocker, TextRole.Label);
-            if (profile.LibraryOpen)
+            // Tabs once there's more than the posters: the poster on your plate, the mat on your side (the Library open), your title.
+            var tabs = new List<(string label, Action act, bool on)> { ("Posters", () => { _lockerMats = _lockerTitles = false; ShowLocker(); }, !mats && !titles) };
+            if (profile.LibraryOpen) tabs.Add(("Mats", () => { _lockerMats = true; _lockerTitles = false; ShowLocker(); }, mats));
+            if (hasTitles) tabs.Add(("Titles", () => { _lockerTitles = true; ShowLocker(); }, titles));
+            if (tabs.Count > 1)
+                for (int i = 0; i < tabs.Count; i++)
+                {
+                    var tab = tabs[i];
+                    Ui.BoxButton(panel, 1110 - tabs.Count * 170 - (tabs.Count - 1) * 10 + i * 180, 24, 170, 44, tab.label, tab.act, TextRole.Label).targetGraphic.color = tab.on ? T.TabOn : T.Button;
+                }
+            _lockerTitleRows.Clear();
+            if (titles)
             {
-                // Two tabs once the Library is open: the poster on your plate, the mat on your side.
-                Ui.BoxButton(panel, 760, 24, 170, 44, "Posters", () => { _lockerMats = false; ShowLocker(); }, TextRole.Label).targetGraphic.color = mats ? T.Button : T.TabOn;
-                Ui.BoxButton(panel, 940, 24, 170, 44, "Mats", () => { _lockerMats = true; ShowLocker(); }, TextRole.Label).targetGraphic.color = mats ? T.TabOn : T.Button;
+                TitleGrid(panel, profile);
+                return;
             }
             if (mats)
             {
@@ -869,6 +897,117 @@ namespace YgoCampaign.Game
                 ? Playmat.Painted(era.Theme, 0, era.Motif) : Playmat.Painted(Playmat.SpaceYou, 0, "space");
         }
 
+        // ---- The Locker's Titles tab (Gus's Scorebook, CAREER-SPEC 9.5) -------------------------------------------------
+
+        /// <summary>The Titles tab's cells as last drawn (text, owned), "None" first; for checks.</summary>
+        private readonly List<(string text, bool owned)> _lockerTitleRows = new List<(string, bool)>();
+
+        /// <summary>
+        /// The Titles tab: "None" first, then the titles you own (click to wear one), then the locked ones with how to earn them
+        /// ("Trapsmith III"), two columns of 420 x 56 scrolling; a preview of your plate (your poster or the emblem, "You", the
+        /// title) at the right.
+        /// </summary>
+        private void TitleGrid(RectTransform panel, Profile profile)
+        {
+            var T = UiTheme.Current;
+            var career = _state.Career;
+            var owned = career.TitlesOwned(profile).Select(t => t.Id).ToHashSet();
+            var worn = career.TitleText(profile) != null ? profile.Career.Title : "";
+            var cells = new List<(string id, string text, bool owned)> { ("", "None", true) };
+            cells.AddRange(career.Titles.Where(t => owned.Contains(t.Id)).Select(t => (t.Id, t.Text, true)));
+            cells.AddRange(career.Titles.Where(t => !owned.Contains(t.Id)).Select(t => (t.Id, t.Text, false)));
+            var viewport = Ui.Box(panel, 30, 104, 880, 700);
+            Ui.Image(viewport, T.Scrim.WithAlpha(0.001f));
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var grid = Ui.Rect("Titles", viewport);
+            grid.anchorMin = new Vector2(0, 1);
+            grid.anchorMax = new Vector2(1, 1);
+            grid.pivot = new Vector2(0.5f, 1);
+            grid.sizeDelta = new Vector2(0, 16 + (cells.Count + 1) / 2 * 64);
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.content = grid;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 40;
+            for (int i = 0; i < cells.Count; i++)
+            {
+                var (id, text, has) = cells[i];
+                bool chosen = id == worn;
+                float tx = 10 + (i % 2) * 430, ty = 8 + (i / 2) * 64;
+                if (chosen) Ui.Image(Ui.Box(grid, tx - 3, ty - 3, 426, 62), T.Highlight).raycastTarget = false;
+                var cell = Ui.Box(grid, tx, ty, 420, 56);
+                Ui.Image(cell, chosen ? T.GoldWash : T.Inset);
+                var label = Ui.Text(Ui.Box(cell, 16, 0, has ? 388 : 220, 56), text, TextRole.Subhead, has ? T.Text : T.TextFaint, TextAnchor.MiddleLeft);
+                Typography.Strong(label);
+                Ui.OneLine(label, UiTheme.Size(TextRole.Small));
+                if (!has)
+                {
+                    var hint = Ui.Text(Ui.Box(cell, 236, 0, 168, 56), _state.TitleHint(id), TextRole.Small, T.TextFaint, TextAnchor.MiddleRight);
+                    Ui.OneLine(hint, UiTheme.Floor);
+                }
+                else if (chosen)
+                {
+                    var on = Ui.Text(Ui.Box(cell, 236, 0, 168, 56), "On your plate", TextRole.Caption, T.Gold, TextAnchor.MiddleRight);
+                    on.raycastTarget = false;
+                }
+                _lockerTitleRows.Add((has ? text : $"{text} | {_state.TitleHint(id)}", has));
+                if (has)
+                {
+                    var pick = id;
+                    Ui.Clickable(cell, () => WearTitle(pick), style: HoverStyle.Tile);
+                }
+            }
+            // The plate as it'll look: your poster (or the emblem), "You", the title under it.
+            var preview = Ui.Box(panel, 940, 110, 340, 560);
+            Ui.Image(preview, T.PanelDeep).raycastTarget = false;
+            var art = Ui.Placed("Art", preview, new Vector2(0, 90), new Vector2(240, 320));
+            art.localScale = Vector3.one * 0.8f;
+            if (Posters.Current(_state.Circuits, profile) is Poster poster) PosterView.Create(art, poster, Vector2.zero, tagline: false);
+            else EmblemTile(art);
+            var you = Ui.Text(Ui.Box(preview, 20, 400, 300, 44), "You", TextRole.Heading, T.Text, TextAnchor.MiddleCenter);
+            Typography.Strong(you);
+            var worn2 = career.TitleText(profile) ?? "";
+            var line = Ui.Text(Ui.Box(preview, 60, 446, 220, 26), worn2, TextRole.Caption, T.Gold, TextAnchor.MiddleCenter);
+            Typography.Strong(line);
+            Ui.OneLine(line, UiTheme.Floor);
+            DebugLockerPreview = worn2;
+        }
+
+        /// <summary>A Titles cell clicked: that title worn ("" takes it off), saved; the note says what your plate reads now.</summary>
+        private void WearTitle(string id)
+        {
+            var profile = _state.Profile!;
+            if (!_state.Career.WearTitle(profile, id.Length == 0 ? null : id)) return;
+            _state.Save();
+            ShowLocker();
+            var text = _state.Career.TitleText(profile);
+            if (_lockerNote != null)
+                _lockerNote.text = text == null ? "Your plate shows no title from your next duel." : $"Your plate reads <b>{text}</b> from your next duel.";
+        }
+
+        /// <summary>For checks: the Locker's Titles tab (false: back to Posters); the cells it drew (text, owned).</summary>
+        public List<(string text, bool owned)> DebugLockerTitles(bool on)
+        {
+            _lockerTitles = on;
+            if (!on) _lockerMats = false;
+            ShowLocker();
+            return _lockerTitleRows.ToList();
+        }
+
+        /// <summary>For checks: a Titles cell clicked ("" for None); the note line after it (tags out).</summary>
+        public string DebugWearTitle(string id)
+        {
+            WearTitle(id);
+            return _lockerNote == null ? "" : System.Text.RegularExpressions.Regex.Replace(_lockerNote.text, "<.*?>", "");
+        }
+
+        /// <summary>For checks: the Titles tab's preview line as last drawn, and whether the wallet's Scorebook button shows.</summary>
+        public string DebugLockerPreview { get; private set; } = "";
+        public bool DebugWalletButton => _walletButton != null && _walletButton.gameObject.activeInHierarchy;
+        /// <summary>For checks: the wallet line's Scorebook button, as a click would.</summary>
+        public void DebugClickWallet() { if (_state.Profile != null) ScorebookClicked?.Invoke(); }
+
         private void CloseLocker()
         {
             if (_locker != null) Destroy(_locker.gameObject);
@@ -973,6 +1112,15 @@ namespace YgoCampaign.Game
         {
             if (_bounties != null) Destroy(_bounties.gameObject);
             _bounties = null;
+        }
+
+        /// <summary>Gus's bounty board over this screen (the Scorebook's "Gus's board" button); false when it isn't up yet.</summary>
+        public bool OpenBounties()
+        {
+            if (_state.Profile is not Profile p || !_state.Unlocks.BountiesOpen(p)) return false;
+            if (!IsOpen) Open();
+            ShowBounties();
+            return _bounties != null;
         }
 
         /// <summary>For automated checks: opens the bounty board from its button; the rows it shows.</summary>

@@ -12,6 +12,8 @@ using Ygo.Engine.DeckBuilding;
 using Ygo.Engine.Interactive;
 using Ygo.Engine.Presentation;
 using Ygo.Engine.Replays;
+// The duel's AI context (the engine's Campaign namespace has a DuelContext of its own: the Career's, DuelController.Career).
+using DuelContext = Ygo.Engine.AI.DuelContext;
 
 namespace YgoCampaign.Game
 {
@@ -143,7 +145,7 @@ namespace YgoCampaign.Game
             _view.IsPaused = () => _paused;
             // Screens over the board (a story, the menu, Settings): the board's keys (Space, P, B, E) are theirs then.
             _view.KeysElsewhere = () => _storyScreen.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _editor.IsOpen || _shop.IsOpen
-                                       || (_album != null && _album.IsOpen) || LessonPreparing;
+                                       || (_album != null && _album.IsOpen) || (_scorebook != null && _scorebook.IsOpen) || LessonPreparing;
             _view.CanConcede = () => _runner != null && !_runner.IsFinished && _human != null && _watching == null && _lessonJudge == null;
             _view.Concede = ConcedeDuel;
             _view.CanSkipTurn = CanSkipTurn;
@@ -558,6 +560,8 @@ namespace YgoCampaign.Game
             _menu.CanConcede = () => _view.CanConcede?.Invoke() == true;
             _menu.QuitLoses = () => _campaign.Profile?.LiveDuel != null;
             _menu.HasCampaign = () => _campaign.Profile != null;
+            // Gus's Scorebook (DuelController.Career): its screen, the wallet line's door, the Menu's item, the results' hook.
+            InitCareer();
             _view.ResponsesClicked += CycleResponses;
             _view.HoldingAsk = HoldingAsk;
             _menu.FindInfo = code => _cardPack.Get(code);
@@ -637,6 +641,7 @@ namespace YgoCampaign.Game
                     case MainMenu.Choice.TagDuel: _menu.Close(); _tagSetup.Open(); break;
                     case MainMenu.Choice.DeckEditor: _menu.Close(); _editorFromMenu = true; _editor.Open(_pickDeck[0]); break;
                     case MainMenu.Choice.Replays: _menu.Close(); _browserFromMenu = true; _browser.Open(); break;
+                    case MainMenu.Choice.Scorebook: OpenScorebook(ScorebookFrom.Menu); break;
                     case MainMenu.Choice.Settings: _menu.Close(); _settings.Open(); break;
                     case MainMenu.Choice.About: _menu.Close(); _about.Open(); break;
                     case MainMenu.Choice.ImportCards: _menu.Close(); _import.Open(); break;
@@ -848,9 +853,13 @@ namespace YgoCampaign.Game
             // `-championscheck <folder> [-championssave <save file>[,<save file>...]]` (absolute; with -mods <empty folder>): the
             // Champion's Circuit (JAK-31, DuelController.ChampionsCheck); the save files are copied, never written.
             if (Arg("-championscheck") is string championsCheck) StartCoroutine(ChampionsCheck(championsCheck, Arg("-championssave")));
+            // `-careercheck <folder>` (absolute; with -mods <empty folder>): Gus's Scorebook in the game, rows 1-13 (DuelController.CareerCheck).
+            if (Arg("-careercheck") is string careerCheck) StartCoroutine(CareerCheck(careerCheck));
+            // `-scorebookcheck <folder>` (absolute; with -mods <empty folder>): the Scorebook screen (DuelController.ScorebookCheck).
+            if (Arg("-scorebookcheck") is string scorebookCheck) StartCoroutine(ScorebookCheck(scorebookCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -1285,6 +1294,7 @@ namespace YgoCampaign.Game
             var events = reward.LevelUps.Select(u => "level:" + u.Level).ToList();
             if (reward.Summary.Contains("cleared")) events.Add("cupclear:" + _campaign.Circuits.TagCups[cup].Name);
             AddGrantEvents(events, reward);
+            AddCareerEvents(events);
             ShowResultsSoon(events, reward.Grants, story => ShowTagResults(cup, match, reward, winner, partner, story, tally), partner);
         }
 
@@ -1574,6 +1584,7 @@ namespace YgoCampaign.Game
         {
             var events = Library.Events(reward);
             AddGrantEvents(events, reward);
+            AddCareerEvents(events);
             ShowResultsSoon(events, reward.Grants, story => ShowRoundResults(round, reward, winner, story, tally));
         }
 
@@ -1658,6 +1669,7 @@ namespace YgoCampaign.Game
             if (alleyOpened) events.Add(BackAlley.OpenEvent);
             _lastCupEvents = events.ToList();
             AddGrantEvents(events, reward);
+            AddCareerEvents(events);
             ShowResultsSoon(events, reward.Grants, story => ShowCupResults(cup, match, reward, winner, lent, built, newLoaner, alleyOpened, story, tally));
         }
 
@@ -2193,6 +2205,8 @@ namespace YgoCampaign.Game
             if (_lessonJudge != null) _runner.MessageReceived += _lessonJudge.Handle;
             WatchMessages();
             if (_tally != null) _runner.MessageReceived += _tally.Observe;
+            // Gus's Scorebook: your plays in your own campaign or road duel, after the tally and the tag seats (DuelController.Career).
+            WatchCareer((campaignDuel || _roadDuel != null) && humanSeat && lesson == null && _showDuel == null && !bracketWatch, tag != null);
             // The opponent's cards you saw, for the editor's Seen in duels: your own duels only (seat 0, your team in a tag
             // duel), never a show duel, a lesson, a duel you watch, or a check run that doesn't ask (the search check does).
             _seen = _showDuel == null && lesson == null && humanSeat && !bracketWatch && (!IsCheckRun || DeckEditor.SeenInChecks)
@@ -2473,6 +2487,7 @@ namespace YgoCampaign.Game
             _duel?.Dispose();
             _board = new BoardState();
             _tally = null; // a replay pays no bounties
+            _stats = null; // nor counts in the Scorebook
             _seen = null; // and adds nothing to Seen in duels
             _view.ClearLog();
             _view.Unpin();
@@ -2670,7 +2685,7 @@ namespace YgoCampaign.Game
         {
             bool others = _editor.IsOpen || _browser.IsOpen || _campaignScreen.IsOpen || _shop.IsOpen || _about.IsOpen
                          || _import.IsOpen || _trader.IsOpen || _recipeBook.IsOpen || _structures.IsOpen || _scenes.IsOpen || _tagSetup.IsOpen || _storyScreen.IsOpen || (_title.IsOpen && !_title.InAttract)
-                         || _van.IsOpen || _album.IsOpen;
+                         || _van.IsOpen || _album.IsOpen || (_scorebook != null && _scorebook.IsOpen);
             bool menus = others || _menu.IsOpen || _settings.IsOpen;
             // A duel paused under the menu or Settings, to go back to (the gear's Settings, or a campaign duel waiting behind
             // the menu): its theme carries on at half volume, from where it was.
@@ -2731,6 +2746,7 @@ namespace YgoCampaign.Game
             if (ContinueLessonJump()) return; // a lesson's jump to its key turn: nothing else of the duel moves meanwhile
             if (_runner == null || _duel == null || _runner.IsFinished || _editor.IsOpen || _browser.IsOpen
                 || _campaignScreen.IsOpen || _shop.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _tagSetup.IsOpen || _van.IsOpen || _album.IsOpen
+                || (_scorebook != null && _scorebook.IsOpen)
                 || _storyScreen.IsOpen // a story scene holds the duel until it's read
                 || (_title.IsOpen && !_title.InAttract)) return;
             if (SkipStep()) return; // skipping the opponent's turn: it runs the duel itself
@@ -6217,7 +6233,8 @@ namespace YgoCampaign.Game
                 var tagReward = _campaign.Circuits.RecordTag(_campaign.Profile, ct.cup, ct.match, _board.Winner > 1 ? 2 : _board.Winner,
                     loaner: TeamHasLoaner(_tag, ""), conceded: Conceded);
                 _campaign.EndLiveDuel();
-                _campaign.AfterDuel(tagReward, "", _tally, TeamHasLoaner(_tag, ""), tag: true);
+                _campaign.AfterDuel(tagReward, "", _tally, TeamHasLoaner(_tag, ""), tag: true,
+                    CareerContext(CareerMode.Tag, tagReward, _players[1].Id, _campaign.IsLoanerDeck(_tag?.Decks.ElementAtOrDefault(0) ?? ""), ct.partner), _stats);
                 _campaign.Save();
                 BeginTagResults(ct.cup, ct.match, tagReward, _board.Winner, ct.partner, _tally);
                 // A Yata-lock ending says who's locked (the team), as a round's or a cup's result does.
@@ -6232,7 +6249,8 @@ namespace YgoCampaign.Game
                 var opponent = _campaign.Library.Rounds[fr].Match.Character;
                 var reward = _campaign.Library.RecordFinal(_campaign.Profile, fr, _board.Winner > 1 ? 2 : _board.Winner, _pickDeck[0], conceded: Conceded);
                 _campaign.EndLiveDuel();
-                _campaign.AfterDuel(reward, "", _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false);
+                _campaign.AfterDuel(reward, "", _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false,
+                    CareerContext(CareerMode.Final, reward, opponent.Id, _campaign.IsLoanerDeck(_pickDeck[0])), _stats);
                 _campaign.Save();
                 BeginRoundResults(fr, reward, _board.Winner, _tally);
                 var headline = _board.Winner > 1 ? "Draw!" : _board.Winner == 0 ? "You win!" : $"{opponent.Name} wins!";
@@ -6257,7 +6275,7 @@ namespace YgoCampaign.Game
                 var reward = _campaign.Library.Record(_campaign.Profile, lc.cup, lc.match, _board.Winner > 1 ? 2 : _board.Winner, loaner: lent, built: built, deck: _pickDeck[0], played: played,
                     conceded: Conceded);
                 _campaign.EndLiveDuel();
-                _campaign.AfterDuel(reward, "", _tally, lent, tag: false);
+                _campaign.AfterDuel(reward, "", _tally, lent, tag: false, CareerContext(CareerMode.Cup, reward, opponent.Id, lent), _stats);
                 _campaign.Save();
                 bool newLoaner = !couldLend && _campaign.LoanerDecks().Contains(lendable);
                 BeginCupResults(lc.cup, lc.match, reward, _board.Winner, lent, built, newLoaner, _tally);
@@ -6280,7 +6298,8 @@ namespace YgoCampaign.Game
                 // The Gauntlet cleared opens the Format Library (its scene after the champion's).
                 bool libraryOpened = _campaign.Library.Open(_campaign.Profile, _campaign.Circuits);
                 // A one-on-one circuit duel: its band's bounties count too.
-                _campaign.AfterDuel(reward, _campaign.Circuits.All[cm.circuit].Band, _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false);
+                _campaign.AfterDuel(reward, _campaign.Circuits.All[cm.circuit].Band, _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false,
+                    CareerContext(CareerMode.Circuit, reward, opponent.Id, _campaign.IsLoanerDeck(_pickDeck[0])), _stats);
                 _campaign.Save();
                 BeginCampaignResults(cm.circuit, cm.match, reward, shopBefore, _board.Winner, libraryOpened, _tally);
                 var headline = _board.Winner > 1 ? "Draw!" : _board.Winner == 0 ? "You win!" : $"{opponent.Name} wins!";
@@ -6341,6 +6360,7 @@ namespace YgoCampaign.Game
             if (libraryOpened) events.Add("library");
             events.AddRange(Story.LossEvents(_campaign.Profile!, winner)); // the save's first loss: Gus's first-loss scene
             AddGrantEvents(events, reward);
+            AddCareerEvents(events);
             ShowResultsSoon(events, reward.Grants, story => ShowCampaignResults(circuit, match, reward, shopBefore, winner, libraryOpened, story, tally));
         }
 
@@ -6521,6 +6541,9 @@ namespace YgoCampaign.Game
                     return true;
                 case UnlockAction.Poster:
                     return _campaign.HangPoster(card.Key);
+                case UnlockAction.Scorebook:
+                    // The Accomplishments list on the card's first entry; its Close brings the next card (DuelController.Career).
+                    return OpenScorebook(ScorebookFrom.Unlocks, "accomplishments", card.Key.Length > 0 ? card.Key : null);
             }
             return false;
         }
@@ -6558,6 +6581,8 @@ namespace YgoCampaign.Game
         /// </summary>
         private void ControllerBack()
         {
+            // The Scorebook (part E's screen) over everything it opens from: B closes it, as Esc does.
+            if (_scorebook != null && _scorebook.IsOpen && !_storyScreen.IsOpen) { _scorebook.Close(); return; }
             // Kit's bus's screen (DuelController.Road), when nothing is over it.
             if (!_scenes.UnlockShowing && !_album.IsOpen && !_scenes.IsOpen && RoadControllerBack()) return;
             if (_scenes.UnlockShowing && !_storyScreen.IsOpen) _scenes.SkipAll(); // an unlock card: Skip all (REWARDS-UI 2.5)

@@ -7,6 +7,7 @@ using Ygo.Engine.AI;
 using Ygo.Engine.AI.Playbooks;
 using Ygo.Engine.Campaign;
 using Ygo.Engine.Replays;
+using DuelContext = Ygo.Engine.AI.DuelContext;
 
 namespace YgoCampaign.Game
 {

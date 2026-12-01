@@ -104,6 +104,12 @@ namespace YgoCampaign.Game
             public int ExpTotal = -1;
             /// <summary>The button that plays it again (a loss's primary) among custom buttons; -1: Rematch's place, or none for custom ones.</summary>
             public int RetryButton = -1;
+            /// <summary>
+            /// What Gus's Scorebook counted for this duel (CampaignState.AttachCareer): the badges, the BEST tags and, when it paid,
+            /// the "Accomplishments" row (<see cref="CareerRow"/>, -1 none: it counts in 0.2 s and takes no slot of its own).
+            /// </summary>
+            public CareerResult? Career;
+            public int CareerRow = -1;
         }
 
         private RectTransform _root = null!;
@@ -912,6 +918,8 @@ namespace YgoCampaign.Game
 
         /// <summary>Fills a results screen's unlock cards, notes and next line when its builder didn't (CampaignState.FillNews).</summary>
         public Action<Results>? FillNews;
+        /// <summary>Puts the last Scorebook count on a results screen (its row, badges, BEST tags, cards: CampaignState.AttachCareer).</summary>
+        public Action<Results>? AttachCareer;
         /// <summary>
         /// An unlock card's action: true when it opened a screen over the results (that screen's Back or Close comes back
         /// through <see cref="ResumeUnlocks"/>), false when it did its work in place (a poster hung) or couldn't.
@@ -971,6 +979,93 @@ namespace YgoCampaign.Game
             return chips;
         }
 
+        // ---- Gus's Scorebook on the results (docs/dev/CAREER-SPEC-2026-12-01.md 9.3) --------------------------------------
+
+        /// <summary>The fact chip whose number is a new best this duel set (a win's TURNS, BIGGEST HIT, MOST IN ONE TURN only).</summary>
+        private static string? BestOfChip(string label) => label switch
+        {
+            "TURNS" => "fastest",
+            "BIGGEST HIT" => "bighit",
+            "MOST IN ONE TURN" => "turndmg",
+            _ => null,
+        };
+
+        private static bool BestTagged(Results r, string label) =>
+            r.Won && r.Career != null && BestOfChip(label) is string key && r.Career.NewBests.Contains(key);
+
+        /// <summary>The bests' names as a badge's hover says them ("Best: most traps in one duel").</summary>
+        private static string BestName(string key) => key switch
+        {
+            "bighit" => "biggest hit",
+            "turndmg" => "most damage in one turn",
+            "dealt" => "most damage in one duel",
+            "turnsummons" => "most summons in one turn",
+            "effectmon" => "most Effect Monsters in one duel",
+            "traps" => "most traps in one duel",
+            "spells" => "most spells in one duel",
+            "chainlen" => "longest chain",
+            "turnextradraws" => "most extra draws in one turn",
+            "fastest" => "fastest win",
+            "longest" => "longest duel",
+            "lowlp" => "lowest LP you won from",
+            "gap" => "biggest deficit overturned",
+            "streak" => "best win streak",
+            _ => key,
+        };
+
+        /// <summary>
+        /// A win's badges, in order: first-times (gold, "1"), tiers (green, the numeral), bests without a chip of their own (blue,
+        /// "B"), repeats (soft gold, "+"); each (mark, colour, name, the hover's line). A loss has none.
+        /// </summary>
+        private static List<(string mark, Color color, string name, string body)> BadgesOf(Results r, List<(string label, string value, bool good)> facts)
+        {
+            var T = UiTheme.Current;
+            var list = new List<(string, Color, string, string)>();
+            if (!r.Won || r.Career is not CareerResult c) return list;
+            foreach (var e in c.Earned.Where(e => e.First)) list.Add(("1", T.Gold, e.Def.Name, e.Def.Text));
+            foreach (var e in c.Earned.Where(e => e.Tier > 0)) list.Add((Accomplishments.Roman(e.Tier), T.Good, $"{e.Def.Name} {Accomplishments.Roman(e.Tier)}", e.Def.Text));
+            var tagged = facts.Select(f => BestOfChip(f.label)).Where(k => k != null).ToList();
+            foreach (var key in c.NewBests.Where(k => !tagged.Contains(k))) list.Add(("B", T.Info, $"Best: {BestName(key)}", "A new personal best in Gus's Scorebook."));
+            foreach (var e in c.Earned.Where(e => !e.First && e.Tier == 0)) list.Add(("+", T.GoldSoft, $"{e.Def.Name} again", e.Def.Text));
+            return list;
+        }
+
+        /// <summary>
+        /// The badges in the tray's row (y 892, or where the tray would sit), right-aligned from x 1840: up to three 32 px discs,
+        /// 8 apart, then "+n more". They come in with the tray's first tile (no time of their own).
+        /// </summary>
+        private void Badges(RectTransform root, Results r, List<(string label, string value, bool good)> facts, CountUp count)
+        {
+            var T = UiTheme.Current;
+            var all = BadgesOf(r, facts);
+            DebugBadges = all.Take(3).Select(b => (b.mark, b.name)).ToList();
+            DebugBadgeMore = all.Count > 3 ? $"+{all.Count - 3} more" : "";
+            if (all.Count == 0) return;
+            float y = facts.Count > 0 ? 892 : 816;
+            var row = Ui.Box(root, 1240, y, 600, 44); // (in the tray's row, right of its tiles: not a layout box of its own)
+            count.Badges = row.gameObject.AddComponent<CanvasGroup>();
+            float x = 600;
+            if (DebugBadgeMore.Length > 0)
+            {
+                var more = Ui.Text(Ui.Box(row, 600 - 110, 0, 110, 44), DebugBadgeMore, TextRole.Small, T.GoldSoft, TextAnchor.MiddleRight);
+                Typography.Strong(more);
+                x = 600 - Mathf.Min(110, more.preferredWidth + 2) - 8;
+            }
+            for (int i = Math.Min(3, all.Count) - 1; i >= 0; i--)
+            {
+                var (mark, color, name, body) = all[i];
+                x -= 32;
+                var disc = Ui.Box(row, x, 6, 32, 32);
+                var image = Ui.Image(disc, color);
+                image.sprite = AlbumMaterials.Disc;
+                Typography.Strong(Ui.Text(disc, mark, TextRole.Caption, T.Deep)).raycastTarget = false;
+                var tip = disc.gameObject.AddComponent<TipOnHover>();
+                tip.Title = name;
+                tip.Body = body;
+                x -= 8;
+            }
+        }
+
         /// <summary>A Leveling level and the EXP into it, as a total from level 1.</summary>
         private static int ExpTotalOf(int level, int into)
         {
@@ -1021,6 +1116,8 @@ namespace YgoCampaign.Game
             public float AfterAt;
             public readonly List<(RectTransform tile, float at)> Tiles = new List<(RectTransform, float)>();
             public CanvasGroup? TrayLabel;
+            /// <summary>The Scorebook's badges (they come in with the tray's first tile, or with the facts).</summary>
+            public CanvasGroup? Badges;
             public readonly List<Cue> Cues = new List<Cue>();
             public bool Leveled;
             public string FinalChime = "dp";
@@ -1083,6 +1180,12 @@ namespace YgoCampaign.Game
         public bool DebugPortraitDrawn { get; private set; }
         /// <summary>Finishes the count-up as an input would (the sound included).</summary>
         public void DebugFinishCountUp() => FinishCountUp(byInput: true);
+        /// <summary>The count-up's length as it plays (its clock's end over its speed), -1 with none.</summary>
+        public float DebugCountUpLength => _count == null ? -1 : _count.End * _count.Speed;
+        /// <summary>The fact chips that carry a BEST tag, and the Scorebook's badges drawn (mark, name) with the "+n more" ("" none).</summary>
+        public List<string> DebugBestTags { get; private set; } = new List<string>();
+        public List<(string mark, string name)> DebugBadges { get; private set; } = new List<(string, string)>();
+        public string DebugBadgeMore { get; private set; } = "";
 
         private static RectTransform Centered(RectTransform rt)
         {
@@ -1109,6 +1212,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             if (r.Cards == null) FillNews?.Invoke(r);
             r.Cards ??= new List<UnlockCard>();
+            AttachCareer?.Invoke(r);
             _shown = r;
             _layout.Clear();
             var tier = TierOf(r);
@@ -1246,6 +1350,7 @@ namespace YgoCampaign.Game
             float y = 716;
             var facts = FactsOf(r);
             DebugFacts = facts;
+            DebugBestTags = new List<string>();
             if (facts.Count > 0)
             {
                 for (int i = 0; i < facts.Count; i++)
@@ -1258,6 +1363,14 @@ namespace YgoCampaign.Game
                     value.resizeTextForBestFit = true;
                     value.resizeTextMinSize = UiTheme.Size(TextRole.Small);
                     value.resizeTextMaxSize = UiTheme.Size(TextRole.Subhead);
+                    // A new personal best the chip shows (its number is the best's): a gold BEST tag at its top right (9.3).
+                    if (BestTagged(r, facts[i].label))
+                    {
+                        var tag = Ui.Box(chip, 330 - 54 - 6, 5, 54, 18);
+                        Ui.Image(tag, T.Gold).raycastTarget = false;
+                        Typography.Strong(Ui.Text(tag, "BEST", TextRole.Caption, T.Deep));
+                        DebugBestTags.Add(facts[i].label);
+                    }
                 }
                 y = 792;
             }
@@ -1308,6 +1421,7 @@ namespace YgoCampaign.Game
                 Typography.Strong(label);
                 y = trayY + 44;
             }
+            Badges(root, r, facts, count);
 
             // The buttons: on the content column, at the bottom (higher when nothing is under the panels).
             bool empty = facts.Count == 0 && r.Next.Length == 0 && r.Notes.Count == 0 && r.Cards.Count == 0;
@@ -1402,21 +1516,24 @@ namespace YgoCampaign.Game
                 t += 0.30f;
             }
             // 3. The DP rows (a stake row only appears), each counting from 0.
-            float rowTime = Math.Min(0.45f, 1.8f / Math.Max(1, r.Earnings.Count));
+            // (The Scorebook's row takes no slot of its own: it counts in 0.2 s after a 0.05 s entrance, 0.25 s in all.)
+            int careerRow = r.Stakes.Count == 0 && r.CareerRow >= 0 && r.CareerRow < r.Earnings.Count ? r.CareerRow + r.Stakes.Count : -1;
+            float rowTime = Math.Min(0.45f, 1.8f / Math.Max(1, r.Earnings.Count - (careerRow >= 0 ? 1 : 0)));
             for (int i = 0; i < c.Rows.Count; i++)
             {
                 var row = c.Rows[i];
                 bool counts = row.amount != null && row.dp != 0;
-                float len = counts ? rowTime : 0;
-                c.Rows[i] = (row.group, row.rt, row.top, row.amount, row.dp, t, t + 0.15f, len);
+                float lead = i == careerRow ? 0.05f : 0.15f;
+                float len = !counts ? 0 : i == careerRow ? 0.2f : rowTime;
+                c.Rows[i] = (row.group, row.rt, row.top, row.amount, row.dp, t, t + lead, len);
                 if (counts)
                 {
                     int ticks = Mathf.Max(1, Mathf.FloorToInt(len / 0.07f));
-                    for (int k = 0; k < ticks; k++) Cue(t + 0.15f + k * 0.07f, "lp_tick", tickVol, 1f + 0.25f * k / Math.Max(1, ticks - 1), exact: true);
+                    for (int k = 0; k < ticks; k++) Cue(t + lead + k * 0.07f, "lp_tick", tickVol, 1f + 0.25f * k / Math.Max(1, ticks - 1), exact: true);
                     bool prize = i == r.PrizeRow;
-                    Cue(t + 0.15f + len, "dp", prize && !quiet ? 1f : chimeVol);
+                    Cue(t + lead + len, "dp", prize && !quiet ? 1f : chimeVol);
                 }
-                t += 0.15f + len;
+                t += lead + len;
             }
             // 4. The total.
             if (c.TotalFrom != c.TotalTo && r.Stakes.Count == 0)
@@ -1542,8 +1659,9 @@ namespace YgoCampaign.Game
             }
             float after = Part(t, c.AfterAt, 0.2f);
             foreach (var g in c.After) g.alpha = after;
-            // The tray's words come in with its first tile.
+            // The tray's words come in with its first tile; the Scorebook's badges too (with the facts when there's no tray).
             if (c.TrayLabel != null) c.TrayLabel.alpha = c.Tiles.Count > 0 ? Part(t, c.Tiles[0].at, 0.08f) : 1;
+            if (c.Badges != null) c.Badges.alpha = c.Tiles.Count > 0 ? Part(t, c.Tiles[0].at, 0.08f) : after;
             foreach (var (tile, at) in c.Tiles)
             {
                 float pop = Part(t, at, 0.08f);
@@ -1893,6 +2011,7 @@ namespace YgoCampaign.Game
                 UnlockKind.Circuit or UnlockKind.SetComplete or UnlockKind.Poster => T.Gold,
                 UnlockKind.Gift => Ui.Hex(CardFoil.RarityHex(card.Rarity)),
                 UnlockKind.Stamp => Ui.Hex("#D9433F"),
+                UnlockKind.Accomplishment => T.Gold,
                 _ => T.TextMuted,
             };
         }
@@ -1912,6 +2031,7 @@ namespace YgoCampaign.Game
                 case UnlockKind.Stamp: Sounds.Play("stamp"); break;
                 case UnlockKind.Bounty when card.Code == 0: Sounds.Play("token"); break;
                 case UnlockKind.TradeOffer: Sounds.Play("rare", 0.6f); break;
+                case UnlockKind.Accomplishment: Sounds.Play("stamp"); break;
             }
         }
 
@@ -2192,6 +2312,12 @@ namespace YgoCampaign.Game
                 case UnlockKind.Poster:
                     Plaque(box, 250, 20, 300, 260, "POSTER");
                     break;
+                case UnlockKind.Accomplishment:
+                {
+                    // Gus's book, open on the page: a plate, with how many feats it holds.
+                    Plaque(box, 200, 30, 400, 240, "SCOREBOOK", card.Count > 1 ? $"×{card.Count}" : "");
+                    break;
+                }
                 case UnlockKind.Stamp:
                 {
                     var ink = Disc(box, 300, 50, 200, Ui.Hex("#D9433F"));

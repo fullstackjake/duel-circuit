@@ -407,7 +407,10 @@ namespace YgoCampaign.Game
             if (_alleyTable == null || _runner == null || _runner.IsFinished || _watching != null) return;
             _alleyTable = null;
             if (_campaign.Profile is not Profile profile || _campaign.AlleyContext is not AlleyContext ctx || profile.AnteLive == null) return;
+            var across = profile.AlleyOpponents.FirstOrDefault(o => o.Table == profile.AnteLive.Table && o.Seat == profile.AnteLive.Seat)?.Character ?? _alleyOpp?.Character ?? "";
             var settled = Ante.SettleAbandoned(profile, ctx);
+            // Left mid-way: a loss in the Scorebook too (no plays, nothing paid).
+            if (settled != null) _campaign.CountCareer(null, CareerContext(CareerMode.Alley, null, across, false, end: DuelEnd.Left));
             _campaign.Save();
             if (settled == null) return;
             _campaign.AlleyNotice = settled.Summary;
@@ -439,13 +442,15 @@ namespace YgoCampaign.Game
             // Ines's card: due once Orvel's Table is cleared and the goat cup's scene seen (Record leaves it to the callers).
             if (_campaign.HeldCardDue) result.Events.Add(BackAlley.HeldEvent);
             if (result.Ante?.Railed != null) _orvelPick = null;
-            _campaign.AfterDuel(result.Reward, "", _tally, false, tag: false);
+            // (A stake settled here has no reward of the win kinds: no repeat pay. Gus's Scorebook counts it: DuelController.Career.)
+            _campaign.AfterDuel(result.Reward, "", _tally, false, tag: false, CareerContext(CareerMode.Alley, result.Reward, o.Character, false), _stats);
             // The scenes' "opponent" speaker (nl-restored) is this pilot: its id rides with the placeholders, queued or played here.
             if (o.IsBuild) result.Fill[StoryScreen.OpponentSpeaker] = o.Character;
             // Its scenes wait in the queue until the results screen takes them: if the menu, the editor or the shop opens in
             // the 2 s before it, the next campaign screen plays them (alleyclear:, headlinerbeat:, the first antewin).
             var queued = result.Events.ToList();
             AddGrantEvents(queued, result.Reward);
+            AddCareerEvents(queued);
             _campaign.Save();
             // The turn-40 line, as the log has it.
             string capLine = "";

@@ -250,7 +250,8 @@ namespace YgoCampaign.Game
             int winner = _board.Winner > 1 ? 2 : _board.Winner;
             var reward = GuestList.Record(_campaign.Profile, _campaign.Circuits, gd.guest, gd.tag, winner, loaner: GuestLoaner(gd.tag), conceded: Conceded);
             _campaign.EndLiveDuel();
-            _campaign.AfterDuel(reward, "", _tally, GuestLoaner(gd.tag), gd.tag);
+            _campaign.AfterDuel(reward, "", _tally, GuestLoaner(gd.tag), gd.tag,
+                CareerContext(CareerMode.Guest, reward, gd.guest.Character.Id, _campaign.IsLoanerDeck(gd.tag ? _tag?.Decks.ElementAtOrDefault(0) ?? "" : _pickDeck[0]), gd.partner), _stats);
             _campaign.Save();
             BeginGuestResults(gd, reward, winner);
             var them = gd.tag ? $"{gd.guest.Character.Name} & {gd.guest.Partner.Name}" : gd.guest.Character.Name;
@@ -270,6 +271,7 @@ namespace YgoCampaign.Game
             AddGrantEvents(events, reward);
             // The guest's own win (guestbeat:<id>, a first one-on-one win), after the gifts' scenes.
             events.AddRange(Story.GuestEvents(gd.guest, gd.tag, winner, reward));
+            AddCareerEvents(events);
             ShowResultsSoon(events, reward.Grants, story => ShowGuestResults(gd, reward, winner, story));
         }
 

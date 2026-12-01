@@ -47,7 +47,7 @@ namespace YgoCampaign.Game
         {
             if (Profile?.LiveDuel == null) return false;
             var settled = LiveDuels.Settle(Profile, Circuits, Library, Guests, Unlocks, Matchups, id => _roster.FirstOrDefault(p => p.Id == id)?.Name ?? id,
-                Ladder);
+                Ladder, Career); // counted in the Scorebook too: a loss, ended Left (its scene, if any, rides with the events)
             if (settled == null) return true;
             Announce(settled.Reward.Grants);
             AlleyNotice = string.Join("  ·  ", new[] { AlleyNotice, settled.Summary }.Where(s => s.Length > 0));

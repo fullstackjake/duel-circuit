@@ -243,6 +243,8 @@ namespace YgoCampaign.Game
             LoadLadder(Path.GetDirectoryName(circuitsFile) ?? "", roster);
             // The Borrowed Road after it (CampaignState.Road): shut until the Library opens, absent without campaign/road.txt.
             LoadRoad(Path.GetDirectoryName(circuitsFile) ?? "", roster);
+            // Gus's Scorebook (CampaignState.Career): campaign/accomplishments.txt, before the save (its load back-fills and settles).
+            LoadCareer(Path.GetDirectoryName(circuitsFile) ?? "");
             Scouting = Scouting.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "scouting.txt"));
             Advice = WallAdvice.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "wall-advice.txt"));
             TossAdvice = WallAdvice.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "toss-advice.txt"));
@@ -290,6 +292,8 @@ namespace YgoCampaign.Game
             // A champion's save from before the Library: it opens now (the story's "library" scene plays on the campaign screen).
             if (Profile != null && Library.Open(Profile, Circuits)) Save();
             CatchUpUnlocks();
+            // An old save's Scorebook: its milestones already met, paid once (CampaignState.Career).
+            CatchUpCareer();
             // The Back Alley (CampaignState.Alley.cs): its tables, the Alley list, and a save left mid-duel settled as a loss.
             if (!_alleyLoaded) { InitAlley(_dataFolder); _alleyLoaded = true; }
             else AfterAlleyLoad();
@@ -332,8 +336,12 @@ namespace YgoCampaign.Game
         /// <summary>
         /// A campaign result's unlocks (call after the result is recorded, before saving): <paramref name="band"/> is the
         /// circuit's band for a one-on-one circuit duel, "" otherwise. The grants are on <see cref="DuelReward.Grants"/> too.
+        /// <paramref name="career"/> (with the duel's <paramref name="stats"/>, null for a duel without them) counts the duel in
+        /// Gus's Scorebook once, after the unlocks and stamps (<see cref="Accomplishments.AfterDuel"/>); its result is
+        /// <see cref="LastCareer"/> until a results screen takes it. Without one the last count is forgotten.
         /// </summary>
-        public List<Grant> AfterDuel(DuelReward reward, string band, DuelTally? tally, bool loaner, bool tag)
+        public List<Grant> AfterDuel(DuelReward reward, string band, DuelTally? tally, bool loaner, bool tag,
+            Ygo.Engine.Campaign.DuelContext? career = null, DuelStats? stats = null)
         {
             if (Profile == null) return new List<Grant>();
             LastAfterDuel = (reward, tally);
@@ -342,6 +350,7 @@ namespace YgoCampaign.Game
             // reward's grants (display only: no card, no event, never announced as a card grant).
             int stamps = CheckStamps().Count;
             if (stamps > 0) reward.Grants.Add(new Grant { Kind = GrantKind.BountyToken, Character = StampRowCharacter, Text = StampResultsRow(stamps) });
+            KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career) : null);
             return grants;
         }
 
@@ -628,6 +637,7 @@ namespace YgoCampaign.Game
             AlleyNotice = "";
             PendingUnlocks.Clear();
             LastAfterDuel = null;
+            ForgetCareer();
             Profile = Profile.New(deck, _cards, _printings, Texts);
             WireCollection(Profile);
             Profile.EraLimited = eraLimited;
@@ -648,6 +658,7 @@ namespace YgoCampaign.Game
             AlleyNotice = "";
             PendingUnlocks.Clear();
             LastAfterDuel = null;
+            ForgetCareer();
         }
 
         /// <summary>New Game+: circuits from the start, keeping everything earned (the Recipe Book's unlocks too: Circuits.KeepRecipes).</summary>
@@ -1474,8 +1485,11 @@ namespace YgoCampaign.Game
         {
             var list = all.ToList();
             // (One card for the same news twice, a recipe or a circuit held and announced again; levels and tokens add up below.)
-            var merged = list.Where(c => c.Kind != UnlockKind.Level && c.Kind != UnlockKind.Tokens)
+            var merged = list.Where(c => c.Kind != UnlockKind.Level && c.Kind != UnlockKind.Tokens && c.Kind != UnlockKind.Accomplishment)
                 .GroupBy(c => (c.Kind, c.Title, c.Key, c.Code)).Select(g => g.First()).ToList();
+            // Accomplishments: one card for all of them ("3 accomplishments", CampaignState.Career).
+            var feats = list.Where(c => c.Kind == UnlockKind.Accomplishment).ToList();
+            if (feats.Count > 0) merged.Add(MergeAccomplishments(feats));
             var levels = list.Where(c => c.Kind == UnlockKind.Level).ToList();
             if (levels.Count == 1) merged.Add(levels[0]);
             else if (levels.Count > 1)
@@ -1687,10 +1701,10 @@ namespace YgoCampaign.Game
     }
 
     /// <summary>An unlock card's kind. <see cref="UnlockCard.Order"/> puts them in REWARDS-UI 2.3's order.</summary>
-    public enum UnlockKind { Gift, TradeOffer, Bounty, Level, Tokens, Recipe, Circuit, Shop, Place, SetComplete, Poster, Stamp, News }
+    public enum UnlockKind { Gift, TradeOffer, Bounty, Level, Tokens, Recipe, Circuit, Shop, Place, SetComplete, Poster, Stamp, News, Accomplishment }
 
     /// <summary>What an unlock card's action button opens (or does in place: <see cref="Poster"/> hangs it).</summary>
-    public enum UnlockAction { None, Trader, RecipeBook, Shop, Album, Deck, Poster }
+    public enum UnlockAction { None, Trader, RecipeBook, Shop, Album, Deck, Poster, Scorebook }
 
     /// <summary>
     /// One unlock, as its own card after the results screen (REWARDS-UI 2.2, 2.4): typed beside
@@ -1727,6 +1741,8 @@ namespace YgoCampaign.Game
         /// <summary>A Level card's levels (level, DP, tokens) and a Card Tokens card's sources, for merging cards of two results.</summary>
         public List<(int level, int dp, int tokens)> Levels = new List<(int, int, int)>();
         public List<string> TokenSources = new List<string>();
+        /// <summary>An Accomplishment card's feats (its line, the entry's id, its condition), for merging the cards of two results.</summary>
+        public List<(string line, string id, string text)> Feats = new List<(string, string, string)>();
 
         /// <summary>REWARDS-UI 2.3's place: gifts, a bounty, the level, tokens, a recipe, a circuit, the shop, places, sets and posters, stamps, news.</summary>
         public int Order => Kind switch
@@ -1739,7 +1755,7 @@ namespace YgoCampaign.Game
             UnlockKind.Circuit => 6,
             UnlockKind.Shop => 7,
             UnlockKind.Place => 8,
-            UnlockKind.SetComplete or UnlockKind.Poster => 9,
+            UnlockKind.SetComplete or UnlockKind.Poster or UnlockKind.Accomplishment => 9,
             UnlockKind.Stamp => 10,
             _ => 11,
         };

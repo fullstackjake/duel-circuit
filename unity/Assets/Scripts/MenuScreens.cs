@@ -264,7 +264,7 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed class MainMenu : MonoBehaviour
     {
-        public enum Choice { Campaign, FreeDuel, TagDuel, DeckEditor, Replays, Settings, Quit, BackToDuel, Concede, About, ImportCards, NewGame }
+        public enum Choice { Campaign, FreeDuel, TagDuel, DeckEditor, Replays, Settings, Quit, BackToDuel, Concede, About, ImportCards, NewGame, Scorebook }
 
         private sealed class Item
         {
@@ -274,6 +274,8 @@ namespace YgoCampaign.Game
             public Text Title = null!, Subtitle = null!;
             public RectTransform Box = null!;
             public bool Locked;
+            /// <summary>Shown now (the Scorebook only with a campaign save and never over a duel).</summary>
+            public bool Shown = true;
         }
 
         /// <summary>
@@ -291,7 +293,7 @@ namespace YgoCampaign.Game
                 var size = _root.rect.size;
                 return Rect.MinMaxRect(a.x + size.x / 2, size.y / 2 - b.y, b.x + size.x / 2, size.y / 2 - a.y);
             }
-            var list = _items.Select(i => (i.Choice, Of(i.Box), Of(i.Title.rectTransform), Of(i.Subtitle.rectTransform), i.Title, i.Subtitle)).ToList();
+            var list = _items.Where(i => i.Shown).Select(i => (i.Choice, Of(i.Box), Of(i.Title.rectTransform), Of(i.Subtitle.rectTransform), i.Title, i.Subtitle)).ToList();
             return (list, Of(_notice).yMin);
         }
         private RectTransform _notice = null!;
@@ -321,6 +323,8 @@ namespace YgoCampaign.Game
         /// moved it here from the campaign header). Hidden over a duel.
         /// </summary>
         public Func<bool> HasCampaign = () => false;
+        /// <summary>Whether Gus's Scorebook has a save to show (its item, between Replays and Settings, is hidden without one).</summary>
+        public Func<bool> HasScorebook = () => false;
         private Button _newGame = null!;
         private Outline _newGameRing = null!;
         /// <summary>The keys' focus is on New game (Right on the Campaign item; Left goes back).</summary>
@@ -330,7 +334,7 @@ namespace YgoCampaign.Game
         public (bool shown, bool focused) DebugNewGame => (_newGame != null && _newGame.gameObject.activeInHierarchy, _newGameFocus);
 
         /// <summary>For checks: each option as shown (its title, and whether it's shut).</summary>
-        public List<(Choice choice, string title, bool locked)> DebugItems => _items.Select(i => (i.Choice, i.Title.text, i.Locked)).ToList();
+        public List<(Choice choice, string title, bool locked)> DebugItems => _items.Where(i => i.Shown).Select(i => (i.Choice, i.Title.text, i.Locked)).ToList();
 
         /// <summary>For checks: the option the keys are on.</summary>
         public Choice DebugFocused => _items[_focus].Choice;
@@ -354,6 +358,7 @@ namespace YgoCampaign.Game
                 () => "Team up with a duelist: two against two on a shared field, Tag Force style.",
                 () => "Build with every card. Your campaign decks are here too, as recipes to copy.",
                 () => "Watch and share recorded duels.",
+                () => "Gus's record of every duel you've played",
                 () => "Foils, animation speed, window mode, card pictures.",
                 () => "Add your own card pictures: a zip or image files.",
                 () => "Licenses, credits and the source code.",
@@ -368,6 +373,10 @@ namespace YgoCampaign.Game
             _root.gameObject.SetActive(true);
             _openedFrame = Time.frameCount;
             var midDuel = MidDuel();
+            // Gus's Scorebook: with a campaign save, never over a duel. Shown, the small items sit closer to make its room.
+            bool scorebook = midDuel == null && HasScorebook();
+            foreach (var item in _items.Where(i => i.Home == Choice.Scorebook)) item.Shown = scorebook;
+            Layout();
             for (int i = 0; i < _items.Count; i++)
             {
                 var item = _items[i];
@@ -436,13 +445,13 @@ namespace YgoCampaign.Game
             }
 
             var labels = new[] { ("Campaign", Choice.Campaign), ("Free Duel", Choice.FreeDuel), ("Tag Duel", Choice.TagDuel), ("Deck Editor", Choice.DeckEditor),
-                ("Replays", Choice.Replays), ("Settings", Choice.Settings), ("Import Cards", Choice.ImportCards), ("About", Choice.About), ("Quit", Choice.Quit) };
+                ("Replays", Choice.Replays), ("Scorebook", Choice.Scorebook), ("Settings", Choice.Settings), ("Import Cards", Choice.ImportCards), ("About", Choice.About), ("Quit", Choice.Quit) };
             float y = 210;
             for (int i = 0; i < labels.Length; i++)
             {
                 var (label, choice) = labels[i];
                 bool big = i == 0;
-                // Nine options: the small ones 80 apart (68 tall), so the last ends at 1006, clear of the notice at 1040.
+                // (Placed by Layout: nine options 80 apart, ten 72 apart.)
                 var h = big ? 150f : 80f;
                 var rt = Ui.Box(_root, 110, y, 760, h - 12);
                 var bg = Ui.Image(rt, Ui.Hex("#1A2030"));
@@ -475,6 +484,47 @@ namespace YgoCampaign.Game
             _stats.supportRichText = true;
             _notice = Ui.Box(_root, 30, 1040, 1860, 30);
             Ui.Text(_notice, $"{GameInfo.Version}   ·   {GameInfo.Notice}", TextRole.Caption, new Color(1, 1, 1, 0.6f));
+            foreach (var item in _items.Where(i => i.Home == Choice.Scorebook)) item.Shown = false;
+            Layout();
+        }
+
+        /// <summary>
+        /// The options top to bottom, the hidden ones leaving no gap: Campaign 150 tall, the rest 80 apart (68 tall) as nine
+        /// options, or 72 apart (60 tall, title and subtitle drawn closer) as ten, so the last ends by 1014, clear of the notice at 1040.
+        /// </summary>
+        private void Layout()
+        {
+            int small = _items.Count(i => i.Shown) - 1;
+            float step = small > 8 ? 72 : 80;
+            float y = 210;
+            foreach (var item in _items)
+            {
+                item.Box.gameObject.SetActive(item.Shown);
+                if (!item.Shown) continue;
+                bool big = item.Home == Choice.Campaign;
+                float h = big ? 150 : step;
+                item.Box.anchoredPosition = new Vector2(110, -y);
+                item.Box.sizeDelta = new Vector2(760, h - 12);
+                if (!big)
+                {
+                    bool tight = step < 80;
+                    item.Title.rectTransform.anchoredPosition = new Vector2(36, tight ? -4 : -6);
+                    item.Title.rectTransform.sizeDelta = new Vector2(700, tight ? 32 : 36);
+                    item.Subtitle.rectTransform.anchoredPosition = new Vector2(38, tight ? -36 : -44);
+                }
+                y += h + (big ? 18 : 0);
+            }
+        }
+
+        /// <summary>The next shown option from <paramref name="from"/> going <paramref name="by"/> (1 down, -1 up), wrapping.</summary>
+        private int Step(int from, int by)
+        {
+            for (int k = 1; k <= _items.Count; k++)
+            {
+                int i = ((from + by * k) % _items.Count + _items.Count) % _items.Count;
+                if (_items[i].Shown) return i;
+            }
+            return from;
         }
 
         private void ShowCard()
@@ -501,8 +551,8 @@ namespace YgoCampaign.Game
             var k = UnityEngine.InputSystem.Keyboard.current;
             // Not on the frame it opened: the Esc or Enter that closed the screen over it (About, Settings) isn't read twice.
             if (k == null || Time.frameCount == _openedFrame) return;
-            if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) Focus((_focus + 1) % _items.Count);
-            if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) Focus((_focus - 1 + _items.Count) % _items.Count);
+            if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) Focus(Step(_focus, 1));
+            if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) Focus(Step(_focus, -1));
             // On the Campaign item: Right to New game, Left back (the d-pad too: ControllerSupport snaps the cursor to it).
             if (_focus == 0 && _newGame.gameObject.activeInHierarchy && k.rightArrowKey.wasPressedThisFrame) { _newGameFocus = true; Focus(0); }
             if (_newGameFocus && k.leftArrowKey.wasPressedThisFrame) { _newGameFocus = false; Focus(0); }
