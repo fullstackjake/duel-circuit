@@ -1,0 +1,57 @@
+# Duel Circuit: the week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md). Read by CalendarSchedule.Parse. A missing
+# file keeps the calendar off: no time, no turns, nothing day-only, no Pick, no Tournament Pack. LF only.
+# "#" starts a comment. Weekdays: mon tue wed thu fri sat sun.
+#   rule: <name> <value>     day-time 4 (2-8) | closeup-after 1 (1-day-time) | event-duels 8 (3-12)
+#                            | first-day-until <circuit name> | pick-off 15 (0-30, percent off a single pack)
+#                            | pick-packs 10 (0-20 a day) | tournament-price 150 (100-300, percent of a year booster)
+#   day: <weekday> | <name> | <line>       the chip's name (at most 18 characters) and its tooltip line (at most 70)
+#   pick: <weekday> | <rule> | <reason>    Gus's Pick: newest | back | rarity | house | circuit | any;
+#                            reason at most 60 characters, {year} {set} {circuit} filled
+#   event: <id> | <target> | <cost> [| <weekday>,<weekday>...]
+#                            an event: its duels spend <cost> once a day (1-4, or "day" for the whole day).
+#                            targets: tagcup:<Tag Cup name> | tagcup:* | library:<Library cup name> | library:*
+#                            | everyera | locals | bracket:brawl | bracket:midnight | bracket:invitational | road
+#                            A named target wins over "*". Weekdays: its unwon matches start only on those days.
+#                            Anything not named by an event is a single duel and costs 1.
+#   only: <weekday>[,...] | product:<id>   a counter product sold only those days
+#   product: <id> | <kind> | <name> | <limit a day>   kind: tournament (the latest tournament set dated by the shop year)
+#
+# How to add an event later: if it is one of the targets above (a new Tag Cup, Library cup or bracket of a known kind),
+# add one event: line, run --calendar-test, done. A new kind of activity (say, a Season weekend) needs a small code change
+# first: its result branch passes an event id, and CalendarEvents.InProgress learns when it is finished. Then add its
+# target name to the list above and one event: line.
+
+rule: day-time 4
+rule: closeup-after 1
+rule: event-duels 8
+rule: first-day-until Beginner Circuit
+rule: pick-off 15
+rule: pick-packs 10
+rule: tournament-price 150
+
+event: tag-night | tagcup:Card Shop Tag Night | 2 | fri
+event: tag-cup | tagcup:* | 2
+event: library-cup | library:* | 3
+event: every-era | everyera | day
+event: locals | locals | 2
+event: alley-brawl | bracket:brawl | 2
+event: midnight-open | bracket:midnight | 3
+event: invitational | bracket:invitational | 3
+event: road-run | road | day
+
+day: mon | List Day | Somewhere a new list came out. Here, we read the old ones.
+pick: mon | newest | Monday's pick: fresh off the {year} shelf
+day: tue | Throwback Tuesday | Old sets, older stories, and Gus telling them.
+pick: tue | back | Throwback Tuesday: from {year}
+day: wed | Trade Night | Binders open on every table.
+pick: wed | rarity | Trade Night: a binder set
+day: thu | Scouting Night | Gus pulls packs for the tables ahead.
+pick: thu | house | Scouting Night: for the tables ahead
+day: fri | Tag Night | Tag duels at the shop. Bring a partner, or borrow Kit.
+pick: fri | circuit | For the {circuit}: Gus keeps it by the register
+day: sat | Tournament Day | A full room and a box at the counter.
+pick: sat | any | Tournament Day: Gus's pick for the room
+only: sat | product:tournament-pack
+product: tournament-pack | tournament | Tournament Pack | 5
+day: sun | Quiet Sunday | Slow games by the window.
+pick: sun | any | Quiet Sunday: whatever Gus feels like

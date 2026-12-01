@@ -31,6 +31,7 @@
 #                        first ladder win against them; Ilse's: her rung falls) | ladderrung:<n> | laddertop (the top reached)
 #                        | finale (the post-game's strands closed: the Every Era corkboard and alley-closing, plus the
 #                        Invitational once No Limits is ready; so the finale's text never mentions No Limits)
+#                        | calendar (the save's first day turn, docs/dev/CALENDAR-SPEC-2026-12-01.md; once)
 #                        | the Scorebook's (docs/dev/CAREER-SPEC-2026-12-01.md section 4.5): scorebook (the first accomplishment of
 #                        the save, or the third counted duel if none came first; once) | accomplish:<id> (an accomplishment's
 #                        first earning or a line's first tier, campaign/accomplishments.txt; no scene yet) | careertrophy (the
@@ -2122,3 +2123,14 @@ scene: scorebook-trophy
 when: careertrophy
 old-gus: A whole poster. Nobody's earned one off me before. I'll go find a nail.
 old-gus: It goes somewhere good. Not by the coffee machine. I've learned that one the hard way.
+
+# The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md): plays once, at the save's first day turn.
+scene: calendar
+when: calendar
+place: shop-floor
+old-gus: See the sign on the door? It's had a CLOSED side all along. I've started using it.
+old-gus: The shop keeps a week now. Seven days, each with its own name and its own habits.
+old-gus: A day holds four duels' worth of time. Spend it however you like.
+old-gus: Done early? Close up. Flip the sign, and tomorrow comes. Play something first, though.
+old-gus: Every morning I put a Pick out front, cheaper by the single pack. Saturdays, tournament packs.
+old-gus: Fridays are Tag Night. Bring a partner. Or don't, and see who volunteers.

@@ -2,9 +2,12 @@
 #   pool: <hook>           starts a pool (the hooks are listed below)
 #   after: <scene id>      the pool plays only once that story scene has been seen (Profile.Seen); repeatable, all must hold
 #   before: <scene id>     ...and stops once that scene has been seen
+#   day: <weekday>[,...]   the pool plays only on those days of the week (mon tue wed thu fri sat sun; a pool's calendar day,
+#                          docs/dev/CALENDAR-SPEC-2026-12-01.md); without the gate any day; never while no calendar runs
 #   band: <band>[+]        only while your newest open circuit is in that band ("+": that band or any later one)
 #   <speaker>: <text>      a line, as in story.txt: a character id, or "-" for a shop label; [era] / [open] work too
 # Text can use {card}, {rarity}, {opponent}, {opponents}, {deck}, {year}, {packs} and {circuit}.
+# Hook dayturn: one line from Gus (or whoever the pool names) each time the campaign screen shows a new day.
 # A hook with several eligible pools draws from all of them. A more specific hook (pull:opponent:old-gus) wins over
 # the general one (pull:opponent).
 
@@ -387,3 +390,105 @@ old-gus: There's the one the box promised. Everything else was your own luck.
 pool: odds
 old-gus: Odds are printed on the wrapper. I can't change them, and I wouldn't.
 old-gus: Same odds for everybody, me included. I've checked.
+
+# The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md): one line when a new day is shown, then the day's footers.
+pool: dayturn
+day: mon
+old-gus: Monday. List Day. New lists don't read themselves, and Hollis has read this one twice.
+old-gus: Monday's Pick is out front. Fifteen off a single pack. Don't ask me for a second Pick.
+
+pool: dayturn
+after: gift-hollis
+day: mon
+hollis: List Day! I've a fresh column and a sharpened pencil. Do come and be scrutinised.
+
+pool: dayturn
+day: tue
+old-gus: Tuesday. Slow day. Good day to dig through the back shelves with me.
+old-gus: Throwback Tuesday. Today's Pick is an old set. Sleeve it, it remembers things.
+old-gus: Four duels' worth of day, kid. Spend them on old stuff and see what the shelves know.
+
+pool: dayturn
+day: wed
+old-gus: Wednesday. Trade Night. Binders out, and nobody touches a card without asking.
+old-gus: Trade Night's Pick is a binder set. Pretty cards, pretty prices. I shrug at one of them.
+old-gus: Four duels' worth of day, and every table's got a binder. Choose your fights.
+
+pool: dayturn
+day: thu
+old-gus: Scouting Night. I pull packs for the tables ahead. Somebody has to know what's coming.
+old-gus: Thursday. Tomorrow the shop gets loud. Tonight we read the room.
+old-gus: Thursday's Pick is for whoever you're facing next. Don't tell them I said so.
+
+pool: dayturn
+day: fri
+old-gus: Friday. Tag Night. Pairs only, and the sleeves go fast.
+old-gus: Tag Night's on. Two decks, one table, and I'm not refereeing the arguments.
+
+pool: dayturn
+after: tag-night
+day: fri
+kit: It's Friday! Grab a partner before the good ones go. I'm one of the good ones.
+
+pool: dayturn
+day: sat
+old-gus: Saturday. Full room, full counter. Tournament Packs are out, five to a customer.
+old-gus: Tournament Day. If you want a seat, stop reading my sign and start walking.
+
+pool: dayturn
+after: black-market
+day: sat
+mika: Tournament Day. The meta moves on Saturdays. I read it before the doors open. Chat likes that.
+
+pool: dayturn
+day: sun
+old-gus: Sunday. Quiet. Slow games by the window, and nobody rushes you.
+old-gus: Quiet Sunday. If you'd rather close up early, the sign's by the door. I won't judge. Much.
+old-gus: Sunday's Pick is whatever I felt like this morning. Don't ask me to explain it.
+
+pool: footer
+day: mon
+old-gus: Done for the day? Close up. The sign has a CLOSED side and I'm tired of it gathering dust.
+old-gus: Monday's Pick sits up front. Fifteen off a single pack, the first ten. I keep count.
+
+pool: footer
+day: tue
+old-gus: Four duels and the day's gone. Choose slow, choose well.
+old-gus: Old sets are on the back shelves today. Mind the dust. Mind me, too.
+
+pool: footer
+day: wed
+old-gus: Trade Night rule: ask before you touch. A binder's a diary with plastic pages.
+old-gus: Wednesdays the tables smell like card stock and bargaining. Both are free to sniff.
+
+pool: footer
+day: thu
+old-gus: I'm watching what the tables ahead are playing. You should be, too.
+old-gus: Pulling packs for tomorrow's crowd. Don't shake the box. I'm counting.
+
+pool: footer
+day: fri
+old-gus: Tag Night's at the back table. Partners wanted, sleeves optional, manners required.
+
+pool: footer
+after: tag-night
+day: fri
+kit: Looking for a partner? Look left. Not that left. There. Me.
+
+pool: footer
+day: sat
+old-gus: Tournament Packs at the counter. Five a customer, and yes, I'm counting.
+
+pool: footer
+after: tag-night
+day: sat
+kit: Big room today. I saved my seat with a binder. Please don't sit on it.
+
+pool: footer
+day: sun
+old-gus: Quiet Sunday. Nobody's rushing. Even the clock behind the register gave up.
+
+pool: footer
+after: tag-night
+day: sun
+kit: Sundays I sort my spares. Gus says I sort them wrong. Gus doesn't know my system.
