@@ -64,6 +64,13 @@ public static partial class Arbitrage
             Console.WriteLine(badConcede == 0 ? "\nNo concession or quit pays." : $"\n{badConcede} concede loops fail.");
             return badConcede == 0 ? 0 : 1;
         }
+        // `--arbitrage --only Career`: only the Career's loops (Arbitrage.Career.cs, JAK-57), for quick iterations.
+        if (only.Length > 0 && "Career".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badCareer = CareerLoops(cards, root, roster, circuits, library);
+            Console.WriteLine(badCareer == 0 ? "\nNo Career loop pays more than its twin + 75 a duel." : $"\n{badCareer} Career loops fail.");
+            return badCareer == 0 ? 0 : 1;
+        }
         // `--arbitrage --only Road`: only the Borrowed Road's loops (Arbitrage.Road.cs), for quick iterations.
         if (only.Length > 0 && "Road".Contains(only, StringComparison.OrdinalIgnoreCase))
         {
@@ -431,6 +438,8 @@ public static partial class Arbitrage
         alleyBad += ChampionLoops(roster, circuits);
         // 18. The concede loop (JAK-56, CONCEDE-FIX-SPEC): Arbitrage.Concede.cs.
         alleyBad += ConcedeLoops(root, roster, circuits, library);
+        // 19. The Career (JAK-57, CAREER-SPEC 7.3): Arbitrage.Career.cs.
+        alleyBad += CareerLoops(cards, root, roster, circuits, library);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");

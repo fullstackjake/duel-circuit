@@ -37,6 +37,26 @@ public static class LedgerCheck
         if (circuits.TagCups.Count > 0) { circuits.RecordTag(p, 0, 0, 1); circuits.RecordTag(p, 0, 0, 0, loaner: true); }
         if (guests.All.Count > 0) { GuestList.Record(p, circuits, guests.All[0], false, 0); GuestList.Record(p, circuits, guests.All[0], false, 1); }
         bool duelsOk = Balanced();
+        // The Career (docs/dev/CAREER-SPEC-2026-12-01.md 7.1): one counted win that earns a first-time (Heavy Hitter), a repeat
+        // (Spotless, first earned in an earlier duel) and a tier (Trapsmith I, from 49 traps), then one back-fill of the save
+        // made old (ten duelists beaten before the Career kept a record: Victor I and Well Met I).
+        {
+            var careerData = Accomplishments.Load(Path.Combine(root, "campaign"));
+            p.Career.Earned["spotless"] = new AccRecord { Id = "spotless", Times = 1, First = "2026-12-01" };
+            p.Career.Totals["traps"] = 49;
+            var tally = new DuelTally(cards, 0) { FirstPlayer = 0, Turns = 8, Winner = 0, BiggestHit = 3000 };
+            var stats = new DuelStats(tally, cards) { Traps = 1, LowestLpDamage = 8000 };
+            var win = circuits.Record(p, 0, 0, 0);
+            var counted = careerData.AfterDuel(p, stats, new Ygo.Engine.Campaign.DuelContext { Mode = CareerMode.Circuit, Winner = 0, Reward = win, Opponent = "vera", DeckName = "mix" });
+            var oldIds = Enumerable.Range(0, 10).Select(i => $"ledger-old-{i}").ToList();
+            foreach (var id in oldIds) p.Wins[id] = 1;
+            p.Career.BackfillDone = false;
+            var filled = careerData.Backfill(p);
+            foreach (var id in oldIds) p.Wins.Remove(id);
+            Check($"the Career: one AfterDuel pays {Ledger.AccomplishDuel} {counted.FirstDp}, {Ledger.AccomplishRepeat} {counted.RepeatDp}, {Ledger.AccomplishCareer} {counted.CareerDp}; "
+                  + $"one Backfill pays {Ledger.AccomplishBackfill} {filled.BackfillDp}; the ledger balances",
+                counted.FirstDp > 0 && counted.RepeatDp > 0 && counted.CareerDp > 0 && filled.BackfillDp > 0 && Balanced());
+        }
         // Money for the shopping (a check's grant, in the ledger as "debug").
         p.Earn(Ledger.Debug, 200000);
 
@@ -324,7 +344,7 @@ public static class LedgerCheck
             Ledger.Circuit, Ledger.Prize(Ledger.Circuit), Ledger.Loss(Ledger.Circuit), Ledger.Tag, Ledger.Loss(Ledger.Tag), Ledger.Guest,
             Ledger.Prize(Ledger.Guest), Ledger.Loss(Ledger.Guest), Ledger.Cup, Ledger.Prize(Ledger.Cup), Ledger.Loss(Ledger.Cup), Ledger.Final,
             Ledger.Loss(Ledger.Final), Ledger.Locals, Ledger.LevelUp, Ledger.Sell, Ledger.StructureRefund, Ledger.Debug, Ledger.Alley,
-            Ledger.NoLimits,
+            Ledger.NoLimits, Ledger.AccomplishDuel, Ledger.AccomplishRepeat, Ledger.AccomplishCareer, Ledger.AccomplishBackfill,
         };
         var wantSinks = new[]
         {

@@ -370,6 +370,7 @@ public static class CampaignTest
         var albumCovers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
         // The themed spreads' (JAK-44): firstspread:<a counted spread in spreads.txt>.
         var albumSpreads = SpreadCatalog.Load(Path.Combine(root, "campaign", SpreadCatalog.FileName));
+        var careerData = Accomplishments.Load(Path.Combine(root, "campaign"), id => story.Scenes.Any(sc => sc.Id == id));
         bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers, albumSpreads) || ladderData.IsTrigger(t) || roadData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "champions" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
             t == Story.FirstLossEvent || t == Story.FinaleEvent || (t.StartsWith("guest:") && guestIds.Contains(t.Substring(6))) ||
             (t.StartsWith("guestbeat:") && guestIds.Contains(t.Substring(10))) ||
@@ -382,7 +383,10 @@ public static class CampaignTest
             // Card unlocks: a first win, a bond reached, a set completed.
             || (t.StartsWith("beat:") && ids.Contains(t.Substring(5)))
             || (t.StartsWith("bond:") && t.Split(':') is { Length: 3 } bond && ids.Contains(bond[1]) && bond[2] is "3" or "5")
-            || t == "setcomplete" || (t.StartsWith("setcomplete:") && catalog.Find(t.Substring(12)) != null);
+            || t == "setcomplete" || (t.StartsWith("setcomplete:") && catalog.Find(t.Substring(12)) != null)
+            // The Scorebook (docs/dev/CAREER-SPEC-2026-12-01.md 4.5): its scene, an accomplishment's first earning (a known id), the first trophy, the back-fill.
+            || t == "scorebook" || t == "careertrophy" || t == "careerbackfill"
+            || (t.StartsWith("accomplish:") && careerData.Find(t.Substring(11)) != null);
         var badTriggers = story.Scenes.Where(sc => !TriggerOk(sc.Trigger)).Select(sc => $"{sc.Id} ({sc.Trigger})").ToList();
         var badSpeakers = story.Scenes.SelectMany(sc => sc.Lines).Select(l => l.Speaker).Where(sp => sp.Length > 0 && sp != "partner" && sp != "opponent" && !ids.Contains(sp)).Distinct().ToList();
         Check($"{story.Scenes.Count} story scenes; triggers and speakers all exist{(badTriggers.Count + badSpeakers.Count > 0 ? $" (bad: {string.Join(", ", badTriggers.Concat(badSpeakers))})" : "")}",
@@ -420,6 +424,14 @@ public static class CampaignTest
         Check("{card} and {set} fill in", Story.Fill("A {card} from {set}", null, reader, card: "Sangan", set: "Legend of Blue Eyes White Dragon") == "A Sangan from Legend of Blue Eyes White Dragon");
         GateChecks(Check, story, starter, cards, printings, storyHeader);
         RoadStoryChecks(Check, story, roadData, storyHeader, TriggerOk);
+        // The Scorebook's triggers (CAREER-SPEC 4.5): scorebook, accomplish:<known id>, careertrophy, careerbackfill; the header lists them, the three scenes exist.
+        Check("the Scorebook's triggers pass (scorebook, accomplish:<known id>, careertrophy, careerbackfill; not accomplish:<unknown>) and the story header lists them; "
+              + "its three scenes (scorebook, scorebook-memory, scorebook-trophy) are on them",
+            TriggerOk("scorebook") && TriggerOk("accomplish:heavy-hitter") && TriggerOk("accomplish:trapsmith") && TriggerOk("careertrophy") && TriggerOk("careerbackfill")
+            && !TriggerOk("accomplish:nope") && !TriggerOk("accomplish:") && !TriggerOk("scorebooks")
+            && new[] { "scorebook", "accomplish:", "careertrophy", "careerbackfill" }.All(k => storyHeader.Any(l => l.Contains(k)))
+            && story.Scenes.Any(sc => sc.Id == "scorebook" && sc.Trigger == "scorebook") && story.Scenes.Any(sc => sc.Id == "scorebook-memory" && sc.Trigger == "careerbackfill")
+            && story.Scenes.Any(sc => sc.Id == "scorebook-trophy" && sc.Trigger == "careertrophy"));
 
         // Tag Cups: closed until their circuit is cleared; partners are duelists you've beaten; a win pays and counts.
         var tagger = Profile.New(starter, cards, printings);
@@ -940,6 +952,8 @@ public static class CampaignTest
         if (RoadTest.Run(cards, root) != 0) failures++;
         // The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4, JAK-31; also alone as --champions-test).
         if (ChampionsTest.Run(cards, root) != 0) failures++;
+        // The Career and Accomplishments (docs/dev/CAREER-SPEC-2026-12-01.md 8.3, JAK-57; also alone as --career-test).
+        if (CareerTest.Run(cards, root) != 0) failures++;
 
         Console.WriteLine($"\n{(failures == 0 ? "All campaign checks passed." : $"{failures} campaign checks failed.")}");
         return failures == 0 ? 0 : 1;

@@ -17,6 +17,8 @@ using Ygo.Harness;
 //       [--road-check [--seeds N]]   (the Road's generator over N runs per rank, no duels; exit 1 on a broken rule)
 //       [--road-sim --rr N --runs K [--seed S] [--out file]] (the Road with real duels, the greedy pilot; hours: run from a copy)
 //       [--champions-test [--break step,...]] (the Champion's Circuit's engine, JAK-31: docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4; also in --campaign-test)
+//       [--career-probe [--games N] [--seed S]] (the message order behind the Career's observer, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 15.1)
+//       [--career-test [--break step,...]] (the Career and Accomplishments, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 8.3; also in --campaign-test)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
@@ -114,6 +116,13 @@ for (int i = 0; i < args.Length; i++)
         // The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4, JAK-31): --champions-test [--break <step,...>], its ten steps, each
         // failing when its rule breaks (--break feeds a step the broken rule's expectation: ChampionsTest.Breaks). Also a section of --campaign-test.
         case "--champions-test": return ChampionsTest.Run(FindProjectRoot(), args);
+        // The Career and Accomplishments (docs/dev/CAREER-SPEC-2026-12-01.md 8.3, JAK-57). Each reads its own flags from the whole command line:
+        //   --career-probe [--games N] [--seed S] [--out file]: the core's message order behind the Career's observer (15.1), from seeded CPU
+        //     duels (default 12: 8 one-on-one, 4 tag) and two scripted ones; one verdict line a question; writes build/career/probe-report.md;
+        //   --career-test [--break <step,...>]: its fifteen steps, each failing when its rule breaks (--break feeds a step the broken rule's
+        //     expectation: CareerTest.Breaks). Also a section of --campaign-test.
+        case "--career-probe": return CareerProbe.Run(FindProjectRoot(), args);
+        case "--career-test": return CareerTest.Run(FindProjectRoot(), args);
         case "--download-pictures":
         {
             var info = args[++i];
