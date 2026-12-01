@@ -1132,6 +1132,12 @@ original compared byte for byte).
 
 **Open (new with the time budget; recommendation first; building can start on the defaults):**
 
+**Decided (owner, 2026-12-01, second round):** the first option in decisions 13 to 17: the event costs as listed, an
+event resumed on a later day costs its time again, the minimums count duels, rematches of cleared event matches cost 1
+on any day, and `event-duels` is 8 for every event. One exception was decided with the secrets (SECRETS-SPEC decision
+5): the hidden guest's duels are Mondays only, always, so a `guest:` event may carry a weekday gate that also covers
+rematches.
+
 13. **Event costs. Tag Cup 2, Library cup 3, Every Era run the whole day, Locals 2, Alley Brawl 2, Midnight Open 3,
     Invitational 3, Borrowed Road run the whole day** (4.3) / the alternative the owner names (each is one data line).
 14. **An event resumed on a later day. It costs its time again on that day** (an open bracket or Road run takes time each
