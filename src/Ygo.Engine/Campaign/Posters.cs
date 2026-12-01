@@ -135,8 +135,18 @@ namespace Ygo.Engine.Campaign
             Earned = (c, p) => p.Headliners.TryGetValue(headliner, out var s) && s.Breaker > 0,
         };
 
-        /// <summary>A poster by id, a completed set's ("set:&lt;code&gt;") included.</summary>
-        public static Poster? Find(string id, Profile profile) => Find(id) ?? ForSets(profile).FirstOrDefault(p => p.Id == id);
+        /// <summary>A poster by id, the Scorebook's trophy posters and a completed set's ("set:&lt;code&gt;") included.</summary>
+        public static Poster? Find(string id, Profile profile) =>
+            Find(id) ?? ForCareer(profile).FirstOrDefault(p => p.Id == id) ?? ForSets(profile).FirstOrDefault(p => p.Id == id);
+
+        /// <summary>
+        /// The Scorebook's trophy posters (docs/dev/CAREER-SPEC-2026-12-01.md 3.8): ink only (Card 0), from the data, earned at a
+        /// career line's poster tier and listed from the tier before (<see cref="Poster.HiddenUntil"/> "career-poster:&lt;id&gt;").
+        /// Set by <see cref="Accomplishments.Load"/>; null (no data loaded) gives none.
+        /// </summary>
+        public static Func<Profile, IEnumerable<Poster>>? CareerPosters { get; set; }
+
+        private static IEnumerable<Poster> ForCareer(Profile profile) => CareerPosters?.Invoke(profile) ?? Enumerable.Empty<Poster>();
 
         /// <summary>
         /// A set's name by its code, for set posters' titles (set by <see cref="CardUnlocks"/> from the shop's sets; the
@@ -158,8 +168,8 @@ namespace Ygo.Engine.Campaign
                 Ink = "#5A6F8A", Unlock = "Own every card of the set", Earned = (c, p) => p.SetsDone.ContainsKey(s.Key),
             }).ToList();
 
-        /// <summary>Every poster the Locker can show for this save: <see cref="All"/>, then the completed sets'.</summary>
-        public static List<Poster> AllFor(Profile profile) => All.Concat(ForSets(profile)).ToList();
+        /// <summary>Every poster the Locker can show for this save: <see cref="All"/>, the Scorebook's trophies, then the completed sets'.</summary>
+        public static List<Poster> AllFor(Profile profile) => All.Concat(ForCareer(profile)).Concat(ForSets(profile)).ToList();
 
         public static bool IsUnlocked(Poster poster, Circuits circuits, Profile profile) => poster.Earned(circuits, profile);
 

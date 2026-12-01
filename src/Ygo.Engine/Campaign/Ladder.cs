@@ -444,6 +444,7 @@ namespace Ygo.Engine.Campaign
                 if (seat.IsSitting && !wonBefore && state.Sitting > 0) { state.Sitting = 0; result.SittingReset = true; }
                 parts.Add((reward.Conceded ? Circuits.ConcededSummary : $"+{reward.Dp} DP for the duel") + (result.SittingReset ? $" · the sitting starts over at {DeckFor(seat, state)}" : ""));
             }
+            if (winner == 0) reward.WinDp = reward.Dp - prize;
             Circuits.PayDuel(profile, LedgerKind, winner, reward.Dp, prize);
             profile.NoteResult(LedgerKind + ":" + key, winner);
             reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(library.ExpCircuit, winner, reward.FirstWin);

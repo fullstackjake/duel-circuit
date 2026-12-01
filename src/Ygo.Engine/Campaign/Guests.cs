@@ -277,6 +277,7 @@ namespace Ygo.Engine.Campaign
                 if (winner == 1) profile.Losses[guest.Character.Id] = (profile.Losses.TryGetValue(guest.Character.Id, out var l) ? l : 0) + 1;
                 reward.Summary = reward.Conceded ? Circuits.ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
+            if (winner == 0) reward.WinDp = reward.Dp - prize;
             Circuits.PayDuel(profile, Ledger.Guest, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
             reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(circuit, winner, reward.FirstWin);

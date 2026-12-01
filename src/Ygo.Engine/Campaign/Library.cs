@@ -179,6 +179,7 @@ namespace Ygo.Engine.Campaign
                 if (winner == 1) profile.Losses[opponent.Id] = profile.Losses.GetValueOrDefault(opponent.Id) + 1;
                 reward.Summary = reward.Conceded ? Circuits.ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
+            if (winner == 0) reward.WinDp = reward.Dp - prize;
             Circuits.PayDuel(profile, Ledger.Final, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
             reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(_expCircuit, winner, reward.FirstWin) + (reward.ClearedCircuit != null ? Leveling.CircuitClearExp : 0);
@@ -307,6 +308,7 @@ namespace Ygo.Engine.Campaign
                 if (winner == 1) profile.Losses[opponent.Id] = profile.Losses.GetValueOrDefault(opponent.Id) + 1;
                 reward.Summary = reward.Conceded ? Circuits.ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
+            if (winner == 0) reward.WinDp = reward.Dp - prize;
             Circuits.PayDuel(profile, Ledger.Cup, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
             reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(_expCircuit, winner, reward.FirstWin) + (reward.ClearedCircuit != null ? Leveling.CircuitClearExp : 0);

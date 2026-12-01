@@ -49,6 +49,10 @@ namespace Ygo.Engine.Campaign
         /// Open with it open: <see cref="Campaign.Road.OpenDue"/>), "roadclear:&lt;0-10&gt;" (a rank cleared; Seen keeps each postcard once),
         /// "roadchamp:&lt;id&gt;" (a house champion's stop, before the versus: <see cref="RoadPlay.MeetEvent"/>), "roadchampbeat:&lt;id&gt;"
         /// (that champion beaten) and "bus:&lt;1-5&gt;" (a bus stage paid: <see cref="RoadPlay.PayBus"/>).
+        /// Gus's Scorebook's (<see cref="Accomplishments"/>; docs/dev/CAREER-SPEC-2026-12-01.md 4.5): "scorebook" (the save's first
+        /// accomplishment, or its third counted duel if none came first; once), "accomplish:&lt;id&gt;" (an accomplishment's first
+        /// earning or a career line's first tier; no scene yet), "careertrophy" (the save's first trophy poster tier, T4) and
+        /// "careerbackfill" (an old save's first load, when the one-time back-fill paid anything: <see cref="Accomplishments.Backfill"/>).
         /// </summary>
         public string Trigger = "";
         public List<StoryLine> Lines = new List<StoryLine>();

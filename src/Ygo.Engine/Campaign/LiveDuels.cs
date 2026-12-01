@@ -41,6 +41,8 @@ namespace Ygo.Engine.Campaign
         public string Summary = "";
         /// <summary>The story events the result raised (levels reached, card unlocks), as its results screen would play them.</summary>
         public List<string> Events = new List<string>();
+        /// <summary>What the Career counted for it (a loss, <see cref="DuelEnd.Left"/>; no plays, nothing paid); null without a Career passed.</summary>
+        public CareerResult? Career;
     }
 
     /// <summary>
@@ -68,10 +70,12 @@ namespace Ygo.Engine.Campaign
         /// names a Locals entrant by character id; <paramref name="ladder"/> is the Champion's Ladder a ladder duel is settled on
         /// (<see cref="Campaign.Ladder.SettleLoss"/>: rung kept, a sitting ended; without it, or for a seat it no longer has, a plain
         /// loss: <see cref="Campaign.Ladder.PlainLoss"/>). Null when nothing was live, or the duel it names isn't there any more
-        /// (a Locals game already recorded, a match the data no longer has). Save after.
+        /// (a Locals game already recorded, a match the data no longer has). <paramref name="career"/> counts it in the Scorebook after
+        /// the unlocks (<see cref="Accomplishments.AfterDuel"/>: a loss, ended <see cref="DuelEnd.Left"/>, no stats), kept on
+        /// <see cref="LiveSettlement.Career"/>. Save after.
         /// </summary>
         public static LiveSettlement? Settle(Profile profile, Circuits circuits, Library library, GuestList guests, CardUnlocks? unlocks = null,
-            Matchups? matchups = null, Func<string, string>? nameOf = null, Campaign.Ladder? ladder = null)
+            Matchups? matchups = null, Func<string, string>? nameOf = null, Campaign.Ladder? ladder = null, Accomplishments? career = null)
         {
             var live = profile.LiveDuel;
             if (live == null) return null;
@@ -79,11 +83,12 @@ namespace Ygo.Engine.Campaign
             static bool In(int i, int count) => i >= 0 && i < count;
             int e = live.Event, m = live.Match;
             var s = new LiveSettlement { Duel = live };
-            string band = "";
+            string band = "", opponentId = "";
             switch (live.Kind)
             {
                 case Circuit when In(e, circuits.All.Count) && In(m, circuits.All[e].Matches.Count):
                     s.Opponent = circuits.All[e].Matches[m].Character.Name;
+                    opponentId = circuits.All[e].Matches[m].Character.Id;
                     s.Reward = circuits.Record(profile, e, m, 1, live.Loaner, conceded: true);
                     band = circuits.All[e].Band;
                     s.Events = Story.Events(circuits, e, s.Reward);
@@ -93,21 +98,25 @@ namespace Ygo.Engine.Campaign
                 case TagCup when In(e, circuits.TagCups.Count) && In(m, circuits.TagCups[e].Matches.Count):
                     var (lead, partner) = circuits.TagCups[e].Matches[m];
                     s.Opponent = $"{lead.Character.Name} & {partner.Character.Name}";
+                    opponentId = lead.Character.Id;
                     s.Reward = circuits.RecordTag(profile, e, m, 1, live.Loaner, conceded: true);
                     s.Events = s.Reward.LevelUps.Select(u => "level:" + u.Level).ToList();
                     break;
                 case Cup when In(e, library.Cups.Count) && In(m, library.Cups[e].Matches.Count):
                     s.Opponent = library.Cups[e].Matches[m].Character.Name;
+                    opponentId = library.Cups[e].Matches[m].Character.Id;
                     s.Reward = library.Record(profile, e, m, 1, live.Loaner, built: false, conceded: true);
                     s.Events = Library.Events(s.Reward);
                     break;
                 case Round when In(e, library.Rounds.Count):
                     s.Opponent = library.Rounds[e].Match.Character.Name;
+                    opponentId = library.Rounds[e].Match.Character.Id;
                     s.Reward = library.RecordFinal(profile, e, 1, "", conceded: true);
                     s.Events = Library.Events(s.Reward);
                     break;
                 case Guest when guests.All.FirstOrDefault(g => g.Character.Id == live.Guest) is Campaign.Guest guest:
                     s.Opponent = live.Tag ? $"{guest.Character.Name} & {guest.Partner.Name}" : guest.Character.Name;
+                    opponentId = guest.Character.Id;
                     s.Reward = GuestList.Record(profile, circuits, guest, live.Tag, 1, live.Loaner, conceded: true);
                     break;
                 case Ladder:
@@ -117,6 +126,7 @@ namespace Ygo.Engine.Campaign
                                   ?? Campaign.Ladder.PlainLoss(profile, profile.Ladder, library, live.Guest);
                     s.Opponent = ladder?.SeatByKey(live.Guest)?.Character.Name ?? nameOf?.Invoke(settled.Seat.Character.Id) ?? settled.Seat.Character.Name;
                     s.Reward = settled.Reward;
+                    opponentId = settled.Seat.Character.Id;
                     s.Events = settled.Events.ToList();
                     break;
                 case Locals:
@@ -125,6 +135,7 @@ namespace Ygo.Engine.Campaign
                     if (b == null || Brackets.IsAlley(b) || b.LiveMatch < 0 || b.LiveMatch != m || b.LiveMatch != b.YourMatch()) return null;
                     var them = b.Slots[b.Opponent(b.LiveMatch)].Character;
                     s.Opponent = nameOf?.Invoke(them) ?? them;
+                    opponentId = them;
                     s.Bracket = Brackets.RecordYours(profile, library, b, 1, live.Loaner, matchups);
                     if (s.Bracket == null) return null;
                     s.Reward = s.Bracket.Reward;
@@ -134,12 +145,36 @@ namespace Ygo.Engine.Campaign
                     return null;
             }
             unlocks?.AfterDuel(profile, s.Reward, band, null, live.Loaner, tag: live.Kind == TagCup || live.Tag);
+            if (career != null)
+            {
+                bool tag = live.Kind == TagCup || live.Tag;
+                string partner = tag ? profile.TagPartner : "";
+                s.Career = career.AfterDuel(profile, null, new DuelContext
+                {
+                    Mode = ModeOf(live.Kind), End = DuelEnd.Left, Winner = 1, Reward = s.Reward, Opponent = opponentId, Partner = partner,
+                    Loaner = live.Loaner, Tag = tag, DeckName = profile.Deck,
+                });
+                foreach (var ev in s.Career.Events)
+                    if (!s.Events.Contains(ev)) s.Events.Add(ev);
+            }
             foreach (var ev in CardUnlocks.Events(s.Reward.Grants))
                 if (!s.Events.Contains(ev)) s.Events.Add(ev);
             var said = s.Reward.Summary;
             s.Summary = $"You left your match against {s.Opponent} mid-duel. That counts as a loss." + (said.Length > 0 ? " " + said : "");
             return s;
         }
+
+        /// <summary>The Career's mode for a live duel's kind.</summary>
+        public static CareerMode ModeOf(string kind) => kind switch
+        {
+            TagCup => CareerMode.Tag,
+            Cup => CareerMode.Cup,
+            Round => CareerMode.Final,
+            Guest => CareerMode.Guest,
+            Locals => CareerMode.Locals,
+            Ladder => CareerMode.Ladder,
+            _ => CareerMode.Circuit,
+        };
 
         // ---- The save line --------------------------------------------------------------------------
 

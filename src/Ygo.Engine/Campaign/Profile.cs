@@ -858,6 +858,10 @@ namespace Ygo.Engine.Campaign
         /// displaced (the old 4th-copy rule; unreachable since JAK-38, which refuses a 4th identical copy there; kept for saves).
         /// </summary>
         public const string Alley = "alley", AlleyRefund = "refund.alley";
+        /// <summary>Accomplishments (docs/dev/CAREER-SPEC-2026-12-01.md), sources only: an in-duel one's first earning, its
+        /// repeat pay (4.1), a career tier crossed in play, and the tiers an old save's one-time back-fill met.</summary>
+        public const string AccomplishDuel = "accomplish.duel", AccomplishRepeat = "accomplish.repeat",
+            AccomplishCareer = "accomplish.career", AccomplishBackfill = "accomplish.backfill";
 
         // ---- Sinks ----
         /// <summary>Real boosters and selection (house) packs (<see cref="PackSet.Sink"/>), and booster boxes (<see cref="BoosterBox"/>).</summary>
@@ -1072,6 +1076,13 @@ namespace Ygo.Engine.Campaign
         /// counters and the run in progress. Saved as optional "road*" lines (a default state writes none); New Game+ leaves it alone.
         /// </summary>
         public RoadState Road = new RoadState();
+
+        /// <summary>
+        /// Gus's Scorebook (see <see cref="CareerStats"/>, <see cref="Accomplishments"/>; docs/dev/CAREER-SPEC-2026-12-01.md): career
+        /// totals, bests, the card, deck, partner and Many Hands tables, accomplishments earned and the title worn. Saved as optional
+        /// "career*", "acc" and "title" lines (a default record writes none); New Game+ leaves it alone.
+        /// </summary>
+        public CareerStats Career = new CareerStats();
 
         /// <summary>
         /// The DP ledger (plan step 11): DP spent at each sink and earned from each source (<see cref="Ledger"/> names them).
@@ -1310,6 +1321,9 @@ namespace Ygo.Engine.Campaign
         public static Profile New(Deck starter, ICardDataProvider cards, PrintingIndex? printings, CardTexts? texts = null)
         {
             var profile = new Profile { Deck = starter.Name, UnlocksCaughtUp = true };
+            // A new save never looks old to the Career's one-time back-fill (spec 6.2): counted from its start.
+            profile.Career.BackfillDone = true;
+            profile.Career.Since = profile.Started.Date;
             profile.Collection.Salt = (uint)Guid.NewGuid().GetHashCode();
             if (texts != null) profile.Collection.Texts = texts;
             profile.Collection.Printings = printings;
@@ -1369,6 +1383,7 @@ namespace Ygo.Engine.Campaign
             WriteAlley(sb);
             Ladder.Write(sb);
             Road.Write(sb);
+            Career.Write(sb);
             foreach (var id in Seen.OrderBy(s => s)) sb.AppendLine($"seen {id}");
             WriteStoryQueue(sb);
             foreach (var w in Wins.OrderBy(p => p.Key)) sb.AppendLine($"win {w.Key} {w.Value}");
@@ -1563,9 +1578,16 @@ namespace Ygo.Engine.Campaign
                                      && Enum.TryParse<Rarity>(parts[1], out var rarity) && int.TryParse(parts[2], out var copies):
                         oldCards.Add((code, rarity, copies));
                         break;
-                    // The Borrowed Road's "road*" lines (RoadState.Write); any other unknown key is ignored, as before.
+                    // The Scorebook's "acc" and "title" lines (CareerStats.Write; "plate" is the binder engravings').
+                    case "acc":
+                    case "title":
+                        profile.Career.ReadLine(key, parts, rest);
+                        break;
+                    // The Borrowed Road's "road*" lines (RoadState.Write), the Scorebook's "career*" lines (CareerStats.Write); any
+                    // other unknown key is ignored, as before.
                     default:
                         if (key.StartsWith(RoadState.Prefix, StringComparison.Ordinal)) profile.Road.ReadLine(key, parts);
+                        else if (key.StartsWith(CareerStats.Prefix, StringComparison.Ordinal)) profile.Career.ReadLine(key, parts, rest);
                         break;
                 }
             }
@@ -1855,6 +1877,10 @@ namespace Ygo.Engine.Campaign
         /// paid nothing (no DP, no EXP: <see cref="Circuits.Forfeits"/>; JAK-56). Never saved.
         /// </summary>
         public bool Conceded;
+        /// <summary>The win's DP under its win kind (circuit, tag, guest, cup, final, ladder): first-win bonus and loaner
+        /// share in, prize out. 0 for a loss, a draw and every other mode. What the Career's repeat pay reads
+        /// (<see cref="Accomplishments.RepeatPay"/>). Never saved.</summary>
+        public int WinDp;
     }
 
     /// <summary>
@@ -2546,6 +2572,7 @@ namespace Ygo.Engine.Campaign
                 reward.Dp = reward.Conceded ? 0 : winner == 2 ? DrawDp : LossDp;
                 reward.Summary = reward.Conceded ? ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
+            if (winner == 0) reward.WinDp = reward.Dp - prize;
             PayDuel(profile, Ledger.Tag, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
             reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(c.After, winner, reward.FirstWin);
@@ -2670,6 +2697,7 @@ namespace Ygo.Engine.Campaign
                 if (winner == 1) profile.Losses[opponent.Id] = (profile.Losses.TryGetValue(opponent.Id, out var l) ? l : 0) + 1;
                 reward.Summary = reward.Conceded ? ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
+            if (winner == 0) reward.WinDp = reward.Dp - prize;
             PayDuel(profile, Ledger.Circuit, winner, reward.Dp, prize);
             profile.NoteResult(Profile.MatchKey(circuit, match), winner);
             // EXP, and whatever the levels it reaches pay (a forfeit: none).

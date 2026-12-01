@@ -53,8 +53,16 @@ namespace Ygo.Engine
         public const uint Xyz = 0x800000;
         public const uint Pendulum = 0x1000000;
         public const uint Link = 0x4000000;
+        /// <summary>Spell and Trap kinds (the Career's spells and traps by kind: docs/dev/CAREER-SPEC-2026-12-01.md 3.2).</summary>
+        public const uint Continuous = 0x20000, Equip = 0x40000, Field = 0x80000;
 
         public const uint ExtraDeckTypes = Fusion | Synchro | Xyz | Link;
+    }
+
+    /// <summary>Why a card moved (a Move message's reason; ocgapi_constants.h REASON_*).</summary>
+    public static class Reason
+    {
+        public const uint Destroy = 0x1, Release = 0x2, Material = 0x8, Summon = 0x10, Battle = 0x20, Effect = 0x40, Ritual = 0x100000;
     }
 
     public static class Phase
