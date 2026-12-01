@@ -33,6 +33,10 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
 - [Tag Cups](#tag-cups)
 - [Special guests](#special-guests)
 - [The Locker](#the-locker)
+- [Gus's Scorebook](#guss-scorebook)
+  - [Accomplishments](#accomplishments)
+  - [Titles](#titles)
+  - [For designers: `campaign/accomplishments.txt`](#for-designers-campaignaccomplishmentstxt)
 - [New Game+](#new-game)
   - [The Champion's Circuit](#the-champions-circuit)
 
@@ -900,6 +904,106 @@ You get posters for:
 - big moments in the Back Alley and its brackets.
 
 You can also hang a gold emblem instead.
+
+## Gus's Scorebook
+
+From your first campaign duel, Gus keeps a scorebook: an all-time record of what you played, how hard you hit, who you
+beat and which decks did it. It also pays you for feats. Open it from the **wallet line** on the campaign bar (the DP
+and Card Token line), from **Scorebook** in the main menu (between Replays and Settings; it shows when you have a
+campaign save, and not during a duel), or from the **Scorebook** button on an unlock card.
+
+The Scorebook has two tabs, **Career** and **Accomplishments**. Career shows your numbers in groups (cards played,
+summons, damage, duel shape, opponents, decks, collection, economy, modes, tag duels) and your 14 personal bests. Each
+best shows its value, the date, the opponent and the deck. A best you never set shows "-". Accomplishments lists every
+feat and every career line; **All**, **Earned** and **Not yet** filter it. Esc or B closes it.
+
+**What counts.**
+
+| Duel | What the Scorebook does |
+|---|---|
+| A one-on-one duel in the campaign: circuits (the Champion's Circuit too), guests, Library cups, the Every Era final, Locals, the Ladder, the Back Alley and its brackets, the Borrowed Road | Counts everything, including bests and accomplishments |
+| A tag duel (Tag Cups, guest tag) | Counts what you play while you are the active partner. Only feats marked for tag duels can be earned (Closing Act) |
+| A loaner, lent or rental deck | Counts, and the deck shows as a loaner. Feats that need your own deck fail |
+| A draw | Counts the cards you played and the duel. No feat pays (every one needs a win) |
+| A concession, or a duel left mid-way (the next time you load, the game settles it) | Counts only as a duel and a loss. It breaks your win streak and sets no best and no feat |
+| Free play, replays, Gus's lessons, show duels, duels you only watch | Nothing |
+
+A turn-cap finish in the Back Alley counts as any other duel.
+
+### Accomplishments
+
+**In a duel (26).** A feat is a one-line condition, such as "Win without taking a point of damage" or "Win after landing
+one hit of 8,000 damage or more". The first time you meet it, it pays **100 or 250 DP**, once per save. The results
+screen gets an "Accomplishments" DP row, up to three small badges, and a gold BEST tag on a fact chip that is a new
+best. After Continue, each first-time feat gets an unlock card. A loss shows nothing new.
+
+**Paid again (17 of the 26).** Seventeen feats pay **25 DP** every later time you meet them, with three limits:
+- at most **3 feats**, so 75 DP, in one duel;
+- never more than **half of what the win itself paid**, in steps of 25 DP: a rematch win of 150 DP can pay up to 75;
+- only on wins that pay DP. Locals, the Back Alley, No Limits, the Road and draws pay no repeat.
+
+The feat you earn for the first time pays in full and takes no slot. A feat that is met but not paid, because the
+slots or the half ran out, still counts a time.
+
+**Career lines (24).** A line counts one total (traps played, wins, duelists beaten, damage dealt, your best win
+streak...) and pays at four tiers, each once per save:
+
+| Tier | Pays |
+|---|---|
+| I | 100 DP |
+| II | 400 DP |
+| III | 1 Card Token and a [title](#titles) |
+| IV | 1,500 DP and a trophy poster in the [Locker](#the-locker) |
+
+Victor, the wins line, has a fifth tier (2,500 wins) that pays the title "Shop Legend". Tiers are checked after every
+counted duel that isn't a concession or a quit, and you can climb several at once. **On a Roll** reads your best win
+streak: a win extends it, a loss, a concession or a quit breaks it, a draw leaves it. A rematch win or a New Game+
+win in a circuit, Tag Cup, guest, Library cup, final or Ladder neither extends nor breaks it. Accomplishments grant no EXP.
+
+### Titles
+
+A title is a short line the career lines hand out (26 in all: one for each line's tier III, "Shop Legend", and
+"Marathoner"). Open the [Locker](#the-locker) and pick the **Titles** tab (it shows once you own a title). Your title
+is drawn in gold on your plate in one-on-one duels, just above your name tab. You can wear none.
+
+### An old save
+
+A save from before the Scorebook gets its milestones on its first load. Gus fills in your wins and losses from the
+save, marks them "from Gus's memory" because tag losses were never kept, and counts duelists beaten from your record.
+Every career tier those numbers already meet is paid once, in one short scene with Gus. Everything else starts at zero,
+and the Scorebook says "Scorebook opened" with that day. Loading the same save again pays nothing more. A new save
+isn't back-filled. New Game+ keeps all of it; feats and tiers you've earned never pay their first reward again. Start
+over begins a fresh Scorebook.
+
+### For designers: `campaign/accomplishments.txt`
+
+The file holds every feat, line, title and poster. Its header is the format; the entries aren't listed here. The shape:
+
+```
+acc: spotless | duel | Spotless
+text: Win without taking a point of damage
+need: won taken==0
+pays: dp:100
+repeat: dp:25
+```
+
+- `acc:` starts an entry: id, scope (`duel` or `career`; `day` and `week` are for the calendar) and a name of 32
+  characters at most. `text:` is the condition the player reads, 70 characters at most. `need:` holds all its checks.
+- A career entry has `count:` (`career.<key>` or `best.<key>`), `tiers:` (ascending) and one `pays:` group per tier,
+  split with `;`. A reward is `dp:<n>`, `tokens:<n>`, `title:<id>`, `poster:<id>`, `album:<id>` or `scene:<id>`.
+- `title:` and `poster:` lines define the plate titles (22 characters at most) and the ink-only trophy posters. No
+  card pictures.
+- The stat keys are fixed in code (`DuelStats.Keys`, `CareerStats.Keys`). A new count needs code.
+- **`rule:` lines** tune repeat pay: `repeat-unit` (25), `repeat-slots` (3), `repeat-share` (2: half of the win's DP;
+  6 is a sixth) and `repeat-rematches` (`yes`; `no` pays no repeat on a match you've already won). A `repeat: dp:<n>`
+  must equal `repeat-unit`.
+- **Ids** use lower-case letters, digits and `-` only, and are permanent: saves record them. The parser reports any
+  other id and doesn't load that entry. It reports every problem and never throws.
+- `day:`, `week:` and `hidden:` entries are read and checked, but nothing offers them until the calendar and secrets
+  ship.
+
+After a change, run `harness --career-test` (see [DEVELOPING.md](DEVELOPING.md#the-harness)) and
+`harness --arbitrage --only Career`.
 
 ## New Game+
 

@@ -61,6 +61,7 @@ Before finishing a change, run the checks that cover it (none may report a failu
 - `--campaign-test`, `--deckbuilding-test`, `--texts-check`
 - `--arbitrage` for anything touching DP/economy (0 DP-positive)
 - `--champions-test` for New Game+ and `ngplus:` lines in `campaign/circuits.txt` (the Champion's Circuit)
+- `--career-test` for the Scorebook (`campaign/accomplishments.txt`, `Accomplishments.cs`, `CareerStats.cs`, `DuelStats.cs`)
 - `--road-test`, `--road-check` for Road changes (`campaign/road.txt`, `Road*.cs`); `--road-sim` takes hours
 - `python3 tools/check_history_decks.py` for deck/ban-list changes
 - Bot changes: compare before/after with `--matrix`, `--rate-decks` or the fitting study, same seeds

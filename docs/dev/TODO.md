@@ -37,6 +37,23 @@ in this order:
 - Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
   rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
 
+## Gus's Scorebook (built 2026-12-01; docs/dev/CAREER-SPEC-2026-12-01.md; Linear JAK-57)
+
+- [x] **Built:** the career record (stats, 14 bests, card, deck and partner tables), 26 in-duel accomplishments (17 pay
+  25 DP again, at most 75 a duel and half the win's DP), 24 career lines in four tiers, 26 titles worn from the Locker,
+  24 trophy posters, an old save's one-time back-fill, and the Scorebook screen. The data is `campaign/accomplishments.txt`.
+  `--career-probe`, `--career-test` (96 checks), `--arbitrage --only Career`, `-careercheck`, `-scorebookcheck`.
+  Committed locally; pushed when the owner says.
+- [ ] **Daily and weekly challenges and secrets are parsed but switched off.** `day:`, `week:` and `hidden:` entries load
+  and validate and nothing offers them. They wait for the calendar (JAK-59) and the secrets design.
+- [ ] **`-alleycheck` rows 7, 8 and 23 fail** on the build from before this feature too (row 23 expects two posters; the
+  Road added one). It needs an owner.
+- [ ] **A monster turned face-down by an effect counts again when flipped.** The observer sees no Set or summon message
+  for it, so the flip is counted as a new play.
+- [ ] **The Road result panel gets its "Accomplished:" line through the opponent string.** It wants a proper hook.
+- [ ] **`Accomplishments.IsEarned` is private and the Scorebook copies it.** Make it public and share it.
+- [ ] **Owner question: should the best win streak count tag wins?** It does now.
+
 ## The Champion's Circuit (built 2026-11-30; docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md, "As built (2026-11-30)"; Linear JAK-31)
 
 - [x] **Built (B2 of the game review):** New Game+ after a Gauntlet clear is a harder second lap: 18 stronger decks at full
