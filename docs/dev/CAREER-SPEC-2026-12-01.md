@@ -1209,6 +1209,105 @@ What gets built, by decision. The options not taken stay named so a later change
 11. **Dormant content. Decided:** day, week and secret entries stay out of the data file until their features. Not
     taken: shipping them now, switched off.
 
+**Build-time defaults (2026-12-01, the owner asleep; each can be turned):**
+
+12. **Tag wins set the best win streak.** 3.3 says bests are one-on-one only, 4.3 lets tag wins extend the streak; built
+    as 4.3. Other option: the streak ignores tag wins.
+13. **The Career's `DuelContext` keeps this page's name** though the CPU code has a class of the same name; two Unity
+    files carry an alias. Other option: rename it.
+14. **A well-formed `career <key> <n>` line with a key this build doesn't know is kept** on load and re-save, so a newer
+    build's total survives. Other option: drop it.
+15. **A concession by the CPU pays nothing and counts no plays** (only checks make one). Other option: count it as an
+    ordinary win.
+16. **The plate title sits above the name tab** (see "As built"). Other option: move the LP row to make room under it.
+17. **Gus's margin notes are fixed lines** with no figure in them. Other option: notes that quote your numbers.
+
+## As built (2026-12-01)
+
+Built as specified, with the differences below. Agents: engine (general-purpose, Opus); data and lines (general-purpose,
+Sonnet); harness (general-purpose, Opus); Unity wiring and the Scorebook screen (two Unity Architects, Opus); two
+independent reviews (Code Reviewer, Opus), one fix round each; Evidence Collector (Opus); docs (Technical Writer,
+Sonnet). The interface copy the screens use is in [CAREER-COPY-2026-12-01.md](CAREER-COPY-2026-12-01.md).
+
+**The probe (15.1), `--career-probe --games 60 --seed 11`, 40 one-on-one and 20 tag CPU duels plus two scripted duels.**
+All six went the way this page assumed.
+
+| # | Question | Seen |
+|---|---|---|
+| 1 | Tag swap and the draw | the swap comes before the team's draw, 155 of 155 turns |
+| 2 | Face-up timing | a set card is flipped by `PosChange` before its `Chaining`, 306 of 306 |
+| 3 | Face-down Special Summons | code 0 in `SpSummoning`; the `Move` just before carries the code, 10 of 10 |
+| 4 | "Set your LP" effects | `LpUpdate` alone, no `Damage`, 8 of 8 |
+| 5 | A negated summon | the summon message comes first, 15 of 15 |
+| 6 | A Spell from the hand | a `Move` hand to zone right before its `Chaining`, 318 of 318 |
+
+**Stat definitions corrected (section 3.2).**
+
+- Row 40, `extradraws`: the opening hand is not an extra draw, and the turn player's first draw in their own Draw Phase
+  is the normal draw. `drawn` (row 39) still counts the opening hand. Without this, Deep Pockets was met by every duel.
+- Row 15, `ritual`: every Ritual Monster Special Summoned in a chain that had a ritual-reason `Move` counts, until the
+  chain ends.
+- Row 14, `tribute`: a pending tribute is cleared by any summon message, so a tribute for a Special Summon doesn't
+  count a later Normal Summon.
+- Row 2, `monsters`: a monster set or summoned by someone else (the opponent, your tag partner) and then flipped by
+  you is a summon, not a new play. Not covered: a monster an effect turns face-down with no Set or summon message
+  counts again when you flip it.
+- Row 32, `conceded`: counts your concessions only. A duel ended by anyone's concession counts no plays and pays
+  nothing; a CPU's concession (only checks make one) is a plain win in the record.
+
+**Rules and numbers that differ.**
+
+- **A champion lap's repeat pay is 6,750 DP, not 7,800** (7.2.1 row 7, K14): 83 one-on-one first wins at 75 and 21 Tag
+  Cup wins at 25. A tag win can meet only Closing Act, the one `tag: yes` entry.
+- **Career tiers keep paying during the farm loops** (K1, K13, K14), as the once-per-save pool. "No other `accomplish.*`
+  after the first duel" can't hold with full stats; the loops hold circuit + level-up + repeat to the twin's + 75, print
+  the pool, and K6 proves it never pays twice.
+- **Tiers are checked on every counted duel that isn't a concession or a quit,** also when the duel is counted without
+  stats (8.1 said "stop there when stats are null").
+- **Ids** of accomplishments, titles and posters may hold only lower-case letters, digits and "-". The parser reports
+  anything else and doesn't load the entry (a spaced id lost its save line and paid again on every load). A
+  `repeat: dp:<n>` must equal `rule: repeat-unit`; a hidden entry may not have one.
+- **Repeat pay reads only the `rule:` lines;** an entry's `repeat: dp:25` marks it eligible.
+- **`CareerResult.Tokens`** is a computed property, not a field. Added members: `CareerResult.Scenes`,
+  `Accomplishments.Find`/`Diff`/`Roman`/`ValidId`, `CareerStats.BestKeys`/`Hash`, `LiveDuels.ModeOf`,
+  `ScorebookScreen.BountiesClicked`/`ClosedThisFrame`, `CampaignState.FlushCareerCards`/`DebugLastContext`,
+  `BoardView.DebugPortraitPlaced`, `CampaignScreen.OpenBounties`.
+- **A duel left for the menu in the same session** (an alley stake or bracket game) also counts as left, not only at the
+  next load.
+- **The back-fill** takes the larger of the save's record and the existing total, lists in `careerbf` only keys above
+  0, and runs after the save's story queue is read (it erased pending scenes before the fix).
+- **Unlock cards** that no results screen showed go to the pending cards, once.
+
+**Screens that differ (section 9).**
+
+- **The plate title (9.6) is drawn just above your name tab,** on a dark strip, not under the name: the row under the
+  tab is the LP number's.
+- **The Locker's Titles grid (9.5)** is 2 columns of 420x56, so the plate preview fits the Locker's panel.
+- **The Scorebook (9.1-9.2):** an "Economy" group for 3.4's DP read-outs; the top strip on both tabs; two margin notes
+  under the bests grid, not beside their cells; filter buttons show counts; a finished career row reads "Done"; the
+  list's condition and state columns are 740 and 420 wide.
+- **The Menu (9.4):** small items sit 72 px apart when Scorebook shows (10 items), 80 as before when it is hidden.
+- **Results badges (9.3):** a repeat shows as a soft-gold "+" badge. A career tier crossed on a loss shows its row and
+  card; badges show on wins only.
+- **The Road's "Accomplished:" line** rides the panel's opponent string; it wants a hook of its own.
+
+**Checks as built.** `--career-test`: 15 steps, 96 checks, each step with a `--break`. `--arbitrage --only Career`:
+K1-K11 and K13-K15, K5 on the real Locals, alley, Alley Brawl, No Limits and Road record paths. `-careercheck`: 20
+lines, with one played-out circuit win, a concession after a play and a watched bracket final. `-scorebookcheck`: 13
+lines. `-roadcheck`'s scratch save now starts with every accomplishment earned (setup only; no expected number moved).
+
+**Evidence (fresh builds, 2026-12-01).** Every harness check of section 12 passes; all 15 breaks fail on their own
+step's lines. Of 15 source mutants, 12 were caught by the harness; not caught: a best recorded on a tie (only
+`-careercheck` row 4 covers it), the "lowest LP below 8,000" guard, and the back-fill's early return (harmless: the tier
+records stop a second payment). First lap's pay: the campaign sims don't run the Career, so the evidence is full
+`--arbitrage` on the pre-feature build against this one (no difference but the new Career section) and the twin
+loops: K1 150 a duel without and 225 with, K13 exactly +75 a duel at levels 20, 40, 60 and 99, K14 circuit + tag +
+prizes 47,935 a lap on both. A copy of the owner's save (38 wins, 32 beaten): +600 DP, all under
+`accomplish.backfill` (Victor I, Well Met I-II), `careerbf 1 wins,losses,duels`, the scene queued; a second load wrote
+nothing; the original's 27 files byte-identical before and after. App checks: `-careercheck`, `-scorebookcheck`,
+`-campaigncheck`, `-rewardscheck`, `-layoutcheck`, `-roadcheck`, `-laddercheck`, `-tagcheck`, `-typecheck` with no
+failure; `-alleycheck` fails rows 7, 8 and 23, as on the build before this feature.
+
 ## 15. Not verified
 
 Nothing was built or run for this page. Every number is from the code, the three documents, or by hand, and says so.
@@ -1253,3 +1352,26 @@ Nothing was built or run for this page. Every number is from the code, the three
   behaviour of each case waits for the probe.
 - The results' timing budget (+0.25 s at most) is a target; the feel is the owner's to judge. Audio is never heard
   (checks run muted). A real gamepad, Windows and window sizes above 2560x1440 are not planned in the checks.
+
+### 15.4 After the build (2026-12-01)
+
+- 15.1 is settled by the probe ("As built"). 15.3's farm numbers are confirmed by the twin loops except the champion
+  lap's repeat pay (6,750, not 7,800).
+- Not played to a win in any app check: the guest, Ladder, cup, Every Era round, alley and bracket settle paths (their
+  context was read in the code; the circuit path is played out, the tag path's context is checked unit-style).
+- No check row covers: unlock cards handed to the pending cards when no results screen showed; a result attached only
+  to its own results screen; the Opponents table's sort; the Titles tab with no title; a real gamepad; Windows; window
+  sizes above 2560x1440; text sizes above 100%.
+- The sort arrows "▴" and "▾" are in no Barlow face; they draw through the symbols fallback, and `-typecheck`'s own
+  list doesn't name them.
+- Hand-edited or corrupt saves: a duplicated `careerhand` line inflates Many Hands; `acc <id> 0 ...` pays that
+  first-time again; counts near the integer limit wrap. A duplicate id in the data file is reported but both entries
+  load (`--career-test` step 1 fails on any reported problem, so shipped data can't have one).
+- `Accomplishments.AfterDuel` has no guard against being called twice for one duel; the review traced every caller and
+  found each calls it once.
+- Seen in screenshots, left for the owner's eye: locked titles are hardly fainter than owned ones; BEST shows on TURNS
+  for any first counted win; the Scorebook's first group row is cut by the bottom fade; an empty card box and style bar
+  on a fresh save.
+- `--campaign-sim` and `--postgame-sim` were not rerun (they don't call the Career). Audio was never heard.
+- `-alleycheck` rows 7, 8 and 23 fail on the build before this feature too; one run also failed row 17 (a CPU combo
+  route), which touches no Career code.

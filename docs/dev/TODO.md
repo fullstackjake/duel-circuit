@@ -53,6 +53,13 @@ in this order:
 - [ ] **The Road result panel gets its "Accomplished:" line through the opponent string.** It wants a proper hook.
 - [ ] **`Accomplishments.IsEarned` is private and the Scorebook copies it.** Make it public and share it.
 - [ ] **Owner question: should the best win streak count tag wins?** It does now.
+- [ ] **Harness gaps the evidence pass found:** no harness test fails when a best is recorded on a tie or when the
+  "lowest LP below 8,000" guard goes; `-careercheck` plays only the circuit path to a win (guest, Ladder, cup, round,
+  alley and bracket contexts were read, not played).
+- [ ] **Corrupt-save hardening:** a duplicated `careerhand` line inflates Many Hands; `acc <id> 0 ...` pays that
+  first-time again; a duplicate id in the data file is reported but both entries load; totals near the integer limit wrap.
+- [ ] **For the owner's eye:** locked titles are hardly fainter than owned ones; BEST shows on TURNS for any first
+  counted win; the Scorebook's first group row is cut by the bottom fade; "▴" and "▾" draw through the symbols fallback.
 
 ## The Champion's Circuit (built 2026-11-30; docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md, "As built (2026-11-30)"; Linear JAK-31)
 
