@@ -258,7 +258,7 @@ namespace Ygo.Engine.Campaign
                         // An id the save can't hold (acc <id> ... splits on spaces) would re-pay after every load: never loaded.
                         dropCurrent = !ValidId(f[0]);
                         if (dropCurrent) _problems.Add($"{f[0]}: an id is lower-case letters, digits and - only (not loaded)");
-                        if (!seen.Add(f[0])) _problems.Add($"{f[0]}: duplicate id");
+                        if (!seen.Add(f[0])) { _problems.Add($"{f[0]}: duplicate id"); dropCurrent = true; }
                         switch (f[1])
                         {
                             case "duel": current.Scope = AccScope.Duel; break;
@@ -582,8 +582,8 @@ namespace Ygo.Engine.Campaign
             if (context.DeckName.Length > 0)
             {
                 if (!career.Decks.TryGetValue(context.DeckName, out var deck)) career.Decks[context.DeckName] = deck = new CareerDeck { Name = context.DeckName };
-                deck.Duels++;
-                if (won) deck.Wins++;
+                deck.Duels = CareerStats.Sat(deck.Duels, 1);
+                if (won) deck.Wins = CareerStats.Sat(deck.Wins, 1);
                 deck.Loaner = context.Loaner;
                 if (context.MainDeck.Count > 0) deck.Hash = CareerStats.Hash(context.MainDeck);
             }
@@ -595,7 +595,7 @@ namespace Ygo.Engine.Campaign
                 if (context.Tag && CareerStats.IsSafeId(context.Partner))
                 {
                     var (pd, pw) = career.Partners.TryGetValue(context.Partner, out var pr) ? pr : (0, 0);
-                    career.Partners[context.Partner] = (pd + 1, pw + (won ? 1 : 0));
+                    career.Partners[context.Partner] = (CareerStats.Sat(pd, 1), CareerStats.Sat(pw, won ? 1 : 0));
                 }
             }
             Streak(profile, context, won, lost, result, date);
@@ -610,8 +610,10 @@ namespace Ygo.Engine.Campaign
                 foreach (var d in _all)
                 {
                     if (d.Scope != AccScope.Duel || (context.Tag && !d.Tag) || !Met(profile, d, stats!, context)) continue;
+                    // A record that is already there was earned at least once, whatever its count says (a hand-edited "acc <id> 0 ...").
                     if (!career.Earned.TryGetValue(d.Id, out var rec)) career.Earned[d.Id] = rec = new AccRecord { Id = d.Id };
-                    rec.Times++;
+                    else if (rec.Times <= 0) rec.Times = 1;
+                    rec.Times = CareerStats.Sat(rec.Times, 1);
                     if (rec.Times == 1)
                     {
                         rec.First = date;
@@ -690,7 +692,7 @@ namespace Ygo.Engine.Campaign
             foreach (var play in s.Plays)
             {
                 var (plays, finishes) = career.Cards.TryGetValue(play.Key, out var c) ? c : (0, 0);
-                career.Cards[play.Key] = (plays + play.Value, finishes);
+                career.Cards[play.Key] = (CareerStats.Sat(plays, play.Value), finishes);
             }
 
             if (context.Tag)
@@ -747,7 +749,7 @@ namespace Ygo.Engine.Campaign
         private static void AddFinish(CareerStats career, uint code)
         {
             var (plays, finishes) = career.Cards.TryGetValue(code, out var c) ? c : (0, 0);
-            career.Cards[code] = (plays, finishes + 1);
+            career.Cards[code] = (plays, CareerStats.Sat(finishes, 1));
         }
 
         /// <summary>Many Hands' distance: max(|a|, |b|) - |a ∩ b| (multiset).</summary>
@@ -879,7 +881,7 @@ namespace Ygo.Engine.Campaign
             var career = profile.Career;
             if (career.BackfillDone) return result;
             // Summed wide and capped, so a hand-edited save with absurd counts still loads (old saves must load).
-            const int cap = 100_000_000;
+            const int cap = CareerStats.Cap;
             int wins = (int)Math.Min(cap, profile.Wins.Values.Sum(v => (long)Math.Max(0, v)));
             int losses = (int)Math.Min(cap, profile.Losses.Values.Sum(v => (long)Math.Max(0, v)));
             var filled = new List<string>();
@@ -891,7 +893,7 @@ namespace Ygo.Engine.Campaign
             }
             Fill("wins", wins);
             Fill("losses", losses);
-            Fill("duels", wins + losses);
+            Fill("duels", CareerStats.Sat(wins, losses));
             var today = DateTime.Now;
             career.Since = today.Date;
             career.BackfillDone = true;

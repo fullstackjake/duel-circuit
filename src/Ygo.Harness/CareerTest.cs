@@ -27,6 +27,8 @@ public static class CareerTest
     public static readonly string[] Breaks =
     {
         "data", "edges", "observer", "seeded", "repeat", "once", "modes", "streak", "hands", "save", "backfill", "dormant", "guard", "cosmetics", "hook",
+        // 16 bests (ties, the lowest-LP guard) and 17 hardening (hand-edited saves and data).
+        "besttie", "bestguard", "hardhands", "hardacc", "harddup", "hardcap",
     };
 
     // Cards the scripted sequences use (their types come from the card database).
@@ -164,6 +166,8 @@ public static class CareerTest
             Step13Guard(Check, Br, root);
             Step14Cosmetics(Check, Br, data, cards, circuits);
             Step15Hook(Check, Br, data, root, roster, circuits, library, guests);
+            Step16Bests(Check, Br, data, cards);
+            Step17Hardening(Check, Br, data, cards, scratch);
         }
         finally
         {
@@ -1292,6 +1296,107 @@ public static class CareerTest
     }
 
     // ---------------- 11. back-fill ----------------
+
+    // ---------------- 16. bests ----------------
+
+    private static void Step16Bests(Action<string, bool> Check, Func<string, bool> Br, Accomplishments data, ICardDataProvider cards)
+    {
+        Console.WriteLine("\n 16. Bests (spec 3.3: a tie is not a new best; lowest LP counts only below 8,000):");
+        var p = Fresh();
+        DuelStats Win(int turns, int bighit, int lowlp)
+        {
+            var s = Blank(cards);
+            SetKey(s, "turns", turns); SetKey(s, "bighit", bighit); SetKey(s, "lowlp", lowlp);
+            return s;
+        }
+        // The streak grows with every win, so it is a new best each time: not what these lines are about.
+        List<string> Fresh_(CareerResult r) => r.NewBests.Where(k => k != "streak").ToList();
+        string Who(string key) => p.Career.Bests.TryGetValue(key, out var b) ? b.Opponent + ":" + b.Value : "none";
+        var r1 = data.AfterDuel(p, Win(10, 5000, 8000), Ctx(opponent: "vera"));
+        string first = $"fastest {Who("fastest")}, bighit {Who("bighit")}, lowlp {Who("lowlp")}; new {string.Join(",", r1.NewBests)}";
+        // A second win with the same numbers against someone else: nothing replaced, nothing flagged.
+        var r2 = data.AfterDuel(p, Win(10, 5000, 8000), Ctx(opponent: "rival"));
+        string tieWho = Who("fastest") + " / " + Who("bighit");
+        string tieWant = Br("besttie") ? "rival:10 / rival:5000" : "vera:10 / vera:5000";
+        Check($"a tie replaces no best and flags none: {tieWho} (want {tieWant}); new after the tie: [{string.Join(",", Fresh_(r2))}]",
+            tieWho == tieWant && Fresh_(r2).Count == 0 && r1.NewBests.Contains("fastest") && r1.NewBests.Contains("bighit"));
+        // A real improvement still counts, and a tie at the new value does not.
+        var r3 = data.AfterDuel(p, Win(9, 5001, 8000), Ctx(opponent: "third"));
+        var r4 = data.AfterDuel(p, Win(9, 5001, 8000), Ctx(opponent: "fourth"));
+        Check($"a better value replaces it (fastest {Who("fastest")}, bighit {Who("bighit")}) and its own tie does not (new after: [{string.Join(",", Fresh_(r4))}])",
+            Who("fastest") == "third:9" && Who("bighit") == "third:5001" && r3.NewBests.Contains("fastest") && Fresh_(r4).Count == 0);
+        // The lowest-LP guard: a win that never lost a point (the default 8000) records no lowest-LP best; 7999 does.
+        bool noneAtEight = !p.Career.Bests.ContainsKey("lowlp") && !r1.NewBests.Contains("lowlp");
+        var r5 = data.AfterDuel(p, Win(9, 5001, 7999), Ctx(opponent: "fifth"));
+        bool wantNone = !Br("bestguard");
+        Check($"lowest LP: a no-damage win (8000) records none ({(noneAtEight ? "none" : Who("lowlp"))}; want {(wantNone ? "none" : "recorded")}), "
+              + $"then 7999 records it ({Who("lowlp")}; new [{string.Join(",", r5.NewBests)}]); {first}",
+            noneAtEight == wantNone && Who("lowlp") == "fifth:7999" && r5.NewBests.Contains("lowlp"));
+    }
+
+    // ---------------- 17. hand-edited and corrupt saves ----------------
+
+    private static void Step17Hardening(Action<string, bool> Check, Func<string, bool> Br, Accomplishments data, ICardDataProvider cards, string scratch)
+    {
+        Console.WriteLine("\n 17. Hand-edited and corrupt saves load safely (old saves still load; healthy saves are unchanged):");
+        // A duplicated careerhand line doesn't inflate Many Hands.
+        {
+            var p = Fresh();
+            data.AfterDuel(p, Blank(cards), Ctx(deck: "Warriors", main: Enumerable.Range(1000, 40).Select(i => (uint)i).ToList()));
+            var path = Path.Combine(scratch, "dup-hand.txt");
+            p.Save(path, backup: false);
+            var healthy = Lines(Profile.Load(path)!.Career) == Lines(p.Career);
+            var hand = File.ReadAllLines(path).First(l => l.StartsWith("careerhand "));
+            File.AppendAllText(path, hand + "\n" + hand + "\n");
+            int n = Profile.Load(path)!.Career.Total("owndeckswon");
+            int want = Br("hardhands") ? 3 : 1;
+            Check($"a careerhand line given three times counts one hand ({n}; want {want}); a healthy save still round-trips ({healthy})", n == want && healthy);
+        }
+        // "acc <id> 0 ..." is an earned line: its first-time pay is not paid again.
+        {
+            var p = Fresh();
+            p.Career.ReadLine("acc", new[] { "knockout", "0", "-", "0" }, "knockout 0 - 0");
+            int loaded = Times(p, "knockout");
+            var r = data.AfterDuel(p, Full(cards), Ctx());
+            bool paidAgain = r.Earned.Any(e => e.First && e.Def.Id == "knockout");
+            var fresh = Fresh();
+            var rf = data.AfterDuel(fresh, Full(cards), Ctx());
+            bool paidFresh = rf.Earned.Any(e => e.First && e.Def.Id == "knockout");
+            Check($"an earned line with a zero count reads as earned once ({loaded}) and does not pay its first time again (paid again {paidAgain}, want {Br("hardacc")}); a clean save does ({paidFresh})",
+                loaded == 1 && paidAgain == Br("hardacc") && paidFresh && Times(p, "knockout") == 2);
+        }
+        // A duplicate id in the data file is reported and only the first entry loads.
+        {
+            var d = Accomplishments.Parse("acc: twin | duel | First Twin\ntext: t\nneed: won\npays: dp:5\n\nacc: twin | duel | Second Twin\ntext: t\nneed: won\npays: dp:700\n");
+            var twin = d.Find("twin");
+            int count = d.All.Count(x => x.Id == "twin");
+            int want = Br("harddup") ? 2 : 1;
+            Check($"a duplicate id is reported ({d.Problems.Count(x => x.Contains("duplicate id"))}) and loads once ({count}, want {want}), the first ({twin?.Name}, {(twin == null ? "" : Rewards(twin.Pays[0]))})",
+                d.Problems.Any(x => x.Contains("duplicate id")) && count == want && twin?.Name == "First Twin" && Rewards(twin.Pays[0]) == "dp:5");
+        }
+        // Counters at the integer limit saturate at 100,000,000 (a read, a count, a card's plays), they don't wrap.
+        {
+            var p = Fresh();
+            var path = Path.Combine(scratch, "huge.txt");
+            p.Save(path, backup: false);
+            File.AppendAllText(path, "career monsters 2147483647\ncareer spells 2147483647\ncareer traps 2147483647\ncareercard 26202165 2147483647 2147483647\n"
+                                     + "careerpartner vera 2147483647 2147483647\nacc knockout 2147483647 2026-12-01 0\n");
+            var big = Profile.Load(path)!;
+            int cap = CareerStats.Cap;
+            bool read = big.Career.Total("played") == cap && big.Career.Total("monsters") == cap && big.Career.Cards[Sangan] == (cap, cap)
+                        && big.Career.Partners["vera"] == (cap, cap) && Times(big, "knockout") == cap;
+            var q = Fresh();
+            q.Career.Totals["wins"] = int.MaxValue;
+            q.Career.Cards[Sangan] = (int.MaxValue, 0);
+            var s = Blank(cards);
+            s.Plays[Sangan] = 3;
+            data.AfterDuel(q, s, Ctx());
+            int wins = q.Career.Total("wins"), plays = q.Career.Cards[Sangan].plays;
+            int want = Br("hardcap") ? int.MinValue : cap;
+            Check($"counters saturate at {cap:N0}: read ({big.Career.Total("played"):N0} played, {Times(big, "knockout"):N0} times), counted (wins {wins:N0}, want {want:N0}; a card's plays {plays:N0})",
+                read && wins == want && plays == cap);
+        }
+    }
 
     private static Profile OldSave(int wins, int beaten, int losses)
     {

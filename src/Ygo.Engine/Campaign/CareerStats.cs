@@ -104,12 +104,21 @@ namespace Ygo.Engine.Campaign
         public static readonly string[] SpellKindKeys = { "spellnormal", "spellquick", "spellcont", "spellequip", "spellfield", "spellritual" },
             TrapKindKeys = { "trapnormal", "trapcont", "trapcounter" };
 
+        /// <summary>The ceiling of every counter (a hand-edited or runaway save saturates here instead of wrapping past the integer limit).</summary>
+        public const int Cap = 100_000_000;
+
+        /// <summary>a + b, saturating at <see cref="Cap"/>.</summary>
+        internal static int Sat(int a, int b) => (int)Math.Min(Cap, (long)a + b);
+
+        /// <summary>A counter read from a save, held at <see cref="Cap"/>.</summary>
+        private static int Clamp(int n) => Math.Min(Cap, n);
+
         /// <summary>A career total (0 when none); played, burndmg, distinct and owndeckswon are derived.</summary>
         public int Total(string key)
         {
             switch (key)
             {
-                case "played": return Get("monsters") + Get("spells") + Get("traps");
+                case "played": return Sat(Sat(Get("monsters"), Get("spells")), Get("traps"));
                 case "burndmg": return Math.Max(0, Get("dealt") - Get("battledmg"));
                 case "distinct": return Cards.Count(c => c.Value.plays > 0);
                 case "owndeckswon": return Hands.Count;
@@ -123,7 +132,7 @@ namespace Ygo.Engine.Campaign
         internal void Add(string key, int n)
         {
             if (n == 0) return;
-            Totals[key] = Get(key) + n;
+            Totals[key] = Sat(Get(key), n);
         }
 
         /// <summary>True when <see cref="Write"/> appends nothing.</summary>
@@ -198,7 +207,7 @@ namespace Ygo.Engine.Campaign
                     if (parts.Length > 1 && parts[1] != "-") FromMemory.AddRange(parts[1].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
                     return true;
                 case Total_ when parts.Length == 2 && Int(parts[1], out var total):
-                    if (total != 0) Totals[parts[0]] = total;
+                    if (total != 0) Totals[parts[0]] = Clamp(total);
                     return true;
                 case Best when parts.Length >= 6 && Int(parts[1], out var value) && Int(parts[3], out var cycle):
                     Bests[parts[0]] = new CareerBest
@@ -208,12 +217,12 @@ namespace Ygo.Engine.Campaign
                     };
                     return true;
                 case Card when parts.Length == 3 && UInt(parts[0], out var code) && Int(parts[1], out var plays) && Int(parts[2], out var finishes):
-                    Cards[code] = (plays, finishes);
+                    Cards[code] = (Clamp(plays), Clamp(finishes));
                     return true;
                 case DeckLine when parts.Length >= 4 && Int(parts[0], out var duels) && Int(parts[1], out var wins) && UInt(parts[3], out var hash):
                 {
                     var name = Tail(rest, 4);
-                    Decks[name] = new CareerDeck { Name = name, Duels = duels, Wins = wins, Loaner = parts[2] != "0", Hash = hash };
+                    Decks[name] = new CareerDeck { Name = name, Duels = Clamp(duels), Wins = Clamp(wins), Loaner = parts[2] != "0", Hash = hash };
                     return true;
                 }
                 case Hand when parts.Length >= 2:
@@ -222,14 +231,18 @@ namespace Ygo.Engine.Campaign
                     if (parts[1] != "-")
                         foreach (var c in parts[1].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
                             if (UInt(c, out var main)) hand.Main.Add(main);
-                    Hands.Add(hand);
+                    // The same main deck twice is a duplicated line (Many Hands never counts one deck twice): kept once.
+                    var sorted = hand.Main.OrderBy(c => c).ToList();
+                    if (!Hands.Any(h => h.Main.OrderBy(c => c).SequenceEqual(sorted))) Hands.Add(hand);
                     return true;
                 }
                 case Partner when parts.Length == 3 && Int(parts[1], out var pd) && Int(parts[2], out var pw):
-                    Partners[parts[0]] = (pd, pw);
+                    Partners[parts[0]] = (Clamp(pd), Clamp(pw));
                     return true;
                 case Acc when parts.Length >= 4 && Int(parts[1], out var times) && Int(parts[3], out var tier):
-                    Earned[parts[0]] = new AccRecord { Id = parts[0], Times = times, First = Undash(parts[2]), Tier = tier };
+                    // A line that is there was earned at least once: "acc <id> 0 ..." must not pay its first time again.
+                    if (times <= 0 && tier <= 0) times = 1;
+                    Earned[parts[0]] = new AccRecord { Id = parts[0], Times = Clamp(times), First = Undash(parts[2]), Tier = tier };
                     return true;
                 case TitleLine when parts.Length >= 1:
                     Title = parts[0];
