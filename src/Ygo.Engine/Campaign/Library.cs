@@ -139,9 +139,9 @@ namespace Ygo.Engine.Campaign
         /// <see cref="FinalTokens"/> (<see cref="DuelReward.ClearedCircuit"/> is <see cref="Final"/>). A first win
         /// that opens the next round sets <see cref="DuelReward.RoundOpened"/>.
         /// </summary>
-        public DuelReward RecordFinal(Profile profile, int round, int winner, string deck)
+        public DuelReward RecordFinal(Profile profile, int round, int winner, string deck, bool conceded = false)
         {
-            var reward = new DuelReward();
+            var reward = new DuelReward { Conceded = Circuits.Forfeits(winner, conceded) };
             var key = FinalKey(round);
             // A round you'd already won: its level-ups pay tokens, not DP (the first win and retries before it still pay DP).
             bool wonBefore = profile.LibraryWins.ContainsKey(key);
@@ -175,13 +175,13 @@ namespace Ygo.Engine.Campaign
             }
             else
             {
-                reward.Dp = winner == 2 ? Circuits.DrawDp : Circuits.LossDp;
+                reward.Dp = reward.Conceded ? 0 : winner == 2 ? Circuits.DrawDp : Circuits.LossDp;
                 if (winner == 1) profile.Losses[opponent.Id] = profile.Losses.GetValueOrDefault(opponent.Id) + 1;
-                reward.Summary = $"+{reward.Dp} DP for the duel";
+                reward.Summary = reward.Conceded ? Circuits.ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
             Circuits.PayDuel(profile, Ledger.Final, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
-            reward.Exp = Leveling.DuelExp(_expCircuit, winner, reward.FirstWin) + (reward.ClearedCircuit != null ? Leveling.CircuitClearExp : 0);
+            reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(_expCircuit, winner, reward.FirstWin) + (reward.ClearedCircuit != null ? Leveling.CircuitClearExp : 0);
             reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: !wonBefore);
             foreach (var up in reward.LevelUps)
                 reward.Summary += " · " + Leveling.Describe(up);
@@ -252,9 +252,10 @@ namespace Ygo.Engine.Campaign
         /// <see cref="StampTokens"/> more. <see cref="DuelReward.ClearedCircuit"/> and <see cref="DuelReward.StampedCup"/>
         /// name what this win completed.
         /// </summary>
-        public DuelReward Record(Profile profile, int cup, int match, int winner, bool loaner, bool built, string deck = "", Deck? played = null)
+        public DuelReward Record(Profile profile, int cup, int match, int winner, bool loaner, bool built, string deck = "", Deck? played = null,
+            bool conceded = false)
         {
-            var reward = new DuelReward();
+            var reward = new DuelReward { Conceded = Circuits.Forfeits(winner, conceded) };
             var c = Cups[cup];
             var key = Key(cup, match);
             // A match you'd already won: its level-ups pay tokens, not DP (the first win and retries before it still pay DP).
@@ -302,13 +303,13 @@ namespace Ygo.Engine.Campaign
             }
             else
             {
-                reward.Dp = winner == 2 ? Circuits.DrawDp : Circuits.LossDp;
+                reward.Dp = reward.Conceded ? 0 : winner == 2 ? Circuits.DrawDp : Circuits.LossDp;
                 if (winner == 1) profile.Losses[opponent.Id] = profile.Losses.GetValueOrDefault(opponent.Id) + 1;
-                reward.Summary = $"+{reward.Dp} DP for the duel";
+                reward.Summary = reward.Conceded ? Circuits.ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
             Circuits.PayDuel(profile, Ledger.Cup, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
-            reward.Exp = Leveling.DuelExp(_expCircuit, winner, reward.FirstWin) + (reward.ClearedCircuit != null ? Leveling.CircuitClearExp : 0);
+            reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(_expCircuit, winner, reward.FirstWin) + (reward.ClearedCircuit != null ? Leveling.CircuitClearExp : 0);
             reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: !wonBefore);
             foreach (var up in reward.LevelUps)
                 reward.Summary += " · " + Leveling.Describe(up);

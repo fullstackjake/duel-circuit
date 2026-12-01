@@ -57,6 +57,13 @@ public static partial class Arbitrage
             Console.WriteLine(badAlbum == 0 ? "\nNo Album loop is DP-positive." : $"\n{badAlbum} Album loops fail.");
             return badAlbum == 0 ? 0 : 1;
         }
+        // `--arbitrage --only Concede`: only the concede loop's (Arbitrage.Concede.cs, JAK-56), for quick iterations.
+        if (only.Length > 0 && "Concede".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badConcede = ConcedeLoops(root, roster, circuits, library);
+            Console.WriteLine(badConcede == 0 ? "\nNo concession or quit pays." : $"\n{badConcede} concede loops fail.");
+            return badConcede == 0 ? 0 : 1;
+        }
         // `--arbitrage --only Road`: only the Borrowed Road's loops (Arbitrage.Road.cs), for quick iterations.
         if (only.Length > 0 && "Road".Contains(only, StringComparison.OrdinalIgnoreCase))
         {
@@ -422,6 +429,8 @@ public static partial class Arbitrage
         alleyBad += RoadLoops(cards, root, printings, roster, circuits, library, seed);
         // 17. The Champion's Circuit (CHAMPIONS-CIRCUIT-SPEC 3.2, 6.4): Arbitrage.Champions.cs.
         alleyBad += ChampionLoops(roster, circuits);
+        // 18. The concede loop (JAK-56, CONCEDE-FIX-SPEC): Arbitrage.Concede.cs.
+        alleyBad += ConcedeLoops(root, roster, circuits, library);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");

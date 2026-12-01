@@ -53,7 +53,8 @@ namespace YgoCampaign.Game
         /// <summary>
         /// The app closed mid-duel, at its end: a circuit match's Duel! puts it live in the save before the coin toss; the menu
         /// over it says Quit is a loss and leaves the record alone; then the app goes (the duel dropped, the save read again
-        /// from disk as a relaunch reads it): the match loads as a loss with the notice, once. Then a Locals game with a
+        /// from disk as a relaunch reads it): the match loads as a conceded loss with the notice (no DP, no EXP: JAK-56), once. The
+        /// same match surrendered through the board (your Deck, Concede): a loss that pays nothing, said on its results. Then a Locals game with a
         /// loaner, the same way: lost in the bracket at half its placement, not replayed. The save isn't put back (Start over
         /// follows).
         /// </summary>
@@ -116,17 +117,49 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.5f);
             yield return shot("live-notice");
             var notice = Status();
-            report($"relaunched, the circuit match is a loss with the notice (\"{notice}\"): +{profile.Dp - dp0} DP, the loss and its run counted, EXP {exp0} -> {profile.Exp}",
+            // JAK-56: a duel left mid-way is a concession: the loss and its run counted, no DP and no EXP.
+            report($"relaunched, the circuit match is a conceded loss with the notice (\"{notice}\"): +{profile.Dp - dp0} DP, the loss and its run counted, EXP {exp0} -> {profile.Exp}",
                 profile.LiveDuel == null && Profile.Load(_campaign.SavePath)?.LiveDuel == null
                 && profile.Losses.GetValueOrDefault(opp.Id) == losses0 + 1 && profile.DuelsPlayed == played0 + 1 && profile.LossesInARow(key) == run0 + 1
-                && profile.DpEarned.GetValueOrDefault(Ledger.Loss(Ledger.Circuit)) - lossDp0 == Circuits.LossDp && profile.Dp - dp0 == Ledger.Net(profile) - net0
-                && profile.Exp > exp0 && notice.Contains($"You left your match against {opp.Name} mid-duel. That counts as a loss."));
+                && profile.DpEarned.GetValueOrDefault(Ledger.Loss(Ledger.Circuit)) == lossDp0 && profile.Dp == dp0 && Ledger.Net(profile) == net0
+                && profile.Exp == exp0 && notice.Contains($"You left your match against {opp.Name} mid-duel. That counts as a loss. {Circuits.ConcededSummary}"));
             _campaignScreen.Close();
             int lossesOnce = profile.Losses.GetValueOrDefault(opp.Id), dpOnce = profile.Dp;
             _campaign.DebugReload();
             profile = _campaign.Profile!;
             report("launched again, nothing more: the loss was counted once", profile.Losses.GetValueOrDefault(opp.Id) == lossesOnce && profile.Dp == dpOnce
                 && _campaign.AlleyNotice.Length == 0);
+
+            // Surrender through the board (JAK-56): your Deck clicked asks "Concede the duel?", Concede ends it as a loss that pays nothing.
+            ShowVersus(0, 1);
+            yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 4);
+            if (_scenes.Buttons.TryGetValue("Duel!", out var duelAgain)) duelAgain();
+            yield return Until(YourTurnWaits, 30);
+            yield return new WaitForSecondsRealtime(0.6f);
+            int sDp0 = profile.Dp, sExp0 = profile.Exp, sNet0 = Ledger.Net(profile), sLosses0 = profile.Losses.GetValueOrDefault(opp.Id), sRun0 = profile.LossesInARow(key);
+            int sPlayed0 = profile.DuelsPlayed, sTokens0 = profile.Tokens;
+            _view.DebugDeckClick();
+            yield return new WaitForSecondsRealtime(0.4f);
+            yield return shot("concede-dialog");
+            bool asked = _view.ConcedeOpen && _campaignMatch is { circuit: 0, match: 1 };
+            _view.DebugConfirmConcede();
+            yield return Until(() => _announcedResult, 20);
+            yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Continue"), 8);
+            yield return new WaitForSecondsRealtime(0.6f);
+            yield return shot("concede-results");
+            var conceded = _scenes.LastResults;
+            var rows = conceded?.Earnings.Select(e => $"{e.what} {e.dp}").ToList() ?? new List<string>();
+            report($"surrendering through the board (your Deck, then Concede: asked {asked}) ends a circuit match as a loss that pays nothing: +{profile.Dp - sDp0} DP, "
+                   + $"+{profile.Exp - sExp0} EXP, the loss and its run counted, nothing live; the results say so ({string.Join(", ", rows)}; EXP {conceded?.Exp.earned})",
+                asked && _board.Winner == 1 && _runner?.Result.Reason == DuelRunner.ReasonConceded && profile.Dp == sDp0 && profile.Exp == sExp0 && Ledger.Net(profile) == sNet0
+                && profile.Tokens == sTokens0 && profile.Losses.GetValueOrDefault(opp.Id) == sLosses0 + 1 && profile.LossesInARow(key) == sRun0 + 1
+                && profile.DuelsPlayed == sPlayed0 + 1 && profile.LiveDuel == null && Profile.Load(_campaign.SavePath) is Profile onDisk && onDisk.LiveDuel == null
+                && onDisk.Dp == sDp0 && conceded?.Earnings.Count == 1 && conceded.Earnings[0] == ("Conceded (no DP or EXP)", 0) && conceded.Exp.earned == 0);
+            if (_scenes.Buttons.TryGetValue("Continue", out var past)) past();
+            yield return new WaitForSecondsRealtime(0.4f);
+            for (int line = 0; line < 40 && _storyScreen.IsOpen; line++) { _storyScreen.DebugAdvance(); yield return new WaitForSecondsRealtime(0.2f); }
+            _scenes.Close();
+            _campaignScreen.Close();
 
             // A Locals game with a loaner: lost in the bracket (half its placement), never replayed.
             var lib = _campaign.Library;

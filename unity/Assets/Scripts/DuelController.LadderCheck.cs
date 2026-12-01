@@ -277,11 +277,13 @@ namespace YgoCampaign.Game
                 && ladder.Climbed(profile.Ladder) == 1 && liveWin is { Kind: LiveDuels.Ladder } && profile.LiveDuel == null && Profile.Load(_campaign.SavePath)?.LiveDuel == null
                 && profile.Unlocks.Contains("bondtrade:rhea") && LadderAgainLabel == "Next rung" && _scenes.Buttons.ContainsKey("Next rung"));
             yield return ResultsThenStory("rung1-win", true);
-            int lossDp0 = profile.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind));
+            int lossDp0 = profile.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)), exp0 = profile.Exp, rheaLoss0 = profile.Losses.GetValueOrDefault(ladder.Rungs[1].Character.Id);
             yield return PressDuel(ladder.Rungs[1].Key, "rung2");
             yield return ConcedeFromVersus("rung2-concede");
-            Report($"5. the concede keeps rung 1 (+{profile.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - lossDp0} as ladder.loss), nothing left live",
-                ladder.Climbed(profile.Ladder) == 1 && profile.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - lossDp0 == Circuits.LossDp
+            // JAK-56: a conceded loss counts but pays nothing (no DP, no EXP).
+            Report($"5. the concede keeps rung 1 (+{profile.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - lossDp0} as ladder.loss, +{profile.Exp - exp0} EXP, \"{_lastLadderResult?.Reward.Summary}\"), the loss counted, nothing left live",
+                ladder.Climbed(profile.Ladder) == 1 && profile.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - lossDp0 == 0 && profile.Exp == exp0
+                && _lastLadderResult?.Reward.Conceded == true && profile.Losses.GetValueOrDefault(ladder.Rungs[1].Character.Id) == rheaLoss0 + 1
                 && profile.LiveDuel == null && Profile.Load(_campaign.SavePath)?.LiveDuel == null);
 
             // 6. Rungs 2-8 taken: Ilse's entrance before her first versus, Synchron (1 of 4); two wins and a concede: Synchron again.

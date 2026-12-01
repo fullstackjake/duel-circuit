@@ -105,8 +105,14 @@ in this order:
   - [ ] **Ostrand's `partner:` line** still says "Try to carry yourself like a Monarch." (left as is).
 - [x] **"Best first deck"** stays on Warrior's Charge (decided 2026-11-21): the measured rule picked Legendary Dragons with a
   skilled pilot, and a beginner needs the kinder start.
-- [ ] **Loss-farming (Game Designer).** Conceding in a match you haven't won still pays level-up DP (about 110 DP a duel
-  late on); a rematch's level-ups pay tokens only. Left for now (owner, 2026-11-21).
+- [x] **Loss-farming (Game Designer).** Conceding in a match you haven't won still pays level-up DP (about 110 DP a duel
+  late on); a rematch's level-ups pay tokens only. Left for now (owner, 2026-11-21). **Fixed for concessions (JAK-56,
+  2026-12-01, docs/dev/CONCEDE-FIX-SPEC-2026-12-01.md):** a conceded loss, or a duel left mid-way and settled at the next
+  load, counts as a loss but pays 0 DP and 0 EXP in circuits, Tag Cups, guests, Library cups, the Every Era final and the
+  Ladder; a loss played to the end pays as before (the 2026-11-21 ruling stands for those). `--arbitrage` section 18.
+  - [ ] **Not verified (JAK-56):** a guest, Tag Cup or Library cup concession through the real UI (a circuit match and a
+    ladder seat are asserted in app checks; an Every Era round is seen on a `-finalcheck` shot); Locals and the alley still pay a conceded loss's EXP (bounded by
+    the entry fee and the stake, left as is).
 - [ ] **Not re-measured after the skill raise:** the Library cups (their Stuck? odds read a little easy until the tuning
   pass's Library step); see the full-strength list above for the rest.
 - [ ] **Not verified:** a real played duel ending in a rematch (the checks go through the engine and the screens).

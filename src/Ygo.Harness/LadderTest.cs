@@ -353,10 +353,12 @@ public static class LadderTest
         ClimbTo(lv, lvs, 8);
         ladder.Record(lv, lvs, library, ilseRung, 0);
         ladder.Record(lv, lvs, library, ilseRung, 0);
-        int lossBefore = lv.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind));
+        int lossBefore = lv.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)), lvExp = lv.Exp, lvLosses = lv.Losses.GetValueOrDefault("ilse");
         var settled = ladder.SettleLoss(lv, lvs, library, ilseRung.Key);
-        Check($"a live ladder duel settles as a loss: rung kept ({ladder.Climbed(lvs)}), sitting reset ({lvs.Sitting}), +{lv.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - lossBefore} as \"{Ledger.Loss(Ladder.LedgerKind)}\"",
-            settled != null && settled.SittingReset && ladder.Climbed(lvs) == 8 && lvs.Sitting == 0 && lv.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - lossBefore == 50);
+        // JAK-56: a duel left mid-way is a concession: the loss counted, nothing paid (no DP, no EXP).
+        Check($"a live ladder duel settles as a conceded loss: rung kept ({ladder.Climbed(lvs)}), sitting reset ({lvs.Sitting}), +{lv.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - lossBefore} as \"{Ledger.Loss(Ladder.LedgerKind)}\", +{lv.Exp - lvExp} EXP, the loss counted",
+            settled != null && settled.SittingReset && ladder.Climbed(lvs) == 8 && lvs.Sitting == 0 && lv.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - lossBefore == 0
+            && lv.Exp == lvExp && settled.Reward.Conceded && lv.Losses.GetValueOrDefault("ilse") == lvLosses + 1);
         var live = Veteran();
         ClimbTo(live, live.Ladder, 8);
         ladder.Record(live, live.Ladder, library, ilseRung, 0);
@@ -365,20 +367,20 @@ public static class LadderTest
         var viaSettle = LiveDuels.Settle(live, circuits, library, guests, ladder: ladder);
         Check($"LiveDuels.Settle takes the ladder: {viaSettle?.Summary}",
             viaSettle != null && viaSettle.Opponent == "Duchess Ilse" && live.LiveDuel == null && live.Ladder.Sitting == 0 && ladder.Climbed(live.Ladder) == 8
-            && viaSettle.Reward.Dp == Circuits.LossDp);
+            && viaSettle.Reward.Dp == 0 && viaSettle.Reward.Exp == 0 && viaSettle.Reward.Conceded);
         Check("a live duel naming a seat the data no longer has: SettleLoss finds nothing", ladder.SettleLoss(lv, lvs, library, "rung.nobody") == null && ladder.SeatByKey("visitor.junia") != null);
-        // Settle with no ladder passed (or a seat it no longer has): a plain loss, paid and counted, the sitting ended, never dropped.
+        // Settle with no ladder passed (or a seat it no longer has): a plain loss, counted (paid nothing: a concession, JAK-56), the sitting ended, never dropped.
         var plain = Veteran();
         ClimbTo(plain, plain.Ladder, 8);
         ladder.Record(plain, plain.Ladder, library, ilseRung, 0);
-        int plainLoss0 = plain.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)), ilseLosses0 = plain.Losses.GetValueOrDefault("ilse");
+        int plainLoss0 = plain.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)), ilseLosses0 = plain.Losses.GetValueOrDefault("ilse"), plainExp0 = plain.Exp;
         plain.LiveDuel = new LiveDuel { Kind = LiveDuels.Ladder, Guest = ilseRung.Key };
         var plainSettled = LiveDuels.Settle(plain, circuits, library, guests, nameOf: id => roster.FirstOrDefault(r => r.Id == id)?.Name ?? id);
         plain.LiveDuel = new LiveDuel { Kind = LiveDuels.Ladder, Guest = "rung.nobody" };
         var goneSettled = LiveDuels.Settle(plain, circuits, library, guests, ladder: ladder);
         Check($"with no ladder passed, a live ladder duel settles as a plain loss ({plainSettled?.Summary}); a seat the data lost too ({goneSettled?.Summary})",
             plainSettled != null && plainSettled.Opponent == "Duchess Ilse" && goneSettled != null && plain.LiveDuel == null && plain.Ladder.Sitting == 0 && ladder.Climbed(plain.Ladder) == 8
-            && plain.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - plainLoss0 == 2 * Circuits.LossDp && plain.Losses.GetValueOrDefault("ilse") == ilseLosses0 + 1
+            && plain.DpEarned.GetValueOrDefault(Ledger.Loss(Ladder.LedgerKind)) - plainLoss0 == 0 && plain.Exp == plainExp0 && plain.Losses.GetValueOrDefault("ilse") == ilseLosses0 + 1
             && Ledger.Net(plain) == plain.Dp - Profile.StartingDp);
 
         // ---- 11. The story's scenes (W2) ----

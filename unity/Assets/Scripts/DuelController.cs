@@ -1322,7 +1322,7 @@ namespace YgoCampaign.Game
                     if (reward.FirstWin) r.Earnings.Add(("First win", Circuits.FirstWinBonus));
                 }
             }
-            else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
+            else r.Earnings.Add((winner == 1 ? LossLabel(reward) : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             bool tagCleared = winner == 0 && reward.Summary.Contains("cleared");
             if (tagCleared && c.Prize > 0 && !reward.Champion) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
@@ -1603,7 +1603,7 @@ namespace YgoCampaign.Game
                 r.Earnings.Add(("Win", reward.FirstWin ? Library.WinDp : Library.RepeatWinDp));
                 if (reward.FirstWin) r.Earnings.Add(("First-win bonus", Circuits.FirstWinBonus));
             }
-            else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
+            else r.Earnings.Add((winner == 1 ? LossLabel(reward) : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             if (winner == 0 && reward.ClearedCircuit != null)
             {
@@ -1695,7 +1695,7 @@ namespace YgoCampaign.Game
                     if (reward.FirstWin) r.Earnings.Add(("First-win bonus", Circuits.FirstWinBonus));
                 }
             }
-            else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
+            else r.Earnings.Add((winner == 1 ? LossLabel(reward) : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             if (winner == 0 && reward.ClearedCircuit != null && c.Prize > 0) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
             if (winner == 0 && reward.ClearedCircuit != null) { r.Tier = RewardTier.Clear; r.Ribbon = $"CUP CLEARED · {c.Name}"; }
@@ -6146,6 +6146,16 @@ namespace YgoCampaign.Game
             }
         }
 
+        /// <summary>
+        /// The duel just ended because a side conceded (<see cref="DuelRunner.ReasonConceded"/>: your Concede button, or a check
+        /// conceding for a side). A campaign result passes it on: a loss you conceded pays no DP and no EXP (JAK-56,
+        /// <see cref="Circuits.Forfeits"/>; a CPU's concession is a win, paid as one). Draws, turn caps and Yata-locks are not concessions.
+        /// </summary>
+        private bool Conceded => _runner?.Result.Reason == DuelRunner.ReasonConceded;
+
+        /// <summary>A loss's DP row on the results screen: "For the duel", or for a conceded loss (it paid nothing) "Conceded (no DP or EXP)".</summary>
+        private static string LossLabel(DuelReward reward) => reward.Conceded ? "Conceded (no DP or EXP)" : "For the duel";
+
         /// <summary>You concede (from your deck's "Concede the duel?"): the duel ends now, as your loss.</summary>
         private void ConcedeDuel()
         {
@@ -6205,7 +6215,7 @@ namespace YgoCampaign.Game
             if (_campaignTag is { } ct && _watching == null && _campaign.Profile != null)
             {
                 var tagReward = _campaign.Circuits.RecordTag(_campaign.Profile, ct.cup, ct.match, _board.Winner > 1 ? 2 : _board.Winner,
-                    loaner: TeamHasLoaner(_tag, ""));
+                    loaner: TeamHasLoaner(_tag, ""), conceded: Conceded);
                 _campaign.EndLiveDuel();
                 _campaign.AfterDuel(tagReward, "", _tally, TeamHasLoaner(_tag, ""), tag: true);
                 _campaign.Save();
@@ -6220,7 +6230,7 @@ namespace YgoCampaign.Game
             {
                 // An "Every Era" round (the versus screen let only a legal deck of yours start it).
                 var opponent = _campaign.Library.Rounds[fr].Match.Character;
-                var reward = _campaign.Library.RecordFinal(_campaign.Profile, fr, _board.Winner > 1 ? 2 : _board.Winner, _pickDeck[0]);
+                var reward = _campaign.Library.RecordFinal(_campaign.Profile, fr, _board.Winner > 1 ? 2 : _board.Winner, _pickDeck[0], conceded: Conceded);
                 _campaign.EndLiveDuel();
                 _campaign.AfterDuel(reward, "", _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false);
                 _campaign.Save();
@@ -6244,7 +6254,8 @@ namespace YgoCampaign.Game
                 bool built = Library.CountsForStamp(played, played == null ? 0 : _campaign.PassesUsed(played, _campaign.CupRules(lc.cup)));
                 var lendable = Loaners.NameFor(_campaign.Library.Cups[lc.cup].Matches[lc.match].Deck);
                 bool couldLend = _campaign.LoanerDecks().Contains(lendable);
-                var reward = _campaign.Library.Record(_campaign.Profile, lc.cup, lc.match, _board.Winner > 1 ? 2 : _board.Winner, loaner: lent, built: built, deck: _pickDeck[0], played: played);
+                var reward = _campaign.Library.Record(_campaign.Profile, lc.cup, lc.match, _board.Winner > 1 ? 2 : _board.Winner, loaner: lent, built: built, deck: _pickDeck[0], played: played,
+                    conceded: Conceded);
                 _campaign.EndLiveDuel();
                 _campaign.AfterDuel(reward, "", _tally, lent, tag: false);
                 _campaign.Save();
@@ -6264,7 +6275,7 @@ namespace YgoCampaign.Game
                 var opponent = _campaign.Circuits.All[cm.circuit].Matches[cm.match].Character;
                 int shopBefore = _campaign.Circuits.ShopYear(_campaign.Profile);
                 var reward = _campaign.Circuits.Record(_campaign.Profile, cm.circuit, cm.match, _board.Winner > 1 ? 2 : _board.Winner,
-                    loaner: _campaign.IsLoanerDeck(_pickDeck[0]));
+                    loaner: _campaign.IsLoanerDeck(_pickDeck[0]), conceded: Conceded);
                 _campaign.EndLiveDuel(); // its record goes with this save
                 // The Gauntlet cleared opens the Format Library (its scene after the champion's).
                 bool libraryOpened = _campaign.Library.Open(_campaign.Profile, _campaign.Circuits);
@@ -6369,7 +6380,7 @@ namespace YgoCampaign.Game
                     if (reward.FirstWin) r.Earnings.Add(("First-win bonus", Circuits.FirstWinBonus));
                 }
             }
-            else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
+            else r.Earnings.Add((winner == 1 ? LossLabel(reward) : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             // The clear's prize counts last among the rows, with a brighter chime (REWARDS-UI 1.4, Clear).
             if (winner == 0 && reward.ClearedCircuit != null && !reward.Champion) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }

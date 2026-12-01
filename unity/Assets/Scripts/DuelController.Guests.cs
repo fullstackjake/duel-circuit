@@ -248,7 +248,7 @@ namespace YgoCampaign.Game
         {
             if (_guestDuel is not { } gd || _watching != null || _campaign.Profile == null) return false;
             int winner = _board.Winner > 1 ? 2 : _board.Winner;
-            var reward = GuestList.Record(_campaign.Profile, _campaign.Circuits, gd.guest, gd.tag, winner, loaner: GuestLoaner(gd.tag));
+            var reward = GuestList.Record(_campaign.Profile, _campaign.Circuits, gd.guest, gd.tag, winner, loaner: GuestLoaner(gd.tag), conceded: Conceded);
             _campaign.EndLiveDuel();
             _campaign.AfterDuel(reward, "", _tally, GuestLoaner(gd.tag), gd.tag);
             _campaign.Save();
@@ -294,7 +294,7 @@ namespace YgoCampaign.Game
                 r.Earnings.Add((reward.Repeat ? WinLabel(reward, lent) : lent ? "Win (half: loaner deck)" : "Win", reward.Dp - (reward.FirstWin ? g.Prize : 0)));
                 if (reward.FirstWin) r.Earnings.Add(($"First win against {g.Character.Name}", g.Prize));
             }
-            else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
+            else r.Earnings.Add((winner == 1 ? LossLabel(reward) : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (reward.Exp, profile.Level, into, needed);

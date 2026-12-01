@@ -371,15 +371,17 @@ namespace Ygo.Engine.Campaign
         /// (<see cref="FirstClimbDp"/>; the top's first climb adds <see cref="Prize"/> and <see cref="TopTokens"/>), beats a
         /// visitor (<see cref="FirstClimbDp"/>), or moves a sitting on one deck (<see cref="RepeatWinDp"/>; its last deck takes the
         /// rung); a rematch pays <see cref="RepeatWinDp"/>. A loss or a draw keeps your rung, ends a sitting and pays
-        /// <see cref="Circuits.LossDp"/> / <see cref="Circuits.DrawDp"/>. DP through <see cref="Circuits.PayDuel"/> as
+        /// <see cref="Circuits.LossDp"/> / <see cref="Circuits.DrawDp"/>; a loss you <paramref name="conceded"/> pays nothing, no DP and no
+        /// EXP (<see cref="Circuits.Forfeits"/>, JAK-56). DP through <see cref="Circuits.PayDuel"/> as
         /// <see cref="LedgerKind"/>; EXP as a Library duel, its level-ups paying DP only on a first climb or a visitor's first
         /// win (Card Tokens otherwise). Null (nothing recorded) for a win against a seat you can't challenge now.
         /// </summary>
-        public LadderResult? Record(Profile profile, LadderState state, Library library, LadderSeat seat, int winner)
+        public LadderResult? Record(Profile profile, LadderState state, Library library, LadderSeat seat, int winner, bool conceded = false)
         {
             if (winner == 0 && !CanChallenge(profile, state, library, seat)) return null;
             var result = new LadderResult { Seat = seat };
             var reward = result.Reward;
+            reward.Conceded = Circuits.Forfeits(winner, conceded);
             var key = seat.Key;
             bool wonBefore = Beaten(state, seat);
             int prize = 0;
@@ -436,15 +438,15 @@ namespace Ygo.Engine.Campaign
             }
             else
             {
-                reward.Dp = winner == 2 ? Circuits.DrawDp : Circuits.LossDp;
+                reward.Dp = reward.Conceded ? 0 : winner == 2 ? Circuits.DrawDp : Circuits.LossDp;
                 if (winner == 1) profile.Losses[seat.Character.Id] = profile.Losses.TryGetValue(seat.Character.Id, out var l) ? l + 1 : 1;
                 // A loss or a draw ends a sitting in progress (the next starts again at its first deck).
                 if (seat.IsSitting && !wonBefore && state.Sitting > 0) { state.Sitting = 0; result.SittingReset = true; }
-                parts.Add($"+{reward.Dp} DP for the duel" + (result.SittingReset ? $" · the sitting starts over at {DeckFor(seat, state)}" : ""));
+                parts.Add((reward.Conceded ? Circuits.ConcededSummary : $"+{reward.Dp} DP for the duel") + (result.SittingReset ? $" · the sitting starts over at {DeckFor(seat, state)}" : ""));
             }
             Circuits.PayDuel(profile, LedgerKind, winner, reward.Dp, prize);
             profile.NoteResult(LedgerKind + ":" + key, winner);
-            reward.Exp = Leveling.DuelExp(library.ExpCircuit, winner, reward.FirstWin);
+            reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(library.ExpCircuit, winner, reward.FirstWin);
             reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: reward.FirstWin);
             reward.Summary = string.Join(" · ", parts);
             foreach (var up in reward.LevelUps)
@@ -454,18 +456,17 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// A ladder duel left live (the app closed mid-duel), settled as the loss it counts as: rung kept, a sitting ended,
-        /// <see cref="Circuits.LossDp"/> paid as "ladder.loss". <paramref name="seatKey"/> is the seat's <see cref="LadderSeat.Key"/>
+        /// A ladder duel left live (the app closed mid-duel), settled as the loss it counts as: rung kept, a sitting ended, paid as
+        /// a concession (nothing: <see cref="Circuits.Forfeits"/>, JAK-56). <paramref name="seatKey"/> is the seat's <see cref="LadderSeat.Key"/>
         /// (what chunk 1b keeps in the LiveDuel); null when the data no longer has that seat.
         /// </summary>
         public LadderResult? SettleLoss(Profile profile, LadderState state, Library library, string seatKey) =>
-            SeatByKey(seatKey) is LadderSeat seat ? Record(profile, state, library, seat, 1) : null;
+            SeatByKey(seatKey) is LadderSeat seat ? Record(profile, state, library, seat, 1, conceded: true) : null;
 
         /// <summary>
         /// A live ladder duel settled as a plain loss when there's no ladder to settle it on (none loaded, or a seat the data no
-        /// longer has): the holder's id read from <paramref name="seatKey"/>, <see cref="Circuits.LossDp"/> as "ladder.loss", the
-        /// loss counted, a sitting in progress ended (a sitting is the only seat you can duel while one runs), EXP with no level
-        /// DP. Nothing else moves. LiveDuels.Settle uses it, so a live ladder duel is never dropped unpaid.
+        /// longer has): the holder's id read from <paramref name="seatKey"/>, the loss counted, a sitting in progress ended (a sitting
+        /// is the only seat you can duel while one runs), paid as a concession: no DP, no EXP (JAK-56). Nothing else moves. LiveDuels.Settle uses it, so a live ladder duel is never dropped unpaid.
         /// </summary>
         public static LadderResult PlainLoss(Profile profile, LadderState state, Library library, string seatKey)
         {
@@ -474,15 +475,11 @@ namespace Ygo.Engine.Campaign
             var who = new Personality { Id = id, Name = id };
             var result = new LadderResult { Seat = new LadderSeat { Character = who, Rung = seatKey.StartsWith(RungPrefix) ? 1 : 0 } };
             var reward = result.Reward;
-            reward.Dp = Circuits.LossDp;
+            reward.Conceded = true;
             if (id.Length > 0) profile.Losses[id] = profile.Losses.TryGetValue(id, out var l) ? l + 1 : 1;
             if (state.Sitting > 0) { state.Sitting = 0; result.SittingReset = true; }
-            Circuits.PayDuel(profile, LedgerKind, 1, reward.Dp);
             profile.NoteResult(LedgerKind + ":" + seatKey, 1);
-            reward.Exp = Leveling.DuelExp(library.ExpCircuit, 1, false);
-            reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: false);
-            reward.Summary = $"+{reward.Dp} DP for the duel" + string.Concat(reward.LevelUps.Select(up => " · " + Leveling.Describe(up)));
-            result.Events.AddRange(reward.LevelUps.Select(u => "level:" + u.Level));
+            reward.Summary = Circuits.ConcededSummary;
             return result;
         }
 

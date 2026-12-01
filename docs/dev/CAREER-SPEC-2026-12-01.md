@@ -1099,6 +1099,11 @@ characters a story line.
 
 ## 11. Traps
 
+- **From the concede fix (JAK-56, built first):** `DuelReward.Conceded` means "paid nothing as a forfeit", not "the duel
+  ended by a concession". It is true for a concession and for a quit settled at load, and false for a conceded Locals or
+  alley game. Never derive the Career's `Conceded` or `Left` end reason from it: take it from the runner's end reason, and
+  set `Left` at `LiveDuels.Settle`, as section 7 says.
+
 1. **Inside or outside `Circuits.Record`:** the Career is called after a result is recorded, never inside a record
    method. JAK-31's `Arbitrage.Champions.cs` C1 (exactly 3 x `ChampionWinDp` an early-farm lap) and C2 (`other == 0`,
    at most 80,000 a champion lap) call only `Record`/`RecordTag`; they stay correct only while that holds. Don't edit

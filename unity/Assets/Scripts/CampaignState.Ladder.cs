@@ -53,9 +53,9 @@ namespace YgoCampaign.Game
             return Problems(_library.Load(deck), LadderRules);
         }
 
-        /// <summary>Records a ladder duel against <paramref name="seat"/> (null: nothing recorded, a seat you can't challenge now).</summary>
-        public LadderResult? RecordLadder(LadderSeat seat, int winner) =>
-            Profile == null ? null : Ladder.Record(Profile, Profile.Ladder, Library, seat, winner);
+        /// <summary>Records a ladder duel against <paramref name="seat"/> (null: nothing recorded, a seat you can't challenge now); a loss you <paramref name="conceded"/> pays nothing (JAK-56).</summary>
+        public LadderResult? RecordLadder(LadderSeat seat, int winner, bool conceded = false) =>
+            Profile == null ? null : Ladder.Record(Profile, Profile.Ladder, Library, seat, winner, conceded);
 
         /// <summary>Loads the ladder (the constructor's, right after the Library and the guests): a seat whose deck isn't installed is left out.</summary>
         private void LoadLadder(string campaignFolder, IEnumerable<Ygo.Engine.AI.Personality> roster)

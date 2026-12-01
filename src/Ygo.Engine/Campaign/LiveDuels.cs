@@ -48,8 +48,9 @@ namespace Ygo.Engine.Campaign
     /// through the same call a real loss makes (<see cref="Circuits.Record"/>, <see cref="Circuits.RecordTag"/>,
     /// <see cref="Library.Record"/>, <see cref="Library.RecordFinal"/>, <see cref="GuestList.Record"/>,
     /// <see cref="Brackets.RecordYours"/>, <see cref="Campaign.Ladder.SettleLoss"/>), then the card unlocks' <see cref="CardUnlocks.AfterDuel"/> as after any result:
-    /// the duel's DP, EXP and level-ups, the loss counted, the run of losses, the ledger's ".loss" lines; a Locals game is
-    /// lost in the bracket (the placement paid, half with a loaner), never replayed.
+    /// the loss counted, the run of losses, duels played. A duel left mid-way is a concession (JAK-56: <see cref="Circuits.Forfeits"/>):
+    /// no DP, no EXP, no level-ups, as a conceded loss records it. A Locals game is lost in the bracket (the placement paid, half with
+    /// a loaner, its EXP as a played loss: the entry fee bounds it), never replayed. A crash can't be told from a quit: it settles the same.
     /// </summary>
     public static class LiveDuels
     {
@@ -83,7 +84,7 @@ namespace Ygo.Engine.Campaign
             {
                 case Circuit when In(e, circuits.All.Count) && In(m, circuits.All[e].Matches.Count):
                     s.Opponent = circuits.All[e].Matches[m].Character.Name;
-                    s.Reward = circuits.Record(profile, e, m, 1, live.Loaner);
+                    s.Reward = circuits.Record(profile, e, m, 1, live.Loaner, conceded: true);
                     band = circuits.All[e].Band;
                     s.Events = Story.Events(circuits, e, s.Reward);
                     // As after a real result: a save that should have the Library gets it (its scene with the rest).
@@ -92,22 +93,22 @@ namespace Ygo.Engine.Campaign
                 case TagCup when In(e, circuits.TagCups.Count) && In(m, circuits.TagCups[e].Matches.Count):
                     var (lead, partner) = circuits.TagCups[e].Matches[m];
                     s.Opponent = $"{lead.Character.Name} & {partner.Character.Name}";
-                    s.Reward = circuits.RecordTag(profile, e, m, 1, live.Loaner);
+                    s.Reward = circuits.RecordTag(profile, e, m, 1, live.Loaner, conceded: true);
                     s.Events = s.Reward.LevelUps.Select(u => "level:" + u.Level).ToList();
                     break;
                 case Cup when In(e, library.Cups.Count) && In(m, library.Cups[e].Matches.Count):
                     s.Opponent = library.Cups[e].Matches[m].Character.Name;
-                    s.Reward = library.Record(profile, e, m, 1, live.Loaner, built: false);
+                    s.Reward = library.Record(profile, e, m, 1, live.Loaner, built: false, conceded: true);
                     s.Events = Library.Events(s.Reward);
                     break;
                 case Round when In(e, library.Rounds.Count):
                     s.Opponent = library.Rounds[e].Match.Character.Name;
-                    s.Reward = library.RecordFinal(profile, e, 1, "");
+                    s.Reward = library.RecordFinal(profile, e, 1, "", conceded: true);
                     s.Events = Library.Events(s.Reward);
                     break;
                 case Guest when guests.All.FirstOrDefault(g => g.Character.Id == live.Guest) is Campaign.Guest guest:
                     s.Opponent = live.Tag ? $"{guest.Character.Name} & {guest.Partner.Name}" : guest.Character.Name;
-                    s.Reward = GuestList.Record(profile, circuits, guest, live.Tag, 1, live.Loaner);
+                    s.Reward = GuestList.Record(profile, circuits, guest, live.Tag, 1, live.Loaner, conceded: true);
                     break;
                 case Ladder:
                     // On the ladder passed, as its loss (rung kept, a sitting ended); with no ladder, or a seat it no longer has,

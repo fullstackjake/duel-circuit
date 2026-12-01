@@ -1850,6 +1850,11 @@ namespace Ygo.Engine.Campaign
         public List<(string id, int wins)> WinsAdded = new List<(string id, int wins)>();
         /// <summary>The card unlocks this result paid or offered (filled by <see cref="CardUnlocks.AfterDuel"/>).</summary>
         public List<Grant> Grants = new List<Grant>();
+        /// <summary>
+        /// A loss you conceded, or a duel left mid-way and settled as a loss (<see cref="LiveDuels.Settle"/>): counted as a loss,
+        /// paid nothing (no DP, no EXP: <see cref="Circuits.Forfeits"/>; JAK-56). Never saved.
+        /// </summary>
+        public bool Conceded;
     }
 
     /// <summary>
@@ -1919,6 +1924,18 @@ namespace Ygo.Engine.Campaign
     public sealed class Circuits
     {
         public const int LossDp = 50, DrawDp = 100, FirstWinBonus = 200;
+
+        /// <summary>
+        /// Whether a result is a forfeit that pays nothing (JAK-56, the concede loop): a loss (<paramref name="winner"/> 1) you
+        /// <paramref name="conceded"/>, from the duel's end reason (<see cref="DuelRunner.ReasonConceded"/>) or a duel left mid-way
+        /// (<see cref="LiveDuels.Settle"/>). It still counts as a loss (the record, the run of losses, duels played) but pays no DP
+        /// and no EXP (so no level-ups). A loss played to the end pays <see cref="LossDp"/> and its EXP as before; a draw or a
+        /// turn-cap ending is never a concession.
+        /// </summary>
+        public static bool Forfeits(int winner, bool conceded) => conceded && winner == 1;
+
+        /// <summary>A forfeit's results summary (<see cref="Forfeits"/>).</summary>
+        public const string ConcededSummary = "Conceded: no DP or EXP for the duel";
 
         /// <summary>A rematch's DP: a win in a match (circuit, Tag Cup or guest) already won before, as the Library pays.</summary>
         public const int RepeatWinDp = Library.RepeatWinDp; // 150
@@ -2487,9 +2504,9 @@ namespace Ygo.Engine.Campaign
         /// <see cref="RepeatWinDp"/>, and any result there pays its level-ups in Card Tokens only. A win with your
         /// <paramref name="loaner"/> deck pays half the duel's DP (the prize in full).
         /// </summary>
-        public DuelReward RecordTag(Profile profile, int cup, int match, int winner, bool loaner = false)
+        public DuelReward RecordTag(Profile profile, int cup, int match, int winner, bool loaner = false, bool conceded = false)
         {
-            var reward = new DuelReward();
+            var reward = new DuelReward { Conceded = Forfeits(winner, conceded) };
             var c = TagCups[cup];
             var key = TagKey(cup, match);
             // A match already won before this duel: a win is a rematch (RepeatWinDp), and any result's level-ups pay tokens.
@@ -2526,12 +2543,12 @@ namespace Ygo.Engine.Campaign
             }
             else
             {
-                reward.Dp = winner == 2 ? DrawDp : LossDp;
-                reward.Summary = $"+{reward.Dp} DP for the duel";
+                reward.Dp = reward.Conceded ? 0 : winner == 2 ? DrawDp : LossDp;
+                reward.Summary = reward.Conceded ? ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
             PayDuel(profile, Ledger.Tag, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
-            reward.Exp = Leveling.DuelExp(c.After, winner, reward.FirstWin);
+            reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(c.After, winner, reward.FirstWin);
             reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: !wonBefore);
             reward.Summary += LevelParts(reward.LevelUps);
             return reward;
@@ -2585,9 +2602,9 @@ namespace Ygo.Engine.Campaign
         /// already won) pays <see cref="RepeatWinDp"/>, and any result in a won match pays its level-ups in Card Tokens only. A
         /// win with a <paramref name="loaner"/> deck pays half the duel's DP (the circuit's prize still in full).
         /// </summary>
-        public DuelReward Record(Profile profile, int circuit, int match, int winner, bool loaner = false)
+        public DuelReward Record(Profile profile, int circuit, int match, int winner, bool loaner = false, bool conceded = false)
         {
-            var reward = new DuelReward();
+            var reward = new DuelReward { Conceded = Forfeits(winner, conceded) };
             var opponent = All[circuit].Matches[match].Character;
             // A match already won before this duel: a win is a rematch (RepeatWinDp), and any result's level-ups pay tokens.
             bool wonBefore = profile.HasWon(circuit, match);
@@ -2649,14 +2666,14 @@ namespace Ygo.Engine.Campaign
             }
             else
             {
-                reward.Dp = winner == 2 ? DrawDp : LossDp;
+                reward.Dp = reward.Conceded ? 0 : winner == 2 ? DrawDp : LossDp;
                 if (winner == 1) profile.Losses[opponent.Id] = (profile.Losses.TryGetValue(opponent.Id, out var l) ? l : 0) + 1;
-                reward.Summary = $"+{reward.Dp} DP for the duel";
+                reward.Summary = reward.Conceded ? ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
             PayDuel(profile, Ledger.Circuit, winner, reward.Dp, prize);
             profile.NoteResult(Profile.MatchKey(circuit, match), winner);
-            // EXP, and whatever the levels it reaches pay.
-            reward.Exp = Leveling.DuelExp(circuit, winner, reward.FirstWin) + (reward.ClearedCircuit != null ? Leveling.CircuitClearExp : 0);
+            // EXP, and whatever the levels it reaches pay (a forfeit: none).
+            reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(circuit, winner, reward.FirstWin) + (reward.ClearedCircuit != null ? Leveling.CircuitClearExp : 0);
             NoteBand(profile); // before the level-ups, so a new band counts from the level you reach it at
             reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: !wonBefore);
             reward.Summary += LevelParts(reward.LevelUps);

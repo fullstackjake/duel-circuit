@@ -146,7 +146,7 @@ namespace YgoCampaign.Game
         {
             if (_ladderDuel is not LadderSeat seat || _watching != null || _campaign.Profile == null) return false;
             int winner = _board.Winner > 1 ? 2 : _board.Winner;
-            var result = _campaign.RecordLadder(seat, winner);
+            var result = _campaign.RecordLadder(seat, winner, Conceded);
             _lastLadderResult = result;
             _campaign.EndLiveDuel();
             if (result == null)
@@ -204,7 +204,7 @@ namespace YgoCampaign.Game
                     : result.SittingWin ? $"Sitting: {result.SittingAfter} of {seat.Decks.Count}" : "Rematch", duelDp));
                 if (result.TopReached) r.Earnings.Add(("The top: prize", ladder.Prize));
             }
-            else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
+            else r.Earnings.Add((winner == 1 ? LossLabel(reward) : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (reward.Exp, profile.Level, into, needed);

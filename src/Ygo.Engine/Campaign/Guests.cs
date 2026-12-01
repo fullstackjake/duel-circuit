@@ -242,9 +242,9 @@ namespace Ygo.Engine.Campaign
         /// the guest (and their partner), so they can partner you afterwards. A win with your <paramref name="loaner"/> deck
         /// pays half the duel's DP (the prize in full).
         /// </summary>
-        public static DuelReward Record(Profile profile, Circuits circuits, Guest guest, bool tag, int winner, bool loaner = false)
+        public static DuelReward Record(Profile profile, Circuits circuits, Guest guest, bool tag, int winner, bool loaner = false, bool conceded = false)
         {
-            var reward = new DuelReward();
+            var reward = new DuelReward { Conceded = Circuits.Forfeits(winner, conceded) };
             int circuit = circuits.Current(profile);
             var key = Key(guest, tag);
             // Won before (this cycle): a win is a rematch (Circuits.RepeatWinDp), and any result's level-ups pay tokens.
@@ -273,13 +273,13 @@ namespace Ygo.Engine.Campaign
             }
             else
             {
-                reward.Dp = winner == 2 ? Circuits.DrawDp : Circuits.LossDp;
+                reward.Dp = reward.Conceded ? 0 : winner == 2 ? Circuits.DrawDp : Circuits.LossDp;
                 if (winner == 1) profile.Losses[guest.Character.Id] = (profile.Losses.TryGetValue(guest.Character.Id, out var l) ? l : 0) + 1;
-                reward.Summary = $"+{reward.Dp} DP for the duel";
+                reward.Summary = reward.Conceded ? Circuits.ConcededSummary : $"+{reward.Dp} DP for the duel";
             }
             Circuits.PayDuel(profile, Ledger.Guest, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
-            reward.Exp = Leveling.DuelExp(circuit, winner, reward.FirstWin);
+            reward.Exp = reward.Conceded ? 0 : Leveling.DuelExp(circuit, winner, reward.FirstWin);
             reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: !rematch);
             reward.Summary += Circuits.LevelParts(reward.LevelUps);
             return reward;

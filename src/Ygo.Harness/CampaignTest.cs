@@ -927,6 +927,8 @@ public static class CampaignTest
         failures += AlleyTest.Run(cards, root, printings, roster, circuits, library, starter);
         failures += HeadlinerTest.Run(cards, root, printings, roster, circuits, library, starter);
         failures += LiveDuelTest.Run(cards, root, printings, catalog, roster, circuits, library, guests, starter);
+        // The concede loop (JAK-56, docs/dev/CONCEDE-FIX-SPEC-2026-12-01.md): a conceded loss pays no DP and no EXP in every mode.
+        failures += ConcedeTest.Run(cards, root, printings, roster, circuits, library, guests, starter);
         failures += StoryPlacesTest.Run(cards, root, library);
         // Find in packs (docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md, Part E): one card's odds in a pack, and the packs that hold it.
         failures += FindInPacksChecks(cards, root, printings, catalog, circuits, starter);

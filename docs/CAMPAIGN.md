@@ -127,6 +127,8 @@ Gauntlet at the top.
 - A win pays DP. Later circuits pay more.
 - The first time you win a match, you get 200 DP more.
 - A loss pays 50 DP and a draw 100 DP, so you always earn something.
+- **A loss you concede pays nothing** (no DP, no EXP) but still counts as a loss, and the same goes for a duel you leave
+  by quitting the game mid-duel or lose to a crash (Locals and the Back Alley keep their own rules).
 - **A rematch pays 150 DP.** That's a win in a match you've already won, in a circuit, a Tag Cup or against a guest. With
   a loaner deck it pays 75. Level-ups in a match you've already won pay Card Tokens, not DP. First wins and prizes pay as
   before.
