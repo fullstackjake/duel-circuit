@@ -31,6 +31,10 @@
 #                        first ladder win against them; Ilse's: her rung falls) | ladderrung:<n> | laddertop (the top reached)
 #                        | finale (the post-game's strands closed: the Every Era corkboard and alley-closing, plus the
 #                        Invitational once No Limits is ready; so the finale's text never mentions No Limits)
+#                        | the Scorebook's (docs/dev/CAREER-SPEC-2026-12-01.md section 4.5): scorebook (the first accomplishment of
+#                        the save, or the third counted duel if none came first; once) | accomplish:<id> (an accomplishment's
+#                        first earning or a line's first tier, campaign/accomplishments.txt; no scene yet) | careertrophy (the
+#                        save's first top-tier trophy poster) | careerbackfill (an old save's first load, when the back-fill paid)
 #   place: <key>         where it plays, the backdrop behind it (optional): shop-floor | shop-night (the shop after closing)
 #                        | corkboard (out front) | back-room | library | every-era (the final's long table) | hall
 #                        | alley | basement | van | depot. Without one, the trigger's family picks: the alley's the alley
@@ -2099,3 +2103,22 @@ old-gus: Word got round you're back at table one. Every regular rebuilt their de
 hollis: A champion's lap. Expect every duelist to have read your notes.
 vera: They're all coming for you now. Good. So am I.
 old-gus: Same tables. Different decks. Don't look at me, I just sell the sleeves.
+
+# The Scorebook (docs/dev/CAREER-SPEC-2026-12-01.md section 10): Gus keeps the book. All three play once.
+scene: scorebook
+when: scorebook
+old-gus: Been keeping this since you walked in. Every duel. Don't let it go to your head.
+old-gus: It's a ledger, not a trophy case. Though I did buy a nicer pen.
+old-gus: Fancy plays get a mark. Long habits get a bigger one. I don't miss much.
+old-gus: Open it from your wallet, or the menu. First page is yours.
+
+scene: scorebook-memory
+when: careerbackfill
+old-gus: Found my old tally under the till. Paid you what it says. My handwriting, my rules.
+old-gus: The wins I remember. The fancy plays, not so much. Those I'll write down from here on.
+old-gus: If I got your count wrong, tell me. Then don't expect me to change it.
+
+scene: scorebook-trophy
+when: careertrophy
+old-gus: A whole poster. Nobody's earned one off me before. I'll go find a nail.
+old-gus: It goes somewhere good. Not by the coffee machine. I've learned that one the hard way.

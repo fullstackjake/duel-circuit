@@ -1,0 +1,380 @@
+# Duel Circuit: accomplishments (docs/dev/CAREER-SPEC-2026-12-01.md). Stat keys are fixed in code
+# (DuelStats.Keys, CareerStats.Keys); everything that pays is here. Ids are permanent: saves record them. LF only.
+#   rule: <name> <value>                repeat-unit 25 | repeat-slots 3 | repeat-share 2 (half the win's DP; 6 = a
+#                                       sixth) | repeat-rematches yes (no: a match already won pays no repeat)
+#   acc: <id> | <scope> | <name>        scope: duel | day | week | career. Name at most 32 characters
+#   text: <line>                        the one-line condition the player reads, at most 70 characters
+#   need: <check> [<check>...]          all must hold. <key><op><n> with op >= <= ==, or a flag: won | second | tag
+#                                       | own (no loaner, lent or rental deck) | mode:<mode>. A bare key is this
+#                                       duel's value; career.<key> a career total; best.<key> a best;
+#                                       day.<key> / week.<key> the calendar's buckets
+#   count: <value>                      career only: what the tiers read (career.<key> or best.<key>)
+#   tiers: <n>, <n>, ...                career only: thresholds, ascending
+#   pays: <reward>... [; <reward>...]   duel: the first earning; career: one group per tier, ";" between tiers.
+#                                       reward: dp:<n> | tokens:<n> | title:<id> | poster:<id> | album:<id> | scene:<id>
+#   repeat: dp:<n> | none               duel only; default none; paid under the rule: lines
+#   tag: yes                            counts in tag duels (default: one-on-one only)
+#   days: mon,tue,... | any             day scope only: weekdays it can be offered
+#   hidden: <hint> | <where>            a secret: not listed until found
+#   title: <id> | <text>                a plate title, at most 22 characters
+#   poster: <id> | <title> | <tagline> | <#RRGGBB>   a trophy poster: ink only, no card
+# Modes for mode:: circuit tag guest cup final locals ladder alley bracket road.
+# day, week and hidden are parsed and checked but never offered until the calendar and secrets ship.
+
+rule: repeat-unit 25
+rule: repeat-slots 3
+rule: repeat-share 2
+rule: repeat-rematches yes
+
+acc: heavy-hitter | duel | Heavy Hitter
+text: Win after landing one hit of 3,000 damage or more
+need: won bighit>=3000
+pays: dp:100
+repeat: none
+
+acc: knockout | duel | Knockout Blow
+text: Win after landing one hit of 8,000 damage or more
+need: won bighit>=8000
+pays: dp:250
+repeat: dp:25
+
+acc: one-turn | duel | One-Turn Wonder
+text: Win after dealing 8,000 damage in a single turn
+need: won turndmg>=8000
+pays: dp:250
+repeat: dp:25
+
+acc: spotless | duel | Spotless
+text: Win without taking a point of damage
+need: won taken==0
+pays: dp:100
+repeat: dp:25
+
+acc: last-light | duel | Last Light
+text: Win after damage brought you to 500 LP or less
+need: won lowlp<=500
+pays: dp:250
+repeat: none
+
+acc: turnabout | duel | Turnabout
+text: Win after trailing by 5,000 LP or more
+need: won gap>=5000
+pays: dp:250
+repeat: none
+
+acc: swarm | duel | Swarm
+text: Win after summoning 5 times in one turn
+need: won turnsummons>=5
+pays: dp:100
+repeat: dp:25
+
+acc: grand-parade | duel | Grand Parade
+text: Win after summoning 10 times in one turn
+need: won turnsummons>=10
+pays: dp:250
+repeat: dp:25
+
+acc: effect-engine | duel | Effect Engine
+text: Win after playing 8 Effect Monsters in one duel
+need: won effectmon>=8
+pays: dp:100
+repeat: dp:25
+
+acc: trapper | duel | Trapper
+text: Win after playing 4 Trap Cards in one duel
+need: won traps>=4
+pays: dp:100
+repeat: dp:25
+
+acc: spellbook | duel | Open Spellbook
+text: Win after playing 6 Spell Cards in one duel
+need: won spells>=6
+pays: dp:100
+repeat: dp:25
+
+acc: full-hand | duel | Full Hand
+text: Win after playing a monster, a Spell, a Trap and a monster effect
+need: won monsters>=1 spells>=1 traps>=1 moneffects>=1
+pays: dp:100
+repeat: none
+
+acc: chain-gang | duel | Chain Gang
+text: Win a duel that built a chain 4 links long
+need: won chainlen>=4
+pays: dp:100
+repeat: dp:25
+
+acc: quick-draw | duel | Quick Draw
+text: Win by turn 4
+need: won turns<=4
+pays: dp:250
+repeat: dp:25
+
+acc: second-wind | duel | Second Wind
+text: Go second and win by turn 6
+need: won second turns<=6
+pays: dp:250
+repeat: dp:25
+
+acc: late-surge | duel | Late Surge
+text: Go second, deal 8,000 damage in one turn, and win
+need: won second turndmg>=8000
+pays: dp:250
+repeat: dp:25
+
+acc: old-school | duel | Old School
+text: Finish the duel with a Normal Monster's attack
+need: won finnormal==1
+pays: dp:100
+repeat: none
+
+acc: big-finish | duel | Big Finish
+text: Finish the duel with an Extra Deck monster's attack
+need: won finextra==1
+pays: dp:100
+repeat: none
+
+acc: fireworks | duel | Fireworks
+text: Finish the duel with effect damage
+need: won fineffect==1
+pays: dp:100
+repeat: none
+
+acc: full-spectrum | duel | Full Spectrum
+text: Win after summoning three kinds of Extra Deck monster
+need: won extrakinds>=3
+pays: dp:250
+repeat: dp:25
+
+acc: clean-sweep | duel | Clean Sweep
+text: Destroy 3 monsters in battle in one turn, and win
+need: won turnkills>=3
+pays: dp:100
+repeat: dp:25
+
+acc: open-road | duel | Open Road
+text: Win after declaring 4 direct attacks
+need: won direct>=4
+pays: dp:100
+repeat: dp:25
+
+acc: deep-pockets | duel | Deep Pockets
+text: Draw 4 extra cards in one turn, and win
+need: won turnextradraws>=4
+pays: dp:100
+repeat: dp:25
+
+acc: steep-price | duel | Steep Price
+text: Win after paying 4,000 LP or more in costs
+need: won paid>=4000
+pays: dp:100
+repeat: none
+
+acc: long-haul | duel | Long Haul
+text: Win a duel that lasted 20 turns or more
+need: won turns>=20
+pays: title:marathoner
+repeat: none
+
+acc: tag-closer | duel | Closing Act
+text: In a tag duel, land the finishing hit yourself
+need: won tag youfinished==1
+pays: dp:100
+repeat: dp:25
+tag: yes
+
+acc: trapsmith | career | Trapsmith
+text: Play Trap Cards
+count: career.traps
+tiers: 50, 250, 1000, 3000
+pays: dp:100; dp:400; tokens:1 title:trapsmith; dp:1500 poster:trapsmith
+
+acc: spellwright | career | Spellwright
+text: Play Spell Cards
+count: career.spells
+tiers: 100, 500, 2000, 6000
+pays: dp:100; dp:400; tokens:1 title:spellwright; dp:1500 poster:spellwright
+
+acc: summoner | career | Summoner
+text: Play monsters
+count: career.monsters
+tiers: 150, 1000, 4000, 12000
+pays: dp:100; dp:400; tokens:1 title:summoner; dp:1500 poster:summoner
+
+acc: effect-collector | career | Engine Room
+text: Play Effect Monsters
+count: career.effectmon
+tiers: 150, 1000, 3500, 10000
+pays: dp:100; dp:400; tokens:1 title:effect-collector; dp:1500 poster:effect-collector
+
+acc: plain-and-proud | career | Plain and Proud
+text: Play Normal Monsters
+count: career.normalmon
+tiers: 25, 100, 400, 1000
+pays: dp:100; dp:400; tokens:1 title:plain-and-proud; dp:1500 poster:plain-and-proud
+
+acc: fuser | career | Melting Pot
+text: Fusion Summon from your Extra Deck
+count: career.fusion
+tiers: 20, 100, 400, 1200
+pays: dp:100; dp:400; tokens:1 title:fuser; dp:1500 poster:fuser
+
+acc: tuner | career | In Tune
+text: Synchro Summon from your Extra Deck
+count: career.synchro
+tiers: 20, 100, 400, 1200
+pays: dp:100; dp:400; tokens:1 title:tuner; dp:1500 poster:tuner
+
+acc: stacker | career | Stacked
+text: Xyz Summon from your Extra Deck
+count: career.xyz
+tiers: 20, 100, 400, 1200
+pays: dp:100; dp:400; tokens:1 title:stacker; dp:1500 poster:stacker
+
+acc: linker | career | Linked Up
+text: Link Summon from your Extra Deck
+count: career.link
+tiers: 20, 100, 400, 1200
+pays: dp:100; dp:400; tokens:1 title:linker; dp:1500 poster:linker
+
+acc: rite | career | By the Rite
+text: Ritual Summon
+count: career.ritual
+tiers: 5, 25, 100, 300
+pays: dp:100; dp:400; tokens:1 title:rite; dp:1500 poster:rite
+
+acc: offering | career | Heavy Offering
+text: Tribute Summon
+count: career.tribute
+tiers: 10, 50, 200, 600
+pays: dp:100; dp:400; tokens:1 title:offering; dp:1500 poster:offering
+
+acc: damage-dealer | career | Damage Dealer
+text: Deal damage
+count: career.dealt
+tiers: 100000, 500000, 2000000, 6000000
+pays: dp:100; dp:400; tokens:1 title:damage-dealer; dp:1500 poster:damage-dealer
+
+acc: slow-burn | career | Slow Burn
+text: Deal effect damage
+count: career.burndmg
+tiers: 25000, 100000, 500000, 1500000
+pays: dp:100; dp:400; tokens:1 title:slow-burn; dp:1500 poster:slow-burn
+
+acc: straight-shot | career | Straight Shot
+text: Declare direct attacks
+count: career.direct
+tiers: 50, 300, 1000, 3000
+pays: dp:100; dp:400; tokens:1 title:straight-shot; dp:1500 poster:straight-shot
+
+acc: wrecker | career | Wrecking Crew
+text: Destroy monsters in battle
+count: career.battlekills
+tiers: 50, 250, 1000, 4000
+pays: dp:100; dp:400; tokens:1 title:wrecker; dp:1500 poster:wrecker
+
+acc: victor | career | Victor
+text: Win duels
+count: career.wins
+tiers: 10, 50, 250, 1000, 2500
+pays: dp:100; dp:400; tokens:1 title:victor; dp:1500 poster:victor; title:victor-legend
+
+acc: well-met | career | Well Met
+text: Beat different duelists
+count: career.beaten
+tiers: 10, 25, 50, 80
+pays: dp:100; dp:400; tokens:1 title:well-met; dp:1500 poster:well-met
+
+acc: spotless-run | career | Not a Scratch
+text: Win without taking damage
+count: career.flawless
+tiers: 1, 10, 50, 200
+pays: dp:100; dp:400; tokens:1 title:spotless-run; dp:1500 poster:spotless-run
+
+acc: never-out | career | Never Out
+text: Win from 1,000 LP or less
+count: career.comeback
+tiers: 1, 10, 30, 100
+pays: dp:100; dp:400; tokens:1 title:never-out; dp:1500 poster:never-out
+
+acc: from-behind | career | From Behind
+text: Win going second
+count: career.secondwins
+tiers: 10, 40, 150, 500
+pays: dp:100; dp:400; tokens:1 title:from-behind; dp:1500 poster:from-behind
+
+acc: chain-maker | career | Chain Maker
+text: Add chain links
+count: career.links
+tiers: 250, 1500, 6000, 18000
+pays: dp:100; dp:400; tokens:1 title:chain-maker; dp:1500 poster:chain-maker
+
+acc: bookworm | career | Bookworm
+text: Draw cards
+count: career.drawn
+tiers: 300, 2000, 6000, 18000
+pays: dp:100; dp:400; tokens:1 title:bookworm; dp:1500 poster:bookworm
+
+acc: many-hands | career | Many Hands
+text: Win with different decks of your own
+count: career.owndeckswon
+tiers: 3, 10, 25, 50
+pays: dp:100; dp:400; tokens:1 title:many-hands; dp:1500 poster:many-hands
+
+acc: streaker | career | On a Roll
+text: Win duels in a row
+count: best.streak
+tiers: 5, 10, 20, 40
+pays: dp:100; dp:400; tokens:1 title:streaker; dp:1500 poster:streaker
+
+title: trapsmith | Trapsmith
+title: straight-shot | Straight Shooter
+title: spellwright | Spellwright
+title: wrecker | Wrecking Crew
+title: summoner | Summoner
+title: victor | Victor
+title: effect-collector | Engine Room Regular
+title: victor-legend | Shop Legend
+title: plain-and-proud | Plain and Proud
+title: well-met | Well Met
+title: fuser | Melting Pot
+title: spotless-run | Not a Scratch
+title: tuner | In Tune
+title: never-out | Never Out
+title: stacker | Rank and File
+title: from-behind | From Behind
+title: linker | Linked Up
+title: chain-maker | Chain Maker
+title: rite | Keeper of Rites
+title: bookworm | Bookworm
+title: offering | Heavy Offering
+title: many-hands | Many Hands
+title: damage-dealer | Damage Dealer
+title: streaker | On a Roll
+title: slow-burn | Slow Burn
+title: marathoner | Marathoner
+
+poster: trapsmith | Trapsmith | Three thousand traps, sprung | #8A3FB8
+poster: spellwright | Spellwright | Six thousand spells, cast | #2F6FB8
+poster: summoner | Summoner | Twelve thousand monsters on the field | #B8432F
+poster: effect-collector | Engine Room | Ten thousand effects, humming | #C8901E
+poster: plain-and-proud | Plain and Proud | A thousand plain monsters, no tricks | #8A8A80
+poster: fuser | Melting Pot | Twelve hundred fusions | #7A4FB8
+poster: tuner | In Tune | Twelve hundred synchros | #2F9AA8
+poster: stacker | Stacked | Twelve hundred Xyz | #3F3F8A
+poster: linker | Linked Up | Twelve hundred links | #2F8A5A
+poster: rite | By the Rite | Three hundred rituals, done properly | #5A3F8A
+poster: offering | Heavy Offering | Six hundred tributes | #8A5A2F
+poster: damage-dealer | Damage Dealer | Six million damage, give or take | #B82F4F
+poster: slow-burn | Slow Burn | A million and a half, a point at a time | #D9733F
+poster: straight-shot | Straight Shot | Three thousand direct attacks | #C83F3F
+poster: wrecker | Wrecking Crew | Four thousand monsters broken in battle | #6A6F78
+poster: victor | Victor | A thousand wins at Gus's tables | #1F8A5A
+poster: well-met | Well Met | Eighty duelists beaten | #2F6FB8
+poster: spotless-run | Not a Scratch | Two hundred flawless wins | #3FB8A8
+poster: never-out | Never Out | A hundred wins from the brink | #B8862F
+poster: from-behind | From Behind | Five hundred wins going second | #4F8A3F
+poster: chain-maker | Chain Maker | Eighteen thousand chain links | #5A6F8A
+poster: bookworm | Bookworm | Eighteen thousand cards drawn | #8A6A3F
+poster: many-hands | Many Hands | Fifty decks of your own, all winners | #B85A8A
+poster: streaker | On a Roll | Forty wins in a row | #C8A24A
