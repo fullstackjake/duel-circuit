@@ -1019,10 +1019,121 @@ The "Now" figures are the deck's seed-1 mean in other characters' hands, not yet
 on the swapped table. **Left as they are, out of the 45-65 target:** 15.2 Celeste `angelechy` (31) and 20.3 Lucan
 `chaos-ritual` (31): their own first-lap decks ("same" rows; a champion lap shouldn't field a softer deck than lap
 one); 21.1 Rafael `chaos-ritual` (31): the owner's decision of 2026-11-30; 21.3 Kelda (44): decision 1; 15.1 Nico and
-Nina `ryzeal` (68): their own deck; `tearlaments` rows at 43-46 (17.3, 18.0, 21.2). **Not yet decided, waiting on seed
-2:** `thunder-dragon` (65-72) and `k9-vanquish-soul` (68-72) in the Beginner and Novice bands.
+Nina `ryzeal` (68): their own deck; `tearlaments` rows at 43-46 (17.3, 18.0, 21.2). `thunder-dragon` and `k9-vanquish-soul` in the Beginner and
+Novice bands waited on seed 2 (kept; see below).
 
-MEASUREMENT-STATUS: (the architect updates this line when the remaining runs finish)
+*Seed 2 and seed 3 (2026-12-01).* Seed 2 ran both decks on the table after round 1; seed 3 ran both on the table after
+round 2. One seed moved a deck by up to 15 points (`ryzeal` read 69 on seed 1 and 54 over four runs), so the swaps
+below use the mean over every run, not one seed. Gate mean by deck over six runs (seeds 1-3, both gate decks, 16 duels a
+row each; about ±5 for a deck used on several rows):
+
+| Deck | Gate mean | Deck | Gate mean |
+|---|---|---|---|
+| thunder-dragon | 69 | mitsurugi | 50 |
+| spright | 67 | branded-despia | 48 |
+| k9-vanquish-soul | 64 | kashtira (mirror) | 48 |
+| blitzclique | 62 | light-and-darkness | 46 |
+| dark-magician-chaos-ritual | 60 | ishizu-tearlaments (Kelda's final) | 44 |
+| radiant-typhoon | 57 | tearlaments | 41 |
+| ryzeal | 55 | angelechy | 41 |
+| sacred-beast | 51 | chaos-ritual | 35 |
+
+`tenpai-dragon` and `bystial-dragon-link` (77 each, two runs) are no longer in any circuit row; they remain in Tag Cup
+rows.
+
+*Swap round 2 (2026-12-01, from the four-run means; same rules as round 1):*
+
+| Key | Was | Now | Why |
+|---|---|---|---|
+| 7.1 Kestrel | thunder-dragon | ryzeal | over the band's 52-60 |
+| 8.1 Hornet Vale | spright | ryzeal | over the band |
+| 9.1 Ace Raye | thunder-dragon | mitsurugi | over the band |
+| 9.2 Gazelle | spright | ryzeal | over the band |
+| 12.2 Sister Annick | thunder-dragon | mitsurugi | over the band |
+| 13.2 Mae | blitzclique | branded-despia | over the Expert band's 48-55 |
+| 15.0 Teodoro | blitzclique | sacred-beast | over the Expert band |
+| 17.0 Volta | dark-magician-chaos-ritual | light-and-darkness | over the Master band's 45-52 |
+| 18.3 Rafael | blitzclique | branded-despia | over the Master band; the gated `nl-vanquish-soul` upgrade is kept |
+
+*Swap round 3 (2026-12-01, from the six-run means):* seed 3 pulled `mitsurugi` down from 56 to 50, under the Beginner
+and Novice bands' 58-65, so three early rows that are not a circuit's last match moved off it:
+
+| Key | Was | Now (deck's six-run mean) |
+|---|---|---|
+| 3.0 Vera | mitsurugi (50) | k9-vanquish-soul (64) |
+| 4.1 Isamu | mitsurugi (50) | blitzclique (62) |
+| 6.0 Juniper | mitsurugi (50) | blitzclique (62) |
+
+Seed 3 was then run again on this table (both gate decks, 16 duels each): 3.0 Vera 62 / 62 (62), 4.1 Isamu 43 / 81 (62),
+6.0 Juniper 43 / 75 (59). All three are in their band. The other rows repeated their seed-3 results.
+
+*The final table by band* (mean of the rows' six-run deck means):
+
+| Band | Target | Mean | Rows |
+|---|---|---|---|
+| Beginner | 58-65 | 60 | 12 |
+| Novice | 58-65 | 60 | 12 |
+| Intermediate | 52-60 | 52 | 12 |
+| Advanced | 52-60 | 51 | 12 |
+| Expert | 48-55 | 50 | 16 |
+| Master | 45-52 | 49 | 15 |
+| Gauntlet | 45-50 | 42 | 4 |
+
+**Rows left outside their band, on purpose:**
+- Own decks ("same" rows; a champion lap shouldn't field a softer deck than lap one): 15.2 Celeste `angelechy` (41),
+  20.3 Lucan `chaos-ritual` (35), 16.2 Maris and 17.3 Zia and 18.0 Coralie `tearlaments` (41).
+- Owner decisions: 21.1 Rafael `chaos-ritual` (35), 21.2 Coralie `tearlaments` (41), 21.3 Kelda (44). They put the
+  Gauntlet's mean at 42, under its 45-50.
+- A circuit's last match kept hard: 2.2 Vera `mitsurugi` (50), 3.2 Hollis and 5.3 Ione `light-and-darkness` (46),
+  4.3 Nerio `branded-despia` (48), all under the 58-65 of their bands.
+- A little over, inside the measuring error: `thunder-dragon` (69) and `spright` (67) in Beginner and Novice;
+  `dark-magician-chaos-ritual` (60) on five Expert and Master rows; 20.0 Jolt `blitzclique` (62).
+- A little under: `light-and-darkness` (46) and `kashtira` (48) rows in Intermediate and Advanced (52-60).
+
+*The gated No Limits rows (seed 1 only, 16 duels with each gate deck, about ±9):* `nl-snake-eye` 50 / 43 (47);
+`nl-vanquish-soul` 43 / 75 (59); `nl-branded` 37 / 25 (31), left as it is by decision 6 and listed as out of target.
+
+*Tag Cups (seed 1, `--wall-study --ngplus --pool all`, 16 duels an option, 15 options a row; one seed, about ±12).*
+"Champion partner" is the mean of the options with a champion partner; "own deck" is the best option with the stand-in's
+own deck rather than a loaner.
+
+| Row | Their decks | Best | Own deck | Champion partner |
+|---|---|---|---|---|
+| Card Shop Tag Night 1 | k9-vanquish-soul + spright | 100 | 68 | 85 |
+| Card Shop Tag Night 2 | thunder-dragon + bystial-dragon-link | 93 | 56 | 79 |
+| Card Shop Tag Night 3 | mitsurugi + light-and-darkness | 75 | 37 | 52 |
+| Novice 1 | spright + thunder-dragon | 100 | 50 | 75 |
+| Novice 2 | mitsurugi + radiant-typhoon | 81 | 62 | 64 |
+| Novice 3 | branded-despia + tenpai-dragon | 87 | 75 | 77 |
+| Intermediate 1 | thunder-dragon + light-and-darkness | 81 | 68 | 72 |
+| Intermediate 2 | bystial-dragon-link + spright | 93 | 93 | 89 |
+| Intermediate 3 | k9-vanquish-soul + tenpai-dragon | 87 | 62 | 70 |
+| Advanced 1 | light-and-darkness + branded-despia | 81 | 50 | 56 |
+| Advanced 2 | kashtira + mitsurugi | 93 | 81 | 85 |
+| Advanced 3 | dark-magician-chaos-ritual + k9-vanquish-soul | 87 | 56 | 75 |
+| Expert 1 | kashtira + branded-despia | 93 | 56 | 70 |
+| Expert 2 | dark-magician-chaos-ritual + ryzeal | 75 | 56 | 64 |
+| Expert 3 | sacred-beast + angelechy | 75 | 37 | 56 |
+| Fall Format 1 | kashtira + dark-magician-chaos-ritual | 81 | 81 | 73 |
+| Fall Format 2 | angelechy + light-and-darkness | 75 | 43 | 43 |
+| Fall Format 3 | ryzeal + branded-despia | 68 | 31 | 54 |
+| Master 1 | kashtira + branded-despia | 81 | 43 | 62 |
+| Master 2 | tearlaments + kashtira | 81 | 37 | 47 |
+| Master 3 | chaos-ritual + branded-despia | 62 | 37 | 35 |
+
+**No Tag Cup row was changed.** The early rows are easier than the circuits' target with a champion partner and a
+strong deck (Tag Night 1 and 2, Novice 1 and 3, Intermediate 2, Advanced 2), and Master 3 is hard. A pair's result
+doesn't follow from its two decks' single-duel means (`kashtira` + `mitsurugi`, two decks near 50, gave 85), so a swap
+can't be chosen from the deck table; each one needs its own seven-hour run. That tuning is a follow-up.
+
+**What is measured and what isn't.** Every circuit deck has six runs. A row's own figure is one or two seeds (32 duels,
+about ±9) and for a swapped row it is the deck's mean in other characters' hands, which the runs show is the same thing
+within error. The stand-in is the harness's planner with two champion decks; a person may do better or worse. The gated
+rows and the Tag Cups have one seed.
+
+**Coin-toss tips.** Seed 3 wrote champion-lap toss keys to a scratch file. They are from 16 duels a deck (the first
+lap's are from 64) and were not merged into `campaign/toss-advice.txt`; `--wall-study --ngplus --write` was not run. In
+a champion lap the coin toss and "Stuck?" show no measured tip for the champion decks.
 
 **Engine.**
 - **Review fix, cycle 0 migration:** `Circuits.MigrateChampion` writes a prize key at cycle 0 only for a circuit cleared
@@ -1084,23 +1195,25 @@ MEASUREMENT-STATUS: (the architect updates this line when the remaining runs fin
 
 ## 13. Not verified
 
-- **Every champion-lap row is ratings only or a stand-in:** the measured rows above are the decks' own characters at
-  1.0 in the first lap, one seed, 16 duels (±12 points), with one champion's deck (`kashtira`). No Beginner or Novice
-  character playing a champion deck was run; no Tag Cup row was run; `tearlaments` as the champion's deck wasn't run.
-- **The totals** (section 3) are arithmetic from `circuits.txt`, `WinDp` and `Leveling` with an assumed level and one
-  loss a match; no save was simulated.
-- **The migration's scene list** was read from `story.txt` today; whether every old save's `Seen` holds the scenes the
-  rule expects wasn't checked against real old saves (the owner's save wasn't opened).
-- **The Recipe Book relock** is read from the code (RecipeBook.cs:85, CampaignState.cs:816), not seen in the app.
-- **The New Game+ gate** (offered on any save) is read from `CampaignScreen.ShowNewGame` and the Menu's code, not
-  clicked.
-- **Character fit:** "family" picks are by deck theme only; nobody checked each character's existing `intro:`/`win:`
-  lines against the deck they now play (the `ngline:`/`ngfinalline:` lines cover the versus; `win:`/`lose:` lines
-  after the duel are unchanged and may name the old deck's cards for a few characters, as Sage's once did).
-- **The No Limits upgrades** were not run at all (no study, no duel); their ratings are the anchored study's. That a
-  circuit result writes no alley state, and that `nl-` decks resolve their playbooks, is read from the code
-  (`BackAlley.cs` result path, `Playbooks.ForDeck`), not tested.
-- **Partners:** the champion-partner rule is designed against `TagPartners.cs` as it stands in the working tree with the
-  Kit deck work uncommitted; if that work changes again before part A starts, section 2.7's line references may drift.
-  How much a champion partner eases the Tag Cups is unmeasured.
-- Nothing was played by hand; no app check was run; audio is never heard.
+As of 2026-12-01, after the build, both reviews, the Evidence pass and the measurement.
+
+- **The app on the final deck table.** The app checks (`-championscheck` and the campaign, climb, tag, final, ladder,
+  road and alley checks) ran on the build before swap rounds 2 and 3. Those rounds change only which deck a `ngplus:`
+  line names; the four harness checks were rerun on them, the app checks were not.
+- **Rows after a swap** carry the deck's mean from other rows, not a run of their own, except where a later seed covered
+  them (see "As built", Measurement). Tag Cup rows and the gated No Limits rows have one seed. No Tag Cup row was tuned.
+- **A person's win rate.** Every figure is the harness's stand-in with `kashtira` or `tearlaments`. Nobody played a
+  champion lap by hand, start to end.
+- **Champion-lap toss and "Stuck?" tips** were not written (see "As built").
+- **The totals** in section 3 are arithmetic, held to a ceiling by `--arbitrage --only Champions`; no full champion lap
+  was played in the app to its natural end.
+- **Old saves:** two were tested on copies (the owner's at cycle 0, a QA save at cycle 1). Other shapes of old save
+  are covered by the tests' made-up saves only.
+- **Screens:** checked at 1280x720 on the Mac. Not checked: 1920x1080, Windows. Known and not fixed: the champion bond
+  line is tight against the portrait on the Tag Cup panel; a gated versus card reads "(2026, uncut) (2026)"; rows 1
+  and 3 of a four-match circuit share an `ngline:`.
+- **Character fit:** `win:` and `lose:` lines and blurbs still describe first-lap decks.
+- **Unity-only mutants:** the Evidence pass broke the engine and the data (14 mutants, all caught); it did not break
+  the Unity code to see `-championscheck` fail, beyond the three rows the second review made real.
+- Audio is never heard: every check runs muted.
+- `-alleycheck` fails 4 rows on this build and on the commit before it (JAK-58), unrelated to this ticket.

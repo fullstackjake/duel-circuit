@@ -91,7 +91,7 @@ finalline: One more lecture between you and the regional circuit. I'm told I run
 match: vera zombies
 match: tink gadgets
 match: hollis stall-burn
-ngplus: 1 mitsurugi
+ngplus: 1 k9-vanquish-soul
 ngplus: 2 thunder-dragon
 ngplus: 3 light-and-darkness
 ngfinalline: Lesson one of the second year: everyone studied you.
@@ -108,7 +108,7 @@ match: six-samurai six-samurai
 match: spellbook spellbook
 match: burning-abyss burning-abyss
 ngplus: 1 spright
-ngplus: 2 mitsurugi
+ngplus: 2 blitzclique
 ngplus: 3 radiant-typhoon
 ngplus: 4 branded-despia
 ngfinalline: A champion returns like an old verse, and I have rewritten mine. The last line is yours to regret.
@@ -144,7 +144,7 @@ match: runick-spright runick-spright
 match: purrely purrely
 match: yummy yummy
 was: 1 floowandereeze floowandereeze
-ngplus: 1 mitsurugi
+ngplus: 1 blitzclique
 ngplus: 2 spright
 ngplus: 3 radiant-typhoon
 ngplus: 4 dark-magician-chaos-ritual
@@ -162,7 +162,7 @@ match: blackwing blackwing
 match: lightsworn lightsworn
 match: infernity infernity
 ngplus: 1 mitsurugi
-ngplus: 2 thunder-dragon
+ngplus: 2 ryzeal
 ngplus: 3 light-and-darkness
 ngplus: 4 branded-despia
 ngfinalline: Still empty-handed. But I filled the deck with better cards. Funny how that helps.
@@ -179,7 +179,7 @@ match: inzektor inzektor
 match: qliphort qliphort
 match: gouki gouki
 ngplus: 1 dark-magician-chaos-ritual
-ngplus: 2 spright
+ngplus: 2 ryzeal
 ngplus: 3 light-and-darkness
 ngplus: 4 mitsurugi
 ngfinalline: Rematch, champion! Same ring, harder training. This time the belt stays right where it is.
@@ -197,8 +197,8 @@ match: salamangreat salamangreat
 match: maliss maliss
 was: 2 sky-striker sky-striker
 ngplus: 1 dark-magician-chaos-ritual
-ngplus: 2 thunder-dragon
-ngplus: 3 spright
+ngplus: 2 mitsurugi
+ngplus: 3 ryzeal
 ngplus: 4 branded-despia
 ngfinalline: Down the hole again, champion? The rabbit's learned new tricks. Only one of us gets through.
 
@@ -249,7 +249,7 @@ match: exosister exosister
 match: unchained unchained
 ngplus: 1 dark-magician-chaos-ritual
 ngplus: 2 kashtira
-ngplus: 3 thunder-dragon
+ngplus: 3 mitsurugi
 ngplus: 4 branded-despia
 ngfinalline: I broke every chain I owned and forged better ones. Come and break them, champion.
 
@@ -266,7 +266,7 @@ match: kozmo kozmo
 match: danger-dark-world danger-dark-world
 ngplus: 1 mitsurugi
 ngplus: 2 kashtira
-ngplus: 3 blitzclique
+ngplus: 3 branded-despia
 ngplus: 4 sacred-beast
 ngfinalline: New hunt, bigger legend, wider net. Hold still, champion, I almost have a clear photo!
 
@@ -298,7 +298,7 @@ match: fire-king-snake-eye fire-king-snake-eye
 match: ryzeal ryzeal
 match: angelechy angelechy
 match: elfnote elfnote
-ngplus: 1 blitzclique
+ngplus: 1 sacred-beast
 ngplus: 2 ryzeal
 ngplus: 3 angelechy
 ngplus: 4 branded-despia
@@ -332,7 +332,7 @@ match: thunder-dragon thunder-dragon
 match: eldlich eldlich
 match: bystial-dragon-link bystial-dragon-link
 match: spright spright
-ngplus: 1 dark-magician-chaos-ritual
+ngplus: 1 light-and-darkness
 ngplus: 2 kashtira
 ngplus: 3 branded-despia
 ngplus: 4 tearlaments
@@ -352,7 +352,7 @@ match: k9-vanquish-soul k9-vanquish-soul
 ngplus: 1 tearlaments
 ngplus: 2 kashtira
 ngplus: 3 sacred-beast | nolimits nl-snake-eye junia
-ngplus: 4 blitzclique | nolimits nl-vanquish-soul augie
+ngplus: 4 branded-despia | nolimits nl-vanquish-soul augie
 ngfinalline: I tracked you across the whole lap. Same scent, new case. Tonight I close it, champion.
 
 circuit: Master League: Houston 2026
