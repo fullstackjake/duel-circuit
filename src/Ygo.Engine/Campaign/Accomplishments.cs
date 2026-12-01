@@ -31,6 +31,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>The recorded result; null for the Road and settled alley stakes.</summary>
         public DuelReward? Reward;
         public DateTime When = DateTime.Now;
+        /// <summary>Set by <see cref="Accomplishments.AfterDuel"/>: this duel is counted; a second call with it counts nothing. Not saved.</summary>
+        internal bool Counted;
 
         /// <summary>DuelRunner.Result.Reason as the Career's end (0 or any core reason: Natural).</summary>
         public static DuelEnd EndOf(int runnerReason) => runnerReason switch
@@ -562,6 +564,10 @@ namespace Ygo.Engine.Campaign
         public CareerResult AfterDuel(Profile profile, DuelStats? stats, DuelContext context, IGameCalendar? calendar = null)
         {
             var result = new CareerResult();
+            // One duel counts once: the same context, or the same stats on the same profile, a second time counts and pays nothing.
+            if (context.Counted || (stats != null && ReferenceEquals(stats.CountedOn, profile))) return result;
+            context.Counted = true;
+            if (stats != null) stats.CountedOn = profile;
             var career = profile.Career;
             var date = CareerStats.Day(context.When);
             career.Since ??= context.When.Date;

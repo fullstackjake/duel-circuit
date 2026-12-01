@@ -28,7 +28,7 @@ public static class CareerTest
     {
         "data", "edges", "observer", "seeded", "repeat", "once", "modes", "streak", "hands", "save", "backfill", "dormant", "guard", "cosmetics", "hook",
         // 16 bests (ties, the lowest-LP guard) and 17 hardening (hand-edited saves and data).
-        "besttie", "bestguard", "hardhands", "hardacc", "harddup", "hardcap",
+        "besttie", "bestguard", "hardhands", "hardacc", "harddup", "hardcap", "hardtwice",
     };
 
     // Cards the scripted sequences use (their types come from the card database).
@@ -1395,6 +1395,30 @@ public static class CareerTest
             int want = Br("hardcap") ? int.MinValue : cap;
             Check($"counters saturate at {cap:N0}: read ({big.Career.Total("played"):N0} played, {Times(big, "knockout"):N0} times), counted (wins {wins:N0}, want {want:N0}; a card's plays {plays:N0})",
                 read && wins == want && plays == cap);
+        }
+        // The same duel settled twice counts once (the context, or the stats on the same profile); two different duels both count.
+        {
+            string Snap(Profile q) => Lines(q.Career) + "|" + q.Dp + "|" + string.Join(",", q.DpEarned.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value));
+            var reward = new DuelReward { WinDp = 300, FirstWin = true };
+            var p = Fresh();
+            var stats = Full(cards);
+            var ctx = Ctx(reward: reward);
+            var r1 = data.AfterDuel(p, stats, ctx);
+            string once = Snap(p);
+            var r2 = data.AfterDuel(p, stats, ctx);
+            var r3 = data.AfterDuel(p, stats, Ctx(reward: reward));
+            var r4 = data.AfterDuel(p, null, ctx);
+            bool same = Snap(p) == once && r2.Dp == 0 && r2.Earned.Count == 0 && r3.Dp == 0 && r4.Dp == 0 && r1.Dp > 0;
+            var q = Fresh();
+            data.AfterDuel(q, Full(cards), Ctx(reward: reward));
+            data.AfterDuel(q, Full(cards), Ctx(reward: reward));
+            // The same stats on another profile is another count (the twin-profile checks do it).
+            var other = Fresh();
+            var r5 = data.AfterDuel(other, stats, Ctx(reward: reward));
+            int wantDuels = Br("hardtwice") ? 2 : 1;
+            Check($"the same duel settled twice counts once: duels {p.Career.Total("duels")} (want {wantDuels}), wins {p.Career.Total("wins")}, DP {p.Dp} and the ledger and times unchanged ({(Snap(p) == once)}); "
+                  + $"two different duels count twice ({q.Career.Total("duels")}); the stats on another profile still count ({r5.Dp == r1.Dp})",
+                same && p.Career.Total("duels") == wantDuels && p.Career.Total("wins") == wantDuels && q.Career.Total("duels") == 2 && r5.Dp == r1.Dp);
         }
     }
 

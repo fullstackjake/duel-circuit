@@ -22,6 +22,8 @@ namespace Ygo.Engine.Campaign
         public readonly DuelTally Tally;
         /// <summary>A tag duel (a <c>youActive</c> was given).</summary>
         public bool IsTag => _youActive != null;
+        /// <summary>The profile <see cref="Accomplishments.AfterDuel"/> counted this duel on (a second count of it there is refused). Not saved.</summary>
+        internal Profile? CountedOn;
 
         // Your plays (tag: while you are your team's active member).
         public int Monsters, EffectMonsters, NormalMonsters, Spells, Traps, MonsterEffects, Summons, SpecialSummons,
