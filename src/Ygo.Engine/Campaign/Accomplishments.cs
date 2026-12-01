@@ -568,10 +568,10 @@ namespace Ygo.Engine.Campaign
             bool anyEarnedBefore = career.Earned.Values.Any(a => a.Times > 0 || a.Tier > 0);
             int duelsBefore = career.Total("duels");
             bool won = context.Winner == 0, lost = context.Winner == 1;
-            // "Conceded" is your concession: the runner's reason doesn't say who gave up, and a CPU that concedes (only checks
-            // make one) leaves you a win that ended early, counted as any other win.
+            // A duel ended by a concession counts no plays and pays nothing, whoever gave up. "conceded" counts yours only: the
+            // runner's reason doesn't say who conceded, and a CPU's concession (only checks make one) is a plain win in the record.
             bool conceded = context.End == DuelEnd.Conceded && !won;
-            bool quit = conceded || context.End == DuelEnd.Left;
+            bool quit = context.End == DuelEnd.Conceded || context.End == DuelEnd.Left;
             bool plays = stats != null && !quit;
 
             // The result.
@@ -878,7 +878,10 @@ namespace Ygo.Engine.Campaign
             var result = new CareerResult();
             var career = profile.Career;
             if (career.BackfillDone) return result;
-            int wins = profile.Wins.Values.Sum(), losses = profile.Losses.Values.Sum();
+            // Summed wide and capped, so a hand-edited save with absurd counts still loads (old saves must load).
+            const int cap = 100_000_000;
+            int wins = (int)Math.Min(cap, profile.Wins.Values.Sum(v => (long)Math.Max(0, v)));
+            int losses = (int)Math.Min(cap, profile.Losses.Values.Sum(v => (long)Math.Max(0, v)));
             var filled = new List<string>();
             void Fill(string key, int value)
             {
