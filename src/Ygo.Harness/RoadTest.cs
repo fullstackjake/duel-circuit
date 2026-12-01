@@ -19,7 +19,7 @@ public static class RoadTest
     public static readonly string[] Breaks =
     {
         "fare", "spare", "seed", "strike", "draw", "miles", "kit", "rr7", "rr10", "bus", "routecode", "keepsake", "keepsake-again", "live", "ngplus",
-        "bytes", "blocked", "souvenir", "determinism", "rules", "nobegin", "twice",
+        "bytes", "blocked", "souvenir", "determinism", "rules", "nobegin", "twice", "kitdeck",
     };
 
     public static int Run(string root, string[] args) =>
@@ -1102,6 +1102,129 @@ public static class RoadTest
                 }
                 Check($"Brackets.StartYours(Profile, Bracket) refuses while a road duel is live (seed {seedLive}, live match {liveMatch}) and starts once it isn't (seed {seedFree})",
                     bracket != null && seedLive == 0 && liveMatch == -1 && seedFree != 0 && bracket.LiveMatch >= 0);
+            }
+
+            // ---- 16. Kit's own deck after Rank 10 (JAK-28, docs/dev/KIT-DECK-SPEC-2026-11-30.md) --------------------------------
+            Console.WriteLine("\nKit's own deck (JAK-28):");
+            {
+                var kit = roster.First(r => r.Id == TagPartners.ShopRegularId);
+                var synchron = kit.Decks[0];
+                var lend = new[] { "your-deck", "my other deck" };
+                var none = new[] { "your-deck" };
+                string Choices(Profile x, string[] yours) => string.Join(", ", TagPartners.DeckChoices(kit, circuits, x, yours));
+                // The deck: a .ydk of 40 + 15 cards, every id in the card data.
+                var own = deckFiles.TryGetValue(TagPartners.KitOwnDeck, out var ownFile) ? Deck.LoadYdk(ownFile) : null;
+                var ids = own == null ? new List<uint>() : own.Main.Concat(own.Extra).Distinct().ToList();
+                Check($"Kit's own deck {TagPartners.KitOwnDeck}.ydk: {own?.Main.Count} main, {own?.Extra.Count} extra, titled \"{own?.Note("title")}\", "
+                      + $"{ids.Count(c => cards.Get(c) == null)} ids missing from the card data; not in the Road's pool ({road.Deck(TagPartners.KitOwnDeck) != null})",
+                    own != null && own.Main.Count == 40 && own.Extra.Count == 15 && ids.All(c => cards.Get(c) != null) && own.Note("title").Length > 0
+                    && road.Deck(TagPartners.KitOwnDeck) == null && TagPartners.OwnDeckRank == 10);
+
+                // Before Rank 10: nothing changes (ranks 0-9 cleared, keepsakes and all).
+                var p = Vet();
+                p.Deck = "your-deck";
+                for (int r = 0; r < TagPartners.OwnDeckRank; r++) { p.Road.Cleared.Add(r); p.Seen.Add(Keepsakes.SeenKey(AlbumRoad.KeepsakeId(r))); }
+                if (Br("kitdeck")) p.Road.Cleared.Add(TagPartners.OwnDeckRank);
+                var lentBefore = Choices(p, lend);
+                var noneBefore = Choices(p, none);
+                var bondBefore = TagPartners.Bond(kit, p);
+                Check($"before Rank 10 (ranks 0-9 cleared) Kit's choices are as they were: lent [{lentBefore}], with no other deck [{noneBefore}], bond \"{bondBefore}\"",
+                    !TagPartners.HasOwnDeck(p) && lentBefore == "my other deck" && noneBefore == synchron && TagPartners.DeckFor(kit, circuits, p, none) == synchron
+                    && bondBefore == "plays at full strength: one of your other decks, or any recipe you've unlocked");
+
+                // Clearing Rank 10 for real (RoadPlay.RecordDuel with CardUnlocks) gives Kit the deck, and moves no DP.
+                var q = Vet();
+                q.Deck = "your-deck";
+                int dpBefore = q.Dp;
+                Begin(q, TagPartners.OwnDeckRank);
+                int dpAfterFare = q.Dp;
+                var clear = WinOut(q, greedy: true, unlocks);
+                var lentAfter = Choices(q, lend);
+                var noneAfter = Choices(q, none);
+                Check($"clearing Rank 10 ({clear?.RunCleared}) gives Kit their own deck: lent [{lentAfter}], with no other deck [{noneAfter}] (Kit's default: "
+                      + $"{TagPartners.DeckFor(kit, circuits, q, none)}); no DP moves but the fare ({dpBefore - dpAfterFare}, then {dpAfterFare - q.Dp})",
+                    clear?.RunCleared == true && TagPartners.HasOwnDeck(q) && lentAfter == "my other deck, " + TagPartners.KitOwnDeck
+                    && noneAfter == TagPartners.KitOwnDeck + ", " + synchron && TagPartners.DeckFor(kit, circuits, q, none) == TagPartners.KitOwnDeck
+                    && TagPartners.DeckFor(kit, circuits, q, lend) == "my other deck" && q.Dp == dpAfterFare);
+                Check($"Kit's lines: with their own deck \"{TagPartners.Greeting(kit, TagPartners.KitOwnDeck, "Kit's Swordsouls", false, q)}\"; Synchrons still the intro; "
+                      + $"a lent deck still \"Your deck, my hands\"; bond \"{TagPartners.Bond(kit, q)}\"",
+                    TagPartners.Greeting(kit, TagPartners.KitOwnDeck, "Kit's Swordsouls", false, q) == TagPartners.OwnDeckLine
+                    && TagPartners.Greeting(kit, synchron, "Synchron", false) == kit.Intro
+                    && TagPartners.Greeting(kit, "my other deck", "My Other Deck", true).EndsWith("Your deck, my hands.")
+                    && TagPartners.Bond(kit, q).Contains("their own deck") && TagPartners.Playing(kit, q).Skill == TagPartners.Playing(kit, p).Skill);
+
+                // Free play, or a save before Rank 10: the deck is just a built-in deck, and Kit says the partner line, never the own-deck one.
+                string noProfile = TagPartners.Greeting(kit, TagPartners.KitOwnDeck, "Kit's Swordsouls", false), early = TagPartners.Greeting(kit, TagPartners.KitOwnDeck, "Kit's Swordsouls", false, p);
+                Check($"free play or before Rank 10, Kit holding {TagPartners.KitOwnDeck} says the partner line (no profile: \"{noProfile}\"; before: \"{early}\")",
+                    noProfile == kit.PartnerLine && early == kit.PartnerLine && noProfile != TagPartners.OwnDeckLine);
+
+                // You pick it (or keep lending): the pick is kept through a save, and the deck survives a save and a reload.
+                q.PartnerDecks[kit.Id] = TagPartners.KitOwnDeck;
+                var back = SaveLoad(q, "kit-own");
+                Check($"after a save and load: Kit still has the deck (cleared [{string.Join(" ", back.Road.Cleared.OrderBy(x => x))}]), the pick stays "
+                      + $"({TagPartners.DeckFor(kit, circuits, back, lend)}), and lending again still works",
+                    TagPartners.HasOwnDeck(back) && TagPartners.DeckFor(kit, circuits, back, lend) == TagPartners.KitOwnDeck
+                    && Choices(back, lend) == lentAfter && Choices(back, none) == noneAfter);
+                back.PartnerDecks[kit.Id] = "my other deck";
+                Check("picking a lent deck again brings it back (the own deck is offered, not forced)", TagPartners.DeckFor(kit, circuits, back, lend) == "my other deck");
+
+                // New Game+ keeps it (the Road's progress stays).
+                back.NewGamePlus();
+                var ng = SaveLoad(back, "kit-own-ng");
+                Check($"New Game+ keeps Kit's own deck (cycle {ng.Cycle}; choices with no other deck [{Choices(ng, none)}])",
+                    ng.Cycle == 1 && TagPartners.HasOwnDeck(ng) && Choices(ng, none) == noneAfter);
+
+                // Either record is enough: a clear with no CardUnlocks (Cleared only), or the keepsake's Seen key alone.
+                var c1 = Vet();
+                Begin(c1, TagPartners.OwnDeckRank);
+                var bare = WinOut(c1, greedy: true, null);
+                var k1 = Vet();
+                k1.Seen.Add(Keepsakes.SeenKey(AlbumRoad.KeepsakeId(TagPartners.OwnDeckRank)));
+                Check($"either record is enough: Rank 10 cleared with no keepsake given ({bare?.RunCleared}, {TagPartners.HasOwnDeck(c1)}); the keepsake's Seen key alone ({TagPartners.HasOwnDeck(k1)})",
+                    bare?.RunCleared == true && !AlbumRoad.Earned(c1, TagPartners.OwnDeckRank) && TagPartners.HasOwnDeck(c1) && TagPartners.HasOwnDeck(k1));
+
+                // A save without Road data: a fresh one, and the real pre-Road save copied into the scratch folder (read only).
+                var plain = Vet(maxRank: 0);
+                plain.Deck = "your-deck";
+                var plainBack = SaveLoad(plain, "kit-plain");
+                Check($"a save with no Road data loads with Kit as before ([{Choices(plainBack, lend)}] / [{Choices(plainBack, none)}])",
+                    plainBack.Road.IsDefault && !TagPartners.HasOwnDeck(plainBack) && Choices(plainBack, lend) == "my other deck" && Choices(plainBack, none) == synchron);
+                var oldSource = new[] { Path.Combine(root, "build", "qa-road-c", "old-save", "profile.txt"), Path.Combine(root, "build", "road-page-savecopy", "mods-before", "save", "profile.txt") }
+                    .FirstOrDefault(File.Exists);
+                if (oldSource == null) Console.WriteLine("  (no pre-Road save on this machine: the old-save line is skipped)");
+                else
+                {
+                    var oldPath = Path.Combine(scratch, "kit-old.txt");
+                    File.Copy(oldSource, oldPath);
+                    var old = Profile.Load(oldPath);
+                    var oldYours = old == null ? none : new[] { old.Deck };
+                    Check($"a real pre-Road save ({Path.GetRelativePath(root, oldSource)}) loads with no own deck for Kit (Kit brings {(old == null ? "?" : TagPartners.DeckFor(kit, circuits, old, oldYours))})",
+                        old != null && !TagPartners.HasOwnDeck(old) && TagPartners.DeckChoices(kit, circuits, old, oldYours).SequenceEqual(new[] { synchron }));
+                }
+
+                // The story beat: on the Rank 10 clear, right after Kit's last postcard.
+                var story = Story.Load(Path.Combine(root, "campaign", "story.txt"));
+                // The catch-up: a save that cleared Rank 10 (postcard seen) but never saw the own-deck scene gets it on the next Open.
+                var cu = Vet();
+                cu.Road.Cleared.Add(TagPartners.OwnDeckRank);
+                cu.Seen.Add("postcard-10");
+                bool dueBefore = TagPartners.OwnDeckSceneDue(cu), dueFresh = TagPartners.OwnDeckSceneDue(Vet());
+                var caught = story.Pending(cu, new[] { TagPartners.OwnDeckEvent }).ToList();
+                foreach (var sc in caught) Story.MarkSeen(cu, sc);
+                var cuBack = SaveLoad(cu, "kit-catchup");
+                Check($"a save with Rank 10 already cleared and the scene unseen is due its catch-up ({dueBefore}; a fresh save {dueFresh}); {TagPartners.OwnDeckEvent} plays "
+                      + $"[{string.Join(", ", caught.Select(sc => sc.Id))}], then it's never due again, also after a save and load ({TagPartners.OwnDeckSceneDue(cuBack)}); the deck didn't wait on it",
+                    dueBefore && !dueFresh && caught.Select(sc => sc.Id).SequenceEqual(new[] { TagPartners.OwnDeckScene }) && !TagPartners.OwnDeckSceneDue(cu)
+                    && !TagPartners.OwnDeckSceneDue(cuBack) && TagPartners.HasOwnDeck(cuBack));
+                var cu2 = Vet();
+                cu2.Road.Cleared.Add(TagPartners.OwnDeckRank);
+                var both = story.Pending(cu2, new[] { TagPartners.OwnDeckEvent }).Select(sc => sc.Id).ToList();
+                Check($"quit before the postcard: the catch-up plays both, in order ({string.Join(", ", both)})",
+                    TagPartners.OwnDeckSceneDue(cu2) && both.SequenceEqual(new[] { "postcard-10", TagPartners.OwnDeckScene }));
+                var sp = Vet();
+                var due = story.Pending(sp, new[] { Road.ClearPrefix + TagPartners.OwnDeckRank }).Select(sc => sc.Id).ToList();
+                Check($"Rank 10's clear plays Kit's last postcard, then the own-deck scene ({string.Join(", ", due)})",
+                    due.IndexOf("postcard-10") >= 0 && due.IndexOf("kit-own-deck") == due.IndexOf("postcard-10") + 1);
             }
 
             Console.WriteLine(failures == 0 ? $"\nRoad test: all {passed} checks passed." : $"\nRoad test: {passed} passed, {failures} failed.");

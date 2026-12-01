@@ -1632,6 +1632,10 @@ namespace YgoCampaign.Game
                     if (edited)
                         Ui.BoxButton(_detail, 780, 222, 190, 36, "Their own deck", () => { _state.UsePartnersOwnDeck(partner); ShowTagCup(index); }, TextRole.Label);
                 }
+                // Kit's own deck from the Road (JAK-28) is Kit's exhibition deck too: no Edit (Kit's decks are never edited).
+                else if (TagPartners.IsShopRegular(partner) && deck == TagPartners.KitOwnDeck)
+                    Ui.Text(Ui.Box(_detail, 30, 222, 560, 36), $"<color={T.GoodHex}>Their own deck:</color> plays as built, whatever the list.",
+                        TextRole.Small, T.Text, TextAnchor.MiddleLeft).supportRichText = true;
             }
 
             // One primary: the first match not won yet gets the red Duel.

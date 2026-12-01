@@ -1,5 +1,5 @@
 # The shop regular: a Tag Cup partner from the start who plays one of your other campaign decks, or their own
-# Synchrons while you have only one (TagPartners).
+# Synchrons while you have only one (TagPartners). After Road Rank 10, their own deck too (TagPartners.KitOwnDeck, JAK-28).
 name: Kit
 title: the Shop Regular
 aggression: 0.5

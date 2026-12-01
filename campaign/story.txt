@@ -1955,6 +1955,17 @@ kit: My deck. Every habit on the list, built in. Not one card borrowed. Not that
 kit: It holds one card back a turn too long. On purpose, now.
 kit: Next Friday I'm bringing my own. Save me the seat by the radiator, partner?
 
+# Kit's own deck (JAK-28, docs/dev/KIT-DECK-SPEC-2026-11-30.md): from here Kit can bring it to the Tag Cups.
+scene: kit-own-deck
+when: roadclear:10
+after: postcard-10
+place: shop-floor
+-: Friday. Kit is at the radiator table with a brand-new deck box, lid already off.
+kit: Forty cards. Bought every one over Gus's counter, one Friday at a time. Not a spare among them.
+old-gus: Paid full price, too. First time in years. I nearly framed the receipt.
+kit: It wants to go second. It holds a card back a turn too long. It's me, in a box.
+kit: Tag Cups, partner: pick me and it's on my deck list now. Lend me one of yours any time, or let me bring mine.
+
 scene: bus-1
 when: bus:1
 place: bus

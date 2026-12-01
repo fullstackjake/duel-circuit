@@ -27,8 +27,9 @@ in this order:
     50-65%); the house champions and a few combo decks play 20-36 points above their balanced-bot rating.
   - [ ] Small: the Pilot's Log and pin grids cut a row with no scroll hint; the "Gone" pocket has no card name; no
     button from the cleared panel to the Album page; sounds never heard; no gamepad or Windows run.
-- [ ] **Next: Kit's own Tag Cup deck after Rank 10 (JAK-28).**
-- [ ] **Follow-ups decided later:** Kit's own Tag Cup deck after RR10; the B4 sinks, separately, in DP.
+- [x] **Kit's own Tag Cup deck after Rank 10 (JAK-28, 2026-11-30;** docs/dev/KIT-DECK-SPEC-2026-11-30.md): Kit's Swordsouls
+  (`decks/kit-swordsoul.ydk`, about 1640 Elo) joins Kit's Tag Cup choices; `--road-test` section 16. Not seen in the app yet.
+- [ ] **Follow-ups decided later:** the B4 sinks, separately, in DP.
 - [x] **The Album's Road page is built** (JAK-45, 2026-11-30; docs/dev/ROAD-PAGE-SPEC-2026-11-30.md, "As built"): 11
   pockets filled by the keepsake copy `road:<rank>`, hidden until the `road-invite` scene is seen or a Road keepsake
   is given. Nothing pays one yet: JAK-26 (the 11 cards) and JAK-27 (the Road) must call

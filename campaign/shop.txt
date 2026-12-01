@@ -167,6 +167,14 @@ after: nl-restored
 after: held-card-home
 kit: Somebody upstairs lost a card fair once. Took twenty-one years to come back. Theirs take a night.
 
+# Kit's own deck, after the Borrowed Road (JAK-28).
+pool: footer
+after: tag-night
+after: kit-own-deck
+kit: New sleeves on my own deck. Took me a whole summer to pick a colour.
+kit: Still holding one card back a turn too long. It's in the deck list now. Officially.
+kit: Need a partner Friday? I'll bring mine, or whatever you lend me. Either way, I'm in.
+
 pool: kit-hello
 kit: Don't mind me. Kit, next table over. I watch everybody's pulls.
 

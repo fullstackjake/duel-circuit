@@ -9,7 +9,9 @@ namespace Ygo.Engine.Campaign
     /// Tag Cup partners. Anyone you've beaten can partner you with the deck you first met them with; the bond grows
     /// with every win against them: at <see cref="DeckBond"/> wins they'll bring any deck you've beaten them with, at
     /// <see cref="SharpBond"/> they play their sharpest. Kit, the shop regular, partners you from the start with one of
-    /// your other campaign decks or a recipe you can borrow (a loaner), or Kit's own while there's neither.
+    /// your other campaign decks or a recipe you can borrow (a loaner), or Kit's own while there's neither. Once you've cleared
+    /// Road Rank <see cref="OwnDeckRank"/> (JAK-28, docs/dev/KIT-DECK-SPEC-2026-11-30.md), Kit has built a deck of their own,
+    /// <see cref="KitOwnDeck"/>: always one of Kit's choices, and Kit's fallback ahead of the Synchrons.
     /// </summary>
     public static class TagPartners
     {
@@ -20,17 +22,49 @@ namespace Ygo.Engine.Campaign
 
         public static bool IsShopRegular(Personality p) => p.Id == ShopRegularId;
 
+        /// <summary>Kit's own deck (decks/kit-swordsoul.ydk), built after the Borrowed Road.</summary>
+        public const string KitOwnDeck = "kit-swordsoul";
+        /// <summary>The scene that tells you (campaign/story.txt), on <see cref="OwnDeckEvent"/>.</summary>
+        public const string OwnDeckScene = "kit-own-deck";
+        /// <summary>The Road Rank whose first clear gives Kit their own deck: the last one.</summary>
+        public const int OwnDeckRank = Road.Ranks - 1;
+        /// <summary>What Kit says beside you holding their own deck (<see cref="Greeting"/>).</summary>
+        public const string OwnDeckLine = "My own deck tonight, partner. Every card in it is mine. Let's break it in.";
+
+        /// <summary>
+        /// Whether Kit has their own deck on this save: Road Rank <see cref="OwnDeckRank"/> was cleared (RoadState.Cleared, the
+        /// "roadcleared" save line) or its keepsake was given (the "keepsake:road:10" Seen key, which
+        /// <see cref="CardUnlocks.GiveKeepsake"/> always writes; Seen only, as <see cref="AlbumRoad.IsOpen"/> reads it, since the
+        /// partner picker asks on every draw). Both survive New Game+; a save without Road data has neither, so nothing changes for it.
+        /// </summary>
+        public static bool HasOwnDeck(Profile profile) =>
+            profile.Road.Cleared.Contains(OwnDeckRank) || profile.Seen.Contains(Keepsakes.SeenKey(AlbumRoad.KeepsakeId(OwnDeckRank)));
+
+        /// <summary>The story event that plays <see cref="OwnDeckScene"/> (after the Rank 10 postcard): "roadclear:10".</summary>
+        public static string OwnDeckEvent => Road.ClearPrefix + OwnDeckRank;
+
+        /// <summary>
+        /// The catch-up: Kit has the deck but <see cref="OwnDeckScene"/> was never seen (a save that cleared Rank 10 before the
+        /// scene existed, or quit between the postcard and the scene). The campaign screen raises <see cref="OwnDeckEvent"/> on its
+        /// next Open, which plays whichever of the postcard and the scene is still unseen. The deck never waits on the scene.
+        /// </summary>
+        public static bool OwnDeckSceneDue(Profile profile) => HasOwnDeck(profile) && !profile.Seen.Contains(OwnDeckScene);
+
         /// <summary>
         /// The decks a partner can bring: the shop regular, any of <paramref name="yourDecks"/> but the one you play
         /// (their own while there's no other); anyone else their own first deck, and from <see cref="DeckBond"/> wins
-        /// every deck you've beaten them with too.
+        /// every deck you've beaten them with too. With <see cref="HasOwnDeck"/>, the shop regular adds <see cref="KitOwnDeck"/>
+        /// after your decks, or brings it first (then the Synchrons) while there's no other.
         /// </summary>
         public static List<string> DeckChoices(Personality p, Circuits circuits, Profile profile, IEnumerable<string> yourDecks)
         {
             if (IsShopRegular(p))
             {
                 var lent = yourDecks.Where(d => d != profile.Deck).ToList();
-                return lent.Count > 0 ? lent : p.Decks.Take(1).ToList();
+                if (!HasOwnDeck(profile)) return lent.Count > 0 ? lent : p.Decks.Take(1).ToList();
+                if (lent.Count == 0) return new[] { KitOwnDeck }.Concat(p.Decks.Take(1)).Distinct().ToList();
+                if (!lent.Contains(KitOwnDeck)) lent.Add(KitOwnDeck);
+                return lent;
             }
             var decks = new List<string>();
             if (p.Decks.Count > 0) decks.Add(p.Decks[0]);
@@ -60,15 +94,18 @@ namespace Ygo.Engine.Campaign
         /// What a partner says beside you (the tag versus screen, the duel log, free play's tag setup): their "partner:" line,
         /// not their intro, which is for meeting them across the table ("My first real duel!"); their intro only when they
         /// have no partner line. Kit with her own deck says her intro (it's about her Synchrons); with a deck you lent her, a
-        /// line about piloting it ("Warrior's Charge? Good list. Your deck, my hands."); with anything else (a borrowed recipe,
+        /// line about piloting it ("Warrior's Charge? Good list. Your deck, my hands."); with their own deck from the Road
+        /// (<see cref="KitOwnDeck"/>) on a <paramref name="profile"/> that has it (<see cref="HasOwnDeck"/>), <see cref="OwnDeckLine"/>
+        /// (with no profile, or before Rank 10, it's just a built-in deck); with anything else (a borrowed recipe,
         /// a built-in deck in free play), her partner line. <paramref name="deckTitle"/>: the deck's name as she'd say it
         /// (CampaignState.SpokenTitle); <paramref name="yours"/>: the deck is one of your campaign decks, lent to her.
         /// </summary>
-        public static string Greeting(Personality p, string deck, string deckTitle, bool yours)
+        public static string Greeting(Personality p, string deck, string deckTitle, bool yours, Profile? profile = null)
         {
             if (IsShopRegular(p))
             {
                 if (deck.Length == 0 || p.Decks.Contains(deck)) return p.Intro;
+                if (deck == KitOwnDeck && profile != null && HasOwnDeck(profile)) return OwnDeckLine;
                 if (yours && !Loaners.IsLoaner(deck) && deckTitle.Length > 0) return $"{deckTitle}? Good list. Your deck, my hands.";
             }
             return p.PartnerLine.Length > 0 ? p.PartnerLine : p.Intro;
@@ -86,7 +123,9 @@ namespace Ygo.Engine.Campaign
         /// <summary>The bond in a few words: what it gives now, and what the next win brings.</summary>
         public static string Bond(Personality p, Profile profile)
         {
-            if (IsShopRegular(p)) return "plays at full strength: one of your other decks, or any recipe you've unlocked";
+            if (IsShopRegular(p))
+                return HasOwnDeck(profile) ? "plays at full strength: their own deck, one of your other decks, or a recipe"
+                    : "plays at full strength: one of your other decks, or any recipe you've unlocked";
             int wins = profile.WinsAgainst(p.Id);
             // The card unlocks at each bond (CardUnlocks): bond 3, one trade; bond 5, their signature.
             var gift = p.Signature.Length > 0 ? $"bond {SharpBond}: their {p.Signature}" : "";

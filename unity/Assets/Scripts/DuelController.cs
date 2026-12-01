@@ -1204,10 +1204,10 @@ namespace YgoCampaign.Game
         /// <summary>
         /// A partner's line beside you (a Tag Cup's or a guest tag duel's versus, the duel log): their partner line, not the
         /// intro they say as an opponent; for Kit, her intro with her own deck, a line about piloting yours, her partner
-        /// line with a loaner (<see cref="TagPartners.Greeting"/>).
+        /// line with a loaner, the own-deck line with Kit's Swordsouls once the save has it (<see cref="TagPartners.Greeting"/>).
         /// </summary>
         private string PartnerQuote(Personality partner, string deck) =>
-            TagPartners.Greeting(partner, deck, deck.Length > 0 ? _campaign.SpokenTitle(deck) : "", _library.Contains(deck) && _library.IsCampaign(deck));
+            TagPartners.Greeting(partner, deck, deck.Length > 0 ? _campaign.SpokenTitle(deck) : "", _library.Contains(deck) && _library.IsCampaign(deck), _campaign.Profile);
 
         /// <summary>Three cards for a team: two from the lead's deck and one from the partner's, never the same card twice.</summary>
         private List<uint> TeamShowcase(Deck lead, Deck partner)
@@ -4702,10 +4702,15 @@ namespace YgoCampaign.Game
                     lineup.Characters[1] = kitAt;
                     lineup.Decks[1] = builtIn;
                     var withBuiltIn = _tagSetup.DebugQuotes()[1];
+                    // Kit's Road deck (JAK-28) on a save that hasn't cleared Rank 10 (or with no save): just a built-in deck, the partner line.
+                    lineup.Decks[1] = TagPartners.KitOwnDeck;
+                    var withRoadDeck = _tagSetup.DebugQuotes()[1];
                     lineup.Decks[1] = kitP.Decks.FirstOrDefault() ?? "";
                     var withOwn = _tagSetup.DebugQuotes()[1];
-                    Report($"Kit as your partner with a built-in deck ({builtIn}) says her partner line (\"{withBuiltIn}\"), with her own her intro",
-                        builtIn.Length > 0 && withBuiltIn == kitP.PartnerLine && withOwn == kitP.Intro && withBuiltIn == PartnerQuote(kitP, builtIn));
+                    Report($"Kit as your partner with a built-in deck ({builtIn}) says her partner line (\"{withBuiltIn}\"), with her own her intro; "
+                           + $"with {TagPartners.KitOwnDeck} before Rank 10 the partner line too (\"{withRoadDeck}\")",
+                        builtIn.Length > 0 && withBuiltIn == kitP.PartnerLine && withOwn == kitP.Intro && withBuiltIn == PartnerQuote(kitP, builtIn)
+                        && withRoadDeck == kitP.PartnerLine && (_campaign.Profile == null || !TagPartners.HasOwnDeck(_campaign.Profile)));
                     lineup.Characters[1] = pick;
                     lineup.Decks[1] = DeckChoices(_roster[pick])[0];
                     _tagSetup.DebugQuotes();

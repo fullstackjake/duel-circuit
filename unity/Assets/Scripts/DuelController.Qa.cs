@@ -634,9 +634,9 @@ namespace YgoCampaign.Game
                     .OrderByDescending(c => profile.WinsAgainst(c.Id)).FirstOrDefault();
                 pick ??= choices.First();
                 var decks = _campaign.PartnerDeckChoices(pick);
-                // (Kit: one of your own decks, as before the loaners; stuck, the strongest recipe.)
+                // (Kit: one of your own decks, as before the loaners, never Kit's own from the Road; stuck, the strongest recipe.)
                 var deck = stuck && TagPartners.IsShopRegular(pick) && KitLoaner() is { } kitLoaner ? kitLoaner
-                    : (TagPartners.IsShopRegular(pick) ? decks.LastOrDefault(d => !Loaners.IsLoaner(d)) : decks.LastOrDefault()) ?? "";
+                    : (TagPartners.IsShopRegular(pick) ? decks.LastOrDefault(d => !Loaners.IsLoaner(d) && d != TagPartners.KitOwnDeck) : decks.LastOrDefault()) ?? "";
                 var (id, shownDeck) = _campaignScreen.DebugPickPartner(pick.Id, deck);
                 if (id != pick.Id || (deck.Length > 0 && decks.Contains(deck) && shownDeck != deck)) Issue("partners", $"picked {pick.Id} with {deck}, the cup shows {id} with {shownDeck}");
                 Log($"tag partner picked: {pick.DisplayName} with {DeckTitle(shownDeck)} ({TagPartners.Bond(pick, profile)}; {decks.Count} deck{(decks.Count == 1 ? "" : "s")} to choose from)");

@@ -109,11 +109,14 @@ namespace YgoCampaign.Game
         /// <summary>Remembers Kit's bus was opened (its tab's "new" mark).</summary>
         private const string RoadSeen = "district:road";
 
-        /// <summary>The end of every Open: the invite once the Road opens (as the Ladder's opening scene), when nothing else is playing.</summary>
+        /// <summary>The end of every Open: the invite once the Road opens (as the Ladder's opening scene), when nothing else is playing; else
+        /// Kit's own-deck scene when it was missed (JAK-28).</summary>
         private void RoadOnOpen()
         {
-            if (HoldRoadInvite || !IsOpen || _state.Profile == null || !_state.RoadDue) return;
-            StoryEvents?.Invoke(new[] { Road.OpenEvent });
+            if (HoldRoadInvite || !IsOpen || _state.Profile == null) return;
+            if (_state.RoadDue) StoryEvents?.Invoke(new[] { Road.OpenEvent });
+            // Kit's own deck (JAK-28): a save that has it but never saw its scene catches up once (TagPartners.OwnDeckSceneDue).
+            else if (TagPartners.OwnDeckSceneDue(_state.Profile)) StoryEvents?.Invoke(new[] { TagPartners.OwnDeckEvent });
         }
 
         /// <summary>For checks: whether the hub shows the bus's tab, and the district tabs shown, left to right.</summary>

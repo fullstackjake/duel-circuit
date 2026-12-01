@@ -824,6 +824,10 @@ bond. You give one spare card worth at least as many Card Tokens, and take one c
 **Partners.** Anyone you've beaten can partner you in the [Tag Cups](#tag-cups). **Kit, the Shop Regular**, can
 partner you from the start, playing one of your other decks or a recipe.
 
+**Kit's own deck.** Once you clear Rank 10 of the [Borrowed Road](#the-borrowed-road), Kit builds a deck of their own,
+**Kit's Swordsouls**. In a Tag Cup it joins Kit's deck list after your decks, and Kit brings it when you have no other deck
+to lend (the Synchrons stay behind it). You can still lend Kit any of your decks. New Game+ keeps it.
+
 ## Bounties
 
 Open **Bounties** on the campaign screen. The button appears after you clear the Beginner Circuit.

@@ -635,6 +635,58 @@ namespace YgoCampaign.Game
             var otherSpent = p.DpSpent.Where(kv => kv.Key != Ledger.RoadFare && kv.Key != Ledger.RoadBus && kv.Value != dpStart.Spent.GetValueOrDefault(kv.Key)).Select(kv => kv.Key).ToList();
             Report($"22. DP over the whole Road: {dpStart.Dp} -> {p.Dp} = -{fares} in fares -{bus} for the bus; earned +{earned}; other sinks moved: [{string.Join(",", otherSpent)}]",
                 dpStart.Dp - p.Dp == fares + bus && earned == 0 && otherSpent.Count == 0 && fares > 0);
+            // ---- 23. Kit's own deck (JAK-28): the missed scene caught up on the next Open, then the Tag Cup picker --------------------
+            {
+                screen.CloseRoad();
+                screen.Close();
+                p.Road.Cleared.Add(TagPartners.OwnDeckRank);
+                p.Seen.Add("postcard-10");
+                p.Seen.Remove(TagPartners.OwnDeckScene);
+                _campaign.Save();
+                bool due = TagPartners.OwnDeckSceneDue(p);
+                screen.Open();
+                yield return Until(() => _storyScreen.IsOpen, 4);
+                bool played = _storyScreen.IsOpen;
+                int linesBefore = lines.Count;
+                yield return ReadStory("kit-own-deck", true);
+                bool kitSpoke = lines.Skip(linesBefore).Any(l => l.Contains("radiator table"));
+                yield return Until(() => screen.IsOpen, 4);
+                bool seenOwn = p.Seen.Contains(TagPartners.OwnDeckScene) && Saved()?.Seen.Contains(TagPartners.OwnDeckScene) == true;
+                screen.Close();
+                screen.Open();
+                yield return new WaitForSecondsRealtime(1.0f);
+                Report($"23. Rank 10 cleared, its postcard seen, Kit's own-deck scene not (due {due}): the next Open plays it ({played}, its first line read: {kitSpoke}), records it ({seenOwn}); the Open after plays nothing ({!_storyScreen.IsOpen})",
+                    due && played && kitSpoke && seenOwn && !_storyScreen.IsOpen && !TagPartners.OwnDeckSceneDue(p));
+                if (!screen.IsOpen) screen.Open();
+                // The first Tag Cup open (a match marked won: no DP moves), Kit picked with their own deck.
+                p.MatchWins[Circuits.TagKey(0, 0)] = 1;
+                _campaign.Save();
+                screen.DebugShowTagCup(0);
+                yield return Frames(3);
+                var kitChoices = _campaign.PartnerDeckChoices(_campaign.ShopRegular!);
+                var (shownKit, shownDeck) = screen.DebugPickPartner(TagPartners.ShopRegularId, TagPartners.KitOwnDeck);
+                yield return Frames(3);
+                yield return Shot("kit-own-deck-picker");
+                var texts = screen.GetComponentsInChildren<UnityEngine.UI.Text>().Where(t => t.gameObject.activeInHierarchy).Select(t => t.text).ToList();
+                bool title = texts.Any(t => t.Contains("Kit's Swordsouls")), note = texts.Any(t => t.Contains("plays as built, whatever the list")),
+                     bond = texts.Any(t => t.Contains("their own deck, one of your other decks"));
+                Report($"23. the Tag Cup picker: Kit's choices [{string.Join(", ", kitChoices)}]; picked {shownKit} with {shownDeck}; the deck shows as \"Kit's Swordsouls\" ({title}), "
+                       + $"with the own-deck note ({note}) and the bond line ({bond}); Kit's greeting \"{TagPartners.Greeting(_campaign.ShopRegular!, shownDeck, "", false, p)}\"",
+                    kitChoices.Contains(TagPartners.KitOwnDeck) && shownKit == TagPartners.ShopRegularId && shownDeck == TagPartners.KitOwnDeck && title && note && bond
+                    && TagPartners.Greeting(_campaign.ShopRegular!, shownDeck, "", false, p) == TagPartners.OwnDeckLine);
+                // Lending again: one of your decks, and the note goes.
+                var lend = kitChoices.FirstOrDefault(d => d != TagPartners.KitOwnDeck && !Loaners.IsLoaner(d)) ?? kitChoices.FirstOrDefault(d => d != TagPartners.KitOwnDeck);
+                if (lend != null)
+                {
+                    var (_, lentShown) = screen.DebugPickPartner(TagPartners.ShopRegularId, lend);
+                    yield return Frames(3);
+                    bool noteGone = !screen.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t => t.gameObject.activeInHierarchy && t.text.Contains("plays as built, whatever the list"));
+                    Report($"23. picking another of Kit's decks still works ({lend} -> shown {lentShown}) and the own-deck note goes ({noteGone})", lentShown == lend && noteGone);
+                }
+                else Report("23. picking another of Kit's decks: none offered on this save", false);
+                screen.Close();
+            }
+
             File.WriteAllLines(Path.Combine(folder, "road-story.txt"), lines);
             Report($"no exception in the whole check ({exceptions})", exceptions == 0);
             Debug.Log($"road check: {bad} failed");
