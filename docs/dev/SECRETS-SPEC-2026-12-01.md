@@ -5,11 +5,9 @@ The build of [SECRETS-CONCEPT-2026-12-01.md](SECRETS-CONCEPT-2026-12-01.md) (the
 page and those two disagree, this page wins; section 2 says where and why. The code wins over all of it. `Camp/` is
 `src/Ygo.Engine/Campaign/`, `UI/` is `unity/Assets/Scripts/`, `Harness/` is `src/Ygo.Harness/`.
 
-**Base.** The Scorebook (JAK-57) is being built in this tree. Its engine, data and harness are committed (`Accomplishments.cs`,
-`CareerStats.cs`, `DuelStats.cs`, `GameCalendar.cs`, `campaign/accomplishments.txt`, `CareerTest.cs`); its Unity part is
-half-written and uncommitted. This page is written against the **committed** code (read with `git show HEAD:<path>`), never
-against the uncommitted Unity files. Where the committed code differs from `CAREER-SPEC-2026-12-01.md`, the code wins
-(section 2.3). The calendar (`CALENDAR-SPEC-2026-12-01.md`) is designed and decided, not built; S4 needs its Stage 1 and S5
+**Base.** The Scorebook (JAK-57) is built and pushed, its Unity parts included (`main` at 15909d2). This page is written
+against that committed code. Where it differs from `CAREER-SPEC-2026-12-01.md`, the code wins (section 2.3; the Unity facts
+are in 2.3.1). The calendar (`CALENDAR-SPEC-2026-12-01.md`) is designed and decided, not built; S4 needs its Stage 1 and S5
 its Stage 2. Line numbers are from the tree of 2026-12-01 and will drift.
 
 Code read for this page: `Camp/Accomplishments.cs`, `CareerStats.cs`, `DuelStats.cs`, `DuelTally.cs`, `GameCalendar.cs`,
@@ -75,14 +73,15 @@ the next shop footer is a hint.
 Pass each of Gus's three lessons twice and Vera says "Now you get it."
 
 **S4, the week (8, needs calendar Stage 1).** Buy Gus's Pick on a Monday before your first duel and you beat the delivery
-driver to it: Bryony Tumbrel, an original new character, becomes a hidden guest (her first duel on Mondays only). Beat her
+driver to it: Bryony Tumbrel, an original new character, becomes a hidden guest. She only drives the Monday run, so every
+duel with her, rematches too, is on a Monday. Beat her
 for a keepsake from the bottom of her crate; send a Road postcard on a Monday for a card back. Tuesday's old-cards deck,
 Wednesday's three-gifts deck, Thursday's scouted first try, Friday's last hit for Ryo and Sunday's long game by the window
 each have a find.
 
 **S5, the big week (3, needs calendar Stage 2).** Win with a fresh Tournament Pack card at a Saturday big event; win on all
 seven days of one week; and when Gus, Wren and Ines have told all their old stories, a Sunday Tag Cup opens: Old Timers'
-Night, the shop's old decks at a gentle rematch rate.
+Night. It is no tea party: each old-timer brings the strongest deck they own, a Master-band challenge (decision 3).
 
 ## 2. What the code says, and where this page overrules
 
@@ -95,12 +94,12 @@ Night, the shop's old decks at a gentle rematch rate.
 | **S1** the bell | Yes, with a correction | Drawn in code (8.4). The concept's spot (top-left, above the list) has no room: the header strip y 100-136 holds the map title and the district tabs, and the list starts 24 px below its top. The story puts the bell on Baz's crate ("That bell used to hang over a shop door, Baz", story.txt 1543; "one bell", 1204), so it hangs beside Baz's chalkboard row. "The existing shop-door bell sound" does not exist: every sound is synthesized in `Audio/Sfx.cs` and none is a bell |
 | **S2** Dot's name | Yes | Bryony Tumbrel: no first name, diminutive or surname close to any of the 113 profiles. Title "the Courier" (no "Monday": Lux is "the Monday After"; no "Driver": Mass Driver Moss) |
 | **S3** guest pay | Yes | `rate: rematch` (6.2) |
-| **S4** Monday gate | Yes, refined | Unwon duel Mondays only; here "unwon" is "never beaten in any cycle" (`guestprize:bryony` absent), so New Game+ doesn't gate her again. A `guest:` event never makes a duel free and never holds the day (4.7) |
+| **S4** Monday gate | Overruled by the owner | Decided (owner, 2026-12-01): every duel with her, rematches included, is Mondays only: a stated exception to the calendar's "rematches are never gated" (4.7). A `guest:` event never makes a duel free and never holds the day |
 | **S5** keepsakes and sets | Yes, with a correction | They count (decision 4). The concept calls both commons; Mystical Elf's first printing is Legend of Blue Eyes White Dragon at Super Rare (2.2) |
 | **S6** Kit they/them | Yes | |
 | **S7** 2005 canon | Yes | The shop's own first final; nothing of a franchise duel; Restrict never in it |
 | **S8** Kit's recipe | Yes, plus one gap | Gated `seen:kit-own-deck`. New: `RecipeShop.PackPriceFor` prices any recipe outside the circuits at the base 300 DP, so the gift is priced at the Master band (6.6) |
-| **S9** Old Timers' Night | Yes, plus five gaps | Keys, zeroed prize/tokens/champion rate, migration and `ngplus:` are in. New: `ChampionsTest` asserts every Tag Cup pays first-win DP and a prize key; `CardUnlocks.MeetCircuit` would move Ines's meeting circuit; `RecipeBook.All` would list a new locked `ines|goat-control` row; `Story.Events` raises `open:<cup>` at its `after:` clear; every "of N" count of Tag Cups would leak an eighth (5.6, 9.5) |
+| **S9** Old Timers' Night | Yes, plus six gaps; the decks changed by the owner (decision 3) | Keys, zeroed prize/tokens/champion rate, migration and `ngplus:` are in. New: `ChampionsTest` asserts every Tag Cup pays first-win DP and a prize key; `CardUnlocks.MeetCircuit` would move Ines's meeting circuit; `RecipeBook.All` would list a new locked `ines|goat-control` row; `Story.Events` raises `open:<cup>` at its `after:` clear; every "of N" count of Tag Cups would leak an eighth; `CardUnlocks`' per-character deck pools (drops, signature checks) would take in the cup's decks (5.6, 9.6) |
 | **S10** backs | Motifs yes; wearing no | Existing motifs only. But a back is worn only through the Road's souvenir stand (`RoadState.Equipped`, post-game), and the game has no player mat outside the Library's 8,000 DP era mats. So secret backs and the "mat" are Road souvenirs (a back and a tint), shown only once owned, worn from a new Locker tab (decision 8) |
 | **S11** Stage 2 keys | Yes | 37 and 39 are S5; Plain Truth uses `extrakinds` |
 | **S12** Second Cup likely | Yes | Any loss counts (decision 2) |
@@ -124,7 +123,7 @@ The concept also used a pool gate `on: <weekday>`. The calendar already specifie
 | Is Wave-Motion Cannon's damage credited as the finisher? | **Yes, by the code path.** Its effect is a `Chaining` (the tally's `Activate` puts 38992735 on the chain); `ChainSolving` sets `_resolving` to that link's code; the damage arrives outside battle, so `FinisherCode = 38992735`, `Finisher = Effect` (`DuelTally.cs` 92-95, 116-119, 150-155). The Scorebook's `DuelStats` reads the tally's finisher. Not yet seen in a real duel (probe P2) | engine |
 | Do Library, Ladder and alley results write `LossStreaks`? | **Yes, all of them.** `Profile.NoteResult` (which also counts `DuelsPlayed`) is called by `Circuits.Record`, `RecordTag`, `GuestList.Record`, `Library.Record` and `RecordFinal`, `Ladder` (a seat and its settled loss), `BackAlley` tables, `Ante.SettleAbandoned` and `Brackets.RecordYours` (your match only). The Road never calls it. `NewGamePlus` clears `LossStreaks` and `MatchWins` | Profile.cs 921-926, 1159-1160; callers |
 | The first-loss scene on a conceded loss | **Plays.** `Circuits.Record` and `GuestList.Record` add to `Profile.Losses` on any loss, conceded too, and `Story.LossEvents` reads only `winner == 1` and the losses' sum, not the end reason. The circuit, guest and ladder result paths call it (`DuelController.cs` 6342, `.Guests.cs` 269, `.Ladder.cs` 175). Read, not run (probe P4) | engine, UI |
-| Old Timers' pairs: real decks and ratings | `classic` 1276 (decks/classic.ydk), `stall-burn` 1367 (decks/stall-burn.ydk), `goat-control` 1401 (decks/history/goat-control.ydk), `warriors` 1418, `gadgets` 1480. Profiles: Old Gus plays stall-burn, classic; Ines goat-control; Wren goat-control; Hollis stall-burn, modern (Tag Night seats him on `stall-burn`); Brask warriors, gadgets; Tink gadgets | deck-ratings.txt; profiles; circuits.txt 412-418 |
+| Old Timers' pairs: decks and ratings | The concept's old decks: `classic` 1276, `stall-burn` 1367, `goat-control` 1401, `warriors` 1418, `gadgets` 1480. **Replaced by decision 3** with the strongest repo decks that fit each character (4.6): `kozmo` 1613, `k9-vanquish-soul` 1673, `radiant-typhoon` 1674, `kashtira` 1828, `eldlich` 1764, `chaos-ritual` 1896, each a `.ydk` in `decks/history/`, each rated. Profiles: Old Gus plays stall-burn, classic (zombies at the Town Tournament); Ines goat-control; Wren goat-control; Hollis stall-burn, modern; Brask warriors, gadgets; Tink gadgets | deck-ratings.txt; profiles; circuits.txt; a race and trap count of each deck from cards.cdb |
 | Free space for the bell (layout code) | The alley list lives in a scroll viewport at (40,138, 800x868). Rows are drawn at list-local x 40, width 720 (`Ui.Box(_circuitList, 40, y, MapWidth - 80, 104)`), every 116 px from y 24. The **left gutter, list-local x 0-40, is free at every row** (only the backdrop is drawn there). The strip above (y 100-136) holds the map title (x 40-440 with three tabs) and the district switch (x 450-840) | CampaignScreen.cs 340-363, 1857-1866; CampaignScreen.Alley.cs 126-133, 270, 316-327 |
 | Portraits for a new character | Art is a transparent PNG `art/portraits/<id>.png`, about 300x350, trimmed to the figure (docs/MODDING.md). A character with no file shows **no portrait** and the game runs: Baz, Penny, Odile and Sasha have none today (`Portraits.Get` returns null and the callers skip it) | Portraits.cs; art/portraits |
 | Sounds | All synthesized in `Audio/Sfx.cs` by name (click, dp, stamp, pageturn, coin_spin...). No bell, pencil or seal | Sfx.cs |
@@ -137,11 +136,11 @@ The concept also used a pool gate `on: <weekday>`. The calendar already specifie
 | # | Spec said | Committed code | What secrets do about it |
 |---|---|---|---|
 | 1 | `CareerResult.Tokens` a field | a computed property (tokens of first-times and tiers) | nothing |
-| 2 | scenes play through `when: accomplish:<id>` | also `CareerResult.Scenes` (the `scene:` rewards, deduplicated) beside `Events` | secret scenes carry `when: accomplish:<id>` **and** the `scene:` reward; a scene is Seen once, so either path plays it once (probe P1) |
+| 2 | scenes play through `when: accomplish:<id>` | `CareerResult.Scenes` exists, but Unity never reads it, and `CampaignState.CareerEvents` **drops every `accomplish:<id>` event** (2.3.1) | as committed, no secret scene would ever play. S1-D lets `accomplish:<id>` through for hidden entries, and `secretfirst` (2.3.1) |
 | 3 | - | `Accomplishments.Find`, `PosterSeenPrefix`, `NameMax`/`TextMax`/`TitleMax` (32/70/22), `Roman`, `AccDef.Repeats` | used as is |
 | 4 | trophy posters listed from the tier before | the Seen key `career-poster:<id>` is written **only in `Tiers`**; a `poster:` reward on a duel entry is owned but `Posters.Shown` stays false forever | S1 writes the Seen key whenever any reward group naming a poster is granted |
 | 5 | `album:<id>` a reward kind | parsed, then ignored by `Grant` | secrets don't use it; Album pages open by `opens: after:<scene>` |
-| 6 | first-times once | a duel entry met again adds `Times` and a non-first `AccEarned` (empty rewards) to `Earned` | Unity never shows a seal or badge for a hidden entry's repeat (8.1) |
+| 6 | first-times once | a duel entry met again adds `Times` and a non-first `AccEarned` (empty rewards) to `Earned` | the committed badges show it as "<name> again" (2.3.1); S1-D drops hidden entries from badges |
 | 7 | - | a career entry may not have `need:` (a parse problem) | career-scope secrets (2, 18, 23) carry no gates |
 | 8 | the back-fill pays tiers met | `Backfill` runs `Tiers` over every career entry, hidden ones too | S1 skips hidden entries in the back-fill (they read counters an old save doesn't have) |
 | 9 | `tag: yes` counts in tag duels | a `tag: yes` entry is also checked in one-on-one duels unless its `need:` has `tag` | each secret's `need:` says `tag` where only tag duels count |
@@ -149,6 +148,18 @@ The concept also used a pool gate `on: <weekday>`. The calendar already specifie
 | 11 | dormant content not shipped | `CareerTest` step 1 asserts 26 duel and 24 career entries, 26 titles, 24 posters and 0 day/week/hidden | S1 changes step 1 to count non-hidden entries and the Scorebook's own titles and posters; the calendar's Stage 2 edits the same lines (shared file, 9.6) |
 | 12 | `mode:<mode>` | one mode only | `mode:a,b` lands with S2 or calendar Stage 2, whichever is first |
 | 13 | `Listed`, `FoundSecrets(profile, scope)` | as spec: a hidden entry is listed once earned (`Times > 0 or Tier > 0`) | used as is |
+
+### 2.3.1 The committed Scorebook Unity code (read at 15909d2)
+
+| Question | Answer (code) | What secrets do |
+|---|---|---|
+| **P1, settled.** How do career scenes play? | `CampaignState.CareerEvents(result)` returns `result.Events` **minus every `accomplish:<id>`** (`CampaignState.Career.cs` 92-93); every settle path queues only that (`AddCareerEvents` in `DuelController.Career.cs` 79-83, used by guests, ladder, alley, brackets; `QueueAlleyStory` in `CampaignState.Career.cs` 87, 107). `CareerResult.Scenes` is read nowhere in Unity | As built, a secret scene never plays. S1-D changes `CareerEvents` to keep `accomplish:<id>` when that entry is hidden, and `secretfirst`; scenes stay Seen-once, so no double play. `CareerResult.Scenes` stays unused |
+| Results badges | `CampaignScenes.BadgesOf` (1019-1031) adds, for a won result, a gold "1" per first-time, a green numeral per tier, a blue "B" per best, and a soft-gold "+" "<name> again" for **every non-first `Earned` entry**, hidden ones included; a loss returns no badges | S1-D filters hidden entries out of `BadgesOf` (no name, no "again", not in "+n more") and draws the seal (8.1) itself, on a loss too |
+| Unlock cards | `CampaignState.CareerCards` (166-191) puts **every** first-time and tier, hidden included, into the merged ACCOMPLISHED card, with "New title" and "New poster" lines; tokens into the Tokens card | S1-D excludes hidden entries there and builds the Secret card (8.2); a secret's token still joins the Tokens card |
+| Locker Titles tab | `CampaignScreen.TitleGrid` (910-918) lists "None", every owned title, then **every unowned title** from `Career.Titles` as a locked cell; the tab shows once one title is owned (696-710) | as built, the 12 secret titles would be listed locked. S1-D lists unowned titles from `Accomplishments.TitlesListed` |
+| Scorebook list | `ScorebookScreen.List` takes `acc.Listed(p)` (39) and loops Duel, Day, Week, Career (73); headers count the listed group, **found secrets included** ("14 of 27"), and the filter counts too (40); after each group a row "Found N secret(s) here" (Small, `T.TextSoft`, 36 high) from `FoundSecrets(p, scope)` is **already built** (97-101). Event scope has no group | S1-E: headers and filter counts skip hidden entries; event-scope secrets go under OVER A CAREER, counted in its "Found N" row; found rows per 8.5 |
+| Counting twice | `DuelContext.Counted` (internal): `AfterDuel` refuses to count one context twice (commit f83b260) | `Raise` and follow-ons never reuse a duel's context |
+| Ids | titles and posters must be lower-case letters, digits and `-` (a parse problem otherwise) | every secret id here complies |
 
 ### 2.4 Where this page changes the concept
 
@@ -161,7 +172,8 @@ The concept also used a pool gate `on: <weekday>`. The calendar already specifie
 6. Backs and the "mat" are Road souvenirs (`road.txt`), hidden until owned; By the Window pays a mat tint, not a `mats.txt` mat.
 7. Keepsakes: Mystical Elf at Super Rare (its first printing, LOB); Sabersaurus Common.
 8. Kit's gift recipe is priced at the Master band.
-9. Bryony's Monday gate holds only until she is first beaten in any cycle; a `guest:` event spends 1 a duel and never holds.
+9. Bryony duels on Mondays only, every duel, rematches included (decision 5); a `guest:` event spends 1 a duel and never
+   holds the day.
 10. Secrets with a count (Plays It Out, Lend a Hand, After You) are hidden **career** entries with one tier; The Bottom of the
     Binder, Deck Whisperer and All Week Long are duel entries checked on a win.
 11. Old Timers' Night (40) is a hidden **event** entry with only `found:` checks: a "follow-on", checked after every find.
@@ -291,7 +303,7 @@ entries), `career` (one tier), `event` (checked when a screen raises it, or afte
 | # | Gus's note | Where | Edges |
 |---|---|---|---|
 | 30 | Gus: "Monday's driver buys the first Pick before anyone's played a duel." | shop.txt footer, `hint: early-delivery`, `day: mon` | Raised by a successful Pick single-pack buy (`GusPick.Buy`), not a box or a Tournament Pack. `day.duels` is the calendar's counted duels today. Closing up Sunday reaches Monday |
-| 31 | Bryony: "Beat me and I'll leave you something from the bottom of the crate." | story.txt `bryony-arrives`, last line | Her duel is gated to Mondays until she is first beaten (4.5, 4.7). Keepsake id `secret:signed-for` |
+| 31 | Bryony: "Beat me and I'll leave you something from the bottom of the crate." | story.txt `bryony-arrives`, last line | Every duel with her waits for a Monday, rematches too (4.5, 4.7). Keepsake id `secret:signed-for` |
 | 32 | Bryony: "Send me a postcard from the road sometime." | bryony.profile `lose:` | Raised when the Postcard boon is taken on a run that isn't a route-code run (it then pays Miles). The Road is post-game |
 | 33 | Gus: "Nothing newer than ten years, some Tuesday, and I'll tell you a story." | shop.txt footer, `hint: throwback`, `day: tue` | `deckage` = shop year - the newest first-printing year in the main deck; a card with no TCG year counts as this year. Needs a shop year of about 2012 or later |
 | 34 | Kit: "Three rivals' gifts in one deck? Now that's a binder." | shop.txt footer, `hint: trade-night`, `day: wed`, `after: tag-night` | Distinct characters whose signature's base code is in main or Extra |
@@ -514,8 +526,8 @@ guest: bryony dinosaurs-rage
 unlock: secret:early-delivery
 hidden: yes
 rate: rematch
-# The Monday delivery driver (docs/dev/SECRETS-SPEC-2026-12-01.md): one on one only; her unwon duel waits for a Monday
-# (calendar.txt event bryony). She plays what's on the truck.
+# The Monday delivery driver (docs/dev/SECRETS-SPEC-2026-12-01.md): one on one only; every duel with her, rematches
+# included, waits for a Monday (calendar.txt event bryony). She plays what's on the truck.
 blurb: Drives the Monday truck. Signs for every box, then sits down for one duel before the next stop.
 prize: 0
 ```
@@ -536,26 +548,56 @@ tagcup: Old Timers' Night
 after: Golden Age Championship
 hidden: secret:old-timers
 rate: rematch
-blurb: Sunday at the shop. The old decks come out, and so does the good tea.
+blurb: Sunday at the shop. The old crowd brings the decks they never showed you. Pour the tea and mind your life points.
 prize: 0
-tag: tink gadgets + brask warriors
-tag: goat-control goat-control + hollis stall-burn
-tag: ines goat-control + old-gus classic
-ngplus: 1 gadgets + warriors
-ngplus: 2 goat-control + stall-burn
-ngplus: 3 goat-control + classic
+tag: tink kozmo + brask k9-vanquish-soul
+tag: goat-control radiant-typhoon + hollis kashtira
+tag: ines chaos-ritual + old-gus eldlich
+ngplus: 1 kozmo + k9-vanquish-soul
+ngplus: 2 radiant-typhoon + kashtira
+ngplus: 3 chaos-ritual + eldlich
 ```
 
-The `ngplus:` lines name the same decks ("kept as is in every cycle"): `--champions-test` wants every seat to have one, each
-rated, none weaker than the old deck, no deck twice in a match. Tink leads match 1 so it isn't a copy of Tag Night's first
-pairing.
+**The decks (decision 3: stronger decks).** Each old-timer brings the strongest deck in the repo that fits who they are
+(main-deck races and trap counts read from the card data; ratings from `campaign/deck-ratings.txt`; every file is in
+`decks/history/`). CPUs play at full strength; only the decks set the difficulty.
+
+| Match | Pair (lead + partner) | Decks | Ratings (avg turns) | Why it fits |
+|---|---|---|---|---|
+| 1 | Tink + Brask | `kozmo` + `k9-vanquish-soul` | 1613 (9.7) + 1673 (7.3), mean 1643 | Tink the tinkerer: Kozmo is the strongest Machine deck (9 Machines); Brask the charging soldier: K9 Vanquish Soul is Warrior-led and fast |
+| 2 | Shepherd Wren + Hollis | `radiant-typhoon` + `kashtira` | 1674 (13.8) + 1828 (9.2), mean 1751 | Wren's "one long game": the slowest strong deck in the file; Hollis "waits for the play that matters, then shuts it down": Kashtira's lock |
+| 3 | Ines + Old Gus | `chaos-ritual` + `eldlich` | 1896 (7.0) + 1764 (10.7), mean 1830 | Ines, the goat-era counter: the Chaos line from her format's heirs, the second-strongest deck rated; Gus the Fortress, who played zombies at the Town Tournament: Eldlich, golden zombies behind 20 traps |
+
+For scale: the Master Tag Cup's pairs average 1725, 1888 and 1786; the Expert Tag Cup's 1605-1795. So Old Timers' Night
+sits between the Expert and Master Tag Cups, rising match by match, and its final is among the hardest tag pairs in the
+game. Expected for a post-game player with Master-band decks: about 55-70% at match 1, 45-60% at match 2, 35-50% at match
+3 (a judgment from the Master Tag Cup's measured 45% to 75% at match 3, circuits.txt's note; not measured). **The build must
+measure it:** `dotnet build/bin/secrets/Ygo.Harness.dll --wall-study --only "Old Timers' Night"` (the Tag Cup wall study,
+which plays every Tag Cup's matches with the measured player teams), then the same with `--ngplus` for a champion lap; the
+numbers go in the S5 report and decide nothing on their own (the decks stay unless the owner says).
+
+**The champion lap's `ngplus:` answer.** The cup already seats champion-grade decks (1613-1896), so its `ngplus:` lines name
+the same decks: it plays identically in every cycle. `--champions-test` accepts that: every seat has a line, each deck is
+rated and under `decks/`, none is weaker than its own old deck (equal passes), no deck twice in a match. Unlike every other
+Tag Cup, it does not get harder in a champion lap.
+
+`CardUnlocks`' per-character deck pools (`CardUnlocks.cs` 290: signature checks, bond drops) and `MeetCircuit` skip a hidden
+cup, so Tink's or Brask's early drops never come from these decks and Ines's meeting circuit doesn't move.
 
 ### 4.7 `campaign/calendar.txt` (S4, S5) and the calendar's code
 
-- New target kind `guest:<character>` (change to `CALENDAR-SPEC` 4.1): its weekdays gate the guest's duel until that guest is
-  first beaten in any cycle (`guestprize:<id>` absent). Cost must be `1`. `Count` spends 1 for **every** counted duel of a
-  `guest:` event (never free), and `InProgress("guest:<id>")` is false (it never holds the day). Checker: the guest exists;
-  cost 1.
+- New target kind `guest:<character>` (change to `CALENDAR-SPEC` 4.1). **Decided (owner, 2026-12-01): its weekdays gate
+  every duel with that guest, won or not, rematches included, in every cycle.** This is the one exception to the calendar's
+  rule that a rematch is a single duel and never weekday-gated. The sentence that must change in `CALENDAR-SPEC` 3.6 (its
+  "Weekday gate" bullet) is "Rematches of won matches are single duels and never gated." It should read: "Rematches of won
+  matches are single duels and never gated, except a `guest:` event's: every duel with that guest, won or not, starts only on
+  its weekdays." (The coordinator has noted the exception there; this page doesn't edit that file.)
+- Cost must be `1`. `Count` spends 1 for **every** counted duel of a `guest:` event (a single duel each, never free), and
+  `InProgress("guest:<id>")` is false (it never holds the day). Checker: the guest exists; cost 1; the line has weekdays.
+- `CalendarEvents.ForGuest(guest)` returns `"guest:<id>"` whenever a `guest:` event names that guest (won or not);
+  `GameCalendar.StartBlocked("guest:bryony")` returns `Mondays · in 3 days` / `Mondays · tomorrow` on other days, null on a
+  Monday. As for every gate, it is checked where the row is drawn, when the versus screen opens and on its Start; never in
+  `GuestList.Record`. With the calendar off (no `calendar.txt`, or it fails `Check`), nothing gates and she duels any day.
 - Lines: `event: bryony | guest:bryony | 1 | mon` (S4); `event: old-timers | tagcup:Old Timers' Night | 2 | sun` (S5). The
   calendar's own rule "a weekday gate on a Tag Cup that a circuit, Library cup or guest rule needs" passes: nothing needs it.
 
@@ -673,14 +715,22 @@ profile)` for that.
 `GuestList.Record` with `RateRematch`: `rematch = true` from the first win; `FirstWin = false`, `Repeat = true`; DP
 `circuits.DuelDp(circuit, true)` = `RepeatWinDp` 150 (loaner: half, 75); prize 0; `WinDp = 150`, so the Scorebook's repeat
 pays at most 75 (225 a win); level-ups `payDp: false` (tokens). `PrizeKey` is still written on the first win (it marks her
-beaten in any cycle and ends the Monday gate). A natural loss pays `LossDp` 50, a concession 0, as for every guest. The
+beaten in any cycle, as for every guest; it no longer ends any gate). A natural loss pays `LossDp` 50, a concession 0, as for every guest. The
 streak (On a Roll) neither grows nor breaks on her wins (`!FirstWin`).
 
 ### 6.3 Old Timers' Night
 
-`Circuits.RecordTag` with `cup.RateRematch`: every win 150 (`RepeatWinDp`), `FirstWin = false`, `Repeat = true`,
-`Champion = false`; no prize, no `TagCupClearTokens`, no `tagprize:` key; level-ups in tokens; losses 50 (concession 0).
-A champion lap changes nothing (never `ChampionWinDp`). Scorebook repeat: at most 75 a win.
+The built default (the owner chose only "stronger decks"; decision 13 asks about pay). `Circuits.RecordTag` with
+`cup.RateRematch`: every win 150 (`RepeatWinDp`), `FirstWin = false`, `Repeat = true`, `Champion = false`; no prize, no
+`TagCupClearTokens`, no `tagprize:` key; level-ups in tokens; losses 50 (concession 0). A champion lap changes nothing (never
+`ChampionWinDp`). Scorebook repeat: at most 75 a win. Clearing it pays 3 x 150 = 450 DP (+ at most 225 repeat).
+
+If decision 13 goes the other way (`rate:` removed, a prize set), the cup pays like any Tag Cup after the Golden Age
+Championship (circuit index 10, Advanced band, `WinDp` 900): first wins 1,100 each (3,300), the prize at the clear (3,800 as
+the Advanced Tag Cup, the default for that choice), 1 Card Token; **7,100 DP and a token once per save**; champion laps
+`ChampionWinDp(10)` = 150 + 225 = 375 a first win (1,125 a lap) and a token each clear. Then `ChampionsTest`'s and
+`Arbitrage.Champions`' Tag Cup expectations take the cup as an ordinary cup (C2's clear tokens become 48 a lap) and X5 checks
+those numbers instead.
 
 ### 6.4 The two Card Tokens
 
@@ -820,8 +870,8 @@ and Enter close (OK). Sounds as 8.1. Then the scene, if any. Bryony's arrival sc
 
 - **Back pages line:** on the Accomplishments tab's top row, at (680, 190, 720x44), Label, `T.Gold`: "Back pages · 7
   found". Shown only when at least one is found; never "of".
-- **Group headers count non-hidden entries only:** "IN A DUEL · 14 of 26 earned", "OVER A CAREER · 31 of 97 tiers". A row
-  "Found N secrets here" (Caption, `T.TextMuted`, 44 high) closes a group when N > 0. Duel secrets sit in IN A DUEL; career
+- **Group headers count non-hidden entries only:** "IN A DUEL · 14 of 26 earned", "OVER A CAREER · 31 of 97 tiers". The
+  row "Found N secrets here" that closes a group when N > 0 is already built (Small, `T.TextSoft`, 36 high); keep it. Duel secrets sit in IN A DUEL; career
   and event secrets in OVER A CAREER (decision 9).
 - **A found secret's row** (64 high, the Scorebook's columns): name cell: a 28 px seal at (0, 18), the name (Subhead) from
   x 36, width 324, cut "…". Condition cell (760): the `text:` line (Body, y 4, 32 high, shrink to Small, then "…") and under
@@ -852,8 +902,11 @@ and Enter close (OK). Sounds as 8.1. Then the scene, if any. Bryony's arrival sc
   each row. Click wears it through `Souvenirs.Equip`; note line "Your own cards wear it in your duels now." (the stand's
   words). Locked items never show here.
 - **Album:** hidden spreads are absent from the shelf and the sealed spine's "+N more later" until open; then a normal spine.
-- **Guests:** Bryony isn't listed until found; then listed with her blurb; on other days, before her first win, her row's
-  Duel button is replaced by "Mondays · in 2 days" (the calendar's `StartBlocked` text) and its versus Start refuses.
+- **Guests:** Bryony isn't listed until found; then listed with her blurb, always. On any day but Monday her row dims
+  (`T.TextDim`) and its Duel button is replaced by "Mondays · in 3 days" (Small, right-aligned, 220 wide; "Mondays ·
+  tomorrow" on a Sunday), with the hover "She drives the Monday run. Close up after a duel to move the day on."; her versus
+  Start refuses with the same text. This holds before and after her first win, in every cycle. On a Monday her row reads
+  "Takes 1 of the <n> left today" like any single duel (each duel with her costs 1 time).
 - **Tag Cups:** Old Timers' Night isn't listed, opened, counted or announced (`open:` events skipped) until found; then it
   shows last in the Tag Cup list with its cost line and "Sundays · in 3 days" on other days for unwon matches.
 
@@ -887,8 +940,8 @@ members; changing or dropping a listed one must be said in the report.
 | **A** engine | general-purpose (Opus) | new `Camp/Secrets.cs` (+ meta); edits `Camp/Accomplishments.cs` (scope Event, `find:`, K1-K6, `decksize`, the `keepsake:` reward, poster Seen key, `Facts`, `FindNow`, `TitlesListed`, follow-ons, `secretfirst`, back-fill skip), `Camp/DuelStats.cs` (K2), `Camp/Profile.cs` (`Secrets`, Save/Load, `NoteResult`'s run, `TakeLossRunBefore`), `Camp/Keepsakes.cs` (`secret:` ids, texts), `Camp/ShopVoice.cs` (`hint:`/`found:`/`unfound:`, `SecretFound`), `Camp/Spreads.cs` (`hidden:`), `Camp/Story.cs` (trigger doc), `src/Ygo.Engine/Audio/Sfx.cs` (three sounds) |
 | **B** data and lines | general-purpose (Sonnet) | `campaign/accomplishments.txt` (header lines, the S1 block, its titles and posters), `campaign/story.txt` (`first-loss`'s new line, the S1 scenes, the header's trigger line), `campaign/shop.txt` (hint pools, header lines), `campaign/spreads.txt` (`office-hours`, header line) |
 | **C** harness | general-purpose (Opus) | new `Harness/SecretsTest.cs`, `Harness/Arbitrage.Secrets.cs`; edits `Harness/Program.cs` (`--secrets-test`, `--secrets-probe`), `Harness/Arbitrage.cs` (register, `--only Secrets`), `Harness/CampaignTest.cs` (`TriggerOk`, the section), `Harness/CareerTest.cs` (step 1 counts non-hidden entries and the Scorebook's own titles and posters) |
-| **D** Unity: results and wiring | Unity Architect (Opus) | new `UI/CampaignState.Secrets.cs`, `UI/SecretFoundCard.cs` (+ meta); edits `UI/CampaignState.Career.cs` (`LostRun`, the Facts binding, secret cards), `UI/CampaignState.cs` (load, `Facts`), `UI/CampaignScenes.cs` (seal, the Found card, finisher chip echo), `UI/CampaignScreen.cs` (wallet tooltip, Locker posters/titles), `UI/AlbumScreen.Spreads.cs` (hidden spreads), `UI/DuelController.cs` (check registration) |
-| **E** Unity: Scorebook and F12 | Unity Architect (Opus) | new `UI/DuelController.SecretsCheck.cs` (+ meta); edits `UI/ScorebookScreen.List.cs` (Back pages, found rows, group counts), `UI/ScorebookScreen.Career.cs` (Overkill's note), `UI/DuelController.DevMode.cs` (Secrets page) |
+| **D** Unity: results and wiring | Unity Architect (Opus) | new `UI/CampaignState.Secrets.cs`, `UI/SecretFoundCard.cs` (+ meta); edits `UI/CampaignState.Career.cs` (`LostRun`, the Facts binding, `CareerEvents` keeps hidden `accomplish:<id>` and `secretfirst`, `CareerCards` leaves hidden entries to the Secret card), `UI/CampaignState.cs` (load, `Facts`), `UI/CampaignScenes.cs` (seal, the Found card, finisher chip echo, `BadgesOf` skips hidden entries), `UI/CampaignScreen.cs` (wallet tooltip, Locker posters, `TitleGrid` from `TitlesListed`), `UI/AlbumScreen.Spreads.cs` (hidden spreads), `UI/DuelController.cs` (check registration) |
+| **E** Unity: Scorebook and F12 | Unity Architect (Opus) | new `UI/DuelController.SecretsCheck.cs` (+ meta); edits `UI/ScorebookScreen.List.cs` (Back pages, found rows, header and filter counts without hidden entries, event secrets under OVER A CAREER), `UI/ScorebookScreen.Career.cs` (Overkill's note), `UI/DuelController.DevMode.cs` (Secrets page) |
 
 ### 9.2 S1 shared interface (exact signatures)
 
@@ -1057,7 +1110,7 @@ public static IReadOnlyList<Recipe> Gifts(Profile profile, Func<string, Personal
 public sealed class Guest { /* existing */ public bool Hidden, RateRematch; }
 public static IReadOnlyList<Guest> Listed(GuestList guests, Circuits circuits, Profile profile);
 // CalendarEvents.cs
-public static string? ForGuest(Guest guest, Profile profile);   // "guest:<id>" while never beaten in any cycle, else null
+public static string? ForGuest(Guest guest, CalendarSchedule schedule);   // "guest:<id>" when a guest: event names them, else null
 ```
 
 ### 9.6 S5 parts (after calendar Stage 2)
@@ -1081,7 +1134,7 @@ public static string? ForGuest(Guest guest, Profile profile);   // "guest:<id>" 
 | `Camp/Guests.cs` | `WinDp` | Stage 1 (`cup:`) | S4 |
 | `campaign/accomplishments.txt`, `Harness/CareerTest.cs` | built them | Stage 2 (15 entries; counts) | every stage; S1 step 1 |
 | `campaign/story.txt`, `shop.txt`, `Harness/CampaignTest.cs` | scenes; `TriggerOk` | Stage 1 | every stage |
-| `UI/CampaignState.Career.cs`, `DuelController.Career.cs`, `ScorebookScreen.*.cs`, `CampaignScenes.cs`, `CampaignScreen.cs` | built them (uncommitted now) | Stage 1, 2 | S1-S5 |
+| `UI/CampaignState.Career.cs`, `DuelController.Career.cs`, `ScorebookScreen.*.cs`, `CampaignScenes.cs`, `CampaignScreen.cs` | built them (committed) | Stage 1, 2 | S1-S5 |
 | `UI/ShopScreen.cs`, `CalendarChip.cs`, `Camp/CalendarSchedule.cs`, `CalendarEvents.cs`, `campaign/calendar.txt` | - | built them | S2, S4, S5 |
 
 Each stage starts only when the last owner of a shared file has committed it.
@@ -1112,7 +1165,7 @@ broken rule's expectation; the run must then fail on that line. Scratch saves in
 | 16 `dry` | S2 | 7.2 in full: anchor at first evaluation, 25 duels and 3 days, nudge then hint, best `find:` then id, three spells then stop, reset on a find |
 | 17 `events` | S3 | `Raise("bell")` before and after `finale`; lesson passes to 2 raise `lessonagain` once; follow-ons |
 | 18 `weekday` | S4 | `on:` with `--weekday`; the duel's day, not the next; `day.duels`; `firsttry`; `scouted` today only; `deckage` with a fixture shop year |
-| 19 `guest` | S4 | hidden until found; `Meets("secret:early-delivery")`; `rate: rematch` pays 6.2; `ForGuest` gates until first beaten in any cycle; a `guest:` event spends 1 a duel and never holds |
+| 19 `guest` | S4 | hidden until found; `Meets("secret:early-delivery")`; `rate: rematch` pays 6.2; `StartBlocked("guest:bryony")` refuses on Tuesday-Sunday before **and** after her first win and in a New Game+ cycle, null on Monday; a won rematch is still gated (the exception); other guests and Tag Cup rematches stay ungated; a `guest:` event spends 1 a duel and never holds |
 | 20 `week` | S5 | `week.windays>=7`, `bigevent`, `tpack` with fixtures |
 | 21 `tagcup` | S5 | the cup hidden, unopened and uncounted until found; `RecordTag` pays 6.3; `TagCupLayout` migration moves no key (fixture saves with and without a layout line); `MeetCircuit("ines")` unchanged; no new recipe row; no `open:` event |
 
@@ -1137,9 +1190,11 @@ speed, screenshots in the folder; each row fails when its feature is broken):
 8. (S2) Locker Backs tab: hidden with nothing owned; after Still Starts, Machine Oil wears and the next duel's own backs use it.
 9. (S3) The alley before `finale`: no bell; after: hover, click rings (once a second), finds once, the outside card over the
    alley; focus order reaches it.
-10. (S4, `-weekday mon`) a Pick buy before a duel: Early Delivery, Bryony listed; on Tuesday her Duel button reads "Mondays ·
-    in 6 days"; on Monday she duels; her win pays 150.
-11. (S5) Old Timers' Night absent before, present after the follow-on; "Sundays" on other days; a win pays 150.
+10. (S4, `-weekday mon`) a Pick buy before a duel: Early Delivery, Bryony listed; on Monday she duels and her win pays 150;
+    then on Friday (`-weekday fri`) her rematch row reads "Mondays · in 3 days" and its Start refuses; back on Monday the
+    rematch starts and spends 1.
+11. (S5) Old Timers' Night absent before, present after the follow-on; "Sundays" on other days; its matches seat the six decks
+    of 4.6; a win pays 150.
 12. Layout at 1280x720, 1600x900, 1920x1080, 2560x1440 for 8.8's list: `DebugOverflow` empty, nothing below the floor.
 
 Existing checks rerun after each stage: `-careercheck`, `-scorebookcheck`, `-campaigncheck`, `-rewardscheck`,
@@ -1266,10 +1321,10 @@ binder footer), 28 (`finale`), 29 (`gus-lessons`), 38 (calendar Sunday tooltip).
 - `ryos-night`: Ryo: "I got the last hit! On a Friday! You LET me!" / Gus: "He'll be unbearable till Monday."
 
 **S5**
-- `gus-old-timers`: Gus: "Wren, Ines, Hollis, Brask, Tink. Sunday, by the window. Old decks only." / Gus: "Nobody's here to
-  win, kid. Well. Ines is." / Ines: "I heard that."
+- `gus-old-timers`: Gus: "Wren, Ines, Hollis, Brask, Tink. Sunday, by the window." / Gus: "You've heard our stories. Now
+  you get our decks. The real ones." / Ines: "Don't let the tea fool you, kid. We came to win."
 - `old-timers-clear` (cupclear:Old Timers' Night): Wren: "Four hours would have been nicer. This will do." / Gus: "Same time
-  next Sunday."
+  next Sunday. Bring something better."
 
 ## 11. Traps
 
@@ -1286,7 +1341,9 @@ binder footer), 28 (`finale`), 29 (`gus-lessons`), 38 (calendar Sunday tooltip).
 9. **Old Timers' Night goes last** in circuits.txt's Tag Cups, or every saved `tag<n>.<m>` key after it moves.
 10. **Hidden cup side effects:** `ChampionsTest` (first-lap pay, prize keys, champion pay), `Arbitrage.Champions` PlayLap,
     `CardUnlocks.MeetCircuit` (Ines), `RecipeBook.All`, `Story.Events` `open:`, every "of N" (5.6).
-11. **`guest:` events** spend 1 a duel and never hold the day; otherwise Monday losses to Bryony are free time.
+11. **`guest:` events** spend 1 a duel and never hold the day; otherwise Monday losses to Bryony are free time. Their gate
+    covers rematches (decision 5): `StartBlocked` must not use the calendar's "unwon only" test for `guest:` targets, and the
+    gate never moves into `GuestList.Record`.
 12. **`CareerTest` step 1** must be changed in S1 (and again by the calendar's Stage 2 if it lands later): count non-hidden.
 13. **The concede dialog** shows its small print only in counted campaign duels (free play has no Plays It Out).
 14. **Keepsake rarity:** pass the rarity in the data; `GiveKeepsake` stamps the earliest printing at that rarity, so Mystical
@@ -1297,6 +1354,8 @@ binder footer), 28 (`finale`), 29 (`gus-lessons`), 38 (calendar Sunday tooltip).
 17. One Unity at a time; app checks muted, fast, one at a time, fresh absolute `-mods`; never write under the game's own
     save folders; the owner's save read or copied only. LF only; no `bin/`/`obj/` under `src/`; harness builds in
     `build/bin/<name>`; no card pictures anywhere (tests make flat-colour files; posters are ink only).
+18. **Old Timers' Night's decks** are champion-grade: a hidden cup's decks must never reach `CardUnlocks`' character deck
+    pools (early drops from Kozmo or Chaos), `RecipeBook.All` or `MeetCircuit`.
 
 ## 12. How to verify
 
@@ -1343,13 +1402,13 @@ found, no DP change, `secretdry` written on the first shop visit; the original c
 | S3 | A3 / B3 / C3 / D3 | Opus / Sonnet / Opus / Opus | 2-3 / 1 / 2 / 4-5 |
 | | review / fix / evidence / docs | | 2 / 1-2 / 2 / 0.5 |
 | | **S3 total** | | **about 15-18** |
-| S4 | A4 / B4 / C4 / D4 | Opus / Sonnet / Opus / Opus | 5-7 / 3-4 / 4-5 / 5-6 |
+| S4 | A4 / B4 / C4 / D4 | Opus / Sonnet / Opus / Opus | 5-7 / 3-4 / 4-5 / 5-6 (the always-on gate changes words, not size) |
 | | review / fix / evidence / docs | | 2 / 2 / 3 / 1 |
 | | **S4 total** | | **about 25-30** |
-| S5 | A5 / B5 / C5 / D5 | Opus / Sonnet / Opus / Opus | 4-5 / 1-2 / 4-5 / 2-3 |
+| S5 | A5 / B5 / C5 / D5 | Opus / Sonnet / Opus / Opus | 4-5 / 1-2 / 4-5 + 1-2 (the wall study run and its report) / 2-3 |
 | | review / fix / evidence / docs | | 2 / 2 / 2 / 0.5 |
-| | **S5 total** | | **about 17-21** |
-| **All** | | | **about 127-153 agent-hours** |
+| | **S5 total** | | **about 18-23** (the wall study itself runs for hours in the background from a harness copy) |
+| **All** | | | **about 128-155 agent-hours** |
 
 The owner's art (Bryony's portrait) is outside the estimate.
 
@@ -1359,16 +1418,24 @@ Recommendation first; the build starts on the first option of each unless the ow
 (its section 10) are folded in: its 1 is 2 here, 2 and 10 are 3, 3 is 4, 4 is 5, 5 is 6, 6 is 7, 7 is 9, 8 and 9 are 12,
 11 is 11, 12 is 10. Decisions 1, 4 (rarity) and 8 are new.
 
+**Decided (owner, 2026-12-01):** the first option in decisions 1, 2, 4, 6, 7, 8, 9, 10, 11 and 12. Two differ:
+
+- **Decision 3: stronger decks.** The hidden Tag Cup's old-timers bring strong existing decks, so the cup is a real
+  challenge, not a gentle nostalgia cup. (The owner chose only "stronger decks"; pay stays at the rematch rate with no
+  prize unless the owner says otherwise.)
+- **Decision 5: Bryony is Mondays only, always.** Every duel against her, rematches included, waits for a Monday: a
+  stated exception to the calendar's rule that rematches are never weekday-gated.
+
 1. **Order.** The decided order: calendar Stage 1 and 2, then S1-S5 / pull S1-S3 ahead of the calendar (they need only the
    Scorebook; never alongside a calendar stage). Default: the decided order.
 2. **Loss runs (1, 11).** Any loss counts, conceded included / natural losses only (a second streak store). Default: any loss.
-3. **Content a secret opens (Bryony, Old Timers' Night).** Every win at the rematch rate (150) from the first, no prize, no
-   tokens, no champion rate; the cup seats the shop's old decks (1276-1480) at full CPU strength, a gentle nostalgia cup /
-   ordinary first-win rates, or stronger decks. Default: rematch rate, old decks.
+3. **Content a secret opens (Bryony, Old Timers' Night).** Decided: stronger decks. The cup seats the six decks of 4.6
+   (1613-1896, between the Expert and Master Tag Cups) at full CPU strength. Pay stays at the rematch rate (150 a win from
+   the first, no prize, no tokens, no champion rate) until decision 13 says otherwise; Bryony is paid the same way.
 4. **Keepsakes.** Count toward set completion, as Gus's and the Road's; Mystical Elf at Super Rare (its LOB first printing),
    Sabersaurus Common / exclude keepsakes from `CheckSets`, or give both at Common. Default: count; Super Rare and Common.
-5. **Bryony's Monday gate.** Her duel waits for a Monday until she is first beaten in any cycle; rematches any day / every duel
-   Mondays only (a calendar exception). Default: the first.
+5. **Bryony's Monday gate.** Decided: every duel with her, rematches included, in every cycle, is Mondays only: the one
+   exception to the calendar's ungated rematches (4.7). Each duel costs 1 time.
 6. **Old saves.** Nothing granted on load / grant the state-based ones the save shows. Default: nothing.
 7. **Kit's gift recipe (26).** Recipe Book "Gifts" with Master-band pricing and the loaner (about 5 agent-hours) / replace it with
    a scene and a card back. Default: the gift.
@@ -1382,14 +1449,25 @@ Recommendation first; the build starts on the first option of each unless the ow
 12. **Content as written.** Plain-text data (reading the files spoils them, allowed) and the 2005 chain's canon (Gus, Wren,
     Ines, the exercise book, the last card drawn) / hide hidden entries or ask for a different backstory. Default: as written.
 
+
+**Decided (owner, 2026-12-01): all of 1-12 above.** One new question, from decision 3:
+
+13. **Pay for the harder hidden cup.** Keep the rematch rate: 150 a win from the first, no prize, no token; a clear pays 450
+    DP once and every lap the same (built default) / pay it as an ordinary Tag Cup after the Golden Age Championship: 1,100 a
+    first win, a 3,800 prize and 1 Card Token at the first clear (7,100 DP and a token once per save), 375 a first win and a
+    token per clear in each champion lap (1,125 a lap). The Scorebook's repeat bonus adds at most 75 a win either way.
+    Recommendation: the rematch rate. The cup is a found reward and a challenge, and a 7,100 DP prize behind a secret is the
+    first DP any secret would move (the owner's rule: secrets pay no DP). Default: the rematch rate.
 ## 15. Not verified
 
 Nothing was built or run for this page. Every fact in 2.2 is from reading the code and data at the commits named.
 
 **Probes the build runs first:**
 
-- **P1** How the Scorebook's Unity code (uncommitted today) plays `CareerResult.Scenes` beside the `accomplish:<id>` events. If
-  it queues a scene by id without Seen gates, a secret scene could play twice; part D checks and says.
+- **P1** Settled by reading the committed Unity code (2.3.1): scenes play only from `CareerEvents`, which drops
+  `accomplish:<id>`; S1-D lets hidden entries' events through. No probe needed.
+- **P8** Old Timers' Night's win rates (4.6): the expected 55-70% / 45-60% / 35-50% are a judgment; the wall study measures
+  them in S5.
 - **P2** Wave-Motion Cannon credited as the finisher in a real duel (`--secrets-probe`); only the code path was read.
 - **P3** Kuriboh's hand effect arriving as your `Chaining` from `Location.Hand` with its code (`--secrets-probe`).
 - **P4** A conceded first loss reaching `BeginCampaignResults` and playing `first-loss` (read, not run; `-secretscheck` row 1
@@ -1404,7 +1482,7 @@ Nothing was built or run for this page. Every fact in 2.2 is from reading the co
 - The bell's hit area at 1280x720 (27x32 px by arithmetic) and how a pad reaches the list gutter.
 - The year a typical save reaches a shop year of 2012 (Throwback's first chance).
 - How often a 20,000-damage hit or a 30-turn win over Wren happens for people (rated "few" by judgment).
-- The Locker's Titles tab and results badges as the Scorebook's Unity part builds them (uncommitted): the rules here (8.5, 8.7)
-  are what they must do.
+- Whether `--wall-study --only` filters by a Tag Cup's name (its doc says "every circuit" for `--only ""`; the Tag Cups are
+  played by `--wall-study`): if it doesn't, read the cup's rows from the full run.
 - `AudioCheck` loudness targets for the three new sounds; audio is never heard (checks run muted).
 - Windows, a real gamepad and window sizes above 2560x1440.
