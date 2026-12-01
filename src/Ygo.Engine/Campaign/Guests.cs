@@ -189,8 +189,10 @@ namespace Ygo.Engine.Campaign
                     return inBand.Count > 0 && inBand.All(i => circuits.IsCleared(i, profile));
                 case "tagwins": return int.TryParse(arg, out var n) && TagWins(profile) >= n;
                 case "cup":
+                    // Cleared this cycle, or in any cycle (its prize key stays in Unlocks; CALENDAR-SPEC decision 8): a guest's tag
+                    // duel isn't relocked by a champion lap waiting for the next Friday's Tag Night.
                     int cup = TagCupIndex(circuits, arg);
-                    return cup < 0 || circuits.IsTagCupCleared(cup, profile);
+                    return cup < 0 || circuits.IsTagCupCleared(cup, profile) || profile.Unlocks.Contains(Circuits.TagPrizeKey(circuits.TagCups[cup]));
                 default: return true;
             }
         }

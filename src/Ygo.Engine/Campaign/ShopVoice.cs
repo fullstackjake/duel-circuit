@@ -61,6 +61,8 @@ namespace Ygo.Engine.Campaign
             public List<string> After = new List<string>(), Before = new List<string>();
             public string Band = "";
             public bool BandPlus;
+            /// <summary>"day: &lt;weekday&gt;[,...]": the weekdays it plays (0 Monday); empty: any day.</summary>
+            public List<int> Days = new List<int>();
             public List<Line> Lines = new List<Line>();
         }
 
@@ -77,6 +79,12 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>A card's name for {card} (set it after loading; without it, {card} reads "that card").</summary>
         public Func<uint, string>? CardName;
+
+        /// <summary>
+        /// Today's weekday (0 Monday) for the pools' "day:" gate (docs/dev/CALENDAR-SPEC-2026-12-01.md), or null with no calendar
+        /// running: then a day-gated pool never plays (its lines talk about the week).
+        /// </summary>
+        public Func<int?>? Weekday { get; set; }
 
         private ShopVoice(List<Pool> pools, List<string> parseProblems)
         {
@@ -111,6 +119,14 @@ namespace Ygo.Engine.Campaign
                         continue;
                     case "after" when current != null: current.After.Add(value); continue;
                     case "before" when current != null: current.Before.Add(value); continue;
+                    case "day" when current != null:
+                        foreach (var d in value.Split(',').Select(x => x.Trim()))
+                        {
+                            int w = GameCalendar.ParseWeekday(d);
+                            if (w < 0) problems.Add($"line {lineNo}: unknown weekday {d}");
+                            else if (!current.Days.Contains(w)) current.Days.Add(w);
+                        }
+                        continue;
                     case "band" when current != null:
                         current.BandPlus = value.EndsWith("+");
                         current.Band = value.TrimEnd('+').Trim();
@@ -133,8 +149,11 @@ namespace Ygo.Engine.Campaign
         {
             "header", "footer", "arrival", KitHello, "back-shelves", "house-pack:name", "house-pack:about", "house-pack:about-gus", "odds",
             "pull:ultra", "pull:secret", "pull:ultimate", "pull:collectors", "pull:ghost", "pull:quarter-century", "pull:starlight",
-            "pull:opponent", "pull:recipe", "pull:deck", "box", "box-best", "prize-pull",
+            "pull:opponent", "pull:recipe", "pull:deck", "box", "box-best", "prize-pull", DayTurnHook,
         };
+
+        /// <summary>The hook played when the campaign screen shows a new day (one line, CALENDAR-SPEC 3.7).</summary>
+        public const string DayTurnHook = "dayturn";
         private static readonly string[] Placeholders = { "card", "rarity", "opponent", "opponents", "deck", "year", "packs", "circuit" };
 
         /// <summary>The bands in campaign order, then "Post-game" (after the Tier 0 Gauntlet).</summary>
@@ -185,7 +204,7 @@ namespace Ygo.Engine.Campaign
         }
 
         private static bool IsFooterHook(string hook) =>
-            hook == "footer" || hook == KitHello || hook == "box" || hook == "box-best" || hook == "prize-pull" || hook == "arrival"
+            hook == "footer" || hook == DayTurnHook || hook == KitHello || hook == "box" || hook == "box-best" || hook == "prize-pull" || hook == "arrival"
             || hook.StartsWith("arrival:") || hook.StartsWith("pull:");
 
         // ---- Picking --------------------------------------------------------------------------------
@@ -194,9 +213,10 @@ namespace Ygo.Engine.Campaign
         public static string CurrentBand(Profile profile, Circuits circuits) =>
             circuits.All.Count == 0 || circuits.AllCleared(profile) ? PostGameBand : circuits.All[circuits.Current(profile)].Band;
 
-        private static bool Eligible(Line line, Profile profile, Circuits circuits)
+        private bool Eligible(Line line, Profile profile, Circuits circuits)
         {
             var pool = line.Pool;
+            if (pool.Days.Count > 0 && !(Weekday?.Invoke() is int today && pool.Days.Contains(today))) return false;
             if (pool.After.Any(s => !profile.Seen.Contains(s)) || pool.Before.Any(profile.Seen.Contains)) return false;
             if (line.Mode.Length > 0 && (line.Mode == "era") != profile.EraLimited) return false;
             if (pool.Band.Length > 0)

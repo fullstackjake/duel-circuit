@@ -132,11 +132,14 @@ namespace Ygo.Engine.Campaign
         }
     }
 
-    /// <summary>Which part of the shop's list a row is in (the back catalog is the player's "back shelves").</summary>
-    public enum ShelfSection { Featured, NewArrivals, House, Imports, BackCatalog }
+    /// <summary>Which part of the shop's list a row is in; Today is TODAY AT GUS'S (the calendar's Pick and counter product).</summary>
+    public enum ShelfSection { Featured, NewArrivals, House, Imports, BackCatalog, Today }
 
-    /// <summary>What a row of the shop's list is: a set, a section header, a year sub-header of the back shelves, the back shelves' toggle, or New arrivals' "+N more" line.</summary>
-    public enum ShelfRowKind { Set, Header, YearHeader, BackToggle, More }
+    /// <summary>
+    /// What a row of the shop's list is: a set, a section header, a year sub-header of the back shelves, the back shelves' toggle,
+    /// New arrivals' "+N more" line, or a line of text in TODAY AT GUS'S with no set (Friday's teaser).
+    /// </summary>
+    public enum ShelfRowKind { Set, Header, YearHeader, BackToggle, More, Note }
 
     /// <summary>One row of the shop's list.</summary>
     public sealed class ShelfRow
@@ -152,8 +155,10 @@ namespace Ygo.Engine.Campaign
         public int OpensAtLevel;
         /// <summary>A real set that arrived in the last <see cref="Arrivals.Visits"/> visits (the NEW chip).</summary>
         public bool New;
-        /// <summary>A featured set's reason (the featured line's cards).</summary>
+        /// <summary>A featured set's reason (the featured line's cards); in TODAY AT GUS'S, the Pick's reason or the product's note.</summary>
         public string Why = "";
+        /// <summary>A Pick row's place before <see cref="ShopShelves.LiftToday"/> lifted it (put back if the section is filled again).</summary>
+        internal (List<ShelfRow> list, int index, ShelfRow row)? Lifted;
     }
 
     /// <summary>
@@ -164,6 +169,11 @@ namespace Ygo.Engine.Campaign
     public sealed class ShopShelves
     {
         public const string HouseHeader = "GUS'S HOUSE PACKS · the decks you'll face", NewHeader = "NEW ARRIVALS", ImportsHeader = "OCG IMPORTS";
+        /// <summary>The calendar's section, first (docs/dev/CALENDAR-SPEC-2026-12-01.md 5.1): Gus's Pick and the counter product.</summary>
+        public const string TodayHeader = "TODAY AT GUS'S";
+
+        /// <summary>TODAY AT GUS'S rows (<see cref="LiftToday"/>): the Pick's row, then the product's row (or a teaser note).</summary>
+        public List<ShelfRow> Today = new List<ShelfRow>();
 
         /// <summary>The circuit's name, or <see cref="FeaturedShelves.PostGame"/>.</summary>
         public string Shelf = "";
@@ -230,6 +240,36 @@ namespace Ygo.Engine.Campaign
             return shelves;
         }
 
+        /// <summary>
+        /// Fills TODAY AT GUS'S for the day: <paramref name="pick"/> (when on sale here and not an import) is lifted out of its own
+        /// section, so it appears once, with <paramref name="pickReason"/> as its Why; <paramref name="product"/> (the Tournament
+        /// Pack's set, never in <see cref="OnSale"/>) follows with <paramref name="productNote"/>; with no product, a non-empty
+        /// <paramref name="productNote"/> is a <see cref="ShelfRowKind.Note"/> row (Friday's teaser). <see cref="OnSale"/> is
+        /// unchanged. Calling it again replaces the section.
+        /// </summary>
+        public void LiftToday(PackSet? pick, string pickReason, PackSet? product, string productNote)
+        {
+            foreach (var row in Today.Where(r => r.Set != null && r.Lifted != null).ToList())
+                row.Lifted!.Value.list.Insert(Math.Min(row.Lifted.Value.index, row.Lifted.Value.list.Count), row.Lifted.Value.row);
+            Today.Clear();
+            if (pick != null && !ImportShelf.IsImport(pick) && OnSale.Contains(pick))
+            {
+                var today = new ShelfRow { Section = ShelfSection.Today, Set = pick, Why = pickReason ?? "" };
+                foreach (var list in new[] { Featured, NewArrivals, House, Back })
+                {
+                    int at = list.FindIndex(r => ReferenceEquals(r.Set, pick));
+                    if (at < 0) continue;
+                    today.New = list[at].New;
+                    today.Lifted = (list, at, list[at]);
+                    list.RemoveAt(at);
+                    break;
+                }
+                Today.Add(today);
+            }
+            if (product != null) Today.Add(new ShelfRow { Section = ShelfSection.Today, Set = product, Why = productNote ?? "" });
+            else if (!string.IsNullOrEmpty(productNote)) Today.Add(new ShelfRow { Section = ShelfSection.Today, Kind = ShelfRowKind.Note, Header = productNote });
+        }
+
         /// <summary>The featured header: "FOR THE BEGINNER CIRCUIT", "FOR THE CHAMPION" in the post-game.</summary>
         public string FeaturedHeader => Shelf == FeaturedShelves.PostGame ? "FOR THE CHAMPION" : "FOR THE " + Shelf.ToUpperInvariant();
 
@@ -258,6 +298,7 @@ namespace Ygo.Engine.Campaign
                 rows.Add(new ShelfRow { Section = section, Kind = ShelfRowKind.Header, Header = header });
                 rows.AddRange(shown);
             }
+            Section(ShelfSection.Today, TodayHeader, Today, always: false);
             Section(ShelfSection.Featured, FeaturedHeader, Featured, always: true);
             Section(ShelfSection.NewArrivals, NewHeader, NewArrivals, always: false);
             if (!searching && NewArrivals.Count > 0 && MoreNew > 0)

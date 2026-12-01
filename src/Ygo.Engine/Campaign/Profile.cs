@@ -866,6 +866,9 @@ namespace Ygo.Engine.Campaign
         // ---- Sinks ----
         /// <summary>Real boosters and selection (house) packs (<see cref="PackSet.Sink"/>), and booster boxes (<see cref="BoosterBox"/>).</summary>
         public const string Packs = "packs", SelectionPacks = "packs.selection", Boxes = "packs.box";
+        /// <summary>The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md), sinks: Gus's Pick single packs at the day's
+        /// discount (packs past the day's limit go to the set's own sink), and the Saturday Tournament Pack.</summary>
+        public const string PickPacks = "packs.pick", TournamentPacks = "packs.tournament";
         /// <summary>Recipe packs, a recipe bought outright, and Make it yours (a loaner's list bought outright).</summary>
         public const string RecipePack = "recipe.pack", RecipeOutright = "recipe.outright", MakeItYours = "makeityours";
         public const string Structure = "structure", Tokens = "tokens", Grading = "grading", Used = "used", Order = "order";
@@ -1085,6 +1088,13 @@ namespace Ygo.Engine.Campaign
         public CareerStats Career = new CareerStats();
 
         /// <summary>
+        /// The week at Gus's (see <see cref="CalendarState"/>, <see cref="GameCalendar"/>; docs/dev/CALENDAR-SPEC-2026-12-01.md): the
+        /// clock, today's events and purchases, this week's Picks. Saved as optional "calendar*" lines (a default state writes
+        /// none); New Game+ leaves it alone.
+        /// </summary>
+        public CalendarState Calendar = new CalendarState();
+
+        /// <summary>
         /// The DP ledger (plan step 11): DP spent at each sink and earned from each source (<see cref="Ledger"/> names them).
         /// Every DP change goes through <see cref="Spend"/> or <see cref="Earn"/>, so for a save started with the ledger,
         /// sum(earned) - sum(spent) == Dp - <see cref="StartingDp"/>. Saved as "spent" and "earned" lines; New Game+ keeps them.
@@ -1234,13 +1244,20 @@ namespace Ygo.Engine.Campaign
         /// into DP (<see cref="Collection.Take"/>), at most half the pack's price per pack, so packs of a finished set never make
         /// DP. <paramref name="refund"/> is the DP credited.
         /// </summary>
-        public List<(Pull pull, bool isNew, Added added)> OpenPack(PackSet set, Random rng, out int refund)
+        public List<(Pull pull, bool isNew, Added added)> OpenPack(PackSet set, Random rng, out int refund) => OpenPack(set, rng, set.Price, out refund);
+
+        /// <summary>
+        /// <see cref="OpenPack(PackSet, Random, out int)"/> for a pack bought at <paramref name="price"/> (Gus's Pick, a Tournament
+        /// Pack; docs/dev/CALENDAR-SPEC-2026-12-01.md 5.1): the copies' Paid shares sum to <paramref name="price"/> and the 4th-copy
+        /// refund is capped at <paramref name="price"/> / 2. <see cref="PackSet.Price"/> is never read or written here.
+        /// </summary>
+        public List<(Pull pull, bool isNew, Added added)> OpenPack(PackSet set, Random rng, int price, out int refund)
         {
             var opened = new List<(Pull, bool, Added)>();
             int sold = 0;
             var pulls = PackCatalog.Open(set, rng).ToList();
             // Each pull's share of the price (by what it's worth), so the Sell desk knows what you paid for it.
-            var shares = Pricing.Shares(set.Price, pulls.Select(p => Pricing.Basis(p.Rarity, Collection.CommonestOf?.Invoke(p.Code) ?? p.Rarity)).ToList());
+            var shares = Pricing.Shares(price, pulls.Select(p => Pricing.Basis(p.Rarity, Collection.CommonestOf?.Invoke(p.Code) ?? p.Rarity)).ToList());
             for (int i = 0; i < pulls.Count; i++)
             {
                 var pull = pulls[i];
@@ -1250,7 +1267,7 @@ namespace Ygo.Engine.Campaign
                 sold += added.Dp;
                 opened.Add((pull, isNew, added));
             }
-            refund = Math.Min(sold, set.Price / 2);
+            refund = Math.Min(sold, price / 2);
             Earn(Ledger.PackRefund, refund);
             PacksOpened++;
             return opened;
@@ -1324,6 +1341,8 @@ namespace Ygo.Engine.Campaign
             // A new save never looks old to the Career's one-time back-fill (spec 6.2): counted from its start.
             profile.Career.BackfillDone = true;
             profile.Career.Since = profile.Started.Date;
+            // A new save starts its week on a Wednesday, the first day (CALENDAR-SPEC 6.1).
+            profile.Calendar = CalendarState.NewSave();
             profile.Collection.Salt = (uint)Guid.NewGuid().GetHashCode();
             if (texts != null) profile.Collection.Texts = texts;
             profile.Collection.Printings = printings;
@@ -1384,6 +1403,7 @@ namespace Ygo.Engine.Campaign
             Ladder.Write(sb);
             Road.Write(sb);
             Career.Write(sb);
+            Calendar.Write(sb);
             foreach (var id in Seen.OrderBy(s => s)) sb.AppendLine($"seen {id}");
             WriteStoryQueue(sb);
             foreach (var w in Wins.OrderBy(p => p.Key)) sb.AppendLine($"win {w.Key} {w.Value}");
@@ -1588,6 +1608,8 @@ namespace Ygo.Engine.Campaign
                     default:
                         if (key.StartsWith(RoadState.Prefix, StringComparison.Ordinal)) profile.Road.ReadLine(key, parts);
                         else if (key.StartsWith(CareerStats.Prefix, StringComparison.Ordinal)) profile.Career.ReadLine(key, parts, rest);
+                        // The week at Gus's "calendar*" lines (CalendarState.Write); an unknown or malformed one is skipped.
+                        else if (key.StartsWith(CalendarState.Prefix, StringComparison.Ordinal)) profile.Calendar.ReadLine(key, parts, rest);
                         break;
                 }
             }
@@ -1600,6 +1622,7 @@ namespace Ygo.Engine.Campaign
                     profile.Collection.AddOld(code, rarity, copies);
             }
             Brackets.AfterLoad(profile);
+            profile.Calendar.AfterLoad();   // only today's events and purchases, this week's Picks
             profile.Road.DropBroken();   // a Road run that didn't load whole is dropped (nothing counted)
             foreach (var b in profile.Binders.Values) b.Cards.RemoveAll(c => c == null);
             // Ban Passes are earned only now: slots bought when they were sold come back as DP.

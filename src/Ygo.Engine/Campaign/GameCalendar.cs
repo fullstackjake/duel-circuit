@@ -1,17 +1,21 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
 
 namespace Ygo.Engine.Campaign
 {
     /// <summary>
-    /// The in-game week calendar the Career's day and week accomplishments wait for (docs/dev/CAREER-SPEC-2026-12-01.md 5.4).
-    /// Nothing implements it yet but <see cref="NullCalendar"/>: day and week entries parse and validate, and never pay or list.
-    /// The calendar owns its rules: a duel belongs to the day it started on; a day never changes mid-duel; days pass only through
-    /// play; which daily is offered is a pure function of (<see cref="Collection.Salt"/>, <see cref="Day"/>); a week takes at
-    /// least 30 counted duels.
+    /// The in-game week calendar the Career's day and week accomplishments wait for (docs/dev/CAREER-SPEC-2026-12-01.md 5.4;
+    /// docs/dev/CALENDAR-SPEC-2026-12-01.md). <see cref="NullCalendar"/> keeps day and week entries absent; <see cref="GameCalendar"/>
+    /// runs the week. The calendar owns its rules: a duel belongs to the day it started on; a day never changes mid-duel; days
+    /// pass only through play (a day's time spent, or Close up); the daily offered is fixed at the day's start from
+    /// (<see cref="Collection.Salt"/>, <see cref="Day"/>) and saved. The week's duel minimums are Stage 2's (CALENDAR-SPEC 7.3).
     /// </summary>
     public interface IGameCalendar
     {
-        /// <summary>False today (<see cref="NullCalendar.Instance"/>): day and week entries are absent everywhere.</summary>
+        /// <summary>False for <see cref="NullCalendar.Instance"/>: day and week entries are absent everywhere.</summary>
         bool Running { get; }
         /// <summary>The in-game day since the save began, 0-based; never goes back.</summary>
         int Day { get; }
@@ -19,7 +23,7 @@ namespace Ygo.Engine.Campaign
         int Week { get; }
         /// <summary>0 Monday .. 6 Sunday, for "days:".</summary>
         int Weekday { get; }
-        /// <summary>(old Day, new Day), raised only between duels, after a result is saved.</summary>
+        /// <summary>(old Day, new Day), raised only between duels: inside the result (or Close up) that turned the day, before the caller saves.</summary>
         event Action<int, int>? DayStarted;
     }
 
@@ -39,6 +43,337 @@ namespace Ygo.Engine.Campaign
         {
             add { }
             remove { }
+        }
+    }
+
+    /// <summary>An event that spent its time today, and its counted duels today ("calendarevent").</summary>
+    public sealed class CalendarEventDay { public int Day, Duels; }
+
+    /// <summary>Today's purchases of one thing ("calendarbought"; thing "pick" or "product:&lt;id&gt;").</summary>
+    public sealed class CalendarBought { public int Day, Count; }
+
+    /// <summary>
+    /// The calendar on the save (<see cref="Profile.Calendar"/>; CALENDAR-SPEC 6.1): the clock, the last day the campaign screen
+    /// showed, today's events and purchases, and this week's Picks. Every save key starts with <see cref="Prefix"/>. A default
+    /// state (<see cref="Started"/> false, nothing in it) writes nothing; only today's events and purchases and this week's Picks
+    /// are written. New Game+ keeps all of it.
+    /// </summary>
+    public sealed class CalendarState
+    {
+        public const string Prefix = "calendar";
+        private const string Seen = "calendarseen", EventLine = "calendarevent", PickLine = "calendarpick", BoughtLine = "calendarbought";
+        public const int NewSaveWeekday = 2, OldSaveWeekday = 4;      // Wednesday, Friday
+        public bool Started;
+        public int Day, StartWeekday, Spent, DuelsToday, DuelsWeek, SeenDay = -1;
+        public bool FirstDay;
+        public Dictionary<string, CalendarEventDay> Events = new Dictionary<string, CalendarEventDay>();  // event id -> today
+        public SortedDictionary<int, string> Picks = new SortedDictionary<int, string>();                // day -> code or "-"
+        public Dictionary<string, CalendarBought> Bought = new Dictionary<string, CalendarBought>();      // thing -> today
+
+        /// <summary>A new save: day 0, a Wednesday, the first day; the campaign screen has nothing to show yet.</summary>
+        public static CalendarState NewSave() => new CalendarState { Started = true, StartWeekday = NewSaveWeekday, FirstDay = true, SeenDay = 0 };
+
+        /// <summary>An old save's first load with a schedule: day 0, a Friday, the first day; SeenDay -1, so the note shows.</summary>
+        public static CalendarState OldSave() => new CalendarState { Started = true, StartWeekday = OldSaveWeekday, FirstDay = true, SeenDay = -1 };
+
+        public bool IsDefault => !Started && SeenDay < 0 && Events.Count == 0 && Picks.Count == 0 && Bought.Count == 0;
+
+        /// <summary>The week of a day: (day + StartWeekday) / 7.</summary>
+        public int WeekOf(int day) => (day + StartWeekday) / 7;
+
+        /// <summary>Drops what isn't today's (events, purchases) or this week's (Picks). Called after a load.</summary>
+        public void AfterLoad()
+        {
+            foreach (var k in Events.Where(e => e.Value.Day != Day).Select(e => e.Key).ToList()) Events.Remove(k);
+            foreach (var k in Bought.Where(b => b.Value.Day != Day).Select(b => b.Key).ToList()) Bought.Remove(k);
+            int week = WeekOf(Day);
+            foreach (var d in Picks.Keys.Where(d => d > Day || WeekOf(d) != week).ToList()) Picks.Remove(d);
+        }
+
+        /// <summary>The save lines (6.1); nothing for a default state. Called by <see cref="Profile.Save"/> after the Career's.</summary>
+        public void Write(StringBuilder sb)
+        {
+            if (IsDefault) return;
+            static string I(int n) => n.ToString(CultureInfo.InvariantCulture);
+            if (Started) sb.AppendLine($"{Prefix} {I(Day)} {I(StartWeekday)} {I(Spent)} {I(DuelsToday)} {I(DuelsWeek)} {(FirstDay ? 1 : 0)}");
+            if (SeenDay >= 0) sb.AppendLine($"{Seen} {I(SeenDay)}");
+            foreach (var e in Events.Where(e => e.Value.Day == Day).OrderBy(e => e.Key, StringComparer.Ordinal))
+                sb.AppendLine($"{EventLine} {I(e.Value.Day)} {I(e.Value.Duels)} {e.Key}");
+            int week = WeekOf(Day);
+            foreach (var p in Picks.Where(p => p.Key <= Day && WeekOf(p.Key) == week))
+                sb.AppendLine($"{PickLine} {I(p.Key)} {(p.Value.Length > 0 ? p.Value : "-")}");
+            foreach (var b in Bought.Where(b => b.Value.Day == Day).OrderBy(b => b.Key, StringComparer.Ordinal))
+                sb.AppendLine($"{BoughtLine} {I(b.Value.Day)} {I(b.Value.Count)} {b.Key}");
+        }
+
+        /// <summary>
+        /// Reads one save line of ours ("calendar*"): <paramref name="parts"/> are the fields after the key, <paramref name="rest"/>
+        /// the line after the key. False (skipped, never thrown): not one of ours, or malformed.
+        /// </summary>
+        public bool ReadLine(string key, string[] parts, string rest)
+        {
+            static bool Int(string s, out int n) => int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out n);
+            switch (key)
+            {
+                case Prefix when parts.Length >= 6 && Int(parts[0], out var day) && Int(parts[1], out var start) && Int(parts[2], out var spent)
+                                 && Int(parts[3], out var today) && Int(parts[4], out var week) && day >= 0 && start >= 0 && start <= 6:
+                    Started = true;
+                    Day = day; StartWeekday = start; Spent = Math.Max(0, spent); DuelsToday = Math.Max(0, today); DuelsWeek = Math.Max(0, week);
+                    FirstDay = parts[5] != "0";
+                    return true;
+                case Seen when parts.Length >= 1 && Int(parts[0], out var seen):
+                    SeenDay = seen;
+                    return true;
+                case EventLine when parts.Length >= 3 && Int(parts[0], out var eday) && Int(parts[1], out var duels):
+                {
+                    var id = CareerStats.Tail(rest, 2);
+                    if (id.Length == 0) return false;
+                    Events[id] = new CalendarEventDay { Day = eday, Duels = Math.Max(0, duels) };
+                    return true;
+                }
+                case PickLine when parts.Length >= 2 && Int(parts[0], out var pday):
+                    Picks[pday] = parts[1];
+                    return true;
+                case BoughtLine when parts.Length >= 3 && Int(parts[0], out var bday) && Int(parts[1], out var count):
+                {
+                    var thing = CareerStats.Tail(rest, 2);
+                    if (thing.Length == 0) return false;
+                    Bought[thing] = new CalendarBought { Day = bday, Count = Math.Max(0, count) };
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md section 3): a day has <see cref="DayTime"/> time; a counted single
+    /// duel spends 1, an event its cost once a day; the day turns when its time is spent and no event of today holds it, or on
+    /// Close up. Reads and writes <see cref="Profile.Calendar"/> (live, so a state replaced after construction is followed).
+    /// Over <see cref="CalendarSchedule.Empty"/> nothing spends, gates or turns.
+    /// </summary>
+    public sealed class GameCalendar : IGameCalendar
+    {
+        public const uint PickSalt = 0x5049434Bu, DailySalt = 0x4441494Cu;
+        /// <summary>The Seen key of Close up's one-time question (3.5).</summary>
+        public const string CloseUpSeenKey = "calendar:closeup";
+
+        private static readonly string[] Names = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
+
+        private readonly Profile _profile;
+        private readonly Func<bool> _firstDayDone;
+        private readonly Func<string, bool> _inProgress;
+
+        /// <param name="inProgress">CalendarEvents.InProgress bound to this campaign (the app: profile, circuits, library).</param>
+        public GameCalendar(CalendarSchedule schedule, Profile profile, Func<bool> firstDayDone, Func<string, bool> inProgress)
+        {
+            Schedule = schedule ?? CalendarSchedule.Empty;
+            _profile = profile;
+            _firstDayDone = firstDayDone;
+            _inProgress = inProgress;
+        }
+
+        public CalendarSchedule Schedule { get; }
+        public CalendarState State => _profile.Calendar;
+        public bool Running => true;
+        private bool Off => Schedule.IsEmpty;
+        public int Day => State.Day;
+        public int Week => State.WeekOf(State.Day);
+        public int Weekday => WeekdayOverride ?? (State.Day + State.StartWeekday) % 7;
+        /// <summary>Checks only (-weekday / --weekday); never saved.</summary>
+        public int? WeekdayOverride { get; set; }
+        /// <summary>(old Day, new Day): raised inside the turn (a result or Close up), before the caller saves.</summary>
+        public event Action<int, int>? DayStarted;
+        public CalendarDay Today => Schedule.Days[Weekday];
+        public int DayTime => Schedule.DayTime;
+        public int Spent => State.Spent;
+        public int TimeLeft => Math.Max(0, DayTime - Spent);
+        public int DuelsToday => State.DuelsToday;
+        public int DuelsThisWeek => State.DuelsWeek;
+        public bool FirstDay => State.FirstDay;
+
+        /// <summary>A counted duel's end: Natural, TurnCap or YataLock (never Conceded or Left).</summary>
+        public static bool Counts(DuelEnd end) => end == DuelEnd.Natural || end == DuelEnd.TurnCap || end == DuelEnd.YataLock;
+
+        /// <summary>An event's cost now: its number, or for a whole-day event the rest of today (at least 1).</summary>
+        private int CostOf(CalendarEvent e) => e.WholeDay ? Math.Max(1, DayTime - Spent) : e.Cost;
+
+        private CalendarEventDay? TodayOf(string? eventId) =>
+            eventId != null && State.Events.TryGetValue(eventId, out var e) && e.Day == State.Day ? e : null;
+
+        /// <summary>3.2: spends 1, or the event's cost at its first counted duel today; false when the end doesn't count.</summary>
+        public bool Count(DuelEnd end, string? eventId)
+        {
+            if (Off || !Counts(end)) return false;
+            var s = State;
+            s.DuelsToday++;
+            s.DuelsWeek++;
+            var ev = Schedule.EventFor(eventId);
+            if (ev == null) { s.Spent++; return true; }
+            var today = TodayOf(eventId);
+            if (today == null)
+            {
+                s.Spent += CostOf(ev);
+                s.Events[eventId!] = today = new CalendarEventDay { Day = s.Day, Duels = 0 };
+            }
+            today.Duels++;
+            if (today.Duels > Schedule.EventDuels) s.Spent++;
+            return true;
+        }
+
+        private bool Holds(string id, CalendarEventDay e) => e.Day == State.Day && e.Duels < Schedule.EventDuels && _inProgress(id);
+
+        /// <summary>Some event of today holds the day (3.3).</summary>
+        public bool Holding => !Off && State.Events.Any(e => Holds(e.Key, e.Value));
+
+        /// <summary>The holding event's display name ("Card Shop Tag Night"), or null.</summary>
+        public string? HoldingName
+        {
+            get
+            {
+                if (Off) return null;
+                var id = State.Events.Where(e => Holds(e.Key, e.Value)).Select(e => e.Key).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
+                return id == null ? null : EventName(id);
+            }
+        }
+
+        /// <summary>An event id's display name: the cup's name for tagcup:/library:, else its event line's.</summary>
+        public string EventName(string eventId)
+        {
+            var colon = eventId.IndexOf(':');
+            var kind = colon < 0 ? eventId : eventId.Substring(0, colon);
+            if (colon >= 0 && (kind == CalendarSchedule.TagCupKind || kind == CalendarSchedule.LibraryKind)) return eventId.Substring(colon + 1);
+            return Schedule.EventFor(eventId)?.Name ?? CalendarSchedule.TargetName(eventId) ?? eventId;
+        }
+
+        /// <summary>The last step of a result (and at load, after New Game+): turns the day when its time is spent and nothing holds it.</summary>
+        public bool TurnIfDue()
+        {
+            if (Off) return false;
+            var s = State;
+            if (s.FirstDay)
+            {
+                if (!_firstDayDone()) return false;
+                s.FirstDay = false;
+            }
+            if (s.Spent < DayTime) return false;
+            if (Holding) return false;
+            Turn();
+            return true;
+        }
+
+        private void Turn()
+        {
+            var s = State;
+            int old = s.Day, oldWeek = Week;
+            s.Day++;
+            s.Spent = 0;
+            s.DuelsToday = 0;
+            s.FirstDay = false;
+            s.Events.Clear();
+            s.Bought.Clear();
+            if (Week != oldWeek)
+            {
+                s.DuelsWeek = 0;
+                foreach (var d in s.Picks.Keys.Where(d => s.WeekOf(d) < Week).ToList()) s.Picks.Remove(d);
+            }
+            DayStarted?.Invoke(old, s.Day);
+        }
+
+        private string FirstDayCircuit => Schedule.FirstDayUntil.Length > 0 ? Schedule.FirstDayUntil : "Beginner Circuit";
+
+        /// <summary>Why Close up isn't offered now (3.5), or null when it is.</summary>
+        public string? CloseUpBlocked()
+        {
+            if (Off) return "The calendar is off.";
+            if (State.FirstDay) return $"The first day runs through the {FirstDayCircuit}.";
+            if (State.Spent < Schedule.CloseUpAfter) return "Spend some time first: play a duel.";
+            return null;
+        }
+
+        /// <summary>Ends the day now (even while an event holds it); false when <see cref="CloseUpBlocked"/>. Pays nothing; the caller saves.</summary>
+        public bool CloseUp()
+        {
+            if (CloseUpBlocked() != null) return false;
+            Turn();
+            return true;
+        }
+
+        /// <summary>Close up's question (3.5): the holding event's warning, else the one-time question; null when nothing needs asking.</summary>
+        public string? CloseUpPrompt()
+        {
+            var holding = State.Events.Where(e => !Off && Holds(e.Key, e.Value)).Select(e => e.Key).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
+            if (holding != null)
+            {
+                var ev = Schedule.EventFor(holding);
+                var name = EventName(holding);
+                if (ev != null && ev.Days.Count > 0) return $"{name} is still on. Close up anyway? It picks up next {DayName(NextDay(ev.Days))}.";
+                return $"{name} is still on. Close up anyway? It picks up on a later day and takes its time again.";
+            }
+            return _profile.Seen.Contains(CloseUpSeenKey) ? null : "Close up for the day? Gus's Pick and today's counter deals go with it.";
+        }
+
+        public uint Seed(uint featureSalt) => Hash.Mix(_profile.Collection.Salt, featureSalt, (uint)State.Day);
+
+        /// <summary>The first of <paramref name="days"/> after today (today itself only a week on).</summary>
+        private int NextDay(IReadOnlyList<int> days) => days.OrderBy(d => Ahead(d)).First();
+
+        private int Ahead(int day) { int n = (day - Weekday + 7) % 7; return n == 0 ? 7 : n; }
+
+        /// <summary>Null, or "Fridays · in 2 days" / "Fridays · tomorrow" for a gated event on another day.</summary>
+        public string? StartBlocked(string eventId)
+        {
+            if (Off) return null;
+            var ev = Schedule.EventFor(eventId);
+            if (ev == null || ev.Days.Count == 0 || ev.Days.Contains(Weekday)) return null;
+            int next = NextDay(ev.Days), ahead = Ahead(next);
+            return $"{DayName(next)}s · {(ahead == 1 ? "tomorrow" : $"in {ahead} days")}";
+        }
+
+        /// <summary>3.6's cost text; a single duel (null or no event): "Takes 1 of the 3 left today".</summary>
+        public string CostText(string? eventId)
+        {
+            if (State.FirstDay) return $"Free today: the first day runs through the {FirstDayCircuit}";
+            var ev = Off ? null : Schedule.EventFor(eventId);
+            int cost = 1;
+            if (ev != null)
+            {
+                var today = TodayOf(eventId);
+                if (today != null && today.Duels < Schedule.EventDuels) return "Already under way today";
+                if (today == null)
+                {
+                    if (ev.WholeDay) return Spent == 0 ? "Takes the whole day" : "Takes the rest of today";
+                    cost = ev.Cost;
+                }
+            }
+            int left = TimeLeft;
+            if (cost > left) return $"Takes {cost}: today has {left} left, so the day ends when it's over";
+            return Spent == 0 ? $"Takes {cost} of today's {DayTime}" : $"Takes {cost} of the {left} left today";
+        }
+
+        /// <summary>The results line of a result that ended a day (3.7): "The sign turns: Thursday is done. Friday next."</summary>
+        public string TurnText(int oldDay) =>
+            $"The sign turns: {DayName((oldDay + State.StartWeekday) % 7)} is done. {DayName((oldDay + 1 + State.StartWeekday) % 7)} next.";
+
+        /// <summary>The campaign screen showed today.</summary>
+        public void MarkSeen() => State.SeenDay = State.Day;
+
+        /// <summary>Day - SeenDay (0: nothing to show).</summary>
+        public int DaysSinceSeen => Math.Max(0, State.Day - State.SeenDay);
+
+        public void AfterNewGamePlus() => TurnIfDue();
+
+        public static string DayName(int weekday) => Names[((weekday % 7) + 7) % 7];
+        public static string ShortName(int weekday) => DayName(weekday).Substring(0, 3).ToUpperInvariant();
+
+        /// <summary>"mon".."sun" or full names, any case; -1.</summary>
+        public static int ParseWeekday(string text)
+        {
+            var t = (text ?? "").Trim();
+            for (int i = 0; i < 7; i++)
+                if (t.Equals(Names[i], StringComparison.OrdinalIgnoreCase) || t.Equals(Names[i].Substring(0, 3), StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
         }
     }
 }

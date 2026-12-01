@@ -261,6 +261,12 @@ namespace Ygo.Engine.Campaign
         public static List<string> LossEvents(Profile profile, int winner) =>
             winner == 1 && profile.Losses.Values.Sum() == 1 ? new List<string> { FirstLossEvent } : new List<string>();
 
+        /// <summary>
+        /// The week at Gus's first day turn shown on the campaign screen (docs/dev/CALENDAR-SPEC-2026-12-01.md 3.7): the trigger of
+        /// the "calendar" scene (Old Gus starts keeping a week), raised once per save by the campaign screen.
+        /// </summary>
+        public const string CalendarEvent = "calendar";
+
         /// <summary>The post-game's last scene (<see cref="FinaleDue"/>), and its trigger.</summary>
         public const string FinaleEvent = "finale", FinaleScene = "finale";
         /// <summary>The strands' last scenes: the Library's (the Every Era epilogue at the corkboard) and No Limits' (the Invitational won).</summary>
