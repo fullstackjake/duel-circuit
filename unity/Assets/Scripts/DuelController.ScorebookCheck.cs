@@ -1,0 +1,411 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+using Ygo.Engine.Campaign;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+#endif
+
+namespace YgoCampaign.Game
+{
+    /// <summary>
+    /// `-scorebookcheck &lt;folder&gt;` (absolute; with -mods &lt;an empty folder&gt;, -mute): Gus's Scorebook
+    /// (docs/dev/CAREER-SPEC-2026-12-01.md section 8.5, rows 1-9), on its own scratch saves. Result lines: "scorebook check: ok/FAIL".
+    /// <list type="number">
+    /// <item>A rich Career: both tabs render; every figure on the page equals the engine's value.</item>
+    /// <item>The 14 bests show value and context; a best never set shows "-".</item>
+    /// <item>A 60-character deck name and a 30-character character name are cut with "…" and fit.</item>
+    /// <item>At 1280x720, 1600x900, 1920x1080 and 2560x1440 nothing overflows its box and nothing is under the floor.</item>
+    /// <item>A fresh save: every empty state; no "Found" row; no day or week group.</item>
+    /// <item>The filter's counts match the engine's.</item>
+    /// <item>Opened on a focus id: that row is in view and highlighted.</item>
+    /// <item>Tab switches tabs, arrows and the pad scroll, Esc and B close.</item>
+    /// <item>An old save after the back-fill: "Scorebook opened &lt;date&gt;" and the memory marks on wins, losses, duels.</item>
+    /// </list>
+    /// </summary>
+    public sealed partial class DuelController
+    {
+        private IEnumerator ScorebookCheck(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            int shots = 0, bad = 0;
+            void Report(string what, bool ok)
+            {
+                if (!ok) bad++;
+                Debug.Log($"scorebook check: {(ok ? "ok  " : "FAIL")} {what}");
+            }
+            var ruleNotes = new List<string>();
+            bool rulesOk = true;
+            void Rule(string what, bool ok) { rulesOk &= ok; if (!ok) ruleNotes.Add(what); }
+            IEnumerator Shot(string name)
+            {
+                yield return null;
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"scorebook-{shots++:00}-{name}.png"));
+                yield return null;
+                yield return null;
+            }
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            IEnumerator Settle() { yield return new WaitForSecondsRealtime(0.35f); }
+            yield return new WaitForSecondsRealtime(1.0f);
+
+            // Never a real save: -mods must be an empty scratch folder.
+            var mods = ChampionsModsFolder();
+            string? refused = mods.Length == 0 ? "-mods <an empty scratch folder> is required"
+                : IsGameModsFolder(mods) ? $"-mods is one of the game's own mods folders (\"{mods}\")"
+                : File.Exists(_campaign.SavePath) || _campaign.Profile != null ? $"-mods already holds a save (\"{_campaign.SavePath}\"): give a fresh scratch folder"
+                : null;
+            if (refused != null)
+            {
+                Report($"refused: {refused}", false);
+                Debug.Log("scorebook check: done (refused)");
+                Application.Quit(1);
+                yield break;
+            }
+            speedIndex = Speeds.Length - 1;
+            CampaignScreen.HoldRoadInvite = true;
+            if (_title.IsOpen) { _title.DebugPress(); yield return new WaitForSecondsRealtime(0.5f); }
+            if (_menu.IsOpen) _menu.Close();
+
+            var book = GetComponent<ScorebookScreen>();
+            if (book == null)
+            {
+                Debug.Log("scorebook check: note the game made no ScorebookScreen: the check makes its own");
+                book = gameObject.AddComponent<ScorebookScreen>();
+                book.Init(_campaign, _cardPack!);
+            }
+            Accomplishments Acc() => _campaign.Career;
+            string N(int n) => ScorebookScreen.N(n);
+            string Strip(string s) => s.Replace("*", "").Replace(" turns", "").Trim();
+            Debug.Log($"scorebook check: note {Acc().All.Count} accomplishments loaded ({Acc().All.Count(d => d.Scope == AccScope.Duel)} duel, {Acc().All.Count(d => d.Scope == AccScope.Career)} career), problems {Acc().Problems.Count}");
+
+            // ---- A rich Career on a new save -------------------------------------------------------------------------
+            _campaign.Start(CampaignState.Starters[0]);
+            var p = _campaign.Profile!;
+            var acc = Acc();
+            var ids = _campaign.Circuits.All.SelectMany(c => c.Matches).Select(m => m.Character.Id).Distinct().Take(14).ToList();
+            const string longId = "Maximilian-Wolfgang-Worthingtn"; // 30 characters, no roster entry: its name is itself
+            const string longDeck = "Wandering Warlords of the Western Wastes - Mega Winning Deck"; // 60 characters
+            var today = DateTime.Today;
+            var c0 = p.Career;
+            c0.Since = today.AddDays(-30);
+            var totals = new Dictionary<string, int>
+            {
+                ["monsters"] = 1500, ["effectmon"] = 900, ["normalmon"] = 210, ["spells"] = 820, ["traps"] = 1240,
+                ["spellnormal"] = 400, ["spellquick"] = 120, ["spellcont"] = 90, ["spellequip"] = 80, ["spellfield"] = 70, ["spellritual"] = 60,
+                ["trapnormal"] = 800, ["trapcont"] = 300, ["trapcounter"] = 140, ["summons"] = 2100, ["specialsum"] = 1300,
+                ["fusion"] = 45, ["synchro"] = 112, ["xyz"] = 33, ["link"] = 210, ["tribute"] = 61, ["ritual"] = 7,
+                ["dealt"] = 2_345_678, ["battledmg"] = 1_500_000, ["taken"] = 987_654, ["paid"] = 41_000, ["gained"] = 12_500,
+                ["duels"] = 549, ["wins"] = 412, ["losses"] = 133, ["draws"] = 4, ["conceded"] = 9, ["left"] = 2, ["first"] = 300, ["second"] = 249,
+                ["firstwins"] = 220, ["secondwins"] = 192, ["turns"] = 4321, ["links"] = 1900, ["drawn"] = 6100, ["extradraws"] = 870,
+                ["direct"] = 333, ["attacks"] = 2900, ["battlekills"] = 1100, ["finnormal"] = 40, ["finextra"] = 150, ["finbattle"] = 300,
+                ["fineffect"] = 60, ["flawless"] = 14, ["comeback"] = 11, ["streak"] = 3, ["loanerduels"] = 25, ["loanerwins"] = 12,
+                ["tagduels"] = 18, ["tagwins"] = 9, ["tagdealt"] = 123_456,
+            };
+            foreach (var t in totals) c0.Totals[t.Key] = t.Value;
+            var codes = p.Collection.Codes.Take(24).ToList();
+            for (int i = 0; i < codes.Count; i++) c0.Cards[codes[i]] = (412 - i * 13, i == 0 ? 37 : i % 3);
+            c0.Decks[longDeck] = new CareerDeck { Name = longDeck, Duels = 88, Wins = 61, Hash = 7 };
+            c0.Decks[p.Deck] = new CareerDeck { Name = p.Deck, Duels = 40, Wins = 22, Hash = 9 };
+            c0.Decks["Old name of the deck"] = new CareerDeck { Name = "Old name of the deck", Duels = 12, Wins = 5, Hash = 9 };
+            c0.Decks["Borrowed Fire"] = new CareerDeck { Name = "Borrowed Fire", Duels = 25, Wins = 12, Hash = 11, Loaner = true };
+            for (int i = 0; i < 4; i++) c0.Hands.Add(new CareerHand { Date = "2026-11-20", Name = $"Hand {i}" });
+            if (ids.Count >= 2) { c0.Partners[ids[0]] = (10, 6); c0.Partners[ids[1]] = (8, 3); }
+            for (int i = 0; i < ids.Count; i++) { p.Wins[ids[i]] = 3 + i * 2; if (i % 3 == 0) p.Losses[ids[i]] = 1 + i; }
+            p.Wins[longId] = 3;
+            p.Losses[longId] = 19;
+            string opp = ids.Count > 0 ? ids[0] : longId;
+            var bestValues = new Dictionary<string, int>
+            {
+                ["bighit"] = 5400, ["turndmg"] = 9100, ["dealt"] = 14_200, ["turnsummons"] = 9, ["effectmon"] = 14, ["traps"] = 7, ["spells"] = 9,
+                ["chainlen"] = 6, ["fastest"] = 3, ["longest"] = 27, ["lowlp"] = 150, ["streak"] = 12,
+            };
+            int day = 1;
+            foreach (var b in bestValues)
+                c0.Bests[b.Key] = new CareerBest { Key = b.Key, Value = b.Value, Date = $"2026-11-{day++:00}", Cycle = b.Key == "streak" ? 1 : 0, Mode = "circuit",
+                    Opponent = b.Key == "streak" ? "-" : opp, Deck = b.Key == "longest" ? longDeck : p.Deck };
+            foreach (var d in acc.All.Where(d => d.Scope == AccScope.Duel).Take(9))
+                c0.Earned[d.Id] = new AccRecord { Id = d.Id, Times = d.Id.Length % 4 + 1, First = "2026-11-28" };
+            foreach (var d in acc.All.Where(d => d.Scope == AccScope.Career))
+            {
+                int tier = d.Tiers.Count(t => acc.Value(p, d.Count) >= t);
+                if (tier > 0) c0.Earned[d.Id] = new AccRecord { Id = d.Id, Tier = tier, First = "2026-11-25" };
+            }
+            bool wore = acc.WearTitle(p, "trapsmith");
+            _campaign.Save();
+
+            book.DebugOpenGroups(true);
+            book.Open("career");
+            yield return Settle();
+            yield return Shot("career-rich");
+            var figures = book.DebugFigures;
+            var wrong = new List<string>();
+            int checkedFigures = 0;
+            foreach (var (key, text) in figures)
+            {
+                string? want = null;
+                if (key.StartsWith("career.")) want = N(acc.Value(p, key));
+                else if (key.StartsWith("best."))
+                {
+                    var k = key.Substring(5);
+                    want = c0.Bests.TryGetValue(k, out var b) ? N(b.Value) : "-";
+                }
+                else if (key == "read.packs") want = N(p.PacksOpened);
+                else if (key == "read.cards") want = N(p.Collection.Total);
+                else if (key == "read.distinct") want = N(p.Collection.Distinct);
+                else if (key == "read.level") want = N(p.Level);
+                else if (key == "read.dpearned") want = N(p.DpEarned.Values.Sum());
+                else if (key == "read.dpspent") want = N(p.DpSpent.Values.Sum());
+                else if (key == "read.tokens") want = N(p.Tokens + p.TokensSpent);
+                if (want == null) continue;
+                checkedFigures++;
+                if (Strip(text) != want) wrong.Add($"{key} shows \"{text}\", the engine says {want}");
+            }
+            var careerText = book.DebugText();
+            bool hasTitle = careerText.Contains("Trapsmith");
+            book.DebugSwitchTab(ScorebookScreen.TabList);
+            yield return Settle();
+            yield return Shot("list-rich");
+            var listed = acc.Listed(p);
+            var rowIds = book.DebugRowIds;
+            foreach (var (key, text) in book.DebugFigures.Where(f => f.key.StartsWith("progress.")))
+            {
+                var d = acc.Find(key.Substring(9));
+                if (d == null) continue;
+                var (tier, value, next) = acc.Progress(p, d);
+                var want = next > 0 ? $"{N(value)} / {N(next)}" : $"Done · {N(value)}";
+                checkedFigures++;
+                if (text != want) wrong.Add($"{key} shows \"{text}\", the engine says {want}");
+            }
+            Report($"1. a rich Career: both tabs render (career {careerText.Length} characters, the title worn {wore}/{hasTitle}; list {rowIds.Count} rows of {listed.Count} listed); "
+                   + $"{checkedFigures} figures checked against the engine, {wrong.Count} wrong{(wrong.Count > 0 ? ": " + string.Join("; ", wrong.Take(5)) : "")}",
+                listed.Count > 0 && rowIds.Count == listed.Count && rowIds.SequenceEqual(listed.Where(d => d.Scope == AccScope.Duel).Concat(listed.Where(d => d.Scope != AccScope.Duel)).Select(d => d.Id))
+                && checkedFigures >= 80 && wrong.Count == 0 && wore && hasTitle);
+
+            // ---- 2. The bests --------------------------------------------------------------------------------------
+            book.Open("career");
+            yield return Settle();
+            careerText = book.DebugText();
+            figures = book.DebugFigures;
+            var bestNotes = new List<string>();
+            string[] lines0() => careerText.Split('\n');
+            foreach (var key in CareerStats.BestKeys)
+            {
+                var shown = figures.Where(f => f.key == "best." + key).Select(f => f.text).FirstOrDefault() ?? "(none)";
+                var label = ScorebookScreen.BestLabels[key];
+                if (c0.Bests.TryGetValue(key, out var b))
+                {
+                    var dayText = ScorebookScreen.Day(b.Date);
+                    // A context line with the long deck name is cut with "…" before its date (row 3's rule); the others show it whole.
+                    bool cutContext = b.Deck == longDeck;
+                    bool ok = Strip(shown) == N(b.Value) && careerText.Contains(label)
+                              && (cutContext ? lines0().Any(l => l.StartsWith("vs ") && l.Contains("Wandering") && l.EndsWith("…")) : careerText.Contains(dayText))
+                              && (b.Cycle == 0 || careerText.Contains($"{dayText} · NG+{b.Cycle}"));
+                    if (!ok) bestNotes.Add($"{key}: \"{shown}\" (want {N(b.Value)}, {dayText})");
+                }
+                else if (shown != "-") bestNotes.Add($"{key}: \"{shown}\" (never set: want -)");
+            }
+            int unset = CareerStats.BestKeys.Count(k => !c0.Bests.ContainsKey(k));
+            Report($"2. the 14 bests show value and context ({CareerStats.BestKeys.Count - unset} set, {unset} never set showing \"-\" and \"{ScorebookScreen.EmptyBestContext}\")"
+                   + (bestNotes.Count > 0 ? ": " + string.Join("; ", bestNotes) : ""),
+                bestNotes.Count == 0 && unset == 2 && careerText.Contains(ScorebookScreen.EmptyBestContext) && CareerStats.BestKeys.Count == 14);
+
+            // ---- 3. Long names ---------------------------------------------------------------------------------------
+            var lines = careerText.Split('\n');
+            var deckCut = lines.FirstOrDefault(l => l.StartsWith("Wandering Warlords") && l.EndsWith("…"));
+            var nameCut = lines.FirstOrDefault(l => l.StartsWith("Maximilian") && l.EndsWith("…"));
+            var over = book.DebugOverflow();
+            Report($"3. the 60-character deck name shows as \"{deckCut}\", the 30-character name as \"{nameCut}\"; {over.Count} texts overflow"
+                   + (over.Count > 0 ? ": " + string.Join("; ", over.Take(4).Select(o => $"\"{o.text}\" {o.preferred:0}>{o.width:0}")) : ""),
+                deckCut != null && nameCut != null && over.Count == 0 && longDeck.Length == 60 && longId.Length == 30);
+
+            // ---- 4. Four window sizes -------------------------------------------------------------------------------
+            int width0 = Screen.width, height0 = Screen.height;
+            var mode0 = Screen.fullScreenMode;
+            var sizes = new List<string>();
+            bool fits = true;
+            try
+            {
+                foreach (var (w, h) in new[] { (1280, 720), (1600, 900), (1920, 1080), (2560, 1440) })
+                {
+                    Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                    yield return new WaitForSecondsRealtime(1.2f);
+                    foreach (var tab in new[] { ScorebookScreen.TabCareer, ScorebookScreen.TabList })
+                    {
+                        book.Open(tab);
+                        yield return Settle();
+                        var o = book.DebugOverflow();
+                        int smallest = book.DebugSmallestSize;
+                        sizes.Add($"{Screen.width}x{Screen.height} {tab}: {o.Count} overflow, smallest {smallest}"
+                                  + (o.Count > 0 ? " (" + string.Join("; ", o.Take(3).Select(x => $"\"{x.text}\" {x.preferred:0}>{x.width:0}")) + ")" : ""));
+                        fits &= o.Count == 0 && smallest >= UiTheme.Floor;
+                        yield return Shot($"{tab}-{w}x{h}");
+                        yield return TextRule($"scorebook-{tab}-{w}x{h}", Rule);
+                    }
+                }
+            }
+            finally
+            {
+                Screen.SetResolution(width0, height0, mode0);
+            }
+            yield return new WaitForSecondsRealtime(1.0f);
+            Report($"4. at four window sizes nothing overflows and nothing is under {UiTheme.Floor} ({string.Join("; ", sizes)}); the text rule: {(rulesOk ? "clean" : string.Join("; ", ruleNotes.Take(4)))}",
+                fits && rulesOk && sizes.Count == 8);
+
+            // ---- 6. The filter's counts (on the rich save) ---------------------------------------------------------
+            book.Open("accomplishments");
+            yield return Settle();
+            int engineEarned = listed.Count(d => c0.Earned.TryGetValue(d.Id, out var r) && (r.Times > 0 || r.Tier > 0));
+            var counts = book.DebugFilterCounts;
+            book.DebugSetFilter(ScorebookScreen.Filter.Earned);
+            yield return Settle();
+            int earnedRows = book.DebugRowIds.Count;
+            yield return Shot("filter-earned");
+            book.DebugSetFilter(ScorebookScreen.Filter.NotYet);
+            yield return Settle();
+            int notYetRows = book.DebugRowIds.Count;
+            yield return Shot("filter-notyet");
+            book.DebugSetFilter(ScorebookScreen.Filter.All);
+            yield return Settle();
+            int allRows = book.DebugRowIds.Count;
+            Report($"6. the filter: buttons All {counts.all} / Earned {counts.earned} / Not yet {counts.notYet}, rows {allRows} / {earnedRows} / {notYetRows}; the engine: {listed.Count} listed, {engineEarned} earned",
+                counts.all == listed.Count && counts.earned == engineEarned && counts.notYet == listed.Count - engineEarned
+                && allRows == listed.Count && earnedRows == engineEarned && notYetRows == listed.Count - engineEarned && engineEarned > 0 && engineEarned < listed.Count);
+
+            // ---- 7. Opened on a focus id -----------------------------------------------------------------------------
+            var focusId = listed.LastOrDefault(d => d.Scope == AccScope.Career)?.Id ?? "";
+            book.Open("career", focusId);
+            yield return new WaitForSecondsRealtime(0.3f);
+            var focus = book.DebugFocus;
+            var scroll = book.DebugScroll;
+            yield return Shot("focus");
+            Report($"7. opened on \"{focusId}\": the {book.Tab} tab, \"{focus.id}\" highlighted, in view {focus.inView}, scrolled {scroll.at:0} of {scroll.room:0}",
+                focusId.Length > 0 && book.Tab == ScorebookScreen.TabList && focus.id == focusId && focus.inView && scroll.at > 0);
+            yield return new WaitForSecondsRealtime(1.6f);
+            Report($"7. the highlight fades after 1.5 s (now \"{book.DebugFocus.id}\")", book.DebugFocus.id == "");
+
+            // ---- 8. Keyboard and test pad -----------------------------------------------------------------------------
+#if ENABLE_INPUT_SYSTEM
+            var keyboard = InputSystem.AddDevice<Keyboard>("ScorebookCheckKeys");
+            keyboard.MakeCurrent();
+            IEnumerator Press(Key key)
+            {
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                yield return Frames(3);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return Frames(3);
+            }
+            var pad = InputSystem.AddDevice<Gamepad>("ScorebookCheckPad");
+            IEnumerator Pad(GamepadButton button)
+            {
+                InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(button));
+                yield return Frames(3);
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                yield return Frames(3);
+            }
+            book.DebugOpenGroups(true);
+            book.Open("career");
+            yield return Frames(4);
+            yield return Press(Key.Tab);
+            string afterTab = book.Tab;
+            yield return Press(Key.Tab);
+            string afterTab2 = book.Tab;
+            float s0 = book.DebugScroll.at;
+            for (int i = 0; i < 3; i++) yield return Press(Key.DownArrow);
+            float s1 = book.DebugScroll.at;
+            yield return Press(Key.PageDown);
+            float s2 = book.DebugScroll.at;
+            yield return Press(Key.UpArrow);
+            float s3 = book.DebugScroll.at;
+            yield return Shot("keys-scrolled");
+            yield return Press(Key.Escape);
+            bool escClosed = !book.IsOpen;
+            bool menuAfterEsc = _menu.IsOpen;
+            if (_menu.IsOpen) _menu.Close();
+            yield return Frames(4);
+            Report($"8. keys: Tab {afterTab} then {afterTab2}; Down x3 {s0:0} -> {s1:0}, Page Down -> {s2:0}, Up -> {s3:0}; Esc closes {escClosed} (the menu opened behind it: {menuAfterEsc})",
+                afterTab == ScorebookScreen.TabList && afterTab2 == ScorebookScreen.TabCareer && s1 > s0 && s2 > s1 && s3 < s2 && escClosed);
+
+            pad.MakeCurrent();
+            book.Open("career");
+            yield return Frames(4);
+            yield return Pad(GamepadButton.RightShoulder);
+            string afterRb = book.Tab;
+            yield return Pad(GamepadButton.LeftShoulder);
+            string afterLb = book.Tab;
+            float p0 = book.DebugScroll.at;
+            for (int i = 0; i < 3; i++) yield return Pad(GamepadButton.DpadDown);
+            float p1 = book.DebugScroll.at;
+            yield return Pad(GamepadButton.DpadUp);
+            float p2 = book.DebugScroll.at;
+            yield return Pad(GamepadButton.East);
+            bool bClosed = !book.IsOpen;
+            if (_menu.IsOpen) _menu.Close();
+            Report($"8. the pad: RB {afterRb}, LB {afterLb}; d-pad down x3 {p0:0} -> {p1:0}, up -> {p2:0}; B closes {bClosed}",
+                afterRb == ScorebookScreen.TabList && afterLb == ScorebookScreen.TabCareer && p1 > p0 && p2 < p1 && bClosed);
+            InputSystem.RemoveDevice(pad);
+            InputSystem.RemoveDevice(keyboard);
+#else
+            Report("8. keys: the Input System is off in this build; not checked", false);
+#endif
+
+            // ---- 5. A fresh save ------------------------------------------------------------------------------------
+            _campaign.Start(CampaignState.Starters[1]);
+            p = _campaign.Profile!;
+            book.DebugOpenGroups(true);
+            book.Open("career");
+            yield return Settle();
+            yield return Shot("career-fresh");
+            var fresh = book.DebugText();
+            var empties = new[]
+            {
+                ScorebookScreen.EmptyPlayStyle, ScorebookScreen.EmptyFavCard, ScorebookScreen.EmptyFavDeck, ScorebookScreen.EmptyNemesis,
+                ScorebookScreen.EmptyMostPlayed, ScorebookScreen.EmptyRecord, ScorebookScreen.EmptyBestContext, ScorebookScreen.EmptyOpponents,
+                ScorebookScreen.EmptyDecks, ScorebookScreen.EmptyTag,
+            };
+            var missing = empties.Where(e => !fresh.Contains(e)).ToList();
+            bool freshStrip = fresh.Contains("counting since") && !fresh.Contains("Scorebook opened");
+            book.DebugSwitchTab(ScorebookScreen.TabList);
+            yield return Settle();
+            yield return Shot("list-fresh");
+            var freshList = book.DebugText();
+            bool noFound = !freshList.Contains("Found ");
+            bool noCalendar = !freshList.Contains("TODAY") && !freshList.Contains("THIS WEEK");
+            bool groups = freshList.Contains("IN A DUEL · 0 of") && freshList.Contains("OVER A CAREER · 0 of");
+            book.DebugSetFilter(ScorebookScreen.Filter.Earned);
+            yield return Settle();
+            bool emptyEarned = book.DebugText().Contains(ScorebookScreen.EmptyEarned);
+            bool emptyBoard = book.DebugText().Contains(ScorebookScreen.EmptyBounties);
+            yield return Shot("list-fresh-earned");
+            book.DebugSetFilter(ScorebookScreen.Filter.All);
+            Report($"5. a fresh save: every empty state shows (missing {missing.Count}{(missing.Count > 0 ? ": " + string.Join(" | ", missing) : "")}); the strip counts since today {freshStrip}; "
+                   + $"the list: both groups at 0 {groups}, no \"Found\" row {noFound}, no day or week group {noCalendar}, Earned's empty line {emptyEarned}, the board's {emptyBoard}",
+                missing.Count == 0 && freshStrip && noFound && noCalendar && groups && emptyEarned && emptyBoard);
+
+            // ---- 9. An old save after the back-fill -----------------------------------------------------------------
+            p.Career = new CareerStats(); // as an old save reads: no career lines, nothing back-filled
+            if (ids.Count >= 3) { p.Wins[ids[0]] = 20; p.Wins[ids[1]] = 18; p.Losses[ids[2]] = 7; }
+            var backfill = acc.Backfill(p);
+            _campaign.Save();
+            book.DebugOpenGroups(true);
+            book.Open("career");
+            yield return Settle();
+            yield return Shot("career-backfilled");
+            var old = book.DebugText();
+            figures = book.DebugFigures;
+            string Fig(string key) => figures.FirstOrDefault(f => f.key == key).text ?? "";
+            string opened = $"Scorebook opened {ScorebookScreen.Day(DateTime.Today)}";
+            bool marks = Fig("career.wins").EndsWith("*") && Fig("career.losses").EndsWith("*") && Fig("career.duels").EndsWith("*");
+            Report($"9. an old save back-filled ({string.Join(",", p.Career.FromMemory)}; {backfill.Dp} DP): \"{opened}\" shows {old.Contains(opened)}, the memory note {old.Contains(ScorebookScreen.MemoryMark)}; "
+                   + $"wins {Fig("career.wins")}, losses {Fig("career.losses")}, duels {Fig("career.duels")}, draws {Fig("career.draws")}",
+                old.Contains(opened) && old.Contains(ScorebookScreen.MemoryMark) && marks && !Fig("career.draws").EndsWith("*") && p.Career.FromMemory.Count == 3);
+
+            book.Close();
+            Debug.Log($"scorebook check: done ({bad} failed)");
+            Application.Quit();
+        }
+    }
+}

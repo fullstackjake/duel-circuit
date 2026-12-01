@@ -1,0 +1,240 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
+using Ygo.Engine.Campaign;
+
+namespace YgoCampaign.Game
+{
+    /// <summary>
+    /// The Scorebook's Accomplishments tab (spec 9.2): Gus's board button, the filter, and the list by scope (in a duel, over
+    /// a career). Day and week groups are absent while no calendar runs (<see cref="Accomplishments.Listed"/> leaves them out);
+    /// a "Found N secrets here" row ends a group only when N &gt; 0.
+    /// </summary>
+    public sealed partial class ScorebookScreen
+    {
+        public const string EmptyEarned = "Nothing earned yet. Win a duel in style and Gus will mark it.";
+        public const string EmptyNotYet = "Every line is ticked. Gus is out of things to write.";
+        public const string EmptyBounties = "Gus's board: no bounties claimed yet";
+        public const string NotYet = "Not yet";
+
+        public enum Filter { All, Earned, NotYet }
+        private static Filter _filter = Filter.All;
+
+        /// <summary>The list's rows as drawn: id, the row's rect and its background.</summary>
+        private readonly List<(string id, RectTransform row, Image back)> _rows = new List<(string, RectTransform, Image)>();
+        private string? _highlighted;
+        private (int all, int earned, int notYet) _counts;
+
+        private static bool IsEarned(Profile p, AccDef d) =>
+            p.Career.Earned.TryGetValue(d.Id, out var rec) && (rec.Times > 0 || rec.Tier > 0);
+
+        private void BuildList()
+        {
+            var T = UiTheme.Current;
+            var p = Shown;
+            var acc = Acc;
+            var listed = acc.Listed(p);
+            _counts = (listed.Count, listed.Count(d => IsEarned(p, d)), listed.Count(d => !IsEarned(p, d)));
+            _highlighted = null;
+
+            // Gus's board: claimed of all, opens the Bounties board.
+            int claimed = 0, total = 0;
+            bool boardUp = false;
+            if (_state?.Profile != null)
+            {
+                var all = _state.Unlocks.Bounties.All;
+                total = all.Count;
+                claimed = all.Count(b => p.Unlocks.Contains("bounty:" + b.Id));
+                boardUp = _state.Unlocks.BountiesOpen(p);
+            }
+            var board = Ui.BoxButton(_root!, 40, 190, 600, 44, "", () => BountiesClicked?.Invoke(), TextRole.Label);
+            board.GetComponentInChildren<Text>().gameObject.SetActive(false);
+            Line((RectTransform)board.transform, 16, 0, 568, 44, (claimed > 0 ? $"Gus's board: {claimed} of {total} bounties claimed" : EmptyBounties) + " ›",
+                TextRole.Label, boardUp ? T.Text : T.TextFaint);
+            board.interactable = boardUp;
+            if (!boardUp) board.targetGraphic.color = T.ButtonOff;
+
+            // The filter, from x 1440: All, Earned, Not yet (with their counts).
+            var filters = new[] { (Filter.All, $"All ({_counts.all})"), (Filter.Earned, $"Earned ({_counts.earned})"), (Filter.NotYet, $"Not yet ({_counts.notYet})") };
+            for (int i = 0; i < filters.Length; i++)
+            {
+                var f = filters[i].Item1;
+                var button = Ui.BoxButton(_root!, 1440 + i * 150, 190, 140, 44, filters[i].Item2, () => SetFilter(f), TextRole.Label);
+                button.targetGraphic.color = _filter == f ? T.TabOn : T.Button;
+            }
+
+            var content = Scroller(_root!, 40, 250, 1840, 780);
+            const float W = 1824;
+            float y = 0;
+            bool any = false;
+            foreach (var scope in new[] { AccScope.Duel, AccScope.Day, AccScope.Week, AccScope.Career })
+            {
+                var group = listed.Where(d => d.Scope == scope).ToList();
+                if (group.Count == 0) continue; // a scope with nothing listed (the day and week ones until the calendar runs) is absent
+                string header;
+                if (scope == AccScope.Career)
+                {
+                    int tiers = group.Sum(d => d.Tiers.Count), reached = group.Sum(d => Math.Min(acc.Progress(p, d).tier, d.Tiers.Count));
+                    header = $"OVER A CAREER · {reached} of {tiers} tiers";
+                }
+                else
+                {
+                    string name = scope == AccScope.Duel ? "IN A DUEL" : scope == AccScope.Day ? "TODAY" : "THIS WEEK";
+                    header = $"{name} · {group.Count(d => IsEarned(p, d))} of {group.Count} earned";
+                }
+                Line(content, 8, y, W - 16, 44, header, TextRole.Caption, T.Gold, strong: true);
+                y += 46;
+                foreach (var d in group)
+                {
+                    bool earned = IsEarned(p, d);
+                    if (_filter == Filter.Earned && !earned || _filter == Filter.NotYet && earned) continue;
+                    y = AccRow(content, y, p, d, earned, _rows.Count);
+                    any = true;
+                }
+                int secrets = acc.FoundSecrets(p, scope);
+                if (secrets > 0)
+                {
+                    Line(content, 16, y, W - 32, 36, secrets == 1 ? "Found 1 secret here" : $"Found {secrets} secrets here", TextRole.Small, T.TextSoft);
+                    y += 40;
+                }
+                y += 12;
+            }
+            if (!any && _filter != Filter.All)
+            {
+                Line(content, 16, y, W - 32, 40, _filter == Filter.Earned ? EmptyEarned : EmptyNotYet, TextRole.Body, T.TextDim);
+                y += 48;
+            }
+            ContentHeight(y + 20);
+
+            if (_focusId != null) Focus(_focusId);
+        }
+
+        /// <summary>One row, 64 high: name (and tier), condition, reward, state. Returns the y after it.</summary>
+        private float AccRow(RectTransform content, float y, Profile p, AccDef d, bool earned, int index)
+        {
+            var T = UiTheme.Current;
+            const float W = 1824;
+            var row = Ui.Box(content, 0, y, W, 64);
+            var back = Ui.Image(row, index % 2 == 0 ? T.RowA : T.RowB);
+            back.raycastTarget = false;
+            if (earned) Ui.Image(Ui.Box(row, 0, 0, 6, 64), T.GoodStripe).raycastTarget = false;
+            bool career = d.Scope == AccScope.Career;
+            var (tier, value, next) = career ? Acc.Progress(p, d) : (0, 0, 0);
+            string name = career && tier > 0 ? $"{d.Name} {Accomplishments.Roman(tier)}" : d.Name;
+            Line(row, 16, 0, 360, 64, name, TextRole.Subhead, earned ? T.Text : T.TextSoft, plain: true, strong: true);
+            Line(row, 388, 0, 740, 64, d.Text, TextRole.Body, T.TextSoft, plain: true, min: TextRole.Small);
+            Line(row, 1140, 0, 240, 64, RewardText(d, tier), TextRole.Label, T.GoldSoft);
+            if (career)
+            {
+                // Pips: one a tier (four, or five for Victor), lit when reached.
+                for (int i = 0; i < d.Tiers.Count; i++)
+                    Ui.Image(Ui.Box(row, 1392 + i * 20, 25, 14, 14), i < tier ? T.Good : T.Well).raycastTarget = false;
+                string state = next > 0 ? $"{N(value)} / {N(next)}" : $"Done · {N(value)}";
+                Figure(row, 1500, 0, 312, 64, "progress." + d.Id, state, TextRole.Small, tier > 0 ? T.Text : T.TextFaint);
+            }
+            else if (earned && p.Career.Earned.TryGetValue(d.Id, out var rec))
+            {
+                string first = Day(rec.First, !rec.First.StartsWith(DateTime.Today.Year.ToString()));
+                string state = rec.Times <= 1 ? (first.Length > 0 ? $"Earned {first}" : "Earned")
+                    : first.Length > 0 ? $"Earned {N(rec.Times)} times · first {first}" : $"Earned {N(rec.Times)} times";
+                Line(row, 1392, 0, 420, 64, state, TextRole.Small, T.Good, TextAnchor.MiddleRight);
+            }
+            else Line(row, 1392, 0, 420, 64, NotYet, TextRole.Small, T.TextFaint, TextAnchor.MiddleRight);
+            _rows.Add((d.Id, row, back));
+            return y + 66;
+        }
+
+        /// <summary>
+        /// The reward column: a feat's first pay ("250 DP · then 25" when it repeats, "Title"), a career line's next tier
+        /// ("100 DP", "1 token + title", "1,500 DP + poster"); "-" once every tier is paid.
+        /// </summary>
+        internal static string RewardText(AccDef d, int tier)
+        {
+            if (d.Scope == AccScope.Career)
+                return tier < d.Pays.Count ? Rewards(d.Pays[tier]) : "-";
+            var first = d.Pays.Count > 0 ? Rewards(d.Pays[0]) : "-";
+            var repeat = d.Repeat.FirstOrDefault(r => r.Kind == "dp");
+            return repeat != null ? $"{first} · then {N(repeat.Amount)}" : first;
+        }
+
+        private static string Rewards(IReadOnlyList<AccReward> rewards)
+        {
+            var parts = new List<string>();
+            foreach (var r in rewards)
+                switch (r.Kind)
+                {
+                    case "dp": parts.Add($"{N(r.Amount)} DP"); break;
+                    case "tokens": parts.Add(r.Amount == 1 ? "1 token" : $"{N(r.Amount)} tokens"); break;
+                    case "title": parts.Add(parts.Count == 0 ? "Title" : "title"); break;
+                    case "poster": parts.Add(parts.Count == 0 ? "Poster" : "poster"); break;
+                    case "album": parts.Add(parts.Count == 0 ? "Album page" : "album page"); break;
+                    case "scene": break;
+                }
+            return parts.Count == 0 ? "-" : string.Join(" + ", parts);
+        }
+
+        private void SetFilter(Filter f)
+        {
+            _filter = f;
+            _focusId = null;
+            Build();
+        }
+
+        /// <summary>Scrolls a row into view (centred where it can be) and draws it in the Good colour for 1.5 s.</summary>
+        private void Focus(string id)
+        {
+            var found = _rows.FirstOrDefault(r => r.id == id);
+            if (found.row == null && _filter != Filter.All)
+            {
+                // The row is filtered out: show everything, then find it.
+                _filter = Filter.All;
+                Build();
+                return;
+            }
+            if (found.row == null) return;
+            Canvas.ForceUpdateCanvases();
+            float top = -found.row.anchoredPosition.y, viewport = _viewport != null ? _viewport.rect.height : 780;
+            ScrollTo(top - (viewport - found.row.rect.height) / 2);
+            _highlighted = id;
+            StartCoroutine(Glow(found.back, found.back.color));
+        }
+
+        private IEnumerator Glow(Image back, Color was)
+        {
+            var T = UiTheme.Current;
+            back.color = Color.Lerp(was, T.Good, 0.55f);
+            yield return new WaitForSecondsRealtime(1.5f);
+            if (back != null) back.color = was;
+            _highlighted = null;
+        }
+
+        // ---- For checks -------------------------------------------------------------------------------------------------
+
+        public void DebugSetFilter(Filter f) => SetFilter(f);
+
+        /// <summary>The filter's counts as the buttons show them (all, earned, not yet), and the rows the list shows now.</summary>
+        public (int all, int earned, int notYet) DebugFilterCounts => _counts;
+        public IReadOnlyList<string> DebugRowIds => _rows.Select(r => r.id).ToList();
+
+        /// <summary>The row drawn in the Good colour now ("" for none), and whether it's wholly inside the list's viewport.</summary>
+        public (string id, bool inView) DebugFocus
+        {
+            get
+            {
+                if (_highlighted == null || _viewport == null) return ("", false);
+                var row = _rows.FirstOrDefault(r => r.id == _highlighted).row;
+                if (row == null) return (_highlighted, false);
+                Canvas.ForceUpdateCanvases();
+                var corners = new Vector3[4];
+                row.GetWorldCorners(corners);
+                var view = new Vector3[4];
+                _viewport.GetWorldCorners(view);
+                bool inside = corners[0].y >= view[0].y - 1 && corners[1].y <= view[1].y + 1;
+                return (_highlighted, inside);
+            }
+        }
+    }
+}
