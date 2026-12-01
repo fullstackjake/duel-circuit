@@ -496,7 +496,21 @@ namespace YgoCampaign.Game
                         bool arrowOk = Head(col)?.text == col + arrow
                                        && new[] { "Name", "W", "L", "Win %" }.Where(o => o != col).All(o => Head(o)?.text == o);
                         bool orderOk = order.SequenceEqual(want);
-                        if (col == "W" && desc) yield return Shot("opponents-sorted");
+                        if (col == "W" && desc)
+                        {
+                            // The table scrolled to the top of the page, so the picture shows its header (with the arrow) and rows.
+                            var headText = Head(col);
+                            var sr = headText == null ? null : headText.GetComponentInParent<UnityEngine.UI.ScrollRect>();
+                            if (headText != null && sr != null && sr.content != null && sr.viewport != null)
+                            {
+                                Canvas.ForceUpdateCanvases();
+                                float below = sr.viewport.rect.yMax - sr.viewport.InverseTransformPoint(headText.transform.position).y - 40;
+                                var at = sr.content.anchoredPosition;
+                                sr.content.anchoredPosition = new Vector2(at.x, Mathf.Clamp(at.y + below, 0, Mathf.Max(0, sr.content.rect.height - sr.viewport.rect.height)));
+                                yield return Frames(3);
+                            }
+                            yield return Shot("opponents-sorted");
+                        }
                         sortNotes.Add($"{col}{arrow}: {(orderOk ? "order ok" : $"order [{string.Join(",", order.Select(id => _campaign.CharacterName(id)))}] want [{string.Join(",", want.Select(id => _campaign.CharacterName(id)))}]")}{(arrowOk ? "" : $", arrows [{Head("Name")?.text}|{Head("W")?.text}|{Head("L")?.text}|{Head("Win %")?.text}]")}");
                         sortOk &= orderOk && arrowOk;
                     }

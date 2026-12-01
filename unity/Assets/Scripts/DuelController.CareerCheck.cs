@@ -636,6 +636,7 @@ namespace YgoCampaign.Game
                 DebugSetDp(np, 400_000);
                 np.Exp = 50_000_000;
                 foreach (var sc in _story.Scenes) Story.MarkSeen(np, sc);
+                _campaign.PendingUnlocks.Clear(); // (a row's leftover cards are not the next row's)
                 _campaign.Save();
                 return np;
             }
@@ -657,15 +658,27 @@ namespace YgoCampaign.Game
                 var np = _campaign.Profile!;
                 int duels0 = np.Career.Total("duels"), wins0 = np.Career.Total("wins"), losses0 = np.Career.Total("losses"), conc0 = np.Career.Total("conceded");
                 int dp0 = np.Dp, acc0 = AccTotal(np);
+                int tagd0 = np.Career.Total("tagduels"), tagw0 = np.Career.Total("tagwins");
+                var partner0 = np.Career.Partners.TryGetValue(wantPartner, out var pr0) ? pr0 : (0, 0);
                 long net0 = Ledger.Net(np);
                 string wantOpp = wantOpponent();
                 _scenes.LastResults = null;
                 yield return begin();
-                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 10);
+                // (A scene before the versus is read through, as the sibling checks do.)
+                for (int wait = 0; wait < 60 && !(_scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!")); wait++)
+                {
+                    if (_storyScreen.IsOpen) _storyScreen.DebugAdvance();
+                    yield return new WaitForSecondsRealtime(0.25f);
+                }
                 bool versus = _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!");
-                if (_scenes.Buttons.TryGetValue("Duel!", out var go)) go();
-                yield return Until(YourTurnWaits, 90);
-                bool live = YourTurnWaits();
+                bool live = false;
+                if (versus)
+                {
+                    if (_scenes.Buttons.TryGetValue("Duel!", out var go)) go();
+                    yield return Until(YourTurnWaits, 90);
+                    live = YourTurnWaits();
+                }
+                string runnerNote = $"runner {(_runner == null ? "none" : _runner.IsFinished ? "finished" : _runner.IsWaiting ? $"waiting for {_runner.WaitingFor}" : "running")}, human prompt {_human?.Current != null}, story {_storyScreen.IsOpen}, scenes {_scenes.IsOpen}";
                 if (live) TheyConcede();
                 yield return Until(() => _announcedResult, 20);
                 yield return Until(() => _scenes.LastResults != null && _scenes.IsOpen, 10);
@@ -679,11 +692,14 @@ namespace YgoCampaign.Game
                 bool ledgerOk = accDelta == (shown?.Career?.Dp ?? -1) && accDelta == 0 && np.Dp - dp0 == Ledger.Net(np) - net0;
                 bool countOk = np.Career.Total("duels") == duels0 + 1 && np.Career.Total("wins") == wins0 + 1 && np.Career.Total("losses") == losses0
                                && np.Career.Total("conceded") == conc0;
+                // A concession is a quit: the Tag section and the partner table don't move (Accomplishments.AfterDuel's own rule).
+                var partner1 = np.Career.Partners.TryGetValue(wantPartner, out var pr1) ? pr1 : (0, 0);
+                bool tablesOk = np.Career.Total("tagduels") == tagd0 && np.Career.Total("tagwins") == tagw0 && partner1 == partner0;
                 yield return Shot($"path-{row}");
-                Report($"{row}. {what}, won by their concession (versus {versus}, live {live}): context {ctx?.Mode} {ctx?.End} vs \"{ctx?.Opponent}\" (want {wantMode} vs \"{wantOpp}\"), tag {ctx?.Tag}, partner \"{ctx?.Partner}\", deck \"{ctx?.DeckName}\", winner {ctx?.Winner} ({ctxOk}); "
+                Report($"{row}. {what}, won by their concession (versus {versus}, live {live}{(live ? "" : $" [{runnerNote}]")}): context {ctx?.Mode} {ctx?.End} vs \"{ctx?.Opponent}\" (want {wantMode} vs \"{wantOpp}\"), tag {ctx?.Tag}, partner \"{ctx?.Partner}\", deck \"{ctx?.DeckName}\", winner {ctx?.Winner} ({ctxOk}); "
                        + $"duels {duels0} -> {np.Career.Total("duels")}, wins {wins0} -> {np.Career.Total("wins")}, losses {losses0} -> {np.Career.Total("losses")}, conceded {conc0} -> {np.Career.Total("conceded")}; "
-                       + $"count rode its screen {shown?.Career != null}; accomplish.* +{accDelta}, wallet {dp0:N0} -> {np.Dp:N0}, ledger net {Ledger.Net(np) - net0:+0;-0;0}{(extra != null ? "; " + extra() : "")}",
-                    versus && live && ctxOk && countOk && ledgerOk && shown?.Career != null);
+                       + $"tag tables unmoved {tablesOk} (partner {partner0} -> {partner1}); count rode its screen {shown?.Career != null}; accomplish.* +{accDelta}, wallet {dp0:N0} -> {np.Dp:N0}, ledger net {Ledger.Net(np) - net0:+0;-0;0}{(extra != null ? "; " + extra() : "")}",
+                    versus && live && ctxOk && countOk && tablesOk && ledgerOk && shown?.Career != null);
                 _scenes.Close();
             }
 
@@ -943,6 +959,90 @@ namespace YgoCampaign.Game
                 Report($"21. a count waiting is kept from unrelated screens (other EXP took it {Took(other1)}, other wallet {Took(other2)}; kept {heldStill}), its own screen takes it (rows [{string.Join(", ", own?.Earnings.Select(e => $"{e.what} {e.dp}") ?? new string[0])}]; {ownTook}), "
                        + $"and a later matching screen shows none of it ({Took(other3)})",
                     !Took(other1) && !Took(other2) && heldStill && ownTook && !Took(other3));
+            }
+
+            // ---- 22. A guest TAG duel (the guest's tag versus with your partner; StartGuestDuel tag, FinishGuestDuel) ----------------
+            // Fails when: the tag guest settle drops Tag or the partner id from the count's context, counts the duel as a one-on-one or
+            // twice, or a concession moves the Tag section or the partner table (those move only for a duel played out).
+            {
+                var np = GapSave();
+                foreach (var cc in _campaign.Circuits.All)
+                    foreach (var mm in cc.Matches) np.Wins[mm.Character.Id] = 1;
+                for (int c = 0; c < _campaign.Circuits.All.Count; c++)
+                    for (int m = 0; m < _campaign.Circuits.All[c].Matches.Count; m++) np.MatchWins[Profile.MatchKey(c, m)] = 1;
+                var lib = _campaign.Library;
+                np.LibraryOpen = true;
+                for (int c = 0; c < lib.Cups.Count; c++)
+                    for (int m = 0; m < lib.Cups[c].Matches.Count; m++) np.LibraryWins[lib.Key(c, m)] = 1;
+                for (int r = 0; r < lib.Rounds.Count; r++) np.LibraryWins[lib.FinalKey(r)] = 1;
+                var gTag = _campaign.Guests.All.First(x => x.HasTag && GuestList.IsUnlocked(x, _campaign.Circuits, np));
+                np.MatchWins[GuestList.Key(gTag, true)] = 1;
+                _campaign.Save();
+                var partners = _campaign.TagPartnerChoices().Where(x => x.Id != gTag.Character.Id && x.Id != gTag.Partner.Id).ToList();
+                var tagPartner = partners.FirstOrDefault(x => x.Id == np.TagPartner) ?? partners.FirstOrDefault();
+                yield return PathWin("22", $"a guest tag duel against {gTag.Character.Name} & {gTag.Partner.Name} (tag open {GuestList.IsTagUnlocked(gTag, _campaign.Circuits, np)}, {partners.Count} partner choices)",
+                    () => { GuestVersus(gTag, true); return Frames(1); }, CareerMode.Guest, () => gTag.Character.Id, true, tagPartner?.Id ?? "(no partner)");
+            }
+
+            // ---- 23. A Tag Cup duel played by the player (the tag cup's Duel button; the tag settle in the duel's end) ----------------
+            // Fails when: the Tag Cup settle counts as another mode, drops Tag or the partner, names the wrong opponent, or counts not once.
+            {
+                var np = GapSave();
+                foreach (var cc in _campaign.Circuits.All)
+                    foreach (var mm in cc.Matches) np.Wins[mm.Character.Id] = 1;
+                for (int c = 0; c < _campaign.Circuits.All.Count; c++)
+                    for (int m = 0; m < _campaign.Circuits.All[c].Matches.Count; m++) np.MatchWins[Profile.MatchKey(c, m)] = 1;
+                _campaign.Save();
+                var (tagLead, tagSecond) = _campaign.Circuits.TagCups[0].Matches[0];
+                var tagPick = _campaign.TagPartnerChoices().First(x => x.Id != tagLead.Character.Id && x.Id != tagSecond.Character.Id);
+                string tagSaid = "", tagShown = "";
+                IEnumerator TagDoor()
+                {
+                    _campaignScreen.DebugShowTagCup(0);
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    tagShown = _campaignScreen.DebugPickPartner(tagPick.Id).partner;
+                    tagSaid = _campaignScreen.DebugTryTagDuel(0, 0) ?? "";
+                }
+                yield return PathWin("23", $"a Tag Cup duel (cup 1, match 1, tag cup open {_campaign.Circuits.IsTagCupOpen(0, np)})", TagDoor, CareerMode.Tag, () => tagLead.Character.Id, true, tagPick.Id,
+                    () => $"partner shown \"{tagShown}\", the screen said \"{Plain(tagSaid)}\"");
+            }
+
+            // ---- 24. An alley-bracket duel played by the player (the Brawl's versus; StartBracketDuel, FinishBracketDuel) ----------------
+            // Fails when: the alley bracket settle counts as Locals (or another mode), names the wrong slot's character, or counts not once.
+            {
+                var np = GapSave();
+                if (!_campaign.AlleyReady) Report("24. an alley-bracket duel: the alley's data is not installed here", false);
+                else
+                {
+                    np.LibraryOpen = true;
+                    np.AlleyOpen = true;
+                    var data = _campaign.AlleyData;
+                    var actx = _campaign.AlleyContext!;
+                    foreach (var tid in new[] { "dumpster-row", "basement", "black-market" })
+                    {
+                        if (!np.AlleyTables.TryGetValue(tid, out var st)) np.AlleyTables[tid] = st = new AlleyTableState();
+                        st.Cleared = true;
+                    }
+                    var legal = Loaners.Adjust(_library.Load(np.Deck), _campaign.AlleyRules.List!, _cardPack!).Deck;
+                    legal.Side.Clear();
+                    legal.Name = "Career Check Brawl Legal";
+                    legal.Campaign = true;
+                    legal.Notes.Remove("loaner");
+                    foreach (var grp in legal.Main.Concat(legal.Extra).GroupBy(c => Banlist.BaseCode(c, _cardPack!)))
+                        for (int k = np.Collection.Count(grp.Key); k < grp.Count(); k++)
+                            np.Collection.Insert(new CardCopy { Code = grp.Key, Rarity = Rarity.Common, Grade = 8, Id = np.Collection.NextId++, Source = CopySource.Pack, Paid = 10 });
+                    _library.Save(legal);
+                    np.Deck = legal.Name;
+                    var brawl = Brackets.EnterAlley(np, data, Brackets.BrawlKind, actx, np.Deck);
+                    _campaign.Save();
+                    string BrawlOpponent() => brawl != null && brawl.YourMatch() >= 0 ? brawl.Slots[brawl.Opponent(brawl.YourMatch())].Character : "(no bracket match)";
+                    IEnumerator BrawlDoor()
+                    {
+                        ShowBracketVersus();
+                        yield return Frames(1);
+                    }
+                    yield return PathWin("24", $"an alley-bracket duel in the Alley Brawl (entered {brawl != null})", BrawlDoor, CareerMode.Bracket, BrawlOpponent, false, "");
+                }
             }
         }
     }
