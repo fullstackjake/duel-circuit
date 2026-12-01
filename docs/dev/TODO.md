@@ -42,8 +42,8 @@ in this order:
 - [x] **Built:** the career record (stats, 14 bests, card, deck and partner tables), 26 in-duel accomplishments (17 pay
   25 DP again, at most 75 a duel and half the win's DP), 24 career lines in four tiers, 26 titles worn from the Locker,
   24 trophy posters, an old save's one-time back-fill, and the Scorebook screen. The data is `campaign/accomplishments.txt`.
-  `--career-probe`, `--career-test` (96 checks), `--arbitrage --only Career`, `-careercheck`, `-scorebookcheck`.
-  Committed locally; pushed when the owner says.
+  `--career-probe`, `--career-test` (103 checks), `--arbitrage --only Career`, `-careercheck`, `-scorebookcheck`.
+  Pushed 2026-12-01.
 - [ ] **Daily and weekly challenges and secrets are parsed but switched off.** `day:`, `week:` and `hidden:` entries load
   and validate and nothing offers them. They wait for the calendar (JAK-59) and the secrets design.
 - [ ] **`-alleycheck` rows 7, 8 and 23 fail** on the build from before this feature too (row 23 expects two posters; the
@@ -53,11 +53,14 @@ in this order:
 - [ ] **The Road result panel gets its "Accomplished:" line through the opponent string.** It wants a proper hook.
 - [ ] **`Accomplishments.IsEarned` is private and the Scorebook copies it.** Make it public and share it.
 - [ ] **Owner question: should the best win streak count tag wins?** It does now.
-- [ ] **Harness gaps the evidence pass found:** no harness test fails when a best is recorded on a tie or when the
-  "lowest LP below 8,000" guard goes; `-careercheck` plays only the circuit path to a win (guest, Ladder, cup, round,
-  alley and bracket contexts were read, not played).
-- [ ] **Corrupt-save hardening:** a duplicated `careerhand` line inflates Many Hands; `acc <id> 0 ...` pays that
-  first-time again; a duplicate id in the data file is reported but both entries load; totals near the integer limit wrap.
+- [x] **Harness gaps the evidence pass found:** `--career-test` steps 16 and 17 cover the tie rule, the "lowest LP
+  below 8,000" guard and the corrupt-save cases (a duplicated `careerhand` line, `acc <id> 0 ...`, a duplicate data id,
+  counters stopping at 100,000,000). `-careercheck` rows 14-21 run the guest, Ladder, cup, Locals, round and alley
+  paths, the pending unlock cards and the results matching; `-scorebookcheck` rows 10-11 the sort and the empty Locker.
+  Not committed until the owner says.
+- [ ] **Still open from that pass:** the path rows end by the CPU conceding, so accomplishment pay is played out only on
+  the circuit path; a guest tag duel, a Tag Cup duel and an alley-bracket duel are not run; `AfterDuel` has no
+  double-call guard; the new app rows were never run against a deliberately broken game.
 - [ ] **For the owner's eye:** locked titles are hardly fainter than owned ones; BEST shows on TURNS for any first
   counted win; the Scorebook's first group row is cut by the bottom fade; "▴" and "▾" draw through the symbols fallback.
 

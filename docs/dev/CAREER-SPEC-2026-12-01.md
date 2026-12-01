@@ -1357,18 +1357,24 @@ Nothing was built or run for this page. Every number is from the code, the three
 
 - 15.1 is settled by the probe ("As built"). 15.3's farm numbers are confirmed by the twin loops except the champion
   lap's repeat pay (6,750, not 7,800).
-- Not played to a win in any app check: the guest, Ladder, cup, Every Era round, alley and bracket settle paths (their
-  context was read in the code; the circuit path is played out, the tag path's context is checked unit-style).
-- No check row covers: unlock cards handed to the pending cards when no results screen showed; a result attached only
-  to its own results screen; the Opponents table's sort; the Titles tab with no title; a real gamepad; Windows; window
-  sizes above 2560x1440; text sizes above 100%.
+- Closed later the same day (`-careercheck` rows 14-21, `-scorebookcheck` rows 10-11): the guest, Ladder, Library cup,
+  Locals bracket, Every Era round and alley settle paths each run through their own door to a real duel that the CPU
+  concedes, and the rows assert one counted win, the right mode and opponent, and a wallet that matches the ledger. A
+  concession pays no accomplishments, so accomplishment pay on those paths is still not played (the circuit path's is).
+  Also covered now: unlock cards handed over once when no results screen showed; a result attached only to its own
+  results screen; the Opponents table's sort; the Locker with no title earned (the Titles tab doesn't exist until one
+  is). None of these new rows was run against a deliberately broken game.
+- Still not played: a guest tag duel, a Tag Cup duel, an alley-bracket duel.
+- No check row covers: a real gamepad; Windows; window sizes above 2560x1440; text sizes above 100%.
 - The sort arrows "▴" and "▾" are in no Barlow face; they draw through the symbols fallback, and `-typecheck`'s own
   list doesn't name them.
-- Hand-edited or corrupt saves: a duplicated `careerhand` line inflates Many Hands; `acc <id> 0 ...` pays that
-  first-time again; counts near the integer limit wrap. A duplicate id in the data file is reported but both entries
-  load (`--career-test` step 1 fails on any reported problem, so shipped data can't have one).
-- `Accomplishments.AfterDuel` has no guard against being called twice for one duel; the review traced every caller and
-  found each calls it once.
+- Hand-edited or corrupt saves, hardened later the same day (`--career-test` steps 16 and 17, 103 checks): a
+  duplicated `careerhand` line counts once; an `acc <id> 0 ...` line reads as earned once and can't pay again; counters
+  stop at 100,000,000; a duplicate id in the data file is reported and only its first entry loads. A tie records no new
+  best and a no-damage win records no lowest-LP best: both now have a check that fails without the rule.
+- `Accomplishments.AfterDuel` still has no guard against being called twice for one duel (nothing safe to key it on:
+  the context has no duel id, and a quit settles with no stats); the review traced every caller and found each calls it
+  once.
 - Seen in screenshots, left for the owner's eye: locked titles are hardly fainter than owned ones; BEST shows on TURNS
   for any first counted win; the Scorebook's first group row is cut by the bottom fade; an empty card box and style bar
   on a fresh save.
