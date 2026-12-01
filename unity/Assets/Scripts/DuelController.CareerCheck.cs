@@ -12,6 +12,7 @@ using UnityEngine.InputSystem.LowLevel;
 #endif
 using Ygo.Engine;
 using Ygo.Engine.Campaign;
+using Ygo.Engine.Data;
 using Ygo.Engine.DeckBuilding;
 using CareerDuelContext = Ygo.Engine.Campaign.DuelContext;
 
@@ -616,6 +617,332 @@ namespace YgoCampaign.Game
                 Report($"13. the wallet line (a button: {button}) opens the Scorebook ({fromWallet}) and its close goes back to the campaign screen ({backToCampaign}); the Menu's \"{item.title}\" (shut {item.locked}) opens it ({fromMenu}) and its close goes back to the Menu ({backToMenu}); Esc closed it itself: {escaped}, {escaped2}",
                     button && fromWallet && backToCampaign && item.title == "SCOREBOOK" && !item.locked && fromMenu && backToMenu && escaped && escaped2);
                 _menu.Close();
+            }
+
+            // ======================================================================================================================
+            // Gap rows (JAK-57's evidence pass): the settle paths the circuit's played win doesn't cover, and the hand-over of a
+            // count's unlock cards. Each path runs on its own fresh save, started through the path's own door (a versus screen and
+            // its Duel!), a real duel to your first decision, then the CPU concedes (DuelRunner.Concede for seat 1: a concession by
+            // them is a plain win in the record, paid as one), so the real settle code runs to the real results screen. No cards are
+            // played, so no accomplishment is earned: the ledger lines say that, and the rows say "won by their concession".
+            // ======================================================================================================================
+            Profile GapSave()
+            {
+                _scenes.Close();
+                _campaignScreen.Close();
+                if (_menu.IsOpen) _menu.Close();
+                _campaign.Start(CampaignState.Starters[1]);
+                var np = _campaign.Profile!;
+                DebugSetDp(np, 400_000);
+                np.Exp = 50_000_000;
+                foreach (var sc in _story.Scenes) Story.MarkSeen(np, sc);
+                _campaign.Save();
+                return np;
+            }
+            int AccTotal(Profile q) => Earned(q, Ledger.AccomplishDuel) + Earned(q, Ledger.AccomplishRepeat) + Earned(q, Ledger.AccomplishCareer) + Earned(q, Ledger.AccomplishBackfill);
+            // Their concession, as ConcedeDuel gives yours: the duel ends now as your win.
+            void TheyConcede()
+            {
+                _runner!.Concede(1, DuelRunner.ReasonConceded);
+                _view.ShowChoices(null, false);
+                _paused = false;
+                _answerReady = true;
+            }
+            // One settle path: its door (begin), the versus's Duel!, a real duel to your first decision, their concession, the results.
+            // Asserts the record (duels and wins up by exactly 1, losses and "conceded" unchanged), the context the path gave the
+            // count, the count riding its own results screen, and the DP ledger (all of the wallet's move in the ledger, nothing
+            // under accomplish.* but what the count itself paid, which here is nothing).
+            IEnumerator PathWin(string row, string what, Func<IEnumerator> begin, CareerMode wantMode, Func<string> wantOpponent, bool wantTag, string wantPartner, Func<string>? extra = null)
+            {
+                var np = _campaign.Profile!;
+                int duels0 = np.Career.Total("duels"), wins0 = np.Career.Total("wins"), losses0 = np.Career.Total("losses"), conc0 = np.Career.Total("conceded");
+                int dp0 = np.Dp, acc0 = AccTotal(np);
+                long net0 = Ledger.Net(np);
+                string wantOpp = wantOpponent();
+                _scenes.LastResults = null;
+                yield return begin();
+                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 10);
+                bool versus = _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!");
+                if (_scenes.Buttons.TryGetValue("Duel!", out var go)) go();
+                yield return Until(YourTurnWaits, 90);
+                bool live = YourTurnWaits();
+                if (live) TheyConcede();
+                yield return Until(() => _announcedResult, 20);
+                yield return Until(() => _scenes.LastResults != null && _scenes.IsOpen, 10);
+                yield return Frames(3);
+                var ctx = _campaign.DebugLastContext;
+                var shown = _scenes.LastResults;
+                bool ctxOk = ctx != null && ctx.Mode == wantMode && ctx.Opponent == wantOpp && ctx.Winner == 0 && ctx.End == DuelEnd.Conceded
+                             && ctx.Tag == wantTag && ctx.Partner == wantPartner && ctx.DeckName.Length > 0
+                             && _campaign.LastAfterDuel is { } lad && ctx.Reward != null && ReferenceEquals(ctx.Reward, lad.reward);
+                int accDelta = AccTotal(np) - acc0;
+                bool ledgerOk = accDelta == (shown?.Career?.Dp ?? -1) && accDelta == 0 && np.Dp - dp0 == Ledger.Net(np) - net0;
+                bool countOk = np.Career.Total("duels") == duels0 + 1 && np.Career.Total("wins") == wins0 + 1 && np.Career.Total("losses") == losses0
+                               && np.Career.Total("conceded") == conc0;
+                yield return Shot($"path-{row}");
+                Report($"{row}. {what}, won by their concession (versus {versus}, live {live}): context {ctx?.Mode} {ctx?.End} vs \"{ctx?.Opponent}\" (want {wantMode} vs \"{wantOpp}\"), tag {ctx?.Tag}, partner \"{ctx?.Partner}\", deck \"{ctx?.DeckName}\", winner {ctx?.Winner} ({ctxOk}); "
+                       + $"duels {duels0} -> {np.Career.Total("duels")}, wins {wins0} -> {np.Career.Total("wins")}, losses {losses0} -> {np.Career.Total("losses")}, conceded {conc0} -> {np.Career.Total("conceded")}; "
+                       + $"count rode its screen {shown?.Career != null}; accomplish.* +{accDelta}, wallet {dp0:N0} -> {np.Dp:N0}, ledger net {Ledger.Net(np) - net0:+0;-0;0}{(extra != null ? "; " + extra() : "")}",
+                    versus && live && ctxOk && countOk && ledgerOk && shown?.Career != null);
+                _scenes.Close();
+            }
+
+            // ---- 14. A guest duel (the Guests screen's own versus, StartGuestDuel, FinishGuestDuel) -----------------------------------
+            // Fails when: FinishGuestDuel counts no duel or twice, gives the count another mode or opponent (or a partner on a one-on-one),
+            // or the count misses its own results screen.
+            {
+                GapSave();
+                var gGuest = _campaign.Guests.All.First();
+                yield return PathWin("14", $"a guest duel against {gGuest.Character.Name}", () => { GuestVersus(gGuest, false); return Frames(1); }, CareerMode.Guest, () => gGuest.Character.Id, false, "");
+            }
+
+            // ---- 15. A Ladder duel (rung 1 from the board; StartLadderDuel, FinishLadderDuel) --------------------------------------
+            // Fails when: FinishLadderDuel counts the duel wrongly (not once, wrong mode or opponent) or a Ladder win pays under an accomplish.* kind it shouldn't.
+            {
+                var np = GapSave();
+                var lib = _campaign.Library;
+                var ladder = _campaign.Ladder;
+                np.LibraryOpen = true;
+                for (int c = 0; c < lib.Cups.Count; c++)
+                    for (int m = 0; m < lib.Cups[c].Matches.Count; m++) np.LibraryWins[lib.Key(c, m)] = 1;
+                for (int r = 0; r < lib.Rounds.Count; r++) np.LibraryWins[lib.FinalKey(r)] = 1;
+                np.Wins["ilse"] = 1;
+                var climb = _campaign.LadderRules;
+                var quote = _campaign.QuoteOwn(Loaners.NameFor(ladder.Rungs.Count > 0 ? ladder.Rungs[^1].Deck : "chaos-ritual"), climb);
+                var owned = quote == null ? null : _campaign.Own(quote, climb);
+                if (owned != null) np.Deck = owned;
+                _campaign.Save();
+                var rung = ladder.Rungs[0];
+                IEnumerator LadderDoor()
+                {
+                    _campaignScreen.DebugShowLadder();
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    _campaignScreen.DebugLadderDuel(rung.Key);
+                }
+                yield return PathWin("15", $"a Ladder duel at rung 1 (ladder open {ladder.IsOpen(np, lib)}, deck \"{owned}\")", LadderDoor, CareerMode.Ladder, () => rung.Character.Id, false, "");
+            }
+
+            // ---- 16. A Library cup duel (a cup match's Duel button; FinishCupDuel in DuelController's end) -----------------------------
+            // Fails when: the cup settle counts nothing, twice, or as another mode (Circuit, Locals), or names the wrong opponent.
+            {
+                var np = GapSave();
+                var lib = _campaign.Library;
+                np.LibraryOpen = true;
+                for (int c = 0; c < _campaign.Circuits.All.Count; c++)
+                    for (int m = 0; m < _campaign.Circuits.All[c].Matches.Count; m++) np.MatchWins[Profile.MatchKey(c, m)] = 1;
+                _campaign.Save();
+                string? cupSaid = null;
+                IEnumerator CupDoor()
+                {
+                    _campaignScreen.DebugShowLibrary(0);
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    cupSaid = _campaignScreen.DebugTryCupDuel(0, 0);
+                }
+                yield return PathWin("16", "a Library cup duel (cup 1, match 1)", CupDoor, CareerMode.Cup, () => lib.Cups[0].Matches[0].Character.Id, false, "",
+                    () => $"the screen said \"{Plain(cupSaid ?? "")}\"");
+            }
+
+            // ---- 17. A Locals bracket duel played by the player (the bracket's versus, StartBracketDuel, FinishBracketDuel) ------------
+            // Fails when: the bracket settle counts the duel under the wrong mode (Bracket for Locals), the wrong opponent slot, or not exactly once.
+            {
+                var np = GapSave();
+                var lib = _campaign.Library;
+                np.LibraryOpen = true;
+                for (int m = 0; m < lib.Cups[0].Matches.Count; m++) np.LibraryWins[lib.Key(0, m)] = 1;
+                np.Earn(Ledger.Debug, Brackets.LocalsEntry);
+                var bracket = Brackets.EnterLocals(np, lib, 0, _campaign.Ratings, np.Deck);
+                _campaign.Save();
+                string BracketOpponent() => bracket != null && bracket.YourMatch() >= 0 ? bracket.Slots[bracket.Opponent(bracket.YourMatch())].Character : "(no bracket match)";
+                IEnumerator BracketDoor()
+                {
+                    ShowBracketVersus();
+                    yield return Frames(1);
+                }
+                yield return PathWin("17", $"a Locals bracket duel (bracket entered {bracket != null})", BracketDoor, CareerMode.Locals, BracketOpponent, false, "");
+            }
+
+            // ---- 18. An Every Era round (the final's round 1 versus, StartRoundDuel, the round settle) --------------------------------
+            // Fails when: the round settle counts under Cup or Circuit instead of Final, or the opponent is not the round's.
+            {
+                var np = GapSave();
+                var lib = _campaign.Library;
+                np.LibraryOpen = true;
+                for (int c = 0; c < lib.Cups.Count; c++)
+                    for (int m = 0; m < lib.Cups[c].Matches.Count; m++)
+                        if (!lib.Cups[c].Matches[m].Champion) np.LibraryWins[lib.Key(c, m)] = 1;
+                var rules = _campaign.RoundRules(0);
+                var quote = _campaign.QuoteOwn("loaner:" + lib.Rounds[0].Match.Deck, rules);
+                var owned = quote == null ? null : _campaign.Own(quote, rules);
+                if (owned != null) np.Deck = owned;
+                _campaign.Save();
+                IEnumerator RoundDoor()
+                {
+                    _campaignScreen.DebugShowLibrary(lib.Cups.Count);
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    _campaignScreen.DebugRoundDuel(0);
+                }
+                yield return PathWin("18", $"an Every Era round (round 1, can play {lib.CanPlayRound(np, 0)}, deck \"{owned}\")", RoundDoor, CareerMode.Final, () => lib.Rounds[0].Match.Character.Id, false, "");
+            }
+
+            // ---- 19. An alley duel (Dumpster Row's next seat; the stake held, StartAlleyDuel, FinishAlleyDuel) --------------------------
+            // Fails when: FinishAlleyDuel counts the duel wrongly (mode Bracket or Circuit, or not once), or the alley's stake money leaves the ledger.
+            {
+                var np = GapSave();
+                if (!_campaign.AlleyReady) Report("19. an alley duel: the alley's data is not installed here", false);
+                else
+                {
+                    for (int c = 0; c < _campaign.Circuits.All.Count; c++)
+                        for (int m = 0; m < _campaign.Circuits.All[c].Matches.Count; m++) np.MatchWins[Profile.MatchKey(c, m)] = 1;
+                    np.LibraryOpen = true;
+                    np.AlleyOpen = true;
+                    var data = _campaign.AlleyData;
+                    int dumpster = data.IndexOf("dumpster-row");
+                    // A deck of yours legal in the alley (the starter runs three Reinforcement of the Army), every card owned: as -alleycheck's.
+                    var legal = Loaners.Adjust(_library.Load(np.Deck), _campaign.AlleyRules.List!, _cardPack!).Deck;
+                    legal.Side.Clear();
+                    legal.Name = "Career Check Alley Legal";
+                    legal.Campaign = true;
+                    legal.Notes.Remove("loaner");
+                    foreach (var grp in legal.Main.Concat(legal.Extra).GroupBy(c => Banlist.BaseCode(c, _cardPack!)))
+                        for (int k = np.Collection.Count(grp.Key); k < grp.Count(); k++)
+                            np.Collection.Insert(new CardCopy { Code = grp.Key, Rarity = Rarity.Common, Grade = 8, Id = np.Collection.NextId++, Source = CopySource.Pack, Paid = 10 });
+                    _library.Save(legal);
+                    np.Deck = legal.Name;
+                    _campaign.Save();
+                    string SeatOpponent() => _campaign.AlleySeat(dumpster, BackAlley.NextSeat(np, data, dumpster))?.Character ?? "(no seat)";
+                    IEnumerator AlleyDoor()
+                    {
+                        ShowAlleyVersus(dumpster, null);
+                        yield return Frames(1);
+                    }
+                    yield return PathWin("19", $"an alley duel at Dumpster Row (deck legal there: {_campaign.AlleyProblems(_library.Load(legal.Name), dumpster).Count == 0})", AlleyDoor, CareerMode.Alley, SeatOpponent, false, "");
+                }
+            }
+
+            // ---- 20. A count whose results screen never showed hands its unlock cards over, once (FlushCareerCards) ----------------------
+            // Fails when: the cards are lost (a duel starting or the campaign screen opening doesn't hand them on), handed twice, or a
+            // count a results screen already showed is handed again.
+            {
+                var np = GapSave();
+                np.Career.Bests["streak"] = new CareerBest { Key = "streak", Value = 3, Date = "2026-01-01" };
+                np.Career.Bests["longest"] = new CareerBest { Key = "longest", Value = 99, Date = "2026-01-01" };
+                np.Career.Earned["spotless-run"] = new AccRecord { Id = "spotless-run", Tier = 1, First = "2026-01-01" };
+                _campaign.PendingUnlocks.Clear();
+                _campaign.Save();
+                int AccCards() => _campaign.PendingUnlocks.Count(c => c.Kind == UnlockKind.Accomplishment);
+                (DuelReward reward, int shop) CountDuel(int c, int m, DuelStats stats)
+                {
+                    var q = _campaign.Profile!;
+                    int shopBefore = circuits.ShopYear(q);
+                    var reward = circuits.Record(q, c, m, 0);
+                    var ctx = new CareerDuelContext { Mode = CareerMode.Circuit, End = DuelEnd.Natural, Winner = 0, Opponent = circuits.All[c].Matches[m].Character.Id, Reward = reward, DeckName = q.Deck };
+                    _campaign.AfterDuel(reward, circuits.All[c].Band, stats.Tally, false, false, ctx, stats);
+                    _campaign.Save();
+                    return (reward, shopBefore);
+                }
+                // (a) A duel starts (WatchCareer's ForgetCareer) with the count still unshown: its one merged card is handed on, once.
+                CountDuel(0, 0, Stats(3200, 0));
+                var counted = _campaign.LastCareer;
+                int firsts = counted?.Earned.Count(e => e.First) ?? -1;
+                int held = AccCards();
+                _campaign.ForgetCareer();
+                int handed = AccCards();
+                var handedCard = _campaign.PendingUnlocks.FirstOrDefault(c => c.Kind == UnlockKind.Accomplishment);
+                _campaign.FlushCareerCards();
+                _campaign.ForgetCareer();
+                int handedAgain = AccCards();
+                // (b) The campaign screen opens with a count unshown (Opened's flush): the card shows, then never again.
+                _campaign.PendingUnlocks.Clear();
+                CountDuel(0, 1, Stats(0, 0, traps: 4)); // Trapper, a first-time
+                bool trapper = _campaign.LastCareer?.Earned.Any(e => e.First && e.Def.Id == "trapper") == true;
+                int heldB = AccCards();
+                bool skip20 = CampaignScenes.DebugSkipUnlockCards;
+                CampaignScenes.DebugSkipUnlockCards = false;
+                int shownOpen1 = 0, shownOpen2 = 0;
+                _campaignScreen.Open();
+                yield return Until(() => _scenes.UnlockShowing, 3);
+                if (_scenes.UnlockShowing) shownOpen1 = _scenes.DebugUnlockKinds.Count(k => k == UnlockKind.Accomplishment);
+                for (int guard = 0; guard < 20 && _scenes.UnlockShowing; guard++) { _scenes.DebugSkipAll(); yield return Frames(2); }
+                yield return Until(() => _campaignScreen.IsOpen, 3);
+                _campaignScreen.Close();
+                _campaignScreen.Open();
+                yield return Frames(6);
+                if (_scenes.UnlockShowing) shownOpen2 = _scenes.DebugUnlockKinds.Count(k => k == UnlockKind.Accomplishment);
+                for (int guard = 0; guard < 20 && _scenes.UnlockShowing; guard++) { _scenes.DebugSkipAll(); yield return Frames(2); }
+                int leftB = AccCards();
+                _campaignScreen.Close();
+                CampaignScenes.DebugSkipUnlockCards = skip20;
+                // (c) A count its own results screen showed is not handed on again.
+                _campaign.PendingUnlocks.Clear();
+                var (rewardC, shopC) = CountDuel(0, 2, Stats(3200, 0));
+                var statsC = _campaign.LastAfterDuel?.tally;
+                _campaignScreen.Close();
+                _campaignMatch = (0, 2);
+                _pickDeck[0] = np.Deck;
+                BeginCampaignResults(0, 2, rewardC, shopC, 0, false, statsC);
+                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Continue"), 6);
+                yield return Frames(3);
+                bool tookIt = _scenes.LastResults?.Career != null;
+                _campaign.FlushCareerCards();
+                _campaign.ForgetCareer();
+                int afterShown = AccCards();
+                _scenes.Close();
+                Report($"20. a count never shown: {firsts} first-time(s) held back while the duel waits ({held} card), handed on as the next duel starts ({handed}: \"{handedCard?.Title}\"), "
+                       + $"flushed again ({handedAgain}); a count met by the campaign screen opening (Trapper {trapper}, {heldB} held) shows {shownOpen1} then {shownOpen2} card(s), {leftB} left waiting; "
+                       + $"a count its own results screen took (taken {tookIt}) hands over {afterShown}",
+                    firsts == 2 && held == 0 && handed == 1 && handedAgain == 1 && handedCard != null && handedCard.Title == "2 accomplishments" && handedCard.Lines.Any(l => l.Contains("Heavy Hitter"))
+                    && trapper && heldB == 0 && shownOpen1 + shownOpen2 == 1 && leftB == 0 && tookIt && afterShown == 0);
+            }
+
+            // ---- 21. A result is attached only to its own results screen (AttachCareer's match) -----------------------------------------
+            // Fails when: another results screen (other EXP, other wallet, or one shown after the duel's own) takes the count, its row or its cards.
+            {
+                var np = GapSave();
+                np.Career.Bests["streak"] = new CareerBest { Key = "streak", Value = 3, Date = "2026-01-01" };
+                np.Career.Bests["longest"] = new CareerBest { Key = "longest", Value = 99, Date = "2026-01-01" };
+                np.Career.Earned["spotless-run"] = new AccRecord { Id = "spotless-run", Tier = 1, First = "2026-01-01" };
+                _campaign.PendingUnlocks.Clear();
+                _campaign.Save();
+                int shopBefore = circuits.ShopYear(np);
+                var reward = circuits.Record(np, 0, 0, 0);
+                var statsD = Stats(3200, 0);
+                var ctx = new CareerDuelContext { Mode = CareerMode.Circuit, End = DuelEnd.Natural, Winner = 0, Opponent = circuits.All[0].Matches[0].Character.Id, Reward = reward, DeckName = np.Deck };
+                _campaign.AfterDuel(reward, circuits.All[0].Band, statsD.Tally, false, false, ctx, statsD);
+                _campaign.Save();
+                var counted = _campaign.LastCareer;
+                CampaignScenes.Results Other(int exp, int dp) => new CampaignScenes.Results
+                {
+                    Won = true, Headline = "Victory!", Speaker = "Check", TotalDp = dp, Cards = new List<UnlockCard>(), Exp = (exp, 1, 0, 1),
+                };
+                bool Took(CampaignScenes.Results r) => r.Career != null || r.Earnings.Any(e => e.what == CampaignState.CareerRowLabel) || (r.Cards?.Any(c => c.Kind == UnlockKind.Accomplishment) ?? false);
+                // Unrelated screens while the count waits: another duel's EXP, then the same EXP at another wallet.
+                var other1 = Other(reward.Exp + 7, np.Dp);
+                _scenes.ShowResults(other1, () => { }, () => { }, () => { });
+                yield return Frames(2);
+                _scenes.Close();
+                var other2 = Other(reward.Exp, np.Dp + 1);
+                _scenes.ShowResults(other2, () => { }, () => { }, () => { });
+                yield return Frames(2);
+                _scenes.Close();
+                bool heldStill = ReferenceEquals(_campaign.LastCareer, counted) && counted != null && counted.Dp == 200;
+                // Its own screen takes it.
+                _campaignScreen.Close();
+                _campaignMatch = (0, 0);
+                _pickDeck[0] = np.Deck;
+                BeginCampaignResults(0, 0, reward, shopBefore, 0, false, statsD.Tally);
+                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Continue"), 6);
+                yield return Frames(3);
+                var own = _scenes.LastResults;
+                bool ownTook = own != null && ReferenceEquals(own.Career, counted) && own.Earnings.Any(e => e.what == CampaignState.CareerRowLabel && e.dp == 200);
+                _scenes.Close();
+                // A second, unrelated screen after it, matching in EXP and wallet: nothing of the first duel's.
+                var other3 = Other(reward.Exp, np.Dp);
+                _scenes.ShowResults(other3, () => { }, () => { }, () => { });
+                yield return Frames(2);
+                _scenes.Close();
+                Report($"21. a count waiting is kept from unrelated screens (other EXP took it {Took(other1)}, other wallet {Took(other2)}; kept {heldStill}), its own screen takes it (rows [{string.Join(", ", own?.Earnings.Select(e => $"{e.what} {e.dp}") ?? new string[0])}]; {ownTook}), "
+                       + $"and a later matching screen shows none of it ({Took(other3)})",
+                    !Took(other1) && !Took(other2) && heldStill && ownTook && !Took(other3));
             }
         }
     }

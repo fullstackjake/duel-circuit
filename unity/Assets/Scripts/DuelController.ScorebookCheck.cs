@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using Ygo.Engine.Campaign;
 #if ENABLE_INPUT_SYSTEM
@@ -450,6 +451,98 @@ namespace YgoCampaign.Game
             Report($"9. an old save back-filled ({string.Join(",", p.Career.FromMemory)}; {backfill.Dp} DP): \"{opened}\" shows {old.Contains(opened)}, the memory note {old.Contains(ScorebookScreen.MemoryMark)}; "
                    + $"wins {Fig("career.wins")}, losses {Fig("career.losses")}, duels {Fig("career.duels")}, draws {Fig("career.draws")}",
                 old.Contains(opened) && old.Contains(ScorebookScreen.MemoryMark) && marks && !Fig("career.draws").EndsWith("*") && p.Career.FromMemory.Count == 3);
+
+            // ---- 10. The Opponents table's sort: each column sorts, the arrow shows on the sorted column, ties by name -------------
+            // Fails when: a header sorts the wrong column or direction, the arrow is missing, wrong or on two columns, or ties fall in
+            // any order but name A to Z (the table's own rule, in both directions).
+            {
+                _campaign.Start(CampaignState.Starters[0]);
+                var sp = _campaign.Profile!;
+                var oppIds = ids.Take(7).ToList();
+                if (oppIds.Count < 7) Report($"10. the Opponents table's sort: only {oppIds.Count} roster ids to build a table from", false);
+                else
+                {
+                    sp.Wins.Clear();
+                    sp.Losses.Clear();
+                    // Wins 5/5/3/9/3/0/5 and losses 2/2/6/0/1/4/5: ties in W (three and two), in L (two) and in the rate (two).
+                    var record = new[] { (5, 2), (5, 2), (3, 6), (9, 0), (3, 1), (0, 4), (5, 5) };
+                    for (int i = 0; i < 7; i++) { if (record[i].Item1 > 0) sp.Wins[oppIds[i]] = record[i].Item1; if (record[i].Item2 > 0) sp.Losses[oppIds[i]] = record[i].Item2; }
+                    _campaign.Save();
+                    var table = oppIds.Select(id => (id, name: _campaign.CharacterName(id), w: sp.WinsAgainst(id), l: sp.Losses.TryGetValue(id, out var lost) ? lost : 0)).ToList();
+                    List<string> Expect(string col, bool desc)
+                    {
+                        if (col == "Name")
+                            return (desc ? table.OrderByDescending(o => o.name, StringComparer.OrdinalIgnoreCase) : table.OrderBy(o => o.name, StringComparer.OrdinalIgnoreCase)).Select(o => o.id).ToList();
+                        Func<(string id, string name, int w, int l), double> key = col == "W" ? o => o.w : col == "L" ? o => o.l : o => o.w + o.l == 0 ? 0 : (double)o.w / (o.w + o.l);
+                        return (desc ? table.OrderByDescending(key) : table.OrderBy(key)).ThenBy(o => o.name, StringComparer.OrdinalIgnoreCase).Select(o => o.id).ToList();
+                    }
+                    UnityEngine.UI.Text? Head(string label) => GetComponentsInChildren<Clickable>(false)
+                        .Select(c => c.GetComponentInChildren<UnityEngine.UI.Text>()).FirstOrDefault(t => t != null && (t.text == label || t.text == label + " ▴" || t.text == label + " ▾"));
+                    book.DebugOpenGroups(true);
+                    book.Open("career");
+                    yield return Settle();
+                    var sortNotes = new List<string>();
+                    bool sortOk = oppIds.Select(id => _campaign.CharacterName(id)).Distinct().Count() == 7;
+                    foreach (var (col, desc) in new[] { ("Name", false), ("Name", true), ("W", true), ("W", false), ("L", true), ("Win %", true), ("Win %", false) })
+                    {
+                        var head = Head(col);
+                        var click = head == null ? null : head.GetComponentInParent<Clickable>();
+                        if (click?.Left == null) { sortNotes.Add($"{col}: no header to click"); sortOk = false; continue; }
+                        click.Left();
+                        yield return Frames(3);
+                        var order = book.DebugOpponentOrder.ToList();
+                        var want = Expect(col, desc);
+                        string arrow = desc ? " ▾" : " ▴";
+                        bool arrowOk = Head(col)?.text == col + arrow
+                                       && new[] { "Name", "W", "L", "Win %" }.Where(o => o != col).All(o => Head(o)?.text == o);
+                        bool orderOk = order.SequenceEqual(want);
+                        if (col == "W" && desc) yield return Shot("opponents-sorted");
+                        sortNotes.Add($"{col}{arrow}: {(orderOk ? "order ok" : $"order [{string.Join(",", order.Select(id => _campaign.CharacterName(id)))}] want [{string.Join(",", want.Select(id => _campaign.CharacterName(id)))}]")}{(arrowOk ? "" : $", arrows [{Head("Name")?.text}|{Head("W")?.text}|{Head("L")?.text}|{Head("Win %")?.text}]")}");
+                        sortOk &= orderOk && arrowOk;
+                    }
+                    Report($"10. the Opponents table sorts by each column with the arrow on the sorted one and ties by name A to Z: {string.Join("; ", sortNotes)}", sortOk);
+                }
+            }
+
+            // ---- 11. The Locker on a save with no title earned: no Titles tab, nothing to wear, no exception ------------------------
+            // Fails when: a Titles tab or cells show with no title earned (or with a Library open), an unearned title can be worn, or opening it throws.
+            {
+                book.Close();
+                _campaign.Start(CampaignState.Starters[1]);
+                var tp = _campaign.Profile!;
+                foreach (var sc in _story.Scenes) Story.MarkSeen(tp, sc);
+                _campaign.Save();
+                bool noTitles = _campaign.Career.TitlesOwned(tp).Count == 0 && string.IsNullOrEmpty(tp.Career.Title);
+                var notes = new List<string>();
+                bool lockerOk = noTitles;
+                foreach (bool libraryOpen in new[] { false, true })
+                {
+                    tp.LibraryOpen = libraryOpen;
+                    _campaignScreen.Open();
+                    yield return Frames(3);
+                    string? thrown = null;
+                    int cells = -1;
+                    bool tabShown = true, worn = true, titleSet = true;
+                    string note = "";
+                    try
+                    {
+                        _campaignScreen.DebugOpenLocker();
+                        tabShown = GetComponentsInChildren<UnityEngine.UI.Button>(false).Any(b => b.GetComponentInChildren<UnityEngine.UI.Text>()?.text == "Titles");
+                        cells = _campaignScreen.DebugLockerTitles(true).Count;
+                        tabShown |= GetComponentsInChildren<UnityEngine.UI.Button>(false).Any(b => b.GetComponentInChildren<UnityEngine.UI.Text>()?.text == "Titles");
+                        note = _campaignScreen.DebugWearTitle("trapsmith");
+                        worn = _campaign.Career.WearTitle(tp, "trapsmith");
+                        titleSet = !string.IsNullOrEmpty(tp.Career.Title) || _campaign.Career.TitleText(tp) != null;
+                    }
+                    catch (Exception ex) { thrown = $"{ex.GetType().Name}: {ex.Message}"; }
+                    yield return Shot($"locker-no-title-{(libraryOpen ? "mats" : "posters")}");
+                    notes.Add($"Library {(libraryOpen ? "open" : "shut")}: Titles tab {tabShown}, {cells} title cell(s), wearing an unearned one {worn}/{titleSet}, note \"{Regex.Replace(note, "<.*?>", "")}\"{(thrown != null ? ", threw " + thrown : "")}");
+                    lockerOk &= thrown == null && !tabShown && cells == 0 && !worn && !titleSet && !note.Contains("Your plate reads");
+                    _campaignScreen.DebugCloseLocker();
+                    _campaignScreen.Close();
+                }
+                Report($"11. the Locker with no title earned (titles owned {_campaign.Career.TitlesOwned(tp).Count}): {string.Join("; ", notes)}", lockerOk);
+            }
 
             book.Close();
             Debug.Log($"scorebook check: done ({bad} failed)");
