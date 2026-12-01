@@ -79,6 +79,7 @@ namespace YgoCampaign.Game
             var c = p.Career;
             var plate = Ui.Box(_root!, 40, 100, 60, 80);
             Ui.Image(plate, T.Inset).raycastTarget = false;
+            plate.gameObject.AddComponent<RectMask2D>(); // the poster's frame and the emblem's glow stay inside the 60x80 plate
             var poster = _state?.Circuits != null ? Posters.Current(_state.Circuits, p) : null;
             var art = Ui.Placed("Art", plate, Vector2.zero, new Vector2(240, 320));
             art.localScale = Vector3.one * 0.25f;
@@ -558,14 +559,17 @@ namespace YgoCampaign.Game
             Head(444, 80, "L", OppSort.Losses, TextAnchor.MiddleRight);
             Head(532, 100, "Win %", OppSort.Rate, TextAnchor.MiddleRight);
             y += 34;
-            IEnumerable<(string id, string name, int wins, int losses)> sorted = _oppSort switch
+            // The column in the chosen direction; ties always by name, A to Z.
+            static double Rate((string id, string name, int wins, int losses) o) => o.wins + o.losses == 0 ? 0 : (double)o.wins / (o.wins + o.losses);
+            Func<(string id, string name, int wins, int losses), double> by = _oppSort switch
             {
-                OppSort.Name => vs.OrderBy(o => o.name, StringComparer.OrdinalIgnoreCase),
-                OppSort.Losses => vs.OrderBy(o => o.losses).ThenBy(o => o.name, StringComparer.OrdinalIgnoreCase),
-                OppSort.Rate => vs.OrderBy(o => o.wins + o.losses == 0 ? 0 : (double)o.wins / (o.wins + o.losses)).ThenBy(o => o.name, StringComparer.OrdinalIgnoreCase),
-                _ => vs.OrderBy(o => o.wins).ThenBy(o => o.name, StringComparer.OrdinalIgnoreCase),
+                OppSort.Losses => o => o.losses,
+                OppSort.Rate => Rate,
+                _ => o => o.wins,
             };
-            var list = _oppDescending ? sorted.Reverse().ToList() : sorted.ToList();
+            var list = _oppSort == OppSort.Name
+                ? (_oppDescending ? vs.OrderByDescending(o => o.name, StringComparer.OrdinalIgnoreCase) : vs.OrderBy(o => o.name, StringComparer.OrdinalIgnoreCase)).ToList()
+                : (_oppDescending ? vs.OrderByDescending(by) : vs.OrderBy(by)).ThenBy(o => o.name, StringComparer.OrdinalIgnoreCase).ToList();
             for (int i = 0; i < list.Count; i++)
             {
                 var o = list[i];
@@ -625,12 +629,17 @@ namespace YgoCampaign.Game
             return y;
         }
 
-        private IEnumerable<string> SavedDeckNames()
+        /// <summary>Your saved decks' names, read once an opening (folding a group or sorting rebuilds the page, not the files).</summary>
+        private IReadOnlyList<string> SavedDeckNames()
         {
-            if (_state == null) return Array.Empty<string>();
-            try { return _state.SavedDecks().Select(d => d.Name).ToList(); }
-            catch (Exception) { return Array.Empty<string>(); }
+            if (_savedDecks != null) return _savedDecks;
+            if (_state == null) return _savedDecks = Array.Empty<string>();
+            try { _savedDecks = _state.SavedDecks().Select(d => d.Name).ToList(); }
+            catch (Exception) { _savedDecks = Array.Empty<string>(); }
+            return _savedDecks;
         }
+
+        private IReadOnlyList<string>? _savedDecks;
 
         /// <summary>Tag duels: team damage, duels and wins, a row per partner. Returns the y after it.</summary>
         private float TagGroup(RectTransform content, CareerStats c, float y)

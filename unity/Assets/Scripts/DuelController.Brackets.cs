@@ -479,7 +479,7 @@ namespace YgoCampaign.Game
             var left = Brackets.SettleAbandoned(profile, _campaign.Library, _campaign.Matchups);
             if (left == null) return;
             // Left mid-way: a loss in the Scorebook too (no plays, nothing paid).
-            _campaign.CountCareer(null, CareerContext(CareerMode.Bracket, left.Reward, across, false, end: DuelEnd.Left));
+            _campaign.CountCareer(null, CareerContext(CareerMode.Bracket, left.Reward, across, false, end: DuelEnd.Left), queueScenes: true);
             _campaign.Save();
             _campaign.AlleyNotice = left.Reward.Summary;
             _campaign.QueueAlleyStory(left.Events, BracketFill(b, m, handle), left.Reward.Grants);

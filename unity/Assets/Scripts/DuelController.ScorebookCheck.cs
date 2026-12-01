@@ -341,11 +341,59 @@ namespace YgoCampaign.Game
             float p1 = book.DebugScroll.at;
             yield return Pad(GamepadButton.DpadUp);
             float p2 = book.DebugScroll.at;
+            // B goes through the game's one path (ControllerSupport's Back -> ControllerBack), never the book's own Update.
+            int closes = 0;
+            void CountClose() => closes++;
+            book.Closed += CountClose;
             yield return Pad(GamepadButton.East);
+            yield return Frames(3);
             bool bClosed = !book.IsOpen;
+            int bCloses = closes;
+            bool menuAfterB = _menu.IsOpen;
             if (_menu.IsOpen) _menu.Close();
-            Report($"8. the pad: RB {afterRb}, LB {afterLb}; d-pad down x3 {p0:0} -> {p1:0}, up -> {p2:0}; B closes {bClosed}",
-                afterRb == ScorebookScreen.TabList && afterLb == ScorebookScreen.TabCareer && p1 > p0 && p2 < p1 && bClosed);
+            Report($"8. the pad: RB {afterRb}, LB {afterLb}; d-pad down x3 {p0:0} -> {p1:0}, up -> {p2:0}; B closes it {bClosed}, {bCloses} close(s); the menu opened behind it: {menuAfterB}",
+                afterRb == ScorebookScreen.TabList && afterLb == ScorebookScreen.TabCareer && p1 > p0 && p2 < p1 && bClosed && bCloses == 1 && !menuAfterB);
+
+            // Over the unlock cards, through the real door (the card's Scorebook action): one B, then one Esc, closes the book once,
+            // the next card shows (not "Skip all"), the cards' end hasn't run and the menu stays shut.
+            int thenRan = 0;
+            CampaignScenes.DebugSkipUnlockCards = false;
+            foreach (var how in new[] { "B", "Esc" })
+            {
+                var cards = new List<UnlockCard>
+                {
+                    new UnlockCard { Kind = UnlockKind.Accomplishment, Chip = "ACCOMPLISHED", Title = "Check feat", Lines = { "A check's card" },
+                        Action = UnlockAction.Scorebook, ActionLabel = "Scorebook", Key = focusId },
+                    new UnlockCard { Kind = UnlockKind.News, Chip = "NEWS", Title = "Check card A", Lines = { "A check's card" } },
+                    new UnlockCard { Kind = UnlockKind.News, Chip = "NEWS", Title = "Check card B", Lines = { "A check's card" } },
+                };
+                thenRan = 0;
+                _scenes.ShowUnlockCards(cards, () => thenRan++);
+                yield return Frames(4);
+                var kinds = _scenes.DebugUnlockKinds.ToList();
+                int accAt = kinds.IndexOf(UnlockKind.Accomplishment), count = kinds.Count;
+                for (int guard = 0; guard < 10 && _scenes.UnlockShowing && _scenes.DebugCardIndex < accAt; guard++) { _scenes.DebugNext(); yield return Frames(2); }
+                yield return Frames(3);
+                closes = 0;
+                _scenes.DebugCardAction();
+                yield return Frames(4);
+                bool openedFromCard = book.IsOpen;
+                yield return Shot($"over-cards-{how}");
+                if (how == "B") yield return Pad(GamepadButton.East);
+                else yield return Press(Key.Escape);
+                yield return Frames(4);
+                bool nextShows = accAt + 1 < count ? _scenes.UnlockShowing && _scenes.DebugCardIndex == accAt + 1 && thenRan == 0 : !_scenes.UnlockShowing && thenRan == 1;
+                bool menu = _menu.IsOpen;
+                yield return Shot($"after-{how}");
+                Report($"8. over the unlock cards ({count}: {string.Join(", ", kinds)}), the card's action opens the book {openedFromCard}; one {how} closes it {!book.IsOpen} with {closes} close(s); "
+                       + $"then card {_scenes.DebugCardIndex + 1} shows (want {accAt + 2}), the cards' end ran {thenRan} time(s), the menu opened {menu}",
+                    accAt >= 0 && openedFromCard && !book.IsOpen && closes == 1 && nextShows && !menu);
+                if (menu) _menu.Close();
+                if (_scenes.UnlockShowing) _scenes.SkipAll();
+                yield return Frames(4);
+                if (_campaignScreen.IsOpen) _campaignScreen.Close();
+            }
+            book.Closed -= CountClose;
             InputSystem.RemoveDevice(pad);
             InputSystem.RemoveDevice(keyboard);
 #else

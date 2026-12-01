@@ -568,13 +568,16 @@ namespace Ygo.Engine.Campaign
             bool anyEarnedBefore = career.Earned.Values.Any(a => a.Times > 0 || a.Tier > 0);
             int duelsBefore = career.Total("duels");
             bool won = context.Winner == 0, lost = context.Winner == 1;
-            bool quit = context.End == DuelEnd.Conceded || context.End == DuelEnd.Left;
+            // "Conceded" is your concession: the runner's reason doesn't say who gave up, and a CPU that concedes (only checks
+            // make one) leaves you a win that ended early, counted as any other win.
+            bool conceded = context.End == DuelEnd.Conceded && !won;
+            bool quit = conceded || context.End == DuelEnd.Left;
             bool plays = stats != null && !quit;
 
             // The result.
             career.Add("duels", 1);
             career.Add(won ? "wins" : lost ? "losses" : "draws", 1);
-            if (context.End == DuelEnd.Conceded) career.Add("conceded", 1);
+            if (conceded) career.Add("conceded", 1);
             if (context.End == DuelEnd.Left) career.Add("left", 1);
             if (context.DeckName.Length > 0)
             {

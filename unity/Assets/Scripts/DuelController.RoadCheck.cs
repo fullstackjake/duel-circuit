@@ -102,6 +102,10 @@ namespace YgoCampaign.Game
             var road = _campaign.Road;
             DebugSetDp(p, 100_000);
             p.Exp = 50_000_000;
+            // (Gus's Scorebook: every accomplishment and every career tier already earned, so a road win pays none and holds no
+            // unlock card: this check's DP rows count the fares and the bus only. The Road's own Career pay is -careercheck's row 9.)
+            foreach (var acc in _campaign.Career.All)
+                p.Career.Earned[acc.Id] = new AccRecord { Id = acc.Id, Times = acc.Scope == AccScope.Duel ? 1 : 0, Tier = acc.Scope == AccScope.Career ? acc.Tiers.Count : 0, First = "2026-01-01" };
             p.AlbumOpened = true;
             foreach (var seen in new[] { "album-gift", "album-tip:front", "album-tip:spreads" }) p.Seen.Add(seen);
             foreach (var sc in _story.Scenes.Where(sc => !road.IsTrigger(sc.Trigger))) Story.MarkSeen(p, sc);

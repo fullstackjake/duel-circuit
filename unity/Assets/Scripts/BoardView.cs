@@ -57,6 +57,8 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the title drawn on your plate now ("" none).</summary>
         public string DebugPlateTitle => _plateTitle != null ? _plateTitle.text : "";
+        /// <summary>For checks: whether a seat's plate has a character's portrait placed (its base image, as the mood light uses).</summary>
+        public bool DebugPortraitPlaced(int player) => _portraitBase[player] != null;
         private Text? _plateTitle;
 
         /// <summary>Shows a duelist's portrait by their LP ("" or "you": your poster or the emblem).</summary>
@@ -72,6 +74,8 @@ namespace YgoCampaign.Game
             mood.color = new Color(0, 0, 0, 0);
             mood.raycastTarget = false;
             _mood[player] = mood;
+            // Your title is drawn again below when your own plate shows (its old one went with the plate's children).
+            if (player == 0) _plateTitle = null;
             if (characterId == "you")
             {
                 // Your poster (picked in the Locker), else the emblem.
@@ -80,7 +84,6 @@ namespace YgoCampaign.Game
                 else Emblem(plate);
                 if (player == 0) PlateTitle(plate, YourTitle?.Invoke());
             }
-            else if (player == 0) _plateTitle = null;
             else if (string.IsNullOrEmpty(characterId) || !Portraits.Place(plate, characterId, mirror: player == 1))
                 Typography.Strong(Ui.Text(Ui.Placed("You", plate, new Vector2(0, -10), new Vector2(300, 120)), "?", TextRole.Display, new Color(1, 1, 1, 0.16f)));
             // The portrait just placed is the last child (the old one is only destroyed at the end of the frame).

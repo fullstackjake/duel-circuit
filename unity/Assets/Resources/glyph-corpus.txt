@@ -1,22 +1,23 @@
 # Glyph corpus: every non-ASCII character in the game's own strings (unity/Assets/Scripts literals, campaign/,
 # personalities/), one per line with the first file it came from. Written by tools/glyph_corpus.py: rerun it when
 # strings change (--texts-check fails on a stale corpus). Read by the game's -typecheck. Don't edit by hand.
-# chars-sha256: a4b38e3d794b37aced252274bb5199b7b0b9823e39399ab158a6ec0a72f4a56a
+# chars-sha256: 1f89ff22fbc2bcf79f3ff1d45ede459ec8a4290d5b6a4b4065de67e83bc304b4
 # faux unity/Assets/Scripts/BoardFx.cs:848: $"<b>{(e.ChainLink > 0 ? $"Chain Link {e.ChainLink} · " : "")}{info.Name}</b>\n{effect}", TextRole.C
 # faux unity/Assets/Scripts/BoardView.CheckField.cs:102: var text = Ui.Text(_checkPill, _checkSticky ? "Checking the field   <b>▲ Back</b>" : "Checking the f
-# faux unity/Assets/Scripts/BoardView.cs:636: Row(icon + m.Text + (lesson ? "   <b>← the lesson's key turn</b>" : ""), m.Tick, color, m.Kind == Yg
-# faux unity/Assets/Scripts/BoardView.cs:662: var t = Ui.Text(Ui.Placed("T", banner, new Vector2(-72, 32), new Vector2(452, 26)), $"<b>LESSON</b> 
-# faux unity/Assets/Scripts/BoardView.cs:702: _responsesLabel.text = _holding ? "<color=#7FD3FF><b>ASKING</b></color>" : $"Chain: <color={color}><
-# faux unity/Assets/Scripts/BoardView.cs:1398: _phaseLabel.text = $"<size=18>{TurnText(board.Turn, compact: true)}</size>\n<b>{phase}</b>";
-# faux unity/Assets/Scripts/BoardView.cs:2004: return $"<b><color=#FFC940>Turn {turn.Groups[1].Value} · {turn.Groups[2].Value}</color></b>   LP {tu
-# faux unity/Assets/Scripts/BoardView.cs:2006: return result.Success ? $"<b><color=#FFC940>{result.Groups[1].Value}</color></b>" : line;
-# faux unity/Assets/Scripts/BoardView.cs:2394: _handsLabel.text = HandsMode == 0 ? "Hands: <b><color=#5FE1FF>BOTH</color></b>" : $"Hand: <b><color=
-# faux unity/Assets/Scripts/BoardView.cs:2617: : IsPaused?.Invoke() == true ? "<color=#FFC940><b>Paused</b></color> · click to resume"
+# faux unity/Assets/Scripts/BoardView.cs:677: Row(icon + m.Text + (lesson ? "   <b>← the lesson's key turn</b>" : ""), m.Tick, color, m.Kind == Yg
+# faux unity/Assets/Scripts/BoardView.cs:703: var t = Ui.Text(Ui.Placed("T", banner, new Vector2(-72, 32), new Vector2(452, 26)), $"<b>LESSON</b> 
+# faux unity/Assets/Scripts/BoardView.cs:789: _responsesLabel.text = _holding ? "<color=#7FD3FF><b>ASKING</b></color>" : $"Chain: <color={color}><
+# faux unity/Assets/Scripts/BoardView.cs:1492: _phaseLabel.text = $"<size=18>{TurnText(board.Turn, compact: true)}</size>\n<b>{phase}</b>";
+# faux unity/Assets/Scripts/BoardView.cs:2098: return $"<b><color=#FFC940>Turn {turn.Groups[1].Value} · {turn.Groups[2].Value}</color></b>   LP {tu
+# faux unity/Assets/Scripts/BoardView.cs:2100: return result.Success ? $"<b><color=#FFC940>{result.Groups[1].Value}</color></b>" : line;
+# faux unity/Assets/Scripts/BoardView.cs:2488: _handsLabel.text = HandsMode == 0 ? "Hands: <b><color=#5FE1FF>BOTH</color></b>" : $"Hand: <b><color=
+# faux unity/Assets/Scripts/BoardView.cs:2711: : IsPaused?.Invoke() == true ? "<color=#FFC940><b>Paused</b></color> · click to resume"
 # faux unity/Assets/Scripts/BracketScreen.cs:746: return "<b>A Prize Pack:</b>\n" + string.Join("\n", parts) + "\nPrize cards sell for nothing: they'r
 # faux unity/Assets/Scripts/BracketScreen.cs:939: return "<b>A Contraband Pack</b> (sealed by Moth):\n"
 # faux unity/Assets/Scripts/BracketScreen.cs:962: return "<b>A No Limits Pack</b> (sealed by Moth):\n"
-# faux unity/Assets/Scripts/CampaignScenes.cs:617: var deck = Ui.Text(Ui.Box(panel, 30, 490, deckWidth, 36), $"Deck: <b>{side.Deck}</b>{(side.DeckNote.
-# faux unity/Assets/Scripts/CampaignScenes.cs:950: Ui.Text(pip, r.Progress[i] ? $"{r.ProgressItem} {i + 1}\n<b>WON</b>" : $"{r.ProgressItem} {i + 1}\n-
+# faux unity/Assets/Scripts/CampaignScenes.cs:667: var deck = Ui.Text(Ui.Box(panel, 30, 490, deckWidth, 36), $"Deck: <b>{side.Deck}</b>{(side.DeckNote.
+# faux unity/Assets/Scripts/CampaignScenes.cs:1313: string lit = $"{r.ProgressItem} {i + 1}\n<b>WON</b>";
+# faux unity/Assets/Scripts/CampaignScenes.cs:1605: chip.text.text = lit ? chip.lit : chip.lit.Replace("<b>WON</b>", "-");
 # faux unity/Assets/Scripts/CampaignScreen.Alley.cs:477: : stakeCard?.Flag == Ante.PennyFlag ? $"Puts up: <b>{seat.Stake}</b> · <color={T.TextDimHex}>Penny p
 # faux unity/Assets/Scripts/CampaignScreen.Alley.cs:479: ? $"Puts up: <b>{seat.Stake}</b> · <color={T.GoldHex}>{seat.StakeValue:N0} DP</color>"
 # faux unity/Assets/Scripts/CampaignScreen.Alley.cs:864: + (hisName != null ? $"he'd put up <b>{b}{hisRest}</b> · <color={T.GoldHex}>{hisValue:N0} DP</color>
@@ -25,40 +26,50 @@
 # faux unity/Assets/Scripts/CampaignScreen.Ladder.cs:84: ? "<b>The Champion's Ladder</b>: one duel a rung, every holder at full strength. Beat the holder abo
 # faux unity/Assets/Scripts/CampaignScreen.Ladder.cs:85: : $"<b>The Champion's Ladder</b>: locked. {ladder.LockReason(profile, _state.Library)}.";
 # faux unity/Assets/Scripts/CampaignScreen.Ladder.cs:116: : $"Your rung: <b>{climbed}</b> of {ladder.Rungs.Count}. First climb of a rung <color={T.GoldHex}>+{
-# faux unity/Assets/Scripts/CampaignScreen.cs:123: _status.text = $"<color={T.GoodHex}>New poster:</color> <b>{pinned.Title}</b> is in your Locker. Han
-# faux unity/Assets/Scripts/CampaignScreen.cs:382: "<b>Start over.</b> A brand-new campaign: pick a starter deck again, with a fresh collection, 1,000 
-# faux unity/Assets/Scripts/CampaignScreen.cs:385: "<b>New Game+.</b> The circuits start over from the first one (and the shop's era with them), but yo
-# faux unity/Assets/Scripts/CampaignScreen.cs:557: _status.text = poster == null ? "Your plate shows the emblem." : $"Your plate shows <b>{poster.Title
-# faux unity/Assets/Scripts/CampaignScreen.cs:612: if (cup < 0) { Cosmetics.PickMat(profile, ""); _state.Save(); return "Your side shows the <b>space m
-# faux unity/Assets/Scripts/CampaignScreen.cs:619: return $"Your side shows the <b>{c.Era} mat</b> in your next duel. Switch mats in the Locker.";
-# faux unity/Assets/Scripts/CampaignScreen.cs:944: "<b>The shop's way.</b> Build any deck from what you own: nobody checks a ban list, and Card Tokens 
-# faux unity/Assets/Scripts/CampaignScreen.cs:947: "<b>The history way: Historic Rules (era-limited cards).</b> Your team plays by each circuit's real 
-# faux unity/Assets/Scripts/CampaignScreen.cs:1428: Ui.Text(Ui.Box(_detail, 280, 128, 560, 44), $"<b>{partner.DisplayName}</b>  <color={T.TextDimHex}>({
-# faux unity/Assets/Scripts/CampaignScreen.cs:1724: _status.text = $"<b>{cup.Name}</b>: your deck answers to {cup.Banlist} and cards out by {PoolMonth(c
-# faux unity/Assets/Scripts/CardDetail.cs:458: string open = $"<b><color={TermColor}>", close = "</color></b>";
-# faux unity/Assets/Scripts/CardDetail.cs:680: + (CarriesOriginal(c) ? $" · <color={UiTheme.Current.GoldSoftHex}><b>ORIGINAL TEXT</b></color>" : ""
+# faux unity/Assets/Scripts/CampaignScreen.Road.cs:491: RoadText(_roadBody, 40, 58, 1840, 30, poster != null ? $"This week's poster: <b>{poster.Name}</b>. {
+# faux unity/Assets/Scripts/CampaignScreen.Road.cs:599: RoadText(_roadBody, 124, 132, 640, 36, $"Flying: <b>{DeckName(a.Deck)}</b>", TextRole.Body, T.Text);
+# faux unity/Assets/Scripts/CampaignScreen.RoadLog.cs:204: RoadText(_roadBody, 40, 86, 900, 30, $"Logged: <b>{logged}</b> of {rentals.Count} · flown: {flown}",
+# faux unity/Assets/Scripts/CampaignScreen.cs:160: _status.text = $"<color={T.GoodHex}>New poster:</color> <b>{pinned.Title}</b> is in your Locker. Han
+# faux unity/Assets/Scripts/CampaignScreen.cs:488: "<b>Start over.</b> A brand-new campaign: pick a starter deck again, with a fresh collection, 1,000 
+# faux unity/Assets/Scripts/CampaignScreen.cs:491: "<b>New Game+.</b> The circuits start over from the first one (and the shop's era with them), but yo
+# faux unity/Assets/Scripts/CampaignScreen.cs:497: "<b>The Champion's Circuit.</b> The circuits start over, and every duelist brings one of the stronge
+# faux unity/Assets/Scripts/CampaignScreen.cs:816: _status.text = poster == null ? "Your plate shows the emblem." : $"Your plate shows <b>{poster.Title
+# faux unity/Assets/Scripts/CampaignScreen.cs:871: if (cup < 0) { Cosmetics.PickMat(profile, ""); _state.Save(); return "Your side shows the <b>space m
+# faux unity/Assets/Scripts/CampaignScreen.cs:878: return $"Your side shows the <b>{c.Era} mat</b> in your next duel. Switch mats in the Locker.";
+# faux unity/Assets/Scripts/CampaignScreen.cs:986: _lockerNote.text = text == null ? "Your plate shows no title from your next duel." : $"Your plate re
+# faux unity/Assets/Scripts/CampaignScreen.cs:1323: "<b>The shop's way.</b> Build any deck from what you own: nobody checks a ban list, and Card Tokens 
+# faux unity/Assets/Scripts/CampaignScreen.cs:1326: "<b>The history way: Historic Rules (era-limited cards).</b> Your team plays by each circuit's real 
+# faux unity/Assets/Scripts/CampaignScreen.cs:1846: Ui.Text(Ui.Box(_detail, 280, 128, 560, 44), $"<b>{partner.DisplayName}</b>  <color={T.TextDimHex}>({
+# faux unity/Assets/Scripts/CampaignScreen.cs:2168: _status.text = $"<b>{cup.Name}</b>: your deck answers to {cup.Banlist} and cards out by {PoolMonth(c
+# faux unity/Assets/Scripts/CardDetail.cs:459: string open = $"<b><color={TermColor}>", close = "</color></b>";
+# faux unity/Assets/Scripts/CardDetail.cs:725: + (CarriesOriginal(c) ? $" · <color={UiTheme.Current.GoldSoftHex}><b>ORIGINAL TEXT</b></color>" : ""
+# faux unity/Assets/Scripts/DeckEditor.Copies.cs:280: var line = $"You own <b>{owned}</b>" + (v >= 2 ? $" in {v} versions" : "") + (desk > 0 ? $", {desk} 
 # faux unity/Assets/Scripts/DeckEditor.Feedback.cs:171: var head = $"<b>{name} {n}</b>";
 # faux unity/Assets/Scripts/DeckEditor.Feedback.cs:173: head += $" <color={(d.delta > 0 ? T.GoodHex : T.BadHex)}><b>({(d.delta > 0 ? "+" : "−")}{Math.Abs(d.
-# faux unity/Assets/Scripts/DeckEditor.cs:1100: lines.Add(own == 0 ? $"<color={T.BadHex}>You don't own it.</color> Get it {WhereToGet?.Invoke(key) ?
-# faux unity/Assets/Scripts/DeckEditor.cs:1309: lines.Add($"<b>{arch.name}</b>: {keys.Count - missing.Count} of its {keys.Count} key cards in the de
-# faux unity/Assets/Scripts/DeckEditor.cs:1928: Label(10, 0, 240, 40, $"This replaces most of <b>{name}</b>.", 13, parent: bar).supportRichText = tr
-# faux unity/Assets/Scripts/DeckEditor.cs:2515: Label(10, 0, 640, 34, $"Unsaved changes to <b>{name}</b> from {when} were kept.", 14, parent: bar).s
-# faux unity/Assets/Scripts/DeckEditor.cs:2711: var story = $"<b>{_deck.Note("era")}{(_deck.Note("tier").Length > 0 ? " · " + _deck.Note("tier") : "
-# faux unity/Assets/Scripts/DeckEditor.cs:2712: if (_deck.Note("about").Length > 0) story += $"<b>How it worked:</b> {_deck.Note("about")}\n";
-# faux unity/Assets/Scripts/DeckEditor.cs:2713: if (_deck.Note("why").Length > 0) story += $"<b>Why it mattered:</b> {_deck.Note("why")}\n";
-# faux unity/Assets/Scripts/DeckEditor.cs:3158: FitDetail($"In deck: <b>{CopiesInDeck(info.Code)}</b>{(notOwned ? "" : ownLine)}{draw}{(note.Length 
-# faux unity/Assets/Scripts/DeckEditor.cs:3228: _odds.text = "Select a card and press <b>Mark starter</b> for each card that can start your combo. S
-# faux unity/Assets/Scripts/DeckEditor.cs:3233: + $"At least one: <b>{OpeningOdds.AtLeastOne(_deck.Main.Count, hits, 5):P1}</b> going first (5 cards
-# faux unity/Assets/Scripts/DeckEditor.cs:3234: + $"<b>{OpeningOdds.AtLeastOne(_deck.Main.Count, hits, 6):P1}</b> going second (6)";
-# faux unity/Assets/Scripts/DeckEditor.cs:3331: + $"<b>You won {_tester.Wins} ({pct(_tester.Wins, done):F0}%)</b>\n"
+# faux unity/Assets/Scripts/DeckEditor.Names.cs:335: var full = $"Rename <b>{old}</b> to <b>{now}</b>, or save it as a new deck?";
+# faux unity/Assets/Scripts/DeckEditor.Names.cs:342: shown = $"Rename <b>{Cut(old, n)}</b> to <b>{Cut(now, n)}</b>, or save it as a new deck?";
+# faux unity/Assets/Scripts/DeckEditor.cs:1151: lines.Add(own == 0 ? $"<color={T.BadHex}>You don't own it.</color> Get it {WhereToGet?.Invoke(key) ?
+# faux unity/Assets/Scripts/DeckEditor.cs:1380: lines.Add($"<b>{arch.name}</b>: {keys.Count - missing.Count} of its {keys.Count} key cards in the de
+# faux unity/Assets/Scripts/DeckEditor.cs:2054: Label(10, 0, 240, 40, $"This replaces most of <b>{name}</b>.", 13, parent: bar).supportRichText = tr
+# faux unity/Assets/Scripts/DeckEditor.cs:2657: Label(10, 0, 640, 34, $"Unsaved changes to <b>{name}</b> from {when} were kept.", 14, parent: bar).s
+# faux unity/Assets/Scripts/DeckEditor.cs:2862: var story = $"<b>{_deck.Note("era")}{(_deck.Note("tier").Length > 0 ? " · " + _deck.Note("tier") : "
+# faux unity/Assets/Scripts/DeckEditor.cs:2863: if (_deck.Note("about").Length > 0) story += $"<b>How it worked:</b> {_deck.Note("about")}\n";
+# faux unity/Assets/Scripts/DeckEditor.cs:2864: if (_deck.Note("why").Length > 0) story += $"<b>Why it mattered:</b> {_deck.Note("why")}\n";
+# faux unity/Assets/Scripts/DeckEditor.cs:3320: FitDetail($"In deck: <b>{CopiesInDeck(info.Code)}</b>{picked}{shortOwn}{draw}{pickWarn}{apartOwn}{(n
+# faux unity/Assets/Scripts/DeckEditor.cs:3390: _odds.text = "Select a card and press <b>Mark starter</b> for each card that can start your combo. S
+# faux unity/Assets/Scripts/DeckEditor.cs:3395: + $"At least one: <b>{OpeningOdds.AtLeastOne(_deck.Main.Count, hits, 5):P1}</b> going first (5 cards
+# faux unity/Assets/Scripts/DeckEditor.cs:3396: + $"<b>{OpeningOdds.AtLeastOne(_deck.Main.Count, hits, 6):P1}</b> going second (6)";
+# faux unity/Assets/Scripts/DeckEditor.cs:3493: + $"<b>You won {_tester.Wins} ({pct(_tester.Wins, done):F0}%)</b>\n"
 # faux unity/Assets/Scripts/DuelController.Alley.cs:196: _alleyVersusChip = theirs != null ? $"THEIR STAKE   <b>{_campaign.StakeText(theirs)}</b>  ·  <color=
 # faux unity/Assets/Scripts/DuelController.Alley.cs:311: $"YOUR CARD   <b>{_campaign.CopyText(_orvelPick)}</b>  ·  <color={T.GoldHex}>{profile.Collection.Val
-# faux unity/Assets/Scripts/DuelController.Alley.cs:496: + $"Stakes won <b>{profile.AnteWins}</b> · lost <b>{profile.AnteLosses}</b>",
-# faux unity/Assets/Scripts/DuelController.Brackets.cs:623: r.Record = (who.Id == BackAlley.RegularId ? "" : $"Against {who.Name}: <b>{wins}</b> win{(wins == 1 
-# faux unity/Assets/Scripts/DuelController.Brackets.cs:770: if (alley) { _campaignScreen.OpenChalkboard($"<b>{reward.Name}</b>: {reward.Summary}."); return; }
-# faux unity/Assets/Scripts/DuelController.Brackets.cs:772: _campaignScreen.Open($"<b>{reward.Name}</b>: {reward.Summary}.");
-# faux unity/Assets/Scripts/DuelController.Guests.cs:301: r.Record = $"Against {g.Character.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> 
-# faux unity/Assets/Scripts/DuelController.Ladder.cs:211: r.Record = $"Against {seat.Character.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</
+# faux unity/Assets/Scripts/DuelController.Alley.cs:501: + $"Stakes won <b>{profile.AnteWins}</b> · lost <b>{profile.AnteLosses}</b>",
+# faux unity/Assets/Scripts/DuelController.Brackets.cs:629: r.Record = (who.Id == BackAlley.RegularId ? "" : $"Against {who.Name}: <b>{wins}</b> win{(wins == 1 
+# faux unity/Assets/Scripts/DuelController.Brackets.cs:776: if (alley) { _campaignScreen.OpenChalkboard($"<b>{reward.Name}</b>: {reward.Summary}."); return; }
+# faux unity/Assets/Scripts/DuelController.Brackets.cs:778: _campaignScreen.Open($"<b>{reward.Name}</b>: {reward.Summary}.");
+# faux unity/Assets/Scripts/DuelController.ChampionsCheck.cs:190: const string gateHelp = "<b>New Game+.</b> The circuits start over from the first one (and the shop'
+# faux unity/Assets/Scripts/DuelController.ChampionsCheck.cs:193: const string championHelp = "<b>The Champion's Circuit.</b> The circuits start over, and every dueli
+# faux unity/Assets/Scripts/DuelController.Guests.cs:304: r.Record = $"Against {g.Character.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> 
+# faux unity/Assets/Scripts/DuelController.Ladder.cs:213: r.Record = $"Against {seat.Character.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</
 # faux unity/Assets/Scripts/DuelController.Scouting.cs:142: Label = "Play your own copy", Note = $"You built <b>{quote.Existing}</b> from this recipe: play it a
 # faux unity/Assets/Scripts/DuelController.Scouting.cs:143: Act = () => Picked(quote.Existing, measuredHere ? $"<b>{quote.Existing}</b> is picked: your own deck
 # faux unity/Assets/Scripts/DuelController.Scouting.cs:151: var what = price > 0 ? $"Buy the {cards} card{(cards == 1 ? "" : "s")} you're missing and play <b>{t
@@ -73,55 +84,60 @@
 # faux unity/Assets/Scripts/DuelController.TypeCheck.cs:441: Note($"script lines with <b> or <i> (faux weight on Barlow; a note until R2 ends): {fauxLines.Count}
 # faux unity/Assets/Scripts/DuelController.TypeCheck.cs:442: var tagged = scanned.Where(t => t.supportRichText && (t.text.Contains("<b>") || t.text.Contains("<i>
 # faux unity/Assets/Scripts/DuelController.TypeCheck.cs:443: Note($"texts with <b> or <i> on the screens seen: {(tagged.Count == 0 ? "none" : string.Join(", ", t
-# faux unity/Assets/Scripts/DuelController.cs:479: : $"Continue: <b>{c.Name}</b> ({won}/{c.Matches.Count} won) · <color=#FFC940>{profile.Dp:N0} DP</col
-# faux unity/Assets/Scripts/DuelController.cs:1401: r.Record = $"Against {opponent.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> los
-# faux unity/Assets/Scripts/DuelController.cs:1478: r.Record = $"Against {opponent.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> los
-# faux unity/Assets/Scripts/DuelController.cs:6058: r.Record = $"Against {opponent.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> los
-# faux unity/Assets/Scripts/GradingDeskScreen.cs:232: $"<b><size=26>{info?.Name}</size></b>\n{CardFoil.ColoredName(copy.Rarity)}\n<color={Grades.Color(cop
-# faux unity/Assets/Scripts/GradingDeskScreen.cs:261: var t = Ui.Text(inner, $"<b>{(express ? "Express" : "Standard")}</b> · {fee:N0} DP\n<size=14>{(expre
-# faux unity/Assets/Scripts/GradingDeskScreen.cs:529: $"<b><size=26>{info?.Name}</size></b>\n{(CardDetail.PrintingLine(l.Copy) is { Length: > 0 } printed 
-# faux unity/Assets/Scripts/GradingDeskScreen.cs:673: _confirm.Open(_root, $"Buy <b>{_cards.Get(l.Copy.Code)?.Name}</b> ({Grades.Describe(l.Copy)}) for {l
+# faux unity/Assets/Scripts/DuelController.cs:579: : $"Continue: <b>{c.Name}</b> ({won}/{c.Matches.Count} won) · <color=#FFC940>{profile.Dp:N0} DP</col
+# faux unity/Assets/Scripts/DuelController.cs:1636: r.Record = $"Against {opponent.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> los
+# faux unity/Assets/Scripts/DuelController.cs:1722: r.Record = $"Against {opponent.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> los
+# faux unity/Assets/Scripts/DuelController.cs:6411: r.Record = $"Against {opponent.Name}: <b>{wins}</b> win{(wins == 1 ? "" : "s")}, <b>{losses}</b> los
+# faux unity/Assets/Scripts/FindPacksPanel.cs:437: public static string Question(int cost, string name) => $"Trade {Tokens(cost)} for <b>{name}</b>?";
+# faux unity/Assets/Scripts/GradingDeskScreen.cs:341: $"<b><size=26>{info?.Name}</size></b>\n{CardFoil.ColoredName(copy.Rarity)}\n<color={Grades.Color(cop
+# faux unity/Assets/Scripts/GradingDeskScreen.cs:376: var t = Ui.Text(inner, $"<b>{(express ? "Express" : "Standard")}</b> · {fee:N0} DP\n<size=14>{(expre
+# faux unity/Assets/Scripts/GradingDeskScreen.cs:752: $"<b><size=26>{info?.Name}</size></b>\n{(CardDetail.PrintingLine(l.Copy) is { Length: > 0 } printed 
+# faux unity/Assets/Scripts/GradingDeskScreen.cs:922: _confirm.Open(_root, $"Buy <b>{_cards.Get(l.Copy.Code)?.Name}</b> ({Grades.Describe(l.Copy)}) for {l
 # faux unity/Assets/Scripts/PromptDialogs.cs:597: result.Append($"<b><color=#FFC940>{name.Value}</color></b>");
 # faux unity/Assets/Scripts/RecipeBookScreen.Mine.cs:222: _status.text = $"Delete your recipe <b>{name}</b>? Click Delete again to confirm (decks you built fr
 # faux unity/Assets/Scripts/RecipeBookScreen.Mine.cs:256: _status.text = $"Built <b>{deckName}</b> from your cards ({result.Changes.Count - 1} changes for car
-# faux unity/Assets/Scripts/RecipeBookScreen.cs:282: _confirm.Open(_root, $"Buy a recipe pack of <b>{Title(r, deck)}</b> for {price:N0} DP?", "Buy", () =
-# faux unity/Assets/Scripts/RecipeBookScreen.cs:309: $"Beat <b>{r.Owner.DisplayName}</b> in <b>{r.Where}</b> ({circuit.Band}) to unlock the deck they pla
-# faux unity/Assets/Scripts/RecipeBookScreen.cs:357: ? (about.Length > 0 ? $"<b>How it worked:</b> {about}\n" : "") + (why.Length > 0 ? $"<b>Why it matte
-# faux unity/Assets/Scripts/RecipeBookScreen.cs:358: : $"<i>\"{r.Owner.Intro}\"</i>\n{DeckRules.Breakdown(deck.Main, _cards)}";
-# faux unity/Assets/Scripts/RecipeBookScreen.cs:454: _status.text = $"Saved <b>{name}</b>. "
-# faux unity/Assets/Scripts/RecipeBookScreen.cs:473: _status.text = $"<b>Recipe pack ({Title(r, deck)}):</b> {string.Join(", ", names)}.  {Profile.Dp:N0}
-# faux unity/Assets/Scripts/RecipeBookScreen.cs:542: _status.text = $"Built <b>{name}</b> from your cards ({result.Changes.Count - 1} changes for cards y
-# faux unity/Assets/Scripts/ShopScreen.cs:1210: _cardInfo.text = $"<b><size=22>{info.Name}</size></b>\n{CardFoil.ColoredName(rarity)}{condition}" + 
-# faux unity/Assets/Scripts/ShopScreen.cs:1485: _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {set.Price:N0} DP?", "Buy", () => Bu
-# faux unity/Assets/Scripts/ShopScreen.cs:1523: _cardInfo.text = $"<b><size=22>Card {i + 1} of {_pack.Count}</size></b>\nFace down. Enter (or a clic
+# faux unity/Assets/Scripts/RecipeBookScreen.cs:314: _confirm.Open(_root, $"Buy a recipe pack of <b>{Title(r, deck)}</b> for {price:N0} DP?", "Buy", () =
+# faux unity/Assets/Scripts/RecipeBookScreen.cs:341: $"Beat <b>{r.Owner.DisplayName}</b> in <b>{r.Where}</b> ({circuit.Band}) to unlock the deck they pla
+# faux unity/Assets/Scripts/RecipeBookScreen.cs:389: ? (about.Length > 0 ? $"<b>How it worked:</b> {about}\n" : "") + (why.Length > 0 ? $"<b>Why it matte
+# faux unity/Assets/Scripts/RecipeBookScreen.cs:390: : $"<i>\"{r.Owner.Intro}\"</i>\n{DeckRules.Breakdown(deck.Main, _cards)}";
+# faux unity/Assets/Scripts/RecipeBookScreen.cs:486: _status.text = $"Saved <b>{name}</b>. "
+# faux unity/Assets/Scripts/RecipeBookScreen.cs:539: _status.text = $"<b>Recipe pack ({Title(r, deck)}):</b> {string.Join(", ", names)}.  {Profile.Dp:N0}
+# faux unity/Assets/Scripts/RecipeBookScreen.cs:666: _status.text = $"Built <b>{name}</b> from your cards ({result.Changes.Count - 1} changes for cards y
+# faux unity/Assets/Scripts/ShopScreen.cs:1286: $"<b><size=22>In a pack of {set.Info.Name}:</size></b>\n" + string.Join("\n", OddsLines(set, all: tr
+# faux unity/Assets/Scripts/ShopScreen.cs:1871: _cardInfo.text = $"<b><size=22>{info.Name}</size></b>\n{CardFoil.ColoredName(rarity)}{condition}" + 
+# faux unity/Assets/Scripts/ShopScreen.cs:2100: _cardInfo.text = $"<b><size=22>In a {packName}:</size></b>\n{_pack.Count} cards from the field's dec
+# faux unity/Assets/Scripts/ShopScreen.cs:2206: _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {set.Price:N0} DP?", "Buy", () => Bu
+# faux unity/Assets/Scripts/ShopScreen.cs:2337: _cardInfo.text = $"<b><size=22>A recipe pack of {_recipeTitle}:</size></b>\n{_pack.Count} of its car
+# faux unity/Assets/Scripts/ShopScreen.cs:2566: _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {set.Price:N0} DP?", "Buy", () => Bu
+# faux unity/Assets/Scripts/ShopScreen.cs:2604: _cardInfo.text = $"<b><size=22>Card {i + 1} of {_pack.Count}</size></b>\nFace down. Enter (or a clic
 # faux unity/Assets/Scripts/StoryScreen.cs:144: if (narration) _full = $"<i>{_full}</i>";
-# faux unity/Assets/Scripts/StoryScreen.cs:251: if (visible.StartsWith("<i>") && !visible.EndsWith("</i>")) visible += "</i>";
-# faux unity/Assets/Scripts/StoryScreen.cs:252: _text.text = visible.Replace("<i></i>", "");
-# faux unity/Assets/Scripts/TraderScreen.cs:374: _confirm.Open(_root, $"Trade {(cost == 1 ? "a Card Token" : $"{cost} Card Tokens")} for <b>{info.Nam
-# faux unity/Assets/Scripts/VanScreen.cs:397: + (shelf && l.Restored ? $"\n<color={T.SignHex}><b>{RestoredTag}</b></color> · a card a list took, o
-# faux unity/Assets/Scripts/VanScreen.cs:398: if (shelf) Facts(250, 60, $"<color={T.GoldSoftHex}>Odile:</color> <i>“Authenticated by the Loupe.”</
-# faux unity/Assets/Scripts/VanScreen.cs:717: _confirm.Open(_root, $"Buy <b>{_cards.Get(l.Copy.Code)?.Name}</b> ({Grades.Describe(l.Copy)}) for {l
-# faux unity/Assets/Scripts/VanScreen.cs:724: _confirm.Open(_root, $"Buy back your <b>{_cards.Get(r.Copy.Code)?.Name}</b> for {r.Price:N0} DP?", "
-# faux unity/Assets/Scripts/VanScreen.cs:732: _confirm.Open(_root, $"Sell <b>{_cards.Get(copy.Code)?.Name}</b> ({CardFoil.ColoredName(copy.Rarity)
+# faux unity/Assets/Scripts/StoryScreen.cs:256: if (visible.StartsWith("<i>") && !visible.EndsWith("</i>")) visible += "</i>";
+# faux unity/Assets/Scripts/StoryScreen.cs:257: _text.text = visible.Replace("<i></i>", "");
+# faux unity/Assets/Scripts/TraderScreen.cs:392: _confirm.Open(_root, $"Trade {(cost == 1 ? "a Card Token" : $"{cost} Card Tokens")} for <b>{info.Nam
+# faux unity/Assets/Scripts/VanScreen.cs:422: + (shelf && l.Restored ? $"\n<color={T.SignHex}><b>{RestoredTag}</b></color> · a card a list took, o
+# faux unity/Assets/Scripts/VanScreen.cs:423: if (shelf) Facts(250, 60, $"<color={T.GoldSoftHex}>Odile:</color> <i>“Authenticated by the Loupe.”</
+# faux unity/Assets/Scripts/VanScreen.cs:818: _confirm.Open(_root, $"Buy <b>{_cards.Get(l.Copy.Code)?.Name}</b> ({Grades.Describe(l.Copy)}) for {l
+# faux unity/Assets/Scripts/VanScreen.cs:825: _confirm.Open(_root, $"Buy back your <b>{_cards.Get(r.Copy.Code)?.Name}</b> for {r.Price:N0} DP?", "
+# faux unity/Assets/Scripts/VanScreen.cs:834: _confirm.Open(_root, $"Sell <b>{_cards.Get(copy.Code)?.Name}</b> ({CardFoil.ColoredName(copy.Rarity)
  	unity/Assets/Scripts/BracketScreen.cs
 °	unity/Assets/Scripts/DuelController.PlainCheck.cs
 ±	campaign/peak-ratings.txt
-·	unity/Assets/Scripts/BoardView.CheckField.cs
+·	unity/Assets/Scripts/AlbumScreen.Appraisal.cs
 »	unity/Assets/Scripts/BoardView.Skip.cs
 À	unity/Assets/Scripts/PlainCards.cs
 Æ	unity/Assets/Scripts/DuelController.TypeCheck.cs
-×	unity/Assets/Scripts/CampaignScreen.Alley.cs
+×	unity/Assets/Scripts/AlbumScreen.Book.cs
 ç	unity/Assets/Scripts/DuelController.TypeCheck.cs
 ï	unity/Assets/Scripts/DuelController.TypeCheck.cs
 ÿ	unity/Assets/Scripts/PlainCards.cs
 Œ	unity/Assets/Scripts/DuelController.TypeCheck.cs
 –	campaign/history.json
-—	unity/Assets/Scripts/BracketScreen.cs
+—	unity/Assets/Scripts/AlbumScreen.Cover.cs
 ’	campaign/history.json
 “	unity/Assets/Scripts/BoardView.cs
 ”	unity/Assets/Scripts/BoardView.cs
 •	unity/Assets/Scripts/AboutScreen.cs
-…	unity/Assets/Scripts/BoardView.Callouts.cs
+…	unity/Assets/Scripts/AlbumScreen.Book.cs
 ‹	unity/Assets/Scripts/DeckEditor.cs
 ›	unity/Assets/Scripts/DeckEditor.cs
 ←	unity/Assets/Scripts/BoardView.cs
@@ -131,10 +147,12 @@
 ⊘	unity/Assets/Scripts/CardView.cs
 ─	unity/Assets/Scripts/AboutScreen.cs
 ■	unity/Assets/Scripts/BoardView.cs
-▲	unity/Assets/Scripts/BoardView.CheckField.cs
+▲	unity/Assets/Scripts/AlbumScreen.Cards.cs
+▴	unity/Assets/Scripts/ScorebookScreen.Career.cs
 ▶	unity/Assets/Scripts/BoardView.cs
 ▸	unity/Assets/Scripts/CardDetail.cs
-▼	unity/Assets/Scripts/BoardView.Phase.cs
+▼	unity/Assets/Scripts/AlbumScreen.Cards.cs
+▾	unity/Assets/Scripts/ScorebookScreen.Career.cs
 ◆	unity/Assets/Scripts/CampaignScreen.Alley.cs
 ○	unity/Assets/Scripts/BracketScreen.cs
 ●	unity/Assets/Scripts/BoardView.cs
@@ -142,7 +160,7 @@
 ☆	campaign/ocg-imports.txt
 ♛	unity/Assets/Scripts/BracketScreen.cs
 ⛓	unity/Assets/Scripts/BoardView.cs
-✓	unity/Assets/Scripts/BoardView.Columns.cs
+✓	unity/Assets/Scripts/AlbumScreen.Cover.cs
 ✕	unity/Assets/Scripts/BoardView.Skip.cs
 ✗	unity/Assets/Scripts/BoardView.cs
 ✦	unity/Assets/Scripts/BoardView.cs

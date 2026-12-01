@@ -410,7 +410,7 @@ namespace YgoCampaign.Game
             var across = profile.AlleyOpponents.FirstOrDefault(o => o.Table == profile.AnteLive.Table && o.Seat == profile.AnteLive.Seat)?.Character ?? _alleyOpp?.Character ?? "";
             var settled = Ante.SettleAbandoned(profile, ctx);
             // Left mid-way: a loss in the Scorebook too (no plays, nothing paid).
-            if (settled != null) _campaign.CountCareer(null, CareerContext(CareerMode.Alley, null, across, false, end: DuelEnd.Left));
+            if (settled != null) _campaign.CountCareer(null, CareerContext(CareerMode.Alley, null, across, false, end: DuelEnd.Left), queueScenes: true);
             _campaign.Save();
             if (settled == null) return;
             _campaign.AlleyNotice = settled.Summary;

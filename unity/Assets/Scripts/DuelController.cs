@@ -452,7 +452,8 @@ namespace YgoCampaign.Game
             _campaignScreen.CampaignStarted += () => { _campaignScreen.Close(); PlayStory(new[] { "start" }, "", OfferFirstDuel); };
             _campaignScreen.NewGamePlusStarted += () => { _campaignScreen.Close(); PlayStory(new[] { "ngplus" }, "", () => _campaignScreen.Open()); };
             // The campaign screen in the board's place: a results screen still waiting its 2 s stays away (DuelController.Results).
-            _campaignScreen.Opened += () => _duelSerial++;
+            // (A count whose results never showed hands its unlock cards on first: they show as this screen opens. CampaignState.Career.)
+            _campaignScreen.Opened += () => { _duelSerial++; _campaign.FlushCareerCards(); };
             // The Library shown and its cups opened: their scenes the first time (nothing to close the screen for after).
             _campaignScreen.StoryEvents += events =>
             {

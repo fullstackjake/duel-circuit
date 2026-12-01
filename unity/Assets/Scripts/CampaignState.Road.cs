@@ -53,7 +53,7 @@ namespace YgoCampaign.Game
             {
                 Mode = CareerMode.Road, End = DuelEnd.Left, Winner = 1, Opponent = across, Loaner = true,
                 DeckName = rental.Length > 0 ? RoadDeckName(rental) : Profile.Deck,
-            });
+            }, queueScenes: true);
             RoadSettled = result;
             var words = result.RunOver ? "You left a road duel mid-way: a strike, and that was your last. The run is over."
                 : $"You left a road duel mid-way: that counts as a strike ({result.StrikesLeft} left).";

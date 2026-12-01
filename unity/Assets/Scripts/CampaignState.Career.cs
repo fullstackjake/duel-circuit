@@ -24,7 +24,13 @@ namespace YgoCampaign.Game
         /// result counted nothing. A results screen takes it once (<see cref="AttachCareer"/>).
         /// </summary>
         public CareerResult? LastCareer { get; private set; }
+        /// <summary>The recorded result <see cref="LastCareer"/> belongs to (null: a count no results screen shows, CountCareer's).</summary>
+        private DuelReward? _careerReward;
+        /// <summary>The last count is shown (a results screen took it) or its cards were handed on (<see cref="FlushCareerCards"/>).</summary>
         private bool _careerShown;
+
+        /// <summary>For checks: the context the last count was given (AfterDuel's or CountCareer's).</summary>
+        public CareerDuelContext? DebugLastContext { get; private set; }
 
         /// <summary>The results' DP row and the Road's summary word for it.</summary>
         public const string CareerRowLabel = "Accomplishments";
@@ -38,27 +44,47 @@ namespace YgoCampaign.Game
             foreach (var problem in Career.Problems) UnityEngine.Debug.LogWarning($"accomplishments.txt: {problem}");
         }
 
-        /// <summary>A count's result, kept for the results screen that shows it (null: nothing to show).</summary>
-        private void KeepCareer(CareerResult? result)
+        /// <summary>
+        /// A count's result, kept for the results screen of <paramref name="reward"/> (null result: nothing to show). Any count
+        /// still unshown is handed on first, so its cards are never lost (<see cref="FlushCareerCards"/>).
+        /// </summary>
+        private void KeepCareer(CareerResult? result, DuelReward? reward)
         {
+            FlushCareerCards();
             LastCareer = result;
-            _careerShown = false;
+            _careerReward = reward;
+            _careerShown = result == null || reward == null;
         }
 
-        /// <summary>A new duel starts: the last duel's count is no longer a results screen's to show.</summary>
-        public void ForgetCareer() => KeepCareer(null);
+        /// <summary>
+        /// The last count's results screen never showed (the menu, the editor or the shop opened in its 2 s, another duel
+        /// started): its unlock cards go to <see cref="PendingUnlocks"/> for the next campaign screen, once. Its DP was paid at
+        /// the count. Called as a duel starts, as the campaign screen opens and before every new count.
+        /// </summary>
+        public void FlushCareerCards()
+        {
+            if (LastCareer == null || _careerShown) return;
+            _careerShown = true;
+            PendingUnlocks.AddRange(CareerCards(LastCareer));
+        }
+
+        /// <summary>A new duel starts: the last duel's count is no longer a results screen's to show (its cards, unshown, wait).</summary>
+        public void ForgetCareer() => KeepCareer(null, null);
 
         /// <summary>
         /// The Career for a duel settled outside the results screens (the Road's finish, a duel left mid-way and settled at load):
         /// counted once (<see cref="Accomplishments.AfterDuel"/>), its unlock cards held for the next campaign screen
         /// (<see cref="PendingUnlocks"/>). The caller saves. Named so the Road's files keep LedgerCheck's source guard clean.
         /// </summary>
-        public CareerResult? CountCareer(DuelStats? stats, CareerDuelContext context)
+        public CareerResult? CountCareer(DuelStats? stats, CareerDuelContext context, bool queueScenes = false)
         {
             if (Profile == null) return null;
+            DebugLastContext = context;
             var result = Career.AfterDuel(Profile, stats, context);
-            KeepCareer(result);
+            KeepCareer(result, null); // (shown: no results screen takes it; its cards wait below)
             PendingUnlocks.AddRange(CareerCards(result));
+            // A settle with no results screen of its own queues the count's scenes (the once-only scorebook) for the campaign screen.
+            if (queueScenes) QueueAlleyStory(CareerEvents(result), new Dictionary<string, string>());
             return result;
         }
 
@@ -92,7 +118,7 @@ namespace YgoCampaign.Game
             CountCareer(null, new CareerDuelContext
             {
                 Mode = mode, End = DuelEnd.Left, Winner = 1, Opponent = opponent, Reward = reward, DeckName = deck.Length > 0 ? deck : Profile.Deck,
-            });
+            }, queueScenes: true);
         }
 
         // ---- The results screen ------------------------------------------------------------------------------------------
@@ -106,6 +132,9 @@ namespace YgoCampaign.Game
         public void AttachCareer(CampaignScenes.Results r)
         {
             if (r.Career != null || LastCareer == null || _careerShown || Profile == null) return;
+            // Only the results of the duel it counted (as FillNews matches LastAfterDuel): that recorded reward, its EXP, the DP
+            // now. Any other screen leaves it be (its cards go on at the next flush).
+            if (LastAfterDuel is not { } last || !ReferenceEquals(last.reward, _careerReward) || last.reward.Exp != r.Exp.earned || r.TotalDp != Profile.Dp) return;
             _careerShown = true;
             var career = LastCareer;
             r.Career = career;

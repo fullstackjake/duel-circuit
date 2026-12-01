@@ -12,6 +12,7 @@ using UnityEngine.InputSystem.LowLevel;
 #endif
 using Ygo.Engine;
 using Ygo.Engine.Campaign;
+using Ygo.Engine.DeckBuilding;
 using CareerDuelContext = Ygo.Engine.Campaign.DuelContext;
 
 namespace YgoCampaign.Game
@@ -83,6 +84,39 @@ namespace YgoCampaign.Game
                 yield return null;
             }
             bool YourTurnWaits() => _runner != null && _runner.IsWaiting && _runner.WaitingFor == 0 && _human?.Current != null;
+            // Your seat played by the QA stand-in (a skilled SmartDuelist, made by NewDuel when _qaPlaying is on), its answers given
+            // as a click would, until stop() or the duel ends.
+            IEnumerator PlayAdvised(Func<bool> stop, float seconds)
+            {
+                var tried = new Dictionary<object, int>();
+                for (float until = Time.realtimeSinceStartup + seconds; Time.realtimeSinceStartup < until && !stop() && _runner != null && !_runner.IsFinished;)
+                {
+                    yield return null;
+                    if (!YourTurnWaits() || _view.Fx.Busy) continue;
+                    var set = _human!.Current!;
+                    tried.TryGetValue(set.Prompt, out int attempt);
+                    tried[set.Prompt] = attempt + 1;
+                    byte[]? want = null;
+                    try { want = _qaAdvisor?.Respond(set.Prompt, attempt); } catch (Exception) { want = null; }
+                    if (want != null) { _human.Submit(want); _answerReady = true; _view.ShowChoices(null, false); }
+                    else if (set.CanCancel) _view.Prompt.CancelSelection();
+                    else _view.Prompt.ClickChoice(0);
+                    yield return Frames(2);
+                }
+            }
+            // Duel! on a circuit match's versus with the stand-in at your seat, to your first decision.
+            IEnumerator AdvisedDuel(int c, int m)
+            {
+                _campaignScreen.Open();
+                yield return Frames(2);
+                _campaignScreen.DebugTryDuel(c, m);
+                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 5);
+                _qaPlaying = true;
+                if (_scenes.Buttons.TryGetValue("Duel!", out var go)) go();
+                yield return Until(YourTurnWaits, 90);
+                _qaPlaying = false;
+            }
+            int Plays(DuelStats? s) => s == null ? -1 : s.Monsters + s.Spells + s.Traps;
             string CareerLines(Profile p) { var sb = new StringBuilder(); p.Career.Write(sb); return sb.ToString(); }
             int Earned(Profile p, string kind) => p.DpEarned.TryGetValue(kind, out var n) ? n : 0;
             string Plain(string s) => Regex.Replace(s ?? "", "<.*?>", "");
@@ -253,13 +287,12 @@ namespace YgoCampaign.Game
             Ygo.Engine.Replays.Replay? conceded = null;
             {
                 int conc0 = profile.Career.Total("conceded"), played0 = profile.Career.Total("played"), duels0 = profile.Career.Total("duels");
-                _campaignScreen.Open();
-                yield return Frames(2);
-                _campaignScreen.DebugTryDuel(0, 1);
-                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 5);
-                if (_scenes.Buttons.TryGetValue("Duel!", out var duel)) duel();
-                yield return Until(YourTurnWaits, 90);
+                yield return AdvisedDuel(0, 1);
                 bool watched = _stats != null;
+                // A card played first (the stand-in plays until the stats count one), so a concession that counted plays would show.
+                yield return PlayAdvised(() => Plays(_stats) > 0, 120);
+                int playedInDuel = Plays(_stats);
+                yield return Until(YourTurnWaits, 30);
                 yield return Shot("duel-before-concede");
                 ConcedeDuel();
                 yield return Until(() => _announcedResult, 20);
@@ -267,11 +300,46 @@ namespace YgoCampaign.Game
                 yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Continue"), 8);
                 yield return Shot("conceded-results");
                 var r7 = _scenes.LastResults;
-                Report($"7. a real duel conceded (stats watched {watched}): rows [{string.Join(", ", r7?.Earnings.Select(e => $"{e.what} {e.dp}") ?? new string[0])}], badges {_scenes.DebugBadges.Count}; conceded {conc0} -> {profile.Career.Total("conceded")}, played {played0} -> {profile.Career.Total("played")}, duels {duels0} -> {profile.Career.Total("duels")}",
-                    watched && r7 != null && r7.Earnings.All(e => e.what != CampaignState.CareerRowLabel) && _scenes.DebugBadges.Count == 0
+                Report($"7. a real duel, {playedInDuel} card(s) played, then conceded (stats watched {watched}): rows [{string.Join(", ", r7?.Earnings.Select(e => $"{e.what} {e.dp}") ?? new string[0])}], badges {_scenes.DebugBadges.Count}; conceded {conc0} -> {profile.Career.Total("conceded")}, played {played0} -> {profile.Career.Total("played")}, duels {duels0} -> {profile.Career.Total("duels")}",
+                    watched && playedInDuel > 0 && r7 != null && r7.Earnings.All(e => e.what != CampaignState.CareerRowLabel) && _scenes.DebugBadges.Count == 0
                     && profile.Career.Total("conceded") == conc0 + 1 && profile.Career.Total("played") == played0 && profile.Career.Total("duels") == duels0 + 1);
                 if (_scenes.Buttons.TryGetValue("Continue", out var cont7)) cont7();
                 yield return Until(() => _campaignScreen.IsOpen, 4);
+            }
+
+            // ---- 7b. A real duel played out and won through the circuit's own end, the stats live: its context and its plays ----------
+            {
+                int played0 = profile.Career.Total("played"), duels0 = profile.Career.Total("duels"), wins0 = profile.Career.Total("wins");
+                yield return AdvisedDuel(0, 0);
+                bool live = _stats != null;
+                yield return PlayAdvised(() => false, 420);
+                int winner = _board.Winner, inDuel = Plays(_stats);
+                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Continue"), 10);
+                yield return Shot("played-win-results");
+                var ctx = _campaign.DebugLastContext;
+                var want = _library.Load(profile.Deck).Main.Select(c => Banlist.BaseCode(c, _cardPack!)).OrderBy(c => c).ToList();
+                var match = circuits.All[0].Matches[0].Character;
+                bool ctxOk = ctx != null && ctx.Mode == CareerMode.Circuit && ctx.End == DuelEnd.Natural && ctx.Winner == winner && ctx.Opponent == match.Id
+                             && ctx.Partner == "" && !ctx.Tag && !ctx.Loaner && ctx.DeckName == profile.Deck && ctx.MainDeck.OrderBy(c => c).SequenceEqual(want)
+                             && _campaign.LastAfterDuel is { } lad && ReferenceEquals(ctx.Reward, lad.reward);
+                Report($"7b. a duel played out by the stand-in through the circuit's end (stats live {live}): winner {winner}, {inDuel} card(s) played; context {ctx?.Mode} {ctx?.End} vs {ctx?.Opponent}, deck \"{ctx?.DeckName}\" ({ctx?.MainDeck.Count} cards), loaner {ctx?.Loaner}, tag {ctx?.Tag}, the reward recorded ({ctxOk}); played {played0} -> {profile.Career.Total("played")}, duels {duels0} -> {profile.Career.Total("duels")}, wins {wins0} -> {profile.Career.Total("wins")}",
+                    live && winner == 0 && inDuel > 0 && ctxOk && profile.Career.Total("played") == played0 + inDuel && profile.Career.Total("duels") == duels0 + 1 && profile.Career.Total("wins") == wins0 + 1);
+                if (_scenes.Buttons.TryGetValue("Continue", out var cont)) cont();
+                yield return Until(() => _campaignScreen.IsOpen || _storyScreen.IsOpen, 4);
+                for (int guard = 0; guard < 40 && _storyScreen.IsOpen; guard++) { _storyScreen.DebugAdvance(); yield return new WaitForSecondsRealtime(0.2f); }
+                yield return Until(() => _campaignScreen.IsOpen, 4);
+
+                // The context for the other settle paths' inputs: a tag lineup with a loaner (CareerContext's own rules: the lead's deck,
+                // the loaner's name, the partner, Tag), and a duel left mid-way (Left, a loss whoever was ahead).
+                var tagWas = _tag;
+                var recipe = circuits.All[0].Matches[0].Deck;
+                _tag = new TagLineup { Characters = new[] { -1, 0, 1, 2 }, Decks = new[] { Loaners.NameFor(recipe), "", "", "" } };
+                var tagCtx = CareerContext(CareerMode.Tag, null, "lead-id", true, "partner-id");
+                _tag = tagWas;
+                var leftCtx = CareerContext(CareerMode.Bracket, null, "them", false, end: DuelEnd.Left);
+                Report($"7b. CareerContext: a tag duel with a loaner reads mode {tagCtx.Mode}, tag {tagCtx.Tag}, loaner {tagCtx.Loaner}, partner {tagCtx.Partner}, deck \"{tagCtx.DeckName}\"; a duel left reads {leftCtx.End}, winner {leftCtx.Winner}",
+                    tagCtx.Mode == CareerMode.Tag && tagCtx.Tag && tagCtx.Loaner && tagCtx.Partner == "partner-id" && tagCtx.Opponent == "lead-id"
+                    && tagCtx.DeckName == $"{DeckTitle(recipe)} (loaner)" && leftCtx.End == DuelEnd.Left && leftCtx.Winner == 1);
             }
 
             // ---- 8. A live circuit duel left, the save reloaded: the notice; losses + 1, left + 1 ----------------------------------
@@ -338,20 +406,44 @@ namespace YgoCampaign.Game
 
             // ---- 10. A watched bracket duel, a replay and a free duel: the Career's lines unchanged byte for byte -------------------
             {
-                var before = CareerLines(profile);
                 var notes = new List<string>();
                 bool noStats = true;
-                // A watched bracket duel (CPU against CPU): no stats, and its end calls no Career.
+                // A real Locals bracket, you out in the quarter-finals, the rounds settled up to the final; the final watched (CPU
+                // against CPU, the watched-final branch of FinishBracketDuel): no stats, and its end calls no Career.
                 _campaignScreen.Close();
-                _pickCharacter[0] = 0; _pickCharacter[1] = Math.Min(1, _roster.Count - 1);
-                _pickDeck[0] = DeckChoicesFor(0)[0]; _pickDeck[1] = DeckChoicesFor(1)[0];
-                NewDuel(bracketWatch: true);
-                _paused = false;
-                yield return Frames(3);
-                noStats &= _stats == null;
-                yield return Until(() => _announcedResult, 60);
-                notes.Add($"watched duel ended {_announcedResult}");
-                noStats &= CareerLines(profile) == before;
+                var lib = _campaign.Library;
+                for (int m = 0; m < lib.Cups[0].Matches.Count; m++) profile.LibraryWins[lib.Key(0, m)] = 1;
+                profile.LibraryOpen = true;
+                profile.Bracket = null;
+                profile.Earn(Ledger.Debug, Brackets.LocalsEntry);
+                var bracket = Brackets.EnterLocals(profile, lib, 0, _campaign.Ratings, profile.Deck);
+                if (bracket != null)
+                {
+                    Brackets.RecordYours(profile, lib, bracket, 1, false, _campaign.Matchups);
+                    for (int r = bracket.CurrentRound(); r < bracket.Rounds - 1; r++) Brackets.SimulateRound(bracket, r, _campaign.Matchups);
+                }
+                _campaign.Save();
+                var before = CareerLines(profile);
+                bool watchedFinal = false, seat0Portrait = false;
+                if (bracket != null && bracket.Pending(bracket.Final) && !bracket.IsYours(bracket.Final))
+                {
+                    ShowBracket();
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    _bracketScreen.DebugWatch();
+                    yield return Until(() => _runner != null && !_runner.IsFinished && _bracketWatch, 10);
+                    yield return new WaitForSecondsRealtime(0.8f);
+                    watchedFinal = _bracketWatch;
+                    noStats &= _stats == null;
+                    // Seat 0 is a character here: its portrait is placed (the plate isn't yours, so no title and no blank plate).
+                    seat0Portrait = !Portraits.Has(_players[0].Id) || _view.DebugPortraitPlaced(0);
+                    yield return Shot("watched-final");
+                    yield return Until(() => _announcedResult, 240);
+                    notes.Add($"watched final {_players[0].Name} v {_players[1].Name} ended {_announcedResult} (seat 0 portrait placed {_view.DebugPortraitPlaced(0)})");
+                    yield return Until(() => _bracketScreen.IsOpen, 8);
+                    _bracketScreen.Close();
+                }
+                else notes.Add("no bracket final to watch");
+                noStats &= CareerLines(profile) == before && watchedFinal && seat0Portrait;
                 // A replay (the conceded duel's).
                 if (conceded != null)
                 {
@@ -374,7 +466,7 @@ namespace YgoCampaign.Game
                 notes.Add($"free duel ended {_announcedResult}");
                 var after = CareerLines(profile);
                 Report($"10. a watched bracket duel, a replay and a free duel ({string.Join(", ", notes)}): no stats ({noStats}); the Career's lines unchanged ({before.Length} chars, same {after == before})",
-                    noStats && after == before && conceded != null);
+                    noStats && after == before && conceded != null && watchedFinal);
             }
 
             // ---- 11. The Locker's Titles tab: wear Trapsmith (a tier set by the check); the next duel's plate shows it --------------
@@ -439,6 +531,9 @@ namespace YgoCampaign.Game
                 fx.Losses[ids[0]] = 5;
                 fx.LiveDuel = null;
                 fx.Seen.Remove("scorebook-memory");
+                // A scene the old save still had queued (its story queue): it must survive the back-fill's own scene.
+                fx.StoryQueue.Clear();
+                fx.StoryQueue.Add(new StoryBatch { Events = { "check-pending-scene" } });
                 fx.Save(fixture, backup: false);
                 string Sha(string path) { using var sha = System.Security.Cryptography.SHA256.Create(); return BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path))); }
                 var sha0 = Sha(fixture);
@@ -452,6 +547,7 @@ namespace YgoCampaign.Game
                 string noticeLine = _campaign.CatchUpNote;
                 var batches = _campaign.TakeQueuedStory();
                 bool queued = batches.Any(b => b.Events.Contains("careerbackfill"));
+                bool kept = batches.Any(b => b.Events.Contains("check-pending-scene"));
                 foreach (var b in batches) _campaign.StoryPlayed(b);
                 int cards = _campaign.PendingUnlocks.Count(c => c.Kind == UnlockKind.Accomplishment);
                 _campaignScreen.Open();
@@ -468,8 +564,8 @@ namespace YgoCampaign.Game
                 _campaign.DebugLoadSave(again);
                 profile = _campaign.Profile!;
                 Report($"12. back-fill: wins {profile.Wins.Values.Sum()}, beaten {career.Value(profile, "beaten")}: accomplish.backfill {bf} ({string.Join(", ", profile.Career.Earned.Values.Where(e => e.Tier > 0).Select(e => $"{e.Id} {e.Tier}"))}), "
-                       + $"the scene queued {queued}, {cards} card, the notice \"{status}\"; reloaded: backfill {Earned(profile, Ledger.AccomplishBackfill)}, DP {dpAfter:N0} -> {profile.Dp:N0}; the fixture unchanged {Sha(fixture) == sha0}; from memory [{string.Join(",", profile.Career.FromMemory)}]",
-                    bf == 600 && queued && cards == 1 && noticeLine.Contains("Gus found your old record: +600 DP") && status.Contains("Gus found your old record: +600 DP")
+                       + $"the scene queued {queued}, the save's own queued scene kept {kept}, {cards} card, the notice \"{status}\"; reloaded: backfill {Earned(profile, Ledger.AccomplishBackfill)}, DP {dpAfter:N0} -> {profile.Dp:N0}; the fixture unchanged {Sha(fixture) == sha0}; from memory [{string.Join(",", profile.Career.FromMemory)}]",
+                    bf == 600 && queued && kept && cards == 1 && noticeLine.Contains("Gus found your old record: +600 DP") && status.Contains("Gus found your old record: +600 DP")
                     && Earned(profile, Ledger.AccomplishBackfill) == 600 && profile.Dp == dpAfter && Sha(fixture) == sha0 && profile.Career.BackfillDone
                     && profile.Career.Total("wins") >= 38);
             }
@@ -518,7 +614,7 @@ namespace YgoCampaign.Game
                 _campaignScreen.Close();
                 _menu.Open();
                 Report($"13. the wallet line (a button: {button}) opens the Scorebook ({fromWallet}) and its close goes back to the campaign screen ({backToCampaign}); the Menu's \"{item.title}\" (shut {item.locked}) opens it ({fromMenu}) and its close goes back to the Menu ({backToMenu}); Esc closed it itself: {escaped}, {escaped2}",
-                    button && fromWallet && backToCampaign && item.title == "SCOREBOOK" && !item.locked && fromMenu && backToMenu);
+                    button && fromWallet && backToCampaign && item.title == "SCOREBOOK" && !item.locked && fromMenu && backToMenu && escaped && escaped2);
                 _menu.Close();
             }
         }

@@ -292,11 +292,12 @@ namespace YgoCampaign.Game
             // A champion's save from before the Library: it opens now (the story's "library" scene plays on the campaign screen).
             if (Profile != null && Library.Open(Profile, Circuits)) Save();
             CatchUpUnlocks();
-            // An old save's Scorebook: its milestones already met, paid once (CampaignState.Career).
-            CatchUpCareer();
             // The Back Alley (CampaignState.Alley.cs): its tables, the Alley list, and a save left mid-duel settled as a loss.
+            // (It reads the save's story queue back too, so it comes before anything that queues a scene.)
             if (!_alleyLoaded) { InitAlley(_dataFolder); _alleyLoaded = true; }
             else AfterAlleyLoad();
+            // An old save's Scorebook: its milestones already met, paid once (CampaignState.Career), after the queue is read back.
+            CatchUpCareer();
             // Any other campaign duel left mid-way settles as a loss too (CampaignState.LiveDuel.cs).
             AfterLiveLoad();
         }
@@ -350,7 +351,8 @@ namespace YgoCampaign.Game
             // reward's grants (display only: no card, no event, never announced as a card grant).
             int stamps = CheckStamps().Count;
             if (stamps > 0) reward.Grants.Add(new Grant { Kind = GrantKind.BountyToken, Character = StampRowCharacter, Text = StampResultsRow(stamps) });
-            KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career) : null);
+            if (career != null) DebugLastContext = career;
+            KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career) : null, reward);
             return grants;
         }
 

@@ -31,7 +31,16 @@ namespace YgoCampaign.Game
         private RectTransform? _root;
         private string _tab = TabCareer;
         private string? _focusId;
-        private int _openedFrame = -10;
+        private int _openedFrame = -10, _closedFrame = -10;
+
+        /// <summary>Esc seen this frame: the book closes in LateUpdate, so every screen under it reads that Esc while it's still covered.</summary>
+        private bool _closePending;
+
+        /// <summary>
+        /// The book closed this frame or the last (Esc, Close, the pad's B through DuelController.ControllerBack): a screen under it
+        /// skips this frame's Esc or Back, as the unlock cards skip the frame a card appears on.
+        /// </summary>
+        public bool ClosedThisFrame => Time.frameCount - _closedFrame <= 1;
         private readonly ArrowNav _nav = new ArrowNav();
 
         // The scrolling area of the open tab (the Career's right page, the list), and its "More below".
@@ -77,13 +86,17 @@ namespace YgoCampaign.Game
             _root.gameObject.SetActive(true);
             _root.SetAsLastSibling();
             _openedFrame = Time.frameCount;
+            _closePending = false;
+            _savedDecks = null; // the deck files are read once an opening (ScorebookScreen.Career's "formerly")
             _nav.Used = false;
             Build();
         }
 
         public void Close()
         {
+            _closePending = false;
             if (!IsOpen) return;
+            _closedFrame = Time.frameCount;
             StopAllCoroutines();
             _root!.gameObject.SetActive(false);
             Closed?.Invoke();
@@ -313,7 +326,7 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
-            if (!IsOpen || Time.frameCount == _openedFrame) return; // the press that opened it isn't also read here
+            if (!IsOpen || Time.frameCount == _openedFrame || _closePending) return; // the press that opened it isn't also read here
             var probe = _viewport != null ? _viewport : _root!;
             var keys = _nav.Read(_root!, probe);
             if (!ArrowNav.InFront(_root!, probe)) return; // a story or a dialog over the book has the keys
@@ -329,7 +342,7 @@ namespace YgoCampaign.Game
                 home |= k.homeKey.wasPressedThisFrame;
                 end |= k.endKey.wasPressedThisFrame;
             }
-            bool padBack = ControllerSupport.WasPressed(PadAction.Back);
+            // The pad's B is not read here: DuelController.ControllerBack closes the book (one closer for one press).
             bool padPrev = ControllerSupport.WasPressed(PadAction.PagePrev), padNext = ControllerSupport.WasPressed(PadAction.PageNext);
 #else
             escape = Input.GetKeyDown(KeyCode.Escape);
@@ -338,10 +351,10 @@ namespace YgoCampaign.Game
             pageDown = Input.GetKeyDown(KeyCode.PageDown);
             home = Input.GetKeyDown(KeyCode.Home);
             end = Input.GetKeyDown(KeyCode.End);
-            bool padBack = false, padPrev = false, padNext = false;
+            bool padPrev = false, padNext = false;
 #endif
             if (ArrowNav.TypingSomewhere()) return;
-            if (escape || padBack) { Close(); return; }
+            if (escape) { _closePending = true; return; }
             if (tab || padPrev || padNext) { SwitchTab(_tab == TabCareer ? TabList : TabCareer); return; }
             float page = _viewport != null ? _viewport.rect.height * 0.9f : 600;
             if (keys.Move.y != 0) ScrollBy(keys.Move.y * 90f);
@@ -349,6 +362,12 @@ namespace YgoCampaign.Game
             if (pageDown) ScrollBy(page);
             if (home) ScrollTo(0);
             if (end) ScrollTo(1e6f);
+        }
+
+        /// <summary>An Esc's close, after every Update of the frame (the screens under the book saw it covered).</summary>
+        private void LateUpdate()
+        {
+            if (_closePending) Close();
         }
 
         // ---- For checks ------------------------------------------------------------------------------------------------
