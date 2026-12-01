@@ -33,7 +33,8 @@ Built on as written; not reopened here.
 - **Decided (owner, 2026-11-30 / 2026-12-01): a secret is an accomplishment that isn't listed until found.** The Scorebook
   shows "Found N" only, never "N of M".
 - **Decided (owner, 2026-11-30 / 2026-12-01): rewards are a mix:** mostly story scenes, posters and Album pages, a few real
-  prizes. Secrets pay no DP; two give a Card Token.
+  prizes. Secrets pay no DP; two give a Card Token. (Decision 13, 2026-12-01: the Tag Cup one secret opens pays as any Tag
+  Cup; the secret itself still pays no DP, 6.1.)
 - **Decided (owner, 2026-11-30 / 2026-12-01): a secret may be tied to a weekday** once the calendar exists.
 - **Decided (owner, 2026-11-30 / 2026-12-01): build order:** the Scorebook, then the calendar, then secrets.
 - **Decided (owner, 2026-11-30 / 2026-12-01): content rules (`CLAUDE.md`):** original characters and story, no echo of the
@@ -81,7 +82,8 @@ each have a find.
 
 **S5, the big week (3, needs calendar Stage 2).** Win with a fresh Tournament Pack card at a Saturday big event; win on all
 seven days of one week; and when Gus, Wren and Ines have told all their old stories, a Sunday Tag Cup opens: Old Timers'
-Night. It is no tea party: each old-timer brings the strongest deck they own, a Master-band challenge (decision 3).
+Night. It is no tea party: each old-timer brings the strongest deck they own, a Master-band challenge (decision 3), and it
+pays like any Tag Cup: 1,100 a first win, a 3,800 prize and a Card Token at the first clear (decision 13).
 
 ## 2. What the code says, and where this page overrules
 
@@ -99,7 +101,7 @@ Night. It is no tea party: each old-timer brings the strongest deck they own, a 
 | **S6** Kit they/them | Yes | |
 | **S7** 2005 canon | Yes | The shop's own first final; nothing of a franchise duel; Restrict never in it |
 | **S8** Kit's recipe | Yes, plus one gap | Gated `seen:kit-own-deck`. New: `RecipeShop.PackPriceFor` prices any recipe outside the circuits at the base 300 DP, so the gift is priced at the Master band (6.6) |
-| **S9** Old Timers' Night | Yes, plus six gaps; the decks changed by the owner (decision 3) | Keys, zeroed prize/tokens/champion rate, migration and `ngplus:` are in. New: `ChampionsTest` asserts every Tag Cup pays first-win DP and a prize key; `CardUnlocks.MeetCircuit` would move Ines's meeting circuit; `RecipeBook.All` would list a new locked `ines|goat-control` row; `Story.Events` raises `open:<cup>` at its `after:` clear; every "of N" count of Tag Cups would leak an eighth; `CardUnlocks`' per-character deck pools (drops, signature checks) would take in the cup's decks (5.6, 9.6) |
+| **S9** Old Timers' Night | Yes, plus six gaps; the decks and the pay changed by the owner (decisions 3, 13) | The `hidden:` key, migration and `ngplus:` are in; the concept's `rate: rematch` and zeroed prize, tokens and champion rate are dropped (decision 13: it pays as any Tag Cup). New: `ChampionsTest` asserts every Tag Cup pays first-win DP and a prize key; `CardUnlocks.MeetCircuit` would move Ines's meeting circuit; `RecipeBook.All` would list a new locked `ines|goat-control` row; `Story.Events` raises `open:<cup>` at its `after:` clear; every "of N" count of Tag Cups would leak an eighth; `CardUnlocks`' per-character deck pools (drops, signature checks) would take in the cup's decks (5.6, 9.6) |
 | **S10** backs | Motifs yes; wearing no | Existing motifs only. But a back is worn only through the Road's souvenir stand (`RoadState.Equipped`, post-game), and the game has no player mat outside the Library's 8,000 DP era mats. So secret backs and the "mat" are Road souvenirs (a back and a tint), shown only once owned, worn from a new Locker tab (decision 8) |
 | **S11** Stage 2 keys | Yes | 37 and 39 are S5; Plain Truth uses `extrakinds` |
 | **S12** Second Cup likely | Yes | Any loss counts (decision 2) |
@@ -536,8 +538,7 @@ prize: 0
 
 | Key | Meaning | Checker |
 |---|---|---|
-| `hidden: secret:<id>` | not listed, not open and not counted in any "of N" until that secret is found | the id is a hidden entry |
-| `rate: rematch` | every win pays `RepeatWinDp` (150): `FirstWin = false`, `Repeat = true`, `Champion = false`; the clear pays no prize and no `TagCupClearTokens`; no `tagprize:` key; level-ups pay tokens | with `prize: 0` |
+| `hidden: secret:<id>` | not listed, not open and not counted in any "of N" until that secret is found. Nothing else changes: the cup records and pays exactly as any Tag Cup (6.3) | the id is a hidden entry; no `rate:` key on a Tag Cup (decision 13; `rate: rematch` exists for guests only) |
 
 The cup goes **last** in the Tag Cup list, so saved keys `tag<n>.<m>` of the seven cups never move; `Migrate` records the new
 layout by name (`TagCupLayout`). A save without a recorded layout gets "current names minus the October 2026 three", which
@@ -547,9 +548,8 @@ puts the new cup last too: no key moves.
 tagcup: Old Timers' Night
 after: Golden Age Championship
 hidden: secret:old-timers
-rate: rematch
 blurb: Sunday at the shop. The old crowd brings the decks they never showed you. Pour the tea and mind your life points.
-prize: 0
+prize: 3800
 tag: tink kozmo + brask k9-vanquish-soul
 tag: goat-control radiant-typhoon + hollis kashtira
 tag: ines chaos-ritual + old-gus eldlich
@@ -700,14 +700,20 @@ profile)` for that.
 
 ## 6. The economy
 
-### 6.1 Why no secret moves DP
+### 6.1 What moves DP, and why nothing is DP-positive
 
-- No secret pays `dp:` (the parser refuses it). Secrets add **no `Ledger` kind**, so `LedgerCheck` is unchanged.
+- **No secret pays DP itself.** No secret has a `dp:` reward (the parser refuses it). Secrets add **no `Ledger` kind**, so
+  `LedgerCheck` is unchanged.
+- **One secret opens a cup that pays as a Tag Cup** (Old Timers' Night, decision 13): its wins, prize and token go through
+  the existing Tag Cup ledger kinds (`Ledger.Tag`, `tag.prize`, `tag.loss`) and its prize key (`TagPrizeKey`), once per save,
+  as for the seven cups already in the game (6.3). It is income from playing duels against full-strength decks: no buy or
+  sell, nothing DP-positive in that sense.
 - Rewards are scenes, posters, titles, Album pages, Road souvenirs (no Miles), keepsakes at `Paid 0` (sell 0, refused by the
   Sell desk, the van, trades, the Ante and the Grading Desk), one Recipe Book gift and two Card Tokens.
 - No condition reads DP, packs bought, sales, cards owned for value, or tokens. Three acts include one purchase or entry (19,
   21, 30): each costs DP and returns none (decision 11).
-- Content a secret opens pays the rematch rate (150), never a first-win rate (6.2, 6.3).
+- Bryony pays the rematch rate (150) from her first win (6.2). Old Timers' Night pays first-win rates and a prize once per
+  save, then the champion rate, exactly as every Tag Cup (6.3).
 - Each secret is found once per save. A repeat meeting adds only the record's `Times`.
 
 ### 6.2 Bryony's pay
@@ -720,17 +726,27 @@ streak (On a Roll) neither grows nor breaks on her wins (`!FirstWin`).
 
 ### 6.3 Old Timers' Night
 
-The built default (the owner chose only "stronger decks"; decision 13 asks about pay). `Circuits.RecordTag` with
-`cup.RateRematch`: every win 150 (`RepeatWinDp`), `FirstWin = false`, `Repeat = true`, `Champion = false`; no prize, no
-`TagCupClearTokens`, no `tagprize:` key; level-ups in tokens; losses 50 (concession 0). A champion lap changes nothing (never
-`ChampionWinDp`). Scorebook repeat: at most 75 a win. Clearing it pays 3 x 150 = 450 DP (+ at most 225 repeat).
+**Decided (owner, 2026-12-01, decision 13): normal Tag Cup pay.** `Circuits.RecordTag` runs unchanged; the cup's numbers are
+those of any Tag Cup whose `after:` is the Golden Age Championship (circuit index 10, Advanced band, not a late band, so
+`WinDp(10) = 150 + 75 x 10 = 900`):
 
-If decision 13 goes the other way (`rate:` removed, a prize set), the cup pays like any Tag Cup after the Golden Age
-Championship (circuit index 10, Advanced band, `WinDp` 900): first wins 1,100 each (3,300), the prize at the clear (3,800 as
-the Advanced Tag Cup, the default for that choice), 1 Card Token; **7,100 DP and a token once per save**; champion laps
-`ChampionWinDp(10)` = 150 + 225 = 375 a first win (1,125 a lap) and a token each clear. Then `ChampionsTest`'s and
-`Arbitrage.Champions`' Tag Cup expectations take the cup as an ordinary cup (C2's clear tokens become 48 a lap) and X5 checks
-those numbers instead.
+| Case | Pays | Ledger |
+|---|---|---|
+| First win at a match, prize not yet paid (`TagPrizeDue`) | `WinDp + FirstWinBonus` = **1,100** (loaner: half, 550); `FirstWin = true`, `Champion = false`; EXP and DP-paying level-ups as any first win | `tag` |
+| The first clear | the **3,800** prize and **1 Card Token** (`TagCupClearTokens`); writes `TagPrizeKey(Old Timers' Night)` | `tag.prize`; tokens as every clear |
+| A whole first clear, no losses | 3 x 1,100 + 3,800 = **7,100 DP** and 1 token, **once per save** | |
+| A match already won this cycle | `RepeatWinDp` **150**, level-ups in tokens | `tag` |
+| A first win in any later cycle (prize key held) | `ChampionWinDp(10)` = 150 + round(900 x 0.25) = **375** (`Champion = true`); 3 a lap = **1,125** | `tag` |
+| A later clear | 1 Card Token, no prize ("cleared again") | |
+| Loss / draw / concession | 50 / 100 / 0 | `tag.loss` |
+
+- The Scorebook's repeat bonus adds at most 75 a win (half of 1,100 or 375 or 150 capped at 75), as everywhere.
+- **Can't repeat:** the prize and the 1,100 first-win rate pay once per save (`TagPrizeKey`, kept by New Game+). New Game+
+  clears `MatchWins`, so each cycle replays the cup at 375 a first win and a token a clear, as every cup. "Start over" is a
+  new save and can earn the prize again, as for every cup. The cup can only be played once Old Timers' Night is found, and
+  the secret is found once per save.
+- On a Roll: its first wins extend the streak; champion-rate and rematch wins neither extend nor break it (the Scorebook's
+  rule, unchanged).
 
 ### 6.4 The two Card Tokens
 
@@ -762,14 +778,18 @@ secrets data (`Accomplishments.Parse` of the file minus hidden entries).
 | X2 | S1+ | Find every built secret by its fixture (`--secrets-test` step 3's), on a fresh profile; twin without | `profile.Dp` and every `Ledger` total equal the twin's; tokens = twin + 2 (from S2; + 1 in S1); collection = twin + the built keepsakes, each `Paid 0`, `SellPrice 0` |
 | X3 | S1+ | Meet every fixture again 100 times; New Game+ three times; again | no DP, no token, no keepsake, no souvenir added after the first; only `Times` grows |
 | X4 | S4 | Bryony: first win at circuits 0, 10, 20 and the last; 200 wins; loaner; a loss; a concession; New Game+ | 150 each (75 loaner), `FirstWin` false, prize 0, level-ups tokens only; loss 50, concession 0; with the Scorebook on, at most twin + 75 a win |
-| X5 | S5 | Old Timers' Night: each match won 200 times; the clear; three champion laps | 150 a win, no prize, 0 tokens, `Champion` false in every lap; `Arbitrage.Champions` C2 still 47 clear tokens a lap |
+| X5 | S5 | Old Timers' Night on a fresh save: each match won once, then 200 more times; New Game+ with the champion mark, three laps; a twin save without the cup's wins; a `Profile.New` save played the same | first lap: 1,100 / 1,100 / 1,100 + the 3,800 prize + 1 token (7,100 DP under `tag` and `tag.prize`, nothing under any other kind); rematches 150; each champion lap 375 x 3 = 1,125 and 1 token, prize 0, `tag.prize` unchanged; the prize key written once; the `Profile.New` save pays the 7,100 once again (a new save); with the Scorebook on, at most twin + 75 a win |
+| X5b | S5 | `Arbitrage.Champions` with the cup in `circuits.txt` | C1 unchanged; C2: **48** clear tokens a lap and on the first lap (was 47); each champion lap's circuit + tag + prizes exactly **1,125** above the same run without the cup and still at most `ChampionLapCeiling` 80,000; prizes 0, other kinds 0; C3 no sink |
 | X6 | S1 | Keepsakes: try to sell (desk and van), trade, ante, grade each; give Mystical Elf as LOB's last missing card | every refusal; DP unchanged; the set completes and pays its card, not DP |
 | X7 | S2 | Kit's gift: recipe packs x 300 of `kit-swordsoul` at the gift price, open, sell all; "complete it" then sell | at most 50% of DP paid back; price 2,500 a pack; a loaner win pays half |
 | X8 | S2 | Two tokens: trade both at the Trader, sell both cards | 0 DP back |
 | X9 | S2 | Dry spell: 1,000 counted duels with no find | at most 3 nudges and 3 forced hints, then none; DP equals the twin's |
 | X10 | S4 | Monday Pick: buy one Pick pack before a duel, with and without the secret data | DP spent equals `GusPick.Quote`; the secret changes no price and refunds nothing |
 
-**Verdict line:** "Secrets: 0 DP-positive; 0 new sources; tokens +2 once per save". `--arbitrage` as a whole must still
+**Verdict line:** "Secrets: 0 DP-positive; 0 new sources; tokens +2 once per save; Old Timers' Night pays as a Tag Cup
+(7,100 and 1 token once per save, 1,125 and 1 token a champion lap)". **Budget:** a save that finds and clears it gains
+7,100 DP and a token once, then 1,125 DP and a token each champion lap (against about 68,000-73,000 a lap today, so about
+1.6%), plus at most 75 a win of Scorebook repeat. `--arbitrage` as a whole must still
 report 0 DP-positive.
 
 ## 7. Hints and the dry spell
@@ -1117,9 +1137,9 @@ public static string? ForGuest(Guest guest, CalendarSchedule schedule);   // "gu
 
 | Part | Agent (model) | Owns |
 |---|---|---|
-| **A5** engine | general-purpose (Opus) | `Camp/Accomplishments.cs` (`tpack`, `bigevent`, `week.windays` read for duel entries if Stage 2 reads them only for day/week entries, follow-ons), `Camp/Profile.cs` (`TagCup.Hidden`, `RateRematch`, parse, `RecordTag`, `IsTagCupOpen`, `ListedTagCups`), `Camp/RecipeBook.cs`, `Camp/CardUnlocks.cs` (`MeetCircuit` skips hidden cups), `Camp/Story.cs` (no `open:` for a hidden cup) |
+| **A5** engine | general-purpose (Opus) | `Camp/Accomplishments.cs` (`tpack`, `bigevent`, `week.windays` read for duel entries if Stage 2 reads them only for day/week entries, follow-ons), `Camp/Profile.cs` (`TagCup.Hidden`, parse, `IsTagCupOpen`, `ListedTagCups`; `RecordTag` unchanged), `Camp/RecipeBook.cs`, `Camp/CardUnlocks.cs` (`MeetCircuit` skips hidden cups), `Camp/Story.cs` (no `open:` for a hidden cup) |
 | **B5** data and lines | general-purpose (Sonnet) | `campaign/circuits.txt` (the cup), `campaign/calendar.txt` (one event), `campaign/accomplishments.txt`, `campaign/story.txt`, `campaign/shop.txt` |
-| **C5** harness | general-purpose (Opus) | `Harness/SecretsTest.cs` (steps 20-21), `Harness/Arbitrage.Secrets.cs` (X5), `Harness/ChampionsTest.cs` and `Harness/Arbitrage.Champions.cs` (a `rate: rematch` cup is skipped in the first-lap pay, keys and champion-pay checks and checked on its own; C2's numbers unchanged) |
+| **C5** harness | general-purpose (Opus) | `Harness/SecretsTest.cs` (steps 20-21), `Harness/Arbitrage.Secrets.cs` (X5), `Harness/Arbitrage.Champions.cs` (C2's clear tokens 47 -> 48, its doc comment; nothing else). `ChampionsTest.cs` needs no edit: it pays every Tag Cup as an ordinary cup, which this one now is (rerun it) |
 | **D5** Unity | Unity Architect (Opus) | `UI/CampaignScreen.cs` (Tag Cup list), `UI/CalendarChip.cs` (week ticks), `UI/ShopScreen.cs` (Tournament row note), `UI/DuelController.SecretsCheck.cs` (S5 rows) |
 
 ### 9.7 Files shared with the Scorebook and the calendar
@@ -1167,7 +1187,7 @@ broken rule's expectation; the run must then fail on that line. Scratch saves in
 | 18 `weekday` | S4 | `on:` with `--weekday`; the duel's day, not the next; `day.duels`; `firsttry`; `scouted` today only; `deckage` with a fixture shop year |
 | 19 `guest` | S4 | hidden until found; `Meets("secret:early-delivery")`; `rate: rematch` pays 6.2; `StartBlocked("guest:bryony")` refuses on Tuesday-Sunday before **and** after her first win and in a New Game+ cycle, null on Monday; a won rematch is still gated (the exception); other guests and Tag Cup rematches stay ungated; a `guest:` event spends 1 a duel and never holds |
 | 20 `week` | S5 | `week.windays>=7`, `bigevent`, `tpack` with fixtures |
-| 21 `tagcup` | S5 | the cup hidden, unopened and uncounted until found; `RecordTag` pays 6.3; `TagCupLayout` migration moves no key (fixture saves with and without a layout line); `MeetCircuit("ines")` unchanged; no new recipe row; no `open:` event |
+| 21 `tagcup` | S5 | the cup hidden, unopened and uncounted until found; `RecordTag` pays 6.3's table (first win 1,100, prize 3,800 and a token at the clear, 375 in a champion lap) and `RecordTag` needs no new branch; `TagCupLayout` migration moves no key (fixture saves with and without a layout line); `MeetCircuit("ines")` unchanged; no new recipe row; no `open:` event |
 
 **`--secrets-probe [--games N] [--seed S]`** (S1 C, first, read only): seeded CPU duels with `stall-burn` (Wave-Motion
 Cannon) and a scratch deck with three Kuriboh; prints how many duels ended on a Wave-Motion Cannon finish and how many Kuriboh
@@ -1193,8 +1213,8 @@ speed, screenshots in the folder; each row fails when its feature is broken):
 10. (S4, `-weekday mon`) a Pick buy before a duel: Early Delivery, Bryony listed; on Monday she duels and her win pays 150;
     then on Friday (`-weekday fri`) her rematch row reads "Mondays · in 3 days" and its Start refuses; back on Monday the
     rematch starts and spends 1.
-11. (S5) Old Timers' Night absent before, present after the follow-on; "Sundays" on other days; its matches seat the six decks
-    of 4.6; a win pays 150.
+11. (S5) Old Timers' Night absent before, present after the follow-on; "Sundays" on other days; a first win pays 1,100 and the clear 3,800 and a token; its matches seat the six decks
+    of 4.6.
 12. Layout at 1280x720, 1600x900, 1920x1080, 2560x1440 for 8.8's list: `DebugOverflow` empty, nothing below the floor.
 
 Existing checks rerun after each stage: `-careercheck`, `-scorebookcheck`, `-campaigncheck`, `-rewardscheck`,
@@ -1357,6 +1377,9 @@ binder footer), 28 (`finale`), 29 (`gus-lessons`), 38 (calendar Sunday tooltip).
 18. **Old Timers' Night's decks** are champion-grade: a hidden cup's decks must never reach `CardUnlocks`' character deck
     pools (early drops from Kozmo or Chaos), `RecipeBook.All` or `MeetCircuit`.
 
+19. **Old Timers' Night is an ordinary Tag Cup in pay** (decision 13): no `rate:` key, no special case in `RecordTag`. Its
+    only differences are `hidden:` and its place last. `Arbitrage.Champions` C2's 47 becomes 48; the Champion's Circuit
+    spec's lap totals (47 clear tokens, 104 matches) are out of date once it ships.
 ## 12. How to verify
 
 ```bash
@@ -1367,7 +1390,7 @@ dotnet build/bin/secrets/Ygo.Harness.dll --secrets-test --break edges           
 dotnet build/bin/secrets/Ygo.Harness.dll --secrets-test --weekday mon            # S4 and later
 dotnet build/bin/secrets/Ygo.Harness.dll --arbitrage --only Secrets
 dotnet build/bin/secrets/Ygo.Harness.dll --arbitrage --only Career
-dotnet build/bin/secrets/Ygo.Harness.dll --arbitrage --only Champions             # S5: C1-C3 numbers unchanged
+dotnet build/bin/secrets/Ygo.Harness.dll --arbitrage --only Champions             # S5: C1, C3 unchanged; C2 48 tokens, +1,125 a lap
 dotnet build/bin/secrets/Ygo.Harness.dll --arbitrage
 dotnet build/bin/secrets/Ygo.Harness.dll --career-test
 dotnet build/bin/secrets/Ygo.Harness.dll --campaign-test
@@ -1421,8 +1444,7 @@ Recommendation first; the build starts on the first option of each unless the ow
 **Decided (owner, 2026-12-01):** the first option in decisions 1, 2, 4, 6, 7, 8, 9, 10, 11 and 12. Two differ:
 
 - **Decision 3: stronger decks.** The hidden Tag Cup's old-timers bring strong existing decks, so the cup is a real
-  challenge, not a gentle nostalgia cup. (The owner chose only "stronger decks"; pay stays at the rematch rate with no
-  prize unless the owner says otherwise.)
+  challenge, not a gentle nostalgia cup. (The owner then chose normal Tag Cup pay for it: decision 13, below.)
 - **Decision 5: Bryony is Mondays only, always.** Every duel against her, rematches included, waits for a Monday: a
   stated exception to the calendar's rule that rematches are never weekday-gated.
 
@@ -1430,8 +1452,8 @@ Recommendation first; the build starts on the first option of each unless the ow
    Scorebook; never alongside a calendar stage). Default: the decided order.
 2. **Loss runs (1, 11).** Any loss counts, conceded included / natural losses only (a second streak store). Default: any loss.
 3. **Content a secret opens (Bryony, Old Timers' Night).** Decided: stronger decks. The cup seats the six decks of 4.6
-   (1613-1896, between the Expert and Master Tag Cups) at full CPU strength. Pay stays at the rematch rate (150 a win from
-   the first, no prize, no tokens, no champion rate) until decision 13 says otherwise; Bryony is paid the same way.
+   (1613-1896, between the Expert and Master Tag Cups) at full CPU strength. Its pay is decision 13; Bryony keeps the
+   rematch rate (150 from her first win).
 4. **Keepsakes.** Count toward set completion, as Gus's and the Road's; Mystical Elf at Super Rare (its LOB first printing),
    Sabersaurus Common / exclude keepsakes from `CheckSets`, or give both at Common. Default: count; Super Rare and Common.
 5. **Bryony's Monday gate.** Decided: every duel with her, rematches included, in every cycle, is Mondays only: the one
@@ -1450,14 +1472,17 @@ Recommendation first; the build starts on the first option of each unless the ow
     Ines, the exercise book, the last card drawn) / hide hidden entries or ask for a different backstory. Default: as written.
 
 
-**Decided (owner, 2026-12-01): all of 1-12 above.** One new question, from decision 3:
+**Decided (owner, 2026-12-01): all of 1-12 above.**
+
+**Decided (owner, 2026-12-01): decision 13, normal Tag Cup pay** (the second option): 1,100 a first win, a 3,800 prize and 1
+Card Token at the first clear (7,100 DP and a token once per save), the champion rate (375) in later cycles. The owner's
+reason: the cup is now hard, and income from playing is fine. Built as 6.3; the question is kept below for the record.
 
 13. **Pay for the harder hidden cup.** Keep the rematch rate: 150 a win from the first, no prize, no token; a clear pays 450
     DP once and every lap the same (built default) / pay it as an ordinary Tag Cup after the Golden Age Championship: 1,100 a
     first win, a 3,800 prize and 1 Card Token at the first clear (7,100 DP and a token once per save), 375 a first win and a
     token per clear in each champion lap (1,125 a lap). The Scorebook's repeat bonus adds at most 75 a win either way.
-    Recommendation: the rematch rate. The cup is a found reward and a challenge, and a 7,100 DP prize behind a secret is the
-    first DP any secret would move (the owner's rule: secrets pay no DP). Default: the rematch rate.
+    Recommendation given: the rematch rate. **Decided: normal Tag Cup pay.**
 ## 15. Not verified
 
 Nothing was built or run for this page. Every fact in 2.2 is from reading the code and data at the commits named.
