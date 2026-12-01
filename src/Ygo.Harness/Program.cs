@@ -19,6 +19,8 @@ using Ygo.Harness;
 //       [--champions-test [--break step,...]] (the Champion's Circuit's engine, JAK-31: docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4; also in --campaign-test)
 //       [--career-probe [--games N] [--seed S]] (the message order behind the Career's observer, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 15.1)
 //       [--career-test [--break step,...]] (the Career and Accomplishments, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 8.3; also in --campaign-test)
+//       [--calendar-test [--break step,...] [--weekday <mon..sun>] [--tournament]] (the week at Gus's, JAK-59: docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4; also in --campaign-test)
+//       [--calendar-probe]           (the tournament sets in the loaded card data, kept or dropped, and the set each shop year gets; read only)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
@@ -123,6 +125,16 @@ for (int i = 0; i < args.Length; i++)
         //     expectation: CareerTest.Breaks). Also a section of --campaign-test.
         case "--career-probe": return CareerProbe.Run(FindProjectRoot(), args);
         case "--career-test": return CareerTest.Run(FindProjectRoot(), args);
+        // The week at Gus's, Stage 1 (docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, JAK-59). Each reads its own flags from the whole command line:
+        //   --calendar-test [--break <step,...>] [--weekday <mon..sun>] [--tournament]: its sixteen steps, each failing when its rule breaks
+        //     (--break feeds a step the broken rule's expectation: CalendarTest.Breaks); --weekday sets GameCalendar.WeekdayOverride for
+        //     step 8's gate (never saved); --tournament also prints every kept tournament set and the set each shop year gets. Also a
+        //     section of --campaign-test;
+        //   --calendar-probe: the tournament sets in the loaded card data under the pool rule, kept or dropped (read only).
+        case "--calendar-test": return CalendarTest.Run(FindProjectRoot(), args);
+        case "--calendar-probe": return CalendarProbe.Run(FindProjectRoot(), args);
+        case "--weekday": i++; break;   // read by --calendar-test from the whole command line
+        case "--tournament": break;     // read by --calendar-test from the whole command line
         case "--download-pictures":
         {
             var info = args[++i];

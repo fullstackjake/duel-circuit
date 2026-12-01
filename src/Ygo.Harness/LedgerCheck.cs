@@ -326,12 +326,38 @@ public static class LedgerCheck
         Check($"the Borrowed Road: {string.Join(", ", roadRows)} under {Ledger.RoadFare} and {Ledger.RoadBus}; Kit's spare seat at 599 DP writes no line; the ledger balances after each "
               + $"and no road.* key is ever earned", roadOk && !p.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal)));
 
+        // The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md 5.3, JAK-59): on one Saturday, a Gus's Pick pack at the day's
+        // discount (packs.pick) and a Tournament Pack at the counter (packs.tournament), each opened at the price paid.
+        var calendarRows = new List<string>();
+        bool calendarOk;
+        {
+            var schedule = CalendarSchedule.Load(Path.Combine(root, "campaign"));
+            var cal = new GameCalendar(schedule, p, () => true, id => CalendarEvents.InProgress(p, circuits, library, id)) { WeekdayOverride = 5 };
+            var pickSet = catalog.Sets.First(s => s.Price >= 150 && !PackCatalog.IsRaritySet(s));
+            p.Calendar.Picks[p.Calendar.Day] = pickSet.Info.Code;
+            int pickSpent0 = p.DpSpent.GetValueOrDefault(Ledger.PickPacks), tourSpent0 = p.DpSpent.GetValueOrDefault(Ledger.TournamentPacks);
+            var quote = GusPick.Quote(cal, pickSet, pickSet, 1);
+            calendarOk = !schedule.IsEmpty && quote[0] < pickSet.Price && GusPick.Buy(p, cal, pickSet, pickSet, quote);
+            if (calendarOk) p.OpenPack(pickSet, rng, quote[0], out _);
+            calendarOk &= Balanced() && p.DpSpent.GetValueOrDefault(Ledger.PickPacks) - pickSpent0 == quote[0];
+            calendarRows.Add($"a {pickSet.Info.Code} Pick pack {quote[0]} (shelf {pickSet.Price})");
+            var shelf = new TournamentShelf(printings, cards, schedule.TournamentPrice);
+            var product = schedule.ProductToday(5);
+            var tset = shelf.For(circuits.ShopYear(p));
+            calendarOk &= product != null && tset != null && shelf.Buy(p, cal, product, tset);
+            if (calendarOk) p.OpenPack(tset!, rng, tset!.Price, out _);
+            calendarOk &= Balanced() && tset != null && p.DpSpent.GetValueOrDefault(Ledger.TournamentPacks) - tourSpent0 == tset.Price;
+            calendarRows.Add($"a {tset?.Info.Code ?? "-"} Tournament Pack {tset?.Price ?? 0}");
+            p.Calendar.Picks.Remove(p.Calendar.Day);
+        }
+        Check($"the week at Gus's: {string.Join(", ", calendarRows)} under {Ledger.PickPacks} and {Ledger.TournamentPacks}; the ledger balances", calendarOk);
+
         string Show(Dictionary<string, int> d) => string.Join(", ", d.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key} {x.Value:N0}"));
         Console.WriteLine($"    earned: {Show(p.DpEarned)}");
         Console.WriteLine($"    spent:  {Show(p.DpSpent)}");
         Check($"after a scripted mix (duels, shop, grades, Library): sum(earned) {p.DpEarned.Values.Sum():N0} - sum(spent) {p.DpSpent.Values.Sum():N0} "
               + $"== Dp {p.Dp:N0} - {Profile.StartingDp:N0} at every step",
-            duelsOk && shopOk && gradeOk && libraryOk && alleyOk && Balanced());
+            duelsOk && shopOk && gradeOk && libraryOk && alleyOk && calendarOk && Balanced());
         Check($"the alley's held stakes: a duel held mid-way reconciles as Dp + held ({AlleyEconomy.StreetStake} held), every settled one as Dp; lost stakes are {Ledger.AlleyStake} "
               + $"({p.DpSpent.GetValueOrDefault(Ledger.AlleyStake):N0} DP: two at Dumpster Row, one at Orvel's Table), stakes that come back write no line; Orvel's rail, the shelf, "
               + $"the used tab and a 4th copy of another version at the van balance ({Ledger.AlleyRail} {p.DpSpent.GetValueOrDefault(Ledger.AlleyRail):N0}, {Ledger.AlleyShelf} "
@@ -351,6 +377,7 @@ public static class LedgerCheck
             Ledger.Packs, Ledger.SelectionPacks, Ledger.Boxes, Ledger.Tokens, Ledger.RecipePack, Ledger.RecipeOutright, Ledger.MakeItYours, Ledger.Structure,
             Ledger.Grading, Ledger.Used, Ledger.Order, Ledger.Mats, Ledger.Engrave, Ledger.Brackets, Ledger.AlleyStake, Ledger.AlleyRail, Ledger.AlleyShelf,
             Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry, Ledger.AlbumCover, Ledger.RoadFare, Ledger.RoadBus,
+            Ledger.PickPacks, Ledger.TournamentPacks,
         };
         var missing = wantSources.Where(s => !p.DpEarned.ContainsKey(s)).Concat(wantSinks.Where(s => !p.DpSpent.ContainsKey(s))).ToList();
         Check($"every source and sink the mix touched is counted under its name ({wantSources.Length} sources, {wantSinks.Length} sinks)"

@@ -766,6 +766,8 @@ public static class ShopTest
         public string Hook = "", Speaker = "", Mode = "", Text = "", Band = "";
         public bool Plus;
         public List<string> After = new List<string>(), Before = new List<string>();
+        /// <summary>The pool's "day:" gate (weekdays, 0 Monday; CALENDAR-SPEC 4.1 / ShopVoice): empty, any day.</summary>
+        public List<int> Days = new List<int>();
         public Regex Pattern = null!;
     }
 
@@ -776,6 +778,7 @@ public static class ShopTest
         bool plus = false;
         var after = new List<string>();
         var before = new List<string>();
+        var days = new List<int>();
         foreach (var raw in File.ReadAllLines(path))
         {
             var line = raw.Trim();
@@ -786,7 +789,9 @@ public static class ShopTest
             var value = line.Substring(colon + 1).Trim();
             switch (key)
             {
-                case "pool": hook = value; band = ""; plus = false; after = new List<string>(); before = new List<string>(); continue;
+                case "pool": hook = value; band = ""; plus = false; after = new List<string>(); before = new List<string>(); days = new List<int>(); continue;
+                // The week at Gus's pool gate (ShopVoice reads it the same way): "day: fri" or "day: mon,tue".
+                case "day": foreach (var d in value.Split(',')) { int w = GameCalendar.ParseWeekday(d.Trim()); if (w >= 0 && !days.Contains(w)) days.Add(w); } continue;
                 case "after": after.Add(value); continue;
                 case "before": before.Add(value); continue;
                 case "band": plus = value.EndsWith("+"); band = value.TrimEnd('+').Trim(); continue;
@@ -795,7 +800,7 @@ public static class ShopTest
             var m = Regex.Match(key, @"^(.*?)\s*\[(era|open)\]$");
             if (m.Success) { key = m.Groups[1].Value; mode = m.Groups[2].Value; }
             var pattern = "^" + string.Join(".*?", Regex.Split(value, @"\{[^}]*\}").Select(Regex.Escape)) + "$";
-            lines.Add(new FileLine { Hook = hook, Speaker = key, Mode = mode, Text = value, Band = band, Plus = plus, After = after, Before = before, Pattern = new Regex(pattern) });
+            lines.Add(new FileLine { Hook = hook, Speaker = key, Mode = mode, Text = value, Band = band, Plus = plus, After = after, Before = before, Days = days, Pattern = new Regex(pattern) });
         }
         return lines;
     }
@@ -821,7 +826,8 @@ public static class ShopTest
         string HookOf(VoiceLine? line) =>
             line == null ? "-" : file.FirstOrDefault(l => l.Speaker == line.Speaker && l.Pattern.IsMatch(line.Text))?.Hook ?? "?";
         var bands = circuits.All.Select(c => c.Band).Where(b => b.Length > 0).Distinct().Append(ShopVoice.PostGameBand).ToList();
-        int Eligible(string hook, Profile p) => file.Count(l => l.Hook == hook && l.Speaker != "-" && l.After.All(p.Seen.Contains) && !l.Before.Any(p.Seen.Contains)
+        // The scripted run's voice has no calendar (ShopVoice.Weekday unset), so a day-gated pool never plays: it isn't eligible.
+        int Eligible(string hook, Profile p) => file.Count(l => l.Hook == hook && l.Speaker != "-" && l.Days.Count == 0 && l.After.All(p.Seen.Contains) && !l.Before.Any(p.Seen.Contains)
             && (l.Mode.Length == 0 || (l.Mode == "era") == p.EraLimited)
             && (l.Band.Length == 0 || (l.Plus ? bands.IndexOf(ShopVoice.CurrentBand(p, circuits)) >= bands.IndexOf(l.Band) : ShopVoice.CurrentBand(p, circuits) == l.Band)));
         var kitHello = file.FirstOrDefault(l => l.Hook == ShopVoice.KitHello)?.Text ?? "";
@@ -930,7 +936,7 @@ public static class ShopTest
             ultra.SequenceEqual(new[] { true, false, false, true, false, false, true, false, false }) && secretAfter == "-" && secret == "pull:secret"
             && priority.All(x => x.got == x.want || x.got.StartsWith(x.want + ":")) && opp[0] == "-" && opp[1] == "-" && opp[2].StartsWith("pull:opponent") && opp[3] == "-" && opp[4].StartsWith("pull:opponent"));
         var unlockedHooks = unlocked.Select(l => l?.Text ?? "").ToList();
-        var tagNightLines = file.Where(l => l.Hook == "footer" && l.After.SequenceEqual(new[] { "tag-night" })).Select(l => l.Text).ToList();
+        var tagNightLines = file.Where(l => l.Hook == "footer" && l.Days.Count == 0 && l.After.SequenceEqual(new[] { "tag-night" })).Select(l => l.Text).ToList();
         Check($"Kit: no Kit footer before Tag Night, then kit-hello first (\"{firstKit.Split(": ").Last()}\") and once; Tag Night's {freshLines} new footer lines play before any heard one; "
               + $"the same save gives the same {run1.Count} lines on a second run (another save's order differs: {(run1.SequenceEqual(other) ? "no" : "yes")})",
             !kitBefore && firstKit.EndsWith(kitHello) && kitHello.Length > 0 && run1.Count(l => l.StartsWith("save B") && l.EndsWith(kitHello)) == 1
@@ -939,5 +945,26 @@ public static class ShopTest
         // SHOP-REWORK-SPEC section 6: "Kit's lines need after: tag-night".
         var ungated = file.Where(l => l.Speaker == ShopVoice.KitId && l.Hook != ShopVoice.KitHello && !l.Hook.StartsWith("shelf:") && !l.After.Contains("tag-night")).Select(l => l.Hook).Distinct().ToList();
         Check("Kit: every Kit line outside the shelves waits for Tag Night" + (ungated.Count > 0 ? $": not {string.Join(", ", ungated)}" : ""), ungated.Count == 0);
+        // The week at Gus's (CALENDAR-SPEC 3.7, 11): the dayturn hook plays only its weekday's pools, and nothing with no calendar.
+        {
+            var dp = fresh(77);
+            circuits.NoteBand(dp);
+            var empty = new Dictionary<string, string>();
+            voice.Weekday = null;
+            bool silent = voice.Pick(ShopVoice.DayTurnHook, dp, circuits, empty) == null;
+            var wrong = new List<string>();
+            int days = 0;
+            for (int w = 0; w < 7; w++)
+            {
+                voice.Weekday = () => w;
+                var line = voice.Pick(ShopVoice.DayTurnHook, dp, circuits, empty);
+                var from = line == null ? null : file.FirstOrDefault(l => l.Hook == ShopVoice.DayTurnHook && l.Speaker == line.Speaker && l.Pattern.IsMatch(line.Text));
+                if (from != null && from.Days.Contains(w)) days++;
+                else wrong.Add($"{GameCalendar.ShortName(w)}: {(line == null ? "none" : from == null ? "a line not from a dayturn pool" : "a " + string.Join(",", from.Days.Select(GameCalendar.ShortName)) + " line")}");
+            }
+            voice.Weekday = null;
+            Check($"dayturn: no line with no calendar ({silent}); each weekday plays a line of its own day: pool ({days} of 7){(wrong.Count > 0 ? "; wrong: " + string.Join(", ", wrong) : "")}",
+                silent && days == 7);
+        }
     }
 }
