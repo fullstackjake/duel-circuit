@@ -42,7 +42,7 @@ in this order:
 - [x] **Built:** the career record (stats, 14 bests, card, deck and partner tables), 26 in-duel accomplishments (17 pay
   25 DP again, at most 75 a duel and half the win's DP), 24 career lines in four tiers, 26 titles worn from the Locker,
   24 trophy posters, an old save's one-time back-fill, and the Scorebook screen. The data is `campaign/accomplishments.txt`.
-  `--career-probe`, `--career-test` (103 checks), `--arbitrage --only Career`, `-careercheck`, `-scorebookcheck`.
+  `--career-probe`, `--career-test` (104 checks), `--arbitrage --only Career`, `-careercheck`, `-scorebookcheck`.
   Pushed 2026-12-01.
 - [ ] **Daily and weekly challenges and secrets are parsed but switched off.** `day:`, `week:` and `hidden:` entries load
   and validate and nothing offers them. They wait for the calendar (JAK-59) and the secrets design.
@@ -55,12 +55,13 @@ in this order:
 - [ ] **Owner question: should the best win streak count tag wins?** It does now.
 - [x] **Harness gaps the evidence pass found:** `--career-test` steps 16 and 17 cover the tie rule, the "lowest LP
   below 8,000" guard and the corrupt-save cases (a duplicated `careerhand` line, `acc <id> 0 ...`, a duplicate data id,
-  counters stopping at 100,000,000). `-careercheck` rows 14-21 run the guest, Ladder, cup, Locals, round and alley
-  paths, the pending unlock cards and the results matching; `-scorebookcheck` rows 10-11 the sort and the empty Locker.
-  Not committed until the owner says.
-- [ ] **Still open from that pass:** the path rows end by the CPU conceding, so accomplishment pay is played out only on
-  the circuit path; a guest tag duel, a Tag Cup duel and an alley-bracket duel are not run; `AfterDuel` has no
-  double-call guard; the new app rows were never run against a deliberately broken game.
+  counters stopping at 100,000,000) and a duel settled twice counting once. `-careercheck` rows 14-24 run the guest,
+  guest tag, Ladder, cup, Tag Cup, Locals, alley bracket, round and alley paths, the pending unlock cards and the
+  results matching; `-scorebookcheck` rows 10-11 the sort and the empty Locker. Each new app row failed against a game
+  broken on purpose.
+- [ ] **Still open from that pass (Linear):** JAK-61 accomplishment pay and the Tag and partner tables played to a real
+  win on every path (the path rows end by the CPU conceding); JAK-62 a real gamepad, Windows, very large windows and
+  text sizes, audio; JAK-63 the cosmetic points below.
 - [ ] **For the owner's eye:** locked titles are hardly fainter than owned ones; BEST shows on TURNS for any first
   counted win; the Scorebook's first group row is cut by the bottom fade; "▴" and "▾" draw through the symbols fallback.
 

@@ -1357,24 +1357,26 @@ Nothing was built or run for this page. Every number is from the code, the three
 
 - 15.1 is settled by the probe ("As built"). 15.3's farm numbers are confirmed by the twin loops except the champion
   lap's repeat pay (6,750, not 7,800).
-- Closed later the same day (`-careercheck` rows 14-21, `-scorebookcheck` rows 10-11): the guest, Ladder, Library cup,
-  Locals bracket, Every Era round and alley settle paths each run through their own door to a real duel that the CPU
-  concedes, and the rows assert one counted win, the right mode and opponent, and a wallet that matches the ledger. A
-  concession pays no accomplishments, so accomplishment pay on those paths is still not played (the circuit path's is).
-  Also covered now: unlock cards handed over once when no results screen showed; a result attached only to its own
-  results screen; the Opponents table's sort; the Locker with no title earned (the Titles tab doesn't exist until one
-  is). None of these new rows was run against a deliberately broken game.
-- Still not played: a guest tag duel, a Tag Cup duel, an alley-bracket duel.
+- Closed later the same day (`-careercheck` rows 14-24, `-scorebookcheck` rows 10-11): the guest, guest tag, Ladder,
+  Library cup, Tag Cup, Locals bracket, alley bracket, Every Era round and alley settle paths each run through their
+  own door to a real duel that the CPU concedes, and the rows assert one counted win, the right mode, opponent, tag
+  and partner, and a wallet that matches the ledger. Also covered now: unlock cards handed over once when no results
+  screen showed; a result attached only to its own results screen; the Opponents table's sort; the Locker with no
+  title earned (the Titles tab doesn't exist until one is). Every one of these rows was run against a game broken on
+  purpose (16 mutations of the settle paths, the hand-over, the matching, the sort and the Locker) and failed.
+- Still not played (JAK-61): a concession pays no accomplishments and moves no Tag or partner table, so accomplishment
+  pay and those tables rising are played out only on the circuit path and checked unit-style for tag duels.
+- For the owner or the PC (JAK-62) and the owner's eye (JAK-63): the next two points and the screenshot notes below.
 - No check row covers: a real gamepad; Windows; window sizes above 2560x1440; text sizes above 100%.
 - The sort arrows "▴" and "▾" are in no Barlow face; they draw through the symbols fallback, and `-typecheck`'s own
   list doesn't name them.
-- Hand-edited or corrupt saves, hardened later the same day (`--career-test` steps 16 and 17, 103 checks): a
+- Hand-edited or corrupt saves, hardened later the same day (`--career-test` steps 16 and 17, 104 checks): a
   duplicated `careerhand` line counts once; an `acc <id> 0 ...` line reads as earned once and can't pay again; counters
   stop at 100,000,000; a duplicate id in the data file is reported and only its first entry loads. A tie records no new
   best and a no-damage win records no lowest-LP best: both now have a check that fails without the rule.
-- `Accomplishments.AfterDuel` still has no guard against being called twice for one duel (nothing safe to key it on:
-  the context has no duel id, and a quit settles with no stats); the review traced every caller and found each calls it
-  once.
+- `Accomplishments.AfterDuel` now refuses a second count of one duel: the same context object, or the same stats on
+  the same profile, counts and pays nothing (marks that are never saved; break `hardtwice`). Two different context
+  objects built for one quit duel (no stats) would still count twice; every caller builds one.
 - Seen in screenshots, left for the owner's eye: locked titles are hardly fainter than owned ones; BEST shows on TURNS
   for any first counted win; the Scorebook's first group row is cut by the bottom fade; an empty card box and style bar
   on a fresh save.
