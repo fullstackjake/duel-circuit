@@ -44,7 +44,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// "prize: &lt;DP&gt; once": the one-on-one prize pays once ever, not once per New Game+ cycle (the post-final guests, Ilse
         /// and Vera: their unlock survives New Game+, which is a free click). Paid is remembered as <see cref="GuestList.PrizeKey"/>
-        /// in <see cref="Profile.Unlocks"/>, which New Game+ keeps. Without it the prize comes back each cycle, as before.
+        /// in <see cref="Profile.Unlocks"/>, which New Game+ keeps. Since the Champion's Circuit (JAK-31) every guest's prize pays once
+        /// per save (<see cref="GuestList.PrizeDue"/>), so this is read by nothing; "once" stays allowed in guests.txt.
         /// </summary>
         public bool PrizeOnce;
     }
@@ -133,16 +134,24 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// The <see cref="Profile.Unlocks"/> mark of a one-on-one prize paid ("guestprize:&lt;character&gt;"): written for every guest at
         /// a first one-on-one win (<see cref="Record"/>) and by New Game+ for each guest won this cycle (<see cref="Profile.NewGamePlus"/>,
-        /// so a save from before the mark keeps what it earned), but only a <see cref="Guest.PrizeOnce"/> guest reads it.
+        /// so a save from before the mark keeps what it earned); <see cref="PrizeDue"/> reads it for every guest.
         /// </summary>
         public static string PrizeKey(string character) => "guestprize:" + character;
 
+        /// <summary>The <see cref="Profile.Unlocks"/> mark of a guest's tag-duel prize paid ("guestprizetag:&lt;character&gt;").</summary>
+        public static string TagPrizeKey(string character) => "guestprizetag:" + character;
+
         /// <summary>
-        /// Whether the next win pays the guest's prize: their first win this cycle (<paramref name="tag"/>: the tag duel's), and for a
-        /// <see cref="Guest.PrizeOnce"/> guest one on one, no prize paid in any cycle.
+        /// Whether the next win pays the guest's prize: every guest's prize pays once per save (one on one: <see cref="PrizeKey"/>;
+        /// <paramref name="tag"/>: the tag duel's, <see cref="TagPrizeKey"/>), so their first win this cycle with no prize paid in any
+        /// cycle. <see cref="Guest.PrizeOnce"/> is no longer read ("once" stays allowed in guests.txt).
         /// </summary>
         public static bool PrizeDue(Guest guest, Profile profile, bool tag = false) =>
-            !profile.MatchWins.ContainsKey(Key(guest, tag)) && (tag || !guest.PrizeOnce || !profile.Unlocks.Contains(PrizeKey(guest.Character.Id)));
+            !profile.MatchWins.ContainsKey(Key(guest, tag)) && !BeatenBefore(guest, profile, tag);
+
+        /// <summary>The guest's prize (one on one, or <paramref name="tag"/>) was paid in this save: beaten in this cycle or an earlier one.</summary>
+        private static bool BeatenBefore(Guest guest, Profile profile, bool tag) =>
+            profile.Unlocks.Contains(tag ? TagPrizeKey(guest.Character.Id) : PrizeKey(guest.Character.Id));
 
         /// <summary>Tag duels you've won: Tag Cup matches and tag duels against guests, every win counted.</summary>
         public static int TagWins(Profile profile) =>
@@ -229,7 +238,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// Records a duel against a guest (<paramref name="tag"/>: them and their partner). A win pays like a match of the
         /// circuit you're on, plus the guest's prize the first time; a rematch (a win when you'd already won that duel this
-        /// cycle) pays <see cref="Circuits.RepeatWinDp"/>, and its level-ups pay Card Tokens only; a loss or draw pays a little. Wins count against
+        /// cycle, or its prize was paid in an earlier one) pays <see cref="Circuits.RepeatWinDp"/>, and its level-ups pay Card Tokens only; a loss or draw pays a little. Wins count against
         /// the guest (and their partner), so they can partner you afterwards. A win with your <paramref name="loaner"/> deck
         /// pays half the duel's DP (the prize in full).
         /// </summary>
@@ -240,14 +249,18 @@ namespace Ygo.Engine.Campaign
             var key = Key(guest, tag);
             // Won before (this cycle): a win is a rematch (Circuits.RepeatWinDp), and any result's level-ups pay tokens.
             bool wonBefore = profile.MatchWins.ContainsKey(key);
+            // Beaten in an earlier cycle (the prize paid): a rematch in every sense but this cycle's MatchWins (spec section 3.3).
+            bool beatenBefore = BeatenBefore(guest, profile, tag);
+            bool rematch = wonBefore || beatenBefore;
             int prize = 0;
             if (winner == 0)
             {
-                // FirstWin is the prize-paying win: the first this cycle, and for a "once" guest the first ever.
+                // FirstWin is the prize-paying win: the first ever (PrizeDue: no win this cycle, no prize paid in any).
                 reward.FirstWin = PrizeDue(guest, profile, tag);
-                // PrizeDue needs the key absent, so a prize-paying win is never a repeat.
-                reward.Repeat = wonBefore && !reward.FirstWin;
+                // PrizeDue needs both absent, so a prize-paying win is never a repeat.
+                reward.Repeat = rematch && !reward.FirstWin;
                 if (!tag && !wonBefore) profile.Unlocks.Add(PrizeKey(guest.Character.Id));
+                if (tag && reward.FirstWin) profile.Unlocks.Add(TagPrizeKey(guest.Character.Id));
                 int duelDp = circuits.DuelDp(circuit, reward.Repeat);
                 if (loaner) duelDp = (int)Math.Round(duelDp * Loaners.DpShare);
                 reward.Dp = duelDp + (reward.FirstWin ? guest.Prize : 0);
@@ -267,7 +280,7 @@ namespace Ygo.Engine.Campaign
             Circuits.PayDuel(profile, Ledger.Guest, winner, reward.Dp, prize);
             profile.NoteResult(key, winner);
             reward.Exp = Leveling.DuelExp(circuit, winner, reward.FirstWin);
-            reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: !wonBefore);
+            reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: !rematch);
             reward.Summary += Circuits.LevelParts(reward.LevelUps);
             return reward;
         }

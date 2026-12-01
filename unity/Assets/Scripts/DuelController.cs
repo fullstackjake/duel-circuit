@@ -176,8 +176,8 @@ namespace YgoCampaign.Game
                 else { var tag = _tag; again = () => NewDuel(null, tag); }
                 // A new coin toss for the rematch too.
                 var deckNames = _recording?.DeckNames ?? Array.Empty<string>();
-                var measured = _campaignTag is { } ct ? MeasuredToss(Circuits.TagKey(ct.cup, ct.match), ct.partner, _campaign.PartnerDeck(_roster.First(p => p.Id == ct.partner)))
-                    : _campaignMatch is { } cm ? MeasuredToss(Profile.MatchKey(cm.circuit, cm.match))
+                var measured = _campaignTag is { } ct ? CircuitToss(Circuits.TagKey(ct.cup, ct.match), ct.partner, _campaign.PartnerDeck(_roster.First(p => p.Id == ct.partner)))
+                    : _campaignMatch is { } cm ? CircuitToss(Profile.MatchKey(cm.circuit, cm.match))
                     : _campaignCup is { } lm ? MeasuredToss(_campaign.LibraryAdvice.For(Profile.MatchKey(lm.cup, lm.match)))
                     : _campaignRound is int rr ? MeasuredToss(RoundMeasured(rr)) : null;
                 CoinToss(TeamName(0), TeamName(1), deckNames.ElementAtOrDefault(0) ?? "", deckNames.ElementAtOrDefault(1) ?? "", again, youChoose: _human != null,
@@ -296,7 +296,12 @@ namespace YgoCampaign.Game
             };
             _campaignScreen.ShopClicked += () => { MainStreetTheme(); _campaignScreen.Close(); _shop.Open(); };
             // Scout from the campaign screen: the report on a match's decks, then back to the campaign.
-            _campaignScreen.ScoutClicked += them => { _campaignScreen.Close(); _scenes.ShowScoutReport(Scouts(them.ToArray()), () => _campaignScreen.Open()); };
+            _campaignScreen.ScoutClicked += them =>
+            {
+                _campaignScreen.Close();
+                LastScouts = Scouts(them.ToArray());
+                _scenes.ShowScoutReport(LastScouts, () => _campaignScreen.Open());
+            };
             _campaignScreen.MenuClicked += () => { MainStreetTheme(); _menu.Open(); };
             _campaignScreen.EditDeck += deck =>
             {
@@ -840,9 +845,12 @@ namespace YgoCampaign.Game
             if (Arg("-plaincheck") is string plainCheck) StartCoroutine(PlainCheck(plainCheck));
             // `-typecheck <folder>` (absolute; with -mods <empty folder>, no pictures): the fonts, their coverage and licences (DuelController.TypeCheck).
             if (Arg("-typecheck") is string typeCheck) StartCoroutine(TypeCheck(typeCheck));
+            // `-championscheck <folder> [-championssave <save file>[,<save file>...]]` (absolute; with -mods <empty folder>): the
+            // Champion's Circuit (JAK-31, DuelController.ChampionsCheck); the save files are copied, never written.
+            if (Arg("-championscheck") is string championsCheck) StartCoroutine(ChampionsCheck(championsCheck, Arg("-championssave")));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -1033,12 +1041,42 @@ namespace YgoCampaign.Game
         /// <summary>A deck's name as the versus screen shows it.</summary>
         private string VersusDeckName(string deck) => Loaners.IsLoaner(deck) ? DeckTitle(Loaners.RecipeOf(deck)) : deck;
 
+        // ---- The Champion's Circuit (JAK-31): the versus words and the measured advice's key -----------------------------
+
+        /// <summary>
+        /// The results' row for a first win paid at the champion rate (the circuit's prize was paid on an earlier lap): the champion's
+        /// words only in a real champion lap; a New Game+ cycle before the Gauntlet's clear says the prize was already paid.
+        /// </summary>
+        private string ChampionWinLabel => _campaign.ChampionLap ? "Champion's first win" : "First win (prize already paid)";
+
+        /// <summary>"Champion's Circuit · " before a circuit or Tag Cup versus subtitle in a champion lap, else "".</summary>
+        private string ChampionsPrefix() => _campaign.ChampionLap ? "Champion's Circuit · " : "";
+
+        /// <summary>For checks: the subtitle of the last circuit or Tag Cup versus shown, and the last campaign Scout report.</summary>
+        private string LastVersusSubtitle = "";
+        private List<CampaignScenes.Scout> LastScouts = new List<CampaignScenes.Scout>();
+
+        /// <summary>The key a circuit or Tag Cup match's measurements are read under: "ng:" + key in a champion lap (Circuits.AdviceKey).</summary>
+        private string AdviceKey(string matchKey) => _campaign.Profile is Profile p ? _campaign.Circuits.AdviceKey(p, matchKey) : matchKey;
+
+        /// <summary>What was measured at a circuit or Tag Cup match, under its advice key (the Stuck? panel and its offer).</summary>
+        private IEnumerable<MeasuredOption> CircuitAdvice(string matchKey) => _campaign.Advice.For(AdviceKey(matchKey));
+
+        /// <summary>The toss tip at a circuit or Tag Cup match, from its measurements under the advice key.</summary>
+        private (string hint, bool first)? CircuitToss(string matchKey, string partnerId = "", string partnerDeck = "")
+        {
+            var key = AdviceKey(matchKey);
+            return MeasuredToss(_campaign.Advice.For(key).Concat(_campaign.TossAdvice.For(key)), partnerId, partnerDeck);
+        }
+
         /// <summary>Before a circuit match; <paramref name="cycled"/>: shown again after the deck arrows (keep that pick).</summary>
         private void ShowVersus(int circuit, int match, bool cycled = false)
         {
             var c = _campaign.Circuits.All[circuit];
-            var m = c.Matches[match];
             var profile = _campaign.Profile!;
+            // The match as this save plays it: in a champion lap its champion deck at full strength (JAK-31, Circuits.Opponent).
+            var m = _campaign.Circuits.Opponent(profile, circuit, match);
+            var championLine = _campaign.Circuits.ChampionLine(profile, circuit, match);
             var choices = PickVersusDeck(cycled);
             bool loaner = _campaign.IsLoanerDeck(_versusDeck!);
             var yourDeck = Loaners.IsLoaner(_versusDeck) ? _campaign.Loaner(_versusDeck, circuit) : _library.Load(_versusDeck);
@@ -1061,22 +1099,26 @@ namespace YgoCampaign.Game
                 DeckNote = theirDeck.Note("era").Length > 0 ? $"({theirDeck.Note("era")})" : "",
                 Showcase = CampaignScenes.ShowcaseOf(theirDeck, _cardPack!),
                 // The circuit's final: their line before the deciding duel when the circuit has one.
-                Quote = Circuits.IsFinal(c, match) && c.FinalLine.Length > 0 ? c.FinalLine : m.Character.IntroFor(c.Matches.Take(match).Any(earlier => earlier.Character.Id == m.Character.Id)), Portraits = { m.Character.Id },
+                Quote = championLine.Length > 0 ? championLine
+                    : Circuits.IsFinal(c, match) && c.FinalLine.Length > 0 ? c.FinalLine : m.Character.IntroFor(c.Matches.Take(match).Any(earlier => earlier.Character.Id == m.Character.Id)), Portraits = { m.Character.Id },
                 Detail = m.Character.StyleSummary + (wins + losses > 0 ? $"\nYour record against them: {wins}-{losses}" : "\nFirst meeting"),
             };
             BossSting(BossMusic.ForMatch(_campaign.Circuits, circuit, match), cycled);
-            _scenes.ShowVersus(c.Name, (Circuits.IsFinal(c, match) ? "Circuit final · " : "") + $"Match {match + 1} of {c.Matches.Count}", you, them,
+            LastVersusSubtitle = ChampionsPrefix() + (Circuits.IsFinal(c, match) ? "Circuit final · " : "") + $"Match {match + 1} of {c.Matches.Count}";
+            _scenes.ShowVersus(c.Name, LastVersusSubtitle, you, them,
                 start: () =>
                 {
                     seed++;
                     BeginLiveDuel(LiveDuels.Circuit, circuit, match); // live from here: closing the app now is a loss at the next launch
                     CoinToss("You", m.Character.Name, _versusDeck ?? profile.Deck, m.Deck, () => StartCampaignDuel(circuit, match),
-                        measured: MeasuredToss(Profile.MatchKey(circuit, match)));
+                        measured: CircuitToss(Profile.MatchKey(circuit, match)));
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowVersus(circuit, match, cycled: true); },
-                scouts: Scouts((m.Character.Name, m.Deck)), stuck: Stuck(Profile.MatchKey(circuit, match), false, new[] { m.Character.Id }, m.Deck), quiet: cycled,
-                offer: OwnOffer(Profile.MatchKey(circuit, match), false, new[] { m.Character.Id }, circuit, () => ShowVersus(circuit, match, cycled: true)),
+                // The loss streak stays the match's own key; the measured advice reads the champion lap's (Circuits.AdviceKey).
+                scouts: Scouts((m.Character.Name, m.Deck)), stuck: Stuck(Profile.MatchKey(circuit, match), CircuitAdvice(Profile.MatchKey(circuit, match)), false, new[] { m.Character.Id }, m.Deck), quiet: cycled,
+                offer: OwnOffer(Profile.MatchKey(circuit, match), CircuitAdvice(Profile.MatchKey(circuit, match)), false, new[] { m.Character.Id }, _campaign.Rules(circuit),
+                    () => ShowVersus(circuit, match, cycled: true)),
                 note: TakeOwnedNote(), texts: _campaign.TextsLine(yourDeck, _campaign.Rules(circuit)));
         }
 
@@ -1160,7 +1202,8 @@ namespace YgoCampaign.Game
         private void ShowTagVersus(int cup, int match, string partnerId, bool cycled = false)
         {
             var c = _campaign.Circuits.TagCups[cup];
-            var (lead, second) = c.Matches[match];
+            // The pair as this save plays them: in a champion lap their champion decks (JAK-31, Circuits.TagOpponents).
+            var (lead, second) = _campaign.Circuits.TagOpponents(_campaign.Profile!, cup, match);
             var partner = _roster.First(p => p.Id == partnerId);
             var profile = _campaign.Profile!;
             Deck Load(string name) => _library.Contains(name) ? _library.Load(name) : new Deck();
@@ -1184,19 +1227,20 @@ namespace YgoCampaign.Game
                 Detail = $"{lead.Character.Name}: {lead.Character.StyleSummary}\n{second.Character.Name}: {second.Character.StyleSummary}", Quote = lead.Character.Intro,
             };
             BossSting(BossMusic.ForTagCup(_campaign.Circuits, cup, match), cycled);
-            _scenes.ShowVersus(c.Name, $"Tag match {match + 1} of {c.Matches.Count}", you, them,
+            LastVersusSubtitle = ChampionsPrefix() + $"Tag match {match + 1} of {c.Matches.Count}";
+            _scenes.ShowVersus(c.Name, LastVersusSubtitle, you, them,
                 start: () =>
                 {
                     seed++;
                     BeginLiveDuel(LiveDuels.TagCup, cup, match, partnerDeck: partnerDeckName);
                     CoinToss($"You & {partner.Name}", $"{lead.Character.Name} & {second.Character.Name}", _versusDeck!, lead.Deck, () => StartCampaignTag(cup, match, partnerId),
-                        tag: true, measured: MeasuredToss(Circuits.TagKey(cup, match), partnerId, partnerDeckName));
+                        tag: true, measured: CircuitToss(Circuits.TagKey(cup, match), partnerId, partnerDeckName));
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowTagVersus(cup, match, partnerId, cycled: true); },
                 scouts: Scouts((lead.Character.Name, lead.Deck), (second.Character.Name, second.Deck)),
-                stuck: Stuck(Circuits.TagKey(cup, match), true, new[] { lead.Character.Id, second.Character.Id }, lead.Deck, second.Deck), quiet: cycled,
-                offer: OwnOffer(Circuits.TagKey(cup, match), true, new[] { lead.Character.Id, second.Character.Id }, c.After,
+                stuck: Stuck(Circuits.TagKey(cup, match), CircuitAdvice(Circuits.TagKey(cup, match)), true, new[] { lead.Character.Id, second.Character.Id }, lead.Deck, second.Deck), quiet: cycled,
+                offer: OwnOffer(Circuits.TagKey(cup, match), CircuitAdvice(Circuits.TagKey(cup, match)), true, new[] { lead.Character.Id, second.Character.Id }, _campaign.Rules(c.After),
                     () => ShowTagVersus(cup, match, partnerId, cycled: true)),
                 note: TakeOwnedNote(), texts: _campaign.TextsLine(mine, _campaign.Rules(c.After), partnerDeckName));
         }
@@ -1219,7 +1263,7 @@ namespace YgoCampaign.Game
 
         private void StartCampaignTag(int cup, int match, string partnerId)
         {
-            var (lead, second) = _campaign.Circuits.TagCups[cup].Matches[match];
+            var (lead, second) = _campaign.Circuits.TagOpponents(_campaign.Profile!, cup, match);
             var partner = _roster.FindIndex(p => p.Id == partnerId);
             // The deck they bring and how sharply they play follow your bond with them (TagPartners).
             var partnerDeck = _campaign.PartnerDeck(_roster[partner]);
@@ -1264,10 +1308,13 @@ namespace YgoCampaign.Game
             };
             if (winner == 0)
             {
-                int prize = reward.Summary.Contains("cleared") ? c.Prize : 0;
+                // A clear pays the prize once per save: a clear after it was paid (a champion's first win) pays none (JAK-31).
+                int prize = reward.Summary.Contains("cleared") && !reward.Champion ? c.Prize : 0;
                 if (TeamHasLoaner(_tag, ""))
                     // A loaner pays half the duel's DP (the prize in full): what was paid, not the cup's rates.
                     r.Earnings.Add((WinLabel(reward, loaner: true), reward.Dp - prize));
+                else if (reward.Champion)
+                    r.Earnings.Add((ChampionWinLabel, reward.Dp - prize));
                 else
                 {
                     // What DuelReward says was paid: a rematch's RepeatWinDp, or the win before its first-win bonus.
@@ -1278,7 +1325,7 @@ namespace YgoCampaign.Game
             else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             bool tagCleared = winner == 0 && reward.Summary.Contains("cleared");
-            if (tagCleared && c.Prize > 0) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
+            if (tagCleared && c.Prize > 0 && !reward.Champion) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
             if (tagCleared) { r.Tier = RewardTier.Clear; r.Ribbon = $"TAG CUP CLEARED · {c.Name}"; }
             if (winner != 0) r.Next = StuckLine;
             else if (Enumerable.Range(0, c.Matches.Count).Where(m => !profile.MatchWins.ContainsKey(Circuits.TagKey(cup, m))).DefaultIfEmpty(-1).First() is int nextTag && nextTag >= 0)
@@ -1288,7 +1335,9 @@ namespace YgoCampaign.Game
             r.Record = $"Tag Cups cleared: {Enumerable.Range(0, circuits.TagCups.Count).Count(t => circuits.IsTagCupCleared(t, profile))} of {circuits.TagCups.Count}";
             foreach (var up in reward.LevelUps)
                 r.Unlocks.Add($"Level {up.Level}!" + (up.Tokens > 0 ? $" +{up.Tokens} Card Token{(up.Tokens > 1 ? "s" : "")}" : ""));
-            if (reward.Summary.Contains("cleared")) r.Unlocks.Add($"{c.Name} cleared!" + (reward.Tokens > 0 ? $" +{reward.Tokens} Card Token" : ""));
+            if (reward.Summary.Contains("cleared"))
+                r.Unlocks.Add(reward.Champion ? $"{c.Name} cleared again!" + (reward.Tokens > 0 ? $" +{reward.Tokens} Card Token" : "") + " (prize paid on your first lap)"
+                    : $"{c.Name} cleared!" + (reward.Tokens > 0 ? $" +{reward.Tokens} Card Token" : ""));
             if (winner == 0)
                 foreach (var recipe in RecipeBook.JustUnlockedTag(_campaign.Circuits, _campaign.Profile!, cup, match))
                     r.Unlocks.Add($"Recipe unlocked: {recipe.Owner.Name}'s {DeckTitle(recipe.Deck)}. Find it in the Recipe Book.");
@@ -1303,7 +1352,7 @@ namespace YgoCampaign.Game
 
         private void StartCampaignDuel(int circuit, int match)
         {
-            var m = _campaign.Circuits.All[circuit].Matches[match];
+            var m = _campaign.Circuits.Opponent(_campaign.Profile!, circuit, match);
             _pickCharacter[0] = -1;
             _pickDeck[0] = TakeVersusDeck();
             _pickCharacter[1] = Math.Max(0, _roster.FindIndex(p => p.Id == m.Character.Id));
@@ -1801,6 +1850,13 @@ namespace YgoCampaign.Game
                 // Slots: 0 your lead, 1 your partner, 2 their lead, 3 their partner.
                 _players = new[] { tag.YouPlay ? You() : _roster[tag.Characters[0]], _roster[tag.Characters[2]] };
                 _partners = new[] { tag.PartnerStyle ?? _roster[tag.Characters[1]], _roster[tag.Characters[3]] };
+                // A Tag Cup's other team in a champion lap: full strength (Circuits.ChampionStyle), as a ladder seat is.
+                if (campaignTag is { } champTag && _campaign.Profile is Profile tagProfile && Circuits.IsChampionLap(tagProfile))
+                {
+                    var (champLead, champPartner) = _campaign.Circuits.TagOpponents(tagProfile, champTag.cup, champTag.match);
+                    _players[1] = champLead.Character;
+                    _partners[1] = champPartner.Character;
+                }
                 decks = new[] { LoadDeck(tag.Decks[0]), LoadDeck(tag.Decks[2]) };
                 // Your partner answers to the list as you do (era-limited play); the other team plays its decks as built.
                 var partnerDeck = LoadDeck(tag.Decks[1]);
@@ -1829,6 +1885,9 @@ namespace YgoCampaign.Game
                     ladderSeat != null ? Ladder.Opponent(ladderSeat)
                     // A road seat: RoadPlay.Next's copy at skill 1.0 (DuelController.Road).
                     : _roadDuel != null ? _roadDuel.Opponent
+                    // A circuit match in a champion lap: Circuits.Opponent's copy at skill 1.0 (JAK-31).
+                    : campaignMatch is { } champMatch && _campaign.Profile is Profile matchProfile && Circuits.IsChampionLap(matchProfile)
+                        ? _campaign.Circuits.Opponent(matchProfile, champMatch.circuit, champMatch.match).Character
                     : alleyTable != null && _alleyWho != null ? _alleyWho : alleyBracket && _bracketSides[1] != null ? _bracketSides[1]! : _roster[_pickCharacter[1]],
                 };
                 _partners = Array.Empty<Personality>();
@@ -6296,10 +6355,13 @@ namespace YgoCampaign.Game
             };
             if (winner == 0)
             {
-                int prize = reward.ClearedCircuit != null ? c.Prize : 0;
+                // A clear pays the prize once per save: a clear after it was paid (a champion's first win) pays none (JAK-31).
+                int prize = reward.ClearedCircuit != null && !reward.Champion ? c.Prize : 0;
                 if (_campaign.IsLoanerDeck(_pickDeck[0]))
                     // A loaner pays half the duel's DP (the prize in full): what was paid, not the circuit's rates.
                     r.Earnings.Add((WinLabel(reward, loaner: true), reward.Dp - prize));
+                else if (reward.Champion)
+                    r.Earnings.Add((ChampionWinLabel, reward.Dp - prize));
                 else
                 {
                     // What DuelReward says was paid: a rematch's RepeatWinDp, or the win before its first-win bonus.
@@ -6310,7 +6372,7 @@ namespace YgoCampaign.Game
             else r.Earnings.Add((winner == 1 ? "For the duel" : "Draw", reward.Dp));
             foreach (var up in reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             // The clear's prize counts last among the rows, with a brighter chime (REWARDS-UI 1.4, Clear).
-            if (winner == 0 && reward.ClearedCircuit != null) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
+            if (winner == 0 && reward.ClearedCircuit != null && !reward.Champion) { r.Earnings.Add(($"{c.Name} prize", c.Prize)); r.PrizeRow = r.Earnings.Count - 1; }
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (reward.Exp, profile.Level, into, needed);
             int wins = profile.WinsAgainst(opponent.Id), losses = profile.Losses.TryGetValue(opponent.Id, out var l) ? l : 0;
@@ -6330,7 +6392,9 @@ namespace YgoCampaign.Game
             }
             if (reward.ClearedCircuit != null)
             {
-                r.Unlocks.Add($"{c.Name} cleared!" + (reward.Tokens > 0 ? $" +{reward.Tokens} Card Token{(reward.Tokens > 1 ? "s" : "")}: trade for any card at the Card Trader" : ""));
+                r.Unlocks.Add(reward.Champion
+                    ? $"{c.Name} cleared again!" + (reward.Tokens > 0 ? $" +{reward.Tokens} Card Token{(reward.Tokens > 1 ? "s" : "")}" : "") + " (prize paid on your first lap)"
+                    : $"{c.Name} cleared!" + (reward.Tokens > 0 ? $" +{reward.Tokens} Card Token{(reward.Tokens > 1 ? "s" : "")}: trade for any card at the Card Trader" : ""));
                 foreach (var cup in circuits.TagCups.Where(t => t.After == circuit))
                     r.Unlocks.Add($"New Tag Cup: {cup.Name}. Team up with a duelist you've beaten");
             }
@@ -6344,7 +6408,8 @@ namespace YgoCampaign.Game
                     r.Unlocks.Add("Card Shop: the OCG import shelf is open. Packs of cards the TCG never printed");
                 var next = circuit + 1;
                 // (Only your team answers to the lists, and only in era-limited play.)
-                if (profile.EraLimited && reward.UnlockedCircuit.Banlist.Length > 0 && reward.UnlockedCircuit.Banlist != c.Banlist)
+                // (A champion lap plays every circuit under the Gauntlet's list: no new list ahead.)
+                if (profile.EraLimited && !_campaign.ChampionLap && reward.UnlockedCircuit.Banlist.Length > 0 && reward.UnlockedCircuit.Banlist != c.Banlist)
                 {
                     var problems = _campaign.Problems(_library.Load(profile.Deck), next).Count(p => p.Message.Contains(reward.UnlockedCircuit.Banlist));
                     r.Unlocks.Add($"New ban list ahead: {reward.UnlockedCircuit.Banlist}" + (problems > 0 ? $" ({problems} card{(problems == 1 ? "" : "s")} in your deck must go)" : ""));
@@ -6396,7 +6461,8 @@ namespace YgoCampaign.Game
                     r.CrownOver = $"{c.Band.ToUpperInvariant()} BAND";
                     r.CrownBig = "CLEARED";
                     r.CrownOpens = next != null ? $"The {next.Band} band opens: {next.Name}" : "Every band cleared.";
-                    r.CrownPrize = $"+{c.Prize:N0} DP prize" + (reward.Tokens > 0 ? $" · +{reward.Tokens} Card Token{(reward.Tokens == 1 ? "" : "s")}" : "");
+                    r.CrownPrize = (reward.Champion ? "Prize paid on your first lap" : $"+{c.Prize:N0} DP prize")
+                                   + (reward.Tokens > 0 ? $" · +{reward.Tokens} Card Token{(reward.Tokens == 1 ? "" : "s")}" : "");
                 }
                 else
                 {

@@ -4,7 +4,8 @@
 #                        | cupclear:<tag cup> | partner | partner:<character> | guest:<character> (before your first duel
 #                        against that guest) | guestbeat:<character> (your first one-on-one win against that guest, on its
 #                        results; beat:<character> is the signature gift's, already paid for one you met in the circuits)
-#                        | level:<n> | ngplus | library | open:<Library cup> | cupclear:<Library cup> | table:<Library cup> | stamp:<Library cup>
+#                        | level:<n> | ngplus | champions (raised when the campaign screen opens in a champion lap; once)
+#                        | library | open:<Library cup> | cupclear:<Library cup> | table:<Library cup> | stamp:<Library cup>
 #                        | stamp (the first Format Master stamp, at any cup) | final | open:Every Era | round:<n> | cupclear:Every Era
 #                        | locals (your first Library Locals entry) | bracketwin (your first bracket title) | bracketwin:<bracket name>
 #                        | beat:<character> (your first win against them; {card} is their gift, their signature card)
@@ -2090,3 +2091,11 @@ scene: roadchampbeat-artmage
 when: roadchampbeat:artmage
 place: bus
 artmage: Take a deck off my wall on your way out. Not that one. ...Fine. That one.
+
+# The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md): the first campaign screen in a champion lap, once.
+scene: champions-circuit
+when: champions
+old-gus: Word got round you're back at table one. Every regular rebuilt their deck last night.
+hollis: A champion's lap. Expect every duelist to have read your notes.
+vera: They're all coming for you now. Good. So am I.
+old-gus: Same tables. Different decks. Don't look at me, I just sell the sleeves.

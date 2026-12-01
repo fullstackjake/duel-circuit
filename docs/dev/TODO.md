@@ -37,6 +37,25 @@ in this order:
 - Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
   rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
 
+## The Champion's Circuit (built 2026-11-30; docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md, "As built (2026-11-30)"; Linear JAK-31)
+
+- [x] **Built (B2 of the game review):** New Game+ after a Gauntlet clear is a harder second lap: 18 stronger decks at full
+  strength (`ngplus:` lines in `circuits.txt`), prizes once per save, a first win pays 150 + a quarter of the first-lap win
+  DP, the three gated No Limits upgrades, the Recipe Book kept across New Game+, tag partners bringing their champion
+  deck. `--champions-test`, `--arbitrage --only Champions`, `-championscheck`. Not committed until the owner says.
+- [x] **The guest New Game+ pay oddity** (see "The climb" above): closed by the same build.
+- [x] **The Recipe Book and the tag partners' choices after New Game+:** the Recipe Book no longer relocks, and a partner's
+  choices no longer shrink to their first deck (kept recipes count; spec section 2.7).
+- [ ] **The measurement is not finished.** Its remaining runs and the `ng:` toss and wall advice files
+  (`campaign/toss-advice.txt`, `campaign/wall-advice.txt`) are not written, so the Stuck? advice and the toss tip in a
+  champion lap fall back to the unmeasured path until they are.
+- [ ] **`-alleycheck` fails 4 rows (7, two of 8, 23) and needs an owner.** Row 23 expects two posters; the Road added
+  one.
+- [ ] **The champion bond line fills its small box at 1280x720.** Check the Tag Cup screen's bond line there.
+- [ ] **Character `win:`/`lose:` lines may name old-deck cards in a champion lap** (the versus lines are covered by
+  `ngline:` and `ngfinalline:`; the lines after a duel are unchanged).
+- [ ] **Not checked:** 1920x1080 and Windows.
+
 ## Rewards that feel like rewards (built 2026-11-30; docs/dev/REWARDS-SPEC-2026-11-30.md, "As built (2026-11-30)"; Linear JAK-34 with JAK-9)
 
 - [x] **Built:** the results count-up and five tiers, the unlock cards one at a time, the Trader button (key T), the pack
@@ -97,8 +116,9 @@ in this order:
     characters, is unseen (finding 2).
   - The stars are about 10.7 px at 1280x720 (16 px at 1080), gold against grey is close (finding 4).
   - Steps that could pass with the feature broken, or assert less than the spec: its section 6.
-  - After New Game+, a "once" guest beaten before pays the full win rate without the prize (as built; flagged for the
-    owner: does he expect 150?).
+  - [x] After New Game+, a "once" guest beaten before pays the full win rate without the prize (as built; flagged for
+    the owner: does he expect 150?). Done 2026-11-30 (JAK-31): a guest beaten in an earlier cycle pays the rematch rate,
+    150 DP with token-only level-ups, and every guest's prize pays once per save.
 
 ## Type scale and fonts (R1, R2 and R3 built 2026-11-21; docs/dev/TYPE-AND-FONTS-SPEC-2026-11-21.md, "As built: R1", "As built: R2" and "As built: R3")
 
@@ -166,8 +186,9 @@ Built and reviewed (one fix round). The Evidence Collector's report is
 
 - [x] **Plain cards** (docs/dev/PLAIN-CARDS-SPEC-2026-11-20.md): built 2026-11-21 (section above).
 - [ ] **From the game review** (docs/dev/PRODUCTION-REVIEW-GAME-2026-11-20.md), each its own spec: Vera's rival matches,
-  the Champion's Circuit (New Game+), Hollis's lessons, Gus's puzzle book. Tickets: Linear JAK-30 to JAK-33 (project
-  "New content"); the rewards screen (built 2026-11-30, see above), editor extras and audio pass 2 are JAK-34 to JAK-36.
+  the Champion's Circuit (New Game+; built 2026-11-30, see its section above), Hollis's lessons, Gus's puzzle book.
+  Tickets: Linear JAK-30 to JAK-33 (project "New content"); the rewards screen (built 2026-11-30, see above), editor
+  extras and audio pass 2 are JAK-34 to JAK-36.
 - [ ] **From the UI review** (docs/dev/PRODUCTION-REVIEW-UI-2026-11-20.md), each its own spec: the type scale and
   fonts (the owner picks one of the three font pairs in the Plain cards spec's appendix), then pack opening and results.
 

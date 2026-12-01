@@ -55,6 +55,10 @@ namespace Ygo.Engine.Campaign
         /// (their own while there's no other); anyone else their own first deck, and from <see cref="DeckBond"/> wins
         /// every deck you've beaten them with too. With <see cref="HasOwnDeck"/>, the shop regular adds <see cref="KitOwnDeck"/>
         /// after your decks, or brings it first (then the Synchrons) while there's no other.
+        /// In a champion lap (<see cref="Circuits.IsChampionLap"/>; CHAMPIONS-CIRCUIT-SPEC section 2.7) anyone else brings their champion
+        /// deck first (<see cref="Circuits.ChampionDeckOf"/>), and from <see cref="DeckBond"/> also the decks they played in the
+        /// matches you've beaten them at this cycle, then their own first deck. In any lap, from <see cref="DeckBond"/>, every deck
+        /// of theirs whose recipe is kept from an earlier cycle (<see cref="RecipeBook.KeptKey"/>).
         /// </summary>
         public static List<string> DeckChoices(Personality p, Circuits circuits, Profile profile, IEnumerable<string> yourDecks)
         {
@@ -66,20 +70,30 @@ namespace Ygo.Engine.Campaign
                 if (!lent.Contains(KitOwnDeck)) lent.Add(KitOwnDeck);
                 return lent;
             }
+            bool champion = Circuits.IsChampionLap(profile);
             var decks = new List<string>();
-            if (p.Decks.Count > 0) decks.Add(p.Decks[0]);
+            var first = champion ? circuits.ChampionDeckOf(profile, p) : "";
+            if (first.Length > 0) decks.Add(first);
+            else if (p.Decks.Count > 0) decks.Add(p.Decks[0]);
             if (profile.WinsAgainst(p.Id) < DeckBond) return decks;
+            // The decks they played in matches won this cycle (Opponent/TagOpponents: the matches themselves outside a champion lap).
             for (int c = 0; c < circuits.All.Count; c++)
                 for (int m = 0; m < circuits.All[c].Matches.Count; m++)
-                    if (circuits.All[c].Matches[m].Character.Id == p.Id && profile.HasWon(c, m)) decks.Add(circuits.All[c].Matches[m].Deck);
+                    if (circuits.All[c].Matches[m].Character.Id == p.Id && profile.HasWon(c, m)) decks.Add(circuits.Opponent(profile, c, m).Deck);
             for (int t = 0; t < circuits.TagCups.Count; t++)
                 for (int m = 0; m < circuits.TagCups[t].Matches.Count; m++)
                 {
                     if (!profile.MatchWins.ContainsKey(Circuits.TagKey(t, m))) continue;
                     var (lead, second) = circuits.TagCups[t].Matches[m];
-                    if (lead.Character.Id == p.Id) decks.Add(lead.Deck);
-                    if (second.Character.Id == p.Id) decks.Add(second.Deck);
+                    if (lead.Character.Id != p.Id && second.Character.Id != p.Id) continue;
+                    var played = circuits.TagOpponents(profile, t, m);
+                    if (lead.Character.Id == p.Id) decks.Add(played.lead.Deck);
+                    if (second.Character.Id == p.Id) decks.Add(played.partner.Deck);
                 }
+            if (champion && p.Decks.Count > 0) decks.Add(p.Decks[0]);
+            // Their decks whose recipes are kept from an earlier cycle ("recipekept:<owner>|<deck>"), in key order.
+            var kept = RecipeBook.KeptPrefix + RecipeBook.Key(p.Id, "");
+            decks.AddRange(profile.Unlocks.Where(k => k.StartsWith(kept, StringComparison.Ordinal)).Select(k => k.Substring(kept.Length)).OrderBy(d => d, StringComparer.Ordinal));
             return decks.Where(d => d.Length > 0).Distinct().ToList();
         }
 
@@ -111,16 +125,21 @@ namespace Ygo.Engine.Campaign
             return p.PartnerLine.Length > 0 ? p.PartnerLine : p.Intro;
         }
 
-        /// <summary>How the partner plays: at <see cref="SharpBond"/> wins (or the shop regular) at least <see cref="SharpSkill"/>.</summary>
+        /// <summary>
+        /// How the partner plays: at <see cref="SharpBond"/> wins (or the shop regular) at least <see cref="SharpSkill"/>; in a champion
+        /// lap anyone but the shop regular at <see cref="Circuits.ChampionSkill"/> (<see cref="Circuits.ChampionStyle"/>), except a
+        /// guest-only partner, who has no champion deck (<see cref="Circuits.HasChampionDeck"/>) and plays as in the first lap.
+        /// </summary>
         public static Personality Playing(Personality p, Profile profile)
         {
+            if (!IsShopRegular(p) && Circuits.IsChampionLap(profile) && Circuits.HasChampionDeck(p)) return Circuits.ChampionStyle(p);
             if ((!IsShopRegular(p) && profile.WinsAgainst(p.Id) < SharpBond) || p.Skill >= SharpSkill) return p;
             var sharp = p.Copy();
             sharp.Skill = SharpSkill;
             return sharp;
         }
 
-        /// <summary>The bond in a few words: what it gives now, and what the next win brings.</summary>
+        /// <summary>The bond in a few words: what it gives now, and what the next win brings (a champion lap's own words: spec 2.7).</summary>
         public static string Bond(Personality p, Profile profile)
         {
             if (IsShopRegular(p))
@@ -131,6 +150,13 @@ namespace Ygo.Engine.Campaign
             var gift = p.Signature.Length > 0 ? $"bond {SharpBond}: their {p.Signature}" : "";
             var cards = wins >= SharpBond ? "" : wins >= DeckBond ? (gift.Length > 0 ? " · " + gift : "")
                 : $" · bond {DeckBond}: one trade" + (gift.Length > 0 ? " · " + gift : "");
+            if (Circuits.IsChampionLap(profile) && Circuits.HasChampionDeck(p))
+            {
+                const string champion = "champion's deck, full strength";
+                if (wins >= SharpBond) return $"beaten {wins}x · {champion} · bond: any deck you've beaten them with";
+                if (wins >= DeckBond) return $"beaten {wins}x · {champion} · bond: any deck you've beaten them with{cards}";
+                return $"beaten {wins}x · {champion} · {DeckBond - wins} more win{(DeckBond - wins == 1 ? "" : "s")}: pick their deck{cards}";
+            }
             if (wins >= SharpBond) return $"beaten {wins}x · bond: any deck you've beaten them with, their sharpest play";
             if (wins >= DeckBond) return $"beaten {wins}x · bond: any deck you've beaten them with · {SharpBond - wins} more win{(SharpBond - wins == 1 ? "" : "s")}: sharper play{cards}";
             return $"beaten {wins}x · {DeckBond - wins} more win{(DeckBond - wins == 1 ? "" : "s")}: pick their deck{cards}";

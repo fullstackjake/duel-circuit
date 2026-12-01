@@ -906,6 +906,23 @@ Recommendation first; the default is what gets built if there's no answer.
 - **Decision 8: Tag Cup partners bring their champion deck** in a champion lap (a `TagPartners` change, on top of the
   Kit work in docs/dev/KIT-DECK-SPEC-2026-11-30.md).
 
+**Also decided (owner, 2026-11-30, before the build):** Rafael keeps `chaos-ritual` in his Gauntlet match (his No Limits
+deck appears only at his own final); champion-lap Tag Cup partners play at skill 1.0. The build runs with Opus for
+engine, Unity, review and the test pass, Sonnet for data entry, lines and docs, and the full measurement.
+
+**Decided (owner, 2026-11-30, during the build):**
+- Era-limited champion laps use the Gauntlet's card texts as well as its ban list (`CampaignState.CircuitTexts`).
+- The reduced first-win rate outside a champion lap is labelled "(first win, prize already paid)"; the champion wording
+  ("(champion's first win)") is only for a champion lap.
+- "Edit deck" is not offered on a partner's gated No Limits build (`CampaignState.IsNoLimitsBuild`): it plays as built.
+
+**Defaults chosen by the build (say if you want them changed):**
+- Two `ngline:` lines for the Gauntlet band. `circuits.txt` has seven bands (the Gauntlet is its own); the spec counted
+  six, so 14 lines in all, not 12.
+- The Tag Cup measurement draws its loaners and partners from every recipe (`--wall-study --pool all`), because a
+  champion save keeps its Recipe Book.
+- `blitzclique` got a scouting `turn:` line ("second"), because the deck ratings mark it better going second.
+
 1. **The reference deck and the Gauntlet's final.** Recommended (default): measure against `kashtira` and
    `tearlaments`, curve 60-65 down to 45; keep Kelda's `ishizu-tearlaments` as the Gauntlet's final even though
    `kashtira` won 25% there (it is the first lap's final too, and the lap should end on its hardest match). *Or* give
@@ -944,6 +961,126 @@ Recommendation first; the default is what gets built if there's no answer.
 | Evidence pass | Opus | 3 |
 | Docs (`docs/CAMPAIGN.md` "New Game+", `docs/PLAYING.md`) | Sonnet | 1 |
 | **Total** | | **about 30-37 agent-hours, plus 11-13 h of machine time** |
+
+## As built (2026-11-30)
+
+Built as specified, with these differences and additions. Agents: engine (general-purpose, Opus); data and lines
+(general-purpose, Sonnet); harness (general-purpose, Opus); Unity (Unity Architect, Opus); two independent reviews (Code
+Reviewer, Opus), one fix round each; Evidence Collector (Opus); docs (Technical Writer, Sonnet).
+
+**Measurement.**
+Run from a snapshot harness (`build/bin/snap-champions`, raw output in `build/champions/`), 16 duels a row, on 7 of 10
+cores (59-64 min per 83-row run). Order: seed 1 with `kashtira` and with `tearlaments`, the gated rows, the Tag Cups
+(`--wall-study --ngplus --pool all`), then seed 2 with both decks.
+
+*Seed 1, both decks (32 duels a row, about ±9 points), the table as section 2.4 has it.* The character barely moves a
+row (every CPU plays at 1.0): the same deck gave nearly the same result whoever held it. Gate mean by deck:
+
+| Deck | Gate mean | Deck | Gate mean |
+|---|---|---|---|
+| tenpai-dragon | 77 | kashtira (mirror) | 53 |
+| bystial-dragon-link | 77 | dark-magician-chaos-ritual | 53 |
+| k9-vanquish-soul | 69 | branded-despia | 50 |
+| ryzeal | 69 | sacred-beast | 49 |
+| thunder-dragon | 67 | tearlaments | 44 |
+| radiant-typhoon | 62 | ishizu-tearlaments (Kelda's final) | 44 |
+| spright | 60 | angelechy | 33 |
+| light-and-darkness | 56 | chaos-ritual | 31 |
+| mitsurugi | 55 | | |
+| blitzclique | 55 | | |
+
+`tearlaments` beat `tenpai-dragon` 93%, `thunder-dragon` 75-87% and `k9-vanquish-soul` 68-81%, and lost to
+`chaos-ritual` (18%); section 2.4's "Meas." column had only `kashtira`.
+
+*Swap round 1 (2026-11-30, from seed 1; by deck only, every CPU still at 1.0; no deck twice in a circuit; every new
+deck rates at or above the match's first-lap deck):*
+
+| Key | Was (gate mean) | Now (deck's gate mean) | Why |
+|---|---|---|---|
+| 0.0 Ryo | bystial-dragon-link (69) | radiant-typhoon (62) | over 65 |
+| 1.0 Brask | tenpai-dragon (72) | radiant-typhoon (62) | over 65 |
+| 2.0 Old Gus | bystial-dragon-link (81) | spright (60) | over 65 |
+| 3.0 Vera | tenpai-dragon (75) | mitsurugi (55) | over 65; her family |
+| 5.2 Jiro | tenpai-dragon (75) | spright (60) | over 65 |
+| 6.0 Juniper | bystial-dragon-link (81) | mitsurugi (55) | over 65 |
+| 7.0 Damon | k9-vanquish-soul (66) | mitsurugi (55) | over the band's 52-60 |
+| 8.0 Bunny Rex | k9-vanquish-soul (72) | dark-magician-chaos-ritual (53) | over 65 |
+| 8.2 Unit QL-1 | tenpai-dragon (90) | light-and-darkness (56) | over 65 |
+| 10.2 Fern | tenpai-dragon (75) | mitsurugi (55) | over 65 |
+| 12.1 Sorrel | k9-vanquish-soul (69) | kashtira (53) | over 65 |
+| 13.2 Mae | angelechy (34) | blitzclique (55) | under 45 |
+| 14.3 Kenta (F) | ryzeal (68) | kashtira (53) | over 65 |
+| 15.3 Linden (F) | chaos-ritual (31) | branded-despia (50) | under 45 |
+| 17.0 Volta | ryzeal (68) | dark-magician-chaos-ritual (53) | over 65 |
+| 19.0 Sumire | chaos-ritual (31) | kashtira (53) | under 45 |
+| 21.0 Aurum | ryzeal (72) | branded-despia (50) | over 65, in the Gauntlet |
+
+The "Now" figures are the deck's seed-1 mean in other characters' hands, not yet that row's own measurement; seed 2 runs
+on the swapped table. **Left as they are, out of the 45-65 target:** 15.2 Celeste `angelechy` (31) and 20.3 Lucan
+`chaos-ritual` (31): their own first-lap decks ("same" rows; a champion lap shouldn't field a softer deck than lap
+one); 21.1 Rafael `chaos-ritual` (31): the owner's decision of 2026-11-30; 21.3 Kelda (44): decision 1; 15.1 Nico and
+Nina `ryzeal` (68): their own deck; `tearlaments` rows at 43-46 (17.3, 18.0, 21.2). **Not yet decided, waiting on seed
+2:** `thunder-dragon` (65-72) and `k9-vanquish-soul` (68-72) in the Beginner and Novice bands.
+
+MEASUREMENT-STATUS: (the architect updates this line when the remaining runs finish)
+
+**Engine.**
+- **Review fix, cycle 0 migration:** `Circuits.MigrateChampion` writes a prize key at cycle 0 only for a circuit cleared
+  now or whose own clear scene was seen. The "every circuit up to the furthest" fill is for cycle >= 1 only. A save that
+  cleared the Gauntlet before the October circuits were added keeps their first-lap pay.
+- **Review fix, recipes:** a win counts toward a recipe only when the deck the match plays on this save is the recipe's
+  deck (`RecipeBook.Wins`, `Circuits.DeckAsPlayed`), so a champion-deck win unlocks no first-lap recipe. When a New Game+
+  save without the mark clears the Gauntlet, `Circuits.Record` keeps the recipes open at that moment before it writes the
+  mark.
+- `Profile.NewGamePlus()` without circuits removes `prizes:2026-12`, so the next load's migration restores the recipes.
+  With circuits it keeps them first (`Circuits.KeepRecipes`). It also marks every `guesttag:` win as a paid guest tag
+  prize, as it did for `guest:`.
+- `MigrateChampion` uses the static `Circuits.ClearScenes` and `CupClearScenes` lists (no `Story` at hand when `Migrate`
+  runs). `--champions-test` checks them against `story.txt`.
+- Guests can be tag partners. A guest with no circuit or Tag Cup match has no champion deck: it keeps the first-lap bond
+  line and skill. `TagPartners.Playing` and `Bond` take no `Circuits`, so they ask `Circuits.HasChampionDeck`, a
+  process-wide set the `Circuits` constructor fills when circuits load.
+- `Guest.PrizeOnce` stays in the file format and is read by nothing: `GuestList.PrizeDue` reads `guestprize:` and
+  `guestprizetag:` for every guest.
+- The first-win label outside a champion lap is "(first win, prize already paid)" (`Circuits.WinPart`).
+- The `champions` story trigger is documented in `Story.cs`.
+
+**Harness.**
+- `--champions-test [--break <step,...>]`: ten steps, 15 `--break` names (`ChampionsTest.Breaks`). Also a section of
+  `--campaign-test`.
+- `--circuit-study --ngplus [--nolimits]` and `--wall-study --ngplus [--nolimits]`. `--nolimits` needs `--ngplus` and
+  refuses `--write`. In a champion lap `--era-limited` uses the Gauntlet's list. `--wall-study --ngplus` plays every Tag
+  Cup and none of the guest walls (Seraph's are the first lap's only), and adds the champion partner option.
+- **Spec trap 12 was wrong.** `Playbooks.ForDeck("nl-branded")` is null. No Limits decks resolve their playbook through
+  their `#recipe` note (`Playbooks.RecipeOf(deck)`), as the duel seats them. `--champions-test` step 9 and both studies
+  do the same.
+- `--arbitrage --only Champions` (`Arbitrage.Champions.cs`): C1 the early farm 50 times, C2 three champion laps against a
+  ceiling of 80,000 DP and exactly 47 clear tokens, C3 no sink touched and the ledger balances.
+- `ClimbTest` steps 7 and 7c ignore the champion migration's key families (`prizes:`, `prize:`, `tagprize:`,
+  `recipekept:`, `guestprizetag:`, `champion`). `--champions-test` asserts those instead.
+- `CampaignTest` changes: the `champions` trigger is allowed; the New Game+ guest step reads a rematch (150 DP) for a
+  guest beaten before; step 3b reads every guest's prize once per save.
+
+**Unity.**
+- One shared save load path, `CampaignState.LoadSave`, used by the launch and by the check (`DebugLoadSave`).
+- `-championscheck` refuses a `-mods` that isn't a fresh scratch folder (none given, one of the game's own, or one that
+  already holds a save). A `-championssave` file may not be inside `-mods` or be its save.
+- No live-duel resume path exists: a live duel is settled as a loss on relaunch, so nothing was needed there.
+- The Tag Cup panel has no champion caption (only the circuit panel has one).
+- QA play's tag stand-in reads its advice through `AdviceKey`.
+- A gated No Limits build is never cloned into a deck of yours (`CampaignState.IsNoLimitsBuild`).
+
+**Data.**
+- 104 `ngplus:` lines (83 circuit matches, 21 Tag Cup matches), 22 `ngfinalline:` lines and 14 `ngline:` lines (two
+  for each of seven bands). The four gated rows carry their `| nolimits` suffix.
+- Seven scouting entries; three carry a `turn:` line (`dark-magician-chaos-ritual`, `chaos-ritual`, `blitzclique`).
+- The `champions-circuit` scene is in `story.txt`; the `guests.txt` header and the `circuits.txt` header describe the new
+  rules.
+
+**Accepted edges (generous to the player).**
+- A save at cycle >= 1 from before the `guestprize:` marks is paid a beaten guest's prize once more.
+- On a cycle-0 save, a circuit with no clear scene and no wins stays prize-due.
+- A save taken back to an older build and forward again could be paid a prize twice (older builds are unsupported).
 
 ## 13. Not verified
 

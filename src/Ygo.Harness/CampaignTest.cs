@@ -370,7 +370,7 @@ public static class CampaignTest
         var albumCovers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
         // The themed spreads' (JAK-44): firstspread:<a counted spread in spreads.txt>.
         var albumSpreads = SpreadCatalog.Load(Path.Combine(root, "campaign", SpreadCatalog.FileName));
-        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers, albumSpreads) || ladderData.IsTrigger(t) || roadData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
+        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers, albumSpreads) || ladderData.IsTrigger(t) || roadData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "champions" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
             t == Story.FirstLossEvent || t == Story.FinaleEvent || (t.StartsWith("guest:") && guestIds.Contains(t.Substring(6))) ||
             (t.StartsWith("guestbeat:") && guestIds.Contains(t.Substring(10))) ||
             (t.StartsWith("bracketwin:") && library.Cups.Any(c => t.Substring(11) == c.Name + " Locals")) || t.StartsWith("level:")
@@ -936,6 +936,8 @@ public static class CampaignTest
         if (LadderTest.Run(cards, root) != 0) failures++;
         // The Borrowed Road (docs/dev/ROAD-BUILD-SPEC-2026-11-30.md part C; also alone as --road-test).
         if (RoadTest.Run(cards, root) != 0) failures++;
+        // The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4, JAK-31; also alone as --champions-test).
+        if (ChampionsTest.Run(cards, root) != 0) failures++;
 
         Console.WriteLine($"\n{(failures == 0 ? "All campaign checks passed." : $"{failures} campaign checks failed.")}");
         return failures == 0 ? 0 : 1;
@@ -2001,17 +2003,18 @@ public static class CampaignTest
         var sigProblems = unlocks.SignatureProblems(eraLists);
         Check($"beaten in the circuits first (her gift then: {giftedInCircuit}), her first guest win pays {first.Dp:N0} DP ({first.Summary}) with no second gift "
               + $"({string.Join(", ", firstGrants.Select(g => g.Kind))}) and raises [{string.Join(", ", firstEvents)}], not beat:vera; a rematch pays {again.Dp:N0} (RepeatWinDp) and raises "
-              + $"[{string.Join(", ", againEvents)}], a loss [{string.Join(", ", lossEvents)}]; New Game+'s first win pays {nextCycle.Dp:N0}, no prize again ({nextCycle.FirstWin}) and still no gift; "
+              + $"[{string.Join(", ", againEvents)}], a loss [{string.Join(", ", lossEvents)}]; New Game+'s first win is a rematch: {nextCycle.Dp:N0} DP, no prize again ({nextCycle.FirstWin}) and still no gift; "
               + $"met at circuit {unlocks.MeetCircuit("vera")} (her match's); signature problems: {string.Join("; ", sigProblems)}",
             giftedInCircuit && first.FirstWin && first.Dp == duelDp + vera.Prize && paid == first.Dp + first.LevelUps.Sum(u => u.Dp)
             && !firstGrants.Any(g => g.Kind is GrantKind.RivalGift or GrantKind.BondGift && g.Character == "vera") && !CardUnlocks.Events(firstGrants).Contains("beat:vera")
             && firstEvents.SequenceEqual(new[] { Story.GuestBeatEvent("vera") }) && !again.FirstWin && again.Repeat && again.Dp == Circuits.RepeatWinDp && againEvents.Count == 0 && lossEvents.Count == 0
-            && !nextCycle.FirstWin && nextCycle.Dp == circuits.WinDp(circuits.Current(player)) && !nextGrants.Any(g => g.Kind == GrantKind.RivalGift)
+            && !nextCycle.FirstWin && nextCycle.Repeat && nextCycle.Dp == Circuits.RepeatWinDp && !nextGrants.Any(g => g.Kind == GrantKind.RivalGift)
             && unlocks.MeetCircuit("vera") == veraCircuit && sigProblems.Count == 0);
 
-        // 3b. "prize: <DP> once" (the owner, 2026-11-06): the post-final guests' prizes pay once ever, the others' each cycle.
-        // New Game+ > win > New Game+ > win pays a once guest's prize once; an old save that won it this cycle (its guest:<id>
-        // win, no guestprize mark) keeps it through its next New Game+; a guest without the flag pays again.
+        // 3b. Every guest's prize pays once per save (the Champion's Circuit, decision 3, 2026-11-30; "prize: <DP> once" is still
+        // read, now the rule for all): New Game+ > win > New Game+ > win pays each guest's prize once, and a later cycle's first
+        // win is a rematch (RepeatWinDp); an old save that won it this cycle (its guest:<id> win, no guestprize mark) keeps it
+        // through its next New Game+.
         var onceIds = guests.All.Where(g => g.PrizeOnce).Select(g => g.Character.Id).OrderBy(i => i).ToList();
         var onceProblems = new List<string>();
         foreach (var g in guests.All)
@@ -2024,15 +2027,15 @@ public static class CampaignTest
                 int before = cycler.Dp;
                 var won = GuestList.Record(cycler, circuits, g, false, 0);
                 bool prizePaid = won.FirstWin && won.Dp == circuits.WinDp(circuits.Current(cycler)) + g.Prize;
-                if (!prizePaid && won.Dp != circuits.WinDp(circuits.Current(cycler))) onceProblems.Add($"{g.Character.Id}: cycle {c + 1} paid {won.Dp}");
+                if (!prizePaid && (won.Dp != Circuits.RepeatWinDp || !won.Repeat)) onceProblems.Add($"{g.Character.Id}: cycle {c + 1} paid {won.Dp}");
                 prizes.Add(prizePaid);
                 GuestList.Record(cycler, circuits, g, false, 0);
             }
-            var expected = g.PrizeOnce ? new[] { true, false, false } : new[] { true, true, true };
+            var expected = new[] { true, false, false };
             if (!prizes.SequenceEqual(expected)) onceProblems.Add($"{g.Character.Id}: prizes over three cycles {string.Join("/", prizes)}");
             if (GuestList.PrizeDue(g, cycler) != false) onceProblems.Add($"{g.Character.Id}: still due after a win");
             cycler.NewGamePlus();
-            if (GuestList.PrizeDue(g, cycler) == g.PrizeOnce) onceProblems.Add($"{g.Character.Id}: due after New Game+ is {GuestList.PrizeDue(g, cycler)}");
+            if (GuestList.PrizeDue(g, cycler)) onceProblems.Add($"{g.Character.Id}: due after New Game+ is {GuestList.PrizeDue(g, cycler)}");
         }
         var oldWinner = Profile.New(starter, cards, printings);
         oldWinner.MatchWins[GuestList.Key(ilse, false)] = 1; // won before the mark existed
@@ -2040,10 +2043,10 @@ public static class CampaignTest
         oldWinner.NewGamePlus();
         var oldAfter = GuestList.Record(oldWinner, circuits, ilse, false, 0);
         var onceParse = GuestList.Parse("guest: vera warriors\nprize: 700 once\nguest: ilse modern\nprize: 900\n", roster);
-        Check($"\"prize: once\" guests ({string.Join(", ", onceIds)}) pay their prize once over New Game+ > win > New Game+ > win, the others each cycle; "
+        Check($"every guest (\"prize: once\": {string.Join(", ", onceIds)}; the others too) pays their prize once over New Game+ > win > New Game+ > win, a rematch after; "
               + $"an old save that won Ilse this cycle (due {oldDueBefore}) isn't paid after its New Game+ ({oldAfter.Summary}); the flag parses (700 once, 900 not)"
               + (onceProblems.Count > 0 ? ": " + string.Join("; ", onceProblems.Take(6)) : ""),
-            onceIds.SequenceEqual(new[] { "ilse", "vera" }) && onceProblems.Count == 0 && !oldDueBefore && !oldAfter.FirstWin
+            onceIds.SequenceEqual(new[] { "ilse", "vera" }) && onceProblems.Count == 0 && !oldDueBefore && !oldAfter.FirstWin && oldAfter.Dp == Circuits.RepeatWinDp
             && onceParse.All.Count == 2 && onceParse.All[0].Prize == 700 && onceParse.All[0].PrizeOnce && onceParse.All[1].Prize == 900 && !onceParse.All[1].PrizeOnce);
 
         // 4. Her scouting report is hers: Brask's and Ryo's warriors (the same deck file) don't get it.

@@ -12,10 +12,33 @@
 #                              match N (1-based) as it was before a deck swap: a save that won it keeps that recipe
 #   finalline: <text>          the last match's character says it before the circuit's deciding duel (100 characters at
 #                              most, no #); without one the row and the versus show the intro
+#   ngplus: <N> <deck>         the Champion's Circuit (a New Game+ lap after the Gauntlet): match N (1-based) plays this
+#                              deck at full strength instead of its own. Tag Cups: ngplus: <N> <lead deck> + <partner deck>.
+#                              A deck may be followed by | nolimits <deck> <pilot>: that No Limits deck instead, once you've
+#                              beaten the pilot's build at the No Limits table
+#   ngfinalline: <text>        the last match's character says it in a champion lap, in place of finalline: (100 characters
+#                              at most, no #)
+#   ngline: <band> | <text>    a line any character in that band can say in a champion lap (two per band, at most 100
+#                              characters, no #); put them at the top, before the first circuit
 # Bands follow measured deck strength (campaign/deck-ratings.txt: bot vs bot Elo), not release year; each circuit
 # groups decks from nearby years. The opponents' skill also rises band by band. The late bands (Expert, Master,
 # Gauntlet) pay more per win and bigger prizes, plus Card Tokens per clear: by then a player needs several top decks.
 # The Gauntlet brings back four of the strongest decks (not the Houston bosses just beaten) so the finale is hardest.
+
+ngline: Beginner | I heard the champion signs up here. I built something just for you.
+ngline: Beginner | Everyone at the shop rebuilt their deck last night. Mine's the one that works.
+ngline: Novice | A champion at the Open? Then my deck had better beat the one I brought last time.
+ngline: Novice | You beat me once. I took notes, and the notes grew teeth.
+ngline: Intermediate | Last lap I was a warm-up. This lap, the whole engine's running.
+ngline: Intermediate | Champion or not, I rebuilt this deck for exactly one opponent. Hello.
+ngline: Advanced | Word travels fast in these halls. Every deck got faster. Mine got meaner.
+ngline: Advanced | You remember my old deck. Pity I don't play it anymore.
+ngline: Expert | Experts study the champion. I've replayed every duel you ever won.
+ngline: Expert | I traded my favorite deck for the one that beats yours. It hurt.
+ngline: Master | Top tables only, champion. Show me the deck that beat everyone.
+ngline: Master | No warm-ups up here. Every deck at this table was built to stop yours.
+ngline: Gauntlet | You cleared this room once, champion. We kept the lights on and sharpened everything.
+ngline: Gauntlet | Last tables of the lap. Nobody here is rebuilding. We were already the wall.
 
 circuit: Beginner Circuit
 band: Beginner
@@ -26,6 +49,10 @@ finalline: Okay. Last match of the circuit. I already wrote WIN on the next page
 match: rookie-ryo classic
 match: brask warriors
 match: rookie-ryo warriors
+ngplus: 1 radiant-typhoon
+ngplus: 2 k9-vanquish-soul
+ngplus: 3 thunder-dragon
+ngfinalline: I rebuilt my whole deck, champion! Dragons, this time. The notebook has a brand-new chapter on you.
 
 circuit: Rookie Cup
 band: Beginner
@@ -36,6 +63,10 @@ finalline: I saved my best parts for the last machine of the night. Wind it up!
 match: brask gadgets
 match: old-gus classic
 match: tink gadgets
+ngplus: 1 radiant-typhoon
+ngplus: 2 thunder-dragon
+ngplus: 3 spright
+ngfinalline: I took the machine apart and rebuilt it smaller. Twice the gears, champion. Wind it up!
 
 circuit: Town Tournament
 band: Beginner
@@ -46,6 +77,10 @@ finalline: I hate waiting. I've been waiting for this one since your first night
 match: old-gus zombies
 match: tink stall-burn
 match: vera warriors
+ngplus: 1 spright
+ngplus: 2 radiant-typhoon
+ngplus: 3 mitsurugi
+ngfinalline: I rebuilt everything for this. Blades out. Champion or not, I hit first.
 
 circuit: Regional Qualifier
 band: Beginner
@@ -56,6 +91,10 @@ finalline: One more lecture between you and the regional circuit. I'm told I run
 match: vera zombies
 match: tink gadgets
 match: hollis stall-burn
+ngplus: 1 mitsurugi
+ngplus: 2 thunder-dragon
+ngplus: 3 light-and-darkness
+ngfinalline: Lesson one of the second year: everyone studied you.
 
 circuit: Underdog Open
 band: Novice
@@ -68,6 +107,11 @@ match: frog-ftk frog-ftk
 match: six-samurai six-samurai
 match: spellbook spellbook
 match: burning-abyss burning-abyss
+ngplus: 1 spright
+ngplus: 2 mitsurugi
+ngplus: 3 radiant-typhoon
+ngplus: 4 branded-despia
+ngfinalline: A champion returns like an old verse, and I have rewritten mine. The last line is yours to regret.
 
 circuit: Trap Masters Cup
 band: Novice
@@ -82,6 +126,11 @@ match: zoodiac zoodiac
 match: altergeist altergeist
 was: 1 geargia geargia
 was: 2 domain-monarch domain-monarch
+ngplus: 1 thunder-dragon
+ngplus: 2 k9-vanquish-soul
+ngplus: 3 spright
+ngplus: 4 light-and-darkness
+ngfinalline: I patched every hole you slipped through. Final process, version two. You still lose in it.
 
 circuit: Small Engines Invitational
 band: Novice
@@ -95,6 +144,11 @@ match: runick-spright runick-spright
 match: purrely purrely
 match: yummy yummy
 was: 1 floowandereeze floowandereeze
+ngplus: 1 mitsurugi
+ngplus: 2 spright
+ngplus: 3 radiant-typhoon
+ngplus: 4 dark-magician-chaos-ritual
+ngfinalline: Back for seconds? The chef rewrote the whole menu. Tonight's final course is a showstopper!
 
 circuit: Synchro Dawn Classic
 band: Intermediate
@@ -107,6 +161,11 @@ match: teledad teledad
 match: blackwing blackwing
 match: lightsworn lightsworn
 match: infernity infernity
+ngplus: 1 mitsurugi
+ngplus: 2 thunder-dragon
+ngplus: 3 light-and-darkness
+ngplus: 4 branded-despia
+ngfinalline: Still empty-handed. But I filled the deck with better cards. Funny how that helps.
 
 circuit: Xyz and Link Regionals
 band: Intermediate
@@ -119,6 +178,11 @@ match: dino-rabbit dino-rabbit
 match: inzektor inzektor
 match: qliphort qliphort
 match: gouki gouki
+ngplus: 1 dark-magician-chaos-ritual
+ngplus: 2 spright
+ngplus: 3 light-and-darkness
+ngplus: 4 mitsurugi
+ngfinalline: Rematch, champion! Same ring, harder training. This time the belt stays right where it is.
 
 circuit: Link Age Open
 band: Intermediate
@@ -132,6 +196,11 @@ match: sky-striker machine-re-volt
 match: salamangreat salamangreat
 match: maliss maliss
 was: 2 sky-striker sky-striker
+ngplus: 1 dark-magician-chaos-ritual
+ngplus: 2 thunder-dragon
+ngplus: 3 spright
+ngplus: 4 branded-despia
+ngfinalline: Down the hole again, champion? The rabbit's learned new tricks. Only one of us gets through.
 
 circuit: Golden Age Championship
 band: Advanced
@@ -144,6 +213,11 @@ match: chaos-yata chaos-yata
 match: goat-control goat-control
 match: plant-synchro plant-synchro
 match: dragon-ruler dragon-ruler
+ngplus: 1 dark-magician-chaos-ritual
+ngplus: 2 light-and-darkness
+ngplus: 3 mitsurugi
+ngplus: 4 branded-despia
+ngfinalline: You beat the Rulers once. I came back with fire you've never met. Pick your element, champion.
 
 circuit: Control Kings Cup
 band: Advanced
@@ -156,6 +230,11 @@ match: hat hat
 match: satellarknight satellarknight
 match: abc abc
 match: true-draco true-draco
+ngplus: 1 mitsurugi
+ngplus: 2 light-and-darkness
+ngplus: 3 dark-magician-chaos-ritual
+ngplus: 4 kashtira
+ngfinalline: A king never loses his seat, only redraws the borders. Sit, champion. I'll rule from here.
 
 circuit: Hybrid Engines Invitational
 band: Advanced
@@ -168,6 +247,11 @@ match: orcust orcust
 match: tri-brigade tri-brigade
 match: exosister exosister
 match: unchained unchained
+ngplus: 1 dark-magician-chaos-ritual
+ngplus: 2 kashtira
+ngplus: 3 thunder-dragon
+ngplus: 4 branded-despia
+ngfinalline: I broke every chain I owned and forged better ones. Come and break them, champion.
 
 circuit: Expert Series: Shadows and Storms
 band: Expert
@@ -180,6 +264,11 @@ match: wind-up wind-up
 match: shaddoll shaddoll
 match: kozmo kozmo
 match: danger-dark-world danger-dark-world
+ngplus: 1 mitsurugi
+ngplus: 2 kashtira
+ngplus: 3 blitzclique
+ngplus: 4 sacred-beast
+ngfinalline: New hunt, bigger legend, wider net. Hold still, champion, I almost have a clear photo!
 
 circuit: Expert Series: Rituals and Fire
 band: Expert
@@ -192,6 +281,11 @@ match: adamancipator adamancipator
 match: drytron drytron
 match: yubel yubel
 match: tenpai-dragon tenpai-dragon
+ngplus: 1 light-and-darkness
+ngplus: 2 dark-magician-chaos-ritual
+ngplus: 3 branded-despia
+ngplus: 4 kashtira
+ngfinalline: Rush again, champion! Faster, harder, no brakes. Survive this one if you can!
 
 circuit: Expert Series: The New Wave
 band: Expert
@@ -204,6 +298,11 @@ match: fire-king-snake-eye fire-king-snake-eye
 match: ryzeal ryzeal
 match: angelechy angelechy
 match: elfnote elfnote
+ngplus: 1 blitzclique
+ngplus: 2 ryzeal
+ngplus: 3 angelechy
+ngplus: 4 branded-despia
+ngfinalline: A new score for the champion's return. Every note rewritten. The finale is mine to conduct.
 
 circuit: Expert Series: Fall Format
 band: Expert
@@ -216,6 +315,11 @@ match: artmage artmage
 match: dracotail dracotail
 match: mermail-atlantean mermail-atlantean
 match: lunalight lunalight
+ngplus: 1 dark-magician-chaos-ritual
+ngplus: 2 sacred-beast
+ngplus: 3 tearlaments
+ngplus: 4 kashtira
+ngfinalline: The masquerade is back, champion. New mask, new steps. The last dance still leads to me.
 
 circuit: Master League: Link Wars
 band: Master
@@ -228,6 +332,11 @@ match: thunder-dragon thunder-dragon
 match: eldlich eldlich
 match: bystial-dragon-link bystial-dragon-link
 match: spright spright
+ngplus: 1 dark-magician-chaos-ritual
+ngplus: 2 kashtira
+ngplus: 3 branded-despia
+ngplus: 4 tearlaments
+ngfinalline: Level 2, Rank 2, Link 2, and a big splash on top! Don't blink, champion, I'm not slowing down!
 
 circuit: Master League: Graveyard Kings
 band: Master
@@ -240,6 +349,11 @@ match: tearlaments tearlaments
 match: kashtira kashtira
 match: snake-eye snake-eye
 match: k9-vanquish-soul k9-vanquish-soul
+ngplus: 1 tearlaments
+ngplus: 2 kashtira
+ngplus: 3 sacred-beast | nolimits nl-snake-eye junia
+ngplus: 4 blitzclique | nolimits nl-vanquish-soul augie
+ngfinalline: I tracked you across the whole lap. Same scent, new case. Tonight I close it, champion.
 
 circuit: Master League: Houston 2026
 band: Master
@@ -251,6 +365,10 @@ finalline: The final, then. Judge me fairly. I will do the same for you.
 match: mitsurugi mitsurugi
 match: light-and-darkness light-and-darkness
 match: branded-despia branded-despia
+ngplus: 1 kashtira
+ngplus: 2 dark-magician-chaos-ritual
+ngplus: 3 branded-despia | nolimits nl-branded imogen
+ngfinalline: I judge fairly, and you've earned a harder judge. The fallen rose again, champion. So did I.
 
 circuit: Master League: October 2026
 band: Master
@@ -263,6 +381,11 @@ match: blitzclique blitzclique
 match: sacred-beast sacred-beast
 match: dark-magician-chaos-ritual dark-magician-chaos-ritual
 match: chaos-ritual chaos-ritual
+ngplus: 1 blitzclique
+ngplus: 2 sacred-beast
+ngplus: 3 dark-magician-chaos-ritual
+ngplus: 4 chaos-ritual
+ngfinalline: The blade is sharper and the rite is older. Light and dark, and you stand between them, champion.
 
 circuit: Tier 0 Gauntlet
 band: Gauntlet
@@ -275,6 +398,11 @@ match: eldlich eldlich
 match: k9-vanquish-soul k9-vanquish-soul
 match: tearlaments tearlaments
 match: ishizu-tearlaments ishizu-tearlaments
+ngplus: 1 branded-despia
+ngplus: 2 chaos-ritual
+ngplus: 3 tearlaments
+ngplus: 4 ishizu-tearlaments
+ngfinalline: Your file is open on my desk. I added a column for this lap. It reads: not in my records.
 
 # ---- Tag Cups: tag duels (you and a partner against two duelists). Each opens when its "after" circuit is cleared
 # and blocks nothing. Your partner is any duelist you've beaten, with their own deck.
@@ -288,6 +416,9 @@ prize: 900
 tag: brask warriors + tink gadgets
 tag: old-gus classic + rookie-ryo warriors
 tag: vera warriors + hollis stall-burn
+ngplus: 1 k9-vanquish-soul + spright
+ngplus: 2 thunder-dragon + bystial-dragon-link
+ngplus: 3 mitsurugi + light-and-darkness
 
 tagcup: Novice Tag Cup
 after: Underdog Open
@@ -296,6 +427,9 @@ prize: 1800
 tag: frog-ftk frog-ftk + geargia geargia
 tag: six-samurai six-samurai + spellbook spellbook
 tag: burning-abyss burning-abyss + altergeist altergeist
+ngplus: 1 spright + thunder-dragon
+ngplus: 2 mitsurugi + radiant-typhoon
+ngplus: 3 branded-despia + tenpai-dragon
 
 tagcup: Intermediate Tag Cup
 after: Synchro Dawn Classic
@@ -304,6 +438,9 @@ prize: 2800
 tag: blackwing blackwing + lightsworn lightsworn
 tag: dino-rabbit dino-rabbit + inzektor inzektor
 tag: sky-striker sky-striker + salamangreat salamangreat
+ngplus: 1 thunder-dragon + light-and-darkness
+ngplus: 2 bystial-dragon-link + spright
+ngplus: 3 k9-vanquish-soul + tenpai-dragon
 
 tagcup: Advanced Tag Cup
 after: Golden Age Championship
@@ -312,6 +449,9 @@ prize: 3800
 tag: goat-control goat-control + dragon-ruler dragon-ruler
 tag: hat hat + true-draco true-draco
 tag: orcust orcust + tri-brigade tri-brigade
+ngplus: 1 light-and-darkness + branded-despia
+ngplus: 2 kashtira + mitsurugi
+ngplus: 3 dark-magician-chaos-ritual + k9-vanquish-soul
 
 tagcup: Expert Tag Cup
 after: Expert Series: Shadows and Storms
@@ -320,6 +460,9 @@ prize: 5000
 tag: shaddoll shaddoll + danger-dark-world danger-dark-world
 tag: drytron drytron + tenpai-dragon tenpai-dragon
 tag: fire-king-snake-eye fire-king-snake-eye + angelechy angelechy
+ngplus: 1 kashtira + branded-despia
+ngplus: 2 dark-magician-chaos-ritual + ryzeal
+ngplus: 3 sacred-beast + angelechy
 
 tagcup: Fall Format Tag Cup
 after: Expert Series: Fall Format
@@ -328,6 +471,9 @@ prize: 5500
 tag: power-patron power-patron + artmage artmage
 tag: magistus-fairy-tail magistus-fairy-tail + dracotail dracotail
 tag: radiant-typhoon radiant-typhoon + lunalight lunalight
+ngplus: 1 kashtira + dark-magician-chaos-ritual
+ngplus: 2 angelechy + light-and-darkness
+ngplus: 3 ryzeal + branded-despia
 
 tagcup: Master Tag Cup
 # Opens after Graveyard Kings (it opened after Link Wars until 2026-10-31): its match 3 measured about 45% with the
@@ -338,3 +484,6 @@ prize: 7000
 tag: eldlich eldlich + bystial-dragon-link bystial-dragon-link
 tag: tearlaments tearlaments + kashtira kashtira
 tag: mitsurugi mitsurugi + branded-despia branded-despia
+ngplus: 1 kashtira + branded-despia
+ngplus: 2 tearlaments + kashtira
+ngplus: 3 chaos-ritual + branded-despia | nolimits nl-branded imogen

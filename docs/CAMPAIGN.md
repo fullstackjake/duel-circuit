@@ -34,6 +34,7 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
 - [Special guests](#special-guests)
 - [The Locker](#the-locker)
 - [New Game+](#new-game)
+  - [The Champion's Circuit](#the-champions-circuit)
 
 **Part 4: After the Gauntlet**
 - [The Format Library](#the-format-library)
@@ -904,10 +905,87 @@ Open the main menu and click **New game**, on the right of the **Campaign** item
 save, and not during a duel). With the keys, press Right on **Campaign**. You get two choices; each is explained when you point at it, and needs a
 second click to confirm.
 
-- **New Game+:** the circuits start over. You keep your cards, decks, DP, level and tokens. Each new cycle is counted
-  (NG+1, NG+2...).
+- **New Game+:** the circuits start over. You keep your cards, decks, DP, level and tokens, and your
+  [Recipe Book](#the-recipe-book) stays open. Each new cycle is counted (NG+1, NG+2...). Once you've cleared the Tier 0
+  Gauntlet, it is [the Champion's Circuit](#the-champions-circuit).
 - **Start over:** a fresh campaign. Your old save is kept as a dated backup in the `save` folder inside your `mods`
   folder.
+
+### The Champion's Circuit
+
+New Game+ is a harder second lap. Word got round the shop that the champion is back at the first table, and every
+duelist rebuilt a deck to beat you.
+
+**When a lap is a champion lap.** Your save holds the **champion mark** once you have cleared the Tier 0 Gauntlet in it,
+in any lap. A New Game+ lap on a save with the mark is a champion lap. Before the mark, New Game+ is the same circuits
+with the same decks (the help on the New game screen says to clear the Gauntlet first). Clear the Gauntlet in such a lap
+and every later match, and every later lap, plays the champion decks. Laps 2, 3 and on are the same Champion's Circuit.
+
+In a champion lap:
+- The first time you open the campaign screen, a short scene plays (once per save).
+- The header reads "Level N · Champion's Circuit 1" (the number is the cycle).
+- Each circuit shows a gold line under its name, and the versus screen reads "Champion's Circuit · Match 2 of 3".
+
+**Stronger decks, at full strength.**
+- Every circuit match and every Tag Cup match plays one of **18 stronger decks**, from the top of the game's deck ratings.
+  The same duelist sits in the same place with the same boss music; only the deck changes. A few duelists already played
+  one of these decks and keep it.
+- **Every duelist plays at full strength**, the Beginner circuits' too. The duelist's profile doesn't change: the Library,
+  guests and the Ladder are as before.
+- The lap climbs again. The Beginner circuits bring the softest of the 18 decks, the Gauntlet the hardest.
+- The versus screen and the **Scout** button show the deck you'll actually face, and so do the stars on its row. Each
+  circuit's final has its own champion line; the other duelists use a line for their band.
+- **Help for the harder lap.** The Stuck? advice and the coin toss tip read measurements for the champion lap's decks,
+  kept apart from the first lap's. Your Recipe Book stays open, so a stronger deck you can borrow is still there.
+
+**What pays.**
+
+| | First lap | Champion lap |
+|---|---|---|
+| A circuit's or Tag Cup's **prize** | The first time you clear it | Not again: prizes pay once per save |
+| A **first win** at a match | The match's win DP, plus 200 | **150 DP plus a quarter of the match's first-lap win DP**: 188 DP in the Beginner Circuit, 797 DP in the Gauntlet |
+| A rematch, a loss, a draw | 150, 50, 100 DP | The same |
+| **Clear tokens** | Every clear | Every clear, every lap |
+| Level-ups | As before | As before |
+| A **guest's prize** | The first win, one on one and in tag | Once per save: a guest you've beaten before pays 150 DP and token-only level-ups, like a rematch |
+
+- A row reads "First win: +188 DP (champion's bonus)". Its prize line reads "Prize: 600 DP (paid on your first lap)" in
+  grey while the prize isn't due. The results read "+188 DP (champion's first win)" and, on a clear,
+  "Rookie Cup cleared again! +1 Card Token (prize paid on your first lap)".
+- The same pay rule holds in a New Game+ lap before the mark, with the old decks: a first win in a circuit whose prize you
+  were paid reads "(first win, prize already paid)", and the champion wording is saved for a champion lap.
+
+**The Recipe Book stays open.** Every recipe you've unlocked stays unlocked across New Game+, with its loaner deck. A win
+only counts toward a recipe when the match plays that recipe's deck on your save, so a champion deck's win opens no
+first-lap recipe.
+
+**Tag partners bring their champion deck.** In a champion lap, a partner you've beaten brings the deck they play in
+their first match, at full strength. At bond 3 you can also pick any deck you've beaten them with this lap, their own
+first deck, and any deck of theirs whose recipe you kept from an earlier lap. The Tag Cup screen's bond line says
+"champion's deck, full strength". **Kit** is unchanged: your decks, a loaner, or Kit's own deck after the Borrowed Road.
+A guest who has no circuit or Tag Cup match has no champion deck and partners you as in the first lap.
+
+**The No Limits upgrades.** Three duelists carry a second, stronger deck, a build from the No Limits table:
+**Nell Ardent** (Graveyard Kings, match 3), **Rafael Lezcano** (Graveyard Kings, the final) and **Corin Vasse** (Houston
+2026, the final, and his seat in the Master Tag Cup). A duelist plays it only once you have beaten that build at the No
+Limits table. Until then they play their usual champion deck. The No Limits table is still
+[coming later](#coming-later-no-limits), so for now nobody has met it. These decks play as built, add no recipe and
+can't be borrowed, and "Edit deck" isn't offered on a partner's No Limits build.
+
+**Historic Rules in a champion lap.** The champion decks are 2026's, so every circuit answers to the Tier 0 Gauntlet's ban
+list (September 2026) and plays the Gauntlet's card texts, as the Champion's Ladder does. The circuit shows it, and the
+**Duel** button names any card in your deck that breaks it.
+
+**What stays the same.** The Format Library, the Back Alley and No Limits, the Champion's Ladder, the Borrowed Road, the
+Album, the guests' decks and unlocks, bounties, bond gifts and trades (once per save), and every circuit's order.
+
+**For designers: `campaign/circuits.txt`.** The file's header lists these lines:
+- `ngplus: <N> <deck>` under a circuit sets the deck for match N (counting from 1). Under a Tag Cup it is
+  `ngplus: <N> <lead deck> + <partner deck>`. A match with no `ngplus:` line plays its own deck at full strength.
+- `| nolimits <deck> <pilot>` after a deck adds the gated No Limits upgrade, played once the pilot's build is beaten.
+- `ngfinalline: <text>` under a circuit is its final's champion line (100 characters at most).
+- `ngline: <band> | <text>` is a line any duelist in that band can say in a champion lap. Put them at the top of the
+  file. There are two for each of the seven bands.
 
 ---
 

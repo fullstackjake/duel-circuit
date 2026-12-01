@@ -16,6 +16,8 @@ using Ygo.Harness;
 //       [--road-test [--break rule,...]] (the Borrowed Road's engine: docs/dev/ROAD-BUILD-SPEC-2026-11-30.md part C)
 //       [--road-check [--seeds N]]   (the Road's generator over N runs per rank, no duels; exit 1 on a broken rule)
 //       [--road-sim --rr N --runs K [--seed S] [--out file]] (the Road with real duels, the greedy pilot; hours: run from a copy)
+//       [--champions-test [--break step,...]] (the Champion's Circuit's engine, JAK-31: docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4; also in --campaign-test)
+//       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
 //       [--download-pictures data/ygoprodeck/cardinfo.json mods/cards/images [--limit N]]
@@ -109,6 +111,9 @@ for (int i = 0; i < args.Length; i++)
         case "--road-test": return RoadTest.Run(FindProjectRoot(), args);
         case "--road-check": return RoadCheck.Run(FindProjectRoot(), args);
         case "--road-sim": return RoadSim.Run(FindProjectRoot(), args);
+        // The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4, JAK-31): --champions-test [--break <step,...>], its ten steps, each
+        // failing when its rule breaks (--break feeds a step the broken rule's expectation: ChampionsTest.Breaks). Also a section of --campaign-test.
+        case "--champions-test": return ChampionsTest.Run(FindProjectRoot(), args);
         case "--download-pictures":
         {
             var info = args[++i];
@@ -260,6 +265,13 @@ for (int i = 0; i < args.Length; i++)
         case "--match": studyMatch = int.Parse(args[++i]); break;
         case "--remeasure": studyAs.Remeasure = true; break;
         case "--era-limited": studyAs.EraLimited = true; break;
+        // --circuit-study / --wall-study --ngplus: the champion lap (Cycle 1 and the champion mark): every match as Circuits.Opponent /
+        // TagOpponents gives it (the ngplus: decks at full strength), the Gauntlet's list for --era-limited, --write keys through
+        // Circuits.AdviceKey ("ng:3.1"); --wall-study plays every Tag Cup and adds the champion partner option. --nolimits (only with
+        // --ngplus, never with --write): the No Limits pilots' builds count as beaten, so the gated rows play their No Limits decks.
+        // --only "" (or none) means every circuit; --match N one match of it.
+        case "--ngplus": studyAs.NgPlus = true; break;
+        case "--nolimits": studyAs.NoLimits = true; break;
         case "--deck-variants": deckVariants = (args[++i], args[++i]); break;
         case "--audit-replays": auditReplays = args[++i]; break;
         case "--human-turn-test": humanTurnTest = true; break;
@@ -401,7 +413,7 @@ if (turn1 != null) return Turn1Boards.Run(cards, scripts, root, turn1, games > 1
 if (roundRobin != null) return RoundRobin.Run(cards, scripts, root, roundRobin, games > 1 ? games : 12, seed);
 if (wallStudy) return WallStudy.Run(cards, scripts, root, games > 1 ? games : 16, seed, only, wholePool, studyDecks, studyPartners, studyKit, advicePath, studyAs);
 if (circuitStudy) return CircuitStudy.Run(cards, scripts, root, games > 1 ? games : 24, seed, only, studyAs.Option, studyAs.EraLimited, advicePath,
-    studyAs.ChainAuto, studyAs.AppSeat, studySeeds, studyFirst, studyMatch);
+    studyAs.ChainAuto, studyAs.AppSeat, studySeeds, studyFirst, studyMatch, studyAs.NgPlus, studyAs.NoLimits);
 if (deckAb is { } ab) return DifficultyTest.DeckAb(cards, scripts, root, ab.deck, ab.opponent, games > 1 ? games : 40, seed);
 if (auditReplays != null) return BlunderAudit.RunReplays(cards, scripts, auditReplays);
 if (humanTurnTest) return HumanTurnTest.Run(cards, scripts, root);

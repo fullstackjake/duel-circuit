@@ -28,7 +28,8 @@ namespace Ygo.Engine.Campaign
         /// "start" (a new campaign), "firstloss" (the save's first recorded loss, on a circuit match's or a guest duel's
         /// results: <see cref="Story.LossEvents"/>), "clear:&lt;circuit&gt;", "open:&lt;tag cup&gt;", "cupclear:&lt;tag cup&gt;", "partner" (the
         /// first tag duel with any partner) or "partner:&lt;character&gt;", "level:&lt;n&gt;", "ngplus", "guest:&lt;character&gt;" (Duel
-        /// pressed on a special guest's row, before the versus screen), "guestbeat:&lt;character&gt;" (the first one-on-one win
+        /// pressed on a special guest's row, before the versus screen), "champions" (the campaign screen opens in a champion lap:
+        /// <see cref="Circuits.IsChampionLap"/>; once, docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md), "guestbeat:&lt;character&gt;" (the first one-on-one win
         /// against a special guest, on its results: <see cref="Story.GuestBeatEvent"/>), "finale" (the post-game's strands closed:
         /// <see cref="Story.FinaleDue"/>, raised as the campaign screen opens), and the card
         /// unlocks' "beat:&lt;character&gt;", "bond:&lt;character&gt;:3|5", "setcomplete" and "setcomplete:&lt;set code&gt;".

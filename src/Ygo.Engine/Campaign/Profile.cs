@@ -1132,13 +1132,19 @@ namespace Ygo.Engine.Campaign
         /// level, tokens, and your record against each duelist). Seen story and shop lines stay seen; only the shop's
         /// once-per-opponent-per-circuit marks go, since the circuits they count are played again. The Library, the
         /// Back Alley and the Champion's Ladder are untouched (New Game+ can't start mid-duel, so no alley stakes are held across it).
+        /// With <paramref name="circuits"/>, the recipes unlocked now are kept first (<see cref="Circuits.KeepRecipes"/>: the Recipe
+        /// Book stays open across the cycles). Without them, the champion migration is due again (<see cref="Circuits.PrizesMigrated"/>
+        /// removed), so the next load's <see cref="Circuits.Migrate"/> keeps them through its New Game+ rule instead.
         /// </summary>
-        public void NewGamePlus()
+        public void NewGamePlus(Circuits? circuits = null)
         {
             LiveDuel = null;
-            // A guest's one-on-one prize won this cycle stays paid (GuestList.PrizeKey; read for "prize: <DP> once" guests): marked
-            // here too, so a save from before the mark keeps it through its next New Game+.
+            if (circuits != null) circuits.KeepRecipes(this);
+            else Unlocks.Remove(Circuits.PrizesMigrated);
+            // A guest's prize won this cycle stays paid (GuestList.PrizeKey, GuestList.TagPrizeKey: every guest's prize pays once per
+            // save): marked here too, so a save from before the marks keeps them through its next New Game+.
             foreach (var key in MatchWins.Keys.Where(k => k.StartsWith("guest:", StringComparison.Ordinal)).ToList()) Unlocks.Add(GuestList.PrizeKey(key.Substring(6)));
+            foreach (var key in MatchWins.Keys.Where(k => k.StartsWith("guesttag:", StringComparison.Ordinal)).ToList()) Unlocks.Add(GuestList.TagPrizeKey(key.Substring(9)));
             MatchWins.Clear();
             LossStreaks.Clear();
             Seen.RemoveWhere(key => key.StartsWith(ShopVoice.OpponentSeen, StringComparison.Ordinal));
@@ -1828,6 +1834,8 @@ namespace Ygo.Engine.Campaign
         public bool FirstWin;
         /// <summary>A win in a match already won before this duel (circuit, Tag Cup or guest): paid <see cref="Circuits.RepeatWinDp"/>.</summary>
         public bool Repeat;
+        /// <summary>A first win paid at the champion rate (Circuits.ChampionWinDp): the circuit's prize was paid before.</summary>
+        public bool Champion;
         public Circuit? ClearedCircuit, UnlockedCircuit;
         /// <summary>A Library cup whose Format Master stamp this win earned.</summary>
         public Circuit? StampedCup;
@@ -1869,6 +1877,10 @@ namespace Ygo.Engine.Campaign
         /// though its Format Master stamp does.
         /// </summary>
         public bool Champion;
+        /// <summary>The deck this match plays in a champion lap ("ngplus:" in circuits.txt); "" = its own deck.</summary>
+        public string NgPlusDeck = "";
+        /// <summary>The gated No Limits upgrade ("| nolimits &lt;deck&gt; &lt;pilot&gt;" on the ngplus: line) and its pilot's id; "" = none.</summary>
+        public string NgPlusNoLimitsDeck = "", NgPlusNoLimitsPilot = "";
     }
 
     /// <summary>A campaign tournament: a few matches to clear, and a prize the first time you clear them all.</summary>
@@ -1893,6 +1905,8 @@ namespace Ygo.Engine.Campaign
         public List<CircuitMatch> Locals = new List<CircuitMatch>();
         /// <summary>The last match's line before the circuit's deciding duel ("finalline:"), or "".</summary>
         public string FinalLine = "";
+        /// <summary>The final's line before the deciding duel in a champion lap ("ngfinalline:"), or "".</summary>
+        public string NgFinalLine = "";
         /// <summary>Matches as they were before a deck swap ("was: N character deck"): 0-based match index, the old pairing.</summary>
         public List<(int Match, CircuitMatch Was)> Former = new List<(int Match, CircuitMatch Was)>();
     }
@@ -1922,6 +1936,222 @@ namespace Ygo.Engine.Campaign
         {
             All = circuits;
             TagCups = tagCups ?? new List<TagCup>();
+            lock (Seated)
+                foreach (var m in All.SelectMany(c => c.Matches).Concat(TagCups.SelectMany(t => t.Matches.SelectMany(x => new[] { x.lead, x.partner }))))
+                    Seated.Add(m.Character.Id);
+        }
+
+        /// <summary>
+        /// Every character with a circuit or Tag Cup match in any campaign loaded in this process: the duelists who have a champion
+        /// deck. <see cref="TagPartners.Playing"/> and <see cref="TagPartners.Bond"/> take no <see cref="Circuits"/>, so they ask
+        /// <see cref="HasChampionDeck"/> to leave a guest-only partner (a guest you've beaten, met in no match) as in the first lap.
+        /// </summary>
+        private static readonly HashSet<string> Seated = new HashSet<string>();
+
+        /// <summary>Whether the character plays a circuit or Tag Cup match (in any loaded campaign), so has a champion deck in a champion lap.</summary>
+        public static bool HasChampionDeck(Personality character)
+        {
+            lock (Seated) return Seated.Contains(character.Id);
+        }
+
+        // ---- The Champion's Circuit (JAK-31; docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md) ----
+
+        /// <summary>How every duelist plays in a champion lap (<see cref="ChampionStyle"/>).</summary>
+        public const double ChampionSkill = 1.0;
+        /// <summary>The share of WinDp a champion-lap first win adds to RepeatWinDp.</summary>
+        public const double ChampionShare = 0.25;
+        /// <summary>The <see cref="Profile.Unlocks"/> mark of a save that has cleared the last circuit (the Tier 0 Gauntlet) once.</summary>
+        public const string ChampionKey = "champion";
+        /// <summary>The gate of <see cref="MigrateChampion"/>: a save that holds it has its prize and recipe keys.</summary>
+        public const string PrizesMigrated = "prizes:2026-12";
+
+        /// <summary>Band name (as in "band:") -> its champion-lap intro lines ("ngline: &lt;band&gt; | &lt;text&gt;"), in file order.</summary>
+        public IReadOnlyDictionary<string, IReadOnlyList<string>> NgLines { get; private set; } = new Dictionary<string, IReadOnlyList<string>>();
+
+        /// <summary>
+        /// A champion lap: New Game+ (<see cref="Profile.Cycle"/> &gt;= 1) on a save with the champion mark (<see cref="ChampionKey"/>).
+        /// Static: it reads only the profile, so TagPartners can ask it.
+        /// </summary>
+        public static bool IsChampionLap(Profile profile) => profile.Cycle >= 1 && profile.Unlocks.Contains(ChampionKey);
+
+        /// <summary>
+        /// The match as this save plays it now: in a champion lap a copy with the champion deck (NgPlusNoLimitsDeck when
+        /// NoLimitsGateMet, else NgPlusDeck when set, else its own) and a ChampionStyle character; otherwise the match itself
+        /// (same instance).
+        /// </summary>
+        public CircuitMatch Opponent(Profile profile, int circuit, int match) => AsPlayed(profile, All[circuit].Matches[match]);
+
+        /// <summary>A Tag Cup match's two seats as this save plays them now (see <see cref="Opponent"/>).</summary>
+        public (CircuitMatch lead, CircuitMatch partner) TagOpponents(Profile profile, int cup, int match)
+        {
+            var (lead, partner) = TagCups[cup].Matches[match];
+            return (AsPlayed(profile, lead), AsPlayed(profile, partner));
+        }
+
+        /// <summary>The deck a circuit or Tag Cup seat plays on this save now (<see cref="Opponent"/>'s deck, without the copy).</summary>
+        internal static string DeckAsPlayed(Profile profile, CircuitMatch m) =>
+            !IsChampionLap(profile) ? m.Deck
+            : m.NgPlusNoLimitsDeck.Length > 0 && NoLimitsGateMet(profile, m.NgPlusNoLimitsPilot) ? m.NgPlusNoLimitsDeck
+            : m.NgPlusDeck.Length > 0 ? m.NgPlusDeck : m.Deck;
+
+        private static CircuitMatch AsPlayed(Profile profile, CircuitMatch m)
+        {
+            if (!IsChampionLap(profile)) return m;
+            return new CircuitMatch
+            {
+                Character = ChampionStyle(m.Character), Deck = DeckAsPlayed(profile, m), Champion = m.Champion,
+                NgPlusDeck = m.NgPlusDeck, NgPlusNoLimitsDeck = m.NgPlusNoLimitsDeck, NgPlusNoLimitsPilot = m.NgPlusNoLimitsPilot,
+            };
+        }
+
+        /// <summary>A copy of the character at ChampionSkill (the profile untouched), as Ladder.Opponent.</summary>
+        public static Personality ChampionStyle(Personality character)
+        {
+            var p = character.Copy();
+            p.Skill = ChampionSkill;
+            return p;
+        }
+
+        /// <summary>The save has beaten the pilot's build at No Limits: profile.Headliners[pilot].Beaten > 0.</summary>
+        public static bool NoLimitsGateMet(Profile profile, string pilot) =>
+            pilot.Length > 0 && profile.Headliners.TryGetValue(pilot, out var state) && state != null && state.Beaten > 0;
+
+        /// <summary>
+        /// A partner's champion deck: the deck Opponent/TagOpponents gives their first match in campaign order (circuits,
+        /// then Tag Cups); "" outside a champion lap, for the shop regular, or for someone with no match.
+        /// </summary>
+        public string ChampionDeckOf(Profile profile, Personality character)
+        {
+            if (!IsChampionLap(profile) || TagPartners.IsShopRegular(character)) return "";
+            for (int c = 0; c < All.Count; c++)
+                for (int m = 0; m < All[c].Matches.Count; m++)
+                    if (All[c].Matches[m].Character.Id == character.Id) return Opponent(profile, c, m).Deck;
+            for (int t = 0; t < TagCups.Count; t++)
+                for (int m = 0; m < TagCups[t].Matches.Count; m++)
+                {
+                    var (lead, partner) = TagCups[t].Matches[m];
+                    if (lead.Character.Id == character.Id) return TagOpponents(profile, t, m).lead.Deck;
+                    if (partner.Character.Id == character.Id) return TagOpponents(profile, t, m).partner.Deck;
+                }
+            return "";
+        }
+
+        /// <summary>
+        /// The versus and row quote in a champion lap: the final's NgFinalLine, else an NgLines line of the circuit's band
+        /// picked by (circuit * 7 + match) % count, else the character's intro; "" outside a champion lap.
+        /// </summary>
+        public string ChampionLine(Profile profile, int circuit, int match)
+        {
+            if (!IsChampionLap(profile) || circuit < 0 || circuit >= All.Count || match < 0 || match >= All[circuit].Matches.Count) return "";
+            var c = All[circuit];
+            if (IsFinal(c, match) && c.NgFinalLine.Length > 0) return c.NgFinalLine;
+            if (NgLines.TryGetValue(c.Band, out var pool) && pool.Count > 0) return pool[(circuit * 7 + match) % pool.Count];
+            return c.Matches[match].Character.Intro;
+        }
+
+        /// <summary>The <see cref="Profile.Unlocks"/> mark of a circuit's prize paid: "prize:" + its slug ("prize:rookie-cup").</summary>
+        public static string PrizeKey(Circuit circuit) => "prize:" + AI.Playbooks.Playbooks.Slug(circuit.Name);
+
+        /// <summary>The <see cref="Profile.Unlocks"/> mark of a Tag Cup's prize paid: "tagprize:" + its slug.</summary>
+        public static string TagPrizeKey(TagCup cup) => "tagprize:" + AI.Playbooks.Playbooks.Slug(cup.Name);
+
+        /// <summary>Whether the circuit's prize is still owed: it has never been paid in this save (any cycle).</summary>
+        public bool PrizeDue(Profile profile, int circuit) => !profile.Unlocks.Contains(PrizeKey(All[circuit]));
+
+        /// <summary>Whether the Tag Cup's prize is still owed (see <see cref="PrizeDue"/>).</summary>
+        public bool TagPrizeDue(Profile profile, int cup) => !profile.Unlocks.Contains(TagPrizeKey(TagCups[cup]));
+
+        /// <summary>A first win's DP once the circuit's prize was paid: RepeatWinDp plus ChampionShare of WinDp (188 to 797).</summary>
+        public int ChampionWinDp(int circuit) => RepeatWinDp + (int)Math.Round(WinDp(circuit) * ChampionShare);
+
+        /// <summary>
+        /// What a first win pays before the loaner share: WinDp + FirstWinBonus while the circuit is prize-due, else
+        /// ChampionWinDp. The row, the results and Record use it.
+        /// </summary>
+        public int FirstWinDp(Profile profile, int circuit) => PrizeDue(profile, circuit) ? WinDp(circuit) + FirstWinBonus : ChampionWinDp(circuit);
+
+        /// <summary>A Tag Cup's first win (see <see cref="FirstWinDp"/>): on its own prize, at its After circuit's rates.</summary>
+        public int TagFirstWinDp(Profile profile, int cup)
+        {
+            int after = TagCups[cup].After;
+            return TagPrizeDue(profile, cup) ? WinDp(after) + FirstWinBonus : ChampionWinDp(after);
+        }
+
+        /// <summary>"ng:" + matchKey in a champion lap, else matchKey: the key the Stuck? advice and the toss tip read.</summary>
+        public string AdviceKey(Profile profile, string matchKey) => IsChampionLap(profile) ? "ng:" + matchKey : matchKey;
+
+        /// <summary>
+        /// The story scenes whose "clear:&lt;circuit&gt;" trigger marks a circuit cleared, with that circuit, for
+        /// <see cref="MigrateChampion"/> when no <see cref="Story"/> is at hand (--champions-test checks them against story.txt).
+        /// </summary>
+        public static readonly string[] ClearScenes =
+        {
+            "beginner-clear", "rookie-cup-clear", "novice", "intermediate", "advanced", "golden-age-clear", "expert", "fall-format",
+            "master", "graveyard-kings-clear", "october-list", "gauntlet", "champion",
+        };
+
+        /// <summary>The circuit each of <see cref="ClearScenes"/> is triggered by (same order).</summary>
+        public static readonly string[] ClearSceneCircuits =
+        {
+            "Beginner Circuit", "Rookie Cup", "Regional Qualifier", "Small Engines Invitational", "Link Age Open", "Golden Age Championship",
+            "Hybrid Engines Invitational", "Expert Series: The New Wave", "Expert Series: Fall Format", "Master League: Graveyard Kings",
+            "Master League: Houston 2026", "Master League: October 2026", "Tier 0 Gauntlet",
+        };
+
+        /// <summary>The story scenes whose "cupclear:&lt;Tag Cup&gt;" trigger marks a Tag Cup cleared, for <see cref="MigrateChampion"/>.</summary>
+        public static readonly string[] CupClearScenes =
+        {
+            "tag-night-clear", "novice-tag-clear", "intermediate-tag-clear", "advanced-tag-clear", "advanced-tag-clear-late",
+            "expert-tag-clear", "master-tag-clear",
+        };
+
+        /// <summary>The Tag Cup each of <see cref="CupClearScenes"/> is triggered by (same order).</summary>
+        public static readonly string[] CupClearSceneCups =
+        {
+            "Card Shop Tag Night", "Novice Tag Cup", "Intermediate Tag Cup", "Advanced Tag Cup", "Advanced Tag Cup", "Expert Tag Cup", "Master Tag Cup",
+        };
+
+        /// <summary>
+        /// The champion migration (spec section 4); idempotent, called at the end of <see cref="Migrate"/>. Once per save
+        /// (<see cref="PrizesMigrated"/>): a prize key for every circuit up to the furthest one cleared (this cycle's wins, or
+        /// its clear scene seen; in the first cycle only for the circuits cleared themselves), the champion mark when that is the last circuit, a Tag Cup prize key for every cup cleared
+        /// this cycle or whose clear scene was seen, a guest tag prize key for each guest tag duel won this cycle, and a kept
+        /// recipe for every recipe unlocked now (in a New Game+ cycle also for every one whose duelist you've beaten or whose
+        /// page you opened). No DP moves; MatchWins isn't touched.
+        /// </summary>
+        public void MigrateChampion(Profile profile, Story? story = null)
+        {
+            if (profile.Unlocks.Contains(PrizesMigrated)) return;
+            bool SceneSeen(string trigger, string[] ids, string[] names, string name) => story != null
+                ? story.Scenes.Any(s => s.Trigger.Equals(trigger + name, StringComparison.OrdinalIgnoreCase) && profile.Seen.Contains(s.Id))
+                : Enumerable.Range(0, ids.Length).Any(i => names[i].Equals(name, StringComparison.OrdinalIgnoreCase) && profile.Seen.Contains(ids[i]));
+            int furthest = -1;
+            var cleared = new bool[All.Count];
+            for (int c = 0; c < All.Count; c++)
+                if (cleared[c] = IsCleared(c, profile) || SceneSeen("clear:", ClearScenes, ClearSceneCircuits, All[c].Name)) furthest = c;
+            // In a New Game+ cycle every circuit up to the furthest cleared was cleared (and paid) in some cycle. In the first
+            // cycle only the circuits cleared themselves were: a circuit inserted later behind a cleared one still owes its prize.
+            for (int c = 0; c <= furthest; c++)
+                if (profile.Cycle >= 1 || cleared[c]) profile.Unlocks.Add(PrizeKey(All[c]));
+            // The recipes first, read before the champion mark changes which deck each match plays (this cycle's wins were
+            // against the old decks).
+            foreach (var recipe in RecipeBook.All(this))
+                if (RecipeBook.IsUnlocked(recipe, this, profile)
+                    || (profile.Cycle >= 1 && !recipe.Former && (profile.WinsAgainst(recipe.Owner.Id) > 0 || profile.Seen.Contains(RecipeBook.SeenKey(recipe)))))
+                    profile.Unlocks.Add(RecipeBook.KeptKey(recipe));
+            if (All.Count > 0 && furthest == All.Count - 1) profile.Unlocks.Add(ChampionKey);
+            for (int t = 0; t < TagCups.Count; t++)
+                if (IsTagCupCleared(t, profile) || SceneSeen("cupclear:", CupClearScenes, CupClearSceneCups, TagCups[t].Name))
+                    profile.Unlocks.Add(TagPrizeKey(TagCups[t]));
+            foreach (var key in profile.MatchWins.Keys.Where(k => k.StartsWith("guesttag:", StringComparison.Ordinal)).ToList())
+                profile.Unlocks.Add(GuestList.TagPrizeKey(key.Substring(9)));
+            profile.Unlocks.Add(PrizesMigrated);
+        }
+
+        /// <summary>Writes RecipeBook.KeptKey for every recipe unlocked now (New Game+ calls it).</summary>
+        public void KeepRecipes(Profile profile)
+        {
+            foreach (var recipe in RecipeBook.Unlocked(this, profile)) profile.Unlocks.Add(RecipeBook.KeptKey(recipe));
         }
 
         /// <summary>Reads circuits.txt; matches with an unknown character are skipped.</summary>
@@ -1932,6 +2162,9 @@ namespace Ygo.Engine.Campaign
             var cups = new List<TagCup>();
             // "was:" lines, checked against their circuit's match count once the whole file is read.
             var former = new List<(Circuit circuit, int number, CircuitMatch was)>();
+            // "ngplus:" lines (a circuit's or a Tag Cup's), applied once the whole file is read, like "was:".
+            var ngPlus = new List<(Circuit? circuit, TagCup? cup, string value)>();
+            var ngLines = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             Circuit? current = null;
             TagCup? cup = null;
             // "<character> <deck name>" (the deck may contain spaces; missing = the character's first deck).
@@ -1984,6 +2217,21 @@ namespace Ygo.Engine.Campaign
                     case "pool" when current != null: current.Pool = value; break;
                     // "finalline: <text>": the last match's character says it before the deciding duel (a Tag Cup ignores it).
                     case "finalline" when current != null && cup == null: current.FinalLine = value; break;
+                    // The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md): "ngplus: <match number, 1-based> <deck>
+                    // [| nolimits <deck> <pilot>]" under a circuit, "ngplus: <N> <lead deck> [| nolimits ...] + <partner deck>
+                    // [| nolimits ...]" under a Tag Cup; "ngfinalline: <text>" under a circuit; "ngline: <band> | <text>" anywhere.
+                    case "ngplus" when cup != null: ngPlus.Add((null, cup, value)); break;
+                    case "ngplus" when current != null: ngPlus.Add((current, null, value)); break;
+                    case "ngfinalline" when current != null && cup == null: current.NgFinalLine = value; break;
+                    case "ngline":
+                        var bar = value.IndexOf('|');
+                        if (bar <= 0) break;
+                        var band = value.Substring(0, bar).Trim();
+                        var said = value.Substring(bar + 1).Trim();
+                        if (band.Length == 0 || said.Length == 0) break;
+                        if (!ngLines.TryGetValue(band, out var pool)) ngLines[band] = pool = new List<string>();
+                        pool.Add(said);
+                        break;
                     // "was: <match number, 1-based> <character> <deck>": that match as it was before a deck swap.
                     case "was" when current != null && cup == null:
                         var wasGap = value.IndexOf(' ');
@@ -2004,10 +2252,45 @@ namespace Ygo.Engine.Campaign
             }
             foreach (var (circuit, number, was) in former)
                 if (number >= 1 && number <= circuit.Matches.Count) circuit.Former.Add((number - 1, was));
+            foreach (var (circuit, tagCup, value) in ngPlus)
+            {
+                var gap = value.IndexOf(' ');
+                if (gap <= 0 || !int.TryParse(value.Substring(0, gap), out var number) || number < 1) continue;
+                var rest = value.Substring(gap + 1);
+                if (circuit != null)
+                {
+                    if (number <= circuit.Matches.Count) SetNgPlus(circuit.Matches[number - 1], rest);
+                }
+                else if (tagCup != null && number <= tagCup.Matches.Count)
+                {
+                    var seats = rest.Split('+');
+                    if (seats.Length != 2) continue;
+                    SetNgPlus(tagCup.Matches[number - 1].lead, seats[0]);
+                    SetNgPlus(tagCup.Matches[number - 1].partner, seats[1]);
+                }
+            }
             var kept = circuits.Where(c => c.Matches.Count > 0).ToList();
             // Re-resolve "after" against the kept list (cups whose circuit is missing are dropped).
             foreach (var c in cups) c.After = c.After >= 0 && c.After < circuits.Count ? kept.IndexOf(circuits[c.After]) : -1;
-            return new Circuits(kept, cups.Where(c => c.After >= 0 && c.Matches.Count > 0).ToList());
+            return new Circuits(kept, cups.Where(c => c.After >= 0 && c.Matches.Count > 0).ToList())
+            {
+                NgLines = ngLines.ToDictionary(p => p.Key, p => (IReadOnlyList<string>)p.Value, StringComparer.OrdinalIgnoreCase),
+            };
+
+            // "<deck> [| nolimits <deck> <pilot>]": unknown decks are kept as written (--champions-test reports them).
+            static void SetNgPlus(CircuitMatch match, string text)
+            {
+                var bar = text.IndexOf('|');
+                var deck = (bar < 0 ? text : text.Substring(0, bar)).Trim();
+                if (deck.Length > 0) match.NgPlusDeck = deck;
+                if (bar < 0) return;
+                var words = text.Substring(bar + 1).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (words.Length == 3 && words[0].Equals("nolimits", StringComparison.OrdinalIgnoreCase))
+                {
+                    match.NgPlusNoLimitsDeck = words[1];
+                    match.NgPlusNoLimitsPilot = words[2];
+                }
+            }
         }
 
         public static Circuits Load(string path, IEnumerable<Personality> roster) => Parse(File.ReadAllText(path), roster);
@@ -2066,6 +2349,8 @@ namespace Ygo.Engine.Campaign
                         profile.Unlocks.Add(RecipeBook.FormerPrefix + RecipeBook.Key(was.Character.Id, was.Deck));
                     profile.Unlocks.Add(done);
                 }
+            // Then the Champion's Circuit's keys, once per save (and again after a New Game+ without circuits).
+            MigrateChampion(profile);
         }
 
         /// <summary>
@@ -2213,21 +2498,29 @@ namespace Ygo.Engine.Campaign
             if (winner == 0)
             {
                 bool wasCleared = IsTagCupCleared(cup, profile);
+                // The cup's prize pays once per save (TagPrizeKey); a first win after it was paid pays the champion rate.
+                bool prizeDue = TagPrizeDue(profile, cup);
                 reward.FirstWin = !wonBefore;
                 reward.Repeat = wonBefore;
-                reward.Dp = DuelDp(c.After, reward.Repeat) + (reward.FirstWin ? FirstWinBonus : 0);
+                reward.Champion = !reward.Repeat && !prizeDue;
+                reward.Dp = reward.Repeat ? RepeatWinDp : TagFirstWinDp(profile, cup);
                 if (loaner) reward.Dp = (int)Math.Round(reward.Dp * Loaners.DpShare);
                 profile.MatchWins[key] = (profile.MatchWins.TryGetValue(key, out var n) ? n : 0) + 1;
                 foreach (var who in new[] { c.Matches[match].lead.Character, c.Matches[match].partner.Character })
                     profile.AddWin(who.Id, reward);
-                var parts = new List<string> { WinPart(reward.Dp, reward.FirstWin, reward.Repeat, loaner) };
+                var parts = new List<string> { WinPart(reward.Dp, reward.FirstWin, reward.Repeat, loaner, reward.Champion && IsChampionLap(profile), reward.Champion && !IsChampionLap(profile)) };
                 if (!wasCleared && IsTagCupCleared(cup, profile))
                 {
-                    reward.Dp += c.Prize;
-                    prize = c.Prize;
                     reward.Tokens = TagCupClearTokens;
                     profile.Tokens += reward.Tokens;
-                    parts.Add($"{c.Name} cleared! +{c.Prize} DP prize, +{reward.Tokens} Card Token");
+                    if (prizeDue)
+                    {
+                        reward.Dp += c.Prize;
+                        prize = c.Prize;
+                        profile.Unlocks.Add(TagPrizeKey(c));
+                        parts.Add($"{c.Name} cleared! +{c.Prize} DP prize, +{reward.Tokens} Card Token");
+                    }
+                    else parts.Add($"{c.Name} cleared again! +{reward.Tokens} Card Token (prize paid on your first lap)");
                 }
                 reward.Summary = string.Join(" · ", parts);
             }
@@ -2268,8 +2561,11 @@ namespace Ygo.Engine.Campaign
         public static bool IsFinal(Circuit circuit, int match) => circuit.Matches.Count > 0 && match == circuit.Matches.Count - 1;
 
         /// <summary>A win's first DP part of the results summary: "+1050 DP (first win)", "+150 DP (rematch)", with the loaner note.</summary>
-        internal static string WinPart(int dp, bool firstWin, bool repeat, bool loaner) =>
-            $"+{dp} DP" + (firstWin ? " (first win)" : "") + (repeat ? " (rematch)" : "") + (loaner ? " (half: loaner deck)" : "");
+        /// <paramref name="champion"/>: a champion lap's first win; <paramref name="prizePaid"/>: a first win at the champion rate outside a
+        /// champion lap (a New Game+ cycle before the Gauntlet is cleared, on a circuit whose prize was paid). Owner, 2026-11-30.
+        internal static string WinPart(int dp, bool firstWin, bool repeat, bool loaner, bool champion = false, bool prizePaid = false) =>
+            $"+{dp} DP" + (firstWin ? champion ? " (champion's first win)" : prizePaid ? " (first win, prize already paid)" : " (first win)" : "")
+            + (repeat ? " (rematch)" : "") + (loaner ? " (half: loaner deck)" : "");
 
         /// <summary>The summary's level-up parts, as each paid (a rematch's pay Card Tokens only).</summary>
         internal static string LevelParts(List<LevelUp> ups) => string.Concat(ups.Select(up => " · " + Leveling.Describe(up)));
@@ -2299,23 +2595,50 @@ namespace Ygo.Engine.Campaign
             if (winner == 0)
             {
                 bool wasCleared = IsCleared(circuit, profile);
+                // The circuit's prize pays once per save (PrizeKey); a first win after it was paid pays the champion rate.
+                bool prizeDue = PrizeDue(profile, circuit);
+                // A New Game+ cycle without the champion mark plays the old decks: the recipes this cycle's wins unlocked so far
+                // (before this one), read before the mark changes which deck each match plays, kept if this win writes the mark.
+                var beforeMark = profile.Cycle >= 1 && circuit == All.Count - 1 && !profile.Unlocks.Contains(ChampionKey)
+                    ? RecipeBook.Unlocked(this, profile) : null;
                 reward.FirstWin = !wonBefore;
                 reward.Repeat = wonBefore;
-                reward.Dp = DuelDp(circuit, reward.Repeat) + (reward.FirstWin ? FirstWinBonus : 0);
+                reward.Champion = !reward.Repeat && !prizeDue;
+                reward.Dp = reward.Repeat ? RepeatWinDp : FirstWinDp(profile, circuit);
                 if (loaner) reward.Dp = (int)Math.Round(reward.Dp * Loaners.DpShare);
                 var key = Profile.MatchKey(circuit, match);
                 profile.MatchWins[key] = (profile.MatchWins.TryGetValue(key, out var n) ? n : 0) + 1;
                 profile.AddWin(opponent.Id, reward);
-                var parts = new List<string> { WinPart(reward.Dp, reward.FirstWin, reward.Repeat, loaner) };
+                var parts = new List<string> { WinPart(reward.Dp, reward.FirstWin, reward.Repeat, loaner, reward.Champion && IsChampionLap(profile), reward.Champion && !IsChampionLap(profile)) };
                 if (!wasCleared && IsCleared(circuit, profile))
                 {
                     reward.ClearedCircuit = All[circuit];
-                    reward.Dp += All[circuit].Prize;
-                    prize = All[circuit].Prize;
-                    parts.Add($"{All[circuit].Name} cleared! +{All[circuit].Prize} DP prize");
                     reward.Tokens = TokensForClearing(circuit);
                     profile.Tokens += reward.Tokens;
-                    parts.Add($"+{reward.Tokens} Card Token{(reward.Tokens == 1 ? "" : "s")}");
+                    var tokens = $"+{reward.Tokens} Card Token{(reward.Tokens == 1 ? "" : "s")}";
+                    if (prizeDue)
+                    {
+                        reward.Dp += All[circuit].Prize;
+                        prize = All[circuit].Prize;
+                        profile.Unlocks.Add(PrizeKey(All[circuit]));
+                        parts.Add($"{All[circuit].Name} cleared! +{All[circuit].Prize} DP prize");
+                        parts.Add(tokens);
+                    }
+                    else parts.Add($"{All[circuit].Name} cleared again! {tokens} (prize paid on your first lap)");
+                    // The champion mark: the last circuit (the Tier 0 Gauntlet) cleared, in any cycle. Arriving in a New Game+ cycle
+                    // (beforeMark), the recipes won against the old decks this cycle stay open: those from before this win are kept,
+                    // and this win's own pairing too when the mark's champion deck would leave it locked (when it stays unlocked,
+                    // it isn't kept, so RecipeBook.JustUnlocked can still announce it).
+                    if (circuit == All.Count - 1)
+                    {
+                        var pairing = All[circuit].Matches[match];
+                        var own = beforeMark == null ? null
+                            : RecipeBook.All(this).FirstOrDefault(r => r.Owner.Id == pairing.Character.Id && r.Deck == pairing.Deck);
+                        if (beforeMark != null)
+                            foreach (var recipe in beforeMark) profile.Unlocks.Add(RecipeBook.KeptKey(recipe));
+                        profile.Unlocks.Add(ChampionKey);
+                        if (own != null && !RecipeBook.IsUnlocked(own, this, profile)) profile.Unlocks.Add(RecipeBook.KeptKey(own));
+                    }
                     if (circuit + 1 < All.Count)
                     {
                         reward.UnlockedCircuit = All[circuit + 1];

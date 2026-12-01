@@ -180,6 +180,8 @@ namespace YgoCampaign.Game
         {
             if (Profile == null || TagPartners.IsShopRegular(partner)) return null;
             var current = PartnerDeck(partner);
+            // A gated No Limits build (a champion lap's upgrade, spec 2.6) plays as built: never cloned into a deck of yours.
+            if (IsNoLimitsBuild(current)) return null;
             if (PartnerEditOf(current) == partner.Id) return current;
             if (!_library.Contains(current) || _library.IsCampaign(current)) return null;
             var deck = _library.Load(current).Clone();
@@ -197,6 +199,14 @@ namespace YgoCampaign.Game
             Save();
             return deck.Name;
         }
+
+        /// <summary>
+        /// Whether <paramref name="deck"/> is a match's gated No Limits build (circuits.txt "| nolimits"): a champion lap's
+        /// upgrade that plays as built, never an editor deck (CHAMPIONS-CIRCUIT-SPEC 2.6).
+        /// </summary>
+        public bool IsNoLimitsBuild(string deck) => deck.Length > 0
+            && (Circuits.All.Any(c => c.Matches.Any(m => m.NgPlusNoLimitsDeck == deck))
+                || Circuits.TagCups.Any(t => t.Matches.Any(m => m.lead.NgPlusNoLimitsDeck == deck || m.partner.NgPlusNoLimitsDeck == deck)));
 
         /// <summary>The partner brings their own deck again (it plays as built); your edits stay among their choices.</summary>
         public void UsePartnersOwnDeck(Personality partner)
@@ -252,6 +262,25 @@ namespace YgoCampaign.Game
             Covers = CoverCatalog.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", CoverCatalog.FileName));
             // The Album's themed spreads (JAK-44: campaign/spreads.txt; a missing file shows no Spreads shelf).
             Spreads = SpreadCatalog.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", SpreadCatalog.FileName));
+            NoPass = BanPasses.LoadNoPass(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "no-pass.txt"), cards);
+            // Card unlocks (rivals' gifts, bonds, Gus's bounties, set completion); this also names the set posters.
+            Unlocks = new CardUnlocks(cards, printings, Circuits, roster, NoPass, name => _library.Contains(name) ? _library.Load(name) : null, Shop,
+                BountyBoard.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", BountyBoard.FileName)), Guests, Library);
+            _dataFolder = Path.GetDirectoryName(circuitsFile) ?? "";
+            LoadSave();
+        }
+
+        /// <summary>The campaign data's folder (circuits.txt's), for the Back Alley's files.</summary>
+        private readonly string _dataFolder;
+        private bool _alleyLoaded;
+
+        /// <summary>
+        /// The save at <see cref="SavePath"/> loaded as a launch loads it: its migrations (the key moves, the Champion's Circuit's),
+        /// the Ban Pass refund and the Library's opening saved, the card unlocks' catch-up, the Back Alley (its data the first
+        /// time) and a duel left live settled as a loss. The constructor and <see cref="DebugLoadSave"/> both load through it.
+        /// </summary>
+        private void LoadSave()
+        {
             Profile = Profile.Load(SavePath);
             WireCollection(Profile);
             // Saves count circuits by position: move their wins if circuits were added in between since.
@@ -260,13 +289,10 @@ namespace YgoCampaign.Game
             if (Profile?.PassRefund > 0) Save();
             // A champion's save from before the Library: it opens now (the story's "library" scene plays on the campaign screen).
             if (Profile != null && Library.Open(Profile, Circuits)) Save();
-            NoPass = BanPasses.LoadNoPass(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "no-pass.txt"), cards);
-            // Card unlocks (rivals' gifts, bonds, Gus's bounties, set completion); this also names the set posters.
-            Unlocks = new CardUnlocks(cards, printings, Circuits, roster, NoPass, name => _library.Contains(name) ? _library.Load(name) : null, Shop,
-                BountyBoard.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", BountyBoard.FileName)), Guests, Library);
             CatchUpUnlocks();
             // The Back Alley (CampaignState.Alley.cs): its tables, the Alley list, and a save left mid-duel settled as a loss.
-            InitAlley(Path.GetDirectoryName(circuitsFile) ?? "");
+            if (!_alleyLoaded) { InitAlley(_dataFolder); _alleyLoaded = true; }
+            else AfterAlleyLoad();
             // Any other campaign duel left mid-way settles as a loss too (CampaignState.LiveDuel.cs).
             AfterLiveLoad();
         }
@@ -624,11 +650,27 @@ namespace YgoCampaign.Game
             LastAfterDuel = null;
         }
 
-        /// <summary>New Game+: circuits from the start, keeping everything earned.</summary>
+        /// <summary>New Game+: circuits from the start, keeping everything earned (the Recipe Book's unlocks too: Circuits.KeepRecipes).</summary>
         public void NewGamePlus()
         {
-            Profile?.NewGamePlus();
+            Profile?.NewGamePlus(Circuits);
             Save();
+        }
+
+        /// <summary>A champion lap (JAK-31): New Game+ after the Tier 0 Gauntlet was cleared once in this save.</summary>
+        public bool ChampionLap => Profile != null && Circuits.IsChampionLap(Profile);
+
+        /// <summary>
+        /// For checks: <paramref name="file"/> (a copy of a real save) put in this campaign's save slot and loaded the way a
+        /// launch loads it (<see cref="LoadSave"/>). The source is only read; the caller makes sure the slot is a scratch folder's.
+        /// </summary>
+        /// <returns>Whether a save loaded (false: the copy isn't a save).</returns>
+        public bool DebugLoadSave(string file)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SavePath)!);
+            File.Copy(file, SavePath, overwrite: true);
+            LoadSave();
+            return Profile != null;
         }
 
         public void Save()
@@ -665,9 +707,11 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// The ban list your team answers to at a circuit: its era's list in era-limited play, none otherwise (null; also
-        /// when the list isn't installed). The CPUs never answer to one: they play their decks as they were built.
+        /// when the list isn't installed). The CPUs never answer to one: they play their decks as they were built. In a champion
+        /// lap every circuit answers to the last circuit's list (the Gauntlet's, as the Ladder does: JAK-31 decision 5).
         /// </summary>
-        public Banlist? ListFor(int circuit) => (DebugListsApply ?? Profile?.EraLimited == true) ? CircuitList(circuit) : null;
+        public Banlist? ListFor(int circuit) =>
+            (DebugListsApply ?? Profile?.EraLimited == true) ? CircuitList(ChampionLap && circuit >= 0 ? LadderRulesCircuit : circuit) : null;
 
         /// <summary>For automated checks: the lists apply (true) or don't (false) whatever the mode; null follows the mode.</summary>
         public bool? DebugListsApply;
@@ -701,12 +745,15 @@ namespace YgoCampaign.Game
         /// <summary>
         /// The texts a circuit's tables play (docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md 5.1): its era's list in both modes
         /// (texts are rules, not restrictions: F2), else the end of its era (the Beginner band has no list); today's texts
-        /// for no circuit. Tag Cups and guests play their circuit's.
+        /// for no circuit. Tag Cups and guests play their circuit's. In an era-limited champion lap every circuit plays the
+        /// Gauntlet's texts, as it answers to its list (<see cref="ListFor"/>; owner, 2026-11-30, as the Champion's Ladder does).
         /// </summary>
-        public TextRules CircuitTexts(int circuit) =>
-            circuit >= 0 && circuit < Circuits.All.Count
-                ? TextRules.ForList(CircuitList(circuit), _banlists, "", Circuits.All[circuit].Era)
-                : TextRules.Today;
+        public TextRules CircuitTexts(int circuit)
+        {
+            if (circuit < 0 || circuit >= Circuits.All.Count) return TextRules.Today;
+            if ((DebugListsApply ?? Profile?.EraLimited == true) && ChampionLap) circuit = LadderRulesCircuit;
+            return TextRules.ForList(CircuitList(circuit), _banlists, "", Circuits.All[circuit].Era);
+        }
 
         /// <summary>
         /// The versus screen's note when slots of your deck that ask for originals play current text here (spec 5.5, D3: a

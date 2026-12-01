@@ -169,7 +169,13 @@ namespace YgoCampaign.Game
             ScrollToSelected();
             AlleyOnOpen(message);
             RoadOnOpen(); // the Road's invite, once it opens (CampaignScreen.Road)
+            // The Champion's Circuit (JAK-31): its scene the first time the screen opens in a champion lap, when nothing else
+            // closed the screen to play (the story skips a scene already seen, so this plays once per save).
+            if (IsOpen && Circuits.IsChampionLap(profile)) StoryEvents?.Invoke(new[] { ChampionsEvent });
         }
+
+        /// <summary>The story trigger raised as the campaign screen opens in a champion lap (story.txt "champions").</summary>
+        public const string ChampionsEvent = "champions";
 
         private const string CircuitsHelp = "Clear every match in a circuit to open the next. Wins pay DP; spend it on packs in the Card Shop.";
 
@@ -423,6 +429,37 @@ namespace YgoCampaign.Game
             return IsOpen ? _status.text : null;
         }
 
+        // ---- The Champion's Circuit (JAK-31): its caption, and what -championscheck reads ----------------------------
+
+        /// <summary>The gold caption under a circuit's name in a champion lap.</summary>
+        private const string ChampionsCaption = "Champion's Circuit: every duelist brings a stronger deck, at full strength.";
+
+        /// <summary>For checks: a circuit or Tag Cup row as last drawn (tags out of the pay line).</summary>
+        public sealed class DebugRow
+        {
+            public string Title = "", DeckLine = "", Quote = "", Pay = "", Deck = "";
+            public int Stars;
+        }
+
+        /// <summary>For checks: the rows of the circuit (or Tag Cup) shown last, top first.</summary>
+        public List<DebugRow> DebugRows { get; } = new List<DebugRow>();
+        /// <summary>For checks: the circuit panel's caption ("" outside a champion lap), prize line and ban list line as drawn last.</summary>
+        public string DebugCaption { get; private set; } = "";
+        public string DebugPrizeLine { get; private set; } = "";
+        public string DebugBanLine { get; private set; } = "";
+        /// <summary>For checks: the Tag Cup panel's bond line and partner deck as drawn last.</summary>
+        public string DebugBondLine { get; private set; } = "";
+        public string DebugPartnerDeck { get; private set; } = "";
+        /// <summary>For checks: whether the Tag Cup panel offered "Edit deck" for the partner's deck, as drawn last.</summary>
+        public bool DebugPartnerEditable { get; private set; }
+        private readonly List<List<(string, string)>> _rowScouts = new List<List<(string, string)>>();
+
+        /// <summary>For checks: the Scout button of row <paramref name="row"/> of the panel shown.</summary>
+        public void DebugScout(int row)
+        {
+            if (row >= 0 && row < _rowScouts.Count) ScoutClicked?.Invoke(_rowScouts[row]);
+        }
+
         // ---- New game: start over, or New Game+ ------------------------------------------------------------
 
         private RectTransform? _newGame;
@@ -440,6 +477,30 @@ namespace YgoCampaign.Game
         private const string NewGamePlusHelp =
             "<b>New Game+.</b> The circuits start over from the first one (and the shop's era with them), but you keep everything "
             + "you've earned: every card, your decks, DP, level and Card Tokens. Each cycle is counted (NG+1, NG+2...).";
+        /// <summary>Without the champion mark: today's help and how New Game+ becomes the Champion's Circuit (JAK-31).</summary>
+        private const string NewGamePlusGateHelp = " Clear the Tier 0 Gauntlet first to make it the Champion's Circuit.";
+        /// <summary>With the champion mark (the Gauntlet cleared once in this save): the Champion's Circuit (JAK-31).</summary>
+        private const string ChampionsCircuitHelp =
+            "<b>The Champion's Circuit.</b> The circuits start over, and every duelist brings one of the strongest decks in the game, at "
+            + "full strength. You keep every card, deck, DP, level and token. Prizes you've won don't pay again; first wins pay a champion's bonus.";
+
+        /// <summary>New Game+'s help on the New game confirm: the Champion's Circuit once the save holds the champion mark.</summary>
+        private string NewGamePlusHelpText() =>
+            _state.Profile?.Unlocks.Contains(Circuits.ChampionKey) == true ? ChampionsCircuitHelp : NewGamePlusHelp + NewGamePlusGateHelp;
+
+        /// <summary>
+        /// For checks: a choice of the open New game confirm highlighted (its own hover action, as the pointer or the keyboard's
+        /// focus runs it), and the help text the confirm shows then; null when the confirm or the choice isn't there.
+        /// </summary>
+        public string? DebugHighlightNewGame(string label)
+        {
+            if (_newGame == null || _newGameHelp == null || !_newGameHovers.TryGetValue(label, out var hover)) return null;
+            hover();
+            return _newGameHelp.text;
+        }
+
+        private Text? _newGameHelp;
+        private readonly Dictionary<string, Action> _newGameHovers = new Dictionary<string, Action>();
 
         /// <summary>The Menu's New game: this screen's New game confirm (New Game+ or Start over), unchanged.</summary>
         public void OpenNewGame() => ShowNewGame();
@@ -516,6 +577,10 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the wallet's first line as drawn (tags out).</summary>
         public string DebugWalletFirstLine => System.Text.RegularExpressions.Regex.Replace(_dp.text.Split('\n')[0], "<.*?>", "");
 
+        /// <summary>For checks: the wallet's line <paramref name="n"/> as drawn (tags out; "" past the last).</summary>
+        public string DebugWalletLine(int n) =>
+            _dp.text.Split('\n') is var lines && n < lines.Length ? System.Text.RegularExpressions.Regex.Replace(lines[n], "<.*?>", "") : "";
+
         /// <summary>
         /// For checks (REWARDS-UI 4, B1): each header button with the widest label it can show ("Lessons (3)", "Trader (12)"...),
         /// its width and that label's width as drawn. Open() puts the real labels back.
@@ -560,12 +625,16 @@ namespace YgoCampaign.Game
             Typography.Strong(Ui.Text(Ui.Box(panel, 0, 20, 800, 50), "New game", TextRole.Title, T.Text));
             var help = Ui.Text(Ui.Box(panel, 40, 300, 720, 110), "Highlight an option to see what it does.", TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
             help.supportRichText = true;
+            _newGameHelp = help;
+            _newGameHovers.Clear();
             GameObject? first = null;
             void Choice(float y, string label, string text, Action act)
             {
                 var rt = Ui.Box(panel, 100, y, 600, 70);
                 Ui.Image(rt, T.Button);
                 var t = Ui.Text(rt, label, TextRole.Heading, T.Text);
+                Action showHelp = () => help.text = text;
+                _newGameHovers[label] = showHelp;
                 // Its help shows on hover and on the keyboard's focus too (Ui.Focusable: arrows reach it, Enter clicks it).
                 Ui.Clickable(rt, () =>
                 {
@@ -573,12 +642,12 @@ namespace YgoCampaign.Game
                     Destroy(_newGame!.gameObject);
                     _newGame = null;
                     act();
-                }, hover: () => help.text = text, style: HoverStyle.Button);
+                }, hover: showHelp, style: HoverStyle.Button);
                 Ui.Focusable(rt);
                 // Opened from the keyboard: the focus starts on the first choice, so its help shows without a mouse.
                 if (first == null) first = rt.gameObject;
             }
-            Choice(90, "New Game+", NewGamePlusHelp, () =>
+            Choice(90, "New Game+", NewGamePlusHelpText(), () =>
             {
                 _state.NewGamePlus();
                 Open($"New Game+ {_state.Profile!.Cycle}: the circuits start over, and you keep your cards, DP, level and tokens.");
@@ -1164,7 +1233,7 @@ namespace YgoCampaign.Game
             {
                 // (The tokens show on the Trader button: REWARDS-UI 4, owner decision 8.)
                 new (string, int, string?)[] { ($"{profile.Dp:N0} DP", 26, null), (held, 18, T.TextDimHex) },
-                new (string, int, string?)[] { ($"Level {profile.Level}{(profile.Cycle > 0 ? $" · NG+{profile.Cycle}" : "")}", 20, T.GoodHex),
+                new (string, int, string?)[] { ($"Level {profile.Level}{(Circuits.IsChampionLap(profile) ? $" · Champion's Circuit {profile.Cycle}" : profile.Cycle > 0 ? $" · NG+{profile.Cycle}" : "")}", 20, T.GoodHex),
                     ($"   {circuits.ClearedCount(profile)}/{circuits.All.Count} circuits cleared", 16, T.TextDimHex) },
                 new (string, int, string?)[] { ($"{profile.Collection.Total:N0} cards ({profile.Collection.Distinct:N0} different) · {profile.PacksOpened:N0} pack{(profile.PacksOpened == 1 ? "" : "s")} opened", 16, T.TextDimHex) },
             };
@@ -1442,22 +1511,40 @@ namespace YgoCampaign.Game
             var circuit = circuits.All[index];
             bool cleared = circuits.IsCleared(index, profile);
 
-            Typography.Strong(Ui.Text(Ui.Box(_detail, 30, 20, 940, 46), circuit.Name, TextRole.Title, T.Text, TextAnchor.MiddleLeft));
-            Ui.Text(Ui.Box(_detail, 30, 66, 940, 28), circuit.Blurb, TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
-            var prize = Ui.Text(Ui.Box(_detail, 30, 96, 940, 28),
-                cleared ? $"<color={T.GoldHex}>Cleared.</color> A rematch pays {Circuits.RepeatWinDp} DP." : $"Clear all {circuit.Matches.Count} matches: <color={T.GoldHex}>+{circuit.Prize:N0} DP prize</color>"
-                + (index + 1 < circuits.All.Count ? $" and {circuits.All[index + 1].Name} opens." : "."), TextRole.Small, T.Text, TextAnchor.MiddleLeft);
+            // A champion lap (JAK-31) adds a gold caption under the name; the lines under it move up to make room.
+            bool championLap = Circuits.IsChampionLap(profile);
+            bool prizeDue = circuits.PrizeDue(profile, index);
+            float lift = championLap ? 4 : 0;
+            Typography.Strong(Ui.Text(Ui.Box(_detail, 30, 20, 940, championLap ? 40 : 46), circuit.Name, TextRole.Title, T.Text, TextAnchor.MiddleLeft));
+            DebugCaption = championLap ? ChampionsCaption : "";
+            if (championLap)
+                Ui.Text(Ui.Box(_detail, 30, 58, 940, 24), ChampionsCaption, TextRole.Caption, T.Gold, TextAnchor.MiddleLeft);
+            Ui.Text(Ui.Box(_detail, 30, championLap ? 80 : 66, 940, championLap ? 22 : 28), circuit.Blurb, championLap ? TextRole.Caption : TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
+            var opens = index + 1 < circuits.All.Count ? $" and {circuits.All[index + 1].Name} opens." : ".";
+            // The prize pays once per save: a circuit whose prize was paid on an earlier lap says so, in grey.
+            var prizeLine = cleared ? $"<color={T.GoldHex}>Cleared.</color> A rematch pays {Circuits.RepeatWinDp} DP."
+                : prizeDue ? $"Clear all {circuit.Matches.Count} matches: <color={T.GoldHex}>+{circuit.Prize:N0} DP prize</color>" + opens
+                : $"Clear all {circuit.Matches.Count} matches{opens} <color={T.TextDimHex}>Prize: {circuit.Prize:N0} DP (paid on your first lap)</color>";
+            var prize = Ui.Text(Ui.Box(_detail, 30, 96 + lift + (championLap ? 2 : 0), 940, championLap ? 22 : 28), prizeLine, TextRole.Small, T.Text, TextAnchor.MiddleLeft);
             prize.supportRichText = true;
+            DebugPrizeLine = System.Text.RegularExpressions.Regex.Replace(prizeLine, "<.*?>", "");
+            DebugBanLine = "";
             if (_state.ListFor(index) is Banlist list)
-                Ui.Text(Ui.Box(_detail, 30, 118, 940, 24), $"Ban list: {list.Name}. Your deck must be legal under it.", TextRole.Caption,
+            {
+                DebugBanLine = $"Ban list: {list.Name}. Your deck must be legal under it.";
+                Ui.Text(Ui.Box(_detail, 30, championLap ? 122 : 118, 940, championLap ? 20 : 24), DebugBanLine, TextRole.Caption,
                     T.Warn, TextAnchor.MiddleLeft);
+            }
+            DebugRows.Clear();
+            _rowScouts.Clear();
 
             // One primary: the first match not won yet gets the red Duel.
             int nextUp = -1;
             for (int k = 0; k < circuit.Matches.Count && nextUp < 0; k++) if (!profile.HasWon(index, k)) nextUp = k;
             for (int m = 0; m < circuit.Matches.Count; m++)
             {
-                var match = circuit.Matches[m];
+                // The match as this save plays it: in a champion lap its champion deck and full strength (Circuits.Opponent).
+                var match = circuits.Opponent(profile, index, m);
                 var c = match.Character;
                 bool won = profile.HasWon(index, m);
                 var row = Ui.Box(_detail, 30, 142 + m * 128, 940, 116);
@@ -1466,23 +1553,34 @@ namespace YgoCampaign.Game
                 float tx = Portraits.Place(Ui.Box(row, 6, 4, 110, 108), c.Id) ? 124 : 20;
                 // The last match is the circuit's final: billed by name, with its own line before the deciding duel.
                 bool final = Circuits.IsFinal(circuit, m);
-                Typography.Strong(Ui.Text(Ui.Box(row, tx, 10, 600 - tx + 20, 34), final ? $"Final: {c.DisplayName}" : $"Match {m + 1}: {c.DisplayName}", TextRole.Subhead, T.Text, TextAnchor.MiddleLeft));
-                Ui.Text(Ui.Box(row, tx, 44, 600 - tx + 20, 26), $"Deck: {_state.DeckTitle(match.Deck)} · {c.StyleSummary}", TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft);
-                var intro = final && circuit.FinalLine.Length > 0 ? circuit.FinalLine : c.IntroFor(circuit.Matches.Take(m).Any(earlier => earlier.Character.Id == c.Id));
+                var title = final ? $"Final: {c.DisplayName}" : $"Match {m + 1}: {c.DisplayName}";
+                Typography.Strong(Ui.Text(Ui.Box(row, tx, 10, 600 - tx + 20, 34), title, TextRole.Subhead, T.Text, TextAnchor.MiddleLeft));
+                var deckLine = $"Deck: {_state.DeckTitle(match.Deck)} · {c.StyleSummary}";
+                Ui.Text(Ui.Box(row, tx, 44, 600 - tx + 20, 26), deckLine, TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft);
+                var championLine = circuits.ChampionLine(profile, index, m);
+                var intro = championLine.Length > 0 ? championLine
+                    : final && circuit.FinalLine.Length > 0 ? circuit.FinalLine : c.IntroFor(circuit.Matches.Take(m).Any(earlier => earlier.Character.Id == c.Id));
                 if (intro.Length > 0)
                     Typography.Italic(Ui.Text(Ui.Box(row, tx, 72, 600 - tx + 20, 36), $"“{intro}”", TextRole.Caption, T.Intro, TextAnchor.UpperLeft));
-                // Same numbers as the results screen: the first win carries the bonus, a rematch pays RepeatWinDp. Above them,
-                // the deck's strength.
+                // Same numbers as the results screen: the first win carries the bonus (the champion's bonus once the circuit's
+                // prize was paid on an earlier lap), a rematch pays RepeatWinDp. Above them, the deck's strength.
                 var stars = StrengthText.Stars(DeckStrength.StarsFor(_state.Ratings, match.Deck), T);
-                var reward = (stars.Length > 0 ? stars + "\n" : "")
-                             + (won ? $"Won ×{profile.MatchWins[Profile.MatchKey(index, m)]}\nRematch: +{circuits.DuelDp(index, repeat: true)} DP"
-                                    : $"First win: +{circuits.DuelDp(index, repeat: false) + Circuits.FirstWinBonus} DP");
+                var pay = won ? $"Won ×{profile.MatchWins[Profile.MatchKey(index, m)]}\nRematch: +{circuits.DuelDp(index, repeat: true)} DP"
+                    : prizeDue ? $"First win: +{circuits.FirstWinDp(profile, index)} DP"
+                    : $"First win: +{circuits.FirstWinDp(profile, index)} DP ({(championLap ? "champion's bonus" : "prize already paid")})";
+                var reward = (stars.Length > 0 ? stars + "\n" : "") + pay;
                 var r = Ui.Text(Ui.Box(row, 610, 0, 160, 116), reward, TextRole.Small, won ? T.Good : T.Gold);
                 r.supportRichText = true;
                 int circuitIndex = index, matchIndex = m;
                 Ui.BoxButton(row, 780, 10, 140, 54, "Duel", () => TryDuel(circuitIndex, matchIndex), TextRole.Label).targetGraphic.color = m == nextUp ? T.Primary : T.Button;
                 var scouted = new List<(string, string)> { (c.Name, match.Deck) };
+                _rowScouts.Add(scouted);
                 Ui.BoxButton(row, 780, 70, 140, 38, "Scout", () => ScoutClicked?.Invoke(scouted), TextRole.Label).targetGraphic.color = T.Button;
+                DebugRows.Add(new DebugRow
+                {
+                    Title = title, DeckLine = deckLine, Quote = intro, Pay = pay.Replace("\n", " "),
+                    Stars = DeckStrength.StarsFor(_state.Ratings, match.Deck), Deck = match.Deck,
+                });
             }
 
             DrawYourDeck(142 + circuit.Matches.Count * 128 + 20, index);
@@ -1562,12 +1660,20 @@ namespace YgoCampaign.Game
             var circuits = _state.Circuits;
             var cup = circuits.TagCups[index];
             bool cleared = circuits.IsTagCupCleared(index, profile);
+            bool prizeDue = circuits.TagPrizeDue(profile, index);
             Typography.Strong(Ui.Text(Ui.Box(_detail, 30, 20, 940, 46), cup.Name, TextRole.Title, T.GoldSoft, TextAnchor.MiddleLeft));
             Ui.Text(Ui.Box(_detail, 30, 66, 940, 28), cup.Blurb, TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
-            var prize = Ui.Text(Ui.Box(_detail, 30, 94, 940, 28),
-                cleared ? $"<color={T.GoldHex}>Cleared.</color> A rematch pays {Circuits.RepeatWinDp} DP." : $"You and a partner against two. Clear all {cup.Matches.Count}: <color={T.GoldHex}>+{cup.Prize:N0} DP prize</color>",
-                TextRole.Small, T.Text, TextAnchor.MiddleLeft);
+            // The prize pays once per save (JAK-31): a cup whose prize was paid on an earlier lap says so, in grey.
+            var prizeLine = cleared ? $"<color={T.GoldHex}>Cleared.</color> A rematch pays {Circuits.RepeatWinDp} DP."
+                : prizeDue ? $"You and a partner against two. Clear all {cup.Matches.Count}: <color={T.GoldHex}>+{cup.Prize:N0} DP prize</color>"
+                : $"You and a partner against two. Clear all {cup.Matches.Count}. <color={T.TextDimHex}>Prize: {cup.Prize:N0} DP (paid on your first lap)</color>";
+            var prize = Ui.Text(Ui.Box(_detail, 30, 94, 940, 28), prizeLine, TextRole.Small, T.Text, TextAnchor.MiddleLeft);
             prize.supportRichText = true;
+            DebugPrizeLine = System.Text.RegularExpressions.Regex.Replace(prizeLine, "<.*?>", "");
+            DebugCaption = "";
+            DebugBondLine = DebugPartnerDeck = "";
+            DebugRows.Clear();
+            _rowScouts.Clear();
 
             // Your partner (‹ › to pick; remembered): anyone you've beaten, or Kit with one of your decks. The deck they
             // bring is a choice too once the bond allows it.
@@ -1612,12 +1718,20 @@ namespace YgoCampaign.Game
                 else Ui.Plain(Ui.Text(Ui.Box(_detail, 230, 176, 388, 40), "", TextRole.Body, T.Text, TextAnchor.MiddleLeft), deck.Length > 0 ? _state.DeckTitle(deck) : "(no deck)");
                 // Bond 3's one trade, while it's on offer: a Trade button beside the bond.
                 bool trade = !TagPartners.IsShopRegular(partner) && _state.Unlocks.CanTrade(profile, partner.Id);
-                Ui.Text(Ui.Box(_detail, 630, 170, trade ? 230 : 340, 52), BondText(TagPartners.Bond(partner, profile)), TextRole.Caption, T.TextQuiet, TextAnchor.MiddleLeft);
+                DebugBondLine = BondText(TagPartners.Bond(partner, profile));
+                DebugPartnerDeck = deck;
+                Ui.Text(Ui.Box(_detail, 630, 170, trade ? 230 : 340, 52), DebugBondLine, TextRole.Caption, T.TextQuiet, TextAnchor.MiddleLeft);
                 if (trade) Ui.BoxButton(_detail, 866, 178, 104, 36, "Trade", () => ShowTrade(partner), TextRole.Label);
                 // Their own deck is their exhibition deck: it plays as built under any list. Your edit of it answers to the
                 // list like your decks do, using your cards plus theirs.
-                if (!TagPartners.IsShopRegular(partner) && deck.Length > 0)
+                DebugPartnerEditable = false;
+                // A gated No Limits build (a champion lap's upgrade) plays as built: no Edit (spec 2.6, no nl- editor deck).
+                if (!TagPartners.IsShopRegular(partner) && _state.IsNoLimitsBuild(deck))
+                    Ui.Text(Ui.Box(_detail, 30, 222, 560, 36), $"<color={T.GoodHex}>Their No Limits build</color> plays as built.",
+                        TextRole.Small, T.Text, TextAnchor.MiddleLeft).supportRichText = true;
+                else if (!TagPartners.IsShopRegular(partner) && deck.Length > 0)
                 {
+                    DebugPartnerEditable = true;
                     bool edited = _state.PartnerEditOf(deck) == partner.Id;
                     Ui.Text(Ui.Box(_detail, 30, 222, 560, 36), edited
                         ? $"<color={T.WarnHex}>Your edit:</color> follows the ban list, like your decks."
@@ -1643,25 +1757,36 @@ namespace YgoCampaign.Game
             for (int k = 0; k < cup.Matches.Count && nextUp < 0; k++) if (!profile.MatchWins.ContainsKey(Circuits.TagKey(index, k))) nextUp = k;
             for (int m = 0; m < cup.Matches.Count; m++)
             {
-                var (lead, second) = cup.Matches[m];
+                // The pair as this save plays them: in a champion lap their champion decks (Circuits.TagOpponents).
+                var (lead, second) = circuits.TagOpponents(profile, index, m);
                 bool won = profile.MatchWins.ContainsKey(Circuits.TagKey(index, m));
                 var row = Ui.Box(_detail, 30, 270 + m * 120, 940, 108);
                 Ui.Image(row, won ? T.RowWon : T.RowA);
                 bool faces = Portraits.Place(Ui.Box(row, 4, 4, 92, 100), lead.Character.Id) | Portraits.Place(Ui.Box(row, 70, 4, 92, 100), second.Character.Id);
                 float tx = faces ? 170 : 20;
-                Typography.Strong(Ui.Text(Ui.Box(row, tx, 10, 620 - tx, 34), $"Match {m + 1}: {lead.Character.Name} & {second.Character.Name}", TextRole.Subhead, T.Text, TextAnchor.MiddleLeft));
-                Ui.Text(Ui.Box(row, tx, 44, 620 - tx, 26), $"Decks: {_state.DeckTitle(lead.Deck)} + {_state.DeckTitle(second.Deck)}", TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft);
+                var title = $"Match {m + 1}: {lead.Character.Name} & {second.Character.Name}";
+                Typography.Strong(Ui.Text(Ui.Box(row, tx, 10, 620 - tx, 34), title, TextRole.Subhead, T.Text, TextAnchor.MiddleLeft));
+                var deckLine = $"Decks: {_state.DeckTitle(lead.Deck)} + {_state.DeckTitle(second.Deck)}";
+                Ui.Text(Ui.Box(row, tx, 44, 620 - tx, 26), deckLine, TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft);
                 if (lead.Character.Intro.Length > 0)
                     Typography.Italic(Ui.Text(Ui.Box(row, tx, 70, 620 - tx, 30), $"“{lead.Character.Intro}”", TextRole.Caption, T.Intro, TextAnchor.UpperLeft));
-                // The pair's strength (their decks' mean), then the pay: a rematch pays RepeatWinDp.
+                // The pair's strength (their decks' mean), then the pay: a rematch pays RepeatWinDp, a first win the champion's
+                // bonus once the cup's prize was paid on an earlier lap.
                 var stars = StrengthText.Stars(DeckStrength.StarsFor(_state.Ratings, new[] { lead.Deck, second.Deck }), T);
-                var reward = (stars.Length > 0 ? stars + "\n" : "")
-                             + (won ? $"Won ×{profile.MatchWins[Circuits.TagKey(index, m)]}\nRematch: +{circuits.DuelDp(cup.After, repeat: true)} DP"
-                                    : $"First win: +{circuits.DuelDp(cup.After, repeat: false) + Circuits.FirstWinBonus} DP");
+                var pay = won ? $"Won ×{profile.MatchWins[Circuits.TagKey(index, m)]}\nRematch: +{circuits.DuelDp(cup.After, repeat: true)} DP"
+                    : prizeDue ? $"First win: +{circuits.TagFirstWinDp(profile, index)} DP"
+                    : $"First win: +{circuits.TagFirstWinDp(profile, index)} DP ({(Circuits.IsChampionLap(profile) ? "champion's bonus" : "prize already paid")})";
+                var reward = (stars.Length > 0 ? stars + "\n" : "") + pay;
                 Ui.Text(Ui.Box(row, 610, 0, 160, 108), reward, TextRole.Small, won ? T.Good : T.Gold).supportRichText = true;
                 int cupIndex = index, matchIndex = m;
                 Ui.BoxButton(row, 780, 8, 140, 52, "Duel", () => TryTagDuel(cupIndex, matchIndex), TextRole.Label).targetGraphic.color = m == nextUp ? T.Primary : T.Button;
                 var scoutedPair = new List<(string, string)> { (lead.Character.Name, lead.Deck), (second.Character.Name, second.Deck) };
+                _rowScouts.Add(scoutedPair);
+                DebugRows.Add(new DebugRow
+                {
+                    Title = title, DeckLine = deckLine, Quote = lead.Character.Intro, Pay = pay.Replace("\n", " "),
+                    Stars = DeckStrength.StarsFor(_state.Ratings, new[] { lead.Deck, second.Deck }), Deck = lead.Deck + "+" + second.Deck,
+                });
                 Ui.BoxButton(row, 780, 64, 140, 38, "Scout", () => ScoutClicked?.Invoke(scoutedPair), TextRole.Label).targetGraphic.color = T.Button;
             }
             DrawYourDeck(270 + cup.Matches.Count * 120 + 14, cup.After);

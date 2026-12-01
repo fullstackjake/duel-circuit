@@ -25,6 +25,13 @@ namespace Ygo.Harness;
 /// `--remeasure` plays the options the advice file (--write) already has for each wall, instead of choosing them afresh.
 /// `--era-limited` plays as era-limited play does: your team's decks made legal for the circuit's ban list.
 /// With `--option`, --write adds or updates just the options played and keeps the wall's others.
+/// `--ngplus` plays the champion lap (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md section 6.4): every Tag Cup match (no guests),
+/// the CPUs as <see cref="Circuits.TagOpponents"/> seat them for a save in its Champion's Circuit (the ngplus: decks at full
+/// strength), your partners as <see cref="TagPartners.Playing"/> seats them there (Kit as ever, everyone else at full
+/// strength), and one more partner option per wall: the champion partner the save would most likely bring (the beaten
+/// duelist whose <see cref="Circuits.ChampionDeckOf"/> rates highest, with that deck); --write keys go through
+/// <see cref="Circuits.AdviceKey"/> ("ng:tag2.0"). `--nolimits` (with --ngplus) counts the No Limits pilots' builds as beaten
+/// (the gated seats play their No Limits decks) and never writes.
 /// </summary>
 public static class WallStudy
 {
@@ -43,6 +50,8 @@ public static class WallStudy
         /// <summary>Era-limited play (`--era-limited`): your team's decks follow the circuit's ban list. Otherwise nobody's do.</summary>
         public bool EraLimited;
         public bool Remeasure;
+        /// <summary>`--ngplus`: the champion lap (a scratch save at Cycle 1 with the champion mark); `--nolimits`: its gated decks too.</summary>
+        public bool NgPlus, NoLimits;
         public override string ToString() => $"{(Plans ? "with" : "without")} the planner, chain prompts {(ChainAuto ? "as Chain: Auto asks" : "always")}"
             + (EraLimited ? ", era-limited (your team follows the ban lists)" : "");
     }
@@ -69,6 +78,12 @@ public static class WallStudy
         bool wholePool = false, int deckCount = 2, int partnerCount = 2, int kitCount = 1, string write = "", YouAs? youAs = null)
     {
         youAs ??= new YouAs();
+        if (youAs.NoLimits && (!youAs.NgPlus || write.Length > 0))
+        {
+            Console.Error.WriteLine(!youAs.NgPlus ? "--nolimits plays the champion lap's gated seats: use it with --ngplus."
+                : "--nolimits doesn't write: the Stuck? advice stays the ungated decks' (drop --write, or --nolimits).");
+            return 1;
+        }
         var timer = Stopwatch.StartNew();
         var roster = Personality.LoadFolder(Path.Combine(root, "personalities"));
         var circuits = Circuits.Load(StudyFiles.CircuitsPath(root), roster);
@@ -83,7 +98,22 @@ public static class WallStudy
         var you = roster.Where(p => p.PlansAhead && p.KnowsDeck).OrderByDescending(p => p.Skill).First();
         var gus = roster.First(p => p.Id == "old-gus");
         var kit = roster.First(p => p.Id == TagPartners.ShopRegularId);
-        Console.WriteLine($"Wall study: {games} duels per option, you play as {you.Name} (skill {you.Skill:0.00}) {youAs}, seed {seed}");
+        // --ngplus: a scratch save in its Champion's Circuit (with --nolimits, every gated seat's pilot beaten at No Limits).
+        bool ngPlus = youAs.NgPlus;
+        var champ = new Profile();
+        if (ngPlus)
+        {
+            champ.Cycle = 1;
+            champ.Unlocks.Add(Circuits.ChampionKey);
+            if (youAs.NoLimits)
+                foreach (var pilot in circuits.All.SelectMany(c => c.Matches).Concat(circuits.TagCups.SelectMany(t => t.Matches.SelectMany(x => new[] { x.lead, x.partner })))
+                             .Select(x => x.NgPlusNoLimitsPilot).Where(p => p.Length > 0).Distinct())
+                    champ.Headliners[pilot] = new HeadlinerState { Beaten = 1 };
+        }
+        // How a partner you pick plays: as the roster has them (first lap); in the champion lap as the game seats them.
+        Personality Seated(Personality p) => ngPlus ? TagPartners.Playing(p, champ) : p;
+        Console.WriteLine($"Wall study: {games} duels per option, you play as {you.Name} (skill {you.Skill:0.00}) {youAs}, seed {seed}"
+            + (ngPlus ? $", champion lap (the ngplus: decks at skill {Circuits.ChampionSkill:0.0}; partners as TagPartners seats them there{(youAs.NoLimits ? "; No Limits builds beaten" : "")})" : ""));
 
         // What the player has by a wall: the recipes (loaners) and partners from every circuit up to `after`, and from the
         // Tag Cups those circuits open.
@@ -98,9 +128,18 @@ public static class WallStudy
             // Partners: anyone beaten by then, with the deck you first met them with (their first deck); the two strongest.
             var beaten = RecipesBy(after).Select(r => r.Owner).GroupBy(p => p.Id).Select(g => g.First())
                 .Where(p => p.Decks.Count > 0 && deckFiles.ContainsKey(p.Decks[0]) && !TagPartners.IsShopRegular(p) && !exclude.Contains(p.Id)).ToList();
-            var partners = new List<(string label, Personality who, string deck)> { ("Gus+zombies", gus, "zombies") };
+            var partners = new List<(string label, Personality who, string deck)> { ("Gus+zombies", Seated(gus), "zombies") };
             partners.AddRange(beaten.Where(p => p.Id != gus.Id).OrderByDescending(p => Elo(p.Decks[0])).Take(partnerCount)
-                .Select(p => ($"{p.Name}+{p.Decks[0]}", p, p.Decks[0])));
+                .Select(p => ($"{p.Name}+{p.Decks[0]}", Seated(p), p.Decks[0])));
+            // The champion lap's likeliest partner: the beaten duelist (not Kit) whose champion deck rates highest, with that deck.
+            if (ngPlus)
+            {
+                var best = RecipesBy(after).Select(r => r.Owner).GroupBy(p => p.Id).Select(g => g.First())
+                    .Where(p => !TagPartners.IsShopRegular(p) && !exclude.Contains(p.Id))
+                    .Select(p => (who: p, deck: circuits.ChampionDeckOf(champ, p))).Where(x => x.deck.Length > 0 && deckFiles.ContainsKey(x.deck))
+                    .OrderByDescending(x => Elo(x.deck)).FirstOrDefault();
+                if (best.who != null) partners.Add(($"champion {best.who.Name}+{best.deck}", Seated(best.who), best.deck));
+            }
             var options = new List<Option>();
             foreach (var (label, deck) in decks)
             {
@@ -119,7 +158,7 @@ public static class WallStudy
             var deck = m.Borrows ? m.Deck : Starter;
             var label = m.Borrows ? $"loaner {m.Deck}" : "Mekk-Knight Evolved";
             if (m.Partner.Length == 0) return new Option(label, deck, null, "");
-            var who = m.Partner == kit.Id ? TagPartners.Playing(kit, new Profile()) : roster.First(p => p.Id == m.Partner);
+            var who = m.Partner == kit.Id ? TagPartners.Playing(kit, new Profile()) : Seated(roster.First(p => p.Id == m.Partner));
             var name = m.Partner == kit.Id ? "Kit" : m.Partner == gus.Id ? "Gus" : who.Name;
             return new Option($"{label} | {name}+{m.PartnerDeck}", deck, who, m.PartnerDeck);
         }).ToList();
@@ -128,17 +167,23 @@ public static class WallStudy
         for (int t = 0; t < circuits.TagCups.Count; t++)
         {
             var cup = circuits.TagCups[t];
-            if (!cup.Name.StartsWith("Expert") && !cup.Name.StartsWith("Master")) continue;
+            // The champion lap measures every Tag Cup (its rows are all new); the first lap its last walls.
+            if (!ngPlus && !cup.Name.StartsWith("Expert") && !cup.Name.StartsWith("Master")) continue;
             for (int m = 0; m < cup.Matches.Count; m++)
             {
-                var (lead, partner) = cup.Matches[m];
-                walls.Add(($"{cup.Name} {m + 1}: {lead.Deck} + {partner.Deck}", Circuits.TagKey(t, m), cup.After, lead.Character, lead.Deck, partner.Character, partner.Deck));
+                var (lead, partner) = ngPlus ? circuits.TagOpponents(champ, t, m) : cup.Matches[m];
+                var key = ngPlus ? circuits.AdviceKey(champ, Circuits.TagKey(t, m)) : Circuits.TagKey(t, m);
+                walls.Add(($"{cup.Name} {m + 1}: {lead.Deck} + {partner.Deck}", key, cup.After, lead.Character, lead.Deck, partner.Character, partner.Deck));
             }
         }
-        var seraph = guests.All.First(g => g.Character.Id == "seraph");
-        int lastAdvanced = Enumerable.Range(0, circuits.All.Count).Last(i => circuits.All[i].Band == "Advanced");
-        walls.Add(($"Seraph: {seraph.Deck}", GuestList.Key(seraph, false), lastAdvanced, seraph.Character, seraph.Deck, null, ""));
-        walls.Add(($"Seraph tag: {seraph.Deck} + {seraph.PartnerDeck}", GuestList.Key(seraph, true), lastAdvanced, seraph.Character, seraph.Deck, seraph.Partner, seraph.PartnerDeck));
+        // The guests don't change in a champion lap: Seraph's walls are the first lap's only.
+        if (!ngPlus)
+        {
+            var seraph = guests.All.First(g => g.Character.Id == "seraph");
+            int lastAdvanced = Enumerable.Range(0, circuits.All.Count).Last(i => circuits.All[i].Band == "Advanced");
+            walls.Add(($"Seraph: {seraph.Deck}", GuestList.Key(seraph, false), lastAdvanced, seraph.Character, seraph.Deck, null, ""));
+            walls.Add(($"Seraph tag: {seraph.Deck} + {seraph.PartnerDeck}", GuestList.Key(seraph, true), lastAdvanced, seraph.Character, seraph.Deck, seraph.Partner, seraph.PartnerDeck));
+        }
         var advice = write.Length > 0 ? WallAdvice.Load(write) : WallAdvice.Empty;
         if (only.Length > 0) walls = walls.Where(w => w.name.Contains(only, StringComparison.OrdinalIgnoreCase)).ToList();
 
@@ -149,7 +194,9 @@ public static class WallStudy
             var all = youAs.Remeasure ? Measured(advice.For(wall.key)) : Options(wall.after, tag, wall.them.Id, wall.theirPartner?.Id ?? "");
             var options = all.Where(o => o.Label.Contains(youAs.Option, StringComparison.OrdinalIgnoreCase)).ToList();
             if (options.Count == 0) Console.WriteLine($"{wall.name}: no option has \"{youAs.Option}\"; options: {string.Join("; ", all.Select(o => o.Label))}");
-            var list = circuits.All[wall.after].Banlist.Length > 0 ? lists.FirstOrDefault(l => l.Name == circuits.All[wall.after].Banlist) ?? Banlist.None : Banlist.None;
+            // In a champion lap every circuit answers to the Gauntlet's list (decision 5, as the Ladder: Ladder.RulesBanlist).
+            var listName = ngPlus ? Ladder.RulesBanlist(circuits) : circuits.All[wall.after].Banlist;
+            var list = listName.Length > 0 ? lists.FirstOrDefault(l => l.Name == listName) ?? Banlist.None : Banlist.None;
             // Your team's decks as the game hands them over: in era-limited play a loaner made legal for the ban list, else
             // as built; a partner's own recipe and the CPUs' recipes always as they are (CampaignState.PartnerPlays).
             if (!youAs.EraLimited) list = Banlist.None;
@@ -214,6 +261,12 @@ public static class WallStudy
         return 0;
     }
 
+    /// <summary>
+    /// The playbook a seat's deck plays by: a No Limits build by its "#recipe" note (nl-branded plays as branded-despia, as the duel
+    /// seats it: DuelController.PlaysAs), anything else by its name.
+    /// </summary>
+    private static string PlaysAs(Deck deck) => deck.Note("recipe") is { Length: > 0 } recipeName ? recipeName : deck.Name;
+
     private static IDuelist Bot(Personality style, string deckName, int salt, DuelContext context, DuelRecipe recipe, ResponseLog answers)
     {
         if (!style.PlansAhead)
@@ -237,7 +290,7 @@ public static class WallStudy
         var kept = ReplayKeeper.Current?.Begin("wall", $"s{gameSeed}-{mine.Name}-vs-{theirs.Name}", recipe, duel, answers, new[] { you.Name, them.Name },
             new[] { SeatSpec.Of(0, you, mine.Name, gameSeed * 4, you.PlansAhead), SeatSpec.Of(1, them, theirs.Name, gameSeed * 4 + 1, them.PlansAhead) });
         var runner = new DuelRunner(duel, ReplayKeeper.Wrap(kept, Bot(you, mine.Name, gameSeed * 4, context, recipe, answers)),
-            ReplayKeeper.Wrap(kept, Bot(them, theirs.Name, gameSeed * 4 + 1, context, recipe, answers)), answers);
+            ReplayKeeper.Wrap(kept, Bot(them, PlaysAs(theirs), gameSeed * 4 + 1, context, recipe, answers)), answers);
         runner.MessageReceived += context.Observe;
         YataLock.Attach(runner, duel);
         ReplayKeeper.Attach(kept, runner);
@@ -257,8 +310,8 @@ public static class WallStudy
         IDuelist yours = youAs.Plans ? Bot(you, mine.Name, gameSeed * 4, context, recipe, answers)
             : new SmartDuelist(you.Name, gameSeed * 4, context, personality: you, playbook: Playbooks.ForDeck(mine));
         if (youAs.ChainAuto) yours = new AskedOnly(yours, context);
-        var (a, b) = TagDuel.Seats(yours, Bot(partner, partnerDeck.Name, gameSeed * 4 + 2, context, recipe, answers),
-            Bot(them, theirs.Name, gameSeed * 4 + 1, context, recipe, answers), Bot(theirPartner, theirPartnerDeck.Name, gameSeed * 4 + 3, context, recipe, answers), first);
+        var (a, b) = TagDuel.Seats(yours, Bot(partner, PlaysAs(partnerDeck), gameSeed * 4 + 2, context, recipe, answers),
+            Bot(them, PlaysAs(theirs), gameSeed * 4 + 1, context, recipe, answers), Bot(theirPartner, PlaysAs(theirPartnerDeck), gameSeed * 4 + 3, context, recipe, answers), first);
         var kept = ReplayKeeper.Current?.Begin("wall-tag", $"s{gameSeed}-{mine.Name}-vs-{theirs.Name}", recipe, duel, answers, new[] { you.Name, them.Name },
             new[] { SeatSpec.Of(0, you, youAs.Plans ? mine.Name : Playbooks.RecipeOf(mine), gameSeed * 4, youAs.Plans && you.PlansAhead, "",
                         youAs.ChainAuto ? "asked-only" : ""),

@@ -37,6 +37,14 @@ public static partial class Arbitrage
             Console.WriteLine(bad0 == 0 ? "\nNo No Limits loop is DP-positive." : $"\n{bad0} No Limits loops fail.");
             return bad0 == 0 ? 0 : 1;
         }
+        // `--arbitrage --only Champions`: only the Champion's Circuit's loops (Arbitrage.Champions.cs), for quick iterations.
+        if (only.Length > 0 && "Champions".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            var rc = Personality.LoadFolder(Path.Combine(root, "personalities")).ToList();
+            int badChamp = ChampionLoops(rc, Circuits.Load(Path.Combine(root, "campaign", "circuits.txt"), rc));
+            Console.WriteLine(badChamp == 0 ? "\nNo Champion's Circuit loop fails." : $"\n{badChamp} Champion's Circuit loops fail.");
+            return badChamp == 0 ? 0 : 1;
+        }
         var printings = PrintingIndex.Load(Path.Combine(root, "unity", "Assets", "StreamingAssets", "printings.bin"));
         var catalog = new PackCatalog(printings, cards);
         var roster = Personality.LoadFolder(Path.Combine(root, "personalities")).ToList();
@@ -412,6 +420,8 @@ public static partial class Arbitrage
         alleyBad += AlbumLoops(cards, root, printings, catalog, roster, circuits, library, seed);
         // 16. The Borrowed Road (ENDGAME-ECONOMY 6, ROAD-BUILD-SPEC 2): Arbitrage.Road.cs.
         alleyBad += RoadLoops(cards, root, printings, roster, circuits, library, seed);
+        // 17. The Champion's Circuit (CHAMPIONS-CIRCUIT-SPEC 3.2, 6.4): Arbitrage.Champions.cs.
+        alleyBad += ChampionLoops(roster, circuits);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");

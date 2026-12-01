@@ -1382,7 +1382,7 @@ namespace YgoCampaign.Game
                     _campaignScreen.DebugShowTagCup(cup);
                     yield return new WaitForSecondsRealtime(0.4f);
                     bool stuckTag = tools && profile.LossesInARow(Circuits.TagKey(cup, cupMatch)) >= StuckAfter;
-                    var measuredTag = stuckTag ? MeasuredPicks(Circuits.TagKey(cup, cupMatch), true, lead.Character.Id, second.Character.Id).FirstOrDefault() : null;
+                    var measuredTag = stuckTag ? MeasuredPicks(AdviceKey(Circuits.TagKey(cup, cupMatch)), true, lead.Character.Id, second.Character.Id).FirstOrDefault() : null;
                     var (picked, pickedDeck) = PickPartner(stuckTag, measuredTag);
                     yield return new WaitForSecondsRealtime(0.4f);
                     yield return Shot($"g{game}-a-tagcup");

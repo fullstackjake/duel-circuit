@@ -8,9 +8,9 @@
 #                              Left out: the first Tag Cup (Card Shop Tag Night) cleared, so a guest's tag duel never comes
 #                              before the game teaches tag duels and you've picked a partner on a Tag Cup's screen.
 #   blurb: <one line>          prize: <DP for the first win, one on one and in tag>[ once]
-#                              The prize pays again each New Game+ cycle (New Game+ clears the wins). "once": the one-on-one
-#                              prize pays once ever (the post-final guests: their unlock survives New Game+); rematches
-#                              still pay the usual win DP. Paid is kept as guestprize:<character> in the save's unlocks.
+#                              Every guest's prize pays once per save (one on one, and once more for the tag duel). A guest
+#                              beaten in an earlier cycle pays the rematch rate. "once" stays allowed and changes nothing now.
+#                              Paid is kept as guestprize:<character> (tag: guestprizetag:<character>) in the save's unlocks.
 
 guest: ines goat-control + old-gus stall-burn
 unlock: lessons

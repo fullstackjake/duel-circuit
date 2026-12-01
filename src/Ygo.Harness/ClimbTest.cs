@@ -167,6 +167,10 @@ public static class ClimbTest
                 || (p.Cycle >= 1 && (p.WinsAgainst(k.was.Character.Id) > 0 || p.Seen.Contains("recipe:" + RecipeBook.Key(k.was.Character.Id, k.was.Deck))));
             return Sorted(open.Where(Beat).Select(k => FormerOf(k.was)).Concat(open.Select(k => k.done)).Where(k => !p.Unlocks.Contains(k)));
         }
+        // The Champion's Circuit's migration (Circuits.MigrateChampion, run at the end of Migrate) writes its own key families;
+        // ChampionsTest step 7 asserts those exactly. Here only the deck-swap keys are judged, as strictly as before.
+        static bool ChampionKey(string k) => k == Circuits.PrizesMigrated || k == Circuits.ChampionKey || k.StartsWith("prize:")
+            || k.StartsWith("tagprize:") || k.StartsWith("recipekept:") || k.StartsWith("guestprizetag:");
         // Migrates a save: it must gain exactly Expected and nothing else may move; a second Migrate and a reload change nothing.
         (bool ok, List<string> gained) Migrated(Profile p, Circuits c)
         {
@@ -176,7 +180,7 @@ public static class ClimbTest
             var seen = p.Seen.ToHashSet();
             int dp = p.Dp, exp = p.Exp, tokens = p.Tokens, cleared = c.ClearedCount(p);
             c.Migrate(p);
-            var gained = Sorted(p.Unlocks.Except(had));
+            var gained = Sorted(p.Unlocks.Except(had).Where(k => !ChampionKey(k)));
             var once = Sorted(p.Unlocks);
             c.Migrate(p);
             var file = Path.Combine(Path.GetTempPath(), $"ygo-climb-{Guid.NewGuid():N}.txt");
@@ -218,7 +222,7 @@ public static class ClimbTest
             && veraOld != null && veraOld.Former && !RecipeBook.IsUnlocked(veraOld, fixtureCampaign, fixtureOld) && !RecipeBook.IsUnlocked(veraOld, fixtureCampaign, fixtureNone)
             && RecipeBook.IsUnlocked(RecipeOf(fixtureRecipes, "brask", "warriors")!, fixtureCampaign, fixtureOld)
             && !RecipeBook.IsUnlocked(RecipeOf(fixtureRecipes, "vera", "warriors")!, fixtureCampaign, fixtureOld)
-            && plainSave.Unlocks.Count == plainUnlocks);
+            && plainSave.Unlocks.Count(k => !ChampionKey(k)) == plainUnlocks);
 
         // 7a. The live data, whatever swaps circuits.txt holds: a save that won every match up to the last swapped circuit except
         // one swapped match gains each won swap's former key and every done mark, and nothing else.

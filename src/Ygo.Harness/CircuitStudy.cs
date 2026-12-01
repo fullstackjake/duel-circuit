@@ -20,14 +20,25 @@ namespace Ygo.Harness;
 /// by <see cref="Profile.MatchKey"/>): the coin toss's tip for a player bringing that deck there.
 /// `--seeds a-b` plays exactly those duel seeds (an app duel's seed is in its log: "duel 90: You vs ..."), `--first them`
 /// or `you` sets who starts, and `--match N` plays only that match; each duel prints how it ended, to compare with the app.
+/// `--ngplus` plays the champion lap (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md section 6.4): each match as
+/// <see cref="Circuits.Opponent"/> gives it to a save in its Champion's Circuit (Cycle 1 and the champion mark): the ngplus:
+/// deck, the character at full strength; era-limited, every circuit answers to the Gauntlet's list (as the Ladder does); with
+/// --write the keys go through <see cref="Circuits.AdviceKey"/> ("ng:3.1"). `--nolimits` (with --ngplus) also counts the No
+/// Limits pilots' builds as beaten, so the gated rows play their No Limits decks; it never writes (the advice stays the ungated deck's).
 /// </summary>
 public static class CircuitStudy
 {
     private const string Starter = "mekk-knight-invoked";
 
     public static int Run(ICardDataProvider cards, IScriptProvider scripts, string root, int games, int seed, string only, string deckName, bool eraLimited = false, string write = "",
-        bool autoChain = false, bool appSeat = false, int[]? seeds = null, int first = -1, int onlyMatch = 0)
+        bool autoChain = false, bool appSeat = false, int[]? seeds = null, int first = -1, int onlyMatch = 0, bool ngPlus = false, bool noLimits = false)
     {
+        if (noLimits && (!ngPlus || write.Length > 0))
+        {
+            Console.Error.WriteLine(!ngPlus ? "--nolimits plays the champion lap's gated rows: use it with --ngplus."
+                : "--nolimits doesn't write: the Stuck? advice and toss tips stay the ungated decks' (drop --write, or --nolimits).");
+            return 1;
+        }
         var timer = Stopwatch.StartNew();
         var roster = Personality.LoadFolder(Path.Combine(root, "personalities"));
         var circuits = Circuits.Load(StudyFiles.CircuitsPath(root), roster);
@@ -37,20 +48,34 @@ public static class CircuitStudy
         Deck Load(string name) { var d = Deck.LoadYdk(deckFiles[name]); d.Name = name; return d; }
         var you = roster.Where(p => p.PlansAhead && p.KnowsDeck).OrderByDescending(p => p.Skill).First();
         if (deckName.Length == 0) deckName = Starter;
+        // --ngplus: a scratch save in its Champion's Circuit (with --nolimits, every gated row's pilot beaten at No Limits).
+        var champ = new Profile();
+        if (ngPlus)
+        {
+            champ.Cycle = 1;
+            champ.Unlocks.Add(Circuits.ChampionKey);
+            if (noLimits)
+                foreach (var pilot in circuits.All.SelectMany(c => c.Matches).Concat(circuits.TagCups.SelectMany(t => t.Matches.SelectMany(x => new[] { x.lead, x.partner })))
+                             .Select(x => x.NgPlusNoLimitsPilot).Where(p => p.Length > 0).Distinct())
+                    champ.Headliners[pilot] = new HeadlinerState { Beaten = 1 };
+        }
         Console.WriteLine($"Circuit study: {deckName}, {games} duels per match, you play as {you.Name} (skill {you.Skill:0.00}), seed {seed}"
-            + (autoChain ? ", chain prompts as Chain: Auto asks" : "") + (appSeat ? ", seated as the app's QA play" : ""));
+            + (autoChain ? ", chain prompts as Chain: Auto asks" : "") + (appSeat ? ", seated as the app's QA play" : "")
+            + (ngPlus ? $", champion lap (the ngplus: decks at skill {Circuits.ChampionSkill:0.0}{(noLimits ? ", No Limits builds beaten: the gated rows' No Limits decks" : "")})" : ""));
 
         var advice = write.Length > 0 ? WallAdvice.Load(write) : WallAdvice.Empty;
         foreach (var circuit in circuits.All.Where(c => c.Name.Contains(only, StringComparison.OrdinalIgnoreCase)))
         {
             int circuitIndex = circuits.All.ToList().IndexOf(circuit);
-            var list = eraLimited && circuit.Banlist.Length > 0 ? lists.FirstOrDefault(l => l.Name == circuit.Banlist) ?? Banlist.None : Banlist.None;
+            // In a champion lap every circuit answers to the Gauntlet's list (decision 5, as the Ladder: Ladder.RulesBanlist).
+            var listName = ngPlus ? Ladder.RulesBanlist(circuits) : circuit.Banlist;
+            var list = eraLimited && listName.Length > 0 ? lists.FirstOrDefault(l => l.Name == listName) ?? Banlist.None : Banlist.None;
             var mine = deckName == Starter ? Load(deckName) : Loaners.Build(Load(deckName), list, cards);
             mine.Name = deckName;
             Console.WriteLine($"\n{circuit.Name} (list {(list != Banlist.None ? list.Name : "none")}; your deck {mine.Main.Count} + {mine.Extra.Count})");
             for (int m = 0; m < circuit.Matches.Count; m++)
             {
-                var match = circuit.Matches[m];
+                var match = ngPlus ? circuits.Opponent(champ, circuitIndex, m) : circuit.Matches[m];
                 if (onlyMatch > 0 && m + 1 != onlyMatch) continue;
                 if (seeds != null) games = seeds.Length;
                 var results = new char[games];
@@ -78,7 +103,7 @@ public static class CircuitStudy
                     + $"  (your planner: {_diverged} of {_rollouts} rollouts diverged)");
                 if (seeds != null) foreach (var line in endings) Console.WriteLine(line);
                 if (write.Length > 0)
-                    advice.Merge(Profile.MatchKey(circuitIndex, m), new[] { new MeasuredOption
+                    advice.Merge(ngPlus ? circuits.AdviceKey(champ, Profile.MatchKey(circuitIndex, m)) : Profile.MatchKey(circuitIndex, m), new[] { new MeasuredOption
                     {
                         Deck = deckName == Starter ? MeasuredOption.YourDeck : deckName, Percent = w * 100 / games,
                         YouFirst = Won(0) * 100 / Math.Max(1, Played(0)), YouSecond = Won(1) * 100 / Math.Max(1, Played(1)), Games = games,
@@ -125,7 +150,7 @@ public static class CircuitStudy
             new[] { SeatSpec.Of(0, you, mine, appSeat ? gameSeed * 4 + 5 : gameSeed * 4, true, "", appSeat ? "app-seat" : autoChain ? "asked-only" : "", gameSeed),
                     SeatSpec.Of(1, them, theirs.Name, gameSeed * 4 + 1, them.PlansAhead) });
         var runner = new DuelRunner(duel, ReplayKeeper.Wrap(kept, yours),
-            ReplayKeeper.Wrap(kept, Bot(them, theirs.Name, gameSeed * 4 + 1, context, recipe, answers)), answers);
+            ReplayKeeper.Wrap(kept, Bot(them, Playbooks.RecipeOf(theirs), gameSeed * 4 + 1, context, recipe, answers)), answers); // as the duel seats it (a No Limits build by its #recipe)
         runner.MessageReceived += context.Observe;
         YataLock.Attach(runner, duel);
         ReplayKeeper.Attach(kept, runner);

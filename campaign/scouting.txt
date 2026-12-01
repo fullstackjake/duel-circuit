@@ -169,3 +169,48 @@ keys: Gearfried the Swordmaster; Marauding Captain; Command Knight; Sakuretsu Ar
 beats it: Clear a set card before you swing, or lead with your least valuable monster so Sakuretsu Armor and Dimensional Prison spend themselves on it. Marauding Captain keeps your attacks off her other Warriors and Command Knight can't be attacked beside another monster: remove them with card effects.
 build: Mystical Space Typhoon; Dust Tornado; Giant Trunade; Royal Decree; Jinzo
 turn: second - she sets her traps first, and Mystical Space Typhoon or Dust Tornado clears one before you attack
+
+deck: spright
+plan: Everything is Level, Rank or Link 2: Spright Starter calls a Spright from the Deck, Spright Blue and Jet add more and summon themselves next to a Level 2, and two Level 2s make Gigantic Spright, which calls another and leads on to Spright Elf.
+keys: Spright Starter; Spright Blue; Spright Jet; Gigantic Spright; Spright Elf
+beats it: Ash Blossom on Spright Starter's or Spright Blue's search cuts the chain early. Carrot and Red stay on their field as negates: spend your weaker plays on them first. Nibiru, the Primal Being once the bodies pile up.
+build: Ash Blossom & Joyous Spring; Infinite Impermanence; Effect Veiler; Nibiru, the Primal Being; Dark Ruler No More
+
+deck: radiant-typhoon
+plan: Wind monsters built around Mystical Space Typhoon: Eldam and Swen summon themselves when you control no Spell or Trap, then search; the Radiant Typhoon Quick-Play Spells are destroyed by their own Mystical Space Typhoon and Set themselves again.
+keys: Radiant Typhoon Eldam; Radiant Typhoon Swen; Mystical Space Typhoon; Radiant Typhoon Vision; Radiant Typhoon Varuroon, the Marine Eidolon
+beats it: Keep one Spell or Trap on your field and Eldam and Swen can't summon themselves for free. Ash Blossom on Eldam's or Swen's search; Effect Veiler or Infinite Impermanence on Varuroon, the Marine Eidolon before it fetches more.
+build: Ash Blossom & Joyous Spring; Effect Veiler; Infinite Impermanence; Nibiru, the Primal Being; Called by the Grave
+
+deck: dark-magician-chaos-ritual
+plan: Dark Magician and its support share a shell with the Light and Darkness Rituals: Ragged Records of Rites finds Celtic Mystic, Dark Magical Circle and Dark Magical Curtain fetch more, and Black Chaos and Soldier of Light and Darkness banish and negate.
+keys: Ragged Records of Rites; Light and Darkness Ritual; Dark Magical Circle; Dark Magical Curtain; Magician of Dark Chaos - Black Chaos
+beats it: Ash Blossom on Ragged Records of Rites' search; Droll & Lock Bird once they've drawn. Dark Magical Circle banishes your card when Dark Magician lands: have a second play ready. Their discards are fuel, so banish them (D.D. Crow).
+build: Ash Blossom & Joyous Spring; Droll & Lock Bird; Infinite Impermanence; Effect Veiler; D.D. Crow
+turn: second - it won 86% going second and 72% going first in the deck ratings, so let it go first
+
+deck: ryzeal
+plan: Bonfire finds Ice Ryzeal, whose Normal Summon calls another Ryzeal; Ext, Sword and Node summon themselves, and two Level 4s make Ryzeal Duo Drive (searches two Ryzeal cards) and Ryzeal Detonator. Mitsurugi no Mikoto, Saji and Mitsurugi Ritual bring Ame no Murakumo no Mitsurugi to wipe your board.
+keys: Bonfire; Ice Ryzeal; Ryzeal Duo Drive; Ryzeal Detonator; Ame no Murakumo no Mitsurugi
+beats it: Ash Blossom on Bonfire's or Duo Drive's search, or on Mitsurugi Ritual. Ryzeal Detonator destroys a card when you activate one: bait it with a weaker play before your best. Keep a threat in hand for after Ame no Murakumo clears your field.
+build: Ash Blossom & Joyous Spring; Infinite Impermanence; Effect Veiler; Nibiru, the Primal Being; Called by the Grave
+
+deck: chaos-ritual
+plan: Light and Darkness Rituals with a Fallen of Albaz Fusion side: Ragged Records of Rites finds Celtic Mystic, which draws and discards fuel; Black Chaos and Soldier of Light and Darkness banish and negate, and Super Polymerization and The Fallen & The Virtuous bring Fusion Monsters from the Extra Deck.
+keys: Ragged Records of Rites; Light and Darkness Ritual; Magician of Dark Chaos - Black Chaos; Black Luster Soldier - Soldier of Light and Darkness; The Fallen & The Virtuous
+beats it: Ash Blossom on Ragged Records of Rites' search; Droll & Lock Bird once they've drawn. Its Ritual Monsters shrug off effects that don't target them, so use targeting cards (Infinite Impermanence, Effect Veiler) or battle. Banish their discards (D.D. Crow).
+build: Ash Blossom & Joyous Spring; Droll & Lock Bird; Infinite Impermanence; Effect Veiler; D.D. Crow
+turn: second - it won 92% going second and 84% going first in the deck ratings, so let it go first
+
+deck: blitzclique
+plan: Thunder monsters that act from the hand on either turn: each Blitzclique destroys a card and Special Summons a Thunder monster from the hand, and every other card destroyed lets the Blitzcliques on their field search or send more Blitzclique cards. Whisker Blitzclique negates a monster effect.
+keys: Grain Blitzclique; Crackle Blitzclique; Surge Blitzclique; Whisker Blitzclique; Hideout in the Sky, Coulomb
+beats it: Their engine feeds on destruction, so banish or bounce instead of destroying (Bystial Druiswurm, Infinite Impermanence). Expect Crackle Blitzclique to answer your first monster effect: bait it with a weaker one. Ash Blossom on Grain's or Surge's search; Nibiru, the Primal Being once they've summoned five times.
+build: Ash Blossom & Joyous Spring; Infinite Impermanence; Effect Veiler; Nibiru, the Primal Being; Bystial Druiswurm
+turn: second - it won 74% going second and 56% going first in the deck ratings, so let it go first
+
+deck: sacred-beast
+plan: Martyr of the Sacred Beasts places a Sacred Beast Field Spell or Continuous card; Sacred Beasts Released adds three Sacred Beast monsters; Fallen Paradise of the Sacred Beasts sends three same-type cards to summon one. Hamon, Uria and Raviel fuse into The Chaotic Phantasmal Sacred Beasts, which survives destruction twice a turn and negates.
+keys: Martyr of the Sacred Beasts; Sacred Beasts Released; Fallen Paradise of the Sacred Beasts; Infinity of the Sacred Beasts - Raviel, Lord of Phantasms; The Chaotic Phantasmal Sacred Beasts
+beats it: Ash Blossom on Sacred Beasts Released's search. Cosmic Cyclone or Harpie's Feather Duster on Fallen Paradise before it runs. Destroying the Chaotic Phantasmal Sacred Beasts fails: banish or negate it instead (Infinite Impermanence, Effect Veiler).
+build: Ash Blossom & Joyous Spring; Cosmic Cyclone; Harpie's Feather Duster; Infinite Impermanence; Nibiru, the Primal Being
