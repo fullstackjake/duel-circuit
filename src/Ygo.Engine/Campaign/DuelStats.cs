@@ -191,11 +191,15 @@ namespace Ygo.Engine.Campaign
                     place.FaceDown = true;
                     place.Fresh = false;
                     // A monster Set (a Normal Set): a play, not a summon; after tributes, a Tribute Set.
-                    if ((at.Location & 0x7f) == Location.MZone && Yours(at.Controller))
+                    if ((at.Location & 0x7f) == Location.MZone)
                     {
-                        CountMonster(place.Code);
+                        if (Yours(at.Controller))
+                        {
+                            CountMonster(place.Code);
+                            if (_tributePending) Tribute++;
+                        }
+                        // Set (by anyone: your partner, the opponent before a control change): its Flip Summon is no new play.
                         place.Counted = true;
-                        if (_tributePending) Tribute++;
                     }
                     if ((at.Location & 0x7f) == Location.MZone) _tributePending = false;
                     return;
@@ -350,7 +354,7 @@ namespace Ygo.Engine.Campaign
                     Code = e.Code, From = fromLoc, FaceDown = IsFaceDown(e.To.Position),
                     // A card moved face up from the hand into the Spell/Trap Zone: its Chaining (next) is its activation.
                     Fresh = toLoc == Location.SZone && fromLoc == Location.Hand && !IsFaceDown(e.To.Position),
-                    // A monster moving between Monster Zones stays counted (its later flip is no new play).
+                    // A monster moving between Monster Zones (a control change included) stays counted: its later flip is no new play.
                     Counted = left?.Counted == true && fromLoc == Location.MZone && toLoc == Location.MZone,
                 };
         }
@@ -361,7 +365,12 @@ namespace Ygo.Engine.Campaign
             uint code = e.Code != 0 ? e.Code : place?.Code ?? 0;   // a face-down Special Summon sends code 0 (probe item 3)
             bool tribute = _tributePending && e.Kind == DuelEventKind.NormalSummon;
             _tributePending = false;
-            if (!Yours(e.To.Controller)) return;
+            if (!Yours(e.To.Controller))
+            {
+                // Played by someone else (the opponent, your tag partner): a later flip of it is no play of yours.
+                if (place != null) place.Counted = true;
+                return;
+            }
             var info = Info(code);
             bool token = info != null && (info.Type & CardType.Token) != 0;
             Summons++;

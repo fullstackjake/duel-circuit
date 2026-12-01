@@ -1117,6 +1117,32 @@ public static class CareerTest
                 && q.Career.Total("owndeckswon") == 1 && p.Career.Total("loanerduels") == 1 && p.Career.Total("loanerwins") == 1);
         }
         {
+            // A natural win counted with no stats (a settled stake) that crosses a tier pays it in the same call; a concession and a
+            // quit with a tier already met pay none.
+            var p = Fresh();
+            p.Career.Totals["wins"] = 9;
+            var won = data.AfterDuel(p, null, Ctx(mode: CareerMode.Alley, reward: null));
+            var q = Fresh();
+            q.Career.Totals["wins"] = 10;
+            var conceded = data.AfterDuel(q, null, Ctx(winner: 1, end: DuelEnd.Conceded, reward: new DuelReward()));
+            var left = data.AfterDuel(q, null, Ctx(winner: 1, end: DuelEnd.Left, reward: new DuelReward()));
+            bool victorNow = won.Earned.Any(e => e.Def.Id == "victor" && e.Tier == 1);
+            if (Br("modes")) victorNow = !victorNow;
+            Check($"a natural win with no stats reaching 10 wins pays Victor I in the same call ({victorNow}, {won.CareerDp} DP); with 10 wins already, "
+                  + $"a concession and a quit pay no tier ({conceded.CareerDp + left.CareerDp} DP, Victor tier {Tier(q, "victor")})",
+                victorNow && won.CareerDp == 100 && conceded.CareerDp + left.CareerDp == 0 && conceded.Earned.Count + left.Earned.Count == 0 && Tier(q, "victor") == 0);
+        }
+        {
+            // A tag concession and a tag quit leave the partner table alone.
+            var p = Fresh();
+            data.AfterDuel(p, Retag(Full(cards), cards, true), Ctx(winner: 1, mode: CareerMode.Tag, tag: true, partner: "vera", end: DuelEnd.Conceded, reward: new DuelReward()));
+            data.AfterDuel(p, null, Ctx(winner: 1, mode: CareerMode.Tag, tag: true, partner: "vera", end: DuelEnd.Left, reward: new DuelReward()));
+            int partners = p.Career.Partners.Count;
+            if (Br("modes")) partners++;
+            Check($"a tag concession and a tag quit leave the partner table unchanged ({partners} partners; duels {p.Career.Total("duels")}, tagduels {p.Career.Total("tagduels")})",
+                partners == 0 && p.Career.Total("duels") == 2 && p.Career.Total("tagduels") == 0);
+        }
+        {
             // A Road win: first-times pay, w = 0, no repeat.
             var p = Fresh();
             var r1 = data.AfterDuel(p, Full(cards), Ctx(mode: CareerMode.Road, reward: null));
@@ -1222,6 +1248,31 @@ public static class CareerTest
               + $"({back?.Career.Total("drawn")}, {back?.Career.Total("draws")})",
             back != null && back.Career.Title == "trapsmith" && back.Plates.ContainsKey(7) && back.Career.Total("drawn") == 41 && back.Career.Total("draws") == 2
             && text.Contains("\ntitle trapsmith\n") && text.Contains("\nplate 7 "));
+        // Malformed and odd lines: load skips them, never throws, and still reads the good line after them.
+        {
+            var odd = Fresh();
+            var oddPath = Path.Combine(scratch, "odd-save.txt");
+            odd.Save(oddPath, backup: false);
+            File.AppendAllText(oddPath, string.Join("\n", new[]
+            {
+                "careerbest bighit 5000", "careerbest", "career wins abc", "career", "career zzz 5", "careerfoo 1 2", "acc heavy-hitter 1", "acc",
+                "careercard x 1 2", "careercard 26202165 1", "careerdeck 1", "careerhand", "careerpartner vera x 1", "careerbf", "careersince not-a-date",
+                "career traps 7",
+            }) + "\n");
+            Profile? read = null;
+            string? threw = null;
+            try { read = Profile.Load(oddPath); } catch (Exception ex) { threw = ex.GetType().Name + ": " + ex.Message; }
+            var c = read?.Career;
+            // An unknown but well-formed "career <key> <n>" line is a newer build's total: it is kept as read (so a re-save doesn't drop
+            // it) and counts nowhere; every malformed line is skipped.
+            bool skipped = c != null && c.Total("zzz") == 5 && !CareerStats.Keys.Contains("zzz") && !c.Totals.ContainsKey("wins") && !c.Bests.ContainsKey("bighit") && !c.Earned.ContainsKey("heavy-hitter")
+                           && c.Cards.Count == 0 && c.Decks.Count == 0 && c.Hands.Count == 0 && c.Partners.Count == 0 && c.Total("traps") == 7;
+            if (Br("save")) skipped = !skipped;
+            Check($"truncated and non-numeric Career lines load without throwing{(threw != null ? " (threw " + threw + ")" : "")} and are skipped "
+                  + $"(totals {(c == null ? "-" : string.Join(",", c.Totals.Select(t => $"{t.Key}={t.Value}")))}; bests {c?.Bests.Count}, acc {c?.Earned.Count}, cards {c?.Cards.Count}, "
+                  + $"decks {c?.Decks.Count}, hands {c?.Hands.Count}, partners {c?.Partners.Count}); the good line after them is read; an unknown well-formed total (career zzz 5) is kept as read",
+                threw == null && skipped);
+        }
         var blank = new CareerStats();
         Check($"a default CareerStats writes nothing (IsDefault {blank.IsDefault}, {Lines(blank).Length} characters)", blank.IsDefault && Lines(blank).Length == 0);
         // An old save (no Career lines), loaded and saved without a back-fill, comes back byte for byte.
@@ -1346,11 +1397,34 @@ public static class CareerTest
             ("repeat-slots out of range", "rule: repeat-slots 6\n"),
             ("repeat-share out of range", "rule: repeat-share 13\n"),
             ("an unknown rule", "rule: repeat-luck 3\n"),
+            ("an acc: id with whitespace", "acc: two words | duel | X\ntext: t\nneed: won\npays: dp:5\n"),
+            ("a title: id with whitespace", "title: two words | Two Words\n"),
+            ("a poster: id with whitespace", "poster: two words | Two | Words | #112233\n"),
+            ("repeat: dp:<n> on a hidden entry", head + "need: won\npays: title:quiet\nrepeat: dp:25\nhidden: h | w\ntitle: quiet | Quiet\n"),
+            ("repeat: dp:<n> with n other than repeat-unit", head + "need: won\npays: dp:5\nrepeat: dp:30\n"),
         };
         var silent = errors.Where(e => Accomplishments.Parse(e.text, sceneExists).Problems.Count == 0).Select(e => e.name).ToList();
         if (Br("dormant")) silent.Clear();
         Check($"each of the {errors.Length} errors of 5.3 is reported, never thrown{(silent.Count > 0 ? "; silent: " + string.Join(", ", silent) : "")}",
             silent.Count == 0 && !Br("dormant"));
+        // An id with whitespace can't round-trip a save line ("acc <id> <times> ..."): it is never payable, and a win, a save and
+        // load and a second win pay each first-time exactly once.
+        {
+            var spaced = Accomplishments.Parse(File.ReadAllText(Path.Combine(campaignDir, Accomplishments.FileName))
+                + "\nacc: two words | duel | Two Words\ntext: Win\nneed: won\npays: dp:100\n", sceneExists);
+            var p0 = Fresh();
+            var path = Path.Combine(Path.GetTempPath(), "ygo-career-ws-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".txt");
+            var w1 = spaced.AfterDuel(p0, Full(cards), Ctx(reward: new DuelReward { WinDp = 350, FirstWin = true }));
+            p0.Save(path, backup: false);
+            var p1 = Profile.Load(path)!;
+            try { File.Delete(path); } catch { }
+            var w2 = spaced.AfterDuel(p1, Full(cards), Ctx(reward: new DuelReward { WinDp = 350, FirstWin = true }));
+            int spacedPaid = w1.Earned.Concat(w2.Earned).Count(e => e.Def.Id.Any(char.IsWhiteSpace));
+            int wantSecond = Br("dormant") ? w1.FirstDp : 0;
+            Check($"an entry id with whitespace is a problem ({spaced.Problems.Count(x => x.Contains("two words"))} reported) and never pays ({spacedPaid} earnings); "
+                  + $"win, save and load, win: first-times {w1.FirstDp} then {w2.FirstDp}",
+                spaced.Problems.Any(x => x.Contains("two words")) && spacedPaid == 0 && w1.FirstDp > 0 && w2.FirstDp == wantSecond);
+        }
         var empty = Accomplishments.Parse("", sceneExists);
         var missingDir = Accomplishments.Load(Path.Combine(Path.GetTempPath(), "no-such-campaign-" + Guid.NewGuid().ToString("N")), sceneExists);
         Accomplishments.Load(campaignDir, sceneExists);   // Load sets Posters.CareerPosters: put the shipped ones back

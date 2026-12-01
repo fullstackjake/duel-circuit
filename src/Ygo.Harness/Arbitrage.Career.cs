@@ -48,11 +48,13 @@ public static partial class Arbitrage
         string Mode(CareerMode m) => m.ToString().ToLowerInvariant();
 
         // One counted duel on the career profile: AfterDuel with full stats after the record; checks the repeat formula on a win.
-        int formulaMisses = 0;
+        int formulaMisses = 0, formulaWant = 0;
+        // Tag duels: only `tag: yes` entries count (Closing Act, the one repeatable): eligible is at most 1.
+        var tagRepeats = data.All.Where(x => x.Scope == AccScope.Duel && x.Tag && x.Repeats).Select(x => x.Id).ToList();
         CareerResult Count(Accomplishments d, Profile p, DuelReward? r, CareerMode mode = CareerMode.Circuit, int winner = 0, bool loaner = false, bool tag = false,
             DuelStats? stats = null, DuelEnd end = DuelEnd.Natural)
         {
-            int eligible = Eligible(p);
+            int eligible = tag ? tagRepeats.Count(id => p.Career.Earned.TryGetValue(id, out var t) && t.Times > 0) : Eligible(p);
             var s = stats ?? (tag ? null : CareerTest.Full(cards));
             if (tag && stats == null)
             {
@@ -60,7 +62,12 @@ public static partial class Arbitrage
                 s = new DuelStats(full.Tally, cards, () => true) { YouFinished = true, Monsters = full.Monsters, Dealt = full.Dealt };
             }
             var res = d.AfterDuel(p, s, new CareerContext { Mode = mode, Winner = winner, Reward = r, Loaner = loaner, Tag = tag, End = end, DeckName = "farm", Opponent = "vera" });
-            if (winner == 0 && end == DuelEnd.Natural && !tag && r != null && res.RepeatDp != Formula(r, eligible, d)) formulaMisses++;
+            if (winner == 0 && end == DuelEnd.Natural && r != null)
+            {
+                int want = Formula(r, eligible, d);
+                formulaWant += want;
+                if (res.RepeatDp != want) formulaMisses++;
+            }
             return res;
         }
 
@@ -165,26 +172,163 @@ public static partial class Arbitrage
                 && p.Career.Total("left") == FarmDuels && p.Career.Earned.Count == tiers0 && p.Career.Total("streak") == 0 && p.Career.Total("monsters") == 0);
         }
 
-        // ---- K5: the modes that pay no win DP (w = 0), a draw and a loss, each twice ----
+        // ---- K5: the modes that pay no win DP, on their real record paths: a Locals title run (twin profiles: the entry stays
+        // DP-negative with the Career), an alley stake win, an Alley Brawl win, a No Limits win, a Road win; then a draw and a loss.
+        // Each result's DuelReward is the one the record path returns (the Road's RoadDuelResult carries none: Reward null, as the
+        // app passes); WinDp must stay 0 on every one, so repeat pays 0 there.
         {
+            var printings = PrintingIndex.Load(Path.Combine(root, "unity", "Assets", "StreamingAssets", "printings.bin"));
+            var ratings = DeckRatings.Load(Path.Combine(campaignDir, DeckRatings.FileName));
+            Deck? LoadDeck(string name) { if (!deckFiles.TryGetValue(name, out var f)) return null; var dk = Deck.LoadYdk(f); dk.Name = name; return dk; }
+            var prizes = new PrizePacks(cards, printings, LoadDeck);
+            var starter = Deck.LoadYdk(Path.Combine(root, "decks", "classic.ydk"));
+            starter.Name = "Starter";
             var rows = new List<string>();
             bool ok = true;
-            foreach (var (name, mode, winner) in new[]
+            void ModeRow(string name, IReadOnlyList<CareerResult> results, IReadOnlyList<int> winDps, bool drove)
             {
-                ("a Locals title run's win", CareerMode.Locals, 0), ("an alley stake win", CareerMode.Alley, 0), ("an Alley Brawl win", CareerMode.Bracket, 0),
-                ("a No Limits win", CareerMode.Alley, 0), ("a Road win", CareerMode.Road, 0), ("a draw", CareerMode.Circuit, 2), ("a loss", CareerMode.Circuit, 1),
-            })
-            {
-                var p = Fresh(Top);
-                // The record methods set WinDp only for the six win kinds: these rewards carry 0 (the Road and settled stakes pass none).
-                DuelReward? reward = mode == CareerMode.Road ? null : new DuelReward();
-                var r1 = Count(data, p, reward, mode, winner);
-                var r2 = Count(data, p, reward, mode, winner);
-                rows.Add($"{name}: first {r1.FirstDp}/{r2.FirstDp}, repeat {r1.RepeatDp + r2.RepeatDp}");
-                ok &= r1.RepeatDp == 0 && r2.RepeatDp == 0 && r2.FirstDp == 0 && (winner == 0 ? r1.FirstDp > 0 : r1.FirstDp == 0);
+                if (!drove || results.Count < 2) { rows.Add($"{name}: NOT DRIVEN"); ok = false; return; }
+                int repeat = results.Sum(x => x.RepeatDp), firstLater = results.Skip(1).Sum(x => x.FirstDp);
+                rows.Add($"{name}: {results.Count} wins, WinDp {string.Join("/", winDps.Distinct())}, first-times {results[0].FirstDp} then {firstLater}, repeat {repeat}");
+                ok &= winDps.All(w => w == 0) && repeat == 0 && results[0].FirstDp > 0 && firstLater == 0;
             }
-            // A Locals entry stays DP-negative: its title run pays nothing the Career adds to after its first-times.
-            Verdict($"K5 w = 0 everywhere: {string.Join("; ", rows)}; a Locals entry's DP is unchanged by the Career after the first-times (repeat 0)", ok);
+            // Locals: a library champion enters a cup's Locals and takes the title, twice; the twin does the same without the Career.
+            {
+                Profile Champ()
+                {
+                    var p = CareerTest.Fresh(Top);
+                    p.LibraryOpen = true;
+                    p.Earn(Ledger.Debug, 100_000);
+                    for (int c = 0; c < library.Cups.Count; c++)
+                        for (int m = 0; m < library.Cups[c].Matches.Count; m++) library.Record(p, c, m, 0, loaner: false, built: true, deck: "mine");
+                    return p;
+                }
+                var with = Champ();
+                var twin = Champ();
+                int cup = Enumerable.Range(0, library.Cups.Count).FirstOrDefault(c => library.Cups[c].Locals.Count == Brackets.LocalsPerCup);
+                var results = new List<CareerResult>();
+                var winDps = new List<int>();
+                var nets = new List<(int with, int twin)>();
+                var pools = new List<int>();
+                bool drove = true;
+                for (int run = 0; run < 2 && drove; run++)
+                {
+                    int Run(Profile p, bool career)
+                    {
+                        int dp0 = p.Dp;
+                        var b = Brackets.EnterLocals(p, library, cup, ratings, library.Cups[cup].Matches.Last().Deck);
+                        if (b == null) { drove = false; return 0; }
+                        while (!b.Done && b.YourMatch() >= 0)
+                        {
+                            Brackets.StartYours(b);
+                            var r = Brackets.RecordYours(p, library, b, 0, loaner: false);
+                            if (r == null) { drove = false; break; }
+                            if (career) { winDps.Add(r.Reward.WinDp); results.Add(Count(data, p, r.Reward, CareerMode.Locals)); }
+                        }
+                        Brackets.SkipToEnd(b);
+                        Brackets.Finish(p, library, b, prizes);
+                        return p.Dp - dp0;
+                    }
+                    int pool0 = Pool(with);
+                    nets.Add((Run(with, true), Run(twin, false)));
+                    pools.Add(Pool(with) - pool0);
+                }
+                ModeRow("Locals title runs", results, winDps, drove);
+                // With the Career an entry nets the twin's plus only the once-per-save pool (first-times, tiers): no repeat, and with the
+                // pool taken out it is below 0.
+                bool negative = drove && nets.Count == 2 && pools.Count == 2 && Enumerable.Range(0, 2).All(i => nets[i].with - pools[i] == nets[i].twin && nets[i].twin < 0);
+                rows.Add($"Locals entry net with/without the Career: run 1 {nets.ElementAtOrDefault(0).with:+#,0;-#,0;0}/{nets.ElementAtOrDefault(0).twin:+#,0;-#,0;0} "
+                         + $"(once-per-save pool {pools.ElementAtOrDefault(0):N0}), run 2 {nets.ElementAtOrDefault(1).with:+#,0;-#,0;0}/{nets.ElementAtOrDefault(1).twin:+#,0;-#,0;0} "
+                         + $"(pool {pools.ElementAtOrDefault(1):N0}): with the pool out, equal to the twin and below 0 (prize cards kept, not sold)");
+                ok &= negative;
+            }
+            // The alley: a stake win at Dumpster Row, an Alley Brawl won, a No Limits stake win.
+            {
+                var a = AlleyTest.Load(cards, root, printings, roster, library);
+                int dumpster = a.Data.IndexOf("dumpster-row");
+                var p = AlleyTest.OrvelOpen(starter, cards, printings, library, 0xCA4EE5, dp: 200_000);
+                p.Exp = Top;
+                p.Career.BackfillDone = true;
+                var results = new List<CareerResult>();
+                var winDps = new List<int>();
+                for (int i = 0; i < 2; i++)
+                {
+                    var r = AlleyTest.Duel(p, a, dumpster, 0);
+                    if (r == null) break;
+                    winDps.Add(r.Reward.WinDp);
+                    results.Add(Count(data, p, r.Reward, CareerMode.Alley));
+                }
+                ModeRow("alley stake wins (Dumpster Row)", results, winDps, results.Count == 2);
+
+                var q = AlleyTest.OrvelOpen(starter, cards, printings, library, 0xB4A771, dp: 200_000);
+                q.Exp = Top;
+                q.Career.BackfillDone = true;
+                results = new List<CareerResult>();
+                winDps = new List<int>();
+                string? blocked = Brackets.EnterBlocked(q, a.Data, Brackets.BrawlKind);
+                var bracket = blocked == null ? Brackets.EnterAlley(q, a.Data, Brackets.BrawlKind, a.Ctx) : null;
+                while (bracket != null && bracket.YourMatch() >= 0)
+                {
+                    Brackets.StartYours(bracket);
+                    var r = Brackets.RecordYours(q, library, bracket, 0, loaner: false);
+                    if (r == null) break;
+                    winDps.Add(r.Reward.WinDp);
+                    results.Add(Count(data, q, r.Reward, CareerMode.Bracket));
+                }
+                ModeRow($"an Alley Brawl won{(blocked != null ? $" (entry refused: {blocked})" : "")}", results, winDps, bracket != null);
+
+                var nl = AlleyTest.ReadyNoLimits(a, cards);
+                int nlt = nl.Data.IndexOf("no-limits");
+                var n = AlleyTest.NoLimitsOpen(starter, cards, printings, library, 0x9011, dp: 200_000);
+                n.Exp = Top;
+                n.Career.BackfillDone = true;
+                results = new List<CareerResult>();
+                winDps = new List<int>();
+                for (int i = 0; i < 2; i++)
+                {
+                    var r = AlleyTest.Duel(n, nl, nlt, 0);
+                    if (r == null) break;
+                    winDps.Add(r.Reward.WinDp);
+                    results.Add(Count(data, n, r.Reward, CareerMode.Alley));
+                }
+                ModeRow("No Limits stake wins", results, winDps, results.Count == 2);
+            }
+            // The Road: a rank-0 run's duels won through RoadPlay (its result type has no DuelReward, so the app passes none).
+            {
+                var road = Road.Load(campaignDir, roster, deckFiles.ContainsKey);
+                var p = CareerTest.Fresh(Top);
+                p.LibraryOpen = true;
+                p.Earn(Ledger.Debug, 100_000);
+                p.Road.MaxRank = Road.Ranks - 1;
+                var results = new List<CareerResult>();
+                bool started = road.Pool.Count > 0 && RoadPlay.Preview(p, road, 0).StartOffer is { Count: > 0 } offer && RoadPlay.Start(p, road, 0, offer[0]) != null;
+                for (int duel = 0; started && duel < 2; duel++)
+                {
+                    for (int g = 0; g < 10 && p.Road.Active is RoadProgress act && act.Phase is RoadPhase.Fork or RoadPhase.Swap or RoadPhase.Boon; g++)
+                    {
+                        if (act.Phase == RoadPhase.Fork) RoadPlay.PickSeat(p.Road, road, RoadPlay.Seats(p.Road, road)[0].Kind);
+                        else if (act.Phase == RoadPhase.Swap) RoadPlay.Swap(p.Road, road, null);
+                        else RoadPlay.TakeBoon(p.Road, road, null);
+                    }
+                    if (p.Road.Active?.Phase != RoadPhase.Duel) break;
+                    RoadPlay.Next(p.Road, road, roster);
+                    RoadPlay.BeginDuel(p.Road);
+                    RoadPlay.RecordDuel(p, road, 0);
+                    results.Add(Count(data, p, null, CareerMode.Road));
+                }
+                bool noReward = !typeof(RoadDuelResult).GetFields().Any(f => f.FieldType == typeof(DuelReward));
+                ModeRow($"Road wins (RoadDuelResult carries no DuelReward: {noReward})", results, results.Select(_ => 0).ToList(), started && noReward);
+            }
+            // A draw and a loss: never an accomplishment, never repeat.
+            foreach (var (name, winner) in new[] { ("a circuit draw", 2), ("a circuit loss", 1) })
+            {
+                var p = CareerTest.Fresh(Top);
+                var r1 = Count(data, p, circuits.Record(p, 0, 0, winner), winner: winner);
+                var r2 = Count(data, p, circuits.Record(p, 0, 0, winner), winner: winner);
+                rows.Add($"{name}: first {r1.FirstDp}/{r2.FirstDp}, repeat {r1.RepeatDp + r2.RepeatDp}");
+                ok &= r1.FirstDp + r2.FirstDp + r1.RepeatDp + r2.RepeatDp == 0;
+            }
+            Verdict($"K5 the modes with no win DP, on their real record paths: {string.Join("; ", rows)}", ok);
         }
 
         // ---- K6: every first-time and tier already earned; New Game+; a champion lap ----
@@ -325,6 +469,7 @@ public static partial class Arbitrage
             var twin = Fresh(ExpFor(level));
             string[] paidKinds = { Ledger.Circuit, Ledger.Tag, Ledger.Prize(Ledger.Circuit), Ledger.Prize(Ledger.Tag) };
             int Paid(Profile p) => paidKinds.Sum(k => Kind(p, k));
+            int soloWins = 0, tagWins = 0;
             int Lap(Profile p, bool career)
             {
                 int firstWins = 0;
@@ -333,14 +478,14 @@ public static partial class Arbitrage
                     {
                         var r = circuits.Record(p, c, m, 0);
                         if (r.FirstWin) firstWins++;
-                        if (career) Count(data, p, r);
+                        if (career) { Count(data, p, r); soloWins++; }
                     }
                 for (int t = 0; t < circuits.TagCups.Count; t++)
                     for (int m = 0; m < circuits.TagCups[t].Matches.Count; m++)
                     {
                         var r = circuits.RecordTag(p, t, m, 0);
                         if (r.FirstWin) firstWins++;
-                        if (career) Count(data, p, r, CareerMode.Tag, tag: true);
+                        if (career) { Count(data, p, r, CareerMode.Tag, tag: true); tagWins++; }
                     }
                 return firstWins;
             }
@@ -354,12 +499,18 @@ public static partial class Arbitrage
                 with.NewGamePlus(circuits);
                 twin.NewGamePlus(circuits);
                 int pw = Paid(with), pt = Paid(twin), rep0 = Kind(with, Ledger.AccomplishRepeat), duel0 = Kind(with, Ledger.AccomplishDuel), pool0 = Pool(with);
+                soloWins = tagWins = 0;
+                formulaWant = 0;
                 int wins = Lap(with, true);
                 Lap(twin, false);
                 int paid = Paid(with) - pw, twinPaid = Paid(twin) - pt, repeat = Kind(with, Ledger.AccomplishRepeat) - rep0;
-                // Tag Cup wins count only Closing Act (the tag-closer, repeatable): 25 each; one-on-one first wins 75.
-                laps.Add($"lap {lap}: circuit + tag + prizes {paid:N0} (twin {twinPaid:N0}), {wins} first wins, repeat {repeat:N0}, first-times {Kind(with, Ledger.AccomplishDuel) - duel0}, tiers {Pool(with) - pool0:N0}");
-                ok &= paid == twinPaid && paid <= ChampionLapCeiling && Kind(with, Ledger.AccomplishDuel) == duel0 && repeat <= 75 * wins && repeat > 0;
+                // Every win's repeat by the 4.1 formula (summed by Count), and the same from the counts: a one-on-one win meets 16
+                // repeatable accomplishments (75), a Tag Cup win only Closing Act (eligible 1: 25).
+                int fromCounts = 75 * soloWins + 25 * tagWins;
+                laps.Add($"lap {lap}: circuit + tag + prizes {paid:N0} (twin {twinPaid:N0}), {wins} first wins ({soloWins} one-on-one, {tagWins} tag), repeat {repeat:N0} "
+                         + $"(formula {formulaWant:N0}, 75 x {soloWins} + 25 x {tagWins} = {fromCounts:N0}), first-times {Kind(with, Ledger.AccomplishDuel) - duel0}, tiers {Pool(with) - pool0:N0}");
+                ok &= paid == twinPaid && paid <= ChampionLapCeiling && Kind(with, Ledger.AccomplishDuel) == duel0 && repeat == formulaWant && repeat == fromCounts
+                      && soloWins + tagWins == wins;
             }
             Verdict($"K14 three champion laps from level {level}: {string.Join("; ", laps)}; repeat formula missed {formulaMisses}", ok && formulaMisses == 0);
         }

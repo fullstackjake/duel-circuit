@@ -134,6 +134,12 @@ namespace Ygo.Engine.Campaign
         internal static string Day(DateTime when) => when.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         private static string Dash(string s) => s.Length == 0 ? "-" : s;
+
+        /// <summary>A one-word field: one with whitespace (no character id has any) is written as "" so the line still reads back.</summary>
+        private static string Field(string s) => IsSafeId(s) ? s : "";
+
+        /// <summary>A key or id that fits one space-separated save field (no whitespace; "" is not one).</summary>
+        public static bool IsSafeId(string s) => s.Length > 0 && !s.Any(char.IsWhiteSpace);
         private static string Undash(string s) => s == "-" ? "" : s;
 
         /// <summary>FNV-1a over the sorted codes (each little-endian): the deck table's hash.</summary>
@@ -158,7 +164,7 @@ namespace Ygo.Engine.Campaign
             foreach (var t in Totals.Where(t => t.Value != 0).OrderBy(t => t.Key, StringComparer.Ordinal))
                 sb.AppendLine($"{Total_} {t.Key} {t.Value}");
             foreach (var b in Bests.Values.OrderBy(b => b.Key, StringComparer.Ordinal))
-                sb.AppendLine($"{Best} {b.Key} {b.Value} {Dash(b.Date)} {b.Cycle} {Dash(b.Mode)} {Dash(b.Opponent)} {b.Deck}".TrimEnd());
+                sb.AppendLine($"{Best} {b.Key} {b.Value} {Dash(b.Date)} {b.Cycle} {Dash(Field(b.Mode))} {Dash(Field(b.Opponent))} {b.Deck}".TrimEnd());
             foreach (var c in Cards.OrderBy(c => c.Key))
                 sb.AppendLine($"{Card} {c.Key} {c.Value.plays} {c.Value.finishes}");
             foreach (var d in Decks.Values.OrderBy(d => d.Name, StringComparer.Ordinal))

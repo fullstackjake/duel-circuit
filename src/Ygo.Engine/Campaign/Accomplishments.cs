@@ -165,7 +165,7 @@ namespace Ygo.Engine.Campaign
             var posterRefs = new List<(AccDef def, string id)>();
             var titleRefs = new List<(AccDef def, string id)>();
             var rulesSeen = new HashSet<string>();
-            bool countSet = false, daysSet = false;
+            bool countSet = false, daysSet = false, dropCurrent = false;
 
             void Close()
             {
@@ -199,6 +199,7 @@ namespace Ygo.Engine.Campaign
                 if (d.Scope == AccScope.Day && !daysSet) _problems.Add($"{d.Id}: a day entry needs days:");
                 if (d.Scope != AccScope.Day && daysSet) _problems.Add($"{d.Id}: days: on a {Scope(d.Scope)} entry");
                 if (d.Hidden && d.Pays.Any(g => g.Any(r => r.Kind == "dp"))) _problems.Add($"{d.Id}: a hidden entry pays no dp:");
+                if (d.Hidden && d.Repeat.Any(r => r.Kind == "dp")) _problems.Add($"{d.Id}: a hidden entry has no repeat: dp:");
                 foreach (var group in d.Pays)
                     foreach (var r in group)
                     {
@@ -206,8 +207,9 @@ namespace Ygo.Engine.Campaign
                         if (r.Kind == "title") titleRefs.Add((d, r.Id));
                         if (r.Kind == "scene" && sceneExists != null && !sceneExists(r.Id)) _problems.Add($"{d.Id}: scene:{r.Id} isn't in story.txt");
                     }
-                _all.Add(d);
+                if (!dropCurrent) _all.Add(d);
                 current = null;
+                dropCurrent = false;
             }
 
             int lineNo = 0;
@@ -229,6 +231,7 @@ namespace Ygo.Engine.Campaign
                     {
                         var f = value.Split('|').Select(s => s.Trim()).ToArray();
                         if (f.Length != 2 || f[0].Length == 0 || f[1].Length == 0) { _problems.Add($"line {lineNo}: title: <id> | <text>"); break; }
+                        if (!ValidId(f[0])) { _problems.Add($"title {f[0]}: an id is lower-case letters, digits and - only (not loaded)"); break; }
                         if (_titles.Any(t => t.Id == f[0])) _problems.Add($"title {f[0]}: duplicate id");
                         if (f[1].Length > TitleMax) _problems.Add($"title {f[0]}: text over {TitleMax} characters");
                         _titles.Add(new TitleDef { Id = f[0], Text = f[1] });
@@ -238,6 +241,7 @@ namespace Ygo.Engine.Campaign
                     {
                         var f = value.Split('|').Select(s => s.Trim()).ToArray();
                         if (f.Length != 4 || f[0].Length == 0 || f[1].Length == 0) { _problems.Add($"line {lineNo}: poster: <id> | <title> | <tagline> | <#RRGGBB>"); break; }
+                        if (!ValidId(f[0])) { _problems.Add($"poster {f[0]}: an id is lower-case letters, digits and - only (not loaded)"); break; }
                         if (_posters.Any(p => p.Id == f[0])) _problems.Add($"poster {f[0]}: duplicate id");
                         if (Campaign.Posters.Find(f[0]) != null) _problems.Add($"poster {f[0]}: the id is a built-in poster's");
                         if (!IsInk(f[3])) _problems.Add($"poster {f[0]}: ink must be #RRGGBB");
@@ -251,6 +255,9 @@ namespace Ygo.Engine.Campaign
                         var f = value.Split('|').Select(s => s.Trim()).ToArray();
                         if (f.Length != 3 || f[0].Length == 0) { _problems.Add($"line {lineNo}: acc: <id> | <scope> | <name>"); current = null; break; }
                         current = new AccDef { Id = f[0], Name = f[2] };
+                        // An id the save can't hold (acc <id> ... splits on spaces) would re-pay after every load: never loaded.
+                        dropCurrent = !ValidId(f[0]);
+                        if (dropCurrent) _problems.Add($"{f[0]}: an id is lower-case letters, digits and - only (not loaded)");
                         if (!seen.Add(f[0])) _problems.Add($"{f[0]}: duplicate id");
                         switch (f[1])
                         {
@@ -274,6 +281,10 @@ namespace Ygo.Engine.Campaign
                 if (!_posters.Any(p => p.Id == id)) _problems.Add($"{def.Id}: poster:{id} has no poster: line");
             foreach (var (def, id) in titleRefs)
                 if (!_titles.Any(t => t.Id == id)) _problems.Add($"{def.Id}: title:{id} has no title: line");
+            // A repeat: amount is paid as rule: repeat-unit, so any other amount would be silently ignored: say so.
+            foreach (var d in _all)
+                foreach (var r in d.Repeat)
+                    if (r.Kind == "dp" && r.Amount != Rules.Unit) _problems.Add($"{d.Id}: repeat: dp:{r.Amount} isn't the repeat-unit ({Rules.Unit}): repeats pay by the rule: lines");
             // How each poster is earned, for the Locker (read once every entry is in).
             foreach (var poster in _posters) poster.Unlock = UnlockText("poster", poster.Id);
         }
@@ -432,6 +443,9 @@ namespace Ygo.Engine.Campaign
             return false;
         }
 
+        /// <summary>An id the data and the save can hold: lower-case letters, digits and "-" only.</summary>
+        public static bool ValidId(string id) => id.Length > 0 && id.All(c => (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-');
+
         private static bool IsInk(string ink) =>
             ink.Length == 7 && ink[0] == '#' && ink.Skip(1).All(c => (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'));
 
@@ -574,11 +588,12 @@ namespace Ygo.Engine.Campaign
             {
                 if (context.Loaner) { career.Add("loanerduels", 1); if (won) career.Add("loanerwins", 1); }
                 if (context.Tag) { career.Add("tagduels", 1); if (won) career.Add("tagwins", 1); }
-            }
-            if (context.Tag && context.Partner.Length > 0)
-            {
-                var (pd, pw) = career.Partners.TryGetValue(context.Partner, out var pr) ? pr : (0, 0);
-                career.Partners[context.Partner] = (pd + 1, pw + (won ? 1 : 0));
+                // The partner table, as tagduels: a concession or a quit moves only duels, losses, conceded/left and the deck's duels.
+                if (context.Tag && CareerStats.IsSafeId(context.Partner))
+                {
+                    var (pd, pw) = career.Partners.TryGetValue(context.Partner, out var pr) ? pr : (0, 0);
+                    career.Partners[context.Partner] = (pd + 1, pw + (won ? 1 : 0));
+                }
             }
             Streak(profile, context, won, lost, result, date);
 
@@ -617,8 +632,9 @@ namespace Ygo.Engine.Campaign
                 }
             }
 
-            // Career tiers, read after this duel's counts.
-            if (plays) Tiers(profile, Ledger.AccomplishCareer, result, date, backfill: false);
+            // Career tiers, read after this duel's counts: every counted duel but a concession or a quit (null stats included,
+            // so a win counted without stats pays its tier now, not on a later duel).
+            if (!quit) Tiers(profile, Ledger.AccomplishCareer, result, date, backfill: false);
 
             // The Scorebook's scene: the save's first accomplishment, or its third counted duel if none came first.
             bool anyEarnedNow = career.Earned.Values.Any(a => a.Times > 0 || a.Tier > 0);
