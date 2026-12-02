@@ -94,18 +94,21 @@ namespace Ygo.Engine.Campaign
         /// <summary>Unknown keys, rules and Last call kinds, skipped (--daytime-test fails on them; the game only logs them).</summary>
         public IReadOnlyList<string> Notes => _notes;
 
-        /// <summary>A missing file is <see cref="Empty"/>; an unreadable one has one problem.</summary>
+        /// <summary>A missing file is <see cref="Empty"/>; an unreadable one (any exception) has one problem and never throws.</summary>
         public static DaytimeSchedule Load(string campaignDir)
         {
             var path = Path.Combine(campaignDir, FileName);
             if (!File.Exists(path)) return Empty;
-            try { return Parse(File.ReadAllText(path)); }
-            catch (IOException e)
+            string text;
+            // Any read failure (IO, permissions, a bad path) is one problem: the day's parts go off, nothing else does (trap 15.2).
+            try { text = File.ReadAllText(path); }
+            catch (Exception e)
             {
                 var broken = new DaytimeSchedule();
-                broken._problems.Add($"{FileName}: {e.Message}");
+                broken._problems.Add($"can't read {FileName}: {e.Message}");
                 return broken;
             }
+            return Parse(text);
         }
 
         public static DaytimeSchedule Parse(string text)

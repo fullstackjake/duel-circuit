@@ -457,6 +457,37 @@ overtime: Gauntlet | 1500
               + $"and the Open) with slots off ({!c.SlotsOn}) and no gate ({c.SlotBlocked(MidnightId) ?? "null"})",
             broken.Problems.Count > 0 && bo != null && bo.Cost == 3 && bo.Slots.Count == 0 && nullOverlay.EventFor(MidnightId)?.Cost == 3
             && nullOverlay.Events.Count == env.Schedule.Events.Count && c.Spent == 4 && !c.SlotsOn && c.SlotBlocked(MidnightId) == null);
+        // An unreadable daytime.txt (chmod 000 in a temp folder) is one problem, never a throw: the day's parts go off, the calendar runs.
+        {
+            var dir = Path.Combine(env.Scratch, "unreadable");
+            Directory.CreateDirectory(dir);
+            var file = Path.Combine(dir, DaytimeSchedule.FileName);
+            File.WriteAllText(file, SpecText);
+            bool locked = false;
+            try
+            {
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(file, UnixFileMode.None);
+                    try { File.ReadAllText(file); } catch (UnauthorizedAccessException) { locked = true; } catch (IOException) { locked = true; }
+                }
+                if (!locked) Console.WriteLine("    (note) can't make a file unreadable here (Windows, or running as root): the unreadable-file check is skipped");
+                else
+                {
+                    string? threw = null;
+                    DaytimeSchedule? got = null;
+                    try { got = DaytimeSchedule.Load(dir); } catch (Exception ex) { threw = ex.GetType().Name + ": " + ex.Message; }
+                    var uc = got == null ? null : env.Cal(env.Save(), got);
+                    Check($"an unreadable daytime.txt (mode 000) loads without throwing ({threw ?? "no throw"}) as one problem ({(got == null ? "-" : string.Join(" | ", got.Problems))}); "
+                          + $"slots off ({uc != null && !uc.SlotsOn}), no gate ({uc?.SlotBlocked(MidnightId) ?? "null"})",
+                        threw == null && got != null && got.Problems.Count == 1 && uc != null && !uc.SlotsOn && uc.SlotBlocked(MidnightId) == null);
+                }
+            }
+            finally
+            {
+                if (!OperatingSystem.IsWindows()) try { File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
+            }
+        }
         // calendar.txt's own parser fed daytime.txt's keys reports problems: proof the keys must stay in their own file.
         var keys = new[] { "slot:", "look:", "hours:", "slot-event:", "lastcall:", "overtime:", "rule: first-light", "rule: lastcall-packs" };
         var perKey = keys.Select(k =>
@@ -756,11 +787,28 @@ overtime: Gauntlet | 1500
 
     // ---------------- 10. wiring ----------------
 
-    /// <summary>The seven toss calls First Light covers (spec 4.3): the callback each starts, and the CareerMode the call names if it names one.</summary>
-    internal static readonly (string start, string mode, int count)[] TossSites =
+    /// <summary>
+    /// Every CoinToss( call in DuelController*.cs (not *Check.cs), classified (spec 4.3): its file, a pattern on the call's text, how many
+    /// calls it names, whether First Light covers it (it must pass FirstLightToss; else it must not), and the CareerMode it must name if it
+    /// names one. A call no row names, or two rows name, fails the step: a new toss has to be put on one list or the other.
+    /// </summary>
+    internal static readonly (string name, string file, string pattern, int count, bool covered, string? mode)[] TossSites =
     {
-        ("StartCampaignDuel", "Circuit", 1), ("StartCampaignTag", "Tag", 1), ("StartCupDuel", "Cup", 1), ("StartRoundDuel", "Final", 1),
-        ("StartGuestDuel", "Guest", 2), ("StartLadderDuel", "Ladder", 1),
+        ("circuit match", "DuelController.cs", @"\(\)\s*=>\s*StartCampaignDuel\(", 1, true, "Circuit"),
+        ("Tag Cup match", "DuelController.cs", @"\(\)\s*=>\s*StartCampaignTag\(", 1, true, "Tag"),
+        ("Library cup match", "DuelController.cs", @"\(\)\s*=>\s*StartCupDuel\(", 1, true, "Cup"),
+        ("Every Era round", "DuelController.cs", @"\(\)\s*=>\s*StartRoundDuel\(", 1, true, "Final"),
+        ("board's Rematch", "DuelController.cs", @",\s*again\s*,", 1, true, null),
+        ("guest (one on one, tag)", "DuelController.Guests.cs", @"\(\)\s*=>\s*StartGuestDuel\(", 2, true, "Guest"),
+        ("Ladder seat", "DuelController.Ladder.cs", @"\(\)\s*=>\s*StartLadderDuel\(", 1, true, "Ladder"),
+        ("alley table", "DuelController.Alley.cs", @"StartAlleyDuel\(", 1, false, null),
+        ("bracket game 1 and games 2-3", "DuelController.Brackets.cs", @"\bStartBracketDuel\b", 2, false, null),
+        ("watched bracket final", "DuelController.Brackets.cs", @"^CoinToss\(Name\(", 1, false, null),
+        ("Road", "DuelController.Road.cs", @"NewDuel\(\)", 1, false, null),
+        ("show duel", "DuelController.Show.cs", @"\.Handle\b", 1, false, null),
+        ("free play Start/Random", "DuelController.cs", @"^CoinToss\(SideName\(0\)", 1, false, null),
+        ("free play tag lineup", "DuelController.cs", @"lineup\.Decks", 1, false, null),
+        ("free play picked sides", "DuelController.cs", @"^CoinToss\(Describe\(0\)", 1, false, null),
     };
 
     /// <summary>The files where SlotBlocked( may appear, and those where it must (the declaration's wrapper and the Enter gate).</summary>
@@ -842,24 +890,33 @@ overtime: Gauntlet | 1500
         foreach (var file in SlotBlockedRequired)
             if (!clean.TryGetValue(file, out var t) || !Regex.IsMatch(t, @"\bSlotBlocked\("))
                 found.Add(new CalendarTest.Finding("slotblocked", file, $"{file}: no SlotBlocked( ({(file == "BracketScreen.cs" ? "the Enter gate" : "the wrapper over Calendar.SlotBlocked")})"));
-        // Every circuit / guest / ladder toss (and the won-match rematches) passes FirstLightToss; no other toss does.
+        // Every toss is on a list: covered ones pass FirstLightToss (with their own CareerMode when they name one), the others don't.
         var tosses = clean.Where(kv => kv.Key.StartsWith("DuelController", StringComparison.Ordinal))
             .SelectMany(kv => CallsOf(kv.Value, "CoinToss").Select(c => (file: kv.Key, c.line, c.text))).ToList();
-        foreach (var (start, mode, count) in TossSites)
+        var bySite = TossSites.ToDictionary(x => x.name, _ => 0);
+        foreach (var t in tosses)
         {
-            var mine = tosses.Where(t => Regex.IsMatch(t.text, $@"\(\)\s*=>\s*{start}\(")).ToList();
-            var where = $"toss {start}";
-            if (mine.Count != count) { found.Add(new CalendarTest.Finding("toss", where, $"{where}: {mine.Count} CoinToss( call(s) (want {count})")); continue; }
-            foreach (var t in mine)
+            var rows = TossSites.Where(x => x.file == t.file && Regex.IsMatch(t.text, x.pattern)).ToList();
+            var head = t.text.Length > 60 ? t.text.Substring(0, 60) + "..." : t.text;
+            if (rows.Count != 1)
             {
-                var (passes, named) = PassesFirstLight(clean[t.file], t.line, t.text);
-                if (!passes) found.Add(new CalendarTest.Finding("toss", where, $"{t.file}:{t.line}: the {mode} toss ({start}) doesn't pass FirstLightToss"));
-                else if (named != null && named != mode) found.Add(new CalendarTest.Finding("toss", where, $"{t.file}:{t.line}: the {mode} toss passes FirstLightToss with CareerMode.{named}"));
+                found.Add(new CalendarTest.Finding("unclassified", t.file, rows.Count == 0
+                    ? $"{t.file}:{t.line}: a toss on neither list (covered by First Light or not): {head}"
+                    : $"{t.file}:{t.line}: a toss on {rows.Count} lists ({string.Join(", ", rows.Select(r => r.name))}): {head}"));
+                continue;
             }
+            var site = rows[0];
+            bySite[site.name]++;
+            var where = $"toss {site.name}";
+            var (passes, named) = PassesFirstLight(clean[t.file], t.line, t.text);
+            if (site.covered && !passes) found.Add(new CalendarTest.Finding("toss", where, $"{t.file}:{t.line}: the {site.name} toss doesn't pass FirstLightToss"));
+            else if (site.covered && site.mode != null && named != null && named != site.mode)
+                found.Add(new CalendarTest.Finding("toss", where, $"{t.file}:{t.line}: the {site.name} toss passes FirstLightToss with CareerMode.{named} (want {site.mode})"));
+            else if (!site.covered && passes)
+                found.Add(new CalendarTest.Finding("untoss", where, $"{t.file}:{t.line}: the {site.name} toss passes FirstLightToss (First Light doesn't cover it)"));
         }
-        foreach (var t in tosses.Where(t => !TossSites.Any(s => Regex.IsMatch(t.text, $@"\(\)\s*=>\s*{s.start}\("))))
-            if (PassesFirstLight(clean[t.file], t.line, t.text).passes)
-                found.Add(new CalendarTest.Finding("untoss", t.file, $"{t.file}:{t.line}: a toss First Light doesn't cover (alley, bracket, Road, show, free play) passes FirstLightToss"));
+        foreach (var site in TossSites.Where(x => bySite[x.name] != x.count))
+            found.Add(new CalendarTest.Finding("toss", $"toss {site.name}", $"{site.file}: {bySite[site.name]} {site.name} toss(es) (want {site.count})"));
         // No slot, hours or First Light read in the bracket code, the Sell desk / used market, the van or SellPrice.
         foreach (var (file, text) in engine)
         {
@@ -880,19 +937,24 @@ overtime: Gauntlet | 1500
         ["BracketScreen.cs"] = "void EnterAlleyClicked() { if (_campaign.SlotBlocked(CalendarEvents.Bracket(kind)) is string late) { Refuse(late); return; } Enter(); }\n",
         ["DuelController.Brackets.cs"] =
             "void Versus() { var gate = _campaign.SlotBlocked(eventId); CoinToss(\"You\", who.Name, deck, them.Deck, StartBracketDuel, measured: MeasuredToss(x)); }\n"
-            + "void Final() { CoinToss(\"You\", who.Name, deck, d, StartBracketDuel, leftChooses: youChoose, game: game); }\n",
+            + "void Final() { CoinToss(\"You\", who.Name, deck, d, StartBracketDuel, leftChooses: youChoose, game: game); }\n"
+            + "void W() { CoinToss(Name(a), Name(bb), Plays(l), Plays(r), () => { Go(); }, youChoose: false); }\n",
         ["DuelController.cs"] =
             "void C() { CoinToss(\"You\", m.Character.Name, d, m.Deck, () => StartCampaignDuel(circuit, match),\n    measured: CircuitToss(k), leftChooses: _campaign.FirstLightToss(null, CareerMode.Circuit) ? true : null); }\n"
             + "void T() { CoinToss($\"You & {partner.Name}\", $\"{a.Name} & {b.Name}\", d, lead.Deck, () => StartCampaignTag(cup, match, partnerId),\n    tag: true, measured: CircuitToss(k), leftChooses: _campaign.FirstLightToss(tagEvent, CareerMode.Tag) ? true : null); }\n"
             + "void U() { CoinToss(\"You\", m.Character.Name, d, m.Deck, () => StartCupDuel(cup, match), measured: MeasuredToss(x), leftChooses: _campaign.FirstLightToss(cupEvent, CareerMode.Cup) ? true : null); }\n"
             + "void R() { CoinToss(\"You\", m.Character.Name, d, m.Deck, () => StartRoundDuel(round), measured: MeasuredToss(x), leftChooses: _campaign.FirstLightToss(roundEvent, CareerMode.Final) ? true : null); }\n"
-            + "void F() { CoinToss(SideName(0), SideName(1), a, b, () => NewDuel(), youChoose: x); }\n",
+            + "void F() { CoinToss(SideName(0), SideName(1), a, b, () => NewDuel(), youChoose: x); }\n"
+            + "void P() { CoinToss(Team(0, 1), Team(2, 3), lineup.Decks[0], lineup.Decks[2], () => { NewDuel(null, lineup); }, youChoose: true); }\n"
+            + "void Q() { CoinToss(Describe(0).Name, Describe(1).Name, a, b, () => { NewDuel(); }, youChoose: x); }\n"
+            + "void Re() { Action again = () => StartCampaignDuel(c, m);\n CoinToss(TeamName(0), TeamName(1), a, b, again, youChoose: _human != null,\n    tag: _tag != null, measured: measured, leftChooses: FirstLight(evt, () => _campaign.FirstLightToss(evt, mode))); }\n",
         ["DuelController.Guests.cs"] =
             "void G() { CoinToss(\"You\", g.Character.Name, d, t, () => StartGuestDuel(g, false, \"\", circuit), measured: MeasuredToss(k), leftChooses: _campaign.FirstLightToss(null, CareerMode.Guest) ? true : null); }\n"
             + "void H() { CoinToss($\"You & {p.Name}\", $\"{g.Character.Name} & {g.Partner.Name}\", d, g.Deck, () => StartGuestDuel(g, true, p.Id, circuit),\n    tag: true, leftChooses: _campaign.FirstLightToss(null, CareerMode.Guest) ? true : null); }\n",
         ["DuelController.Ladder.cs"] = "void L() { CoinToss(\"You\", seat.Character.Name, d, t, () => StartLadderDuel(key), leftChooses: _campaign.FirstLightToss(null, CareerMode.Ladder) ? true : null); }\n",
         ["DuelController.Alley.cs"] = "void A() { CoinToss(\"You\", o.Handle, deckName, theirDeck, () => StartAlleyDuel(table, o)); }\n",
         ["DuelController.Road.cs"] = "void R() { CoinToss(\"You\", opponent.Name, a.Deck, deck, () => NewDuel()); }\n",
+        ["DuelController.Show.cs"] = "void S() { CoinToss(a.Handle, b.Handle, x, y, () => { Go(); }); }\n",
     };
 
     private static Dictionary<string, string> GoodEngine() => new Dictionary<string, string>
@@ -922,8 +984,10 @@ overtime: Gauntlet | 1500
         Group("TakeFirstLight( only in CampaignState.Calendar.cs (FirstLightToss), and there", "take");
         Group($"SlotBlocked( only in {string.Join(", ", SlotBlockedAllowed)}; present in {string.Join(" and ", SlotBlockedRequired)} (the Enter gate)", "slotblocked");
         Group("no slot, hours or First Light read in Camp/Brackets.cs, GradeEconomy.cs (the Sell desk, the used market), MothsVan.cs or Profile.SellPrice", "price");
-        Group("the circuit, guest (x2), ladder and won-match rematch (tag, cup, round) tosses pass FirstLightToss (with their own CareerMode when named); "
-              + "no alley, bracket, Road, show or free-play toss does", "toss", "untoss");
+        Console.WriteLine($"    (tosses: {string.Join("; ", TossSites.Select(x => $"{x.name} {(x.covered ? "covered" : "not")}"))})");
+        Group("every CoinToss( in DuelController*.cs is on a list: the circuit, Tag Cup, Library cup, Every Era, the board's Rematch, guest (x2) and Ladder tosses pass "
+              + "FirstLightToss (with their own CareerMode when named); the alley, bracket (games 1-3), watched final, Road, show and free-play tosses don't; none unlisted",
+            "toss", "untoss", "unclassified");
 
         // The probe: the right forms pass; each wrong form is caught, and only it.
         var good = WiringFindings(GoodUi(), GoodEngine());
@@ -933,12 +997,15 @@ overtime: Gauntlet | 1500
             ("no TakeFirstLight in CampaignState.Calendar.cs", (u, e) => u["CampaignState.Calendar.cs"] = u["CampaignState.Calendar.cs"].Replace(" Calendar!.TakeFirstLight();\n", ""), "take", "CampaignState.Calendar.cs"),
             ("SlotBlocked in the van's screen", (u, e) => u["MothsVanScreen.cs"] = "void B() { if (_campaign.SlotBlocked(\"x\") != null) return; }\n", "slotblocked", "MothsVanScreen.cs"),
             ("no gate in BracketScreen.cs", (u, e) => u["BracketScreen.cs"] = "void EnterAlleyClicked() { Enter(); }\n", "slotblocked", "BracketScreen.cs"),
-            ("the circuit toss without FirstLightToss", (u, e) => u["DuelController.cs"] = u["DuelController.cs"].Replace(", leftChooses: _campaign.FirstLightToss(null, CareerMode.Circuit) ? true : null", ""), "toss", "toss StartCampaignDuel"),
-            ("the guest tag toss without FirstLightToss", (u, e) => u["DuelController.Guests.cs"] = u["DuelController.Guests.cs"].Replace("tag: true, leftChooses: _campaign.FirstLightToss(null, CareerMode.Guest) ? true : null", "tag: true"), "toss", "toss StartGuestDuel"),
-            ("the ladder toss passing another mode", (u, e) => u["DuelController.Ladder.cs"] = u["DuelController.Ladder.cs"].Replace("CareerMode.Ladder", "CareerMode.Alley"), "toss", "toss StartLadderDuel"),
-            ("the round rematch's toss gone", (u, e) => u["DuelController.cs"] = u["DuelController.cs"].Replace("() => StartRoundDuel(round), measured: MeasuredToss(x), leftChooses: _campaign.FirstLightToss(roundEvent, CareerMode.Final) ? true : null", "() => StartRound(round), measured: MeasuredToss(x)"), "toss", "toss StartRoundDuel"),
-            ("the alley toss passing FirstLightToss", (u, e) => u["DuelController.Alley.cs"] = u["DuelController.Alley.cs"].Replace("StartAlleyDuel(table, o));", "StartAlleyDuel(table, o), leftChooses: _campaign.FirstLightToss(null, CareerMode.Alley) ? true : null);"), "untoss", "DuelController.Alley.cs"),
-            ("the bracket final passing FirstLightToss", (u, e) => u["DuelController.Brackets.cs"] = u["DuelController.Brackets.cs"].Replace("leftChooses: youChoose, game: game", "leftChooses: _campaign.FirstLightToss(null, CareerMode.Bracket) ? true : null, game: game"), "untoss", "DuelController.Brackets.cs"),
+            ("the circuit toss without FirstLightToss", (u, e) => u["DuelController.cs"] = u["DuelController.cs"].Replace(", leftChooses: _campaign.FirstLightToss(null, CareerMode.Circuit) ? true : null", ""), "toss", "toss circuit match"),
+            ("the board's Rematch toss without First Light", (u, e) => u["DuelController.cs"] = u["DuelController.cs"].Replace(", leftChooses: FirstLight(evt, () => _campaign.FirstLightToss(evt, mode))", ""), "toss", "toss board's Rematch"),
+            ("a new toss on neither list", (u, e) => u["DuelController.Ladder.cs"] += "void N() { CoinToss(\"You\", x, d, t, () => StartSomethingNew()); }\n", "unclassified", "DuelController.Ladder.cs"),
+            ("the watched final passing FirstLightToss", (u, e) => u["DuelController.Brackets.cs"] = u["DuelController.Brackets.cs"].Replace("youChoose: false); }", "youChoose: false, leftChooses: _campaign.FirstLightToss(null, CareerMode.Bracket) ? true : null); }"), "untoss", "toss watched bracket final"),
+            ("the guest tag toss without FirstLightToss", (u, e) => u["DuelController.Guests.cs"] = u["DuelController.Guests.cs"].Replace("tag: true, leftChooses: _campaign.FirstLightToss(null, CareerMode.Guest) ? true : null", "tag: true"), "toss", "toss guest (one on one, tag)"),
+            ("the ladder toss passing another mode", (u, e) => u["DuelController.Ladder.cs"] = u["DuelController.Ladder.cs"].Replace("CareerMode.Ladder", "CareerMode.Alley"), "toss", "toss Ladder seat"),
+            ("the round rematch's toss gone", (u, e) => u["DuelController.cs"] = u["DuelController.cs"].Replace("void R() { CoinToss(\"You\", m.Character.Name, d, m.Deck, () => StartRoundDuel(round), measured: MeasuredToss(x), leftChooses: _campaign.FirstLightToss(roundEvent, CareerMode.Final) ? true : null); }\n", ""), "toss", "toss Every Era round"),
+            ("the alley toss passing FirstLightToss", (u, e) => u["DuelController.Alley.cs"] = u["DuelController.Alley.cs"].Replace("StartAlleyDuel(table, o));", "StartAlleyDuel(table, o), leftChooses: _campaign.FirstLightToss(null, CareerMode.Alley) ? true : null);"), "untoss", "toss alley table"),
+            ("the bracket final passing FirstLightToss", (u, e) => u["DuelController.Brackets.cs"] = u["DuelController.Brackets.cs"].Replace("leftChooses: youChoose, game: game", "leftChooses: _campaign.FirstLightToss(null, CareerMode.Bracket) ? true : null, game: game"), "untoss", "toss bracket game 1 and games 2-3"),
             ("the bracket code reading the slot", (u, e) => e["Brackets.cs"] += "static bool Late(GameCalendar c) => c.Slot?.Id == \"late\";\n", "price", "Brackets.cs"),
             ("the Sell desk reading SlotsOn", (u, e) => e["GradeEconomy.cs"] += "static int Deal(GameCalendar c) => c.SlotsOn ? 1 : 0;\n", "price", "GradeEconomy.cs"),
             ("the van reading who is in", (u, e) => e["MothsVan.cs"] += "static int Deal(GameCalendar c) => Daytime.InNow(c).Count;\n", "price", "MothsVan.cs"),

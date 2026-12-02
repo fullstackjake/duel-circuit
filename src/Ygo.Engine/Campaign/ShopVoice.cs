@@ -107,7 +107,16 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>A missing file: no lines anywhere.</summary>
-        public static ShopVoice Load(string path) => File.Exists(path) ? Parse(File.ReadAllText(path)) : new ShopVoice(new List<Pool>(), new List<string>());
+        /// <remarks>Never throws: an unreadable file (any exception) gives no lines and one problem ("can't read ..."), so a broken
+        /// campaign/shop-hours.txt (or shop.txt) never breaks the campaign load (DAYTIME-SPEC trap 15.2).</remarks>
+        public static ShopVoice Load(string path)
+        {
+            if (!File.Exists(path)) return new ShopVoice(new List<Pool>(), new List<string>());
+            string text;
+            try { text = File.ReadAllText(path); }
+            catch (Exception e) { return new ShopVoice(new List<Pool>(), new List<string> { $"can't read {Path.GetFileName(path)}: {e.Message}" }); }
+            return Parse(text);
+        }
 
         public static ShopVoice Parse(string text)
         {
