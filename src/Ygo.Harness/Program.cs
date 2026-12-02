@@ -22,6 +22,7 @@ using Ygo.Harness;
 //       [--calendar-test [--break step,...] [--weekday <mon..sun>] [--tournament]] (the week at Gus's, JAK-59: docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, 9.5; Stage 2 breaks daily, minimums, cap, buckets, results; also in --campaign-test)
 //       [--calendar-probe]           (the tournament sets in the loaded card data, kept or dropped, and the set each shop year gets; read only)
 //       [--daytime-test [--break step,...] [--slot <id>]] (the day at Gus's, Stage D1: docs/dev/DAYTIME-SPEC-2026-12-02.md 12.1; also in --campaign-test)
+//       [--weekend-test [--break step,...] [--tournament]] (the Weekend Cup, Stage D3: docs/dev/DAYTIME-SPEC-2026-12-02.md 12.2; also in --campaign-test)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
@@ -144,6 +145,14 @@ for (int i = 0; i < args.Length; i++)
         //     Step 10 (wiring) is a source scan of the Unity files the stage's Unity parts write.
         case "--daytime-test": return DaytimeTest.Run(FindProjectRoot(), args);
         case "--slot": i++; break;      // read by --daytime-test from the whole command line
+        // The Weekend Cup, Stage D3 (docs/dev/DAYTIME-SPEC-2026-12-02.md 12.2, JAK-68). Reads its own flags from the whole command line:
+        //   --weekend-test [--break <step,...>] [--tournament]: its seventeen steps (data, grammar, swiss, standings, cut, rooms, open, enter,
+        //     calendar, settle, pay, packs, live, save, seam, stage2, wiring), each failing when its rule breaks (--break feeds a step the broken
+        //     rule's expectation: WeekendTest.Breaks; the summary names the steps that failed). The card data is always loaded (the cup's
+        //     prize sets); --tournament also prints each room's era and the Tournament Pack it pays. Step 17 (wiring) is a source scan of the
+        //     Unity files the stage's Unity parts write. Also a section of --campaign-test. `--arbitrage --only Weekend` runs rows D9 and D10
+        //     of spec 8.3 and the measured weekend table (WEEKEND-MEASURED lines).
+        case "--weekend-test": return WeekendTest.Run(FindProjectRoot(), args);
         case "--download-pictures":
         {
             var info = args[++i];

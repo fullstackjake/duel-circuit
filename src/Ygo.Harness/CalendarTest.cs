@@ -1197,7 +1197,7 @@ public static class CalendarTest
         foreach (var (file, list) in calls)
             foreach (var (line, text) in list)
             {
-                bool context = Modes(text).Count > 0 || text.Contains("DuelContext");
+                bool context = Modes(text).Count > 0 || text.Contains("DuelContext") || Regex.IsMatch(text, @"\bcareer\s*:"); // a named career: argument is a context (the Weekend Cup's branch)
                 if ((Left(text) || !context) && (text.Contains("dayEvent") || text.Contains("CalendarEvents.")))
                     found.Add(new Finding("settle", $"{file}", $"{file}:{line}: a {(Left(text) ? "settle (Left)" : "context-less")} call passes an event"));
             }
@@ -1718,7 +1718,7 @@ public static class CalendarTest
             {
                 ("opening-bell", AccScope.Day, "mon", "won day.duels==1", false, 100), ("trap-day", AccScope.Day, "tue", "day.traps>=4", false, 100),
                 ("fresh-pick", AccScope.Day, "wed", "won own newdeck", false, 100), ("extra-shift", AccScope.Day, "thu", "day.extra>=5", false, 100),
-                ("friday-lights", AccScope.Day, "fri", "day.wins>=3", true, 200), ("weekend-table", AccScope.Day, "sat", "won mode:locals,alley,bracket,ladder", false, 100),
+                ("friday-lights", AccScope.Day, "fri", "day.wins>=3", true, 200), ("weekend-table", AccScope.Day, "sat", "won mode:locals,alley,bracket,ladder,weekend", false, 100),
                 ("old-score", AccScope.Day, "sun", "won revenge", false, 100), ("heavy-day", AccScope.Day, "any", "day.dealt>=20000", false, 100),
                 ("quiet-day", AccScope.Day, "any", "won taken==0", false, 100), ("effect-day", AccScope.Day, "any", "day.effectmon>=10", false, 100),
                 ("five-days", AccScope.Week, "", "week.windays>=5", true, 300), ("round-robin", AccScope.Week, "", "week.beaten>=7", true, 300),

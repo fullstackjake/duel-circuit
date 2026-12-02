@@ -288,9 +288,12 @@ overtime: Gauntlet | 1500
     /// </summary>
     internal static List<string> HoursProblems(string text, DaytimeSchedule daytime) => ShopVoice.Parse(text).SlotProblems(daytime);
 
-    /// <summary>Stage D2's shop-hours.txt hooks (spec 5): "overtime", "lastcall" and "lastcall:&lt;kind&gt;" for a kind this build knows.</summary>
+    /// <summary>Stage D2's shop-hours.txt hooks (spec 5): "overtime", "lastcall" and "lastcall:&lt;kind&gt;" for a kind this build knows; and
+    /// Stage D3's (spec 6): "weekend:enter", "weekend:cut", "weekend:board".</summary>
     internal static bool HoursHookD2(string hook) =>
         hook == ShopVoice.OvertimeHook || hook == "lastcall"
+        // Stage D3 (spec 6, 14): the Weekend Cup's lines at entry, on making the cut and beside Gus's board.
+        || hook == ShopVoice.WeekendEnterHook || hook == ShopVoice.WeekendCutHook || hook == ShopVoice.WeekendBoardHook
         || (hook.StartsWith(ShopVoice.LastCallHookPrefix, StringComparison.Ordinal) && LastCall.Known(hook.Substring(ShopVoice.LastCallHookPrefix.Length)));
 
     // ---------------- 1. data ----------------
@@ -838,6 +841,7 @@ overtime: Gauntlet | 1500
         ("alley table", "DuelController.Alley.cs", @"StartAlleyDuel\(", 1, false, null),
         ("bracket game 1 and games 2-3", "DuelController.Brackets.cs", @"\bStartBracketDuel\b", 2, false, null),
         ("watched bracket final", "DuelController.Brackets.cs", @"^CoinToss\(Name\(", 1, false, null),
+        ("Weekend Cup round or cut match", "DuelController.Weekend.cs", @"\bStartCupDuelNow\b", 1, false, null),
         ("Road", "DuelController.Road.cs", @"NewDuel\(\)", 1, false, null),
         ("show duel", "DuelController.Show.cs", @"\.Handle\b", 1, false, null),
         ("free play Start/Random", "DuelController.cs", @"^CoinToss\(SideName\(0\)", 1, false, null),
@@ -987,6 +991,7 @@ overtime: Gauntlet | 1500
             + "void H() { CoinToss($\"You & {p.Name}\", $\"{g.Character.Name} & {g.Partner.Name}\", d, g.Deck, () => StartGuestDuel(g, true, p.Id, circuit),\n    tag: true, leftChooses: _campaign.FirstLightToss(null, CareerMode.Guest) ? true : null); }\n",
         ["DuelController.Ladder.cs"] = "void L() { CoinToss(\"You\", seat.Character.Name, d, t, () => StartLadderDuel(key), leftChooses: _campaign.FirstLightToss(null, CareerMode.Ladder) ? true : null); }\n",
         ["DuelController.Alley.cs"] = "void A() { CoinToss(\"You\", o.Handle, deckName, theirDeck, () => StartAlleyDuel(table, o)); }\n",
+        ["DuelController.Weekend.cs"] = "void W() { CoinToss(\"You\", who.Name, deckName, them.Deck, StartCupDuelNow, leftChooses: leftChooses, game: game); }\n",
         ["DuelController.Road.cs"] = "void R() { CoinToss(\"You\", opponent.Name, a.Deck, deck, () => NewDuel()); }\n",
         ["DuelController.Show.cs"] = "void S() { CoinToss(a.Handle, b.Handle, x, y, () => { Go(); }); }\n",
     };

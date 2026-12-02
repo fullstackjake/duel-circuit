@@ -1,0 +1,357 @@
+using Ygo.Engine;
+using Ygo.Engine.AI;
+using Ygo.Engine.Campaign;
+using Ygo.Engine.Data;
+
+namespace Ygo.Harness;
+
+/// <summary>
+/// The Weekend Cup's loops (docs/dev/DAYTIME-SPEC-2026-12-02.md 8.3 rows D9 and D10; DAYTIME-ECONOMY 4), Stage D3, through the engine's
+/// own <see cref="WeekendCup"/>, <see cref="GameCalendar"/>, <see cref="LiveDuels"/>, the counter's <see cref="TournamentShelf"/>, the Sell
+/// and Grading desks, on scratch saves (<see cref="WeekendTest.Rig"/>). D9: every room x every path of 8 seats and 3 rounds (3-0 to 0-3, the
+/// semi and the final won or lost, Sunday skipped, Close up before each round and mid-cut, concessions, a duel left mid-way settled at the
+/// next load), first title and repeat: every placement's DP below the entry; an abandoned path never pays more DP or packs than its played
+/// twin; prize copies Paid 0, refund 0, sold for 0, graded and sold at a loss; the token once per room. D10: ten weeks of five counter
+/// Tournament Packs and the cup's prize packs of the same set: at most half the counter's DP comes back. "No room is a pack farm": the best
+/// case's DP and time a pack beside the counter's price; an abandoned path never gets packs cheaper than its played twin, and one with no
+/// duel won never cheaper than the counter. The measured table: 20,000 seeded weekends a room and player (p 0.55, p 0.75, a deck rated at
+/// the room's median, at its best) through the real code, beside the economy's estimates (WEEKEND-MEASURED lines). Returns the loops that fail.
+/// </summary>
+public static partial class Arbitrage
+{
+    /// <summary>DAYTIME-ECONOMY 4.2 (computed, win rates 0.55 average and 0.75 strong): net DP and packs a weekend, by room.</summary>
+    private static readonly Dictionary<string, (int avgNet, double avgPacks, int strongNet, double strongPacks)> WeekendEstimates = new()
+    {
+        ["beginner"] = (-185, 2.24, -119, 3.43), ["novice"] = (-269, 2.24, -158, 3.43), ["intermediate"] = (-348, 2.24, -200, 3.43),
+        ["advanced"] = (-596, 2.24, -350, 3.43), ["expert"] = (-898, 2.24, -526, 3.43), ["master"] = (-1484, 2.24, -873, 3.43),
+        ["gauntlet"] = (-1787, 2.24, -1049, 3.43), ["library"] = (-596, 2.24, -350, 3.43),
+    };
+
+    public static int WeekendLoops(ICardDataProvider cards, string root, PrintingIndex printings, List<Personality> roster, Circuits circuits, Library library)
+    {
+        int bad = 0;
+        void Verdict(string what, bool ok)
+        {
+            Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
+            if (!ok) bad++;
+        }
+        Console.WriteLine("\nThe Weekend Cup (DAYTIME-SPEC 8.3: D9, D10; economy 4): every room x every path, ten weeks of packs, no room a pack farm, the measured weekend:");
+        var scratch = Path.Combine(Path.GetTempPath(), "ygo-weekend-arb-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            WeekendTest.Env env;
+            try { env = new WeekendTest.Env(root, shipped: true) { Scratch = scratch }; }
+            catch (Exception ex) { Verdict($"the campaign, campaign/weekend.txt and the card data load ({ex.GetType().Name}: {ex.Message})", false); return bad; }
+            Verdict($"the loops run on {(env.Shipped ? "the shipped campaign/weekend.txt" : "the spec's 7.3 block (campaign/weekend.txt has problems or is missing)")}: "
+                    + $"{env.Block.Divisions.Count} rooms", env.Shipped);
+            var d9 = WeekendD9(env, Verdict);
+            WeekendD10(env, Verdict);
+            WeekendPackFarm(env, d9, Verdict);
+            WeekendMeasured(env, Verdict);
+        }
+        finally
+        {
+            try { Directory.Delete(scratch, recursive: true); } catch { }
+        }
+        return bad;
+    }
+
+    private static void Attach(WeekendTest.Env env, Profile p)
+    {
+        p.Collection.CommonestOf = c => env.Printings.Commonest(c, env.Cards.Get(c)?.Alias ?? 0);
+        p.Collection.Texts = VersionSetup.Texts;
+        p.Collection.Printings = env.Printings;
+    }
+
+    // ---------------- D9: every room x every path ----------------
+
+    private static Dictionary<(string div, string path), WeekendTest.PathResult> WeekendD9(WeekendTest.Env env, Action<string, bool> Verdict)
+    {
+        Console.WriteLine("\n D9. Every room x every path (8 seats, 3 rounds), first title and repeat:");
+        var results = new Dictionary<(string, string), WeekendTest.PathResult>();
+        var block = env.Block;
+        var notBelow = new List<string>();
+        var wrong = new List<string>();
+        var beats = new List<string>();
+        double maxShare = 0;
+        string maxAt = "";
+        foreach (var d in block.Divisions)
+        {
+            foreach (var c in WeekendTest.Paths)
+            {
+                var r = WeekendTest.RunPath(env, d.Id, c.Script);
+                results[(d.Id, c.Name)] = r;
+                var (dp, packs) = WeekendTest.Want(block, d, c);
+                if (r.Error != null || r.Place != c.Place || r.DpBack != dp || r.Packs != packs) wrong.Add($"{d.Id} {c.Name}: {r.Place} {r.DpBack} DP {r.Packs} packs (want {c.Place} {dp} {packs}) {r.Error}");
+                if (r.DpBack >= r.DpIn || r.DpBack > WeekendTest.EconomyPay(d.Entry)[0]) notBelow.Add($"{d.Id} {c.Name}: {r.DpBack} of {r.DpIn}");
+                double share = r.DpIn == 0 ? 0 : (double)r.DpBack / r.DpIn;
+                if (share > maxShare) { maxShare = share; maxAt = $"{d.Id} {c.Name}"; }
+            }
+            foreach (var c in WeekendTest.Paths.Where(x => x.Twin != null))
+            {
+                var a = results[(d.Id, c.Name)];
+                var t = results[(d.Id, c.Twin!)];
+                if (a.DpBack > t.DpBack || a.Packs > t.Packs) beats.Add($"{d.Id} {c.Name}: {a.DpBack} DP {a.Packs} packs beats {c.Twin}'s {t.DpBack} DP {t.Packs} packs");
+            }
+            var m = results.Where(x => x.Key.Item1 == d.Id).ToDictionary(x => x.Key.Item2, x => x.Value);
+            Console.WriteLine($"    {d.Id,-13} entry {d.Entry,5}: 3-0 title back {m["3-0, title 2-0"].DpBack,5} ({m["3-0, title 2-0"].Packs} packs), final lost {m["3-0, final lost 0-2"].DpBack,5}, "
+                              + $"semi lost {m["2-1, semi lost"].DpBack,5}, 1-2 {m["1-2"].DpBack,4}, 0-3 {m["0-3"].DpBack}; Sunday skipped {m["Sunday skipped at 2-1"].DpBack} ({m["Sunday skipped at 2-1"].Packs} packs); "
+                              + $"Close up before round 1 {m["Close up before round 1"].DpBack} ({m["Close up before round 1"].Packs}); conceded every round {m["conceded every round"].DpBack} ({m["conceded every round"].Packs})");
+        }
+        int abandon = WeekendTest.Paths.Count(x => x.Twin != null) * block.Divisions.Count;
+        Verdict($"D9 {results.Count} weekends ({block.Divisions.Count} rooms x {WeekendTest.Paths.Length} paths): each pays its placement's DP and packs as 6.6{(wrong.Count > 0 ? ": " + string.Join("; ", wrong.Take(4)) : "")}", wrong.Count == 0);
+        Verdict($"D9 no placement pays at or above the entry, none above the economy's 90% line (to the nearest 50): the most back is {maxShare:P1} ({maxAt}; Intermediate's 1st is "
+                + $"550 of 600 by that rounding){(notBelow.Count > 0 ? "; NOT below: " + string.Join("; ", notBelow.Take(4)) : "")}", notBelow.Count == 0 && maxShare < 1);
+        var skipOk = block.Divisions.All(d => results[(d.Id, "Sunday skipped at 2-1")].DpBack == results[(d.Id, "2-1, semi lost")].DpBack
+                                              && results[(d.Id, "Sunday skipped at 2-1")].Packs == results[(d.Id, "2-1, semi lost")].Packs
+                                              && results[(d.Id, "Sunday skipped at 3-0")].DpBack == results[(d.Id, "3-0, semi lost")].DpBack
+                                              && results[(d.Id, "Sunday skipped at 3-0")].Packs == results[(d.Id, "3-0, semi lost")].Packs);
+        Verdict($"D9 a skipped Sunday pays exactly the semi lost, in every room, at 2-1 and at 3-0", skipOk);
+        Verdict($"D9 an abandoned round never pays more DP or packs than playing and losing it: {abandon} abandoned paths (Close up before each round and mid-cut, concessions, "
+                + $"a duel left mid-way settled at the next load) against their played twins{(beats.Count > 0 ? ": " + string.Join("; ", beats.Take(6)) : "")}", beats.Count == 0);
+        // The first title and a repeat in every room: the token once per room (the cup's own, apart from level-ups').
+        {
+            var p = env.Save(salt: 0x9D9u);
+            var tokens = new List<string>();
+            bool once = true;
+            foreach (var d in block.Divisions)
+            {
+                var first = WeekendTest.RunPath(env, d.Id, "WWWUWWW", p);
+                var again = WeekendTest.RunPath(env, d.Id, "WWWUWWW", p);
+                tokens.Add($"{d.Id} {first.Tokens}+{again.Tokens}");
+                once &= first.Error == null && again.Error == null && first.Place == 0 && again.Place == 0 && first.Tokens == block.FirstTitleTokens && again.Tokens == 0
+                        && again.DpBack == first.DpBack && again.Packs == first.Packs && p.Seen.Contains(WeekendCup.TokenSeen(d.Id));
+            }
+            Verdict($"D9 the first title's token once per room, a repeat title pays the same DP and packs and no token ({string.Join(", ", tokens)})", once);
+        }
+        // Prize copies: Paid 0, no refund, sold for 0; graded (to a 10, the best case) and sold, never DP back.
+        {
+            int copies = 0, sold = 0, refund = 0, fees = 0, gradedBack = 0, paidNonZero = 0;
+            foreach (var d in block.Divisions)
+            {
+                var r = WeekendTest.RunPath(env, d.Id, "WWWUWWW");
+                var p = r.Rig.P;
+                Attach(env, p);
+                int from = p.Collection.NextId, refund0 = p.DpEarned.GetValueOrDefault(Ledger.PackRefund);
+                r.Rig.Cup.Collect(p, env.Tournament);
+                refund += p.DpEarned.GetValueOrDefault(Ledger.PackRefund) - refund0;
+                var mine = p.Collection.All.Where(x => x.Id >= from).ToList();
+                copies += mine.Count;
+                paidNonZero += mine.Count(x => x.Paid != 0);
+                var byValue = mine.OrderByDescending(x => p.Collection.Value(x)).ToList();
+                foreach (var x in byValue.Skip(6)) sold += SellDesk.Sell(p, x, _ => 0);
+                foreach (var x in byValue.Take(6))
+                {
+                    int dp0 = p.Dp;
+                    GradingDesk.Submit(p, x, express: true, _ => 0);
+                    fees += dp0 - p.Dp;
+                    x.Slab = 10;
+                    p.Collection.Resort(x.Code);
+                    gradedBack += SellDesk.Sell(p, x, _ => 0);
+                }
+            }
+            bool loud = sold > 0 || refund > 0 || gradedBack >= fees || paidNonZero > 0;
+            if (loud) Console.WriteLine("    !!! A PRIZE COPY TURNED INTO DP: the cup's packs are a DP source. Look at Profile.OpenPack(price 0), SellDesk and GradingDesk. !!!");
+            Verdict($"D9 prize copies: {copies} from the eight rooms' titles, Paid 0 ({paidNonZero} not), refund {refund}; every one not graded sold for {sold}; the six most valuable "
+                    + $"of each room graded express to a 10 and sold: {gradedBack} back for {fees} in fees (net {gradedBack - fees}); no buy, sell or grade path makes a prize copy DP",
+                !loud && copies > 0);
+        }
+        return results;
+    }
+
+    // ---------------- D10: ten weeks of counter packs and prize packs ----------------
+
+    private static void WeekendD10(WeekendTest.Env env, Action<string, bool> Verdict)
+    {
+        Console.WriteLine("\n D10. Ten weeks: five counter Tournament Packs every Saturday and the cup's prize packs of the same set (the title every week, the most packs), then sell everything:");
+        var product = env.Schedule.ProductToday(WeekendTest.Saturday);
+        if (product == null) { Verdict("D10 the counter sells Tournament Packs on Saturdays (calendar.txt's product)", false); return; }
+        var rows = new List<string>();
+        bool ok = true;
+        foreach (var d in env.Block.Divisions.GroupBy(x => env.Tournament.For(x.Era)?.Info.Code).Select(g => g.First()))
+        {
+            var set = env.Tournament.For(d.Era)!;
+            var p = env.Save(salt: 0xD10u + (uint)d.Era);
+            Attach(env, p);
+            int bought = 0, counterDp = 0, firstCounter = p.Collection.NextId;
+            var counterIds = new HashSet<int>();
+            for (int week = 0; week < 10; week++)
+            {
+                var rig = new WeekendTest.Rig(env, p);
+                if (rig.Cal.Weekday != WeekendTest.Saturday) rig.ToDay(rig.Day + ((WeekendTest.Saturday - rig.Cal.Weekday) % 7 + 7) % 7);
+                for (int k = 0; k < product.Limit; k++)
+                {
+                    int dp0 = p.Dp;
+                    if (!env.Tournament.Buy(p, rig.Cal, product, set)) break;
+                    counterDp += dp0 - p.Dp;
+                    bought++;
+                    int from = p.Collection.NextId;
+                    p.OpenPack(set, new Random(week * 16 + k), set.Price, out _);
+                    foreach (var x in p.Collection.All.Where(x => x.Id >= from)) counterIds.Add(x.Id);
+                }
+                var r = WeekendTest.RunPath(env, d.Id, "WWWUWWW", p);
+                ok &= r.Error == null;
+            }
+            int prizeFrom = p.Collection.NextId;
+            var prizeRig = new WeekendTest.Rig(env, p);
+            int owed = p.Weekend.Owed.Count;
+            prizeRig.Cup.Collect(p, env.Tournament);
+            int sell0 = p.DpEarned.GetValueOrDefault(Ledger.Sell);
+            int prizeSold = p.Collection.All.Where(x => x.Id >= prizeFrom).ToList().Sum(x => SellDesk.Sell(p, x, _ => 0));
+            int counterSold = p.Collection.All.Where(x => counterIds.Contains(x.Id) && x.Paid > 0 && !x.AtDesk).ToList().Sum(x => SellDesk.Sell(p, x, _ => 0));
+            int refunds = p.DpEarned.GetValueOrDefault(Ledger.PackRefund);
+            int entries = p.DpSpent.GetValueOrDefault(Ledger.WeekendEntry), pay = p.DpEarned.GetValueOrDefault(Ledger.Weekend);
+            double packBack = counterDp == 0 ? 0 : (double)(counterSold + prizeSold + refunds) / counterDp;
+            double allIn = (double)(counterSold + prizeSold + refunds + pay) / (counterDp + entries);
+            bool rowOk = bought == 10 * product.Limit && owed == 50 && prizeSold == 0 && packBack <= 0.5 && allIn < 1;
+            ok &= rowOk;
+            rows.Add($"{set.Info.Code} ({d.Id}): {bought} counter packs {counterDp:N0} DP, {owed} prize packs; sold {counterSold:N0} + prize copies {prizeSold} + refunds {refunds:N0} = "
+                     + $"{packBack:P1} of the counter's DP; with the cup ({entries:N0} in, {pay:N0} back) {allIn:P1}{(rowOk ? "" : " FAIL")}");
+        }
+        foreach (var r in rows) Console.WriteLine("    " + r);
+        Verdict($"D10 ten weeks of counter packs and prize packs of the same set, in every era: at most 50% of the counter's DP comes back, the prize copies add 0, and with the cup's "
+                + "entries and pay the whole stays below what went in", ok && rows.Count > 0);
+    }
+
+    // ---------------- no room a pack farm ----------------
+
+    private static void WeekendPackFarm(WeekendTest.Env env, Dictionary<(string div, string path), WeekendTest.PathResult> d9, Action<string, bool> Verdict)
+    {
+        Console.WriteLine("\n No room is a pack farm: DP and time a prize pack, best case and every abandoned path, beside the counter's price:");
+        var cheaperThanCounter = new List<string>();
+        var cheaperThanPlaying = new List<string>();
+        string PerPack(int dp, int packs) => packs == 0 ? "no pack" : $"{(double)dp / packs,6:0} DP a pack";
+        foreach (var d in env.Block.Divisions)
+        {
+            var set = env.Tournament.For(d.Era)!;
+            int bestDp = d.Entry - d.Pay[0], bestPacks = d.Packs[0] + env.Block.SweepPack, bestTime = env.Block.RoundsCost + env.Block.CutCost;
+            var abandoned = WeekendTest.Paths.Where(x => x.Twin != null).Select(c =>
+            {
+                var a = d9[(d.Id, c.Name)];
+                var t = d9[(d.Id, c.Twin!)];
+                int net = a.DpIn - a.DpBack, twinNet = t.DpIn - t.DpBack;
+                return (c, a, t, net, twinNet);
+            }).ToList();
+            var cheapest = abandoned.Where(x => x.a.Packs > 0).OrderBy(x => (double)x.net / x.a.Packs).FirstOrDefault();
+            Console.WriteLine($"    {d.Id,-13} counter {set.Info.Code} {set.Price,4} DP a pack; best case (3-0 title) {PerPack(bestDp, bestPacks)}, {(double)bestPacks / bestTime:0.00} packs a time "
+                              + $"({bestPacks} packs, {bestTime} time); cheapest abandoned path: {(cheapest.c == null ? "none pays a pack" : $"{cheapest.c.Name}: {PerPack(cheapest.net, cheapest.a.Packs)} (its played twin {PerPack(cheapest.twinNet, cheapest.t.Packs)})")}");
+            foreach (var (c, a, t, net, twinNet) in abandoned)
+            {
+                bool noWin = !c.Script.Contains('W');
+                if (a.Packs > 0 && noWin && (double)net / a.Packs < set.Price) cheaperThanCounter.Add($"{d.Id} {c.Name}: {PerPack(net, a.Packs)} < {set.Price}");
+                // Cheaper than playing: fewer DP a pack than its twin (more packs for the DP, or the same packs for less DP).
+                bool cheaper = a.Packs > 0 && (t.Packs == 0 || (long)net * t.Packs < (long)twinNet * a.Packs);
+                if (cheaper) cheaperThanPlaying.Add($"{d.Id} {c.Name}: {PerPack(net, a.Packs)} vs {c.Twin} {PerPack(twinNet, t.Packs)}");
+            }
+        }
+        Verdict($"no abandoned path with no duel won (Close up before round 1 or at 0-1 or 0-2, every round conceded) gets a pack cheaper than the counter"
+                + (cheaperThanCounter.Count > 0 ? ": " + string.Join("; ", cheaperThanCounter.Take(6)) : ""), cheaperThanCounter.Count == 0);
+        Verdict($"no abandoned path gets packs cheaper (DP a pack) than its played twin, in any room" + (cheaperThanPlaying.Count > 0 ? ": " + string.Join("; ", cheaperThanPlaying.Take(6)) : ""),
+            cheaperThanPlaying.Count == 0);
+    }
+
+    // ---------------- the measured weekend ----------------
+
+    private sealed class Measured
+    {
+        public int Weekends, Titles, Cut, Duels, Time, SkipTime, Errors;
+        public long DpBack, Packs, SkipDp, SkipPacks;
+        public readonly int[] Places = new int[5];
+        public int SkipBeats;
+    }
+
+    private static readonly string[] Players = { "a p=0.55", "b p=0.75", "c median", "d best" };
+
+    /// <summary>
+    /// <paramref name="weekends"/> seeded weekends in one room for one player, through the real WeekendCup (Enter, RecordYours; CPU tables and
+    /// the cut coined by the engine). Your duels: p 0.55, p 0.75, or Brackets.Odds with your deck rated at the room's median or best seat.
+    /// The skip-Sunday twin of each weekend (3rd-4th as paid at round 3) is counted beside it.
+    /// </summary>
+    private static Measured MeasureRoom(WeekendTest.Env env, WeekendDivision d, int player, int weekends)
+    {
+        var m = new Measured();
+        var p = env.Save(salt: 1, dp: 0);
+        p.Exp = 50_000_000;   // past the top level: no level-ups (they pay tokens only)
+        var cup = new WeekendCup(env.Block, env.Circuits, env.Library, env.Ratings);
+        var cal = new GameCalendar(env.Schedule, p, () => true, _ => false);
+        int divIndex = env.Block.Divisions.ToList().IndexOf(d);
+        for (int i = 0; i < weekends; i++)
+        {
+            p.Weekend = new WeekendState();
+            p.Collection.Salt = Hash.Mix(0x57454B44u, (uint)(divIndex * 16 + player), (uint)i);
+            if (p.Dp < d.Entry) p.Earn(Ledger.Debug, 100_000);
+            var e = cup.Enter(p, cal, d, "my deck", env.Tournament);
+            if (e == null) { m.Errors++; continue; }
+            var rng = new Random((int)Hash.Mix(0xD1CEu, (uint)(divIndex * 16 + player), (uint)i));
+            var elos = e.Seats.Skip(1).Select(s => s.Elo).OrderBy(x => x).ToList();
+            double you = player == 2 ? elos[elos.Count / 2] : elos[^1];
+            bool madeCut = false;
+            int skipDp = -1, skipPacks = -1, place = -1, guard = 0;
+            for (int match = cup.CurrentMatch(p); match >= 0 && guard < 20; match = cup.CurrentMatch(p), guard++)
+            {
+                BracketEntrant them = match < WeekendCup.CutMatchBase
+                    ? e.Seats[e.Rounds.TableOf(match, 0)!.Other(0)]
+                    : e.Cut!.Slots[e.Cut.Opponent(match - WeekendCup.CutMatchBase)];
+                double pw = player switch { 0 => 0.55, 1 => 0.75, _ => Brackets.Odds(you, them.Elo) };
+                var r = cup.RecordYours(p, env.Library, rng.NextDouble() < pw ? 0 : 1, DuelEnd.Natural, null);
+                if (r == null) break;
+                m.Duels++;
+                if (r.MadeCut) { madeCut = true; skipDp = e.PaidDp; skipPacks = e.PaidPacks; }
+                if (r.Title) place = 0;
+                else if (r.Out) place = r.Placement;
+            }
+            if (place < 0 || cup.CurrentMatch(p) >= 0) { m.Errors++; continue; }
+            m.Weekends++;
+            m.Places[Math.Min(4, place)]++;
+            if (place == 0) m.Titles++;
+            m.DpBack += e.PaidDp;
+            m.Packs += e.PaidPacks;
+            m.Time += env.Block.RoundsCost + (madeCut ? env.Block.CutCost : 0);
+            if (madeCut) m.Cut++;
+            int sDp = madeCut ? skipDp : e.PaidDp, sPacks = madeCut ? skipPacks : e.PaidPacks;
+            m.SkipDp += sDp;
+            m.SkipPacks += sPacks;
+            m.SkipTime += env.Block.RoundsCost;
+            if (sDp > e.PaidDp || sPacks > e.PaidPacks) m.SkipBeats++;
+        }
+        return m;
+    }
+
+    private static void WeekendMeasured(WeekendTest.Env env, Action<string, bool> Verdict)
+    {
+        const int Weekends = 20_000;
+        Console.WriteLine($"\n The measured weekend: {Weekends:N0} seeded weekends a room and player through the real WeekendCup (economy 4.2's estimates beside; c and d: your deck "
+                          + "rated at the room's median or best seat, Brackets.Odds a duel):");
+        var jobs = env.Block.Divisions.SelectMany(d => Enumerable.Range(0, Players.Length).Select(pl => (d, pl))).ToList();
+        var results = new Measured[jobs.Count];
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Parallel.For(0, jobs.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, j => results[j] = MeasureRoom(env, jobs[j].d, jobs[j].pl, Weekends));
+        Console.WriteLine($"    ({jobs.Count} runs, {watch.Elapsed.TotalSeconds:0} s)");
+        Console.WriteLine($"    {"",-16} {"room",-13} {"player",-9} {"1st",6} {"2nd",6} {"3-4",6} {"1-2",6} {"0-3",6} | {"back",6} {"net",7} {"packs",5} {"duels",5} {"net/duel",8} | {"est net",7} {"est packs",9}");
+        int errors = 0, positive = 0, skipBeats = 0;
+        var skipRows = new List<string>();
+        for (int j = 0; j < jobs.Count; j++)
+        {
+            var (d, pl) = jobs[j];
+            var m = results[j];
+            errors += m.Errors;
+            skipBeats += m.SkipBeats;
+            double n = Math.Max(1, m.Weekends);
+            double back = m.DpBack / n, net = back - d.Entry, packs = m.Packs / n, duels = m.Duels / n;
+            if (net >= 0) positive++;
+            string Pct(int k) => $"{m.Places[k] * 100.0 / n,5:0.0}%";
+            var est = WeekendEstimates.TryGetValue(d.Id, out var e) ? e : default;
+            string estNet = pl == 0 ? $"{e.avgNet,7:N0}" : pl == 1 ? $"{e.strongNet,7:N0}" : $"{"-",7}";
+            string estPacks = pl == 0 ? $"{e.avgPacks,9:0.00}" : pl == 1 ? $"{e.strongPacks,9:0.00}" : $"{"-",9}";
+            Console.WriteLine($"    WEEKEND-MEASURED {d.Id,-13} {Players[pl],-9} {Pct(0)} {Pct(1)} {Pct(2)} {Pct(3)} {Pct(4)} | {back,6:0} {net,7:0} {packs,5:0.00} {duels,5:0.00} {net / Math.Max(0.01, duels),8:0} | {estNet} {estPacks}");
+            double fullPerTime = m.Packs / (double)Math.Max(1, m.Time), skipPerTime = m.SkipPacks / (double)Math.Max(1, m.SkipTime);
+            skipRows.Add($"{d.Id,-13} {Players[pl],-9} play Sunday {packs:0.00} packs, {net:0} DP in {m.Time / n:0.00} time ({fullPerTime:0.00} packs a time); skip it "
+                         + $"{m.SkipPacks / n:0.00} packs, {m.SkipDp / n - d.Entry:0} DP in {m.SkipTime / n:0.00} time ({skipPerTime:0.00} packs a time)");
+        }
+        Console.WriteLine("    Sunday played or always skipped (the same weekends):");
+        foreach (var r in skipRows.Where((_, i) => i % Players.Length < 2)) Console.WriteLine("      " + r);
+        Verdict($"the measured weekend: {jobs.Count} rooms x players, {Weekends:N0} weekends each ({errors} not run to their end): no room and player is DP-positive ({positive} are); "
+                + $"skipping Sunday never pays more DP or packs than playing it ({skipBeats} weekends where it does)", errors == 0 && positive == 0 && skipBeats == 0);
+    }
+}

@@ -388,7 +388,9 @@ public static class CampaignTest
             || t == "scorebook" || t == "careertrophy" || t == "careerbackfill"
             || (t.StartsWith("accomplish:") && careerData.Find(t.Substring(11)) != null)
             // The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md 3.7): the save's first day turn shown on the campaign screen.
-            || t == Story.CalendarEvent;
+            || t == Story.CalendarEvent
+            // The Weekend Cup (docs/dev/DAYTIME-SPEC-2026-12-02.md 6.2, 6.6, 7.5): its opening and your first title.
+            || t == WeekendCup.StoryEvent || t == WeekendCup.TitleEvent;
         var badTriggers = story.Scenes.Where(sc => !TriggerOk(sc.Trigger)).Select(sc => $"{sc.Id} ({sc.Trigger})").ToList();
         var badSpeakers = story.Scenes.SelectMany(sc => sc.Lines).Select(l => l.Speaker).Where(sp => sp.Length > 0 && sp != "partner" && sp != "opponent" && !ids.Contains(sp)).Distinct().ToList();
         Check($"{story.Scenes.Count} story scenes; triggers and speakers all exist{(badTriggers.Count + badSpeakers.Count > 0 ? $" (bad: {string.Join(", ", badTriggers.Concat(badSpeakers))})" : "")}",
@@ -438,6 +440,11 @@ public static class CampaignTest
         Check($"the calendar's trigger passes (\"{Story.CalendarEvent}\"; not \"calendars\") and the story header lists it; the calendar scene is on it",
             TriggerOk(Story.CalendarEvent) && !TriggerOk("calendars") && storyHeader.Any(l => l.Contains(Story.CalendarEvent))
             && story.Scenes.Count(sc => sc.Trigger == Story.CalendarEvent) == 1 && story.Scenes.Any(sc => sc.Id == "calendar" && sc.Trigger == Story.CalendarEvent));
+
+        // The Weekend Cup (DAYTIME-SPEC 7.5): its two triggers pass, the header lists them, and one scene is on each.
+        Check($"the Weekend Cup's triggers pass (\"{WeekendCup.StoryEvent}\", \"{WeekendCup.TitleEvent}\"; not \"weekends\") and one scene is on each",
+            TriggerOk(WeekendCup.StoryEvent) && TriggerOk(WeekendCup.TitleEvent) && !TriggerOk("weekends") && !TriggerOk("weekendwins")
+            && story.Scenes.Count(sc => sc.Trigger == WeekendCup.StoryEvent) == 1 && story.Scenes.Count(sc => sc.Trigger == WeekendCup.TitleEvent) == 1);
 
         // Tag Cups: closed until their circuit is cleared; partners are duelists you've beaten; a win pays and counts.
         var tagger = Profile.New(starter, cards, printings);
@@ -964,6 +971,8 @@ public static class CampaignTest
         if (CalendarTest.Run(cards, root) != 0) failures++;
         // The day at Gus's, Stage D1 (docs/dev/DAYTIME-SPEC-2026-12-02.md 12.1; also alone as --daytime-test).
         if (DaytimeTest.Run(root) != 0) failures++;
+        // The Weekend Cup, Stage D3 (docs/dev/DAYTIME-SPEC-2026-12-02.md 12.2; also alone as --weekend-test).
+        if (WeekendTest.Run(root) != 0) failures++;
 
         Console.WriteLine($"\n{(failures == 0 ? "All campaign checks passed." : $"{failures} campaign checks failed.")}");
         return failures == 0 ? 0 : 1;

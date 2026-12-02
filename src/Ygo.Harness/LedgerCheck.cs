@@ -399,6 +399,50 @@ public static class LedgerCheck
         }
         Check($"the day at Gus's: {string.Join(", ", daytimeRows)}; the ledger balances after each", daytimeOk);
 
+        // The Weekend Cup, Stage D3 (docs/dev/DAYTIME-SPEC-2026-12-02.md 6.6, 8.2): on a Saturday, an entry to the first room
+        // (weekend.entry), then three rounds won: the cut's 3rd-4th pay at once (weekend), outside the weekly cap. The save's own clock,
+        // weekend state and Seen key are put back after.
+        var weekendRows = new List<string>();
+        bool weekendOk;
+        {
+            var campaignDir = Path.Combine(root, "campaign");
+            var schedule = CalendarSchedule.Load(campaignDir);
+            var weekend = WeekendSchedule.Load(campaignDir);
+            var keepCal = p.Calendar;
+            var keepWeekend = p.Weekend;
+            bool hadOpen = p.Seen.Contains(WeekendCup.OpenSeen);
+            p.Calendar = new CalendarState { Started = true, StartWeekday = 0, Day = 5, SeenDay = 5 };
+            p.Weekend = new WeekendState();
+            p.Seen.Add(WeekendCup.OpenSeen);
+            weekendOk = !schedule.IsEmpty && weekend.Blocks.Count > 0 && weekend.Problems.Count == 0 && Balanced();
+            if (weekendOk)
+            {
+                var block = weekend.Blocks[0];
+                var cup = new WeekendCup(block, circuits, library, ratings);
+                var cal = new GameCalendar(schedule.WithOverlays(DaytimeSchedule.Load(campaignDir), weekend.CalendarEvents()), p, () => true,
+                    id => CalendarEvents.InProgress(p, circuits, library, id, new WeekendSlot(new IWeekendEvent[] { cup }), null));
+                var div = block.Divisions[0];
+                var tshelf = new TournamentShelf(printings, cards, schedule.TournamentPrice);
+                p.Earn(Ledger.Debug, div.Entry);
+                int entry0 = p.DpSpent.GetValueOrDefault(Ledger.WeekendEntry), pay0 = p.DpEarned.GetValueOrDefault(Ledger.Weekend), wdp0 = p.Dp;
+                var entered = cup.Enter(p, cal, div, "ledger deck", tshelf);
+                weekendOk &= entered != null && Balanced() && p.DpSpent.GetValueOrDefault(Ledger.WeekendEntry) - entry0 == div.Entry && wdp0 - p.Dp == div.Entry;
+                weekendRows.Add($"a {div.Name} entry {p.DpSpent.GetValueOrDefault(Ledger.WeekendEntry) - entry0:N0}{(entered == null ? " REFUSED: " + cup.EnterBlocked(p, cal, div, "ledger deck") : "")}");
+                for (int r = 0; r < 3 && entered != null; r++)
+                {
+                    cup.RecordYours(p, library, 0, DuelEnd.Natural, null);
+                    weekendOk &= Balanced();
+                }
+                int paid = p.DpEarned.GetValueOrDefault(Ledger.Weekend) - pay0;
+                weekendOk &= paid == div.Pay[2] && paid > 0 && paid < div.Entry;
+                weekendRows.Add($"3-0 into the top four: {paid:N0} paid");
+            }
+            p.Calendar = keepCal;
+            p.Weekend = keepWeekend;
+            if (!hadOpen) p.Seen.Remove(WeekendCup.OpenSeen);
+        }
+        Check($"the Weekend Cup: {string.Join(", ", weekendRows)} under {Ledger.WeekendEntry} and {Ledger.Weekend}; the ledger balances after each", weekendOk);
+
         // Stage 2 (CALENDAR-SPEC 7.3, 5.3): a week from a Monday, four counted duels a day meeting every challenge, played as the app plays
         // a result; the dailies pay under accomplish.day and the weeklies, at the week's 20th counted duel, under accomplish.week (the
         // week's 1,500 cap between them). The save's own clock is put back after.
@@ -426,7 +470,7 @@ public static class LedgerCheck
         Console.WriteLine($"    spent:  {Show(p.DpSpent)}");
         Check($"after a scripted mix (duels, shop, grades, Library): sum(earned) {p.DpEarned.Values.Sum():N0} - sum(spent) {p.DpSpent.Values.Sum():N0} "
               + $"== Dp {p.Dp:N0} - {Profile.StartingDp:N0} at every step",
-            duelsOk && shopOk && gradeOk && libraryOk && alleyOk && calendarOk && daytimeOk && challengesOk && Balanced());
+            duelsOk && shopOk && gradeOk && libraryOk && alleyOk && calendarOk && daytimeOk && weekendOk && challengesOk && Balanced());
         Check($"the alley's held stakes: a duel held mid-way reconciles as Dp + held ({AlleyEconomy.StreetStake} held), every settled one as Dp; lost stakes are {Ledger.AlleyStake} "
               + $"({p.DpSpent.GetValueOrDefault(Ledger.AlleyStake):N0} DP: two at Dumpster Row, one at Orvel's Table), stakes that come back write no line; Orvel's rail, the shelf, "
               + $"the used tab and a 4th copy of another version at the van balance ({Ledger.AlleyRail} {p.DpSpent.GetValueOrDefault(Ledger.AlleyRail):N0}, {Ledger.AlleyShelf} "
@@ -440,7 +484,7 @@ public static class LedgerCheck
             Ledger.Prize(Ledger.Guest), Ledger.Loss(Ledger.Guest), Ledger.Cup, Ledger.Prize(Ledger.Cup), Ledger.Loss(Ledger.Cup), Ledger.Final,
             Ledger.Loss(Ledger.Final), Ledger.Locals, Ledger.LevelUp, Ledger.Sell, Ledger.StructureRefund, Ledger.Debug, Ledger.Alley,
             Ledger.NoLimits, Ledger.AccomplishDuel, Ledger.AccomplishRepeat, Ledger.AccomplishCareer, Ledger.AccomplishBackfill,
-            Ledger.AccomplishDay, Ledger.AccomplishWeek,
+            Ledger.AccomplishDay, Ledger.AccomplishWeek, Ledger.Weekend,
         };
         var wantSinks = new[]
         {
@@ -448,6 +492,7 @@ public static class LedgerCheck
             Ledger.Grading, Ledger.Used, Ledger.Order, Ledger.Mats, Ledger.Engrave, Ledger.Brackets, Ledger.AlleyStake, Ledger.AlleyRail, Ledger.AlleyShelf,
             Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry, Ledger.AlbumCover, Ledger.RoadFare, Ledger.RoadBus,
             Ledger.PickPacks, Ledger.TournamentPacks, Ledger.Overtime, Ledger.LastCallCard, Ledger.LastCallBinder, Ledger.LastCallPacks,
+            Ledger.WeekendEntry,
         };
         var missing = wantSources.Where(s => !p.DpEarned.ContainsKey(s)).Concat(wantSinks.Where(s => !p.DpSpent.ContainsKey(s))).ToList();
         Check($"every source and sink the mix touched is counted under its name ({wantSources.Length} sources, {wantSinks.Length} sinks)"
@@ -1091,6 +1136,10 @@ public static class LedgerCheck
         // A road.txt bus stage's price (new RoadBusStage { Dp = ... } in Road.Parse; ROAD-BUILD-SPEC 2 names the field Dp): data, not a save's DP.
         // Allowed only as that initializer, so it doesn't count among the methods that must be hit.
         var dataDp = new Dictionary<string, string> { ["Road.cs|Parse"] = "RoadBusStage" };
+        // The Weekend Cup's pay (DAYTIME-SPEC 6.6): WeekendCup.PayTo moves DP only through profile.Earn(Ledger.Weekend, dp); beside it,
+        // it adds the same dp to the settle's WeekendNews (news.Dp, the campaign note's number), which is no save's DP. Allowed only
+        // with that receiver and only while the method's one DP move is that Earn; it doesn't count among the methods that must be hit.
+        var newsDp = new Dictionary<string, string> { ["WeekendCup.cs|PayTo"] = "news.Dp" };
         var hits = new Dictionary<string, List<string>>();
         var stray = new List<string>();
         int scanned = 0;
@@ -1107,6 +1156,7 @@ public static class LedgerCheck
                     int brace = code.LastIndexOf('{', at);
                     if (brace > 0 && code.LastIndexOf(';', at) < brace && code.Substring(Math.Max(0, brace - 40), brace - Math.Max(0, brace - 40)).TrimEnd().EndsWith("new " + type, StringComparison.Ordinal)) continue;
                 }
+                if (newsDp.TryGetValue(key, out var recv) && what.StartsWith(recv, StringComparison.Ordinal) && NewsDpOk(code, at)) continue;
                 if (!hits.TryGetValue(key, out var list)) hits[key] = list = new List<string>();
                 list.Add($"{Where(at)}: {what}");
             }
@@ -1146,6 +1196,25 @@ public static class LedgerCheck
               + $"settlement ({unityFiles} unity scripts scanned too)" + (stray.Count > 0 ? "; outside them: " + string.Join(" | ", stray) : ""),
             stray.Count == 0 && scanned > 0 && found == allowed.Count);
         return 0;
+    }
+
+    /// <summary>
+    /// WeekendCup.PayTo's news.Dp write (at <paramref name="at"/> in the blanked code): allowed when the method around it moves the save's
+    /// DP once, through profile.Earn(Ledger.Weekend, ...), and spends nothing.
+    /// </summary>
+    private static bool NewsDpOk(string code, int at)
+    {
+        int start = code.LastIndexOf("void PayTo(", at, StringComparison.Ordinal);
+        if (start < 0) return false;
+        int open = code.IndexOf('{', start), depth = 0, end = code.Length;
+        for (int i = open; i >= 0 && i < code.Length; i++)
+        {
+            if (code[i] == '{') depth++;
+            else if (code[i] == '}' && --depth == 0) { end = i; break; }
+        }
+        var body = code.Substring(start, end - start);
+        int earns = System.Text.RegularExpressions.Regex.Matches(body, @"\.Earn\s*\(").Count, spends = System.Text.RegularExpressions.Regex.Matches(body, @"\.Spend\s*\(").Count;
+        return earns == 1 && spends == 0 && System.Text.RegularExpressions.Regex.IsMatch(body, @"\bprofile\.Earn\(\s*Ledger\.Weekend\s*,");
     }
 
     private static readonly System.Text.RegularExpressions.Regex DpWrite = new System.Text.RegularExpressions.Regex(
