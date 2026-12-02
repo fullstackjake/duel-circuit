@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Ygo.Engine;
 using Ygo.Engine.AI;
 using Ygo.Engine.Campaign;
@@ -595,19 +596,49 @@ public static partial class Arbitrage
                     }
                     return (y.year, pages, bad);
                 }).ToList();
-                // The rail: at binder's highest allowed off (20%) Round5 can round a page's price below 0.8 x its values (printed, not judged:
-                // the shipped off is 10).
-                int railOff = DaytimeSchedule.LastCallMaxOff[LastCall.Binder], under = 0, worstUnder = 0;
-                for (int sum = 40; sum <= 6000; sum += 10)
+                // The rail (DAYTIME-SPEC 8.5): at binder's highest allowed off, a page never prices under (100 - off)% of its values.
+                // Priced through the real Quote with daytime.txt's binder line moved to the rail: the 100 pages above, plus pages of
+                // 1-12 Commons and of 1-11 Commons and a Rare (values 40n and 40n+80: every remainder Round5 can round down).
+                int railOff = DaytimeSchedule.LastCallMaxOff[LastCall.Binder];
+                var dtPath = Path.Combine(campaignDir, DaytimeSchedule.FileName);
+                var dtText = File.Exists(dtPath) ? File.ReadAllText(dtPath) : DaytimeTest.SpecText;
+                var railDaytime = DaytimeSchedule.Parse(Regex.Replace(dtText, @"(?m)^lastcall:\s*binder\s*\|\s*(\d+)\s*\|\s*\d+", m => $"lastcall: binder | {m.Groups[1].Value} | {railOff}"));
+                var railPages = new List<(string payload, int values)>();
+                foreach (var y in years)
                 {
-                    int priced = Pricing.Round5(sum * (100 - railOff) / 100.0);
-                    if (priced < 0.8 * sum) { under++; worstUnder = Math.Max(worstUnder, (int)Math.Ceiling(0.8 * sum - priced)); }
+                    var codes = y.cards.Keys.ToList();
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int n = Math.Min(codes.Count, k % 2 == 0 ? max : min);
+                        var page = Enumerable.Range(0, n).Select(j => codes[(j * Math.Max(1, codes.Count / n) + k) % codes.Count]).Distinct()
+                            .Select(code => (code, r: k < 2 ? y.cards[code][^1] : y.cards[code][0])).ToList();
+                        railPages.Add(($"{y.year} {string.Join(",", page.Select(x => $"{x.code}:{x.r}"))}", page.Sum(x => Pricing.Basis(x.r, Commonest(x.code)))));
+                    }
                 }
-                Console.WriteLine($"    Binder page by shop year: {string.Join(", ", results.Select(x => $"{x.year} {x.pages}"))} pages; at the rail ({railOff}% off), {under} of {(6000 - 40) / 10 + 1} page values "
-                                  + $"(40-6,000) price below 0.8 x the values, by at most {worstUnder} DP (Round5 rounds down)");
+                var commons = cards.All.Where(x => x.Alias == 0).Select(x => x.Code).OrderBy(x => x).Where(x => FirstYear(x) > 0 && Commonest(x) == Rarity.Common).Take(12).ToList();
+                uint rare = cards.All.Where(x => x.Alias == 0).Select(x => x.Code).OrderBy(x => x).First(x => FirstYear(x) > 0 && Commonest(x) == Rarity.Rare);
+                for (int n = 1; n <= 12; n++)
+                {
+                    railPages.Add(($"2005 {string.Join(",", commons.Take(n).Select(x => $"{x}:Common"))}", 40 * n));
+                    if (n <= 11) railPages.Add(($"2005 {string.Join(",", commons.Take(n).Select(x => $"{x}:Common").Append($"{rare}:Rare"))}", 40 * n + 80));
+                }
+                var rp = Save(1, 2, 0xD5A0);
+                var rc = Cal(rp);
+                var railShop = Shop(rp, rc, null, richShelves);
+                railShop.Daytime = railDaytime;
+                var railUnder = new List<string>();
+                foreach (var (payload, values) in railPages)
+                {
+                    int quote = LastCall.Quote(new LastCallOffer { Day = rp.Calendar.Day, Kind = LastCall.Binder, Payload = payload }, rp, railShop);
+                    if (quote <= 0 || quote < (100 - railOff) / 100.0 * values) railUnder.Add($"{values:N0} -> {quote:N0}");
+                }
+                Console.WriteLine($"    Binder page by shop year: {string.Join(", ", results.Select(x => $"{x.year} {x.pages}"))} pages");
                 Verdict($"D4 Binder page, every shop year ({results.Count} years, {results.Sum(x => x.pages)} pages): sold at once {binderStraight} (at most 31.25%), graded to 10s {binderGraded} "
-                        + $"(at most 50%); price = Round5(values x {100 - OffOf(LastCall.Binder)}%), at least 0.8 x the values; shares sum to the price ({results.Sum(x => x.bad)} wrong)",
-                    results.Count > 0 && results.All(x => x.bad == 0) && binderStraight.Best <= 0.3125 && binderGraded.Best <= 0.5);
+                        + $"(at most 50%); price = Round5(values x {100 - OffOf(LastCall.Binder)}%), at least 0.8 x the values; shares sum to the price ({results.Sum(x => x.bad)} wrong); "
+                        + $"at the rail ({railOff}% off, {railDaytime.Problems.Count} problems) {railPages.Count} pages never under {100 - railOff}% of their values"
+                        + $"{(railUnder.Count > 0 ? $": {railUnder.Count} UNDER ({string.Join(", ", railUnder.Take(6))})" : "")}",
+                    results.Count > 0 && results.All(x => x.bad == 0) && binderStraight.Best <= 0.3125 && binderGraded.Best <= 0.5
+                    && railDaytime.Problems.Count == 0 && railDaytime.LastCallKinds.First(k => k.Kind == LastCall.Binder).Off == railOff && railUnder.Count == 0);
             }
 
             // ---- D5: the Last Tournament Pack ----
@@ -786,8 +817,10 @@ public static partial class Arbitrage
                                   + $"35 time (Overtime daily, {ot.otSpent:N0} DP): {ot.counted} duels, calendar {ot.calendarDp:N0} ({ot.calendarDp / (double)Math.Max(1, ot.counted):N1} a duel, most {ot.maxRate:N1}); "
                                   + $"a duel's own pay {twin.duelPay.Average():N1} / {ot.duelPay.Average():N1}");
                 Verdict($"D8 a week of 35 time (Overtime daily) beside the 28-time twin: calendar DP never above {bound:N0} a counted duel (most {Math.Max(twin.maxRate, ot.maxRate):N1}), at most the cap "
-                        + $"{cap:N0}; a counted duel pays the same with or without Overtime ({samePay})",
-                    ot.otSpent > 0 && twin.counted == 28 && ot.counted == 35 && twin.maxRate <= bound + 1e-9 && ot.maxRate <= bound + 1e-9 && ot.calendarDp <= cap && twin.calendarDp <= cap && samePay);
+                        + $"{cap:N0}; Overtime buys no calendar DP (35-time week {ot.calendarDp:N0} <= 28-time week {twin.calendarDp:N0}); a counted duel's own pay the same with or without "
+                        + $"Overtime ({samePay}: the record path reads no calendar, so this line can't fail; it is printed for economy 2.1's table)",
+                    ot.otSpent > 0 && twin.counted == 28 && ot.counted == 35 && twin.maxRate <= bound + 1e-9 && ot.maxRate <= bound + 1e-9 && ot.calendarDp <= cap && twin.calendarDp <= cap
+                    && ot.calendarDp <= twin.calendarDp);
             }
 
             // ---- What Last call costs a player, by band (natural choice, 70 days; every deal bought) ----

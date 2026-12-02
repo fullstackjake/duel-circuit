@@ -132,13 +132,13 @@ old-gus: That deck of yours wants one more. This one's been waiting.
 pool: lastcall:box-end
 at: late
 old-gus: Last few packs in this box. Take them off my counter, kid.
-old-gus: Three packs left, and the box won't close. Help me out.
+old-gus: A few packs left, and the box won't close. Help me out.
 old-gus: End of a box. Cheaper than carrying them home with me.
 
 pool: lastcall:bag
 at: late
 old-gus: Unmarked bag, sealed. Don't ask. I wouldn't tell you.
-old-gus: Three old packs in a paper bag. Old, not dull. Probably.
+old-gus: Old packs in a paper bag. Old, not dull. Probably.
 old-gus: Found it in the back. Still sealed. Your guess is as good.
 
 pool: lastcall:binder

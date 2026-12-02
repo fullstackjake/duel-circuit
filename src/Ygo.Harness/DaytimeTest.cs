@@ -1306,6 +1306,77 @@ overtime: Gauntlet | 1500
                 cands.SequenceEqual(new[] { a, dd }.OrderBy(x => x)) && drawn.SetEquals(new[] { S(a), S(dd) }) && none == null && lateOpen);
         }
         {
+            // Yesterday's kind survives a reload (calendarlastwas): a save from the morning after a turn, its calendarlast line gone (an
+            // older build, a crash before the choice was saved), chooses again at load and still avoids yesterday's kind.
+            var r = d.Rich(day: 1, weekday: 0, salt: 0xDA78);
+            var rc = env.Cal(r);
+            var shelves = d.Shelves(r);
+            rc.DayStarted += (_, _) => { GusPick.Choose(rc, shelves); LastCall.Choose(rc, r, d.Shop(r, rc, decks, shelves), rc.YesterdayLastCallKind); };
+            GusPick.Choose(rc, shelves);
+            LastCall.Choose(rc, r, d.Shop(r, rc, decks, shelves), null);
+            int days = 0, avoided = 0, same = 0, withoutWas = 0;
+            for (int i = 0; i < 30; i++)
+            {
+                var yesterday = r.Calendar.LastCall?.Kind;
+                Singles(rc, 1);
+                rc.CloseUp();
+                var today = Sig(r.Calendar.LastCall);
+                var lines = env.Lines(r);
+                foreach (var drop in new[] { new[] { "calendarlast " }, new[] { "calendarlast ", "calendarlastwas " } })
+                {
+                    var q = d.Attach(env.FromText(string.Join("\n", lines.Where(l => !drop.Any(x => l.StartsWith(x, StringComparison.Ordinal)))) + "\n"));
+                    var qc = env.Cal(q);
+                    var qq = q;
+                    LastCall.EnsureToday(qc, q, () => d.Shop(qq, qc, decks));
+                    var again = q.Calendar.LastCall;
+                    if (drop.Length == 1)
+                    {
+                        days++;
+                        if (again != null && again.Kind != yesterday) avoided++;
+                        if (Sig(again) == today) same++;
+                    }
+                    else if (again != null && again.Kind == yesterday) withoutWas++;
+                }
+            }
+            Check($"after a reload with today's calendarlast line gone, the choice made again avoids yesterday's kind on {avoided} of {days} days and matches the day's own on {same}; "
+                  + $"with calendarlastwas gone too it repeats yesterday's kind on {withoutWas} days (the line is what keeps it)",
+                days == 30 && avoided == days && same == days && withoutWas > 0);
+        }
+        {
+            // A picked kind that can't be sold today (its only Box end set priced past the cap: no price) is dropped and another picked.
+            var p = d.Rich(day: 4, weekday: 2, salt: 0xDA79);
+            var c = env.Cal(p);
+            var pair = d.Catalog.Sets.Where(s => s.Price > 0 && !PackCatalog.IsRaritySet(s) && !SelectionPacks.IsHousePack(s) && int.TryParse(s.Year, out _))
+                .GroupBy(s => s.Year).Where(g => g.Select(s => s.Info.Code).Distinct().Count() >= 2).OrderBy(g => g.Key, StringComparer.Ordinal).First()
+                .GroupBy(s => s.Info.Code).Select(g => g.First()).OrderBy(s => s.Info.Code, StringComparer.Ordinal).Take(2).ToList();
+            var rarity = d.Catalog.Sets.First(s => s.Price > 0 && PackCatalog.IsRaritySet(s));
+            var huge = new PackSet
+            {
+                Info = new SetInfo { Code = "ZZHUGE", Name = "A box past the cap", Date = pair[0].Info.Date, CardCount = rarity.Info.CardCount },
+                Pool = rarity.Pool, Price = 5_000_000, Sink = rarity.Sink,
+            };
+            var sh = d.Shelves(p);
+            sh.OnSale = new List<PackSet> { huge };
+            var rules = DaytimeSchedule.Parse(SpecText.Replace("lastcall: one-short | 30 | 25", "lastcall: one-short | 1 | 25").Replace("lastcall: box-end | 25 | 20", "lastcall: box-end | 100 | 20")
+                .Replace("lastcall: bag | 20 | 15", "lastcall: bag | 0 | 15").Replace("lastcall: binder | 25 | 10", "lastcall: binder | 0 | 10").Replace("lastcall: last-tp | 100 | 0 | sat", "lastcall: last-tp | 0 | 0 | sat"));
+            var kinds = new List<string>();
+            for (int k = 0; k < 20; k++)
+            {
+                p.Calendar.Day = 4 + k;
+                var shop = d.Shop(p, c, decks, sh);
+                shop.Pick = null;
+                shop.Daytime = rules;
+                kinds.Add(LastCall.Choose(c, p, shop, null)?.Kind ?? "none");
+            }
+            var fs = d.Shop(p, c, null, sh);
+            fs.Pick = null;
+            fs.Daytime = rules;
+            var forced = LastCall.Choose(c, p, fs, null, LastCall.BoxEnd);
+            Check($"a picked kind with no price is dropped and another picked: Box end (weight 100) can only draw {huge.Info.Code} at {huge.Price:N0} a pack (no price past the cap), One short weight 1: "
+                  + $"20 days give {string.Join(", ", kinds.GroupBy(x => x).Select(g => $"{g.Key} {g.Count()}"))}; Box end forced: {Sig(forced)}",
+                rules.Problems.Count == 0 && kinds.All(x => x == LastCall.OneShort) && forced == null);
+        }
+        {
             // No kind has a candidate: nothing on sale, no saved deck, not a Saturday, no Tournament shelf.
             var p = d.Attach(env.Save(day: 3, weekday: 2, salt: 0xDA77));
             var c = env.Cal(p);
@@ -1682,6 +1753,9 @@ overtime: Gauntlet | 1500
     private static readonly Regex D2ReadRx = new Regex(@"\b(OvertimeDay|OvertimeToday|YesterdayLastCallKind|LastCallOffer|LastCallShop|LastCallPurchase)\b|\bLastCall\s*\.|\bOvertime\s*\.|\.LastCall\b|calendarot|calendarlast",
         RegexOptions.Compiled);
     internal const string CloseUpHome = "CampaignState.Calendar.cs";
+    /// <summary>A write of today's Overtime or Last call state, or a choice of the deal: OvertimeDay =/++/+=, .LastCall =, .Bought =, LastCall.Choose(, LastCall.EnsureToday(.</summary>
+    private static readonly Regex StateWriteRx = new Regex(@"\bOvertimeDay\s*(=(?!=)|\+\+|--|[+-]=)|\.LastCall\s*=(?!=)|\.Bought\s*=(?!=)|\bLastCall\s*\.\s*(Choose|EnsureToday)\s*\(",
+        RegexOptions.Compiled);
 
     /// <summary>The method around <paramref name="at"/>: (start of its signature line, end of its body).</summary>
     private static (int start, int end) MethodAround(string text, int at)
@@ -1724,7 +1798,12 @@ overtime: Gauntlet | 1500
         {
             if (Regex.IsMatch(text, @"\busing\s+static\s+[\w.]*\b(LastCall|Overtime)\s*;"))
                 found.Add(new CalendarTest.Finding("hidden", file, $"{file}: a using static of LastCall or Overtime hides its Buy call sites"));
+            if (Regex.Match(text, @"\busing\s+(\w+)\s*=\s*[\w.]*\b(LastCall|Overtime)\s*;") is { Success: true } alias)
+                found.Add(new CalendarTest.Finding("hidden", file, $"{file}: an alias ({alias.Groups[1].Value} = {alias.Groups[2].Value}) hides its call sites"));
             if (file == CloseUpHome) continue;
+            // Only CampaignState.Calendar.cs writes the D2 state or chooses the deal (the engine's Buy and Choose do it there).
+            var write = StateWriteRx.Match(text);
+            if (write.Success) found.Add(new CalendarTest.Finding("state", file, $"{file}: {write.Value.Trim()} outside {CloseUpHome}"));
             int lc = LcBuyRx.Matches(text).Count, ot = OtBuyRx.Matches(text).Count, cl = LcLineRx.Matches(text).Count + OtLineRx.Matches(text).Count;
             if (lc > 0) found.Add(new CalendarTest.Finding("lcbuy", file, $"{file}: {lc} LastCall.Buy outside {CloseUpHome} (BuyLastCall saves)"));
             if (ot > 0) found.Add(new CalendarTest.Finding("otbuy", file, $"{file}: {ot} Overtime.Buy outside {CloseUpHome} (BuyOvertime saves)"));
@@ -1874,7 +1953,7 @@ overtime: Gauntlet | 1500
             Check(what + (mine.Count > 0 ? ": " + string.Join("; ", mine.Select(f => f.Message)) : ""), mine.Count == 0);
         }
         Console.WriteLine($"    ({ui.Count} files scanned under unity/Assets/Scripts, *Check.cs aside; Camp/GradeEconomy.cs, MothsVan.cs, Profile.SellPrice)");
-        Group($"LastCall.Buy, Overtime.Buy (calls, method groups, qualified) and the CloseUpLine clauses only in {CloseUpHome}; no using static hiding a call", "lcbuy", "otbuy", "closeline", "hidden");
+        Group($"LastCall.Buy, Overtime.Buy (calls, method groups, qualified) and the CloseUpLine clauses only in {CloseUpHome}; no using static or alias hiding a call; no other Unity file writes OvertimeDay, State.LastCall or an offer's Bought, or calls LastCall.Choose( / LastCall.EnsureToday(", "lcbuy", "otbuy", "closeline", "hidden", "state");
         Group($"wired: {CloseUpHome} calls LastCall.Buy and Overtime.Buy, and appends Last call's then Overtime's clause after Stage 2's forfeit clauses", "wired", "order");
         Group("no Overtime or Last call state read in GradeEconomy.cs (the Sell desk, the used market), MothsVan.cs or Profile.SellPrice", "price");
 
@@ -1887,6 +1966,14 @@ overtime: Gauntlet | 1500
             ("LastCall.Buy as a method group", (u, e) => u["DuelController.cs"] = "Func<Profile, GameCalendar, LastCallShop, LastCallPurchase?> f = LastCall.Buy;\n", "lcbuy", "DuelController.cs"),
             ("Overtime.Buy fully qualified", (u, e) => u["CalendarChip.cs"] = "void Z() { Ygo.Engine.Campaign.Overtime.Buy(c, p, k); }\n", "otbuy", "CalendarChip.cs"),
             ("a using static LastCall", (u, e) => u["ShopScreen.cs"] = "using static Ygo.Engine.Campaign.LastCall;\nvoid Z() { Buy(p, c, s); }\n", "hidden", "ShopScreen.cs"),
+            ("an aliased LastCall.Buy", (u, e) => u["ShopScreen.cs"] = "using LC = Ygo.Engine.Campaign.LastCall;\nvoid Z() { LC.Buy(p, c, s); }\n", "hidden", "ShopScreen.cs"),
+            ("an aliased Overtime.Buy", (u, e) => u["CalendarChip.cs"] = "using OT = Ygo.Engine.Campaign.Overtime;\nvoid Z() { OT.Buy(c, p, k); }\n", "hidden", "CalendarChip.cs"),
+            ("OvertimeDay written in ShopScreen.cs", (u, e) => u["ShopScreen.cs"] += "void W() { c.State.OvertimeDay = c.Day; }\n", "state", "ShopScreen.cs"),
+            ("State.LastCall written in CampaignScreen.cs", (u, e) => u["CampaignScreen.cs"] += "void W() { _state.Calendar!.State.LastCall = null; }\n", "state", "CampaignScreen.cs"),
+            ("an offer's Bought written in ShopScreen.cs", (u, e) => u["ShopScreen.cs"] += "void W(LastCallOffer offer) { offer.Bought = true; }\n", "state", "ShopScreen.cs"),
+            ("LastCall.Choose in a DuelController", (u, e) => u["DuelController.cs"] = "void W() { LastCall.Choose(c, p, s, null); }\n", "state", "DuelController.cs"),
+            ("LastCall.EnsureToday in CalendarChip.cs", (u, e) => u["CalendarChip.cs"] = "void W() { LastCall.EnsureToday(c, p, () => s); }\n", "state", "CalendarChip.cs"),
+            ("a read of State.LastCall and OvertimeDay (a right form: no finding)", (u, e) => u["ShopScreen.cs"] += "bool R() => c.State.LastCall == null || c.State.OvertimeDay == c.Day;\n", "", ""),
             ("a clause in CampaignScreen.cs", (u, e) => u["CampaignScreen.cs"] += "string P() => LastCall.CloseUpLine(c) ?? \"\";\n", "closeline", "CampaignScreen.cs"),
             ("no Overtime clause", (u, e) => u[CloseUpHome] = H(u).Replace(" if (Overtime.CloseUpLine(c) is string ot) lines.Add(ot);\n", ""), "wired", CloseUpHome),
             ("no BuyOvertime", (u, e) => u[CloseUpHome] = H(u).Replace("if (!Overtime.Buy(Calendar!, Profile!, Circuits)) return false; ", ""), "wired", CloseUpHome),
@@ -1978,6 +2065,28 @@ overtime: Gauntlet | 1500
                 q.Calendar.LastCall == null && q.Calendar.OvertimeDay == -1 && env.Cal(q).DayTime == env.Overlaid.DayTime && written.Count == 0);
         }
         {
+            // Yesterday's kind (calendarlastwas): written for today only, read back as the calendar's YesterdayLastCallKind.
+            var p = env.Save(day: 6, weekday: 2);
+            p.Calendar.LastCallWasDay = 6;
+            p.Calendar.LastCallWas = LastCall.Bag;
+            var lines = env.Lines(p).Where(l => l.StartsWith("calendarlastwas ")).ToList();
+            var q = env.Reload(p);
+            var stale = env.Save(day: 6, weekday: 2);
+            stale.Calendar.LastCallWasDay = 5;
+            stale.Calendar.LastCallWas = LastCall.Bag;
+            int staleLines = env.Lines(stale).Count(l => l.StartsWith("calendarlastwas"));
+            var old = env.FromText(env.Text(env.Save(day: 6, weekday: 2)) + "calendarlastwas 5 bag\n");
+            var dash = env.Save(day: 6, weekday: 2);
+            dash.Calendar.LastCallWasDay = 6;
+            dash.Calendar.LastCallWas = LastCallOffer.None;
+            int dashLines = env.Lines(dash).Count(l => l.StartsWith("calendarlastwas"));
+            string N(string? x) => x ?? "null";
+            Check($"calendarlastwas round-trips (\"{string.Join(" | ", lines)}\" -> yesterday's kind {N(env.Cal(q).YesterdayLastCallKind)}); a day-old one writes {staleLines} lines and loads as "
+                  + $"{N(env.Cal(old).YesterdayLastCallKind)}; \"-\" writes {dashLines}",
+                lines.SequenceEqual(new[] { "calendarlastwas 6 bag" }) && env.Cal(q).YesterdayLastCallKind == LastCall.Bag && staleLines == 0
+                && env.Cal(old).YesterdayLastCallKind == null && dashLines == 0);
+        }
+        {
             var plain = new Profile();
             var p1 = Path.Combine(env.Scratch, "plain2-1.txt");
             var p2 = Path.Combine(env.Scratch, "plain2-2.txt");
@@ -1987,7 +2096,7 @@ overtime: Gauntlet | 1500
             var fresh = new CalendarState();
             Check($"a default state writes nothing ({lines.Count} D2 lines; OvertimeDay {fresh.OvertimeDay}, LastCall {Sig(fresh.LastCall)}, IsDefault {fresh.IsDefault}) and a new Profile re-saves byte for byte "
                   + $"({File.ReadAllText(p1) == File.ReadAllText(p2)})",
-                lines.Count == 0 && fresh.OvertimeDay == -1 && fresh.LastCall == null && fresh.IsDefault && File.ReadAllText(p1) == File.ReadAllText(p2));
+                lines.Count == 0 && fresh.OvertimeDay == -1 && fresh.LastCall == null && fresh.LastCallWasDay == -1 && fresh.IsDefault && File.ReadAllText(p1) == File.ReadAllText(p2));
         }
         {
             // An older build's save (the D2 lines removed) and an old save from before D2: no Last call bought, no Overtime, nothing owed.
@@ -1995,17 +2104,29 @@ overtime: Gauntlet | 1500
             var c = env.Cal(p);
             var shelves = d.Shelves(p);
             GusPick.Choose(c, shelves);
-            LastCall.Choose(c, p, d.Shop(p, c, decks, shelves), null, LastCall.Binder);
+            var original = LastCall.Choose(c, p, d.Shop(p, c, decks, shelves), null);
             p.Calendar.Spent = 3;
-            LastCall.Buy(p, c, d.Shop(p, c, decks, shelves));
+            bool boughtFirst = LastCall.Buy(p, c, d.Shop(p, c, decks, shelves)) != null;
             Overtime.Buy(c, p, env.Circuits);
-            var text = string.Join("\n", env.Lines(p).Where(l => !l.StartsWith("calendarlast") && !l.StartsWith("calendarot"))) + "\n";
+            var all = env.Lines(p);
+            var marks = all.Where(l => l.StartsWith("calendarbought ") && l.EndsWith(" " + LastCall.Thing)).ToList();
+            // An older build drops calendarlast and calendarot (it doesn't know them) and keeps calendarbought (a Stage 1 line).
+            var text = string.Join("\n", all.Where(l => !l.StartsWith("calendarlast") && !l.StartsWith("calendarot"))) + "\n";
             var q = d.Attach(env.FromText(text));
             var qc = env.Cal(q);
             bool loaded = q.Calendar.LastCall == null && q.Calendar.OvertimeDay == -1 && qc.DayTime == env.Overlaid.DayTime && q.Dp == p.Dp;
             var qq = q;
             bool chose = LastCall.EnsureToday(qc, q, () => d.Shop(qq, qc, decks));
-            bool unbought = q.Calendar.LastCall != null && !q.Calendar.LastCall.Bought;
+            q.Calendar.Spent = 3;
+            var again = q.Calendar.LastCall;
+            int dpq = q.Dp;
+            bool sameDeal = again != null && original != null && again.Kind == original.Kind && again.Payload == original.Payload && again.Price == original.Price;
+            bool stillBought = again != null && again.Bought && LastCall.Buy(q, qc, d.Shop(q, qc, decks)) == null && q.Dp == dpq;
+            // A hand edit that drops calendarbought too: the deal is offered again (accepted: printed, not judged).
+            var bare = d.Attach(env.FromText(string.Join("\n", all.Where(l => !l.StartsWith("calendarlast") && !l.StartsWith("calendarot") && !marks.Contains(l))) + "\n"));
+            var bc = env.Cal(bare);
+            LastCall.EnsureToday(bc, bare, () => d.Shop(bare, bc, decks));
+            Console.WriteLine($"    (note) with calendarbought removed by hand as well, today's deal comes back {(bare.Calendar.LastCall?.Bought == true ? "bought" : "UNBOUGHT and buyable again")} (accepted: a hand edit)");
             // An old save from before D2 (a Stage 2 save on its day, at Late).
             var old = d.Rich(day: 8, weekday: 3, salt: 0x5B01);
             var oc = env.Cal(old);
@@ -2017,9 +2138,10 @@ overtime: Gauntlet | 1500
             bool oldOk = !oldText.Contains("calendarlast") && !oldText.Contains("calendarot") && r.Calendar.LastCall == null && r.Calendar.OvertimeDay == -1 && r.Dp == old.Dp
                          && LastCallSinks.Concat(new[] { Ledger.Overtime }).All(k => !r.DpSpent.ContainsKey(k)) && rc.DayTime == env.Overlaid.DayTime && LastCall.Shown(rc) == null
                          && Overtime.Blocked(rc, r, env.Circuits) == null;
-            Check($"an older build's save (calendarlast and calendarot removed) loads with no Last call and no Overtime, DP as written ({loaded}); today's deal is chosen again, unbought "
-                  + $"({chose}, {unbought}); a save from before D2 at Late loads with nothing bought, nothing owed, DP unchanged, Overtime on sale ({oldOk})",
-                loaded && chose && unbought && oldOk);
+            Check($"an older build's save (calendarlast and calendarot removed, \"{string.Join(" | ", marks)}\" kept) loads with no Last call and no Overtime, DP as written ({loaded}); "
+                  + $"today's deal is chosen again ({chose}): the same deal ({sameDeal}: {Sig(again)}), still bought, not sold again ({stillBought}); a save from before D2 at Late loads "
+                  + $"with nothing bought, nothing owed, DP unchanged, Overtime on sale ({oldOk})",
+                boughtFirst && marks.Count == 1 && loaded && chose && sameDeal && stillBought && oldOk);
         }
         {
             // Hostile lines: never a throw, nothing owed, nothing sold.
@@ -2033,6 +2155,8 @@ overtime: Gauntlet | 1500
                 "calendarlast 6 box-end 360 2 LOB", "calendarlast 6 box-end -5 0 LOB", "calendarlast 6 box-end 99999999999 0 LOB", "calendarlast 6", "calendarlast",
                 "calendarlast 6 Box_End 360 0 LOB", "calendarot -3", "calendarot 99999999999", "calendarot x", "calendarot",
                 "calendarlast 6 bag 510 0 NO-A,NO-B,NO-C\ncalendarlast 6 box-end 360 1 LOB", "calendarot 6\ncalendarot 6",
+                "calendarlastwas -1 bag", "calendarlastwas 99999999999 bag", "calendarlastwas 6 -", "calendarlastwas 6 Bad_Kind", "calendarlastwas 6", "calendarlastwas",
+                "calendarlastwas 6 mystery-kind", "calendarlastwas 6 bag\ncalendarlastwas 6 box-end",
             };
             var bad = new List<string>();
             foreach (var line in hostile)
@@ -2047,7 +2171,7 @@ overtime: Gauntlet | 1500
                     int dp = q.Dp;
                     var buy = LastCall.Buy(q, qc, d.Shop(q, qc, decks));
                     bool otOk = line.StartsWith("calendarot 6") ? q.Calendar.OvertimeDay == 6 : q.Calendar.OvertimeDay == -1;
-                    var resaved = env.Lines(q).Where(l => l.StartsWith("calendarlast") || l.StartsWith("calendarot")).ToList();
+                    var resaved = env.Lines(q).Where(l => l.StartsWith("calendarlast ") || l.StartsWith("calendarot")).ToList();
                     if (buy != null || q.Dp != b.Dp || dp != b.Dp || !otOk || resaved.Count > 2) bad.Add($"{line.Replace("\n", " + ")}: buy {(buy == null ? "refused" : "SOLD")}, DP {q.Dp - b.Dp:+#,0;-#,0;0}, ot {q.Calendar.OvertimeDay}");
                 }
                 catch (Exception ex) { bad.Add($"{line.Replace("\n", " + ")}: threw {ex.GetType().Name}: {ex.Message}"); }

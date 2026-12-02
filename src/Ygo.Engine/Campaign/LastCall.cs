@@ -83,6 +83,17 @@ namespace Ygo.Engine.Campaign
             Binder = DaytimeSchedule.Binder, LastTp = DaytimeSchedule.LastTp;
         /// <summary>The choice's sub-seeds (Hash.Mix(seed, PickMix, k)) and the packs' (Hash.Mix(seed, PackMix, k)), spec 10.</summary>
         public const uint PickMix = 0x4B49u, PackMix = 0x9ACCu;
+        /// <summary>Choose's retries after a dropped kind: Hash.Mix(seed, PickMix, RetryMix + attempt).</summary>
+        public const uint RetryMix = 0x1000u;
+        /// <summary>
+        /// The thing a buy marks in <see cref="CalendarState.Bought"/> ("calendarbought &lt;day&gt; &lt;n&gt; lastcall"), a line
+        /// older builds read and write back for today: a deal re-chosen after its calendarlast line was lost stays bought.
+        /// </summary>
+        public const string Thing = "lastcall";
+
+        /// <summary>Today's buy mark (<see cref="Thing"/>) is set.</summary>
+        public static bool MarkedToday(GameCalendar? calendar) =>
+            calendar != null && calendar.State.Bought.TryGetValue(Thing, out var b) && b.Day == calendar.State.Day && b.Count > 0;
 
         /// <summary>The kinds this build knows.</summary>
         public static bool Known(string? kind) => kind != null && DaytimeSchedule.LastCallMaxOff.ContainsKey(kind);
@@ -125,23 +136,30 @@ namespace Ygo.Engine.Campaign
                 catch (Exception) { draw = null; }   // a broken shop never throws out of the day's choice
                 if (draw != null) open.Add((k, draw));
             }
-            if (open.Count > 0)
+            // Weighted pick; a kind whose draw gives no payload or no price is dropped and the rest picked again (the first
+            // pick reads Hash.Mix(seed, PickMix, 0), each retry Hash.Mix(seed, PickMix, RetryMix + attempt)).
+            for (uint attempt = 0; open.Count > 0; attempt++)
             {
                 int pick = 0;
                 if (forceKind == null)
                 {
                     long total = open.Sum(o => (long)o.kind.Weight);
-                    long r = Hash.Mix(seed, PickMix, 0) % total;
+                    long r = Hash.Mix(seed, PickMix, attempt == 0 ? 0u : RetryMix + attempt) % total;
                     while (r >= open[pick].kind.Weight) { r -= open[pick].kind.Weight; pick++; }
                 }
-                var payload = open[pick].draw();
+                string? payload;
+                try { payload = open[pick].draw(); }
+                catch (Exception) { payload = null; }
                 if (payload != null)
                 {
                     var made = new LastCallOffer { Day = state.Day, Kind = open[pick].kind.Kind, Payload = payload };
                     int price = Quote(made, profile, shop);
-                    if (price > 0) { made.Price = price; offer = made; }
+                    if (price > 0) { made.Price = price; offer = made; break; }
                 }
+                open.RemoveAt(pick);
             }
+            // Bought already today (the "calendarbought <day> <n> lastcall" mark: an older build dropped the calendarlast line).
+            if (offer.Kind != LastCallOffer.None && MarkedToday(calendar)) offer.Bought = true;
             state.LastCall = offer;
             return offer.Kind == LastCallOffer.None ? null : offer;
         }
@@ -315,6 +333,7 @@ namespace Ygo.Engine.Campaign
             var slot = calendar.Daytime.LastCallSlot;
             if (slot.Length == 0 || !now.Id.Equals(slot, StringComparison.OrdinalIgnoreCase)) return null;
             if (!calendar.Daytime.LastCallKinds.Any(k => k.Kind == offer.Kind)) return null;
+            if (MarkedToday(calendar)) offer.Bought = true;
             return offer;
         }
 
@@ -441,7 +460,10 @@ namespace Ygo.Engine.Campaign
                         var page = ParseBinder(offer.Payload, shop.Cards);
                         if (page == null) return 0;
                         int sum = page.Value.copies.Sum(c => Value(c.code, c.rarity, shop));
-                        return sum <= 0 ? 0 : Off(sum, off);
+                        if (sum <= 0) return 0;
+                        // Never under the rail: the smallest multiple of 5 at or above sum x (100 - binder's max off)%.
+                        long rail = ((long)sum * (100 - DaytimeSchedule.LastCallMaxOff[Binder]) + 499) / 500 * 5;
+                        return (int)Math.Max(Off(sum, off), rail);
                     }
                     case BoxEnd:
                     case Bag:
@@ -472,7 +494,7 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Null when <paramref name="offer"/> can be bought now, else why: not today's or not shown now, bought today, not today's
-        /// weekday for its kind, gone, the price moved (a stale quote), or "Last call is &lt;price&gt; DP".
+        /// weekday for its kind, "Gone for today" (it can't be priced now, or prices differently from the saved price), or "Last call is &lt;price&gt; DP".
         /// </summary>
         public static string? BuyBlocked(Profile profile, GameCalendar calendar, LastCallOffer offer, LastCallShop shop)
         {
@@ -480,13 +502,13 @@ namespace Ygo.Engine.Campaign
             var shown = Shown(calendar);
             if (shown == null || offer.Day != calendar.Day || shown.Kind != offer.Kind || shown.Payload != offer.Payload)
                 return calendar.Daytime.Slot(calendar.Daytime.LastCallSlot) is DaySlot late ? $"Last call is a {late.Name} thing" : "No last call today";
-            if (shown.Bought || offer.Bought) return "Bought today";
+            if (shown.Bought || offer.Bought || MarkedToday(calendar)) return "Bought today";
             var line = calendar.Daytime.LastCallKinds.FirstOrDefault(k => k.Kind == offer.Kind);
             if (line != null && line.Days.Count > 0 && !line.Days.Contains(calendar.Weekday)) return "Not today";
             if (offer.Kind == LastTp && LastTpSet(calendar, shop) == null) return "Not today";
             int quote = Quote(offer, profile, shop, calendar);
-            if (quote <= 0) return "Gus can't find it now";
-            if (quote != offer.Price || quote != shown.Price) return "The price moved: look again";
+            // The saved price never changes today: a deal that can't be priced, or prices differently now, is gone for the day.
+            if (quote <= 0 || quote != offer.Price || quote != shown.Price) return "Gone for today";
             if (profile.Dp < quote) return $"Last call is {quote.ToString("N0", CultureInfo.InvariantCulture)} DP";
             return null;
         }
@@ -526,6 +548,9 @@ namespace Ygo.Engine.Campaign
             }
             if (!profile.Spend(SinkOf(offer.Kind), price)) return null;
             offer.Bought = true;
+            var state = calendar!.State;
+            if (!state.Bought.TryGetValue(Thing, out var mark) || mark.Day != state.Day) state.Bought[Thing] = mark = new CalendarBought { Day = state.Day };
+            mark.Count++;
             var bought = new LastCallPurchase { Offer = offer };
             if (sets != null)
             {
