@@ -606,6 +606,41 @@ part and nothing below happens. Point at the chip to see the four parts and who 
   his chalkboard says how long you wait: "Late only · in 2 time", or "Late only · after this duel". Once you have
   entered, you finish the Open at any hour, on any day, at 1 time a day. Closing up, a new day or a reload changes nothing.
 
+**Last call and Overtime.** In the Late part Gus sells two things for DP. Neither is on your first day, and both need
+the parts of the day to be on. See [Last call](CAMPAIGN.md#last-call) and [Overtime](CAMPAIGN.md#overtime).
+
+- **Last call.** Once a day Gus offers one deal in the shop's `TODAY AT GUS'S` section. He picks it when the day starts
+  and it is saved, so reloading never changes it. It goes when the day turns. It shows only once you are Late. Before
+  that the section ends with "Gus does a last call before closing." The row has a `LAST CALL` tag, the deal, Gus's
+  price with the shop's own price struck through beside it, a line from Gus and a **Buy** button that shows the price.
+  The button asks once ("Buy Gus's last call, ..., for 640 DP?"). You can buy it once. It never stacks with Gus's Pick:
+  the Pick keeps its own row beneath. Nothing is unique: every kind comes back on other days, never the same kind two
+  days running.
+
+  | Deal | What you get |
+  |---|---|
+  | **One short** | One Raw Near Mint copy of a card one of your saved decks plays more copies of than you own |
+  | **Box end** | The last 3 packs of one set, opened when you buy them |
+  | **Unmarked bag** | 3 old packs, sealed: the row names no set, and you see each set as you open it |
+  | **Binder page** | 3 to 9 Raw Near Mint cards from one year, straight into your collection |
+  | **Last Tournament Pack** | Saturdays only: one more Tournament Pack past the counter's 5 |
+
+  Gus's price is the shop's own price for the same thing, with a part taken off: 25% for One short, 20% for Box end,
+  15% for the bag and 10% for a Binder page. A Last Tournament Pack costs what the counter charges. You can't flip a
+  deal for profit: whatever you sell back from it returns less than you paid. If a copy you get is a 4th identical
+  one, it sells on arrival and the opening screen says so.
+- **Overtime.** Once a day, in the Late part and only while no event holds the day, a button appears on the campaign
+  screen's day strip, between the chip and **Close up**. It reads **Overtime · 1,500 DP**, with the price for your
+  highest band (250 DP at the Beginner band up to 1,500 DP at the Gauntlet). Click it and the note asks "One more time
+  today for 1,500 DP? It buys time, not prizes." Click **Sure?** to buy. The chip then shows 5 pips and `Late ·
+  overtime`. It adds one unit of time, not one duel, and it pays no DP and no prizes. It is on sale once a day. With
+  too little DP the button is hidden and the day chip's tooltip says "Overtime is 1,500 DP". While an event holds the day the tooltip
+  says "Overtime waits until Locals lets go" (or whichever event it is). If a knock-out in the Midnight Open would end your day, Overtime is the
+  time that lets you enter again the same day.
+- **Close up.** Closing up in the Late part before you buy Last call loses it, and the prompt says "Gus's last call goes with it." Closing
+  up after you buy Overtime with time left refunds nothing, and the prompt says "Your overtime goes with it." Conceding,
+  quitting or reloading refunds nothing either.
+
 ### The Album
 
 Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Letter keys work while no text box has the
@@ -872,7 +907,9 @@ ones most likely to affect you.
   rules.
 - Don't open your save in an older version of the game: it can lose the parts it doesn't know. Copy your `mods` folder
   first if you want to try one. With the parts of the day, an older version drops today's First Light mark, so it can
-  be offered again; nothing else is lost.
+  be offered again. It also drops today's Last call line and today's Overtime. Today's Last call is chosen again when you
+  come back (a deal you had bought stays bought), but an Overtime you bought is gone and is on sale again. DP you
+  already spent stays spent.
 - We haven't measured how the game runs on slow computers yet.
 
 ### Bugs

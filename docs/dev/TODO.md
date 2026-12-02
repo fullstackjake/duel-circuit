@@ -37,14 +37,28 @@ in this order:
 - Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
   rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
 
-## The day at Gus's (D1 built 2026-12-02, not pushed yet; docs/dev/DAYTIME-SPEC-2026-12-02.md; Linear JAK-66, JAK-67, JAK-68)
+## The day at Gus's (D1 and D2 built 2026-12-02, D2 not pushed yet; docs/dev/DAYTIME-SPEC-2026-12-02.md; Linear JAK-66, JAK-67, JAK-68)
 
 - [x] **Built (D1):** the parts of the day (Morning, Afternoon, Evening, Late, read from time spent; data in
   `campaign/daytime.txt`), regulars' hours as presence and lines (`campaign/shop-hours.txt`), the map's light, First Light,
   the Midnight Open at Late for 1 time. `--daytime-test`, `--arbitrage --only Daytime`, `-daytimecheck`,
   `-firstlightcheck`. No DP source or sink. The record is the spec's section 20; build-time defaults are its decisions
   18 to 28.
-- [ ] **D2 (JAK-67): Last call and Overtime. D3 (JAK-68): the Weekend Cup.** Not started.
+- [x] **Built (D2, JAK-67):** Last call (one saved deal a day in Late: One short, Box end, Unmarked bag, Binder page, the
+  Last Tournament Pack on Saturdays) and Overtime (one more time in Late, 250 to 1,500 DP by band). Sinks only.
+  `--daytime-test` steps 11-16 (80 checks), `--arbitrage` D1-D8, `-lastcallcheck`, `-daytimecheck` rows 9-14. The
+  record is the spec's section 21; build-time defaults are its decisions 29 to 44.
+- [ ] **D3 (JAK-68): the Weekend Cup.** Not started.
+- [ ] **For the owner's eye (D2):** One short carries its era's whole fee (a Master-era Common is 1,680 DP; decision
+  29); the Last Tournament Pack shows on about half of Saturdays (decision 30); the struck price in the Last call row is
+  small; read Gus's 18 new lines in `shop-hours.txt`.
+- [ ] **D2 leftovers (low):** `--daytime-test` doesn't catch the binder floor removed at the rail (only `--arbitrage` D4
+  does); a deal "Gone for today" says so only in the tooltip; `Program.cs`'s comment still says `--daytime-test` has ten
+  steps (sixteen); a deal is chosen and saved even with `rule: lastcall off`; a future-day `calendarot` line in a
+  hand-edited save lets Overtime be bought again (decision 44).
+- [ ] **Not verified (D2):** a physical mouse on the two "Sure?" confirms (checked with a virtual Input System mouse);
+  a duel played in the fifth unit of time; Windows; sound. `-roadsavecheck` on a copy of the owner's save fails "B
+  opens the Album" (not D2, not looked into).
 - [ ] **For the owner's eye:** `look: morning` is hard to tell from the Afternoon on the sunset map art; the First Light
   screen has an empty space where the coin was; the chalkboard's "Late only" line is small; read the 46 lines of
   `shop-hours.txt`.

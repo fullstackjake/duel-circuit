@@ -63,7 +63,7 @@ Before finishing a change, run the checks that cover it (none may report a failu
 - `--champions-test` for New Game+ and `ngplus:` lines in `campaign/circuits.txt` (the Champion's Circuit)
 - `--career-test` for the Scorebook (`campaign/accomplishments.txt`, `Accomplishments.cs`, `CareerStats.cs`, `DuelStats.cs`)
 - `--calendar-test`, `--arbitrage --only Calendar` for the week calendar and its challenges (`campaign/calendar.txt`, `GameCalendar.cs`, `CalendarSchedule.cs`)
-- `--daytime-test`, `--arbitrage --only Daytime` for the parts of the day (`campaign/daytime.txt`, `campaign/shop-hours.txt`, `Daytime.cs`, `DaytimeSchedule.cs`, `GameCalendar.cs`'s slots and First Light)
+- `--daytime-test`, `--arbitrage --only Daytime` for the parts of the day (`campaign/daytime.txt`, `campaign/shop-hours.txt`, `Daytime.cs`, `DaytimeSchedule.cs`, `LastCall.cs`, `Overtime.cs`, `GameCalendar.cs`'s slots and First Light)
 - `--road-test`, `--road-check` for Road changes (`campaign/road.txt`, `Road*.cs`); `--road-sim` takes hours
 - `python3 tools/check_history_decks.py` for deck/ban-list changes
 - Bot changes: compare before/after with `--matrix`, `--rate-decks` or the fitting study, same seeds

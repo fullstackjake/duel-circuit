@@ -742,6 +742,8 @@ All new `calendar*` lines are read by `CalendarState.ReadLine` through the exist
 | `calendarfl <day>` | D1 | First Light taken today | today's only |
 | `calendarlast <day> <kind> <price> <bought 0/1> <payload>` | D2 | today's Last call; payload by kind: `one-short <code>`, `box-end <set code>`, `bag <code>,<code>,<code>`, `binder <year> <code>:<rarity>,...`, `last-tp <set code>` | today's only |
 | `calendarot <day>` | D2 | Overtime bought today | today's only |
+| `calendarlastwas <day> <kind>` | D2 (as built) | yesterday's Last call kind, for today's choice | today's only |
+| `calendarbought <day> 1 lastcall` | D2 (as built) | today's deal was bought (the existing purchases line; older builds keep it) | today's only |
 | `weekend <block> <week> <day> <division> <seed> <deck name...>` | D3 | the entry (deck name last, may hold spaces) | while an entry is this week's or unfinished |
 | `weekendprize <set code>` | D3 | the prize set stamped at entry | with the entry |
 | `weekendseat <i> <character or you> <deck> <elo>` | D3 | the room, 8 lines | with the entry |
@@ -1387,6 +1389,48 @@ Decision 9 waits until the Season is built. The rest stand as defaults until the
 28. **Not built in D1:** "Hollis's Library advice line shows unprompted" (4.2); the `slot:` line's fourth field (its
     `<line>`) is parsed and length-checked but shown nowhere; `TossKind` is reported but nothing reads it yet.
 
+**Build-time defaults (D2, 2026-12-02; chosen while building, the code won over this page; the owner may change any):**
+
+29. **[feel] One short carries its era's whole service fee for one copy** (5.1's formula, as decided in section 0 item
+    10). Measured: a Beginner-era Common is 40 DP, a Novice-era Common 145, an Advanced-era Common 555, a Master-era
+    Common 1,680, a Master-era Secret 1,950. Left as decided / cap the fee share for Commons and Rares, or price One
+    short by the copy's value plus a flat finder's fee.
+30. **[feel] The Last Tournament Pack shows on about half of Saturdays,** not every Saturday: its weight is 100 against
+    the other four kinds' 100 together, and never the day after itself (7.1's data; the economy's "50"). Left as the
+    data says / weight it so every Saturday with the counter open has it.
+31. **A bought deal is also marked in the day's purchases** (`calendarbought <day> 1 lastcall`), which older builds keep:
+    if `calendarlast` is lost, the same deal comes back bought. Removing both lines by hand re-offers the deal at full
+    price (still a sink; accepted).
+32. **Yesterday's kind is saved** (`calendarlastwas <day> <kind>`, today's only), so a choice made at load still avoids
+    it (5.1 said "read from the state before the turn clears it").
+33. **A deal whose price no longer matches its saved price is "Gone for today":** refused for the rest of the day, the
+    saved price shown on the disabled button. The saved price is never re-quoted. No shipped path moves a quote mid-day.
+34. **The binder's price never rounds under its floor:** `max(Round5(values x (100-off)%), the next multiple of 5 at or
+    above values x 80%)`. Shipped prices unchanged.
+35. **The day's choice re-picks** another kind when the picked one can't be priced, instead of no deal that day.
+36. **Box end may draw rarity sets** (5.1's "real sets in OnSale"); the bag never does. Both use `lastcall-packs`.
+    The bag's sets come from the Pick's `back` candidates, grouped by booster-price bracket, at least 2 sets a bracket.
+37. **One short leaves out loaner decks,** counts owned copies against `min(3, copies in that deck)`, and a card with no
+    known first year pays the last band's fee. A Binder page draws distinct cards of one shop year at a rarity each was
+    printed at there; values are Raw Near Mint (`Pricing.Basis`).
+38. **A 4th identical Raw copy from One short or a Binder page sells on arrival** under `refund.pack`, at most half the
+    price, as a pack's does. No new ledger kind.
+39. **Overtime's reasons when it can't be bought are the engine's** (`Overtime.Blocked`): the button is hidden; "Overtime
+    waits until <event> lets go" and "Overtime is <price> DP" show in the chip's tooltip. The confirm adds "Click Sure?
+    to buy." The button sits at x 1526 (14 from Close up), the chip moves to 1252 while it shows.
+40. **Close up's D2 clauses live in `CampaignState.CloseUpForfeit()`** after Stage 2's (`Stage2Forfeit()`).
+41. **Signatures beyond 11.2:** `LastCallShop.Daytime`; `Choose(..., forceKind)` (checks only); `Buy(..., shownPrice)`;
+    `Quote(..., calendar)`; `LastCallPurchase.Sets`; `LastCall.Thing`, `MarkedToday`, `Hook`, `SinkOf`, `EraBand`,
+    `CloseUpLine`; `Overtime.CloseUpLine`, `Hook`; `ShopVoice.OvertimeHook`, `LastCallHookPrefix` (a `lastcall:<kind>`
+    pool falls back to `lastcall`). `UI/CalendarChip.cs` needed no edit (it already drew `DayTime` pips).
+42. **The screen's titles add the counts** ("Box end · <set> · 3 packs", "Binder page · 6 cards from 2003"); the struck
+    price is computed on the screen and shown only when higher than Gus's (One short at its floor shows none).
+43. **With `rule: lastcall off` a deal is still chosen and saved,** never shown. Harmless; noted.
+44. **Hand-edited saves:** a future-day `calendarot`, `calendarlast` or `calendarlastwas` line hides today's (the reader
+    keeps the latest day, the load drops it), so Overtime can be bought again at full price. A sink; as D1's
+    `calendarfl`. Pack contents are fixed by the day's seed; a foil's grade still depends on the collection's next copy
+    id, as for every pack (section 10 holds for contents, not grades).
+
 ## 19. What was verified, what was taken unchecked, what is unknown
 
 **Verified in code (this tree, 2026-12-02):**
@@ -1472,3 +1516,72 @@ leaves the coin's space empty. The chalkboard's "Late only · in 3 time" is smal
 won-match rematch tosses played in the game (only the circuit match and the board's Rematch were; the rest is the
 harness test and the wiring scan); the regulars' `at:` lines and the "In now" tooltip seen on screen; hover tooltips;
 the crossfade in motion; an older build loading a save with `calendarfl`.
+
+## 21. As built (D2, 2026-12-02; Linear JAK-67; committed locally, not pushed)
+
+**Commits (on `b65ee82`):** `39619db` engine, `875dde5` lines, `b3b8536` harness, `5754c44` review fixes (engine,
+harness, lines), `638513c` the game, then the docs and this record.
+
+**What is in.** `LastCall.cs` and `Overtime.cs`; `GameCalendar`'s `DayTime` with Overtime, `calendarot`, `calendarlast`,
+`calendarlastwas`; four ledger sinks (`calendar.overtime`, `lastcall.card`, `lastcall.binder`, `packs.lastcall`); 18 lines
+for Gus in `shop-hours.txt` (hooks `lastcall:<kind>`, `overtime`). In the game: the Last call row first in `TODAY AT
+GUS'S` in Late (chip, title, price with the shop's own struck, Gus's line, `Buy · N DP`, `Bought`), the footer before
+Late, the deal chosen at the day's start, at the start and at load; the `Overtime · N DP` button on the day strip with
+its two-click confirm, 5 pips and `Late · overtime`; Close up's two clauses. No DP source was added; no CPU was touched;
+`daytime.txt` is unchanged.
+
+**Deviations from this page:** build-time defaults 29 to 44 (section 18).
+
+**Review (independent, Opus):** nothing DP-positive. Fixed in the one fix round: **the "Sure?" confirm of Overtime could
+never be finished with a real mouse** (the note was dismissed on the press, the button fires on the release), and Close
+up's had the same fault since the calendar stage whenever it asked twice (a hold or a forfeit clause); a deal sold twice
+after its line was lost; yesterday's kind kept in memory only; the binder price up to 2 DP under its floor at the rail;
+no re-pick when a kind can't be priced; a "price moved: look again" that could never be satisfied; two app-check rows
+that could not fail; the pack count written into two of Gus's lines.
+
+**Verified on fresh builds (Evidence pass, Opus; logs under `build/qa-dt2-evidence/`):**
+- Harness: `--daytime-test` 80 of 80; each of the 16 `--break` names fails exactly one check; `--calendar-test` 102;
+  `--career-test` 104; `--champions-test` 44; `--road-test` 95; `--campaign-test`, `--nolimits-test`,
+  `--deckbuilding-test`, `--texts-check` pass; full `--arbitrage`: "No buy -> sell loop is DP-positive."
+- 16 mutations in a scratch tree, all caught; one (the binder floor removed at the rail) only by `--arbitrage` D4, not by
+  `--daytime-test`. Awkward inputs (hostile save lines, payloads, prices, data ranges, empty and loaner-only decks, DP at
+  0, the price, the price - 1): nothing threw, nothing was free, nothing sold twice, every DP move had a ledger kind.
+- App: `-daytimecheck` 25 ok, `-lastcallcheck` 65 ok, `-firstlightcheck` 16, `-calendarcheck` 29, `-campaigncheck` 453,
+  `-pickcheck` 51, `-scorebookcheck` 16, `-careercheck` 31, all 0 FAIL. `-shopcheck` 171 ok, 4 FAIL and `-alleycheck`
+  226 ok, 4 FAIL: the same rows as the older logs (JAK-64, JAK-58 and the shop's four). The Overtime and Close up rows
+  click through a virtual Input System mouse (press, then release two frames later) and failed on the unfixed code.
+- The owner's save: 61 hash lines identical before and after. A copy loads on day 0 with a Last call chosen and unbought
+  (never shown before day 1), no Overtime, nothing owed; DP 6,029 -> 6,629 by `accomplish.backfill 600` alone (this
+  confirms D1's guess). A pre-calendar save from November loads with its DP and ledger unchanged.
+
+**Measured (economy 3.3 and 3.1 were estimates; `--arbitrage --only Daytime`, 70 days a band, every deal bought):**
+
+| | A deal | A week | The economy's estimate |
+|---|---|---|---|
+| Rich (post-game) | 876 | 6,130 | about 940 / 6,500 |
+| Early (Beginner-Novice) | 403 | 2,820 | about 300 / 2,100 |
+
+By band, a deal: Beginner 320, Novice 485, Intermediate 518, Advanced 608, Expert 905, Master 854, Gauntlet 899. Early
+runs above the estimate because a Novice-era One short carries the 150 fee (a Common is 145, not 40).
+
+| Kind | Best back | Mean back | The economy's estimate |
+|---|---|---|---|
+| One short, sold at once / graded to 10s | 25.0% / 50.0% | 10.2% / 28.8% | 32.5% / 50% |
+| Box end | 50.0% | 44.2% | 49-50% |
+| Unmarked bag | 49.9% | 47.9% | 49-50% |
+| Binder page, sold at once / graded | 27.9% / 50.0% | 27.7% / 42.2% | 31.25% / 50% |
+| Last Tournament Pack | 50.0% | 33.3% | 49-50% |
+
+Overtime: 0 DP back after Close up or a concession; a 35-time week pays the same 1,500 calendar DP as a 28-time week
+(42.9 a duel against 53.6, never above 75). Every worked price of economy 3.2 came out of the real code unchanged.
+
+**Seen in the screenshots:** each of the five kinds' rows reads cleanly and the bag names no set; the struck price is
+small; One short at its floor shows no struck price; a deal "Gone for today" shows only a grey button, the reason is in
+the tooltip; during a Tag Night hold the strip has no Overtime button; at 1280x720 the chip fits 5 pips and
+`Late · overtime`.
+
+**Not verified:** a physical mouse or trackpad (the rows use a virtual Input System mouse); sound (all runs muted);
+Windows; hover tooltips seen on screen (read from their components); a real duel played in the fifth unit of time; the
+keyboard path of the two confirms; a 4th-copy sale from a Last call pack in the app (the binder's was); a quote that
+really moves mid-day; an older build loading a save with the D2 lines; the evidence game build reused the project's
+player data ("script-only build"), so its `shop-hours.txt` wording was not re-read from that build.

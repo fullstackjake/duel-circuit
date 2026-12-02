@@ -16,6 +16,8 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
   - [Events](#events)
   - [Close up](#close-up)
   - [The parts of the day](#the-parts-of-the-day)
+  - [Last call](#last-call)
+  - [Overtime](#overtime)
   - [Daily and weekly challenges](#daily-and-weekly-challenges)
   - [Gus's Pick](#guss-pick)
   - [The Saturday pack](#the-saturday-pack)
@@ -278,7 +280,9 @@ Some things take more than 1 time. The cost shows before you start: "Takes 2 of 
 
 **Close up** ends the day early. It is offered once you have spent at least 1 time today.
 
-- It asks once per save, then closes on a second click. Gus's Pick and the day's counter deals go with the day.
+- It asks once per save, then closes on a second click. Gus's Pick, Last call and the day's counter deals go with the day.
+  From the Late part its prompt also says "Gus's last call goes with it." (a deal you have not bought) and "Your
+  overtime goes with it." (Overtime bought, with time left). Neither is refunded.
 - While an event is under way it asks every time: the event picks up on a later day and takes its time again.
 - It pays nothing and costs nothing, but a challenge you have met and not yet been paid for is lost when the day ends
   (see [Daily and weekly challenges](#daily-and-weekly-challenges)). The prompt tells you which. There is no way to skip
@@ -324,6 +328,105 @@ day, so the next new entry waits for the next day's Late.
 The hours, the lights and the Open's cost come from [`campaign/daytime.txt`](MODDING.md#the-parts-of-the-day-data). If
 that file is missing or has a problem, the parts are off and the calendar runs as `campaign/calendar.txt` says (the Open
 costs 3, any time).
+
+### Last call
+
+In the Late part Gus offers one deal a day, in the shop's **TODAY AT GUS'S** section.
+
+- **Chosen at the day's start and saved.** A reload or a second visit to the shop never changes it, and it goes when the
+  day turns. It is worked out the same way every time, so a reload gives the same deal.
+- **Shown only in the Late part**, never on your first day. Before Late the section ends with "Gus does a last call
+  before closing." (once a deal is chosen and not bought). While the day's part is Late, the campaign screen's note
+  adds "Late: Gus's last call is on" until you buy it.
+- **Once a day.** After you buy it the row's button reads **Bought**. Close up from Late with the deal unbought loses it.
+- **Never stacked with Gus's Pick.** A Box end or a bag never uses today's Pick set, and no Last call price reads the
+  Pick's 15%. Nothing is unique: every kind comes back, and the day after a kind you get a different one when another
+  has a candidate.
+- **The choice.** Gus weighs the kinds that have a candidate today and whose weekdays include today, leaves out
+  yesterday's kind, picks one by weight, then picks its candidate. A kind with no candidate (a save with no deck short
+  of a card, for one) is skipped.
+
+The shipped kinds (`lastcall:` lines in `campaign/daytime.txt`):
+
+| Kind | Weight | Off | What you get | Price |
+|---|---|---|---|---|
+| One short | 30 | 25% | One Raw Near Mint copy of a card a saved deck needs more copies of | The larger of the copy's own price and (the copy's price plus the service fee for one copy at the card's era band) less 25%, to the nearest 5 |
+| Box end | 25 | 20% | `lastcall-packs` (3) packs of one set on sale | 3 packs at the set's price, less 20%, to the nearest 5 |
+| Unmarked bag | 20 | 15% | `lastcall-packs` (3) packs of old sets from one year bracket, sealed | 3 packs at the bracket's pack price, less 15%, to the nearest 5 |
+| Binder page | 25 | 10% | `binder-min` to `binder-max` (3 to 9) Raw Near Mint cards from one shop year | The cards' Raw Near Mint values added, less 10%, to the nearest 5, and never below 80% of them |
+| Last Tournament Pack | 100 | none | One more Tournament Pack past the counter's 5 | The counter's price (see [The Saturday pack](#the-saturday-pack)) |
+
+The Last Tournament Pack is offered on Saturdays only, and only when the counter sells that day. Its weight of 100 makes
+it about half the Saturday draws when every kind has a candidate; on every other day it is not in the draw.
+
+**What each kind uses.**
+
+- **One short.** The cards of every saved deck (main, extra and side; loaner decks do not count) that you own fewer
+  copies of than that deck plays (counting at most 3), known with no alias, and printed in the shop's era for you. The
+  card's era band is the first band in `circuits.txt` whose era is at or after its first printing; a card with no known
+  year takes the last band.
+- **Box end.** Real sets on sale, never today's Pick, an import or a house pack.
+- **Unmarked bag.** Year brackets of the back catalog's sets (to 2008, 2013, 2018, 2022 and later, at 150, 200, 300, 450 and
+  600 DP a pack) with at least 2 real sets on sale, none a rarity set, an import or today's Pick. The 3 packs are drawn
+  from one bracket (a set can repeat). The row names no set before you buy, and the packs open one after another with
+  each set named as it opens.
+- **Binder page.** A shop year with real sets on sale and at least `binder-min` distinct cards in them. The copies are
+  drawn from those sets' pools at the rarity they print.
+- **Last Tournament Pack.** Today's counter product must sell and the Tournament shelf must have a set for the shop's
+  year.
+
+**What a buy does.** The price saved at the day's start is the price you pay: it never changes today. If today's price
+for that deal no longer matches (the data changed under it), the row says "Gone for today" and nothing is sold. The buy
+spends the DP once under the kind's ledger sink (see [DEVELOPING.md](DEVELOPING.md#the-parts-of-the-day)), then adds the
+copies or opens the packs at once, so leaving the opening screen early loses nothing. Every copy's price paid is its
+share of what you paid, and the shares add up to it. A 4th identical Raw copy sells on arrival, and the refund is at
+most half the price. Nothing here is DP-positive: `--arbitrage --only Daytime` reports the best return of each kind
+(packs 50% at most; cards 32.5% at most sold at once and 50% graded to 10s; a Binder page 31.25% at most sold at once).
+
+**When it is refused.** The row's button is off, with its reason as a tooltip, for: "Bought today", "Last call is
+&lt;price&gt; DP" (you are short), "Not today" (a kind's weekday no longer fits, or the counter no longer sells) and "Gone for
+today". Outside the Late part there is no row to press.
+
+**If something is off.** With `rule: lastcall off`, or no `lastcall:` lines, or the parts of the day off (a missing
+`daytime.txt` or a problem in it), there is no Last call and no footer. See
+[MODDING.md](MODDING.md#last-call-and-overtime-data).
+
+### Overtime
+
+Once a day, in the Late part, Gus sells one more unit of time for a flat price.
+
+- **Offered** only when all of these are true: the calendar and the parts of the day are on; it is not your first day;
+  it is the Late part; no event holds the day (an unfinished bracket or Tag Cup, say); it is not already bought today;
+  you have at least 1 time left; and your band has a price.
+- **A button** on the campaign screen's day strip, between the day chip and Close up, reading
+  "Overtime · &lt;price&gt; DP". It is hidden while it can't be bought. The first click asks in the note ("One more time
+  today for 1,500 DP? It buys time, not prizes.") and turns the button to **Sure?**; a second click buys.
+  While you lack the DP the day chip's tooltip says "Overtime is &lt;price&gt; DP"; while an event holds the day it says "Overtime waits
+  until &lt;event&gt; lets go".
+- **What it buys.** One more unit of time today: the day's time is 5 instead of 4, and the chip shows 5 pips and
+  `Late · overtime`. It is not one more duel (an event started with it still holds the day up to the event-duels
+  limit), and the part stays Late. A counted duel pays what it pays on any day. Time pays no DP, the daily and weekly
+  minimums and caps are the same, and Overtime itself pays no prizes.
+- **No refunds.** Close up after buying refunds nothing, and its prompt says "Your overtime goes with it." (when time was
+  left). Conceding, quitting or reloading refunds nothing and never buys it a second time.
+- **With the Midnight Open.** A knock-out in the Open at Late ends the day when it uses the last unit. After Overtime the
+  day goes on, and you can enter the Open again the same day (an entry takes 1).
+
+The price is by the highest band you have reached: the band of the latest circuit with a recipe you have unlocked, on any
+lap. When the Library is open, it is the last band's price.
+
+| Band | Overtime |
+|---|---|
+| Beginner | 250 DP |
+| Novice | 400 DP |
+| Intermediate | 500 DP |
+| Advanced | 600 DP |
+| Expert | 1,000 DP |
+| Master | 1,250 DP |
+| Gauntlet | 1,500 DP |
+
+The prices are the `overtime:` lines of [`campaign/daytime.txt`](MODDING.md#last-call-and-overtime-data). Overtime is a
+pure DP sink under the ledger kind `calendar.overtime`.
 
 ### Daily and weekly challenges
 
@@ -432,6 +535,10 @@ If you start Tag Night on Friday and need more than the day's time, the day wait
 - The save gains a `calendarfl` line on a day you take First Light. An older build drops it, and First Light can be
   offered again that day. Nothing else of the parts of the day is saved: the part is read from your time. An Open you
   entered earlier is finished on any day for 1 time.
+- The save gains, only for today, a `calendarlast` line (today's Last call: its kind, price, whether you bought it and
+  what it is), a `calendarlastwas` line (yesterday's kind, so a reload still avoids it) and a `calendarot` line (Overtime
+  bought today). An older build drops them. Reading such a save in a newer build chooses today's Last call again (a deal
+  you had bought stays bought, because the `calendarbought` line is kept) and puts Overtime on sale again.
 - `campaign/calendar.txt` holds the schedule. If the file is missing, the week is off: no time, no chip, no Pick, no
   Tournament Pack, and Tag Night is open any day. To change it, see [MODDING.md](MODDING.md#the-week-at-guss-data).
 

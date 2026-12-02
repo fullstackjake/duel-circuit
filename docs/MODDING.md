@@ -334,8 +334,8 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
 | `campaign/shop.txt` | What the shop's people say, including lines for a day of the week (see [the week's data](#the-week-at-guss-data)) |
 | `campaign/calendar.txt` | The week at Gus's: the day's time, each day's name and Pick rule, the events and their costs, the Saturday counter pack, and the challenge rules (`daily-min`, `weekly-min`, `week-cap`). The top of the file explains the format; [details below](#the-week-at-guss-data). A missing file turns the week off, and nothing else changes |
-| `campaign/daytime.txt` | The parts of the day at Gus's: their names and start times, the map's colours, who keeps which hours, and the events that start only in some parts. The top of the file explains the format; [details below](#the-parts-of-the-day-data). A missing file or a problem in it turns only the parts of the day off; the calendar keeps running |
-| `campaign/shop-hours.txt` | The shop's lines by part of the day: the format of `shop.txt` plus an `at:` line. [Details below](#the-parts-of-the-day-data). A missing file adds no lines |
+| `campaign/daytime.txt` | The parts of the day at Gus's: their names and start times, the map's colours, who keeps which hours, the events that start only in some parts, and Last call's and Overtime's rules and prices. The top of the file explains the format; [details below](#the-parts-of-the-day-data). A missing file or a problem in it turns only the parts of the day off; the calendar keeps running |
+| `campaign/shop-hours.txt` | The shop's lines by part of the day, and Gus's lines for Last call and Overtime: the format of `shop.txt` plus an `at:` line. [Details below](#the-parts-of-the-day-data). A missing file adds no lines |
 | `campaign/road.txt` | The Borrowed Road: its deck pool, towns, house champions, posters, boons, bus stages, fares, ranks, Mabel's souvenirs, the keepsake rewards and Kit's lines. The top of the file explains the format; [details below](#the-borrowed-roads-data). A missing file shuts the mode, and nothing else changes |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |
@@ -481,11 +481,14 @@ one fact to a line, `key: value`, fields split by `|`, `#` starts a comment, wee
 | `hours: <character id> \| <slot>[,<slot>...] [\| <weekday>,...]` | Who is in at Gus's in those parts (on those weekdays, if given). Presence and lines only: nobody's duel, partner or counter waits on it |
 | `slot-event: <event id> \| <slot>[,<slot>...] \| <cost>` | An event of `calendar.txt` whose new entries start only in those parts, at this cost (1-4, or `day`) instead of the calendar's. Something already under way finishes in any part, on any day, at this cost |
 | `rule: first-light <slot or off>` | The part First Light is offered in. `off` turns it off |
+| `lastcall: <kind> \| <weight> \| <percent off> [\| <weekday>,...]` | A Last call kind: how often it is drawn, how much it takes off, and the days it may be drawn. See [Last call and Overtime](#last-call-and-overtime-data) |
+| `overtime: <band> \| <DP>` | Overtime's price when that is the highest band you have reached |
+| `rule: lastcall <slot or off>`, `rule: overtime <slot or off>` | The part Last call and Overtime are offered in. `off` turns each off |
+| `rule: lastcall-packs`, `rule: binder-min`, `rule: binder-max` | Pack count and binder size. See below |
 
 The shipped file has four parts (Morning from 0, Afternoon from 1, Evening from 2, Late from 3), one `look:` for each, nine
-`hours:` lines, and `slot-event: midnight-open | late | 1`. The file also holds `rule:`, `lastcall:` and `overtime:` lines for
-work that is not built yet. The game reads and checks them and does nothing with them. Leave them as they are: a bad value
-in one is a problem, and every band in `circuits.txt` needs an `overtime:` line or `Check` reports it.
+`hours:` lines, and `slot-event: midnight-open | late | 1`. It also holds the `rule:`, `lastcall:` and `overtime:` lines of
+Last call and Overtime, [below](#last-call-and-overtime-data).
 
 **What a problem does.** A bad line (a wrong shape, a number out of range, a second line for the same thing, an unknown part
 named by another line, a `slot-event:` on a Library cup, the Every Era final or a Tag Cup the campaign needs, an `hours:` id
@@ -505,7 +508,8 @@ different kind of gate needs a code change first.
 
 **Shop lines by part of the day.** `campaign/shop-hours.txt` has the format of `campaign/shop.txt` (hooks, pools, `after:`,
 `day:`, `before:`, `band:`) plus one gate: `at: <slot>[,<slot>...]` plays the pool only in those parts. Its hooks are `footer`,
-`arrival` and `slotturn` (Gus's line when the campaign screen first shows a new part). A pool with `at:` never plays while the
+`arrival` and `slotturn` (Gus's line when the campaign screen first shows a new part), and `lastcall:<kind>`, `lastcall` and
+`overtime` ([below](#last-call-and-overtime-data)). A pool with `at:` never plays while the
 parts are off. The speakers of an `at:` pool must be in at those hours (`hours:`), or `--texts-check` reports it, and a line
 whose speaker is out of hours never plays. A new regular with hours needs a character id in `personalities/` and an `hours:`
 line.
@@ -528,6 +532,117 @@ not override them. Edit the copy in the game's own `campaign` folder (see
 **What is safe to change.** Names, `look:` colours, `hours:`, the `slot-event:` cost and parts, `at:` pools and lines. After
 any change, run `--daytime-test`, `--texts-check` and `--arbitrage --only Daytime` (see
 [DEVELOPING.md](DEVELOPING.md#the-harness)). Time pays no DP, and First Light pays nothing.
+
+### Last call and Overtime (data)
+
+Both are in `campaign/daytime.txt`, in the same file and grammar as the parts of the day. See
+[Last call](CAMPAIGN.md#last-call) and [Overtime](CAMPAIGN.md#overtime) for how they play. The shipped lines:
+
+```
+rule: lastcall late
+rule: overtime late
+rule: lastcall-packs 3
+rule: binder-min 3
+rule: binder-max 9
+
+lastcall: one-short | 30 | 25
+lastcall: box-end | 25 | 20
+lastcall: bag | 20 | 15
+lastcall: binder | 25 | 10
+lastcall: last-tp | 100 | 0 | sat
+
+overtime: Beginner | 250
+overtime: Novice | 400
+overtime: Intermediate | 500
+overtime: Advanced | 600
+overtime: Expert | 1000
+overtime: Master | 1250
+overtime: Gauntlet | 1500
+```
+
+**The rules.** The parser (`DaytimeSchedule.ParseRule`) enforces these ranges. Whole numbers only (no sign, no decimals).
+
+| Line | Allowed | Default without the line | What it does |
+|---|---|---|---|
+| `rule: lastcall <slot or off>` | A part named by a `slot:` line, or `off` | off | The part Last call shows in. `off`, or no line, turns Last call off |
+| `rule: overtime <slot or off>` | A part named by a `slot:` line, or `off` | off | The part Overtime is sold in. `off`, or no line, turns Overtime off |
+| `rule: lastcall-packs <n>` | 1 to 5 | 3 | Packs in a Box end and in an Unmarked bag |
+| `rule: binder-min <n>` | 1 to 12 | 3 | Fewest cards on a Binder page |
+| `rule: binder-max <n>` | 1 to 12, and at least `binder-min` | 9 | Most cards on a Binder page |
+
+**`lastcall: <kind> | <weight> | <percent off> [| <weekday>,...]`.** One line per kind, at most one a kind.
+
+| Kind | Percent off allowed | Weekdays | Shipped |
+|---|---|---|---|
+| `one-short` | 0 to 25 | any | weight 30, 25 off |
+| `box-end` | 0 to 20 | any | weight 25, 20 off |
+| `bag` | 0 to 15 | any | weight 20, 15 off |
+| `binder` | 0 to 20 | any | weight 25, 10 off |
+| `last-tp` | 0 | `sat` only (the line must say `\| sat`) | weight 100, 0 off |
+
+The weight is 0 to 100. It is how often the kind is drawn against the other kinds that have a candidate that day. A weight
+of 0 keeps the kind out of the draw. A kind with no line is never offered. A weekday list limits the days a kind may be
+drawn. The percent off is held to its range: you can't give more than the table says without code. A Binder page is
+never priced below 80% of its cards' values, whatever the line says.
+
+**`overtime: <band> | <DP>`.** The price is 100 to 5000 DP, one line a band, and the band is a band name from
+`campaign/circuits.txt` (Beginner to Gauntlet; the match ignores case). Every band in `circuits.txt` needs a line, even with
+`rule: overtime off`, or `Check` reports it. The post-game (the Library open) pays the last band's line.
+
+**What a problem does.** Like the rest of the file: a bad line (an out-of-range number, a wrong shape, a second line for a
+kind or a band, a `last-tp` that isn't Saturday-only, a `lastcall` or `overtime` rule naming a part that doesn't exist, a
+`binder-min` above `binder-max`, a band with no `overtime:` line) is a problem, and any problem turns **all** of the parts of
+the day off: no part, no First Light, no Last call, no Overtime, the Midnight Open's old cost. The calendar keeps running. A
+kind name the game doesn't know (`lastcall: mystery | 10 | 5`) and an unknown `rule:` name are notes: the game logs them and
+skips the line, and `--daytime-test` fails on them.
+
+**A new deal kind needs code.** The kinds are fixed in `LastCall.cs` and in `DaytimeSchedule.LastCallMaxOff`, where the price
+and the candidates are made. You can change the weight, the percent off and the days of a kind that exists, and remove one
+by giving it weight 0 or deleting its line. You can't add a kind from data.
+
+Gus's lines for the deals and for Overtime are in `campaign/shop-hours.txt`. A pool takes a hook:
+
+| Hook | Plays |
+|---|---|
+| `lastcall:one-short`, `lastcall:box-end`, `lastcall:bag`, `lastcall:binder`, `lastcall:last-tp` | Beside the Last call row of that kind in the shop. The shipped pools use `at: late`. `last-tp` also has `day: sat` |
+| `lastcall` | The line for any kind that has no pool of its own |
+| `overtime` | In the day note, once, when you buy Overtime |
+
+The usual pool rules apply (`at:`, `day:`, `after:`, `before:`, `band:`). A speaker must be a character id, and, if the pool has `at:`,
+must be in at that hour (`hours:`; Gus, `old-gus`, is in all four). A line is at most 140 characters (`--texts-check`), and
+the Last call row has room for one line and cuts a longer one.
+
+**Change a Last call discount.**
+
+1. In `campaign/daytime.txt`, change the third field of the kind's `lastcall:` line, for example
+   `lastcall: bag | 20 | 10`.
+2. Keep it inside the kind's range (the table above).
+3. Run `dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --daytime-test` and `--arbitrage --only Daytime`.
+   Neither may report a failure. A smaller discount can't make a loop DP-positive; a larger one is held to the range.
+
+**Change Overtime's prices.**
+
+1. Change the second field of the band's `overtime:` line (100 to 5000).
+2. Keep one line for every band in `campaign/circuits.txt`.
+3. Run `--daytime-test` (step 14 checks the shipped prices) and `--arbitrage --only Daytime`. Overtime is a pure DP sink:
+   a lower price buys more time, and time pays no DP, so no price can make DP.
+
+**Add Gus lines for a deal.**
+
+1. Add a pool to `campaign/shop-hours.txt`:
+
+   ```
+   pool: lastcall:binder
+   at: late
+   old-gus: A page from one old binder. Same year, every card.
+   ```
+
+2. For a deal that has no pool of its own, use `pool: lastcall`.
+3. Run `--texts-check` and `--daytime-test`.
+
+Like the other two files, `daytime.txt` and `shop-hours.txt` are game data and not read from `mods`. **What is safe to
+change:** weights, percentages (within the ranges), `weekday` lists, `lastcall-packs`, the binder sizes, the `overtime:`
+prices and Gus's lines.
 
 ### Daily and weekly challenges (data)
 
