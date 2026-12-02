@@ -80,7 +80,8 @@ namespace Ygo.Engine.Campaign
     {
         public const string Prefix = "calendar";
         private const string Seen = "calendarseen", EventLine = "calendarevent", PickLine = "calendarpick", BoughtLine = "calendarbought",
-            DailyLine = "calendardaily", PaidLine = "calendarpaid", FirstLightLine = "calendarfl";
+            DailyLine = "calendardaily", PaidLine = "calendarpaid", FirstLightLine = "calendarfl", OvertimeLine = "calendarot",
+            LastCallLine = "calendarlast";
         public const int NewSaveWeekday = 2, OldSaveWeekday = 4;      // Wednesday, Friday
         public bool Started;
         public int Day, StartWeekday, Spent, DuelsToday, DuelsWeek, SeenDay = -1;
@@ -96,6 +97,13 @@ namespace Ygo.Engine.Campaign
         public int PaidDp;
         /// <summary>DAYTIME-SPEC D1: the day First Light was taken (-1: not today). "calendarfl"; written for today only.</summary>
         public int FirstLightDay = -1;
+        /// <summary>DAYTIME-SPEC D2: the day Overtime was bought (-1: not today): today's day-time is one more. "calendarot"; today's only.</summary>
+        public int OvertimeDay = -1;
+        /// <summary>
+        /// DAYTIME-SPEC D2: today's Last call (<see cref="Campaign.LastCall.Choose"/>; Kind "-": nothing offerable today), or null when
+        /// none is chosen yet. "calendarlast &lt;day&gt; &lt;kind&gt; &lt;price&gt; &lt;bought 0/1&gt; &lt;payload&gt;"; today's only.
+        /// </summary>
+        public LastCallOffer? LastCall;
         private readonly Dictionary<int, string> _readDailies = new Dictionary<int, string>();
         private readonly Dictionary<int, int> _readPaid = new Dictionary<int, int>();
 
@@ -105,7 +113,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>An old save's first load with a schedule: day 0, a Friday, the first day; SeenDay -1, so the note shows.</summary>
         public static CalendarState OldSave() => new CalendarState { Started = true, StartWeekday = OldSaveWeekday, FirstDay = true, SeenDay = -1 };
 
-        public bool IsDefault => !Started && SeenDay < 0 && Events.Count == 0 && Picks.Count == 0 && Bought.Count == 0 && DailyDay < 0 && PaidWeek < 0 && FirstLightDay < 0;
+        public bool IsDefault => !Started && SeenDay < 0 && Events.Count == 0 && Picks.Count == 0 && Bought.Count == 0 && DailyDay < 0 && PaidWeek < 0 && FirstLightDay < 0
+                                 && OvertimeDay < 0 && LastCall == null;
 
         /// <summary>The week of a day: (day + StartWeekday) / 7.</summary>
         public int WeekOf(int day) => (day + StartWeekday) / 7;
@@ -125,6 +134,8 @@ namespace Ygo.Engine.Campaign
             if (DailyDay != Day) { DailyDay = -1; DailyId = "-"; }
             if (PaidWeek != week) { PaidWeek = -1; PaidDp = 0; }
             if (FirstLightDay != Day) FirstLightDay = -1;
+            if (OvertimeDay != Day) OvertimeDay = -1;
+            if (LastCall != null && LastCall.Day != Day) LastCall = null;
         }
 
         /// <summary>The save lines (6.1); nothing for a default state. Called by <see cref="Profile.Save"/> after the Career's.</summary>
@@ -144,6 +155,10 @@ namespace Ygo.Engine.Campaign
             if (DailyDay >= 0 && DailyDay == Day) sb.AppendLine($"{DailyLine} {I(DailyDay)} {(DailyId.Length > 0 ? DailyId : "-")}");
             if (PaidWeek >= 0 && PaidWeek == week && PaidDp > 0) sb.AppendLine($"{PaidLine} {I(PaidWeek)} {I(PaidDp)}");
             if (FirstLightDay >= 0 && FirstLightDay == Day) sb.AppendLine($"{FirstLightLine} {I(FirstLightDay)}");
+            if (OvertimeDay >= 0 && OvertimeDay == Day) sb.AppendLine($"{OvertimeLine} {I(OvertimeDay)}");
+            if (LastCall != null && LastCall.Day == Day && LastCallOffer.ValidKind(LastCall.Kind))
+                sb.AppendLine($"{LastCallLine} {I(LastCall.Day)} {LastCall.Kind} {I(Math.Max(0, LastCall.Price))} {(LastCall.Bought ? 1 : 0)} "
+                              + (LastCall.Payload.Length > 0 ? LastCall.Payload.Replace('\n', ' ').Replace('\r', ' ') : "-"));
         }
 
         /// <summary>
@@ -193,6 +208,19 @@ namespace Ygo.Engine.Campaign
                 case FirstLightLine when parts.Length >= 1 && Int(parts[0], out var flday) && flday >= 0 && flday <= MaxDay:
                     FirstLightDay = Math.Max(FirstLightDay, flday);   // AfterLoad keeps it only for today
                     return true;
+                case OvertimeLine when parts.Length >= 1 && Int(parts[0], out var otday) && otday >= 0 && otday <= MaxDay:
+                    OvertimeDay = Math.Max(OvertimeDay, otday);   // AfterLoad keeps it only for today
+                    return true;
+                case LastCallLine when parts.Length >= 5 && Int(parts[0], out var lday) && lday >= 0 && lday <= MaxDay
+                                       && LastCallOffer.ValidKind(parts[1]) && Int(parts[2], out var lprice) && lprice >= 0 && lprice <= LastCallOffer.MaxPrice
+                                       && (parts[3] == "0" || parts[3] == "1"):
+                {
+                    // The latest day's line wins (AfterLoad keeps it only for today); a doubled line for one day: the last read.
+                    if (LastCall != null && LastCall.Day > lday) return true;
+                    var payload = CareerStats.Tail(rest, 4).Trim();
+                    LastCall = new LastCallOffer { Day = lday, Kind = parts[1], Price = lprice, Bought = parts[3] == "1", Payload = payload == "-" ? "" : payload };
+                    return true;
+                }
                 case BoughtLine when parts.Length >= 3 && Int(parts[0], out var bday) && Int(parts[1], out var count):
                 {
                     var thing = CareerStats.Tail(rest, 2);
@@ -245,7 +273,12 @@ namespace Ygo.Engine.Campaign
         /// <summary>(old Day, new Day): raised inside the turn (a result or Close up), before the caller saves.</summary>
         public event Action<int, int>? DayStarted;
         public CalendarDay Today => Schedule.Days[Weekday];
-        public int DayTime => Schedule.DayTime;
+        /// <summary>Today's time: the schedule's day-time, one more on a day Overtime was bought (DAYTIME-SPEC 5.2).</summary>
+        public int DayTime => Schedule.DayTime + (OvertimeToday ? 1 : 0);
+        /// <summary>Overtime was bought today (<see cref="CalendarState.OvertimeDay"/> == Day).</summary>
+        public bool OvertimeToday => State.OvertimeDay >= 0 && State.OvertimeDay == State.Day;
+        /// <summary>Yesterday's Last call kind, kept by the turn before it clears today's (memory only; null after a load or with none).</summary>
+        public string? YesterdayLastCallKind { get; private set; }
         public int Spent => State.Spent;
         public int TimeLeft => Math.Max(0, DayTime - Spent);
         public int DuelsToday => State.DuelsToday;
@@ -335,13 +368,15 @@ namespace Ygo.Engine.Campaign
         /// <summary>The part of the day read from today's time spent (4.1); null when <see cref="SlotsOn"/> is false.</summary>
         public DaySlot? Slot => SlotsOn ? _daytime.SlotAt(Spent) : null;
 
-        /// <summary>The chip's slot text: "Evening"; "Late · running long" while an event holds a spent day; "" while slots are off.</summary>
+        /// <summary>The chip's slot text: "Evening"; "Late · running long" while an event holds a spent day; "Late · overtime" after
+        /// Overtime (holding past the day's time keeps "running long"); "" while slots are off.</summary>
         public string SlotLabel
         {
             get
             {
                 if (Slot is not DaySlot slot) return "";
                 if (Spent >= DayTime && Holding) return slot.Name + " · running long";
+                if (OvertimeToday) return slot.Name + " · overtime";
                 return slot.Name;
             }
         }
@@ -413,6 +448,8 @@ namespace Ygo.Engine.Campaign
         {
             var s = State;
             int old = s.Day, oldWeek = Week;
+            // Last call never offers yesterday's kind (DAYTIME-SPEC 5.1): kept before the clear, read by the day's choice.
+            YesterdayLastCallKind = s.LastCall != null && s.LastCall.Day == old && s.LastCall.Kind != LastCallOffer.None ? s.LastCall.Kind : null;
             s.Day++;
             s.Spent = 0;
             s.DuelsToday = 0;
@@ -420,6 +457,8 @@ namespace Ygo.Engine.Campaign
             s.Events.Clear();
             s.Bought.Clear();
             s.FirstLightDay = -1;
+            s.OvertimeDay = -1;
+            s.LastCall = null;
             if (Week != oldWeek)
             {
                 s.DuelsWeek = 0;

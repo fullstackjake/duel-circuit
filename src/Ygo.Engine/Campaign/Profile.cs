@@ -872,6 +872,10 @@ namespace Ygo.Engine.Campaign
         /// <summary>The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md), sinks: Gus's Pick single packs at the day's
         /// discount (packs past the day's limit go to the set's own sink), and the Saturday Tournament Pack.</summary>
         public const string PickPacks = "packs.pick", TournamentPacks = "packs.tournament";
+        /// <summary>The day at Gus's (docs/dev/DAYTIME-SPEC-2026-12-02.md), sinks: Overtime; Last call's One short and Binder page;
+        /// Last call's packs (Box end, Unmarked bag, the Last Tournament Pack).</summary>
+        public const string Overtime = "calendar.overtime", LastCallCard = "lastcall.card", LastCallBinder = "lastcall.binder",
+            LastCallPacks = "packs.lastcall";
         /// <summary>Recipe packs, a recipe bought outright, and Make it yours (a loaner's list bought outright).</summary>
         public const string RecipePack = "recipe.pack", RecipeOutright = "recipe.outright", MakeItYours = "makeityours";
         public const string Structure = "structure", Tokens = "tokens", Grading = "grading", Used = "used", Order = "order";

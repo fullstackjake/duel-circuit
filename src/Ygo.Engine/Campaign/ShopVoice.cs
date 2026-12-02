@@ -179,8 +179,20 @@ namespace Ygo.Engine.Campaign
         {
             "header", "footer", "arrival", KitHello, "back-shelves", "house-pack:name", "house-pack:about", "house-pack:about-gus", "odds",
             "pull:ultra", "pull:secret", "pull:ultimate", "pull:collectors", "pull:ghost", "pull:quarter-century", "pull:starlight",
-            "pull:opponent", "pull:recipe", "pull:deck", "box", "box-best", "prize-pull", DayTurnHook, SlotTurnHook,
+            "pull:opponent", "pull:recipe", "pull:deck", "box", "box-best", "prize-pull", DayTurnHook, SlotTurnHook, OvertimeHook,
         };
+
+        /// <summary>DAYTIME-SPEC D2: the line beside the Overtime button (campaign/shop-hours.txt).</summary>
+        public const string OvertimeHook = "overtime";
+
+        /// <summary>
+        /// DAYTIME-SPEC D2: Last call's hooks are "lastcall:&lt;kind&gt;" for the kinds this build knows (one-short, box-end, bag,
+        /// binder, last-tp; <see cref="LastCall.Hook"/>); a more specific hook falls back to "lastcall" when it has no line.
+        /// </summary>
+        public const string LastCallHookPrefix = "lastcall:";
+
+        private static bool IsLastCallHook(string hook) =>
+            hook == "lastcall" || (hook.StartsWith(LastCallHookPrefix, StringComparison.Ordinal) && DaytimeSchedule.LastCallMaxOff.ContainsKey(hook.Substring(LastCallHookPrefix.Length)));
 
         /// <summary>The hook played when the campaign screen first shows a new part of the day (one line, DAYTIME-SPEC 4.5).</summary>
         public const string SlotTurnHook = "slotturn";
@@ -211,7 +223,7 @@ namespace Ygo.Engine.Campaign
             foreach (var pool in _pools)
             {
                 var hook = pool.Hook;
-                bool known = knownHooks != null ? knownHooks(hook) : Hooks.Contains(hook)
+                bool known = knownHooks != null ? knownHooks(hook) : Hooks.Contains(hook) || IsLastCallHook(hook)
                     || Regex.IsMatch(hook, @"^arrival:\d{4}$")
                     || (hook.StartsWith("shelf:") && (circuitNames.Contains(hook.Substring(6)) || hook.Substring(6) == FeaturedShelves.PostGame))
                     || (hook.StartsWith("pull:opponent:") && ids.Contains(hook.Substring(14)));
