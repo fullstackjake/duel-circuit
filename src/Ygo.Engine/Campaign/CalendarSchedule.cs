@@ -176,6 +176,9 @@ namespace Ygo.Engine.Campaign
                 s._problems.Add("rules daily-min, weekly-min and week-cap: give all three or none");
             if (s.DailyMin > 0 && s.WeeklyMin > 0 && s.WeeklyMin < 5 * s.DailyMin)
                 s._problems.Add($"rule weekly-min {s.WeeklyMin}: less than 5 x daily-min {s.DailyMin}");
+            // The proven bound (CALENDAR-SPEC 7.3): at most 75 calendar DP a counted duel over a week's minimum.
+            if (s.WeekCap > 0 && s.WeeklyMin > 0 && s.WeekCap > 75 * s.WeeklyMin)
+                s._problems.Add($"week-cap {s.WeekCap} is more than 75 DP a counted duel at weekly-min {s.WeeklyMin}");
             return s;
         }
 

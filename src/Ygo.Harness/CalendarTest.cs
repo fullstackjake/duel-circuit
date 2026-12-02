@@ -278,6 +278,8 @@ public static class CalendarTest
             ($"a gate on a needed Tag Cup ({tag1})", $"event: x | tagcup:{tag1} | 2 | fri", new[] { tag1 }),
             ("a product without only:", "product: box-night | tournament | Box Night | 2", null),
             ("event-duels 2", "rule: event-duels 2", null),
+            // Stage 2 (7.3's bound): a week cap above 75 x weekly-min would let a counted duel pay more than 75.
+            ("week-cap 1501 over 75 x weekly-min 20", "rule: week-cap 1501", null),
         };
         var counts = fixtures.Select(f => (f.what, n: Problems(f.text, f.needed))).ToList();
         int want = Br("grammar") ? 2 : 1;
@@ -1469,6 +1471,14 @@ public static class CalendarTest
             LoadSave(path);
         }
 
+        /// <summary>Appends <paramref name="add"/> to the save (after every line it wrote) and loads it back.</summary>
+        public void AddLines(params string[] add)
+        {
+            var path = WriteSave();
+            File.AppendAllText(path, string.Join("\n", add) + "\n");
+            LoadSave(path);
+        }
+
         /// <summary>Makes <paramref name="id"/> today's daily (6.2's "calendardaily &lt;day&gt; &lt;id&gt;", edited into the save).</summary>
         public void Force(string id) => EditSave("calendardaily", $"calendardaily {P.Calendar.Day} {id}");
 
@@ -1597,6 +1607,50 @@ public static class CalendarTest
     {
         var list = OfferableByHand(data, cal.Weekday, modeOpen);
         return list.Count == 0 ? null : list[(int)(cal.Seed(GameCalendar.DailySalt) % (uint)list.Count)].Id;
+    }
+
+    /// <summary>
+    /// "Paid once per day id and week id", below the cap so the cap can't hide a second payment (8.2 Q9b, step 21): a Monday held
+    /// open by Locals, Quiet Day made today's daily; a plain win (Quiet Day, and Big Week as a big event) and a loss pay the daily
+    /// (100); 18 more losses pay Big Week at the 20th counted duel; the week stands below the cap. Then the same meeting result is
+    /// passed twice, two more meeting wins, a reload and two more, New Game+ the same day (<paramref name="sabotage"/> runs after it)
+    /// and two more: 0 calendar DP more, both still Paid, the week unchanged.
+    /// </summary>
+    internal static (string text, bool ok) PaidOnceBelowCap(Challenges d, Circuits circuits, Action<Challenges>? sabotage = null)
+    {
+        var cards = d.Cards;
+        DuelStats Win() => CareerTest.Blank(cards);   // a win taking no damage: Quiet Day; it meets no other weekly
+        d.Hold = true;
+        d.Force("quiet-day");
+        d.Single(true, "rival", "Deck Once", CareerMode.Locals, big: true, stats: Win(), eventId: CalendarEvents.Locals);
+        d.Single(false, "rival", "Deck Once", stats: Challenges.Loss(cards));
+        int dailyPaid = d.Log.Sum(r => r.DayDp);
+        while (d.Log.Count(r => r.Counted) < 20) d.Single(false, "rival", "Deck Once", stats: Challenges.Loss(cards));
+        int weeklyPaid = d.Log.Sum(r => r.WeekDp);
+        int week0 = d.Data.PaidThisWeek(d.P, d.C), day = d.P.Calendar.Day, week = d.C.Week, at = d.Log.Count;
+        var ctx = CareerTest.Ctx(opponent: "rival", deck: "Deck Once");
+        ctx.BigEvent = true;
+        var stats = Win();
+        d.Duel(ctx, stats);
+        var second = d.Data.AfterDuel(d.P, stats, ctx, d.C);
+        void Two(string tag) { for (int i = 0; i < 2; i++) d.Single(true, "rival", "Deck Once", big: true, stats: Win()); }
+        Two("more");
+        d.Reload();
+        Two("reload");
+        d.P.NewGamePlus(circuits);
+        d.C.AfterNewGamePlus();
+        sabotage?.Invoke(d);
+        Two("ng+");
+        int again = d.Log.Skip(at).Sum(r => r.DayDp + r.WeekDp) + second.DayDp + second.WeekDp;
+        var dailyState = d.State("quiet-day");
+        var weeklyState = d.State("big-week");
+        int weekNow = d.Data.PaidThisWeek(d.P, d.C);
+        var text = $"below the cap: Quiet Day paid {dailyPaid}, Big Week {weeklyPaid} at the 20th duel, the week at {week0:N0} of {d.C.WeekCap:N0}; the same meeting result passed "
+                   + $"twice ({second.Dp} DP the second time), 2 more meeting wins, a reload and 2 more, New Game+ the same day (day {day} -> {d.P.Calendar.Day}, week {week} -> "
+                   + $"{d.C.Week}) and 2 more pay {again} calendar DP more; Quiet Day {dailyState}, Big Week {weeklyState}, the week at {weekNow:N0}";
+        bool ok = dailyPaid == 100 && weeklyPaid >= 600 && week0 == dailyPaid + weeklyPaid && week0 < d.C.WeekCap && again == 0 && second.Dp == 0
+                  && dailyState == ChallengeState.Paid && weeklyState == ChallengeState.Paid && weekNow == week0 && d.P.Calendar.Day == day && d.C.Week == week;
+        return (text, ok);
     }
 
     /// <summary>A salt whose Monday-start save offers Friday Lights on its first Friday (8.2 Q6's 600: "no Friday Lights" at 2 duels a day).</summary>
@@ -1926,6 +1980,29 @@ public static class CalendarTest
                 afterConceded == ChallengeState.Open && today0 == 0 && held == ChallengeState.Held && today1 == 1 && untouched && c2.DayDp + l2.DayDp == 0
                 && stillHeld == ChallengeState.Held && r.DayDp == 100);
         }
+        {
+            // A held accday for a daily that is not today's offer (a hand-edited or stale line) pays nothing.
+            var d = env.Drive(env.Save(0, salt: 0x23));
+            var offer = d.C.DailyOffer;
+            d.AddLines("accday 0 0 trap-day");
+            d.Single(false, "a", "Deck A", stats: Challenges.Loss(cards));
+            d.Single(false, "b", "Deck A", stats: Challenges.Loss(cards));
+            int paid = d.Log.Sum(r => r.DayDp);
+            Check($"a held \"accday 0 0 trap-day\" on a Monday offering {offer} pays nothing after 2 counted duels ({paid}; {Ledger.AccomplishDay} "
+                  + $"{d.P.DpEarned.GetValueOrDefault(Ledger.AccomplishDay)}, the week at {d.Data.PaidThisWeek(d.P, d.C)})",
+                offer != null && offer != "trap-day" && paid == 0 && d.P.DpEarned.GetValueOrDefault(Ledger.AccomplishDay) == 0 && d.Data.PaidThisWeek(d.P, d.C) == 0);
+        }
+        {
+            // A Stage 1 save loaded mid-day (3 counted duels today, no careerday lines), Opening Bell offered: the next win is the day's
+            // 4th, so "day.duels==1" reads the clock's count and doesn't meet it.
+            var p = env.Save(0, salt: 0x24);
+            p.Calendar.Spent = 2; p.Calendar.DuelsToday = 3; p.Calendar.DuelsWeek = 3;
+            var d = env.Drive(p);
+            d.Force("opening-bell");
+            var r = d.Single(true, "a", "Deck A");
+            Check($"a Stage 1 save mid-day ({d.C.DuelsToday} counted today after the win) with Opening Bell offered: the next win leaves it {d.State("opening-bell")} "
+                  + $"(paid {r.DayDp})", d.C.DuelsToday == 4 && d.State("opening-bell") == ChallengeState.Open && r.DayDp == 0);
+        }
     }
 
     // ---------------- 19. cap ----------------
@@ -2188,6 +2265,52 @@ public static class CalendarTest
                 written == 0 && same && atLoad == 0 && r.DayDp + r.WeekDp == 0 && calendar == 0
                 && !lines.Any(l => l.StartsWith("accday ", StringComparison.Ordinal) || l.StartsWith("accweek ", StringComparison.Ordinal)));
         }
+        {
+            // Lines for a far-future day or week keep today's real records: a daily paid today stays Paid and pays nothing more.
+            var e = env.Drive(env.Save(0, salt: 0x2727));
+            e.Force("quiet-day");
+            e.Single(true, "f1", "Deck F", stats: CareerTest.Blank(cards));
+            e.Single(false, "f2", "Deck F", stats: Challenges.Loss(cards));
+            int paid = e.Log.Sum(r => r.DayDp);
+            e.AddLines("accday 99999 0 x", "careerday 99999 duels 5", "accweek 9999 1 x");
+            var state = e.State("quiet-day");
+            var r = e.Single(true, "f3", "Deck F", stats: CareerTest.Blank(cards));
+            var lines = e.Lines();
+            bool today = lines.Contains("accday 0 1 quiet-day") && lines.Contains("careerday 0 duels 3") && lines.Contains("careerweek 0 duels 3");
+            bool future = lines.Any(l => l.StartsWith("accday 99999 ", StringComparison.Ordinal) || l.StartsWith("careerday 99999 ", StringComparison.Ordinal)
+                                         || l.StartsWith("accweek 9999 ", StringComparison.Ordinal));
+            Check($"a save with \"accday 99999 0 x\", \"careerday 99999 duels 5\" and \"accweek 9999 1 x\" added keeps today's: Quiet Day paid {paid}, then {state}; the next "
+                  + $"meeting win pays {r.DayDp}; today's lines kept ({today}), the far ones dropped ({!future}); the week at {e.Data.PaidThisWeek(e.P, e.C)}",
+                paid == 100 && state == ChallengeState.Paid && r.DayDp == 0 && today && !future && e.Data.PaidThisWeek(e.P, e.C) == 100);
+        }
+        {
+            // A deck name with a lone surrogate round-trips in owndecks and isn't "new" again after a reload.
+            const string lone = "Deck \uD800 Lone";
+            string? threw = null;
+            bool kept = false, same = false;
+            ChallengeState again = ChallengeState.Paid, fresh = ChallengeState.Open;
+            try
+            {
+                var e = env.Drive(env.Save(0, salt: 0x2828));
+                e.Single(true, "s0", lone);
+                e.C.CloseUp();
+                e.Single(false, "s1", "Deck S", stats: Challenges.Loss(cards));
+                e.C.CloseUp();
+                var before = e.P.Career.WeekSets.TryGetValue("owndecks", out var b0) ? string.Join("|", b0) : "";
+                e.Reload();
+                var after = e.P.Career.WeekSets.TryGetValue("owndecks", out var b1) ? string.Join("|", b1) : "";
+                kept = e.P.Career.WeekSets.TryGetValue("owndecks", out var b2) && b2.Contains(lone);
+                same = before == after;
+                e.Force("fresh-pick");
+                e.Single(true, "s2", lone);
+                again = e.State("fresh-pick");
+                e.Single(true, "s3", "Deck Brand New");
+                fresh = e.State("fresh-pick");
+            }
+            catch (Exception ex) { threw = ex.GetType().Name + ": " + ex.Message; }
+            Check($"a deck name with a lone surrogate (U+D800) saves ({threw ?? "no throw"}) and round-trips in owndecks (kept {kept}, the same after a reload {same}); on Wednesday "
+                  + $"Fresh Pick with it is {again} (not new), with a new deck {fresh}", threw == null && kept && same && again == ChallengeState.Open && fresh != ChallengeState.Open);
+        }
     }
 
     // ---------------- 21. results ----------------
@@ -2222,23 +2345,9 @@ public static class CalendarTest
             dayDp > 0 && weekDp > 0 && delta.GetValueOrDefault(Ledger.AccomplishDay) == dayDp && delta.GetValueOrDefault(Ledger.AccomplishWeek) == weekDp && dueDuel == other
             && delta.Keys.All(allowed.Contains) && d.P.Dp - dp0 == results.Sum(r => r.Dp) && Ledger.Net(d.P) == d.P.Dp - Profile.StartingDp);
         {
-            // Paid once per day id and week id: a second pass of the same result, more meeting duels, a reload, New Game+ the same day.
-            var lastCtx = CareerTest.Ctx(opponent: "once", deck: "Deck Once");
-            var lastStats = Challenges.Big(cards);
-            var first = d.Duel(lastCtx, lastStats);
-            var second = d.Data.AfterDuel(d.P, lastStats, lastCtx, d.C);
-            var more = new List<CareerResult>();
-            for (int i = 0; i < 4; i++) more.Add(d.Single(true, $"more{i}", $"Deck M{i}", big: true));
-            d.Reload();
-            for (int i = 0; i < 4; i++) more.Add(d.Single(true, $"reload{i}", $"Deck R{i}", big: true));
-            int day = d.P.Calendar.Day, week = d.C.Week;
-            d.P.NewGamePlus(env.Circuits);
-            d.C.AfterNewGamePlus();
-            for (int i = 0; i < 4; i++) more.Add(d.Single(true, $"ng{i}", $"Deck N{i}", big: true));
-            int again = first.DayDp + first.WeekDp + second.Dp + more.Sum(r => r.DayDp + r.WeekDp);
-            Check($"paid once per day id and week id: the same result passed twice ({second.Dp} DP the second time), 4 more meeting duels, a reload and 4 more, New Game+ the same day "
-                  + $"(day {day} -> {d.P.Calendar.Day}, week {week} -> {d.C.Week}) and 4 more pay {again} calendar DP more; the week stands at {d.Data.PaidThisWeek(d.P, d.C)}",
-                again == 0 && second.Dp == 0 && d.P.Calendar.Day == day && d.C.Week == week && d.Data.PaidThisWeek(d.P, d.C) == dayDp + weekDp);
+            // Paid once per day id and week id, below the cap (the 20 duels above reached it, which would hide a second payment).
+            var (text, ok) = PaidOnceBelowCap(env.Drive(env.Save(0, salt: 0x2626)), env.Circuits);
+            Check("paid once per day id and week id, " + text, ok);
         }
     }
 }

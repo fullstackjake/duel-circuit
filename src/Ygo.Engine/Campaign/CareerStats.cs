@@ -151,6 +151,23 @@ namespace Ygo.Engine.Campaign
         /// <summary>After a load: keeps only <paramref name="day"/>'s and <paramref name="week"/>'s records (written by <see cref="Profile.Load"/>).</summary>
         public void AfterLoad(int day, int week)
         {
+            if (_readDays.Count > 0)
+            {
+                ChallengeDay = -1;
+                DayBuckets.Clear();
+                DayAccs.Clear();
+                if (_readDays.TryGetValue(day, out var applies)) { ChallengeDay = day; foreach (var a in applies) a(this); }
+                _readDays.Clear();
+            }
+            if (_readWeeks.Count > 0)
+            {
+                ChallengeWeek = -1;
+                WeekBuckets.Clear();
+                WeekSets.Clear();
+                WeekAccs.Clear();
+                if (_readWeeks.TryGetValue(week, out var applies)) { ChallengeWeek = week; foreach (var a in applies) a(this); }
+                _readWeeks.Clear();
+            }
             if (ChallengeDay >= 0 && ChallengeDay != day) StartDay(day);
             if (ChallengeWeek >= 0 && ChallengeWeek != week) StartWeek(week);
             if (DayBuckets.Count == 0 && DayAccs.Count == 0) ChallengeDay = -1;
@@ -308,9 +325,13 @@ namespace Ygo.Engine.Campaign
         public static string EncodeDeck(string name)
         {
             var sb = new StringBuilder(name.Length);
-            foreach (var c in name)
+            for (int i = 0; i < name.Length; i++)
             {
-                if (c == '%' || c == '|' || c == ',' || char.IsWhiteSpace(c) || char.IsControl(c))
+                var c = name[i];
+                // A lone surrogate (half a pair) would not survive UTF-8: escaped like the rest, so the name round-trips exactly.
+                bool lone = char.IsHighSurrogate(c) ? !(i + 1 < name.Length && char.IsLowSurrogate(name[i + 1]))
+                    : char.IsLowSurrogate(c) && !(i > 0 && char.IsHighSurrogate(name[i - 1]));
+                if (c == '%' || c == '|' || c == ',' || char.IsWhiteSpace(c) || char.IsControl(c) || lone)
                     sb.Append(c <= 0xFF ? "%" + ((int)c).ToString("X2", CultureInfo.InvariantCulture) : "%u" + ((int)c).ToString("X4", CultureInfo.InvariantCulture));
                 else sb.Append(c);
             }
@@ -397,29 +418,37 @@ namespace Ygo.Engine.Campaign
                     return true;
                 case AccDayLine when parts.Length == 3 && Int(parts[0], out var aday) && aday >= 0 && aday <= CalendarState.MaxDay
                                      && (parts[1] == "0" || parts[1] == "1") && Accomplishments.ValidId(parts[2]):
-                    if (!DayLineFits(aday)) return true;   // an older day's line: dropped
-                    DayAccs[parts[2]] = parts[1] == "1" || (DayAccs.TryGetValue(parts[2], out var dpaid) && dpaid);
+                {
+                    var (id, paid) = (parts[2], parts[1] == "1");
+                    ReadDay(aday, c => c.DayAccs[id] = paid || (c.DayAccs.TryGetValue(id, out var was) && was));
                     return true;
+                }
                 case AccWeekLine when parts.Length == 3 && Int(parts[0], out var aweek) && aweek >= 0 && aweek <= CalendarState.MaxDay
                                       && (parts[1] == "0" || parts[1] == "1") && Accomplishments.ValidId(parts[2]):
-                    if (!WeekLineFits(aweek)) return true;
-                    WeekAccs[parts[2]] = parts[1] == "1" || (WeekAccs.TryGetValue(parts[2], out var wpaid) && wpaid);
+                {
+                    var (id, paid) = (parts[2], parts[1] == "1");
+                    ReadWeek(aweek, c => c.WeekAccs[id] = paid || (c.WeekAccs.TryGetValue(id, out var was) && was));
                     return true;
+                }
                 case DayLine when parts.Length == 3 && Int(parts[0], out var bday) && bday >= 0 && bday <= CalendarState.MaxDay
                                   && IsDayBucketKey(parts[1]) && Int(parts[2], out var bval):
-                    if (!DayLineFits(bday)) return true;
-                    if (bval > 0) DayBuckets[parts[1]] = Clamp(bval);
+                {
+                    var k = parts[1];
+                    if (bval > 0) ReadDay(bday, c => c.DayBuckets[k] = Clamp(bval));
                     return true;
+                }
                 case WeekLine when parts.Length == 3 && Int(parts[0], out var bweek) && bweek >= 0 && bweek <= CalendarState.MaxDay
                                    && WeekBucketKeys.Contains(parts[1]) && Int(parts[2], out var wval):
-                    if (!WeekLineFits(bweek)) return true;
-                    if (wval > 0) WeekBuckets[parts[1]] = Clamp(wval);
+                {
+                    var k = parts[1];
+                    if (wval > 0) ReadWeek(bweek, c => c.WeekBuckets[k] = Clamp(wval));
                     return true;
+                }
                 case WeekSetLine when parts.Length == 3 && Int(parts[0], out var sweek) && sweek >= 0 && sweek <= CalendarState.MaxDay
                                       && WeekSetNames.Contains(parts[1]):
                 {
-                    if (!WeekLineFits(sweek)) return true;
                     var set = parts[1];
+                    var values = new List<string>();
                     foreach (var raw in parts[2].Split(set == OwnDecks ? '|' : ','))
                     {
                         if (raw.Length == 0) continue;
@@ -428,8 +457,9 @@ namespace Ygo.Engine.Campaign
                         else if (set == Beaten) value = IsSafeId(raw) && !raw.Contains(',') ? raw : null;
                         else if (set == Accs) value = Accomplishments.ValidId(raw) ? raw : null;
                         else { value = DecodeDeck(raw); if (value != null && (value.Length == 0 || value.Length > DeckNameMax)) value = null; }
-                        if (value != null) WeekSetAdd(set, value);
+                        if (value != null) values.Add(value);
                     }
+                    ReadWeek(sweek, c => { foreach (var v in values) c.WeekSetAdd(set, v); });
                     return true;
                 }
                 case LastLine when parts.Length == 2 && IsSafeId(parts[0]) && (parts[1] == "W" || parts[1] == "L" || parts[1] == "D"):
@@ -438,6 +468,25 @@ namespace Ygo.Engine.Campaign
                 default:
                     return false;
             }
+        }
+
+        // Day and week lines read, by their day / week id, until AfterLoad knows the calendar's: then only the matching id's
+        // records are kept, so a stale or far-future line can't displace today's real ones (a held or paid daily stays as saved).
+        private readonly Dictionary<int, List<Action<CareerStats>>> _readDays = new Dictionary<int, List<Action<CareerStats>>>();
+        private readonly Dictionary<int, List<Action<CareerStats>>> _readWeeks = new Dictionary<int, List<Action<CareerStats>>>();
+
+        private void ReadDay(int day, Action<CareerStats> apply)
+        {
+            if (!_readDays.TryGetValue(day, out var list)) _readDays[day] = list = new List<Action<CareerStats>>();
+            list.Add(apply);
+            if (DayLineFits(day)) apply(this);   // provisional (the latest day read) until AfterLoad chooses
+        }
+
+        private void ReadWeek(int week, Action<CareerStats> apply)
+        {
+            if (!_readWeeks.TryGetValue(week, out var list)) _readWeeks[week] = list = new List<Action<CareerStats>>();
+            list.Add(apply);
+            if (WeekLineFits(week)) apply(this);
         }
 
         /// <summary>A day line read: true when it belongs to the day kept (a later day replaces what was read; an earlier one is dropped).</summary>

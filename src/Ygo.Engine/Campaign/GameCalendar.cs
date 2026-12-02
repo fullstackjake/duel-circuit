@@ -94,6 +94,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>Stage 2: the week <see cref="PaidDp"/> belongs to (-1: none), and the calendar DP paid that week. "calendarpaid".</summary>
         public int PaidWeek = -1;
         public int PaidDp;
+        private readonly Dictionary<int, string> _readDailies = new Dictionary<int, string>();
+        private readonly Dictionary<int, int> _readPaid = new Dictionary<int, int>();
 
         /// <summary>A new save: day 0, a Wednesday, the first day; the campaign screen has nothing to show yet.</summary>
         public static CalendarState NewSave() => new CalendarState { Started = true, StartWeekday = NewSaveWeekday, FirstDay = true, SeenDay = 0 };
@@ -113,6 +115,11 @@ namespace Ygo.Engine.Campaign
             foreach (var k in Bought.Where(b => b.Value.Day != Day).Select(b => b.Key).ToList()) Bought.Remove(k);
             int week = WeekOf(Day);
             foreach (var d in Picks.Keys.Where(d => d > Day || WeekOf(d) != week).ToList()) Picks.Remove(d);
+            // The lines read for today / this week win over any other id's (a stale or far-future line can't displace them).
+            if (_readDailies.TryGetValue(Day, out var daily)) { DailyDay = Day; DailyId = daily; }
+            if (_readPaid.TryGetValue(week, out var paidDp)) { PaidWeek = week; PaidDp = paidDp; }
+            _readDailies.Clear();
+            _readPaid.Clear();
             if (DailyDay != Day) { DailyDay = -1; DailyId = "-"; }
             if (PaidWeek != week) { PaidWeek = -1; PaidDp = 0; }
         }
@@ -168,14 +175,17 @@ namespace Ygo.Engine.Campaign
                     return true;
                 case DailyLine when parts.Length >= 2 && Int(parts[0], out var dday) && dday >= 0 && dday <= MaxDay
                                     && (parts[1] == "-" || Accomplishments.ValidId(parts[1])):
-                    DailyDay = dday;
-                    DailyId = parts[1];
+                    _readDailies[dday] = parts[1];
+                    if (dday >= DailyDay) { DailyDay = dday; DailyId = parts[1]; }   // provisional until AfterLoad knows the day
                     return true;
                 case PaidLine when parts.Length >= 2 && Int(parts[0], out var pweek) && pweek >= 0 && pweek <= MaxDay && Int(parts[1], out var paid):
                     // Never negative; held at the counters' ceiling (the week cap clamps it again where it is read).
-                    PaidWeek = pweek;
-                    PaidDp = Math.Min(CareerStats.Cap, Math.Max(0, paid));
+                {
+                    var dp = Math.Min(CareerStats.Cap, Math.Max(0, paid));
+                    _readPaid[pweek] = Math.Max(dp, _readPaid.TryGetValue(pweek, out var was) ? was : 0);
+                    if (pweek >= PaidWeek) { PaidWeek = pweek; PaidDp = _readPaid[pweek]; }
                     return true;
+                }
                 case BoughtLine when parts.Length >= 3 && Int(parts[0], out var bday) && Int(parts[1], out var count):
                 {
                     var thing = CareerStats.Tail(rest, 2);

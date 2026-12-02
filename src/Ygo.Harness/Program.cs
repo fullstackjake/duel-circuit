@@ -19,7 +19,7 @@ using Ygo.Harness;
 //       [--champions-test [--break step,...]] (the Champion's Circuit's engine, JAK-31: docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4; also in --campaign-test)
 //       [--career-probe [--games N] [--seed S]] (the message order behind the Career's observer, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 15.1)
 //       [--career-test [--break step,...]] (the Career and Accomplishments, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 8.3; also in --campaign-test)
-//       [--calendar-test [--break step,...] [--weekday <mon..sun>] [--tournament]] (the week at Gus's, JAK-59: docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4; also in --campaign-test)
+//       [--calendar-test [--break step,...] [--weekday <mon..sun>] [--tournament]] (the week at Gus's, JAK-59: docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, 9.5; Stage 2 breaks daily, minimums, cap, buckets, results; also in --campaign-test)
 //       [--calendar-probe]           (the tournament sets in the loaded card data, kept or dropped, and the set each shop year gets; read only)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]

@@ -88,7 +88,8 @@ namespace Ygo.Engine.Campaign
     /// <summary>What one <see cref="Accomplishments.AfterDuel"/> (or <see cref="Accomplishments.Backfill"/>) counted and paid.</summary>
     public sealed class CareerResult
     {
-        /// <summary>First-times, repeats (First false) and tiers, in that order.</summary>
+        /// <summary>First-times, repeats (First false) and tiers, in that order; then the challenges this duel paid (Stage 2:
+        /// First true, Tier 0, Def.Scope Day or Week, rewards the dp actually paid, none when the week cap left nothing).</summary>
         public List<AccEarned> Earned = new List<AccEarned>();
         public int FirstDp, RepeatDp, CareerDp, BackfillDp;
         /// <summary>Calendar DP paid by this result (CALENDAR-SPEC 7.3): daily challenges and weekly challenges settled. Each one paid
@@ -847,13 +848,16 @@ namespace Ygo.Engine.Campaign
                 else if (key.StartsWith("day.", StringComparison.Ordinal))
                 {
                     if (facts == null) return false;
-                    value = career.DayBuckets.TryGetValue(key.Substring(4), out var dv) ? dv : 0;
+                    var dk = key.Substring(4);
+                    // day.duels is the clock's count (this duel included), so a save loaded mid-day still reads its real day.
+                    value = dk == "duels" ? facts.Calendar.DuelsToday : career.DayBuckets.TryGetValue(dk, out var dv) ? dv : 0;
                 }
                 else if (key.StartsWith("week.", StringComparison.Ordinal))
                 {
                     if (facts == null) return false;
                     var wk = key.Substring(5);
-                    value = CareerStats.WeekSetNames.Contains(wk) ? career.WeekSetSize(wk) : career.WeekBuckets.TryGetValue(wk, out var wv) ? wv : 0;
+                    value = wk == "duels" ? facts.Calendar.DuelsThisWeek
+                        : CareerStats.WeekSetNames.Contains(wk) ? career.WeekSetSize(wk) : career.WeekBuckets.TryGetValue(wk, out var wv) ? wv : 0;
                 }
                 else if (DuelStats.Keys.Contains(key))
                 {
@@ -873,7 +877,7 @@ namespace Ygo.Engine.Campaign
         public enum ChallengeState { Open, Held, Paid }
 
         /// <summary>A counted duel's Stage 2 flags, read before the duel's own buckets, sets and last result are written.</summary>
-        private sealed class CalendarFacts { public bool NewDeck, Revenge; }
+        private sealed class CalendarFacts { public bool NewDeck, Revenge; public IGameCalendar Calendar = NullCalendar.Instance; }
 
         /// <summary>The calendar's challenges run: its schedule set the Stage 2 rules (a Stage 1 file: none).</summary>
         private static bool ChallengesOn(IGameCalendar? calendar) =>
@@ -956,9 +960,9 @@ namespace Ygo.Engine.Campaign
             var career = profile.Career;
             if (calendar == null || !calendar.Running) return ChallengeState.Open;
             bool paid;
-            if (def.Scope == AccScope.Day && career.ChallengeDay == calendar.Day && career.DayAccs.TryGetValue(def.Id, out paid))
+            if (def.Scope == AccScope.Day && def.Id == calendar.DailyOffer && career.ChallengeDay == calendar.Day && career.DayAccs.TryGetValue(def.Id, out paid))
                 return paid ? ChallengeState.Paid : ChallengeState.Held;
-            if (def.Scope == AccScope.Week && career.ChallengeWeek == calendar.Week && career.WeekAccs.TryGetValue(def.Id, out paid))
+            if (def.Scope == AccScope.Week && calendar.WeekliesOpen && career.ChallengeWeek == calendar.Week && career.WeekAccs.TryGetValue(def.Id, out paid))
                 return paid ? ChallengeState.Paid : ChallengeState.Held;
             return ChallengeState.Open;
         }
@@ -982,12 +986,12 @@ namespace Ygo.Engine.Campaign
             var lines = new List<string>();
             if (career.ChallengeDay == calendar.Day)
             {
-                var held = career.DayAccs.Where(a => !a.Value).Select(a => Find(a.Key)).Where(d => d != null && d.Scope == AccScope.Day)
+                var held = career.DayAccs.Where(a => !a.Value && a.Key == calendar.DailyOffer).Select(a => Find(a.Key)).Where(d => d != null && d.Scope == AccScope.Day)
                     .OrderBy(d => d!.Id, StringComparer.Ordinal).Select(d => d!.Name).ToList();
                 if (held.Count > 0) lines.Add(HeldLine(held, Math.Max(1, calendar.DailyMin - calendar.DuelsToday), "today"));
             }
             bool endsWeek = profile.Calendar.WeekOf(calendar.Day + 1) != calendar.Week;
-            if (endsWeek && career.ChallengeWeek == calendar.Week)
+            if (endsWeek && calendar.WeekliesOpen && career.ChallengeWeek == calendar.Week)
             {
                 var held = Weeklies.Where(d => career.WeekAccs.TryGetValue(d.Id, out var paid) && !paid).Select(d => d.Name).ToList();
                 if (held.Count > 0) lines.Add(HeldLine(held, Math.Max(1, calendar.WeeklyMin - calendar.DuelsThisWeek), "this week"));
@@ -1037,6 +1041,7 @@ namespace Ygo.Engine.Campaign
             bool safeOpponent = CareerStats.IsSafeId(opponent) && !opponent.Contains(',');
             var facts = new CalendarFacts
             {
+                Calendar = calendar,
                 NewDeck = !context.Loaner && deck.Length > 0 && !career.WeekSetHas(CareerStats.OwnDecks, deck),
                 Revenge = safeOpponent && career.Last.TryGetValue(opponent, out var last) && last == 'L',
             };
@@ -1094,6 +1099,7 @@ namespace Ygo.Engine.Campaign
             {
                 foreach (var id in records.Where(r => !r.Value).Select(r => r.Key).OrderBy(k => k, StringComparer.Ordinal).ToList())
                 {
+                    if (scope == AccScope.Day && id != calendar.DailyOffer) continue;
                     var def = _all.FirstOrDefault(d => d.Id == id && d.Scope == scope);
                     if (def == null) continue;   // no longer in the data: held, never paid
                     int prize = def.Pays.Count > 0 ? def.Pays[0].Where(r => r.Kind == "dp").Sum(r => r.Amount) : 0;
@@ -1107,8 +1113,10 @@ namespace Ygo.Engine.Campaign
                     result.Earned.Add(new AccEarned { Def = def, First = true, Rewards = rewards });
                 }
             }
+            // Only today's offered daily pays (a held record of another id, from a hand-edited or stale save, never does), and
+            // weeklies only while they are open.
             if (career.ChallengeDay == calendar.Day && calendar.DuelsToday >= calendar.DailyMin) Pay(career.DayAccs, AccScope.Day, Ledger.AccomplishDay);
-            if (career.ChallengeWeek == calendar.Week && calendar.DuelsThisWeek >= calendar.WeeklyMin) Pay(career.WeekAccs, AccScope.Week, Ledger.AccomplishWeek);
+            if (career.ChallengeWeek == calendar.Week && calendar.WeekliesOpen && calendar.DuelsThisWeek >= calendar.WeeklyMin) Pay(career.WeekAccs, AccScope.Week, Ledger.AccomplishWeek);
         }
 
         /// <summary>Career tiers newly met, paid under <paramref name="kind"/> (a tier crossed in play, or the back-fill's).</summary>

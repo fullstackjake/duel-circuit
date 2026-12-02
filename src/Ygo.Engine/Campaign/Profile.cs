@@ -1439,7 +1439,9 @@ namespace Ygo.Engine.Campaign
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             // Write to a temporary file first so a crash mid-save never loses the old one.
             var temp = path + ".tmp";
-            File.WriteAllText(temp, sb.ToString());
+            // UTF-8 without a BOM, as File.WriteAllText writes, but never throwing: a lone UTF-16 surrogate in free text (a deck
+            // name) is written as U+FFFD instead of failing the whole save. A save without one is byte-identical.
+            File.WriteAllText(temp, sb.ToString(), SaveEncoding);
             if (File.Exists(path))
             {
                 if (backup) File.Copy(path, path + ".bak", overwrite: true);
@@ -1447,6 +1449,9 @@ namespace Ygo.Engine.Campaign
             }
             File.Move(temp, path);
         }
+
+        /// <summary>The save's encoding: UTF-8, no BOM, a lone surrogate replaced rather than thrown on.</summary>
+        private static readonly UTF8Encoding SaveEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
         public static Profile? Load(string path)
         {

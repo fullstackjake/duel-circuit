@@ -580,25 +580,16 @@ public static partial class Arbitrage
                     paid == 100 && payments == 1 && offers.All(o => o == "quiet-day") && held.Distinct().Count() == 1 && held[0] == "accday 0 1 quiet-day" && d.P.Dp == dp);
             }
 
-            // ---- Q9b: challenges paid; New Game+ the same day; play on ----
+            // ---- Q9b: challenges paid below the cap; New Game+ the same day; play on ----
             {
                 var d = Drive(Monday(0x9B01));
-                d.Hold = true;
-                d.Single(true, "locals", "Deck L", CareerMode.Locals, big: true, eventId: CalendarEvents.Locals);
-                for (int i = 1; i < 20; i++) d.Single(i % 3 != 1, $"q{i}", $"Deck {i % 4}");
-                int before = d.Paid(0), day = d.P.Calendar.Day, at = d.Log.Count;
-                d.P.NewGamePlus(circuits);
-                d.C.AfterNewGamePlus();
-                for (int i = 0; i < 20; i++) d.Single(i % 3 != 1, $"ng{i}", $"Deck N{i % 4}", big: i == 0);
-                int sameDay = d.Log.Skip(at).Sum(r => r.DayDp + r.WeekDp);
-                bool stillDay = d.P.Calendar.Day == day;
+                var (text, ok) = CalendarTest.PaidOnceBelowCap(d, circuits);
                 d.Hold = null;
                 d.C.CloseUp();
                 while (d.C.Week < 2) d.PlayDay(4);
                 bool oncePerDay = d.Log.Where(r => r.DayDp > 0).GroupBy(r => r.Day).All(g => g.Count() == 1);
-                Verdict($"Q9b {before:N0} paid on day {day}; New Game+ that day (still day {d.Log[at].Day}: {stillDay}) and 20 more meeting duels pay {sameDay}; played on to week 2: "
-                        + $"week 0 {d.Paid(0):N0}, week 1 {d.Paid(1):N0}; every day id paid its daily at most once ({oncePerDay})",
-                    before > 0 && sameDay == 0 && stillDay && d.Paid(0) <= cap && d.Paid(1) > 0 && d.Paid(1) <= cap && oncePerDay);
+                Verdict($"Q9b {text}; played on to week 2: week 0 {d.Paid(0):N0}, week 1 {d.Paid(1):N0}; every day id paid its daily at most once ({oncePerDay})",
+                    ok && d.Paid(0) <= cap && d.Paid(1) > 0 && d.Paid(1) <= cap && oncePerDay);
             }
 
             // ---- Q11: loss padding: 7 rematch wins and 13 natural losses a week, 10 weeks ----
