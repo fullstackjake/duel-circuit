@@ -131,6 +131,7 @@ namespace YgoCampaign.Game
             _walletButton.gameObject.SetActive(profile != null);
             if (profile == null)
             {
+                ShowDayStrip(null); // no save: no day chip (the week at Gus's)
                 _wallet.Clear();
                 _dp.text = "";
                 _status.text = "Pick the deck you start with. Its cards become your collection; open packs in the Card Shop to grow it.";
@@ -176,6 +177,8 @@ namespace YgoCampaign.Game
             // The Champion's Circuit (JAK-31): its scene the first time the screen opens in a champion lap, when nothing else
             // closed the screen to play (the story skips a scene already seen, so this plays once per save).
             if (IsOpen && Circuits.IsChampionLap(profile)) StoryEvents?.Invoke(new[] { ChampionsEvent });
+            // The week at Gus's: a day that turned since the screen last showed one plays its turn here (CALENDAR-SPEC 3.7).
+            if (IsOpen) CalendarOnOpen();
         }
 
         /// <summary>The story trigger raised as the campaign screen opens in a champion lap (story.txt "champions").</summary>
@@ -195,7 +198,11 @@ namespace YgoCampaign.Game
             _scroll.verticalNormalizedPosition = 1 - Mathf.Clamp01((top - _scroll.viewport.rect.height / 2) / max);
         }
 
-        public void Close() => _root.gameObject.SetActive(false);
+        public void Close()
+        {
+            _root.gameObject.SetActive(false);
+            DismissDayNote(); // the note lasts until dismissed or the next action (leaving the screen is one)
+        }
 
         /// <summary>The header's buttons left of Menu, in order; hidden ones (before a campaign starts) leave no gap.</summary>
         private RectTransform[] _nav = Array.Empty<RectTransform>();
@@ -348,8 +355,10 @@ namespace YgoCampaign.Game
             // New game lives in the Menu's Campaign item now (owner decision 16): OpenNewGame shows its confirm here.
             _nav = new[] { guests, lessons, bounties, recipes, album, locker, shop, trader }.Select(b => (RectTransform)b.transform).ToArray();
             Ui.BoxButton(_root, MenuX, 22, 120, 46, "Menu", () => { Close(); MenuClicked?.Invoke(); }, TextRole.Label);
+            // The status line (short of the day strip's chip and Close up while they show: ShowDayStrip).
             _status = Ui.Text(Ui.Box(_root, 40, 1018, 1840, 50), "", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             _status.supportRichText = true;
+            BuildDayStrip();
 
             _main = Ui.Stretched("Main", _root, Vector2.zero, Vector2.one);
             _mapTitle = Ui.Text(Ui.Box(_main, 40, 104, 800, 30), CircuitsTitle, TextRole.Small, T.Caption, TextAnchor.MiddleLeft);
@@ -556,6 +565,7 @@ namespace YgoCampaign.Game
         // nothing covers its button and no text field has the keyboard.
         private void Update()
         {
+            CalendarUpdate(); // the day note's dismissal and the Road's cost lines (the week at Gus's, below)
             if (RoadKeys()) return; // Kit's bus's screen is up (CampaignScreen.Road)
             if (!IsOpen || _state.Profile == null || _newGame != null || _locker != null || ArrowNav.TypingSomewhere()) return;
 #if ENABLE_INPUT_SYSTEM
@@ -1393,6 +1403,7 @@ namespace YgoCampaign.Game
             float y = _alleyView ? BuildAlleyMap(profile) : _libraryView ? BuildShelf(profile) : BuildMap(profile, circuits);
             _circuitList.sizeDelta = new Vector2(0, y);
             ShowSelected();
+            ShowDayStrip(profile); // the day chip and Close up as they stand
         }
 
         private readonly List<float> _rowTops = new List<float>();
@@ -1809,8 +1820,10 @@ namespace YgoCampaign.Game
             var cup = circuits.TagCups[index];
             bool cleared = circuits.IsTagCupCleared(index, profile);
             bool prizeDue = circuits.TagPrizeDue(profile, index);
-            Typography.Strong(Ui.Text(Ui.Box(_detail, 30, 20, 940, 46), cup.Name, TextRole.Title, T.GoldSoft, TextAnchor.MiddleLeft));
+            Typography.Strong(Ui.Text(Ui.Box(_detail, 30, 20, _state.Calendar != null ? 610 : 940, 46), cup.Name, TextRole.Title, T.GoldSoft, TextAnchor.MiddleLeft));
             Ui.Text(Ui.Box(_detail, 30, 66, 940, 28), cup.Blurb, TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
+            // The week at Gus's: what the cup takes of today (its event while a match is unwon, else a single duel's 1).
+            DayCostLine(_detail, 650, 20, 320, 46, _state.TagEventFor(index, Math.Max(0, Enumerable.Range(0, cup.Matches.Count).FirstOrDefault(k => !profile.MatchWins.ContainsKey(Circuits.TagKey(index, k))))));
             // The prize pays once per save (JAK-31): a cup whose prize was paid on an earlier lap says so, in grey.
             var prizeLine = cleared ? $"<color={T.GoldHex}>Cleared.</color> A rematch pays {Circuits.RepeatWinDp} DP."
                 : prizeDue ? $"You and a partner against two. Clear all {cup.Matches.Count}: <color={T.GoldHex}>+{cup.Prize:N0} DP prize</color>"
@@ -1821,6 +1834,7 @@ namespace YgoCampaign.Game
             DebugCaption = "";
             DebugBondLine = DebugPartnerDeck = "";
             DebugRows.Clear();
+            DebugOffDayRows.Clear();
             _rowScouts.Clear();
 
             // Your partner (‹ › to pick; remembered): anyone you've beaten, or Kit with one of your decks. The deck they
@@ -1910,10 +1924,13 @@ namespace YgoCampaign.Game
                 bool won = profile.MatchWins.ContainsKey(Circuits.TagKey(index, m));
                 var row = Ui.Box(_detail, 30, 270 + m * 120, 940, 108);
                 Ui.Image(row, won ? T.RowWon : T.RowA);
+                // Card Shop Tag Night's unwon matches start on Fridays only (CALENDAR-SPEC 3.6): the row dims, the countdown in
+                // the Duel button's place. A won match's rematch stays live on any day.
+                var offDay = _state.TagStartBlocked(index, m);
                 bool faces = Portraits.Place(Ui.Box(row, 4, 4, 92, 100), lead.Character.Id) | Portraits.Place(Ui.Box(row, 70, 4, 92, 100), second.Character.Id);
                 float tx = faces ? 170 : 20;
                 var title = $"Match {m + 1}: {lead.Character.Name} & {second.Character.Name}";
-                Typography.Strong(Ui.Text(Ui.Box(row, tx, 10, 620 - tx, 34), title, TextRole.Subhead, T.Text, TextAnchor.MiddleLeft));
+                Typography.Strong(Ui.Text(Ui.Box(row, tx, 10, 620 - tx, 34), title, TextRole.Subhead, offDay != null ? T.TextDim : T.Text, TextAnchor.MiddleLeft));
                 var deckLine = $"Decks: {_state.DeckTitle(lead.Deck)} + {_state.DeckTitle(second.Deck)}";
                 Ui.Text(Ui.Box(row, tx, 44, 620 - tx, 26), deckLine, TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft);
                 if (lead.Character.Intro.Length > 0)
@@ -1927,7 +1944,15 @@ namespace YgoCampaign.Game
                 var reward = (stars.Length > 0 ? stars + "\n" : "") + pay;
                 Ui.Text(Ui.Box(row, 610, 0, 160, 108), reward, TextRole.Small, won ? T.Good : T.Gold).supportRichText = true;
                 int cupIndex = index, matchIndex = m;
-                Ui.BoxButton(row, 780, 8, 140, 52, "Duel", () => TryTagDuel(cupIndex, matchIndex), TextRole.Label).targetGraphic.color = m == nextUp ? T.Primary : T.Button;
+                if (offDay != null)
+                {
+                    var wait = Ui.Text(Ui.Box(row, 700, 8, 220, 52), offDay, TextRole.Small, T.TextDim, TextAnchor.MiddleRight);
+                    var waitTip = wait.gameObject.AddComponent<TipOnHover>();
+                    waitTip.Title = offDay;
+                    waitTip.Body = "Close up after a duel to move the day on.";
+                    DebugOffDayRows.Add($"{m}:{offDay}");
+                }
+                else Ui.BoxButton(row, 780, 8, 140, 52, "Duel", () => TryTagDuel(cupIndex, matchIndex), TextRole.Label).targetGraphic.color = m == nextUp ? T.Primary : T.Button;
                 var scoutedPair = new List<(string, string)> { (lead.Character.Name, lead.Deck), (second.Character.Name, second.Deck) };
                 _rowScouts.Add(scoutedPair);
                 DebugRows.Add(new DebugRow
@@ -1943,6 +1968,12 @@ namespace YgoCampaign.Game
         private void TryTagDuel(int cup, int match)
         {
             var T = UiTheme.Current;
+            // The weekday gate (CALENDAR-SPEC 3.6): an unwon Card Shop Tag Night match waits for Friday.
+            if (_state.TagStartBlocked(cup, match) is string offDay)
+            {
+                _status.text = $"<color={T.BadHex}>{_state.Circuits.TagCups[cup].Name} plays on {offDay}.</color> Close up after a duel to move the day on.";
+                return;
+            }
             var partners = _state.TagPartnerChoices();
             if (partners.Count == 0) { _status.text = $"<color={T.BadHex}>You need a partner:</color> beat a duelist in the circuits first."; return; }
             var picked = partners[Mathf.Clamp(_partnerIndex, 0, partners.Count - 1)];
@@ -2228,9 +2259,13 @@ namespace YgoCampaign.Game
             engraveButton.interactable = cleared && !engravedHere;
             DoneOrAction(engraveButton, engravedHere);
             Ui.BoxButton(_detail, 818, 20, 142, 44, $"Card Trader ({profile.Tokens})", () => CupTrader?.Invoke(traderCup), TextRole.Label).targetGraphic.color = T.Button;
-            Ui.Text(Ui.Box(_detail, 30, 66, 940, 28), $"{cup.Banlist} list · cards out by {PoolMonth(cup.Pool)}"
-                + (rules.List == null ? $"  <color={T.BadHex}>(that list isn't installed: no list applies)</color>" : ""), TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft)
-                .supportRichText = true;
+            var listLine = Ui.Text(Ui.Box(_detail, 30, 66, _state.Calendar != null ? 610 : 940, 28), $"{cup.Banlist} list · cards out by {PoolMonth(cup.Pool)}"
+                + (rules.List == null ? $"  <color={T.BadHex}>(that list isn't installed: no list applies)</color>" : ""), TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
+            listLine.supportRichText = true;
+            if (_state.Calendar != null) Ui.OneLine(listLine, UiTheme.Floor);
+            // The week at Gus's: the cup's time (its event until first cleared; then each match is a single duel).
+            int cupNext = Enumerable.Range(0, cup.Matches.Count).Where(k => !library.HasWon(profile, index, k)).DefaultIfEmpty(0).First();
+            DayCostLine(_detail, 650, 66, 320, 28, _state.CupEventFor(index, cupNext));
             Ui.Text(Ui.Box(_detail, 30, 94, 940, 26),
                 cleared ? $"<color={T.GoodHex}>✓ Cleared.</color> Replay any match: +{Library.RepeatWinDp} DP a win."
                     : $"Win every match{(champion ? " (the Champion's table is optional)" : "")}: <color={T.GoldHex}>+{cup.Prize:N0} DP prize and +{Library.ClearTokens} Card Tokens</color>",
@@ -2493,6 +2528,8 @@ namespace YgoCampaign.Game
                     : !open ? $"<color={T.TextDimHex}>Opens when every cup is cleared ({library.ClearedCount(profile)} of {library.Cups.Count}).</color>"
                     : $"Win all six: <color={T.GoldHex}>+{library.Final.Prize:N0} DP prize and +{Library.FinalTokens} Card Tokens</color>",
                 TextRole.Small, T.Text, TextAnchor.MiddleLeft).supportRichText = true;
+            // The week at Gus's: an Every Era run takes the whole day until the final is won (then each round is a single duel).
+            if (open) DayCostLine(_detail, 650, 94, 320, 26, _state.RoundEventFor(Math.Max(0, next)));
             Ui.Text(Ui.Box(_detail, 30, 120, 940, 24), "Your own decks only: no loaners, no Ban Passes. A lost round is played again; won rounds stay won.",
                 TextRole.Caption, T.Warn, TextAnchor.MiddleLeft).supportRichText = true;
             const float step = 96, rowHeight = 86;
@@ -2658,6 +2695,231 @@ namespace YgoCampaign.Game
             bond = System.Text.RegularExpressions.Regex.Replace(bond, @"^beaten (\d+)x",
                 m => m.Groups[1].Value == "1" ? "beaten once" : $"beaten {m.Groups[1].Value} times");
             return bond.Replace(": pick their deck", " to pick their deck").Replace(": sharper play", " for sharper play");
+        }
+
+        // ---- The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md 3.5-3.7, section 10; part D) -----------------------
+        //
+        // The day strip sits in the status row at the bottom, right end (the bar keeps the wallet's 314 px, and there's no
+        // notice slot under it): the chip at (1486, 1020, 260x46), Close up at (1760, 1020, 120x46) under Menu's column, and the
+        // status line shortened to 40..1472. The turn's note gets a box of its own over the status line (40, 1014, 1432x58),
+        // in front of the hover help, until its OK, the next click or key on the campaign screen, or the screen closing. Shown in
+        // every view of the screen (circuits, Library, Back Alley) while the calendar runs; nothing of it while it's off.
+
+        private const float DayStripX = 1486, DayStripY = 1020;
+        private CalendarChip? _dayChip;
+        private Button? _closeUp;
+        private RectTransform? _dayNote;
+        private Text? _dayNoteText;
+        private bool _closeUpArmed;
+        private int _noteShownAt = -1, _closeUpDisarmedAt = -1, _roadCostCheck;
+
+        /// <summary>For checks: the day note as last shown (tags out), and whether it shows now.</summary>
+        public string DebugDayNote { get; private set; } = "";
+        public bool DebugDayNoteShown => _dayNote != null && _dayNote.gameObject.activeSelf;
+        /// <summary>For checks: the chip (null while the calendar is off), Close up, and the question Close up last asked.</summary>
+        public CalendarChip? DebugDayChip => _dayChip != null && _dayChip.gameObject.activeSelf ? _dayChip : null;
+        public bool DebugCloseUpShown => _closeUp != null && _closeUp.gameObject.activeSelf;
+        public string DebugCloseUpPrompt { get; private set; } = "";
+        /// <summary>For checks: the gated Tag Cup rows last drawn ("match:countdown"), the last cost line drawn on a panel.</summary>
+        public List<string> DebugOffDayRows { get; } = new List<string>();
+        public string DebugDayCost { get; private set; } = "";
+        /// <summary>For checks: the cost line on the Road's screen as last drawn, and how many turns the screen has played.</summary>
+        public string DebugRoadCost { get; private set; } = "";
+        public int DebugTurnsShown { get; private set; }
+
+        /// <summary>For checks: Close up's button as clicked.</summary>
+        public void DebugCloseUp() => CloseUpClicked();
+
+        /// <summary>For checks: the boxes of the status line, the chip, Close up and the note (canvas space, 1920x1080).</summary>
+        public (Rect status, Rect chip, Rect closeUp, Rect note) DebugDayStripRects =>
+            (CanvasRect(_status.rectTransform), _dayChip != null ? CanvasRect(_dayChip.Box) : default, _closeUp != null ? CanvasRect((RectTransform)_closeUp.transform) : default,
+             _dayNote != null ? CanvasRect(_dayNote) : default);
+
+        private static Rect CanvasRect(RectTransform rt) => new Rect(rt.anchoredPosition.x, -rt.anchoredPosition.y, rt.sizeDelta.x, rt.sizeDelta.y);
+
+        /// <summary>Build's: the chip, Close up and the note box (hidden until a save with a running calendar shows).</summary>
+        private void BuildDayStrip()
+        {
+            _dayChip = null;
+            _closeUp = null;
+            _dayNote = null;
+            _dayNoteText = null;
+            _closeUpArmed = false;
+            if (_state.Schedule.IsEmpty) return;
+            var T = UiTheme.Current;
+            _dayChip = CalendarChip.Create(_root, DayStripX, DayStripY);
+            _dayChip.gameObject.SetActive(false);
+            _closeUp = Ui.BoxButton(_root, DayStripX + CalendarChip.Width + 14, DayStripY, 120, 46, "Close up", CloseUpClicked, TextRole.Label);
+            _closeUp.name = "CloseUpButton";
+            _closeUp.targetGraphic.color = T.Button;
+            var label = _closeUp.GetComponentInChildren<Text>();
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = UiTheme.Floor;
+            label.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
+            var tip = _closeUp.gameObject.AddComponent<TipOnHover>();
+            tip.Title = "Close up";
+            tip.Body = "End the day now: tomorrow comes. Pays nothing.";
+            _closeUp.gameObject.SetActive(false);
+            float width = DayStripX - 14 - 40;
+            _dayNote = Ui.Box(_root, 40, 1014, width, 58);
+            _dayNote.name = "DayNote";
+            Ui.Image(_dayNote, T.Panel);
+            Ui.Image(Ui.Box(_dayNote, 0, 0, 4, 58), T.Gold).raycastTarget = false;
+            _dayNoteText = Ui.Text(Ui.Box(_dayNote, 16, 2, width - 16 - 74, 54), "", TextRole.Small, T.Text, TextAnchor.MiddleLeft);
+            _dayNoteText.supportRichText = true;
+            _dayNoteText.resizeTextForBestFit = true;
+            _dayNoteText.resizeTextMinSize = UiTheme.Floor;
+            _dayNoteText.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
+            _dayNoteText.raycastTarget = false;
+            Ui.BoxButton(_dayNote, width - 66, 11, 56, 36, "OK", DismissDayNote, TextRole.Label).targetGraphic.color = T.Button;
+            _dayNote.gameObject.SetActive(false);
+        }
+
+        /// <summary>The chip and Close up as the day stands (none without a save or a running calendar).</summary>
+        private void ShowDayStrip(Profile? profile)
+        {
+            if (_dayChip == null || _closeUp == null) return;
+            var c = profile == null ? null : _state.Calendar;
+            _dayChip.gameObject.SetActive(c != null);
+            // The status line gives the strip its room only while the strip shows (the starter screen's long help keeps 1840).
+            _status.rectTransform.sizeDelta = new Vector2(c != null ? DayStripX - 14 - 40 : 1840, _status.rectTransform.sizeDelta.y);
+            if (c == null)
+            {
+                _closeUp.gameObject.SetActive(false);
+                DismissDayNote();
+                return;
+            }
+            var day = c.Today;
+            var body = new List<string>();
+            if (day.Line.Length > 0) body.Add(day.Line);
+            var holding = c.Holding ? c.HoldingName : null;
+            if (c.FirstDay) body.Add($"The first day runs through the {(_state.Schedule.FirstDayUntil.Length > 0 ? _state.Schedule.FirstDayUntil : "Beginner Circuit")}");
+            else body.Add($"{c.TimeLeft} of {c.DayTime} time left today");
+            if (holding != null) body.Add($"{holding} is on: the day waits until it's done");
+            // The short Friday (owner decision 7): a weekday-only event on today and not started yet.
+            foreach (var e in _state.Schedule.Events.Where(e => e.Days.Count > 0 && e.Days.Contains(c.Weekday) && !e.Target.EndsWith(":*", StringComparison.Ordinal)))
+            {
+                if (c.State.Events.ContainsKey(e.Target) || !CalendarEvents.InProgress(profile!, _state.Circuits, _state.Library, e.Target)) continue;
+                int cup = _state.Circuits.TagCups.ToList().FindIndex(t => CalendarEvents.TagCup(t) == e.Target);
+                if (cup >= 0 && !_state.Circuits.IsTagCupOpen(cup, profile!)) continue;
+                body.Add($"{c.Today.Name} is tonight: start {c.EventName(e.Target)} before your time runs out");
+            }
+            _dayChip.Set(GameCalendar.ShortName(c.Weekday), day.Name, c.TimeLeft, holding != null && c.TimeLeft == 0,
+                $"{GameCalendar.DayName(c.Weekday)}, {day.Name}", string.Join("\n", body));
+            bool canClose = c.CloseUpBlocked() == null;
+            _closeUp.gameObject.SetActive(canClose);
+            if (!canClose) _closeUpArmed = false;
+            _closeUp.GetComponentInChildren<Text>().text = _closeUpArmed ? "Sure?" : "Close up";
+        }
+
+        /// <summary>
+        /// Open's last step: a day that turned since the screen last showed one (or an old save's first look) plays its turn:
+        /// the chip's flip, ring and NEW DAY tag, the note, one dayturn line from Gus, then the day marked seen and saved (3.7).
+        /// </summary>
+        private void CalendarOnOpen()
+        {
+            var c = _state.Calendar;
+            ShowDayStrip(_state.Profile);
+            if (c == null || _dayChip == null || c.DaysSinceSeen <= 0) return;
+            var note = _state.SinceLastNote();
+            var gus = _state.DayTurnLine();
+            var T = UiTheme.Current;
+            ShowDayNote($"<color={T.GoldHex}>{note}</color>" + (gus != null ? $"\n<color={T.TextSoftHex}>{gus}</color>" : ""));
+            _dayChip.PlayTurn();
+            DebugTurnsShown++;
+            _state.MarkDaySeen();
+        }
+
+        private void ShowDayNote(string text)
+        {
+            if (_dayNote == null || _dayNoteText == null) return;
+            _dayNoteText.text = text;
+            DebugDayNote = System.Text.RegularExpressions.Regex.Replace(text, "<.*?>", "");
+            _dayNote.gameObject.SetActive(true);
+            _dayNote.SetAsLastSibling();
+            _status.enabled = false; // the note has the row until it goes
+            _noteShownAt = Time.frameCount;
+        }
+
+        /// <summary>The note goes (its OK, the next action, the screen closing); the status line is back.</summary>
+        private void DismissDayNote()
+        {
+            if (_dayNote != null && _dayNote.gameObject.activeSelf) _dayNote.gameObject.SetActive(false);
+            if (_status != null) _status.enabled = true;
+            if (_closeUpArmed)
+            {
+                _closeUpArmed = false;
+                _closeUpDisarmedAt = Time.frameCount;
+                if (_closeUp != null) _closeUp.GetComponentInChildren<Text>().text = "Close up";
+            }
+            _dayChip?.HideTag();
+        }
+
+        /// <summary>
+        /// Close up (3.5): asks once per save ("Close up for the day? ..."), and every time while an event holds the day (its
+        /// warning); the question shows in the note, and a second click closes. Then the day turns, saved, and the screen
+        /// shows the new day at once.
+        /// </summary>
+        private void CloseUpClicked()
+        {
+            var c = _state.Calendar;
+            if (c == null || _state.Profile is not Profile profile) return;
+            if (c.CloseUpBlocked() is string why) { _status.text = why; return; }
+            bool armed = _closeUpArmed || _closeUpDisarmedAt == Time.frameCount;
+            var prompt = c.CloseUpPrompt();
+            if (prompt != null && !armed)
+            {
+                DebugCloseUpPrompt = prompt;
+                profile.Seen.Add(GameCalendar.CloseUpSeenKey);
+                ShowDayNote($"<color={UiTheme.Current.WarnHex}>{prompt}</color> Click Sure? to close up.");
+                _closeUpArmed = true;
+                _closeUp!.GetComponentInChildren<Text>().text = "Sure?";
+                return;
+            }
+            if (prompt == null) DebugCloseUpPrompt = "";
+            _closeUpArmed = false;
+            DismissDayNote();
+            if (!_state.CloseUp()) return;
+            Refresh();
+            CalendarOnOpen();
+        }
+
+        /// <summary>A cost line on a panel (3.6): Small, right-aligned, T.TextMuted (T.Warn when it's more than what's left).</summary>
+        private void DayCostLine(RectTransform parent, float x, float y, float w, float h, string? eventId)
+        {
+            if (_state.Calendar == null) return;
+            var text = _state.CostText(eventId);
+            if (text.Length == 0) return;
+            var T = UiTheme.Current;
+            var line = Ui.Text(Ui.Box(parent, x, y, w, h), text, TextRole.Small, _state.CostOverflows(eventId) ? T.Warn : T.TextMuted, TextAnchor.MiddleRight);
+            line.raycastTarget = false;
+            Ui.OneLine(line, UiTheme.Floor);
+            DebugDayCost = text;
+        }
+
+        /// <summary>
+        /// Update's: the note goes at the next click or key (not while the chip's turn plays: that input skips it), and the
+        /// Road's offer and versus get their cost line (the run takes the whole day; drawn here so the Road's screens stay as built).
+        /// </summary>
+        private void CalendarUpdate()
+        {
+            if (_dayNote != null && _dayNote.gameObject.activeSelf && IsOpen && Time.frameCount > _noteShownAt + 1
+                && !(_dayChip != null && _dayChip.Playing) && CalendarChip.AnyInput())
+                DismissDayNote();
+            if (_state.Calendar == null || !RoadShown || ++_roadCostCheck % 5 != 0) return;
+            bool offer = RoadButtons.Keys.Any(k => k.StartsWith("rent:", StringComparison.Ordinal)), duel = RoadButtons.ContainsKey("duel");
+            if (!offer && !duel) return;
+            for (int i = 0; i < _roadBody.childCount; i++)
+                if (_roadBody.GetChild(i).name == "DayCost") return;
+            var text = _state.CostText(CalendarEvents.Road);
+            if (text.Length == 0) return;
+            var T = UiTheme.Current;
+            var box = offer ? Ui.Box(_roadBody, 1020, 800, 420, 56) : Ui.Box(_roadBody, 560, 230 + 656, 800, 30);
+            box.name = "DayCost";
+            var line = Ui.Text(box, text, TextRole.Small, _state.CostOverflows(CalendarEvents.Road) ? T.Warn : T.TextMuted, offer ? TextAnchor.MiddleRight : TextAnchor.MiddleCenter);
+            line.raycastTarget = false;
+            Ui.OneLine(line, UiTheme.Floor);
+            DebugRoadCost = text;
         }
     }
 }

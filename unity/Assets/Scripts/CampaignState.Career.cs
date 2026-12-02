@@ -75,16 +75,25 @@ namespace YgoCampaign.Game
         /// The Career for a duel settled outside the results screens (the Road's finish, a duel left mid-way and settled at load):
         /// counted once (<see cref="Accomplishments.AfterDuel"/>), its unlock cards held for the next campaign screen
         /// (<see cref="PendingUnlocks"/>). The caller saves. Named so the Road's files keep LedgerCheck's source guard clean.
+        /// <paramref name="dayEvent"/>: the calendar event (the Road's CalendarEvents.Road): the day's time is spent first (a
+        /// settle's Left end spends nothing) and the day turns last, if due (<see cref="TurnLine"/>; CALENDAR-SPEC 9.2).
         /// </summary>
-        public CareerResult? CountCareer(DuelStats? stats, CareerDuelContext context, bool queueScenes = false)
+        public CareerResult? CountCareer(DuelStats? stats, CareerDuelContext context, bool queueScenes = false, string? dayEvent = null)
         {
             if (Profile == null) return null;
+            int oldDay = Calendar?.Day ?? 0;
+            bool counted = Calendar?.Count(context.End, dayEvent) == true;
+            if (counted) CalendarCounted(context, dayEvent);
             DebugLastContext = context;
             var result = Career.AfterDuel(Profile, stats, context);
             KeepCareer(result, null); // (shown: no results screen takes it; its cards wait below)
             PendingUnlocks.AddRange(CareerCards(result));
             // A settle with no results screen of its own queues the count's scenes (the once-only scorebook) for the campaign screen.
             if (queueScenes) QueueAlleyStory(CareerEvents(result), new Dictionary<string, string>());
+            // Last: the day turns when due, only on a counted result (a settle's Left end never moves the clock; no results
+            // screen of these: the campaign screen shows the turn).
+            TurnLine = counted && Calendar?.TurnIfDue() == true ? Calendar!.TurnText(oldDay) : null;
+            _turnReward = null;
             return result;
         }
 
@@ -131,6 +140,7 @@ namespace YgoCampaign.Game
         /// </summary>
         public void AttachCareer(CampaignScenes.Results r)
         {
+            AttachTurnLine(r); // the result that ended a day says so (CampaignState.Calendar)
             if (r.Career != null || LastCareer == null || _careerShown || Profile == null) return;
             // Only the results of the duel it counted (as FillNews matches LastAfterDuel): that recorded reward, its EXP, the DP
             // now. Any other screen leaves it be (its cards go on at the next flush).

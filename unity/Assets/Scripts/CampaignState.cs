@@ -260,6 +260,8 @@ namespace YgoCampaign.Game
             Featured = FeaturedShelves.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", FeaturedShelves.FileName));
             Voice = ShopVoice.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", ShopVoice.FileName));
             Voice.CardName = code => cards.Get(code)?.Name ?? code.ToString();
+            // The week at Gus's (CampaignState.Calendar): campaign/calendar.txt, checked against the circuits and the Library.
+            LoadCalendar(Path.GetDirectoryName(circuitsFile) ?? "");
             // The Album's covers (JAK-41: campaign/covers.txt; a missing file draws Gus's Old Album only).
             Covers = CoverCatalog.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", CoverCatalog.FileName));
             // The Album's themed spreads (JAK-44: campaign/spreads.txt; a missing file shows no Spreads shelf).
@@ -300,6 +302,8 @@ namespace YgoCampaign.Game
             CatchUpCareer();
             // Any other campaign duel left mid-way settles as a loss too (CampaignState.LiveDuel.cs).
             AfterLiveLoad();
+            // The week at Gus's: an old save's first day, today's Pick, a day that's due (CampaignState.Calendar).
+            CalendarAfterLoad();
         }
 
         // ---- Card unlocks -------------------------------------------------------------------------------
@@ -340,11 +344,17 @@ namespace YgoCampaign.Game
         /// <paramref name="career"/> (with the duel's <paramref name="stats"/>, null for a duel without them) counts the duel in
         /// Gus's Scorebook once, after the unlocks and stamps (<see cref="Accomplishments.AfterDuel"/>); its result is
         /// <see cref="LastCareer"/> until a results screen takes it. Without one the last count is forgotten.
+        /// <paramref name="dayEvent"/> is the calendar event the duel belongs to (CalendarEvents.ForTag/ForCup/ForRound/ForBracket;
+        /// null: a single duel): with a context, the day's time is spent first (the Scorebook sees today's count) and the day
+        /// turns last, if due, before the caller's save (<see cref="TurnLine"/>; docs/dev/CALENDAR-SPEC-2026-12-01.md 9.2).
         /// </summary>
         public List<Grant> AfterDuel(DuelReward reward, string band, DuelTally? tally, bool loaner, bool tag,
-            Ygo.Engine.Campaign.DuelContext? career = null, DuelStats? stats = null)
+            Ygo.Engine.Campaign.DuelContext? career = null, DuelStats? stats = null, string? dayEvent = null)
         {
             if (Profile == null) return new List<Grant>();
+            int oldDay = Calendar?.Day ?? 0;
+            bool counted = career != null && Calendar?.Count(career.End, dayEvent) == true;
+            if (counted) CalendarCounted(career!, dayEvent);
             LastAfterDuel = (reward, tally);
             var grants = Announce(Unlocks.AfterDuel(Profile, reward, band, tally, loaner, tag));
             // A stamp met by the duel (its gifts, its drops): one results row (LINES 2.3), on every results screen through the
@@ -353,6 +363,12 @@ namespace YgoCampaign.Game
             if (stamps > 0) reward.Grants.Add(new Grant { Kind = GrantKind.BountyToken, Character = StampRowCharacter, Text = StampResultsRow(stamps) });
             if (career != null) DebugLastContext = career;
             KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career) : null, reward);
+            // Last: the day turns when its time is spent and no event holds it (DayStarted writes the new day's Pick), only on a
+            // result that counted: a concession never moves the clock, even when it ends a hold (a past-due day turns at the next
+            // counted result, at Close up or at load).
+            TurnLine = counted && Calendar?.TurnIfDue() == true ? Calendar!.TurnText(oldDay) : null;
+            _turnReward = reward;
+            _turnShown = false;
             return grants;
         }
 
@@ -644,6 +660,7 @@ namespace YgoCampaign.Game
             WireCollection(Profile);
             Profile.EraLimited = eraLimited;
             Circuits.Migrate(Profile);
+            CalendarAfterStart(); // day 0's Pick (CampaignState.Calendar)
             Save();
         }
 
@@ -654,6 +671,8 @@ namespace YgoCampaign.Game
                 File.Copy(SavePath, Path.Combine(Path.GetDirectoryName(SavePath)!, $"profile-{DateTime.Now:yyyyMMdd-HHmmss}.txt"), overwrite: true);
             if (File.Exists(SavePath)) File.Delete(SavePath);
             Profile = null;
+            _calendar = null; // the next save's calendar is built for it (CampaignState.Calendar)
+            TurnLine = null;
             // The old run's queued story and notice go with it (cleared as they are: there's no save to write now).
             _storyQueue.Clear();
             _storyInHand.Clear();
@@ -667,6 +686,8 @@ namespace YgoCampaign.Game
         public void NewGamePlus()
         {
             Profile?.NewGamePlus(Circuits);
+            // The day carries on; a cup event no longer in progress stops holding it (CALENDAR-SPEC 3.8).
+            Calendar?.AfterNewGamePlus();
             Save();
         }
 

@@ -430,6 +430,8 @@ namespace YgoCampaign.Game
                     && _campaignScreen.DebugPrizeLine == "You and a partner against two. Clear all 3. Prize: 900 DP (paid on your first lap)");
                 // A tag duel started there: Brask seats with that deck at 1.0, the other team on its champion decks at 1.0.
                 _campaignScreen.Close();
+                // (Card Shop Tag Night's unwon matches start on Fridays only (the week at Gus's): this one is played on a Friday.)
+                CampaignState.WeekdayOverride = 4;
                 ShowTagVersus(0, 1, "brask");
                 yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 5);
                 yield return new WaitForSecondsRealtime(0.4f);
@@ -451,6 +453,7 @@ namespace YgoCampaign.Game
                 Report($"8. the tag win pays the champion's bonus: [{string.Join(", ", tagResults?.Earnings.Select(e => $"{e.what} {e.dp}") ?? new string[0])}]",
                     tagResults != null && tagResults.Earnings.Count == 1 && tagResults.Earnings[0] == ("Champion's first win", circuits.ChampionWinDp(circuits.TagCups[0].After)));
                 yield return ContinueResults();
+                CampaignState.WeekdayOverride = null;
             }
 
             // 9. The No Limits gate: Corin's final plays nl-branded only once Imogen's build is beaten at No Limits; nothing new unlocks.

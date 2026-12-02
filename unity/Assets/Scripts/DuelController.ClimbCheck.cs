@@ -324,6 +324,8 @@ namespace YgoCampaign.Game
             {
                 var cup = circuits.TagCups[0];
                 List<UiText> TagRewards() => Texts(_campaignScreen).Where(t => t.fontSize == 16 && (t.text.Contains("First win: +") || t.text.Contains("Won ×"))).ToList();
+                // Card Shop Tag Night's unwon matches start on Fridays only (the week at Gus's): its rows as on a Friday.
+                CampaignState.WeekdayOverride = 4;
                 _campaignScreen.DebugShowTagCup(0);
                 yield return Settle();
                 var tagRows = TagRewards();
@@ -349,6 +351,7 @@ namespace YgoCampaign.Game
                     tagRows.Count > 0 && Plain(tagRows[0].text).EndsWith($"Won ×2\nRematch: +{Circuits.RepeatWinDp} DP"));
                 foreach (var r in tagRows) Size("tag reward", r);
                 yield return shot("climb-tag-row");
+                CampaignState.WeekdayOverride = null;
             }
 
             // ---- 6. Guests: Seraph open (the Advanced band cleared), stars and "Best after" ------------------------------

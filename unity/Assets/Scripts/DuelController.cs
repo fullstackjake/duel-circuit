@@ -168,6 +168,8 @@ namespace YgoCampaign.Game
                 if (_ladderDuel is LadderSeat ladderSeat) { ShowLadderVersus(ladderSeat.Key); return; }
                 // A road duel: back to Kit's bus (the run's next duel comes from its versus).
                 if (RoadRematch()) return;
+                // Card Shop Tag Night's unwon matches start on Fridays only (CALENDAR-SPEC 3.6): a rematch of a lost one waits too.
+                if (_campaignTag is { } gated && _campaign.TagStartBlocked(gated.cup, gated.match) is string gateText) { _campaignScreen.Open(TagGateMessage(gated.cup, gateText)); return; }
                 seed++;
                 Action again;
                 if (_campaignMatch is { } m) again = () => StartCampaignDuel(m.circuit, m.match);
@@ -342,6 +344,7 @@ namespace YgoCampaign.Game
             // The Album steps aside while the shop asks and opens the pack (it's drawn above the shop): the shop keeps its own
             // background, so the duel board under both never shows behind the question (EDITOR-TOKENS-SPEC 1).
             _album.BuyPack = (set, done) => _shop.BuyAndOpenOver(set, done, screenBehind: false);
+            _album.PackPrice = set => _shop.PriceToday(set);
             _campaignScreen.AlbumNew = () => _album.NewCards();
             _campaignScreen.AlbumStampWaiting = () => _campaign.StampsWaiting;
             _album.HasScene = id => _story.Scenes.Any(s => s.Id == id);
@@ -378,6 +381,7 @@ namespace YgoCampaign.Game
             _editor.PacksWithCard = code => _campaign.Shelves() is ShopShelves shelves && _campaign.Shop is PackCatalog catalog
                 ? PackFinder.WithCard(shelves, catalog, _campaign.ShopYear, code) : new List<PackOffer>();
             _editor.BuyPackFromEditor = (set, done) => _shop.BuyAndOpenOver(set, done);
+            _editor.PackPrice = set => _shop.PriceToday(set);
             _editor.DuelPoints = () => _campaign.Profile?.Dp ?? 0;
             // The Card Trader in Find in packs (EDITOR-TOKENS-SPEC 2): the Trader's own rules (CardTrader, the shop's year, the
             // pool the editor passes: a Library cup's under its format), tokens only; a trade saves and completes sets as the
@@ -858,9 +862,15 @@ namespace YgoCampaign.Game
             if (Arg("-careercheck") is string careerCheck) StartCoroutine(CareerCheck(careerCheck));
             // `-scorebookcheck <folder>` (absolute; with -mods <empty folder>): the Scorebook screen (DuelController.ScorebookCheck).
             if (Arg("-scorebookcheck") is string scorebookCheck) StartCoroutine(ScorebookCheck(scorebookCheck));
+            // `-weekday mon..sun`: every calendar of this run reports that weekday (checks only; never saved; CALENDAR-SPEC 3.6).
+            if (Arg("-weekday") is string weekday && GameCalendar.ParseWeekday(weekday) is int wd && wd >= 0) CampaignState.WeekdayOverride = wd;
+            // `-calendarcheck <folder>` (absolute; with -mods <empty folder>): the week at Gus's, rows 1-10 (DuelController.CalendarCheck).
+            if (Arg("-calendarcheck") is string calendarCheck) StartCoroutine(CalendarCheck(calendarCheck));
+            // `-pickcheck <folder>` (absolute; with -mods <empty folder>): Gus's Pick and the Tournament Pack in the shop (DuelController.PickCheck).
+            if (Arg("-pickcheck") is string pickCheck) StartCoroutine(PickCheck(pickCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -1130,7 +1140,34 @@ namespace YgoCampaign.Game
                 offer: OwnOffer(Profile.MatchKey(circuit, match), CircuitAdvice(Profile.MatchKey(circuit, match)), false, new[] { m.Character.Id }, _campaign.Rules(circuit),
                     () => ShowVersus(circuit, match, cycled: true)),
                 note: TakeOwnedNote(), texts: _campaign.TextsLine(yourDeck, _campaign.Rules(circuit)));
+            VersusDayCost(null); // a circuit match is a single duel
         }
+
+        /// <summary>
+        /// The week at Gus's on a versus screen (CALENDAR-SPEC 3.6 and section 10): the day's cost under Duel! ("Takes 2 of
+        /// today's 4", a single duel's "Takes 1 of the 3 left today"), Small, T.TextMuted, T.Warn when it's more than what's
+        /// left. Nothing while the calendar is off. Its own line, so the screen's note (the Stuck? purchase, the arrows' hint) stays.
+        /// </summary>
+        private void VersusDayCost(string? eventId)
+        {
+            LastVersusCost = "";
+            var text = _campaign.CostText(eventId);
+            if (text.Length == 0 || _scenes.DebugButtonRect("Duel!") is not RectTransform duel || duel.parent is not RectTransform root) return;
+            var T = UiTheme.Current;
+            var box = Ui.Box(root, 610, 1022, 700, 32);
+            box.name = "DayCost";
+            var line = Ui.Text(box, text, TextRole.Small, _campaign.CostOverflows(eventId) ? T.Warn : T.TextMuted);
+            line.raycastTarget = false;
+            Ui.OneLine(line, UiTheme.Floor);
+            LastVersusCost = text;
+        }
+
+        /// <summary>For checks: the cost line the last versus screen showed ("" for none).</summary>
+        private string LastVersusCost = "";
+
+        /// <summary>Why a gated Tag Cup match can't start today (the campaign screen's status line).</summary>
+        private string TagGateMessage(int cup, string blocked) =>
+            $"<color={UiTheme.Current.BadHex}>{_campaign.Circuits.TagCups[cup].Name} plays on {blocked}.</color> Its matches not won yet start that day; rematches of won ones any day. Close up after a duel to move the day on.";
 
         /// <summary>The last Stuck? purchase's note, once.</summary>
         private string TakeOwnedNote()
@@ -1211,6 +1248,8 @@ namespace YgoCampaign.Game
         /// <summary>Before a Tag Cup match: your team against theirs.</summary>
         private void ShowTagVersus(int cup, int match, string partnerId, bool cycled = false)
         {
+            // An unwon match of a weekday-gated cup (Card Shop Tag Night, Fridays) on another day: back to the campaign screen.
+            if (_campaign.TagStartBlocked(cup, match) is string blocked) { _campaignScreen.Open(TagGateMessage(cup, blocked)); return; }
             var c = _campaign.Circuits.TagCups[cup];
             // The pair as this save plays them: in a champion lap their champion decks (JAK-31, Circuits.TagOpponents).
             var (lead, second) = _campaign.Circuits.TagOpponents(_campaign.Profile!, cup, match);
@@ -1241,6 +1280,8 @@ namespace YgoCampaign.Game
             _scenes.ShowVersus(c.Name, LastVersusSubtitle, you, them,
                 start: () =>
                 {
+                    // The gate again at Duel! (the day can't change on this screen, but a check's weekday can).
+                    if (_campaign.TagStartBlocked(cup, match) is string gate) { _campaignScreen.Open(TagGateMessage(cup, gate)); return; }
                     seed++;
                     BeginLiveDuel(LiveDuels.TagCup, cup, match, partnerDeck: partnerDeckName);
                     CoinToss($"You & {partner.Name}", $"{lead.Character.Name} & {second.Character.Name}", _versusDeck!, lead.Deck, () => StartCampaignTag(cup, match, partnerId),
@@ -1253,6 +1294,7 @@ namespace YgoCampaign.Game
                 offer: OwnOffer(Circuits.TagKey(cup, match), CircuitAdvice(Circuits.TagKey(cup, match)), true, new[] { lead.Character.Id, second.Character.Id }, _campaign.Rules(c.After),
                     () => ShowTagVersus(cup, match, partnerId, cycled: true)),
                 note: TakeOwnedNote(), texts: _campaign.TextsLine(mine, _campaign.Rules(c.After), partnerDeckName));
+            VersusDayCost(_campaign.TagEventFor(cup, match));
         }
 
         /// <summary>
@@ -1273,6 +1315,8 @@ namespace YgoCampaign.Game
 
         private void StartCampaignTag(int cup, int match, string partnerId)
         {
+            // The weekday gate here too: the board's Rematch reaches this without the row or the versus screen.
+            if (_campaign.TagStartBlocked(cup, match) is string blocked) { _campaignScreen.Open(TagGateMessage(cup, blocked)); return; }
             var (lead, second) = _campaign.Circuits.TagOpponents(_campaign.Profile!, cup, match);
             var partner = _roster.FindIndex(p => p.Id == partnerId);
             // The deck they bring and how sharply they play follow your bond with them (TagPartners).
@@ -1441,6 +1485,7 @@ namespace YgoCampaign.Game
                 scouts: Scouts((m.Character.Name, m.Deck)), stuck: Stuck(streakKey, measured, false, new[] { m.Character.Id }, m.Deck), quiet: cycled,
                 offer: OwnOffer(streakKey, measured, false, new[] { m.Character.Id }, rules, () => ShowCupVersus(cup, match, cycled: true)),
                 note: TakeOwnedNote(), texts: _campaign.TextsLine(yourDeck, rules));
+            VersusDayCost(_campaign.CupEventFor(cup, match));
         }
 
         /// <summary>A deck of yours under a cup's rules: its list, its pool, and cards you don't own (none for a missing deck: the screen said).</summary>
@@ -1559,6 +1604,7 @@ namespace YgoCampaign.Game
                 } : null,
                 offer: OwnOffer(streakKey, measured, false, new[] { m.Character.Id }, rules, () => ShowRoundVersus(round, cycled: true), now: noLegalDeck),
                 note: TakeOwnedNote(), arrowsHint: "Arrows: switch between your own decks (no loaners in the final).", texts: _campaign.TextsLine(yourDeck, rules));
+            VersusDayCost(_campaign.RoundEventFor(round));
         }
 
         private void StartRoundDuel(int round)
@@ -3949,6 +3995,8 @@ namespace YgoCampaign.Game
 
             // A Tag Cup: open after its circuit, partner picked from duelists you've beaten, a tag match played with
             // random clicks for your turns, and the results.
+            // (Card Shop Tag Night's unwon matches start on Fridays only (the week at Gus's): this check plays them on a Friday.)
+            CampaignState.WeekdayOverride = 4;
             _campaignScreen.DebugShowTagCup(0);
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("tag-cup");
@@ -4089,6 +4137,7 @@ namespace YgoCampaign.Game
 
             // Master Tag Cup match 3 as the cup opens (after Master League: Graveyard Kings): its decks come from Houston,
             // so the advice has to name a team you already have (measured: the Tearlaments loaner, 65-75%).
+            CampaignState.WeekdayOverride = null; // Tag Night's steps are done (the Master Tag Cup is any day)
             var winsBeforeMaster = new Dictionary<string, int>(profile.MatchWins);
             var beatenBeforeMaster = new Dictionary<string, int>(profile.Wins);
             int masterCup = _campaign.Circuits.TagCups.ToList().FindIndex(t => t.Name == "Master Tag Cup");
@@ -6231,11 +6280,14 @@ namespace YgoCampaign.Game
             if (FinishBracketDuel()) return;
             if (_campaignTag is { } ct && _watching == null && _campaign.Profile != null)
             {
+                // The week at Gus's: an unwon match plays as its cup's event, read before the record (a won one is a single duel).
+                bool tagUnwon = CalendarEvents.TagUnwon(_campaign.Profile, _campaign.Circuits, ct.cup, ct.match);
                 var tagReward = _campaign.Circuits.RecordTag(_campaign.Profile, ct.cup, ct.match, _board.Winner > 1 ? 2 : _board.Winner,
                     loaner: TeamHasLoaner(_tag, ""), conceded: Conceded);
                 _campaign.EndLiveDuel();
                 _campaign.AfterDuel(tagReward, "", _tally, TeamHasLoaner(_tag, ""), tag: true,
-                    CareerContext(CareerMode.Tag, tagReward, _players[1].Id, _campaign.IsLoanerDeck(_tag?.Decks.ElementAtOrDefault(0) ?? ""), ct.partner), _stats);
+                    CareerContext(CareerMode.Tag, tagReward, _players[1].Id, _campaign.IsLoanerDeck(_tag?.Decks.ElementAtOrDefault(0) ?? ""), ct.partner), _stats,
+                    dayEvent: CalendarEvents.ForTag(_campaign.Circuits, ct.cup, tagUnwon));
                 _campaign.Save();
                 BeginTagResults(ct.cup, ct.match, tagReward, _board.Winner, ct.partner, _tally);
                 // A Yata-lock ending says who's locked (the team), as a round's or a cup's result does.
@@ -6248,10 +6300,12 @@ namespace YgoCampaign.Game
             {
                 // An "Every Era" round (the versus screen let only a legal deck of yours start it).
                 var opponent = _campaign.Library.Rounds[fr].Match.Character;
+                bool roundUnwon = CalendarEvents.RoundUnwon(_campaign.Profile, _campaign.Library, fr); // before the record
                 var reward = _campaign.Library.RecordFinal(_campaign.Profile, fr, _board.Winner > 1 ? 2 : _board.Winner, _pickDeck[0], conceded: Conceded);
                 _campaign.EndLiveDuel();
                 _campaign.AfterDuel(reward, "", _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false,
-                    CareerContext(CareerMode.Final, reward, opponent.Id, _campaign.IsLoanerDeck(_pickDeck[0])), _stats);
+                    CareerContext(CareerMode.Final, reward, opponent.Id, _campaign.IsLoanerDeck(_pickDeck[0])), _stats,
+                    dayEvent: CalendarEvents.ForRound(roundUnwon));
                 _campaign.Save();
                 BeginRoundResults(fr, reward, _board.Winner, _tally);
                 var headline = _board.Winner > 1 ? "Draw!" : _board.Winner == 0 ? "You win!" : $"{opponent.Name} wins!";
@@ -6273,10 +6327,12 @@ namespace YgoCampaign.Game
                 bool built = Library.CountsForStamp(played, played == null ? 0 : _campaign.PassesUsed(played, _campaign.CupRules(lc.cup)));
                 var lendable = Loaners.NameFor(_campaign.Library.Cups[lc.cup].Matches[lc.match].Deck);
                 bool couldLend = _campaign.LoanerDecks().Contains(lendable);
+                bool cupUnwon = CalendarEvents.CupUnwon(_campaign.Profile, _campaign.Library, lc.cup, lc.match); // before the record
                 var reward = _campaign.Library.Record(_campaign.Profile, lc.cup, lc.match, _board.Winner > 1 ? 2 : _board.Winner, loaner: lent, built: built, deck: _pickDeck[0], played: played,
                     conceded: Conceded);
                 _campaign.EndLiveDuel();
-                _campaign.AfterDuel(reward, "", _tally, lent, tag: false, CareerContext(CareerMode.Cup, reward, opponent.Id, lent), _stats);
+                _campaign.AfterDuel(reward, "", _tally, lent, tag: false, CareerContext(CareerMode.Cup, reward, opponent.Id, lent), _stats,
+                    dayEvent: CalendarEvents.ForCup(_campaign.Library, lc.cup, cupUnwon));
                 _campaign.Save();
                 bool newLoaner = !couldLend && _campaign.LoanerDecks().Contains(lendable);
                 BeginCupResults(lc.cup, lc.match, reward, _board.Winner, lent, built, newLoaner, _tally);

@@ -181,6 +181,7 @@ namespace YgoCampaign.Game
                     back: () => ShowGuests(), cycleDeck: cycle,
                     scouts: ScoutsFor((g.Character.Name, theirDeck, g.Character.Id)), stuck: Stuck(GuestList.Key(g, false), false, new[] { g.Character.Id }, theirDeck), quiet: cycled,
                     texts: _campaign.TextsLine(mine, _campaign.Rules(circuit)));
+                VersusDayCost(null); // a guest duel is a single duel (CALENDAR-SPEC 3.1)
                 return;
             }
             // Your partner: the one you picked last on a Tag Cup's screen (anyone you've beaten, or Kit).
@@ -207,6 +208,7 @@ namespace YgoCampaign.Game
                 scouts: ScoutsFor((g.Character.Name, g.Deck, g.Character.Id), (g.Partner.Name, g.PartnerDeck, g.Partner.Id)),
                 stuck: Stuck(GuestList.Key(g, true), true, new[] { g.Character.Id, g.Partner.Id }, g.Deck, g.PartnerDeck), quiet: cycled,
                 texts: _campaign.TextsLine(mine, _campaign.Rules(circuit), partnerDeck));
+            VersusDayCost(null);
         }
 
         private void StartGuestDuel(Guest g, bool tag, string partnerId, int circuit)

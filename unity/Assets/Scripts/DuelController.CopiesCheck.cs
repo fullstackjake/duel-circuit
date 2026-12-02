@@ -647,7 +647,9 @@ namespace YgoCampaign.Game
                     _versusDeck = other;
                     if (_shop.IsOpen) _shop.Close();
                     _campaignScreen.Close();
+                    CampaignState.WeekdayOverride = 4; // Card Shop Tag Night's unwon matches start on Fridays only (the week at Gus's)
                     StartCampaignTag(0, 0, kit.Id);
+                    CampaignState.WeekdayOverride = null;
                     float until = Time.realtimeSinceStartup + 10;
                     while (Time.realtimeSinceStartup < until && _recording?.Partners == null) yield return null;
                     var lentCopies = _lastPartnerCopies ?? new List<CardCopy?>();

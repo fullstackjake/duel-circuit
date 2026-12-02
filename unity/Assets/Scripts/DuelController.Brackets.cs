@@ -45,6 +45,30 @@ namespace YgoCampaign.Game
         /// <summary>For the checks: the last finished bracket's reward (its packs as opened).</summary>
         private BracketReward? _lastBracketReward;
 
+        /// <summary>
+        /// The week at Gus's on a bracket's entry dialog (CALENDAR-SPEC 3.6 and section 10): the day's cost above Enter, Small,
+        /// T.TextMuted (T.Warn when it's more than what's left), right-aligned over the button. Nothing while the calendar is off.
+        /// </summary>
+        private void EntryDayCost(string eventId)
+        {
+            LastEntryCost = "";
+            var text = _campaign.CostText(eventId);
+            var entry = transform.Find("BracketCanvas/Bracket/Entry");
+            if (text.Length == 0 || entry == null) return;
+            var enter = entry.GetComponentsInChildren<UnityEngine.UI.Button>().FirstOrDefault(x => x.GetComponentInChildren<UnityEngine.UI.Text>()?.text.StartsWith("Enter ·") == true);
+            if (enter == null || enter.transform.parent is not RectTransform panel) return;
+            var T = UiTheme.Current;
+            var box = Ui.Box(panel, 230, 752, 420, 34);
+            box.name = "DayCost";
+            var line = Ui.Text(box, text, TextRole.Small, _campaign.CostOverflows(eventId) ? T.Warn : T.TextMuted, TextAnchor.MiddleRight);
+            line.raycastTarget = false;
+            Ui.OneLine(line, UiTheme.Floor);
+            LastEntryCost = text;
+        }
+
+        /// <summary>For checks: the cost line the last entry dialog showed ("" for none).</summary>
+        private string LastEntryCost = "";
+
         private void InitBrackets()
         {
             _bracketScreen = gameObject.AddComponent<BracketScreen>();
@@ -53,14 +77,14 @@ namespace YgoCampaign.Game
             {
                 if (_campaign.Profile is not Profile profile) return;
                 if (Brackets.RunningAt(profile, _campaign.Library, cup)) ShowBracket();
-                else _bracketScreen.ShowEntry(cup);
+                else { _bracketScreen.ShowEntry(cup); EntryDayCost(CalendarEvents.Locals); }
             };
             // Baz's chalkboard: the running bracket of that kind, else its entry dialog over the chalkboard.
             _campaignScreen.ChalkboardClicked += kind =>
             {
                 if (_campaign.Profile is not Profile profile) return;
                 if (profile.Bracket is Bracket running && running.Kind == kind) ShowBracket();
-                else _bracketScreen.ShowAlleyEntry(kind);
+                else { _bracketScreen.ShowAlleyEntry(kind); EntryDayCost(CalendarEvents.Bracket(kind)); }
             };
             // Entered: Hollis's scene about the format the first time, then the bracket.
             _bracketScreen.Entered += cup =>
@@ -278,6 +302,7 @@ namespace YgoCampaign.Game
                 scouts: Scouts((who.Name, them.Deck)), stuck: Stuck(Brackets.Key(b, m), BracketMeasured(them), false, new[] { who.Id }, them.Deck), quiet: cycled,
                 offer: OwnOffer(Brackets.Key(b, m), BracketMeasured(them), false, new[] { who.Id }, rules, () => ShowBracketVersus(cycled: true)),
                 note: TakeOwnedNote(), texts: _campaign.TextsLine(yourDeck, rules));
+            VersusDayCost(CalendarEvents.ForBracket(b)); // your Locals match: the event's time once a day
         }
 
         /// <summary>A round's key in alley-voice.txt's mc: and stream: pools ("round-of-16", "quarter-final", "semi-final", "final").</summary>
@@ -438,6 +463,7 @@ namespace YgoCampaign.Game
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowAlleyBracketVersus(cycled: true); },
                 scouts: scouts, stuck: stuck, offer: offer, quiet: cycled, note: note, arrowsHint: "Arrows: switch between your own decks (the alley doesn't lend).",
                 texts: _campaign.TextsLine(yourDeck, rules));
+            VersusDayCost(CalendarEvents.ForBracket(b)); // your bracket match: the event's time once a day
         }
 
         private void StartBracketDuel()
@@ -537,7 +563,8 @@ namespace YgoCampaign.Game
             if (!alley) _campaign.EndLiveDuel(); // a Locals game's record goes with this save
             // Card unlocks as after any result (a bracket duel is a Library duel: no band).
             _campaign.AfterDuel(result.Reward, "", _tally, loaner, tag: false,
-                CareerContext(alley ? CareerMode.Bracket : CareerMode.Locals, result.Reward, b.Slots[themSlot].Character, loaner), _stats);
+                CareerContext(alley ? CareerMode.Bracket : CareerMode.Locals, result.Reward, b.Slots[themSlot].Character, loaner), _stats,
+                dayEvent: CalendarEvents.ForBracket(b)); // the bracket's event: Locals or Baz's kind (b stays the object recorded)
             // The turn-40 line, as the log has it (alley brackets play under the cap); its first time is a scene.
             string capLine = "";
             if (alley && reason == DuelRunner.ReasonTurnCap && _turnCap != null)

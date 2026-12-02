@@ -254,6 +254,7 @@ namespace YgoCampaign.Game
                 scouts: scouts, quiet: true, note: note, arrowsHint: "Arrows: switch between your own decks (the alley doesn't lend).",
                 texts: _campaign.TextsLine(yourDeck, _campaign.AlleyRulesFor(table)),
                 action: offerFix ? ((string, Action)?)(AlleyFixLabel(table), () => MakeDeckAlleyLegal(table, encore)) : null);
+            VersusDayCost(null); // an alley table is a single duel (CALENDAR-SPEC 3.1)
             if (orvel) OrvelPicker(table, encore);
         }
 

@@ -141,7 +141,8 @@ namespace YgoCampaign.Game
             var result = _campaign.RecordRoad(winner)!;
             _lastRoadResult = result;
             // Gus's Scorebook counts it (a rental: first-times and tiers, never a repeat; its cards wait for the campaign screen).
-            var career = _campaign.CountCareer(_stats, CareerContext(CareerMode.Road, null, rd.Opponent.Id, loaner: true, deck: _campaign.RoadDeckName(rd.Rental)));
+            var career = _campaign.CountCareer(_stats, CareerContext(CareerMode.Road, null, rd.Opponent.Id, loaner: true, deck: _campaign.RoadDeckName(rd.Rental)),
+                dayEvent: CalendarEvents.Road);
             _campaign.Save();
             foreach (var ev in CampaignState.CareerEvents(career)) if (!result.Events.Contains(ev)) result.Events.Add(ev);
             // The panel's summary names what it accomplished ("You beat Vera. Accomplished: Heavy Hitter.").
@@ -152,6 +153,8 @@ namespace YgoCampaign.Game
             var line = winner == 0 ? rd.Opponent.LoseLine : winner == 1 ? rd.Opponent.WinLine : "";
             var summary = result.RunCleared ? "Run cleared!" : result.RunOver ? "The run is over." : result.Won ? $"+{result.MilesEarned} Miles"
                 : result.Draw ? "A draw: the seat again." : $"A strike: {result.StrikesLeft} left.";
+            // The run's duel that ended a day says so under the result (CALENDAR-SPEC 3.7; the Road has no results screen of its own).
+            if (_campaign.TurnLine is string turned) summary += $"   ·   {turned}";
             _view.SetResult(winner == 2 ? "Draw!" : winner == 0 ? "You win!" : $"{rd.Opponent.Name} wins!", line, summary);
             _view.AppendLog($"The Road: {summary}");
             ShowResultsSoon(result.Events, new List<Grant>(), story =>

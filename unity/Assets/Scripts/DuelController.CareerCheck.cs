@@ -998,6 +998,7 @@ namespace YgoCampaign.Game
                 string tagSaid = "", tagShown = "";
                 IEnumerator TagDoor()
                 {
+                    CampaignState.WeekdayOverride = 4; // Card Shop Tag Night's unwon matches start on Fridays only (the week at Gus's)
                     _campaignScreen.DebugShowTagCup(0);
                     yield return new WaitForSecondsRealtime(0.3f);
                     tagShown = _campaignScreen.DebugPickPartner(tagPick.Id).partner;
@@ -1005,6 +1006,7 @@ namespace YgoCampaign.Game
                 }
                 yield return PathWin("23", $"a Tag Cup duel (cup 1, match 1, tag cup open {_campaign.Circuits.IsTagCupOpen(0, np)})", TagDoor, CareerMode.Tag, () => tagLead.Character.Id, true, tagPick.Id,
                     () => $"partner shown \"{tagShown}\", the screen said \"{Plain(tagSaid)}\"");
+                CampaignState.WeekdayOverride = null;
             }
 
             // ---- 24. An alley-bracket duel played by the player (the Brawl's versus; StartBracketDuel, FinishBracketDuel) ----------------

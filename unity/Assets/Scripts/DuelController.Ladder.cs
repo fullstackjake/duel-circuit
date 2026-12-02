@@ -112,6 +112,7 @@ namespace YgoCampaign.Game
                 stuck: Stuck(LadderStreakKey(seat), Array.Empty<MeasuredOption>(), false, new[] { seat.Character.Id }, false, theirDeckName),
                 quiet: cycled, note: TakeOwnedNote(), arrowsHint: "Arrows: switch between your own decks (no loaners on the ladder).",
                 texts: _campaign.TextsLine(mine, rules));
+            VersusDayCost(null); // a ladder seat is a single duel (CALENDAR-SPEC 3.1)
         }
 
         private void StartLadderDuel(string key)
