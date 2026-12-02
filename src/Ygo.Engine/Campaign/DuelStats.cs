@@ -65,7 +65,7 @@ namespace Ygo.Engine.Campaign
         public static IReadOnlyList<string> Keys { get; } = new[]
         {
             "played", "monsters", "effectmon", "normalmon", "spells", "traps", "moneffects", "summons",
-            "fusion", "synchro", "xyz", "link", "turnsummons", "extrakinds", "dealt", "battledmg", "burndmg", "bighit", "turndmg",
+            "fusion", "synchro", "xyz", "link", "extra", "turnsummons", "extrakinds", "dealt", "battledmg", "burndmg", "bighit", "turndmg",
             "taken", "paid", "lowlp", "gap", "first", "second", "turns", "links", "chainlen", "drawn", "extradraws", "turnextradraws",
             "direct", "attacks", "battlekills", "turnkills", "finnormal", "finextra", "finbattle", "fineffect", "youfinished",
         };
@@ -87,6 +87,8 @@ namespace Ygo.Engine.Campaign
                 case "synchro": return Synchro;
                 case "xyz": return Xyz;
                 case "link": return Link;
+                // Extra Deck summons of every kind (CALENDAR-SPEC 7.2): fusion + synchro + xyz + link.
+                case "extra": return Fusion + Synchro + Xyz + Link;
                 case "turnsummons": return Tally.MostSummonsInATurn;
                 case "extrakinds": return ExtraKinds;
                 case "dealt": return Dealt;

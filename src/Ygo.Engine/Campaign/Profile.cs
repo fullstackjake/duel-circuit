@@ -862,6 +862,9 @@ namespace Ygo.Engine.Campaign
         /// repeat pay (4.1), a career tier crossed in play, and the tiers an old save's one-time back-fill met.</summary>
         public const string AccomplishDuel = "accomplish.duel", AccomplishRepeat = "accomplish.repeat",
             AccomplishCareer = "accomplish.career", AccomplishBackfill = "accomplish.backfill";
+        /// <summary>The week at Gus's, Stage 2 (docs/dev/CALENDAR-SPEC-2026-12-01.md 7.3), sources only: a daily challenge and a
+        /// weekly challenge paid once their duel minimum is met, together at most the week cap (<see cref="Accomplishments.AfterDuel"/>).</summary>
+        public const string AccomplishDay = "accomplish.day", AccomplishWeek = "accomplish.week";
 
         // ---- Sinks ----
         /// <summary>Real boosters and selection (house) packs (<see cref="PackSet.Sink"/>), and booster boxes (<see cref="BoosterBox"/>).</summary>
@@ -1601,6 +1604,9 @@ namespace Ygo.Engine.Campaign
                     // The Scorebook's "acc" and "title" lines (CareerStats.Write; "plate" is the binder engravings').
                     case "acc":
                     case "title":
+                    // The week at Gus's Stage 2 challenge records (CareerStats.Write): matched whole, never by the "acc" line.
+                    case "accday":
+                    case "accweek":
                         profile.Career.ReadLine(key, parts, rest);
                         break;
                     // The Borrowed Road's "road*" lines (RoadState.Write), the Scorebook's "career*" lines (CareerStats.Write); any
@@ -1623,6 +1629,8 @@ namespace Ygo.Engine.Campaign
             }
             Brackets.AfterLoad(profile);
             profile.Calendar.AfterLoad();   // only today's events and purchases, this week's Picks
+            // Stage 2's day and week records: only today's and this week's (a stale line is a held challenge forfeited).
+            profile.Career.AfterLoad(profile.Calendar.Day, profile.Calendar.WeekOf(profile.Calendar.Day));
             profile.Road.DropBroken();   // a Road run that didn't load whole is dropped (nothing counted)
             foreach (var b in profile.Binders.Values) b.Cards.RemoveAll(c => c == null);
             // Ban Passes are earned only now: slots bought when they were sold come back as DP.

@@ -31,6 +31,9 @@ namespace Ygo.Engine.Campaign
         /// <summary>The recorded result; null for the Road and settled alley stakes.</summary>
         public DuelReward? Reward;
         public DateTime When = DateTime.Now;
+        /// <summary>The <c>bigevent</c> flag (CALENDAR-SPEC 7.2): set by the caller for a Locals title, a Library cup cleared by this
+        /// win, or a Ladder rung first climbed.</summary>
+        public bool BigEvent;
         /// <summary>Set by <see cref="Accomplishments.AfterDuel"/>: this duel is counted; a second call with it counts nothing. Not saved.</summary>
         internal bool Counted;
 
@@ -88,6 +91,11 @@ namespace Ygo.Engine.Campaign
         /// <summary>First-times, repeats (First false) and tiers, in that order.</summary>
         public List<AccEarned> Earned = new List<AccEarned>();
         public int FirstDp, RepeatDp, CareerDp, BackfillDp;
+        /// <summary>Calendar DP paid by this result (CALENDAR-SPEC 7.3): daily challenges and weekly challenges settled. Each one paid
+        /// is also in <see cref="Earned"/> (First true, its rewards the dp actually paid; none when the week cap was reached).</summary>
+        public int DayDp, WeekDp;
+        /// <summary>Day and week challenges this duel met (paid now, or held until the duel minimum is reached).</summary>
+        public List<AccDef> ChallengesMet = new List<AccDef>();
         /// <summary>Card Tokens paid: the tokens: rewards of the first-times and tiers earned.</summary>
         public int Tokens => Earned.Where(e => e.First || e.Tier > 0).SelectMany(e => e.Rewards).Where(r => r.Kind == "tokens").Sum(r => r.Amount);
         /// <summary>Keys of 3.3 that this duel set.</summary>
@@ -96,15 +104,17 @@ namespace Ygo.Engine.Campaign
         public List<string> Events = new List<string>();
         /// <summary>Added: the scenes a <c>scene:</c> reward asks to play (story.txt scene ids; none in the shipped data).</summary>
         public List<string> Scenes = new List<string>();
-        public int Dp => FirstDp + RepeatDp + CareerDp + BackfillDp;
+        public int Dp => FirstDp + RepeatDp + CareerDp + BackfillDp + DayDp + WeekDp;
     }
 
     /// <summary>
     /// Accomplishments (docs/dev/CAREER-SPEC-2026-12-01.md): the data (campaign/accomplishments.txt), the rules (first-time pay,
     /// repeat pay, career tiers, the streak, Many Hands, the back-fill) and the one entry point after a duel settles,
-    /// <see cref="AfterDuel"/>, called outside every record method. Every DP move is <see cref="Profile.Earn"/> with one of the four
-    /// accomplish kinds; tokens are the tiers' (and any reward's) <c>profile.Tokens += n</c>; no EXP. Day and week entries parse
-    /// and validate and never pay or list until a calendar runs (<see cref="NullCalendar"/>).
+    /// <see cref="AfterDuel"/>, called outside every record method. Every DP move is <see cref="Profile.Earn"/> with one of the six
+    /// accomplish kinds; tokens are the tiers' (and any reward's) <c>profile.Tokens += n</c>; no EXP. Day and week entries are the
+    /// week calendar's daily and weekly challenges (docs/dev/CALENDAR-SPEC-2026-12-01.md 7): they never pay or list while no
+    /// calendar runs (<see cref="NullCalendar"/>) or its schedule sets no challenge rules, never enter <see cref="CareerStats.Earned"/>
+    /// (their records are <see cref="CareerStats.DayAccs"/> and <see cref="CareerStats.WeekAccs"/>) and are never back-filled.
     /// </summary>
     public sealed class Accomplishments
     {
@@ -135,7 +145,7 @@ namespace Ygo.Engine.Campaign
 
         private static readonly string[] Weekdays = { "mon", "tue", "wed", "thu", "fri", "sat", "sun" };
         private static readonly string[] Modes = Enum.GetNames(typeof(CareerMode)).Select(n => n.ToLowerInvariant()).ToArray();
-        private static readonly string[] Flags = { "won", "second", "tag", "own" };
+        private static readonly string[] Flags = { "won", "second", "tag", "own", "newdeck", "revenge", "bigevent" };
         private static readonly string[] RewardKinds = { "dp", "tokens", "title", "poster", "album", "scene" };
 
         /// <summary>Reads campaign/accomplishments.txt from <paramref name="campaignDir"/> (none there: <see cref="Empty"/>) and makes its
@@ -198,6 +208,9 @@ namespace Ygo.Engine.Campaign
                     if (d.Need.Count == 0) _problems.Add($"{d.Id}: need: missing");
                 }
                 if (d.Repeat.Count > 0 && d.Scope != AccScope.Duel) _problems.Add($"{d.Id}: repeat: on a {Scope(d.Scope)} entry");
+                // A challenge pays calendar DP under the week cap: one dp: reward and nothing else.
+                if ((d.Scope == AccScope.Day || d.Scope == AccScope.Week) && d.Pays.Count == 1 && (d.Pays[0].Count != 1 || d.Pays[0][0].Kind != "dp"))
+                    _problems.Add($"{d.Id}: a {Scope(d.Scope)} entry pays one dp: reward only");
                 if (d.Scope == AccScope.Day && !daysSet) _problems.Add($"{d.Id}: a day entry needs days:");
                 if (d.Scope != AccScope.Day && daysSet) _problems.Add($"{d.Id}: days: on a {Scope(d.Scope)} entry");
                 if (d.Hidden && d.Pays.Any(g => g.Any(r => r.Kind == "dp"))) _problems.Add($"{d.Id}: a hidden entry pays no dp:");
@@ -416,7 +429,12 @@ namespace Ygo.Engine.Campaign
         {
             if (Flags.Contains(check)) return null;
             if (check.StartsWith("mode:", StringComparison.Ordinal))
-                return Modes.Contains(check.Substring(5)) ? null : $"unknown mode {check.Substring(5)}";
+            {
+                var list = check.Substring(5).Split(',');
+                foreach (var m in list)
+                    if (!Modes.Contains(m)) return m.Length == 0 ? $"an empty mode in {check}" : $"unknown mode {m}";
+                return list.Distinct().Count() == list.Length ? null : $"a mode named twice in {check}";
+            }
             if (!SplitCheck(check, out var key, out _, out _)) return $"unknown flag or check {check}";
             return KnownKey(key) ? null : $"unknown key {key}";
         }
@@ -425,8 +443,9 @@ namespace Ygo.Engine.Campaign
         {
             if (key.StartsWith("career.", StringComparison.Ordinal)) return CareerStats.Keys.Contains(key.Substring(7));
             if (key.StartsWith("best.", StringComparison.Ordinal)) return CareerStats.BestKeys.Contains(key.Substring(5));
-            if (key.StartsWith("day.", StringComparison.Ordinal)) return DuelStats.Keys.Contains(key.Substring(4)) || CareerStats.Keys.Contains(key.Substring(4));
-            if (key.StartsWith("week.", StringComparison.Ordinal)) return DuelStats.Keys.Contains(key.Substring(5)) || CareerStats.Keys.Contains(key.Substring(5));
+            // The calendar's buckets (7.2): a day keeps every per-duel key and duels, wins; a week keeps duels, wins and its four sets.
+            if (key.StartsWith("day.", StringComparison.Ordinal)) return CareerStats.IsDayBucketKey(key.Substring(4));
+            if (key.StartsWith("week.", StringComparison.Ordinal)) return CareerStats.IsWeekKey(key.Substring(5));
             return DuelStats.Keys.Contains(key);
         }
 
@@ -533,7 +552,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>What the list shows: duel and career entries (a secret once earned); day and week ones only while a calendar runs.</summary>
         public IReadOnlyList<AccDef> Listed(Profile profile, IGameCalendar? calendar = null)
         {
-            bool running = calendar?.Running == true;
+            bool running = calendar?.Running == true && ChallengesOn(calendar);
             return _all.Where(d => (d.Scope == AccScope.Duel || d.Scope == AccScope.Career || running) && (!d.Hidden || IsEarned(profile, d))).ToList();
         }
 
@@ -606,16 +625,23 @@ namespace Ygo.Engine.Campaign
             }
             Streak(profile, context, won, lost, result, date);
 
+            // Stage 2 (CALENDAR-SPEC 7): only a counted duel under a calendar whose challenges are on. Its flags are read before
+            // this duel's buckets, sets and last result are written; its challenges are checked after them.
+            bool stage2 = calendar != null && calendar.Running && ChallengesOn(calendar) && GameCalendar.Counts(context.End);
+            var facts = stage2 ? CountCalendar(profile, stats, context, calendar!, won, lost) : null;
+
             if (plays) CountPlays(profile, stats!, context, won, result, date);
 
             // In-duel accomplishments (wins of a duel that ended naturally, with stats), then the repeat pay.
+            var metDuel = new List<string>();
             if (plays && won)
             {
                 int eligible = 0;
                 var repeats = new List<AccEarned>();
                 foreach (var d in _all)
                 {
-                    if (d.Scope != AccScope.Duel || (context.Tag && !d.Tag) || !Met(profile, d, stats!, context)) continue;
+                    if (d.Scope != AccScope.Duel || (context.Tag && !d.Tag) || !Met(profile, d, stats!, context, facts)) continue;
+                    metDuel.Add(d.Id);
                     // A record that is already there was earned at least once, whatever its count says (a hand-edited "acc <id> 0 ...").
                     if (!career.Earned.TryGetValue(d.Id, out var rec)) career.Earned[d.Id] = rec = new AccRecord { Id = d.Id };
                     else if (rec.Times <= 0) rec.Times = 1;
@@ -646,6 +672,14 @@ namespace Ygo.Engine.Campaign
             // Career tiers, read after this duel's counts: every counted duel but a concession or a quit (null stats included,
             // so a win counted without stats pays its tier now, not on a later duel).
             if (!quit) Tiers(profile, Ledger.AccomplishCareer, result, date, backfill: false);
+
+            // Stage 2: this duel's in-duel accomplishments join the week's set (one-on-one), then the challenges and Settle.
+            if (stage2)
+            {
+                if (!context.Tag) foreach (var id in metDuel) profile.Career.WeekSetAdd(CareerStats.Accs, id);
+                CheckChallenges(profile, stats, context, calendar!, facts!, result);
+                Settle(profile, calendar!, result);
+            }
 
             // The Scorebook's scene: the save's first accomplishment, or its third counted duel if none came first.
             bool anyEarnedNow = career.Earned.Values.Any(a => a.Times > 0 || a.Tier > 0);
@@ -782,33 +816,299 @@ namespace Ygo.Engine.Campaign
             if (!result.NewBests.Contains(key)) result.NewBests.Add(key);
         }
 
-        /// <summary>Whether an entry's need: holds for this duel.</summary>
-        private bool Met(Profile profile, AccDef d, DuelStats s, DuelContext context)
+        /// <summary>
+        /// Whether an entry's need: holds for this duel. Null stats (a counted duel without them): a per-duel key or "second" fails.
+        /// Null facts (no calendar challenges): newdeck, revenge and day./week. operands fail.
+        /// </summary>
+        private bool Met(Profile profile, AccDef d, DuelStats? s, DuelContext context, CalendarFacts? facts)
         {
             foreach (var check in d.Need)
             {
                 switch (check)
                 {
                     case "won": if (context.Winner != 0) return false; continue;
-                    case "second": if (!s.Tally.WentSecond) return false; continue;
+                    case "second": if (s == null || !s.Tally.WentSecond) return false; continue;
                     case "tag": if (!context.Tag) return false; continue;
                     case "own": if (context.Loaner) return false; continue;
+                    case "newdeck": if (facts == null || !facts.NewDeck) return false; continue;
+                    case "revenge": if (facts == null || !facts.Revenge) return false; continue;
+                    case "bigevent": if (!context.BigEvent) return false; continue;
                 }
                 if (check.StartsWith("mode:", StringComparison.Ordinal))
                 {
-                    if (context.Mode.ToString().ToLowerInvariant() != check.Substring(5)) return false;
+                    var mode = context.Mode.ToString().ToLowerInvariant();
+                    if (!check.Substring(5).Split(',').Contains(mode)) return false;
                     continue;
                 }
                 if (!SplitCheck(check, out var key, out var op, out var n)) return false;
                 int value;
+                var career = profile.Career;
                 if (key.StartsWith("career.", StringComparison.Ordinal) || key.StartsWith("best.", StringComparison.Ordinal)) value = Value(profile, key);
-                else if (key.StartsWith("day.", StringComparison.Ordinal) || key.StartsWith("week.", StringComparison.Ordinal)) return false;   // no calendar yet
-                else if (DuelStats.Keys.Contains(key)) value = s.Value(key);
+                else if (key.StartsWith("day.", StringComparison.Ordinal))
+                {
+                    if (facts == null) return false;
+                    value = career.DayBuckets.TryGetValue(key.Substring(4), out var dv) ? dv : 0;
+                }
+                else if (key.StartsWith("week.", StringComparison.Ordinal))
+                {
+                    if (facts == null) return false;
+                    var wk = key.Substring(5);
+                    value = CareerStats.WeekSetNames.Contains(wk) ? career.WeekSetSize(wk) : career.WeekBuckets.TryGetValue(wk, out var wv) ? wv : 0;
+                }
+                else if (DuelStats.Keys.Contains(key))
+                {
+                    if (s == null) return false;
+                    value = s.Value(key);
+                }
                 else return false;
                 bool ok = op == ">=" ? value >= n : op == "<=" ? value <= n : value == n;
                 if (!ok) return false;
             }
             return true;
+        }
+
+        // ---- Stage 2: daily and weekly challenges (docs/dev/CALENDAR-SPEC-2026-12-01.md 7) ------------------------------
+
+        /// <summary>A day or week challenge's state today / this week.</summary>
+        public enum ChallengeState { Open, Held, Paid }
+
+        /// <summary>A counted duel's Stage 2 flags, read before the duel's own buckets, sets and last result are written.</summary>
+        private sealed class CalendarFacts { public bool NewDeck, Revenge; }
+
+        /// <summary>The calendar's challenges run: its schedule set the Stage 2 rules (a Stage 1 file: none).</summary>
+        private static bool ChallengesOn(IGameCalendar? calendar) =>
+            calendar != null && calendar.Running && (calendar.DailyMin > 0 || calendar.WeeklyMin > 0 || calendar.WeekCap > 0);
+
+        /// <summary>The week entries, in file order.</summary>
+        public IReadOnlyList<AccDef> Weeklies => _all.Where(d => d.Scope == AccScope.Week).ToList();
+
+        /// <summary>
+        /// 7.4: the day entries that can be offered today: <c>days:</c> names today's weekday or "any", every <c>mode:</c> check
+        /// names a mode open in this save (circuit always; <paramref name="modeOpen"/> for the rest), not hidden; sorted by id
+        /// (ordinal). Empty while no calendar runs or its challenges are off.
+        /// </summary>
+        public IReadOnlyList<AccDef> Offerable(IGameCalendar calendar, Func<string, bool> modeOpen)
+        {
+            if (!ChallengesOn(calendar)) return Array.Empty<AccDef>();
+            var weekday = Weekdays[((calendar.Weekday % 7) + 7) % 7];
+            bool Open(string mode) => mode == "circuit" || (modeOpen != null && modeOpen(mode));
+            return _all.Where(d => d.Scope == AccScope.Day && !d.Hidden && (d.Days.Contains("any") || d.Days.Contains(weekday))
+                                   && d.Need.Where(c => c.StartsWith("mode:", StringComparison.Ordinal)).All(c => c.Substring(5).Split(',').Any(Open)))
+                .OrderBy(d => d.Id, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>
+        /// Today's daily (7.4): <c>Offerable[Seed(DailySalt) % count]</c>, written as <c>calendardaily &lt;Day&gt; &lt;id or -&gt;</c>;
+        /// returns the id (null for "-", or when challenges are off: nothing written). Fixed at the day's start: a daily already
+        /// saved for today is kept and returned, so a mode opening mid-day changes nothing until tomorrow.
+        /// </summary>
+        public string? ChooseDaily(Profile profile, GameCalendar calendar, Func<string, bool> modeOpen)
+        {
+            if (!calendar.ChallengesOn) return null;
+            var state = calendar.State;
+            if (state.DailyDay != state.Day)
+            {
+                var list = Offerable(calendar, modeOpen);
+                state.DailyId = list.Count == 0 ? "-" : list[(int)(calendar.Seed(GameCalendar.DailySalt) % (uint)list.Count)].Id;
+                state.DailyDay = state.Day;
+            }
+            return state.DailyId == "-" || state.DailyId.Length == 0 ? null : state.DailyId;
+        }
+
+        /// <summary>
+        /// The <see cref="GameCalendar.DayStarted"/> step (the app subscribes): held dailies are forfeited and today's buckets
+        /// dropped; on a new week held weeklies are forfeited and <c>calendarpaid</c>, the week's buckets and sets dropped; then
+        /// the new day's daily is chosen. Pays nothing; the caller saves.
+        /// </summary>
+        public void OnDayStarted(Profile profile, GameCalendar calendar, int oldDay, int newDay, Func<string, bool> modeOpen)
+        {
+            var career = profile.Career;
+            career.StartDay(newDay);
+            var state = profile.Calendar;
+            int newWeek = state.WeekOf(newDay);
+            if (state.WeekOf(oldDay) != newWeek || (career.ChallengeWeek >= 0 && career.ChallengeWeek != newWeek))
+            {
+                career.StartWeek(newWeek);
+                state.PaidWeek = -1;
+                state.PaidDp = 0;
+            }
+            ChooseDaily(profile, calendar, modeOpen);
+        }
+
+        /// <summary>At load: chooses today's daily when its line is missing (a Stage 1 save, or a first load); true when it wrote.</summary>
+        public bool EnsureDaily(Profile profile, GameCalendar calendar, Func<string, bool> modeOpen)
+        {
+            if (!calendar.ChallengesOn || calendar.State.DailyDay == calendar.State.Day) return false;
+            ChooseDaily(profile, calendar, modeOpen);
+            return true;
+        }
+
+        /// <summary>Today's offered day entry, or null.</summary>
+        public AccDef? DailyDef(IGameCalendar calendar)
+        {
+            var id = ChallengesOn(calendar) ? calendar.DailyOffer : null;
+            return id == null ? null : _all.FirstOrDefault(d => d.Id == id && d.Scope == AccScope.Day);
+        }
+
+        /// <summary>Open, Held (met, waiting for the duel minimum) or Paid, for today (a day entry) or this week (a week entry).</summary>
+        public ChallengeState StateOf(Profile profile, IGameCalendar calendar, AccDef def)
+        {
+            var career = profile.Career;
+            if (calendar == null || !calendar.Running) return ChallengeState.Open;
+            bool paid;
+            if (def.Scope == AccScope.Day && career.ChallengeDay == calendar.Day && career.DayAccs.TryGetValue(def.Id, out paid))
+                return paid ? ChallengeState.Paid : ChallengeState.Held;
+            if (def.Scope == AccScope.Week && career.ChallengeWeek == calendar.Week && career.WeekAccs.TryGetValue(def.Id, out paid))
+                return paid ? ChallengeState.Paid : ChallengeState.Held;
+            return ChallengeState.Open;
+        }
+
+        /// <summary>Calendar DP paid this week (<c>calendarpaid</c>), never above the week cap.</summary>
+        public int PaidThisWeek(Profile profile, IGameCalendar calendar)
+        {
+            var state = profile.Calendar;
+            if (calendar == null || !calendar.Running || state.PaidWeek != calendar.Week) return 0;
+            return Math.Max(0, Math.Min(state.PaidDp, calendar.WeekCap));
+        }
+
+        /// <summary>
+        /// Close up's line (7.4): what it forfeits, or null when nothing is held. "Trap Day is met but needs one more duel today to
+        /// pay." Weeklies are named only when Close up ends the week ("... this week to pay.").
+        /// </summary>
+        public string? ForfeitNote(Profile profile, IGameCalendar calendar)
+        {
+            if (!ChallengesOn(calendar)) return null;
+            var career = profile.Career;
+            var lines = new List<string>();
+            if (career.ChallengeDay == calendar.Day)
+            {
+                var held = career.DayAccs.Where(a => !a.Value).Select(a => Find(a.Key)).Where(d => d != null && d.Scope == AccScope.Day)
+                    .OrderBy(d => d!.Id, StringComparer.Ordinal).Select(d => d!.Name).ToList();
+                if (held.Count > 0) lines.Add(HeldLine(held, Math.Max(1, calendar.DailyMin - calendar.DuelsToday), "today"));
+            }
+            bool endsWeek = profile.Calendar.WeekOf(calendar.Day + 1) != calendar.Week;
+            if (endsWeek && career.ChallengeWeek == calendar.Week)
+            {
+                var held = Weeklies.Where(d => career.WeekAccs.TryGetValue(d.Id, out var paid) && !paid).Select(d => d.Name).ToList();
+                if (held.Count > 0) lines.Add(HeldLine(held, Math.Max(1, calendar.WeeklyMin - calendar.DuelsThisWeek), "this week"));
+            }
+            return lines.Count == 0 ? null : string.Join(" ", lines);
+        }
+
+        /// <summary>The chip's tooltip line: "Today: Trap Day · Play 4 Trap Cards today", then " · met, pays after one more duel" or " · paid"; null when no daily.</summary>
+        public string? DailyLine(Profile profile, IGameCalendar calendar)
+        {
+            var d = DailyDef(calendar);
+            if (d == null) return null;
+            var line = $"Today: {d.Name} · {d.Text}";
+            switch (StateOf(profile, calendar, d))
+            {
+                case ChallengeState.Held: return $"{line} · met, pays after {MoreDuels(Math.Max(1, calendar.DailyMin - calendar.DuelsToday))}";
+                case ChallengeState.Paid: return $"{line} · paid";
+                default: return line;
+            }
+        }
+
+        private static string HeldLine(IReadOnlyList<string> names, int more, string when) =>
+            $"{JoinNames(names)} {(names.Count == 1 ? "is" : "are")} met but need{(names.Count == 1 ? "s" : "")} {MoreDuels(more)} {when} to pay.";
+
+        /// <summary>"A", "A and B", "A, B and C".</summary>
+        private static string JoinNames(IReadOnlyList<string> names) =>
+            names.Count <= 1 ? string.Join("", names) : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1];
+
+        private static readonly string[] Numbers = { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve" };
+
+        /// <summary>"one more duel", "two more duels", "15 more duels".</summary>
+        private static string MoreDuels(int n) =>
+            $"{(n >= 0 && n < Numbers.Length ? Numbers[n] : n.ToString(CultureInfo.InvariantCulture))} more duel{(n == 1 ? "" : "s")}";
+
+        /// <summary>
+        /// 7.2 for one counted duel: moves the records to today and this week, reads the flags (newdeck, revenge), then adds the
+        /// buckets (one-on-one with stats: every per-duel key; every duel: duels, wins), the week sets (a win: the weekday and the
+        /// opponent; an own-deck one-on-one win: the deck) and the last result against this opponent (one-on-one).
+        /// </summary>
+        private static CalendarFacts CountCalendar(Profile profile, DuelStats? stats, DuelContext context, IGameCalendar calendar, bool won, bool lost)
+        {
+            var career = profile.Career;
+            career.StartDay(calendar.Day);
+            career.StartWeek(calendar.Week);
+            var opponent = context.Opponent ?? "";
+            var deck = context.DeckName ?? "";
+            bool safeOpponent = CareerStats.IsSafeId(opponent) && !opponent.Contains(',');
+            var facts = new CalendarFacts
+            {
+                NewDeck = !context.Loaner && deck.Length > 0 && !career.WeekSetHas(CareerStats.OwnDecks, deck),
+                Revenge = safeOpponent && career.Last.TryGetValue(opponent, out var last) && last == 'L',
+            };
+
+            CareerStats.AddTo(career.DayBuckets, "duels", 1);
+            CareerStats.AddTo(career.WeekBuckets, "duels", 1);
+            if (won)
+            {
+                CareerStats.AddTo(career.DayBuckets, "wins", 1);
+                CareerStats.AddTo(career.WeekBuckets, "wins", 1);
+                career.WeekSetAdd(CareerStats.WinDays, (((calendar.Weekday % 7) + 7) % 7).ToString(CultureInfo.InvariantCulture));
+                if (safeOpponent) career.WeekSetAdd(CareerStats.Beaten, opponent);
+            }
+            if (!context.Tag)
+            {
+                if (stats != null)
+                    foreach (var key in DuelStats.Keys)
+                        if (key != "duels" && key != "wins") CareerStats.AddTo(career.DayBuckets, key, Math.Max(0, stats.Value(key)));
+                if (won && !context.Loaner && deck.Length > 0 && deck.Length <= CareerStats.DeckNameMax) career.WeekSetAdd(CareerStats.OwnDecks, deck);
+                if (safeOpponent) career.Last[opponent] = won ? 'W' : lost ? 'L' : 'D';
+            }
+            return facts;
+        }
+
+        /// <summary>The offered daily and (when <see cref="IGameCalendar.WeekliesOpen"/>) each weekly, checked once per day / week id: met, held.</summary>
+        private void CheckChallenges(Profile profile, DuelStats? stats, DuelContext context, IGameCalendar calendar, CalendarFacts facts, CareerResult result)
+        {
+            var career = profile.Career;
+            var daily = DailyDef(calendar);
+            if (daily != null && !career.DayAccs.ContainsKey(daily.Id) && (!context.Tag || daily.Tag) && Met(profile, daily, stats, context, facts))
+            {
+                career.DayAccs[daily.Id] = false;
+                result.ChallengesMet.Add(daily);
+            }
+            if (!calendar.WeekliesOpen) return;
+            foreach (var w in Weeklies)
+            {
+                if (career.WeekAccs.ContainsKey(w.Id) || (context.Tag && !w.Tag) || !Met(profile, w, stats, context, facts)) continue;
+                career.WeekAccs[w.Id] = false;
+                result.ChallengesMet.Add(w);
+            }
+        }
+
+        /// <summary>
+        /// 7.3's Settle: today's counted duels at the daily minimum pay the held dailies, this week's at the weekly minimum the held
+        /// weeklies; each pays min(prize, week cap - paid this week) under accomplish.day / accomplish.week and is marked paid (once
+        /// per day or week id, even when the cap leaves it nothing).
+        /// </summary>
+        private void Settle(Profile profile, IGameCalendar calendar, CareerResult result)
+        {
+            var career = profile.Career;
+            var state = profile.Calendar;
+            int cap = Math.Max(0, calendar.WeekCap);
+            void Pay(Dictionary<string, bool> records, AccScope scope, string kind)
+            {
+                foreach (var id in records.Where(r => !r.Value).Select(r => r.Key).OrderBy(k => k, StringComparer.Ordinal).ToList())
+                {
+                    var def = _all.FirstOrDefault(d => d.Id == id && d.Scope == scope);
+                    if (def == null) continue;   // no longer in the data: held, never paid
+                    int prize = def.Pays.Count > 0 ? def.Pays[0].Where(r => r.Kind == "dp").Sum(r => r.Amount) : 0;
+                    int pay = Math.Max(0, Math.Min(prize, cap - PaidThisWeek(profile, calendar)));
+                    records[id] = true;
+                    profile.Earn(kind, pay);
+                    if (state.PaidWeek != calendar.Week) { state.PaidWeek = calendar.Week; state.PaidDp = 0; }
+                    state.PaidDp = CareerStats.Sat(Math.Min(state.PaidDp, cap), pay);
+                    if (scope == AccScope.Day) result.DayDp += pay; else result.WeekDp += pay;
+                    var rewards = pay > 0 ? new List<AccReward> { new AccReward { Kind = "dp", Amount = pay } } : new List<AccReward>();
+                    result.Earned.Add(new AccEarned { Def = def, First = true, Rewards = rewards });
+                }
+            }
+            if (career.ChallengeDay == calendar.Day && calendar.DuelsToday >= calendar.DailyMin) Pay(career.DayAccs, AccScope.Day, Ledger.AccomplishDay);
+            if (career.ChallengeWeek == calendar.Week && calendar.DuelsThisWeek >= calendar.WeeklyMin) Pay(career.WeekAccs, AccScope.Week, Ledger.AccomplishWeek);
         }
 
         /// <summary>Career tiers newly met, paid under <paramref name="kind"/> (a tier crossed in play, or the back-fill's).</summary>

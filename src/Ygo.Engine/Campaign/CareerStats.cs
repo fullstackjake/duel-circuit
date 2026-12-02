@@ -50,6 +50,24 @@ namespace Ygo.Engine.Campaign
         public const string Prefix = "career";
         private const string Since_ = "careersince", Bf = "careerbf", Total_ = "career", Best = "careerbest", Card = "careercard",
             DeckLine = "careerdeck", Hand = "careerhand", Partner = "careerpartner", Acc = "acc", TitleLine = "title";
+        /// <summary>Stage 2's lines (CALENDAR-SPEC 6.2). "accday"/"accweek" are whole keys (Profile.Load routes them here by name).</summary>
+        private const string AccDayLine = "accday", AccWeekLine = "accweek", DayLine = "careerday", WeekLine = "careerweek",
+            WeekSetLine = "careerweekset", LastLine = "careerlast";
+
+        /// <summary>The week sets of 7.2: weekdays won (0 Monday), opponents beaten, own decks won with, in-duel accomplishments met.</summary>
+        public const string WinDays = "windays", Beaten = "beaten", OwnDecks = "owndecks", Accs = "accs";
+        public static IReadOnlyList<string> WeekSetNames { get; } = new[] { WinDays, Beaten, OwnDecks, Accs };
+        /// <summary>The week buckets (7.2): counted duels and wins.</summary>
+        public static IReadOnlyList<string> WeekBucketKeys { get; } = new[] { "duels", "wins" };
+        /// <summary>The day buckets: every per-duel key of <see cref="DuelStats.Keys"/> (one-on-one) and duels, wins (every counted duel).</summary>
+        public static bool IsDayBucketKey(string key) => key == "duels" || key == "wins" || DuelStats.Keys.Contains(key);
+        /// <summary>A week operand: a week bucket or a week set (its size).</summary>
+        public static bool IsWeekKey(string key) => WeekBucketKeys.Contains(key) || WeekSetNames.Contains(key);
+
+        /// <summary>Bounds on what Stage 2 reads back (a hand-edited save can't grow them without end).</summary>
+        private const int SetMax = 500, LastMax = 5000;
+        /// <summary>The longest deck name a week set keeps.</summary>
+        public const int DeckNameMax = 200;
 
         /// <summary>The first day counted (a new save: its start; an old save: its first load). Null: nothing counted yet.</summary>
         public DateTime? Since;
@@ -74,6 +92,73 @@ namespace Ygo.Engine.Campaign
         public Dictionary<string, AccRecord> Earned { get; } = new Dictionary<string, AccRecord>();
         /// <summary>The title worn on your plate ("" for none).</summary>
         public string Title = "";
+
+        // ---- Stage 2 (CALENDAR-SPEC 6.2, 7): one day's and one week's records, kept current by Accomplishments ----
+
+        /// <summary>The day <see cref="DayBuckets"/> and <see cref="DayAccs"/> belong to (-1: none).</summary>
+        public int ChallengeDay = -1;
+        /// <summary>The week <see cref="WeekBuckets"/>, <see cref="WeekSets"/> and <see cref="WeekAccs"/> belong to (-1: none).</summary>
+        public int ChallengeWeek = -1;
+        /// <summary>Today's buckets ("careerday"; only non-zero ones are saved).</summary>
+        public Dictionary<string, int> DayBuckets { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
+        /// <summary>This week's buckets ("careerweek": duels, wins).</summary>
+        public Dictionary<string, int> WeekBuckets { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
+        /// <summary>This week's sets ("careerweekset"), by <see cref="WeekSetNames"/>.</summary>
+        public Dictionary<string, SortedSet<string>> WeekSets { get; } = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        /// <summary>Daily challenges met today: id -> paid ("accday"; false: held, waiting for the day's minimum).</summary>
+        public Dictionary<string, bool> DayAccs { get; } = new Dictionary<string, bool>(StringComparer.Ordinal);
+        /// <summary>Weekly challenges met this week: id -> paid ("accweek").</summary>
+        public Dictionary<string, bool> WeekAccs { get; } = new Dictionary<string, bool>(StringComparer.Ordinal);
+        /// <summary>Your last counted one-on-one result against each opponent ("careerlast"): 'W', 'L' or 'D'.</summary>
+        public Dictionary<string, char> Last { get; } = new Dictionary<string, char>(StringComparer.Ordinal);
+
+        /// <summary>A week set's size (0 when none).</summary>
+        public int WeekSetSize(string set) => WeekSets.TryGetValue(set, out var v) ? v.Count : 0;
+
+        internal bool WeekSetHas(string set, string value) => WeekSets.TryGetValue(set, out var v) && v.Contains(value);
+
+        internal void WeekSetAdd(string set, string value)
+        {
+            if (!WeekSets.TryGetValue(set, out var v)) WeekSets[set] = v = new SortedSet<string>(StringComparer.Ordinal);
+            if (v.Count < SetMax) v.Add(value);
+        }
+
+        internal static void AddTo(Dictionary<string, int> buckets, string key, int n)
+        {
+            if (n <= 0) return;
+            buckets[key] = Sat(buckets.TryGetValue(key, out var v) ? v : 0, n);
+        }
+
+        /// <summary>Moves the day records to <paramref name="day"/>: another day's are dropped (held dailies forfeited).</summary>
+        internal void StartDay(int day)
+        {
+            if (ChallengeDay == day) return;
+            ChallengeDay = day;
+            DayBuckets.Clear();
+            DayAccs.Clear();
+        }
+
+        /// <summary>Moves the week records to <paramref name="week"/>: another week's are dropped (held weeklies forfeited).</summary>
+        internal void StartWeek(int week)
+        {
+            if (ChallengeWeek == week) return;
+            ChallengeWeek = week;
+            WeekBuckets.Clear();
+            WeekSets.Clear();
+            WeekAccs.Clear();
+        }
+
+        /// <summary>After a load: keeps only <paramref name="day"/>'s and <paramref name="week"/>'s records (written by <see cref="Profile.Load"/>).</summary>
+        public void AfterLoad(int day, int week)
+        {
+            if (ChallengeDay >= 0 && ChallengeDay != day) StartDay(day);
+            if (ChallengeWeek >= 0 && ChallengeWeek != week) StartWeek(week);
+            if (DayBuckets.Count == 0 && DayAccs.Count == 0) ChallengeDay = -1;
+            if (WeekBuckets.Count == 0 && WeekSets.Count == 0 && WeekAccs.Count == 0) ChallengeWeek = -1;
+        }
+
+        private bool Stage2Default => DayBuckets.Count == 0 && WeekBuckets.Count == 0 && WeekSets.Values.All(v => v.Count == 0)
+                                      && DayAccs.Count == 0 && WeekAccs.Count == 0 && Last.Count == 0;
 
         /// <summary>The keys the bests are kept under (3.3), in the Scorebook's order.</summary>
         public static IReadOnlyList<string> BestKeys { get; } = new[]
@@ -138,7 +223,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>True when <see cref="Write"/> appends nothing.</summary>
         public bool IsDefault =>
             Since == null && !BackfillDone && FromMemory.Count == 0 && Totals.Values.All(v => v == 0) && Bests.Count == 0 && Cards.Count == 0
-            && Decks.Count == 0 && Hands.Count == 0 && Partners.Count == 0 && Earned.Count == 0 && Title.Length == 0;
+            && Decks.Count == 0 && Hands.Count == 0 && Partners.Count == 0 && Earned.Count == 0 && Title.Length == 0 && Stage2Default;
 
         internal static string Day(DateTime when) => when.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -185,6 +270,69 @@ namespace Ygo.Engine.Campaign
             foreach (var a in Earned.Values.OrderBy(a => a.Id, StringComparer.Ordinal))
                 sb.AppendLine($"{Acc} {a.Id} {a.Times} {Dash(a.First)} {a.Tier}");
             if (Title.Length > 0) sb.AppendLine($"{TitleLine} {Title}");
+            WriteStage2(sb);
+        }
+
+        /// <summary>Stage 2's lines (6.2): the day's and week's challenge records, buckets and sets, and the last results.</summary>
+        private void WriteStage2(StringBuilder sb)
+        {
+            static string I(int n) => n.ToString(CultureInfo.InvariantCulture);
+            if (ChallengeDay >= 0)
+            {
+                foreach (var a in DayAccs.OrderBy(a => a.Key, StringComparer.Ordinal))
+                    sb.AppendLine($"{AccDayLine} {I(ChallengeDay)} {(a.Value ? 1 : 0)} {a.Key}");
+                foreach (var b in DayBuckets.Where(b => b.Value > 0).OrderBy(b => b.Key, StringComparer.Ordinal))
+                    sb.AppendLine($"{DayLine} {I(ChallengeDay)} {b.Key} {I(b.Value)}");
+            }
+            if (ChallengeWeek >= 0)
+            {
+                foreach (var a in WeekAccs.OrderBy(a => a.Key, StringComparer.Ordinal))
+                    sb.AppendLine($"{AccWeekLine} {I(ChallengeWeek)} {(a.Value ? 1 : 0)} {a.Key}");
+                foreach (var b in WeekBuckets.Where(b => b.Value > 0).OrderBy(b => b.Key, StringComparer.Ordinal))
+                    sb.AppendLine($"{WeekLine} {I(ChallengeWeek)} {b.Key} {I(b.Value)}");
+                foreach (var set in WeekSetNames)
+                {
+                    if (!WeekSets.TryGetValue(set, out var values) || values.Count == 0) continue;
+                    var text = set == OwnDecks ? string.Join("|", values.Select(EncodeDeck)) : string.Join(",", values);
+                    sb.AppendLine($"{WeekSetLine} {I(ChallengeWeek)} {set} {text}");
+                }
+            }
+            foreach (var l in Last.OrderBy(l => l.Key, StringComparer.Ordinal))
+                sb.AppendLine($"{LastLine} {l.Key} {l.Value}");
+        }
+
+        /// <summary>
+        /// A deck name as one field of "careerweekset &lt;week&gt; owndecks a|b|c": '%', '|', ',', whitespace and control characters
+        /// percent-encoded as %XX (UTF-16 units over 0xFF as %uXXXX), so the field holds no space and splits on '|' safely.
+        /// </summary>
+        public static string EncodeDeck(string name)
+        {
+            var sb = new StringBuilder(name.Length);
+            foreach (var c in name)
+            {
+                if (c == '%' || c == '|' || c == ',' || char.IsWhiteSpace(c) || char.IsControl(c))
+                    sb.Append(c <= 0xFF ? "%" + ((int)c).ToString("X2", CultureInfo.InvariantCulture) : "%u" + ((int)c).ToString("X4", CultureInfo.InvariantCulture));
+                else sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary><see cref="EncodeDeck"/> undone; null for a malformed escape.</summary>
+        public static string? DecodeDeck(string text)
+        {
+            var sb = new StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                var c = text[i];
+                if (c != '%') { sb.Append(c); continue; }
+                bool wide = i + 1 < text.Length && text[i + 1] == 'u';
+                int start = i + (wide ? 2 : 1), len = wide ? 4 : 2;
+                if (start + len > text.Length
+                    || !int.TryParse(text.Substring(start, len), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code)) return null;
+                sb.Append((char)code);
+                i = start + len - 1;
+            }
+            return sb.ToString();
         }
 
         /// <summary>
@@ -247,9 +395,64 @@ namespace Ygo.Engine.Campaign
                 case TitleLine when parts.Length >= 1:
                     Title = parts[0];
                     return true;
+                case AccDayLine when parts.Length == 3 && Int(parts[0], out var aday) && aday >= 0 && aday <= CalendarState.MaxDay
+                                     && (parts[1] == "0" || parts[1] == "1") && Accomplishments.ValidId(parts[2]):
+                    if (!DayLineFits(aday)) return true;   // an older day's line: dropped
+                    DayAccs[parts[2]] = parts[1] == "1" || (DayAccs.TryGetValue(parts[2], out var dpaid) && dpaid);
+                    return true;
+                case AccWeekLine when parts.Length == 3 && Int(parts[0], out var aweek) && aweek >= 0 && aweek <= CalendarState.MaxDay
+                                      && (parts[1] == "0" || parts[1] == "1") && Accomplishments.ValidId(parts[2]):
+                    if (!WeekLineFits(aweek)) return true;
+                    WeekAccs[parts[2]] = parts[1] == "1" || (WeekAccs.TryGetValue(parts[2], out var wpaid) && wpaid);
+                    return true;
+                case DayLine when parts.Length == 3 && Int(parts[0], out var bday) && bday >= 0 && bday <= CalendarState.MaxDay
+                                  && IsDayBucketKey(parts[1]) && Int(parts[2], out var bval):
+                    if (!DayLineFits(bday)) return true;
+                    if (bval > 0) DayBuckets[parts[1]] = Clamp(bval);
+                    return true;
+                case WeekLine when parts.Length == 3 && Int(parts[0], out var bweek) && bweek >= 0 && bweek <= CalendarState.MaxDay
+                                   && WeekBucketKeys.Contains(parts[1]) && Int(parts[2], out var wval):
+                    if (!WeekLineFits(bweek)) return true;
+                    if (wval > 0) WeekBuckets[parts[1]] = Clamp(wval);
+                    return true;
+                case WeekSetLine when parts.Length == 3 && Int(parts[0], out var sweek) && sweek >= 0 && sweek <= CalendarState.MaxDay
+                                      && WeekSetNames.Contains(parts[1]):
+                {
+                    if (!WeekLineFits(sweek)) return true;
+                    var set = parts[1];
+                    foreach (var raw in parts[2].Split(set == OwnDecks ? '|' : ','))
+                    {
+                        if (raw.Length == 0) continue;
+                        string? value = raw;
+                        if (set == WinDays) value = Int(raw, out var wd) && wd >= 0 && wd <= 6 ? wd.ToString(CultureInfo.InvariantCulture) : null;
+                        else if (set == Beaten) value = IsSafeId(raw) && !raw.Contains(',') ? raw : null;
+                        else if (set == Accs) value = Accomplishments.ValidId(raw) ? raw : null;
+                        else { value = DecodeDeck(raw); if (value != null && (value.Length == 0 || value.Length > DeckNameMax)) value = null; }
+                        if (value != null) WeekSetAdd(set, value);
+                    }
+                    return true;
+                }
+                case LastLine when parts.Length == 2 && IsSafeId(parts[0]) && (parts[1] == "W" || parts[1] == "L" || parts[1] == "D"):
+                    if (Last.Count < LastMax || Last.ContainsKey(parts[0])) Last[parts[0]] = parts[1][0];
+                    return true;
                 default:
                     return false;
             }
+        }
+
+        /// <summary>A day line read: true when it belongs to the day kept (a later day replaces what was read; an earlier one is dropped).</summary>
+        private bool DayLineFits(int day)
+        {
+            if (day < ChallengeDay) return false;
+            if (day > ChallengeDay) { ChallengeDay = day; DayBuckets.Clear(); DayAccs.Clear(); }
+            return true;
+        }
+
+        private bool WeekLineFits(int week)
+        {
+            if (week < ChallengeWeek) return false;
+            if (week > ChallengeWeek) { ChallengeWeek = week; WeekBuckets.Clear(); WeekSets.Clear(); WeekAccs.Clear(); }
+            return true;
         }
 
         /// <summary>The line after its first <paramref name="skip"/> fields (each followed by one space): the free text, as written.</summary>

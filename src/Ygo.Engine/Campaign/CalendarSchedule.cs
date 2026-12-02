@@ -56,10 +56,13 @@ namespace Ygo.Engine.Campaign
         public int PickOff { get; private set; } = 15;
         public int PickPacks { get; private set; } = 10;
         public int TournamentPrice { get; private set; } = 150;
-        /// <summary>Stage 2's rules: 0 until built (the parser reports them as unknown rules for now).</summary>
+        /// <summary>Stage 2's rules (CALENDAR-SPEC 7.3): counted duels a day and a week before challenges pay, and the calendar DP a
+        /// week pays at most. 0 until a rule: line sets them; all three at 0 (a Stage 1 file) means challenges are off.</summary>
         public int DailyMin { get; private set; }
         public int WeeklyMin { get; private set; }
         public int WeekCap { get; private set; }
+        /// <summary>Some Stage 2 rule is set: the daily and weekly challenges run.</summary>
+        public bool Challenges => DailyMin > 0 || WeeklyMin > 0 || WeekCap > 0;
         /// <summary>Always 7, Monday first (a weekday without a day: line keeps its plain name and reports a problem).</summary>
         public IReadOnlyList<CalendarDay> Days => _days;
         public IReadOnlyList<CalendarEvent> Events => _events;
@@ -169,6 +172,10 @@ namespace Ygo.Engine.Campaign
             foreach (var p in s._products.Where(p => p.Days.Count == 0)) s._problems.Add($"product {p.Id}: no only: line");
             if (s._products.Count > 0) s._any = true;
             if (s.CloseUpAfter > s.DayTime) s._problems.Add($"rule closeup-after {s.CloseUpAfter}: more than day-time {s.DayTime}");
+            if (s.Challenges && (s.DailyMin == 0 || s.WeeklyMin == 0 || s.WeekCap == 0))
+                s._problems.Add("rules daily-min, weekly-min and week-cap: give all three or none");
+            if (s.DailyMin > 0 && s.WeeklyMin > 0 && s.WeeklyMin < 5 * s.DailyMin)
+                s._problems.Add($"rule weekly-min {s.WeeklyMin}: less than 5 x daily-min {s.DailyMin}");
             return s;
         }
 
@@ -191,6 +198,9 @@ namespace Ygo.Engine.Campaign
                 "pick-off" => (0, 30),
                 "pick-packs" => (0, 20),
                 "tournament-price" => (100, 300),
+                "daily-min" => (1, 12),
+                "weekly-min" => (1, 100),
+                "week-cap" => (100, 5000),
                 _ => null,
             };
             if (range == null) { _problems.Add($"{where}: unknown rule {name}"); return; }
@@ -207,6 +217,9 @@ namespace Ygo.Engine.Campaign
                 case "pick-off": PickOff = n; break;
                 case "pick-packs": PickPacks = n; break;
                 case "tournament-price": TournamentPrice = n; break;
+                case "daily-min": DailyMin = n; break;
+                case "weekly-min": WeeklyMin = n; break;
+                case "week-cap": WeekCap = n; break;
             }
         }
 

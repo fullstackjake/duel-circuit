@@ -25,6 +25,17 @@ namespace Ygo.Engine.Campaign
         int Weekday { get; }
         /// <summary>(old Day, new Day), raised only between duels: inside the result (or Close up) that turned the day, before the caller saves.</summary>
         event Action<int, int>? DayStarted;
+        /// <summary>Counted duels today and this week (Stage 2's minimums read them after the result's count).</summary>
+        int DuelsToday { get; }
+        int DuelsThisWeek { get; }
+        /// <summary>Today's daily challenge id, fixed at the day's start and saved; null when none (or challenges are off).</summary>
+        string? DailyOffer { get; }
+        /// <summary>Weeklies are checked: the save's first week started on a Monday, or a later week (CALENDAR-SPEC 7.3).</summary>
+        bool WeekliesOpen { get; }
+        /// <summary>The schedule's Stage 2 rules (all 0: challenges off).</summary>
+        int DailyMin { get; }
+        int WeeklyMin { get; }
+        int WeekCap { get; }
     }
 
     /// <summary>No calendar: not running, day 0, nothing ever starts.</summary>
@@ -38,6 +49,13 @@ namespace Ygo.Engine.Campaign
         public int Day => 0;
         public int Week => 0;
         public int Weekday => 0;
+        public int DuelsToday => 0;
+        public int DuelsThisWeek => 0;
+        public string? DailyOffer => null;
+        public bool WeekliesOpen => false;
+        public int DailyMin => 0;
+        public int WeeklyMin => 0;
+        public int WeekCap => 0;
 
         public event Action<int, int>? DayStarted
         {
@@ -61,7 +79,8 @@ namespace Ygo.Engine.Campaign
     public sealed class CalendarState
     {
         public const string Prefix = "calendar";
-        private const string Seen = "calendarseen", EventLine = "calendarevent", PickLine = "calendarpick", BoughtLine = "calendarbought";
+        private const string Seen = "calendarseen", EventLine = "calendarevent", PickLine = "calendarpick", BoughtLine = "calendarbought",
+            DailyLine = "calendardaily", PaidLine = "calendarpaid";
         public const int NewSaveWeekday = 2, OldSaveWeekday = 4;      // Wednesday, Friday
         public bool Started;
         public int Day, StartWeekday, Spent, DuelsToday, DuelsWeek, SeenDay = -1;
@@ -69,6 +88,12 @@ namespace Ygo.Engine.Campaign
         public Dictionary<string, CalendarEventDay> Events = new Dictionary<string, CalendarEventDay>();  // event id -> today
         public SortedDictionary<int, string> Picks = new SortedDictionary<int, string>();                // day -> code or "-"
         public Dictionary<string, CalendarBought> Bought = new Dictionary<string, CalendarBought>();      // thing -> today
+        /// <summary>Stage 2: the day <see cref="DailyId"/> was chosen for (-1: none) and its id ("-": nothing offerable). "calendardaily".</summary>
+        public int DailyDay = -1;
+        public string DailyId = "-";
+        /// <summary>Stage 2: the week <see cref="PaidDp"/> belongs to (-1: none), and the calendar DP paid that week. "calendarpaid".</summary>
+        public int PaidWeek = -1;
+        public int PaidDp;
 
         /// <summary>A new save: day 0, a Wednesday, the first day; the campaign screen has nothing to show yet.</summary>
         public static CalendarState NewSave() => new CalendarState { Started = true, StartWeekday = NewSaveWeekday, FirstDay = true, SeenDay = 0 };
@@ -76,7 +101,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>An old save's first load with a schedule: day 0, a Friday, the first day; SeenDay -1, so the note shows.</summary>
         public static CalendarState OldSave() => new CalendarState { Started = true, StartWeekday = OldSaveWeekday, FirstDay = true, SeenDay = -1 };
 
-        public bool IsDefault => !Started && SeenDay < 0 && Events.Count == 0 && Picks.Count == 0 && Bought.Count == 0;
+        public bool IsDefault => !Started && SeenDay < 0 && Events.Count == 0 && Picks.Count == 0 && Bought.Count == 0 && DailyDay < 0 && PaidWeek < 0;
 
         /// <summary>The week of a day: (day + StartWeekday) / 7.</summary>
         public int WeekOf(int day) => (day + StartWeekday) / 7;
@@ -88,6 +113,8 @@ namespace Ygo.Engine.Campaign
             foreach (var k in Bought.Where(b => b.Value.Day != Day).Select(b => b.Key).ToList()) Bought.Remove(k);
             int week = WeekOf(Day);
             foreach (var d in Picks.Keys.Where(d => d > Day || WeekOf(d) != week).ToList()) Picks.Remove(d);
+            if (DailyDay != Day) { DailyDay = -1; DailyId = "-"; }
+            if (PaidWeek != week) { PaidWeek = -1; PaidDp = 0; }
         }
 
         /// <summary>The save lines (6.1); nothing for a default state. Called by <see cref="Profile.Save"/> after the Career's.</summary>
@@ -104,6 +131,8 @@ namespace Ygo.Engine.Campaign
                 sb.AppendLine($"{PickLine} {I(p.Key)} {(p.Value.Length > 0 ? p.Value : "-")}");
             foreach (var b in Bought.Where(b => b.Value.Day == Day).OrderBy(b => b.Key, StringComparer.Ordinal))
                 sb.AppendLine($"{BoughtLine} {I(b.Value.Day)} {I(b.Value.Count)} {b.Key}");
+            if (DailyDay >= 0 && DailyDay == Day) sb.AppendLine($"{DailyLine} {I(DailyDay)} {(DailyId.Length > 0 ? DailyId : "-")}");
+            if (PaidWeek >= 0 && PaidWeek == week && PaidDp > 0) sb.AppendLine($"{PaidLine} {I(PaidWeek)} {I(PaidDp)}");
         }
 
         /// <summary>
@@ -136,6 +165,16 @@ namespace Ygo.Engine.Campaign
                 }
                 case PickLine when parts.Length >= 2 && Int(parts[0], out var pday):
                     Picks[pday] = parts[1];
+                    return true;
+                case DailyLine when parts.Length >= 2 && Int(parts[0], out var dday) && dday >= 0 && dday <= MaxDay
+                                    && (parts[1] == "-" || Accomplishments.ValidId(parts[1])):
+                    DailyDay = dday;
+                    DailyId = parts[1];
+                    return true;
+                case PaidLine when parts.Length >= 2 && Int(parts[0], out var pweek) && pweek >= 0 && pweek <= MaxDay && Int(parts[1], out var paid):
+                    // Never negative; held at the counters' ceiling (the week cap clamps it again where it is read).
+                    PaidWeek = pweek;
+                    PaidDp = Math.Min(CareerStats.Cap, Math.Max(0, paid));
                     return true;
                 case BoughtLine when parts.Length >= 3 && Int(parts[0], out var bday) && Int(parts[1], out var count):
                 {
@@ -195,6 +234,14 @@ namespace Ygo.Engine.Campaign
         public int DuelsToday => State.DuelsToday;
         public int DuelsThisWeek => State.DuelsWeek;
         public bool FirstDay => State.FirstDay;
+        public int DailyMin => Off ? 0 : Schedule.DailyMin;
+        public int WeeklyMin => Off ? 0 : Schedule.WeeklyMin;
+        public int WeekCap => Off ? 0 : Schedule.WeekCap;
+        /// <summary>Stage 2 runs: a schedule with its three challenge rules (a Stage 1 file has none: nothing offered, nothing paid).</summary>
+        public bool ChallengesOn => !Off && Schedule.Challenges;
+        public bool WeekliesOpen => ChallengesOn && (State.StartWeekday == 0 || Week >= 1);
+        /// <summary>Today's saved daily (<see cref="Accomplishments.ChooseDaily"/>), or null.</summary>
+        public string? DailyOffer => ChallengesOn && State.DailyDay == State.Day && State.DailyId != "-" && State.DailyId.Length > 0 ? State.DailyId : null;
 
         /// <summary>A counted duel's end: Natural, TurnCap or YataLock (never Conceded or Left).</summary>
         public static bool Counts(DuelEnd end) => end == DuelEnd.Natural || end == DuelEnd.TurnCap || end == DuelEnd.YataLock;
@@ -279,6 +326,8 @@ namespace Ygo.Engine.Campaign
             if (Week != oldWeek)
             {
                 s.DuelsWeek = 0;
+                s.PaidWeek = -1;
+                s.PaidDp = 0;
                 foreach (var d in s.Picks.Keys.Where(d => s.WeekOf(d) < Week).ToList()) s.Picks.Remove(d);
             }
             DayStarted?.Invoke(old, s.Day);
