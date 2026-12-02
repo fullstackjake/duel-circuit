@@ -85,6 +85,13 @@ public static partial class Arbitrage
             Console.WriteLine(badCalendar == 0 ? "\nNo calendar loop is DP-positive or pays for time." : $"\n{badCalendar} calendar loops fail.");
             return badCalendar == 0 ? 0 : 1;
         }
+        // `--arbitrage --only Daytime`: only the day at Gus's loops (Arbitrage.Daytime.cs, DAYTIME-SPEC 8.3: D11, D12), for quick iterations.
+        if (only.Length > 0 && "Daytime".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badDaytime = DaytimeLoops(cards, root, printings, roster, circuits, library);
+            Console.WriteLine(badDaytime == 0 ? "\nNo daytime loop is DP-positive or pays for time." : $"\n{badDaytime} daytime loops fail.");
+            return badDaytime == 0 ? 0 : 1;
+        }
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));
         var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
             .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
@@ -449,6 +456,8 @@ public static partial class Arbitrage
         alleyBad += CareerLoops(cards, root, roster, circuits, library);
         // The week at Gus's (JAK-59, CALENDAR-SPEC 8.2): Q1-Q10, Stage 1.
         alleyBad += CalendarLoops(cards, root, printings, catalog, roster, circuits, library);
+        // The day at Gus's (DAYTIME-SPEC 8.3): D11, D12, Stage D1.
+        alleyBad += DaytimeLoops(cards, root, printings, roster, circuits, library);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");

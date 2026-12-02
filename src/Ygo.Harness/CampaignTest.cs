@@ -962,9 +962,42 @@ public static class CampaignTest
         if (CareerTest.Run(cards, root) != 0) failures++;
         // The week at Gus's, Stage 1 (docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, JAK-59; also alone as --calendar-test).
         if (CalendarTest.Run(cards, root) != 0) failures++;
+        // The day at Gus's, Stage D1 (docs/dev/DAYTIME-SPEC-2026-12-02.md 12.1; also alone as --daytime-test).
+        if (DaytimeTest.Run(root) != 0) failures++;
 
         Console.WriteLine($"\n{(failures == 0 ? "All campaign checks passed." : $"{failures} campaign checks failed.")}");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// `--texts-check`'s part for campaign/shop-hours.txt (docs/dev/DAYTIME-SPEC-2026-12-02.md 7.2): the file merged into shop.txt's voice
+    /// (ShopVoice.Merge) has no problems (hooks, speakers on the roster, scenes, bands, placeholders, line lengths); every at: names a slot
+    /// of campaign/daytime.txt; and each speaker who keeps hours (daytime.txt's hours:) is in at every slot and weekday its pool may play
+    /// (<see cref="DaytimeTest.HoursProblems"/>). A missing shop-hours.txt is a note (no lines anywhere), not a failure. Returns 0 or 1.
+    /// </summary>
+    public static int ShopHoursCheck(string root)
+    {
+        var campaignDir = Path.Combine(root, "campaign");
+        var path = Path.Combine(campaignDir, DaytimeTest.ShopHoursFile);
+        Console.WriteLine($"\ncampaign/{DaytimeTest.ShopHoursFile} (DAYTIME-SPEC 7.2):");
+        if (!File.Exists(path)) { Console.WriteLine($"  (note) no campaign/{DaytimeTest.ShopHoursFile}: no slot lines anywhere"); return 0; }
+        var roster = Personality.LoadFolder(Path.Combine(root, "personalities")).ToList();
+        var circuits = Circuits.Load(Path.Combine(campaignDir, "circuits.txt"), roster);
+        var story = Story.Load(Path.Combine(campaignDir, "story.txt"));
+        var text = File.ReadAllText(path);
+        var voice = ShopVoice.Load(Path.Combine(campaignDir, ShopVoice.FileName));
+        voice.Merge(ShopVoice.Parse(text));
+        var problems = voice.Problems(roster, story.Scenes.Select(s => s.Id), circuits);
+        var daytime = DaytimeSchedule.Load(campaignDir);
+        var hours = daytime.IsEmpty || daytime.Problems.Count > 0
+            ? new List<string> { $"campaign/{DaytimeSchedule.FileName} {(daytime.IsEmpty ? "missing or empty" : $"has {daytime.Problems.Count} problems")}: the at: hours can't be checked" }
+            : DaytimeTest.HoursProblems(text, daytime);
+        var pools = DaytimeTest.ReadPools(text);
+        bool ok = problems.Count == 0 && hours.Count == 0;
+        Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {pools.Count} pools ({pools.Sum(p => p.Speakers.Count)} speakers), merged with shop.txt: {problems.Count} problems "
+                          + $"(lengths, hooks, speakers, scenes, placeholders){(problems.Count > 0 ? ": " + string.Join(" | ", problems.Take(6)) : "")}; at: slots known and "
+                          + $"speakers in at their at: hours: {hours.Count}{(hours.Count > 0 ? ": " + string.Join(" | ", hours.Take(6)) : "")}");
+        return ok ? 0 : 1;
     }
 
     /// <summary>

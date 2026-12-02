@@ -21,6 +21,7 @@ using Ygo.Harness;
 //       [--career-test [--break step,...]] (the Career and Accomplishments, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 8.3; also in --campaign-test)
 //       [--calendar-test [--break step,...] [--weekday <mon..sun>] [--tournament]] (the week at Gus's, JAK-59: docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, 9.5; Stage 2 breaks daily, minimums, cap, buckets, results; also in --campaign-test)
 //       [--calendar-probe]           (the tournament sets in the loaded card data, kept or dropped, and the set each shop year gets; read only)
+//       [--daytime-test [--break step,...] [--slot <id>]] (the day at Gus's, Stage D1: docs/dev/DAYTIME-SPEC-2026-12-02.md 12.1; also in --campaign-test)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
@@ -135,6 +136,14 @@ for (int i = 0; i < args.Length; i++)
         case "--calendar-probe": return CalendarProbe.Run(FindProjectRoot(), args);
         case "--weekday": i++; break;   // read by --calendar-test from the whole command line
         case "--tournament": break;     // read by --calendar-test from the whole command line
+        // The day at Gus's, Stage D1 (docs/dev/DAYTIME-SPEC-2026-12-02.md 12.1). Reads its own flags from the whole command line:
+        //   --daytime-test [--break <step,...>] [--slot <id>]: its ten steps (data, grammar, slots, overlay, gate, open, firstlight, hours,
+        //     save, wiring), each failing when its rule breaks (--break feeds a step the broken rule's expectation: DaytimeTest.Breaks;
+        //     the summary names the steps that failed); --slot prints, for that part of the day (morning, afternoon, evening, late),
+        //     what the Late gate says of every event and who is in on each weekday (never saved). Also a section of --campaign-test.
+        //     Step 10 (wiring) is a source scan of the Unity files the stage's Unity parts write.
+        case "--daytime-test": return DaytimeTest.Run(FindProjectRoot(), args);
+        case "--slot": i++; break;      // read by --daytime-test from the whole command line
         case "--download-pictures":
         {
             var info = args[++i];
@@ -353,8 +362,15 @@ if (exportPath != null)
 if (deckBuildingTest) return DeckBuildingTest.Run(cards, scripts, root);
 // `--ocg-imports`: the card shop's OCG import packs (campaign/ocg-imports.txt).
 if (args.Contains("--ocg-imports")) return OcgImports.Run(cards, scripts, root);
-// `--texts-check [--texts <file>]`: campaign/texts.txt, the card text timeline, and the decks' `#originals` lint (docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md).
-if (args.Contains("--texts-check")) return TextsCheck.Run(cards, root, Array.IndexOf(args, "--texts") is var tx and >= 0 ? Path.GetFullPath(args[tx + 1]) : null);
+// `--texts-check [--texts <file>]`: campaign/texts.txt, the card text timeline, and the decks' `#originals` lint (docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md);
+// then campaign/shop-hours.txt (DAYTIME-SPEC 7.2: merged into shop.txt's voice, its lengths, hooks and speakers; every at: slot known; each
+// speaker in at its at: hours by campaign/daytime.txt's hours:).
+if (args.Contains("--texts-check"))
+{
+    int textsResult = TextsCheck.Run(cards, root, Array.IndexOf(args, "--texts") is var tx and >= 0 ? Path.GetFullPath(args[tx + 1]) : null);
+    int hoursResult = CampaignTest.ShopHoursCheck(root);
+    return textsResult != 0 || hoursResult != 0 ? 1 : 0;
+}
 // `--pack-ev [--seed N] [--games N]`: the same seeded packs with the 4th-copy rule as it was and as it is (card versions phase 2, spec 7 loop 3).
 if (args.Contains("--pack-ev")) return PackEv.Run(cards, root, seed, games > 1 ? games : 60);
 if (Array.IndexOf(args, "--cv2-dump") is var cvd and >= 0) return Cv2Dump.Run(cards, root, Path.GetFullPath(args[cvd + 1]));
