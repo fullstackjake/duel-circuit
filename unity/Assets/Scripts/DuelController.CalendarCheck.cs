@@ -109,7 +109,7 @@ namespace YgoCampaign.Game
             var circuits = _campaign.Circuits;
             var schedule = _campaign.Schedule;
             Report($"calendar.txt loads and checks: {schedule.Days.Count} days, {schedule.Events.Count} events, the calendar {(schedule.IsEmpty ? "off" : "on")}",
-                !schedule.IsEmpty && schedule.Days.Count == 7 && schedule.Events.Count == 9);
+                !schedule.IsEmpty && schedule.Days.Count == 7 && schedule.Events.Count(e => !e.Target.StartsWith("weekend:", StringComparison.Ordinal)) == 9); // the Weekend Cup merges two more (weekend.txt)
             if (schedule.IsEmpty) yield break;
 
             // ---- A fresh save: every scene seen but the calendar's, no level-ups in the way ----------------------------------------

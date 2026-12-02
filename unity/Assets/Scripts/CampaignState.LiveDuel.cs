@@ -46,9 +46,12 @@ namespace YgoCampaign.Game
         private bool SettleLiveDuel()
         {
             if (Profile?.LiveDuel == null) return false;
+            // A Weekend Cup duel settles on the cup (spec 6.7): lost as left, not played, no time spent; kept while the cup is off.
+            var cupLive = Profile.LiveDuel.Kind == LiveDuels.Weekend ? Profile.LiveDuel.Event : -1;
             var settled = LiveDuels.Settle(Profile, Circuits, Library, Guests, Unlocks, Matchups, id => _roster.FirstOrDefault(p => p.Id == id)?.Name ?? id,
-                Ladder, Career); // counted in the Scorebook too: a loss, ended Left (its scene, if any, rides with the events)
-            if (settled == null) return true;
+                Ladder, Career, Cup); // counted in the Scorebook too: a loss, ended Left (its scene, if any, rides with the events)
+            if (settled == null) return Profile.LiveDuel == null;
+            if (cupLive >= 0) _cupLeftMatch = cupLive;
             Announce(settled.Reward.Grants);
             AlleyNotice = string.Join("  ·  ", new[] { AlleyNotice, settled.Summary }.Where(s => s.Length > 0));
             QueueAlleyStory(settled.Events, new Dictionary<string, string>(), settled.Reward.Grants);

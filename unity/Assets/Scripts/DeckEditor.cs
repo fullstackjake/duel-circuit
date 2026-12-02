@@ -1917,9 +1917,9 @@ namespace YgoCampaign.Game
             _savedName = name;
             _openedList = _banlists[_banIndex].Name;
             RefreshDeck();
-            SetStatus(_deck.Campaign && OwnedCards == null
+            SetStatus(CupLockNotice(name) ?? (_deck.Campaign && OwnedCards == null
                 ? $"Opened campaign deck {name}. You can play it anywhere; saving here makes a free copy (edit the original in the campaign)."
-                : _library.IsOwn(name) ? $"Opened {name}." : $"Opened built-in deck {name}. Saving makes your own copy in mods/decks.");
+                : _library.IsOwn(name) ? $"Opened {name}." : $"Opened built-in deck {name}. Saving makes your own copy in mods/decks."));
         }
 
         /// <summary>A deck saved under a new name with "Save new &amp; play it" (the campaign makes it your deck).</summary>
@@ -1932,6 +1932,26 @@ namespace YgoCampaign.Game
         private bool _rebuilt;
 
         /// <summary>
+        /// The Weekend Cup's lock (WEEKEND-CUP-UI 8.1; set by the cup's screen): true for the deck entered in the cup while a match
+        /// of yours is left. That deck can't be saved over or deleted; Save as new still works.
+        /// </summary>
+        public static Func<string, bool>? CupLocked;
+
+        /// <summary>"{deck} is in the Weekend Cup until you're out: ..." when the deck saved as <paramref name="name"/> is the cup's locked one; else null.</summary>
+        private string? CupLockNotice(string? name) =>
+            name != null && CupLocked != null && CupLocked(name)
+                ? $"{name} is in the Weekend Cup until you're out: it can't be saved over or deleted. Save as new keeps your changes." : null;
+
+        /// <summary>For checks: the cup's notice the status line shows for the deck in the editor (null when it isn't locked).</summary>
+        public string? DebugCupLockNotice => CupLockNotice(_savedName);
+        /// <summary>For checks: a rename through the real path (the name dialog's and the Save bar's); true when the deck was renamed.</summary>
+        public bool DebugRename(string name) => RenameTo(name);
+        /// <summary>For checks: Save as… under <paramref name="name"/> (the name dialog's path: a copy even of unchanged cards); the deck's name after.</summary>
+        public string DebugSaveAsNew(string name) { SaveAsNew(name, play: false, named: true); return _deck.Name; }
+        /// <summary>For checks: Delete as clicked (the first click; a refusal says why in the status line), and the status line.</summary>
+        public string DebugDelete() { Delete(); return StatusText; }
+
+        /// <summary>
         /// Save. When it would replace a saved deck with a new one (after Recipe, Build or Import, or when most of its cards
         /// changed), it asks first: overwrite that deck, or save these cards as a new one and keep it. Early in a campaign
         /// Build reuses most of your few cards, so the share of cards replaced alone doesn't tell.
@@ -1939,6 +1959,7 @@ namespace YgoCampaign.Game
         private void Save()
         {
             CloseSavePrompt();
+            if (CupLockNotice(_savedName) is string locked) { SetStatus(locked); return; }
             NoteListPick(); // before the comparison: a list picked by hand is a change to save
             var name = DeckLibrary.SafeName(string.IsNullOrWhiteSpace(_deck.Name) ? "new deck" : _deck.Name);
             // A name that belongs to another deck (ignoring case) is refused: nothing is written (it overwrote it before).
@@ -2157,6 +2178,7 @@ namespace YgoCampaign.Game
 
         private void Delete()
         {
+            if (CupLockNotice(_savedName ?? _deck.Name) is string locked) { SetStatus(locked); return; }
             if (!_library.IsOwn(_deck.Name)) { SetStatus("Built-in decks can't be deleted (only your own decks in mods/decks)."); return; }
             if (_library.IsCampaign(_deck.Name) && OwnedCards == null) { SetStatus("Campaign decks are deleted from the campaign (Campaign > Edit deck)."); return; }
             Confirmed("delete", () =>

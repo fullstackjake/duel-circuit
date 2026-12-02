@@ -262,6 +262,8 @@ namespace YgoCampaign.Game
             Voice.CardName = code => cards.Get(code)?.Name ?? code.ToString();
             // The week at Gus's (CampaignState.Calendar): campaign/calendar.txt, checked against the circuits and the Library.
             LoadCalendar(Path.GetDirectoryName(circuitsFile) ?? "");
+            // Gus's Weekend Cup (CampaignState.Weekend): campaign/weekend.txt after the calendar; its problems turn off only the cup.
+            LoadWeekend(Path.GetDirectoryName(circuitsFile) ?? "");
             // The Album's covers (JAK-41: campaign/covers.txt; a missing file draws Gus's Old Album only).
             Covers = CoverCatalog.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", CoverCatalog.FileName));
             // The Album's themed spreads (JAK-44: campaign/spreads.txt; a missing file shows no Spreads shelf).
@@ -372,6 +374,8 @@ namespace YgoCampaign.Game
             NoteTurnForfeits(heldBefore, TurnLine != null);
             _turnReward = reward;
             _turnShown = false;
+            // The Weekend Cup opened by this result on its Saturday: its scene queued (CampaignState.Weekend).
+            CupAfterResult();
             return grants;
         }
 
@@ -683,6 +687,8 @@ namespace YgoCampaign.Game
             PendingUnlocks.Clear();
             LastAfterDuel = null;
             ForgetCareer();
+            _cupNews.Clear(); // (the old run's cup lines: CampaignState.Weekend)
+            _cupLeftMatch = -1;
         }
 
         /// <summary>New Game+: circuits from the start, keeping everything earned (the Recipe Book's unlocks too: Circuits.KeepRecipes).</summary>

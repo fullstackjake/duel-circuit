@@ -49,6 +49,7 @@ namespace YgoCampaign.Game
         {
             if (_savedName == null || !_library.Contains(_savedName)) return null; // never saved: Rename sets the name only
             if (!_library.IsOwn(_savedName)) return "Built-in decks can't be renamed. Save as… makes your own copy.";
+            if (CupLocked != null && CupLocked(_savedName)) return $"{_savedName} is in the Weekend Cup until you're out: it can't be renamed. Save as… makes a copy.";
             if (OwnedCards == null && _library.IsCampaign(_savedName)) return "Rename campaign decks from the campaign.";
             return null;
         }
@@ -281,6 +282,12 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var old = _savedName;
+            // The Weekend Cup's entered deck keeps its name until you're out (the entry is saved by name): every rename path ends here.
+            if (old != null && CupLocked != null && CupLocked(old))
+            {
+                SetStatus($"{old} is in the Weekend Cup until you're out: it can't be renamed. Save as… makes a copy.");
+                return false;
+            }
             if (old == null || !_library.Contains(old))
             {
                 _deck.Name = typed.Trim();

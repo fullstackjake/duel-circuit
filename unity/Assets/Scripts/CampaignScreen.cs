@@ -2710,7 +2710,26 @@ namespace YgoCampaign.Game
         private const float DayStripX = 1486, DayStripY = 1020;
         /// <summary>Overtime's button (DAYTIME-SPEC 13.1, Stage D2): 220x46 between the chip and Close up; the chip moves left by this while it shows.</summary>
         private const float OvertimeWidth = 220, OvertimeShift = OvertimeWidth + 14;
+        /// <summary>The Weekend Cup's button (WEEKEND-CUP-UI 1.1): 180x46, 14 left of the chip; the status line and the note end 14 short of it.</summary>
+        private const float CupWidth = 180;
         private CalendarChip? _dayChip;
+        private Button? _cup;
+        private RectTransform? _cupUnderline, _cupBadge;
+        private Text? _cupBadgeText;
+        private TipOnHover? _cupTip;
+        /// <summary>The strip's Weekend Cup button: opens the cup's screen (it never confirms; WEEKEND-CUP-UI 1.1).</summary>
+        public event Action? WeekendCupClicked;
+        /// <summary>For checks: the cup button shown, its label, its box (canvas space), the underline and badge shown, its tooltip, a screen point on it.</summary>
+        public bool DebugCupShown => _cup != null && _cup.gameObject.activeSelf;
+        public string DebugCupLabel => _cup != null ? _cup.GetComponentInChildren<Text>().text : "";
+        public Rect DebugCupRect => _cup != null && _cup.gameObject.activeSelf ? CanvasRect((RectTransform)_cup.transform) : default;
+        public Text? DebugCupText => _cup != null ? _cup.GetComponentInChildren<Text>() : null;
+        public bool DebugCupUnderline => _cupUnderline != null && _cupUnderline.gameObject.activeSelf && DebugCupShown;
+        public string DebugCupBadge => _cupBadge != null && _cupBadge.gameObject.activeSelf && DebugCupShown && _cupBadgeText != null ? _cupBadgeText.text : "";
+        public string DebugCupTip => _cupTip == null ? "" : $"{_cupTip.Title} | {_cupTip.Body}";
+        public Vector2? DebugCupOnScreen => _cup != null && _cup.gameObject.activeInHierarchy ? OnScreen((RectTransform)_cup.transform, 0.5f) : null;
+        /// <summary>For checks: Close up's box (canvas space) and the status line's box as laid out now.</summary>
+        public Rect DebugStatusRect => CanvasRect(_status.rectTransform);
         private Button? _closeUp, _overtime;
         private RectTransform? _dayNote, _dayNoteTextBox, _dayNoteOk;
         private Text? _dayNoteText;
@@ -2718,6 +2737,8 @@ namespace YgoCampaign.Game
         private int _noteShownAt = -1, _closeUpDisarmedAt = -1, _overtimeDisarmedAt = -1, _roadCostCheck;
         /// <summary>The chip's x as laid out now (DayStripX, or DayStripX - OvertimeShift while Overtime shows).</summary>
         private float _dayChipX = DayStripX;
+        /// <summary>The strip's leftmost element's x (the Weekend Cup's button while it shows, else the chip).</summary>
+        private float _dayStripLeft = DayStripX;
 
         /// <summary>For checks: the day note as last shown (tags out), and whether it shows now.</summary>
         public string DebugDayNote { get; private set; } = "";
@@ -2787,6 +2808,11 @@ namespace YgoCampaign.Game
             _dayChip = null;
             _closeUp = null;
             _overtime = null;
+            _cup = null;
+            _cupUnderline = null;
+            _cupBadge = null;
+            _cupBadgeText = null;
+            _cupTip = null;
             _dayNote = null;
             _dayNoteTextBox = null;
             _dayNoteOk = null;
@@ -2821,6 +2847,23 @@ namespace YgoCampaign.Game
             otTip.Title = "Overtime";
             otTip.Body = "One more time today, once a day, in the Late part. It buys time, not prizes. Nothing refunds it.";
             _overtime.gameObject.SetActive(false);
+            // The Weekend Cup (WEEKEND-CUP-UI 1.1): 14 left of the chip, shown while CupShownToday(); a gold underline while a duel
+            // of yours waits today, a NEW DAY-style badge while packs are owed. It only opens the cup's screen: no confirm.
+            _cup = Ui.BoxButton(_root, DayStripX - 14 - CupWidth, DayStripY, CupWidth, 46, "Weekend Cup", () => WeekendCupClicked?.Invoke(), TextRole.Label);
+            _cup.name = "WeekendCupButton";
+            _cup.targetGraphic.color = T.Button;
+            var cupLabel = _cup.GetComponentInChildren<Text>();
+            cupLabel.resizeTextForBestFit = false;
+            _cupUnderline = Ui.Box(_cup.transform, 0, 43, CupWidth, 3);
+            Ui.Image(_cupUnderline, T.Highlight).raycastTarget = false;
+            _cupBadge = Ui.Box(_cup.transform, 106, -14, 74, 22);
+            Ui.Image(_cupBadge, T.Deep).raycastTarget = false;
+            _cupBadgeText = Ui.Text(_cupBadge, "", TextRole.Caption, T.Gold);
+            Typography.Strong(_cupBadgeText);
+            _cupBadgeText.raycastTarget = false;
+            _cupTip = _cup.gameObject.AddComponent<TipOnHover>();
+            _cupTip.Title = "Weekend Cup";
+            _cup.gameObject.SetActive(false);
             float width = DayStripX - 14 - 40;
             _dayNote = Ui.Box(_root, 40, 1014, width, 58);
             _dayNote.name = "DayNote";
@@ -2843,12 +2886,16 @@ namespace YgoCampaign.Game
         /// The strip's x positions: the chip at DayStripX, or 234 further left while Overtime shows (13.1); the status line and the
         /// note end 14 short of the chip either way. Close up never moves.
         /// </summary>
-        private void LayDayStrip(bool overtime)
+        private void LayDayStrip(bool overtime, bool cup = false)
         {
             if (_dayChip == null) return;
             _dayChipX = overtime ? DayStripX - OvertimeShift : DayStripX;
             _dayChip.Box.anchoredPosition = new Vector2(_dayChipX, _dayChip.Box.anchoredPosition.y);
-            float width = _dayChipX - 14 - 40;
+            // The Weekend Cup's button 14 left of the chip; the strip's leftmost element is the one the text ends 14 short of.
+            float cupX = _dayChipX - 14 - CupWidth;
+            if (_cup != null) ((RectTransform)_cup.transform).anchoredPosition = new Vector2(cupX, -DayStripY);
+            _dayStripLeft = cup ? cupX : _dayChipX;
+            float width = _dayStripLeft - 14 - 40;
             if (_dayNote != null) _dayNote.sizeDelta = new Vector2(width, _dayNote.sizeDelta.y);
             if (_dayNoteTextBox != null) _dayNoteTextBox.sizeDelta = new Vector2(width - 16 - 74, _dayNoteTextBox.sizeDelta.y);
             if (_dayNoteOk != null) _dayNoteOk.anchoredPosition = new Vector2(width - 66, _dayNoteOk.anchoredPosition.y);
@@ -2866,8 +2913,30 @@ namespace YgoCampaign.Game
             bool canOt = c != null && _overtime != null && otBlocked == null;
             if (_overtime != null) _overtime.gameObject.SetActive(canOt);
             if (!canOt) _overtimeArmed = false;
-            LayDayStrip(canOt);
-            _status.rectTransform.sizeDelta = new Vector2(c != null ? _dayChipX - 14 - 40 : 1840, _status.rectTransform.sizeDelta.y);
+            // The Weekend Cup's button (WEEKEND-CUP-UI 1.2): its label, underline, badge and tooltip as the day stands.
+            var cupLook = c != null ? WeekendScreen.Strip(_state) : default;
+            bool cupShown = c != null && _cup != null && cupLook.Shown;
+            if (_cup != null)
+            {
+                _cup.gameObject.SetActive(cupShown);
+                if (cupShown)
+                {
+                    var cupLabel = _cup.GetComponentInChildren<Text>();
+                    cupLabel.fontSize = UiTheme.Size(TextRole.Label);
+                    cupLabel.text = cupLook.Label;
+                    Ui.OneLine(cupLabel, Mathf.Max(UiTheme.Floor, UiTheme.Size(TextRole.Small)));
+                    _cupUnderline!.gameObject.SetActive(cupLook.Underline);
+                    _cupBadge!.gameObject.SetActive(cupLook.Packs > 0);
+                    _cupBadgeText!.text = cupLook.Packs > 99 ? "99+ PACKS" : cupLook.Packs == 1 ? "1 PACK" : $"{cupLook.Packs} PACKS";
+                    _cupTip!.Body = cupLook.Tip;
+                }
+            }
+            LayDayStrip(canOt, cupShown);
+            _status.rectTransform.sizeDelta = new Vector2(c != null ? _dayStripLeft - 14 - 40 : 1840, _status.rectTransform.sizeDelta.y);
+            // (Best fit 14-16 once the strip can take room from it: WEEKEND-CUP-UI 9.)
+            _status.resizeTextForBestFit = c != null;
+            _status.resizeTextMinSize = UiTheme.Floor;
+            _status.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
             if (c == null)
             {
                 _closeUp.gameObject.SetActive(false);
@@ -2896,6 +2965,8 @@ namespace YgoCampaign.Game
                 if (cup >= 0 && !_state.Circuits.IsTagCupOpen(cup, profile!)) continue;
                 body.Add($"{c.Today.Name} is tonight: start {c.EventName(e.Target)} before your time runs out");
             }
+            // The Weekend Cup (WEEKEND-CUP-UI 1.2, 8.2): Friday's "Tomorrow: ...", a too-early Saturday's "opens after you clear ...".
+            if (WeekendScreen.ChipLine(_state) is string cupLine) body.Add(cupLine);
             // The parts of the day (DAYTIME-SPEC 4.5, 4.6, 13.1): the four parts, who's in now.
             if (slot != null)
             {
@@ -2925,6 +2996,10 @@ namespace YgoCampaign.Game
             ShowDayStrip(_state.Profile);
             bool turned = c != null && _dayChip != null && c.DaysSinceSeen > 0;
             SlotOnOpen(c, turned);
+            // The cup's news without a turn (a round's result, the cut): once, in gold, as the turn's note (WEEKEND-CUP-UI 7.1). On a
+            // turn SinceLastNote() already ends with it.
+            if (!turned && c != null && _dayChip != null && _state.TakeCupNews() is string cupNews && cupNews.Length > 0)
+                ShowDayNote($"<color={UiTheme.Current.GoldHex}>{cupNews}</color>");
             if (!turned || c == null || _dayChip == null) return;
             var note = _state.SinceLastNote();
             var gus = _state.DayTurnLine();

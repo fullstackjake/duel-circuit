@@ -450,6 +450,7 @@ namespace YgoCampaign.Game
             _campaignScreen.GuestsClicked += () => { MainStreetTheme(); _campaignScreen.Close(); ShowGuests(); };
             // Library Locals: a cleared cup's bracket (its button, entry dialog and screen).
             InitBrackets();
+            InitWeekendScreen(); // the Weekend Cup's screen and its strip button (E3: DuelController.WeekendCheck.Screens)
             // The Back Alley: its tables' Duel and Encore (DuelController.Alley).
             InitAlley();
             // Story moments: after choosing a partner, starting the campaign, New Game+, and after results.
@@ -884,9 +885,11 @@ namespace YgoCampaign.Game
             if (Arg("-firstlightcheck") is string firstLightCheck) StartCoroutine(FirstLightCheck(firstLightCheck));
             // `-lastcallcheck <folder>` (absolute; with -mods <empty folder>): Gus's Last call in the shop (DuelController.LastCallCheck).
             if (Arg("-lastcallcheck") is string lastCallCheck) StartCoroutine(LastCallCheck(lastCallCheck));
+            // `-weekendcheck <folder>` (absolute; with -mods <empty folder>): Gus's Weekend Cup (DuelController.WeekendCheck).
+            if (Arg("-weekendcheck") is string weekendCheck) StartCoroutine(WeekendCheck(weekendCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -1851,7 +1854,7 @@ namespace YgoCampaign.Game
 
         private void NewDuel((int circuit, int match)? campaignMatch = null, TagLineup? tag = null, (int cup, int match, string partner)? campaignTag = null,
             int? chainLesson = null, (Guest guest, bool tag, string partner)? guestDuel = null, (int cup, int match)? campaignCup = null, int? campaignRound = null,
-            int? bracketMatch = null, bool bracketWatch = false, int? alleyTable = null, LadderSeat? ladderSeat = null)
+            int? bracketMatch = null, bool bracketWatch = false, int? alleyTable = null, LadderSeat? ladderSeat = null, int? cupMatch = null)
         {
             // The last duel's results, still waiting their 2 s, aren't this one's: they stay away (DuelController.Results).
             _duelSerial++;
@@ -1879,6 +1882,7 @@ namespace YgoCampaign.Game
             _campaignRound = campaignRound;
             _bracketMatch = bracketMatch;
             _bracketWatch = bracketWatch;
+            _cupMatch = cupMatch; // your Weekend Cup match (DuelController.Weekend); its live line was written at Duel!
             _guestDuel = guestDuel;
             _ladderDuel = ladderSeat;
             // Your campaign duel is live in the save until its result is recorded (Duel! wrote it before the toss; a duel
@@ -1907,7 +1911,8 @@ namespace YgoCampaign.Game
             int rulesCircuit = campaignMatch?.circuit ?? (campaignTag != null || guestDuel != null || ladderSeat != null ? _loanerCircuit : -1);
             // A Library cup's rules are its own (its list and pool, whatever the campaign's mode); a circuit's follow the mode.
             var rules = alleyTable is int alleyAt ? _campaign.AlleyRulesFor(alleyAt) : ladderSeat != null ? _campaign.LadderRules : campaignCup is { } rc ? _campaign.CupRules(rc.cup) : campaignRound is int rround ? _campaign.RoundRules(rround)
-                : (bracketMatch != null || bracketWatch) && BracketRules() is FormatRules bracketRules ? bracketRules : _campaign.Rules(rulesCircuit);
+                : (bracketMatch != null || bracketWatch) && BracketRules() is FormatRules bracketRules ? bracketRules
+                : cupMatch != null && CupDuelRules() is FormatRules cupRules ? cupRules : _campaign.Rules(rulesCircuit);
             Deck LoadDeck(string d)
             {
                 // An alley opponent's deck, rebuilt from the save as it was met.
@@ -2001,7 +2006,7 @@ namespace YgoCampaign.Game
             // built), and a slot without one plays its current text (spec 4.4, D3: a note, not a refusal).
             _textsDowngraded = new List<uint>();
             bool campaignDuel = campaignMatch != null || campaignTag != null || campaignCup != null || campaignRound != null
-                                || guestDuel != null || bracketMatch != null || alleyTable != null || ladderSeat != null;
+                                || guestDuel != null || bracketMatch != null || alleyTable != null || ladderSeat != null || cupMatch != null;
             // (A road rental is a shop's deck, not yours: your copies don't play in it. DuelController.Road.)
             var owner = humanSeat && lesson == null && _roadDuel == null ? _campaign.Profile : null;
             // Your copies: each of your deck's slots plays one, the copies picked in the editor first (the deck's #pins, your
@@ -6300,6 +6305,7 @@ namespace YgoCampaign.Game
             if (FinishRoadDuel()) return;
             if (FinishAlleyDuel()) return;
             if (FinishBracketDuel()) return;
+            if (FinishCupDuel()) return;
             if (_campaignTag is { } ct && _watching == null && _campaign.Profile != null)
             {
                 // The week at Gus's: an unwon match plays as its cup's event, read before the record (a won one is a single duel).

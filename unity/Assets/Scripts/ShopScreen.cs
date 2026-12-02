@@ -102,7 +102,7 @@ namespace YgoCampaign.Game
         /// What the opening screen shows: a bought pack, a box's best pulls, a bracket's Prize Packs, a Recipe Book pack (over
         /// the book), or a check's showcase of given pulls.
         /// </summary>
-        private enum Showing { Pack, Box, Prize, Recipe, Showcase, LastCall }
+        private enum Showing { Pack, Box, Prize, Recipe, Showcase, LastCall, Counter }
         private Showing _showing;
 
         private sealed class PackCard
@@ -1548,6 +1548,7 @@ namespace YgoCampaign.Game
                 if (_prizing) { if (_prizeQueue.Count > 0) OpenPrize(_prizeTitle, _prizeQueue.Dequeue()); }
                 else if (_showing == Showing.Recipe) RecipeAnother();
                 else if (_showing == Showing.LastCall) { if (_lcPacks.Count > 0) LastCallPack(); }
+                else if (_showing == Showing.Counter) { if (_counterPacks.Count > 0) CounterPack(); }
                 else if (_openSet != null) OpenPack(_openSet);
             }, TextRole.Label);
             _openAnother.targetGraphic.color = T.Primary; // the opening screen's one primary
@@ -3048,6 +3049,70 @@ namespace YgoCampaign.Game
                 return;
             }
             ShowRecipe(pulls);
+        }
+
+        // ---- Prize packs held at the counter (the Weekend Cup's Collect: WEEKEND-CUP-UI 5.2) -------------------------------------
+
+        private readonly Queue<(PackSet set, List<(Pull pull, bool isNew, Added added)> pulls)> _counterPacks = new Queue<(PackSet, List<(Pull, bool, Added)>)>();
+        private string _counterTitle = "";
+        private int _counterCount, _counterNumber;
+
+        /// <summary>
+        /// Packs already opened into your collection (the Weekend Cup's Collect) shown one at a time on the opening screen over the
+        /// screen that asked (the shop's canvas is above it; the shop's own list hidden, its background off), as Last call's queue:
+        /// "Next pack (n left)", then Done (primary on the last; Esc and the pad's back too), which calls <paramref name="done"/>.
+        /// Each shows its set's name, "<paramref name="subtitle"/> · pack 1 of 3", its odds and the prize cards' sell rule.
+        /// </summary>
+        public void OpenCounterPacks(string subtitle, IReadOnlyList<(PackSet set, List<(Pull pull, bool isNew, Added added)> pulls)> packs, Action done)
+        {
+            if (_state.Profile == null || _over || _prizing || packs == null || packs.Count == 0) { done(); return; }
+            _over = true;
+            _overDone = done;
+            _counterPacks.Clear();
+            foreach (var pack in packs) _counterPacks.Enqueue(pack);
+            _counterTitle = subtitle;
+            _counterCount = packs.Count;
+            _counterNumber = 0;
+            _overHidden.Clear();
+            bool wasOpen = _root.gameObject.activeSelf;
+            if (!wasOpen) _root.gameObject.SetActive(true);
+            foreach (Transform child in _root)
+                if (child != _opening && child.gameObject.activeSelf) { _overHidden.Add(child.gameObject); child.gameObject.SetActive(false); }
+            // The screen that asked stays drawn under the opening's glass: the shop's own background goes.
+            if (_root.GetComponent<Image>() is Image fill) fill.enabled = false;
+            _overWasOpen = wasOpen;
+            _tags = _state.Tags();
+            CounterPack();
+        }
+
+        private void CounterPack()
+        {
+            if (_counterPacks.Count == 0) return;
+            var T = UiTheme.Current;
+            var (set, pulls) = _counterPacks.Dequeue();
+            _counterNumber++;
+            _showing = Showing.Counter;
+            _openSet = null;
+            _packsLeft = 0;
+            ShopButtons();
+            ClearOpening();
+            _refund = 0;
+            _unlockCopies = 0;
+            _tags ??= _state.Tags();
+            foreach (var (pull, isNew, added) in pulls)
+                _pack.Add(new PackCard { Pull = pull, New = isNew, Added = added, Hit = PackOdds.IsHit(set, pull.Rarity), Tags = TagsOf(pull.Code) });
+            _openingTitle.text = set.Info.Name;
+            _openingUnlocks.text = $"{_counterTitle} · pack {_counterNumber} of {_counterCount}";
+            _openingSummary.text = "Click a card to flip it.";
+            _cardInfo.text = OddsInfo(set) + "\n\nPrize cards sell for nothing: they're for your binder and your decks.";
+            _revealAll.SetActive(true);
+            bool more = _counterPacks.Count > 0;
+            _openAnother.gameObject.SetActive(more);
+            if (more) _openAnother.GetComponentInChildren<Text>().text = $"Next pack ({_counterPacks.Count} left)";
+            // One primary: the next pack while there is one, then Done.
+            _openingBack.targetGraphic.color = more ? T.Button : T.Primary;
+            ArrangeButtons();
+            DealPack(WrapperOf(set));
         }
 
         /// <summary>The opening over another screen (Find in packs, a Recipe Book pack) closed as its Done does; nothing when none is up.</summary>

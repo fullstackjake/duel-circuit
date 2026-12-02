@@ -39,8 +39,12 @@ namespace YgoCampaign.Game
                     return _calendar;
                 }
                 var profile = Profile;
+                // The weekend phases' in-progress answer is the weekend slot's (DAYTIME-SPEC 6.10; CampaignState.Weekend).
+                GameCalendar? built = null;
+                var weekends = Weekends;
                 var calendar = new GameCalendar(Schedule, profile, () => FirstDayDone(profile),
-                    id => CalendarEvents.InProgress(profile, Circuits, Library, id)) { WeekdayOverride = WeekdayOverride, Daytime = Daytime };
+                    id => CalendarEvents.InProgress(profile, Circuits, Library, id, weekends, built)) { WeekdayOverride = WeekdayOverride, Daytime = Daytime };
+                built = calendar;
                 calendar.DayStarted += (old, now) => OnDayStarted(calendar, profile, old, now);
                 _calendarFor = profile;
                 return _calendar = calendar;
@@ -114,6 +118,8 @@ namespace YgoCampaign.Game
             }
             if (TodayProduct() is { } product) parts.Add($"{product.product.Name}s at the counter.");
             if (TodayPick() is PackSet pick) parts.Add($"Gus's Pick: {pick.Info.Name}.");
+            // The Weekend Cup's lines since the last note (UI 7.1: after the turn's text; cleared by MarkDaySeen).
+            if (CupNews is string cupNews) parts.Add(cupNews);
             return string.Join(" ", parts);
         }
 
@@ -229,7 +235,7 @@ namespace YgoCampaign.Game
             {
                 var text = System.IO.File.ReadAllText(System.IO.Path.Combine(_dataFolder, CalendarSchedule.FileName));
                 var kept = text.Split('\n').Where(l => !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*rule:\s*(daily-min|weekly-min|week-cap)\b"));
-                Schedule = CalendarSchedule.Parse(string.Join("\n", kept)).WithOverlays(Daytime.IsEmpty ? null : Daytime, null);
+                Schedule = CalendarSchedule.Parse(string.Join("\n", kept)).WithOverlays(Daytime.IsEmpty ? null : Daytime, _weekendEvents);
             }
             else Schedule = _scheduleAsLoaded;
             _calendar = null;
@@ -253,6 +259,8 @@ namespace YgoCampaign.Game
         private void OnDayStarted(GameCalendar calendar, Profile profile, int oldDay, int newDay)
         {
             if (!ReferenceEquals(profile, Profile)) return;
+            // The weekend slot first (6.7, trap 11): what the day can no longer hold is settled before the turn's save; packs owed.
+            CupDayStarted(calendar, profile, oldDay, newDay);
             if (calendar.ChallengesOn) Career.OnDayStarted(profile, calendar, oldDay, newDay, mode => ModeOpen(profile, mode));
             if (Shelves() is ShopShelves shelves) GusPick.Choose(calendar, shelves);
             // Gus's Last call (5.1): chosen right after the Pick (it never draws the Pick's set), saved by the turn's own save.
@@ -344,7 +352,8 @@ namespace YgoCampaign.Game
                     UnityEngine.Debug.LogWarning($"daytime: {problems.Count} problem(s) in {what}: the parts of the day are off; the calendar stays on.");
                 else Daytime = daytime;
             }
-            Schedule = _calendarAsChecked.WithOverlays(Daytime.IsEmpty ? null : Daytime, null);
+            // (The Weekend Cup's events after the day's overlays: CampaignState.Weekend.)
+            Schedule = _calendarAsChecked.WithOverlays(Daytime.IsEmpty ? null : Daytime, _weekendEvents);
             _scheduleAsLoaded = null;
             _calendar = null;
             _calendarFor = null;
@@ -377,6 +386,8 @@ namespace YgoCampaign.Game
             // Stage 2: today's daily when its line is missing (a Stage 1 save, an old save's first load); pays nothing.
             var profile = Profile!;
             changed |= c.ChallengesOn && Career.EnsureDaily(profile, c, mode => ModeOpen(profile, mode));
+            // The Weekend Cup's stale phases (6.7: SettleStale) and its first Saturday's scene (CampaignState.Weekend).
+            changed |= CupAfterLoad();
             bool firstDay = c.FirstDay;
             changed |= c.TurnIfDue() | firstDay != c.FirstDay;
             if (changed) Save();
@@ -411,6 +422,8 @@ namespace YgoCampaign.Game
                     return profile.AlleyOpen && AlleyReady
                            && new[] { Brackets.BrawlKind, Brackets.MidnightKind, Brackets.InvitationalKind }.Any(k => Brackets.Opening(profile, AlleyData, k).Open);
                 case "ladder": return Ladder.IsOpen(profile, Library);
+                // DAYTIME-SPEC 6.8: the Weekend Cup is open (and on: the calendar and weekend.txt).
+                case "weekend": return Cup is WeekendCup cup && cup.IsOpen(profile);
                 default: return false;
             }
         }
@@ -431,6 +444,9 @@ namespace YgoCampaign.Game
             // Spec 5.3: Stage 2's clauses first, then "Gus's last call goes with it.", then "Your overtime goes with it.", each
             // only when true.
             var parts = new List<string>();
+            // The Weekend Cup's clause first, right after the prompt's question (UI 7.3), always present while a phase of yours
+            // is unplayed today, even when another holding event's question is the prompt (CampaignState.Weekend).
+            if (CupCloseUpClause() is string cup) parts.Add(cup);
             if (Stage2Forfeit() is string stage2) parts.Add(stage2);
             if (LastCall.CloseUpLine(Calendar) is string last) parts.Add(last);
             if (Overtime.CloseUpLine(Calendar) is string ot) parts.Add(ot);
@@ -620,6 +636,7 @@ namespace YgoCampaign.Game
         public void MarkDaySeen()
         {
             if (Calendar is not GameCalendar c || c.DaysSinceSeen == 0 && c.State.SeenDay >= 0) return;
+            _cupNews.Clear(); // (shown in the turn's note: SinceLastNote)
             c.MarkSeen();
             Save();
         }
