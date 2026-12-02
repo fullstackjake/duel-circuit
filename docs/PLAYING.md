@@ -577,6 +577,10 @@ These screens never make you wait. Every button works from the first frame.
 There is no speed setting. See [The results screen](CAMPAIGN.md#the-results-screen),
 [Unlock cards](CAMPAIGN.md#unlock-cards) and [Opening a pack](CAMPAIGN.md#opening-a-pack).
 
+**The day chip.** The bottom bar of the campaign screen shows the day of the week and its time as four pips, with a
+**Close up** button beside it. A duel that ends by itself takes time; conceding or leaving takes none. In the shop, the top
+shows Gus's Pick of the day. See [The week at Gus's](CAMPAIGN.md#the-week-at-guss).
+
 ### The Album
 
 Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Letter keys work while no text box has the

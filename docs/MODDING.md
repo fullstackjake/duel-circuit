@@ -332,7 +332,8 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/mats.txt` | The painted signature mats |
 | `campaign/covers.txt` | The Album's covers: name, how it is earned or bought, price and a one-line look. The top of the file explains the format. Covers are drawn in code from the look line, so a new cover is a new block; a new material word needs code |
 | `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
-| `campaign/shop.txt` | What the shop's people say |
+| `campaign/shop.txt` | What the shop's people say, including lines for a day of the week (see [the week's data](#the-week-at-guss-data)) |
+| `campaign/calendar.txt` | The week at Gus's: the day's time, each day's name and Pick rule, the events and their costs, and the Saturday counter pack. The top of the file explains the format; [details below](#the-week-at-guss-data). A missing file turns the week off, and nothing else changes |
 | `campaign/road.txt` | The Borrowed Road: its deck pool, towns, house champions, posters, boons, bus stages, fares, ranks, Mabel's souvenirs, the keepsake rewards and Kit's lines. The top of the file explains the format; [details below](#the-borrowed-roads-data). A missing file shuts the mode, and nothing else changes |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |
@@ -403,3 +404,61 @@ deck", "the other deck" and "the last town". A Road scene must not give a card (
 [DEVELOPING.md](DEVELOPING.md#the-harness)). Rank rules and deck tags move how hard the Road is: `--road-check` fails when a
 route breaks the rules, and `--arbitrage` fails when anything on the Road pays DP. The Road never pays DP, EXP or ordinary
 cards. Its opponents always play at full strength: don't weaken them.
+
+### The week at Gus's data
+
+`campaign/calendar.txt` is read by `CalendarSchedule.Parse`. One fact to a line, `key: value`, fields split by `|`, `#`
+starts a comment, weekdays are `mon tue wed thu fri sat sun`. A bad line is named in `CalendarSchedule.Problems` (it never
+stops the game); `--calendar-test` fails on any problem. A missing file, or a file that fails `Check` against the circuits
+and the Library, keeps the week off. See [The week at Gus's](CAMPAIGN.md#the-week-at-guss) for how it plays.
+
+| Line | What it says |
+|---|---|
+| `rule: day-time <2-8>` | Time in a day. Default 4 |
+| `rule: closeup-after <1 to day-time>` | Time to spend before Close up is offered. Default 1 |
+| `rule: event-duels <3-12>` | How many of one event's duels a day it holds the day for. Default 8 |
+| `rule: first-day-until <circuit name>` | The circuit a new save's first day waits for |
+| `rule: pick-off <0-30>`, `rule: pick-packs <0-20>` | Percent off Gus's Pick, and how many single packs a day get it. 15 and 10 |
+| `rule: tournament-price <100-300>` | The Tournament Pack's price, as a percent of a booster of its year. 150 |
+| `day: <weekday> \| <name> \| <line>` | The chip's name (at most 18 characters) and its tooltip line (at most 70). One per weekday |
+| `pick: <weekday> \| <rule> \| <reason>` | Gus's Pick for that day. Rules: `newest`, `back`, `rarity`, `house`, `circuit`, `any`. The reason is at most 60 characters and can use `{year}`, `{set}` and `{circuit}` |
+| `event: <id> \| <target> \| <cost> [\| <weekdays>]` | An event. The cost is 1-4 time, or `day` for the whole day. With weekdays, its unwon matches start only on those days |
+| `product: <id> \| tournament \| <name> \| <limit a day>` | A counter product. `tournament` sells the latest tournament set dated by the shop's year |
+| `only: <weekdays> \| product:<id>` | The days a product is sold |
+
+Event targets: `tagcup:<Tag Cup name>`, `tagcup:*`, `library:<cup name>`, `library:*`, `everyera`, `locals`,
+`bracket:brawl`, `bracket:midnight`, `bracket:invitational` and `road`. A named target wins over `*`. Anything no event
+names is a single duel and costs 1.
+
+**Change a day.** Edit its `day:` and `pick:` lines. Every weekday must keep a `day:` line. A day with no `pick:` line
+uses the rule `any`.
+
+**Add an event.**
+
+1. If it is a new Tag Cup, Library cup or bracket of a kind the list above names, add one `event:` line. Give it a new
+   one-word id, its target and its cost.
+2. Run `dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --calendar-test`. It must end with no failures.
+3. A new kind of activity (say, a Season weekend) needs a small code change first: its result branch must pass an event
+   id, and `CalendarEvents.InProgress` must learn when it is finished. Then add its target to the list and one `event:` line.
+
+`Check` refuses a weekday gate on anything the campaign needs to move on: a Library cup, the Every Era final or a Tag Cup
+a circuit requires. Today no Tag Cup is required (see `docs/dev/TODO.md`), so a gate on a Tag Cup is allowed.
+
+**The shop's days.** Two things in `campaign/shop.txt` use the week:
+
+- A pool can carry `day: <weekday>[,...]`. It plays only on those days, and never while the week is off. Without the line it
+  plays any day.
+- The hook `dayturn` plays one line from Gus (or whoever the pool names) each time the campaign screen shows a new day.
+  Give each weekday its own `pool: dayturn` with a `day:` line. Several eligible pools draw from all of them.
+
+```
+pool: dayturn
+day: sun
+old-gus: Sunday. Quiet. Slow games by the window, and nobody rushes you.
+```
+
+A scene in `campaign/story.txt` with `when: calendar` plays once, at the save's first day turn.
+
+**What is safe to change.** Names, lines, Pick rules, event costs, `day-time` and the prices. After any change, run
+`--calendar-test` and `--arbitrage --only Calendar` (see [DEVELOPING.md](DEVELOPING.md#the-harness)). Time never pays
+DP, and Gus's Pick is the only discount; `--arbitrage` fails when any loop gains DP.

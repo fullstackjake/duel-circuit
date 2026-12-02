@@ -37,6 +37,21 @@ in this order:
 - Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
   rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
 
+## Week calendar (Stage 1 built 2026-12-01; docs/dev/CALENDAR-SPEC-2026-12-01.md; Linear JAK-59)
+
+- [x] **Built (Stage 1):** the day of 4 time, events that cost time and hold the day, Close up, the day chip and note,
+  Gus's Pick (15% off the first 10 single packs of one set a day), Saturday's Tournament Pack (5 a day at 1.5x a booster
+  of its year), Card Shop Tag Night on Fridays, the shop's `day:` gate and `dayturn` hook, and the `calendar` scene. The
+  data is `campaign/calendar.txt`. `--calendar-test`, `--arbitrage --only Calendar`, `-calendarcheck`, `-pickcheck`. No new
+  DP source.
+- [ ] **Stage 2 is not built:** daily and weekly challenges on the Scorebook (the `day:` and `week:` entries). Nothing
+  offers them yet.
+- [ ] **`CalendarSchedule.NeededTagCups` returns an empty list.** So the "nothing required is day-only" guard in `Check`
+  does not cover Tag Cups. Nothing needs a Tag Cup today. Fill it in before a circuit or cup requires one.
+- [ ] **A held day lets single duels run past the day's 4 time.** While an event is open, single duels can go on until the
+  event ends, 8 event duels pass, or you use Close up. This is as specified. Revisit it for Stage 2's per-day challenges.
+- [ ] **Four older `-shopcheck` rows that wait for a key press fail** on builds from before this feature too.
+
 ## Gus's Scorebook (built 2026-12-01; docs/dev/CAREER-SPEC-2026-12-01.md; Linear JAK-57)
 
 - [x] **Built:** the career record (stats, 14 bests, card, deck and partner tables), 26 in-duel accomplishments (17 pay

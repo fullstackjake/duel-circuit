@@ -11,6 +11,14 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
 - [Before and after a duel](#before-and-after-a-duel)
   - [The results screen](#the-results-screen)
   - [Unlock cards](#unlock-cards)
+- [The week at Gus's](#the-week-at-guss)
+  - [How a day passes](#how-a-day-passes)
+  - [Events](#events)
+  - [Close up](#close-up)
+  - [Gus's Pick](#guss-pick)
+  - [The Saturday pack](#the-saturday-pack)
+  - [Tag Night is on Fridays](#tag-night-is-on-fridays)
+  - [An existing save](#an-existing-save)
 - [The story](#the-story)
 - [Gus's Lessons](#guss-lessons)
 - [Your decks in the campaign](#your-decks-in-the-campaign)
@@ -204,6 +212,114 @@ Each thing that just opened has its own card, shown after you press **Continue**
 - A circuit you cleared is not a card. The results screen celebrates it.
 - **Rematch** and **Card Shop** keep the cards for later. They show before the story on the next campaign screen. Quit
   the game and they are gone: the news is still on the bar's counts.
+
+## The week at Gus's
+
+The game keeps a week: Monday to Sunday. Days pass as you play, not by your computer's clock. Each day has a name and
+its own habits at the shop. Nothing here pays DP: time costs you nothing, and a duel pays the same on any day.
+
+Daily and weekly challenges are not in the game yet. They are planned for a later version.
+
+| Day | Name | At the shop |
+|---|---|---|
+| Monday | List Day | Gus's Pick is from the newest year on sale |
+| Tuesday | Throwback Tuesday | Gus's Pick is from an older year |
+| Wednesday | Trade Night | Gus's Pick is a set with few Commons (a rarity set) |
+| Thursday | Scouting Night | Gus's Pick is one of Gus's own selection packs |
+| Friday | Tag Night | Card Shop Tag Night is on. The Pick is a set from the "For the" shelf |
+| Saturday | Tournament Day | Tournament Packs at the counter |
+| Sunday | Quiet Sunday | The Pick is any set |
+
+### How a day passes
+
+- A day has **4 time**.
+- A counted duel takes **1**. The day chip shows what is left as 4 pips; a lit pip is time left.
+- When the time is spent, the day ends. The sign turns, and the next day begins.
+- The chip, the **Close up** button and a note sit in the bottom bar of the campaign screen. After a day turns, the chip
+  flips to **CLOSED** and then to the new day, and the note says what changed ("Since you were last here: 3 days went
+  by...").
+- A day never ends in the middle of a duel. The results screen of the duel that ends it says so: "The sign turns:
+  Thursday is done. Friday next."
+
+**What counts.** A duel counts when it ends by itself: a win, a loss, a draw, the turn cap or a Yata lock. Conceding or
+leaving a duel never moves the clock. Free play, lessons, replays, show duels and duels you only watch take no time.
+
+**Your first day is free.** A new save starts on a Wednesday. Its first day does not end until you clear the Beginner
+Circuit, and Close up is not offered. Then the day runs as usual.
+
+### Events
+
+Some things take more than 1 time. The cost shows before you start: "Takes 2 of today's 4", "Takes the whole day",
+"Takes 3: today has 1 left, so the day ends when it's over".
+
+| Event | Time |
+|---|---|
+| A Tag Cup (any, Card Shop Tag Night too) | 2 |
+| A Library cup | 3 |
+| The Every Era final | The whole day |
+| Locals | 2 |
+| The Alley Brawl | 2 |
+| The Midnight Open | 3 |
+| The No Limits Invitational | 3 |
+| The Borrowed Road | The whole day |
+| Any other duel | 1 |
+
+- An event pays its time once a day, at its first counted duel of the day. Its other duels that day are free.
+- **An event is never cut off.** While one is under way, the day waits for it, even if the time is spent. A Tag Night
+  you start on Friday stays Friday until you clear the cup.
+- Only matches you have not won this cycle belong to an event. A rematch of a match you already won is a single duel.
+- The wait has a limit: 8 of the event's duels in one day. After that each duel takes 1 again.
+- An event you leave open (a bracket, a Road run, half a Tag Cup) picks up on a later day. It takes its time again at its
+  first duel that day.
+- Your circuit's matches, guests, the Ladder and the Back Alley tables are single duels.
+
+### Close up
+
+**Close up** ends the day early. It is offered once you have spent at least 1 time today.
+
+- It asks once per save, then closes on a second click. Gus's Pick and the day's counter deals go with the day.
+- While an event is under way it asks every time: the event picks up on a later day and takes its time again.
+- It pays nothing and costs nothing. There is no way to skip a day without playing first.
+
+### Gus's Pick
+
+Each morning Gus puts one set that is already on sale at the top of the shop, under **TODAY AT GUS'S**, with the day's
+reason.
+
+- Its single packs cost **15% off**, for the first **10** packs you buy that day. The 11th costs the usual price.
+- It is one set, once a day. Nothing leaves the shelves. Booster boxes keep their price.
+- The set is chosen when the day begins and saved, so reloading or visiting the shop again changes nothing. It is never
+  an imported set, and not the same set twice in one week if the shop has another.
+- Close up the day and the deal goes with it.
+
+### The Saturday pack
+
+On Saturdays the counter sells the **Tournament Pack**: a real tournament set from the card data, from the latest one that
+dates to the shop's year.
+
+- You can buy **5** each Saturday.
+- It costs **1.5 times** a booster of that year, rounded to the nearest 50 DP.
+- It opens like a normal booster. It is not one of the shop's sets, so it has no box and no Album set to complete.
+- On Friday the shop's **TODAY AT GUS'S** line says "Tomorrow: Tournament Packs at the counter."
+
+### Tag Night is on Fridays
+
+**Card Shop Tag Night** matches you have not won yet start only on Fridays. On other days its row is grey and says
+"Fridays · in 2 days". Rematches of matches you already won are single duels, on any day. Every other Tag Cup is open any
+day.
+
+If you start Tag Night on Friday and need more than the day's time, the day waits for you (see [Events](#events)).
+
+### An existing save
+
+- A save from before the week starts on a **Friday**, on its first load. The note says "Gus has started keeping a week.
+  Today is Friday, Tag Night." Nothing is owed. If you have cleared the Beginner Circuit, the first day does not wait.
+- A bracket or Road run you left open is charged at its next duel.
+- The save gains `calendar` lines. An older build of the game drops them, and the save starts its week again on a newer
+  build.
+- New Game+ keeps your day, your time and today's deals. Start over begins a new week.
+- `campaign/calendar.txt` holds the schedule. If the file is missing, the week is off: no time, no chip, no Pick, no
+  Tournament Pack, and Tag Night is open any day. To change it, see [MODDING.md](MODDING.md#the-week-at-guss-data).
 
 ## The story
 
