@@ -352,6 +352,53 @@ public static class LedgerCheck
         }
         Check($"the week at Gus's: {string.Join(", ", calendarRows)} under {Ledger.PickPacks} and {Ledger.TournamentPacks}; the ledger balances", calendarOk);
 
+        // The day at Gus's, Stage D2 (docs/dev/DAYTIME-SPEC-2026-12-02.md 5, 8.2): on Saturdays at Late, Overtime (calendar.overtime) and
+        // one Last call of each kind, each on its own day: One short (lastcall.card), Binder page (lastcall.binder), Box end, Unmarked bag and
+        // the Last Tournament Pack (packs.lastcall), opened or added at the price paid. The save's own clock is put back after.
+        var daytimeRows = new List<string>();
+        bool daytimeOk;
+        {
+            var schedule = CalendarSchedule.Load(Path.Combine(root, "campaign"));
+            var daytime = DaytimeSchedule.Load(Path.Combine(root, "campaign"));
+            var keep = p.Calendar;
+            p.Calendar = new CalendarState { Started = true, StartWeekday = 0, Day = 5, SeenDay = 5 };
+            var cal = new GameCalendar(schedule.WithOverlays(daytime, null), p, () => true, id => CalendarEvents.InProgress(p, circuits, library, id))
+            {
+                Daytime = daytime, WeekdayOverride = 5,
+            };
+            p.Earn(Ledger.Debug, 50000);
+            daytimeOk = !schedule.IsEmpty && !daytime.IsEmpty && daytime.Problems.Count == 0 && Balanced();
+            p.Calendar.Spent = 3;
+            int ot0 = p.DpSpent.GetValueOrDefault(Ledger.Overtime), otPrice = Overtime.Price(cal, p, circuits);
+            daytimeOk &= Overtime.Buy(cal, p, circuits) && Balanced() && p.DpSpent.GetValueOrDefault(Ledger.Overtime) - ot0 == otPrice && otPrice > 0;
+            daytimeRows.Add($"Overtime {otPrice:N0}");
+            var featured = FeaturedShelves.Load(Path.Combine(root, "campaign", FeaturedShelves.FileName));
+            var shelves = ShopShelves.Build(p, circuits, catalog, featured, Array.Empty<PackSet>(), Array.Empty<PackSet>());
+            var tshelf = new TournamentShelf(printings, cards, schedule.TournamentPrice);
+            var deckSet = shelves.OnSale.First(s => s.Price > 0 && !PackCatalog.IsRaritySet(s));
+            var shortDeck = new Deck { Name = "ledger short" };
+            foreach (var code in deckSet.Pool.Values.SelectMany(x => x).Distinct().Where(c => cards.Get(c)?.Alias == 0 && p.Collection.Owned(c) == 0).OrderBy(c => c).Take(4))
+            { shortDeck.Main.Add(code); shortDeck.Main.Add(code); }
+            foreach (var kind in new[] { LastCall.OneShort, LastCall.Binder, LastCall.BoxEnd, LastCall.Bag, LastCall.LastTp })
+            {
+                p.Calendar.Day += 7;
+                p.Calendar.Spent = 3;
+                var shop = new LastCallShop
+                {
+                    Shelves = shelves, Pick = null, Tournament = tshelf, Product = schedule.ProductToday(5), Catalog = catalog, Printings = printings, Cards = cards,
+                    Circuits = circuits, ShopYear = circuits.ShopYear(p), SavedDecks = new[] { shortDeck }, Daytime = daytime,
+                };
+                var offer = LastCall.Choose(cal, p, shop, null, kind);
+                string sink = kind switch { "one-short" => Ledger.LastCallCard, "binder" => Ledger.LastCallBinder, _ => Ledger.LastCallPacks };
+                int sink0 = p.DpSpent.GetValueOrDefault(sink);
+                var got = offer == null ? null : LastCall.Buy(p, cal, shop);
+                daytimeOk &= got != null && Balanced() && p.DpSpent.GetValueOrDefault(sink) - sink0 == offer!.Price;
+                daytimeRows.Add($"{kind} {offer?.Price ?? 0:N0} under {sink}");
+            }
+            p.Calendar = keep;
+        }
+        Check($"the day at Gus's: {string.Join(", ", daytimeRows)}; the ledger balances after each", daytimeOk);
+
         // Stage 2 (CALENDAR-SPEC 7.3, 5.3): a week from a Monday, four counted duels a day meeting every challenge, played as the app plays
         // a result; the dailies pay under accomplish.day and the weeklies, at the week's 20th counted duel, under accomplish.week (the
         // week's 1,500 cap between them). The save's own clock is put back after.
@@ -379,7 +426,7 @@ public static class LedgerCheck
         Console.WriteLine($"    spent:  {Show(p.DpSpent)}");
         Check($"after a scripted mix (duels, shop, grades, Library): sum(earned) {p.DpEarned.Values.Sum():N0} - sum(spent) {p.DpSpent.Values.Sum():N0} "
               + $"== Dp {p.Dp:N0} - {Profile.StartingDp:N0} at every step",
-            duelsOk && shopOk && gradeOk && libraryOk && alleyOk && calendarOk && challengesOk && Balanced());
+            duelsOk && shopOk && gradeOk && libraryOk && alleyOk && calendarOk && daytimeOk && challengesOk && Balanced());
         Check($"the alley's held stakes: a duel held mid-way reconciles as Dp + held ({AlleyEconomy.StreetStake} held), every settled one as Dp; lost stakes are {Ledger.AlleyStake} "
               + $"({p.DpSpent.GetValueOrDefault(Ledger.AlleyStake):N0} DP: two at Dumpster Row, one at Orvel's Table), stakes that come back write no line; Orvel's rail, the shelf, "
               + $"the used tab and a 4th copy of another version at the van balance ({Ledger.AlleyRail} {p.DpSpent.GetValueOrDefault(Ledger.AlleyRail):N0}, {Ledger.AlleyShelf} "
@@ -400,7 +447,7 @@ public static class LedgerCheck
             Ledger.Packs, Ledger.SelectionPacks, Ledger.Boxes, Ledger.Tokens, Ledger.RecipePack, Ledger.RecipeOutright, Ledger.MakeItYours, Ledger.Structure,
             Ledger.Grading, Ledger.Used, Ledger.Order, Ledger.Mats, Ledger.Engrave, Ledger.Brackets, Ledger.AlleyStake, Ledger.AlleyRail, Ledger.AlleyShelf,
             Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry, Ledger.AlbumCover, Ledger.RoadFare, Ledger.RoadBus,
-            Ledger.PickPacks, Ledger.TournamentPacks,
+            Ledger.PickPacks, Ledger.TournamentPacks, Ledger.Overtime, Ledger.LastCallCard, Ledger.LastCallBinder, Ledger.LastCallPacks,
         };
         var missing = wantSources.Where(s => !p.DpEarned.ContainsKey(s)).Concat(wantSinks.Where(s => !p.DpSpent.ContainsKey(s))).ToList();
         Check($"every source and sink the mix touched is counted under its name ({wantSources.Length} sources, {wantSinks.Length} sinks)"
