@@ -352,12 +352,34 @@ public static class LedgerCheck
         }
         Check($"the week at Gus's: {string.Join(", ", calendarRows)} under {Ledger.PickPacks} and {Ledger.TournamentPacks}; the ledger balances", calendarOk);
 
+        // Stage 2 (CALENDAR-SPEC 7.3, 5.3): a week from a Monday, four counted duels a day meeting every challenge, played as the app plays
+        // a result; the dailies pay under accomplish.day and the weeklies, at the week's 20th counted duel, under accomplish.week (the
+        // week's 1,500 cap between them). The save's own clock is put back after.
+        bool challengesOk;
+        string challengeRow;
+        {
+            var schedule = CalendarSchedule.Load(Path.Combine(root, "campaign"));
+            var careerData = Accomplishments.Load(Path.Combine(root, "campaign"));
+            var keep = p.Calendar;
+            p.Calendar = new CalendarState { Started = true, StartWeekday = 0, SeenDay = 0 };
+            int day0 = p.DpEarned.GetValueOrDefault(Ledger.AccomplishDay), week0 = p.DpEarned.GetValueOrDefault(Ledger.AccomplishWeek);
+            var drive = new CalendarTest.Challenges(p, careerData, schedule, circuits, library, Path.GetTempPath(), cards);
+            bool balancedDays = true;
+            for (int d = 0; d < 5; d++) { drive.PlayDay(4); balancedDays &= Balanced(); }
+            int dayPaid = p.DpEarned.GetValueOrDefault(Ledger.AccomplishDay) - day0, weekPaid = p.DpEarned.GetValueOrDefault(Ledger.AccomplishWeek) - week0;
+            challengesOk = !schedule.IsEmpty && balancedDays && dayPaid > 0 && weekPaid > 0 && dayPaid == drive.Log.Sum(r => r.DayDp) && weekPaid == drive.Log.Sum(r => r.WeekDp)
+                           && dayPaid + weekPaid <= schedule.WeekCap && Balanced();
+            challengeRow = $"{drive.Log.Count(r => r.Counted)} counted duels from a Monday: {Ledger.AccomplishDay} {dayPaid:N0}, {Ledger.AccomplishWeek} {weekPaid:N0} (cap {schedule.WeekCap:N0})";
+            p.Calendar = keep;
+        }
+        Check($"the week's challenges: {challengeRow}; the ledger balances after every day", challengesOk);
+
         string Show(Dictionary<string, int> d) => string.Join(", ", d.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key} {x.Value:N0}"));
         Console.WriteLine($"    earned: {Show(p.DpEarned)}");
         Console.WriteLine($"    spent:  {Show(p.DpSpent)}");
         Check($"after a scripted mix (duels, shop, grades, Library): sum(earned) {p.DpEarned.Values.Sum():N0} - sum(spent) {p.DpSpent.Values.Sum():N0} "
               + $"== Dp {p.Dp:N0} - {Profile.StartingDp:N0} at every step",
-            duelsOk && shopOk && gradeOk && libraryOk && alleyOk && calendarOk && Balanced());
+            duelsOk && shopOk && gradeOk && libraryOk && alleyOk && calendarOk && challengesOk && Balanced());
         Check($"the alley's held stakes: a duel held mid-way reconciles as Dp + held ({AlleyEconomy.StreetStake} held), every settled one as Dp; lost stakes are {Ledger.AlleyStake} "
               + $"({p.DpSpent.GetValueOrDefault(Ledger.AlleyStake):N0} DP: two at Dumpster Row, one at Orvel's Table), stakes that come back write no line; Orvel's rail, the shelf, "
               + $"the used tab and a 4th copy of another version at the van balance ({Ledger.AlleyRail} {p.DpSpent.GetValueOrDefault(Ledger.AlleyRail):N0}, {Ledger.AlleyShelf} "
@@ -371,6 +393,7 @@ public static class LedgerCheck
             Ledger.Prize(Ledger.Guest), Ledger.Loss(Ledger.Guest), Ledger.Cup, Ledger.Prize(Ledger.Cup), Ledger.Loss(Ledger.Cup), Ledger.Final,
             Ledger.Loss(Ledger.Final), Ledger.Locals, Ledger.LevelUp, Ledger.Sell, Ledger.StructureRefund, Ledger.Debug, Ledger.Alley,
             Ledger.NoLimits, Ledger.AccomplishDuel, Ledger.AccomplishRepeat, Ledger.AccomplishCareer, Ledger.AccomplishBackfill,
+            Ledger.AccomplishDay, Ledger.AccomplishWeek,
         };
         var wantSinks = new[]
         {

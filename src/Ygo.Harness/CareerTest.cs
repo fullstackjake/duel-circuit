@@ -245,11 +245,12 @@ public static class CareerTest
         Check($"the shipped file parses with 0 problems{(data.Problems.Count > 0 ? ": " + string.Join(" | ", data.Problems.Take(8)) : "")}", data.Problems.Count == 0 && data.All.Count > 0);
         int duels = data.All.Count(d => d.Scope == AccScope.Duel), careers = data.All.Count(d => d.Scope == AccScope.Career);
         int tiers = data.All.Where(d => d.Scope == AccScope.Career).Sum(d => d.Tiers.Count);
-        int others = data.All.Count(d => d.Scope != AccScope.Duel && d.Scope != AccScope.Career || d.Hidden);
+        // The week at Gus's Stage 2 (CALENDAR-SPEC 7.1) appends 10 day and 5 week entries; nothing is hidden yet.
+        int days = data.All.Count(d => d.Scope == AccScope.Day), weeks = data.All.Count(d => d.Scope == AccScope.Week), hidden = data.All.Count(d => d.Hidden);
         int wantDuels = Br("data") ? 27 : 26;
-        Check($"{duels} duel and {careers} career entries ({tiers} tiers), {data.Titles.Count} titles, {data.Posters.Count} posters, {others} day/week/hidden "
-              + $"(want {wantDuels}, 24 (97), 26, 24, 0)",
-            duels == wantDuels && careers == 24 && tiers == 97 && data.Titles.Count == 26 && data.Posters.Count == 24 && others == 0);
+        Check($"{duels} duel and {careers} career entries ({tiers} tiers), {data.Titles.Count} titles, {data.Posters.Count} posters, {days} day, {weeks} week, {hidden} hidden "
+              + $"(want {wantDuels}, 24 (97), 26, 24, 10, 5, 0)",
+            duels == wantDuels && careers == 24 && tiers == 97 && data.Titles.Count == 26 && data.Posters.Count == 24 && days == 10 && weeks == 5 && hidden == 0);
         var bad = new List<string>();
         foreach (var (id, need, first, repeat) in DuelTable)
         {
@@ -1577,7 +1578,11 @@ public static class CareerTest
     internal static List<string> GuardFindings(string file, string text)
     {
         var found = new List<string>();
-        var allowedKinds = new HashSet<string> { "Ledger.AccomplishDuel", "Ledger.AccomplishRepeat", "Ledger.AccomplishCareer", "Ledger.AccomplishBackfill" };
+        // The four Scorebook kinds and Stage 2's two (CALENDAR-SPEC 5.3: the daily and weekly challenges).
+        var allowedKinds = new HashSet<string>
+        {
+            "Ledger.AccomplishDuel", "Ledger.AccomplishRepeat", "Ledger.AccomplishCareer", "Ledger.AccomplishBackfill", "Ledger.AccomplishDay", "Ledger.AccomplishWeek",
+        };
         var lines = text.Replace("\r", "").Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
@@ -1602,7 +1607,7 @@ public static class CareerTest
 
     private static void Step13Guard(Action<string, bool> Check, Func<string, bool> Br, string root)
     {
-        Console.WriteLine("\n 13. The source guard (spec 8.1: every DP move is Earn with the four kinds; no Spend, no EXP; tokens only +=):");
+        Console.WriteLine("\n 13. The source guard (spec 8.1: every DP move is Earn with the four kinds and Stage 2's two; no Spend, no EXP; tokens only +=):");
         var files = new[] { "DuelStats.cs", "CareerStats.cs", "Accomplishments.cs" };
         var found = new List<string>();
         var missing = new List<string>();

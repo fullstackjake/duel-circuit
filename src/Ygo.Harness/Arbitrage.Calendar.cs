@@ -8,10 +8,11 @@ using CareerContext = Ygo.Engine.Campaign.DuelContext;
 namespace Ygo.Harness;
 
 /// <summary>
-/// The week at Gus's loops, Stage 1 (JAK-59, docs/dev/CALENDAR-SPEC-2026-12-01.md 8.2): Q1-Q10 (not Stage 2's Q5b, Q6, Q7b, Q9b,
-/// Q11) through the engine's own <see cref="GameCalendar"/>, <see cref="GusPick"/>, <see cref="TournamentShelf"/> and
-/// <see cref="Profile.OpenPack(PackSet, Random, int, out int)"/>. Stage 1 adds no DP source: every pack loop returns at most half
-/// of what it took, time and Close up pay nothing, and a duel pays the same with or without the calendar. Returns the loops that fail.
+/// The week at Gus's loops (JAK-59, docs/dev/CALENDAR-SPEC-2026-12-01.md 8.2): Stage 1's Q1-Q10 through the engine's own
+/// <see cref="GameCalendar"/>, <see cref="GusPick"/>, <see cref="TournamentShelf"/> and <see cref="Profile.OpenPack(PackSet, Random, int, out int)"/>,
+/// then Stage 2's Q5b, Q6 (with decision 25's held day), Q7b, Q9b and Q11. Stage 1 adds no DP source: every pack loop returns at most
+/// half of what it took, time and Close up pay nothing, and a duel pays the same with or without the calendar. Stage 2's challenges pay
+/// at most the week cap and 75 a counted duel. Returns the loops that fail.
 /// </summary>
 public static partial class Arbitrage
 {
@@ -460,6 +461,187 @@ public static partial class Arbitrage
                     + $"every cost 1-4 or day ({costs})",
                 schedule.DayTime == 4 && schedule.EventDuels == 8 && schedule.PickOff <= 30 && product10 != null && product10.Limit == 5 && product10.Days.SequenceEqual(new[] { 5 })
                 && check.Count == 0 && costs);
+        }
+
+        bad += ChallengeLoops(cards, schedule, circuits, library, campaignDir, Fresh);
+        return bad;
+    }
+
+    /// <summary>
+    /// Stage 2's loops (CALENDAR-SPEC 8.2: Q5b, Q6 with decision 25's held day, Q7b, Q9b, Q11), each played as the app plays a result
+    /// (<see cref="CalendarTest.Challenges"/>: Count, the Scorebook's pass, TurnIfDue; OnDayStarted; EnsureDaily at every load). The
+    /// challenges pay at most 1,500 a week and 75 a counted duel; nothing pays twice for one day or week id. Returns the loops that fail.
+    /// </summary>
+    private static int ChallengeLoops(ICardDataProvider cards, CalendarSchedule schedule, Circuits circuits, Library library, string campaignDir,
+        Func<uint, int, Profile> fresh)
+    {
+        int bad = 0;
+        void Verdict(string what, bool ok)
+        {
+            Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
+            if (!ok) bad++;
+        }
+        var data = Accomplishments.Load(campaignDir);
+        if (schedule.WeekCap <= 0 || schedule.DailyMin <= 0 || schedule.WeeklyMin <= 0)
+        {
+            Verdict($"Stage 2's rules load (daily-min {schedule.DailyMin}, weekly-min {schedule.WeeklyMin}, week-cap {schedule.WeekCap})", false);
+            return bad;
+        }
+        var scratch = Path.Combine(Path.GetTempPath(), "ygo-calendar-stage2-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            CalendarTest.Challenges Drive(Profile p) => new CalendarTest.Challenges(p, data, schedule, circuits, library, scratch, cards);
+            Profile Monday(uint salt) => fresh(salt, 0);
+            Profile Cleared(uint salt)
+            {
+                var p = Monday(salt);
+                for (int ci = 0; ci < circuits.All.Count; ci++)
+                    for (int m = 0; m < circuits.All[ci].Matches.Count; m++) if (!p.HasWon(ci, m)) circuits.Record(p, ci, m, 0);
+                return p;
+            }
+            int cap = schedule.WeekCap;
+            double perDuel = cap / (double)schedule.WeeklyMin;   // 75: the bound of 7.3
+
+            // ---- Q5b: Q5's first loop (70 days of one counted single win, then Close up) with full stats and the Stage 2 pass ----
+            {
+                var a = Cleared(0x5B01);
+                var b = Cleared(0x5B01);
+                var d = Drive(a);
+                int dpA0 = a.Dp, dpB0 = b.Dp, duels = 0;
+                for (int day = 0; day < 70; day++)
+                {
+                    int ci = day % circuits.All.Count, mi = day % circuits.All[ci].Matches.Count;
+                    var ra = circuits.Record(a, ci, mi, 0);
+                    var rb = circuits.Record(b, ci, mi, 0);
+                    d.Duel(new CareerContext { Mode = CareerMode.Circuit, End = DuelEnd.Natural, Winner = 0, Reward = ra, DeckName = "farm", Opponent = "vera" }, CareerTest.Full(cards));
+                    data.AfterDuel(b, CareerTest.Full(cards), new CareerContext { Mode = CareerMode.Circuit, End = DuelEnd.Natural, Winner = 0, Reward = rb, DeckName = "farm", Opponent = "vera" });
+                    duels++;
+                    d.C.CloseUp();
+                }
+                int dpWith = a.Dp - dpA0, dpWithout = b.Dp - dpB0;
+                Verdict($"Q5b 70 days of one counted single win (full stats) then Close up: {d.C.Day} days pass; calendar DP {d.CalendarDp} (want 0: the daily needs 2 counted duels, "
+                        + $"the weeklies 20); DP a duel {dpWith / (double)duels:N1} = the twin without the calendar {dpWithout / (double)duels:N1}",
+                    d.C.Day == 70 && d.CalendarDp == 0 && dpWith == dpWithout);
+            }
+
+            // ---- Q6: one week each at 28, 21, 14 and 7 counted single duels, and about 42 with an event a day ----
+            {
+                uint salt = CalendarTest.FridayLightsSalt(data, schedule);
+                var weeks = CalendarTest.CapWeeks(s => Drive(Monday(s)), salt, CalendarEvents.TagCup(circuits.TagCups[circuits.TagCups.Count > 1 ? 1 : 0]));
+                foreach (var w in weeks)
+                    Console.WriteLine($"      {w.Name}: {w.Counted} counted duels, {w.Dp:N0} calendar DP ({w.Dp / (double)Math.Max(1, w.Counted):N1} a counted duel; at most "
+                                      + $"{w.MaxRate:N1} at any point); the week after (20 losses): {w.NextDp} DP, {w.NextPaidAtStart} paid at its start");
+                Verdict($"Q6 weeks of 28, 21, 14, 7 and about 42 counted duels pay {string.Join(" / ", weeks.Select(w => w.Dp.ToString("N0")))} (want 1,500 / 1,500 / 600 / 0 / 1,500); "
+                        + $"never above {perDuel:N0} a counted duel (most {weeks.Max(w => w.MaxRate):N1}); held challenges forfeited at the day and week change (the weeks after pay "
+                        + $"{weeks.Sum(w => w.NextDp)})",
+                    weeks.Select(w => w.Dp).SequenceEqual(new[] { 1500, 1500, 600, 0, 1500 }) && weeks.Select(w => w.Counted).SequenceEqual(new[] { 28, 21, 14, 7, 42 })
+                    && weeks.All(w => w.MaxRate <= perDuel + 1e-9 && w.NextMaxRate <= perDuel + 1e-9 && w.NextDp == 0 && w.NextPaidAtStart == 0));
+
+                // Decision 25's held day: Locals holds Monday open while 30 counted single duels are played, then on to 60 (a whole week as one
+                // endless day): the daily pays once, the week at most the cap, never above 75 a counted duel.
+                var d = Drive(Monday(0x6B01));
+                d.Hold = true;
+                d.Single(true, "locals", "Deck L", CareerMode.Locals, big: true, eventId: CalendarEvents.Locals);
+                for (int i = 1; i <= 30; i++) d.Single(i % 3 != 1, $"h{i}", $"Deck {i % 4}");
+                int dailies30 = d.Log.Count(r => r.DayDp > 0), paid30 = d.Paid(0), counted30 = d.Counted(0);
+                double rate30 = d.MaxRate(0);
+                for (int i = 31; i <= 60; i++) d.Single(i % 3 != 1, $"h{i}", $"Deck {i % 4}");
+                int dailies60 = d.Log.Count(r => r.DayDp > 0), paid60 = d.Paid(0), counted60 = d.Counted(0);
+                double rate60 = d.MaxRate(0);
+                Verdict($"Q6 a held day (decision 25): Locals holds day {d.P.Calendar.Day} ({d.C.Spent} time spent) through {counted30} counted duels: the daily paid {dailies30} time(s), "
+                        + $"{paid30:N0} calendar DP ({paid30 / (double)counted30:N1} a counted duel, at most {rate30:N1}); as one endless day of {counted60}: {paid60:N0} DP, daily paid "
+                        + $"{dailies60} time(s), at most {rate60:N1} a counted duel (cap {cap:N0}, {perDuel:N0} a duel)",
+                    d.P.Calendar.Day == 0 && dailies30 == 1 && dailies60 == 1 && paid30 <= cap && paid60 <= cap && rate30 <= perDuel + 1e-9 && rate60 <= perDuel + 1e-9
+                    && counted30 == 31 && counted60 == 61);
+            }
+
+            // ---- Q7b: a daily met, reloaded, met again; one day reloaded 50 times ----
+            {
+                var d = Drive(Monday(0x7B01));
+                d.Force("quiet-day");
+                d.Single(true, "a", "Deck A");
+                d.Reload();
+                d.Single(true, "b", "Deck B");
+                d.Reload();
+                d.Single(true, "c", "Deck C");
+                int dp = d.P.Dp;
+                var offers = new List<string>();
+                var held = new List<string>();
+                for (int i = 0; i < 50; i++)
+                {
+                    d.Reload();
+                    offers.Add(d.C.DailyOffer ?? "none");
+                    held.Add(string.Join(" | ", d.Lines("accday")));
+                }
+                int paid = d.Log.Sum(r => r.DayDp), payments = d.Log.Count(r => r.DayDp > 0);
+                Verdict($"Q7b a daily met, reloaded, met again: paid {paid} in {payments} payment(s) (want 100 once); 50 reloads: daily {string.Join(",", offers.Distinct())}, "
+                        + $"\"{string.Join(",", held.Distinct())}\", DP moved {d.P.Dp - dp}",
+                    paid == 100 && payments == 1 && offers.All(o => o == "quiet-day") && held.Distinct().Count() == 1 && held[0] == "accday 0 1 quiet-day" && d.P.Dp == dp);
+            }
+
+            // ---- Q9b: challenges paid; New Game+ the same day; play on ----
+            {
+                var d = Drive(Monday(0x9B01));
+                d.Hold = true;
+                d.Single(true, "locals", "Deck L", CareerMode.Locals, big: true, eventId: CalendarEvents.Locals);
+                for (int i = 1; i < 20; i++) d.Single(i % 3 != 1, $"q{i}", $"Deck {i % 4}");
+                int before = d.Paid(0), day = d.P.Calendar.Day, at = d.Log.Count;
+                d.P.NewGamePlus(circuits);
+                d.C.AfterNewGamePlus();
+                for (int i = 0; i < 20; i++) d.Single(i % 3 != 1, $"ng{i}", $"Deck N{i % 4}", big: i == 0);
+                int sameDay = d.Log.Skip(at).Sum(r => r.DayDp + r.WeekDp);
+                bool stillDay = d.P.Calendar.Day == day;
+                d.Hold = null;
+                d.C.CloseUp();
+                while (d.C.Week < 2) d.PlayDay(4);
+                bool oncePerDay = d.Log.Where(r => r.DayDp > 0).GroupBy(r => r.Day).All(g => g.Count() == 1);
+                Verdict($"Q9b {before:N0} paid on day {day}; New Game+ that day (still day {d.Log[at].Day}: {stillDay}) and 20 more meeting duels pay {sameDay}; played on to week 2: "
+                        + $"week 0 {d.Paid(0):N0}, week 1 {d.Paid(1):N0}; every day id paid its daily at most once ({oncePerDay})",
+                    before > 0 && sameDay == 0 && stillDay && d.Paid(0) <= cap && d.Paid(1) > 0 && d.Paid(1) <= cap && oncePerDay);
+            }
+
+            // ---- Q11: loss padding: 7 rematch wins and 13 natural losses a week, 10 weeks ----
+            {
+                var p = Cleared(0xB110);
+                var d = Drive(p);
+                var rows = new List<string>();
+                int worstWeek = 0;
+                double worstRate = 0;
+                int dpAll0 = p.Dp, k = 0;
+                for (int week = 0; week < 10; week++)
+                {
+                    int dp0 = p.Dp;
+                    for (int day = 0; day < 7; day++)
+                    {
+                        int n = day < 6 ? 3 : 2;
+                        for (int i = 0; i < n; i++, k++)
+                        {
+                            int ci = k % circuits.All.Count, mi = k % circuits.All[ci].Matches.Count;
+                            bool won = i == 0;
+                            var r = circuits.Record(p, ci, mi, won ? 0 : 1);
+                            d.Duel(new CareerContext { Mode = CareerMode.Circuit, End = DuelEnd.Natural, Winner = won ? 0 : 1, Reward = r, DeckName = "padding", Opponent = $"c{ci}-{mi}" },
+                                won ? CareerTest.Full(cards) : CalendarTest.Challenges.Loss(cards));
+                        }
+                        d.C.CloseUp();
+                    }
+                    int calendarDp = d.Paid(week), counted = d.Counted(week);
+                    worstWeek = Math.Max(worstWeek, calendarDp);
+                    worstRate = Math.Max(worstRate, d.MaxRate(week));
+                    rows.Add($"{calendarDp}/{counted}");
+                    if (week == 0 || week == 9)
+                        Console.WriteLine($"      week {week}: {counted} counted duels, {calendarDp:N0} calendar DP ({calendarDp / (double)Math.Max(1, counted):N1} a counted duel), "
+                                          + $"{p.Dp - dp0:N0} DP in all ({(p.Dp - dp0) / (double)Math.Max(1, counted):N1} a counted duel)");
+                }
+                int allCounted = d.Log.Count(r => r.Counted);
+                Verdict($"Q11 loss padding, 10 weeks of 7 rematch wins and 13 losses: calendar DP/counted a week {string.Join(" ", rows)}; {(p.Dp - dpAll0) / (double)Math.Max(1, allCounted):N1} DP "
+                        + $"a counted duel in all, {d.CalendarDp / (double)Math.Max(1, allCounted):N1} of it the calendar's; most in a week {worstWeek:N0} (cap {cap:N0}), most a counted duel "
+                        + $"{worstRate:N1} ({perDuel:N0})", worstWeek <= cap && worstRate <= perDuel + 1e-9 && allCounted == 200);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(scratch, recursive: true); } catch { }
         }
         return bad;
     }

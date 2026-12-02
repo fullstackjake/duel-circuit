@@ -4,15 +4,18 @@ using Ygo.Engine.AI;
 using Ygo.Engine.Campaign;
 using Ygo.Engine.Data;
 using Ygo.Engine.DeckBuilding;
+using CareerContext = Ygo.Engine.Campaign.DuelContext;
+using ChallengeState = Ygo.Engine.Campaign.Accomplishments.ChallengeState;
 
 namespace Ygo.Harness;
 
 /// <summary>
-/// `--calendar-test [--break step,...] [--weekday &lt;d&gt;] [--tournament]`: the week at Gus's, Stage 1 (JAK-59,
-/// docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4), through the engine; also a section of `--campaign-test`. Sixteen steps: 1 the shipped
+/// `--calendar-test [--break step,...] [--weekday &lt;d&gt;] [--tournament]`: the week at Gus's, Stages 1 and 2 (JAK-59,
+/// docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, 9.5), through the engine; also a section of `--campaign-test`. Twenty-one steps: 1 the shipped
 /// data, 2 the grammar, 3 what counts, 4 the time budget, 5 events, 6 overflow and cost texts, 7 the hold, 8 the weekday gate, 9 Gus's
 /// Pick, 10 the quote, 11 opening at the price paid, 12 the Tournament Pack, 13 the save, 14 the note's day count, 15 the wiring (a
-/// source scan of the Unity result branches), 16 guest tag duels. Every line states one rule and fails when it is broken. `--break`
+/// source scan of the Unity result branches), 16 guest tag duels; Stage 2: 17 the daily offer, 18 the minimums, 19 the week cap,
+/// 20 the day and week buckets, 21 the results and the ledger. Every line states one rule and fails when it is broken. `--break`
 /// feeds a step the broken rule's expectation (the names are in <see cref="Breaks"/>): the run must then FAIL on that step's line.
 /// `--weekday` sets <see cref="GameCalendar.WeekdayOverride"/> for step 8 (never saved); `--tournament` also prints every kept
 /// tournament set and the set each shop year gets (<see cref="CalendarProbe.PrintShelf"/>). Scratch saves go to a temp folder and are
@@ -27,6 +30,8 @@ public static class CalendarTest
         // The review's fix round: 6 the cost text while an event holds a spent day, 7 a conceded knock-out releasing a hold, 13 a day past
         // CalendarState.MaxDay, 15 TurnIfDue guarded by Count's result.
         "waits", "knockout", "maxday", "guard",
+        // Stage 2 (spec 9.5): 17-21.
+        "daily", "minimums", "cap", "buckets", "results",
     };
 
     public const string TagNight = "Card Shop Tag Night";
@@ -59,7 +64,7 @@ public static class CalendarTest
             Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
             if (ok) passed++; else failures++;
         }
-        Console.WriteLine("\nThe week at Gus's, Stage 1 (JAK-59):");
+        Console.WriteLine("\nThe week at Gus's, Stages 1 and 2 (JAK-59):");
         if (broken.Count > 0) Console.WriteLine($"  --calendar-test with the broken rule's expectation for: {string.Join(", ", broken)} (those lines must FAIL)");
         if (weekdayArg is int wa) Console.WriteLine($"  --weekday {GameCalendar.DayName(wa)}: step 8's calendar runs with WeekdayOverride = {wa}");
 
@@ -86,6 +91,11 @@ public static class CalendarTest
             Step14Seen(Check, Br, env);
             Step15Wiring(Check, Br, root);
             Step16Guests(Check, Br, env);
+            Step17Daily(Check, Br, env);
+            Step18Minimums(Check, Br, env);
+            Step19Cap(Check, Br, env);
+            Step20Buckets(Check, Br, env);
+            Step21Results(Check, Br, env);
         }
         finally
         {
@@ -111,6 +121,8 @@ public static class CalendarTest
         public readonly CalendarSchedule Schedule;
         public readonly string ScheduleText;
         public readonly Deck Starter;
+        /// <summary>The shipped Scorebook (campaign/accomplishments.txt), Stage 2's challenges among it.</summary>
+        public readonly Accomplishments Career;
         public string Scratch = "";
         private int _saves;
 
@@ -129,7 +141,12 @@ public static class CalendarTest
             ScheduleText = File.Exists(path) ? File.ReadAllText(path) : "";
             Schedule = CalendarSchedule.Load(CampaignDir);
             Starter = Deck.LoadYdk(Path.Combine(root, "decks", "classic.ydk"));
+            Career = Accomplishments.Load(CampaignDir);
         }
+
+        /// <summary>Stage 2's driver over a save of this campaign (events hold by CalendarEvents.InProgress unless told otherwise).</summary>
+        public Challenges Drive(Profile p, Func<string, bool>? modeOpen = null, Accomplishments? data = null) =>
+            new Challenges(p, data ?? Career, Schedule, Circuits, Library, Scratch, Cards, modeOpen);
 
         /// <summary>The first-day circuit (rule first-day-until) cleared on this save.</summary>
         public bool FirstDayDone(Profile p)
@@ -211,6 +228,10 @@ public static class CalendarTest
         Check($"rules at 4.2's values: day-time {s.DayTime}, closeup-after {s.CloseUpAfter}, event-duels {s.EventDuels}, first-day-until \"{s.FirstDayUntil}\", pick-off {s.PickOff}, "
               + $"pick-packs {s.PickPacks}, tournament-price {s.TournamentPrice}",
             s.DayTime == 4 && s.CloseUpAfter == 1 && s.EventDuels == 8 && s.FirstDayUntil == "Beginner Circuit" && s.PickOff == 15 && s.PickPacks == 10 && s.TournamentPrice == 150);
+        Check($"Stage 2's rules (spec 4.2, 7.3): daily-min {s.DailyMin}, weekly-min {s.WeeklyMin}, week-cap {s.WeekCap} (2, 20, 1500); a calendar reads them "
+              + $"({env.Cal(env.Save(0)).DailyMin}, {env.Cal(env.Save(0)).WeeklyMin}, {env.Cal(env.Save(0)).WeekCap})",
+            s.DailyMin == 2 && s.WeeklyMin == 20 && s.WeekCap == 1500 && env.Cal(env.Save(0)).DailyMin == 2 && env.Cal(env.Save(0)).WeeklyMin == 20
+            && env.Cal(env.Save(0)).WeekCap == 1500);
         var want = new (string id, string target, int cost, bool day)[]
         {
             ("tag-night", "tagcup:" + TagNight, 2, false), ("tag-cup", "tagcup:*", 2, false), ("library-cup", "library:*", 3, false), ("every-era", "everyera", 0, true),
@@ -1356,5 +1377,868 @@ public static class CalendarTest
         if (Br("guests")) open = !open;
         Check($"{guest.Character.Name}'s tag duel ({rule}): open in the lap Tag Night was cleared ({firstLap}; prize key kept {prize}); after New Game+, Tag Night not cleared this cycle "
               + $"({!cleared}; the guest unlocked {unlocked}), it stays open ({open}); a save that never cleared it stays shut ({!never})", firstLap && prize && !cleared && unlocked && open && !never);
+    }
+
+    // ================ Stage 2: daily and weekly challenges (spec 1.2, 6.2, 7, 8.2, 9.5) ================
+
+    /// <summary>One result as the driver saw it: the day and week it started in, whether it counted, and what it paid.</summary>
+    internal sealed record Played(int Day, int Week, bool Counted, int DayDp, int WeekDp, int Dp);
+
+    /// <summary>
+    /// Stage 2's driver: one save played as the app plays it (spec 9.5). Each result is <see cref="GameCalendar.Count"/>, then
+    /// <see cref="Accomplishments.AfterDuel"/> with the calendar, then <see cref="GameCalendar.TurnIfDue"/> when it counted; the calendar's
+    /// DayStarted runs <see cref="Accomplishments.OnDayStarted"/>, and every bind (the start, each reload) runs
+    /// <see cref="Accomplishments.EnsureDaily"/>, as the app does at load. Reloads and save edits go through scratch files only.
+    /// </summary>
+    internal sealed class Challenges
+    {
+        public readonly Accomplishments Data;
+        public readonly ICardDataProvider? Cards;
+        /// <summary>Which modes are open (7.4's offer); read at each day's start and at each load.</summary>
+        public Func<string, bool> ModeOpen;
+        /// <summary>Null: an event holds by CalendarEvents.InProgress over the save; true or false: every event id does or none does.</summary>
+        public bool? Hold;
+        public Profile P { get; private set; } = null!;
+        public GameCalendar C { get; private set; } = null!;
+        /// <summary>EnsureDaily's answer at the last bind (true: it chose and wrote today's daily).</summary>
+        public bool Ensured { get; private set; }
+        public readonly List<Played> Log = new List<Played>();
+        private readonly CalendarSchedule _schedule;
+        private readonly Circuits _circuits;
+        private readonly Library _library;
+        private readonly string _scratch;
+        private int _bigWeek = -1;
+
+        public Challenges(Profile p, Accomplishments data, CalendarSchedule schedule, Circuits circuits, Library library, string scratch, ICardDataProvider? cards,
+            Func<string, bool>? modeOpen = null)
+        {
+            Data = data;
+            _schedule = schedule;
+            _circuits = circuits;
+            _library = library;
+            _scratch = scratch;
+            Cards = cards;
+            ModeOpen = modeOpen ?? (_ => true);
+            Bind(p);
+        }
+
+        private void Bind(Profile p)
+        {
+            P = p;
+            var cal = new GameCalendar(_schedule, p, () => true, id => Hold ?? CalendarEvents.InProgress(p, _circuits, _library, id));
+            cal.DayStarted += (o, n) => Data.OnDayStarted(p, cal, o, n, m => ModeOpen(m));
+            C = cal;
+            Ensured = Data.EnsureDaily(p, cal, m => ModeOpen(m));
+        }
+
+        private string WriteSave()
+        {
+            var path = Path.Combine(_scratch, $"stage2-{Guid.NewGuid():N}.txt");
+            P.Save(path, backup: false);
+            return path;
+        }
+
+        private void LoadSave(string path)
+        {
+            var q = Profile.Load(path)!;
+            try { File.Delete(path); } catch { }
+            Bind(q);
+        }
+
+        /// <summary>Saves, loads it back and binds the loaded save (EnsureDaily runs, as at launch).</summary>
+        public void Reload() => LoadSave(WriteSave());
+
+        /// <summary>The save's lines as written now.</summary>
+        public List<string> Lines()
+        {
+            var path = WriteSave();
+            var lines = File.ReadAllLines(path).ToList();
+            try { File.Delete(path); } catch { }
+            return lines;
+        }
+
+        /// <summary>The save's lines whose key is <paramref name="key"/>.</summary>
+        public List<string> Lines(string key) => Lines().Where(l => l.StartsWith(key + " ", StringComparison.Ordinal)).ToList();
+
+        /// <summary>Edits the save by hand: drops every <paramref name="key"/> line, adds <paramref name="add"/>, loads it back.</summary>
+        public void EditSave(string key, params string[] add)
+        {
+            var path = WriteSave();
+            var lines = File.ReadAllLines(path).Where(l => !l.StartsWith(key + " ", StringComparison.Ordinal)).Concat(add);
+            File.WriteAllText(path, string.Join("\n", lines) + "\n");
+            LoadSave(path);
+        }
+
+        /// <summary>Makes <paramref name="id"/> today's daily (6.2's "calendardaily &lt;day&gt; &lt;id&gt;", edited into the save).</summary>
+        public void Force(string id) => EditSave("calendardaily", $"calendardaily {P.Calendar.Day} {id}");
+
+        /// <summary>Sets this week's calendar DP paid ("calendarpaid &lt;week&gt; &lt;dp&gt;", edited into the save).</summary>
+        public void SetPaid(int dp) => EditSave("calendarpaid", $"calendarpaid {C.Week} {dp}");
+
+        /// <summary>One result in the app's order: spend, the Scorebook's pass (Stage 2 inside it), then the turn if it counted.</summary>
+        public CareerResult Duel(CareerContext ctx, DuelStats? stats, string? eventId = null)
+        {
+            int day = P.Calendar.Day, week = C.Week;
+            bool counted = C.Count(ctx.End, eventId);
+            var r = Data.AfterDuel(P, stats, ctx, C);
+            if (counted) C.TurnIfDue();
+            Log.Add(new Played(day, week, counted, r.DayDp, r.WeekDp, r.Dp));
+            return r;
+        }
+
+        /// <summary>
+        /// Full stats (CareerTest.Full: every one-on-one in-duel accomplishment that can be met together, so Variety Show) with
+        /// 10,000 dealt and four Extra Deck summons (a Fusion, a Synchro, an Xyz and a Link): two duels make Heavy Day, Busy Board and
+        /// Extra Shift; one makes Trap Day and Quiet Day.
+        /// </summary>
+        public static DuelStats Big(ICardDataProvider? cards, bool won = true)
+        {
+            var s = CareerTest.Full(cards);
+            s.Dealt = 10000;
+            s.Link = 1;
+            s.Tally.Winner = won ? 0 : 1;
+            return s;
+        }
+
+        /// <summary>A plain loss: nothing played, nothing dealt (it meets no challenge).</summary>
+        public static DuelStats Loss(ICardDataProvider? cards)
+        {
+            var s = CareerTest.Blank(cards);
+            s.Tally.Winner = 1;
+            return s;
+        }
+
+        /// <summary>A one-on-one counted duel (a single duel unless <paramref name="eventId"/>).</summary>
+        public CareerResult Single(bool won, string opponent, string deck, CareerMode mode = CareerMode.Ladder, bool big = false, DuelStats? stats = null,
+            string? eventId = null, bool loaner = false, DuelEnd end = DuelEnd.Natural)
+        {
+            var ctx = CareerTest.Ctx(winner: won ? 0 : 1, mode: mode, deck: deck, opponent: opponent, loaner: loaner, end: end);
+            ctx.BigEvent = big && won;
+            return Duel(ctx, stats ?? Big(Cards, won), eventId);
+        }
+
+        /// <summary>
+        /// <paramref name="n"/> counted single duels that meet every daily by the 2nd (Friday Lights by the 3rd): Ladder wins (Weekend
+        /// Table) with a deck new this week (Fresh Pick) against a new opponent each (Round Robin), the Big stats; on Sunday the first
+        /// duel is lost to the opponent the second beats (Old Score). The week's first win is a big event (Big Week).
+        /// </summary>
+        public void PlayDay(int n)
+        {
+            int day = P.Calendar.Day;
+            bool sunday = C.Weekday == 6 && n >= 2;
+            for (int i = 0; i < n; i++)
+            {
+                bool won = !(sunday && i == 0);
+                string opponent = sunday && i < 2 ? $"rev{day}" : $"o{day}-{i}";
+                bool big = won && _bigWeek != C.Week;
+                if (big) _bigWeek = C.Week;
+                Single(won, opponent, $"deck {day}-{i}", big: big);
+            }
+        }
+
+        /// <summary><paramref name="singles"/> as <see cref="PlayDay"/>, then an event of <paramref name="eventDuels"/> duels (won, lost, won, won)
+        /// that holds the day until its last: a Tag Cup's tag duels or a bracket's one-on-one ones.</summary>
+        public void PlayEventDay(int singles, string eventId, bool tag, int eventDuels = 4)
+        {
+            PlayDay(singles);
+            int day = P.Calendar.Day;
+            Hold = true;
+            for (int j = 0; j < eventDuels; j++)
+            {
+                bool won = j != 1;
+                if (j == eventDuels - 1) Hold = false;   // the record before the result: the event is over
+                if (tag)
+                {
+                    var ctx = CareerTest.Ctx(winner: won ? 0 : 1, mode: CareerMode.Tag, tag: true, partner: "kit", opponent: $"t{day}-{j}", deck: $"tag deck {day}");
+                    var s = CareerTest.Blank(Cards, tag: true);
+                    s.Tally.Winner = won ? 0 : 1;
+                    s.Traps = 2; s.Dealt = 4000; s.EffectMonsters = 3;
+                    Duel(ctx, s, eventId);
+                }
+                else Single(won, $"l{day}-{j}", $"deck {day}-l{j}", CareerMode.Locals, eventId: eventId);
+            }
+            Hold = null;
+        }
+
+        public int Paid(int week) => Log.Where(r => r.Week == week).Sum(r => r.DayDp + r.WeekDp);
+        public int Counted(int week) => Log.Count(r => r.Week == week && r.Counted);
+
+        /// <summary>The most calendar DP a counted duel reached at any point of the week (paid so far / counted so far).</summary>
+        public double MaxRate(int week)
+        {
+            int n = 0, dp = 0;
+            double max = 0;
+            foreach (var r in Log.Where(r => r.Week == week))
+            {
+                if (r.Counted) n++;
+                dp += r.DayDp + r.WeekDp;
+                if (dp > 0) max = Math.Max(max, n == 0 ? double.PositiveInfinity : dp / (double)n);
+            }
+            return max;
+        }
+
+        /// <summary>DP earned under accomplish.day and accomplish.week.</summary>
+        public int CalendarDp => P.DpEarned.GetValueOrDefault(Ledger.AccomplishDay) + P.DpEarned.GetValueOrDefault(Ledger.AccomplishWeek);
+
+        public ChallengeState State(string id) => Data.StateOf(P, C, Data.Find(id)!);
+    }
+
+    /// <summary>7.4 from the data alone: today's day entries (days: today or any) whose mode: lists name an open mode, sorted by id.</summary>
+    internal static List<AccDef> OfferableByHand(Accomplishments data, int weekday, Func<string, bool> modeOpen)
+    {
+        var day = GameCalendar.ShortName(weekday).ToLowerInvariant();
+        return data.All.Where(d => d.Scope == AccScope.Day && (d.Days.Contains("any") || d.Days.Contains(day))
+                                   && d.Need.Where(n => n.StartsWith("mode:", StringComparison.Ordinal)).All(n => n.Substring(5).Split(',').Any(modeOpen)))
+            .OrderBy(d => d.Id, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>7.4's choice from the data alone: Offerable[Seed(DailySalt) % count], or null when none.</summary>
+    internal static string? ExpectedDaily(Accomplishments data, GameCalendar cal, Func<string, bool> modeOpen)
+    {
+        var list = OfferableByHand(data, cal.Weekday, modeOpen);
+        return list.Count == 0 ? null : list[(int)(cal.Seed(GameCalendar.DailySalt) % (uint)list.Count)].Id;
+    }
+
+    /// <summary>A salt whose Monday-start save offers Friday Lights on its first Friday (8.2 Q6's 600: "no Friday Lights" at 2 duels a day).</summary>
+    internal static uint FridayLightsSalt(Accomplishments data, CalendarSchedule schedule)
+    {
+        for (uint s = 1; s < 100000; s++)
+        {
+            var p = new Profile();
+            p.Collection.Salt = s;
+            p.Calendar = new CalendarState { Started = true, StartWeekday = 0, Day = 4 };
+            var cal = new GameCalendar(schedule, p, () => true, _ => false);
+            if (ExpectedDaily(data, cal, _ => true) == "friday-lights") return s;
+        }
+        return 1;
+    }
+
+    /// <summary>One of 8.2 Q6's weeks: what it paid, the most a counted duel got, and the week after it (20 plain losses).</summary>
+    internal sealed record CapWeek(string Name, int Counted, int Dp, double MaxRate, int EndWeek, int NextDp, int NextPaidAtStart, double NextMaxRate,
+        int DaysPaid, int Before20, int At20);
+
+    /// <summary>
+    /// 8.2 Q6's weeks from a Monday, every challenge met that can be: 28, 21, 14 and 7 counted single duels, and about 42 with an event a
+    /// day (2 singles, then a Tag Cup or Locals of 4 duels); each followed by a week of 20 plain losses, which must pay nothing (the
+    /// first week's held challenges forfeited, calendarpaid reset).
+    /// </summary>
+    internal static List<CapWeek> CapWeeks(Func<uint, Challenges> fresh, uint salt, string tagCupEvent)
+    {
+        var plans = new (string name, Action<Challenges> day)[]
+        {
+            ("28 singles (4 a day)", d => d.PlayDay(4)),
+            ("21 (3 a day, Close up)", d => { d.PlayDay(3); d.C.CloseUp(); }),
+            ("14 (2 a day, Close up)", d => { d.PlayDay(2); d.C.CloseUp(); }),
+            ("7 (1 a day, Close up)", d => { d.PlayDay(1); d.C.CloseUp(); }),
+            ("about 42 (2 singles and an event a day)", d => { bool tag = d.P.Calendar.Day % 2 == 0; d.PlayEventDay(2, tag ? tagCupEvent : CalendarEvents.Locals, tag); }),
+        };
+        var weeks = new List<CapWeek>();
+        foreach (var (name, day) in plans)
+        {
+            var d = fresh(salt);
+            for (int i = 0; i < 7; i++) day(d);
+            int endWeek = d.C.Week;
+            int paidAtStart = d.Data.PaidThisWeek(d.P, d.C);
+            for (int i = 0; i < 20; i++) d.Single(false, "same", "plain deck", stats: Challenges.Loss(d.Cards));
+            var week0 = d.Log.Where(r => r.Week == 0).ToList();
+            int twentieth = week0.Select((r, i) => (r, i)).Where(x => x.r.Counted).Skip(19).Select(x => x.i).DefaultIfEmpty(-1).First();
+            int before = twentieth < 0 ? 0 : week0.Take(twentieth).Sum(r => r.DayDp + r.WeekDp);
+            int at = twentieth < 0 ? 0 : week0[twentieth].DayDp + week0[twentieth].WeekDp;
+            weeks.Add(new CapWeek(name, d.Counted(0), d.Paid(0), d.MaxRate(0), endWeek, d.Paid(1), paidAtStart, d.MaxRate(1),
+                week0.Where(r => r.DayDp > 0).Select(r => r.Day).Distinct().Count(), before, at));
+        }
+        return weeks;
+    }
+
+    // ---------------- 17. daily ----------------
+
+    private static void Step17Daily(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 17. The daily offer (spec 7.1, 7.4, 3.9):");
+        var data = env.Career;
+        bool Open(string m) => true;
+        bool Closed(string m) => m == "circuit";
+        {
+            // 7.1's 15 entries.
+            var want = new (string id, AccScope scope, string days, string need, bool tag, int dp)[]
+            {
+                ("opening-bell", AccScope.Day, "mon", "won day.duels==1", false, 100), ("trap-day", AccScope.Day, "tue", "day.traps>=4", false, 100),
+                ("fresh-pick", AccScope.Day, "wed", "won own newdeck", false, 100), ("extra-shift", AccScope.Day, "thu", "day.extra>=5", false, 100),
+                ("friday-lights", AccScope.Day, "fri", "day.wins>=3", true, 200), ("weekend-table", AccScope.Day, "sat", "won mode:locals,alley,bracket,ladder", false, 100),
+                ("old-score", AccScope.Day, "sun", "won revenge", false, 100), ("heavy-day", AccScope.Day, "any", "day.dealt>=20000", false, 100),
+                ("quiet-day", AccScope.Day, "any", "won taken==0", false, 100), ("effect-day", AccScope.Day, "any", "day.effectmon>=10", false, 100),
+                ("five-days", AccScope.Week, "", "week.windays>=5", true, 300), ("round-robin", AccScope.Week, "", "week.beaten>=7", true, 300),
+                ("three-decks", AccScope.Week, "", "week.owndecks>=3", false, 300), ("variety", AccScope.Week, "", "week.accs>=5", false, 300),
+                ("big-week", AccScope.Week, "", "won bigevent", false, 600),
+            };
+            var bad = new List<string>();
+            foreach (var w in want)
+            {
+                var d = data.Find(w.id);
+                if (d == null) { bad.Add($"{w.id} missing"); continue; }
+                int dp = d.Pays.Count == 1 ? d.Pays[0].Where(r => r.Kind == "dp").Sum(r => r.Amount) : -1;
+                if (d.Scope != w.scope || string.Join(",", d.Days) != w.days || string.Join(" ", d.Need) != w.need || d.Tag != w.tag || dp != w.dp)
+                    bad.Add($"{w.id}: {d.Scope} days {string.Join(",", d.Days)} need {string.Join(" ", d.Need)} tag {d.Tag} dp {dp}");
+            }
+            Check($"7.1's 15 entries: scope, days:, need:, tag: and pays: (10 day, 5 week; {data.Problems.Count} problems){(bad.Count > 0 ? ": " + string.Join("; ", bad.Take(5)) : "")}",
+                bad.Count == 0 && data.Problems.Count == 0 && data.Weeklies.Select(x => x.Id).OrderBy(x => x, StringComparer.Ordinal)
+                    .SequenceEqual(want.Where(x => x.scope == AccScope.Week).Select(x => x.id).OrderBy(x => x, StringComparer.Ordinal)));
+        }
+        {
+            // Fixed at the day's start and saved: at the start (EnsureDaily), and inside the turn (OnDayStarted, before any save or load).
+            var d = env.Drive(env.Save(0, salt: 0xDA11));
+            bool ensured = d.Ensured;
+            var offer0 = d.C.DailyOffer;
+            var line0 = string.Join(" | ", d.Lines("calendardaily"));
+            d.Single(true, "o1", "deck one");
+            d.C.CloseUp();
+            var offer1 = d.C.DailyOffer;
+            var line1 = string.Join(" | ", d.Lines("calendardaily"));
+            bool again = d.Data.EnsureDaily(d.P, d.C, Open);
+            string? want1 = ExpectedDaily(data, d.C, Open);
+            Check($"the daily is fixed when the day starts and saved: day 0 {offer0 ?? "none"} (EnsureDaily wrote it: {ensured}; saved \"{line0}\"); Close up starts day 1 with "
+                  + $"{offer1 ?? "none"} at once (want {want1}; saved \"{line1}\", the old day's line gone); EnsureDaily then writes nothing ({!again})",
+                ensured && offer0 != null && line0 == $"calendardaily 0 {offer0}" && offer1 != null && offer1 == want1 && line1 == $"calendardaily 1 {offer1}" && !again);
+        }
+        {
+            // 50 save/reload cycles; a mode opening mid-day.
+            var d = env.Drive(env.Save(0, salt: 0x50));
+            var first = d.C.DailyOffer;
+            var seen = new List<string>();
+            int rewrote = 0;
+            for (int i = 0; i < 50; i++)
+            {
+                d.Reload();
+                if (d.Ensured) rewrote++;
+                seen.Add(d.C.DailyOffer ?? "none");
+            }
+            // A Saturday whose daily with every mode open would differ from the one chosen with only the circuit open.
+            uint salt = 0;
+            string? closedPick = null, openPick = null;
+            for (uint s = 1; s < 5000 && salt == 0; s++)
+            {
+                var probe = env.Save(5, salt: s);
+                var pc = env.Cal(probe);
+                closedPick = ExpectedDaily(data, pc, Closed);
+                openPick = ExpectedDaily(data, pc, Open);
+                if (closedPick != openPick) salt = s;
+            }
+            var sat = env.Drive(env.Save(5, salt: salt), Closed);
+            var chosen = sat.C.DailyOffer;
+            var offeredClosed = data.Offerable(sat.C, Closed).Any(x => x.Id == "weekend-table");
+            sat.ModeOpen = Open;
+            var offeredOpen = data.Offerable(sat.C, Open).Any(x => x.Id == "weekend-table");
+            sat.Reload();
+            var afterReload = sat.C.DailyOffer;
+            bool rechosen = sat.Ensured;
+            sat.Single(true, "o1", "deck one");
+            sat.C.CloseUp();
+            var sunday = sat.C.DailyOffer;
+            var wantSunday = ExpectedDaily(data, sat.C, Open);
+            int wantDistinct = Br("daily") ? 2 : 1;
+            Check($"the same daily on 50 save/reload cycles ({seen.Distinct().Count()} distinct: {string.Join(",", seen.Distinct())}; rewritten {rewrote} times); "
+                  + $"Saturday (salt {salt}) with only the circuit open offers {chosen} (want {closedPick}; Weekend Table offerable {offeredClosed}); the Ladder opens mid-day "
+                  + $"(offerable {offeredOpen}, an open-mode pick would be {openPick}): after a reload still {afterReload} (rechosen {rechosen}); Sunday's is chosen with it open "
+                  + $"({sunday}, want {wantSunday})",
+                seen.Distinct().Count() == wantDistinct && seen[0] == first && rewrote == 0 && salt != 0 && chosen == closedPick && !offeredClosed && offeredOpen
+                && afterReload == chosen && !rechosen && sunday == wantSunday);
+        }
+        {
+            // Only today's (or any) entries whose modes are open; "-" when none.
+            var p = env.Save(0);
+            var cal = env.Cal(p);
+            var rows = new List<string>();
+            bool ok = true;
+            for (int w = 0; w < 7; w++)
+            {
+                cal.WeekdayOverride = w;
+                var got = data.Offerable(cal, Open).Select(x => x.Id).ToList();
+                var want = OfferableByHand(data, w, Open).Select(x => x.Id).ToList();
+                rows.Add($"{GameCalendar.ShortName(w)} {string.Join(",", got)}");
+                ok &= got.SequenceEqual(want) && got.Count == 4;
+            }
+            cal.WeekdayOverride = 5;
+            var satClosed = data.Offerable(cal, Closed).Select(x => x.Id).ToList();
+            ok &= satClosed.SequenceEqual(OfferableByHand(data, 5, Closed).Select(x => x.Id)) && !satClosed.Contains("weekend-table") && satClosed.Count == 3;
+            cal.WeekdayOverride = null;
+            var monOnly = Accomplishments.Parse("acc: only-monday | day | Only Monday\ntext: Win on a Monday\nneed: won\ndays: mon\npays: dp:100\n");
+            var none = env.Drive(env.Save(1, salt: 0x10), data: monOnly);
+            var noneLine = string.Join(" | ", none.Lines("calendardaily"));
+            var noneOffer = none.C.DailyOffer;
+            Check($"offerable, sorted by id: {string.Join("; ", rows)}; Saturday with only the circuit open: {string.Join(",", satClosed)}; a Tuesday with only a Monday entry "
+                  + $"offers none (saved \"{noneLine}\", DailyOffer {noneOffer ?? "null"}, DailyDef {none.Data.DailyDef(none.C)?.Id ?? "null"}; {monOnly.Problems.Count} problems)",
+                ok && monOnly.Problems.Count == 0 && none.Ensured && noneLine == "calendardaily 0 -" && (noneOffer == null || noneOffer == "-") && none.Data.DailyDef(none.C) == null);
+        }
+        {
+            // Deterministic from (salt, day): 14 days on five salts, each the hand-computed Offerable[Seed(DailySalt) % count]; a twin agrees.
+            var salts = new uint[] { 1, 7, 0xCA1E, 0xBEEF, 0xFFFFFFFF };
+            var bad = new List<string>();
+            var sequences = new List<string>();
+            foreach (var s in salts)
+            {
+                string Run()
+                {
+                    var d = env.Drive(env.Save(0, salt: s));
+                    var got = new List<string>();
+                    for (int day = 0; day < 14; day++)
+                    {
+                        var want = ExpectedDaily(data, d.C, Open);
+                        var offer = d.C.DailyOffer;
+                        if (offer != want) bad.Add($"salt {s:X} day {day}: {offer} (want {want})");
+                        got.Add(offer ?? "-");
+                        d.Single(true, $"o{day}", $"deck {day}");
+                        d.C.CloseUp();
+                    }
+                    return string.Join(",", got);
+                }
+                var a = Run();
+                var b = Run();
+                if (a != b) bad.Add($"salt {s:X}: a twin differs");
+                sequences.Add(a);
+            }
+            Check($"deterministic from (salt, day): 14 days on {salts.Length} salts match Offerable[Seed(DailySalt) % count] and a twin{(bad.Count > 0 ? ": " + string.Join("; ", bad.Take(4)) : "")}; "
+                  + $"{sequences.Distinct().Count()} distinct weeks (salt 1: {sequences[0]})", bad.Count == 0 && sequences.Distinct().Count() > 1);
+        }
+        {
+            // A Stage 1 save (no calendardaily line) gets today's daily at load, once.
+            var p = env.Save(0, salt: 0x5151);
+            p.Calendar.Day = 3; p.Calendar.Spent = 2; p.Calendar.DuelsToday = 2; p.Calendar.DuelsWeek = 14;
+            var path = Path.Combine(env.Scratch, "stage1.txt");
+            p.Save(path, backup: false);
+            int stage1Lines = File.ReadAllLines(path).Count(l => l.StartsWith("calendardaily ", StringComparison.Ordinal));
+            var d = env.Drive(Profile.Load(path)!);
+            bool first = d.Ensured;
+            var offer = d.C.DailyOffer;
+            var want = ExpectedDaily(data, d.C, Open);
+            int dp0 = d.P.Dp;
+            d.Reload();
+            bool second = d.Ensured;
+            Check($"a Stage 1 save ({stage1Lines} calendardaily lines) gets its daily at load: EnsureDaily wrote {offer} (want {want}; {first}), then not again ({!second}, still "
+                  + $"{d.C.DailyOffer}); no DP moved ({d.P.Dp - dp0})", stage1Lines == 0 && first && offer != null && offer == want && !second && d.C.DailyOffer == offer && d.P.Dp == dp0);
+        }
+    }
+
+    // ---------------- 18. minimums ----------------
+
+    private static void Step18Minimums(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 18. The minimums (spec 7.3: 2 counted duels a day, 20 a week; WeekliesOpen):");
+        var data = env.Career;
+        var cards = env.Cards;
+        {
+            // Trap Day (Tuesday): met in duel 1, held; a reload; duel 2 a loss pays it. A twin without the reload, duel 2 a win.
+            var d = env.Drive(env.Save(1, salt: 0x18));
+            d.Force("trap-day");
+            var r1 = d.Single(true, "a", "deck a");
+            var held = d.State("trap-day");
+            d.Reload();
+            var heldReload = d.State("trap-day");
+            var r2 = d.Single(false, "b", "deck a", stats: Challenges.Loss(cards));
+            var paid = d.State("trap-day");
+            var t = env.Drive(env.Save(1, salt: 0x18));
+            t.Force("trap-day");
+            var t1 = t.Single(true, "a", "deck a");
+            var t2 = t.Single(true, "b", "deck b");
+            bool atTwo = !Br("minimums");
+            bool timing = atTwo ? r1.DayDp == 0 && r2.DayDp == 100 && t1.DayDp == 0 && t2.DayDp == 100 : r1.DayDp == 100 && t1.DayDp == 100;
+            Check($"Trap Day met in duel 1 is {held} (after a reload {heldReload}) and pays at duel 2, a loss ({r1.DayDp} then {r2.DayDp}; {paid}); without the reload, duel 2 a win: "
+                  + $"{t1.DayDp} then {t2.DayDp}; ledger {Ledger.AccomplishDay} {d.P.DpEarned.GetValueOrDefault(Ledger.AccomplishDay)}",
+                timing && held == ChallengeState.Held && heldReload == ChallengeState.Held && paid == ChallengeState.Paid && d.P.DpEarned.GetValueOrDefault(Ledger.AccomplishDay) == 100);
+        }
+        {
+            // Close up after 1 duel forfeits it; ForfeitNote names it before.
+            var d = env.Drive(env.Save(1, salt: 0x19));
+            d.Force("trap-day");
+            var noteBefore = d.Data.ForfeitNote(d.P, d.C);
+            d.Single(true, "a", "deck a");
+            var note = d.Data.ForfeitNote(d.P, d.C);
+            var heldLine = string.Join(" | ", d.Lines("accday"));
+            d.C.CloseUp();
+            var linesAfter = d.Lines("accday");
+            var noteAfter = d.Data.ForfeitNote(d.P, d.C);
+            d.PlayDay(2);   // Wednesday: its own daily, met and paid
+            var wed = d.Data.DailyDef(d.C);
+            int tuesdayPaid = d.Log.Where(r => r.Day == 0).Sum(r => r.DayDp);
+            int all = d.P.DpEarned.GetValueOrDefault(Ledger.AccomplishDay);
+            int wedPrize = wed?.Pays[0].Where(r => r.Kind == "dp").Sum(r => r.Amount) ?? -1;
+            Check($"Close up after 1 duel forfeits a held daily: before it ForfeitNote says \"{note}\" (before the duel: {noteBefore ?? "null"}; held: \"{heldLine}\"); after it "
+                  + $"accday lines {linesAfter.Count(l => l.StartsWith("accday 0 ", StringComparison.Ordinal))} for day 0, the note {noteAfter ?? "null"}; Tuesday paid {tuesdayPaid}; "
+                  + $"Wednesday's {wed?.Id} paid {all} (its prize {wedPrize})",
+                noteBefore == null && note != null && note.Contains("Trap Day") && heldLine == "accday 0 0 trap-day" && !linesAfter.Any(l => l.StartsWith("accday 0 ", StringComparison.Ordinal))
+                && noteAfter == null && tuesdayPaid == 0 && all == wedPrize);
+        }
+        {
+            // Weeklies at the 20th counted duel of the week, an event's free duels included: Monday, a big-event win, a Road run of 8
+            // duels (the whole day: 3 time for 8 duels), then plain losses.
+            var d = env.Drive(env.Save(0, salt: 0x20));
+            bool open = d.C.WeekliesOpen;
+            d.Single(true, "w0", "deck w0", big: true);
+            var held = d.State("big-week");
+            d.P.Road.Active = new RoadProgress();
+            for (int i = 0; i < 8; i++)
+            {
+                if (i == 7) d.P.Road.Active = null;
+                d.Single(false, $"road{i}", "loaner", CareerMode.Road, stats: Challenges.Loss(cards), eventId: CalendarEvents.Road, loaner: true);
+            }
+            int mondayDuels = d.Log.Count(r => r.Day == 0 && r.Counted);
+            while (d.Log.Count(r => r.Counted) < 20) d.Single(false, "same", "deck w0", stats: Challenges.Loss(cards));
+            var counted = d.Log.Where(r => r.Counted).ToList();
+            int firstPay = counted.FindIndex(r => r.WeekDp > 0) + 1;
+            int weekDp = counted.Sum(r => r.WeekDp);
+            Check($"weeklies (open from a Monday: {open}) pay at the week's 20th counted duel: Big Week {held} after duel 1, Monday held {mondayDuels} counted duels (8 of a Road run "
+                  + $"for 3 time), first weekly pay at counted duel {firstPay} ({weekDp} DP; DuelsThisWeek {d.C.DuelsThisWeek}); Big Week then {d.State("big-week")}",
+                open && held == ChallengeState.Held && mondayDuels == 9 && firstPay == 20 && weekDp >= 600 && d.State("big-week") == ChallengeState.Paid);
+        }
+        {
+            // None in a partial first week: a Wednesday start, 20 counted duels meeting every weekly in week 0.
+            var d = env.Drive(env.Save(CalendarState.NewSaveWeekday, salt: 0x21));
+            bool open0 = d.C.WeekliesOpen;
+            for (int i = 0; i < 5; i++) d.PlayDay(4);
+            int week0 = d.Log.Where(r => r.Week == 0).Sum(r => r.WeekDp), counted0 = d.Counted(0);
+            int accweek = d.Lines("accweek").Count;
+            bool open1 = d.C.WeekliesOpen;
+            int week1 = d.C.Week;
+            Check($"no weeklies in a partial first week (a Wednesday start: open {open0}): {counted0} counted duels in week 0 meeting every weekly pay {week0} (accweek lines {accweek}); "
+                  + $"the first Monday (week {week1}) opens them ({open1})", !open0 && counted0 == 20 && week0 == 0 && accweek == 0 && week1 == 1 && open1);
+        }
+        {
+            // A conceded or Left duel neither meets, counts nor pays.
+            var d = env.Drive(env.Save(1, salt: 0x22));
+            d.Force("trap-day");
+            d.Single(true, "c", "deck c", end: DuelEnd.Conceded);
+            var afterConceded = d.State("trap-day");
+            d.Duel(CareerTest.Ctx(winner: 1, end: DuelEnd.Left, opponent: "l"), null);
+            int today0 = d.C.DuelsToday;
+            d.Single(true, "a", "deck a");
+            var held = d.State("trap-day");
+            string Touched() => string.Join(" | ", d.Lines().Where(l => l.StartsWith("careerday ", StringComparison.Ordinal) || l.StartsWith("careerweek", StringComparison.Ordinal)
+                                                                       || l.StartsWith("careerlast ", StringComparison.Ordinal)));
+            var touched0 = Touched();
+            var c2 = d.Single(true, "c2", "deck c", end: DuelEnd.Conceded);
+            var l2 = d.Duel(CareerTest.Ctx(winner: 1, end: DuelEnd.Left, opponent: "l2"), null);
+            int today1 = d.C.DuelsToday;
+            bool untouched = Touched() == touched0;
+            var stillHeld = d.State("trap-day");
+            var r = d.Single(false, "b", "deck a", stats: Challenges.Loss(cards));
+            Check($"a conceded win (full stats) meets nothing ({afterConceded}); with a Left one, {today0} counted; a natural win holds it ({held}); a conceded win and a Left duel "
+                  + $"after it count nothing ({today1} counted), touch no bucket, set or careerlast ({untouched}) and pay nothing ({c2.DayDp + l2.DayDp}; still {stillHeld}); "
+                  + $"the next natural loss pays {r.DayDp}",
+                afterConceded == ChallengeState.Open && today0 == 0 && held == ChallengeState.Held && today1 == 1 && untouched && c2.DayDp + l2.DayDp == 0
+                && stillHeld == ChallengeState.Held && r.DayDp == 100);
+        }
+    }
+
+    // ---------------- 19. cap ----------------
+
+    private static void Step19Cap(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 19. The week cap (spec 7.3, 8.2 Q6):");
+        var data = env.Career;
+        uint salt = FridayLightsSalt(data, env.Schedule);
+        var weeks = CapWeeks(s => env.Drive(env.Save(0, salt: s)), salt, env.TagId(1));
+        var want = Br("cap") ? new[] { 1500, 1500, 700, 0, 1500 } : new[] { 1500, 1500, 600, 0, 1500 };
+        Check($"Q6's weeks from a Monday (salt {salt}: Friday's daily is Friday Lights), every challenge met that can be: "
+              + string.Join("; ", weeks.Select(w => $"{w.Name}: {w.Counted} counted, {w.Dp:N0} DP ({w.DaysPaid} dailies)")) + " (want 1,500 / 1,500 / 600 / 0 / 1,500)",
+            weeks.Select(w => w.Dp).SequenceEqual(want) && weeks.Select(w => w.Counted).SequenceEqual(new[] { 28, 21, 14, 7, 42 }) && weeks.All(w => w.EndWeek == 1)
+            && weeks[2].DaysPaid == 6);
+        Check($"never above 75 calendar DP a counted duel, at any point of a week: most reached {string.Join(", ", weeks.Select(w => w.MaxRate.ToString("0.#")))}",
+            weeks.All(w => w.MaxRate <= 75.0001 && w.NextMaxRate <= 75.0001));
+        {
+            var d = env.Drive(env.Save(0, salt: salt));
+            d.SetPaid(1450);
+            int paid0 = d.Data.PaidThisWeek(d.P, d.C);
+            d.PlayDay(2);
+            int monday = d.Log.Sum(r => r.DayDp);
+            int paid1 = d.Data.PaidThisWeek(d.P, d.C);
+            d.C.CloseUp();
+            d.PlayDay(2);
+            int tuesday = d.Log.Where(r => r.Day == 1).Sum(r => r.DayDp);
+            var w21 = weeks[1];
+            Check($"pay = min(prize, cap - paid): with calendarpaid 1450 ({paid0}) Monday's daily pays {monday} (want 50), the week stands at {paid1}, Tuesday's pays {tuesday}; "
+                  + $"in the 21-duel week the 20th counted duel pays {w21.At20:N0} on {w21.Before20:N0} before (weeklies due 1,800: cut to the cap, not skipped)",
+                paid0 == 1450 && monday == 50 && paid1 == 1500 && tuesday == 0 && w21.Before20 + w21.At20 == 1500 && w21.At20 > 0 && w21.At20 < 1800);
+        }
+        {
+            // Held challenges are forfeited at the day and the week change; calendarpaid resets on a new week.
+            var d = env.Drive(env.Save(0, salt: salt));
+            d.Force("quiet-day");   // met by one win
+            d.PlayDay(1);
+            var dayHeld = d.Lines("accday");
+            d.C.CloseUp();
+            var dayAfter = d.Lines("accday");
+            var weekHeld = new List<string>();
+            for (int i = 1; i < 7; i++)
+            {
+                d.PlayDay(i == 1 ? 2 : 1);
+                if (i == 6) weekHeld = d.Lines("accweek");
+                d.C.CloseUp();
+            }
+            int paidWeek0 = d.Paid(0);
+            var weekAfter = d.Lines("accweek");
+            var paidLines = d.Lines("calendarpaid");
+            int paidNow = d.Data.PaidThisWeek(d.P, d.C);
+            Check($"a daily met in 1 duel is held (\"{string.Join(" | ", dayHeld)}\") and gone at Close up ({dayAfter.Count(l => l.StartsWith("accday 0 ", StringComparison.Ordinal))} day-0 lines); "
+                  + $"a week of {d.Counted(0)} duels paid {paidWeek0} (Tuesday's daily), its weeklies held on Sunday (\"{string.Join(" | ", weekHeld)}\") are gone in week {d.C.Week} "
+                  + $"({weekAfter.Count(l => l.StartsWith("accweek 0 ", StringComparison.Ordinal))} "
+                  + $"week-0 lines), paid now {paidNow} (\"{string.Join(" | ", paidLines)}\"); the week after each of Q6's pays {string.Join(", ", weeks.Select(w => w.NextDp))} "
+                  + $"(paid at its start {string.Join(", ", weeks.Select(w => w.NextPaidAtStart))})",
+                dayHeld.SequenceEqual(new[] { "accday 0 0 quiet-day" }) && !dayAfter.Any(l => l.StartsWith("accday 0 ", StringComparison.Ordinal))
+                && weekHeld.Contains("accweek 0 0 big-week") && d.C.Week == 1 && paidWeek0 > 0 && !weekAfter.Any(l => l.StartsWith("accweek 0 ", StringComparison.Ordinal)) && paidNow == 0
+                && !paidLines.Any(l => l.StartsWith("calendarpaid 0 ", StringComparison.Ordinal)) && weeks.All(w => w.NextDp == 0 && w.NextPaidAtStart == 0));
+        }
+    }
+
+    // ---------------- 20. buckets ----------------
+
+    /// <summary>"&lt;key&gt; &lt;id&gt; &lt;name&gt; &lt;value&gt;" lines of one day or week id, as a map.</summary>
+    private static Dictionary<string, int> BucketOf(IEnumerable<string> lines, string key, int id) =>
+        lines.Where(l => l.StartsWith(key + " ", StringComparison.Ordinal)).Select(l => l.Split(' ')).Where(f => f.Length == 4 && f[1] == id.ToString())
+            .ToDictionary(f => f[2], f => int.TryParse(f[3], out var v) ? v : int.MinValue);
+
+    /// <summary>The "careerweekset &lt;week&gt; &lt;set&gt; &lt;values&gt;" lines of one week: owndecks "|"-separated, the rest ","; windays as weekday numbers.</summary>
+    private static Dictionary<string, List<string>> WeekSets(IEnumerable<string> lines, int week)
+    {
+        var sets = new Dictionary<string, List<string>>();
+        foreach (var l in lines.Where(l => l.StartsWith("careerweekset ", StringComparison.Ordinal)))
+        {
+            var f = l.Split(' ', 4);
+            if (f.Length < 4 || f[1] != week.ToString()) continue;
+            // owndecks: "|"-separated, each name percent-encoded (CareerStats.EncodeDeck) so the field holds no space.
+            var values = f[3].Split(f[2] == "owndecks" ? '|' : ',').Where(v => v.Length > 0).Select(v => f[2] == "owndecks" ? CareerStats.DecodeDeck(v) ?? "(bad " + v + ")" : v).ToList();
+            if (f[2] == "windays") values = values.Select(v => int.TryParse(v, out var n) ? n.ToString() : GameCalendar.ParseWeekday(v).ToString()).ToList();
+            sets[f[2]] = values.OrderBy(v => v, StringComparer.Ordinal).ToList();
+        }
+        return sets;
+    }
+
+    private static string Show(Dictionary<string, int> d) => string.Join(",", d.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}={x.Value}"));
+    private static string Show(Dictionary<string, List<string>> d) => string.Join("; ", d.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key} {string.Join("|", x.Value)}"));
+
+    private static void Step20Buckets(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 20. Day and week buckets, sets and flags (spec 6.2, 7.2):");
+        var data = env.Career;
+        var cards = env.Cards;
+        // The scripted duels (fresh stats each call: a duel's stats count once).
+        DuelStats A() => Challenges.Big(cards);
+        DuelStats B() { var s = CareerTest.Blank(cards); s.Tally.Winner = 1; s.Traps = 1; s.Dealt = 1500; s.EffectMonsters = 2; s.Fusion = 1; return s; }
+        DuelStats T() { var s = CareerTest.Blank(cards, tag: true); s.Traps = 3; s.Dealt = 4000; s.EffectMonsters = 5; s.Synchro = 2; return s; }
+        DuelStats D() { var s = CareerTest.Blank(cards); s.Traps = 1; s.Dealt = 2500; s.Xyz = 1; return s; }
+        var ctxA = (Func<CareerContext>)(() => CareerTest.Ctx(opponent: "opp-a", deck: "Deck One"));
+        var ctxB = (Func<CareerContext>)(() => CareerTest.Ctx(winner: 1, opponent: "opp-b", deck: "Deck One"));
+        var ctxT = (Func<CareerContext>)(() => CareerTest.Ctx(mode: CareerMode.Tag, tag: true, partner: "kit", opponent: "opp-c", deck: "Tag Deck"));
+        var ctxD = (Func<CareerContext>)(() => CareerTest.Ctx(opponent: "opp-a", deck: "Loaner Deck", loaner: true));
+        var ctxE = (Func<CareerContext>)(() => CareerTest.Ctx(opponent: "opp-e", deck: "Deck Two"));
+        Dictionary<string, int> Sum(params DuelStats[] stats)
+        {
+            var sum = new Dictionary<string, int>();
+            foreach (var s in stats) foreach (var k in DuelStats.Keys) sum[k] = sum.GetValueOrDefault(k) + s.Value(k);
+            return sum.Where(x => x.Value != 0).ToDictionary(x => x.Key, x => x.Value);
+        }
+        // The in-duel accomplishments a duel meets, from a twin with no calendar.
+        HashSet<string> Met(Func<DuelStats> stats, Func<CareerContext> ctx)
+        {
+            var twin = CareerTest.Fresh();
+            data.AfterDuel(twin, stats(), ctx());
+            var again = data.AfterDuel(twin, stats(), ctx());
+            return again.Earned.Where(e => e.Def.Scope == AccScope.Duel).Select(e => e.Def.Id).ToHashSet();
+        }
+
+        var d = env.Drive(env.Save(0, salt: 0x2020));
+        d.Duel(ctxA(), A());
+        d.Duel(ctxB(), B());
+        d.Duel(ctxT(), T());
+        var mon = d.Lines();
+        var day0 = BucketOf(mon, "careerday", 0);
+        var week0a = BucketOf(mon, "careerweek", 0);
+        var want0 = Sum(A(), B());
+        want0["duels"] = 3; want0["wins"] = 2;
+        d.C.CloseUp();
+        d.Duel(ctxD(), D());
+        d.Duel(ctxE(), A());
+        var tue = d.Lines();
+        var day1 = BucketOf(tue, "careerday", 1);
+        var gone0 = BucketOf(tue, "careerday", 0);
+        var week0b = BucketOf(tue, "careerweek", 0);
+        var want1 = Sum(D(), A());
+        want1["duels"] = 2; want1["wins"] = 2;
+        bool wantExtra = DuelStats.Keys.Contains("extra");
+        int extraA = wantExtra ? A().Value("extra") : -1, extraB = wantExtra ? B().Value("extra") : -1;
+        if (Br("buckets")) want0["duels"] = 4;
+        Check($"careerday: Monday (a win, a loss, a tag win) {Show(day0)}; Tuesday (a loaner win, a win) {Show(day1)}; Monday's dropped at the turn ({gone0.Count} left); "
+              + $"careerweek {Show(week0a)} then {Show(week0b)} (duels and wins only); extra is a per-duel key ({wantExtra}: fusion+synchro+xyz+link, {extraA} in the Big stats)",
+            Show(day0) == Show(want0) && Show(day1) == Show(want1) && gone0.Count == 0 && Show(week0a) == "duels=3,wins=2" && Show(week0b) == "duels=5,wins=4" && wantExtra
+            && extraA == 4 && extraB == 1);
+        var sets = WeekSets(tue, 0);
+        var accs = Met(A, ctxA).Concat(Met(D, ctxD)).Concat(Met(A, ctxE)).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var wantSets = new Dictionary<string, List<string>>
+        {
+            ["windays"] = new List<string> { "0", "1" }, ["beaten"] = new List<string> { "opp-a", "opp-c", "opp-e" },
+            ["owndecks"] = new List<string> { "Deck One", "Deck Two" }, ["accs"] = accs,
+        };
+        Check($"week sets after Tuesday: {Show(sets)} (want {Show(wantSets)}: a win adds its weekday and opponent, an own-deck win its deck, each in-duel accomplishment met its id)",
+            Show(sets) == Show(wantSets) && accs.Count >= 5);
+        {
+            // Tag duels add only duels, wins, windays and beaten: a Monday of one tag win.
+            var t = env.Drive(env.Save(0, salt: 0x2121));
+            t.Duel(ctxT(), T());
+            var lines = t.Lines();
+            var tDay = BucketOf(lines, "careerday", 0);
+            var tWeek = BucketOf(lines, "careerweek", 0);
+            var tSets = WeekSets(lines, 0);
+            Check($"a tag win adds only duels, wins, windays and beaten: careerday {Show(tDay)}, careerweek {Show(tWeek)}, sets {Show(tSets)} (its traps, dealt and Synchros nowhere)",
+                Show(tDay) == "duels=1,wins=1" && Show(tWeek) == "duels=1,wins=1" && Show(tSets) == "beaten opp-c; windays 0");
+        }
+        {
+            // The flags, each true and false once, through the challenge that reads it (made today's daily by hand where it's one).
+            var f = env.Drive(env.Save(0, salt: 0x2222));
+            var rows = new List<string>();
+            bool ok = true;
+            // Met: held, or paid at once when the day already has its 2 counted duels.
+            void Flag(string what, ChallengeState no, ChallengeState yes) { rows.Add($"{what} {no}/{yes}"); ok &= no == ChallengeState.Open && yes != ChallengeState.Open; }
+            // Monday: bigevent (Big Week).
+            f.Single(true, "m1", "Deck M", big: false);
+            var bigNo = f.State("big-week");
+            f.Single(true, "m2", "Deck M", big: true);
+            Flag("bigevent (Big Week)", bigNo, f.State("big-week"));
+            f.C.CloseUp();
+            // Tuesday: a win with N1 puts it in this week's owndecks.
+            f.Single(true, "n0", "N1");
+            f.C.CloseUp();
+            // Wednesday: newdeck (Fresh Pick).
+            f.Force("fresh-pick");
+            f.Single(true, "n1", "N1");
+            var newNo = f.State("fresh-pick");
+            f.Single(true, "n2", "N2");
+            Flag("newdeck (Fresh Pick)", newNo, f.State("fresh-pick"));
+            f.C.CloseUp();
+            // Thursday: extra (Extra Shift, day.extra>=5): 4, then a Link.
+            f.Force("extra-shift");
+            var four = CareerTest.Blank(cards); four.Fusion = 2; four.Synchro = 1; four.Xyz = 1;
+            f.Single(true, "x1", "Deck X", stats: four);
+            var extraNo = f.State("extra-shift");
+            var link = CareerTest.Blank(cards); link.Link = 1;
+            f.Single(true, "x2", "Deck X", stats: link);
+            Flag("extra (Extra Shift: 4 then 5)", extraNo, f.State("extra-shift"));
+            f.C.CloseUp();
+            // Friday: nothing.
+            f.Single(false, "z", "Deck M", stats: Challenges.Loss(cards));
+            f.C.CloseUp();
+            // Saturday: mode: lists (Weekend Table).
+            f.Force("weekend-table");
+            f.Single(true, "s1", "Deck S", mode: CareerMode.Circuit);
+            var modeNo = f.State("weekend-table");
+            f.Single(true, "s2", "Deck S", mode: CareerMode.Alley);
+            Flag("mode:locals,alley,bracket,ladder (Weekend Table: circuit, then alley)", modeNo, f.State("weekend-table"));
+            f.C.CloseUp();
+            // Sunday: revenge (Old Score).
+            f.Force("old-score");
+            f.Single(true, "r1", "Deck R");
+            var revNo = f.State("old-score");
+            f.Single(false, "r2", "Deck R", stats: Challenges.Loss(cards));
+            f.Single(true, "r2", "Deck R");
+            Flag("revenge (Old Score: a first win, then a win after a loss)", revNo, f.State("old-score"));
+            Check($"the flags, false then true: {string.Join("; ", rows)}", ok && rows.Count == 5);
+        }
+        {
+            // Every 6.2 line round-trips: a Monday with a held daily (quiet-day forced), a held weekly, then the daily paid.
+            var r = env.Drive(env.Save(0, salt: 0x2323));
+            r.Force("quiet-day");
+            r.Single(true, "q1", "Deck Q", big: true);
+            r.Single(false, "q2", "Deck Q", stats: Challenges.Loss(cards));
+            r.Single(true, "q3", "Deck R", big: false, stats: CareerTest.Blank(cards));
+            var keys = new[] { "calendardaily", "accday", "accweek", "calendarpaid", "careerday", "careerweek", "careerweekset", "careerlast" };
+            List<string> Ours(List<string> lines) => lines.Where(l => keys.Any(k => l.StartsWith(k + " ", StringComparison.Ordinal))).OrderBy(l => l, StringComparer.Ordinal).ToList();
+            var before = Ours(r.Lines());
+            var states = $"{r.State("quiet-day")} {r.State("big-week")} {r.Data.PaidThisWeek(r.P, r.C)} {r.C.DailyOffer}";
+            r.Reload();
+            var after = Ours(r.Lines());
+            var statesAfter = $"{r.State("quiet-day")} {r.State("big-week")} {r.Data.PaidThisWeek(r.P, r.C)} {r.C.DailyOffer}";
+            var missing = keys.Where(k => !before.Any(l => l.StartsWith(k + " ", StringComparison.Ordinal))).ToList();
+            var last = before.Where(l => l.StartsWith("careerlast ", StringComparison.Ordinal)).ToList();
+            Check($"every 6.2 line round-trips through save and load ({before.Count} lines, {after.Count} after{(missing.Count > 0 ? "; missing: " + string.Join(",", missing) : "")}; "
+                  + $"careerlast {string.Join(" | ", last)}); the states read back the same ({states} -> {statesAfter})",
+                missing.Count == 0 && before.SequenceEqual(after) && states == statesAfter && states.StartsWith("Paid Held 100 quiet-day", StringComparison.Ordinal)
+                && last.Contains("careerlast q1 W") && last.Contains("careerlast q2 L"));
+        }
+        {
+            // A default profile still saves byte-identical; a Stage 1 save loads and is paid nothing for what it did before.
+            var plain = new Profile();
+            var p1 = Path.Combine(env.Scratch, "stage2-plain-1.txt");
+            var p2 = Path.Combine(env.Scratch, "stage2-plain-2.txt");
+            plain.Save(p1, backup: false);
+            Profile.Load(p1)!.Save(p2, backup: false);
+            var stage2 = new[] { "calendardaily ", "accday ", "accweek ", "calendarpaid ", "careerday ", "careerweek ", "careerweekset ", "careerlast " };
+            int written = File.ReadAllLines(p1).Count(l => stage2.Any(k => l.StartsWith(k, StringComparison.Ordinal)));
+            bool same = File.ReadAllText(p1) == File.ReadAllText(p2);
+            // A Stage 1 save mid-week: Thursday, 19 counted duels this week, 3 today, a career behind it.
+            var old = env.Save(0, salt: 0x2424);
+            old.Calendar.Day = 3; old.Calendar.Spent = 3; old.Calendar.DuelsToday = 3; old.Calendar.DuelsWeek = 19;
+            old.Career.Totals["wins"] = 40; old.Career.Totals["duels"] = 60; old.Career.Totals["traps"] = 30;
+            var oldPath = Path.Combine(env.Scratch, "stage1-old.txt");
+            old.Save(oldPath, backup: false);
+            int dp0 = old.Dp;
+            var o = env.Drive(Profile.Load(oldPath)!);
+            int atLoad = o.P.Dp - dp0;
+            var r = o.Single(false, "x", "Deck X", stats: Challenges.Loss(cards));   // the week's 20th counted duel, meeting nothing
+            int calendar = o.CalendarDp;
+            var lines = o.Lines();
+            Check($"a default profile writes no Stage 2 line ({written}) and re-saves byte-identical ({same}); a Stage 1 save (Thursday, 19 duels this week) loads and is paid "
+                  + $"nothing: {atLoad} DP at load, {r.DayDp + r.WeekDp} at its 20th duel, {calendar} under accomplish.day/week; held lines {lines.Count(l => l.StartsWith("accday ", StringComparison.Ordinal) || l.StartsWith("accweek ", StringComparison.Ordinal))}",
+                written == 0 && same && atLoad == 0 && r.DayDp + r.WeekDp == 0 && calendar == 0
+                && !lines.Any(l => l.StartsWith("accday ", StringComparison.Ordinal) || l.StartsWith("accweek ", StringComparison.Ordinal)));
+        }
+    }
+
+    // ---------------- 21. results ----------------
+
+    private static void Step21Results(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 21. The results and the ledger (spec 5.3, 9.5):");
+        var cards = env.Cards;
+        // A Monday held open by Locals (an event that holds the day) while 20 counted duels meet every challenge: a daily and the weeklies.
+        var d = env.Drive(env.Save(0, salt: 0x2525));
+        d.Hold = true;
+        var earned0 = new Dictionary<string, int>(d.P.DpEarned);
+        int dp0 = d.P.Dp;
+        var results = new List<CareerResult>();
+        results.Add(d.Single(true, "loc0", "Deck L", CareerMode.Locals, big: true, eventId: CalendarEvents.Locals));
+        for (int i = 1; i < 20; i++) results.Add(d.Single(i % 3 != 1, $"opp{i}", $"Deck {i % 4}"));
+        var dayR = results.FirstOrDefault(r => r.DayDp > 0);
+        var weekR = results.FirstOrDefault(r => r.WeekDp > 0);
+        bool Sums(CareerResult? r) => r != null && r.Dp == r.FirstDp + r.RepeatDp + r.CareerDp + r.BackfillDp + r.DayDp + r.WeekDp;
+        bool wantSums = !Br("results");
+        Check($"CareerResult.Dp includes DayDp and WeekDp: the daily's result {dayR?.Dp} = {dayR?.FirstDp}+{dayR?.RepeatDp}+{dayR?.CareerDp}+{dayR?.BackfillDp}+{dayR?.DayDp}+{dayR?.WeekDp}; "
+              + $"the weeklies' {weekR?.Dp} = {weekR?.FirstDp}+{weekR?.RepeatDp}+{weekR?.CareerDp}+{weekR?.BackfillDp}+{weekR?.DayDp}+{weekR?.WeekDp} (day {d.P.Calendar.Day}: held open)",
+            (Sums(dayR) && Sums(weekR)) == wantSums && dayR != null && weekR != null && d.P.Calendar.Day == 0);
+        int dayDp = results.Sum(r => r.DayDp), weekDp = results.Sum(r => r.WeekDp), other = results.Sum(r => r.FirstDp + r.RepeatDp + r.CareerDp + r.BackfillDp);
+        var delta = d.P.DpEarned.Where(kv => kv.Value != earned0.GetValueOrDefault(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value - earned0.GetValueOrDefault(kv.Key));
+        int dueDuel = delta.GetValueOrDefault(Ledger.AccomplishDuel) + delta.GetValueOrDefault(Ledger.AccomplishRepeat) + delta.GetValueOrDefault(Ledger.AccomplishCareer)
+                      + delta.GetValueOrDefault(Ledger.AccomplishBackfill);
+        var allowed = new[] { Ledger.AccomplishDuel, Ledger.AccomplishRepeat, Ledger.AccomplishCareer, Ledger.AccomplishBackfill, Ledger.AccomplishDay, Ledger.AccomplishWeek };
+        Check($"the ledger: {Ledger.AccomplishDay} +{delta.GetValueOrDefault(Ledger.AccomplishDay)} (DayDp {dayDp}), {Ledger.AccomplishWeek} +{delta.GetValueOrDefault(Ledger.AccomplishWeek)} "
+              + $"(WeekDp {weekDp}); the Scorebook's own kinds +{dueDuel} (= its first-time, repeat and tier DP {other}); every key moved: {string.Join(", ", delta.Keys.OrderBy(k => k, StringComparer.Ordinal))}; "
+              + $"DP moved {d.P.Dp - dp0} = the results' {results.Sum(r => r.Dp)}; nothing spent",
+            dayDp > 0 && weekDp > 0 && delta.GetValueOrDefault(Ledger.AccomplishDay) == dayDp && delta.GetValueOrDefault(Ledger.AccomplishWeek) == weekDp && dueDuel == other
+            && delta.Keys.All(allowed.Contains) && d.P.Dp - dp0 == results.Sum(r => r.Dp) && Ledger.Net(d.P) == d.P.Dp - Profile.StartingDp);
+        {
+            // Paid once per day id and week id: a second pass of the same result, more meeting duels, a reload, New Game+ the same day.
+            var lastCtx = CareerTest.Ctx(opponent: "once", deck: "Deck Once");
+            var lastStats = Challenges.Big(cards);
+            var first = d.Duel(lastCtx, lastStats);
+            var second = d.Data.AfterDuel(d.P, lastStats, lastCtx, d.C);
+            var more = new List<CareerResult>();
+            for (int i = 0; i < 4; i++) more.Add(d.Single(true, $"more{i}", $"Deck M{i}", big: true));
+            d.Reload();
+            for (int i = 0; i < 4; i++) more.Add(d.Single(true, $"reload{i}", $"Deck R{i}", big: true));
+            int day = d.P.Calendar.Day, week = d.C.Week;
+            d.P.NewGamePlus(env.Circuits);
+            d.C.AfterNewGamePlus();
+            for (int i = 0; i < 4; i++) more.Add(d.Single(true, $"ng{i}", $"Deck N{i}", big: true));
+            int again = first.DayDp + first.WeekDp + second.Dp + more.Sum(r => r.DayDp + r.WeekDp);
+            Check($"paid once per day id and week id: the same result passed twice ({second.Dp} DP the second time), 4 more meeting duels, a reload and 4 more, New Game+ the same day "
+                  + $"(day {day} -> {d.P.Calendar.Day}, week {week} -> {d.C.Week}) and 4 more pay {again} calendar DP more; the week stands at {d.Data.PaidThisWeek(d.P, d.C)}",
+                again == 0 && second.Dp == 0 && d.P.Calendar.Day == day && d.C.Week == week && d.Data.PaidThisWeek(d.P, d.C) == dayDp + weekDp);
+        }
     }
 }
