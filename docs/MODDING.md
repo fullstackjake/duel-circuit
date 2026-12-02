@@ -334,6 +334,8 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
 | `campaign/shop.txt` | What the shop's people say, including lines for a day of the week (see [the week's data](#the-week-at-guss-data)) |
 | `campaign/calendar.txt` | The week at Gus's: the day's time, each day's name and Pick rule, the events and their costs, the Saturday counter pack, and the challenge rules (`daily-min`, `weekly-min`, `week-cap`). The top of the file explains the format; [details below](#the-week-at-guss-data). A missing file turns the week off, and nothing else changes |
+| `campaign/daytime.txt` | The parts of the day at Gus's: their names and start times, the map's colours, who keeps which hours, and the events that start only in some parts. The top of the file explains the format; [details below](#the-parts-of-the-day-data). A missing file or a problem in it turns only the parts of the day off; the calendar keeps running |
+| `campaign/shop-hours.txt` | The shop's lines by part of the day: the format of `shop.txt` plus an `at:` line. [Details below](#the-parts-of-the-day-data). A missing file adds no lines |
 | `campaign/road.txt` | The Borrowed Road: its deck pool, towns, house champions, posters, boons, bus stages, fares, ranks, Mabel's souvenirs, the keepsake rewards and Kit's lines. The top of the file explains the format; [details below](#the-borrowed-roads-data). A missing file shuts the mode, and nothing else changes |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |
@@ -465,6 +467,67 @@ A scene in `campaign/story.txt` with `when: calendar` plays once, at the save's 
 **What is safe to change.** Names, lines, Pick rules, event costs, `day-time`, the prices and the challenge rules (within the checks below). After any change, run
 `--calendar-test` and `--arbitrage --only Calendar` (see [DEVELOPING.md](DEVELOPING.md#the-harness)). Time itself never pays
 DP, and Gus's Pick is the only discount; `--arbitrage` fails when any loop gains DP.
+
+### The parts of the day (data)
+
+`campaign/daytime.txt` is read by `DaytimeSchedule.Parse`, beside `campaign/calendar.txt`. Same shape as the calendar's file:
+one fact to a line, `key: value`, fields split by `|`, `#` starts a comment, weekdays are `mon tue wed thu fri sat sun`. See
+[The parts of the day](CAMPAIGN.md#the-parts-of-the-day) for how it plays.
+
+| Line | What it says |
+|---|---|
+| `slot: <id> \| <name> \| <from> \| <line>` | A part of the day. It starts once `<from>` time of today is spent. The first has `from` 0 and the rest rise. The last runs to the end of the day (past `day-time` too) and must start at most at `day-time` minus 1. The name is at most 12 characters, the line at most 70. The game reads the line but does not show it anywhere yet |
+| `look: <slot> \| <wash #RRGGBB> <alpha> \| <shade> \| <pip #RRGGBB>` | The map's colour over each band picture: a wash (a colour at an alpha of 0 to 0.40), then a shade (black at 0 to 0.50). The pip is the colour of the chip's current pip. One line per part |
+| `hours: <character id> \| <slot>[,<slot>...] [\| <weekday>,...]` | Who is in at Gus's in those parts (on those weekdays, if given). Presence and lines only: nobody's duel, partner or counter waits on it |
+| `slot-event: <event id> \| <slot>[,<slot>...] \| <cost>` | An event of `calendar.txt` whose new entries start only in those parts, at this cost (1-4, or `day`) instead of the calendar's. Something already under way finishes in any part, on any day, at this cost |
+| `rule: first-light <slot or off>` | The part First Light is offered in. `off` turns it off |
+
+The shipped file has four parts (Morning from 0, Afternoon from 1, Evening from 2, Late from 3), one `look:` for each, nine
+`hours:` lines, and `slot-event: midnight-open | late | 1`. The file also holds `rule:`, `lastcall:` and `overtime:` lines for
+work that is not built yet. The game reads and checks them and does nothing with them. Leave them as they are: a bad value
+in one is a problem, and every band in `circuits.txt` needs an `overtime:` line or `Check` reports it.
+
+**What a problem does.** A bad line (a wrong shape, a number out of range, a second line for the same thing, an unknown part
+named by another line, a `slot-event:` on a Library cup, the Every Era final or a Tag Cup the campaign needs, an `hours:` id
+that is not a character) is a problem. Any problem turns the parts of the day off: the chip shows no part, no hours, no
+First Light, the Midnight Open costs what `calendar.txt` says (3) and has no Late gate. The calendar keeps running.
+**What an unknown key does.** A key the game does not know (and an unknown `rule:` name) is a note: the game logs it and
+skips the line, so a newer file in an older game loses only its new lines. `--daytime-test` fails on notes too.
+
+**Add a slot-only event.**
+
+1. Give the event its `event:` line in `campaign/calendar.txt` as usual (see [Add an event](#the-week-at-guss-data)).
+2. Add one `slot-event:` line to `campaign/daytime.txt`: the event's id, the parts it may start in, and its cost.
+3. Run `dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --daytime-test`. It must end with no failures.
+
+The gate is on new entries only, and only where the app asks (the Alley's Enter button for the Midnight Open today). A
+different kind of gate needs a code change first.
+
+**Shop lines by part of the day.** `campaign/shop-hours.txt` has the format of `campaign/shop.txt` (hooks, pools, `after:`,
+`day:`, `before:`, `band:`) plus one gate: `at: <slot>[,<slot>...]` plays the pool only in those parts. Its hooks are `footer`,
+`arrival` and `slotturn` (Gus's line when the campaign screen first shows a new part). A pool with `at:` never plays while the
+parts are off. The speakers of an `at:` pool must be in at those hours (`hours:`), or `--texts-check` reports it, and a line
+whose speaker is out of hours never plays. A new regular with hours needs a character id in `personalities/` and an `hours:`
+line.
+
+```
+pool: footer
+at: late
+day: fri
+old-gus: Friday late. The lantern's on and the till is not counted.
+```
+
+**Retune the map's colours.** Edit a part's `look:` line. The wash is lightened or tinted by its colour and alpha (a pale wash
+brightens, an orange one warms); the shade then darkens. Keep the alpha at 0.40 or less and the shade at 0.50 or less.
+`--daytime-test` checks the numbers, and the map fades between parts over a fraction of a second.
+
+**Where the files live.** Like `calendar.txt`, both files are game data and are not read from your `mods` folder: `-mods` does
+not override them. Edit the copy in the game's own `campaign` folder (see
+[Story scenes and other game data](#story-scenes-and-other-game-data)), or change them in your copy of the project from GitHub.
+
+**What is safe to change.** Names, `look:` colours, `hours:`, the `slot-event:` cost and parts, `at:` pools and lines. After
+any change, run `--daytime-test`, `--texts-check` and `--arbitrage --only Daytime` (see
+[DEVELOPING.md](DEVELOPING.md#the-harness)). Time pays no DP, and First Light pays nothing.
 
 ### Daily and weekly challenges (data)
 

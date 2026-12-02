@@ -37,6 +37,26 @@ in this order:
 - Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
   rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
 
+## The day at Gus's (D1 built 2026-12-02, not pushed yet; docs/dev/DAYTIME-SPEC-2026-12-02.md; Linear JAK-66, JAK-67, JAK-68)
+
+- [x] **Built (D1):** the parts of the day (Morning, Afternoon, Evening, Late, read from time spent; data in
+  `campaign/daytime.txt`), regulars' hours as presence and lines (`campaign/shop-hours.txt`), the map's light, First Light,
+  the Midnight Open at Late for 1 time. `--daytime-test`, `--arbitrage --only Daytime`, `-daytimecheck`,
+  `-firstlightcheck`. No DP source or sink. The record is the spec's section 20; build-time defaults are its decisions
+  18 to 28.
+- [ ] **D2 (JAK-67): Last call and Overtime. D3 (JAK-68): the Weekend Cup.** Not started.
+- [ ] **For the owner's eye:** `look: morning` is hard to tell from the Afternoon on the sunset map art; the First Light
+  screen has an empty space where the coin was; the chalkboard's "Late only" line is small; read the 46 lines of
+  `shop-hours.txt`.
+- [ ] **Decision 18:** while another event holds the day (Tag Night), the Open can be re-entered at Late without
+  Overtime. A sink paid by playing; left open. Close it if wanted.
+- [ ] **Not built:** Hollis's Library advice line shown unprompted in the Morning (spec 4.2); the `slot:` lines' own
+  text is shown nowhere.
+- [ ] **Not verified in the running game:** guest, Ladder and won-match rematch tosses with First Light; the regulars'
+  lines and the "In now" tooltip; reduced motion; Windows; sound.
+- From the Evidence pass (low, not D1's): `-alleycheck` exits 0 with FAIL rows; an empty `daytime.txt` is logged as
+  "missing".
+
 ## Week calendar (Stage 1 built 2026-12-01; docs/dev/CALENDAR-SPEC-2026-12-01.md; Linear JAK-59)
 
 - [x] **Built (Stage 1):** the day of 4 time, events that cost time and hold the day, Close up, the day chip and note,

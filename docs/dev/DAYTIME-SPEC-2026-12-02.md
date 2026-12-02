@@ -1360,6 +1360,33 @@ Decision 9 waits until the Season is built. The rest stand as defaults until the
 16. **One short is priced by the card's era band** (economy 2) / by your band.
 17. **No "wait" action** (concept 9) / a "take a break" that spends 1 time with no duel and pays nothing.
 
+**Build-time defaults (D1, 2026-12-02; chosen while building, the code won over this page; the owner may change any):**
+
+18. **The Open can be re-entered at Late without Overtime while another event holds the day** (Tag Night on a Friday, a
+    Library cup): the held day does not turn (calendar decision 25), the Open is "already under way today", so the day's
+    later entries spend no time. Every entry still pays its fee, so it stays a sink paid by playing. Left open / charge
+    each new entry and refuse a second one a day.
+19. **Gus's slot lines show in the campaign screen's day note box.** The campaign screen has no shop-voice strip (4.5
+    said "the shop-voice strip"). No line on a day-turn open (the day turn has its own).
+20. **On the first day the chip shows no slot line and the map is plain** (4.1 said "the chip says Morning").
+21. **The gate lives in `BracketScreen.NewEntryGate`; the chalkboard row is drawn in `UI/CampaignScreen.Alley.cs`,**
+    not `BracketScreen.cs` (4.4, 11.1). The row keeps its colours; only the button becomes the dim line (12.3 said
+    "greyed").
+22. **The cost line reads "Takes 1 of today's 4" / "Takes 1 of the 1 left today"** (`CostText`'s wording; 12.3 said
+    "Takes 1: ..."). The toss title is `FIRST LIGHT` with 13.1's subtitle (4.3's "First Light: your call." is not used).
+23. **`-mods` cannot override campaign data** (true for `calendar.txt` and `shop.txt` too), so `-daytimecheck` row 8
+    breaks `daytime.txt` in memory through the real load path.
+24. **`hours:` ids are checked against the whole `personalities/` folder,** not the duel roster (Inka and Moth have no
+    built-in deck and are not in it).
+25. **The Open's event id is `bracket:midnight` in code;** `slot-event:` lines name `calendar.txt`'s id
+    (`midnight-open`); `SlotBlocked` takes either.
+26. **Unknown `rule:` names and Last call kinds are notes,** like unknown keys. `SlotsOn` also needs `daytime.txt` free
+    of problems. An unreadable file is one problem, never a throw. `last-tp` must say `sat`.
+27. **"First Light is a morning thing" is remembered in memory only:** after a relaunch it can show once more that day.
+    The board's Rematch button gets First Light like the versus screen does.
+28. **Not built in D1:** "Hollis's Library advice line shows unprompted" (4.2); the `slot:` line's fourth field (its
+    `<line>`) is parsed and length-checked but shown nowhere; `TossKind` is reported but nothing reads it yet.
+
 ## 19. What was verified, what was taken unchecked, what is unknown
 
 **Verified in code (this tree, 2026-12-02):**
@@ -1400,3 +1427,48 @@ for each era (Tournament Pack 7, Turbo Pack Six, ..., Ultimate Tournament Pack 2
 - Last call's real average prices per band (economy 3.3 is an estimate; `--arbitrage` D1-D4 print them).
 - Win rates in cup rooms (economy's 0.55 / 0.75 are estimates; D9 prints the seeded placements).
 - Sound: never heard (checks run muted).
+
+## 20. As built (D1, 2026-12-02; Linear JAK-66; committed locally, not pushed)
+
+**Commits (on `277f5c5`):** `cdc41d3` engine, `40c0848` data and lines, `b722e5f` harness, `3813b65` review fixes
+(engine, harness), `6c99059` the game, then the docs and this record.
+
+**What is in.** `campaign/daytime.txt` and `campaign/shop-hours.txt` (46 lines). `DaytimeSchedule`, `Daytime`,
+`GameCalendar`'s slots, `SlotBlocked` and First Light (`calendarfl`), `CalendarSchedule.WithOverlays`, `ShopVoice`'s
+`at:` pools. In the game: the slot on the chip with `DayTime` pips, the map's wash and shade with the crossfade, the shop
+header, Gus's intro and `slotturn` lines, the First Light toss (`ShowCoinToss(noCoin, subtitle2)`), the Open's Late gate on
+the chalkboard, in the entry dialog and at Enter. The D2 and D3 lines of `daytime.txt` are parsed and unused. No DP
+source or sink was added; no CPU was touched.
+
+**Deviations from this page:** build-time defaults 18 to 28 (section 18). Members added beyond 11.1:
+`CalendarEvent.CloseUpLine` and `Copy()`, `DaytimeSchedule.KeepsHours`, `Daytime.IsIn`, `ShopVoice.SpeakerIn` and
+`SlotProblems`, `BracketScreen.NewEntryGate`, `TossKind`.
+
+**Review (independent, Opus):** no blocker. Fixed in the one fix round: the board's Rematch skipped First Light (and the
+wiring scan now classifies every `CoinToss(` call); coin sounds on the First Light screen; the map's look after a redraw
+that is not an Open; "CLOSED" squeezed on the chip; an unreadable data file thrown. Recorded, not changed: default 18.
+
+**Verified on fresh builds (Evidence pass, Opus; logs under `build/qa-dt1-evidence/`):**
+- Harness: `--daytime-test` 46 of 46; each of the 10 `--break` names fails exactly one check; `--calendar-test` 102 (103
+  with `--tournament`); `--career-test` 104; `--champions-test` 44; `--road-test` 95; `--campaign-test`,
+  `--nolimits-test`, `--deckbuilding-test`, `--texts-check` pass; `--arbitrage` 0 DP-positive, D11's rows: per-entry DP
+  the same before and after (-1,000 / -1,500 / -1,900 / -2,200 / -2,400), time 3 -> 1, re-entry refused until the next
+  Late, an old save's Open resumed in the Morning ungated; D12: the close-up player 2,494 DP an hour, the full-day player
+  2,886.
+- Seven mutations in a scratch tree each caught by `--daytime-test`. Awkward inputs (CRLF, 1 / 8 / 9 slots, `day-time`
+  2, unknown key, empty file, `calendarfl` past, future, negative, garbage, doubled): nothing threw.
+- App: `-daytimecheck` 13 ok, `-firstlightcheck` 16 ok, `-calendarcheck` 29, `-campaigncheck` 453, `-pickcheck` 51,
+  `-scorebookcheck` 16, `-careercheck` 31, all 0 FAIL. `-alleycheck` 226 ok, 4 FAIL, the four older rows of JAK-64 and
+  JAK-58 (row 23's chalkboard line was updated to accept the gate's line).
+- The owner's save: 99 hash lines (save, recipes, replays) identical before and after; a copy loads in the Morning with
+  no bracket blocked. On that copy's first load DP went 6,029 -> 6,629 with no calendar kind moved: taken to be the
+  Scorebook's one-time back-fill (JAK-57), not confirmed by ledger kind.
+
+**Seen in the screenshots:** Evening and Late are clearly different and the map stays readable at Late. Morning is only
+a little paler than Afternoon on the sunset map art: `look: morning` is the line to tune by eye. The First Light screen
+leaves the coin's space empty. The chalkboard's "Late only · in 3 time" is small.
+
+**Not verified:** sound (all runs muted); Windows; resolutions beyond the four; reduced motion; the guest, Ladder and
+won-match rematch tosses played in the game (only the circuit match and the board's Rematch were; the rest is the
+harness test and the wiring scan); the regulars' `at:` lines and the "In now" tooltip seen on screen; hover tooltips;
+the crossfade in motion; an older build loading a save with `calendarfl`.

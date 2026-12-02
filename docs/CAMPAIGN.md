@@ -15,6 +15,7 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
   - [How a day passes](#how-a-day-passes)
   - [Events](#events)
   - [Close up](#close-up)
+  - [The parts of the day](#the-parts-of-the-day)
   - [Daily and weekly challenges](#daily-and-weekly-challenges)
   - [Gus's Pick](#guss-pick)
   - [The Saturday pack](#the-saturday-pack)
@@ -259,7 +260,7 @@ Some things take more than 1 time. The cost shows before you start: "Takes 2 of 
 | The Every Era final | The whole day |
 | Locals | 2 |
 | The Alley Brawl | 2 |
-| The Midnight Open | 3 |
+| The Midnight Open | 3 (1 when the parts of the day are on; see [The parts of the day](#the-parts-of-the-day)) |
 | The No Limits Invitational | 3 |
 | The Borrowed Road | The whole day |
 | Any other duel | 1 |
@@ -282,6 +283,47 @@ Some things take more than 1 time. The cost shows before you start: "Takes 2 of 
 - It pays nothing and costs nothing, but a challenge you have met and not yet been paid for is lost when the day ends
   (see [Daily and weekly challenges](#daily-and-weekly-challenges)). The prompt tells you which. There is no way to skip
   a day without playing first.
+
+### The parts of the day
+
+A day is read in four parts. The part comes from the time you have spent today:
+
+| Time spent | Part | Who is in |
+|---|---|---|
+| 0 | Morning | Professor Hollis, Inka |
+| 1 | Afternoon | Shepherd Wren, Ines |
+| 2 | Evening | Kit, Mika, and Moth on Fridays |
+| 3 or more | Late | Rue, and Moth on Fridays |
+
+Gus is in all four. The part shows on the day chip under the day's name.
+
+- **When it moves.** Only when a counted duel's result spends time, never while you browse, build or shop, and never in
+  the middle of a duel. Late stays until the day turns, so an event that runs long ("Late · running long") is still Late.
+- **Your first day** (until the Beginner Circuit is cleared) has no parts. A save from before the parts of the day
+  opens in the part its time says.
+- **The map and Gus.** The map's colour changes with the part: pale blue-white in the Morning, none in the Afternoon, a
+  warm orange in the Evening, deep blue Late. The shop's header reads `GUS'S CARDS · FRIDAY · LATE`. The first time the
+  campaign screen shows a part past the Morning, Gus explains it once per save. After that he has one line for each new
+  part, and the shop's strip has lines by the hour.
+- **Hours never lock anything.** A regular's hours decide who is around and what they say. Duels, partners and counters
+  work at every hour. Kit partners you at any time, and Moth's van trades any hour on any day.
+
+**First Light.** Your first single duel of a day, started in the Morning, lets you call the toss: the screen reads
+`FIRST LIGHT` and has no coin. It covers circuit matches (the Champion's Circuit too), guest duels (one on one
+and tag), Champion's Ladder seats and a rematch of a won Tag Cup, Library cup or Every Era match. It does not cover the
+Back Alley tables, brackets, event duels (a duel that belongs to an event is not a single duel), the Road or free play.
+It is once a day and is taken when the toss screen opens, so a concession or a quit does not give it back. It is not on
+the first day. A later game of a best of three keeps "the loser chooses". It pays no DP and touches no CPU.
+
+**The Midnight Open.** Baz takes new entries only in the **Late** part, and an entry takes **1** time (the 3 in
+[Events](#events) is what it costs when the parts of the day are off). In the Morning the chalkboard reads "Late only ·
+in 3 time", in the Afternoon "in 2 time", in the Evening "after this duel". An Open you have already entered is never
+gated: you finish it in any part, on any day, at 1 time a day. A knock-out at Late with nothing holding the day ends the
+day, so the next new entry waits for the next day's Late.
+
+The hours, the lights and the Open's cost come from [`campaign/daytime.txt`](MODDING.md#the-parts-of-the-day-data). If
+that file is missing or has a problem, the parts are off and the calendar runs as `campaign/calendar.txt` says (the Open
+costs 3, any time).
 
 ### Daily and weekly challenges
 
@@ -387,6 +429,9 @@ If you start Tag Night on Friday and need more than the day's time, the day wait
 - The save gains `calendar` lines. An older build of the game drops them, and the save starts its week again on a newer
   build.
 - New Game+ keeps your day, your time and today's deals. Start over begins a new week.
+- The save gains a `calendarfl` line on a day you take First Light. An older build drops it, and First Light can be
+  offered again that day. Nothing else of the parts of the day is saved: the part is read from your time. An Open you
+  entered earlier is finished on any day for 1 time.
 - `campaign/calendar.txt` holds the schedule. If the file is missing, the week is off: no time, no chip, no Pick, no
   Tournament Pack, and Tag Night is open any day. To change it, see [MODDING.md](MODDING.md#the-week-at-guss-data).
 

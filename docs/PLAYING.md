@@ -581,6 +581,31 @@ There is no speed setting. See [The results screen](CAMPAIGN.md#the-results-scre
 **Close up** button beside it. A duel that ends by itself takes time; conceding or leaving takes none. In the shop, the top
 shows Gus's Pick of the day. Point at the chip to see today's challenge. A challenge pays from your 2nd counted duel that day, and Close up warns you when it would lose one. See [The week at Gus's](CAMPAIGN.md#the-week-at-guss) and [Daily and weekly challenges](CAMPAIGN.md#daily-and-weekly-challenges).
 
+**The parts of the day.** Under the day's name the chip shows the part of the day: **Morning**, **Afternoon**,
+**Evening** or **Late**. The part follows your time. Morning is a full day, Afternoon is after 1 time spent, Evening
+after 2, Late after 3. It moves only when a duel that counts spends time, never while you browse, build or shop, and
+never in the middle of a duel. Your first day, before the Beginner Circuit is cleared, has no parts: the chip shows no
+part and nothing below happens. Point at the chip to see the four parts and who is in now. See
+[The parts of the day](CAMPAIGN.md#the-parts-of-the-day).
+
+- **The light changes.** The map is pale in the Morning, plain in the Afternoon, warm in the Evening and deep blue Late.
+  The map fades to the new light when you come back to it. Gus says a line when the screen first shows a new part, and
+  the shop's header names it: `GUS'S CARDS · FRIDAY · LATE`.
+- **Regulars keep hours.** Hollis and Inka come in the Morning, Shepherd Wren and Ines in the Afternoon, Kit and Mika in
+  the Evening, Rue Late, and Moth on Friday Evening and Late. Gus is there all day. Hours decide who is around and what
+  they say, never what you can do: you can duel, take a partner or use a counter at any hour.
+- **First Light.** Your first single duel of the day, started in the Morning, skips the coin. The toss screen says
+  `FIRST LIGHT` and you pick who goes first. It counts for circuit matches (the Champion's Circuit too), guest
+  duels (one on one and tag), Champion's Ladder seats, and a rematch of a Tag Cup, Library cup or Every Era match you
+  already won. It does not count for the Back Alley tables, brackets (Locals, the Alley Brawl, the Midnight Open, the
+  No Limits Invitational), event duels, the Road or free play. You get it once a day. It is taken when the toss screen
+  opens, so conceding or quitting does not give it back. A later game of a best of three keeps its own rule: the last
+  game's loser chooses. First Light pays no DP and changes nothing else about the duel. If you play your first duel after
+  the Morning, the toss screen tells you once that First Light is a morning thing.
+- **The Midnight Open is a Late event.** Baz takes new entries only Late, and it takes **1 time** (not 3). Before then
+  his chalkboard says how long you wait: "Late only · in 2 time", or "Late only · after this duel". Once you have
+  entered, you finish the Open at any hour, on any day, at 1 time a day. Closing up, a new day or a reload changes nothing.
+
 ### The Album
 
 Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Letter keys work while no text box has the
@@ -846,7 +871,8 @@ ones most likely to affect you.
 - Every duel uses today's game rules (Master Rule 5). Historic formats use their old ban list, but not their old game
   rules.
 - Don't open your save in an older version of the game: it can lose the parts it doesn't know. Copy your `mods` folder
-  first if you want to try one.
+  first if you want to try one. With the parts of the day, an older version drops today's First Light mark, so it can
+  be offered again; nothing else is lost.
 - We haven't measured how the game runs on slow computers yet.
 
 ### Bugs
