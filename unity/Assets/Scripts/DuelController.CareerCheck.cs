@@ -36,6 +36,9 @@ namespace YgoCampaign.Game
             var keys = InputSystem.AddDevice<Keyboard>("CareerCheckKeys");
 #endif
             bool skipCards = CampaignScenes.DebugSkipUnlockCards;
+            // Stage 2's daily is chosen from the save's random salt and can pay in a row's second counted duel (Quiet Day in row 6):
+            // the rows keep their Stage 1 amounts with the calendar's challenges off (-calendarcheck and -scorebookcheck cover them).
+            _campaign.DebugSchedule("nochallenges");
             try
             {
 #if ENABLE_INPUT_SYSTEM
@@ -50,6 +53,7 @@ namespace YgoCampaign.Game
                 InputSystem.RemoveDevice(keys);
 #endif
                 CampaignScenes.DebugSkipUnlockCards = skipCards;
+                _campaign.DebugSchedule("on");
                 Screen.SetResolution(width0, height0, mode0);
             }
             Debug.Log("career check: done");

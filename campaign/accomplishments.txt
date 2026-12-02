@@ -438,7 +438,7 @@ days: any
 pays: dp:100
 
 acc: quiet-day | day | Quiet Day
-text: Win without taking a point of damage
+text: Win a duel today without taking any damage
 need: won taken==0
 days: any
 pays: dp:100

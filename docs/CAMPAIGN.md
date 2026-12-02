@@ -302,7 +302,7 @@ Lights, which pays **200 DP**.
 | Saturday | Weekend Table | Win a Locals, Alley, bracket or Ladder duel |
 | Sunday | Old Score | Beat someone who beat you last time |
 | Any day | Heavy Day | Deal 20,000 damage across today's duels |
-| Any day | Quiet Day | Win without taking a point of damage |
+| Any day | Quiet Day | Win a duel today without taking any damage |
 | Any day | Busy Board | Play 10 Effect Monsters today |
 
 **The weeklies.** They start on the first Monday of your save. Each pays **300 DP**, except Big Week, which pays
