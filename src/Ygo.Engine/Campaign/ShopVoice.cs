@@ -180,10 +180,14 @@ namespace Ygo.Engine.Campaign
             "header", "footer", "arrival", KitHello, "back-shelves", "house-pack:name", "house-pack:about", "house-pack:about-gus", "odds",
             "pull:ultra", "pull:secret", "pull:ultimate", "pull:collectors", "pull:ghost", "pull:quarter-century", "pull:starlight",
             "pull:opponent", "pull:recipe", "pull:deck", "box", "box-best", "prize-pull", DayTurnHook, SlotTurnHook, OvertimeHook,
+            WeekendEnterHook, WeekendCutHook, WeekendBoardHook,
         };
 
         /// <summary>DAYTIME-SPEC D2: the line beside the Overtime button (campaign/shop-hours.txt).</summary>
         public const string OvertimeHook = "overtime";
+
+        /// <summary>DAYTIME-SPEC D3: the Weekend Cup's lines (campaign/shop-hours.txt): at entry, on making the cut, beside Gus's board.</summary>
+        public const string WeekendEnterHook = "weekend:enter", WeekendCutHook = "weekend:cut", WeekendBoardHook = "weekend:board";
 
         /// <summary>
         /// DAYTIME-SPEC D2: Last call's hooks are "lastcall:&lt;kind&gt;" for the kinds this build knows (one-short, box-end, bag,

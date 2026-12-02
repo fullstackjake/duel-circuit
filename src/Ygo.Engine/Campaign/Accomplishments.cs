@@ -9,7 +9,7 @@ namespace Ygo.Engine.Campaign
     public enum AccScope { Duel, Day, Week, Career }
 
     /// <summary>The kind of duel a counted result came from (data's <c>mode:</c> names: the lower-case name).</summary>
-    public enum CareerMode { Circuit, Tag, Guest, Cup, Final, Locals, Ladder, Alley, Bracket, Road }
+    public enum CareerMode { Circuit, Tag, Guest, Cup, Final, Locals, Ladder, Alley, Bracket, Road, Weekend }
 
     /// <summary>How a counted duel ended: naturally (LP, deck-out...), at the alley's turn cap, by a Yata-lock, conceded, or left mid-way.</summary>
     public enum DuelEnd { Natural, TurnCap, YataLock, Conceded, Left }

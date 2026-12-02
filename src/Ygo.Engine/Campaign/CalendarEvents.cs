@@ -35,6 +35,8 @@ namespace Ygo.Engine.Campaign
     public static class CalendarEvents
     {
         public const string EveryEra = "everyera", Locals = "locals", Road = "road";
+        /// <summary>The weekend events' kind ("weekend:&lt;block&gt;.rounds", ".cut"; DAYTIME-SPEC 6.10): their in-progress answer is the <see cref="WeekendSlot"/>'s.</summary>
+        public const string Weekend = "weekend";
 
         public static string TagCup(TagCup cup) => CalendarSchedule.TagCupKind + ":" + cup.Name;
         public static string LibraryCup(Circuit cup) => CalendarSchedule.LibraryKind + ":" + cup.Name;
@@ -45,9 +47,10 @@ namespace Ygo.Engine.Campaign
         /// match not in <see cref="Profile.MatchWins"/>); library:&lt;n&gt;: the cup isn't cleared (<see cref="Library.IsCleared"/>:
         /// a required match not in <see cref="Profile.LibraryWins"/>; the optional Champion's table never holds a day);
         /// everyera: a round isn't won (<see cref="Library.FinalKey"/> not in LibraryWins);
-        /// locals / bracket:&lt;kind&gt;: the running bracket is that kind and you're still in; road: a run is active.
+        /// locals / bracket:&lt;kind&gt;: the running bracket is that kind and you're still in; road: a run is active;
+        /// weekend:&lt;block&gt;.rounds / .cut: <paramref name="weekends"/>' answer (<see cref="WeekendSlot.InProgress"/>; false without one).
         /// </summary>
-        public static bool InProgress(Profile profile, Circuits circuits, Library? library, string target)
+        public static bool InProgress(Profile profile, Circuits circuits, Library? library, string target, WeekendSlot? weekends = null, GameCalendar? calendar = null)
         {
             if (string.IsNullOrEmpty(target)) return false;
             var colon = target.IndexOf(':');
@@ -77,6 +80,8 @@ namespace Ygo.Engine.Campaign
                     return arg.Length > 0 && profile.Bracket is Campaign.Bracket b && b.Kind == arg && b.YourMatch() >= 0;
                 case Road when colon < 0:
                     return profile.Road.Active != null;
+                case Weekend when colon >= 0:
+                    return weekends != null && weekends.InProgress(profile, calendar, target);
                 default:
                     return false;
             }

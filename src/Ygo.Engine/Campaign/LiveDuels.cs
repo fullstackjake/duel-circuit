@@ -57,6 +57,11 @@ namespace Ygo.Engine.Campaign
     public static class LiveDuels
     {
         public const string Circuit = "circuit", TagCup = "tag", Cup = "cup", Round = "round", Guest = "guest", Locals = "locals", Ladder = "ladder";
+        /// <summary>
+        /// A Weekend Cup duel (DAYTIME-SPEC 6.7, section 9): "liveduel weekend &lt;round, or 10 + cut match&gt; -1 0 0 -". Settled as a
+        /// loss through <see cref="WeekendCup.RecordYours"/> (<see cref="DuelEnd.Left"/>: not played, no EXP); it spends no time.
+        /// </summary>
+        public const string Weekend = "weekend";
 
         /// <summary>
         /// The Borrowed Road's mirror guard (ROAD-BUILD-SPEC section 2): no other campaign duel, alley stake or bracket starts while a
@@ -72,13 +77,17 @@ namespace Ygo.Engine.Campaign
         /// loss: <see cref="Campaign.Ladder.PlainLoss"/>). Null when nothing was live, or the duel it names isn't there any more
         /// (a Locals game already recorded, a match the data no longer has). <paramref name="career"/> counts it in the Scorebook after
         /// the unlocks (<see cref="Accomplishments.AfterDuel"/>: a loss, ended <see cref="DuelEnd.Left"/>, no stats), kept on
-        /// <see cref="LiveSettlement.Career"/>. Save after.
+        /// <see cref="LiveSettlement.Career"/>. A Weekend Cup duel settles on <paramref name="weekend"/> (the cup the entry belongs to);
+        /// without one (the calendar or weekend.txt off) the live line is kept untouched for a later load. Save after.
         /// </summary>
         public static LiveSettlement? Settle(Profile profile, Circuits circuits, Library library, GuestList guests, CardUnlocks? unlocks = null,
-            Matchups? matchups = null, Func<string, string>? nameOf = null, Campaign.Ladder? ladder = null, Accomplishments? career = null)
+            Matchups? matchups = null, Func<string, string>? nameOf = null, Campaign.Ladder? ladder = null, Accomplishments? career = null,
+            WeekendCup? weekend = null)
         {
             var live = profile.LiveDuel;
             if (live == null) return null;
+            // A cup duel with no cup to settle it on: kept as it is (the entry waits too, 6.7's calendar off).
+            if (live.Kind == Weekend && weekend == null) return null;
             profile.LiveDuel = null;
             static bool In(int i, int count) => i >= 0 && i < count;
             int e = live.Event, m = live.Match;
@@ -141,6 +150,24 @@ namespace Ygo.Engine.Campaign
                     s.Reward = s.Bracket.Reward;
                     s.Events = s.Bracket.Events.ToList();
                     break;
+                case Weekend:
+                {
+                    // Your cup duel (a round, or 10 + a cut match): lost as a duel left mid-way, not played, no time spent. Already
+                    // recorded (the match moved on): nothing.
+                    if (weekend!.CurrentMatch(profile) != e || weekend.EntryOf(profile) is not WeekendEntry entry) return null;
+                    int m2 = e;
+                    var opp = m2 < WeekendCup.CutMatchBase
+                        ? (entry.Rounds.TableOf(m2, entry.YouSeatIndex) is SwissTable t ? entry.Seats[t.Other(entry.YouSeatIndex)] : null)
+                        : entry.Cut is Campaign.Bracket cb && cb.Opponent(m2 - WeekendCup.CutMatchBase) is int o && o >= 0 ? cb.Slots[o] : null;
+                    if (opp == null) return null;
+                    s.Opponent = nameOf?.Invoke(opp.Character) ?? opp.Character;
+                    opponentId = opp.Character;
+                    var cupResult = weekend.RecordYours(profile, library, 1, DuelEnd.Left, matchups);
+                    if (cupResult == null) return null;
+                    s.Reward = cupResult.Reward;
+                    s.Events = cupResult.Events.ToList();
+                    break;
+                }
                 default:
                     return null;
             }
@@ -173,6 +200,7 @@ namespace Ygo.Engine.Campaign
             Guest => CareerMode.Guest,
             Locals => CareerMode.Locals,
             Ladder => CareerMode.Ladder,
+            Weekend => CareerMode.Weekend,
             _ => CareerMode.Circuit,
         };
 

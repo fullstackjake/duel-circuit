@@ -307,8 +307,11 @@ namespace Ygo.Engine.Campaign
         /// <summary>Your match's key for <see cref="Profile.NoteResult"/>: "locals:goat-cup.4", "midnight:alley.14".</summary>
         public static string Key(Bracket b, int m) => $"{b.Kind}:{b.Event}.{m}";
 
-        /// <summary>Seeds in bracket order for a size (8 or 16).</summary>
-        public static int[] OrderFor(int size) => size == 16 ? Order16 : Order;
+        /// <summary>Seeds in bracket order at 4 (the Weekend Cup's top four): 1v4, 2v3.</summary>
+        public static readonly int[] Order4 = { 1, 4, 2, 3 };
+
+        /// <summary>Seeds in bracket order for a size (4, 8 or 16).</summary>
+        public static int[] OrderFor(int size) => size == 16 ? Order16 : size == 4 ? Order4 : Order;
 
         /// <summary>An alley bracket (the Alley Brawl, the Midnight Open or the No Limits Invitational): its own pay, ledger, packs and records.</summary>
         public static bool IsAlley(Bracket b) => IsAlleyKind(b.Kind);

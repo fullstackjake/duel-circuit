@@ -876,6 +876,9 @@ namespace Ygo.Engine.Campaign
         /// Last call's packs (Box end, Unmarked bag, the Last Tournament Pack).</summary>
         public const string Overtime = "calendar.overtime", LastCallCard = "lastcall.card", LastCallBinder = "lastcall.binder",
             LastCallPacks = "packs.lastcall";
+        /// <summary>The Weekend Cup (docs/dev/DAYTIME-SPEC-2026-12-02.md 6.6): its entry (a sink) and its placement pay (a source, outside
+        /// the calendar's weekly cap; every placement below the entry).</summary>
+        public const string WeekendEntry = "weekend.entry", Weekend = "weekend";
         /// <summary>Recipe packs, a recipe bought outright, and Make it yours (a loaner's list bought outright).</summary>
         public const string RecipePack = "recipe.pack", RecipeOutright = "recipe.outright", MakeItYours = "makeityours";
         public const string Structure = "structure", Tokens = "tokens", Grading = "grading", Used = "used", Order = "order";
@@ -1100,6 +1103,13 @@ namespace Ygo.Engine.Campaign
         /// none); New Game+ leaves it alone.
         /// </summary>
         public CalendarState Calendar = new CalendarState();
+
+        /// <summary>
+        /// The weekend at Gus's (see <see cref="WeekendState"/>, <see cref="WeekendCup"/>; docs/dev/DAYTIME-SPEC-2026-12-02.md section 6):
+        /// the Weekend Cup entry, Gus's board and the prize packs owed at the counter. Saved as optional "weekend*" lines (a default
+        /// state writes none); New Game+ leaves it alone.
+        /// </summary>
+        public WeekendState Weekend = new WeekendState();
 
         /// <summary>
         /// The DP ledger (plan step 11): DP spent at each sink and earned from each source (<see cref="Ledger"/> names them).
@@ -1411,6 +1421,7 @@ namespace Ygo.Engine.Campaign
             Road.Write(sb);
             Career.Write(sb);
             Calendar.Write(sb);
+            Weekend.Write(sb);
             foreach (var id in Seen.OrderBy(s => s)) sb.AppendLine($"seen {id}");
             WriteStoryQueue(sb);
             foreach (var w in Wins.OrderBy(p => p.Key)) sb.AppendLine($"win {w.Key} {w.Value}");
@@ -1625,6 +1636,8 @@ namespace Ygo.Engine.Campaign
                         else if (key.StartsWith(CareerStats.Prefix, StringComparison.Ordinal)) profile.Career.ReadLine(key, parts, rest);
                         // The week at Gus's "calendar*" lines (CalendarState.Write); an unknown or malformed one is skipped.
                         else if (key.StartsWith(CalendarState.Prefix, StringComparison.Ordinal)) profile.Calendar.ReadLine(key, parts, rest);
+                        // The weekend's "weekend*" lines (WeekendState.Write); an unknown or malformed one is skipped.
+                        else if (key.StartsWith(WeekendState.Prefix, StringComparison.Ordinal)) profile.Weekend.ReadLine(key, parts, rest);
                         break;
                 }
             }
@@ -1638,6 +1651,7 @@ namespace Ygo.Engine.Campaign
             }
             Brackets.AfterLoad(profile);
             profile.Calendar.AfterLoad();   // only today's events and purchases, this week's Picks
+            profile.Weekend.AfterLoad();    // the entry's seats and tables rebuilt (a broken entry is dropped)
             // Stage 2's day and week records: only today's and this week's (a stale line is a held challenge forfeited).
             profile.Career.AfterLoad(profile.Calendar.Day, profile.Calendar.WeekOf(profile.Calendar.Day));
             profile.Road.DropBroken();   // a Road run that didn't load whole is dropped (nothing counted)

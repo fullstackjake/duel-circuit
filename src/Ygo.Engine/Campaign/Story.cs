@@ -53,6 +53,8 @@ namespace Ygo.Engine.Campaign
         /// accomplishment, or its third counted duel if none came first; once), "accomplish:&lt;id&gt;" (an accomplishment's first
         /// earning or a career line's first tier; no scene yet), "careertrophy" (the save's first trophy poster tier, T4) and
         /// "careerbackfill" (an old save's first load, when the one-time back-fill paid anything: <see cref="Accomplishments.Backfill"/>).
+        /// The Weekend Cup's (docs/dev/DAYTIME-SPEC-2026-12-02.md 6.2, 6.6): "weekend" (the first Saturday the campaign screen shows with
+        /// the cup open: <see cref="WeekendCup.TakeOpenEvent"/>) and "weekendwin" (your first Weekend Cup title: <see cref="WeekendCup.TitleEvent"/>).
         /// </summary>
         public string Trigger = "";
         public List<StoryLine> Lines = new List<StoryLine>();
