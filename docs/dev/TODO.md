@@ -44,12 +44,22 @@ in this order:
   of its year), Card Shop Tag Night on Fridays, the shop's `day:` gate and `dayturn` hook, and the `calendar` scene. The
   data is `campaign/calendar.txt`. `--calendar-test`, `--arbitrage --only Calendar`, `-calendarcheck`, `-pickcheck`. No new
   DP source.
-- [ ] **Stage 2 is not built:** daily and weekly challenges on the Scorebook (the `day:` and `week:` entries). Nothing
-  offers them yet.
+- [x] **Built (Stage 2, 2026-12-02; not pushed yet):** one daily challenge a day and five weeklies on the Scorebook,
+  paid from the 2nd counted duel a day and the 20th a week, at most 1,500 DP a week (`accomplish.day`,
+  `accomplish.week`). `--calendar-test` steps 17-21, `--arbitrage` Q5b Q6 Q7b Q9b Q11, `-calendarcheck` rows 11-16.
+  The record is the spec's section 19; build-time defaults are its decisions 25 to 34.
+- [ ] **Stage 2, not verified in the running game:** Big Week through a real Locals title, Library cup clear or Ladder
+  climb; a weekly paid by played duels; the week cap; New Game+ with challenges; the Road panel's challenge line; the
+  new screens at 1600x900 and 2560x1440.
+- [ ] **Stage 2, low:** the check screenshots pin dailies on weekdays they can't fall on; the Scorebook's group
+  headers and the tooltip body are small at 1280x720; a `calendardaily` naming an unknown id leaves the day without a
+  daily; the `--break` cases swap expectations and don't break the engine; an older Stage 1 build that saves a
+  Stage 2 save drops the challenge lines (decision 32).
 - [ ] **`CalendarSchedule.NeededTagCups` returns an empty list.** So the "nothing required is day-only" guard in `Check`
   does not cover Tag Cups. Nothing needs a Tag Cup today. Fill it in before a circuit or cup requires one.
-- [ ] **A held day lets single duels run past the day's 4 time.** While an event is open, single duels can go on until the
-  event ends, 8 event duels pass, or you use Close up. This is as specified. Revisit it for Stage 2's per-day challenges.
+- [x] **A held day lets single duels run past the day's 4 time.** Kept as specified for Stage 2 (spec decision 25): a
+  day pays its daily once however long it is, and the week cap and minimums bound the rest (`--arbitrage` Q6's
+  held-day loop). The owner may still change it.
 - [ ] **Four older `-shopcheck` rows that wait for a key press fail** on builds from before this feature too.
 - From the Evidence pass (all low): the Tag Night header says "Takes 2 of today's 4" on a day its unwon matches are
   gated; `-calendarcheck` row 9 does not assert DP and rows 2 and 8 have clauses that pass with the feature off; no app
@@ -65,8 +75,8 @@ in this order:
   24 trophy posters, an old save's one-time back-fill, and the Scorebook screen. The data is `campaign/accomplishments.txt`.
   `--career-probe`, `--career-test` (104 checks), `--arbitrage --only Career`, `-careercheck`, `-scorebookcheck`.
   Pushed 2026-12-01.
-- [ ] **Daily and weekly challenges and secrets are parsed but switched off.** `day:`, `week:` and `hidden:` entries load
-  and validate and nothing offers them. They wait for the calendar (JAK-59) and the secrets design.
+- [ ] **Secrets are parsed but switched off.** `hidden:` entries load and validate and nothing offers them; they wait
+  for the secrets design. Daily and weekly challenges (`day`, `week`) are live since the calendar's Stage 2 (JAK-59).
 - [ ] **`-alleycheck` rows 7, 8 and 23 fail** on the build from before this feature too (row 23 expects two posters; the
   Road added one). It needs an owner.
 - [ ] **A monster turned face-down by an effect counts again when flipped.** The observer sees no Set or summon message

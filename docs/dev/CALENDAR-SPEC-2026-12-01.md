@@ -1167,6 +1167,39 @@ change):**
 24. **A conceded or abandoned result never turns the day,** even a past-due one (a hold released by a knock-out): the day
     then turns at the next counted result, at Close up or at load / it turns at once.
 
+**Build-time defaults for Stage 2 (the build, 2026-12-02; each is the owner's to change):**
+
+25. **A held day stays as specified: single duels may run past the day's 4 time while an event holds it, and Stage 2
+    adds no rule against it** / single duels past the day's time are refused, or stop counting for challenges, while an
+    event holds. Why it is bounded already: a day id pays one daily, once (`accday`), however long the day is; a longer
+    day only adds counted duels, so it lowers calendar DP a duel; a held day also delays the next day's daily. Weeklies
+    still need 20 counted duels and the week still pays at most 1,500, so the 75 DP a counted duel bound of 7.3 holds
+    (the best case is one endless day that meets every weekly but Five Good Days, which needs wins on 5 weekdays: 1,500
+    over at least 20 duels). What it does change: the bucket dailies (Trap Day, Extra Shift, Friday Lights, Heavy Day,
+    Busy Board) are easier to meet on a held day, as section 17 already says of Friday Lights on a Tag Night. That is
+    more play for the same 100 DP, inside the owner's taste (farming by playing is fine). `--arbitrage` Q6 gains a
+    held-day loop that proves the bound.
+26. **A Stage 1 save gets today's daily at its first load with Stage 2** (`EnsureDaily`), and nothing is paid back / it
+    waits for the next day's start.
+27. **"First duel of the day" and the minimums read the clock's counts** (`DuelsToday`, `DuelsThisWeek`), not the
+    challenge buckets, so a save that joins mid-day can't meet Opening Bell late / the buckets.
+28. **A tag win adds only the lead opponent to Round Robin's list,** and tag duels never write `careerlast` or
+    `owndecks` (the result's context names one opponent) / both opponents.
+29. **A challenge met by the same result that ends the day or week is lost,** and the results say so ("Trap Day was
+    met, but the day ended before it could pay.") / it pays at the turn. 7.3's table already pays 0 for a day of one
+    duel.
+30. **A challenge the week cap cuts to 0 is still marked paid** (it can't pay later in the week) and gets a card line
+    "the week's challenge DP is all paid" / it stays held.
+31. **`week-cap` may be at most 75 times `weekly-min`** in `calendar.txt`, and the three rules come all or none: a
+    file that breaks either is refused by the checker / any values.
+32. **An older Stage 1 build that saves a Stage 2 save drops the challenge lines,** so back on a new build that day's
+    daily and that week's cap start again. Accepted with trap 13.14 (it needs the older build installed) / keep the
+    records in the `calendar` line.
+33. **The `-weekday` override also steers the daily and the week's win days.** It is for checks and is never saved by
+    itself, but a daily chosen under it is saved: scratch saves only (trap 13.12) / the daily ignores the override.
+34. **`ModeOpen` reads what the save has opened, not what is enterable right now:** Weekend Table can be offered on a
+    Saturday when Locals can't be entered at that moment (too little DP, a run open) / check the entry too.
+
 ## 17. Not verified
 
 Nothing was built or run for this page when it was written; "As built" below records the build.
@@ -1262,6 +1295,83 @@ B data and lines and the docs on Sonnet.
 - A malformed `calendar` line silently restarts the week (Friday, day 0); a `calendarseen` ahead of today hides turn notes.
 - Shop: on days without the teaser row the next shelf header sits flush under Today's rows; the product row repeats its name.
 - `CalendarSchedule.NeededTagCups` returns empty; single duels can run past a day's time while an event is open.
+
+## 19. As built (2026-12-02, Stage 2)
+
+Stage 2 (section 7, the challenges) is built. The code wins where this section and the ones above differ. Build-time
+defaults are decisions 25 to 34.
+
+**Commits (local, not pushed):** engine, data, harness, review fixes, the game, docs, then this record; all carry
+"JAK-59 Calendar Stage 2".
+
+**Parts and who built them:** A2 engine, C2 harness, D2 Unity, both reviews (engine and harness; Unity) and the
+Evidence pass on Opus; B2 data and the docs on Sonnet.
+
+**What differs from the sections above**
+- **`Accomplishments.ChallengeState` is a nested enum.** Members beyond 9.5: `EnsureDaily`, `Weeklies`, `DailyDef`,
+  `StateOf`, `PaidThisWeek`, `ForfeitNote`, `DailyLine`, `CareerResult.ChallengesMet`, `GameCalendar.ChallengesOn`,
+  `CalendarSchedule.Challenges`, `CareerStats.AfterLoad(day, week)`, `EncodeDeck`/`DecodeDeck`; in the game
+  `CampaignState.ModeOpen`, `DailyTipLine`, `CloseUpForfeit`, `HeldChallenges`, `MoreDuels` and the check seam
+  `DebugSchedule("on" | "nochallenges" | "off")`.
+- **The three rules come all or none** (`daily-min` 1-12, `weekly-min` 1-100, `week-cap` 100-5000). A file without
+  them (Stage 1's) keeps challenges off: nothing offered, listed or paid; lines already in a save are kept.
+- **Save lines (6.2):** `owndecks` names are `|`-separated and percent-encoded (`My%20Deck`). Lines for another day or
+  week than the calendar's are dropped at load, so a stale or far-future line can't wipe today's records.
+  `calendarpaid` above the cap reads as the cap. `careerlast` is one-on-one only.
+- **Only today's offered daily can be held or paid;** weeklies only while `WeekliesOpen`. A hand-added `accday` for
+  another entry pays nothing.
+- **A day or week entry pays exactly one `dp:` reward** (the checker refuses anything else). Challenge records never
+  enter `career.Earned`: the old-save back-fill, tiers and the Scorebook's Earned filter ignore them.
+- **A paid challenge shows as a card** ("Today's challenge: Trap Day · +100 DP") and in the results' Accomplishments
+  row; a held one as a note ("Trap Day is met: it pays after one more duel today."); one lost at the turn as a note
+  (decision 29). The Road's panel names a paid challenge the same way.
+- **Close up's prompt** names the held daily, and on the week's last day at most two weeklies "and N more"; it asks
+  every time something is held.
+- **The Scorebook groups** show under the All filter only and stay out of the filter counts; the duels figure stops
+  at the minimum ("20 of 20 duels").
+- **`BigEvent` reads:** a Library cup first cleared by this win (`reward.ClearedCircuit`), a Ladder rung first taken
+  (`RungTaken > 0` on this result's own ladder result), a Locals title (a non-alley bracket done, placement 0, this
+  duel its final).
+- **The save never throws on a broken deck name:** `Profile.Save` writes with a non-throwing UTF-8 encoder (found by
+  the new tests; the cause was older than the calendar).
+- **`-calendarcheck` has rows 11 to 16** (14b and 10b added): row 16 turns days by a result and by Close up without
+  pinning the daily, and fails when the day-start hook is removed.
+- **Quiet Day's line** reads "Win a duel today without taking any damage" (it was word for word Spotless's).
+
+**Measured on the final code (fresh builds)**
+- Harness: `--calendar-test` 102 of 102 (103 with `--weekday fri`); each of its 25 `--break` cases fails exactly one
+  check; `--career-test` 104, `--champions-test` 44, `--road-test` 95, `--campaign-test`, `--nolimits-test`,
+  `--deckbuilding-test`, `--texts-check` pass; `--arbitrage` reports no DP-positive loop. Q6: weeks of 28 / 21 / 14 /
+  7 / about 42 counted duels pay 1,500 / 1,500 / 600 / 0 / 1,500, never above 75 a counted duel. The held day
+  (decision 25): 31 counted duels in one held day pay the daily once, 48.4 a duel. Q11 (7 rematch wins and 13 losses
+  a week): 1,000 to 1,300 calendar DP a week, 57.5 a counted duel.
+- Mutations (scratch copies): the daily minimum ignored, the cap ignored, the daily re-chosen on reload, a held daily
+  surviving the turn and conceded duels counting are each caught by `--calendar-test`.
+- Awkward saves: 41 of 41 probes (bad `calendarpaid`, duplicate and stale lines, unknown ids, huge buckets, a week
+  crossed by Close up with five held weeklies, the rules removed, `week-cap 5000` refused). Nothing threw, paid twice
+  or passed 1,500 a week.
+- App checks (ok / FAIL): `-calendarcheck` 29 / 0, `-scorebookcheck` 16 / 0, `-campaigncheck` 453 / 0, `-pickcheck`
+  51 / 0, `-roadcheck` 74 / 0, `-careercheck` 31 / 0 (see below).
+- A copy of the owner's save loads as day 0, Friday, weeklies closed, a daily chosen, 0 challenge DP. The real save
+  folder's SHA-256 list is identical before and after.
+
+**Found by the Evidence pass and fixed:** `-careercheck` row 6 failed on about three saves in four: its second duel of
+the day met Quiet Day when that was the save's daily, so the row read 125, not 25. The game was right; the check now
+runs with challenges off.
+
+**Not verified**
+- `BigEvent` through a real Locals final, Library cup clear or Ladder climb in the running game (read in code and
+  reviewed; no check plays one). A weekly paid by real played duels in the game; the week cap in the game.
+- New Game+ with challenges in the running game (the harness covers it below the cap).
+- The Road panel's challenge line and the week-ended forfeit note on screen.
+- The new screens at 1600x900 and 2560x1440 (only the strip's layout row measures those sizes).
+- Sound (every check ran muted). The Windows build.
+
+**Open, low (in `docs/dev/TODO.md`)**
+- The check screenshots pin dailies on weekdays they can't fall on in play (Opening Bell on a Thursday).
+- The Scorebook's group headers and the tooltip body are small at 1280x720.
+- A `calendardaily` naming an unknown or weekly id leaves that day without a daily.
+- `--break` cases swap the expected value; they don't break the engine (the mutation runs above did, by hand).
 
 ## Appendix A: the other order (not taken)
 
