@@ -67,12 +67,36 @@ namespace YgoCampaign.Game
             var name = deck ?? (_tag != null ? _tag.Decks.ElementAtOrDefault(0) ?? "" : _pickDeck[0]);
             if (Loaners.IsLoaner(name)) name = $"{DeckTitle(Loaners.RecipeOf(name))} (loaner)";
             var main = _recording?.Decks.ElementAtOrDefault(0)?.Main.Select(c => Banlist.BaseCode(c, _cardPack!)).ToList() ?? new List<uint>();
+            int winner = end == DuelEnd.Left ? 1 : _board.Winner > 1 ? 2 : _board.Winner;
             return new CareerDuelContext
             {
                 Mode = mode, End = end ?? CareerDuelContext.EndOf(_runner?.Result.Reason ?? 0),
-                Winner = end == DuelEnd.Left ? 1 : _board.Winner > 1 ? 2 : _board.Winner,
+                Winner = winner,
                 Opponent = opponent, Partner = partner, Tag = _tag != null, Loaner = loaner, DeckName = name, MainDeck = main, Reward = reward,
+                BigEvent = end == null && BigEventOf(mode, reward, winner),
             };
+        }
+
+        /// <summary>
+        /// CALENDAR-SPEC 7.2's <c>bigevent</c>: true only for the duel that achieved it, read from what this duel's own record
+        /// returned (never "is it won now", which a rematch would also see):
+        /// a Library cup cleared by this win (<see cref="DuelReward.ClearedCircuit"/>, which Library.Record sets only when the cup
+        /// was not cleared before the record); a Ladder rung first climbed (<see cref="LadderResult.RungTaken"/> of the result
+        /// recorded for this reward, <c>_lastLadderResult</c>); a Locals title (the Locals bracket being played, <c>profile.Bracket</c>,
+        /// is done with your slot its champion and this duel was its final, <c>_bracketMatch</c>: a done bracket has no match of
+        /// yours left, so only the deciding duel sees it).
+        /// </summary>
+        private bool BigEventOf(CareerMode mode, DuelReward? reward, int winner)
+        {
+            if (winner != 0 || reward == null) return false;
+            switch (mode)
+            {
+                case CareerMode.Cup: return reward.ClearedCircuit != null;
+                case CareerMode.Ladder: return _lastLadderResult is { RungTaken: > 0 } ladder && ReferenceEquals(ladder.Reward, reward);
+                case CareerMode.Locals:
+                    return _campaign.Profile?.Bracket is Bracket b && !Brackets.IsAlley(b) && b.Done && b.Placement() == 0 && _bracketMatch == b.Final;
+                default: return false;
+            }
         }
 
         /// <summary>The last count's scenes (scorebook, careertrophy) after a result's own.</summary>

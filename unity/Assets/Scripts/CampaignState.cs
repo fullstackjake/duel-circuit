@@ -362,11 +362,14 @@ namespace YgoCampaign.Game
             int stamps = CheckStamps().Count;
             if (stamps > 0) reward.Grants.Add(new Grant { Kind = GrantKind.BountyToken, Character = StampRowCharacter, Text = StampResultsRow(stamps) });
             if (career != null) DebugLastContext = career;
-            KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career) : null, reward);
+            // (With the running calendar: Stage 2's challenges are checked and settled after today's count.)
+            KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career, Calendar) : null, reward);
             // Last: the day turns when its time is spent and no event holds it (DayStarted writes the new day's Pick), only on a
             // result that counted: a concession never moves the clock, even when it ends a hold (a past-due day turns at the next
             // counted result, at Close up or at load).
+            var heldBefore = HeldChallenges(); // (read only: what the turn may drop, for the results' note)
             TurnLine = counted && Calendar?.TurnIfDue() == true ? Calendar!.TurnText(oldDay) : null;
+            NoteTurnForfeits(heldBefore, TurnLine != null);
             _turnReward = reward;
             _turnShown = false;
             return grants;

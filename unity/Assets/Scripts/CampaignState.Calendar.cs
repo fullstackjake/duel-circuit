@@ -40,7 +40,7 @@ namespace YgoCampaign.Game
                 var profile = Profile;
                 var calendar = new GameCalendar(Schedule, profile, () => FirstDayDone(profile),
                     id => CalendarEvents.InProgress(profile, Circuits, Library, id)) { WeekdayOverride = WeekdayOverride };
-                calendar.DayStarted += (old, now) => OnDayStarted(calendar, profile);
+                calendar.DayStarted += (old, now) => OnDayStarted(calendar, profile, old, now);
                 _calendarFor = profile;
                 return _calendar = calendar;
             }
@@ -171,6 +171,27 @@ namespace YgoCampaign.Game
                 UnityEngine.Debug.Log($"calendar: counted a {context.Mode} duel ({context.End}{(dayEvent != null ? ", " + dayEvent : "")}): day {c.Day}, {c.Spent} of {c.DayTime} spent, {c.DuelsToday} today");
         }
 
+        private CalendarSchedule? _scheduleAsLoaded;
+
+        /// <summary>
+        /// For checks: the schedule as loaded ("on"), the same file without its three Stage 2 rules ("nochallenges", a Stage 1
+        /// file), or none ("off": the calendar off). The calendar is rebuilt over the save. Never saved; restore with "on".
+        /// </summary>
+        public void DebugSchedule(string how)
+        {
+            _scheduleAsLoaded ??= Schedule;
+            if (how == "off") Schedule = CalendarSchedule.Empty;
+            else if (how == "nochallenges")
+            {
+                var text = System.IO.File.ReadAllText(System.IO.Path.Combine(_dataFolder, CalendarSchedule.FileName));
+                var kept = text.Split('\n').Where(l => !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*rule:\s*(daily-min|weekly-min|week-cap)\b"));
+                Schedule = CalendarSchedule.Parse(string.Join("\n", kept));
+            }
+            else Schedule = _scheduleAsLoaded;
+            _calendar = null;
+            _calendarFor = null;
+        }
+
         /// <summary>The first-day circuit (rule first-day-until) cleared in this save.</summary>
         private bool FirstDayDone(Profile profile)
         {
@@ -180,10 +201,15 @@ namespace YgoCampaign.Game
             return true;
         }
 
-        /// <summary>A new day (inside the result or Close up that turned it, before its save): its Pick, and the calendar scene once.</summary>
-        private void OnDayStarted(GameCalendar calendar, Profile profile)
+        /// <summary>
+        /// A new day (inside the result or Close up that turned it, before its save): Stage 2's step (held challenges forfeited,
+        /// the day's and a new week's records dropped, today's daily chosen: <see cref="Accomplishments.OnDayStarted"/>), its
+        /// Pick, and the calendar scene once.
+        /// </summary>
+        private void OnDayStarted(GameCalendar calendar, Profile profile, int oldDay, int newDay)
         {
             if (!ReferenceEquals(profile, Profile)) return;
+            if (calendar.ChallengesOn) Career.OnDayStarted(profile, calendar, oldDay, newDay, mode => ModeOpen(profile, mode));
             if (Shelves() is ShopShelves shelves) GusPick.Choose(calendar, shelves);
             // The save's first turn: Old Gus's "calendar" scene, for the next campaign screen (or the results that turned it).
             if (!profile.Seen.Contains(Story.CalendarEvent) && !AlleyNoticeEvents.Contains(Story.CalendarEvent))
@@ -226,15 +252,106 @@ namespace YgoCampaign.Game
                 changed = true;
             }
             changed |= GusPick.EnsureToday(c, Shelves);
+            // Stage 2: today's daily when its line is missing (a Stage 1 save, an old save's first load); pays nothing.
+            var profile = Profile!;
+            changed |= c.ChallengesOn && Career.EnsureDaily(profile, c, mode => ModeOpen(profile, mode));
             bool firstDay = c.FirstDay;
             changed |= c.TurnIfDue() | firstDay != c.FirstDay;
             if (changed) Save();
         }
 
-        /// <summary>A new game's day 0 (a Wednesday, the first day): its Pick written before the start's save.</summary>
+        /// <summary>A new game's day 0 (a Wednesday, the first day): its Pick and its daily written before the start's save.</summary>
         private void CalendarAfterStart()
         {
-            if (Calendar is GameCalendar c) GusPick.EnsureToday(c, Shelves);
+            if (Calendar is not GameCalendar c || Profile is not Profile profile) return;
+            GusPick.EnsureToday(c, Shelves);
+            if (c.ChallengesOn) Career.EnsureDaily(profile, c, mode => ModeOpen(profile, mode));
+        }
+
+        /// <summary>
+        /// 7.4's "a mode open in this save", from saved state only: circuit always; locals once a cup with a Locals field is
+        /// cleared (the Library open); alley once the Back Alley is open; bracket once one of Baz's brackets opens; ladder once
+        /// the Champion's Ladder is open. Anything else is closed.
+        /// </summary>
+        public bool ModeOpen(Profile profile, string mode)
+        {
+            switch (mode)
+            {
+                case "circuit": return true;
+                case "locals":
+                    if (!profile.LibraryOpen) return false;
+                    for (int i = 0; i < Library.Cups.Count; i++)
+                        if (Library.Cups[i].Locals.Count == Brackets.LocalsPerCup && Library.IsCleared(i, profile)) return true;
+                    return false;
+                case "alley": return profile.AlleyOpen && AlleyReady;
+                case "bracket":
+                    return profile.AlleyOpen && AlleyReady
+                           && new[] { Brackets.BrawlKind, Brackets.MidnightKind, Brackets.InvitationalKind }.Any(k => Brackets.Opening(profile, AlleyData, k).Open);
+                case "ladder": return Ladder.IsOpen(profile, Library);
+                default: return false;
+            }
+        }
+
+        // ---- Stage 2 on screen (read only: nothing here chooses or settles) ---------------------------------------------
+
+        /// <summary>The chip's tooltip line for today's daily ("Today: Trap Day · ... · met, pays after one more duel"), or null.</summary>
+        public string? DailyTipLine() =>
+            Profile != null && Calendar is GameCalendar c && c.ChallengesOn ? Career.DailyLine(Profile, c) : null;
+
+        /// <summary>
+        /// What Close up would forfeit ("Trap Day is met but needs one more duel today to pay."), or null: the engine's
+        /// <see cref="Accomplishments.ForfeitNote"/> as it words it, the weeklies' names cut to two ("Five Good Days, Round Robin
+        /// and 2 more are met but need six more duels this week to pay.") so the note keeps its one box.
+        /// </summary>
+        public string? CloseUpForfeit()
+        {
+            if (Profile is not Profile p || Calendar is not GameCalendar c || !c.ChallengesOn || Career.ForfeitNote(p, c) == null) return null;
+            var lines = new List<string>();
+            if (Career.DailyDef(c) is AccDef daily && Career.StateOf(p, c, daily) == Accomplishments.ChallengeState.Held)
+                lines.Add($"{daily.Name} is met but needs {MoreDuels(c.DailyMin - c.DuelsToday)} today to pay.");
+            bool endsWeek = p.Calendar.WeekOf(c.Day + 1) != c.Week;
+            var weeklies = endsWeek ? Career.Weeklies.Where(w => Career.StateOf(p, c, w) == Accomplishments.ChallengeState.Held).Select(w => w.Name).ToList() : new List<string>();
+            if (weeklies.Count > 0)
+            {
+                var names = weeklies.Count <= 2 ? JoinAnd(weeklies) : $"{string.Join(", ", weeklies.Take(2))} and {weeklies.Count - 2} more";
+                lines.Add($"{names} {(weeklies.Count == 1 ? "is" : "are")} met but need{(weeklies.Count == 1 ? "s" : "")} {MoreDuels(c.WeeklyMin - c.DuelsThisWeek)} this week to pay.");
+            }
+            return lines.Count == 0 ? Career.ForfeitNote(p, c) : string.Join(" ", lines);
+        }
+
+        private static readonly string[] Numbers = { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve" };
+
+        /// <summary>The engine's words for a held count (at least 1): "one more duel", "six more duels", "15 more duels".</summary>
+        public static string MoreDuels(int n)
+        {
+            n = Math.Max(1, n);
+            return $"{(n < Numbers.Length ? Numbers[n] : n.ToString(System.Globalization.CultureInfo.InvariantCulture))} more duel{(n == 1 ? "" : "s")}";
+        }
+
+        /// <summary>The challenges held now (the offered daily; the weeklies while open), read before a result's turn.</summary>
+        private List<AccDef> HeldChallenges()
+        {
+            var held = new List<AccDef>();
+            if (Profile is not Profile p || Calendar is not GameCalendar c || !c.ChallengesOn) return held;
+            if (Career.DailyDef(c) is AccDef daily && Career.StateOf(p, c, daily) == Accomplishments.ChallengeState.Held) held.Add(daily);
+            held.AddRange(Career.Weeklies.Where(w => Career.StateOf(p, c, w) == Accomplishments.ChallengeState.Held));
+            return held;
+        }
+
+        /// <summary>
+        /// The held challenges a result's turn dropped (met, but the day or the week ended before the minimum): the results'
+        /// notes "Trap Day was met, but the day ended before it could pay." (<see cref="AttachCareer"/>). Set by every count.
+        /// </summary>
+        private List<string> _turnForfeits = new List<string>();
+
+        /// <summary>A count's last step around its turn: what was held before it and is no longer held after it.</summary>
+        private void NoteTurnForfeits(List<AccDef> heldBefore, bool turned)
+        {
+            _turnForfeits = new List<string>();
+            if (!turned || heldBefore.Count == 0 || Profile is not Profile p || Calendar is not GameCalendar c) return;
+            foreach (var d in heldBefore)
+                if (Career.StateOf(p, c, d) != Accomplishments.ChallengeState.Held)
+                    _turnForfeits.Add($"{d.Name} was met, but the {(d.Scope == AccScope.Day ? "day" : "week")} ended before it could pay.");
         }
 
         /// <summary>The campaign screen showed today (3.7 step 5): <see cref="CalendarState.SeenDay"/> = Day, saved.</summary>

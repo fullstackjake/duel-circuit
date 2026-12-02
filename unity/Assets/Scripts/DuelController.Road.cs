@@ -146,9 +146,14 @@ namespace YgoCampaign.Game
             _campaign.Save();
             foreach (var ev in CampaignState.CareerEvents(career)) if (!result.Events.Contains(ev)) result.Events.Add(ev);
             // The panel's summary names what it accomplished ("You beat Vera. Accomplished: Heavy Hitter.").
-            var accomplished = career?.Earned.Where(e => e.First || e.Tier > 0)
+            static bool Challenge(AccEarned e) => e.Def.Scope == AccScope.Day || e.Def.Scope == AccScope.Week;
+            var accomplished = career?.Earned.Where(e => (e.First || e.Tier > 0) && !Challenge(e))
                 .Select(e => e.Tier > 0 ? $"{e.Def.Name} {Accomplishments.Roman(e.Tier)}" : e.Def.Name).ToList() ?? new List<string>();
             var who = winner == 0 && accomplished.Count > 0 ? $"{rd.Opponent.Name}. Accomplished: {CampaignState.JoinAnd(accomplished)}" : rd.Opponent.Name;
+            // A day or week challenge it paid, as the other results name one ("Today's challenge: Trap Day · +100 DP"; a capped 0 says nothing).
+            foreach (var e in career?.Earned.Where(Challenge) ?? Enumerable.Empty<AccEarned>())
+                if (e.Rewards.Where(r => r.Kind == "dp").Sum(r => r.Amount) is int dp && dp > 0)
+                    who += $". {(e.Def.Scope == AccScope.Day ? "Today's challenge" : "This week's challenge")}: {e.Def.Name} · +{dp:N0} DP";
             _campaignScreen.RoadResultPending(result, who);
             var line = winner == 0 ? rd.Opponent.LoseLine : winner == 1 ? rd.Opponent.WinLine : "";
             var summary = result.RunCleared ? "Run cleared!" : result.RunOver ? "The run is over." : result.Won ? $"+{result.MilesEarned} Miles"

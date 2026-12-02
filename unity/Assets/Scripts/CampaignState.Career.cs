@@ -85,14 +85,16 @@ namespace YgoCampaign.Game
             bool counted = Calendar?.Count(context.End, dayEvent) == true;
             if (counted) CalendarCounted(context, dayEvent);
             DebugLastContext = context;
-            var result = Career.AfterDuel(Profile, stats, context);
+            var result = Career.AfterDuel(Profile, stats, context, Calendar);
             KeepCareer(result, null); // (shown: no results screen takes it; its cards wait below)
             PendingUnlocks.AddRange(CareerCards(result));
             // A settle with no results screen of its own queues the count's scenes (the once-only scorebook) for the campaign screen.
             if (queueScenes) QueueAlleyStory(CareerEvents(result), new Dictionary<string, string>());
             // Last: the day turns when due, only on a counted result (a settle's Left end never moves the clock; no results
             // screen of these: the campaign screen shows the turn).
+            var heldBefore = HeldChallenges();
             TurnLine = counted && Calendar?.TurnIfDue() == true ? Calendar!.TurnText(oldDay) : null;
+            NoteTurnForfeits(heldBefore, TurnLine != null); // (no results screen of these shows it)
             _turnReward = null;
             return result;
         }
@@ -164,6 +166,18 @@ namespace YgoCampaign.Game
                     r.CareerRow = at;
                 }
             }
+            // Stage 2: a challenge this duel met that waits on the duel minimum says so ("Trap Day is met: it pays after one more
+            // duel today."); one paid in this result is in the row's DP and on the Accomplishment card.
+            if (Calendar is GameCalendar c)
+                foreach (var met in career.ChallengesMet)
+                    if (Career.StateOf(Profile, c, met) == Accomplishments.ChallengeState.Held)
+                    {
+                        bool day = met.Scope == AccScope.Day;
+                        int more = Math.Max(1, day ? c.DailyMin - c.DuelsToday : c.WeeklyMin - c.DuelsThisWeek);
+                        r.Notes.Add(($"{met.Name} is met: it pays after {MoreDuels(more)} {(day ? "today" : "this week")}.", false));
+                    }
+            // ...and one the result's own turn dropped (met, but the day or week ended before the minimum).
+            foreach (var lost in _turnForfeits) r.Notes.Add((lost, true));
             var cards = CareerCards(career);
             if (cards.Count > 0) r.Cards = MergeUnlocks((r.Cards ?? new List<UnlockCard>()).Concat(cards), Profile.Tokens);
         }
@@ -183,7 +197,11 @@ namespace YgoCampaign.Game
                 var d = e.Def;
                 int dp = e.Rewards.Where(r => r.Kind == "dp").Sum(r => r.Amount);
                 tokens += e.Rewards.Where(r => r.Kind == "tokens").Sum(r => r.Amount);
-                string line = e.Tier > 0
+                // A day or week challenge paid (Stage 2): named as one; a week already at its cap paid it nothing.
+                string? challenge = d.Scope == AccScope.Day ? "Today's challenge" : d.Scope == AccScope.Week ? "This week's challenge" : null;
+                string line = challenge != null
+                    ? (dp > 0 ? $"{challenge}: {d.Name} · +{dp:N0} DP" : $"{challenge}: {d.Name} · the week's challenge DP is all paid")
+                    : e.Tier > 0
                     ? (dp > 0 ? $"{d.Name} {Accomplishments.Roman(e.Tier)} · +{dp:N0} DP" + (e.Backfill ? ", from Gus's old tally" : "") : $"{d.Name} {Accomplishments.Roman(e.Tier)}")
                     : dp > 0 ? $"Accomplished: {d.Name} · +{dp:N0} DP" : $"Accomplished: {d.Name}";
                 feats.Add((line, d.Id, d.Text));

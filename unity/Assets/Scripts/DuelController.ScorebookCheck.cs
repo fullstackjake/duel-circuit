@@ -422,7 +422,9 @@ namespace YgoCampaign.Game
             yield return Shot("list-fresh");
             var freshList = book.DebugText();
             bool noFound = !freshList.Contains("Found ");
-            bool noCalendar = !freshList.Contains("TODAY") && !freshList.Contains("THIS WEEK");
+            // (While the calendar's challenges run, TODAY and THIS WEEK are row 12's; without them no day or week group shows.)
+            bool challengesOn = _campaign.Calendar?.ChallengesOn == true;
+            bool noCalendar = challengesOn || !freshList.Contains("TODAY") && !freshList.Contains("THIS WEEK");
             bool groups = freshList.Contains("IN A DUEL · 0 of") && freshList.Contains("OVER A CAREER · 0 of");
             book.DebugSetFilter(ScorebookScreen.Filter.Earned);
             yield return Settle();
@@ -556,6 +558,99 @@ namespace YgoCampaign.Game
                     _campaignScreen.Close();
                 }
                 Report($"11. the Locker with no title earned (titles owned {_campaign.Career.TitlesOwned(tp).Count}): {string.Join("; ", notes)}", lockerOk);
+            }
+
+            // ---- 12. The calendar's challenges: TODAY and THIS WEEK above IN A DUEL (CALENDAR-SPEC 7, 10) ------------------------
+            // Fails when: the groups are missing, out of place or shown under another filter, the header's duels or DP differ from the
+            // engine's, a row's state differs from Accomplishments.StateOf, or "Weekly challenges start Monday" is missing before Monday.
+            {
+                book.Close();
+                _campaign.Start(CampaignState.Starters[1]);
+                var cp = _campaign.Profile!;
+                var cal = _campaign.Calendar;
+                if (cal == null || !cal.ChallengesOn) Report($"12. the challenge groups: the calendar's challenges are off (calendar {(cal == null ? "off" : "on")})", false);
+                else
+                {
+                    var notes = new List<string>();
+                    bool ok = true;
+                    string State(AccDef d, int more) => acc.StateOf(cp, cal, d) switch
+                    {
+                        Accomplishments.ChallengeState.Paid => "Paid",
+                        Accomplishments.ChallengeState.Held => $"Met, pays after {more} more duel{(more == 1 ? "" : "s")}",
+                        _ => "Open",
+                    };
+                    List<string> Daily() => acc.DailyDef(cal) is AccDef d
+                        ? new List<string> { $"{d.Name} | {d.Text} | {ScorebookScreen.RewardText(d, 0)} | {State(d, Math.Max(1, cal.DailyMin - cal.DuelsToday))}" }
+                        : new List<string> { ScorebookScreen.NoDaily };
+                    // Day 0 of a new save (a Wednesday): today's daily, and the weeklies wait for Monday.
+                    book.Open(ScorebookScreen.TabList);
+                    yield return Settle();
+                    yield return Shot("challenges-before-monday");
+                    var before = book.DebugChallengeLines.ToList();
+                    var want = new List<string> { $"TODAY · {GameCalendar.DayName(cal.Weekday)}" };
+                    want.AddRange(Daily());
+                    want.Add("THIS WEEK");
+                    want.Add(ScorebookScreen.WeekliesLater);
+                    bool firstAbove = book.DebugText().IndexOf("TODAY · ", StringComparison.Ordinal) is int t0 && t0 >= 0 && t0 < book.DebugText().IndexOf("IN A DUEL", StringComparison.Ordinal);
+                    ok &= before.SequenceEqual(want) && firstAbove;
+                    notes.Add($"before Monday [{string.Join(" / ", before)}]{(firstAbove ? "" : " NOT above IN A DUEL")}");
+                    // Week 1 (day 7, a Wednesday): 14 counted duels and 600 DP paid this week, as saved lines would have them.
+                    var st = cp.Calendar;
+                    st.FirstDay = false;
+                    st.Day = 7;
+                    st.Spent = 1;
+                    st.DuelsToday = 1;
+                    st.DuelsWeek = 14;
+                    st.PaidWeek = cal.Week;
+                    st.PaidDp = 600;
+                    acc.EnsureDaily(cp, cal, m => _campaign.ModeOpen(cp, m));
+                    _campaign.Save();
+                    book.Close();
+                    book.Open(ScorebookScreen.TabList);
+                    yield return Settle();
+                    yield return Shot("challenges-week");
+                    var week = book.DebugChallengeLines.ToList();
+                    want = new List<string> { $"TODAY · {GameCalendar.DayName(cal.Weekday)}" };
+                    want.AddRange(Daily());
+                    want.Add("THIS WEEK · 14 of 20 duels · 600 of 1,500 DP");
+                    want.AddRange(acc.Weeklies.Where(w => !w.Hidden).Select(w => $"{w.Name} | {w.Text} | {ScorebookScreen.RewardText(w, 0)} | {State(w, Math.Max(1, cal.WeeklyMin - cal.DuelsThisWeek))}"));
+                    ok &= week.SequenceEqual(want) && acc.Weeklies.Count == 5;
+                    notes.Add($"week {cal.Week} [{string.Join(" / ", week)}]");
+                    // Under the Earned filter the groups step aside.
+                    book.DebugSetFilter(ScorebookScreen.Filter.Earned);
+                    yield return Settle();
+                    bool hidden = book.DebugChallengeLines.Count == 0;
+                    book.DebugSetFilter(ScorebookScreen.Filter.All);
+                    ok &= hidden;
+                    notes.Add($"hidden under Earned {hidden}");
+                    // An Accomplishment card's Scorebook button on a challenge (opened on its id, even from the Earned filter): its row glows in view.
+                    var focusOn = acc.DailyDef(cal)?.Id ?? acc.Weeklies.FirstOrDefault()?.Id ?? "";
+                    book.DebugSetFilter(ScorebookScreen.Filter.Earned);
+                    book.Close();
+                    book.Open(ScorebookScreen.TabList, focusOn);
+                    yield return Settle();
+                    var focused = book.DebugFocus;
+                    bool focusOk = focusOn.Length > 0 && focused.id == focusOn && focused.inView;
+                    ok &= focusOk;
+                    notes.Add($"opened on \"{focusOn}\": \"{focused.id}\" glows, in view {focused.inView}");
+                    book.DebugSetFilter(ScorebookScreen.Filter.All);
+                    // Without the three Stage 2 rules (a Stage 1 calendar.txt), and with the calendar off: no day or week group at all.
+                    foreach (var how in new[] { "nochallenges", "off" })
+                    {
+                        _campaign.DebugSchedule(how);
+                        book.Close();
+                        book.Open(ScorebookScreen.TabList);
+                        yield return Settle();
+                        if (how == "nochallenges") yield return Shot("challenges-off");
+                        var text = book.DebugText();
+                        bool absent = book.DebugChallengeLines.Count == 0 && !text.Contains("TODAY") && !text.Contains("THIS WEEK") && text.Contains("IN A DUEL");
+                        bool calendarAsSaid = how == "off" ? _campaign.Calendar == null : _campaign.Calendar?.ChallengesOn == false;
+                        ok &= absent && calendarAsSaid;
+                        notes.Add($"{how}: groups absent {absent} (calendar {(_campaign.Calendar == null ? "off" : $"on, challenges {_campaign.Calendar.ChallengesOn}")})");
+                    }
+                    _campaign.DebugSchedule("on");
+                    Report($"12. the challenge groups: {string.Join("; ", notes)}", ok);
+                }
             }
 
             book.Close();

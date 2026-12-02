@@ -10,8 +10,9 @@ namespace YgoCampaign.Game
 {
     /// <summary>
     /// The Scorebook's Accomplishments tab (spec 9.2): Gus's board button, the filter, and the list by scope (in a duel, over
-    /// a career). Day and week groups are absent while no calendar runs (<see cref="Accomplishments.Listed"/> leaves them out);
-    /// a "Found N secrets here" row ends a group only when N &gt; 0.
+    /// a career). While the calendar's challenges run, "TODAY · &lt;weekday&gt;" (today's daily) and "THIS WEEK" (the weeklies, the
+    /// week's duels and DP) come first, under the All filter only, outside the filter's counts (CALENDAR-SPEC 7, 10); without
+    /// them there is no day or week group. A "Found N secrets here" row ends a group only when N &gt; 0.
     /// </summary>
     public sealed partial class ScorebookScreen
     {
@@ -39,6 +40,8 @@ namespace YgoCampaign.Game
             var listed = acc.Listed(p);
             _counts = (listed.Count, listed.Count(d => IsEarned(p, d)), listed.Count(d => !IsEarned(p, d)));
             _highlighted = null;
+            // (A focus on a challenge row needs the groups: they draw under All only.)
+            if (_focusId != null && _filter != Filter.All && Acc.Find(_focusId) is AccDef fd && fd.Scope is AccScope.Day or AccScope.Week) _filter = Filter.All;
 
             // Gus's board: claimed of all, opens the Bounties board.
             int claimed = 0, total = 0;
@@ -70,7 +73,11 @@ namespace YgoCampaign.Game
             const float W = 1824;
             float y = 0;
             bool any = false;
-            foreach (var scope in new[] { AccScope.Duel, AccScope.Day, AccScope.Week, AccScope.Career })
+            // Stage 2 (CALENDAR-SPEC 7, 10): TODAY and THIS WEEK above IN A DUEL while the calendar's challenges run, under All.
+            _challengeLines.Clear();
+            _challengeRows.Clear();
+            if (_filter == Filter.All) y = ChallengeGroups(content, y, p);
+            foreach (var scope in new[] { AccScope.Duel, AccScope.Career })
             {
                 var group = listed.Where(d => d.Scope == scope).ToList();
                 if (group.Count == 0) continue; // a scope with nothing listed (the day and week ones until the calendar runs) is absent
@@ -147,6 +154,87 @@ namespace YgoCampaign.Game
             return y + 66;
         }
 
+        // ---- Today's and this week's challenges (read only: the engine chooses, holds and pays) ---------------------------------
+
+        public const string WeekliesLater = "Weekly challenges start Monday";
+        public const string NoDaily = "No challenge on Gus's board today.";
+
+        /// <summary>The challenge groups' texts as drawn (headers and rows: "name | text | prize | state"), for checks.</summary>
+        private readonly List<string> _challengeLines = new List<string>();
+        public IReadOnlyList<string> DebugChallengeLines => _challengeLines;
+        /// <summary>The challenge rows as drawn (an Accomplishment card's Scorebook button focuses them as it does the others).</summary>
+        private readonly List<(string id, RectTransform row, Image back)> _challengeRows = new List<(string, RectTransform, Image)>();
+
+        /// <summary>
+        /// "TODAY · Tuesday" with today's daily, then "THIS WEEK · 14 of 20 duels · 600 of 1,500 DP" with the five weeklies
+        /// ("Weekly challenges start Monday" before the save's first Monday). Nothing while no calendar runs with its challenges
+        /// on, or for a save that isn't the calendar's. Returns the y after them.
+        /// </summary>
+        private float ChallengeGroups(RectTransform content, float y, Profile p)
+        {
+            if (_state == null || !ReferenceEquals(p, _state.Profile) || _state.Calendar is not GameCalendar c || !c.ChallengesOn) return y;
+            var T = UiTheme.Current;
+            const float W = 1824;
+            var acc = Acc;
+            float Header(string text)
+            {
+                Line(content, 8, y, W - 16, 44, text, TextRole.Caption, T.Gold, strong: true);
+                _challengeLines.Add(text);
+                return y + 46;
+            }
+            float Note(string text)
+            {
+                Line(content, 16, y, W - 32, 40, text, TextRole.Body, T.TextSoft);
+                _challengeLines.Add(text);
+                return y + 48;
+            }
+            int index = 0;
+            y = Header($"TODAY · {GameCalendar.DayName(c.Weekday)}");
+            if (acc.DailyDef(c) is AccDef daily)
+                y = ChallengeRow(content, y, p, c, daily, index++);
+            else y = Note(NoDaily);
+            y += 12;
+            if (c.WeekliesOpen)
+            {
+                y = Header($"THIS WEEK · {N(Math.Min(c.DuelsThisWeek, c.WeeklyMin))} of {N(c.WeeklyMin)} duels · {N(acc.PaidThisWeek(p, c))} of {N(c.WeekCap)} DP");
+                foreach (var w in acc.Weeklies.Where(w => !w.Hidden)) y = ChallengeRow(content, y, p, c, w, index++);
+            }
+            else
+            {
+                y = Header("THIS WEEK");
+                y = Note(WeekliesLater);
+            }
+            return y + 12;
+        }
+
+        /// <summary>One challenge row, 64 high: name, its text: line, the prize, and open / met, pays after N more duels / paid.</summary>
+        private float ChallengeRow(RectTransform content, float y, Profile p, GameCalendar c, AccDef d, int index)
+        {
+            var T = UiTheme.Current;
+            const float W = 1824;
+            var row = Ui.Box(content, 0, y, W, 64);
+            var back = Ui.Image(row, index % 2 == 0 ? T.RowA : T.RowB);
+            back.raycastTarget = false;
+            var stateOf = Acc.StateOf(p, c, d);
+            if (stateOf == Accomplishments.ChallengeState.Paid) Ui.Image(Ui.Box(row, 0, 0, 6, 64), T.GoodStripe).raycastTarget = false;
+            bool day = d.Scope == AccScope.Day;
+            int more = Math.Max(1, day ? c.DailyMin - c.DuelsToday : c.WeeklyMin - c.DuelsThisWeek);
+            var (state, color) = stateOf switch
+            {
+                Accomplishments.ChallengeState.Paid => ("Paid", T.Good),
+                Accomplishments.ChallengeState.Held => ($"Met, pays after {CampaignState.MoreDuels(more)}", T.GoldSoft),
+                _ => ("Open", T.TextFaint),
+            };
+            var prize = RewardText(d, 0);
+            Line(row, 16, 0, 360, 64, d.Name, TextRole.Subhead, stateOf == Accomplishments.ChallengeState.Paid ? T.Text : T.TextSoft, plain: true, strong: true);
+            Line(row, 388, 0, 740, 64, d.Text, TextRole.Body, T.TextSoft, plain: true, min: TextRole.Small);
+            Line(row, 1140, 0, 240, 64, prize, TextRole.Label, T.GoldSoft);
+            Line(row, 1392, 0, 420, 64, state, TextRole.Small, color, TextAnchor.MiddleRight);
+            _challengeLines.Add($"{d.Name} | {d.Text} | {prize} | {state}");
+            _challengeRows.Add((d.Id, row, back));
+            return y + 66;
+        }
+
         /// <summary>
         /// The reward column: a feat's first pay ("250 DP · then 25" when it repeats, "Title"), a career line's next tier
         /// ("100 DP", "1 token + title", "1,500 DP + poster"); "-" once every tier is paid.
@@ -187,6 +275,7 @@ namespace YgoCampaign.Game
         private void Focus(string id)
         {
             var found = _rows.FirstOrDefault(r => r.id == id);
+            if (found.row == null) found = _challengeRows.FirstOrDefault(r => r.id == id);
             if (found.row == null && _filter != Filter.All)
             {
                 // The row is filtered out: show everything, then find it.
@@ -225,7 +314,7 @@ namespace YgoCampaign.Game
             get
             {
                 if (_highlighted == null || _viewport == null) return ("", false);
-                var row = _rows.FirstOrDefault(r => r.id == _highlighted).row;
+                var row = _rows.FirstOrDefault(r => r.id == _highlighted).row ?? _challengeRows.FirstOrDefault(r => r.id == _highlighted).row;
                 if (row == null) return (_highlighted, false);
                 Canvas.ForceUpdateCanvases();
                 var corners = new Vector3[4];

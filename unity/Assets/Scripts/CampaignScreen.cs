@@ -2804,6 +2804,8 @@ namespace YgoCampaign.Game
                 if (cup >= 0 && !_state.Circuits.IsTagCupOpen(cup, profile!)) continue;
                 body.Add($"{c.Today.Name} is tonight: start {c.EventName(e.Target)} before your time runs out");
             }
+            // Stage 2, last: today's daily and where it stands ("Today: Trap Day · ... · met, pays after one more duel"; read only).
+            if (_state.DailyTipLine() is string daily) body.Add(daily);
             _dayChip.Set(GameCalendar.ShortName(c.Weekday), day.Name, c.TimeLeft, holding != null && c.TimeLeft == 0,
                 $"{GameCalendar.DayName(c.Weekday)}, {day.Name}", string.Join("\n", body));
             bool canClose = c.CloseUpBlocked() == null;
@@ -2867,11 +2869,15 @@ namespace YgoCampaign.Game
             if (c.CloseUpBlocked() is string why) { _status.text = why; return; }
             bool armed = _closeUpArmed || _closeUpDisarmedAt == Time.frameCount;
             var prompt = c.CloseUpPrompt();
+            // Stage 2 (7.4): what Close up forfeits is always asked, even after the one-time question was seen.
+            var forfeit = _state.CloseUpForfeit();
+            if (forfeit != null) prompt = prompt == null ? $"Close up for the day? {forfeit}" : $"{prompt} {forfeit}";
             if (prompt != null && !armed)
             {
                 DebugCloseUpPrompt = prompt;
                 profile.Seen.Add(GameCalendar.CloseUpSeenKey);
-                ShowDayNote($"<color={UiTheme.Current.WarnHex}>{prompt}</color> Click Sure? to close up.");
+                // (With a forfeit the note is long: the button reading "Sure?" says the rest.)
+                ShowDayNote($"<color={UiTheme.Current.WarnHex}>{prompt}</color>" + (forfeit == null ? " Click Sure? to close up." : ""));
                 _closeUpArmed = true;
                 _closeUp!.GetComponentInChildren<Text>().text = "Sure?";
                 return;
