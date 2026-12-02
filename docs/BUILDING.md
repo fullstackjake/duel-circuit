@@ -240,6 +240,29 @@ Copy the whole folder to a PC (zip it: see the next section).
 Building for Windows switches the Unity project to Windows. The Mac build command above passes
 `-buildTarget OSXUniversal`, which switches it back, so always keep that part.
 
+## Steam Deck
+
+There is no Linux build. The Deck runs the Windows game through Proton. This is not tested on a Deck yet.
+
+**Install (once, in Desktop Mode):**
+
+1. Put the game in `~/Games/DuelCircuit`, one of two ways:
+   - From a release: copy `tools/deck_update.sh` to the Deck and run `bash deck_update.sh` in Konsole. It downloads the
+     newest GitHub release.
+   - From this Mac's own build: on the Deck run `passwd`, then `sudo systemctl enable --now sshd`. On the Mac, build
+     the Windows game and run `tools/deck_push.sh` (or `tools/deck_push.sh deck@<the Deck's address>`).
+2. In Steam: **Games → Add a Non-Steam Game → Browse**, pick `~/Games/DuelCircuit/Duel Circuit.exe`.
+3. In the game's **Properties → Compatibility**, tick "Force the use of a specific Steam Play compatibility tool" and
+   pick a Proton version.
+
+**Update:** run the same script again (`bash deck_update.sh` on the Deck, or `tools/deck_push.sh` on the Mac). The
+Steam entry keeps working because the game stays in the same folder.
+
+**The save** is not in the game folder. Proton keeps it in the game's own prefix, under
+`~/.local/share/Steam/steamapps/compatdata/<a number>/pfx/drive_c/users/steamuser/AppData/LocalLow/`, in the game's
+`mods` folder. Updating never touches it. To bring a save from another machine, copy your `mods` folder there after the
+game has run once.
+
 ## Build on Windows
 
 A 64-bit Windows 10 or 11 PC can build and play the Windows game. It uses the prebuilt
