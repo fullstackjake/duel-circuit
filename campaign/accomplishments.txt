@@ -474,6 +474,6 @@ need: week.accs>=5
 pays: dp:300
 
 acc: big-week | week | Big Week
-text: Take a Locals title, clear a Library cup or climb a Ladder rung
+text: Win a Locals or Weekend Cup title, a Library cup or a Ladder rung
 need: won bigevent
 pays: dp:600

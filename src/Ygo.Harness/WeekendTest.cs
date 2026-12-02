@@ -526,6 +526,8 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             ("a cut of 8 (reserved)", t.Replace("cut: 4 |", "cut: 8 |"), "not built yet: cut 8"),
             ("a list of the wrong length", t.Replace("packs 4,3,2,1,1\ndivision: novice", "packs 4,3,2,1\ndivision: novice"), "packs has 4 places, not 5"),
             ("2nd paying above 1st", t.Replace("pay 250,200,100,50,0", "pay 200,250,100,50,0"), "pay must not rise"),
+            ("0-3 paying above 1-2", t.Replace("pay 250,200,100,50,0", "pay 250,200,100,0,50"), "pay must not rise"),
+            ("0-3 giving more packs than 1-2", t.Replace("packs 4,3,2,1,1\ndivision: novice", "packs 4,3,2,0,1\ndivision: novice"), "packs must not rise"),
             ("semis bo2", t.Replace("semis bo1", "semis bo2"), "is not semis bo1 or bo3"),
             ("cost 5", t.Replace("cost 3 | sat", "cost 5 | sat"), "is not cost 1-4 or cost day"),
             ("an unknown weekday", t.Replace("cost 3 | sat", "cost 3 | saturdy"), "unknown weekday saturdy"),
@@ -544,7 +546,7 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             if (!ok) bad.Add($"{name}: blocks {w.Blocks.Count}, {w.Problems.Count} problems ({string.Join(" | ", w.Problems.Take(3))})");
         }
         Check($"{fixtures.Length} broken blocks each turn the block off with exactly their one problem (pay = entry, seats 10, the reserved drop/when/field/register/byes/"
-              + $"points/stage/cut 8, a list of 4, 2nd above 1st, semis bo2, cost 5, a bad weekday, a long name, tokens 6, sweep 3, no opens:, two divisions with one id, "
+              + $"points/stage/cut 8, a list of 4, 2nd above 1st, 0-3 above 1-2 in pay and in packs, semis bo2, cost 5, a bad weekday, a long name, tokens 6, sweep 3, no opens:, two divisions with one id, "
               + $"a doubled key){(bad.Count > 0 ? ": " + string.Join("; ", bad) : "")}", bad.Count == 0);
         {
             var w = WeekendSchedule.Parse(t.Replace("rounds: 3 | cost 3 | sat", "rounds: 4 | cost 3 | sat"));
@@ -1472,10 +1474,14 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             var offBlocked = cup.EnterBlocked(p, off, div, "my deck");
             var back = new Rig(env, p);
             var settled = back.Cup.SettleStale(p, back.Cal, null);
+            int dpS = p.Dp, owedS = p.Weekend.Owed.Count;
+            string boardS = string.Join(";", p.Weekend.Board);
             var twice = back.Cup.SettleStale(p, back.Cal, null);
+            bool same = p.Dp == dpS && p.Weekend.Owed.Count == owedS && string.Join(";", p.Weekend.Board) == boardS;
             Check($"the calendar off: nothing to enter (\"{offBlocked}\"), the entry kept untouched ({none == null && none2 == null && untouched}); on again: settled once "
-                  + $"({settled?.Summary}; again: {twice?.Summary ?? "nothing"}); 1-2 by forfeit ({back.BoardOf(0, "intermediate")?.placement})",
-                offBlocked != null && none == null && none2 == null && untouched && settled != null && twice == null && back.P.Weekend.Board.Count == 1 && back.P.Weekend.Board[0].placement == 3);
+                  + $"({settled?.Summary}; again: {twice?.Summary ?? "nothing"}; DP {dpS} -> {p.Dp}, owed {owedS} -> {p.Weekend.Owed.Count}, board the same {string.Join(";", p.Weekend.Board) == boardS}); "
+                  + $"1-2 by forfeit ({back.BoardOf(0, "intermediate")?.placement})",
+                offBlocked != null && none == null && none2 == null && untouched && settled != null && twice == null && same && back.P.Weekend.Board.Count == 1 && back.P.Weekend.Board[0].placement == 3);
         }
         {
             // A calendar restarted by an older build (its calendar lines dropped: day 0 again): SettleStale settles every unfinished phase once.
@@ -1574,6 +1580,67 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             }
             Check($"nothing settles twice ({paths.Length} paths, then a reload, SettleStale and a week of turns: nothing more paid, the finished entry dropped the next week)"
                   + (bad.Count > 0 ? ": " + string.Join("; ", bad) : ""), bad.Count == 0);
+        }
+        {
+            // An orphaned entry (an old save or a data update): its block is no registered event's, or its room is no longer a room of
+            // the block. Saturday 3-0 (3rd-4th paid, packs owed), then the save edited; also a Saturday entry with no round played.
+            var bad = new List<string>();
+            var notes = new List<string>();
+            foreach (var (what, from, to, script) in new[]
+            {
+                ("an unknown block", "weekend weekend-cup 0 5 intermediate", "weekend gone-cup 0 5 intermediate", "WWW"),
+                ("an unknown room", "weekend weekend-cup 0 5 intermediate", "weekend weekend-cup 0 5 nowhere", "WWW"),
+                ("an unknown room, no round played", "weekend weekend-cup 0 5 intermediate", "weekend weekend-cup 0 5 nowhere", ""),
+            })
+            {
+                var rig = new Rig(env, env.Save(salt: 0xAB));
+                rig.Enter("intermediate");
+                rig.Play(script);
+                var text = env.Text(rig.P);
+                if (!text.Contains(from + " ")) { bad.Add($"{what}: no entry line \"{from}\" to edit"); continue; }
+                var h = env.FromText(text.Replace(from + " ", to + " "));
+                var hr = new Rig(env, h);
+                int dp0 = h.Dp, owed0 = h.Weekend.Owed.Count, board0 = h.Weekend.Board.Count;
+                // While its week runs: nothing to play, nothing holds the day, nothing paid.
+                var stale0 = hr.Cup.SettleStale(h, hr.Cal, null);
+                bool holds = hr.Cup.InProgress(h, hr.Cal, env.Block.RoundsEventId) || hr.Cup.InProgress(h, hr.Cal, env.Block.CutEventId) || hr.Cal.Holding;
+                int match = hr.Cup.CurrentMatch(h);
+                bool kept = h.Weekend.Entry != null;
+                hr.ToDay(7);   // Monday: the week turned
+                var gone = h.Weekend.Entry == null;
+                int dp1 = h.Dp, owed1 = h.Weekend.Owed.Count, board1 = h.Weekend.Board.Count;
+                var again = hr.Cup.SettleStale(h, hr.Cal, null);
+                var again2 = hr.Slot.OnDayStarted(h, hr.Cal, 7, 7, null);
+                bool still = h.Dp == dp1 && h.Weekend.Owed.Count == owed1 && h.Weekend.Board.Count == board1;
+                hr.ToDay(12);
+                var next = hr.Enter("intermediate");
+                notes.Add($"{what}: kept on Saturday {kept}, match {match}, holds {holds}; Monday gone {gone}, DP {dp0} -> {dp1}, owed {owed0} -> {owed1}, board {board0} -> {board1}; "
+                          + $"next Saturday {(next != null ? "entered" : hr.Cup.EnterBlocked(h, hr.Cal, env.Div("intermediate"), "my deck"))}");
+                if (stale0 != null || !kept || match != -1 || holds || !gone || dp1 != dp0 || owed1 != owed0 || board1 != board0 || again != null || again2.Count > 0 || !still || next == null)
+                    bad.Add(notes[^1] + $" (settled while running: {stale0?.Summary ?? "no"}; again: {again?.Summary ?? "no"}, {again2.Count})");
+            }
+            {
+                // At load: an orphan whose day is past (Sunday) is dropped by SettleStale, unpaid; another registered event's entry is never touched.
+                var rig = new Rig(env, env.Save(salt: 0xAC));
+                rig.Enter("intermediate");
+                rig.Play("W");
+                var text = env.Text(rig.P);
+                var h = env.FromText(text.Replace("weekend weekend-cup 0 5 intermediate ", "weekend weekend-cup 0 5 nowhere "));
+                h.Calendar.Day = 6;
+                var hr = new Rig(env, h);
+                int dp0 = h.Dp;
+                var n = hr.Cup.SettleStale(h, hr.Cal, null);
+                var s = env.FromText(text.Replace("weekend weekend-cup 0 5 intermediate ", "weekend season 0 5 intermediate "));
+                var sr = new Rig(env, s, null, null, new FakeSeason(0));
+                var sn = sr.Cup.SettleStale(s, sr.Cal, null);
+                sr.ToDay(12);
+                bool seasonKept = s.Weekend.Entry?.Block == "season";
+                notes.Add($"at load on Sunday: {n?.Summary ?? "nothing"}, gone {h.Weekend.Entry == null}, DP {dp0} -> {h.Dp}; the Season's entry kept by the cup ({seasonKept}, {sn?.Summary ?? "untouched"})");
+                if (n == null || h.Weekend.Entry != null || h.Dp != dp0 || sn != null || !seasonKept) bad.Add(notes[^1]);
+            }
+            Check($"an orphaned entry (an unknown block, an unknown room) can't be played or hold the day, is dropped unpaid once its week is over (or at load past its day), "
+                  + $"keeps what was paid and owed, writes no board line, settles once, and the next Saturday can be entered; another event's entry is left alone"
+                  + (bad.Count > 0 ? ": " + string.Join("; ", bad) : $" ({string.Join("; ", notes)})"), bad.Count == 0);
         }
     }
 
@@ -1750,11 +1817,15 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
                   + $"({rig.P.LiveDuel == null}); a mode for the Scorebook ({LiveDuels.ModeOf(LiveDuels.Weekend)})",
                 quit && t != null && t.Winner != 0 && !t.Played && rig.Cal.Spent == wantSpent && rig.P.Calendar.DuelsToday == duels0 && line != null && line.Reward.Exp == 0
                 && rig.P.LiveDuel == null && LiveDuels.ModeOf(LiveDuels.Weekend) == CareerMode.Weekend && rig.Cup.CurrentMatch(rig.P) == 2);
+            int dpA = rig.P.Dp, owedA = rig.P.Weekend.Owed.Count, boardA = rig.P.Weekend.Board.Count;
+            string tablesA = Tables(rig.Entry!.Rounds);
             var again = LiveDuels.Settle(rig.P, env.Circuits, env.Library, env.Guests, weekend: rig.Cup);
             rig.P.LiveDuel = new LiveDuel { Kind = LiveDuels.Weekend, Event = 1, Match = -1 };
             var moved = LiveDuels.Settle(rig.P, env.Circuits, env.Library, env.Guests, weekend: rig.Cup);
-            Check($"settled once: no live line, nothing ({again == null}); a live line whose match moved on (round 2 again): nothing ({moved == null}, round 3 still yours: {rig.Cup.CurrentMatch(rig.P)})",
-                again == null && moved == null && rig.Cup.CurrentMatch(rig.P) == 2 && rig.P.LiveDuel == null);
+            bool same = rig.P.Dp == dpA && rig.P.Weekend.Owed.Count == owedA && rig.P.Weekend.Board.Count == boardA && Tables(rig.Entry!.Rounds) == tablesA;
+            Check($"settled once: no live line, nothing ({again == null}); a live line whose match moved on (round 2 again): nothing ({moved == null}, round 3 still yours: {rig.Cup.CurrentMatch(rig.P)}); "
+                  + $"DP {dpA} -> {rig.P.Dp}, owed packs {owedA} -> {rig.P.Weekend.Owed.Count}, board {boardA} -> {rig.P.Weekend.Board.Count}, the tables unchanged ({Tables(rig.Entry!.Rounds) == tablesA})",
+                again == null && moved == null && rig.Cup.CurrentMatch(rig.P) == 2 && rig.P.LiveDuel == null && same);
         }
         {
             // A cut duel left mid-way: that game lost (a best-of-three final goes on); the line "liveduel weekend 11 -1 0 0 -".
@@ -1848,6 +1919,7 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
                 try
                 {
                     var h = env.FromText(make(a));
+                    int dp0 = h.Dp, owed0 = h.Weekend.Owed.Count, entry0 = h.DpSpent.GetValueOrDefault(Ledger.WeekendEntry);
                     var hr = new Rig(env, h);
                     hr.Cup.SettleStale(h, hr.Cal, null);
                     hr.Cup.CurrentMatch(h);
@@ -1857,11 +1929,24 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
                     hr.ToDay(h.Calendar.Day + 3);
                     env.Text(h);
                     if (Ledger.Net(h) != h.Dp - Profile.StartingDp) bad.Add($"{what}: the ledger doesn't balance");
+                    // Past the entry's week every edit is settled and gone: the cup never pays more than the room's 1st (a hand-lowered
+                    // "weekendpaid" line is paid up to the placement again: at most the list once), never takes DP or packs back, and the
+                    // next Saturday can be entered.
+                    int maxMore = env.Div("master").Pay[0];
+                    if (h.Weekend.Entry != null) bad.Add($"{what}: the entry is still on the save past its week ({h.Weekend.Entry.Block} {h.Weekend.Entry.Division} week {h.Weekend.Entry.Week})");
+                    if (h.Dp < dp0 || h.Dp - dp0 > maxMore) bad.Add($"{what}: DP {dp0} -> {h.Dp} (at most +{maxMore})");
+                    if (h.Weekend.Owed.Count < owed0) bad.Add($"{what}: owed packs {owed0} -> {h.Weekend.Owed.Count}");
+                    if (what.StartsWith("an unknown block", StringComparison.Ordinal) && (h.Dp != dp0 || h.Weekend.Owed.Count != owed0)) bad.Add($"{what}: an orphan paid something (DP {dp0} -> {h.Dp}, owed {owed0} -> {h.Weekend.Owed.Count})");
+                    int sat = h.Calendar.Day + ((Saturday - hr.Cal.Weekday) % 7 + 7) % 7;
+                    hr.ToDay(sat);
+                    if (hr.Enter("master") == null) bad.Add($"{what}: the next Saturday can't be entered (\"{hr.Cup.EnterBlocked(h, hr.Cal, env.Div("master"), "my deck")}\")");
+                    else if (h.DpSpent.GetValueOrDefault(Ledger.WeekendEntry) != entry0 + env.Div("master").Entry) bad.Add($"{what}: the next entry's fee isn't charged once");
                 }
                 catch (Exception ex) { bad.Add($"{what}: threw {ex.GetType().Name}: {ex.Message}"); }
             }
             Check($"{hostile.Length} hostile edits (wrong counts, out of range, negative, garbage, doubled lines, a future week, a huge day, an unknown block) load, settle, play "
-                  + $"and save without a throw{(bad.Count > 0 ? ": " + string.Join("; ", bad) : "")}", bad.Count == 0);
+                  + $"and save without a throw; past the entry's week each is gone, no DP or pack taken back, at most the room's 1st pay added (an orphan: nothing), and the next Saturday "
+                  + $"can be entered{(bad.Count > 0 ? ": " + string.Join("; ", bad) : "")}", bad.Count == 0);
         }
     }
 

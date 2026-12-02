@@ -32,9 +32,14 @@ namespace Ygo.Engine.Campaign
         public WeekendSlot(IReadOnlyList<IWeekendEvent> events)
         {
             _events = (events ?? Array.Empty<IWeekendEvent>()).Where(e => e != null).ToList();
+            // A cup asks its slot which blocks are still registered: an entry no registered event owns is an orphan it may drop.
+            foreach (var cup in _events.OfType<WeekendCup>()) cup.Slot = this;
         }
 
         public IReadOnlyList<IWeekendEvent> Events => _events;
+
+        /// <summary>Whether a registered event's block has this id (an entry of a block no event owns is an orphan).</summary>
+        public bool Owns(string blockId) => !string.IsNullOrEmpty(blockId) && _events.Any(e => e.Block != null && e.Block.Id == blockId);
 
         /// <summary>The first registered event that claims <paramref name="week"/>, or null.</summary>
         public IWeekendEvent? For(Profile profile, int week) => _events.FirstOrDefault(e => e.ClaimsWeek(profile, week));
@@ -257,6 +262,12 @@ namespace Ygo.Engine.Campaign
         public WeekendBlock Block { get; }
 
         /// <summary>
+        /// The slot this cup is registered in (set by <see cref="WeekendSlot"/>'s constructor): it says which blocks another event
+        /// still owns. Null: the cup is the only event, so an entry of any other block is an orphan.
+        /// </summary>
+        public WeekendSlot? Slot { get; internal set; }
+
+        /// <summary>
         /// The deck check a division's entry runs (null: none): the app's legality of a saved deck of yours for the division (the
         /// rules of <see cref="RulesCircuit"/>: its list in era-limited play, its pool, your collection, not a loaner). Returns the first
         /// problem's words, or null when legal. The engine refuses loaner names itself.
@@ -269,13 +280,43 @@ namespace Ygo.Engine.Campaign
         private static int WeekNow(Profile p) => p.Calendar.WeekOf(p.Calendar.Day);
         private static int WeekdayOf(Profile p, GameCalendar? calendar) => calendar?.Weekday ?? (p.Calendar.Day + p.Calendar.StartWeekday) % 7;
 
-        /// <summary>This block's entry on the save (prepared: rounds paired as due, the cut built once the rounds are done), or null.</summary>
+        /// <summary>
+        /// This block's entry on the save (prepared: rounds paired as due, the cut built once the rounds are done), or null. An entry
+        /// whose room is no longer a division of this block is no entry of the cup's (an orphan: it can't be played or paid; see <see cref="IsOrphan"/>).
+        /// </summary>
         public WeekendEntry? EntryOf(Profile profile)
         {
             var e = profile?.Weekend.Entry;
-            if (e == null || e.Block != Block.Id || e.Rounds == null) return null;
+            if (e == null || e.Block != Block.Id || e.Rounds == null || Block.Division(e.Division) == null) return null;
             Prepare(e);
             return e;
+        }
+
+        /// <summary>
+        /// An entry no registered weekend event can play (an old save or a data update): its block is no registered event's (the
+        /// <see cref="Slot"/>'s; without one, any block but this cup's), or it is this cup's and its room is no longer a division. An
+        /// entry of another registered event (the Season) is never an orphan here: the cup leaves it to its owner.
+        /// </summary>
+        public bool IsOrphan(WeekendEntry? e)
+        {
+            if (e == null) return false;
+            if (e.Block == Block.Id) return e.Rounds == null || Block.Division(e.Division) == null;
+            return !(Slot?.Owns(e.Block) ?? false);
+        }
+
+        /// <summary>
+        /// Drops an orphaned entry (<see cref="IsOrphan"/>) once it is stale: its week over, or today past its day (a load or a turn).
+        /// Nothing is paid (nothing can be computed for a room that no longer exists), DP already paid stays paid, packs owed stay owed,
+        /// and no board line is written. Returns the news, or null when nothing was dropped.
+        /// </summary>
+        private WeekendNews? DropOrphan(Profile profile)
+        {
+            var e = profile.Weekend.Entry;
+            if (e == null || !IsOrphan(e)) return null;
+            int day = Today(profile);
+            if (day <= e.Day && profile.Calendar.WeekOf(day) == e.Week) return null;
+            profile.Weekend.Entry = null;
+            return new WeekendNews { Summary = "Weekend: an old entry whose event or room is gone was cleared; nothing more is paid, packs at the counter stay yours" };
         }
 
         private void Prepare(WeekendEntry e)
@@ -877,9 +918,11 @@ namespace Ygo.Engine.Campaign
         /// played: no Saturday pack), the CPU tables coined, round 3's pay as usual; past the cut's day (or before the rounds' day:
         /// a calendar restarted), your unplayed cut matches are lost and the rest coined; out of the cut, the cut is coined at the turn
         /// after the rounds' day. The cut done: its pay and the board. A finished entry of an earlier week is dropped. Never pays twice.
+        /// An orphaned entry (<see cref="IsOrphan"/>) is dropped unpaid once stale; another registered event's entry is never touched.
         /// </summary>
         private WeekendNews? Settle(Profile profile, Matchups? matchups)
         {
+            if (DropOrphan(profile) is WeekendNews dropped) return dropped;
             var e = EntryOf(profile);
             if (e == null) return null;
             int day = Today(profile);

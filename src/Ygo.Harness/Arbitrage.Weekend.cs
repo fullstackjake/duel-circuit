@@ -157,7 +157,47 @@ public static partial class Arbitrage
                     + $"of each room graded express to a 10 and sold: {gradedBack} back for {fees} in fees (net {gradedBack - fees}); no buy, sell or grade path makes a prize copy DP",
                 !loud && copies > 0);
         }
+        WeekendChallenges(env, Verdict);
         return results;
+    }
+
+    /// <summary>
+    /// The calendar challenges a cup duel also meets (Weekend Table, a Saturday daily; Big Week, a weekly needing a title): their DP is the
+    /// calendar's (<see cref="Ledger.AccomplishDay"/>, <see cref="Ledger.AccomplishWeek"/>), not the cup's ledger kinds, inside the week cap, and
+    /// earned by winning. Printed per room from campaign/accomplishments.txt and calendar.txt (WEEKEND-CHALLENGES lines); asserted through
+    /// the real Scorebook path (<see cref="CalendarTest.Challenges"/>): the cap holds, and a Saturday of cup losses pays none of it.
+    /// </summary>
+    private static void WeekendChallenges(WeekendTest.Env env, Action<string, bool> Verdict)
+    {
+        var data = Accomplishments.Load(env.CampaignDir);
+        int DpOf(string id) => data.Find(id)?.Pays.SelectMany(g => g).Where(r => r.Kind == "dp").Sum(r => r.Amount) ?? 0;
+        int table = DpOf("weekend-table"), big = DpOf("big-week"), cap = env.Base.WeekCap;
+        int most = Math.Min(table + big, cap);
+        Console.WriteLine($"\n    WEEKEND-CHALLENGES the calendar challenges a cup duel also meets (accomplishments.txt: weekend-table {table} DP, a Saturday daily; big-week {big} DP, a weekly, "
+                          + $"{env.Base.WeeklyMin} counted duels that week and a title; calendar.txt week-cap {cap}): at most {most} DP a title week, paid by winning, inside the cap, "
+                          + "and not the cup's own (any Locals, Alley, bracket or Ladder win meets them too)");
+        foreach (var d in env.Block.Divisions)
+            Console.WriteLine($"    WEEKEND-CHALLENGES {d.Id,-13} fee {d.Entry,5}  best cup pay (1st) {d.Pay[0],5}  challenges at most {most,4}  net {d.Pay[0] + most - d.Entry,6}  "
+                              + $"(cup alone {d.Pay[0] - d.Entry,6})");
+        // The real path: Stage 2's driver (CalendarTest.Challenges) on a Saturday, cup duels as CareerMode.Weekend.
+        {
+            var p = env.Save(salt: 0xC4A1u);
+            var f = new CalendarTest.Challenges(p, data, env.Base, env.Circuits, env.Library, env.Scratch, env.Cards);
+            f.Force("weekend-table");
+            int dp0 = f.CalendarDp;
+            for (int i = 0; i < 3; i++) f.Single(false, $"cup{i}", "Deck W", mode: CareerMode.Weekend);
+            int lostOnly = f.CalendarDp - dp0;
+            var g = new CalendarTest.Challenges(env.Save(salt: 0xC4A2u), data, env.Base, env.Circuits, env.Library, env.Scratch, env.Cards);
+            g.Force("weekend-table");
+            g.SetPaid(cap - 50);
+            int dp1 = g.CalendarDp;
+            g.Single(false, "cup0", "Deck W", mode: CareerMode.Weekend);
+            g.Single(true, "cup1", "Deck W", mode: CareerMode.Weekend, big: true);
+            int capped = g.CalendarDp - dp1;
+            Verdict($"WEEKEND-CHALLENGES through the real Scorebook and calendar: a Saturday of cup losses pays {lostOnly} challenge DP (want 0); with {cap - 50} of the week's "
+                    + $"{cap} cap already paid, a cup win (and title) adds {capped} (at most 50): the challenges' DP stays inside the calendar's weekly cap and needs a win",
+                lostOnly == 0 && capped <= 50 && capped > 0 && table > 0 && cap > 0);
+        }
     }
 
     // ---------------- D10: ten weeks of counter packs and prize packs ----------------

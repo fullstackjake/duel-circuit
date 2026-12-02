@@ -215,17 +215,27 @@ namespace Ygo.Engine.Campaign
                     if (div.Packs.Length != places) d.Problems.Add($"{dat}: packs has {div.Packs.Length} places, not {places}");
                     foreach (var p in div.Pay)
                         if (p >= div.Entry) d.Problems.Add($"{dat}: pay {p} is not below the entry {div.Entry}");
-                    // Pay as you go: the cut pays 3rd-4th at once and the final adds only the difference, so 1st >= 2nd >= 3rd-4th.
-                    if (div.Pay.Length >= 3 && (div.Pay[0] < div.Pay[1] || div.Pay[1] < div.Pay[2]))
-                        d.Problems.Add($"{dat}: pay must not rise from 1st to 2nd to 3rd-4th");
-                    if (div.Packs.Length >= 3 && (div.Packs[0] < div.Packs[1] || div.Packs[1] < div.Packs[2]))
-                        d.Problems.Add($"{dat}: packs must not rise from 1st to 2nd to 3rd-4th");
+                    // Pay as you go: the cut pays 3rd-4th at once and the final adds only the difference, so 1st >= 2nd >= 3rd-4th; and no
+                    // place pays more than the one above it (nothing below the cut above 3rd-4th, 0-3 never above 1-2): a worse
+                    // record, or rounds not played, never pays more.
+                    if (Rise(div.Pay) is int pi)
+                        d.Problems.Add($"{dat}: pay must not rise from one place to the next, 1st down to the last (place {pi + 1} pays {div.Pay[pi]}, above {div.Pay[pi - 1]})");
+                    if (Rise(div.Packs) is int ki)
+                        d.Problems.Add($"{dat}: packs must not rise from one place to the next, 1st down to the last (place {ki + 1} gives {div.Packs[ki]}, above {div.Packs[ki - 1]})");
                 }
                 b.Divisions = d.Divisions;
                 s._problems.AddRange(d.Problems);
                 if (d.Problems.Count == 0) s._blocks.Add(b);
             }
             return s;
+        }
+
+        /// <summary>The first place that pays more than the place above it, or null when the list never rises.</summary>
+        private static int? Rise(int[] list)
+        {
+            for (int i = 1; i < list.Length; i++)
+                if (list[i] > list[i - 1]) return i;
+            return null;
         }
 
         private static bool Int(string text, out int n) =>
