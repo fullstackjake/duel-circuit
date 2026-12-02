@@ -3,7 +3,7 @@
 #   at: <slot>[,...]       the pool plays only in those parts of the day (campaign/daytime.txt's slot ids)
 # A pool's speakers must be in at those times (daytime.txt's hours:), or --texts-check reports it. Plays never while the
 # day's parts are off. Hook slotturn: one line when the campaign screen first shows a new part of the day.
-# Hooks here: footer, slotturn, arrival. LF only.
+# Hooks here: footer, slotturn, arrival, lastcall:<kind> (one-short, box-end, bag, binder, last-tp), overtime. LF only.
 
 
 pool: slotturn
@@ -121,3 +121,41 @@ at: evening
 after: tag-night
 kit: Gus says spares sleep better in the dark. He's talking about the binder. I think.
 kit: If you're looking for a partner, I'm the one pretending to read a card.
+
+# Last call (DAYTIME-SPEC 5.1): the line beside the deal in the shop row, at most 70 characters.
+pool: lastcall:one-short
+at: late
+old-gus: One of your decks was a copy short. I set it aside. Nobody asked.
+old-gus: Counting the shelf, I found the copy you're missing. Here.
+old-gus: That deck of yours wants one more. This one's been waiting.
+
+pool: lastcall:box-end
+at: late
+old-gus: Last few packs in this box. Take them off my counter, kid.
+old-gus: Three packs left, and the box won't close. Help me out.
+old-gus: End of a box. Cheaper than carrying them home with me.
+
+pool: lastcall:bag
+at: late
+old-gus: Unmarked bag, sealed. Don't ask. I wouldn't tell you.
+old-gus: Three old packs in a paper bag. Old, not dull. Probably.
+old-gus: Found it in the back. Still sealed. Your guess is as good.
+
+pool: lastcall:binder
+at: late
+old-gus: One page from an old binder. Same year, all of them.
+old-gus: Page came loose from a binder. Cards from one summer.
+old-gus: A few cards from one year, on a page. Dust's free.
+
+pool: lastcall:last-tp
+day: sat
+at: late
+old-gus: One more Tournament Pack past the five. Saturdays, I'm soft.
+old-gus: Counter's closed on packs, but the Saturday one's on the shelf.
+old-gus: Saturday. One extra Tournament Pack, if you've got the DP.
+
+pool: overtime
+at: late
+old-gus: One more table, then I'm locking up. Mind the mat.
+old-gus: Fine. Another round. The coffee's cold, so don't blame me.
+old-gus: More time, that's all I'm selling. Make it count, kid.
