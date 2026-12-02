@@ -1515,9 +1515,12 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("23-chalkboard");
             var rows = Board();
+            // The Open's row: Enter, or the part-of-day gate's line when a new entry can't start now (DAYTIME-SPEC 4.4).
+            var openGate = BracketScreen.NewEntryGate(_campaign, Brackets.MidnightKind);
+            var openRow = openGate == null ? (Brackets.MidnightKind, $"Enter · {AlleyEconomy.OpenEntry:N0}", true) : (Brackets.MidnightKind, openGate, false);
             Report($"23. No Limits cleared: the chalkboard shows the Invitational ({Rows(rows)}); the Brawl's and the Open's blocks as before",
                 rows.Count == 3 && rows[2] == (kind, $"Enter · {AlleyEconomy.InvitationalEntry:N0}", true)
-                && rows[0] == (Brackets.BrawlKind, $"Enter · {AlleyEconomy.BrawlEntry:N0}", true) && rows[1] == (Brackets.MidnightKind, $"Enter · {AlleyEconomy.OpenEntry:N0}", true)
+                && rows[0] == (Brackets.BrawlKind, $"Enter · {AlleyEconomy.BrawlEntry:N0}", true) && rows[1] == openRow
                 && _campaignScreen.InAlley && UiTheme.Current.IsAlley);
             var threeHeader = Plain(_campaignScreen.DebugPanelText);
             Report($"23. with the Invitational up the header is bracket-neutral (\"{_campaignScreen.AlleyStakeLine}\")",

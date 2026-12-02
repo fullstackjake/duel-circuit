@@ -58,7 +58,10 @@ namespace YgoCampaign.Game
             var enter = entry.GetComponentsInChildren<UnityEngine.UI.Button>().FirstOrDefault(x => x.GetComponentInChildren<UnityEngine.UI.Text>()?.text.StartsWith("Enter ·") == true);
             if (enter == null || enter.transform.parent is not RectTransform panel) return;
             var T = UiTheme.Current;
-            var box = Ui.Box(panel, 230, 752, 420, 34);
+            // The part of the day's gate (BracketScreen's "SlotGate", DAYTIME-SPEC 4.4) holds the row above Enter: the cost
+            // line moves up beside it, so both read ("Late only · in 2 time" under "Takes 1: ...").
+            bool gated = panel.Find("SlotGate") != null;
+            var box = Ui.Box(panel, 230, gated ? 718 : 752, 420, 34);
             box.name = "DayCost";
             var line = Ui.Text(box, text, TextRole.Small, _campaign.CostOverflows(eventId) ? T.Warn : T.TextMuted, TextAnchor.MiddleRight);
             line.raycastTarget = false;

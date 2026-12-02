@@ -185,7 +185,11 @@ namespace YgoCampaign.Game
             {
                 // "GUS'S CARDS · FRIDAY", on one line in the plate (smaller for the longer days).
                 _plate.text += " · " + GameCalendar.DayName(today.Weekday).ToUpperInvariant();
-                Ui.OneLine(_plate, UiTheme.Size(TextRole.Label));
+                // The part of the day (docs/dev/DAYTIME-SPEC-2026-12-02.md 4.5): "GUS'S CARDS · FRIDAY · LATE" while slots are on;
+                // the longest ("WEDNESDAY · AFTERNOON") may shrink below Label, never below the floor.
+                var slot = today.Slot;
+                if (slot != null) _plate.text += " · " + slot.Name.ToUpperInvariant();
+                Ui.OneLine(_plate, slot != null ? UiTheme.Floor : UiTheme.Size(TextRole.Label));
             }
             if (visit)
             {

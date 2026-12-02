@@ -919,9 +919,22 @@ namespace YgoCampaign.Game
 
             var enter = Ui.BoxButton(panel, 330, 790, 320, 72, $"Enter · {entry:N0} DP", () => EnterAlleyClicked(kind), TextRole.Heading);
             enter.targetGraphic.color = T.Primary;
-            // No field drawn, nothing to enter (EnterAlley would refuse it anyway, and charge nothing).
-            enter.interactable = preview != null;
-            _entryEnterable = preview != null;
+            // No field drawn, nothing to enter (EnterAlley would refuse it anyway, and charge nothing). Not this part of the
+            // day (the Midnight Open before Late): the gate's line right above Enter, and Enter off.
+            var gate = NewEntryGate(_state, kind);
+            if (gate != null)
+            {
+                var gateBox = Ui.Box(panel, 230, 752, 420, 34);
+                gateBox.name = "SlotGate";
+                var gateLine = Ui.Text(gateBox, gate, TextRole.Small, T.TextDim, TextAnchor.MiddleRight);
+                Ui.OneLine(gateLine, UiTheme.Floor);
+                gateLine.raycastTarget = true;
+                var tip = gateLine.gameObject.AddComponent<TipOnHover>();
+                tip.Title = gate;
+                tip.Body = LateGateHelp;
+            }
+            enter.interactable = preview != null && gate == null;
+            _entryEnterable = preview != null && gate == null;
             Ui.BoxButton(panel, 680, 798, 200, 56, "Cancel", CloseEntry, TextRole.Label).targetGraphic.color = T.Button;
         }
 
@@ -975,11 +988,31 @@ namespace YgoCampaign.Game
             return rest >= 0.005 ? shown + $" · other\u00A0foils\u00A0{Math.Round(rest * 100):0}%" : shown;
         }
 
+        /// <summary>
+        /// The part of the day's gate on a NEW alley entry (DAYTIME-SPEC 4.4): "Late only · in 2 time" while the kind's event
+        /// can't start now (the Midnight Open before Late), else null. Never for a bracket of that kind already entered (it
+        /// resumes in any slot, on any day), and never in the engine's Enter (calendar trap 13.13). The chalkboard row, the
+        /// entry dialog and Enter all read it.
+        /// </summary>
+        public static string? NewEntryGate(CampaignState state, string kind) =>
+            state.Profile is not Profile profile || profile.Bracket is Bracket running && running.Kind == kind ? null
+            : state.SlotBlocked(CalendarEvents.Bracket(kind));
+
+        /// <summary>The gate's hover on the chalkboard (DAYTIME-SPEC 13.1).</summary>
+        public const string LateGateHelp = "Baz opens the Midnight Open at Late. Each counted duel moves the day on.";
+
         private void EnterAlleyClicked(string kind)
         {
             var T = UiTheme.Current;
             var profile = _state.Profile;
             if (profile == null || _state.AlleyContext is not AlleyContext ctx) return;
+            // Not this part of the day: refused before anything is charged (the dialog's line already says why).
+            if (NewEntryGate(_state, kind) is string late)
+            {
+                Sounds.Play("error");
+                if (_entryNote != null) _entryNote.text = $"<color={T.BadHex}>{late}.</color> {LateGateHelp}";
+                return;
+            }
             var b = Brackets.EnterAlley(profile, _state.AlleyData, kind, ctx, profile.Deck);
             if (b == null)
             {

@@ -184,8 +184,18 @@ namespace YgoCampaign.Game
                     : _campaignMatch is { } cm ? CircuitToss(Profile.MatchKey(cm.circuit, cm.match))
                     : _campaignCup is { } lm ? MeasuredToss(_campaign.LibraryAdvice.For(Profile.MatchKey(lm.cup, lm.match)))
                     : _campaignRound is int rr ? MeasuredToss(RoundMeasured(rr)) : null;
+                // First Light on the covered single duels (DAYTIME-SPEC 4.3), as their versus screens pass it: a circuit match, a
+                // guest, a won Tag Cup / Library cup / Every Era match (an unwon one plays as its event: no First Light). Free play
+                // never (null: the coin).
+                string? rematchEvent = _campaignTag is { } et ? _campaign.TagEventFor(et.cup, et.match)
+                    : _campaignCup is { } ec ? _campaign.CupEventFor(ec.cup, ec.match)
+                    : _campaignRound is int er ? _campaign.RoundEventFor(er) : null;
+                CareerMode? rematchMode = _human == null ? null
+                    : _campaignMatch != null ? CareerMode.Circuit : _campaignTag != null ? CareerMode.Tag : _campaignCup != null ? CareerMode.Cup
+                    : _campaignRound != null ? CareerMode.Final : _guestDuel != null ? CareerMode.Guest : (CareerMode?)null;
                 CoinToss(TeamName(0), TeamName(1), deckNames.ElementAtOrDefault(0) ?? "", deckNames.ElementAtOrDefault(1) ?? "", again, youChoose: _human != null,
-                    tag: _tag != null, measured: measured);
+                    tag: _tag != null, measured: measured,
+                    leftChooses: rematchMode is CareerMode rmode ? FirstLight(rematchEvent, () => _campaign.FirstLightToss(rematchEvent, rmode)) : null);
             };
             _view.CharacterCycled += CycleCharacter;
             _view.DeckCycled += (seat, delta) =>
@@ -868,9 +878,13 @@ namespace YgoCampaign.Game
             if (Arg("-calendarcheck") is string calendarCheck) StartCoroutine(CalendarCheck(calendarCheck));
             // `-pickcheck <folder>` (absolute; with -mods <empty folder>): Gus's Pick and the Tournament Pack in the shop (DuelController.PickCheck).
             if (Arg("-pickcheck") is string pickCheck) StartCoroutine(PickCheck(pickCheck));
+            // `-daytimecheck <folder>` (absolute; with -mods <empty folder>): the parts of the day on screen (DuelController.DaytimeCheck).
+            if (Arg("-daytimecheck") is string daytimeCheck) StartCoroutine(DaytimeCheck(daytimeCheck));
+            // `-firstlightcheck <folder>` (absolute; with -mods <empty folder>): First Light's toss and the Midnight Open's Late gate (DuelController.FirstLightCheck).
+            if (Arg("-firstlightcheck") is string firstLightCheck) StartCoroutine(FirstLightCheck(firstLightCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -1131,7 +1145,7 @@ namespace YgoCampaign.Game
                     seed++;
                     BeginLiveDuel(LiveDuels.Circuit, circuit, match); // live from here: closing the app now is a loss at the next launch
                     CoinToss("You", m.Character.Name, _versusDeck ?? profile.Deck, m.Deck, () => StartCampaignDuel(circuit, match),
-                        measured: CircuitToss(Profile.MatchKey(circuit, match)));
+                        measured: CircuitToss(Profile.MatchKey(circuit, match)), leftChooses: FirstLight(null, () => _campaign.FirstLightToss(null, CareerMode.Circuit)));
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowVersus(circuit, match, cycled: true); },
@@ -1284,8 +1298,10 @@ namespace YgoCampaign.Game
                     if (_campaign.TagStartBlocked(cup, match) is string gate) { _campaignScreen.Open(TagGateMessage(cup, gate)); return; }
                     seed++;
                     BeginLiveDuel(LiveDuels.TagCup, cup, match, partnerDeck: partnerDeckName);
+                    // First Light only on a won match's rematch (a single duel: no event id); an unwon match is the cup's event.
+                    var tagEvent = _campaign.TagEventFor(cup, match);
                     CoinToss($"You & {partner.Name}", $"{lead.Character.Name} & {second.Character.Name}", _versusDeck!, lead.Deck, () => StartCampaignTag(cup, match, partnerId),
-                        tag: true, measured: CircuitToss(Circuits.TagKey(cup, match), partnerId, partnerDeckName));
+                        tag: true, measured: CircuitToss(Circuits.TagKey(cup, match), partnerId, partnerDeckName), leftChooses: FirstLight(tagEvent, () => _campaign.FirstLightToss(tagEvent, CareerMode.Tag)));
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowTagVersus(cup, match, partnerId, cycled: true); },
@@ -1478,7 +1494,9 @@ namespace YgoCampaign.Game
                     }
                     seed++;
                     BeginLiveDuel(LiveDuels.Cup, cup, match);
-                    CoinToss("You", m.Character.Name, _versusDeck ?? profile.Deck, m.Deck, () => StartCupDuel(cup, match), measured: MeasuredToss(measured));
+                    var cupEvent = _campaign.CupEventFor(cup, match); // First Light on a won match's rematch only (a single duel)
+                    CoinToss("You", m.Character.Name, _versusDeck ?? profile.Deck, m.Deck, () => StartCupDuel(cup, match), measured: MeasuredToss(measured),
+                        leftChooses: FirstLight(cupEvent, () => _campaign.FirstLightToss(cupEvent, CareerMode.Cup)));
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowCupVersus(cup, match, cycled: true); },
@@ -1590,7 +1608,9 @@ namespace YgoCampaign.Game
                     }
                     seed++;
                     BeginLiveDuel(LiveDuels.Round, round);
-                    CoinToss("You", m.Character.Name, _versusDeck ?? profile.Deck, m.Deck, () => StartRoundDuel(round), measured: MeasuredToss(measured));
+                    var roundEvent = _campaign.RoundEventFor(round); // First Light on a won round's rematch only (a single duel)
+                    CoinToss("You", m.Character.Name, _versusDeck ?? profile.Deck, m.Deck, () => StartRoundDuel(round), measured: MeasuredToss(measured),
+                        leftChooses: FirstLight(roundEvent, () => _campaign.FirstLightToss(roundEvent, CareerMode.Final)));
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowRoundVersus(round, cycled: true); },

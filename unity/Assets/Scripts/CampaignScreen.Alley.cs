@@ -680,6 +680,14 @@ namespace YgoCampaign.Game
                     label = blocked;
                     open = false;
                 }
+                // Not this part of the day for a new entry (DAYTIME-SPEC 4.4: the Midnight Open before Late): the gate's line
+                // in place of Enter, with its hover. Never on a running bracket, never on a row that's already closed.
+                string? lateGate = !running && open && unlocked ? BracketScreen.NewEntryGate(_state, kind) : null;
+                if (lateGate != null)
+                {
+                    label = lateGate;
+                    open = false;
+                }
                 ChalkboardRows.Add((kind, label, open));
                 var k = kind;
                 float buttonY = compact ? 86 : 150;
@@ -690,10 +698,18 @@ namespace YgoCampaign.Game
                 }
                 else
                 {
-                    var why = Ui.Text(Ui.Box(block, 560, buttonY, 360, 52), label, TextRole.Small, T.TextDim, TextAnchor.MiddleRight);
+                    var why = Ui.Text(Ui.Box(block, lateGate != null ? 700 : 560, buttonY, lateGate != null ? 220 : 360, 52), label, TextRole.Small, T.TextDim, TextAnchor.MiddleRight);
                     why.resizeTextForBestFit = true;
                     why.resizeTextMinSize = UiTheme.Floor;
                     why.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
+                    if (lateGate != null)
+                    {
+                        why.name = "SlotGate";
+                        why.raycastTarget = true;
+                        var tip = why.gameObject.AddComponent<TipOnHover>();
+                        tip.Title = lateGate;
+                        tip.Body = BracketScreen.LateGateHelp;
+                    }
                     if (!unlocked) Badge(block, "lock", new Vector2(940 / 2f - 34, blockH / 2f - 30), 30, T.TextDim);
                 }
             }

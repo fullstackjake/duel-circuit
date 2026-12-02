@@ -80,6 +80,7 @@ namespace YgoCampaign.Game
 
         public void Open(string? message = null)
         {
+            _openFrame = Time.frameCount; // (the map drawn in this frame waits for SlotOnOpen's look: AddSlotLayers)
             Opened?.Invoke();
             if (_state.Profile != null && _state.PendingUnlocks.Count > 0 && UnlocksWaiting != null)
             {
@@ -1463,6 +1464,7 @@ namespace YgoCampaign.Game
                     : new Rect(0, 0.5f - texAspect / aspect / 2, 1, texAspect / aspect);
                 bool bandOpen = circuits.IsUnlocked(first, profile);
                 paint.color = bandOpen ? Color.white : new Color(0.45f, 0.45f, 0.5f);
+                AddSlotLayers(region, MapWidth, regionH); // the part of the day's wash and shade, over the tint and any mod map
                 var edge = Ui.Box(region, 0, 0, MapWidth, 3);
                 Ui.Image(edge, new Color(theme.Accent.r, theme.Accent.g, theme.Accent.b, 0.5f));
                 var era = circuits.All[first].Era;
@@ -2793,8 +2795,9 @@ namespace YgoCampaign.Game
             var body = new List<string>();
             if (day.Line.Length > 0) body.Add(day.Line);
             var holding = c.Holding ? c.HoldingName : null;
+            var slot = c.Slot;
             if (c.FirstDay) body.Add($"The first day runs through the {(_state.Schedule.FirstDayUntil.Length > 0 ? _state.Schedule.FirstDayUntil : "Beginner Circuit")}");
-            else body.Add($"{c.TimeLeft} of {c.DayTime} time left today");
+            else body.Add(slot != null ? $"{slot.Name} · {c.TimeLeft} of {c.DayTime} time left today" : $"{c.TimeLeft} of {c.DayTime} time left today");
             if (holding != null) body.Add($"{holding} is on: the day waits until it's done");
             // The short Friday (owner decision 7): a weekday-only event on today and not started yet.
             foreach (var e in _state.Schedule.Events.Where(e => e.Days.Count > 0 && e.Days.Contains(c.Weekday) && !e.Target.EndsWith(":*", StringComparison.Ordinal)))
@@ -2804,10 +2807,19 @@ namespace YgoCampaign.Game
                 if (cup >= 0 && !_state.Circuits.IsTagCupOpen(cup, profile!)) continue;
                 body.Add($"{c.Today.Name} is tonight: start {c.EventName(e.Target)} before your time runs out");
             }
+            // The parts of the day (DAYTIME-SPEC 4.5, 4.6, 13.1): the four parts, who's in now.
+            if (slot != null)
+            {
+                body.Add($"{string.Join(" · ", _state.Daytime.Slots.Select(s => s.Name))}. Each counted duel moves the day on.");
+                var inNow = _state.InNow().Select(id => _state.DayCastName(id)).ToList();
+                if (inNow.Count > 0) body.Add($"In now: {string.Join(", ", inNow)}");
+            }
             // Stage 2, last: today's daily and where it stands ("Today: Trap Day · ... · met, pays after one more duel"; read only).
             if (_state.DailyTipLine() is string daily) body.Add(daily);
+            var look = _state.SlotLookNow();
             _dayChip.Set(GameCalendar.ShortName(c.Weekday), day.Name, c.TimeLeft, holding != null && c.TimeLeft == 0,
-                $"{GameCalendar.DayName(c.Weekday)}, {day.Name}", string.Join("\n", body));
+                $"{GameCalendar.DayName(c.Weekday)}, {day.Name}", string.Join("\n", body),
+                _state.SlotLine(), c.DayTime, look != null ? Hex(look.Pip) : (Color?)null);
             bool canClose = c.CloseUpBlocked() == null;
             _closeUp.gameObject.SetActive(canClose);
             if (!canClose) _closeUpArmed = false;
@@ -2822,7 +2834,9 @@ namespace YgoCampaign.Game
         {
             var c = _state.Calendar;
             ShowDayStrip(_state.Profile);
-            if (c == null || _dayChip == null || c.DaysSinceSeen <= 0) return;
+            bool turned = c != null && _dayChip != null && c.DaysSinceSeen > 0;
+            SlotOnOpen(c, turned);
+            if (!turned || c == null || _dayChip == null) return;
             var note = _state.SinceLastNote();
             var gus = _state.DayTurnLine();
             var T = UiTheme.Current;
@@ -2886,8 +2900,150 @@ namespace YgoCampaign.Game
             _closeUpArmed = false;
             DismissDayNote();
             if (!_state.CloseUp()) return;
+            _openFrame = Time.frameCount; // (the new day's look fades in, as on an Open)
             Refresh();
             CalendarOnOpen();
+        }
+
+        // ---- The parts of the day on the map (docs/dev/DAYTIME-SPEC-2026-12-02.md 4.5, 4.6; Stage D1) ---------------------
+        //
+        // Each band picture gets two full-size overlays on top (a wash: white at the slot's wash colour and alpha; a shade: black
+        // at the slot's shade), over the locked tint and any mod map. The screen keeps the slot it last showed (memory only):
+        // a different one crossfades both layers over 0.6 s (none on the first show after launch), Gus's intro line plays once a
+        // save (Seen daytime:intro), else one slotturn line.
+
+        private const float SlotFade = 0.6f;
+        private readonly List<(Image wash, Image shade)> _slotLayers = new List<(Image, Image)>();
+        private Color _mapWash = new Color(1, 1, 1, 0);
+        private float _mapShade;
+        private string? _slotShown;
+        private Coroutine? _slotFadeRun;
+
+        /// <summary>For checks: the map's wash (colour with alpha) and shade as drawn now, a fade running, fades played, the slot last shown.</summary>
+        public (Color wash, float shade) DebugMapLook => (_mapWash, _mapShade);
+        public bool DebugSlotFading => _slotFadeRun != null;
+        public int DebugSlotFades { get; private set; }
+        public string? DebugSlotShown => _slotShown;
+        /// <summary>For checks: the band pictures' overlay layers alive now.</summary>
+        public int DebugSlotLayers => _slotLayers.Count(l => l.wash != null && l.shade != null);
+        /// <summary>For checks: the slot lines shown on this screen (intro and slotturn), oldest first.</summary>
+        public List<string> DebugSlotLines { get; } = new List<string>();
+        /// <summary>For checks: forget the slot last shown (as after a launch: the next show draws at once).</summary>
+        public void DebugForgetSlot() { _slotShown = null; }
+        /// <summary>For checks: a redraw that isn't an Open (as a map node's click), and the first band picture's layers' look.</summary>
+        public void DebugRefresh() => Refresh();
+        public (Color wash, float shade)? DebugLayerLook
+        {
+            get
+            {
+                _slotLayers.RemoveAll(l => l.wash == null || l.shade == null);
+                return _slotLayers.Count == 0 ? null : (_slotLayers[_slotLayers.Count - 1].wash.color, _slotLayers[_slotLayers.Count - 1].shade.color.a);
+            }
+        }
+
+        private static Color Hex(string hex) => ColorUtility.TryParseHtmlString(hex, out var c) ? c : Color.white;
+
+        /// <summary>The look the map should show now: the slot's wash and shade; none while slots are off.</summary>
+        private (Color wash, float shade) SlotLookTarget()
+        {
+            if (_state.SlotLookNow() is not SlotLook look) return (new Color(1, 1, 1, 0), 0);
+            var wash = Hex(look.Wash);
+            wash.a = Mathf.Clamp01(look.WashAlpha);
+            return (wash, Mathf.Clamp01(look.Shade));
+        }
+
+        /// <summary>The frame Open last ran in: a map built then waits for SlotOnOpen (its fade from the look shown before).</summary>
+        private int _openFrame = -1;
+
+        /// <summary>
+        /// BuildMap's: the wash and the shade over one band picture. Built by an Open, they take the look drawn now (SlotOnOpen
+        /// then fades or sets it); built by any other redraw (a click, a panel's Refresh), the current slot's look, which then
+        /// counts as shown (a later Open neither fades to it nor says its line again). A fade running is left to finish.
+        /// </summary>
+        private void AddSlotLayers(RectTransform region, float w, float h)
+        {
+            _slotLayers.RemoveAll(l => l.wash == null || l.shade == null);
+            if (Time.frameCount != _openFrame && _slotFadeRun == null && IsOpen && _state.Profile != null)
+            {
+                var id = _state.Calendar?.Slot?.Id ?? "";
+                var (tw, ts) = SlotLookTarget();
+                if (_slotShown != id || _mapWash != tw || !Mathf.Approximately(_mapShade, ts)) DrawSlotLook(tw, ts);
+                _slotShown = id;
+            }
+            var wash = Ui.Image(Ui.Box(region, 0, 0, w, h), _mapWash);
+            wash.name = "SlotWash";
+            var shade = Ui.Image(Ui.Box(region, 0, 0, w, h), new Color(0, 0, 0, _mapShade));
+            shade.name = "SlotShade";
+            wash.raycastTarget = shade.raycastTarget = false;
+            _slotLayers.Add((wash, shade));
+        }
+
+        private void DrawSlotLook(Color wash, float shade)
+        {
+            _mapWash = wash;
+            _mapShade = shade;
+            _slotLayers.RemoveAll(l => l.wash == null || l.shade == null);
+            foreach (var (w, s) in _slotLayers)
+            {
+                w.color = wash;
+                s.color = new Color(0, 0, 0, shade);
+            }
+        }
+
+        /// <summary>
+        /// CalendarOnOpen's: the map's look for the slot now (a crossfade when it differs from the one last shown, none on the
+        /// first show after launch), and Gus's intro or one slotturn line in the note (not on a day's turn: that has its own).
+        /// </summary>
+        private void SlotOnOpen(GameCalendar? c, bool turned)
+        {
+            var slot = c?.Slot;
+            var id = slot?.Id ?? "";
+            var (wash, shade) = SlotLookTarget();
+            bool changed = _slotShown != null && _slotShown != id;
+            if (_slotFadeRun != null) { StopCoroutine(_slotFadeRun); _slotFadeRun = null; }
+            if (changed && !FxSettings.ReducedMotion && isActiveAndEnabled) _slotFadeRun = StartCoroutine(FadeSlot(_mapWash, _mapShade, wash, shade));
+            else DrawSlotLook(wash, shade);
+            if (changed) DebugSlotFades++;
+            _slotShown = id;
+            if (slot == null || c == null || _state.Profile is not Profile profile || turned) return;
+            string? line = null;
+            // The intro (4.6): the first slot past the first one shown on a day after the first, once a save.
+            if (slot.From > 0 && c.Day >= 1 && !profile.Seen.Contains(Ygo.Engine.Campaign.Daytime.IntroSeen))
+            {
+                profile.Seen.Add(Ygo.Engine.Campaign.Daytime.IntroSeen);
+                line = $"{_state.DayCastName("old-gus")}: “{slot.Name} already. {IntroRest}”";
+            }
+            else if (changed)
+            {
+                var picked = _state.Voice.Pick(ShopVoice.SlotTurnHook, profile, _state.Circuits, new Dictionary<string, string>());
+                // The afternoon pool opens with the intro's own words: heard once already, so take the next.
+                if (picked != null && picked.Text.EndsWith(IntroRest, StringComparison.Ordinal))
+                    picked = _state.Voice.Pick(ShopVoice.SlotTurnHook, profile, _state.Circuits, new Dictionary<string, string>());
+                if (picked != null && picked.Text.Length > 0)
+                    line = picked.IsLabel ? picked.Text : $"{_state.DayCastName(picked.Speaker)}: “{picked.Text}”";
+            }
+            if (line == null) return;
+            _state.Save();
+            DebugSlotLines.Add(line);
+            ShowDayNote($"<color={UiTheme.Current.TextSoftHex}>{line}</color>");
+        }
+
+        private const string IntroRest = "Each pip's a part of the day, and some folks keep hours.";
+
+        private System.Collections.IEnumerator FadeSlot(Color fromWash, float fromShade, Color toWash, float toShade)
+        {
+            // A layer at alpha 0 keeps its colour out of the blend: fade the colour from the other end's.
+            if (fromWash.a <= 0) fromWash = new Color(toWash.r, toWash.g, toWash.b, 0);
+            if (toWash.a <= 0) toWash = new Color(fromWash.r, fromWash.g, fromWash.b, 0);
+            float start = Time.unscaledTime;
+            for (float t = 0; t < SlotFade; t = Time.unscaledTime - start)
+            {
+                float k = Mathf.SmoothStep(0, 1, t / SlotFade);
+                DrawSlotLook(Color.Lerp(fromWash, toWash, k), Mathf.Lerp(fromShade, toShade, k));
+                yield return null;
+            }
+            DrawSlotLook(toWash, toShade);
+            _slotFadeRun = null;
         }
 
         /// <summary>A cost line on a panel (3.6): Small, right-aligned, T.TextMuted (T.Warn when it's more than what's left).</summary>

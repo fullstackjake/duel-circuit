@@ -16,6 +16,44 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class DuelController
     {
+        /// <summary>
+        /// How the last toss screen settled who chooses (DAYTIME-SPEC 4.3, owner decision 12): <see cref="Won"/> and
+        /// <see cref="Lost"/> a real coin (yours or theirs), <see cref="FirstLight"/> the morning's call (never a won toss),
+        /// <see cref="Series"/> a best-of-three's later game (the last game's loser chooses), <see cref="None"/> no screen
+        /// (a check's auto toss, a character on the left, the Road's own pick). Nothing reads it yet: the secrets will.
+        /// </summary>
+        public enum TossKind { None, Won, Lost, FirstLight, Series }
+
+        /// <summary>The last toss's <see cref="TossKind"/>.</summary>
+        public TossKind LastTossKind { get; private set; }
+
+        /// <summary>The First Light title and subtitle (DAYTIME-SPEC 13.1), and what the result line says in place of "won the toss".</summary>
+        public const string FirstLightTitle = "FIRST LIGHT", FirstLightSubtitle = "Your first duel of the morning: you call it.", FirstLightCall = "call it";
+
+        /// <summary>
+        /// Set by <see cref="FirstLight"/> while a covered toss call's arguments are read, consumed (and cleared) by the
+        /// <see cref="CoinToss"/> it feeds: the call is First Light; the duel is a kind First Light covers (the missed line's gate).
+        /// </summary>
+        private bool _firstLightNow, _firstLightCovered;
+
+        /// <summary>
+        /// A covered toss's <c>leftChooses</c> (DAYTIME-SPEC 4.3): the circuit, guest, ladder and won-match rematch tosses pass
+        /// <c>FirstLight(eventId, () =&gt; _campaign.FirstLightToss(eventId, mode))</c>. True (you choose) when First Light
+        /// applies, which also takes today's and saves (<see cref="CampaignState.FirstLightToss"/>); else null (the coin). Read
+        /// once per duel start, as the toss screen opens. With <see cref="_autoToss"/> (a check skipping the toss) it never asks,
+        /// so a check never takes First Light. <paramref name="eventId"/>: the event the duel plays as (non-null: not a single
+        /// duel, so not covered, and no missed line either).
+        /// </summary>
+        private bool? FirstLight(string? eventId, Func<bool> toss)
+        {
+            _firstLightNow = false;
+            _firstLightCovered = false;
+            if (_autoToss) return null;
+            _firstLightCovered = string.IsNullOrEmpty(eventId);
+            _firstLightNow = toss();
+            return _firstLightNow ? true : (bool?)null;
+        }
+
         /// <summary>Who takes the next duel's first turn (0 you / the left side, 1 the other), set by the toss; NewDuel uses it once.</summary>
         private int _nextFirstPlayer;
         /// <summary>The last toss's result (0 you / the left side first, 1 the other), kept for QA after the duel starts.</summary>
@@ -57,6 +95,11 @@ namespace YgoCampaign.Game
         private void CoinToss(string left, string right, string leftDeck, string rightDeck, Action start, bool youChoose = true,
             bool tag = false, (string hint, bool first)? measured = null, bool? leftChooses = null, int game = 0)
         {
+            // First Light's marks from this call's leftChooses (FirstLight), read once and cleared for the next toss.
+            bool firstLight = _firstLightNow && youChoose && game <= 1, covered = _firstLightCovered && youChoose && game <= 1;
+            _firstLightNow = _firstLightCovered = false;
+            LastTossKind = TossKind.None;
+            LastTossLine2 = "";
             if (_autoToss)
             {
                 _nextFirstPlayer = _checkFirstPlayer;
@@ -66,9 +109,9 @@ namespace YgoCampaign.Game
             bool leftWins = leftChooses ?? LeftWinsToss(seed);
             // A later game of a best of three: the screen says who lost the last one, and that they choose.
             bool series = game > 1 && leftChooses != null;
-            string title = series ? $"GAME {game}" : "COIN TOSS";
-            string subtitle = series ? "Best of three: the last game's loser chooses who takes the first turn." : "The winner chooses who takes the first turn.";
-            string won = series ? $"lost game {game - 1}" : "won the toss";
+            string title = series ? $"GAME {game}" : firstLight ? FirstLightTitle : "COIN TOSS";
+            string subtitle = series ? "Best of three: the last game's loser chooses who takes the first turn." : firstLight ? FirstLightSubtitle : "The winner chooses who takes the first turn.";
+            string won = series ? $"lost game {game - 1}" : firstLight ? FirstLightCall : "won the toss";
             bool rightFirst = Playbooks.GoesFirst(PlaybookDeck(rightDeck));
             if (leftWins && !youChoose)
             {
@@ -78,15 +121,22 @@ namespace YgoCampaign.Game
                     title, subtitle, won);
                 return;
             }
+            LastTossKind = series ? TossKind.Series : firstLight ? TossKind.FirstLight : leftWins ? TossKind.Won : TossKind.Lost;
             var why = tag ? null : Playbooks.WhySecond(PlaybookDeck(leftDeck));
             var hint = measured?.hint ?? (why != null ? $"Your deck works best going second: {why}." : "");
             _tossSuggestsFirst = measured?.first ?? why == null;
+            // First Light has no coin (no flight, no coin sounds): you choose at once, the two buttons as a won toss. A missed
+            // morning adds its line under the subtitle (covered single duels only, once a day).
+            LastTossLine2 = !firstLight && covered && !series ? _campaign.FirstLightMissedLine() ?? "" : "";
             _scenes.ShowCoinToss(left, right, leftWins, rightFirst, hint, leftGoesFirst =>
             {
                 _tossFirstPlayer = _nextFirstPlayer = leftGoesFirst ? 0 : 1;
                 start();
-            }, title, subtitle, won);
+            }, title, subtitle, won, noCoin: firstLight, subtitle2: LastTossLine2);
         }
+
+        /// <summary>For checks: the last toss screen's second subtitle line ("" for none).</summary>
+        private string LastTossLine2 = "";
 
         /// <summary>
         /// The toss tip at a measured match (campaign/wall-advice.txt, and for circuit matches campaign/toss-advice.txt) for

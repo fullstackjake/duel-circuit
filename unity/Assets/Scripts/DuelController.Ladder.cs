@@ -104,7 +104,8 @@ namespace YgoCampaign.Game
                     }
                     seed++;
                     BeginLiveDuel(LiveDuels.Ladder, guest: seat.Key);
-                    CoinToss("You", seat.Character.Name, _versusDeck ?? profile.Deck, theirDeckName, () => StartLadderDuel(key));
+                    CoinToss("You", seat.Character.Name, _versusDeck ?? profile.Deck, theirDeckName, () => StartLadderDuel(key),
+                        leftChooses: FirstLight(null, () => _campaign.FirstLightToss(null, CareerMode.Ladder)));
                 },
                 back: () => _campaignScreen.OpenLadder(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowLadderVersus(key, cycled: true); },

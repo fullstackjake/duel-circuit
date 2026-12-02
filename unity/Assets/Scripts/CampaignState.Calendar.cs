@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Ygo.Engine.Campaign;
+using DaytimeRules = Ygo.Engine.Campaign.Daytime;
 
 namespace YgoCampaign.Game
 {
@@ -39,7 +40,7 @@ namespace YgoCampaign.Game
                 }
                 var profile = Profile;
                 var calendar = new GameCalendar(Schedule, profile, () => FirstDayDone(profile),
-                    id => CalendarEvents.InProgress(profile, Circuits, Library, id)) { WeekdayOverride = WeekdayOverride };
+                    id => CalendarEvents.InProgress(profile, Circuits, Library, id)) { WeekdayOverride = WeekdayOverride, Daytime = Daytime };
                 calendar.DayStarted += (old, now) => OnDayStarted(calendar, profile, old, now);
                 _calendarFor = profile;
                 return _calendar = calendar;
@@ -116,6 +117,49 @@ namespace YgoCampaign.Game
             return string.Join(" ", parts);
         }
 
+        // ---- The parts of the day (docs/dev/DAYTIME-SPEC-2026-12-02.md, Stage D1) --------------------------------------
+
+        /// <summary>The parts of the day (campaign/daytime.txt, checked); <see cref="DaytimeSchedule.Empty"/> while off.</summary>
+        public DaytimeSchedule Daytime { get; private set; } = DaytimeSchedule.Empty;
+
+        /// <summary>
+        /// Whether the duel about to start gets First Light (4.3). When it does, today's First Light is taken here, at the toss
+        /// screen, and saved: a concession, a quit or a reload doesn't give it back.
+        /// </summary>
+        public bool FirstLightToss(string? eventId, CareerMode mode)
+        {
+            if (Profile == null || Calendar is not GameCalendar c || !DaytimeRules.FirstLightFor(c, eventId, mode)) return false;
+            if (!c.TakeFirstLight()) return false;
+            Save();
+            return true;
+        }
+
+        /// <summary>The day (Calendar.Day) whose missed-First-Light line was shown; memory only, so a relaunch may show it once more.</summary>
+        private int _firstLightMissedShown = -1;
+        private Profile? _firstLightMissedFor;
+
+        /// <summary>"First Light is a morning thing. Tomorrow." once a day (memory only, per save object) while it's missed; else null.</summary>
+        public string? FirstLightMissedLine()
+        {
+            if (Calendar is not GameCalendar c || !c.FirstLightMissed) return null;
+            if (ReferenceEquals(_firstLightMissedFor, Profile) && _firstLightMissedShown == c.Day) return null;
+            _firstLightMissedFor = Profile;
+            _firstLightMissedShown = c.Day;
+            return "First Light is a morning thing. Tomorrow.";
+        }
+
+        /// <summary>Null, or "Late only · in 2 time" when a new entry of a slot-gated event can't start now (4.4).</summary>
+        public string? SlotBlocked(string eventId) => Calendar?.SlotBlocked(eventId);
+
+        /// <summary>The character ids in at Gus's now (hours:); empty while slots are off.</summary>
+        public IReadOnlyList<string> InNow() => DaytimeRules.InNow(Calendar);
+
+        /// <summary>The chip's slot line ("Evening", "Late · running long"); "" while slots are off.</summary>
+        public string SlotLine() => Calendar?.SlotLabel ?? "";
+
+        /// <summary>The current slot's look (map wash and shade, pip colour), or null while slots are off.</summary>
+        public SlotLook? SlotLookNow() => Calendar?.Slot is DaySlot s ? Daytime.LookFor(s.Id) : null;
+
         /// <summary>The day's cost line for an event or a single duel (3.6), "" while the calendar is off.</summary>
         public string CostText(string? eventId) => Calendar?.CostText(eventId) ?? "";
 
@@ -185,7 +229,7 @@ namespace YgoCampaign.Game
             {
                 var text = System.IO.File.ReadAllText(System.IO.Path.Combine(_dataFolder, CalendarSchedule.FileName));
                 var kept = text.Split('\n').Where(l => !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*rule:\s*(daily-min|weekly-min|week-cap)\b"));
-                Schedule = CalendarSchedule.Parse(string.Join("\n", kept));
+                Schedule = CalendarSchedule.Parse(string.Join("\n", kept)).WithOverlays(Daytime.IsEmpty ? null : Daytime, null);
             }
             else Schedule = _scheduleAsLoaded;
             _calendar = null;
@@ -235,7 +279,82 @@ namespace YgoCampaign.Game
             Schedule = schedule;
             // The shop's day: pools play on their weekday while a calendar runs (none while it's off).
             Voice.Weekday = () => Calendar?.Weekday;
+            // The parts of the day (Stage D1), after the calendar: their own problems never turn the calendar off.
+            _calendarAsChecked = schedule;
+            LoadDayCast(campaignFolder);
+            ApplyDaytime(DaytimeSchedule.Load(campaignFolder), "campaign/" + DaytimeSchedule.FileName);
+            var hours = ShopVoice.Load(System.IO.Path.Combine(campaignFolder, ShopHoursFile));
+            Voice.Merge(hours);
+            Voice.Slot = () => Calendar?.Slot?.Id;
+            Voice.SpeakerIn = id => DaytimeRules.IsIn(Calendar, id);
+            if (!Daytime.IsEmpty)
+                foreach (var problem in hours.SlotProblems(Daytime)) UnityEngine.Debug.LogWarning($"{ShopHoursFile}: {problem}");
         }
+
+        /// <summary>
+        /// Every character id and name for hours: lines (the personalities folder beside campaign/, read again: the duel roster
+        /// leaves out characters without a built-in deck, as Moth and Inka), the duel roster's on top. Never null.
+        /// </summary>
+        private Dictionary<string, string> _dayCast = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        private void LoadDayCast(string campaignFolder)
+        {
+            _dayCast = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                var folder = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(campaignFolder.TrimEnd('/', '\\')) ?? "", "personalities");
+                if (System.IO.Directory.Exists(folder))
+                    foreach (var p in Ygo.Engine.AI.Personality.LoadFolder(folder)) _dayCast[p.Id] = p.Name;
+            }
+            catch (Exception ex) { UnityEngine.Debug.LogWarning($"daytime: the personalities folder couldn't be read: {ex.Message}"); }
+            foreach (var p in _roster) _dayCast[p.Id] = p.Name;
+        }
+
+        /// <summary>A character's name for the parts of the day's lines and tooltip (any character in the personalities folder).</summary>
+        public string DayCastName(string id) => _dayCast.TryGetValue(id, out var name) && name.Length > 0 ? name : CharacterName(id);
+
+        /// <summary>The campaign data's folder (circuits.txt's): checks read its files.</summary>
+        public string DataFolder => _dataFolder;
+
+        /// <summary>The shop's lines by part of the day (spec 7.2), merged into <see cref="Voice"/>.</summary>
+        public const string ShopHoursFile = "shop-hours.txt";
+
+        /// <summary>calendar.txt as checked, before any overlay (the base <see cref="ApplyDaytime"/> overlays).</summary>
+        private CalendarSchedule? _calendarAsChecked;
+
+        /// <summary>
+        /// The parts of the day read and checked against the calendar (spec 11.1's order): any problem keeps <see cref="Daytime"/>
+        /// empty and is logged; the calendar stays on either way. Then Schedule = calendar.WithOverlays(daytime, null), and the
+        /// calendar is rebuilt over the save. Returns whether the parts of the day are on.
+        /// </summary>
+        private bool ApplyDaytime(DaytimeSchedule daytime, string what)
+        {
+            if (_calendarAsChecked == null) return false;
+            Daytime = DaytimeSchedule.Empty;
+            if (daytime.IsEmpty && daytime.Problems.Count == 0)
+                UnityEngine.Debug.Log($"daytime: {what} is missing: the parts of the day are off (the calendar runs as calendar.txt says).");
+            else
+            {
+                foreach (var note in daytime.Notes) UnityEngine.Debug.Log($"daytime.txt: note: {note}");
+                var problems = daytime.Problems.Concat(daytime.Check(_calendarAsChecked, Circuits, Library, _dayCast.Keys)).ToList();
+                foreach (var problem in problems) UnityEngine.Debug.LogWarning($"daytime.txt: {problem}");
+                if (problems.Count > 0 || daytime.IsEmpty)
+                    UnityEngine.Debug.LogWarning($"daytime: {problems.Count} problem(s) in {what}: the parts of the day are off; the calendar stays on.");
+                else Daytime = daytime;
+            }
+            Schedule = _calendarAsChecked.WithOverlays(Daytime.IsEmpty ? null : Daytime, null);
+            _scheduleAsLoaded = null;
+            _calendar = null;
+            _calendarFor = null;
+            return !Daytime.IsEmpty;
+        }
+
+        /// <summary>
+        /// For checks: the parts of the day re-read from <paramref name="text"/> through the load's own steps (null: the shipped
+        /// campaign/daytime.txt again). Never saved. Returns whether the parts of the day are on afterwards.
+        /// </summary>
+        public bool DebugDaytime(string? text) =>
+            ApplyDaytime(text == null ? DaytimeSchedule.Load(_dataFolder) : DaytimeSchedule.Parse(text), text == null ? "campaign/" + DaytimeSchedule.FileName : "a check's daytime.txt");
 
         /// <summary>
         /// A load's calendar step (after the settles): an old save's first load with a schedule starts its week (a Friday, the

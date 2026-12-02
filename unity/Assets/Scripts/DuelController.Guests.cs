@@ -176,7 +176,8 @@ namespace YgoCampaign.Game
                     start: () => Start(() =>
                     {
                         BeginLiveDuel(LiveDuels.Guest, guest: g.Character.Id);
-                        CoinToss("You", g.Character.Name, _versusDeck!, theirDeck, () => StartGuestDuel(g, false, "", circuit), measured: MeasuredToss(GuestList.Key(g, false)));
+                        CoinToss("You", g.Character.Name, _versusDeck!, theirDeck, () => StartGuestDuel(g, false, "", circuit), measured: MeasuredToss(GuestList.Key(g, false)),
+                            leftChooses: FirstLight(null, () => _campaign.FirstLightToss(null, CareerMode.Guest)));
                     }),
                     back: () => ShowGuests(), cycleDeck: cycle,
                     scouts: ScoutsFor((g.Character.Name, theirDeck, g.Character.Id)), stuck: Stuck(GuestList.Key(g, false), false, new[] { g.Character.Id }, theirDeck), quiet: cycled,
@@ -202,7 +203,7 @@ namespace YgoCampaign.Game
                 {
                     BeginLiveDuel(LiveDuels.Guest, guest: g.Character.Id, tag: true, partnerDeck: partnerDeck);
                     CoinToss($"You & {partner.Name}", $"{g.Character.Name} & {g.Partner.Name}", _versusDeck!, g.Deck, () => StartGuestDuel(g, true, partner.Id, circuit),
-                        tag: true, measured: MeasuredToss(GuestList.Key(g, true), partner.Id, partnerDeck));
+                        tag: true, measured: MeasuredToss(GuestList.Key(g, true), partner.Id, partnerDeck), leftChooses: FirstLight(null, () => _campaign.FirstLightToss(null, CareerMode.Guest)));
                 }),
                 back: () => ShowGuests(), cycleDeck: cycle,
                 scouts: ScoutsFor((g.Character.Name, g.Deck, g.Character.Id), (g.Partner.Name, g.PartnerDeck, g.Partner.Id)),

@@ -432,21 +432,32 @@ namespace YgoCampaign.Game
         /// takes the first turn: you with Go first / Go second, the other side's choice shown with Continue (it carries
         /// on by itself after a moment). <paramref name="done"/> gets whether you (the left side) go first. A best-of-three's
         /// later game has no toss of its own: the last game's loser chooses (<paramref name="title"/> "GAME 2", its
-        /// <paramref name="subtitle"/>, and <paramref name="won"/> "lost game 1" for "won the toss").
+        /// <paramref name="subtitle"/>, and <paramref name="won"/> "lost game 1" for "won the toss"). <paramref name="noCoin"/>:
+        /// no coin at all, no coin sounds, the choice at once (First Light's call, DAYTIME-SPEC 13.1). <paramref name="subtitle2"/>:
+        /// a second subtitle line, Small and muted, under the first (the missed First Light's).
         /// </summary>
         public void ShowCoinToss(string you, string them, bool youWin, bool themFirst, string hint, Action<bool> done,
-            string title = "COIN TOSS", string subtitle = "The winner chooses who takes the first turn.", string won = "won the toss")
+            string title = "COIN TOSS", string subtitle = "The winner chooses who takes the first turn.", string won = "won the toss",
+            bool noCoin = false, string subtitle2 = "")
         {
             var root = Fresh();
             var T = UiTheme.Current;
             Ui.Image(Ui.Box(root, 0, 0, 1920, 120), T.Base);
             Typography.Strong(Ui.Text(Ui.Box(root, 0, 18, 1920, 50), title, TextRole.Title, T.Sign));
             Ui.Text(Ui.Box(root, 0, 68, 1920, 34), subtitle, TextRole.Label, T.TextMuted);
+            if (subtitle2.Length > 0)
+            {
+                // Inside the header band (the subtitle's box ends at 102, the band at 120).
+                var line2Box = Ui.Box(root, 0, 98, 1920, 24);
+                line2Box.name = "TossLine2";
+                Ui.OneLine(Ui.Text(line2Box, subtitle2, TextRole.Small, T.TextMuted), UiTheme.Floor);
+            }
             // The coin: art/coin's two faces (blue for the left side, red for the right, like the board), or a plain
             // gold coin marked Y and T without them. It flies up and flips end over end inside its box.
             var coin = Ui.Box(root, 830, 190, 260, 260);
             var (blueFace, redFace) = CoinFaces();
             var flier = Ui.Placed("Coin", coin, Vector2.zero, new Vector2(260, 260));
+            if (noCoin) coin.gameObject.SetActive(false); // (kept, inactive: the flight below reads it)
             RawImage? art = null;
             Text? face = null;
             if (blueFace != null && redFace != null)
@@ -484,8 +495,8 @@ namespace YgoCampaign.Game
             {
                 // Up and down again, flipping end over end, landing on the winner's side (the winner's face up last).
                 const float Flight = 1.3f;
-                if (!FxSettings.ReducedMotion) Sounds.Play("coin_spin", 0.8f);
-                if (!FxSettings.ReducedMotion)
+                if (!FxSettings.ReducedMotion && !noCoin) Sounds.Play("coin_spin", 0.8f);
+                if (!FxSettings.ReducedMotion && !noCoin)
                     for (float t = 0; t < Flight && flier != null; t += Time.unscaledDeltaTime)
                     {
                         float k = t / Flight;
@@ -501,7 +512,7 @@ namespace YgoCampaign.Game
                 flier.localScale = Vector3.one;
                 flier.anchoredPosition = Vector2.zero;
                 ShowFace(youWin);
-                Sounds.Play("coin_land", 0.7f);
+                if (!noCoin) Sounds.Play("coin_land", 0.7f);
                 Sounds.PlayLater(0.12f, youWin ? "win" : "turn");
                 if (youWin)
                 {
