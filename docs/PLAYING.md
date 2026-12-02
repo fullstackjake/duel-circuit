@@ -579,7 +579,7 @@ There is no speed setting. See [The results screen](CAMPAIGN.md#the-results-scre
 
 **The day chip.** The bottom bar of the campaign screen shows the day of the week and its time as four pips, with a
 **Close up** button beside it. A duel that ends by itself takes time; conceding or leaving takes none. In the shop, the top
-shows Gus's Pick of the day. See [The week at Gus's](CAMPAIGN.md#the-week-at-guss).
+shows Gus's Pick of the day. Point at the chip to see today's challenge. A challenge pays from your 2nd counted duel that day, and Close up warns you when it would lose one. See [The week at Gus's](CAMPAIGN.md#the-week-at-guss) and [Daily and weekly challenges](CAMPAIGN.md#daily-and-weekly-challenges).
 
 ### The Album
 

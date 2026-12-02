@@ -333,7 +333,7 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/covers.txt` | The Album's covers: name, how it is earned or bought, price and a one-line look. The top of the file explains the format. Covers are drawn in code from the look line, so a new cover is a new block; a new material word needs code |
 | `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
 | `campaign/shop.txt` | What the shop's people say, including lines for a day of the week (see [the week's data](#the-week-at-guss-data)) |
-| `campaign/calendar.txt` | The week at Gus's: the day's time, each day's name and Pick rule, the events and their costs, and the Saturday counter pack. The top of the file explains the format; [details below](#the-week-at-guss-data). A missing file turns the week off, and nothing else changes |
+| `campaign/calendar.txt` | The week at Gus's: the day's time, each day's name and Pick rule, the events and their costs, the Saturday counter pack, and the challenge rules (`daily-min`, `weekly-min`, `week-cap`). The top of the file explains the format; [details below](#the-week-at-guss-data). A missing file turns the week off, and nothing else changes |
 | `campaign/road.txt` | The Borrowed Road: its deck pool, towns, house champions, posters, boons, bus stages, fares, ranks, Mabel's souvenirs, the keepsake rewards and Kit's lines. The top of the file explains the format; [details below](#the-borrowed-roads-data). A missing file shuts the mode, and nothing else changes |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |
@@ -420,6 +420,9 @@ and the Library, keeps the week off. See [The week at Gus's](CAMPAIGN.md#the-wee
 | `rule: first-day-until <circuit name>` | The circuit a new save's first day waits for |
 | `rule: pick-off <0-30>`, `rule: pick-packs <0-20>` | Percent off Gus's Pick, and how many single packs a day get it. 15 and 10 |
 | `rule: tournament-price <100-300>` | The Tournament Pack's price, as a percent of a booster of its year. 150 |
+| `rule: daily-min <1-12>` | Counted duels in a day before a daily challenge pays. 2 |
+| `rule: weekly-min <1-100>` | Counted duels in a week before the weekly challenges pay. 20 |
+| `rule: week-cap <100-5000>` | The most DP the challenges can pay in a week. 1500 |
 | `day: <weekday> \| <name> \| <line>` | The chip's name (at most 18 characters) and its tooltip line (at most 70). One per weekday |
 | `pick: <weekday> \| <rule> \| <reason>` | Gus's Pick for that day. Rules: `newest`, `back`, `rarity`, `house`, `circuit`, `any`. The reason is at most 60 characters and can use `{year}`, `{set}` and `{circuit}` |
 | `event: <id> \| <target> \| <cost> [\| <weekdays>]` | An event. The cost is 1-4 time, or `day` for the whole day. With weekdays, its unwon matches start only on those days |
@@ -459,6 +462,56 @@ old-gus: Sunday. Quiet. Slow games by the window, and nobody rushes you.
 
 A scene in `campaign/story.txt` with `when: calendar` plays once, at the save's first day turn.
 
-**What is safe to change.** Names, lines, Pick rules, event costs, `day-time` and the prices. After any change, run
-`--calendar-test` and `--arbitrage --only Calendar` (see [DEVELOPING.md](DEVELOPING.md#the-harness)). Time never pays
+**What is safe to change.** Names, lines, Pick rules, event costs, `day-time`, the prices and the challenge rules (within the checks below). After any change, run
+`--calendar-test` and `--arbitrage --only Calendar` (see [DEVELOPING.md](DEVELOPING.md#the-harness)). Time itself never pays
 DP, and Gus's Pick is the only discount; `--arbitrage` fails when any loop gains DP.
+
+### Daily and weekly challenges (data)
+
+The challenges are `day` and `week` entries in `campaign/accomplishments.txt`, paid under three rules in `campaign/calendar.txt`.
+See [Daily and weekly challenges](CAMPAIGN.md#daily-and-weekly-challenges) for how they play.
+
+**The three rules.** `daily-min`, `weekly-min` and `week-cap` (ranges in the table above). The checks:
+
+- Give **all three or none**. With none, the challenges are off: nothing is offered or paid, and the Scorebook shows no
+  TODAY or THIS WEEK.
+- `weekly-min` must be **at least 5 x `daily-min`**.
+- `week-cap` must be **at most 75 x `weekly-min`**. This keeps a counted duel from paying more than 75 DP on average.
+
+A rule that breaks a check is named in `CalendarSchedule.Problems`, and `--calendar-test` fails on it.
+
+**Write a challenge.** A challenge is an entry whose scope is `day` or `week`:
+
+```
+acc: trap-day | day | Trap Day
+text: Play 4 Trap Cards today
+need: day.traps>=4
+days: tue
+pays: dp:100
+```
+
+- A `day` entry needs `days:` (weekday names, or `any`). A `week` entry takes no `days:`.
+- Give exactly **one `dp:` reward** and nothing else in `pays:`.
+- No `repeat:`, `count:` or `tiers:`. A challenge needs a `need:` line.
+- `tag: yes` lets tag duels count for it. Without it, only one-on-one duels do.
+- The checks in `need:` all must hold, as in any entry. A challenge is met once a day (or a week). Its DP is held until
+  the minimum is reached, then paid under the week cap.
+- **Operands for challenges:**
+  - `day.<key>` is today's total of a per-duel key (`day.traps>=4`, `day.dealt>=20000`), and `week.<key>` is this week's.
+    `day.duels`, `day.wins`, `week.duels` and `week.wins` count every counted duel, tag duels included.
+  - `week.windays` is the number of different weekdays you won on this week. `week.beaten` is the number of different
+    opponents you beat. `week.owndecks` is the number of different decks of your own you won with. `week.accs` is the
+    number of different accomplishments you met in duels.
+- **Flags:** `newdeck` (a deck of your own not yet won with this week), `revenge` (this opponent beat you last time),
+  `bigevent` (a Locals title, a Library cup cleared by this win, or a Ladder rung first climbed) and
+  `mode:<mode>[,<mode>...]` (any listed mode: `circuit`, `tag`, `guest`, `cup`, `final`, `locals`, `ladder`, `alley`,
+  `bracket`, `road`). The key `extra` is `fusion + synchro + xyz + link` for one duel.
+
+**How the daily is chosen.** When a day starts, the game lists the `day` entries whose `days:` has that weekday or `any`.
+It leaves out an entry with a `mode:` check for a mode this save has not opened (`circuit` is always open; `locals`,
+`alley`, `bracket` and `ladder` open as the campaign opens them). It sorts the list by id and picks one by a fixed formula
+from the save and the day number. The pick is saved, so a reload gives the same one, and a mode that opens mid-day
+changes nothing until tomorrow. If nothing can be offered, the day has no daily.
+
+**After you edit.** Run `--calendar-test` and `--career-test` (and `--arbitrage --only Calendar`). The Scorebook's
+checks want the shipped data to have 10 `day` and 5 `week` entries, so a change to their count means changing the harness.

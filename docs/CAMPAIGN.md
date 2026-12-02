@@ -15,6 +15,7 @@ after the Tier 0 Gauntlet. For duels, the deck editor and controls, see [PLAYING
   - [How a day passes](#how-a-day-passes)
   - [Events](#events)
   - [Close up](#close-up)
+  - [Daily and weekly challenges](#daily-and-weekly-challenges)
   - [Gus's Pick](#guss-pick)
   - [The Saturday pack](#the-saturday-pack)
   - [Tag Night is on Fridays](#tag-night-is-on-fridays)
@@ -216,9 +217,8 @@ Each thing that just opened has its own card, shown after you press **Continue**
 ## The week at Gus's
 
 The game keeps a week: Monday to Sunday. Days pass as you play, not by your computer's clock. Each day has a name and
-its own habits at the shop. Nothing here pays DP: time costs you nothing, and a duel pays the same on any day.
-
-Daily and weekly challenges are not in the game yet. They are planned for a later version.
+its own habits at the shop. Time costs you nothing, and a duel pays the same on any day. The only extra DP is from
+the [daily and weekly challenges](#daily-and-weekly-challenges).
 
 | Day | Name | At the shop |
 |---|---|---|
@@ -279,7 +279,76 @@ Some things take more than 1 time. The cost shows before you start: "Takes 2 of 
 
 - It asks once per save, then closes on a second click. Gus's Pick and the day's counter deals go with the day.
 - While an event is under way it asks every time: the event picks up on a later day and takes its time again.
-- It pays nothing and costs nothing. There is no way to skip a day without playing first.
+- It pays nothing and costs nothing, but a challenge you have met and not yet been paid for is lost when the day ends
+  (see [Daily and weekly challenges](#daily-and-weekly-challenges)). The prompt tells you which. There is no way to skip
+  a day without playing first.
+
+### Daily and weekly challenges
+
+Gus's board has one **daily challenge** and five **weekly challenges**. They pay DP on top of what your duels pay.
+
+**The daily.** One challenge is chosen when the day starts and stays the same all day, even if you quit and load again.
+It is picked from the challenges for that weekday and the three that fit any day. A challenge that needs a mode you have
+not opened yet (Locals, the Back Alley, a bracket, the Ladder) is not offered. Each day pays **100 DP**, except Friday
+Lights, which pays **200 DP**.
+
+| Day | Challenge | What it asks |
+|---|---|---|
+| Monday | Opening Bell | Win your first duel of the day |
+| Tuesday | Trap Day | Play 4 Trap Cards today |
+| Wednesday | Fresh Pick | Win with a deck of your own you haven't won with this week |
+| Thursday | Extra Shift | Summon 5 Extra Deck monsters today |
+| Friday | Friday Lights | Win 3 duels today, tag duels included |
+| Saturday | Weekend Table | Win a Locals, Alley, bracket or Ladder duel |
+| Sunday | Old Score | Beat someone who beat you last time |
+| Any day | Heavy Day | Deal 20,000 damage across today's duels |
+| Any day | Quiet Day | Win without taking a point of damage |
+| Any day | Busy Board | Play 10 Effect Monsters today |
+
+**The weeklies.** They start on the first Monday of your save. Each pays **300 DP**, except Big Week, which pays
+**600 DP**. Each can be met once a week.
+
+| Challenge | What it asks |
+|---|---|
+| Five Good Days | Win on 5 different days this week |
+| Round Robin | Beat 7 different opponents this week |
+| Three Decks Deep | Win with 3 different decks of your own this week |
+| Variety Show | Earn 5 different accomplishments in duels this week |
+| Big Week | Take a Locals title, clear a Library cup or climb a Ladder rung |
+
+**When they pay.** Meeting a challenge is not enough on its own. Gus pays it when you have played enough duels:
+
+- A daily pays from your **2nd counted duel that day**. Meet it in your first duel and it waits for the second.
+- The weeklies pay from your **20th counted duel that week**.
+- A **loss counts**. A win, a loss, a draw or a turn-cap finish each make a counted duel, tag duels and the free duels
+  of an event too. A **conceded duel does not count**.
+- A challenge you met but were not yet paid for is **lost when the day or the week ends**. It does not carry over.
+- All challenges together pay **at most 1,500 DP a week**. Once the week is at the cap, a challenge you meet is marked paid
+  and pays nothing.
+- Each challenge pays once for its day or week. Loading the game again does not pay it twice.
+
+Some challenges count tag duels and some do not. Friday Lights, Five Good Days and Round Robin do. The others need a
+one-on-one duel.
+
+**Where you see them.**
+
+- **The day chip's tooltip.** Point at the chip and the last line reads "Today: Trap Day · Play 4 Trap Cards today". It
+  adds "met, pays after one more duel" or "paid" when that is true.
+- **The Scorebook.** The Accomplishments tab has two groups above the rest, under the **All** filter: **TODAY** (the daily)
+  and **THIS WEEK** (the five weeklies, with your counted duels and DP, like "14 of 20 duels · 600 of 1,500 DP").
+  Each row says **Open**, **Met, pays after N more duels** or **Paid**. Before your first Monday, THIS WEEK reads
+  "Weekly challenges start Monday".
+- **The results.** A challenge that pays adds to the "Accomplishments" DP row and shows an unlock card ("Today's
+  challenge: Trap Day"). A challenge that is met and waiting gets a note ("Trap Day is met: it pays after one more duel
+  today."). One lost when the day turned gets a note too ("Trap Day was met, but the day ended before it could pay.").
+- **Close up.** The prompt says what you would give up: "Close up for the day? Trap Day is met but needs one more
+  duel today to pay." On the last day of a week it names the weeklies too.
+
+**An existing save.** A save from before the challenges starts with them on its first load. Nothing is paid back for
+duels you played before: it counts from the next duel.
+
+Gus reads the amounts, the minimums and the weekly cap from [`campaign/calendar.txt`](MODDING.md#daily-and-weekly-challenges-data)
+and the challenges from `campaign/accomplishments.txt`.
 
 ### Gus's Pick
 
@@ -1033,6 +1102,9 @@ summons, damage, duel shape, opponents, decks, collection, economy, modes, tag d
 best shows its value, the date, the opponent and the deck. A best you never set shows "-". Accomplishments lists every
 feat and every career line; **All**, **Earned** and **Not yet** filter it. Esc or B closes it.
 
+While the week is on, the **All** list starts with **TODAY** and **THIS WEEK**: the daily and weekly challenges. See
+[Daily and weekly challenges](#daily-and-weekly-challenges).
+
 **What counts.**
 
 | Duel | What the Scorebook does |
@@ -1103,7 +1175,7 @@ pays: dp:100
 repeat: dp:25
 ```
 
-- `acc:` starts an entry: id, scope (`duel` or `career`; `day` and `week` are for the calendar) and a name of 32
+- `acc:` starts an entry: id, scope (`duel`, `career`, `day` or `week`) and a name of 32
   characters at most. `text:` is the condition the player reads, 70 characters at most. `need:` holds all its checks.
 - A career entry has `count:` (`career.<key>` or `best.<key>`), `tiers:` (ascending) and one `pays:` group per tier,
   split with `;`. A reward is `dp:<n>`, `tokens:<n>`, `title:<id>`, `poster:<id>`, `album:<id>` or `scene:<id>`.
@@ -1115,8 +1187,8 @@ repeat: dp:25
   must equal `repeat-unit`.
 - **Ids** use lower-case letters, digits and `-` only, and are permanent: saves record them. The parser reports any
   other id and doesn't load that entry. It reports every problem and never throws.
-- `day:`, `week:` and `hidden:` entries are read and checked, but nothing offers them until the calendar and secrets
-  ship.
+- `day:` and `week:` entries are the daily and weekly challenges (see [MODDING.md](MODDING.md#daily-and-weekly-challenges-data)).
+  `hidden:` entries are read and checked, but nothing offers them until secrets ship.
 
 After a change, run `harness --career-test` (see [DEVELOPING.md](DEVELOPING.md#the-harness)) and
 `harness --arbitrage --only Career`.
