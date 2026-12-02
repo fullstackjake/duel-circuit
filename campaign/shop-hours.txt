@@ -1,0 +1,123 @@
+# Duel Circuit: the shop's lines by part of the day (docs/dev/DAYTIME-SPEC-2026-12-02.md 4.2, 4.5). The format of
+# campaign/shop.txt, read by ShopVoice.Parse and merged into its pools, plus one gate:
+#   at: <slot>[,...]       the pool plays only in those parts of the day (campaign/daytime.txt's slot ids)
+# A pool's speakers must be in at those times (daytime.txt's hours:), or --texts-check reports it. Plays never while the
+# day's parts are off. Hook slotturn: one line when the campaign screen first shows a new part of the day.
+# Hooks here: footer, slotturn, arrival. LF only.
+
+
+pool: slotturn
+at: afternoon
+old-gus: Afternoon already. Each pip's a part of the day, and some folks keep hours.
+old-gus: Lunch crowd's through the door. Binders out, elbows in.
+old-gus: Afternoon light on the glass case. Best time to see the scratches. Don't look.
+
+pool: slotturn
+at: morning
+old-gus: Morning. Door's unlocked, coffee's on, till's counted. Go.
+old-gus: Early. Good. The floor's still clean.
+old-gus: Up with the sun, kid? Tables are yours. Mind the wet mat.
+
+pool: slotturn
+at: evening
+old-gus: Evening. Tables filling, register ringing, and somebody's spilled something.
+old-gus: Busy now. Sleeves by the register, coffee by the pot, questions by the wall.
+old-gus: Half the room's here after work. Find a seat before somebody sits on your binder.
+
+pool: slotturn
+at: late
+old-gus: Last tables. I'm counting the till, so don't make me count it twice.
+old-gus: Late. My feet know it. The coffee knows it more.
+old-gus: Quiet now, mostly. Lights humming, packs ticking in the box. Pull up a stool.
+
+# Hollis: Morning.
+pool: footer
+at: morning
+hollis: Morning is when a deck list reads best. Fresh eyes, cold tea.
+hollis: I'm here before the till is. Nobody has remarked on it. I have noted that.
+hollis: An early table suits me. Nobody rushes a professor with a pencil.
+
+# Inka: Morning, once her No Limits scene has played.
+pool: footer
+at: morning
+after: nl-inka
+inka: Morning light is the best for sketching hands. Hold that pose. Not the card, the hand.
+inka: I got here early for the empty tables. They never fidget.
+inka: Three pages of faces already. Gus asked for a discount. I said it's an even trade.
+
+# Shepherd Wren: Afternoon, once the Advanced band is cleared.
+pool: footer
+at: afternoon
+after: advanced
+goat-control: The afternoon is made for a slow game. Tea's still warm, and so is the table.
+goat-control: No hurry on my side. A game's a long walk, and I like the scenery.
+goat-control: Four little goats in the sun. They never mind a long turn.
+
+# Ines: Afternoon, after her cup.
+pool: footer
+at: afternoon
+after: cup-goat-clear
+ines: Afternoons are for counting. I count the deck, the room, and Gus's patience.
+ines: Quiet table by the window. I like a good shuffle in good light.
+ines: Gus hasn't counted his deck since lunch. I did it for him.
+
+# Kit: Evening, after Tag Night.
+pool: footer
+at: evening
+after: tag-night
+kit: Off work, on the mat. Who's partnering?
+kit: Evenings are my best hours. Everybody's got a spare and a story.
+kit: Room's loud tonight. Good. I trade better when I can't hear myself think.
+
+# Mika: Evening, after the Library.
+pool: footer
+at: evening
+after: library-opens
+mika: The room tonight is full of side decks. Chat would love this table.
+mika: Everyone's testing lists before the weekend. I'm pretending not to take notes.
+mika: Streaming from the corner. Wave if you want, but don't wave at the lens.
+
+# Moth: Evening and Late, Fridays, once the van is around.
+pool: footer
+at: evening,late
+day: fri
+after: vera-ante
+moth: Lantern's lit on the van. Browse with your eyes first. As-is.
+moth: Friday lantern. The bins are quiet, the van's warm, and I'm not telling you what's inside.
+moth: Come see the lantern, or don't. It burns either way.
+
+# Rue: Late, at the alley door, after the Black Market.
+pool: footer
+at: late
+after: black-market
+rue: Alley door's propped open. Night shift, same as mine. Come sit.
+rue: Everybody's quiet at this hour. Tired people tell the truth. Mostly about their decks.
+rue: Long shift, small table, one lamp. It's my favourite part of the day.
+
+# Footer: Old Gus.
+pool: footer
+at: morning
+old-gus: First pot's the strong one. Second pot's a rumour.
+old-gus: Sweeping up before the crowd. Nobody thanks the broom.
+
+pool: footer
+at: afternoon
+old-gus: Sunlight's on the case, so every fingerprint's on display. Yours too.
+old-gus: Slow stretch after lunch. Good for a pack, a sandwich and an honest opinion.
+
+pool: footer
+at: evening
+old-gus: Tables are full and the register's warm. I've stopped sitting down.
+old-gus: Somebody's always trading at the back. Somebody's always losing the good end.
+
+pool: footer
+at: late
+old-gus: Lights are low, and the dust shows. Nobody dusts at this hour.
+old-gus: The till is ticking, the coffee's cold, and I'm still here. Pull up a stool.
+
+# Footer: Kit, evening.
+pool: footer
+at: evening
+after: tag-night
+kit: Gus says spares sleep better in the dark. He's talking about the binder. I think.
+kit: If you're looking for a partner, I'm the one pretending to read a card.

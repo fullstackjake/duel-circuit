@@ -1,0 +1,69 @@
+# Duel Circuit: the day at Gus's (docs/dev/DAYTIME-SPEC-2026-12-02.md). Read by DaytimeSchedule.Parse, beside
+# campaign/calendar.txt. A missing file, or a problem in it, turns the day's parts off and nothing else: the calendar
+# keeps running as calendar.txt says. LF only. "#" starts a comment. A key this game doesn't know is skipped with a note
+# (a newer file in an older game loses only its new lines); --daytime-test fails on notes too.
+#   slot: <id> | <name> | <from> | <line>
+#            a part of the day, from when <from> time of today is spent. The first from 0, then rising; the last runs to
+#            the day's end (past day-time too) and starts at most at day-time - 1. Name at most 12 characters, line at most 70.
+#   look: <slot> | <wash #RRGGBB> <alpha 0-0.40> | <shade 0-0.50> | <pip #RRGGBB>
+#            the map's colour over the band pictures (a wash, then a shade) and the chip's pip colour, one per slot
+#   hours: <character id> | <slot>[,<slot>...] [| <weekday>,...]
+#            who is in at Gus's then: presence and lines only; nobody's duel, partner or counter waits on it
+#   slot-event: <event id> | <slot>[,<slot>...] | <cost>
+#            an event of calendar.txt that starts only in those slots, at this cost (1-4 or day) instead of calendar.txt's.
+#            "Starts": a new entry, or a match not won yet. Anything already under way finishes in any slot, on any day,
+#            at this cost. Never on what the campaign needs (Library cups, Every Era, a needed Tag Cup).
+#   rule: <name> <value>
+#            first-light <slot or off> | lastcall <slot or off> | overtime <slot or off>
+#            | lastcall-packs 3 (1-5) | binder-min 3 (1-12) | binder-max 9 (binder-min-12)
+#   lastcall: <kind> | <weight 0-100> | <percent off> [| <weekday>,...]
+#            kinds: one-short (0-25 off) | box-end (0-20) | bag (0-15) | binder (0-20) | last-tp (0; sat only)
+#   overtime: <band> | <DP>
+#            the price of one more time today by the highest band reached (100-5000). Every band in circuits.txt needs
+#            one; post-game pays the last band's.
+#
+# How to add a slot-only event: give it its event: line in calendar.txt as usual, then one slot-event: line here, then
+# run --daytime-test. A new Last call kind or a new rule needs code first.
+
+slot: morning | Morning | 0 | Gus unlocks the door. Coffee's on.
+slot: afternoon | Afternoon | 1 | The after-lunch crowd. Binders out.
+slot: evening | Evening | 2 | The tables fill up.
+slot: late | Late | 3 | Last tables. Gus is counting the till.
+
+look: morning | #EAF2FF 0.16 | 0.00 | #F3E7B3
+look: afternoon | #FFFFFF 0.00 | 0.00 | #E2B13C
+look: evening | #FF9A3C 0.16 | 0.10 | #E07A2E
+look: late | #26346E 0.30 | 0.22 | #9DB4FF
+
+hours: hollis | morning
+hours: inka | morning
+hours: goat-control | afternoon
+hours: ines | afternoon
+hours: kit | evening
+hours: mika | evening
+hours: moth | evening,late | fri
+hours: rue | late
+hours: old-gus | morning,afternoon,evening,late
+
+slot-event: midnight-open | late | 1
+
+rule: first-light morning
+rule: lastcall late
+rule: overtime late
+rule: lastcall-packs 3
+rule: binder-min 3
+rule: binder-max 9
+
+lastcall: one-short | 30 | 25
+lastcall: box-end | 25 | 20
+lastcall: bag | 20 | 15
+lastcall: binder | 25 | 10
+lastcall: last-tp | 100 | 0 | sat
+
+overtime: Beginner | 250
+overtime: Novice | 400
+overtime: Intermediate | 500
+overtime: Advanced | 600
+overtime: Expert | 1000
+overtime: Master | 1250
+overtime: Gauntlet | 1500
