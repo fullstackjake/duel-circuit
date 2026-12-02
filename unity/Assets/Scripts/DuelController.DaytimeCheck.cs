@@ -173,6 +173,14 @@ namespace YgoCampaign.Game
             yield return OpenScreen();
             yield return Shot("first-day");
             var look5 = _campaignScreen.DebugMapLook;
+            // (Row 10, D2: Overtime on the first day, day 0: hidden, refused, nothing paid, no calendarot line.)
+            bool ot0Shown = _campaignScreen.DebugOvertimeShown;
+            var ot0Why = _campaign.OvertimeBlocked();
+            int ot0Dp = profile.Dp, ot0Day = cal.Day;
+            bool ot0Bought = _campaign.BuyOvertime();
+            bool ot0Line = File.Exists(_campaign.SavePath) && File.ReadAllText(_campaign.SavePath).Contains("\ncalendarot ");
+            bool ot0Ok = !ot0Shown && ot0Why == "No overtime on the first day" && !ot0Bought && profile.Dp == ot0Dp && !ot0Line && !cal.OvertimeToday && ot0Day == 0;
+            string ot0Text = $"day {ot0Day} (first day {cal.FirstDay}): button shown {ot0Shown}, blocked \"{ot0Why}\", buy {ot0Bought}, DP {ot0Dp:N0} -> {profile.Dp:N0}, calendarot line {ot0Line}";
             bool fl5 = _campaign.FirstLightToss(null, CareerMode.Circuit);
             _campaignScreen.Close();
             _shop.Open();
@@ -451,7 +459,280 @@ namespace YgoCampaign.Game
                 bool back = _campaign.DebugDaytime(null);
                 Debug.Log($"daytime check: (8. the shipped daytime.txt back: {back})");
             }
+
+            // ==== Stage D2: Overtime and Last call's day (rows 9-14) =============================================================
+            yield return DaytimeCheckRowsD2(folder, Report, Shot, OpenScreen, HookWin, HookTag, Size, ot0Ok, ot0Text);
             _campaignScreen.Close();
+        }
+
+        /// <summary>`-daytimecheck` rows 9-14 (DAYTIME-SPEC 12.3, Stage D2): Overtime on the strip, its once-a-day buy, Close up's clauses, the reload, an event's Late, the layout.</summary>
+        private IEnumerator DaytimeCheckRowsD2(string folder, Action<string, bool> Report, Func<string, IEnumerator> Shot, Func<IEnumerator> OpenScreen, Action HookWin,
+            Action<int, int, int> HookTag, Func<int, int, IEnumerator> Size, bool ot0Ok, string ot0Text)
+        {
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            IEnumerator Settle()
+            {
+                for (float t = Time.realtimeSinceStartup + 4; (_campaignScreen.DebugSlotFading || _campaignScreen.DebugDayChip?.Playing == true) && Time.realtimeSinceStartup < t;) yield return null;
+                yield return Frames(2);
+            }
+            CalendarChip? Chip() => _campaignScreen.DebugDayChip;
+            string N(int dp) => dp.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+            int SaveLines(string prefix) => File.ReadAllText(_campaign.SavePath).Replace("\r", "").Split('\n').Count(l => l.StartsWith(prefix, StringComparison.Ordinal));
+            string SaveLine(string prefix) => File.ReadAllText(_campaign.SavePath).Replace("\r", "").Split('\n').FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal)) ?? "";
+            var circuits = _campaign.Circuits;
+            var daytime = _campaign.Daytime;
+            var profile = _campaign.Profile!;
+            var cal = _campaign.Calendar!;
+            CampaignState.WeekdayOverride = 2; // a Wednesday: no weekday event in the way
+            yield return Size(1280, 720);
+            // Real input for the two-click confirms: a check-only Input System mouse; each click is a press on one frame and its
+            // release two frames later (the press reaches CalendarChip.AnyInput, the release the UI module's click).
+            var mouse = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Mouse>("DaytimeCheckMouse");
+            void Put(Vector2 at, bool left = false) =>
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(mouse, new UnityEngine.InputSystem.LowLevel.MouseState { position = at }.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left, left));
+            IEnumerator Click(Vector2? where)
+            {
+                if (where is not Vector2 at) yield break;
+                Put(at);
+                yield return Frames(2);
+                Put(at, true);
+                yield return Frames(2);
+                Put(at);
+                yield return Frames(3);
+            }
+            try
+            {
+                // A fresh day, then the Morning: Overtime is a Late thing.
+                if (cal.Spent == 0) HookWin();
+                _campaign.CloseUp();
+                int dayM = cal.Day;
+                yield return OpenScreen();
+                yield return Settle();
+                bool morningHidden = !_campaignScreen.DebugOvertimeShown && cal.Slot?.Id == "morning" && _campaign.OvertimeBlocked() == "Overtime is a Late thing";
+                string morningText = $"day {dayM} {cal.Slot?.Name}: shown {_campaignScreen.DebugOvertimeShown}, blocked \"{_campaign.OvertimeBlocked()}\"";
+                var lastLine0 = SaveLine("calendarlast ");
+
+                // ---- 9. Late, nothing holding: the button with its price; two clicks buy: 5 pips, "Late · overtime", DP down -----------
+                HookWin(); HookWin(); HookWin();
+                yield return OpenScreen();
+                yield return Settle();
+                var band = Ygo.Engine.Campaign.Daytime.ReachedBand(profile, circuits);
+                int want9 = daytime.OvertimePrices.TryGetValue(band, out var p9) ? p9 : -1;
+                int price9 = _campaign.OvertimePrice();
+                bool shown9 = _campaignScreen.DebugOvertimeShown;
+                var label9 = _campaignScreen.DebugOvertimeLabel;
+                var tip9 = Chip()?.DebugTip ?? "";
+                var offer9 = _campaign.LastCallShown();
+                var (status9, chip9, close9, _) = _campaignScreen.DebugDayStripRects;
+                var ot9 = _campaignScreen.DebugOvertimeRect;
+                yield return Shot("overtime-button");
+                int dp9 = profile.Dp, spentKind9 = profile.DpSpent.GetValueOrDefault(Ledger.Overtime);
+                // 9a. A real click asks; a press elsewhere (the note's empty left) disarms; the next click asks again.
+                var otAt = _campaignScreen.DebugOvertimeOnScreen;
+                yield return Click(otAt);
+                var ask9 = _campaignScreen.DebugOvertimePrompt;
+                bool asked9 = _campaignScreen.DebugDayNoteShown && _campaignScreen.DebugDayNote.StartsWith(ask9) && _campaignScreen.DebugOvertimeLabel == "Sure?" && !cal.OvertimeToday;
+                yield return Click(_campaignScreen.DebugNoteOnScreen);
+                bool disarmed9 = !_campaignScreen.DebugDayNoteShown && _campaignScreen.DebugOvertimeLabel.StartsWith("Overtime · ") && !cal.OvertimeToday && profile.Dp == dp9;
+                yield return Click(_campaignScreen.DebugOvertimeOnScreen);
+                bool askedAgain9 = _campaignScreen.DebugDayNoteShown && _campaignScreen.DebugOvertimeLabel == "Sure?" && !cal.OvertimeToday && profile.Dp == dp9;
+                Report($"9a. real clicks on Overtime (a virtual Input System mouse at {otAt}): the first asks {asked9} (\"{ask9}\"); a press on the note's left disarms {disarmed9} (label \"{_campaignScreen.DebugOvertimeLabel}\"); "
+                       + $"clicked again it asks again {askedAgain9}",
+                    otAt != null && asked9 && disarmed9 && askedAgain9);
+                yield return Shot("overtime-confirm");
+                // 9b. A real click on "Sure?" buys.
+                yield return Click(_campaignScreen.DebugOvertimeOnScreen);
+                yield return Frames(2);
+                Report($"9b. a real click on \"Sure?\": overtime today {cal.OvertimeToday}, DP {N(dp9)} -> {N(profile.Dp)}, label now \"{_campaignScreen.DebugOvertimeLabel}\" (shown {_campaignScreen.DebugOvertimeShown}), asked \"{_campaignScreen.DebugOvertimePrompt}\"",
+                    cal.OvertimeToday && profile.Dp < dp9 && !_campaignScreen.DebugOvertimeShown);
+                int paid9 = dp9 - profile.Dp, kind9 = profile.DpSpent.GetValueOrDefault(Ledger.Overtime) - spentKind9;
+                var chipA = Chip();
+                yield return Shot("overtime-bought");
+                Report($"9. Late (day {cal.Day}, spent {cal.Spent}), nothing holding: button shown {shown9} \"{label9}\" (band {band}: want {N(want9)}), chip at x {chip9.x:0} (Overtime {ot9}, Close up {close9.x:0}); tooltip has the last call {tip9.Contains("Late: Gus's last call is on")} (offer {offer9?.Kind ?? "none"}); "
+                       + $"asked \"{ask9}\" ({asked9}); bought: DP {N(dp9)} -> {N(profile.Dp)} (-{N(paid9)}), {Ledger.Overtime} +{N(kind9)}; chip {chipA?.DebugPips} pips, \"{chipA?.DebugSlot}\", {chipA?.DebugLit} lit; day-time {cal.DayTime}; button now shown {_campaignScreen.DebugOvertimeShown}; "
+                       + $"note \"{_campaignScreen.DebugDayNote}\"; calendarot lines {SaveLines("calendarot ")}",
+                    shown9 && want9 > 0 && price9 == want9 && label9 == $"Overtime · {N(want9)} DP" && Mathf.Approximately(chip9.x, 1486 - 234) && ot9.width == 220 && ot9.xMin >= chip9.xMax + 13 && ot9.xMax <= close9.xMin - 13
+                    && !status9.Overlaps(chip9) && offer9 != null && !offer9.Bought && tip9.Contains("Late: Gus's last call is on")
+                    && ask9 == $"One more time today for {N(want9)} DP? It buys time, not prizes." && asked9
+                    && paid9 == want9 && kind9 == want9 && cal.OvertimeToday && cal.DayTime == 5 && chipA != null && chipA.DebugPips == 5 && chipA.DebugSlot == "Late · overtime" && chipA.DebugLit == 2
+                    && !_campaignScreen.DebugOvertimeShown && Mathf.Approximately(_campaignScreen.DebugDayStripRects.chip.x, 1486) && SaveLines("calendarot ") == 1 && SaveLine("calendarot ") == $"calendarot {cal.Day}"
+                    && (_campaign.OvertimeLine() == null || _campaignScreen.DebugDayNoteShown));
+
+                // ---- 12. Reload after buying: one calendarot line, no second buy; the Last call as chosen ------------------------------
+                {
+                    var copy = Path.Combine(folder, "fixture", "after-overtime.txt");
+                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                    File.Copy(_campaign.SavePath, copy, true);
+                    int dayBefore = cal.Day, spentBefore = cal.Spent;
+                    _campaignScreen.Close();
+                    bool loaded = _campaign.DebugLoadSave(copy);
+                    profile = _campaign.Profile!;
+                    cal = _campaign.Calendar!;
+                    int dp12 = profile.Dp;
+                    bool again = _campaign.BuyOvertime();
+                    var why12 = _campaign.OvertimeBlocked();
+                    yield return OpenScreen();
+                    yield return Settle();
+                    bool shown12 = _campaignScreen.DebugOvertimeShown;
+                    var lastLine12 = SaveLine("calendarlast ");
+                    Report($"12. reloaded ({loaded}): day {cal.Day} spent {cal.Spent} (was {dayBefore}/{spentBefore}), overtime today {cal.OvertimeToday}, day-time {cal.DayTime}; calendarot lines {SaveLines("calendarot ")}; "
+                           + $"a second buy {again} (\"{why12}\"), DP {N(dp12)} -> {N(profile.Dp)}; button shown {shown12}; Last call \"{lastLine12}\" (at the day's start \"{lastLine0}\")",
+                        loaded && cal.Day == dayBefore && cal.Spent == spentBefore && cal.OvertimeToday && cal.DayTime == 5 && SaveLines("calendarot ") == 1 && !again
+                        && why12 == "Overtime's bought for today" && profile.Dp == dp12 && !shown12 && lastLine0.Length > 0 && lastLine12 == lastLine0 && SaveLines("calendarlast ") == 1);
+                }
+
+                // ---- 11. Close up after Overtime with an unbought Last call: Stage 2's clause first, then both; nothing refunded ----------
+                {
+                    var daily = _campaign.Career.All.Where(x => x.Scope == AccScope.Day && !x.Hidden).OrderBy(x => x.Id, StringComparer.Ordinal).FirstOrDefault();
+                    var career = profile.Career;
+                    career.ChallengeDay = cal.Day;
+                    career.DayAccs.Clear();
+                    career.WeekAccs.Clear();
+                    if (daily != null) { cal.State.DailyId = daily.Id; cal.State.DailyDay = cal.Day; career.DayAccs[daily.Id] = false; }
+                    profile.Seen.Add(GameCalendar.CloseUpSeenKey);
+                    _campaign.Save();
+                    var want11 = $"Close up for the day? {daily?.Name} is met but needs one more duel today to pay. Gus's last call goes with it. Your overtime goes with it.";
+                    yield return OpenScreen();
+                    yield return Settle();
+                    int day11 = cal.Day, dp11 = profile.Dp, ot11 = profile.DpSpent.GetValueOrDefault(Ledger.Overtime);
+                    // Real clicks: asks; a press elsewhere disarms; asks again; "Sure?" closes.
+                    var cuAt = _campaignScreen.DebugCloseUpOnScreen;
+                    string CuLabel() => _campaignScreen.DebugCloseUpOnScreen != null ? (GameObject.Find("CloseUpButton")?.GetComponentInChildren<Text>()?.text ?? "") : "";
+                    yield return Click(cuAt);
+                    var ask11 = _campaignScreen.DebugCloseUpPrompt;
+                    bool asked11 = _campaignScreen.DebugDayNoteShown && CuLabel() == "Sure?" && cal.Day == day11;
+                    yield return Click(_campaignScreen.DebugNoteOnScreen);
+                    bool disarmed11 = !_campaignScreen.DebugDayNoteShown && CuLabel() == "Close up" && cal.Day == day11;
+                    yield return Click(_campaignScreen.DebugCloseUpOnScreen);
+                    bool noted11 = _campaignScreen.DebugDayNoteShown && _campaignScreen.DebugDayNote.Contains("Gus's last call goes with it. Your overtime goes with it.") && CuLabel() == "Sure?" && cal.Day == day11;
+                    yield return Shot("closeup-after-overtime");
+                    yield return Click(_campaignScreen.DebugCloseUpOnScreen);
+                    yield return Frames(2);
+                    Report($"11a. real clicks on Close up (at {cuAt}): asks {asked11}; a press on the note's left disarms {disarmed11}; asks again {noted11}; a real click on \"Sure?\" turns the day {day11} -> {cal.Day}",
+                        cuAt != null && asked11 && disarmed11 && noted11 && cal.Day == day11 + 1);
+                    Report($"11. Close up after Overtime, Last call unbought, {daily?.Name} held: asked \"{ask11}\" (in the note {noted11}); confirmed: day {day11} -> {cal.Day}, DP {N(dp11)} -> {N(profile.Dp)}, {Ledger.Overtime} {N(ot11)} -> {N(profile.DpSpent.GetValueOrDefault(Ledger.Overtime))}; "
+                           + $"overtime today {cal.OvertimeToday}, day-time {cal.DayTime}, calendarot lines {SaveLines("calendarot ")}",
+                        daily != null && ask11 == want11 && noted11 && cal.Day == day11 + 1 && profile.Dp == dp11 && profile.DpSpent.GetValueOrDefault(Ledger.Overtime) == ot11
+                        && !cal.OvertimeToday && cal.DayTime == 4 && SaveLines("calendarot ") == 0);
+                }
+
+                // ---- 10 and 13. Friday: Tag Night from the Evening holds the Late (hidden, the tooltip says why), then ends at Spent 4 ----
+                int night = circuits.TagCups.ToList().FindIndex(t => CalendarEvents.TagCup(t) == "tagcup:Card Shop Tag Night");
+                if (night < 0) { Report("10. Card Shop Tag Night is in circuits.txt", false); yield break; }
+                {
+                    CampaignState.WeekdayOverride = 4;
+                    for (int m = 0; m < circuits.TagCups[night].Matches.Count; m++) profile.MatchWins.Remove(Circuits.TagKey(night, m));
+                    _campaign.Save();
+                    HookWin(); HookWin();
+                    string start = cal.Slot?.Id ?? "";
+                    HookTag(night, 0, 1);
+                    HookTag(night, 0, 0);
+                    yield return OpenScreen();
+                    yield return Settle();
+                    bool hold = cal.Holding && cal.Slot?.Id == "late";
+                    var why10 = _campaign.OvertimeBlocked();
+                    var tip10 = Chip()?.DebugTip ?? "";
+                    bool shown10 = _campaignScreen.DebugOvertimeShown;
+                    int dp10 = profile.Dp;
+                    bool bought10 = _campaign.BuyOvertime();
+                    yield return Shot("overtime-hidden-tag-night");
+                    var waits = $"Overtime waits until {cal.HoldingName} lets go";
+                    Report($"10. Overtime refused: {ot0Text}; {morningText}; Tag Night from the {start}: spent {cal.Spent} of {cal.DayTime}, {cal.Slot?.Name}, holding {cal.Holding}: shown {shown10}, blocked \"{why10}\", buy {bought10} (DP {N(dp10)} -> {N(profile.Dp)}); "
+                           + $"tooltip has \"{waits}\" {tip10.Contains(waits)}",
+                        ot0Ok && morningHidden && start == "evening" && hold && !shown10 && why10 == waits && tip10.Contains(waits) && !bought10 && profile.Dp == dp10 && cal.Spent == 4);
+
+                    // 13. The event ends at Spent 4: the day turns at once; no Overtime offered.
+                    int day13 = cal.Day;
+                    HookTag(night, 1, 0);
+                    HookTag(night, 2, 0);
+                    yield return OpenScreen();
+                    yield return Settle();
+                    bool shown13 = _campaignScreen.DebugOvertimeShown;
+                    var why13 = _campaign.OvertimeBlocked();
+                    yield return Shot("tag-night-over-day-turned");
+                    Report($"13. Tag Night cleared at spent 4: day {day13} -> {cal.Day}, spent {cal.Spent}, {cal.Slot?.Name}; Overtime shown {shown13}, blocked \"{why13}\", overtime today {cal.OvertimeToday}",
+                        cal.Day == day13 + 1 && cal.Spent == 0 && !shown13 && why13 != null && !cal.OvertimeToday && SaveLines("calendarot ") == 0);
+                }
+
+                // ---- 14. The strip at four sizes, each on a fresh Late: Overtime shown (the chip moved left, the question armed), then
+                // really bought by a real click (5 pips and "Late · overtime" from the save's state, the chip back); nothing overlapping ----
+                CampaignState.WeekdayOverride = 2;
+                float Used(Text t) => t.cachedTextGenerator.fontSizeUsedForBestFit / Mathf.Max(0.01f, t.canvas != null ? t.canvas.scaleFactor : 1f);
+                bool Inside(Rect r) => r.xMin >= 0 && r.yMin >= 0 && r.xMax <= 1920 && r.yMax <= 1080;
+                void ChipProblems(CalendarChip chip, List<string> problems)
+                {
+                    foreach (var (what, r) in chip.DebugBoxes())
+                        if (r.xMin < -0.5f || r.xMax > CalendarChip.Width + 0.5f || r.yMin < -0.5f || r.yMax > CalendarChip.Height + 0.5f) problems.Add($"{what} {r} leaves the chip");
+                    foreach (var t in chip.GetComponentsInChildren<Text>(false).Where(t => t.text.Length > 0))
+                    {
+                        float size = t.resizeTextForBestFit ? Used(t) : t.fontSize;
+                        if (size > 0 && size < UiTheme.Floor - 0.5f) problems.Add($"\"{t.text}\" at {size:0.0}");
+                        if (!t.resizeTextForBestFit && t.preferredWidth > t.rectTransform.rect.width + 1) problems.Add($"\"{t.text}\" runs {t.preferredWidth:0} > {t.rectTransform.rect.width:0}");
+                    }
+                }
+                foreach (var (w, h) in new[] { (1280, 720), (1600, 900), (1920, 1080), (2560, 1440) })
+                {
+                    if (cal.Spent >= 1) _campaign.CloseUp();
+                    while (cal.Spent < 3) HookWin();
+                    yield return Size(w, h);
+                    yield return OpenScreen();
+                    yield return Settle();
+                    var problems = new List<string>();
+                    var chip = Chip();
+                    if (chip == null || !_campaignScreen.DebugOvertimeShown) { Report($"14. {w}x{h}: the chip and Overtime show (chip {chip != null}, Overtime {_campaignScreen.DebugOvertimeShown}, \"{_campaign.OvertimeBlocked()}\")", false); continue; }
+                    chip.HideTag();
+                    Canvas.ForceUpdateCanvases();
+                    yield return Frames(2);
+                    var otLabel = _campaignScreen.DebugOvertimeLabel;
+                    float otSize = _campaignScreen.DebugOvertimeText is Text lt ? Used(lt) : 0;
+                    if (otSize < UiTheme.Floor - 0.5f) problems.Add($"\"{otLabel}\" at {otSize:0.0}");
+                    yield return Click(_campaignScreen.DebugOvertimeOnScreen);   // armed: the question in the note, the button reads Sure?
+                    Canvas.ForceUpdateCanvases();
+                    yield return Frames(2);
+                    if (_campaignScreen.DebugOvertimeLabel != "Sure?") problems.Add($"not armed (\"{_campaignScreen.DebugOvertimeLabel}\")");
+                    var (status, chipBox, closeUp, note) = _campaignScreen.DebugDayStripRects;
+                    var ot = _campaignScreen.DebugOvertimeRect;
+                    foreach (var (what, r) in new[] { ("chip", chipBox), ("Overtime", ot), ("Close up", closeUp), ("note", note) })
+                        if (!Inside(r)) problems.Add($"{what} {r} off the canvas");
+                    if (status.Overlaps(chipBox)) problems.Add("status overlaps the chip");
+                    if (chipBox.Overlaps(ot)) problems.Add("chip overlaps Overtime");
+                    if (ot.Overlaps(closeUp)) problems.Add("Overtime overlaps Close up");
+                    if (ot.xMin < chipBox.xMax + 13 || ot.xMax > closeUp.xMin - 13) problems.Add($"Overtime {ot.xMin:0}..{ot.xMax:0} not 14 clear of the chip ({chipBox.xMax:0}) and Close up ({closeUp.xMin:0})");
+                    if (note.Overlaps(chipBox)) problems.Add("the note overlaps the chip");
+                    if (!Mathf.Approximately(chipBox.x, 1486 - 234)) problems.Add($"chip at x {chipBox.x}");
+                    ChipProblems(chip, problems);
+                    float sureSize = _campaignScreen.DebugOvertimeText is Text st ? Used(st) : 0;
+                    if (sureSize < UiTheme.Floor - 0.5f) problems.Add($"\"Sure?\" at {sureSize:0.0}");
+                    string before = $"chip {chipBox} ({chip.DebugPips} pips, \"{chip.DebugSlot}\"), Overtime {ot} \"{otLabel}\" ({otSize:0.0}) then \"Sure?\" ({sureSize:0.0}), Close up {closeUp}, note {note}";
+                    yield return Shot($"overtime-layout-{w}x{h}");
+                    // Bought for real: the second real click.
+                    yield return Click(_campaignScreen.DebugOvertimeOnScreen);
+                    yield return Frames(2);
+                    chip = Chip();
+                    if (chip == null) { Report($"14. {w}x{h}: the chip after buying", false); continue; }
+                    chip.HideTag();
+                    Canvas.ForceUpdateCanvases();
+                    yield return Frames(2);
+                    var (status2, chip2, closeUp2, note2) = _campaignScreen.DebugDayStripRects;
+                    if (!cal.OvertimeToday) problems.Add("not bought");
+                    if (chip.DebugPips != 5 || cal.DayTime != 5) problems.Add($"{chip.DebugPips} pips (day-time {cal.DayTime})");
+                    if (chip.DebugSlot != "Late · overtime") problems.Add($"slot line \"{chip.DebugSlot}\"");
+                    if (_campaignScreen.DebugOvertimeShown) problems.Add("Overtime still shown");
+                    if (!Mathf.Approximately(chip2.x, 1486)) problems.Add($"bought: chip at x {chip2.x}");
+                    if (!Inside(chip2)) problems.Add($"bought: chip {chip2} off the canvas");
+                    if (status2.Overlaps(chip2) || chip2.Overlaps(closeUp2) || _campaignScreen.DebugDayNoteShown && note2.Overlaps(chip2)) problems.Add("bought: the chip overlaps the status line, the note or Close up");
+                    ChipProblems(chip, problems);
+                    yield return Shot($"overtime-bought-{w}x{h}");
+                    Report($"14. {w}x{h}: shown: {before}; bought for real: chip {chip2}, {chip.DebugPips} pips, \"{chip.DebugSlot}\", {chip.DebugLit} lit; problems [{string.Join("; ", problems)}]",
+                        problems.Count == 0);
+                    _campaignScreen.Close();
+                }
+            }
+            finally
+            {
+                UnityEngine.InputSystem.InputSystem.RemoveDevice(mouse);
+            }
+            yield return Size(1280, 720);
         }
     }
 }

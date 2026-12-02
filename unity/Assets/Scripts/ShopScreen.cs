@@ -102,7 +102,7 @@ namespace YgoCampaign.Game
         /// What the opening screen shows: a bought pack, a box's best pulls, a bracket's Prize Packs, a Recipe Book pack (over
         /// the book), or a check's showcase of given pulls.
         /// </summary>
-        private enum Showing { Pack, Box, Prize, Recipe, Showcase }
+        private enum Showing { Pack, Box, Prize, Recipe, Showcase, LastCall }
         private Showing _showing;
 
         private sealed class PackCard
@@ -160,6 +160,7 @@ namespace YgoCampaign.Game
             _deskLabel.text = ready > 0 ? $"Grading Desk <color={T.GoodHex}>({ready})</color>" : "Grading Desk";
             _root.gameObject.SetActive(true);
             if (_opening.gameObject.activeSelf) { StopAllCoroutines(); EndMoments(); } // a pack left open: its moments end with it
+            _lcPacks.Clear(); // Last call's packs not shown yet were opened at the buy: they're in the collection already
             _opening.gameObject.SetActive(false);
             if (_state.Shop == null || _state.Shop.Sets.Count == 0 || profile == null)
             {
@@ -307,8 +308,12 @@ namespace YgoCampaign.Game
             _pick = _productSet = null;
             _product = null;
             _pickFeatured = false;
+            _lcOffer = null;
+            _lcShop = null;
+            _lcTeaser = false;
             if (_shelves == null) return;
             LiftToday();
+            LastCallToday();
             foreach (var r in _shelves.Today.Concat(_shelves.Featured).Concat(_shelves.NewArrivals).Concat(_shelves.House).Concat(_shelves.Imports).Concat(_shelves.Back))
                 if (r.Set != null && !_rowOf.ContainsKey(r.Set)) _rowOf[r.Set] = r;
         }
@@ -400,6 +405,421 @@ namespace YgoCampaign.Game
         /// <summary>The opening's "Another" for a set: its next quote.</summary>
         private string AnotherLabel(PackSet set) => $"Another · {Quote(set, 1)[0]} DP";
 
+        // ---- Last call (docs/dev/DAYTIME-SPEC-2026-12-02.md 5.1, 13.2) --------------------------------------------------
+        // Today's deal is the engine's (LastCall) through CampaignState (LastCallShown, LastCallQuote, LastCallBlocked,
+        // BuyLastCall): this screen draws it as the first row of TODAY AT GUS'S in Late, the section's footer before Late,
+        // asks once, buys through _state.BuyLastCall and shows what the engine already opened or added. It never opens a
+        // pack itself, never stacks with the Pick (the Pick's row stays beneath) and never names a bag's sets before the buy.
+
+        private LastCallOffer? _lcOffer;
+        private LastCallShop? _lcShop;
+        private bool _lcTeaser;
+        /// <summary>This visit's Last call rows (Note rows this screen owns; the engine's shelves never hold them).</summary>
+        private readonly ShelfRow _lcRow = new ShelfRow { Section = ShelfSection.Today, Kind = ShelfRowKind.Note };
+        private readonly ShelfRow _lcTeaserRow = new ShelfRow { Section = ShelfSection.Today, Kind = ShelfRowKind.Note, Header = TeaserLine };
+        /// <summary>The section's footer before Late.</summary>
+        public const string TeaserLine = "Gus does a last call before closing.";
+        /// <summary>Gus's line beside the deal, picked once per deal (day, kind, payload).</summary>
+        private VoiceLine? _lcLine;
+        private string _lcLineKey = "";
+
+        /// <summary>The row as drawn (for checks): its texts, its button and its tooltip; null while it isn't on the page.</summary>
+        private sealed class LastCallView
+        {
+            public RectTransform Row = null!, Chip = null!;
+            public Text Title = null!, Price = null!, Line = null!;
+            public Text? Was;
+            public Button Button = null!;
+            public TipOnHover? RowTip, ButtonTip;
+        }
+        private LastCallView? _lcView;
+        private Text? _lcTeaserText;
+
+        /// <summary>Today's deal while it's shown (Late, Day &gt;= 1), else the teaser before Late (worked out at each Restock).</summary>
+        private void LastCallToday()
+        {
+            _lcOffer = _state.LastCallShown();
+            _lcShop = _lcOffer != null ? _state.LastCallShop() : null;
+            if (_lcShop == null) _lcOffer = null;
+            _lcTeaser = _lcOffer == null && _state.LastCallTeaser();
+            if (_lcOffer == null || _state.Profile is not Profile profile) return;
+            var key = $"{_lcOffer.Day}|{_lcOffer.Kind}|{_lcOffer.Payload}";
+            if (key == _lcLineKey) return;
+            _lcLineKey = key;
+            _lcLine = _state.Voice.Pick(LastCall.Hook(_lcOffer.Kind), profile, _state.Circuits, NoFill);
+            _state.Save();
+        }
+
+        /// <summary>The rows with Last call's: the deal first under TODAY AT GUS'S (the header added when the section had none), or the footer last in it. Not while searching.</summary>
+        private List<ShelfRow> WithLastCall(List<ShelfRow> rows)
+        {
+            if ((_lcOffer == null && !_lcTeaser) || _filter.Length > 0) return rows;
+            int head = rows.FindIndex(r => r.Kind == ShelfRowKind.Header && r.Section == ShelfSection.Today);
+            if (head < 0)
+            {
+                rows.Insert(0, new ShelfRow { Section = ShelfSection.Today, Kind = ShelfRowKind.Header, Header = ShopShelves.TodayHeader });
+                head = 0;
+            }
+            if (_lcOffer != null) rows.Insert(head + 1, _lcRow);
+            else
+            {
+                int end = head + 1;
+                while (end < rows.Count && rows[end].Section == ShelfSection.Today && rows[end].Kind != ShelfRowKind.Header) end++;
+                rows.Insert(end, _lcTeaserRow);
+            }
+            return rows;
+        }
+
+        /// <summary>The price the row shows and the buy pays: today's quote (the saved price when it can't be quoted now).</summary>
+        /// <summary>
+        /// The price the row shows and the buy pays: the deal's saved price, always. It never changes today; when today's quote
+        /// differs (or is gone) the engine blocks the deal for the day and the button says so in its tooltip.
+        /// </summary>
+        private int LastCallPrice() => _lcOffer?.Price ?? 0;
+
+        /// <summary>
+        /// The shop's own price for the deal (struck over Gus's when higher): One short the copy and its service fee, a Box end
+        /// its packs at the set's price, a bag its packs at the bracket's price, a binder page its copies' values; 0 for the
+        /// Last Tournament Pack (the counter's own price) and anything that can't be read.
+        /// </summary>
+        private int LastCallRegular(LastCallOffer offer, LastCallShop shop)
+        {
+            try
+            {
+                switch (offer.Kind)
+                {
+                    case LastCall.OneShort:
+                    {
+                        if (!uint.TryParse(offer.Payload, out var code)) return 0;
+                        var (copy, fee) = LastCall.OneShortParts(code, shop);
+                        return copy + fee;
+                    }
+                    case LastCall.BoxEnd:
+                    {
+                        var set = shop.Shelves.OnSale.FirstOrDefault(s => s.Info.Code == offer.Payload);
+                        return set == null ? 0 : set.Price * Math.Max(1, Calendar?.Daytime.LastCallPacks ?? 3);
+                    }
+                    case LastCall.Bag:
+                    {
+                        var sets = offer.Payload.Split(',').Select(c => shop.Shelves.OnSale.FirstOrDefault(s => s.Info.Code == c)).ToList();
+                        return sets.Count == 0 || sets.Any(s => s == null) ? 0 : sets.Count * sets.Max(s => s!.Price);
+                    }
+                    case LastCall.Binder:
+                    {
+                        var page = LastCall.ParseBinder(offer.Payload, shop.Cards);
+                        return page == null ? 0 : page.Value.copies.Sum(c => Pricing.Basis(c.rarity, shop.Printings.Commonest(c.code, shop.Cards.Get(c.code)?.Alias ?? 0)));
+                    }
+                    default:
+                        return 0;
+                }
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// The row's title (13.2): the engine's <see cref="LastCall.Title"/> with its count, "Box end · &lt;set&gt; · 3 packs",
+        /// "Unmarked bag · 3 packs", "Binder page · 6 cards from 2005"; "One short · &lt;card&gt;" and "Last Tournament Pack · &lt;set&gt;" as they are.
+        /// </summary>
+        private string LastCallTitle(LastCallOffer offer, LastCallShop shop)
+        {
+            var title = LastCall.Title(offer, shop);
+            switch (offer.Kind)
+            {
+                case LastCall.BoxEnd:
+                {
+                    int n = Calendar?.Daytime.LastCallPacks ?? 3;
+                    return $"{title} · {n} pack{(n == 1 ? "" : "s")}";
+                }
+                case LastCall.Bag:
+                {
+                    int n = offer.Payload.Split(',').Length;
+                    return $"{title} · {n} pack{(n == 1 ? "" : "s")}";
+                }
+                case LastCall.Binder:
+                {
+                    var page = LastCall.ParseBinder(offer.Payload, shop.Cards);
+                    if (page == null) return title;
+                    var (year, copies) = page.Value;
+                    return $"Binder page · {copies.Count} card{(copies.Count == 1 ? "" : "s")} from {year}";
+                }
+                default:
+                    return title;
+            }
+        }
+
+        /// <summary>The row's tooltip: One short's deck and counts, the bag's sealed note, else what the deal is.</summary>
+        private (string title, string body) LastCallTip(LastCallOffer offer, LastCallShop shop)
+        {
+            var profile = _state.Profile!;
+            switch (offer.Kind)
+            {
+                case LastCall.OneShort:
+                {
+                    if (!uint.TryParse(offer.Payload, out var code)) return ("One short", "A copy one of your decks is short of.");
+                    int owned = profile.Collection.Owned(code);
+                    // The saved deck that wants the most copies of it (at most 3) beyond what you own.
+                    var best = shop.SavedDecks.Where(d => d != null && !Loaners.IsLoanerDeck(d))
+                        .Select(d => (deck: d, n: Math.Min(Collection.DeckCopies, d.Main.Concat(d.Extra).Concat(d.Side).Count(c => Banlist.BaseCode(c, shop.Cards) == code))))
+                        .Where(x => x.n > owned).OrderByDescending(x => x.n).ThenBy(x => x.deck.Name, StringComparer.Ordinal).FirstOrDefault();
+                    var name = best.deck != null ? _state.DeckTitle(best.deck.Name) : "";
+                    return ("One short", best.deck != null ? $"Your deck {name} needs {best.n}; you have {owned}." : $"One of your decks needs another copy; you have {owned}.");
+                }
+                case LastCall.Bag:
+                    return ("Unmarked bag", "Sealed. You'll see the sets when you open them.");
+                case LastCall.BoxEnd:
+                    return ("Box end", "The last packs of a box, opened when you buy them.");
+                case LastCall.Binder:
+                    return ("Binder page", "Raw Near Mint copies from one year, straight into your collection.");
+                case LastCall.LastTp:
+                    return ("Last Tournament Pack", "One more Tournament Pack past the counter's five.");
+                default:
+                    return ("Last call", "");
+            }
+        }
+
+        /// <summary>
+        /// The Last call row (13.2): the LAST CALL chip (84x22, Warn), the title, Gus's price with the shop's own struck when
+        /// lower, Gus's line (Small, dim, cut at 560) and the button: "Buy · 640 DP", "Bought" (off) once bought, off with the
+        /// reason as its tooltip while it can't be bought.
+        /// </summary>
+        private void DrawLastCall(RectTransform rt, int slot)
+        {
+            var T = UiTheme.Current;
+            if (_lcOffer == null || _lcShop == null) return;
+            var offer = _lcOffer;
+            var view = new LastCallView { Row = rt };
+            Ui.Image(rt, slot % 2 == 0 ? T.RowA : T.RowB);
+            var (tipTitle, tipBody) = LastCallTip(offer, _lcShop);
+            view.RowTip = rt.gameObject.AddComponent<TipOnHover>();
+            view.RowTip.Title = tipTitle;
+            view.RowTip.Body = tipBody;
+
+            view.Chip = Ui.Box(rt, 14, 9, 84, 22);
+            Ui.Image(view.Chip, T.Warn).raycastTarget = false;
+            Ui.OneLine(Typography.Strong(Ui.Text(view.Chip, "LAST CALL", TextRole.Caption, T.Deep)), UiTheme.Floor);
+
+            // Left of the price column: the title on the first line, Gus's line on the second (cut at 560).
+            view.Title = Ui.OneLine(Ui.Plain(Ui.Text(Ui.Box(rt, 106, 6, 466, 28), "", TextRole.Body, T.Text, TextAnchor.MiddleLeft), LastCallTitle(offer, _lcShop)), UiTheme.Floor);
+            var said = Say(_lcLine);
+            view.Line = Ui.Text(Ui.Box(rt, 14, 34, 560, 26), said, TextRole.Small, T.TextDim, TextAnchor.MiddleLeft);
+            view.Line.supportRichText = true;
+            Ui.OneLine(view.Line, UiTheme.Floor);
+
+            int price = LastCallPrice(), regular = LastCallRegular(offer, _lcShop);
+            if (regular > price)
+            {
+                // "640 DP", and under it the shop's own "850" struck through.
+                view.Price = Ui.OneLine(Typography.Counter(Ui.Text(Ui.Box(rt, 580, 2, 92, 34), $"{price:N0} DP", TextRole.Body, offer.Bought ? T.TextDim : T.Gold, TextAnchor.MiddleRight)), UiTheme.Floor);
+                view.Was = Ui.OneLine(Ui.Text(Ui.Box(rt, 580, 36, 92, 24), $"{regular:N0}", TextRole.Small, T.TextDim, TextAnchor.MiddleRight), UiTheme.Floor);
+                float w = Mathf.Min(Ui.LineWidth(view.Was.text, view.Was.font, view.Was.fontSize), 92);
+                Ui.Image(Ui.Box(rt, 672 - w - 2, 48, w + 4, 2), T.TextDim).raycastTarget = false;
+            }
+            else view.Price = Ui.OneLine(Typography.Counter(Ui.Text(Ui.Box(rt, 580, 0, 92, 64), $"{price:N0} DP", TextRole.Body, offer.Bought ? T.TextDim : T.Gold, TextAnchor.MiddleRight)), UiTheme.Floor);
+
+            var blocked = offer.Bought ? "Bought today" : _state.LastCallBlocked();
+            view.Button = Ui.BoxButton(rt, 680, 10, 130, 44, offer.Bought ? "Bought" : $"Buy · {price:N0} DP", AskLastCall, TextRole.Label);
+            Ui.OneLine(view.Button.GetComponentInChildren<Text>(), UiTheme.Floor);
+            if (blocked != null)
+            {
+                view.Button.interactable = false;
+                view.Button.targetGraphic.color = T.Button;
+                view.Button.GetComponentInChildren<Text>().color = T.TextDim;
+                if (!offer.Bought)
+                {
+                    view.ButtonTip = view.Button.gameObject.AddComponent<TipOnHover>();
+                    view.ButtonTip.Title = "Last call";
+                    view.ButtonTip.Body = blocked;
+                }
+            }
+            else view.Button.targetGraphic.color = T.Primary;
+            _lcView = view;
+        }
+
+        /// <summary>The row's button: one question, as the shop's other buys ask; refused with the reason when it can't be bought.</summary>
+        private void AskLastCall()
+        {
+            var T = UiTheme.Current;
+            Restock();
+            _rows = RowsNow();
+            if (_lcOffer == null || _lcShop == null) { ShowList(); _status.text = "Gus's last call is gone for today."; return; }
+            if ((_lcOffer.Bought ? "Bought today" : _state.LastCallBlocked()) is string why)
+            {
+                ShowList();
+                _status.text = $"<color={T.BadHex}>Nothing bought:</color> {why}.";
+                return;
+            }
+            int price = LastCallPrice();
+            var title = LastCallTitle(_lcOffer, _lcShop);
+            ShowList();
+            _confirmYes = () => BuyLastCall(price, title);
+            _confirm.Open(_root, $"Buy Gus's last call, <b>{title}</b>, for {price:N0} DP?", "Buy", _confirmYes);
+        }
+
+        /// <summary>Last call's packs bought and not shown yet (the engine opened them all at the buy), and the deal's name.</summary>
+        private readonly Queue<(PackSet set, List<(Pull pull, bool isNew, Added added)> pulls)> _lcPacks = new Queue<(PackSet, List<(Pull, bool, Added)>)>();
+        private string _lcTitle = "";
+        private int _lcCount, _lcNumber;
+        /// <summary>The last purchase (for checks).</summary>
+        private LastCallPurchase? _lcBought;
+
+        /// <summary>Buys at the price shown (refused on a stale one), then shows what came: the packs one by one, or the copies.</summary>
+        private void BuyLastCall(int price, string title)
+        {
+            var T = UiTheme.Current;
+            var profile = _state.Profile!;
+            // The copies the deal gives (One short's card, a binder page's), and whether you owned each card before (its NEW tag).
+            var items = new List<(uint code, Rarity rarity)>();
+            if (_lcOffer?.Kind == LastCall.OneShort && _lcShop != null && uint.TryParse(_lcOffer.Payload, out var one))
+                items.Add((one, _lcShop.Printings.Commonest(one, _lcShop.Cards.Get(one)?.Alias ?? 0)));
+            if (_lcOffer?.Kind == LastCall.Binder && _lcShop != null && LastCall.ParseBinder(_lcOffer.Payload, _lcShop.Cards) is { } page) items.AddRange(page.copies);
+            var ownedBefore = items.Select(i => i.code).Distinct().ToDictionary(c => c, c => profile.Collection.Owns(c));
+            var bought = _state.BuyLastCall(price);
+            _lcBought = bought;
+            if (bought == null)
+            {
+                Restock();
+                _rows = RowsNow();
+                ShowList();
+                _status.text = $"<color={T.BadHex}>Nothing bought:</color> {_state.LastCallBlocked() ?? "the price changed. Try again"}.";
+                return;
+            }
+            int copiesBefore = profile.Collection.Total;
+            var unlocks = _state.CheckSets();
+            _unlockCopies = profile.Collection.Total - copiesBefore;
+            _state.Save();
+            Restock();
+            _rows = RowsNow();
+            ShowList();
+            _status.text = $"Bought Gus's last call: {title} for {price:N0} DP."
+                           + (bought.Refund > 0 ? $" Identical extra copies sold for {bought.Refund:N0} DP." : "");
+            _lcTitle = title;
+            _lcPacks.Clear();
+            _lcNumber = 0;
+            if (bought.Packs.Count > 0)
+            {
+                for (int k = 0; k < bought.Packs.Count && k < bought.Sets.Count; k++) _lcPacks.Enqueue((bought.Sets[k], bought.Packs[k]));
+                _lcCount = _lcPacks.Count;
+                LastCallPack();
+            }
+            else if (items.Count > 0)
+            {
+                LastCallCopies(bought, items, ownedBefore);
+            }
+            if (unlocks.Length > 0) _heldUnlocks = unlocks;
+        }
+
+        /// <summary>The next of Last call's packs on the opening screen: its set named only now (a bag's are sealed till then).</summary>
+        private void LastCallPack()
+        {
+            if (_lcPacks.Count == 0) return;
+            var (set, pulls) = _lcPacks.Dequeue();
+            _lcNumber++;
+            _showing = Showing.LastCall;
+            _openSet = null;
+            _packsLeft = 0;
+            ShopButtons();
+            ClearOpening();
+            _refund = 0;
+            _tags ??= _state.Tags();
+            foreach (var (pull, isNew, added) in pulls)
+                _pack.Add(new PackCard { Pull = pull, New = isNew, Added = added, Hit = PackOdds.IsHit(set, pull.Rarity), Tags = TagsOf(pull.Code) });
+            _openingTitle.text = set.Info.Name;
+            _openingUnlocks.text = $"Gus's last call · {_lcTitle} · pack {_lcNumber} of {_lcCount}";
+            _openingSummary.text = "Click a card to flip it.";
+            _cardInfo.text = OddsInfo(set);
+            _revealAll.SetActive(true);
+            bool more = _lcPacks.Count > 0;
+            _openAnother.gameObject.SetActive(more);
+            if (more) _openAnother.GetComponentInChildren<Text>().text = $"Next pack ({_lcPacks.Count} left)";
+            ArrangeButtons();
+            DealPack(WrapperOf(set));
+        }
+
+        /// <summary>One short's copy or a binder page's on the opening screen (the existing card view; they're yours already).</summary>
+        private void LastCallCopies(LastCallPurchase bought, List<(uint code, Rarity rarity)> items, Dictionary<uint, bool> ownedBefore)
+        {
+            _showing = Showing.LastCall;
+            _openSet = null;
+            _packsLeft = 0;
+            ShopButtons();
+            ClearOpening();
+            _refund = bought.Refund;
+            _tags ??= _state.Tags();
+            // Each copy of the deal: kept (one of bought.Copies), or a 4th identical copy sold on arrival (its share of the refund).
+            var kept = bought.Copies.ToList();
+            var cards = new List<(uint code, Rarity rarity, CardCopy? copy)>();
+            foreach (var (code, rarity) in items)
+            {
+                var copy = kept.FirstOrDefault(c => c.Code == code && c.Rarity == rarity) ?? kept.FirstOrDefault(c => c.Code == code);
+                if (copy != null) kept.Remove(copy);
+                cards.Add((code, copy?.Rarity ?? rarity, copy));
+            }
+            int sold = cards.Count(c => c.copy == null), soldAt = 0;
+            foreach (var (code, rarity, copy) in cards.OrderBy(c => c.rarity).ThenBy(c => c.code))
+            {
+                int dp = 0;
+                if (copy == null) dp = bought.Refund / Math.Max(1, sold) + (soldAt++ == 0 ? bought.Refund % Math.Max(1, sold) : 0);
+                _pack.Add(new PackCard
+                {
+                    Pull = new Pull(code, rarity), New = copy != null && ownedBefore.TryGetValue(code, out var had) && !had,
+                    Added = copy != null ? new Added(true, null, 0, copy) : new Added(false, null, dp), Hit = rarity >= Rarity.SuperRare, Tags = TagsOf(code),
+                });
+            }
+            _openingTitle.text = $"Gus's last call · {_lcTitle}";
+            _openingUnlocks.text = "";
+            _openingSummary.text = "Click a card to flip it.";
+            _cardInfo.text = $"<b><size=22>Gus's last call:</size></b>\n{_pack.Count} Raw Near Mint cop{(_pack.Count == 1 ? "y" : "ies")}, in your collection already"
+                             + (sold > 0 ? $" ({sold} identical extra cop{(sold == 1 ? "y" : "ies")} sold for {bought.Refund:N0} DP)." : ".");
+            _revealAll.SetActive(true);
+            _openAnother.gameObject.SetActive(false);
+            ArrangeButtons();
+            DealPack(Colored(new WrapperLook
+            {
+                Name = _lcTitle, Code = "LAST CALL", Count = $"{_pack.Count} card{(_pack.Count == 1 ? "" : "s")}", OddsTitle = "FROM GUS'S COUNTER",
+                Odds = new List<string> { "Raw, Near Mint." },
+            }, _lcTitle));
+        }
+
+        /// <summary>For checks: the Last call row as drawn (null while it isn't on the page).</summary>
+        public (string title, string price, string was, string line, string button, bool enabled, string rowTip, string buttonTip)? DebugLastCallRow =>
+            _lcView == null ? null : (StripTags(_lcView.Title.text), StripTags(_lcView.Price.text), _lcView.Was == null ? "" : StripTags(_lcView.Was.text), StripTags(_lcView.Line.text),
+                StripTags(_lcView.Button.GetComponentInChildren<Text>().text), _lcView.Button.interactable, _lcView.RowTip?.Body ?? "", _lcView.ButtonTip?.Body ?? "");
+        /// <summary>For checks: every text in the Last call row (no markup), "" while it isn't on the page.</summary>
+        public string DebugLastCallRowText => _lcView == null ? "" : string.Join("\n", _lcView.Row.GetComponentsInChildren<Text>().Select(t => StripTags(t.text)));
+        /// <summary>For checks: the row's rectangles on the 1920x1080 frame (row, chip, title, price, line, button), screen space.</summary>
+        public List<(string what, Rect rect)> DebugLastCallRects()
+        {
+            var list = new List<(string, Rect)>();
+            if (_lcView == null) return list;
+            Rect R(RectTransform t)
+            {
+                var c = new Vector3[4];
+                t.GetWorldCorners(c);
+                return Rect.MinMaxRect(c[0].x, c[0].y, c[2].x, c[2].y);
+            }
+            list.Add(("row", R(_lcView.Row)));
+            list.Add(("chip", R(_lcView.Chip)));
+            list.Add(("title", R(_lcView.Title.rectTransform)));
+            list.Add(("price", R(_lcView.Price.rectTransform)));
+            list.Add(("line", R(_lcView.Line.rectTransform)));
+            list.Add(("button", R((RectTransform)_lcView.Button.transform)));
+            return list;
+        }
+        /// <summary>For checks: the row's index in the rows shown (-1: none), and the footer's (-1: none).</summary>
+        public int DebugLastCallIndex => _rows.IndexOf(_lcRow);
+        public int DebugLastCallTeaserIndex => _rows.IndexOf(_lcTeaserRow);
+        /// <summary>For checks: the footer as drawn ("" while it isn't on the page).</summary>
+        public string DebugLastCallTeaser => _lcTeaserText == null ? "" : StripTags(_lcTeaserText.text);
+        /// <summary>For checks: the row's button, as a click (the question, or the refusal line).</summary>
+        public void DebugLastCallPress() => AskLastCall();
+        /// <summary>For checks: the last purchase (null when refused), the packs still to show, and the one shown (its number).</summary>
+        public LastCallPurchase? DebugLastCallBought => _lcBought;
+        public int DebugLastCallPacksLeft => _lcPacks.Count;
+        public int DebugLastCallPackNumber => _showing == Showing.LastCall ? _lcNumber : 0;
+
         /// <summary>For checks: today's Pick on the shelves, the product's set, its packs left, and the quote for n packs.</summary>
         public PackSet? DebugPick => _pick;
         public PackSet? DebugProduct => _productSet;
@@ -472,7 +892,7 @@ namespace YgoCampaign.Game
         private List<ShelfRow> RowsNow()
         {
             if (_shelves == null) return new List<ShelfRow>();
-            if (!_byWishlist) return _shelves.Rows(_backOpen, _filter);
+            if (!_byWishlist) return WithLastCall(_shelves.Rows(_backOpen, _filter));
             return Available().Where(s => _wishValue.TryGetValue(s, out var v) && v > 0).OrderByDescending(s => _wishValue[s])
                 .Where(s => _filter.Length == 0 || s.Info.Name.IndexOf(_filter, StringComparison.OrdinalIgnoreCase) >= 0
                             || s.Info.Code.Equals(_filter, StringComparison.OrdinalIgnoreCase) || s.Year.StartsWith(_filter))
@@ -509,7 +929,9 @@ namespace YgoCampaign.Game
             _dp.text = $"{profile.Dp:N0} DP";
             _meta.text = $"{era} · {profile.Collection.Total} cards · {profile.PacksOpened} pack{(profile.PacksOpened == 1 ? "" : "s")}";
             for (int i = _list.childCount - 1; i >= 0; i--) Destroy(_list.GetChild(i).gameObject);
-            int pages = Math.Max(1, (_rows.Count + PerPage - 1) / PerPage);
+            _lcView = null;
+            _lcTeaserText = null;
+            int pages =Math.Max(1, (_rows.Count + PerPage - 1) / PerPage);
             _page = Mathf.Clamp(_page, 0, pages - 1);
             var all = _state.Shop?.Sets ?? (IReadOnlyList<PackSet>)Array.Empty<PackSet>();
             int onSale = all.Count(s => int.TryParse(s.Year, out var y) && y <= year);
@@ -572,6 +994,13 @@ namespace YgoCampaign.Game
                 case ShelfRowKind.More:
                     Typography.Italic(Ui.Text(Ui.Box(rt, 14, 0, 790, 64), r.Header, TextRole.Small, T.TextFaint, TextAnchor.MiddleLeft));
                     Ui.Clickable(rt, () => ToggleBack(true), style: HoverStyle.Row);
+                    break;
+                case ShelfRowKind.Note when ReferenceEquals(r, _lcRow):
+                    DrawLastCall(rt, slot);
+                    break;
+                case ShelfRowKind.Note when ReferenceEquals(r, _lcTeaserRow):
+                    // Before Late: the section's footer (13.2), Small and dim.
+                    _lcTeaserText = Ui.OneLine(Ui.Text(Ui.Box(rt, 14, 0, 790, 64), r.Header, TextRole.Small, T.TextDim, TextAnchor.MiddleLeft), UiTheme.Floor);
                     break;
                 case ShelfRowKind.Note:
                     // TODAY AT GUS'S's line with no set: the eve's teaser ("Tomorrow: Tournament Packs at the counter.").
@@ -1118,6 +1547,7 @@ namespace YgoCampaign.Game
                 // Prize Packs: the next one won; a Recipe Book pack: another bought there; the shop's: the next one bought (or another).
                 if (_prizing) { if (_prizeQueue.Count > 0) OpenPrize(_prizeTitle, _prizeQueue.Dequeue()); }
                 else if (_showing == Showing.Recipe) RecipeAnother();
+                else if (_showing == Showing.LastCall) { if (_lcPacks.Count > 0) LastCallPack(); }
                 else if (_openSet != null) OpenPack(_openSet);
             }, TextRole.Label);
             _openAnother.targetGraphic.color = T.Primary; // the opening screen's one primary
@@ -1172,6 +1602,13 @@ namespace YgoCampaign.Game
                          + (sold > 0 ? $", {sold} identical extra cop{(sold == 1 ? "y" : "ies")} sold for {refund} DP" : "")
                          + (IsReal(_openSet) && total > 0 && owned > before ? $" · Set {owned}/{total} (+{owned - before})" : "") + ".";
                 if (unlocks.Length > 0) opened += $" <color={T.GoldSoftHex}>{unlocks}</color>";
+            }
+            if (_showing == Showing.LastCall && _lcPacks.Count > 0)
+            {
+                // Last call's packs were opened at the buy (the engine's): the ones not shown are already in the collection.
+                int packs = _lcPacks.Count;
+                _lcPacks.Clear();
+                opened = $"The other {packs} pack{(packs == 1 ? "" : "s")} of Gus's last call went straight into your collection.";
             }
             StopAllCoroutines();
             EndMoments();
@@ -2136,11 +2573,11 @@ namespace YgoCampaign.Game
             }
             var best = _pack.OrderByDescending(c => c.Pull.Rarity).First();
             var news = _pack.Count(c => c.New);
-            if (_showing == Showing.Recipe || _showing == Showing.Showcase)
+            if (_showing == Showing.Recipe || _showing == Showing.Showcase || _showing == Showing.LastCall)
             {
                 int extra = _pack.Count(c => !c.Added.Kept);
-                _openingSummary.text = $"{_pack.Count} cards · {news} new · best pull: {CardFoil.ColoredName(best.Pull.Rarity)} {_cards.Get(best.Pull.Code)?.Name}"
-                                       + (extra > 0 ? $" · {extra} identical extra cop{(extra == 1 ? "y" : "ies")} sold" : "")
+                _openingSummary.text = $"{_pack.Count} card{(_pack.Count == 1 ? "" : "s")} · {news} new · best pull: {CardFoil.ColoredName(best.Pull.Rarity)} {_cards.Get(best.Pull.Code)?.Name}"
+                                       + (extra > 0 ? $" · {extra} identical extra cop{(extra == 1 ? "y" : "ies")} sold" + (_showing == Showing.LastCall && _refund > 0 ? $" for {_refund:N0} DP" : "") : "")
                                        + $" · You have <color={T.GoldHex}>{_state.Profile!.Dp:N0} DP</color>";
                 return;
             }

@@ -255,6 +255,8 @@ namespace YgoCampaign.Game
             if (!ReferenceEquals(profile, Profile)) return;
             if (calendar.ChallengesOn) Career.OnDayStarted(profile, calendar, oldDay, newDay, mode => ModeOpen(profile, mode));
             if (Shelves() is ShopShelves shelves) GusPick.Choose(calendar, shelves);
+            // Gus's Last call (5.1): chosen right after the Pick (it never draws the Pick's set), saved by the turn's own save.
+            EnsureLastCall(calendar, profile);
             // The save's first turn: Old Gus's "calendar" scene, for the next campaign screen (or the results that turned it).
             if (!profile.Seen.Contains(Story.CalendarEvent) && !AlleyNoticeEvents.Contains(Story.CalendarEvent))
                 QueueAlleyStory(new[] { Story.CalendarEvent }, new Dictionary<string, string>());
@@ -371,6 +373,7 @@ namespace YgoCampaign.Game
                 changed = true;
             }
             changed |= GusPick.EnsureToday(c, Shelves);
+            changed |= EnsureLastCall(c, Profile);
             // Stage 2: today's daily when its line is missing (a Stage 1 save, an old save's first load); pays nothing.
             var profile = Profile!;
             changed |= c.ChallengesOn && Career.EnsureDaily(profile, c, mode => ModeOpen(profile, mode));
@@ -384,6 +387,7 @@ namespace YgoCampaign.Game
         {
             if (Calendar is not GameCalendar c || Profile is not Profile profile) return;
             GusPick.EnsureToday(c, Shelves);
+            EnsureLastCall(c, profile);
             if (c.ChallengesOn) Career.EnsureDaily(profile, c, mode => ModeOpen(profile, mode));
         }
 
@@ -418,11 +422,23 @@ namespace YgoCampaign.Game
             Profile != null && Calendar is GameCalendar c && c.ChallengesOn ? Career.DailyLine(Profile, c) : null;
 
         /// <summary>
-        /// What Close up would forfeit ("Trap Day is met but needs one more duel today to pay."), or null: the engine's
+        /// What Close up would forfeit ("Trap Day is met but needs one more duel today to pay. Gus's last call goes with it."), or null: the engine's
         /// <see cref="Accomplishments.ForfeitNote"/> as it words it, the weeklies' names cut to two ("Five Good Days, Round Robin
         /// and 2 more are met but need six more duels this week to pay.") so the note keeps its one box.
         /// </summary>
         public string? CloseUpForfeit()
+        {
+            // Spec 5.3: Stage 2's clauses first, then "Gus's last call goes with it.", then "Your overtime goes with it.", each
+            // only when true.
+            var parts = new List<string>();
+            if (Stage2Forfeit() is string stage2) parts.Add(stage2);
+            if (LastCall.CloseUpLine(Calendar) is string last) parts.Add(last);
+            if (Overtime.CloseUpLine(Calendar) is string ot) parts.Add(ot);
+            return parts.Count == 0 ? null : string.Join(" ", parts);
+        }
+
+        /// <summary>Stage 2's part of <see cref="CloseUpForfeit"/>: the held daily and weeklies (null: none).</summary>
+        private string? Stage2Forfeit()
         {
             if (Profile is not Profile p || Calendar is not GameCalendar c || !c.ChallengesOn || Career.ForfeitNote(p, c) == null) return null;
             var lines = new List<string>();
@@ -471,6 +487,133 @@ namespace YgoCampaign.Game
             foreach (var d in heldBefore)
                 if (Career.StateOf(p, c, d) != Accomplishments.ChallengeState.Held)
                     _turnForfeits.Add($"{d.Name} was met, but the {(d.Scope == AccScope.Day ? "day" : "week")} ended before it could pay.");
+        }
+
+        // ---- Last call and Overtime (docs/dev/DAYTIME-SPEC-2026-12-02.md 5, Stage D2) -----------------------------------
+        // The only callers of LastCall.Buy and Overtime.Buy in the app; every DP move is the engine's (Profile.Spend/Earn).
+
+        /// <summary>
+        /// What Last call reads from today's shop: the shelves, today's Pick, the Tournament shelf, today's product, the
+        /// catalog, printings, card data, circuits, the shop year and the saved decks; Daytime = the calendar's. Null when the
+        /// shop can't be built (no save, no catalog or printings, no calendar). Never throws.
+        /// </summary>
+        public LastCallShop? LastCallShop()
+        {
+            try
+            {
+                if (Profile == null || Shop == null || _printings == null || Calendar is not GameCalendar c) return null;
+                if (Shelves() is not ShopShelves shelves) return null;
+                return new LastCallShop
+                {
+                    Shelves = shelves,
+                    Pick = GusPick.Today(c, shelves),
+                    Tournament = Tournament,
+                    Product = Schedule.ProductToday(c.Weekday),
+                    Catalog = Shop,
+                    Printings = _printings,
+                    Cards = _cards,
+                    Circuits = Circuits,
+                    ShopYear = ShopYear,
+                    SavedDecks = SavedDecks(),
+                    Daytime = c.Daytime,
+                };
+            }
+            catch (Exception ex)
+            {
+                UnityEngine.Debug.LogWarning($"lastcall: the shop couldn't be built: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>Today's Last call while it's shown (Late, Day &gt;= 1), bought or not; else null.</summary>
+        public LastCallOffer? LastCallShown() => LastCall.Shown(Calendar);
+
+        /// <summary>Today's price for the shown offer (0: none shown, or it can't be priced now).</summary>
+        public int LastCallQuote()
+        {
+            if (Profile is not Profile p || Calendar is not GameCalendar c || LastCall.Shown(c) is not LastCallOffer offer) return 0;
+            return LastCallShop() is LastCallShop shop ? LastCall.Quote(offer, p, shop, c) : 0;
+        }
+
+        /// <summary>Why the shown offer can't be bought now (<see cref="LastCall.BuyBlocked"/>); null when it can.</summary>
+        public string? LastCallBlocked()
+        {
+            if (Profile is not Profile p || Calendar is not GameCalendar c) return "No last call today";
+            var offer = LastCall.Shown(c) ?? c.State.LastCall;
+            if (offer == null) return "No last call today";
+            if (LastCallShop() is not LastCallShop shop) return "No last call today";
+            return LastCall.BuyBlocked(p, c, offer, shop);
+        }
+
+        /// <summary>Buys today's Last call at the price the screen showed (refused, nothing paid, on a stale price); saves on success.</summary>
+        public LastCallPurchase? BuyLastCall(int shownPrice)
+        {
+            if (Profile is not Profile p || Calendar is not GameCalendar c || LastCallShop() is not LastCallShop shop) return null;
+            var bought = LastCall.Buy(p, c, shop, shownPrice);
+            if (bought != null) Save();
+            return bought;
+        }
+
+        /// <summary>
+        /// The shop footer's "Gus does a last call before closing.": the parts of the day on, Day &gt;= 1, a lastcall: rule, the
+        /// slot before lastcall's, and today's deal chosen and unbought.
+        /// </summary>
+        public bool LastCallTeaser()
+        {
+            if (Calendar is not GameCalendar c || !c.SlotsOn || c.Day < 1) return false;
+            var d = c.Daytime;
+            if (d.LastCallSlot.Length == 0 || d.LastCallKinds.Count == 0 || c.Slot is not DaySlot now) return false;
+            int lateIndex = d.Slots.ToList().FindIndex(s => s.Id.Equals(d.LastCallSlot, StringComparison.OrdinalIgnoreCase));
+            int nowIndex = d.Slots.ToList().FindIndex(s => s.Id == now.Id);
+            if (lateIndex < 0 || nowIndex < 0 || nowIndex >= lateIndex) return false;
+            var offer = c.State.LastCall;
+            return offer != null && offer.Day == c.Day && offer.Kind != LastCallOffer.None && LastCall.Known(offer.Kind) && !offer.Bought;
+        }
+
+        /// <summary>Checks only: re-chooses today's deal as <paramref name="kind"/> through the real candidate and price code; saved. Never used by play.</summary>
+        public LastCallOffer? DebugLastCall(string kind)
+        {
+            if (Profile is not Profile p || Calendar is not GameCalendar c || LastCallShop() is not LastCallShop shop) return null;
+            var offer = LastCall.Choose(c, p, shop, c.YesterdayLastCallKind, kind);
+            Save();
+            return offer;
+        }
+
+        /// <summary>Today's Overtime price by the highest band reached (0: none).</summary>
+        public int OvertimePrice() =>
+            Profile is Profile p && Calendar is GameCalendar c ? Overtime.Price(c, p, Circuits) : 0;
+
+        /// <summary>Null when Overtime can be bought now, else the engine's reason (<see cref="Overtime.Blocked"/>).</summary>
+        public string? OvertimeBlocked() =>
+            Profile is Profile p && Calendar is GameCalendar c ? Overtime.Blocked(c, p, Circuits) : "The calendar is off";
+
+        /// <summary>Buys today's Overtime (<see cref="Overtime.Buy"/>: Profile.Spend under calendar.overtime); saves on success.</summary>
+        public bool BuyOvertime()
+        {
+            if (Profile is not Profile p || Calendar is not GameCalendar c) return false;
+            if (!Overtime.Buy(c, p, Circuits)) return false;
+            Save();
+            return true;
+        }
+
+        /// <summary>One shop-hours "overtime" line ("Old Gus: “...”"), or null.</summary>
+        public string? OvertimeLine()
+        {
+            if (Profile == null || Calendar == null) return null;
+            var line = Voice.Pick(Overtime.Hook, Profile, Circuits, new Dictionary<string, string>());
+            if (line == null || line.Text.Length == 0) return null;
+            return line.IsLabel ? line.Text : $"{CharacterName(line.Speaker)}: “{line.Text}”";
+        }
+
+        /// <summary>Today's Last call chosen when today has none (at the start, at load); true when it wrote one. Never throws.</summary>
+        private bool EnsureLastCall(GameCalendar c, Profile profile)
+        {
+            try { return LastCall.EnsureToday(c, profile, LastCallShop); }
+            catch (Exception ex)
+            {
+                UnityEngine.Debug.LogWarning($"lastcall: today's deal couldn't be chosen: {ex.Message}");
+                return false;
+            }
         }
 
         /// <summary>The campaign screen showed today (3.7 step 5): <see cref="CalendarState.SeenDay"/> = Day, saved.</summary>

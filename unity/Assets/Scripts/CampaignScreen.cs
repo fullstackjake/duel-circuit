@@ -2708,12 +2708,16 @@ namespace YgoCampaign.Game
         // every view of the screen (circuits, Library, Back Alley) while the calendar runs; nothing of it while it's off.
 
         private const float DayStripX = 1486, DayStripY = 1020;
+        /// <summary>Overtime's button (DAYTIME-SPEC 13.1, Stage D2): 220x46 between the chip and Close up; the chip moves left by this while it shows.</summary>
+        private const float OvertimeWidth = 220, OvertimeShift = OvertimeWidth + 14;
         private CalendarChip? _dayChip;
-        private Button? _closeUp;
-        private RectTransform? _dayNote;
+        private Button? _closeUp, _overtime;
+        private RectTransform? _dayNote, _dayNoteTextBox, _dayNoteOk;
         private Text? _dayNoteText;
-        private bool _closeUpArmed;
-        private int _noteShownAt = -1, _closeUpDisarmedAt = -1, _roadCostCheck;
+        private bool _closeUpArmed, _overtimeArmed;
+        private int _noteShownAt = -1, _closeUpDisarmedAt = -1, _overtimeDisarmedAt = -1, _roadCostCheck;
+        /// <summary>The chip's x as laid out now (DayStripX, or DayStripX - OvertimeShift while Overtime shows).</summary>
+        private float _dayChipX = DayStripX;
 
         /// <summary>For checks: the day note as last shown (tags out), and whether it shows now.</summary>
         public string DebugDayNote { get; private set; } = "";
@@ -2732,6 +2736,44 @@ namespace YgoCampaign.Game
         /// <summary>For checks: Close up's button as clicked.</summary>
         public void DebugCloseUp() => CloseUpClicked();
 
+        /// <summary>For checks: Overtime's button shown, its label now, the question it last asked; the button as clicked; its box.</summary>
+        public bool DebugOvertimeShown => _overtime != null && _overtime.gameObject.activeSelf;
+        public string DebugOvertimeLabel => _overtime != null ? _overtime.GetComponentInChildren<Text>().text : "";
+        public string DebugOvertimePrompt { get; private set; } = "";
+        public void DebugOvertime() => OvertimeClicked();
+        public Rect DebugOvertimeRect => _overtime != null && _overtime.gameObject.activeSelf ? CanvasRect((RectTransform)_overtime.transform) : default;
+        public Text? DebugOvertimeText => _overtime != null ? _overtime.GetComponentInChildren<Text>() : null;
+        /// <summary>For checks that click for real: screen points (pixels, bottom-left origin) of Overtime, Close up and the note's empty left part.</summary>
+        public Vector2? DebugOvertimeOnScreen => _overtime != null && _overtime.gameObject.activeInHierarchy ? OnScreen((RectTransform)_overtime.transform, 0.5f) : null;
+        public Vector2? DebugCloseUpOnScreen => _closeUp != null && _closeUp.gameObject.activeInHierarchy ? OnScreen((RectTransform)_closeUp.transform, 0.5f) : null;
+        public Vector2? DebugNoteOnScreen => _dayNote != null ? OnScreen(_dayNote, 0.02f) : null;
+
+        /// <summary>A mouse's left button went down this frame over <paramref name="button"/> (shown and active).</summary>
+        private static bool PressedOn(Button? button)
+        {
+            if (button == null || !button.gameObject.activeInHierarchy) return false;
+            var rt = (RectTransform)button.transform;
+            var canvas = rt.GetComponentInParent<Canvas>()?.rootCanvas;
+            var cam = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+                if (device.enabled && device is UnityEngine.InputSystem.Mouse m && m.leftButton.wasPressedThisFrame
+                    && RectTransformUtility.RectangleContainsScreenPoint(rt, m.position.ReadValue(), cam))
+                    return true;
+            return false;
+#else
+            return Input.GetMouseButtonDown(0) && RectTransformUtility.RectangleContainsScreenPoint(rt, Input.mousePosition, cam);
+#endif
+        }
+
+        private static Vector2 OnScreen(RectTransform rt, float fx)
+        {
+            var r = rt.rect;
+            var canvas = rt.GetComponentInParent<Canvas>()?.rootCanvas;
+            var cam = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            return RectTransformUtility.WorldToScreenPoint(cam, rt.TransformPoint(new Vector2(r.xMin + r.width * fx, r.center.y)));
+        }
+
         /// <summary>For checks: the boxes of the status line, the chip, Close up and the note (canvas space, 1920x1080).</summary>
         public (Rect status, Rect chip, Rect closeUp, Rect note) DebugDayStripRects =>
             (CanvasRect(_status.rectTransform), _dayChip != null ? CanvasRect(_dayChip.Box) : default, _closeUp != null ? CanvasRect((RectTransform)_closeUp.transform) : default,
@@ -2744,9 +2786,14 @@ namespace YgoCampaign.Game
         {
             _dayChip = null;
             _closeUp = null;
+            _overtime = null;
             _dayNote = null;
+            _dayNoteTextBox = null;
+            _dayNoteOk = null;
             _dayNoteText = null;
             _closeUpArmed = false;
+            _overtimeArmed = false;
+            _dayChipX = DayStripX;
             if (_state.Schedule.IsEmpty) return;
             var T = UiTheme.Current;
             _dayChip = CalendarChip.Create(_root, DayStripX, DayStripY);
@@ -2762,19 +2809,49 @@ namespace YgoCampaign.Game
             tip.Title = "Close up";
             tip.Body = "End the day now: tomorrow comes. Pays nothing.";
             _closeUp.gameObject.SetActive(false);
+            // Overtime (Stage D2): 14 after the moved chip, 14 short of Close up; shown only while buyable.
+            _overtime = Ui.BoxButton(_root, DayStripX - OvertimeShift + CalendarChip.Width + 14, DayStripY, OvertimeWidth, 46, "Overtime", OvertimeClicked, TextRole.Label);
+            _overtime.name = "OvertimeButton";
+            _overtime.targetGraphic.color = T.Button;
+            var otLabel = _overtime.GetComponentInChildren<Text>();
+            otLabel.resizeTextForBestFit = true;
+            otLabel.resizeTextMinSize = Mathf.Max(UiTheme.Floor, UiTheme.Size(TextRole.Small));
+            otLabel.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
+            var otTip = _overtime.gameObject.AddComponent<TipOnHover>();
+            otTip.Title = "Overtime";
+            otTip.Body = "One more time today, once a day, in the Late part. It buys time, not prizes. Nothing refunds it.";
+            _overtime.gameObject.SetActive(false);
             float width = DayStripX - 14 - 40;
             _dayNote = Ui.Box(_root, 40, 1014, width, 58);
             _dayNote.name = "DayNote";
             Ui.Image(_dayNote, T.Panel);
             Ui.Image(Ui.Box(_dayNote, 0, 0, 4, 58), T.Gold).raycastTarget = false;
-            _dayNoteText = Ui.Text(Ui.Box(_dayNote, 16, 2, width - 16 - 74, 54), "", TextRole.Small, T.Text, TextAnchor.MiddleLeft);
+            _dayNoteTextBox = Ui.Box(_dayNote, 16, 2, width - 16 - 74, 54);
+            _dayNoteText = Ui.Text(_dayNoteTextBox, "", TextRole.Small, T.Text, TextAnchor.MiddleLeft);
             _dayNoteText.supportRichText = true;
             _dayNoteText.resizeTextForBestFit = true;
             _dayNoteText.resizeTextMinSize = UiTheme.Floor;
             _dayNoteText.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
             _dayNoteText.raycastTarget = false;
-            Ui.BoxButton(_dayNote, width - 66, 11, 56, 36, "OK", DismissDayNote, TextRole.Label).targetGraphic.color = T.Button;
+            var ok = Ui.BoxButton(_dayNote, width - 66, 11, 56, 36, "OK", DismissDayNote, TextRole.Label);
+            ok.targetGraphic.color = T.Button;
+            _dayNoteOk = (RectTransform)ok.transform;
             _dayNote.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// The strip's x positions: the chip at DayStripX, or 234 further left while Overtime shows (13.1); the status line and the
+        /// note end 14 short of the chip either way. Close up never moves.
+        /// </summary>
+        private void LayDayStrip(bool overtime)
+        {
+            if (_dayChip == null) return;
+            _dayChipX = overtime ? DayStripX - OvertimeShift : DayStripX;
+            _dayChip.Box.anchoredPosition = new Vector2(_dayChipX, _dayChip.Box.anchoredPosition.y);
+            float width = _dayChipX - 14 - 40;
+            if (_dayNote != null) _dayNote.sizeDelta = new Vector2(width, _dayNote.sizeDelta.y);
+            if (_dayNoteTextBox != null) _dayNoteTextBox.sizeDelta = new Vector2(width - 16 - 74, _dayNoteTextBox.sizeDelta.y);
+            if (_dayNoteOk != null) _dayNoteOk.anchoredPosition = new Vector2(width - 66, _dayNoteOk.anchoredPosition.y);
         }
 
         /// <summary>The chip and Close up as the day stands (none without a save or a running calendar).</summary>
@@ -2784,13 +2861,20 @@ namespace YgoCampaign.Game
             var c = profile == null ? null : _state.Calendar;
             _dayChip.gameObject.SetActive(c != null);
             // The status line gives the strip its room only while the strip shows (the starter screen's long help keeps 1840).
-            _status.rectTransform.sizeDelta = new Vector2(c != null ? DayStripX - 14 - 40 : 1840, _status.rectTransform.sizeDelta.y);
+            // Overtime (Stage D2) shows only while it can be bought now; the chip makes room for it.
+            string? otBlocked = c != null ? _state.OvertimeBlocked() : "The calendar is off";
+            bool canOt = c != null && _overtime != null && otBlocked == null;
+            if (_overtime != null) _overtime.gameObject.SetActive(canOt);
+            if (!canOt) _overtimeArmed = false;
+            LayDayStrip(canOt);
+            _status.rectTransform.sizeDelta = new Vector2(c != null ? _dayChipX - 14 - 40 : 1840, _status.rectTransform.sizeDelta.y);
             if (c == null)
             {
                 _closeUp.gameObject.SetActive(false);
                 DismissDayNote();
                 return;
             }
+            if (canOt) _overtime!.GetComponentInChildren<Text>().text = _overtimeArmed ? "Sure?" : $"Overtime · {_state.OvertimePrice().ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} DP";
             var day = c.Today;
             var body = new List<string>();
             if (day.Line.Length > 0) body.Add(day.Line);
@@ -2799,6 +2883,11 @@ namespace YgoCampaign.Game
             if (c.FirstDay) body.Add($"The first day runs through the {(_state.Schedule.FirstDayUntil.Length > 0 ? _state.Schedule.FirstDayUntil : "Beginner Circuit")}");
             else body.Add(slot != null ? $"{slot.Name} · {c.TimeLeft} of {c.DayTime} time left today" : $"{c.TimeLeft} of {c.DayTime} time left today");
             if (holding != null) body.Add($"{holding} is on: the day waits until it's done");
+            // Stage D2 (13.1, 5.2): Late's Last call, and why Overtime isn't offered while it's Overtime's part of the day.
+            if (_state.LastCallShown() is LastCallOffer lastCall && !lastCall.Bought) body.Add("Late: Gus's last call is on");
+            if (otBlocked != null && (otBlocked.StartsWith("Overtime waits until ", StringComparison.Ordinal)
+                                      || otBlocked.StartsWith("Overtime is ", StringComparison.Ordinal) && otBlocked.EndsWith(" DP", StringComparison.Ordinal)))
+                body.Add(otBlocked);
             // The short Friday (owner decision 7): a weekday-only event on today and not started yet.
             foreach (var e in _state.Schedule.Events.Where(e => e.Days.Count > 0 && e.Days.Contains(c.Weekday) && !e.Target.EndsWith(":*", StringComparison.Ordinal)))
             {
@@ -2868,7 +2957,41 @@ namespace YgoCampaign.Game
                 _closeUpDisarmedAt = Time.frameCount;
                 if (_closeUp != null) _closeUp.GetComponentInChildren<Text>().text = "Close up";
             }
+            if (_overtimeArmed)
+            {
+                _overtimeArmed = false;
+                _overtimeDisarmedAt = Time.frameCount;
+                if (_overtime != null) _overtime.GetComponentInChildren<Text>().text = $"Overtime · {_state.OvertimePrice().ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} DP";
+            }
             _dayChip?.HideTag();
+        }
+
+        /// <summary>
+        /// Overtime (DAYTIME-SPEC 5.2, 13.1): the first click asks in the note ("One more time today for 1,500 DP? It buys time,
+        /// not prizes."), the second buys (CampaignState.BuyOvertime: the engine spends, the state saves). Then the strip shows
+        /// 5 pips and "Late · overtime", and one "overtime" line from Gus in the note when there is one.
+        /// </summary>
+        private void OvertimeClicked()
+        {
+            if (_state.Calendar == null || _state.Profile == null || _overtime == null) return;
+            if (_state.OvertimeBlocked() is string why) { _status.text = why; ShowDayStrip(_state.Profile); return; }
+            bool armed = _overtimeArmed || _overtimeDisarmedAt == Time.frameCount;
+            var price = _state.OvertimePrice().ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+            if (!armed)
+            {
+                if (_closeUpArmed) DismissDayNote(); // (one question at a time)
+                DebugOvertimePrompt = $"One more time today for {price} DP? It buys time, not prizes.";
+                ShowDayNote($"<color={UiTheme.Current.WarnHex}>{DebugOvertimePrompt}</color> Click Sure? to buy.");
+                _overtimeArmed = true;
+                _overtime.GetComponentInChildren<Text>().text = "Sure?";
+                return;
+            }
+            _overtimeArmed = false;
+            DismissDayNote();
+            if (!_state.BuyOvertime()) { _status.text = _state.OvertimeBlocked() ?? "Overtime couldn't be bought."; ShowDayStrip(_state.Profile); return; }
+            Refresh();
+            ShowDayStrip(_state.Profile);
+            if (_state.OvertimeLine() is string line) ShowDayNote($"<color={UiTheme.Current.TextSoftHex}>{line}</color>");
         }
 
         /// <summary>
@@ -2888,6 +3011,7 @@ namespace YgoCampaign.Game
             if (forfeit != null) prompt = prompt == null ? $"Close up for the day? {forfeit}" : $"{prompt} {forfeit}";
             if (prompt != null && !armed)
             {
+                if (_overtimeArmed) DismissDayNote(); // (one question at a time)
                 DebugCloseUpPrompt = prompt;
                 profile.Seen.Add(GameCalendar.CloseUpSeenKey);
                 // (With a forfeit the note is long: the button reading "Sure?" says the rest.)
@@ -3065,8 +3189,11 @@ namespace YgoCampaign.Game
         /// </summary>
         private void CalendarUpdate()
         {
+            // A press on the armed button (Overtime's or Close up's "Sure?") keeps the question: its click lands on the release,
+            // a later frame, and must find it still armed. Any other press, key or pad button dismisses and disarms.
             if (_dayNote != null && _dayNote.gameObject.activeSelf && IsOpen && Time.frameCount > _noteShownAt + 1
-                && !(_dayChip != null && _dayChip.Playing) && CalendarChip.AnyInput())
+                && !(_dayChip != null && _dayChip.Playing) && CalendarChip.AnyInput()
+                && !(_overtimeArmed && PressedOn(_overtime)) && !(_closeUpArmed && PressedOn(_closeUp)))
                 DismissDayNote();
             if (_state.Calendar == null || !RoadShown || ++_roadCostCheck % 5 != 0) return;
             bool offer = RoadButtons.Keys.Any(k => k.StartsWith("rent:", StringComparison.Ordinal)), duel = RoadButtons.ContainsKey("duel");
