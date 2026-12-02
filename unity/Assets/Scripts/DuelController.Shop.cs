@@ -74,6 +74,16 @@ namespace YgoCampaign.Game
                 yield break;
             }
             bool Real(PackSet s) => !SelectionPacks.IsHousePack(s) && !ImportShelf.IsImport(s);
+            // The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md; on, as the game ships): today's Pick is set to the oldest
+            // back-shelf set, one this check never buys, so every charge below is a set's own price (the Pick's own prices are
+            // -pickcheck's). With the calendar off there's no Pick and the shop is as before.
+            var calendar = _campaign.Calendar;
+            if (calendar != null && _campaign.Shelves() is ShopShelves startShelves && startShelves.Back.LastOrDefault(r => r.Set != null && Real(r.Set))?.Set is PackSet pickSet)
+            {
+                calendar.State.Picks[calendar.State.Day] = pickSet.Info.Code;
+                Debug.Log($"shop check: (today's Pick set to {pickSet.Info.Code}, a back-shelf set the check doesn't buy)");
+            }
+            string plate = calendar == null ? "GUS'S CARDS" : $"GUS'S CARDS · {GameCalendar.DayName(calendar.Weekday).ToUpperInvariant()}";
             // Forced levels: the EXP for each (the level is worked out from EXP).
             void AddLevels(int n)
             {
@@ -84,14 +94,17 @@ namespace YgoCampaign.Game
             yield return Visit();
             yield return Shot("1-fresh");
             yield return FaceAudit(Report, "the shop's shelf", ScreenRoot("ShopCanvas"), 5);
-            Report($"the plate reads {_shop.DebugPlate}", _shop.DebugPlate == "GUS'S CARDS");
+            Report($"the plate reads {_shop.DebugPlate}", _shop.DebugPlate == plate);
             Report($"the default pick is {_shop.DebugSelected?.Info.Code}", _shop.DebugSelected?.Info.Code == "DB2");
             var rows = _shop.DebugRows;
             var featured = Section(ShelfSection.Featured);
             var live = featured.Where(r => !r.Locked).Select(r => r.Set!.Info.Code).ToList();
             var soon = featured.Where(r => r.Locked).ToList();
-            Report($"{rows.FirstOrDefault()?.Header}: {string.Join(", ", live)}, then {string.Join(", ", soon.Select(r => $"{r.Set!.Info.Code} (soon, level {r.OpensAtLevel})"))}",
-                rows.FirstOrDefault()?.Header == "FOR THE BEGINNER CIRCUIT" && live.SequenceEqual(new[] { "DB2", "DB1", "DR1", "FET" })
+            // With the calendar on, TODAY AT GUS'S comes first (the Pick), then the featured shelf.
+            var headers = rows.Where(r => r.Kind == ShelfRowKind.Header).Select(r => r.Header).ToList();
+            var featuredHeader = calendar == null ? headers.FirstOrDefault() : headers.ElementAtOrDefault(1);
+            Report($"{string.Join(", then ", headers.Take(calendar == null ? 1 : 2))}: {string.Join(", ", live)}, then {string.Join(", ", soon.Select(r => $"{r.Set!.Info.Code} (soon, level {r.OpensAtLevel})"))}",
+                (calendar == null || headers.FirstOrDefault() == ShopShelves.TodayHeader) && featuredHeader == "FOR THE BEGINNER CIRCUIT" && live.SequenceEqual(new[] { "DB2", "DB1", "DR1", "FET" })
                 && soon.Count >= 1 && featured.SkipWhile(r => !r.Locked).All(r => r.Locked) && soon.All(r => r.OpensAtLevel > profile.Level));
             Report($"the back shelves are one collapsed row ({rows.FirstOrDefault(r => r.Kind == ShelfRowKind.BackToggle)?.Header})",
                 rows.Count(r => r.Kind == ShelfRowKind.BackToggle) == 1 && !rows.Any(r => r.Section == ShelfSection.BackCatalog && r.Kind == ShelfRowKind.Set));
@@ -805,6 +818,7 @@ namespace YgoCampaign.Game
                 foreach (var set in shelvesNow?.OnSale ?? new List<PackSet>())
                 {
                     if (set.Info.Name.Length > 40) continue; // its row's name line whole
+                    if (set.Info.Code == _campaign.TodayPick()?.Info.Code) continue; // the Pick sells at Gus's price (-pickcheck's)
                     foreach (var code in set.Pool.Values.SelectMany(c => c).Distinct())
                     {
                         if (profile.Collection.Count(code) > 0 || _cardPack!.Get(code) == null) continue;

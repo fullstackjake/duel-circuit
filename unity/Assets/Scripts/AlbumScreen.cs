@@ -58,6 +58,8 @@ namespace YgoCampaign.Game
         public Archetypes Archetypes = Archetypes.Empty;
         /// <summary>Buy one pack through the shop (its confirm, its charge, its opening); the callback runs after Done.</summary>
         public Action<PackSet, Action>? BuyPack;
+        /// <summary>A pack's price today as the shop quotes it (Gus's Pick, docs/dev/CALENDAR-SPEC-2026-12-01.md 5.1); unset, the set's own price.</summary>
+        public Func<PackSet, int>? PackPrice;
 
         public event Action? Closed;
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;

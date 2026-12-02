@@ -40,6 +40,7 @@ namespace YgoCampaign.Game
                 Own = Collection.Count(code),
                 Owned = Collection.Owned(code),
                 Dp = Profile.Dp,
+                Price = PackPrice, // today's quote (Gus's price on the Pick)
                 LaterLine = LaterLine,
                 HoverMoves = false, // (the pack rows move the cursor on a click, not a hover)
                 // Any card: no cup's pool here.
@@ -77,9 +78,10 @@ namespace YgoCampaign.Game
             if (BuyPack == null || Buying) return;
             int dp = Profile.Dp;
             var set = offer.Set;
-            if (dp < set.Price)
+            int price = PackPrice?.Invoke(set) ?? set.Price; // what the shop will charge today
+            if (dp < price)
             {
-                _find.Message($"Not enough DP: a pack costs {set.Price:N0} DP, you have {dp:N0}. Win campaign duels for more.", T.Bad);
+                _find.Message($"Not enough DP: a pack costs {price:N0} DP, you have {dp:N0}. Win campaign duels for more.", T.Bad);
                 return;
             }
             uint code = _findCode;

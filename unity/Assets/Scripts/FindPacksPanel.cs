@@ -28,6 +28,8 @@ namespace YgoCampaign.Game
             /// <summary>Copies held now (not at the desk), and owned as the Trader counts (desk copies too).</summary>
             public int Own, Owned;
             public int Dp;
+            /// <summary>A pack's price today as the shop quotes it (Gus's Pick); null: the set's own price.</summary>
+            public Func<PackSet, int>? Price;
             /// <summary>Non-null: the later packs as this one line (no set, year or odds); null: each as a greyed row.</summary>
             public string? LaterLine;
             /// <summary>Pointing at a row moves the cursor there (the editor's); else only a click does.</summary>
@@ -156,8 +158,9 @@ namespace YgoCampaign.Game
                 Button? buy = null;
                 if (sale)
                 {
-                    bool afford = spec.Dp >= set.Price;
-                    Typography.Counter(Line(row, 620, 0, 150, h, $"{set.Price:N0} DP", TextRole.Body, afford ? T.Gold : T.Bad, TextAnchor.MiddleRight));
+                    int price = spec.Price?.Invoke(set) ?? set.Price;
+                    bool afford = spec.Dp >= price;
+                    Typography.Counter(Line(row, 620, 0, 150, h, $"{price:N0} DP", TextRole.Body, afford ? T.Gold : T.Bad, TextAnchor.MiddleRight));
                     var offer = o;
                     buy = Ui.BoxButton(row, 790, (h - 40) / 2, 130, 40, "Buy", () => spec.Buy(offer), TextRole.Label);
                     if (!afford)
@@ -166,7 +169,7 @@ namespace YgoCampaign.Game
                         buy.GetComponentInChildren<Text>().color = T.Text.WithAlpha(0.4f);
                         var tip = buy.gameObject.AddComponent<TipOnHover>();
                         tip.Title = "Buy";
-                        tip.Body = $"Not enough DP: this pack costs {set.Price:N0} DP, you have {spec.Dp:N0}.";
+                        tip.Body = $"Not enough DP: this pack costs {price:N0} DP, you have {spec.Dp:N0}.";
                     }
                 }
                 else

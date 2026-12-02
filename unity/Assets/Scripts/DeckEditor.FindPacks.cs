@@ -27,6 +27,9 @@ namespace YgoCampaign.Game
         public Action<PackSet, Action>? BuyPackFromEditor;
         /// <summary>Campaign only: your DP (the panel's balance and which Buy buttons are on).</summary>
         public Func<int>? DuelPoints;
+        /// <summary>Campaign: a pack's price today as the shop quotes it (Gus's Pick, docs/dev/CALENDAR-SPEC-2026-12-01.md 5.1);
+        /// unset, the set's own price.</summary>
+        public Func<PackSet, int>? PackPrice;
 
         /// <summary>Find in packs is offered: a campaign opening with the shop's packs to look in.</summary>
         private bool FindOffered => OwnedCards != null && PacksWithCard != null && (IsOwnCollection?.Invoke(OwnedCards) ?? true);
@@ -89,6 +92,7 @@ namespace YgoCampaign.Game
                 Own = OwnedCards?.Count(key) ?? 0,
                 Owned = OwnedCards?.Owned(key) ?? 0,
                 Dp = DuelPoints?.Invoke() ?? 0,
+                Price = PackPrice,
                 LaterLine = null,
                 HoverMoves = true,
                 // The Card Trader's row (DeckEditor.FindTrader), above the packs, while you have a Card Token.
@@ -132,9 +136,10 @@ namespace YgoCampaign.Game
             if (_findCard == null || BuyPackFromEditor == null || _buying) return;
             int dp = DuelPoints?.Invoke() ?? 0;
             var set = offer.Set;
-            if (dp < set.Price)
+            int price = PackPrice?.Invoke(set) ?? set.Price; // today's quote (Gus's price on the Pick)
+            if (dp < price)
             {
-                _find.Message($"Not enough DP: a pack costs {set.Price:N0} DP, you have {dp:N0}. Win campaign duels for more.", T.Bad);
+                _find.Message($"Not enough DP: a pack costs {price:N0} DP, you have {dp:N0}. Win campaign duels for more.", T.Bad);
                 return;
             }
             var card = _findCard;

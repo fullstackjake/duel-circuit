@@ -45,6 +45,13 @@ namespace YgoCampaign.Game
         private TagContext? _tags;
         private List<ShelfRow> _rows = new List<ShelfRow>();
         private readonly Dictionary<PackSet, ShelfRow> _rowOf = new Dictionary<PackSet, ShelfRow>();
+        // The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md 5 and 10), worked out at each Restock: today's Pick (lifted
+        // into TODAY AT GUS'S; whether it came off the featured shelf, so it keeps its box), and the counter product today
+        // (the Tournament Pack's set, never on OnSale). All null with the calendar off.
+        private PackSet? _pick;
+        private bool _pickFeatured;
+        private PackSet? _productSet;
+        private CalendarProduct? _product;
         private PackSet? _selected;
         /// <summary>The back shelves' row is selected (its line in the detail panel).</summary>
         private bool _backSelected;
@@ -171,6 +178,15 @@ namespace YgoCampaign.Game
             }
             Restock();
             _plate.text = _state.Voice.Pick("header", profile, _state.Circuits, NoFill)?.Text ?? "CARD SHOP";
+            _plate.fontSize = _plateSize;
+            // With the weekday, the plate keeps a gap before the DP counter beside it (its box narrowed; "GUS'S CARDS" alone is the same).
+            _plate.rectTransform.sizeDelta = new Vector2(Calendar != null ? 280 : 300, _plate.rectTransform.sizeDelta.y);
+            if (Calendar is GameCalendar today)
+            {
+                // "GUS'S CARDS · FRIDAY", on one line in the plate (smaller for the longer days).
+                _plate.text += " · " + GameCalendar.DayName(today.Weekday).ToUpperInvariant();
+                Ui.OneLine(_plate, UiTheme.Size(TextRole.Label));
+            }
             if (visit)
             {
                 // Gus's line for the visit (an arrival takes it), and the featured shelf's (call after Visit: see ShopVoice.Footer).
@@ -245,6 +261,7 @@ namespace YgoCampaign.Game
             Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), T.Deep);
             _plate = Ui.Text(Ui.Box(_root, 40, 0, 300, 90), "CARD SHOP", TextRole.Title, T.Sign, TextAnchor.MiddleLeft);
             Typography.Strong(_plate);
+            _plateSize = _plate.fontSize;
             _dp = Typography.Counter(Ui.Text(Ui.Box(_root, 340, 10, 490, 40), "", TextRole.Heading, T.Gold, TextAnchor.MiddleLeft));
             _meta = Ui.Text(Ui.Box(_root, 340, 50, 490, 30), "", TextRole.Small, T.TextDim, TextAnchor.MiddleLeft);
             _meta.resizeTextForBestFit = true;
@@ -283,10 +300,125 @@ namespace YgoCampaign.Game
             _rowOf.Clear();
             _rowLine.Clear();
             _why.Clear();
+            _pick = _productSet = null;
+            _product = null;
+            _pickFeatured = false;
             if (_shelves == null) return;
-            foreach (var r in _shelves.Featured.Concat(_shelves.NewArrivals).Concat(_shelves.House).Concat(_shelves.Imports).Concat(_shelves.Back))
+            LiftToday();
+            foreach (var r in _shelves.Today.Concat(_shelves.Featured).Concat(_shelves.NewArrivals).Concat(_shelves.House).Concat(_shelves.Imports).Concat(_shelves.Back))
                 if (r.Set != null && !_rowOf.ContainsKey(r.Set)) _rowOf[r.Set] = r;
         }
+
+        // ---- The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md 5 and 10) ------------------------------------------
+
+        private int _plateSize;
+        private GameCalendar? Calendar => _state.Calendar;
+
+        /// <summary>
+        /// TODAY AT GUS'S for this visit: the day's Pick lifted out of its section (it shows once), with the day's reason; the
+        /// counter product's set on its days (the Tournament Pack), else the eve's teaser line. Nothing with the calendar off.
+        /// </summary>
+        private void LiftToday()
+        {
+            if (_shelves == null || !(Calendar is GameCalendar cal)) return;
+            _pick = GusPick.Today(cal, _shelves);
+            _pickFeatured = _pick != null && _shelves.Featured.Any(r => ReferenceEquals(r.Set, _pick) && !r.Locked);
+            if (cal.Schedule.ProductToday(cal.Weekday) is CalendarProduct product && product.Kind == "tournament"
+                && _state.Tournament?.For(_state.ShopYear) is PackSet sold)
+            {
+                _product = product;
+                _productSet = sold;
+            }
+            var circuit = _shelves.Shelf == FeaturedShelves.PostGame ? "champion" : _shelves.Shelf;
+            var reason = _pick == null ? "" : GusPick.Reason(cal.Today, _pick, circuit);
+            var teaser = _productSet == null && cal.Schedule.ProductToday((cal.Weekday + 1) % 7) is CalendarProduct next
+                ? $"Tomorrow: {next.Name}s at the counter." : "";
+            _shelves.LiftToday(_pick, reason, _productSet, _productSet == null ? teaser : "");
+        }
+
+        /// <summary>Today's Pick (by code: the editor's Find in packs passes its own shelves' copy).</summary>
+        private bool IsPick(PackSet set) => _pick != null && set.Info.Code == _pick.Info.Code;
+
+        /// <summary>The counter product's set today (the Tournament Pack).</summary>
+        private bool IsProduct(PackSet set) => _productSet != null && ReferenceEquals(set, _productSet);
+
+        /// <summary>The counter product's packs still for sale today (0 when there's none).</summary>
+        private int ProductLeft() =>
+            Calendar is GameCalendar cal && _product != null && _state.Tournament is TournamentShelf shelf ? shelf.Left(cal, _product) : 0;
+
+        /// <summary>
+        /// The prices of the next <paramref name="n"/> packs of a set today (5.1's quote): Gus's price on the Pick's first
+        /// packs of the day, the set's own price otherwise (and always with the calendar off). Every buy path reads this,
+        /// never <see cref="PackSet.Price"/> alone.
+        /// </summary>
+        private IReadOnlyList<int> Quote(PackSet set, int n) =>
+            IsProduct(set) ? Enumerable.Repeat(set.Price, Math.Max(0, n)).ToList() : GusPick.Quote(Calendar, set, _pick, n);
+
+        /// <summary>How many of these prices are Gus's (below the set's own).</summary>
+        private static int AtGusPrice(PackSet set, IReadOnlyList<int> prices) => prices.Count(p => p < set.Price);
+
+        /// <summary>
+        /// Pays for packs at <paramref name="prices"/> (today's quote): the counter product through its shelf (its limit a
+        /// day), any other set through <see cref="GusPick.Buy"/> (Gus's-price packs under packs.pick, the rest under the
+        /// set's sink; with the calendar off, exactly the old <c>Spend(set.Sink, cost)</c>). False: nothing was paid.
+        /// </summary>
+        private bool Charge(PackSet set, IReadOnlyList<int> prices)
+        {
+            var profile = _state.Profile!;
+            if (IsProduct(set))
+            {
+                if (!(Calendar is GameCalendar cal) || !(_state.Tournament is TournamentShelf shelf) || _product == null) return false;
+                if (shelf.Left(cal, _product) < prices.Count || profile.Dp < prices.Sum()) return false;
+                foreach (var _ in prices)
+                    if (!shelf.Buy(profile, cal, _product, set)) return false;
+                return true;
+            }
+            return GusPick.Buy(profile, Calendar, set, _pick, prices);
+        }
+
+        /// <summary>
+        /// A pack's price today as the shop would charge it (the editor's Find in packs asks before it hands the pack over):
+        /// Gus's price on the Pick's next pack, else the set's own. Works out the Pick on fresh shelves (no side effects).
+        /// </summary>
+        public int PriceToday(PackSet set)
+        {
+            var calendar = Calendar;
+            if (calendar == null) return set.Price;
+            var shelves = _state.Shelves();
+            var pick = shelves == null ? null : GusPick.Today(calendar, shelves);
+            return GusPick.Quote(calendar, set, pick, 1)[0];
+        }
+
+        /// <summary>The product sold out today: "No Tournament Packs left today: Gus sells 5 a Saturday."</summary>
+        private string SoldOutLine() => _product == null ? "None left today."
+            : $"No {_product.Name}s left today: Gus sells {_product.Limit} a {GameCalendar.DayName(Calendar?.Weekday ?? 0)}.";
+
+        /// <summary>The opening's "Another" for a set: its next quote.</summary>
+        private string AnotherLabel(PackSet set) => $"Another · {Quote(set, 1)[0]} DP";
+
+        /// <summary>For checks: today's Pick on the shelves, the product's set, its packs left, and the quote for n packs.</summary>
+        public PackSet? DebugPick => _pick;
+        public PackSet? DebugProduct => _productSet;
+        public int DebugProductLeft => ProductLeft();
+        public IReadOnlyList<int> DebugQuote(PackSet set, int n) => Quote(set, n);
+        /// <summary>For checks: the detail's button labels (no markup), and the plate's text fits its box on one line.</summary>
+        public List<string> DebugDetailButtons() => _detail.GetComponentsInChildren<Button>().Select(b => StripTags(b.GetComponentInChildren<Text>()?.text ?? "")).ToList();
+        public bool DebugPlateFits
+        {
+            get
+            {
+                // Measured as Ui.OneLine fits it (the plate's own font, style and scale), and clear of the DP counter beside it.
+                var settings = _plate.GetGenerationSettings(Vector2.zero);
+                settings.resizeTextForBestFit = false;
+                settings.horizontalOverflow = HorizontalWrapMode.Overflow;
+                float width = _plate.cachedTextGeneratorForLayout.GetPreferredWidth(_plate.text, settings) / _plate.pixelsPerUnit;
+                return width <= _plate.rectTransform.rect.width + 1 && _plate.fontSize >= UiTheme.Floor && !_plate.text.EndsWith("…");
+            }
+        }
+        /// <summary>For checks: the shop's root (texts under it are measured for overflow).</summary>
+        public RectTransform DebugRoot => _root;
+        /// <summary>For checks: refreshes the stock (as after a buy) and shows the list again, the selection kept.</summary>
+        public void DebugRestock() { Restock(); _rows = RowsNow(); if (_selected != null) Select(_selected, page: true); else ShowList(); }
 
         /// <summary>
         /// Sets you can buy, each once, in the list's order: the featured shelf's live sets (released by the shop's year:
@@ -437,6 +569,10 @@ namespace YgoCampaign.Game
                     Typography.Italic(Ui.Text(Ui.Box(rt, 14, 0, 790, 64), r.Header, TextRole.Small, T.TextFaint, TextAnchor.MiddleLeft));
                     Ui.Clickable(rt, () => ToggleBack(true), style: HoverStyle.Row);
                     break;
+                case ShelfRowKind.Note:
+                    // TODAY AT GUS'S's line with no set: the eve's teaser ("Tomorrow: Tournament Packs at the counter.").
+                    Ui.OneLine(Ui.Text(Ui.Box(rt, 14, 0, 790, 64), r.Header, TextRole.Small, T.TextDim, TextAnchor.MiddleLeft), UiTheme.Floor);
+                    break;
                 default:
                     DrawSet(rt, r, slot);
                     break;
@@ -455,24 +591,63 @@ namespace YgoCampaign.Game
             if (real && PackCatalog.IsRaritySet(set)) chips.Add(("RARITY SET", T.GoldWash, T.GoldSoft, 104));
             // A soon row is greyed out, its chips too.
             if (r.Locked) chips = chips.Select(c => (c.text, T.ButtonOff, T.TextDim, c.width)).ToList();
+            // TODAY AT GUS'S: the Pick's row (its "15% OFF" chip while Gus's price lasts, the day's reason, the price struck)
+            // and the counter product's ("Tournament Pack · <set>", packs left today, no box).
+            bool pickRow = r.Section == ShelfSection.Today && IsPick(set), productRow = r.Section == ShelfSection.Today && IsProduct(set);
+            int now = pickRow ? Quote(set, 1)[0] : set.Price;
+            bool cheap = pickRow && now < set.Price;
+            if (cheap)
+            {
+                var off = $"{Calendar!.Schedule.PickOff}% OFF";
+                chips.Insert(0, (off, T.Good, T.Deep, 54));
+            }
             float room = 640 - chips.Sum(c => c.width + 8);
-            var name = Ui.Text(Ui.Box(rt, 14, 6, room, 28), set.Info.Name, TextRole.Body, r.Locked ? T.TextDim : T.Text, TextAnchor.MiddleLeft);
+            if (productRow) room = Mathf.Min(room, 600);
+            var title = productRow ? $"{_product!.Name} · {set.Info.Name}" : set.Info.Name;
+            var name = Ui.Text(Ui.Box(rt, 14, 6, room, 28), title, TextRole.Body, r.Locked ? T.TextDim : T.Text, TextAnchor.MiddleLeft);
             name.resizeTextForBestFit = true;
             name.resizeTextMinSize = UiTheme.Floor;
             name.resizeTextMaxSize = UiTheme.Size(TextRole.Body);
-            float x = 14 + Mathf.Min(name.preferredWidth, room) + 10;
+            if (productRow) Ui.OneLine(name, UiTheme.Floor);
+            float x = 14 + Mathf.Min(productRow ? Ui.LineWidth(name.text, name.font, name.fontSize) : name.preferredWidth, room) + 10;
             foreach (var chip in chips)
             {
                 var box = Ui.Box(rt, x, 9, chip.width, 22);
                 Ui.Image(box, chip.fill).raycastTarget = false;
-                Typography.Strong(Ui.Text(box, chip.text, TextRole.Caption, chip.ink));
+                var label = Typography.Strong(Ui.Text(box, chip.text, TextRole.Caption, chip.ink));
+                if (cheap && chip.fill == T.Good) Ui.OneLine(label, UiTheme.Floor);
                 x += chip.width + 8;
             }
             var wishText = _byWishlist && _wishValue.TryGetValue(set, out var perPack) ? $" · <color={T.GoldSoftHex}>≈ {perPack:0.0} wishlist cards per pack</color>" : "";
-            var second = Ui.Text(Ui.Box(rt, 14, 34, 640, 26), RowLine(r) + wishText, TextRole.Small, T.TextFaint, TextAnchor.MiddleLeft);
-            second.supportRichText = true;
-            if (real && !r.Locked && AlbumClicked != null) CountLink(rt, second, set, slot);
-            Typography.Counter(Ui.Text(Ui.Box(rt, 660, 0, 150, 64), $"{set.Price:N0} DP", TextRole.Body, r.Locked ? T.TextDim : T.Gold, TextAnchor.MiddleRight));
+            if (pickRow && r.Why.Length > 0)
+            {
+                // The day's reason (Small, dim, cut at 560).
+                var why = Ui.Text(Ui.Box(rt, 14, 34, 560, 26), r.Why, TextRole.Small, T.TextDim, TextAnchor.MiddleLeft);
+                Ui.OneLine(why, UiTheme.Floor);
+            }
+            else if (productRow)
+            {
+                int left = ProductLeft();
+                var line = (left > 0 ? $"<color={T.GoldSoftHex}>{left} left today</color>" : $"<color={T.WarnHex}>None left today</color>") + $" · {set.Info.Code} · {set.Year}";
+                var second = Ui.Text(Ui.Box(rt, 14, 34, 640, 26), line, TextRole.Small, T.TextFaint, TextAnchor.MiddleLeft);
+                second.supportRichText = true;
+                Ui.OneLine(second, UiTheme.Floor);
+            }
+            else
+            {
+                var second = Ui.Text(Ui.Box(rt, 14, 34, 640, 26), RowLine(r) + wishText, TextRole.Small, T.TextFaint, TextAnchor.MiddleLeft);
+                second.supportRichText = true;
+                if (real && !r.Locked && AlbumClicked != null) CountLink(rt, second, set, slot);
+            }
+            if (cheap)
+            {
+                // "130 DP", and under it the set's own "150" struck through.
+                Typography.Counter(Ui.Text(Ui.Box(rt, 660, 2, 150, 34), $"{now:N0} DP", TextRole.Body, T.Gold, TextAnchor.MiddleRight));
+                var was = Ui.Text(Ui.Box(rt, 660, 36, 150, 24), $"{set.Price:N0}", TextRole.Small, T.TextDim, TextAnchor.MiddleRight);
+                float w = Ui.LineWidth(was.text, was.font, was.fontSize);
+                Ui.Image(Ui.Box(rt, 810 - w - 2, 48, w + 4, 2), T.TextDim).raycastTarget = false;
+            }
+            else Typography.Counter(Ui.Text(Ui.Box(rt, 660, 0, 150, 64), $"{set.Price:N0} DP", TextRole.Body, r.Locked ? T.TextDim : T.Gold, TextAnchor.MiddleRight));
             Ui.Clickable(rt, () => Select(set), hover: () => _keys.Point(_page * PerPage + slot), style: HoverStyle.Row);
         }
 
@@ -602,10 +777,15 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             ClearDetail();
-            bool house = SelectionPacks.IsHousePack(set), import = ImportShelf.IsImport(set), real = !house && !import;
-            bool rarity = real && PackCatalog.IsRaritySet(set), featured = row.Section == ShelfSection.Featured && real;
+            // The counter product (a Tournament Pack's set) isn't one of the shop's sets: no set completion, no Album, no box.
+            bool product = IsProduct(set), pick = IsPick(set) && !product;
+            bool house = SelectionPacks.IsHousePack(set), import = ImportShelf.IsImport(set), real = !house && !import && !product;
+            // The Pick keeps its box when it came off the featured shelf (boxes at the set's own price, 5.1).
+            bool rarity = real && PackCatalog.IsRaritySet(set), featured = (row.Section == ShelfSection.Featured || pick && _pickFeatured) && real;
 
-            Typography.Strong(Ui.Text(Ui.Box(_detail, 30, 20, 920, 42), set.Info.Name, TextRole.Heading, row.Locked ? T.TextMuted : T.Text, TextAnchor.MiddleLeft));
+            var heading = Typography.Strong(Ui.Text(Ui.Box(_detail, 30, 20, 920, 42), product ? $"{_product!.Name} · {set.Info.Name}" : set.Info.Name,
+                TextRole.Heading, row.Locked ? T.TextMuted : T.Text, TextAnchor.MiddleLeft));
+            if (product) Ui.OneLine(heading, UiTheme.Size(TextRole.Body));
             var about = house ? _state.HouseAbout(set) : "";
             var sub = house ? $"{(about.Length > 0 ? about + " · " : "")}{set.CardCount} cards · {PackCatalog.PackSize} cards per pack"
                 : import ? $"OCG import · cards printed in Japan and Asia that the TCG never released · {set.CardCount} cards · {PackCatalog.PackSize} cards per pack"
@@ -632,8 +812,17 @@ namespace YgoCampaign.Game
 
             // Why this set: the shelf's line, Gus's picks, your wishlist, who plays its cards, your decks; then set progress.
             var why = new List<string>();
+            if (pick && Calendar is GameCalendar cal)
+            {
+                int left = GusPick.LeftToday(cal);
+                var reason = _rowOf.TryGetValue(set, out var today) && today.Section == ShelfSection.Today && today.Why.Length > 0 ? today.Why + " · " : "";
+                why.Add($"<color={T.GoodHex}>Gus's Pick:</color> {reason}" + (left > 0
+                    ? $"{cal.Schedule.PickOff}% off · {left} left at Gus's price" : "Gus's price is done for today"));
+            }
+            if (product && _product != null)
+                why.Add($"<color={T.GoldSoftHex}>At the counter today only:</color> {_product.Limit} a customer · {ProductLeft()} left today");
             if (featured && _shelfLine != null) why.Add(Say(_shelfLine));
-            if (featured && row.Why.Length > 0) why.Add($"<color={T.TextSoftHex}>Up front for: {row.Why}</color>");
+            if (featured && row.Section == ShelfSection.Featured && row.Why.Length > 0) why.Add($"<color={T.TextSoftHex}>Up front for: {row.Why}</color>");
             why.AddRange(WhyLines(set));
             if (why.Count > 0)
             {
@@ -678,26 +867,51 @@ namespace YgoCampaign.Game
             if (box) y = Line(y, BoxLine(set), 15, T.TextSoft);
             Line(y, Condition(), 14, T.TextFaint);
 
-            var buy = Ui.BoxButton(_detail, 30, 704, 440, 64, $"Buy a pack · {set.Price:N0} DP", () => Buy(set, 1), TextRole.Subhead);
-            var five = Ui.BoxButton(_detail, 500, 704, 440, 64, $"Buy 5 packs · {set.Price * 5:N0} DP", () => Buy(set, 5), TextRole.Subhead);
+            // The buttons say today's quote (5.1): Gus's price on the Pick's first packs of the day; "Buy 5" across the day's
+            // last Gus's-price pack says how many are at his price.
+            var one = Quote(set, 1);
+            var five5 = Quote(set, 5);
+            int atGus = AtGusPrice(set, five5);
+            var fiveLabel = $"Buy 5 packs · {five5.Sum():N0} DP" + (atGus > 0 && atGus < five5.Count ? $" ({atGus} at Gus's price)" : "");
+            var buy = Ui.BoxButton(_detail, 30, 704, 440, 64, $"Buy a pack · {one[0]:N0} DP", () => Buy(set, 1), TextRole.Subhead);
+            var buttons = new List<Button> { buy };
             buy.targetGraphic.color = T.Primary;
-            if (row.Locked)
-                foreach (var b in new[] { buy, five })
+            if (product)
+            {
+                // The counter product: one at a time, its limit a day, no box.
+                int left = ProductLeft();
+                Ui.OneLine(Ui.Text(Ui.Box(_detail, 500, 704, 440, 64), left > 0 ? $"{left} left today" : SoldOutLine(),
+                    TextRole.Body, left > 0 ? T.GoldSoft : T.Warn, TextAnchor.MiddleLeft), UiTheme.Floor);
+            }
+            else buttons.Add(Ui.BoxButton(_detail, 500, 704, 440, 64, fiveLabel, () => Buy(set, 5), TextRole.Subhead));
+            if (Calendar != null)
+                foreach (var b in buttons) Ui.OneLine(b.GetComponentInChildren<Text>(), UiTheme.Size(TextRole.Small));
+            if (row.Locked || product && ProductLeft() <= 0)
+                foreach (var b in buttons)
                 {
                     b.interactable = false;
                     // The plain fill: the disabled tint (UiTheme.Disabled) takes it to the design's ButtonOff (not ButtonOff darkened again).
                     b.targetGraphic.color = T.Button;
                     b.GetComponentInChildren<Text>().color = T.TextDim;
                 }
+            // Under the Pick's buttons: how long Gus's price lasts today. The box row and the caption move down for it.
+            float boxY = 778, boxH = 56, noteY = 840, noteH = 36;
+            if (pick && Calendar is GameCalendar day)
+            {
+                int left = GusPick.LeftToday(day);
+                Ui.OneLine(Ui.Text(Ui.Box(_detail, 30, 772, 920, 24), left > 0 ? $"Gus's price on {left} more pack{(left == 1 ? "" : "s")} today" : "Gus's price is done for today",
+                    TextRole.Small, left > 0 ? T.Good : T.TextMuted, TextAnchor.MiddleLeft), UiTheme.Floor);
+                boxY = 800; boxH = 46; noteY = 848; noteH = 32;
+            }
             if (box)
             {
                 int price = ShopPrices.Box(set);
-                Ui.BoxButton(_detail, 30, 778, 440, 56, $"Buy a box · {ShopPrices.BoxPacks} packs · {price:N0} DP", () => BuyBox(set), TextRole.Label);
+                Ui.BoxButton(_detail, 30, boxY, 440, boxH, $"Buy a box · {ShopPrices.BoxPacks} packs · {price:N0} DP", () => BuyBox(set), TextRole.Label);
                 var promise = ShopPrices.BoxTop(set);
-                Ui.Text(Ui.Box(_detail, 500, 778, 440, 56), promise is Rarity t ? $"At least one {CardFoil.ColoredName(t)} in every box ({ShopPrices.BoxDiscount * 100:0}% off {ShopPrices.BoxPacks} packs)"
+                Ui.Text(Ui.Box(_detail, 500, boxY, 440, boxH), promise is Rarity t ? $"At least one {CardFoil.ColoredName(t)} in every box ({ShopPrices.BoxDiscount * 100:0}% off {ShopPrices.BoxPacks} packs)"
                     : $"{ShopPrices.BoxDiscount * 100:0}% off {ShopPrices.BoxPacks} packs", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft).supportRichText = true;
             }
-            Ui.Text(Ui.Box(_detail, 30, 840, 920, 36),
+            Ui.Text(Ui.Box(_detail, 30, noteY, 920, noteH),
                 "The best card is always last. You keep every version of a card (rarity, printing, text, condition); only a 4th identical copy turns into DP.",
                 TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft);
         }
@@ -813,18 +1027,39 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             if (_rowOf.TryGetValue(set, out var row) && row.Locked) return;
-            var cost = set.Price * packs;
+            if (IsProduct(set) && ProductLeft() < packs)
+            {
+                _status.text = $"<color={T.BadHex}>{SoldOutLine()}</color>";
+                return;
+            }
+            // Today's quote: each pack at its own price (Gus's price on the Pick's first packs of the day).
+            var prices = Quote(set, packs);
+            var cost = prices.Sum();
             if (_state.Profile!.Dp < cost)
             {
                 _status.text = $"<color={T.BadHex}>Not enough DP:</color> {packs} pack{(packs == 1 ? "" : "s")} cost {cost} DP, you have {_state.Profile!.Dp}. Win campaign duels for more.";
                 return;
             }
-            _state.Profile!.Spend(set.Sink, cost);
+            if (!Charge(set, prices))
+            {
+                _status.text = $"<color={T.BadHex}>Nothing bought:</color> the price changed. Try again.";
+                return;
+            }
             _state.Save();
-            _status.text = $"Bought {(packs == 1 ? "a pack" : $"{packs} packs")} of {set.Info.Name} for {cost:N0} DP.";
+            int atGus = AtGusPrice(set, prices);
+            _status.text = $"Bought {(packs == 1 ? "a pack" : $"{packs} packs")} of {set.Info.Name} for {cost:N0} DP"
+                           + (atGus == 0 ? "." : atGus == packs ? " at Gus's price." : $" ({atGus} at Gus's price).");
+            _prices.Clear();
+            foreach (var p in prices) _prices.Enqueue(p);
             _packsLeft = packs;
             OpenPack(set);
         }
+
+        /// <summary>The prices of the packs bought and not opened yet, in order (each opens at its own: OpenPack's price).</summary>
+        private readonly Queue<int> _prices = new Queue<int>();
+
+        /// <summary>The next bought pack's price (the set's own when the queue is empty, as before the calendar).</summary>
+        private int NextPrice(PackSet set) => _prices.Count > 0 ? _prices.Dequeue() : set.Price;
 
         private void BuildOpening()
         {
@@ -918,7 +1153,7 @@ namespace YgoCampaign.Game
                 var (before, _) = _state.SetProgress(_openSet);
                 for (; _packsLeft > 0; _packsLeft--)
                 {
-                    var pulls = profile.OpenPack(_openSet, _rng, out var r);
+                    var pulls = profile.OpenPack(_openSet, _rng, NextPrice(_openSet), out var r);
                     refund += r;
                     cards += pulls.Count;
                     news += pulls.Count(x => x.isNew);
@@ -951,12 +1186,17 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             if (_packsLeft <= 0)
             {
-                // "Next pack" after the bought ones: buy another.
-                if (_state.Profile!.Dp < set.Price) { _openingSummary.text = $"<color={T.BadHex}>Not enough DP for another pack ({set.Price} DP).</color>"; return; }
-                _state.Profile!.Spend(set.Sink, set.Price);
+                // "Next pack" after the bought ones: buy another, at today's quote.
+                if (IsProduct(set) && ProductLeft() <= 0) { _openingSummary.text = $"<color={T.BadHex}>{SoldOutLine()}</color>"; return; }
+                var next = Quote(set, 1);
+                if (_state.Profile!.Dp < next[0]) { _openingSummary.text = $"<color={T.BadHex}>Not enough DP for another pack ({next[0]} DP).</color>"; return; }
+                if (!Charge(set, next)) { _openingSummary.text = $"<color={T.BadHex}>Nothing bought: the price changed.</color>"; return; }
+                _prices.Clear();
+                _prices.Enqueue(next[0]);
                 _packsLeft = 1;
             }
             _packsLeft--;
+            int price = NextPrice(set);
             _openSet = set;
             _showing = Showing.Pack;
             ShopButtons();
@@ -965,7 +1205,7 @@ namespace YgoCampaign.Game
             _tags ??= _state.Tags();
 
             // Yours as soon as the pack is open; a 4th copy of a card turns into DP instead (at most half the price).
-            foreach (var (pull, isNew, added) in _state.Profile!.OpenPack(set, _rng, out _refund))
+            foreach (var (pull, isNew, added) in _state.Profile!.OpenPack(set, _rng, price, out _refund))
                 _pack.Add(new PackCard { Pull = pull, New = isNew, Added = added, Hit = PackOdds.IsHit(set, pull.Rarity), Tags = TagsOf(pull.Code) });
             _state.Save();
             // A set completed by this pack: its framed card and poster (card unlocks; saved when it pays).
@@ -980,7 +1220,9 @@ namespace YgoCampaign.Game
             _openingVoice.text = "";
             _cardInfo.text = OddsInfo(set); // the odds until the first card turns
             _revealAll.SetActive(true);
-            _openAnother.GetComponentInChildren<Text>().text = _packsLeft > 0 ? $"Next pack ({_packsLeft} left)" : $"Another · {set.Price} DP";
+            _openAnother.GetComponentInChildren<Text>().text = _packsLeft > 0 ? $"Next pack ({_packsLeft} left)" : AnotherLabel(set);
+            // The counter product's last pack of the day: no "Another".
+            if (_packsLeft <= 0 && IsProduct(set) && ProductLeft() <= 0) _openAnother.gameObject.SetActive(false);
             ArrangeButtons();
             DealPack(WrapperOf(set));
         }
@@ -2184,11 +2426,12 @@ namespace YgoCampaign.Game
             if (profile == null || _over || _prizing) { done(); return; }
             Restock(); // the shelves as they are now (a set's locked row, the tags): no visit counted
             bool onSale = _shelves?.OnSale.Contains(set) == true && !(_rowOf.TryGetValue(set, out var row) && row.Locked);
-            if (!onSale || profile.Dp < set.Price)
+            int price = Quote(set, 1)[0]; // today's quote (Gus's price on the Pick)
+            if (!onSale || profile.Dp < price)
             {
                 var T = UiTheme.Current;
                 _status.text = !onSale ? $"<color={T.BadHex}>{set.Info.Name} isn't on sale yet.</color>"
-                    : $"<color={T.BadHex}>Not enough DP:</color> a pack costs {set.Price} DP, you have {profile.Dp}. Win campaign duels for more.";
+                    : $"<color={T.BadHex}>Not enough DP:</color> a pack costs {price} DP, you have {profile.Dp}. Win campaign duels for more.";
                 done();
                 return;
             }
@@ -2203,7 +2446,8 @@ namespace YgoCampaign.Game
             if (screenBehind && _root.GetComponent<Image>() is Image fill) fill.enabled = false;
             _overWasOpen = wasOpen;
             _opening.gameObject.SetActive(false);
-            _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {set.Price:N0} DP?", "Buy", () => Buy(set, 1));
+            _confirmYes = () => Buy(set, 1);
+            _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {price:N0} DP?", "Buy", _confirmYes);
         }
 
         private bool _overWasOpen;
@@ -2468,7 +2712,7 @@ namespace YgoCampaign.Game
             if (set == null) return false;
             Select(set, page: true);
             _rng = new System.Random(seed);
-            _state.Profile!.Earn(Ledger.Debug, set.Price);
+            _state.Profile!.Earn(Ledger.Debug, Quote(set, 1)[0]);
             Buy(set, 1);
             _rng = new System.Random();
             return _opening.gameObject.activeSelf;
@@ -2562,12 +2806,51 @@ namespace YgoCampaign.Game
         private void AskToBuy(PackSet set)
         {
             if (_selected != set) Select(set);
-            if (_state.Profile!.Dp < set.Price) { Buy(set, 1); return; }
-            _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {set.Price:N0} DP?", "Buy", () => Buy(set, 1));
+            int price = Quote(set, 1)[0]; // today's quote (Gus's price on the Pick)
+            if (_state.Profile!.Dp < price || IsProduct(set) && ProductLeft() <= 0) { Buy(set, 1); return; }
+            _confirmYes = () => Buy(set, 1);
+            _confirm.Open(_root, $"Buy a pack of <b>{set.Info.Name}</b> for {price:N0} DP?", "Buy", _confirmYes);
         }
 
         /// <summary>For checks: the keyboard's buy question as shown ("" when none is up).</summary>
         public string DebugConfirm => _confirm.Question;
+
+        /// <summary>The buy question's yes (for checks: <see cref="DebugConfirmYes"/>).</summary>
+        private Action? _confirmYes;
+
+        /// <summary>For checks: the buy question answered yes (as its Buy button), when one is up.</summary>
+        public void DebugConfirmYes()
+        {
+            if (!_confirm.IsOpen || _confirmYes == null) return;
+            var yes = _confirmYes;
+            _confirm.Close();
+            yes();
+        }
+
+        /// <summary>For checks: Enter on a set in the shelves (the buy question, or Buy's own refusal line).</summary>
+        public void DebugAsk(PackSet set) => AskToBuy(set);
+
+        /// <summary>For checks: the detail's "Buy a pack" (1) or "Buy 5 packs" (5), as a click (no DP added).</summary>
+        public void DebugPress(PackSet set, int packs) => Buy(set, packs);
+
+        /// <summary>
+        /// For checks: the list's texts (this page) wider on one line than their box at the size they're drawn, or wrapped
+        /// onto a second line ("nothing wraps in a row"): each as "text (width > box)".
+        /// </summary>
+        public List<string> DebugListOverflow()
+        {
+            Canvas.ForceUpdateCanvases();
+            var over = new List<string>();
+            foreach (var t in _list.GetComponentsInChildren<Text>())
+            {
+                if (!t.isActiveAndEnabled || string.IsNullOrEmpty(t.text)) continue;
+                var gen = t.cachedTextGenerator;
+                int size = t.resizeTextForBestFit && gen.fontSizeUsedForBestFit > 0 ? Mathf.RoundToInt(gen.fontSizeUsedForBestFit / t.pixelsPerUnit) : t.fontSize;
+                float width = Ui.LineWidth(t.text, t.font, size), box = t.rectTransform.rect.width;
+                if (width > box + 1 || gen.lineCount > 1) over.Add($"{StripTags(t.text)} ({width:0} > {box:0}, {gen.lineCount} lines)");
+            }
+            return over;
+        }
 
         /// <summary>The pack's cards laid out (y down), for moving between them.</summary>
         private List<Vector2> PackPoints() => _pack.Select(c => new Vector2(c.Home.x, -c.Home.y)).ToList();
@@ -2715,9 +2998,9 @@ namespace YgoCampaign.Game
                 var top = Available().OrderByDescending(s => PackCatalog.Expected(s, wanted, 60)).FirstOrDefault();
                 if (top != null) log($"shop: the wishlist's best set would be {top.Info.Name} ({profile.Wanted().Count} cards wanted for {profile.WishlistFor})");
             }
-            for (int p = 0; p < packs && profile.Dp - set.Price >= keepDp; p++)
+            for (int p = 0; p < packs && profile.Dp - Quote(set, 1)[0] >= keepDp; p++)
             {
-                int dp = profile.Dp, total = profile.Collection.Total;
+                int dp = profile.Dp, total = profile.Collection.Total, paid = Quote(set, 1)[0];
                 if (p == 0) Buy(set, 1); else OpenPack(set); // "Buy a pack", then the opening screen's "Another"
                 if (_pack.Count == 0) { issue($"bought a pack of {set.Info.Name} but it opened empty"); break; }
                 yield return new WaitForSecondsRealtime(0.5f);
@@ -2725,16 +3008,16 @@ namespace YgoCampaign.Game
                 yield return new WaitForSecondsRealtime(1.2f);
                 if (p == 0) yield return shot("pack");
                 int kept = _pack.Count(c => c.Added.Kept) + _unlockCopies;
-                if (profile.Dp != dp - set.Price + _refund) issue($"pack DP: had {dp}, paid {set.Price}, refund {_refund}, now {profile.Dp}");
+                if (profile.Dp != dp - paid + _refund) issue($"pack DP: had {dp}, paid {paid}, refund {_refund}, now {profile.Dp}");
                 if (profile.Collection.Total != total + kept) issue($"pack cards: had {total}, {kept} new copies kept, now {profile.Collection.Total}");
                 if (!_pack.All(c => c.Revealed)) issue("Reveal all left cards face down");
                 var best = _pack.OrderByDescending(c => c.Pull.Rarity).First();
                 log($"shop: pack {p + 1}: {string.Join(", ", _pack.Select(c => $"{_cards.Get(c.Pull.Code)?.Name ?? c.Pull.Code.ToString()} ({c.Pull.Rarity}{(c.New ? ", new" : "")}{(!c.Added.Kept ? ", sold" : "")})"))}"
                     + $"; best {_cards.Get(best.Pull.Code)?.Name}; {StripTags(_openingSummary.text)}" + (_openingVoice.text.Length > 0 ? $"; said: {StripTags(_openingVoice.text)}" : ""));
             }
-            if (profile.Dp - set.Price < keepDp) log($"shop: stopped at {profile.Dp} DP (keeping {keepDp})");
+            if (profile.Dp - Quote(set, 1)[0] < keepDp) log($"shop: stopped at {profile.Dp} DP (keeping {keepDp})");
             // A box once, of a featured set, when DP covers it and the keep-DP.
-            var boxSet = row?.Section == ShelfSection.Featured && !row.Locked && IsReal(set) ? set : null;
+            var boxSet = (row?.Section == ShelfSection.Featured || IsPick(set) && _pickFeatured) && row?.Locked != true && IsReal(set) ? set : null;
             if (box && boxSet != null && profile.Dp >= ShopPrices.Box(boxSet) + keepDp)
             {
                 int price = ShopPrices.Box(boxSet), dp = profile.Dp, total = profile.Collection.Total, opened = profile.PacksOpened;
@@ -2776,7 +3059,7 @@ namespace YgoCampaign.Game
             var set = Available().FirstOrDefault(x => x.Info.Name == name);
             if (set == null) return new List<uint>();
             Select(set, page: true);
-            _state.Profile!.Earn(Ledger.Debug, set.Price);
+            _state.Profile!.Earn(Ledger.Debug, Quote(set, 1)[0]);
             Buy(set, 1);
             return _pack.Select(c => c.Pull.Code).ToList();
         }
@@ -2791,7 +3074,7 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.6f);
             shot("shop");
             yield return null; // the screenshot is taken at the end of the frame
-            _state.Profile!.Earn(Ledger.Debug, set.Price);
+            _state.Profile!.Earn(Ledger.Debug, Quote(set, 1)[0]);
             Buy(set, 1);
             yield return new WaitForSecondsRealtime(0.8f);
             shot("pack-closed");
@@ -2882,7 +3165,7 @@ namespace YgoCampaign.Game
             if (box) BuyBox(set);
             else
             {
-                _state.Profile!.Earn(Ledger.Debug, set.Price);
+                _state.Profile!.Earn(Ledger.Debug, Quote(set, 1)[0]);
                 Buy(set, 1);
             }
             _rng = new System.Random();
@@ -2912,7 +3195,7 @@ namespace YgoCampaign.Game
             var set = Available().FirstOrDefault(s => s.Info.Code == code);
             if (set == null) return false;
             Select(set, page: true);
-            _state.Profile!.Earn(Ledger.Debug, set.Price * packs);
+            _state.Profile!.Earn(Ledger.Debug, Quote(set, packs).Sum());
             Buy(set, packs);
             return _opening.gameObject.activeSelf;
         }
