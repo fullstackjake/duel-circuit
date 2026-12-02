@@ -641,6 +641,59 @@ the parts of the day to be on. See [Last call](CAMPAIGN.md#last-call) and [Overt
   up after you buy Overtime with time left refunds nothing, and the prompt says "Your overtime goes with it." Conceding,
   quitting or reloading refunds nothing either.
 
+**The Weekend Cup.** Every week Gus runs a cup of eight on Saturday and Sunday. It opens when you clear the Rookie Cup,
+and it needs the calendar to be on. Never on your first day. See [The Weekend Cup](CAMPAIGN.md#the-weekend-cup).
+
+- **Where.** On Saturdays and Sundays a **Weekend Cup** button sits on the campaign screen's day strip, left of the day
+  chip. It opens a screen with three tabs: **Enter**, **Rounds** and **Board**. The first Saturday the cup is open, Gus
+  tells you about it once. On a Friday the chip's tooltip says "Tomorrow: the Weekend Cup at Gus's."
+- **Pick a room and a deck.** You can enter any room you have cleared, in any lap: the Beginner room once the cup is
+  open, then one more for each band you clear, and the Library room once the Library is open. The other seven seats are
+  decks you have already beaten there, every one at full strength. A deck you have not beaten yet sits in only when
+  there are too few beaten ones, and the seat says `new face`. The Enter tab shows the same seven you will meet. The
+  deck is one of your own saved decks, legal under that room's rules. No loaners and no rentals.
+- **Saturday: three rounds.** Each round pairs you with a player on your record, and nobody meets the same player twice.
+  Every round is one duel. A draw is played again. Win 2 of 3 and you are in Sunday's top four.
+- **Sunday: the top four.** Semi-finals are one duel, then a final of the best of three. Lose the semi-final and you
+  finish 3rd-4th. Lose the final and you finish 2nd.
+- **What it costs and pays.** The entry fee is not refunded. Every place pays less DP than the fee. The prize is
+  **Tournament Packs** of the room's year. You win DP as you go: when round 3 is decided you are paid for your place
+  at that moment, and Sunday adds the difference.
+
+  | Room | Entry | 1st | 2nd | 3rd-4th | 5th-7th | 8th | Packs for 1st, 2nd, 3rd-4th, 5th-7th, 8th |
+  |---|---|---|---|---|---|---|---|
+  | Beginner | 300 | 250 | 200 | 100 | 50 | 0 | 4, 3, 2, 1, 1 |
+  | Novice | 450 | 400 | 300 | 200 | 50 | 0 | 4, 3, 2, 1, 1 |
+  | Intermediate | 600 | 550 | 400 | 250 | 100 | 0 | 4, 3, 2, 1, 1 |
+  | Advanced | 1,000 | 900 | 650 | 400 | 150 | 0 | 4, 3, 2, 1, 1 |
+  | Expert | 1,500 | 1,350 | 1,000 | 600 | 200 | 0 | 4, 3, 2, 1, 1 |
+  | Master | 2,500 | 2,250 | 1,600 | 1,000 | 400 | 0 | 4, 3, 2, 1, 1 |
+  | Gauntlet | 3,000 | 2,700 | 1,950 | 1,200 | 450 | 0 | 4, 3, 2, 1, 1 |
+  | Library | 1,000 | 900 | 650 | 400 | 150 | 0 | 4, 3, 2, 1, 1 |
+
+  Win all three Saturday rounds and you get **1 more pack**. Finish 5th to 8th and you get your pack only if you played
+  all three rounds. Your first title in each room pays **1 Card Token**. The Enter tab shows the room's table before
+  you pay.
+- **The packs wait at the counter.** Prize packs are not opened for you. Press **Collect** on the cup's screen, any day,
+  and they open one after another. Prize cards sell for nothing: they are for your binder and your decks.
+- **Time.** Saturday's rounds take **3** time and Sunday's top four takes **2**. They take it once, at your first duel
+  of that day. The rounds hold Saturday from the moment you enter: other duels can't turn the day, and Overtime is not
+  on sale until the rounds are played.
+- **Your duels.** A cup duel pays no DP of its own and no repeat pay. It still earns EXP, and a level-up pays Card
+  Tokens. It is a counted duel for the day and the week. On a Saturday a win in the cup meets the Weekend Table
+  challenge, and a title counts for Big Week.
+- **If you leave early.** Close up on Saturday with rounds unplayed asks first ("Your unplayed rounds count as
+  losses."), and each unplayed round is a loss. Conceding a duel, or quitting in the middle of one, is a loss that
+  does not count as played, so it gives no Saturday pack. You keep what you have won, and nothing here pays more than
+  playing would. Skip Sunday and you keep 3rd-4th, as if you had lost the semi-final. A final you leave unfinished
+  keeps 2nd.
+- **Your deck is locked** from entry until you are out. You can't save over it, delete it or rename it in the deck
+  editor. Save as new keeps your changes in a copy.
+- **One entry a week.** The Board tab (`GUS'S BOARD · YOUR LAST 12 WEEKS`) lists the weeks you entered, newest first,
+  with your place and who won. Weeks you skipped are not on it.
+- **If the cup is off.** If `campaign/weekend.txt` is missing or has a problem, only the cup is off. See
+  [MODDING.md](MODDING.md#the-weekend-cup-data).
+
 ### The Album
 
 Open it from the campaign screen (see [The Album](CAMPAIGN.md#the-album)). Letter keys work while no text box has the
@@ -909,7 +962,9 @@ ones most likely to affect you.
   first if you want to try one. With the parts of the day, an older version drops today's First Light mark, so it can
   be offered again. It also drops today's Last call line and today's Overtime. Today's Last call is chosen again when you
   come back (a deal you had bought stays bought), but an Overtime you bought is gone and is on sale again. DP you
-  already spent stays spent.
+  already spent stays spent. With the Weekend Cup, an older version drops the cup's lines: a cup you are in is lost
+  (the entry fee is already spent) and so are any prize packs still waiting at the counter. Collect your packs and
+  finish your cup before you go back.
 - We haven't measured how the game runs on slow computers yet.
 
 ### Bugs

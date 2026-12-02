@@ -37,7 +37,7 @@ in this order:
 - Known risks: ratings are from the balanced bot (the owner declined a re-rate; `--road-sim` checks it); human clear
   rates sit below the greedy model at the top ranks; the RR0 to RR1 drop is near the 3-point floor.
 
-## The day at Gus's (D1 and D2 built 2026-12-02, D2 not pushed yet; docs/dev/DAYTIME-SPEC-2026-12-02.md; Linear JAK-66, JAK-67, JAK-68)
+## The day at Gus's (D1, D2 and D3 built 2026-12-02, D2 and D3 not pushed yet; docs/dev/DAYTIME-SPEC-2026-12-02.md; Linear JAK-66, JAK-67, JAK-68)
 
 - [x] **Built (D1):** the parts of the day (Morning, Afternoon, Evening, Late, read from time spent; data in
   `campaign/daytime.txt`), regulars' hours as presence and lines (`campaign/shop-hours.txt`), the map's light, First Light,
@@ -48,7 +48,17 @@ in this order:
   Last Tournament Pack on Saturdays) and Overtime (one more time in Late, 250 to 1,500 DP by band). Sinks only.
   `--daytime-test` steps 11-16 (80 checks), `--arbitrage` D1-D8, `-lastcallcheck`, `-daytimecheck` rows 9-14. The
   record is the spec's section 21; build-time defaults are its decisions 29 to 44.
-- [ ] **D3 (JAK-68): the Weekend Cup.** Not started.
+- [x] **Built (D3, JAK-68):** the weekly Weekend Cup (8 seats; three Saturday rounds by record, Sunday's top four; a room
+  you pick, seated from decks you've beaten; packs are the prize) and the weekend slot the Regional Season will plug
+  into. `campaign/weekend.txt`, `--weekend-test` (86 checks, 17 breaks), `--arbitrage --only Weekend`, `-weekendcheck`
+  (116). The record is the spec's section 22; build-time defaults are its decisions 45 to 58. Not pushed.
+- [ ] **For the owner's eye (D3):** Intermediate's 1st pays 550 of 600, 91.7%, above "at most 90%" (decision 45: keep,
+  or write 540); a cup title week can also pay Weekend Table 100 + Big Week 600, net +400 to +650 (decision 46); read
+  the 7 scene lines and 9 cup lines in `story.txt` and `shop-hours.txt`.
+- [ ] **D3 leftovers (low):** play one real cup weekend by hand (no real cup duel was played on the board in any check);
+  a title and the `weekendwin` scene in the app; the two gold lines on the Enter tab are small; a deck name with a
+  leading or trailing space is trimmed on load and then not locked; no test for the sweep pack's "all played"; the
+  game side builds a cup per block but shows only the first (the Season needs its own event and screen there).
 - [ ] **For the owner's eye (D2):** One short carries its era's whole fee (a Master-era Common is 1,680 DP; decision
   29); the Last Tournament Pack shows on about half of Saturdays (decision 30); the struck price in the Last call row is
   small; read Gus's 18 new lines in `shop-hours.txt`.

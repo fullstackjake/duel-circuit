@@ -1431,6 +1431,54 @@ Decision 9 waits until the Season is built. The rest stand as defaults until the
     `calendarfl`. Pack contents are fixed by the day's seed; a foil's grade still depends on the collection's next copy
     id, as for every pack (section 10 holds for contents, not grades).
 
+**Build-time defaults (D3, 2026-12-02; chosen while building, the code won over this page; the owner may change any):**
+
+45. **[for the owner] Intermediate's 1st place pays 550 of 600, which is 91.7%, above the decided "at most 90%".** It is
+    7.3's own number: 90% is 540, and the economy rounds to the nearest 50. It stays below the fee, and no other room is
+    above 90%. Left as the data says / write 540 (exactly 90%) or 500 in `weekend.txt` (one number; `--weekend-test`
+    step `data` pins the list and must follow).
+46. **[for the owner] A cup win also meets two existing challenges** (6.8, decision 11): Weekend Table (100 DP, a Saturday
+    daily) and Big Week (600 DP, a weekly: 20 counted duels and a title). A title week can so pay up to 700 DP more:
+    net +400 (Gauntlet) to +650 (Beginner) against -50 to -300 for the cup alone (`--arbitrage`, `WEEKEND-CHALLENGES`).
+    That DP is calendar challenge pay, inside the 1,500 weekly cap, earned by winning, and any Locals, Alley, bracket or
+    Ladder win meets the same two. Left as decided / the cup counts for neither. Big Week's text now names the cup.
+47. **Pairing is fewest-floats-first, not 6.4's plain walk.** The plain "first later unpaired seat" walk broke 1 / 3 / 3 / 1
+    on 5.6% of seeds (section 19 had taken the proof unchecked). The engine tries a pairing inside the record groups
+    first and lets a seat float only when none exists. Measured: 8 seats / 3 rounds always end 1 / 3 / 3 / 1, 16 / 4 always
+    1 / 4 / 6 / 4 / 1, never a rematch, on 60,000 tournaments.
+48. **A room's rules are those of the last circuit of its own band;** the Library room uses the Gauntlet's. Only decks you
+    built can enter (no loaners, no edits of a partner's deck). This answers section 19's "unknown".
+49. **Skipping Sunday gives slightly more packs per unit of time** (0.58 against 0.54 at a 0.55 win rate), never more DP or
+    more packs. Not closed.
+50. **Close up's wording is split:** the calendar event asks ("The Weekend Cup's rounds are Saturday only. Close up
+    anyway?") and `WeekendCup.CloseUpLine` adds the clause. The cup's clause comes first in `CloseUpForfeit()`. When
+    another event's question is the prompt (the Midnight Open, Tag Night), the cup's own question and clause are added
+    after it, so neither warning is lost.
+51. **The entered deck can't be saved over, deleted or renamed** until you are out (6.7 said edited or deleted; the entry
+    is saved by deck name). Save as new makes a copy.
+52. **An entry whose event or room is no longer in `weekend.txt` is dropped once stale** (its week over, or its day
+    past): no pay, no board line, nothing taken back, owed packs kept. While its week runs it can't be played and holds
+    nothing. An entry another registered event owns is left alone.
+53. **Pay and packs may never rise going down the places** (parser), beside "every pay below the entry"; `cut` other
+    than 4 and the keys `byes`, `wildcard`, `points`, `stage` answer "not built yet".
+54. **A finished entry stays until its week ends.** Out on Saturday: the top four is coined at the Saturday-to-Sunday
+    turn and the board written then. No entry on the calendar's first day.
+55. **Cup note lines are kept in memory only** (a relaunch drops unshown ones); the `weekend` scene is queued at load, at
+    each turn and after each result, and plays on the next campaign-screen open. `weekendwin` is raised on every title;
+    the scene plays once.
+56. **Screens (13.3), where the code won** (`docs/dev/WEEKEND-CUP-UI-2026-12-02.md` sections 11 and 12): entering is one
+    click, no "Sure?", as Locals; too little time left is not a block (the cost line turns to the warning colour); on
+    Friday the line "Tomorrow: the Weekend Cup at Gus's." is in the chip's tooltip (there is no button to hover);
+    `Duel!` reads `Duel: Round 2`, `Duel: Semi-final`, `Duel: Final, game 2`; the `OMW%` column is `OPP. WINS`; the
+    versus screen has no deck arrows; "Prize cards sell for nothing" shows on the Enter tab and in the pack opening;
+    the calendar events are named "Weekend Cup rounds" and "Weekend Cup top four".
+57. **Files beyond 11.3's lists:** `ShopVoice.cs` (the three `weekend:` hooks), `ShopScreen.cs` (opening owed packs with
+    the shop's view), `CalendarChip.cs`, `DeckEditor.cs` and `DeckEditor.Names.cs` (the lock), `CampaignState.LiveDuel.cs`,
+    `DuelController.WeekendCheck.Screens.cs`. Unity scripts sit flat in `unity/Assets/Scripts/`, not under `UI/`.
+58. **Hand-edited saves:** a lowered `weekendpaid` line makes the cup pay up to the placement again (never above the
+    room's 1st pay). A deck name with a leading or trailing space is trimmed on load and is then not locked (the deck
+    editor never saves such a name). Accepted, as decision 44.
+
 ## 19. What was verified, what was taken unchecked, what is unknown
 
 **Verified in code (this tree, 2026-12-02):**
@@ -1585,3 +1633,104 @@ Windows; hover tooltips seen on screen (read from their components); a real duel
 keyboard path of the two confirms; a 4th-copy sale from a Last call pack in the app (the binder's was); a quote that
 really moves mid-day; an older build loading a save with the D2 lines; the evidence game build reused the project's
 player data ("script-only build"), so its `shop-hours.txt` wording was not re-read from that build.
+
+## 22. As built (D3, 2026-12-02; Linear JAK-68; committed locally, not pushed)
+
+**Commits (on `fefd140`):** `32794c2` engine, `a5b0ca3` data, lines and the screen design, `cf4c056` harness, `5c7bf55`
+review fixes (engine, harness, data), then the game, the docs and this record.
+
+**What is in.** `campaign/weekend.txt` (one block, 8 rooms). `Swiss.cs` (rounds by record for 8 or 16 seats, standings,
+tiebreaks, the cut), `WeekendSchedule.cs` (the parser and its rails), `WeekendCup.cs` (rooms, entry, results, pay as you
+go, owed packs, settles, the board, `IWeekendEvent` and `WeekendSlot`). Two ledger kinds: `weekend.entry` (sink) and
+`weekend` (source, outside the weekly challenge cap). `CareerMode.Weekend`. Story scenes `weekend` and `weekendwin`;
+Gus's pools `weekend:enter`, `weekend:cut`, `weekend:board` (9 lines, one of them Mika's after the Library). In the game:
+the `Weekend Cup` button on the day strip, `WeekendScreen` (Enter, Rounds, Board), the cup's versus and duels, Collect
+through the shop's pack-opening view, the note lines, Close up's clauses, the locked deck. No CPU, playbook, deck or
+ban-list file was touched: difficulty moves only by which decks are seated.
+
+**The Season seam (6.10), as built.** `WeekendSlot.For(profile, week)` returns the first registered `IWeekendEvent`
+that claims the week; the cup claims every week. Each block of `weekend.txt` makes two calendar events
+(`weekend:<id>.rounds`, `weekend:<id>.cut`, holding from entry), and `CalendarEvents.InProgress` routes kind `weekend`
+to the slot's owner of that event id: no calendar code is needed for a second event. `Swiss` is tested at 16 seats and
+4 rounds (always 1 / 4 / 6 / 4 / 1, floats the least possible), semis best of three are built, and a 16-seat cup runs
+through `WeekendCup` in a test fixture. **A second `weekend:` block would take:** (1) the block in `weekend.txt`, after
+`field: season` / `register: season` stop answering "not built yet" in `WeekendSchedule.ParseKey`; (2) a
+`SeasonEvent : IWeekendEvent` (`ClaimsWeek` true on registered weeks, `InProgress`, `OnDayStarted`), which can reuse
+`Swiss(16, 4, seed)` and the four-seat cut; (3) registering it before the cup: `new WeekendSlot(new IWeekendEvent[] {
+season, cup })`. **What the seam does not cover yet (the game side):** `CampaignState.ApplyWeekend` builds a
+`WeekendCup` for every good block, and the strip button, `WeekendScreen` and the note read only the first; the Season
+needs its own event built there and its own screen. `--weekend-test` step `seam` proves a second event claiming week 3
+hides the cup that week only.
+
+**Deviations from this page:** build-time defaults 45 to 58 (section 18). Members beyond 11.3 are listed in the engine's
+summaries (`Swiss`: `TablesIn`, `TableOf`, `WinsOf`, `LossesOf`, `Done`; `WeekendBlock`: `Division`, `Places`,
+`CutOffset`; `WeekendSlot`: `Owner`, `Owns`, `OnDayStarted`; `WeekendCup`: `EntryOf`, `CurrentMatch`, `RulesCircuit`,
+`IsNewFace`, `CloseUpLine`, `PlacementText`, `DeckProblem`, `IsOrphan`, `Slot`).
+
+**Review (independent, Opus):** nothing DP-positive; no step pays twice; skipping never beats playing. Fixed in the one
+fix round: the entered deck could be renamed, which stranded the entry (decision 51); an entry whose event or room was
+gone from `weekend.txt` blocked the cup for good (52); a modded pay list could pay 0-3 above 1-2 (53); three test rows
+that could not fail. Recorded, not changed: decisions 45, 46 and 49. The engine and harness fixes were made by one
+fresh agent, not the original builders, to save usage.
+
+**Verified on fresh builds (Evidence pass, Opus; logs under `build/qa-dt3-evidence/`):**
+- Harness: `--weekend-test --tournament` 86 of 86; each of the 17 `--break` names fails exactly one check;
+  `--daytime-test` 80; `--calendar-test` 102; `--career-test` 104; `--champions-test` 44; `--road-test` 95;
+  `--campaign-test`, `--nolimits-test`, `--deckbuilding-test`, `--texts-check` pass; full `--arbitrage`: "No buy -> sell
+  loop is DP-positive.", no FAIL line.
+- The pairing proof (step `swiss`): 8 seats and 3 rounds always pair, never a rematch, always end 1 / 3 / 3 / 1, and the
+  cut holds exactly four players, every one 2-1 or better, a player who wins 2 of 3 always among them (30,000
+  tournaments, three odds modes, every pattern of your results).
+- 12 of 13 mutations in a scratch tree caught (a placement at the fee, a skipped Sunday paying 2nd, a concession counted
+  as played, prize packs at a price, the hold removed, the plain pairing walk, `Profile.Bracket` read, a second settle
+  paying again, `Enter(` called from the screen, the orphan drop removed, the deck lock off, Collect not removing owed
+  packs). Not caught: the sweep pack ignoring "played" (no path in play reaches it). Awkward inputs (empty, CRLF and
+  duplicate-block data; DP at the fee, one under, 0; entry at Saturday Late and after Overtime; 30 hostile save edits):
+  nothing threw, nothing was free, every DP move had a ledger kind.
+- App, on the evidence build: `-daytimecheck` 25, `-lastcallcheck` 65, `-firstlightcheck` 16, `-calendarcheck` 29,
+  `-campaigncheck` 453, `-pickcheck` 51, `-scorebookcheck` 16, `-careercheck` 31, all 0 FAIL; `-shopcheck` 171 ok, 4
+  FAIL and `-alleycheck` 226 ok, 4 FAIL, the same rows as D2's logs (JAK-64, JAK-58). `-weekendcheck` there: every game
+  row ok; 11 FAILs, all from a faulty two-size screenshot helper in the check (it resized without laying the screen out
+  again). Helper corrected; on the next fresh build (`build/qa-dt3-final`): **`-weekendcheck` 116 ok, 0 FAIL.** The
+  baseline app checks were not rerun on that last build (it differs only in check code). Close up, Enter, Collect and
+  the cup button are clicked through a virtual Input System mouse (press, then release).
+- `weekend.txt` and `shop-hours.txt` inside the built app equal the repo's byte for byte.
+- The owner's real folders: 14,969 hash lines identical before and after. A copy of the save loads in the game: DP 6,029
+  -> 6,629 by `accomplish.backfill 600` alone, no `weekend` line, nothing owed; it is past the Rookie Cup and on a Friday,
+  so the cup opens on its next day. A pre-calendar save loads with DP unchanged and no cup.
+
+**Measured (`--arbitrage --only Weekend`, 20,000 weekends a room through the real cup code; the economy's 4.2 numbers
+were estimates):**
+
+| Room | Net DP a weekend, win rate 0.55 (estimate) | Net DP, 0.75 (estimate) | Packs, 0.55 / 0.75 (estimate 2.24 / 3.43) |
+|---|---|---|---|
+| Beginner | -185 (-185) | -119 (-119) | 2.24 / 3.43 |
+| Novice | -268 (-269) | -157 (-158) | 2.24 / 3.43 |
+| Intermediate | -349 (-348) | -199 (-200) | 2.24 / 3.44 |
+| Advanced | -598 (-596) | -352 (-350) | 2.23 / 3.42 |
+| Expert | -895 (-898) | -528 (-526) | 2.25 / 3.42 |
+| Master | -1,481 (-1,484) | -870 (-873) | 2.24 / 3.43 |
+| Gauntlet | -1,787 (-1,787) | -1,060 (-1,049) | 2.24 / 3.42 |
+| Library | -595 (-596) | -352 (-350) | 2.24 / 3.43 |
+
+Placements at 0.55: 1st 18%, 2nd 13.5%, 3rd-4th 26%, 1-2 33%, 0-3 9%; at 0.75: 53%, 10%, 21%, 14%, 1.5%. About 4.4 and
+5.3 duels a weekend. The win rates themselves stay guesses: with odds from deck ratings, a deck at the room's median
+takes the title 4% to 12% of weekends (net -199 Beginner to -2,004 Gauntlet), one at the room's best 21% to 38%. No
+room and player is DP-positive from the cup alone. With the two challenges of decision 46 a title week nets +400 to
++650. Prize copies: Paid 0, refund 0, sell for 0; graded and sold they return less than the grading fees. Counter plus
+prize packs of one set return 19% to 48% of the counter's DP.
+
+**Seen in the screenshots (opened by the architect at 1280x720 and 1920x1080):** the Enter tab shows the room, the seven
+seats with a `new face` tag, the whole pay table below the fee and the cost line before the one-click `Enter`; the
+standings mark the top four with a gold line and your row in gold; the tree shows your path, the final's games as pips
+and the pay ladder; prize packs open as card backs with "Prize cards sell for nothing"; the strip holds the cup button,
+Overtime, the chip and Close up without overlap at four sizes. No card picture in any shot. On the Enter tab the two
+gold lines (sweep pack, first-title token) are small. A room can seat one character twice with two decks, told apart
+only by the deck column.
+
+**Not verified:** a real cup duel played on the board (versus, toss, results: every result came through the check's
+hook into the same `RecordCupResult`); the best-of-three toss where the last game's loser chooses; a title and the
+`weekendwin` scene in the app; New Game+ mid-cup and Start over in the app (harness only); the cup's first-Saturday
+scene on the owner's save copy in the game (harness only); a player resizing the window with the cup screen open; card
+faces in prize packs (no `-pics` run); hover tooltips on screen; a physical mouse or trackpad; sound (all runs muted);
+Windows; an older build loading a save with `weekend*` lines.

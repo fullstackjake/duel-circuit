@@ -336,6 +336,7 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/calendar.txt` | The week at Gus's: the day's time, each day's name and Pick rule, the events and their costs, the Saturday counter pack, and the challenge rules (`daily-min`, `weekly-min`, `week-cap`). The top of the file explains the format; [details below](#the-week-at-guss-data). A missing file turns the week off, and nothing else changes |
 | `campaign/daytime.txt` | The parts of the day at Gus's: their names and start times, the map's colours, who keeps which hours, the events that start only in some parts, and Last call's and Overtime's rules and prices. The top of the file explains the format; [details below](#the-parts-of-the-day-data). A missing file or a problem in it turns only the parts of the day off; the calendar keeps running |
 | `campaign/shop-hours.txt` | The shop's lines by part of the day, and Gus's lines for Last call and Overtime: the format of `shop.txt` plus an `at:` line. [Details below](#the-parts-of-the-day-data). A missing file adds no lines |
+| `campaign/weekend.txt` | Gus's Weekend Cup: its seats, rounds and top four, the rooms with their entry, pay and packs, the first-title tokens and the sweep pack. The top of the file explains the format; [details below](#the-weekend-cup-data). A missing file or a problem in a block turns only the cup off |
 | `campaign/road.txt` | The Borrowed Road: its deck pool, towns, house champions, posters, boons, bus stages, fares, ranks, Mabel's souvenirs, the keepsake rewards and Kit's lines. The top of the file explains the format; [details below](#the-borrowed-roads-data). A missing file shuts the mode, and nothing else changes |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |
@@ -644,6 +645,118 @@ Like the other two files, `daytime.txt` and `shop-hours.txt` are game data and n
 change:** weights, percentages (within the ranges), `weekday` lists, `lastcall-packs`, the binder sizes, the `overtime:`
 prices and Gus's lines.
 
+### The Weekend Cup (data)
+
+The cup is `campaign/weekend.txt`, read by `WeekendSchedule.Parse`. One fact to a line, `key: value`, fields split by `|`,
+`#` starts a comment, weekdays are `mon tue wed thu fri sat sun`. See [The Weekend Cup](CAMPAIGN.md#the-weekend-cup) for how
+it plays. A file is one or more **blocks**, each from a `weekend:` line to the next. The shipped file has one block,
+`weekend-cup`, with eight rooms (`division:` lines):
+
+```
+weekend: weekend-cup
+name: Weekend Cup
+opens: Rookie Cup
+when: weekend
+seats: 8
+rounds: 3 | cost 3 | sat
+cut: 4 | semis bo1 | final bo3 | cost 2 | sun
+field: room
+register: any
+drop: no
+first-title: tokens 1
+sweep-pack: 1
+division: beginner | Beginner room | Beginner | 2005 | entry 300 | pay 250,200,100,50,0 | packs 4,3,2,1,1
+division: library | Library room | library | 2026 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1
+```
+
+(Two of the eight `division:` lines are shown; the file lists them all.)
+
+**The keys.** Each key once a block (but any number of `division:` lines). `name`, `opens`, `seats`, `rounds`, `cut` and at
+least one `division:` are required.
+
+| Line | Allowed | What it does |
+|---|---|---|
+| `weekend: <id>` | One word, never twice in the file | Starts a block |
+| `name: <text>` | 1 to 24 characters | The cup's name on screen and in Close up's question |
+| `opens: <circuit name>` | A circuit named in `circuits.txt` (the match ignores case) | The cup opens once every deck of that circuit has been beaten, in any lap |
+| `when: weekend` | `weekend` | Every week's Saturday and Sunday. The only value built |
+| `seats: <n>` | 8 or 16 | You and `n - 1` CPUs |
+| `rounds: <n> \| cost <c> \| <weekday>` | `n` 1 to 4, and 2 to the power `n` at most `seats` (8 seats: up to 3; 16: up to 4). `cost` 1 to 4, or `cost day` for the whole day | The rounds by record: one duel each, no rematches, draws replayed. They take `cost` once, on that weekday |
+| `cut: <n> \| semis bo<k> \| final bo<k> \| cost <c> \| <weekday>` | `n` is 4 and at most half the seats. `k` is 1 or 3. `cost` as above | The top `n` by record play on that weekday |
+| `field: room` | `room` | The room is drawn from decks you have beaten in the division. The only value built |
+| `register: any` | `any` | Any saved deck of yours that is legal for the division. The only value built |
+| `drop: no` | `no` | No dropping between rounds. The only value built |
+| `first-title: tokens <n>` | 0 to 5 | Card Tokens for your first title in each division |
+| `sweep-pack: <n>` | 0 to 2 | Prize packs more for winning every round, all played |
+| `division: <id> \| <name> \| <sources> \| <era> \| entry <dp> \| pay <list> \| packs <list>` | See below | One room |
+
+**A `division:` line** has seven fields:
+
+- `id`: one word, unique in the block. `name`: 1 to 24 characters.
+- `sources`: band names from `circuits.txt` and/or `library`, separated by commas. The **first** is the room's own: the
+  room opens once a circuit of that band is cleared (for `library`, once the Library is open), and two of the seven CPUs
+  come from the stronger half of its beaten decks. Every source feeds the rest of the seats.
+- `era`: a year, 1990 to 2100. The room pays Tournament Packs of that year (the Tournament shelf must have a set for it:
+  `--weekend-test --tournament` prints each room's set).
+- `entry <dp>`: 1 to 20,000.
+- `pay <list>` and `packs <list>`: one number a place, **1st, 2nd, out in the top four, then each record below the cut,
+  best first.** With 8 seats, 3 rounds and a cut of 4 that is five places (1st, 2nd, 3rd-4th, 1-2, 0-3). With 16 seats, 4
+  rounds and a cut of 4 it is seven. A pay is 0 to 20,000 and a pack count 0 to 10.
+
+**The rails.** The parser holds these, and a break is a problem.
+
+- Every `pay` is **below the entry**. The packs are the prize.
+- Neither list may **rise** from one place to the next. A worse place, or rounds you did not play, never pays more.
+- Both lists have exactly the right number of places.
+- The rounds fit the seats, and a cut of 4 fits the players who can reach that record.
+
+**Reserved values.** Some values are kept for the Regional Season. They are refused as a problem that reads `not built
+yet: <key> <value>`: the keys `byes`, `bye`, `wildcard`, `wild-card`, `points` and `stage`; `when: any`; `field: season`;
+`register: season`; `drop: yes`; `cut` of anything but 4; `entry stage`; and `pay points`. A different wrong value says
+"unknown ..." instead.
+
+**What a problem does.** A bad line (a wrong shape, a number out of range, a second line for the same key, a missing
+required key, a reserved value, a second block or division with the same id) turns **that block** off, and nothing else:
+no other block, no calendar, no other file. After parsing, the game also checks the file against the campaign: an `opens:`
+that names no circuit, a source that is no band of `circuits.txt` (and is not `library`), and an era with no Tournament
+Pack turn the block off too. A missing file means no cup. A key the game doesn't know (`prize: 5`) is a note: the game
+logs it and skips the line, and `--weekend-test` fails on it. With every block off there is no cup, no button and no
+Weekend Cup lines in the note, and the calendar runs as `calendar.txt` says.
+
+**One cup runs.** The file is read as one block a weekend event, and one weekend event runs a week. The screen, the strip
+button and the note read the first good block, so the second block of this file would not show. A second kind of
+weekend event needs code (see [DEVELOPING.md](DEVELOPING.md#the-parts-of-the-day)).
+
+**Story, lines and the Scorebook.**
+
+- Story triggers for `campaign/story.txt`: `weekend` (the first Saturday the campaign screen shows with the cup open;
+  once) and `weekendwin` (your first Weekend Cup title; once).
+- Gus's lines are in `campaign/shop-hours.txt`, with the usual pool rules and no `at:` gate (the cup is on Saturday and
+  Sunday): `weekend:enter` (beside the Enter tab), `weekend:cut` (on the Rounds tab while you are in the top four) and
+  `weekend:board` (under Gus's board).
+- In `campaign/accomplishments.txt`, `mode:weekend` is a valid mode in a `need:` line. It counts a won cup duel, and it is
+  open while the cup is open. The Weekend Table (`day` entry, Saturdays) uses it, and Big Week's `bigevent` flag is set by
+  a Weekend Cup title.
+
+**Change a room's entry or pay.**
+
+1. Change the numbers on its `division:` line. Keep every pay below the entry and every list from rising.
+2. Run `dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --weekend-test` and `--arbitrage --only Weekend`.
+3. Step 1 (`data`) checks the shipped file against the numbers the cup shipped with, so it fails on a changed fee or pay
+   until its expected numbers are changed too (see `WeekendTest.cs`). Steps 2 to 16 run on the cup's own block text, held in
+   the test. Neither run may report another failure.
+
+**Add a room.**
+
+1. Add a `division:` line with an id and name no other room has, sources that exist, an era with a Tournament Pack, and
+   `pay` and `packs` lists of the right length.
+2. Run `--weekend-test --tournament` and `--arbitrage --only Weekend`.
+
+`weekend.txt`, like `daytime.txt`, is game data and not read from `mods`: `-mods` cannot override it. Edit the copy in the
+game's own `campaign` folder. **What is safe to change:** the entry, `pay` and `packs` of a room (within the rails), the
+era, the sources, `first-title`, `sweep-pack`, the costs and weekdays, and Gus's lines. A new weekday for the rounds or the
+cut moves the whole cup, so run `--calendar-test` too.
+
 ### Daily and weekly challenges (data)
 
 The challenges are `day` and `week` entries in `campaign/accomplishments.txt`, paid under three rules in `campaign/calendar.txt`.
@@ -681,13 +794,13 @@ pays: dp:100
     opponents you beat. `week.owndecks` is the number of different decks of your own you won with. `week.accs` is the
     number of different accomplishments you met in duels.
 - **Flags:** `newdeck` (a deck of your own not yet won with this week), `revenge` (this opponent beat you last time),
-  `bigevent` (a Locals title, a Library cup cleared by this win, or a Ladder rung first climbed) and
+  `bigevent` (a Locals or Weekend Cup title, a Library cup cleared by this win, or a Ladder rung first climbed) and
   `mode:<mode>[,<mode>...]` (any listed mode: `circuit`, `tag`, `guest`, `cup`, `final`, `locals`, `ladder`, `alley`,
-  `bracket`, `road`). The key `extra` is `fusion + synchro + xyz + link` for one duel.
+  `bracket`, `road`, `weekend`). The key `extra` is `fusion + synchro + xyz + link` for one duel.
 
 **How the daily is chosen.** When a day starts, the game lists the `day` entries whose `days:` has that weekday or `any`.
 It leaves out an entry with a `mode:` check for a mode this save has not opened (`circuit` is always open; `locals`,
-`alley`, `bracket` and `ladder` open as the campaign opens them). It sorts the list by id and picks one by a fixed formula
+`alley`, `bracket`, `ladder` and `weekend` open as the campaign opens them: `weekend` while the Weekend Cup is open). It sorts the list by id and picks one by a fixed formula
 from the save and the day number. The pick is saved, so a reload gives the same one, and a mode that opens mid-day
 changes nothing until tomorrow. If nothing can be offered, the day has no daily.
 
