@@ -5,9 +5,15 @@
 #   acc: <id> | <scope> | <name>        scope: duel | day | week | career. Name at most 32 characters
 #   text: <line>                        the one-line condition the player reads, at most 70 characters
 #   need: <check> [<check>...]          all must hold. <key><op><n> with op >= <= ==, or a flag: won | second | tag
-#                                       | own (no loaner, lent or rental deck) | mode:<mode>. A bare key is this
-#                                       duel's value; career.<key> a career total; best.<key> a best;
-#                                       day.<key> / week.<key> the calendar's buckets
+#                                       | own (no loaner, lent or rental deck) | mode:<mode>[,<mode>...] (any listed
+#                                       mode) | newdeck (an own deck not yet won with this week) | revenge (this
+#                                       opponent beat you last time) | bigevent (a Locals title, a Library cup
+#                                       cleared or a Ladder rung first climbed). A bare key is this duel's value;
+#                                       career.<key> a career total; best.<key> a best; day.<key> / week.<key>
+#                                       the calendar's buckets (week.windays, week.beaten, week.owndecks and
+#                                       week.accs count distinct weekdays won, opponents beaten, own decks won
+#                                       with and accomplishments met). Per-duel keys add extra = fusion + synchro
+#                                       + xyz + link
 #   count: <value>                      career only: what the tiers read (career.<key> or best.<key>)
 #   tiers: <n>, <n>, ...                career only: thresholds, ascending
 #   pays: <reward>... [; <reward>...]   duel: the first earning; career: one group per tier, ";" between tiers.
@@ -19,7 +25,8 @@
 #   title: <id> | <text>                a plate title, at most 22 characters
 #   poster: <id> | <title> | <tagline> | <#RRGGBB>   a trophy poster: ink only, no card
 # Modes for mode:: circuit tag guest cup final locals ladder alley bracket road.
-# day, week and hidden are parsed and checked but never offered until the calendar and secrets ship.
+# day and week entries are offered by the week calendar (campaign/calendar.txt: daily-min, weekly-min, week-cap);
+# hidden waits for secrets. day and week entries take no repeat:, count: or tiers:.
 
 rule: repeat-unit 25
 rule: repeat-slots 3
@@ -378,3 +385,95 @@ poster: chain-maker | Chain Maker | Eighteen thousand chain links | #5A6F8A
 poster: bookworm | Bookworm | Eighteen thousand cards drawn | #8A6A3F
 poster: many-hands | Many Hands | Fifty decks of your own, all winners | #B85A8A
 poster: streaker | On a Roll | Forty wins in a row | #C8A24A
+
+# ---- The week at Gus's: daily challenges (one offered a day) ----
+
+acc: opening-bell | day | Opening Bell
+text: Win your first duel of the day
+need: won day.duels==1
+days: mon
+pays: dp:100
+
+acc: trap-day | day | Trap Day
+text: Play 4 Trap Cards today
+need: day.traps>=4
+days: tue
+pays: dp:100
+
+acc: fresh-pick | day | Fresh Pick
+text: Win with a deck of your own you haven't won with this week
+need: won own newdeck
+days: wed
+pays: dp:100
+
+acc: extra-shift | day | Extra Shift
+text: Summon 5 Extra Deck monsters today
+need: day.extra>=5
+days: thu
+pays: dp:100
+
+acc: friday-lights | day | Friday Lights
+text: Win 3 duels today, tag duels included
+need: day.wins>=3
+days: fri
+tag: yes
+pays: dp:200
+
+acc: weekend-table | day | Weekend Table
+text: Win a Locals, Alley, bracket or Ladder duel
+need: won mode:locals,alley,bracket,ladder
+days: sat
+pays: dp:100
+
+acc: old-score | day | Old Score
+text: Beat someone who beat you last time
+need: won revenge
+days: sun
+pays: dp:100
+
+acc: heavy-day | day | Heavy Day
+text: Deal 20,000 damage across today's duels
+need: day.dealt>=20000
+days: any
+pays: dp:100
+
+acc: quiet-day | day | Quiet Day
+text: Win without taking a point of damage
+need: won taken==0
+days: any
+pays: dp:100
+
+acc: effect-day | day | Busy Board
+text: Play 10 Effect Monsters today
+need: day.effectmon>=10
+days: any
+pays: dp:100
+
+# ---- weekly challenges ----
+
+acc: five-days | week | Five Good Days
+text: Win on 5 different days this week
+need: week.windays>=5
+tag: yes
+pays: dp:300
+
+acc: round-robin | week | Round Robin
+text: Beat 7 different opponents this week
+need: week.beaten>=7
+tag: yes
+pays: dp:300
+
+acc: three-decks | week | Three Decks Deep
+text: Win with 3 different decks of your own this week
+need: week.owndecks>=3
+pays: dp:300
+
+acc: variety | week | Variety Show
+text: Earn 5 different accomplishments in duels this week
+need: week.accs>=5
+pays: dp:300
+
+acc: big-week | week | Big Week
+text: Take a Locals title, clear a Library cup or climb a Ladder rung
+need: won bigevent
+pays: dp:600

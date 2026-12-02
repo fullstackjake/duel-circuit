@@ -4,6 +4,8 @@
 #   rule: <name> <value>     day-time 4 (2-8) | closeup-after 1 (1-day-time) | event-duels 8 (3-12)
 #                            | first-day-until <circuit name> | pick-off 15 (0-30, percent off a single pack)
 #                            | pick-packs 10 (0-20 a day) | tournament-price 150 (100-300, percent of a year booster)
+#                            | daily-min 2 | weekly-min 20 (counted duels before a day's or week's challenges can pay)
+#                            | week-cap 1500 (most DP the challenges can pay in a week)
 #   day: <weekday> | <name> | <line>       the chip's name (at most 18 characters) and its tooltip line (at most 70)
 #   pick: <weekday> | <rule> | <reason>    Gus's Pick: newest | back | rarity | house | circuit | any;
 #                            reason at most 60 characters, {year} {set} {circuit} filled
@@ -28,6 +30,9 @@ rule: first-day-until Beginner Circuit
 rule: pick-off 15
 rule: pick-packs 10
 rule: tournament-price 150
+rule: daily-min 2
+rule: weekly-min 20
+rule: week-cap 1500
 
 event: tag-night | tagcup:Card Shop Tag Night | 2 | fri
 event: tag-cup | tagcup:* | 2
