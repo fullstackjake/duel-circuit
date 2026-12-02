@@ -13,6 +13,19 @@ namespace Ygo.Engine.Campaign
         public bool WholeDay;
         /// <summary>The weekdays its unwon matches may start (0 Monday); empty: any day.</summary>
         public IReadOnlyList<int> Days = Array.Empty<int>();
+        /// <summary>The slots its new entries start in (daytime.txt's slot-event:, merged by <see cref="CalendarSchedule.WithOverlays"/>); empty: any.</summary>
+        public IReadOnlyList<string> Slots = Array.Empty<string>();
+        /// <summary>calendar.txt's cost before an overlay changed <see cref="Cost"/> (0: no overlay, the same).</summary>
+        public int BaseCost;
+        /// <summary>Holds the day while in progress on its <see cref="Days"/>, spent or not (weekend phases; DAYTIME-SPEC 6.7).</summary>
+        public bool HoldsFromEntry;
+        /// <summary>False: it never picks up on a later day (Close up's prompt says so, in <see cref="CloseUpLine"/>'s words).</summary>
+        public bool Resumes = true;
+        /// <summary>Close up's question while it holds the day and doesn't resume ("" : a plain one).</summary>
+        public string CloseUpLine = "";
+
+        /// <summary>A member-wise copy (WithOverlays never changes the schedule it copies).</summary>
+        public CalendarEvent Copy() => (CalendarEvent)MemberwiseClone();
     }
 
     /// <summary>

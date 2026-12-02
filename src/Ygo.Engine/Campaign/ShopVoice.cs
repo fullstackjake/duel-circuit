@@ -63,6 +63,8 @@ namespace Ygo.Engine.Campaign
             public bool BandPlus;
             /// <summary>"day: &lt;weekday&gt;[,...]": the weekdays it plays (0 Monday); empty: any day.</summary>
             public List<int> Days = new List<int>();
+            /// <summary>"at: &lt;slot&gt;[,...]" (campaign/shop-hours.txt): the parts of the day it plays in; empty: any (and with slots off).</summary>
+            public List<string> Slots = new List<string>();
             public List<Line> Lines = new List<Line>();
         }
 
@@ -76,6 +78,18 @@ namespace Ygo.Engine.Campaign
 
         private readonly List<Pool> _pools;
         private readonly List<string> _parseProblems;
+
+        /// <summary>
+        /// The current part of the day's slot id for the pools' "at:" gate (docs/dev/DAYTIME-SPEC-2026-12-02.md 4.2), or null / ""
+        /// while the day's parts are off: then an at:-gated pool never plays. Pools without at: ignore it.
+        /// </summary>
+        public Func<string?>? Slot { get; set; }
+
+        /// <summary>
+        /// Whether a speaker is in now (hours:; <see cref="Daytime.IsIn"/>). Read only for at:-gated pools: a line whose speaker is
+        /// out of hours never plays there, whatever its at: says. Null: no hours check.
+        /// </summary>
+        public Func<string, bool>? SpeakerIn { get; set; }
 
         /// <summary>A card's name for {card} (set it after loading; without it, {card} reads "that card").</summary>
         public Func<uint, string>? CardName;
@@ -127,6 +141,13 @@ namespace Ygo.Engine.Campaign
                             else if (!current.Days.Contains(w)) current.Days.Add(w);
                         }
                         continue;
+                    case "at" when current != null:
+                        foreach (var x in value.Split(',').Select(x => x.Trim().ToLowerInvariant()))
+                        {
+                            if (x.Length == 0) problems.Add($"line {lineNo}: an empty slot in at:");
+                            else if (!current.Slots.Contains(x)) current.Slots.Add(x);
+                        }
+                        continue;
                     case "band" when current != null:
                         current.BandPlus = value.EndsWith("+");
                         current.Band = value.TrimEnd('+').Trim();
@@ -149,8 +170,11 @@ namespace Ygo.Engine.Campaign
         {
             "header", "footer", "arrival", KitHello, "back-shelves", "house-pack:name", "house-pack:about", "house-pack:about-gus", "odds",
             "pull:ultra", "pull:secret", "pull:ultimate", "pull:collectors", "pull:ghost", "pull:quarter-century", "pull:starlight",
-            "pull:opponent", "pull:recipe", "pull:deck", "box", "box-best", "prize-pull", DayTurnHook,
+            "pull:opponent", "pull:recipe", "pull:deck", "box", "box-best", "prize-pull", DayTurnHook, SlotTurnHook,
         };
+
+        /// <summary>The hook played when the campaign screen first shows a new part of the day (one line, DAYTIME-SPEC 4.5).</summary>
+        public const string SlotTurnHook = "slotturn";
 
         /// <summary>The hook played when the campaign screen shows a new day (one line, CALENDAR-SPEC 3.7).</summary>
         public const string DayTurnHook = "dayturn";
@@ -204,8 +228,56 @@ namespace Ygo.Engine.Campaign
         }
 
         private static bool IsFooterHook(string hook) =>
-            hook == "footer" || hook == DayTurnHook || hook == KitHello || hook == "box" || hook == "box-best" || hook == "prize-pull" || hook == "arrival"
+            hook == "footer" || hook == DayTurnHook || hook == SlotTurnHook || hook == KitHello || hook == "box" || hook == "box-best" || hook == "prize-pull" || hook == "arrival"
             || hook.StartsWith("arrival:") || hook.StartsWith("pull:");
+
+        /// <summary>
+        /// Appends another file's pools (campaign/shop-hours.txt into shop.txt's) and its parse problems. Its lines are numbered
+        /// after this voice's lines of the same hook, so heard keys never collide; <paramref name="other"/> is left unchanged.
+        /// </summary>
+        public void Merge(ShopVoice other)
+        {
+            if (other == null || ReferenceEquals(other, this)) return;
+            var counts = new Dictionary<string, int>();
+            foreach (var pool in _pools)
+                counts[pool.Hook] = (counts.TryGetValue(pool.Hook, out var n) ? n : 0) + pool.Lines.Count;
+            foreach (var pool in other._pools)
+            {
+                var copy = new Pool
+                {
+                    Hook = pool.Hook, After = new List<string>(pool.After), Before = new List<string>(pool.Before), Band = pool.Band,
+                    BandPlus = pool.BandPlus, Days = new List<int>(pool.Days), Slots = new List<string>(pool.Slots),
+                };
+                int index = counts.TryGetValue(pool.Hook, out var n) ? n : 0;
+                foreach (var line in pool.Lines.OrderBy(l => l.Index))
+                    copy.Lines.Add(new Line { Speaker = line.Speaker, Text = line.Text, Mode = line.Mode, Index = index++, Pool = copy });
+                counts[pool.Hook] = index;
+                _pools.Add(copy);
+            }
+            _parseProblems.AddRange(other._parseProblems);
+        }
+
+        /// <summary>
+        /// What's wrong with the at: gates against the day's parts (empty: nothing): an at: slot that daytime.txt doesn't have, and
+        /// a line whose speaker keeps hours (hours:) but is in at none of its pool's at: slots (on any day). --texts-check reads it.
+        /// </summary>
+        public List<string> SlotProblems(DaytimeSchedule daytime)
+        {
+            var problems = new List<string>();
+            foreach (var pool in _pools.Where(p => p.Slots.Count > 0))
+            {
+                foreach (var slot in pool.Slots.Where(x => daytime.Slot(x) == null)) problems.Add($"pool {pool.Hook}: unknown slot {slot} in at:");
+                foreach (var speaker in pool.Lines.Select(l => l.Speaker).Where(x => x != "-").Distinct())
+                {
+                    if (!daytime.KeepsHours(speaker)) continue;
+                    var slots = daytime.Hours.Where(h => h.Character == speaker).SelectMany(h => h.Slots);
+                    // (An unknown slot is reported once, above, not again as an hours mismatch.)
+                    foreach (var slot in pool.Slots.Where(x => daytime.Slot(x) != null && !slots.Contains(x)))
+                        problems.Add($"pool {pool.Hook}: {speaker} isn't in at {slot} (hours:)");
+                }
+            }
+            return problems;
+        }
 
         // ---- Picking --------------------------------------------------------------------------------
 
@@ -217,6 +289,11 @@ namespace Ygo.Engine.Campaign
         {
             var pool = line.Pool;
             if (pool.Days.Count > 0 && !(Weekday?.Invoke() is int today && pool.Days.Contains(today))) return false;
+            if (pool.Slots.Count > 0)
+            {
+                if (!(Slot?.Invoke() is string slot && slot.Length > 0 && pool.Slots.Contains(slot))) return false;
+                if (line.Speaker != "-" && SpeakerIn != null && !SpeakerIn(line.Speaker)) return false;
+            }
             if (pool.After.Any(s => !profile.Seen.Contains(s)) || pool.Before.Any(profile.Seen.Contains)) return false;
             if (line.Mode.Length > 0 && (line.Mode == "era") != profile.EraLimited) return false;
             if (pool.Band.Length > 0)

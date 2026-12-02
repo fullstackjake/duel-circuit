@@ -80,7 +80,7 @@ namespace Ygo.Engine.Campaign
     {
         public const string Prefix = "calendar";
         private const string Seen = "calendarseen", EventLine = "calendarevent", PickLine = "calendarpick", BoughtLine = "calendarbought",
-            DailyLine = "calendardaily", PaidLine = "calendarpaid";
+            DailyLine = "calendardaily", PaidLine = "calendarpaid", FirstLightLine = "calendarfl";
         public const int NewSaveWeekday = 2, OldSaveWeekday = 4;      // Wednesday, Friday
         public bool Started;
         public int Day, StartWeekday, Spent, DuelsToday, DuelsWeek, SeenDay = -1;
@@ -94,6 +94,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>Stage 2: the week <see cref="PaidDp"/> belongs to (-1: none), and the calendar DP paid that week. "calendarpaid".</summary>
         public int PaidWeek = -1;
         public int PaidDp;
+        /// <summary>DAYTIME-SPEC D1: the day First Light was taken (-1: not today). "calendarfl"; written for today only.</summary>
+        public int FirstLightDay = -1;
         private readonly Dictionary<int, string> _readDailies = new Dictionary<int, string>();
         private readonly Dictionary<int, int> _readPaid = new Dictionary<int, int>();
 
@@ -103,7 +105,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>An old save's first load with a schedule: day 0, a Friday, the first day; SeenDay -1, so the note shows.</summary>
         public static CalendarState OldSave() => new CalendarState { Started = true, StartWeekday = OldSaveWeekday, FirstDay = true, SeenDay = -1 };
 
-        public bool IsDefault => !Started && SeenDay < 0 && Events.Count == 0 && Picks.Count == 0 && Bought.Count == 0 && DailyDay < 0 && PaidWeek < 0;
+        public bool IsDefault => !Started && SeenDay < 0 && Events.Count == 0 && Picks.Count == 0 && Bought.Count == 0 && DailyDay < 0 && PaidWeek < 0 && FirstLightDay < 0;
 
         /// <summary>The week of a day: (day + StartWeekday) / 7.</summary>
         public int WeekOf(int day) => (day + StartWeekday) / 7;
@@ -122,6 +124,7 @@ namespace Ygo.Engine.Campaign
             _readPaid.Clear();
             if (DailyDay != Day) { DailyDay = -1; DailyId = "-"; }
             if (PaidWeek != week) { PaidWeek = -1; PaidDp = 0; }
+            if (FirstLightDay != Day) FirstLightDay = -1;
         }
 
         /// <summary>The save lines (6.1); nothing for a default state. Called by <see cref="Profile.Save"/> after the Career's.</summary>
@@ -140,6 +143,7 @@ namespace Ygo.Engine.Campaign
                 sb.AppendLine($"{BoughtLine} {I(b.Value.Day)} {I(b.Value.Count)} {b.Key}");
             if (DailyDay >= 0 && DailyDay == Day) sb.AppendLine($"{DailyLine} {I(DailyDay)} {(DailyId.Length > 0 ? DailyId : "-")}");
             if (PaidWeek >= 0 && PaidWeek == week && PaidDp > 0) sb.AppendLine($"{PaidLine} {I(PaidWeek)} {I(PaidDp)}");
+            if (FirstLightDay >= 0 && FirstLightDay == Day) sb.AppendLine($"{FirstLightLine} {I(FirstLightDay)}");
         }
 
         /// <summary>
@@ -186,6 +190,9 @@ namespace Ygo.Engine.Campaign
                     if (pweek >= PaidWeek) { PaidWeek = pweek; PaidDp = _readPaid[pweek]; }
                     return true;
                 }
+                case FirstLightLine when parts.Length >= 1 && Int(parts[0], out var flday) && flday >= 0 && flday <= MaxDay:
+                    FirstLightDay = Math.Max(FirstLightDay, flday);   // AfterLoad keeps it only for today
+                    return true;
                 case BoughtLine when parts.Length >= 3 && Int(parts[0], out var bday) && Int(parts[1], out var count):
                 {
                     var thing = CareerStats.Tail(rest, 2);
@@ -284,19 +291,98 @@ namespace Ygo.Engine.Campaign
 
         private bool Holds(string id, CalendarEventDay e) => e.Day == State.Day && e.Duels < Schedule.EventDuels && _inProgress(id);
 
-        /// <summary>Some event of today holds the day (3.3).</summary>
-        public bool Holding => !Off && State.Events.Any(e => Holds(e.Key, e.Value));
+        /// <summary>
+        /// The ids of the events holding the day, ordinal order: today's spent events still in progress (3.3), and events with
+        /// <see cref="CalendarEvent.HoldsFromEntry"/> on their days while in progress (by target; no time spent needed).
+        /// </summary>
+        private IEnumerable<string> HoldingIds()
+        {
+            if (Off) return Enumerable.Empty<string>();
+            var ids = State.Events.Where(e => Holds(e.Key, e.Value)).Select(e => e.Key);
+            var fromEntry = Schedule.Events
+                .Where(e => e.HoldsFromEntry && (e.Days.Count == 0 || e.Days.Contains(Weekday)) && _inProgress(e.Target))
+                .Select(e => e.Target);
+            return ids.Concat(fromEntry).Distinct(StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal);
+        }
+
+        /// <summary>Some event of today holds the day (3.3; and DAYTIME-SPEC 6.7's events held from entry).</summary>
+        public bool Holding => HoldingIds().Any();
 
         /// <summary>The holding event's display name ("Card Shop Tag Night"), or null.</summary>
         public string? HoldingName
         {
             get
             {
-                if (Off) return null;
-                var id = State.Events.Where(e => Holds(e.Key, e.Value)).Select(e => e.Key).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
+                var id = HoldingIds().FirstOrDefault();
                 return id == null ? null : EventName(id);
             }
         }
+
+        // ---- The parts of the day (docs/dev/DAYTIME-SPEC-2026-12-02.md 4) ------------------------------------------------
+
+        private DaytimeSchedule _daytime = DaytimeSchedule.Empty;
+
+        /// <summary>The parts of the day: <see cref="DaytimeSchedule.Empty"/> until the app sets a checked one (slots off). Null sets Empty.</summary>
+        public DaytimeSchedule Daytime
+        {
+            get => _daytime;
+            set => _daytime = value ?? DaytimeSchedule.Empty;
+        }
+
+        /// <summary>The calendar runs, a daytime schedule without problems is set, and it isn't the first day.</summary>
+        public bool SlotsOn => !Off && !_daytime.IsEmpty && _daytime.Problems.Count == 0 && !State.FirstDay;
+
+        /// <summary>The part of the day read from today's time spent (4.1); null when <see cref="SlotsOn"/> is false.</summary>
+        public DaySlot? Slot => SlotsOn ? _daytime.SlotAt(Spent) : null;
+
+        /// <summary>The chip's slot text: "Evening"; "Late · running long" while an event holds a spent day; "" while slots are off.</summary>
+        public string SlotLabel
+        {
+            get
+            {
+                if (Slot is not DaySlot slot) return "";
+                if (Spent >= DayTime && Holding) return slot.Name + " · running long";
+                return slot.Name;
+            }
+        }
+
+        /// <summary>
+        /// Null, or "Late only · in 2 time" / "Late only · after this duel" when a new entry of a slot-gated event can't start now
+        /// ("Morning only · tomorrow" when its slots are behind today). Never for an event already under way (the caller passes
+        /// only new entries). <paramref name="eventId"/> is the id a result passes ("bracket:midnight"); calendar.txt's event id
+        /// ("midnight-open") is accepted too.
+        /// </summary>
+        public string? SlotBlocked(string eventId)
+        {
+            if (Slot is not DaySlot now || string.IsNullOrEmpty(eventId)) return null;
+            var ev = Schedule.EventFor(eventId) ?? Schedule.Events.FirstOrDefault(e => e.Id == eventId);
+            if (ev == null || ev.Slots.Count == 0 || ev.Slots.Contains(now.Id)) return null;
+            var allowed = ev.Slots.Select(id => _daytime.Slot(id)).Where(x => x != null).Select(x => x!).OrderBy(x => x.From).ToList();
+            if (allowed.Count == 0) return null;
+            var names = string.Join("/", allowed.Select(x => x.Name));
+            var next = allowed.FirstOrDefault(x => x.From > Spent);
+            if (next == null) return $"{names} only · tomorrow";
+            int wait = next.From - Spent;
+            return wait == 1 ? $"{names} only · after this duel" : $"{names} only · in {wait} time";
+        }
+
+        private DaySlot? FirstLightSlot => _daytime.FirstLightSlot.Length > 0 ? _daytime.Slot(_daytime.FirstLightSlot) : null;
+
+        /// <summary>First Light can be taken now (4.3): slots on, Day &gt;= 1, the slot is first-light's, not taken today.</summary>
+        public bool FirstLightOpen =>
+            Slot is DaySlot now && Day >= 1 && FirstLightSlot is DaySlot fl && now.Id == fl.Id && State.FirstLightDay != Day;
+
+        /// <summary>Takes today's First Light (FirstLightDay = Day); false when <see cref="FirstLightOpen"/> is false. The caller saves.</summary>
+        public bool TakeFirstLight()
+        {
+            if (!FirstLightOpen) return false;
+            State.FirstLightDay = Day;
+            return true;
+        }
+
+        /// <summary>Today's First Light is unused and its slot is behind (slots on, Day &gt;= 1).</summary>
+        public bool FirstLightMissed =>
+            Slot is DaySlot now && Day >= 1 && FirstLightSlot is DaySlot fl && now.From > fl.From && State.FirstLightDay != Day;
 
         /// <summary>An event id's display name: the cup's name for tagcup:/library:, else its event line's.</summary>
         public string EventName(string eventId)
@@ -333,6 +419,7 @@ namespace Ygo.Engine.Campaign
             s.FirstDay = false;
             s.Events.Clear();
             s.Bought.Clear();
+            s.FirstLightDay = -1;
             if (Week != oldWeek)
             {
                 s.DuelsWeek = 0;
@@ -365,11 +452,13 @@ namespace Ygo.Engine.Campaign
         /// <summary>Close up's question (3.5): the holding event's warning, else the one-time question; null when nothing needs asking.</summary>
         public string? CloseUpPrompt()
         {
-            var holding = State.Events.Where(e => !Off && Holds(e.Key, e.Value)).Select(e => e.Key).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
+            var holding = HoldingIds().FirstOrDefault();
             if (holding != null)
             {
                 var ev = Schedule.EventFor(holding);
                 var name = EventName(holding);
+                if (ev != null && !ev.Resumes)
+                    return ev.CloseUpLine.Length > 0 ? ev.CloseUpLine : $"{name} is still on. Close up anyway? It doesn't pick up on a later day.";
                 if (ev != null && ev.Days.Count > 0) return $"{name} is still on. Close up anyway? It picks up next {DayName(NextDay(ev.Days))}.";
                 return $"{name} is still on. Close up anyway? It picks up on a later day and takes its time again.";
             }

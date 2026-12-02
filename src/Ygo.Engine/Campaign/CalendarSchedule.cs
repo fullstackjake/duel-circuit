@@ -350,6 +350,51 @@ namespace Ygo.Engine.Campaign
             return _events.FirstOrDefault(e => e.Target.Equals(star, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>
+        /// A copy of this schedule with the day's slot gates and costs (daytime.slot-event lines) and extra events (the weekend
+        /// blocks') merged; this schedule unchanged. A null or empty overlay adds nothing. A daytime schedule with problems adds
+        /// nothing (the Open keeps calendar.txt's cost, ungated). Over <see cref="Empty"/> (the calendar off) it returns this
+        /// schedule, so extra events never switch a missing calendar on. An extra event whose id or target is already here is skipped.
+        /// </summary>
+        public CalendarSchedule WithOverlays(DaytimeSchedule? daytime, IReadOnlyList<CalendarEvent>? extraEvents)
+        {
+            bool slots = daytime != null && !daytime.IsEmpty && daytime.Problems.Count == 0 && daytime.SlotEvents.Count > 0;
+            bool extra = extraEvents != null && extraEvents.Count > 0;
+            if (IsEmpty || (!slots && !extra)) return this;
+            var copy = new CalendarSchedule
+            {
+                _any = _any,
+                DayTime = DayTime, CloseUpAfter = CloseUpAfter, EventDuels = EventDuels, FirstDayUntil = FirstDayUntil,
+                PickOff = PickOff, PickPacks = PickPacks, TournamentPrice = TournamentPrice,
+                DailyMin = DailyMin, WeeklyMin = WeeklyMin, WeekCap = WeekCap,
+            };
+            for (int w = 0; w < 7; w++)
+            {
+                var d = _days[w];
+                copy._days[w] = new CalendarDay { Weekday = d.Weekday, Name = d.Name, Line = d.Line, PickRule = d.PickRule, PickReason = d.PickReason };
+            }
+            copy._events.AddRange(_events.Select(e => e.Copy()));
+            copy._products.AddRange(_products);
+            copy._problems.AddRange(_problems);
+            if (slots)
+                foreach (var se in daytime!.SlotEvents)
+                {
+                    var ev = copy._events.FirstOrDefault(e => e.Id == se.EventId);
+                    if (ev == null) continue;
+                    if (ev.BaseCost == 0) ev.BaseCost = ev.Cost;
+                    ev.Slots = se.Slots.ToList();
+                    ev.Cost = se.WholeDay ? 0 : se.Cost;
+                    ev.WholeDay = se.WholeDay;
+                }
+            if (extra)
+                foreach (var e in extraEvents!)
+                {
+                    if (e == null || copy._events.Any(x => x.Id == e.Id || x.Target.Equals(e.Target, StringComparison.OrdinalIgnoreCase))) continue;
+                    copy._events.Add(e.Copy());
+                }
+            return copy;
+        }
+
         /// <summary>The counter product sold on <paramref name="weekday"/> (0 Monday), or null.</summary>
         public CalendarProduct? ProductToday(int weekday) => _products.FirstOrDefault(p => p.Days.Contains(weekday));
     }
