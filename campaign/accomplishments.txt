@@ -24,7 +24,7 @@
 #   hidden: <hint> | <where>            a secret: not listed until found
 #   title: <id> | <text>                a plate title, at most 22 characters
 #   poster: <id> | <title> | <tagline> | <#RRGGBB>   a trophy poster: ink only, no card
-# Modes for mode:: circuit tag guest cup final locals ladder alley bracket road.
+# Modes for mode:: circuit tag guest cup final locals ladder alley bracket road weekend.
 # day and week entries are offered by the week calendar (campaign/calendar.txt: daily-min, weekly-min, week-cap);
 # hidden waits for secrets. day and week entries take no repeat:, count: or tiers:.
 
@@ -420,8 +420,8 @@ tag: yes
 pays: dp:200
 
 acc: weekend-table | day | Weekend Table
-text: Win a Locals, Alley, bracket or Ladder duel
-need: won mode:locals,alley,bracket,ladder
+text: Win a Locals, Alley, bracket, Ladder or Weekend Cup duel
+need: won mode:locals,alley,bracket,ladder,weekend
 days: sat
 pays: dp:100
 

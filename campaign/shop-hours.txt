@@ -3,7 +3,7 @@
 #   at: <slot>[,...]       the pool plays only in those parts of the day (campaign/daytime.txt's slot ids)
 # A pool's speakers must be in at those times (daytime.txt's hours:), or --texts-check reports it. Plays never while the
 # day's parts are off. Hook slotturn: one line when the campaign screen first shows a new part of the day.
-# Hooks here: footer, slotturn, arrival, lastcall:<kind> (one-short, box-end, bag, binder, last-tp), overtime. LF only.
+# Hooks here: footer, slotturn, arrival, lastcall:<kind> (one-short, box-end, bag, binder, last-tp), overtime, weekend:enter, weekend:cut, weekend:board. LF only.
 
 
 pool: slotturn
@@ -159,3 +159,23 @@ at: late
 old-gus: One more table, then I'm locking up. Mind the mat.
 old-gus: Fine. Another round. The coffee's cold, so don't blame me.
 old-gus: More time, that's all I'm selling. Make it count, kid.
+
+# The Weekend Cup (DAYTIME-SPEC D3, 6.9): the sheet, the cut and the board. No at: gate: the cup is Saturday and Sunday.
+pool: weekend:enter
+old-gus: Name on the sheet. Pick a deck. Don't pick the one you haven't tried.
+old-gus: Signing up? Pen's on the string. Don't take the string.
+old-gus: Sit where you like. Just don't sit on the bracket sheet.
+
+pool: weekend:cut
+old-gus: Top four. Come back tomorrow, and bring a clean mat.
+old-gus: You're through to Sunday. Rest your wrists, kid.
+old-gus: Still standing on Saturday night. Sleep on it, then come play.
+
+pool: weekend:board
+old-gus: Every cup you've entered goes up on the board. I keep it dusted.
+old-gus: Wins and losses, in my handwriting. Read it kindly.
+
+# Mika: the board, after the Library.
+pool: weekend:board
+after: library-opens
+mika: I read the board before I read the news. Gus has better handwriting than most.

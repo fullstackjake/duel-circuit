@@ -8,6 +8,7 @@
 #                        | library | open:<Library cup> | cupclear:<Library cup> | table:<Library cup> | stamp:<Library cup>
 #                        | stamp (the first Format Master stamp, at any cup) | final | open:Every Era | round:<n> | cupclear:Every Era
 #                        | locals (your first Library Locals entry) | bracketwin (your first bracket title) | bracketwin:<bracket name>
+#                        | weekend (Gus's Weekend Cup opens: the first Saturday after the Rookie Cup) | weekendwin (your first Weekend Cup title)
 #                        | beat:<character> (your first win against them; {card} is their gift, their signature card)
 #                        | bond:<character>:3 (a trade is offered) | bond:<character>:5 (they give you their signature, {card})
 #                        | setcomplete (the first set you complete: {set} is its name, {card} the card it pays)
@@ -2134,3 +2135,19 @@ old-gus: A day holds four duels' worth of time. Spend it however you like.
 old-gus: Done early? Close up. Flip the sign, and tomorrow comes. Play something first, though.
 old-gus: Every morning I put a Pick out front, cheaper by the single pack. Saturdays, tournament packs.
 old-gus: Fridays are Tag Night. Bring a partner. Or don't, and see who volunteers.
+
+# The Weekend Cup (docs/dev/DAYTIME-SPEC-2026-12-02.md 6.2, 7.5): the first Saturday it is open, and the first title.
+scene: weekend
+when: weekend
+place: shop-floor
+old-gus: You've won one of mine. Come Saturday, there's one every week.
+old-gus: Sign the sheet, pick a deck, play it out. Saturday's the rounds, Sunday's the top four.
+old-gus: A few chairs at my tables, and the winners go home with prizes. I just keep the sheet.
+old-gus: Don't like your seat this week? Wait a week. The sheet's always out.
+kit: Weekend Cup! I'll cheer from the next table. Loudly. Gus pretends not to mind.
+
+scene: weekendwin
+when: weekendwin
+place: shop-floor
+old-gus: First title off my tables. I'll write it on the wall. In pencil, till you do it twice.
+old-gus: Go on, tell everybody. I'll be here, counting the till.

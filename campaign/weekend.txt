@@ -1,0 +1,47 @@
+# Duel Circuit: the weekend at Gus's (docs/dev/DAYTIME-SPEC-2026-12-02.md section 6). Read by WeekendSchedule.Parse.
+# A missing file, or a problem in a block, turns that weekend event off and nothing else. LF only. "#" comments.
+# A key this game doesn't know is skipped with a note; --weekend-test fails on notes.
+# One block per weekend event, from "weekend:" to the next "weekend:". One weekend event runs a week: the first block
+# in file order that claims the week. Keys:
+#   weekend: <id>              starts a block; one word
+#   name: <text>               at most 24 characters
+#   opens: <circuit name>      open once every deck of that circuit was beaten, in any lap
+#   when: weekend              every week's Saturday and Sunday (the only value built)
+#   seats: <n>                 8 or 16: you and n-1 CPUs
+#   rounds: <n> | cost <c> | <weekday>
+#                              n rounds by record, best of one, no rematches, draws replayed; cost 1-4 or day
+#   cut: <n> | semis bo<k> | final bo<k> | cost <c> | <weekday>
+#                              the top n (4) by record on that day; k 1 or 3
+#   field: room                drawn from decks you've beaten in the division (the only value built)
+#   register: any              any saved deck of yours legal for the division (the only value built)
+#   drop: no                   no dropping between rounds (the only value built)
+#   first-title: tokens <n>    Card Tokens for your first title in each division (0-5)
+#   sweep-pack: <n>            prize packs more for winning every round, all played (0-2)
+#   division: <id> | <name> | <sources> | <era> | entry <dp> | pay <list> | packs <list>
+#              sources: band names of circuits.txt and/or "library", the first is the division's own band;
+#              era: the year whose Tournament Pack pays the prizes;
+#              pay and packs by place: 1st, 2nd, out in the cut, then each record below the cut, best first
+#              (8 seats, 3 rounds: 1st, 2nd, 3rd-4th, 1-2, 0-3). Every pay is below the entry.
+#
+# How to add a weekend event: one block. A new field:, register:, entry kind or when: needs code first.
+
+weekend: weekend-cup
+name: Weekend Cup
+opens: Rookie Cup
+when: weekend
+seats: 8
+rounds: 3 | cost 3 | sat
+cut: 4 | semis bo1 | final bo3 | cost 2 | sun
+field: room
+register: any
+drop: no
+first-title: tokens 1
+sweep-pack: 1
+division: beginner | Beginner room | Beginner | 2005 | entry 300 | pay 250,200,100,50,0 | packs 4,3,2,1,1
+division: novice | Novice room | Novice | 2011 | entry 450 | pay 400,300,200,50,0 | packs 4,3,2,1,1
+division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 550,400,250,100,0 | packs 4,3,2,1,1
+division: advanced | Advanced room | Advanced | 2019 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1
+division: expert | Expert room | Expert | 2023 | entry 1500 | pay 1350,1000,600,200,0 | packs 4,3,2,1,1
+division: master | Master room | Master | 2026 | entry 2500 | pay 2250,1600,1000,400,0 | packs 4,3,2,1,1
+division: gauntlet | Gauntlet room | Gauntlet,Master | 2026 | entry 3000 | pay 2700,1950,1200,450,0 | packs 4,3,2,1,1
+division: library | Library room | library | 2026 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1
