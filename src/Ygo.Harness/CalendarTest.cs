@@ -24,6 +24,9 @@ public static class CalendarTest
     public static readonly string[] Breaks =
     {
         "data", "grammar", "count", "budget", "events", "overflow", "hold", "gate", "pick", "quote", "open", "tournament", "save", "seen", "wiring", "guests",
+        // The review's fix round: 6 the cost text while an event holds a spent day, 7 a conceded knock-out releasing a hold, 13 a day past
+        // CalendarState.MaxDay, 15 TurnIfDue guarded by Count's result.
+        "waits", "knockout", "maxday", "guard",
     };
 
     public const string TagNight = "Card Shop Tag Night";
@@ -430,6 +433,13 @@ public static class CalendarTest
         var during = c.CostText(lib);
         for (int i = 0; i < 3; i++) c.Count(DuelEnd.Natural, lib);
         bool stillHolds = !c.TurnIfDue() && c.Day == 0;
+        // While the cup holds a spent day, a start's cost text says the day waits on it (it doesn't end when the duel is over).
+        var cupName = env.Library.Cups[0].Name;
+        var waitSingle = c.CostText(null);
+        var waitEvent = c.CostText(env.TagId(1));
+        string wantSingle = Br("waits") ? "Takes 1: today has 0 left, so the day ends when it's over" : $"Takes 1: today waits on {cupName}";
+        Check($"CostText while {cupName} holds a spent day (spent {c.Spent}): a single duel \"{waitSingle}\", a second event \"{waitEvent}\"",
+            waitSingle == wantSingle && waitEvent == $"Takes 2: today waits on {cupName}");
         if (Br("overflow")) stillHolds = !stillHolds;
         for (int m = 0; m < env.Library.Cups[0].Matches.Count; m++) p.LibraryWins[env.Library.Key(0, m)] = 1;
         bool turned = c.TurnIfDue();
@@ -547,6 +557,30 @@ public static class CalendarTest
             bool roadOn = CalendarEvents.InProgress(p, env.Circuits, env.Library, CalendarEvents.Road);
             p.Road.Active = null;
             bool roadOff = CalendarEvents.InProgress(p, env.Circuits, env.Library, CalendarEvents.Road);
+            {
+                // AfterDuel's order with the guard (part D): the turn runs only when the result counted. Monday, 2 singles and Locals
+                // (spent 4, Locals holds); a conceded knock-out releases the hold but doesn't turn the day; the next counted result does.
+                var k = env.Save(0);
+                var kc = env.Cal(k);
+                bool Result(DuelEnd end, string? ev) { bool counted = kc.Count(end, ev); return counted && kc.TurnIfDue(); }
+                k.Bracket = Bracket(Brackets.LocalsKind, knockedOut: false);
+                Result(DuelEnd.Natural, null); Result(DuelEnd.Natural, null);
+                bool heldLocals = !Result(DuelEnd.Natural, CalendarEvents.Locals) && kc.Holding && kc.Spent == 4;
+                k.Bracket = Bracket(Brackets.LocalsKind, knockedOut: true);
+                bool turnedOnConcede = Result(DuelEnd.Conceded, CalendarEvents.Locals);
+                bool released = !kc.Holding && kc.Day == 0;
+                bool turnedNext = Result(DuelEnd.Natural, null) && kc.Day == 1;
+                var k2 = env.Save(0);
+                var kc2 = env.Cal(k2);
+                k2.Bracket = Bracket(Brackets.LocalsKind, knockedOut: false);
+                kc2.Count(DuelEnd.Natural, null); kc2.Count(DuelEnd.Natural, null); kc2.Count(DuelEnd.Natural, CalendarEvents.Locals);
+                k2.Bracket = Bracket(Brackets.LocalsKind, knockedOut: true);
+                bool counted2 = kc2.Count(DuelEnd.Conceded, CalendarEvents.Locals);
+                bool closed = !counted2 && kc2.CloseUp() && kc2.Day == 1;
+                if (Br("knockout")) turnedOnConcede = !turnedOnConcede;
+                Check($"Monday, 2 singles and Locals (held {heldLocals}); a conceded knock-out releases the hold ({released}) but doesn't turn the day (turned {turnedOnConcede}); "
+                      + $"the next counted result turns it ({turnedNext}), or Close up does ({closed})", heldLocals && !turnedOnConcede && released && turnedNext && closed);
+            }
             Check($"a bracket you're out of doesn't hold ({string.Join("; ", rows)}; a counted Locals holds {heldIn}, knocked out {heldOut}); "
                   + $"a Road run holds while active ({roadOn}), not once finished ({roadOff})", ok && heldIn && !heldOut && roadOn && !roadOff);
         }
@@ -966,6 +1000,30 @@ public static class CalendarTest
                     && back.Bought.Count == 2 && back.Bought["pick"].Count == 4 && back.Bought["product:tournament-pack"].Count == 2;
         Check($"every line round-trips (day {back.Day}, start {back.StartWeekday}, spent {back.Spent}, duels {back.DuelsToday}/{back.DuelsWeek}, seen {back.SeenDay}, {back.Events.Count} event, "
               + $"{back.Picks.Count} picks, {back.Bought.Count} purchases)", same);
+        {
+            // A hand-edited or corrupt day: over CalendarState.MaxDay the clock line is skipped (an old save's state); at MaxDay it still works.
+            var dayPath = Path.Combine(env.Scratch, "maxday.txt");
+            var withLine = new Profile();
+            withLine.Calendar = new CalendarState { Started = true, Day = 1, StartWeekday = 6 };
+            withLine.Save(dayPath, backup: false);
+            var text = File.ReadAllText(dayPath);
+            string? Load(string line, out Profile? loaded)
+            {
+                loaded = null;
+                File.WriteAllText(dayPath, text.Replace("calendar 1 6 0 0 0 0", line));
+                try { loaded = Profile.Load(dayPath); return null; } catch (Exception ex) { return ex.GetType().Name; }
+            }
+            var threwHuge = Load("calendar 2147483647 6 0 0 0 0", out var huge);
+            bool hugeOld = huge != null && !huge.Calendar.Started && huge.Calendar.Day == 0;
+            var threwMax = Load($"calendar {CalendarState.MaxDay} 6 0 0 0 0", out var max);
+            var mc = max == null ? null : env.Cal(max);
+            bool maxOk = mc != null && max!.Calendar.Started && max.Calendar.Day == CalendarState.MaxDay && mc.Weekday >= 0 && mc.Weekday <= 6
+                         && mc.Week == (CalendarState.MaxDay + 6) / 7 && mc.Week > 0;
+            if (Br("maxday")) hugeOld = !hugeOld;
+            Check($"a calendar line at day 2,147,483,647 loads ({threwHuge ?? "no throw"}) as an old save does (started {huge?.Calendar.Started}, day {huge?.Calendar.Day}); "
+                  + $"at MaxDay {CalendarState.MaxDay:N0} it loads ({threwMax ?? "no throw"}) with a legal {(mc == null ? "-" : GameCalendar.DayName(mc.Weekday))}, week {mc?.Week:N0}",
+                threwHuge == null && hugeOld && threwMax == null && maxOk && text.Contains("calendar 1 6 0 0 0 0"));
+        }
         var plain = new Profile();
         var p1 = Path.Combine(env.Scratch, "plain-1.txt");
         var p2 = Path.Combine(env.Scratch, "plain-2.txt");
@@ -1145,6 +1203,18 @@ public static class CalendarTest
             int turn = body.IndexOf("TurnIfDue(", StringComparison.Ordinal);
             if (n != 1 || count < 0) found.Add(new Finding("count", file, $"{file}: {n} Calendar.Count( call(s) ({(count < 0 ? "none" : "one")} in {slot.method.Replace("(", "")}; want exactly one there)"));
             else if (!(career > count && turn > career)) found.Add(new Finding("order", file, $"{file}: {slot.method.Replace("(", "")} must spend first (Calendar.Count), then the Scorebook, then TurnIfDue last"));
+            else
+            {
+                // TurnIfDue only when Count returned true (a Conceded or Left result must not turn a past-due day): Count's result is kept
+                // in a bool, and the statement with TurnIfDue reads it, or an if on it comes between the two.
+                var assign = Regex.Match(body, @"bool\s+(\w+)\s*=[^;{}]*\bCalendar\??\.Count\(");
+                int stmtStart = Math.Max(body.LastIndexOf(';', turn), Math.Max(body.LastIndexOf('{', turn), body.LastIndexOf('}', turn))) + 1;
+                int stmtEnd = body.IndexOf(';', turn);
+                var stmt = body.Substring(stmtStart, (stmtEnd < 0 ? body.Length : stmtEnd) - stmtStart);
+                bool guarded = assign.Success && (Regex.IsMatch(stmt, $@"\b{assign.Groups[1].Value}\b")
+                    || Regex.IsMatch(body.Substring(assign.Index + assign.Length, Math.Max(0, stmtStart - assign.Index - assign.Length)), $@"if\s*\(\s*{assign.Groups[1].Value}\b"));
+                if (!guarded) found.Add(new Finding("guard", file, $"{file}: {slot.method.Replace("(", "")} calls TurnIfDue without Count's result (a Conceded or Left result could turn the day)"));
+            }
             if (!body.Contains("dayEvent")) found.Add(new Finding("count", file + " param", $"{file}: {slot.method.Replace("(", "")} takes no dayEvent"));
         }
         foreach (var file in allowed.Select(a => a.file).Where(f => !ui.ContainsKey(f))) found.Add(new Finding("count", file, $"{file}: missing"));
@@ -1183,11 +1253,11 @@ public static class CalendarTest
         ["DuelController.Show.cs"] = "private bool FinishShowDuel()\n{\n if (x) return false;\n _view.SetResult(\"a\", \"b\", \"c\");\n return true;\n}\n",
         ["CampaignState.cs"] =
             "public List<Grant> AfterDuel(DuelReward reward, string band, DuelTally? tally, bool loaner, bool tag, DuelContext? career = null, DuelStats? stats = null, string? dayEvent = null)\n{\n"
-            + " if (career != null) Calendar?.Count(career.End, dayEvent);\n var g = Unlocks.AfterDuel(Profile, reward);\n KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career) : null, reward);\n"
-            + " TurnLine = Calendar?.TurnIfDue() == true ? \"x\" : null;\n return g;\n}\n",
+            + " bool counted = career != null && Calendar?.Count(career.End, dayEvent) == true;\n var g = Unlocks.AfterDuel(Profile, reward);\n KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career) : null, reward);\n"
+            + " TurnLine = counted && Calendar?.TurnIfDue() == true ? \"x\" : null;\n return g;\n}\n",
         ["CampaignState.Career.cs"] =
             "public CareerResult? CountCareer(DuelStats? stats, CareerDuelContext context, string? dayEvent = null, bool queueScenes = false)\n{\n"
-            + " Calendar?.Count(context.End, dayEvent);\n var result = Career.AfterDuel(Profile, stats, context);\n TurnLine = Calendar?.TurnIfDue() == true ? \"x\" : null;\n return result;\n}\n"
+            + " bool counted = Calendar?.Count(context.End, dayEvent) == true;\n var result = Career.AfterDuel(Profile, stats, context);\n TurnLine = counted && Calendar?.TurnIfDue() == true ? \"x\" : null;\n return result;\n}\n"
             + "private void CountLeft() { CountCareer(null, new CareerDuelContext { Mode = mode, End = DuelEnd.Left, Winner = 1 }, queueScenes: true); }\n",
     };
 
@@ -1221,6 +1291,8 @@ public static class CalendarTest
         Group("the watched bracket final and the show duel count nothing; the Road's settled path returns before its count", "watched");
         Group("Calendar?.Count( appears once in CampaignState.cs's AfterDuel and once in CampaignState.Career.cs's CountCareer (both take a dayEvent), nowhere else; "
               + "it spends before the Scorebook and TurnIfDue comes last", "count", "order");
+        if (Br("guard")) found.Add(new Finding("guard", "(broken)", "(the broken expectation: an unguarded TurnIfDue)"));
+        Group("TurnIfDue runs only when Calendar.Count returned true, in CampaignState.cs's AfterDuel and CampaignState.Career.cs's CountCareer (a Conceded or Left result never turns a day)", "guard");
         Group("no Weekday/Calendar read in GradeEconomy.cs (the Sell desk, the used market), MothsVan.cs or Profile.SellPrice", "price");
 
         // The probe: the right forms pass; each wrong form is caught, and only it.
@@ -1236,8 +1308,10 @@ public static class CalendarTest
             ("the watched final counted", (u, e) => { u["DuelController.Brackets.cs"] += "void W() { _campaign.AfterDuel(r, \"\", _tally, false, false, CareerContext(CareerMode.Locals, r, x, false), _stats); }\n"; return (u, e); }, "watched", "DuelController.Brackets.cs"),
             ("a show duel counted", (u, e) => { u["DuelController.Show.cs"] = u["DuelController.Show.cs"].Replace(" return true;", " _campaign.AfterDuel(r, \"\", null, false, false);\n return true;"); return (u, e); }, "watched", "DuelController.Show.cs"),
             ("a Calendar.Count in a branch", (u, e) => { u["DuelController.Ladder.cs"] += "void X() { _campaign.Calendar?.Count(DuelEnd.Natural, null); }\n"; return (u, e); }, "count", "DuelController.Ladder.cs"),
-            ("the turn before the Scorebook", (u, e) => { u["CampaignState.Career.cs"] = u["CampaignState.Career.cs"].Replace(" var result = Career.AfterDuel(Profile, stats, context);\n TurnLine = Calendar?.TurnIfDue() == true ? \"x\" : null;", " TurnLine = Calendar?.TurnIfDue() == true ? \"x\" : null;\n var result = Career.AfterDuel(Profile, stats, context);"); return (u, e); }, "order", "CampaignState.Career.cs"),
-            ("no spend in AfterDuel", (u, e) => { u["CampaignState.cs"] = u["CampaignState.cs"].Replace(" if (career != null) Calendar?.Count(career.End, dayEvent);\n", ""); return (u, e); }, "count", "CampaignState.cs"),
+            ("the turn before the Scorebook", (u, e) => { u["CampaignState.Career.cs"] = u["CampaignState.Career.cs"].Replace(" var result = Career.AfterDuel(Profile, stats, context);\n TurnLine = counted && Calendar?.TurnIfDue() == true ? \"x\" : null;", " TurnLine = counted && Calendar?.TurnIfDue() == true ? \"x\" : null;\n var result = Career.AfterDuel(Profile, stats, context);"); return (u, e); }, "order", "CampaignState.Career.cs"),
+            ("no spend in AfterDuel", (u, e) => { u["CampaignState.cs"] = u["CampaignState.cs"].Replace(" bool counted = career != null && Calendar?.Count(career.End, dayEvent) == true;\n", ""); return (u, e); }, "count", "CampaignState.cs"),
+            ("the turn not guarded by the count", (u, e) => { u["CampaignState.cs"] = u["CampaignState.cs"].Replace("TurnLine = counted && Calendar?.TurnIfDue()", "TurnLine = Calendar?.TurnIfDue()"); return (u, e); }, "guard", "CampaignState.cs"),
+            ("the turn guarded by an if (a right form: no finding)", (u, e) => { u["CampaignState.Career.cs"] = u["CampaignState.Career.cs"].Replace(" TurnLine = counted && Calendar?.TurnIfDue() == true ? \"x\" : null;", " if (counted)\n {\n TurnLine = Calendar?.TurnIfDue() == true ? \"x\" : null;\n }"); return (u, e); }, "", ""),
             ("the Sell desk reading the weekday", (u, e) => { e["GradeEconomy.cs"] += "static int Deal(GameCalendar c) => c.Weekday == 5 ? 1 : 0;\n"; return (u, e); }, "price", "GradeEconomy.cs"),
             ("the van reading the calendar", (u, e) => { e["MothsVan.cs"] += "static int Deal(Profile p) => p.Calendar.Day;\n"; return (u, e); }, "price", "MothsVan.cs"),
             ("SellPrice reading the weekday", (u, e) => { e["Profile.cs"] = "public int SellPrice(CardCopy copy) => Calendar.Day % 7 == 5 ? 0 : copy.Paid / 2;\n"; return (u, e); }, "price", "Profile.cs"),
@@ -1247,11 +1321,11 @@ public static class CalendarTest
         {
             var (u, e) = make(GoodFixture(), GoodEngine());
             var got = WiringFindings(u, e);
-            if (!(got.Count == 1 && got[0].Kind == kind && got[0].Where == where))
+            if (kind.Length == 0 ? got.Count != 0 : !(got.Count == 1 && got[0].Kind == kind && got[0].Where == where))
                 missed.Add($"{what}: {(got.Count == 0 ? "not caught" : string.Join(" + ", got.Select(g => $"{g.Kind} {g.Where}")))}");
         }
         Check($"a probe file shows each form caught: the right forms give {good.Count} findings{(good.Count > 0 ? " (" + string.Join("; ", good.Select(g => g.Message)) + ")" : "")}; "
-              + $"{probes.Length - missed.Count} of {probes.Length} wrong forms caught alone{(missed.Count > 0 ? ": " + string.Join("; ", missed) : "")}", good.Count == 0 && missed.Count == 0);
+              + $"{probes.Length - missed.Count} of {probes.Length} forms judged right (each wrong one caught alone; an if-guarded turn passes){(missed.Count > 0 ? ": " + string.Join("; ", missed) : "")}", good.Count == 0 && missed.Count == 0);
     }
 
     // ---------------- 16. guests ----------------

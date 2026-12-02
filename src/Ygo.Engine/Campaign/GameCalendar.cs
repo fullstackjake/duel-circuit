@@ -110,13 +110,16 @@ namespace Ygo.Engine.Campaign
         /// Reads one save line of ours ("calendar*"): <paramref name="parts"/> are the fields after the key, <paramref name="rest"/>
         /// the line after the key. False (skipped, never thrown): not one of ours, or malformed.
         /// </summary>
+        /// <summary>The last day a save line may name (a hand-edited huge day would overflow the weekday and week sums).</summary>
+        public const int MaxDay = 100_000_000;
+
         public bool ReadLine(string key, string[] parts, string rest)
         {
             static bool Int(string s, out int n) => int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out n);
             switch (key)
             {
                 case Prefix when parts.Length >= 6 && Int(parts[0], out var day) && Int(parts[1], out var start) && Int(parts[2], out var spent)
-                                 && Int(parts[3], out var today) && Int(parts[4], out var week) && day >= 0 && start >= 0 && start <= 6:
+                                 && Int(parts[3], out var today) && Int(parts[4], out var week) && day >= 0 && day <= MaxDay && start >= 0 && start <= 6:
                     Started = true;
                     Day = day; StartWeekday = start; Spent = Math.Max(0, spent); DuelsToday = Math.Max(0, today); DuelsWeek = Math.Max(0, week);
                     FirstDay = parts[5] != "0";
@@ -348,6 +351,8 @@ namespace Ygo.Engine.Campaign
                 }
             }
             int left = TimeLeft;
+            // (An event under way holds the day: this duel doesn't end it, so don't say it will.)
+            if (cost > left && HoldingName is string held) return $"Takes {cost}: today waits on {held}";
             if (cost > left) return $"Takes {cost}: today has {left} left, so the day ends when it's over";
             return Spent == 0 ? $"Takes {cost} of today's {DayTime}" : $"Takes {cost} of the {left} left today";
         }
