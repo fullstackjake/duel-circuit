@@ -20,3 +20,6 @@ unity/Assets/StreamingAssets/printings.bin*
 # Agency-agents role files (installed by the agency-agents app; personal tooling, not project code)
 .claude/agents/
 /rules/
+
+# Python caches (written when a tools/*.py script runs)
+__pycache__/
