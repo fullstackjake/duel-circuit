@@ -51,6 +51,12 @@ in this order:
 - [ ] **A held day lets single duels run past the day's 4 time.** While an event is open, single duels can go on until the
   event ends, 8 event duels pass, or you use Close up. This is as specified. Revisit it for Stage 2's per-day challenges.
 - [ ] **Four older `-shopcheck` rows that wait for a key press fail** on builds from before this feature too.
+- From the Evidence pass (all low): the Tag Night header says "Takes 2 of today's 4" on a day its unwon matches are
+  gated; `-calendarcheck` row 9 does not assert DP and rows 2 and 8 have clauses that pass with the feature off; no app
+  check opens the Album's Find Packs on the Pick or plays an event duel through the real result branches; a malformed
+  `calendar` save line silently restarts the week; a `calendarseen` ahead of today hides turn notes; in the shop the next
+  shelf header sits flush under Today's rows on days without the teaser row, and the product row repeats its name.
+- `-roadcheck` row 15b can hang when a new save's route has no reroll offer (older than the calendar).
 
 ## Gus's Scorebook (built 2026-12-01; docs/dev/CAREER-SPEC-2026-12-01.md; Linear JAK-57)
 

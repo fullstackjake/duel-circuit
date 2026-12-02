@@ -1149,9 +1149,27 @@ rematches.
 17. **`event-duels`. 8 own duels a day for every event** (all play-throughs fit; only repeated losses reach it) / a cap
     per event in its `event:` line.
 
+**Build-time defaults (the build, 2026-12-01; the probes of "As built" made them necessary; each is the owner's to
+change):**
+
+18. **The Tournament Pack's price follows the set's own year,** not the shop's ("a booster of its year"): the 2012 set
+    sold in shop years 2013 to 2015 costs 300, not 450 / the shop year.
+19. **Tournament sets use their English printings only.** For 13 sets the loaded data's most common printing is the
+    Portuguese one; the shelf skips those names / none.
+20. **A Library cup and Every Era are events until first cleared, for the whole save.** Their wins are never cleared by
+    New Game+ (unlike Tag Cup wins), so after the first clear every match of them is a single duel at 1, in every lap
+    / clear them at New Game+ (a change to the Library, outside this ticket).
+21. **The optional champion match of a cleared Library cup is a single duel** at 1 (the cup no longer holds a day) / it
+    costs the cup's time.
+22. **`day:` shop lines never play while no calendar runs** / they play any day.
+23. **Where the chip sits:** in the status row at the bottom of the campaign screen, not in the top bar (the bar has no
+    room for it as section 10 drew it): see "As built" / move it into the bar by shrinking the wallet.
+24. **A conceded or abandoned result never turns the day,** even a past-due one (a hold released by a knock-out): the day
+    then turns at the next counted result, at Close up or at load / it turns at once.
+
 ## 17. Not verified
 
-Nothing was built or run for this page.
+Nothing was built or run for this page when it was written; "As built" below records the build.
 
 **Carried from the three documents:**
 - The economy's measured `--arbitrage` figures (best booster loop 49.3%, mean 40.7%, house 48.5%, boxes 49.8%, Locals 90%
@@ -1179,6 +1197,71 @@ Nothing was built or run for this page.
 - Whether `-tagcheck` starts Card Shop Tag Night (it would need the Friday override) was not read.
 - Line numbers in the `DuelController` files and `Profile.cs` are from this tree with the uncommitted JAK-56 change.
 - Audio is never heard (checks run muted).
+
+## 18. As built (2026-12-01, Stage 1 only)
+
+Stage 1 is built. Stage 2 (section 7, the challenges) is not. The code wins where this section and the ones above differ.
+
+**Commits (local):** engine, data and lines, harness, review fixes, docs, Unity shop, Unity clock, then this record; all
+carry JAK-59.
+
+**Parts and who built them:** A engine, C harness, D Unity clock, E Unity shop, the review and the Evidence pass on Opus;
+B data and lines and the docs on Sonnet.
+
+**What differs from the sections above**
+- **The strip sits in the status row** (canvas 1920x1080): chip at (1486, 1020, 260x46), Close up at (1760, 1020,
+  120x46), the note in its own box at (40, 1014, 1432x58) over the status line until its OK, the next click or key. The
+  status line is 1432 wide only while the strip shows. Close up asks inside the note: the button reads "Sure?", a second
+  click closes.
+- **The turn runs only when this result counted** (default 24). The review found the first build turned a past-due day
+  on a Conceded or Left result.
+- **While an event holds a spent day** the cost line reads "Takes 1: today waits on <event>", not "...so the day ends
+  when it's over".
+- **A `calendar` save line with a day over 100,000,000 is skipped** as malformed (the save then loads as an old save).
+- **8.2 Q6t's Road row:** the day turns at the 8th Road duel (`Duels < EventDuels`), as 3.3 and 3.4 say; the "next
+  spends 1" wording in the table is stale.
+- **Whole-day events** spend the rest of the day, at least 1. A new save's `calendarseen` starts at 0, an old save's at -1.
+- **The first day:** time still accrues on day one; only the turn and Close up wait for the Beginner Circuit.
+- **`GusPick.Buy` refuses a stale quote** (prices that don't match today's).
+- **The gate is in four places:** when the Tag Night versus opens, on its Duel!, in `StartCampaignTag` (the "play again"
+  path) and on the board's Rematch.
+- **Cost lines** on the Road's offer and the bracket entry dialogs are drawn from part D's files, not from
+  `CampaignScreen.Road.cs` or `BracketScreen.cs`.
+- **Members beyond 9.2:** `CalendarEvents.TagUnwon/CupUnwon/RoundUnwon`, `GameCalendar.HoldingName/EventName/
+  CloseUpPrompt/TurnText`, `CalendarState.MaxDay/WeekOf/AfterLoad`, `CalendarSchedule.Check(..., neededTagCups)`,
+  `GusPick.Candidates/BoughtToday/LeftToday`, `TournamentShelf.Keeps`, `ShopVoice.DayTurnHook`,
+  `ShopScreen.PriceToday`, `DeckEditor.PackPrice`, `AlbumScreen.PackPrice`, `FindPacksPanel.Spec.Price`.
+- **Probes kept:** `--calendar-probe` and `CalendarProbe.cs` (its shelf print is `--calendar-test --tournament`).
+
+**Measured on the final code (fresh builds)**
+- Harness: `--calendar-test` 74 of 74 (also with `--weekday fri` and `--tournament`); each of its 14 `--break` cases
+  fails exactly one check; `--career-test` 104, `--champions-test` 44, `--road-test` 95, `--campaign-test`,
+  `--nolimits-test`, `--deckbuilding-test`, `--texts-check` pass; `--arbitrage` reports no DP-positive loop (best Pick
+  loop 49.0% back, best Tournament Pack loop 49.0%).
+- App checks (ok / FAIL): `-calendarcheck` 17 / 0, `-pickcheck` 51 / 0, `-campaigncheck` 453 / 0, `-championscheck`
+  18 / 0, `-tagcheck` 11 / 0, `-layoutcheck` 85 / 0, `-rewardscheck` 76 / 0, `-roadcheck` 74 / 0 on its second run,
+  `-laddercheck` 42 / 0, `-finalcheck` 46 / 0, `-careercheck` 31 / 0, `-scorebookcheck` 15 / 0. `-shopcheck` 171 / 4
+  and `-alleycheck` 226 / 4: the same rows fail on builds from before this feature.
+- Tournament sets: 48 kept; every shop year 2005 to 2026 has one.
+- An old save (a copy of the owner's) loads as day 0, Friday, nothing owed. The 600 DP it gains on load is the
+  Scorebook's back-fill (`accomplish.backfill`, JAK-57); the build before this feature pays the same.
+
+**Not verified**
+- The Album's Find Packs price on the Pick in the running game (read in code only; no app check opens that panel).
+- Event duels played for real through the game's result branches: `-calendarcheck` records most results through
+  `AfterDuel` itself; the branch wiring is guarded by the harness's source scan (step 15) only.
+- New Game+ with the calendar in the running game; the game with `calendar.txt` missing (engine side tested).
+- The Every Era cost line on screen; the watched final and replay paths; gamepad input for the chip's skip.
+- `GusPick.Choose` in the running game (`-pickcheck` sets the Pick by hand).
+- Sound (every check ran muted). Play-through times and the pace figures of section 15.
+
+**Open, low (in `docs/dev/TODO.md`)**
+- `-roadcheck` row 15b can hang on a save whose route has no reroll offer (older than this feature).
+- The Tag Night header says "Takes 2 of today's 4" on a day its unwon matches are gated.
+- `-calendarcheck` row 9 does not assert DP; rows 2 and 8 have clauses that pass with the feature off.
+- A malformed `calendar` line silently restarts the week (Friday, day 0); a `calendarseen` ahead of today hides turn notes.
+- Shop: on days without the teaser row the next shelf header sits flush under Today's rows; the product row repeats its name.
+- `CalendarSchedule.NeededTagCups` returns empty; single duels can run past a day's time while an event is open.
 
 ## Appendix A: the other order (not taken)
 
