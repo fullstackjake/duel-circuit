@@ -68,7 +68,8 @@ in this order:
   hand-edited save lets Overtime be bought again (decision 44).
 - [ ] **Not verified (D2):** a physical mouse on the two "Sure?" confirms (checked with a virtual Input System mouse);
   a duel played in the fifth unit of time; Windows; sound. `-roadsavecheck` on a copy of the owner's save fails "B
-  opens the Album" (not D2, not looked into).
+  opens the Album" (not D2; fixed 2026-12-03, JAK-58: the check pressed B while the old save's waiting scenes and unlock
+  cards were up; it now clears them first, as a player does. 41 ok, 0 FAIL).
 - [ ] **For the owner's eye:** `look: morning` is hard to tell from the Afternoon on the sunset map art; the First Light
   screen has an empty space where the coin was; the chalkboard's "Late only" line is small; read the 46 lines of
   `shop-hours.txt`.
@@ -104,13 +105,17 @@ in this order:
 - [x] **A held day lets single duels run past the day's 4 time.** Kept as specified for Stage 2 (spec decision 25): a
   day pays its daily once however long it is, and the week cap and minimums bound the rest (`--arbitrage` Q6's
   held-day loop). The owner may still change it.
-- [ ] **Four older `-shopcheck` rows that wait for a key press fail** on builds from before this feature too.
+- [x] **Four older `-shopcheck` rows that wait for a key press fail** on builds from before this feature too.
+  Fixed 2026-12-03 (JAK-64): a check problem. The Road's invite scene sat over the screens from step 11 on, so the keys
+  went to the story; the check now holds the invite. 175 ok, 0 FAIL.
 - From the Evidence pass (all low): the Tag Night header says "Takes 2 of today's 4" on a day its unwon matches are
   gated; `-calendarcheck` row 9 does not assert DP and rows 2 and 8 have clauses that pass with the feature off; no app
   check opens the Album's Find Packs on the Pick or plays an event duel through the real result branches; a malformed
   `calendar` save line silently restarts the week; a `calendarseen` ahead of today hides turn notes; in the shop the next
   shelf header sits flush under Today's rows on days without the teaser row, and the product row repeats its name.
-- `-roadcheck` row 15b can hang when a new save's route has no reroll offer (older than the calendar).
+- `-roadcheck` row 15b can hang when a new save's route has no reroll offer (older than the calendar). Fixed 2026-12-03
+  (JAK-64): the row picks a rank that has a reroll offer (moving the salt on if none has), and an exception in the rows
+  of `-roadcheck`, `-roadsavecheck`, `-roadsaveclear`, `-alleycheck` and `-shopcheck` logs a FAIL line and quits.
 
 ## Gus's Scorebook (built 2026-12-01; docs/dev/CAREER-SPEC-2026-12-01.md; Linear JAK-57)
 
@@ -121,8 +126,8 @@ in this order:
   Pushed 2026-12-01.
 - [ ] **Secrets are parsed but switched off.** `hidden:` entries load and validate and nothing offers them; they wait
   for the secrets design. Daily and weekly challenges (`day`, `week`) are live since the calendar's Stage 2 (JAK-59).
-- [ ] **`-alleycheck` rows 7, 8 and 23 fail** on the build from before this feature too (row 23 expects two posters; the
-  Road added one). It needs an owner.
+- [x] **`-alleycheck` rows 7, 8 and 23 fail** on the build from before this feature too (row 23 expects two posters; the
+  Road added one). Fixed 2026-12-03 (JAK-58), see the entry under the Champion's Circuit.
 - [ ] **A monster turned face-down by an effect counts again when flipped.** The observer sees no Set or summon message
   for it, so the flip is counted as a new play.
 - [ ] **The Road result panel gets its "Accomplished:" line through the opponent string.** It wants a proper hook.
@@ -152,8 +157,14 @@ in this order:
 - [ ] **The measurement is not finished.** Its remaining runs and the `ng:` toss and wall advice files
   (`campaign/toss-advice.txt`, `campaign/wall-advice.txt`) are not written, so the Stuck? advice and the toss tip in a
   champion lap fall back to the unmeasured path until they are.
-- [ ] **`-alleycheck` fails 4 rows (7, two of 8, 23) and needs an owner.** Row 23 expects two posters; the Road added
-  one.
+- [x] **`-alleycheck` fails 4 rows (7, two of 8, 23) and needs an owner.** Row 23 expects two posters; the Road added
+  one. Fixed 2026-12-03 (JAK-58): all check problems, no game bug. Rows 7 and 8: the Road's invite, then Gus's Scorebook
+  scene, sat over the duels (now held and marked seen). Rows 12 and 13 then needed the clock at Late. Row 17 read the
+  combo meter too late. Row 23 compares the posters that wait on the wall. 229 ok, 0 FAIL.
+- [ ] **Left from JAK-58/JAK-64 (low):** the app-wide exception handler (`DuelController.cs`, "Check>d__") still misses
+  local-coroutine frames in the checks not touched here (`-albumcheck` and others); `-roadcheck`, `-roadsavecheck` and
+  `-alleycheck` exit 0 with FAIL rows; a `-roadcheck` that quits on an exception doesn't put the window size back; old
+  road logs show rows 9, 14 and 22 failing now and then (not reproduced in 15 runs).
 - [ ] **The champion bond line fills its small box at 1280x720.** Check the Tag Cup screen's bond line there.
 - [ ] **Character `win:`/`lose:` lines may name old-deck cards in a champion lap** (the versus lines are covered by
   `ngline:` and `ngfinalline:`; the lines after a duel are unchanged).
