@@ -227,12 +227,20 @@ namespace YgoCampaign.Game
             var stamp17 = _view.ComboStampText;
             var meterPaid = _view.ComboMeterText;
             yield return Shot("17-payoff");
-            yield return Until(() => _announcedResult, 240);
+            // JAK-58: the meter as the route finishes (its last reading while "finished" is the latest moment), not at the duel's
+            // end: when Moss misses the turn-1 kill he goes for the route again on a later turn ("started Frog FTK" after
+            // "finished"), and the meter then rightly shows that new run ("step 3 of 5"). The earlier runs all ended on turn 1.
+            string meter17 = "";
+            for (float until17 = Time.realtimeSinceStartup + 240; !_announcedResult && Time.realtimeSinceStartup < until17;)
+            {
+                if (_showLog.LastOrDefault() == "finished") meter17 = _view.ComboMeterText;
+                yield return null;
+            }
+            if (_showLog.LastOrDefault() == "finished") meter17 = _view.ComboMeterText;
             StopCoroutine(clicker17);
             yield return new WaitForSecondsRealtime(0.3f);
             yield return Shot("17-end");
             var log17 = _showLog.ToList();
-            var meter17 = _view.ComboMeterText;
             Report($"17. Moss's encore: the payoff beat holds the duel ({(held ? "held" : "not held")}), the stamp \"{stamp17}\", the meter \"{meterPaid}\", the call {_showCalls.Skip(1).FirstOrDefault()}, the crowd roared {Played(ShowSounds.Roar)}×",
                 encore && log17.Contains("payoff") && held && stamp17.StartsWith("PAYOFF!") && meterPaid.StartsWith("payoff · step") && _showCalls.Count >= 2
                 && Sounds.HasEffect(ShowSounds.Roar));

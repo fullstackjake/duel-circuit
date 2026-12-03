@@ -42,6 +42,21 @@ namespace YgoCampaign.Game
             {
                 for (float until = Time.realtimeSinceStartup + seconds; !done() && Time.realtimeSinceStartup < until;) yield return null;
             }
+            // JAK-58: an exception in one of this check's own local coroutines (Shot, Until, RealDuel; NoLimitsCheck's...) stops
+            // it under a "<<AlleyCheck>g__..." frame, which the app-wide handler ("Check>d__") misses: fail and quit, never hang.
+            // The same for the shared coroutines it waits on (TextRule; the shop's RevealAll, behind DebugRevealPrize).
+            Application.logMessageReceived += (message, stack, type) =>
+            {
+                if (type != LogType.Exception || stack.Contains("Check>d__")
+                    || !(stack.Contains("Check>g__") || stack.Contains("<TextRule>d__") || stack.Contains("<RevealAll>d__"))) return;
+                Debug.Log($"alley check: FAIL the check stopped on an exception: {message}");
+                Application.Quit(1);
+            };
+            // JAK-58: this champion save has the Library open, so the Road's invite (CampaignScreen.RoadOnOpen) would play at the
+            // first campaign-screen Open and sit over every screen under test (steps 1-10 shot the corkboard; step 7's
+            // concede and step 8's capped duel ran under it and failed). A player clicks through it first; it's held here, as
+            // the other checks on such saves hold it.
+            CampaignScreen.HoldRoadInvite = true;
             yield return new WaitForSecondsRealtime(0.5f);
             if (!_campaign.AlleyReady) { Report("the alley's data, the Traditional list and printings are installed", false); Application.Quit(1); yield break; }
 
@@ -53,6 +68,12 @@ namespace YgoCampaign.Game
             profile.LibraryOpen = true;
             profile.Earn(Ledger.Debug, 20_000);
             profile.Exp = 50_000_000; // no level-ups in the way
+            // JAK-58: Gus's Scorebook scenes (CAREER-SPEC 4.5, newer than this check) are the career check's: "scorebook" comes
+            // with the third counted duel (step 7's), played at step 7's last campaign-screen Open (alley-7-notice.png) and left
+            // over step 8's capped duel, which then never moved ("Turn 1/1", LP 8,000 to 8,000). A player reads it before the
+            // next duel. Marked seen, as step 2 does the alley's own scenes, so they don't cover the screens under test.
+            foreach (var sc in _story.Scenes.Where(s => s.Trigger == "scorebook" || s.Trigger == "careertrophy" || s.Trigger == "careerbackfill"))
+                Story.MarkSeen(profile, sc);
             _campaign.Save();
             int start = profile.Dp - Ledger.Net(profile);
             // Nights drawn without Penny's cameo (B1), as the harness's AlleyTest draws them: steps 3-9 need a regular's stake at
@@ -689,6 +710,19 @@ namespace YgoCampaign.Game
 
             // ---- 12. Baz's chalkboard: the Alley Brawl entered, played and paid; Skip to end; a title's Contraband Packs ----
             profile.Deck = legal.Name;
+            // JAK-58: a new Midnight Open entry waits for Late (DAYTIME-SPEC 4.4, newer than this check). This save used to sit
+            // on the calendar's first day here (no parts of the day) only because steps 7 and 8 left their duels unfinished
+            // under a story; now that they finish, the day has turned by step 12 (an Afternoon: "Late only · in 2 time"). The
+            // clock is put at Late, as a player would wait for it; -firstlightcheck tests the gate itself.
+            // (Again at step 13: each counted duel moves the day on.) Only the time spent: the part of the day is read from it
+            // (GameCalendar.Slot), and on a first day the parts are off and the gate open anyway. Spent ahead of the day's duels
+            // is a state a real day reaches (an event costs more than its duels).
+            void AtLate()
+            {
+                if (_campaign.Calendar is not GameCalendar cal || _campaign.Daytime.Slot("late") is not DaySlot late) return;
+                cal.State.Spent = Math.Max(cal.State.Spent, late.From);
+            }
+            AtLate();
             _campaign.Save();
             int board = _campaignScreen.DebugChalkboard;
             _campaignScreen.DebugShowAlley(board);
@@ -841,6 +875,8 @@ namespace YgoCampaign.Game
                 winScenes.Count > 0 && queuedAtLoad && caughtUp && winScenes.All(sc => profile.Seen.Contains(sc.Id)) && !_storyScreen.IsOpen && _campaignScreen.IsOpen);
 
             // ---- 13. The Midnight Open: its 16 slots, the best-of-three final over a save; a CPU final watched; Nyx's Table ----
+            AtLate(); // JAK-58 (step 12)
+            _campaign.Save();
             entry0 = EntrySpent(profile);
             earned0 = AlleyEarned(profile);
             dpBefore = profile.Dp;
@@ -1480,9 +1516,12 @@ namespace YgoCampaign.Game
             bool lockerShows = _campaignScreen.DebugLockerShows("the-wall") && _campaignScreen.DebugLockerShows("invitational-bill") && _campaignScreen.DebugLockerShows("midnight-bill");
             _campaignScreen.DebugCloseLocker();
             _campaignScreen.Close();
-            Report($"23. the Locker lists No Limits' posters (Poster.HiddenUntil: the wall) only once the wall has opened (before: hidden {lockerHides}; after: shown {lockerShows}); Posters.All still ends with {Posters.All[^1].Id}",
+            // JAK-58: the posters waiting on the wall, not every poster with a HiddenUntil: the Borrowed Road's Pilot's Log posters
+            // (d06acc4) wait on the Road's invite (AlbumRoad.InviteScene), so "any HiddenUntil" stopped being No Limits' two.
+            var wallPosters = Posters.All.Where(x => x.HiddenUntil == BackAlley.WallEvent).Select(x => x.Id).OrderBy(x => x).ToList();
+            Report($"23. the Locker lists No Limits' posters (Poster.HiddenUntil: the wall: {string.Join(", ", wallPosters)}) only once the wall has opened (before: hidden {lockerHides}; after: shown {lockerShows}); Posters.All still ends with {Posters.All[^1].Id}",
                 lockerHides && lockerShows && Posters.All[^1].Id == "midnight-bill"
-                && Posters.All.Where(x => x.HiddenUntil.Length > 0).Select(x => x.Id).OrderBy(x => x).SequenceEqual(new[] { "invitational-bill", "the-wall" }));
+                && wallPosters.SequenceEqual(new[] { "invitational-bill", "the-wall" }));
             // The wall open, the field not ready (wave 2 ships `ready: no`): "Coming soon", whatever's cleared.
             var notReady = Brackets.FieldBuilds(data, spec).Where(h => !h.Ready).Select(h => h.Id).ToList();
             _campaign.Save();

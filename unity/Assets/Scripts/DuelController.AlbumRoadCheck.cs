@@ -518,6 +518,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private IEnumerator RoadSaveCheck(string folder)
         {
+            Application.logMessageReceived += RowsThrew("road save check", "RoadSaveRows"); // JAK-58, as -roadcheck's
             try { yield return RoadSaveRows(folder); }
             finally
             {
@@ -603,6 +604,28 @@ namespace YgoCampaign.Game
             List<string> Copies(List<string> l) => l.Where(x => x.StartsWith("copy ")).ToList();
             List<string> Ledger(List<string> l) => l.Where(x => x.StartsWith("spent ") || x.StartsWith("earned ")).ToList();
             string Plain(string x) => System.Text.RegularExpressions.Regex.Replace(x ?? "", "<.*?>", "");
+            // JAK-58: what B would meet: the screens up, and what a raycast at the Album button's centre hits first (the campaign
+            // screen's B goes through ArrowNav.InFront there).
+            string UnderAlbumButton()
+            {
+                var button = GameObject.Find("AlbumButton");
+                string top = "no button";
+                var events = UnityEngine.EventSystems.EventSystem.current;
+                if (button != null && events != null)
+                {
+                    var rt = (RectTransform)button.transform;
+                    var hits = new List<UnityEngine.EventSystems.RaycastResult>();
+                    events.RaycastAll(new UnityEngine.EventSystems.PointerEventData(events) { position = RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center)) }, hits);
+                    top = "nothing";
+                    if (hits.Count > 0)
+                    {
+                        var names = new List<string>();
+                        for (var t = hits[0].gameObject.transform; t != null && names.Count < 5; t = t.parent) names.Add(t.name);
+                        top = string.Join(" < ", names);
+                    }
+                }
+                return $"campaign screen open {_campaignScreen.IsOpen}, story open {_storyScreen.IsOpen} (\"{Plain(_storyScreen.DebugText)}\"), Album button shown {button != null && button.activeInHierarchy}, a raycast at it hits {top}";
+            }
             AlbumScreen.DebugHoldSpreads = false;
             AlbumScreen.DebugHoldStamps = false;
             AlbumScreen.DebugSkipCoverMoment = false;
@@ -624,11 +647,26 @@ namespace YgoCampaign.Game
             yield return Story();
             _campaignScreen.Open();
             yield return Frames(2);
+            // JAK-58: an old save's first Opens play what it has waiting, one after another: the calendar's first day, then the
+            // Scorebook's back-fill (Gus's old tally, "careerbackfill") and its unlock cards (FlushCareerCards) over the campaign
+            // screen. B was pressed while the second scene, then the cards, were up, where B rightly does nothing (the Album button
+            // isn't in front; a player clicks through them first). Clear everything waiting, as a player would, before B.
+            for (int i = 0; i < 20; i++)
+            {
+                if (_storyScreen.IsOpen) { yield return Story(); continue; }
+                if (_scenes.UnlockShowing) { _scenes.DebugSkipAll(); yield return Frames(3); continue; }
+                if (!_campaignScreen.IsOpen) { _campaignScreen.Open(); yield return Frames(3); continue; }
+                yield return Frames(3);
+                if (!_storyScreen.IsOpen && !_scenes.UnlockShowing && _campaignScreen.IsOpen) break;
+            }
+            string under = UnderAlbumButton();
+            Debug.Log($"road save check: before B: {under}");
+            yield return Shot("road-save-before-b");
             yield return Press(Key.B);
             yield return Frames(3);
             yield return Story();
             yield return Settle();
-            Report($"B opens the Album ({album.IsOpen}) on {album.DebugTab}", album.IsOpen);
+            Report($"B opens the Album ({album.IsOpen}) on {album.DebugTab} (before the press: {under})", album.IsOpen);
             if (!album.IsOpen) { Application.logMessageReceived -= onLog; InputSystem.RemoveDevice(keys); yield return Quit(); yield break; }
             var seenWords = new System.Text.StringBuilder();
             void Seen() => seenWords.Append("\n" + album.DebugHeader + "\n" + album.DebugSummary + "\n" + album.DebugStatus + "\n" + album.DebugPanelText
