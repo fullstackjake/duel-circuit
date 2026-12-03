@@ -9,6 +9,7 @@ This guide covers duels, the deck editor, controls and settings. For the campaig
 - [Reading the board](#reading-the-board)
 - [Tag duels](#tag-duels)
 - [Free Duel](#free-duel)
+- [Choosing a deck from a list](#choosing-a-deck-from-a-list)
 - [The deck editor](#the-deck-editor)
 - [Searching for cards](#searching-for-cards)
 - [Controls](#controls)
@@ -166,6 +167,48 @@ for each.
 Play any deck against any duelist you've unlocked. Some duelists are open from the start. The rest join as you beat
 them in the campaign. The No Limits duelists never appear in Free Duel. You can also make two CPU duelists duel each
 other and watch.
+
+## Choosing a deck from a list
+
+In the campaign, two places let you pick a deck from a list: the **YOUR DECK** box on the campaign page, and the deck
+line ("Deck: ... Change ▾") on the screen before each duel. Click the box to open the list. With the keyboard, move to
+the box and press **Enter**. The `<` `>` arrows beside the box still work. They step through the same list in the same
+order, so use them for a quick swap and the list when you have many decks.
+
+**What the list shows.** Decks under headings, the deck you have now ticked and in view, and a panel that describes the
+row under the cursor. The groups, the rows and the loaner rule (a win with a loaner pays half DP) are in
+[CAMPAIGN.md](CAMPAIGN.md#your-decks-in-the-campaign) and
+[CAMPAIGN.md](CAMPAIGN.md#stuck-scouting-advice-and-loaner-decks).
+
+- Before a duel, the **Sort** chip above the list switches between **Newest first**, **Strongest first** and **A-Z**.
+  The game keeps your choice. The campaign page's list has no sort chip.
+- Press **Esc** (or **B**, or click the **×** or anywhere outside the list) to close it with no change.
+
+**Searching.** A list of more than 12 decks has a search line at the top. Just type: the list keeps the rows whose name,
+owner or recipe contains what you typed. **Backspace** edits it, and **Esc** clears it before it closes the list.
+
+**Keys and buttons:**
+
+| Action | Keyboard | Mouse | Controller |
+|---|---|---|---|
+| Move one row | **Up** / **Down** (hold to repeat) | Wheel (one row a notch), or hover | D-pad up / down (hold to repeat) |
+| Next / previous group | **Tab** / **Shift+Tab**, or **Ctrl+Down** / **Ctrl+Up** (**Cmd** on a Mac) | | **RB** / **LB** |
+| Move one page (15 rows) | **Page Down** / **Page Up** | | **RT** / **LT** |
+| First / last row | **Home** / **End** | | |
+| Choose the row | **Enter** | Click it, or click **Choose** | **A** |
+| Next sort (before a duel) | **F2** (**Shift+F2** goes back) | Click the chip (right-click goes back) | **View** |
+| Close with no change | **Esc** | Click outside, or the **×** | **B** |
+
+The list stops at its first and last row; it doesn't wrap. While it is open, nothing under it acts. The left stick does
+not step the list. On a controller, use the d-pad.
+
+### The Recipe Book's order
+
+The **Recipe Book** (campaign screen) lists recipes in one of three orders. Pick one with the **Newest**, **Strongest**
+and **Circuit** buttons above the list, press **O** or **F2** to step to the next, or press **View** on a controller.
+The game keeps your choice. The orders and their groups are in [CAMPAIGN.md](CAMPAIGN.md#the-recipe-book).
+
+Switching the order regroups the list at once, with the same recipe still selected.
 
 ## The deck editor
 

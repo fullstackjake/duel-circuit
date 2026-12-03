@@ -23,13 +23,19 @@ namespace YgoCampaign.Game
         private string? _deleteArmed;
         private InputField? _renameField;
 
-        /// <summary>The "My recipes" heading, its Import .ydk button and your recipes' rows; returns the height used.</summary>
-        private float DrawMine(List<string> mine)
+        /// <summary>Where MY RECIPES' heading was last drawn (layout px from the list's top), for checks.</summary>
+        private float _mineTop;
+
+        /// <summary>
+        /// The "My recipes" heading and your recipes' rows from <paramref name="y"/> down; returns where the list goes on. (Its
+        /// Import .ydk button is in the screen's header.)
+        /// </summary>
+        private float DrawMine(List<string> mine, float y)
         {
-            float y = 0;
-            var heading = Ui.Text(Ui.Box(_list, 6, y + 8, 400, 28), "MY RECIPES", TextRole.Small, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
+            _mineTop = y;
+            var heading = Ui.Text(Ui.Box(_list, 6, y + 8, 400, 28), mine.Count > 0 ? $"MY RECIPES  <color=#8A93A6>{mine.Count}</color>" : "MY RECIPES", TextRole.Small, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
+            heading.supportRichText = true;
             Typography.Strong(heading);
-            Ui.BoxButton(_list, 470, y + 6, 156, 32, "Import .ydk", PickYdk, TextRole.Label);
             y += 44;
             if (mine.Count == 0)
             {
@@ -201,9 +207,9 @@ namespace YgoCampaign.Game
             {
                 _mine = name;
                 _deleteArmed = null;
-                _scroll.verticalNormalizedPosition = 1;
             }
             Refresh();
+            if (name != null) ScrollTo(_mineTop); // your recipes (below the unlocked ones in Newest and Strongest) in view
             return name;
         }
 

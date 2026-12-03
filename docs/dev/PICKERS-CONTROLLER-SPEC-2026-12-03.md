@@ -1,0 +1,648 @@
+# Pickers and a second controller style (design spec, 2026-12-03)
+
+Design only, no code changed. Written by the UI Designer agent from the owner's week-long playthrough notes,
+`build/design-pickers-2026-12-03/INVENTORY.md` (checked against the code where this spec relies on it),
+CONTROLLER-NAV-RESEARCH-2026-12-03.md, HOVER-DESIGN-2026-11-07.md, EDITOR-CLICK-FOCUS-SPEC-2026-11-19.md,
+RECIPES-LESSON-SPEC-2026-11-29.md and the code. The code wins. All sizes are reference pixels on the 1920x1080 canvas.
+
+## A. What the player gets
+
+- **No more clicking through long lists.** Every long `< >` list becomes one **Picker**: a panel with the whole list,
+  grouped, with the current choice ticked and in view. You click a row, or move to it and press Enter or A. Lists over
+  12 rows can be searched by typing. Short lists of 2 to 6 values (settings, chips) keep their stepper.
+- **Picking a deck** on the campaign page and on the versus page opens a Picker. On the versus page it shows your decks
+  first, then the recipes you can borrow, newest first. Every row says whether the deck can duel here.
+- **The Recipe Book opens on what you just unlocked.** It shows the newest recipes first, with a NEW group at the top.
+  A sort switch also offers Strongest first and Circuit order (today's order).
+- **The editor's recipe menu becomes a Picker** with search and sort. A second button, "Build as a new deck", builds the
+  recipe and goes straight to Save as. That is the owner's "load it and save it as my own" in one step.
+- **A second controller style, "Highlight".** You move from item to item with the D-pad or the left stick, the current
+  item is framed, and A chooses it. There is no pointer. It works on every screen, the duel board and the deck editor
+  included. The current style, "Cursor", stays exactly as it is, and you choose the style in Settings. The mouse and
+  keyboard keep working in both styles.
+
+## B. The Picker component
+
+### B.1 Closed control (the select box)
+
+```
+ YOUR DECK
+ +----------------------------------------+-------+
+ | Mirror Gate Burn                       |   v   |      x30 y(top+32) w480 h44
+ +----------------------------------------+-------+
+```
+
+- The box: `T.Well` fill, 1 px `T.TextFaint` edge, the full `UiHover` button states. The label is Subhead strong,
+  14 px left padding, one line, shrinking to `UiTheme.Floor`. The right segment is 44 px wide with a 1 px divider and a
+  "▾" glyph. The whole box is one click target, so the label opens the list too. Tooltip: "Choose a deck".
+- **< > quick-steps stay beside the two deck Pickers** (Owner decision 4, decided: keep them). On the campaign page
+  and the versus page a 44 px "<" sits left of the box and a 44 px ">" right of it; the box narrows to fit. They step
+  one deck at a time in the Picker's own order (B.4: your decks first), wrap as today, and act as today (the campaign
+  page saves each step). Other Pickers (recipes, opponents, partners) get no arrows. Steppers that stay steppers keep
+  theirs.
+- On the versus page the deck line itself becomes the box: panel x30 y486 w720 h44, label
+  `Deck: <b>{title}</b>  {note}`, with a right segment of 150 px that reads "Change ▾". The two arrows
+  (CampaignScenes.cs:277-278) stay, beside the box (Owner decision 4). The hint at y836 becomes: "Change deck: pick one of yours, or borrow a
+  recipe you've unlocked (a loaner win pays half DP)."
+
+### B.2 Open panel layout
+
+```
+ x400                                                                         x1520
+ +----------------------------------------------------------------------------+ y110
+ | CHOOSE YOUR DECK                                  86 decks             [x] | 64
+ | [ Type to search...                     ] [ Sort: Newest first ]          | 56 (only when >12 rows)
+ | +------------------------------------------+ +---------------------------+ |
+ | | YOUR DECKS  4                            | | Mirror Gate Burn          | |
+ | | ✓ Mirror Gate Burn   your deck  ★★★☆ Ready| | Your deck · 40 / 12 / 5   | |
+ | |   Dragon Toolbox     your deck  ★★☆☆ 2 pr.| | Strength ★★★☆☆            | |
+ | | BORROW A RECIPE  71                      | | Ready to duel.            | |
+ | |   NEW Rose Garden    Iris       ★★★★ Half | |                           | |
+ | |   ...  15 rows of 44                     | |          [ Choose ]       | |
+ | +------------------------------------------+ +---------------------------+ |
+ | Enter choose · Esc close · type to search                                 | 52
+ +----------------------------------------------------------------------------+ y970
+```
+
+- **Dim:** a full-screen `T.Scrim` at 0.55 under the panel. A click on it closes the Picker with no change.
+- **Panel:** 1120 x 860 at (400, 110), `T.PanelDeep`, a 2 px `T.Focus` outline. A short list shrinks the panel to fit,
+  with a minimum height of 320, and stays centred.
+- **Header (h64):** the title (Title role, gold, x24 w600); the count, Caption `T.TextDim`, right-aligned at x760 w220;
+  a close button "×" 48 x 48 at x1056 y8.
+- **Search row (h56):** shown only when the list has more than 12 selectable rows. The search box is x24 w520 h44 with the
+  placeholder "Type to search". The sort chip (where the use has sorts) is x560 w260 h44: "Sort: {name}". It is a
+  stepper: left-click goes to the next sort, right-click to the previous one.
+- **List:** x16, w680, 15 rows visible (660 tall). Row pitch 44 (a 42 px row plus a 2 px gap), touch-sized. Group
+  headers are 36 tall: gold Small strong text, with the group's count in `T.TextDim`.
+  - **Row columns:** marker x8 w28 ("✓" in `T.Good` on the current item); title x40 w300 (Body, one line, shrinking to
+    the Floor); second column x346 w130 (Small, `T.TextMuted`); right column x480 w192 (Small, right-aligned).
+  - **NEW tag:** a 46 x 20 green tag (`#2F8F4A`, "NEW") before the title. The title moves 52 px right to make room.
+  - **Fills:** the current item uses `RowSelected`, the others `RowB`, hover uses `HoverStyle.Row`, and a disabled row
+    uses `T.TextFaint` text.
+  - **The cursor** is the gold `ArrowNav.Mark` frame, 2 px, as in the recipe menu today.
+- **Preview (x712 w392 h660):** `T.Panel` fill. It updates as the cursor moves: the title (Subhead), then lines (Small).
+  The primary button "Choose" sits at the bottom (x24, w344, h52). An optional second button sits above it (B.4).
+- **Footer (h52):** the hint line, Small `T.TextMuted`. With a controller it shows the pad's words (E.4).
+- Pickers with no preview (the short ones) are 720 wide at x600. The list is then x16 w688 and the columns stretch.
+
+### B.3 Behaviour
+
+| Do | Mouse | Keyboard | Controller (both styles) |
+|---|---|---|---|
+| Open | click the box | Enter on a focused box; the screen's own key (editor R) | A on the box (Highlight) or a cursor click on it |
+| Move | hover moves the cursor (ignored for 2 frames after opening, as RecipeMenu does) | Up / Down, headers skipped | D-pad or left stick up/down, with hold repeat (E.2) |
+| Page | wheel: one notch = one row (44 px) | Page Up / Page Down = 15 rows; Home / End | LT / RT = 15 rows |
+| Jump group | - | Ctrl+Up / Ctrl+Down or Tab / Shift+Tab | LB / RB |
+| Choose | click a row (chooses and closes) | Enter | A |
+| Second action | its button | Shift+Enter | Y |
+| Sort | the chip | F2 cycles | View cycles |
+| Search | type anywhere while open | letters, digits and space go to the box; Backspace edits | X opens the on-screen keyboard (C4; until then X is hidden) |
+| Cancel | click outside, or × | Esc clears the search first, then closes | B closes |
+
+- The ends **stop**; nothing wraps. That matches RecipeMenu and BanMenu today.
+- While open, the Picker takes every key and pad button. `ControllerSupport.Back/Page/North/Terms` handlers in
+  DuelController.cs:672-690 must return when `Picker.AnyOpen`, as Back already does for `KeyConfirm.AnyOpen`. In the
+  Cursor style the Picker marks itself as an ArrowNav screen in front (`FrontFrame`), so the D-pad drives its cursor and
+  A is its Enter, the same path the shop uses today.
+- The filter is case-insensitive substring over the title, the second column and the item's extra search words. Groups
+  with no match hide. With no match the list shows one line: "Nothing matches "{text}". Backspace or Esc clears it."
+- Opening puts the cursor on the current item, centred in view; with none, on the first selectable row.
+- A choice closes the Picker, then calls `onPick`. The screen redraws as it does after a step today, except that the
+  versus page redraws with `cycled: true` (so the Scout panel does not pop).
+
+### B.4 Content per use
+
+| Use | Title | Groups and order | Second / right column | Preview | Second action |
+|---|---|---|---|---|---|
+| Campaign YOUR DECK (A3) | CHOOSE YOUR DECK | YOUR DECKS: the current deck, then the most recently used, then A-Z | "your deck" / stars + "Ready" or "{n} problems" under this circuit's rules | sizes, strength, the verdict and the first 3 problems | - |
+| Versus deck (A1, all handlers) | DECK FOR THIS DUEL | YOUR DECKS (as above); BORROW A RECIPE (newest unlocked first, D.2); BORROW FROM THE LIBRARY (beaten Library decks, cup order) | owner's name ("your deck" for yours) / stars + "Ready", "{n} problems" or, for loaners, "Half DP" | the verdict; for a loaner, "Loaner: a win pays half DP." and this duel's list changes (`LoanerChanges`) | - |
+| Alley/Brackets deck (A1 variant) | DECK FOR THIS TABLE | YOUR DECKS only | as campaign | as campaign | - |
+| Editor recipe menu (RecipeMenu) | BUILD FROM A RECIPE | YOUR RECIPES; UNLOCKED RECIPES; NEED MORE CARDS (under a quarter owned, disabled, why: "Own a quarter of its cards to build it. The Recipe Book sells its pack.") | owner or "your .ydk" / "{n}% owned" | owner, strength, % owned, ban list fit | "Build as a new deck" (builds, then opens Save as with the title filled) |
+| Free Duel character (A6), tag seat (A8), bot test opponent (A10) | CHOOSE A DUELIST | MET (beaten or faced, A-Z), EVERYONE ELSE (A-Z) | style word / number of decks | their style summary and deck titles | - |
+| Free Duel deck, tag seat deck, bot test deck | CHOOSE THEIR DECK | THEIR DECKS (the character's own first), ALL DECKS (A-Z) | owner / stars | strength, the ban list it fits | - |
+| Tag partner (A4) | CHOOSE A PARTNER | AVAILABLE (A-Z) | their deck / bond | style, their deck | - |
+| Alley stake (A2) | CHOOSE YOUR STAKE | SPARE CARDS, cheapest first | rarity / value in DP | card name, rarity, grade, value | - |
+| Editor Seen-in-duels chip (A12) | CARDS SEEN IN A DUEL | DUELS, newest first | opponent / date | the duel's line | - |
+
+- Sorts: the versus and editor recipe Pickers offer "Newest first", "Strongest first" and "A-Z". The editor adds "Most
+  owned". The chosen sort is kept per Picker in PlayerPrefs (`picker.sort.<id>`).
+- **Recently used** (Owner decision 5) is a new optional save line, `deckused <name>`, holding the last 8 decks
+  duelled with, most recent first. It is written when a duel starts. An old save has none, so the list falls back to A-Z
+  after the current deck.
+- **Favourites:** none (Default chosen). Recently used covers the need with less to build.
+- **Empty states:** campaign, "You have no decks yet.", with a "New deck" button in the preview spot. Versus with no
+  loaners: the BORROW group is omitted and a line under YOUR DECKS reads "Beat a duelist to borrow their deck here." A
+  character with no decks: "No decks for {name}."
+
+### B.5 Code it grows from and interface
+
+It grows from `DeckEditor.RecipeMenu.cs`: the invisible click catcher, the header rows, the clamp stepping, the scroll
+into view, and `ArrowNav.Mark`. It becomes a standalone `Picker.cs` that every screen can use. RecipeMenu and BanMenu
+keep their own code until P2, when RecipeMenu moves onto the Picker. BanMenu stays (13 lists; it only gains pad keys).
+
+```csharp
+public enum PickerTone { Normal, Good, Warn, Muted }          // also says it in words, never colour alone
+public sealed class PickerItem
+{
+    public string Id = "";            // returned to onPick
+    public string Title = "", Second = "", Right = "";       // Right may hold rich text (stars)
+    public PickerTone Tone = PickerTone.Normal;
+    public string Group = "";         // header text; items arrive in display order, grouped
+    public bool Enabled = true; public string DisabledWhy = "";
+    public bool IsNew;
+    public string SearchWords = "";
+    public Func<string>? Preview;     // rich text, built when the cursor lands
+}
+public sealed class PickerSpec
+{
+    public string Id = "", Title = "", CurrentId = "", Empty = "";
+    public IReadOnlyList<PickerItem> Items = Array.Empty<PickerItem>();
+    public IReadOnlyList<(string name, Func<IReadOnlyList<PickerItem>, IReadOnlyList<PickerItem>> order)>? Sorts;
+    public bool PreviewPane = true;
+    public (string label, Action<string> act)? Second;
+    public (string label, Action act)? EmptyAction;
+}
+public static class Picker
+{
+    public static bool AnyOpen { get; }
+    public static void Open(RectTransform parent, PickerSpec spec, Action<string> onPick, Action? onClose = null);
+    public static void Close();
+    public static RectTransform SelectBox(RectTransform parent, float x, float y, float w, float h, string label,
+        Action open, string tip, float segment = 44, string segmentLabel = "▾");
+    // checks
+    public static List<string> DebugRows();      // "# GROUP n", "✓ title · second · right", "- empty line"
+    public static string DebugCursor { get; }
+    public static void DebugType(string text);
+    public static Vector2? DebugRowOnScreen(string title);
+}
+```
+
+## C. Every cycler decided
+
+| # | Decision | Reason |
+|---|---|---|
+| A1 versus deck | Picker | Own decks plus 100-150 loaners: the worst cycler in the game. |
+| A2 Alley stake | Picker (P2) | Spare cards can number in the hundreds. |
+| A3 campaign YOUR DECK | Picker | It is the owner's complaint; legality shown per row. |
+| A4 tag partner | Picker (P2); partner deck stays a stepper, gains keys | Partners grow with beaten duelists; a partner has 1-3 decks. |
+| A5 Alley exhibition | Stepper, gains keys | Met headliners are few. |
+| A6 Free Duel character and deck | Picker (P2) | About 113 characters and the whole deck library. |
+| A7 dev panel matchup | Unchanged | Dev-only (`-dev`). |
+| A8 tag setup | Picker (P2) | Same lists as A6. |
+| A9 editor ban list | Stepper plus its existing menu; the menu gains pad keys | 13 lists; the menu already exists. |
+| A10 editor bot test | Picker (P2) | Same lists as A6. |
+| A11 art / text versions | Stepper, unchanged | A handful per card. |
+| A12 search chips | Steppers stay; Seen-in-duels becomes a Picker (P2) | Fixed small lists, except one entry per logged duel. |
+| A13 filter row and result pages | Unchanged | Paging, not choosing; Page keys and LB/RB already work. |
+| A14 settings rows | Steppers, gain Left/Right on the focused row | 2-5 values each. |
+| A15 volume steppers | Unchanged | Already take keys and the D-pad. |
+| A16 Album pagers | Unchanged | Already ArrowNav and LB/RB. |
+| A17 card detail Artwork chip | Stepper, unchanged | A few styles. |
+| A18 foil, hands, chain prompts | Unchanged | 2-3 values. |
+| A19 prompt scroll arrows | Unchanged | Scrolling; Highlight auto-scroll makes them optional. |
+
+## D. Recipe Book order
+
+**What exists.** No unlock time is stored. A recipe counts as unlocked while `Profile.MatchWins` holds a won match where
+that duelist plays that deck (RecipeBook.cs:98-131). `MatchWins` is a count per match, with no order. `Profile.Seen`
+holds `RecipeBook.SeenKey` once a recipe's detail was shown. Strength is `DeckStrength.StarsFor(_state.Ratings, deck)`
+(Elo bands; some decks are unrated).
+
+**What must be added (engine).**
+- `Profile.RecipeStamps: Dictionary<string,int>` (recipe Key → order number) and `Profile.RecipeSeq`, saved as optional
+  lines `recipeat <seq> <key>` and `recipeseq <n>`. The Profile reader already ignores unknown keys
+  (Profile.cs:1632-1641), so a newer save opened in an older build loses nothing that build needs.
+- `RecipeBook.Stamp(Circuits, Profile)`: every unlocked recipe with no stamp gets `++RecipeSeq`, in `All()` order. It
+  is called after each duel result that records a win (circuit, Tag Cup, guest) and once after load.
+- **Old saves:** the first load stamps everything already unlocked in circuit order, so "newest" reads as the latest
+  circuit first. That is a sensible order and needs no migration code beyond the call. New Game+ keeps the stamps.
+
+**Orders** (a segmented switch at x40 y110 w640 h44: "Newest" · "Strongest" · "Circuit"; the list viewport moves to
+y162 h838; keys O or F2, pad View; saved in PlayerPrefs `recipebook.order`):
+
+| Order | Groups, top to bottom |
+|---|---|
+| **Newest** (recommended default) | NEW (unlocked, not yet seen; newest stamp first) · UNLOCKED (newest stamp first) · MY RECIPES · LOCKED (next to unlock first, in circuit order) |
+| Strongest | UNLOCKED (Elo high to low; unrated last, newest first among them) · MY RECIPES · LOCKED |
+| Circuit | today's order: MY RECIPES first, then band headings with locked rows in place |
+
+- The groups are worked out when the book **opens**. A NEW row stays in the NEW group while you browse, even after its
+  detail marks it seen, so rows never jump under the cursor. It moves at the next open.
+- The NEW tag, the header's "{n} new" and the campaign button's "Recipe Book ({n})" stay as they are.
+- **Opening:** the list sits at the top and the first NEW row is selected, else the first row. Reopening from a lesson
+  keeps `Reopen(key)`.
+- **"MY RECIPES"** moves below the unlocked recipes in Newest and Strongest. Its "Import .ydk" button moves to the
+  screen header (x1540 y22 w160 h46, left of Back), so importing never needs scrolling.
+- The loaner group in the versus Picker uses the same stamps, so both screens agree on "newest".
+
+## E. The second controller style
+
+### E.1 Name and setting
+
+Candidates: **Highlight** (recommended: it says what you see, and the code and docs already call the gold frame "the
+highlight"), **Step**, **Classic**.
+
+- **Where:** Settings, CONTROLLER section. The first row, today's info-only "Controller: Plug and play", becomes
+  **"Controller style"**, with the value button cycling "Highlight" / "Cursor".
+  Help text: "Highlight: the D-pad or left stick moves a frame from item to item, and A chooses. Cursor: the left stick
+  moves a pointer that A clicks, and the D-pad jumps it." Saved in PlayerPrefs as `pad.style`.
+- A second new row, **"Button names"**, takes Auto / Xbox / PlayStation / Nintendo, default Auto (Default chosen).
+- **No "Auto" style.** Both styles are pad styles. The mouse and keyboard always work, last input wins.
+- **Default:** Cursor until the duel board (C2) ships, then Highlight for players who never chose (Owner decision 2).
+- **Quick switch:** L3 (left stick press), a new bindable action "Switch style". It is an escape hatch if Highlight ever
+  cannot reach something (Default chosen).
+- **InputMode:** Highlight driving counts as highlight mode: `InputMode.Pointer` is false, hover looks are off and the
+  frame shows. A real mouse moving more than 2 px returns to pointer mode: the frame hides, the item is remembered. The
+  next D-pad, stick or A press brings the frame back on the remembered item if it is still on screen, else on the item
+  nearest the mouse, else on the screen's start item.
+
+### E.2 Focus model
+
+- **Exactly one focused item per screen** while Highlight drives. Every screen, overlay and modal has a start item.
+- **Start focus:** a screen's primary action (green or red `T.Primary` button, the next-up Duel), else the current
+  choice, else the first item in reading order.
+- **Focus memory:** per screen, by a stable key: a registered id, else the label text plus a position bucket. A rebuilt
+  screen restores the key, or the nearest item to its old position. On return to a screen, the last item comes back.
+- **Moving:** spatial search inside the current **zone** first (today's `Snap` scoring: a 45° cone, along + 2.5 × across).
+  At a zone edge it follows the zone's explicit link if there is one, else it searches spatially across zones.
+- **Edges:** grids, rows and lists stop. Only lists of 8 or fewer items wrap, and only on a fresh press, never while held.
+- **Hold repeat:** a 0.40 s delay, then 10 steps/s. In lists of 40 or more, after 1.2 s, 20 steps/s. The left stick counts
+  as a direction past 0.5 tilt, with the same repeat. The right stick scrolls the focused list or text, as it does in the
+  editor today.
+- **Auto-scroll:** a focused item inside a ScrollRect is scrolled fully into view with one row of margin. Moving past
+  the last visible row scrolls one row and searches again, so off-screen rows are reachable.
+- **Modal trap:** a dialog, `KeyConfirm`, Picker or menu keeps the focus inside itself. On close, the focus goes back to
+  the item that opened it.
+- **Clicks:** A is a left click on the focused item, X a right click. This keeps every existing click meaning.
+
+### E.3 The highlight's look
+
+- **Menus, rows, buttons:** the existing gold `KeyFrame` (`#FFC940`), 4 px, plus a 2 px outer edge of `#121620` at 0.9
+  so it reads on light and gold surfaces. It is drawn on the controller canvas (order 100) so masks never clip it. A
+  gentle alpha pulse runs from 1.0 to 0.75 over 1.2 s; Reduced motion turns the pulse off.
+- **Cards** (board, editor, packs): the editor's white `CardFocus` ring (3 px, with a gap) plus the card's own lift. Gold
+  already means "playable" on the board and "in deck" in the editor, so gold would mislead there.
+- **Not colour alone:** the frame is a shape, and cards also lift. Contrast: gold on `#121620` is about 11:1, and the white
+  ring is above 12:1.
+
+### E.4 Button legend
+
+The bottom strip that exists today (1100 x 26, `PlaceLegend`) shows the **context** for the focused item, one line, at
+most 7 entries. Words come from the binding and the pad family (`Gamepad.current` type, or the Button names setting):
+
+| Position | Xbox / Deck | PlayStation | Nintendo |
+|---|---|---|---|
+| south / east / west / north | A / B / X / Y | Cross / Circle / Square / Triangle | B / A / Y / X |
+| shoulders / triggers | LB RB / LT RT | L1 R1 / L2 R2 | L R / ZL ZR |
+| select / start | View / Start | Create / Options | − / + |
+
+Words, not glyph icons, because the fonts carry no pad symbols. Example legends:
+- Menu: "A  choose  ·  B  back  ·  L3  cursor style".
+- Duel hand: "A  play  ·  X  card menu  ·  Y  phases  ·  hold LT  ask to chain  ·  hold RT  check field  ·  R3  read  ·  B  back".
+- Editor result: "A  add  ·  X  add to Side  ·  Y  favorite  ·  LB/RB  page  ·  LT/RT  results / deck  ·  Start  deck menu".
+
+### E.5 Hover-only information, drag and text
+
+- **Hover:** in Highlight style the invisible virtual mouse is **parked at the focused item's centre**. Every hover
+  handler that exists runs unchanged: `TipOnHover`, `HoverTip`, the duel's card detail, CampaignScreen's hover help, the
+  editor's lift. Tooltips appear after their normal delay.
+- **Drag:** no drag is needed. Editor actions become buttons (E.7). The board's drag-free actions already exist.
+- **Text entry** (searches, deck names, labels, Save as, the Picker's search):
+  - A on a text field opens an **in-game on-screen keyboard**: a 1000 x 430 overlay at the bottom centre with the field
+    preview and 4 rows of 10 keys, each 88 x 72 (a-z, 0-9, space, - ' .).
+  - Keys: X backspace, Y space, LB/RB move the caret, Start done, B cancel. Shift is a key.
+  - A physical keyboard types as usual. On a Steam Deck, Steam+X still opens Steam's own keyboard.
+  - Steam's floating keyboard API is not used: Steamworks is not integrated (G).
+
+### E.6 Technical approach
+
+Options considered:
+1. **Unity Selectable navigation:** rejected. Most targets are `Ui.Clickable` rows, cards and discs, not Selectables. The
+   screens rebuild on every step. A mouse click clears the selection.
+2. **Extending ArrowNav to every screen:** rejected. ArrowNav is per-screen index stepping and would need code in every
+   screen.
+3. **A focus manager over the existing Snap target discovery, with optional zones:** **recommended**.
+
+The recommended design:
+- New `PadFocus` (a MonoBehaviour beside `ControllerSupport`). It reuses `ControllerSupport.Targets()`, moved to a shared
+  `ClickTargets.Find()` and cached per frame, invalidated on press. Screens may register zones for order and links;
+  unregistered screens still work through the discovered targets.
+- **Clicks and hover go through the existing virtual mouse:** the mouse is parked and `Send()` is called. No synthetic
+  events, and every existing click path is kept.
+- **ArrowNav screens stay as they are.** When `ArrowNav.ScreenInFront`, the D-pad and A go to ArrowNav, as Highlight mode
+  does today. New: `ArrowNav.Read` reports an edge hit (a move that stayed put). PadFocus then moves spatially out of the
+  list to the screen's other buttons (Back, Build).
+- **The deck editor and the duel board implement `IPadScreen`.** They keep their own focus models (the editor's `FocusZone`)
+  and receive moves and buttons first.
+- **Cursor style is untouched:** PadFocus does nothing unless `PadSettings.Style == Highlight`.
+- **The Unity UI module:** `AssignDefaultActions` (BoardView.cs:822) binds the pad's Navigate and Submit. In Highlight
+  style PadFocus clears `EventSystem` selection each frame (except an InputField being edited), so the D-pad never moves
+  a hidden selection and A never also presses a selected button.
+
+```csharp
+public enum PadStyle { Cursor, Highlight }
+public static class PadSettings { public static PadStyle Style { get; set; } public static string Family { get; } public static bool Persist = true; }
+public sealed class PadZone
+{
+    public string Id = "";
+    public RectTransform Area = null!;
+    public Func<IReadOnlyList<(string key, RectTransform rt)>>? Items;   // null: discovered targets inside Area
+    public string? Up, Down, Left, Right;                                 // zone links
+    public bool Wrap;
+    public Func<string?>? Start;                                          // the start item's key
+    public Func<RectTransform, bool>? CanFocus;                           // narrowing (legal targets)
+}
+public interface IPadScreen
+{
+    RectTransform Owner { get; }
+    bool PadMove(Vector2Int dir, bool repeat);    // true: handled
+    bool PadButton(PadAction action);             // true: handled
+    string? PadLegend { get; }
+}
+public static class PadFocus
+{
+    public static bool Driving { get; }
+    public static RectTransform? Current { get; }
+    public static void Zones(RectTransform owner, params PadZone[] zones);
+    public static void Clear(RectTransform owner);
+    public static void Register(IPadScreen screen);
+    public static void Unregister(IPadScreen screen);
+    public static void FocusOn(RectTransform target);
+    public static void FocusKey(RectTransform owner, string key);
+    // checks
+    public static string DebugCurrentKey { get; }
+    public static Rect? DebugFrameRect { get; }
+}
+```
+
+**Bindings.**
+- `PadAction` gains `SwitchStyle` (L3) and `Reader` (R3), so all 12 bindable buttons are used.
+- The names change: Select → "Select / choose", RightClick → "Right-click / second action".
+- Everything else stays: B back, LB/RB page, Y extra, Start pause, LT ask, RT check field, View terms. The swap-on-bind
+  rule stays, and so does "Reset buttons" (its help text gains L3 and R3).
+
+### E.7 Screen by screen
+
+Existing highlights reused as-is (size S, verify plus the edge handoff): Shop and its sub-screens, Moth's van, Grading
+Desk, Trader, Recipe Book, Scorebook, About, Import, Find in packs, Album.
+
+**(1) Duel board (L).** It implements `IPadScreen`.
+
+```
+ [opp piles] [opp back row: S/T, field] [opp piles]
+             [opp monster row + Extra Monster Zones]
+             [own monster row]
+ [own piles] [own back row]              [own piles]      [side column: detail, log]
+             [hand ......................]                [prompt panel / turn controls]
+```
+
+- **Zones:** Hand; own back row; own monster row (the Extra Monster Zones join whichever monster row they sit in); the
+  opponent's two rows; piles at the row ends (Deck, Extra, GY, Banished for each side); the prompt panel and turn
+  controls.
+- **Moving:** Up/Down change rows by column. Left/Right move along a row and onto the piles at its ends. Empty zones are
+  skipped unless a prompt asks for a zone. LB/RB jump Hand → my field → opponent field → piles → prompt. When the focus is
+  in a paged prompt list, LB/RB page it instead (today's `Prompt.PageBy`).
+- **Start:** at your decision, the first playable hand card (the gold border), else the first pinned turn action. At a
+  card selection, the first legal target. During the opponent's turn the focus may roam to read cards.
+- **Card read-out:** the focused card fills the detail panel at once (the hover path). R3 opens the full reader
+  (`ToggleReader`). View is the next term. X is the card's right-click menu.
+- **Actions:** A on a card does today's click: the prompt panel filters to that card's actions, and the focus moves to
+  the first action. B goes back to the card (`FocusAt` exists). Attacks are an action on the monster, then a target
+  choice.
+- **Selections** (select cards, tributes, targets, sums):
+  - `CanFocus` narrows the focus to legal targets plus the prompt's Finish and Cancel. Moving never lands on another card.
+  - A toggles a pick. Finish is a focusable button. B runs `Prompt.Back` (cancel, else finish), as now.
+- **Dialogs** (yes/no, Chain?, option lists, position, announce): modal, trapped.
+  - The focus starts on the first button as drawn. Concede and leave start on "No" (Default chosen).
+  - Position choices run left to right. `PromptDialogs` tabs switch with LB/RB (`SelectTab`), and long lists use
+    auto-scroll in place of the scroll arrows.
+- **Kept:** Y opens the phase picker; Left/Right move among the lit phases, A goes, B closes. Hold LT asks for a chain
+  and hold RT checks the field, both unchanged.
+- **Focus memory:** by card identity (controller, location, sequence), so a `Render` that recreates every card keeps the
+  focus. A card that left takes the focus to its zone's nearest card.
+
+**(2) Deck editor (L).** It implements `IPadScreen` over its existing focus (DeckEditor.Focus.cs).
+- **Zones:** top bar (Decks…, Recipe, ban list box, Save, Save as, Test hand, Close…); search and filters (search field,
+  mode chip, scope chip, More); Results (5x5, `MoveFocus`); Deck (Main, Extra and Side, `DeckStep`); the left card panel's
+  buttons.
+- **Moving:** at a grid edge the focus moves spatially to the next zone. LT/RT jump straight between Results and Deck.
+  LB/RB page results (as now).
+- **Results:** A adds to Main/Extra (`KeyAdd`), X adds to the Side (`KeySide`), Y favourite.
+- **Deck:** A takes that copy out (`KeyRemove`), X moves it Main ↔ Side, Y favourite.
+- **No drag:** the change messages with Undo already show every change.
+- **Start opens a "Deck menu"** (a short Picker without preview): Undo, Redo, Sort, Clear, Test hand, Save, Save as.
+- The left panel follows the focus, the right stick scrolls its text (as now), and R3 opens the reading view.
+- The recipe, ban list and Decks… lists open as Pickers or menus with the B.3 controls.
+
+**(3) Campaign map and circuit detail (M).**
+- **Zones:** header buttons; district tabs; the circuit list or map nodes; the detail panel (match rows with Duel and
+  Scout, the YOUR DECK box, Edit deck, New deck); Library, Ladder, Alley and Guests use the same detail-panel zone.
+- **Start:** the next-up Duel button.
+- **Moving:** LB/RB switch the district tabs (Circuits / Library / Back Alley). Map nodes use spatial search. Hover help
+  shows on focus (the parked pointer). B and T keep their keyboard shortcuts.
+
+**(4) Shop and packs (S).** ArrowNav as built. New: the edge handoff reaches Back and the other non-list buttons. A pack
+opening uses the card ring for its cards. `KeyConfirm` is unchanged.
+
+**The rest:**
+
+| Screen | Work | Size |
+|---|---|---|
+| Main menu, pause | discovered targets; start on the first item; its own Up/Down keys stay | S |
+| Title | any button continues (as now) | S |
+| Settings | rows are one zone; Left/Right step the focused row's value back and forth; focus kept by row name across `Refresh` | M |
+| Road page, Weekend Cup | discovered targets; B already wired | S |
+| Calendar chip | any button dismisses (as now) | S |
+| Story scenes | A advances (as now) | S |
+| Versus page, unlock cards, crowns | start on Duel!; the deck box is one up from it | S |
+| Brackets | discovered targets; Y skip as now | S |
+| Card detail | its chips and the version panel are a zone | M |
+| Scouting, lessons, concede, reader | modal zones; B as now | S |
+| Locker, Bounties, Trade panels | modal zones | S |
+| On-screen keyboard | new | M |
+
+## F. Build plan
+
+Each stage ships on its own. Each check row must fail without its stage.
+
+| Stage | Ships | Owns (touch nothing else) | Proven by |
+|---|---|---|---|
+| **P1** | `Picker`; campaign YOUR DECK and versus deck Pickers (every A1 handler); Recipe Book orders; recipe stamps; recently used | new `Picker.cs`; `CampaignScreen.cs` (DrawYourDeck); `CampaignScenes.cs` (ShowVersus deck box); `DuelController.cs` and the A1 handlers in `Brackets.cs`, `Ladder.cs`, `Alley.cs`, `Guests.cs` (row builders replace `cycleDeck`); `RecipeBookScreen*.cs`; engine `RecipeBook.cs`, `Profile.cs`; new `DuelController.PickerCheck.cs` | new `-pickercheck`; `--campaign-test` rows; reruns of `-campaigncheck`, `-alleycheck`, `-laddercheck`, `-layoutcheck` |
+| **P2** | editor recipe Picker with sorts, search and "Build as a new deck"; Pickers for A2, A4, A6, A8, A10 and Seen-in-duels | `DeckEditor.RecipeMenu.cs`, `DeckEditor.cs` (bot test, chip), `TagSetupScreen.cs`, `CampaignScreen.cs` (tag partner), `DuelController.Alley.cs`, the A6 code in `CampaignScenes.cs`/`DuelController.cs` | `-editorcheck` recipe rows rewritten; `-pickercheck` rows; `-tagcheck`, `-alleycheck` |
+| **C1** | the Controller style setting, `PadFocus`, frame, repeat, legend words, L3 switch; menus, title, settings, campaign map, versus, story, results, brackets, ArrowNav edge handoff | new `PadFocus.cs`, `PadSettings.cs`; `ControllerSupport.cs`, `ControllerBindings.cs`, `InputMode.cs`, `ArrowNav.cs` (edge report), `MenuScreens.cs`, `CampaignScreen.cs` (zones), new `DuelController.PadCheck.cs` | new `-padcheck`; `-controllertest`, `-clickcheck`, `-hovercheck`, `-menucheck` unchanged |
+| **C2** | duel board | `BoardView*.cs`, `PromptPanel.cs`, `PromptDialogs.cs` | `-padcheck` board rows; `-boardcheck`, `-controlscheck`, `-clickcheck` |
+| **C3** | deck editor | `DeckEditor.Focus.cs`, `DeckEditor.Keys.cs`, new `DeckEditor.Pad.cs` | `-focuscheck` and `-controllertest` new rows; `-editorcheck`, `-searchcheck` |
+| **C4** | the rest of E.7, the on-screen keyboard, the 1280x800 pass | the remaining screens, new `PadKeyboard.cs` | `-padcheck` tour rows; screenshots at 1280x800 |
+
+**`-pickercheck` rows (P1):**
+1. The YOUR DECK box opens a Picker whose rows begin "# YOUR DECKS" with the current deck ticked. Picking the third row
+   sets and saves `Profile.Deck`. Esc and a click outside leave it unchanged.
+2. One wheel notch moves the list 44 ± 1 px.
+3. The versus Picker shows YOUR DECKS, then BORROW A RECIPE ordered by stamp (newest first).
+   - Picking a loaner sets the deck line to "(loaner · half DP)" with no Scout pop.
+   - `Back`, `Page` and `North` do nothing underneath while it is open.
+4. Typing "bur" leaves only matching rows. A no-match string shows the empty line. Backspace restores.
+5. Keys: Down ×3 then Enter picks the 4th selectable row. Page Down moves 15 rows. Ctrl+Down jumps a group. The ends
+   stop. The test gamepad's D-pad, RB, A and B do the same.
+6. Layout at 1280x720, 1280x800 and 1920x1080: the panel is fully on screen, no row text overflows (the text rule), and
+   the row pitch is at least 44.
+7. A 150-item Picker opens within one frame of 100 ms.
+
+**Recipe Book rows** (P1, in `-pickercheck` plus `--campaign-test`):
+1. Two wins in a later circuit, then an earlier one: Newest lists the earlier circuit's recipe first.
+2. A save fixture with no `recipeat` lines loads, stamps in circuit order and writes the lines back.
+3. The order switch persists. Locked rows come after unlocked ones. The book opens at the top with the first NEW row
+   selected. A seen row stays in NEW until the book reopens.
+
+**`-padcheck` (C1 onward)** uses a test gamepad, `PadSettings.Persist = false`.
+- **Menus:** the D-pad moves the frame to the next item (the frame's rect equals the item's, plus the border). A acts.
+- **Settings:** Left/Right steps a value, and the focus survives `Refresh`.
+- **Campaign:** the focus starts on the next-up Duel.
+- **Mouse:** moving the mouse hides the frame; the D-pad restores it on the same item.
+- **Selection:** A never presses an EventSystem-selected button.
+- **Cursor style:** the D-pad still moves the cursor by `Snap` (a regression row).
+- **Board (C2):** the start is a playable hand card; a target selection never focuses an illegal card; B returns to the
+  card; the focus survives `Render`.
+- **Editor (C3):** A adds, X sides, A in the deck removes, and Undo from the Start menu restores.
+
+## G. Risks and open questions
+
+- **Double input:** the UI module's default actions read the pad. Unless PadFocus clears the selection in Highlight
+  style, A can also press `FocusPrimary`'s button. Today's Cursor style may already do this. Not verified in play.
+- **Snap's cost:** `FindObjectsByType<Graphic>` plus one raycast per target on every press. With hold repeat at 20/s on the
+  board or the editor this may hitch. Cache per frame, and prefer registered zones on heavy screens.
+- **Screens rebuilt on every step** (Settings `Refresh`, `ShowVersus`, Recipe Book `Refresh`, board `Render`) destroy the
+  focused object. Focus keys must be stable. This is the most likely source of "the frame jumped to the top".
+- **Hover by parked pointer:** a hover that starts a timer or an animation (`HandLift`, tips) might flicker as the frame
+  moves fast. Tips may need to wait until the focus rests (0.4 s).
+- **Picker event leaks:** every `ControllerSupport` event handler must respect `Picker.AnyOpen`. A missed one lets the
+  screen underneath act.
+- **Loaner rows' cost:** loading 150 decks for stars and changes. Build the preview lazily; problems only for own decks.
+- **Steam Deck:** no Steam Input or Steamworks code, so there is no floating keyboard API and no Steam glyph query.
+  Nobody has run the game on a Deck. The Floor of 14 ref px is about 9.3 px at 1280x800, just over the 9 px guide. The
+  Deck presents as an Xbox pad through Steam Input (assumed, not verified).
+- **Nintendo pads:** the bindings are positional (buttonSouth). A Switch Pro's labelled A sits east. Labels follow the pad
+  family, but the meaning stays by position unless remapped (Owner decision 6).
+- **Unverified here:** that the versus arrows are reachable by Unity navigation today; how `Snap` behaves with
+  overlapping panels; the exact board pixel layout (designed by location, not pixels).
+
+## H. Owner decisions
+
+All seven: **Decided (owner, 2026-12-03).**
+
+1. **Mode name:** **Highlight.** (Offered: Highlight, recommended / Step / Classic.)
+2. **Default controller style for players who never chose:** **Cursor until the duel board stage (C2) ships, then
+   Highlight.** (Offered: that, recommended / Highlight from C1 / always Cursor.)
+3. **Recipe Book default order:** **Newest first.** (Offered: Newest, recommended / Strongest / Circuit.)
+4. **< > quick-steps beside the new deck Pickers:** **keep them.** The recommendation was to remove them; the owner
+   keeps them for quick swaps. See B.1 for how they sit and step.
+5. **YOUR DECKS order:** **current, then recently used, then A-Z.** (Offered: that, recommended / A-Z only / save order.)
+6. **Confirm and back on Nintendo-style pads:** **by position everywhere, the bottom button confirms, labels follow
+   the pad.** (Offered: that, recommended / Nintendo layout on Switch pads.)
+7. **Stage order:** **P1, P2, C1, C2, C3, C4.** (Offered: that, recommended / P1, C1, C2, P2, C3, C4.)
+
+Default chosen (say if one should change): no favourites; the L3 style switch and R3 reader; Button names Auto; an
+in-game on-screen keyboard; editor recipes under a quarter owned shown disabled; MY RECIPES below unlocked in Newest and
+Strongest, with Import .ydk in the header; the Start "Deck menu" in the editor; dialogs focus the first button except
+Concede and leave; repeat at 0.40 s then 10/s (20/s in long lists); no wrap except lists of 8 or fewer.
+
+## I. As built (P1, 2026-12-03)
+
+Written from the code in the working tree. Where this section and B to F differ, this section is right.
+
+### What shipped
+
+- `Picker.cs`: a reusable Picker (`Picker`, `PickerSpec`, `PickerItem`, `PickerTone`, `Picker.SelectBox`). Grouped rows, the
+  current item ticked and in view, type-to-search above 12 rows, a preview pane, and mouse, keyboard and pad.
+- The campaign page's YOUR DECK box (`CampaignScreen.cs`) opens it (title CHOOSE YOUR DECK, one group, YOUR DECKS).
+- The versus page's deck line opens it for every duel type (`CampaignScenes.cs`, `DuelController*.cs`, through
+  `OpenVersusDeckPicker`). The `<` `>` arrows stay beside both boxes and step in the Picker's order.
+- The Recipe Book (`RecipeBookScreen*.cs`, `RecipeBook.cs`, `Profile.cs`): a Newest / Strongest / Circuit switch (Newest is
+  the default, with a NEW group on top), unlock stamps saved as optional `recipeat <seq> <key>` and `recipeseq <n>` lines,
+  recently used decks saved as optional `deckused <name>` lines, and "Import .ydk" in the screen header.
+- The app check `-pickercheck <folder>` (with `-pickersave` and `-pickerwatchdog`, `DuelController.PickerCheck.cs`) and the
+  harness rows "recipe order: 1..7" in `--campaign-test` (`RecipeStampsTest.cs`).
+
+### Interface as built (differs from B.5)
+
+- `PickerItem.IsNote`: a line of text inside its group that is not a row to choose ("Beat a duelist to borrow their deck
+  here."). Notes are skipped by the cursor and hidden while a search is typed.
+- `PickerSpec.Noun`: the word the header counts in ("86 decks"; "3 of 86 decks" while searching). Default "items".
+- `onClose` runs only when the Picker closes with no pick (Esc, B, the ×, a click outside). A pick calls only `onPick`.
+- `PickerSpec.Second` exists but no P1 Picker sets it.
+- Added check hooks: `DebugScrollY`, `DebugPanelOnScreen`, `DebugOutsideOnScreen`, `DebugPitch`, `DebugSort`, `DebugQuery`,
+  `DebugPreview`, `DebugSpecId`, `DebugFooter`, `DebugSearchShown`, `DebugTexts`. `DebugRows` also prints "NEW " on a NEW row.
+- `RecipeOrder` and `RecipeGroup` are top-level types in `Ygo.Engine.Campaign`. `RecipeBook` gained `Stamp`, `StampOf`,
+  `Ordered`, `Newest` and `DeckOrder`.
+
+### Deviations
+
+- **The left stick does not step the Picker's cursor.** The d-pad and the arrow keys do, with hold repeat (a step, then
+  0.40 s later 10 a second, 20 a second after 1.2 s in a list of 40 or more). Reason: stick stepping waits for the Highlight
+  style (stage C1). In the Cursor style, A clicks the row under the cursor.
+- **The versus select box is 570 px wide, not 720,** with a 150 px "Change ▾" segment. Reason: the arrows sit beside it.
+- **The campaign page's arrows and Picker share one order,** rebuilt (current, recently used, A-Z) only when the page opens
+  and after a Picker pick. Reason: the arrows and the list must always agree while the player steps. Effect: after arrow
+  steps the tick can sit below the first row.
+- **On the versus page, YOUR DECKS puts the campaign deck first** (`RecipeBook.DeckOrder` with `profile.Deck`), while the tick
+  follows the deck chosen for this duel. Reason: the order is the campaign's; the tick is this duel's choice.
+- **Own-deck rows show "Ready" or "{n} problems" and no stars.** Reason: own decks have no strength rating. The code adds
+  stars to any row whose deck has a rating, so a deck that were rated would show them; none is today. Loaner rows show their
+  stars and "Half DP".
+- **The Ladder and the final round offer your own decks only** (as their arrows always did), under the title DECK FOR THIS
+  DUEL. The Locals bracket versus, the circuit, Tag Cup, guest and Library cup versus lend decks, as their arrows did.
+  Back Alley tables (and the Alley bracket) offer your own decks under DECK FOR THIS TABLE, with no sort chip (`versus.table`).
+- **Versus sorts** (Newest first, Strongest first, A-Z) apply within each group (YOUR DECKS, BORROW A RECIPE, BORROW FROM THE
+  LIBRARY), and the arrows follow the saved sort. A sort changed and then closed with no pick redraws the screen, so the
+  arrows take the new order.
+- **`PickerItem.IsNote` and `PickerSpec.Noun` were added,** and `onClose` runs only on a close without a pick. Reason: the
+  "no loaners yet" line, the header count, and a screen that must redraw only when nothing was picked.
+- **The footer hint uses words** ("Enter choose · Esc close · type to search · F2 sort · Tab group · PgUp/PgDn page") rather
+  than arrow glyphs. The code does not say why. The pad's hint reads "A choose · B close · LB/RB group ·
+  LT/RT page · View sort".
+- **Switching the Recipe Book's order regroups at once;** otherwise the groups stay as they were when the book opened (a
+  NEW row stays in NEW while you browse). Reason: rows must not jump under the cursor.
+- **The Recipe Book opens on the first unlocked unseen recipe in every order.** In Newest that is the top row and the list
+  shows from its top; in Strongest and Circuit the list scrolls to it.
+- **Where the engine stamps unlock numbers:** inside `Circuits.Migrate` (on load), `Circuits.Record` and
+  `Circuits.RecordTag`. The book also calls the idempotent `RecipeBook.Stamp` when it opens, for a recipe unlocked by a path
+  that stamped nothing.
+- **The on-screen keyboard hint (pad X) is hidden until stage C4,** as B.3 planned. The pad's X does nothing in a Picker.
+- **`-pickercheck`'s watchdog is 300 s** (`-pickerwatchdog <seconds>` changes it), not the 4 minutes first planned: the run
+  grew with the fix round's rows.
+- **A select box's label is always one line:** it shrinks to the Floor, then is cut (`Ui.OneLine`). Found by the test pass: a
+  long versus line ("... (custom loaner) (not legal here)") wrapped across the box's edge.
+- **A "<" in a group name is drawn as "(".** Legacy Text has no escape for it, and a zero-width character draws a box in
+  the UI font (and failed `--texts-check`'s glyph list).
+
+### Default chosen
+
+- `deckused` records only your own decks: no loaners and no partner edits. It is recorded at the start of a campaign duel
+  and written with the next normal save. Road duels are not recorded. It keeps the 8 most recent.
+- No favourites.
+- Sort ids: `versus`, `versus.table`, `campaign.deck` (PlayerPrefs `picker.sort.<id>`; the campaign list has no sorts).
+- NEW tags in the versus Picker follow the Recipe Book's seen marks.
+
+### Checked by
+
+- `-pickercheck` (the Picker on both pages, keys, pad, wheel, search, layout, the Recipe Book's orders, an old save's stamps)
+- `--campaign-test`, rows "recipe order: 1..7"
+- On the final Mac build (2026-12-03), all 0 FAIL: `-pickercheck` 44 ok (47 with `-pickersave` on a copy of a real save: 41
+  recipes unlocked, all stamped, the latest circuit first, no line of the save lost), `-campaigncheck` 453, `-alleycheck` 230,
+  `-shopcheck` 175, `-daytimecheck` 26, `-calendarcheck` 29, `-weekendcheck` 116, `-laddercheck` 42, `-layoutcheck` 85.
+- Harness, all 0 FAIL: `--campaign-test` 1110 ok, `--career-test` 104, `--calendar-test` 102, `--daytime-test` 80,
+  `--weekend-test --tournament` 86, `--road-test` 95, `--champions-test` 44, `--texts-check`, `--deckbuilding-test`;
+  `--arbitrage` found nothing DP-positive.
+- Each new row was shown to fail with its feature broken (by the builders, and again by the test pass with three breaks of
+  its own). Broken save files (malformed `recipeat` / `recipeseq` / `deckused` lines, a truncated file) load without an error.
+- Left as it is: a hand-edited `recipeat 2147483647` makes later numbers wrap (no crash; such lines are renumbered at the next
+  load); `deckused` keeps the names of deleted decks until 8 newer ones push them out (the lists show only decks that exist);
+  the versus deck line shows the deck's file name ("aster-burn") where the Picker shows its title, as before this stage.
+
+### Not verified
+
+- A physical controller (the check uses a test gamepad).
+- A real mouse wheel.
+- The Windows build.
+- A Steam Deck.
+- Non-US keyboard layouts.

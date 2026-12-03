@@ -712,6 +712,13 @@ In the campaign you build decks from **the cards you own**. Use **New deck** and
   [A 4th copy?](#a-4th-copy)).
 - To choose which copies a deck plays, press **C** in the editor ([PLAYING.md](PLAYING.md#your-copies)).
 
+**Choosing your deck.** The **YOUR DECK** box on the campaign screen opens a list of your decks
+(**CHOOSE YOUR DECK**), in one group: the deck you have now, then the decks you played most recently (the last 8, from
+campaign duels, never a loaner or a partner's edit), then the rest A to Z. Each row says "Ready" or "{n} problems" under
+the rules the page shows. The `<` `>` arrows beside the box step through the same order. The order is made again when the
+page opens and after you pick from the list, so after arrow steps your deck may sit below the first row. Keys, search and
+controller buttons are in [PLAYING.md](PLAYING.md#choosing-a-deck-from-a-list).
+
 **Help with building:**
 
 | Button | What it does |
@@ -752,8 +759,12 @@ itself. It shows:
 - whether to go first or second,
 - a stronger deck you can borrow, or a partner.
 
-**Loaner decks.** You can borrow any deck you've unlocked in the [Recipe Book](#the-recipe-book): use the arrows under
-your deck. A loaner is adjusted to the ban list, and you can't edit it. A win with a loaner pays half DP.
+**Loaner decks.** You can borrow any deck you've unlocked in the [Recipe Book](#the-recipe-book): use the arrows beside
+your deck, or open the deck list on the versus screen. The list has three groups: **YOUR DECKS**, **BORROW A RECIPE**
+(a recipe's **NEW** tag means you haven't opened it in the Recipe Book yet) and **BORROW FROM THE LIBRARY**. A sort chip
+(Newest first, Strongest first, A-Z) orders the decks inside each group, and the arrows follow it. The ladder, the final
+round and the Back Alley lend nothing: they list your own decks only. A loaner is adjusted to the ban list, and you can't
+edit it. A win with a loaner pays half DP. See [PLAYING.md](PLAYING.md#choosing-a-deck-from-a-list) for the keys.
 
 **Make it yours.** When the advice's best option is a loaner, it can offer to buy you that deck: **Make it yours · N DP**
 buys the cards you're missing and saves the deck as yours. Then wins pay full DP, and you can edit it. Click once,
@@ -917,8 +928,17 @@ reads **Trader (3)** when you have 3 Card Tokens to spend. Card Tokens buy one c
 
 ## The Recipe Book
 
-Open the **Recipe Book** on the campaign screen. It lists every deck the campaign's duelists play: 82 recipes, grouped
-by map region. (These are different from the 74 historic tournament decks.)
+Open the **Recipe Book** on the campaign screen. It lists every deck the campaign's duelists play: 82 recipes. The **Newest**, **Strongest**
+and **Circuit** buttons above the list choose the order: (These are different from the 74 historic tournament decks.)
+
+- **Newest** (the default): **NEW** (unlocked, not opened yet), **UNLOCKED**, then **LOCKED**. The newest unlock is first.
+- **Strongest**: **UNLOCKED** by deck strength, strongest first, with unrated decks last; then **LOCKED**.
+- **Circuit**: one list in circuit order, under each band's heading.
+- **MY RECIPES** (your imported `.ydk` decks) sit below the unlocked recipes in Newest and Strongest, and first in Circuit.
+  **Import .ydk** is in the header, beside **Back**.
+- The book remembers the order, and opens on the first recipe you haven't opened. A NEW recipe stays under NEW until the
+  next time you open the book. An old save counts its recipes as unlocked in circuit order. To switch order from the
+  keyboard or a controller, see [PLAYING.md](PLAYING.md#the-recipe-books-order).
 
 - **Beat a duelist** while they play a deck to unlock its recipe. A Recipe [unlock card](#unlock-cards) tells you.
 - **Decks change.** If a duelist's deck was swapped in a later version and you had already beaten the old one, you keep

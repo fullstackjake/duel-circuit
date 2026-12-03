@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Ygo.Engine.AI;
@@ -167,5 +168,111 @@ namespace Ygo.Engine.Campaign
             }
             return found;
         }
+
+        // ---- Unlock order (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md section D) ----
+
+        /// <summary>
+        /// Gives every unlocked recipe that has no stamp the next number (++<see cref="Profile.RecipeSeq"/>), in <see cref="All"/>
+        /// order. True if anything was stamped. Called after each circuit and Tag Cup win and by <see cref="Circuits.Migrate"/> (at
+        /// load), so an old save's first call numbers what it has unlocked in circuit order. A stamp is never removed.
+        /// </summary>
+        public static bool Stamp(Circuits circuits, Profile profile)
+        {
+            bool any = false;
+            foreach (var recipe in All(circuits))
+            {
+                // A stamped recipe stays stamped: only the others need the unlock check.
+                if (profile.RecipeStamps.ContainsKey(recipe.Key) || !IsUnlocked(recipe, circuits, profile)) continue;
+                profile.RecipeStamps[recipe.Key] = ++profile.RecipeSeq;
+                any = true;
+            }
+            return any;
+        }
+
+        /// <summary>The recipe's unlock number (<see cref="Stamp"/>); 0 when it has none.</summary>
+        public static int StampOf(Recipe recipe, Profile profile) => profile.RecipeStamps.TryGetValue(recipe.Key, out var n) ? n : 0;
+
+        /// <summary>
+        /// Recipes newest stamp first; unstamped ones after them in their given order (the sort is stable).
+        /// </summary>
+        private static IEnumerable<Recipe> NewestFirst(IEnumerable<Recipe> recipes, Profile profile) =>
+            recipes.OrderBy(r => StampOf(r, profile) > 0 ? 0 : 1).ThenByDescending(r => StampOf(r, profile));
+
+        /// <summary>
+        /// The Recipe Book's groups, top to bottom (spec D's table). Newest: "NEW" (unlocked, not in <see cref="Profile.Seen"/>; newest
+        /// stamp first), "UNLOCKED" (the other unlocked ones, newest stamp first), "LOCKED" (circuit order: next to unlock first).
+        /// Strongest: "UNLOCKED" (<paramref name="strength"/> high to low; none last; ties and those without, newest stamp first),
+        /// "LOCKED". Circuit: one group "" in <see cref="All"/> order. Empty groups are left out; a locked former ("was:") recipe is
+        /// never listed. The screen adds its own MY RECIPES group.
+        /// </summary>
+        public static List<RecipeGroup> Ordered(Circuits circuits, Profile profile, RecipeOrder order, Func<Recipe, int?>? strength = null)
+        {
+            var all = All(circuits);
+            var unlocked = all.Where(r => IsUnlocked(r, circuits, profile)).ToList();
+            var open = new HashSet<Recipe>(unlocked);
+            var locked = all.Where(r => !open.Contains(r) && !r.Former).ToList();
+            var groups = new List<RecipeGroup>();
+            void Add(string name, IEnumerable<Recipe> rows)
+            {
+                var list = rows.ToList();
+                if (list.Count > 0) groups.Add(new RecipeGroup { Name = name, Rows = list });
+            }
+            switch (order)
+            {
+                case RecipeOrder.Newest:
+                    Add("NEW", NewestFirst(unlocked.Where(r => !profile.Seen.Contains(SeenKey(r))), profile));
+                    Add("UNLOCKED", NewestFirst(unlocked.Where(r => profile.Seen.Contains(SeenKey(r))), profile));
+                    Add("LOCKED", locked);
+                    break;
+                case RecipeOrder.Strongest:
+                    var power = unlocked.ToDictionary(r => r, r => strength?.Invoke(r));
+                    Add("UNLOCKED", unlocked.OrderBy(r => power[r].HasValue ? 0 : 1).ThenByDescending(r => power[r] ?? 0)
+                        .ThenBy(r => StampOf(r, profile) > 0 ? 0 : 1).ThenByDescending(r => StampOf(r, profile)));
+                    Add("LOCKED", locked);
+                    break;
+                default:
+                    Add("", all.Where(r => !r.Former || open.Contains(r)));
+                    break;
+            }
+            return groups;
+        }
+
+        /// <summary>
+        /// Unlocked recipes, newest stamp first; unstamped ones last, in <see cref="All"/> order. The versus Picker's loaners use it,
+        /// so they agree with the Recipe Book's "Newest".
+        /// </summary>
+        public static List<Recipe> Newest(Circuits circuits, Profile profile) => NewestFirst(Unlocked(circuits, profile), profile).ToList();
+
+        /// <summary>
+        /// Your decks in a Picker's order: <paramref name="current"/> first (when in the list), then those in <paramref name="used"/>
+        /// order (<see cref="Profile.DeckUsed"/>), then the rest A-Z by <paramref name="title"/> (ignoring case, then by name).
+        /// </summary>
+        public static List<string> DeckOrder(IEnumerable<string> decks, string current, IReadOnlyList<string> used, Func<string, string> title)
+        {
+            var pool = new List<string>();
+            var have = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var d in decks) if (d != null && have.Add(d)) pool.Add(d);
+            var order = new List<string>();
+            var placed = new HashSet<string>(StringComparer.Ordinal);
+            void Place(string? d)
+            {
+                if (d != null && have.Contains(d) && placed.Add(d)) order.Add(d);
+            }
+            Place(current);
+            if (used != null) foreach (var d in used) Place(d);
+            foreach (var d in pool.Where(d => !placed.Contains(d)).OrderBy(d => title(d) ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(d => d, StringComparer.Ordinal).ToList())
+                Place(d);
+            return order;
+        }
+    }
+
+    /// <summary>The Recipe Book's orders (spec section D): newest unlock first (the default), strongest first, or circuit order.</summary>
+    public enum RecipeOrder { Newest, Strongest, Circuit }
+
+    /// <summary>One heading of the Recipe Book in an order (<see cref="RecipeBook.Ordered"/>): "NEW", "UNLOCKED", "LOCKED", or "" (no heading).</summary>
+    public sealed class RecipeGroup
+    {
+        public string Name = "";
+        public List<Recipe> Rows = new List<Recipe>();
     }
 }

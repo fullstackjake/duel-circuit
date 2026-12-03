@@ -163,6 +163,8 @@ namespace YgoCampaign.Game
                 duel();
             }
             Action<int> cycle = delta => { CycleVersusDeck(choices, delta); GuestVersus(g, tag, cycled: true); };
+            // The deck Picker: your decks under the rules each would play by here, loaners under the last circuit you cleared.
+            Action openDeck = () => OpenVersusDeckPicker(choices, d => Problems(d, RulesFor(d)), _campaign.Rules(cleared), () => GuestVersus(g, tag, cycled: true));
             if (!tag)
             {
                 var you = new CampaignScenes.Side
@@ -179,7 +181,7 @@ namespace YgoCampaign.Game
                         CoinToss("You", g.Character.Name, _versusDeck!, theirDeck, () => StartGuestDuel(g, false, "", circuit), measured: MeasuredToss(GuestList.Key(g, false)),
                             leftChooses: FirstLight(null, () => _campaign.FirstLightToss(null, CareerMode.Guest)));
                     }),
-                    back: () => ShowGuests(), cycleDeck: cycle,
+                    back: () => ShowGuests(), cycleDeck: cycle, openDeck: openDeck,
                     scouts: ScoutsFor((g.Character.Name, theirDeck, g.Character.Id)), stuck: Stuck(GuestList.Key(g, false), false, new[] { g.Character.Id }, theirDeck), quiet: cycled,
                     texts: _campaign.TextsLine(mine, _campaign.Rules(circuit)));
                 VersusDayCost(null); // a guest duel is a single duel (CALENDAR-SPEC 3.1)
@@ -205,7 +207,7 @@ namespace YgoCampaign.Game
                     CoinToss($"You & {partner.Name}", $"{g.Character.Name} & {g.Partner.Name}", _versusDeck!, g.Deck, () => StartGuestDuel(g, true, partner.Id, circuit),
                         tag: true, measured: MeasuredToss(GuestList.Key(g, true), partner.Id, partnerDeck), leftChooses: FirstLight(null, () => _campaign.FirstLightToss(null, CareerMode.Guest)));
                 }),
-                back: () => ShowGuests(), cycleDeck: cycle,
+                back: () => ShowGuests(), cycleDeck: cycle, openDeck: openDeck,
                 scouts: ScoutsFor((g.Character.Name, g.Deck, g.Character.Id), (g.Partner.Name, g.PartnerDeck, g.Partner.Id)),
                 stuck: Stuck(GuestList.Key(g, true), true, new[] { g.Character.Id, g.Partner.Id }, g.Deck, g.PartnerDeck), quiet: cycled,
                 texts: _campaign.TextsLine(mine, _campaign.Rules(circuit), partnerDeck));

@@ -184,6 +184,8 @@ namespace YgoCampaign.Game
             level >= Leveling.MaxLevel ? "Max level" : $"{into} / {needed} EXP to level {level + 1}";
 
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;
+        /// <summary>The screen's root (a Picker opened over it goes beside its canvas).</summary>
+        public RectTransform? ScreenRoot => _root;
         /// <summary>The last versus screen's texts line ("" when none of your originals changes text there), for checks.</summary>
         public string TextsLine { get; private set; } = "";
         /// <summary>For automated checks: the buttons of the screen showing, by label.</summary>
@@ -205,6 +207,7 @@ namespace YgoCampaign.Game
             _arrowRects.Clear();
             _youDetail = null;
             _arrowsDeckLine = null;
+            _deckBox = null;
             _scouting = null;
             // A results screen's moments and cards go with it.
             _count = null;
@@ -240,17 +243,18 @@ namespace YgoCampaign.Game
         /// </summary>
         public void ShowVersus(string circuit, string match, Side you, Side them, Action start, Action back, Action<int>? cycleDeck = null,
             List<Scout>? scouts = null, List<string>? stuck = null, bool quiet = false, StuckOffer? offer = null, string note = "", string arrowsHint = "",
-            string texts = "", (string label, Action click)? action = null)
+            string texts = "", (string label, Action click)? action = null, Action? openDeck = null)
         {
             var root = Fresh();
             var T = UiTheme.Current;
             LastVersus = (you, them);
             _arrowsDeckLine = null;
+            _openDeck = cycleDeck != null ? openDeck : null;
             Ui.Image(Ui.Box(root, 0, 0, 1920, 120), T.Base);
             Typography.Strong(Ui.Text(Ui.Box(root, 0, 18, 1920, 50), circuit.ToUpperInvariant(), TextRole.Title, T.Sign));
             Ui.Text(Ui.Box(root, 0, 68, 1920, 34), match, TextRole.Label, T.TextMuted);
 
-            DrawSide(you, 80, Ui.Hex("#4C8DFF"), arrows: cycleDeck != null);
+            DrawSide(you, 80, Ui.Hex("#4C8DFF"), arrows: cycleDeck != null, openDeck: _openDeck);
             DrawSide(them, 1060, Ui.Hex("#FF5A5A"));
             var vs = Ui.Text(Ui.Box(root, 860, 360, 200, 160), "VS", TextRole.Display, T.Text);
             Typography.Strong(vs);
@@ -277,7 +281,9 @@ namespace YgoCampaign.Game
                 Arrow(80 + DeckArrowAt, 650, "<", () => cycleDeck(-1));
                 Arrow(80 + DeckArrowAt + 80, 650, ">", () => cycleDeck(+1));
                 // (After a purchase on the Stuck? panel, what it did, in its place.)
-                var hint = Ui.Text(Ui.Box(root, 110, 836, 700, 40), note.Length > 0 ? note : arrowsHint.Length > 0 ? arrowsHint : "Arrows: switch decks, or borrow a recipe you've unlocked (a loaner win pays half DP).", TextRole.Small,
+                var hint = Ui.Text(Ui.Box(root, 110, 836, 700, 40), note.Length > 0 ? note : arrowsHint.Length > 0 ? arrowsHint
+                    : _openDeck != null ? "Change deck: pick one of yours, or borrow a recipe you've unlocked (a loaner win pays half DP)."
+                    : "Arrows: switch decks, or borrow a recipe you've unlocked (a loaner win pays half DP).", TextRole.Small,
                     note.Length > 0 ? T.Good : T.TextFaint, TextAnchor.MiddleLeft);
                 hint.supportRichText = true;
                 hint.resizeTextForBestFit = true;
@@ -621,8 +627,28 @@ namespace YgoCampaign.Game
             _arrowRects.Add((RectTransform)b.transform);
         }
 
-        /// <summary>One side of the versus screen; <paramref name="arrows"/>: the deck arrows sit at the end of its deck line.</summary>
-        private void DrawSide(Side side, float x, Color accent, bool arrows = false)
+        /// <summary>The versus deck line's Picker (PICKERS spec B.1): its select box opens it; null when that versus has none.</summary>
+        private Action? _openDeck;
+        private RectTransform? _deckBox;
+
+        /// <summary>For checks: the versus deck line's select box (its centre on screen; null when none), and opening it as a click does.</summary>
+        public Vector2? DebugDeckBoxOnScreen => _deckBox != null && _deckBox.gameObject.activeInHierarchy
+            ? RectTransformUtility.WorldToScreenPoint(null, _deckBox.TransformPoint(_deckBox.rect.center)) : (Vector2?)null;
+        public bool DebugOpenDeck()
+        {
+            if (_openDeck == null || !IsOpen) return false;
+            _openDeck();
+            return true;
+        }
+
+        /// <summary>The select box's width beside the deck arrows (it ends 20 px short of the "&lt;"), and its "Change ▾" segment.</summary>
+        private const float DeckBoxWidth = 570, DeckBoxSegment = 150;
+
+        /// <summary>
+        /// One side of the versus screen; <paramref name="arrows"/>: the deck arrows sit at the end of its deck line;
+        /// <paramref name="openDeck"/>: the deck line is a select box that opens the deck Picker.
+        /// </summary>
+        private void DrawSide(Side side, float x, Color accent, bool arrows = false, Action? openDeck = null)
         {
             var T = UiTheme.Current;
             var panel = Ui.Box(_root, x, 160, 780, 740);
@@ -675,12 +701,26 @@ namespace YgoCampaign.Game
             // (Well short of the deck arrows, shrinking to fit: a tag team's two deck names are long, and a line that ran to
             // the arrows read as running into the "<".)
             float deckWidth = arrows ? DeckLineWithArrows : 720;
-            var deck = Ui.Text(Ui.Box(panel, 30, 490, deckWidth, 36), $"Deck: <b>{side.Deck}</b>{(side.DeckNote.Length > 0 ? $"  <color={T.TextDimHex}>{side.DeckNote}</color>" : "")}",
-                TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
-            deck.supportRichText = true;
-            deck.resizeTextForBestFit = true;
-            deck.resizeTextMinSize = UiTheme.Floor;
-            deck.resizeTextMaxSize = UiTheme.Size(TextRole.Subhead);
+            var line = $"Deck: <b>{side.Deck}</b>{(side.DeckNote.Length > 0 ? $"  <color={T.TextDimHex}>{side.DeckNote}</color>" : "")}";
+            Text deck;
+            if (openDeck != null)
+            {
+                // The deck line is the select box (level with the arrows beside it): "Deck: <title>  <note>" and "Change ▾".
+                var box = Picker.SelectBox(panel, 30, 484, DeckBoxWidth, ArrowHeight, line, openDeck, "Choose a deck", DeckBoxSegment, "Change ▾");
+                _deckBox = box;
+                Buttons["Change deck"] = openDeck;
+                deck = box.Find("Label").GetComponentInChildren<Text>();
+                deckWidth = DeckBoxWidth - DeckBoxSegment - 22;
+                if (arrows && _arrowsDeckLine == null) { _arrowsDeckLine = deck; _arrowsDeckRight = x + 30 + 14 + deckWidth; _arrowsDeckGap = x + DeckArrowAt - _arrowsDeckRight; }
+            }
+            else
+            {
+                deck = Ui.Text(Ui.Box(panel, 30, 490, deckWidth, 36), line, TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
+                deck.supportRichText = true;
+                deck.resizeTextForBestFit = true;
+                deck.resizeTextMinSize = UiTheme.Floor;
+                deck.resizeTextMaxSize = UiTheme.Size(TextRole.Subhead);
+            }
             // (For the checks: the first side drawn with arrows, yours.)
             if (arrows && _arrowsDeckLine == null) { _arrowsDeckLine = deck; _arrowsDeckRight = x + 30 + deckWidth; _arrowsDeckGap = x + DeckArrowAt - _arrowsDeckRight; }
             var detail = Ui.Text(Ui.Box(panel, 30, 528, 720, 72), side.Detail, TextRole.Body, T.TextMuted, TextAnchor.UpperLeft);

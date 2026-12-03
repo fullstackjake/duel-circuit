@@ -61,11 +61,14 @@ namespace YgoCampaign.Game
             Ui.Image(_root, Ui.Hex("#121620"));
             Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), Ui.Hex("#0D1017"));
             Typography.Strong(Ui.Text(Ui.Box(_root, 40, 0, 400, 90), "RECIPE BOOK", TextRole.Title, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft));
-            _header = Ui.Text(Ui.Box(_root, 380, 0, 1200, 90), "", TextRole.Label, Ui.Hex("#FFD86B"), TextAnchor.MiddleLeft);
+            _header = Ui.Text(Ui.Box(_root, 380, 0, 1140, 90), "", TextRole.Label, Ui.Hex("#FFD86B"), TextAnchor.MiddleLeft);
             _header.supportRichText = true;
+            // Import .ydk sits in the header, left of Back (PICKERS spec D): importing never needs the list scrolled.
+            _import = Ui.BoxButton(_root, 1540, 22, 160, 46, "Import .ydk", PickYdk, TextRole.Label);
             Ui.BoxButton(_root, 1720, 22, 160, 46, "Back", Close, TextRole.Label);
+            BuildOrderSwitch();
 
-            var viewport = Ui.Box(_root, 40, 110, 640, 890);
+            var viewport = Ui.Box(_root, 40, 162, 640, 838);
             Ui.Image(viewport, new Color(0, 0, 0, 0.001f));
             viewport.gameObject.AddComponent<RectMask2D>();
             _list = Ui.Rect("Recipes", viewport);
@@ -94,11 +97,19 @@ namespace YgoCampaign.Game
             _mine = null; // a built-in recipe first, as before (your own are a click away at the top)
             _deleteArmed = null;
             // A pairing from before a deck swap is listed only once it's yours (RecipeBook.FormerKey, kept by Circuits.Migrate).
-            _recipes = RecipeBook.All(Circuits).Where(r => !r.Former || Unlocked(r)).ToList();
-            // Start on the newest unlock you haven't looked at, else the first unlocked one.
+            // Recipes unlocked by a path that didn't stamp them (the engine stamps at load and at a circuit win; a Tag Cup win
+            // doesn't) get their order numbers now, kept with the next save.
+            RecipeBook.Stamp(Circuits, Profile);
+            _order = SavedOrder;
+            // The groups are worked out as the book opens: a NEW row stays in NEW while you browse (rows never jump under
+            // the cursor), and moves at the next open.
+            Regroup();
+            // On the first unlocked recipe not opened yet (in Newest: the first NEW row, at the top), else the first row. Newest
+            // shows the list from its top; the other orders scroll to that row.
             int fresh = _recipes.FindIndex(r => Unlocked(r) && !Profile.Seen.Contains(RecipeBook.SeenKey(r)));
-            _selected = fresh >= 0 ? fresh : Math.Max(0, _recipes.FindIndex(Unlocked));
-            _scrollToSelected = true;
+            _selected = Math.Max(0, fresh);
+            _scrollToSelected = _order != RecipeOrder.Newest && fresh >= 0;
+            _scrollToTop = !_scrollToSelected;
             _status.text = "Beat a duelist while they play a deck to unlock it here. Build turns a recipe into a deck of yours, from the cards you own.";
             Refresh();
         }
@@ -176,6 +187,91 @@ namespace YgoCampaign.Game
             return (owned, wanted);
         }
 
+        // ---- The order (PICKERS spec D: Newest, Strongest, Circuit) ------------------------------------------------------
+
+        private RecipeOrder _order = RecipeOrder.Newest;
+        /// <summary>The groups as the book opened: a heading ("" in Circuit order: band headings) and its rows in <see cref="_recipes"/>.</summary>
+        private readonly List<(string name, int start, int count)> _groups = new List<(string, int, int)>();
+        private bool _scrollToTop;
+        private Button _import = null!;
+        private readonly List<(RecipeOrder order, Image fill, Text label)> _orderSegments = new List<(RecipeOrder, Image, Text)>();
+
+        private const string OrderPref = "recipebook.order";
+        private static readonly (RecipeOrder order, string name)[] Orders = { (RecipeOrder.Newest, "Newest"), (RecipeOrder.Strongest, "Strongest"), (RecipeOrder.Circuit, "Circuit") };
+
+        /// <summary>The order last chosen (PlayerPrefs "recipebook.order"), Newest by default (owner decision 3).</summary>
+        private static RecipeOrder SavedOrder
+        {
+            get
+            {
+                int at = PlayerPrefs.GetInt(OrderPref, 0);
+                return at >= 0 && at < Orders.Length ? Orders[at].order : RecipeOrder.Newest;
+            }
+        }
+
+        /// <summary>The segmented switch over the list (x40 y110 w640 h44): a click picks an order; O or F2, the pad's View, step it.</summary>
+        private void BuildOrderSwitch()
+        {
+            var T = UiTheme.Current;
+            var bar = Ui.Box(_root, 40, 110, 640, 44);
+            bar.name = "RecipeOrder";
+            Ui.Image(bar, T.Well);
+            float w = 640f / Orders.Length;
+            for (int i = 0; i < Orders.Length; i++)
+            {
+                var (order, name) = Orders[i];
+                var seg = Ui.Box(bar, i * w + 2, 2, w - 4, 40);
+                var fill = Ui.Image(seg, T.Button);
+                Ui.Clickable(seg, () => SetOrder(order), style: HoverStyle.Button);
+                var label = Ui.Text(seg, name, TextRole.Label, T.Text);
+                label.font = Typography.Font(Face.Condensed);
+                _orderSegments.Add((order, fill, label));
+            }
+        }
+
+        /// <summary>Steps the order (O, F2, the pad's View): Newest, Strongest, Circuit, round.</summary>
+        public void CycleOrder(int delta)
+        {
+            if (!CanReorder) return;
+            int at = Array.FindIndex(Orders, o => o.order == _order);
+            SetOrder(Orders[(at + delta + Orders.Length * 4) % Orders.Length].order);
+        }
+
+        /// <summary>
+        /// The book is in front and takes the order keys (O, F2, the pad's View): not under its buy question, a recipe pack opening,
+        /// a lesson being prepared, a text field being typed in, or a screen opened over it.
+        /// </summary>
+        private bool CanReorder => IsOpen && !_confirm.IsOpen && !_packOpen && Busy?.Invoke() != true && !ArrowNav.TypingSomewhere()
+                                   && ArrowNav.InFront(_root, _detail);
+
+        /// <summary>Another order: kept (PlayerPrefs), the groups worked out again, the same recipe selected and in view.</summary>
+        private void SetOrder(RecipeOrder order)
+        {
+            if (!IsOpen) return;
+            var keep = _recipes.Count > 0 && _mine == null ? _recipes[Mathf.Clamp(_selected, 0, _recipes.Count - 1)].Key : null;
+            _order = order;
+            PlayerPrefs.SetInt(OrderPref, Array.FindIndex(Orders, o => o.order == order));
+            PlayerPrefs.Save();
+            Regroup();
+            int at = keep == null ? -1 : _recipes.FindIndex(r => r.Key == keep);
+            _selected = Math.Max(0, at);
+            _scrollToSelected = at >= 0;
+            _scrollToTop = at < 0;
+            Refresh();
+        }
+
+        /// <summary>The rows in this order's groups (RecipeBook.Ordered; strength: the deck's Elo, none when unrated).</summary>
+        private void Regroup()
+        {
+            _groups.Clear();
+            _recipes = new List<Recipe>();
+            foreach (var g in RecipeBook.Ordered(Circuits, Profile, _order, r => _state.Ratings.TryGetValue(r.Deck, out var elo) ? (int?)Mathf.RoundToInt((float)elo) : null))
+            {
+                _groups.Add((g.Name, _recipes.Count, g.Rows.Count));
+                _recipes.AddRange(g.Rows);
+            }
+        }
+
         // ---- The list ----------------------------------------------------------------------------------
 
         private void Refresh()
@@ -186,27 +282,57 @@ namespace YgoCampaign.Game
             if (_mine != null && !mine.Contains(_mine)) _mine = null;
             _header.text = $"{unlocked} of {_recipes.Count} recipes unlocked" + (mine.Count > 0 ? $"   ·   {mine.Count} of your own" : "")
                            + (fresh > 0 ? $"   <color=#7BD88F>{fresh} new</color>" : "");
+            var T = UiTheme.Current;
+            foreach (var (order, fill, label) in _orderSegments)
+            {
+                bool on = order == _order;
+                fill.color = on ? T.TabOn : T.Button;
+                Typography.Weight(label, on);
+                label.color = on ? T.Text : T.TextSoft;
+            }
 
             for (int i = _list.childCount - 1; i >= 0; i--) Destroy(_list.GetChild(i).gameObject);
-            float y = DrawMine(mine);
-            string band = "";
-            for (int i = 0; i < _recipes.Count; i++)
+            float y = 0;
+            // MY RECIPES: first in Circuit order (as before); below the unlocked recipes in Newest and Strongest.
+            bool mineDrawn = false;
+            if (_order == RecipeOrder.Circuit) { y = DrawMine(mine, y); mineDrawn = true; }
+            foreach (var (name, start, count) in _groups)
             {
-                var r = _recipes[i];
-                var circuit = Circuits.All[r.Circuit];
-                if (circuit.Band != band)
+                if (!mineDrawn && name == "LOCKED") { y = DrawMine(mine, y); mineDrawn = true; }
+                if (name.Length > 0)
                 {
-                    band = circuit.Band;
-                    var heading = Ui.Text(Ui.Box(_list, 6, y + 8, 620, 28), band.ToUpperInvariant(), TextRole.Small, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
+                    var heading = Ui.Text(Ui.Box(_list, 6, y + 8, 620, 28), $"{name}  <color=#8A93A6>{count}</color>", TextRole.Small, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
+                    heading.supportRichText = true;
                     Typography.Strong(heading);
                     y += 40;
                 }
-                if (i == _selected) _rowTop = y;
-                DrawRow(i, r, y);
-                y += Row;
+                string band = "";
+                for (int i = start; i < start + count; i++)
+                {
+                    var r = _recipes[i];
+                    // Circuit order keeps today's band headings.
+                    var circuit = Circuits.All[r.Circuit];
+                    if (name.Length == 0 && circuit.Band != band)
+                    {
+                        band = circuit.Band;
+                        var heading = Ui.Text(Ui.Box(_list, 6, y + 8, 620, 28), band.ToUpperInvariant(), TextRole.Small, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
+                        Typography.Strong(heading);
+                        y += 40;
+                    }
+                    if (i == _selected) _rowTop = y;
+                    DrawRow(i, r, y);
+                    y += Row;
+                }
             }
+            if (!mineDrawn) y = DrawMine(mine, y);
             _list.sizeDelta = new Vector2(0, y);
             ShowDetail();
+            if (_scrollToTop)
+            {
+                _scrollToTop = false;
+                Canvas.ForceUpdateCanvases();
+                _scroll.verticalNormalizedPosition = 1;
+            }
             if (_scrollToSelected)
             {
                 _scrollToSelected = false;
@@ -260,6 +386,14 @@ namespace YgoCampaign.Game
             Ui.Clickable(row, () => { _selected = index; _mine = null; Refresh(); }, hover: () => _keys.Point(index), style: HoverStyle.Row);
         }
 
+        /// <summary>The list scrolled so a point <paramref name="top"/> layout px down it sits near the viewport's top.</summary>
+        private void ScrollTo(float top)
+        {
+            Canvas.ForceUpdateCanvases();
+            var max = Mathf.Max(1, _list.sizeDelta.y - _scroll.viewport.rect.height);
+            _scroll.verticalNormalizedPosition = 1 - Mathf.Clamp01(top / max);
+        }
+
         // ---- The keyboard ------------------------------------------------------------------------------
 
         // Up/down (or the d-pad) move the highlight through the recipes, as a click on a row would (ArrowNav); left/right turn
@@ -279,6 +413,8 @@ namespace YgoCampaign.Game
             if (_packOpen) { _confirm.Close(); return; } // a recipe pack opening over the book: its keys are the pack screen's
             ArrowNav.DropButtonFocus(_root); // a clicked Build or pack button mustn't take Enter
             if (_confirm.Update()) return;
+            // O or F2: the next order (not while a name is typed in, or while something covers the book).
+            if (OrderKey() && CanReorder) { CycleOrder(+1); return; }
             var k = _keys.Read(_root, _detail);
             if (!k.Any || _recipes.Count == 0) return;
             int to = -1;
@@ -301,6 +437,39 @@ namespace YgoCampaign.Game
             }
             if (k.Enter && _mine == null) AskToBuyPack(); // your own recipes sell nothing
         }
+
+        private static bool OrderKey()
+        {
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+                if (device is UnityEngine.InputSystem.Keyboard k && k.enabled && (k.oKey.wasPressedThisFrame || k.f2Key.wasPressedThisFrame)) return true;
+            return false;
+#else
+            return Input.GetKeyDown(KeyCode.O) || Input.GetKeyDown(KeyCode.F2);
+#endif
+        }
+
+        // ---- For checks: the order ----
+
+        /// <summary>For checks: the order shown, the groups ("NAME: key, key"), the group a recipe is in ("" in Circuit order, null when not listed).</summary>
+        public RecipeOrder DebugOrder => _order;
+        public List<string> DebugGroups => _groups.Select(g => $"{g.name}: {string.Join(", ", _recipes.Skip(g.start).Take(g.count).Select(r => r.Key))}").ToList();
+        public string? DebugGroupOf(string key)
+        {
+            int at = _recipes.FindIndex(r => r.Key == key);
+            if (at < 0) return null;
+            foreach (var g in _groups) if (at >= g.start && at < g.start + g.count) return g.name;
+            return null;
+        }
+        /// <summary>For checks: the list's scroll (1 at the top), where MY RECIPES' heading is (layout px from the list's top), the Import button.</summary>
+        public float DebugScrollTop => _scroll.verticalNormalizedPosition;
+        /// <summary>For checks: asks to buy the selected recipe's pack as Enter does (its question up; false when none is offered).</summary>
+        public bool DebugAskPack() { AskToBuyPack(); return _confirm.IsOpen; }
+        public void DebugCloseConfirm() => _confirm.Close();
+        public float DebugMineTop => _mineTop;
+        public RectTransform DebugImportButton => (RectTransform)_import.transform;
+        /// <summary>For checks: picks an order as a click on its segment does.</summary>
+        public void DebugSetOrder(RecipeOrder order) => SetOrder(order);
 
         /// <summary>Enter on a recipe: its recipe pack asked first (KeyConfirm), then bought as the pack button buys it.</summary>
         private void AskToBuyPack()
@@ -671,7 +840,9 @@ namespace YgoCampaign.Game
         /// <summary>For automated checks: selects a recipe by deck name and returns whether it's unlocked.</summary>
         public bool DebugSelect(string deck)
         {
-            _selected = Math.Max(0, _recipes.FindIndex(r => r.Deck == deck));
+            // The deck's first recipe in circuit order (whose deck it is when several duelists play it), whatever the order shown.
+            var first = RecipeBook.All(Circuits).FirstOrDefault(r => r.Deck == deck && (!r.Former || Unlocked(r)));
+            _selected = Math.Max(0, first == null ? -1 : _recipes.FindIndex(r => r.Key == first.Key));
             _scrollToSelected = true;
             Refresh();
             return Unlocked(_recipes[_selected]);

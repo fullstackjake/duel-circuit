@@ -140,7 +140,7 @@ namespace YgoCampaign.Game
                 LadderRows.Add(foot.text);
             }
             float deckTop = Math.Max(after + 18, 714);
-            DrawYourDeck(deckTop, _state.LadderProblems(profile.Deck));
+            DrawYourDeck(deckTop, _state.LadderProblems(profile.Deck), d => _state.LadderProblems(d));
             // YOUR DECK is judged under the ladder's list, named beside the caption.
             Ui.Text(Ui.Box(_detail, 130, deckTop, 840, 26), list != null ? $"checked against {list} ({rulesName})" : $"checked against {rulesName}'s rules",
                 TextRole.Caption, T.TextFaint, TextAnchor.MiddleLeft);

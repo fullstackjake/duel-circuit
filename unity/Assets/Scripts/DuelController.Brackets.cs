@@ -300,6 +300,7 @@ namespace YgoCampaign.Game
                 },
                 back: () => ShowBracket(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowBracketVersus(cycled: true); },
+                openDeck: () => OpenVersusDeckPicker(choices, d => OwnDeckProblems(d, rules), rules, () => ShowBracketVersus(cycled: true)),
                 // Stuck? after losses in a row at this round of this Locals (Brackets.Key), as at a cup match: what was measured
                 // against them at the cup, and Make it yours under the cup's list and pool.
                 scouts: Scouts((who.Name, them.Deck)), stuck: Stuck(Brackets.Key(b, m), BracketMeasured(them), false, new[] { who.Id }, them.Deck), quiet: cycled,
@@ -367,7 +368,8 @@ namespace YgoCampaign.Game
                 PlayStory(new[] { BackAlley.OutOfTownerEvent + ":" + outOfTowner }, "", () => ShowAlleyBracketVersus(cycled: false));
                 return;
             }
-            var choices = _campaign.AlleyDeckChoices();
+            // Your own decks only, in the deck Picker's order (the current one, recently used, A-Z).
+            var choices = RecipeBook.DeckOrder(_campaign.AlleyDeckChoices(), profile.Deck, profile.DeckUsed, CampaignState.SlugTitle);
             if (choices.Count == 0) { ShowBracket("Build a deck of your own first: the alley doesn't lend."); return; }
             if (_versusDeck == null || !choices.Contains(_versusDeck) || !cycled) _versusDeck = choices.Contains(profile.Deck) ? profile.Deck : choices[0];
             var yourDeck = _library.Load(_versusDeck);
@@ -464,7 +466,9 @@ namespace YgoCampaign.Game
                 },
                 back: () => ShowBracket(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowAlleyBracketVersus(cycled: true); },
-                scouts: scouts, stuck: stuck, offer: offer, quiet: cycled, note: note, arrowsHint: "Arrows: switch between your own decks (the alley doesn't lend).",
+                openDeck: () => OpenVersusDeckPicker(choices, d => _library.Contains(d) ? _campaign.AlleyProblems(_library.Load(d), rules) : new List<DeckProblem> { new DeckProblem { Message = "Build a deck first." } },
+                    null, () => ShowAlleyBracketVersus(cycled: true), table: true),
+                scouts: scouts, stuck: stuck, offer: offer, quiet: cycled, note: note, arrowsHint: "Change deck: pick one of your own decks (the alley doesn't lend).",
                 texts: _campaign.TextsLine(yourDeck, rules));
             VersusDayCost(CalendarEvents.ForBracket(b)); // your bracket match: the event's time once a day
         }

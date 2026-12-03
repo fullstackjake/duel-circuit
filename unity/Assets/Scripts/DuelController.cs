@@ -671,10 +671,13 @@ namespace YgoCampaign.Game
             // Game controllers drive a virtual mouse; these are the buttons that aren't clicks.
             _controller = gameObject.AddComponent<ControllerSupport>();
             _controller.Back += ControllerBack;
-            _controller.Page += delta => { if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
+            // (An open Picker takes B, LB/RB, Y, Start and View itself: nothing under it acts. Picker.AnyOpen.)
+            _controller.Page += delta => { if (Picker.AnyOpen) return; _padActs++; if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
             // Y: the deck editor's favorite; in a duel, the phase bar on your turn, Skip to my turn on theirs.
             _controller.North += () =>
             {
+                if (Picker.AnyOpen) return;
+                _padActs++;
                 if (_scenes.UnlockShowing) _scenes.CardAction(); // an unlock card's action (REWARDS-UI 2.5)
                 // The shop in front (a pack it opens over the Album or the editor, its confirm): Y is the shop's, never the editor's
                 // favorite or the Album's View under it.
@@ -685,9 +688,9 @@ namespace YgoCampaign.Game
                 else if (_human != null && CanSkipTurn()) _view.RequestSkip();
                 else if (_human != null) _view.OpenPhasePicker();
             };
-            _controller.Pause += () => { if (!_editor.IsOpen) { _paused = !_paused; UpdateControls(); } };
+            _controller.Pause += () => { if (Picker.AnyOpen) return; _padActs++; if (!_editor.IsOpen) { _paused = !_paused; UpdateControls(); } };
             // View: in the deck editor its More filters panel; in a duel the next explained term.
-            _controller.Terms += () => { if (_album.IsOpen) _album.ControllerLayout(); else if (_editor.IsOpen) _editor.ControllerMore(); else _view.NextTerm(); };
+            _controller.Terms += () => { if (Picker.AnyOpen) return; _padActs++; if (_recipeBook.IsOpen && !_album.IsOpen && !_storyScreen.IsOpen) _recipeBook.CycleOrder(+1); else if (_album.IsOpen) _album.ControllerLayout(); else if (_editor.IsOpen) _editor.ControllerMore(); else _view.NextTerm(); };
 #endif
             _view.AppendLog($"Loaded {_cardPack.Count} cards, {_roster.Count} characters, {_allDecks.Count} decks. ocgcore {Duel.CoreVersion}.");
             var art = CardView.Art!;
@@ -887,9 +890,14 @@ namespace YgoCampaign.Game
             if (Arg("-lastcallcheck") is string lastCallCheck) StartCoroutine(LastCallCheck(lastCallCheck));
             // `-weekendcheck <folder>` (absolute; with -mods <empty folder>): Gus's Weekend Cup (DuelController.WeekendCheck).
             if (Arg("-weekendcheck") is string weekendCheck) StartCoroutine(WeekendCheck(weekendCheck));
+#if ENABLE_INPUT_SYSTEM
+            // `-pickercheck <folder>` (absolute; with -mods <empty folder>): the Picker, the deck Pickers and the Recipe Book's
+            // orders (JAK-72 P1, DuelController.PickerCheck).
+            if (Arg("-pickercheck") is string pickerCheck) { CampaignScreen.HoldRoadInvite = true; StartCoroutine(PickerCheck(pickerCheck)); }
+#endif
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -1055,9 +1063,13 @@ namespace YgoCampaign.Game
         /// <summary>The cards (base codes) whose originals your deck played as current text in the last duel started (for checks).</summary>
         private List<uint> _textsDowngraded = new List<uint>();
 
-        /// <summary>Decks you can take into a campaign duel: your own campaign decks, then the recipes you can borrow.</summary>
+        /// <summary>
+        /// Decks you can take into a campaign duel, in the versus deck Picker's order (the &lt; &gt; arrows step in it): your own
+        /// campaign decks (the current one, recently used, A-Z), then the recipes you can borrow (newest unlock first), then the
+        /// Library decks you've beaten (cup order); under the Picker's saved sort, each group sorted by it.
+        /// </summary>
         private List<string> CampaignDeckChoices() =>
-            _library.Names.Where(_library.IsCampaign).Concat(_campaign.LoanerDecks()).Distinct().ToList();
+            SortVersus(_library.Names.Where(_library.IsCampaign).Concat(_campaign.LoanerDecks()), VersusSort);
 
         /// <summary>
         /// A loaner's title beside an opponent playing the same deck: named after whose recipe you borrowed ("Ryo's
@@ -1154,6 +1166,7 @@ namespace YgoCampaign.Game
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowVersus(circuit, match, cycled: true); },
+                openDeck: () => OpenVersusDeckPicker(choices, d => OwnDeckProblems(d, _campaign.Rules(circuit)), _campaign.Rules(circuit), () => ShowVersus(circuit, match, cycled: true)),
                 // The loss streak stays the match's own key; the measured advice reads the champion lap's (Circuits.AdviceKey).
                 scouts: Scouts((m.Character.Name, m.Deck)), stuck: Stuck(Profile.MatchKey(circuit, match), CircuitAdvice(Profile.MatchKey(circuit, match)), false, new[] { m.Character.Id }, m.Deck), quiet: cycled,
                 offer: OwnOffer(Profile.MatchKey(circuit, match), CircuitAdvice(Profile.MatchKey(circuit, match)), false, new[] { m.Character.Id }, _campaign.Rules(circuit),
@@ -1219,6 +1232,173 @@ namespace YgoCampaign.Game
         {
             int i = Math.Max(0, choices.IndexOf(_versusDeck!));
             _versusDeck = choices[(i + delta + choices.Count) % choices.Count];
+        }
+
+        // ---- The versus deck Picker (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md B.4, A1; JAK-72 P1) --------------------
+
+        private const string VersusSortId = "versus";
+        private static readonly string[] VersusSortNames = { "Newest first", "Strongest first", "A-Z" };
+
+        /// <summary>The versus Picker's sort, as saved (PlayerPrefs "picker.sort.versus"; 0, newest first, by default).</summary>
+        private static int VersusSort => Mathf.Clamp(PlayerPrefs.GetInt("picker.sort." + VersusSortId, 0), 0, VersusSortNames.Length - 1);
+
+        /// <summary>The recipes you can borrow, newest unlock first, as loaner names (RecipeBook.Newest: the Recipe Book agrees).</summary>
+        private List<string> NewestLoaners() => _campaign.Profile is Profile p
+            ? RecipeBook.Newest(_campaign.Circuits, p).Select(r => Loaners.NameFor(r.Deck)).Distinct().ToList() : new List<string>();
+
+        /// <summary>A deck's group: 0 yours (a custom loaner too), 1 a recipe you borrow, 2 a Library deck you borrow.</summary>
+        private static int VersusGroup(string deck, HashSet<string> recipes) => !Loaners.IsLoaner(deck) ? 0 : recipes.Contains(deck) ? 1 : 2;
+
+        /// <summary>
+        /// <paramref name="decks"/> in the versus Picker's order under <paramref name="sort"/>: newest first is yours by
+        /// <see cref="RecipeBook.DeckOrder"/>, the recipes newest first, the Library's in cup order; strongest first and A-Z sort
+        /// within each of those groups.
+        /// </summary>
+        private List<string> SortVersus(IEnumerable<string> decks, int sort)
+        {
+            var list = decks.Distinct().ToList();
+            var profile = _campaign.Profile;
+            var newest = NewestLoaners();
+            var recipes = new HashSet<string>(newest);
+            var own = list.Where(d => !Loaners.IsLoaner(d)).ToList();
+            if (profile != null) own = RecipeBook.DeckOrder(own, profile.Deck, profile.DeckUsed, CampaignState.SlugTitle);
+            var have = new HashSet<string>(list);
+            var cupOrder = _campaign.LoanerDecks();
+            var library = list.Where(d => Loaners.IsLoaner(d) && !recipes.Contains(d))
+                .Select((d, i) => (d, at: cupOrder.IndexOf(d) is int k && k >= 0 ? k : int.MaxValue - list.Count + i)).OrderBy(x => x.at).Select(x => x.d);
+            var ordered = own.Concat(newest.Where(have.Contains)).Concat(library).ToList();
+            if (sort == 0) return ordered;
+            return ordered.Select((d, i) => (d, i)).OrderBy(x => VersusGroup(x.d, recipes))
+                .ThenByDescending(x => sort == 1 ? _campaign.Rating(x.d) : 0)
+                .ThenBy(x => sort == 2 ? PickerTitle(x.d) : "", StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.i).Select(x => x.d).ToList();
+        }
+
+        /// <summary>Titles of the Picker's rows: yours by its name, a loaner by its recipe's title (built-in decks: kept, they don't change).</summary>
+        private string PickerTitle(string deck)
+        {
+            if (!Loaners.IsLoaner(deck)) return CampaignState.SlugTitle(deck);
+            var recipe = Loaners.RecipeOf(deck);
+            if (!_pickerTitles.TryGetValue(recipe, out var title)) _pickerTitles[recipe] = title = DeckTitle(recipe);
+            return title;
+        }
+        private readonly Dictionary<string, string> _pickerTitles = new Dictionary<string, string>();
+
+        /// <summary>
+        /// The deck Picker of a versus screen (its select box): <paramref name="choices"/> as the arrows step them, grouped YOUR
+        /// DECKS, BORROW A RECIPE, BORROW FROM THE LIBRARY. Your decks show "Ready" or "{n} problems" by
+        /// <paramref name="problemsOf"/> (worked out as it opens: your decks only), loaners "Half DP" (their changes under
+        /// <paramref name="loanerRules"/> in the preview, worked out when the cursor lands). A pick sets the deck and shows the
+        /// screen again (<paramref name="redraw"/>: cycled, so the Scout panel doesn't pop). <paramref name="table"/>: an Alley
+        /// table's (your decks only, "DECK FOR THIS TABLE", no sorts).
+        /// </summary>
+        private void OpenVersusDeckPicker(List<string> choices, Func<string, List<DeckProblem>> problemsOf, FormatRules? loanerRules, Action redraw, bool table = false)
+        {
+            var profile = _campaign.Profile;
+            if (profile == null || _scenes.ScreenRoot is not RectTransform parent) return;
+            var T = UiTheme.Current;
+            var newestRecipes = RecipeBook.Newest(_campaign.Circuits, profile);
+            var recipeOf = new Dictionary<string, Recipe>();
+            foreach (var r in newestRecipes) if (!recipeOf.ContainsKey(r.Deck)) recipeOf[r.Deck] = r;
+            var libraryOwner = new Dictionary<string, string>();
+            foreach (var cup in _campaign.Library.Cups)
+                foreach (var m in cup.Matches)
+                    if (!libraryOwner.ContainsKey(m.Deck)) libraryOwner[m.Deck] = m.Character.Name;
+            var recipes = new HashSet<string>(recipeOf.Keys.Select(Loaners.NameFor));
+            string Stars(string deck) => StrengthText.Stars(DeckStrength.StarsFor(_campaign.Ratings, Loaners.RecipeOf(deck)), T) is { Length: > 0 } s ? s + "  " : "";
+            var items = new List<PickerItem>();
+            bool anyLoaner = false;
+            foreach (var d in choices)
+            {
+                int group = VersusGroup(d, recipes);
+                if (group == 0)
+                {
+                    bool custom = _campaign.IsLoanerDeck(d);
+                    var problems = custom ? new List<DeckProblem>() : problemsOf(d);
+                    bool ready = problems.Count == 0;
+                    // Your edit of a partner's deck sits with your decks (it's a file of yours) but says whose it is.
+                    bool partnerEdit = !custom && _campaign.PartnerEditOf(d).Length > 0;
+                    items.Add(new PickerItem
+                    {
+                        Id = d, Title = PickerTitle(d), Second = custom ? "your loaner" : partnerEdit ? "partner's edit" : "your deck", Group = "YOUR DECKS", SearchWords = d,
+                        Right = Stars(d) + (custom ? "Half DP" : ready ? "Ready" : $"{problems.Count} problem{(problems.Count == 1 ? "" : "s")}"),
+                        Tone = custom ? PickerTone.Muted : ready ? PickerTone.Good : PickerTone.Warn,
+                        Preview = () => OwnDeckPreview(d, problems, custom),
+                    });
+                    continue;
+                }
+                anyLoaner = true;
+                var recipe = Loaners.RecipeOf(d);
+                recipeOf.TryGetValue(recipe, out var from);
+                var owner = from?.Owner.Name ?? (libraryOwner.TryGetValue(recipe, out var o) ? o : "");
+                items.Add(new PickerItem
+                {
+                    Id = d, Title = PickerTitle(d), Second = owner, Group = group == 1 ? "BORROW A RECIPE" : "BORROW FROM THE LIBRARY",
+                    Right = Stars(d) + "Half DP", Tone = PickerTone.Muted, SearchWords = recipe,
+                    IsNew = group == 1 && from != null && !profile.Seen.Contains(RecipeBook.SeenKey(from)),
+                    Preview = () => LoanerPreview(recipe, from, owner, loanerRules),
+                });
+            }
+            // No loaners yet (a versus that lends): a line under your decks says how to get some.
+            if (!table && !anyLoaner && loanerRules != null)
+            {
+                int after = items.FindLastIndex(i => i.Group == "YOUR DECKS") + 1;
+                items.Insert(after, new PickerItem { IsNote = true, Group = "YOUR DECKS", Title = "Beat a duelist to borrow their deck here." });
+            }
+            IReadOnlyList<PickerItem> Sorted(IReadOnlyList<PickerItem> list, int sort)
+            {
+                var byId = list.Where(i => !i.IsNote).ToDictionary(i => i.Id);
+                var sorted = SortVersus(byId.Keys, sort).Select(id => byId[id]).ToList();
+                foreach (var note in list.Where(i => i.IsNote)) sorted.Insert(sorted.FindLastIndex(i => i.Group == note.Group) + 1, note);
+                return sorted;
+            }
+            int sortBefore = VersusSort;
+            var spec = new PickerSpec
+            {
+                Id = table ? "versus.table" : VersusSortId, Title = table ? "DECK FOR THIS TABLE" : "DECK FOR THIS DUEL", CurrentId = _versusDeck ?? profile.Deck,
+                Items = items, Noun = "decks", Empty = "You have no decks yet.",
+                Sorts = table ? null : VersusSortNames.Select((name, k) => (name, (Func<IReadOnlyList<PickerItem>, IReadOnlyList<PickerItem>>)(list => Sorted(list, k)))).ToList(),
+            };
+            Picker.Open(parent, spec, id => { _versusDeck = id; redraw(); },
+                // A sort changed and closed with no pick: the arrows' order is the new sort's (the screen again, as after a step).
+                () => { if (!table && VersusSort != sortBefore) redraw(); });
+        }
+
+        /// <summary>The versus Picker's preview of one of your decks: its sizes, strength, the verdict and the first three problems.</summary>
+        private string OwnDeckPreview(string deck, List<DeckProblem> problems, bool custom)
+        {
+            var T = UiTheme.Current;
+            var lines = new List<string>();
+            if (_library.Contains(deck))
+            {
+                var d = _library.Load(deck);
+                lines.Add($"{(custom ? "Your custom loaner" : "Your deck")} · {d.Main.Count} / {d.Extra.Count} / {d.Side.Count}");
+            }
+            var stars = StrengthText.Stars(DeckStrength.StarsFor(_campaign.Ratings, deck), T);
+            if (stars.Length > 0) lines.Add("Strength " + stars);
+            if (custom) lines.Add("A loaner: a win pays half DP.");
+            else lines.Add(problems.Count == 0 ? $"<color={T.GoodHex}>Ready to duel here.</color>"
+                : $"<color={T.BadHex}>Not ready here ({problems.Count} problem{(problems.Count == 1 ? "" : "s")}):</color>\n"
+                  + string.Join("\n", problems.Take(3).Select(p => "•  " + p.Message)) + (problems.Count > 3 ? "\n  ..." : ""));
+            return string.Join("\n", lines);
+        }
+
+        /// <summary>The versus Picker's preview of a loaner: half DP, whose it is, its strength, and what this duel's list changes in it.</summary>
+        private string LoanerPreview(string recipe, Recipe? from, string owner, FormatRules? rules)
+        {
+            var T = UiTheme.Current;
+            var lines = new List<string> { "Loaner: a win pays half DP." };
+            if (from != null) lines.Add($"{owner}'s deck · {from.Where}");
+            else if (owner.Length > 0) lines.Add($"{owner}'s deck · the Library");
+            var stars = StrengthText.Stars(DeckStrength.StarsFor(_campaign.Ratings, recipe), T);
+            if (stars.Length > 0) lines.Add("Strength " + stars);
+            if (rules != null && _library.Contains(recipe))
+            {
+                var changes = _campaign.LoanerChanges(recipe, rules);
+                lines.Add(changes.Count == 0 ? "Plays as built in this duel."
+                    : $"<color={T.WarnHex}>Adjusted for this duel:</color>\n" + string.Join("\n", changes.Take(4).Select(c => "•  " + c)) + (changes.Count > 4 ? $"\n  (+{changes.Count - 4} more)" : ""));
+            }
+            return string.Join("\n", lines);
         }
 
         /// <summary>The deck picked on the versus screen as it will play under <paramref name="circuit"/>'s rules.</summary>
@@ -1310,6 +1490,7 @@ namespace YgoCampaign.Game
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowTagVersus(cup, match, partnerId, cycled: true); },
+                openDeck: () => OpenVersusDeckPicker(choices, d => OwnDeckProblems(d, _campaign.Rules(c.After)), _campaign.Rules(c.After), () => ShowTagVersus(cup, match, partnerId, cycled: true)),
                 scouts: Scouts((lead.Character.Name, lead.Deck), (second.Character.Name, second.Deck)),
                 stuck: Stuck(Circuits.TagKey(cup, match), CircuitAdvice(Circuits.TagKey(cup, match)), true, new[] { lead.Character.Id, second.Character.Id }, lead.Deck, second.Deck), quiet: cycled,
                 offer: OwnOffer(Circuits.TagKey(cup, match), CircuitAdvice(Circuits.TagKey(cup, match)), true, new[] { lead.Character.Id, second.Character.Id }, _campaign.Rules(c.After),
@@ -1505,6 +1686,7 @@ namespace YgoCampaign.Game
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowCupVersus(cup, match, cycled: true); },
+                openDeck: () => OpenVersusDeckPicker(choices, d => OwnDeckProblems(d, rules), rules, () => ShowCupVersus(cup, match, cycled: true)),
                 scouts: Scouts((m.Character.Name, m.Deck)), stuck: Stuck(streakKey, measured, false, new[] { m.Character.Id }, m.Deck), quiet: cycled,
                 offer: OwnOffer(streakKey, measured, false, new[] { m.Character.Id }, rules, () => ShowCupVersus(cup, match, cycled: true)),
                 note: TakeOwnedNote(), texts: _campaign.TextsLine(yourDeck, rules));
@@ -1619,6 +1801,7 @@ namespace YgoCampaign.Game
                 },
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowRoundVersus(round, cycled: true); },
+                openDeck: () => OpenVersusDeckPicker(choices, RoundProblems, null, () => ShowRoundVersus(round, cycled: true)),
                 scouts: Scouts((m.Character.Name, m.Deck)), quiet: cycled,
                 // None of your decks can play this round: say so at once, with Make it yours for the measured deck
                 // (there's no losing three times to a round you can't start).
@@ -1628,7 +1811,7 @@ namespace YgoCampaign.Game
                     "Make it yours buys the cards you're missing and saves the measured deck as your own.",
                 } : null,
                 offer: OwnOffer(streakKey, measured, false, new[] { m.Character.Id }, rules, () => ShowRoundVersus(round, cycled: true), now: noLegalDeck),
-                note: TakeOwnedNote(), arrowsHint: "Arrows: switch between your own decks (no loaners in the final).", texts: _campaign.TextsLine(yourDeck, rules));
+                note: TakeOwnedNote(), arrowsHint: "Change deck: pick one of your own decks (no loaners in the final).", texts: _campaign.TextsLine(yourDeck, rules));
             VersusDayCost(_campaign.RoundEventFor(round));
         }
 
@@ -1888,6 +2071,16 @@ namespace YgoCampaign.Game
             // Your campaign duel is live in the save until its result is recorded (Duel! wrote it before the toss; a duel
             // started another way, here). DuelController.LiveDuel.
             if (LiveDuelNow(tag) is LiveDuel live) _campaign.BeginLiveDuel(live);
+            // The deck Pickers' "recently used" (Profile.DeckUsed): a campaign duel with a deck of yours (not a loaner), kept
+            // with the next save (the result's).
+            if (_campaign.Profile is Profile usedBy && (_campaignMatch != null || _campaignTag != null || _campaignCup != null || _campaignRound != null
+                    || _guestDuel != null || _ladderDuel != null || cupMatch != null || alleyTable != null || (bracketMatch != null && !bracketWatch)))
+            {
+                var usedDeck = tag != null ? tag.Decks[0] : _pickDeck[0];
+                // (Not a partner's edit: that's theirs to bring, never one of your decks.)
+                if (usedDeck.Length > 0 && !_campaign.IsLoanerDeck(usedDeck) && _library.Contains(usedDeck) && _library.IsCampaign(usedDeck)
+                    && _campaign.PartnerEditOf(usedDeck).Length == 0) usedBy.MarkDeckUsed(usedDeck);
+            }
             _lessonReplay = null;
             _lessonTurn = 0;
             _view.SetLesson(null, null, null);
@@ -6660,12 +6853,17 @@ namespace YgoCampaign.Game
 
         private bool _settingsFromDuel, _pausedBeforeSettings;
 
+        /// <summary>For checks: how many times a pad button's handler (B, LB/RB, Y, Start, View) went on past the open-Picker guard.</summary>
+        private int _padActs;
+
         /// <summary>
         /// The controller's Back: the deck editor's own back, else closes the card reader or a card's action menu (the cursor goes back to
         /// the card), else declines or finishes the prompt.
         /// </summary>
         private void ControllerBack()
         {
+            if (Picker.AnyOpen) return; // B is the open Picker's close (it reads it), never also the screen's back
+            _padActs++;
             // The Scorebook (part E's screen) over everything it opens from: B closes it, as Esc does.
             if (_scorebook != null && _scorebook.IsOpen && !_storyScreen.IsOpen) { _scorebook.Close(); return; }
             // Kit's bus's screen (DuelController.Road), when nothing is over it.

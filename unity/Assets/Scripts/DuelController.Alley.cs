@@ -113,7 +113,8 @@ namespace YgoCampaign.Game
                 PlayStory(new[] { meeting }, "", () => ShowAlleyVersus(table, encore));
                 return;
             }
-            var choices = _campaign.AlleyDeckChoices();
+            // Your own decks only, in the deck Picker's order (the current one, recently used, A-Z).
+            var choices = RecipeBook.DeckOrder(_campaign.AlleyDeckChoices(), profile.Deck, profile.DeckUsed, CampaignState.SlugTitle);
             if (choices.Count == 0) { _campaignScreen.Open("Build a deck of your own first: the alley doesn't lend."); return; }
             if (_versusDeck == null || !choices.Contains(_versusDeck) || !cycled)
             {
@@ -251,7 +252,9 @@ namespace YgoCampaign.Game
                 start: () => StartAlleyStakes(table, encore, o),
                 back: () => _campaignScreen.Open(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowAlleyVersus(table, encore, cycled: true); },
-                scouts: scouts, quiet: true, note: note, arrowsHint: "Arrows: switch between your own decks (the alley doesn't lend).",
+                openDeck: () => OpenVersusDeckPicker(choices, d => _library.Contains(d) ? _campaign.AlleyProblems(_library.Load(d), table) : new List<DeckProblem> { new DeckProblem { Message = "Build a deck first." } },
+                    null, () => ShowAlleyVersus(table, encore, cycled: true), table: true),
+                scouts: scouts, quiet: true, note: note, arrowsHint: "Change deck: pick one of your own decks (the alley doesn't lend).",
                 texts: _campaign.TextsLine(yourDeck, _campaign.AlleyRulesFor(table)),
                 action: offerFix ? ((string, Action)?)(AlleyFixLabel(table), () => MakeDeckAlleyLegal(table, encore)) : null);
             VersusDayCost(null); // an alley table is a single duel (CALENDAR-SPEC 3.1)

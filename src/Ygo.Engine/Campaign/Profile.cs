@@ -1172,7 +1172,8 @@ namespace Ygo.Engine.Campaign
         /// Back Alley and the Champion's Ladder are untouched (New Game+ can't start mid-duel, so no alley stakes are held across it).
         /// With <paramref name="circuits"/>, the recipes unlocked now are kept first (<see cref="Circuits.KeepRecipes"/>: the Recipe
         /// Book stays open across the cycles). Without them, the champion migration is due again (<see cref="Circuits.PrizesMigrated"/>
-        /// removed), so the next load's <see cref="Circuits.Migrate"/> keeps them through its New Game+ rule instead.
+        /// removed), so the next load's <see cref="Circuits.Migrate"/> keeps them through its New Game+ rule instead. The recipes' unlock
+        /// numbers (<see cref="RecipeStamps"/>, <see cref="RecipeSeq"/>) and <see cref="DeckUsed"/> stay.
         /// </summary>
         public void NewGamePlus(Circuits? circuits = null)
         {
@@ -1211,6 +1212,29 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public int AlbumLastSeen;
         public bool AlbumOpened;
+
+        /// <summary>
+        /// When each recipe unlocked, as an order number (recipe Key (<see cref="RecipeBook.Key"/>) -> number; higher = unlocked later),
+        /// given by <see cref="RecipeBook.Stamp"/> (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md section D). Never removed (New Game+
+        /// keeps them). Saved as optional "recipeat &lt;seq&gt; &lt;key&gt;" lines; an older save has none (its first Stamp numbers what it
+        /// has unlocked in circuit order), an older build ignores them.
+        /// </summary>
+        public Dictionary<string, int> RecipeStamps { get; } = new Dictionary<string, int>();
+        /// <summary>The last number <see cref="RecipeBook.Stamp"/> gave (an optional "recipeseq &lt;n&gt;" line).</summary>
+        public int RecipeSeq;
+        /// <summary>Your own decks last duelled with, most recent first, at most 8 (optional "deckused &lt;name&gt;" lines, in this order).</summary>
+        public List<string> DeckUsed { get; } = new List<string>();
+        /// <summary>How many decks <see cref="DeckUsed"/> remembers.</summary>
+        public const int DeckUsedMax = 8;
+
+        /// <summary>Puts <paramref name="deck"/> first in <see cref="DeckUsed"/> (once; the list keeps <see cref="DeckUsedMax"/>); an empty name is ignored.</summary>
+        public void MarkDeckUsed(string deck)
+        {
+            if (string.IsNullOrEmpty(deck)) return;
+            DeckUsed.RemoveAll(d => string.Equals(d, deck, StringComparison.Ordinal));
+            DeckUsed.Insert(0, deck);
+            if (DeckUsed.Count > DeckUsedMax) DeckUsed.RemoveRange(DeckUsedMax, DeckUsed.Count - DeckUsedMax);
+        }
 
         /// <summary>
         /// The Album's front page and Champion's shelf (JAK-40, <see cref="AlbumFront"/>): the copies you placed in the 10
@@ -1428,6 +1452,10 @@ namespace Ygo.Engine.Campaign
             foreach (var l in Losses.OrderBy(p => p.Key)) sb.AppendLine($"loss {l.Key} {l.Value}");
             foreach (var m in MatchWins.OrderBy(p => p.Key)) sb.AppendLine($"match {m.Key} {m.Value}");
             foreach (var r in LossStreaks.OrderBy(p => p.Key)) sb.AppendLine($"streak {r.Key} {r.Value}");
+            // The Recipe Book's unlock order and your recently used decks (all optional: nothing written when empty).
+            if (RecipeSeq > 0) sb.AppendLine($"recipeseq {RecipeSeq}");
+            foreach (var s in RecipeStamps.OrderBy(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal)) sb.AppendLine($"recipeat {s.Value} {s.Key}");
+            foreach (var d in DeckUsed) sb.AppendLine($"deckused {d}");
             if (CircuitLayout != null) sb.AppendLine($"circuits {string.Join("|", CircuitLayout)}");
             if (TagCupLayout != null) sb.AppendLine($"tagcups {string.Join("|", TagCupLayout)}");
             if (WishlistFor.Length > 0) sb.AppendLine($"wishfor {WishlistFor}");
@@ -1544,6 +1572,14 @@ namespace Ygo.Engine.Campaign
                     case "loss" when parts.Length == 2 && int.TryParse(parts[1], out var l): profile.Losses[parts[0]] = l; break;
                     case "match" when parts.Length == 2 && int.TryParse(parts[1], out var m): profile.MatchWins[parts[0]] = m; break;
                     case "streak" when parts.Length == 2 && int.TryParse(parts[1], out var r): profile.LossStreaks[parts[0]] = r; break;
+                    case "recipeseq": int.TryParse(rest, out profile.RecipeSeq); break;
+                    // "recipeat <seq> <key>": the key (owner|deck) may contain spaces, so it is the rest of the line.
+                    case "recipeat" when parts.Length >= 2 && int.TryParse(parts[0], out var stampSeq) && stampSeq > 0:
+                        profile.RecipeStamps[rest.Substring(rest.IndexOf(' ') + 1).Trim()] = stampSeq;
+                        break;
+                    case "deckused":
+                        if (rest.Length > 0 && !profile.DeckUsed.Contains(rest) && profile.DeckUsed.Count < DeckUsedMax) profile.DeckUsed.Add(rest);
+                        break;
                     case "circuits": profile.CircuitLayout = rest.Split('|').ToList(); break;
                     case "tagcups": profile.TagCupLayout = rest.Split('|').ToList(); break;
                     case "wishfor": profile.WishlistFor = rest; break;
@@ -1641,6 +1677,8 @@ namespace Ygo.Engine.Campaign
                         break;
                 }
             }
+            // The next stamp always comes after every saved one (a missing or low "recipeseq" line never reuses a number).
+            if (profile.RecipeStamps.Count > 0) profile.RecipeSeq = Math.Max(profile.RecipeSeq, profile.RecipeStamps.Values.Max());
             profile.Collection.InsertAll(loadedCopies);
             // An old save's counts become copies, in a fixed order (by card, then rarity) so their grades never change.
             if (oldCards.Count > 0)
@@ -2448,6 +2486,8 @@ namespace Ygo.Engine.Campaign
                 }
             // Then the Champion's Circuit's keys, once per save (and again after a New Game+ without circuits).
             MigrateChampion(profile);
+            // Last, every recipe unlocked now and not yet numbered gets its unlock number (an old save: all of them, in circuit order).
+            RecipeBook.Stamp(this, profile);
         }
 
         /// <summary>
@@ -2619,6 +2659,8 @@ namespace Ygo.Engine.Campaign
                     }
                     else parts.Add($"{c.Name} cleared again! +{reward.Tokens} Card Token (prize paid on your first lap)");
                 }
+                // The recipes this win unlocked get the next unlock numbers (the Recipe Book's "Newest" order).
+                RecipeBook.Stamp(this, profile);
                 reward.Summary = string.Join(" · ", parts);
             }
             else
@@ -2743,6 +2785,8 @@ namespace Ygo.Engine.Campaign
                         parts.Add($"{All[circuit + 1].Name} unlocked");
                     }
                 }
+                // The recipes this win unlocked get the next unlock numbers (after the champion mark, which can change the decks played).
+                RecipeBook.Stamp(this, profile);
                 reward.Summary = string.Join(" · ", parts);
             }
             else

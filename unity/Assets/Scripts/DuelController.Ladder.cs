@@ -109,9 +109,10 @@ namespace YgoCampaign.Game
                 },
                 back: () => _campaignScreen.OpenLadder(),
                 cycleDeck: delta => { CycleVersusDeck(choices, delta); ShowLadderVersus(key, cycled: true); },
+                openDeck: () => OpenVersusDeckPicker(choices, Problems, null, () => ShowLadderVersus(key, cycled: true)),
                 scouts: ScoutsFor((seat.Character.Name, theirDeckName, seat.Character.Id)),
                 stuck: Stuck(LadderStreakKey(seat), Array.Empty<MeasuredOption>(), false, new[] { seat.Character.Id }, false, theirDeckName),
-                quiet: cycled, note: TakeOwnedNote(), arrowsHint: "Arrows: switch between your own decks (no loaners on the ladder).",
+                quiet: cycled, note: TakeOwnedNote(), arrowsHint: "Change deck: pick one of your own decks (no loaners on the ladder).",
                 texts: _campaign.TextsLine(mine, rules));
             VersusDayCost(null); // a ladder seat is a single duel (CALENDAR-SPEC 3.1)
         }

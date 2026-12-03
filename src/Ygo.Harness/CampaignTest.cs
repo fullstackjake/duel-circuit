@@ -959,6 +959,8 @@ public static class CampaignTest
         failures += FindInPacksChecks(cards, root, printings, catalog, circuits, starter);
         // The climb (docs/dev/THE-CLIMB-SPEC-2026-11-20.md, Part E): repeat pay, billed finals, former recipes, deck stars.
         failures += ClimbTest.Run(cards, root, printings, roster, circuits, guests, starter);
+        // The Recipe Book's unlock order and the recently used decks (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md D, B.4; JAK-72 P1).
+        failures += RecipeStampsTest.Run(cards, printings, roster, starter);
         // The Champion's Ladder (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 9; also alone as --ladder-test).
         if (LadderTest.Run(cards, root) != 0) failures++;
         // The Borrowed Road (docs/dev/ROAD-BUILD-SPEC-2026-11-30.md part C; also alone as --road-test).

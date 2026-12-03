@@ -140,6 +140,9 @@ namespace YgoCampaign.Game
             }
             _decks = _library.CampaignNames.Where(d => _state.PartnerEditOf(d).Length == 0).ToList(); // a partner's edit is theirs to bring
             if (!_decks.Contains(profile.Deck) && _decks.Count > 0) profile.Deck = _decks[0];
+            // The < > steps go in the deck Picker's order as it stands now (the current deck, recently used, A-Z), kept while
+            // they step: ordered afresh at each step, the current deck would come first again and two decks would swap forever.
+            _decks = DeckOrder(_decks);
             _selected = _state.Circuits.Current(profile);
             // A cup picked before New Game+ may be locked again: the panel follows the map's lock.
             if (_selectedCup >= 0 && (_selectedCup >= _state.Circuits.TagCups.Count || !_state.Circuits.IsTagCupOpen(_selectedCup, profile))) _selectedCup = -1;
@@ -569,6 +572,7 @@ namespace YgoCampaign.Game
             CalendarUpdate(); // the day note's dismissal and the Road's cost lines (the week at Gus's, below)
             if (RoadKeys()) return; // Kit's bus's screen is up (CampaignScreen.Road)
             if (!IsOpen || _state.Profile == null || _newGame != null || _locker != null || ArrowNav.TypingSomewhere()) return;
+            if (Picker.AnyOpen) return; // the deck Picker takes every key ("b" and "t" go to its search)
 #if ENABLE_INPUT_SYSTEM
             bool b = false, t = false;
             foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
@@ -1757,21 +1761,34 @@ namespace YgoCampaign.Game
 
         /// <summary>Your campaign deck: pick, edit, new, and whether it can duel here (deck rules, the ban list of
         /// <paramref name="rulesCircuit"/>, cards you own).</summary>
-        private void DrawYourDeck(float top, int rulesCircuit) => DrawYourDeck(top, DeckProblems(rulesCircuit));
+        private void DrawYourDeck(float top, int rulesCircuit) =>
+            DrawYourDeck(top, DeckProblems(rulesCircuit), d => DeckProblemsOf(d, _state.Rules(rulesCircuit)));
 
         /// <summary>For checks: the last YOUR DECK panel's verdict ("Ready to duel.", or its first problems).</summary>
         public string YourDeckLine { get; private set; } = "";
 
-        /// <summary>The same with the deck's problems found (under a Library cup's rules).</summary>
-        private void DrawYourDeck(float top, List<DeckProblem> problems)
+        /// <summary>
+        /// The same with the deck's problems found (under a Library cup's rules); <paramref name="problemsOf"/>: any deck's
+        /// problems under the same rules (the deck Picker's rows), by default the Alley's at an Alley table, else the current circuit's.
+        /// </summary>
+        private void DrawYourDeck(float top, List<DeckProblem> problems, Func<string, List<DeckProblem>>? problemsOf = null)
         {
             var T = UiTheme.Current;
             var profile = _state.Profile!;
+            _deckProblemsOf = problemsOf ?? (_alleyView
+                ? (Func<string, List<DeckProblem>>)(d => _library.Contains(d) ? _state.AlleyProblems(_library.Load(d), _selectedAlley) : NoDeckProblem())
+                : d => DeckProblemsOf(d, _state.Rules(_state.CurrentCircuit)));
             Ui.Text(Ui.Box(_detail, 30, top, 400, 26), "YOUR DECK", TextRole.Small, T.Caption, TextAnchor.MiddleLeft);
             Ui.BoxButton(_detail, 30, top + 32, 44, 44, "<", () => CycleDeck(-1), TextRole.Label);
-            var label = Ui.Plain(Ui.Text(Ui.Box(_detail, 80, top + 32, 380, 44), "", TextRole.Subhead, T.Text), profile.Deck.Length > 0 ? CampaignState.SlugTitle(profile.Deck) : "(no deck)");
-            Typography.Strong(label);
-            Ui.BoxButton(_detail, 466, top + 32, 44, 44, ">", () => CycleDeck(+1), TextRole.Label);
+            // The deck's select box between the arrows (PICKERS spec B.1): a click opens the deck Picker.
+            _deckBox = Picker.SelectBox(_detail, 80, top + 32, 380, 44, "", OpenDeckPicker, "Choose a deck");
+            if (_deckBox.Find("Label")?.GetComponentInChildren<Text>() is Text label)
+            {
+                label.resizeTextForBestFit = false;
+                label.fontSize = UiTheme.Size(TextRole.Subhead);
+                Ui.OneLine(Ui.Plain(label, profile.Deck.Length > 0 ? CampaignState.SlugTitle(profile.Deck) : "(no deck)"), UiTheme.Floor);
+            }
+            _deckNext = (RectTransform)Ui.BoxButton(_detail, 466, top + 32, 44, 44, ">", () => CycleDeck(+1), TextRole.Label).transform;
             Ui.BoxButton(_detail, 540, top + 32, 200, 44, "Edit deck", () => EditDeck?.Invoke(profile.Deck), TextRole.Label);
             Ui.BoxButton(_detail, 760, top + 32, 200, 44, "New deck", () => EditDeck?.Invoke(null), TextRole.Label);
             YourDeckLine = problems.Count == 0 ? "Ready to duel." : string.Join("  ·  ", problems.Take(3).Select(p => p.Message));
@@ -1801,6 +1818,105 @@ namespace YgoCampaign.Game
             _state.Save();
             ShowSelected();
         }
+
+        // ---- The deck Picker (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md B.4, A3) ---------------------------------------
+
+        /// <summary>The YOUR DECK select box last drawn (for checks), and the rules its Picker judges the decks by.</summary>
+        private RectTransform? _deckBox, _deckNext;
+        private Func<string, List<DeckProblem>> _deckProblemsOf = _ => new List<DeckProblem>();
+
+        /// <summary>Your decks in the Picker's order: the current deck, then the recently used ones, then A-Z by title.</summary>
+        private List<string> DeckOrder(IEnumerable<string> decks)
+        {
+            var profile = _state.Profile!;
+            return RecipeBook.DeckOrder(decks, profile.Deck, profile.DeckUsed, CampaignState.SlugTitle);
+        }
+
+        private static List<DeckProblem> NoDeckProblem() => new List<DeckProblem> { new DeckProblem { Message = "Build a deck first (New deck)." } };
+
+        private List<DeckProblem> DeckProblemsOf(string deck, FormatRules rules) =>
+            _library.Contains(deck) ? _state.Problems(_library.Load(deck), rules) : NoDeckProblem();
+
+        /// <summary>
+        /// CHOOSE YOUR DECK: one group, YOUR DECKS (in the arrows' order: <see cref="_decks"/>), each row with its strength and whether it can duel under the rules this page
+        /// shows ("Ready", "{n} problems"; worked out for every deck as it opens: your decks only, a few dozen at most).
+        /// </summary>
+        private void OpenDeckPicker()
+        {
+            var T = UiTheme.Current;
+            var profile = _state.Profile;
+            if (profile == null || _detail == null) return;
+            var problemsOf = _deckProblemsOf;
+            // The rows in the order the < > arrows step (the current deck ticked wherever it sits): ordered afresh only as the
+            // page opens and after a pick here, so the arrows and the list always agree.
+            var items = _decks.Select(d =>
+            {
+                var problems = problemsOf(d);
+                var stars = StrengthText.Stars(DeckStrength.StarsFor(_state.Ratings, d), T);
+                bool ready = problems.Count == 0;
+                return new PickerItem
+                {
+                    Id = d, Title = CampaignState.SlugTitle(d), Second = "your deck", Group = "YOUR DECKS", SearchWords = d,
+                    Right = (stars.Length > 0 ? stars + "  " : "") + (ready ? "Ready" : $"{problems.Count} problem{(problems.Count == 1 ? "" : "s")}"),
+                    Tone = ready ? PickerTone.Good : PickerTone.Warn,
+                    Preview = () => DeckPreview(d, problems),
+                };
+            }).ToList();
+            var spec = new PickerSpec
+            {
+                Id = "campaign.deck", Title = "CHOOSE YOUR DECK", CurrentId = profile.Deck, Items = items, Noun = "decks",
+                Empty = "You have no decks yet.", EmptyAction = ("New deck", () => EditDeck?.Invoke(null)),
+            };
+            Picker.Open(_detail, spec, PickDeck);
+        }
+
+        /// <summary>A deck picked in the Picker: it's your deck now (saved), as a step of the arrows does; the arrows go on from it.</summary>
+        private void PickDeck(string deck)
+        {
+            var profile = _state.Profile;
+            if (profile == null || !_decks.Contains(deck)) return;
+            profile.Deck = deck;
+            _state.Save();
+            _decks = DeckOrder(_decks);
+            ShowSelected();
+        }
+
+        /// <summary>The Picker's preview of one of your decks: its sizes, strength, the verdict and the first three problems.</summary>
+        private string DeckPreview(string deck, List<DeckProblem> problems)
+        {
+            var T = UiTheme.Current;
+            var lines = new List<string>();
+            if (_library.Contains(deck))
+            {
+                var d = _library.Load(deck);
+                lines.Add($"Your deck · {d.Main.Count} / {d.Extra.Count} / {d.Side.Count}");
+            }
+            else lines.Add("Your deck");
+            var stars = StrengthText.Stars(DeckStrength.StarsFor(_state.Ratings, deck), T);
+            if (stars.Length > 0) lines.Add("Strength " + stars);
+            lines.Add(problems.Count == 0
+                ? $"<color={T.GoodHex}>Ready to duel.</color> Every card in it is one you own."
+                : $"<color={T.BadHex}>Not ready ({problems.Count} problem{(problems.Count == 1 ? "" : "s")}):</color>\n"
+                  + string.Join("\n", problems.Take(3).Select(p => "•  " + p.Message)) + (problems.Count > 3 ? "\n  ..." : ""));
+            return string.Join("\n", lines);
+        }
+
+        /// <summary>For checks: opens the YOUR DECK Picker, as a click on its box does.</summary>
+        public void DebugOpenDeckPicker() => OpenDeckPicker();
+
+        /// <summary>For checks: the centre on screen of the YOUR DECK select box (null when not drawn).</summary>
+        public Vector2? DebugDeckBoxOnScreen => _deckBox != null && _deckBox.gameObject.activeInHierarchy
+            ? RectTransformUtility.WorldToScreenPoint(null, _deckBox.TransformPoint(_deckBox.rect.center)) : (Vector2?)null;
+
+        /// <summary>For checks: the centre on screen of the &gt; beside YOUR DECK (null when not drawn).</summary>
+        public Vector2? DebugDeckNextOnScreen => _deckNext != null && _deckNext.gameObject.activeInHierarchy
+            ? RectTransformUtility.WorldToScreenPoint(null, _deckNext.TransformPoint(_deckNext.rect.center)) : (Vector2?)null;
+
+        /// <summary>For checks: a click on the &lt; (-1) or &gt; (+1) beside YOUR DECK.</summary>
+        public void DebugStepDeck(int delta) => CycleDeck(delta);
+
+        /// <summary>For checks: the order the &lt; &gt; arrows step in.</summary>
+        public List<string> DebugDeckSteps => _decks.ToList();
 
         private void ShowSelected()
         {
@@ -2322,7 +2438,7 @@ namespace YgoCampaign.Game
                 Ui.BoxButton(row, 780, rowHeight / 2 + 8, 140, rowHeight / 2 - 14, "Scout", () => ScoutClicked?.Invoke(scouted), TextRole.Label).targetGraphic.color = T.Button;
             }
 
-            DrawYourDeck(150 + cup.Matches.Count * step + 14, DeckProblems(rules));
+            DrawYourDeck(150 + cup.Matches.Count * step + 14, DeckProblems(rules), d => DeckProblemsOf(d, rules));
         }
 
         /// <summary>
@@ -2580,7 +2696,7 @@ namespace YgoCampaign.Game
             // Your deck against the next round (the first, once it's won), by the round's versus check: a deck you built
             // (no loaner, custom or not), legal there with no Ban Passes.
             int against = next >= 0 ? next : 0;
-            DrawYourDeck(150 + library.Rounds.Count * step + 8, _state.RoundProblems(profile.Deck, against));
+            DrawYourDeck(150 + library.Rounds.Count * step + 8, _state.RoundProblems(profile.Deck, against), d => _state.RoundProblems(d, against));
         }
 
         /// <summary>Shows the Library on a cup (or the final, at Cups.Count) the next time the screen opens.</summary>
@@ -2678,10 +2794,7 @@ namespace YgoCampaign.Game
 
         private List<DeckProblem> DeckProblems(int circuit) => DeckProblems(_state.Rules(circuit));
 
-        private List<DeckProblem> DeckProblems(FormatRules rules) =>
-            _library.Contains(_state.Profile!.Deck)
-                ? _state.Problems(_library.Load(_state.Profile.Deck), rules)
-                : new List<DeckProblem> { new DeckProblem { Message = "Build a deck first (New deck)." } };
+        private List<DeckProblem> DeckProblems(FormatRules rules) => DeckProblemsOf(_state.Profile!.Deck, rules);
 
         private void TryDuel(int circuit, int match)
         {
@@ -3286,7 +3399,8 @@ namespace YgoCampaign.Game
         {
             // A press on the armed button (Overtime's or Close up's "Sure?") keeps the question: its click lands on the release,
             // a later frame, and must find it still armed. Any other press, key or pad button dismisses and disarms.
-            if (_dayNote != null && _dayNote.gameObject.activeSelf && IsOpen && Time.frameCount > _noteShownAt + 1
+            // (Not keys typed into an open Picker: they're its search.)
+            if (_dayNote != null && _dayNote.gameObject.activeSelf && IsOpen && Time.frameCount > _noteShownAt + 1 && !Picker.AnyOpen
                 && !(_dayChip != null && _dayChip.Playing) && CalendarChip.AnyInput()
                 && !(_overtimeArmed && PressedOn(_overtime)) && !(_closeUpArmed && PressedOn(_closeUp)))
                 DismissDayNote();
