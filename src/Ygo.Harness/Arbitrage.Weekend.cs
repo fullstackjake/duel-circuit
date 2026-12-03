@@ -101,8 +101,8 @@ public static partial class Arbitrage
         }
         int abandon = WeekendTest.Paths.Count(x => x.Twin != null) * block.Divisions.Count;
         Verdict($"D9 {results.Count} weekends ({block.Divisions.Count} rooms x {WeekendTest.Paths.Length} paths): each pays its placement's DP and packs as 6.6{(wrong.Count > 0 ? ": " + string.Join("; ", wrong.Take(4)) : "")}", wrong.Count == 0);
-        Verdict($"D9 no placement pays at or above the entry, none above the economy's 90% line (to the nearest 50): the most back is {maxShare:P1} ({maxAt}; Intermediate's 1st is "
-                + $"550 of 600 by that rounding){(notBelow.Count > 0 ? "; NOT below: " + string.Join("; ", notBelow.Take(4)) : "")}", notBelow.Count == 0 && maxShare < 1);
+        Verdict($"D9 no placement pays at or above the entry, none above 90% of it (owner, 2026-12-03: Intermediate's 1st is 540 of 600): the most back is {maxShare:P1} ({maxAt}"
+                + $"){(notBelow.Count > 0 ? "; NOT below: " + string.Join("; ", notBelow.Take(4)) : "")}", notBelow.Count == 0 && maxShare <= 0.9 + 1e-9);
         var skipOk = block.Divisions.All(d => results[(d.Id, "Sunday skipped at 2-1")].DpBack == results[(d.Id, "2-1, semi lost")].DpBack
                                               && results[(d.Id, "Sunday skipped at 2-1")].Packs == results[(d.Id, "2-1, semi lost")].Packs
                                               && results[(d.Id, "Sunday skipped at 3-0")].DpBack == results[(d.Id, "3-0, semi lost")].DpBack

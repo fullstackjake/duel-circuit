@@ -482,7 +482,7 @@ as you go: when round 3 is decided you are paid for the place you hold, and Sund
 |---|---|---|---|---|---|---|
 | Beginner | 300 | 250 | 200 | 100 | 50 | 0 |
 | Novice | 450 | 400 | 300 | 200 | 50 | 0 |
-| Intermediate | 600 | 550 | 400 | 250 | 100 | 0 |
+| Intermediate | 600 | 540 | 400 | 250 | 100 | 0 |
 | Advanced | 1,000 | 900 | 650 | 400 | 150 | 0 |
 | Expert | 1,500 | 1,350 | 1,000 | 600 | 200 | 0 |
 | Master | 2,500 | 2,250 | 1,600 | 1,000 | 400 | 0 |

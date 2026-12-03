@@ -39,7 +39,7 @@ first-title: tokens 1
 sweep-pack: 1
 division: beginner | Beginner room | Beginner | 2005 | entry 300 | pay 250,200,100,50,0 | packs 4,3,2,1,1
 division: novice | Novice room | Novice | 2011 | entry 450 | pay 400,300,200,50,0 | packs 4,3,2,1,1
-division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 550,400,250,100,0 | packs 4,3,2,1,1
+division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 540,400,250,100,0 | packs 4,3,2,1,1
 division: advanced | Advanced room | Advanced | 2019 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1
 division: expert | Expert room | Expert | 2023 | entry 1500 | pay 1350,1000,600,200,0 | packs 4,3,2,1,1
 division: master | Master room | Master | 2026 | entry 2500 | pay 2250,1600,1000,400,0 | packs 4,3,2,1,1

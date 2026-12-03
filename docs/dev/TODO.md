@@ -52,9 +52,9 @@ in this order:
   you pick, seated from decks you've beaten; packs are the prize) and the weekend slot the Regional Season will plug
   into. `campaign/weekend.txt`, `--weekend-test` (86 checks, 17 breaks), `--arbitrage --only Weekend`, `-weekendcheck`
   (116). The record is the spec's section 22; build-time defaults are its decisions 45 to 58. Not pushed.
-- [ ] **For the owner's eye (D3):** Intermediate's 1st pays 550 of 600, 91.7%, above "at most 90%" (decision 45: keep,
-  or write 540); a cup title week can also pay Weekend Table 100 + Big Week 600, net +400 to +650 (decision 46); read
-  the 7 scene lines and 9 cup lines in `story.txt` and `shop-hours.txt`.
+- [x] **Decided (owner, 2026-12-03):** Intermediate's 1st pays 540 of 600, exactly 90% (decision 45); a cup title week
+  also pays Weekend Table 100 + Big Week 600, net +400 to +650, and that stays (decision 46).
+- [ ] **For the owner's eye (D3):** read the 7 scene lines and 9 cup lines in `story.txt` and `shop-hours.txt`.
 - [ ] **D3 leftovers (low):** play one real cup weekend by hand (no real cup duel was played on the board in any check);
   a title and the `weekendwin` scene in the app; the two gold lines on the Enter tab are small; a deck name with a
   leading or trailing space is trimmed on load and then not locked; no test for the sweep pack's "all played"; the

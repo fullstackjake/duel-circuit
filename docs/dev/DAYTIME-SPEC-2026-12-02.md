@@ -623,7 +623,7 @@ first-title: tokens 1
 sweep-pack: 1
 division: beginner | Beginner room | Beginner | 2005 | entry 300 | pay 250,200,100,50,0 | packs 4,3,2,1,1
 division: novice | Novice room | Novice | 2011 | entry 450 | pay 400,300,200,50,0 | packs 4,3,2,1,1
-division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 550,400,250,100,0 | packs 4,3,2,1,1
+division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 540,400,250,100,0 | packs 4,3,2,1,1
 division: advanced | Advanced room | Advanced | 2019 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1
 division: expert | Expert room | Expert | 2023 | entry 1500 | pay 1350,1000,600,200,0 | packs 4,3,2,1,1
 division: master | Master room | Master | 2026 | entry 2500 | pay 2250,1600,1000,400,0 | packs 4,3,2,1,1
@@ -1433,11 +1433,12 @@ Decision 9 waits until the Season is built. The rest stand as defaults until the
 
 **Build-time defaults (D3, 2026-12-02; chosen while building, the code won over this page; the owner may change any):**
 
-45. **[for the owner] Intermediate's 1st place pays 550 of 600, which is 91.7%, above the decided "at most 90%".** It is
+45. **Decided (owner, 2026-12-03): Intermediate's 1st place pays 540 of 600, exactly 90%** (`weekend.txt`, the tests
+    and the docs follow). As built it was 550: **Intermediate's 1st place paid 550 of 600, which is 91.7%, above the decided "at most 90%".** It is
     7.3's own number: 90% is 540, and the economy rounds to the nearest 50. It stays below the fee, and no other room is
     above 90%. Left as the data says / write 540 (exactly 90%) or 500 in `weekend.txt` (one number; `--weekend-test`
     step `data` pins the list and must follow).
-46. **[for the owner] A cup win also meets two existing challenges** (6.8, decision 11): Weekend Table (100 DP, a Saturday
+46. **Decided (owner, 2026-12-03): keep both. A cup win also meets two existing challenges** (6.8, decision 11): Weekend Table (100 DP, a Saturday
     daily) and Big Week (600 DP, a weekly: 20 counted duels and a title). A title week can so pay up to 700 DP more:
     net +400 (Gauntlet) to +650 (Beginner) against -50 to -300 for the cup alone (`--arbitrage`, `WEEKEND-CHALLENGES`).
     That DP is calendar challenge pay, inside the 1,500 weekly cap, earned by winning, and any Locals, Alley, bracket or

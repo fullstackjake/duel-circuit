@@ -43,7 +43,7 @@ first-title: tokens 1
 sweep-pack: 1
 division: beginner | Beginner room | Beginner | 2005 | entry 300 | pay 250,200,100,50,0 | packs 4,3,2,1,1
 division: novice | Novice room | Novice | 2011 | entry 450 | pay 400,300,200,50,0 | packs 4,3,2,1,1
-division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 550,400,250,100,0 | packs 4,3,2,1,1
+division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 540,400,250,100,0 | packs 4,3,2,1,1
 division: advanced | Advanced room | Advanced | 2019 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1
 division: expert | Expert room | Expert | 2023 | entry 1500 | pay 1350,1000,600,200,0 | packs 4,3,2,1,1
 division: master | Master room | Master | 2026 | entry 2500 | pay 2250,1600,1000,400,0 | packs 4,3,2,1,1
@@ -455,9 +455,14 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
     internal static (int dp, int packs) Want(WeekendBlock block, WeekendDivision d, PathCase c) =>
         (d.Pay[c.Place], c.Place <= 2 ? d.Packs[c.Place] + (c.Swept ? block.SweepPack : 0) : c.AllPlayed ? d.Packs[c.Place] : 0);
 
-    /// <summary>The economy's pay (4.1): 90 / 65 / 40 / 15 / 0 % of the entry, each to the nearest 50, halves to even.</summary>
+    /// <summary>The economy's pay (4.1): 90 / 65 / 40 / 15 / 0 % of the entry, each to the nearest 50, halves to even;
+    /// 1st never above 90% of the entry (owner, 2026-12-03: Intermediate's 1st is 540 of 600, not the rounded 550).</summary>
     internal static int[] EconomyPay(int entry) =>
-        new[] { 0.90, 0.65, 0.40, 0.15, 0.0 }.Select(x => (int)Math.Round(entry * x / 50, MidpointRounding.ToEven) * 50).ToArray();
+        new[] { 0.90, 0.65, 0.40, 0.15, 0.0 }.Select((x, i) =>
+        {
+            int rounded = (int)Math.Round(entry * x / 50, MidpointRounding.ToEven) * 50;
+            return i == 0 ? Math.Min(rounded, entry * 9 / 10) : rounded;
+        }).ToArray();
 
     private static string Sig(WeekendDivision d) =>
         $"{d.Id}|{d.Name}|{string.Join(",", d.Sources)}|{d.Era}|{d.Entry}|{string.Join(",", d.Pay)}|{string.Join(",", d.Packs)}";
@@ -487,14 +492,14 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
         var want = new[]
         {
             "beginner|Beginner room|Beginner|2005|300|250,200,100,50,0|4,3,2,1,1", "novice|Novice room|Novice|2011|450|400,300,200,50,0|4,3,2,1,1",
-            "intermediate|Intermediate room|Intermediate|2015|600|550,400,250,100,0|4,3,2,1,1", "advanced|Advanced room|Advanced|2019|1000|900,650,400,150,0|4,3,2,1,1",
+            "intermediate|Intermediate room|Intermediate|2015|600|540,400,250,100,0|4,3,2,1,1", "advanced|Advanced room|Advanced|2019|1000|900,650,400,150,0|4,3,2,1,1",
             "expert|Expert room|Expert|2023|1500|1350,1000,600,200,0|4,3,2,1,1", "master|Master room|Master|2026|2500|2250,1600,1000,400,0|4,3,2,1,1",
             "gauntlet|Gauntlet room|Gauntlet,Master|2026|3000|2700,1950,1200,450,0|4,3,2,1,1", "library|Library room|library|2026|1000|900,650,400,150,0|4,3,2,1,1",
         };
         var got = b?.Divisions.Select(Sig).ToList() ?? new List<string>();
         Check($"{wantDivisions} divisions at 7.3's numbers ({string.Join("; ", got.Select(g => g.Split('|')[0] + " " + g.Split('|')[4]))})",
             got.Count == wantDivisions && got.SequenceEqual(want) && env.Block.Divisions.Select(Sig).SequenceEqual(want));
-        Check($"every pay below its entry, each the economy's 90 / 65 / 40 / 15 / 0 % of it to the nearest 50, halves to even (1st: {string.Join(", ", b?.Divisions.Select(d => $"{d.Id} {d.Pay[0] * 100.0 / d.Entry:0.0}%") ?? Array.Empty<string>())}); "
+        Check($"every pay below its entry, each the economy's 90 / 65 / 40 / 15 / 0 % of it to the nearest 50, halves to even, 1st never above 90% (1st: {string.Join(", ", b?.Divisions.Select(d => $"{d.Id} {d.Pay[0] * 100.0 / d.Entry:0.0}%") ?? Array.Empty<string>())}); "
               + "pay and packs never rise from 1st to 2nd to 3rd-4th, 5 places each (8 seats, 3 rounds)",
             b != null && b.Places == 5 && b.Divisions.All(d => d.Pay.All(x => x < d.Entry) && d.Pay.SequenceEqual(EconomyPay(d.Entry)) && d.Pay.Length == 5 && d.Packs.Length == 5
                 && d.Pay[0] >= d.Pay[1] && d.Pay[1] >= d.Pay[2] && d.Packs[0] >= d.Packs[1] && d.Packs[1] >= d.Packs[2]));
