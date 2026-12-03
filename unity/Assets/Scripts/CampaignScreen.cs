@@ -1446,6 +1446,7 @@ namespace YgoCampaign.Game
             var centers = new Vector2[n];
             var labels = new List<Action>();
             // Regions, bottom to top (y measured from the top of the map).
+            DebugSlotPictures.Clear();
             float bottom = height;
             foreach (var (band, first, count) in bands)
             {
@@ -1456,7 +1457,12 @@ namespace YgoCampaign.Game
                 var region = Ui.Box(_circuitList, 0, top, MapWidth, regionH);
                 var paint = region.gameObject.AddComponent<RawImage>();
                 // A picture of the region (map/<band>.png, see docs/dev/MAP.md) or the painted mat for its colors.
-                var picture = MapArt(band);
+                // A picture of its own for this part of the day (map/<band>-<slot>.jpg) wins: it shows as painted, with no
+                // wash or shade over it. Without one, the band's plain picture under the slot's wash and shade.
+                string? slotId = _state.SlotLookNow() != null && !DebugPlainMapPictures ? _state.Calendar?.Slot?.Id : null;
+                var slotPicture = string.IsNullOrEmpty(slotId) ? null : MapArt(band + "-" + slotId);
+                if (slotPicture != null) DebugSlotPictures.Add(band.ToLowerInvariant() + "-" + slotId);
+                var picture = slotPicture ?? MapArt(band);
                 paint.texture = picture ?? Playmat.Painted(theme, 1, look.Item4);
                 // Fill the region without stretching: crop the picture's sides or top and bottom.
                 float aspect = MapWidth / regionH, texAspect = (float)paint.texture.width / paint.texture.height;
@@ -1464,7 +1470,8 @@ namespace YgoCampaign.Game
                     : new Rect(0, 0.5f - texAspect / aspect / 2, 1, texAspect / aspect);
                 bool bandOpen = circuits.IsUnlocked(first, profile);
                 paint.color = bandOpen ? Color.white : new Color(0.45f, 0.45f, 0.5f);
-                AddSlotLayers(region, MapWidth, regionH); // the part of the day's wash and shade, over the tint and any mod map
+                if (slotPicture == null) AddSlotLayers(region, MapWidth, regionH); // the part of the day's wash and shade, over the tint and any mod map
+                else NoteSlotOnRedraw(); // (its own picture needs no layers; the slot still counts as shown)
                 var edge = Ui.Box(region, 0, 0, MapWidth, 3);
                 Ui.Image(edge, new Color(theme.Accent.r, theme.Accent.g, theme.Accent.b, 0.5f));
                 var era = circuits.All[first].Era;
@@ -1541,7 +1548,8 @@ namespace YgoCampaign.Game
 
         private static readonly Dictionary<string, Texture2D?> MapArtCache = new Dictionary<string, Texture2D?>();
 
-        /// <summary>A region's picture: map/&lt;band&gt;.png or .jpg in mods (yours first), StreamingAssets or the repo's art.</summary>
+        /// <summary>A region's picture: map/&lt;band&gt;.png or .jpg in mods (yours first), StreamingAssets or the repo's art.
+        /// Also asked as &lt;band&gt;-&lt;slot&gt; for a part of the day's own picture (docs/dev/MAP.md).</summary>
         private Texture2D? MapArt(string band)
         {
             var key = band.ToLowerInvariant();
@@ -3161,6 +3169,19 @@ namespace YgoCampaign.Game
         /// </summary>
         private void AddSlotLayers(RectTransform region, float w, float h)
         {
+            NoteSlotOnRedraw();
+            var wash = Ui.Image(Ui.Box(region, 0, 0, w, h), _mapWash);
+            wash.name = "SlotWash";
+            var shade = Ui.Image(Ui.Box(region, 0, 0, w, h), new Color(0, 0, 0, _mapShade));
+            shade.name = "SlotShade";
+            wash.raycastTarget = shade.raycastTarget = false;
+            _slotLayers.Add((wash, shade));
+        }
+
+        /// <summary>A redraw that isn't an Open shows the current slot at once (the look, or a band's own picture for it): it
+        /// then counts as shown, so a later Open neither fades to it nor says its line again.</summary>
+        private void NoteSlotOnRedraw()
+        {
             _slotLayers.RemoveAll(l => l.wash == null || l.shade == null);
             if (Time.frameCount != _openFrame && _slotFadeRun == null && IsOpen && _state.Profile != null)
             {
@@ -3169,13 +3190,12 @@ namespace YgoCampaign.Game
                 if (_slotShown != id || _mapWash != tw || !Mathf.Approximately(_mapShade, ts)) DrawSlotLook(tw, ts);
                 _slotShown = id;
             }
-            var wash = Ui.Image(Ui.Box(region, 0, 0, w, h), _mapWash);
-            wash.name = "SlotWash";
-            var shade = Ui.Image(Ui.Box(region, 0, 0, w, h), new Color(0, 0, 0, _mapShade));
-            shade.name = "SlotShade";
-            wash.raycastTarget = shade.raycastTarget = false;
-            _slotLayers.Add((wash, shade));
         }
+
+        /// <summary>For checks: draw every band with its plain picture under the wash (the path a band without slot pictures
+        /// takes), and the bands the last map drew with a picture of their own for the part of the day (JAK-70).</summary>
+        public bool DebugPlainMapPictures;
+        public List<string> DebugSlotPictures { get; } = new List<string>();
 
         private void DrawSlotLook(Color wash, float shade)
         {

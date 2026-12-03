@@ -335,6 +335,7 @@ namespace YgoCampaign.Game
             // ---- 2b. A redraw that isn't an Open (a map click) after the slot moved: the map takes the new look at once, and the
             // next Open doesn't fade to it late ----------------------------------------------------------------------------------
             {
+                _campaignScreen.DebugPlainMapPictures = true; // (the wash path: what a band without slot pictures shows)
                 yield return OpenScreen();
                 yield return Until(() => !_campaignScreen.DebugSlotFading && Chip()?.Playing != true, 4);
                 var from = cal.Slot?.Id ?? "";
@@ -351,6 +352,15 @@ namespace YgoCampaign.Game
                 var reopened = _campaignScreen.DebugLayerLook;
                 Report($"2b. {from} -> {to} with the screen open, then a redraw (no Open): layers {(redrawn is { } r ? LookText(r) : "none")} (want {LookText(want)}); the next Open faded late {lateFade}, layers {(reopened is { } o ? LookText(o) : "none")}",
                     from != to && to.Length > 0 && redrawn is { } rl && LookIs(rl, want) && !lateFade && reopened is { } ol && LookIs(ol, want));
+                // ---- 2c. A band's own picture for the part of the day (JAK-70): shown as painted, no wash or shade over it ----
+                _campaignScreen.DebugPlainMapPictures = false;
+                _campaignScreen.DebugRefresh();
+                yield return Frames(2);
+                var own = _campaignScreen.DebugSlotPictures.ToList();
+                var ownLayers = _campaignScreen.DebugLayerLook;
+                string firstBand = _campaign.Circuits.All[0].Band.ToLowerInvariant();
+                Report($"2c. at {to} the map draws each band's own picture for the part of the day ({string.Join(", ", own)}), with no wash over it (layers {(ownLayers is { } l2 ? LookText(l2) : "none")})",
+                    to.Length > 0 && own.Contains(firstBand + "-" + to) && own.All(x => x.EndsWith("-" + to, StringComparison.Ordinal)) && ownLayers == null);
             }
 
             // ---- 6. Layout at four sizes: the chip with its slot line and 5 pips, the long wallet; nothing under the floor --------

@@ -203,6 +203,10 @@ picture for each in `art/map/`. To replace one, put `<band>.png` or `<band>.jpg`
 beginner  novice  intermediate  advanced  expert  master  gauntlet
 ```
 
+A band can also have a picture for each part of the day: `<band>-morning.jpg`, `<band>-afternoon.jpg`,
+`<band>-evening.jpg` and `<band>-late.jpg` (or `.png`). The map shows the one for the current part of the day as it is,
+with no colour over it; a band without one keeps its plain picture under the day's colour wash.
+
 [docs/dev/MAP.md](dev/MAP.md) describes each region.
 
 ## Card pictures and art styles

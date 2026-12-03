@@ -26,6 +26,13 @@ own era of the game (the Novice region holds 2010s decks, Master holds today's).
 Save them as `art/map/<band>.png` (shipped with the game; rebuild the app) or `mods/map/<band>.png` (yours only):
 `beginner`, `novice`, `intermediate`, `advanced`, `expert`, `master`, `gauntlet`.
 
+**A picture per part of the day (JAK-70).** A band can have its own picture for each part of the day: save it as
+`<band>-<slot>.jpg` or `.png` beside the plain one, with the slot ids of `campaign/daytime.txt` (`morning`, `afternoon`,
+`evening`, `late`), for example `beginner-morning.jpg`. When the current part of the day has one, the map shows it as
+painted, with no colour wash or shade over it. Without one the band's plain picture shows under the wash, so variants
+can arrive one band at a time. Keep the same size and layout as the plain picture (1448 x 1086 today): the nodes sit on
+fixed spots. The picture changes with a cut, not a crossfade. Beginner has all four.
+
 Shared style, to start every prompt with:
 
 > Fantasy game world map region, bird's-eye view at a 45-degree angle, painterly anime-style background art like a
