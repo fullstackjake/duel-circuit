@@ -61,6 +61,22 @@ namespace YgoCampaign.Game
             var Enter = UnityEngine.InputSystem.Key.Enter;
 #endif
 
+            // JAK-64: an exception in one of this check's own local coroutines (Visit, Shot, Press; PackCheck's) stops it under a
+            // "<<ShopCheck>g__..." frame, which the app-wide handler ("Check>d__") misses: fail and quit, never hang. The same for
+            // the shared coroutines it waits on (TextRule, FaceAudit, the shop's DebugRevealAll, DebugSeeded and the RevealAll they wait on).
+            Application.logMessageReceived += (message, stack, type) =>
+            {
+                if (type != LogType.Exception || stack.Contains("Check>d__")
+                    || !(stack.Contains("Check>g__") || stack.Contains("<TextRule>d__") || stack.Contains("<FaceAudit>d__")
+                         || stack.Contains("<DebugRevealAll>d__") || stack.Contains("<DebugSeeded>d__") || stack.Contains("<RevealAll>d__"))) return;
+                Debug.Log($"shop check: FAIL the check stopped on an exception: {message}");
+                Application.Quit(1);
+            };
+            // JAK-64: step 8 opens the Library (the Recipe Book's and the brackets' rows), so the Road's invite
+            // (CampaignScreen.RoadOnOpen) played at the next campaign-screen Open and covered every later screen: ArrowNav's
+            // "in front" raycast hit the story, so the keyboard rows from 11 on (Enter short of DP, R in the pack reveal, the
+            // Recipe Book pack) heard nothing. A player clicks through the invite first; it's held here, as in the other checks.
+            CampaignScreen.HoldRoadInvite = true;
             yield return new WaitForSecondsRealtime(0.5f);
             UiTheme.Current = UiTheme.MainStreet;
             _campaign.Start(CampaignState.Starters[1]);

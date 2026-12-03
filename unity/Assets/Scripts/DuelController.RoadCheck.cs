@@ -30,6 +30,10 @@ namespace YgoCampaign.Game
             int width0 = Screen.width, height0 = Screen.height;
             var mode0 = Screen.fullScreenMode;
             var keys = InputSystem.AddDevice<Keyboard>("RoadCheckKeys");
+            // JAK-58: an exception in the rows stops their coroutine under a "<RoadCheckRows>d__" (or "<<RoadCheckRows>g__...")
+            // frame, which the app-wide handler ("Check>d__") misses, and this finally never runs: the app sat there forever
+            // (15b's RerollOffer[0] on a route with no reroll). Fail and quit instead.
+            Application.logMessageReceived += RowsThrew("road check", "RoadCheckRows");
             try { yield return RoadCheckRows(folder, keys); }
             finally
             {
@@ -449,8 +453,27 @@ namespace YgoCampaign.Game
                 run15 != null && last15 != null && last15.RunCleared && last15.Keepsake == null && CountOf(Saved()!, 0) == 1 && CountOf(p, 0) == 1);
 
             // ---- 15b. The one reroll, saved: back to the ranks, the offer again, a reload: still the second offer, no button ---------
+            // JAK-58: the rank is one whose next route really has a reroll offer. Whether any has depends on the save's random
+            // salt (a reroll offer that fails the winnability gate is dropped, RoadRoute.Passes): on some fresh saves ranks 0-1 had
+            // none, FirstOrDefault fell back to rank 0 and RerollOffer[0] threw, and the app never quit. Then the salt moves on,
+            // deterministically from the save's own, until a rank has one, so the row always tests a real reroll (and says so).
+            bool Offers(int r) => RoadPlay.Preview(p, road, r).RerollOffer.Count > 0 && RoadPlay.Blocked(p, road, r) == null;
+            int RerollRank() => Enumerable.Range(0, p.Road.MaxRank + 1).Where(Offers).DefaultIfEmpty(-1).First();
+            int rr = RerollRank();
+            uint salt15b = p.Collection.Salt;
+            for (uint k = 1; rr < 0 && k <= 500; k++)
             {
-                int rr = Enumerable.Range(0, p.Road.MaxRank + 1).FirstOrDefault(r => RoadPlay.Preview(p, road, r).RerollOffer.Count > 0 && RoadPlay.Blocked(p, road, r) == null);
+                p.Collection.Salt = Hash.Mix(salt15b, 0x15Bu, k);
+                rr = RerollRank();
+            }
+            if (p.Collection.Salt != salt15b)
+            {
+                _campaign.Save();
+                Debug.Log($"road check: (15b: salt {salt15b} has no reroll offer at ranks 0-{p.Road.MaxRank} for run {p.Road.RunNumber + 1}; the row uses salt {p.Collection.Salt}, rank {rr})");
+            }
+            if (rr < 0) Report($"15b. a rank with a reroll offer for the next run (ranks 0-{p.Road.MaxRank}, run {p.Road.RunNumber + 1}, 500 salts tried): none", false);
+            else
+            {
                 var pre = RoadPlay.Preview(p, road, rr);
                 screen.DebugRoadTab("run");
                 yield return Frames(2);
@@ -707,6 +730,19 @@ namespace YgoCampaign.Game
         // ---- -roadsaveclear -------------------------------------------------------------------------------------------------------------
 
         /// <summary>
+        /// JAK-58: a log hook for a check whose rows run in a coroutine of their own (<paramref name="rows"/>, the method's name):
+        /// an exception there (or in a TextRule it waits on) logs "&lt;check&gt;: FAIL the check stopped on an exception" and quits,
+        /// as docs/DEVELOPING.md says every check does. Unity drops a coroutine that throws (its finally never runs), and the
+        /// app-wide handler only knows "...Check&gt;d__" frames.
+        /// </summary>
+        private static Application.LogCallback RowsThrew(string check, string rows) => (message, stack, type) =>
+        {
+            if (type != LogType.Exception || !(stack.Contains(rows) || stack.Contains("<TextRule>d__"))) return;
+            Debug.Log($"{check}: FAIL the check stopped on an exception: {message}");
+            Application.Quit(1);
+        };
+
+        /// <summary>
         /// `-roadsaveclear <folder>` (absolute; with -mods <a scratch COPY of a real mods folder>): on that save, the Road open, the
         /// invite if due, a rank-0 run started (the fare, or Kit's spare seat) and driven to a first clear through RoadPlay.RecordDuel
         /// (not real duels), the keepsake road:0 and its Album pocket through the test keyboard, saved, reloaded, checked again;
@@ -715,6 +751,7 @@ namespace YgoCampaign.Game
         private IEnumerator RoadSaveClear(string folder)
         {
             var keys = InputSystem.AddDevice<Keyboard>("RoadClearKeys");
+            Application.logMessageReceived += RowsThrew("road save clear", "RoadSaveClearRows"); // JAK-58, as RoadCheck's
             try { yield return RoadSaveClearRows(folder, keys); }
             finally { InputSystem.RemoveDevice(keys); }
             yield return new WaitForSecondsRealtime(0.5f);
