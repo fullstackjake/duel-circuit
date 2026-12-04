@@ -285,6 +285,9 @@ highlight"), **Step**, **Classic**.
 - **Not colour alone:** the frame is a shape, and cards also lift. Contrast: gold on `#121620` is about 11:1, and the white
   ring is above 12:1.
 
+- **Marker (Owner decision 8):** on the duel board and on card grids the gold diamond rides with the frame, at the
+  focused item's lower right corner, and slides between items. Menus and lists show the frame alone.
+
 ### E.4 Button legend
 
 The bottom strip that exists today (1100 x 26, `PlaceLegend`) shows the **context** for the focused item, one line, at
@@ -540,6 +543,13 @@ All seven: **Decided (owner, 2026-12-03).**
 6. **Confirm and back on Nintendo-style pads:** **by position everywhere, the bottom button confirms, labels follow
    the pad.** (Offered: that, recommended / Nintendo layout on Switch pads.)
 7. **Stage order:** **P1, P2, C1, C2, C3, C4.** (Offered: that, recommended / P1, C1, C2, P2, C3, C4.)
+8. **A focus marker beside the frame (added 2026-12-03, decided):** in Highlight style the **gold diamond** (the one
+   that is the pointer in Cursor style) sits at the lower right corner of the focused item and slides to the next
+   item on a move (about 0.08 s). It shows **on the duel board and on card grids** (the deck editor, packs, the
+   Album); menus and lists keep the frame alone. (Offered shape: gold diamond, recommended / arrow pointer / bouncing
+   chevron. Offered scope: board and card grids, recommended / everywhere / duel board only.) The marker is built in
+   C1's focus core with an on/off per screen kind; C2 uses it on the board, C3 in the editor. A `-padcheck` row must
+   show the marker sits on the focused item. The shape is our own; nothing is copied from another game.
 
 Default chosen (say if one should change): no favourites; the L3 style switch and R3 reader; Button names Auto; an
 in-game on-screen keyboard; editor recipes under a quarter owned shown disabled; MY RECIPES below unlocked in Newest and
