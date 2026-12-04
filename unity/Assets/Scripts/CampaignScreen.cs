@@ -1974,18 +1974,17 @@ namespace YgoCampaign.Game
                 int remembered = partners.FindIndex(p => p.Id == profile.TagPartner);
                 _partnerIndex = remembered >= 0 ? remembered : Mathf.Clamp(_partnerIndex, 0, partners.Count - 1);
                 var partner = partners[_partnerIndex];
-                void PickPartner(int delta)
-                {
-                    _partnerIndex = (_partnerIndex + delta + partners.Count) % partners.Count;
-                    profile.TagPartner = partners[_partnerIndex].Id;
-                    _state.Save();
-                    ShowTagCup(index);
-                }
-                Ui.BoxButton(_detail, 230, 128, 44, 44, "<", () => PickPartner(-1), TextRole.Label);
                 Portraits.Place(Ui.Box(_detail, 900, 100, 70, 80), partner.Id);
-                Ui.Text(Ui.Box(_detail, 280, 128, 560, 44), $"<b>{partner.DisplayName}</b>  <color={T.TextDimHex}>({_partnerIndex + 1} of {partners.Count})</color>", TextRole.Body, T.Text)
-                    .supportRichText = true;
-                Ui.BoxButton(_detail, 846, 128, 44, 44, ">", () => PickPartner(1), TextRole.Label);
+                // The partner's select box (PICKERS spec A4): it opens CHOOSE A PARTNER; the arrows went.
+                _partnerBox = Picker.SelectBox(_detail, 230, 128, 660, 44, "", () => OpenPartnerPicker(index), "Choose a partner");
+                _partnerBox.name = "PartnerBox";
+                if (_partnerBox.Find("Label")?.GetComponentInChildren<Text>() is Text partnerLabel)
+                {
+                    partnerLabel.resizeTextForBestFit = false;
+                    partnerLabel.fontSize = UiTheme.Size(TextRole.Body);
+                    partnerLabel.text = $"<b>{partner.DisplayName}</b>  <color={T.TextDimHex}>({_partnerIndex + 1} of {partners.Count})</color>";
+                    Ui.OneLine(partnerLabel, UiTheme.Floor);
+                }
 
                 var decks = _state.PartnerDeckChoices(partner);
                 var deck = _state.PartnerDeck(partner);
@@ -2753,6 +2752,68 @@ namespace YgoCampaign.Game
             TryTagDuel(cup, match);
             return IsOpen ? _status.text : null;
         }
+
+        // ---- The partner Picker (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md B.4, A4) ---------------------------------
+
+        private RectTransform? _partnerBox;
+
+        /// <summary>
+        /// CHOOSE A PARTNER: one group, AVAILABLE (A-Z), each with the deck they'd bring and their bond; a pick is your partner
+        /// (saved) and the cup redraws, as a step of the arrows did. Their deck stays a stepper under it.
+        /// </summary>
+        private void OpenPartnerPicker(int cup)
+        {
+            var profile = _state.Profile;
+            if (profile == null || _detail == null) return;
+            var partners = _state.TagPartnerChoices();
+            if (partners.Count == 0) return;
+            // The partner the cup shows (the remembered one, else the one the page fell back on: a save that never chose has none).
+            int remembered = partners.FindIndex(p => p.Id == profile.TagPartner);
+            var shown = partners[remembered >= 0 ? remembered : Mathf.Clamp(_partnerIndex, 0, partners.Count - 1)];
+            var items = partners.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Id, StringComparer.Ordinal).Select(p =>
+            {
+                var deck = _state.PartnerDeck(p);
+                var bond = BondText(TagPartners.Bond(p, profile));
+                var partner = p;
+                return new PickerItem
+                {
+                    Id = p.Id, Title = p.Name, Second = deck.Length > 0 ? _state.DeckTitle(deck) : "(no deck)", Group = "AVAILABLE", SearchWords = p.Title,
+                    Right = TagPartners.IsShopRegular(p) ? "full strength" : bond.Split(new[] { " · " }, StringSplitOptions.None)[0], Tone = PickerTone.Muted,
+                    Preview = () => PartnerPreview(partner, deck, bond),
+                };
+            }).ToList();
+            var spec = new PickerSpec
+            {
+                Id = "tag.partner", Title = "CHOOSE A PARTNER", CurrentId = shown.Id, Items = items, Noun = "partners",
+                Empty = "Beat a duelist in the circuits first: they can partner you here.",
+            };
+            Picker.Open(_detail, spec, id =>
+            {
+                int at = partners.FindIndex(p => p.Id == id);
+                if (at < 0 || _state.Profile is not Profile now) return;
+                _partnerIndex = at;
+                now.TagPartner = id;
+                _state.Save();
+                ShowTagCup(cup);
+            });
+        }
+
+        /// <summary>The partner Picker's preview: who they are, how they play, the deck they'd bring and the bond.</summary>
+        private string PartnerPreview(Ygo.Engine.AI.Personality p, string deck, string bond)
+        {
+            var lines = new List<string>();
+            if (p.Title.Length > 0) lines.Add(p.Title);
+            lines.Add("Plays: " + p.StyleSummary + ".");
+            lines.Add("Their deck: " + (deck.Length > 0 ? _state.DeckTitle(deck) : "none yet"));
+            lines.Add("");
+            lines.Add(bond.Length > 0 ? char.ToUpperInvariant(bond[0]) + bond.Substring(1) + "." : "");
+            return string.Join("\n", lines).TrimEnd();
+        }
+
+        /// <summary>For checks: the centre on screen of the Tag Cup's partner box (null when not drawn), and opening it as a click does.</summary>
+        public Vector2? DebugPartnerBoxOnScreen => _partnerBox != null && _partnerBox.gameObject.activeInHierarchy
+            ? RectTransformUtility.WorldToScreenPoint(null, _partnerBox.TransformPoint(_partnerBox.rect.center)) : (Vector2?)null;
+        public void DebugOpenPartnerPicker() { if (_selectedCup >= 0) OpenPartnerPicker(_selectedCup); }
 
         /// <summary>
         /// For automated play: on the shown Tag Cup, ‹ › until <paramref name="partnerId"/> is the partner, then ‹ › under

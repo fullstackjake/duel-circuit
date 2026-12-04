@@ -18,7 +18,10 @@ namespace YgoCampaign.Game
     /// (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md F): the Picker on the campaign page's YOUR DECK and the versus page's deck
     /// line, its keys, pad, wheel, search and layout, nothing under it acting while it's open, and the Recipe Book's orders.
     /// Its own saves in the -mods folder, a test mouse, keyboard and gamepad; the PlayerPrefs it touches are put back.
-    /// Logs "picker check: ok ..." / "picker check: FAIL ...", a summary line, and quits (a watchdog quits after 300 s, or -pickerwatchdog <seconds>).
+    /// Stage P2 (JAK-73) adds the rows "P2.*": the Free Duel, tag setup, bot test, Seen in duels, Tag Cup partner and Alley stake
+    /// Pickers, and the editor's recipe Picker on the check's own campaign save, every circuit won (its functional rows are
+    /// -editorcheck's), with the layout at three sizes.
+    /// Logs "picker check: ok ..." / "picker check: FAIL ...", a summary line, and quits (a watchdog quits after 600 s, or -pickerwatchdog <seconds>).
     /// </summary>
     public sealed partial class DuelController
     {
@@ -37,7 +40,7 @@ namespace YgoCampaign.Game
             {
                 var args = Environment.GetCommandLineArgs();
                 int at = Array.IndexOf(args, "-pickerwatchdog");
-                return at >= 0 && at + 1 < args.Length && float.TryParse(args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 300f;
+                return at >= 0 && at + 1 < args.Length && float.TryParse(args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 600f;
             }
         }
 
@@ -51,6 +54,28 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(1.0f); // the window's size lands before the quit
             Debug.Log($"picker check: done ({good} ok, {bad + 1} FAIL)");
             Application.Quit(1);
+        }
+
+        /// <summary>
+        /// Before the P2 rows: whatever the sections before left over every screen goes (a story the -pickersave copy had
+        /// waiting plays when the Recipe Book closes; it would take the clicks), and the window is the size it started at.
+        /// </summary>
+        private IEnumerator ClearOverlaysForP2()
+        {
+            for (int i = 0; i < 60 && _storyScreen.IsOpen; i++)
+            {
+                Debug.Log("picker check: note a story was up as P2 began (the -pickersave copy's); finished");
+                _storyScreen.DebugFinish();
+                yield return null;
+            }
+            if (_recipeBook.IsOpen) _recipeBook.Close();
+            if (_album.IsOpen) _album.Close();
+            if (_scorebook != null && _scorebook.IsOpen) _scorebook.Close();
+            if (Picker.AnyOpen) Picker.Close();
+            // (A finished story's own next step opens the campaign screen: it would sit over the editor, which draws under it.)
+            yield return new WaitForSecondsRealtime(0.3f);
+            if (_campaignScreen.IsOpen) _campaignScreen.Close();
+            _scenes.Close();
         }
 
         private IEnumerator PickerCheck(string folder)
@@ -71,7 +96,7 @@ namespace YgoCampaign.Game
             }
 
             // The player's preferences this check writes: put back as they were.
-            var prefKeys = new[] { "picker.sort.versus", "picker.sort.campaign.deck", "picker.sort.check", "recipebook.order" };
+            var prefKeys = new[] { "picker.sort.versus", "picker.sort.campaign.deck", "picker.sort.check", "recipebook.order", "picker.sort." + DeckEditor.RecipePickerId };
             var prefsBefore = prefKeys.ToDictionary(k => k, k => PlayerPrefs.HasKey(k) ? (int?)PlayerPrefs.GetInt(k) : null);
             void RestorePrefs()
             {
@@ -993,6 +1018,555 @@ namespace YgoCampaign.Game
                     Report($"G. the copy itself is unchanged (sha {(shaSame ? "same" : "CHANGED")}); only this run's -mods save was written", shaSame);
                 }
             }
+
+            // ==== P2 (JAK-73): the Free Duel, tag setup, bot test, Seen in duels, Tag Cup partner, Alley stake and editor recipe
+            // Pickers. A fresh save: every circuit won (their duelists beaten, so MET and partners), the alley open. ================
+            _scenes.Close();
+            _campaignScreen.Close();
+            _campaign.Start(CampaignState.Starters[0]);
+            profile = _campaign.Profile!;
+            foreach (var sc in _story.Scenes) Story.MarkSeen(profile, sc);
+            circuits = _campaign.Circuits;
+            // Nothing the section before left up stays over these screens (with -pickersave, the copy's waiting story).
+            yield return ClearOverlaysForP2();
+            for (int c = 0; c < circuits.All.Count; c++)
+                for (int m = 0; m < circuits.All[c].Matches.Count; m++)
+                {
+                    profile.MatchWins[Profile.MatchKey(c, m)] = 1;
+                    var who = circuits.All[c].Matches[m].Character.Id;
+                    profile.Wins[who] = (profile.Wins.TryGetValue(who, out var wins0) ? wins0 : 0) + 1;
+                }
+            RecipeBook.Stamp(circuits, profile);
+            // One unlocked recipe you own all of (its cards given to the collection; no DP moves), so the recipe Picker has a row that builds.
+            var ownedRecipe = RecipeBook.Unlocked(circuits, profile).Select(r => r.Deck).FirstOrDefault(_library.Contains);
+            if (ownedRecipe != null)
+                foreach (var code in _library.Load(ownedRecipe).Main.Concat(_library.Load(ownedRecipe).Extra))
+                    profile.Collection.Add(code, Ygo.Engine.Data.Rarity.Common, 1, CopySource.Shop);
+            _campaign.Save();
+            List<string> Groups() => Picker.DebugRows().Where(r => r.StartsWith("# ")).Select(r => Regex.Replace(r.Substring(2), @" \d+$", "")).ToList();
+            List<string> ItemsOf(string group)
+            {
+                var rows = Picker.DebugRows();
+                int at = rows.FindIndex(r => Regex.Replace(r, @" \d+$", "") == "# " + group);
+                return at < 0 ? new List<string>() : rows.Skip(at + 1).TakeWhile(r => !r.StartsWith("# ")).Where(r => !r.StartsWith("- "))
+                    .Select(r => Regex.Replace(r, "^(✓ )?(NEW )?", "").Split(new[] { " · " }, StringSplitOptions.None)[0]).ToList();
+            }
+            bool AZ(List<string> titles) => titles.SequenceEqual(titles.OrderBy(t => t, StringComparer.OrdinalIgnoreCase));
+            string Ticked() => Regex.Replace(Picker.DebugRows().FirstOrDefault(r => r.StartsWith("✓ ")) ?? "", "^✓ (NEW )?", "").Split(new[] { " · " }, StringSplitOptions.None)[0];
+            bool OnScreen(Rect? r) => r is Rect p && p.xMin >= -0.5f && p.yMin >= -0.5f && p.xMax <= Screen.width + 0.5f && p.yMax <= Screen.height + 0.5f;
+
+            // ---- P2.A6 The Free Duel: CHOOSE A DUELIST and CHOOSE THEIR DECK ------------------------------------------------
+            var free = FreeCharacters();
+            int bot = free.First(i => _roster[i].Decks.Count(_allDecks.Contains) >= 2);
+            _pickCharacter[0] = -1;
+            _pickDeck[0] = _allDecks[0];
+            _pickCharacter[1] = bot;
+            _pickDeck[1] = DeckChoicesFor(1)[0];
+            ShowFreeDuel();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Put(park);
+            var duelistBox = _scenes.DebugFreeBoxOnScreen("duelist1");
+            if (duelistBox is Vector2 db1)
+            {
+                var under = new List<RaycastResult>();
+                EventSystem.current?.RaycastAll(new PointerEventData(EventSystem.current) { position = db1 }, under);
+                Debug.Log($"picker check: note P2 starts at {Screen.width}x{Screen.height}; under the duelist box: {string.Join(", ", under.Take(4).Select(h => h.gameObject.name + "@" + h.sortingOrder))}");
+                yield return Click(db1);
+            }
+            yield return Frames(4);
+            var metWant = free.Where(i => MetDuelist(_roster[i].Id)).Select(i => _roster[i].Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            var met = ItemsOf("MET");
+            var rest = ItemsOf("EVERYONE ELSE");
+            Report($"P2.A6 the right seat's duelist box ({duelistBox}) opens CHOOSE A DUELIST ({Picker.DebugSpecId}): groups {string.Join(" / ", Groups())}, MET {met.Count} (want {metWant.Count}), EVERYONE ELSE {rest.Count}; "
+                   + $"{met.Count + rest.Count} rows for {free.Count} duelists open in free play, no You; each group A-Z; {Ticked()} ticked",
+                duelistBox != null && Picker.DebugSpecId == "free.duelist" && Picker.DebugTitle == "CHOOSE A DUELIST" && Groups().SequenceEqual(new[] { "MET", "EVERYONE ELSE" })
+                && met.SequenceEqual(metWant) && met.Count + rest.Count == free.Count && AZ(met) && AZ(rest) && !Items().Contains("You") && Ticked() == _roster[bot].Name && Picker.DebugCursor == _roster[bot].Name);
+            // A pick: the first of EVERYONE ELSE (Tab to its group, Enter): that duelist with their first deck; the left seat untouched.
+            yield return Press(Key.End);
+            var lastName = Picker.DebugCursor;
+            yield return Press(Key.Enter);
+            yield return Frames(4);
+            var lastMatches = free.Where(i => _roster[i].Name == lastName).ToList();
+            int lastIndex = lastMatches.Count > 0 ? lastMatches[0] : -2;
+            Report($"P2.A6 End then Enter picks {lastName}: the right seat plays them ({(_pickCharacter[1] >= 0 ? _roster[_pickCharacter[1]].Name : "You")}) with their first deck ({_pickDeck[1]}); the left seat still You with {_pickDeck[0]}; the Free Duel still up ({_scenes.IsOpen})",
+                lastName.Length > 0 && _pickCharacter[1] == lastIndex && _pickDeck[1] == DeckChoicesFor(1)[0] && _pickCharacter[0] == -1 && _pickDeck[0] == _allDecks[0] && !Picker.AnyOpen && _scenes.IsOpen);
+            // Back to the bot with two decks of their own, by search; then the left seat's Picker has You first, ticked.
+            _scenes.Buttons["duelist1"]();
+            yield return Frames(4);
+            yield return Type(_roster[bot].Name.ToLowerInvariant());
+            var found = Picker.DebugCursor;
+            yield return Press(Key.Enter);
+            yield return Frames(4);
+            _scenes.Buttons["duelist0"]();
+            yield return Frames(4);
+            var rows0 = Picker.DebugRows();
+            Report($"P2.A6 typing finds {found} (now the right seat: {_pickCharacter[1] == bot}); the left seat's Picker starts \"{rows0.FirstOrDefault()}\" (You ticked, before MET)",
+                found == _roster[bot].Name && _pickCharacter[1] == bot && rows0.FirstOrDefault()?.StartsWith("✓ You · ") == true && rows0.ElementAtOrDefault(1)?.StartsWith("# MET") == true);
+            yield return Press(Key.Escape);
+            yield return Frames(3);
+            // Esc and a click on the dim change nothing.
+            var before6 = (_pickCharacter[0], _pickCharacter[1], _pickDeck[0], _pickDeck[1]);
+            _scenes.Buttons["deck1"]();
+            yield return Frames(4);
+            yield return Press(Key.DownArrow);
+            yield return Press(Key.Escape);
+            yield return Frames(3);
+            _scenes.Buttons["duelist1"]();
+            yield return Frames(4);
+            yield return Click(Picker.DebugOutsideOnScreen);
+            yield return Frames(3);
+            Report($"P2.A6 Esc (after a move) and a click on the dim close them with no change ({(_pickCharacter[0], _pickCharacter[1], _pickDeck[0], _pickDeck[1]) == before6})",
+                (_pickCharacter[0], _pickCharacter[1], _pickDeck[0], _pickDeck[1]) == before6 && !Picker.AnyOpen && _scenes.IsOpen);
+            // CHOOSE THEIR DECK: THEIR DECKS (the bot's own, in their order), then ALL DECKS (A-Z).
+            var deckBox = _scenes.DebugFreeBoxOnScreen("deck1");
+            Put(park);
+            var openWatch = System.Diagnostics.Stopwatch.StartNew();
+            if (deckBox is Vector2 dk1) yield return Click(dk1);
+            openWatch.Stop();
+            yield return Frames(4);
+            var choices6 = DeckChoicesFor(1);
+            var ownWant = _roster[bot].Decks.Where(_allDecks.Contains).Distinct().Select(CachedDeckTitle).ToList();
+            var theirs = ItemsOf("THEIR DECKS");
+            var allDecks = ItemsOf("ALL DECKS");
+            Report($"P2.A6 the deck box ({deckBox}) opens CHOOSE THEIR DECK: THEIR DECKS {string.Join(", ", theirs)} (want {string.Join(", ", ownWant)}), ALL DECKS {allDecks.Count} A-Z ({AZ(allDecks)}); "
+                   + $"{theirs.Count + allDecks.Count} rows for {choices6.Count} choices; {Ticked()} ticked; search shown {Picker.DebugSearchShown}",
+                deckBox != null && Picker.DebugSpecId == "free.deck" && Picker.DebugTitle == "CHOOSE THEIR DECK" && theirs.SequenceEqual(ownWant) && AZ(allDecks)
+                && theirs.Count + allDecks.Count == choices6.Distinct().Count() && Ticked() == CachedDeckTitle(_pickDeck[1]) && Picker.DebugSearchShown);
+            Debug.Log($"picker check: timing the Free Duel deck Picker ({choices6.Count} decks) opened by its click in {openWatch.Elapsed.TotalMilliseconds:0} ms (click frames included)");
+            // A pick in ALL DECKS: Ctrl+Down, Down, Enter.
+            yield return Press(Key.LeftCtrl, Key.DownArrow);
+            yield return Press(Key.DownArrow);
+            var deckPick = Picker.DebugCursor;
+            yield return Press(Key.Enter);
+            yield return Frames(4);
+            Report($"P2.A6 a deck picked in ALL DECKS ({deckPick}) is the right seat's ({CachedDeckTitle(_pickDeck[1])}); the duelist stays {_roster[_pickCharacter[1]].Name}; the side reads \"not one of their own\"",
+                deckPick.Length > 0 && CachedDeckTitle(_pickDeck[1]) == deckPick && _pickCharacter[1] == bot && !_roster[bot].Decks.Contains(_pickDeck[1]) && !Picker.AnyOpen);
+            // The dev panel's matchup arrows (A7) still step: the same handlers as before.
+            var deckA7 = _pickDeck[1];
+            CycleDeck(1, +1);
+            var deckA7b = _pickDeck[1];
+            CycleCharacter(1, +1);
+            var charA7 = _pickCharacter[1];
+            Report($"P2.A7 the dev panel's matchup arrows still step (deck {deckA7} -> {deckA7b}; duelist {_roster[bot].Name} -> {(charA7 >= 0 ? _roster[charA7].Name : "You")})",
+                deckA7b != deckA7 && charA7 != bot && charA7 >= 0 && IsFreeCharacter(charA7));
+            _pickCharacter[1] = bot;
+            _pickDeck[1] = DeckChoicesFor(1)[0];
+            _scenes.Close();
+
+            // ---- P2.A8 The tag setup: the same two Pickers per seat, in front of its screen -------------------------------------
+            _tagSetup.Open();
+            yield return new WaitForSecondsRealtime(0.4f);
+            Put(park);
+            var lineup = _tagSetup.DebugLineup;
+            var tagBox = _tagSetup.DebugBoxOnScreen(1, deck: false);
+            if (tagBox is Vector2 tb) yield return Click(tb);
+            yield return Frames(4);
+            var tagRows = Picker.DebugRows();
+            bool tagGroups = Groups().SequenceEqual(new[] { "MET", "EVERYONE ELSE" }) && !Items().Contains("You") && Items().Count == free.Count;
+            int sortTag = Picker.View != null ? Picker.View.SortOrder : -1;
+            // A click on a row (the Picker in front of the setup's canvas, order 34, takes it): the top of the list in view first.
+            yield return Press(Key.Home);
+            Put(park);
+            var tagPickName = ItemsOf("MET").FirstOrDefault(n => n != (lineup.Characters[1] >= 0 ? _roster[lineup.Characters[1]].Name : "") && Picker.DebugRowOnScreen(n) != null) ?? "";
+            var tagAt = Picker.DebugRowOnScreen(tagPickName);
+            if (tagAt is Vector2 ta) yield return Click(ta);
+            yield return Frames(4);
+            int tagPicked = lineup.Characters[1];
+            Report($"P2.A8 the partner seat's box ({tagBox}) opens CHOOSE A DUELIST over the setup (canvas {sortTag} > 34; MET / EVERYONE ELSE, no You: {tagGroups}); a click on {tagPickName} ({tagAt}) sets the seat ({(tagPicked >= 0 ? _roster[tagPicked].Name : "You")}) with their first deck ({lineup.Decks[1]})",
+                tagBox != null && tagGroups && sortTag > 34 && tagAt != null && tagPicked >= 0 && _roster[tagPicked].Name == tagPickName && lineup.Decks[1] == DeckChoices(_roster[tagPicked])[0] && _tagSetup.IsOpen && !Picker.AnyOpen);
+            _tagSetup.DebugOpenPicker(0, deck: false);
+            yield return Frames(4);
+            bool youFirst = Picker.DebugRows().FirstOrDefault()?.StartsWith("You · ") == true || Picker.DebugRows().FirstOrDefault()?.StartsWith("✓ You · ") == true;
+            yield return Press(Key.Escape);
+            yield return Frames(3);
+            var tagDeckBox = _tagSetup.DebugBoxOnScreen(2, deck: true);
+            if (tagDeckBox is Vector2 tdb) yield return Click(tdb);
+            yield return Frames(4);
+            bool tagDeckGroups = Groups().FirstOrDefault() == "THEIR DECKS" && Groups().LastOrDefault() == "ALL DECKS";
+            yield return Press(Key.LeftCtrl, Key.DownArrow);
+            var tagDeckPick = Picker.DebugCursor;
+            var leadBefore = lineup.Characters[2];
+            yield return Press(Key.Enter);
+            yield return Frames(4);
+            Report($"P2.A8 the first seat's Picker has You first ({youFirst}); the opponent's deck box ({tagDeckBox}) opens CHOOSE THEIR DECK ({tagDeckGroups}) and a pick in ALL DECKS ({tagDeckPick}) is that seat's deck ({CachedDeckTitle(lineup.Decks[2])}), its duelist kept",
+                youFirst && tagDeckBox != null && tagDeckGroups && tagDeckPick.Length > 0 && CachedDeckTitle(lineup.Decks[2]) == tagDeckPick && lineup.Characters[2] == leadBefore && !Picker.AnyOpen);
+            _tagSetup.Close();
+
+            // ---- P2.A10 The editor's bot test, and A12 Seen in duels ------------------------------------------------------------
+            {
+                var seenLog = new Ygo.Engine.DeckBuilding.SeenLog(Path.Combine(_library.OwnFolder, "seen.txt"));
+                var someCodes = _cardPack!.All.Where(c => c.Alias == 0).Select(c => c.Code).Take(9).ToList();
+                var t0 = new DateTime(2026, 11, 20, 18, 30, 0);
+                seenLog.AddDuel(t0, "Check Opponent A", "free duel", someCodes.Take(3).Select(c => (c, 1)));
+                seenLog.AddDuel(t0.AddDays(1), "Check Opponent B", "campaign", someCodes.Skip(3).Take(3).Select(c => (c, 1)));
+                seenLog.AddDuel(t0.AddDays(2), "Check Opponent C", "campaign", someCodes.Skip(6).Select(c => (c, 1)));
+                seenLog.Write();
+            }
+            if (_campaignScreen.IsOpen) _campaignScreen.Close();
+            _editor.Open(null);
+            yield return new WaitForSecondsRealtime(0.6f);
+            Put(park);
+            var botBox = _editor.DebugOpponentBoxOnScreen(deck: false);
+            if (botBox is Vector2 bbLog)
+            {
+                var under = new List<RaycastResult>();
+                EventSystem.current?.RaycastAll(new PointerEventData(EventSystem.current) { position = bbLog }, under);
+                Debug.Log($"picker check: note under the bot test's box: {string.Join(", ", under.Take(4).Select(h => h.gameObject.name + "@" + h.sortingOrder))}");
+            }
+            var bot0 = _editor.DebugOpponent;
+            if (botBox is Vector2 bb) yield return Click(bb);
+            yield return Frames(4);
+            bool botGroups = Groups().SequenceEqual(new[] { "MET", "EVERYONE ELSE" }) && Items().Count == _roster.Count && Ticked() == _roster[bot0.bot].Name;
+            var botPickName = ItemsOf("EVERYONE ELSE").FirstOrDefault(n => n != _roster[bot0.bot].Name && _roster.Any(p => p.Name == n && p.Decks.Any(_library.Contains))) ?? "";
+            var botAt = Picker.DebugRowOnScreen(botPickName);
+            if (botAt == null && botPickName.Length > 0)
+            {
+                // (Out of view: found by typing.)
+                yield return Type(botPickName.ToLowerInvariant());
+                botAt = Picker.DebugRowOnScreen(botPickName);
+            }
+            if (botAt is Vector2 ba) yield return Click(ba);
+            yield return Frames(4);
+            var bot1 = _editor.DebugOpponent;
+            var botP = bot1.bot >= 0 && bot1.bot < _roster.Count ? _roster[bot1.bot] : null;
+            Report($"P2.A10 the bot test's box ({botBox}) opens CHOOSE A DUELIST with the whole roster, MET / EVERYONE ELSE, {_roster[bot0.bot].Name} ticked ({botGroups}); a click on {botPickName} makes it the bot ({botP?.Name}) with its own deck ({bot1.deck})",
+                botBox != null && botGroups && botP?.Name == botPickName && botP.Decks.Contains(bot1.deck) && !Picker.AnyOpen && _editor.IsOpen);
+            var botDeckBox = _editor.DebugOpponentBoxOnScreen(deck: true);
+            if (botDeckBox is Vector2 bdb) yield return Click(bdb);
+            yield return Frames(4);
+            bool botDeckGroups = Groups().FirstOrDefault() == "THEIR DECKS" && Groups().LastOrDefault() == "ALL DECKS" && AZ(ItemsOf("ALL DECKS"));
+            yield return Press(Key.End);
+            var botDeckPick = Picker.DebugCursor;
+            yield return Press(Key.Enter);
+            yield return Frames(4);
+            var bot2 = _editor.DebugOpponent;
+            Report($"P2.A10 its deck box ({botDeckBox}) opens CHOOSE THEIR DECK ({botDeckGroups}); the last row ({botDeckPick}) picked is the bot's deck ({bot2.deck}), the bot kept",
+                botDeckBox != null && botDeckGroups && botDeckPick.Length > 0 && !Picker.AnyOpen && bot2.bot == bot1.bot && bot2.deck != bot1.deck
+                && DeckTitle(bot2.deck) == botDeckPick);
+            // Under an open editor Picker the pad's B closes only it; LB / RB don't page the results.
+            int page0 = _editor.ResultsPage;
+            Put(park); // (the pointer off the box first: a click where the last Picker closed under it isn't seen as one)
+            yield return Frames(3);
+            if (botDeckBox is Vector2 bdb2) yield return Click(bdb2);
+            yield return Frames(4);
+            bool openForPad = Picker.DebugSpecId == "editor.bot.deck";
+            pad = InputSystem.AddDevice<Gamepad>("PickerCheckPadEditor");
+            pad.MakeCurrent();
+            yield return Frames(2);
+            yield return PadPress(GamepadButton.RightShoulder);
+            yield return PadPress(GamepadButton.East);
+            yield return Frames(3);
+            Report($"P2.A10 under its deck Picker (open {openForPad}) the pad's RB moves the Picker, not the results (page {page0} -> {_editor.ResultsPage}); B closes the Picker only (shut {!Picker.AnyOpen}, the editor open {_editor.IsOpen})",
+                openForPad && _editor.ResultsPage == page0 && !Picker.AnyOpen && _editor.IsOpen && _editor.DebugOpponent == bot2);
+            InputSystem.RemoveDevice(pad);
+            pad = null;
+            // A12: Seen in duels' duel chip is a select box: "All 3 duels" first, then DUELS newest first.
+            bool seenScope = _editor.DebugScope(3);
+            yield return Frames(3);
+            var seenBox = _editor.DebugSeenDuelBoxOnScreen;
+            if (seenBox is Vector2 sb2) yield return Click(sb2);
+            yield return Frames(4);
+            var seenRows = Picker.DebugRows();
+            var seenWant = new[] { "✓ All 3 duels · any opponent · ", "# DUELS 3", "Last duel · Check Opponent C · ", "The duel before · Check Opponent B · ", "3 duels back · Check Opponent A · " };
+            bool seenOk = seenRows.Count == 5 && seenRows.Zip(seenWant, (r, wnt) => r.StartsWith(wnt)).All(x => x) && seenRows[2].EndsWith("22 Nov 18:30");
+            var beforeAt = Picker.DebugRowOnScreen("The duel before");
+            if (beforeAt is Vector2 bfa) yield return Click(bfa);
+            yield return Frames(4);
+            Report($"P2.A12 in Seen in duels ({seenScope}) the duel chip's box ({seenBox}) opens CARDS SEEN IN A DUEL: {string.Join(" | ", seenRows)}; a click on \"The duel before\" shows that duel ({_editor.DebugSeenDuelIndex}, {_editor.DebugScopeLabel})",
+                seenScope && seenBox != null && Picker.DebugSpecId == "" && seenOk && beforeAt != null && _editor.DebugSeenDuelIndex == 1);
+            _editor.DebugOpenSeenDuelPicker();
+            yield return Frames(4);
+            var seenTick = Ticked();
+            yield return Press(Key.Escape);
+            yield return Frames(3);
+            Report($"P2.A12 it opens again on that duel ({seenTick}); Esc keeps it ({_editor.DebugSeenDuelIndex})", seenTick == "The duel before" && _editor.DebugSeenDuelIndex == 1 && !Picker.AnyOpen);
+            _editor.DebugScope(0);
+            // The editor closing takes its own Picker with it (the bot's here), never another screen's.
+            if (_editor.DebugOpponentBoxOnScreen(deck: false) is Vector2 bb3) { Put(park); yield return Frames(2); yield return Click(bb3); }
+            yield return Frames(3);
+            bool botOpenBefore = Picker.DebugSpecId == "editor.bot";
+            var botBeforeClose = _editor.DebugOpponent;
+            _editor.Close();
+            yield return Frames(3);
+            bool botShut = !Picker.AnyOpen;
+            _editor.Open(null);
+            yield return new WaitForSecondsRealtime(0.4f);
+            OpenSynthetic(Synthetic(5));
+            yield return Frames(3);
+            _editor.Close();
+            yield return Frames(3);
+            bool otherKept = Picker.DebugSpecId == "check";
+            Picker.Close();
+            yield return Frames(2);
+            Report($"P2.A10 closing the editor shuts its open bot Picker ({botOpenBefore} -> shut {botShut}; the bot unchanged {_editor.DebugOpponent == botBeforeClose}) and leaves another screen's Picker open ({otherKept})",
+                botOpenBefore && botShut && otherKept && _editor.DebugOpponent == botBeforeClose);
+
+            // ---- P2.A4 The Tag Cup's partner ------------------------------------------------------------------------------------
+            int cupP = Enumerable.Range(0, circuits.TagCups.Count).DefaultIfEmpty(-1).First();
+            var partners = _campaign.TagPartnerChoices();
+            if (cupP < 0 || partners.Count < 4) Report($"P2.A4 a Tag Cup with partners to choose ({cupP}, {partners.Count})", false);
+            else
+            {
+                // A save that never chose a partner: the Picker ticks the partner the cup shows, and starts there.
+                profile.TagPartner = "";
+                _campaign.Save();
+                _campaignScreen.DebugShowTagCup(cupP);
+                yield return new WaitForSecondsRealtime(0.3f);
+                var (shownId, _) = _campaignScreen.DebugPickPartner("");
+                var shownName = partners.FirstOrDefault(p => p.Id == shownId)?.Name ?? "?";
+                _campaignScreen.DebugOpenPartnerPicker();
+                yield return Frames(4);
+                var tickNone = Ticked();
+                var cursorNone = Picker.DebugCursor;
+                Picker.Close();
+                yield return Frames(2);
+                Report($"P2.A4 on a save with no partner chosen (\"{profile.TagPartner}\") the Picker ticks the partner the cup shows ({tickNone}; shown {shownName}) and its cursor starts there ({cursorNone})",
+                    shownId.Length > 0 && tickNone == shownName && cursorNone == shownName && profile.TagPartner == "");
+                profile.TagPartner = partners[0].Id;
+                _campaign.Save();
+                _campaignScreen.DebugShowTagCup(cupP);
+                yield return new WaitForSecondsRealtime(0.4f);
+                Put(park);
+                var partnerBox = _campaignScreen.DebugPartnerBoxOnScreen;
+                if (partnerBox is Vector2 pb) yield return Click(pb);
+                yield return Frames(4);
+                var avail = ItemsOf("AVAILABLE");
+                var availWant = partners.Select(p => p.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+                var prow = Picker.DebugRows().FirstOrDefault(r => r.StartsWith("✓ ")) ?? "";
+                Report($"P2.A4 the partner box ({partnerBox}) opens CHOOSE A PARTNER: one group AVAILABLE, {avail.Count} A-Z (want {availWant.Count}); {partners[0].Name} ticked (\"{prow}\": their deck, their bond)",
+                    partnerBox != null && Picker.DebugSpecId == "tag.partner" && Groups().SequenceEqual(new[] { "AVAILABLE" }) && avail.SequenceEqual(availWant)
+                    && prow.StartsWith($"✓ {partners[0].Name} · {_campaign.DeckTitle(_campaign.PartnerDeck(partners[0]))} · "));
+                // Esc and the dim change nothing; a click on the third row picks it (saved), and the cup shows them with their deck.
+                yield return Press(Key.Escape);
+                yield return Frames(3);
+                _campaignScreen.DebugOpenPartnerPicker();
+                yield return Frames(4);
+                yield return Click(Picker.DebugOutsideOnScreen);
+                yield return Frames(3);
+                bool keptP = profile.TagPartner == partners[0].Id && !Picker.AnyOpen;
+                _campaignScreen.DebugOpenPartnerPicker();
+                yield return Frames(4);
+                yield return Press(Key.Home); // the top of the list in view
+                Put(park);
+                var thirdP = avail.ElementAtOrDefault(2) ?? "";
+                var thirdPAt = Picker.DebugRowOnScreen(thirdP);
+                if (thirdPAt is Vector2 tpa) yield return Click(tpa);
+                yield return Frames(4);
+                var chosen = partners.FirstOrDefault(p => p.Name == thirdP);
+                var savedP = Profile.Load(_campaign.SavePath);
+                Report($"P2.A4 Esc and the dim keep {partners[0].Name} ({keptP}); a click on the third row ({thirdP}) is your partner ({profile.TagPartner}, saved {savedP?.TagPartner}) and the cup shows their deck ({_campaignScreen.DebugPartnerDeck})",
+                    keptP && chosen != null && profile.TagPartner == chosen.Id && savedP?.TagPartner == chosen.Id && _campaignScreen.DebugPartnerDeck == _campaign.PartnerDeck(chosen) && !Picker.AnyOpen);
+                var (viaDebug, _) = _campaignScreen.DebugPickPartner(partners[1].Id);
+                Report($"P2.A4 DebugPickPartner still picks ({viaDebug}; want {partners[1].Id})", viaDebug == partners[1].Id && profile.TagPartner == partners[1].Id);
+            }
+            _campaignScreen.Close();
+
+            // ---- P2.A2 Orvel's stake ------------------------------------------------------------------------------------------
+            {
+                var data = _campaign.AlleyData;
+                var ctx = _campaign.AlleyContext;
+                int orvel = data != null ? data.IndexOf("orvels-table") : -1;
+                if (!_campaign.AlleyReady || ctx == null || orvel < 0) Report("P2.A2 the alley's data is installed (Orvel's Table)", false);
+                else
+                {
+                    profile.AlleyOpen = true;
+                    profile.LibraryOpen = true;
+                    foreach (var id in new[] { "dumpster-row", "basement", "black-market" })
+                    {
+                        if (!profile.AlleyTables.TryGetValue(id, out var st)) profile.AlleyTables[id] = st = new AlleyTableState();
+                        st.Cleared = true;
+                    }
+                    var orvelOpp = BackAlley.IsUnlocked(profile, data, orvel) ? _campaign.AlleySeat(orvel, 1) : null;
+                    if (orvelOpp != null)
+                    {
+                        // Fourteen spare slabs Orvel would match (copies of his binder's), so the search shows.
+                        var binder = Ante.Binder(profile, orvelOpp.Binder, ctx).Cards.ToList();
+                        for (int k = 0; k < 14 && binder.Count > 0; k++)
+                        {
+                            var st = binder[k % binder.Count];
+                            profile.Collection.Insert(new CardCopy
+                            {
+                                Code = st.Code, Rarity = st.Rarity, Grade = st.Grade, Slab = st.Slab, Floor = st.Slab, Seed = st.Seed, Id = profile.Collection.NextId++,
+                                Source = CopySource.Pack, Paid = Ante.Value(st, ctx),
+                            });
+                        }
+                    }
+                    foreach (var sc in _story.Scenes) Story.MarkSeen(profile, sc);
+                    _campaign.Save();
+                    _versusDeck = null;
+                    ShowAlleyVersus(orvel, null);
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    Put(park);
+                    if (_scenes.Buttons.TryGetValue("Close scouting", out var closeScoutA)) { closeScoutA(); yield return Frames(3); }
+                    yield return Shot("stake-versus");
+                    var spares = _orvelChoices.ToList();
+                    var stakeAt = _stakeBox != null && _stakeBox.gameObject.activeInHierarchy ? Centre(_stakeBox) : (Vector2?)null;
+                    var pick0 = _orvelPick;
+                    var deck0A = _versusDeck;
+                    if (stakeAt is Vector2 sa)
+                    {
+                        // (What the pointer is over there, for the log.)
+                        var under = new List<RaycastResult>();
+                        EventSystem.current?.RaycastAll(new PointerEventData(EventSystem.current) { position = sa }, under);
+                        Debug.Log($"picker check: note under the stake box's centre: {string.Join(", ", under.Take(4).Select(h => h.gameObject.name + "@" + h.sortingOrder))}");
+                        yield return Click(sa);
+                    }
+                    yield return Frames(4);
+                    var spareRows = Picker.DebugRows();
+                    var spareTitles = Items();
+                    var spareWant = spares.Select(c => _cardPack!.Get(c.Code)?.Name ?? c.Code.ToString()).ToList();
+                    var values = spareRows.Where(r => !r.StartsWith("# ")).Select(r => int.TryParse(Regex.Match(r, @"([\d,]+) DP$").Groups[1].Value.Replace(",", ""), out var v) ? v : -1).ToList();
+                    Report($"P2.A2 the stake's box ({stakeAt}) opens CHOOSE YOUR STAKE: \"{spareRows.FirstOrDefault()}\", {spareTitles.Count} spare cards in the picker's order (cheapest first: {values.SequenceEqual(values.OrderBy(v => v))}), the staked one ticked ({Ticked()}); no arrows on the chip; search {Picker.DebugSearchShown}",
+                        stakeAt != null && Picker.DebugSpecId == "alley.stake" && spareRows.FirstOrDefault() == $"# SPARE CARDS {spares.Count}" && spareTitles.SequenceEqual(spareWant)
+                        && values.All(v => v > 0) && values.SequenceEqual(values.OrderBy(v => v)) && pick0 != null && spareRows.Count(r => r.StartsWith("✓ ")) == 1
+                        && Picker.DebugSearchShown && spares.Count >= 13);
+                    yield return Shot("stake-picker");
+                    yield return Press(Key.Escape);
+                    yield return Frames(3);
+                    bool stakeKept = _orvelPick == pick0 && _scenes.IsOpen;
+                    _scenes.Buttons["stake"]();
+                    yield return Frames(4);
+                    yield return Press(Key.DownArrow);
+                    yield return Press(Key.DownArrow);
+                    var stakePick = Picker.DebugCursor;
+                    int stakeIdx = spares.IndexOf(pick0!) + 2;
+                    yield return Press(Key.Enter);
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    Report($"P2.A2 Esc keeps your card ({stakeKept}); two rows down and Enter stakes {stakePick} ({(_orvelPick != null ? _cardPack!.Get(_orvelPick.Code)?.Name : "none")}, the {stakeIdx + 1}th spare), the versus redrawn with your deck kept ({_versusDeck}) and no Scout pop ({_scenes.ScoutingOpen})",
+                        stakeKept && _orvelPick == spares.ElementAtOrDefault(stakeIdx) && _scenes.IsOpen && _versusDeck == deck0A && !_scenes.ScoutingOpen && !Picker.AnyOpen);
+                    var beforeStep = _orvelPick;
+                    if (_scenes.Buttons.TryGetValue("stake>", out var stepStake)) stepStake();
+                    yield return Frames(3);
+                    Report($"P2.A2 the stake> hook still steps ({_orvelPick != beforeStep})", _orvelPick != beforeStep && _orvelPick == spares.ElementAtOrDefault(stakeIdx + 1));
+                    _scenes.Close();
+                    UiTheme.Current = UiTheme.MainStreet;
+                }
+            }
+
+            // ---- P2 layout: each P2 Picker at 1280x720, 1280x800 and 1920x1080 (on screen, the text rule), and the shots ---------
+            var sizes2 = new List<string>();
+            bool fits2 = true;
+            bool footerFits = true;
+            var footerNotes = new List<string>();
+            rulesOk = true;
+            ruleNotes.Clear();
+            IEnumerator Measure(string what, int w, int h, bool shot)
+            {
+                var panel = Picker.DebugPanelOnScreen;
+                bool inside = Picker.AnyOpen && OnScreen(panel) && (Picker.DebugPitch >= 44 || Items().Count < 2);
+                fits2 &= inside;
+                if (!inside) sizes2.Add($"{what} at {w}x{h}: panel {panel}, pitch {Picker.DebugPitch}");
+                if (shot && (w, h) != (1280, 720)) yield return Shot($"{what}-{w}x{h}");
+                yield return TextRule($"picker-{what}-{w}x{h}", Rule);
+            }
+            try
+            {
+                foreach (var (w, h) in new[] { (1280, 720), (1280, 800), (1920, 1080) })
+                {
+                    Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                    yield return new WaitForSecondsRealtime(1.2f);
+                    Put(park);
+                    // The Free Duel's two Pickers.
+                    ShowFreeDuel();
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    _scenes.Buttons["duelist1"]();
+                    yield return Frames(4);
+                    yield return Measure("free-duelist", w, h, shot: true);
+                    Picker.Close();
+                    _scenes.Buttons["deck1"]();
+                    yield return Frames(4);
+                    yield return Measure("free-deck", w, h, shot: true);
+                    Picker.Close();
+                    _scenes.Close();
+                    // The tag setup's.
+                    _tagSetup.Open();
+                    yield return Frames(3);
+                    _tagSetup.DebugOpenPicker(1, deck: false);
+                    yield return Frames(4);
+                    yield return Measure("tag-duelist", w, h, shot: false);
+                    Picker.Close();
+                    _tagSetup.Close();
+                    // The Tag Cup's partner.
+                    if (cupP >= 0)
+                    {
+                        _campaignScreen.DebugShowTagCup(cupP);
+                        yield return new WaitForSecondsRealtime(0.3f);
+                        _campaignScreen.DebugOpenPartnerPicker();
+                        yield return Frames(4);
+                        yield return Measure("tag-partner", w, h, shot: true);
+                        Picker.Close();
+                        _campaignScreen.Close();
+                    }
+                    // The editor's recipe Picker with real recipes (every circuit's unlocked), searched; and Build as a new deck.
+                    _editor.Open(profile.Deck, EditorCollection(profile.Deck), _campaign.ListFor(0)?.Name, _campaign.CircuitTexts(0));
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    _editor.DebugResetRecipes();
+                    if (w == 1920)
+                    {
+                        // What opening it costs on this save (the recipes worked out, every row built), once cold and once warm.
+                        var cold = System.Diagnostics.Stopwatch.StartNew();
+                        _editor.DebugOpenRecipeMenu();
+                        Canvas.ForceUpdateCanvases();
+                        cold.Stop();
+                        int rowsTimed = Items().Count;
+                        Picker.Close();
+                        yield return Frames(2);
+                        var warm = System.Diagnostics.Stopwatch.StartNew();
+                        _editor.DebugOpenRecipeMenu();
+                        Canvas.ForceUpdateCanvases();
+                        warm.Stop();
+                        yield return null;
+                        float frameMs = Time.unscaledDeltaTime * 1000f;
+                        Picker.Close();
+                        yield return Frames(2);
+                        Debug.Log($"picker check: timing the recipe Picker opened on the check's save in {cold.Elapsed.TotalMilliseconds:0.#} ms cold (its recipes worked out), {warm.Elapsed.TotalMilliseconds:0.#} ms warm, {rowsTimed} rows; a frame {frameMs:0} ms");
+                        Report($"P2.E the recipe Picker opens on the check's save ({rowsTimed} recipes): {cold.Elapsed.TotalMilliseconds:0.#} ms cold (at most 150), {warm.Elapsed.TotalMilliseconds:0.#} ms warm (at most 100)",
+                            rowsTimed > 12 && cold.Elapsed.TotalMilliseconds <= 150 && warm.Elapsed.TotalMilliseconds <= 100);
+                    }
+                    yield return Click(_editor.DebugRecipeButtonOnScreen);
+                    yield return Frames(4);
+                    var recipeRows = Picker.DebugRows();
+                    var footer = Picker.DebugFooterWidths;
+                    footerFits &= footer.room > 0 && footer.keys <= footer.room && footer.pad <= footer.room;
+                    footerNotes.Add($"{w}x{h}: keys {footer.keys:0} / pad {footer.pad:0} of {footer.room:0}");
+                    var firstUnlocked = ItemsOf("UNLOCKED RECIPES").FirstOrDefault() ?? ItemsOf("NEED MORE CARDS").FirstOrDefault() ?? "";
+                    if (w == 1920)
+                        Report($"P2.E the editor's Recipe button opens BUILD FROM A RECIPE on the check's save, every circuit won ({Picker.DebugSpecId}): {string.Join(" / ", recipeRows.Where(r => r.StartsWith("# ")))}; sort {Picker.DebugSort}; search shown {Picker.DebugSearchShown}",
+                            Picker.DebugSpecId == DeckEditor.RecipePickerId && Groups().Contains("NEED MORE CARDS") && Picker.DebugSearchShown && Picker.DebugSort.Length > 0);
+                    var typed = firstUnlocked.Length >= 3 ? firstUnlocked.Substring(0, 3).ToLowerInvariant() : "a";
+                    yield return Type(Regex.Replace(typed, "[^a-z ]", "a"));
+                    yield return Frames(2);
+                    yield return Measure("editor-recipe-search", w, h, shot: true);
+                    yield return Press(Key.Escape); // clears the search
+                    // To a row that builds (the first of YOUR or UNLOCKED; Home), then the second button.
+                    yield return Press(Key.Home);
+                    bool buildable = Picker.DebugCursorEnabled;
+                    var second = Picker.DebugSecondOnScreen;
+                    var recipeName = Picker.DebugCursor;
+                    if (buildable && second is Vector2 s2) yield return Click(s2);
+                    yield return Frames(4);
+                    var dialogInput = _editor.DebugNameDialogInput;
+                    if (w == 1920)
+                        Report($"P2.E \"Build as a new deck\" on {recipeName} (buildable {buildable}) lands on Save as ({_editor.DebugNameDialogTitle}) with \"{dialogInput}\" filled in",
+                            buildable && second != null && _editor.DebugNameDialogOpen && _editor.DebugNameDialogTitle == "Save as a new deck"
+                            && (dialogInput == recipeName || dialogInput == recipeName + " (2)") && _editor.DebugNameDialogState.primaryOn);
+                    if (_editor.DebugNameDialogOpen && (w, h) != (1280, 720)) yield return Shot($"editor-build-as-new-{w}x{h}");
+                    if (_editor.DebugNameDialogOpen) yield return TextRule($"picker-editor-build-as-new-{w}x{h}", Rule);
+                    _editor.DebugNameDialogAnswer("cancel"); // (the build is undone with it)
+                    yield return Frames(2);
+                    _editor.Close();
+                    yield return Frames(3);
+                }
+            }
+            finally
+            {
+                Screen.SetResolution(width0, height0, mode0);
+            }
+            yield return new WaitForSecondsRealtime(1.0f);
+            Report($"P2.6 the recipe Picker's footer (\"Shift+Enter build as a new deck\" in it) is one line at full size, the keyboard's words and the pad's ({string.Join("; ", footerNotes)})",
+                footerFits && footerNotes.Count == 3);
+            Report($"P2.6 every P2 Picker is on screen with rows 44 apart at three sizes{(sizes2.Count > 0 ? ": " + string.Join("; ", sizes2) : "")}; the text rule: {(rulesOk ? "clean" : string.Join("; ", ruleNotes.Take(4)))}",
+                fits2 && rulesOk);
 
             InputSystem.RemoveDevice(keys);
             InputSystem.RemoveDevice(mouse);

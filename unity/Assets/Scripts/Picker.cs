@@ -77,6 +77,9 @@ namespace YgoCampaign.Game
                 if (!owner.TryGetComponent<PickerView>(out var view)) view = owner.gameObject.AddComponent<PickerView>();
                 View = view;
             }
+            // (P2) Over the screen it opens from: a screen drawn above the Picker's own 32 (the tag setup's 34) keeps it in front.
+            var parentCanvas = parent.GetComponentInParent<Canvas>(true);
+            View.SortOrder = Mathf.Max(32, parentCanvas != null ? parentCanvas.rootCanvas.sortingOrder + 1 : 32);
             View.Show(spec, onPick, onClose);
         }
 
@@ -168,6 +171,18 @@ namespace YgoCampaign.Game
 
         /// <summary>The texts drawn in the list (for checks of overflow): each row's Texts.</summary>
         public static List<Text> DebugTexts() => View != null && View.IsOpen ? View.Texts() : new List<Text>();
+
+        /// <summary>(P2) Whether the row under the cursor can be chosen (false when shut or on none).</summary>
+        public static bool DebugCursorEnabled => View != null && View.IsOpen && View.CursorEnabled;
+
+        /// <summary>(P2) The centre on screen of the preview's second button (null when shut or there's none).</summary>
+        public static Vector2? DebugSecondOnScreen => View != null && View.IsOpen ? View.SecondOnScreen : null;
+
+        /// <summary>(P2) The footer's keyboard and pad wordings' widths at full size and the room they have (zeros when shut).</summary>
+        public static (float keys, float pad, float room) DebugFooterWidths => View != null && View.IsOpen ? View.FooterWidths() : (0, 0, 0);
+
+        /// <summary>(P2) The open Picker's title ("" when shut).</summary>
+        public static string DebugTitle => View != null && View.IsOpen ? View.Title : "";
     }
 
     /// <summary>The open Picker's screen and its input (one per owner object, reused).</summary>
@@ -218,6 +233,9 @@ namespace YgoCampaign.Game
         public string SortName => _hasSorts ? _spec.Sorts![_sort].name : "";
         public string FooterText => _footer != null ? _footer.text : "";
         public string PreviewText => _previewBody != null ? _previewBody.text : "";
+        public string Title => _spec.Title;
+        /// <summary>(P2) The canvas order it opens at (set by <see cref="Picker.Open"/>: above the screen it opens over).</summary>
+        public int SortOrder { get; set; } = 32;
 
         // ---- Open / close -----------------------------------------------------------------------------------------------------
 
@@ -314,7 +332,8 @@ namespace YgoCampaign.Game
         private void BuildFrame()
         {
             var T = UiTheme.Current;
-            _root = Ui.Overlay(transform, "Picker", 32);
+            _choose = _second = null; // (P2) the last Picker's buttons went with its canvas
+            _root = Ui.Overlay(transform, "Picker", SortOrder);
             _canvas = _root.parent.gameObject;
             // The dim: a click on it closes with no change (it also keeps every click off the screen under it).
             var dim = Ui.Stretched("Dim", _root, Vector2.zero, Vector2.one);
@@ -651,10 +670,15 @@ namespace YgoCampaign.Game
                 _choose.gameObject.SetActive(true);
                 _choose.targetGraphic.color = item.Enabled ? T.Primary : T.ButtonOff;
             }
+            // (P2) The second button is off on a row that can't be chosen, as Choose is.
+            if (_second != null) _second.targetGraphic.color = item.Enabled ? T.Button : T.ButtonOff;
         }
 
         private PickerItem? CursorItem => _cursor >= 0 && _cursor < _rows.Count && _rows[_cursor].Kind == Kind.Item ? _rows[_cursor].Item : null;
         public string CursorTitle => CursorItem?.Title ?? "";
+        public bool CursorEnabled => CursorItem?.Enabled == true;
+        public Vector2? SecondOnScreen => _second != null && _second.gameObject.activeInHierarchy
+            ? RectTransformUtility.WorldToScreenPoint(null, _second.transform.TransformPoint(((RectTransform)_second.transform).rect.center)) : (Vector2?)null;
 
         private void ChooseCursor()
         {
@@ -892,12 +916,23 @@ namespace YgoCampaign.Game
 #endif
             if (!force && pad == _footerPad) return;
             _footerPad = pad;
-            _footer.text = pad ? PadWords()
-                : "Enter choose · Esc close" + (_searchShown ? " · type to search" : "") + (_hasSorts ? " · F2 sort" : "") + " · Tab group · PgUp/PgDn page";
+            _footer.text = pad ? PadWords() : KeyWords();
+        }
+
+        private string KeyWords() => "Enter choose" + (_spec.Second != null ? " · Shift+Enter " + _spec.Second.Value.label.ToLowerInvariant() : "") + " · Esc close"
+                                     + (_searchShown ? " · type to search" : "") + (_hasSorts ? " · F2 sort" : "") + " · Tab group · PgUp/PgDn page";
+
+        /// <summary>(P2) The footer's two wordings' widths at its full size (Small), and the room it has (layout px).</summary>
+        public (float keys, float pad, float room) FooterWidths()
+        {
+            if (_footer == null) return (0, 0, 0);
+            int size = UiTheme.Size(TextRole.Small);
+            return (Ui.LineWidth(KeyWords(), _footer.font, size), Ui.LineWidth(PadWords(), _footer.font, size), _footer.rectTransform.rect.width);
         }
         private bool _footerPad;
 
-        private string PadWords() => "A  choose  ·  B  close  ·  LB/RB  group  ·  LT/RT  page" + (_hasSorts ? "  ·  View  sort" : "");
+        private string PadWords() => "A  choose  ·  B  close" + (_spec.Second != null ? "  ·  Y  " + _spec.Second.Value.label.ToLowerInvariant() : "")
+                                     + "  ·  LB/RB  group  ·  LT/RT  page" + (_hasSorts ? "  ·  View  sort" : "");
 
         // ---- Typing -------------------------------------------------------------------------------------------------------------
 

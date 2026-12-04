@@ -369,15 +369,17 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A modal overlay of this bundle (or the leave question) is up: the controller's page, More and favorite keys wait.</summary>
-        private bool Modal => _leaveDialog != null || _nameDialog != null || _nameMenu != null || _banMenu != null || _recipeMenu != null || _findPanel != null || _buying;
+        private bool Modal => _leaveDialog != null || _nameDialog != null || _nameMenu != null || _banMenu != null || Picker.AnyOpen || _findPanel != null || _buying;
 
         /// <summary>The bundle's overlays and Save's bar, shut (Open and Close; a question left open last time).</summary>
         private void CloseBundleOverlays()
         {
             CloseBanMenu();
-            CloseRecipeMenu();
+            CloseEditorPickers(); // the recipe, bot, bot deck and Seen in duels Pickers (never another screen's)
             CloseNameMenu();
             CloseNameDialog();
+            _beforeBuild = null; // a Save as left open by "Build as a new deck": the deck it would put back goes with the editor
+            _leaveFor = null;
             CloseFindPanel();
             CloseSavePrompt();
         }

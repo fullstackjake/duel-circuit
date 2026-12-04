@@ -1003,47 +1003,119 @@ namespace YgoCampaign.Game
                     Plain(_editor.DebugDeck.status) == "Rename campaign decks from the campaign." && File.ReadAllText(DeckFile(campaignRenamed)) == campaignBefore
                     && campaignBefore.Contains("#campaign") && names.SequenceEqual(new[] { campaignRenamed }) && !_editor.DebugRenameBarOpen);
             }
-            // ==== JAK-49 (docs/dev/RECIPES-LESSON-SPEC-2026-11-29.md section 1): the recipe menu ===============================
+            // ==== JAK-49, as a Picker since JAK-73 (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md B.4, P2): the recipe Picker ====
             {
                 var keepDecks = _editor.RecipeDecks;
                 var keepMine = _editor.MyRecipeDecks;
                 var keepSource = _editor.RecipeSource;
+                var keepStamp = _editor.RecipeStamp;
+                var keepRatings = _editor.DeckRatings;
+                const string sortPref = "picker.sort." + DeckEditor.RecipePickerId;
+                int? sortBefore = PlayerPrefs.HasKey(sortPref) ? PlayerPrefs.GetInt(sortPref) : (int?)null;
+                PlayerPrefs.DeleteKey(sortPref); // a player who never chose: Newest first
                 // Recipes for the rows: the starter you began with (all yours) and your campaign deck, unlocked; one of your own
-                // (the zombies list as an imported .ydk, little of it owned, so a pick changes the deck).
+                // (the zombies list as an imported .ydk, little of it owned, so a pick changes the deck); and built-in decks you own
+                // under a quarter of (NEED MORE CARDS).
                 var starter = CampaignState.Starters[0].Deck;
                 var mine = _library.Load("zombies");
                 mine.Name = Ygo.Engine.Campaign.MyRecipes.Prefix + "check zombies";
-                _editor.RecipeDecks = () => new List<string> { starter, profile.Deck };
-                _editor.MyRecipeDecks = () => new List<Deck> { mine };
-                _editor.RecipeSource = d => d == starter ? "Check Owner" : "";
                 _editor.Open(profile.Deck, EditorCollection(profile.Deck), circuitList, _campaign.CircuitTexts(listed));
                 yield return Frames(3);
+                var listNow = _editor.DebugBanlists.First(b => b.Name == _editor.BanlistName);
+                // A deck's title as the editor shows it (its title note, else its file name in words).
+                string TitleOf(string n)
+                {
+                    var t = _library.Contains(n) ? _library.Load(n).Note("title") : "";
+                    return t.Length > 0 ? t : n.All(c => char.IsLower(c) || char.IsDigit(c) || c == '-')
+                        ? string.Join(" ", n.Split('-').Select(x => x.Length == 0 ? x : char.ToUpperInvariant(x[0]) + x.Substring(1))) : n;
+                }
+                var shorts = _library.Names.Where(n => !_library.IsOwn(n) && !_library.IsCampaign(n) && n != starter && n != profile.Deck && n != "zombies")
+                    .Select(n => { var d = _library.Load(n); d.Name = n; return d; })
+                    .Where(d => d.Main.Count >= 40 && AutoDeck.Owned(d, _editor.OwnedCards!, listNow, _cardPack!) < 0.2)
+                    .Select(d => d.Name).GroupBy(TitleOf).Select(g => g.First()).Take(12).ToList();
+                var stampOf = new Dictionary<string, int>();
+                for (int i = 0; i < shorts.Count; i++) stampOf[shorts[i]] = 100 - i * 7 % 13; // an order of their own, neither A-Z nor by owned
+                stampOf[starter] = 1;
+                stampOf[profile.Deck] = 2;
+                var elo = new Dictionary<string, double>();
+                for (int i = 0; i < shorts.Count; i++) elo[shorts[i]] = 1000 + (i * 5 % 12) * 40; // a strength order of their own
+                elo[starter] = 1500;
+                _editor.RecipeStamp = d => stampOf.TryGetValue(d, out var st) ? st : 0;
+                _editor.DeckRatings = elo;
+                _editor.RecipeSource = d => d == starter ? "Check Owner" : "";
+                _editor.MyRecipeDecks = () => new List<Deck> { mine };
+                _editor.RecipeDecks = () => new List<string> { starter, profile.Deck, shorts.FirstOrDefault() ?? starter };
                 _editor.DebugResetRecipes();
                 var titleNote = _editor.DebugDeckTitle;
                 var deckR = Deck();
+                Put(off);
                 yield return Click(_editor.DebugRecipeButtonOnScreen);
+                yield return Frames(2);
                 var rrows = _editor.DebugRecipeMenuRows();
                 int RRow(string start) => rrows.FindIndex(r => r.StartsWith(start));
-                Report($"Recipe opens the recipe menu ({_editor.DebugRecipeMenuOpen}): {Ascii(string.Join(" | ", rrows))}",
-                    _editor.DebugRecipeMenuOpen && RRow("# YOUR RECIPES") == 0 && RRow("# UNLOCKED RECIPES") > RRow("# YOUR RECIPES")
-                    && rrows.Count(r => !r.StartsWith("# ")) == 3 && rrows.Where(r => !r.StartsWith("# ")).All(r => r.EndsWith("% owned")));
-                Report($"yours first (\"{Ascii(rrows.ElementAtOrDefault(1) ?? "")}\"), then unlocked with who plays them; the current deck's recipe (title \"{titleNote}\") marked once",
+                string shortTitle = shorts.Count > 0 ? TitleOf(shorts[0]) : "";
+                Report($"Recipe opens BUILD FROM A RECIPE ({_editor.DebugRecipeMenuOpen}, {Picker.DebugTitle}): {Ascii(string.Join(" | ", rrows))}",
+                    _editor.DebugRecipeMenuOpen && Picker.DebugTitle == "BUILD FROM A RECIPE" && RRow("# YOUR RECIPES 1") == 0 && RRow("# UNLOCKED RECIPES 2") > 0
+                    && RRow("# NEED MORE CARDS 1") > RRow("# UNLOCKED RECIPES") && rrows.Count(r => !r.StartsWith("# ")) == 4 && rrows.Where(r => !r.StartsWith("# ")).All(r => r.EndsWith("% owned")));
+                Report($"yours first (\"{Ascii(rrows.ElementAtOrDefault(1) ?? "")}\"), then unlocked with who plays them; the current deck's recipe (title \"{titleNote}\") ticked once",
                     rrows.ElementAtOrDefault(1)?.StartsWith("check zombies · your .ydk · ") == true && rrows.Any(r => r.Contains(" · Check Owner · 100% owned"))
                     && rrows.Count(r => r.StartsWith("✓ ")) == 1 && rrows.Any(r => r.StartsWith($"✓ {titleNote} · ")));
-                Report($"the cursor starts on the current recipe ({_editor.DebugRecipeCursor})", _editor.DebugRecipeCursor == titleNote);
+                Report($"the cursor starts on the current recipe ({_editor.DebugRecipeCursor}); no search row with 4 recipes ({!Picker.DebugSearchShown}); the sort is Newest first ({Picker.DebugSort})",
+                    _editor.DebugRecipeCursor == titleNote && !Picker.DebugSearchShown && Picker.DebugSort == "Newest first");
                 yield return Shot("recipe-menu");
+                // NEED MORE CARDS: its row can't be built (Enter, a click and the second button do nothing); its preview says why.
+                yield return Press(Key.End);
+                var shortAt = _editor.DebugRecipeCursor;
+                bool shortOff = !Picker.DebugCursorEnabled;
+                var shortWhy = Plain(Picker.DebugPreview);
+                yield return Press(Key.Enter);
+                yield return Press(Key.LeftShift, Key.Enter);
+                bool stillOpen = _editor.DebugRecipeMenuOpen;
+                var shortRow = _editor.DebugRecipeRowOnScreen(shortAt);
+                if (shortRow is Vector2 sr) yield return Click(sr);
+                yield return Frames(2);
+                Report($"a NEED MORE CARDS row ({shortAt}) can't be built: off ({shortOff}), Enter, Shift+Enter and a click leave the deck ({Deck() == deckR}) and the Picker open ({stillOpen}, {_editor.DebugRecipeMenuOpen}); its preview says \"{shortWhy.Split('\n').LastOrDefault()}\"",
+                    shortAt == shortTitle && shortOff && stillOpen && _editor.DebugRecipeMenuOpen && Deck() == deckR && !_editor.DebugNameDialogOpen
+                    && shortWhy.EndsWith("Own a quarter of its cards to build it. The Recipe Book sells its pack."));
+                yield return Press(Key.Home);
                 yield return Press(Key.UpArrow);
                 var upTo = _editor.DebugRecipeCursor;
                 yield return Press(Key.DownArrow);
                 var downTo = _editor.DebugRecipeCursor;
-                Report($"Up and Down move the menu's cursor ({upTo}, {downTo}), headers skipped, the deck untouched ({Deck() == deckR})", upTo != downTo && upTo.Length > 0 && downTo.Length > 0 && Deck() == deckR);
-                yield return Press(Key.Escape);
-                Report($"Esc closes it with no change (open {_editor.DebugRecipeMenuOpen}; deck kept {Deck() == deckR}; the editor open {_editor.IsOpen})",
-                    !_editor.DebugRecipeMenuOpen && Deck() == deckR && _editor.IsOpen);
+                Report($"Up and Down move the Picker's cursor ({upTo}, {downTo}), headers skipped, the deck untouched ({Deck() == deckR})", upTo == "check zombies" && downTo != upTo && downTo.Length > 0 && Deck() == deckR);
+                // Nothing under it acts: the editor's keys (Ctrl+Z, L, "/", Delete, the arrows' focus) and the pad's LB, RB and Y.
+                var focus0 = Focus();
+                int pageR = _editor.ResultsPage;
+                bool fav0 = _editor.DebugSelectedFavorite;
+                yield return Press(Key.LeftCtrl, Key.Z);
+                yield return Press(Key.L);
+                yield return Press(Key.Slash);
+                yield return Press(Key.Delete);
+                yield return Press(Key.RightArrow);
+                pad.MakeCurrent();
+                yield return PadPress(GamepadButton.RightShoulder);
+                yield return PadPress(GamepadButton.North);
+                yield return PadPress(GamepadButton.Select);
+                var sortByView = Picker.DebugSort;
+                Report($"nothing under the open Picker acts: Ctrl+Z, L, /, Delete, Right and the pad's RB, Y, View (deck kept {Deck() == deckR}; ban menu {_editor.DebugBanMenuOpen}; search keyboard {_editor.DebugSearchHasKeyboard}; focus {Focus() == focus0}; page {pageR} -> {_editor.ResultsPage}; favorite {fav0} -> {_editor.DebugSelectedFavorite}; More {_editor.DebugMoreOpen}); View steps the Picker's sort ({sortByView})",
+                    _editor.DebugRecipeMenuOpen && Deck() == deckR && !_editor.DebugBanMenuOpen && !_editor.DebugSearchHasKeyboard && Focus() == focus0 && _editor.ResultsPage == pageR
+                    && _editor.DebugSelectedFavorite == fav0 && !_editor.DebugMoreOpen && sortByView == "Strongest first");
+                yield return PadPress(GamepadButton.East);
+                yield return Frames(2);
+                PlayerPrefs.DeleteKey(sortPref); // (View's step undone: Newest first again)
+                Report($"the pad's B closes the Picker only (shut {!_editor.DebugRecipeMenuOpen}; the editor open {_editor.IsOpen}; no leave question {!_editor.DebugLeaveDialogOpen})",
+                    !_editor.DebugRecipeMenuOpen && _editor.IsOpen && !_editor.DebugLeaveDialogOpen && Deck() == deckR);
                 yield return Press(Key.R);
                 bool byR = _editor.DebugRecipeMenuOpen;
+                yield return Press(Key.Escape);
+                bool escClosed = !_editor.DebugRecipeMenuOpen && _editor.IsOpen && Deck() == deckR;
+                yield return Press(Key.R);
+                yield return Press(Key.R);
+                bool rClosed = !_editor.DebugRecipeMenuOpen;
+                yield return Press(Key.R);
                 yield return Click(_editor.DebugOutsideRecipeMenu);
-                Report($"R opens it ({byR}); a click outside closes it with no change (open {_editor.DebugRecipeMenuOpen}; deck kept {Deck() == deckR})", byR && !_editor.DebugRecipeMenuOpen && Deck() == deckR);
+                Report($"R opens it ({byR}); Esc closes it with no change ({escClosed}); R again closes it (no search row: {rClosed}); a click outside closes it with no change ({!_editor.DebugRecipeMenuOpen}, deck kept {Deck() == deckR})",
+                    byR && escClosed && rClosed && !_editor.DebugRecipeMenuOpen && Deck() == deckR && _editor.IsOpen);
                 var tip = _editor.DebugRecipeTip;
                 Report($"the Recipe button's tooltip names the key (\"{Ascii(tip)}\")", tip.Contains("press R"));
                 // A pick by click: your zombies recipe is built (Undo reverts).
@@ -1054,7 +1126,7 @@ namespace YgoCampaign.Game
                 if (rowAt != null) yield return Click(rowAt.Value);
                 yield return Frames(2);
                 var pickStatus = _editor.DebugDeck.status;
-                Report($"a click on a row builds it and closes the menu (open {_editor.DebugRecipeMenuOpen}; changed {Deck() != deckR}): \"{pickStatus}\"",
+                Report($"a click on a row builds it and closes the Picker (open {_editor.DebugRecipeMenuOpen}; changed {Deck() != deckR}): \"{pickStatus}\"",
                     rowAt != null && !_editor.DebugRecipeMenuOpen && Deck() != deckR && pickStatus.StartsWith("check zombies (your recipe): you own ") && !pickStatus.Contains("Click Recipe again"));
                 yield return Press(Key.LeftCtrl, Key.Z);
                 Report($"Undo reverts the pick ({Deck() == deckR})", Deck() == deckR);
@@ -1065,7 +1137,7 @@ namespace YgoCampaign.Game
                 Report($"Enter picks the cursor's row (open {_editor.DebugRecipeMenuOpen}; changed {Deck() != deckR}; \"{_editor.DebugDeck.status}\")",
                     !_editor.DebugRecipeMenuOpen && Deck() != deckR && _editor.DebugDeck.status.StartsWith("check zombies (your recipe)"));
                 yield return Press(Key.LeftCtrl, Key.Z);
-                // Two picks in a row: the title (it came from a recipe) follows the second, and the menu marks that one.
+                // Two picks in a row: the title (it came from a recipe) follows the second, and the Picker ticks that one.
                 Put(off);
                 yield return Frames(2);
                 yield return Press(Key.R);
@@ -1084,35 +1156,224 @@ namespace YgoCampaign.Game
                 var twoRows = _editor.DebugRecipeMenuRows();
                 var twoCursor = _editor.DebugRecipeCursor;
                 yield return Press(Key.Escape);
-                Report($"two picks (check zombies, then Classic): the title follows (\"{titleA}\" then \"{titleB}\"), the menu marks Classic ({Ascii(string.Join(" | ", twoRows.Where(r => r.StartsWith("\u2713"))))}) and its cursor starts there ({twoCursor})",
-                    firstAt != null && secondAt != null && titleA == "check zombies" && titleB == "Classic" && twoRows.Count(r => r.StartsWith("\u2713 ")) == 1
-                    && twoRows.Any(r => r.StartsWith("\u2713 Classic \u00B7 ")) && twoCursor == "Classic");
+                Report($"two picks (check zombies, then Classic): the title follows (\"{titleA}\" then \"{titleB}\"), the Picker ticks Classic ({Ascii(string.Join(" | ", twoRows.Where(r => r.StartsWith("✓"))))}) and its cursor starts there ({twoCursor})",
+                    firstAt != null && secondAt != null && titleA == "check zombies" && titleB == "Classic" && twoRows.Count(r => r.StartsWith("✓ ")) == 1
+                    && twoRows.Any(r => r.StartsWith("✓ Classic · ")) && twoCursor == "Classic");
                 yield return Press(Key.LeftCtrl, Key.Z);
                 yield return Press(Key.LeftCtrl, Key.Z);
                 Report($"and Undo twice puts the deck and its title back ({Deck() == deckR}, \"{_editor.DebugDeckTitle}\")", Deck() == deckR && _editor.DebugDeckTitle == titleNote);
-                // No recipe ready: the menu says so in one row that can't be picked.
+                // "Build as a new deck" never costs the open deck (fix round). The deck has unsaved changes here (the undos): the
+                // editor's "Save changes?" question comes first, and its Cancel builds nothing.
+                var oldName = _editor.CurrentDeckName;
+                var oldSaved = _editor.DebugSavedName ?? "";
+                bool dirtyR = _editor.DebugDirty;
+                yield return Press(Key.R);
+                for (int g = 0; g < 4 && _editor.DebugRecipeCursor != "check zombies"; g++) yield return Press(Key.UpArrow);
+                var secondButton = Picker.DebugSecondOnScreen;
+                yield return Press(Key.LeftShift, Key.Enter);
+                yield return Frames(2);
+                bool asks = _editor.DebugLeaveDialogOpen && _editor.DebugLeaveDialogTitle.StartsWith("Save changes to ");
+                bool builtEarly = Deck() != deckR || _editor.DebugNameDialogOpen;
+                yield return Press(Key.Escape); // the question's Cancel
+                yield return Frames(2);
+                Report($"\"Build as a new deck\" on a deck with unsaved changes ({dirtyR}) asks first (\"{_editor.DebugLeaveDialogTitle}\" was up: {asks}; nothing built before the answer: {!builtEarly}); Cancel builds nothing (deck kept {Deck() == deckR}, still unsaved {_editor.DebugDirty}, no Save as {!_editor.DebugNameDialogOpen}; \"{Plain(_editor.DebugDeck.status)}\")",
+                    dirtyR && secondButton != null && asks && !builtEarly && !_editor.DebugLeaveDialogOpen && Deck() == deckR && _editor.DebugDirty && !_editor.DebugNameDialogOpen
+                    && _editor.CurrentDeckName == oldName);
+                // Don't save: it builds and lands on Save as with the title; Save as's Cancel (Esc) puts the deck back as it was,
+                // its unsaved changes too; saving it then writes those cards, never the recipe.
+                yield return Press(Key.R);
+                for (int g = 0; g < 4 && _editor.DebugRecipeCursor != "check zombies"; g++) yield return Press(Key.UpArrow);
+                yield return Press(Key.LeftShift, Key.Enter);
+                yield return Frames(2);
+                _editor.DebugLeaveAnswer("discard");
+                yield return Frames(2);
+                var asked = (_editor.DebugNameDialogOpen, _editor.DebugNameDialogTitle, _editor.DebugNameDialogInput, _editor.DebugNameDialogState.primaryOn);
+                bool builtNew = Deck() != deckR && _editor.DebugDeck.status.StartsWith("check zombies (your recipe)");
+                var recipeMain = _editor.DebugDeck.deck.Main.ToList();
+                yield return Shot("recipe-build-as-new");
+                yield return Press(Key.Escape);
+                yield return Frames(2);
+                var restored = (Deck() == deckR, _editor.CurrentDeckName == oldName, (_editor.DebugSavedName ?? "") == oldSaved, _editor.DebugDirty, _editor.DebugUnsavedMark);
+                var cancelStatus = Plain(_editor.DebugDeck.status);
+                yield return Press(Key.LeftCtrl, Key.S);
+                yield return Frames(3);
+                var oldFile = DeckFile(oldSaved);
+                var oldOnDisk = File.Exists(oldFile) ? _library.Load(oldSaved) : null;
+                bool savedOld = oldOnDisk != null && oldOnDisk.Main.SequenceEqual(_editor.DebugDeck.deck.Main) && !oldOnDisk.Main.SequenceEqual(recipeMain) && !_editor.DebugDirty;
+                Report($"after Don't save it builds ({builtNew}) and lands on Save as ({asked.Item1}, \"{asked.Item2}\", \"{asked.Item3}\"); Save as's Esc puts the deck back (cards {restored.Item1}, name {restored.Item2}, file {restored.Item3}, unsaved {restored.Item4}, its dot {restored.Item5}; \"{cancelStatus}\"); Save then writes those cards to {oldSaved}, not the recipe ({savedOld})",
+                    builtNew && asked.Item1 && asked.Item2 == "Save as a new deck" && asked.Item3 == "check zombies" && asked.Item4 && !_editor.DebugNameDialogOpen
+                    && restored.Item1 && restored.Item2 && restored.Item3 && restored.Item4 && restored.Item5 && cancelStatus.StartsWith("Cancelled: nothing was built") && savedOld);
+                // A saved deck (no question): Shift+Enter, then Save makes the new deck the open one; the old file is byte for byte as it was.
+                var oldBytes = File.ReadAllBytes(oldFile);
+                yield return Press(Key.R);
+                for (int g = 0; g < 4 && _editor.DebugRecipeCursor != "check zombies"; g++) yield return Press(Key.UpArrow);
+                yield return Press(Key.LeftShift, Key.Enter);
+                yield return Frames(2);
+                bool noQuestion = !_editor.DebugLeaveDialogOpen && _editor.DebugNameDialogOpen;
+                _editor.DebugNameDialogAnswer("ok");
+                yield return Frames(3);
+                var newFile = DeckFile("check zombies");
+                bool saved = File.Exists(newFile);
+                var savedDeck = saved ? _library.Load("check zombies") : null;
+                bool oldSame = File.ReadAllBytes(oldFile).SequenceEqual(oldBytes);
+                Report($"on a saved deck it asks nothing ({noQuestion}); Save makes {newFile} ({saved}) with the recipe's cards ({savedDeck != null && savedDeck.Main.SequenceEqual(recipeMain)}), now the open deck ({_editor.DebugSavedName}, unsaved {_editor.DebugDirty}); {oldSaved}'s file is byte for byte as before ({oldSame})",
+                    noQuestion && saved && savedDeck != null && savedDeck.Main.SequenceEqual(recipeMain) && savedDeck.Main.SequenceEqual(_editor.DebugDeck.deck.Main)
+                    && _editor.DebugSavedName == "check zombies" && !_editor.DebugDirty && oldSame && !_editor.DebugRecipeMenuOpen);
+                // Its button, then Save as's Cancel by the pad's B: the editor exactly as before (cards, name, saved state, nothing to redo the build).
+                _editor.Open(profile.Deck, EditorCollection(profile.Deck), circuitList, _campaign.CircuitTexts(listed));
+                yield return Frames(3);
+                var deckC = Deck();
+                var nameC = _editor.CurrentDeckName;
+                yield return Press(Key.R);
+                for (int g = 0; g < 4 && _editor.DebugRecipeCursor != "check zombies"; g++) yield return Press(Key.UpArrow);
+                var secondAt2 = Picker.DebugSecondOnScreen;
+                if (secondAt2 is Vector2 s2a) yield return Click(s2a);
+                yield return Frames(2);
+                var clash = _editor.DebugNameDialogState;
+                var input2 = _editor.DebugNameDialogInput;
+                bool dialog2 = _editor.DebugNameDialogOpen && input2 == "check zombies (2)" && Deck() != deckC;
+                pad.MakeCurrent();
+                yield return PadPress(GamepadButton.East);
+                yield return Frames(2);
+                bool back = !_editor.DebugNameDialogOpen && Deck() == deckC && _editor.CurrentDeckName == nameC && !_editor.DebugDirty && _editor.IsOpen;
+                yield return Press(Key.LeftCtrl, Key.Z);
+                bool undoNoBuild = Deck() == deckC || !_editor.DebugDeck.status.Contains("check zombies");
+                Report($"the \"Build as a new deck\" button ({secondAt2}) does the same; the title is a deck's now, so it suggests \"{input2}\" (Save on {clash.primaryOn}); the pad's B on Save as puts the editor back as it was (cards, name, saved: {back}), and Undo has no build to undo ({undoNoBuild})",
+                    secondAt2 != null && dialog2 && clash.primaryOn && back && undoNoBuild);
+                _editor.Open(profile.Deck, EditorCollection(profile.Deck), circuitList, _campaign.CircuitTexts(listed));
+                yield return Frames(3);
+                deckC = Deck();
+                // Search and the four sorts, on a list past 12 recipes (the twelve NEED MORE CARDS decks).
+                _editor.RecipeDecks = () => new List<string> { starter, profile.Deck }.Concat(shorts).ToList();
+                _editor.DebugResetRecipes();
+                yield return Click(_editor.DebugRecipeButtonOnScreen);
+                yield return Frames(2);
+                List<(string title, int pct)> ShortRows()
+                {
+                    var rows = _editor.DebugRecipeMenuRows();
+                    int at = rows.FindIndex(r => r.StartsWith("# NEED MORE CARDS"));
+                    return at < 0 ? new List<(string, int)>() : rows.Skip(at + 1).TakeWhile(r => !r.StartsWith("# ")).Select(r =>
+                    {
+                        var parts = Regex.Replace(r, "^✓ ", "").Split(new[] { " · " }, StringSplitOptions.None);
+                        return (parts[0], int.TryParse(Regex.Match(parts.Last(), @"^(\d+)% owned").Groups[1].Value, out var pc) ? pc : -1);
+                    }).ToList();
+                }
+                List<string> Shorts() => ShortRows().Select(x => x.title).ToList();
+                var unlockedFirst = _editor.DebugRecipeMenuRows().SkipWhile(r => !r.StartsWith("# UNLOCKED")).Skip(1).TakeWhile(r => !r.StartsWith("# ")).ToList();
+                var orders = new List<(string sort, List<string> rows)> { (Picker.DebugSort, Shorts()) };
+                var pcts = new List<int>();
+                for (int k = 0; k < 3; k++) { yield return Press(Key.F2); orders.Add((Picker.DebugSort, Shorts())); if (k == 2) pcts = ShortRows().Select(x => x.pct).ToList(); }
+                var titles = shorts.ToDictionary(n => n, TitleOf);
+                var newestR = shorts.OrderByDescending(n => stampOf[n]).ThenBy(n => shorts.IndexOf(n)).Select(n => titles[n]).ToList();
+                var wantOrders = new[]
+                {
+                    ("Newest first", newestR),
+                    ("Strongest first", shorts.OrderByDescending(n => elo[n]).ThenBy(n => newestR.IndexOf(titles[n])).Select(n => titles[n]).ToList()),
+                    ("A-Z", shorts.Select(n => titles[n]).OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList()),
+                };
+                bool sortsOk = shorts.Count >= 10 && orders.Count == 4;
+                for (int k = 0; k < 3 && sortsOk; k++) sortsOk &= orders[k].sort == wantOrders[k].Item1 && orders[k].rows.SequenceEqual(wantOrders[k].Item2);
+                // Most owned: within the group, owned high to low (ties keep the order before).
+                sortsOk &= orders[3].sort == "Most owned" && orders[3].rows.Count == shorts.Count && pcts.All(p => p >= 0) && pcts.SequenceEqual(pcts.OrderByDescending(o => o));
+                Report($"the four sorts (F2) order each group, NEED MORE CARDS here: {string.Join("; ", orders.Select(o => $"{o.sort}: {string.Join(", ", o.rows.Take(3))}..."))} (owned {string.Join(", ", pcts)}); the groups keep their places",
+                    sortsOk && Groups3().SequenceEqual(new[] { "YOUR RECIPES", "UNLOCKED RECIPES", "NEED MORE CARDS" }));
+                List<string> Groups3() => _editor.DebugRecipeMenuRows().Where(r => r.StartsWith("# ")).Select(r => Regex.Replace(r.Substring(2), @" \d+$", "")).ToList();
+                yield return Press(Key.F2); // back to Newest first
+                yield return Press(Key.F2);
+                int keptSort = PlayerPrefs.GetInt(sortPref, -1);
+                yield return Press(Key.Escape);
+                yield return Press(Key.R);
+                var reopenedSort = Picker.DebugSort;
+                // Search: letters go to the box (R too), never the editor; Esc clears, then closes.
+                var target = titles[shorts[Math.Min(3, shorts.Count - 1)]];
+                var query = Regex.Replace(target.ToLowerInvariant(), "[^a-z ]", "").Trim();
+                query = query.Length > 6 ? query.Substring(0, 6) : query;
+                // R with the search row showing is a letter for the search, not the Recipe key.
+                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.R));
+                InputSystem.QueueTextEvent(keys, 'r');
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return Frames(2);
+                bool rIsTyped = Picker.DebugQuery == "r" && _editor.DebugRecipeMenuOpen;
+                yield return Press(Key.Backspace);
+                foreach (var ch in query)
+                {
+                    var key = char.IsLetter(ch) ? (Key)((int)Key.A + (ch - 'a')) : Key.Space;
+                    InputSystem.QueueStateEvent(keys, new KeyboardState(key));
+                    InputSystem.QueueTextEvent(keys, ch);
+                    yield return Frames(2);
+                    InputSystem.QueueStateEvent(keys, new KeyboardState());
+                    yield return Frames(2);
+                }
+                var hits = _editor.DebugRecipeMenuRows().Where(r => !r.StartsWith("# ") && !r.StartsWith("- ")).Select(r => Regex.Replace(r, "^✓ ", "").Split(new[] { " · " }, StringSplitOptions.None)[0]).ToList();
+                bool rTyped = Picker.DebugQuery == query && _editor.DebugRecipeMenuOpen;
+                yield return Shot("recipe-search");
+                yield return Press(Key.Escape);
+                bool cleared = Picker.DebugQuery == "" && _editor.DebugRecipeMenuOpen;
+                yield return Press(Key.Escape);
+                Report($"past 12 recipes the search row shows: R is typed into it (\"r\": {rIsTyped}); typing \"{query}\" goes to it ({rTyped}) and leaves {hits.Count} rows ({string.Join(", ", hits.Take(3))}), {target} among them; Esc clears ({cleared}), then closes ({!_editor.DebugRecipeMenuOpen}); the deck untouched ({Deck() == deckC}); the sort was kept ({keptSort}, reopened on {reopenedSort})",
+                    rIsTyped && rTyped && hits.Contains(target) && hits.Count < shorts.Count + 3 && cleared && !_editor.DebugRecipeMenuOpen
+                    && Deck() == deckC && keptSort == 1 && reopenedSort == "Strongest first" && unlockedFirst.Count == 2);
+                PlayerPrefs.DeleteKey(sortPref);
+                // The search reads the second column too (spec B.3): an owner's name, in no title, leaves that owner's recipes.
+                yield return Press(Key.R);
+                const string ownerWords = "check owner";
+                bool inTitles = _editor.DebugRecipeMenuRows().Any(row => row.Split(new[] { " · " }, StringSplitOptions.None)[0].IndexOf(ownerWords, StringComparison.OrdinalIgnoreCase) >= 0);
+                foreach (var ch in ownerWords)
+                {
+                    var key = char.IsLetter(ch) ? (Key)((int)Key.A + (ch - 'a')) : Key.Space;
+                    InputSystem.QueueStateEvent(keys, new KeyboardState(key));
+                    InputSystem.QueueTextEvent(keys, ch);
+                    yield return Frames(2);
+                    InputSystem.QueueStateEvent(keys, new KeyboardState());
+                    yield return Frames(2);
+                }
+                var ownerHits = _editor.DebugRecipeMenuRows().Where(r => !r.StartsWith("# ") && !r.StartsWith("- ")).Select(r => Regex.Replace(r, "^✓ ", "")).ToList();
+                yield return Press(Key.Escape);
+                yield return Press(Key.Escape);
+                Report($"typing an owner's name (\"{ownerWords}\", in no title: {!inTitles}) leaves that owner's recipes: {Ascii(string.Join(" | ", ownerHits))}",
+                    !inTitles && ownerHits.Count == 1 && ownerHits[0].StartsWith($"{TitleOf(starter)} · Check Owner · ") && !_editor.DebugRecipeMenuOpen);
+                // No recipe at all: the Picker says so in one line that can't be picked.
                 _editor.RecipeDecks = () => new List<string>();
                 _editor.MyRecipeDecks = () => new List<Deck>();
                 _editor.DebugResetRecipes();
                 var deckN = Deck();
                 yield return Click(_editor.DebugRecipeButtonOnScreen);
                 var none = _editor.DebugRecipeMenuRows();
+                var emptySort = Picker.DebugSort;
+                var emptyFooter = Picker.DebugFooter;
+                var emptyPanel = Picker.DebugPanelOnScreen;
+                bool emptyInside = emptyPanel is Rect ep && ep.xMin >= -0.5f && ep.yMin >= -0.5f && ep.xMax <= Screen.width + 0.5f && ep.yMax <= Screen.height + 0.5f;
                 yield return Shot("recipe-menu-empty");
                 yield return Press(Key.Enter);
-                Report($"with none ready the menu shows one row that can't be picked ({Ascii(string.Join(" | ", none))}); Enter changes nothing ({Deck() == deckN}, open {_editor.DebugRecipeMenuOpen})",
-                    none.Count == 1 && none[0].StartsWith("- No recipes yet: beat a duelist") && Deck() == deckN && _editor.DebugRecipeMenuOpen);
+                Report($"with none ready the Picker shows one line that can't be picked ({Ascii(string.Join(" | ", none))}); Enter changes nothing ({Deck() == deckN}, open {_editor.DebugRecipeMenuOpen}); no sort chip (\"{emptySort}\"), no second action in its footer (\"{emptyFooter}\"), its panel on screen ({emptyPanel})",
+                    none.Count == 1 && none[0].StartsWith("- No recipes yet: beat a duelist") && Deck() == deckN && _editor.DebugRecipeMenuOpen
+                    && emptySort == "" && !emptyFooter.Contains("build as a new deck") && !emptyFooter.Contains("sort") && emptyInside);
                 yield return Press(Key.Escape);
-                // DebugRecipe (the old cycling, for the checks) still builds.
+                // DebugRecipe (the old cycling, for the checks) still builds, and never a NEED MORE CARDS recipe.
                 _editor.RecipeDecks = () => new List<string> { starter, profile.Deck };
                 _editor.MyRecipeDecks = () => new List<Deck>();
                 _editor.DebugResetRecipes();
                 int recipeLeft = _editor.DebugRecipe(out var cycled);
-                Report($"DebugRecipe still builds a recipe ({recipeLeft} problems; \"{cycled}\"), no menu ({_editor.DebugRecipeMenuOpen})",
+                Report($"DebugRecipe still builds a recipe ({recipeLeft} problems; \"{cycled}\"), no Picker ({_editor.DebugRecipeMenuOpen})",
                     recipeLeft == 0 && cycled.Contains("you own 100% of it") && !cycled.Contains("Click Recipe again") && !_editor.DebugRecipeMenuOpen);
+                _editor.RecipeDecks = () => shorts.Take(3).ToList();
+                _editor.DebugResetRecipes();
+                var (noneFirst, _) = _editor.DebugNoRecipeTwice();
+                _editor.DebugResetRecipes();
+                _editor.DebugRecipe(out var shortCycled);
+                Report($"with only NEED MORE CARDS recipes the Recipe cycling builds none (\"{Plain(shortCycled)}\")",
+                    shortCycled.StartsWith("You don't own enough of any unlocked recipe yet") || shortCycled.StartsWith("Still none ready"));
                 _editor.RecipeDecks = keepDecks;
                 _editor.MyRecipeDecks = keepMine;
                 _editor.RecipeSource = keepSource;
+                _editor.RecipeStamp = keepStamp;
+                _editor.DeckRatings = keepRatings;
                 _editor.DebugResetRecipes();
+                if (sortBefore is int sb) PlayerPrefs.SetInt(sortPref, sb); else PlayerPrefs.DeleteKey(sortPref);
+                PlayerPrefs.Save();
+                // The deck the check saved goes, so the rows after see the campaign's decks as before.
+                if (File.Exists(DeckFile("check zombies"))) { File.Delete(DeckFile("check zombies")); _library.Refresh(); }
             }
             _editor.Close();
             _campaign.Save();

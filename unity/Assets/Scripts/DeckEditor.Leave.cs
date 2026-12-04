@@ -17,6 +17,8 @@ namespace YgoCampaign.Game
         private Text? _leaveTitle;
         /// <summary>What waits for the answer: leave, a new deck, another deck.</summary>
         private Action? _leaveAction;
+        /// <summary>What the question is for when it isn't leaving ("build": the recipe Picker's "Build as a new deck"), for its words.</summary>
+        private string? _leaveFor;
         private GameObject _unsavedDot = null!;
 
         /// <summary>A 10 px dot in the Warn colour inside the Save button's top-right corner; it never takes the pointer.</summary>
@@ -101,13 +103,15 @@ namespace YgoCampaign.Game
         {
             if (_leaveDialog == null) return;
             var action = _leaveAction;
+            var leaveFor = _leaveFor;
+            _leaveFor = null;
             CloseLeaveDialog();
             switch (answer)
             {
                 case "save":
                     Save();
                     if (!_dirty) action?.Invoke();
-                    else if (_savePrompt != null) SetStatus("Choose how to save, then leave.");
+                    else if (_savePrompt != null) SetStatus(leaveFor == "build" ? "Choose how to save, then build the recipe as a new deck again." : "Choose how to save, then leave.");
                     break;
                 case "discard":
                     ClearRecovery();

@@ -428,8 +428,14 @@ namespace YgoCampaign.Game
             // the campaign editor's Import .ydk keeps a file as one.
             // The recipe menu's second column: who plays each unlocked recipe deck.
             _editor.RecipeSource = deck => _campaign.Profile == null ? ""
-                : string.Join(" / ", RecipeBook.Unlocked(_campaign.Circuits, _campaign.Profile).Where(r => r.Deck == deck).Select(r => r.Owner.Name).Distinct());
+                : string.Join(" / ", UnlockedRecipesNow().Where(r => r.Deck == deck).Select(r => r.Owner.Name).Distinct());
             _editor.MyRecipeDecks = () => _campaign.Profile == null ? new List<Deck>() : _campaign.MyRecipes.All();
+            // The recipe Picker's "Newest first" (the Recipe Book's unlock stamps) and every editor Picker's stars; the bot
+            // Picker's MET group (PICKERS spec P2).
+            _editor.RecipeStamp = deck => _campaign.Profile is Profile stampProfile
+                ? UnlockedRecipesNow().Where(r => r.Deck == deck).Select(r => RecipeBook.StampOf(r, stampProfile)).DefaultIfEmpty(0).Max() : 0;
+            _editor.DeckRatings = _campaign.Ratings;
+            _editor.MetDuelist = MetDuelist;
             _editor.ImportRecipe = path => (_campaign.ImportRecipe(path, out var status), status);
             _scenes = gameObject.AddComponent<CampaignScenes>();
             _scenes.Init(_cardPack);
@@ -624,6 +630,10 @@ namespace YgoCampaign.Game
             _tagSetup = gameObject.AddComponent<TagSetupScreen>();
             _tagSetup.Init(_roster, IsFreeCharacter, c => c < 0 ? _allDecks : DeckChoices(_roster[c]));
             _tagSetup.PartnerQuote = PartnerQuote;
+            _tagSetup.PickerData = new DuelistPickerData
+            {
+                Met = MetDuelist, DeckTitle = CachedDeckTitle, Stars = d => DeckStrength.StarsFor(_campaign.Ratings, d), BanlistOf = DeckBanlistNote,
+            };
             _tagSetup.Start += lineup =>
             {
                 seed++;
@@ -6375,6 +6385,78 @@ namespace YgoCampaign.Game
             ShowPicks();
         }
 
+        /// <summary>The recipes unlocked on the loaded save, worked out once a frame (the recipe Picker asks for each row's owner and stamp).</summary>
+        private List<Recipe> UnlockedRecipesNow()
+        {
+            var profile = _campaign.Profile;
+            if (profile == null) return new List<Recipe>();
+            if (_unlockedFrame != Time.frameCount || !ReferenceEquals(_unlockedFor, profile))
+            {
+                _unlockedNow = RecipeBook.Unlocked(_campaign.Circuits, profile);
+                _unlockedFrame = Time.frameCount;
+                _unlockedFor = profile;
+            }
+            return _unlockedNow;
+        }
+        private List<Recipe> _unlockedNow = new List<Recipe>();
+        private int _unlockedFrame = -1;
+        private Profile? _unlockedFor;
+
+        // ---- The Free Duel's Pickers (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md B.4, A6) -----------------------------
+
+        /// <summary>The duelist and deck Pickers' data: the roster, who's open in free play, who you've met, titles and stars.</summary>
+        private DuelistPickerData FreePickerData() => new DuelistPickerData
+        {
+            Roster = _roster, Offered = IsFreeCharacter, Met = MetDuelist, DeckTitle = CachedDeckTitle,
+            Stars = d => DeckStrength.StarsFor(_campaign.Ratings, d), BanlistOf = DeckBanlistNote,
+        };
+
+        /// <summary>You've met a duelist: the campaign save holds a win or a loss against them.</summary>
+        private bool MetDuelist(string id) => _campaign?.Profile is Profile p && (p.Wins.ContainsKey(id) || p.Losses.ContainsKey(id));
+
+        /// <summary>A deck's title, remembered for built-in decks (a Picker of 150 decks reads each file once a session; your own decks are read each time).</summary>
+        private string CachedDeckTitle(string deck)
+        {
+            if (_library.IsOwn(deck)) return DeckTitle(deck);
+            if (!_deckTitles.TryGetValue(deck, out var title)) _deckTitles[deck] = title = DeckTitle(deck);
+            return title;
+        }
+        private readonly Dictionary<string, string> _deckTitles = new Dictionary<string, string>();
+
+        /// <summary>The ban list a deck was built for (its "banlist" note; "" with none).</summary>
+        private string DeckBanlistNote(string deck) => _library.Contains(deck) ? _library.Load(deck).Note("banlist") : "";
+
+        /// <summary>CHOOSE A DUELIST for a Free Duel seat ("You" on the left seat only): a pick sets it and their first deck, as a step did.</summary>
+        private void OpenFreeDuelistPicker(int seat)
+        {
+            if (_scenes.ScreenRoot is not RectTransform parent) return;
+            var data = FreePickerData();
+            var spec = DuelistPickers.Duelists("free.duelist", data, offerYou: seat == 0, _pickCharacter[seat], i => i < 0 ? _allDecks : DeckChoices(_roster[i]));
+            Picker.Open(parent, spec, id =>
+            {
+                if (DuelistPickers.IndexOf(id) is not int pick || (pick < 0 && seat != 0) || (pick >= 0 && (pick >= _roster.Count || !IsFreeCharacter(pick)))) return;
+                _pickCharacter[seat] = pick;
+                _pickDeck[seat] = DeckChoicesFor(seat)[0];
+                ShowPicks();
+                ShowFreeDuel();
+            });
+        }
+
+        /// <summary>CHOOSE THEIR DECK for a Free Duel seat: the seat's duelist's own decks first, then every deck A-Z.</summary>
+        private void OpenFreeDeckPicker(int seat)
+        {
+            if (_scenes.ScreenRoot is not RectTransform parent) return;
+            var choices = DeckChoicesFor(seat);
+            var spec = DuelistPickers.Decks("free.deck", FreePickerData(), _pickCharacter[seat], choices, _pickDeck[seat]);
+            Picker.Open(parent, spec, id =>
+            {
+                if (!choices.Contains(id)) return;
+                _pickDeck[seat] = id;
+                ShowPicks();
+                ShowFreeDuel();
+            });
+        }
+
         /// <summary>The Free Duel setup screen: each side's duelist and deck, then Duel! (or Watch).</summary>
         private void ShowFreeDuel()
         {
@@ -6404,8 +6486,8 @@ namespace YgoCampaign.Game
                 return side;
             }
             _scenes.ShowFreeDuel(Describe(0), Describe(1), _pickCharacter[0] < 0,
-                character: (seat, delta) => { CycleCharacter(seat, delta); ShowFreeDuel(); },
-                deck: (seat, delta) => { CycleDeck(seat, delta); ShowFreeDuel(); },
+                character: OpenFreeDuelistPicker,
+                deck: OpenFreeDeckPicker,
                 random: () => { seed++; PickRandom(); ShowFreeDuel(); },
                 start: () =>
                 {

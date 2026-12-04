@@ -646,3 +646,148 @@ Written from the code in the working tree. Where this section and B to F differ,
 - The Windows build.
 - A Steam Deck.
 - Non-US keyboard layouts.
+
+## J. As built (P2, 2026-12-03)
+
+Written from the code in the working tree (JAK-73). Where this section and B to F or I differ, this section is right. No
+engine, rule, DP, CPU or save format change.
+
+### What shipped
+
+- **The editor's recipe Picker** (`DeckEditor.RecipeMenu.cs`). The Recipe button and R open a Picker titled BUILD FROM A
+  RECIPE. Groups: YOUR RECIPES (imported .ydk files), UNLOCKED RECIPES, NEED MORE CARDS (unlocked, under a quarter owned:
+  shown, cannot be built, the preview says why). Search above 12 rows. Sorts: Newest first, Strongest first, A-Z, Most
+  owned, each within its group and kept in PlayerPrefs `picker.sort.editor.recipe`. Choose builds over the open deck as
+  before (Undo reverts). R closes the Picker when it has no search row; with one, R is typed into the search.
+- **"Build as a new deck"** (the button, Shift+Enter, pad Y). It asks the usual "Save changes?" first when the open deck
+  has unsaved changes. Then it builds and opens Save as with the recipe's title filled in ("Title (2)" when the name is
+  taken, cut to the name length limit). Save makes the new deck the open one and leaves the old deck's file untouched.
+  Cancelling Save as (its button, Esc, B or a click outside) puts the editor back exactly as it was: cards, name, Undo and
+  Redo, unsaved state and the recovery copy.
+- **Pickers in place of `< >`:**
+  - Back Alley stake: CHOOSE YOUR STAKE (`DuelController.Alley.cs`, `OpenStakePicker`), spare cards cheapest first.
+  - Tag Cup partner: CHOOSE A PARTNER (`CampaignScreen.cs`, `OpenPartnerPicker`), A-Z. The partner's deck stays a stepper.
+  - Free Duel, each side: CHOOSE A DUELIST (MET, then EVERYONE ELSE; "You" first on the left side) and CHOOSE THEIR DECK
+    (THEIR DECKS, then ALL DECKS A-Z) (`CampaignScenes.cs` `ShowFreeDuel`, `DuelController.cs`).
+  - The tag setup's four seats (`TagSetupScreen.cs`): the same two Pickers; "You" only in the first seat.
+  - The editor's bot test opponent and deck (`DeckEditor.cs`): the same two Pickers, whole roster.
+  - The editor's Seen-in-duels chip (`DeckEditor.cs`): CARDS SEEN IN A DUEL, "All n duels" then the duels newest first.
+  - The dev panel's arrows are unchanged. Short fixed lists stay steppers.
+- **`DuelistPickers.cs` (new):** `DuelistPickerData`, `DuelistPickers.Duelists(...)` and `DuelistPickers.Decks(...)`, shared by
+  the Free Duel, the tag setup and the bot test.
+- **`Picker.cs`:** the Picker's canvas opens above the screen it opens from (`max(32, that canvas + 1)`, so the tag setup's 34
+  stays behind it); the second button is greyed on a disabled row; the footer names the second action ("Shift+Enter build as
+  a new deck", "Y build as a new deck"). Check hooks: `DebugCursorEnabled`, `DebugSecondOnScreen`, `DebugTitle`,
+  `DebugFooterWidths`.
+- Closing the editor closes its own Pickers (ids starting "editor."). Another screen's Picker stays.
+- The app checks: `-pickercheck` rows named "P2..." (`DuelController.PickerCheck.cs`) and the recipe rows of `-editorcheck`
+  rewritten for the Picker (`DuelController.EditorCheck.cs`).
+
+### Interface as built
+
+- `PickerSpec.Second` (a label and an action) now has a user: the recipe Picker's "Build as a new deck". It is called with the
+  row's id. It does nothing on a disabled row.
+- `DuelistPickers.Duelists(id, data, offerYou, current, decksOf)` and `DuelistPickers.Decks(id, data, who, choices, current)`.
+  Row ids are a roster index, `DuelistPickers.You` for you, and a deck name. Previews are built only when the cursor lands
+  on a row.
+- `DuelistPickerData` holds `Roster`, `Offered`, `Met`, `DeckTitle`, `Stars` and `BanlistOf`. Each screen fills it:
+  `FreePickerData` (`DuelController.cs`), `TagSetupScreen.PickerData` (set by the game after `Init`) and the editor's own.
+- Picker ids: `free.duelist`, `free.deck`, `tag.duelist`, `tag.deck`, `tag.partner`, `alley.stake`, `editor.bot`,
+  `editor.bot.deck`, `editor.seen`, `editor.recipe`. The recipe Picker's sort id is `editor.recipe` (PlayerPrefs
+  `picker.sort.editor.recipe`).
+- `DeckEditor` gained `RecipeStamp`, `DeckRatings` and `MetDuelist` (set by `DuelController`), and `DebugNameDialogInput`.
+  The recipe Picker's ids are recipe deck names.
+- The Free Duel's `ShowFreeDuel` takes `Action<int>` for the duelist and the deck (it took `Action<int, int>` with a delta).
+  Its buttons "duelist0/1" and "deck0/1" open the Pickers; "Change deck" is gone.
+
+### Deviations
+
+- **The bot test lists the whole roster,** as its arrows did, not only the duelists open in free play.
+- **MET means the save holds a win or a loss against that duelist** (`MetDuelist`). With no save, everyone is under EVERYONE
+  ELSE.
+- **The same duelist may sit in two tag seats,** as before.
+- **The partner row's right column is the first part of the bond line** (or "full strength" for the Shop Regular).
+- **The Seen rows are titled** "Last duel", "The duel before" and "{n} duels back", with the opponent and date beside them.
+- **An empty recipe Picker has no preview pane** (it shows the line Recipe used to say).
+- **Cancelling Save as does not take back** the wishlist entries or owed grants a build triggers. A plain pick never did either.
+- **The stake's `stake<` and `stake>` check hooks still step;** `stake` opens the Picker.
+- **The partner deck stepper did not gain keys.** That is left for stage C1.
+- **The left stick still does not step a Picker** (as in P1).
+
+### Review findings and what was done
+
+1. and 2. "Build as a new deck" could orphan the open deck's unsaved edits, and cancelling left the recipe over the open
+   deck. Fixed: the question comes first, and cancel restores the editor.
+3. The editor's bot and Seen Pickers stayed open when the editor was closed from outside. Fixed.
+4. The partner Picker ticked nothing on a save that never chose a partner. Fixed: it ticks the partner the cup shows.
+5. The partner deck stepper has no keys. Not done: it belongs to stage C1.
+6. The recipe Picker looked unlocks up once per row. Fixed: once per open, with an open-time row (see the test pass, 1).
+7. The longer footer might not fit. Measured: 775 px (keys) and 593 px (pad) in 1,072 px. A row now checks it.
+8. The suggested name could lose its " (2)". Fixed.
+
+### Test pass findings and what was done
+
+Found by the independent test pass on a fresh build, fixed in a second round:
+
+1. The open-time row allowed "100 ms plus a frame", and that frame grew with the slowness it should catch (a 180 ms sleep
+   passed); on a fast frame it failed at random. Fixed: fixed limits, a cold open at most 150 ms and a warm one at most
+   100 ms. Measured: 90 to 109 ms cold, about 49 ms warm. The cold path was not made faster.
+2. The empty recipe Picker drew its sort chip about 100 px past the panel's right edge and offered "Build as a new deck"
+   with nothing to build. Fixed: an empty one has no sorts and no second action; the "with none ready" row checks it.
+3. Search by the second column had no row. Added (an owner's name finds their recipe). Search words still have no row.
+4. With `-pickersave`, 12 of the P2 rows failed: the save's queued story, then the campaign screen it opens, sat over the
+   editor. Fixed in the check (`ClearOverlaysForP2`). The P2 rows run on the check's own save in both modes.
+5. Stake cards of equal value had no stable order. Fixed: value, then card name; the Picker and `stake<` / `stake>` agree.
+   No row tests the tie order.
+
+Left as it is:
+- Two copies of one card with the same rarity and value show as identical stake rows (they are separate copies).
+- A long second column shrinks to the Floor and is then cut with "...", so row text sizes vary a little.
+- The Free Duel deck list is re-read only when the deck editor closes (older than this stage), so a deck saved in this
+  session shows there after the editor has closed once.
+- `-alleycheck`'s Back Alley table "Puts up" line can run out of room when a long random card name comes up (1 run in 4 here;
+  `CampaignScreen.Alley.cs`, not this stage).
+
+### Default chosen
+
+- "Build as a new deck" asks "Save changes?" first on an unsaved deck, and cancelling Save as puts the editor back as it
+  was. Reason: choosing "as a new deck" must never cost the open deck.
+- "Build as a new deck" fills "Title (2)" when the plain title is taken (a built-in recipe's file is named like its title,
+  so the plain title nearly always clashes and the dialog would refuse it).
+- The cyclers that became Pickers lost their `<` `>` arrows (B.1: only the two deck Pickers keep them).
+- The bot test lists the whole roster.
+- MET means a win or a loss on the save; with no save, everyone is under EVERYONE ELSE.
+- The same duelist may sit in two seats.
+- The partner row's right column is the first part of the bond line.
+- The Seen rows are titled "Last duel", "The duel before" and "{n} duels back".
+- An empty recipe Picker has no preview pane.
+- Cancelling Save as leaves the wishlist entries and owed grants a build triggered.
+- The partner deck stepper has no keys until stage C1.
+- No stick stepping in a Picker until stage C1.
+
+### Checked by
+
+- `-pickercheck` rows "P2.A2" (stake), "P2.A4" (partner), "P2.A6" and "P2.A7" (Free Duel, dev panel arrows), "P2.A8" (tag
+  setup), "P2.A10" and "P2.A12" (bot test, Seen in duels), "P2.E" (the recipe Picker on a real save) and "P2.6" (footer and
+  layout at three sizes).
+- `-editorcheck` recipe rows: the groups, the ticks, NEED MORE CARDS, the keys and R, Undo, search, the empty line, and
+  "Build as a new deck" (the question first, Save as, Save, cancel restoring).
+- On the final Mac build (2026-12-03), all 0 FAIL: `-pickercheck` 71 ok (74 with `-pickersave` on a copy of a real save),
+  `-editorcheck` 220, `-tagcheck` 11, `-alleycheck` 230, `-campaigncheck` 453, `-shopcheck` 175, `-laddercheck` 42,
+  `-layoutcheck` 85, `-daytimecheck` 26, `-weekendcheck` 116, `-calendarcheck` 29, `-searchcheck` 89, `-focuscheck` 94.
+- Harness, all 0 FAIL: `--campaign-test`, `--texts-check`, `--deckbuilding-test`, `--career-test` 104, `--calendar-test` 102,
+  `--daytime-test` 80, `--weekend-test --tournament` 86, `--road-test` 95, `--champions-test` 44. Nothing under `src/`,
+  `campaign/`, `personalities/` or `decks/` changed.
+- Each new row was shown to fail with its feature broken, by the builder (four mutant builds) and by the test pass (one of
+  its own). Rows no break was aimed at: the A4 `DebugPickPartner` row, the A6 "typing finds" row and the editor's "Up and
+  Down" row (these failed only as knock-ons), and the stake tie order (no row).
+- Mods decks with a 64-character name, rich-text tags in a title, and "<" and "&" in names: the tags show as plain text,
+  long titles shrink and end in "...", the text rule stays clean.
+
+### Not verified
+
+- A physical controller (the check uses a test gamepad).
+- A real mouse wheel.
+- The Windows build.
+- A Steam Deck.
+- Cancelling Save as after a build that changed the wishlist: the wishlist is not restored, by design (see Deviations).

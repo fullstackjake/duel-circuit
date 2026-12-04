@@ -584,10 +584,11 @@ namespace YgoCampaign.Game
         // ---------------------------------------------------------------- Free Duel
 
         /// <summary>
-        /// Free Duel setup, versus style: each side's duelist and deck with arrows to change them (the left side can be
-        /// you), then Duel! (or Watch, when two characters play), a random opponent, or Back.
+        /// Free Duel setup, versus style: each side's duelist and deck, each a select box that opens its Picker (PICKERS spec
+        /// A6: <paramref name="character"/> and <paramref name="deck"/> open them for a seat; the left side can be you), then
+        /// Duel! (or Watch, when two characters play), a random opponent, or Back. Buttons "duelist0/1" and "deck0/1" for checks.
         /// </summary>
-        public void ShowFreeDuel(Side left, Side right, bool youPlay, Action<int, int> character, Action<int, int> deck, Action random,
+        public void ShowFreeDuel(Side left, Side right, bool youPlay, Action<int> character, Action<int> deck, Action random,
             Action start, Action back)
         {
             var root = Fresh();
@@ -596,20 +597,28 @@ namespace YgoCampaign.Game
             Typography.Strong(Ui.Text(Ui.Box(root, 0, 18, 1920, 50), "FREE DUEL", TextRole.Title, T.Sign));
             Ui.Text(Ui.Box(root, 0, 68, 1920, 34), "Pick who plays and with which deck. The left side can be you, or a character to watch.", TextRole.Label,
                 T.TextMuted);
-            DrawSide(left, 80, Ui.Hex("#4C8DFF"), arrows: true); // (both sides have deck arrows here)
-            DrawSide(right, 1060, Ui.Hex("#FF5A5A"), arrows: true);
+            // Each side's deck line is a select box (its Picker); "arrows: true" keeps the deck line's room as it was beside the
+            // arrows these replaced (the line ends short of where the "<" stood).
+            _freeBoxes.Clear();
+            DrawSide(left, 80, Ui.Hex("#4C8DFF"), arrows: true, openDeck: () => deck(0));
+            _freeBoxes["deck0"] = _deckBox;
+            Buttons["deck0"] = () => deck(0);
+            DrawSide(right, 1060, Ui.Hex("#FF5A5A"), arrows: true, openDeck: () => deck(1));
+            _freeBoxes["deck1"] = _deckBox;
+            Buttons["deck1"] = () => deck(1);
+            Buttons.Remove("Change deck");
             var vs = Ui.Text(Ui.Box(root, 860, 360, 200, 160), "VS", TextRole.Display, T.Text);
             Typography.Strong(vs);
             vs.gameObject.AddComponent<Outline>().effectColor = T.Scrim.WithAlpha(0.8f);
-            // Arrows for the duelist (beside the name) and the deck (beside the deck line); these redraw, not close.
+            // The duelist's select box where the name's arrows stood (beside the name): it opens CHOOSE A DUELIST.
             for (int seat = 0; seat < 2; seat++)
             {
                 float x = seat == 0 ? 80 : 1060;
                 int s = seat;
-                Arrow(x + 620, 186, "<", () => character(s, -1));
-                Arrow(x + 700, 186, ">", () => character(s, +1));
-                Arrow(x + DeckArrowAt, 650, "<", () => deck(s, -1));
-                Arrow(x + DeckArrowAt + 80, 650, ">", () => deck(s, +1));
+                var box = Picker.SelectBox(_root, x + 620, 186 - ArrowRise, 144, ArrowHeight, "", () => character(s), "Choose a duelist", 144, "Change ▾");
+                box.name = $"DuelistBox{s}";
+                _freeBoxes[$"duelist{s}"] = box;
+                Buttons[$"duelist{s}"] = () => character(s);
             }
             Button(760, 940, 400, 80, youPlay ? "Duel!" : "Watch", start, 32, T.Primary);
             Button(1200, 950, 300, 60, "Random opponent", random, 20);
@@ -626,6 +635,13 @@ namespace YgoCampaign.Game
             Buttons[$"{label}@{x}:{y}"] = click;
             _arrowRects.Add((RectTransform)b.transform);
         }
+
+        /// <summary>The Free Duel's select boxes ("duelist0", "deck1"...), as last drawn.</summary>
+        private readonly Dictionary<string, RectTransform?> _freeBoxes = new Dictionary<string, RectTransform?>();
+
+        /// <summary>For checks: the centre on screen of a Free Duel select box ("duelist0", "duelist1", "deck0", "deck1"); null when not drawn.</summary>
+        public Vector2? DebugFreeBoxOnScreen(string key) => _freeBoxes.TryGetValue(key, out var rt) && rt != null && rt.gameObject.activeInHierarchy
+            ? RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center)) : (Vector2?)null;
 
         /// <summary>The versus deck line's Picker (PICKERS spec B.1): its select box opens it; null when that versus has none.</summary>
         private Action? _openDeck;

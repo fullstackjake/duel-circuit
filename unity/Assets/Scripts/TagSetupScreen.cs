@@ -38,6 +38,11 @@ namespace YgoCampaign.Game
         public Func<Personality, string, string>? PartnerQuote;
         public event Action? Back;
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;
+        /// <summary>
+        /// What the seats' Pickers show (PICKERS spec A8): who you've met, deck titles, stars and ban lists. The roster and who's
+        /// open in free play are this screen's own (Init); set by the game after Init.
+        /// </summary>
+        public DuelistPickerData PickerData = new DuelistPickerData();
 
         /// <param name="decksFor">Deck choices for a roster index (-1 = you: every deck).</param>
         public void Init(List<Personality> roster, Func<int, bool> isFree, Func<int, List<string>> decksFor)
@@ -85,27 +90,40 @@ namespace YgoCampaign.Game
             _lineup.Decks[slot] = _decksFor(_lineup.Characters[slot])[0];
         }
 
-        private void Cycle(int slot, int delta)
+        /// <summary>
+        /// CHOOSE A DUELIST for a seat: the duelists open in free play (and You, in the first seat only), as the arrows stepped;
+        /// a duelist already in another seat may be picked again, as before. A pick sets them and their first deck.
+        /// </summary>
+        private void OpenDuelistPicker(int slot)
         {
-            int n = _roster.Count + 1, pick = _lineup.Characters[slot];
-            for (int tries = 0; tries < n; tries++)
+            var data = Data();
+            var spec = DuelistPickers.Duelists("tag.duelist", data, offerYou: slot == 0, _lineup.Characters[slot], i => _decksFor(i));
+            Picker.Open(_root, spec, id =>
             {
-                pick = (pick + 1 + delta + n) % n - 1;
-                // Only the first slot can be you; every other slot is a duelist open in free play.
-                if ((pick < 0 && slot == 0) || (pick >= 0 && _isFree(pick))) break;
-            }
-            _lineup.Characters[slot] = pick;
-            _lineup.Decks[slot] = _decksFor(pick)[0];
-            Show();
+                if (DuelistPickers.IndexOf(id) is not int pick || (pick < 0 && slot != 0) || (pick >= 0 && (pick >= _roster.Count || !_isFree(pick)))) return;
+                _lineup.Characters[slot] = pick;
+                _lineup.Decks[slot] = _decksFor(pick)[0];
+                Show();
+            });
         }
 
-        private void CycleDeck(int slot, int delta)
+        /// <summary>CHOOSE THEIR DECK for a seat: the seat's duelist's own decks first, then every deck A-Z.</summary>
+        private void OpenDeckPicker(int slot)
         {
-            var decks = _decksFor(_lineup.Characters[slot]);
-            int i = Math.Max(0, decks.IndexOf(_lineup.Decks[slot]));
-            _lineup.Decks[slot] = decks[(i + delta + decks.Count) % decks.Count];
-            Show();
+            var choices = _decksFor(_lineup.Characters[slot]);
+            var spec = DuelistPickers.Decks("tag.deck", Data(), _lineup.Characters[slot], choices, _lineup.Decks[slot]);
+            Picker.Open(_root, spec, id =>
+            {
+                if (!choices.Contains(id)) return;
+                _lineup.Decks[slot] = id;
+                Show();
+            });
         }
+
+        private DuelistPickerData Data() => new DuelistPickerData
+        {
+            Roster = _roster, Offered = _isFree, Met = PickerData.Met, DeckTitle = PickerData.DeckTitle, Stars = PickerData.Stars, BanlistOf = PickerData.BanlistOf,
+        };
 
         private void Show()
         {
@@ -126,14 +144,17 @@ namespace YgoCampaign.Game
                 var style = c < 0 ? "You play this seat; your partner plays theirs." : _roster[c].StyleSummary;
                 const float L = 236, W = 530;
                 Ui.Text(Ui.Box(panel, L, 20, W, 30), SlotTitles[slot], TextRole.Small, new Color(1, 1, 1, 0.5f), TextAnchor.MiddleLeft);
-                Ui.BoxButton(panel, L, 58, 44, 56, "<", () => Cycle(s, -1), TextRole.Heading);
-                var whoText = Ui.Text(Ui.Box(panel, L + 50, 58, W - 100, 56), who, who.Length > 30 ? TextRole.Label : TextRole.Heading, Color.white);
-                Typography.Strong(whoText);
-                Ui.BoxButton(panel, L + W - 44, 58, 44, 56, ">", () => Cycle(s, +1), TextRole.Heading);
+                // The seat's duelist and deck: select boxes that open their Pickers (PICKERS spec A8; the arrows went).
+                var whoBox = Picker.SelectBox(panel, L, 58, W, 56, "", () => OpenDuelistPicker(s), "Choose a duelist");
+                whoBox.name = $"DuelistBox{s}";
+                _boxes[s * 2] = whoBox;
+                if (whoBox.Find("Label")?.GetComponentInChildren<Text>() is Text whoText) Ui.OneLine(Ui.Plain(whoText, who), UiTheme.Floor);
                 Ui.Text(Ui.Box(panel, L, 120, W, 28), style, TextRole.Small, new Color(0.75f, 0.78f, 0.86f));
-                Ui.BoxButton(panel, L, 160, 44, 52, "<", () => CycleDeck(s, -1), TextRole.Heading);
-                Ui.Text(Ui.Box(panel, L + 50, 160, W - 100, 52), $"Deck: {CampaignState.SlugTitle(_lineup.Decks[slot])}", TextRole.Subhead, Color.white);
-                Ui.BoxButton(panel, L + W - 44, 160, 44, 52, ">", () => CycleDeck(s, +1), TextRole.Heading);
+                var deckBox = Picker.SelectBox(panel, L, 160, W, 52, "", () => OpenDeckPicker(s), "Choose a deck");
+                deckBox.name = $"DeckBox{s}";
+                _boxes[s * 2 + 1] = deckBox;
+                if (deckBox.Find("Label")?.GetComponentInChildren<Text>() is Text deckText)
+                    Ui.OneLine(Ui.Plain(deckText, $"Deck: {CampaignState.SlugTitle(_lineup.Decks[slot])}"), UiTheme.Floor);
                 // Your partner says their partner line (the duel's own PartnerQuote: TagPartners.Greeting); everyone else, their intro.
                 var said = c < 0 ? "" : slot == 1 && _lineup.YouPlay && PartnerQuote != null
                     ? PartnerQuote(_roster[c], _lineup.Decks[slot])
@@ -144,6 +165,15 @@ namespace YgoCampaign.Game
             }
             _status.text = _lineup.YouPlay ? "You lead your team. When it's your partner's turn, they play it." : "Watching four duelists.";
         }
+
+        private readonly RectTransform?[] _boxes = new RectTransform?[8];
+
+        /// <summary>For checks: the centre on screen of a seat's duelist box (<paramref name="deck"/> false) or deck box; null when not drawn.</summary>
+        public Vector2? DebugBoxOnScreen(int slot, bool deck) => _boxes[slot * 2 + (deck ? 1 : 0)] is RectTransform rt && rt != null && rt.gameObject.activeInHierarchy
+            ? RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center)) : (Vector2?)null;
+
+        /// <summary>For checks: opens a seat's duelist (or deck) Picker, as a click on its box does.</summary>
+        public void DebugOpenPicker(int slot, bool deck) { if (deck) OpenDeckPicker(slot); else OpenDuelistPicker(slot); }
 
         /// <summary>For automated checks: the lineup and starting it.</summary>
         public TagLineup DebugLineup => _lineup;

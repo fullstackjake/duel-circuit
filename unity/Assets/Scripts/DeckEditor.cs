@@ -849,12 +849,13 @@ namespace YgoCampaign.Game
             _odds.supportRichText = true;
 
             Label(20, 814, 360, 24, "TEST AGAINST A BOT", 13).color = T.Caption;
-            Button(20, 842, 34, 30, "<", () => CycleOpponent(-1));
-            _opponentLabel = Label(58, 842, 284, 30, "", 15, TextAnchor.MiddleCenter);
-            Button(346, 842, 34, 30, ">", () => CycleOpponent(+1));
-            Button(20, 878, 34, 30, "<", () => CycleOpponentDeck(-1));
-            _opponentDeckLabel = Label(58, 878, 284, 30, "", 15, TextAnchor.MiddleCenter);
-            Button(346, 878, 34, 30, ">", () => CycleOpponentDeck(+1));
+            // The bot and its deck: select boxes that open their Pickers (PICKERS spec A10; the arrows went).
+            _opponentBox = Picker.SelectBox(_root, 20, 842, 360, 30, "", OpenOpponentPicker, "Choose a duelist", 30);
+            _opponentBox.name = "OpponentBox";
+            _opponentLabel = _opponentBox.Find("Label").GetComponentInChildren<Text>();
+            _opponentDeckBox = Picker.SelectBox(_root, 20, 878, 360, 30, "", OpenOpponentDeckPicker, "Choose their deck", 30);
+            _opponentDeckBox.name = "OpponentDeckBox";
+            _opponentDeckLabel = _opponentDeckBox.Find("Label").GetComponentInChildren<Text>();
             Button(20, 916, 220, 34, "Play 100 games", RunTest);
             Button(250, 916, 130, 34, "Cancel", () => { _tester.Cancel(); ShowTestProgress(); });
             _testResult = Label(20, 958, 360, 112, "Your deck plays quick games against the bot, alternating who goes first.", 14, TextAnchor.UpperLeft);
@@ -1348,6 +1349,54 @@ namespace YgoCampaign.Game
             return $"vs {d.Opponent} · {d.When.Day} {d.When.ToString("MMM", System.Globalization.CultureInfo.InvariantCulture)}";
         }
 
+        private RectTransform? _seenDuelBox;
+
+        /// <summary>
+        /// CARDS SEEN IN A DUEL (PICKERS spec A12): "All n duels" first, then the kept duels newest first (each with its
+        /// opponent and date); a pick shows that duel's cards, as a step of the chip did.
+        /// </summary>
+        private void OpenSeenDuelPicker()
+        {
+            if (Picker.AnyOpen || _seenLog.Duels.Count == 0) return;
+            var duels = _seenLog.Duels.ToList();
+            var items = new List<PickerItem>
+            {
+                new PickerItem
+                {
+                    Id = "-1", Title = SeenDuelLabel(-1), Second = "any opponent", Right = "", SearchWords = "all any",
+                    Preview = () => $"The cards your opponents showed in your last {duels.Count} duels, newest first.",
+                },
+            };
+            for (int i = 0; i < duels.Count; i++)
+            {
+                var d = duels[i];
+                var when = d.When.ToString("d MMM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                items.Add(new PickerItem
+                {
+                    Id = i.ToString(), Title = i == 0 ? "Last duel" : i == 1 ? "The duel before" : $"{i + 1} duels back", Second = d.Opponent, Right = when,
+                    Group = "DUELS", SearchWords = d.Mode, Tone = PickerTone.Muted,
+                    Preview = () => $"vs {d.Opponent} ({d.Mode}), {d.When.ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)}: {d.Cards.Count} cards seen.",
+                });
+            }
+            var spec = new PickerSpec
+            {
+                Id = "editor.seen", Title = "CARDS SEEN IN A DUEL", CurrentId = _seenDuel.ToString(), Items = items, Noun = "choices",
+                Empty = "Cards your opponents play show here after a duel.",
+            };
+            Picker.Open(_root, spec, id =>
+            {
+                if (!IsOpen || !int.TryParse(id, out var at) || at < -1 || at >= _seenLog.Duels.Count) return;
+                _seenDuel = at;
+                RunSearch();
+            });
+        }
+
+        /// <summary>For checks: the Seen in duels select box's centre on screen (null when not drawn), and opening it as a click does.</summary>
+        public Vector2? DebugSeenDuelBoxOnScreen => _seenDuelBox != null && _seenDuelBox.gameObject.activeInHierarchy ? OnScreen(_seenDuelBox) : (Vector2?)null;
+        public void DebugOpenSeenDuelPicker() => OpenSeenDuelPicker();
+        /// <summary>For checks: the duel the Seen in duels scope shows (-1 for all of them).</summary>
+        public int DebugSeenDuelIndex => _seenDuel;
+
         private void CycleSeenDuel(int delta)
         {
             int options = _seenLog.Duels.Count + 1; // all, then each duel
@@ -1447,20 +1496,22 @@ namespace YgoCampaign.Game
             if (_scope == ScopeSeen && _seenLog.Duels.Count > 0)
             {
                 // The duel picker: all kept duels, the last one, then each one by opponent and day (click / right-click).
+                // A select box (PICKERS spec A12): it opens CARDS SEEN IN A DUEL; the click / right-click stepping went.
                 var label = SeenDuelLabel(_seenDuel);
-                float w = Mathf.Min(170, label.Length * 7f + 18);
-                var rt = Box(_activeContent, x, 0, w - 4, 26);
-                Ui.Image(rt, T.Inset);
-                var t = Ui.Text(rt, label, TextRole.Caption, T.Text);
-                t.resizeTextForBestFit = true;
-                t.resizeTextMinSize = UiTheme.Floor;
-                t.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
-                Ui.Clickable(rt, () => CycleSeenDuel(+1), () => CycleSeenDuel(-1));
-                var tip = rt.gameObject.AddComponent<TipOnHover>();
-                tip.Title = "Which duel";
-                tip.Body = SeenDuel is SeenLog.Duel d
-                    ? $"vs {d.Opponent} ({d.Mode}), {d.When.ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)}: {d.Cards.Count} cards seen.\n\nClick for the next duel, right-click for the previous."
-                    : $"The cards your opponents showed in your last {_seenLog.Duels.Count} duels, newest first.\n\nClick for one duel at a time, right-click goes back.";
+                float w = Mathf.Min(200, label.Length * 7f + 18 + 24);
+                var rt = Picker.SelectBox(_activeContent, x, 0, w - 4, 26, "", OpenSeenDuelPicker, "Which duel", 22);
+                rt.name = "SeenDuelBox";
+                _seenDuelBox = rt;
+                if (rt.Find("Label")?.GetComponentInChildren<Text>() is Text t)
+                {
+                    t.resizeTextForBestFit = false;
+                    t.fontSize = UiTheme.Size(TextRole.Caption);
+                    Ui.OneLine(Ui.Plain(t, label), UiTheme.Floor);
+                }
+                if (rt.GetComponent<TipOnHover>() is TipOnHover tip)
+                    tip.Body = SeenDuel is SeenLog.Duel d
+                        ? $"vs {d.Opponent} ({d.Mode}), {d.When.ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)}: {d.Cards.Count} cards seen.\n\nClick to choose another duel."
+                        : $"The cards your opponents showed in your last {_seenLog.Duels.Count} duels, newest first.\n\nClick to choose one duel.";
                 x += w;
             }
             foreach (var (label, remove) in active)
@@ -2245,7 +2296,11 @@ namespace YgoCampaign.Game
                 // Your own recipes (imported .ydk files) come first, however little of them you own: they're your plan.
                 var mine = (MyRecipeDecks?.Invoke() ?? new List<Deck>()).Where(r => r.Main.Count + r.Extra.Count > 0)
                     .Select(r => (recipe: r, owned: AutoDeck.Owned(r, OwnedCards, list, _cards, Released))).OrderByDescending(r => r.owned).ToList();
-                _recipes = mine.Concat(AutoDeck.BestRecipes(known, OwnedCards, list, _cards, 0.25, Released)).ToList();
+                // Every unlocked recipe, most owned first (as BestRecipes orders them): the ones you own a quarter of are the
+                // Recipe button's; the rest show in its Picker as NEED MORE CARDS, never built (DeckEditor.RecipeMenu).
+                var all = AutoDeck.BestRecipes(known, OwnedCards, list, _cards, 0, Released);
+                _recipes = mine.Concat(all.Where(r => r.owned >= 0.25)).ToList();
+                _shortRecipes = all.Where(r => r.owned < 0.25).ToList();
                 _recipeIndex = 0;
             }
         }
@@ -3449,33 +3504,69 @@ namespace YgoCampaign.Game
 
         private List<string> OpponentDecks => _library.Names.ToList();
 
-        private void CycleOpponent(int delta)
+        private RectTransform? _opponentBox, _opponentDeckBox;
+
+        /// <summary>The campaign: whether you've met a duelist (beaten or faced, by id), for the bot Picker's MET group; null: nobody.</summary>
+        public Func<string, bool>? MetDuelist;
+
+        /// <summary>What the bot test's Pickers show: the whole roster (as the arrows stepped), the decks' titles, stars and ban lists.</summary>
+        private DuelistPickerData OpponentPickerData() => new DuelistPickerData
         {
-            if (_roster.Count == 0) return;
-            _opponentIndex = (_opponentIndex + delta + _roster.Count) % _roster.Count;
-            var own = _roster[_opponentIndex].Decks.FirstOrDefault(OpponentDecks.Contains);
-            if (own != null) _opponentDeckIndex = OpponentDecks.IndexOf(own);
-            ShowOpponent();
+            Roster = _roster, Offered = _ => true, Met = id => MetDuelist?.Invoke(id) == true, DeckTitle = DeckTitle,
+            Stars = d => DeckRatings != null ? DeckStrength.StarsFor(DeckRatings, d) : 0,
+            BanlistOf = d => _library.Contains(d) ? _library.Load(d).Note("banlist") : "",
+        };
+
+        /// <summary>CHOOSE A DUELIST for the bot test (PICKERS spec A10): a pick is the bot, with its own first deck, as a step did.</summary>
+        private void OpenOpponentPicker()
+        {
+            if (_roster.Count == 0 || Picker.AnyOpen) return;
+            var spec = DuelistPickers.Duelists("editor.bot", OpponentPickerData(), offerYou: false, _opponentIndex, _ => OpponentDecks);
+            Picker.Open(_root, spec, id =>
+            {
+                if (!IsOpen || DuelistPickers.IndexOf(id) is not int pick || pick < 0 || pick >= _roster.Count) return;
+                _opponentIndex = pick;
+                var decks = OpponentDecks;
+                var own = _roster[_opponentIndex].Decks.FirstOrDefault(decks.Contains);
+                if (own != null) _opponentDeckIndex = decks.IndexOf(own);
+                ShowOpponent();
+            });
         }
 
-        private void CycleOpponentDeck(int delta)
+        /// <summary>CHOOSE THEIR DECK for the bot test: the bot's own decks first, then every deck A-Z.</summary>
+        private void OpenOpponentDeckPicker()
         {
             var decks = OpponentDecks;
-            if (decks.Count == 0) return;
-            _opponentDeckIndex = (_opponentDeckIndex + delta + decks.Count) % decks.Count;
-            ShowOpponent();
+            if (decks.Count == 0 || Picker.AnyOpen) return;
+            int who = _roster.Count == 0 ? -1 : _opponentIndex;
+            var spec = DuelistPickers.Decks("editor.bot.deck", OpponentPickerData(), who, decks, decks[Mathf.Clamp(_opponentDeckIndex, 0, decks.Count - 1)]);
+            Picker.Open(_root, spec, id =>
+            {
+                int at = OpponentDecks.IndexOf(id);
+                if (!IsOpen || at < 0) return;
+                _opponentDeckIndex = at;
+                ShowOpponent();
+            });
         }
 
         private void ShowOpponent()
         {
             var decks = OpponentDecks;
             _opponentDeckIndex = Mathf.Clamp(_opponentDeckIndex, 0, Math.Max(0, decks.Count - 1));
-            _opponentLabel.text = _roster.Count == 0 ? "Balanced bot" : $"{_roster[_opponentIndex].Name}";
+            Ui.Plain(_opponentLabel, _roster.Count == 0 ? "Balanced bot" : $"{_roster[_opponentIndex].Name}");
             Ui.Plain(_opponentDeckLabel, decks.Count == 0 ? "(no decks)" : $"with {DeckTitle(decks[_opponentDeckIndex])}");
-            // One line: shrinks to the floor, then ends in "…" (a long deck name).
-            _opponentDeckLabel.fontSize = UiTheme.Size(UiTheme.RoleFor(15));
-            Ui.OneLine(_opponentDeckLabel, UiTheme.Floor);
+            // One line each: shrinks to the floor, then ends in "…" (a long deck name).
+            foreach (var label in new[] { _opponentLabel, _opponentDeckLabel })
+            {
+                label.resizeTextForBestFit = false;
+                label.fontSize = UiTheme.Size(UiTheme.RoleFor(15));
+                Ui.OneLine(label, UiTheme.Floor);
+            }
         }
+
+        /// <summary>For checks: the bot test's bot and deck (roster index, deck name), and its select boxes' centres on screen.</summary>
+        public (int bot, string deck) DebugOpponent => (_opponentIndex, OpponentDecks.ElementAtOrDefault(_opponentDeckIndex) ?? "");
+        public Vector2? DebugOpponentBoxOnScreen(bool deck) => (deck ? _opponentDeckBox : _opponentBox) is RectTransform rt && rt != null && rt.gameObject.activeInHierarchy ? OnScreen(rt) : (Vector2?)null;
 
         /// <summary>A deck's name as players know it ("ABC-Dragon Buster", not the file name "abc").</summary>
         private string DeckTitle(string name)

@@ -159,8 +159,9 @@ Two against two, the Tag Force way. Choose **Tag Duel** in the main menu, or pla
 - You play your turns; your partner (a CPU) plays theirs.
 - The duelist in play is named on the board and in the log.
 
-**Setting one up:** the Tag Duel screen has four seats (you, your partner and two opponents). Pick a duelist and a deck
-for each.
+**Setting one up:** the Tag Duel screen has four seats (you, your partner and two opponents). Each seat has two boxes:
+the duelist and their deck. Click a box to open its list (see
+[Choosing a deck from a list](#choosing-a-deck-from-a-list)). Only the first seat can be **You**. The same duelist may sit in two seats.
 
 ## Free Duel
 
@@ -168,12 +169,38 @@ Play any deck against any duelist you've unlocked. Some duelists are open from t
 them in the campaign. The No Limits duelists never appear in Free Duel. You can also make two CPU duelists duel each
 other and watch.
 
+Each side has a duelist box (**Change ▾**) and a deck box. The duelist list is titled **CHOOSE A DUELIST**. It shows
+**MET** (duelists your save holds a win or a loss against), then **EVERYONE ELSE**, each A to Z. On the left side, **You**
+is the first row. Picking a duelist also picks their first deck. The deck list is titled **CHOOSE THEIR DECK**: that
+duelist's own decks first, then every deck A to Z. With no campaign save, everyone is under **EVERYONE ELSE**.
+
 ## Choosing a deck from a list
 
-In the campaign, two places let you pick a deck from a list: the **YOUR DECK** box on the campaign page, and the deck
-line ("Deck: ... Change ▾") on the screen before each duel. Click the box to open the list. With the keyboard, move to
-the box and press **Enter**. The `<` `>` arrows beside the box still work. They step through the same list in the same
-order, so use them for a quick swap and the list when you have many decks.
+Long lists open as a list panel instead of stepping with `<` `>` arrows. In the campaign, two places pick a deck this
+way: the **YOUR DECK** box on the campaign page, and the deck line ("Deck: ... Change ▾") on the screen before each
+duel. The `<` `>` arrows beside those two boxes still work. They step through the same list in the same order, so use
+them for a quick swap and the list when you have many decks.
+
+These places have no arrows, only a box that opens the list:
+
+| Where | List title |
+|---|---|
+| Free Duel, each side's duelist and deck | **CHOOSE A DUELIST**, **CHOOSE THEIR DECK** |
+| Tag Duel, each seat's duelist and deck | the same two lists |
+| Tag Cup page, your partner | **CHOOSE A PARTNER** |
+| Orvel's Table, your stake | **CHOOSE YOUR STAKE** |
+| Deck editor, **TEST AGAINST A BOT**: the bot and its deck | the same two lists, with the whole roster |
+| Deck editor, the **Seen in duels** duel chip | **CARDS SEEN IN A DUEL** |
+| Deck editor, **Recipe** | **BUILD FROM A RECIPE** |
+
+Click the box to open the list. With the keyboard, move to the box and press **Enter**. Short lists of a few values
+(settings, chips) stay as they were.
+
+- **Partner.** Your Tag Cup partners are listed A to Z, each with the deck they bring and the first part of your bond
+  with them. Their deck is still a `<` `>` stepper under the partner box.
+- **Stake.** Your spare cards, cheapest first, each with its rarity and value in DP. Picking one stakes it.
+- **Seen in duels.** **All n duels** comes first, then your duels newest first ("Last duel", "The duel before", "3 duels
+  back"), each with its opponent and date.
 
 **What the list shows.** Decks under headings, the deck you have now ticked and in view, and a panel that describes the
 row under the cursor. The groups, the rows and the loaner rule (a win with a loaner pays half DP) are in
@@ -181,7 +208,8 @@ row under the cursor. The groups, the rows and the loaner rule (a win with a loa
 [CAMPAIGN.md](CAMPAIGN.md#stuck-scouting-advice-and-loaner-decks).
 
 - Before a duel, the **Sort** chip above the list switches between **Newest first**, **Strongest first** and **A-Z**.
-  The game keeps your choice. The campaign page's list has no sort chip.
+  The game keeps your choice. The campaign page's list has no sort chip. The recipe list in the editor has its own
+  chip (see [Building from a recipe](#building-from-a-recipe)).
 - Press **Esc** (or **B**, or click the **×** or anywhere outside the list) to close it with no change.
 
 **Searching.** A list of more than 12 decks has a search line at the top. Just type: the list keeps the rows whose name,
@@ -196,7 +224,8 @@ owner or recipe contains what you typed. **Backspace** edits it, and **Esc** cle
 | Move one page (15 rows) | **Page Down** / **Page Up** | | **RT** / **LT** |
 | First / last row | **Home** / **End** | | |
 | Choose the row | **Enter** | Click it, or click **Choose** | **A** |
-| Next sort (before a duel) | **F2** (**Shift+F2** goes back) | Click the chip (right-click goes back) | **View** |
+| Next sort (where there is a chip) | **F2** (**Shift+F2** goes back) | Click the chip (right-click goes back) | **View** |
+| Second button (the recipe list: **Build as a new deck**) | **Shift+Enter** | Click the button | **Y** |
 | Close with no change | **Esc** | Click outside, or the **×** | **B** |
 
 The list stops at its first and last row; it doesn't wrap. While it is open, nothing under it acts. The left stick does
@@ -278,7 +307,7 @@ further down work in more places.
 | **Ctrl+Y** or **Ctrl+Shift+Z** | Redo | Does nothing |
 | **Ctrl+F** or **/** | Put the cursor in the search box, with its text selected | **Ctrl+F** works; **/** types a slash |
 | **L** | Open the ban list menu | Types an L |
-| **R** | Open the recipe menu (campaign only; see [CAMPAIGN.md](CAMPAIGN.md#your-decks-in-the-campaign)) | Types an R |
+| **R** | Open the recipe list (campaign only; see [Building from a recipe](#building-from-a-recipe)). **R** closes it again, unless it has a search line: then **R** is typed into the search | Types an R |
 | **Ctrl+Shift+S** | Save as... (a new name) | Works |
 | **F2** | Rename... | Works |
 | **P** | Find in packs for the selected card (campaign only) | Types a P |
@@ -287,8 +316,8 @@ further down work in more places.
 | **C** | Open the **Your copies** tab for the selected card (campaign, your own collection); in the bigger card view it switches between **Card text** and **Your copies** | Types a C |
 | **Esc** | Close the top thing, then leave (see below) | Only leaves the box |
 
-- **Esc** closes one thing at a time, in this order (the ban list menu, the name box and the Find in packs panel close
-  first, when open; the Card Trader's question closes before the panel): the "Save changes?" question, the bar that asks how to save, the
+- **Esc** closes one thing at a time, in this order (an open list (recipe, bot, Seen in duels), the ban list menu, the
+  name box and the Find in packs panel close first, when open; the Card Trader's question closes before the panel): the "Save changes?" question, the bar that asks how to save, the
   bigger card view, the deck list, the test hand, the More filters. With none of them open, it goes Back.
 - While the Album is open over the editor, the editor's keys wait. **Esc** or **B** closes the Album and returns you to the
   editor. See [Open in Album](CAMPAIGN.md#open-in-album-from-the-deck-editor).
@@ -329,6 +358,29 @@ format EDOPro uses.
 
 In the campaign, **Import** and **Export** are replaced by **Auto-fix**, **Build** and **Recipe** (see
 [CAMPAIGN.md](CAMPAIGN.md#your-decks-in-the-campaign)).
+
+#### Building from a recipe
+
+In the campaign, click **Recipe** (or press **R**) to open **BUILD FROM A RECIPE**. It has three groups:
+
+- **YOUR RECIPES**: the `.ydk` decks you imported.
+- **UNLOCKED RECIPES**: decks you've unlocked in the Recipe Book and own at least a quarter of.
+- **NEED MORE CARDS**: unlocked decks you own less than a quarter of. You can see them but not build them. The panel on
+  the right says why.
+
+Each row shows the deck's name, who plays it and "{n}% owned". The panel describes the deck under the cursor. A list of
+more than 12 rows has a search line: type to search. The **Sort** chip switches between **Newest first**,
+**Strongest first**, **A-Z** and **Most owned**, within each group. The game keeps your choice. The keys are the ones
+in [Choosing a deck from a list](#choosing-a-deck-from-a-list).
+
+- **Choose** builds the recipe over the deck you have open, filling the gaps from your collection. **Undo** takes it back.
+- **Build as a new deck** (**Shift+Enter**, or **Y** on a controller) builds the recipe as a deck of its own and keeps
+  the open one. If the open deck has unsaved changes, the editor asks "Save changes?" first. Then it builds and opens
+  **Save as** with the recipe's name filled in ("Title (2)" if you already have a deck with that name). **Save** makes
+  the new deck the open one. The old deck's file is not touched.
+- **Cancel** in **Save as** (the button, **Esc**, **B** or a click outside) puts the editor back as it was before the
+  build: the same cards, name and unsaved changes, and **Undo** as it was.
+- A recipe's missing cards go on your wishlist when you build it. Cancelling **Save as** does not take them off.
 
 **Bringing in an EDOPro deck:**
 1. In the deck editor, click **Import .ydk**.
@@ -462,7 +514,8 @@ its rarity, printing, text and condition word, how many you have, and how many t
 
 - **Opening hand odds** (left): select a card and click **Mark starter**. Do this for each card that can start your
   combo. The editor shows the exact chance to open at least one, going first and going second.
-- **TEST AGAINST A BOT** (left): choose a CPU duelist and their deck, then click **Play 100 games**. Your deck plays
+- **TEST AGAINST A BOT** (left): click the duelist box and the deck box to choose a CPU duelist (any duelist in the
+  game) and their deck, then click **Play 100 games**. Your deck plays
   100 quick games against them, and the editor shows your win rate going first and going second.
 
 ## Searching for cards
@@ -542,7 +595,7 @@ The scope button switches between:
 | **All cards** | Every card |
 | **Owned only** (campaign) | Cards you own |
 | **Favorites** | Cards you've starred |
-| **Seen in duels** | Cards your opponents played in your last 20 duels, newest first. Pick one duel, or all. |
+| **Seen in duels** | Cards your opponents played in your last 20 duels, newest first. Click the duel chip to open **CARDS SEEN IN A DUEL** and pick one duel, or all. |
 | **Recently viewed** | The last 40 cards you looked at in the editor |
 
 An empty **Favorites** says how to fill it: "Cards you mark ☆ Favorite show here."

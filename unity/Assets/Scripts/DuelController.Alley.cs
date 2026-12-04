@@ -136,7 +136,10 @@ namespace YgoCampaign.Game
             bool orvel = t.Tier == AlleyTier.Orvel;
             if (orvel)
             {
-                _orvelChoices = _campaign.OrvelSpares();
+                // Cheapest first; cards of equal value by name, then as the spares come (the Picker and stake< / stake> agree).
+                _orvelChoices = _campaign.OrvelSpares().Select((c, i) => (c, i))
+                    .OrderBy(x => profile.Collection.Value(x.c)).ThenBy(x => _cardPack!.Get(x.c.Code)?.Name ?? x.c.Code.ToString(), StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(x => x.i).Select(x => x.c).ToList();
                 if (_orvelChoices.Count == 0) { _campaignScreen.Open("Orvel looks through your binder. “Nothing I'd take.”"); return; }
                 if (_orvelPick == null || !_orvelChoices.Contains(_orvelPick))
                     _orvelPick = _orvelChoices.FirstOrDefault(c => _campaign.OrvelStake(o, c) != null) ?? _orvelChoices[0];
@@ -298,8 +301,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// Orvel's stake picker on his versus, in your side's quote space: your card (name, condition, value), "n of N", and
-        /// arrows through your spare cards, cheapest first. Drawn into the versus screen, so it goes when the screen does.
+        /// Orvel's stake picker on his versus, in your side's quote space: your card (name, condition, value), "n of N", and a
+        /// select box that opens CHOOSE YOUR STAKE (PICKERS spec A2: your spare cards, cheapest first). Drawn into the versus
+        /// screen, so it goes when the screen does. "stake&lt;" / "stake&gt;" still step for the checks; "stake" opens the Picker.
         /// </summary>
         private void OrvelPicker(int table, string? encore)
         {
@@ -323,10 +327,58 @@ namespace YgoCampaign.Game
                 _orvelPick = _orvelChoices[(at + delta + _orvelChoices.Count) % _orvelChoices.Count];
                 ShowAlleyVersus(table, encore, cycled: true);
             }
-            Ui.BoxButton(chip, 572, 6, 64, 52, "<", () => Step(-1), TextRole.Heading).targetGraphic.color = T.Button;
-            Ui.BoxButton(chip, 644, 6, 64, 52, ">", () => Step(+1), TextRole.Heading).targetGraphic.color = T.Button;
+            var box = Picker.SelectBox(chip, 572, 6, 136, 52, "", () => OpenStakePicker(table, encore), "Choose your stake", 136, "Change ▾");
+            box.name = "StakeBox";
+            _stakeBox = box;
             _scenes.Buttons["stake<"] = () => Step(-1);
             _scenes.Buttons["stake>"] = () => Step(+1);
+            _scenes.Buttons["stake"] = () => OpenStakePicker(table, encore);
+        }
+
+        /// <summary>The stake's select box as last drawn (for checks).</summary>
+        private RectTransform? _stakeBox;
+
+        /// <summary>
+        /// CHOOSE YOUR STAKE (PICKERS spec B.4, A2): one group, SPARE CARDS, cheapest first (the order Orvel's picker always used),
+        /// each with its rarity and value; a pick stakes it and the versus redraws as after a step (no Scout pop).
+        /// </summary>
+        private void OpenStakePicker(int table, string? encore)
+        {
+            var profile = _campaign.Profile;
+            if (profile == null || _scenes.ScreenRoot is not RectTransform parent || _orvelChoices.Count == 0) return;
+            var choices = _orvelChoices.ToList();
+            var items = choices.Select(c =>
+            {
+                var card = _cardPack!.Get(c.Code)?.Name ?? c.Code.ToString();
+                int value = profile.Collection.Value(c);
+                var copy = c;
+                return new PickerItem
+                {
+                    Id = c.Id.ToString(), Title = card, Second = Rarities.Name(c.Rarity), Group = "SPARE CARDS", SearchWords = c.IsSlab ? "slab graded" : "raw",
+                    Right = $"{value:N0} DP", Tone = PickerTone.Normal,
+                    Preview = () => StakePreview(copy, card, value),
+                };
+            }).ToList();
+            var spec = new PickerSpec
+            {
+                Id = "alley.stake", Title = "CHOOSE YOUR STAKE", CurrentId = _orvelPick?.Id.ToString() ?? "", Items = items, Noun = "spare cards",
+                Empty = "No spare cards Orvel would take.",
+            };
+            Picker.Open(parent, spec, id =>
+            {
+                var pick = choices.FirstOrDefault(c => c.Id.ToString() == id);
+                if (pick == null) return;
+                _orvelPick = pick;
+                ShowAlleyVersus(table, encore, cycled: true);
+            });
+        }
+
+        /// <summary>The stake Picker's preview of a spare card: its name, rarity, grade and value, and what losing it means.</summary>
+        private string StakePreview(CardCopy c, string card, int value)
+        {
+            var T = UiTheme.Current;
+            return $"{card}\n{Rarities.Name(c.Rarity)}\n{(c.IsSlab ? $"Grade {c.Slab} slab" : Grades.RawLabel(c.Grade))}\n"
+                   + $"Worth <color={T.GoldHex}>{value:N0} DP</color>\n\nLost, it goes on Moth's rail.";
         }
 
         /// <summary>The placeholders a line about this opponent and stake fills: {card}, {table}, {handle}, {nick}, {grade} (the engine's).</summary>

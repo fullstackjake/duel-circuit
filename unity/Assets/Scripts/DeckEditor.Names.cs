@@ -167,10 +167,10 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// The name dialog (the leave question's look): Save as a new deck, or Rename. The input has the keyboard; Enter is the
+        /// The name dialog (the leave question's look): Save as a new deck (its name <paramref name="suggestion"/> when given), or Rename. The input has the keyboard; Enter is the
         /// primary button when it's on, Esc is Cancel; each keystroke checks the name (empty, another deck's, the same).
         /// </summary>
-        private void OpenNameDialog(bool rename)
+        private void OpenNameDialog(bool rename, string? suggestion = null)
         {
             var T = UiTheme.Current;
             CloseNameDialog();
@@ -179,7 +179,7 @@ namespace YgoCampaign.Game
             _nameDialogFrame = Time.frameCount;
             var root = Ui.Stretched("NameDialog", _root, Vector2.zero, Vector2.one);
             _nameDialog = root;
-            Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, CloseNameDialog);
+            Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, CancelNameDialog);
             var panel = Box(root, (1920 - 560) / 2f, (1080 - 260) / 2f, 560, 260);
             Ui.Image(panel, T.PanelDeep);
             bool saved = _savedName != null && _library.Contains(_savedName);
@@ -196,16 +196,24 @@ namespace YgoCampaign.Game
             _nameMessage = Ui.Text(Box(panel, 28, 146, 504, 24), "", TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
             _nameMessage.supportRichText = true;
             Ui.OneLine(_nameMessage, 16);
-            Button(422, 192, 110, 40, "Cancel", CloseNameDialog, panel);
+            Button(422, 192, 110, 40, "Cancel", CancelNameDialog, panel);
             _namePrimary = rename ? Button(292, 192, 120, 40, "Rename", () => NameDialogOk(play: false), panel)
                 : Button(302, 192, 110, 40, "Save", () => NameDialogOk(play: false), panel);
             _namePlay = !rename && OwnedCards != null ? Button(142, 192, 150, 40, "Save & play it", () => NameDialogOk(play: true), panel) : null;
-            _nameInput.text = rename ? name : SaveAsSuggestion();
+            // (The recipe Picker's "Build as a new deck" suggests the recipe's title: a name another deck has is refused as typed.)
+            _nameInput.text = rename ? name : suggestion ?? SaveAsSuggestion();
             CheckDialogName();
             root.SetAsLastSibling();
             // The input has the keyboard, its text all selected (typing replaces it).
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(_nameInput.gameObject);
             _nameInput.ActivateInputField();
+        }
+
+        /// <summary>The dialog's Cancel (its button, Esc, B, a click outside): shut; after "Build as a new deck", the build undone too.</summary>
+        private void CancelNameDialog()
+        {
+            CloseNameDialog();
+            UndoBuildAsNew();
         }
 
         private void CloseNameDialog()
@@ -262,13 +270,15 @@ namespace YgoCampaign.Game
             CloseNameDialog();
             if (rename) RenameTo(typed);
             else SaveAsNew(typed, play, named: true);
+            // After "Build as a new deck": saved, the new deck is the open one; refused, the editor goes back as it was.
+            if (_beforeBuild != null) { if (!_dirty) _beforeBuild = null; else UndoBuildAsNew(); }
         }
 
         /// <summary>The dialog's keys (it takes them all): Enter the primary button, Esc Cancel; never on the frame it opened.</summary>
         private void NameDialogKeys(bool esc, bool enter)
         {
             if (Time.frameCount == _nameDialogFrame) return;
-            if (esc) CloseNameDialog();
+            if (esc) CancelNameDialog();
             else if (enter) NameDialogOk(play: false);
         }
 
@@ -392,6 +402,8 @@ namespace YgoCampaign.Game
         // ---- For checks -----------------------------------------------------------------------------------------------------
 
         public bool DebugNameDialogOpen => _nameDialog != null;
+        /// <summary>For checks: the name typed in the dialog ("" when shut).</summary>
+        public string DebugNameDialogInput => _nameInput != null ? _nameInput.text : "";
         /// <summary>For checks: the dialog's title ("" when shut).</summary>
         public string DebugNameDialogTitle => _nameDialog != null ? _nameDialog.GetComponentsInChildren<Text>().FirstOrDefault()?.text ?? "" : "";
         /// <summary>For checks: the dialog's message line, and whether its primary button is on.</summary>
@@ -401,7 +413,7 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the dialog's buttons: "ok" (Save / Rename), "play" (Save &amp; play it), "cancel".</summary>
         public void DebugNameDialogAnswer(string answer)
         {
-            if (answer == "cancel") CloseNameDialog();
+            if (answer == "cancel") CancelNameDialog();
             else NameDialogOk(play: answer == "play");
         }
         public bool DebugNameMenuOpen => _nameMenu != null;

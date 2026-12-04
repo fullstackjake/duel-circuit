@@ -50,6 +50,14 @@ namespace YgoCampaign.Game
                 TakeSearchKeyboard();
             }
 
+            // An open Picker (the recipe Picker, the bot test's, Seen in duels') takes every key: nothing here acts under it. R
+            // closes the recipe Picker while it has no search row (with one, R is typed into the search).
+            if (Picker.AnyOpen)
+            {
+                if (RecipePickerOpen && !Picker.DebugSearchShown && Time.frameCount != _recipeOpenedFrame && RPressed()) CloseRecipeMenu();
+                Take();
+                return;
+            }
             if (_leaveDialog != null)
             {
                 // The question has the keys this frame, answered or not: nothing under it (the focus keys) sees them, even once
@@ -70,7 +78,6 @@ namespace YgoCampaign.Game
             var nav = ReadNav();
             // The menus and the Find in packs panel take every key while open (their own arrows, Enter and Esc).
             if (_banMenu != null) { Take(); BanMenuKeys(nav); return; }
-            if (_recipeMenu != null) { Take(); RecipeMenuKeys(nav); return; }
             if (_nameMenu != null) { Take(); NameMenuKeys(nav); return; }
             if (_findPanel != null) { Take(); FindPanelKeys(FindNav(nav)); return; }
             bool command = CommandHeld();
@@ -88,7 +95,7 @@ namespace YgoCampaign.Game
             // L: the ban list menu; P: Find in packs (campaign; also over the reading view, for its card). Not while typing.
             if (nav.L && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf) { OpenBanMenu(); Take(); return; }
             // R: the recipe menu (campaign; DeckEditor.RecipeMenu). Not while typing or under an overlay.
-            if (nav.R && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf && OwnedCards != null) { OpenRecipeMenu(); Take(); return; }
+            if (nav.R && !command && !grace && !overlay && !_handOverlay.gameObject.activeSelf && OwnedCards != null) { OpenRecipeMenu(); _recipeOpenedFrame = Time.frameCount; Take(); return; }
             if (nav.P && !command && !grace && FindOffered && _browser == null && _savePrompt == null) { KeyFindPacks(); Take(); return; }
             // A: Open in Album (campaign, your own collection), on the reading view's card, else the selected one (DeckEditor.Album).
             if (nav.A && !command && !grace && AlbumOffered && _browser == null && _savePrompt == null && !_handOverlay.gameObject.activeSelf && !MoreOpen) { KeyOpenInAlbum(); Take(); return; }
@@ -101,6 +108,19 @@ namespace YgoCampaign.Game
             if (command && !typing && z) { if (!covered) Undo(); Take(); return; }
             if (slash && !command && !grace && !overlay) { AskSearchKeyboard(); Take(); return; }
             if (esc && !grace) { BackOne(); Take(); }
+        }
+
+        /// <summary>The frame R opened the recipe Picker (that press never also closes it).</summary>
+        private int _recipeOpenedFrame = -10;
+
+        /// <summary>R pressed this frame on any enabled keyboard.</summary>
+        private static bool RPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return Down(UnityEngine.InputSystem.Key.R);
+#else
+            return Input.GetKeyDown(KeyCode.R);
+#endif
         }
 
         /// <summary>The frame a shortcut (or the leave question) used the keys: the focus keys skip it (DeckEditor.Focus).</summary>
@@ -127,11 +147,11 @@ namespace YgoCampaign.Game
         private void BackOne()
         {
             if (BuyingLately) return; // the shop's confirm or opening over the editor has Esc and B
+            if (Picker.AnyOpen) return; // an open Picker has Esc and B (it closes itself)
             if (_leaveDialog != null) LeaveAnswer("cancel");
-            else if (_nameDialog != null) CloseNameDialog();
+            else if (_nameDialog != null) CancelNameDialog();
             else if (_nameMenu != null) CloseNameMenu();
             else if (_banMenu != null) CloseBanMenu();
-            else if (_recipeMenu != null) CloseRecipeMenu();
             else if (_findPanel != null) CloseFindPanel();
             else if (_renameAsk != null) RenameAnswer("cancel");
             else if (_savePrompt != null) CloseSavePrompt();

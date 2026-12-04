@@ -725,21 +725,25 @@ controller buttons are in [PLAYING.md](PLAYING.md#choosing-a-deck-from-a-list).
 |---|---|
 | **Auto-fix** | Removes every card the ban list (or your collection) doesn't allow, and fills the gaps from your best spare cards |
 | **Build** | Builds a whole deck from your collection, around the selected card if you own it |
-| **Recipe** (or **R**) | Opens the recipe menu: pick a known deck and it builds it from what you own and fills the gaps |
+| **Recipe** (or **R**) | Opens the recipe list: pick a known deck and it builds it from what you own and fills the gaps |
 
 Each change can be undone.
 
-**The recipe menu.** **Recipe** (or **R**) opens a list like the ban list menu. It has two groups:
+**The recipe list.** **Recipe** (or **R**) opens a list with three groups:
 - **Your recipes**: the `.ydk` decks you imported.
 - **Unlocked recipes**: decks you've unlocked in the [Recipe Book](#the-recipe-book) and own a quarter of.
+- **Need more cards**: unlocked decks you own less than a quarter of. They are shown but can't be built yet.
 
-Each row shows the deck's name, who plays it, and "{n}% owned". The recipe your deck already is has a ✓.
-- **Move:** arrow keys, **Page Up** / **Page Down**, **Home** / **End**.
-- **Pick:** click a row, or press **Enter**. The deck is built and the menu closes.
-- **Close:** **Esc**, **R**, or a click outside the menu. Nothing changes.
+Each row shows the deck's name, who plays it, and "{n}% owned". The recipe your deck already is has a ✓. With more than
+12 recipes you can type to search, and the **Sort** chip orders each group (Newest first, Strongest first, A-Z, Most owned).
+- **Choose** (a click, or **Enter**) builds the recipe over the open deck. **Undo** takes it back.
+- **Build as a new deck** (or **Shift+Enter**) builds it and opens **Save as** with the recipe's name, so your open deck
+  stays as it is. If the open deck has unsaved changes, the game asks about them first. **Cancel** in Save as puts the
+  editor back as it was.
+- **Close:** **Esc** or a click outside the list. Nothing changes.
 
-Picking a recipe works like the old button: **Undo** takes it back, its missing cards go on your wishlist, and **Save as**
-offers the recipe's name. If no recipe is ready, the menu shows one line that says why.
+A build puts the recipe's missing cards on your wishlist. If no recipe is ready, the list shows one line that says why.
+See [PLAYING.md](PLAYING.md#choosing-a-deck-from-a-list) for all the keys.
 
 **Where to get a card.** Select a card and click **Find in packs** (or press **P**) to see which packs on sale hold
 it, your odds in each, and buy one from there. With a Card Token you can also trade it for the card, from the panel's
