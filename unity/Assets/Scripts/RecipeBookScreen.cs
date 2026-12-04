@@ -384,6 +384,7 @@ namespace YgoCampaign.Game
                 Typography.Strong(Ui.Text(tag, "NEW", TextRole.Caption, Color.white));
             }
             Ui.Clickable(row, () => { _selected = index; _mine = null; Refresh(); }, hover: () => _keys.Point(index), style: HoverStyle.Row);
+            ArrowNav.MarkRow(row, index);
         }
 
         /// <summary>The list scrolled so a point <paramref name="top"/> layout px down it sits near the viewport's top.</summary>
@@ -416,6 +417,7 @@ namespace YgoCampaign.Game
             // O or F2: the next order (not while a name is typed in, or while something covers the book).
             if (OrderKey() && CanReorder) { CycleOrder(+1); return; }
             var k = _keys.Read(_root, _detail);
+            if (k.Move != Vector2Int.zero && _recipes.Count == 0) ArrowNav.ReportEdge(); // nothing to step: the pad's frame may go out
             if (!k.Any || _recipes.Count == 0) return;
             int to = -1;
             int from = k.Move != Vector2Int.zero ? _keys.From(_selected, _recipes.Count) : _selected; // on from the row the mouse last pointed at
@@ -426,6 +428,7 @@ namespace YgoCampaign.Game
                 int page = Mathf.Max(1, Mathf.FloorToInt(_scroll.viewport.rect.height / Row));
                 int next = Mathf.Clamp(from + k.Move.x * page, 0, _recipes.Count - 1);
                 if (next != _selected) to = next;
+                else ArrowNav.ReportEdge(); // the first or last page already
             }
             if (to >= 0)
             {

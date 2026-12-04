@@ -132,6 +132,7 @@ namespace YgoCampaign.Game
                 var button = Ui.BoxButton(_main, x, 960, widths[i], 60, ButtonLabels[i], actions[i], TextRole.Subhead);
                 if (i == 1) button.targetGraphic.color = T.Primary; // the one red action: read the license
                 _buttons.Add((ButtonLabels[i], button));
+                ArrowNav.MarkRow((RectTransform)button.transform); // its own focus reaches every button
                 _layout.Add(($"{ButtonLabels[i]} button", (RectTransform)button.transform));
                 x += widths[i] + 20;
             }

@@ -14,7 +14,7 @@ namespace YgoCampaign.Game
     /// bands. Only the first circuit is open at the start; clearing every match in one opens the next. The right side shows the chosen circuit's matches, and the
     /// campaign deck you take into them (built from cards you own). The card shop lives here too.
     /// </summary>
-    public sealed partial class CampaignScreen : MonoBehaviour
+    public sealed partial class CampaignScreen : MonoBehaviour, IPadScreen
     {
         private CampaignState _state = null!;
         private DeckLibrary _library = null!;
@@ -388,6 +388,7 @@ namespace YgoCampaign.Game
 
             _detail = Ui.Box(_main, 880, 104, 1000, 902);
             Ui.Image(_detail, T.Panel);
+            PadZones(); // the controller's Highlight style (CampaignScreen.Pad)
 
             BuildStarters();
         }
@@ -1998,9 +1999,10 @@ namespace YgoCampaign.Game
                         _state.Save();
                         ShowTagCup(index);
                     }
-                    Ui.BoxButton(_detail, 230, 176, 40, 40, "<", () => PickDeck(-1), TextRole.Label);
+                    var prev = Ui.BoxButton(_detail, 230, 176, 40, 40, "<", () => PickDeck(-1), TextRole.Label);
                     Ui.Plain(Ui.Text(Ui.Box(_detail, 274, 176, 300, 40), "", TextRole.Body, T.Text), _state.DeckTitle(deck));
-                    Ui.BoxButton(_detail, 578, 176, 40, 40, ">", () => PickDeck(1), TextRole.Label);
+                    var next = Ui.BoxButton(_detail, 578, 176, 40, 40, ">", () => PickDeck(1), TextRole.Label);
+                    PartnerStepper((RectTransform)prev.transform, (RectTransform)next.transform, PickDeck);
                 }
                 else Ui.Plain(Ui.Text(Ui.Box(_detail, 230, 176, 388, 40), "", TextRole.Body, T.Text, TextAnchor.MiddleLeft), deck.Length > 0 ? _state.DeckTitle(deck) : "(no deck)");
                 // Bond 3's one trade, while it's on offer: a Trade button beside the bond.

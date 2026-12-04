@@ -643,6 +643,7 @@ namespace YgoCampaign.Game
                 int index = _page * PerPage + i;
                 if (_keys.Used && index == _cursor) MarkRow(row);
                 Ui.Clickable(row, () => TogglePick(copy, index), hover: () => _keys.Point(index), style: HoverStyle.Row);
+                ArrowNav.MarkRow(row, index);
             }
             SellDetail();
         }
@@ -808,6 +809,7 @@ namespace YgoCampaign.Game
             // The mouse over it moves the keyboard's position there (ArrowNav.Point), so the arrows go on from it.
             int index = _spots.Count;
             if (rt.GetComponent<Clickable>() is Clickable c && c.Hover == null) c.Hover = () => _keys.Point(index);
+            ArrowNav.MarkRow(rt, index);
             _spots.Add(new KeySpot { Rt = rt, Click = click, Picked = picked, Ask = ask });
         }
 

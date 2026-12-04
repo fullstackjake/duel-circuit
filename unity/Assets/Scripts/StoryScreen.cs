@@ -257,7 +257,8 @@ namespace YgoCampaign.Game
             _text.text = visible.Replace("<i></i>", "");
         }
 
-        private void Advance()
+        /// <summary>A click on the scene (the controller's Highlight style's A too): the line being typed out, else the next line.</summary>
+        public void Advance()
         {
             if (!IsOpen) return;
             if (_shown < _full.Length) { _shown = _full.Length; Draw(); return; }
@@ -320,6 +321,9 @@ namespace YgoCampaign.Game
 
         /// <summary>For automated play: a click (finishes the line being typed, else the next line).</summary>
         public void DebugAdvance() => Advance();
+
+        /// <summary>The Skip button, from elsewhere (the controller's Highlight style: B): the rest of the scenes counted as seen.</summary>
+        public void Skip() => Finish();
 
         /// <summary>For automated checks: shows every remaining line at once and finishes.</summary>
         public void DebugFinish() => Finish();

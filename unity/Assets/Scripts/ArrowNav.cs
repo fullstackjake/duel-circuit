@@ -58,10 +58,11 @@ namespace YgoCampaign.Game
             bool wasCovered = _wasCovered || _readFrame != frame - 1;
             _wasCovered = !front;
             _readFrame = frame;
-            if (front) FrontFrame = frame;
-            var keys = Pressed();
+            if (front) { FrontFrame = frame; FrontOwner = owner; FrontProbe = probe; }
+            var keys = Pressed(out bool fromPad);
             if (!keys.Any || typing || wasTyping || !front || wasCovered) return default;
             Used = true;
+            if (fromPad && keys.Move != Vector2Int.zero) { PadMoveFrame = frame; _padMove = keys.Move; }
             if (keys.Move != Vector2Int.zero) InputMode.KeysUsed(); // the gold frame back, hover off (last input wins)
             // The keys are ours: a button last clicked mustn't also take Enter (a second purchase) or the arrows.
             DropButtonFocus(owner);
@@ -98,20 +99,81 @@ namespace YgoCampaign.Game
         /// <summary>Whether a screen with a keyboard highlight is in front (read this frame or the last).</summary>
         public static bool ScreenInFront => Time.frameCount - FrontFrame <= 1;
 
+        // ---- The Highlight controller style (PadFocus.List) ------------------------------------------------------------
+
+        /// <summary>The screen in front's owner and probe, as last read (PadFocus: which screen, which list).</summary>
+        public static RectTransform? FrontOwner { get; private set; }
+        public static RectTransform? FrontProbe { get; private set; }
+
+        /// <summary>A move handed in by the Highlight style (the stick's tilt, a held d-pad's repeat): read with the next keys.</summary>
+        public static void Inject(Vector2Int move) { _injected = move; _injectedFrame = Time.frameCount; }
+        private static Vector2Int _injected;
+        private static int _injectedFrame = -10;
+
+        /// <summary>
+        /// A screen's own step that found nothing that way (it doesn't use the step helpers, or has nothing to step): an edge,
+        /// as the helpers report one.
+        /// </summary>
+        public static void ReportEdge() => Edge();
+
+        /// <summary>How many things the last list stepped had (its pages included): a long list repeats faster when held.</summary>
+        public static int ListCount { get; private set; }
+
+        /// <summary>Marks a thing as one of the list's own (its highlight reaches it): the Highlight frame leaves the rest to itself.</summary>
+        public static void MarkRow(RectTransform row, int index = -1)
+        {
+            if (row == null) return;
+            if (!row.TryGetComponent<ArrowNavRow>(out var mark)) mark = row.gameObject.AddComponent<ArrowNavRow>();
+            mark.Index = index;
+        }
+
+        /// <summary>For checks: the last index a step helper moved to, and the last thing ArrowNav.Mark framed.</summary>
+        public static int LastStep { get; private set; } = -1;
+        /// <summary>For checks: the kind of list last stepped: "list" (rows and pages), "rows" or "grid" (things laid out).</summary>
+        public static string LastHelper { get; private set; } = "";
+        public static RectTransform? LastMarked { get; private set; }
+        private static int Stepped(int to) { if (to >= 0) LastStep = to; return to; }
+
+        /// <summary>The pad's d-pad and A aren't the list's through this frame (the Highlight frame is out on the buttons around it).</summary>
+        public static void SuspendPad(int throughFrame) => _suspendedThrough = Mathf.Max(_suspendedThrough, throughFrame);
+        private static int _suspendedThrough = -10;
+        public static bool PadSuspended => _suspendedThrough >= Time.frameCount;
+
+        /// <summary>
+        /// The last frame a move from the pad stayed put at the list's edge (a step helper found nothing that way), and that
+        /// move: the Highlight style then takes the frame out to the buttons around the list.
+        /// </summary>
+        public static int EdgeFrame { get; private set; } = -10;
+        public static Vector2Int EdgeMove { get; private set; }
+        private static int PadMoveFrame = -10;
+        private static Vector2Int _padMove;
+
+        /// <summary>A step helper found nothing that way: an edge, if the move was the pad's this frame.</summary>
+        private static int Edge()
+        {
+            if (PadMoveFrame == Time.frameCount) { EdgeFrame = PadMoveFrame; EdgeMove = _padMove; }
+            return -1;
+        }
+
         /// <summary>The arrows and Enter pressed this frame on any keyboard (the checks plug in one of their own), and the d-pad.</summary>
-        private static Keys Pressed()
+        private static Keys Pressed(out bool fromPad)
         {
             var keys = new Keys();
+            fromPad = false;
 #if ENABLE_INPUT_SYSTEM
             // The controller: the d-pad moves the highlight; its select button is Enter once the d-pad drives (not the stick).
-            if (UnityEngine.InputSystem.Gamepad.current is UnityEngine.InputSystem.Gamepad pad)
+            if (UnityEngine.InputSystem.Gamepad.current is UnityEngine.InputSystem.Gamepad pad && !PadSuspended)
             {
                 if (pad.dpad.left.wasPressedThisFrame) keys.Move.x = -1;
                 else if (pad.dpad.right.wasPressedThisFrame) keys.Move.x = 1;
                 else if (pad.dpad.up.wasPressedThisFrame) keys.Move.y = -1;
                 else if (pad.dpad.down.wasPressedThisFrame) keys.Move.y = 1;
+                // A move handed in this frame (an old one, from a frame no list read its keys, is dropped).
+                if (keys.Move == Vector2Int.zero && _injected != Vector2Int.zero && _injectedFrame == Time.frameCount) keys.Move = _injected;
+                fromPad = keys.Move != Vector2Int.zero;
                 if (ControllerSupport.HighlightMode && ControllerSupport.WasPressed(PadAction.Select)) keys.Enter = true;
             }
+            _injected = Vector2Int.zero;
             foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
             {
                 if (!(device is UnityEngine.InputSystem.Keyboard k)) continue;
@@ -129,6 +191,12 @@ namespace YgoCampaign.Game
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space)) keys.Enter = true;
 #endif
             if (keys.Move != Vector2Int.zero && keys.Move.x != 0) keys.Move.y = 0; // one direction a press
+#if ENABLE_INPUT_SYSTEM
+            if (fromPad && UnityEngine.InputSystem.InputSystem.devices is var all)
+                foreach (var device in all)
+                    if (device is UnityEngine.InputSystem.Keyboard k && (k.leftArrowKey.wasPressedThisFrame || k.rightArrowKey.wasPressedThisFrame || k.upArrowKey.wasPressedThisFrame || k.downArrowKey.wasPressedThisFrame))
+                        fromPad = false; // an arrow key too: the keyboard's
+#endif
             return keys;
         }
 
@@ -181,7 +249,16 @@ namespace YgoCampaign.Game
         /// </summary>
         public static int Step(IReadOnlyList<Vector2> points, int from, Vector2Int move, float rowTolerance)
         {
-            if (from < 0 || from >= points.Count || move == Vector2Int.zero) return -1;
+            ListCount = points.Count;
+            if (move == Vector2Int.zero) return -1;
+            if (from < 0 || from >= points.Count) return Edge(); // nothing highlighted: nothing to step from (the frame may go out)
+            LastHelper = "grid";
+            int found = StepIn(points, from, move, rowTolerance);
+            return found >= 0 ? Stepped(found) : Edge();
+        }
+
+        private static int StepIn(IReadOnlyList<Vector2> points, int from, Vector2Int move, float rowTolerance)
+        {
             var here = points[from];
             int best = -1;
             float bestAlong = float.MaxValue, bestAcross = float.MaxValue;
@@ -219,10 +296,12 @@ namespace YgoCampaign.Game
         /// </summary>
         public static int NextRow(int count, int from, int delta, System.Func<int, bool> canHighlight)
         {
+            ListCount = count;
+            LastHelper = "rows";
             int i = from < 0 ? (delta > 0 ? -1 : count) : from;
             for (i += delta; i >= 0 && i < count; i += delta)
-                if (canHighlight(i)) return i;
-            return -1;
+                if (canHighlight(i)) return Stepped(i);
+            return Edge();
         }
 
         /// <summary>
@@ -231,11 +310,12 @@ namespace YgoCampaign.Game
         /// </summary>
         public static int PageRow(int count, int perPage, int page, int delta, System.Func<int, bool> canHighlight)
         {
+            ListCount = count;
             page += delta;
-            if (page < 0 || page * perPage >= count) return -1;
+            if (page < 0 || page * perPage >= count) return Edge();
             for (int i = page * perPage; i < count && i < (page + 1) * perPage; i++)
-                if (canHighlight(i)) return i;
-            return -1;
+                if (canHighlight(i)) return Stepped(i);
+            return Edge();
         }
 
         /// <summary>
@@ -245,13 +325,17 @@ namespace YgoCampaign.Game
         /// </summary>
         public static int ListStep(int count, int perPage, int page, int at, Vector2Int move, System.Func<int, bool> canHighlight)
         {
-            if (move.x != 0) return PageRow(count, perPage, page, move.x, canHighlight);
-            if (move.y == 0) return -1;
-            bool here = at >= 0 && at / perPage == page;
-            if (here) return NextRow(count, at, move.y, canHighlight);
-            int from = move.y > 0 ? page * perPage - 1 : System.Math.Min(count, (page + 1) * perPage);
-            int next = NextRow(count, from, move.y, canHighlight);
-            return next;
+            int result;
+            if (move.x != 0) result = PageRow(count, perPage, page, move.x, canHighlight);
+            else if (move.y == 0) result = -1;
+            else if (at >= 0 && at / perPage == page) result = NextRow(count, at, move.y, canHighlight);
+            else
+            {
+                int from = move.y > 0 ? page * perPage - 1 : System.Math.Min(count, (page + 1) * perPage);
+                result = NextRow(count, from, move.y, canHighlight);
+            }
+            LastHelper = "list";
+            return result;
         }
 
         /// <summary>
@@ -265,6 +349,7 @@ namespace YgoCampaign.Game
                 if (marker != null) marker.gameObject.SetActive(false);
                 return;
             }
+            LastMarked = target;
             if (marker == null)
             {
                 marker = Ui.Rect("KeyHighlight", parent);
@@ -287,6 +372,13 @@ namespace YgoCampaign.Game
             marker.SetSiblingIndex(target.GetSiblingIndex());
         }
     }
+    /// <summary>A row or tile of an ArrowNav list (<see cref="ArrowNav.MarkRow"/>): its highlight, not the Highlight frame, reaches it.</summary>
+    public sealed class ArrowNavRow : MonoBehaviour
+    {
+        /// <summary>The row's index as the screen's step helpers count it (-1: not known).</summary>
+        public int Index = -1;
+    }
+
     /// <summary>
     /// The keyboard's (and the d-pad's) way to buy: Enter on a highlighted pack or card opens this small question over the
     /// screen ("Buy X for N DP?"); a second Enter (or the controller's select) does it, Escape (or the back button) cancels,

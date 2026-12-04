@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -480,6 +481,19 @@ namespace YgoCampaign.Game
         /// <summary>Whether the frame is drawn now (highlight mode), for checks.</summary>
         public bool Shown => _group != null && _group.alpha > 0.5f;
 
+        /// <summary>
+        /// The Highlight controller style's frame is out on the buttons around a list (PadFocus): the list's own frame hides
+        /// meanwhile, so one gold frame shows.
+        /// </summary>
+        public static void SetSuppressed(bool on)
+        {
+            if (_suppressed == on) return;
+            _suppressed = on;
+            SuppressedChanged?.Invoke();
+        }
+        private static bool _suppressed;
+        private static event Action? SuppressedChanged;
+
         private void OnEnable()
         {
             // A CanvasGroup on the frame itself: it covers graphics added under it later (the grading desk draws its four
@@ -488,14 +502,19 @@ namespace YgoCampaign.Game
             _group!.blocksRaycasts = false;
             _group.interactable = false;
             InputMode.Changed += Apply;
+            SuppressedChanged += Apply;
             Apply();
         }
 
-        private void OnDisable() => InputMode.Changed -= Apply;
+        private void OnDisable()
+        {
+            InputMode.Changed -= Apply;
+            SuppressedChanged -= Apply;
+        }
 
         private void Apply()
         {
-            if (_group != null) _group.alpha = InputMode.Pointer ? 0 : 1;
+            if (_group != null) _group.alpha = InputMode.Pointer || _suppressed ? 0 : 1;
         }
     }
 }

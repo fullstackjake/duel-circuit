@@ -15,7 +15,7 @@ namespace YgoCampaign.Game
     /// The campaign's moments around a duel: a versus screen before it (who you face, their deck and their opening line)
     /// and a results screen after it (their reaction, DP earned, circuit progress, and anything that just unlocked).
     /// </summary>
-    public sealed class CampaignScenes : MonoBehaviour
+    public sealed class CampaignScenes : MonoBehaviour, IPadScreen
     {
         /// <summary>One side of the versus screen.</summary>
         public sealed class Side
@@ -196,6 +196,36 @@ namespace YgoCampaign.Game
             _cards = cards;
             _root = Ui.Overlay(transform, "CampaignScenes", 14);
             _root.gameObject.SetActive(false);
+#if ENABLE_INPUT_SYSTEM
+            // The Highlight style: the found buttons, starting on the screen's primary (Duel!, the results' first choice).
+            PadFocus.Zones(_root, new PadZone { Id = "scenes", Area = _root, StartAt = () => _padStart != null ? _padStart : _primaryButton != null ? (RectTransform)_primaryButton.transform : null });
+            PadFocus.Register(this);
+#endif
+        }
+
+        // ---- The controller's Highlight style (PadFocus) ---------------------------------------------------------------
+
+        /// <summary>What the screen shows, for the Highlight style's list of screens it covers: "versus", "results", "guests"; null for the others.</summary>
+        public string? PadView { get; private set; }
+        private string _versusCircuit = "", _versusMatch = "";
+        /// <summary>The screen's red action (Duel!), the start of the Highlight style's focus.</summary>
+        private RectTransform? _padStart;
+
+        /// <summary>A moment that any button finishes is running (the crown, the count-up, an unlock card).</summary>
+        public bool CeremonyRunning => IsOpen && (_crown != null || (_count != null && !_count.Done && _count.Start >= 0) || (_cardLayer != null && _cardAt >= 0));
+
+        RectTransform IPadScreen.Owner => _root;
+        bool IPadScreen.PadMove(Vector2Int dir, bool repeat) => CeremonyRunning; // nothing moves under a moment
+        /// <summary>While a moment runs, A only finishes it (as any button does: Update reads it), never clicks under it.</summary>
+        bool IPadScreen.PadButton(PadAction action) => action == PadAction.Select && CeremonyRunning;
+        string? IPadScreen.PadLegend => CeremonyRunning ? "Any button  finish" : null;
+
+        /// <summary>The Highlight style's focus goes to a button (now, or once it can be reached).</summary>
+        private static void PadFocusOn(Component? target)
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (target != null && target.transform is RectTransform rt) PadFocus.FocusOn(rt);
+#endif
         }
 
         public void Close() => _root.gameObject.SetActive(false);
@@ -220,6 +250,8 @@ namespace YgoCampaign.Game
             _awayNext = -1;
             _cardEntering = false;
             _primaryButton = null;
+            _padStart = null;
+            PadView = null;
             _root.gameObject.SetActive(true);
             _root.SetAsLastSibling();
             Ui.Image(Ui.Stretched("Background", _root, Vector2.zero, Vector2.one), UiTheme.Current.Deep);
@@ -232,6 +264,7 @@ namespace YgoCampaign.Game
             var button = Ui.BoxButton(_root, x, y, w, h, label, act, Mathf.Max(UiTheme.Mapped(size), UiTheme.Size(TextRole.Label)));
             button.targetGraphic.color = color ?? UiTheme.Current.Button;
             Buttons[label] = act;
+            if (color is Color c && c == UiTheme.Current.Primary) _padStart = (RectTransform)button.transform;
         }
 
         // ---------------------------------------------------------------- Versus
@@ -245,8 +278,13 @@ namespace YgoCampaign.Game
             List<Scout>? scouts = null, List<string>? stuck = null, bool quiet = false, StuckOffer? offer = null, string note = "", string arrowsHint = "",
             string texts = "", (string label, Action click)? action = null, Action? openDeck = null)
         {
+            // The same match's versus drawn again (a deck stepped or picked) keeps the Highlight focus where it was; a new one starts on Duel!.
+            bool again = IsOpen && PadView == "versus" && circuit == _versusCircuit && match == _versusMatch;
+            _versusCircuit = circuit;
+            _versusMatch = match;
             var root = Fresh();
             var T = UiTheme.Current;
+            PadView = "versus";
             LastVersus = (you, them);
             _arrowsDeckLine = null;
             _openDeck = cycleDeck != null ? openDeck : null;
@@ -297,6 +335,7 @@ namespace YgoCampaign.Game
                 Buttons["Scout"] = Open;
                 if (stuck != null && stuck.Count > 0 && !quiet) Open();
             }
+            if (!again) PadFocusOn(_padStart);
         }
 
         /// <summary>The scouting panel over the versus screen: a column per opposing deck, and advice when you're stuck.</summary>
@@ -796,6 +835,7 @@ namespace YgoCampaign.Game
         public void ShowGuests(IReadOnlyList<GuestRow> guests, Action<int> duel, Action<int> tag, Action back, Action<int>? scout = null)
         {
             var root = Fresh();
+            PadView = "guests";
             var T = UiTheme.Current;
             Ui.Image(Ui.Box(root, 0, 0, 1920, 120), T.Base);
             Typography.Strong(Ui.Text(Ui.Box(root, 0, 18, 1920, 50), "SPECIAL GUESTS", TextRole.Title, T.Sign));
@@ -1276,6 +1316,7 @@ namespace YgoCampaign.Game
         public void ShowResults(Results r, Action continueAction, Action rematch, Action shop, IReadOnlyList<(string label, Action act)>? buttons = null)
         {
             var root = Fresh();
+            PadView = "results";
             var T = UiTheme.Current;
             if (r.Cards == null) FillNews?.Invoke(r);
             r.Cards ??= new List<UnlockCard>();
@@ -1764,6 +1805,7 @@ namespace YgoCampaign.Game
         private void FocusPrimary()
         {
             if (_primaryButton != null && _primaryButton.gameObject.activeInHierarchy) EventSystem.current?.SetSelectedGameObject(_primaryButton.gameObject);
+            PadFocusOn(_primaryButton); // the Highlight style's frame too, once the moment's gone
         }
 
         // ---- The crown moment ---------------------------------------------------------------------------------------

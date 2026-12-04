@@ -750,6 +750,7 @@ namespace YgoCampaign.Game
             if (idle) _keys.Add(_back);
             else if (state == State.Scanning || state == State.Importing) _keys.Add(_activityCancel);
             else _keys.AddRange(buttons);
+            foreach (var key in _keys) ArrowNav.MarkRow((RectTransform)key.transform); // its own focus reaches them
             Focus(focus);
         }
 
@@ -794,7 +795,12 @@ namespace YgoCampaign.Game
             escape = Input.GetKeyDown(KeyCode.Escape);
 #endif
             if (escape && !ArrowNav.TypingSomewhere()) { Back(); return; }
-            if (keys.Move != Vector2Int.zero) Step(keys.Move);
+            if (keys.Move != Vector2Int.zero)
+            {
+                int before = _focus;
+                Step(keys.Move);
+                if (_focus == before) ArrowNav.ReportEdge(); // nothing that way: the pad's frame may go out (Open folder...)
+            }
             if (keys.Enter && _keys[_focus].interactable) _keys[_focus].onClick.Invoke();
         }
 

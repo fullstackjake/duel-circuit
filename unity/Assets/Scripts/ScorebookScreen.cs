@@ -357,7 +357,14 @@ namespace YgoCampaign.Game
             if (escape) { _closePending = true; return; }
             if (tab || padPrev || padNext) { SwitchTab(_tab == TabCareer ? TabList : TabCareer); return; }
             float page = _viewport != null ? _viewport.rect.height * 0.9f : 600;
-            if (keys.Move.y != 0) ScrollBy(keys.Move.y * 90f);
+            if (keys.Move.y != 0)
+            {
+                // At the end it scrolls toward, or sideways (nothing to step): an edge (the pad's frame may go out to the tabs and Back).
+                float y0 = _content != null ? _content.anchoredPosition.y : 0;
+                ScrollBy(keys.Move.y * 90f);
+                if (_content == null || Mathf.Abs(_content.anchoredPosition.y - y0) < 0.5f) ArrowNav.ReportEdge();
+            }
+            else if (keys.Move.x != 0) ArrowNav.ReportEdge();
             if (pageUp) ScrollBy(-page);
             if (pageDown) ScrollBy(page);
             if (home) ScrollTo(0);

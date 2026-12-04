@@ -680,6 +680,7 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
             // Game controllers drive a virtual mouse; these are the buttons that aren't clicks.
             _controller = gameObject.AddComponent<ControllerSupport>();
+            InitPad(); // the Highlight style's focus (DuelController.Pad)
             _controller.Back += ControllerBack;
             // (An open Picker takes B, LB/RB, Y, Start and View itself: nothing under it acts. Picker.AnyOpen.)
             _controller.Page += delta => { if (Picker.AnyOpen) return; _padActs++; if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
@@ -904,10 +905,12 @@ namespace YgoCampaign.Game
             // `-pickercheck <folder>` (absolute; with -mods <empty folder>): the Picker, the deck Pickers and the Recipe Book's
             // orders (JAK-72 P1, DuelController.PickerCheck).
             if (Arg("-pickercheck") is string pickerCheck) { CampaignScreen.HoldRoadInvite = true; StartCoroutine(PickerCheck(pickerCheck)); }
+            // `-padcheck <folder>` (absolute; with -mods <empty folder>): the controller's Highlight style (JAK-74 C1, DuelController.PadCheck).
+            if (Arg("-padcheck") is string padCheck) { CampaignScreen.HoldRoadInvite = true; StartCoroutine(PadCheckRun(padCheck)); }
 #endif
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck" };
+            var checks = new[] { "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.

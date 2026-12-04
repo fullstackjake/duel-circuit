@@ -220,6 +220,7 @@ namespace YgoCampaign.Game
                 var pick = info;
                 int at = i;
                 Ui.Clickable(rt, () => Select(pick), hover: () => _keys.Point(at), style: HoverStyle.Row);
+                ArrowNav.MarkRow(rt, at);
             }
         }
 
@@ -375,6 +376,7 @@ namespace YgoCampaign.Game
             ArrowNav.DropButtonFocus(_root); // a clicked Trade button mustn't take Enter
             if (_confirm.Update()) return;
             var k = _keys.Read(_root, _list);
+            if (k.Move != Vector2Int.zero && _shown.Count == 0) ArrowNav.ReportEdge(); // nothing shown: the pad's frame may go out
             if (!k.Any || _shown.Count == 0) return;
             int at = _selected == null ? -1 : _shown.IndexOf(_selected);
             if (k.Move != Vector2Int.zero) at = _keys.From(at, _shown.Count); // on from the row the mouse last pointed at

@@ -44,6 +44,8 @@ namespace YgoCampaign.Game
 
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;
         public bool InAttract { get; private set; }
+        /// <summary>The screen's root (the controller's Highlight style: any button continues, as before).</summary>
+        public RectTransform Root => _root;
 
         public void Init(ICardDataProvider data)
         {
@@ -262,7 +264,7 @@ namespace YgoCampaign.Game
     /// The main menu: Campaign at the top (with where you are in it), then free play, the deck editor, replays, settings,
     /// About (licenses, credits, source code) and quit. Mouse, arrow keys + Enter, or a controller (the d-pad jumps between options).
     /// </summary>
-    public sealed class MainMenu : MonoBehaviour
+    public sealed class MainMenu : MonoBehaviour, IPadScreen
     {
         public enum Choice { Campaign, FreeDuel, TagDuel, DeckEditor, Replays, Settings, Quit, BackToDuel, Concede, About, ImportCards, NewGame, Scorebook }
 
@@ -301,11 +303,44 @@ namespace YgoCampaign.Game
         private RectTransform _root = null!, _showcase = null!;
         private readonly List<Item> _items = new List<Item>();
         private int _focus, _openedFrame = -10;
+        /// <summary>The option the keys (not the mouse) are on: the Highlight style's start.</summary>
+        private int _keyFocus;
         private Text _stats = null!;
         private Func<string>[] _subtitles = Array.Empty<Func<string>>();
 
         public event Action<Choice>? Chosen;
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;
+        public RectTransform Root => _root;
+        /// <summary>Over a duel (the pause menu): the first option is Back to the duel.</summary>
+        public bool OverDuel => _items.Count > 0 && _items[0].Choice == Choice.BackToDuel;
+
+        // ---- The controller's Highlight style (PadFocus): the options top to bottom, New game beside Campaign --------------
+
+        RectTransform IPadScreen.Owner => _root;
+        bool IPadScreen.PadMove(Vector2Int dir, bool repeat) => false;
+        /// <summary>B over a duel goes back to it (as Esc does); elsewhere it does what it did.</summary>
+        bool IPadScreen.PadButton(PadAction action)
+        {
+            if (action != PadAction.Back || !OverDuel || KeyConfirm.AnyOpen || !ArrowNav.InFront(_root, _root)) return false;
+            Choose(0);
+            return true;
+        }
+        string? IPadScreen.PadLegend => null;
+
+        private readonly List<(string key, RectTransform rt)> _padItems = new List<(string, RectTransform)>();
+
+        private IReadOnlyList<(string key, RectTransform rt)> PadItems()
+        {
+            _padItems.Clear();
+            foreach (var item in _items)
+            {
+                if (!item.Shown) continue;
+                _padItems.Add(("menu." + item.Home, item.Box));
+                if (item.Home == Choice.Campaign && _newGame != null && _newGame.gameObject.activeInHierarchy)
+                    _padItems.Add(("menu.NewGame", (RectTransform)_newGame.transform));
+            }
+            return _padItems;
+        }
 
         /// <summary>Lines under each option, filled in when the menu opens (campaign progress and so on).</summary>
         public Func<string> CampaignLine = () => "", FreeDuelLine = () => "", StatsLine = () => "";
@@ -366,6 +401,12 @@ namespace YgoCampaign.Game
             };
             Build();
             _root.gameObject.SetActive(false);
+#if ENABLE_INPUT_SYSTEM
+            // The Highlight style starts on the current option (the first, as the menu opens) and remembers the last one.
+            // (Its own keys' choice, not a hover's: a pointer resting where the last screen's item was mustn't pick the start.)
+            PadFocus.Zones(_root, new PadZone { Id = "menu", Area = _root, Items = PadItems, Start = () => "menu." + _items[_keyFocus].Home });
+            PadFocus.Register(this);
+#endif
         }
 
         public void Open()
@@ -413,7 +454,7 @@ namespace YgoCampaign.Game
             if (_items.Count > 0) _items[0].Subtitle.rectTransform.sizeDelta = new Vector2(newGame ? 490 : 700, 50);
             _stats.text = StatsLine();
             ShowCard();
-            Focus(0);
+            Focus(_keyFocus = 0);
         }
 
         public void Close() => _root.gameObject.SetActive(false);
@@ -551,8 +592,8 @@ namespace YgoCampaign.Game
             var k = UnityEngine.InputSystem.Keyboard.current;
             // Not on the frame it opened: the Esc or Enter that closed the screen over it (About, Settings) isn't read twice.
             if (k == null || Time.frameCount == _openedFrame) return;
-            if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) Focus(Step(_focus, 1));
-            if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) Focus(Step(_focus, -1));
+            if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) Focus(_keyFocus = Step(_focus, 1));
+            if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) Focus(_keyFocus = Step(_focus, -1));
             // On the Campaign item: Right to New game, Left back (the d-pad too: ControllerSupport snaps the cursor to it).
             if (_focus == 0 && _newGame.gameObject.activeInHierarchy && k.rightArrowKey.wasPressedThisFrame) { _newGameFocus = true; Focus(0); }
             if (_newGameFocus && k.leftArrowKey.wasPressedThisFrame) { _newGameFocus = false; Focus(0); }
@@ -581,7 +622,7 @@ namespace YgoCampaign.Game
     }
 
     /// <summary>Settings: foils, default animation speed, window mode, where card pictures come from and the preferred art style.</summary>
-    public sealed class SettingsScreen : MonoBehaviour
+    public sealed class SettingsScreen : MonoBehaviour, IPadScreen
     {
         private RectTransform _root = null!, _rows = null!;
         public event Action? Closed;
@@ -591,7 +632,72 @@ namespace YgoCampaign.Game
         public Action<int> SetSpeed = _ => { };
 
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;
+        public RectTransform Root => _root;
         private ScrollRect _scroll = null!;
+
+        // ---- The controller's Highlight style (PadFocus): every row is an item, kept by its name across Refresh ------------
+
+        /// <summary>The rows of the last Refresh (by name), each row's value button, and its steps back and forth.</summary>
+        private readonly List<(string key, RectTransform rt)> _padRows = new List<(string, RectTransform)>();
+        private readonly Dictionary<RectTransform, RectTransform> _rowValue = new Dictionary<RectTransform, RectTransform>();
+        private readonly Dictionary<RectTransform, (Action? back, Action? forward, bool repeats)> _rowSteps = new Dictionary<RectTransform, (Action?, Action?, bool)>();
+
+        RectTransform IPadScreen.Owner => _root;
+
+        /// <summary>Left / Right on a row step its value back and forth (a volume repeats while held; the others step once a press).</summary>
+        bool IPadScreen.PadMove(Vector2Int dir, bool repeat)
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (dir.x == 0) return false;
+            var current = PadFocus.Current;
+            if (current == null || !_rowSteps.TryGetValue(current, out var steps)) return current != null && current.IsChildOf(_root);
+            if (repeat && !steps.repeats) return true;
+            (dir.x < 0 ? steps.back : steps.forward)?.Invoke();
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        /// <summary>B closes Settings (as its Back button does).</summary>
+        bool IPadScreen.PadButton(PadAction action)
+        {
+            // (Not while a button is being bound, a confirm is up, or anything covers the screen.)
+            bool capturing = ControllerBindings.Capturing != null;
+#if ENABLE_INPUT_SYSTEM
+            if (PadFocus.DebugNoSettingsGate) capturing = false; // (checks: the other guard alone)
+#endif
+            if (action != PadAction.Back || capturing || KeyConfirm.AnyOpen || !ArrowNav.InFront(_root, _root)) return false;
+            Back();
+            return true;
+        }
+
+        string? IPadScreen.PadLegend => ControllerBindings.Cached("settings", () =>
+            $"{ControllerBindings.Label(PadAction.Select)}  change  ·  D-pad left / right  step  ·  {ControllerBindings.Label(PadAction.Back)}  back  ·  "
+            + $"D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+
+        /// <summary>For checks: the rows' names in order (as the Highlight style sees them).</summary>
+        public List<string> DebugPadRows() => _padRows.Select(r => r.key).ToList();
+
+        /// <summary>For checks: a row by name (null: none).</summary>
+        public RectTransform? DebugPadRow(string name)
+        {
+            foreach (var (key, rt) in _padRows)
+                if (key == name && rt != null) return rt;
+            return null;
+        }
+
+        /// <summary>For checks: a row's value as shown (its button's or value's text), without scrolling.</summary>
+        public string? DebugRowValue(string name)
+        {
+            foreach (var (key, rt) in _padRows)
+            {
+                if (key != name || rt == null) continue;
+                var texts = rt.GetComponentsInChildren<Text>();
+                return texts.Length > 0 ? texts[texts.Length - 1].text : null;
+            }
+            return null;
+        }
 
         /// <summary>For checks: scrolls the rows (1 = top, 0 = bottom).</summary>
         public void DebugScroll(float position) { Canvas.ForceUpdateCanvases(); _scroll.verticalNormalizedPosition = position; }
@@ -639,6 +745,16 @@ namespace YgoCampaign.Game
             Ui.BoxButton(_root, 110, 960, 240, 60, "Back", Back, TextRole.Subhead);
             Ui.Text(Ui.Box(_root, 30, 1040, 1860, 30), $"{GameInfo.Version}   ·   {GameInfo.Notice}", TextRole.Caption, new Color(1, 1, 1, 0.6f));
             _root.gameObject.SetActive(false);
+#if ENABLE_INPUT_SYSTEM
+            // The rows are one zone (Back, outside it, is found below them); A clicks a row's value button.
+            PadFocus.Zones(_root, new PadZone
+            {
+                Id = "rows", Area = viewport, Items = () => _padRows,
+                Start = () => _padRows.Count > 0 ? _padRows[0].key : null,
+                ClickTarget = rt => _rowValue.TryGetValue(rt, out var value) ? value : null,
+            });
+            PadFocus.Register(this);
+#endif
         }
 
         public void Open()
@@ -659,6 +775,9 @@ namespace YgoCampaign.Game
         private void Refresh()
         {
             for (int i = _rows.childCount - 1; i >= 0; i--) Destroy(_rows.GetChild(i).gameObject);
+            _padRows.Clear();
+            _rowValue.Clear();
+            _rowSteps.Clear();
             float y = 0;
             void Heading(string text)
             {
@@ -666,24 +785,34 @@ namespace YgoCampaign.Game
                 y += 48;
             }
             string OnOff(bool on) => on ? "On" : "Off";
-            void Row(string name, string value, string help, Action? change)
+            // A row: its name, help and value. A click (or the pad's A) steps the value forward; the pad's Left steps it back
+            // (`back`: for a two-way value, the same step; `steps` false: a button that isn't a value, such as a binding).
+            void Row(string name, string value, string help, Action? change, Action? back = null, bool steps = true)
             {
                 var rt = Ui.Box(_rows, 0, y, 1700, 94);
                 Ui.Image(rt, Ui.Hex("#1A2030"));
                 Typography.Strong(Ui.Text(Ui.Box(rt, 30, 8, 500, 42), name, TextRole.Heading, Color.white, TextAnchor.MiddleLeft));
                 Ui.Text(Ui.Box(rt, 30, 50, 1100, 40), help, TextRole.Small, new Color(0.72f, 0.76f, 0.86f), TextAnchor.UpperLeft);
-                if (change != null) Ui.BoxButton(rt, 1260, 19, 400, 56, value, () => { change(); Refresh(); }, TextRole.Label);
+                _padRows.Add((name, rt));
+                if (change != null)
+                {
+                    var button = Ui.BoxButton(rt, 1260, 19, 400, 56, value, () => { change(); Refresh(); }, TextRole.Label);
+                    _rowValue[rt] = (RectTransform)button.transform;
+                    var backStep = back ?? change;
+                    if (steps) _rowSteps[rt] = (() => { Sounds.Play("click"); backStep(); Refresh(); }, () => { Sounds.Play("click"); change(); Refresh(); }, false);
+                }
                 else Ui.Text(Ui.Box(rt, 1160, 0, 500, 94), value, TextRole.Body, Color.white, TextAnchor.MiddleRight);
                 y += 104;
             }
+            void Times(int n, Action step) { for (int i = 0; i < n; i++) step(); }
             Heading("GAME");
             var foils = CardFoil.ModeLabel.Replace("Foils: ", "");
             Row("Foils", foils.Length > 0 ? char.ToUpperInvariant(foils[0]) + foils.Substring(1) : foils,
                 "On: each card at your best copy (campaign) or its rarest classic printing. Showcase: rarest printing of all. Off: plain.",
-                CardFoil.CycleMode);
+                CardFoil.CycleMode, () => Times(2, CardFoil.CycleMode));
             Row("Foil intensity", FxSettings.FoilIntensityLabel,
                 "How strongly foil cards shine: Subtle, Standard or Vivid. Their names, rainbow and the flash where the light catches them all follow it.",
-                () => FxSettings.FoilIntensity = (FxSettings.FoilIntensity + 1) % 3);
+                () => FxSettings.FoilIntensity = (FxSettings.FoilIntensity + 1) % 3, () => FxSettings.FoilIntensity = (FxSettings.FoilIntensity + 2) % 3);
             Row("Card tilt", OnOff(FxSettings.CardTilt) + (FxSettings.ReducedMotion ? " (reduced motion)" : ""),
                 "In the card detail and the reading view, the card tilts a little toward the pointer and its foil catches the light as it turns.",
                 () => FxSettings.CardTilt = !FxSettings.CardTilt);
@@ -696,11 +825,12 @@ namespace YgoCampaign.Game
                 () => FxSettings.PrizedMoments = !FxSettings.PrizedMoments);
             var speed = Speeds.Length > 0 ? Speeds[GetSpeed()] : 0;
             Row("Duel speed", $"{speed:0.#} events / s", "How fast duels play (the +/- buttons change it during a duel). Animations are full length up to 4.",
-                () => SetSpeed((GetSpeed() + 1) % Speeds.Length));
+                () => SetSpeed((GetSpeed() + 1) % Speeds.Length), () => SetSpeed((GetSpeed() + Speeds.Length - 1) % Speeds.Length));
             Row("Chain prompts", DuelController.ResponseSetting.ToString(),
                 "When a duel stops to ask \"Chain?\". Auto: when your opponent plays something, or one of your effects suits the moment. "
                 + "On: every chance. Off: only your own cards' effects right after your plays. Hold Shift (or LT) to be asked once. Also on the board.",
-                () => { DuelController.ResponseSetting = DuelController.ResponseSetting switch { Ygo.Engine.Interactive.ResponseMode.Auto => Ygo.Engine.Interactive.ResponseMode.On, Ygo.Engine.Interactive.ResponseMode.On => Ygo.Engine.Interactive.ResponseMode.Off, _ => Ygo.Engine.Interactive.ResponseMode.Auto }; });
+                () => { DuelController.ResponseSetting = DuelController.ResponseSetting switch { Ygo.Engine.Interactive.ResponseMode.Auto => Ygo.Engine.Interactive.ResponseMode.On, Ygo.Engine.Interactive.ResponseMode.On => Ygo.Engine.Interactive.ResponseMode.Off, _ => Ygo.Engine.Interactive.ResponseMode.Auto }; },
+                () => { DuelController.ResponseSetting = DuelController.ResponseSetting switch { Ygo.Engine.Interactive.ResponseMode.Auto => Ygo.Engine.Interactive.ResponseMode.Off, Ygo.Engine.Interactive.ResponseMode.Off => Ygo.Engine.Interactive.ResponseMode.On, _ => Ygo.Engine.Interactive.ResponseMode.Auto }; });
             Heading("DUEL PRESENTATION");
             Row("Repeated animations", FxSettings.ShorterRepeats ? "Shorter" : "Full every time",
                 "Summon scenes and spotlights play in full the first time in a duel and quicker after; an ace's cut-in plays once.",
@@ -723,7 +853,7 @@ namespace YgoCampaign.Game
                 () => FxSettings.SlowForCombos = !FxSettings.SlowForCombos);
             Row("Card text size", FxSettings.TextSizeLabel,
                 "Larger text for card effects, the duel log, dialogs and the deck editor's reading view.",
-                () => FxSettings.TextSize = (FxSettings.TextSize + 1) % 3);
+                () => FxSettings.TextSize = (FxSettings.TextSize + 1) % 3, () => FxSettings.TextSize = (FxSettings.TextSize + 2) % 3);
             Row("Card term help", OnOff(FxSettings.CardTermHelp),
                 "Card-text terms (Quick Effect, once per turn, negate the activation...) in blue in the card detail; point at one to see what it means.",
                 () => FxSettings.CardTermHelp = !FxSettings.CardTermHelp);
@@ -731,7 +861,9 @@ namespace YgoCampaign.Game
                 "A gold ▶ tab above every card you can play right now, besides the gold border, so they stand out without relying on color.",
                 () => FxSettings.PlayableTabs = !FxSettings.PlayableTabs);
             Heading("SOUND AND SCREEN");
+            int soundFirst = _rows.childCount;
             y = SettingsSound.Build(_rows, y, Refresh);
+            PadSoundRows(soundFirst);
             Row("Window", Screen.fullScreen ? "Full screen" : "Windowed", "Switch between full screen and a window. The window can be dragged to any size; its size is kept for next time.",
                 WindowSize.Toggle);
             var art = CardView.Art;
@@ -744,21 +876,47 @@ namespace YgoCampaign.Game
                     styles.Count == 0
                         ? $"Alternate pictures (extended art, manga...) go in {art.StylesRoot}/<style>/<card id>.jpg; each folder is a style."
                         : $"{string.Join(", ", styles.Select(CardArt.Label))}, from {art.StylesRoot}. For cards with no Artwork choice of their own.",
-                    styles.Count == 0 ? null : art.CyclePreferred);
+                    styles.Count == 0 ? null : art.CyclePreferred, () => Times(styles.Count, art.CyclePreferred));
             }
             Heading("CONTROLLER");
-            Row("Controller", "Plug and play",
-                "The left stick moves the cursor and the D-pad jumps it between buttons. Click a button below, then press the controller button you want for it.", null);
+            Row("Controller style", PadSettings.StyleLabel(PadSettings.Style),
+                "Highlight: the D-pad or left stick moves a frame from item to item, and A chooses. Cursor: the left stick moves a pointer "
+                + "that A clicks, and the D-pad jumps it.",
+                PadSettings.ToggleStyle);
+            Row("Button names", PadSettings.NamesLabel(PadSettings.Names),
+                "The names the button hints use. Auto: the controller's own (Xbox when it can't tell). The bottom button always chooses.",
+                () => PadSettings.Names = (PadNames)(((int)PadSettings.Names + 1) % 4), () => PadSettings.Names = (PadNames)(((int)PadSettings.Names + 3) % 4));
             foreach (PadAction action in Enum.GetValues(typeof(PadAction)))
             {
                 var a = action;
                 bool waiting = ControllerBindings.Capturing == a;
                 Row(ControllerBindings.Name(a), waiting ? "Press a button..." : ControllerBindings.Label(a), ControllerBindings.Help(a),
-                    () => { if (ControllerBindings.Capturing == null) ControllerBindings.BeginCapture(a, Refresh); });
+                    () => { if (ControllerBindings.Capturing == null) ControllerBindings.BeginCapture(a, Refresh); }, steps: false);
             }
-            Row("Reset buttons", "Reset", "Back to A select, B back, X right-click, Y extra, LB/RB pages, Start pause, LT ask, RT check field and View card terms.",
-                ControllerBindings.Reset);
+            Row("Reset buttons", "Reset", "Back to A select, B back, X right-click, Y extra, LB/RB pages, Start pause, LT ask, RT check field, View card terms and L3 switch style.",
+                ControllerBindings.Reset, steps: false);
             _rows.sizeDelta = new Vector2(0, y + 48);
+        }
+
+        /// <summary>
+        /// The sound block's rows (SettingsSound draws them from child <paramref name="first"/> on) as Highlight items: a volume
+        /// steps with its &lt; &gt; buttons and A is its &gt;; an On / Off row's button is its click and both steps.
+        /// </summary>
+        private void PadSoundRows(int first)
+        {
+            for (int i = first; i < _rows.childCount; i++)
+            {
+                var rt = (RectTransform)_rows.GetChild(i);
+                var texts = rt.GetComponentsInChildren<Text>();
+                var buttons = rt.GetComponentsInChildren<Button>();
+                if (texts.Length == 0 || buttons.Length == 0) continue;
+                _padRows.Add((texts[0].text, rt));
+                var last = buttons[buttons.Length - 1];
+                _rowValue[rt] = (RectTransform)last.transform;
+                var firstButton = buttons[0];
+                bool volume = buttons.Length >= 2;
+                _rowSteps[rt] = (() => firstButton.onClick.Invoke(), () => last.onClick.Invoke(), volume);
+            }
         }
 
         /// <summary>A vertical ramp: <paramref name="color"/> at the bottom, clear at the top.</summary>

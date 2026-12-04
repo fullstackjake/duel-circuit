@@ -60,6 +60,9 @@ namespace YgoCampaign.Game
         internal static PickerView? View;
         internal static int ClosedFrame = -10;
 
+        /// <summary>The open Picker's root (the controller's Highlight style: the Picker reads the pad itself; null when closed).</summary>
+        public static RectTransform? Root => View != null && View.IsOpen ? View.Root : null;
+
         /// <summary>A Picker is open (or closed this frame or the last: the key that closed it is its own).</summary>
         public static bool AnyOpen => (View != null && View.IsOpen) || Time.frameCount - ClosedFrame <= 1;
 
@@ -227,6 +230,7 @@ namespace YgoCampaign.Game
         private float _holdStart, _nextRepeat;
 
         public bool IsOpen { get; private set; }
+        public RectTransform? Root => _root;
         public string SpecId => _spec.Id;
         public string Query => _query;
         public bool SearchShown => _searchShown;
@@ -683,6 +687,8 @@ namespace YgoCampaign.Game
         private void ChooseCursor()
         {
             if (CursorItem is PickerItem item) Choose(item);
+            // Nothing to choose: Enter (the pad's A) is the empty list's own action ("New deck"), as its button is.
+            else if (_spec.Items.Count == 0 && _spec.EmptyAction is { } empty) { Cancel(silent: true); empty.act(); }
         }
 
         /// <summary>The second action on the row under the cursor (it closes the Picker first, as a choice does).</summary>
@@ -833,6 +839,10 @@ namespace YgoCampaign.Game
             {
                 if (pad.dpad.up.isPressed) held = -1;
                 else if (pad.dpad.down.isPressed) held = +1;
+                // The Highlight style: the left stick past half tilt steps the list too, with the same repeat (the Cursor
+                // style's stick moves the pointer).
+                else if (PadSettings.Style == PadStyle.Highlight && PadFocus.StickDirection(pad.leftStick.ReadValue()) is Vector2Int sd && sd.y != 0)
+                    held = sd.y > 0 ? -1 : +1;
                 groupPrev |= ControllerSupport.WasPressed(PadAction.PagePrev);
                 groupNext |= ControllerSupport.WasPressed(PadAction.PageNext);
                 pageUp |= ControllerSupport.WasPressed(PadAction.Ask);

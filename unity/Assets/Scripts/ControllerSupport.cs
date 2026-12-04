@@ -17,9 +17,53 @@ namespace YgoCampaign.Game
     /// A clicks (hold and move to drag), X right-clicks, B goes back, LB/RB change pages, Start pauses (the buttons can
     /// be remapped in Settings; see <see cref="ControllerBindings"/>).
     /// The cursor appears when the controller is used and hides when the real mouse moves.
+    /// In the Highlight style (Settings > Controller style, or the Switch style button) a screen it covers is driven by
+    /// <see cref="PadFocus"/> instead: no pointer shows, the virtual mouse rests on the framed item, and A and X click there.
     /// On a screen with a keyboard highlight (the shop, its sub-screens, Moth's van: <see cref="ArrowNav"/>) the d-pad drives
     /// that highlight instead of jumping the cursor, and A answers it as Enter does (the cursor hides) until the stick moves.
     /// </summary>
+    /// <summary>
+    /// The real mice (not the stick's virtual one): moved more than 2 px from where they were last seen still. Looked at once a
+    /// frame; the Highlight style's one rule for the mouse taking over, read by both PadFocus and ControllerSupport.
+    /// </summary>
+    public static class MouseWatch
+    {
+        private static readonly Dictionary<int, Vector2> Anchors = new Dictionary<int, Vector2>();
+        private static int _frame = -1;
+        private static bool _moved;
+        private static Vector2 _at;
+        private const float MoveSqr = 2f * 2f;
+
+        public static bool Moved { get { Poll(); return _moved; } }
+        /// <summary>Where the mouse that moved is (screen pixels).</summary>
+        public static Vector2 At { get { Poll(); return _at; } }
+
+        /// <summary>From now: the pad has taken over (a mouse resting where it is doesn't count as moving).</summary>
+        public static void Rearm()
+        {
+            foreach (var device in InputSystem.devices)
+                if (device is Mouse m && m != ControllerSupport.VirtualMouse) Anchors[m.deviceId] = m.position.ReadValue();
+        }
+
+        private static void Poll()
+        {
+            if (_frame == Time.frameCount) return;
+            _frame = Time.frameCount;
+            _moved = false;
+            var devices = InputSystem.devices;
+            for (int i = 0; i < devices.Count; i++)
+            {
+                if (!(devices[i] is Mouse m) || m == ControllerSupport.VirtualMouse || !m.enabled) continue;
+                var at = m.position.ReadValue();
+                if (!Anchors.TryGetValue(m.deviceId, out var anchor)) { Anchors[m.deviceId] = at; continue; }
+                if ((at - anchor).sqrMagnitude <= MoveSqr) continue;
+                Anchors[m.deviceId] = at;
+                _moved = true;
+                _at = at;
+            }
+        }
+    }
+
     public sealed class ControllerSupport : MonoBehaviour
     {
         private const float CursorSpeed = 1500f; // reference pixels per second at full tilt (1080p)
@@ -38,6 +82,12 @@ namespace YgoCampaign.Game
 
         public static ControllerSupport? Instance { get; private set; }
 
+        /// <summary>The stick's virtual mouse (not a real one: PadFocus and InputMode tell them apart).</summary>
+        public static Mouse? VirtualMouse => Instance != null ? Instance._virtualMouse : null;
+
+        /// <summary>The controller's canvas (sorting order 100, above every screen): the pointer, the hints, the Highlight frame.</summary>
+        public RectTransform? Overlay { get; private set; }
+
         public bool IsActive => _active;
 
         /// <summary>
@@ -45,6 +95,12 @@ namespace YgoCampaign.Game
         /// virtual mouse doesn't click; off again once the stick (or the real mouse) moves.
         /// </summary>
         public static bool HighlightMode { get; private set; }
+
+        /// <summary>
+        /// The Highlight style's PadFocus, early in the frame: a Picker, a story or an ArrowNav list reads the pad itself now
+        /// (so the press that wakes it is its own, whichever Update runs first).
+        /// </summary>
+        internal static void SetHighlightMode(bool on) => HighlightMode = on;
 
         /// <summary>Whether an action's button was pressed this frame on the current controller.</summary>
         public static bool WasPressed(PadAction action) => Gamepad.current is Gamepad pad && Pressed(pad, action);
@@ -96,18 +152,11 @@ namespace YgoCampaign.Game
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand; // the whole 1920x1080 layout stays visible at any aspect ratio
+            Overlay = (RectTransform)canvasGo.transform;
 
             // A small gold diamond with a dark edge; its center is the click point.
-            _cursor = Ui.Rect("Cursor", canvasGo.transform);
+            _cursor = Diamond("Cursor", canvasGo.transform);
             _cursor.anchorMin = _cursor.anchorMax = Vector2.zero;
-            _cursor.pivot = new Vector2(0.5f, 0.5f);
-            _cursor.sizeDelta = new Vector2(26, 26);
-            _cursor.localRotation = Quaternion.Euler(0, 0, 45);
-            Ui.Image(_cursor, new Color(0.08f, 0.08f, 0.1f, 0.9f)).raycastTarget = false;
-            var inner = Ui.Stretched("Inner", _cursor, Vector2.zero, Vector2.one);
-            inner.offsetMin = new Vector2(4, 4);
-            inner.offsetMax = new Vector2(-4, -4);
-            Ui.Image(inner, Ui.Hex("#FFC940")).raycastTarget = false;
 
             var legend = Ui.Rect("Legend", canvasGo.transform);
             legend.anchorMin = legend.anchorMax = new Vector2(0.5f, 0);
@@ -122,21 +171,41 @@ namespace YgoCampaign.Game
             _legend = legend.gameObject;
         }
 
+        /// <summary>
+        /// The gold diamond with a dark edge (26 x 26, turned 45 degrees, pivot in the middle): the Cursor style's pointer, and
+        /// the Highlight style's marker on the board and card grids.
+        /// </summary>
+        public static RectTransform Diamond(string name, Transform parent)
+        {
+            var rt = Ui.Rect(name, parent);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(26, 26);
+            rt.localRotation = Quaternion.Euler(0, 0, 45);
+            Ui.Image(rt, new Color(0.08f, 0.08f, 0.1f, 0.9f)).raycastTarget = false;
+            var inner = Ui.Stretched("Inner", rt, Vector2.zero, Vector2.one);
+            inner.offsetMin = new Vector2(4, 4);
+            inner.offsetMax = new Vector2(-4, -4);
+            Ui.Image(inner, Ui.Hex("#FFC940")).raycastTarget = false;
+            return rt;
+        }
+
         private void Update()
         {
             if (_virtualMouse == null) return;
             var pad = Gamepad.current;
             if (pad != null && !pad.enabled) pad = null; // switched off while the window is in the background (ClickSupport)
 
-            // Real mouse movement hands control back to the mouse.
-            foreach (var device in InputSystem.devices)
+            // Real mouse movement hands control back to the mouse. (The Highlight style: the one rule PadFocus uses too, so the
+            // pointer and the frame swap together.)
+            bool mouseMoved = false;
+            if (PadSettings.Style == PadStyle.Highlight) mouseMoved = MouseWatch.Moved;
+            else
+                foreach (var device in InputSystem.devices)
+                    if (device is Mouse mouse && mouse != _virtualMouse && mouse.delta.ReadValue().sqrMagnitude > 1f) { mouseMoved = true; break; }
+            if (mouseMoved)
             {
-                if (device is Mouse mouse && mouse != _virtualMouse && mouse.delta.ReadValue().sqrMagnitude > 1f)
-                {
-                    HighlightMode = false;
-                    SetActive(false);
-                    break;
-                }
+                HighlightMode = false;
+                SetActive(false);
             }
             if (pad == null)
             {
@@ -177,6 +246,22 @@ namespace YgoCampaign.Game
             }
             if (!_active) return;
 
+            // The Switch style button (L3): Cursor <-> Highlight, on any screen.
+            if (Pressed(pad, PadAction.SwitchStyle)) PadFocus.SwitchStyle(_position);
+            // Highlight on a screen it covers: PadFocus moves the frame; the pointer hides and rests on the framed item. When
+            // the frame isn't up (the keyboard or the mouse took over) the mouse's pointer shows: never neither, never both.
+            if (PadFocus.Owns)
+            {
+                if (!PadFocus.Driving)
+                {
+                    HighlightMode = false;
+                    if (_active) SetActive(false);
+                    return;
+                }
+                HighlightUpdate(pad);
+                return;
+            }
+
             // Stick: faster the further it's pushed (squared response for fine control near the center).
             if (stick.magnitude > StickDeadZone)
             {
@@ -191,6 +276,7 @@ namespace YgoCampaign.Game
             if (dpad && ArrowNav.ScreenInFront) HighlightMode = true;
             else
             {
+                if (dpad) ClickTargets.Invalidate(); // a press: the things on screen are looked for afresh
                 if (pad.dpad.right.wasPressedThisFrame) Snap(Vector2.right);
                 if (pad.dpad.left.wasPressedThisFrame) Snap(Vector2.left);
                 if (pad.dpad.up.wasPressedThisFrame) Snap(Vector2.up);
@@ -213,9 +299,81 @@ namespace YgoCampaign.Game
             if (Pressed(pad, PadAction.Pause)) Pause?.Invoke();
             if (Pressed(pad, PadAction.Extra)) North?.Invoke();
             if (Pressed(pad, PadAction.Terms)) Terms?.Invoke();
-            if (_legendText != null) _legendText.text = Legend ?? ControllerBindings.Legend();
+            ShowLegend();
             PlaceLegend();
         }
+
+        /// <summary>
+        /// The Highlight style on a screen it covers: no pointer, no stick or d-pad of its own (PadFocus reads them); the
+        /// virtual mouse rests on the framed item, so A and X click there; the other buttons raise their events as in the
+        /// Cursor style, unless the screen's own focus model took them (PadFocus.Consumed).
+        /// </summary>
+        private void HighlightUpdate(Gamepad pad)
+        {
+            // A Picker, a story or an ArrowNav list reading the pad itself: A is its Enter (as the d-pad's highlight mode always was).
+            HighlightMode = PadFocus.ScreenReadsPad;
+            if (_cursor != null) _cursor.gameObject.SetActive(false);
+            var park = PadFocus.ParkPoint;
+            if (park is Vector2 at) _position = at;
+            _position = new Vector2(Mathf.Clamp(_position.x, 0, Screen.width - 1), Mathf.Clamp(_position.y, 0, Screen.height - 1));
+            bool driving = PadFocus.Driving && park != null; // a click only where the frame is
+            // A held that isn't clicking here (it chose in a Picker, it was the list's Enter, it came from another screen) never
+            // becomes a click until it's let go: not here, not on the screen that comes next (the pointer's included).
+            bool left = driving && !PadFocus.SelectBlocked && !_selectFromHighlight && Held(pad, PadAction.Select);
+            if (Held(pad, PadAction.Select) && !left && !_leftDown && !DebugNoHeldFlag) _selectFromHighlight = true;
+            if (!Held(pad, PadAction.Select)) _selectFromHighlight = false;
+            _leftDown = left;
+            Send(left, driving && !PadFocus.RightBlocked && Held(pad, PadAction.RightClick));
+            if (_cursor != null) _cursor.position = _position;
+            if (Pressed(pad, PadAction.Back) && !KeyConfirm.AnyOpen && !PadFocus.Consumed(PadAction.Back)) Back?.Invoke();
+            if (Pressed(pad, PadAction.PagePrev) && !PadFocus.Consumed(PadAction.PagePrev)) Page?.Invoke(-1);
+            if (Pressed(pad, PadAction.PageNext) && !PadFocus.Consumed(PadAction.PageNext)) Page?.Invoke(+1);
+            if (Pressed(pad, PadAction.Pause) && !PadFocus.Consumed(PadAction.Pause)) Pause?.Invoke();
+            if (Pressed(pad, PadAction.Extra) && !PadFocus.Consumed(PadAction.Extra)) North?.Invoke();
+            if (Pressed(pad, PadAction.Terms) && !PadFocus.Consumed(PadAction.Terms)) Terms?.Invoke();
+            ShowLegend();
+            PlaceLegend();
+        }
+
+        /// <summary>
+        /// The hint line: a screen's own (the editor's, the Album's) wins; in the Highlight style the frame's words, or on a
+        /// screen it doesn't cover yet that the pointer is used there; in the Cursor style today's line, with the Switch style
+        /// button's hint when it fits.
+        /// </summary>
+        private void ShowLegend()
+        {
+            if (_legendText == null) return;
+            string text;
+            if (PadSettings.Style == PadStyle.Highlight)
+                text = PadFocus.Owns ? Legend ?? PadFocus.LegendText : ControllerBindings.PointerHereLegend(Legend, ArrowNav.ScreenInFront);
+            else if (Legend != null) text = Legend;
+            else
+            {
+                text = ControllerBindings.Legend();
+                var withSwitch = ControllerBindings.LegendWithSwitch();
+                if (Fits(withSwitch)) text = withSwitch;
+            }
+            if (_legendText.text != text) _legendText.text = text;
+        }
+
+        /// <summary>Whether a hint line fits the strip at the smallest size the strip may shrink it to.</summary>
+        private bool Fits(string text)
+        {
+            var rt = (RectTransform)_legend.transform;
+            if (_legendCacheText == text && Mathf.Abs(_legendCacheWidth - rt.rect.width) < 0.5f) return _legendCacheFits;
+            _legendCacheWidth = rt.rect.width;
+            var settings = _legendText.GetGenerationSettings(new Vector2(float.MaxValue, rt.rect.height));
+            settings.fontSize = UiTheme.Floor;
+            settings.resizeTextForBestFit = false;
+            float scale = settings.scaleFactor > 0 ? settings.scaleFactor : 1;
+            float width = _legendText.cachedTextGeneratorForLayout.GetPreferredWidth(text, settings) / scale;
+            _legendCacheText = text;
+            _legendCacheFits = width <= rt.rect.width - 8;
+            return _legendCacheFits;
+        }
+        private string? _legendCacheText;
+        private float _legendCacheWidth;
+        private bool _legendCacheFits;
 
         /// <summary>The hints along the bottom, centered in the room left of any reserved right column (12 px clear of it).</summary>
         private void PlaceLegend()
@@ -246,6 +404,10 @@ namespace YgoCampaign.Game
         }
 
         private string? _swallow;
+        /// <summary>For checks: the held-A flag switched off (the other guard, PadFocus's, alone holds a held A).</summary>
+        internal static bool DebugNoHeldFlag;
+        /// <summary>The Highlight style sent the select button down last frame (a click under way, not to be cut).</summary>
+        private bool _leftDown;
         /// <summary>The select button went down while the d-pad drove the highlight: no virtual click until it's released.</summary>
         private bool _selectFromHighlight;
 
@@ -306,8 +468,9 @@ namespace YgoCampaign.Game
         private void Snap(Vector2 direction)
         {
             var best = (score: float.MaxValue, point: _position);
-            foreach (var target in Targets())
+            foreach (var t in ClickTargets.Find())
             {
+                var target = t.Center;
                 var offset = target - _position;
                 var along = Vector2.Dot(offset, direction);
                 if (along < 12f) continue; // must be in that direction
@@ -319,29 +482,9 @@ namespace YgoCampaign.Game
             _position = best.point;
         }
 
-        private List<Vector2> Targets()
-        {
-            var points = new List<Vector2>();
-            var seen = new HashSet<Component>();
-            var hits = new List<RaycastResult>();
-            foreach (var graphic in FindObjectsByType<Graphic>(FindObjectsSortMode.None))
-            {
-                if (!graphic.raycastTarget || !graphic.isActiveAndEnabled) continue;
-                // Unity objects need explicit null checks (a destroyed object isn't C# null).
-                Component? handler = graphic.GetComponentInParent<IPointerClickHandler>() as Component;
-                if (handler == null) handler = graphic.GetComponentInParent<IBeginDragHandler>() as Component;
-                if (handler == null) handler = graphic.GetComponentInParent<Selectable>();
-                if (handler == null || !seen.Add(handler)) continue;
-                var rt = (RectTransform)handler.transform;
-                var center = RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center));
-                if (center.x < 0 || center.y < 0 || center.x > Screen.width || center.y > Screen.height) continue;
-                // Only things the cursor could actually click there (not covered by another screen).
-                hits.Clear();
-                EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = center }, hits);
-                if (hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(handler.transform)) points.Add(center);
-            }
-            return points;
-        }
+        /// <summary>For checks: the hint line as shown, and whether the pointer is drawn.</summary>
+        public static string DebugLegend => Instance != null && Instance._legendText != null ? Instance._legendText.text : "";
+        public static bool DebugCursorShown => Instance != null && Instance._cursor != null && Instance._cursor.gameObject.activeInHierarchy;
 
         /// <summary>For automated checks: put the cursor somewhere (screen pixels) and make the controller active.</summary>
         public void DebugMoveTo(Vector2 screen)

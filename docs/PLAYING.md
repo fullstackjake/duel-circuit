@@ -28,7 +28,7 @@ This guide covers duels, the deck editor, controls and settings. For the campaig
 | **Tag Duel** | Two against two, with any decks. |
 | **Deck Editor** | Build decks with every card. |
 | **Replays** | Watch, keep and share your past duels. |
-| **Settings** | Sound, speed, motion, foils, card pictures and controller buttons. |
+| **Settings** | Sound, speed, motion, foils, card pictures, and the controller's style and buttons. |
 | **Import Cards** | Add your own card pictures from a zip or picture files ([CARD-PICTURES.md](CARD-PICTURES.md#import-from-the-game)). Shut during a campaign duel. |
 | **About** | Licenses, credits and where to get the source code. |
 | **Quit** | Close the game. |
@@ -630,8 +630,24 @@ An empty **Favorites** says how to fill it: "Cards you mark ☆ Favorite show he
 
 ### Controller
 
-Xbox, PlayStation and Switch Pro controllers work. Plug one in and move the left stick: a cursor appears, with a line
-of button hints along the bottom. Move the mouse and the cursor hides again.
+Xbox, PlayStation and Switch Pro controllers work. Plug one in and press a button or move the left stick: a line of
+button hints appears along the bottom. Move the mouse and the controller's pointer or frame hides again.
+
+**Two styles.** A controller can drive the game in one of two ways.
+
+| Style | How it works |
+|---|---|
+| **Cursor** | The left stick moves a pointer and **A** clicks. The D-pad jumps the pointer to the nearest button or card in that direction. It works on every screen. This is the style you have until you change it. |
+| **Highlight** | A gold frame sits on one item at a time. The D-pad or the left stick moves it from item to item, and **A** chooses. There is no pointer. It covers the screens listed below under "Where Highlight is used". Every other screen still uses the pointer. |
+
+**To choose a style:** open **Settings**, scroll to **CONTROLLER** and press **Controller style**. Each press switches
+between Cursor and Highlight. The choice is saved.
+
+**To switch at any time:** press the left stick in (**L3**). It works on every screen, and the hint line shows it ("L3
+highlight style" or "L3 cursor style"). It is a button like any other, so you can move it to another button (see "To change a
+button" below). The game's duel board and deck editor will use the frame in a later update.
+
+#### The Cursor style's buttons
 
 | Button (Xbox names) | What it does |
 |---|---|
@@ -647,11 +663,68 @@ of button hints along the bottom. Move the mouse and the cursor hides again.
 | **View** (the small button with two squares) | In a duel: explain the next blue term in the card text. In the deck editor: open **More** filters. In the Album: pages or grid. |
 | **Start** | Pause a duel you're watching |
 
-On a PlayStation controller: **A** is Cross, **B** is Circle, **X** is Square, **Y** is Triangle, **LB**/**RB** are
-L1/R1, **LT**/**RT** are L2/R2, **View** is Share or Create, and **Start** is Options.
+#### The Highlight style
 
-**To change a button:** open **Settings**, scroll to **CONTROLLER**, click an action, then press the button you want.
-**Reset buttons** puts them all back.
+| Button (Xbox names) | What it does |
+|---|---|
+| D-pad or left stick | Move the frame to the next item in that direction. Hold to repeat. |
+| **A** (the bottom button) | Choose the framed item, as a click does |
+| **B** | Back: say no, cancel or close |
+| **X** | The item's second action, as a right click does |
+| **LB** / **RB** | Previous / next page. On the campaign screen: the district tabs (Circuits, Library, Back Alley) |
+| Right stick | Scroll the list or text the frame is in |
+| **Y**, **Start**, **View** | What they do in the Cursor style, where the screen has them |
+| **L3** | Switch to the Cursor style |
+
+- **Hold to repeat.** After a short pause the frame steps about 10 times a second. In a list of 40 items or more it steps
+  about 20 times a second after the first second.
+- **The stick.** Push it clearly along one axis. A push near a diagonal does nothing.
+- **Edges.** A held direction stops at the edge of a group of items. Let go and press again to cross to the next group.
+- **Settings.** Press **Left** or **Right** on a row to change its value. **A** steps it forward. A volume moves 5% a step.
+- **Shop, Recipe Book and the other lists.** The list keeps its own gold highlight, and the stick and a held D-pad step it.
+  At the top or bottom of the list, the frame goes out to the buttons around it (Back, Buy, Build...). Move toward the
+  list and the highlight goes back in.
+- **The hints along the bottom** name the buttons for the screen you are on.
+
+**Where Highlight is used.**
+
+| Screen | How |
+|---|---|
+| Title, main menu, the menu over a duel (**B** goes back to the duel), Settings | The frame |
+| Campaign map and its detail panels (circuits, Library, Champion's Ladder, Back Alley, Tag Cup partner's deck), versus page, results and unlock cards, Special Guests list, brackets | The frame |
+| Shop, Recipe Book, Moth's van, Grading Desk, Card Trader, Scorebook, About, Import Cards | The list's highlight, then the frame on the buttons around it |
+| Every Picker (the lists that open from a select box) | The Picker's own highlight. The stick steps it too. |
+| Story scenes | **A** shows the next line and **B** skips |
+
+These screens still use the pointer in the Highlight style: the duel board, the deck editor and Find in packs, the Album,
+the Road page, the Weekend Cup, the Free Duel and Tag Duel setup, Replays, the card detail, lessons, the scout report
+opened from the campaign screen, the campaign screen's New game, Locker, Bounties and Trade panels. On them the hint line
+starts with "Pointer used here": the stick moves the pointer, **A** clicks and the D-pad jumps it, as in the Cursor style.
+The Album keeps its own highlight, which the D-pad moves. **L3** still switches style there. The duel board and the deck
+editor come to the frame in a later update.
+
+**Mouse and keyboard.** They always work. Move the mouse a few pixels, or press a key, and the frame hides and the
+pointer shows. Unplug the controller and the same happens. Press the D-pad, move the stick or press **A**, and the frame comes
+back on the item it was on. That press only brings the frame back: it does not move or choose. Any other button (**B**,
+**Y**, **LB**, **RB**, **Start**, **View**) brings the frame back and does its job at once.
+
+**Button names.** In **Settings**, **CONTROLLER**, **Button names** takes Auto, Xbox, PlayStation or Nintendo. It changes
+the names the hints use. It never changes what a button does: the bottom button always chooses, whatever it is called.
+Auto uses the controller's own names, and Xbox names when it can't tell. If the game picks the wrong ones for your
+controller, choose them yourself.
+
+| Place on the pad | Xbox | PlayStation | Nintendo |
+|---|---|---|---|
+| Bottom / right / left / top | A / B / X / Y | Cross / Circle / Square / Triangle | B / A / Y / X |
+| Shoulders | LB / RB | L1 / R1 | L / R |
+| Triggers | LT / RT | L2 / R2 | ZL / ZR |
+| Small buttons | View / Start | Create / Options | Minus / Plus |
+| Stick presses | L3 / R3 | L3 / R3 | L3 / R3 |
+
+**To change a button:** open **Settings**, scroll to **CONTROLLER**, click an action (or choose it with **A**), then press
+the button you want within 8 seconds. The actions are Select / choose, Right-click / second action, Back / cancel, Extra
+action, Previous page, Next page, Pause, Ask to chain, Check field, Card terms and **Switch style**. A button another action
+has swaps with this one, so every action keeps a button. **Reset buttons** puts them all back.
 
 ### Results, unlock cards and packs
 
@@ -919,6 +992,8 @@ music carries on at half volume. A free duel behind the main menu plays the menu
 Setting and banishing a card have their own sounds. Destroying a card is louder than sending it to the Graveyard. A chain climbs in pitch with each
 link, then ticks back down as it resolves. Packs tick as each card is dealt, and the top rarities chime in the music's key.
 Buttons tick when the pointer moves onto them, or when the keys or d-pad move to them.
+
+**Controller.** **Controller style** (Cursor or Highlight) and **Button names** (Auto, Xbox, PlayStation, Nintendo) are the first two rows of the CONTROLLER section, above the button rows. See [Controller](#controller).
 
 ## Animations
 

@@ -291,6 +291,7 @@ namespace YgoCampaign.Game
                 else TogglePick(copy);
                 Show(_tab);
             }, hover: () => _keys.Point(index), style: HoverStyle.Row);
+            ArrowNav.MarkRow(row, index);
         }
 
         /// <summary>A Sell row's tick (a click, or Enter): on or off, if the desk would buy it; a picked copy can be ticked, and Odile says what that does.</summary>
@@ -731,6 +732,7 @@ namespace YgoCampaign.Game
                 var pick = l;
                 int at = i;
                 Ui.Clickable(tile, () => { _listing = pick; Show(_tab); }, hover: () => _keys.Point(at), style: HoverStyle.Tile);
+                ArrowNav.MarkRow(tile, at);
             }
             MarketDetail(listings);
         }

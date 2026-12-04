@@ -417,6 +417,140 @@ Rules to keep:
 **Developer mode.** The editor, a development build, `-dev`, or any `-<name>check` flag turns it on: **F12** then shows
 the developer panel (matchup picker, decision list, log, test buttons). A normal build keeps these tools locked.
 
+### Controller focus (Highlight style)
+
+JAK-74, stage C1; the design and the "As built" notes are in
+[PICKERS-CONTROLLER-SPEC-2026-12-03.md](dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md) (sections E and K). The player's side is
+in [PLAYING.md](PLAYING.md#controller). The Cursor style (the default) is the old virtual mouse and does not use any of this.
+In the Highlight style one gold frame sits on one item of the screen in front. The D-pad or the left stick moves it, A is a
+left click on it and X a right click.
+
+**The pieces** (all in `unity/Assets/Scripts`):
+
+| Piece | What it is |
+|---|---|
+| `PadSettings.cs` | The saved style (`pad.style`, `PadStyle.Cursor` by default) and button names (`pad.names`, `PadNames`), and the pad family for the hint words. `PadSettings.Persist` false stops all reads and writes (checks set it) |
+| `PadFocus.cs`, `PadFocus.List.cs` | The focus core: a `MonoBehaviour` with static members. Finds the items, keeps one focused, moves it, repeats a held direction, draws the frame (on the controller canvas) |
+| `ClickTargets.cs` | The clickable things on screen: `Find()`, `FindUnder(root)` and `Invalidate()`. The same list the Cursor style's D-pad jump uses |
+| `DuelController.Pad.cs` | `ResolvePadScreen`: which screen is in front and which kind it is. The allowlist |
+| `CampaignScreen.Pad.cs`, and `IPadScreen` code in `MainMenu`, `SettingsScreen`, `CampaignScenes` | Screens that register zones or take moves and buttons first |
+| `ControllerSupport.cs`, `ControllerBindings.cs` | The virtual mouse the frame parks on the focused item, the bindings and the hint words |
+
+**The screen kinds** (`PadKind`, what `ResolvePadScreen` returns for the screen in front):
+
+| Kind | Meaning |
+|---|---|
+| `Pointer` | A screen the style does not cover. `PadFocus` does nothing, the Cursor style's pointer works and the hint line starts "Pointer used here" |
+| `Frame` | The frame moves between the screen's items (zones, else every clickable thing under its root) |
+| `FrameMarker` | `Frame` plus the gold diamond at the focused item's lower right corner (the duel board and card grids will use it; no C1 screen does) |
+| `Own` | The screen draws its own highlight and reads the pad itself: a Picker, a story scene. A is its Enter and no frame is drawn |
+| `List` | An `ArrowNav` screen (the shop, the Recipe Book...): its own highlight takes the moves, and at the list's edge the frame goes out to the buttons around it and back in |
+
+An unknown screen gets `PadScreen.Pointer("other")`. That is the rule that keeps everything reachable: a screen goes on
+the allowlist only when it has a tour entry in `-padcheck` row 41, which fails on any click target the pad cannot reach.
+
+**Add a screen to the Highlight style.**
+
+1. **Put it on the allowlist.** Add a line to `ResolvePadScreen` (`DuelController.Pad.cs`). The order is the stacking
+   order: a screen above another goes first. `PadFront(root)` is true when nothing covers the root's centre.
+
+   ```csharp
+   if (_settings != null && _settings.IsOpen && PadFront(_settings.Root)) return new PadScreen("settings", PadKind.Frame, _settings.Root);
+   ```
+
+   The first argument is the screen's id (the focus memory is kept per id). Expose the screen's root as a property
+   (`Root`). A screen with a panel over it that the style does not cover must not match while the panel is open (see
+   `CampaignScreen.PadPanelOpen`).
+2. **Register zones (optional).** A screen with no zones works: every clickable thing under its root is an item.
+   Register zones when the order, links or start matter. The owner is the screen's root, the same `RectTransform` the
+   resolver returns. Wrap the code in `#if ENABLE_INPUT_SYSTEM`: `PadFocus` does not exist without it.
+
+   ```csharp
+   PadFocus.Zones(_root,
+       new PadZone { Id = "detail", Area = _detail, StartAt = NextUpDuel },
+       new PadZone { Id = "tabs", Area = (RectTransform)_districts.transform },
+       new PadZone { Id = "list", Area = list });
+   ```
+
+   `PadZone` fields: `Id`, `Area` (the zone's rect), `Items` (a function listing `(key, rt)`; null finds the clickable
+   things in `Area`), `Up`, `Down`, `Left`, `Right` (the id of the zone a fresh press past the edge goes to), `Wrap`
+   (a fresh press past the edge goes round, with 8 items or fewer), `Start` (the start item's key) and `StartAt` (the start
+   item as an object, tried first), `CanFocus` (which items may have the focus: legal targets), `ClickTarget` (the part of
+   an item A clicks: Settings uses the row's value button) and `Marker` (the diamond for this zone; null follows the kind).
+   Clickable things outside every zone (a header, a dialog) are items too. A zone whose visible items are all covered (a
+   modal is over it) is left out, so the focus stays in the modal and goes back when it closes.
+
+   A screen that lists its own items (Settings, `MenuScreens.cs`):
+
+   ```csharp
+   PadFocus.Zones(_root, new PadZone
+   {
+       Id = "rows", Area = viewport, Items = () => _padRows,
+       Start = () => _padRows.Count > 0 ? _padRows[0].key : null,
+       ClickTarget = rt => _rowValue.TryGetValue(rt, out var value) ? value : null,
+   });
+   PadFocus.Register(this);
+   ```
+3. **Or implement `IPadScreen`** when the screen has a focus model of its own (Settings' value steps, the campaign's
+   district tabs). Register it with `PadFocus.Register(this)`; it is matched to the resolver's root by `Owner`.
+   `PadMove(Vector2Int dir, bool repeat)` gets each move first (x -1 left, +1 right; y +1 up, -1 down) and returns true
+   when it handled it, so the frame does not move. `PadButton(PadAction action)` gets each button first (Select,
+   RightClick, Back, Extra, PagePrev, PageNext, Pause, Terms, Ask, CheckField; never SwitchStyle) and returns true when it
+   took it: nothing else acts on it that frame (`PadFocus.Consumed`), and Select and RightClick do not click. `PadLegend`
+   is the hint line; null gives the general one (`ControllerBindings.HighlightLegend`). From `CampaignScreen.Pad.cs`:
+
+   ```csharp
+   bool IPadScreen.PadButton(PadAction action)
+   {
+       if (action != PadAction.PagePrev && action != PadAction.PageNext) return false;
+       if (_districts == null || !_districts.activeInHierarchy) return false;
+       // Not under anything over the screen (a panel, a dialog, the day's note): the tabs must be the ones in front.
+       if (KeyConfirm.AnyOpen || !ArrowNav.InFront(_root, (RectTransform)_districts.transform)) return false;
+       ...
+   }
+   ```
+
+   Gate every handler on what may cover the screen (`KeyConfirm.AnyOpen`, `ArrowNav.InFront`, `ControllerBindings.Capturing`):
+   a handler that ignores a modal acts under it.
+4. **An `ArrowNav` list screen** (`PadKind.List`): name its overlay (`Ui.Overlay(transform, "Shop", 14)`) and add that
+   name to `PadLists` in `DuelController.Pad.cs`. Call `ArrowNav.MarkRow(rt, index)` on every row or tile the list's own
+   highlight reaches (`index` is the row's index as the step helpers count it, -1 when not known; the tour uses it), and on nothing else: the frame skips marked things, so a marked button is unreachable by the frame.
+   The step helpers (`ArrowNav.Step`, `NextRow`, `PageRow`) report an edge when a pad move finds nothing. A screen that
+   steps without them calls `ArrowNav.ReportEdge()` itself, for example when its list is empty:
+
+   ```csharp
+   if (k.Move != Vector2Int.zero && _recipes.Count == 0) ArrowNav.ReportEdge(); // nothing to step: the pad's frame may go out
+   ```
+5. **Add the tour entry.** `-padcheck` row 41 (`DuelController.PadCheck.cs`) opens each covered screen and walks every
+   click target. Add yours there, with a name for anything the pad reaches in another way.
+
+**Stable focus keys.** The focus is remembered per screen by a key. A screen that rebuilds itself (Settings' `Refresh`,
+`ShowVersus`, the campaign page after a deck step) destroys the focused object, and `PadFocus` finds the item with the
+same key again. Items from `PadZone.Items` carry the key you give them: use something that does not change (a row's name,
+`"menu." + choice`). Found items get a key from the object's own name (a name other than "Box"), else its label text,
+then a position in 24 px steps (in its scroll content, else the screen), and a text field is known by its placeholder.
+A label that changes when the value changes (a select box showing the deck) is a bad key: give the object a name.
+When the key is gone, the focus goes to the nearest item to where it was, then the start item.
+`PadFocus.FocusOn(rt)` puts the focus on a thing now, or as soon as it is an item (up to 1 s) and
+`PadFocus.FocusKey(owner, key)` on the next time the screen is in front.
+
+**Traps.**
+
+- **Execution order.** `PadFocus` runs at -2000, before the screens and the EventSystem (-1000). It clears the UI's
+  selection and stops its navigation events on a frame the pad is used, so A never also presses a selected button. It can
+  see only things drawn at least once.
+- **A press acts once.** A is a click at the focused item's centre (the virtual mouse is parked there, so hover runs too).
+  A screen that reads A itself (`Own`, `List`) or takes it in `PadButton` must not also be clicked.
+- **A held button across a screen change is blocked.** The A that chose in a Picker is no press on the screen beneath
+  until it is let go (`SelectBlocked`).
+- **A held direction stops at edges.** Only a fresh press follows links, wraps or crosses zones.
+- **The stick needs a clear direction.** Past half tilt, one axis must be at least 1.5 times the other (`PadFocus.StickDirection`); a near-diagonal push is no direction. The D-pad has no such rule.
+- **An unplugged pad lets go.** With the pad gone the frame hides and the mouse pointer shows (not while a button is being bound).
+- **A screen's own key focus.** `MainMenu` keeps `_keyFocus` apart from the mouse's hover focus, so a resting pointer cannot move where the frame starts. A screen whose start item follows a hover focus needs the same.
+- **Checks never persist settings.** `InitPad` sets `PadSettings.Persist` false on every check run. It does not touch `ControllerBindings.Persist`: a check that rebinds buttons sets it false itself (`-padcheck` does).
+- **A check that resizes the window must put it back on every exit path.** A `-padcheck` that stopped on an exception after its 1920x1080 shots once left that size saved, and later checks ran at it.
+- **A resolver that throws** gives the pointer, with a warning in the log.
+
 ### The week calendar
 
 The week at Gus's (JAK-59; `docs/dev/CALENDAR-SPEC-2026-12-01.md`). Stage 1 is the clock, events, Close up, the Pick and
@@ -807,6 +941,13 @@ APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/buil
 # with a copy of a save: add  -pickersave "$PWD/build/qa/save-copy/profile.txt"
 ```
 
+Run the controller check the same way (it needs its own fresh `-mods` folder):
+
+```bash
+APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/pad"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -padcheck "$OUT/out" -mute -logFile "$OUT/log.txt"
+grep -c "pad check: ok" "$OUT/log.txt"; grep "pad check: FAIL" "$OUT/log.txt"
+```
+
 The Road's checks use the same form. `-roadcheck` needs an empty `-mods` folder. `-roadsaveclear` needs a scratch copy of a
 mods folder with `save/profile.txt` in it (never the real one; the check refuses that):
 
@@ -887,6 +1028,7 @@ run, so working beside it can't press anything in the check. Its window still co
 | `-climbcheck <folder>` | (22 steps) The climb's screens: the billed final on a row and its versus, rematch pay on rows and results, deck stars on circuit and Tag Cup rows, guests and the Recipe Book, a recipe kept from before a swap, "You already own every card in it.", the starter ribbon. Deck-star lines must be whole (no "…"). Also runs as the last part of `-campaigncheck` |
 | `-stylecheck <folder>` | Card art styles; run twice to check the choices are kept |
 | `-searchcheck <folder>` | The deck editor's card search (89 lines, the text rule on each shot): chips, pickers, More filters, scopes; exact words first (`destroy all` puts Dark Hole and Raigeki on the first page), the chip showing what was typed, the real count and the "first 2,000" page label, the "No cards match" note with Clear all (it keeps the scope), an empty Favorites' own note |
+| `-padcheck <folder> -mods <fresh empty folder> [-padwatchdog <seconds>]` | (JAK-74, stage C1, 49 rows: 1 to 48 and a last row 99, `DuelController.PadCheck.cs`) The controller's Highlight style (`PadFocus`), through a test gamepad, mouse and keyboard. Rows 1-7: the style's default (Cursor) and the Settings rows, the Cursor style unchanged (the D-pad jumps by Snap, the stick moves the pointer, no frame), the menu (the frame moves item to item by D-pad and stick, A acts, B goes back), Settings (Left and Right step a value both ways, a volume 5%, the focus kept across `Refresh`), the mouse hiding the frame and the D-pad bringing it back on the same item, the L3 Switch style button both ways with the hints following, and the hint words for Xbox, PlayStation and Nintendo. Rows 8-15 and 34, on a test panel of the check's own: the hold repeat (0.40 s, then 10 a second, 20 a second after 1.2 s in a list of 40 or more), edges stopping and only a small zone wrapping on a fresh press, `CanFocus` narrowing, zone links, auto-scroll, a screen rebuilt under the focus, a modal trapping the focus and giving it back, the diamond marker, and reduced motion. Row 16: the UI's selection, with each of its two guards (the UI's navigation off on a pad frame, the selection cleared while the pad drives) tested alone (A presses only the framed item, the D-pad never moves a hidden selection, a text field keeps it, Enter after the keyboard is used). Rows 17 and 32: the deck editor and the duel board still use the pointer, with the hint line saying so. Row 18: screenshots at 1920x1080 and 1280x800 that name the item the frame is on (the second option, the third row) and show it fitting by 8 px a side; rows 4 and 13 assert the same literal 8 px. Rows 19 and 20: old saved buttons load (Switch style gets a free button) and the check never writes `pad.style`, `pad.names` or the button keys. Rows 21-26: the campaign screen (the focus starts on the next-up Duel, survives the screen redrawing, LB and RB switch the district tabs), a Picker driven by the stick (kind `Own`, B closes it and the focus goes back to its box), the Tag Cup partner's deck stepper, and the versus page (starts on Duel!, the deck arrows reachable, the focus kept across the rebuild). Rows 27-31 and 33: a story scene (A shows the next line once a press, B skips), a results count-up (A finishes it and clicks nothing), the shop and the Recipe Book (the stick steps the list, its edge sends the frame out to the buttons around it and back in), `KeyConfirm` over the shop, and B on the pause menu going back to the duel. Rows 35-40: the right stick scrolling the list the focus is in, an A held across a screen change clicking nothing (each of its two guards alone), one of frame, diamond and pointer at a time, keyboard Enter after the pad, the cost of a held direction (a frame under 50 ms, `PadFocus` at most 15 ms in any frame and 1 ms on average), and the first A after the mouse choosing in a Picker. Row 41: the reachability tour, which walks every screen the frame covers, walks every list's own highlight through its marked rows, and fails on any click target the pad cannot reach (menu, Settings, campaign, versus, results, shop, Recipe Book, a Picker, About, Import, Scorebook, Card Trader with and without cards, Moth's van, Grading Desk, Special Guests, an unlock card, a bracket). Rows 42-45: an empty Picker (A runs its action), the Album's hint line ("Pointer used here" and its own highlight), a marked 60-row `ArrowNav` list held at 20 a second, and B on Settings while a button is being bound binding it and not closing Settings (Settings' own guard and `PadFocus`'s guard, each alone). Rows 46-48 and 99: the saved style and names read back in a real run (Persist on for that row, junk reading as Cursor and Auto, then the keys as they were); the pad unplugged with the frame up leaving exactly one of frame, diamond and mouse pointer, and the first press after plugging back bringing the frame back; a near-diagonal stick counting as no direction (one axis must be at least 1.5 times the other), so it changes no Settings value; and last, row 99: the window the check leaves equals the one it started with, and the saved size keys too. Needs `-mods <fresh empty folder>` (it refuses a folder that holds a save or is a game's own). It never reads or writes the saved controller settings (`PadSettings.Persist` and `ControllerBindings.Persist` are false), forces an empty card-picture folder itself (`<folder>/no-pictures`) so no card art shows in its shots, and puts back the PlayerPrefs it changes (`foilIntensity`, `masterVolume`) and the window: its size and its saved size keys (`windowPointsW`, `windowPointsH`) are restored on every exit path (a normal end, a failed row, an exception, the watchdog), and the app waits for the resize before it quits, because Unity saves the window's size as it quits. Shots are `pad-*.png` in the folder. The watchdog ends a run after 480 seconds; `-padwatchdog <seconds>` shortens that (to watch it act). Run it with `-mute` |
 | `-focuscheck <folder>` | (94 lines, the text rule on each shot) The deck editor's click to focus and change signals, through a test mouse and keyboard: pointing, clicks, Shift and right clicks, a 3 px wobble, the ring after a removal, keys in every text field, Enter / Delete / arrows / Page keys, the wheel, a search keeping the focus, the test hand, the messages and their Undo, reduced motion, the sounds asked for (logged as `editor sound:`), a card not owned in the campaign, Sort and Clear writing the status line, no ring under the test hand, "▼ more" on its own strip, Enter on a Side Deck copy adding to the Side Deck, a deck opened from the list mid-message |
 | `-editorcheck <folder>` | The deck editor's quick fixes and its ban list menu, Save as / Rename and Find in packs (about 220 ok lines, the text rule on each shot; result tiles with a picture have a line under them and plain ones don't repeat their name, which needs a run with pictures to bite), through a test mouse, keyboard and gamepad: the unsaved dot and the "Save changes?" question for Back, New, Decks..., Esc and the controller's B (Save, Don't save, Cancel, the recovery copy, Save's own bar); the newest TCG list in free play, a deck's own list, the hand-picked list (a change in free play only: the dot, Back asks) and the `banlist` note a save writes, the ban list menu by click and by L (rows, groups, arrows in menu order, Esc), Save as and Rename through the name dialog (64-character limit, clashes ignoring case and built-in names refused, a case-only rename, campaign references following a rename), the Rename / Save as new / Cancel bar, imports that clash (Overwrite / Save as new), the `#recovery-saved` line in recovery files, Find in packs (rows, odds, greyed later packs, hidden in free play and on loaner collections), the amber "No limits" line, the campaign editor unchanged; Ctrl/Cmd+S, Z, Y, F, `/` and Esc in and out of text fields and under overlays; the red badges and the clickable problem lines; no ownership line in free play; Esc leaving a duel board's reader alone. Debug hooks for these: `DebugOpenBanMenu`, `DebugBanMenuOpen`, `DebugPickBanMenu`, `DebugOpenFindPacks`, `DebugFindPacksRows`, `DebugNameDialogOpen`. JAK-48 rows (a to g, at the end): the duel board shows at no frame of the buy path (sampled every frame, from the reading view, the selected card and the Album); no Card Trader row with 0 tokens, and no T in the hint; with 5 tokens the row is on, the pad's Up from the first pack reaches it, T and Enter ask the Trader's question, Esc and Cancel trade nothing; Trade spends the cost, adds one copy at the commonest rarity, moves no DP, rebuilds the panel in place and refreshes the editor, and the copy stays after a reload; too few tokens and 3 copies show the row disabled in the Trader's words; a Grading Desk copy counts in the own line, the row and the trade; a Library cup's deck uses the cup's pool. Debug hooks: `DebugTraderRow`, `DebugTraderClick`, `DebugTradeQuestion`, `DebugFindOnTrader`, `DebugTraderPool`. JAK-49 rows (`DuelController.EditorCheck.cs`, the recipe list; JAK-73 rewrote them for the Picker): Recipe and R open BUILD FROM A RECIPE, YOUR RECIPES then UNLOCKED RECIPES then NEED MORE CARDS, each with who plays it and "{n}% owned", the current recipe ticked and the cursor on it; a NEED MORE CARDS row can't be built and says why; Up and Down skip headers; Esc and a click outside close it with no change; R closes it, and with a search row (above 12 rows) R is typed into the search; a click or Enter builds the row and Undo reverts it; the Sort chip's four orders within each group (F2: Newest first, Strongest first, A-Z, Most owned) and the kept choice; the title follows two picks; with no recipe ready the Picker shows the line that says why, with no sort chip and no second action; typing an owner's name (the second column) finds their recipe; the tooltip names R; `DebugRecipe` still builds a recipe. "Build as a new deck" rows (JAK-73): the button lands on Save as with the recipe's title filled in ("Title (2)" for a taken name, cut to the name length limit), an unsaved open deck gets the "Save changes?" question first, Save makes the new deck the open one and leaves the old file as it was, and cancelling Save as puts the editor back as it was (cards, name, Undo, unsaved state). Debug hooks: `DebugRecipeMenuOpen`, `DebugRecipeMenuRows`, `DebugRecipeCursor`, `DebugRecipeRowOnScreen`, `DebugNameDialogInput`. JAK-43 rows (`EditorAlbumRows`, "JAK-43: ..."): Open in Album on a card you own is on, with a tooltip naming A, and off with a tooltip when you own no copy (A opens nothing); A, the button and the pad's B open and close the Album over the editor, which comes back exactly as left (reading view, tab, deck, selection, focus); A with no reading view opens the selected card, and Back to deck returns; Back reads "Back to deck"; on a save that never opened the Album, Gus's scene plays over the editor and Esc puts the editor back; A with no card or with the More panel open opens nothing; a declined buy, a bought pack and a Card Trader trade in the Album over the editor (the editor's lists refresh only when something changed); the pad's legend is the editor's again; the shared panel's hint follows the cursor; a trade that completes a set says so on the panel's second line; a disabled Trader button shows its reason. Needs `-mods <empty folder>` |
 | `-albumcheck <folder>` | (about 116 or more ok lines) The Album, through a test keyboard. Opens from the campaign header (New game gone from it), the key **B** and the shop's Open in Album and clickable set count; Gus's first-open scene once; one pocket per card and Every copy's one per copy; each sort's order (Theme with its headings; a two-archetype card under both); the filters (rarity, type, states, archetype, set, search); the page turn with reduced motion off (27 pocket objects, a key finishes a turn) and on; the panel's every version and Related cards; a set's count against the shop row's; Every rarity; a ghost's name and where to get it with no card text; sealed sets and sealed theme pockets showing nothing; the COMPLETE stamp once; Appraisal's #1; New game in the Menu; no DP or copy changed. Screenshots of every tab and mode, each under the text rule; with no pictures, the face audit. Needs `-mods <empty folder>`. JAK-40 rows: B opens on Front on a fresh save with Odile's picks; place mode from a Cards pocket (A) and back; a slab hero; 6 slabs (shelf A with 5 stands, shelf B with 1, Gus's page and the inside back cover); the plate menu (N: 5 rows, 4 with no printing) and plates on the base and in the panel; a Front turn with reduced motion on and off; 0 slabs (dust stands, Odile's once-only line); 14 slabs (a case page of 4 wells, labels at the card floor); a vanished front copy and a plated stand copy (the note, then picks fill); at 720p the text rule on every shot; no DP or ledger line moved JAK-48 rows (`(trader b)` to `(trader g)`, the editor's mirrored, no pool): no row with 0 tokens; with 5 tokens the row is on and the pad's Up from the first pack reaches it; T and Enter ask, Esc and the Cancel button trade nothing; Trade spends the cost, adds one copy at the commonest rarity from the shop (Paid 0), moves no DP, rebuilds the panel and the Album's index; too few tokens and 3 copies show the row disabled in the Trader's words; a Grading Desk copy counts in the own line and the row. The Album's panel is the shared one now (JAK-43). The buy path's no-duel-board row is in `-editorcheck` (it walks the Album's too). JAK-41 and JAK-42 rows: every cover in `covers.txt` drawn as a drawer thumb (parsed, colours read back, element counts); a fresh save (15 outlined stamps, the default cover, the closed cover on a session's first open); an old save's stamps told, marked and landing (a key during the landing ends it); cover scenes before the open (at most 2); the drawer before and after the Library opens, wearing, the Buy confirm (DP moves only on the confirmed buy); frame time with a premium cover worn; Gus's page before (progress, ten rows, sealed slip) and after (scene, keepsake slab, FROM GUS'S ALBUM, panel line, sells for 0); a stamp-only duel (a results row, no story batch); the Album button's mark; the keepsake refusals at the Grading Desk, Sell desk, van and Orvel's picker; no DP moved but the buy JAK-44 rows (the spreads, on their own test saves; `DebugHoldSpreads` keeps the older rows from finishing them): `spreads.txt` loads with 8 spreads and no problems; the starter rule reads the shipped starter deck, never the player's own; T, Shift+T and the pad's X cycle Sets, Themes, Spreads; the Spreads shelf (open spines, one sealed spine naming nothing, "+N more later", Gus's tip once); First Pages finishing on the first visit, its COMPLETE stamp landing once on the note card (`stamp`, then `burst`; the landing driven to a fixed time for the mid shot), saved landed, and not counting for spread-1; First Rivals early (unmet rivals sealed and nameless, a met rival named only when allowed, no hidden name on the page, the status line or any panel); the Lecture's sealed spans; a rule pocket and a single-card pocket with where to get it; Gus's First Box finished by a real Card Trader trade and Ryo's Notebook by a real Find in packs buy, neither landing behind the panel (they land when it closes); a key the frame after the landing finishing it; spread-1 and the first-spread scene once ever; a finished spread staying finished after a sale; spreads-6 and Library Buckram; the grid; reduced motion; a landing interrupted by Tab and by closing the Album JAK-43 rows (`AlbumPolishCheck`, on their own saves, with the output muted): the page-turn sounds (one **E** is one full turn on the Interface bus at pitch 0.97 to 1.03 and no flip; one **Q** is lower; presses 0.12 s apart or less make one sound; a held key plays a full turn then fast ones; ten turns 0.5 s apart never repeat a variant; the layout toggle, a grid page and the shelf keep the flip; reduced motion still plays the full turn); the arrival sweep (only Rare-or-better pockets, staggered, changing mid-sweep on screen; no key left behind; **E** during a sweep still turns that frame; held turns skip the spreads passed and the one you stop on sweeps; a redraw mid-sweep keeps the sweep; none in grid mode, with foils off or under reduced motion; closing clears the keys; Gus's reveal sweeps; the Front's first spread, the shelf and the hero sweep, and the sweep waits under the closed cover); view memory (the view kept across a reload, filters and search empty, the first open on Front, the defaults writing no line, a new save in the same run opening with its own view); the tags (chips, the Reading line, `#slab` equals the Slabs chip, × takes a word out, an unknown tag's hint, `#missing` alone and with a code, a code no open set has, the shelf kept after the jump, the placeholder); a trade that completes a set says so in the panel; the Trader row's hint and its disabled reason; no `DebugRevealLog`; the leftovers (stand labels keep their space at 720p, the shelf's hints follow the stop, the 0-slab text, test slabs dated by their set, a keepsake's desk controls greyed and its odds hidden, a normal slab's kept, the slab clear of the speed cards) |

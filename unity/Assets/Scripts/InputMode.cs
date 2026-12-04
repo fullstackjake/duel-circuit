@@ -6,8 +6,9 @@ namespace YgoCampaign.Game
 {
     /// <summary>
     /// Last input wins (docs/dev/HOVER-DESIGN-2026-11-07.md, section 3): the mouse (or the stick's cursor) moving more than 2 px
-    /// is pointer mode, where hover shows and the keyboard's gold frame (<see cref="KeyFrame"/>) hides; an arrow key, or the
-    /// d-pad driving a screen's highlight (<see cref="ControllerSupport.HighlightMode"/>), is highlight mode, where the frame
+    /// is pointer mode, where hover shows and the keyboard's gold frame (<see cref="KeyFrame"/>) hides; an arrow key, the
+    /// d-pad driving a screen's highlight (<see cref="ControllerSupport.HighlightMode"/>), or the Highlight controller style
+    /// driving (<see cref="PadFocus.Driving"/>: its parked pointer is not the mouse), is highlight mode, where the frame
     /// shows and nothing lights up under a resting mouse. Read by <see cref="UiHover"/> and <see cref="KeyFrame"/>; polled
     /// once a frame by a small driver made at startup (no scene object needed).
     /// </summary>
@@ -88,7 +89,8 @@ namespace YgoCampaign.Game
         {
             bool pad = false;
 #if ENABLE_INPUT_SYSTEM
-            pad = ControllerSupport.HighlightMode;
+            // The d-pad on an ArrowNav highlight, or the Highlight style's frame (PadFocus) up.
+            pad = ControllerSupport.HighlightMode || PadFocus.Driving;
 #endif
             bool pointer = !(_keys || pad);
             if (pointer == Pointer) return;

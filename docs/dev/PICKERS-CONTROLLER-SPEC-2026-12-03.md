@@ -801,3 +801,252 @@ Left as it is:
 - The Windows build.
 - A Steam Deck.
 - Cancelling Save as after a build that changed the wishlist: the wishlist is not restored, by design (see Deviations).
+
+## K. As built (C1, 2026-12-04)
+
+Written from the code in the working tree (JAK-74). Where this section and E to H differ, this section is right. No engine,
+rule, DP, CPU or save format change; the saved extras are two PlayerPrefs keys and a new binding key.
+Commit: the one that adds this section ("JAK-74 Controller C1" on `main`, on top of `5ef4dcc`).
+
+### What shipped
+
+- **The setting.** Settings, CONTROLLER: "Controller style" (Cursor / Highlight, default Cursor, PlayerPrefs `pad.style`) and
+  "Button names" (Auto / Xbox / PlayStation / Nintendo, default Auto, `pad.names`). They replace the info row "Controller:
+  Plug and play". A new bindable action "Switch style" (default L3, the left stick press) flips the style on any screen.
+  "Reset buttons" now names L3 in its help.
+- **`PadFocus`** (`PadFocus.cs`, `PadFocus.List.cs`): one focused item per screen, moved by the D-pad or the left stick, with
+  hold repeat, focus memory by key, auto-scroll, zone links, wrap, narrowing, modal trapping, the right stick scrolling, the
+  gold frame and the diamond marker. A is a left click and X a right click at the item, through the virtual mouse parked on it.
+- **`ClickTargets`** (`ClickTargets.cs`): the clickable things on screen, found once a frame, shared with the Cursor style's
+  D-pad jump.
+- **The allowlist** (`DuelController.Pad.cs`, `ResolvePadScreen`) and the campaign screen's zones (`CampaignScreen.Pad.cs`).
+- **Hints in the pad family's words** (`PadSettings.ButtonName`, `ControllerBindings`): per screen, with "Pointer used here"
+  on a screen the style does not cover.
+- **The mouse rule** (`MouseWatch`): one rule for the real mouse taking over, read by `PadFocus` and `ControllerSupport`.
+- **ArrowNav edges** (`ArrowNav.cs`): the step helpers report an edge, so the frame goes out of a list to the buttons around it.
+- **`-padcheck <folder> [-padwatchdog <seconds>]`** (`DuelController.PadCheck.cs`): 49 rows, 1 to 48 and a last row 99 (the window).
+
+### Interface as built (differs from E.6)
+
+- `enum PadStyle { Cursor, Highlight }`; `enum PadNames { Auto, Xbox, PlayStation, Nintendo }`; `enum PadFamily { Xbox,
+  PlayStation, Nintendo }`.
+- `static class PadSettings`: `const PadStyle DefaultStyle`, `static bool Persist = true`, `static event Action? StyleChanged`,
+  `PadStyle Style { get; set; }`, `PadNames Names { get; set; }`, `ParseStyle(string?)`, `ParseNames(string?)`, `Reload()`,
+  `ToggleStyle()`, `StyleLabel(PadStyle)`, `NamesLabel(PadNames)`, `PadFamily Family { get; }`, `CurrentPadFamily()`,
+  `FamilyOf(params string?[])`, `ButtonName(string button, PadFamily family)`, `Func<PadFamily?>? DebugPadFamily`.
+  E.6 had `string Family`; it is an enum.
+- `enum PadKind { Pointer, Frame, FrameMarker, Own, List }` and `readonly struct PadScreen(string id, PadKind kind,
+  RectTransform? root)` with `PadScreen.Pointer(string id)`; a null root makes the kind `Pointer`. Not in E.6.
+- `sealed class PadZone`: `Id`, `Area`, `Items`, `Up`, `Down`, `Left`, `Right`, `Wrap`, `Start`, `CanFocus` as in E.6, and
+  three more: `StartAt` (`Func<RectTransform?>`, the start item as an object, tried before `Start`), `ClickTarget`
+  (`Func<RectTransform, RectTransform?>`, the part A clicks) and `Marker` (`bool?`, the diamond for the zone; null follows the kind).
+- `interface IPadScreen { RectTransform Owner { get; } bool PadMove(Vector2Int dir, bool repeat); bool PadButton(PadAction
+  action); string? PadLegend { get; } }`. `PadMove` has the extra `repeat` flag and y is up (+1). `PadButton` gets every
+  action except `SwitchStyle`, Ask and Check field included.
+- `PadFocus` is `sealed partial class PadFocus : MonoBehaviour` with `[DefaultExecutionOrder(-2000)]`, not a static class.
+  Its statics: `Resolve` (`Func<PadScreen>?`), `Owns`, `Driving`, `Current`, `Zones(RectTransform owner, params PadZone[])`,
+  `Clear(RectTransform)`, `Register(IPadScreen)`, `Unregister(IPadScreen)`, `FocusOn(RectTransform)`, `FocusKey(RectTransform
+  owner, string key)`, `LegendText`, `ParkPoint`, `ScreenReadsPad`, `SelectBlocked`, `RightBlocked`, `Consumed(PadAction)`,
+  `SwitchStyle(Vector2 pointer)` and the `Debug...` hooks. Constants: `StickTilt` 0.5, `StickRest` 0.15, `RepeatDelay` 0.40,
+  `RepeatStep` 0.10, `FastAfter` 1.2, `FastStep` 0.05, `LongList` 40, `WrapMax` 8, `StickDominance` 1.5, `Border` 8 (see Deviations). `PadFocus.StickDirection(Vector2)` is the stick's direction rule.
+- `static class ClickTargets`: `Find()`, `FindUnder(Transform root)` (raycasts only the things under the screen in front) and
+  `Invalidate()`; `struct ClickTarget { Handler, Rect, Center }`. E.6 had `ClickTargets.Find()` alone.
+- `PadAction.SwitchStyle` added. `PadAction.Reader` (R3) was not added (C2). `ControllerBindings` gained `Cached(id, make)`,
+  `Label(string)`, `Label(PadAction)`, `Legend()`, `LegendWithSwitch()`, `SwitchHint(PadStyle to)`, `HighlightLegend()` and
+  `PointerHereLegend(string? own, bool highlight = false)`. `Load` gives an action with no saved button its default, else
+  the first free button.
+- `ArrowNav` (E.6 had "`ArrowNav.Read` reports an edge hit"): the step helpers `Step`, `NextRow` and `PageRow` flag an edge
+  when a pad move finds nothing, and they still return -1. New: `ReportEdge()`, `MarkRow(RectTransform row, int index = -1)` (the index is the row's number as the step helpers count it; the tour uses it), `ListCount`, `LastStep`, `LastHelper`, `LastMarked` (check hooks),
+  `Inject(Vector2Int)` (the stick's tilt and held repeats), `SuspendPad(int)`, `PadSuspended`, `EdgeFrame`, `EdgeMove`,
+  `FrontOwner`, `FrontProbe`, and the `ArrowNavRow` component `MarkRow` adds (with `Index`).
+- `static class MouseWatch` (`Moved`, `At`, `Rearm()`), in `ControllerSupport.cs`. `KeyFrame.SetSuppressed(bool)`.
+  `InputMode` counts `PadFocus.Driving` as highlight mode. `Picker.Root`. `StoryScreen.Advance()` (public now) and `Skip()`.
+  `MainMenu.Root`, `OverDuel`; `SettingsScreen.Root`; `CampaignScreen.Root`, `PadPanelOpen`; `CampaignScenes.PadView`,
+  `CeremonyRunning`.
+- E.6 says `PadFocus` clears the EventSystem selection each frame. It clears it while it drives a `Frame` screen, stops the
+  UI's navigation events on a frame the pad is used, and gives the selection back when the pad lets go (see finding 7).
+
+### Deviations
+
+1. **The frame is 8 px, not 6:** 2 dark, 4 gold, 2 dark (`Border`). E.3 has the gold band and one outer edge. Reason: a 6 px
+   frame vanished on a gold button, so the band got a dark inner edge too (hand-over note; the code's comment says the
+   inner edge stops a gold item's own edge swallowing the band).
+2. **`PadFocus` is a MonoBehaviour with static members, and `PadSettings.Family` is an enum.** Reason: it needs an `Update`
+   (E.6's code sketch did not), and the family picks words, not a string.
+3. **New screen kinds `Own` and `List`.** E.6 knew zones and `IPadScreen` only. Reason: a Picker, a story and the ArrowNav
+   screens already read the pad themselves.
+4. **The ArrowNav edge is in the step helpers,** not in `ArrowNav.Read`, and the pad hands the stick and held repeats to
+   the list (`Inject`). Reason: the list's own highlight stays as it was; the helpers are where a move finds nothing.
+5. **The Cursor style's hint line gained "L3 highlight style" when it fits** at the smallest size the strip allows
+   (`LegendWithSwitch`); otherwise the old line shows. Everything else in the Cursor style is unchanged.
+6. **The press that brings the frame back does not move or choose** when it is the D-pad, the stick or A. Other buttons
+   (B, Y, LB, RB, Start, View) bring the frame back and act on the same press; X is held back until it is let go. E.1 says only
+   that the next press brings the frame back.
+7. **A held direction stops at every zone edge.** Only a fresh press follows a link, wraps or crosses zones. E.2 has the
+   held-wrap rule only. Scrolling on past a list's last visible row still repeats.
+8. **Wrap is opt-in** (`PadZone.Wrap`, and 8 items or fewer). E.2 says lists of 8 or fewer wrap. No real C1 screen sets it;
+   only the check's panel does.
+9. **Search falls back to the half-plane.** E.2 has the 45 degree cone only (the Cursor style's `Snap` still does). With
+   nothing in the cone, `PadFocus` takes the best score in the half-plane that way, and out of a zone only items in view.
+   The code gives no reason; it keeps an item off to one side reachable.
+10. **Keys:** a registered id (`Items` keys), else the object's own name (not "Box") or its label text, with a position in 24 px
+    steps added either way; a text field by its placeholder. E.2 has the label plus a position bucket only. Reason: a select
+    box's label is the deck shown, which changes.
+11. **The mouse rule is 2 px by `MouseWatch`, and a keyboard key also hides the frame.** E.1 names the mouse only. A stick
+    held past tilt since the frame hid does not wake it (a drifting stick never does; it must rest first). A near-diagonal
+    stick is no direction: one axis must be at least 1.5 times the other (`StickDominance`). With the pad unplugged the frame
+    lets go and the mouse's pointer shows (not while a button is being bound).
+12. **The legend is per screen, not per focused item,** and the general line has six entries: choose, back, move, second
+    action, page and the style switch. E.4's menu example has three. On Nintendo the small buttons read "Minus" and "Plus",
+    not signs. Reason: a word the font carries.
+13. **Selection handling:** E.6's "clear the selection each frame" became clear while driving, block the UI's navigation on a
+    pad-used frame, and give the selection back on letting go. Reason: finding 7.
+14. **Screens E.7 listed that are not in C1** (they use the pointer, with "Pointer used here"): Find in packs and the Album
+    ("existing highlights reused": the Album's D-pad still moves its own highlight and the hint says so), the Road page, the
+    Weekend Cup, card detail, lessons, concede and the reader, the scout report from the campaign page, the Locker,
+    Bounties and Trade panels, the campaign's New game. The duel board and the deck editor are C2 and C3. The on-screen
+    keyboard is C4. The calendar chip is not named in the code; what the pad does there was not traced.
+15. **Story: B is Skip** in the Highlight style (E.7 has A advancing only). **Empty Picker: A runs its empty action**
+    (its "New deck" button), the only thing on it. Reason: both had nothing else the pad could reach (finding 3).
+16. **Scorebook:** the D-pad scrolls it, LB and RB switch its tabs, and the frame goes out at either end or sideways.
+    **Recipe Book:** Left and Right page it, with the edges at the first and last page. These are the screens' own keys; C1
+    only reports the edges.
+17. **Settings:** A steps a row forward and Left steps it back (a two-way value takes the same step); a volume repeats
+    while held and the others step once a press. Binding rows and Reset buttons do not step. Beyond E.7's Left and Right.
+18. **Main menu:** the frame starts on the current option and remembers the last one (E.7: the first item); New game
+    beside Campaign is an item; B over a duel goes back to it. The menu keeps a key focus of its own (`_keyFocus`), apart from
+    the mouse's hover focus, so a resting pointer cannot move where the frame starts.
+19. **Tips wait:** G suggested hover tips wait for the focus to rest (0.4 s). Not built; tips use their own delay.
+20. **More files than F's list:** C1 also changed `AboutScreen`, `CampaignScenes`, `GradingDeskScreen`, `ImportScreen`,
+    `Picker`, `RecipeBookScreen`, `ScorebookScreen`, `ShopScreen`, `StoryScreen`, `TraderScreen`, `UiHover`, `VanScreen` and
+    `DuelController.cs`. Reason: marking rows, reporting edges, the scene and story hooks, the frame hiding the list's own.
+21. **The Picker's stick steps it in the Highlight style** (P1 and P2 deferred it to C1), and the partner deck stepper's Left
+    and Right work (P2 deferred it too).
+22. **No screen uses `Marker`, `FrameMarker`, `Wrap`, links or `CanFocus` yet.** They are built and tested on the check's panel
+    for C2.
+
+### Screens
+
+**Frame side** (`PadKind`):
+
+- `Frame`: title, main menu, the menu over a duel, Settings, the campaign map and its detail (circuits, Library, Ladder, Back
+  Alley, Tag Cup partner), the versus page, the results and unlock cards, the Special Guests list, brackets.
+- `Own`: story scenes, every Picker (even one open over a pointer-side screen).
+- `List`: Shop (with its buy question), Recipe Book, Moth's van, Grading Desk, Card Trader, Scorebook, About, Import Cards.
+
+**Pointer side** (C2, C3, C4, and anything unknown): the duel board, the deck editor, Find in packs, the Album, the Road
+page, the Weekend Cup, the Free Duel and Tag Duel setup, Replays, card detail, lessons, the scout report from the campaign
+page, the campaign's New game, Locker, Bounties and Trade panels. The scout report opened over the versus page or the Special
+Guests list is part of that screen's frame (the code resolves by the screen's view; no row covers it).
+
+### Review findings and what was done
+
+1. A held A across a screen change clicked the screen beneath. Fixed: a button held when a screen comes in front is no press
+   (row 36).
+2. Non-list clickables were unreachable on list screens. Fixed with `ArrowNav.MarkRow`: only marked rows are the list's (row 41).
+3. The story's Skip and an empty Picker's action were unreachable. Fixed (rows 27 and 42).
+4. A list with no highlighted row reported no edge. Fixed (row 31). The Recipe Book with no recipes has no row.
+5. The right stick scrolled the focus out of view. Fixed: the focus moves to the nearest item fully in view (row 35).
+6. Neither pointer nor frame after a key or a slow mouse drag. Fixed with one mouse rule (`MouseWatch`, row 37).
+7. Keyboard Enter was lost after the pad. Fixed: the cleared selection is given back (row 38).
+8. Screen handlers ignored modals. Gated; row 45 covers one gate (B while a button is being bound), each of its two guards alone.
+9. The cost of a held direction. Waste removed and measured (row 39).
+10. Stale state. Fixed; no row.
+11. Repeat rate on long lists, held moves crossing links, X on wake and the first A after the mouse. Fixed (rows 9, 40, 44).
+12. Marker per zone and all actions to `IPadScreen.PadButton`. Done.
+13. A throwing row restored nothing. Fixed.
+14. The architect's own: nine screens had no row in the Highlight style. A reachability tour, row 41, now covers every
+    frame-side screen. After the fix round those nine were first moved to the pointer, then brought back in a scope pass once
+    each passed the tour.
+
+### Default chosen
+
+Where E to H were silent:
+
+- Default style Cursor (H.2: Highlight only once C2 ships); names Auto. Anything but "Highlight" saved reads as Cursor.
+- Start items: the next-up Duel on the campaign page, Duel! on the versus page and the results' first choice, the current
+  option on the menu, the first row in Settings; else a selected button, else the first item top left.
+- The stick counts past 0.5 tilt and only after it has rested (below 0.15) since the frame last went.
+- L3 from Cursor puts the frame on the item nearest the pointer; to Cursor leaves the pointer where the frame was.
+- A and X pressed to switch style or bring the frame back do not click until let go.
+- The right stick scrolls at up to 1400 reference px a second.
+- Auto family names come from the pad's type, product, maker and display name ("dualshock", "dualsense", "playstation",
+  "sony" give PlayStation; "switch", "nintendo", "joy-con", "pro controller" give Nintendo); else Xbox.
+- Results and unlock cards: any pad button finishes a moment; A never clicks under it.
+- A resolver that throws gives the pointer and a warning.
+- Row 39's limits: a frame under 50 ms, `PadFocus` at most 15 ms in a frame and 1 ms on average.
+
+### Checked by
+
+- `-padcheck <folder> -mods <fresh empty folder>`: 49 rows (1 to 48 and 99) (DEVELOPING.md, App checks). It needs a test gamepad, mouse and
+  keyboard, never reads or writes the saved controller settings, forces an empty art folder, and puts back PlayerPrefs and
+  the window size.
+- Regression: `-controllertest`, `-clickcheck`, `-hovercheck` (the end of `-layoutcheck`; it has no flag), `-menucheck`,
+  `-pickercheck`, `-editorcheck`, `-campaigncheck`, `-alleycheck`, `-shopcheck`, `-focuscheck`, `-searchcheck`,
+  `-layoutcheck`, `-laddercheck`, `-tagcheck`, `-daytimecheck`, `-calendarcheck`, `-weekendcheck`, `-albumcheck`,
+  `-scorebookcheck`, `-aboutcheck`, `-importcheck`, `-copiescheck`, `-rewardscheck`, `-themecheck`.
+- Counts on the final code (the architect's run, 2026-12-04, a fresh Mac build in `build/qa-pad1/final`, one check at a
+  time, every log opening at `window: Screen 1280x720` and the saved window still 1280x720 after each): `-padcheck` 49 ok
+  and 0 failed, twice; click 26, picker 71, editor 220, campaign 453, alley 230, shop 175, focus 94, search 89, layout 85,
+  ladder 42, tag 11, daytime 26, weekend 116, album 456, scorebook 16, about 39, import 65, copies 69, rewards 76, theme 98,
+  calendar 29 (with a save copy), controllertest 8, all 0 failed; menu 11 ok and its 2 sound rows failing muted, as before
+  C1. Harness: `--campaign-test`, `--texts-check`, `--deckbuilding-test` passed; `--career-test` 104, `--calendar-test`
+  102, `--daytime-test` 80, `--weekend-test --tournament` 86, `--road-test` 95, `--champions-test` 44.
+- Screenshots opened by the architect at 1920x1080 and 1280x800: the frame on the main menu (Free Duel), Settings (Card
+  tilt), the campaign map (the red next-up Duel), the versus page (Duel!), an open Picker (its own cursor, no second frame),
+  and the test panel with the frame and the diamond marker on a dark and on a pale surface.
+- Baselines on 5ef4dcc (before C1, taken at 1280x720 on `build/qa-pick2`), 0 failed unless said: click 26, album 456,
+  scorebook 16, about 39, menu 11 (and 2 sound rows that fail muted, as its guide says), controllertest 8, import 65, copies
+  69, rewards 76, theme 98, picker 71, editor 220, campaign 453, alley 229 or 230, shop 175, focus 94, search 89, layout 85,
+  ladder 42, tag 11, daytime 26, calendar 29, weekend 116.
+- Traps for a test run (from the hand-over): `-controllertest` does not quit: run `-editor classic -controllertest`, kill it
+  after 90 s and count `controller test: ok`. Check builds use the PlayerPrefs domain `com.ygocampaign.game.qa`; a crashed
+  check can leave values there. A check that leaves the window at another size changes every later check's start (see test
+  pass finding 1).
+
+### Test pass findings and what was done
+
+Found by the independent test pass on a fresh build:
+
+1. HIGH, test tooling: `-padcheck` stopping on an exception after its 1920x1080 screenshots quit without restoring the
+   window, so the check builds' saved window stayed 1920x1080 and every later check ran at that size. Six rows then failed in
+   `-alleycheck` (3), `-shopcheck` (1) and `-weekendcheck` (2), on the pre-C1 build too. They were first reported as
+   failures of the checks themselves; that was wrong. Fixed: the window and its saved size keys are restored on every exit
+   path (a normal end, a failed row, an exception, the watchdog), and row 99 guards it. Proven with a throwing mutant and a
+   watchdog exit followed by a `-clickcheck` that opened at 1280x720.
+2. MEDIUM: the pad unplugged left both the frame and the mouse pointer. Fixed: `PadFocus` lets go when the pad is gone (row 47).
+3. LOW: a 45 degree stick changed a Settings value. Fixed: one axis must be at least 1.5 times the other (row 48).
+4. LOW: the 1920x1080 menu shot had the frame on Quit: a stale parked pointer moved the menu's mouse focus. Fixed with a
+   separate key focus in the menu; row 18 now names the item the frame is on in each shot.
+5. MEDIUM: rows 16, 36, 41 and 45 passed with half their feature broken. Strengthened: 16, 36 and 45 test each of their two
+   guards alone; 41 walks every list's own highlight through its marked rows. A real-run persistence row (46) was added.
+   Rows 4, 13 and 18 assert the literal 8 px. Row 39's limit for `PadFocus` in one frame is 15 ms, set from measurements (peaks
+   4.7 to 9.1 ms over four runs).
+6. Not done: `-padsave <copy of a save>`. On a copy of the owner's save the tester found every campaign target reachable once a
+   queued unlock card was dismissed.
+
+### Found, not fixed in C1 (for tickets)
+
+- At 1920x1080 three texts clip: the Back Alley's "The champions return with the strongest decks..." line, the Weekend Cup's
+  "Midnight Open: Round of 16" label, and the shop's seeded pack tag row.
+- The hint strip overlaps the footer line on the menu and Settings, and sits off-centre on the campaign and versus pages (not
+  compared with the build before C1).
+- The tag partner's bond text runs under its Edit deck and Trade buttons on a lived-in save.
+
+### Not verified
+
+- A physical controller (the checks use a test gamepad).
+- A real PlayStation or Switch pad: the family is found by name strings only.
+- The Windows build, and a Steam Deck.
+- A Special Guests list with guests, and the unlock cards' buttons by pad.
+- The Grading Desk's express tiles, a lived-in van, and a real Trader trade.
+- The Recipe Book with no recipes.
+- A live duel under the pause menu (the check stages it).
+- The scout report over the versus page or the guests list, the calendar chip, and a pack opening inside the Shop, by pad.
+- `-padsave` (a copy of a real save): not built.
+- Mutation results: the builder showed every row failing on mutant builds (groups A to J and later ones; logs under
+  `build/qa-pad1/run/mut*` and `build/qa-pad1/proofs`), and the test pass repeated it with its own mutants for rows 2, 5, 16,
+  28, 31, 37, 38, 40, 43, 44 and 45 (`build/qa-pad1/ev-mut*`). The architect read the reports and the FAIL lines; it did not
+  rebuild the mutants itself. Row 36 asserts only one of its two guards alone.
+- One `-albumcheck` run just after midnight (2026-12-04, at 1280x720, before the window leak) gave 453 ok and 3 failed rows
+  (JAK-43 and JAK-45 rows) on both the build before C1 and the C1 build; later runs gave 456. Not explained.

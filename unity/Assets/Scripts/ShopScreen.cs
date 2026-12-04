@@ -989,6 +989,7 @@ namespace YgoCampaign.Game
                         : _backOpen ? "Every other set on sale, newest year first · click to close"
                         : "Every other set on sale, by year · click to open", TextRole.Small, T.TextFaint, TextAnchor.MiddleLeft);
                     Ui.Clickable(rt, () => ToggleBack(), hover: () => _keys.Point(_page * PerPage + slot), style: HoverStyle.Row);
+                    ArrowNav.MarkRow(rt, _page * PerPage + slot);
                     break;
                 }
                 case ShelfRowKind.More:
@@ -1082,6 +1083,7 @@ namespace YgoCampaign.Game
             }
             else Typography.Counter(Ui.Text(Ui.Box(rt, 660, 0, 150, 64), $"{set.Price:N0} DP", TextRole.Body, r.Locked ? T.TextDim : T.Gold, TextAnchor.MiddleRight));
             Ui.Clickable(rt, () => Select(set), hover: () => _keys.Point(_page * PerPage + slot), style: HoverStyle.Row);
+            ArrowNav.MarkRow(rt, _page * PerPage + slot);
         }
 
         /// <summary>

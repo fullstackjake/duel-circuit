@@ -5,11 +5,12 @@ using UnityEngine;
 
 namespace YgoCampaign.Game
 {
-    public enum PadAction { Select, RightClick, Back, Extra, PagePrev, PageNext, Pause, Ask, CheckField, Terms }
+    public enum PadAction { Select, RightClick, Back, Extra, PagePrev, PageNext, Pause, Ask, CheckField, Terms, SwitchStyle }
 
     /// <summary>
     /// Which controller button does what, a saved setting. Buttons are named by their place on the pad (the Input
-    /// System's names: buttonSouth is A on Xbox, Cross on PlayStation, B on Switch), shown with Xbox letters.
+    /// System's names: buttonSouth is A on Xbox, Cross on PlayStation, B on Switch), shown with the names of the pad's family
+    /// (<see cref="PadSettings.Family"/>: Settings > Button names, or the pad in use).
     /// Binding a button that another action has swaps the two, so every action keeps a button.
     /// </summary>
     public static class ControllerBindings
@@ -26,6 +27,7 @@ namespace YgoCampaign.Game
             [PadAction.Select] = "buttonSouth", [PadAction.RightClick] = "buttonWest", [PadAction.Back] = "buttonEast",
             [PadAction.Extra] = "buttonNorth", [PadAction.PagePrev] = "leftShoulder", [PadAction.PageNext] = "rightShoulder",
             [PadAction.Pause] = "start", [PadAction.Ask] = "leftTrigger", [PadAction.CheckField] = "rightTrigger", [PadAction.Terms] = "select",
+            [PadAction.SwitchStyle] = "leftStickPress",
         };
 
         /// <summary>Checks set this false so remapping in a test never touches your saved buttons.</summary>
@@ -38,16 +40,33 @@ namespace YgoCampaign.Game
             get
             {
                 if (_map != null) return _map;
-                _map = new Dictionary<PadAction, string>();
-                foreach (var (action, button) in Defaults)
-                {
-                    var saved = Persist ? PlayerPrefs.GetString("pad." + action, "") : "";
-                    _map[action] = Buttons.Contains(saved) ? saved : button;
-                }
-                // A damaged save could give two actions one button: those fall back to the defaults.
-                if (_map.Values.Distinct().Count() != _map.Count) _map = Defaults.ToDictionary(p => p.Key, p => p.Value);
-                return _map;
+                return _map = Load(action => Persist ? PlayerPrefs.GetString("pad." + action, "") : "");
             }
+        }
+
+        /// <summary>
+        /// The buttons from what was saved for each action ("" when nothing). A damaged save that gives two actions one button
+        /// falls back to the defaults. An action with no saved button (one added since the save was written: Switch style)
+        /// gets its default when that's free, else the first free button, so the buttons saved for the others stay as they are.
+        /// </summary>
+        public static Dictionary<PadAction, string> Load(Func<PadAction, string> saved)
+        {
+            var map = new Dictionary<PadAction, string>();
+            var unsaved = new List<PadAction>();
+            foreach (var (action, _) in Defaults)
+            {
+                var button = saved(action);
+                if (Buttons.Contains(button)) map[action] = button;
+                else unsaved.Add(action);
+            }
+            if (map.Values.Distinct().Count() != map.Count) return Defaults.ToDictionary(p => p.Key, p => p.Value);
+            foreach (var action in unsaved)
+            {
+                var button = Defaults[action];
+                if (map.ContainsValue(button)) button = Buttons.First(b => !map.ContainsValue(b));
+                map[action] = button;
+            }
+            return map;
         }
 
         public static string Get(PadAction action) => Map[action];
@@ -58,12 +77,14 @@ namespace YgoCampaign.Game
             var other = Map.FirstOrDefault(p => p.Value == button && p.Key != action);
             if (other.Value != null) Map[other.Key] = Map[action];
             Map[action] = button;
+            Version++;
             Save();
         }
 
         public static void Reset()
         {
             _map = Defaults.ToDictionary(p => p.Key, p => p.Value);
+            Version++;
             Save();
         }
 
@@ -75,22 +96,34 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>For checks: forget the loaded buttons (reloads them, from the save if Persist).</summary>
-        public static void Reload() => _map = null;
+        public static void Reload() { _map = null; Version++; }
 
-        public static string Label(string button) => button switch
+        /// <summary>Bumped when a button changes: the cached hint lines are made again.</summary>
+        public static int Version { get; private set; }
+        private static readonly Dictionary<string, (int version, PadFamily family, string text)> Lines = new Dictionary<string, (int, PadFamily, string)>();
+
+        /// <summary>
+        /// A hint line made once per binding change and pad family (the strip asks every frame: no garbage each time).
+        /// <paramref name="make"/> should capture nothing (a static lambda), so asking allocates nothing either.
+        /// </summary>
+        public static string Cached(string id, Func<string> make)
         {
-            "buttonSouth" => "A", "buttonEast" => "B", "buttonWest" => "X", "buttonNorth" => "Y",
-            "leftShoulder" => "LB", "rightShoulder" => "RB", "leftTrigger" => "LT", "rightTrigger" => "RT",
-            "start" => "Start", "select" => "View", "leftStickPress" => "L3", "rightStickPress" => "R3",
-            _ => button,
-        };
+            var family = PadSettings.Family;
+            if (Lines.TryGetValue(id, out var line) && line.version == Version && line.family == family) return line.text;
+            var text = make();
+            Lines[id] = (Version, family, text);
+            return text;
+        }
+
+        /// <summary>A button's name in the hints, in the pad family's words (Xbox: A, B, LB...; PlayStation: Cross, Circle, L1...).</summary>
+        public static string Label(string button) => PadSettings.ButtonName(button, PadSettings.Family);
 
         public static string Label(PadAction action) => Label(Get(action));
 
         public static string Name(PadAction action) => action switch
         {
-            PadAction.Select => "Select / click",
-            PadAction.RightClick => "Right-click",
+            PadAction.Select => "Select / choose",
+            PadAction.RightClick => "Right-click / second action",
             PadAction.Back => "Back / cancel",
             PadAction.Extra => "Extra action",
             PadAction.PagePrev => "Previous page",
@@ -98,12 +131,13 @@ namespace YgoCampaign.Game
             PadAction.Pause => "Pause",
             PadAction.CheckField => "Check field",
             PadAction.Terms => "Card terms",
+            PadAction.SwitchStyle => "Switch style",
             _ => "Ask to chain",
         };
 
         public static string Help(PadAction action) => action switch
         {
-            PadAction.Select => "Clicks what the cursor is on; hold it and move to drag a card.",
+            PadAction.Select => "Clicks what the cursor is on (Highlight: chooses the framed item); hold it and move to drag a card.",
             PadAction.RightClick => "Right-clicks: a card's side panel and other second actions.",
             PadAction.Back => "Declines, cancels or closes, and puts the cursor back on the card you came from.",
             PadAction.Extra => "The screen's extra action (the deck editor: favorite a card).",
@@ -112,13 +146,53 @@ namespace YgoCampaign.Game
             PadAction.Pause => "Pauses and resumes a duel you're watching.",
             PadAction.CheckField => "Hold it to hide whatever covers the board (a question, a picker, a menu) and look at the field.",
             PadAction.Terms => "Explains the next blue term in the card detail's text (each press, the next one).",
+            PadAction.SwitchStyle => "Switches the controller style between Highlight and Cursor, on any screen.",
             _ => "Hold it to be asked \"Chain?\" at the next chance, whatever the Chain setting.",
         };
 
-        /// <summary>The hint line along the bottom of the screen while the controller is in use.</summary>
-        public static string Legend() =>
+        /// <summary>The Cursor style's hint line along the bottom of the screen while the controller is in use.</summary>
+        public static string Legend() => Cached("cursor", () =>
             $"{Label(PadAction.Select)}  select  ·  hold {Label(PadAction.Select)}  drag  ·  {Label(PadAction.RightClick)}  right-click / Side  ·  "
-            + $"{Label(PadAction.Back)}  back  ·  D-pad  jump  ·  {Label(PadAction.PagePrev)} / {Label(PadAction.PageNext)}  page  ·  hold {Label(PadAction.CheckField)}  check field  ·  {Label(PadAction.Terms)}  card terms  ·  {Label(PadAction.Pause)}  pause";
+            + $"{Label(PadAction.Back)}  back  ·  D-pad  jump  ·  {Label(PadAction.PagePrev)} / {Label(PadAction.PageNext)}  page  ·  hold {Label(PadAction.CheckField)}  check field  ·  {Label(PadAction.Terms)}  card terms  ·  {Label(PadAction.Pause)}  pause");
+
+        /// <summary>The Cursor style's line with the Switch style button's hint after it.</summary>
+        public static string LegendWithSwitch() => Cached("cursor+switch", () => Legend() + "  ·  " + SwitchHint(PadStyle.Highlight));
+
+        /// <summary>The Cursor style's hint for the Switch style button, added to <see cref="Legend"/> when it fits.</summary>
+        public static string SwitchHint(PadStyle to) => to == PadStyle.Highlight
+            ? Cached("switch.highlight", () => $"{Label(PadAction.SwitchStyle)}  highlight style")
+            : Cached("switch.cursor", () => $"{Label(PadAction.SwitchStyle)}  cursor style");
+
+        /// <summary>The Highlight style's hint line (seven entries at most), on a screen it covers with no hints of its own.</summary>
+        public static string HighlightLegend() => Cached("highlight", () =>
+            $"{Label(PadAction.Select)}  choose  ·  {Label(PadAction.Back)}  back  ·  D-pad / stick  move  ·  {Label(PadAction.RightClick)}  second action  ·  "
+            + $"{Label(PadAction.PagePrev)} / {Label(PadAction.PageNext)}  page  ·  {SwitchHint(PadStyle.Cursor)}");
+
+        /// <summary>
+        /// The Highlight style on a screen it doesn't cover yet: the pointer is used there, and the hints say so (before the
+        /// screen's own hints, or the pointer's short ones).
+        /// </summary>
+        public static string PointerHereLegend(string? own, bool highlight = false)
+        {
+            // A screen with a keyboard highlight of its own (the Album): its d-pad moves that highlight, as in the Cursor style.
+            if (highlight && own == null)
+                return Cached("pointer.highlight", () => $"Pointer used here; the D-pad moves the highlight  ·  {Label(PadAction.Select)}  choose  ·  "
+                                                          + $"{Label(PadAction.Back)}  back  ·  {SwitchHint(PadStyle.Cursor)}");
+
+            if (own == null)
+                return Cached("pointer", () => $"Pointer used here  ·  stick  move  ·  {Label(PadAction.Select)}  click  ·  D-pad  jump  ·  {Label(PadAction.Back)}  back  ·  "
+                                                + $"{Label(PadAction.RightClick)}  right-click  ·  {SwitchHint(PadStyle.Cursor)}");
+            if (!ReferenceEquals(own, _ownLine) || highlight != _ownHighlight)
+            {
+                _ownLine = own;
+                _ownHighlight = highlight;
+                _ownText = "Pointer used here" + (highlight && !own.Contains("D-pad") ? "; the D-pad moves the highlight" : "") + "  ·  " + own;
+            }
+            return _ownText;
+        }
+        private static string? _ownLine;
+        private static string _ownText = "";
+        private static bool _ownHighlight;
 
         // ---- Remapping: the next button pressed is bound ---------------------------------------------------
 
