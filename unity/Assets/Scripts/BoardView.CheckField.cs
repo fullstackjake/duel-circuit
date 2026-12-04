@@ -25,6 +25,7 @@ namespace YgoCampaign.Game
             _checkSticky = !_checkSticky;
             _checkSet = Prompt.Current;
             ApplyCheckField();
+            PadCheckToggled(); // the controller's focus: free on the board, then back to where it was (BoardView.Pad)
         }
 
         /// <summary>For checks: holds (or lets go of) the Check Field key.</summary>

@@ -7,8 +7,9 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The controller's Highlight style (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md E, stage C1): which screen is in front,
     /// for <see cref="PadFocus"/>. An allowlist: only the screens the style covers are named (with the frame, their own
-    /// highlight, or an ArrowNav list's); every other screen (the duel board, the deck editor, the Album, the Road page, the
-    /// Free Duel setup...) gets the pointer, as in the Cursor style, so nothing can become unreachable.
+    /// highlight, or an ArrowNav list's; the duel board since C2, with the frame and the marker); every other screen (the
+    /// deck editor, the Album, the Road page, the Free Duel setup...) gets the pointer, as in the Cursor style, so nothing can
+    /// become unreachable.
     /// </summary>
     public sealed partial class DuelController
     {
@@ -31,8 +32,10 @@ namespace YgoCampaign.Game
         {
             if (IsCheckRun)
             {
-                // Every app check drives the pad in the style it was written for (Cursor), whatever the player saved.
+                // Every app check drives the pad in the style it was written for (Cursor), whatever the player saved and whatever
+                // the default (Highlight since C2): only -padcheck's rows choose a style of their own.
                 PadSettings.Persist = false;
+                PadSettings.CheckStyle = PadStyle.Cursor;
                 PadSettings.Reload();
             }
             gameObject.AddComponent<PadFocus>();
@@ -75,6 +78,9 @@ namespace YgoCampaign.Game
                 return new PadScreen("bracket", PadKind.Frame, bracket);
             if (_campaignScreen != null && _campaignScreen.IsOpen && !_campaignScreen.PadPanelOpen && PadFront(_campaignScreen.Root))
                 return new PadScreen("campaign", PadKind.Frame, _campaignScreen.Root);
+            // The duel board (C2, BoardView.Pad): when nothing above is in front of it (a screen over it covers its middle).
+            if (_view != null && _view.PadRoot is RectTransform board && PadFront(board) && !_view.AttractMode)
+                return new PadScreen("board", PadKind.FrameMarker, board);
             return PadScreen.Pointer("other");
         }
 

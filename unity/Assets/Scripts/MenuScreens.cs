@@ -893,7 +893,7 @@ namespace YgoCampaign.Game
                 Row(ControllerBindings.Name(a), waiting ? "Press a button..." : ControllerBindings.Label(a), ControllerBindings.Help(a),
                     () => { if (ControllerBindings.Capturing == null) ControllerBindings.BeginCapture(a, Refresh); }, steps: false);
             }
-            Row("Reset buttons", "Reset", "Back to A select, B back, X right-click, Y extra, LB/RB pages, Start pause, LT ask, RT check field, View card terms and L3 switch style.",
+            Row("Reset buttons", "Reset", "Back to A select, B back, X right-click, Y extra, LB/RB pages, Start pause, LT ask, RT check field, View card terms, L3 switch style and R3 read card.",
                 ControllerBindings.Reset, steps: false);
             _rows.sizeDelta = new Vector2(0, y + 48);
         }

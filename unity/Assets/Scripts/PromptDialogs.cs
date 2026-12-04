@@ -103,6 +103,18 @@ namespace YgoCampaign.Game
         /// <summary>The dialogs' "check the field" button: the board's Check Field (when set) instead of hiding the dialog alone.</summary>
         public Action? CheckField;
 
+        /// <summary>
+        /// Where the Highlight style's focus starts in the dialog as drawn (BoardView.Pad): the first card of a picker, chain or
+        /// order; the first position; Yes; the options' OK (LB / RB switch its tabs); null for a field pick (its cards are on the
+        /// board) or no dialog.
+        /// </summary>
+        public RectTransform? PadStart => _root != null && _padStart != null && _padStart.gameObject.activeInHierarchy ? _padStart : null;
+        private RectTransform? _padStart;
+
+        /// <summary>The "Use which effect?" dialog's tabs (how many; 0 for any other dialog), and the one shown.</summary>
+        public int TabCount => _root != null && !_hidden && Kind == "options" && _set != null ? _set.Choices.Count : 0;
+        public int Tab => _optionTab;
+
         public void Show(ChoiceSet? set)
         {
             if (set != _set) { _hidden = false; _scroll = 0; _optionTab = 0; }
@@ -157,6 +169,7 @@ namespace YgoCampaign.Game
             }
             _root = null;
             _banner = null;
+            _padStart = null;
             _discs.Clear();
             Kind = KindOf(_set);
             if (_set == null || Kind == "") return;
@@ -322,7 +335,8 @@ namespace YgoCampaign.Game
             {
                 int index = i;
                 var label = set.Choices[i].Label.Replace(" Position", "");
-                Icons.Disc(_root!, new Vector2((i - (n - 1) / 2f) * 200, -20), label, () => _prompt.ClickChoice(index), 100, i == 0);
+                var disc = Icons.Disc(_root!, new Vector2((i - (n - 1) / 2f) * 200, -20), label, () => _prompt.ClickChoice(index), 100, i == 0);
+                if (i == 0) _padStart = disc;
             }
         }
 
@@ -530,8 +544,9 @@ namespace YgoCampaign.Game
             // Face-down cards on the opponent's field stay hidden; anything else you are choosing from, you can see.
             bool hidden = live != null && !live.IsFaceUp && c.Controller != me;
             bool picked = _prompt.IsSelected(index) || set.Choices[index].AlreadySelected;
-            CardView.Create(parent, center, CardSize, card, hidden ? null : info, c.Controller & 1, !hidden, _hover, offField: true,
+            var tile = CardView.Create(parent, center, CardSize, card, hidden ? null : info, c.Controller & 1, !hidden, _hover, offField: true,
                 onClick: () => { if (set.Mode != ChoiceMode.Single && ClickGuard.Repeat(set, index)) return; Sounds.Play("click"); _prompt.ClickChoice(index); }, highlight: picked);
+            if (_padStart == null) _padStart = (RectTransform)tile.transform;
             if (picked)
             {
                 var check = Ui.Placed("Check", parent, center + new Vector2(CardSize.x / 2 - 14, CardSize.y / 2 - 14), new Vector2(36, 36));
@@ -550,6 +565,7 @@ namespace YgoCampaign.Game
             {
                 var (label, act, primary, enabled) = buttons[i];
                 var b = Ui.Button(box, label, new Vector2(x0 + i * (w + gap), y), new Vector2(w, 54), () => { Sounds.Play("click"); act(); });
+                if (i == 0 && _padStart == null && (Kind == "yesno" || Kind == "options")) _padStart = (RectTransform)b.transform;
                 b.targetGraphic.color = primary ? Ui.Hex("#2F6B2A") : Ui.Hex("#2A3140");
                 var text = b.GetComponentInChildren<Text>();
                 text.fontSize = UiTheme.Size(TextRole.Label);

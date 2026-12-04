@@ -464,6 +464,34 @@ opening uses the card ring for its cards. `KeyConfirm` is unchanged.
 | Locker, Bounties, Trade panels | modal zones | S |
 | On-screen keyboard | new | M |
 
+### E.8 C2 build notes (2026-12-04, JAK-75)
+
+Only what E.7 (1) leaves open. Section K's interface wins over E.6.
+
+- **How the board joins `PadFocus`.** `ResolvePadScreen` names the board `PadScreen("board", PadKind.FrameMarker, root)`
+  while a duel's board is in front and nothing C1 already resolves is over it. The board registers zones with `Items`
+  keyed by card identity (`c<controller>:<location>:<sequence>`, a pile `p<controller>:<location>`, a prompt row by its
+  choice index, a turn control by name) and implements `IPadScreen` for the buttons (Y, LB/RB, R3, B, Start, View, LT, RT)
+  and for the row-and-column moves the spatial search gets wrong. Zones are rebuilt after every `Render` and whenever
+  the prompt changes; the keys keep the focus.
+- **One input path.** A and X stay the virtual mouse's left and right click parked on the focused item. Nothing in C2
+  calls a prompt's answer directly, and the pad never answers a prompt the mouse could not. `ResponseLog` is untouched.
+- **Narrowing.** While a card selection, a zone choice or a pinned card's action list is up, `CanFocus` lets through
+  only the legal cards or zones and the prompt's own buttons. Empty zones are items only during a zone choice.
+- **Overlays on the board** (the action menu, pile viewers and pile pickers, `PromptDialogs`, the phase picker, concede,
+  the reader, check field): each is a modal zone set; the frame is trapped inside and goes back to the card or control
+  that opened it. A prompt that arrives while the focus is elsewhere moves the focus to the prompt's start item only
+  when it needs an answer from the player; a roaming focus on the opponent's turn is otherwise left where it is.
+- **No prompt for you** (a replay, a CPU-vs-CPU duel, the opponent's turn, a tag partner's turn): the focus roams over
+  every card and pile to read them, and the watch bar's or turn controls' buttons are a zone.
+- **`PadAction.Reader`** (default R3): added to `PadAction`, `Defaults` and the Settings binding rows. `Load` already
+  gives an action with no saved button its default when free, else the first free button, so an old save that bound
+  R3 to something else keeps that.
+- **The default.** `PadSettings.DefaultStyle` becomes `Highlight`. A saved "Cursor" stays Cursor; nothing saved reads
+  as Highlight. App checks other than `-padcheck` keep running in the Cursor style whatever the default is.
+- **The hint strip** keeps clear of the hand and the prompt panel at 1280x720 and 1920x1080 (`ReservedRight` and the
+  strip's own width); when the board's line does not fit it drops entries from the right, never the first three.
+
 ## F. Build plan
 
 Each stage ships on its own. Each check row must fail without its stage.
@@ -555,6 +583,13 @@ Default chosen (say if one should change): no favourites; the L3 style switch an
 in-game on-screen keyboard; editor recipes under a quarter owned shown disabled; MY RECIPES below unlocked in Newest and
 Strongest, with Import .ydk in the header; the Start "Deck menu" in the editor; dialogs focus the first button except
 Concede and leave; repeat at 0.40 s then 10/s (20/s in long lists); no wrap except lists of 8 or fewer.
+
+Default chosen for C2 (2026-12-04, say if one should change): on the board the frame is `PadFocus`'s gold frame with the
+gold diamond (decision 8 names the frame; E.3's white card ring is not built, because the board's "playable" gold is a
+border on the card and the frame sits outside it); a prompt that needs your answer takes the focus, anything else
+leaves a roaming focus alone; LB/RB cycle Hand, my field, opponent's field, piles, prompt, and page a paged prompt
+list only while the focus is in it; R3 on a card with no detail does nothing; app checks other than `-padcheck` run in
+the Cursor style.
 
 ## I. As built (P1, 2026-12-03)
 
@@ -1050,3 +1085,229 @@ Found by the independent test pass on a fresh build:
   rebuild the mutants itself. Row 36 asserts only one of its two guards alone.
 - One `-albumcheck` run just after midnight (2026-12-04, at 1280x720, before the window leak) gave 453 ok and 3 failed rows
   (JAK-43 and JAK-45 rows) on both the build before C1 and the C1 build; later runs gave 456. Not explained.
+
+## L. As built (C2, 2026-12-04)
+
+Written from the code in the working tree (JAK-75). Where this section and E to H differ, this section is right. No engine,
+rule, DP, CPU or save format change; the saved extras are the new default style and a new binding key (Read card).
+Built by a Unity Architect agent (Opus), reviewed by a Code Reviewer agent (Opus), tested by an Evidence Collector agent
+(Opus), documented by a Technical Writer (Sonnet). Committed locally with the JAK-75 prefix, not pushed.
+
+### What shipped
+
+- **The duel board in the Highlight style.** `BoardView.Pad.cs` (new). The board is one `PadFocus` screen of kind
+  `FrameMarker`: a gold frame and the gold diamond on the focused card, zone, pile or button. Zones: hand, your field, the
+  opponent's field, the piles, the decision list (prompt), the field's turn controls, the watch bar, the header, the gear
+  menu, the History drawer and the overlays. The D-pad or left stick moves between them; LB / RB cycle hand, your field,
+  theirs, the piles and the decision list; A and X are the virtual mouse's clicks; B backs out; Y, LT, RT, Start and View
+  are the Cursor style's; R3 reads.
+- **Selections narrow the focus** to the legal cards, piles or zones plus the decision's own buttons. A decision that needs
+  an answer takes the focus; once it is answered the focus goes back to the card it came from.
+- **Read card** (`PadAction.Reader`, default R3). The framed card fills the detail panel; R3 opens the full reader for it
+  and again closes it.
+- **Checking the field** (the dialog's ▼ Check Field, or RT held): the pad roams the board to read, and A and X click
+  nothing except "▲ Back". B ends a sticky check.
+- **No drags by pad.** A or X held: the D-pad does not move the focus and the pointer stays where it was pressed.
+- **Big hands.** The framed hand card lifts above its neighbours and A clicks a point high on it.
+- **The default style is Highlight** for a player who never chose. A saved "Cursor" stays Cursor.
+- **`-padcheck`**: 74 rows, 1 to 73 and the last row 99 (the window guard). Rows 49 to 65 are C2's first build, 66 to 73 came
+  from the review's fix round. The rows are in `DuelController.PadCheck.Board.cs` (new). Its watchdog is 1200 s now (480 s).
+- **New files:** `BoardView.Pad.cs`, `DuelController.PadCheck.Board.cs` (and their `.meta`).
+- **Other files changed:** `PadFocus.cs`, `PadSettings.cs`, `ControllerBindings.cs`, `ControllerSupport.cs`, `PromptPanel.cs`,
+  `PromptDialogs.cs`, `BoardView.cs`, `BoardView.Reader.cs`, `BoardView.CheckField.cs`, `DuelController.Pad.cs`,
+  `DuelController.cs`, `DuelController.PadCheck.cs`, `MenuScreens.cs` (the Reset buttons help names R3).
+
+### Interface as built (differs from E.8)
+
+- `enum PadAction` gained `Reader` (after `SwitchStyle`). `ControllerBindings.Defaults`: `Reader` is `"rightStickPress"`;
+  `Name` is "Read card" and `Help` says what it does. An old save loads as before: a binding already on R3 keeps it and Reader
+  takes the first free button. The Settings binding rows list it.
+- `PadSettings`: `const PadStyle DefaultStyle = PadStyle.Highlight`; `static PadStyle? CheckStyle` (the style while `Persist`
+  is off and nothing was chosen: `DuelController.InitPad` sets Cursor on every check run); `static Func<string?>?
+  DebugSavedStyle` (the saved value as a reader, for row 56; null reads PlayerPrefs; writing is never redirected).
+  `ParseStyle` now reads "Cursor" as Cursor, "Highlight" as Highlight, and nothing or junk as `DefaultStyle`.
+- `PadFocus`: `static RectTransform? FrontRoot` (the root of the Highlight screen in front, null when the pointer is used),
+  `static bool FocusIfItem(RectTransform target)` (focus now if it is one of the screen's items this frame, else nothing
+  changes), `static bool IsItem(RectTransform target)`. `PadZone.CoverLayer` (`RectTransform?`): things in this layer may
+  cover the zone's items without hiding them from the focus (cards passing over one another, a lifted hand card).
+  A frame hold: when the focused thing is redrawn the frame stays put up to 0.2 s while its key is found again; it is
+  dropped when the screen changes.
+- `ControllerSupport`: `event Action? Reader` (R3), `static Func<(float left, float right)?>? LegendSpan { get; set; }`
+  (where the hint strip may go, in screen pixels), `static bool FitsStrip(string text)`, `static Func<bool>?
+  HoldPointerWhileDown { get; set; }` (the screen wants the pointer held still while A or X is down).
+- `PromptPanel`: `List<(string key, RectTransform rt)> PadItems()` (the rows on this page keyed `q<choice>`, the pinned turn
+  actions the same, then the pager and action buttons keyed `t:<name>`), `bool Paged`, `RectTransform? PadFirst()`,
+  `RectTransform? PadFirstPinned()`.
+- `PromptDialogs`: `RectTransform? PadStart` (where the focus starts in the dialog as drawn), `int TabCount` (the "Use which
+  effect?" tabs, else 0), `int Tab`.
+- `BoardView`: `RectTransform? PadRoot`, `static string PadKey(int owner, uint location, int sequence)`, `void PadReadShown()`.
+  Keys: a card `c<controller>:<location>:<sequence>`, a pile `p<controller>:<location>`, a decision row `q<choice index>`,
+  a turn control `t:<name>@<x>,<y>` (its place in 24 px steps), an overlay thing `o:<overlay>:<name>@<x>,<y>`.
+- `DuelController.ResolvePadScreen` returns `new PadScreen("board", PadKind.FrameMarker, root)` when the board is in front
+  and the attract mode is not showing.
+- `DuelController`: the `Reader` event goes to `BoardView.PadReadShown()` when the board is in front (so R3 works in the
+  Cursor style too).
+
+### Deviations
+
+1. **The options dialog starts on OK** ("Use which effect?"): E.7 says the first button as drawn. LB / RB change its tabs.
+2. **The first pinned turn action is the turn disc on the play board** (E.7: "the first pinned turn action"). The play board
+   hides its list; the pinned actions in the list are the start only in the developer layout.
+3. **R3 also works in the Cursor style** (for the card the detail panel shows).
+4. **The hint strip sits beside the hand** on the board (right of it when there is room), not centred.
+5. **A decision gives the focus back to the roamed card** once nothing is asked, as the Default chosen for C2 says only for a
+   roaming focus.
+6. **The opponent's hidden hand is not focusable in your own duels** (nothing to read or pick). It is when you watch.
+7. **The detail panel's Pin and Details buttons and the recent-actions strip are not focusable.** X pins, R3 reads. The
+   History strip's hover tiles need the pointer.
+8. **The frame hold (0.2 s) applies to every screen,** not only the board, and is dropped when the screen changes.
+9. **B on a pile picker closes it and goes on** to the decision's own Back (as the Cursor style does); B on a pile viewer
+   only closes it; B on the phase picker closes it and does nothing else.
+10. **`CardClicked` records `_focusCard` before the no-decision path.** This also changes the Cursor style: its cursor returns to
+    the card that opened a menu when there is nothing asked.
+11. **`-padcheck`'s watchdog went from 480 s to 1200 s.** Rows 1, 32 and 46 were adjusted for the new default (row 32 now
+    uses the Replays list, since the board is covered).
+12. **E.3's white card ring is not built** (see Default chosen for C2 in H).
+
+### Screens
+
+**Frame side** (`PadKind`), new in C2:
+
+- `FrameMarker`: the duel board (a duel, a replay, a CPU duel, a tag duel), and what is drawn over its field: a card's
+  actions, a pile viewer or picker, the dialogs, the phase picker, Concede, the replay's moments, the reader, the lessons
+  menu. A screen of C1 over the board (the menu over a duel, a story, the results) still comes first.
+
+**Pointer side** (C3, C4, and anything unknown): the deck editor, Find in packs, the Album, the Road page, the Weekend Cup,
+the Free Duel and Tag Duel setup, Replays, card detail, lessons, the scout report from the campaign page, the campaign's New
+game, Locker, Bounties and Trade panels. The board's History strip tiles, the detail panel's buttons and its recent-actions
+strip also need the pointer.
+
+### Review findings and what was done
+
+All from one Code Reviewer pass; one fix round.
+
+1. HIGH: the dialog's ▼ Check Field button hid the dialog with no pad way back, and A clicked the card under it. The same
+   with RT held. Fixed: A and X click nothing while the field is checked except "▲ Back", B ends a sticky check (rows 66, 67).
+2. HIGH: A or X held while the D-pad moves could drag a hand card onto the field. Fixed by two guards (`PadMove` swallows the
+   move; the pointer is held where it was pressed), row 68. The fix round's mutant M5 passed row 68, but only because another
+   of its eleven breaks made every Up / Down move throw; the test pass's own mutant, with only the two guards removed, fails
+   it (the hand card is dragged and played).
+3. HIGH: a covered hand card could be framed while A clicked the covering card (hands of about 14 and more). Real cause: the
+   end cards' centres fall below the screen. Fixed: the framed hand card lifts, A clicks a `PadPoint` high on the card, and a
+   press is refused when the topmost hit is not the framed item (row 69: an 18-card hand, 18 of 18).
+4. MEDIUM: B on a card's menu with nothing asked sent the focus to a stale card. Fixed (row 70).
+5. LOW: B on a pile picker did not reach `Prompt.Back`. Fixed (row 71).
+6. LOW: per-frame garbage in the board's pad path. The first fix (slots and keys built once per redraw) left about 1.36 KB a
+   frame, which the first measure was too coarse to see (it read 0 or 1085 by chance). Found in the second round with an exact
+   measure and fixed there: `PadLegendSpan` used the three-float `Mathf.Min` / `Mathf.Max`, which build a params array on every
+   call (about 587 bytes a call, twice a frame), and `BoardStart` used LINQ while a focus request was pending (about 350 bytes
+   a frame for up to 1 s). Row 72 now requires 0 bytes a frame, also with a request pending (the growth of
+   `Profiler.GetMonoUsedSizeLong` over 5000 calls with the collector off, the median of five tries;
+   `GC.GetAllocatedBytesForCurrentThread` reads 0 in this Mono).
+7. LOW: the 0.2 s frame hold showed over a new screen. Fixed (the hold is dropped on a screen change); no row.
+8. The check rows themselves: row 60 now focuses a field card through a redraw; row 56 no longer reads or writes prefs on any
+   platform; row 73 added (watching a replay). Not added: a real yes/no, options or position prompt (rows 58c and 58d stay
+   staged), and a selection with more cards than fit.
+
+### Default chosen
+
+Where E to H were silent (the C2 paragraph in H holds the rest):
+
+- The board's frame is the gold frame with the diamond; the white card ring of E.3 is not built.
+- LB / RB: hand, your field, the opponent's field, the piles, the decision list. In a paged decision list they page it.
+- The start: at your decision the first playable hand card (leftmost), else in the Battle Phase the first monster that can act,
+  else the turn disc; at a selection the first legal target as the decision lists them; with nothing asked, the first card of
+  your hand, then your field, theirs, the piles.
+- A held direction stops where the hand meets your field and where your field meets the opponent's.
+- R3 on a card with no readable detail does nothing; on a pile it reads the top card.
+- Dialogs: a position choice starts on the first position, a yes/no on Yes, a picker on its first card, "Use which effect?" on
+  OK. Concede starts on Keep playing.
+- Hint line: seven entries at most, dropped from the right, never the first three.
+- App checks other than `-padcheck` run in the Cursor style (`PadSettings.CheckStyle`).
+
+### Checked by
+
+All on a fresh build of the final code (`build/qa-pad2/lastapp`, the tree compared with the build's by diff and hash), every
+log opening `window: Screen 1280x720`, the Mac's screen locked (`CGSSessionScreenIsLocked = Yes`) for every run, 2026-12-04.
+
+- `-padcheck <folder> -mods <fresh empty folder>`: 74 ok, 0 failed, twice (rows 1 to 73 and 99). Before that, five runs in
+  a row on the builder's build of the same product code, 74 and 0 each.
+- Row 63: one whole turn played by pad gives the mouse's `ResponseLog` byte for byte (51 responses; pad at 1280x720 and at
+  1920x1080).
+- 0 failed: picker 71, editor 220, campaign 453, alley 230, shop 175, focus 94, search 89, layout 85, ladder 42, tag 11,
+  daytime 26, calendar 29, weekend 116, scorebook 16, about 39, import 65, copies 69, theme 98, board 24, controls 40,
+  `-controllertest` 8. `-menucheck` 11 ok and its 2 sound rows (muted, expected).
+- Not clean, and the same on the C1 build under the same conditions (none touches C2's code; causes not proven):
+  - `-clickcheck` 25 ok, 1 failed: "the same card picked again in a new decision within 250 ms is dropped" (two real-time
+    0.15 s waits; fails on the C1 build too while the screen is locked).
+  - `-rewardscheck` 60 ok, 8 failed (R9, U13, U1 to U5, U7), the same 8 on the C1 build that afternoon; it was 76 and 0 on the
+    C1 build that morning. The failing logs have one extra line before R9, "calendar: counted a Circuit duel (Natural)": a
+    duel counted through the real end-of-duel path while the check set up its clear, and the eight rows follow from it.
+  - `-albumcheck` 454 ok, 2 failed in the full run (two JAK-44 rows: the pack bought in Find in packs cost 130 DP where the
+    row expects 150), 456 and 0 on an immediate rerun, and 453 ok, 3 failed on the C1 build in the same minutes (the same
+    130 against 150).
+- Harness: `--campaign-test`, `--texts-check`, `--deckbuilding-test` passed; `--career-test` 104, `--calendar-test` 102,
+  `--daytime-test` 80, `--weekend-test --tournament` 86, `--road-test` 95, `--champions-test` 44.
+- Screenshots opened by the architect from the final run: the hand card and the monster zone at 1280x720, the opponent's card
+  and the target selection at 1920x1080, the yes/no dialog, the phase picker and the tag duel board at 1280x720: the frame and
+  the diamond on the right item each time, the hint strip clear of the hand and the decision panel, no card pictures. The test
+  pass opened all 27 of the build before the second round.
+- Mutants: M1 to M4 (first build) failed the rows of their groups, against older code. M5 (fix round, eleven breaks) failed
+  rows 56, 60, 66, 67, 69, 70, 71, 72, 73 and others. The test pass's own mutant (only the two drag guards removed) failed
+  row 68. M6 (second round: keys by object, a string allocated in `PadLegendSpan`) failed rows 60 and 72 (and 52, 59).
+  Rows 66 to 73 other than 68, 60 and 72 are proven only by M5, whose mutations interfere; row 71's Graveyard viewer part
+  had no mutant.
+
+### Test pass findings and what was done
+
+One independent pass (Evidence Collector, Opus) on a fresh build of the code after the first fix round. It did not see the
+second round below.
+
+- `-padcheck` gave 73 ok and 1 failed in both of its runs: row 72 once (1085 bytes a frame), row 60 once (the focus key read
+  "" after a redraw). **Second round** (builder; measured before anything was changed):
+  - Row 72 was a game bug: about 1.36 KB allocated every frame on the board in the Highlight style (see review finding 6).
+    Fixed in `BoardView.Pad.cs` (two-argument `Mathf.Min` / `Max` in `PadLegendSpan`; loops in `BoardStart`). The row stays
+    strict at 0 bytes, with an exact measure, and also with a focus request pending.
+  - Row 60 was the check: over 20 redraw cycles the focus key read "" in 20 to 22 gaps, each closed by itself within 1 or 2
+    frames with no input (about 400 ms on the locked screen, where a frame takes about 200 ms); the frame stays drawn through
+    the gap, the pointer is parked nowhere (A clicks nothing) and a staged A press in a gap acted on the same card. The row's
+    last read now waits up to 10 frames for the key and still requires the same key. Its diagnostics stay in the log.
+  - The two stale row-range comments were corrected.
+- Row 68 can fail (its own mutant; see Checked by).
+- LOW, not changed: a face-down opponent card under the frame leaves the last card in the detail panel (the mouse does the
+  same; nothing hidden is shown).
+- LOW, not changed: `PadMove` loops over the cached slot list while code it calls could rebuild it; safe today because the
+  list holds for the frame.
+- Weak rows, not changed: row 65 only checks that the screenshot files exist; rows 56 and 57 read staged saved values; rows
+  58c, 58d, 71a and 69 use staged dialogs, a staged picker and a staged hand.
+- `-rewardscheck`: found failing by the pass; the same on the C1 build (see Checked by).
+
+### Found, not fixed in C2 (for tickets)
+
+- `PadFocus: the screen resolver failed` (a NullReferenceException) is logged once in row 45. It also happens on the C1 build.
+- `-rewardscheck` and `-albumcheck` fail rows on the C1 build too under the final run's conditions (see Checked by).
+- `PadMove` iterates the shared slot list while its callees could rebuild it (a latent "Collection was modified").
+- A face-down opponent card under the frame leaves the previous card in the detail panel.
+- `BoardStart`'s branches for a non-card selection or a dialog still build lists while a focus request is pending (up to 1 s
+  a decision).
+- At 1920x1080 the hint strip covers the footer line on the menu, Settings and the campaign page (as in C1).
+- The Chain pill shows AUTO when the presenter's mode is set directly (staging only).
+- C1's row 46 still writes real prefs in the check domain.
+- One `-tagcheck` run gave 10 ok and 1 failed ("the tag duel is under way", a random lineup inside its 60 s); the rerun gave 11
+  and 0.
+- `-clickcheck`'s row "the same card picked again in a new decision within 250 ms is dropped" fails on both the C1 build and
+  this one while the Mac's screen is locked. The row uses two real-time 0.15 s waits; the cause is likely frame throttling
+  under the lock, not proven. Not changed in C2.
+
+### Not verified
+
+- A physical controller (the checks use a test gamepad).
+- The Windows build.
+- A real yes/no, options or position prompt by pad (rows 58c and 58d are staged).
+- A selection with more cards than fit.
+- Lessons, including the lesson pointer.
+- The developer layout (F12).
+- The gear menu and the History drawer by pad.
+- An unlocked screen: the Mac's screen was locked for every run of the final checks.
+- Extra Monster Zones and the Field zone by pad; the Banished and Extra Deck viewers; a Picker over the board; the tag
+  partner's turn and any pad decision in a tag duel.

@@ -113,6 +113,17 @@ namespace YgoCampaign.Game
         public event Action? North;
         /// <summary>View: the next explained term in the card detail's text.</summary>
         public event Action? Terms;
+        /// <summary>R3 (Read card): the full card reader in a duel (the Highlight style's board takes it first for the framed card).</summary>
+        public event Action? Reader;
+
+        /// <summary>
+        /// Where the hint strip may go on a screen that needs it clear of something along the bottom (the duel board's hand in
+        /// the Highlight style): its left and right edges in screen pixels; null, the usual place (centred, left of ReservedRight).
+        /// </summary>
+        public static Func<(float left, float right)?>? LegendSpan { get; set; }
+
+        /// <summary>Whether a hint line fits the strip as it's now placed, at the smallest size it may shrink to.</summary>
+        public static bool FitsStrip(string text) => Instance != null && Instance._legend != null && Instance.Fits(text);
         public Vector2 CursorPosition => _position;
 
         /// <summary>
@@ -299,6 +310,7 @@ namespace YgoCampaign.Game
             if (Pressed(pad, PadAction.Pause)) Pause?.Invoke();
             if (Pressed(pad, PadAction.Extra)) North?.Invoke();
             if (Pressed(pad, PadAction.Terms)) Terms?.Invoke();
+            if (Pressed(pad, PadAction.Reader)) Reader?.Invoke();
             ShowLegend();
             PlaceLegend();
         }
@@ -314,7 +326,10 @@ namespace YgoCampaign.Game
             HighlightMode = PadFocus.ScreenReadsPad;
             if (_cursor != null) _cursor.gameObject.SetActive(false);
             var park = PadFocus.ParkPoint;
-            if (park is Vector2 at) _position = at;
+            // A screen that asks for it (the duel board): while A or X is down the pointer stays where it was pressed, so a
+            // card lifting under it, or anything moving, never turns the click into a drag (a hand card dragged onto the field plays).
+            bool hold = (_leftDown || _rightDown) && HoldPointerWhileDown?.Invoke() == true;
+            if (park is Vector2 at && !hold) _position = at;
             _position = new Vector2(Mathf.Clamp(_position.x, 0, Screen.width - 1), Mathf.Clamp(_position.y, 0, Screen.height - 1));
             bool driving = PadFocus.Driving && park != null; // a click only where the frame is
             // A held that isn't clicking here (it chose in a Picker, it was the list's Enter, it came from another screen) never
@@ -323,7 +338,9 @@ namespace YgoCampaign.Game
             if (Held(pad, PadAction.Select) && !left && !_leftDown && !DebugNoHeldFlag) _selectFromHighlight = true;
             if (!Held(pad, PadAction.Select)) _selectFromHighlight = false;
             _leftDown = left;
-            Send(left, driving && !PadFocus.RightBlocked && Held(pad, PadAction.RightClick));
+            bool right = driving && !PadFocus.RightBlocked && Held(pad, PadAction.RightClick);
+            _rightDown = right;
+            Send(left, right);
             if (_cursor != null) _cursor.position = _position;
             if (Pressed(pad, PadAction.Back) && !KeyConfirm.AnyOpen && !PadFocus.Consumed(PadAction.Back)) Back?.Invoke();
             if (Pressed(pad, PadAction.PagePrev) && !PadFocus.Consumed(PadAction.PagePrev)) Page?.Invoke(-1);
@@ -331,6 +348,7 @@ namespace YgoCampaign.Game
             if (Pressed(pad, PadAction.Pause) && !PadFocus.Consumed(PadAction.Pause)) Pause?.Invoke();
             if (Pressed(pad, PadAction.Extra) && !PadFocus.Consumed(PadAction.Extra)) North?.Invoke();
             if (Pressed(pad, PadAction.Terms) && !PadFocus.Consumed(PadAction.Terms)) Terms?.Invoke();
+            if (Pressed(pad, PadAction.Reader) && !PadFocus.Consumed(PadAction.Reader)) Reader?.Invoke();
             ShowLegend();
             PlaceLegend();
         }
@@ -381,6 +399,17 @@ namespace YgoCampaign.Game
             if (_legend == null) return;
             var rt = (RectTransform)_legend.transform;
             float canvasWidth = ((RectTransform)rt.parent).rect.width;
+            // A span of the screen's own (the duel board keeps the strip beside its hand): there, sized to it.
+            if (LegendSpan?.Invoke() is { } span && span.right > span.left)
+            {
+                var parent = (RectTransform)rt.parent;
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(span.left, 0), null, out var a);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(span.right, 0), null, out var b);
+                rt.sizeDelta = new Vector2(Mathf.Max(120, b.x - a.x), rt.sizeDelta.y);
+                // (The anchor is the bottom centre: x relative to the canvas's middle.)
+                rt.anchoredPosition = new Vector2((a.x + b.x) / 2 - parent.rect.center.x, rt.anchoredPosition.y);
+                return;
+            }
             float reserved = Mathf.Max(0, ReservedRight?.Invoke() ?? 0);
             float room = reserved > 0 ? canvasWidth - reserved - 24 : canvasWidth - 24;
             rt.sizeDelta = new Vector2(Mathf.Clamp(room, 200, 1100), rt.sizeDelta.y);
@@ -407,7 +436,10 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the held-A flag switched off (the other guard, PadFocus's, alone holds a held A).</summary>
         internal static bool DebugNoHeldFlag;
         /// <summary>The Highlight style sent the select button down last frame (a click under way, not to be cut).</summary>
-        private bool _leftDown;
+        private bool _leftDown, _rightDown;
+
+        /// <summary>Whether the screen in front wants the pointer held still while A or X is down (the duel board: no drags by pad).</summary>
+        public static Func<bool>? HoldPointerWhileDown { get; set; }
         /// <summary>The select button went down while the d-pad drove the highlight: no virtual click until it's released.</summary>
         private bool _selectFromHighlight;
 

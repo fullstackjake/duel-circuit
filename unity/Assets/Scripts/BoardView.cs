@@ -1034,6 +1034,7 @@ namespace YgoCampaign.Game
                 return WatchBarShowing ? _controlsRt.sizeDelta.x + 12 : 0;
             };
 #endif
+            InitPad(); // the controller's Highlight style on the board (BoardView.Pad)
         }
 
         /// <summary>The living mat (painted per duelist, Field Spell art) under framed zone slots.</summary>
@@ -1348,6 +1349,7 @@ namespace YgoCampaign.Game
         /// <summary>Displays a decision (or "waiting" when null) and outlines the cards it involves.</summary>
         public void ShowChoices(ChoiceSet? set, bool previousRejected)
         {
+            var padBefore = PadFocusedKey();
             if (set != Prompt.Current)
             {
                 if (set != null) _promptsSinceFocus++;
@@ -1376,6 +1378,7 @@ namespace YgoCampaign.Game
                 }
             }
             if (_lastBoard != null) Render(_lastBoard);
+            PadPromptShown(set, padBefore); // the controller's focus to the decision's start, unless it's on something it can use
             if (set != null && _focusPending)
             {
                 _focusPending = false;
@@ -1403,6 +1406,7 @@ namespace YgoCampaign.Game
         private void FocusCard()
         {
             if (FocusPoint is Vector2 point) ControllerSupport.Instance?.FocusAt(point);
+            PadFocusCard();
         }
 
         public bool ActionMenuOpen => _actionMenu != null;
@@ -1411,6 +1415,13 @@ namespace YgoCampaign.Game
         /// A card or pile was clicked: if it has exactly one matching choice, take it;
         /// if several (e.g. Summon or Set), narrow the list to that card's choices.
         /// </summary>
+        /// <summary>For checks: redraws of the cards.</summary>
+        public int DebugRenders { get; private set; }
+
+        /// <summary>For checks: card clicks handled, and the last one's place.</summary>
+        public int DebugCardClicks { get; private set; }
+        public (int controller, uint location, int sequence) DebugLastCardClicked { get; private set; }
+
         private void CardClicked(int controller, uint location, int sequence, bool user = true)
         {
             var set = Prompt.Current;
@@ -1418,6 +1429,9 @@ namespace YgoCampaign.Game
             // A card you may read always offers Details, even when there's nothing to do with it.
             var readable = ReadableAt(controller, location & 0x7f, sequence);
             var at = ViewAt(controller, location, sequence) as RectTransform;
+            DebugCardClicks++;
+            DebugLastCardClicked = (controller, location & 0x7f, sequence);
+            _focusCard = (controller, location & 0x7f, sequence); // (also with nothing asked: its menu's Cancel comes back here)
             if (set == null)
             {
                 if (readable != null && at != null) ShowActionMenu(at, null, new List<int>(), readable);
@@ -1448,7 +1462,11 @@ namespace YgoCampaign.Game
                 if (user && set.Mode != ChoiceMode.Single && ClickGuard.Repeat(set, matches[0])) return; // Multi, Order, Incremental
                 Prompt.ClickChoice(matches[0]);
             }
-            else Prompt.Filter(matches);
+            else
+            {
+                Prompt.Filter(matches);
+                PadAfterFilter();
+            }
         }
 
         /// <summary>Decisions shown on the board (card picker, chain and yes/no dialogs).</summary>
@@ -1941,6 +1959,8 @@ namespace YgoCampaign.Game
                 return;
             }
             _renderPending = null;
+            PadBeforeRender(); // which card the controller's focus is on (BoardView.Pad)
+            DebugRenders++;
             _boardVersion++;
             _lastBoard = board;
             NoteArrivals(board);
@@ -1952,6 +1972,8 @@ namespace YgoCampaign.Game
             (_previousPositions, _positions) = (_positions, _previousPositions);
             _positions.Clear();
             _views.Clear();
+            _padIds.Clear();
+            _padSlotsFrame = -1;
 
             var phase = board.Phase == 0 ? "" : Phase.Name(board.Phase);
             _header.text = (_replayMode ? "REPLAY  -  " : "")
@@ -2023,6 +2045,7 @@ namespace YgoCampaign.Game
 
             MarkFieldPicks();
             MarkChanges();
+            PadAfterRender(); // a focused card that left: its zone's nearest card has the focus
 
             if (board.Winner >= 0)
             {
@@ -2459,6 +2482,8 @@ namespace YgoCampaign.Game
         private void Register(int owner, uint location, int sequence, RectTransform view)
         {
             _views[(owner, location, sequence)] = view;
+            _padIds[view] = (owner, location, sequence); // the key the controller's focus keeps it by (BoardView.Pad)
+            _padSlotsFrame = -1;
             _positions[(owner, location, sequence)] = view.anchoredPosition;
         }
 
@@ -2717,6 +2742,7 @@ namespace YgoCampaign.Game
             bool holding = _humanMode && HoldingAsk?.Invoke() == true;
             if (holding != _holding) { _holding = holding; DrawResponses(); }
             if (_pointAt.Length > 0 || _pointer != null) UpdatePointer();
+            UpdatePad();
             Fx.Tick();
         }
 

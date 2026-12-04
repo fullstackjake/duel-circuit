@@ -637,15 +637,17 @@ button hints appears along the bottom. Move the mouse and the controller's point
 
 | Style | How it works |
 |---|---|
-| **Cursor** | The left stick moves a pointer and **A** clicks. The D-pad jumps the pointer to the nearest button or card in that direction. It works on every screen. This is the style you have until you change it. |
-| **Highlight** | A gold frame sits on one item at a time. The D-pad or the left stick moves it from item to item, and **A** chooses. There is no pointer. It covers the screens listed below under "Where Highlight is used". Every other screen still uses the pointer. |
+| **Cursor** | The left stick moves a pointer and **A** clicks. The D-pad jumps the pointer to the nearest button or card in that direction. It works on every screen. If you chose it before, you keep it. |
+| **Highlight** | A gold frame sits on one item at a time. The D-pad or the left stick moves it from item to item, and **A** chooses. There is no pointer. It covers the duel board and the screens listed below under "Where Highlight is used". Every other screen still uses the pointer. This is the style you have if you never chose one. |
 
 **To choose a style:** open **Settings**, scroll to **CONTROLLER** and press **Controller style**. Each press switches
 between Cursor and Highlight. The choice is saved.
 
 **To switch at any time:** press the left stick in (**L3**). It works on every screen, and the hint line shows it ("L3
 highlight style" or "L3 cursor style"). It is a button like any other, so you can move it to another button (see "To change a
-button" below). The game's duel board and deck editor will use the frame in a later update.
+button" below).
+
+A saved choice is never changed. If you chose Cursor, you stay on Cursor. If you never chose, you start on Highlight.
 
 #### The Cursor style's buttons
 
@@ -674,6 +676,7 @@ button" below). The game's duel board and deck editor will use the frame in a la
 | **LB** / **RB** | Previous / next page. On the campaign screen: the district tabs (Circuits, Library, Back Alley) |
 | Right stick | Scroll the list or text the frame is in |
 | **Y**, **Start**, **View** | What they do in the Cursor style, where the screen has them |
+| **R3** (the right stick in) | In a duel: open the card reader for the card you are on. Again closes it. |
 | **L3** | Switch to the Cursor style |
 
 - **Hold to repeat.** After a short pause the frame steps about 10 times a second. In a list of 40 items or more it steps
@@ -695,13 +698,63 @@ button" below). The game's duel board and deck editor will use the frame in a la
 | Shop, Recipe Book, Moth's van, Grading Desk, Card Trader, Scorebook, About, Import Cards | The list's highlight, then the frame on the buttons around it |
 | Every Picker (the lists that open from a select box) | The Picker's own highlight. The stick steps it too. |
 | Story scenes | **A** shows the next line and **B** skips |
+| The duel board | The frame, with a gold diamond at its lower right corner. See "The duel board in the Highlight style" below. |
 
-These screens still use the pointer in the Highlight style: the duel board, the deck editor and Find in packs, the Album,
+These screens still use the pointer in the Highlight style: the deck editor and Find in packs, the Album,
 the Road page, the Weekend Cup, the Free Duel and Tag Duel setup, Replays, the card detail, lessons, the scout report
 opened from the campaign screen, the campaign screen's New game, Locker, Bounties and Trade panels. On them the hint line
 starts with "Pointer used here": the stick moves the pointer, **A** clicks and the D-pad jumps it, as in the Cursor style.
-The Album keeps its own highlight, which the D-pad moves. **L3** still switches style there. The duel board and the deck
-editor come to the frame in a later update.
+The Album keeps its own highlight, which the D-pad moves. **L3** still switches style there. The deck editor comes to the
+frame in a later update.
+
+#### The duel board in the Highlight style
+
+In the Highlight style you play a duel without the pointer. A gold frame, with a gold diamond at its lower right corner, sits
+on one card, zone, pile or button. The card you frame fills the detail panel on the right, as if you had pointed at it.
+
+**Where the frame goes.** The D-pad or the left stick moves it between your hand, your two rows of the field, the
+opponent's two rows, the piles (Deck, Extra Deck, Graveyard and banished cards, yours and theirs) and the decision list with
+the turn controls. **Up** and **Down** change rows, **Left** and **Right** walk along a row and on to the piles at its ends.
+A held direction stops where your hand meets your field and where your field meets the opponent's. Press again to cross.
+
+| Button (Xbox names) | What it does on the board |
+|---|---|
+| **A** | The same as a left click on the framed item: play the card, open its actions, pick it as a target, press the button |
+| **X** | The card's right-click menu (it pins the card's actions) |
+| **B** | Back: close the menu, the phase picker or a pile you opened, cancel or finish a selection, as in the Cursor style |
+| **Y** | On your turn, the **Change phase** picker. When nothing is asked of you, **Skip to my turn**. |
+| **LB** / **RB** | Jump between your hand, your field, the opponent's field, the piles and the decision list. In a decision list of several pages, they turn the page while the frame is in the list. In the "Use which effect?" window, they change tab. |
+| **LT** (hold) | Be asked "Chain?" at the next chance |
+| **RT** (hold) | Look at the whole field |
+| **R3** | Open the card reader for the framed card (for a pile, its top card). Again closes it. A card you may not read does nothing. |
+| **Start** | Pause a duel you are watching |
+
+**What the frame can reach.**
+
+- **Your turn.** The frame starts on the first card in your hand you can play. With none, it starts on the turn disc.
+- **A selection** (cards to pick, targets, tributes, a zone). The frame reaches only the legal cards or zones, plus the
+  decision's **Finish** and **Cancel**. **A** picks or drops a card. A card you cannot pick is skipped.
+- **A question that needs your answer** (Yes or No, Chain, position, "Use which effect?", a card list) takes the frame. When you
+  have answered, the frame goes back to the card it was on. The frame is trapped in the window until you answer. The "Use which effect?" window starts on **OK**, and **LB** / **RB** change its tab.
+  Concede starts on **Keep playing**.
+- **Menus over the board** (a card's actions, a pile's list, the phase picker). The frame stays inside, and **B** puts it
+  back on the card or button that opened it.
+- **Their turn, a replay, a CPU duel.** The frame roams over every card and pile, so you can read them. If something
+  needs your answer meanwhile (a chain prompt), it takes the frame. Anything else leaves the frame where it is.
+
+**Checking the field.** While you hold **RT**, or after you press **▼ Check Field** in a window, the windows hide and the frame
+roams the whole board to read. **A** and **X** click nothing then, except **▲ Back**. **B** ends a check you opened with
+**▼ Check Field**. Let go of **RT** to end that check.
+
+**Good to know.**
+
+- **A or X held.** While you hold **A** or **X**, the D-pad does not move the frame. The controller never drags a card.
+- **Big hands.** The framed hand card lifts above its neighbours, so you can see it and **A** reaches it.
+- **Still needs the pointer.** The History strip's hover tiles. The detail panel's **Pin** and **Details** buttons and its
+  recent-actions strip: press **X** to pin and **R3** to read instead. The opponent's hidden hand, in your own duels.
+- **The hint line** along the bottom sits beside your hand on the board. It drops its last entries when it does not fit.
+- **Cursor style.** The duel board is unchanged in the Cursor style. **R3** also opens the reader there, for the card the detail
+  panel shows.
 
 **Mouse and keyboard.** They always work. Move the mouse a few pixels, or press a key, and the frame hides and the
 pointer shows. Unplug the controller and the same happens. Press the D-pad, move the stick or press **A**, and the frame comes
@@ -723,7 +776,7 @@ controller, choose them yourself.
 
 **To change a button:** open **Settings**, scroll to **CONTROLLER**, click an action (or choose it with **A**), then press
 the button you want within 8 seconds. The actions are Select / choose, Right-click / second action, Back / cancel, Extra
-action, Previous page, Next page, Pause, Ask to chain, Check field, Card terms and **Switch style**. A button another action
+action, Previous page, Next page, Pause, Ask to chain, Check field, Card terms, **Switch style** and **Read card**. A button another action
 has swaps with this one, so every action keeps a button. **Reset buttons** puts them all back.
 
 ### Results, unlock cards and packs

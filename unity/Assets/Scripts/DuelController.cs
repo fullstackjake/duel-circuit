@@ -702,6 +702,9 @@ namespace YgoCampaign.Game
             _controller.Pause += () => { if (Picker.AnyOpen) return; _padActs++; if (!_editor.IsOpen) { _paused = !_paused; UpdateControls(); } };
             // View: in the deck editor its More filters panel; in a duel the next explained term.
             _controller.Terms += () => { if (Picker.AnyOpen) return; _padActs++; if (_recipeBook.IsOpen && !_album.IsOpen && !_storyScreen.IsOpen) _recipeBook.CycleOrder(+1); else if (_album.IsOpen) _album.ControllerLayout(); else if (_editor.IsOpen) _editor.ControllerMore(); else _view.NextTerm(); };
+            // R3 (Read card): in a duel, the full card reader for the card the detail shows, or closes it (the Highlight style's
+            // board takes it first, for the framed card: BoardView.Pad).
+            _controller.Reader += () => { if (Picker.AnyOpen) return; _padActs++; if (!_editor.IsOpen && !_album.IsOpen && _view.PadRoot is RectTransform board && PadFront(board)) _view.PadReadShown(); };
 #endif
             _view.AppendLog($"Loaded {_cardPack.Count} cards, {_roster.Count} characters, {_allDecks.Count} decks. ocgcore {Duel.CoreVersion}.");
             var art = CardView.Art!;

@@ -368,6 +368,46 @@ namespace YgoCampaign.Game
             rt.offsetMax = new Vector2(rt.offsetMax.x, -top);
         }
 
+        /// <summary>
+        /// The Highlight style's items (BoardView.Pad): the rows on this page keyed by their choice ("q" and its index), the pinned
+        /// turn actions likewise, then the pager and the action buttons by name ("t:" and the label). Only what's shown and usable.
+        /// </summary>
+        public List<(string key, RectTransform rt)> PadItems()
+        {
+            var items = new List<(string, RectTransform)>();
+            if (_set == null || !_root.gameObject.activeInHierarchy) return items;
+            for (int slot = 0; slot < PerPage; slot++)
+            {
+                var (button, _, _) = _slots[slot];
+                int i = PageStart(_page) + slot;
+                if (!button.gameObject.activeSelf || i >= _visible.Count) continue;
+                items.Add(("q" + _visible[i], (RectTransform)button.transform));
+            }
+            for (int k = 0; k < _pinned.Count && k < _pinnedChoices.Count; k++)
+                if (_pinned[k].button.gameObject.activeSelf) items.Add(("q" + _pinnedChoices[k], (RectTransform)_pinned[k].button.transform));
+            foreach (var (name, b) in new[] { ("prev", _prev), ("next", _next), ("showall", _showAll), ("confirm", _confirm), ("finish", _finish), ("cancel", _cancel) })
+                if (b.gameObject.activeSelf && b.interactable) items.Add(("t:" + name, (RectTransform)b.transform));
+            return items;
+        }
+
+        /// <summary>The list has more than one page (LB / RB page it while the focus is in it).</summary>
+        public bool Paged => _set != null && _pageStarts.Count > 1;
+
+        /// <summary>The first row shown (the Highlight style's start in the list), else its first pinned action, else null.</summary>
+        public RectTransform? PadFirst()
+        {
+            var items = PadItems();
+            return items.Count > 0 ? items[0].rt : null;
+        }
+
+        /// <summary>The pinned turn actions' buttons as shown (the start when no card can be played).</summary>
+        public RectTransform? PadFirstPinned()
+        {
+            for (int k = 0; k < _pinned.Count && k < _pinnedChoices.Count; k++)
+                if (_pinned[k].button.gameObject.activeInHierarchy) return (RectTransform)_pinned[k].button.transform;
+            return null;
+        }
+
         /// <summary>For checks: the decision list's rows on this page as shown (label, row height).</summary>
         public List<(string label, float height)> DebugRows =>
             _slots.Where(s => s.button.gameObject.activeSelf).Select(s => (s.label.text, ((RectTransform)s.button.transform).rect.height)).ToList();

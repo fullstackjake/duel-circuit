@@ -6,9 +6,10 @@ namespace YgoCampaign.Game
     /// <summary>The two ways to play with a controller (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md E.1).</summary>
     public enum PadStyle
     {
-        /// <summary>The left stick moves a pointer that A clicks; the d-pad jumps it (the first style, the default).</summary>
+        /// <summary>The left stick moves a pointer that A clicks; the d-pad jumps it (the first style).</summary>
         Cursor,
-        /// <summary>The d-pad or the left stick moves a frame from item to item and A chooses (<see cref="PadFocus"/>).</summary>
+        /// <summary>The d-pad or the left stick moves a frame from item to item and A chooses (<see cref="PadFocus"/>); the default
+        /// since the duel board is covered (C2, owner decision 2).</summary>
         Highlight,
     }
 
@@ -19,17 +20,28 @@ namespace YgoCampaign.Game
     public enum PadFamily { Xbox, PlayStation, Nintendo }
 
     /// <summary>
-    /// The controller's saved settings besides the bindings: the style (PlayerPrefs <c>pad.style</c>, Cursor by default) and
-    /// the button names (<c>pad.names</c>, Auto by default). Checks set <see cref="Persist"/> false: then nothing is read
-    /// from or written to the saved values, as <see cref="ControllerBindings.Persist"/> does for the buttons.
+    /// The controller's saved settings besides the bindings: the style (PlayerPrefs <c>pad.style</c>, Highlight when nothing
+    /// was saved; a saved "Cursor" stays Cursor) and the button names (<c>pad.names</c>, Auto by default). Checks set
+    /// <see cref="Persist"/> false: then nothing is read from or written to the saved values, as
+    /// <see cref="ControllerBindings.Persist"/> does for the buttons, and the style is <see cref="CheckStyle"/> (Cursor: the
+    /// app checks were written for it) until a check chooses one.
     /// </summary>
     public static class PadSettings
     {
-        public const PadStyle DefaultStyle = PadStyle.Cursor;
+        public const PadStyle DefaultStyle = PadStyle.Highlight;
         private const string StyleKey = "pad.style", NamesKey = "pad.names";
 
         /// <summary>Checks set this false so a test never reads or writes your saved style and names.</summary>
         public static bool Persist = true;
+
+        /// <summary>
+        /// The style while <see cref="Persist"/> is off and nothing was chosen (DuelController.InitPad sets Cursor for every check
+        /// run: the checks were written for it); null: <see cref="DefaultStyle"/>.
+        /// </summary>
+        public static PadStyle? CheckStyle;
+
+        /// <summary>For checks: what the saved style reads as (in place of PlayerPrefs; null: PlayerPrefs). Writing is never redirected.</summary>
+        public static Func<string?>? DebugSavedStyle;
 
         private static PadStyle? _style;
         private static PadNames? _names;
@@ -39,7 +51,7 @@ namespace YgoCampaign.Game
 
         public static PadStyle Style
         {
-            get => _style ??= Persist ? ParseStyle(PlayerPrefs.GetString(StyleKey, "")) : DefaultStyle;
+            get => _style ??= Persist ? ParseStyle(DebugSavedStyle != null ? DebugSavedStyle() : PlayerPrefs.GetString(StyleKey, "")) : CheckStyle ?? DefaultStyle;
             set
             {
                 if (_style == value) return;
@@ -59,9 +71,11 @@ namespace YgoCampaign.Game
             }
         }
 
-        /// <summary>A saved style ("" or anything unknown: the default, Cursor).</summary>
+        /// <summary>A saved style: "Highlight" or "Cursor" as saved; "" (nothing saved) or anything unknown: the default, Highlight.</summary>
         public static PadStyle ParseStyle(string? saved) =>
-            string.Equals(saved, nameof(PadStyle.Highlight), StringComparison.Ordinal) ? PadStyle.Highlight : DefaultStyle;
+            string.Equals(saved, nameof(PadStyle.Highlight), StringComparison.Ordinal) ? PadStyle.Highlight
+            : string.Equals(saved, nameof(PadStyle.Cursor), StringComparison.Ordinal) ? PadStyle.Cursor
+            : DefaultStyle;
 
         public static PadNames ParseNames(string? saved) =>
             Enum.TryParse<PadNames>(saved ?? "", out var n) && Enum.IsDefined(typeof(PadNames), n) ? n : PadNames.Auto;

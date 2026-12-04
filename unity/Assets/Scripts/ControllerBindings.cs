@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace YgoCampaign.Game
 {
-    public enum PadAction { Select, RightClick, Back, Extra, PagePrev, PageNext, Pause, Ask, CheckField, Terms, SwitchStyle }
+    public enum PadAction { Select, RightClick, Back, Extra, PagePrev, PageNext, Pause, Ask, CheckField, Terms, SwitchStyle, Reader }
 
     /// <summary>
     /// Which controller button does what, a saved setting. Buttons are named by their place on the pad (the Input
@@ -27,7 +27,7 @@ namespace YgoCampaign.Game
             [PadAction.Select] = "buttonSouth", [PadAction.RightClick] = "buttonWest", [PadAction.Back] = "buttonEast",
             [PadAction.Extra] = "buttonNorth", [PadAction.PagePrev] = "leftShoulder", [PadAction.PageNext] = "rightShoulder",
             [PadAction.Pause] = "start", [PadAction.Ask] = "leftTrigger", [PadAction.CheckField] = "rightTrigger", [PadAction.Terms] = "select",
-            [PadAction.SwitchStyle] = "leftStickPress",
+            [PadAction.SwitchStyle] = "leftStickPress", [PadAction.Reader] = "rightStickPress",
         };
 
         /// <summary>Checks set this false so remapping in a test never touches your saved buttons.</summary>
@@ -47,7 +47,8 @@ namespace YgoCampaign.Game
         /// <summary>
         /// The buttons from what was saved for each action ("" when nothing). A damaged save that gives two actions one button
         /// falls back to the defaults. An action with no saved button (one added since the save was written: Switch style)
-        /// gets its default when that's free, else the first free button, so the buttons saved for the others stay as they are.
+        /// gets its default when that's free, else the first free button, so the buttons saved for the others stay as they are
+        /// (an old save that bound R3 to something keeps it, and Read card gets the button left free).
         /// </summary>
         public static Dictionary<PadAction, string> Load(Func<PadAction, string> saved)
         {
@@ -132,6 +133,7 @@ namespace YgoCampaign.Game
             PadAction.CheckField => "Check field",
             PadAction.Terms => "Card terms",
             PadAction.SwitchStyle => "Switch style",
+            PadAction.Reader => "Read card",
             _ => "Ask to chain",
         };
 
@@ -147,6 +149,7 @@ namespace YgoCampaign.Game
             PadAction.CheckField => "Hold it to hide whatever covers the board (a question, a picker, a menu) and look at the field.",
             PadAction.Terms => "Explains the next blue term in the card detail's text (each press, the next one).",
             PadAction.SwitchStyle => "Switches the controller style between Highlight and Cursor, on any screen.",
+            PadAction.Reader => "In a duel, opens the full card reader for the card you're on (Highlight) or the card the detail shows; again closes it.",
             _ => "Hold it to be asked \"Chain?\" at the next chance, whatever the Chain setting.",
         };
 

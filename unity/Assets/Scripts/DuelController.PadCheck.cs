@@ -20,7 +20,8 @@ namespace YgoCampaign.Game
     /// test panel of its own the zones, links, narrowing, wrap, hold repeat, auto-scroll, a rebuilt screen, a modal, the
     /// marker and the UI's selection. A test gamepad, mouse and keyboard; PadSettings and ControllerBindings never read or
     /// write the saved values (Persist false); the PlayerPrefs it changes and the window's size are put back.
-    /// Logs "pad check: ok ..." / "pad check: FAIL ...", then "pad check: done (N ok, M failed)" and quits (a watchdog after 480 s).
+    /// Since C2 (JAK-75) also the duel board: rows 49 to 73 (DuelController.PadCheck.Board), run after row 17.
+    /// Logs "pad check: ok ..." / "pad check: FAIL ...", then "pad check: done (N ok, M failed)" and quits (a watchdog after 1200 s).
     /// A row that throws ends the run at once ("check: FAIL the check stopped on an exception", DuelController.Start's guard); the
     /// PlayerPrefs it touched (the window's size keys included), the test devices and the static state go back on the way out.
     /// </summary>
@@ -44,7 +45,7 @@ namespace YgoCampaign.Game
             {
                 var args = Environment.GetCommandLineArgs();
                 int at = Array.IndexOf(args, "-padwatchdog");
-                return at >= 0 && at + 1 < args.Length && float.TryParse(args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 480f;
+                return at >= 0 && at + 1 < args.Length && float.TryParse(args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 1200f;
             }
         }
 
@@ -78,7 +79,7 @@ namespace YgoCampaign.Game
 
         private void PadThrown(string message, string stack, LogType type)
         {
-            if (type != LogType.Exception || !stack.Contains("PadCheckRows") || _padEnding || _padCheckDone) return;
+            if (type != LogType.Exception || !(stack.Contains("PadCheckRows") || stack.Contains("PadBoardRows")) || _padEnding || _padCheckDone) return;
             Debug.Log($"pad check: FAIL the check stopped on an exception: {message} (the window {Screen.width}x{Screen.height} then)");
             StartCoroutine(PadCheckEnd(1));
         }
@@ -284,6 +285,9 @@ namespace YgoCampaign.Game
                     RestorePrefs();
                     foreach (var device in InputSystem.devices.ToList())
                         if (device.name.StartsWith("PadCheck", StringComparison.Ordinal)) InputSystem.RemoveDevice(device);
+                    PadSettings.DebugSavedStyle = null; // (row 56's reader, were it stopped mid-row)
+                    PadSettings.Persist = false;
+                    PadSettings.Reload();
                     PadSettings.Style = PadStyle.Cursor;
                     FxSettings.ReducedMotionOverride = null;
                     CampaignScenes.DebugSkipCeremony = true;
@@ -402,11 +406,11 @@ namespace YgoCampaign.Game
                 yield return Frames(3);
                 var shown = _settings.DebugRowValue("Controller style");
                 var names = _settings.DebugRowValue("Button names");
-                Report($"1. the Controller style default is Cursor (Style {PadSettings.Style}, parse of nothing / junk / \"Highlight\": {PadSettings.ParseStyle(null)} / {PadSettings.ParseStyle("junk")} / {PadSettings.ParseStyle("Highlight")}); Settings shows \"{shown}\", Button names \"{names}\"; Persist off (style {PadSettings.Persist}, buttons {ControllerBindings.Persist})",
-                    PadSettings.DefaultStyle == PadStyle.Cursor && PadSettings.Style == PadStyle.Cursor && PadSettings.ParseStyle(null) == PadStyle.Cursor
-                    && PadSettings.ParseStyle("junk") == PadStyle.Cursor && PadSettings.ParseStyle("Highlight") == PadStyle.Highlight
+                Report($"1. the Controller style default is Highlight since C2 and a check run's is Cursor (Style {PadSettings.Style}, CheckStyle {PadSettings.CheckStyle}, parse of nothing / junk / \"Cursor\" / \"Highlight\": {PadSettings.ParseStyle(null)} / {PadSettings.ParseStyle("junk")} / {PadSettings.ParseStyle("Cursor")} / {PadSettings.ParseStyle("Highlight")}); Settings shows \"{shown}\", Button names \"{names}\"; Persist off (style {PadSettings.Persist}, buttons {ControllerBindings.Persist})",
+                    PadSettings.DefaultStyle == PadStyle.Highlight && PadSettings.Style == PadStyle.Cursor && PadSettings.CheckStyle == PadStyle.Cursor && PadSettings.ParseStyle(null) == PadStyle.Highlight
+                    && PadSettings.ParseStyle("junk") == PadStyle.Highlight && PadSettings.ParseStyle("Cursor") == PadStyle.Cursor && PadSettings.ParseStyle("Highlight") == PadStyle.Highlight
                     && shown == "Cursor" && names == "Auto" && !PadSettings.Persist && !ControllerBindings.Persist
-                    && new[] { "Controller style", "Button names", "Switch style" }.All(_settings.DebugPadRows().Contains));
+                    && new[] { "Controller style", "Button names", "Switch style", "Read card" }.All(_settings.DebugPadRows().Contains));
                 _settings.Close();
             }
 
@@ -922,6 +926,21 @@ namespace YgoCampaign.Game
                 if (_menu.IsOpen) _menu.Close();
             }
 
+            // =========================================== The duel board (C2): rows 49 to 73 ===========================================
+            {
+                var mouseAt2 = park;
+                var kit = new PadBoardKit
+                {
+                    Report = Report, Frames = Frames, Press = PadPress, State = PadState, Engage = Engage, FrameError = FrameError, ExpectSnap = ExpectSnap,
+                    CanvasScale = CanvasScale, RestoreWindow = RestoreWindow, Pad = pad, Park = park, Folder = folder,
+                    Mouse = (at, left) => { InputSystem.QueueStateEvent(mouse, new MouseState { position = at, delta = at - mouseAt2 }.WithButton(MouseButton.Left, left)); mouseAt2 = at; },
+                };
+                yield return PadBoardRows(kit);
+                Put(park);
+                yield return Frames(3);
+                PadSettings.Style = PadStyle.Highlight;
+            }
+
             // =========================================== Milestone 2: the screens ===========================================
             _campaign.Start(CampaignState.Starters[0]);
             var profile = _campaign.Profile!;
@@ -1189,11 +1208,12 @@ namespace YgoCampaign.Game
                 yield return Frames(3);
             }
 
-            // ---- 32. A screen the style doesn't cover (the duel board): the pointer, Snap, and the hints say so ------------------
+            // ---- 32. A screen the style doesn't cover (since C2 not the duel board: the Replays list): the pointer, Snap, the hints --
             {
                 if (_campaignScreen.IsOpen) _campaignScreen.Close();
                 if (_scenes.IsOpen) _scenes.Close();
-                yield return Frames(3);
+                _browser.Open();
+                yield return new WaitForSecondsRealtime(0.5f);
                 var from = new Vector2(Screen.width * 0.4f, Screen.height * 0.5f);
                 _controller.DebugMoveTo(from);
                 yield return Frames(3);
@@ -1201,8 +1221,10 @@ namespace YgoCampaign.Game
                 yield return PadPress(GamepadButton.DpadDown);
                 var got = _controller.CursorPosition;
                 var legend = ControllerSupport.DebugLegend;
-                Report($"32. fallback: on the duel board (\"{PadFocus.DebugScreenId}\") the pointer is used ({ControllerSupport.DebugCursorShown}), the d-pad jumps by Snap ({got} vs {expect}), the hints say \"{(legend.Length > 40 ? legend.Substring(0, 40) + "..." : legend)}\"",
+                Report($"32. fallback: on the Replays list (\"{PadFocus.DebugScreenId}\") the pointer is used ({ControllerSupport.DebugCursorShown}), the d-pad jumps by Snap ({got} vs {expect}), the hints say \"{(legend.Length > 40 ? legend.Substring(0, 40) + "..." : legend)}\"",
                     PadFocus.DebugScreenId == "other" && !PadFocus.Owns && ControllerSupport.DebugCursorShown && Vector2.Distance(got, expect) < 0.5f && legend.StartsWith("Pointer used here"));
+                _browser.Close();
+                yield return Frames(3);
             }
 
             // ---- 33. The menu over a duel: B goes back to it ------------------------------------------------------------------------
@@ -1966,7 +1988,7 @@ namespace YgoCampaign.Game
                 PadSettings.Reload();
                 Report($"46. saving (Persist on): stored \"{savedStyle}\" / \"{savedNames}\", read back {readStyle} / {readNames}; junk reads as {junkStyle} / {junkNames}; then Persist off ({PadSettings.Persist}) and the keys as they were",
                     savedStyle == "Highlight" && savedNames == "PlayStation" && readStyle == PadStyle.Highlight && readNames == PadNames.PlayStation
-                    && junkStyle == PadStyle.Cursor && junkNames == PadNames.Auto && !PadSettings.Persist);
+                    && junkStyle == PadStyle.Highlight && junkNames == PadNames.Auto && !PadSettings.Persist);
             }
 
             // ---- 20. Nothing saved: pad.style, pad.names and the buttons as they were -----------------------------------------

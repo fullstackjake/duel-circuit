@@ -60,6 +60,11 @@ namespace YgoCampaign.Game
         public Func<RectTransform?>? StartAt;
         /// <summary>The gold diamond with the frame in this zone (a card grid among menus); null: as the screen's kind says.</summary>
         public bool? Marker;
+        /// <summary>
+        /// A layer whose things may cover this zone's items without hiding them from the focus (the duel board's cards: one
+        /// passing over another as it moves, a lifted hand card); null: anything on top at an item's centre covers it.
+        /// </summary>
+        public RectTransform? CoverLayer;
     }
 
     /// <summary>
@@ -133,6 +138,33 @@ namespace YgoCampaign.Game
 
         /// <summary>The focused item (null: none, or not driving).</summary>
         public static RectTransform? Current => Driving && _instance!._current != null ? _instance._current : null;
+
+        /// <summary>The root of the screen the Highlight style covers in front now (null: none, or the pointer is used).</summary>
+        public static RectTransform? FrontRoot => Owns ? _instance!.FrontScreen.Root : null;
+
+        /// <summary>
+        /// The focus goes to a thing now if it's one of the screen's items this frame (true), else nothing changes (false): a
+        /// screen's own moves (IPadScreen.PadMove) use it, so a move never lands on what the screen leaves out.
+        /// </summary>
+        public static bool FocusIfItem(RectTransform target)
+        {
+            if (_instance == null || target == null || !Driving) return false;
+            _instance.BuildItems();
+            int at = _instance.IndexOf(target);
+            if (at < 0) return false;
+            _instance._pendingTarget = null;
+            _instance.FocusItem(at, animate: true);
+            _instance._moves++;
+            return true;
+        }
+
+        /// <summary>Whether a thing is one of the screen's items this frame (listed, allowed, not covered).</summary>
+        public static bool IsItem(RectTransform target)
+        {
+            if (_instance == null || target == null || !Owns) return false;
+            _instance.BuildItems();
+            return _instance.IndexOf(target) >= 0;
+        }
 
         /// <summary>The screen's zones (replacing any it had). Unregistered screens use the clickable things they hold.</summary>
         public static void Zones(RectTransform owner, params PadZone[] zones)
@@ -578,7 +610,7 @@ namespace YgoCampaign.Game
         private static readonly PadAction[] ScreenButtons =
         {
             PadAction.Select, PadAction.RightClick, PadAction.Back, PadAction.Extra, PadAction.PagePrev, PadAction.PageNext, PadAction.Pause, PadAction.Terms,
-            PadAction.Ask, PadAction.CheckField,
+            PadAction.Ask, PadAction.CheckField, PadAction.Reader,
         };
 
         private void LateUpdate() => Draw();
@@ -596,6 +628,7 @@ namespace YgoCampaign.Game
             _clearedSelection = null;
             _enteredFrame = Time.frameCount;
             _emptyUntil = 0;
+            _shownAt = -10; // (the last screen's frame isn't held over this one)
             _currentKey = screen.Root != null && _pendingKeys.TryGetValue(screen.Root, out var pending) ? pending
                 : _memory.TryGetValue(screen.Id, out var remembered) ? remembered : null;
             if (screen.Root != null) _pendingKeys.Remove(screen.Root);
@@ -610,6 +643,7 @@ namespace YgoCampaign.Game
             _current = null;
             _currentZone = null;
             _cover.Clear();
+            _shownAt = -10;
         }
 
         private static void AnchorMice() => MouseWatch.Rearm();
@@ -742,7 +776,7 @@ namespace YgoCampaign.Game
                         if (shown)
                         {
                             onScreen++;
-                            if (!TopIsUnder(center, rt)) { covered++; continue; }
+                            if (!TopIsUnder(center, rt, zone.CoverLayer)) { covered++; continue; }
                         }
                         zoneItems.Add(new Item { Key = key, Rt = rt, Zone = zone, Center = center, Shown = shown });
                     }
@@ -807,7 +841,7 @@ namespace YgoCampaign.Game
         }
 
         private static PointerEventData? _probe;
-        private static bool TopIsUnder(Vector2 point, RectTransform rt)
+        private static bool TopIsUnder(Vector2 point, RectTransform rt, RectTransform? layer = null)
         {
             var events = EventSystem.current;
             if (events == null) return true;
@@ -815,7 +849,7 @@ namespace YgoCampaign.Game
             if (_probe == null || _probe.currentInputModule != events.currentInputModule) _probe = new PointerEventData(events);
             _probe.position = point;
             events.RaycastAll(_probe, Hits);
-            return Hits.Count > 0 && Hits[0].gameObject.transform.IsChildOf(rt);
+            return Hits.Count > 0 && (Hits[0].gameObject.transform.IsChildOf(rt) || (layer != null && Hits[0].gameObject.transform.IsChildOf(layer)));
         }
 
         private int IndexOf(RectTransform rt)
@@ -913,7 +947,7 @@ namespace YgoCampaign.Game
             {
                 bool allowed = _currentZone?.CanFocus == null || _currentZone.CanFocus(_current);
                 var c = CenterOf(_current);
-                bool coveredNow = Visible(_current, c) && !TopIsUnder(c, _current);
+                bool coveredNow = Visible(_current, c) && !TopIsUnder(c, _current, _currentZone?.CoverLayer);
                 // Still there (in a modal, the item it covered waits in _cover until the modal's item goes).
                 if (allowed && !coveredNow) { _lastCenter = c; _hasLast = true; return; }
             }
@@ -1164,9 +1198,16 @@ namespace YgoCampaign.Game
             return CenterOf(part != null && part.gameObject.activeInHierarchy ? part : rt);
         }
 
+        private float _shownAt = -10;
+
         private void Draw()
         {
             bool show = Driving && FrameShown && _current != null && _current.gameObject.activeInHierarchy;
+            // The focused thing redrawn (a duel board's redraw recreates every card): its new one is found by key next frame;
+            // meanwhile the frame stays where it was (a moment at most), so it never blinks.
+            if (!show && Driving && FrameShown && _current == null && _currentKey != null && Time.unscaledTime - _shownAt < 0.2f && _frame != null && _frame.gameObject.activeSelf)
+                return;
+            if (show) _shownAt = Time.unscaledTime;
             if (!show)
             {
                 if (_frame != null) _frame.gameObject.SetActive(false);

@@ -55,6 +55,7 @@ namespace YgoCampaign.Game
             tip.Title = "Close";
             tip.Body = "Back to the duel (Esc).";
             root.SetAsLastSibling();
+            UpdatePad(); // the controller's focus goes into it (BoardView.Pad)
         }
 
         public void CloseReader()
@@ -69,6 +70,7 @@ namespace YgoCampaign.Game
             if (_reader != null) Destroy(_reader.gameObject);
             _reader = null;
             _readerDetail = null;
+            UpdatePad();
         }
         private string? _readerStyle;
 
