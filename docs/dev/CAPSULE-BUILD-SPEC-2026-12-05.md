@@ -1,6 +1,7 @@
 # Gus's Time Capsule (JAK-54): build spec, 2026-12-05
 
-**Status: stage T0 done (the pilot and this spec). Nothing is built.** This spec turns
+**Status: stage T0 done (the pilot and this spec); amended 2026-12-05 for the owner's four answers (§9), above all
+decision 1: a capsule counts on the clock and in the Scorebook, as the Road does (§3.7). Nothing is built.** This spec turns
 [CAPSULE-SPEC-2026-11-30.md](CAPSULE-SPEC-2026-11-30.md) (the design, all 8 owner decisions taken) into stages with fixed
 interfaces, so later sessions can build side by side on files that don't overlap. Where the two disagree on *what the
 player gets*, the capsule spec wins; on *names, files and signatures*, this one wins. The pilot's report is
@@ -16,7 +17,7 @@ The code moved between 2026-11-30 and today (`main` at `8043c61`). Read from the
 | A new shared rated-pool picker and toss call (~120 lines) | Shipped with the Road: `RatedPick.Candidates`, `RatedPick.LeastRecent`, `TossCall`, `RatedDeck`, `SeedRng` (Camp/Rated.cs) | No picker stage. The capsule calls them as they are; Rated.cs is not edited |
 | The Road's `road-invite` scene doesn't exist | The Road shipped whole: `RoadPlay`, `RoadState`, `CampaignState.Road.cs`, `DuelController.Road.cs` | The Road is the model for every part: state on the save, `BeginDuel`/`RecordDuel`/`SettleLive`, the unlock, the screens |
 | Its own `caplive` line | The Road keeps its live token inside its own state (`roadlive`) | The capsule does the same: `capsulelive`, inside `CapsuleState` |
-| (not there) | The week calendar, Daytime, the Weekend Cup and the Scorebook: every result branch now may call `Calendar.Count` and `Accomplishments.AfterDuel` (through `CampaignState.AfterDuel` or `CountCareer`), which can pay DP | New zero-pay paths to stay clear of (§5), and owner decision 1 |
+| (not there) | The week calendar, Daytime, the Weekend Cup and the Scorebook: every result branch now may call `Calendar.Count` and `Accomplishments.AfterDuel` (through `CampaignState.AfterDuel` or `CountCareer`), which can pay DP | **Decided (owner, 2026-12-05): a capsule counts like the Road.** It takes the day and its duels reach the Scorebook through the Road's own path, `CountCareer` (§3.7). This amends the capsule spec's "nothing in the mode pays DP": the capsule's own code still never earns, but the calendar's challenges and the Scorebook's accomplishments may pay for a capsule duel as for any duel |
 | (not there) | The controller's Highlight style and Pickers (`PadFocus`, `ClickTargets`, `Picker.Open`) | Every capsule screen is built pad-first (§4.4) |
 | `--rate-decks` twice is the pilot | `--rate-decks` prints no draws, timeouts or long-duel share | The pilot logged every duel with a scratch copy of the same loop (pilot report, deviations) |
 | 3,000-4,000 duels an hour | 3,300 an hour on this Mac with `--rate-decks`' rounds; the round barrier leaves 6 of 10 cores idle **(measured)** | `--capsule-rate` runs one flat batch with no rounds (§3.5) |
@@ -38,17 +39,18 @@ Stages on one row of "may run beside" touch no common file, because T1 lays down
 | **T1** Engine: sealed builder and the vault file | A developer can build a sealed deck from a pile and read or write a vault file; every later flag exists as a stub | `Camp/AutoDeck.Sealed.cs`, `Camp/CapsuleVault.cs`, `Har/CapsuleTest.cs`, `Har/Capsule*.cs` stubs; `Har/CapsuleFixtures.cs`, `campaign/capsules.txt` (the `box:` lines only); edits `Camp/AutoDeck.cs` (the word `partial`, nothing else), `Har/Program.cs`, `Har/Arbitrage.cs` | T0 | nothing | ~650 lines, 4-5 h |
 | **T2** Harness: generate and rate | `--capsule-vault` writes a box's 48 pools; `--capsule-rate` plays all pairs, fits ratings and writes the `elo` lines | `Har/CapsuleVaultGen.cs`, `Har/CapsuleRate.cs`, `Har/CapsuleFit.cs` | T1 | T3, T4 | ~550, 4 h + a 1 h trial run |
 | **T3** Harness: the audit | `--capsule-audit`: idle Main Phase turns, missed lethal, the random-pilot check, over a deck folder with neutral skilled seats | `Har/CapsuleAudit.cs`; edits `Har/BlunderAudit.cs` (the new finding only) | T1 | T2, T4 | ~350, 3 h |
-| **T4** Engine: data, state and rules | The whole mode playable from the harness with no screen: shelf, pay, build, five seats, record, forfeit, frames, the Log; old saves load | `Camp/Capsules.cs`, `Camp/Capsule.cs`, `Camp/CapsulePlay.cs`, `Har/CapsuleCheck.cs`, `campaign/capsules.txt`, `Har/fixtures/capsule/`; edits `Camp/Profile.cs`, `Camp/LiveDuels.cs` and the one-line guard calls in `Camp/Ante.cs`, `Camp/Brackets.cs`, `Camp/WeekendCup.cs`, `Camp/Story.cs` (the trigger comment), `Camp/Covers.cs`, `campaign/covers.txt`, `Har/AlbumTest.cs` and `Har/Arbitrage.Album.cs` (the cover counts), `Har/LedgerCheck.cs`, `Har/CampaignTest.cs`, `Har/CapsuleTest.cs` (its part 2) | T1 | T2, T3 | ~1,100, 7-8 h |
-| **T5** Harness: economy proofs and the sim | `--arbitrage --only Capsule` (loops C1-C9), the save-text invariant, the SourceGuard scan, `--capsule-sim` | `Har/Arbitrage.Capsule.cs`, `Har/CapsuleSim.cs`; edits `Har/LedgerCheck.cs` (the capsule guard and the mix) | T4 | T2, T3 | ~750, 5 h |
+| **T4** Engine: data, state and rules | The whole mode playable from the harness with no screen: shelf, pay, build, five seats, record, forfeit, frames, the Log; old saves load | `Camp/Capsules.cs`, `Camp/Capsule.cs`, `Camp/CapsulePlay.cs`, `Har/CapsuleCheck.cs`, `campaign/capsules.txt`, `Har/fixtures/capsule/`; edits `Camp/Profile.cs`, `Camp/LiveDuels.cs` and the one-line guard calls in `Camp/Ante.cs`, `Camp/Brackets.cs`, `Camp/WeekendCup.cs`, `Camp/Story.cs` (the trigger comment), `Camp/Accomplishments.cs` (`CareerMode.Capsule`), `Camp/CalendarEvents.cs`, `Camp/CalendarSchedule.cs`, `campaign/calendar.txt`, `campaign/accomplishments.txt` (the mode list in its header), `Har/CalendarTest.cs`, `Har/WeekendTest.cs`, `Har/DaytimeTest.cs`, `Har/CareerTest.cs` (the pinned lists, §3.7), `Camp/Covers.cs`, `campaign/covers.txt`, `Har/AlbumTest.cs` and `Har/Arbitrage.Album.cs` (the cover counts), `Har/LedgerCheck.cs`, `Har/CampaignTest.cs`, `Har/CapsuleTest.cs` (its part 2) | T1 | T2, T3 | ~1,250, 9 h |
+| **T5** Harness: economy proofs and the sim | `--arbitrage --only Capsule` (loops C1-C10), the save-text invariant, the SourceGuard scan, `--capsule-sim` | `Har/Arbitrage.Capsule.cs`, `Har/CapsuleSim.cs`; edits `Har/LedgerCheck.cs` (the capsule guard and the mix) | T4 | T2, T3 | ~950, 7 h |
 | **T6** Measure the boxes | The vault files for the boxes that pass, `ships:` set in `capsules.txt`, the pairing numbers retuned from real spreads | `campaign/capsule-vault/*.txt`, `campaign/capsules.txt` (numbers only), a measuring report in `docs/dev/` | T2, T3, T5 | U1 | no code; CPU hours in §6 |
-| **U1** Unity: the table | Shelf and label, pay, the display-only pack replay, the seat card, five rounds, results, forfeit, a reload mid-capsule, the Log | `Uni/CampaignState.Capsule.cs`, `Uni/CampaignScreen.Capsule.cs`, `Uni/CampaignScreen.CapsulePacks.cs`, `Uni/DuelController.Capsule.cs`, `Uni/DuelController.CapsuleCheck.cs`; edits `Uni/DuelController.cs`, `Uni/CampaignScreen.cs`, `Uni/CampaignState.cs`, `Uni/CampaignState.LiveDuel.cs`, `Uni/CampaignState.Weekend.cs`, `Uni/ScorebookScreen.Career.cs` (the two ledger labels) | T4 | T6, T7 | ~1,100, 8 h |
+| **U1** Unity: the table | Shelf and label, pay, the display-only pack replay, the seat card, five rounds, results, forfeit, a reload mid-capsule, the Log | `Uni/CampaignState.Capsule.cs`, `Uni/CampaignScreen.Capsule.cs`, `Uni/CampaignScreen.CapsulePacks.cs`, `Uni/DuelController.Capsule.cs`, `Uni/DuelController.CapsuleCheck.cs`; edits `Uni/DuelController.cs`, `Uni/CampaignScreen.cs`, `Uni/CampaignState.cs`, `Uni/CampaignState.LiveDuel.cs`, `Uni/CampaignState.Weekend.cs`, `Uni/ScorebookScreen.Career.cs` (the two ledger labels), `Har/CalendarTest.cs` (the wiring scan's branch list, §3.7) | T4, T5 | T6, T7 | ~1,220, 9-10 h |
 | **U2** Unity: the capsule editor | The deck editor over the pile only, Auto-build, saved to the save, never to a file | `Uni/DeckEditor.Capsule.cs`; edits `Uni/DeckEditor*.cs` | U1 | T7 | ~450, 5 h |
 | **U3** Unity: keepsakes and the pad pass | The corkboard pin, frames, the cover, `-capsulecheck` complete, `-padcheck` rows | `Uni/CampaignScreen.CapsuleWall.cs`; edits the U1 files, `Uni/DuelController.PadCheck*.cs` | U2, T6 | T7 | ~400, 4 h |
 | **T7** Lines | The unlock scene, box notes, seat and status lines from [the lines pass](CAPSULE-LINES-2026-11-30.md), with this spec's canon and names | `campaign/story.txt` (capsule scenes), `campaign/capsules.txt` (words only), no code and no `.profile` file | T4 | U1-U3 | ~90 lines of text, 2 h (a cheaper model) |
 | **T8** Evidence and docs | A fresh build tested end to end by an Evidence Collector; player and developer docs | `docs/`, and `CLAUDE.md`'s list of checks | all | nothing | 3 h |
 
-About 5,400 lines and 45-50 session hours (guess), plus §6's CPU hours. The capsule spec guessed ~4,500 lines; the
-difference is checks.
+About 5,900 lines and 50-56 session hours (guess), plus §6's CPU hours. The capsule spec guessed ~4,500 lines; the
+difference is checks, and owner decision 1 (about 470 lines and 5-6 hours across T4, T5 and U1). U1 now waits for T5
+too: U1 follows T5 so the count's proof (C10) exists before the branch that does the counting.
 
 ### 2.1 What T1 lays down so later stages don't collide
 
@@ -73,7 +75,9 @@ difference is checks.
 - **`Har/CapsuleTest.cs`:** `--capsule-test` runs `Part1()` (T1's) then `Part2()` (a stub T4 fills). Two stages, one
   file, never at the same time: T4 starts after T1 is pushed.
 - **Shared files with one owner each:** `Camp/Profile.cs`, `Har/CampaignTest.cs`, `Camp/Covers.cs` → T4 only.
-  `Har/LedgerCheck.cs` → T4 (listing the two kinds so the check stays green), then T5 (the proofs). `Har/BlunderAudit.cs`
+  `Har/LedgerCheck.cs` → T4 (listing the two kinds so the check stays green), then T5 (the proofs).
+  `Har/CalendarTest.cs` → T4 (the event list), then U1 (the wiring scan). Every calendar and Scorebook file of §3.7 →
+  T4 only. **Decision 1 adds nothing to T1:** T2 and T3 touch none of those files, so T1's list above is unchanged. `Har/BlunderAudit.cs`
   → T3 only. `campaign/capsules.txt` → T4 writes it; T6 changes numbers and `ships:`; T7 changes words. T6 and T7 edit
   different lines; whoever pushes second rebases.
 - **Unity** stages run one after another (one Unity at a time), so they share files freely. T6 needs no Unity.
@@ -309,7 +313,9 @@ public sealed class CapsuleState
 }
 ```
 
-**Rules.** `CapsulePlay` is the only code that changes `CapsuleState` or spends DP for the mode. The caller saves.
+**Rules.** `CapsulePlay` is the only code that changes `CapsuleState` or spends DP for the mode. It never earns DP, never
+touches the calendar and never calls the Scorebook: the count is the caller's, through `CountCareer` (§3.7), exactly
+as `RoadPlay.RecordDuel` leaves it to `FinishRoadDuel`. The caller saves.
 
 ```csharp
 public sealed class CapsuleLabel { public string Box = ""; public int Pool, Stars, Entry; public bool FreeSeat; public string Note = ""; }
@@ -398,7 +404,7 @@ Rules the signatures don't show:
 | `--capsule-audit <box or folder> [--games 500]` | T3 | Neutral skilled seats over the decks: idle Main Phase turns (new finding: a no-tribute monster in hand, a free zone, nothing played that turn), missed lethal (the existing finding, Har/BlunderAudit.cs:118), and the random-pilot check (each deck skilled against `RandomDuelist` with the same deck, 40 duels) |
 | `--capsule-sim <box> --level N [--runs 500] [--gap E] [--duels]` | T5 | Whole capsules through `CapsulePlay` with an Auto-build pilot: mean wins, 5-0 and 4-1+ rates, seat repeats. Elo-model by default; `--duels` plays them (`--runs 50`) |
 | `--capsule-check [--seeds 10000]` | T4 | No duels: the same salt gives the same shelf and seats; laps never repeat a pool; paying, forfeiting, saving and loading never change a shelf; every `ships yes` box loads and is `Playable`; a warning when the core or CardScripts commit differs from `rated:` |
-| `--arbitrage --only Capsule` | T5 | Loops C1-C9 (§5) |
+| `--arbitrage --only Capsule` | T5 | Loops C1-C10 (§5) |
 
 Long runs go from their own harness copy (`dotnet build src/Ygo.Harness -c Release -o build/bin/capsule-<name>`) and
 write under `build/capsule/`.
@@ -419,6 +425,65 @@ public static class CapsuleFit
 `Har/PeakRating.Estimate` (PeakRating.cs:205) stays as it is: it rates one deck against fixed opponents.
 `build/capsule-pilot/analyse.py` has a working fit of the same kind to check against.
 
+### 3.7 The clock and the Scorebook (T4, U1) — decided (owner, 2026-12-05): "count like the Road"
+
+The capsule does what the Road does today, through the same calls. Nothing new is invented.
+
+**How the Road does it (read from the code).** `FinishRoadDuel` (Uni/DuelController.Road.cs:131) records the result
+with `RoadPlay.RecordDuel`, then calls `_campaign.CountCareer(_stats, CareerContext(CareerMode.Road, null, opponent,
+loaner: true, deck: ...), dayEvent: CalendarEvents.Road)` and saves. `CountCareer` (Uni/CampaignState.Career.cs:81)
+calls `Calendar.Count(end, dayEvent)` (Camp/GameCalendar.cs:321: the day's and week's duel counts, and the event's
+time), then `Accomplishments.AfterDuel` (Camp/Accomplishments.cs:584), then `TurnIfDue`. A duel settled as left
+(`SettleRoadLive`, Uni/CampaignState.Road.cs:44) is counted with `End = DuelEnd.Left` and no `dayEvent`: a loss in the
+record, no time, no pay. `calendar.txt` has `event: road-run | road | day`; `CalendarEvents.InProgress` answers "a run
+is active" (Camp/CalendarEvents.cs:81).
+
+**The capsule's version.**
+
+| Piece | Where | What |
+|---|---|---|
+| The Scorebook mode | `Camp/Accomplishments.cs:12` | `CareerMode.Capsule`, **added last** (after `Weekend`). `mode:capsule` becomes valid in `accomplishments.txt`; its header's mode list gains `capsule`. No accomplishment is added or changed by this build |
+| The event id | `Camp/CalendarEvents.cs` | `public const string Capsule = "capsule";` and in `InProgress`: `case Capsule when colon < 0: return profile.Capsule.Active != null;` |
+| The target | `Camp/CalendarSchedule.cs:270` (`TargetName`) | `case CalendarEvents.Capsule when colon < 0: return "Gus's Time Capsule";` and `capsule` added to the target list in `calendar.txt`'s header |
+| The data | `campaign/calendar.txt` | `event: capsule | capsule | day` (no weekdays, no slots) |
+| A finished duel | `Uni/DuelController.Capsule.cs`, `FinishCapsuleDuel` | After `RecordCapsule(winner)` returned `Recorded == true`: `_campaign.CountCareer(_stats, CareerContext(CareerMode.Capsule, null, seat.Opponent.Id, loaner: true, deck: "Capsule " + box), dayEvent: CalendarEvents.Capsule)`, then `Save`. `Recorded == false` returns before the count |
+| A duel left | `Uni/CampaignState.Capsule.cs`, `SettleCapsuleLive` | `CountCareer(null, new DuelContext { Mode = CareerMode.Capsule, End = DuelEnd.Left, Winner = 1, Opponent = ..., Loaner = true, DeckName = "Capsule " + box }, queueScenes: true)`: no `dayEvent` |
+| The stats watcher | `Uni/DuelController.cs:2492` | `WatchCareer` on for a capsule duel, as for the Road |
+| The cost line | the seat card | `_state.CostText(CalendarEvents.Capsule)`, as the Road's at Uni/CampaignScreen.cs:3482; the day's turn is said under the result (`_campaign.TurnLine`), as the Road's |
+
+**The context, fixed:** `Reward` is always **null** (so repeat pay is never computed: Accomplishments.cs:666);
+`Loaner` is **true** (a pile is not your collection: `own` accomplishments are not met, and the duel counts in
+`loanerduels`, as a Road rental does); `DeckName` is `"Capsule <box id>"`, one row a box in the Scorebook's deck table,
+not one a pile; `MainDeck` is the list you played; `Tag` false; `BigEvent` false.
+
+**What a capsule duel therefore reaches**, all through existing code: the Scorebook's totals (duels, wins, losses,
+draws, conceded, left, plays, the card table, bests, the streak), first-time pay for an in-duel accomplishment
+(`accomplish.duel`, once a save each), career tiers (`accomplish.career`, once each), the day's and week's challenges
+(`accomplish.day`, `accomplish.week`, under `daily-min`, `weekly-min` and `week-cap`), and whatever those grant besides
+DP (tokens, titles, posters, an Album cover, a scene: `reward:` in `accomplishments.txt`). It reaches **no** repeat pay
+(`accomplish.repeat`), no duel pay, no EXP, no win counts against characters and no card.
+
+**The day.** As a Road run:
+- Nothing is spent by paying, opening packs or building. The first counted capsule duel of a day spends the rest of
+  that day ("Takes the whole day" / "Takes the rest of today"), and the event then holds the day while the capsule is
+  active and has had fewer than `event-duels` (8) duels that day. A draw's replay is another counted duel.
+- A conceded duel and a duel left are not counted by the calendar (`GameCalendar.Counts`): no time, no day's duel.
+- **Left between rounds:** the capsule waits, and while it holds the day the day waits on it (other duels can still be
+  played; the cost line says "today waits on Gus's Time Capsule"). Close up asks first, with the Road's plain question
+  (`Resumes` stays true). **Resumed on a later day,** its next counted duel is that day's first for the event and
+  spends the rest of that day too. A capsule played over three sittings costs three days.
+- Finishing or forfeiting ends the hold; the day then turns at the next `TurnIfDue` if its time is spent.
+- No weekday gate and no slot gate: `StartBlocked` and `SlotBlocked` are null for it.
+
+**Tests that pin the lists this changes (T4 updates each in the same push):** Har/CalendarTest.cs:237-243 (the nine
+events, now ten); Har/WeekendTest.cs:2013-2014 (`CareerMode.Weekend` is last: it becomes "`Capsule` is last, `Weekend`
+second to last"; read why it wants the order before changing it); Har/DaytimeTest.cs:684-692 (the event and mode
+pairs); Har/CareerTest.cs:1153 and :1176 (the Road's rows get capsule twins); the header of
+`campaign/accomplishments.txt`. **U1 updates** Har/CalendarTest.cs:1296-1318, the source scan of the result branches:
+"the nine result branches" become ten, the capsule's passing `CalendarEvents.Capsule`, its settle path passing none,
+and its `Recorded == false` path returning before the count. That scan also holds that `Calendar?.Count(` appears only
+in `AfterDuel` and `CountCareer`: the capsule adds no third place.
+
 ## 4. Interfaces: Unity
 
 ### 4.1 `Uni/CampaignState.Capsule.cs` (U1)
@@ -431,7 +496,7 @@ public static bool IsCapsuleDeck(string name);                         // either
 public Deck? CapsuleDeck(string name);                                 // yours from the save; the seat's from CapsulePlay.Next
 public CapsuleDuelResult? RecordCapsule(int winner);                   // CapsulePlay.RecordDuel; the caller saves
 public CapsuleDuelResult? CapsuleSettled;                              // a live duel settled at load, for the screen
-public bool SettleCapsuleLive();                                       // at load, beside SettleRoadLive: a loss, the hub's notice
+public bool SettleCapsuleLive();                                       // beside SettleRoadLive: a loss, counted once as left (3.7), the hub's notice
 public Capsules DebugSwapCapsules(Capsules data);                      // for checks (Capsules.Empty proves a shut mode changes nothing)
 ```
 
@@ -439,7 +504,8 @@ public Capsules DebugSwapCapsules(Capsules data);                      // for ch
 
 `InitCapsule()`, `StartCapsuleDuel()`, `TakeCapsuleDuel()`, `FinishCapsuleDuel()`, `CapsuleRematch()`,
 `CapsuleControllerBack()`. `StartCapsuleDuel` calls `BeginDuel`, saves, then the toss (`FirstPlayer`, or `CoinToss`).
-`FinishCapsuleDuel` calls **only** `RecordCapsule`, `Save`, the result panel and the capsule's own scenes.
+`FinishCapsuleDuel` calls `RecordCapsule`, then `CountCareer` (§3.7), `Save`, the result panel and the capsule's own
+scenes; it never calls `CampaignState.AfterDuel`, `Unlocks.AfterDuel` or any pay path.
 
 The edits in `Uni/DuelController.cs`, one for each place the Road is special-cased today:
 
@@ -449,7 +515,7 @@ The edits in `Uni/DuelController.cs`, one for each place the Road is special-cas
 | `TakeRoadDuel()` (2061) | sets `_roadDuel` | `TakeCapsuleDuel()` beside it |
 | opponent (2182), music (2199), title (2358) | `_roadDuel` | `_capsuleDuel` the same way |
 | `owner` (2220) | null on the Road | null in a capsule too: pile copies are not `Profile.Collection` copies |
-| `WatchCareer` (2492) | on for the Road | **off** for a capsule (owner decision 1) |
+| `WatchCareer` (2492) | on for the Road | on for a capsule too (owner decision 1, §3.7) |
 | `RecordSeen`'s mode (6556) | "the road" | **skipped**: a capsule duel records no seen cards (it would write `seen.txt` in the deck library's folder and put vault piles in the editor's "seen in duels" list) |
 | the quit warning, `_menu.QuitLoses` (583) | reads `Profile.LiveDuel` only | also true while `Profile.Capsule.Live` is set: quitting mid-round says the round is lost |
 | result dispatch (6588) | `if (FinishRoadDuel()) return;` | `if (FinishCapsuleDuel()) return;` before every other branch |
@@ -460,8 +526,9 @@ The edits in `Uni/DuelController.cs`, one for each place the Road is special-cas
   `CapsuleBack()`, `event Action CapsuleDuelStart`, `event Action<List<string>, Dictionary<string, string>, Action>
   CapsuleStory`, `event Action CapsuleEditDeck`, `CapsuleResultPending(...)`, `OpenCapsuleResult(...)`. Views: the boxes;
   a box's shelf of three labels (year, sets, 4/4/4, stars, entry, Gus's note, the "stars describe the pile, not your
-  odds" line, and everything rule 2 of the capsule spec lists before paying); the pay confirm; the seat card (regular,
-  stars for an Auto-build deck, Rebuild, Duel, Leave the capsule); the round result; the end card; the Log.
+  odds" line, and everything rule 2 of the capsule spec lists before paying, with its last item reworded for owner decision 1: the
+  capsule itself pays no DP, cards or tokens, and its duels count for the Scorebook and the day like any duel); the pay confirm; the seat card (regular,
+  stars for an Auto-build deck, the day's cost line, Rebuild, Duel, Leave the capsule); the round result; the end card; the Log.
   The way in is one button on the campaign screen, shown when `CapsuleOpen` (owner decision 2).
 - **`Uni/CampaignScreen.CapsulePacks.cs` (U1):** the display-only pack replay. It draws the pulls with the existing
   card view from `CapsuleRun.Packs`; it must not call `Profile.OpenPack`, the shop's reveal or anything that shows a
@@ -497,20 +564,25 @@ for the shelf, the seat card and the wall. Cursor style needs nothing extra.
 | Rule | Check (where) | How it can fail |
 |---|---|---|
 | CPUs at skill 1.0, neutral knobs | `--capsule-test`: `CapsulePlay.Opponent` over every roster character gives Skill 1.0 and four knobs 0.5, name and lines kept. `-capsulecheck`: the seat in a real duel has them | A character's knob or skill leaks through |
-| No pay, EXP, win-count or duel-counter path | `--arbitrage --only Capsule`, every step of C1-C9: `Dp` moves only by −entry or −frame; `DpEarned` unchanged and with no `capsule.*` key; `Tokens`, `Exp`, `Wins`, `Losses`, `MatchWins`, `LibraryWins`, `DuelsPlayed`, loss streaks, the Scorebook's counts and the calendar's `DuelsToday`/`DuelsWeek`/`Spent` unchanged | Any of them changes |
-| The same, in source | SourceGuard (in `Har/LedgerCheck.cs`, beside the Road's at :949) over `Camp/Capsule*.cs` and the Unity capsule files: none of `.Earn(`, `PayDuel`, `AddExp`, `AddWin`, `AfterDuel`, `CountCareer`, `Calendar.Count`, `NoteResult`, `CheckSets`, `OpenPack`, `AddPulled`, `GiveKeepsake`, `Tokens`/`Exp` writes, `LiveDuel =` (the capsule's own token is `Live`), `HoldStake`, `_library.Save`, `RecordSeen`; and the Road guard's collection rule (any `Collection` mention, Har/LedgerCheck.cs:~975) with exactly three allowed sites, named in the guard: `CapsuleRun.Pile`'s builder in `Camp/Capsule.cs`, `CapsulePlay.AutoBuild`/`DeckProblems`, and `DeckEditor.OpenCapsule`'s `pile` argument; `.Spend(` only with the two capsule kinds. A probe file proves each pattern is caught | A forbidden call is added |
+| The capsule's own code never pays (decision 1 reworded this rule) | `--arbitrage --only Capsule`, loops C1-C9, which drive `CapsulePlay` alone: `Dp` moves only by −entry or −frame; `DpEarned` unchanged and with no `capsule.*` key; `Tokens`, `Exp`, `Wins`, `Losses`, `MatchWins`, `LibraryWins`, `DuelsPlayed`, loss streaks, the Scorebook and the calendar all unchanged | Any of them changes |
+| What may pay for a capsule duel: only the calendar's challenges and the Scorebook's accomplishments, through their existing paths | Loop C10, which adds the count as the app does it (`GameCalendar.Count` then `Accomplishments.AfterDuel`, the driver `CalendarTest.Challenges` already used by Har/Arbitrage.Weekend.cs:182): after every step `DpEarned` differs only under `accomplish.duel`, `accomplish.career`, `accomplish.day`, `accomplish.week`; `accomplish.repeat` never moves; still no `Exp`, `Wins`, `Losses`, `MatchWins`, `LibraryWins`, `DuelsPlayed` or collection change | Another key moves, or repeat pay appears |
+| The free seat can't farm the count | C10a: 200 free-seat capsules with full stats from 0 DP: the free seat stops being offered the moment `Dp >= 700`; challenge pay in any in-game week ≤ `week-cap`; first-time and tier pay never exceed the save-wide totals `Arbitrage.Career` already bounds; `accomplish.repeat` is 0 | Pay keeps coming while the seat stays free, or a week pays over its cap |
+| A paid capsule can't out-earn its entry for long | C10b: from a save whose first-time and tier pay are used up, 28 in-game days of paid level-0 capsules: DP falls every week (entries ≥ 700 a capsule against at most `week-cap` 1,500 a week) | DP rises over any whole week |
+| No duel is counted twice | C10c: a result recorded twice (the second `RecordDuel` returns `Recorded == false`) counts once; a duel left, then settled at load and again at the screen's opening, counts one loss as left; a forfeit counts nothing; save and load between record and count is impossible by construction (record, count, save in one call) and the scan in Har/CalendarTest.cs holds the order | The Scorebook's `duels` or the day's count moves by 2, or a forfeit moves either |
+| The same, in source | SourceGuard (in `Har/LedgerCheck.cs`, beside the Road's at :949) over `Camp/Capsule*.cs` and the Unity capsule files: none of `.Earn(`, `PayDuel`, `AddExp`, `AddWin`, `AfterDuel(`, `Calendar.Count`, `Calendar?.Count`, `TurnIfDue`, `NoteResult`, `CheckSets`, `OpenPack`, `AddPulled`, `GiveKeepsake`, `Tokens`/`Exp` writes, `LiveDuel =` (the capsule's own token is `Live`), `HoldStake`, `_library.Save`, `RecordSeen`; and the Road guard's collection rule (any `Collection` mention, Har/LedgerCheck.cs:~975) with exactly three allowed sites, named in the guard: `CapsuleRun.Pile`'s builder in `Camp/Capsule.cs`, `CapsulePlay.AutoBuild`/`DeckProblems`, and `DeckEditor.OpenCapsule`'s `pile` argument; `.Spend(` only with the two capsule kinds. `CountCareer(` is allowed in exactly two places, named in the guard: `FinishCapsuleDuel` (with `CalendarEvents.Capsule`) and `SettleCapsuleLive` (without); nowhere in `Camp/`. A probe file proves each pattern is caught | A forbidden call is added, or a third count |
 | No pulled card reaches the collection | C-loops: `Profile.Collection` (count, ids, `NextId`) identical before and after every step; the deck library folder gains no file | A pile card is added, or a `.ydk` is written |
 | No payment shows a different pile | `--capsule-check` and loop C2/C4: the shelf's three pools are identical before `Start`, after `Start`, after `Forfeit`, after save and load, and after a second payment of the same capsule; only a finished capsule changes its slot | The shelf changes on pay or forfeit |
-| `--arbitrage` at 0 DP-positive | The full `--arbitrage` run, with C9's 1-3 action search over: start (each level), win, lose, draw, forfeit, frame, New Game+, save and load, a live duel settled, an alley stake held and settled | DP rises on any sequence |
+| `--arbitrage` at 0 DP-positive | The full `--arbitrage` run (the Scorebook's and the calendar's own sources stay bounded by their own loops, `--only Career` and `--only Calendar`, which must still pass), with C9's 1-3 action search over: start (each level), win, lose, draw, forfeit, frame, New Game+, save and load, a live duel settled, an alley stake held and settled | DP rises on any sequence |
 | The ledger | LedgerCheck: `capsule.entry` and `capsule.frame` in `wantSinks` and hit by the mix; `Ledger.Net == Dp − start` after every step and across saves | A DP move outside `Spend` |
-| The save invariant | Over whole capsules at every level and result sequence (not C7: New Game+ itself rewrites match wins, loss streaks and the cycle, so C7 checks only that it changes no `capsule*` line and no DP): the save text before and after differs only in `capsule*` lines, `dp`, `spent capsule.*`, `seen` lines and saved voice counts | Any other line changes |
+| The save invariant | Over whole capsules at every level and result sequence (not C7: New Game+ itself rewrites match wins, loss streaks and the cycle, so C7 checks only that it changes no `capsule*` line and no DP): with `CapsulePlay` alone, the save text before and after differs only in `capsule*` lines, `dp`, `spent capsule.*`, `seen` lines and saved voice counts. With the count (C10) it may differ besides only in the Scorebook's lines (`career*`, `acc`, `title`, `accday`, `accweek`), the calendar's (`calendar*`), `earned accomplish.*`, `tokens`, and what an accomplishment's `reward:` grants (a poster, an Album cover, a queued scene) | Any other line changes |
 | Old saves load | `--capsule-test` and `--campaign-test`: a save with no capsule lines loads to defaults and re-saves byte-identical; a text fixture T4 adds, `Har/fixtures/capsule/save-8043c61.txt` (a save written by today's code, before any capsule line exists), loads and re-saves byte-identical (`Har/fixtures` holds no save today); a truncated `capsulerun` block is dropped and re-saves stably | A load throws or a re-save differs |
-| The free seat can't be farmed | C5: at 699 DP a free seat changes no DP and creates nothing sellable; at 700 it is not offered; with an alley stake held it is not offered | Anything of value comes out |
+| The free seat creates nothing | C5: at 699 DP a free seat changes no DP and creates nothing sellable; at 700 it is not offered; with an alley stake held it is not offered | Anything of value comes out |
 
 The loops (Economy pass section 7, renumbered): **C1** each level × each result sequence of five; **C2** forfeit at
 every step, then re-pay; **C3** quit and reload mid-duel (a loss, no second charge, no reroll); **C4** save and load after
 every step; **C5** the free seat; **C6** frames and re-frames; **C7** New Game+ mid-capsule; **C8** an alley stake held
-across a capsule; **C9** the action search.
+across a capsule; **C9** the action search; **C10** the count (a-c above), the only loop that calls the calendar and the
+Scorebook.
 
 ## 6. Measuring plan (T6)
 
@@ -580,28 +652,33 @@ timeout is `raw == -1` with no exception).
 - Whether a load on the machine changes CPU play through `TurnPlanner.Combo`'s 900 ms budget on piles with no playbook.
 - Whether the deck editor can be closed off safely for capsule mode (§4.3), or needs its own small screen.
 - Windows: nothing here ran on the owner's PC.
+- **Open, with a default (decision 1's economy):** a new save's first capsules can pay more in first-time
+  accomplishments and career tiers than their entry costs. Default: accepted, as on the Road, because that pay is once
+  a save and any free circuit duel earns the same. No Economy Designer was asked.
+- **Open, with a default:** a capsule deck counts as a loaner in the Scorebook (`Loaner = true`, the Road's rental
+  rule), so `own` accomplishments are not met with a pile. The other reading (you built it, so it is yours) is one word.
+- **Open, with a default:** taking the day makes a capsule compete with the day's other play; the sink model (62-87k
+  over 60 capsules) assumed no such cost and was not rerun. Default: leave the entry prices as decided.
+- Not read: how `event-duels 8` behaves when one capsule day runs past eight duels (draw replays); it is the Road's
+  rule and the Road's tests cover it, but nobody ran a capsule through it.
 - This spec's sizes and hours: all guesses.
 
 ## 9. Owner decisions (new since the 8 decided ones; recommendation first, and what this spec assumes)
 
-None of the 8 decisions of 2026-11-30 is reopened. These are new; each has a default, and building starts on it.
+None of the 8 decisions of 2026-11-30 is reopened. The four below were new; the owner answered three by form on
+2026-12-05 and the fourth was not asked.
 
-1. **Does a capsule duel count on the clock and in the Scorebook?** Both shipped after the capsule was designed.
-   **Recommended, and assumed here: neither.** A capsule spends no day time, adds nothing to the day's or week's duel
-   counts, and never reaches the Scorebook: "nothing in the mode pays DP" stays true to the letter, and the save
-   invariant needs no exception. The Capsule Log is its own record. **Alternative:** as the Road does it: a capsule
-   takes the day (`event: capsule | capsule | day` in `calendar.txt`) and its duels count in the Scorebook as a new mode
-   `capsule`, so accomplishments and the day's and week's challenges can pay DP for capsule duels. That needs the
-   zero-pay rule reworded, a proof that the free seat can't farm repeat pay, and about a day more work in T4, T5 and U1.
-2. **Where the capsule is entered.** **Recommended, and assumed: one "Gus's back room" button on the campaign screen,**
-   beside the Road's, shown once the Library is open. **Alternative:** a door inside the shop screen.
-3. **Level 2's rule.** The pilot measured a pile's first/second split as noise in both boxes (pilot report), so "every
-   CPU calls the toss" would make Tape 2 play like Tape 1. **Recommended: decide after T6 has every box's splits.** If a
-   box's splits repeat across two seeds, keep the toss rule there; otherwise Tape 2 becomes a plain step (shift 75,
-   `toss random`), a one-line change in `capsules.txt`. **Assumed until then:** the toss rule as designed. **Alternative:**
-   make Tape 2 a plain step everywhere now.
-4. **How many boxes to wait for.** **Recommended: launch with every box that has passed when U3 is done, four at
-   least;** later boxes arrive as data-only updates. **Alternative:** hold the launch for all eight.
+1. **Does a capsule duel count on the clock and in the Scorebook?** Recommended was neither. **Decided (owner,
+   2026-12-05): "Count like the Road"** — the alternative. A capsule takes the day and its duels count in the
+   Scorebook, so challenges and accomplishments can pay DP for capsule duels. Built as §3.7; the zero-pay rule is
+   reworded in §5; the cost is about 470 lines and 5-6 hours across T4, T5 and U1.
+2. **Where the capsule is entered.** **Decided (owner, 2026-12-05): "Campaign button (Recommended)"**: one "Gus's back
+   room" button on the campaign screen, beside the Road's, shown once the Library is open.
+3. **Level 2's rule.** Not asked; the default stands. **Assumed (2026-12-05):** the toss rule as designed until T6 has
+   every box's splits; then, where a box's splits don't repeat across two seeds, Tape 2 becomes a plain step (shift 75,
+   `toss random`), a one-line change in `capsules.txt`. T6 brings the numbers back to the owner.
+4. **How many boxes to wait for.** **Decided (owner, 2026-12-05): "All that passed (Recommended)"**: launch with every
+   box that has passed when U3 is done, four at least; later boxes arrive as data-only updates.
 
 **Chosen without asking** (say if any is wrong): pairing numbers and levels live in `capsules.txt`, not code; rating is
 6 duels a pair (282 a deck) rather than 300 random pairings; a box is shut below 40 usable pools; the capsule's live
