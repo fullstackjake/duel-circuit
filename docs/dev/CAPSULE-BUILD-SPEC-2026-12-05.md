@@ -461,7 +461,7 @@ write under `build/capsule/`.
 ```csharp
 public static class CapsuleFit
 {
-    public sealed class Row { public int A, B; public double Score; public bool AFirst; public int Game; }   // Score: A's, 1 / 0.5 / 0
+    public sealed class Row { public int A, B; public double Score; public bool AFirst; public int Game; public int Turns; }   // Score: A's, 1 / 0.5 / 0
     public sealed class Rating { public double Elo, Se, HalfA, HalfB, FirstPct, SecondPct, Turns; public int Games; }
     /// <summary>Bradley-Terry maximum likelihood on the Elo scale, mean 1500; Se from the Fisher information; HalfA/HalfB the
     /// same fit over each pair's even and odd games. A draw or an unfinished duel is half a win each. Order-free.</summary>
@@ -471,6 +471,34 @@ public static class CapsuleFit
 
 `Har/PeakRating.Estimate` (PeakRating.cs:205) stays as it is: it rates one deck against fixed opponents.
 `build/capsule-pilot/analyse.py` has a working fit of the same kind to check against.
+
+**Fixed at T2 (2026-12-05, as built):**
+- `CapsuleFit.Row` also has `public int Turns;` (the spec's `Rating.Turns` had nothing to read); `Turns <= 0` means no
+  turn count (an errored duel). `CapsuleFit.Version = "bt-1"`. An overload `Fit(decks, rows, out bool converged)`;
+  the rater flags a box whose fit did not converge.
+- One fixed regulariser, `RegulariserGames = 0.25`: a quarter of a drawn game against a 1500 deck, so a deck that won
+  or lost everything stays finite. It moves a 300-game deck by under 0.25 Elo. `Se` is from the full information
+  matrix under the mean-1500 constraint; it comes out 4-9% under `analyse.py`'s diagonal-only figure. The Elo agrees
+  with `analyse.py` within 0.5 on the pilot's three CSVs **(measured)**.
+- **Both flags** take `--vault <path>` (default `campaign/capsule-vault/<box>.txt`) and `--date YYYY-MM-DD` (default
+  today; the only clock input, so the same arguments and date give the same bytes). A flagged box is never written to
+  the default path, only to a `--vault` path. `--capsule-vault --write` refuses a target that already has `rated:` or
+  `elo` lines without `--force`. Exit codes: 0 pass, 1 flagged, 2 bad arguments or refused input.
+- `--capsule-vault`: default `--seed` is the digits of the box id (c2002: 2002); `--pools` is 2 or more; the Jaccard
+  is the multiset one (sum of min copies over sum of max). Study mode: `--piles <dir> --builder sealed|plain|both`
+  builds given piles (12 lines `<SET> <id>@<Rarity> ...` a file) instead of opening packs, with no rejects; `both`
+  writes the plain builds as pools 0..n-1 and the sealed builds of the same piles as n..2n-1.
+- `--capsule-rate`: the first player is `((game + (game >> 1) + flip) & 1) == 0` (A,B,B,A,A,B), `flip` a hash bit of
+  (seed, a, b), so an even `--per-pair` is half each way and no half of a pair has one side first throughout. The duel
+  seed is `Hash.Mix` over (seed, a, b, game), 30 bits. The CSV's first line is a stamp, `# capsule-rate box <box> seed
+  <N> decks <hash of the pack and deck lines> core <v> scripts <commit>`; a resume under another box, seed, deck list,
+  core or CardScripts commit is refused. An unterminated last row is dropped and replayed; any other bad row is
+  refused. `--retry-errors` replays rows with `error=1`. Errored duels are left out of every turn number. With
+  `--per-pair` under 2 the halves are not judged and `--write` is refused. `--write` needs every duel in the CSV.
+  Default `--out`: `build/capsule/<box>/rate-seed<N>.csv`.
+- `--capsule-rate --fit <csv>` fits any per-duel CSV with `a`, `b`, `winner` columns (the pilot's included);
+  `--capsule-rate --self-test [--break <name,...>]` is T2's test (45 rows, 22 break names), reached through T2's own
+  file so `Program.cs` and `CapsuleTest.cs` stayed closed.
 
 ### 3.7 The clock and the Scorebook (T4, U1) — decided (owner, 2026-12-05): "count like the Road"
 
@@ -634,18 +662,23 @@ Scorebook.
 ## 6. Measuring plan (T6)
 
 **Speed.** Measured: 4.6 CPU seconds a skilled duel in c2002, 6.3 in c2020; `--rate-decks`' loop gave 3,280 duels an
-hour with about 4 of 10 cores busy. `--capsule-rate`'s flat batch should reach 5,000-6,500 an hour on this Mac (guess:
-the CPU time over 10 cores, less 15-30%). T2's trial run replaces the guess.
+hour with about 4 of 10 cores busy. `--capsule-rate`'s flat batch was guessed at 5,000-6,500 an hour.
+**T2's trial run (measured, 2026-12-05): 6,936 duels an hour on c2002** with all 10 cores busy (48 sealed pools, 6 a
+pair, 6,768 duels in 58.5 minutes); the gain study's 6,768 c2002 duels ran at 6,300 an hour. **c2020 ran at 3,517 an
+hour** (4,416 duels, 24 decks, 75 minutes; measured). Plan on 6,300-6,900 for c2002 and about 3,500 for the Link era;
+the boxes between are not measured. The same 1,128 c2002 duels at 10 threads (twice) and at 4 threads gave identical
+rows **(measured)**: load did not change play there; not checked for later eras. The trial's table and the builder's
+gain are in [CAPSULE-T2-RUNS-2026-12-05.md](CAPSULE-T2-RUNS-2026-12-05.md).
 
 | Per box | Duels | Hours (guess from measured CPU time) |
 |---|---|---|
 | `--capsule-vault --write` (48 pools, no duels) | 0 | minutes |
-| `--capsule-rate` (48 decks, 6 a pair) | 6,768 (282 a deck; fit error about 22) | 1.1-1.5 |
+| `--capsule-rate` (48 decks, 6 a pair) | 6,768 (282 a deck; fit error 22.2 **(measured)**) | 1.0 for c2002, 1.9 for c2020 at its measured speed; between them a guess |
 | `--capsule-audit` (500 audit duels, 48 × 40 random-pilot duels) | 2,420 | 0.3-0.5 |
 | `--capsule-sim --duels --runs 50` (once the rest passes) | ~250 | 0.1 |
-| **A box** | | **1.5-2** (the capsule spec guessed 2.5-3) |
+| **A box** | | **1.5-2.5** (the capsule spec guessed 2.5-3) |
 
-Eight boxes: **12-16 hours**; each failed box adds a spare's 1.5-2. The sealed builder's gain study and the best-of-K
+Eight boxes: **12-20 hours** (the rating alone is 1 hour for c2002 and 1.9 for c2020); each failed box adds a spare's 1.5-2.5. The sealed builder's gain study and the best-of-K
 gap (capsule spec section 7) are about 2 hours each, once, on c2002.
 
 **Order.** c2002 first (the pilot's piles are a cross-check: the plain builder's 24 are in `build/capsule-pilot/`), then
