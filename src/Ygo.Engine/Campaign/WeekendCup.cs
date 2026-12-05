@@ -593,6 +593,7 @@ namespace Ygo.Engine.Campaign
                 return "Your last weekend event isn't settled yet.";
             }
             if (LiveDuels.RoadBlocked(profile) is string road) return road;
+            if (LiveDuels.CapsuleBlocked(profile) is string capsule) return capsule;
             if (string.IsNullOrWhiteSpace(deck)) return "Pick a deck of yours.";
             if (Loaners.IsLoaner(deck)) return $"No loaners at the {Block.Name}: bring a deck of yours.";
             if (DeckProblem?.Invoke(deck, division) is string problem && problem.Length > 0) return problem;
@@ -660,7 +661,7 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public uint StartYours(Profile profile)
         {
-            if (profile == null || LiveDuels.RoadBlocked(profile) != null) return 0;
+            if (profile == null || LiveDuels.RoadBlocked(profile) != null || LiveDuels.CapsuleBlocked(profile) != null) return 0;
             var next = YourNext(profile, null);
             var e = EntryOf(profile);
             if (next == null || e == null) return 0;

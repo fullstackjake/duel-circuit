@@ -76,18 +76,30 @@ public static partial class Arbitrage
         }
 
         // ---- A1. Premium covers -> liquidate --------------------------------------------------------------------------------
+        // The five LINES covers first, as before (29,500); the capsule's sixth (Gus's Back Room, needs: capsule-level 4) is refused
+        // below level 4, then bought at level 4 (34,500 in all); everything sold: exactly 0 back.
         {
             var p = Fresh();
+            p.Capsule.LevelOpen = 0;
+            var open5 = premium.Where(c => c.NeedsCapsuleLevel == 0).ToList();
+            var gated = premium.Where(c => c.NeedsCapsuleLevel > 0).ToList();
             int n0 = Net(p), spent0 = p.DpSpent.GetValueOrDefault(Ledger.AlbumCover);
-            foreach (var c in premium) AlbumCovers.BuyCover(p, covers, c.Id);
+            foreach (var c in premium) AlbumCovers.BuyCover(p, covers, c.Id);   // the gated one is refused here
+            int spentFive = p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) - spent0;
+            int ownedFive = p.CoversBought.Count;
+            bool gatedRefused = gated.All(c => !AlbumCovers.Owns(p, covers, c.Id) && AlbumCovers.CoverBlocked(p, covers, c.Id) == AlbumCovers.RefuseNotListed);
+            p.Capsule.LevelOpen = 4;
+            foreach (var c in gated) AlbumCovers.BuyCover(p, covers, c.Id);
             foreach (var c in premium.Append(covers.Default)) AlbumCovers.WearCover(p, covers, c.Id);
             foreach (var c in premium) AlbumCovers.BuyCover(p, covers, c.Id); // again: refused
             int spent = p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) - spent0;
             Liquidate(p);
             int back = Net(p) - n0 + spent - baseNet;
-            bool ok = spent == premium.Sum(c => c.Price) && spent == 29500 && back == 0 && p.CoversBought.Count == 5 && !p.DpEarned.Keys.Any(k => k.StartsWith("album"));
+            bool ok = spentFive == open5.Sum(c => c.Price) && spentFive == 29500 && ownedFive == 5 && gated.Count == 1 && gatedRefused
+                      && spent == premium.Sum(c => c.Price) && spent == 34500 && back == 0 && p.CoversBought.Count == 6 && !p.DpEarned.Keys.Any(k => k.StartsWith("album"));
             if (!ok) bad++;
-            Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} A1 every premium cover bought once (a second buy refused), worn and switched, then sell everything: {back:N0} back for {spent:N0} (exactly 0 on 29,500)");
+            Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} A1 every premium cover bought once (a second buy refused), worn and switched, then sell everything: the five for {spentFive:N0} "
+                              + $"(29,500), the capsule's sixth refused below level 4 ({gatedRefused}) and bought at 4: {back:N0} back for {spent:N0} (exactly 0 on 34,500)");
         }
 
         // ---- A2. A keepsake on every path to DP ------------------------------------------------------------------------------

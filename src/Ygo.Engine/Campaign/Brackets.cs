@@ -464,6 +464,7 @@ namespace Ygo.Engine.Campaign
             if (c.Locals.Count != LocalsPerCup) return "No Locals at this cup yet.";
             if (!library.IsCleared(cup, profile)) return "Clear to unlock";
             if (LiveDuels.RoadBlocked(profile) is string road) return road;
+            if (LiveDuels.CapsuleBlocked(profile) is string capsule) return capsule;
             if (profile.Bracket != null)
                 return RunningAt(profile, library, cup) ? $"Your {profile.Bracket.Name} bracket is running." : $"{profile.Bracket.Name} running";
             if (profile.Dp < LocalsEntry) return $"Entry is {LocalsEntry:N0} DP; you have {profile.Dp:N0}.";
@@ -495,6 +496,7 @@ namespace Ygo.Engine.Campaign
             var opening = Opening(profile, data, kind);
             if (!opening.Open) return opening.Why;
             if (LiveDuels.RoadBlocked(profile) is string road) return road;
+            if (LiveDuels.CapsuleBlocked(profile) is string capsule) return capsule;
             if (profile.Bracket != null)
                 return profile.Bracket.Kind == kind ? $"Your {profile.Bracket.Name} bracket is running." : $"{profile.Bracket.Name} running";
             int entry = EntryFor(kind);
@@ -731,8 +733,8 @@ namespace Ygo.Engine.Campaign
             return StartYoursCore(b);
         }
 
-        /// <summary><see cref="StartYours(Bracket)"/> with the save: 0 (nothing marked) while a road duel is live (<see cref="LiveDuels.RoadBlocked"/>).</summary>
-        public static uint StartYours(Profile profile, Bracket b) => LiveDuels.RoadBlocked(profile) != null ? 0 : StartYoursCore(b);
+        /// <summary><see cref="StartYours(Bracket)"/> with the save: 0 (nothing marked) while a road or capsule duel is live (<see cref="LiveDuels.RoadBlocked"/>, <see cref="LiveDuels.CapsuleBlocked"/>).</summary>
+        public static uint StartYours(Profile profile, Bracket b) => LiveDuels.RoadBlocked(profile) != null || LiveDuels.CapsuleBlocked(profile) != null ? 0 : StartYoursCore(b);
 
         private static uint StartYoursCore(Bracket b)
         {

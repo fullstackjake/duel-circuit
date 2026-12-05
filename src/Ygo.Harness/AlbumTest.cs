@@ -1293,15 +1293,22 @@ public static class AlbumTest
         Console.WriteLine("\nCovers (JAK-41, campaign/covers.txt):");
         var cat = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
         Check($"covers.txt parses every block with no problems ({cat.All.Count} covers){(cat.Problems.Count > 0 ? ": " + string.Join(" | ", cat.Problems) : "")}",
-            cat.Problems.Count == 0 && cat.All.Count == 13 && cat.All.All(c => c.Look.Length > 0 && c.Name.Length > 0 && c.Drawer.Length > 0));
+            cat.Problems.Count == 0 && cat.All.Count == 14 && cat.All.All(c => c.Look.Length > 0 && c.Name.Length > 0 && c.Drawer.Length > 0));
         var premium = cat.All.Where(c => c.Tier == CoverTier.Premium).ToList();
         var earned = cat.All.Where(c => c.Tier == CoverTier.Earned).ToList();
         Console.WriteLine($"    default {cat.Default.Name}; earned {string.Join(", ", earned.Select(c => $"{c.Name} ({c.Unlock})"))}; premium {string.Join(", ", premium.Select(c => $"{c.Name} {c.Price:N0}"))}");
-        Check("the default is Gus's Old Album; 7 earned covers with the LINES names; 5 premium covers in LINES' price order at 2,500 / 4,000 / 5,500 / 7,500 / 10,000",
+        // The five LINES premium covers need nothing; the sixth, Gus's Back Room (Gus's Time Capsule, CAPSULE-BUILD-SPEC 3.4), needs capsule level 4 open.
+        var openPremium = premium.Where(c => c.NeedsCapsuleLevel == 0).ToList();
+        var capsulePremium = premium.Where(c => c.NeedsCapsuleLevel > 0).ToList();
+        Check("the default is Gus's Old Album; 7 earned covers with the LINES names; 5 premium covers in LINES' price order at 2,500 / 4,000 / 5,500 / 7,500 / 10,000, "
+              + $"and a sixth after them: {string.Join(", ", capsulePremium.Select(c => $"{c.Name} {c.Price:N0} needs capsule level {c.NeedsCapsuleLevel}"))}",
             cat.Default.Id == CoverCatalog.DefaultId && cat.Default.Name == "Gus's Old Album"
             && earned.Select(c => c.Name).SequenceEqual(new[] { "Green Baize", "Waxed Canvas", "Gilt Edge", "Archive Board", "Frosted Acrylic", "Patchwork", "Library Buckram" })
-            && premium.Select(c => c.Name).SequenceEqual(new[] { "Zip Folio", "Brass-Cornered Ledger", "Tooled Leather", "Night Lacquer", "Gold Leaf" })
-            && premium.Select(c => c.Price).SequenceEqual(new[] { 2500, 4000, 5500, 7500, 10000 }));
+            && openPremium.Select(c => c.Name).SequenceEqual(new[] { "Zip Folio", "Brass-Cornered Ledger", "Tooled Leather", "Night Lacquer", "Gold Leaf" })
+            && openPremium.Select(c => c.Price).SequenceEqual(new[] { 2500, 4000, 5500, 7500, 10000 })
+            && premium.Take(5).SequenceEqual(openPremium) && premium.Count == 6
+            && capsulePremium.Count == 1 && capsulePremium[0].Id == "gus-back-room" && capsulePremium[0].Name == "Gus's Back Room" && capsulePremium[0].Price == 5000
+            && capsulePremium[0].NeedsCapsuleLevel == 4);
         var stampCovers = AlbumStamps.All.Where(d => d.CoverId.Length > 0).ToList();
         Check($"every stamp that pays a cover names an earned cover unlocked by it ({string.Join(", ", stampCovers.Select(d => $"{d.Id} -> {d.CoverId}"))}), "
               + "and every earned cover's unlock is such a stamp or Hollis's spread (JAK-44)",
@@ -1314,6 +1321,14 @@ public static class AlbumTest
         var dup = CoverCatalog.Parse(good + "cover: a\nname: Again\ntier: premium\nprice: 10\nlook: cloth #112233\n");
         var noDefault = CoverCatalog.Parse("cover: b\nname: B\nlook: cloth #112233\nunlock: cards-100\n");
         var ignored = CoverCatalog.Parse(good + "artist: someone\n# a comment\n");
+        var needsOk = CoverCatalog.Parse(good + "cover: b\nname: B\ntier: premium\nprice: 10\nneeds: capsule-level 4\nlook: cloth #112233\n");
+        var needsBad = CoverCatalog.Parse(good + "cover: b\nname: B\ntier: premium\nprice: 10\nneeds: capsule-level four\nlook: cloth #112233\n"
+                                          + "cover: c\nname: C\ntier: premium\nprice: 10\nneeds: road-rank 4\nlook: cloth #112233\n"
+                                          + "cover: d\nname: D\nunlock: cards-100\nneeds: capsule-level 2\nlook: cloth #112233\n");
+        Check($"a needs: line: \"capsule-level 4\" reads as level {needsOk.Get("b")?.NeedsCapsuleLevel} ({needsOk.Problems.Count} problems); a bad level, another word and a needs: on an "
+              + $"earned cover are problems ({string.Join(" | ", needsBad.Problems)})",
+            needsOk.Problems.Count == 0 && needsOk.Get("b")?.NeedsCapsuleLevel == 4 && needsBad.Problems.Count == 3
+            && needsBad.Problems.Count(x => x.StartsWith("b:")) == 1 && needsBad.Problems.Count(x => x.StartsWith("c:")) == 1 && needsBad.Problems.Count(x => x.StartsWith("d:")) == 1);
         Check($"covers.txt's parser rejects an unknown look word ({unknownLook.Problems.FirstOrDefault()}), an unknown board kind ({unknownKind.Problems.FirstOrDefault()}), "
               + $"bad words ({badWords.Problems.Count}: a short hex, an unknown metal, three ornaments, an alpha over 1, a ribbon without its colour), "
               + $"a duplicate id ({dup.Problems.FirstOrDefault()}; the first kept), a file with no default ({noDefault.Problems.LastOrDefault()}: a built-in one stands in); unknown keys are ignored",
@@ -1339,7 +1354,7 @@ public static class AlbumTest
                 shortSays == "It costs 2,500 DP; you have 1,000." && !AlbumCovers.BuyCover(p, cat, zip.Id) && LedgerOf(p) == l1 && !AlbumCovers.Owns(p, cat, zip.Id));
             p.Dp = 50000;
             bool bought = AlbumCovers.BuyCover(p, cat, zip.Id);
-            Check($"after the Library opens: all 13 listed; Zip Folio pays 2,500 once to {Ledger.AlbumCover} ({p.DpSpent.GetValueOrDefault(Ledger.AlbumCover):N0}), is owned and worn at once",
+            Check($"after the Library opens: all 13 listed (not the capsule's sixth premium at capsule level {p.Capsule.LevelOpen}); Zip Folio pays 2,500 once to {Ledger.AlbumCover} ({p.DpSpent.GetValueOrDefault(Ledger.AlbumCover):N0}), is owned and worn at once",
                 AlbumCovers.Listed(p, cat).Count == 13 && bought && p.Dp == 47500 && p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) == 2500 && p.DpSpent.Count == 1 && p.DpEarned.Count == 0
                 && AlbumCovers.Owns(p, cat, zip.Id) && AlbumCovers.Worn(p, cat) == zip && p.CoverWorn == zip.Id);
             var l2 = LedgerOf(p);
@@ -1355,6 +1370,42 @@ public static class AlbumTest
             Check($"wearing is free and only what you own: the default (\"\" worn), Gold Leaf refused (\"{wearUnowned}\"), Green Baize refused before cards-500 (\"{wearEarned0}\") and worn after; switching back to Zip Folio; no DP or ledger line moves",
                 wearDefault == null && wearUnowned == AlbumCovers.RefuseNotOwned && wearEarned0 == AlbumCovers.RefuseNotOwned && wearEarned1 == null
                 && AlbumCovers.Worn(p, cat).Id == "green-baize" && AlbumCovers.WearCover(p, cat, zip.Id) == null && AlbumCovers.Worn(p, cat) == zip && LedgerOf(p) == l2);
+            {
+                // Gus's Back Room (CAPSULE-BUILD-SPEC 3.4 "The cover"): hidden and refused below capsule level 4, listed and sold at 4 for exactly 5,000 at
+                // album.cover; once bought it stays owned, listed and wearable even if LevelOpen reads lower. A save line for it loads at any level.
+                var back = cat.Get("gus-back-room")!;
+                var rows = new List<string>();
+                bool hiddenBelow = true;
+                for (int level = 0; level <= 3; level++)
+                {
+                    p.Capsule.LevelOpen = level;
+                    var l = LedgerOf(p);
+                    var why = AlbumCovers.CoverBlocked(p, cat, back.Id);
+                    bool listed = AlbumCovers.Listed(p, cat).Contains(back);
+                    bool boughtBelow = AlbumCovers.BuyCover(p, cat, back.Id);
+                    rows.Add($"level {level}: listed {listed}, \"{why}\"");
+                    hiddenBelow &= !listed && why == AlbumCovers.RefuseNotListed && !boughtBelow && LedgerOf(p) == l && !AlbumCovers.Owns(p, cat, back.Id)
+                                   && AlbumCovers.Listed(p, cat).Count == 13 && AlbumCovers.WearCover(p, cat, back.Id) == AlbumCovers.RefuseNotOwned;
+                }
+                p.Capsule.LevelOpen = 4;
+                int dp4 = p.Dp, spent4 = p.DpSpent.GetValueOrDefault(Ledger.AlbumCover);
+                bool listed4 = AlbumCovers.Listed(p, cat).Contains(back) && AlbumCovers.Listed(p, cat).Count == 14;
+                var why4 = AlbumCovers.CoverBlocked(p, cat, back.Id);
+                bool bought4 = AlbumCovers.BuyCover(p, cat, back.Id);
+                int paid4 = p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) - spent4;
+                p.Capsule.LevelOpen = 0;
+                bool keptLow = AlbumCovers.Owns(p, cat, back.Id) && AlbumCovers.Listed(p, cat).Contains(back) && AlbumCovers.WearCover(p, cat, back.Id) == null
+                               && AlbumCovers.Worn(p, cat) == back && AlbumCovers.CoverBlocked(p, cat, back.Id) == AlbumCovers.RefuseOwned;
+                var saveAt = Path.Combine(tmp, "back-room.profile");
+                p.Save(saveAt);
+                var reloaded = Profile.Load(saveAt)!;
+                reloaded.Capsule.LevelOpen = 0;
+                bool loads = reloaded.CoversBought.Contains(back.Id) && AlbumCovers.Owns(reloaded, cat, back.Id) && AlbumCovers.Worn(reloaded, cat).Id == back.Id;
+                AlbumCovers.WearCover(p, cat, zip.Id);
+                Check($"Gus's Back Room below capsule level 4 ({string.Join("; ", rows)}); at 4 listed ({listed4}, \"{why4 ?? "for sale"}\"), bought ({bought4}) for {paid4:N0} at "
+                      + $"{Ledger.AlbumCover} (DP {dp4:N0} -> {p.Dp:N0}); at level 0 again it stays owned, listed and worn ({keptLow}); the save reloads it owned ({loads})",
+                    hiddenBelow && listed4 && why4 == null && bought4 && paid4 == 5000 && dp4 - p.Dp == 5000 && p.DpEarned.Count == 0 && keptLow && loads);
+            }
             p.CoverWorn = "a-cover-from-a-later-build";
             Check("a worn cover the file doesn't have falls back to the default; library-buckram (Hollis's spread, JAK-44) can't be owned yet; nothing earns album.*",
                 AlbumCovers.Worn(p, cat) == cat.Default && !AlbumCovers.Owns(p, cat, "library-buckram") && !p.DpEarned.Keys.Any(k => k.StartsWith("album")));

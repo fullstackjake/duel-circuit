@@ -49,6 +49,10 @@ namespace Ygo.Engine.Campaign
         /// Open with it open: <see cref="Campaign.Road.OpenDue"/>), "roadclear:&lt;0-10&gt;" (a rank cleared; Seen keeps each postcard once),
         /// "roadchamp:&lt;id&gt;" (a house champion's stop, before the versus: <see cref="RoadPlay.MeetEvent"/>), "roadchampbeat:&lt;id&gt;"
         /// (that champion beaten) and "bus:&lt;1-5&gt;" (a bus stage paid: <see cref="RoadPlay.PayBus"/>).
+        /// Gus's Time Capsule's (<see cref="Capsules"/>; docs/dev/CAPSULE-BUILD-SPEC-2026-12-05.md 3.3, 3.4): "capsule" (the first
+        /// campaign-screen Open with it open: <see cref="Capsules.OpenDue"/>; its scene is capsule-unlock), "capsuledone:&lt;0-5&gt;" (a
+        /// capsule finished with that many wins), "capsulepin" (a 5-0 pinned) and "capsuleall" (every open box has a finished capsule:
+        /// <see cref="CapsulePlay.RecordDuel"/>'s events).
         /// Gus's Scorebook's (<see cref="Accomplishments"/>; docs/dev/CAREER-SPEC-2026-12-01.md 4.5): "scorebook" (the save's first
         /// accomplishment, or its third counted duel if none came first; once), "accomplish:&lt;id&gt;" (an accomplishment's first
         /// earning or a career line's first tier; no scene yet), "careertrophy" (the save's first trophy poster tier, T4) and

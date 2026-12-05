@@ -236,11 +236,23 @@ public static class CalendarTest
         {
             ("tag-night", "tagcup:" + TagNight, 2, false), ("tag-cup", "tagcup:*", 2, false), ("library-cup", "library:*", 3, false), ("every-era", "everyera", 0, true),
             ("locals", "locals", 2, false), ("alley-brawl", "bracket:brawl", 2, false), ("midnight-open", "bracket:midnight", 3, false),
-            ("invitational", "bracket:invitational", 3, false), ("road-run", "road", 0, true),
+            ("invitational", "bracket:invitational", 3, false), ("road-run", "road", 0, true), ("capsule", "capsule", 0, true),
         };
-        int wantCount = Br("data") ? 8 : 9;
+        int wantCount = Br("data") ? 9 : 10;
         bool eventsOk = s.Events.Count == wantCount && want.All(w => s.Events.Any(e => e.Id == w.id && e.Target == w.target && e.WholeDay == w.day && (w.day || e.Cost == w.cost)));
         Check($"{wantCount} events with 4.3's costs ({string.Join(", ", s.Events.Select(e => $"{e.Id} {(e.WholeDay ? "day" : e.Cost.ToString())}"))})", eventsOk);
+        {
+            // Gus's Time Capsule (CAPSULE-BUILD-SPEC 3.7): a whole-day event like the Road's, no weekday gate, no slot line, its name from TargetName.
+            var cap = s.Events.FirstOrDefault(e => e.Id == "capsule");
+            var road = s.Events.FirstOrDefault(e => e.Id == "road-run");
+            Check($"the capsule event: target {cap?.Target ?? "missing"}, {(cap?.WholeDay == true ? "day" : cap?.Cost.ToString() ?? "-")}, named \"{cap?.Name}\" "
+                  + $"(TargetName \"{CalendarSchedule.TargetName(CalendarEvents.Capsule)}\"), weekdays {cap?.Days.Count}, slots {cap?.Slots.Count}, resumes {cap?.Resumes}; "
+                  + $"as the Road's (whole day {road?.WholeDay}, resumes {road?.Resumes}, held from entry {road?.HoldsFromEntry})",
+                cap != null && road != null && cap.Target == CalendarEvents.Capsule && cap.WholeDay && cap.Name == "Gus's Time Capsule"
+                && CalendarSchedule.TargetName(CalendarEvents.Capsule) == "Gus's Time Capsule" && CalendarSchedule.TargetName("capsule:x") == null
+                && cap.Days.Count == 0 && cap.Slots.Count == 0 && cap.Resumes && !cap.HoldsFromEntry
+                && road.WholeDay == cap.WholeDay && road.Resumes == cap.Resumes && road.HoldsFromEntry == cap.HoldsFromEntry);
+        }
         var night = s.Events.FirstOrDefault(e => e.Id == "tag-night");
         Check($"Tag Night gated to Friday ({(night == null ? "missing" : string.Join(",", night.Days.Select(GameCalendar.ShortName)))}); no other event gated",
             night != null && night.Days.SequenceEqual(new[] { 4 }) && s.Events.Where(e => e.Id != "tag-night").All(e => e.Days.Count == 0));
@@ -607,6 +619,76 @@ public static class CalendarTest
             Check($"a bracket you're out of doesn't hold ({string.Join("; ", rows)}; a counted Locals holds {heldIn}, knocked out {heldOut}); "
                   + $"a Road run holds while active ({roadOn}), not once finished ({roadOff})", ok && heldIn && !heldOut && roadOn && !roadOff);
         }
+        {
+            // The capsule's twin of the Road row above (CAPSULE-BUILD-SPEC 3.7): in progress while a capsule is active, not once finished.
+            var p = env.Save(CalendarState.OldSaveWeekday);
+            bool before = CalendarEvents.InProgress(p, env.Circuits, env.Library, CalendarEvents.Capsule);
+            p.Capsule.Active = new CapsuleRun();
+            bool on = CalendarEvents.InProgress(p, env.Circuits, env.Library, CalendarEvents.Capsule);
+            bool onArg = CalendarEvents.InProgress(p, env.Circuits, env.Library, CalendarEvents.Capsule + ":x");
+            bool roadNot = CalendarEvents.InProgress(p, env.Circuits, env.Library, CalendarEvents.Road);
+            p.Capsule.Active = null;
+            bool off = CalendarEvents.InProgress(p, env.Circuits, env.Library, CalendarEvents.Capsule);
+            Check($"a capsule holds while active ({on}), not before ({before}) or once finished ({off}); \"capsule:x\" is no target ({onArg}); an active capsule is not a Road run ({roadNot})",
+                on && !before && !off && !onArg && !roadNot);
+        }
+        {
+            // Three sittings, three days: the capsule's first counted duel of a day spends the rest of it; the day waits on it while it is active;
+            // Close up (it resumes) ends the day; resumed on a later day, its next counted duel spends that day too; finished, the hold ends.
+            var p = env.Save(CalendarState.OldSaveWeekday);
+            p.Capsule.Active = new CapsuleRun();
+            var c = env.Cal(p);
+            var fresh = c.CostText(CalendarEvents.Capsule);
+            Singles(c, 1);
+            var restText = c.CostText(CalendarEvents.Capsule);
+            bool conceded = c.Count(DuelEnd.Conceded, CalendarEvents.Capsule), left = c.Count(DuelEnd.Left, CalendarEvents.Capsule);
+            bool nothing = c.Spent == 1 && c.DuelsToday == 1 && !p.Calendar.Events.ContainsKey(CalendarEvents.Capsule) && !c.Holding;
+            var days = new List<string>();
+            int day0 = c.Day;
+            c.Count(DuelEnd.Natural, CalendarEvents.Capsule);
+            bool held1 = !c.TurnIfDue() && c.Holding && c.HoldingName == "Gus's Time Capsule";
+            var waits = c.CostText(null);
+            var prompt = c.CloseUpPrompt();
+            days.Add($"day {c.Day} spent {c.Spent} held {held1}");
+            bool sitting1 = c.Spent == 4 && held1;
+            bool closed1 = c.CloseUp();
+            c.Count(DuelEnd.Natural, CalendarEvents.Capsule);
+            c.Count(DuelEnd.Natural, CalendarEvents.Capsule);
+            bool held2 = !c.TurnIfDue() && c.Holding;
+            days.Add($"day {c.Day} spent {c.Spent} held {held2}");
+            bool sitting2 = c.Day == day0 + 1 && c.Spent == 4 && held2;
+            bool closed2 = c.CloseUp();
+            c.Count(DuelEnd.Natural, CalendarEvents.Capsule);
+            bool held3 = !c.TurnIfDue() && c.Holding;
+            days.Add($"day {c.Day} spent {c.Spent} held {held3}");
+            bool sitting3 = c.Day == day0 + 2 && c.Spent == 4 && held3;
+            p.Capsule.Active = null;
+            bool released = !c.Holding;
+            bool turned = c.TurnIfDue() && c.Day == day0 + 3;
+            Check($"a capsule takes the day as a Road run: fresh \"{fresh}\", after a single \"{restText}\"; a conceded ({conceded}) or left ({left}) duel spends nothing ({nothing}); "
+                  + $"sittings: {string.Join("; ", days)}; a single meanwhile \"{waits}\"; Close up asks \"{prompt}\" ({closed1}, {closed2}); finished, the hold ends ({released}) and the day turns ({turned})",
+                fresh == "Takes the whole day" && restText == "Takes the rest of today" && !conceded && !left && nothing && sitting1 && sitting2 && sitting3
+                && waits == "Takes 1: today waits on Gus's Time Capsule" && prompt != null && prompt.Contains("Gus's Time Capsule") && prompt.Contains("later day")
+                && closed1 && closed2 && released && turned);
+        }
+        {
+            // Past event-duels (8) in one sitting, draws replayed (the Road's rule, CalendarEvent's hold): the 8th counted duel releases the hold, the
+            // day (spent) turns, and the 9th is the next day's first capsule duel: it spends that whole day and holds again.
+            var p = env.Save(CalendarState.OldSaveWeekday);
+            p.Capsule.Active = new CapsuleRun();
+            var c = env.Cal(p);
+            int day0 = c.Day;
+            var trail = new List<string>();
+            for (int i = 1; i <= 10; i++)
+            {
+                c.Count(DuelEnd.Natural, CalendarEvents.Capsule);
+                bool t = c.TurnIfDue();
+                trail.Add($"{i}:d{c.Day - day0}s{c.Spent}{(c.Holding ? "h" : "")}{(t ? "T" : "")}");
+            }
+            // Expected: duels 1-7 on day 0, spent 4, holding; the 8th releases and the day turns (day 1, spent 0); the 9th spends day 1 whole and holds.
+            var want = new[] { "1:d0s4h", "2:d0s4h", "3:d0s4h", "4:d0s4h", "5:d0s4h", "6:d0s4h", "7:d0s4h", "8:d1s0T", "9:d1s4h", "10:d1s4h" };
+            Check($"a capsule day past {env.Schedule.EventDuels} duels (draw replays): {string.Join(" ", trail)}", trail.SequenceEqual(want));
+        }
     }
 
     // ---------------- 8. gate ----------------
@@ -644,7 +726,7 @@ public static class CalendarTest
             c.WeekdayOverride = null;
         }
         var ungated = new[] { env.TagId(1), env.CupId(0), CalendarEvents.EveryEra, CalendarEvents.Locals, CalendarEvents.Bracket(Brackets.BrawlKind),
-            CalendarEvents.Bracket(Brackets.MidnightKind), CalendarEvents.Bracket(Brackets.InvitationalKind), CalendarEvents.Road, "circuit:Beginner Circuit" };
+            CalendarEvents.Bracket(Brackets.MidnightKind), CalendarEvents.Bracket(Brackets.InvitationalKind), CalendarEvents.Road, CalendarEvents.Capsule, "circuit:Beginner Circuit" };
         var blocked = new List<string>();
         for (int d = 0; d < 7; d++)
         {

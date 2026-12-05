@@ -8,6 +8,8 @@
 #   unlock: <stamp id>   earned only: the stamp that pays it (src/Ygo.Engine/Campaign/AlbumStamps.cs), or spread:<id> (a
 #                        themed spread, campaign/spreads.txt)
 #   price: <dp>          premium only
+#   needs: capsule-level <n>   premium only, optional: listed and sold only once Gus's Time Capsule has level n open
+#                        (1-9); a cover already bought stays owned and wearable whatever the level
 #   drawer: <text>       the drawer's line under it
 #   look: <board kind> #hex | <part> <words> | ...
 #                        the board first, then any of: binding full|quarter|half; spine [kind] #hex; thread #hex[@alpha]|none;
@@ -76,7 +78,7 @@ unlock: spread:lecture
 drawer: Hollis's reference-shelf cloth. Earned by finishing Hollis's Lecture.
 look: cloth #5A2328 | binding full | spine cloth #3D171B | thread none | metal none | corners none | ornament frame | title label #E9DFC4 | bands 4
 
-# ---- Premium (5): Gus's stock, on sale once the Library opens, in price order --------------------------------------------------
+# ---- Premium (5 + 1): Gus's stock, on sale once the Library opens, in price order; the sixth once capsule level 4 is open -------
 
 cover: zip-folio
 name: Zip Folio
@@ -112,3 +114,11 @@ tier: premium
 price: 10000
 drawer: Gold leaf on walnut boards, Gus's own pattern. Overdoing it on purpose.
 look: leaf #8A6A2A | binding full | spine leaf #8A6A2A | metal gold #F6DE8E | corners filigree | ornament lattice rays | title blind | edges gilt | endpaper marbled #8A6A2A #E6C27A #F3E3B5 | extras ribbon #7A1E1E
+
+cover: gus-back-room
+name: Gus's Back Room
+tier: premium
+price: 5000
+needs: capsule-level 4
+drawer: The boxes Gus never opened, behind the counter. Yours now.
+look: board #2E2A24 | binding quarter | spine cloth #1E1B17 | thread #C9A04A@0.5 | metal copper #B87333 | corners riveted | ornament cartouche | title plate #B87333 | bands 3 | endpaper plain #3A332A | extras strap

@@ -70,6 +70,13 @@ namespace Ygo.Engine.Campaign
         public static string? RoadBlocked(Profile profile) => profile.Road.LiveDuel != null ? "A road duel is still live." : null;
 
         /// <summary>
+        /// Gus's Time Capsule's mirror guard (CAPSULE-BUILD-SPEC 3.4, "No retried round"): no other campaign duel, alley stake or
+        /// bracket starts while a capsule duel is live (<see cref="CapsuleState.Live"/>); null when none is. Called beside every
+        /// <see cref="RoadBlocked"/>.
+        /// </summary>
+        public static string? CapsuleBlocked(Profile profile) => profile.Capsule.Live != null ? "A capsule duel is still live." : null;
+
+        /// <summary>
         /// The live duel, settled as a loss and cleared (once: the record goes either way). <paramref name="unlocks"/> runs
         /// <see cref="CardUnlocks.AfterDuel"/> as a result screen's caller does (null skips it); <paramref name="nameOf"/>
         /// names a Locals entrant by character id; <paramref name="ladder"/> is the Champion's Ladder a ladder duel is settled on

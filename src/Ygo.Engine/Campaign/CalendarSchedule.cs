@@ -279,6 +279,7 @@ namespace Ygo.Engine.Campaign
                 case CalendarEvents.EveryEra when colon < 0: return StoryPlaces.FinalName;
                 case CalendarEvents.Locals when colon < 0: return "Locals";
                 case CalendarEvents.Road when colon < 0: return "The Borrowed Road";
+                case CalendarEvents.Capsule when colon < 0: return "Gus's Time Capsule";
                 case BracketKind:
                     return arg switch
                     {

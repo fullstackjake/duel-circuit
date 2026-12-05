@@ -1155,6 +1155,29 @@ public static class CareerTest
             Check($"a Road win (no reward): first-times pay ({r1.FirstDp}), repeats don't (second win: repeat {r2.RepeatDp}, first-time {r2.FirstDp}; accomplish.repeat {Earned(p, Ledger.AccomplishRepeat)})",
                 r1.FirstDp > 0 && r2.RepeatDp == 0 && r2.FirstDp == 0 && Earned(p, Ledger.AccomplishRepeat) == 0 && Times(p, "knockout") == 2);
         }
+        {
+            // The capsule's twin (CAPSULE-BUILD-SPEC 3.7): Reward always null, Loaner always true. First-times pay, repeats never, `own` not met,
+            // and mode:capsule is valid data (a typo is not).
+            var p = Fresh();
+            var c1 = data.AfterDuel(p, Full(cards), Ctx(mode: CareerMode.Capsule, reward: null, loaner: true, deck: "Capsule c2002"));
+            var c2 = data.AfterDuel(p, Full(cards), Ctx(mode: CareerMode.Capsule, reward: null, loaner: true, deck: "Capsule c2002"));
+            var text = File.ReadAllText(Path.Combine(campaignDir, Accomplishments.FileName))
+                       + "\nacc: capsule-own | duel | Capsule Own\ntext: Win a capsule duel with your own deck\nneed: won own mode:capsule\npays: dp:100\n"
+                       + "acc: capsule-any | duel | Capsule Any\ntext: Win a capsule duel\nneed: won mode:capsule\npays: dp:100\n";
+            var withCapsule = Accomplishments.Parse(text, sceneExists);
+            var typo = Accomplishments.Parse(text.Replace("need: won mode:capsule\n", "need: won mode:capsulez\n"), sceneExists);
+            var q = Fresh();
+            withCapsule.AfterDuel(q, Blank(cards), Ctx(mode: CareerMode.Capsule, reward: null, loaner: true));
+            var r = Fresh();
+            withCapsule.AfterDuel(r, Blank(cards), Ctx(mode: CareerMode.Road, reward: null, loaner: true));
+            Check($"a capsule win (no reward, a loaner): first-times pay ({c1.FirstDp}), repeats don't (second win: repeat {c2.RepeatDp}, first-time {c2.FirstDp}; "
+                  + $"accomplish.repeat {Earned(p, Ledger.AccomplishRepeat)}); deck row \"Capsule c2002\" {p.Career.Decks.GetValueOrDefault("Capsule c2002")?.Duels}; "
+                  + $"mode:capsule valid ({withCapsule.Problems.Count} problems; mode:capsulez {typo.Problems.Count}); with mode:capsule a capsule win meets it "
+                  + $"({Times(q, "capsule-any")}; a Road win {Times(r, "capsule-any")}), `own` fails ({Times(q, "capsule-own")}); loanerduels {p.Career.Total("loanerduels")}",
+                c1.FirstDp > 0 && c2.RepeatDp == 0 && c2.FirstDp == 0 && Earned(p, Ledger.AccomplishRepeat) == 0 && Times(p, "knockout") == 2
+                && p.Career.Decks.GetValueOrDefault("Capsule c2002")?.Duels == 2 && p.Career.Total("loanerduels") == 2
+                && withCapsule.Problems.Count == 0 && typo.Problems.Count == 1 && Times(q, "capsule-any") == 1 && Times(r, "capsule-any") == 0 && Times(q, "capsule-own") == 0);
+        }
     }
 
     // ---------------- 8. streak ----------------
@@ -1174,6 +1197,7 @@ public static class CareerTest
             ("an alley win", Ctx(mode: CareerMode.Alley, reward: null), Blank(cards), 4),
             ("a draw (keeps it)", Ctx(winner: 2, reward: new DuelReward()), Blank(cards), 4),
             ("a Road win", Ctx(mode: CareerMode.Road, reward: null), Blank(cards), 5),
+            ("a capsule win", Ctx(mode: CareerMode.Capsule, reward: null, loaner: true), Blank(cards), 6),
             ("a rematch loss (breaks it)", Ctx(winner: 1, reward: new DuelReward { Repeat = false }), Blank(cards), 0),
             ("a first win", Ctx(reward: new DuelReward { WinDp = 350, FirstWin = true }), Blank(cards), 1),
             ("a concession (breaks it)", Ctx(winner: 1, end: DuelEnd.Conceded, reward: new DuelReward()), null, 0),
@@ -1190,7 +1214,7 @@ public static class CareerTest
             ok &= now == want;
         }
         int best = p.Career.Bests.TryGetValue("streak", out var b) ? b.Value : 0;
-        int wantBest = Br("streak") ? 6 : 5;
+        int wantBest = Br("streak") ? 7 : 6;
         Check($"{string.Join("; ", got)}; best {best} (want {wantBest}), read by On a Roll's best.streak ({data.Value(p, "best.streak")})",
             ok && best == wantBest && data.Value(p, "best.streak") == best);
     }

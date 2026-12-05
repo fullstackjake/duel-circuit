@@ -901,6 +901,8 @@ namespace Ygo.Engine.Campaign
         public const string AlbumCover = "album.cover";
         /// <summary>The Borrowed Road's sinks (ENDGAME-ECONOMY section 6): a run's fare and the bus's stages. No Road source exists.</summary>
         public const string RoadFare = "road.fare", RoadBus = "road.bus";
+        /// <summary>Gus's Time Capsule's sinks (CAPSULE-BUILD-SPEC 3.4): a sitting's entry and a 5-0's frame. No capsule source exists.</summary>
+        public const string CapsuleEntry = "capsule.entry", CapsuleFrame = "capsule.frame";
 
         /// <summary>sum(earned) - sum(spent): what the ledger says DP moved since a save started (== Dp - StartingDp for a save started with it).</summary>
         public static int Net(Profile profile) => profile.DpEarned.Values.Sum() - profile.DpSpent.Values.Sum();
@@ -1089,6 +1091,12 @@ namespace Ygo.Engine.Campaign
         /// counters and the run in progress. Saved as optional "road*" lines (a default state writes none); New Game+ leaves it alone.
         /// </summary>
         public RoadState Road = new RoadState();
+
+        /// <summary>
+        /// Gus's Time Capsule (see <see cref="Capsules"/>, <see cref="CapsulePlay"/>): the shelves, the Log, pins, frames and the
+        /// sitting in progress. Saved as optional "capsule*" lines (a default state writes none); New Game+ leaves it alone.
+        /// </summary>
+        public CapsuleState Capsule = new CapsuleState();
 
         /// <summary>
         /// Gus's Scorebook (see <see cref="CareerStats"/>, <see cref="Accomplishments"/>; docs/dev/CAREER-SPEC-2026-12-01.md): career
@@ -1443,6 +1451,7 @@ namespace Ygo.Engine.Campaign
             WriteAlley(sb);
             Ladder.Write(sb);
             Road.Write(sb);
+            Capsule.Write(sb);
             Career.Write(sb);
             Calendar.Write(sb);
             Weekend.Write(sb);
@@ -1669,6 +1678,8 @@ namespace Ygo.Engine.Campaign
                     // other unknown key is ignored, as before.
                     default:
                         if (key.StartsWith(RoadState.Prefix, StringComparison.Ordinal)) profile.Road.ReadLine(key, parts);
+                        // Gus's Time Capsule's "capsule*" lines (CapsuleState.Write); a malformed one is skipped.
+                        else if (key.StartsWith(CapsuleState.Prefix, StringComparison.Ordinal)) profile.Capsule.ReadLine(key, parts, rest);
                         else if (key.StartsWith(CareerStats.Prefix, StringComparison.Ordinal)) profile.Career.ReadLine(key, parts, rest);
                         // The week at Gus's "calendar*" lines (CalendarState.Write); an unknown or malformed one is skipped.
                         else if (key.StartsWith(CalendarState.Prefix, StringComparison.Ordinal)) profile.Calendar.ReadLine(key, parts, rest);
@@ -1693,6 +1704,7 @@ namespace Ygo.Engine.Campaign
             // Stage 2's day and week records: only today's and this week's (a stale line is a held challenge forfeited).
             profile.Career.AfterLoad(profile.Calendar.Day, profile.Calendar.WeekOf(profile.Calendar.Day));
             profile.Road.DropBroken();   // a Road run that didn't load whole is dropped (nothing counted)
+            profile.Capsule.DropBroken();   // a capsule sitting that didn't load whole is dropped (nothing counted, no refund)
             foreach (var b in profile.Binders.Values) b.Cards.RemoveAll(c => c == null);
             // Ban Passes are earned only now: slots bought when they were sold come back as DP.
             if (profile.PassesBought > 0)

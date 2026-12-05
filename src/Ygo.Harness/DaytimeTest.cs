@@ -686,9 +686,10 @@ overtime: Gauntlet | 1500
         };
         var no = new (string? ev, CareerMode mode)[]
         {
-            (null, CareerMode.Alley), (null, CareerMode.Bracket), (null, CareerMode.Locals), (null, CareerMode.Road),
+            (null, CareerMode.Alley), (null, CareerMode.Bracket), (null, CareerMode.Locals), (null, CareerMode.Road), (null, CareerMode.Capsule),
             (CalendarEvents.TagCup(env.Circuits.TagCups[0]), CareerMode.Tag), (CalendarEvents.LibraryCup(env.Library.Cups[0]), CareerMode.Cup),
             (CalendarEvents.EveryEra, CareerMode.Final), (MidnightId, CareerMode.Bracket), (CalendarEvents.Locals, CareerMode.Locals), (CalendarEvents.Road, CareerMode.Road),
+            (CalendarEvents.Capsule, CareerMode.Capsule),
         };
         var wrongYes = yes.Where(x => !Daytime.FirstLightFor(fc, x.ev, x.mode)).Select(x => $"{x.mode}").ToList();
         var wrongNo = no.Where(x => Daytime.FirstLightFor(fc, x.ev, x.mode)).Select(x => $"{x.mode} {x.ev ?? "single"}").ToList();
@@ -697,7 +698,7 @@ overtime: Gauntlet | 1500
         fresh.Calendar.Spent = 0;
         bool none = Daytime.FirstLightFor(null, null, CareerMode.Circuit);
         Check($"FirstLightFor true for a circuit single, a guest, a ladder seat and a won-match rematch (tag, cup, round){(wrongYes.Count > 0 ? "; false for " + string.Join(", ", wrongYes) : "")}; "
-              + $"false for the alley, brackets, Locals, the Road and every event duel{(wrongNo.Count > 0 ? "; true for " + string.Join(", ", wrongNo) : "")}; false in the Afternoon ({afternoon}) "
+              + $"false for the alley, brackets, Locals, the Road, the capsule and every event duel{(wrongNo.Count > 0 ? "; true for " + string.Join(", ", wrongNo) : "")}; false in the Afternoon ({afternoon}) "
               + $"and with no calendar ({none})",
             wrongYes.Count == 0 && wrongNo.Count == 0 && !afternoon && !none);
     }

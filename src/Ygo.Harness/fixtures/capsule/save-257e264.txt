@@ -1,0 +1,107 @@
+# YgoCampaign save. One fact per line; one line per card copy: copy <id> <rarity> <grade> <wear seed> <copy id> <source>.
+version 1
+started 2026-12-05T09:00:00.0000000Z
+dp 25075
+deck classic
+packs 0
+exp 720
+tokens 3 0
+bought 0 0
+eralimited 0
+cycle 0
+unlocks 1
+unlock guestprize:ines
+unlock prize:beginner-circuit
+library 1
+spent road.bus 10000
+spent road.fare 600
+earned accomplish.career 100
+earned accomplish.duel 100
+earned circuit 1050
+earned circuit.loss 150
+earned circuit.prize 600
+earned debug 30000
+earned guest 225
+earned guest.prize 1500
+earned levelup 525
+earned tag 425
+road 0 1 0 0 0 1 0 1 0
+roadheld orcust
+careersince 2026-12-05
+careerbf 1 -
+career duels 1
+career first 1
+career firstwins 1
+career flawless 1
+career streak 1
+career turns 10
+career wins 1
+careerbest fastest 10 2026-12-02 0 circuit vera classic
+careerbest longest 10 2026-12-02 0 circuit vera classic
+careerbest streak 1 2026-12-02 0 circuit vera classic
+careerdeck 1 1 0 0 classic
+acc spotless 1 2026-12-02 0
+acc spotless-run 0 2026-12-02 1
+calendar 0 2 0 0 0 1
+calendarseen 0
+seen start
+win brask 2
+win ines 1
+win rookie-ryo 2
+win tink 1
+loss rookie-ryo 1
+match 0.0 1
+match 0.1 1
+match 0.2 1
+match guest:ines 1
+match tag0.0 1
+recipeseq 4
+recipeat 1 rookie-ryo|classic
+recipeat 2 brask|warriors
+recipeat 3 rookie-ryo|warriors
+recipeat 4 tink|gadgets
+bandlevel 2005 1
+copies 39314020 43
+copy 4206964 Common 8 4254032566 32 Starter 0 0 0 0 0
+copy 4206964 Common 8 3417187932 33 Starter 0 0 0 0 0
+copy 5318639 Common 8 564588724 28 Starter 0 0 0 0 0
+copy 10667321 Common 8 3488717223 24 Starter 0 0 0 0 0
+copy 10667321 Common 8 3367364453 25 Starter 0 0 0 0 0
+copy 11091375 Common 8 392675535 11 Starter 0 0 0 0 0
+copy 11091375 Common 8 1748648607 12 Starter 0 0 0 0 0
+copy 11091375 Common 8 595517768 13 Starter 0 0 0 0 0
+copy 13756293 SuperRare 8 3039078655 42 Starter 0 0 0 0 0
+copy 17985575 Common 8 4152877464 4 Starter 0 0 0 0 0
+copy 17985575 Common 8 1826605652 5 Starter 0 0 0 0 0
+copy 17985575 Common 8 1689268144 6 Starter 0 0 0 0 0
+copy 20638610 Common 8 3444353816 34 Starter 0 0 0 0 0
+copy 23995346 Common 8 1288614492 41 Starter 0 0 0 0 0
+copy 24094653 Common 8 2054300167 29 Starter 0 0 0 0 0
+copy 34627841 Common 8 830014992 7 Starter 0 0 0 0 0
+copy 34627841 Common 8 3685930035 8 Starter 0 0 0 0 0
+copy 38120068 Common 8 3858427905 20 Starter 0 0 0 0 0
+copy 38120068 Common 8 2658850766 21 Starter 0 0 0 0 0
+copy 39191307 Common 8 914372250 9 Starter 0 0 0 0 0
+copy 39191307 Common 8 1072680860 10 Starter 0 0 0 0 0
+copy 43096270 Common 8 3204217204 14 Starter 0 0 0 0 0
+copy 43096270 Common 8 707313004 15 Starter 0 0 0 0 0
+copy 43973174 Common 8 4162161591 18 Starter 0 0 0 0 0
+copy 43973174 Common 8 898859084 19 Starter 0 0 0 0 0
+copy 44095762 Common 8 195418700 35 Starter 0 0 0 0 0
+copy 50045299 Common 8 1722591778 39 Starter 0 0 0 0 0
+copy 50045299 Common 8 2882572956 40 Starter 0 0 0 0 0
+copy 50939127 Rare 8 3418464979 17 Starter 0 0 0 0 0
+copy 55013285 Common 8 3158836973 16 Starter 0 0 0 0 0
+copy 62279055 Common 8 3524544726 36 Starter 0 0 0 0 0
+copy 72302403 Common 8 988402363 27 Starter 0 0 0 0 0
+copy 80163754 Common 8 611829975 37 Starter 0 0 0 0 0
+copy 80163754 Common 8 4195813780 38 Starter 0 0 0 0 0
+copy 81385346 Common 8 573888229 30 Starter 0 0 0 0 0
+copy 81385346 Common 8 118745688 31 Starter 0 0 0 0 0
+copy 83764718 Common 8 3345646014 26 Starter 0 0 0 0 0
+copy 87025064 Common 8 2099175043 22 Starter 0 0 0 0 0
+copy 87025064 Common 8 2863724260 23 Starter 0 0 0 0 0
+copy 89631139 Common 8 3919553896 1 Starter 0 0 0 0 0
+copy 89631139 Common 8 91303428 2 Starter 0 0 0 0 0
+copy 89631139 Common 8 3804268452 3 Starter 0 0 0 0 0
+duels 7

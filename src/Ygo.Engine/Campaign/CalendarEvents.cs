@@ -35,6 +35,8 @@ namespace Ygo.Engine.Campaign
     public static class CalendarEvents
     {
         public const string EveryEra = "everyera", Locals = "locals", Road = "road";
+        /// <summary>Gus's Time Capsule's event id (CAPSULE-BUILD-SPEC 3.7): a sitting takes the day as a Road run does.</summary>
+        public const string Capsule = "capsule";
         /// <summary>The weekend events' kind ("weekend:&lt;block&gt;.rounds", ".cut"; DAYTIME-SPEC 6.10): their in-progress answer is the <see cref="WeekendSlot"/>'s.</summary>
         public const string Weekend = "weekend";
 
@@ -48,6 +50,7 @@ namespace Ygo.Engine.Campaign
         /// a required match not in <see cref="Profile.LibraryWins"/>; the optional Champion's table never holds a day);
         /// everyera: a round isn't won (<see cref="Library.FinalKey"/> not in LibraryWins);
         /// locals / bracket:&lt;kind&gt;: the running bracket is that kind and you're still in; road: a run is active;
+        /// capsule: a capsule is active (<see cref="CapsuleState.Active"/> set; CAPSULE-BUILD-SPEC 3.7, the Road's rule);
         /// weekend:&lt;block&gt;.rounds / .cut: <paramref name="weekends"/>' answer (<see cref="WeekendSlot.InProgress"/>; false without one).
         /// </summary>
         public static bool InProgress(Profile profile, Circuits circuits, Library? library, string target, WeekendSlot? weekends = null, GameCalendar? calendar = null)
@@ -80,6 +83,8 @@ namespace Ygo.Engine.Campaign
                     return arg.Length > 0 && profile.Bracket is Campaign.Bracket b && b.Kind == arg && b.YourMatch() >= 0;
                 case Road when colon < 0:
                     return profile.Road.Active != null;
+                case Capsule when colon < 0:
+                    return profile.Capsule.Active != null;
                 case Weekend when colon >= 0:
                     return weekends != null && weekends.InProgress(profile, calendar, target);
                 default:

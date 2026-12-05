@@ -366,12 +366,14 @@ public static class CampaignTest
         var ladderData = Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster);
         // The Borrowed Road's (road, roadclear:<0-10>, roadchamp:/roadchampbeat:<champion>, bus:<1-5>): Road.IsTrigger.
         var roadData = Road.Load(Path.Combine(root, "campaign"), roster);
+        // Gus's Time Capsule's (capsule, capsuledone:<0-5>, capsulepin, capsuleall): Capsules.IsTrigger.
+        var capsulesData = Capsules.Load(Path.Combine(root, "campaign"), roster);
         // The Album's (JAK-41, JAK-42): albumcovers, albumcover:<earned cover in covers.txt>, albumstamp:<stamp id>.
         var albumCovers = CoverCatalog.Load(Path.Combine(root, "campaign", CoverCatalog.FileName));
         // The themed spreads' (JAK-44): firstspread:<a counted spread in spreads.txt>.
         var albumSpreads = SpreadCatalog.Load(Path.Combine(root, "campaign", SpreadCatalog.FileName));
         var careerData = Accomplishments.Load(Path.Combine(root, "campaign"), id => story.Scenes.Any(sc => sc.Id == id));
-        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers, albumSpreads) || ladderData.IsTrigger(t) || roadData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "champions" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
+        bool TriggerOk(string t) => Story.IsAlbumTrigger(t, albumCovers, albumSpreads) || ladderData.IsTrigger(t) || roadData.IsTrigger(t) || capsulesData.IsTrigger(t) || BackAlley.IsStoryTrigger(t, alleyData) || t == "start" || t == "partner" || t == "ngplus" || t == "champions" || t == "library" || t == "final" || t == "stamp" || t == "locals" || t == "bracketwin" || t == "album" ||
             t == Story.FirstLossEvent || t == Story.FinaleEvent || (t.StartsWith("guest:") && guestIds.Contains(t.Substring(6))) ||
             (t.StartsWith("guestbeat:") && guestIds.Contains(t.Substring(10))) ||
             (t.StartsWith("bracketwin:") && library.Cups.Any(c => t.Substring(11) == c.Name + " Locals")) || t.StartsWith("level:")
@@ -753,6 +755,34 @@ public static class CampaignTest
             && Fingerprint(resaved.Collection) == Fingerprint(firstLoad.Collection) && resaved.Collection.NextId == firstLoad.Collection.NextId
             && Codes(firstLoad.Collection).All(code => firstLoad.Collection.Copies(code).SequenceEqual(newSave.Collection.Copies(code))));
         IEnumerable<uint> Codes(Collection c) => c.Codes;
+
+        // Gus's Time Capsule and old saves (CAPSULE-BUILD-SPEC section 5, "Old saves load"): a save with no capsule line loads to a
+        // default capsule state and re-saves byte-identical; the old-save fixture (written before any capsule line existed in the
+        // game's saves) does the same.
+        {
+            string Text(Profile q)
+            {
+                var path = Path.Combine(Path.GetTempPath(), $"ygo-capsule-{Guid.NewGuid():N}.txt");
+                q.Save(path, backup: false);
+                var t = File.ReadAllText(path);
+                File.Delete(path);
+                return t;
+            }
+            var plainText = Text(newSave);
+            var plainPath = Path.Combine(Path.GetTempPath(), $"ygo-capsule-{Guid.NewGuid():N}.txt");
+            File.WriteAllText(plainPath, plainText);
+            var plainBack = Profile.Load(plainPath)!;
+            File.Delete(plainPath);
+            Check("a save with no capsule line loads to a default capsule state and re-saves byte-identical",
+                !plainText.Contains("\ncapsule") && plainBack.Capsule.IsDefault && Text(plainBack) == plainText);
+            var fixturePath = Path.Combine(root, CapsuleTest.OldSaveFixture);
+            var fixtureText = File.Exists(fixturePath) ? File.ReadAllText(fixturePath) : "";
+            var fixture = File.Exists(fixturePath) ? Profile.Load(fixturePath) : null;
+            Check($"the old-save fixture {CapsuleTest.OldSaveFixture} ({fixtureText.Split('\n').Length} lines) loads with a default capsule state and re-saves byte-identical; "
+                  + $"capsules.txt's triggers are story triggers (capsule, capsuledone:0-5, capsulepin, capsuleall)",
+                fixture != null && fixture.Capsule.IsDefault && !fixtureText.Contains("capsule") && Text(fixture) == fixtureText
+                && TriggerOk("capsule") && TriggerOk("capsuledone:5") && TriggerOk("capsulepin") && TriggerOk("capsuleall") && !TriggerOk("capsuledone:6"));
+        }
 
         // A deck's slots take your copies best first, the same every time; slots past what you own have none.
         var shelf = new Collection { Salt = 99 };

@@ -1,7 +1,8 @@
 # Gus's Time Capsule (JAK-54): build spec, 2026-12-05
 
 **Status: stage T0 done (the pilot and this spec); amended 2026-12-05 for the owner's four answers (§9), above all
-decision 1: a capsule counts on the clock and in the Scorebook, as the Road does (§3.7). Nothing is built.** This spec turns
+decision 1: a capsule counts on the clock and in the Scorebook, as the Road does (§3.7). Built so far: T1, T2, T2b and T4
+(§3.4's two "Fixed at T4" blocks); nothing is reachable from the game yet.** This spec turns
 [CAPSULE-SPEC-2026-11-30.md](CAPSULE-SPEC-2026-11-30.md) (the design, all 8 owner decisions taken) into stages with fixed
 interfaces, so later sessions can build side by side on files that don't overlap. Where the two disagree on *what the
 player gets*, the capsule spec wins; on *names, files and signatures*, this one wins. The pilot's report is
@@ -468,6 +469,91 @@ Rules the signatures don't show:
   the Road raises `road` (Camp/Story.cs:48). The scene is `capsule-unlock` (lines pass section 2).
   `CampaignTest.TriggerOk` accepts `capsulesData.IsTrigger(t)`.
 
+**Fixed at T4, before building (2026-12-05, read against the code at `257e264`; these win over the text above):**
+- **The run carries its own counter and seed.** `Next` and `Characters` get no `Profile`, so they cannot read the
+  save's salt. `CapsuleRun` gains `public int Counter; public uint Seed;`, fixed by `Start` (`Counter` = the state's
+  counter after its bump; `Seed = Hash.Mix(p.Collection.Salt, Capsules.Salt, (uint)Counter)`) and saved in
+  `capsulerun` as `n=<counter> seed=<8 hex>`. Pairing ties use `Hash.Mix(run.Seed, (uint)run.Round, ...)`;
+  `Characters` is `Characters(CapsuleRun run, Capsules data)` (no `salt` argument). The live token is
+  `<run.Counter>.<round>.<replays>`.
+- **`toss coin` is not a value.** A `level:` line's toss is `random` or `cpu` (`TossMode.Random`, `TossMode.Cpu`);
+  level 1's line says `toss random`. Anything else is a `Problems` line.
+- **`Blocked` mirrors `RoadPlay.Blocked`** (Camp/RoadPlay.cs:32): the mode shut, an unknown or unshipped box, a pool
+  not on that box's shelf, a level above `LevelOpen`, a capsule already active, a capsule duel live, `p.LiveDuel`,
+  `p.Road.LiveDuel`, a live bracket match, `p.AnteLive`, and too little DP when the seat is not free.
+- **The guard lines are at** Camp/Ante.cs:393, Camp/Brackets.cs:466, :497, :735 and Camp/WeekendCup.cs:595, :663
+  (checked: each has `LiveDuels.RoadBlocked` today). `RoadPlay.Blocked` is not edited (the Road's files are not T4's):
+  U1's "any other duel starting" settle point covers a Road duel started while a capsule duel is live.
+- **The old-save fixture is `Har/fixtures/capsule/save-257e264.txt`** (the commit T4 starts from; the name
+  `save-8043c61.txt` in §5 was T0's). It is written by T4's code from a save with no capsule activity, and T4 shows the
+  harness built at `257e264` (before any capsule line existed) loads it and re-saves it byte-identical too.
+- **`capsuleall`** is one of `RecordDuel`'s `Events`, added by the finished capsule that first leaves every `Open` box
+  with a finished capsule (the scene itself plays once: `Profile.Seen`).
+- **`CountCareer` is Unity's** (`Uni/CampaignState.Career.cs`). In the harness the count is driven as the app does it,
+  `GameCalendar.Count` then `Accomplishments.AfterDuel`, by `CalendarTest.Challenges`; nothing in `Camp/Capsule*.cs`
+  calls either.
+
+**Fixed at T4, as built (2026-12-05; the code wins over the listings above where they differ):**
+- **Signatures that changed.** `BeginDuel(CapsuleState s, Capsules data)`: it does nothing when no pool can sit (a
+  vault gone or every pool disabled), needs the Seat or Duel phase, a saved deck and nothing live, and sets the phase
+  to Duel; `RecordDuel` returns the phase to Seat. `Forfeit(Profile p, Capsules data)` returns `CapsuleDuelResult?`:
+  a duel still live is settled first as a loss (its seat joins the met-history) and that result is returned for the
+  caller to count as left; null when none was live. `Characters(CapsuleRun run, Capsules data)`.
+- **The seed is the capsule's, not the counter's** (review finding 1: forfeit and re-pay showed a new seat for
+  nothing). `CapsulePlay.SeedOf(p, box, pool)` = `Hash.Mix(Hash.Mix(salt, Capsules.Salt, StableHash(box)), pool, the
+  box's Played)`: the same capsule paid again with nothing finished in between has the same seats and characters,
+  apart from seats met in a duel that was begun. This replaces the seed formula in the block above; `Counter` still
+  rises with every payment and free seat and is in the live token.
+- **Save lines.** `capsulerun box= pool= level= free= par= gus= round= results= phase= opened= stamp= n=<counter>
+  seed=<8 hex> replays=<n> packs=<n>`, every field needed once (`replays=` keeps a draw's token across a reload;
+  `packs=` is how a cut-off pack block is seen). `capsulebox <box> lap=<n> drawn=<a,b,...|-> shelf=<a,b,c|->`: the
+  lap is the list of pools drawn in it, not a position (review finding 3: a re-rated vault made a lap repeat pools);
+  `CapsuleBoxState.Pos` is gone, `Drawn` added. `capsulelog` only once the box has a finished capsule. Deck lists are
+  `<id>x<n>` in id order; your deck is named `capsule:you`, a pin `capsule:pin`.
+- **What the load drops** (`DropBroken`, `ActiveValid`, `DeckFromPile`; review finding 6): a sitting whose `results`
+  is not one letter a finished round, whose seats met don't match, whose phase is Duel without a matching
+  `capsulelive` line (or the reverse), or whose pack block is short; a saved deck not drawn from the saved pile is
+  dropped alone and the phase goes back to Build. Counters are capped at `CapsuleState.Cap` (1,000,000,000). A round
+  beyond `rounds` is dropped by `CapsulePlay` the first time it reads the run. Nothing is counted or refunded.
+- **Choices the spec left open.** The lap: Fisher-Yates over the usable pools (rated, not disabled) by
+  `SeedRng(Hash.Mix(Hash.Mix(salt, Capsules.Salt, StableHash(box)), lap, 0x1A9))`; a draw takes the first pool of that
+  order not drawn this lap and not on the shelf. Stars: `1 + 5 × (usable pools rated below) / usable`, 1-5. `Chance`:
+  `TossCall.P` of your pool's splits at `Par` against the seat's, under the level's toss and the vault's
+  `SecondEdge`. Pairing ties: `Hash.Mix(run.Seed, round, 0x5EA7)` (no `Replays`, so a draw keeps the seat). Gus: the
+  highest-rated usable pool, not yours, with `Chance >= gus-floor`, else the weakest; fixed at `Start`. Characters: the
+  `seats:` list shuffled by the run's seed, the first five; Gus's round is `host:`.
+- **Added public members:** `Capsules.Level(int)`, `LineKeys` (r1-r7, h1-h4), `SeatMoments`, `LineKeysPresent`,
+  `SeatLineCharacters`; `CapsulePlay.Usable`, `LapOrder`, `Offset`, `Centre`, `LiveToken`, `SeedOf`, `StampOf`,
+  `StampChanged` (the stamp warning is the screen's to show: the Log line has no field for it), `AutoBuildAllowed`
+  (`AutoBuild` itself always builds the par deck; the editor asks this before offering it); `CapsuleState.ActiveValid`,
+  `Cap`, `DeckFromPile`.
+- **`Capsules.Parse` problems added:** `ships yes` with a mix that doesn't add up to `rule packs`; a vault whose box
+  or mix differs from the box line; fewer seats than rounds; the host also seated; level 0 without Auto-build; a
+  `level:` line with a field given twice or missing (the level is then not taken).
+- **The cover:** `gus-back-room`, 5,000, `needs: capsule-level 4`, the last block of `covers.txt` (the five older
+  premium covers keep their places; the drawer sorts by price). A cover already owned stays listed and wearable
+  whatever the level reads. No stamp, trigger or accomplishment counts covers, so no existing goal changed.
+- **The mode's number is saved nowhere** (the Scorebook writes modes by name), so `Capsule` last is a rule kept, not a
+  save need; `WeekendTest` now pins `Road == 9`, `Weekend == 10`, `Capsule` last.
+- **A capsule day past eight duels (§8's unread point, now measured by a `--calendar-test` row):** duels 1-7 hold the
+  day; the eighth releases it and the day turns; a ninth is the next day's first and takes that day.
+- **Not changed, on purpose:** New Game+ with a capsule duel live leaves the token for the next settle point;
+  `RoadPlay.Blocked` does not look at a live capsule duel (U1's settle point).
+- **`CapsuleState.MaxLevel = 4`:** a saved `LevelOpen` above it is read as 4 (the test pass's one finding: a
+  hand-edited `capsule 1 99 0` line opened the level-4 cover's `needs:` rule; it could never start a tape above 4).
+- **Review and test pass (2026-12-05).** One Code Reviewer pass: 9 findings, 7 fixed (the seat reroll by forfeit and
+  re-pay, the empty seat when a vault is gone, laps repeating after a re-rate, the guard row that could not fail, a
+  forfeit dropping a live duel, hand-edited sittings, `level:` fields), 2 left (the frame question below; the
+  fixture is written by today's code). One independent test pass: 369 of its own checks, 259 hand-edited saves with no
+  throw, the owner's real save (a copy) re-saved the same by this build and by the build at `257e264`, all 65 break
+  names and 16 source mutations caught; it found the `LevelOpen` cap above and one test that crashed instead of
+  failing (fixed).
+- **For U1/U3:** `Uni/DuelController.AlbumCheck.cs:2127` pins 13 covers and needs 14; `FinishCapsuleDuel` passes
+  `Capsules` to `BeginDuel`; a forfeit's returned result is counted as left, like `SettleCapsuleLive`'s.
+- **Open, for the owner (review finding 8):** a frame stores the box and the level, so it shows the box's newest 5-0
+  at that level; a later 5-0 there changes the list a paid frame shows. The other reading (a frame keeps the list it
+  was bought for) needs the frame to save its own list. Default: as built.
+
 ### 3.5 Harness flags (T1 registers them all)
 
 | Flag | Stage | What it does and prints |
@@ -677,7 +763,7 @@ for the shelf, the seat card and the wall. Cursor style needs nothing extra.
 | `--arbitrage` at 0 DP-positive | The full `--arbitrage` run (the Scorebook's and the calendar's own sources stay bounded by their own loops, `--only Career` and `--only Calendar`, which must still pass), with C9's 1-3 action search over: start (each level), win, lose, draw, forfeit, frame, New Game+, save and load, a live duel settled, an alley stake held and settled | DP rises on any sequence |
 | The ledger | LedgerCheck: `capsule.entry` and `capsule.frame` in `wantSinks` and hit by the mix; `Ledger.Net == Dp − start` after every step and across saves | A DP move outside `Spend` |
 | The save invariant | Over whole capsules at every level and result sequence (not C7: New Game+ itself rewrites match wins, loss streaks and the cycle, so C7 checks only that it changes no `capsule*` line and no DP): with `CapsulePlay` alone, the save text before and after differs only in `capsule*` lines, `dp`, `spent capsule.*`, `seen` lines and saved voice counts. With the count (C10) it may differ besides only in the Scorebook's lines (`career*`, `acc`, `title`, `accday`, `accweek`), the calendar's (`calendar*`), `earned accomplish.*`, `tokens`, and what an accomplishment's `reward:` grants (a poster, an Album cover, a queued scene) | Any other line changes |
-| Old saves load | `--capsule-test` and `--campaign-test`: a save with no capsule lines loads to defaults and re-saves byte-identical; a text fixture T4 adds, `Har/fixtures/capsule/save-8043c61.txt` (a save written by today's code, before any capsule line exists), loads and re-saves byte-identical (`Har/fixtures` holds no save today); a truncated `capsulerun` block is dropped and re-saves stably | A load throws or a re-save differs |
+| Old saves load | `--capsule-test` and `--campaign-test`: a save with no capsule lines loads to defaults and re-saves byte-identical; a text fixture T4 adds, `Har/fixtures/capsule/save-257e264.txt` (named at T4 for the commit it starts from; a save with no capsule line, which the harness built at `257e264` also re-saves byte-identical), loads and re-saves byte-identical (`Har/fixtures` holds no save today); a truncated `capsulerun` block is dropped and re-saves stably | A load throws or a re-save differs |
 | The free seat creates nothing | C5: at 699 DP a free seat changes no DP and creates nothing sellable; at 700 it is not offered; with an alley stake held it is not offered | Anything of value comes out |
 
 The loops (Economy pass section 7, renumbered): **C1** each level × each result sequence of five; **C2** forfeit at

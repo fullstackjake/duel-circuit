@@ -21,6 +21,11 @@ namespace Ygo.Engine.Campaign
         public CoverTier Tier;
         /// <summary>DP, premium only (0 otherwise).</summary>
         public int Price;
+        /// <summary>
+        /// Premium only: the capsule level that must be open before it is listed or sold (covers.txt's optional
+        /// "needs: capsule-level &lt;n&gt;"; Gus's Time Capsule, CAPSULE-BUILD-SPEC 3.4 "The cover"); 0: no such need.
+        /// </summary>
+        public int NeedsCapsuleLevel;
     }
 
     /// <summary>
@@ -34,6 +39,8 @@ namespace Ygo.Engine.Campaign
     {
         public const string FileName = "covers.txt";
         public const string DefaultId = "gus-old";
+        /// <summary>The one word a <c>needs:</c> line takes, before its level: "needs: capsule-level 4".</summary>
+        public const string NeedsCapsuleLevelWord = "capsule-level";
 
         private readonly List<Cover> _all;
         private readonly Dictionary<string, Cover> _byId;
@@ -93,6 +100,7 @@ namespace Ygo.Engine.Campaign
                 if (c.Tier != CoverTier.Premium && c.Price != 0) problems.Add($"{c.Id}: only premium covers have a price");
                 if (c.Tier == CoverTier.Earned && c.Unlock.Length == 0) problems.Add($"{c.Id}: an earned cover needs an unlock");
                 if (c.Tier != CoverTier.Earned && c.Unlock.Length > 0) problems.Add($"{c.Id}: only earned covers have an unlock");
+                if (c.Tier != CoverTier.Premium && c.NeedsCapsuleLevel > 0) problems.Add($"{c.Id}: only premium covers have a needs: line");
                 all.Add(c);
             }
             int lineNo = 0;
@@ -132,6 +140,16 @@ namespace Ygo.Engine.Campaign
                         else if (int.TryParse(value.Replace(",", ""), NumberStyles.None, CultureInfo.InvariantCulture, out var price)) current.Price = price;
                         else problems.Add($"{current.Id}: price \"{value}\" isn't a number");
                         break;
+                    case "needs":
+                    {
+                        // "capsule-level <n>" (1-9): listed and sold only once that capsule level is open.
+                        var w = value.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                        if (w.Length == 2 && w[0].Equals(NeedsCapsuleLevelWord, StringComparison.OrdinalIgnoreCase)
+                            && int.TryParse(w[1], NumberStyles.None, CultureInfo.InvariantCulture, out var level) && level >= 1 && level <= 9)
+                            current.NeedsCapsuleLevel = level;
+                        else problems.Add($"{current.Id}: needs \"{value}\" isn't \"{NeedsCapsuleLevelWord} <1-9>\"");
+                        break;
+                    }
                     // Unknown keys are the designers' own (ignored).
                 }
             }
@@ -252,7 +270,8 @@ namespace Ygo.Engine.Campaign
     /// <summary>
     /// The cover drawer's rules (JAK-41; copy of <see cref="Cosmetics.BuyMat"/>'s shape): the default is always owned, an
     /// earned cover once its stamp is recorded (<see cref="AlbumStamps"/>; a spread's cover with JAK-44), a premium cover once
-    /// bought. Premium covers are listed and sold only once <see cref="Profile.LibraryOpen"/>, paid through
+    /// bought. Premium covers are listed and sold only once <see cref="Profile.LibraryOpen"/> (and a cover with a capsule-level need
+    /// only once that level is open: <see cref="NeedsMet"/>), paid through
     /// <see cref="Profile.Spend"/> at <see cref="Ledger.AlbumCover"/>, never sold back or refunded. Wearing is free.
     /// Saved as optional "albumcover &lt;id&gt;" (bought) and "albumwear &lt;id&gt;" (worn; absent = the default) lines.
     /// </summary>
@@ -286,9 +305,16 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         private static bool Earned(Profile p, Cover c) => c.Unlock.Length > 0 && p.Stamps.ContainsKey(c.Unlock);
 
-        /// <summary>The drawer's covers, in file order: every one but the premium covers before the Library opens.</summary>
+        /// <summary>
+        /// The drawer's covers, in file order: every one but the premium covers before the Library opens, and a premium cover with a
+        /// <c>needs: capsule-level n</c> line before that capsule level is open (<see cref="CapsuleState.LevelOpen"/>), unless you own it
+        /// (an owned cover always stays in the drawer, wearable).
+        /// </summary>
         public static IReadOnlyList<Cover> Listed(Profile p, CoverCatalog cat) =>
-            cat.All.Where(c => c.Tier != CoverTier.Premium || p.LibraryOpen).ToList();
+            cat.All.Where(c => c.Tier != CoverTier.Premium || p.LibraryOpen && (NeedsMet(p, c) || p.CoversBought.Contains(c.Id))).ToList();
+
+        /// <summary>A cover's <see cref="Cover.NeedsCapsuleLevel"/> is met (or it has none).</summary>
+        public static bool NeedsMet(Profile p, Cover c) => c.NeedsCapsuleLevel <= 0 || p.Capsule.LevelOpen >= c.NeedsCapsuleLevel;
 
         /// <summary>Why a cover can't be bought now (null: it can): you own it, it isn't listed yet, it isn't sold, or "It costs N DP; you have M."</summary>
         public static string? CoverBlocked(Profile p, CoverCatalog cat, string id)
@@ -297,7 +323,7 @@ namespace Ygo.Engine.Campaign
             if (c == null) return RefuseNoCover;
             if (Owns(p, cat, id)) return RefuseOwned;
             if (c.Tier != CoverTier.Premium) return RefuseNotForSale;
-            if (!p.LibraryOpen) return RefuseNotListed;
+            if (!p.LibraryOpen || !NeedsMet(p, c)) return RefuseNotListed;
             if (p.Dp < c.Price) return $"It costs {c.Price.ToString("N0", CultureInfo.InvariantCulture)} DP; you have {p.Dp.ToString("N0", CultureInfo.InvariantCulture)}.";
             return null;
         }

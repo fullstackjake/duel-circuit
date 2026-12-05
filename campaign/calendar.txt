@@ -13,6 +13,7 @@
 #                            an event: its duels spend <cost> once a day (1-4, or "day" for the whole day).
 #                            targets: tagcup:<Tag Cup name> | tagcup:* | library:<Library cup name> | library:*
 #                            | everyera | locals | bracket:brawl | bracket:midnight | bracket:invitational | road
+#                            | capsule
 #                            A named target wins over "*". Weekdays: its unwon matches start only on those days.
 #                            Anything not named by an event is a single duel and costs 1.
 #   only: <weekday>[,...] | product:<id>   a counter product sold only those days
@@ -43,6 +44,7 @@ event: alley-brawl | bracket:brawl | 2
 event: midnight-open | bracket:midnight | 3
 event: invitational | bracket:invitational | 3
 event: road-run | road | day
+event: capsule | capsule | day
 
 day: mon | List Day | Somewhere a new list came out. Here, we read the old ones.
 pick: mon | newest | Monday's pick: fresh off the {year} shelf

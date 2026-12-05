@@ -2009,9 +2009,14 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
         var table = data.Find("weekend-table");
         var onlyWeekend = Accomplishments.Parse(Regex.Replace(accText, @"won mode:locals,alley,bracket,ladder,weekend", "won mode:weekend"));
         var typo = Accomplishments.Parse(Regex.Replace(accText, @"won mode:locals,alley,bracket,ladder,weekend", "won mode:weekendz"));
+        // Modes are appended, never inserted (DAYTIME-SPEC trap 13; CAPSULE-BUILD-SPEC 3.7 appends Capsule after Weekend): saves and data name a mode by
+        // its lower-case name, not its number, but appending keeps every older number stable for anything that ever does.
+        var modes = Enum.GetValues<CareerMode>();
         Check($"mode:weekend is valid data (accomplishments.txt {data.Problems.Count} problems; \"won mode:weekend\" alone {onlyWeekend.Problems.Count}; \"mode:weekendz\" {typo.Problems.Count}); "
-              + $"CareerMode.Weekend is last ({Enum.GetValues<CareerMode>().Last()}); the Weekend Table needs it ({accText.Contains("won mode:locals,alley,bracket,ladder,weekend")})",
-            data.Problems.Count == 0 && table != null && onlyWeekend.Problems.Count == 0 && typo.Problems.Count > data.Problems.Count && Enum.GetValues<CareerMode>().Last() == CareerMode.Weekend
+              + $"CareerMode.Capsule is last, Weekend second to last (appended in order: {string.Join(",", modes.Select(m => $"{m}={(int)m}"))}); "
+              + $"the Weekend Table needs it ({accText.Contains("won mode:locals,alley,bracket,ladder,weekend")})",
+            data.Problems.Count == 0 && table != null && onlyWeekend.Problems.Count == 0 && typo.Problems.Count > data.Problems.Count
+            && modes.Length >= 2 && modes[^1] == CareerMode.Capsule && modes[^2] == CareerMode.Weekend && (int)CareerMode.Weekend == 10 && (int)CareerMode.Road == 9
             && accText.Contains("won mode:locals,alley,bracket,ladder,weekend"));
         {
             var careerData = Accomplishments.Load(env.CampaignDir);

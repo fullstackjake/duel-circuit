@@ -391,6 +391,7 @@ namespace Ygo.Engine.Campaign
         {
             if (profile.AnteLive != null) return "A duel's stakes are already on the table.";
             if (LiveDuels.RoadBlocked(profile) is string road) return road;
+            if (LiveDuels.CapsuleBlocked(profile) is string capsule) return capsule;
             if (tier == AlleyTier.Orvel)
             {
                 if (yours == null) return Stakeable(profile, neededByDecks, AlleyEconomy.OrvelMinCard).Count == 0

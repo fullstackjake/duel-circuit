@@ -326,6 +326,39 @@ public static class LedgerCheck
         Check($"the Borrowed Road: {string.Join(", ", roadRows)} under {Ledger.RoadFare} and {Ledger.RoadBus}; Kit's spare seat at 599 DP writes no line; the ledger balances after each "
               + $"and no road.* key is ever earned", roadOk && !p.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal)));
 
+        // Gus's Time Capsule (CAPSULE-BUILD-SPEC 3.4, section 5 "The ledger"): on the mix's save, over the fixture vault (no measured vault
+        // exists), a paid level-0 capsule (capsule.entry) played to a 5-0 through CapsulePlay alone, then its frame (capsule.frame). Both
+        // are sinks; nothing is earned under capsule.*, the collection is untouched, and the ledger balances after every step.
+        var capsuleData = CapsuleCheck.FixtureData(cards, catalog, root, roster);
+        bool capsuleOk = capsuleData.Problems.Count == 0;
+        var capsuleRows = new List<string>();
+        if (capsuleOk)
+        {
+            p.LibraryOpen = true;
+            p.Earn(Ledger.Debug, 5000);
+            int entry0 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry), frame0 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame);
+            int copies0 = p.Collection.Total, next0 = p.Collection.NextId, dpBefore = p.Dp;
+            var shelf = CapsulePlay.Shelf(p, capsuleData, CapsuleCheck.FixtureBox, 0);
+            capsuleOk &= shelf.Count > 0 && Balanced() && p.Dp == dpBefore;
+            var run = shelf.Count > 0 ? CapsulePlay.Start(p, capsuleData, CapsuleCheck.FixtureBox, shelf[0].Pool, 0) : null;
+            capsuleOk &= run != null && !run.Free && Balanced() && dpBefore - p.Dp == CapsulePlay.Entry(capsuleData, 0);
+            capsuleRows.Add($"entry {dpBefore - p.Dp:N0}");
+            if (run != null)
+            {
+                CapsuleCheck.QuickDeck(p, capsuleData);
+                for (int r = 0; r < capsuleData.Rules.Rounds; r++) { CapsuleCheck.Play(p, capsuleData, 0); capsuleOk &= Balanced(); }
+                int frameDp = p.Dp;
+                capsuleOk &= CapsulePlay.BuyFrame(p, capsuleData, CapsuleCheck.FixtureBox) && Balanced() && frameDp - p.Dp == capsuleData.Rules.Frame;
+                capsuleRows.Add($"frame {frameDp - p.Dp:N0}");
+            }
+            capsuleOk &= p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - entry0 == CapsulePlay.Entry(capsuleData, 0)
+                         && p.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame) - frame0 == capsuleData.Rules.Frame
+                         && p.Collection.Total == copies0 && p.Collection.NextId == next0 && p.Capsule.Finished == 1 && p.Capsule.Pins.Count == 1;
+        }
+        Check($"Gus's Time Capsule (fixture vault): {string.Join(", ", capsuleRows)} under {Ledger.CapsuleEntry} and {Ledger.CapsuleFrame}, a 5-0 played through CapsulePlay alone in between; "
+              + "the ledger balances after each step, the collection is untouched and no capsule.* key is ever earned",
+            capsuleOk && !p.DpEarned.Keys.Any(k => k.StartsWith("capsule", StringComparison.Ordinal)));
+
         // The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md 5.3, JAK-59): on one Saturday, a Gus's Pick pack at the day's
         // discount (packs.pick) and a Tournament Pack at the counter (packs.tournament), each opened at the price paid.
         var calendarRows = new List<string>();
@@ -492,7 +525,7 @@ public static class LedgerCheck
             Ledger.Grading, Ledger.Used, Ledger.Order, Ledger.Mats, Ledger.Engrave, Ledger.Brackets, Ledger.AlleyStake, Ledger.AlleyRail, Ledger.AlleyShelf,
             Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry, Ledger.AlbumCover, Ledger.RoadFare, Ledger.RoadBus,
             Ledger.PickPacks, Ledger.TournamentPacks, Ledger.Overtime, Ledger.LastCallCard, Ledger.LastCallBinder, Ledger.LastCallPacks,
-            Ledger.WeekendEntry,
+            Ledger.WeekendEntry, Ledger.CapsuleEntry, Ledger.CapsuleFrame,
         };
         var missing = wantSources.Where(s => !p.DpEarned.ContainsKey(s)).Concat(wantSinks.Where(s => !p.DpSpent.ContainsKey(s))).ToList();
         Check($"every source and sink the mix touched is counted under its name ({wantSources.Length} sources, {wantSinks.Length} sinks)"
@@ -556,6 +589,11 @@ public static class LedgerCheck
             !p.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal)) && !back.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal))
             && back.DpSpent.GetValueOrDefault(Ledger.RoadFare) == p.DpSpent.GetValueOrDefault(Ledger.RoadFare) && p.DpSpent.ContainsKey(Ledger.RoadFare)
             && back.DpSpent.GetValueOrDefault(Ledger.RoadBus) == p.DpSpent.GetValueOrDefault(Ledger.RoadBus) && p.DpSpent.ContainsKey(Ledger.RoadBus));
+        Check($"no ledger key starting with capsule is ever earned (the mix's {p.DpEarned.Count} sources, and the same after a save and load); {Ledger.CapsuleEntry} and "
+              + $"{Ledger.CapsuleFrame} come back as sinks ({back.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry):N0}, {back.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame):N0})",
+            !p.DpEarned.Keys.Any(k => k.StartsWith("capsule", StringComparison.Ordinal)) && !back.DpEarned.Keys.Any(k => k.StartsWith("capsule", StringComparison.Ordinal))
+            && back.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) == p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) && p.DpSpent.ContainsKey(Ledger.CapsuleEntry)
+            && back.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame) == p.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame) && p.DpSpent.ContainsKey(Ledger.CapsuleFrame));
         Check($"no ledger key starting with album is ever earned (the mix's {p.DpEarned.Count} sources, and the same after a save and load); {Ledger.AlbumCover} is a sink only",
             !p.DpEarned.Keys.Any(k => k.StartsWith("album")) && !back.DpEarned.Keys.Any(k => k.StartsWith("album"))
             && back.DpSpent.GetValueOrDefault(Ledger.AlbumCover) == p.DpSpent.GetValueOrDefault(Ledger.AlbumCover) && p.DpSpent.ContainsKey(Ledger.AlbumCover));

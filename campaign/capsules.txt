@@ -1,20 +1,80 @@
 # Gus's Time Capsule (JAK-54; docs/dev/CAPSULE-BUILD-SPEC-2026-12-05.md 3.3, CAPSULE-LEVEL-2026-11-30.md section 1).
-# Gus's back room: sealed boxes of old packs, opened at his table and played as a sealed deck. Read by
-# CapsuleVault.Boxes (src/Ygo.Engine/Campaign/CapsuleVault.cs) and, from stage T4, by Capsules.Parse. LF only.
+# Gus's back room: sealed boxes of old packs, opened at his table and played as a sealed deck. Read by Capsules.Parse
+# (src/Ygo.Engine/Campaign/Capsules.cs) and, for the box lines, by CapsuleVault.Boxes. LF only.
 # One fact per line, "key: value". "#" starts a comment. Fields inside a line are split by "|".
+# If this file is missing the mode stays shut and nothing else changes. Every problem is listed by --capsule-check.
 #
-# This file holds the box lines only (stage T1). The host, the seats, the rule and level lines, the words (line:,
-# seatline:, arc:) and each box's note arrive with later stages (T4 the rules, T6 the numbers and ships, T7 the words).
-#
+#   host: <character>
+#       Gus's own profile: the seat at round 5 on a level with "gus yes", and the speaker of the line: lines.
+#   seats: <character> <character> ...
+#       The characters who sit at the table, at least one a round; a capsule's five come from here with no repeat.
+#       Every seat plays at skill 1.0 with neutral play-style knobs, whatever its profile says.
+#   rule: <key> <number> | <key> <number> | ...
+#       packs: packs a capsule (the box's mix must add up to it); shelf: capsules on a box's shelf; rounds: rounds a
+#       capsule, always all played; entry, entry-step: the seat's price, entry + entry-step x level (DP); frame: a frame's
+#       price (DP); free-below: the free seat at level 0 when you hold less DP than this;
+#       offset-start, win-step, loss-step, offset-min, offset-max: where round n's seat sits against your pile's rating
+#       (start there, step after each win or loss, clamped after each step); window, widen, min-candidates: the seats
+#       looked at (within window of that centre, widened by widen until min-candidates); clamp-margin: the centre stays
+#       this far inside the box's weakest and strongest pools; gus-floor: Gus's deck leaves you at least this chance;
+#       open-at: wins that open the next level.
+#   level: <n> | shift <n> | toss random|cpu | gus yes|no | autobuild yes|no
+#       One line a level, 0 up, none missing ("Tape n" on screen). shift: added to every offset and clamp; toss: a coin
+#       (random) or the seat calls it (cpu); gus: Gus sits round 5; autobuild: the editor offers Auto-build.
 #   box: <id> | <years> | <SET>:<packs>,... | ships <yes|no> | <Gus's note>
 #       id: the box and its vault file, campaign/capsule-vault/<id>.txt; years: the label's year; the pack mix in
 #       opening order, set codes as the pack catalog names them (12 packs a capsule); ships yes only once the box's
-#       vault is measured and passed (T6); the note is T7's words.
-box: c2002 | 2002 | LOB:4,MRD:4,MRL:4 | ships no
-box: c2004 | 2004 | IOC:4,AST:4,SOD:4 | ships no
-box: c2007 | 2007 | FOTB:4,TAEV:4,GLAS:4 | ships no
-box: c2008 | 2008 | TDGS:4,CSOC:4,CRMS:4 | ships no
-box: c2010 | 2010 | STBL:4,STOR:4,EXVC:4 | ships no
-box: c2012 | 2012 | REDU:4,ABYR:4,CBLZ:4 | ships no
-box: c2017 | 2017 | CIBR:4,EXFO:4,FLOD:4 | ships no
-box: c2020 | 2020 | ETCO:4,ROTD:4,PHRA:4 | ships no
+#       vault is measured and passed (stage T6), and then the vault must load and be Playable; the note is Gus's
+#       label words.
+#   line: <key> | <text>
+#       A rules or status line the screens show: r1-r7 (the end, the label, the first pack, the record, the pin, the
+#       frame, the free seat) and h1-h4 (the shelf: choose, label, leave, return). {box}, {year}, {wins} and other
+#       {names} are filled in by the screen. One line a key.
+#   seatline: <character> | open|close|win|lose | <text>
+#       A seat's words when it sits down, gets up, wins or loses; several a moment allowed (one is picked). The
+#       character must be in seats: or be the host.
+#   arc: <finished capsules> | <text>
+#       Gus's line when that many capsules are finished (1st, 5th, 20th...).
+#
+# The words below marked "(placeholder, T7)" are stand-ins: stage T7 replaces them with the lines pass's text.
+host: old-gus
+seats: brask ines tink vera kit odile hollis rookie-ryo
+rule: packs 12 | shelf 3 | rounds 5 | entry 700 | entry-step 200 | frame 2500 | free-below 700
+rule: offset-start -160 | win-step 20 | loss-step -30 | offset-min -220 | offset-max 60
+rule: window 60 | widen 20 | min-candidates 3 | clamp-margin 60 | gus-floor 0.30 | open-at 4
+level: 0 | shift 0   | toss random | gus no  | autobuild yes
+level: 1 | shift 50  | toss random | gus no  | autobuild yes
+level: 2 | shift 50  | toss cpu    | gus no  | autobuild yes
+level: 3 | shift 50  | toss cpu    | gus yes | autobuild yes
+level: 4 | shift 100 | toss cpu    | gus yes | autobuild no
+box: c2002 | 2002 | LOB:4,MRD:4,MRL:4 | ships no | (placeholder, T7) Note for the 2002 box.
+box: c2004 | 2004 | IOC:4,AST:4,SOD:4 | ships no | (placeholder, T7) Note for the 2004 box.
+box: c2007 | 2007 | FOTB:4,TAEV:4,GLAS:4 | ships no | (placeholder, T7) Note for the 2007 box.
+box: c2008 | 2008 | TDGS:4,CSOC:4,CRMS:4 | ships no | (placeholder, T7) Note for the 2008 box.
+box: c2010 | 2010 | STBL:4,STOR:4,EXVC:4 | ships no | (placeholder, T7) Note for the 2010 box.
+box: c2012 | 2012 | REDU:4,ABYR:4,CBLZ:4 | ships no | (placeholder, T7) Note for the 2012 box.
+box: c2017 | 2017 | CIBR:4,EXFO:4,FLOD:4 | ships no | (placeholder, T7) Note for the 2017 box.
+box: c2020 | 2020 | ETCO:4,ROTD:4,PHRA:4 | ships no | (placeholder, T7) Note for the 2020 box.
+line: r1 | (placeholder, T7) The capsule is over; everything goes back in the box.
+line: r2 | (placeholder, T7) The {year} box. Stars rate the pile, not your odds.
+line: r3 | (placeholder, T7) The first pack of the capsule.
+line: r4 | (placeholder, T7) Your record: {wins} wins.
+line: r5 | (placeholder, T7) A five and oh, pinned to the corkboard.
+line: r6 | (placeholder, T7) A list in a frame on the wall.
+line: r7 | (placeholder, T7) The seat is free today.
+line: h1 | (placeholder, T7) Pick a capsule from the shelf.
+line: h2 | (placeholder, T7) The seats are set to match the pile.
+line: h3 | (placeholder, T7) Leaving puts the capsule back on the shelf as it was. No refund.
+line: h4 | (placeholder, T7) The same capsule, waiting where you left it.
+seatline: old-gus | open | (placeholder, T7) Gus takes the last seat.
+seatline: brask | open | (placeholder, T7) Brask sits down.
+seatline: ines | open | (placeholder, T7) Ines sits down.
+seatline: tink | open | (placeholder, T7) Tink sits down.
+seatline: vera | open | (placeholder, T7) Vera sits down.
+seatline: kit | open | (placeholder, T7) Kit sits down.
+seatline: odile | open | (placeholder, T7) Odile sits down.
+seatline: hollis | open | (placeholder, T7) Hollis sits down.
+seatline: rookie-ryo | open | (placeholder, T7) Ryo sits down.
+arc: 1 | (placeholder, T7) Gus's line after the first capsule.
+arc: 5 | (placeholder, T7) Gus's line after the fifth capsule.
+arc: 20 | (placeholder, T7) Gus's line after the twentieth capsule.
