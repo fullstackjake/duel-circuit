@@ -202,6 +202,7 @@ namespace YgoCampaign.Game
             LoadFavorites();
             _seenLog = SeenLog.Read(SeenPath);
             Build();
+            PadInit(); // the controller's Highlight style: the editor's zones and its own moves and buttons (DeckEditor.Pad)
             _root.gameObject.SetActive(false);
         }
 
@@ -397,14 +398,17 @@ namespace YgoCampaign.Game
                 SetStatus($"Collection mode: you can use the {owned.Total} cards you own ({owned.Distinct} different). Buy packs in the Card Shop for more.");
             OfferRecovery();
             PadLegend();
+            PadOpened(); // the frame starts on the focused card (DeckEditor.Pad)
         }
 
         /// <summary>The pad's legend for the editor (on open, and again when the Album opened over it closes).</summary>
         private static void PadLegend()
         {
 #if ENABLE_INPUT_SYSTEM
-            ControllerSupport.Legend = "A  look  ·  A again  add / remove  ·  X  to / from Side  ·  Y  favorite  ·  hold A  drag  ·  B  back  ·  LB / RB  page  ·  "
-                                       + $"{ControllerBindings.Label(PadAction.Terms)}  more filters  ·  D-pad  jump";
+            // (Kept as the Cursor style's line: the Highlight style's own shows while it covers the editor, DeckEditor.Pad.)
+            _cursorLegend = "A  look  ·  A again  add / remove  ·  X  to / from Side  ·  Y  favorite  ·  hold A  drag  ·  B  back  ·  LB / RB  page  ·  "
+                            + $"{ControllerBindings.Label(PadAction.Terms)}  more filters  ·  D-pad  jump";
+            ControllerSupport.Legend = _cursorLegend;
 #endif
         }
 
@@ -689,6 +693,7 @@ namespace YgoCampaign.Game
             if (AlbumOver?.Invoke() == true) { _albumWasOver = true; return; }
             if (_albumWasOver) { _albumWasOver = false; _keysTakenFrame = Time.frameCount; return; } // the Esc that closed it is the Album's
             _shownFrame = Time.frameCount;
+            PadUpdate(); // the Highlight style's hint line, ring and the two focuses kept together (DeckEditor.Pad)
             // Ctrl/Cmd+S, Z, Y, F, "/", and Esc closing the top thing, then leaving (DeckEditor.Keys); before FocusInput, which
             // moves the one-frame grace after typing on.
             Shortcuts();
@@ -879,7 +884,7 @@ namespace YgoCampaign.Game
 
             Button(410, 58, 58, 34, "Undo", Undo);
             Button(474, 58, 58, 34, "Redo", Redo);
-            Button(538, 58, 54, 34, "Sort", () => Change(d => { d.Main = DeckRules.Sorted(d.Main, _cards); d.Extra = DeckRules.Sorted(d.Extra, _cards); d.Side = DeckRules.Sorted(d.Side, _cards); }, "Sort", "Sorted"));
+            Button(538, 58, 54, 34, "Sort", SortDeck);
             Button(598, 58, 56, 34, "Clear", ClearDeck);
             Button(660, 58, 86, 34, "Test hand", () => ShowTestHand(true));
             // Import: a YDKE link or .ydk text from the clipboard; Import .ydk: a .ydk file, picked in macOS's open panel.
@@ -1687,6 +1692,9 @@ namespace YgoCampaign.Game
         /// <summary>What the last change dropped of the copy picks ("Sangan: 1 pick dropped: the deck has 2 now."), and its frame.</summary>
         private string? _pickDropped;
         private int _pickDroppedFrame = -10;
+
+        /// <summary>Sort: each section in the deck order (the toolbar's Sort and the Deck menu's).</summary>
+        private void SortDeck() => Change(d => { d.Main = DeckRules.Sorted(d.Main, _cards); d.Extra = DeckRules.Sorted(d.Extra, _cards); d.Side = DeckRules.Sorted(d.Side, _cards); }, "Sort", "Sorted");
 
         /// <summary>Clear: the whole deck out (Undo puts it back: "Undone: Clear (40 cards)").</summary>
         private void ClearDeck()

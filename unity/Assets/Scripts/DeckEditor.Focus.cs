@@ -155,6 +155,12 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             if (_ring != null) Destroy(_ring);
             _ring = null;
+#if ENABLE_INPUT_SYSTEM
+            // (Run at the end of every grid redraw: the pad's lists of the grids' cards are made again. DeckEditor.Pad)
+            _padGridsStale = true;
+#endif
+            // The Highlight style's frame is the focus mark while it drives the editor: no ring under it (DeckEditor.Pad).
+            if (PadHidesRing()) return;
             CardView? view = null;
             float gap = 0, width = 3, right = 0, down = 0;
             Color bg = T.Base;
@@ -439,9 +445,11 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>One step in the deck: along a section's slots, or up and down its rows and on to the next section's.</summary>
+        private static readonly DeckSection[] StepOrder = { DeckSection.Main, DeckSection.Extra, DeckSection.Side };
+
         private (DeckSection, int) DeckStep(DeckSection section, int index, int dx, int dy)
         {
-            var order = new[] { DeckSection.Main, DeckSection.Extra, DeckSection.Side };
+            var order = StepOrder; // (made once: the pad steps through here on every held repeat)
             int count = Section(_deck, section).Count;
             if (dx != 0) index = Mathf.Clamp(index + dx, 0, count - 1);
             if (dy == 0) return (section, index);

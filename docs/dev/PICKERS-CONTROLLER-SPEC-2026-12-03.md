@@ -492,6 +492,48 @@ Only what E.7 (1) leaves open. Section K's interface wins over E.6.
 - **The hint strip** keeps clear of the hand and the prompt panel at 1280x720 and 1920x1080 (`ReservedRight` and the
   strip's own width); when the board's line does not fit it drops entries from the right, never the first three.
 
+### E.9 C3 build notes (2026-12-04, JAK-76)
+
+Only what E.7 (2) leaves open. Sections K and L's interface wins over E.6.
+
+- **How the editor joins `PadFocus`.** `ResolvePadScreen` names it `PadScreen("editor", PadKind.FrameMarker, root)` while the
+  editor is in front; a Picker over it still resolves first (`Own`). The editor implements `IPadScreen` in the new
+  `DeckEditor.Pad.cs`. Zones: `top` (the bar's buttons and the name fields), `search` (search field, chips, More, the
+  active chip row, the pager), `results`, `deck` (Main, Extra, Side as one zone, moved by `DeckStep`), `panel` (the left
+  card panel's buttons). Only `results` and `deck` carry the marker (`PadZone.Marker`); buttons show the frame alone.
+- **Keys by data, never by view.** A result is `r:<base code>`, a deck copy `d<section>:<base code>:<copy>` (the editor's
+  own focus identity). The grids are rebuilt after every change; the key keeps the frame.
+- **One focus, two drawings.** The editor's `FocusZone` stays the truth for what the card actions act on. When the frame
+  lands on a grid card the editor's focus follows (`FocusResult` / `FocusDeck`, not "viewed"), so the left panel follows.
+  When the editor moves its focus (a removal, a search, Undo) the frame follows it. The white ring is not drawn while the
+  frame is driving; it comes back with the mouse or the keyboard.
+- **Card actions call the key paths, not clicks.** In the grids A, X and Y go through `PadButton` to `KeyAdd` (results),
+  `KeyRemove` (deck), `KeySide` and the favourite toggle. A click would only arm the card ("click again to act"), and the
+  key paths are the ones the ban list, copy limit, owned-copy rules and the undo history already sit behind. Everywhere
+  else (bar, chips, panel buttons, dialogs) A is the virtual mouse's left click on the framed item, as in C1.
+- **The focused copy removed:** the frame goes to the next copy of that card in the section, else the card now in that
+  slot, else the slot before, else the nearest section with cards, else the card's result tile, else the first result,
+  else the search field. Never nowhere. (The keyboard's rule in `RefocusAfterRemoval` is unchanged outside the style.)
+- **LT / RT.** LT puts the frame in Results, RT in the Deck, each on the card last framed there (else its first card; an
+  empty grid refuses with a line in the status). They arrive as `PadAction.Ask` and `PadAction.CheckField`.
+- **The Deck menu** (Start): `Picker` with `PreviewPane = false`, rows Undo, Redo, Sort, Clear, Test hand, Save, Save as;
+  a row that cannot act now (nothing to undo) is shown disabled with its reason. On close the frame returns to the item
+  it left.
+- **Panels the editor opens.** Each is one of: a Picker (`Own`, already works); a modal zone set inside the editor's
+  screen (the frame is trapped, B closes it through `BackOne`, the frame returns to the opener); or, where neither is
+  cheap, the pointer with "Pointer used here" in the hint line and B still closing it. The builder decides per panel and
+  the result is recorded in section M. The unsaved-changes question is a modal zone and starts on Cancel.
+- **Text fields** (search, deck name, label, Archetype, Save as, the name dialog): focusable. A gives the field the
+  keyboard (a physical keyboard then types as today); the hint line reads that typing needs a keyboard for now; B or a
+  move leaves the field. Nothing opens by itself. The on-screen keyboard is C4.
+- **The hint strip** is placed through `ControllerSupport.LegendSpan` so it covers neither grid nor the top bar at
+  1280x720 and 1920x1080; entries drop from the right, never the first three.
+- **Cost.** The editor's pad path allocates 0 bytes a frame idle and with a direction held (an exact measure, as
+  `-padcheck` row 72).
+- **Checks.** The new rows go in `-padcheck` (a new `DuelController.PadCheck.Editor.cs`), not in `-focuscheck` or
+  `-controllertest` as F says: `-padcheck` is the one check that chooses the Highlight style, restores the window and
+  already owns the editor fallback row (17), which is rewritten to the new truth.
+
 ## F. Build plan
 
 Each stage ships on its own. Each check row must fail without its stage.
@@ -590,6 +632,13 @@ border on the card and the frame sits outside it); a prompt that needs your answ
 leaves a roaming focus alone; LB/RB cycle Hand, my field, opponent's field, piles, prompt, and page a paged prompt
 list only while the focus is in it; R3 on a card with no detail does nothing; app checks other than `-padcheck` run in
 the Cursor style.
+
+Default chosen for C3 (2026-12-04, say if one should change): in the editor the gold frame with the diamond replaces the
+white ring while the pad drives (one focus mark, not two); LT goes to Results and RT to the Deck; A on a deck card takes
+that copy out at once, with no "press again" (Undo is on the change message and in the Deck menu); a text field takes
+the keyboard on A and says a keyboard is needed, nothing pops up by itself; the unsaved-changes question starts on
+Cancel; the new check rows live in `-padcheck`; a panel too big for this stage keeps the pointer and says so (the list
+is in section M).
 
 ## I. As built (P1, 2026-12-03)
 
@@ -1311,3 +1360,242 @@ second round below.
 - An unlocked screen: the Mac's screen was locked for every run of the final checks.
 - Extra Monster Zones and the Field zone by pad; the Banished and Extra Deck viewers; a Picker over the board; the tag
   partner's turn and any pad decision in a tag duel.
+
+## M. As built (C3, 2026-12-04)
+
+Written from the code in the working tree (JAK-76). Where this section and E to H differ, this section is right. No engine,
+rule, DP, CPU or save format change; no new saved key.
+Built by a Unity Architect (Opus), reviewed by a Code Reviewer (Opus), one fix round with the builder, tested by an
+Evidence Collector (Opus, partial: see Checked by), documented by a Technical Writer (Sonnet).
+
+### What shipped
+
+- **The deck editor in the Highlight style.** `DeckEditor.Pad.cs` (new). The editor is one `PadFocus` screen of kind
+  `FrameMarker`: a gold frame on the focused item, and the gold diamond on a card in either grid. Zones: the top bar, the
+  search and filters, Results, the Deck (Main, Extra and Side as one), the left card panel's buttons, the middle column's
+  buttons, and the open panel. The D-pad or left stick moves between them, spatially at a grid's edge; LT jumps to Results,
+  RT to the Deck; LB / RB page the results.
+- **Cards.** In Results A adds, X adds to the Side, Y toggles the favourite. In the Deck A takes that copy out, X moves it
+  between Main and Side, Y toggles the favourite. No drag. All go through the keyboard's paths (`KeyAdd`, `KeyRemove`,
+  `KeySide`, the favourite), so the limits and the Undo history are the keyboard's.
+- **The Deck menu.** Start opens a Picker without a preview: Undo, Redo, Sort, Clear, Test hand, Save, Save as. A row
+  that cannot act is disabled with its reason. The cursor starts on the first enabled row.
+- **The card panel follows the frame.** The right stick scrolls its text, R3 opens the reading view. The white ring is
+  hidden while the frame drives.
+- **Panels.** A panel over the editor traps the frame; B closes it and the frame returns to the item that opened it. A
+  panel over a panel works the same way, one level at a time. The unsaved-changes question starts on Cancel. See Screens.
+- **Text fields** take the keyboard on A and need a physical keyboard (C4 adds the on-screen one). B or a move lets go.
+- **`-padcheck`**: 134 rows: 1 to 98 with their sub-rows, and 99 (the window guard). Rows 74 to 98 are the editor's, in
+  `DuelController.PadCheck.Editor.cs` (new); row 17 is rewritten. Its watchdog is 2400 s now (1200 s). New flags
+  `-padrows editor` (only row 17, the editor rows and row 99) and `-padmutant <name>`.
+- **New files:** `DeckEditor.Pad.cs`, `DuelController.PadCheck.Editor.cs` (and their `.meta`).
+- **Other files changed:** `DeckEditor.cs`, `DeckEditor.Focus.cs`, `DuelController.Pad.cs`, `DuelController.PadCheck.cs`,
+  `PadFocus.cs`, `PadFocus.List.cs`, `ClickTargets.cs`, `Picker.cs`.
+
+### Interface as built (differs from E.9)
+
+- **Keys.** A result `r:<base code>`; a deck copy `d<0|1|2>:<base code>:<copy>` (section Main, Extra, Side; the copy
+  ordinal among equal cards); a text field `<prefix>field:<placeholder>`; any other item `<prefix><x>,<y>` (its place in the
+  editor, 8 px steps). The prefix is `t:` top bar, `s:` search and filters, `p:` card panel, `x:` middle, `m:` inside a
+  panel.
+- **Zones: seven, not five.** `modal`, `results`, `deck`, `top`, `search`, `panel`, `middle`, each with the editor's root as
+  its area. `modal` lists the top panel's items and is the only zone that may have the focus while a panel is open.
+  `middle` holds the clickables between the card panel, the top bar and the search column. `PadFind` (the editor's own, in
+  place of `ClickTargets.FindUnder`) sorts what it finds into the four button zones by where it sits in the 1920x1080
+  layout. Only `results` and `deck` carry the marker.
+- `DeckEditor.PadScreenNow()` (public): the screen the resolver names while the editor is open: `editor` (`FrameMarker`),
+  or `Pointer("album")` under the Album, or `Pointer("editor.find")` under Find in packs and the shop's question over it.
+  `ResolvePadScreen` also gives `Pointer("editor")` when something that is not the editor's own covers its root.
+- **The panel stack.** `PadModalRoot()` names the top panel in B's order: the unsaved-changes question, the name dialog, the
+  name menu, the ban list menu, Save's bar, the reading view, the Decks list, Test hand, More. A panel remembers the key of
+  the item that opened it (`_padPanels`) and returns the frame there. Only the top panel's items may have the focus
+  (`PadInTopPanel`). Y, LB, RB and View act on nothing under a panel; View still closes More.
+- `PadFocus.KeepFrameWhileTyping(RectTransform owner)`: while a text field of that screen has the keyboard, a keyboard key
+  does not take the frame away. Other screens: a key hides the frame, as in C1.
+- `PadFocus.StickScrollsOwn(RectTransform owner)`: the right stick does not also scroll the framed item's list on that
+  screen (the editor scrolls the card text itself).
+- `PadFocus.DebugForgetItems()` (check hook): the items are listed afresh on the next look.
+- `ClickTargets.Version` (`int`, goes up on every `Invalidate`): a screen's own cache of clickables ends with it.
+- `PickerSpec.StartId` (`string`): where the cursor starts when no row is current. The Deck menu uses it.
+- `DeckEditor.DebugMutant` (`internal static string`): one editor pad behaviour off for a run; set only by `-padcheck
+  -padmutant`. `PadFocus.DebugNoTypingKeep` and `PadFocus.DebugStickBoth` are the two `PadFocus` ones.
+- Editor hooks in `DeckEditor.cs`: `PadInit` (at the end of the constructor's setup), `PadOpened` (when the editor opens),
+  `PadUpdate` (each frame the editor is in front), `SortDeck()` (the toolbar's Sort and the Deck menu's).
+- **The focused copy removed:** the frame goes to the next copy of that card in the section, else the card now in that slot,
+  else the slot before, else the nearest section with cards, else the card's result tile, else the first result, else the
+  search field (`PadLand`).
+- **The hint line** is `DeckEditor.PadLegendNow()` (by what the frame is on: a result, a deck card, a field, typing, a
+  button, a panel, the unsaved-changes question); seven entries at most, dropped from the right, never the first three. A
+  Picker's line is never written over.
+
+### Deviations
+
+1. **Seven zones, not five** (E.9): `modal` and `middle` are new. Reason: a panel needs a zone of its own to trap the frame,
+   and the editor has buttons that are in none of the four parts E.9 names.
+2. **The new rows live in `-padcheck`** (`DuelController.PadCheck.Editor.cs`), not in `-focuscheck` or `-controllertest` as F
+   says. This was already chosen in E.9.
+3. **Files outside F's C3 row,** each for a reason: `DeckEditor.cs` (the hooks `PadInit`, `PadOpened`, `PadUpdate`; `SortDeck`
+   so the Deck menu runs the toolbar's Sort); `DuelController.Pad.cs` (the resolver names the editor);
+   `DuelController.PadCheck.cs` (row 17 rewritten, the editor rows wired in, the watchdog 2400 s, `-padrows`);
+   `PadFocus.cs` (`KeepFrameWhileTyping`, `DebugForgetItems`, and the per-frame garbage in the zone listing and the frame's
+   corners); `PadFocus.List.cs` (`StickScrollsOwn`); `ClickTargets.cs` (`Version`); `Picker.cs` (`StartId`).
+   `DeckEditor.Keys.cs`, in F's row, is not changed.
+4. **The ban list's limit is a warning text in the editor, not a refusal.** Row 80b therefore asserts that the pad and the
+   keys give the same text, not that the add is refused.
+5. **B while a text field has the keyboard** lets go of the field and goes no further. The next B goes back. (E.9: "B or a
+   move leaves the field".)
+6. **Start with a panel open does nothing** (the Deck menu does not open over a panel).
+7. **`ResolvePadScreen` also gives the pointer** when something that is not the editor's own covers its root.
+8. **The Deck menu's rows** are titled "Undo", "Redo", "Sort", "Clear", "Test hand", "Save" and "Save as…", and the menu
+   itself "DECK MENU".
+9. **`-padmutant`: 39 runtime switches in `DeckEditor.Pad.cs`** (one per run), plus the two `PadFocus` ones; `wakestart`
+   fails no row.
+
+### Screens
+
+**Frame side** (`PadKind`), new in C3:
+
+- `FrameMarker`: the deck editor, and the panels it opens over itself.
+
+**Panels the editor opens.**
+
+| Panel | How the pad uses it |
+|---|---|
+| The unsaved-changes question | Trapped panel. The frame starts on Cancel. B is Cancel. |
+| Save's bar | Trapped panel. |
+| Save as, the name dialog | Trapped panel. A text field in it takes the keyboard on A. |
+| The name menu (the deck name's ▼) | Trapped panel. |
+| The ban list menu | Trapped panel. |
+| The reading view | Trapped panel. R3 or B closes it. |
+| The Decks list | Trapped panel. |
+| Test hand | Trapped panel. |
+| The More filters panel | Trapped panel. View closes it. |
+| The recipe list | Picker (`Own`). |
+| The bot test's duelist and deck | Pickers (`Own`). |
+| Seen in duels | Picker (`Own`). |
+| The Deck menu | Picker (`Own`), no preview. |
+| Find in packs | The pointer ("Pointer used here"). B still closes it. |
+| The Card Trader's question | The pointer. |
+| The shop's buy question over Find in packs | The pointer. |
+| The Album hand-off | The pointer. The Album is C4. |
+
+**Pointer side** (C4, and anything unknown): Find in packs and the questions it opens, the Album, the Road page, the Weekend
+Cup, the Free Duel and Tag Duel setup, Replays, card detail, lessons, the scout report from the campaign page, the
+campaign's New game, Locker, Bounties and Trade panels. The board's History strip tiles, the detail panel's buttons and its
+recent-actions strip also need the pointer.
+
+### Review findings and what was done
+
+One review pass (4 MEDIUM, 5 LOW); one fix round; all fixed.
+
+1. A panel opened over another panel did not take the frame. Fixed: only the top panel's items may have it, and a closed
+   panel gives the frame back to its opener (rows 90b, 90c, 91).
+2. The editor overwrote a Picker's hint line, in both styles. Fixed: it writes none while a Picker is open (row 79b).
+3. The frame jumped off a button that was just pressed. Fixed: the frame follows the editor's focus only from a card
+   (row 77b).
+4. "0 bytes a call" was false inside the grids. Fixed: the editor lists its own clickables (`PadFind`), makes its keys once
+   per card, and `DeckStep` no longer builds an array (row 96).
+5. Y, LB, RB and View acted under a panel. Fixed (row 91c).
+6. The typing keep applied to every screen. Fixed: per owner screen (`KeepFrameWhileTyping`) (row 93).
+7. A leave question opened by the mouse woke the pad on the item nearest the mouse. Fixed: the panel's start (row 90d).
+8. A stale start key. Fixed: no pending key; the start is asked for when the frame next drives the editor.
+9. An exception in the allocation measure would have hung the run. Fixed (the measure's switch is put back in a `finally`).
+
+Also found and fixed in the build: the right stick scrolled twice (the editor's own text and the framed item's list).
+Fixed with `StickScrollsOwn` (row 88b).
+
+Allocation, bytes a call (5000 calls, collector off, median of five tries), before then after:
+
+| What | Before | After |
+|---|---|---|
+| Frame at rest | 97 | 0 |
+| Held at a grid's edge | 97 | 0 |
+| A step's pad path in Results | 19,722 | 0 |
+| A step's pad path in the Deck | 19,716 | 0 |
+| The editor's detail redraw, per step | about 69 KB | about 69 KB (the keyboard arrows pay the same; left alone) |
+| `ControllerSupport.Update`, at rest | 31 | 31 (shared C1 code, not fixed) |
+
+### Default chosen
+
+Where E to H were silent (the C3 paragraph in H holds the rest):
+
+- The frame starts on the editor's focused card (the first result on open); in a panel, on its own start (Cancel in the
+  unsaved-changes question, else its first button in reading order).
+- A grid's edge: a fresh press crosses to the nearest thing that way (a 45 degree cone first, then the half-plane); held, it
+  stops.
+- LT and RT go to the card last framed in that grid, else its first. An empty grid says so on the status line.
+- The Deck menu starts on its first enabled row.
+- Hint line: seven entries at most, dropped from the right, never the first three.
+- `-padmutant`: a quick run with `-padrows editor`.
+
+### Checked by
+
+Fresh build of the final code (`build/qa-pad3/fin`), window 1280x720 in every log, the screen locked at the start and end of
+every run (`build/qa-pad3/finrun/locks.txt`; logs in `finrun/runs/<check>/log.txt`). 0 failed unless said:
+
+| Check | Rows |
+|---|---|
+| `-padcheck` (twice) | 134, 134 |
+| picker, editor, campaign, alley, shop | 71, 220, 453, 230, 175 |
+| focus, search, layout, ladder, tag | 94, 89, 85, 42, 11 |
+| daytime, calendar, weekend, scorebook, about | 26, 29, 116, 16, 39 |
+| import, copies, theme, board, controls | 65, 69, 98, 24, 40 |
+| album, `-controllertest` | 456, 8 |
+| menu | 11 + 2 (the two sound rows, muted, as its guide says) |
+| click | 25 + 1 (the 250 ms row, JAK-81; the same on the C2 build, see below) |
+| rewards | 60 + 8 (JAK-82; the same on the C2 build, see below) |
+
+- click and rewards were rerun on the C2 build (`build/qa-pad2/lastapp`) right after, screen locked, 1280x720: the same
+  failing rows, 25 + 1 and 60 + 8 (`build/qa-pad3/fincmp`).
+- Nine harness suites pass on `build/bin/pad3` (C3 changes nothing under `src/`): campaign, texts, deck-building, career 104,
+  calendar 102, daytime 80, weekend 86, road 95, champions 44.
+- The builder's own runs on its last build (`b6`): `-padcheck` 134 / 0 three times in a row; a full run takes about 6 minutes
+  with the screen locked.
+- Screenshots (`finrun/runs/pad1/out/pad-editor-*`, seven at 1280x720 and seven at 1920x1080), all opened: the frame and the
+  diamond on a Results, a Main and a Side card, the Deck menu, the unsaved-changes question on Cancel, the ban list menu, the
+  frame on Save. The hint strip sits under the deck column, clear of both grids. No card pictures.
+- Mutant sample rerun on the final build, one per run, no exception in any log (`build/qa-pad3/finmut`): add (25 rows), remove
+  (77, 85b to 85g, 97), side (76a, 78, 81, 97), jump (86, 97), marker (17, 74, 87), trap (17 rows: 89, 90 to 90d, the 91
+  group), cancel (90, 90b, 90d), alloc (17, 74, 93, 96), stack (90b), followall (77b), swallow (91, 91c), pickerlegend (79b),
+  stickboth (88b), keyplace (37 rows), wakestart (none). The builder's full table: `build/qa-pad3/mut5`, `mut6`.
+
+- Mutants: 39 runtime switches in `DeckEditor.Pad.cs`, one per run, plus `keepframe` and `stickboth` in `PadFocus`. The
+  names are the `Mutant("...")` calls. `wakestart` fails no row.
+
+### Test pass findings and what was done
+
+The test pass was partial: the Evidence Collector read the diff and the check's code, opened the 14 screenshots and read
+three logs, then handed back before the baseline run ended; it ran no app. The architect read the rest of the logs and ran
+the mutant sample. No blocking defect. Nothing was changed after the test pass; its findings are not fixed:
+
+1. MEDIUM, from the code, not tried in the app: the reading view's text cannot be scrolled by pad in the Highlight style
+   (the editor's own scroll is off while it is open, `DeckEditor.Focus.cs` `Wheel`; `StickScrollsOwn` stops `PadFocus`'s).
+   The left panel shows the same text and scrolls.
+2. LOW: the right stick scrolls nothing in the ban list menu and More (the D-pad reaches every row); in the Decks list it
+   scrolls the card text behind the list.
+3. LOW, seen in the screenshot: the ban list menu's frame starts on "No limits", not on the list in play (E.2's start rule
+   puts the current choice first).
+4. LOW: the hint over Find in packs and its two questions is "Pointer used here" followed by the editor's Cursor line.
+5. LOW: the Deck menu's hint says "LB/RB group" (the Picker's generic line; the menu has no groups); the seven-entry cap
+   drops "B back" on a deck card and "R3 read" on a result.
+6. Row 96's rest and held figures run 5000 calls inside one frame, so once-a-frame work (the resolver, the first listing of
+   a frame) is in neither; the step figures do force a fresh listing each call. The resolver reads as allocation-free.
+7. Rows no mutant proves alone: 92, 83 (only keyplace, which fails nearly everything), 95a / 95b (only wake), 98 (files
+   exist). Rows 80a, 81, 82 compare the pad's status line with the keys' with no reset between (80b resets). Staged
+   openers: 74 (campaign, the duel screen's button), 79b, 91's Find in packs rows, 88b, 98's ban list menu.
+
+### Found, not fixed in C3 (for tickets)
+
+- `ControllerSupport.Update` allocates 31 bytes a frame at rest. It is C1's shared code.
+- The editor's detail redraw allocates about 69 KB a step (the keyboard arrows pay the same).
+- The help lines under the results mention only the mouse and keys.
+- The mutant `wakestart` fails no row: the wake rule is a second guard that the pending start already covers.
+- The test pass's findings 1 to 7 above.
+- `PadFocus: the screen resolver failed` once in each `-padcheck` log (row 45, as in C1 and C2).
+
+### Not verified
+
+A physical controller (every pad input came from the check's test gamepad); Windows; an unlocked screen (every run was
+locked); the test pass's findings 1 and 2 in the app; the ban list menu and the Decks list scrolled by pad; Undo bringing
+back a card under the frame; the on-screen keyboard (C4); the Album by pad (C4). The mutant sample and most baseline logs
+were read by the architect, not by an independent tester.

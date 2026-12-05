@@ -34,7 +34,10 @@ namespace YgoCampaign.Game
         private static readonly List<RaycastResult> Hits = new List<RaycastResult>();
 
         /// <summary>Forget this frame's list (something was pressed: the screen may change before the next look).</summary>
-        public static void Invalidate() { _frame = -1; _underFrame = -1; }
+        public static void Invalidate() { _frame = -1; _underFrame = -1; Version++; }
+
+        /// <summary>How many times the list was forgotten (a screen's own cache of its clickables goes with it: DeckEditor.Pad).</summary>
+        public static int Version { get; private set; }
 
         public static IReadOnlyList<ClickTarget> Find()
         {

@@ -7,8 +7,8 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The controller's Highlight style (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md E, stage C1): which screen is in front,
     /// for <see cref="PadFocus"/>. An allowlist: only the screens the style covers are named (with the frame, their own
-    /// highlight, or an ArrowNav list's; the duel board since C2, with the frame and the marker); every other screen (the
-    /// deck editor, the Album, the Road page, the Free Duel setup...) gets the pointer, as in the Cursor style, so nothing can
+    /// highlight, or an ArrowNav list's; the duel board since C2 and the deck editor since C3, with the frame and the marker);
+    /// every other screen (the Album, the Road page, the Free Duel setup...) gets the pointer, as in the Cursor style, so nothing can
     /// become unreachable.
     /// </summary>
     public sealed partial class DuelController
@@ -57,7 +57,13 @@ namespace YgoCampaign.Game
             if (_title != null && _title.IsOpen && PadFront(_title.Root)) return new PadScreen("title", PadKind.Frame, _title.Root);
             if (_settings != null && _settings.IsOpen && PadFront(_settings.Root)) return new PadScreen("settings", PadKind.Frame, _settings.Root);
             if (_menu != null && _menu.IsOpen && PadFront(_menu.Root)) return new PadScreen(_menu.OverDuel ? "pause" : "menu", PadKind.Frame, _menu.Root);
-            if (_editor != null && _editor.IsOpen) return PadScreen.Pointer("editor");
+            // The deck editor (C3, DeckEditor.Pad): the frame and the marker; the pointer under the Album and under Find in packs
+            // (what DeckEditor.PadScreenNow names), and while something not its own covers it.
+            if (_editor != null && _editor.IsOpen)
+            {
+                var editor = _editor.PadScreenNow();
+                return editor.Root is RectTransform editorRoot && !PadFront(editorRoot) ? PadScreen.Pointer("editor") : editor;
+            }
             // An ArrowNav screen in front (it read its keys this frame or the last): its list, then the buttons around it.
             if (ArrowNav.ScreenInFront && ArrowNav.FrontOwner is RectTransform owner && OverlayOf(owner) is RectTransform listRoot
                 && PadLists.Contains(listRoot.name) && PadFront(listRoot))

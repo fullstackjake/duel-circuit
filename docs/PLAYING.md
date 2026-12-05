@@ -332,7 +332,8 @@ further down work in more places.
 panel, the row of active filters and the bigger view you get by clicking the card's picture. While the text runs on, it
 fades out with "▼ more" at the bottom.
 
-**With a controller:** **A** shows a card on the left; **A** again on the same card adds it (or takes that copy out).
+**With a controller in the Cursor style** (the Highlight style has its own buttons: see "The deck editor in the
+Highlight style"): **A** shows a card on the left; **A** again on the same card adds it (or takes that copy out).
 **X** sends a result to the Side Deck, or moves a deck card between Main and Side, at once. Hold **A** and move to
 drag. The right stick scrolls the card's text. **B** does what **Esc** does: it closes the top thing, then goes Back.
 **Y**, **LB** / **RB**, **View** and the d-pad work as everywhere.
@@ -676,7 +677,7 @@ A saved choice is never changed. If you chose Cursor, you stay on Cursor. If you
 | **LB** / **RB** | Previous / next page. On the campaign screen: the district tabs (Circuits, Library, Back Alley) |
 | Right stick | Scroll the list or text the frame is in |
 | **Y**, **Start**, **View** | What they do in the Cursor style, where the screen has them |
-| **R3** (the right stick in) | In a duel: open the card reader for the card you are on. Again closes it. |
+| **R3** (the right stick in) | In a duel: open the card reader for the card you are on. In the deck editor: open the reading view. Again closes it. |
 | **L3** | Switch to the Cursor style |
 
 - **Hold to repeat.** After a short pause the frame steps about 10 times a second. In a list of 40 items or more it steps
@@ -699,13 +700,13 @@ A saved choice is never changed. If you chose Cursor, you stay on Cursor. If you
 | Every Picker (the lists that open from a select box) | The Picker's own highlight. The stick steps it too. |
 | Story scenes | **A** shows the next line and **B** skips |
 | The duel board | The frame, with a gold diamond at its lower right corner. See "The duel board in the Highlight style" below. |
+| The deck editor | The frame, with a gold diamond on the focused card. See "The deck editor in the Highlight style" below. |
 
-These screens still use the pointer in the Highlight style: the deck editor and Find in packs, the Album,
-the Road page, the Weekend Cup, the Free Duel and Tag Duel setup, Replays, the card detail, lessons, the scout report
-opened from the campaign screen, the campaign screen's New game, Locker, Bounties and Trade panels. On them the hint line
-starts with "Pointer used here": the stick moves the pointer, **A** clicks and the D-pad jumps it, as in the Cursor style.
-The Album keeps its own highlight, which the D-pad moves. **L3** still switches style there. The deck editor comes to the
-frame in a later update.
+These screens still use the pointer in the Highlight style: Find in packs (and the questions it opens in the deck editor),
+the Album, the Road page, the Weekend Cup, the Free Duel and Tag Duel setup, Replays, the card detail, lessons, the scout
+report opened from the campaign screen, the campaign screen's New game, Locker, Bounties and Trade panels. On them the
+hint line starts with "Pointer used here": the stick moves the pointer, **A** clicks and the D-pad jumps it, as in the
+Cursor style. The Album keeps its own highlight, which the D-pad moves. **L3** still switches style there.
 
 #### The duel board in the Highlight style
 
@@ -755,6 +756,70 @@ roams the whole board to read. **A** and **X** click nothing then, except **▲ 
 - **The hint line** along the bottom sits beside your hand on the board. It drops its last entries when it does not fit.
 - **Cursor style.** The duel board is unchanged in the Cursor style. **R3** also opens the reader there, for the card the detail
   panel shows.
+
+#### The deck editor in the Highlight style
+
+In the Highlight style you build a deck without the pointer. A gold frame sits on one item at a time. On a card it has a
+gold diamond at its lower right corner, and the white ring the mouse and keys show is hidden while the frame is up. The
+card you frame fills the card panel on the left, as if you had pointed at it.
+
+**Where the frame goes.** The D-pad or the left stick moves it between these parts of the screen:
+
+- the top bar (Decks, Recipe, the ban list, the deck's name, Save and the rest);
+- the search box and the filters on the right (the search box, the chips, **More**, the active filters, the pager);
+- **Results**, the grid of cards that match;
+- your **Deck**: Main, Extra and Side;
+- the buttons of the card panel on the left.
+
+Inside Results and the Deck the frame steps from card to card. At the edge of a grid, press again to cross to the nearest
+thing in that direction. A held direction stops at the edge. Let go and press again to cross.
+
+| Button (Xbox names) | In Results | In the Deck |
+|---|---|---|
+| **A** | Add the card (to Main or Extra, as it belongs) | Take that copy out |
+| **X** | Add the card to the Side Deck | Move that copy between Main and Side |
+| **Y** | Mark or unmark as a favorite | Mark or unmark as a favorite |
+| **LT** | Jump to Results | Jump to Results |
+| **RT** | Jump to the Deck | Jump to the Deck |
+| **LB** / **RB** | Previous / next page of results | Previous / next page of results |
+
+- **The same rules as the mouse and keys.** The copy limit, the ban list, the cards you own and the full sections work as
+  they always do, and you see the same messages. The change messages offer Undo. There is no drag.
+- **LT and RT** put the frame on the card you were last on in that grid, or on its first card. If the grid is empty, the
+  status line says so.
+- **After a copy comes out,** the frame goes to the next copy of that card, else to the card now in its place, else to a
+  neighbour. It is never left nowhere.
+- **Anywhere else** (the top bar, the chips, the card panel's buttons), **A** presses the framed button and **X** is its
+  right click.
+- **Start** opens the **Deck menu**: Undo, Redo, Sort, Clear, Test hand, Save and Save as. A row that cannot act now is
+  greyed with its reason (for example "Nothing to undo."). The cursor starts on the first row that can act. **B** closes
+  the menu, and the frame goes back to where it was.
+- **The card panel** follows the frame. The right stick scrolls the card's text. **R3** opens the reading view for the
+  framed card, and **R3** or **B** closes it.
+- **A text field** (search, the deck's name, label, Archetype) takes the keyboard when you press **A** on it. You then need
+  a physical keyboard to type: the on-screen keyboard is a later update, and the hint line says so. The frame stays on the
+  field while you type. **B** or the D-pad lets go of the field. Nothing opens a field by itself.
+- **B** always goes back: it closes the top panel, then leaves the editor. While you type in a field, the first **B** only
+  lets go of the field.
+- **Leaving with unsaved changes** asks "Save changes to <deck>?" and the frame starts on **Cancel**, so a stray **A**
+  keeps you in the editor.
+
+**Panels over the editor.** A panel takes the frame and holds it: the D-pad cannot leave it. **Y**, **LB**, **RB** and
+**View** do nothing to the editor underneath. **B** closes the panel, and the frame goes back to the button or card that
+opened it. A panel opened from another panel returns to that one first.
+
+| Panel | How the pad uses it |
+|---|---|
+| The unsaved-changes question, Save's bar, Save as (the name dialog), the name menu, the ban list menu, the reading view, the Decks list, Test hand, the **More** filters panel | The frame is held inside the panel. **B** closes it. |
+| Recipe, the bot test's duelist and deck, Seen in duels, the Deck menu | A list that opens from the editor. It has its own highlight, as every Picker does. **B** closes it. |
+| Find in packs, the Card Trader's question, the shop's buy question over Find in packs, the Album | The pointer. The hint line starts "Pointer used here". The Album comes to the frame in a later update. |
+
+**What does not change.** The Cursor style, the mouse and the keyboard work in the editor exactly as before. Move the
+mouse or press a key and the frame hides and the ring shows (not while you type in a field). Press the D-pad and the frame
+comes back on the card it was on. If the mouse opened a panel and then you pick up the pad, the frame starts at the panel's
+first button, not under the mouse.
+
+#### Mouse, keyboard and button names
 
 **Mouse and keyboard.** They always work. Move the mouse a few pixels, or press a key, and the frame hides and the
 pointer shows. Unplug the controller and the same happens. Press the D-pad, move the stick or press **A**, and the frame comes

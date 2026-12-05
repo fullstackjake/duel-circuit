@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -101,6 +102,8 @@ namespace YgoCampaign.Game
         {
             float y = pad.rightStick.ReadValue().y;
             if (Mathf.Abs(y) < 0.2f) return;
+            // A screen whose right stick scrolls a text of its own from anywhere (the deck editor's card text): not twice (C3).
+            if (FrontScreen.Root is RectTransform own && OwnStickScrollers.Contains(own) && !DebugStickBoth) return;
             RectTransform? at = FrontScreen.Kind == PadKind.List && !_listOut ? ArrowNav.FrontProbe : _current;
             if (at == null) return;
             var scroll = at.GetComponentInParent<ScrollRect>();
@@ -139,6 +142,16 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: frames the right stick scrolled something.</summary>
         public static int DebugScrolled { get; private set; }
+
+        private static readonly HashSet<RectTransform> OwnStickScrollers = new HashSet<RectTransform>();
+        /// <summary>For checks: the opt-out ignored (the stick scrolls the framed item's list as well as the screen's own text).</summary>
+        internal static bool DebugStickBoth;
+
+        /// <summary>A screen whose right stick scrolls something of its own from anywhere (the deck editor's card text): the frame's list isn't also scrolled.</summary>
+        public static void StickScrollsOwn(RectTransform owner)
+        {
+            if (owner != null) OwnStickScrollers.Add(owner);
+        }
     }
 }
 #endif

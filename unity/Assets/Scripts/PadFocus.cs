@@ -111,7 +111,7 @@ namespace YgoCampaign.Game
         }
 
         // For checks: each of the guards that hold a behaviour twice, switched off one at a time (never off in play).
-        internal static bool DebugNoBlockNav, DebugNoClearSelection, DebugNoEnterBlock, DebugNoCaptureGuard, DebugNoSettingsGate;
+        internal static bool DebugNoBlockNav, DebugNoClearSelection, DebugNoEnterBlock, DebugNoCaptureGuard, DebugNoSettingsGate, DebugNoTypingKeep;
         public const float RepeatDelay = 0.40f, RepeatStep = 0.10f, FastAfter = 1.2f, FastStep = 0.05f;
         public const int LongList = 40, WrapMax = 8;
         /// <summary>
@@ -283,6 +283,13 @@ namespace YgoCampaign.Game
             return items;
         }
 
+        /// <summary>For checks: the items are listed afresh on the next look (as on a new frame), the click targets too.</summary>
+        public static void DebugForgetItems()
+        {
+            ClickTargets.Invalidate();
+            if (_instance != null) _instance._itemsFrame = -1;
+        }
+
         /// <summary>For checks: an ArrowNav screen's frame out on the buttons around its list (as an edge would send it).</summary>
         public static void DebugGoOut()
         {
@@ -327,6 +334,7 @@ namespace YgoCampaign.Game
         }
 
         private readonly List<Item> _items = new List<Item>();
+        private static readonly List<Item> ZoneItems = new List<Item>();
         private int _itemsFrame = -1;
         private PadScreen _screen;
         private int _screenFrame = -1;
@@ -672,9 +680,30 @@ namespace YgoCampaign.Game
                 _hasMouse = true;
                 if (_engaged) Disengage();
             }
+            // (Typing into a text field the frame gave the keyboard: the keys are the field's, the frame stays on it. C3)
+            if (TypingInField() && !DebugNoTypingKeep && FrontScreen.Root is RectTransform typingIn && TypingOwners.Contains(typingIn)) return;
             var devices = InputSystem.devices;
             for (int i = 0; i < devices.Count; i++)
                 if (devices[i] is Keyboard k && k.anyKey.wasPressedThisFrame && _engaged) Disengage();
+        }
+
+        private static readonly HashSet<RectTransform> TypingOwners = new HashSet<RectTransform>();
+
+        /// <summary>
+        /// A screen whose text fields the frame gives the keyboard (the deck editor, C3): while one of its fields has it, a
+        /// keyboard key doesn't take the frame away. Every other screen: a key hides the frame, as in C1.
+        /// </summary>
+        public static void KeepFrameWhileTyping(RectTransform owner)
+        {
+            if (owner != null) TypingOwners.Add(owner);
+        }
+
+        /// <summary>A text field has the keyboard (the UI's selection is a focused InputField).</summary>
+        private static bool TypingInField()
+        {
+            var events = EventSystem.current;
+            var selected = events != null ? events.currentSelectedGameObject : null;
+            return selected != null && selected.TryGetComponent<InputField>(out var field) && field.isFocused;
         }
 
         /// <summary>The pad was used this frame: the d-pad held, a button pressed, or (while driving) the stick off rest.</summary>
@@ -756,9 +785,12 @@ namespace YgoCampaign.Game
             zones ??= Array.Empty<PadZone>();
             IReadOnlyList<ClickTarget>? targets = null;
             IReadOnlyList<ClickTarget> Targets() => targets ??= ClickTargets.FindUnder(root);
-            var zoneItems = new List<Item>();
-            foreach (var zone in zones)
+            var zoneItems = ZoneItems; // (made once: a screen that lists its own items makes nothing here, C3)
+            bool wholeScreen = false; // a zone over the whole screen: nothing is left outside the zones
+            for (int z = 0; z < zones.Length; z++)
             {
+                var zone = zones[z];
+                if (zone != null && zone.Area == root) wholeScreen = true;
                 if (zone == null || zone.Area == null || !zone.Area.gameObject.activeInHierarchy) continue;
                 zoneItems.Clear();
                 int onScreen = 0, covered = 0;
@@ -767,8 +799,9 @@ namespace YgoCampaign.Game
                     IReadOnlyList<(string key, RectTransform rt)> listed;
                     try { listed = zone.Items(); }
                     catch (Exception e) { Debug.LogWarning($"PadFocus: zone {zone.Id} items failed ({e.Message})"); continue; }
-                    foreach (var (key, rt) in listed)
+                    for (int li = 0; li < listed.Count; li++)
                     {
+                        var (key, rt) = listed[li];
                         if (rt == null || !rt.gameObject.activeInHierarchy) continue;
                         if (zone.CanFocus != null && !zone.CanFocus(rt)) continue;
                         var center = CenterOf(rt);
@@ -794,6 +827,7 @@ namespace YgoCampaign.Game
                 _items.AddRange(zoneItems);
             }
             // The rest of the screen's clickable things (no zone): a dialog, the header, a whole unregistered screen.
+            if (wholeScreen) return;
             foreach (var t in Targets())
             {
                 if (!t.Rect.IsChildOf(root)) continue;
@@ -822,9 +856,11 @@ namespace YgoCampaign.Game
 
         private static Vector2 CenterOf(RectTransform rt) => RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center));
 
+        private static readonly Vector3[] Corners = new Vector3[4];
+
         private static Rect ScreenRect(RectTransform rt)
         {
-            var corners = new Vector3[4];
+            var corners = Corners; // (made once: the frame is drawn every frame)
             rt.GetWorldCorners(corners);
             Vector2 a = RectTransformUtility.WorldToScreenPoint(null, corners[0]), b = RectTransformUtility.WorldToScreenPoint(null, corners[2]);
             return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));

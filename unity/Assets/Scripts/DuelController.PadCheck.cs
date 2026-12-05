@@ -20,8 +20,9 @@ namespace YgoCampaign.Game
     /// test panel of its own the zones, links, narrowing, wrap, hold repeat, auto-scroll, a rebuilt screen, a modal, the
     /// marker and the UI's selection. A test gamepad, mouse and keyboard; PadSettings and ControllerBindings never read or
     /// write the saved values (Persist false); the PlayerPrefs it changes and the window's size are put back.
-    /// Since C2 (JAK-75) also the duel board: rows 49 to 73 (DuelController.PadCheck.Board), run after row 17.
-    /// Logs "pad check: ok ..." / "pad check: FAIL ...", then "pad check: done (N ok, M failed)" and quits (a watchdog after 1200 s).
+    /// Since C2 (JAK-75) also the duel board: rows 49 to 73 (DuelController.PadCheck.Board), run after row 17. Since C3 (JAK-76) the
+    /// deck editor: row 17 and rows 74 to 98 (DuelController.PadCheck.Editor), before row 99; `-padrows editor` runs only those.
+    /// Logs "pad check: ok ..." / "pad check: FAIL ...", then "pad check: done (N ok, M failed)" and quits (a watchdog after 2400 s).
     /// A row that throws ends the run at once ("check: FAIL the check stopped on an exception", DuelController.Start's guard); the
     /// PlayerPrefs it touched (the window's size keys included), the test devices and the static state go back on the way out.
     /// </summary>
@@ -45,7 +46,7 @@ namespace YgoCampaign.Game
             {
                 var args = Environment.GetCommandLineArgs();
                 int at = Array.IndexOf(args, "-padwatchdog");
-                return at >= 0 && at + 1 < args.Length && float.TryParse(args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 1200f;
+                return at >= 0 && at + 1 < args.Length && float.TryParse(args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 2400f;
             }
         }
 
@@ -79,7 +80,7 @@ namespace YgoCampaign.Game
 
         private void PadThrown(string message, string stack, LogType type)
         {
-            if (type != LogType.Exception || !(stack.Contains("PadCheckRows") || stack.Contains("PadBoardRows")) || _padEnding || _padCheckDone) return;
+            if (type != LogType.Exception || !(stack.Contains("PadCheckRows") || stack.Contains("PadBoardRows") || stack.Contains("PadEditorRows")) || _padEnding || _padCheckDone) return;
             Debug.Log($"pad check: FAIL the check stopped on an exception: {message} (the window {Screen.width}x{Screen.height} then)");
             StartCoroutine(PadCheckEnd(1));
         }
@@ -398,6 +399,9 @@ namespace YgoCampaign.Game
                 yield return Frames(2);
             }
             yield return Frames(10);
+            // `-padrows editor` (a mutant's quick run): only row 17, the editor rows (74 to 98) and the window row.
+            DeckEditor.DebugMutant = PadMutantArg; // (a mutant run: from row 17 on; the editor rows set it again and clear it)
+            if (PadEditorOnly) goto editorRow17;
 
             // ---- 1. The setting's default ------------------------------------------------------------------------------
             {
@@ -904,27 +908,29 @@ namespace YgoCampaign.Game
             PadFocus.Clear(panel.Root);
             yield return Frames(3);
 
-            // ---- 17. A screen Highlight doesn't cover (the deck editor): the pointer, Snap, and the hints say so ----------------
+        editorRow17:
+            // ---- 17. The deck editor is covered by the Highlight style since C3: the frame and the marker, its own hints ----------
+            // (Before C3 it was the fallback screen: the pointer, Snap and "Pointer used here". The Cursor style's Snap in the
+            // editor is row 94 now.)
             {
                 PadSettings.Style = PadStyle.Highlight;
-                _menu.Close();
+                PadFocus.DebugReset();
+                if (_menu.IsOpen) _menu.Close();
                 var deck = _allDecks.FirstOrDefault() ?? "";
                 _editor.Open(deck);
                 yield return new WaitForSecondsRealtime(1.0f);
-                var from = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-                _controller.DebugMoveTo(from);
-                yield return Frames(3);
-                var expect = ExpectSnap(from, Vector2.right);
-                yield return PadPress(GamepadButton.DpadRight);
-                var got = _controller.CursorPosition;
+                yield return Engage();
+                yield return Frames(2);
                 var legend = ControllerSupport.DebugLegend;
-                bool pointer = !PadFocus.Owns && ControllerSupport.DebugCursorShown && PadFocus.DebugFrameRect == null;
-                Report($"17. fallback: on the deck editor (\"{PadFocus.DebugScreenId}\") Highlight uses the pointer ({pointer}), the d-pad jumps by Snap ({got} vs {expect}), the hints say \"{(legend.Length > 60 ? legend.Substring(0, 60) + "..." : legend)}\"",
-                    PadFocus.DebugScreenId == "editor" && pointer && Vector2.Distance(got, expect) < 0.5f && expect != from && legend.StartsWith("Pointer used here"));
+                bool covered = PadFocus.Owns && PadFocus.Driving && PadFocus.DebugScreenKind == PadKind.FrameMarker && PadFocus.DebugFrameRect != null
+                               && PadFocus.DebugMarkerCenter != null && !ControllerSupport.DebugCursorShown;
+                Report($"17. the deck editor (\"{PadFocus.DebugScreenId}\") is covered by the Highlight style ({covered}: the frame and the marker on \"{PadFocus.DebugCurrentKey}\", no pointer), the hints are its own \"{(legend.Length > 60 ? legend.Substring(0, 60) + "..." : legend)}\"",
+                    PadFocus.DebugScreenId == "editor" && covered && PadFocus.DebugCurrentKey.StartsWith("r:") && legend.StartsWith("A  add  ·  X  add to Side"));
                 _editor.Close();
                 yield return new WaitForSecondsRealtime(0.5f);
                 if (_menu.IsOpen) _menu.Close();
             }
+            if (PadEditorOnly) goto editorRows;
 
             // =========================================== The duel board (C2): rows 49 to 73 ===========================================
             {
@@ -1998,6 +2004,25 @@ namespace YgoCampaign.Game
                 var changed = watched.Where(k => Pref(k) != watchedBefore[k]).ToList();
                 Report($"20. nothing saved: {watched.Length} pad keys as they were ({(changed.Count == 0 ? "all" : "changed: " + string.Join(", ", changed))}; pad.style was {watchedBefore["pad.style"] ?? "(none)"}, pad.names {watchedBefore["pad.names"] ?? "(none)"})",
                     changed.Count == 0);
+            }
+
+        editorRows:
+            // =========================================== The deck editor (C3): rows 74 to 98 ===========================================
+            {
+                var mouseAt3 = park;
+                var editorKit = new PadEditorKit
+                {
+                    Report = Report, Frames = Frames, State = PadState, FrameError = FrameError, ExpectSnap = ExpectSnap, RestoreWindow = RestoreWindow,
+                    Pad = pad, Keys = keys, Park = park, Folder = folder,
+                    Mouse = (at, left, right) =>
+                    {
+                        InputSystem.QueueStateEvent(mouse, new MouseState { position = at, delta = at - mouseAt3 }.WithButton(MouseButton.Left, left).WithButton(MouseButton.Right, right));
+                        mouseAt3 = at;
+                    },
+                };
+                yield return PadEditorRows(editorKit);
+                Put(park);
+                yield return Frames(3);
             }
 
             RestorePrefs();

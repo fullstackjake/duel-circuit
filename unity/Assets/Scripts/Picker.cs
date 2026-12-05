@@ -35,6 +35,8 @@ namespace YgoCampaign.Game
     {
         /// <summary><see cref="Id"/> keys the saved sort (PlayerPrefs "picker.sort.&lt;id&gt;"); <see cref="Empty"/> is the line with no items.</summary>
         public string Id = "", Title = "", CurrentId = "", Empty = "";
+        /// <summary>Where the cursor starts when nothing is current (no tick): a row's id (the editor's Deck menu: its first enabled row). "": the first row.</summary>
+        public string StartId = "";
         public IReadOnlyList<PickerItem> Items = Array.Empty<PickerItem>();
         /// <summary>The sorts the chip steps through (the first is the default); each orders the items (groups are kept by the order it returns).</summary>
         public IReadOnlyList<(string name, Func<IReadOnlyList<PickerItem>, IReadOnlyList<PickerItem>> order)>? Sorts;
@@ -555,6 +557,7 @@ namespace YgoCampaign.Game
             UpdateFooter(force: true);
 
             int at = _rows.FindIndex(r => r.Kind == Kind.Item && r.Item!.Id == keepId && keepId.Length > 0);
+            if (at < 0 && _spec.StartId.Length > 0) at = _rows.FindIndex(r => r.Kind == Kind.Item && r.Item!.Id == _spec.StartId);
             if (at < 0) at = _rows.FindIndex(r => r.Kind == Kind.Item);
             _cursor = -1;
             _content.anchoredPosition = Vector2.zero;
