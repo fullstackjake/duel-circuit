@@ -23,6 +23,8 @@ namespace YgoCampaign.Game
         private ScrollRect _scroll = null!;
         private Text _dp = null!, _status = null!;
         private int _selected;
+        private Profile? _mapProfile; // the profile at the last Open(): a different one (new game, other save) starts the map on Current
+        private int _mapCurrent = -1; // Circuits.Current at the last Open(): when it moves (a circuit cleared, New Game+), the map follows
         private List<string> _decks = new List<string>();
 
         /// <summary>Play a circuit match: (circuit, match). The screen has closed itself.</summary>
@@ -143,7 +145,12 @@ namespace YgoCampaign.Game
             // The < > steps go in the deck Picker's order as it stands now (the current deck, recently used, A-Z), kept while
             // they step: ordered afresh at each step, the current deck would come first again and two decks would swap forever.
             _decks = DeckOrder(_decks);
-            _selected = _state.Circuits.Current(profile);
+            // The map stays on the circuit you were looking at (JAK-85); it moves to Current for a new profile, a new Current, or a circuit that is gone or locked.
+            int current = _state.Circuits.Current(profile);
+            if (!ReferenceEquals(profile, _mapProfile) || current != _mapCurrent || _selected < 0 || _selected >= _state.Circuits.All.Count
+                || !_state.Circuits.IsUnlocked(_selected, profile)) _selected = current;
+            _mapProfile = profile;
+            _mapCurrent = current;
             // A cup picked before New Game+ may be locked again: the panel follows the map's lock.
             if (_selectedCup >= 0 && (_selectedCup >= _state.Circuits.TagCups.Count || !_state.Circuits.IsTagCupOpen(_selectedCup, profile))) _selectedCup = -1;
             // The Library stays where you left it (a duel, a story, the shop), and is gone after Start over.

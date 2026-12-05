@@ -4650,6 +4650,8 @@ namespace YgoCampaign.Game
             yield return ClimbCampaignCheck(Report, Shot);
             // JAK-34 part R: the results' count-up and tiers, the unlock cards, the Trader button (DuelController.RewardsCheck).
             yield return RewardsCampaignCheck(Report, Shot);
+            // JAK-85: the map stays on the circuit you were looking at (DuelController.MapKeepCheck).
+            yield return MapKeepCampaignCheck(Report);
 
             // Start over: the save is backed up and the starter screen comes back.
             var saveDir = Path.GetDirectoryName(_campaign.SavePath)!;
