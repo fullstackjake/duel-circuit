@@ -1,0 +1,20 @@
+# Gus's Time Capsule (JAK-54; docs/dev/CAPSULE-BUILD-SPEC-2026-12-05.md 3.3, CAPSULE-LEVEL-2026-11-30.md section 1).
+# Gus's back room: sealed boxes of old packs, opened at his table and played as a sealed deck. Read by
+# CapsuleVault.Boxes (src/Ygo.Engine/Campaign/CapsuleVault.cs) and, from stage T4, by Capsules.Parse. LF only.
+# One fact per line, "key: value". "#" starts a comment. Fields inside a line are split by "|".
+#
+# This file holds the box lines only (stage T1). The host, the seats, the rule and level lines, the words (line:,
+# seatline:, arc:) and each box's note arrive with later stages (T4 the rules, T6 the numbers and ships, T7 the words).
+#
+#   box: <id> | <years> | <SET>:<packs>,... | ships <yes|no> | <Gus's note>
+#       id: the box and its vault file, campaign/capsule-vault/<id>.txt; years: the label's year; the pack mix in
+#       opening order, set codes as the pack catalog names them (12 packs a capsule); ships yes only once the box's
+#       vault is measured and passed (T6); the note is T7's words.
+box: c2002 | 2002 | LOB:4,MRD:4,MRL:4 | ships no
+box: c2004 | 2004 | IOC:4,AST:4,SOD:4 | ships no
+box: c2007 | 2007 | FOTB:4,TAEV:4,GLAS:4 | ships no
+box: c2008 | 2008 | TDGS:4,CSOC:4,CRMS:4 | ships no
+box: c2010 | 2010 | STBL:4,STOR:4,EXVC:4 | ships no
+box: c2012 | 2012 | REDU:4,ABYR:4,CBLZ:4 | ships no
+box: c2017 | 2017 | CIBR:4,EXFO:4,FLOD:4 | ships no
+box: c2020 | 2020 | ETCO:4,ROTD:4,PHRA:4 | ships no

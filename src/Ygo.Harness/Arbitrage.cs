@@ -99,6 +99,13 @@ public static partial class Arbitrage
             Console.WriteLine(badWeekend == 0 ? "\nNo Weekend Cup loop is DP-positive or pays for not playing." : $"\n{badWeekend} Weekend Cup loops fail.");
             return badWeekend == 0 ? 0 : 1;
         }
+        // `--arbitrage --only Capsule`: only Gus's Time Capsule's loops (Arbitrage.Capsule.cs, CAPSULE-BUILD-SPEC 5: C1-C10, JAK-54 T5).
+        if (only.Length > 0 && "Capsule".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badCapsule = CapsuleLoops(cards, root, printings, roster, circuits, library, seed);
+            Console.WriteLine(badCapsule == 0 ? "\nNo capsule loop is DP-positive or pays." : $"\n{badCapsule} capsule loops fail.");
+            return badCapsule == 0 ? 0 : 1;
+        }
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));
         var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
             .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
@@ -467,6 +474,8 @@ public static partial class Arbitrage
         alleyBad += DaytimeLoops(cards, root, printings, roster, circuits, library);
         // The Weekend Cup (DAYTIME-SPEC 8.3): D9, D10, Stage D3.
         alleyBad += WeekendLoops(cards, root, printings, roster, circuits, library);
+        // Gus's Time Capsule (CAPSULE-BUILD-SPEC 5): C1-C10, JAK-54 T5.
+        alleyBad += CapsuleLoops(cards, root, printings, roster, circuits, library, seed);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");

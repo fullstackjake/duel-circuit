@@ -12,7 +12,7 @@ namespace Ygo.Engine.Campaign
     /// heuristic: monsters by stats and how easy they are to summon, everything by its role (removal, draw, search,
     /// negation, revival), plus a bonus for sharing an archetype with the rest of the deck.
     /// </summary>
-    public static class AutoDeck
+    public static partial class AutoDeck
     {
         public const int MainSize = 40;
         private const int MaxTributeMonsters = 5, MaxBigMonsters = 2, TargetMonsters = 18;

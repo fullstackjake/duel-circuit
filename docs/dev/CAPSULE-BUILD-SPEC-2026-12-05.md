@@ -115,13 +115,32 @@ public static partial class AutoDeck
 public sealed class SealedGate
 {
     public bool Ok;                          // all four rules hold
-    public int Main, Monsters, LowMonsters, Playable, DeadRituals;
-    public List<string> Fails = new List<string>();   // "main 38", "low monsters 11", "playable 37", "dead ritual 2"
+    public int Main, Monsters, LowMonsters, Playable, DeadRituals, Outside;
+    public List<string> Fails = new List<string>();   // "main 38", "monsters 15", "low monsters 11", "playable 37", "dead ritual 2", "outside 1"
 }
 ```
 
 `AutoDeck.Build` and its callers are not changed. The pile is a standalone `Collection` filled with
 `Add(code, rarity)` and no set code, so its copies play current text (Camp/Profile.cs:443), as they are rated.
+
+**Fixed at T1 (2026-12-05, read against the code):**
+- The card data has no material lists, only `CardInfo.Text`. "Named material" and "a Ritual Spell that can summon it"
+  are read from the **quoted card names in the text** (a Fusion's own text for its materials; the Ritual Spell's text
+  for its monster, or the monster's for its spell). A Fusion whose text names no card (generic materials) stays out:
+  the builder cannot prove it summonable. The gate's dead-Ritual count uses the same pairing.
+- The gate's rule 2 has two fail strings: `"monsters 15"` (under 16 monsters in the Main) and `"low monsters 11"`
+  (under 13 non-Ritual Main Deck monsters of Level 1-4). `Playable` counts pile copies capped at 3, non-Extra, not a
+  Ritual monster, not a token, `AutoDeck.Value >= 10`.
+- **After the review (2026-12-05):** the gate also checks its rule 1's "from the pool": `Outside` counts the build's
+  copies the pile doesn't cover, fail string `"outside N"`. "Main exactly 40 when the pile allows" means *under the
+  rules*: rules 3 and 4 and the 5 / 2 tribute caps can leave the Main short of a pile that holds 40 cards (11 low
+  monsters and 60 tribute monsters build a Main of 11); the gate then rejects the pile. Not built: a Fusion summoned by
+  its own text with no spell (contact Fusions) and a Fusion whose quoted material is an archetype, not a card: both stay
+  out. Copies are counted per card id as given: packs never hold alternate art (Camp/Packs.cs:121) and vault ids are
+  base passcodes, so an alternate-art id in a hand-made pile would count as a card of its own.
+- `BuildSealed` returns `Result.Changes` with one "Built ..." line, as `Build` does. The deck's `Campaign` is true.
+- `Collection.Keep` (a static harness knob, Camp/Profile.cs:333) is not touched: `BuildSealed` counts copies with
+  `Collection.Count`, capped at `Collection.DeckCopies`.
 
 ### 3.2 The vault file (T1) — `Camp/CapsuleVault.cs`, `campaign/capsule-vault/<box>.txt`
 
@@ -157,7 +176,7 @@ public sealed class VaultPool
 
 public sealed class CapsuleVault
 {
-    public string Box = "", Years = "", Made = "", RatedStamp = "";   // RatedStamp: the whole "rated:" line, "" unrated
+    public string Box = "", Years = "", Made = "", RatedStamp = "";   // the text after "made: " / "rated: "; RatedStamp "" = unrated
     public List<(string set, int packs)> Mix = new List<(string, int)>();
     public IReadOnlyList<VaultPool> Pools { get; }
     public List<string> Problems { get; } = new List<string>();
@@ -175,6 +194,34 @@ public sealed class CapsuleVault
 Loader rules (each adds a `Problems` line and disables that pool, never repairs it): an unknown card id; a pack without
 9 pulls; a deck not drawn from its packs (more copies of a card than pulled, or over 3); a Main under 40 or over 60; an
 Extra over 15; an `elo` line with no `deck` line. A pool with no `elo` line in a rated vault is disabled.
+
+**Fixed at T1 (2026-12-05):**
+- `public static List<(string id, string years, List<(string set, int packs)> mix)> Boxes(string capsulesText)`: every
+  `box:` line of `capsules.txt` in file order, reading the first three `|` fields and ignoring the rest (T4 reads
+  those). The vault's own `box:` line is read by the same code. A `box:` line it can't read is skipped by `Boxes`
+  and is a `Problems` line in a vault.
+- `Made` and `RatedStamp` hold the text **after** `made: ` / `rated: `, trimmed (not the key). T4's stamp hashes
+  `RatedStamp`.
+- `Write()` starts with one fixed header comment (a constant in `CapsuleVault`), then `box:`, `made:`, `rated:` (when
+  set), then each pool in index order: its `pack` lines, its `deck` line, its `elo` line (when `Rated`). Comments in a
+  parsed file are not kept. Numbers use the invariant culture: `Elo`, `Se`, the halves, `first` and `second` as whole
+  numbers, `turns` with one decimal. So `Write(Parse(text)) == text` for any text `Write` produced, and a caller that
+  wants `Parse(Write())` to give back the same numbers rounds them first (T2 does).
+- A disabled pool is still written, as read, so a hand-broken file does not lose lines on a rewrite.
+- More `Problems` (the pool is disabled where one is named): a pool index or a pack index given twice (the later line
+  is dropped); a pool whose packs don't match the box's mix (sets and counts, in the mix's order); a `pack` or `elo`
+  line for a pool with no `deck` line; a line the loader can't read (named with its line number); `elo` lines in a
+  vault with no `rated:` line (the vault is then not `Playable`); no `box:` line.
+- **Added by the builder, needed to make a vault in code:** `public void Add(VaultPool pool)` (`Pools` is read-only)
+  and `public const string Header` (the fixed header comment). `Playable` also needs a `box:` line. `Write()` leaves
+  out `made:` when `Made` is empty. A pool line that can't be read (a number too large, a digit that isn't 0-9)
+  disables its pool and is written back as read. A pack count outside 1-60 makes the `box:` line unreadable.
+- **The capsule flags come first on the command line** (`--capsule-vault c2002 --write`), as the `--road-*` flags do:
+  Har/Program.cs reads flags in order, and `--write` before the capsule flag would swallow it.
+- **`--capsule-test` never calls a later stage's `Run`:** the stubs are checked from the command line only, so T2, T3
+  and T5 can replace their files without touching `CapsuleTest.cs`.
+- `PackCatalog.Open` takes a `System.Random` (Camp/Packs.cs:242). The fixture and T2's generator, both in the
+  harness, seed one per pack from `Hash.Mix`/`SeedRng`; the engine's "no `System.Random`" rule is about engine code.
 
 ### 3.3 The data file (T4) — `Camp/Capsules.cs`, `campaign/capsules.txt`
 

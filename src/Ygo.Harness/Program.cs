@@ -16,6 +16,12 @@ using Ygo.Harness;
 //       [--road-test [--break rule,...]] (the Borrowed Road's engine: docs/dev/ROAD-BUILD-SPEC-2026-11-30.md part C)
 //       [--road-check [--seeds N]]   (the Road's generator over N runs per rank, no duels; exit 1 on a broken rule)
 //       [--road-sim --rr N --runs K [--seed S] [--out file]] (the Road with real duels, the greedy pilot; hours: run from a copy)
+//       [--capsule-test [--break name,...]] (Gus's Time Capsule, JAK-54 T1 part 1 / T4 part 2: the sealed builder, the gate, the vault file; docs/dev/CAPSULE-BUILD-SPEC-2026-12-05.md 3.5)
+//       [--capsule-vault <box> [--pools 48] [--seed N] [--write]] (a box's vault: packs, sealed builds, the gate; JAK-54 T2, CAPSULE-BUILD-SPEC 3.5)
+//       [--capsule-rate <box> [--per-pair 6] [--seed N] [--threads T] [--out csv] [--write]] (a box's ratings, one flat batch and the fit; JAK-54 T2, CAPSULE-BUILD-SPEC 3.5, 3.6; hours: run from a copy)
+//       [--capsule-audit <box or folder> [--games 500]] (idle turns, missed lethal, the random-pilot check; JAK-54 T3, CAPSULE-BUILD-SPEC 3.5)
+//       [--capsule-sim <box> --level N [--runs 500] [--gap E] [--duels]] (whole capsules with an Auto-build pilot; JAK-54 T5, CAPSULE-BUILD-SPEC 3.5)
+//       [--capsule-check [--seeds 10000]] (shelves, seats and laps, no duels; every shipped box loads; JAK-54 T4, CAPSULE-BUILD-SPEC 3.5)
 //       [--champions-test [--break step,...]] (the Champion's Circuit's engine, JAK-31: docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4; also in --campaign-test)
 //       [--career-probe [--games N] [--seed S]] (the message order behind the Career's observer, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 15.1)
 //       [--career-test [--break step,...]] (the Career and Accomplishments, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 8.3; also in --campaign-test)
@@ -117,6 +123,17 @@ for (int i = 0; i < args.Length; i++)
         case "--road-test": return RoadTest.Run(FindProjectRoot(), args);
         case "--road-check": return RoadCheck.Run(FindProjectRoot(), args);
         case "--road-sim": return RoadSim.Run(FindProjectRoot(), args);
+        // Gus's Time Capsule (docs/dev/CAPSULE-BUILD-SPEC-2026-12-05.md 3.5, JAK-54). Each reads its own flags from the whole command line;
+        // T1 registered all six, and each later stage replaces only its own file (the stubs print "not built (JAK-54 <stage>)" and return 2):
+        //   --capsule-test [--break <name,...>]: part 1 (T1: the sealed builder, the gate, the vault file), part 2 (T4: the rules);
+        //   --capsule-vault (T2), --capsule-rate (T2), --capsule-audit (T3), --capsule-sim (T5), --capsule-check (T4).
+        // These flags must come first on the command line (as --road-*): `--capsule-vault c2002 --write`, never `--write --capsule-vault c2002`.
+        case "--capsule-test": return CapsuleTest.Run(FindProjectRoot(), args);
+        case "--capsule-vault": return CapsuleVaultGen.Run(FindProjectRoot(), args);
+        case "--capsule-rate": return CapsuleRate.Run(FindProjectRoot(), args);
+        case "--capsule-audit": return CapsuleAudit.Run(FindProjectRoot(), args);
+        case "--capsule-sim": return CapsuleSim.Run(FindProjectRoot(), args);
+        case "--capsule-check": return CapsuleCheck.Run(FindProjectRoot(), args);
         // The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4, JAK-31): --champions-test [--break <step,...>], its ten steps, each
         // failing when its rule breaks (--break feeds a step the broken rule's expectation: ChampionsTest.Breaks). Also a section of --campaign-test.
         case "--champions-test": return ChampionsTest.Run(FindProjectRoot(), args);
