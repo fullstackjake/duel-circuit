@@ -14,7 +14,7 @@ ships boxes.
 
 | Measure | Result | Limit | Verdict |
 |---|---|---|---|
-| Generator rejects | 6 of 54 piles, 11.1% | ≤ 2% | **Fails** (section 4) |
+| Generator rejects | 6 of 54 piles, 11.1% | ≤ 2% at the time; ≤ 15% since T2b | **Failed** at 2%; passes at 15% (sections 4 and 7) |
 | Mean Main-Deck Jaccard | 0.126 | ≤ 0.20 | Pass |
 | Engine errors | 0 of 6,768 | ≤ 1% | Pass |
 | Prompt-cap timeouts | 0 | ≤ 1% | Pass |
@@ -127,3 +127,53 @@ the player than a higher reject count. Nothing was changed in T2.
 `build/capsule-t2/gain/` and `build/capsule-t2/gain2020/`: `gain.txt` (both builders' decks), `rate-seed1.csv`,
 `rate-seed1.log`, `gain.py`, `gain.out`; `gain2020/extra-audit.md`. `build/capsule-t2/threads/`: the three 1,128-duel
 CSVs. `build/capsule-t2/ev/`: the independent test pass. Harness copies: `build/bin/capsule-t2-trial`, `-gain`.
+
+## 7. T2b: the owner's two decisions, built (2026-12-05)
+
+The owner answered sections 3 and 4 by form: **"Keep it, fix both rules (Recommended)"** (keep the sealed builder and
+fix the Link and Xyz rules now, before any box is measured) and **"Raise the limit to 15% (Recommended)"**. Section 3's
+recommendation above (leave `sealed-1` alone) was mine and was not taken.
+
+**What changed.** `AutoDeck.BuildSealed` is `sealed-2`: a Link, Xyz or Synchro enters the Extra Deck only when its
+material line can be met from the Main Deck, read from the card's text as T1 reads Fusions, and a card whose
+requirement can't be proven stays out (build spec 3.1, "Fixed at T2b"). The generator's reject limit is 15%. The gate
+is unchanged.
+
+**The Extra Deck audit, before and after** (the same script, `build/capsule-t2/gain2020/audit.py`, on the same 12
+c2020 pilot piles; outputs in `build/capsule-t2b/audit-before/` and `audit-after/`):
+
+| Sealed Extra Decks, 12 piles | `sealed-1` | `sealed-2` |
+|---|---|---|
+| Cards kept | 124 | 112 |
+| Kept and plainly summonable (3+ fitting cards, or generic) | 85 | 86 |
+| Kept, doubtful (the Main holds just what the line needs) | 32 | 26 |
+| **Kept, impossible** | **7** | **0** |
+| Dropped against the plain build | 60 | 70 |
+| **Dropped but summonable** (the audit's count) | **11** | **6** |
+
+- Out: the 7 impossible Links, and 11 more Links with too few fitting monsters (one needing two monsters Special
+  Summoned from the Extra Deck, in 5 piles; one needing two Cyberse where the Main has one; one needing two of three
+  Types where it has one).
+- In: 3 Rank 2 Xyz whose two materials the Main holds, and 3 Synchros in a pile with one Tuner whose Levels add up.
+- The 6 still counted as "dropped but summonable" are all Rank 5 Xyz. Their Level 5 materials need a tribute, and the
+  builder counts only no-tribute monsters as materials (T1's rule, kept on purpose): the audit's count does not model
+  tributes.
+- "Doubtful" is not wrong: those cards can be summoned, with exactly the materials the Main holds.
+- Every Main Deck is the same under both versions, on the 12 c2020 piles and on the 48 c2002 trial pools. c2002's
+  vault differs only in its `made:` line and now passes the generator (11.1% against 15%).
+
+**No new rating run.** The gain study put the whole Extra Deck difference between the plain and sealed builds at zero
+(section 3); `sealed-2` moves 5 Extra cards a pile at most and no Main card, so it will not move ratings. The trial
+CSV for c2002 is still valid for its decks (the CSV's stamp hashes the pack and deck lines, which did not change), but
+the trial vault says `sealed-1` in its `made:` line: T6 regenerates and rerates anyway.
+
+**Checks.** `--capsule-test` 83 rows (was 70), `--capsule-rate --self-test` 46 (was 45). Each new rule's rows fail
+under `--break link|xyz|synchro|gen-limit`, under the builder's eight one-line mutations, and under five of the
+architect's own (the old Link, Xyz and Synchro rules put back, the later-text scan removed, the limit back at 2%).
+One independent review (4 findings, fixed: the main one, extra summoning conditions written below the material line,
+let 4 cards in). No separate test agent for this stage: the mutation proof is the builder's and the architect's.
+
+**Not verified:** Unity compiling the changed engine file (C# 9 kept; no Unity run); the reader on real piles of the
+six boxes between 2002 and 2020 (it was run over every card's line, and judged on c2020's piles only); the name
+matching's losses (archetype members whose names don't hold the quoted words are not counted, so some summonable
+cards stay out).

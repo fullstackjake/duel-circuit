@@ -93,7 +93,7 @@ uses `System.Random` in the engine: `Hash.Mix` (Camp/Profile.cs:290) and `SeedRn
 public static partial class AutoDeck
 {
     /// <summary>Written into a vault's "made:" line; bump it when the builder's output can change.</summary>
-    public const string SealedVersion = "sealed-1";
+    public const string SealedVersion = "sealed-2";   // sealed-1 until T2b (2026-12-05)
 
     public sealed class SealedOptions
     {
@@ -142,6 +142,33 @@ public sealed class SealedGate
 - `Collection.Keep` (a static harness knob, Camp/Profile.cs:333) is not touched: `BuildSealed` counts copies with
   `Collection.Count`, capped at `Collection.DeckCopies`.
 
+**Fixed at T2b (2026-12-05, owner decision 5 of §9): `sealed-2`, the Extra Deck only what the Main can summon.**
+T2 measured `sealed-1` on 12 real c2020 piles: 7 of 124 kept Extra cards were Links the Main could never summon, and
+Xyz and Synchros it could summon were dropped ([CAPSULE-T2-RUNS](CAPSULE-T2-RUNS-2026-12-05.md) section 3 and T2b).
+- **One material-line reader** for Link, Xyz and Synchro monsters: the first line of the card's text (for a Pendulum,
+  of its monster text), as T1 reads a Fusion's. It understands groups joined by " + "; a count (`N`, `N+`, `N or
+  more`); a quoted name (a Main monster's name must hold it as whole words, T1's matching); an Attribute; monster Types,
+  one or an "and/or" list; `Level N`, `Level N or lower/higher`; Effect, Normal, non-Effect, Tuner, non-Tuner, non-Link;
+  `including a ...`; `with different names/Types/Attributes`; `with the same Type/Attribute`; `except Tokens`.
+- **The rule for what can't be proven: the card stays out.** Any other wording on the line (materials Special Summoned
+  from the Extra Deck, Link/Synchro/Xyz monsters as material, a named Tuner with no count, Pendulum or Flip monsters,
+  an Attribute list, another "except") and any extra summoning condition later in the text ("Cannot be ... Summoned
+  unless", "Must be Special Summoned", "materials must ...") makes the card unprovable. Of 1,589 Link, Xyz and Synchro
+  cards in the data the reader reads 1,423 and the later-text scan refuses 5 of those.
+- **Link:** 16+ Main monsters, as before, **and** the Main holds what the line asks for, in copies: at least the
+  line's minimum of fitting monsters, one that fits each `including` part (counted among them), and enough different
+  or alike ones where the line says so.
+- **Xyz:** the line must name `Level N`; the Main holds as many fitting no-tribute monsters of that Level as the line
+  asks for (two for most). Was: five. "No-tribute" is unchanged, so a Rank whose Level needs a tribute stays out.
+- **Synchro:** the line must be one Tuner plus N or more non-Tuners; the Main holds a fitting no-tribute Tuner and one
+  to three fitting no-tribute non-Tuners (at least N, each copy used once, a Tuner never as a non-Tuner) whose Levels
+  sum with the Tuner's to the Synchro's Level. Was: two or more Tuners.
+- **Known loss, accepted:** name matching misses archetype members whose names don't hold the quoted words as whole
+  words (a "Bujin" line does not count a "Bujingi" monster). It only ever keeps a card out, never lets a wrong one in.
+- Unchanged: the Main Deck's fill, Fusions, Rituals, the 15-card cap and its order, ties by card id, `AutoDeck.Build`,
+  the gate. On the 12 c2020 piles and the 48 c2002 trial pools every Main Deck is the same under `sealed-1` and
+  `sealed-2` **(measured)**; c2002's Extra Decks are empty under both.
+
 ### 3.2 The vault file (T1) — `Camp/CapsuleVault.cs`, `campaign/capsule-vault/<box>.txt`
 
 The Level pass's format (its section 3), with two changes from the pilot: the `elo` line carries what the fit measures,
@@ -150,7 +177,7 @@ and `rated:` names the fit.
 ```
 # header comment (written by the harness: what the file is, that pack and deck lines are never edited by hand)
 box: c2002 | 2002 | LOB:4,MRD:4,MRL:4
-made: 2026-12-10 seed 2002 builder sealed-1 pools 48 rejected 1
+made: 2026-12-10 seed 2002 builder sealed-2 pools 48 rejected 1
 rated: 2026-12-11 6768 duels skilled seed 1 fit bt-1 core 11.0 scripts <CardScripts commit>
 pack 0.0: LOB 15401633@Common 56283725@Common ... 4206964@SuperRare      (pool.pack: set, 9 pulls in opening order)
 deck 0: 15401633x1 85309439x2 ... | 12345678x1 ...                       (Main | Extra; ids are base passcodes)
@@ -446,7 +473,7 @@ Rules the signatures don't show:
 | Flag | Stage | What it does and prints |
 |---|---|---|
 | `--capsule-test` | T1, T4 | Unit rows, each able to fail: the sealed builder's rules on hand-made piles; the gate; vault parse/write round trip and every loader rule; then (T4) pairing, the offset, Gus's deck, levels, the free seat, frames, save and load, a draw, a live duel settled, a forfeit |
-| `--capsule-vault <box> [--pools 48] [--seed N] [--write]` | T2 | Opens packs with `PackCatalog.Open` under `SeedRng`-derived seeds, builds with `BuildSealed`, applies the gate, stops at `--pools` passing pools. Prints one line a pool, the rejects, the mean Main-Deck Jaccard and the box's pass or flag (rejects ≤ 2%, Jaccard ≤ 0.20). `--write`: the vault file with no `elo` lines. The same arguments give the same bytes |
+| `--capsule-vault <box> [--pools 48] [--seed N] [--write]` | T2 | Opens packs with `PackCatalog.Open` under `SeedRng`-derived seeds, builds with `BuildSealed`, applies the gate, stops at `--pools` passing pools. Prints one line a pool, the rejects, the mean Main-Deck Jaccard and the box's pass or flag (rejects ≤ 15%, Jaccard ≤ 0.20; the limit was 2% until owner decision 6, §9). `--write`: the vault file with no `elo` lines. The same arguments give the same bytes |
 | `--capsule-rate <box> [--per-pair 6] [--seed N] [--threads T] [--out <csv>] [--write]` | T2 | Every pair plays `--per-pair` duels (half with each side first), both seats `new Personality { Skill = 1.0 }` with the planner and no playbook, `runner.Run(6000)`, in **one flat parallel batch** (no rounds). One CSV row a duel (`a,b,game,seed,aFirst,winner,raw,turns,prompts,error,ms`), appended as it goes; a rerun with the same `--out` skips the rows already there. Then the fit (§3.6) and the box's table against §6's gates. `--write`: the `elo` and `rated:` lines |
 | `--capsule-audit <box or folder> [--games 500]` | T3 | Neutral skilled seats over the decks: idle Main Phase turns (new finding: a no-tribute monster in hand, a free zone, nothing played that turn), missed lethal (the existing finding, Har/BlunderAudit.cs:118), and the random-pilot check (each deck skilled against `RandomDuelist` with the same deck, 40 duels) |
 | `--capsule-sim <box> --level N [--runs 500] [--gap E] [--duels]` | T5 | Whole capsules through `CapsulePlay` with an Auto-build pilot: mean wins, 5-0 and 4-1+ rates, seat repeats. Elo-model by default; `--duels` plays them (`--runs 50`) |
@@ -685,7 +712,8 @@ gap (capsule spec section 7) are about 2 hours each, once, on c2002.
 c2020 (the riskiest; a failure there is known early), then c2004, c2007, c2008, c2010, c2012, c2017. Stop adding spares
 once six boxes pass; four is the floor to launch.
 
-**A box passes** on the capsule spec's section 6 list, with two readings fixed by the pilot: the halves test is on the
+**A box passes** on the capsule spec's section 6 list (its generator limit is now rejects ≤ 15%, owner decision 6),
+with two readings fixed by the pilot: the halves test is on the
 fit's `halves` (even and odd games of each pair), not on online Elo; and "errors" and "timeouts" are counted apart (a
 timeout is `raw == -1` with no exception).
 
@@ -745,8 +773,8 @@ timeout is `raw == -1` with no exception).
 
 ## 9. Owner decisions (new since the 8 decided ones; recommendation first, and what this spec assumes)
 
-None of the 8 decisions of 2026-11-30 is reopened. The four below were new; the owner answered three by form on
-2026-12-05 and the fourth was not asked.
+None of the 8 decisions of 2026-11-30 is reopened. The first four below were new at T0; the owner answered three by
+form on 2026-12-05 and the fourth was not asked. Decisions 5 and 6 came out of T2's runs the same day.
 
 1. **Does a capsule duel count on the clock and in the Scorebook?** Recommended was neither. **Decided (owner,
    2026-12-05): "Count like the Road"** — the alternative. A capsule takes the day and its duels count in the
@@ -759,6 +787,15 @@ None of the 8 decisions of 2026-11-30 is reopened. The four below were new; the 
    `toss random`), a one-line change in `capsules.txt`. T6 brings the numbers back to the owner.
 4. **How many boxes to wait for.** **Decided (owner, 2026-12-05): "All that passed (Recommended)"**: launch with every
    box that has passed when U3 is done, four at least; later boxes arrive as data-only updates.
+
+5. **The sealed builder after T2's gain study** (zero gain in c2002 and c2020; 7 Links kept that can't be summoned,
+   11 Xyz and Synchros dropped that could). Recommended was to keep `sealed-1` unchanged. **Decided (owner,
+   2026-12-05): "Keep it, fix both rules (Recommended)"** on the form's wording: keep the sealed builder and fix the
+   Link and Xyz rules now, before any box is measured, so auto-built decks hold only Extra Deck cards they can summon.
+   Built as `sealed-2` (§3.1, "Fixed at T2b"), with the single-Tuner Synchro case.
+6. **The generator's reject limit** (c2002 rejects 11.1% of piles, 6.8% over 148 piles, all for under 40 playable
+   cards). **Decided (owner, 2026-12-05): "Raise the limit to 15% (Recommended)"**: the gate's 40-playable-cards rule
+   stays; the reject limit goes from 2% to 15% (`CapsuleVaultGen.MaxRejectShare`).
 
 **Chosen without asking** (say if any is wrong): pairing numbers and levels live in `capsules.txt`, not code; rating is
 6 duels a pair (282 a deck) rather than 300 random pairings; a box is shut below 40 usable pools; the capsule's live

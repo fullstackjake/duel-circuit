@@ -655,7 +655,7 @@ public static class CapsuleRate
     public static readonly string[] Breaks =
     {
         "recover", "regulariser", "order", "extreme", "converge", "se", "halves", "draws", "counts", "csv-names", "pilot",
-        "gen-repeat", "gen-parse", "gen-piles", "jobs", "resume", "repair", "refuse", "retry", "judge", "rate-repeat", "rate-write",
+        "gen-repeat", "gen-parse", "gen-piles", "gen-limit", "jobs", "resume", "repair", "refuse", "retry", "judge", "rate-repeat", "rate-write",
     };
 
     /// <summary>Reference numbers from build/capsule-pilot/analyse.py's bt on c2002-seed1.csv (python3, 2026-12-05): elo and halfA.</summary>
@@ -915,6 +915,11 @@ public static class CapsuleRate
         var g3 = CapsuleVaultGen.Generate(env.Cards, catalog, "c2002", row.years, row.mix, 4, Br("gen-repeat") ? 7 : 8, date);           // break: the same seed
         Check($"generator: the same arguments give the same text twice ({g1.Text.Length} chars)", g1.Text == g2.Text);
         Check("generator: another seed gives another text", g1.Text != g3.Text);
+        // The reject limit (15%, owner 2026-12-05), through the pure pass/flag decision: at or under passes, above flags.
+        double limit = Br("gen-limit") ? 0.02 : 0.15;   // break: the old 2% expected
+        Check($"generator: the reject limit is {100 * CapsuleVaultGen.MaxRejectShare:F0}%: a box passes at 15 of 100 and 3 of 20 rejects, 0 of 0, and flags at 16 of 100 and 4 of 20",
+            CapsuleVaultGen.MaxRejectShare.Equals(limit) && CapsuleVaultGen.RejectsPass(15, 100) && CapsuleVaultGen.RejectsPass(3, 20) && CapsuleVaultGen.RejectsPass(0, 0)
+            && CapsuleVaultGen.RejectsPass(0, 48) && !CapsuleVaultGen.RejectsPass(16, 100) && !CapsuleVaultGen.RejectsPass(4, 20));
         var parsedText = Br("gen-parse") ? g1.Text.Replace("\ndeck 1: ", "\ndeck 1: 1x1 ") : g1.Text;   // break: a card the packs don't hold
         var v = CapsuleVault.Parse(parsedText, c => env.Cards.Get(c) != null);
         Check($"generator: the text parses with zero Problems and the 4 pools asked ({v.Problems.Count} problems, {v.Pools.Count} pools, {g1.Rejected} rejected of {g1.Attempts})",

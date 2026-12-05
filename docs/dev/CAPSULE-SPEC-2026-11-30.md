@@ -146,11 +146,12 @@ MRL and SRL are one real set under two regional names (Level pass, change 11); t
 **Pools.** 48 per box, generated offline by `--capsule-vault` from real `PackCatalog.Open` packs (Packs.cs:242). **The
 buildable gate** (Level pass §2) rejects a pool offline unless its sealed build has exactly 40 Main cards, 16+ monsters
 (13+ of them Level 1-4 non-Ritual), the pool has 40+ playable non-Extra cards (Value ≥ 10), and no Ritual card is dead.
-A generator that rejects over 2% of a box's pools flags the box.
+A generator that rejects over 15% of a box's pools flags the box (2% until 2026-12-05: build spec, owner decision 6).
 
 **The sealed builder** (Level pass §7), an option on `AutoDeck.Build` used only by the generator and the capsule editor:
-the Extra Deck holds only what the Main can summon (a Fusion needs its spell and named materials, a Synchro 2+ Tuners,
-an Xyz of rank R 5+ no-tribute Level-R monsters, a Link-N 16+ Main monsters); Fusion spells count only with a legal
+the Extra Deck holds only what the Main can summon (a Fusion needs its spell and named materials; since `sealed-2`, 2026-12-05, a Link, Xyz or
+Synchro enters only when its material line can be met from the Main, and what can't be proven stays out: build spec
+3.1, "Fixed at T2b"; first written as a Synchro 2+ Tuners, an Xyz 5+ no-tribute Level-R monsters, a Link 16+ Main monsters); Fusion spells count only with a legal
 target; Rituals only in summonable pairs; no tribute monster below 12 no-tribute monsters; a 24-monster soft ceiling is
 tested, not shipped. It ships if its measured gain isn't negative and dead cards fall.
 
@@ -275,7 +276,7 @@ gain or anything about humans.
 **A box passes** when all hold (Level pass §5; thresholds are guesses until the pilot): errors and prompt-cap timeouts
 each ≤ 1%; mean turns ≤ 22, ≤ 5% of duels at 40+ turns, draws ≤ 2%; rating SD ≥ 50; odd/even halves differ by > 85 for ≤
 10% of decks, r ≥ 0.7; idle Main Phase turns ≤ 5%; each pile beats `RandomDuelist` with the same deck in ≥ 90% of 40
-duels, for 46 of 48 piles; missed lethal ≤ 1%; the generator rejects ≤ 2% of pools; mean Jaccard ≤ 0.20; and
+duels, for 46 of 48 piles; missed lethal ≤ 1%; the generator rejects ≤ 15% of pools (was 2%; build spec, owner decision 6); mean Jaccard ≤ 0.20; and
 `--capsule-sim` gives an Auto-build pilot a level 0 mean of 2.8-3.3 wins.
 
 **Full run:** 2.5-3 hours a box, 20-24 hours for eight (guess), one box per background run from a harness copy

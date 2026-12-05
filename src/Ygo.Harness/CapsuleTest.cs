@@ -19,7 +19,7 @@ public static class CapsuleTest
     public static readonly string[] Breaks =
     {
         "determinism", "outside", "copies", "size", "gate", "roundtrip", "problems", "boxes", "fixture", "ritual", "fusion", "extra", "tribute",
-        "target",
+        "target", "link", "xyz", "synchro",
     };
 
     /// <summary>What both parts share: the card data, the catalog, the check counters and the breaks.</summary>
@@ -306,25 +306,199 @@ public static class CapsuleTest
               + $"{(dTie.Main.Contains(twin[0].Code) ? "the lower" : "")}{(dTie.Main.Contains(twin[1].Code) ? " the higher" : "")} in the Main of {dTie.Main.Count})",
             dTie.Main.Count == 40 && dTie.Main.Contains(twin[Br("determinism") ? 1 : 0].Code) && !dTie.Main.Contains(twin[Br("determinism") ? 0 : 1].Code));
 
-        // Synchro, Xyz, Link.
-        var tuners = Pick(2, c => c.Type == (CardType.Monster | CardType.Effect | 0x1000u) && c.Level >= 1 && c.Level <= 4, "Level 1-4 Tuner effect monsters");
-        var synchro = pool.First(c => (c.Type & CardType.Synchro) != 0);
-        var dSyn1 = Build(Pile(Each(strong.Take(13), 3).Append((tuners[0], 1)).Append((synchro, 1))), label: "synchro 1 tuner");
-        var dSyn2 = Build(Pile(Each(strong.Take(12), 3).Append((strong[12], 2)).Append((tuners[0], 1)).Append((tuners[1], 1)).Append((synchro, 1))), label: "synchro 2 tuners");
-        Check($"a Synchro stays out with 1 Tuner in the Main and enters with 2 ({dSyn1.Extra.Count}, {dSyn2.Extra.Count})",
-            !dSyn1.Extra.Contains(synchro.Code) && dSyn2.Extra.Contains(synchro.Code) != Br("extra"));
-        var rank3 = pool.First(c => (c.Type & CardType.Xyz) != 0 && c.Level == 3);
-        var level3 = Pick(5, c => Normal(c, 3, 3), "Level-3 Normal monsters");
-        var dXyz4 = Build(Pile(Each(strong.Take(12), 3).Concat(Each(level3.Take(4), 1)).Append((rank3, 1))), label: "xyz 4");
-        var dXyz5 = Build(Pile(Each(strong.Take(11), 3).Append((strong[11], 2)).Concat(Each(level3, 1)).Append((rank3, 1))), label: "xyz 5");
-        Check($"a Rank-3 Xyz stays out with 4 Level-3 monsters in the Main and enters with 5 ({dXyz4.Main.Count(c => level3.Any(l => l.Code == c))}, "
-              + $"{dXyz5.Main.Count(c => level3.Any(l => l.Code == c))})",
-            !dXyz4.Extra.Contains(rank3.Code) && dXyz5.Extra.Contains(rank3.Code) != Br("extra"));
-        var link = pool.First(c => (c.Type & CardType.Link) != 0);
+        // Synchro, Xyz, Link (sealed-2: read from the material line, its first line). Real Extra Deck cards picked by the shape
+        // of that line; Mains hand-made from real cards, each pile exactly 40 Main Deck cards so every one of them plays.
+        string Line(CardInfo e)
+        {
+            var t = e.Text;
+            int at = t.IndexOf("[ Monster Effect ]", StringComparison.Ordinal);
+            if (at >= 0) t = t.Substring(at + "[ Monster Effect ]".Length);
+            return t.TrimStart().Split('\n')[0].TrimEnd('\r');
+        }
+        CardInfo ExtraWith(uint type, string pattern, string what) =>
+            pool.FirstOrDefault(c => (c.Type & type) != 0 && Regex.IsMatch(Line(c), pattern)) ?? throw new InvalidOperationException($"the card data has no {what}");
+        // The monsters given, then plain spells to 40, then the Extra Deck cards.
+        Collection Forty(IEnumerable<(CardInfo card, int n)> monsters, params CardInfo[] extra)
+        {
+            var parts = monsters.ToList();
+            int left = 40 - parts.Sum(p => p.n);
+            for (int i = 0; left > 0; i++) { int k = Math.Min(3, left); parts.Add((plain[i], k)); left -= k; }
+            return Pile(parts.Concat(extra.Select(e => (e, 1))));
+        }
+        string Kept(Deck d, CardInfo e) => d.Extra.Contains(e.Code) ? "in" : "out";
+
+        // Synchro: one Tuner is enough when its Level and 1-3 of the Main's Level-4 non-Tuners sum to the Synchro's; two Tuners
+        // are not when no sum does (sealed-1 asked for 2 Tuners and no sum).
+        var tunerPool = pool.Where(c => !taken.Contains(c.Code) && c.Type == (CardType.Monster | CardType.Effect | 0x1000u) && c.Level >= 1 && c.Level <= 4).ToList();
+        bool Reach(int need) => need == 4 || need == 8 || need == 12;   // 1-3 Level-4 non-Tuners
+        var synCase = pool.Where(c => (c.Type & CardType.Synchro) != 0 && Regex.IsMatch(Line(c), "^1 Tuner \\+ 1(\\+| or more) non-Tuner monsters$"))
+            .Select(s => (s, a: tunerPool.FirstOrDefault(t => Reach((int)s.Level - (int)t.Level)),
+                          bc: tunerPool.Where(t => !Reach((int)s.Level - (int)t.Level)).Take(2).ToList()))
+            .First(x => x.a != null && x.bc.Count == 2);
+        var synchro = synCase.s;
+        foreach (var t in synCase.bc.Append(synCase.a!)) taken.Add(t.Code);
+        var dSyn1 = Build(Forty(Each(strong.Take(14), 1).Append((synCase.a!, 1)), synchro), label: "synchro 1 tuner");
+        var dSyn2 = Build(Forty(Each(strong.Take(14), 1).Concat(Each(synCase.bc, 1)), synchro), label: "synchro 2 tuners");
+        Check($"a Level-{synchro.Level} Synchro (\"1 Tuner + 1+ non-Tuner\") enters with one Level-{synCase.a!.Level} Tuner and 14 Level-4 non-Tuners, "
+              + $"and stays out with two Tuners of Levels {string.Join(" and ", synCase.bc.Select(t => t.Level))} that reach no sum ({Kept(dSyn1, synchro)}, {Kept(dSyn2, synchro)})",
+            dSyn1.Extra.Contains(synchro.Code) != Br("synchro") && !dSyn2.Extra.Contains(synchro.Code));
+
+        // Xyz: exactly the line's count of no-tribute monsters of its Level (Levels 1-3, so the Level-4 fillers never count).
+        var xyz2 = ExtraWith(CardType.Xyz, "^2\\+? Level [1-3] monsters$", "Xyz of \"2 Level 1-3 monsters\"");
+        var lv2 = Pick(2, c => Normal(c, (int)xyz2.Level, (int)xyz2.Level), $"Level-{xyz2.Level} Normal monsters");
+        var dXyz1 = Build(Forty(Each(strong.Take(15), 1).Append((lv2[0], 1)), xyz2), label: "xyz 1");
+        var dXyz2 = Build(Forty(Each(strong.Take(15), 1).Concat(Each(lv2, 1)), xyz2), label: "xyz 2");
+        Check($"a Rank-{xyz2.Level} Xyz (\"{Line(xyz2)}\") stays out with 1 Level-{xyz2.Level} monster in the Main and enters with 2 ({Kept(dXyz1, xyz2)}, {Kept(dXyz2, xyz2)})",
+            !dXyz1.Extra.Contains(xyz2.Code) && dXyz2.Extra.Contains(xyz2.Code) != Br("xyz"));
+        var xyz3 = ExtraWith(CardType.Xyz, "^3 Level [1-3] monsters$", "Xyz of \"3 Level 1-3 monsters\"");
+        var lv3 = Pick(3, c => Normal(c, (int)xyz3.Level, (int)xyz3.Level), $"Level-{xyz3.Level} Normal monsters");
+        var dXyz32 = Build(Forty(Each(strong.Take(15), 1).Concat(Each(lv3.Take(2), 1)), xyz3), label: "xyz 3 at 2");
+        var dXyz33 = Build(Forty(Each(strong.Take(15), 1).Concat(Each(lv3, 1)), xyz3), label: "xyz 3 at 3");
+        Check($"a Rank-{xyz3.Level} Xyz whose line asks for 3 (\"{Line(xyz3)}\") stays out at 2 and enters at 3 ({Kept(dXyz32, xyz3)}, {Kept(dXyz33, xyz3)})",
+            !dXyz32.Extra.Contains(xyz3.Code) != Br("xyz") && dXyz33.Extra.Contains(xyz3.Code));
+
+        // Link, generic line: 16+ Main monsters, as before.
+        var link = ExtraWith(CardType.Link, "^2\\+? monsters$", "Link of \"2 monsters\"");
         var dLink15 = Build(Pile(Each(strong.Take(15), 1).Concat(Each(plain.Take(8), 3)).Append((plain[8], 1)).Append((link, 1))), label: "link 15");
         var dLink16 = Build(Pile(Each(strong.Take(16), 1).Concat(Each(plain.Take(8), 3)).Append((link, 1))), label: "link 16");
-        Check($"a Link stays out below 16 Main monsters and enters at 16 ({MonstersIn(dLink15)}: {dLink15.Extra.Count}; {MonstersIn(dLink16)}: {dLink16.Extra.Count})",
+        Check($"a Link with a generic line (\"{Line(link)}\") stays out below 16 Main monsters and enters at 16 ({MonstersIn(dLink15)}: {dLink15.Extra.Count}; {MonstersIn(dLink16)}: {dLink16.Extra.Count})",
             MonstersIn(dLink15) == 15 && !dLink15.Extra.Contains(link.Code) && MonstersIn(dLink16) == 16 && dLink16.Extra.Contains(link.Code) != Br("extra"));
+        // Link naming an archetype or card: out without a monster whose name holds it, in with one (or the line's count of them).
+        bool Holds(string name, string q) => Regex.IsMatch(name, "(^|[^A-Za-z0-9])" + Regex.Escape(q) + "($|[^A-Za-z0-9])");
+        var named = pool.Where(c => (c.Type & CardType.Link) != 0 && Regex.Match(Line(c), "^([12]) \"([^\"]+)\" monsters?$") is var m && m.Success
+                                    && !strong.Take(16).Any(s => Holds(s.Name, m.Groups[2].Value)))
+            .Select(c => (link: c, need: int.Parse(Regex.Match(Line(c), "^([12])").Value), q: Regex.Match(Line(c), "\"([^\"]+)\"").Groups[1].Value))
+            .Select(x => (x.link, x.need, x.q, member: pool.FirstOrDefault(c => !taken.Contains(c.Code) && (c.Type & CardType.Monster) != 0 && !c.IsExtraDeckMonster
+                                                                             && NoRitual(c) && c.Level >= 1 && c.Level <= 4 && Holds(c.Name, x.q))))
+            .First(x => x.member != null);
+        taken.Add(named.member!.Code);
+        var dNamed0 = Build(Forty(Each(strong.Take(16), 1).Append((strong[16], named.need)), named.link), label: "link named, none");
+        var dNamed1 = Build(Forty(Each(strong.Take(16), 1).Append((named.member, named.need)), named.link), label: "link named");
+        Check($"a Link naming \"{named.q}\" (\"{Line(named.link)}\") stays out over 16+ Main monsters with none, and enters with {named.need} {named.member.Code} "
+              + $"({Kept(dNamed0, named.link)}, {Kept(dNamed1, named.link)})",
+            !dNamed0.Extra.Contains(named.link.Code) != Br("link") && dNamed1.Extra.Contains(named.link.Code));
+        // Link needing "including a <Attribute> monster": out with none of that Attribute, in with one.
+        var attrLink = ExtraWith(CardType.Link, "^2\\+? monsters, including an? (EARTH|WATER|FIRE|WIND|LIGHT|DARK) monster$", "Link of \"2 monsters, including an <Attribute> monster\"");
+        var attrName = Regex.Match(Line(attrLink), "(EARTH|WATER|FIRE|WIND|LIGHT|DARK)").Value;
+        uint attrBit = Ygo.Engine.Interactive.DuelText.Attributes.First(a => a.name == attrName).bit;
+        var others = Pick(17, c => Normal(c, 1, 4) && (c.Attribute & attrBit) == 0, $"Level 1-4 Normal monsters not {attrName}");
+        var ofAttr = Pick(1, c => Normal(c, 1, 4) && (c.Attribute & attrBit) != 0, $"Level 1-4 {attrName} Normal monsters")[0];
+        var dAttr0 = Build(Forty(Each(others, 1), attrLink), label: "link attribute, none");
+        var dAttr1 = Build(Forty(Each(others.Take(16), 1).Append((ofAttr, 1)), attrLink), label: "link attribute");
+        Check($"a Link needing a {attrName} monster (\"{Line(attrLink)}\") stays out over 17 Main monsters of other Attributes and enters with one {attrName} "
+              + $"({Kept(dAttr0, attrLink)}, {Kept(dAttr1, attrLink)})",
+            !dAttr0.Extra.Contains(attrLink.Code) != Br("link") && dAttr1.Extra.Contains(attrLink.Code));
+        // Link whose line has a requirement the reader can't check: out even over 16+ Main monsters (sealed-1 let it in).
+        var odd = ExtraWith(CardType.Link, "^2\\+? monsters .*Special Summoned", "Link whose materials must be Special Summoned");
+        var dOdd16 = Build(Forty(Each(strong.Take(20), 1), odd), label: "link unprovable");
+        Check($"a Link whose line the reader can't check (\"{Line(odd)}\") stays out over {MonstersIn(dOdd16)} Main monsters ({Kept(dOdd16, odd)})",
+            dOdd16.Extra.Contains(odd.Code) == Br("link"));
+
+        // After the review (T2b): more of the reader's rules, each on a real card picked by its line's shape (from all cards
+        // when no booster card has that shape), or named by id where the review named one.
+        var allCards = cards.All.Where(c => c.Alias == 0).OrderBy(c => c.Code).ToList();
+        CardInfo ExtraAny(uint type, string pattern, string what, Func<CardInfo, bool>? also = null) =>
+            pool.Concat(allCards).FirstOrDefault(c => (c.Type & type) != 0 && Regex.IsMatch(Line(c), pattern) && (also == null || also(c)))
+            ?? throw new InvalidOperationException($"the card data has no {what}");
+        bool NoCondition(CardInfo c) => !Regex.IsMatch(c.Text, "Cannot be [A-Za-z ]*Summoned[^.]*unless|Must be Special|Must first be|materials? must");
+        var tunersLeft = pool.Where(c => !taken.Contains(c.Code) && c.Type == (CardType.Monster | CardType.Effect | 0x1000u) && c.Level >= 1 && c.Level <= 4).ToList();
+        var genericSyn = pool.Where(c => (c.Type & CardType.Synchro) != 0 && NoCondition(c) && Regex.IsMatch(Line(c), "^1 Tuner \\+ 1(\\+| or more) non-Tuner monsters$")).ToList();
+
+        // A summoning condition after the line keeps the card out: a "1 Effect Monster" Link that "Cannot be Link Summoned
+        // unless ..." (id 2815176) over 17 Effect monsters, against an "N Effect Monsters" Link with no condition (the only other
+        // "1 Effect Monster" Link has the same condition).
+        var effects = Pick(17, c => c.Type == (CardType.Monster | CardType.Effect) && c.Level >= 1 && c.Level <= 4, "Level 1-4 Effect monsters (no Tuner)");
+        var condLink = cards.Get(2815176) ?? throw new InvalidOperationException("the card data has no 2815176");
+        var plainLink = ExtraAny(CardType.Link, "^[12] Effect Monsters?$", "Link of \"1-2 Effect Monsters\" with no condition", NoCondition);
+        var dCond = Build(Forty(Each(effects, 1), condLink, plainLink), label: "link with a summoning condition");
+        Check($"a Link with a summoning condition after its line ({condLink.Code}, \"{Line(condLink)}\" then \"Cannot be Link Summoned unless\") stays out over 17 Effect monsters; "
+              + $"{plainLink.Code}, \"{Line(plainLink)}\" with no condition, enters ({Kept(dCond, condLink)}, {Kept(dCond, plainLink)})",
+            dCond.Extra.Contains(condLink.Code) == Br("link") && dCond.Extra.Contains(plainLink.Code));
+        // ...and a Synchro whose materials "must be the same Attribute" (id 41659072, Level 8) out of a Main that sums its Level
+        // (a Level-4 Tuner and Level-4 non-Tuners), against a Level-8 Synchro of the same line with no condition.
+        var condSyn = cards.Get(41659072) ?? throw new InvalidOperationException("the card data has no 41659072");
+        var plainSyn8 = genericSyn.First(c => c.Level == condSyn.Level);
+        var tuner4 = tunersLeft.First(t => t.Level == 4);
+        taken.Add(tuner4.Code);
+        var dCondSyn = Build(Forty(Each(strong.Take(14), 1).Append((tuner4, 1)), condSyn, plainSyn8), label: "synchro with a materials condition");
+        Check($"a Synchro whose text says its materials must share an Attribute ({condSyn.Code}, Level {condSyn.Level}) stays out of a Main with a Level-4 Tuner "
+              + $"and Level-4 non-Tuners; {plainSyn8.Code}, Level {plainSyn8.Level} with no condition, enters ({Kept(dCondSyn, condSyn)}, {Kept(dCondSyn, plainSyn8)})",
+            dCondSyn.Extra.Contains(condSyn.Code) == Br("synchro") && dCondSyn.Extra.Contains(plainSyn8.Code));
+
+        // A Tuner is never a non-Tuner: two Tuners whose Levels add up to the Synchro's, and no sum with the Level-4 non-Tuners.
+        var twoTuners = genericSyn.SelectMany(s => tunersLeft.SelectMany(a => tunersLeft.Where(b => b.Code > a.Code)
+                .Where(b => a.Level + b.Level == s.Level && !Reach((int)s.Level - (int)a.Level) && !Reach((int)s.Level - (int)b.Level))
+                .Select(b => (s, a, b)))).First();
+        var dTwoTuners = Build(Forty(Each(strong.Take(14), 1).Append((twoTuners.a, 1)).Append((twoTuners.b, 1)), twoTuners.s), label: "synchro tuner as non-tuner");
+        Check($"a Tuner is not counted as a non-Tuner: a Level-{twoTuners.s.Level} Synchro stays out with Tuners of Levels {twoTuners.a.Level} and {twoTuners.b.Level} "
+              + $"and only Level-4 non-Tuners ({Kept(dTwoTuners, twoTuners.s)})",
+            dTwoTuners.Extra.Contains(twoTuners.s.Code) == Br("synchro"));
+
+        // Tribute monsters are not materials: an Xyz whose two fitting monsters are Level 5-6, and a Synchro whose only fitting
+        // non-Tuner is a Level 5-6 monster.
+        var xyzTrib = ExtraAny(CardType.Xyz, "^2 Level [56] monsters$", "Xyz of \"2 Level 5-6 monsters\"", NoCondition);
+        var tribMats = Pick(2, c => Normal(c, (int)xyzTrib.Level, (int)xyzTrib.Level), $"Level-{xyzTrib.Level} Normal monsters");
+        var dXyzTrib = Build(Forty(Each(strong.Take(14), 1).Concat(Each(tribMats, 1)), xyzTrib), label: "xyz tribute materials");
+        Check($"a Rank-{xyzTrib.Level} Xyz (\"{Line(xyzTrib)}\") stays out with 2 Level-{xyzTrib.Level} monsters in the Main, which need a tribute "
+              + $"({dXyzTrib.Main.Count(c => tribMats.Any(t => t.Code == c))} of them in the Main; {Kept(dXyzTrib, xyzTrib)})",
+            dXyzTrib.Main.Count(c => tribMats.Any(t => t.Code == c)) == 2 && dXyzTrib.Extra.Contains(xyzTrib.Code) == Br("xyz"));
+        var bigNormals = pool.Where(c => !taken.Contains(c.Code) && Normal(c, 5, 6)).ToList();
+        var synTrib = genericSyn.SelectMany(s => tunersLeft.Where(a => !Reach((int)s.Level - (int)a.Level))
+                .SelectMany(a => bigNormals.Where(t => a.Level + t.Level == s.Level).Take(1).Select(t => (s, a, t)))).First();
+        var dSynTrib = Build(Forty(Each(strong.Take(14), 1).Append((synTrib.a, 1)).Append((synTrib.t, 1)), synTrib.s), label: "synchro tribute non-tuner");
+        Check($"a Level-{synTrib.s.Level} Synchro stays out when its only fitting non-Tuner (Level {synTrib.t.Level}, with a Level-{synTrib.a.Level} Tuner) needs a tribute "
+              + $"(in the Main: {dSynTrib.Main.Contains(synTrib.t.Code)}; {Kept(dSynTrib, synTrib.s)})",
+            dSynTrib.Main.Contains(synTrib.t.Code) && dSynTrib.Extra.Contains(synTrib.s.Code) == Br("synchro"));
+
+        // "with different names": three copies of one fitting card are not enough, three different ones are.
+        var diffLink = ExtraAny(CardType.Link, "^([2-9])\\+? [A-Z][A-Za-z-]+ monsters with different names$", "Link of \"N <Type> monsters with different names\"", NoCondition);
+        var diffRace = Ygo.Engine.Interactive.DuelText.Races.First(r => Line(diffLink).Contains(" " + r.name + " monsters")).bit;
+        int diffNeed = int.Parse(Line(diffLink).Substring(0, 1));
+        var diffFill = Pick(16, c => Normal(c, 1, 4) && (c.Race & diffRace) == 0, "Level 1-4 Normal monsters of another Type");
+        var diffMats = Pick(diffNeed, c => Normal(c, 1, 4) && (c.Race & diffRace) != 0, $"Level 1-4 Normal monsters of Type {diffRace:x}");
+        var dDiffSame = Build(Forty(Each(diffFill, 1).Append((diffMats[0], diffNeed)), diffLink), label: "link different names, one card");
+        var dDiffMany = Build(Forty(Each(diffFill, 1).Concat(Each(diffMats, 1)), diffLink), label: "link different names");
+        Check($"\"{Line(diffLink)}\" ({diffLink.Code}): {diffNeed} copies of one fitting card are not enough, {diffNeed} different ones are ({Kept(dDiffSame, diffLink)}, {Kept(dDiffMany, diffLink)})",
+            dDiffSame.Extra.Contains(diffLink.Code) == Br("link") && dDiffMany.Extra.Contains(diffLink.Code));
+
+        // A quoted name matches whole words only: a Main monster whose longer word starts with it doesn't fit (a real pair; a
+        // quoted name ending in a letter, so not a "Gem-" style prefix).
+        bool Prefixed(string name, string q) => Regex.IsMatch(name, "(^|[^A-Za-z0-9])" + Regex.Escape(q) + "[A-Za-z0-9]") && !Holds(name, q);
+        var prefix = pool.Concat(allCards).Where(c => (c.Type & (CardType.Xyz | CardType.Link)) != 0 && NoCondition(c))
+            .Select(c => (e: c, m: Regex.Match(Line(c), (c.Type & CardType.Xyz) != 0 ? "^2\\+? Level ([1-4]) \"([^\"]+)\" monsters$" : "^([12])\\+? \"([^\"]+)\" monsters?$")))
+            .Where(x => x.m.Success && char.IsLetter(x.m.Groups[2].Value[^1]) && !strong.Take(16).Any(s => s.Name.Contains(x.m.Groups[2].Value)))
+            .Select(x => (x.e, q: x.m.Groups[2].Value, member: pool.FirstOrDefault(c => !taken.Contains(c.Code) && (c.Type & CardType.Monster) != 0 && !c.IsExtraDeckMonster && NoRitual(c)
+                && c.Level >= 1 && c.Level <= 4 && ((x.e.Type & CardType.Xyz) == 0 || c.Level == uint.Parse(x.m.Groups[1].Value)) && Prefixed(c.Name, x.m.Groups[2].Value))))
+            .First(x => x.member != null);
+        var dPrefix = Build(Forty(Each(strong.Take(16), 1).Append((prefix.member!, 3)), prefix.e), label: "whole-word name");
+        Check($"\"{prefix.q}\" ({prefix.e.Code}, \"{Line(prefix.e)}\") does not match \"{prefix.member!.Name}\": 3 of it and 16 others leave it out ({Kept(dPrefix, prefix.e)})",
+            dPrefix.Extra.Contains(prefix.e.Code) == Br("link"));
+
+        // "including a \"<name>\" monster": out without one, in with one.
+        var incLink = pool.Concat(allCards).Where(c => (c.Type & CardType.Link) != 0 && NoCondition(c))
+            .Select(c => (e: c, m: Regex.Match(Line(c), "^2\\+? monsters, including an? \"([^\"]+)\" monster$")))
+            .Where(x => x.m.Success && !strong.Take(16).Any(s => s.Name.Contains(x.m.Groups[1].Value)))
+            .Select(x => (x.e, q: x.m.Groups[1].Value, member: pool.FirstOrDefault(c => !taken.Contains(c.Code) && (c.Type & CardType.Monster) != 0 && !c.IsExtraDeckMonster
+                && NoRitual(c) && c.Level >= 1 && c.Level <= 4 && Holds(c.Name, x.m.Groups[1].Value))))
+            .First(x => x.member != null);
+        taken.Add(incLink.member!.Code);
+        var dInc0 = Build(Forty(Each(strong.Take(16), 1), incLink.e), label: "link including name, none");
+        var dInc1 = Build(Forty(Each(strong.Take(16), 1).Append((incLink.member, 1)), incLink.e), label: "link including name");
+        Check($"\"{Line(incLink.e)}\" ({incLink.e.Code}): out over 16 monsters with no \"{incLink.q}\", in with one ({Kept(dInc0, incLink.e)}, {Kept(dInc1, incLink.e)})",
+            dInc0.Extra.Contains(incLink.e.Code) == Br("link") && dInc1.Extra.Contains(incLink.e.Code));
+
+        // A Type list ("A, B, and/or C" or "A and/or B"): a monster of the last Type counts as well as one of the first.
+        var listLink = ExtraAny(CardType.Link, "^2 [A-Z][A-Za-z -]+(, [A-Z][A-Za-z -]+)*,? and/or [A-Z][A-Za-z -]+ monsters$", "Link of \"2 <Type> and/or <Type> monsters\"", NoCondition);
+        var listNames = Regex.Split(Line(listLink).Substring(2, Line(listLink).Length - 2 - " monsters".Length), ",? and/or |, ");
+        ulong RaceOf(string n) => Ygo.Engine.Interactive.DuelText.Races.First(r => r.name == n).bit;
+        ulong listBits = listNames.Aggregate(0UL, (acc, n) => acc | RaceOf(n));
+        var listFill = Pick(16, c => Normal(c, 1, 4) && (c.Race & listBits) == 0, "Level 1-4 Normal monsters outside the Type list");
+        var firstOf = Pick(1, c => (c.Type & CardType.Monster) != 0 && !c.IsExtraDeckMonster && NoRitual(c) && c.Level >= 1 && c.Level <= 4 && (c.Race & RaceOf(listNames[0])) != 0, listNames[0])[0];
+        var lastOf = Pick(1, c => (c.Type & CardType.Monster) != 0 && !c.IsExtraDeckMonster && NoRitual(c) && c.Level >= 1 && c.Level <= 4 && (c.Race & RaceOf(listNames[^1])) != 0, listNames[^1])[0];
+        var dList1 = Build(Forty(Each(listFill, 1).Append((firstOf, 1)), listLink), label: "link type list, one");
+        var dList2 = Build(Forty(Each(listFill, 1).Append((firstOf, 1)).Append((lastOf, 1)), listLink), label: "link type list");
+        Check($"\"{Line(listLink)}\" ({listLink.Code}): out with one {listNames[0]} monster, in with one {listNames[0]} and one {listNames[^1]} ({Kept(dList1, listLink)}, {Kept(dList2, listLink)})",
+            !dList1.Extra.Contains(listLink.Code) && dList2.Extra.Contains(listLink.Code) != Br("link"));
 
         // The tribute floor.
         bool HasTribute(Deck d) => d.Main.Any(c => tribute.Any(t => t.Code == c));

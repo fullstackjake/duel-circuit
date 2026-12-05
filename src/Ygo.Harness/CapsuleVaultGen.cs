@@ -13,7 +13,7 @@ namespace Ygo.Harness;
 /// and pack), builds each pile with <see cref="AutoDeck.BuildSealed"/>, rejects a pile that fails <see cref="AutoDeck.Gate"/>,
 /// and stops at `--pools` passing pools. Prints one line a pool, the rejects, the mean Main-Deck Jaccard (multiset: the sum
 /// of the smaller copy counts over the sum of the larger, CAPSULE-LEVEL "copies counted") over all pairs, and the box's line:
-/// pass when rejects are at most 2% of attempts and the Jaccard at most 0.20. `--write` writes the vault (no elo lines, no
+/// pass when rejects are at most 15% of attempts (<see cref="MaxRejectShare"/>) and the Jaccard at most 0.20. `--write` writes the vault (no elo lines, no
 /// rated: line) to `--vault` or campaign/capsule-vault/&lt;box&gt;.txt, atomically (a temporary file, read back, then moved); a
 /// flagged box only to a `--vault` path; a target with a rated: or elo line only with `--force` (else exit 2, untouched).
 /// `--date` (default: today, local) is the only clock input.
@@ -28,8 +28,8 @@ public static class CapsuleVaultGen
     /// <summary>The generator's own salt, so a generated vault is never the fixture's.</summary>
     private const uint Salt = 0x7A2C0DEu;
 
-    /// <summary>The box passes when rejects are at most this share of attempts...</summary>
-    public const double MaxRejectShare = 0.02;
+    /// <summary>The box passes when rejects are at most this share of attempts (15%: owner decision, 2026-12-05)...</summary>
+    public const double MaxRejectShare = 0.15;
     /// <summary>...and the mean Main-Deck Jaccard is at most this.</summary>
     public const double MaxJaccard = 0.20;
 
@@ -43,6 +43,9 @@ public static class CapsuleVaultGen
         public List<string> Lines = new List<string>();
         public string Builder = AutoDeck.SealedVersion;
     }
+
+    /// <summary>Whether a box's rejects are within <see cref="MaxRejectShare"/> of its attempts (no attempts: within).</summary>
+    public static bool RejectsPass(int rejected, int attempts) => attempts == 0 || (double)rejected / attempts <= MaxRejectShare;
 
     /// <summary>The attempts allowed for <paramref name="pools"/> pools before the generator gives up.</summary>
     public static int AttemptCap(int pools) => pools * 4 + 20;
@@ -314,7 +317,7 @@ public static class CapsuleVaultGen
         }
 
         var flags = new List<string>();
-        if (share > MaxRejectShare) flags.Add($"rejects {100 * share:F1}%");
+        if (!RejectsPass(g.Rejected, g.Attempts)) flags.Add($"rejects {100 * share:F1}%");
         if (g.Jaccard > MaxJaccard) flags.Add($"Jaccard {g.Jaccard:F3}");
 
         if (write)
