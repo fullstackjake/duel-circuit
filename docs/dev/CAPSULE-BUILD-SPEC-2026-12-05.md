@@ -1,8 +1,8 @@
 # Gus's Time Capsule (JAK-54): build spec, 2026-12-05
 
 **Status: stage T0 done (the pilot and this spec); amended 2026-12-05 for the owner's four answers (§9), above all
-decision 1: a capsule counts on the clock and in the Scorebook, as the Road does (§3.7). Built so far: T1, T2, T2b and T4
-(§3.4's two "Fixed at T4" blocks); nothing is reachable from the game yet.** This spec turns
+decision 1: a capsule counts on the clock and in the Scorebook, as the Road does (§3.7). Built so far: T1, T2, T2b, T4
+(§3.4's two "Fixed at T4" blocks) and T5 (§5's "Fixed at T5" block); nothing is reachable from the game yet.** This spec turns
 [CAPSULE-SPEC-2026-11-30.md](CAPSULE-SPEC-2026-11-30.md) (the design, all 8 owner decisions taken) into stages with fixed
 interfaces, so later sessions can build side by side on files that don't overlap. Where the two disagree on *what the
 player gets*, the capsule spec wins; on *names, files and signatures*, this one wins. The pilot's report is
@@ -757,7 +757,7 @@ for the shelf, the seat card and the wall. Cursor style needs nothing extra.
 | The free seat can't farm the count | C10a: 200 free-seat capsules with full stats from 0 DP: the free seat stops being offered the moment `Dp >= 700`; challenge pay in any in-game week ≤ `week-cap`; first-time and tier pay never exceed the save-wide totals `Arbitrage.Career` already bounds; `accomplish.repeat` is 0 | Pay keeps coming while the seat stays free, or a week pays over its cap |
 | A paid capsule can't out-earn its entry for long | C10b: from a save whose first-time and tier pay are used up, 28 in-game days of paid level-0 capsules: DP falls every week (entries ≥ 700 a capsule against at most `week-cap` 1,500 a week) | DP rises over any whole week |
 | No duel is counted twice | C10c: a result recorded twice (the second `RecordDuel` returns `Recorded == false`) counts once; a duel left, then settled at load and again at the screen's opening, counts one loss as left; a forfeit counts nothing; save and load between record and count is impossible by construction (record, count, save in one call) and the scan in Har/CalendarTest.cs holds the order | The Scorebook's `duels` or the day's count moves by 2, or a forfeit moves either |
-| The same, in source | SourceGuard (in `Har/LedgerCheck.cs`, beside the Road's at :949) over `Camp/Capsule*.cs` and the Unity capsule files: none of `.Earn(`, `PayDuel`, `AddExp`, `AddWin`, `AfterDuel(`, `Calendar.Count`, `Calendar?.Count`, `TurnIfDue`, `NoteResult`, `CheckSets`, `OpenPack`, `AddPulled`, `GiveKeepsake`, `Tokens`/`Exp` writes, `LiveDuel =` (the capsule's own token is `Live`), `HoldStake`, `_library.Save`, `RecordSeen`; and the Road guard's collection rule (any `Collection` mention, Har/LedgerCheck.cs:~975) with exactly three allowed sites, named in the guard: `CapsuleRun.Pile`'s builder in `Camp/Capsule.cs`, `CapsulePlay.AutoBuild`/`DeckProblems`, and `DeckEditor.OpenCapsule`'s `pile` argument; `.Spend(` only with the two capsule kinds. `CountCareer(` is allowed in exactly two places, named in the guard: `FinishCapsuleDuel` (with `CalendarEvents.Capsule`) and `SettleCapsuleLive` (without); nowhere in `Camp/`. A probe file proves each pattern is caught | A forbidden call is added, or a third count |
+| The same, in source | SourceGuard (in `Har/LedgerCheck.cs`, beside the Road's at :949) over `Camp/Capsule*.cs` and the Unity capsule files: none of `.Earn(`, `PayDuel`, `AddExp`, `AddWin`, `AfterDuel(`, `Calendar.Count`, `Calendar?.Count`, `TurnIfDue`, `NoteResult`, `CheckSets`, `OpenPack`, `AddPulled`, `GiveKeepsake`, `Tokens`/`Exp` writes, `LiveDuel =` (the capsule's own token is `Live`), `HoldStake`, `_library.Save`, `RecordSeen`; and the Road guard's collection rule (any `Collection` mention, Har/LedgerCheck.cs:~975) with the allowed sites named in the guard (corrected at T5 against the code as built: `CapsulePlay` reads the save's salt in three methods and `CapsuleVault.cs`, which the `Capsule*.cs` pattern also covers, reads the copy limit): reading `Collection.Salt` and the constant `Collection.DeckCopies` anywhere in those files, the `Collection` type only in `CapsuleRun.Pile` in `Camp/Capsule.cs`, and `DeckEditor.OpenCapsule`'s `pile` argument; `.Spend(` only with the two capsule kinds. `CountCareer(` is allowed in exactly two places, named in the guard: `FinishCapsuleDuel` (with `CalendarEvents.Capsule`) and `SettleCapsuleLive` (without); nowhere in `Camp/`. A probe file proves each pattern is caught | A forbidden call is added, or a third count |
 | No pulled card reaches the collection | C-loops: `Profile.Collection` (count, ids, `NextId`) identical before and after every step; the deck library folder gains no file | A pile card is added, or a `.ydk` is written |
 | No payment shows a different pile | `--capsule-check` and loop C2/C4: the shelf's three pools are identical before `Start`, after `Start`, after `Forfeit`, after save and load, and after a second payment of the same capsule; only a finished capsule changes its slot | The shelf changes on pay or forfeit |
 | `--arbitrage` at 0 DP-positive | The full `--arbitrage` run (the Scorebook's and the calendar's own sources stay bounded by their own loops, `--only Career` and `--only Calendar`, which must still pass), with C9's 1-3 action search over: start (each level), win, lose, draw, forfeit, frame, New Game+, save and load, a live duel settled, an alley stake held and settled | DP rises on any sequence |
@@ -771,6 +771,57 @@ every step, then re-pay; **C3** quit and reload mid-duel (a loss, no second char
 every step; **C5** the free seat; **C6** frames and re-frames; **C7** New Game+ mid-capsule; **C8** an alley stake held
 across a capsule; **C9** the action search; **C10** the count (a-c above), the only loop that calls the calendar and the
 Scorebook.
+
+**Fixed at T5, as built (2026-12-05; the code wins over the table above where they differ):**
+- **Where it lives.** `Har/Arbitrage.Capsule.cs` (the loops; `--arbitrage --only Capsule`, and in the full run),
+  `Har/LedgerCheck.cs` (`CapsuleGuard` beside `RoadGuard`, and the step-by-step ledger proof; both run inside
+  `--campaign-test`), `Har/CapsuleSim.cs`. Every loop runs on the fixture vault (`CapsuleCheck.FixtureData`, box c2002).
+- **Loops added to the list:** **C0** proves the step guard itself catches eight kinds of sabotage; **C0b** pins the
+  owner's prices as read from `capsules.txt` (entry 700, step 200, frame 2,500, free below 700). The loops compute each
+  expected price from the rules, never from `CapsulePlay.Entry` or `FreeSeat`.
+- **The step guard** snapshots DP, both ledger books, tokens, EXP, the record, every copy's id and card code, `NextId`,
+  seen, wishlist, covers, posters, titles, the scene queue, voice counts, the Scorebook, the calendar and a capsule
+  signature, with one allowance a step kind (capsule, New Game+, stake, reload). The save-text invariant runs in C1-C6;
+  C8 and C9 compare against a control run of the same New Game+, save and stake steps without the capsule actions.
+- **C9** is every sequence of 1-3 of 24 actions from 7 start states (a rich save, 699 DP, mid-capsule, a pinned 5-0,
+  WWWW and WWWL at the seat of level 0, two pins with a frame on the lower). Its line prints how many actions were
+  refused or changed nothing (about two thirds: most actions are not legal in most states).
+- **C10b as written above does not hold for one case, and the check says so.** One capsule a day: DP falls every week
+  (measured: −3,400 to −3,700 a week). But one 700 DP capsule kept open a week by draw replays (each replay is a
+  counted duel at no fee) earned 900 DP of challenge pay that week: **+200**. It stays inside `week-cap` and under what
+  the same results earn as free duels, which is all the stretched row asserts. See §8.
+- **Break names:** `--arbitrage --only Capsule --capsule-break <name,...>` (or the environment variable
+  `CAPSULE_BREAK`), read inside `CapsuleLoops` so `Program.cs` stayed closed; the names are `Arbitrage.Breaks`. The flag
+  needs a value: `Program.cs` takes unknown arguments as deck paths.
+- **`CapsuleGuard`** scans `Camp/Capsule*.cs` (four files today, `CapsuleVault.cs` included) and the Unity files in
+  the one array at its top (`CampaignState.Capsule.cs`, `CampaignScreen.Capsule.cs`, `CampaignScreen.CapsulePacks.cs`,
+  `CampaignScreen.CapsuleWall.cs`, `DuelController.Capsule.cs`, `DeckEditor.Capsule.cs`; a listed file not there yet is
+  skipped and counted: **U1 adds a path there only for a file not on the list**). Beyond the row above it also scans
+  the holes of interpolated strings, forbids a write to `Collection.Salt`, and holds `CountCareer(` to exactly one call
+  in `FinishCapsuleDuel` (passing `CalendarEvents.Capsule`, no other event, no `?`) and exactly one in
+  `SettleCapsuleLive` (no event). Its probe has 41 forbidden forms and 13 near misses.
+- **`--capsule-sim`** also takes `--seed S`, `--vault <path>`, `--rating-error` (each pool's true Elo drawn from its
+  `se`), `--threads T`, `--career K` (K capsules in a row on one save: the repeat metric; the error is then clustered by
+  save), `--pick first|best|worst`, and `--capsule-sim --self-test [--break name,...]`. Every seat comes from
+  `CapsulePlay.Next` and every result goes through `BeginDuel`/`RecordDuel`; the model's chance must equal
+  `CapsuleSeat.Chance` at gap 0 or the run exits 1. With no vault file for the box it runs on the fixture and prints
+  `FIXTURE VAULT` at the top and beside the result. Exit codes: 0 ran, 1 an invariant broke, 2 bad arguments or an
+  unusable vault. Fixture numbers (they test the machinery, not balance; the fixture's rating SD is 79, not 100):
+  level 0 mean 2.99 wins, 9.6% 5-0, 33.8% 4-1 or better (the Level pass: 3.15 / 9.6% / 40%); levels 1-4: 2.89, 2.73,
+  2.51, 2.38 (the Level pass: 2.99, 2.79, 2.50, 2.39).
+- **Review and test pass (2026-12-05).** One Code Reviewer pass: 10 findings, all fixed (the count rule let two
+  counts through; calls hidden in interpolated strings and a salt write passed the guard; only three loops compared the
+  save text; prices came from the code under test; C9 could not reach a 5-0, a level opening or a re-frame; the
+  stretched row passed while DP rose; tokens unguarded in C10; a helper set the deck directly; scratch outside
+  `build/`). One independent test pass on a fresh build: all 25 loop break names and 13 sim break names fail their own
+  row; 20 mutations of `CapsulePlay.cs` in a scratch copy of the tree were each caught by the guard, a loop or
+  `--capsule-test`. It found two gaps, both fixed afterwards by the architect and shown to fail the same way (so that
+  last step was not independent): a direct `Dp` write inside an interpolated string passed every scan (the guard now has
+  a Dp-write rule, in holes too), and a loop that threw on an engine bug ended the run with a crash (now a FAIL line
+  and exit 1). Left as they are: `--campaign-test` alone does not catch rule bugs in prices, the free seat, the shelf
+  or frames, so capsule changes need `--arbitrage --only Capsule` and `--capsule-test` too; a hand-written vault whose
+  `rated:` line does not say `fixture` is reported as measured; the band reading is printed even for a handful of runs;
+  under some engine bugs `--capsule-test` crashes instead of failing (T4's file).
 
 ## 6. Measuring plan (T6)
 
@@ -853,6 +904,14 @@ timeout is `raw == -1` with no exception).
   rule), so `own` accomplishments are not met with a pile. The other reading (you built it, so it is yours) is one word.
 - **Open, with a default:** taking the day makes a capsule compete with the day's other play; the sink model (62-87k
   over 60 capsules) assumed no such cost and was not rerun. Default: leave the entry prices as decided.
+- **Open, for the owner (T5, measured on the fixture):** a capsule stretched by draws can out-earn its entry in a week
+  (+200 DP with 48 forced draw replays: 900 of challenge pay against 700). Default: accepted, because the pay is the
+  calendar's own, inside `week-cap`, no more than the same duels earn free, and the pilot saw 0 draws in 9,000 duels.
+  The smallest rule that closes it: a draw's replay is not counted by the calendar for a capsule.
+- **Open, with a default (T5, measured):** the free seat from 0 DP. A fresh save's first free capsule paid 3,250 DP in
+  first-time accomplishments and the seat closed at once; with first-time pay used up, 200 capsules moved a save from 0
+  to 400 DP (challenge pay 41,700 against 41,300 of entries; never offered at 700 or more; no week over the cap; no
+  repeat pay). Default: accepted as grind income (owner, "farming is OK").
 - Not read: how `event-duels 8` behaves when one capsule day runs past eight duels (draw replays); it is the Road's
   rule and the Road's tests cover it, but nobody ran a capsule through it.
 - This spec's sizes and hours: all guesses.
