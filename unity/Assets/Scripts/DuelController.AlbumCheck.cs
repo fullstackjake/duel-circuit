@@ -2124,7 +2124,7 @@ namespace YgoCampaign.Game
             var parsed = covers.Select(cv => (cv, look: CoverLook.Parse(cv.Look, cv.Tier == CoverTier.Premium, cv.Id))).ToList();
             Report($"covers.txt: {covers.Count} covers (1 default, {covers.Count(x => x.Tier == CoverTier.Earned)} earned, {covers.Count(x => x.Tier == CoverTier.Premium)} premium), every look word drawn"
                    + string.Concat(parsed.Where(x => x.look.Unknown.Count > 0).Select(x => $"; {x.cv.Id} unknown: {string.Join(",", x.look.Unknown)}")),
-                covers.Count == 13 && covers.Count(x => x.Tier == CoverTier.Default) == 1 && parsed.All(x => x.look.Unknown.Count == 0));
+                covers.Count == 14 && covers.Count(x => x.Tier == CoverTier.Default) == 1 && parsed.All(x => x.look.Unknown.Count == 0)); // 14: Gus's Back Room (JAK-54 T4)
             {
                 AlbumMaterials.Warm();
                 for (int i = 0; i < 30 && AlbumMaterials.DebugPaintMs <= 0; i++) yield return new WaitForSecondsRealtime(0.1f);
