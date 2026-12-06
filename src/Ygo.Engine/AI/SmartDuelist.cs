@@ -260,11 +260,26 @@ namespace Ygo.Engine.AI
                 && _playbook?.RouteStepLocked(p) != true && _playbook?.RuleLocked(p) != true)
             {
                 var usual = IdleCore(p, dryRun: true);
-                var planned = _planner.Choose(p, me, usual, Exposure(me), out var why, Board.Turn);
-                if (planned != null && Blunder(p, planned, me) is string notThat)
+                var planned = _planner.Choose(p, me, usual, Exposure(me), out var why, Board.Turn,
+                    r => Blunder(p, r, me, planned: true) == null && !PlaybookVetoes(p, r));
+                if (planned != null && Blunder(p, planned, me, planned: true) is string notThat)
                 {
                     Decide($"(planned line rejected: {notThat})");
                     planned = null;
+                }
+                // Ending the turn: the Traps and Quick-Plays the usual bot would Set go down first, one per menu (the
+                // planner decides again at the next one).
+                if (planned != null && (IdleAction)(BitConverter.ToInt32(planned, 0) & 0xffff) == IdleAction.ToEndPhase)
+                {
+                    var free = FreeSpellZones(me);
+                    for (int i = 0; i < p.SpellSettable.Count && free > 0; i++)
+                    {
+                        var set = Responses.Idle(IdleAction.SetSpellTrap, i);
+                        if (!WorthSetting(p, i) || Blunder(p, set, me) != null) continue;
+                        _actionsThisPhase++;
+                        Decide($"sets {Name(p.SpellSettable[i].Code)} (before ending the turn)");
+                        return set;
+                    }
                 }
                 if (planned != null)
                 {
@@ -385,16 +400,10 @@ namespace Ygo.Engine.AI
                     Consider(score, $"sp:{c.Code}", Responses.Idle(IdleAction.SpecialSummon, i), $"Special Summons {info.Name}");
                 }
 
-                int freeSpellZones = 5 - Board.Players[me].SpellTraps.Take(5).Count(c => c != null);
+                int freeSpellZones = FreeSpellZones(me);
                 for (int i = 0; i < p.SpellSettable.Count && freeSpellZones > 0; i++)
-                {
-                    var info = _cards.Get(p.SpellSettable[i].Code);
-                    if (info == null || _playbook?.Vetoes(IdleAction.SetSpellTrap, info.Code) == true) continue;
-                    var traits = CardTraits.Of(info);
-                    bool worthSetting = (info.Type & CardType.Trap) != 0 || traits.Has(Trait.QuickPlay);
-                    if (worthSetting)
-                        Consider(30, $"set:{info.Code}:{i}", Responses.Idle(IdleAction.SetSpellTrap, i), $"sets {info.Name}");
-                }
+                    if (WorthSetting(p, i))
+                        Consider(30, $"set:{p.SpellSettable[i].Code}:{i}", Responses.Idle(IdleAction.SetSpellTrap, i), $"sets {Name(p.SpellSettable[i].Code)}");
 
                 int oppBest = OpponentBestAttack(me);
                 for (int i = 0; i < p.Repositionable.Count; i++)
@@ -438,6 +447,43 @@ namespace Ygo.Engine.AI
                 return Responses.Idle(IdleAction.ToEndPhase);
             }
             return Responses.Idle(IdleAction.ToBattlePhase);
+        }
+
+        /// <summary>Free Spell/Trap Zones (not the Field Zone).</summary>
+        private int FreeSpellZones(int me) => 5 - Board.Players[me].SpellTraps.Take(5).Count(c => c != null);
+
+        /// <summary>
+        /// A card in hand worth Setting in the Main Phase: a Trap or a Quick-Play the playbook doesn't veto (the zone and the
+        /// blunder check are the caller's). IdleCore's Sets and the Sets made before a planned end of turn share it.
+        /// </summary>
+        private bool WorthSetting(IdlePrompt p, int i)
+        {
+            var info = _cards.Get(p.SpellSettable[i].Code);
+            if (info == null || _playbook?.Vetoes(IdleAction.SetSpellTrap, info.Code) == true) return false;
+            return (info.Type & CardType.Trap) != 0 || CardTraits.Of(info).Has(Trait.QuickPlay);
+        }
+
+        /// <summary>Whether the deck playbook vetoes a Main Phase action, checked the way IdleCore and ConsiderNormalSummon do.</summary>
+        private bool PlaybookVetoes(IdlePrompt p, byte[] response)
+        {
+            if (_playbook == null) return false;
+            int value = BitConverter.ToInt32(response, 0);
+            int index = value >> 16;
+            switch ((IdleAction)(value & 0xffff))
+            {
+                case IdleAction.Activate when index < p.Activatable.Count:
+                    return _playbook.Vetoes(IdleAction.Activate, p.Activatable[index].Card.Code, p.Activatable[index].Description);
+                case IdleAction.Summon when index < p.Summonable.Count:
+                    return _playbook.Vetoes(IdleAction.Summon, p.Summonable[index].Code);
+                case IdleAction.SetMonster when index < p.MonsterSettable.Count:
+                    return _playbook.Vetoes(IdleAction.Summon, p.MonsterSettable[index].Code); // ConsiderNormalSummon's check
+                case IdleAction.SpecialSummon when index < p.SpSummonable.Count:
+                    return _playbook.Vetoes(IdleAction.SpecialSummon, p.SpSummonable[index].Code);
+                case IdleAction.SetSpellTrap when index < p.SpellSettable.Count:
+                    return _playbook.Vetoes(IdleAction.SetSpellTrap, p.SpellSettable[index].Code);
+                default:
+                    return false;
+            }
         }
 
         /// <summary>Remembers a Special Summon just chosen, so its material selection can follow the playbook.</summary>
@@ -589,12 +635,18 @@ namespace Ygo.Engine.AI
                 int cost = myMonsterValues.Take(tributes).Sum();
                 if (tributes > 0 && info.Attack - cost <= 300) continue;
 
-                if (t.Has(Trait.HandTrap)) continue; // a hand trap is worth far more in hand than as a body
-                double score = 60 + info.Attack / 1000.0 + (t.Has(Trait.OnSummonTrigger) ? 2 : 0);
+                // A hand trap is worth far more in hand than as a body; a hand support card with nothing to support is a
+                // body for now, played only when no ordinary monster is (see SpareHandSupport).
+                bool spareSupport = t.Has(Trait.HandTrap) && SpareHandSupport(info, me);
+                if (t.Has(Trait.HandTrap) && !spareSupport) continue;
+                double score = 60 + info.Attack / 1000.0 + (t.Has(Trait.OnSummonTrigger) ? 2 : 0) - (spareSupport ? HandSupportPenalty : 0);
                 // Low on LP, nobody risks a weak monster in Attack Position: it gets attacked and the damage could be fatal.
                 bool lowLp = Board.Players[me].LifePoints <= Math.Max(2000, oppBest);
                 double bias = lowLp ? Math.Min(0, AttackPositionBias) : AttackPositionBias;
                 bool attackWorthy = info.Attack + bias >= oppBest || !HasMonsters(opp) || (t.Has(Trait.OnSummonTrigger) && !lowLp);
+                // A spare hand support card with next to no ATK (Thunder Dragonmatrix 0/2000) isn't sent out face-up just
+                // because the opponent has no monsters: it's Set.
+                if (spareSupport && !HasMonsters(opp) && info.Attack < SpareSupportAttackFloor) attackWorthy = false;
                 if (attackWorthy)
                 {
                     consider(score, $"ns:{c.Code}", Responses.Idle(IdleAction.Summon, i), $"Normal Summons {info.Name}");

@@ -35,8 +35,13 @@ namespace Ygo.Engine.AI
         /// <summary>The LP we can afford to pay or lose and still survive our own upkeep.</summary>
         private int SpareLifePoints(int me) => Board.Players[me].LifePoints - OwnUpkeep(me);
 
-        /// <summary>Why a Main Phase action would be a blunder, or null if it's fine.</summary>
-        private string? Blunder(IdlePrompt p, byte[] response, int me)
+        /// <summary>
+        /// Why a Main Phase action would be a blunder, or null if it's fine. <paramref name="planned"/>: the action is the
+        /// planner's pick, not the usual bot's own; then a hand trap is never Summoned or Set, spare hand support included
+        /// (the planner scores face-up ATK in full and never sees the next attack: it sent Machina Resavenger face-up into
+        /// bigger monsters, JAK-104). The usual bot's own choice (ConsiderNormalSummon) places a spare one sensibly.
+        /// </summary>
+        private string? Blunder(IdlePrompt p, byte[] response, int me, bool planned = false)
         {
             if (!UseRulesSense) return null;
             int value = BitConverter.ToInt32(response, 0);
@@ -65,9 +70,13 @@ namespace Ygo.Engine.AI
             }
 
             if (action == IdleAction.SpecialSummon && c.Location == Location.Extra && DowngradeBlunder(info, me) is string down) return down;
-            // A hand trap (Ash Blossom, Effect Veiler) works from the hand; Summoned or Set it's a weak body.
+            // A hand trap (Ash Blossom, Effect Veiler) works from the hand; Summoned or Set it's a weak body. Not a hand
+            // support card with no monster of ours to support (see IsHandSupport): that one is just a monster for now.
             if ((action == IdleAction.Summon || action == IdleAction.SetMonster) && CardTraits.Of(info).Has(Trait.HandTrap))
-                return $"{info.Name} is a hand trap: it's kept in hand";
+            {
+                if (!SpareHandSupport(info, me)) return $"{info.Name} is a hand trap: it's kept in hand";
+                if (planned) return $"{info.Name} is hand support: only the usual play Summons or Sets it";
+            }
 
             // A monster that burns its owner each Standby Phase, or locks our own Special Summons: a race. Worth it when
             // it should win before it kills us (see Race); not when it just hands the opponent the duel.
@@ -87,6 +96,141 @@ namespace Ygo.Engine.AI
                 }
             return null;
         }
+
+        // ---------------------------------------------------------------- Hand support
+
+        private static readonly System.Text.RegularExpressions.Regex SelfDiscard = new System.Text.RegularExpressions.Regex(
+            @"discard this card|send this card from your hand", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>
+        /// A monster of ours named as the one helped or needed: "(a LIGHT / 1 "Machina") monster you control", "your ("Gouki")
+        /// monster", "1 "Black Luster Soldier" monster or "Gaia The Fierce Knight" monster you control", "a LIGHT or DARK monster
+        /// you control". Group attr: the Attributes it accepts; group arch: the archetypes it accepts (each capture is one
+        /// alternative). Not "your opponent's monster". Case-sensitive: Attributes are written in capitals.
+        /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex OurMonster = new System.Text.RegularExpressions.Regex(
+            @"(?:\b(?:(?<attr>" + Attributes + @")(?:,\s*|,?\s+or\s+))*(?<attr>" + Attributes + @")\s+)?"
+            + @"(?:(?:""(?<arch>[^""]+)""(?:\s+monsters?)?(?:,\s*|,?\s+or\s+))*""(?<arch>[^""]+)""\s+)?monsters? you control\b"
+            + @"|\byour\s+(?:(?<attr>" + Attributes + @")\s+)?(?:""(?<arch>[^""]+)""\s+)?monsters?\b",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private const string Attributes = "LIGHT|DARK|WATER|FIRE|EARTH|WIND|DIVINE";
+
+        /// <summary>What the hand effect does that makes it a real hand trap: negates, or acts on the opponent's cards.</summary>
+        private static readonly System.Text.RegularExpressions.Regex Hostile = new System.Text.RegularExpressions.Regex(
+            @"negate|your opponent controls|your opponent's (?:field|GY|Graveyard|hand|Deck)\b|opponent's GY|on the field|attacking monster",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>Sentences, split at a full stop outside quotes or at a line break (card names hold full stops: "D.D. Crow").</summary>
+        private static List<string> Sentences(string text)
+        {
+            var list = new List<string>();
+            var current = new System.Text.StringBuilder();
+            bool quoted = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '"') quoted = !quoted;
+                if (ch == '\n' || ch == '\r') { if (current.Length > 0) list.Add(current.ToString()); current.Clear(); quoted = false; continue; }
+                current.Append(ch);
+                if (ch == '.' && !quoted && (i + 1 == text.Length || char.IsWhiteSpace(text[i + 1])))
+                {
+                    list.Add(current.ToString());
+                    current.Clear();
+                }
+            }
+            if (current.Length > 0) list.Add(current.ToString());
+            return list;
+        }
+
+        /// <summary>
+        /// A hand trap (by <see cref="Trait.HandTrap"/>'s text test) whose hand effect helps or needs a monster of ours rather
+        /// than stopping the opponent: every sentence that sends it from the hand names a monster we control ("1 "Machina"
+        /// monster you control", "your "Gouki" monster", "a LIGHT monster you control") and, from the self-discard on,
+        /// neither negates nor acts on the opponent's cards. Machina Resavenger and Gouki Iron Claw were never Normal Summoned
+        /// or Set with no such monster out (JAK-104); also Honest (never spare though: see ReturnsItself) and Blackwing - Kalut the Moon Shadow. Not Ash Blossom,
+        /// Effect Veiler, Maxx "C", Ghost Ogre, Droll &amp; Lock Bird, D.D. Crow, Kuriboh. Text only: the caller checks the trait.
+        /// </summary>
+        public static bool IsHandSupport(CardInfo info) => HandSupportNeeds(info) != null;
+
+        /// <summary>
+        /// A card whose own effect returns it from the field to the hand (Honest: "return this face-up card from the field to
+        /// the hand"). Never spare: Summoned, it would only bounce itself back and waste the Normal Summon. Any "return this
+        /// (face-up) card to the hand" counts, also ones about other situations (the safe direction: it stays in hand).
+        /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex ReturnsItself = new System.Text.RegularExpressions.Regex(
+            @"return this (?:face-up )?card (?:from the field )?to (?:the|your) hand", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>
+        /// For a hand support card (see IsHandSupport), the monsters of ours it can apply to, as alternatives (any one face-up
+        /// match makes it live): an archetype, an Attribute bit, both, or neither (any monster); else null. In a sentence that
+        /// names an archetype or Attribute, only the named ones count ("your monster" later in Gouki Iron Claw's sentence
+        /// doesn't widen "your "Gouki" monster"). Races and Levels aren't read: any face-up monster.
+        /// </summary>
+        private static List<(string? archetype, uint attribute)>? HandSupportNeeds(CardInfo info)
+        {
+            if ((info.Type & CardType.Monster) == 0) return null;
+            var needs = new List<(string?, uint)>();
+            bool any = false;
+            foreach (var sentence in Sentences(info.Text))
+            {
+                var discard = SelfDiscard.Match(sentence);
+                if (!discard.Success) continue;
+                if (Hostile.IsMatch(sentence.Substring(discard.Index))) return null;
+                var ours = OurMonster.Matches(sentence);
+                if (ours.Count == 0) return null;
+                var named = new List<(string?, uint)>();
+                foreach (System.Text.RegularExpressions.Match m in ours)
+                {
+                    var archetypes = m.Groups["arch"].Captures.Cast<System.Text.RegularExpressions.Capture>().Select(c => (string?)c.Value).ToList();
+                    var attributes = m.Groups["attr"].Captures.Cast<System.Text.RegularExpressions.Capture>().Select(c => AttributeBit(c.Value)).ToList();
+                    if (archetypes.Count == 0) archetypes.Add(null);
+                    if (attributes.Count == 0) attributes.Add(0);
+                    foreach (var a in archetypes)
+                        foreach (var b in attributes)
+                            if (a != null || b != 0) named.Add((a, b));
+                }
+                if (named.Count == 0) any = true;
+                needs.AddRange(named);
+            }
+            if (needs.Count == 0 && !any) return null;
+            if (any) needs.Add((null, 0));
+            return needs;
+        }
+
+        private static uint AttributeBit(string name) => name switch
+        {
+            "EARTH" => 0x01, "WATER" => 0x02, "FIRE" => 0x04, "WIND" => 0x08, "LIGHT" => 0x10, "DARK" => 0x20, "DIVINE" => 0x40,
+            _ => 0,
+        };
+
+        /// <summary>
+        /// A hand support card (see IsHandSupport) with nothing to support: no face-up monster of ours that it could apply to
+        /// (a member of the archetype it names, of the Attribute it names, or else any). Then it's just a monster: Summoned or
+        /// Set after every ordinary monster (HandSupportPenalty). With a monster to support, it stays in hand as before.
+        /// </summary>
+        private bool SpareHandSupport(CardInfo info, int me)
+        {
+            var needs = HandSupportNeeds(info);
+            if (needs == null || ReturnsItself.IsMatch(info.Text)) return false;
+            foreach (var (_, mine) in Monsters(me))
+            {
+                if (!mine.IsFaceUp || _cards.Get(mine.Code) is not CardInfo own) continue;
+                foreach (var (archetype, attribute) in needs)
+                    if ((archetype == null || Drawbacks.IsMember(own, archetype)) && (attribute == 0 || (own.Attribute & attribute) != 0))
+                        return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Score cut for Summoning or Setting a spare hand support card (see SpareHandSupport): under every other monster
+        /// play (Normal Summon 60 + ATK/1000, a Set 5 less), still over Setting a Spell/Trap (30).
+        /// </summary>
+        private const double HandSupportPenalty = 8;
+
+        /// <summary>A spare hand support card under this ATK is Set rather than Summoned face-up into an empty field.</summary>
+        private const int SpareSupportAttackFloor = 1000;
 
         /// <summary>
         /// The race a risky monster starts: how many of our turns it takes to win with it on the field (the clock),

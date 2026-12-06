@@ -112,8 +112,13 @@ namespace Ygo.Engine.AI
             public bool OpponentShownInterruptions;
         }
 
-        /// <summary>A clearly better Main Phase action than <paramref name="usual"/>, or null to keep it.</summary>
-        public byte[]? Choose(IdlePrompt prompt, int me, byte[] usual, Exposure exposure, out string why, int turn = -1)
+        /// <summary>
+        /// A clearly better Main Phase action than <paramref name="usual"/>, or null to keep it. <paramref name="allowed"/>: the
+        /// actions the duelist would really make (not a blunder, not vetoed by its playbook); only the "alone" lines that stand
+        /// in for ending the turn are filtered by it (see BestAlone). Null: all.
+        /// </summary>
+        public byte[]? Choose(IdlePrompt prompt, int me, byte[] usual, Exposure exposure, out string why, int turn = -1,
+            Func<byte[], bool>? allowed = null)
         {
             if (ComboSearch && turn >= 0)
             {
@@ -122,7 +127,7 @@ namespace Ygo.Engine.AI
             }
             var candidates = MainCandidates(prompt);
             if (!candidates.Any(c => c.Response.SequenceEqual(usual))) candidates.Insert(0, new Candidate(usual, "usual"));
-            var best = Decide(candidates, prompt, me, c => c.Response.SequenceEqual(usual), exposure, out why, kind: "main");
+            var best = Decide(candidates, prompt, me, c => c.Response.SequenceEqual(usual), exposure, out why, kind: "main", allowed: allowed);
             return best?.Response;
         }
 
@@ -188,7 +193,7 @@ namespace Ygo.Engine.AI
         }
 
         private Candidate? Decide(List<Candidate> candidates, Prompt prompt, int me, Func<Candidate, bool> isUsual,
-            Exposure exposure, out string why, double? margin = null, string kind = "")
+            Exposure exposure, out string why, double? margin = null, string kind = "", Func<byte[], bool>? allowed = null)
         {
             why = "";
             if (candidates.Count < 2) return null;
@@ -215,17 +220,28 @@ namespace Ygo.Engine.AI
                     }
                 }
                 var chosen = best == null || isUsual(best) || bestScore < usualScore + (margin ?? OverrideMargin) ? null : best;
+                string? aloneWhy = null;
+                if (chosen != null && kind == "main" && IsEndTurn(chosen.Response)
+                    && BestAlone(scored, chosen, bestScore, prompt, me, exposure, allowed) is (Candidate alone, double aloneScore))
+                {
+                    aloneWhy = $"{alone.Label}, then stop (+{aloneScore - bestScore:F0} over ending the turn)";
+                    chosen = alone;
+                    // The row of the move made shows the score it was made on (the replay analyzer reads Final).
+                    if (report != null) report[scored.FindIndex(x => x.c == alone)].Final = aloneScore;
+                }
                 if (report != null)
                 {
                     for (int k = 0; k < scored.Count; k++) report[k].Usual = isUsual(scored[k].c);
                     Scored!.Invoke(new PlannerDecision
                     {
                         Kind = kind, Scores = report, Margin = margin ?? OverrideMargin,
-                        Chosen = chosen == null ? null : report[scored.FindIndex(x => x.c == chosen)],
+                        Chosen = chosen == null || isUsual(chosen) ? null : report[scored.FindIndex(x => x.c == chosen)],
                     });
                 }
                 if (chosen == null) return null;
-                why = $"{chosen.Label} (+{bestScore - usualScore:F0} over the usual play)";
+                // The usual play may be the "alone" pick: then the bot plays it anyway, and the planner keeps out of it.
+                if (isUsual(chosen)) return null;
+                why = aloneWhy ?? $"{chosen.Label} (+{bestScore - usualScore:F0} over the usual play)";
                 return chosen;
             }
             finally
@@ -237,13 +253,41 @@ namespace Ygo.Engine.AI
             }
         }
 
+        /// <summary>Ending the turn from the Main Phase.</summary>
+        private static bool IsEndTurn(byte[] response) =>
+            (IdleAction)(BitConverter.ToInt32(response, 0) & 0xffff) == IdleAction.ToEndPhase;
+
+        /// <summary>
+        /// When the planner would end the turn from the Main Phase: the best other candidate played as "that action alone"
+        /// (the action, then the End Phase at each later Main Phase menu of ours; every other answer as usual), if it scores
+        /// strictly more than ending the turn (ties: the earliest). Every other line finishes the turn with the generic bot,
+        /// so one step it always takes (Upstart Goblin: 1000 LP to the opponent) made the only line without it, ending the
+        /// turn, beat them all and threw away a Normal Summon too (JAK-104). Null: end the turn (also if a replay diverged).
+        /// Only candidates <paramref name="allowed"/> passes are played (the duelist would refuse the rest, e.g. Setting a hand
+        /// trap, and fall back to its usual line). When one is picked, Decide writes its alone score into its reported row's
+        /// Final (with Scored on), so the row of the move made is the best row.
+        /// </summary>
+        private (Candidate c, double score)? BestAlone(List<(Candidate c, double score)> scored, Candidate endTurn, double endScore,
+            Prompt prompt, int me, Exposure exposure, Func<byte[], bool>? allowed)
+        {
+            var others = scored.Where(x => x.c != endTurn && (allowed == null || allowed(x.c.Response))).Select(x => x.c).ToList();
+            if (others.Count == 0) return null;
+            var alone = ScoreCandidates(others, prompt, me, exposure, null, alone: true);
+            if (alone == null) return null;
+            (Candidate c, double score)? best = null;
+            foreach (var x in alone)
+                if (x.score > endScore && (best == null || x.score > best.Value.score)) best = x;
+            return best;
+        }
+
         /// <summary>
         /// Each candidate's score (at most <see cref="MaxCandidates"/>, in order): its rollout, less its risk, blended with
         /// the interrupted rollout by how likely an interruption is. Null if a rollout's replay diverged. With
-        /// <paramref name="report"/>, each score is also written down there (for <see cref="Scored"/>).
+        /// <paramref name="report"/>, each score is also written down there (for <see cref="Scored"/>). With
+        /// <paramref name="alone"/>, each rollout ends the turn at our next Main Phase menu (see <see cref="BestAlone"/>).
         /// </summary>
         private List<(Candidate c, double score)>? ScoreCandidates(List<Candidate> candidates, Prompt prompt, int me, Exposure exposure,
-            List<PlannerScore>? report)
+            List<PlannerScore>? report, bool alone = false)
         {
             // Chance the opponent stops our first interruptible step: more cards in hand, more risk, and
             // much more once they've shown they play hand traps or negations.
@@ -254,13 +298,13 @@ namespace Ygo.Engine.AI
             double lethalCharge = double.MaxValue;
             foreach (var c in candidates.Take(MaxCandidates))
             {
-                var plain = Rollout(c, prompt, me, blocked: 0, out var firstInterruptible);
+                var plain = Rollout(c, prompt, me, blocked: 0, out var firstInterruptible, alone);
                 if (plain == null) return null;
                 double score = plain.Value - c.Risk;
                 double? interruptedScore = null;
                 if (interruptChance > 0 && firstInterruptible != 0)
                 {
-                    var interrupted = Rollout(c, prompt, me, firstInterruptible, out _);
+                    var interrupted = Rollout(c, prompt, me, firstInterruptible, out _, alone);
                     if (interrupted == null) return null;
                     interruptedScore = interrupted.Value;
                     score = (1 - interruptChance) * score
@@ -402,9 +446,10 @@ namespace Ygo.Engine.AI
         /// <summary>
         /// Board score at the end of this turn after taking <paramref name="candidate"/>; null if the replay
         /// diverged. With <paramref name="blocked"/> set, that card's effects are treated as negated.
-        /// <paramref name="firstInterruptible"/> reports our first interruptible activation in the line.
+        /// <paramref name="firstInterruptible"/> reports our first interruptible activation in the line. With
+        /// <paramref name="alone"/>, our later Main Phase menus this turn answer "End Phase" (see <see cref="BestAlone"/>).
         /// </summary>
-        private double? Rollout(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible)
+        private double? Rollout(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone = false)
         {
             Rollouts++;
             uint first = 0;
@@ -415,7 +460,7 @@ namespace Ygo.Engine.AI
             IDuelist policy = new SmartDuelist("plan", 7 + me, ctx, null, _style, _playbook()) { UseRemovalTiming = RemovalTiming, UseCardIdentity = CardIdentity, UseIndestructibleSense = IndestructibleSense, UseBattleTriggerSense = BattleTriggerSense, UseDeckSetSense = DeckSetSense, UseRecoverySense = RecoverySense, UseActivationWindowSense = ActivationWindowSense, UseSelfDamageSense = SelfDamageSense };
             if (blocked != 0) policy = new NegatingPolicy(policy, blocked);
             IDuelist[] seats = new IDuelist[2];
-            seats[me] = new FedDuelist(feed, policy, ctx, me);
+            seats[me] = new FedDuelist(feed, policy, ctx, me) { EndAtMainPhase = alone };
             IDuelist opponent = ModelOpponent
                 ? new PublicResponder(new SmartDuelist("plan-opponent", 8 - me, ctx, null, Personality.Balanced, null), _recipe.Cards)
                 : new PassiveDuelist(_recipe.Cards);
@@ -610,6 +655,9 @@ namespace Ygo.Engine.AI
                 _seat = seat;
             }
 
+            /// <summary>After the planned answer, our Main Phase menus end the turn (the rollout ends this seat's turn there).</summary>
+            public bool EndAtMainPhase { get; set; }
+
             public void OnPhaseChanged() => _policy.OnPhaseChanged();
 
             public byte[]? Respond(Prompt prompt, int attempt)
@@ -620,6 +668,8 @@ namespace Ygo.Engine.AI
                     if (replayed != null) return replayed;
                     if (_feed.Diverged) return Responses.NoChain();
                 }
+                if (EndAtMainPhase && attempt == 0 && prompt is IdlePrompt idle && idle.Player == _seat && idle.CanEndPhase)
+                    return Responses.Idle(IdleAction.ToEndPhase);
                 // Answers that belong to the planned attack.
                 var follow = _feed.PendingFollowUp;
                 if (follow != null && prompt.Player == _seat && attempt == 0)
