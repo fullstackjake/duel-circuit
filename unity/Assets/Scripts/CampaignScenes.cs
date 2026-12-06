@@ -303,7 +303,7 @@ namespace YgoCampaign.Game
             TextsLine = texts;
             if (texts.Length > 0)
             {
-                var line = Ui.Text(Ui.Box(root, 80, 904, 780, 30), texts, TextRole.Body, T.Warn, TextAnchor.MiddleLeft);
+                var line = Ui.Text(Ui.Box(root, 80, 904, 780, 36), texts, TextRole.Body, T.Warn, TextAnchor.MiddleLeft); // two Floor lines fit: a long list of names used to be cut
                 line.resizeTextForBestFit = true;
                 line.resizeTextMinSize = UiTheme.Floor;
                 line.resizeTextMaxSize = UiTheme.Size(TextRole.Body);

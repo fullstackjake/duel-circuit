@@ -553,7 +553,7 @@ namespace YgoCampaign.Game
             string wantWorst = "";
             IEnumerator Layout(int w, int h, bool worst)
             {
-                Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
                 yield return new WaitForSecondsRealtime(1.0f);
                 yield return OpenScreen();
                 if (!worst) profile.Seen.Remove(GameCalendar.CloseUpSeenKey);
@@ -685,7 +685,7 @@ namespace YgoCampaign.Game
                 {
                     foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
                     {
-                        Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                        Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
                         yield return new WaitForSecondsRealtime(1.0f);
                         if (redo != null) yield return redo();
                         yield return Shot($"{name}-{w}x{h}");

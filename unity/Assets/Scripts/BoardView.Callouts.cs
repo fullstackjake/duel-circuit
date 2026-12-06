@@ -122,6 +122,10 @@ namespace YgoCampaign.Game
         private static void FitCalloutText(Callout c)
         {
             if (c.Body == null || !c.Body.TryGetComponent<Text>(out var body)) return;
+            // A box squeezed below one line (the stack gave way over the board) shows no text: a letter or two would draw in it.
+            bool oneLine = c.Body.rect.height >= UiTheme.Floor + 2;
+            if (body.enabled != oneLine) body.enabled = oneLine;
+            if (!oneLine) return;
             var key = new Vector3(c.Body.rect.width, c.Body.rect.height, body.pixelsPerUnit);
             if (key == c.FittedFor) return; // fitted already for this box at this scale
             c.FittedFor = key;

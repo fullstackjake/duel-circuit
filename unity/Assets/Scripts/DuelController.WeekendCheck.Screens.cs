@@ -59,7 +59,7 @@ namespace YgoCampaign.Game
             IEnumerator Size(int w, int h)
             {
                 if (Screen.width == w && Screen.height == h) yield break;
-                Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
                 yield return new WaitForSecondsRealtime(1.0f);
             }
             IEnumerator ReadStory()

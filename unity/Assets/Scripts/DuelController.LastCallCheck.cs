@@ -494,7 +494,7 @@ namespace YgoCampaign.Game
             Force(LastCall.BoxEnd);
             foreach (var (w, h) in new[] { (1280, 720), (1600, 900), (1920, 1080), (2560, 1440) })
             {
-                Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
                 yield return new WaitForSecondsRealtime(1.0f);
                 yield return Visit();
                 var over = _shop.DebugListOverflow();

@@ -95,7 +95,7 @@ namespace YgoCampaign.Game
             Profile? Saved() => Profile.Load(_campaign.SavePath);
             int CountOf(Profile pr, int rank) => pr.Collection.All.Count(c => c.Keepsake == AlbumRoad.KeepsakeId(rank));
 
-            Screen.SetResolution(1280, 720, FullScreenMode.Windowed);
+            Screen.SetResolution(TourW(1280, 720), TourH(1280, 720), FullScreenMode.Windowed);
             speedIndex = Speeds.Length - 1;
             UpdateControls();
             yield return new WaitForSecondsRealtime(1.2f);

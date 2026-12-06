@@ -305,7 +305,8 @@ namespace YgoCampaign.Game
         {
             yield return null;
             Canvas.ForceUpdateCanvases();
-            var boxes = _about.DebugBoxes(reader);
+            // The letterbox's bar fills (a window taller than 16:9) lie outside the layout on purpose.
+            var boxes = _about.DebugBoxes(reader).Where(b => !b.what.StartsWith("LetterboxFill", System.StringComparison.Ordinal)).ToList();
             var overlaps = new List<string>();
             for (int i = 0; i < boxes.Count; i++)
                 for (int j = i + 1; j < boxes.Count; j++)

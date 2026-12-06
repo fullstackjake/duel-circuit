@@ -71,25 +71,35 @@ namespace YgoCampaign.Game
             for (int i = 0; i < _root.childCount; i++)
             {
                 var child = _root.GetChild(i) as RectTransform;
-                if (child == null) continue;
-                // Runs the root's full height (a dim, a backdrop, a side panel), at no offset of its own (the fills don't).
-                bool full = child.anchorMin.y == 0 && child.anchorMax.y == 1 && child.offsetMin.y == 0 && child.offsetMax.y == 0;
-                if (!full || !child.gameObject.activeSelf) continue;
+                if (child == null || !RunsFullHeight(child)) continue;
                 Fill(child, bar);
                 if (bar > 0) _filled.Add(child);
+                if (child.GetComponent<Graphic>() != null) continue;
+                // A plain full-height container (a "View") passes through: its own full-height Background fills the bars too.
+                for (int j = 0; j < child.childCount; j++)
+                {
+                    var inner = child.GetChild(j) as RectTransform;
+                    if (inner == null || !RunsFullHeight(inner) || inner.GetComponent<Graphic>() == null) continue;
+                    Fill(inner, bar);
+                    if (bar > 0) _filled.Add(inner);
+                }
             }
             // Children that stopped qualifying (moved, resized, gone), or every one when the bars went: their fills off.
             _stale.Clear();
             foreach (var t in _filled)
             {
                 if (t == null) { _stale.Add(t!); continue; }
-                bool still = bar > 0 && (t == _root || t.parent == _root && t.anchorMin.y == 0 && t.anchorMax.y == 1 && t.offsetMin.y == 0 && t.offsetMax.y == 0);
+                bool still = bar > 0 && (t == _root || RunsFullHeight(t) && (t.parent == _root || t.parent.parent == _root && t.parent.GetComponent<Graphic>() == null && RunsFullHeight((RectTransform)t.parent)));
                 if (still) continue;
                 Unfill(t);
                 _stale.Add(t);
             }
             foreach (var t in _stale) _filled.Remove(t);
         }
+
+        /// <summary>Runs its parent's full height at no offset of its own (a dim, a backdrop, a side panel: the fills don't offset either).</summary>
+        private static bool RunsFullHeight(RectTransform t) =>
+            t.gameObject.activeSelf && t.anchorMin.y == 0 && t.anchorMax.y == 1 && t.offsetMin.y == 0 && t.offsetMax.y == 0;
 
         private static void Unfill(RectTransform target)
         {

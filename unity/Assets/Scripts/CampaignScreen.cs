@@ -2663,7 +2663,7 @@ namespace YgoCampaign.Game
                     : $"Win all six: <color={T.GoldHex}>+{library.Final.Prize:N0} DP prize and +{Library.FinalTokens} Card Tokens</color>",
                 TextRole.Small, T.Text, TextAnchor.MiddleLeft).supportRichText = true;
             // The week at Gus's: an Every Era run takes the whole day until the final is won (then each round is a single duel).
-            if (open) DayCostLine(_detail, 650, 94, 320, 26, _state.RoundEventFor(Math.Max(0, next)));
+            if (open) DayCostLine(_detail, 350, 94, 460, 26, _state.RoundEventFor(Math.Max(0, next))); // ends at 810: Ilse's portrait starts at 820
             Ui.Text(Ui.Box(_detail, 30, 120, 940, 24), "Your own decks only: no loaners, no Ban Passes. A lost round is played again; won rounds stay won.",
                 TextRole.Caption, T.Warn, TextAnchor.MiddleLeft).supportRichText = true;
             const float step = 96, rowHeight = 86;

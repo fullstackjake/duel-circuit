@@ -232,7 +232,7 @@ namespace YgoCampaign.Game
             {
                 foreach (var (w, h) in new[] { (1280, 720), (1600, 900), (1920, 1080), (2560, 1440) })
                 {
-                    Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                    Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
                     yield return new WaitForSecondsRealtime(1.2f);
                     foreach (var tab in new[] { ScorebookScreen.TabCareer, ScorebookScreen.TabList })
                     {
