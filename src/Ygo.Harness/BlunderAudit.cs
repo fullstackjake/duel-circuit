@@ -105,6 +105,7 @@ public static class BlunderAudit
         /// </summary>
         public void Decided(Prompt prompt, byte[] answer)
         {
+            if (TrackIdle) IdleAnswer(prompt, answer);
             if (prompt is not BattlePrompt p) return;
             var action = (BattleAction)(BitConverter.ToInt32(answer, 0) & 0xffff);
             if (action == BattleAction.Attack || action == BattleAction.Activate) return;
@@ -155,6 +156,7 @@ public static class BlunderAudit
 
         public void Handle(byte[] m)
         {
+            if (TrackIdle) IdleMessage(m);
             _chain.Handle(m);
             var r = new MessageReader(m, 1);
             switch (m[0])
@@ -396,6 +398,271 @@ public static class BlunderAudit
                     break;
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ idle Main Phase turns (JAK-54 T3, opt-in)
+        //
+        // Off unless TrackIdle is set (only --capsule-audit sets it): with it off, nothing below runs and Findings is exactly
+        // what it always was. Results go to IdleTurns and the counters, never to Findings.
+        //
+        // The rule (docs/dev/CAPSULE-BUILD-SPEC-2026-12-05.md 3.5, fixed by the architect):
+        // - A turn is COUNTED when its turn player answered at least one Main Phase IdlePrompt in it (a turn skipped by an
+        //   effect, or a duel over before its Main Phase, is neither counted nor idle). MSG_WIN settles the turn in progress.
+        // - A free Normal Summon was ON OFFER when some IdlePrompt of the turn listed, in the core's own Summonable or
+        //   MonsterSettable, a card in the turn player's hand that is a Main Deck monster of Level 4 or lower (card data's
+        //   Level & 0xff). Legality is the core's: a full Monster Zone, a summon lock, the once-a-turn Normal Summon.
+        // - The turn player PLAYED when an answer of theirs chose an action and the core then confirmed it with its message.
+        //   Only the turn player's answers open an intent, so the messages are not checked for whose card moved (a Special
+        //   Summon onto the opponent's field, Lava Golem or a Kaiju, still confirms):
+        //     Idle Summon -> MSG_SUMMONING; Idle Special Summon -> MSG_SPSUMMONING; Idle Set monster / Set Spell-Trap -> MSG_SET
+        //     to a Monster / Spell-Trap Zone; Idle change position -> MSG_POS_CHANGE or MSG_FLIPSUMMONING; Idle or Battle
+        //     Activate, or a non-forced ChainPrompt answered with a link -> MSG_CHAINING whose chain player is the turn
+        //     player; Battle Attack -> MSG_ATTACK.
+        //     An EffectYesNo answered yes (a single optional trigger) -> only a MSG_CHAINING of that prompt's card (same code)
+        //     by the turn player. That intent dies at any other MSG_CHAINING of the turn player (the yes was not an
+        //     activation: a replacement effect) or, at the latest, at the turn player's next answer to any prompt (the core
+        //     sends MSG_CHAINING in add_chain step 2, before costs and targets, so a real activation is confirmed first).
+        //   An intent the core never confirms (an answer it rejected with MSG_RETRY, a cancelled target selection, a summon
+        //   procedure backed out of) dies: on MSG_RETRY the intent of the rejected answer is dropped, and every new
+        //   Idle/Battle answer of the turn player drops whatever is still open. A forced ChainPrompt never opens one, and a
+        //   chain link with no open intent is never a play. Answers retried after a rejection (attempt > 0) come in through
+        //   Retried. IDLE: counted, on offer, nothing played. HELD (information only): counted, on offer, something played,
+        //   but no Normal Summon (MSG_SUMMONING, tribute ones included) and no monster Set.
+        //
+        // Where it is imprecise:
+        // - Over replays (--audit-replays with the stock Spy, attempt 0 only) a play made only on a retried answer is missed
+        //   (a real idle turn would be flagged; a play missed means a false idle turn).
+        // - The core mixes mandatory and optional triggers in one FORCED ChainPrompt, and its ChainOption (code, place,
+        //   description, client mode) does not say which is optional; an optional trigger picked from such a list is not
+        //   counted as a play (a false idle turn is possible when that was the turn's only play).
+        // - A non-forced chain answer whose own MSG_CHAINING never comes (cancelled) stays open until the next Idle/Battle
+        //   answer; a forced trigger of the turn player chaining before then would close it as a play (a real idle turn missed).
+        // - The offer uses the printed Level: a Level 5+ monster whose Level is lowered in the hand is no offer, and a Level 4
+        //   or lower that the core lists only as a tribute summon (a card that needs tributes anyway) is one.
+        // - It never flags a turn with no legal play (the summon was legal by the core's own list), but it does flag turns
+        //   where holding back was a defensible choice.
+        // - LP in the record is this Watcher's tally (from 8000, not DuelSettings.StartingLP); monster counts include
+        //   face-down monsters.
+
+        /// <summary>One idle turn, as seen at the first IdlePrompt of the turn that offered the free summon.</summary>
+        internal sealed class IdleTurn
+        {
+            public int Game, Turn, Seat;
+            public readonly int[] Lp = new int[2], Monsters = new int[2];
+            public readonly List<uint> Offered = new(), Hand = new();
+        }
+
+        /// <summary>Switches the idle-turn detector on (--capsule-audit only). Set before the duel starts.</summary>
+        public bool TrackIdle;
+        /// <summary>The self-test's --break names (CapsuleAudit.Breaks); null in real runs.</summary>
+        internal HashSet<string>? IdleBreaks;
+        internal readonly List<IdleTurn> IdleTurns = new();
+        /// <summary>Per seat: counted turns, idle turns, held-summon turns.</summary>
+        public readonly int[] CountedTurns = new int[2], IdleCount = new int[2], HeldTurns = new int[2];
+
+        private enum Act { Summon, SpSummon, SetMonster, SetSpell, Reposition, Activate, Attack }
+
+        /// <summary>A play chosen and waiting for the core's message. FromYesNo: an EffectYesNo yes, for card YesNoCode only.</summary>
+        private sealed class Intent { public Act Kind; public bool FromYesNo; public uint YesNoCode; }
+
+        private int _iTurn, _iPlayer = -1;
+        private bool _iOpen, _iCounted, _iPlayed, _iNormalOrSet;
+        private IdleTurn? _iOffer;
+        private readonly List<Intent> _intents = new();
+        private Intent? _lastIntent;
+
+        private bool IdleBroken(string name) => IdleBreaks != null && IdleBreaks.Contains(name);
+
+        /// <summary>An answer given on a retry (attempt &gt; 0): the idle detector only (missed lethal keeps Spy's attempt-0 view).</summary>
+        public void Retried(Prompt prompt, byte[] answer)
+        {
+            if (TrackIdle && !IdleBroken("retried")) IdleAnswer(prompt, answer);   // break: retried answers unseen
+        }
+
+        private void IdleAnswer(Prompt prompt, byte[] answer)
+        {
+            _lastIntent = null;
+            if (!_iOpen || (prompt.Player & 1) != _iPlayer) return;
+            if (!IdleBroken("effectyn-code")) _intents.RemoveAll(x => x.FromYesNo);   // a yes/no's chain link would have come by now
+            int value = answer.Length >= 4 ? BitConverter.ToInt32(answer, 0) : -1;
+            Act? act = null;
+            var intent = new Intent();
+            switch (prompt)
+            {
+                case IdlePrompt p:
+                    _iCounted = true;
+                    _intents.Clear();
+                    if (_iOffer == null && Offered(p) is { Count: > 0 } offered) _iOffer = Snapshot(offered);
+                    act = (IdleAction)(value & 0xffff) switch
+                    {
+                        IdleAction.Summon => Act.Summon,
+                        IdleAction.SpecialSummon => Act.SpSummon,
+                        IdleAction.ChangePosition => Act.Reposition,
+                        IdleAction.SetMonster => Act.SetMonster,
+                        IdleAction.SetSpellTrap => Act.SetSpell,
+                        IdleAction.Activate => IdleBroken("activate") ? null : Act.Activate,   // break: activations unseen
+                        _ => null,
+                    };
+                    break;
+                case BattlePrompt:
+                    _intents.Clear();
+                    act = (BattleAction)(value & 0xffff) switch
+                    {
+                        BattleAction.Activate => Act.Activate,
+                        BattleAction.Attack => Act.Attack,
+                        _ => null,
+                    };
+                    break;
+                case ChainPrompt c:
+                    if ((!c.Forced || IdleBroken("forced")) && value >= 0) act = Act.Activate;   // break: a forced trigger counts
+                    break;
+                case EffectYesNoPrompt y:
+                    if (value == 1 && !IdleBroken("effectyn"))   // break: a yes to an optional trigger unseen
+                    {
+                        act = Act.Activate;
+                        intent.FromYesNo = true;
+                        intent.YesNoCode = y.Card.Code;
+                    }
+                    break;
+            }
+            if (act is not { } kind) return;
+            intent.Kind = kind;
+            if (IdleBroken("confirm")) { Played(kind); return; }   // break: an answer counts without the core's word
+            _intents.Add(intent);
+            _lastIntent = intent;
+        }
+
+        /// <summary>The free Normal Summons the core offers in this prompt: Level 4 or lower Main Deck monsters in the hand.</summary>
+        private List<uint> Offered(IdlePrompt p)
+        {
+            bool Free(uint code) => _cards.Get(code) is { } info && (info.Type & CardType.Monster) != 0 && !info.IsExtraDeckMonster
+                                    && ((info.Level & 0xff) <= 4 || IdleBroken("offer-level"));   // break: tribute monsters too
+            if (IdleBroken("offer-list"))   // break: re-derived from the hand, not the core's lists
+                return _duel.QueryLocation((byte)_iPlayer, Location.Hand).Where(c => c != null && Free(c.Code)).Select(c => c!.Code).Distinct().ToList();
+            return p.Summonable.Concat(p.MonsterSettable)
+                .Where(c => (c.Location & 0x7f) == Location.Hand && (c.Location & 0x80) == 0 && (c.Controller & 1) == _iPlayer && Free(c.Code))
+                .Select(c => c.Code).Distinct().ToList();
+        }
+
+        private IdleTurn Snapshot(List<uint> offered)
+        {
+            var t = new IdleTurn { Game = _game, Turn = _iTurn, Seat = _iPlayer };
+            t.Offered.AddRange(offered);
+            t.Hand.AddRange(_duel.QueryLocation((byte)_iPlayer, Location.Hand).Where(c => c != null).Select(c => c!.Code));
+            for (int s = 0; s < 2; s++) { t.Lp[s] = _lp[s]; t.Monsters[s] = Monsters(s).Count; }
+            return t;
+        }
+
+        private void Played(Act kind)
+        {
+            _iPlayed = true;
+            if (kind is Act.Summon or Act.SetMonster) _iNormalOrSet = true;
+        }
+
+        /// <summary>Closes an open intent of this kind (not a yes/no's, unless broken) as a play; false when none is open.</summary>
+        private bool Confirm(Act kind)
+        {
+            bool anyYesNo = IdleBroken("effectyn-code");   // break: a yes/no's intent closes on any chain link
+            int i = _intents.FindIndex(x => x.Kind == kind && (anyYesNo || !x.FromYesNo));
+            if (i < 0) return false;
+            Played(kind);
+            _intents.RemoveAt(i);
+            return true;
+        }
+
+        private void IdleMessage(byte[] m)
+        {
+            if (m[0] == Msg.NewTurn)
+            {
+                FinishIdleTurn();
+                _iTurn = _turn + 1;   // Handle's own counter moves to this number right after
+                _iPlayer = m[1] & 1;
+                _iOpen = true;
+                _iCounted = _iPlayed = _iNormalOrSet = false;
+                _iOffer = null;
+                _intents.Clear();
+                _lastIntent = null;
+                if (IdleBroken("counted")) _iCounted = true;   // break: every turn counted
+                return;
+            }
+            if (!_iOpen) return;
+            var r = new MessageReader(m, 1);
+            switch (m[0])
+            {
+                case Msg.Retry:
+                    if (_lastIntent != null && !IdleBroken("retry-drop")) { _intents.Remove(_lastIntent); _lastIntent = null; }   // break: rejected answers stay open
+                    break;
+                case Msg.Summoning:
+                    if (!IdleBroken("summon")) Confirm(Act.Summon);   // break: summons unseen
+                    break;
+                case Msg.SpSummoning:
+                {
+                    var c = r.LocInfo(r.U32());
+                    if (IdleBroken("spsummon")) break;   // break: Special Summons unseen
+                    if (IdleBroken("spsummon-controller") && (c.Controller & 1) != _iPlayer) break;   // break: the old check on whose field
+                    Confirm(Act.SpSummon);
+                    break;
+                }
+                case Msg.Set:
+                {
+                    var c = r.LocInfo(r.U32());
+                    if (IdleBroken("set")) break;   // break: Sets unseen
+                    if ((c.Location & 0x7f) == Location.MZone) Confirm(Act.SetMonster);
+                    else if ((c.Location & 0x7f) == Location.SZone) Confirm(Act.SetSpell);
+                    break;
+                }
+                case Msg.PosChange:
+                case Msg.FlipSummoning:
+                    if (!IdleBroken("reposition")) Confirm(Act.Reposition);   // break: position changes unseen
+                    break;
+                case Msg.Chaining:
+                {
+                    var code = r.U32();
+                    r.LocInfo(code);
+                    if ((r.U8() & 1) != _iPlayer && !IdleBroken("chain-player")) break;   // break: the opponent's links count
+                    if (!IdleBroken("effectyn-code") && _intents.FirstOrDefault(x => x.FromYesNo) is { } yesNo)
+                    {
+                        _intents.Remove(yesNo);   // a link right after the yes: it was that card's, or the yes activated nothing
+                        if (yesNo.YesNoCode == code) { Played(Act.Activate); break; }
+                    }
+                    Confirm(Act.Activate);
+                    break;
+                }
+                case Msg.Attack:
+                    if (!IdleBroken("attack")) Confirm(Act.Attack);   // break: attacks unseen
+                    break;
+                case Msg.Win:
+                    if (!IdleBroken("win-settle")) FinishIdleTurn();   // break: a turn the duel ended in is left open
+                    break;
+            }
+        }
+
+        /// <summary>Settles the turn in progress: counted, idle, held. Once per turn.</summary>
+        private void FinishIdleTurn()
+        {
+            if (!_iOpen) return;
+            _iOpen = false;
+            if (!_iCounted || _iPlayer < 0) return;
+            CountedTurns[_iPlayer]++;
+            if (_iOffer == null) return;
+            if (!_iPlayed)
+            {
+                IdleCount[_iPlayer]++;
+                IdleTurns.Add(_iOffer);
+                if (IdleBroken("isolate"))   // break: the new finding leaks into --audit's Findings
+                    Findings.Add(new Finding { Kind = "idle turn", Who = _names[_iPlayer], Game = _game, Turn = _iTurn, Player = _iPlayer });
+            }
+            else if (!_iNormalOrSet && !IdleBroken("held")) HeldTurns[_iPlayer]++;   // break: held turns never counted
+        }
+
+        /// <summary>
+        /// After the duel: a turn still open when it stopped without a MSG_WIN (the prompt cap, an exception) is dropped,
+        /// neither counted nor idle (its player may not have finished it). A duel that ended with MSG_WIN settled it already.
+        /// </summary>
+        public void EndIdle()
+        {
+            _iOpen = false;
+            _intents.Clear();
         }
     }
 

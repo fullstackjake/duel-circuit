@@ -569,6 +569,36 @@ Rules the signatures don't show:
 Long runs go from their own harness copy (`dotnet build src/Ygo.Harness -c Release -o build/bin/capsule-<name>`) and
 write under `build/capsule/`.
 
+**Fixed at T3, as built (2026-12-05)** — `Har/CapsuleAudit.cs`, the idle finding in `Har/BlunderAudit.cs`:
+
+- **The flag:** `--capsule-audit <box | folder of .ydk> [--games 500] [--pilot-games 40] [--seed 1] [--threads T]
+  [--out <csv>] [--vault <path>] [--examples 5]`, and `--capsule-audit --self-test [--break name,...]` (49 rows, 36
+  break names). A box reads its vault as `--capsule-rate` does. Exit 0 every gate passes, 1 a gate is flagged or duels
+  are missing, 2 usage or refused input. Default `--out`: `build/capsule/<box>/audit-seed<N>.csv`; the full idle list
+  goes beside it as `audit-seed<N>.idle.txt`.
+- **Two kinds of duel in one flat batch.** Audit duels: two different decks, both seats T2's skilled seat; the decks
+  come from seeded shuffles of all decks, so each deck sits 20-21 times in 500 duels. Random-pilot duels: deck i
+  skilled against `RandomDuelist` on the same deck i, exactly half with the skilled seat first. Decks, seeds and who
+  goes first are pure functions of (seed, kind, deck, game).
+- **The idle-turn rule.** A turn is *counted* when its turn player answered a Main Phase `IdlePrompt` (a skipped turn or
+  a duel over before the Main Phase is neither idle nor counted). A counted turn is *idle* when (a) at some
+  `IdlePrompt` of the turn the core's own `Summonable` or `MonsterSettable` list held a hand monster of printed Level 4
+  or lower, and (b) the turn player made no play: no Normal or Special Summon, Set, position change, chosen activation
+  (Idle or Battle prompt, a non-forced chain prompt, a yes to an effect prompt that then chains that card) or attack.
+  A play needs the player's answer and the core's confirming message; a rejected answer is not a play. Legality is the
+  core's (full zones, summon locks, the once-a-turn summon), never re-derived. *Held-summon* turns (the offer was there,
+  something else was played, no monster was Normal Summoned or Set) are printed as information, with no gate.
+- **Known imprecision:** printed Level, not current; an optional trigger picked from a forced chain list is not seen as
+  a play (the prompt does not mark it); over replays with the old `Spy`, answers made only on a retry are not seen.
+- **Gates:** idle turns <= 5% of counted turns; missed lethal in <= 1% of audit duels; >= 90% pilot wins (a draw,
+  timeout or error is not a win) for n - floor(n/24) decks (46 of 48); engine errors <= 1% of duels. Errored audit
+  duels are left out of the idle and lethal shares and the report says how many.
+- **The CSV** is stamped (box or folder, seed, deck hash, core, CardScripts commit, games, pilot-games), appended a duel
+  at a time and resumed like `--capsule-rate`'s; the report is a pure function of its rows.
+- **`--audit` is unchanged:** the detector is opt-in (`Watcher.TrackIdle`) and never adds to `Findings`. Its output for
+  `--audit --games 60 --seed 1` is the same before and after; note that `--audit` prints groups of equal count in an
+  order that depends on thread timing (it always did), so compare sorted lines.
+
 ### 3.6 The fit (T2) — `Har/CapsuleFit.cs`
 
 ```csharp
@@ -838,7 +868,7 @@ gain are in [CAPSULE-T2-RUNS-2026-12-05.md](CAPSULE-T2-RUNS-2026-12-05.md).
 |---|---|---|
 | `--capsule-vault --write` (48 pools, no duels) | 0 | minutes |
 | `--capsule-rate` (48 decks, 6 a pair) | 6,768 (282 a deck; fit error 22.2 **(measured)**) | 1.0 for c2002, 1.9 for c2020 at its measured speed; between them a guess |
-| `--capsule-audit` (500 audit duels, 48 × 40 random-pilot duels) | 2,420 | 0.3-0.5 |
+| `--capsule-audit` (500 audit duels, 48 × 40 random-pilot duels) | 2,420 | 0.19 for c2002, 0.78 for c2020 **(measured at T3)**; c2020 was 0.39 but for one duel that took 39 minutes |
 | `--capsule-sim --duels --runs 50` (once the rest passes) | ~250 | 0.1 |
 | **A box** | | **1.5-2.5** (the capsule spec guessed 2.5-3) |
 
@@ -865,7 +895,14 @@ timeout is `raw == -1` with no exception).
   CardScripts commit, and `--capsule-check` warns when they differ from the checkout.
 - Determinism check, able to fail: `--capsule-rate <box> --per-pair 1 --seed 1` twice gives identical CSV rows.
 
+**T3's trial audits (measured, 2026-12-05;** [CAPSULE-T3-RUNS-2026-12-05.md](CAPSULE-T3-RUNS-2026-12-05.md)**):** c2002 and
+c2020, 48 sealed-2 pools each, pass every audit gate: idle turns 0.1% and 0.7% (limit 5%), missed lethal 0 of 500 in
+both, 46 of 48 piles hold the random-pilot check in both (the limit exactly), 0 errors and 0 timeouts in 4,840 duels.
+
 ## 7. Traps
+- **One duel can take most of an hour.** In c2020's audit one skilled duel (32 turns, 1,008 prompts) ran 39 minutes
+  of wall time on its own after the rest had finished **(measured at T3)**. A run that looks hung at its last few
+  duels may not be; the CSV resumes if it is stopped.
 
 - **Wall-clock in the CPU.** `TurnPlanner.Combo` stops its search after `SearchBudgetMs = 900` real milliseconds
   (Camp/../AI/TurnPlanner.Combo.cs:31, :87). A run that shares cores with another can play differently. One rating run
@@ -886,7 +923,7 @@ timeout is `raw == -1` with no exception).
 
 ## 8. What T0 did not settle
 
-- Idle Main Phase turns, the random-pilot check, missed lethal: no tool yet (T3). The dead-turn gate could still fail a box.
+- Idle Main Phase turns, the random-pilot check, missed lethal: built at T3 and measured on c2002 and c2020 (both pass; §6). The six boxes between are not measured. Two CPU habits the audit found are open for the owner (T3's runs, section 4).
 - The sealed builder's gain, and whether c2017/c2020 Extra Decks play better once only summonable cards are kept (T1, T2).
 - Six of the eight boxes, and the 48-pile versions of c2002 and c2020. c2002's long-duel share (4.1-4.5%) is near its 5% limit.
 - Whether level 2's toss rule does anything in any box (owner decision 3).
