@@ -66,7 +66,7 @@ namespace YgoCampaign.Game
         public static RectTransform? Root => View != null && View.IsOpen ? View.Root : null;
 
         /// <summary>A Picker is open (or closed this frame or the last: the key that closed it is its own).</summary>
-        public static bool AnyOpen => (View != null && View.IsOpen) || Time.frameCount - ClosedFrame <= 1;
+        public static bool AnyOpen => (View != null && View.IsOpen) || (PadKeyboard.IsOpen && !PadKeyboard.DebugNoModal) || Time.frameCount - (PadKeyboard.DebugNoModal ? ClosedFrame : Math.Max(ClosedFrame, PadKeyboard.ClosedFrame)) <= 1;
 
         /// <summary>
         /// Opens <paramref name="spec"/> over the screen <paramref name="parent"/> is on (on a canvas of its own beside that
@@ -794,6 +794,8 @@ namespace YgoCampaign.Game
             // Nothing under it keeps the UI's selection (its own buttons included: the keys are read here).
             var events = EventSystem.current;
             if (events != null && events.currentSelectedGameObject != null) events.SetSelectedGameObject(null);
+            // The on-screen keyboard over it (C4a) owns the pad and the keys; the physical typing it takes is not also ours.
+            if (PadKeyboard.Busy) { _typed.Clear(); _holdDir = 0; return; }
             _nav.Read(_root, _panel); // the screen in front: the d-pad is this list's (ControllerSupport's highlight)
             UpdateFooter();
             if (Time.frameCount == _openFrame) { _typed.Clear(); return; } // the press that opened it doesn't act in it
@@ -855,6 +857,9 @@ namespace YgoCampaign.Game
                 secondAct |= ControllerSupport.WasPressed(PadAction.Extra);
                 // A is this list's Enter while the d-pad drives (aimed with the stick, A clicks the row under the cursor).
                 enter |= ControllerSupport.HighlightMode && ControllerSupport.WasPressed(PadAction.Select);
+                // X on a list with a search row opens the on-screen keyboard (Highlight style, C4a).
+                if (_searchShown && PadSettings.Style == PadStyle.Highlight && PadFocus.Owns && ControllerSupport.WasPressed(PadAction.RightClick)
+                    && PadKeyboard.OpenText("Type to search", () => _query, q => SetQuery(q.Length > 40 ? q.Substring(0, 40) : q), 40)) return;
             }
 #else
             ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
@@ -927,8 +932,9 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
             pad = ControllerSupport.Instance != null && ControllerSupport.Instance.IsActive;
 #endif
-            if (!force && pad == _footerPad) return;
+            if (!force && pad == _footerPad && PadSettings.Style == _footerStyle) return;
             _footerPad = pad;
+            _footerStyle = PadSettings.Style;
             _footer.text = pad ? PadWords() : KeyWords();
         }
 
@@ -943,8 +949,9 @@ namespace YgoCampaign.Game
             return (Ui.LineWidth(KeyWords(), _footer.font, size), Ui.LineWidth(PadWords(), _footer.font, size), _footer.rectTransform.rect.width);
         }
         private bool _footerPad;
+        private PadStyle _footerStyle;
 
-        private string PadWords() => "A  choose  ·  B  close" + (_spec.Second != null ? "  ·  Y  " + _spec.Second.Value.label.ToLowerInvariant() : "")
+        private string PadWords() => "A  choose  ·  B  close" + (_searchShown && PadSettings.Style == PadStyle.Highlight ? "  ·  X  type" : "") + (_spec.Second != null ? "  ·  Y  " + _spec.Second.Value.label.ToLowerInvariant() : "")
                                      + "  ·  LB/RB  group  ·  LT/RT  page" + (_hasSorts ? "  ·  View  sort" : "");
 
         // ---- Typing -------------------------------------------------------------------------------------------------------------

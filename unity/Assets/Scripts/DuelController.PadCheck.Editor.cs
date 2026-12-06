@@ -72,6 +72,8 @@ namespace YgoCampaign.Game
             DeckEditor.DebugMutant = mutant;
             PadFocus.DebugNoTypingKeep = mutant == "keepframe";
             PadFocus.DebugStickBoth = mutant == "stickboth";
+            PadKeyboard.DebugDisabled = mutant == "nokeyboard";
+            PadKeyboard.DebugNoModal = mutant == "nomodal";
             if (mutant.Length > 0) Debug.Log($"pad check: MUTANT \"{mutant}\" (one editor pad behaviour off for this run)");
             var shots = new List<string>();
             IEnumerator Shot(string name)
@@ -949,42 +951,37 @@ namespace YgoCampaign.Game
                     targets.Count > 40 && middle > 0 && missed.Count == 0 && misses == 0);
             }
 
-            // ---- 93. A text field: A gives it the keyboard, typing refilters with the frame kept, B leaves it -------------------------
+            // ---- 93. A text field: A opens the on-screen keyboard (C4a; it was "the keyboard" before), typing refilters, Start keeps, B restores -----
             {
                 var field = _editor.DebugSearchField;
                 _editor.DebugSearch("");
                 yield return FrameOn((RectTransform)field.transform);
                 string fieldContext = _editor.DebugPadContext, fieldLegend = ControllerSupport.DebugLegend;
                 yield return Press(GamepadButton.South);
-                yield return Until(() => field.isFocused, 10);
-                bool took = field.isFocused;
+                yield return Until(() => PadKeyboard.IsOpen, 10);
+                bool took = PadKeyboard.IsOpen && !field.isFocused;
                 int before = _editor.DebugResults.Count;
                 foreach (var ch in "celtic g")
                 {
-                    var key = ch == ' ' ? Key.Space : (Key)Enum.Parse(typeof(Key), ch.ToString().ToUpperInvariant());
-                    InputSystem.QueueStateEvent(k.Keys, new KeyboardState(key));
-                    field.ProcessEvent(Event.KeyboardEvent(ch == ' ' ? "space" : ch.ToString()));
-                    field.ForceLabelUpdate();
-                    yield return k.Frames(1);
-                    InputSystem.QueueStateEvent(k.Keys, new KeyboardState());
-                    yield return k.Frames(1);
+                    InputSystem.QueueTextEvent(k.Keys, ch); // a physical keyboard types into the overlay
+                    yield return k.Frames(2);
                 }
-                yield return k.Frames(2);
                 string typed = field.text;
                 int after = _editor.DebugResults.Count;
-                bool kept = PadFocus.Driving && PadFocus.Current == (RectTransform)field.transform && PadFocus.DebugFrameRect != null;
-                string typingContext = _editor.DebugPadContext, typingLegend = ControllerSupport.DebugLegend;
-                yield return Press(GamepadButton.East);
+                string typingLegend = ControllerSupport.DebugLegend;
+                yield return Press(GamepadButton.East); // B: cancel, the text the field had comes back
                 yield return k.Frames(2);
-                bool leftByB = !field.isFocused && PadFocus.Current == (RectTransform)field.transform && _editor.IsOpen;
+                bool leftByB = !PadKeyboard.IsOpen && field.text == "" && PadFocus.Current == (RectTransform)field.transform && _editor.IsOpen && _editor.DebugResults.Count == before;
                 yield return Press(GamepadButton.South);
-                yield return Until(() => field.isFocused, 10);
-                yield return Press(GamepadButton.DpadDown);
+                yield return Until(() => PadKeyboard.IsOpen, 10);
+                InputSystem.QueueTextEvent(k.Keys, 'x');
                 yield return k.Frames(2);
-                bool leftByMove = !field.isFocused && PadFocus.Current != null && PadFocus.Current != (RectTransform)field.transform;
-                report($"93. a text field: framed it says \"{Short(fieldLegend)}\" ({fieldContext}); A gives it the keyboard ({took}); typed \"{typed}\" on the test keyboard refilters ({before} -> {after} results) with the frame kept on it ({kept}), hints \"{Short(typingLegend)}\" ({typingContext}); B leaves the field ({leftByB}), a move leaves it too ({leftByMove}, now {FKey()})",
-                    fieldContext == "Field" && fieldLegend.Contains("needs a keyboard") && took && typed == "celtic g" && after < before && after > 0 && kept && typingContext == "Typing"
-                    && typingLegend.StartsWith("Typing needs a keyboard") && leftByB && leftByMove);
+                yield return Press(GamepadButton.Start); // Start: done, the text stays, the frame is back on the field
+                yield return k.Frames(2);
+                bool kept = !PadKeyboard.IsOpen && field.text == "x" && PadFocus.Driving && PadFocus.Current == (RectTransform)field.transform && PadFocus.DebugFrameRect != null;
+                report($"93. a text field: framed it says \"{Short(fieldLegend)}\" ({fieldContext}); A opens the on-screen keyboard ({took}); typed \"{typed}\" on the test keyboard refilters ({before} -> {after} results), hints \"{Short(typingLegend)}\"; B restores the text ({leftByB}); Start keeps \"x\" and the frame returns to the field ({kept}, now {FKey()})",
+                    fieldContext == "Field" && fieldLegend.Contains("on-screen keyboard") && took && typed == "celtic g" && after < before && after > 0
+                    && typingLegend.Contains("backspace") && leftByB && kept);
                 _editor.DebugSearch("");
             }
 

@@ -1599,3 +1599,77 @@ A physical controller (every pad input came from the check's test gamepad); Wind
 locked); the test pass's findings 1 and 2 in the app; the ban list menu and the Decks list scrolled by pad; Undo bringing
 back a card under the frame; the on-screen keyboard (C4); the Album by pad (C4). The mutant sample and most baseline logs
 were read by the architect, not by an independent tester.
+
+## N. As built (C4a keyboard, 2026-12-06)
+
+The on-screen keyboard of the Highlight style (E.5). The Album and the replay browser are not covered by C1 to C3, so their
+fields are listed under "Not covered".
+
+### What shipped
+
+- A on a framed text field opens a 1000 x 430 overlay at the bottom centre (its bottom edge 38 reference pixels up, over the
+  hint strip): a preview of the text with a caret bar, Shift at the preview's right end, and 4 rows of 10 keys, each 88 x 72
+  (`a`-`j`, `k`-`t`, `u`-`z` then `-` `'` `.` and Space, `1`-`0`). A types the framed key, X backspace, Y a space, LB / RB move
+  the caret, Start is Done, B is Cancel (the text the field had when the keyboard opened comes back).
+- The hook is central: `PadFocus.Buttons` opens it for any framed `InputField`, so every field built by `Ui.Input` on a
+  screen the Highlight style covers gets it (the editor's search, deck name, label, Archetype, Save as and its name dialog,
+  the Recipe Book rename, the shop, the Card Trader, the Grading Desk, Moth's van, the Road code, the Album and the replay
+  browser once they are Highlight screens).
+- A Picker with a search row (more than 12 rows) opens it on X; its hint line gains "X  type" in the Highlight style.
+- A physical keyboard types into the overlay (text, Backspace with repeat, Delete, arrows, Home, End; Enter is Done, Esc is
+  Cancel). A mouse click on a key does what A does; a mouse click on a field still gives the field the physical keyboard.
+- Typing goes through the field's own `text` setter, so value-changed events (live search) run per key; Done runs
+  `onSubmit` then `onEndEdit` (Enter's events); Cancel restores the text through the same setter.
+- Cursor style: nothing changes (the keyboard refuses to open outside the Highlight style).
+
+### Interface as built
+
+- `PadKeyboard : MonoBehaviour, IPadScreen`: `static bool OpenField(InputField)`, `static bool OpenText(string placeholder,
+  Func<string> get, Action<string> set, int maxLength)`, `Current`, `IsOpen`, `Busy` (open, or closed this frame), `ClosedFrame`,
+  `Done()`, `Cancel()`, `Root`, plus `Debug...` members. It is a `PadKind.Frame` screen of its own (id `keyboard`, one zone
+  `keys`, item keys `k:<char>`, `k:space`, `k:shift`; it moves by its own `PadMove`, so Shift sits above the last column).
+  Canvas sorting order 90 (the focus frame's controller canvas is 100).
+- `PadFocus`: `CurrentKey`; `FrontScreen` names the keyboard first while it is open; `Buttons` opens it; `WatchMouseAndKeys` does
+  not hide the frame on a key while it is open.
+- `Picker.AnyOpen` is true while the keyboard is open and one frame after (every handler that waits for a Picker waits for it).
+  The Picker's `Update` does nothing while `PadKeyboard.Busy`; its footer is rewritten when the style changes.
+- Focus return: the owner screen's root and the focused key are kept at open and given back by `PadFocus.FocusKey` on close.
+
+### Deviations
+
+1. **X, not A, opens it in a Picker** (B's table says X; the Picker's search is not a field the frame can rest on).
+2. **Shift is outside the 40-key grid**, beside the preview: a-z, 0-9, space and three marks already fill 4 x 10.
+   Shift is one-shot (it clears after one key) and shows capitals on the letters while on.
+3. **The editor's old "A gives the field the physical keyboard" is replaced** by the keyboard; its hint says
+   "A  type (on-screen keyboard)". Row 93 was rewritten for it (it asserted the old behaviour).
+4. A's physical Enter on a Picker-search keyboard just closes it (a Picker search has no end-edit event).
+5. `-padmutant nokeyboard` (fails row 93 and K1 to K6b) and `nomodal` (fails no row: a second guard) are new switches in `PadKeyboard` (`DebugDisabled`, `DebugNoModal`).
+
+### Owner decisions
+
+- The overlay does not blink its caret and shows the field's placeholder (dim) while empty.
+- Done fires `onSubmit` too (as Enter does): in the editor's search that also focuses the first result in the editor's own
+  focus model, as Enter does; the frame stays on the field.
+
+### Screens and fields
+
+- **Covered (hook is central):** every Picker search (X), the deck editor's search, deck name, label, Archetype, Save as and
+  the name dialog (A), and any `Ui.Input` field on a screen already on the frame (Recipe Book rename, shop search, Card Trader,
+  Grading Desk, Moth's van). Checked in the app: a Picker's search and the editor's search and deck name. The other screens'
+  fields use the same hook but were not opened by pad in a check.
+- **Not covered:** the Album's four fields and the replay browser's code field (those screens are pointer screens until
+  they get Highlight), the Road page's code box (pointer screen), Find in packs' search (pointer).
+
+### Checked by
+
+Build `build/qa-keyboard`, window 1280x720 start, muted, fresh `-mods`, empty card-picture folder for `-padcheck`:
+`-padcheck` 143 ok / 0 failed (was 134: 8 new rows K1 to K7 with K6b, K8 shots; row 93 rewritten); `-pickercheck` 71 / 0;
+`-editorcheck` 220 / 0; `-focuscheck` 94 / 0; `-searchcheck` 89 / 0; `-controllertest` 8 ok / 0. (Those five ran on the build
+before row K8 was added; K8 only takes the shots.) Mutants: `-padrows editor -padmutant nokeyboard` fails 93 and K1 to K6b
+(8 rows); `nomodal` fails none. Shots (1280x800, opened): `pad-keyboard-picker-1280x800.png`, `pad-keyboard-editor-1280x800.png`.
+
+### Not verified
+
+A physical pad; Windows; the keyboard from the Recipe Book, shop, Trader, Grading Desk and van fields; the physical-key
+path on a real keyboard (only the test keyboard's text events); long-text scrolling in the preview beyond the fit rule; an
+unlocked screen.

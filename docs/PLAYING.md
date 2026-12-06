@@ -796,9 +796,10 @@ thing in that direction. A held direction stops at the edge. Let go and press ag
   the menu, and the frame goes back to where it was.
 - **The card panel** follows the frame. The right stick scrolls the card's text. **R3** opens the reading view for the
   framed card, and **R3** or **B** closes it.
-- **A text field** (search, the deck's name, label, Archetype) takes the keyboard when you press **A** on it. You then need
-  a physical keyboard to type: the on-screen keyboard is a later update, and the hint line says so. The frame stays on the
-  field while you type. **B** or the D-pad lets go of the field. Nothing opens a field by itself.
+- **A text field** (search, the deck's name, label, Archetype) opens the on-screen keyboard when you press **A** on it:
+  the D-pad moves between keys, **A** types, **X** deletes, **Y** is a space, **LB** and **RB** move the caret, **Start**
+  keeps the text and **B** puts back what the field had. A physical keyboard still types. In a list with a search
+  (a Picker) press **X** for the same keyboard.
 - **B** always goes back: it closes the top panel, then leaves the editor. While you type in a field, the first **B** only
   lets go of the field.
 - **Leaving with unsaved changes** asks "Save changes to <deck>?" and the frame starts on **Cancel**, so a stray **A**

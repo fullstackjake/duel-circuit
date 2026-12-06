@@ -247,6 +247,9 @@ namespace YgoCampaign.Game
 
         // ---- Checks ----------------------------------------------------------------------------------------------
 
+        /// <summary>The focused item's stable key (empty: none, or not driving).</summary>
+        public static string CurrentKey => Driving && _instance!._current != null ? _instance._currentKey ?? "" : "";
+
         public static string DebugCurrentKey => Driving && _instance!._current != null ? _instance._currentKey ?? "" : "";
         public static string DebugScreenId => _instance?.FrontScreen.Id ?? "";
         public static PadKind DebugScreenKind => _instance?.FrontScreen.Kind ?? PadKind.Pointer;
@@ -391,6 +394,9 @@ namespace YgoCampaign.Game
                 if (_screenFrame == Time.frameCount) return _screen;
                 _screenFrame = Time.frameCount;
                 PadScreen s;
+                // The on-screen keyboard (C4a) is a frame screen of its own over whatever opened it.
+                if (PadKeyboard.Current is PadKeyboard keyboard && keyboard.Root != null) s = new PadScreen("keyboard", PadKind.Frame, keyboard.Root);
+                else
                 try { s = Resolve?.Invoke() ?? PadScreen.Pointer(""); }
                 catch (Exception e) { Debug.LogWarning($"PadFocus: the screen resolver failed ({e.Message}); the pointer is used"); s = PadScreen.Pointer(""); }
                 _screen = s;
@@ -600,6 +606,15 @@ namespace YgoCampaign.Game
         /// <summary>The buttons pressed this frame, to the screen's model first (a button it takes acts nowhere else).</summary>
         private void Buttons(Gamepad pad, IPadScreen? model)
         {
+            // A on a framed text field opens the on-screen keyboard (C4a): no click, no UI submit, nothing else acts on it.
+            if (!_selectBlocked && !PadKeyboard.IsOpen && ButtonPressed(pad, PadAction.Select) && _current != null
+                && _current.TryGetComponent<InputField>(out var typingField) && PadKeyboard.OpenField(typingField))
+            {
+                if (_consumedFrame != Time.frameCount) { _consumed.Clear(); _consumedFrame = Time.frameCount; }
+                _consumed.Add(PadAction.Select);
+                _selectBlocked = true;
+                return;
+            }
             if (model != null)
             {
                 foreach (var action in ScreenButtons)
@@ -681,6 +696,7 @@ namespace YgoCampaign.Game
                 if (_engaged) Disengage();
             }
             // (Typing into a text field the frame gave the keyboard: the keys are the field's, the frame stays on it. C3)
+            if (PadKeyboard.IsOpen) return; // (the overlay takes a physical keyboard's keys itself: the frame stays)
             if (TypingInField() && !DebugNoTypingKeep && FrontScreen.Root is RectTransform typingIn && TypingOwners.Contains(typingIn)) return;
             var devices = InputSystem.devices;
             for (int i = 0; i < devices.Count; i++)

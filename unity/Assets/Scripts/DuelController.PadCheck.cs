@@ -1630,7 +1630,7 @@ namespace YgoCampaign.Game
                         string? by = titles.Contains(label) || t.GetComponentsInChildren<Text>().Any(x => titles.Contains(x.text)) ? "rows: its cursor (d-pad, stick)"
                             : label == "×" || t.name == "Dim" ? "B"
                             : label == "Choose" || t.name == "PickerChoose" ? "A"
-                            : t.GetComponent<InputField>() != null ? "typing (keyboard; the pad's on-screen keyboard is C4)"
+                            : t.GetComponent<InputField>() != null ? "X: the on-screen keyboard (or typing)"
                             : null;
                         if (by == null) missed.Add(label.Length > 0 ? label : t.name); else how.Add(by);
                     }
@@ -2021,6 +2021,7 @@ namespace YgoCampaign.Game
                     },
                 };
                 yield return PadEditorRows(editorKit);
+                yield return PadKeyboardRows(editorKit);
                 Put(park);
                 yield return Frames(3);
             }

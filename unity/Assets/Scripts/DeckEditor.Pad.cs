@@ -914,7 +914,7 @@ namespace YgoCampaign.Game
                     $"{L(PadAction.PagePrev)} / {L(PadAction.PageNext)}  page", jump, menu, $"{L(PadAction.Reader)}  read" },
                 PadContext.Deck => new[] { $"{L(PadAction.Select)}  take out", $"{L(PadAction.RightClick)}  Main / Side", $"{L(PadAction.Extra)}  favorite",
                     jump, menu, $"{L(PadAction.Reader)}  read", $"{L(PadAction.Back)}  back" },
-                PadContext.Field => new[] { $"{L(PadAction.Select)}  type (needs a keyboard for now)", $"{L(PadAction.Back)}  back", "D-pad  move", menu },
+                PadContext.Field => new[] { $"{L(PadAction.Select)}  type (on-screen keyboard)", $"{L(PadAction.Back)}  back", "D-pad  move", menu },
                 PadContext.Typing => new[] { "Typing needs a keyboard for now", $"{L(PadAction.Back)} or D-pad  leave the field" },
                 PadContext.Leave => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.Back)}  cancel", "D-pad  move" },
                 PadContext.Modal => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.Back)}  close", "D-pad  move", $"{L(PadAction.RightClick)}  right-click" },
@@ -1013,6 +1013,7 @@ namespace YgoCampaign.Game
         }
         /// <summary>For checks: the search box, the deck name and the label fields.</summary>
         public InputField DebugSearchField => _searchField;
+        public InputField DebugNameField => _nameField;
         /// <summary>For checks: the Card Trader's row in Find in packs clicked (its question opens), and whether that question is up.</summary>
         public void DebugFindTraderClick() => _find.DebugTraderClick();
         public bool DebugTradeAsking => _tradeConfirm.IsOpen;
