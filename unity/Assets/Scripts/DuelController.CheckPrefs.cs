@@ -27,7 +27,7 @@ namespace YgoCampaign.Game
         /// <summary>The flags of automated runs (besides every <c>-*check</c>).</summary>
         private static readonly string[] CheckRunFlags =
         {
-            "-qaplay", "-qareplay", "-autoshot", "-autoshot-end", "-fxshots", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-autoclick",
+            "-qaplay", "-qareplay", "-watchshots", "-autoshot", "-autoshot-end", "-fxshots", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-autoclick",
             "-controllertest", "-editor-test", "-editor-dragtest", "-editor-hand",
             "-editor", "-p0", "-p1", // DuelController.Start's automated launches (they skip the title screen)
         };
