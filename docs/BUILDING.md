@@ -255,6 +255,31 @@ There is no Linux build. The Deck runs the Windows game through Proton. This is 
 3. In the game's **Properties → Compatibility**, tick "Force the use of a specific Steam Play compatibility tool" and
    pick a Proton version.
 
+**If the game comes up sideways (vertical).** The Deck's panel is natively 800x1280 (portrait), and Unity can also keep a
+bad size from an earlier launch. At every launch the game waits until the screen has stopped changing (a fraction of a
+second), then turns a full screen that opens taller than wide (or on a desktop that is taller than wide) into landscape.
+1.5 seconds later it checks that the switch held; if not, it tries once more and logs whether that retry held. It never
+tries more than once. On a portrait desktop outside a Mac it asks for the exclusive full-screen mode, because a
+borderless full screen only changes the picture inside the portrait window. A window that nobody sized is turned and
+sized the same way; a window you sized yourself is left alone. To force the size yourself, set the game's launch options in Steam
+(**Properties → Launch Options**) to:
+
+```
+-screen-width 1280 -screen-height 800 -screen-fullscreen 1
+```
+
+These win over a size picked in **Settings → Resolution** (so a bad pick can always be overridden from Steam), and the
+game logs that the command line won. If the picture is still vertical, add `-window-mode exclusive` to them and try again.
+
+In the game, **Settings → Resolution** picks a size (kept between launches; it wins over the automatic turn, but not over
+launch options). The game writes what it saw and did to `Player.log`, on the Deck at
+`~/.local/share/Steam/steamapps/compatdata/<a number>/pfx/drive_c/users/steamuser/AppData/LocalLow/YgoCampaign/Duel Circuit/Player.log`:
+look for the lines starting `window:`. For more detail, add `-windowtrace` to the launch options: it logs every change of
+the screen in the first 8 seconds (lines starting `window trace:`).
+
+On a Mac, full screen is always the display's own size (Unity there keeps the size a full screen was entered at); a size
+picked in **Settings → Resolution** applies in a window.
+
 **Update:** run the same script again (`bash deck_update.sh` on the Deck, or `tools/deck_push.sh` on the Mac). The
 Steam entry keeps working because the game stays in the same folder.
 

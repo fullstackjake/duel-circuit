@@ -28,7 +28,7 @@ This guide covers duels, the deck editor, controls and settings. For the campaig
 | **Tag Duel** | Two against two, with any decks. |
 | **Deck Editor** | Build decks with every card. |
 | **Replays** | Watch, keep and share your past duels. |
-| **Settings** | Sound, speed, motion, foils, card pictures, and the controller's style and buttons. |
+| **Settings** | Sound, speed, motion, foils, window and resolution, card pictures, and the controller's style and buttons. |
 | **Import Cards** | Add your own card pictures from a zip or picture files ([CARD-PICTURES.md](CARD-PICTURES.md#import-from-the-game)). Shut during a campaign duel. |
 | **About** | Licenses, credits and where to get the source code. |
 | **Quit** | Close the game. |
@@ -1098,6 +1098,7 @@ titles or the text printed on the cards themselves. Long text that no longer fit
 | Interface sounds | Button clicks, hovers and errors. Sound effects doesn't change them |
 | Mute in the background | On at first. The game goes quiet while another window is in front, and comes back when you return |
 | Window | Full screen or a window |
+| Resolution | **Display's own**, or one of the display's sizes (largest first; 1280 x 800 and 1280 x 720 are always offered when they fit). In a window it resizes the window. Kept for next time. A full screen that opens taller than wide turns landscape by itself. On a Mac, full screen is always the display's own size; the size picked applies in a window |
 | Card pictures | How many pictures the game found, and from which folders ([CARD-PICTURES.md](CARD-PICTURES.md)) |
 | Prefer style | The art style to use when you have several ([CARD-PICTURES.md](CARD-PICTURES.md#art-styles)) |
 

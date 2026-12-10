@@ -866,16 +866,24 @@ namespace YgoCampaign.Game
             PadSoundRows(soundFirst);
             Row("Window", Screen.fullScreen ? "Full screen" : "Windowed", "Switch between full screen and a window. The window can be dragged to any size; its size is kept for next time.",
                 WindowSize.Toggle);
+            var (shownW, shownH) = WindowSize.ShownSize();
+            _shownSize = (shownW, shownH);
+            bool macFull = WindowSize.FullScreenIsDisplaysOwn; // (a Mac keeps a full screen at the display's own size: JAK-107 round 2)
+            Row("Resolution", macFull ? "Display's own" : $"{shownW} x {shownH}",
+                macFull
+                    ? $"On a Mac, full screen is always the display's own size ({shownW} x {shownH}). A size picked here applies in a window. Kept for next time."
+                    : "Display's own, or one of its sizes. In a window it resizes the window. Kept for next time.",
+                OpenResolutionPicker, steps: false);
             var art = CardView.Art;
             Row("Card pictures", $"{art?.Installed.Count ?? 0} installed",
-                art == null ? "No picture folders." : $"From: {string.Join("  +  ", art.Folders)}. Add <card id>.jpg files to the first.", null);
+                art == null ? "No picture folders." : $"From: {string.Join("  +  ", art.Folders.Select(f => Shorten(f, 56)))}. Add <card id>.jpg files to the first.", null);
             if (art != null)
             {
                 var styles = art.Styles;
                 Row("Prefer style", art.Preferred.Length == 0 ? "(none)" : CardArt.Label(art.Preferred),
                     styles.Count == 0
-                        ? $"Alternate pictures (extended art, manga...) go in {art.StylesRoot}/<style>/<card id>.jpg; each folder is a style."
-                        : $"{string.Join(", ", styles.Select(CardArt.Label))}, from {art.StylesRoot}. For cards with no Artwork choice of their own.",
+                        ? $"Alternate pictures (extended art, manga...) go in {Shorten(art.StylesRoot, 56)}/<style>/<card id>.jpg; each folder is a style."
+                        : $"{string.Join(", ", styles.Select(CardArt.Label))}, from {Shorten(art.StylesRoot, 56)}. For cards with no Artwork choice of their own.",
                     styles.Count == 0 ? null : art.CyclePreferred, () => Times(styles.Count, art.CyclePreferred));
             }
             Heading("CONTROLLER");
@@ -896,6 +904,76 @@ namespace YgoCampaign.Game
             Row("Reset buttons", "Reset", "Back to A select, B back, X right-click, Y extra, LB/RB pages, Start pause, LT ask, RT check field, View card terms, L3 switch style and R3 read card.",
                 ControllerBindings.Reset, steps: false);
             _rows.sizeDelta = new Vector2(0, y + 48);
+        }
+
+        private (int w, int h) _shownSize, _lastSeen;
+        private float _seenAt;
+
+        /// <summary>
+        /// The size the Resolution row shows moved under an open Settings (a mode switch lands a frame later; the asked-for size
+        /// stops showing after 1.5 s; a drag): redraw once it has settled (0.3 s without a change), not on every frame of a drag.
+        /// </summary>
+        private void Update()
+        {
+            if (_root == null || !_root.gameObject.activeSelf || Picker.AnyOpen) return;
+            var now = WindowSize.ShownSize();
+            if (now == _shownSize) { _lastSeen = now; return; }
+            if (now != _lastSeen) { _lastSeen = now; _seenAt = Time.unscaledTime; return; }
+            if (Time.unscaledTime - _seenAt >= 0.3f) Refresh();
+        }
+
+        /// <summary>The Resolution row: a Picker with "Display's own" first, then this display's landscape sizes (JAK-107).</summary>
+        private void OpenResolutionPicker()
+        {
+            var current = WindowSize.RememberedChoice();
+            var items = new List<PickerItem> { new PickerItem { Id = "own", Title = "Display's own", Second = "the screen's own size" } };
+            foreach (var (w, h) in WindowSize.DisplayOptions())
+                items.Add(new PickerItem { Id = $"{w}x{h}", Title = $"{w} x {h}", Second = Ratio(w, h) });
+            var spec = new PickerSpec
+            {
+                Id = "settings.resolution", Title = "RESOLUTION", Items = items, Noun = "sizes", PreviewPane = false,
+                CurrentId = current is { } c ? $"{c.w}x{c.h}" : "own",
+            };
+            Picker.Open(_root, spec, id =>
+            {
+                var parts = id.Split('x');
+                WindowSize.Choose(parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h) ? (w, h) : ((int, int)?)null);
+                Refresh();
+            });
+        }
+
+        /// <summary>
+        /// A long path with its middle cut out at folder separators ("/Users/jake/…/mods/cards/images"): the start says where,
+        /// the end which folder; whole folder names only (a last folder longer than the room is kept whole).
+        /// </summary>
+        internal static string Shorten(string path, int max)
+        {
+            if (path.Length <= max) return path;
+            var seps = new[] { '/', '\\' };
+            int room = max - 1; // (the "…")
+            int cut = path.LastIndexOfAny(seps, Math.Max(0, Math.Min(path.Length - 1, room / 3 - 1)));
+            string head = cut > 0 ? path.Substring(0, cut + 1) : "";
+            int from = Math.Max(head.Length, path.Length - (room - head.Length));
+            int start = path.IndexOfAny(seps, from);
+            if (start < 0) start = path.LastIndexOfAny(seps);
+            if (start < head.Length) return path; // (nothing to cut at a separator)
+            return head + "…" + path.Substring(start);
+        }
+
+        /// <summary>The ratio column: exact when it is small (8:5 reads 16:10), else the nearest common one ("≈3:2"), else "1.55:1".</summary>
+        internal static string Ratio(int w, int h)
+        {
+            static int Gcd(int a, int b) => b == 0 ? a : Gcd(b, a % b);
+            if (w <= 0 || h <= 0) return "";
+            int g = Gcd(w, h);
+            int rw = w / g, rh = h / g;
+            if (rw == 8 && rh == 5) return "16:10";
+            if (rw <= 21 && rh <= 21) return $"{rw}:{rh}";
+            float r = w / (float)h;
+            var common = new[] { (16, 9), (16, 10), (4, 3), (5, 4), (3, 2), (5, 3), (21, 9), (32, 9) };
+            var best = common.OrderBy(c => Math.Abs(r - c.Item1 / (float)c.Item2)).First();
+            float off = Math.Abs(r - best.Item1 / (float)best.Item2) / r;
+            return off <= 0.04f ? $"≈{best.Item1}:{best.Item2}" : $"{r.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}:1";
         }
 
         /// <summary>
