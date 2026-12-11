@@ -28,13 +28,9 @@ namespace YgoCampaign.Game
     {
         private const int ResultsPerPage = 25; // a 5 x 5 grid of cards
         private const int ResultColumns = 5;
-        private static readonly Vector2 ResultCard = new Vector2(88, 128);
-        private static readonly Vector2 DeckCard = new Vector2(62, 90);
         // Effect tags (Tag Force's "special feature" icons): what a card does, not what it is.
         private static readonly string[] ChipLabels = { "Hand trap", "Searcher", "Draw", "Sp. Summon", "Revive", "Removal", "S/T removal", "Negate", "Banish", "Board wipe" };
         private static readonly string[] ChipTokens = { "handtrap", "searcher", "draw", "specialsummon", "revive", "destroymonster", "destroyst", "negate", "banish", "wipe" };
-        private static readonly string[] ChipIcons = { "hand", "search", "activate", "special", "summon", "removal", "removal", "negate", "flip", "removal" };
-        private static readonly string[] ChipColors = { "#3F8FB0", "#4F8A5A", "#3F7FB0", "#7B5FC0", "#5F7FC0", "#B04A3F", "#A0506A", "#8A6A2F", "#6A7F9A", "#B0603F" };
 
         // Pickers: what a card is. Each cycles through its options (right-click goes back).
         private static readonly (string label, string token)[] KindOptions =
@@ -73,28 +69,12 @@ namespace YgoCampaign.Game
         private readonly HashSet<uint> _favorites = new HashSet<uint>();
         private Archetypes _archetypes = Archetypes.Empty;
         private List<Deck>? _references;
-        private Text _favoriteLabel = null!;
         private Button _starterButton = null!, _favoriteButton = null!;
         /// <summary>The left column's Find in packs (campaign only, DeckEditor.FindPacks); null until built.</summary>
         private Button? _findButton;
-
-        /// <summary>Mark starter and Favorite act on the picked card: dimmed until there is one.</summary>
-        private void SetCardButtons(bool on)
-        {
-            var T = UiTheme.Current;
-            foreach (var b in new[] { _starterButton, _favoriteButton, _findButton, _copiesButton })
-            {
-                if (b == null) continue;
-                b.interactable = on;
-                b.GetComponentInChildren<Text>().color = on ? T.Text : T.Text.WithAlpha(0.4f);
-            }
-        }
-        private GameObject _passButtons = null!;
         private CardInfo? _related;
         /// <summary>The active filter row: a 300 px window (<see cref="_activeContent"/> scrolls in it when the chips run long).</summary>
         private RectTransform _activeRow = null!, _activeContent = null!;
-        private ScrollRect _activeScroll = null!;
-        private GameObject _activeLeft = null!, _activeRight = null!;
         private int _activeCount;
         private GameObject _ownedToggle = null!;
         private Text _ownedLabel = null!;
@@ -148,7 +128,6 @@ namespace YgoCampaign.Game
         private CardDetail _cardDetail = null!;
         private RectTransform _charts = null!;
         private Text _artLabel = null!, _textLabel = null!;
-        private RectTransform _versionPanel = null!;
         private Button? _recipeButton;
         private InputField _nameField = null!, _searchField = null!;
         /// <summary>The label dialog's field while it is open (DeckEditor.Names), else null.</summary>
@@ -778,255 +757,6 @@ namespace YgoCampaign.Game
         // gets added next; with no choice made, cards come in their original text under a 2004-2005 ban list.
         private CardVersions _versions = null!;
         private readonly Dictionary<uint, uint> _preferred = new Dictionary<uint, uint>();
-
-        private void BuildDetail()
-        {
-            var T = UiTheme.Current;
-            // The card, Master Duel style (name bar, Attribute, picture, stats with icons, type bar, text).
-            _cardDetail = new CardDetail(Box(_root, 20, 20, 360, 420)) { StylePicker = true };
-            _cardDetail.Clicked += ShowReading;
-            // Click to focus: the text says when it runs on, and the wheel scrolls it from anywhere (DeckEditor.Focus).
-            _cardDetail.ScrollHints = true;
-            _cardDetail.KeepScrollOnSameCard = true;
-            _cardDetail.EmptyHint = "Click a card to read it.";
-            // Its genre chips and archetype chips search for more cards like it (in a duel they stay hover-only).
-            _cardDetail.GenreClicked = SearchGenre;
-            _cardDetail.ArchetypesOf = info => _search.ArchetypesOf(info);
-            _cardDetail.ArchetypeClicked = SearchArchetype;
-            // A card's art style changed (its Artwork button): its copies in the results and the deck redraw in it.
-            if (CardView.Art != null)
-                CardView.Art.Changed += _ =>
-                {
-                    if (!_root.gameObject.activeInHierarchy) return;
-                    ShowResults();
-                    RefreshDeck();
-                };
-
-            // Under it: the card's artwork and text version (when it has several).
-            _versionPanel = Box(_root, 20, 446, 360, 50);
-            Label(0, 0, 50, 22, "ART", 12, parent: _versionPanel).color = T.Caption;
-            Button(0, 20, 26, 28, "<", () => CycleArt(-1), _versionPanel);
-            _artLabel = Label(28, 20, 74, 28, "", 13, TextAnchor.MiddleCenter, _versionPanel);
-            Button(104, 20, 26, 28, ">", () => CycleArt(+1), _versionPanel);
-            Label(140, 0, 220, 22, "CARD TEXT", 12, parent: _versionPanel).color = T.Caption;
-            var text = Button(140, 20, 220, 28, "", CycleText, _versionPanel);
-            _textLabel = text.GetComponentInChildren<Text>();
-            // ("Original text (until Sep 2026, CPUs only)" is long for the button: it shrinks, to the floor; "click to switch"
-            // is the button's tooltip, not a second line its 28 px can't hold at 14.)
-            _textLabel.resizeTextForBestFit = true;
-            _textLabel.resizeTextMinSize = UiTheme.Floor;
-            _textLabel.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
-            _textTip = text.gameObject.AddComponent<TipOnHover>();
-            _textTip.Title = "Card text";
-            _versionPanel.gameObject.SetActive(false);
-            // Copies in the deck, opening-hand odds, and the ban list's limit.
-            _detail = Label(20, 500, 360, 52, "", 13, TextAnchor.UpperLeft);
-            _detail.supportRichText = true;
-            _detail.verticalOverflow = VerticalWrapMode.Truncate;
-            // (A text note adds a line or two: the block shrinks to keep them all rather than cut the last.)
-            _detail.resizeTextForBestFit = true;
-            _detail.resizeTextMinSize = UiTheme.Floor;
-            _detail.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
-            // The text block beside the art shows the name and stats; the box below shows card text.
-            Button(20, 556, 110, 34, "Add", () => { if (_selected != null) Add(_selected, side: false); });
-            Button(140, 556, 110, 34, "To Side", () => { if (_selected != null) Add(_selected, side: true); });
-            Button(260, 556, 120, 34, "Remove one", () => { if (_selected != null) RemoveOne(_selected.Code); });
-            // Labeled from the start (the help names them), dimmed until a card is picked.
-            _starterButton = Button(20, 598, 140, 34, "Mark starter", ToggleStarter);
-            Button(166, 598, 110, 34, "Related", ShowRelated);
-            _favoriteButton = Button(282, 598, 98, 34, "☆ Favorite", ToggleFavorite);
-            _favoriteLabel = _favoriteButton.GetComponentInChildren<Text>();
-            _starterLabel = _starterButton.GetComponentInChildren<Text>();
-            // A third card-action row (EDITOR-BUNDLE-UI section 5.1): Find in packs (campaign only) and the Ban Passes beside it;
-            // the deck-wide blocks under it moved down 38 px.
-            BuildFindButton(); // (DeckEditor.FindPacks)
-            BuildCopiesButton(); // the copy picker's button (DeckEditor.Copies)
-            SetCardButtons(false);
-
-            // Ban Passes (campaign): shown for cards the ban list limits.
-            var passButtons = Ui.Box(_root, 264, 640, 116, 34);
-            Button(0, 0, 56, 34, "+ Pass", AddPass, passButtons);
-            Button(60, 0, 56, 34, "− Pass", RemovePass, passButtons);
-            _passButtons = passButtons.gameObject;
-            _passButtons.SetActive(false);
-            Label(20, 684, 360, 24, "OPENING HAND", 13).color = T.Caption;
-            _odds = Label(20, 710, 360, 92, "", 14, TextAnchor.UpperLeft);
-            _odds.supportRichText = true;
-
-            Label(20, 814, 360, 24, "TEST AGAINST A BOT", 13).color = T.Caption;
-            // The bot and its deck: select boxes that open their Pickers (PICKERS spec A10; the arrows went).
-            _opponentBox = Picker.SelectBox(_root, 20, 842, 360, 30, "", OpenOpponentPicker, "Choose a duelist", 30);
-            _opponentBox.name = "OpponentBox";
-            _opponentLabel = _opponentBox.Find("Label").GetComponentInChildren<Text>();
-            _opponentDeckBox = Picker.SelectBox(_root, 20, 878, 360, 30, "", OpenOpponentDeckPicker, "Choose their deck", 30);
-            _opponentDeckBox.name = "OpponentDeckBox";
-            _opponentDeckLabel = _opponentDeckBox.Find("Label").GetComponentInChildren<Text>();
-            Button(20, 916, 220, 34, "Play 100 games", RunTest);
-            Button(250, 916, 130, 34, "Cancel", () => { _tester.Cancel(); ShowTestProgress(); });
-            _testResult = Label(20, 958, 360, 112, "Your deck plays quick games against the bot, alternating who goes first.", 14, TextAnchor.UpperLeft);
-            _testResult.supportRichText = true;
-        }
-
-        private void BuildDeckArea()
-        {
-            var T = UiTheme.Current;
-            // Drop zones sit behind the cards and never take clicks; they light up while something is dragged over them.
-            AddZone(Zone.Main, 406, 148, 998, 390, ZoneIdle);
-            AddZone(Zone.Extra, 406, 560, 998, 100, ZoneIdle);
-            AddZone(Zone.Side, 406, 684, 998, 100, ZoneIdle);
-            // (JAK-87 stage 1: 8 lower and 4 shorter, overflowing, so its letters start under the context row's bars at 100..136; the
-            // grid still starts at 152. Stage 2 moves it to 140 with the grid, EDITOR-REDESIGN-SPEC 4.)
-            _mainHeader = Label(410, 134, 980, 18, "", 15);
-            _mainHeader.verticalOverflow = VerticalWrapMode.Overflow;
-            _extraHeader = Label(410, 538, 980, 22, "", 15);
-            _sideHeader = Label(410, 662, 980, 22, "", 15);
-            _cardsLayer = Box(_root, 0, 0, 1920, 1080);
-            _charts = Box(_root, 410, 792, 980, 112);
-            Ui.Image(_charts, T.Panel);
-            _problems = Label(410, 912, 980, 160, "", 14, TextAnchor.UpperLeft);
-            _problems.supportRichText = true;
-            // Over it, a target per problem line that names a card (DeckEditor.Feedback): the block itself never moves.
-            _problemLinks = Box(_root, 410, 912, 980, 160);
-            _problemLinks.name = "ProblemLinks";
-        }
-
-        private void BuildSearch()
-        {
-            var T = UiTheme.Current;
-            _searchField = Ui.Input(Box(_root, 1410, 10, 406, 40), "search: name, text, lv8, atk>2000, @archetype...", UiTheme.Size(TextRole.Small),
-                v => { _query = v; RunSearch(); });
-            _searchField.onSubmit.AddListener(_ => SearchEntered());
-            // Where the box's plain words look: Name + text, Name, Text (click: the next, right-click: the previous).
-            var mode = Box(_root, 1820, 10, 90, 40);
-            Ui.Image(mode, T.Inset);
-            _modeLabel = Ui.Text(mode, "", TextRole.Caption, T.Text);
-            _modeLabel.supportRichText = true;
-            Ui.Clickable(mode, () => CycleMode(+1), () => CycleMode(-1), style: HoverStyle.Button);
-            _searchLayout.Add(("search box", (RectTransform)_searchField.transform));
-            _searchLayout.Add(("mode switch", mode));
-            var modeTip = mode.gameObject.AddComponent<TipOnHover>();
-            modeTip.Title = "Where words look";
-            modeTip.Body = "Name + text: a card's name or its text. Name: the name only. Text: the card text only (both effects of a Pendulum monster).\n\n"
-                           + "Typed prefixes ignore it: name:word or $word, text:word, pend:word (the Pendulum Effect).";
-            for (int i = 0; i < ChipLabels.Length; i++)
-            {
-                int chip = i;
-                var rt = Box(_root, 1410 + (i % 5) * 101, 56 + (i / 5) * 30, 97, 26);
-                _chipImages.Add(Ui.Image(rt, ChipColor(i, false)));
-                var icon = Box(rt, 4, 3, 20, 20).gameObject.AddComponent<RawImage>();
-                icon.texture = Icons.For(ChipIcons[i]);
-                icon.raycastTarget = false;
-                // Chips at Label (Barlow Condensed), shrinking to the floor in their box (the rects as before).
-                var label = Ui.Text(Box(rt, 26, 0, 69, 26), ChipLabels[i], TextRole.Label, T.Text, TextAnchor.MiddleLeft);
-                label.resizeTextForBestFit = true;
-                label.resizeTextMinSize = UiTheme.Floor;
-                label.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
-                label.raycastTarget = false;
-                Ui.Clickable(rt, () => ToggleChip(chip));
-                _searchLayout.Add(($"chip {ChipLabels[i]}", rt));
-            }
-            var pickers = new[] { KindOptions.Length, AttributeOptions.Length, TypeOptions.Length, LevelOptions.Length, SortOptions.Length };
-            for (int i = 0; i < pickers.Length; i++)
-            {
-                int picker = i, count = pickers[i];
-                // Five 85 px pickers; the More button takes the row's right 60 px.
-                var rt = Box(_root, 1410 + i * 88, 118, 85, 28);
-                Ui.Image(rt, T.Inset);
-                _pickLabels[i] = Ui.Text(rt, "", TextRole.Label, T.Text);
-                _pickLabels[i].resizeTextForBestFit = true;
-                _pickLabels[i].resizeTextMinSize = UiTheme.Floor;
-                _pickLabels[i].resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
-                Ui.Clickable(rt, () => { _picks[picker] = (_picks[picker] + 1) % count; RunSearch(); },
-                    () => { _picks[picker] = (_picks[picker] - 1 + count) % count; RunSearch(); });
-                _searchLayout.Add(($"picker {i + 1}", rt));
-            }
-            BuildMoreButton(1850, 118, 60, 28);
-            _resultCount = Label(1410, 152, 90, 26, "", 13);
-            // "13,925 cards": the real count shrinks to fit rather than run under the active row.
-            _resultCount.resizeTextForBestFit = true;
-            _resultCount.resizeTextMinSize = UiTheme.Floor;
-            _resultCount.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
-            _searchLayout.Add(("More button", _moreFill.rectTransform));
-            _searchLayout.Add(("count", _resultCount.rectTransform));
-            // The active filters: a window onto a row that scrolls sideways (the wheel, a drag, or the ‹ › ends) when it runs long.
-            _activeRow = Box(_root, 1500, 152, 300, 26);
-            Ui.Image(_activeRow, new Color(0, 0, 0, 0)); // takes the wheel between the chips
-            _activeRow.gameObject.AddComponent<RectMask2D>();
-            _activeContent = Box(_activeRow, 0, 0, 300, 26);
-            _activeScroll = _activeRow.gameObject.AddComponent<ScrollRect>();
-            _activeScroll.viewport = _activeRow;
-            _activeScroll.content = _activeContent;
-            _activeScroll.horizontal = true;
-            _activeScroll.vertical = false;
-            _activeScroll.movementType = ScrollRect.MovementType.Clamped;
-            _activeScroll.inertia = false;
-            _activeScroll.scrollSensitivity = 24;
-            _activeScroll.onValueChanged.AddListener(_ => ShowActiveEnds());
-            _activeLeft = ActiveEnd(0, "‹", -1).gameObject;
-            _activeRight = ActiveEnd(286, "›", +1).gameObject;
-            // The scope: click for the next, right-click for the previous (as the pickers do).
-            var owned = Box(_root, 1806, 152, 104, 26);
-            Ui.Image(owned, T.Button);
-            _ownedLabel = Ui.Text(owned, "", TextRole.Caption, T.Text);
-            _ownedLabel.resizeTextForBestFit = true;
-            _ownedLabel.resizeTextMinSize = UiTheme.Floor;
-            _ownedLabel.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
-            Ui.Clickable(owned, () => CycleScope(+1), () => CycleScope(-1), style: HoverStyle.Button);
-            _ownedToggle = owned.gameObject;
-            _resultsLayer = Box(_root, 1410, 184, 500, 5 * 150);
-            _searchLayout.Add(("active row", _activeRow));
-            _searchLayout.Add(("scope", owned));
-            _searchLayout.Add(("results grid", _resultsLayer));
-            // An empty Seen in duels / Recently viewed says how it fills.
-            _emptyNote = Label(1430, 260, 460, 80, "", 15, TextAnchor.UpperCenter);
-            _emptyNote.color = T.TextSoft;
-            _emptyNote.raycastTarget = false;
-            BuildNoMatch(); // "No cards match." with what's on and Clear all (DeckEditor.Filters)
-            var prev = Button(1410, 940, 100, 32, "< Prev", () => { _page--; ShowResults(); });
-            _pageLabel = Label(1514, 940, 292, 32, "", 14, TextAnchor.MiddleCenter);
-            var next = Button(1810, 940, 100, 32, "Next >", () => { _page++; ShowResults(); });
-            _searchLayout.Add(("Prev", (RectTransform)prev.transform));
-            _searchLayout.Add(("page", _pageLabel.rectTransform));
-            _searchLayout.Add(("Next", (RectTransform)next.transform));
-            var cmd = Application.platform == RuntimePlatform.OSXPlayer || Application.platform == RuntimePlatform.OSXEditor ? "Cmd" : "Ctrl";
-            // Three lines at Caption (four at 13 before the type scale): the keys line shortened.
-            var help = Label(1410, 980, 500, 90, "Click a card to see it, again to add it (or, in your deck, to take it out).\n"
-                + "Shift+click: at once. Right-click: Side Deck. Drag cards anywhere.\n"
-                + $"Enter add · Del remove · {cmd}+S save · {cmd}+Z undo · {cmd}+F or / search · Esc back",
-                14, TextAnchor.UpperLeft);
-            help.color = T.Caption.WithAlpha(0.55f);
-            _help = help;
-            _searchLayout.Add(("help", help.rectTransform));
-            BuildMorePanel(); // over the grid, so it's built after it (DeckEditor.Filters)
-        }
-
-        /// <summary>One end of the active filter row: shown when the row runs on that way; a click scrolls it.</summary>
-        private RectTransform ActiveEnd(float x, string glyph, int way)
-        {
-            var T = UiTheme.Current;
-            var rt = Box(_activeRow, x, 0, 14, 26);
-            Ui.Image(rt, T.Panel.WithAlpha(0.92f));
-            Ui.Text(rt, glyph, TextRole.Small, T.Text).raycastTarget = false;
-            Ui.Clickable(rt, () =>
-            {
-                float room = Mathf.Max(0, _activeContent.rect.width - _activeRow.rect.width);
-                if (room <= 0) return;
-                _activeScroll.horizontalNormalizedPosition = Mathf.Clamp01(_activeScroll.horizontalNormalizedPosition + way * 150 / room);
-            });
-            return rt;
-        }
-
-        /// <summary>The ‹ › ends show only where the active row has more to scroll to.</summary>
-        private void ShowActiveEnds()
-        {
-            if (_activeLeft == null || _activeRight == null) return; // (while the row is being built)
-            float room = _activeContent.sizeDelta.x - 300;
-            float x = -_activeContent.anchoredPosition.x;
-            _activeLeft.SetActive(room > 0.5f && x > 0.5f);
-            _activeRight.SetActive(room > 0.5f && x < room - 0.5f);
-            _activeLeft.transform.SetAsLastSibling();
-            _activeRight.transform.SetAsLastSibling();
-        }
 
         // ---- Reading view: a card's full text, large, with its printings and where to get it ------------------
 
@@ -2828,173 +2558,6 @@ namespace YgoCampaign.Game
 
         // ------------------------------------------------------------------ Display
 
-        private void RefreshDeck()
-        {
-            var T = UiTheme.Current;
-            for (int i = _cardsLayer.childCount - 1; i >= 0; i--) Destroy(_cardsLayer.GetChild(i).gameObject);
-            _deckViews.Clear();
-            _offHome.Clear();
-
-            var banlist = _banlists[_banIndex];
-            _banLabel.text = Format != null && Format.Pool.Length > 0
-                ? $"Ban list: {banlist.Name}  <size=14><color={T.TextDimHex}>(this cup: cards out by {Format.Pool})</color></size>"
-                : banlist.Date.Length > 0 && DeckRules.FormatEnd(banlist, _banlists) is string end && end.Length > 0
-                ? $"Ban list: {banlist.Name}  <size=14><color={T.TextDimHex}>(format until {end})</color></size>" : $"Ban list: {banlist.Name}";
-            _banLabel.supportRichText = true;
-            // One line between its arrows: shrinks to the floor, then ends in "…" (its tooltip has it whole).
-            if (!_banLabel.TryGetComponent<TipOnHover>(out var banTip)) { banTip = _banLabel.gameObject.AddComponent<TipOnHover>(); banTip.Title = "Ban list"; _banLabel.raycastTarget = true; }
-            var banFull = _banLabel.text;
-            _banLabel.fontSize = UiTheme.Size(TextRole.Small);
-            Ui.OneLine(_banLabel, UiTheme.Floor);
-            ShowTip(banTip, banFull, _banLabel.text != banFull);
-            // Always on: the full text when it's cut, then how to open the menu (EDITOR-BUNDLE-UI 1.1).
-            banTip.Body = (banTip.Body.Length > 0 ? banTip.Body + "\n\n" : "") + "Click or press L to pick a list.";
-            banTip.enabled = true;
-            var problems = DeckRules.Validate(_deck, EffectiveList, _cards);
-            if (OwnedCards != null) problems.AddRange(CollectionRules.Validate(_deck, OwnedCards, _cards));
-            // Cards that weren't out yet in the list's format (in the campaign only when it's era-limited).
-            var formatEnd = PoolEnd(banlist);
-            if (OwnedCards == null || (EraLimited?.Invoke() ?? true) || Format != null)
-                problems.AddRange(DeckRules.Releases(_deck, banlist, formatEnd, CardFoil.Printings, _cards));
-            // The cards a problem names wear a red badge in the grids (spec part E).
-            _problemKeys.Clear();
-            foreach (var p in problems) if (p.Code != 0) _problemKeys.Add(Key(p.Code));
-
-            // The copy each slot plays (the deck's picks honoured) and the tiles' pick chips, once a redraw (DeckEditor.Copies).
-            AssignForPicks();
-            ShowCopiesButton();
-            Grid(_deck.Main, DeckSection.Main, 152, 4);
-            Grid(_deck.Extra, DeckSection.Extra, 564, 1);
-            Grid(_deck.Side, DeckSection.Side, 688, 1);
-            ShowHeaders(); // "Main 40" and what's in it, with a change's "(+1)" (DeckEditor.Feedback)
-
-            var analysis = Analysis();
-            // Free play's "No limits" checks only the deck's size and 3 copies: with no problems it says so in amber (no list
-            // is picked); a real list, and the campaign's No limits, read green.
-            _problems.text = problems.Count == 0
-                ? OwnedCards == null && banlist.Name == Banlist.None.Name
-                    ? $"<color={T.WarnHex}>No ban list picked ({banlist.Name}): only deck size and 3 copies are checked. Click Ban list above or press L to pick one.</color>"
-                    : $"<color={T.GoodHex}>This deck is legal under {banlist.Name}.</color>"
-                : string.Join("\n", problems.Take(7).Select(p => $"<color={T.BadHex}>•</color> {p.Message}"))
-                  + (problems.Count > 7 ? $"\n...and {problems.Count - 7} more." : "");
-            var shownProblems = problems.Count == 0 ? new List<DeckProblem>() : problems.Take(7).ToList();
-            // Original-text slots you don't own enough original copies of: they play current text (spec 4.4, D3: a note).
-            if (OwnedCards != null && CollectionRules.TextShortfalls(_deck, OwnedCards, _versions.TextRows, _cards) is { Count: > 0 } shortfalls)
-                _problems.text += "\n" + string.Join("\n", shortfalls.Take(3).Select(p => $"<color={T.WarnHex}>•</color> {p.Message}."))
-                                  + (shortfalls.Count > 3 ? $"\n...and {shortfalls.Count - 3} more short of original copies." : "");
-            var body = _problems.text; // the problems (and notes) after it; everything else goes before
-            _problems.text = analysis + _problems.text;
-            if (OwnedCards != null && PassAllowance != null && _deck.Note("loaner").Length == 0)
-                _problems.text = $"<color={T.GoldHex}>Ban Passes: {BanPasses.Used(_deck, banlist, _cards, NoPass)} of {Passes} used</color>  <size=14><color={T.TextDimHex}>(select a limited card, then + Pass)</color></size>\n" + _problems.text;
-            // Historic recipes carry their story: when it was played, how it worked, and why it mattered.
-            // (A part a deck doesn't note, like a starter's tier, is left out.)
-            if (_deck.Note("era").Length > 0)
-            {
-                var story = $"<b>{_deck.Note("era")}{(_deck.Note("tier").Length > 0 ? " · " + _deck.Note("tier") : "")}</b>\n";
-                if (_deck.Note("about").Length > 0) story += $"<b>How it worked:</b> {_deck.Note("about")}\n";
-                if (_deck.Note("why").Length > 0) story += $"<b>Why it mattered:</b> {_deck.Note("why")}\n";
-                if (_deck.Note("source").Length > 0) story += $"<color={T.TextDimHex}>{_deck.Note("source")}</color>\n";
-                _problems.text = story + "\n" + _problems.text;
-            }
-            // The problem lines that name a card become links; they start after what was put before them (story, passes, analysis).
-            int ahead = _problems.text.Length - body.Length;
-            ShowProblemLinks(shownProblems, ahead <= 0 ? 0 : _problems.text.Substring(0, ahead).Count(c => c == '\n'));
-
-            DrawCharts();
-            var names = OpenableDecks;
-            _openIndex = Mathf.Clamp(_openIndex, 0, Math.Max(0, names.Count - 1));
-            _openLabel.text = names.Count == 0 ? "(no decks)" : DeckLabel(names[_openIndex]);
-            ShowOdds();
-            ShowOpponent();
-            ShowResults(); // copy counts on results change with the deck
-            if (_selected != null) ShowDetail(_selected);
-        }
-
-        private void Grid(List<uint> codes, DeckSection section, float top, int rows)
-        {
-            int perRow = 15;
-            var limits = _banlists[_banIndex];
-            for (int i = 0; i < codes.Count && i < perRow * rows; i++)
-            {
-                int index = i;
-                var info = _cards.Get(codes[i]);
-                var x = 410 + (i % perRow) * 66 + DeckCard.x / 2;
-                var y = top + (i / perRow) * 96 + DeckCard.y / 2;
-                var card = info == null ? new FieldCard { Code = codes[i] } : new FieldCard
-                {
-                    Code = info.Code, Type = info.Type, Level = info.Level, Rank = info.Level, Attack = info.Attack,
-                    Defense = info.Defense, LinkRating = info.Level, Position = Ygo.Engine.Position.FaceUpAttack, IsPublic = true,
-                };
-                // Click to focus (pointing only lifts it): DeckEditor.Focus.
-                var view = CardView.Create(_cardsLayer, new Vector2(x - 960, 540 - y), DeckCard, card, info, 0, true,
-                    null, offField: true, highlight: _deck.Starters.Contains(Banlist.BaseCode(codes[index], _cards)), fit: CardFit.Badged);
-                view.EditorMode(button => ClickDeck(section, index, button));
-                _deckViews.Add((section, index, view, ((RectTransform)view.transform).anchoredPosition));
-                int allowed = limits.Allowed(codes[i], _cards);
-                // A card a Ban Pass lets in shows a gold P instead of its limit.
-                var baseCode = Banlist.BaseCode(codes[i], _cards);
-                // A card a problem names (over its limit, Forbidden, not out yet, not owned, wrong section) wears a red badge:
-                // its limit when it's over a limit of 1 or 2, X when Forbidden, ! for the rest (spec part E).
-                if (_problemKeys.Contains(baseCode)) Badge(view.transform, ProblemBadge(baseCode), ProblemRed);
-                else if (allowed < 3 && OwnedCards != null && BanPasses.Of(_deck).Contains(baseCode) && NoPass?.Contains(baseCode) != true) Badge(view.transform, "P", Ui.Hex("#C9A227"));
-                else if (allowed < 3) Badge(view.transform, allowed == 0 ? "X" : allowed.ToString(), allowed == 0 ? ProblemRed : Ui.Hex("#E3A21A"));
-                // A slot playing a picked copy: a blue ✓ top right; one whose pick is away or gone: an amber ! (DeckEditor.Copies).
-                if (section != DeckSection.Side) PickChip(view.transform, section == DeckSection.Main ? index : _deck.Main.Count + index);
-                var code = codes[i];
-                var drag = view.gameObject.AddComponent<DragSource>();
-                drag.Began = p => { FocusDeck(section, index, viewed: false); BeginDrag(code, p); }; // a drag focuses the dragged card (not "viewed")
-                drag.Moved = p => MoveDrag(p, fromDeck: true);
-                drag.Dropped = p => DropDeckCard(section, index, EndDrag(p));
-            }
-        }
-
-        /// <summary>
-        /// Two charts of the Main Deck: its monster / Spell / Trap split as one bar, and its monsters' Levels as columns
-        /// (Extra Deck monsters are left out; they're counted in the Extra header).
-        /// </summary>
-        private void DrawCharts()
-        {
-            var T = UiTheme.Current;
-            for (int i = _charts.childCount - 1; i >= 0; i--) Destroy(_charts.GetChild(i).gameObject);
-            var infos = _deck.Main.Select(c => _cards.Get(c)).Where(c => c != null).ToList();
-            int monsters = infos.Count(c => (c!.Type & CardType.Monster) != 0);
-            int spells = infos.Count(c => (c!.Type & CardType.Spell) != 0);
-            int traps = infos.Count(c => (c!.Type & CardType.Trap) != 0);
-            int total = Math.Max(1, monsters + spells + traps);
-
-            // The split bar.
-            Label(14, 6, 400, 20, "MAIN DECK SPLIT", 12, parent: _charts).color = T.Caption;
-            float x = 14, width = 440;
-            foreach (var (count, color, name) in new[] { (monsters, "#D07A35", "Monsters"), (spells, "#1D9C73", "Spells"), (traps, "#B0457F", "Traps") })
-            {
-                if (count == 0) continue;
-                float w = width * count / total;
-                var seg = Box(_charts, x, 30, w - 2, 34);
-                Ui.Image(seg, Ui.Hex(color)).raycastTarget = false;
-                if (w > 44) Typography.Strong(Ui.Text(seg, count.ToString(), TextRole.Small, Color.white));
-                x += w;
-            }
-            var legend = Label(14, 70, 440, 36, $"<color=#F0A060>■</color> {monsters} monsters  ({100 * monsters / total}%)    "
-                + $"<color=#3FD0A0>■</color> {spells} Spells  ({100 * spells / total}%)    <color=#E070B0>■</color> {traps} Traps  ({100 * traps / total}%)", 13, parent: _charts);
-            legend.supportRichText = true;
-
-            // Levels of the Main Deck's monsters.
-            Label(500, 6, 400, 20, "MONSTER LEVELS", 12, parent: _charts).color = T.Caption;
-            var levels = new int[13];
-            foreach (var c in infos.Where(c => (c!.Type & CardType.Monster) != 0)) levels[Mathf.Clamp((int)(c!.Level & 0xff), 0, 12)]++;
-            int most = Math.Max(1, levels.Max());
-            for (int lv = 1; lv <= 12; lv++)
-            {
-                float colX = 500 + (lv - 1) * 34, h = 44f * levels[lv] / most;
-                var col = Box(_charts, colX, 84 - h, 28, Math.Max(h, levels[lv] > 0 ? 3 : 1));
-                Ui.Image(col, levels[lv] > 0 ? (lv >= 7 ? Ui.Hex("#FFB347") : lv >= 5 ? Ui.Hex("#FFD86B") : Ui.Hex("#9FD8FF")) : new Color(1, 1, 1, 0.12f)).raycastTarget = false;
-                if (levels[lv] > 0) Label(colX, 84 - h - 17, 28, 17, levels[lv].ToString(), 11, TextAnchor.MiddleCenter, _charts);
-                Label(colX, 88, 28, 18, lv.ToString(), 11, TextAnchor.MiddleCenter, _charts).color = T.Caption.WithAlpha(0.55f);
-            }
-            var tributes = Label(500 + 12 * 34 + 8, 28, 64, 76, $"<size=14>Lv 5-6:</size> {levels[5] + levels[6]}\n<size=14>Lv 7+:</size> {levels.Skip(7).Sum()}", 12, TextAnchor.MiddleLeft, _charts);
-            tributes.supportRichText = true;
-        }
-
         /// <summary>A top-left box stretched to its parent's full height (keeping its x and width).</summary>
         private static RectTransform FullHeight(RectTransform box)
         {
@@ -3003,17 +2566,6 @@ namespace YgoCampaign.Game
             box.sizeDelta = new Vector2(box.sizeDelta.x, 0);
             box.anchoredPosition = new Vector2(box.anchoredPosition.x, 0);
             return box;
-        }
-
-        private static void Badge(Transform card, string text, Color color)
-        {
-            var rt = Ui.Rect("Limit", card);
-            rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
-            rt.pivot = new Vector2(0, 1);
-            rt.anchoredPosition = new Vector2(2, -2);
-            rt.sizeDelta = new Vector2(20, 20);
-            Ui.Image(rt, color).raycastTarget = false;
-            Typography.Strong(Ui.Text(rt, text, TextRole.Caption, Color.white));
         }
 
         private void RunSearch()
@@ -3115,108 +2667,6 @@ namespace YgoCampaign.Game
             SetStatus(_results.Count == 0 ? $"Nothing related to {_related.Name} found." : $"{CardsWord(_found)} related to {_related.Name}: its archetype, and cards that name it.");
         }
 
-        private void ShowResults()
-        {
-            var T = UiTheme.Current;
-            for (int i = _resultsLayer.childCount - 1; i >= 0; i--) Destroy(_resultsLayer.GetChild(i).gameObject);
-            _resultViews.Clear();
-            int pages = Math.Max(1, (_results.Count + ResultsPerPage - 1) / ResultsPerPage);
-            _page = Mathf.Clamp(_page, 0, pages - 1);
-            // The real count, and past 2,000 that only the first 2,000 are on the pages.
-            _resultCount.text = CardsWord(_found);
-            _pageLabel.text = $"{_page + 1} / {pages}" + (_found > MaxShown ? $" · first {MaxShown.ToString("N0", CultureInfo.InvariantCulture)}" : "");
-            var limits = _banlists[_banIndex];
-            ResultUnders.Clear();
-            for (int slot = 0; slot < ResultsPerPage; slot++)
-            {
-                int i = _page * ResultsPerPage + slot;
-                if (i >= _results.Count) break;
-                var info = _results[i];
-                var shown = Resolve(info);
-                // A grid of cards: 5 across, the cell's top-left from the panel's top-left.
-                float cx = (slot % ResultColumns) * 100 + 50 - 250, cy = 375 - (slot / ResultColumns) * 150 - ResultCard.y / 2 - 2;
-                int copies = CopiesInDeck(info.Code);
-                int allowed = limits.Allowed(info.Code, _cards);
-                var card = new FieldCard
-                {
-                    Code = shown.Code, Type = shown.Type, Level = shown.Level, Rank = shown.Level, Attack = shown.Attack,
-                    Defense = shown.Defense, LinkRating = shown.Level, Position = Ygo.Engine.Position.FaceUpAttack, IsPublic = true,
-                };
-                // Your copies past the first: a plate behind the card for each, so a stack reads as "more than one".
-                var ownedCopies = OwnedCards?.CopiesOf(Banlist.BaseCode(info.Code, _cards));
-                for (int extra = Math.Min(2, (ownedCopies?.Count ?? 0) - 1); extra >= 1; extra--)
-                {
-                    var plate = Ui.Placed("Copy", _resultsLayer, new Vector2(cx + 4 * extra, cy - 2 * extra), ResultCard);
-                    Ui.Image(plate, Ui.Hex("#4A5468")).raycastTarget = false; // theme: kept, copy plates are part of the card stack
-                    Ui.Image(Ui.Placed("Fill", plate, Vector2.zero, ResultCard - new Vector2(2, 2)), Ui.Hex("#2A3142")).raycastTarget = false;
-                }
-                // Your best copy in a slab: the case's rim around the card.
-                if (ownedCopies is { Count: > 0 } && ownedCopies[0].IsSlab)
-                {
-                    var rim = Ui.Placed("SlabRimHolder", _resultsLayer, new Vector2(cx, cy), ResultCard);
-                    SlabView.Rim(rim, Vector2.zero, ResultCard);
-                }
-                // Click to focus, the focused one again to add, right-click to the Side Deck (DeckEditor.Focus); pointing only lifts it.
-                var view = CardView.Create(_resultsLayer, new Vector2(cx, cy), ResultCard, card, shown, 0, true, null, offField: true, highlight: copies > 0, fit: CardFit.Badged);
-                view.EditorMode(button => ClickResult(info, i, button));
-                _resultViews.Add((Banlist.BaseCode(info.Code, _cards), view, Math.Max(0, Math.Min(2, (ownedCopies?.Count ?? 0) - 1)), new Vector2(cx, cy)));
-                if (ownedCopies is { Count: > 0 } && ownedCopies[0].IsSlab) SlabView.RimGlass(_resultsLayer, new Vector2(cx, cy), ResultCard, view);
-                if (allowed < 3) Badge(view.transform, allowed == 0 ? "X" : allowed.ToString(), allowed == 0 ? Ui.Hex("#D9433F") : Ui.Hex("#E3A21A"));
-                int ownCount = OwnedCards?.Count(Banlist.BaseCode(info.Code, _cards)) ?? 3;
-                if (_favorites.Contains(Banlist.BaseCode(info.Code, _cards)))
-                {
-                    var star = Ui.Placed("Favorite", view.transform, new Vector2(ResultCard.x / 2 - 12, ResultCard.y / 2 - 12), new Vector2(22, 22)).gameObject.AddComponent<RawImage>();
-                    star.texture = Icons.For("star");
-                    star.color = Ui.Hex("#FFD24A"); // theme: kept, a badge on the card
-                    star.raycastTarget = false;
-                }
-                // Not yours yet (there to discover): the face is shaded, the outline stays as bright as an owned card's.
-                if (ownCount == 0 && view.transform.Find("Face") is Transform face)
-                    Ui.Image(Ui.Stretched("Unowned", face, Vector2.zero, Vector2.one), new Color(0, 0, 0, 0.6f)).raycastTarget = false;
-                if (copies > 0)
-                {
-                    var tag = Ui.Placed("InDeck", view.transform, new Vector2(ResultCard.x / 2 - 14, -ResultCard.y / 2 + 38), new Vector2(26, 22)); // above the stat strip
-                    Ui.Image(tag, Ui.Hex("#13203A")).raycastTarget = false; // theme: kept, a badge on the card
-                    Typography.Strong(Ui.Text(tag, $"x{copies}", TextRole.Caption, CardView.Actionable));
-                }
-                // Under the card: how many you own (campaign), or its kind.
-                var under = OwnedCards != null && allowed > 0
-                    ? (ownCount == 0 ? $"<color={T.BadHex}>not owned</color>"
-                        : $"<color={T.InfoSoftHex}>own {ownCount}</color>" + (ownedCopies is { Count: > 0 } c0
-                            ? $" · <color={Grades.Color(c0[0].Shown)}>{Grades.Glyph(c0[0].Shown)} {(c0[0].IsSlab ? Grades.Label(c0[0].Slab) : Grades.Word(c0[0].Shown))}</color>" : ""))
-                    : allowed == 0 ? (limits.Whitelist ? $"<color={T.BadStrongHex}>not legal</color>" : $"<color={T.BadStrongHex}>Forbidden</color>") : shown.Name;
-                // Seen in duels: who played it (the latest duel it was seen in, or the duel picked).
-                if (_scope == ScopeSeen && (SeenDuel ?? _seenLog.LastSeenIn(Banlist.BaseCode(info.Code, _cards))) is SeenLog.Duel seenIn)
-                    under = $"<color={T.InfoSoftHex}>vs {seenIn.Opponent}</color>";
-                // (A plain face carries the card's name, so it isn't repeated under it; a picture doesn't, so its name stays under
-                // the tile. What you own, a list's verdict, who played it, always stay.)
-                bool underLine = under != shown.Name || !view.PlainFace;
-                ResultUnders.Add((shown.Name, view.PlainFace, underLine ? under : null));
-                if (underLine)
-                {
-                    var line = Ui.Text(Ui.Placed("Under", _resultsLayer, new Vector2(cx, cy - ResultCard.y / 2 - 10), new Vector2(98, 18)), under, TextRole.Caption,
-                        T.TextMuted);
-                    line.supportRichText = true;
-                    line.raycastTarget = false;
-                    Ui.OneLine(line); // "own 2 · ◆ Near Mint" ends in "…" past the tile's width (the detail has the copy whole)
-                }
-                var drag = view.gameObject.AddComponent<DragSource>();
-                drag.Began = p => { FocusResult(info, viewed: false); BeginDrag(info.Code, p); }; // a drag focuses the dragged card (not "viewed")
-                drag.Moved = p => MoveDrag(p, fromDeck: false);
-                drag.Dropped = p => DropResult(info, EndDrag(p));
-            }
-            ShowRing(); // the focused card's ring, if it's on this page (or in the deck)
-        }
-
-        /// <summary>For the checks: each result tile on the page, whether its face is plain, and the line under it (null: none).</summary>
-        internal readonly List<(string name, bool plain, string? under)> ResultUnders = new List<(string, bool, string?)>();
-
-        private static Color ChipColor(int chip, bool on)
-        {
-            var c = Ui.Hex(ChipColors[chip]);
-            return on ? c : Color.Lerp(UiTheme.Current.ButtonOff, c, 0.35f);
-        }
-
         /// <summary>
         /// The version of a search result to show and add: the one chosen for this card, else its original text under a
         /// 2004-2005 ban list. A specific version (a deck card) stays as it is.
@@ -3304,127 +2754,6 @@ namespace YgoCampaign.Game
                 : capped && own < copies ? $"Switched {holding} of {copies} {baseName} to {its} ({OwnCopies(own)})."
                 : capped ? $"Switched {copies} {baseName} to {its} ({OwnCopies(own)})."
                 : $"Switched {copies} {info.Name} in the deck to {what}.");
-        }
-
-        private void ShowDetail(CardInfo info)
-        {
-            var T = UiTheme.Current;
-            info = Resolve(info);
-            _selected = info;
-            // Free play has no collection: no ownership line (the detail would read the campaign's copies).
-            _cardDetail.ShowOwnership = OwnedCards != null;
-            _cardDetail.Show(info);
-            var key = Banlist.BaseCode(info.Code, _cards);
-            var limits = _banlists[_banIndex];
-            int allowed = limits.Allowed(info.Code, _cards);
-            var legality = allowed >= 3 ? "" : allowed == 0 ? $"\n<color={T.BadHex}>{(limits.Whitelist ? "Not legal" : "Forbidden")} in {limits.Name}</color>" : $"\n<color={T.WarnHex}>Limited to {allowed} in {limits.Name}</color>";
-            int passed = BanPasses.Of(_deck).Count(c => c == key);
-            if (allowed < 3 && OwnedCards != null && PassAllowance != null)
-                legality += NoPass?.Contains(key) == true ? $"  <color={T.TextDimHex}>(can't be passed)</color>" : passed > 0 ? $"  <color={T.GoldHex}>+{passed} by Ban Pass</color>" : "";
-            _passButtons.SetActive(CanPass(key) || passed > 0);
-            int inMain = _deck.Main.Count(c => Banlist.BaseCode(c, _cards) == key);
-            var draw = inMain > 0 && _deck.Main.Count > 0
-                ? $"  ·  in your opening hand {OpeningOdds.AtLeastOne(_deck.Main.Count, inMain, 5):P0}" : "";
-            int owned = OwnedCards?.Count(key) ?? -1;
-            var ownCopies = owned > 0 ? OwnCopiesLine(key, owned) : "";
-            // The copy picker (DeckEditor.Copies): " · 2 picked" after the deck count, and an amber line when a pick isn't playing.
-            int picks = PickCount(key);
-            var picked = picks > 0 ? $"<color={T.TextSoftHex}> · {picks} picked</color>" : "";
-            var pickWarn = PickWarning(key) is { Length: > 0 } warn ? $"\n<color={T.WarnHex}>{warn}</color>" : "";
-            // Per version (spec 5.4) on a line of its own when the card has an original text; else beside the deck count.
-            bool ownApart = ownCopies.Contains(" · ");
-            var ownLine = owned < 0 ? "" : owned == 0 ? $"\n<color={T.BadHex}>Not owned.</color> Get it {WhereToGet?.Invoke(key) ?? "in the Card Shop"}"
-                : ownApart ? $"\n{ownCopies}" : $"  ·  {ownCopies}";
-            // Which text this card plays under the picked list, and why (spec 5.4): right under the CARD TEXT switch.
-            var note = TextNote(info);
-            // (Not owned and where to get it goes last: the longest, and the first the block shrinks for.)
-            bool notOwned = owned == 0;
-            _starterLabel.text = _deck.Starters.Contains(key) ? "Starter ✓" : "Mark starter";
-            _favoriteLabel.text = _favorites.Contains(key) ? "★ Favorite" : "☆ Favorite";
-            SetCardButtons(true);
-            ShowVersions(info);
-            // (After the versions: without their panel the block has its room too.)
-            // Lines: the deck count (picks, a short own part, the odds), the pick warning, the own line, the text note, legality,
-            // Not owned (FitDetail cuts from the end).
-            var shortOwn = notOwned || ownApart ? "" : ownLine;
-            var apartOwn = !notOwned && ownApart ? ownLine : "";
-            FitDetail($"In deck: <b>{CopiesInDeck(info.Code)}</b>{picked}{shortOwn}{draw}{pickWarn}{apartOwn}{(note.Length > 0 ? $"\n{note}" : "")}{legality}{(notOwned ? ownLine : "")}");
-        }
-
-        private void ShowVersions(CardInfo info)
-        {
-            var code = _versions.Canonical(info.Code);
-            var arts = _versions.Arts(code);
-            var texts = SwitchTexts(code);
-            _versionPanel.gameObject.SetActive(arts.Count > 1 || texts.Count > 1);
-            _artLabel.text = arts.Count > 1 ? $"{arts.IndexOf(code) + 1} of {arts.Count}" : "only one";
-            var label = _versions.TextLabel(code);
-            _textLabel.text = label;
-            _textLabel.supportRichText = true;
-            Ui.OneLine(_textLabel, UiTheme.Floor);
-            if (_textTip != null) _textTip.Body = texts.Count > 1 ? $"{label}\n\nClick to switch to the card's other text." : label;
-        }
-
-        /// <summary>
-        /// The text note under the CARD TEXT switch (docs/dev/CARD-VERSIONS-SPEC-2026-11-03.md 5.4), against the picked list:
-        /// which text this entry plays here, and why. "" for a card with one text.
-        /// </summary>
-        private string TextNote(CardInfo info)
-        {
-            var T = UiTheme.Current;
-            var code = _versions.Canonical(info.Code);
-            if (_versions.PlayerTexts(code).Count < 2) return "";
-            var key = Banlist.BaseCode(code, _cards);
-            var kind = CardVersions.KindOf(info);
-            if (kind == CardVersions.TextKind.Current)
-            {
-                // In the campaign the switch offers only texts you own (spec 5.4): without an original copy, where to find one.
-                if (SwitchTexts(code).Count > 1 || OwnedCards == null)
-                    return $"<color={T.TextDimHex}>This card had different text when it came out: CARD TEXT switches to it.</color>";
-                return _versions.TextRows.Earliest(key) != null
-                    ? $"<color={T.TextDimHex}>This card had different text when it came out. You don't own an original copy. Old sets in the back catalog print it.</color>"
-                    : $"<color={T.TextDimHex}>This card has a 2005 Goat ruling: CARD TEXT offers it under a Goat list.</color>";
-            }
-            var rows = _versions.TextRows;
-            var row = rows.Row(code);
-            var rules = TableTexts;
-            var played = PlayedHere(code);
-            // "Under TCG October 2026" / "At this circuit" (its own texts, no list picked) / "Under No limits".
-            var under = AtCircuit ? "At this circuit" : $"Under {_banlists[_banIndex].Name}";
-            var here = AtCircuit ? "at this circuit" : "under this list";
-            string Good(string s) => $"<color={T.InfoSoftHex}>{s}</color>";
-            string Warn(string s) => $"<color={T.WarnHex}>{s}</color>";
-            if (row != null && (row.Never || row.CpuOnly))
-                return Warn(row.Never ? "Original text no TCG printing carries: your decks play its current text." : "Original text only CPUs play: your decks play its current text.");
-            var until = row != null && row.Until.Length >= 7 ? DeckRules.MonthYear(row.Until) : "";
-            if (played == key)
-                return Warn(until.Length > 0 ? $"Original text. {under} it plays its current text (errata'd {until})."
-                    : kind == CardVersions.TextKind.Goat ? $"The 2005 Goat ruling. {under} it plays its current text."
-                    : $"Original text. {under} it plays its current text.");
-            // Allowed here, but a slot with no copy of it plays its current text (Collection.Assign, PlayTexts.ForTable).
-            if (OwnedCards != null && AskedText(code) != 0 && OwnedOfText(code) == 0)
-                return Warn("You don't own an original copy. Old sets in the back catalog print it.");
-            if (played != code && rows.Goat(key) == played)
-                return Good(until.Length > 0 ? $"Original text, as printed until {until}. At this Goat table it plays its 2005 ruling." : "At this Goat table it plays its 2005 ruling.");
-            if (kind == CardVersions.TextKind.Goat)
-                return Good(played == code ? $"The 2005 Goat ruling. It plays as ruled then {here}." : "The 2005 Goat ruling. Here it plays its original printed text.");
-            if (rules.Printed && Format != null) return Good("Plays as printed in the Back Alley.");
-            return Good(until.Length > 0 ? $"Original text, as printed until {until}. It plays as printed {here}." : $"Original text. It plays as printed {here}.");
-        }
-
-        private void ShowOdds()
-        {
-            var starters = new HashSet<uint>(_deck.Starters);
-            int hits = _deck.Main.Count(c => starters.Contains(Banlist.BaseCode(c, _cards)));
-            if (starters.Count == 0 || _deck.Main.Count == 0)
-            {
-                _odds.text = "Select a card and press <b>Mark starter</b> for each card that can start your combo. Starters are outlined in gold.";
-                return;
-            }
-            var names = starters.Select(c => _cards.Get(c)?.Name ?? c.ToString()).Take(4);
-            _odds.text = $"{hits} starters in {_deck.Main.Count} cards ({string.Join(", ", names)}{(starters.Count > 4 ? "..." : "")})\n"
-                         + $"At least one: <b>{OpeningOdds.AtLeastOne(_deck.Main.Count, hits, 5):P1}</b> going first (5 cards), "
-                         + $"<b>{OpeningOdds.AtLeastOne(_deck.Main.Count, hits, 6):P1}</b> going second (6)";
         }
 
         private void ShowTestHand(bool open)
@@ -3549,19 +2878,6 @@ namespace YgoCampaign.Game
             ShowTestProgress();
         }
 
-        private void ShowTestProgress()
-        {
-            var T = UiTheme.Current;
-            int done = _tester.Completed;
-            if (_tester.Error != null) { _testResult.text = $"<color={T.BadHex}>Test stopped: {_tester.Error}</color>"; return; }
-            if (done == 0) { _testResult.text = _tester.Running ? "Starting..." : "Your deck plays quick games against the bot, alternating who goes first."; return; }
-            double pct(int w, int n) => n == 0 ? 0 : 100.0 * w / n;
-            _testResult.text = $"{(_tester.Running ? $"Playing... {done}/{_tester.Games}" : $"Finished {done} games")}\n"
-                               + $"<b>You won {_tester.Wins} ({pct(_tester.Wins, done):F0}%)</b>\n"
-                               + $"Going first {pct(_tester.WinsFirst, _tester.GamesFirst):F0}% · second {pct(_tester.WinsSecond, _tester.GamesSecond):F0}%\n"
-                               + $"Average game: {_tester.TotalTurns / (double)done:F1} turns";
-        }
-
         // ------------------------------------------------------------------ Small helpers
 
         private void CycleOpen(int delta)
@@ -3570,38 +2886,6 @@ namespace YgoCampaign.Game
             if (names.Count == 0) return;
             _openIndex = (_openIndex + delta + names.Count) % names.Count;
             _openLabel.text = DeckLabel(names[_openIndex]);
-        }
-
-        /// <summary>
-        /// The block under the card (copies, odds, the text note, legality, where to get it): shrinks to the floor; it takes
-        /// the versions panel's room too when that's hidden (446 to 552, not 500 to 552); what still doesn't fit ends in "…"
-        /// and reads whole in the block's tooltip, which shows only then (the buttons under it don't move).
-        /// </summary>
-        private void FitDetail(string full)
-        {
-            _detail.text = full;
-            if (_detailTip == null)
-            {
-                _detail.raycastTarget = true;
-                _detailTip = _detail.gameObject.AddComponent<TipOnHover>();
-                _detailTip.Title = "This card in your deck";
-            }
-            _detailTip.Body = "";
-            _detailTip.enabled = false;
-            var rt = _detail.rectTransform;
-            bool room = !_versionPanel.gameObject.activeSelf;
-            rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, room ? -446 : -500);
-            rt.sizeDelta = new Vector2(rt.sizeDelta.x, room ? 106 : 52);
-            var settings = _detail.GetGenerationSettings(new Vector2(rt.rect.width, 0));
-            settings.resizeTextForBestFit = false;
-            settings.fontSize = UiTheme.Floor;
-            float Height(string s) => new TextGenerator().GetPreferredHeight(s, settings) / _detail.pixelsPerUnit;
-            if (rt.rect.height <= 0 || Height(full) <= rt.rect.height - 1) return;
-            int n = full.Length;
-            string cut = full;
-            while (n > 4 && Height(cut = Ui.Cut(full, n, true)) > rt.rect.height - 1) n -= 4;
-            _detail.text = cut;
-            ShowTip(_detailTip, full, cut: true);
         }
 
         /// <summary>A line's tooltip: on, with the words whole, only when the line shows them cut (never an empty tip).</summary>
@@ -3628,7 +2912,6 @@ namespace YgoCampaign.Game
         }
 
         private string _statusFull = "";
-        private TipOnHover? _textTip, _detailTip;
         private TipOnHover? _statusTip;
         /// <summary>The status message in full (the line may show it cut).</summary>
         private string StatusText => _statusFull;
