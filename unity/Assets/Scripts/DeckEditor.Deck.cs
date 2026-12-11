@@ -223,5 +223,86 @@ namespace YgoCampaign.Game
             Ui.Image(rt, color).raycastTarget = false;
             Typography.Strong(Ui.Text(rt, text, TextRole.Caption, Color.white));
         }
+
+        // ---- Stage 2's deck geometry (EDITOR-REDESIGN-SPEC 5.2). Today's values, read from Grid and RefreshDeck; Grid and
+        // DeckPerRow's users don't call these yet.
+
+        /// <summary>Tiles per row in a section holding <paramref name="count"/> cards.</summary>
+        // stage 2 stub (part 2A fills it): today 15 always (Grid's perRow)
+        private static int PerRow(DeckSection section, int count) => 15;
+
+        /// <summary>A deck tile's size in a section holding <paramref name="count"/> cards.</summary>
+        // stage 2 stub (part 2A fills it): today DeckCard, 62 x 90
+        private static Vector2 TileSize(DeckSection section, int count) => DeckCard;
+
+        /// <summary>From one tile's top-left to the next one's, across and down.</summary>
+        // stage 2 stub (part 2A fills it): today 66 across, 96 down (Grid)
+        private static Vector2 TilePitch(DeckSection section, int count) => new Vector2(66, 96);
+
+        /// <summary>The y of a section's first row of tiles, from the root's top.</summary>
+        // stage 2 stub (part 2A fills it): today Main 152, Extra 564, Side 688 (RefreshDeck's Grid calls)
+        private static float SectionTop(DeckSection section) =>
+            section == DeckSection.Main ? 152 : section == DeckSection.Extra ? 564 : 688;
+
+        /// <summary>The slot in <paramref name="row"/> of a section whose centre is nearest <paramref name="x"/>; -1 when that row is empty.</summary>
+        // stage 2 stub (part 2A fills it): from PerRow, TileSize and TilePitch, with Grid's left edge 410
+        private int NearestInRow(DeckSection section, int row, float x)
+        {
+            int count = Section(_deck, section).Count;
+            int perRow = PerRow(section, count);
+            var tile = TileSize(section, count);
+            var pitch = TilePitch(section, count);
+            int best = -1;
+            float bestDistance = float.MaxValue;
+            for (int i = row * perRow; i >= 0 && i < count && i < (row + 1) * perRow; i++)
+            {
+                float centre = 410 + (i % perRow) * pitch.x + tile.x / 2;
+                float distance = Mathf.Abs(centre - x);
+                if (distance < bestDistance) { bestDistance = distance; best = i; }
+            }
+            return best;
+        }
+
+        /// <summary>For checks: a section's tiles per row, tile size, pitch and the rows its cards take now.</summary>
+        // stage 2 stub (part 2A fills it): real, from the geometry above
+        public (int perRow, Vector2 tile, Vector2 pitch, int rows) DebugGrid(DeckSection section)
+        {
+            int count = Section(_deck, section).Count;
+            int perRow = PerRow(section, count);
+            return (perRow, TileSize(section, count), TilePitch(section, count), (count + perRow - 1) / perRow);
+        }
+
+        /// <summary>For checks: each deck tile's marks (kind letter, badge and its shape, starter).</summary>
+        // stage 2 stub (part 2A fills it)
+        public List<(DeckSection section, int index, string kind, string badge, string badgeShape, bool starter)> DebugTileMarks() =>
+            new List<(DeckSection section, int index, string kind, string badge, string badgeShape, bool starter)>();
+
+        /// <summary>For checks: the header's legal chip (its text, state and rect), or null when there is none.</summary>
+        // stage 2 stub (part 2A fills it)
+        public (string text, string state, Rect rect)? DebugLegalChip => null;
+
+        /// <summary>For checks: clicks the header's legal chip.</summary>
+        // stage 2 stub (part 2A fills it)
+        public void DebugClickLegalChip() { }
+
+        /// <summary>For checks: the levels chart's key, as shown.</summary>
+        // stage 2 stub (part 2A fills it)
+        public string DebugLevelsKey => "";
+
+        /// <summary>
+        /// A tile's kind letter (EDITOR-REDESIGN-SPEC 4.7): M, S, T or E on a chip in the tile's top-right corner, sized from the
+        /// tile (16x18 on a 62-wide tile, 18x20 from 70 wide). Deck tiles call it from <see cref="Grid"/>, result tiles from
+        /// ShowResults (part 2C).
+        /// </summary>
+        // stage 2 stub (part 2A fills it)
+        private void KindLetter(Transform card, uint code) { }
+
+        /// <summary>
+        /// A starter's mark (EDITOR-REDESIGN-SPEC 4.6): a star chip in the tile's bottom-left corner, in place of the gold frame
+        /// (18x18 on a 62-wide tile, 20x20 from 70 wide). Deck tiles call it from <see cref="Grid"/>, the test hand's tiles from
+        /// DeckEditor.cs (part 2D).
+        /// </summary>
+        // stage 2 stub (part 2A fills it)
+        private void StarterStar(Transform card) { }
     }
 }

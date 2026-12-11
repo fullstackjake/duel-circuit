@@ -266,5 +266,20 @@ namespace YgoCampaign.Game
             var c = Ui.Hex(ChipColors[chip]);
             return on ? c : Color.Lerp(UiTheme.Current.ButtonOff, c, 0.35f);
         }
+
+        /// <summary>For checks: whether the help, its keys line and the pad legend show.</summary>
+        // stage 2 stub (part 2C fills it): today's help and keys line always show; no pad legend in the column
+        public (bool help, bool keysLine, bool padLegend) DebugHints => (true, true, false);
+
+        /// <summary>For checks: every clickable of the base screen, in canvas units.</summary>
+        // stage 2 stub (part 2C fills it)
+        public List<(string what, Rect rect)> DebugTargets() => new List<(string what, Rect rect)>();
+
+        /// <summary>
+        /// Hints for the last input only (EDITOR-REDESIGN-SPEC 4.12): the help lines and the keys line show after the mouse or
+        /// the keyboard, the controller's line after the pad. Run once a frame from Update.
+        /// </summary>
+        // stage 2 stub (part 2C fills it)
+        private void UpdateHints() { }
     }
 }

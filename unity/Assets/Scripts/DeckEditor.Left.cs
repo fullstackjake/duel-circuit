@@ -291,5 +291,13 @@ namespace YgoCampaign.Game
             _detail.text = cut;
             ShowTip(_detailTip, full, cut: true);
         }
+
+        /// <summary>Lays out the left column as one stack (EDITOR-REDESIGN-SPEC 4.3).</summary>
+        // stage 2 stub (part 2B fills it)
+        private void LayoutLeft() { }
+
+        /// <summary>For checks: each part of the left column ("card", "versions", "detail", "opening", "row1"...), its rect and whether it shows.</summary>
+        // stage 2 stub (part 2B fills it)
+        public List<(string part, Rect rect, bool shown)> DebugLeftLayout() => new List<(string part, Rect rect, bool shown)>();
     }
 }

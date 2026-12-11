@@ -680,6 +680,7 @@ namespace YgoCampaign.Game
             FocusInput(); // the focus's keys, the wheel, the right stick (DeckEditor.Focus)
             AnimateFeedback(); // what a change shows (DeckEditor.Feedback)
             ShowUnsavedMark(); // the Save button's dot (DeckEditor.Leave)
+            UpdateHints(); // hints for the last input used (DeckEditor.Search; EDITOR-REDESIGN-SPEC 4.12)
             HoverProblemLinks(); // a problem line pointed at is underlined (DeckEditor.Feedback)
             // The bot test runs on a background thread; show its progress here.
             if (_tester.Running || _wasTesting)
@@ -1688,6 +1689,9 @@ namespace YgoCampaign.Game
         public string DebugSaveAsNew(string name) { SaveAsNew(name, play: false, named: true); return _deck.Name; }
         /// <summary>For checks: Delete as clicked (the first click; a refusal says why in the status line), and the status line.</summary>
         public string DebugDelete() { Delete(); return StatusText; }
+        /// <summary>For checks: runs <paramref name="act"/> and returns the status line after it, in full.</summary>
+        // stage 2 (part 2D owns it): real
+        public string DebugStatusAfter(Action act) { act(); return StatusText; }
 
         /// <summary>
         /// Save. When it would replace a saved deck with a new one (after Recipe, Build or Import, or when most of its cards
