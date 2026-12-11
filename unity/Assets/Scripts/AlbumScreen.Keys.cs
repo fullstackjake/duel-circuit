@@ -136,13 +136,15 @@ namespace YgoCampaign.Game
             if (AnimateRoad()) return; // JAK-45: the input that ends a Road reveal does nothing else this frame
             ShowNextQueued();
             if (_pendingSearch != null && Time.unscaledTime - _searchAt >= 0.15f) ApplySearch();
+            // The Album menu or the on-screen keyboard over it (C4c, AlbumScreen.Pad): no key, no hint line of the Album's.
+            if (PadStandsDown()) return;
 #if ENABLE_INPUT_SYSTEM
             if (Pad) ControllerSupport.Legend = PadLegendCached();
 #endif
             _hints.gameObject.SetActive(!Pad);
             // The Card Trader's question over Find in packs (AlbumScreen.FindPacks): Enter trades, Esc cancels, nothing else.
             if (_tradeConfirm.Update()) return;
-            var arrows = _keys.Read(_root, _probe);
+            var arrows = StickArrows(_keys.Read(_root, _probe));
             bool front = ArrowNav.InFront(_root, _probe);
             bool wasFront = _wasFront;
             _wasFront = front;
@@ -158,6 +160,7 @@ namespace YgoCampaign.Game
             FinishMoments(); // the closed cover, landings, a reveal: drawn at their end, then the key acts
             // The status line goes with the next action, except the line a moment this key just finished put there.
             if (!FinishedByInput) ClearStatus();
+            CountKeys();
             Keys(arrows, k);
             StartRepeat();
         }
@@ -212,6 +215,7 @@ namespace YgoCampaign.Game
             _repeatAt = Time.unscaledTime + (turn ? 0.2f : 0.1f);
             FinishTurn();
             DebugRepeats++;
+            CountKeys();
             if (turn) Keys(default, new AlbumKeys { E = held == Held.TurnOn, Q = held == Held.TurnBack });
             else Keys(new ArrowNav.Keys { Move = held == Held.Up ? Vector2Int.down : held == Held.Down ? Vector2Int.up : held == Held.Left ? Vector2Int.left : Vector2Int.right }, default);
         }
@@ -601,12 +605,26 @@ namespace YgoCampaign.Game
         private string PadLegendCached()
         {
             int state = (int)_tab * 100 + (_openSet == null && _openSpread == null ? 0 : 10) + (_spreadsShelf ? 20 : 0) + (int)_focus + (_placing != null ? 1000 : 0) + (_plateMenu != null ? 2000 : 0)
-                        + (DrawerOpen ? 4000 : 0) + (_confirm != null ? 8000 : 0);
+                        + (DrawerOpen ? 4000 : 0) + (_confirm != null ? 8000 : 0) + (PadSettings.Style == PadStyle.Highlight ? 16000 : 0);
             if (state != _legendState || _legend.Length == 0) { _legendState = state; _legend = PadLegend(); }
             return _legend;
         }
 
+        /// <summary>
+        /// The pad legend; in the Highlight style with "Start menu" (C4c: the Album menu) after the first three entries, seven at
+        /// most, dropped from the right (what drops is in the menu).
+        /// </summary>
         private string PadLegend()
+        {
+            var words = PadLegendWords();
+            if (PadSettings.Style != PadStyle.Highlight) return words;
+            var parts = new List<string>(words.Split(new[] { " · " }, StringSplitOptions.None));
+            parts.Insert(Math.Min(3, parts.Count), $"{ControllerBindings.Label(PadAction.Pause)} menu");
+            if (parts.Count > 7) parts.RemoveRange(7, parts.Count - 7);
+            return string.Join(" · ", parts);
+        }
+
+        private string PadLegendWords()
         {
             string L(PadAction a) => ControllerBindings.Label(a);
             if (_confirm != null) return $"D-pad choose · {L(PadAction.Select)} press · {L(PadAction.Back)} not now";

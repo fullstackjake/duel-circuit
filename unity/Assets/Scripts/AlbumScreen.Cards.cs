@@ -737,8 +737,19 @@ namespace YgoCampaign.Game
                 _archetypeBox.onEndEdit.AddListener(v =>
                 {
                     if (v != _archetypeText) _archetypeBox.SetTextWithoutNotify(_archetypeText);
-                    if (EnterHeld() && _archetypeHits.Count > 0) { PickArchetype(_archetypeHits[0]); }
+                    // (An Enter that was the on-screen keyboard's Done has picked already: one pick a Done, AlbumScreen.Pad.)
+                    if (EnterHeld() && !PadDoneNow && _archetypeHits.Count > 0) { PickArchetype(_archetypeHits[0]); }
                 });
+                // The on-screen keyboard's Done (AlbumScreen.Pad): as Enter, the first theme it suggests.
+                var themeBox = _archetypeBox;
+                themeBox.onSubmit.AddListener(_ =>
+                {
+                    if (!PadFieldDone(themeBox)) return;
+                    // One match: it is the theme. Several: the cursor on the first suggestion, the d-pad picks among them.
+                    if (_archetypeHits.Count == 1) PickArchetype(_archetypeHits[0]);
+                    else PadToSuggestions(_archetypeList);
+                });
+                if (PadFieldStops) _menuStops.Add(((RectTransform)themeBox.transform, () => PadOpenField(themeBox)));
                 Line(f, col + 310, y, 258, 36, "One theme at a time.", TextRole.Small, T.TextSoft);
                 _archetypeList = Ui.Box(f, col, y + 38, 300, 28 * 8);
                 y += 38 + 28 * Math.Min(8, Math.Max(1, ArchetypeHits().Count)) + 8;
@@ -751,6 +762,16 @@ namespace YgoCampaign.Game
             _setBox = Ui.Input(Ui.Box(f, col, y, 400, 36), "Set name or code", UiTheme.Size(TextRole.Small), v => { _setText = v; SetSuggestions(); });
             _setBox.SetTextWithoutNotify(_setText);
             _setBox.onEndEdit.AddListener(v => { if (v != _setText) _setBox.SetTextWithoutNotify(_setText); });
+            // The on-screen keyboard's Done (AlbumScreen.Pad): the first set it suggests, as a click on that row does.
+            var setBox = _setBox;
+            setBox.onSubmit.AddListener(_ =>
+            {
+                if (!PadFieldDone(setBox)) return;
+                var hits = SetHits();
+                if (hits.Count == 1) AddSetFilter(hits[0].Set.Info.Code);
+                else PadToSuggestions(_setList);
+            });
+            if (PadFieldStops) _menuStops.Add(((RectTransform)setBox.transform, () => PadOpenField(setBox)));
             _setList = Ui.Box(f, col, y + 38, 400, 32 * 5);
             _filtersSetTop = y + 38;
             float h = Mathf.Min(760, y + 38 + 8 + 56);
@@ -790,9 +811,11 @@ namespace YgoCampaign.Game
         private List<SetChecklist> _archetypeHits = new List<SetChecklist>();
 
         /// <summary>Archetypes listed on the Themes shelf (one on sale or owned), matching two letters or more: owned first.</summary>
-        private List<SetChecklist> ArchetypeHits()
+        private List<SetChecklist> ArchetypeHits() => ArchetypeHitsFor(_archetypeText);
+
+        private List<SetChecklist> ArchetypeHitsFor(string typed)
         {
-            var text = _archetypeText.Trim();
+            var text = typed.Trim();
             if (text.Length < 2 || _index == null) return new List<SetChecklist>();
             return _index.ThemeChecklists.Where(c => c.Set.Info.Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)
                 .OrderByDescending(c => c.Owned).ThenBy(c => c.Set.Info.Name, StringComparer.OrdinalIgnoreCase).Take(8).ToList();
@@ -804,6 +827,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             Clear(_archetypeList);
             _archetypeHits = ArchetypeHits();
+            var stops = new List<(RectTransform rt, Action act)>();
             if (_archetypeText.Trim().Length >= 2 && _archetypeHits.Count == 0)
                 Line(_archetypeList, 0, 0, 300, 28, "No archetype with 2+ cards is called that.", TextRole.Small, T.TextSoft);
             for (int i = 0; i < _archetypeHits.Count; i++)
@@ -813,11 +837,14 @@ namespace YgoCampaign.Game
                 Ui.Image(row, i % 2 == 0 ? T.RowA : T.RowB);
                 Line(row, 8, 0, 284, 28, $"{c.Set.Info.Name}  <color={T.TextDimHex}>· {c.Owned} of {c.Total}</color>", TextRole.Caption, T.Text);
                 Ui.Clickable(row, () => PickArchetype(c), style: HoverStyle.Row);
+                stops.Add((row, () => PickArchetype(c)));
             }
+            PadSuggestStops(_archetypeList, stops);
         }
 
         private void PickArchetype(SetChecklist c)
         {
+            DebugArchetypePicks++;
             _archetypeText = "";
             _query.Archetype = c.Archetype;
             CloseMenus();
@@ -830,10 +857,9 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             Clear(_setList);
             var text = _setText.Trim();
-            if (text.Length == 0) { ResizeFilters(0); return; }
-            var hits = _index.Sets.Where(s => !s.Sealed || s.Owned > 0)
-                .Where(s => s.Set.Info.Code.StartsWith(text, StringComparison.OrdinalIgnoreCase) || s.Set.Info.Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 || s.Set.Year == text)
-                .Take(5).ToList();
+            var stops = new List<(RectTransform rt, Action act)>();
+            if (text.Length == 0) { PadSuggestStops(_setList, stops); ResizeFilters(0); return; }
+            var hits = SetHits();
             for (int i = 0; i < hits.Count; i++)
             {
                 var s = hits[i];
@@ -841,9 +867,30 @@ namespace YgoCampaign.Game
                 Ui.Image(row, i % 2 == 0 ? T.RowA : T.RowB);
                 Line(row, 8, 0, 384, 32, $"{s.Set.Info.Code} · {s.Set.Info.Name} · {s.Set.Year}", TextRole.Small, T.Text);
                 var code = s.Set.Info.Code;
-                Ui.Clickable(row, () => { if (!_fSets.Contains(code)) _fSets.Add(code); _setText = ""; Requery(); OpenFilters(false, _viewPanel); }, style: HoverStyle.Row);
+                Ui.Clickable(row, () => AddSetFilter(code), style: HoverStyle.Row);
+                stops.Add((row, () => AddSetFilter(code)));
             }
+            PadSuggestStops(_setList, stops);
             ResizeFilters(hits.Count);
+        }
+
+        /// <summary>The sets the set box suggests for its text (up to 5; none for an empty box).</summary>
+        private List<SetChecklist> SetHits()
+        {
+            var text = _setText.Trim();
+            if (text.Length == 0 || _index == null) return new List<SetChecklist>();
+            return _index.Sets.Where(s => !s.Sealed || s.Owned > 0)
+                .Where(s => s.Set.Info.Code.StartsWith(text, StringComparison.OrdinalIgnoreCase) || s.Set.Info.Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 || s.Set.Year == text)
+                .Take(5).ToList();
+        }
+
+        /// <summary>A suggested set chosen: it joins the set filters, the box empties, the panel redraws.</summary>
+        private void AddSetFilter(string code)
+        {
+            if (!_fSets.Contains(code)) _fSets.Add(code);
+            _setText = "";
+            Requery();
+            OpenFilters(false, _viewPanel);
         }
 
         // ---- For checks ---------------------------------------------------------------------------------------------

@@ -350,6 +350,12 @@ namespace YgoCampaign.Game
                 _prepFill.pivot = new Vector2(0, 0.5f);
                 Ui.Image(_prepFill, Ui.Hex("#FFC940"));
                 Ui.Text(Ui.Placed("Esc", panel, new Vector2(0, -80), new Vector2(700, 30)), "Esc to cancel", TextRole.Small, new Color(1, 1, 1, 0.5f));
+#if ENABLE_INPUT_SYSTEM
+                // The controller's Highlight style: the overlay names itself (an Own screen with nothing to frame); B cancels.
+                _padPrep = new PadLessonPrep(this, _prepRoot);
+                PadFocus.AddSource(_padPrep);
+                PadFocus.Register(_padPrep);
+#endif
             }
             if (!_prepCanvas!.activeSelf) _prepShownAt = Time.unscaledTime;
             _prepCanvas.SetActive(true);
@@ -378,6 +384,40 @@ namespace YgoCampaign.Game
         private void HideLessonPrep()
         {
             if (_prepCanvas != null) _prepCanvas.SetActive(false);
+        }
+
+        private PadLessonPrep? _padPrep;
+
+        /// <summary>
+        /// "Preparing the lesson…" in the controller's Highlight style (C4c, JAK-77, spec E.10.4 Part 1): "lessonprep", an Own
+        /// screen (nothing on it to frame) while the overlay is up and in front. B is Esc's cancel (LessonEscape); every other
+        /// button and move does nothing (none reaches the book or the board under it). Nothing while a Picker is open.
+        /// </summary>
+        private sealed class PadLessonPrep : IPadSource, IPadScreen
+        {
+            private readonly DuelController _game;
+            public PadLessonPrep(DuelController game, RectTransform root)
+            {
+                _game = game;
+                Owner = root;
+            }
+            public RectTransform Owner { get; }
+            public PadScreen? PadScreenNow()
+            {
+#if ENABLE_INPUT_SYSTEM
+                if (Owner != null && Owner.gameObject.activeInHierarchy && CampaignScenes.DebugPadMutant != "s:prep" && PadFocus.InFront(Owner))
+                    return new PadScreen("lessonprep", PadKind.Own, Owner);
+#endif
+                return null;
+            }
+            public bool PadMove(Vector2Int dir, bool repeat) => true;
+            public bool PadButton(PadAction action)
+            {
+                if (Picker.AnyOpen) return false;
+                if (action == PadAction.Back) _game.LessonEscape();
+                return true;
+            }
+            public string? PadLegend => ControllerBindings.Cached("lessonprep", () => $"{ControllerBindings.Label(PadAction.Back)}  cancel");
         }
     }
 }

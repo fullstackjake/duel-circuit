@@ -65,6 +65,11 @@ namespace YgoCampaign.Game
         /// <summary>The open Picker's root (the controller's Highlight style: the Picker reads the pad itself; null when closed).</summary>
         public static RectTransform? Root => View != null && View.IsOpen ? View.Root : null;
 
+        /// <summary>For checks (`-padmutant a:pickermark`): the cursor's mark stays drawn under the on-screen keyboard (JAK-109 off).</summary>
+        internal static bool DebugKeepMark;
+        /// <summary>For checks: the open Picker's cursor mark is drawn now.</summary>
+        internal static bool DebugMarkShown => View != null && View.IsOpen && View.MarkShown;
+
         /// <summary>A Picker is open (or closed this frame or the last: the key that closed it is its own).</summary>
         public static bool AnyOpen => (View != null && View.IsOpen) || (PadKeyboard.IsOpen && !PadKeyboard.DebugNoModal) || Time.frameCount - (PadKeyboard.DebugNoModal ? ClosedFrame : Math.Max(ClosedFrame, PadKeyboard.ClosedFrame)) <= 1;
 
@@ -801,6 +806,32 @@ namespace YgoCampaign.Game
             if (Time.frameCount == _openFrame) { _typed.Clear(); return; } // the press that opened it doesn't act in it
             ReadInput();
         }
+
+        /// <summary>The cursor's mark scaled away while the on-screen keyboard is over the Picker (one highlight: JAK-109).</summary>
+        private bool _markHidden;
+
+        /// <summary>
+        /// In the Highlight style, while the on-screen keyboard is up over the Picker (its search, X), the keyboard's frame is the
+        /// one highlight: the Picker's own cursor mark is hidden, and shown again when it closes. The Cursor style is as before.
+        /// </summary>
+        private void LateUpdate()
+        {
+            bool hide = IsOpen && PadKeyboard.IsOpen && PadSettings.Style == PadStyle.Highlight && !Picker.DebugKeepMark;
+            if (hide)
+            {
+                if (_mark != null && _mark.localScale != Vector3.zero) _mark.localScale = Vector3.zero;
+                _markHidden = true;
+            }
+            else if (_markHidden)
+            {
+                if (_mark != null) _mark.localScale = Vector3.one;
+                _markHidden = false;
+            }
+        }
+
+        /// <summary>For checks: the cursor's mark is drawn now (active, shown, not scaled away).</summary>
+        internal bool MarkShown => _mark != null && _mark.gameObject.activeInHierarchy && _mark.lossyScale.x > 0.001f
+                                   && (!_mark.TryGetComponent<KeyFrame>(out var frame) || frame.Shown);
 
         private void RestoreSelection()
         {

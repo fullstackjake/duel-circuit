@@ -18,7 +18,7 @@ namespace YgoCampaign.Game
     /// opens the prize packs owed at the counter with the shop's pack-opening view. The screen only reads the cup and calls
     /// CampaignState's cup members: it never spends, pays or records a duel itself.
     /// </summary>
-    public sealed class WeekendScreen : MonoBehaviour
+    public sealed class WeekendScreen : MonoBehaviour, IPadSource, IPadScreen
     {
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private static string N(int n) => n.ToString("N0", Inv);
@@ -54,6 +54,13 @@ namespace YgoCampaign.Game
             _root.gameObject.SetActive(false);
             // The deck editor asks whether a deck is the cup's locked one (WEEKEND-CUP-UI 8.1).
             DeckEditor.CupLocked = deck => _state.CupDeckLocked(deck);
+#if ENABLE_INPUT_SYSTEM
+            // The controller's Highlight style (C4c, E.10.4): the screen names itself, one zone over its view (the view stays, its
+            // children are remade on every Refresh), its start the big button, else the tab shown.
+            PadFocus.AddSource(this);
+            PadFocus.Register(this);
+            PadFocus.Zones(_root, new PadZone { Id = "weekend", Area = _view, StartAt = PadStart });
+#endif
         }
 
         /// <summary>Opens on the table's tab (2.1); <paramref name="message"/> takes the situation (or Gus's) line once.</summary>
@@ -287,6 +294,7 @@ namespace YgoCampaign.Game
                 bool off = i == (int)Tab.Rounds && e == null;
                 var button = Ui.BoxButton(_view, 60 + i * 208, 104, 200, 48, names[i], () => PickTab(tab), TextRole.Label);
                 button.name = "Tab" + names[i];
+                _tabButtons[i] = button;
                 button.targetGraphic.color = off ? T.ButtonOff : i == _tab ? T.TabOn : T.Button;
                 button.interactable = !off;
                 if (off)
@@ -478,6 +486,7 @@ namespace YgoCampaign.Game
                     var tip = tag.gameObject.AddComponent<TipOnHover>();
                     tip.Title = "New face";
                     tip.Body = $"A deck you haven't beaten in this room yet. {elo}.";
+                    PadStop(tag); // (its own item inside the seat's row: the Highlight frame may rest there, C4c)
                 }
                 else Ui.Text(Box("seat elo", row, 506, 0, 106, 46), s.You ? "" : elo, TextRole.Small, T.TextQuiet, TextAnchor.MiddleRight);
                 if (!s.You)
@@ -705,6 +714,7 @@ namespace YgoCampaign.Game
             var oppTip = opp.gameObject.AddComponent<TipOnHover>();
             oppTip.Title = "Opp. wins";
             oppTip.Body = "How the players you met have done: the share of their rounds they won, each counted at no less than 33%. It orders players on the same record; still level, a coin decides. Two rows can show the same whole percent.";
+            PadStop(opp);
 
             // Before round 1 in seed order; then rank order, ▲▼ against the round before.
             var order = decided == 0 ? Enumerable.Range(0, e.Seats.Length).Select(s => (seat: s, standing: (SwissStanding?)null)).ToList()
@@ -1199,12 +1209,97 @@ namespace YgoCampaign.Game
                 t.raycastTarget = true;
                 var tip = t.gameObject.AddComponent<TipOnHover>();
                 tip.Body = whole.Length > 0 ? whole : before;
+                PadStop(t);
             }
         }
 
         // ---- Controller ---------------------------------------------------------------------------------------------------
 
-        public void ControllerBack() { if (IsOpen) BackClicked?.Invoke(); }
+        /// <summary>The pad's Back in the Cursor style (DuelController.ControllerBack): Back, as Esc. (The mutant m:cursorback: nothing.)</summary>
+        public void ControllerBack()
+        {
+            // (Not while the shop's opening is over the screen: it takes the back for its Done, as Esc in Update.)
+            if (!IsOpen || DebugPadMutant == "m:cursorback" || _shop != null && _shop.DebugOverEditor || Time.frameCount - _overDoneFrame <= 1) return;
+            BackClicked?.Invoke();
+        }
+
+        /// <summary>
+        /// For checks (`-padmutant m:weekend` / `m:weekendback` / `m:stops`, -padcheck's Campaign rows): one of this screen's pad
+        /// behaviours off ("" none). Set and cleared by those rows only.
+        /// </summary>
+        internal static string DebugPadMutant = "";
+
+        /// <summary>The tab buttons as last drawn (Enter, Rounds, Board): the Highlight style's start when no big button shows.</summary>
+        private readonly Button?[] _tabButtons = new Button?[3];
+
+        /// <summary>A tooltip's box nothing clicks: a stop for the Highlight frame (C4c, E.10.5; the mutant m:stops leaves it off).</summary>
+        private static void PadStop(Component at)
+        {
+            if (DebugPadMutant != "m:stops" && at.GetComponent<PadHoverStop>() == null) at.gameObject.AddComponent<PadHoverStop>();
+        }
+
+        /// <summary>The start: Enter, Duel or Collect when it shows in the big slot and can act, else the tab shown.</summary>
+        private RectTransform? PadStart()
+        {
+            if (_enter != null && _enter.interactable) return (RectTransform)_enter.transform;
+            if (_duel != null && _duel.interactable) return (RectTransform)_duel.transform;
+            if (_collect != null && _collectPrimary && _collect.interactable) return (RectTransform)_collect.transform;
+            var tab = _tab >= 0 && _tab < _tabButtons.Length ? _tabButtons[_tab] : null;
+            return tab != null ? (RectTransform)tab.transform : null;
+        }
+
+        /// <summary>
+        /// The Highlight style's screen (C4c): "weekend", the frame over the view while it's open and in front (not under the shop's
+        /// pack opening, a scout report or a Picker). No allocation.
+        /// </summary>
+        public PadScreen? PadScreenNow()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (DebugPadMutant == "m:weekend" || _root == null || !_root.gameObject.activeInHierarchy || !PadFocus.InFront(_root)) return null;
+            return new PadScreen(PadId, PadKind.Frame, _root);
+#else
+            return null;
+#endif
+        }
+
+        private const string PadId = "weekend";
+
+        RectTransform IPadScreen.Owner => _root;
+
+        bool IPadScreen.PadMove(Vector2Int dir, bool repeat) => false;
+
+        /// <summary>B: Back (Esc's; the pad's half of Update's comment); always B's, never the duel's prompt. LB / RB: the tabs (Rounds skipped until you've entered).</summary>
+        bool IPadScreen.PadButton(PadAction action)
+        {
+            if (Picker.AnyOpen || !IsOpen) return false; // (the keyboard counts) the Picker reads its own buttons
+            if (action == PadAction.Back)
+            {
+                if (DebugPadMutant == "m:weekendback" || KeyConfirm.AnyOpen) return false;
+                // The shop's opening over the screen takes it for its Done (as Esc), and the frame it closed on.
+                if (_shop != null && _shop.DebugOverEditor || Time.frameCount - _overDoneFrame <= 1) return true;
+                BackClicked?.Invoke();
+                return true;
+            }
+            if (KeyConfirm.AnyOpen) return false; // (a question over the screen reads its own buttons)
+            // Y and View do nothing here: taken, so they never reach the duel's Skip, phase picker or terms (C4c; m:unused: as before).
+            if (action == PadAction.Extra || action == PadAction.Terms) return DebugPadMutant != "m:unused";
+            if (action != PadAction.PagePrev && action != PadAction.PageNext) return false;
+            int step = action == PadAction.PageNext ? 1 : -1;
+            for (int to = _tab + step; to >= 0 && to <= (int)Tab.Board; to += step)
+            {
+                if (to == (int)Tab.Rounds && Entry == null) continue; // (off until you've entered)
+                PickTab(to);
+                break;
+            }
+            return true; // (LB / RB are the tabs here: always taken, past the ends too)
+        }
+
+        string? IPadScreen.PadLegend => ControllerBindings.Cached("weekend", () =>
+            $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  back  ·  "
+            + $"{ControllerBindings.Label(PadAction.PagePrev)} / {ControllerBindings.Label(PadAction.PageNext)}  tabs  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+
+        /// <summary>For checks: the screen's root (its rows are found under it).</summary>
+        public RectTransform DebugRoot => _root;
 
         // ---- For checks ---------------------------------------------------------------------------------------------------
 

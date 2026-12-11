@@ -85,7 +85,13 @@ namespace YgoCampaign.Game
     }
 
     /// <summary>The replay list: watch, copy a replay's code, keep a recent one, or paste a code to watch.</summary>
-    public sealed class ReplayBrowser : MonoBehaviour
+    /// <remarks>
+    /// The controller's Highlight style (C4c, JAK-77, spec E.10.4 Part 1): the list names itself "replays" (IPadSource), a Frame
+    /// screen over the panel's found buttons, starting on the newest replay's Watch (zone "rows"); LB/RB are &lt; Prev / Next &gt;
+    /// (taken: the duel's prompt under it is never paged), B is Close (IPadScreen); A on the code field opens the on-screen
+    /// keyboard (PadFocus's own hook for a framed field).
+    /// </remarks>
+    public sealed class ReplayBrowser : MonoBehaviour, IPadSource, IPadScreen
     {
         private const int PerPage = 9;
 
@@ -95,6 +101,9 @@ namespace YgoCampaign.Game
         private InputField _code = null!;
         private Text _status = null!;
         private Text _pageLabel = null!;
+        private RectTransform _panel = null!;
+        /// <summary>The first row's Watch on the page shown (the newest replay's on the first page); null when the page has none.</summary>
+        private RectTransform? _firstWatch;
         private List<ReplayLibrary.Entry> _entries = new List<ReplayLibrary.Entry>();
         private int _page;
 
@@ -110,7 +119,57 @@ namespace YgoCampaign.Game
             _library = library;
             Build();
             _root.gameObject.SetActive(false);
+#if ENABLE_INPUT_SYSTEM
+            PadFocus.Zones(_panel, new PadZone { Id = "rows", Area = _panel, StartAt = () => _firstWatch });
+            PadFocus.AddSource(this);
+            PadFocus.Register(this);
+#endif
         }
+
+        // ---- The controller's Highlight style (PadFocus) ---------------------------------------------------------------
+
+        public PadScreen? PadScreenNow()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (_panel != null && _panel.gameObject.activeInHierarchy && PadFocus.InFront(_panel))
+                return new PadScreen("replays", PadKind.Frame, _panel);
+#endif
+            return null;
+        }
+
+        RectTransform IPadScreen.Owner => _panel;
+        bool IPadScreen.PadMove(Vector2Int dir, bool repeat) => false;
+
+        /// <summary>LB / RB: the page before or after (as its buttons). B: Close. Y, View, LT/RT, R3 taken, unused. Nothing while a Picker or the keyboard is open.</summary>
+        bool IPadScreen.PadButton(PadAction action)
+        {
+            if (Picker.AnyOpen || !IsOpen) return false;
+            switch (action)
+            {
+                case PadAction.Back:
+                    Close();
+                    return true;
+                case PadAction.PagePrev:
+                case PadAction.PageNext:
+                    if (CampaignScenes.DebugPadMutant == "s:replays") return false;
+                    _page += action == PadAction.PageNext ? 1 : -1;
+                    ShowPage();
+                    return true;
+                default:
+                    // Y, View, LT/RT, R3: taken, unused (never the duel's phase bar or Skip to my turn under the list).
+                    return CampaignScenes.Unused(action);
+            }
+        }
+
+        string? IPadScreen.PadLegend => ControllerBindings.Cached("replays", () =>
+            $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  close  ·  "
+            + $"{ControllerBindings.Label(PadAction.PagePrev)} / {ControllerBindings.Label(PadAction.PageNext)}  page  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+
+        /// <summary>For checks: the panel (the Highlight style's root), the page shown, the first row's Watch and the code field.</summary>
+        internal RectTransform DebugPanel => _panel;
+        internal int DebugPage => _page;
+        internal RectTransform? DebugFirstWatch => _firstWatch;
+        internal RectTransform DebugCodeField => (RectTransform)_code.transform;
 
         public void Open()
         {
@@ -143,6 +202,7 @@ namespace YgoCampaign.Game
             _root = Ui.Stretched("Replays", canvasGo.transform, Vector2.zero, Vector2.one);
             Ui.Image(_root, new Color(0, 0, 0, 0.7f));
             var panel = Ui.Placed("Panel", _root, Vector2.zero, new Vector2(1240, 860));
+            _panel = panel;
             Ui.Image(panel, Ui.Hex("#1A1F2B"));
 
             Typography.Strong(Ui.Text(Ui.Placed("Title", panel, new Vector2(-470, 395), new Vector2(260, 40)), "REPLAYS", TextRole.Heading, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft));
@@ -176,6 +236,7 @@ namespace YgoCampaign.Game
         private void ShowPage()
         {
             for (int i = _list.childCount - 1; i >= 0; i--) Destroy(_list.GetChild(i).gameObject);
+            _firstWatch = null;
             int pages = Math.Max(1, (_entries.Count + PerPage - 1) / PerPage);
             _page = Mathf.Clamp(_page, 0, pages - 1);
             _pageLabel.text = $"{_page + 1} / {pages}";
@@ -200,11 +261,12 @@ namespace YgoCampaign.Game
                 var meta = Ui.Text(Ui.Placed("Meta", rt, new Vector2(-235, -14), new Vector2(690, 22)),
                     $"{r.Date:ddd d MMM yyyy, HH:mm} · {tag}{human} · {r.Responses.Count} moves", TextRole.Caption, new Color(0.7f, 0.74f, 0.82f), TextAnchor.MiddleLeft);
                 meta.supportRichText = true;
-                Ui.Button(rt, "Watch", new Vector2(215, 0), new Vector2(110, 40), () =>
+                var watch = Ui.Button(rt, "Watch", new Vector2(215, 0), new Vector2(110, 40), () =>
                 {
                     CloseForWatching();
                     Watch?.Invoke(r);
                 });
+                if (row == 0) _firstWatch = (RectTransform)watch.transform;
                 Ui.Button(rt, "Copy code", new Vector2(345, 0), new Vector2(130, 40), () => CopyCode(r));
                 if (entry.Recent)
                     Ui.Button(rt, "Keep", new Vector2(495, 0), new Vector2(130, 40), () =>

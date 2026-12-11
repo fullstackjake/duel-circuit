@@ -205,26 +205,167 @@ namespace YgoCampaign.Game
 
         // ---- The controller's Highlight style (PadFocus) ---------------------------------------------------------------
 
-        /// <summary>What the screen shows, for the Highlight style's list of screens it covers: "versus", "results", "guests"; null for the others.</summary>
+        /// <summary>
+        /// What the screen shows, for the Highlight style (the resolver names it "scenes:&lt;view&gt;", a Frame screen): "versus",
+        /// "results", "guests", and since C4c (JAK-77, spec E.10.4 Part 1) "toss", "free", "lessons", "offer", "lessonresult" and
+        /// "scout" (the report on its own); null for the others.
+        /// </summary>
         public string? PadView { get; private set; }
         private string _versusCircuit = "", _versusMatch = "";
         /// <summary>The screen's red action (Duel!), the start of the Highlight style's focus.</summary>
         private RectTransform? _padStart;
+        /// <summary>The coin toss shown last was won (Go first / Go second), not lost (Continue): its hint line.</summary>
+        private bool _tossWon;
+
+        /// <summary>
+        /// For checks (`-padmutant s:&lt;name&gt;`, -padcheck's Scenes rows S1 to S11): the one Part 1 behaviour switched off ("" none):
+        /// s:toss, s:free, s:lessons, s:offer, s:scout, s:back, s:tag, s:replays, s:prep. Set and cleared by those rows only.
+        /// </summary>
+        internal static string DebugPadMutant = "";
+
+        /// <summary>A view's name for the Highlight style, unless a check's mutant switched that view off (then null: the pointer).</summary>
+        private static string? PadViewUnless(string view, string mutant) => DebugPadMutant == mutant ? null : view;
 
         /// <summary>A moment that any button finishes is running (the crown, the count-up, an unlock card).</summary>
         public bool CeremonyRunning => IsOpen && (_crown != null || (_count != null && !_count.Done && _count.Start >= 0) || (_cardLayer != null && _cardAt >= 0));
 
         RectTransform IPadScreen.Owner => _root;
         bool IPadScreen.PadMove(Vector2Int dir, bool repeat) => CeremonyRunning; // nothing moves under a moment
-        /// <summary>While a moment runs, A only finishes it (as any button does: Update reads it), never clicks under it.</summary>
-        bool IPadScreen.PadButton(PadAction action) => action == PadAction.Select && CeremonyRunning;
-        string? IPadScreen.PadLegend => CeremonyRunning ? "Any button  finish" : null;
 
-        /// <summary>The Highlight style's focus goes to a button (now, or once it can be reached).</summary>
-        private static void PadFocusOn(Component? target)
+        /// <summary>
+        /// While a moment runs, A only finishes it (as any button does: Update reads it), never clicks under it; B is taken too
+        /// (it never reaches the duel's prompt under the screen), except on an unlock card, where B stays its Skip all
+        /// (DuelController.ControllerBack). Otherwise B is the view's (C4c, E.10.4 Part 1): Back on the versus page, the guests,
+        /// Free Duel and the lessons list, "Lessons" on a lesson's result, Close on the scout report (on the versus page and the
+        /// guests an open scouting panel closes first); nothing on the coin toss, the first-duel offer and the results (a choice
+        /// is needed), but taken. Y on Free Duel: Random opponent. Every other button the screen has no use for (LB/RB, Y, View,
+        /// LT/RT, R3) is taken and does nothing, so none reaches DuelController's handlers (the duel's prompt paged, its phase bar
+        /// or Skip to my turn, between a match's games); A, X, Start and L3 are left to the frame, the pause and the style switch.
+        /// Nothing while a Picker or the keyboard is open.
+        /// </summary>
+        bool IPadScreen.PadButton(PadAction action)
+        {
+            if (CeremonyRunning)
+            {
+                if (action == PadAction.Select) return true;
+                // An unlock card: B (Skip all) and Y (its action) are DuelController's, as before.
+                if (UnlockShowing) return false;
+                return action == PadAction.Back || Unused(action);
+            }
+            if (Picker.AnyOpen || PadView == null) return false;
+            if (action == PadAction.Extra && PadView == "free")
+            {
+                if (DebugPadMutant == "s:free") return false;
+                Run("Random opponent");
+                return true;
+            }
+            if (action != PadAction.Back) return Unused(action);
+            if (KeyConfirm.AnyOpen) return false;
+            switch (PadView)
+            {
+                case "versus":
+                case "guests":
+                    if (DebugPadMutant == "s:back") return false;
+                    if (_scouting != null) Run("Close scouting");
+                    else Run("Back");
+                    return true;
+                case "free":
+                    if (DebugPadMutant == "s:free") return false;
+                    Run("Back");
+                    return true;
+                case "lessons":
+                    if (DebugPadMutant == "s:lessons") return false;
+                    Run("Back");
+                    return true;
+                case "lessonresult":
+                    Run("Lessons");
+                    return true;
+                case "scout":
+                    if (_scouting != null) Run("Close scouting");
+                    return true;
+                default:
+                    return true; // the toss, the offer, the results: a choice is needed
+            }
+        }
+
+        /// <summary>
+        /// A button a scene screen has no use for, taken so it does nothing (LB/RB, Y, View, LT/RT, R3); never A, X, B, Start or L3.
+        /// The check's mutant s:keys leaves them to fall through (as before the fix round).
+        /// </summary>
+        internal static bool Unused(PadAction action) => DebugPadMutant != "s:keys"
+            && action is PadAction.PagePrev or PadAction.PageNext or PadAction.Extra or PadAction.Terms or PadAction.Ask or PadAction.CheckField or PadAction.Reader;
+
+        /// <summary>A button of the screen showing, by its label (as a click on it does); nothing when there's none.</summary>
+        private void Run(string label)
+        {
+            if (Buttons.TryGetValue(label, out var act)) act();
+        }
+
+        string? IPadScreen.PadLegend
+        {
+            get
+            {
+                if (CeremonyRunning) return "Any button  finish";
+                switch (PadView)
+                {
+                    case "toss":
+                        return _tossWon
+                            ? ControllerBindings.Cached("scenes.toss", () => $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}")
+                            : ControllerBindings.Cached("scenes.tosslost", () => $"{ControllerBindings.Label(PadAction.Select)}  continue  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+                    case "free":
+                        return ControllerBindings.Cached("scenes.free", () => $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  back  ·  "
+                            + $"{ControllerBindings.Label(PadAction.Extra)}  random  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+                    case "lessons":
+                        return ControllerBindings.Cached("scenes.lessons", () => $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  back  ·  "
+                            + $"D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+                    case "offer":
+                        return ControllerBindings.Cached("scenes.offer", () => $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+                    case "lessonresult":
+                        return ControllerBindings.Cached("scenes.lessonresult", () => $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  lessons  ·  "
+                            + $"D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+                    case "scout":
+                        // (No right-stick entry: the report is a fixed panel sized to the screen, with no scroll view to scroll.)
+                        return ControllerBindings.Cached("scenes.scout", () => $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  close  ·  "
+                            + $"{ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+                    case "versus":
+                    case "guests":
+                        // (The style's own line would offer LB/RB, which these screens take and leave unused.)
+                        return ControllerBindings.Cached("scenes.versus", () => $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  back  ·  "
+                            + $"D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+                    case "results":
+                        return ControllerBindings.Cached("scenes.results", () => $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+                    default:
+                        return null;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The Highlight style's focus goes to a button: now when the pad is driving (or once the button can be reached), else
+        /// when the pad next takes over on this screen (<see cref="PadStartWhenDriving"/>): a mouse at work moves no focus, and
+        /// the focus memory of an earlier visit doesn't win over the screen's start.
+        /// </summary>
+        private void PadFocusOn(Component? target)
+        {
+            _padWanted = null;
+#if ENABLE_INPUT_SYSTEM
+            if (target == null || !(target.transform is RectTransform rt)) return;
+            if (PadFocus.Driving) PadFocus.FocusOn(rt);
+            else _padWanted = rt;
+#endif
+        }
+
+        /// <summary>A start the pad wasn't driving for when it was drawn (PadFocusOn): taken when the pad drives this screen; a new screen drops it.</summary>
+        private RectTransform? _padWanted;
+
+        /// <summary>Called every frame: the start waiting for the pad, once it drives with this screen in front.</summary>
+        private void PadStartWhenDriving()
         {
 #if ENABLE_INPUT_SYSTEM
-            if (target != null && target.transform is RectTransform rt) PadFocus.FocusOn(rt);
+            if (_padWanted == null || !PadFocus.Driving || PadFocus.FrontRoot != _root) return;
+            var target = _padWanted;
+            _padWanted = null;
+            if (target != null && target.gameObject.activeInHierarchy) PadFocus.FocusOn(target);
 #endif
         }
 
@@ -239,6 +380,7 @@ namespace YgoCampaign.Game
             _arrowsDeckLine = null;
             _deckBox = null;
             _scouting = null;
+            _scoutClose = null;
             // A results screen's moments and cards go with it.
             _count = null;
             _crown = null;
@@ -251,6 +393,7 @@ namespace YgoCampaign.Game
             _cardEntering = false;
             _primaryButton = null;
             _padStart = null;
+            _padWanted = null;
             PadView = null;
             _root.gameObject.SetActive(true);
             _root.SetAsLastSibling();
@@ -258,13 +401,14 @@ namespace YgoCampaign.Game
             return _root;
         }
 
-        private void Button(float x, float y, float w, float h, string label, Action onClick, int size = 22, Color? color = null)
+        private RectTransform Button(float x, float y, float w, float h, string label, Action onClick, int size = 22, Color? color = null)
         {
             Action act = () => { Close(); onClick(); };
             var button = Ui.BoxButton(_root, x, y, w, h, label, act, Mathf.Max(UiTheme.Mapped(size), UiTheme.Size(TextRole.Label)));
             button.targetGraphic.color = color ?? UiTheme.Current.Button;
             Buttons[label] = act;
             if (color is Color c && c == UiTheme.Current.Primary) _padStart = (RectTransform)button.transform;
+            return (RectTransform)button.transform;
         }
 
         // ---------------------------------------------------------------- Versus
@@ -350,7 +494,15 @@ namespace YgoCampaign.Game
         {
             if (!over) Fresh();
             ShowScouting(scouts, new List<string>(), over ? null : () => { Close(); back(); });
+            // On its own (the campaign page, Kit's bus, a bracket, the Weekend Cup): a Frame screen of its own, starting on Close.
+            if (over) return;
+            PadView = PadViewUnless("scout", "s:scout");
+            PadFocusOn(_scoutClose);
         }
+
+        /// <summary>The scouting panel's Close, as last drawn (null: none); for the Highlight style's start and for checks.</summary>
+        private RectTransform? _scoutClose;
+        internal RectTransform? DebugScoutClose => _scoutClose;
 
         private void ShowScouting(List<Scout> scouts, List<string> stuck, Action? closed, StuckOffer? offer = null)
         {
@@ -409,7 +561,7 @@ namespace YgoCampaign.Game
                 _scouting = null;
                 closed?.Invoke();
             }
-            Ui.BoxButton(panel, 1520 / 2 - 110, height - 76, 220, 56, "Close", CloseScouting, TextRole.Label);
+            _scoutClose = (RectTransform)Ui.BoxButton(panel, 1520 / 2 - 110, height - 76, 220, 56, "Close", CloseScouting, TextRole.Label).transform;
             Buttons["Close scouting"] = CloseScouting;
         }
 
@@ -487,6 +639,9 @@ namespace YgoCampaign.Game
         {
             var root = Fresh();
             var T = UiTheme.Current;
+            // The Highlight style: a Frame screen; its buttons come after the coin's flight (the frame finds them then).
+            PadView = PadViewUnless("toss", "s:toss");
+            _tossWon = youWin;
             Ui.Image(Ui.Box(root, 0, 0, 1920, 120), T.Base);
             Typography.Strong(Ui.Text(Ui.Box(root, 0, 18, 1920, 50), title, TextRole.Title, T.Sign));
             Ui.Text(Ui.Box(root, 0, 68, 1920, 34), subtitle, TextRole.Label, T.TextMuted);
@@ -565,14 +720,18 @@ namespace YgoCampaign.Game
                     detail.text = $"{First}\n{Second}" + (hint.Length > 0 ? $"\n<color={T.GoldHex}>{hint}</color>" : "");
                     // Neither side is pushed unless the tip recommends one.
                     int tipped = TipSide(hint);
-                    Button(560, 700, 360, 80, "Go first", () => Choose(true), 28, tipped == 1 ? T.Primary : T.Button);
+                    var goFirst = Button(560, 700, 360, 80, "Go first", () => Choose(true), 28, tipped == 1 ? T.Primary : T.Button);
                     Button(1000, 700, 360, 80, "Go second", () => Choose(false), 28, tipped == 2 ? T.Primary : T.Button);
+                    // The Highlight style starts on the side the tip names (the red one), else on Go first.
+                    if (_padStart == null) _padStart = goFirst;
+                    PadFocusOn(_padStart);
                     yield break;
                 }
                 var other = you == "You" ? "you" : you;
                 result.text = $"{them} {won} and {(themFirst ? "goes first" : $"lets {other} go first")}.";
                 detail.text = you != "You" ? "" : themFirst ? Second.Replace("Going second", "You go second") : First.Replace("Going first", "You go first");
                 Button(760, 700, 400, 80, "Continue", () => Choose(!themFirst), 28, T.Primary);
+                PadFocusOn(_padStart);
                 // On by itself after a moment, unless clicked (or another screen has replaced this one: the coin is gone).
                 // It closes the screen first, as the button does: without that the duel started under the coin screen.
                 yield return new WaitForSecondsRealtime(2.5f);
@@ -632,6 +791,9 @@ namespace YgoCampaign.Game
         {
             var root = Fresh();
             var T = UiTheme.Current;
+            // The Highlight style: a Frame screen starting on Duel! / Watch; redrawn after a Picker's choice or Random opponent, the
+            // frame keeps its item by key (label and place).
+            PadView = "free";
             Ui.Image(Ui.Box(root, 0, 0, 1920, 120), T.Base);
             Typography.Strong(Ui.Text(Ui.Box(root, 0, 18, 1920, 50), "FREE DUEL", TextRole.Title, T.Sign));
             Ui.Text(Ui.Box(root, 0, 68, 1920, 34), "Pick who plays and with which deck. The left side can be you, or a character to watch.", TextRole.Label,
@@ -681,6 +843,18 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the centre on screen of a Free Duel select box ("duelist0", "duelist1", "deck0", "deck1"); null when not drawn.</summary>
         public Vector2? DebugFreeBoxOnScreen(string key) => _freeBoxes.TryGetValue(key, out var rt) && rt != null && rt.gameObject.activeInHierarchy
             ? RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center)) : (Vector2?)null;
+
+        /// <summary>For checks: a Free Duel select box itself ("duelist0", "deck1"...), as last drawn; null when not drawn.</summary>
+        internal RectTransform? DebugFreeBox(string key) => _freeBoxes.TryGetValue(key, out var rt) && rt != null ? rt : null;
+
+        /// <summary>For checks: the button of the screen showing with this label (its RectTransform), or null.</summary>
+        internal RectTransform? DebugButton(string label)
+        {
+            if (_root == null) return null;
+            foreach (var b in _root.GetComponentsInChildren<UnityEngine.UI.Button>())
+                if (b.GetComponentInChildren<Text>() is Text t && t.text == label) return (RectTransform)b.transform;
+            return null;
+        }
 
         /// <summary>The versus deck line's Picker (PICKERS spec B.1): its select box opens it; null when that versus has none.</summary>
         private Action? _openDeck;
@@ -945,6 +1119,9 @@ namespace YgoCampaign.Game
                 Button(640 + 960, top + i * step + 55, 200, 72, first ? "First duel" : $"Lesson {numbered}", () => start(index), 22, i == nextUp ? T.Primary : T.Button);
             }
             Button(80, 960, 180, 56, "Back", back, 20);
+            // The Highlight style: a Frame screen starting on the next-up lesson (its red button); B is Back.
+            PadView = "lessons";
+            PadFocusOn(_padStart);
         }
 
         /// <summary>
@@ -964,6 +1141,9 @@ namespace YgoCampaign.Game
             Ui.Text(Ui.Box(root, 740, 430, 1060, 40), "You can play it any time from Lessons, at the top of the campaign screen.", TextRole.Subhead, T.TextMuted, TextAnchor.MiddleLeft);
             Button(740, 510, 320, 76, "Practice duel", practice, 26, T.Primary);
             Button(1090, 510, 380, 76, "Skip: I know how to play", skip, 22);
+            // The Highlight style: a Frame screen starting on Practice duel; B does nothing (a choice is needed).
+            PadView = PadViewUnless("offer", "s:offer");
+            PadFocusOn(_padStart);
         }
 
         /// <summary>After a lesson: Gus's verdict and what to do next (<paramref name="next"/>: the next lesson, or where the first duel leads).</summary>
@@ -993,6 +1173,9 @@ namespace YgoCampaign.Game
                 if (next != null) Button(1030, 760, 300, 76, nextLabel, next, 24);
             }
             Button(80, 960, 180, 56, "Lessons", back, 20);
+            // The Highlight style: a Frame screen starting on its red button (Next lesson, or Try again); B is "Lessons".
+            PadView = PadViewUnless("lessonresult", "s:offer");
+            PadFocusOn(_padStart);
         }
 
         /// <summary>Up to three cards that show a deck off: its starters first, then its strongest monsters, then anything.</summary>
@@ -1169,6 +1352,8 @@ namespace YgoCampaign.Game
                 var tip = disc.gameObject.AddComponent<TipOnHover>();
                 tip.Title = name;
                 tip.Body = body;
+                // The Highlight style's frame may rest on it (A clicks nothing there): the parked pointer shows the tip (C4c).
+                disc.gameObject.AddComponent<PadHoverStop>();
                 x -= 8;
             }
         }
@@ -1874,6 +2059,7 @@ namespace YgoCampaign.Game
         private void Update()
         {
             if (!IsOpen) return;
+            PadStartWhenDriving();
             int frame = Time.frameCount;
             bool input = AnyInputThisFrame() && InFrontHere();
             if (_crown != null)

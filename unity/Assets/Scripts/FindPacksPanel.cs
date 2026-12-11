@@ -68,6 +68,31 @@ namespace YgoCampaign.Game
         public bool OnTrader => _root != null && _onTrader;
         public bool HasTrader => _trader != null;
         public RectTransform? Root => _root;
+        /// <summary>The cursor's frame (ArrowNav.Mark's), null while none: the Album hides it under its menu (JAK-109).</summary>
+        public RectTransform? Mark => _mark;
+        private Button? _closeButton;
+
+        /// <summary>
+        /// Where the Highlight frame starts (C4c, the deck editor's Find in packs): the cursor row's Buy, else the first Buy that
+        /// buys, else Close. Null when shut.
+        /// </summary>
+        public RectTransform? PadStart()
+        {
+            if (_root == null) return null;
+            if (!_onTrader && _cursor >= 0 && _cursor < _rows.Count && _rows[_cursor].buy is Button mine && mine != null && mine.interactable) return (RectTransform)mine.transform;
+            foreach (var r in _rows)
+                if (r.buy is Button b && b != null && b.interactable) return (RectTransform)b.transform;
+            return _closeButton != null ? (RectTransform)_closeButton.transform : null;
+        }
+
+        /// <summary>The pack row a thing is on (its index), or -1 (the Trader's row, the header, Close, nothing).</summary>
+        public int RowOf(RectTransform? rt)
+        {
+            if (rt == null) return -1;
+            for (int i = 0; i < _rows.Count; i++)
+                if (_rows[i].row != null && rt.IsChildOf(_rows[i].row)) return i;
+            return -1;
+        }
 
         // ---- Building ---------------------------------------------------------------------------------------------------
 
@@ -94,7 +119,10 @@ namespace YgoCampaign.Game
 
             var root = Ui.Stretched("FindPacks", spec.Parent, Vector2.zero, Vector2.one);
             _root = root;
-            Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.75f)).transform, () => spec.Close());
+            // The scrim (a click on it closes): a child of its own under the panel, not the root, so the panel over its centre
+            // covers it and the Highlight frame never rests on it (C4c, E.10.6 trap 5).
+            var scrim = Ui.Stretched("Scrim", root, Vector2.zero, Vector2.one);
+            Ui.Clickable((RectTransform)Ui.Image(scrim, T.Scrim.WithAlpha(0.75f)).transform, () => spec.Close());
             var panel = Ui.Box(root, 460, (1080 - height) / 2, 1000, height);
             _box = panel;
             Ui.Image(panel, T.PanelDeep);
@@ -214,7 +242,7 @@ namespace YgoCampaign.Game
             _message.supportRichText = true;
             FitMessage();
             _hint = Line(panel, 28, height - 54, 410, 22, spec.Trader ? HintTrade : Hint, TextRole.Caption, T.TextDim);
-            Ui.BoxButton(panel, 445, height - 64, 110, 44, "Close", () => spec.Close(), TextRole.Label);
+            _closeButton = Ui.BoxButton(panel, 445, height - 64, 110, 44, "Close", () => spec.Close(), TextRole.Label);
             root.SetAsLastSibling();
             _mark = null;
             _builtFrame = Time.frameCount;
@@ -240,6 +268,7 @@ namespace YgoCampaign.Game
             if (_root != null) UnityEngine.Object.Destroy(_root.gameObject);
             _root = _box = _content = _viewport = _mark = null;
             _message = _hint = null;
+            _closeButton = null;
             _rows.Clear();
         }
 

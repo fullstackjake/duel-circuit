@@ -74,7 +74,15 @@ namespace YgoCampaign.Game
             OpenFindPacks(card);
         }
 
-        private void OpenFindPacks(CardInfo info) => BuildFindPanel(info, -1, false, "", null);
+        private void OpenFindPacks(CardInfo info)
+        {
+            BuildFindPanel(info, -1, false, "", null);
+#if ENABLE_INPUT_SYSTEM
+            // The Highlight frame (C4c, editor.find) starts on the cursor row's Buy (else the first Buy, else Close) on every open;
+            // a rebuild after a buy or a trade keeps the frame where it was (the screen's memory, by label and place).
+            if (_find.PadStart() is RectTransform start) PadFocus.FocusOn(start);
+#endif
+        }
 
         /// <summary>The panel for <paramref name="info"/> (rebuilt in place after a buy or a trade, the cursor where it was).</summary>
         private void BuildFindPanel(CardInfo info, int cursor, bool onTrader, string message, Color? messageColor)
@@ -105,10 +113,42 @@ namespace YgoCampaign.Game
                 Close = CloseFindPanel,
                 Busy = () => _buying,
             }, cursor, onTrader, message, messageColor);
+#if ENABLE_INPUT_SYSTEM
+            // The frame's start on the panel (a Frame screen over its own buttons, found under its root; DeckEditor.PadScreenNow).
+            if (_find.Root is RectTransform findRoot)
+                PadFocus.Zones(findRoot, new PadZone { Id = "find", Area = findRoot, StartAt = _find.PadStart });
+#endif
         }
+
+#if ENABLE_INPUT_SYSTEM
+        private bool _findMarkHidden;
+
+        /// <summary>
+        /// One highlight (JAK-109): while the Highlight frame drives Find in packs (editor.find) the panel's own row frame is hidden
+        /// (the cursor row's Buy stays red); the mouse or the Cursor style shows it again.
+        /// </summary>
+        private void LateUpdate()
+        {
+            var mark = _find.Mark;
+            bool hide = mark != null && _find.Root != null && PadFocus.Driving && PadFocus.FrontRoot == _find.Root && AlbumScreen.DebugPadMutant != "a:twomarks";
+            if (hide)
+            {
+                if (mark!.localScale != Vector3.zero) mark.localScale = Vector3.zero;
+                _findMarkHidden = true;
+            }
+            else if (_findMarkHidden)
+            {
+                if (mark != null) mark.localScale = Vector3.one;
+                _findMarkHidden = false;
+            }
+        }
+#endif
 
         private void CloseFindPanel()
         {
+#if ENABLE_INPUT_SYSTEM
+            if (_find.Root is RectTransform findRoot) PadFocus.Clear(findRoot);
+#endif
             _find.Close();
         }
 
@@ -197,6 +237,11 @@ namespace YgoCampaign.Game
         public void DebugFindPacksBuy(int row) => _find.DebugBuy(row);
         /// <summary>For checks: the pack row under the panel's keyboard cursor (-1 when shut; see DebugFindOnTrader for the Trader's row).</summary>
         public int DebugFindCursor => _find.IsOpen ? _find.Cursor : -1;
+        /// <summary>For checks (C4c): the panel's root, where the frame starts, and the pack row a thing is on (-1: none).</summary>
+        internal RectTransform? DebugFindRoot => _find.Root;
+        internal bool DebugFindMarkShown => _find.Mark != null && _find.Mark.gameObject.activeInHierarchy && _find.Mark.lossyScale.x > 0.001f;
+        internal RectTransform? DebugFindStart => _find.PadStart();
+        internal int DebugFindRowOf(RectTransform? rt) => _find.RowOf(rt);
         /// <summary>For checks: the block under the card on the left (copies, ownership, legality), without markup.</summary>
         public string DebugDetailText => System.Text.RegularExpressions.Regex.Replace(_detail.text, "<.*?>", "");
         /// <summary>For checks: a pack bought here is on the shop's canvas.</summary>

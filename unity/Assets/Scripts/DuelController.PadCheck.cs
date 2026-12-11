@@ -1314,11 +1314,18 @@ namespace YgoCampaign.Game
                 yield return Frames(3);
             }
 
-            // ---- 32. A screen the style doesn't cover (since C2 not the duel board: the Replays list): the pointer, Snap, the hints --
+            // ---- 32. A screen the style doesn't cover: the pointer, Snap, the hints. (Since C2 not the duel board; since C4c not the
+            //      Replays list, which names itself: a test panel the resolver names as a Pointer screen, which no part will cover.) --
             {
                 if (_campaignScreen.IsOpen) _campaignScreen.Close();
                 if (_scenes.IsOpen) _scenes.Close();
-                _browser.Open();
+                var pointerPanel = Ui.Overlay(transform, "PadPointerTest", 50);
+                Ui.Image(pointerPanel, Ui.Hex("#0B0E15"));
+                for (int row = 0; row < 3; row++)
+                    for (int col = 0; col < 3; col++)
+                        Ui.BoxButton(pointerPanel, 360 + col * 480, 240 + row * 260, 300, 80, $"p32 {row}{col}", () => { }, TextRole.Label);
+                _padTestRoot = pointerPanel;
+                _padTestKind = PadKind.Pointer;
                 yield return new WaitForSecondsRealtime(0.5f);
                 var from = new Vector2(Screen.width * 0.4f, Screen.height * 0.5f);
                 _controller.DebugMoveTo(from);
@@ -1327,9 +1334,12 @@ namespace YgoCampaign.Game
                 yield return PadPress(GamepadButton.DpadDown);
                 var got = _controller.CursorPosition;
                 var legend = ControllerSupport.DebugLegend;
-                Report($"32. fallback: on the Replays list (\"{PadFocus.DebugScreenId}\") the pointer is used ({ControllerSupport.DebugCursorShown}), the d-pad jumps by Snap ({got} vs {expect}), the hints say \"{(legend.Length > 40 ? legend.Substring(0, 40) + "..." : legend)}\"",
-                    PadFocus.DebugScreenId == "other" && !PadFocus.Owns && ControllerSupport.DebugCursorShown && Vector2.Distance(got, expect) < 0.5f && legend.StartsWith("Pointer used here"));
-                _browser.Close();
+                Report($"32. fallback: on a Pointer screen (\"{PadFocus.DebugScreenId}\", {PadFocus.DebugScreenKind}) the pointer is used ({ControllerSupport.DebugCursorShown}), the d-pad jumps by Snap ({got} vs {expect}), the hints say \"{(legend.Length > 40 ? legend.Substring(0, 40) + "..." : legend)}\"",
+                    PadFocus.DebugScreenId == "test" && PadFocus.DebugScreenKind == PadKind.Pointer && !PadFocus.Owns && ControllerSupport.DebugCursorShown && Vector2.Distance(got, expect) < 0.5f && legend.StartsWith("Pointer used here"));
+                _padTestRoot = null;
+                _padTestKind = PadKind.Frame;
+                PadFocus.Clear(pointerPanel);
+                Destroy(pointerPanel.parent.gameObject);
                 yield return Frames(3);
             }
 
@@ -1714,17 +1724,20 @@ namespace YgoCampaign.Game
                 yield return Frames(3);
             }
 
-            // ---- 43. A screen left on the pointer with a highlight of its own (the Album): the hints say both, truly --------------
+            // ---- 43. A screen with a highlight of its own (the Album, C4c Part 3: album, Own): the hints are its own and the menu's -
             {
                 PadFocus.DebugReset();
+                // (`-padmutant a:source`: the Album names no screen, so this row must fail too.)
+                AlbumScreen.DebugPadMutant = PadMutantArg == "a:source" ? "a:source" : "";
                 _album.Open();
                 yield return new WaitForSecondsRealtime(0.6f);
                 yield return PadPress(GamepadButton.DpadRight);
                 yield return Frames(3);
                 var legend = ControllerSupport.DebugLegend;
-                bool pointer = !PadFocus.Owns && ArrowNav.ScreenInFront;
-                Report($"43. the Album (kind {PadFocus.DebugScreenKind}, its highlight in front: {ArrowNav.ScreenInFront}): the hints say \"{(legend.Length > 90 ? legend.Substring(0, 90) + "..." : legend)}\"",
-                    pointer && legend.StartsWith("Pointer used here") && legend.Contains("D-pad"));
+                AlbumScreen.DebugPadMutant = "";
+                bool own = PadFocus.Owns && PadFocus.DebugScreenId == "album" && PadFocus.DebugScreenKind == PadKind.Own && ArrowNav.ScreenInFront;
+                Report($"43. the Album (\"{PadFocus.DebugScreenId}\", kind {PadFocus.DebugScreenKind}, its highlight in front: {ArrowNav.ScreenInFront}): the hints say \"{(legend.Length > 90 ? legend.Substring(0, 90) + "..." : legend)}\"",
+                    own && !legend.StartsWith("Pointer used here") && legend.Contains("menu"));
                 _album.Close();
                 yield return Frames(3);
             }

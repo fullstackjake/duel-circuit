@@ -9,14 +9,42 @@ namespace YgoCampaign.Game
     /// header (found, outside the zones), the district tabs, the circuit list and the detail panel (match rows, YOUR DECK and
     /// its arrows, Edit deck, New deck; the Library's, Ladder's, Alley's panels alike). The focus starts on the next-up Duel.
     /// LB / RB switch the district tabs; Left / Right on the Tag Cup partner's deck step it.
+    /// Since C4c (JAK-77, E.10.4 Part 2): the hub's panels (New game, the Locker, Gus's bounty board, a bond trade) are a fourth
+    /// zone, "panel", over the hub's (their scrims cover it, so the frame stays in them); B closes the panel, the frame back on
+    /// the header button that opened it; B on the hub itself runs the header's Menu. Kit's bus (the Road's own overlay) names
+    /// itself as "road" (<see cref="RoadPad"/>): LB / RB its four tabs, B its Back one step at a time. The hub's tooltips on
+    /// things nothing clicks carry a <see cref="PadHoverStop"/> (<see cref="PadStop"/>).
     /// </summary>
     public sealed partial class CampaignScreen
     {
         /// <summary>The screen's root (the Highlight style's).</summary>
         public RectTransform Root => _root;
 
-        /// <summary>A panel over the screen the Highlight style doesn't cover yet (the pointer is used): new game, locker, bounties, trade.</summary>
-        public bool PadPanelOpen => _newGame != null || _locker != null || _bounties != null || _trade != null;
+        /// <summary>
+        /// For checks (`-padmutant m:&lt;name&gt;`, -padcheck's Campaign rows M1 to M11): one Campaign pad behaviour switched off ("" none):
+        /// m:panels (the panels wall the hub again: the pointer, as before C4c), m:start (the Locker's start on your plate), m:hubback
+        /// (the hub's B), m:road (Kit's bus names nothing), m:stops (the tooltips' stops), m:unused (Y, View and idle LB / RB not taken), m:keepscroll (the Locker's scroll on a
+        /// redraw), m:noteback (B leaves the day's note), m:notelayer (the note under the panels); WeekendScreen has m:weekend, m:weekendback,
+        /// m:cursorback and m:unused. Set and cleared by those rows only.
+        /// </summary>
+        internal static string DebugPadMutant = "";
+
+        /// <summary>
+        /// A panel over the screen the Highlight style doesn't cover (the pointer is used). Since C4c none: the panels are framed
+        /// (their zone, PadZones). The mutant m:panels gives the old answer (new game, locker, bounties, trade).
+        /// </summary>
+        public bool PadPanelOpen => DebugPadMutant == "m:panels" && PanelOpen;
+
+        /// <summary>New game, the Locker, Gus's bounty board or a bond trade is over the hub.</summary>
+        private bool PanelOpen => _newGame != null || _locker != null || _bounties != null || _trade != null;
+
+        /// <summary>The panel over the hub now (its stretched scrim, a child of the root), else null.</summary>
+        private RectTransform? PanelRoot => _newGame != null ? _newGame : _locker != null ? _locker : _bounties != null ? _bounties : _trade != null ? _trade : null;
+
+        /// <summary>The header's Menu button (B on the hub runs it); New game's first choice and the Locker's tile on your plate (the panel's starts, set at each draw).</summary>
+        private RectTransform? _menuButton, _newGameFirst, _lockerChosen;
+        /// <summary>The Locker's tab as last drawn (0 posters, 1 mats, 2 titles): a redraw on the same tab keeps its scroll.</summary>
+        private int _lockerDrawnTab = -1;
 
         private RectTransform? _partnerPrev, _partnerNext;
         private Action<int>? _partnerStep;
@@ -29,16 +57,40 @@ namespace YgoCampaign.Game
             _partnerStep = step;
         }
 
+        /// <summary>
+        /// The hub's zones (Build, and again whenever a panel opens, redraws or closes): with a panel up, its own zone first (its
+        /// start: New Game+, or the Locker's tile on your plate; else its first in reading order), then the hub's three.
+        /// </summary>
         private void PadZones()
         {
 #if ENABLE_INPUT_SYSTEM
+            if (_root == null) return;
             var list = _circuitList.parent as RectTransform ?? _circuitList;
-            PadFocus.Zones(_root,
-                new PadZone { Id = "detail", Area = _detail, StartAt = NextUpDuel },
-                new PadZone { Id = "tabs", Area = (RectTransform)_districts.transform },
-                new PadZone { Id = "list", Area = list });
+            var detail = new PadZone { Id = "detail", Area = _detail, StartAt = NextUpDuel };
+            var tabs = new PadZone { Id = "tabs", Area = (RectTransform)_districts.transform };
+            var circuits = new PadZone { Id = "list", Area = list };
+            var zones = new System.Collections.Generic.List<PadZone>(5);
+            var panel = PanelRoot;
+            if (panel != null && DebugPadMutant != "m:panels") zones.Add(new PadZone { Id = "panel", Area = panel, StartAt = PanelStart });
+            zones.Add(detail);
+            zones.Add(tabs);
+            zones.Add(circuits);
+            // The day strip at the bottom (the chip's stop, Overtime, Close up, the Weekend Cup, the note's OK): a zone of its own, so
+            // the header's things (outside every zone) never find the chip below them first and stop reaching the district tabs.
+            if (_dayStrip != null) zones.Add(new PadZone { Id = "strip", Area = _dayStrip });
+            // The day's note (on the root, over everything when it shows): its OK a zone of its own for the same reason.
+            if (_dayNote != null) zones.Add(new PadZone { Id = "note", Area = _dayNote });
+            PadFocus.Zones(_root, zones.ToArray());
             PadFocus.Register(this);
 #endif
+        }
+
+        /// <summary>The open panel's start: New game's New Game+, the Locker's tile on your plate; else none (its first in reading order).</summary>
+        private RectTransform? PanelStart()
+        {
+            if (_newGame != null) return _newGameFirst;
+            if (_locker != null) return DebugPadMutant == "m:start" ? null : _lockerChosen;
+            return null;
         }
 
         /// <summary>The detail panel's next-up Duel (its red one), else its first Duel, else nothing.</summary>
@@ -55,13 +107,93 @@ namespace YgoCampaign.Game
             return first;
         }
 
+        /// <summary>The pad drives the Highlight frame now (false in the Cursor style and with the mouse in use).</summary>
+        private static bool PadDriving
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                return PadFocus.Driving;
+#else
+                return false;
+#endif
+            }
+        }
+
+        /// <summary>
+        /// While the pad drives: the Highlight frame goes to <paramref name="target"/> as soon as it is an item (a button drawn this
+        /// frame, a panel just over it). With the mouse in use nothing moves: when the pad takes over later, its zone's start
+        /// (PanelStart, RoadStart) or PadFocus's own rules (the item near the mouse) place the frame.
+        /// </summary>
+        private static void PadFocusSoon(RectTransform? target)
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (target != null && PadFocus.Driving) PadFocus.FocusOn(target);
+#endif
+        }
+
+        /// <summary>A panel closed while the pad drives: the frame back on the header button that opened it.</summary>
+        private static void PadReturn(RectTransform? opener)
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (opener != null && opener.gameObject.activeInHierarchy && PadFocus.Driving) PadFocus.FocusOn(opener);
+#endif
+        }
+
+        /// <summary>
+        /// A tooltip's box nothing clicks becomes a stop for the Highlight frame (C4c, E.10.5): the frame may rest there, A clicks
+        /// nothing, the parked pointer shows the tip. Called again on a box that lives across opens, it adds nothing twice; the
+        /// check's mutant m:stops takes the stop off.
+        /// </summary>
+        internal static void PadStop(Component? at)
+        {
+            if (at == null) return;
+            var stop = at.GetComponent<PadHoverStop>();
+            if (DebugPadMutant == "m:stops")
+            {
+                if (stop != null) Destroy(stop);
+                return;
+            }
+            if (stop == null) at.gameObject.AddComponent<PadHoverStop>();
+        }
+
+        // ---- The Locker's scroll ------------------------------------------------------------------------------------------------
+
+        /// <summary>The Locker's grid's scroll (1 the top), or -1 without one.</summary>
+        private float LockerScroll()
+        {
+            var scroll = _locker != null ? _locker.GetComponentInChildren<ScrollRect>() : null;
+            return scroll != null ? scroll.verticalNormalizedPosition : -1;
+        }
+
+        /// <summary>
+        /// While the pad drives: a redraw on the same tab scrolled where it was (<paramref name="keep"/>), a fresh open scrolled to
+        /// the tile on your plate (the frame starts there; a tile out of the grid's window is no item).
+        /// </summary>
+        private void PadLockerScroll(float keep, bool fresh)
+        {
+            if (!PadDriving || _locker == null) return;
+            var scroll = _locker.GetComponentInChildren<ScrollRect>();
+            if (scroll == null || scroll.content == null) return;
+            Canvas.ForceUpdateCanvases();
+            if (keep >= 0) { scroll.verticalNormalizedPosition = keep; return; }
+            if (!fresh || _lockerChosen == null || _lockerChosen.parent != scroll.content) return;
+            var view = scroll.viewport != null ? scroll.viewport : (RectTransform)scroll.transform;
+            float room = scroll.content.rect.height - view.rect.height;
+            if (room <= 1) return;
+            float top = -_lockerChosen.anchoredPosition.y - 10;
+            scroll.verticalNormalizedPosition = 1 - Mathf.Clamp01(top / room);
+        }
+
+        // ---- IPadScreen: the hub and its panels -----------------------------------------------------------------------------
+
         RectTransform IPadScreen.Owner => _root;
 
         /// <summary>Left / Right on the partner deck's arrows step it (the focus stays on the arrow; Up / Down leave).</summary>
         bool IPadScreen.PadMove(Vector2Int dir, bool repeat)
         {
 #if ENABLE_INPUT_SYSTEM
-            if (dir.x == 0 || _partnerStep == null || repeat) return false;
+            if (dir.x == 0 || _partnerStep == null || repeat || PanelOpen) return false;
             var current = PadFocus.Current;
             if (current != null && !ArrowNav.InFront(_root, current)) return false;
             if (current == null || (current != _partnerPrev && current != _partnerNext)) return false;
@@ -72,17 +204,26 @@ namespace YgoCampaign.Game
 #endif
         }
 
-        /// <summary>LB / RB: the district tabs (Circuits, Library, Back Alley), when they're shown.</summary>
+        /// <summary>
+        /// B: the panel up closes (one level), else the hub's Menu (C4c); always B's, so it never reaches the duel's prompt. LB / RB:
+        /// the district tabs (Circuits, Library, Back Alley), when they're shown and in front; under a panel nothing.
+        /// </summary>
         bool IPadScreen.PadButton(PadAction action)
         {
+            if (Picker.AnyOpen) return false; // (the keyboard counts) the Picker reads its own buttons
+            if (action == PadAction.Back) return PadBack();
+            if (KeyConfirm.AnyOpen) return false; // (a question over the hub reads its own buttons)
+            // Y and View do nothing on the hub: taken, so they never reach the duel's Skip, phase picker or terms under it (C4c).
+            if (action == PadAction.Extra || action == PadAction.Terms) return Unused;
             if (action != PadAction.PagePrev && action != PadAction.PageNext) return false;
-            if (_districts == null || !_districts.activeInHierarchy) return false;
-            // Not under anything over the screen (a panel, a dialog, the day's note): the tabs must be the ones in front.
-            if (KeyConfirm.AnyOpen || !ArrowNav.InFront(_root, (RectTransform)_districts.transform)) return false;
+            if (PanelOpen) return Unused; // (a panel over the hub: its LB / RB are nothing, never the duel's prompt under it)
+            if (_districts == null || !_districts.activeInHierarchy) return Unused;
+            // Not under anything over the screen (the day's note): the tabs must be the ones in front.
+            if (!ArrowNav.InFront(_root, (RectTransform)_districts.transform)) return Unused;
             var tabs = new System.Collections.Generic.List<Button>();
             foreach (var tab in new[] { _circuitsTab, _libraryTab, _alleyTab })
                 if (tab != null && tab.gameObject.activeInHierarchy) tabs.Add(tab);
-            if (tabs.Count < 2) return false;
+            if (tabs.Count < 2) return Unused;
             int at = _alleyView ? tabs.IndexOf(_alleyTab) : _libraryView ? tabs.IndexOf(_libraryTab) : tabs.IndexOf(_circuitsTab);
             if (at < 0) at = 0;
             int to = Mathf.Clamp(at + (action == PadAction.PageNext ? 1 : -1), 0, tabs.Count - 1);
@@ -90,11 +231,160 @@ namespace YgoCampaign.Game
             return true;
         }
 
-        string? IPadScreen.PadLegend => _districts != null && _districts.activeInHierarchy
+        /// <summary>
+        /// A pad button this screen has no use for here (Y, View, LB / RB with nothing to switch): taken and nothing done, so it
+        /// never falls through to the duel's prompt under the screen. (The mutant m:unused lets them through, as before C4c.)
+        /// </summary>
+        private static bool Unused => DebugPadMutant != "m:unused";
+
+        /// <summary>
+        /// The hub's B (C4c): the day's note (on top of everything) dismissed, else the panel up closed (as its Close or Cancel),
+        /// else the header's Menu (Default chosen). One level a press.
+        /// </summary>
+        private bool PadBack()
+        {
+            if (KeyConfirm.AnyOpen) return false; // its own B (the pad's Back isn't sent while one is up)
+            // The day's note: dismissed here, by the bound Back (the note's own any-input rule reads the pad's physical buttons only).
+            if (_dayNote != null && _dayNote.gameObject.activeSelf)
+            {
+                if (DebugPadMutant != "m:noteback") DismissDayNote();
+                return true;
+            }
+            if (_newGame != null) { CloseNewGame(); return true; }
+            if (_trade != null) { CloseTrade(); return true; }
+            if (_bounties != null) { CloseBounties(); return true; }
+            if (_locker != null) { CloseLocker(); return true; }
+            if (DebugPadMutant == "m:hubback") return false;
+            if (_menuButton != null && _menuButton.gameObject.activeInHierarchy && _menuButton.GetComponent<Button>() is Button menu && menu.interactable)
+                menu.onClick.Invoke();
+            return true;
+        }
+
+        string? IPadScreen.PadLegend => PanelOpen
+            ? ControllerBindings.Cached("campaign.panel", () =>
+                $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  close  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}")
+            : _districts != null && _districts.activeInHierarchy
             ? ControllerBindings.Cached("campaign", () =>
                 $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  back  ·  D-pad / stick  move  ·  "
                 + $"{ControllerBindings.Label(PadAction.PagePrev)} / {ControllerBindings.Label(PadAction.PageNext)}  districts  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}")
             : null;
+
+        // ---- Kit's bus (the Road's overlay) ---------------------------------------------------------------------------------
+
+#if ENABLE_INPUT_SYSTEM
+        private RoadPad? _roadPad;
+#endif
+
+        /// <summary>Init's: Kit's bus names itself to the Highlight style (a source, asked after the menu) and takes its buttons.</summary>
+        private void PadInit()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (_roadPad != null) return;
+            _roadPad = new RoadPad(this);
+            PadFocus.AddSource(_roadPad);
+            PadFocus.Register(_roadPad);
+#endif
+        }
+
+        /// <summary>BuildRoad's: the overlay's one zone (its start: the run's red action, else the tab shown). A new overlay each open.</summary>
+        private void PadRoadZones()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (_roadRoot == null) return;
+            PadFocus.Zones(_roadRoot, new PadZone { Id = "road", Area = _roadRoot, StartAt = RoadStart });
+#endif
+        }
+
+        /// <summary>The Road's start: the body's red (primary) button that can act, else the tab shown.</summary>
+        private RectTransform? RoadStart()
+        {
+            if (_roadRoot == null) return null;
+            var primary = UiTheme.Current.Primary;
+            foreach (var b in _roadBody.GetComponentsInChildren<Button>())
+            {
+                if (!b.isActiveAndEnabled || !b.interactable || b.targetGraphic == null) continue;
+                var c = b.targetGraphic.color;
+                if (Mathf.Abs(c.r - primary.r) < 0.01f && Mathf.Abs(c.g - primary.g) < 0.01f && Mathf.Abs(c.b - primary.b) < 0.01f) return (RectTransform)b.transform;
+            }
+            return _roadTabs.TryGetValue(_roadTab, out var tab) && tab != null ? (RectTransform)tab.transform : null;
+        }
+
+        /// <summary>LB / RB on Kit's bus: the tab before or after (The run, The bus, Mabel's stand, Pilot's Log), none past the ends.</summary>
+        private void PadRoadTab(int step)
+        {
+            int at = (int)_roadTab, to = Mathf.Clamp(at + step, (int)RoadTab.Run, (int)RoadTab.Log);
+            if (to != at) ShowRoadTab((RoadTab)to);
+        }
+
+        /// <summary>For checks: the Road's tab shown ("run", "bus", "stand", "log"); its route code field (null when not drawn).</summary>
+        public string DebugRoadTabShown => _roadTab.ToString().ToLowerInvariant();
+        public InputField? DebugRoadCodeField => RoadShown && _roadBody != null ? _roadBody.GetComponentInChildren<InputField>() : null;
+        /// <summary>For checks: the panel over the hub (null: none), the Locker's tile on your plate, the Locker's grid scroll (-1: none).</summary>
+        public RectTransform? DebugPanel => PanelRoot;
+        public RectTransform? DebugLockerChosen => _locker != null ? _lockerChosen : null;
+        public float DebugLockerScroll => LockerScroll();
+        /// <summary>For checks: the header's Menu, Locker and Bounties buttons.</summary>
+        public RectTransform? DebugMenuButton => _menuButton;
+        public RectTransform? DebugLockerButton => _lockerButton != null ? (RectTransform)_lockerButton.transform : null;
+        public RectTransform? DebugBountiesHeader => _bountiesButton != null ? (RectTransform)_bountiesButton.transform : null;
+        /// <summary>For checks: New game's first choice (New Game+) while the confirm is up; the day's note dismissed (as its OK).</summary>
+        public RectTransform? DebugNewGameFirst => _newGame != null ? _newGameFirst : null;
+        public void DebugDismissDayNote() => DismissDayNote();
+        /// <summary>For checks: the day's note shown with this text (as a day's turn shows it); its OK button.</summary>
+        public void DebugShowDayNote(string text) => ShowDayNote(text);
+        public RectTransform? DebugDayNoteOk => _dayNoteOk;
+
+#if ENABLE_INPUT_SYSTEM
+        /// <summary>
+        /// Kit's bus in the Highlight style (C4c): "road", the frame over its overlay (read live: BuildRoad makes a new one each
+        /// open) while it shows and is in front. B is its Back (a spending click disarmed, the offer back to the ranks, a tab back
+        /// to The run, else the hub; a result waits for its Continue), always B's. LB / RB its tabs. A on the route code box opens
+        /// the on-screen keyboard (PadFocus's own hook for a framed field).
+        /// </summary>
+        private sealed class RoadPad : IPadSource, IPadScreen
+        {
+            private const string Id = "road";
+            private readonly CampaignScreen _screen;
+            public RoadPad(CampaignScreen screen) { _screen = screen; }
+
+            public RectTransform Owner => _screen != null ? _screen._roadRoot! : null!;
+
+            public PadScreen? PadScreenNow()
+            {
+                if (DebugPadMutant == "m:road" || _screen == null) return null;
+                var root = _screen._roadRoot;
+                if (root == null || !root.gameObject.activeInHierarchy || !PadFocus.InFront(root)) return null;
+                return new PadScreen(Id, PadKind.Frame, root);
+            }
+
+            public bool PadMove(Vector2Int dir, bool repeat) => false;
+
+            public bool PadButton(PadAction action)
+            {
+                if (Picker.AnyOpen || _screen == null) return false;
+                switch (action)
+                {
+                    case PadAction.Back:
+                        if (KeyConfirm.AnyOpen) return false;
+                        _screen.RoadBack();
+                        return true;
+                    case PadAction.PagePrev:
+                    case PadAction.PageNext:
+                        if (KeyConfirm.AnyOpen) return false;
+                        _screen.PadRoadTab(action == PadAction.PageNext ? 1 : -1);
+                        return true;
+                    case PadAction.Extra:
+                    case PadAction.Terms:
+                        return !KeyConfirm.AnyOpen && Unused; // (nothing here: never the duel's prompt under the bus)
+                }
+                return false;
+            }
+
+            public string? PadLegend => ControllerBindings.Cached("road", () =>
+                $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  back  ·  "
+                + $"{ControllerBindings.Label(PadAction.PagePrev)} / {ControllerBindings.Label(PadAction.PageNext)}  tabs  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+        }
+#endif
 
         /// <summary>For checks: which district shows ("circuits", "library", "alley").</summary>
         public string DebugDistrict => _alleyView ? "alley" : _libraryView ? "library" : "circuits";

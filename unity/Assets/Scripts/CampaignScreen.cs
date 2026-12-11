@@ -72,6 +72,7 @@ namespace YgoCampaign.Game
             _cards = cards;
             Build();
             _root.gameObject.SetActive(false);
+            PadInit(); // Kit's bus names itself to the controller's Highlight style (CampaignScreen.Pad)
         }
 
         /// <summary>-themecheck only: draws the screen in this theme whatever tab is shown (null: the tab's theme).</summary>
@@ -365,7 +366,7 @@ namespace YgoCampaign.Game
             trader.gameObject.AddComponent<TraderTip>();
             // New game lives in the Menu's Campaign item now (owner decision 16): OpenNewGame shows its confirm here.
             _nav = new[] { guests, lessons, bounties, recipes, album, locker, shop, trader }.Select(b => (RectTransform)b.transform).ToArray();
-            Ui.BoxButton(_root, MenuX, 22, 120, 46, "Menu", () => { Close(); MenuClicked?.Invoke(); }, TextRole.Label);
+            _menuButton = (RectTransform)Ui.BoxButton(_root, MenuX, 22, 120, 46, "Menu", () => { Close(); MenuClicked?.Invoke(); }, TextRole.Label).transform;
             // The status line (short of the day strip's chip and Close up while they show: ShowDayStrip).
             _status = Ui.Text(Ui.Box(_root, 40, 1018, 1840, 50), "", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             _status.supportRichText = true;
@@ -543,7 +544,10 @@ namespace YgoCampaign.Game
         public bool DebugNewGameOpen => _newGame != null;
 
         /// <summary>For checks: closes the New game confirm (as Cancel).</summary>
-        public void DebugCancelNewGame() { if (_newGame != null) Destroy(_newGame.gameObject); _newGame = null; }
+        public void DebugCancelNewGame() => CloseNewGame();
+
+        /// <summary>For checks: the New game confirm's help text as shown now ("" when it isn't up).</summary>
+        public string DebugNewGameHelp => _newGame != null && _newGameHelp != null ? _newGameHelp.text : "";
 
         /// <summary>For checks: the Album button's label and whether it shows.</summary>
         public (bool shown, string label) DebugAlbumButton => (_albumButton.activeInHierarchy, _albumLabel.text);
@@ -664,6 +668,7 @@ namespace YgoCampaign.Game
             _newGameHelp = help;
             _newGameHovers.Clear();
             GameObject? first = null;
+            _newGameFirst = null;
             void Choice(float y, string label, string text, Action act)
             {
                 var rt = Ui.Box(panel, 100, y, 600, 70);
@@ -675,13 +680,12 @@ namespace YgoCampaign.Game
                 Ui.Clickable(rt, () =>
                 {
                     if (_armed != label) { _armed = label; t.text = $"{label}: click again to confirm"; help.text = text; return; }
-                    Destroy(_newGame!.gameObject);
-                    _newGame = null;
+                    CloseNewGame(back: false);
                     act();
                 }, hover: showHelp, style: HoverStyle.Button);
                 Ui.Focusable(rt);
                 // Opened from the keyboard: the focus starts on the first choice, so its help shows without a mouse.
-                if (first == null) first = rt.gameObject;
+                if (first == null) { first = rt.gameObject; _newGameFirst = rt; }
             }
             Choice(90, "New Game+", NewGamePlusHelpText(), () =>
             {
@@ -694,8 +698,21 @@ namespace YgoCampaign.Game
                 _state.StartOver();
                 Open();
             });
-            Ui.BoxButton(panel, 300, 420, 200, 44, "Cancel", () => { Destroy(_newGame!.gameObject); _newGame = null; }, TextRole.Label);
+            Ui.BoxButton(panel, 300, 420, 200, 44, "Cancel", () => CloseNewGame(), TextRole.Label);
             if (!InputMode.Pointer && first != null) UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(first);
+            // The Highlight style (C4c): the panel is a zone of the hub's; the frame goes to New Game+ (opened from the menu, the
+            // hub's remembered item would win otherwise).
+            PadZones();
+            PadFocusSoon(_newGameFirst);
+        }
+
+        /// <summary>The New game confirm closed (Cancel, B, a choice made); the frame back on the Menu button that led to it.</summary>
+        private void CloseNewGame(bool back = true)
+        {
+            if (_newGame != null) Destroy(_newGame.gameObject);
+            _newGame = null;
+            PadZones();
+            if (back) PadReturn(_menuButton);
         }
 
         // ---- The Locker: the poster on your plate -----------------------------------------------------------------
@@ -706,10 +723,24 @@ namespace YgoCampaign.Game
         /// </summary>
         private void ShowLocker()
         {
+            if (_state.Profile == null) return;
+            // The Highlight style (C4c): a redraw on the same tab keeps where its grid was scrolled, a fresh open shows what's on
+            // your plate; both only while the pad drives (the mouse's Locker is as it was).
+            bool redraw = _locker != null;
+            var tab0 = _lockerDrawnTab;
+            float keep = redraw && PadDriving && DebugPadMutant != "m:keepscroll" ? LockerScroll() : -1;
+            ShowLockerBody();
+            PadLockerScroll(redraw && tab0 == _lockerDrawnTab ? keep : -1, fresh: !redraw);
+            PadZones();
+        }
+
+        private void ShowLockerBody()
+        {
             var T = UiTheme.Current;
             var profile = _state.Profile;
             if (profile == null) return;
             if (_locker != null) Destroy(_locker.gameObject);
+            _lockerChosen = null;
             _locker = Ui.Stretched("Locker", _root, Vector2.zero, Vector2.one);
             Ui.Image(_locker, T.Scrim.WithAlpha(0.88f));
             var panel = Ui.Box(_locker, 300, 130, 1320, 820);
@@ -719,6 +750,7 @@ namespace YgoCampaign.Game
             bool hasTitles = _state.Career.TitlesOwned(profile).Count > 0;
             bool titles = _lockerTitles && hasTitles;
             bool mats = !titles && _lockerMats && profile.LibraryOpen;
+            _lockerDrawnTab = titles ? 2 : mats ? 1 : 0;
             _lockerNote = Ui.Text(Ui.Box(panel, 40, 66, 1240, 30), titles
                     ? "A title from Gus's Scorebook, by your name on your plate in a one-on-one duel."
                     : mats
@@ -788,6 +820,7 @@ namespace YgoCampaign.Game
                 if (chosen) Ui.Image(Ui.Box(grid, tx - 4, ty - 4, 244, 344), T.Highlight).raycastTarget = false;
                 var tile = Ui.Box(grid, tx, ty, 236, 336);
                 Ui.Image(tile, chosen ? T.GoldWash : T.Inset);
+                if (chosen) _lockerChosen = tile; // (the Highlight style's start: what's on your plate)
                 var art = Ui.Placed("Art", tile, new Vector2(0, 30), new Vector2(240, 320));
                 art.localScale = Vector3.one * 0.68f;
                 if (poster == null) EmblemTile(art);
@@ -857,6 +890,7 @@ namespace YgoCampaign.Game
                 if (chosen) Ui.Image(Ui.Box(panel, tx - 4, ty - 4, 244, 228), T.Highlight).raycastTarget = false;
                 var tile = Ui.Box(panel, tx, ty, 236, 220);
                 Ui.Image(tile, chosen ? T.GoldWash : T.Inset);
+                if (chosen) _lockerChosen = tile;
                 var preview = Ui.Box(tile, 8, 8, 220, 104);
                 var image = preview.gameObject.AddComponent<RawImage>();
                 image.texture = MatPreview(id);
@@ -961,6 +995,7 @@ namespace YgoCampaign.Game
                 if (chosen) Ui.Image(Ui.Box(grid, tx - 3, ty - 3, 426, 62), T.Highlight).raycastTarget = false;
                 var cell = Ui.Box(grid, tx, ty, 420, 56);
                 Ui.Image(cell, chosen ? T.GoldWash : T.Inset);
+                if (chosen && has) _lockerChosen = cell;
                 var label = Ui.Text(Ui.Box(cell, 16, 0, has ? 388 : 220, 56), text, TextRole.Subhead, has ? T.Text : T.TextFaint, TextAnchor.MiddleLeft);
                 Typography.Strong(label);
                 Ui.OneLine(label, UiTheme.Size(TextRole.Small));
@@ -1035,6 +1070,9 @@ namespace YgoCampaign.Game
         {
             if (_locker != null) Destroy(_locker.gameObject);
             _locker = null;
+            _lockerChosen = null;
+            PadZones();
+            PadReturn(_lockerButton != null ? (RectTransform)_lockerButton.transform : null);
         }
 
         /// <summary>For automated checks: opens the Locker; returns how many posters it shows earned.</summary>
@@ -1100,13 +1138,13 @@ namespace YgoCampaign.Game
             var profile = _state.Profile;
             // Not before Gus puts the board up (BountyBoard.IsOpen): there's no board to show yet.
             if (profile == null || !_state.Unlocks.BountiesOpen(profile)) return;
-            CloseBounties();
+            CloseBounties(back: false);
             _bounties = Ui.Stretched("Bounties", _root, Vector2.zero, Vector2.one);
             Ui.Image(_bounties, T.Scrim.WithAlpha(0.88f));
             var panel = Ui.Box(_bounties, 360, 210, 1200, 640);
             Ui.Image(panel, T.Panel);
             Typography.Strong(Ui.Text(Ui.Box(panel, 40, 18, 900, 50), "Gus's bounty board", TextRole.Title, T.Text, TextAnchor.MiddleLeft));
-            Ui.BoxButton(panel, 1040, 24, 120, 44, "Close", CloseBounties, TextRole.Label);
+            Ui.BoxButton(panel, 1040, 24, 120, 44, "Close", () => CloseBounties(), TextRole.Label);
             var band = _state.Unlocks.BoardBand(profile);
             var rows = _state.Unlocks.Board(profile);
             Ui.Text(Ui.Box(panel, 40, 66, 1120, 30), rows.Count == 0
@@ -1129,12 +1167,18 @@ namespace YgoCampaign.Game
                 "Bounties count in one-on-one circuit duels you win, not in Tag Cups, guests or the Library. A bounty pays a card your Recipe still needs "
                 + "(Recipe in the deck editor, or Wishlist in the Recipe Book); with none set, the first pays a Card Token and the rest wait for one.",
                 TextRole.Small, T.TextQuiet, TextAnchor.UpperLeft);
+            PadZones();
         }
 
-        private void CloseBounties()
+        /// <summary>The board closed; <paramref name="back"/>: the Highlight frame back on the header's Bounties button.</summary>
+        private void CloseBounties(bool back = true)
         {
+            bool was = _bounties != null;
             if (_bounties != null) Destroy(_bounties.gameObject);
             _bounties = null;
+            if (!was) return;
+            PadZones();
+            if (back) PadReturn(_bountiesButton != null ? (RectTransform)_bountiesButton.transform : null);
         }
 
         /// <summary>Gus's bounty board over this screen (the Scorebook's "Gus's board" button); false when it isn't up yet.</summary>
@@ -1253,6 +1297,7 @@ namespace YgoCampaign.Game
             _tradeNote = Ui.Text(Ui.Box(panel, 40, 712, 1240, 90), note ?? (take == 0 ? "" : $"You'd get {_cards.Get(take)?.Name} as a Raw Near Mint copy at its commonest printing."),
                 TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
             _tradeNote.supportRichText = true;
+            PadZones(); // (every redraw: the panel is a new one)
         }
 
         private void TradeClicked(Ygo.Engine.AI.Personality partner, uint take, CardCopy give, string key)
@@ -1285,7 +1330,11 @@ namespace YgoCampaign.Game
             _trade = null;
             _tradeNote = null;
             _tradeArmed = null;
+            PadZones(); // (the frame goes back to the Trade button it covered: PadFocus's cover)
         }
+
+        /// <summary>For checks: a bond trade with <paramref name="partner"/> shown, <paramref name="take"/> picked (as its button and a row would).</summary>
+        public void DebugShowTrade(Ygo.Engine.AI.Personality partner, uint take) => ShowTrade(partner, take);
 
         /// <summary>For automated checks: the Trade button for the partner shown; whether it opened, the offers, and the spares for the first.</summary>
         public (bool opened, int offers, int gives) DebugOpenTrade()
@@ -2084,6 +2133,9 @@ namespace YgoCampaign.Game
                     var waitTip = wait.gameObject.AddComponent<TipOnHover>();
                     waitTip.Title = offDay;
                     waitTip.Body = "Close up after a duel to move the day on.";
+                    // (Ui.Text draws no raycast target: the tip never showed. Now it does, and the Highlight frame may rest there, C4c.)
+                    wait.raycastTarget = true;
+                    PadStop(wait);
                     DebugOffDayRows.Add($"{m}:{offDay}");
                 }
                 else Ui.BoxButton(row, 780, 8, 140, 52, "Duel", () => TryTagDuel(cupIndex, matchIndex), TextRole.Label).targetGraphic.color = m == nextUp ? T.Primary : T.Button;
@@ -2904,6 +2956,8 @@ namespace YgoCampaign.Game
         /// <summary>The Weekend Cup's button (WEEKEND-CUP-UI 1.1): 180x46, 14 left of the chip; the status line and the note end 14 short of it.</summary>
         private const float CupWidth = 180;
         private CalendarChip? _dayChip;
+        /// <summary>The day strip's layer (the chip, Overtime, Close up, the Weekend Cup's button, the note): a Highlight zone of its own.</summary>
+        private RectTransform? _dayStrip;
         private Button? _cup;
         private RectTransform? _cupUnderline, _cupBadge;
         private Text? _cupBadgeText;
@@ -3011,11 +3065,15 @@ namespace YgoCampaign.Game
             _closeUpArmed = false;
             _overtimeArmed = false;
             _dayChipX = DayStripX;
+            _dayStrip = null;
             if (_state.Schedule.IsEmpty) return;
             var T = UiTheme.Current;
-            _dayChip = CalendarChip.Create(_root, DayStripX, DayStripY);
+            // The strip's things in a layer of their own over the whole screen (the same rect as the root, so every place is as
+            // it was): the controller's Highlight style makes it a zone, so the header's d-pad moves never jump down to it (C4c).
+            _dayStrip = Ui.Stretched("DayStrip", _root, Vector2.zero, Vector2.one);
+            _dayChip = CalendarChip.Create(_dayStrip, DayStripX, DayStripY);
             _dayChip.gameObject.SetActive(false);
-            _closeUp = Ui.BoxButton(_root, DayStripX + CalendarChip.Width + 14, DayStripY, 120, 46, "Close up", CloseUpClicked, TextRole.Label);
+            _closeUp = Ui.BoxButton(_dayStrip, DayStripX + CalendarChip.Width + 14, DayStripY, 120, 46, "Close up", CloseUpClicked, TextRole.Label);
             _closeUp.name = "CloseUpButton";
             _closeUp.targetGraphic.color = T.Button;
             var label = _closeUp.GetComponentInChildren<Text>();
@@ -3027,7 +3085,7 @@ namespace YgoCampaign.Game
             tip.Body = "End the day now: tomorrow comes. Pays nothing.";
             _closeUp.gameObject.SetActive(false);
             // Overtime (Stage D2): 14 after the moved chip, 14 short of Close up; shown only while buyable.
-            _overtime = Ui.BoxButton(_root, DayStripX - OvertimeShift + CalendarChip.Width + 14, DayStripY, OvertimeWidth, 46, "Overtime", OvertimeClicked, TextRole.Label);
+            _overtime = Ui.BoxButton(_dayStrip, DayStripX - OvertimeShift + CalendarChip.Width + 14, DayStripY, OvertimeWidth, 46, "Overtime", OvertimeClicked, TextRole.Label);
             _overtime.name = "OvertimeButton";
             _overtime.targetGraphic.color = T.Button;
             var otLabel = _overtime.GetComponentInChildren<Text>();
@@ -3040,7 +3098,7 @@ namespace YgoCampaign.Game
             _overtime.gameObject.SetActive(false);
             // The Weekend Cup (WEEKEND-CUP-UI 1.1): 14 left of the chip, shown while CupShownToday(); a gold underline while a duel
             // of yours waits today, a NEW DAY-style badge while packs are owed. It only opens the cup's screen: no confirm.
-            _cup = Ui.BoxButton(_root, DayStripX - 14 - CupWidth, DayStripY, CupWidth, 46, "Weekend Cup", () => WeekendCupClicked?.Invoke(), TextRole.Label);
+            _cup = Ui.BoxButton(_dayStrip, DayStripX - 14 - CupWidth, DayStripY, CupWidth, 46, "Weekend Cup", () => WeekendCupClicked?.Invoke(), TextRole.Label);
             _cup.name = "WeekendCupButton";
             _cup.targetGraphic.color = T.Button;
             var cupLabel = _cup.GetComponentInChildren<Text>();
@@ -3056,6 +3114,8 @@ namespace YgoCampaign.Game
             _cupTip.Title = "Weekend Cup";
             _cup.gameObject.SetActive(false);
             float width = DayStripX - 14 - 40;
+            // (The note stays on the root, not in the strip's layer: shown, it goes on top of everything on the hub, a panel's scrim
+            // included, as it always did; its own Highlight zone keeps the header's moves from jumping down to it.)
             _dayNote = Ui.Box(_root, 40, 1014, width, 58);
             _dayNote.name = "DayNote";
             Ui.Image(_dayNote, T.Panel);
@@ -3098,6 +3158,7 @@ namespace YgoCampaign.Game
             if (_dayChip == null || _closeUp == null) return;
             var c = profile == null ? null : _state.Calendar;
             _dayChip.gameObject.SetActive(c != null);
+            PadStop(_dayChip.Box); // (its tooltip's stop for the Highlight frame: CalendarChip.Create adds it; a check's mutant takes it off)
             // The status line gives the strip its room only while the strip shows (the starter screen's long help keeps 1840).
             // Overtime (Stage D2) shows only while it can be bought now; the chip makes room for it.
             string? otBlocked = c != null ? _state.OvertimeBlocked() : "The calendar is off";
@@ -3207,6 +3268,9 @@ namespace YgoCampaign.Game
             _dayNoteText.text = text;
             DebugDayNote = System.Text.RegularExpressions.Regex.Replace(text, "<.*?>", "");
             _dayNote.gameObject.SetActive(true);
+            // (-padcheck's mutant m:notelayer: the note inside the strip's layer, under the panels, as the first C4c build had it.)
+            var noteLayer = DebugPadMutant == "m:notelayer" && _dayStrip != null ? _dayStrip : _root;
+            if (_dayNote.parent != noteLayer) _dayNote.SetParent(noteLayer, false);
             _dayNote.SetAsLastSibling();
             _status.enabled = false; // the note has the row until it goes
             _noteShownAt = Time.frameCount;

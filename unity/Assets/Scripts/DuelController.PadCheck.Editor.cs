@@ -906,15 +906,22 @@ namespace YgoCampaign.Game
                 _editor.DebugSearch("");
                 yield return Settle();
                 yield return FrameOn(_editor.DebugPadView(_editor.DebugPadResultKey(0)));
-                yield return Panel("Find in packs (the pointer)", () => Part("panel", "Find in packs"), PressA, () => _editor.DebugFindPacksOpen, true);
-                yield return Panel("the Card Trader's question in Find in packs (the pointer)", () => Part("panel", "Find in packs"), () => PressA().Concat(Do(() => _editor.DebugFindTraderClick())),
-                    () => _editor.DebugTradeAsking || _editor.DebugFindPacksOpen, true, presses: 2, openedAs: () => _editor.DebugTradeAsking);
+                // (C4c Part 3: Find in packs is a Frame screen, editor.find, the frame on its own buttons; the Trader's question in it too.)
+                yield return Panel("Find in packs (editor.find, the frame)", () => Part("panel", "Find in packs"), PressA, () => _editor.DebugFindPacksOpen, false,
+                    insideAs: () => PadFocus.DebugScreenId == "editor.find" && PadFocus.DebugScreenKind == PadKind.Frame && PadFocus.Current != null
+                                    && _editor.DebugFindRoot != null && PadFocus.Current.IsChildOf(_editor.DebugFindRoot));
+                yield return Panel("the Card Trader's question in Find in packs (editor.find, the frame on its buttons)", () => Part("panel", "Find in packs"), () => PressA().Concat(Do(() => _editor.DebugFindTraderClick())),
+                    () => _editor.DebugTradeAsking || _editor.DebugFindPacksOpen, false, presses: 2, openedAs: () => _editor.DebugTradeAsking,
+                    insideAs: () => PadFocus.DebugScreenId == "editor.find" && PadFocus.DebugScreenKind == PadKind.Frame && KeyConfirm.AnyOpen && KeyConfirm.IsUnder(PadFocus.Current));
                 // (C4c Core: the shop's question over the editor is the shop's own screen, list:Shop, its highlight on the question.)
                 yield return Panel("the shop's question over Find in packs (list:Shop)", () => Part("panel", "Find in packs"), () => PressA().Concat(Do(() => _editor.DebugFindPacksBuy(0))),
                     () => _editor.DebugBuying || _editor.DebugFindPacksOpen, false, presses: 2, openedAs: () => _editor.DebugBuying,
                     insideAs: () => PadFocus.DebugScreenId == "list:Shop" && PadFocus.DebugScreenKind == PadKind.List && KeyConfirm.AnyOpen && PadFocus.ScreenReadsPad);
-                yield return Panel("the Album (stage C4: the pointer)", () => _editor.DebugPadView(_editor.DebugPadResultKey(0)), () => Press(GamepadButton.RightStick).Concat(Do(() => _editor.DebugAlbumClick())),
-                    () => _album.IsOpen || _editor.DebugReadingOpen, true, presses: 2, openedAs: () => _album.IsOpen);
+                // (C4c Part 3: the Album over the editor names itself, album, Own, with its own legend and the Start menu's word.)
+                yield return Panel("the Album (C4c: album, Own)", () => _editor.DebugPadView(_editor.DebugPadResultKey(0)), () => Press(GamepadButton.RightStick).Concat(Do(() => _editor.DebugAlbumClick())),
+                    () => _album.IsOpen || _editor.DebugReadingOpen, false, presses: 2, openedAs: () => _album.IsOpen,
+                    insideAs: () => PadFocus.DebugScreenId == "album" && PadFocus.DebugScreenKind == PadKind.Own && !ControllerSupport.DebugLegend.StartsWith("Pointer used here")
+                                    && ControllerSupport.DebugLegend.Contains("menu"));
             }
 
             yield return OpenEditor();

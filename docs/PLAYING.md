@@ -640,7 +640,7 @@ button hints appears along the bottom. Move the mouse and the controller's point
 | Style | How it works |
 |---|---|
 | **Cursor** | The left stick moves a pointer and **A** clicks. The D-pad jumps the pointer to the nearest button or card in that direction. It works on every screen. If you chose it before, you keep it. |
-| **Highlight** | A white double frame sits on one item at a time. The D-pad or the left stick moves it from item to item, and **A** chooses. There is no pointer. It covers the duel board and the screens listed below under "Where Highlight is used". Every other screen still uses the pointer. This is the style you have if you never chose one. |
+| **Highlight** | A white double frame sits on one item at a time. The D-pad or the left stick moves it from item to item, and **A** chooses. There is no pointer. It covers every screen except two (see "Not with a pad alone" below). This is the style you have if you never chose one. |
 
 **To choose a style:** open **Settings**, scroll to **CONTROLLER** and press **Controller style**. Each press switches
 between Cursor and Highlight. The choice is saved.
@@ -677,11 +677,12 @@ can play, a zone that says "Place here". The frame stays white on every screen, 
 |---|---|
 | D-pad or left stick | Move the frame to the next item in that direction. Hold to repeat. |
 | **A** (the bottom button) | Choose the framed item, as a click does |
-| **B** | Back: say no, cancel or close |
+| **B** | Back: say no, cancel or close one level. On the campaign screen it opens the menu. Where a choice is needed (the coin toss, the first-duel offer, the results) it does nothing. |
 | **X** | The item's second action, as a right click does |
-| **LB** / **RB** | Previous / next page. On the campaign screen: the district tabs (Circuits, Library, Back Alley) |
+| **LB** / **RB** | Previous / next page. On the campaign screen: the district tabs (Circuits, Library, Back Alley). On Kit's bus and the Weekend Cup: the tabs. On Replays: the pages. |
 | Right stick | Scroll the list or text the frame is in |
-| **Y**, **Start**, **View** | What they do in the Cursor style, where the screen has them |
+| **Y** | On Free Duel and Tag Duel setup: Random opponent(s). On the board and in the deck editor: as in the Cursor style. |
+| **Start**, **View** | What they do in the Cursor style, where the screen has them. In the Album, **Start** opens the Album menu. |
 | **R3** (the right stick in) | In a duel: open the card reader for the card you are on. In the deck editor: open the reading view. Again closes it. |
 | **L3** | Switch to the Cursor style |
 
@@ -707,12 +708,68 @@ can play, a zone that says "Place here". The frame stays white on every screen, 
 | Story scenes | **A** shows the next line and **B** skips |
 | The duel board | The white frame, with a gold diamond at its lower right corner. See "The duel board in the Highlight style" below. |
 | The deck editor | The white frame, with a gold diamond on the focused card. See "The deck editor in the Highlight style" below. |
+| The coin toss, Free Duel and Tag Duel setup, the lessons list, the first-duel offer, a lesson's result, the scout report, Replays, "Preparing the lesson" | The frame. See "The other screens in the Highlight style" below. |
+| New game, the Locker, Gus's bounty board, a bond trade, Kit's bus (the Road page), the Weekend Cup | The frame. See "The other screens in the Highlight style" below. |
+| The Album (also when you open it from the deck editor) | The Album's own highlight, plus the Album menu on **Start**. See "The Album in the Highlight style" below. |
+| Find in packs in the deck editor, the shop's buy question and pack opening over it | The frame (or the list's highlight, for the shop). |
+| The Grading Desk's and Moth's van's own panels (Sell spares, the special order, the slab reveal) | The frame, over the list's screen. |
 
-These screens still use the pointer in the Highlight style: Find in packs (and the questions it opens in the deck editor),
-the Album, the Road page, the Weekend Cup, the Free Duel and Tag Duel setup, Replays, the card detail, lessons, the scout
-report opened from the campaign screen, the campaign screen's New game, Locker, Bounties and Trade panels. On them the
-hint line starts with "Pointer used here": the stick moves the pointer, **A** clicks and the D-pad jumps it, as in the
-Cursor style. The Album keeps its own highlight, which the D-pad moves. **L3** still switches style there.
+**Not with a pad alone.** Two things still need a mouse or a keyboard: the system's open-file dialog (importing a file) and
+the developer panel (**F12**). Every other screen works in the Highlight style. If a screen ever shows "Pointer used here" in
+the hint line, the stick moves a pointer and **A** clicks, as in the Cursor style, and **L3** still switches style.
+
+#### The other screens in the Highlight style
+
+On these screens the frame starts on the screen's main item: the red button, the newest replay's **Watch**, or on the Locker the poster, mat or title you have on. The hint line along the bottom names the buttons.
+
+| Screen | What the buttons do |
+|---|---|
+| The coin toss | **A** chooses. **B** does nothing, because you need to choose. When you lost the toss, **A** continues. |
+| Free Duel and Tag Duel setup | **A** opens a select box's list or presses a button. **B** goes back. **Y** picks Random opponent (Random opponents on Tag setup). |
+| The lessons list | **B** goes back to the campaign page. |
+| The first-duel offer | **A** chooses. **B** does nothing. |
+| A lesson's result | **B** goes to the lessons list. |
+| The scout report | **B** closes it. |
+| Replays | **LB** / **RB** page the list. **B** closes it. **A** on the code field opens the on-screen keyboard. |
+| "Preparing the lesson" | **B** cancels. Nothing else on the screen works. |
+| The campaign screen | **B** opens the menu. **LB** / **RB** switch the district tabs, as before. |
+| New game, the Locker, Gus's bounty board, a bond trade | The frame stays inside the panel. **B** closes it, and the frame goes back to the button that opened it. |
+| Kit's bus (the Road page) | **LB** / **RB** switch its tabs. **B** goes back one step. **A** on the route code box opens the on-screen keyboard. A road result waits for its **Continue**: **B** does nothing there. |
+| The Weekend Cup | **LB** / **RB** switch its tabs. **B** goes back. |
+| Find in packs in the deck editor | **A** selects a row or presses **Buy**. **B** closes it. The Card Trader's question and the shop's buy question over it take the frame, and **B** cancels them. |
+| The Grading Desk's Sell spares and special order, Moth's van's Sell spares | The frame stays in the panel. **B** closes it. **A** on the special order's search box opens the on-screen keyboard. |
+| The slab reveal at the Grading Desk | **B** leaves it up. **A** finishes it. |
+| The results | **B** does nothing. **A** finishes the count-up, then presses the main button. |
+
+Buttons a screen does not use do nothing. For example **LB**, **RB**, **Y** and **View** on the coin toss never reach a duel
+that may be waiting behind it.
+
+**Things you can only read.** Some small things have a tooltip but nothing to click: the calendar chip, a few lines on the
+campaign screen (the day's wait line, the Back Alley's late gate), the Weekend Cup's "new face" and **OPP. WINS**, a cut-off
+line, and the badges on the results. Move the frame onto one and its tip shows. **A** does nothing there.
+
+**The on-screen keyboard** opens when you press **A** on these fields: the Album's search, shelf search, theme and set
+fields, the Replays code field, the Road's route code box and the Grading Desk's special-order search (it already opened on
+the deck editor's fields, a Picker's search and the Card Trader's search). The keys are the ones in "The deck editor in the
+Highlight style".
+
+#### The Album in the Highlight style
+
+The Album keeps its own highlight, a double frame on the pocket you are on. **L3** still switches style. In the Highlight
+style:
+
+- **The D-pad or the left stick** moves the cursor. A held stick repeats.
+- **Start** opens the **ALBUM MENU**. It lists everything that has a letter key on a keyboard, for where the cursor is:
+  Search, Theme, Set, Sort, Reverse order, Filters, Every copy, Pages or grid, First page, Last page, and for the card under
+  the cursor Put on front page, Put on a stand, Make hero, Move, Take off, Choose plate, Find in packs, Related cards and
+  Wishlist. On a shelf it has Incomplete only and Started only. A row that cannot act now is greyed, with the reason (for
+  example "Pick a stand."). **A** runs a row, **B** closes the menu.
+- **B** goes back one level (to the deck editor, if you came from it).
+- **Search, Theme and Set** open the on-screen keyboard. In the filters panel, **A** on the theme or set box opens it too.
+  When you finish with **Start**, one match is picked at once. With several, the cursor goes to the first match and **A** picks it.
+- The Album's hint line names "Start menu" (it drops entries from the right when it is long).
+
+The Album over the deck editor works the same. **B** closes it and the frame comes back to the editor.
 
 #### The duel board in the Highlight style
 
@@ -823,7 +880,8 @@ opened it. A panel opened from another panel returns to that one first.
 |---|---|
 | The unsaved-changes question, Save's bar, Save as (the name dialog), the name menu, the ban list menu, the reading view, the Decks list, Test hand, the **More** filters panel | The frame is held inside the panel. **B** closes it. |
 | Recipe, the bot test's duelist and deck, Seen in duels, the Deck menu | A list that opens from the editor. It has its own highlight, as every Picker does. **B** closes it. |
-| Find in packs, the Card Trader's question, the shop's buy question over Find in packs, the Album | The pointer. The hint line starts "Pointer used here". The Album comes to the frame in a later update. |
+| Find in packs, the Card Trader's question, the shop's buy question over Find in packs | The frame (the shop's question has its own highlight). **B** closes Find in packs, or cancels the question. |
+| The Album | Its own highlight and the Album menu on **Start**. **B** closes it. See "The Album in the Highlight style". |
 
 **What does not change.** The Cursor style, the mouse and the keyboard work in the editor exactly as before. Move the
 mouse or press a key and the frame hides and the ring shows (not while you type in a field). Press the D-pad and the frame
@@ -1056,7 +1114,9 @@ On a controller:
 | **Y** | The View panel: sort and filters together |
 | **View** | Pages or grid (not on Front) |
 
-On the Front tab the pad has no letter-key buttons, except **X** on the pages, which opens the cover drawer. Press **A** on a slot to open its panel, then use the panel's buttons:
+In the Highlight style, **Start** opens the Album menu, and the left stick moves the cursor too (see "The Album in the Highlight style" under [Controller](#controller)).
+
+On the Front tab the pad's buttons have no letter-key twins (the Album menu has them), except **X** on the pages, which opens the cover drawer. Press **A** on a slot to open its panel, then use the panel's buttons:
 Put on front page, Put on a stand, Make hero, Move, Take off, Choose plate. **Y** and **View** do nothing there. In a
 placement or the plate menu, the D-pad picks, **A** confirms and **B** cancels.
 In the cover drawer, the D-pad moves between covers, **A** wears one (or opens a premium cover's Buy confirm) and **B** closes it.

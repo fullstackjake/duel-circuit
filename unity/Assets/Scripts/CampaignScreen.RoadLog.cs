@@ -166,7 +166,8 @@ namespace YgoCampaign.Game
                 RoadRows.Add("result | " + l);
                 y += 52;
             }
-            RoadButton(panel, 400, 700, 400, 70, "Continue", "continue", ResultContinue, primary: true, role: TextRole.Heading);
+            var go = RoadButton(panel, 400, 700, 400, 70, "Continue", "continue", ResultContinue, primary: true, role: TextRole.Heading);
+            PadFocusSoon((RectTransform)go.transform); // the result waits on its Continue, the Highlight frame on it (C4c)
             _roadStatus.text = r.RunCleared ? "Kit: Six towns, six decks you'd never shuffled, and you still beat me." : "";
         }
 

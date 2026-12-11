@@ -112,6 +112,8 @@ namespace YgoCampaign.Game
             tagText.raycastTarget = false;
             chip._tag.gameObject.SetActive(false);
             chip._tip = box.gameObject.AddComponent<TipOnHover>();
+            // The controller's Highlight frame may rest on the chip (nothing clicks it): the parked pointer shows its tooltip (C4c).
+            CampaignScreen.PadStop(box);
             return chip;
         }
 

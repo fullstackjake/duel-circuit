@@ -936,14 +936,7 @@ file dialog (importing a file).
 - Whether Locker, Bounties or Trade show anything on hover only.
 - How Steam Input presents the Deck (G still says assumed).
 
-Default chosen for C4c (2026-12-10, say if one should change): the Album stays on its own highlight (`Own`) and gains a
-Start "Album menu" for its letter keys, rather than the gold frame; B on the campaign hub opens the main menu; B does
-nothing on the coin toss, the first-duel offer and the results (a choice is needed); the toss starts on the side Gus's tip
-names, else Go first; Replays start on the newest replay's Watch; the Locker starts on what is on your plate; a tooltip on
-a thing nothing clicks becomes a stop for the frame, where A does nothing; a list screen's own panel (Sell spares, the
-special order, the slab reveal) uses the frame over the list's screen; Find in packs in the editor uses the frame, not a
-list highlight; Structure decks are left alone (no player reaches them); the board's recent-actions strip stays
-hover-only.
+The defaults chosen for C4c are in section H; what shipped is in section P.
 
 ## F. Build plan
 
@@ -1056,6 +1049,15 @@ that copy out at once, with no "press again" (Undo is on the change message and 
 the keyboard on A and says a keyboard is needed, nothing pops up by itself; the unsaved-changes question starts on
 Cancel; the new check rows live in `-padcheck`; a panel too big for this stage keeps the pointer and says so (the list
 is in section M).
+
+Default chosen for C4c (2026-12-10, say if one should change): the Album stays on its own highlight (`Own`) and gains a
+Start "Album menu" for its letter keys, rather than the gold frame; B on the campaign hub opens the main menu; B does
+nothing on the coin toss, the first-duel offer and the results (a choice is needed); the toss starts on the side Gus's tip
+names, else Go first; Replays start on the newest replay's Watch; the Locker starts on what is on your plate; a tooltip on
+a thing nothing clicks becomes a stop for the frame, where A does nothing; a list screen's own panel (Sell spares, the
+special order, the slab reveal) uses the frame over the list's screen; Find in packs in the editor uses the frame, not a
+list highlight; Structure decks are left alone (no player reaches them); the board's recent-actions strip stays
+hover-only.
 
 ## I. As built (P1, 2026-12-03)
 
@@ -2205,3 +2207,151 @@ Defaults taken; say the word to change one.
 - Rows 100 and 103 read colours and structure, not pixels; row 102 scans one side of one test button. A frame hidden
   behind something on a real screen would pass them; the screenshots are the check for that.
 - `-rewardscheck` and `-menucheck` were not run (known failures, JAK-82 and the muted sound rows).
+
+## P. As built (C4c, the remaining screens, 2026-12-11)
+
+JAK-77, on top of the marker (O). Plan: E.10. Four parts: Core (committed first, alone), then Scenes, Campaign and Album,
+written side by side and compiled in turn. No engine, rule, DP, CPU or save change. `-padcheck` is 209 rows.
+
+### What shipped
+
+- **Core:** screens name themselves (`IPadSource`, `PadFocus.AddSource`), asked after the menu and before the editor. The
+  editor no longer walls what covers it (the shop's question and opening over it are `list:Shop`). A list screen's own
+  panel (Sell spares at the desk and the van, the special order, the slab reveal) is `list:<name>:panel`, a Frame screen
+  whose B closes it. Any `CampaignScenes.PadView` is a Frame screen. ArrowNav stands down on Frame screens. Own screens
+  get the left stick. `IPadStop`/`PadHoverStop`. `-padrows <part>`, rows X1 to X13.
+- **Scenes:** the coin toss (won and lost), Free Duel, the lessons list, the first-duel offer, a lesson's result, the scout
+  report on its own, Tag Duel setup, Replays (LB/RB page, the keyboard on the code field), "Preparing the lesson". B on
+  versus and guests closes scouting, then goes Back. Rows S1 to S12.
+- **Campaign:** New game, Locker, Bounties and Trade inside the hub's frame; the hub's B opens the menu; Kit's bus
+  (`road`, LB/RB tabs, the keyboard on the route code); the Weekend Cup (`weekend`, LB/RB tabs); tooltip stops on the
+  calendar chip, the off-day line, the Alley's and the bracket's late-gate lines, and the Weekend Cup's "new face",
+  OPP. WINS and cut lines. Rows M1 to M15.
+- **Album:** the Album is `album`, an Own screen with its own cursor (D-pad or left stick). Start opens ALBUM MENU, a
+  Picker with a row for every letter key and for four controls only the pointer reached (Clear filters, Open its
+  checklist, Incomplete only, Started only). The keyboard opens on search, shelf search, theme and set. Find in packs in
+  the editor is `editor.find`, a Frame screen. Rows A1 to A16.
+
+### Deviations from E.10
+
+1. **The list panel rule** roots the screen on the panel (the overlay's stretched child on top), not on `_padListRoot`,
+   with a zone that starts on the panel's primary button. B is a Core model (`PadListPanel`) that clicks the panel's
+   Close, Cancel or Back and always takes B. The quiet frames count from the later of the last read and the frame the
+   list came back in front.
+2. **KeyConfirm is found by a marker component** (`KeyConfirm.IsUnder`), not by name.
+3. **A stop wins over a handler above it** (`ClickTargets.Fill`), so a stop inside a ScrollRect or a row is an item. E.10.3
+   said "after Selectable".
+4. **A broken or destroyed source is skipped**, logged once.
+5. **The hub's day strip** (chip, Overtime, Close up, the Weekend Cup button) is its own full-screen layer and zone
+   (`strip`). The chip's stop otherwise caught Down from the header and hid the district tabs. The day note stays on the
+   hub's root, on top of every panel, in a zone of its own.
+6. **Every unused button is taken** on the new Frame screens (LB, RB, Y, View, the triggers, R3), not only B. They
+   otherwise reached the duel's prompt paging, skip and phase picker. A, X, Start and L3 are never taken.
+7. **The scout report has no right-stick scroll**: it has no scroll view.
+8. **The Album keeps the stick's move itself** and merges it into its keys; `ArrowNav.Inject` is cleared by any other
+   reader that frame.
+9. **One highlight in the Album:** under a Picker or the keyboard none of its own marks is drawn; under one of its own
+   panels (sort menu, filters, Find in packs, plate menu, cover question, cover drawer) only that panel's.
+10. **The Album's filter stops and the on-screen keyboard apply only while the pad drives** (`AlbumScreen.PadDriving`).
+    Mouse and keyboard play in the Highlight style is as before C4c.
+11. **Theme and set suggestions are stops.** Done on the keyboard takes the only match, or puts the cursor on the first
+    suggestion when there are several.
+12. **Find in packs:** its scrim is a child under the panel, not the root; its own row mark is hidden while the frame
+    drives.
+13. **Outside the planned files, by grant:** one line in `DuelController.ControllerBack` (B on the Weekend Cup in the
+    Cursor style goes Back); `Picker.cs` hides its cursor mark while the keyboard is open over it (JAK-109); rows 32, 43
+    and 91 in the Core check files now expect the new screens (row 32 uses a test Pointer panel).
+14. **Scenes' starts** on the toss, lessons, offer, lesson result and scout come from a focus applied when the pad takes
+    over, not from the zone's `StartAt`: a remembered item from an earlier visit would otherwise win.
+
+### Review findings and what was done
+
+Core (12 findings, one round): the per-frame name reads on the KeyConfirm path; the panel rule's timing after a cover
+closes; stops under a ScrollRect; source guards; four weak rows (X3, X7, X8, X9); row 91's expectation; `-padrows` with a
+bad value is refused. Rows X10 to X13 added (the cover case, the special order, the slab reveal, the van).
+
+Scenes and Campaign (one round): unused buttons fell through (S12, M13); the day note could sit under a panel and B with
+a rebound Back did not dismiss it (M15); focus calls fired with the mouse in use (gated on the pad driving); the shot rows
+framed their items themselves (they now show each screen's own start); stops and the Locker's scroll had no row (M12,
+M14); M11 passed without a chip.
+
+Album (one round): keyboard-only players in the Highlight style got the on-screen keyboard and a double pick (A15); a
+cancelled keyboard left the field waiting (A4); L3 mid-typing committed a filter (A16); Theme… and Set… skipped the docked
+panel's guard (A2); two highlights with the cover drawer (A12); A9 could not catch a double move. Listing every Album
+control found the four pointer-only controls above.
+
+### Test pass findings and what was done
+
+Evidence Collector, fresh build `build/qa-c4ev`: no blocking defect. `-padcheck` 209 ok, 0 failed at 1280x800, 1920x1080
+and 1280x720; all 45 mutants fail their rows; 27 other checks at their baselines. Not fixed, filed or listed below:
+
+- Weak rows: S4 (the next-up lesson is also first in reading order on a fresh save), M12 (the cut line's tip is checked
+  as shown, its text is empty in the check), A15 and A16 (Enter and L3 are simulated), A9 (needs a card with one pack on
+  sale). No row stages a live board selection under B; the rows count the duel's pad handlers instead.
+- The hint strip covers the bottom status line of the hub and Kit's bus at 1920x1080. It predates this stage.
+- B on the hub opens the menu, and B on that menu does not come back.
+- The Find in packs hint says "D-pad move" where other screens say "D-pad / stick move". A road result's hint says
+  "B back" though B waits for Continue there.
+- `-albumcheck`'s two JAK-44 buy rows fail at random when the pack bought is Gus's Pick (JAK-111, a check fault).
+
+Filed: JAK-111 (that check), JAK-112 (the hint strip), JAK-113 (everything else in this list). JAK-109 (two highlights
+at once) is fixed here, in the Album and in the Picker.
+
+### Owner decisions
+
+Recommendation first. Each default is built; say if one should change.
+
+1. **The Album keeps its own cursor and gains a Start menu**, not the frame. Recommended: keep. The Album already had a
+   full pad model, and the menu reaches every letter key.
+2. **B on the campaign hub opens the main menu.** Recommended: keep, and make B on that menu return to the hub (a small
+   follow-up).
+3. **B does nothing on the coin toss, the first-duel offer and the results.** Recommended: keep; a choice is needed.
+4. **Bounties and Trade start on the first item in reading order, which is Close.** Recommended: change to the first
+   bounty or offer, so a first A does not close the panel.
+5. **The slab reveal swallows B.** Recommended: keep; A finishes the reveal.
+6. **A tooltip on a thing nothing clicks is a stop where A does nothing.** In the Cursor style the D-pad can land there
+   too. Recommended: keep.
+7. **The off-day line on the Tag Cup row now shows its tip to the mouse as well** (it could not before). Recommended: keep.
+8. **A theme or set typed with several matches puts the cursor on the first suggestion; one match is taken.**
+   Recommended: keep.
+9. **The card panel's theme chips have no stop of their own.** The menu's Theme… and the filters reach the same result.
+   Recommended: leave.
+10. **The hint strip over the bottom status line at 1920x1080.** Recommended: its own ticket; move the strip or reserve
+    its band on every screen at once.
+
+### Checked by
+
+- **Core:** builder's full `-padcheck` three times; ten mutants; the coordinator's own fresh build (`build/qa-c4core-v`),
+  166 ok, 0 failed; the main session's run of the same, 166 ok. Committed alone.
+- **Parts:** each builder ran `-padrows <part>`, its mutants and its app checks after its fix round (13, 16 and 17 ok,
+  0 failed; editor 71, core 14).
+- **Evidence Collector (Opus), fresh build:** the runs above; all 28 part shots opened at both sizes (one frame on the
+  start item in each, no card pictures).
+- **Coordinator:** read Core's diff; opened the toss, Replays, Tag setup, Free Duel, New game, Locker, Kit's bus,
+  Weekend Cup, Album, Album menu and keyboard shots; reran the full `-padcheck` on the evidence build; ran `-albumcheck`
+  on a Core-only build to place JAK-111.
+- **Models:** Opus for the Unity Architect builders (four), the three Code Reviewers and the Evidence Collector; Sonnet
+  for the Technical Writer. No separate UI Designer pass: E.10.4 fixed each screen's start, buttons and hint.
+
+### Still pointer-only after C4c
+
+- **The system's open-file dialog** (Import Cards, Import .ydk in the editor and the Recipe Book): a window of the OS.
+- **The dev panel (F12):** developer only.
+- **The board's recent-actions strip:** hover only; the History drawer lists the same actions.
+- **Hover tooltips inside the Album's panels and the Shop:** not traced; they have no stop.
+- Structure decks: no player path opens the screen.
+
+### Not verified
+
+- Nothing ran on a real pad, a Steam Deck or Windows, or with sound.
+- A real keyboard typing Enter in the Album's theme box in the Highlight style; a real L3 press with the keyboard up.
+- A live board selection under B on the scenes (the handler count stands in).
+- The mouse first and then the pad on a screen that sets its start late (toss, lessons, Kit's bus).
+- The Album's four new menu rows have no row that runs them. The table of Album controls and their pad routes is from
+  reading.
+- A lessons list whose next-up lesson is not the first; a Locker with more than ten mats; a long Bounties list; Trade
+  with several offers.
+- The Shop's other views and the Recipe Book's rename by pad (not traced in E.10 either).
+- The Album menu in the Sets and Front tabs; a style switch with a hub panel or the Album menu open.
+- The docs' row and mutant counts were taken from the check files and the run (209 rows, 45 mutants), not recounted line
+  by line.

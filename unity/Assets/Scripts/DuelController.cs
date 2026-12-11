@@ -6987,6 +6987,7 @@ namespace YgoCampaign.Game
             else if (_view.ReaderOpen) _view.CloseReader();
             else if (_view.ActionMenuOpen) _view.CloseActionMenu(returnFocus: true);
             else if (LessonPreparing || LessonShowing) LessonEscape(); // a lesson: cancel its preparing, close what's open, or leave
+            else if (_weekendScreen.IsOpen) _weekendScreen.ControllerBack();
             else _view.Prompt.Back();
         }
 

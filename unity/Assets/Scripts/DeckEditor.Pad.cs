@@ -73,6 +73,7 @@ namespace YgoCampaign.Game
                 new PadZone { Id = "middle", Area = _root, Items = () => PadPartItems(PadPart.Middle), CoverLayer = _root, Marker = false, CanFocus = PadBaseFree });
             _pad = new EditorPad(this, _root);
             PadFocus.Register(_pad);
+            PadFocus.Register(new FindPad(this)); // Find in packs (C4c, editor.find): its B
             _padSpanFn = () => PadSpan() ?? _padSpanPrev?.Invoke();
             PadFocus.KeepFrameWhileTyping(_root); // typing into a field the frame gave the keyboard keeps the frame (only here)
             PadFocus.StickScrollsOwn(_root); // the right stick scrolls the card text (DeckEditor.Focus Wheel), not the framed item's view too
@@ -80,14 +81,42 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// The screen the resolver names while the editor is open (DuelController.Pad): the editor with the frame and the marker;
-        /// the pointer under the Album (stage C4), under Find in packs and what it opens (the shop's question and opening, the
-        /// Card Trader's question), which keep the pointer for now.
+        /// Find in packs (C4c) as a Frame screen over the panel's own buttons (the Card Trader's question in it too; its root is
+        /// remade by a buy or a trade, so it is read live). The Album over the editor names itself (AlbumScreen, a source asked
+        /// before the editor); the shop's question and opening over Find in packs are the shop's (the resolver's rules below).
         /// </summary>
         public PadScreen PadScreenNow()
         {
-            if (AlbumOver?.Invoke() == true) return PadScreen.Pointer("album");
-            if (!Mutant("find") && (_find.IsOpen || BuyingLately)) return PadScreen.Pointer("editor.find");
+            if (!Mutant("find"))
+            {
+                if (_find.Root is RectTransform find && AlbumScreen.DebugPadMutant != "a:find") return new PadScreen(FindPadId, PadKind.Frame, find);
+                if (_find.IsOpen || BuyingLately) return PadScreen.Pointer(FindPadId);
+            }
             return new PadScreen("editor", PadKind.FrameMarker, _root);
+        }
+
+        private const string FindPadId = "editor.find";
+
+        /// <summary>
+        /// Find in packs in the Highlight style (C4c): B closes the panel (one level; the Trader's question reads its own B and
+        /// cancels), always B's, so it never reaches the editor's Back nor the duel's prompt. A and the d-pad are the frame's.
+        /// </summary>
+        private sealed class FindPad : IPadScreen
+        {
+            private readonly DeckEditor _editor;
+            public FindPad(DeckEditor editor) { _editor = editor; }
+            /// <summary>The panel's root now (null while shut: then no screen's root matches it).</summary>
+            public RectTransform Owner => _editor._find.Root!;
+            public bool PadMove(Vector2Int dir, bool repeat) => false;
+            public bool PadButton(PadAction action)
+            {
+                if (action != PadAction.Back || Picker.AnyOpen) return false;
+                if (KeyConfirm.AnyOpen || _editor.BuyingLately) return true;
+                _editor.CloseFindPanel();
+                return true;
+            }
+            public string? PadLegend => ControllerBindings.Cached("editor.find", () =>
+                $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  close  ·  D-pad  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
         }
 
         /// <summary>The editor opened: the frame starts on the card the editor focused (the first result), not where it was last time.</summary>

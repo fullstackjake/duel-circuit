@@ -239,7 +239,13 @@ namespace YgoCampaign.Game
 
         private void BuildRoad()
         {
-            if (_roadRoot != null) Destroy(_roadRoot.parent != null ? _roadRoot.parent.gameObject : _roadRoot.gameObject);
+            if (_roadRoot != null)
+            {
+#if ENABLE_INPUT_SYSTEM
+                PadFocus.Clear(_roadRoot); // (the old overlay's zone goes with it; the id "road" keeps the frame's memory)
+#endif
+                Destroy(_roadRoot.parent != null ? _roadRoot.parent.gameObject : _roadRoot.gameObject);
+            }
             var T = UiTheme.Current;
             _roadRoot = Ui.Overlay(transform, "Road", 13);
             Ui.Image(_roadRoot, T.Base);
@@ -259,6 +265,7 @@ namespace YgoCampaign.Game
             _roadStatus = Ui.Text(Ui.Box(_roadRoot, 40, 1018, 1840, 50), "", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             _roadStatus.supportRichText = true;
             _roadBody = Ui.Box(_roadRoot, 0, 96, 1920, 916);
+            PadRoadZones(); // the controller's Highlight style on this overlay (CampaignScreen.Pad)
         }
 
         private void ShowRoadTab(RoadTab tab)

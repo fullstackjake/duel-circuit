@@ -21,7 +21,12 @@ namespace YgoCampaign.Game
     /// Free play's Tag Duel setup: you (or a character) and a partner against two duelists, Tag Force style: one shared
     /// field and LP per team, and turns going your lead, theirs, your partner, theirs.
     /// </summary>
-    public sealed class TagSetupScreen : MonoBehaviour
+    /// <remarks>
+    /// The controller's Highlight style (C4c, JAK-77, spec E.10.4 Part 1): the screen names itself "tagsetup" (IPadSource), a
+    /// Frame screen over its found buttons, starting on Start Tag Duel; the eight select boxes open their Pickers (the frame
+    /// comes back to the box by its key after the redraw); B is Back and Y Random opponents (IPadScreen).
+    /// </remarks>
+    public sealed class TagSetupScreen : MonoBehaviour, IPadSource, IPadScreen
     {
         private static readonly string[] SlotTitles = { "YOU", "YOUR PARTNER", "OPPONENT", "THEIR PARTNER" };
 
@@ -62,9 +67,57 @@ namespace YgoCampaign.Game
             Ui.BoxButton(_root, 1010, 920, 340, 64, "Random opponents", () => { Randomize(2); Randomize(3); Show(); }, TextRole.Subhead);
             var start = Ui.BoxButton(_root, 1370, 920, 440, 64, "Start Tag Duel", () => { Close(); Start?.Invoke(_lineup); }, TextRole.Heading);
             start.targetGraphic.color = Ui.Hex("#B8432F");
+            _start = (RectTransform)start.transform;
             _status = Ui.Text(Ui.Box(_root, 110, 1000, 1700, 40), "", TextRole.Small, new Color(0.8f, 0.83f, 0.9f), TextAnchor.MiddleLeft);
             _root.gameObject.SetActive(false);
+#if ENABLE_INPUT_SYSTEM
+            PadFocus.Zones(_root, new PadZone { Id = "tag", Area = _root, StartAt = () => _start });
+            PadFocus.AddSource(this);
+            PadFocus.Register(this);
+#endif
         }
+
+        // ---- The controller's Highlight style (PadFocus) ---------------------------------------------------------------
+
+        /// <summary>Start Tag Duel (built once, with the screen): the Highlight style's start.</summary>
+        private RectTransform? _start;
+
+        public PadScreen? PadScreenNow()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (_root != null && _root.gameObject.activeInHierarchy && CampaignScenes.DebugPadMutant != "s:tag" && PadFocus.InFront(_root))
+                return new PadScreen("tagsetup", PadKind.Frame, _root);
+#endif
+            return null;
+        }
+
+        RectTransform IPadScreen.Owner => _root;
+        bool IPadScreen.PadMove(Vector2Int dir, bool repeat) => false;
+
+        /// <summary>B: Back (as its button). Y: Random opponents (as its button). LB/RB, View, LT/RT, R3 taken, unused. Nothing while a Picker or the keyboard is open.</summary>
+        bool IPadScreen.PadButton(PadAction action)
+        {
+            if (Picker.AnyOpen || !IsOpen) return false;
+            if (action == PadAction.Back)
+            {
+                Close();
+                Back?.Invoke();
+                return true;
+            }
+            if (action == PadAction.Extra)
+            {
+                Randomize(2);
+                Randomize(3);
+                Show();
+                return true;
+            }
+            // LB/RB, View, LT/RT, R3: taken, unused (never the duel's prompt under the screen).
+            return CampaignScenes.Unused(action);
+        }
+
+        string? IPadScreen.PadLegend => ControllerBindings.Cached("tagsetup", () =>
+            $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  back  ·  {ControllerBindings.Label(PadAction.Extra)}  random  ·  "
+            + $"D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
 
         public void Open()
         {
@@ -174,6 +227,11 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: opens a seat's duelist (or deck) Picker, as a click on its box does.</summary>
         public void DebugOpenPicker(int slot, bool deck) { if (deck) OpenDeckPicker(slot); else OpenDuelistPicker(slot); }
+
+        /// <summary>For checks: the screen's root, a seat's duelist box (<paramref name="deck"/> false) or deck box, and Start Tag Duel.</summary>
+        internal RectTransform? DebugRoot => _root;
+        internal RectTransform? DebugBox(int slot, bool deck) => _boxes[slot * 2 + (deck ? 1 : 0)] is RectTransform rt && rt != null ? rt : null;
+        internal RectTransform? DebugStartButton => _start;
 
         /// <summary>For automated checks: the lineup and starting it.</summary>
         public TagLineup DebugLineup => _lineup;

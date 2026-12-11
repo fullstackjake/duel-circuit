@@ -19,7 +19,8 @@ namespace YgoCampaign.Game
     /// spends, earns or moves a card. Over the campaign (12) and the shop (14) at 15, like the desk and the Recipe Book.
     /// The parts: the frame and state here; the book and pockets (AlbumScreen.Book), the Cards tab's query and menus
     /// (AlbumScreen.Cards), the docked panel (AlbumScreen.Panel), the Sets tab (AlbumScreen.Sets), the Appraisal
-    /// (AlbumScreen.Appraisal), keys and the pad (AlbumScreen.Keys), Find in packs (AlbumScreen.FindPacks).
+    /// (AlbumScreen.Appraisal), keys and the pad (AlbumScreen.Keys), the Highlight style and the Album menu (AlbumScreen.Pad),
+    /// Find in packs (AlbumScreen.FindPacks).
     /// </summary>
     public sealed partial class AlbumScreen : MonoBehaviour
     {
@@ -79,6 +80,7 @@ namespace YgoCampaign.Game
             StartupLog.Mark("album: cover warm-up started"); // JAK-108
             Build();
             _root.gameObject.SetActive(false);
+            PadInit(); // the Highlight style names the Album itself (AlbumScreen.Pad, C4c)
         }
 
         // ---- Open and close -----------------------------------------------------------------------------------
@@ -211,6 +213,7 @@ namespace YgoCampaign.Game
             LiveSlab(null);
             CardFoil.ClearAlbumSweeps(); // no key of the Album's range outlives it
             _pendingArrive = null;
+            _padField = null;
             if (_state.Profile != null)
             {
                 // What's here now is no longer new next time; how you were looking is kept (the albumview line).

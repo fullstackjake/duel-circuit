@@ -151,6 +151,9 @@ namespace YgoCampaign.Game
             bool open = _root != null && _root.gameObject.activeSelf;
             if (_root != null)
             {
+#if ENABLE_INPUT_SYSTEM
+                PadFocus.Clear(_root); // (its zones go with it: Build gives the new root its own)
+#endif
                 // The overlay's canvas goes with it (Ui.Overlay puts the root under its own canvas).
                 var canvas = _root.parent != null ? _root.parent.gameObject : _root.gameObject;
                 canvas.SetActive(false);
@@ -709,6 +712,7 @@ namespace YgoCampaign.Game
                         var tip = why.gameObject.AddComponent<TipOnHover>();
                         tip.Title = lateGate;
                         tip.Body = BracketScreen.LateGateHelp;
+                        PadStop(why); // (the Highlight frame may rest on it: C4c)
                     }
                     if (!unlocked) Badge(block, "lock", new Vector2(940 / 2f - 34, blockH / 2f - 30), 30, T.TextDim);
                 }

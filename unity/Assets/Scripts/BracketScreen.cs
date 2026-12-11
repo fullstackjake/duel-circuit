@@ -932,6 +932,7 @@ namespace YgoCampaign.Game
                 var tip = gateLine.gameObject.AddComponent<TipOnHover>();
                 tip.Title = gate;
                 tip.Body = LateGateHelp;
+                CampaignScreen.PadStop(gateLine); // (the Highlight frame may rest on it: C4c)
             }
             enter.interactable = preview != null && gate == null;
             _entryEnterable = preview != null && gate == null;
