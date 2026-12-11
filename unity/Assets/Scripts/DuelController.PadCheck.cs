@@ -22,13 +22,18 @@ namespace YgoCampaign.Game
     /// write the saved values (Persist false); the PlayerPrefs it changes and the window's size are put back.
     /// Since C2 (JAK-75) also the duel board: rows 49 to 73 (DuelController.PadCheck.Board), run after row 17. Since C3 (JAK-76) the
     /// deck editor: row 17 and rows 74 to 98 (DuelController.PadCheck.Editor), before row 99; `-padrows editor` runs only those.
-    /// Logs "pad check: ok ..." / "pad check: FAIL ...", then "pad check: done (N ok, M failed)" and quits (a watchdog after 2400 s).
+    /// Since C4c (JAK-77, spec E.10.7): after the keyboard rows K1 to K8, the parts' rows X (Core, DuelController.PadCheck.Core),
+    /// S, M and A (each part's own file, entered through a partial method), then 99; `-padrows core|scenes|campaign|album` runs
+    /// only that part's rows (on a campaign made for them, PadEnsureCampaign) and 99.
+    /// Logs "pad check: ok ..." / "pad check: FAIL ...", then "pad check: done (N ok, M failed)" and quits (a watchdog after 3600 s).
     /// A row that throws ends the run at once ("check: FAIL the check stopped on an exception", DuelController.Start's guard); the
     /// PlayerPrefs it touched (the window's size keys included), the test devices and the static state go back on the way out.
     /// </summary>
     public sealed partial class DuelController
     {
         private bool _padCheckDone, _padEnding;
+        /// <summary>Row 41's tour lines, for row X8 (the lifted tour gives the same line).</summary>
+        private List<string>? _padRow41Lines;
         private int _padGood, _padBad;
         private Coroutine? _padRows;
         /// <summary>Everything the rows changed but the window, put back (set by the rows once they've recorded it all).</summary>
@@ -46,8 +51,71 @@ namespace YgoCampaign.Game
             {
                 var args = Environment.GetCommandLineArgs();
                 int at = Array.IndexOf(args, "-padwatchdog");
-                return at >= 0 && at + 1 < args.Length && float.TryParse(args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 2400f;
+                return at >= 0 && at + 1 < args.Length && float.TryParse(args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 3600f;
             }
+        }
+
+        /// <summary>`-padrows &lt;part&gt;` (only with -padcheck): "editor", "core", "scenes", "campaign", "album", or "" (every row).</summary>
+        private static string PadRowsArg
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-padrows");
+                return at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
+            }
+        }
+
+        /// <summary>`-padrows` given with no value or one that names no rows: what was given (null: fine, or not given).</summary>
+        private static string? PadRowsBad
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-padrows");
+                if (at < 0) return null;
+                if (at + 1 >= args.Length || args[at + 1].StartsWith("-", StringComparison.Ordinal)) return "(no value)";
+                return args[at + 1] is "editor" or "core" or "scenes" or "campaign" or "album" ? null : args[at + 1];
+            }
+        }
+
+        /// <summary>A C4c part's rows alone (`-padrows core|scenes|campaign|album`): only those, then row 99.</summary>
+        private static bool PadPartOnly => PadRowsArg is "core" or "scenes" or "campaign" or "album";
+
+        // C4c's parts (spec E.10.7): Core declares and calls these; each part implements its own in its file (a part not built yet
+        // leaves rows null: nothing runs). Core's own rows: PadRowsCore (DuelController.PadCheck.Core).
+        partial void PadRowsScenes(PadEditorKit k, ref IEnumerator? rows);    // DuelController.PadCheck.Scenes.cs
+        partial void PadRowsCampaign(PadEditorKit k, ref IEnumerator? rows);  // DuelController.PadCheck.Campaign.cs
+        partial void PadRowsAlbum(PadEditorKit k, ref IEnumerator? rows);     // DuelController.PadCheck.Album.cs
+
+        /// <summary>A part's rows (null: the part has none yet).</summary>
+        private IEnumerator? PadPartRows(string part, PadEditorKit k)
+        {
+            IEnumerator? rows = null;
+            switch (part)
+            {
+                case "core": rows = PadRowsCore(k); break;
+                case "scenes": PadRowsScenes(k, ref rows); break;
+                case "campaign": PadRowsCampaign(k, ref rows); break;
+                case "album": PadRowsAlbum(k, ref rows); break;
+            }
+            return rows;
+        }
+
+        /// <summary>
+        /// A campaign on the run's scratch -mods if there is none (a part run alone: `-padrows core` and the like), as the editor
+        /// rows' set-up makes one: the first starter, every story scene seen, saved.
+        /// </summary>
+        private IEnumerator PadEnsureCampaign()
+        {
+            if (_campaign.Profile == null)
+            {
+                _campaign.Start(CampaignState.Starters[0]);
+                foreach (var sc in _story.Scenes) Story.MarkSeen(_campaign.Profile!, sc);
+                _campaign.Save();
+                Debug.Log("pad check: a campaign started on the scratch save for the part's rows");
+            }
+            yield return null;
         }
 
         private static float KeyValue(string k) => PlayerPrefs.GetFloat(k, 0) is float f && f != 0 ? f : PlayerPrefs.GetInt(k, 0);
@@ -80,7 +148,7 @@ namespace YgoCampaign.Game
 
         private void PadThrown(string message, string stack, LogType type)
         {
-            if (type != LogType.Exception || !(stack.Contains("PadCheckRows") || stack.Contains("PadBoardRows") || stack.Contains("PadEditorRows")) || _padEnding || _padCheckDone) return;
+            if (type != LogType.Exception || !(stack.Contains("PadCheckRows") || stack.Contains("PadBoardRows") || stack.Contains("PadEditorRows") || stack.Contains("PadRows") || stack.Contains("PadTour")) || _padEnding || _padCheckDone) return;
             Debug.Log($"pad check: FAIL the check stopped on an exception: {message} (the window {Screen.width}x{Screen.height} then)");
             StartCoroutine(PadCheckEnd(1));
         }
@@ -305,6 +373,7 @@ namespace YgoCampaign.Game
             string? refused = mods.Length == 0 ? "-mods <an empty scratch folder> is required"
                 : IsGameModsFolder(mods) ? $"-mods is one of the game's own mods folders (\"{mods}\")"
                 : File.Exists(_campaign.SavePath) || _campaign.Profile != null ? $"-mods already holds a save (\"{_campaign.SavePath}\"): give a fresh scratch folder"
+                : PadRowsBad is string badRows ? $"-padrows {badRows} names no rows (editor, core, scenes, campaign or album)"
                 : null;
             if (refused != null)
             {
@@ -399,10 +468,32 @@ namespace YgoCampaign.Game
                 yield return Frames(2);
             }
             yield return Frames(10);
+            // The kit the editor rows, the keyboard rows, row 41's tour and C4c's parts share (its mouse as the editor rows had it).
+            var mouseAt3 = park;
+            var padKit = new PadEditorKit
+            {
+                Report = Report, Frames = Frames, State = PadState, FrameError = FrameError, ExpectSnap = ExpectSnap, RestoreWindow = RestoreWindow,
+                Pad = pad, Keys = keys, Park = park, Folder = folder,
+                Mouse = (at, left, right) =>
+                {
+                    InputSystem.QueueStateEvent(mouse, new MouseState { position = at, delta = at - mouseAt3 }.WithButton(MouseButton.Left, left).WithButton(MouseButton.Right, right));
+                    mouseAt3 = at;
+                },
+                Engage = Engage, Move = Move,
+                Until = (done, frames) => PadUntil(done, frames),
+            };
+            padKit.Shot = name => PadKitShot(padKit, shots, name);
+            padKit.Tour = (name, root, list, named) => PadTour(padKit, name, root, list, false, named);
             // `-padrows editor` (a mutant's quick run): only row 17, the editor rows (74 to 98) and the window row.
             DeckEditor.DebugMutant = PadMutantArg; // (a mutant run: from row 17 on; the editor rows set it again and clear it)
             PadMarkerMutants(PadMutantArg); // (the marker's mutants, JAK-97: rows 100 to 108)
             if (PadEditorOnly) goto editorRow17;
+            // `-padrows core` (scenes, campaign, album): only that part's rows, on a campaign made for them, and the window row.
+            if (PadPartOnly)
+            {
+                yield return PadEnsureCampaign();
+                goto partRows;
+            }
 
             // ---- 1. The setting's default ------------------------------------------------------------------------------
             {
@@ -1444,120 +1535,12 @@ namespace YgoCampaign.Game
             {
                 var lines = new List<string>();
                 bool all = true;
+                // (The tour itself: DuelController.PadCheck.Tour, lifted out of this row for C4c's parts; the line is the same.)
                 IEnumerator Tour(string name, RectTransform root, bool list, bool vertical, Func<RectTransform, string?> named)
                 {
-                    yield return Engage();
-                    var reached = new HashSet<RectTransform>();
-                    var queue = new Queue<RectTransform>();
-                    var dirs = vertical ? new[] { GamepadButton.DpadUp, GamepadButton.DpadDown } : new[] { GamepadButton.DpadUp, GamepadButton.DpadDown, GamepadButton.DpadLeft, GamepadButton.DpadRight };
-                    if (list)
-                    {
-                        // A list's screen: the frame gets out only as a player's does, past the list's edges (each way, from the list).
-                        foreach (var dir in dirs)
-                        {
-                            PadFocus.DebugGoIn();
-                            yield return Frames(1);
-                            for (int k = 0; k < 60 && !PadFocus.DebugListOut; k++) yield return Move(dir);
-                            if (PadFocus.DebugListOut && PadFocus.Current is RectTransform seed && reached.Add(seed)) queue.Enqueue(seed);
-                        }
-                    }
-                    else if (PadFocus.Current is RectTransform first) { reached.Add(first); queue.Enqueue(first); }
-                    int guard = 0;
-                    while (queue.Count > 0 && guard++ < 150)
-                    {
-                        var from = queue.Dequeue();
-                        foreach (var dir in dirs)
-                        {
-                            if (from == null) break;
-                            if (list) PadFocus.DebugGoOut();
-                            PadFocus.FocusOn(from);
-                            yield return Frames(1);
-                            if (PadFocus.Current != from) break;
-                            yield return Move(dir);
-                            var now = PadFocus.Current;
-                            if (now != null && now.IsChildOf(root) && reached.Add(now)) queue.Enqueue(now);
-                        }
-                    }
-                    ClickTargets.Invalidate();
-                    var targets = ClickTargets.Find().Where(t => t.Rect.IsChildOf(root)).Select(t => t.Rect).Concat(PadFocus.DebugItems().Select(i => i.rt)).Distinct().ToList();
-                    var seenRows = new HashSet<string>();
-                    string RowKey(ArrowNavRow r) => r.Index >= 0 ? "#" + r.Index : LabelOf((RectTransform)r.transform) + "@" + r.GetInstanceID();
-                    int direct = 0, inside = 0, rows = 0, byName = 0;
-                    var missed = new List<string>();
-                    var names = new List<string>();
-                    foreach (var t in targets)
-                    {
-                        if (t == null) continue;
-                        if (reached.Contains(t)) direct++;
-                        else if (reached.Any(r => r != null && t.IsChildOf(r))) inside++;
-                        else if (list && t.TryGetComponent<ArrowNavRow>(out var mark)) { rows++; seenRows.Add(RowKey(mark)); }
-                        else if (named(t) is string n) { byName++; names.Add(n); }
-                        else if (t.GetComponent<ScrollRect>() != null) { byName++; names.Add("its scroll view: the right stick"); }
-                        else missed.Add(LabelOf(t).Length > 0 ? LabelOf(t) : t.name);
-                    }
-                    // A list's own rows (the ones on screen as the tour classed them): its highlight walked through them, each lit once
-                    // at least. Up and Left to its start; then a list goes down its rows, a grid (or a screen's own focus) snakes.
-                    var litRows = new HashSet<string>();
-                    void Note()
-                    {
-                        foreach (var r in root.GetComponentsInChildren<ArrowNavRow>())
-                            if ((r.Index >= 0 && r.Index == ArrowNav.LastStep) || ArrowNav.LastMarked == r.transform) litRows.Add(RowKey(r));
-                    }
-                    IEnumerator Sweep(GamepadButton dir, int max, bool note)
-                    {
-                        int same = 0, last = int.MinValue;
-                        for (int k = 0; k < max && same < 2; k++)
-                        {
-                            PadFocus.DebugGoIn();
-                            PadState(new GamepadState().WithButton(dir));
-                            yield return Frames(2);
-                            PadState(new GamepadState());
-                            yield return Frames(2);
-                            if (note) Note();
-                            if (PadFocus.DebugListOut) break;
-                            int now = ArrowNav.LastStep ^ (ArrowNav.LastMarked != null ? ArrowNav.LastMarked.GetInstanceID() : 0);
-                            same = now == last ? same + 1 : 0;
-                            last = now;
-                        }
-                        PadFocus.DebugGoIn();
-                    }
-                    if (list && seenRows.Count > 0)
-                    {
-                        int n = seenRows.Count + 3;
-                        yield return Sweep(GamepadButton.DpadUp, n, false);
-                        yield return Sweep(GamepadButton.DpadLeft, n, false);
-                        Note();
-                        // (Rows the step helpers number, stepped as a list; a screen's own focus, or a grid, snakes.)
-                        if ((ArrowNav.LastHelper == "list" || ArrowNav.LastHelper == "rows") && seenRows.All(k => k.StartsWith("#")))
-                        {
-                            // From where the highlight is, up to the first row seen, then down to the last (one row a press).
-                            var nums = seenRows.Where(k => k.StartsWith("#")).Select(k => int.Parse(k.Substring(1))).ToList();
-                            int lo = nums.Count > 0 ? nums.Min() : 0, hi = nums.Count > 0 ? nums.Max() : 0;
-                            for (int k = 0; k < 400 && ArrowNav.LastStep > lo; k++)
-                            {
-                                int was = ArrowNav.LastStep;
-                                yield return Sweep(GamepadButton.DpadUp, 1, true);
-                                if (ArrowNav.LastStep == was) break;
-                            }
-                            for (int k = 0; k < 400 && ArrowNav.LastStep < hi; k++)
-                            {
-                                int was = ArrowNav.LastStep;
-                                yield return Sweep(GamepadButton.DpadDown, 1, true);
-                                if (ArrowNav.LastStep == was) break;
-                            }
-                        }
-                        else
-                            for (int r = 0; r < n && seenRows.Any(k => !litRows.Contains(k)); r++)
-                            {
-                                yield return Sweep(r % 2 == 0 ? GamepadButton.DpadRight : GamepadButton.DpadLeft, n, true);
-                                yield return Sweep(GamepadButton.DpadDown, 1, true);
-                            }
-                    }
-                    var unlit = seenRows.Where(k => !litRows.Contains(k)).ToList();
-                    lines.Add($"{name}: {targets.Count} targets, {direct} reached, {inside} inside a reached item, {rows} the list's own (its highlight lit {seenRows.Count - unlit.Count} of {seenRows.Count}), {byName} named ({string.Join(", ", names.Distinct())})"
-                              + (missed.Count > 0 ? $"; MISSED {string.Join(", ", missed.Distinct())}" : "")
-                              + (unlit.Count > 0 ? $"; NEVER HIGHLIGHTED {string.Join(", ", unlit)}" : ""));
-                    all &= missed.Count == 0 && unlit.Count == 0 && targets.Count > 0;
+                    yield return PadTour(padKit, name, root, list, vertical, named);
+                    lines.Add(padKit.TourLine);
+                    all &= padKit.TourOk;
                 }
                 string? None(RectTransform _) => null;
 
@@ -1710,6 +1693,7 @@ namespace YgoCampaign.Game
                 profile.Bracket = bracketBefore;
                 if (_campaignScreen.IsOpen) _campaignScreen.Close();
                 yield return Frames(3);
+                _padRow41Lines = new List<string>(lines);
                 Report($"41. reachability tour: {string.Join(" | ", lines)}", all);
             }
 
@@ -2018,22 +2002,26 @@ namespace YgoCampaign.Game
         editorRows:
             // =========================================== The deck editor (C3): rows 74 to 98 ===========================================
             {
-                var mouseAt3 = park;
-                var editorKit = new PadEditorKit
-                {
-                    Report = Report, Frames = Frames, State = PadState, FrameError = FrameError, ExpectSnap = ExpectSnap, RestoreWindow = RestoreWindow,
-                    Pad = pad, Keys = keys, Park = park, Folder = folder,
-                    Mouse = (at, left, right) =>
-                    {
-                        InputSystem.QueueStateEvent(mouse, new MouseState { position = at, delta = at - mouseAt3 }.WithButton(MouseButton.Left, left).WithButton(MouseButton.Right, right));
-                        mouseAt3 = at;
-                    },
-                };
-                yield return PadEditorRows(editorKit);
-                yield return PadKeyboardRows(editorKit);
+                mouseAt3 = park; // (the editor rows' mouse starts there, as it always did)
+                yield return PadEditorRows(padKit);
+                yield return PadKeyboardRows(padKit);
                 Put(park);
                 yield return Frames(3);
             }
+
+        partRows:
+            // =========================================== C4c's parts: X (Core), S, M, A ===========================================
+            if (!PadEditorOnly)
+                foreach (var part in new[] { "core", "scenes", "campaign", "album" })
+                {
+                    if (PadRowsArg.Length > 0 && PadRowsArg != part) continue;
+                    padKit.Part = part;
+                    var rows = PadPartRows(part, padKit);
+                    if (rows != null) yield return rows;
+                    Put(park);
+                    PadState(new GamepadState());
+                    yield return Frames(3);
+                }
 
             RestorePrefs();
             Application.quitting -= RestoreAtQuit;

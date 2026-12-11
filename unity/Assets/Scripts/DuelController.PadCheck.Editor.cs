@@ -41,6 +41,24 @@ namespace YgoCampaign.Game
             public Keyboard Keys = null!;
             public Vector2 Park;
             public string Folder = "";
+            // C4c (spec E.10.7): what the parts' rows need too.
+            /// <summary>The frame up (the press that brings it back only does that), as row 41's tour engages it.</summary>
+            public Func<IEnumerator> Engage = null!;
+            /// <summary>One d-pad press (held 3 frames, then 2 more frames).</summary>
+            public Func<GamepadButton, IEnumerator> Move = null!;
+            /// <summary>A screenshot: pad-&lt;part&gt;-&lt;name&gt;-&lt;w&gt;x&lt;h&gt;.png in the run's folder.</summary>
+            public Func<string, IEnumerator> Shot = null!;
+            /// <summary>Frames until the test holds, at most that many.</summary>
+            public Func<Func<bool>, int, IEnumerator> Until = null!;
+            /// <summary>
+            /// Row 41's reachability tour (DuelController.PadCheck.Tour) on a screen: every click target reached by the frame (a
+            /// list's by its highlight); its line and verdict land in <see cref="TourLine"/> and <see cref="TourOk"/>.
+            /// </summary>
+            public Func<string, RectTransform, bool, Func<RectTransform, string?>, IEnumerator> Tour = null!;
+            /// <summary>The part whose rows run now ("core", "scenes", "campaign", "album"): its screenshots' names.</summary>
+            public string Part = "";
+            public string TourLine = "";
+            public bool TourOk;
         }
 
         /// <summary>`-padrows editor`: only the editor rows (17, 74 to 98) and the window row (a mutant's quick run).</summary>
@@ -48,9 +66,7 @@ namespace YgoCampaign.Game
         {
             get
             {
-                var args = Environment.GetCommandLineArgs();
-                int at = Array.IndexOf(args, "-padrows");
-                return at >= 0 && at + 1 < args.Length && args[at + 1] == "editor";
+                return PadRowsArg == "editor"; // (the one -padrows argument C4c's parts read too)
             }
         }
 
@@ -772,7 +788,7 @@ namespace YgoCampaign.Game
 
             // ---- 91. B gets back from every panel the editor opens (by name) ------------------------------------------------------------
             {
-                IEnumerator Panel(string name, Func<RectTransform?>? opener, Func<IEnumerator> open, Func<bool> isOpen, bool pointer, int presses = 1, Func<bool>? openedAs = null)
+                IEnumerator Panel(string name, Func<RectTransform?>? opener, Func<IEnumerator> open, Func<bool> isOpen, bool pointer, int presses = 1, Func<bool>? openedAs = null, Func<bool>? insideAs = null)
                 {
                     // The frame on the opener first (or where it is), its key kept: B must bring it back there.
                     yield return Engage();
@@ -787,7 +803,8 @@ namespace YgoCampaign.Game
                     bool opened = (openedAs ?? isOpen)();
                     string screen = PadFocus.DebugScreenId, legend = ControllerSupport.DebugLegend, modal = _editor.DebugPadModal;
                     var modalRoot = _editor.DebugPadModalRoot;
-                    bool inside = pointer ? screen != "editor" && legend.StartsWith("Pointer used here")
+                    bool inside = insideAs != null ? insideAs()
+                        : pointer ? screen != "editor" && legend.StartsWith("Pointer used here")
                         : Picker.AnyOpen ? PadFocus.DebugScreenId == "picker"
                         : PadFocus.Current != null && modalRoot != null && PadFocus.Current.IsChildOf(modalRoot);
                     int used = 0;
@@ -798,7 +815,7 @@ namespace YgoCampaign.Game
                     yield return k.Frames(2);
                     bool back = !isOpen() && _editor.IsOpen && PadFocus.DebugScreenId == "editor" && _editor.DebugPadModal.Length == 0 && FKey() == before;
                     if (!(onOpener && opened && inside && used == presses && back)) Debug.Log($"pad diag 91 {name}: events {string.Join(" | ", _editor.DebugPadEvents)}");
-                    report($"91 {name}: opened {opened} ({(pointer ? $"pointer: screen \"{screen}\", hints \"{Short(legend)}\"" : $"the frame inside: {(Picker.AnyOpen ? "the Picker" : modal)} {inside}")}); B {used} time{(used == 1 ? "" : "s")} closes it ({!isOpen()}), the frame back on its opener ({FKey()}, was {before})",
+                    report($"91 {name}: opened {opened} ({(insideAs != null ? $"screen \"{screen}\", its own question up: {inside}" : pointer ? $"pointer: screen \"{screen}\", hints \"{Short(legend)}\"" : $"the frame inside: {(Picker.AnyOpen ? "the Picker" : modal)} {inside}")}); B {used} time{(used == 1 ? "" : "s")} closes it ({!isOpen()}), the frame back on its opener ({FKey()}, was {before})",
                         onOpener && opened && inside && used == presses && back);
                 }
                 IEnumerator Do(Action a) { a(); yield break; }
@@ -892,8 +909,10 @@ namespace YgoCampaign.Game
                 yield return Panel("Find in packs (the pointer)", () => Part("panel", "Find in packs"), PressA, () => _editor.DebugFindPacksOpen, true);
                 yield return Panel("the Card Trader's question in Find in packs (the pointer)", () => Part("panel", "Find in packs"), () => PressA().Concat(Do(() => _editor.DebugFindTraderClick())),
                     () => _editor.DebugTradeAsking || _editor.DebugFindPacksOpen, true, presses: 2, openedAs: () => _editor.DebugTradeAsking);
-                yield return Panel("the shop's question over Find in packs (the pointer)", () => Part("panel", "Find in packs"), () => PressA().Concat(Do(() => _editor.DebugFindPacksBuy(0))),
-                    () => _editor.DebugBuying || _editor.DebugFindPacksOpen, true, presses: 2, openedAs: () => _editor.DebugBuying);
+                // (C4c Core: the shop's question over the editor is the shop's own screen, list:Shop, its highlight on the question.)
+                yield return Panel("the shop's question over Find in packs (list:Shop)", () => Part("panel", "Find in packs"), () => PressA().Concat(Do(() => _editor.DebugFindPacksBuy(0))),
+                    () => _editor.DebugBuying || _editor.DebugFindPacksOpen, false, presses: 2, openedAs: () => _editor.DebugBuying,
+                    insideAs: () => PadFocus.DebugScreenId == "list:Shop" && PadFocus.DebugScreenKind == PadKind.List && KeyConfirm.AnyOpen && PadFocus.ScreenReadsPad);
                 yield return Panel("the Album (stage C4: the pointer)", () => _editor.DebugPadView(_editor.DebugPadResultKey(0)), () => Press(GamepadButton.RightStick).Concat(Do(() => _editor.DebugAlbumClick())),
                     () => _album.IsOpen || _editor.DebugReadingOpen, true, presses: 2, openedAs: () => _album.IsOpen);
             }

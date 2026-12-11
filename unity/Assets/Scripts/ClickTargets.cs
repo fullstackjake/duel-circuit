@@ -20,6 +20,12 @@ namespace YgoCampaign.Game
         }
     }
 
+    /// <summary>A thing the frame may rest on though nothing clicks it (a tooltip's box): A clicks nothing there.</summary>
+    public interface IPadStop { }
+
+    /// <summary>Add beside a TipOnHover on an unclickable box (it needs a raycast target): the Highlight frame may rest there (C4c).</summary>
+    public sealed class PadHoverStop : MonoBehaviour, IPadStop { }
+
     /// <summary>
     /// The clickable things on screen, as the controller's d-pad finds them (<see cref="ControllerSupport"/>'s jump, the
     /// Highlight style's <see cref="PadFocus"/>): anything with a click, drag or button handler that is actually visible at
@@ -78,6 +84,15 @@ namespace YgoCampaign.Game
                 Component? handler = graphic.GetComponentInParent<IPointerClickHandler>() as Component;
                 if (handler == null) handler = graphic.GetComponentInParent<IBeginDragHandler>() as Component;
                 if (handler == null) handler = graphic.GetComponentInParent<Selectable>();
+                // A stop (C4c): a tooltip's box nothing clicks, which the frame may rest on (the parked pointer shows its tip). The
+                // nearer of the stop and the handler wins: a stop inside a scroll view or a clickable row is still its own target.
+#if ENABLE_INPUT_SYSTEM
+                if (PadFocus.DebugPadMutant != "x:nostop")
+#endif
+                {
+                    var stop = graphic.GetComponentInParent<IPadStop>() as Component;
+                    if (stop != null && (handler == null || stop.transform.IsChildOf(handler.transform))) handler = stop;
+                }
                 if (handler == null || !Seen.Add(handler)) continue;
                 var rt = (RectTransform)handler.transform;
                 var center = RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center));

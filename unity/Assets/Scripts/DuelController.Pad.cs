@@ -43,6 +43,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The screen in front: its id (the focus memory's), its kind and its root. Pointer unless it's on the list.</summary>
+        /// <remarks>Runs every frame: no allocation (ids are made once, no LINQ; C4c E.10.6 trap 9).</remarks>
         private PadScreen ResolvePadScreen()
         {
             if (_padTestRoot != null && _padTestRoot.gameObject.activeInHierarchy && PadFront(_padTestRoot))
@@ -57,29 +58,89 @@ namespace YgoCampaign.Game
             if (_title != null && _title.IsOpen && PadFront(_title.Root)) return new PadScreen("title", PadKind.Frame, _title.Root);
             if (_settings != null && _settings.IsOpen && PadFront(_settings.Root)) return new PadScreen("settings", PadKind.Frame, _settings.Root);
             if (_menu != null && _menu.IsOpen && PadFront(_menu.Root)) return new PadScreen(_menu.OverDuel ? "pause" : "menu", PadKind.Frame, _menu.Root);
+            // The screens that name themselves (C4c, IPadSource): the first open and in front, in the order they were added.
+            var mutant = PadFocus.DebugPadMutant;
+            if (mutant != "x:nosources")
+            {
+                var sources = PadFocus.Sources;
+                bool live = true;
+                if (mutant == "x:alloc") { sources = new List<IPadSource>(sources); live = false; } // (the mutant: a copy a frame, for -padcheck X9)
+                for (int i = 0; i < sources.Count; i++)
+                {
+                    var source = sources[i];
+                    // A screen destroyed without RemoveSource (a MonoBehaviour source): dropped.
+                    if (source == null || (source is UnityEngine.Object unity && unity == null))
+                    {
+                        PadFocus.RemoveSource(source!);
+                        if (live) i--;
+                        continue;
+                    }
+                    PadScreen? named;
+                    try { named = source.PadScreenNow(); }
+                    catch (System.Exception e)
+                    {
+                        // One broken screen never turns every screen into the pointer: it is skipped (and said once).
+                        if (_padSourceFailed.Add(source)) Debug.LogWarning($"PadFocus: a screen's PadScreenNow failed ({e.Message}); it is skipped");
+                        continue;
+                    }
+                    if (named is PadScreen found && found.Root != null) return found;
+                }
+            }
             // The deck editor (C3, DeckEditor.Pad): the frame and the marker; the pointer under the Album and under Find in packs
-            // (what DeckEditor.PadScreenNow names), and while something not its own covers it.
+            // (what DeckEditor.PadScreenNow names). Something not its own over it (the shop's question and opening, C4c): the rules
+            // below name it, and only when none does is it the editor's pointer.
+            PadScreen? underEditor = null;
             if (_editor != null && _editor.IsOpen)
             {
                 var editor = _editor.PadScreenNow();
-                return editor.Root is RectTransform editorRoot && !PadFront(editorRoot) ? PadScreen.Pointer("editor") : editor;
+                if (editor.Root is RectTransform editorRoot)
+                {
+                    if (PadFront(editorRoot)) return editor;
+                    underEditor = PadScreen.Pointer("editor");
+                }
+                else underEditor = editor;
+                if (mutant == "x:editorwall") return underEditor.Value; // (as before C4c: the editor walled what covered it)
             }
+            // A list screen's panel that went (destroyed): its zone and model go too.
+            if (_padPanel == null && !ReferenceEquals(_padPanel, null)) DropPadPanel();
+            int frame = Time.frameCount;
             // An ArrowNav screen in front (it read its keys this frame or the last): its list, then the buttons around it.
             if (ArrowNav.ScreenInFront && ArrowNav.FrontOwner is RectTransform owner && OverlayOf(owner) is RectTransform listRoot
-                && PadLists.Contains(listRoot.name) && PadFront(listRoot))
+                && PadListIds(listRoot, out var ids) && PadFront(listRoot))
             {
                 _padListRoot = listRoot;
-                return new PadScreen("list:" + listRoot.name, PadKind.List, listRoot);
+                _padListSeen = frame;
+                return new PadScreen(ids.list, PadKind.List, listRoot);
             }
-            // Its buy question (KeyConfirm) up: the list stops reading its keys, but the screen is still this one (A is yes,
-            // B cancels, the d-pad leaves nothing, no pointer).
-            if (KeyConfirm.AnyOpen && _padListRoot != null && _padListRoot.gameObject.activeInHierarchy && PadFront(_padListRoot))
-                return new PadScreen("list:" + _padListRoot.name, PadKind.List, _padListRoot);
+            if (_padListRoot != null && _padListRoot.gameObject.activeInHierarchy && PadFront(_padListRoot) && PadListIds(_padListRoot, out var was))
+            {
+                // The frames it has been in front without a read: counted from its last read, or from when it came back in front
+                // (a cover over it, the pause menu or a Picker, just closed), whichever is later.
+                if (_padListSeen < frame - 1 && mutant != "x:quietfrom") _padListQuietFrom = frame;
+                _padListSeen = frame;
+                int quiet = frame - Mathf.Max(ArrowNav.FrontFrame, _padListQuietFrom - 1);
+                // Its buy question (KeyConfirm) up: the list stops reading its keys, but the screen is still this one (A is yes,
+                // B cancels, the d-pad leaves nothing, no pointer). A gap of a few frames in its reads (a buy just done, its own
+                // keys acting) is still the list.
+                if (mutant == "x:nopanel" || quiet <= (mutant == "x:noframes" ? 1 : 3) || (KeyConfirm.AnyOpen && KeyConfirm.IsUnder(TopOf(_padListRoot))))
+                    return new PadScreen(was.list, PadKind.List, _padListRoot);
+                // The screen's own panel over its list (Sell spares, the desk's special order and slab reveal, C4c): the list reads
+                // nothing for more than 3 frames and a panel of its own covers it, so the frame takes the panel's buttons (found
+                // under it; it starts on its primary; B closes it). No panel (a list with nothing to read): as before C4c.
+                if (PadPanelRoot(_padListRoot) is RectTransform panel) return new PadScreen(was.panel, PadKind.Frame, panel);
+            }
+            // A list screen's buy question with no list read before it (the shop's, over the deck editor's Find in packs).
+            else if (KeyConfirm.AnyOpen && ListQuestionInFront() is RectTransform asked && PadListIds(asked, out var askedIds))
+            {
+                _padListRoot = asked;
+                _padListSeen = frame;
+                return new PadScreen(askedIds.list, PadKind.List, asked);
+            }
             _padListRoot = null;
-            // The versus page, the results (their unlock cards too) and the guests' list.
+            // The versus page, the results (their unlock cards too), the guests' list, and every other view that names itself.
             if (_scenes != null && _scenes.IsOpen && _scenes.ScreenRoot is RectTransform scenes && PadFront(scenes)
-                && (_scenes.UnlockShowing || _scenes.PadView == "versus" || _scenes.PadView == "results" || _scenes.PadView == "guests"))
-                return new PadScreen("scenes:" + (_scenes.UnlockShowing ? "unlock" : _scenes.PadView), PadKind.Frame, scenes);
+                && (_scenes.UnlockShowing || _scenes.PadView != null))
+                return new PadScreen(ScenesId(_scenes.UnlockShowing ? "unlock" : _scenes.PadView!), PadKind.Frame, scenes);
             if (_bracketScreen != null && (_bracketScreen.IsOpen || _bracketScreen.EntryOpen) && BracketRoot() is RectTransform bracket && PadFront(bracket))
                 return new PadScreen("bracket", PadKind.Frame, bracket);
             if (_campaignScreen != null && _campaignScreen.IsOpen && !_campaignScreen.PadPanelOpen && PadFront(_campaignScreen.Root))
@@ -87,11 +148,131 @@ namespace YgoCampaign.Game
             // The duel board (C2, BoardView.Pad): when nothing above is in front of it (a screen over it covers its middle).
             if (_view != null && _view.PadRoot is RectTransform board && PadFront(board) && !_view.AttractMode)
                 return new PadScreen("board", PadKind.FrameMarker, board);
-            return PadScreen.Pointer("other");
+            return underEditor ?? PadScreen.Pointer("other");
         }
 
         /// <summary>The topmost thing at the root's centre is the screen's own (nothing is over it there).</summary>
-        private static bool PadFront(RectTransform root) => root != null && ArrowNav.InFront(root, root);
+        private static bool PadFront(RectTransform root) => root != null && PadFocus.InFront(root);
+
+        /// <summary>A list overlay's ids, made once ("list:Shop", "list:Shop:panel"); false when it isn't on the list.</summary>
+        private readonly Dictionary<RectTransform, (string? list, string? panel)> _padListIds = new Dictionary<RectTransform, (string?, string?)>();
+        private bool PadListIds(RectTransform root, out (string list, string panel) ids)
+        {
+            if (!_padListIds.TryGetValue(root, out var known))
+            {
+                var name = root.name; // (Unity makes a new string each time it is read: once a root)
+                known = PadLists.Contains(name) ? ("list:" + name, "list:" + name + ":panel") : ((string?)null, (string?)null);
+                _padListIds[root] = known;
+            }
+            ids = (known.list ?? "", known.panel ?? "");
+            return known.list != null;
+        }
+
+        private static readonly Dictionary<string, string> ScenesIds = new Dictionary<string, string>();
+        private static string ScenesId(string view)
+        {
+            if (!ScenesIds.TryGetValue(view, out var id)) ScenesIds[view] = id = "scenes:" + view;
+            return id;
+        }
+
+        /// <summary>The topmost thing at a root's centre (null: nothing).</summary>
+        private static Transform? TopOf(RectTransform root) =>
+            PadFocus.TopAt(RectTransformUtility.WorldToScreenPoint(null, root.TransformPoint(root.rect.center)));
+
+        /// <summary>A KeyConfirm in front at the screen's middle, on a list screen's overlay: that overlay (else null).</summary>
+        private RectTransform? ListQuestionInFront()
+        {
+            var top = PadFocus.TopAt(new Vector2(Screen.width / 2f, Screen.height / 2f));
+            if (!KeyConfirm.IsUnder(top) || !(top is RectTransform topRt)) return null;
+            return OverlayOf(topRt);
+        }
+
+        private int _padListSeen = -10, _padListQuietFrom = -10;
+        private readonly HashSet<IPadSource> _padSourceFailed = new HashSet<IPadSource>();
+
+        /// <summary>
+        /// A list screen's own panel: the child of its overlay on top at the overlay's centre, when it is a panel (stretched over
+        /// the whole screen, as Sell spares, the special order and the slab reveal are; never a KeyConfirm), else null. A zone over
+        /// it starts the frame on its primary button (the red one); a model of its own takes B (its Close or Cancel).
+        /// </summary>
+        private RectTransform? PadPanelRoot(RectTransform listRoot)
+        {
+            Transform? t = TopOf(listRoot);
+            while (t != null && t.parent != listRoot) t = t.parent;
+            if (!(t is RectTransform panel) || !IsPanel(panel)) return null;
+            if (panel != _padPanel) TakePadPanel(panel);
+            return panel;
+        }
+
+        /// <summary>A new panel: its zone and model. (Apart, so the lambda's closure is made only here, not on every frame's call.)</summary>
+        private void TakePadPanel(RectTransform panel)
+        {
+            DropPadPanel();
+            _padPanel = panel;
+            PadFocus.Zones(panel, new PadZone { Id = "panel", Area = panel, StartAt = () => PrimaryIn(panel) });
+            _padPanelModel = new PadListPanel(panel);
+        }
+        private RectTransform? _padPanel;
+        private PadListPanel? _padPanelModel;
+
+        /// <summary>A child stretched over its whole parent (a panel over the screen), not a KeyConfirm.</summary>
+        private static bool IsPanel(RectTransform rt) =>
+            rt.anchorMin == Vector2.zero && rt.anchorMax == Vector2.one && rt.sizeDelta.sqrMagnitude < 1f && !KeyConfirm.IsUnder(rt);
+
+        /// <summary>The last panel's zone and model go (it closed, or another came).</summary>
+        private void DropPadPanel()
+        {
+            if (!ReferenceEquals(_padPanel, null)) PadFocus.Clear(_padPanel!);
+            if (_padPanelModel != null) PadFocus.Unregister(_padPanelModel);
+            _padPanel = null;
+            _padPanelModel = null;
+        }
+
+        /// <summary>For checks: the list panel's zone and model are still held (a destroyed panel's must not be).</summary>
+        internal bool DebugPadPanelHeld => !ReferenceEquals(_padPanel, null);
+
+        /// <summary>
+        /// A list screen's own panel in the Highlight style (C4c): B is its Close or Cancel (one level), and always B's, so it never
+        /// reaches the screen under it nor the duel's prompt. Everything else is the frame's.
+        /// </summary>
+        private sealed class PadListPanel : IPadScreen
+        {
+            public PadListPanel(RectTransform panel)
+            {
+                Owner = panel;
+                PadFocus.Register(this);
+            }
+            public RectTransform Owner { get; }
+            public bool PadMove(Vector2Int dir, bool repeat) => false;
+            public bool PadButton(PadAction action)
+            {
+                if (action != PadAction.Back || Picker.AnyOpen) return false;
+                if (Owner == null) return true;
+                foreach (var b in Owner.GetComponentsInChildren<UnityEngine.UI.Button>())
+                {
+                    if (!b.isActiveAndEnabled || !b.interactable) continue;
+                    var label = b.GetComponentInChildren<UnityEngine.UI.Text>()?.text ?? "";
+                    if (label.StartsWith("Close") || label.StartsWith("Cancel") || label.StartsWith("Back")) { b.onClick.Invoke(); break; }
+                }
+                return true;
+            }
+            public string? PadLegend => ControllerBindings.Cached("listpanel", () =>
+                $"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.Back)}  close  ·  D-pad / stick  move  ·  {ControllerBindings.SwitchHint(PadStyle.Cursor)}");
+        }
+
+        /// <summary>A panel's primary button (coloured the theme's Primary: Sell, Order...), the frame's start there; else null.</summary>
+        private static RectTransform? PrimaryIn(RectTransform panel)
+        {
+            if (panel == null) return null;
+            var primary = UiTheme.Current.Primary;
+            foreach (var b in panel.GetComponentsInChildren<UnityEngine.UI.Button>())
+            {
+                if (!b.isActiveAndEnabled || !b.interactable || b.targetGraphic == null) continue;
+                var c = b.targetGraphic.color;
+                if (Mathf.Abs(c.r - primary.r) < 0.01f && Mathf.Abs(c.g - primary.g) < 0.01f && Mathf.Abs(c.b - primary.b) < 0.01f) return (RectTransform)b.transform;
+            }
+            return null;
+        }
 
         /// <summary>The overlay a thing is drawn on (Ui.Overlay's root: the child of its top canvas).</summary>
         private static RectTransform? OverlayOf(RectTransform rt)

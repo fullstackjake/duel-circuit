@@ -51,6 +51,7 @@ namespace YgoCampaign.Game
         public Keys Read(RectTransform owner, RectTransform probe, RectTransform? except = null)
         {
             int frame = Time.frameCount;
+            if (frame <= _debugSkipThrough) return default; // (a check's staged gap: no read at all these frames)
             bool typing = TypingSomewhere();
             bool wasTyping = _wasTyping;
             _wasTyping = typing;
@@ -92,6 +93,10 @@ namespace YgoCampaign.Game
             _pointed = -1;
             return p >= 0 && p < count ? p : at;
         }
+
+        private static int _debugSkipThrough = -10;
+        /// <summary>For checks (-padcheck X3): no screen reads its keys for the next <paramref name="frames"/> frames (a staged gap).</summary>
+        internal static void DebugSkipReads(int frames) => _debugSkipThrough = Time.frameCount + frames;
 
         /// <summary>The last frame a screen read its keys while in front (ControllerSupport: the d-pad is the highlight's then).</summary>
         public static int FrontFrame { get; private set; } = -10;
@@ -157,6 +162,14 @@ namespace YgoCampaign.Game
             return -1;
         }
 
+#if ENABLE_INPUT_SYSTEM
+        /// <summary>
+        /// The Highlight frame drives a screen that doesn't read the pad itself (Frame, FrameMarker, or out on a list's buttons):
+        /// an ArrowNav reader on it (Find in packs in the deck editor) takes no d-pad move and no A, so nothing moves twice.
+        /// </summary>
+        private static bool PadStandsDown => PadFocus.Driving && !PadFocus.ScreenReadsPad && PadFocus.DebugPadMutant != "x:arrowpad";
+#endif
+
         /// <summary>The arrows and Enter pressed this frame on any keyboard (the checks plug in one of their own), and the d-pad.</summary>
         private static Keys Pressed(out bool fromPad)
         {
@@ -164,7 +177,8 @@ namespace YgoCampaign.Game
             fromPad = false;
 #if ENABLE_INPUT_SYSTEM
             // The controller: the d-pad moves the highlight; its select button is Enter once the d-pad drives (not the stick).
-            if (UnityEngine.InputSystem.Gamepad.current is UnityEngine.InputSystem.Gamepad pad && !PadSuspended)
+            // Never while the Highlight frame drives a Frame screen (C4c change 5): the d-pad and A are the frame's there.
+            if (UnityEngine.InputSystem.Gamepad.current is UnityEngine.InputSystem.Gamepad pad && !PadSuspended && !PadStandsDown)
             {
                 if (pad.dpad.left.wasPressedThisFrame) keys.Move.x = -1;
                 else if (pad.dpad.right.wasPressedThisFrame) keys.Move.x = 1;
@@ -385,6 +399,9 @@ namespace YgoCampaign.Game
         public int Index = -1;
     }
 
+    /// <summary>Marks a KeyConfirm's root (<see cref="KeyConfirm.IsUnder"/>).</summary>
+    internal sealed class KeyConfirmMark : MonoBehaviour { }
+
     /// <summary>
     /// The keyboard's (and the d-pad's) way to buy: Enter on a highlighted pack or card opens this small question over the
     /// screen ("Buy X for N DP?"); a second Enter (or the controller's select) does it, Escape (or the back button) cancels,
@@ -418,6 +435,14 @@ namespace YgoCampaign.Game
 
         public bool IsOpen => _isOpen && _root != null;
 
+        /// <summary>A thing is drawn on an open question (the Highlight style's resolver, C4c). No allocation, no name read.</summary>
+        internal static bool IsUnder(Transform? t)
+        {
+            for (; t != null; t = t.parent)
+                if (t.TryGetComponent<KeyConfirmMark>(out _)) return true;
+            return false;
+        }
+
         /// <summary>The question as shown ("" when closed), for checks.</summary>
         public string Question => IsOpen && _question != null ? _question.text : "";
 
@@ -431,6 +456,7 @@ namespace YgoCampaign.Game
             Close();
             var T = UiTheme.Current;
             _root = Ui.Stretched("KeyConfirm", parent, Vector2.zero, Vector2.one);
+            _root.gameObject.AddComponent<KeyConfirmMark>(); // (what IsUnder finds: no name read)
             _root.SetAsLastSibling();
             Ui.Image(_root, new Color(0, 0, 0, 0.55f)); // blocks clicks to the screen under it
             var panel = Ui.Placed("Panel", _root, Vector2.zero, new Vector2(760, 240));

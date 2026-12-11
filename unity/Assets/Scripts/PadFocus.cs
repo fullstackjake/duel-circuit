@@ -81,6 +81,13 @@ namespace YgoCampaign.Game
         string? PadLegend { get; }
     }
 
+    /// <summary>A screen DuelController's list does not name: it names itself when open and in front (C4c).</summary>
+    public interface IPadSource
+    {
+        /// <summary>The screen while it is open and its root is in front (PadFocus.InFront), else null. No allocation.</summary>
+        PadScreen? PadScreenNow();
+    }
+
 #if ENABLE_INPUT_SYSTEM
     /// <summary>
     /// The Highlight controller style (docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md E.2, E.3, E.6): one focused item at a
@@ -178,7 +185,60 @@ namespace YgoCampaign.Game
 
         public static void Clear(RectTransform owner)
         {
-            if (owner != null) ZonesOf.Remove(owner);
+            // (A destroyed owner too: Unity's null, not C#'s, so its entry goes.)
+            if (!ReferenceEquals(owner, null)) ZonesOf.Remove(owner);
+        }
+
+        // ---- Sources (C4c, E.10.3): screens that name themselves --------------------------------------------------------
+
+        private static readonly List<IPadSource> SourceList = new List<IPadSource>();
+
+        /// <summary>A screen that names itself while open and in front: once, at the screen's Init; asked in the order added.</summary>
+        public static void AddSource(IPadSource source)
+        {
+            if (source != null && !SourceList.Contains(source)) SourceList.Add(source);
+        }
+
+        public static void RemoveSource(IPadSource source) => SourceList.Remove(source);
+
+        /// <summary>The sources, in the order added (the resolver asks them after the menu, before the deck editor).</summary>
+        internal static IReadOnlyList<IPadSource> Sources => SourceList;
+
+        private static readonly List<RaycastResult> FrontHits = new List<RaycastResult>();
+        private static PointerEventData? _frontProbe;
+
+        /// <summary>The topmost thing at the root's centre is the root's own (what the resolver's PadFront asks). No allocation.</summary>
+        public static bool InFront(RectTransform root)
+        {
+            if (root == null || !root.gameObject.activeInHierarchy) return false;
+            var top = TopAt(CenterOf(root));
+            return top != null && top.IsChildOf(root);
+        }
+
+        /// <summary>The topmost thing the pointer would hit at a screen point (null: nothing). No allocation.</summary>
+        internal static Transform? TopAt(Vector2 point)
+        {
+            var events = EventSystem.current;
+            if (events == null) return null;
+            FrontHits.Clear();
+            if (_frontProbe == null || _frontProbe.currentInputModule != events.currentInputModule) _frontProbe = new PointerEventData(events);
+            _frontProbe.position = point;
+            events.RaycastAll(_frontProbe, FrontHits);
+            return FrontHits.Count > 0 ? FrontHits[0].gameObject.transform : null;
+        }
+
+        /// <summary>
+        /// For checks (`-padmutant x:&lt;name&gt;`, -padcheck's Core rows): the one Core behaviour switched off ("" none): x:nosources,
+        /// x:editorwall, x:nopanel, x:noframes, x:arrowpad, x:nostop, x:ownstick, x:alloc. Set and cleared by those rows only.
+        /// </summary>
+        internal static string DebugPadMutant = "";
+
+        /// <summary>For checks: the screen in front named afresh now (as the next frame would), not this frame's cached one.</summary>
+        internal static PadScreen DebugResolveNow()
+        {
+            if (_instance == null) return PadScreen.Pointer("");
+            _instance._screenFrame = -1;
+            return _instance.FrontScreen;
         }
 
         public static void Register(IPadScreen screen)
@@ -584,7 +644,7 @@ namespace YgoCampaign.Game
             ControllerSupport.SetHighlightMode(ScreenReadsPad);
             var model = ScreenModel;
             ScrollByStick(pad);
-            if (own) { Buttons(pad, model); return; }
+            if (own) { OwnStick(model, stick); Buttons(pad, model); return; }
             if (list && !_listOut) { ListUpdate(pad, dir, freshDpad); Buttons(pad, model); return; }
 
             ClearSelection();
@@ -618,6 +678,39 @@ namespace YgoCampaign.Game
             }
 
             Buttons(pad, model);
+        }
+
+        private Vector2Int _ownStickDir;
+        private float _ownStickNext;
+        /// <summary>A stick held from the screen before: no move here until it rests.</summary>
+        private bool _ownStickWait;
+
+        /// <summary>
+        /// An Own screen (C4c change 6): the left stick's direction, never the d-pad's (the screen reads that itself), with the
+        /// usual hold repeat, to its model's PadMove. A story ignores it; a Picker has no model (it reads the stick itself).
+        /// </summary>
+        private void OwnStick(IPadScreen? model, Vector2 stick)
+        {
+            var dir = _stickRested && DebugPadMutant != "x:ownstick" ? StickDirection(stick) : Vector2Int.zero;
+            if (_ownStickWait)
+            {
+                if (dir == Vector2Int.zero) _ownStickWait = false;
+                _ownStickDir = Vector2Int.zero;
+                return;
+            }
+            float now = Time.unscaledTime;
+            if (dir != _ownStickDir)
+            {
+                _ownStickDir = dir;
+                if (dir == Vector2Int.zero) return;
+                _ownStickNext = now + RepeatDelay;
+                model?.PadMove(dir, false);
+                return;
+            }
+            if (dir == Vector2Int.zero || now < _ownStickNext) return;
+            model?.PadMove(dir, true);
+            _ownStickNext += RepeatStep;
+            if (_ownStickNext < now) _ownStickNext = now + RepeatStep;
         }
 
         /// <summary>The buttons pressed this frame, to the screen's model first (a button it takes acts nowhere else).</summary>
@@ -667,6 +760,7 @@ namespace YgoCampaign.Game
             _listOut = false;
             _clearedSelection = null;
             _enteredFrame = Time.frameCount;
+            _ownStickWait = true;
             _emptyUntil = 0;
             _shownAt = -10; // (the last screen's frame isn't held over this one)
             _currentKey = screen.Root != null && _pendingKeys.TryGetValue(screen.Root, out var pending) ? pending
