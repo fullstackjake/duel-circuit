@@ -15,7 +15,7 @@ namespace YgoCampaign.Game
     /// Hover in the checks (docs/dev/HOVER-DESIGN-2026-11-07.md). `-layoutcheck` ends with <see cref="HoverCheck"/>: in both
     /// themes a test Mouse hovers a built button (its fill goes to the hover token, the hit area and layout unchanged, a
     /// press darkens it and draws it at 0.97 without moving its rect), a disabled button (no change), Reduced motion
-    /// (colour only), and the keyboard's gold frame (hidden when the mouse moves, back on an arrow key). `-themecheck`
+    /// (colour only), and the keyboard's white double frame (hidden when the mouse moves, back on an arrow key). `-themecheck`
     /// shoots a hovered button, a row, a map node and a van slab in each theme (<see cref="HoverThemeShots"/>).
     /// </summary>
     public sealed partial class DuelController
@@ -108,10 +108,10 @@ namespace YgoCampaign.Game
                     yield return MouseTo(mouse, CenterOf(onRt));
                     FxSettings.ReducedMotionOverride = false;
 
-                    // Last input wins: an arrow shows the gold frame and turns hover off; the mouse moving hides it again.
+                    // Last input wins: an arrow shows the keyboard's white double frame and turns hover off; the mouse moving hides it again.
                     // The press left the button selected (Unity selects on mouse-down): an arrow mustn't light it up as focus.
                     var frame = mark!.GetComponent<KeyFrame>();
-                    report($"{name}: with the mouse in use the keyboard's gold frame is hidden ({frame.Shown})", InputMode.Pointer && !frame.Shown);
+                    report($"{name}: with the mouse in use the keyboard's white double frame is hidden ({frame.Shown})", InputMode.Pointer && !frame.Shown);
                     InputSystem.QueueStateEvent(keys, new KeyboardState(Key.RightArrow));
                     yield return null;
                     yield return null;

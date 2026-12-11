@@ -83,12 +83,22 @@ namespace YgoCampaign.Game
         private static readonly Theme Neutral = new Theme("#0E1320", "#22324F", "#7FA6E0");
 
         /// <summary>
-        /// The default mats, the space look: a blue starfield across the table and a golden glow on your side (seat 0),
-        /// with the zone frames in the same blue and gold. A picture mat or a signature mat replaces them.
+        /// The default mats, the space look: a blue starfield across the table and a golden glow on your side (seat 0). A
+        /// picture mat or a signature mat replaces them. (The empty zone frames are neutral on every mat: <see cref="ZoneNeutral"/>.)
         /// </summary>
         public static readonly Theme SpaceYou = new Theme("#120B04", "#6E4A12", "#FFC24A");
         public static readonly Theme SpaceThem = new Theme("#02060F", "#12397E", "#5FB4FF");
         public static Theme Space(int seat) => seat == 0 ? SpaceYou : SpaceThem;
+        /// <summary>The theme of an Attribute (a deck's most common one), or the neutral one.</summary>
+        public static Theme ForAttribute(uint attribute) => ByAttribute.TryGetValue(attribute, out var theme) ? theme : Neutral;
+
+        /// <summary>
+        /// The empty zone frames' colour on both sides, whatever the mat (JAK-97): a slate grey, since gold means "you can act"
+        /// ("Place here" and playable cards stay gold). Each layer keeps its own alpha. The seam between the halves too.
+        /// </summary>
+        public static readonly Color ZoneNeutral = Ui.Hex("#8C96A8");
+        /// <summary>For checks (`-padmutant goldzones`): the zone frames and the seam in the side's accent again, as before.</summary>
+        internal static bool DebugGoldZones;
 
         private readonly RawImage[] _base = new RawImage[2], _field = new RawImage[2], _tint = new RawImage[2];
         private readonly Theme[] _themes = { Neutral, Neutral };
@@ -123,7 +133,7 @@ namespace YgoCampaign.Game
             // The line between the two fields.
             var seam = Ui.Stretched("Seam", root, new Vector2(0, 0.5f), new Vector2(1, 0.5f));
             seam.sizeDelta = new Vector2(0, 3);
-            mat._frames.Add(Ui.Image(seam, new Color(1f, 0.8f, 0.36f, 0.45f)));
+            mat._frames.Add(Ui.Image(seam, SeamColor));
             mat.SetTheme(0, SpaceYou, null, "space");
             mat.SetTheme(1, SpaceThem, null, "space");
             // Motes of light drifting over each half.
@@ -151,8 +161,8 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// Sets one side's mat: <paramref name="picture"/> (a custom mat) when given, else painted from the theme.
-        /// Zone frames on that side take the theme's accent.
+        /// Sets one side's mat: <paramref name="picture"/> (a custom mat) when given, else painted from the theme. The theme's
+        /// accent paints the mat and its motes; the zone frames stay <see cref="ZoneNeutral"/>.
         /// </summary>
         /// <summary>For checks: the theme a side's mat was last set to.</summary>
         public Theme ThemeOf(int side) => _themes[side];
@@ -165,7 +175,9 @@ namespace YgoCampaign.Game
             // A picture is drawn as its owner sees it: the opponent's is turned around, like their cards.
             _base[side].uvRect = picture != null && side == 1 ? new Rect(1, 1, -1, -1) : new Rect(0, 0, 1, 1);
             foreach (var (g, s) in _sideFrames)
-                if (s == side) g.color = new Color(theme.Accent.r, theme.Accent.g, theme.Accent.b, g.color.a);
+                if (s == side) { var c = FrameColor(side); g.color = new Color(c.r, c.g, c.b, g.color.a); }
+            // The seam too (set again here, so a check's mutant set after the mat was built reaches it).
+            if (_frames.Count > 0 && _frames[0] != null) _frames[0].color = SeamColor;
             foreach (var m in _motes.Where(m => m.side == side)) m.img.color = new Color(theme.Accent.r, theme.Accent.g, theme.Accent.b, 0);
         }
 
@@ -195,13 +207,30 @@ namespace YgoCampaign.Game
             return null;
         }
 
-        /// <summary>Registers a zone frame to tint with a side's accent.</summary>
+        /// <summary>Registers a zone frame (its glow, pane or edge): neutral, with the alpha it was made with.</summary>
         public void AddFrame(Graphic frame, int side)
         {
             _sideFrames.Add((frame, side));
-            var t = _themes[side].Accent;
+            var t = FrameColor(side);
             frame.color = new Color(t.r, t.g, t.b, frame.color.a);
         }
+
+        private Color FrameColor(int side) => DebugGoldZones ? _themes[side].Accent : ZoneNeutral;
+        private static Color SeamColor => DebugGoldZones ? new Color(1f, 0.8f, 0.36f, 0.45f) : new Color(ZoneNeutral.r, ZoneNeutral.g, ZoneNeutral.b, 0.45f);
+
+        /// <summary>For checks: the colours of a side's zone frames as set (every layer of every zone), and the seam's.</summary>
+        public List<Color> DebugFrameColors(int side) => _sideFrames.Where(f => f.side == side && f.g != null).Select(f => f.g.color).ToList();
+        /// <summary>For checks: a side's mat as it is (to put back after a staged one).</summary>
+        internal (Theme theme, Texture texture, Color color, Rect uv) DebugSave(int side) => (_themes[side], _base[side].texture, _base[side].color, _base[side].uvRect);
+        internal void DebugRestore(int side, (Theme theme, Texture texture, Color color, Rect uv) was)
+        {
+            _themes[side] = was.theme;
+            _base[side].texture = was.texture;
+            _base[side].color = was.color;
+            _base[side].uvRect = was.uv;
+            foreach (var m in _motes.Where(m => m.side == side)) m.img.color = new Color(was.theme.Accent.r, was.theme.Accent.g, was.theme.Accent.b, 0);
+        }
+        public Color DebugSeamColor => _frames.Count > 0 && _frames[0] != null ? _frames[0].color : Color.clear;
 
         /// <summary>The face-up Field Spell on each side (0 for none); its art fades in over that half.</summary>
         public void SetFieldSpells(uint[] codes)

@@ -367,7 +367,7 @@ namespace YgoCampaign.Game
             float FrameError()
             {
                 if (PadFocus.DebugFrameRect is not Rect f || PadFocus.DebugItemRect is not Rect i) return float.MaxValue;
-                float b = 8f * CanvasScale(); // the frame's 8 px (dark 2 + gold 4 + dark 2), written out, not read from PadFocus
+                float b = 10f * CanvasScale(); // the frame's 10 px (dark 2 + white 2 + dark 2 + white 2 + dark 2, JAK-97), written out, not read from PadFocus
                 return new[] { Mathf.Abs(f.xMin - (i.xMin - b)), Mathf.Abs(f.yMin - (i.yMin - b)), Mathf.Abs(f.xMax - (i.xMax + b)), Mathf.Abs(f.yMax - (i.yMax + b)) }.Max();
             }
             // The d-pad's Snap, worked out here from the things on screen (the same scoring: a 45 degree cone, along + 2.5 x across).
@@ -401,6 +401,7 @@ namespace YgoCampaign.Game
             yield return Frames(10);
             // `-padrows editor` (a mutant's quick run): only row 17, the editor rows (74 to 98) and the window row.
             DeckEditor.DebugMutant = PadMutantArg; // (a mutant run: from row 17 on; the editor rows set it again and clear it)
+            PadMarkerMutants(PadMutantArg); // (the marker's mutants, JAK-97: rows 100 to 108)
             if (PadEditorOnly) goto editorRow17;
 
             // ---- 1. The setting's default ------------------------------------------------------------------------------
@@ -540,7 +541,7 @@ namespace YgoCampaign.Game
                 var vol = PadFocus.DebugItemRect;
                 Report($"4. Settings: starts on \"{first}\"; on \"{row}\" Right {v0} -> {v1}, Left -> {v2}, Left -> {v3}, Right -> {v4}; A -> {vA}, Left -> {vBack}; the row rebuilt with the focus on it ({rebuilt}, \"{keyAfter}\", frame off by {err:0.00} px); Master volume {m0} -> {m1} -> {m2} (row on screen at {vol})",
                     first == "Foils" && row == "Foil intensity" && v1 != v0 && v2 == v0 && v3 != v0 && v3 != v1 && v4 == v0 && vA == v1 && vBack == v0
-                    && rebuilt && keyAfter == "Foil intensity" && err <= 1f && PadFocus.Border == 8f && m1 != m0 && m2 == m0 && PadFocus.DebugCurrentKey == "Master volume");
+                    && rebuilt && keyAfter == "Foil intensity" && err <= 1f && PadFocus.Border == 10f && m1 != m0 && m2 == m0 && PadFocus.DebugCurrentKey == "Master volume");
                 _settings.Close();
             }
 
@@ -764,7 +765,7 @@ namespace YgoCampaign.Game
                 bool movedOn = panel.Grid[5] != null && Vector2.Distance(Centre(panel.Grid[5]), beforeAt) > 20f;
                 float err = FrameError();
                 Report($"13. rebuild: the grid made again with every button one cell on (rebuild {panel.GridRebuilds}, g5 moved: {movedOn}), the focus stays on \"{key}\" on the new object ({newObject}), frame off by {err:0.00} px",
-                    key == "g5" && newObject && movedOn && err <= 1f && PadFocus.Border == 8f);
+                    key == "g5" && newObject && movedOn && err <= 1f && PadFocus.Border == 10f);
             }
 
             // ---- 14. A modal keeps the focus inside; closed, the focus goes back to what opened it ----------------------------
@@ -892,6 +893,14 @@ namespace YgoCampaign.Game
                 Report($"16. selection (two guards hold it): with \"armed\" selected, A pressed the framed \"target\" {target} time(s) and \"armed\" {armed}; the d-pad left the selection on {(afterMove != null ? afterMove.name : "nothing")}; a text field kept it ({fieldKept}); with the keyboard in use ({keysTook}) Enter pressed the selected button {armedByEnter} time(s); {string.Join("; ", alone)}",
                     target == 1 && armed == 0 && notMoved && fieldKept && keysTook && armedByEnter == 1 && eachHolds);
             }
+
+            // ---- 100 to 104. The marker (JAK-97): the white double frame, its contrast and pixels, lists, neutral zones -------
+            yield return PadMarkerPanelRows(new PadMarkerKit
+            {
+                Report = Report, Frames = Frames, FocusOn = FocusOn, Shot = Shot, Kind = kind => _padTestKind = kind,
+                Gold = panel.Gold, Dark = panel.Grid[1], Root = panel.Root, Row = panel.Short[1],
+            });
+            PadMarkerMatRow(Report);
 
             // ---- Screenshots of the panel: frame and marker on a bright surface and on a dark one -----------------------------
             Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
@@ -1268,7 +1277,7 @@ namespace YgoCampaign.Game
                 var key = PadFocus.DebugCurrentKey;
                 var view = row != null ? ScreenRectOf((RectTransform)row.parent.parent) : default;
                 var frame = PadFocus.DebugFrameRect;
-                float b = 8f * CanvasScale() + 1;
+                float b = 10f * CanvasScale() + 1;
                 bool inView = frame is Rect f && f.yMin >= view.yMin - b && f.yMax <= view.yMax + b;
                 // A acts on the framed row: its value steps (and Left puts it back).
                 var v0 = _settings.DebugRowValue(key);
@@ -1946,9 +1955,9 @@ namespace YgoCampaign.Game
                 }
                 yield return new WaitForSecondsRealtime(1.2f);
                 yield return Frames(2);
-                bool written = shots.All(File.Exists) && shots.Count == 12;
-                Report($"18. screenshots ({shots.Count} written: {written}): at both sizes the frame is on the second option and the third row and fits it by 8 px a side (PadFocus.Border {PadFocus.Border}) ({string.Join("; ", sizes)})",
-                    fits && written && sizes.Count == 2 && PadFocus.Border == 8f);
+                bool written = shots.All(File.Exists) && shots.Count == 16; // (12, and since JAK-97 four more of the panel: three at 1280x800 in row 102, one in row 103)
+                Report($"18. screenshots ({shots.Count} written: {written}): at both sizes the frame is on the second option and the third row and fits it by 10 px a side (PadFocus.Border {PadFocus.Border}) ({string.Join("; ", sizes)})",
+                    fits && written && sizes.Count == 2 && PadFocus.Border == 10f);
             }
 
             // ---- 19. Old saved buttons load: Switch style gets a free button, the others stay ------------------------------------

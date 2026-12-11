@@ -2274,10 +2274,10 @@ namespace YgoCampaign.Game
         private IEnumerator Spotlight(PackCard card)
         {
             _spot = card;
-            // Above its neighbours, its keyboard frame (a gold plate) still just behind it.
+            // Above its neighbours, its keyboard frame (the white double frame, JAK-97) still just above it, as ArrowNav.Mark puts it.
             card.Slot.SetAsLastSibling();
             if (_cardMark != null && _cardMark.gameObject.activeSelf && _cursor == _pack.IndexOf(card))
-                _cardMark.SetSiblingIndex(card.Slot.GetSiblingIndex() - 1);
+                _cardMark.SetAsLastSibling();
             var glow = card.Glow;
             var color = RarityGlow(card.Pull.Rarity);
             yield return Tween(0.9f, t =>

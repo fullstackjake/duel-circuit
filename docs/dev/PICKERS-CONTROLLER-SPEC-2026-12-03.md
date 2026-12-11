@@ -534,6 +534,417 @@ Only what E.7 (2) leaves open. Sections K and L's interface wins over E.6.
   `-controllertest` as F says: `-padcheck` is the one check that chooses the Highlight style, restores the window and
   already owns the editor fallback row (17), which is rewritten to the new truth.
 
+### E.10 C4c build plan (2026-12-10, JAK-77)
+
+The owner played on a Steam Deck. The pad is the only input there, so every screen that still resolves to
+`PadKind.Pointer` in the Highlight style ("Pointer used here") is a wall. C4c removes them. Written from the code at HEAD
+(`-padcheck` 143 rows, all passing). Where K to N and this section differ, this section is right. No engine, rule, DP, CPU
+or save change.
+
+#### E.10.1 What each screen resolves to today
+
+`DuelController.ResolvePadScreen` (`DuelController.Pad.cs:46-91`) is an allowlist, tried in this order: the check's test
+panel (:48), a Picker (`Own`, :51), a story (`Own`, :52), title, Settings, the menu (`Frame`, :57-59), the deck editor
+(:62-66), an ArrowNav screen named in `PadLists` (`List`, :22-25, :68-73), the same while its `KeyConfirm` is up (:76),
+`CampaignScenes` when `PadView` is versus, results or guests, or an unlock card shows (`Frame`, :80-82), brackets (:83), the
+campaign hub unless `PadPanelOpen` (:85), the board (`FrameMarker`, :88), else `Pointer("other")` (:90). The on-screen
+keyboard is named before the resolver (`PadFocus.cs:398`).
+
+**Covered today (no work):**
+
+| Screen | Kind | Evidence |
+|---|---|---|
+| Title, main menu, the menu over a duel, Settings | Frame | `DuelController.Pad.cs:57-59` |
+| Versus page (and the scouting panel over it), results, unlock cards, crowns, Special Guests | Frame | :80-82; `CampaignScenes.cs:287`, :838, :1319; the scouting panel is drawn under the same root (:359) |
+| Brackets and the bracket entry | Frame | :83 |
+| Campaign hub: header, district tabs, circuits, Library, Ladder, Back Alley tables, chalkboard, Unlisted, Tag Cup | Frame | :85; all drawn in `_detail` (`CampaignScreen.Alley.cs:575`, :1037) |
+| Duel board and what it draws over its field | FrameMarker | :88; L |
+| Deck editor and its panels | FrameMarker | :62-66; M |
+| Every Picker, story scenes | Own | :51-56 |
+| Shop (with the pack opening and its buy question), Recipe Book, Moth's van, Grading Desk, Card Trader, Scorebook, About, Import Cards | List | :22-25, :68-77 |
+| On-screen keyboard | Frame | `PadFocus.cs:398` |
+
+**Pointer today (the walls).** 23 screens or states a player can reach. The ones marked NEW are missing from K, L, M and
+N's lists.
+
+| # | Screen | Why it is Pointer (evidence) |
+|---|---|---|
+| 1 | Album (every tab, its panels, drawer, plate menu, Related, place mode) | Not in `PadLists`: it is no one list (`AlbumScreen.cs:311`, its own model in `AlbumScreen.Keys.cs`) |
+| 2 | The Album over the deck editor | `DeckEditor.Pad.cs:88` returns `Pointer("album")` |
+| 3 | Find in packs in the deck editor, with the Card Trader's question | `DeckEditor.Pad.cs:89` (`Pointer("editor.find")`) |
+| 4 | The shop's opening or buy question over the deck editor | `DeckEditor.Pad.cs:89` (`BuyingLately`), and `DuelController.Pad.cs:65` gives `Pointer("editor")` when anything not the editor's covers it |
+| 5 | Find in packs in the Album, with the Trader's question | Inside the Album's root (1) |
+| 6 | Kit's bus (the Road page: The run, The bus, Mabel's stand, Pilot's Log, a road result) | Its own overlay (`CampaignScreen.Road.cs:244`), named nowhere |
+| 7 | Weekend Cup | Its own overlay (`WeekendScreen.cs:52`) |
+| 8 | Free Duel setup | `PadView` stays null (`CampaignScenes.cs:254`, :630-665) |
+| 9 | Tag Duel setup | Its own overlay (`TagSetupScreen.cs:53`) |
+| 10 | Replays browser | Its own canvas (`ReplayBrowser.cs:133-137`) |
+| 11 | NEW: the coin toss, before every duel the player chooses in | `PadView` null (`CampaignScenes.cs:484-581`; `DuelController.Toss.cs:120`, :131) |
+| 12 | Gus's lessons list | `PadView` null (`CampaignScenes.cs:907`) |
+| 13 | NEW: the first-duel offer (a new campaign) | `PadView` null (`CampaignScenes.cs:953`) |
+| 14 | NEW: a lesson's result | `PadView` null (`CampaignScenes.cs:970`) |
+| 15 | The scout report on its own: from the campaign page, and NEW from the Weekend Cup | `PadView` null (`CampaignScenes.cs:349-353`; `DuelController.Weekend.cs:45-50`) |
+| 16 | New game panel | `PadPanelOpen` (`CampaignScreen.Pad.cs:19`; built at `CampaignScreen.cs:657`) |
+| 17 | Locker (Posters, Mats, Titles) | Same gate (`CampaignScreen.cs:713`) |
+| 18 | Gus's bounty board | Same gate (`CampaignScreen.cs:1104`) |
+| 19 | A bond trade with a partner | Same gate (`CampaignScreen.cs:1204`) |
+| 20 | NEW: "Preparing the lesson…" | Its own overlay (`DuelController.Lessons.cs:337`) |
+| 21 | NEW: Sell spares' confirm at the Grading Desk and in Moth's van | The screen stops reading ArrowNav while it is up (`GradingDeskScreen.cs:854`, `VanScreen.cs:846`), so `ArrowNav.ScreenInFront` goes false and the `KeyConfirm` rule does not hold it (`SparesConfirm` is not a `KeyConfirm`) |
+| 22 | NEW: the Grading Desk's special order (with a search field) | The same skip (`GradingDeskScreen.cs:853`; built at :789, its field at :831) |
+| 23 | NEW: the Grading Desk's slab reveal | The same skip (`GradingDeskScreen.cs:853`; built at :571) |
+
+Not walls, though K to M list them:
+- **"Card detail"** is no screen of its own: it is the board's panel (C2: X pins, R3 reads) and the editor's panel (C3).
+- **Structure decks** (`StructureScreen.cs`): no player path opens it. Only `DuelController.CopiesCheck.cs:590` and
+  `DuelController.Qa.cs:429` do. Left alone.
+- **The board's History strip tiles and recent-actions strip:** hover only, but the History drawer is a zone (L) and
+  lists the same actions. Left alone (see E.10.9).
+- **Wishlist, Test hand, slab reveal elsewhere, Time Capsule:** the Wishlist is an Album filter, Test hand an editor panel,
+  the foil, grade and slab showcases have no raycaster (pure pictures), and no Time Capsule screen exists.
+- **Daytime, Last Call, Overtime, the calendar chip:** Overtime and the chip are in the hub's header (Frame), Last Call is a
+  Shop view (List). The chip's tooltip is hover-only (E.10.5).
+
+**List screens, the edge handoff.** Row 41's tour walks Shop, Recipe Book, About, Import, Scorebook, Trader (cards found
+and none), Moth's van and the Grading Desk on a fresh save and reaches every click target. Search fields are
+`Selectable`, so they are click targets, reached at the edge, and A opens the keyboard (`PadFocus.cs:610`). From reading,
+the gaps are the panels in rows 21 to 23 above (the list stops reading, the screen falls to the pointer). Not toured and
+not traced: the Shop's other views (box, prize, recipe, showcase, Last Call, counter), the Recipe Book's MY RECIPES rename,
+the desk's Used tab and express tiles, a lived-in van.
+
+**Pad-only dead ends today.** On a Pointer screen the Highlight style still gives the virtual cursor (the stick moves it,
+the D-pad snaps it, A clicks: `ControllerSupport.cs:276-313`), so a pad-only player is slowed there, not trapped. The true
+dead ends, from reading (none tried on a Deck):
+1. **Text on a Pointer screen.** The keyboard hook needs a framed field (`PadFocus.cs:610`). A on the field only gives it
+   focus for a physical keyboard: the Album's four fields (search, shelf search, theme, set: `AlbumScreen.Cards.cs:336`,
+   :354, :735, :751), the Road's code box (`CampaignScreen.Road.cs:455`), the replay code (`ReplayBrowser.cs:152`), the
+   desk's special-order search (`GradingDeskScreen.cs:831`). Only Steam's own keyboard (Steam+X) gets past them.
+2. **Album actions on letter keys only** while the Album's own highlight drives: search (/), theme (T), set, Home and End,
+   reverse (R), sort (S, also Y), related (L), find in packs (P), front page (A), stand (D), make hero (H), move (M), take
+   off (Del), plate (N) (`AlbumScreen.Keys.cs:271-405`). Some have a panel button the cursor can click; the pages have none.
+3. **B does nothing** on the hub, the versus page, guests, results, Free Duel, Tag setup, Weekend Cup, Replays, Locker,
+   Bounties, Trade and New game. Pad B reaches only `DuelController.ControllerBack` (`DuelController.cs:6954-6972`), which
+   knows the Scorebook, the Road, unlock cards, the Album, About, Import, the editor, brackets, the reader, the board's menu,
+   lessons, then `_view.Prompt.Back()`. The Weekend Cup's comment says "Esc and the pad's back" but reads only Esc
+   (`WeekendScreen.cs:79-90`). Every one has a Back or Close the frame or cursor reaches, so nothing traps; but a B over a
+   live duel falls through to `Prompt.Back()` and may answer the board's open selection underneath (plausible, not tried).
+
+#### E.10.2 The mechanisms, cheapest first
+
+- **Discovered targets** (`PadKind.Frame`, no zones, `ClickTargets.FindUnder(root)`): plain button screens. The frame
+  moves spatially, keys are label plus a 24 px place (`PadFocus.cs:859-871`), a modal inside the root traps by raycast
+  (covered things are no targets), a scroll list scrolls from inside (`ScrollOn`). Used for every new Frame screen below
+  unless a reason is given.
+- **A zone with `StartAt`:** only where E.2's start item is not the first in reading order.
+- **`IPadScreen`** (`PadFocus.Register`): only for B, LB/RB, Start, Y, or a move with a meaning beyond the frame. Every
+  new screen gets one, because B must be the screen's (dead end 3) and must never fall through to the board.
+- **`PadKind.Own`:** the Album, which already has a full pad model; it gains a Start menu for its letter keys.
+- **`PadKind.List`:** none new. Find in packs reads ArrowNav but has no edge reports; it becomes Frame, and the core stops
+  ArrowNav taking the pad on Frame screens (E.10.3).
+
+#### E.10.3 The shared hooks (Part 0, Core, exact signatures)
+
+Core lands first. After it, no other part touches the resolver, `PadFocus*.cs`, `ClickTargets.cs`, `ArrowNav.cs` or
+`DuelController.PadCheck.cs`.
+
+```csharp
+// PadFocus.cs
+/// <summary>A screen DuelController's list does not name: it names itself when open and in front (C4c).</summary>
+public interface IPadSource
+{
+    /// <summary>The screen while it is open and its root is in front (PadFocus.InFront), else null. No allocation.</summary>
+    PadScreen? PadScreenNow();
+}
+public sealed partial class PadFocus
+{
+    public static void AddSource(IPadSource source);      // once, at the screen's Init; asked in the order added
+    public static void RemoveSource(IPadSource source);
+    internal static IReadOnlyList<IPadSource> Sources { get; }
+    /// <summary>The topmost thing at the root's centre is the root's own (what the resolver's PadFront asks).</summary>
+    public static bool InFront(RectTransform root);
+}
+
+// ClickTargets.cs
+/// <summary>A thing the frame may rest on though nothing clicks it (a tooltip's box): A clicks nothing there.</summary>
+public interface IPadStop { }
+public sealed class PadHoverStop : MonoBehaviour, IPadStop { }   // add beside a TipOnHover on an unclickable box
+```
+
+Behaviour changes, all in Core's files:
+
+1. **Resolver order** (`DuelController.Pad.cs`): after the menu (:59) and before the editor (:62), ask
+   `PadFocus.Sources`; the first non-null with a root wins. A `for` loop over the list, no LINQ.
+2. **The editor no longer walls** (:65): when its root is not in front, fall through to the rules below (an ArrowNav list,
+   a source) instead of `Pointer("editor")`. A shop opening over the editor then resolves as `list:Shop`.
+3. **`CampaignScenes`** (:80-82): any non-null `PadView` is a Frame screen `scenes:<PadView>`. Part 1 sets the new views.
+4. **A list screen's own panel** (new, after the `KeyConfirm` rule at :76, before `_padListRoot = null`): when
+   `_padListRoot` is still active and in front but no ArrowNav list has been read for 3 frames
+   (`Time.frameCount - ArrowNav.FrontFrame > 3`), the screen is `new PadScreen("list:<name>:panel", PadKind.Frame,
+   _padListRoot)`. This covers rows 21 to 23 with no change in the desk or the van: their buttons and the order's field are
+   discovered under the overlay. The 3 frames keep a one-frame gap (a buy just done, `ListKeys` acting) from flipping the
+   kind.
+5. **ArrowNav stands down** (`ArrowNav.cs:164`, `Pressed`): no pad move and no pad Enter while `PadFocus.Driving &&
+   !PadFocus.ScreenReadsPad` (a Frame or FrameMarker screen drives). Today no Frame screen holds an ArrowNav reader; Find in
+   packs in the editor will, and would move twice.
+6. **Own screens get the left stick** (`PadFocus.cs:570`): the stick's direction (never the D-pad, which an Own screen reads
+   itself) with the usual hold repeat goes to `IPadScreen.PadMove(dir, repeat)`. A story ignores it (`PadMove` is true);
+   a Picker has no model. The Album passes it to `ArrowNav.Inject`.
+7. **`IPadStop`** joins `ClickTargets.Fill` after `Selectable` (`ClickTargets.cs:78-80`).
+8. **The check plumbing** (E.10.7): `-padrows <part>`, partial-method entries, the tour lifted out of row 41, a campaign
+   for parts that need one, the watchdog 3600 s.
+
+Not Core's: the frame's look. Stage A (JAK-97) changes its colour inside `PadFocus.Build`; Core does not touch `Build`,
+`FrameGraphic` or `Draw` and treats the frame as an opaque service.
+
+#### E.10.4 Per screen
+
+Hint lines are built from `ControllerBindings.Label` (the pad family's words), at most 7 entries, dropped from the right,
+never the first three. "L3 cursor style" is `SwitchHint(PadStyle.Cursor)`. Every new `IPadScreen` returns false from
+`PadButton` while `Picker.AnyOpen` (the keyboard counts) and returns **true** for Back even when it does nothing, so B
+never reaches `Prompt.Back()` under it.
+
+**Part 1: Scenes** (`CampaignScenes.cs`, `TagSetupScreen.cs`, `ReplayBrowser.cs`, `DuelController.Lessons.cs`)
+
+| Screen | Id, kind, how | Start | Buttons | Hint |
+|---|---|---|---|---|
+| Coin toss (won; First Light; a later game of three) | `scenes:toss`, Frame, discovered | The tipped side's red button (`Button` with `T.Primary` sets `_padStart`, :267), else Go first. The buttons appear after the 1.3 s flight: the existing `_emptyUntil` wait then the start | A as a click. B nothing (a choice is needed) | A choose · D-pad move · L3 cursor style |
+| Coin toss (lost) | the same | Continue | A continues before the 2.5 s auto-continue; `chosen` already stops a double start (:536) | A continue · L3 cursor style |
+| Free Duel | `scenes:free`, Frame, discovered | Duel! / Watch | Select boxes open their Pickers (Own); on close the frame returns by key. B: Back. Y: Random opponent | A choose · B back · Y random · D-pad move · L3 cursor style |
+| Lessons list | `scenes:lessons`, Frame, discovered | The next-up lesson (its red button) | B: Back | A choose · B back · D-pad move · L3 cursor style |
+| First-duel offer | `scenes:offer`, Frame, discovered | Practice duel | B nothing | A choose · D-pad move · L3 cursor style |
+| Lesson result | `scenes:lessonresult`, Frame, discovered | Its red button (Next lesson or Try again) | B: "Lessons" | A choose · B lessons · D-pad move · L3 cursor style |
+| Scout report on its own (campaign page, Weekend Cup) | `scenes:scout`, Frame, discovered | Close | B: close (its `closed` action). The right stick scrolls a long report (C1's `ScrollByStick`) | A choose · B close · R-stick scroll · L3 cursor style |
+| Versus, guests (existing) | unchanged ids | unchanged | New: B closes the scouting panel if open (`Buttons["Close scouting"]`), else runs Back | unchanged |
+| Tag Duel setup | `tagsetup`, Frame, discovered; `TagSetupScreen` implements `IPadSource` and `IPadScreen` | Start Tag Duel | The four duelist and four deck boxes open Pickers. B: Back (as its button, :61). Y: Random opponents | A choose · B back · Y random · D-pad move · L3 cursor style |
+| Replays | `replays`, Frame, discovered under the replay canvas's panel | A zone `rows` with `StartAt` = the newest replay's Watch | LB/RB: < Prev / Next > (taken, so `_view.Prompt.PageBy` never runs). B: Close. A on the code field: the keyboard (central hook). Paste works | A choose · B close · LB/RB page · D-pad move · L3 cursor style |
+| Preparing the lesson | `lessonprep`, Own (nothing to frame), a nested `IPadSource`/`IPadScreen` in `DuelController.Lessons.cs` like `PadStory` | none | B: `LessonEscape` (already what Esc does). Everything else does nothing | B cancel |
+
+Notes:
+- `PadView` gets the new values in the methods named; `Fresh` keeps clearing it. The existing `CampaignScenes.PadButton`
+  (:220) grows the B rules; the ceremony rule stays first.
+- The results screen keeps B doing nothing (a choice is needed); the unlock card's B stays `SkipAll`.
+- The disc tooltip on the results' row (`CampaignScenes.cs:1162-1171`) gets a `PadHoverStop`.
+- Rebuilds: Free Duel and Tag setup redraw after a Picker choice; Replays redraw on a page; the toss draws its buttons
+  late. Keys are label plus place, so they hold. Two rows' "Watch" differ by place.
+
+**Part 2: Campaign** (`CampaignScreen.cs`, `CampaignScreen.Pad.cs`, `CampaignScreen.Road.cs`, `CampaignScreen.RoadLog.cs`,
+`CampaignScreen.RoadStand.cs`, `CampaignScreen.Alley.cs`, `CalendarChip.cs`, `WeekendScreen.cs`, `BracketScreen.cs`)
+
+| Screen | Id, kind, how | Start | Buttons | Hint |
+|---|---|---|---|---|
+| New game, Locker, Bounties, Trade | `campaign` as now, Frame: `PadPanelOpen` returns false. The panels are children of the hub's root, their scrims cover the hub, so the hub's zones drop out and the frame is trapped. On open `PadZones` is called again with a fourth zone `panel` (Area the panel) and `StartAt`; on close without it | New game: New Game+. Locker: the poster, mat or title on your plate. Bounties and Trade: first in reading order | A as a click (New game and Trade keep "click again to confirm": A twice). B closes the panel (`CloseLocker`, `CloseBounties`, `CloseTrade`, New game's Cancel); the frame returns to the header button that opened it (C1's `_cover`) | A choose · B close · D-pad move · L3 cursor style |
+| The hub itself | unchanged | unchanged | New: B runs the header's Menu button (Default chosen) | unchanged ("B back" becomes true) |
+| Kit's bus (all tabs, a road result, the stand, the log) | `road`, Frame, discovered; `CampaignScreen` adds an `IPadSource` returning `_roadRoot` while `RoadShown` and in front | The run's red action, else the selected tab | LB/RB: the four tabs (`ShowRoadTab`). B: `RoadBack` (already routed by `RoadControllerBack`, kept). A on the code box: the keyboard | A choose · B back · LB/RB tabs · D-pad move · L3 cursor style |
+| Weekend Cup | `weekend`, Frame, discovered; `WeekendScreen` implements `IPadSource` and `IPadScreen` | Enter, Duel or Collect when shown (its big button), else the selected tab | LB/RB: its tabs (`PickTab`). B: `BackClicked` (also fixes the pad half of :79-90) | A choose · B back · LB/RB tabs · D-pad move · L3 cursor style |
+| Hub tooltips | `PadHoverStop` on the off-day line (`CampaignScreen.cs:2084`), the calendar chip's box (`CalendarChip.cs:114`), the Alley's late-gate line (`CampaignScreen.Alley.cs:709`), the bracket's gate line (`BracketScreen.cs:932`) | | A clicks nothing there; the parked pointer shows the tip | |
+| Weekend tooltips | `PadHoverStop` on "new face" (:478), OPP. WINS (:705) and every `OneLineTip` (:1197-1200, a cut text's whole line) | | | |
+
+Notes:
+- `BuildRoad` destroys and remakes the Road's overlay on every open (`CampaignScreen.Road.cs:242-244`): the source reads
+  `_roadRoot` live; call `PadFocus.Clear(old)` before the destroy if zones were set. The id `road` keeps the memory.
+- Rebuilds: Weekend's `Refresh` on every row click, Locker's `ShowLocker` on a tab or a pick, Trade's `ShowTrade` on a
+  pick, the Road's `DrawRoad`. A label that changes on arming ("Trade" to "Confirm", "New Game+: click again to confirm")
+  changes the key; the frame then goes to the nearest item to where it was, the same button. Row M4 proves it.
+- New game sets the UI selection on its first choice when not in pointer mode (`CampaignScreen.cs:698`): `StartItem`
+  takes it, and `ClearSelection` stops a double press.
+- `CampaignScreen.Update` already ignores its B and T keys while New game or the Locker is open (:582).
+
+**Part 3: Album and Find in packs** (new `AlbumScreen.Pad.cs`, `AlbumScreen.cs`, `AlbumScreen.Keys.cs`,
+`AlbumScreen.Cards.cs`, `FindPacksPanel.cs`, `DeckEditor.Pad.cs`, `DeckEditor.FindPacks.cs`)
+
+| Screen | Id, kind, how | Start | Buttons | Hint |
+|---|---|---|---|---|
+| Album (every tab, panel, drawer, plate menu, Related, place mode, Find in packs inside it, its Trader question) | `album`, **Own**; `AlbumScreen` implements `IPadSource` and `IPadScreen` | the Album's own cursor | As today: D-pad and A through ArrowNav, LB/RB turn, LT/RT tabs, X its second action, Y View panel, View pages or grid, B back. New: the left stick moves its cursor (`PadMove` to `ArrowNav.Inject`); **Start opens the Album menu** | Its own legend (`AlbumScreen.Keys.cs:609-624`) plus "Start menu", seven entries at most |
+| The Album menu | a Picker (Own), `PreviewPane = false`, title "ALBUM MENU" | the first enabled row | Rows by where the cursor is: Search…, Theme…, Set…, Sort, Reverse order, Filters, Every copy, Pages or grid, First page, Last page, Put on front page, Put on a stand, Make hero, Move, Take off, Choose plate, Find in packs, Related cards, Wishlist. A row that cannot act is disabled with its reason. A row runs the letter key's own path (`Keys(default, new AlbumKeys { R = true })`), so every guard stays. Search, Theme and Set open `PadKeyboard.OpenField` on `_searchField` or `_shelfSearch`, `_archetypeBox` (filters opened first), `_setBox` | the Picker's |
+| The Album over the deck editor | `album` (the source is asked before the editor) | | `DeckEditor.PadScreenNow`'s `AlbumOver` line (:88) goes | |
+| Find in packs in the editor | `editor.find`, Frame, discovered under the panel's root (`DeckEditor.PadScreenNow` returns it, not the pointer) | the selected row's Buy, else the first Buy, else Close | A: a row selects it, Buy buys (the shop opens over the editor: `list:Shop` after Core's change 2). B: Close (`BackOne` already). The Trader's question (`KeyConfirm`): its buttons are framed, B cancels (`KeyConfirm`) | A choose · B close · D-pad move · L3 cursor style |
+
+Notes:
+- **The Album stands down** while `Picker.AnyOpen` (its menu, the keyboard): `Update` returns before `_keys.Read`. The
+  keyboard has no full-screen scrim, so the Album's probe stays in front under it and would read the D-pad twice.
+- In the filters panel, a stop on the theme or set field opens the keyboard on A in the Highlight style (today it
+  activates the field for typing).
+- The scrubber's drag (`AlbumScreen.Book.cs:159-162`) and the wheel's page turns (:1210-1217) are LB/RB and the menu's
+  First page and Last page.
+- `FindPacksPanel`'s own `ReadArrows` stops taking the pad through Core's change 5; the Album's Find stays the Album's own.
+- `FindPacksPanel` exposes `public RectTransform? Root` for `PadScreenNow`.
+
+#### E.10.5 Hover-only, drag-only, wheel-only and right-click-only
+
+- **Hover tooltips on clickable things** (wallet, Trader, Close up, Overtime, the Weekend Cup button, shop rows): the
+  parked pointer shows them now. No work.
+- **Hover tooltips on unclickable things:** `PadHoverStop` beside them (Part 1 and Part 2 lists above). The frame may rest
+  there; A clicks nothing.
+- **Drag:** the Album scrubber (above), the editor (C3's buttons), the board (C2). About's scrollbar handle: the D-pad and
+  the right stick scroll the text already.
+- **Wheel:** the Album's turns (LB/RB), scroll lists (the right stick, `ScrollByStick`).
+- **Right-click:** outside the board and the editor only the Picker's sort chip (`Picker.cs:392`); the Picker's View steps
+  it. Nothing to do.
+
+#### E.10.6 Traps
+
+1. **B falls through to the board.** `ControllerBack` ends in `_view.Prompt.Back()`; every new `IPadScreen` takes B.
+2. **`Picker.AnyOpen` stand-down** in every new `PadButton`, in the Album's `Update`, and in any `Update` a part adds.
+3. **Double input from ArrowNav** inside a Frame screen (Core change 5) and from the UI's selection (C1 clears it while
+   driving; New game selects its first choice).
+4. **Roots that are remade:** the Road's overlay on every open; Locker, Trade and Weekend views on every click. Never keep
+   a `RectTransform` across a redraw; zones and sources read the live one.
+5. **Things under scrims:** the hub's panels and Find in packs cover with a scrim inside the root: covered items drop out
+   by raycast. Find in packs' scrim is itself a click target (it closes the panel, `FindPacksPanel.cs:97`); its centre is
+   under the panel, so it is no target. Keep it so at 1280x800.
+6. **Scroll rects:** discovered rows outside the viewport are no targets; the frame reaches them only from inside the list
+   (`ScrollOn`). Locker's grid over ten posters, Weekend's deck list, the scout report, Bounties.
+7. **Stacked overlays:** Album, Find in packs, the Trader's question, the shop's opening over it; versus, scouting; the hub,
+   a panel, a Picker opened from it. Each closes one level on B.
+8. **A held across a screen change** (the A that chose Duel! arriving on the toss): C1's enter block covers it because
+   the id changes (`scenes:versus` to `scenes:toss`).
+9. **Allocation:** `PadScreenNow` and the source loop run every frame; ids are constants, no string concatenation, no LINQ.
+10. **The list panel rule's 3 frames:** a list that skips a read for one or two frames must not flip to Frame.
+11. **1280x800:** shell screens scale as 1280x720 (0.667) with two 40 px bars. Small stops (Weekend's "new face" tag is
+    84x22, about 56x15 px) must still take the frame; shots at 1280x800 show it.
+
+#### E.10.7 Checks
+
+**Plumbing (Core).**
+- `-padrows <part>`: `editor` as now; `core`, `scenes`, `campaign`, `album` run only that part's rows, then row 99.
+  `PadEditorOnly` reads the same argument. No value runs everything: rows 1 to 98, K1 to K8, then X, S, M, A, then 99.
+- Each part's rows live in its own file and enter through a classic partial method (compiles before the part exists;
+  `ref` is allowed, `out` is not):
+
+```csharp
+// DuelController.PadCheck.cs (Core declares and calls; each part implements its own in its file)
+partial void PadRowsScenes(PadEditorKit k, ref IEnumerator? rows);    // DuelController.PadCheck.Scenes.cs
+partial void PadRowsCampaign(PadEditorKit k, ref IEnumerator? rows);  // DuelController.PadCheck.Campaign.cs
+partial void PadRowsAlbum(PadEditorKit k, ref IEnumerator? rows);     // DuelController.PadCheck.Album.cs
+// Core's own: private IEnumerator PadRowsCore(PadEditorKit k)        // DuelController.PadCheck.Core.cs
+```
+
+- `PadEditorKit` gains `Engage`, `Move(GamepadButton)`, `Shot(string)` (files `pad-<part>-<name>-<w>x<h>.png`),
+  `Until(Func<bool>, int)` and `Tour(string name, RectTransform root, bool list, Func<RectTransform, string?> named)`, the
+  row 41 tour lifted into new `DuelController.PadCheck.Tour.cs` (row 41 calls it; its result line must not change).
+- `IEnumerator PadEnsureCampaign()`: a campaign on the run's scratch `-mods` if none (as row 49's set-up does), for parts
+  run alone.
+- The exception catcher (`DuelController.PadCheck.cs:83`) also matches `PadRows`; the watchdog goes to 3600 s.
+- Mutants: each part reads `PadMutantArg` and sets a static `DebugPadMutant` string on its own class (`PadFocus`,
+  `CampaignScenes`, `CampaignScreen`, `WeekendScreen`, `AlbumScreen`), cleared at the end of its rows. Names carry the
+  part's letter: `-padmutant s:toss`.
+
+**Rows.** Every row runs in the Highlight style with the test gamepad, as rows 1 to 98 do; screenshots have no card
+pictures (the run's empty art folder).
+
+| Row | Part | Does and asserts | Mutant that fails it |
+|---|---|---|---|
+| X1 | Core | A test `IPadSource` returns the test panel: the screen id and kind are its; removed, the resolver goes on | `x:nosources` |
+| X2 | Core | The shop's buy question and opening over the editor resolve `list:Shop`, not `Pointer("editor")`; A buys through the frame | `x:editorwall` |
+| X3 | Core | The desk's Sell spares confirm: `list:GradingDesk:panel`, Frame, the frame on its Sell button; B closes; a staged one-frame gap in the list's reads keeps `List` | `x:nopanel` (and `x:noframes` for the gap) |
+| X4 | Core | A Frame test panel holding an ArrowNav reader: one D-pad press moves the frame and the reader sees no move | `x:arrowpad` |
+| X5 | Core | A `PadHoverStop` box is an item; the parked pointer shows its tooltip (`TermTooltip.Shown`); without the stop it is no item | `x:nostop` |
+| X6 | Core | An Own test panel: the stick right gives `PadMove` one call, held gives repeats; the D-pad gives none | `x:ownstick` |
+| X7 | Core | The Trader's search field from the List's edge: A opens the keyboard, "dr" and Done set the query (N's unverified List field) | existing `nokeyboard` |
+| X8 | Core | Row 41 through the lifted `Tour`: the same line as before | none (a refactor guard) |
+| X9 | Core | 0 bytes a frame with three sources registered, at rest and held (row 72's measure) | `x:alloc` |
+| S1 | Scenes | A won toss: `scenes:toss`, start on the tipped button, Right moves, A chooses once | `s:toss` |
+| S2 | Scenes | A lost toss: A on Continue before the auto-continue; the duel starts once | `s:toss` |
+| S3 | Scenes | Free Duel: start on Duel!, a duelist box opens its Picker, the frame returns to it by key; Y random; B back to the menu | `s:free` |
+| S4 | Scenes | Lessons: start on the next-up lesson; B back | `s:lessons` |
+| S5 | Scenes | First-duel offer and lesson result: their starts; B "Lessons" | `s:offer` |
+| S6 | Scenes | The scout report from the campaign page and from the Weekend Cup: `scenes:scout`, frame on Close, B closes | `s:scout` |
+| S7 | Scenes | Versus: B closes scouting, then B is Back; B never reaches `Prompt.Back` (a staged board selection stays open) | `s:back` |
+| S8 | Scenes | Tag setup: `tagsetup`, start on Start Tag Duel, the eight boxes reached, a Picker returns the frame, B back | `s:tag` |
+| S9 | Scenes | Replays: `replays`, start on the newest Watch, RB pages and the board's prompt is not paged, A on the code opens the keyboard, B closes | `s:replays` |
+| S10 | Scenes | Preparing the lesson: `lessonprep` Own, hint "B cancel", B cancels | `s:prep` |
+| S11 | Scenes | Shots of S1, S3, S4, S8, S9 at 1280x800 and 1920x1080; each with the frame's rect on its item (row 4's rule) | none |
+| M1 | Campaign | New game: still `campaign`, frame on New Game+, its help text shows, B closes, the frame back on the header button | `m:panels` |
+| M2 | Campaign | Locker with more than ten posters: start on the one on your plate, Down scrolls the grid, a tab redraw keeps the frame, B closes | `m:panels`, `m:start` |
+| M3 | Campaign | Bounties and Trade: reached, Trade arms (A) and the frame stays on that button after the redraw; B closes | `m:panels` |
+| M4 | Campaign | The hub's B opens the menu | `m:hubback` |
+| M5 | Campaign | Kit's bus: `road`, LB/RB through the four tabs, A on the code box opens the keyboard, B goes back step by step | `m:road` |
+| M6 | Campaign | A road result waits on its Continue with the frame on it | `m:road` |
+| M7 | Campaign | Weekend Cup: `weekend`, LB/RB tabs, a room row then a deck row (each a redraw) keep the frame, B is Back | `m:weekend`, `m:weekendback` |
+| M8 | Campaign | Stops: the calendar chip and Weekend's OPP. WINS show their tips on the frame | `m:stops` |
+| M9 | Campaign | Shots of M1, M2, M5, M7 at 1280x800 and 1920x1080 | none |
+| A1 | Album | The Album resolves `album` Own; the hint has its words and "menu", not "Pointer used here" | `a:source` |
+| A2 | Album | Start opens ALBUM MENU with the rows for the cursor's place; B closes; nothing changed | `a:menu` |
+| A3 | Album | Search from the menu: the keyboard opens on the field, "dr" and Done filter the pages; the Album's cursor did not move while typing | `a:standdown` |
+| A4 | Album | Theme and Set from the menu, through the filters | `a:menu` |
+| A5 | Album | The left stick moves the Album's cursor one pocket, held repeats | `a:stick` |
+| A6 | Album | Put on front page from the menu starts place mode; B cancels it | `a:menu` |
+| A7 | Album | First page and Last page from the menu | `a:menu` |
+| A8 | Album | The Album opened from the editor resolves `album` | `a:source` |
+| A9 | Album | Find in packs in the editor: `editor.find` Frame, start on Buy, one D-pad press moves only the frame, B closes, the frame back on the editor's opener | `a:find` |
+| A10 | Album | The Trader's question over it: the frame on its buttons, B cancels | `a:find` |
+| A11 | Album | Shots of A1, A2, A3, A9 at 1280x800 and 1920x1080 | none |
+
+Rows X10 to X19, S12 to S19, M10 to M19 and A12 to A19 are reserved for the review's fix round.
+
+**App checks per part** (all exist; names from `DuelController.cs:783-913`): Core: the full `-padcheck` twice, `-pickercheck`,
+`-editorcheck`, `-focuscheck`, `-searchcheck`, `-shopcheck`, `-copiescheck` (Sell spares), `-albumcheck`, `-campaigncheck`,
+`-alleycheck`, `-clickcheck`, `-layoutcheck` (its hover end), `-controllertest`. Scenes: `-tagcheck`, `-replaycheck`,
+`-campaigncheck` (versus, the lesson rows), `-firstlightcheck` (the toss without a coin), `-weekendcheck` (the cup scout).
+Campaign: `-campaigncheck`, `-roadcheck`, `-roadsavecheck`, `-weekendcheck`, `-calendarcheck`, `-daytimecheck`,
+`-careercheck` (Locker titles), `-alleycheck`, `-laddercheck`, `-rewardscheck` (8 rows already fail, JAK-82). Album:
+`-albumcheck` (456), `-editorcheck`, `-searchcheck`, `-copiescheck`, `-focuscheck`, `-roadcheck` (the Album's Road page). App
+checks other than `-padcheck` run in the Cursor style, so a change in them means a Cursor-style break.
+
+**Order.** One agent at a time runs Unity.
+1. Core alone: write, compile, `-padcheck` (all rows, then `-padrows core`), its mutants, its app checks. Its signatures are
+   frozen once it lands.
+2. Scenes, Campaign and Album are **written** side by side against E.10.3 (no file in common). They compile and run in
+   turn: Scenes, then Campaign, then Album (the largest; it touches `DeckEditor.Pad.cs`, so `-padrows editor` runs again).
+   Each: compile, `-padrows <part>`, each of its mutants with `-padrows <part>`, then its app checks. A compile error in
+   another part's file is not yours: wait and retry.
+3. Last: the full `-padcheck` twice on a fresh build, every app check above once, the shots opened.
+
+#### E.10.8 Parts
+
+| Part | Ships | Owns (touch nothing else) | `-padcheck` rows | Proven by |
+|---|---|---|---|---|
+| **0 Core** | sources, the resolver's new order, the editor fall-through, any `PadView`, the list panel rule, ArrowNav's stand-down, Own's stick, `IPadStop`, the check plumbing | `DuelController.Pad.cs`, `PadFocus.cs` (not `Build`, `FrameGraphic` or `Draw`), `PadFocus.List.cs`, `ClickTargets.cs`, `ArrowNav.cs`, `DuelController.PadCheck.cs`, `DuelController.PadCheck.Editor.cs` (`PadEditorOnly` and `PadEditorKit` only), new `DuelController.PadCheck.Tour.cs`, new `DuelController.PadCheck.Core.cs` | X1-X9 | full `-padcheck` (143 + X); its app checks |
+| **1 Scenes** | toss, Free Duel, lessons, first-duel offer, lesson result, scout report, B on scenes, Tag setup, Replays, Preparing the lesson | `CampaignScenes.cs`, `TagSetupScreen.cs`, `ReplayBrowser.cs`, `DuelController.Lessons.cs`, new `DuelController.PadCheck.Scenes.cs` | S1-S11 | `-padrows scenes`; its app checks |
+| **2 Campaign** | New game, Locker, Bounties, Trade, the hub's B, Kit's bus, Weekend Cup, hub and Weekend tooltips | `CampaignScreen.cs`, `CampaignScreen.Pad.cs`, `CampaignScreen.Road.cs`, `CampaignScreen.RoadLog.cs`, `CampaignScreen.RoadStand.cs`, `CampaignScreen.Alley.cs`, `CalendarChip.cs`, `WeekendScreen.cs`, `BracketScreen.cs`, new `DuelController.PadCheck.Campaign.cs` | M1-M9 | `-padrows campaign`; its app checks |
+| **3 Album** | the Album as Own with its menu and fields, the Album over the editor, Find in packs in the editor | new `AlbumScreen.Pad.cs`, `AlbumScreen.cs`, `AlbumScreen.Keys.cs`, `AlbumScreen.Cards.cs`, `FindPacksPanel.cs`, `DeckEditor.Pad.cs`, `DeckEditor.FindPacks.cs`, new `DuelController.PadCheck.Album.cs` | A1-A11 | `-padrows album`, `-padrows editor`; its app checks |
+
+Not in any part: the desk and the van (Core's list panel rule covers rows 21 to 23 without touching them), the board, the
+editor's other files, `MenuScreens.cs`, `DuelController.cs`.
+
+#### E.10.9 Needs the main session's word
+
+1. **`docs/PLAYING.md`** (off-limits): its controller section should say which screens the Highlight style now covers
+   and the Album's Start menu. After the build, for the Technical Writer, once the other agent is done with it.
+2. **`-menucheck`** lives in `DuelController.cs` (:821) beside the off-limits menu check work. No part edits it. Whether to
+   rerun it after Core is the main session's call; nothing planned here changes the menu or Settings.
+3. Nothing else: no part needs `WindowSize.cs`, the Settings rows, `DuelController.ResolutionCheck.cs`,
+   `DuelController.WatchShots.cs`, `DuelController.CheckPrefs.cs`, `DuelController.cs` or `docs/BUILDING.md`. Check flags
+   are read in the check files (`Environment.GetCommandLineArgs`, as `-padrows` and `-padmutant` are now).
+
+#### E.10.10 Stays pointer-only after C4c
+
+- **The dev panel (F12):** developer only.
+- **The system's open-file dialog** (Import Cards, Import .ydk in the editor and the Recipe Book): a window of the OS, not
+  the game (`FilePicker.cs:10-17`). On a Deck it does not open at all on Linux, and under Proton it is Windows' dialog, which
+  needs Steam Input's mouse. A pad-only player cannot pick a file.
+- **The board's recent-actions strip:** hover only; the History drawer, a zone, lists the same actions. Whether a framed
+  drawer row fills the card detail was not traced.
+
+So the plain list for the owner: after C4c, a pad-only player can use every screen except the dev panel and the system's
+file dialog (importing a file).
+
+#### E.10.11 Not determined from reading
+
+- Whether pad B over a live duel answers the board's selection underneath (trap 1): read, not tried.
+- The Shop's other views, the Recipe Book's rename, the desk's Used tab and express tiles, a lived-in van: not traced.
+- Whether a History drawer row fills the card detail when framed.
+- Whether Locker, Bounties or Trade show anything on hover only.
+- How Steam Input presents the Deck (G still says assumed).
+
+Default chosen for C4c (2026-12-10, say if one should change): the Album stays on its own highlight (`Own`) and gains a
+Start "Album menu" for its letter keys, rather than the gold frame; B on the campaign hub opens the main menu; B does
+nothing on the coin toss, the first-duel offer and the results (a choice is needed); the toss starts on the side Gus's tip
+names, else Go first; Replays start on the newest replay's Watch; the Locker starts on what is on your plate; a tooltip on
+a thing nothing clicks becomes a stop for the frame, where A does nothing; a list screen's own panel (Sell spares, the
+special order, the slab reveal) uses the frame over the list's screen; Find in packs in the editor uses the frame, not a
+list highlight; Structure decks are left alone (no player reaches them); the board's recent-actions strip stays
+hover-only.
+
 ## F. Build plan
 
 Each stage ships on its own. Each check row must fail without its stage.
@@ -545,7 +956,7 @@ Each stage ships on its own. Each check row must fail without its stage.
 | **C1** | the Controller style setting, `PadFocus`, frame, repeat, legend words, L3 switch; menus, title, settings, campaign map, versus, story, results, brackets, ArrowNav edge handoff | new `PadFocus.cs`, `PadSettings.cs`; `ControllerSupport.cs`, `ControllerBindings.cs`, `InputMode.cs`, `ArrowNav.cs` (edge report), `MenuScreens.cs`, `CampaignScreen.cs` (zones), new `DuelController.PadCheck.cs` | new `-padcheck`; `-controllertest`, `-clickcheck`, `-hovercheck`, `-menucheck` unchanged |
 | **C2** | duel board | `BoardView*.cs`, `PromptPanel.cs`, `PromptDialogs.cs` | `-padcheck` board rows; `-boardcheck`, `-controlscheck`, `-clickcheck` |
 | **C3** | deck editor | `DeckEditor.Focus.cs`, `DeckEditor.Keys.cs`, new `DeckEditor.Pad.cs` | `-focuscheck` and `-controllertest` new rows; `-editorcheck`, `-searchcheck` |
-| **C4** | the rest of E.7, the on-screen keyboard, the 1280x800 pass | the remaining screens, new `PadKeyboard.cs` | `-padcheck` tour rows; screenshots at 1280x800 |
+| **C4** | the rest of E.7, the on-screen keyboard, the 1280x800 pass (C4a, the keyboard, as built in N; C4c, the screens still on the pointer, planned in E.10 with its own parts table) | the remaining screens, new `PadKeyboard.cs` | `-padcheck` tour rows; screenshots at 1280x800 |
 
 **`-pickercheck` rows (P1):**
 1. The YOUR DECK box opens a Picker whose rows begin "# YOUR DECKS" with the current deck ticked. Picking the third row
@@ -620,6 +1031,12 @@ All seven: **Decided (owner, 2026-12-03).**
    chevron. Offered scope: board and card grids, recommended / everywhere / duel board only.) The marker is built in
    C1's focus core with an on/off per screen kind; C2 uses it on the board, C3 in the editor. A `-padcheck` row must
    show the marker sits on the focused item. The shape is our own; nothing is copied from another game.
+
+   **Amended. Decided (owner, 2026-12-05), JAK-97:** gold means "you can act". Playable cards and "Place here" keep
+   gold. The Highlight frame becomes a **white double frame**; the diamond stays gold and keeps its scope (the board and
+   card grids). Empty zone frames go neutral. Legal targets and the picked card get a second cue that is not colour.
+   E.3's gold frame and the C2 and C3 paragraphs below ("gold frame") are read with this change. The exact look is in
+   the JAK-97 "As built" section.
 
 Default chosen (say if one should change): no favourites; the L3 style switch and R3 reader; Button names Auto; an
 in-game on-screen keyboard; editor recipes under a quarter owned shown disabled; MY RECIPES below unlocked in Newest and
@@ -1673,3 +2090,118 @@ before row K8 was added; K8 only takes the shots.) Mutants: `-padrows editor -pa
 A physical pad; Windows; the keyboard from the Recipe Book, shop, Trader, Grading Desk and van fields; the physical-key
 path on a real keyboard (only the test keyboard's text events); long-text scrolling in the preview beyond the fit rule; an
 unlocked screen.
+
+## O. As built (JAK-97 marker, 2026-12-10)
+
+Stage A of the Steam Deck follow-up. The design is in the shared note `jak97-marker-design.md`; decision 8 in H carries the
+owner's word (2026-12-05). Stage B (JAK-77) is planned in E.10 and not built yet.
+
+### What shipped
+
+- **White means "you are here", gold means "you can act".** The Highlight frame is a white double frame: five 2 px bands,
+  outside in a dark edge (`#121620` at 0.9), a white line, a dark gap, a white line and a dark inner edge, 10 px in all.
+  The dark edges carry it on bright surfaces, the white lines on dark ones. The diamond stays gold, on the board and the
+  card grids only.
+- **One recipe, `FocusMark` (in `UiHover.cs`).** The pad frame (`PadFocus`), every list highlight (`ArrowNav.Mark`: the
+  Shop, the Recipe Book and the other lists), the Album cursor, the Grading Desk rows and the Import screen's keys use it.
+  The on-screen keyboard reuses the pad frame, so it follows.
+- **Crisp at 1280x800.** `FocusMarkSnap` snaps the frame once to whole screen pixels and derives every band edge from that,
+  so the lines do not go grey or gap at the 0.667 scale.
+- **Pulse:** only the white lines pulse (1.0 to 0.75 over 1.2 s). Reduced motion: no pulse.
+- **Empty zone frames are neutral** (`Playmat.ZoneNeutral`, `#8C96A8`) on every mat, and so is the seam between the
+  halves. Extra Monster Zones stay violet. "Place here" stays gold.
+- **A second cue besides colour.** During a selection, field cards you can pick wear a "Pick" tag and a picked one
+  "✓ Picked" (upright on the opponent's and on sideways cards). The 45-degree badge on picked cards is gone. A picked
+  row in the decision list starts with "✓ "; rows are always measured with room for it. The pile picker's caption reads
+  "✓ Picked". The target glow holds still in Reduced motion.
+
+### Deviations from the design note
+
+1. **No "+" / "✓" chips on hand cards.** Selections from the hand and the piles open the picker overlay, so a tag on a
+   hand card cannot occur. Row 106 would accept "+", but nothing draws it. `PickTag` draws on the card layer, not as a
+   child of the hand card.
+2. **The "Pick" tag sits inside the card, over the top of its name**, not half outside: outside it would be crossed by the
+   focus frame and collide with the change tags.
+3. **Shop pack spotlight:** the frame is drawn above the enlarged (1.18x) card and sits just inside its border.
+4. `ImportScreen`'s two check getters were changed to read a `FocusMark` (the old ones threw and hung `-importcheck`).
+
+### Review findings and what was done
+
+Code Reviewer (Opus): no blockers. Fixed in the one fix round: the "✓ " prefix was not counted when a row's text was cut
+or paged (now always measured with room for it, row 109); snapping was per band, lagged a frame and could gap (now one
+holder-level snap, resnapped from `PadFocus.Draw`, `ArrowNav.Mark` and before the canvases render; mutant `nosnap`); the shop
+spotlight frame went under the card; check hygiene (textures destroyed, `PickedRow` fails cleanly).
+
+### Test pass findings and what was done
+
+Evidence Collector (Opus), fresh build `build/qa-marker-ev`: no blocker.
+
+Fixed after it (a second, small round, because the first item was a regression):
+
+- **The Album cursor covered the pocket caption** ("×4 · 2 versions") and the rarity mark: the 10 px frame kept the old
+  offsets, so 6 px sat inside the pocket. Now all 10 px are outside a pocket (in the gutter, drawn after every pocket);
+  grid tiles get 6 px out and 4 in (wholly outside would leave the grid). New `-albumcheck` row "JAK-97: the cursor's
+  white double frame covers nothing..." walks the 18 pockets of the first spread and 10 grid tiles; `-albummutant
+  oldcursor` fails it (18 pockets with a band over the caption).
+- Row 104's seam assert could not fail under `goldzones` (the seam colour was set before the mutant). `Playmat.SetTheme`
+  sets the seam again; the mutant now fails the seam too.
+- Three `-hovercheck` row texts said "gold frame"; they now say "white double frame".
+
+Left as found: the two white lines are unequal at the 0.667 scale (outer 1 px, inner 2 px; both distinct in the shots).
+The list-highlight shot exists at 1440x810 only and the picked-row shot at 1280x720 only.
+
+### Owner decisions
+
+Defaults taken; say the word to change one.
+
+1. **One marker everywhere** (taken, as the brief's default): the white double frame for the pad frame and every list
+   highlight, menus included. Offered: gold kept in menus and lists.
+2. **The "Pick" tag covers the top of a field card's name** while a selection is open ("✓ Picked" hides most of it; the
+   detail panel still names the card). Recommended: keep. Offered: a smaller tag, or shape only.
+3. **Editor ring:** the white 3 px selection ring stays (it shows for the mouse too). Offered: the double frame there too.
+4. **Pulse:** kept, white lines only, off in Reduced motion. Offered: no pulse.
+5. **Seam** between the halves: neutral too. Offered: keep it gold.
+6. **White** is pure `#FFFFFF` in both themes. Offered: the theme's card-focus tint in Back Alley.
+7. **Thickness** 10 px. Offered: 12 px with 3 px lines (bolder, covers more).
+8. **Diamond:** unchanged, board and card grids only.
+9. **Two highlights at once** (the Album filter panel with a pocket; the keyboard over a Picker row) existed before and
+   now look the same as each other. Recommended: fix in stage B with the Album (one stays, the other dims). Ticket filed.
+
+### Checked by
+
+- **Evidence Collector, fresh build `build/qa-marker-ev`** (muted, fresh `-mods`): `-padcheck` 153 ok / 0 failed at
+  1280x800, 1920x1080, 1024x768, 1680x1050, 2560x1440 and 1440x810, and at 1280x800 with Reduced motion. `-layoutcheck`
+  85, `-pickercheck` 71, `-editorcheck` 220, `-focuscheck` 94, `-rescheck` 63 (run without size flags), `-boardcheck` 24,
+  `-matcheck` 8, `-themecheck` 98, `-pilecheck` 21, `-controlscheck` 40, `-shopcheck` 175, `-aboutcheck` 39,
+  `-importcheck` 65, `-copiescheck` 69, `-stylecheck` 18, `-ordercheck` 10, `-alleycheck` 233: all 0 failed.
+  `-clickcheck` 25 and 1 (known). `-albumcheck` 452 and 4: the 3 known (JAK-43, two JAK-45) and one text-rule row that
+  depends on the cards drawn (JAK-110; the unchanged build passes or fails it by content).
+- **Mutants** (`-padmutant`, 1280x800): goldframe fails 100, 101, 102; whitediamond 100; noedge 100, 101, 102; nolines 34,
+  102; nosnap 102; oldmark 103; goldzones 104; neutralplace 105; notags 106, 107; oldpicked 107, 109; pulsemotion 108;
+  notickroom 109. None fails nothing.
+- **After the Album fix, build `build/qa-marker2`:** rerun by the session at 1280x800: `-padcheck` 153 ok / 0 failed;
+  `-albumcheck` 3 failed (the known JAK-43 and two JAK-45), the new JAK-97 row ok (28 spots, 0 covered). The builder
+  ran the same at 1920x1080 and the `oldcursor` and `goldzones` mutants. The other checks were not rerun on this build
+  (it differs from `qa-marker-ev` in `AlbumScreen.Book.cs`, `Playmat.SetTheme`, and check code only); `-hovercheck` was
+  not run after its three row texts changed.
+- **Opened by the session:** the marker on the bright and dark panel, the list highlight, the shop pack spotlight, the
+  picked row, the "✓ Picked" card, and the Album cursor before and after the fix (first pocket, bottom-right pocket, a
+  grid tile) at 1280x800. The Evidence Collector opened about 30 more (mats `vera` and `infernity`, zones, tags, picker,
+  keyboard, settings, the editor, the Deck menu at 1024, 1920 and 2560).
+- Harness tests were not run: nothing under `src/`, `campaign/`, `personalities/` or `decks/` changed.
+
+### Not verified
+
+- A real pad, a Steam Deck, fullscreen, Windows. Audio (every run was muted).
+- A Retina 2x window; a scale below 0.5.
+- A long list scrolling with the frame on it was not watched (row 43 holds a list and passes, but takes no pictures).
+- Field Spell art brightening a mat half under the frame (no card pictures in checks' mats).
+- A selection with many field cards (the staged one had 6), the opponent's hand as targets, a defence-position monster
+  in the tag geometry row.
+- The pile picker's "✓ Picked" caption (the picker closes on a single pick).
+- The Grading Desk row frame on the real screen by pad (its shots are in mouse mode). By geometry the top band may touch
+  the tallest letters of the card name by about 1 px.
+- The Album's spread view and front page cursor after the fix (same 10 px outward, but a later neighbour may draw over it).
+- Rows 100 and 103 read colours and structure, not pixels; row 102 scans one side of one test button. A frame hidden
+  behind something on a real screen would pass them; the screenshots are the check for that.
+- `-rewardscheck` and `-menucheck` were not run (known failures, JAK-82 and the muted sound rows).

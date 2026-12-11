@@ -132,6 +132,8 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the kind of list last stepped: "list" (rows and pages), "rows" or "grid" (things laid out).</summary>
         public static string LastHelper { get; private set; } = "";
         public static RectTransform? LastMarked { get; private set; }
+        /// <summary>For checks: forgets the last thing framed (a check that framed a row of its own and destroyed it).</summary>
+        internal static void DebugForgetMarked() => LastMarked = null;
         private static int Stepped(int to) { if (to >= 0) LastStep = to; return to; }
 
         /// <summary>The pad's d-pad and A aren't the list's through this frame (the Highlight frame is out on the buttons around it).</summary>
@@ -339,8 +341,10 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// A gold frame behind a card (<paramref name="marker"/>, made on first use under <paramref name="parent"/>) to show the
-        /// keyboard's highlight; hidden when <paramref name="target"/> is null.
+        /// The keyboard's (and the controller's, in a list) highlight: the white double frame (<see cref="FocusMark"/>, JAK-97)
+        /// over a card or row (<paramref name="marker"/>, made on first use under <paramref name="parent"/>), grown by
+        /// <paramref name="border"/> so the frame's 10 px straddle the target's edge (border px outside, the rest over the
+        /// target's own edge); hidden when <paramref name="target"/> is null.
         /// </summary>
         public static void Mark(ref RectTransform? marker, RectTransform parent, RectTransform? target, float border = 8)
         {
@@ -353,8 +357,8 @@ namespace YgoCampaign.Game
             if (marker == null)
             {
                 marker = Ui.Rect("KeyHighlight", parent);
-                var image = Ui.Image(marker, UiTheme.Current.Gold);
-                image.raycastTarget = false;
+                if (FocusMark.DebugOldLook) Ui.Image(marker, UiTheme.Current.Gold).raycastTarget = false; // (a mutant: the old gold fill)
+                else FocusMark.Build(marker);
                 marker.gameObject.AddComponent<KeyFrame>(); // hidden while the mouse is in use
             }
             marker.gameObject.SetActive(true);
@@ -367,9 +371,11 @@ namespace YgoCampaign.Game
             marker.sizeDelta = target.sizeDelta + new Vector2(border * 2, border * 2);
             marker.localRotation = Quaternion.identity;
             marker.localScale = Vector3.one;
-            // Just behind the card, so only the border shows (last first, so the card's index is read after the move).
+            // Just above the card (last first, so the card's index is read after the move): the frame is drawn over the card's
+            // edge, never hidden behind it. (The old gold fill sat just behind it, so only a ring showed.)
             marker.SetAsLastSibling();
-            marker.SetSiblingIndex(target.GetSiblingIndex());
+            marker.SetSiblingIndex(FocusMark.DebugOldLook ? target.GetSiblingIndex() : target.GetSiblingIndex() + 1);
+            FocusMark.Resnap(marker); // (the bands' pixel edges from where it is now, this frame)
         }
     }
     /// <summary>A row or tile of an ArrowNav list (<see cref="ArrowNav.MarkRow"/>): its highlight, not the Highlight frame, reaches it.</summary>

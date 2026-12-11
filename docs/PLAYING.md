@@ -61,7 +61,8 @@ Duel Circuit plays like Master Duel: **click a card to act with it.**
 1. Click a card in your hand or on the field.
 2. A small menu opens beside it with what it can do now: **Summon**, **Set**, **Activate**, **Attack**, **To Defense**...
 3. Click the action you want.
-4. If the game needs a target or material, the cards you can pick glow. Click one.
+4. If the game needs a target or material, the cards you can pick glow and wear a small "Pick" tag. Click one. A card
+   you picked reads "✓ Picked".
 5. When you place a card, the zones it can go to light up ("Place here"). Click one. This matters for decks that care
    about columns, like Mekk-Knights.
 
@@ -639,7 +640,7 @@ button hints appears along the bottom. Move the mouse and the controller's point
 | Style | How it works |
 |---|---|
 | **Cursor** | The left stick moves a pointer and **A** clicks. The D-pad jumps the pointer to the nearest button or card in that direction. It works on every screen. If you chose it before, you keep it. |
-| **Highlight** | A gold frame sits on one item at a time. The D-pad or the left stick moves it from item to item, and **A** chooses. There is no pointer. It covers the duel board and the screens listed below under "Where Highlight is used". Every other screen still uses the pointer. This is the style you have if you never chose one. |
+| **Highlight** | A white double frame sits on one item at a time. The D-pad or the left stick moves it from item to item, and **A** chooses. There is no pointer. It covers the duel board and the screens listed below under "Where Highlight is used". Every other screen still uses the pointer. This is the style you have if you never chose one. |
 
 **To choose a style:** open **Settings**, scroll to **CONTROLLER** and press **Controller style**. Each press switches
 between Cursor and Highlight. The choice is saved.
@@ -649,6 +650,10 @@ highlight style" or "L3 cursor style"). It is a button like any other, so you ca
 button" below).
 
 A saved choice is never changed. If you chose Cursor, you stay on Cursor. If you never chose, you start on Highlight.
+
+**White and gold.** In the Highlight style the white frame means "you are here". Gold means "you can act": a card you
+can play, a zone that says "Place here". The frame stays white on every screen, so you can tell it from a gold cue. With
+**Reduced motion** on, the frame's lines hold still instead of pulsing.
 
 #### The Cursor style's buttons
 
@@ -685,7 +690,8 @@ A saved choice is never changed. If you chose Cursor, you stay on Cursor. If you
 - **The stick.** Push it clearly along one axis. A push near a diagonal does nothing.
 - **Edges.** A held direction stops at the edge of a group of items. Let go and press again to cross to the next group.
 - **Settings.** Press **Left** or **Right** on a row to change its value. **A** steps it forward. A volume moves 5% a step.
-- **Shop, Recipe Book and the other lists.** The list keeps its own gold highlight, and the stick and a held D-pad step it.
+- **Shop, Recipe Book and the other lists.** The list keeps its own highlight, the same white double frame drawn over the row
+  or card, and the stick and a held D-pad step it.
   At the top or bottom of the list, the frame goes out to the buttons around it (Back, Buy, Build...). Move toward the
   list and the highlight goes back in.
 - **The hints along the bottom** name the buttons for the screen you are on.
@@ -699,8 +705,8 @@ A saved choice is never changed. If you chose Cursor, you stay on Cursor. If you
 | Shop, Recipe Book, Moth's van, Grading Desk, Card Trader, Scorebook, About, Import Cards | The list's highlight, then the frame on the buttons around it |
 | Every Picker (the lists that open from a select box) | The Picker's own highlight. The stick steps it too. |
 | Story scenes | **A** shows the next line and **B** skips |
-| The duel board | The frame, with a gold diamond at its lower right corner. See "The duel board in the Highlight style" below. |
-| The deck editor | The frame, with a gold diamond on the focused card. See "The deck editor in the Highlight style" below. |
+| The duel board | The white frame, with a gold diamond at its lower right corner. See "The duel board in the Highlight style" below. |
+| The deck editor | The white frame, with a gold diamond on the focused card. See "The deck editor in the Highlight style" below. |
 
 These screens still use the pointer in the Highlight style: Find in packs (and the questions it opens in the deck editor),
 the Album, the Road page, the Weekend Cup, the Free Duel and Tag Duel setup, Replays, the card detail, lessons, the scout
@@ -710,8 +716,10 @@ Cursor style. The Album keeps its own highlight, which the D-pad moves. **L3** s
 
 #### The duel board in the Highlight style
 
-In the Highlight style you play a duel without the pointer. A gold frame, with a gold diamond at its lower right corner, sits
-on one card, zone, pile or button. The card you frame fills the detail panel on the right, as if you had pointed at it.
+In the Highlight style you play a duel without the pointer. A white double frame, with a gold diamond at its lower right
+corner, sits on one card, zone, pile or button. The card you frame fills the detail panel on the right, as if you had pointed at it.
+Empty zones are outlined in grey on every mat, and the Extra Monster Zones in violet. Only a zone that says "Place here"
+turns gold.
 
 **Where the frame goes.** The D-pad or the left stick moves it between your hand, your two rows of the field, the
 opponent's two rows, the piles (Deck, Extra Deck, Graveyard and banished cards, yours and theirs) and the decision list with
@@ -734,7 +742,9 @@ A held direction stops where your hand meets your field and where your field mee
 
 - **Your turn.** The frame starts on the first card in your hand you can play. With none, it starts on the turn disc.
 - **A selection** (cards to pick, targets, tributes, a zone). The frame reaches only the legal cards or zones, plus the
-  decision's **Finish** and **Cancel**. **A** picks or drops a card. A card you cannot pick is skipped.
+  decision's **Finish** and **Cancel**. **A** picks or drops a card. A card you cannot pick is skipped. On the field, each
+  card you can pick wears a "Pick" tag, and a picked one reads "✓ Picked". In a decision list a picked row starts with
+  "✓ ". The tags show in mouse and keyboard play too.
 - **A question that needs your answer** (Yes or No, Chain, position, "Use which effect?", a card list) takes the frame. When you
   have answered, the frame goes back to the card it was on. The frame is trapped in the window until you answer. The "Use which effect?" window starts on **OK**, and **LB** / **RB** change its tab.
   Concede starts on **Keep playing**.
@@ -759,7 +769,7 @@ roams the whole board to read. **A** and **X** click nothing then, except **▲ 
 
 #### The deck editor in the Highlight style
 
-In the Highlight style you build a deck without the pointer. A gold frame sits on one item at a time. On a card it has a
+In the Highlight style you build a deck without the pointer. A white double frame sits on one item at a time. On a card it has a
 gold diamond at its lower right corner, and the white ring the mouse and keys show is hidden while the frame is up. The
 card you frame fills the card panel on the left, as if you had pointed at it.
 

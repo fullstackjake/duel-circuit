@@ -236,6 +236,7 @@ namespace YgoCampaign.Game
             var notes = new Dictionary<string, string>();
             var oks = new Dictionary<string, bool>();
             void Note(string row, string text, bool ok) { notes[row] = text; oks[row] = ok; }
+            bool zoneShot = false;
             bool extrasDone = false, menuChecked = false, zoneChecked = false, targetChecked = false, yesnoChecked = false;
             string roamKey = "";
             bool viewerChecked = false;
@@ -315,6 +316,7 @@ namespace YgoCampaign.Game
                         yield return atMain();
                         if (_view.Prompt.Current != set) continue;
                     }
+                    if (byPad && !extras && shots && !zoneShot && set.Title.StartsWith("Choose a zone")) { zoneShot = true; yield return ZoneShots(); }
                     if (byPad && !extras && shots && _view.Dialogs.Kind == "field" && !set.Title.StartsWith("Select the attack target") && !targetChecked)
                     {
                         targetChecked = true;
@@ -551,6 +553,8 @@ namespace YgoCampaign.Game
                 yield return CostRow();
                 // 62. The hint strip beside the hand: clear of every hand card and of the decision list (this size).
                 yield return StripRow();
+                // 107 to 109 (JAK-97), last: a staged pick over the decision, the decision put back after.
+                yield return PickedRow(set, true);
                 yield return NavigateTo(() => HandView(PbStratos));
                 _paused = false;
             }
@@ -881,6 +885,121 @@ namespace YgoCampaign.Game
                 stripOk &= shown && hand > 0 && hits == 0 && !promptHit && text.Contains("  ·  ") && text.Split(new[] { "  ·  " }, StringSplitOptions.None).Length >= 3;
             }
 
+            // A zone choice's shots (JAK-97): the slots gold, the empty zones neutral, the frame on a slot, on the default mats, then
+            // on vera (the brightest picture mat) and infernity (the darkest); the mats put back.
+            IEnumerator ZoneShots()
+            {
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("zone-space");
+                var was0 = _view.Mat.DebugSave(0);
+                var was1 = _view.Mat.DebugSave(1);
+                foreach (var name in new[] { "vera", "infernity" })
+                {
+                    var picture = Playmat.LoadCustom(name);
+                    if (picture == null) { Debug.Log($"pad check: no mat picture \"{name}\" for the zone shots"); continue; }
+                    _view.Mat.SetTheme(0, Playmat.SpaceYou, picture);
+                    _view.Mat.SetTheme(1, Playmat.SpaceThem, picture);
+                    yield return new WaitForSecondsRealtime(0.2f);
+                    yield return Shot($"zone-{name}");
+                    // (The mats as they were before this picture goes: nothing draws it when it's destroyed.)
+                    _view.Mat.DebugRestore(0, was0);
+                    _view.Mat.DebugRestore(1, was1);
+                    Destroy(picture);
+                }
+                yield return k.Frames(2);
+            }
+
+            // 107 (N9), 108 (N10). A staged multi-pick over the decision (every card on the field, pick 1 or 2; nothing answered):
+            // A on Blue-Eyes turns its tag into "✓ Picked", no 45 degree badge, its decision row reads "✓ ..."; in Reduced motion
+            // the pick glows hold still. Screenshots at this size either way.
+            IEnumerator PickedRow(ChoiceSet set, bool check)
+            {
+                var multi = new ChoiceSet { Title = "Select 1 or 2 cards", Detail = "A staged selection: the check answers nothing.", Mode = ChoiceMode.Multi, Min = 1, Max = 2,
+                    Prompt = new SelectCardPrompt { Min = 1, Max = 2 } };
+                for (int p = 0; p < 2; p++)
+                {
+                    var pb = _board.Players[p];
+                    for (int i = 0; i < pb.Monsters.Count; i++)
+                        if (pb.Monsters[i] is FieldCard m) multi.Choices.Add(new Choice { Label = _cardPack!.Get(m.Code)?.Name ?? "a monster", Card = new CardRef(m.Code, (byte)p, Location.MZone, (uint)i) });
+                    for (int i = 0; i < pb.SpellTraps.Count && i < 6; i++)
+                        if (pb.SpellTraps[i] is FieldCard t) multi.Choices.Add(new Choice { Label = t.IsFaceUp ? _cardPack!.Get(t.Code)?.Name ?? "a card" : "a Set card", Card = new CardRef(t.Code, (byte)p, Location.SZone, (uint)i) });
+                }
+                int a0 = Answers();
+                _view.ShowChoices(multi, false);
+                yield return k.Frames(5);
+                yield return NavigateTo(() => MonsterView(0, PbBlueEyes));
+                var key = _view.DebugPadKey;
+                int index = multi.Choices.FindIndex(c => c.Card is { } r && BoardView.PadKey(r.Controller, r.Location, (int)r.Sequence) == key);
+                yield return k.Press(GamepadButton.South);
+                yield return k.Frames(5);
+                var tags = _view.DebugPickTags;
+                string tagText = tags.TryGetValue(key, out var t1) ? t1.text : "(none)";
+                int others = tags.Count(p => p.Key != key && p.Value.text == "Pick");
+                int diamonds = _view.DebugPickedDiamonds;
+                bool picked = index >= 0 && _view.Prompt.IsSelected(index);
+                int slot = index >= 0 ? _view.Prompt.DebugSlotOf(index) : -1;
+                var rowLabel = slot >= 0 ? _view.Prompt.DebugRowLabel(slot) : "(not shown)";
+                yield return new WaitForSecondsRealtime(0.2f);
+                yield return Shot("picked");
+                if (check)
+                {
+                    Note("107", $"(N9) a multi-pick: A on {key} picked it ({picked}); its tag reads \"{tagText}\", {others} other cards still \"Pick\" of {multi.Choices.Count - 1}; 45 degree badges {diamonds}; its decision row reads \"{Short(rowLabel)}\"",
+                        picked && tagText == "✓ Picked" && others == multi.Choices.Count - 1 && diamonds == 0 && rowLabel.StartsWith("✓ "));
+                    // 108 (N10). Reduced motion: the pick glows hold (then, without it, they breathe: the measure sees a pulse).
+                    FxSettings.ReducedMotionOverride = true;
+                    yield return k.Frames(2);
+                    float lo = float.MaxValue, hi = float.MinValue, plo = float.MaxValue, phi = float.MinValue;
+                    int glows = 0;
+                    for (float t = 0; t < 0.7f; t += Time.unscaledDeltaTime)
+                    {
+                        var a = _view.DebugPickGlowAlphas();
+                        glows = Math.Max(glows, a.Count);
+                        if (a.Count > 0) { lo = Mathf.Min(lo, a[0]); hi = Mathf.Max(hi, a[0]); }
+                        yield return null;
+                    }
+                    FxSettings.ReducedMotionOverride = false;
+                    for (float t = 0; t < 0.9f; t += Time.unscaledDeltaTime)
+                    {
+                        var a = _view.DebugPickGlowAlphas();
+                        if (a.Count > 0) { plo = Mathf.Min(plo, a[0]); phi = Mathf.Max(phi, a[0]); }
+                        yield return null;
+                    }
+                    FxSettings.ReducedMotionOverride = null;
+                    Note("108", $"(N10) Reduced motion: {glows} pick glows; the first's alpha stays {lo:0.000}..{hi:0.000} over 0.7 s (without it {plo:0.000}..{phi:0.000})",
+                        glows > 0 && hi - lo < 0.01f && phi - plo > 0.05f);
+                    // 109. A picked decision row loses no line: a label that just fits three lines alone but not with "✓ " before
+                    // it (short words to the limit) is laid out with room for the tick (cut in the middle, its end kept), so
+                    // picked, every line of it still shows.
+                    {
+                        var longLabel = _view.Prompt.DebugLabelAtLimit(new[] { new[] { "aa", "bbb", "c", "dddd", "ee", "f" }, new[] { "word" }, new[] { "mm", "n" }, new[] { "abcdefghij" }, new[] { "Special", "Summon", "from", "your", "Deck" }, new[] { "i", "ii", "iii" } }, out var why);
+                        if (longLabel == null) Note("109", $"a picked decision row loses no line: no label at the limit was found ({why})", false);
+                        else
+                        {
+                            var list = new ChoiceSet { Title = "Declare (staged)", Detail = "A staged list: the check answers nothing.", Mode = ChoiceMode.Multi, Min = 1, Max = 1,
+                                Prompt = new AnnounceNumberPrompt() };
+                            list.Choices.Add(new Choice { Label = longLabel });
+                            list.Choices.Add(new Choice { Label = "Another" });
+                            _view.ShowChoices(list, false);
+                            yield return k.Frames(3);
+                            int s0 = _view.Prompt.DebugSlotOf(0);
+                            bool fitsBefore = _view.Prompt.DebugSlotFits(s0);
+                            _view.Prompt.ClickChoice(0);
+                            yield return k.Frames(3);
+                            int s1 = _view.Prompt.DebugSlotOf(0);
+                            var shown = _view.Prompt.DebugRowLabel(s1);
+                            bool fits = _view.Prompt.DebugSlotFits(s1);
+                            yield return Shot("picked-row");
+                            string end = longLabel.Substring(longLabel.Length - 8);
+                            Note("109", $"a picked decision row loses no line ({why}): a {longLabel.Length}-character label at the three-line limit fits its row unpicked ({fitsBefore}); picked it reads \"...{shown.Substring(Math.Max(0, shown.Length - 40))}\" ({shown.Length} characters, the tick first {shown.StartsWith("✓ ")}, its end \"{end}\" kept {shown.EndsWith(end)}) and every line fits its row ({fits})",
+                                fitsBefore && fits && shown.StartsWith("✓ ") && shown.EndsWith(end));
+                        }
+                    }
+                }
+                _view.ShowChoices(set, false);
+                yield return k.Frames(5);
+                if (check && Answers() != a0) Note("107", "(N9) the staged multi-pick answered something", false);
+            }
+
             // 59. A zone choice: exactly the legal empty zones may have the focus (walked with the D-pad).
             IEnumerator ZoneRow(ChoiceSet set)
             {
@@ -896,6 +1015,23 @@ namespace YgoCampaign.Game
                     if (key.StartsWith("c") || key.StartsWith("p")) { seen.Add(key); legalOnly &= legal.Contains(key); }
                 }
                 bool empty = legal.All(key => _view.DebugPadView(key) is RectTransform v && v.name == "ZoneTarget");
+                // 105 (N7). "Place here" keeps its gold (JAK-97: gold is "you can act"): every legal slot gold with its words.
+                {
+                    var looks = new List<string>();
+                    bool gold = legal.Count > 0;
+                    foreach (var key in legal)
+                    {
+                        var v = _view.DebugPadView(key);
+                        var img = v != null ? v.GetComponent<Image>() : null;
+                        var words = v != null ? v.GetComponentInChildren<Text>()?.text ?? "" : "";
+                        var c = img != null ? img.color : Color.clear;
+                        bool ok = v != null && v.name == "ZoneTarget" && Mathf.Abs(c.r - 1f) < 0.02f && Mathf.Abs(c.g - 0.79f) < 0.02f && Mathf.Abs(c.b - 0.25f) < 0.02f && Mathf.Abs(c.a - 0.75f) < 0.02f && words == "Place\nhere";
+                        gold &= ok;
+                        looks.Add($"{key} {ColorUtility.ToHtmlStringRGBA(c)} \"{words.Replace("\n", " ")}\" ({ok})");
+                    }
+                    Note("105", $"(N7) \"Place here\" keeps its gold in a zone choice: {string.Join("; ", looks)}", gold);
+                }
+                yield return ZoneShots();
                 Note("59", $"a zone choice ({set.Choices.Count} zones): the focusable board items are {string.Join(" ", items)} (legal {string.Join(" ", legal)}); empty zone slots ({empty}); the D-pad went over {string.Join(" ", seen)} (legal only {legalOnly})",
                     items.Count > 0 && items.All(legal.Contains) && legal.All(items.Contains) && empty && legalOnly && seen.Count >= Math.Min(2, legal.Count));
             }
@@ -918,6 +1054,27 @@ namespace YgoCampaign.Game
                     if (walk.Count == 0 || walk[walk.Count - 1] != key) walk.Add(key);
                 }
                 var legalCount = set.Choices.Count(c => c.Card != null);
+                // 106 (N8). Each legal card (and no other) wears a "Pick" tag: upright, inside the card, its top 5 px below the card's.
+                {
+                    var legalKeys = new HashSet<string>(set.Choices.Where(c => c.Card != null).Select(c => BoardView.PadKey(c.Card!.Value.Controller, c.Card!.Value.Location, (int)c.Card!.Value.Sequence)));
+                    var tags = _view.DebugPickTags;
+                    var looks = new List<string>();
+                    bool ok = legalKeys.Count > 0;
+                    foreach (var key in legalKeys)
+                    {
+                        if (!tags.TryGetValue(key, out var t)) { looks.Add($"{key} no tag"); ok = false; continue; }
+                        float scale = t.screen.height / 22f;
+                        float top = (t.card.yMax - t.screen.yMax) / scale;
+                        bool inside = t.screen.xMin >= t.card.xMin - 0.5f && t.screen.xMax <= t.card.xMax + 0.5f && t.screen.yMin >= t.card.yMin - 0.5f && t.screen.yMax <= t.card.yMax + 0.5f;
+                        bool tagOk = (t.text == "Pick" || t.text == "+") && t.fontSize >= 14 && Mathf.Abs(t.rotZ) < 0.5f && inside && Mathf.Abs(top - 5f) <= 1f;
+                        ok &= tagOk;
+                        looks.Add($"{key} \"{t.text}\" {t.fontSize}px turned {t.rotZ:0} top {top:0.0} inside {inside} ({tagOk})");
+                    }
+                    var stray = tags.Keys.Where(key => !legalKeys.Contains(key)).ToList();
+                    bool theirs = legalKeys.Any(key => key.StartsWith("c1:") && tags.ContainsKey(key));
+                    Note("106", $"(N8) a target selection: {legalKeys.Count} legal cards tagged: {string.Join("; ", looks)}; tags on other cards {stray.Count}; an opponent's card tagged upright ({theirs})",
+                        ok && stray.Count == 0 && theirs);
+                }
                 Note("50", $"a target selection (\"{Short(set.Title)}\", {legalCount} legal): 32 D-pad presses went {string.Join(" > ", walk.Take(12))}{(walk.Count > 12 ? " ..." : "")}; never an illegal card ({legalOnly}; PadFocus at most {PadFocus.DebugMaxCostMs:0.0} ms a frame)",
                     legalOnly && walk.Count >= 2);
                 yield return NavigateTo(() => ChoiceView(set, r => r.Controller == 1));
@@ -1080,6 +1237,9 @@ namespace YgoCampaign.Game
                     yield return Shot("yesno");
                     _view.ShowChoices(real, false);
                     yield return k.Frames(5);
+                    // The staged pick's shots at this size (last, the decision put back after).
+                    if (real != null) yield return PickedRow(real, false);
+                    else Note("107", "(N9) no decision up for the 1920x1080 picked shot", false);
                     _paused = false;
                 }
                 yield return PlayTurn(true, byPadBig, extras: false, shots: true, atMain: BigShots);
@@ -1093,7 +1253,7 @@ namespace YgoCampaign.Game
             }
             yield return Size(w0, h0, m0);
 
-            foreach (var row in new[] { "49", "50", "51", "52", "53", "54" })
+            foreach (var row in new[] { "49", "50", "51", "52", "53", "54", "105", "106", "107", "108", "109" })
                 report($"{row}. {(notes.TryGetValue(row, out var t) ? t : "(not reached in the pad run)")}", oks.TryGetValue(row, out var ok) && ok);
             bool Same(List<byte[]> a, List<byte[]> b) => a.Count == b.Count && a.Zip(b, (x, y) => x.SequenceEqual(y)).All(e => e);
             bool covered = mouseSteps.Contains("disc Summon") && mouseSteps.Contains("target") && mouseSteps.Contains("attack target") && mouseSteps.Contains("decline");

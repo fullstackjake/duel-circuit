@@ -209,6 +209,63 @@ namespace YgoCampaign.Game
         public event Action? Cancelled;
         public bool IsSelected(int index) => _toggled.Contains(index);
 
+        /// <summary>A picked row's prefix (JAK-97): a cue in words beside the fill colour.</summary>
+        private const string Tick = "✓ ";
+        /// <summary>For checks (`-padmutant oldpicked`): picked rows without their "✓ "; (`-padmutant notickroom`): rows measured
+        /// without room for it.</summary>
+        internal static bool DebugNoTick, DebugNoTickRoom;
+
+        /// <summary>
+        /// For checks: a label of whole words from <paramref name="words"/> that just fits three lines on its own but not with the
+        /// "✓ " before it (null if none is found); and whether a shown slot's label fits its row (its text's height at most the
+        /// row's label rect).
+        /// </summary>
+        public string? DebugLabelAtLimit(string[][] patterns, out string why)
+        {
+            var label = _slots[0].label;
+            float line = LabelHeight(label, "Ag"), limit = 3 * line + 1;
+            var notes = new List<string>();
+            foreach (var words in patterns)
+            {
+                // Grown a character at a time (from the words, spaced), so the step past the limit is never a whole word.
+                var pattern = string.Join(" ", words) + " ";
+                string text = "";
+                for (int i = 0; i < 2000; i++)
+                {
+                    var next = text + pattern[i % pattern.Length];
+                    if (next.EndsWith(" ")) { text = next; continue; }
+                    if (LabelHeight(label, Tick + next) > limit)
+                    {
+                        if (LabelHeight(label, next) <= limit) { why = $"\"{words[0]}...\" at {next.Length} characters"; return next; }
+                        notes.Add($"\"{words[0]}...\" both at {next.Length}");
+                        break;
+                    }
+                    text = next;
+                }
+            }
+            why = $"none: {string.Join(", ", notes)} (width {label.rectTransform.rect.width:0}, line {line:0.0}, tick alone {LabelHeight(label, Tick):0.0})";
+            return null;
+        }
+        public bool DebugSlotFits(int slot)
+        {
+            if (slot < 0 || slot >= _slots.Count) return false;
+            var label = _slots[slot].label;
+            return LabelHeight(label, label.text) <= label.rectTransform.rect.height + 0.5f;
+        }
+
+        /// <summary>For checks: the label a shown row slot reads now ("" when the slot is hidden), and the slot showing a choice.</summary>
+        public string DebugRowLabel(int slot) => slot >= 0 && slot < _slots.Count && _slots[slot].Item1.gameObject.activeSelf ? _slots[slot].Item3.text : "";
+        public int DebugSlotOf(int choice)
+        {
+            if (_set == null) return -1;
+            for (int slot = 0; slot < PerPage; slot++)
+            {
+                int i = PageStart(_page) + slot;
+                if (slot < RowsOn(_page) && i < _visible.Count && _visible[i] == choice) return slot;
+            }
+            return -1;
+        }
+
         public void Confirm()
         {
             if (_set?.Mode == ChoiceMode.Order)
@@ -263,7 +320,9 @@ namespace YgoCampaign.Game
                 if (!on) continue;
                 var choice = set.Choices[_visible[i]];
                 var (text, h) = _rows[i];
-                label.text = text;
+                bool picked = _toggled.Contains(_visible[i]) || choice.AlreadySelected;
+                // A pick says so in words too, not only by its fill (JAK-97).
+                label.text = picked && !DebugNoTick ? Tick + text : text;
                 SetTop((RectTransform)button.transform, y, h);
                 y += h + 4;
                 image.color = _toggled.Contains(_visible[i]) ? Toggled : choice.AlreadySelected ? Picked : Idle;
@@ -332,11 +391,13 @@ namespace YgoCampaign.Game
             _pageStarts.Clear();
             var label = _slots[0].label;
             float line = LabelHeight(label, "Ag");
+            // Every row is measured with the "✓ " a pick puts before it (JAK-97), so a pick never pushes its last line out.
+            string tick = DebugNoTickRoom ? "" : Tick;
             foreach (int v in _visible)
             {
                 string text = set.Choices[v].Label;
-                if (LabelHeight(label, text) > 3 * line + 1) text = MiddleCut(label, text, 3 * line + 1);
-                _rows.Add((text, Mathf.Max(ButtonHeight, Mathf.Ceil(LabelHeight(label, text)) + 8)));
+                if (LabelHeight(label, tick + text) > 3 * line + 1) text = MiddleCut(label, text, 3 * line + 1, tick);
+                _rows.Add((text, Mathf.Max(ButtonHeight, Mathf.Ceil(LabelHeight(label, tick + text)) + 8)));
             }
             float room = Room - 84 - 64;
             float used = 0;
@@ -352,12 +413,12 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The text cut in the middle ("start … end") to fit <paramref name="height"/>.</summary>
-        private string MiddleCut(Text label, string text, float height)
+        private string MiddleCut(Text label, string text, float height, string prefix = "")
         {
             int tail = Math.Min(24, text.Length / 3);
             string end = text.Substring(text.Length - tail);
             string start = text.Substring(0, text.Length - tail);
-            while (start.Length > 1 && LabelHeight(label, start.TrimEnd() + " … " + end) > height)
+            while (start.Length > 1 && LabelHeight(label, prefix + start.TrimEnd() + " … " + end) > height)
                 start = start.Substring(0, char.IsLowSurrogate(start[start.Length - 1]) ? start.Length - 2 : start.Length - 1);
             return start.TrimEnd() + " … " + end;
         }

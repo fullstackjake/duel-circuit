@@ -174,17 +174,44 @@ namespace YgoCampaign.Game
             _emptyButton2 = Ui.BoxButton(_empty, 598, 52, 200, 40, "Open its checklist", () => EmptyAction(1), TextRole.Label);
             _empty.gameObject.SetActive(false);
 
-            _cursorFrame = Ui.Rect("KeyHighlight", _book);
-            _cursorFrame.gameObject.AddComponent<KeyFrame>();
-            foreach (var (ax, ay, bx, by, w, h) in new[] { (0f, 1f, 1f, 1f, 0f, 2f), (0f, 0f, 1f, 0f, 0f, 2f), (0f, 0f, 0f, 1f, 2f, 0f), (1f, 0f, 1f, 1f, 2f, 0f) })
-            {
-                var bar = Ui.Stretched("Edge", _cursorFrame, new Vector2(ax, ay), new Vector2(bx, by));
-                bar.sizeDelta = new Vector2(w, h);
-                bar.pivot = new Vector2(ax == bx ? ax : 0.5f, ay == by ? ay : 0.5f);
-                Ui.Image(bar, T.Gold).raycastTarget = false;
-            }
+            _cursorFrame = CursorFrame(_book);
             _cursorFrame.gameObject.SetActive(false);
         }
+
+        /// <summary>
+        /// The keyboard's cursor frame (made once, moved onto a pocket or a stop): the white double frame (FocusMark, JAK-97)
+        /// wholly outside the pocket. Its holder is placed 4 px out from the pocket (PlaceCursor, and the spreads' and the front
+        /// page's placing); the bands sit on a "Mark" child grown <see cref="CursorMarkOut"/> px more, so all 10 px of them are
+        /// outside: a pocket's caption ("x4 · 2 versions", the rarity mark) runs to its bottom edge and its chips start 6 px
+        /// from its top. Static, so -padcheck can build one on its own panel.
+        /// </summary>
+        internal static RectTransform CursorFrame(Transform parent)
+        {
+            var frame = Ui.Rect("KeyHighlight", parent);
+            frame.gameObject.AddComponent<KeyFrame>();
+            if (!FocusMark.DebugOldLook)
+            {
+                float o = DebugOldCursorOffsets ? 0 : CursorMarkOut;
+                var mark = Ui.Stretched("Mark", frame, Vector2.zero, Vector2.one);
+                mark.offsetMin = new Vector2(-o, -o);
+                mark.offsetMax = new Vector2(o, o);
+                FocusMark.Build(mark);
+            }
+            else foreach (var (ax, ay, bx, by, w, h) in new[] { (0f, 1f, 1f, 1f, 0f, 2f), (0f, 0f, 1f, 0f, 0f, 2f), (0f, 0f, 0f, 1f, 2f, 0f), (1f, 0f, 1f, 1f, 2f, 0f) })
+            {
+                // (A mutant: the old four gold bars.)
+                var bar = Ui.Stretched("Edge", frame, new Vector2(ax, ay), new Vector2(bx, by));
+                bar.sizeDelta = new Vector2(w, h);
+                bar.pivot = new Vector2(ax == bx ? ax : 0.5f, ay == by ? ay : 0.5f);
+                Ui.Image(bar, UiTheme.Current.Gold).raycastTarget = false;
+            }
+            return frame;
+        }
+
+        /// <summary>How much further out than its holder the cursor frame's bands sit: 4 + 6 = the frame's 10 px.</summary>
+        private const float CursorMarkOut = FocusMark.Total - 4, GridMarkOut = 2;
+        /// <summary>For checks (`-albummutant oldcursor`): the bands on the holder itself, 6 of their 10 px over the pocket (as first built).</summary>
+        internal static bool DebugOldCursorOffsets;
 
         private RectTransform Page(float x, bool left)
         {
@@ -761,12 +788,85 @@ namespace YgoCampaign.Game
             else if (!_grid) target = _left.Concat(_right).FirstOrDefault(v => v.Index == at && v.Root.gameObject.activeInHierarchy)?.Root;
             if (target == null || at >= Count) { _cursorFrame.gameObject.SetActive(false); return; }
             _cursorFrame.gameObject.SetActive(true);
-            _cursorFrame.SetParent(target, false);
-            _cursorFrame.anchorMin = Vector2.zero;
-            _cursorFrame.anchorMax = Vector2.one;
-            _cursorFrame.offsetMin = new Vector2(-4, -4);
-            _cursorFrame.offsetMax = new Vector2(4, 4);
+            // On the page (or the grid), over the pocket and after every pocket: the frame reaches into the gutters, and a
+            // neighbour drawn later would cover it there.
+            _cursorFrame.SetParent(target.parent, false);
+            _cursorFrame.anchorMin = target.anchorMin;
+            _cursorFrame.anchorMax = target.anchorMax;
+            _cursorFrame.pivot = target.pivot;
+            _cursorFrame.localRotation = Quaternion.identity;
+            _cursorFrame.localScale = Vector3.one;
+            _cursorFrame.anchoredPosition = target.anchoredPosition + new Vector2(4 * (2 * target.pivot.x - 1), 4 * (2 * target.pivot.y - 1));
+            _cursorFrame.sizeDelta = target.sizeDelta + new Vector2(8, 8);
             _cursorFrame.SetAsLastSibling();
+            if (_cursorFrame.Find("Mark") is RectTransform mark)
+            {
+                // Pockets: all 10 px outside (their caption runs to the bottom edge, their chips start 6 px in). Grid tiles: 6 px
+                // outside and 4 over the tile's margin (a tile keeps 4 px clear at its right, 6 to 8 elsewhere), so the grid's
+                // outer tiles keep the frame within 6 px of the grid. (A mutant may be set after the frame was built.)
+                float o = DebugOldCursorOffsets ? 0 : _grid ? GridMarkOut : CursorMarkOut;
+                mark.offsetMin = new Vector2(-o, -o);
+                mark.offsetMax = new Vector2(o, o);
+                FocusMark.Resnap(mark);
+            }
+            _cursorTarget = target;
+        }
+
+        private RectTransform? _cursorTarget;
+
+        /// <summary>
+        /// For checks: the cursor frame now (screen pixels): its bands' outer and inner rects, the rects of what the pocket (or
+        /// tile) under it shows that a band must not cover (caption, rarity mark, chips, star, card, a tile's words), and the
+        /// book's rect it must stay inside. Null when no cursor shows.
+        /// </summary>
+        public (Rect outer, Rect inner, List<(string name, Rect rect)> contents, Rect book, string target)? DebugCursorGeometry
+        {
+            get
+            {
+                var mark = _cursorFrame != null && _cursorFrame.gameObject.activeInHierarchy ? (_cursorFrame.Find("Mark") as RectTransform ?? _cursorFrame) : null;
+                if (mark == null || _cursorTarget == null) return null;
+                var outer = ScreenRectOf(mark);
+                float px = FocusMark.Total * mark.lossyScale.x;
+                var inner = Rect.MinMaxRect(outer.xMin + px, outer.yMin + px, outer.xMax - px, outer.yMax - px);
+                var contents = new List<(string, Rect)>();
+                var pocket = _left.Concat(_right).FirstOrDefault(v => v.Root == _cursorTarget);
+                var tile = _tiles?.FirstOrDefault(t => t.Root == _cursorTarget);
+                void Add(string name, Component? c) { if (c != null && c.gameObject.activeInHierarchy) contents.Add((name, ScreenRectOf((RectTransform)c.transform))); }
+                if (pocket != null)
+                {
+                    if (pocket.LipLeft.text.Length > 0) Add("rarity mark", pocket.LipLeft);
+                    if (pocket.LipRight.text.Length > 0) Add("caption", pocket.LipRight);
+                    if (pocket.Star.text.Length > 0) Add("star", pocket.Star);
+                    Add("chips", pocket.Chips);
+                    Add("card", pocket.Card);
+                }
+                else if (tile != null)
+                {
+                    foreach (var (name, t) in new[] { ("name", tile.Name), ("rarity", tile.Rarity), ("condition", tile.Cond), ("key", tile.Key), ("star", tile.Star) })
+                        if (t.text.Length > 0) Add(name, t);
+                    Add("chips", tile.Chips);
+                    Add("card", tile.Card);
+                }
+                // The area it must stay in: the book for its pages (its rim included); for the grid, the grid grown by the 6 px
+                // the frame may reach past an outer tile (the margin round the zone is empty there).
+                Rect area;
+                if (tile == null) area = ScreenRectOf(_book);
+                else
+                {
+                    var g = ScreenRectOf(_gridRoot);
+                    float m = (GridMarkOut + 4) * _gridRoot.lossyScale.x;
+                    area = Rect.MinMaxRect(g.xMin - m, g.yMin - m, g.xMax + m, g.yMax + m);
+                }
+                return (outer, inner, contents, area, _cursorTarget.name);
+            }
+        }
+
+        private static Rect ScreenRectOf(RectTransform rt)
+        {
+            var c = new Vector3[4];
+            rt.GetWorldCorners(c);
+            Vector2 a = RectTransformUtility.WorldToScreenPoint(null, c[0]), b = RectTransformUtility.WorldToScreenPoint(null, c[2]);
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
         }
 
         private void Flip()

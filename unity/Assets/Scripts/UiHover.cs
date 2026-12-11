@@ -437,6 +437,7 @@ namespace YgoCampaign.Game
             float scale = canvas != null && canvas.scaleFactor > 0 ? canvas.scaleFactor : 1;
             float w = Mathf.Min(_thickness > 0 ? Mathf.Max(_thickness, 1 / scale) : 0, r.width / 2, r.height / 2);
             if (w <= 0) return;
+            if (Snapper != null && SnappedQuads(vh)) return;
             Quad(vh, r.xMin, r.yMax - w, r.xMax, r.yMax);
             Quad(vh, r.xMin, r.yMin, r.xMax, r.yMin + w);
             Quad(vh, r.xMin, r.yMin + w, r.xMin + w, r.yMax - w);
@@ -455,6 +456,26 @@ namespace YgoCampaign.Game
             vh.AddTriangle(i + 2, i + 3, i);
         }
 
+        /// <summary>
+        /// A FocusMark band (JAK-97): when set, the band is drawn where its holder's <see cref="FocusMarkSnap"/> puts band
+        /// <see cref="SnapBand"/> (edges on whole screen pixels, worked out once for all five) instead of from its own rect.
+        /// </summary>
+        internal FocusMarkSnap? Snapper;
+        internal int SnapBand;
+
+        private bool SnappedQuads(VertexHelper vh)
+        {
+            if (Snapper == null || !Snapper.TryBand(SnapBand, out var outer, out var inner)) return false;
+            var t = rectTransform;
+            Vector2 L(float x, float y) => t.InverseTransformPoint(new Vector3(x, y, 0));
+            Vector2 o0 = L(outer.xMin, outer.yMin), o1 = L(outer.xMax, outer.yMax), n0 = L(inner.xMin, inner.yMin), n1 = L(inner.xMax, inner.yMax);
+            Quad(vh, o0.x, n1.y, o1.x, o1.y);
+            Quad(vh, o0.x, o0.y, o1.x, n0.y);
+            Quad(vh, o0.x, n0.y, n0.x, n1.y);
+            Quad(vh, n1.x, n0.y, o1.x, n1.y);
+            return true;
+        }
+
         /// <summary>A frame stretched over <paramref name="parent"/>, grown by <paramref name="outset"/> on every side (negative: inset).</summary>
         public static FrameGraphic Make(string name, Transform parent, float outset, float thickness, Color color)
         {
@@ -470,7 +491,178 @@ namespace YgoCampaign.Game
     }
 
     /// <summary>
-    /// On a keyboard highlight's gold frame (ArrowNav.Mark's, the grading desk's row frame): drawn in highlight mode only,
+    /// The FocusMark bands' edges on whole screen pixels (JAK-97), worked out once from the holder: at a 0.667 canvas scale a
+    /// 2 px band is 1.33 pixels, and unsnapped the antialiasing greys a white line into the dark beside it. The holder's rect is
+    /// rounded to pixels, then each of the six band boundaries (outside in, k x 2 reference px) is rounded and kept at least a
+    /// pixel in from the one before, so the five bands always tile the frame with no gap or overlap, whatever the scale (0.75 and
+    /// 1.25 put boundaries on half pixels). Below a 0.5 scale a band would be under a pixel: each still gets one, so the frame
+    /// grows past its 10 reference px there (windows under 960x540). Only on an unrotated holder of a screen-space overlay
+    /// canvas (whose world units are screen pixels); otherwise the bands draw from their own rects. Snapped again when the
+    /// holder is placed (<see cref="FocusMark.Resnap"/>) and when it has moved or rescaled by the time the canvases draw
+    /// (Canvas.preWillRenderCanvases, before the graphics rebuild): no frame of lag.
+    /// </summary>
+    public sealed class FocusMarkSnap : MonoBehaviour
+    {
+        internal FrameGraphic[] Bands = Array.Empty<FrameGraphic>();
+        /// <summary>For checks (`-padmutant nosnap`): the bands drawn from their own rects, unsnapped.</summary>
+        internal static bool DebugNoSnap;
+        private readonly float[] _l = new float[6], _r = new float[6], _b = new float[6], _t = new float[6];
+        private readonly Vector3[] _corners = new Vector3[4];
+        private bool _valid;
+        private Vector3 _at, _scale;
+        private Vector2 _size;
+
+        private void OnEnable() { Canvas.preWillRenderCanvases += Check; Resnap(); }
+        private void OnDisable() => Canvas.preWillRenderCanvases -= Check;
+
+        /// <summary>Snapped again if the holder moved, resized or rescaled since the last time (nothing redrawn otherwise).</summary>
+        internal void Check()
+        {
+            var t = (RectTransform)transform;
+            if (t.position != _at || t.lossyScale != _scale || t.rect.size != _size) Resnap();
+        }
+
+        /// <summary>The boundaries worked out from the holder as it is now, and every band redrawn.</summary>
+        public void Resnap()
+        {
+            var t = (RectTransform)transform;
+            _at = t.position;
+            _scale = t.lossyScale;
+            _size = t.rect.size;
+            _valid = Compute(t);
+            foreach (var band in Bands) if (band != null) band.SetVerticesDirty();
+        }
+
+        private bool Compute(RectTransform t)
+        {
+            if (DebugNoSnap) return false;
+            var canvas = GetComponentInParent<Canvas>();
+            var root = canvas != null ? canvas.rootCanvas : null;
+            if (root == null || root.renderMode != RenderMode.ScreenSpaceOverlay) return false;
+            if (Quaternion.Angle(t.rotation, Quaternion.identity) > 0.01f) return false;
+            t.GetWorldCorners(_corners);
+            float sx = t.lossyScale.x * FocusMark.Band, sy = t.lossyScale.y * FocusMark.Band;
+            if (sx <= 0 || sy <= 0) return false;
+            float x0 = _corners[0].x, y0 = _corners[0].y, x1 = _corners[2].x, y1 = _corners[2].y;
+            _l[0] = Mathf.Round(x0); _r[0] = Mathf.Round(x1); _b[0] = Mathf.Round(y0); _t[0] = Mathf.Round(y1);
+            for (int k = 1; k < 6; k++)
+            {
+                _l[k] = Mathf.Max(Mathf.Round(x0 + k * sx), _l[k - 1] + 1);
+                _r[k] = Mathf.Min(Mathf.Round(x1 - k * sx), _r[k - 1] - 1);
+                _b[k] = Mathf.Max(Mathf.Round(y0 + k * sy), _b[k - 1] + 1);
+                _t[k] = Mathf.Min(Mathf.Round(y1 - k * sy), _t[k - 1] - 1);
+            }
+            return _r[5] > _l[5] && _t[5] > _b[5];
+        }
+
+        /// <summary>Band <paramref name="k"/>'s outer and inner rects (screen pixels), when snapped.</summary>
+        internal bool TryBand(int k, out Rect outer, out Rect inner)
+        {
+            outer = inner = default;
+            if (!_valid || k < 0 || k > 4) return false;
+            outer = Rect.MinMaxRect(_l[k], _b[k], _r[k], _t[k]);
+            inner = Rect.MinMaxRect(_l[k + 1], _b[k + 1], _r[k + 1], _t[k + 1]);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The controller's (and the keys') marker, one look everywhere (JAK-97): a white double frame of five 2 px bands inside
+    /// its holder, outside in: a dark edge, a white line, a dark gap, a white line, a dark edge. The dark bands make it read on
+    /// bright surfaces and on gold items, the white lines on dark ones. Gold stays the colour of "you can act". Used by the pad
+    /// frame (PadFocus, whose lines pulse) and every <see cref="KeyFrame"/> list highlight (ArrowNav.Mark, the Album's cursor,
+    /// the grading desk's row frame).
+    /// </summary>
+    public static class FocusMark
+    {
+        public const float Band = 2f;
+        public const int Bands = 5;
+        public const float Total = Band * Bands;
+        public static readonly Color Dark = new Color(0x12 / 255f, 0x16 / 255f, 0x20 / 255f, 0.9f);
+        public static readonly Color Line = Color.white;
+        /// <summary>For checks (`-padmutant oldmark`): the list highlights drawn the old way (a gold fill or gold bars).</summary>
+        internal static bool DebugOldLook;
+
+        /// <summary>
+        /// The five bands inside <paramref name="holder"/> (made once). With <paramref name="pulseLines"/> the two white lines
+        /// sit under a "Lines" child with a CanvasGroup of their own (the pad frame pulses that group, never the dark bands).
+        /// </summary>
+        public static void Build(RectTransform holder, bool pulseLines = false)
+        {
+            Transform lines = holder;
+            if (pulseLines)
+            {
+                var rt = Ui.Stretched("Lines", holder, Vector2.zero, Vector2.one);
+                var group = rt.gameObject.AddComponent<CanvasGroup>();
+                group.blocksRaycasts = false;
+                group.interactable = false;
+                lines = rt;
+            }
+            // The band edges snapped once, from the holder, onto whole screen pixels (FocusMarkSnap): crisp lines at 1280x800
+            // too, and neighbouring bands never gap or overlap.
+            var snap = holder.gameObject.AddComponent<FocusMarkSnap>();
+            var bands = new[]
+            {
+                FrameGraphic.Make("Edge", holder, 0, Band, Dark),
+                FrameGraphic.Make("OuterLine", lines, -Band, Band, Line),
+                FrameGraphic.Make("Gap", holder, -2 * Band, Band, Dark),
+                FrameGraphic.Make("InnerLine", lines, -3 * Band, Band, Line),
+                FrameGraphic.Make("InnerEdge", holder, -4 * Band, Band, Dark),
+            };
+            for (int i = 0; i < bands.Length; i++)
+            {
+                bands[i].Snapper = snap;
+                bands[i].SnapBand = i;
+            }
+            snap.Bands = bands;
+        }
+
+        /// <summary>
+        /// The holder was just placed (PadFocus.Draw, ArrowNav.Mark): its bands are snapped again now, in this frame's draw.
+        /// (A move nobody reports, a scrolled list, is caught before the canvases draw: FocusMarkSnap.)
+        /// </summary>
+        public static void Resnap(RectTransform? holder)
+        {
+            if (holder != null && holder.TryGetComponent<FocusMarkSnap>(out var snap)) snap.Check();
+        }
+
+        private static readonly string[] Order = { "Edge", "OuterLine", "Gap", "InnerLine", "InnerEdge" };
+
+        /// <summary>
+        /// For checks: the bands under <paramref name="holder"/>, outside in (name, outset as set, width, colour). Any
+        /// FrameGraphic found under it counts, so an old or broken look shows as what it is.
+        /// </summary>
+        public static IReadOnlyList<(string name, float outset, float width, Color color)> Read(RectTransform? holder)
+        {
+            var list = new List<(string, float, float, Color)>();
+            if (holder == null) return list;
+            foreach (var f in holder.GetComponentsInChildren<FrameGraphic>(true))
+                list.Add((f.name, f.rectTransform.offsetMax.x, f.Thickness, f.color));
+            // Outside in: the largest outset first; the known names in their order break ties.
+            list.Sort((a, b) => a.Item2 != b.Item2 ? b.Item2.CompareTo(a.Item2) : System.Array.IndexOf(Order, a.Item1).CompareTo(System.Array.IndexOf(Order, b.Item1)));
+            return list;
+        }
+
+        /// <summary>For checks: whether <paramref name="holder"/> carries the five bands as built here.</summary>
+        public static bool IsMark(RectTransform? holder)
+        {
+            var bands = Read(holder);
+            if (bands.Count != Bands) return false;
+            for (int i = 0; i < Bands; i++)
+            {
+                var (name, outset, width, color) = bands[i];
+                var want = i % 2 == 0 ? Dark : Line;
+                if (name != Order[i] || Mathf.Abs(outset + i * Band) > 0.01f || Mathf.Abs(width - Band) > 0.01f
+                    || Mathf.Abs(color.r - want.r) > 0.01f || Mathf.Abs(color.g - want.g) > 0.01f || Mathf.Abs(color.b - want.b) > 0.01f || Mathf.Abs(color.a - want.a) > 0.01f)
+                    return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// On a keyboard highlight's white double frame (<see cref="FocusMark"/>: ArrowNav.Mark's, the Album's cursor, the grading
+    /// desk's row frame): drawn in highlight mode only,
     /// hidden while the mouse is in use (<see cref="InputMode"/>). The object stays active, so where the highlight is
     /// (and the checks that read it) doesn't change.
     /// </summary>
@@ -483,7 +675,7 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// The Highlight controller style's frame is out on the buttons around a list (PadFocus): the list's own frame hides
-        /// meanwhile, so one gold frame shows.
+        /// meanwhile, so one frame shows.
         /// </summary>
         public static void SetSuppressed(bool on)
         {

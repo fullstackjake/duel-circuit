@@ -1061,8 +1061,8 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// A zone slot: a pane of glass in its side's accent color (blue across the table, gold on yours with the space
-        /// mats): a soft light around it, a faint tint inside and a thin glowing edge.
+        /// A zone slot: a pane of glass in a neutral slate (Playmat.ZoneNeutral, both sides, every mat: gold means "you can
+        /// act"; Extra Monster Zones violet): a soft light around it, a faint tint inside and a thin glowing edge.
         /// </summary>
         private void Zone(Vector2 center, int side, string label)
         {
@@ -1724,6 +1724,8 @@ namespace YgoCampaign.Game
                 CardView.Create(content, center, size, shown, info, HumanSeat, true, ShowInfo, offField: true,
                     onClick: () => { ClosePileViewer(); Prompt.ClickChoice(index); }, highlight: true, onRightClick: () => PinCard(info));
                 var label = choice.Verb.Length > 0 ? choice.Verb : choice.Label;
+                // A pick already made says so in words too, not only by colour (JAK-97).
+                if (Prompt.IsSelected(index) && !DebugOldPicked) label = "✓ Picked";
                 var text = Ui.Text(Ui.Placed("Action", content, center + new Vector2(0, -size.y / 2 - 18), new Vector2(size.x + 24, 34)), label, TextRole.Caption, Ui.Hex("#FFC940"));
                 Typography.Strong(text);
             }
@@ -2310,8 +2312,8 @@ namespace YgoCampaign.Game
         private void ZoneTarget(Vector2 center, int owner, uint location, int sequence)
         {
             var rt = Ui.Placed("ZoneTarget", _cardLayer, center, CardView.FieldSize);
-            // A solid gold slot with dark words: it reads on the gold mat as well as the blue one.
-            var glow = Ui.Image(rt, new Color(1f, 0.79f, 0.25f, 0.75f));
+            // A solid gold slot with dark words: it reads on the gold mat as well as the blue one. Gold: you can act here.
+            var glow = Ui.Image(rt, DebugNeutralPlace ? new Color(0.55f, 0.59f, 0.66f, 0.75f) : new Color(1f, 0.79f, 0.25f, 0.75f));
             var outline = glow.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(1f, 0.79f, 0.25f, 0.95f);
             outline.effectDistance = new Vector2(3, -3);
@@ -2341,16 +2343,22 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// Picking cards on the field: the cards you can pick glow (a soft pulse behind them) and picked ones get a gold
-        /// checkmark.
+        /// Picking cards on the field: the cards you can pick glow (a soft pulse behind them, still in Reduced motion) and wear
+        /// a gold "Pick" tag; a picked one's tag reads "✓ Picked" (JAK-97: a cue in words beside the gold, as "Place here").
         /// </summary>
         private void MarkFieldPicks()
         {
+            _pickTags.Clear();
             var set = Prompt.Current;
             if (set == null || Dialogs.Kind != "field") return;
+            // One tag a view (several choices can share one: a pile), "✓ Picked" when any of them is picked.
+            var tagged = new Dictionary<RectTransform, (bool picked, string key)>();
             for (int i = 0; i < set.Choices.Count; i++)
             {
                 if (set.Choices[i].Card is not { } c || ViewAt(c.Controller, c.Location, (int)c.Sequence) is not RectTransform view) continue;
+                bool picked = Prompt.IsSelected(i) || set.Choices[i].AlreadySelected;
+                if (tagged.TryGetValue(view, out var had)) { tagged[view] = (had.picked || picked, had.key); continue; }
+                tagged[view] = (picked, PadKey(c.Controller, c.Location, (int)c.Sequence));
                 var glow = Ui.Placed("PickGlow", _cardLayer, view.anchoredPosition, CardView.FieldSize * 1.7f).gameObject.AddComponent<RawImage>();
                 glow.texture = BoardFx.Textures.Glow;
                 glow.color = new Color(1f, 0.85f, 0.3f, 0.6f);
@@ -2365,17 +2373,123 @@ namespace YgoCampaign.Game
                     hover.Entered = () => ShowAttackArrow(attacker, target, preview: true);
                     hover.Exited = () => { if (_arrow.Preview) HideAttackArrow(); };
                 }
-                if (!Prompt.IsSelected(i) && !set.Choices[i].AlreadySelected) continue;
-                var at = view.anchoredPosition + new Vector2(CardView.FieldSize.x / 2 - 8, CardView.FieldSize.y / 2 - 8);
-                var badge = Ui.Placed("Picked", _cardLayer, at, new Vector2(34, 34));
-                badge.localRotation = Quaternion.Euler(0, 0, 45);
-                Ui.Image(badge, Ui.Hex("#13203A")).raycastTarget = false;
-                var mark = Ui.Text(Ui.Placed("Check", _cardLayer, at, new Vector2(34, 34)), "✓", TextRole.Heading, CardView.Actionable);
-                mark.raycastTarget = false;
+            }
+            foreach (var (view, (picked, key)) in tagged)
+            {
+                if (DebugOldPicked && picked)
+                {
+                    // (A mutant: the old 45 degree badge with a gold check, the marker's own shape.)
+                    var at = view.anchoredPosition + new Vector2(CardView.FieldSize.x / 2 - 8, CardView.FieldSize.y / 2 - 8);
+                    var badge = Ui.Placed("Picked", _cardLayer, at, new Vector2(34, 34));
+                    badge.localRotation = Quaternion.Euler(0, 0, 45);
+                    Ui.Image(badge, Ui.Hex("#13203A")).raycastTarget = false;
+                    Ui.Text(Ui.Placed("Check", _cardLayer, at, new Vector2(34, 34)), "✓", TextRole.Heading, CardView.Actionable).raycastTarget = false;
+                    continue;
+                }
+                if (DebugNoPickTags) continue;
+                PickTag(view, picked, key);
             }
         }
 
-        /// <summary>Breathes a glow's alpha.</summary>
+        private static readonly Color TagDark = Ui.Hex("#121620"), TagInk = Ui.Hex("#161A23"), TagPickedInk = Ui.Hex("#FFD86B");
+
+        /// <summary>
+        /// A word tag on a card: "Pick" (gold, a dark edge, dark words) or "✓ Picked" (dark, a gold edge, light gold words).
+        /// Upright whatever the card's turn (a defence card, an opponent's), centred on the card as seen, its top 5 px below the
+        /// card's top edge: inside the gold border, clear of the controller frame and the change tags outside cards. Takes no
+        /// clicks. A card's optional ▶ tab hides while it shows (one tab a card).
+        /// </summary>
+        private void PickTag(RectTransform view, bool picked, string key)
+        {
+            var corners = new Vector3[4];
+            view.GetWorldCorners(corners);
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (var w in corners)
+            {
+                var p = (Vector2)_cardLayer.InverseTransformPoint(w);
+                x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y);
+            }
+            var size = new Vector2(picked ? 76 : 48, 22);
+            var tag = Ui.Rect(picked ? "PickedTag" : "PickTag", _cardLayer);
+            tag.anchorMin = tag.anchorMax = new Vector2(0.5f, 0.5f);
+            tag.pivot = new Vector2(0.5f, 1);
+            tag.sizeDelta = size;
+            // (_cardLayer's centre is its local origin: positions are in its local space.)
+            tag.localPosition = new Vector3((x0 + x1) / 2, y1 - 5, 0);
+            tag.localRotation = Quaternion.identity;
+            Ui.Image(tag, picked ? new Color(TagDark.r, TagDark.g, TagDark.b, 0.95f) : CardView.Actionable).raycastTarget = false;
+            FrameGraphic.Make("Edge", tag, 0, 2, picked ? CardView.Actionable : FocusMark.Dark);
+            var text = Ui.Text(Ui.Stretched("Word", tag, Vector2.zero, Vector2.one), picked ? "✓ Picked" : "Pick", TextRole.Caption, picked ? TagPickedInk : TagInk);
+            Typography.Strong(text);
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.resizeTextForBestFit = false;
+            text.raycastTarget = false;
+            if (view.Find("Act") is Transform act) act.gameObject.SetActive(false);
+            _pickTags.Add((key, tag, text, view));
+        }
+
+        private readonly List<(string key, RectTransform tag, Text text, RectTransform card)> _pickTags = new List<(string, RectTransform, Text, RectTransform)>();
+
+        // For checks (`-padmutant`): no pick tags; the old 45 degree "Picked" badge; the glow pulsing in Reduced motion; "Place
+        // here" not gold.
+        internal static bool DebugNoPickTags, DebugOldPicked, DebugPulseMotion, DebugNeutralPlace;
+
+        /// <summary>For checks: the pick tags on the board by the card's pad key: their words, rects (screen pixels), turn on
+        /// screen (degrees, 0 upright), font size (reference px), and the card's rect (screen pixels).</summary>
+        public Dictionary<string, (string text, Rect screen, float rotZ, int fontSize, Rect card)> DebugPickTags
+        {
+            get
+            {
+                var d = new Dictionary<string, (string, Rect, float, int, Rect)>();
+                foreach (var (key, tag, text, card) in _pickTags)
+                {
+                    if (tag == null || card == null || !tag.gameObject.activeInHierarchy) continue;
+                    float z = tag.eulerAngles.z;
+                    if (z > 180) z -= 360;
+                    d[key] = (text.text, ScreenRectOf(tag), z, text.fontSize, ScreenRectOf(card));
+                }
+                return d;
+            }
+        }
+
+        /// <summary>For checks: objects named "Picked" turned 45 degrees on the card layer (the old badge; must be none).</summary>
+        public int DebugPickedDiamonds
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _cardLayer.childCount; i++)
+                {
+                    var t = _cardLayer.GetChild(i);
+                    if (t.name == "Picked" && t.gameObject.activeInHierarchy && Mathf.Abs(Mathf.DeltaAngle(t.localEulerAngles.z, 45)) < 1) n++;
+                }
+                return n;
+            }
+        }
+
+        /// <summary>For checks: the pick glows' alphas now (they pulse; in Reduced motion they hold).</summary>
+        public List<float> DebugPickGlowAlphas()
+        {
+            var list = new List<float>();
+            for (int i = 0; i < _cardLayer.childCount; i++)
+                if (_cardLayer.GetChild(i).name == "PickGlow" && _cardLayer.GetChild(i).GetComponent<RawImage>() is RawImage g) list.Add(g.color.a);
+            return list;
+        }
+
+        private static Rect ScreenRectOf(RectTransform rt)
+        {
+            var c = new Vector3[4];
+            rt.GetWorldCorners(c);
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (var w in c)
+            {
+                var p = RectTransformUtility.WorldToScreenPoint(null, w);
+                x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y);
+            }
+            return Rect.MinMaxRect(x0, y0, x1, y1);
+        }
+
+        /// <summary>Breathes a glow's alpha (held still in Reduced motion: the pick glow and the "Changed" glow).</summary>
         private sealed class Pulse : MonoBehaviour
         {
             private RawImage? _image;
@@ -2385,7 +2499,7 @@ namespace YgoCampaign.Game
             {
                 if (_image == null) return;
                 var c = _image.color;
-                c.a = _base * (0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 4));
+                c.a = FxSettings.ReducedMotion && !DebugPulseMotion ? _base : _base * (0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 4));
                 _image.color = c;
             }
         }

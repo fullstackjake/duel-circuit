@@ -924,19 +924,30 @@ namespace YgoCampaign.Game
                 _confirm.Open(_root, $"Buy <b>{_cards.Get(l.Copy.Code)?.Name}</b> ({Grades.Describe(l.Copy)}) for {l.Price:N0} DP?", "Buy", () => BuyListing(l));
         }
 
-        /// <summary>A gold frame around a row (the keyboard's highlight where the fill already means something else).</summary>
+        /// <summary>
+        /// The white double frame (FocusMark, JAK-97) inside a row: the keyboard's highlight where the fill already means
+        /// something else.
+        /// </summary>
         private static void Frame(RectTransform row, float w, float h)
         {
             var gold = Ui.Hex("#FFC940");
             var frame = Ui.Box(row, 0, 0, w, h);
             frame.name = "KeyHighlight";
             frame.gameObject.AddComponent<KeyFrame>(); // hidden while the mouse is in use
+            if (!FocusMark.DebugOldLook) { FocusMark.Build(frame); return; }
             foreach (var (x, y, bw, bh) in new[] { (0f, 0f, w, 2f), (0f, h - 2, w, 2f), (0f, 0f, 2f, h), (w - 2, 0f, 2f, h) })
                 Ui.Image(Ui.Box(frame, x, y, bw, bh), gold).raycastTarget = false;
         }
 
         /// <summary>For checks: the copy the Grade tab has selected, the Sell tab's highlighted one, the listing selected (slot, -1 none), and the Sell tab's picks.</summary>
         public (CardCopy? selected, CardCopy? focus, int listing, int picks) DebugKeys => (_selected, _focus, _listing?.Slot ?? -1, _picks.Count);
+
+        /// <summary>For checks: the row frame built on <paramref name="row"/> as a Sell row gets it (820 x 64), returned.</summary>
+        internal static RectTransform? DebugFrame(RectTransform row)
+        {
+            Frame(row, 820, 64);
+            return row.Find("KeyHighlight") as RectTransform;
+        }
 
         /// <summary>For checks: the tab shown (0 Grade, 1 Sell, 2 Used).</summary>
         public int DebugTab => (int)_tab;

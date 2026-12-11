@@ -115,10 +115,13 @@ namespace YgoCampaign.Game
         public const float RepeatDelay = 0.40f, RepeatStep = 0.10f, FastAfter = 1.2f, FastStep = 0.05f;
         public const int LongList = 40, WrapMax = 8;
         /// <summary>
-        /// The frame's gold band and its dark edges, reference pixels: dark outside the band (bright screens) and inside it
-        /// (a gold item, whose own edge would swallow the band), so the band reads on every surface.
+        /// The frame's width, reference pixels: the white double frame (<see cref="FocusMark"/>, JAK-97), five 2 px bands, dark
+        /// outside and inside so the white lines read on every surface, gold items included. Gold means "you can act".
         /// </summary>
-        public const float GoldWidth = 4f, EdgeWidth = 2f, InnerWidth = 2f, Border = InnerWidth + GoldWidth + EdgeWidth;
+        public const float Border = FocusMark.Total;
+        // For checks (`-padmutant`): the frame drawn the old gold way; the white lines hidden (rendered, not as set); the diamond white.
+        // (DebugNoEdge: the outer dark edge clear.)
+        internal static bool DebugGoldFrame, DebugNoLines, DebugWhiteDiamond, DebugNoEdge;
         public const float MarkerSlide = 0.08f, PulseSeconds = 1.2f;
 
         /// <summary>Names the screen in front (DuelController.Pad); null: every screen uses the pointer.</summary>
@@ -263,8 +266,22 @@ namespace YgoCampaign.Game
         /// <summary>Moves the focus made (a count for the repeat rows), and when the held direction went down.</summary>
         public static int DebugMoves => _instance?._moves ?? 0;
         public static float DebugHoldStart => _instance?._holdStart ?? 0;
-        /// <summary>The frame's alpha now (the pulse).</summary>
-        public static float DebugFrameAlpha => _instance != null && _instance._frameGroup != null ? _instance._frameGroup.alpha : 0;
+        /// <summary>The frame's white lines' alpha now (the pulse; the dark bands never pulse).</summary>
+        public static float DebugFrameAlpha => _instance != null && _instance._linesGroup != null ? _instance._linesGroup.alpha : 0;
+        /// <summary>The frame's bands as built, outside in (<see cref="FocusMark.Read"/>); empty before the frame was first drawn.</summary>
+        public static IReadOnlyList<(string name, float outset, float width, Color color)> DebugFrameBands => FocusMark.Read(_instance?._frame);
+        /// <summary>The marker's colours as set: its inner square and its edge (null before the frame was first drawn).</summary>
+        public static (Color inner, Color edge)? DebugMarkerColors
+        {
+            get
+            {
+                var m = _instance?._marker;
+                if (m == null) return null;
+                var edge = m.GetComponent<Image>();
+                var inner = m.Find("Inner")?.GetComponent<Image>();
+                return edge != null && inner != null ? (inner.color, edge.color) : ((Color, Color)?)null;
+            }
+        }
         /// <summary>The keys of the items the focus could go to now.</summary>
         public static List<string> DebugKeys()
         {
@@ -382,7 +399,7 @@ namespace YgoCampaign.Game
 
         // The frame and the marker, on the controller canvas.
         private RectTransform? _frame, _marker;
-        private CanvasGroup? _frameGroup;
+        private CanvasGroup? _frameGroup, _linesGroup;
         private Vector2 _markerFrom, _markerTo;
         private float _markerStart = -10;
         private bool _markerPlaced;
@@ -1278,8 +1295,11 @@ namespace YgoCampaign.Game
             _frame.anchoredPosition = a - new Vector2(Border, Border);
             _frame.sizeDelta = (b - a) + new Vector2(2 * Border, 2 * Border);
             _frame.SetAsLastSibling();
+            FocusMark.Resnap(_frame); // (the bands' pixel edges from where the frame is now, this frame)
             float pulse = FxSettings.ReducedMotion ? 1f : 0.875f + 0.125f * Mathf.Cos(Time.unscaledTime * 2f * Mathf.PI / PulseSeconds);
-            _frameGroup!.alpha = pulse;
+            _frameGroup!.alpha = 1f;
+            // Only the white lines pulse: the dark bands stay at 0.9, so the frame keeps 3:1 on every surface at the trough.
+            if (_linesGroup != null) _linesGroup.alpha = DebugNoLines ? 0f : pulse;
 
             // The marker: the gold diamond at the lower right corner, sliding there in about 0.08 s.
             bool marker = _currentZone?.Marker ?? FrontScreen.Kind == PadKind.FrameMarker;
@@ -1307,12 +1327,15 @@ namespace YgoCampaign.Game
             _frameGroup = _frame.gameObject.AddComponent<CanvasGroup>();
             _frameGroup.blocksRaycasts = false;
             _frameGroup.interactable = false;
-            // A 4 px gold band between 2 px dark edges: the band reads on dark screens, the edges on bright and gold ones.
-            var dark = new Color(0x12 / 255f, 0x16 / 255f, 0x20 / 255f, 0.9f);
-            FrameGraphic.Make("Edge", _frame, 0, EdgeWidth, dark);
-            FrameGraphic.Make("Gold", _frame, -EdgeWidth, GoldWidth, Ui.Hex("#FFC940"));
-            FrameGraphic.Make("Inner", _frame, -(EdgeWidth + GoldWidth), InnerWidth, dark);
+            // The white double frame (FocusMark): its two white lines under "Lines", the group the pulse drives.
+            FocusMark.Build(_frame, pulseLines: true);
+            _linesGroup = _frame.Find("Lines")?.GetComponent<CanvasGroup>();
+            if (DebugGoldFrame)
+                foreach (var f in _frame.GetComponentsInChildren<FrameGraphic>(true))
+                    if (f.name.EndsWith("Line")) f.color = Ui.Hex("#FFC940");
+            if (DebugNoEdge && _frame.Find("Edge")?.GetComponent<FrameGraphic>() is FrameGraphic edge) edge.color = Color.clear;
             _marker = ControllerSupport.Diamond("PadMarker", overlay);
+            if (DebugWhiteDiamond && _marker.Find("Inner")?.GetComponent<Image>() is Image diamondInner) diamondInner.color = Color.white;
             _marker.anchorMin = _marker.anchorMax = new Vector2(0.5f, 0.5f);
             _frame.gameObject.SetActive(false);
             _marker.gameObject.SetActive(false);

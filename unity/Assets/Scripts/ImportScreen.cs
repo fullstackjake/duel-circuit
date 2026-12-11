@@ -839,16 +839,16 @@ namespace YgoCampaign.Game
             get
             {
                 if (_frame == null || _keys.Count == 0) return "no frame";
-                var image = _frame.GetComponent<Image>();
+                // (JAK-97: the frame is FocusMark's five bands drawn over the button, no longer a gold fill behind it.)
+                var bands = FocusMark.Read(_frame);
                 var target = (RectTransform)_keys[_focus].transform;
                 var siblings = string.Join(",", Enumerable.Range(0, _frame.parent.childCount).Select(i => _frame.parent.GetChild(i).name));
-                return $"frame {_frame.GetSiblingIndex()} target {target.GetSiblingIndex()} of [{siblings}]; colour {image.color}, enabled {image.enabled}, "
-                       + $"alpha {image.canvasRenderer.GetInheritedAlpha():0.00}, cull {image.canvasRenderer.cull}, scale {_frame.lossyScale}, target scale {target.lossyScale}, "
-                       + $"pos {_frame.position} target {target.position}, depth {image.depth} target depth {target.GetComponent<Graphic>().depth}";
+                return $"frame {_frame.GetSiblingIndex()} target {target.GetSiblingIndex()} of [{siblings}]; {bands.Count} bands (the white double frame {FocusMark.IsMark(_frame)}), "
+                       + $"scale {_frame.lossyScale}, target scale {target.lossyScale}, pos {_frame.position} target {target.position}";
             }
         }
 
-        /// <summary>For checks: whether the gold frame is drawn round the highlighted button (its rect grown by 6 on each side).</summary>
+        /// <summary>For checks: whether the keyboard's frame is drawn round the highlighted button (its rect grown by 6 on each side).</summary>
         public bool DebugFrameOnFocus
         {
             get
@@ -856,8 +856,9 @@ namespace YgoCampaign.Game
                 if (!DebugFrameShown || _keys.Count == 0) return false;
                 var target = (RectTransform)_keys[_focus].transform;
                 var frame = _frame!;
-                if (!(frame.GetComponent<Image>() is Image image) || !image.enabled || image.color.a < 0.5f) return false;
-                if (frame.parent != target.parent || frame.GetSiblingIndex() > target.GetSiblingIndex()) return false;
+                // (JAK-97: the white double frame, just above the button; it was a gold fill just behind it.)
+                if (!FocusMark.IsMark(frame)) return false;
+                if (frame.parent != target.parent || frame.GetSiblingIndex() != target.GetSiblingIndex() + 1) return false;
                 var t = target.rect;
                 var f = frame.rect;
                 Vector2 Center(RectTransform rt) => rt.parent.InverseTransformPoint(rt.TransformPoint(rt.rect.center));

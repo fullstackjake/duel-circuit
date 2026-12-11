@@ -47,6 +47,13 @@ namespace YgoCampaign.Game
                 yield return new WaitForEndOfFrame();
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"album-{name}.png"));
             }
+            // `-albummutant oldcursor` (JAK-97): the cursor frame's bands as first built (set before the Album is first built).
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-albummutant");
+                AlbumScreen.DebugOldCursorOffsets = at >= 0 && at + 1 < args.Length && args[at + 1] == "oldcursor";
+                if (AlbumScreen.DebugOldCursorOffsets) Debug.Log("album check: MUTANT \"oldcursor\" (the cursor frame's bands as first built)");
+            }
             yield return new WaitForSecondsRealtime(1.5f);
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-mods") < 0)
             {
@@ -397,6 +404,45 @@ namespace YgoCampaign.Game
             yield return Pad(GamepadButton.East);
             Report($"the pad: RB turns (spread {afterRb + 1}), LB back ({afterLb + 1}), Y opens the View panel ({viewPanel}), B closes it ({!album.DebugMenuOpen})",
                 afterRb == 1 && afterLb == 0 && viewPanel && !album.DebugMenuOpen && album.IsOpen);
+            // JAK-97: the cursor's white double frame lies wholly outside the pocket (or tile): no band over its caption, rarity
+            // mark, chips, star or card, and the frame inside the book. Every pocket of the first spread (each row's first and
+            // last, the top and bottom rows), then the grid's tiles. (`-albummutant oldcursor`: the bands as first built, 6 of
+            // their 10 px over the pocket: must fail.)
+            {
+                var notes = new List<string>();
+                int checkedSpots = 0, covered = 0, outside = 0;
+                IEnumerator Spots(string layout, int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        album.DebugSelectIndex(i);
+                        yield return Frames(2);
+                        if (album.DebugCursorGeometry is not { } g) { notes.Add($"{layout} {i}: no cursor"); covered++; continue; }
+                        checkedSpots++;
+                        var hits = g.contents.Where(c => c.rect.xMin < g.inner.xMin - 0.5f || c.rect.xMax > g.inner.xMax + 0.5f || c.rect.yMin < g.inner.yMin - 0.5f || c.rect.yMax > g.inner.yMax + 0.5f)
+                            .Select(c => c.name).ToList();
+                        bool inBook = g.outer.xMin >= g.book.xMin - 0.5f && g.outer.xMax <= g.book.xMax + 0.5f && g.outer.yMin >= g.book.yMin - 0.5f && g.outer.yMax <= g.book.yMax + 0.5f;
+                        if (hits.Count > 0) { covered++; if (notes.Count < 6) notes.Add($"{layout} {i} ({g.target}): bands over {string.Join(", ", hits)} (inner {g.inner}, {string.Join("; ", g.contents.Where(c => hits.Contains(c.name)).Select(c => $"{c.name} {c.rect}"))})"); }
+                        if (!inBook) { outside++; if (notes.Count < 6) notes.Add($"{layout} {i}: frame {g.outer} outside its area {g.book}"); }
+                    }
+                }
+                yield return Spots("pages", 18);
+                album.DebugSelectIndex(17);
+                yield return Frames(2);
+                yield return Shot("pad-cursor-bottom-right");
+                album.DebugSelectIndex(0);
+                yield return Frames(2);
+                yield return Shot("pad-cursor-top-left");
+                album.DebugToggleGrid();
+                yield return Frames(3);
+                yield return Spots("grid", 10);
+                yield return Shot("pad-cursor-grid");
+                album.DebugToggleGrid();
+                yield return Frames(3);
+                album.DebugSelectIndex(0);
+                Report($"JAK-97: the cursor's white double frame covers nothing in the pocket or tile and stays in its area (the book for pages, within 6 px of the grid for tiles): {checkedSpots} spots looked at (18 pockets of the first spread, 10 grid tiles), {covered} with a band over the pocket's words, mark, chips or card, {outside} outside their area{(notes.Count > 0 ? ": " + string.Join("; ", notes) : "")}",
+                    checkedSpots == 28 && covered == 0 && outside == 0);
+            }
             InputSystem.RemoveDevice(pad);
             yield return Frames(3);
             // Held keys repeat: E held for 0.75 s turns several spreads; Right held moves several pockets.
