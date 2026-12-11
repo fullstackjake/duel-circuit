@@ -1,0 +1,187 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+
+namespace YgoCampaign.Game
+{
+    /// <summary>
+    /// `-startupcheck &lt;folder&gt;` (absolute; with -mods &lt;empty folder&gt;, ideally -pics &lt;a picture folder&gt;): JAK-108.
+    /// <list type="number">
+    /// <item>Every startup mark was logged once, in order (mutant "dropmark").</item>
+    /// <item>The marks keep real time: first mark to "first frame" by the marks matches Time.realtimeSinceStartup read at the
+    /// same marks; no negative step (mutant "scaledclock": marks on Time.time).</item>
+    /// <item>The summary line was written exactly once and names real steps with their times (mutant "nosummary").</item>
+    /// <item>At launch each picture folder was listed at most once (<see cref="CardArt.DebugListings"/>; mutant "triplelist").</item>
+    /// <item>Installed is in ascending order (mutant "unsorted").</item>
+    /// <item>On a scratch folder of empty filler files it writes itself (never card pictures), the listing finds exactly the ids
+    /// <see cref="CardArt.ListInstalled"/>'s rule says, in one listing and at most one case probe, and matches the old
+    /// three-listing way except where it differs on purpose (each difference is named; mutant "triplelist").</item>
+    /// <item>A missing folder, and on a Mac an unreadable one, lists as empty without throwing (mutant "nocatch"); the
+    /// unreadable row is skipped, not failed, when chmod can't run.</item>
+    /// </list>
+    /// The check opens the title, as a player's launch does; it writes nothing outside its folder.
+    /// </summary>
+    public sealed partial class DuelController
+    {
+        /// <summary>The marks of a launch that opens the title (as a player's does), in order.</summary>
+        private static readonly string[] ExpectedStartupMarks =
+        {
+            "DuelController.Start", "cards loaded", "card art set up", "decks and characters loaded", "board built",
+            "deck editor built", "sounds created", "campaign and save loaded", "album: up to the cover warm-up",
+            "album: cover warm-up started", "album built", "road set up", "title screen built", "scorebook set up",
+            "controller set up", "card art counted", "first duel set up", "title shown", "Start done", "first frame",
+        };
+
+        private IEnumerator StartupCheck(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            int bad = 0;
+            void Report(string what, bool ok) { if (!ok) bad++; Debug.Log($"startup check: {(ok ? "ok  " : "FAIL")} {what}"); }
+            void Note(string what) => Debug.Log($"startup check: note {what}");
+            for (int i = 0; i < 600 && !StartupLog.Done; i++) yield return null;
+            int launchListings = CardArt.DebugListings; // (before this check lists anything itself)
+
+            // ---- 1. The marks ----
+            var marks = StartupLog.Marks.ToList();
+            var steps = marks.Select(m => m.step).ToList();
+            long running = 0;
+            bool timesOk = true;
+            foreach (var m in marks)
+            {
+                running += m.ms;
+                if (m.ms < 0 || m.total < 0 || m.total != running) timesOk = false;
+            }
+            long total = marks.Count > 0 ? marks[marks.Count - 1].total : -1;
+            var missing = ExpectedStartupMarks.Except(steps).ToList();
+            var extra = steps.Except(ExpectedStartupMarks).ToList();
+            var twice = steps.GroupBy(s => s).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            Report($"every mark logged once, in order ({marks.Count} of {ExpectedStartupMarks.Length}"
+                   + (missing.Count > 0 ? $"; missing: {string.Join(", ", missing)}" : "")
+                   + (extra.Count > 0 ? $"; unexpected: {string.Join(", ", extra)}" : "")
+                   + (twice.Count > 0 ? $"; twice: {string.Join(", ", twice)}" : "") + ")",
+                steps.SequenceEqual(ExpectedStartupMarks));
+            // The marks' clock against an independent real-time clock read at the same marks (the first, and "first frame"): a
+            // clock on scaled game time (checks run fast; Time.time stands still through Start) would not match.
+            var real = StartupLog.MarksRealtime;
+            int ff = steps.IndexOf("first frame");
+            long byMarks = ff > 0 ? marks[ff].total - marks[0].total : -1;
+            double byReal = ff > 0 && real.Count == marks.Count ? (real[ff] - real[0]) * 1000.0 : -1;
+            double tolerance = Math.Max(50, byReal * 0.05);
+            Report($"the marks keep real time: first mark to first frame {byMarks} ms by the marks, {byReal:0} ms by Time.realtimeSinceStartup (within {tolerance:0} ms)"
+                   + $"; no negative step, totals the running sum",
+                byMarks >= 0 && byReal > 0 && Math.Abs(byMarks - byReal) <= tolerance && timesOk && total == running);
+
+            // ---- 2. The summary ----
+            var summary = StartupLog.Summary ?? "";
+            var times = marks.Select(m => (m.step, m.ms)).Concat(StartupLog.Parts.Select(p => (step: p.what, p.ms))).ToList();
+            bool namesReal = false;
+            int slowCount = 0;
+            const string slowMark = "; slowest: ";
+            int at = summary.IndexOf(slowMark, StringComparison.Ordinal);
+            if (summary.StartsWith($"done in {total} ms", StringComparison.Ordinal) && at > 0)
+            {
+                namesReal = true;
+                foreach (var item in summary.Substring(at + slowMark.Length).Split(new[] { ", " }, StringSplitOptions.None))
+                {
+                    slowCount++;
+                    int cut = item.TrimEnd().LastIndexOf(' ', item.Length - 4); // "<step> <ms> ms"
+                    var name = cut > 0 ? item.Substring(0, cut) : "";
+                    var ms = cut > 0 && long.TryParse(item.Substring(cut + 1, item.Length - cut - 4), out var v) ? v : -1;
+                    if (!times.Contains((name, ms))) namesReal = false;
+                }
+            }
+            Report($"the summary was written once ({StartupLog.Summaries}) and names real steps: \"{summary}\"",
+                StartupLog.Summaries == 1 && namesReal && slowCount == Math.Min(3, times.Count));
+
+            // ---- 3. The picture folders at launch ----
+            var art = CardView.Art!;
+            var listingLine = StartupLog.Parts.FirstOrDefault(p => p.what.StartsWith("picture folders listed", StringComparison.Ordinal));
+            Note($"picture folders: {string.Join(" + ", art.Folders)}; {art.Installed.Count} cards with pictures; \"{listingLine.what}\" {listingLine.ms} ms");
+            bool havePics = Array.IndexOf(Environment.GetCommandLineArgs(), "-pics") >= 0;
+            Report($"each picture folder listed at most once at launch ({launchListings} listings for {art.Folders.Count} folders)"
+                   + (havePics ? $", with the -pics folder's {art.Installed.Count} pictures found" : " (no -pics: the real folder isn't tried)"),
+                launchListings > 0 && launchListings <= art.Folders.Count && listingLine.what != null && (!havePics || art.Installed.Count > 0));
+
+            // ---- 3b. Installed in ascending order (the same on every file system: the menu's showcase picks from it) ----
+            var ids = art.Installed;
+            bool ascending = true;
+            for (int i = 1; i < ids.Count; i++) if (ids[i] <= ids[i - 1]) { ascending = false; break; }
+            Report($"the installed ids are in ascending order ({ids.Count}: {(ids.Count > 0 ? $"{ids[0]} .. {ids[ids.Count - 1]}" : "none")})", ascending && (!havePics || ids.Count > 1));
+
+            // ---- 4. A scratch folder of filler files (empty: only their names matter) ----
+            var scratch = Path.Combine(folder, "pictures-scratch");
+            if (Directory.Exists(scratch)) Directory.Delete(scratch, true);
+            Directory.CreateDirectory(Path.Combine(scratch, "sub"));
+            foreach (var name in new[] { "123.jpg", "124.png", "125.jpeg", "129.JPG", "131.Png", "0128.jpg", "abc.jpg", "126.txt", "127.jpg.bak", "sub/130.jpg" })
+                File.WriteAllBytes(Path.Combine(scratch, name), Array.Empty<byte>());
+            // FindFile looks for "<id>.jpg" in lower case: on this volume does that find 129.JPG?
+            bool foldsCase = File.Exists(Path.Combine(scratch, "129.jpg"));
+            var expected = new HashSet<uint> { 123, 124, 125 };
+            if (foldsCase) { expected.Add(129); expected.Add(131); }
+            int before = CardArt.DebugListings, probesBefore = CardArt.DebugCaseProbes;
+            var found = CardArt.ListInstalled(new[] { scratch }, out int files);
+            int listings = CardArt.DebugListings - before, probes = CardArt.DebugCaseProbes - probesBefore;
+            var old = OldThreeListings(scratch);
+            string Ids(IEnumerable<uint> ids) => ids.Any() ? string.Join(", ", ids.OrderBy(c => c)) : "none";
+            Note($"this volume {(foldsCase ? "folds" : "keeps")} case (FindFile {(foldsCase ? "finds" : "doesn't find")} 129.JPG as 129.jpg)");
+            Note($"new listing: {Ids(found)} ({files} files, {listings} listing, {probes} case probe for 2 non-lower-case names); the old three listings: {Ids(old)}");
+            var onlyOld = old.Except(found).ToList();
+            var onlyNew = found.Except(old).ToList();
+            foreach (var c in onlyOld) Note($"differs on purpose: {c} only the old way ({(c == 128 ? "\"0128.jpg\": FindFile looks for \"128.jpg\", so it can't show it" : "?")})");
+            foreach (var c in onlyNew) Note($"differs on purpose: {c} only the new way ({(c == 129 || c == 131 ? "an upper-case extension: the old pattern was case-sensitive here, but FindFile finds it" : "?")})");
+            Report($"the scratch folder lists as the rule says ({Ids(expected)}), in one listing and at most one case probe, the old way's ids but on purpose",
+                found.SetEquals(expected) && listings == 1 && probes <= 1 && onlyOld.All(c => c == 128) && onlyNew.All(c => c == 129 || c == 131));
+
+            // ---- 5. A missing folder, and an unreadable one ----
+            bool threw = false;
+            HashSet<uint>? none = null;
+            try { none = CardArt.ListInstalled(new[] { Path.Combine(folder, "no-such-folder"), scratch }, out _); }
+            catch (Exception e) { threw = true; Note($"a missing folder threw {e.GetType().Name}: {e.Message}"); }
+            Report("a missing folder doesn't throw (and the next folder is still read)", !threw && none != null && none.SetEquals(expected));
+            if (Application.platform == RuntimePlatform.OSXPlayer)
+            {
+                var locked = Path.Combine(folder, "locked");
+                bool Chmod(string mode)
+                {
+                    try
+                    {
+                        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/chmod", $"{mode} \"{locked}\"") { UseShellExecute = false, CreateNoWindow = true });
+                        return p != null && p.WaitForExit(5000) && p.ExitCode == 0;
+                    }
+                    catch (Exception) { return false; }
+                }
+                // A run that died locked could have left it so: open it first.
+                if (Directory.Exists(locked)) Chmod("755");
+                Directory.CreateDirectory(locked);
+                File.WriteAllBytes(Path.Combine(locked, "140.jpg"), Array.Empty<byte>());
+                if (!Chmod("000")) Note("the unreadable-folder row skipped: chmod couldn't run");
+                else
+                {
+                    threw = false;
+                    none = null;
+                    try { none = CardArt.ListInstalled(new[] { locked }, out _); }
+                    catch (Exception e) { threw = true; Note($"an unreadable folder threw {e.GetType().Name}: {e.Message}"); }
+                    finally { if (!Chmod("755")) Note($"couldn't unlock {locked}: run chmod 755 on it"); }
+                    Report("an unreadable folder doesn't throw", !threw && none != null && none.Count == 0);
+                }
+            }
+
+            Debug.Log($"startup check: done ({bad} failed)");
+            yield return null;
+            Application.Quit(bad == 0 ? 0 : 1);
+        }
+
+        /// <summary>The listing before JAK-108, for comparison: one Directory.GetFiles per extension.</summary>
+        private static HashSet<uint> OldThreeListings(string folder)
+        {
+            var set = new HashSet<uint>();
+            foreach (var ext in new[] { ".jpg", ".png", ".jpeg" })
+                foreach (var file in Directory.GetFiles(folder, "*" + ext))
+                    if (uint.TryParse(Path.GetFileNameWithoutExtension(file), out var code)) set.Add(code);
+            return set;
+        }
+    }
+}

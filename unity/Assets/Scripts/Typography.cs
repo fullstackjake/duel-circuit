@@ -31,8 +31,10 @@ namespace YgoCampaign.Game
             int i = (int)face;
             if (Fonts[i] != null) return Fonts[i]!;
             if (Absent[i]) return Builtin;
+            var loading = System.Diagnostics.Stopwatch.StartNew();
             Fonts[i] = Resources.Load<Font>("GameFonts/" + Files[i]);
-            if (Fonts[i] != null) return Fonts[i]!;
+            StartupLog.AddTime("font assets loaded", loading.Elapsed.TotalMilliseconds); // JAK-108: the assets only
+            if (Fonts[i] != null) { StartupLog.FirstGlyphs(Fonts[i]!, Files[i]); return Fonts[i]!; } // JAK-108: the glyphs' cost
             Absent[i] = true;
             Debug.LogWarning($"Typography: GameFonts/{Files[i]} isn't in this build; that face draws in the built-in font.");
             return Builtin;

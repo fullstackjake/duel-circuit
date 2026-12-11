@@ -74,7 +74,9 @@ namespace YgoCampaign.Game
             _state = state;
             _cards = cards;
             // The covers' tiles start painting on a worker now (one uploads a frame once the Album shows).
+            StartupLog.Mark("album: up to the cover warm-up"); // JAK-108
             AlbumMaterials.Warm();
+            StartupLog.Mark("album: cover warm-up started"); // JAK-108
             Build();
             _root.gameObject.SetActive(false);
         }

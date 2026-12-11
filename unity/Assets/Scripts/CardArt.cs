@@ -476,13 +476,105 @@ namespace YgoCampaign.Game
             get
             {
                 if (_installed != null) return _installed;
-                var set = new HashSet<uint>();
-                foreach (var folder in _folders)
-                    foreach (var ext in Extensions)
-                        foreach (var file in Directory.GetFiles(folder, "*" + ext))
-                            if (uint.TryParse(Path.GetFileNameWithoutExtension(file), out var code)) set.Add(code);
-                return _installed = new List<uint>(set);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var list = new List<uint>(ListInstalled(_folders, out int files));
+                // Ascending, so the list (and what picks from it: the menu's showcase) is the same on every file system and run.
+                list.Sort();
+                if (UnsortedMutant) list.Reverse();
+                if (StartupLog.Active) StartupLog.Part($"picture folders listed: {files} files in {_folders.Count} folders", watch.ElapsedMilliseconds);
+                return _installed = list;
             }
+        }
+
+        /// <summary>For checks (JAK-108): directory listings made by <see cref="ListInstalled"/> since launch.</summary>
+        internal static int DebugListings;
+        /// <summary>For checks (JAK-108): File.Exists probes <see cref="ListInstalled"/> made to learn whether a volume folds case.</summary>
+        internal static int DebugCaseProbes;
+        // The check's mutants (-startupmutant <name>): "triplelist" the old way, one listing per extension per folder;
+        // "nocatch" a missing or unreadable folder throws; "unsorted" Installed in descending order.
+        private static readonly bool TripleListMutant = StartupLog.HasMutant("triplelist");
+        private static readonly bool NoCatchMutant = StartupLog.HasMutant("nocatch");
+        private static readonly bool UnsortedMutant = StartupLog.HasMutant("unsorted");
+
+        /// <summary>
+        /// JAK-108: the ids <see cref="FindFile"/> can find in these folders, from one listing per folder (it used to be one per
+        /// extension). A file counts when its name is a card id written as FindFile writes it ("123", not "0123" or "+123") and
+        /// its extension is one of <see cref="Extensions"/> in lower case, or in another case where the volume folds case
+        /// (FindFile's lower-case path finds it then: Windows, Wine/Proton, a default macOS volume). On a case-sensitive volume
+        /// such a file isn't FindFile's (its "&lt;id&gt;.jpg" twin, if any, counts the id on its own). Whether a folder's volume
+        /// folds case is asked at most once per folder, and only if it holds a non-lower-case picture name: one File.Exists of a
+        /// listed file's name in lower case, where that lower-case name isn't itself listed. A missing or unreadable folder
+        /// lists as empty. <paramref name="files"/>: the files listed.
+        /// </summary>
+        internal static HashSet<uint> ListInstalled(IEnumerable<string> folders, out int files)
+        {
+            var set = new HashSet<uint>();
+            files = 0;
+            foreach (var folder in folders)
+            {
+                try
+                {
+                    if (!NoCatchMutant && !Directory.Exists(folder)) continue;
+                    if (TripleListMutant)
+                    {
+                        foreach (var ext in Extensions)
+                        {
+                            DebugListings++;
+                            foreach (var file in Directory.GetFiles(folder, "*" + ext))
+                                if (uint.TryParse(Path.GetFileNameWithoutExtension(file), out var old)) { files++; set.Add(old); }
+                        }
+                        continue;
+                    }
+                    DebugListings++;
+                    var names = new List<string>();
+                    foreach (var file in Directory.EnumerateFiles(folder)) names.Add(Path.GetFileName(file));
+                    files += names.Count;
+                    HashSet<string>? listed = null;
+                    bool? folds = null;
+                    bool asked = false;
+                    foreach (var file in names)
+                    {
+                        var ext = Path.GetExtension(file);
+                        var lower = ext.ToLowerInvariant();
+                        if (Array.IndexOf(Extensions, lower) < 0) continue;
+                        var name = Path.GetFileNameWithoutExtension(file);
+                        if (!uint.TryParse(name, out var code) || name != code.ToString()) continue;
+                        if (ext != lower)
+                        {
+                            if (!asked)
+                            {
+                                asked = true;
+                                listed ??= new HashSet<string>(names, StringComparer.Ordinal);
+                                folds = FoldsCase(folder, names, listed);
+                            }
+                            if (folds != true) continue;
+                        }
+                        set.Add(code);
+                    }
+                }
+                catch (Exception e) when (!NoCatchMutant && (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException))
+                {
+                    Debug.LogWarning($"Couldn't list card pictures in {folder}: {e.Message}");
+                }
+            }
+            return set;
+        }
+
+        /// <summary>
+        /// Whether the folder's volume folds case: a listed name with an upper-case letter whose lower-case form isn't listed is
+        /// asked for in lower case (one File.Exists). Null when no such name exists: every non-lower-case picture then has its
+        /// lower-case twin listed, which counts its id anyway.
+        /// </summary>
+        private static bool? FoldsCase(string folder, List<string> names, HashSet<string> listed)
+        {
+            foreach (var n in names)
+            {
+                var low = n.ToLowerInvariant();
+                if (low == n || listed.Contains(low)) continue;
+                DebugCaseProbes++;
+                return File.Exists(Path.Combine(folder, low));
+            }
+            return null;
         }
 
         /// <summary>Card pictures in one folder ("&lt;card id&gt;.jpg / .png / .jpeg", a card counted once): Import Cards' counts.</summary>

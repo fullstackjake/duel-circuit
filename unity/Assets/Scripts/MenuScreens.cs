@@ -84,6 +84,7 @@ namespace YgoCampaign.Game
         {
             DrawWall();
             _root.gameObject.SetActive(true);
+            StartupLog.Title(); // JAK-108: the title's first opening at launch is a startup mark
             _shown = Time.unscaledTime;
             SetAttract(false);
             _attractBlend = 0;

@@ -88,9 +88,11 @@ namespace YgoCampaign.Game
 
         private void Start()
         {
+            StartupLog.Mark("DuelController.Start"); // JAK-108: where launch time goes (StartupLog)
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // keep the duel going while another window has focus
             _cardPack ??= CardPack.Load(Path.Combine(Application.streamingAssetsPath, "cards.bin"));
+            StartupLog.Mark("cards loaded");
             _scripts = new FileScriptProvider(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")));
 
             // Player files live in mods/: card pictures (the game ships with none), and decks made in the editor.
@@ -114,6 +116,7 @@ namespace YgoCampaign.Game
             for (int i = 0; i + 1 < cli.Length; i++)
                 if (cli[i] == "-hdpics") hdPics.Add(cli[i + 1]);
             CardView.Art = new CardArt(_cardPack, modsRoot, CliArg("-pics"), hdPics.Count > 0 ? hdPics : null);
+            StartupLog.Mark("card art set up");
             Portraits.Init(modsRoot);
             Playmat.InitFolders(modsRoot);
             _modsRoot = modsRoot;
@@ -126,10 +129,12 @@ namespace YgoCampaign.Game
             var cast = Personality.LoadFolder(FindDataFolder("personalities", "personalities")).ToList();
             _roster = cast.Where(p => p.Decks.Any(_library.Contains)).ToList();
             if (_roster.Count < 2) _roster = new List<Personality> { Personality.Balanced, Personality.Balanced };
+            StartupLog.Mark("decks and characters loaded");
 
             CardWear.Prepare(); // the wear atlas, made off the main thread
             _view = gameObject.AddComponent<BoardView>();
             _view.Build(_cardPack);
+            StartupLog.Mark("board built");
             _view.YourPoster = () => _campaign?.Profile is Profile p ? Posters.Current(_campaign.Circuits, p) : null;
             // The developer panel (the old side panel: matchup picker, decision list, log, test buttons): developer mode
             // only (-dev, the editor, a development build, the checks: DuelController.DevMode). F12 or -devpanel shows it;
@@ -228,6 +233,7 @@ namespace YgoCampaign.Game
                 : new[] { lists, historic, Path.Combine(modsRoot, "lflists") });
             _editor = gameObject.AddComponent<DeckEditor>();
             _editor.Init(_cardPack, _scripts, _library, banlists, _roster);
+            StartupLog.Mark("deck editor built");
             var archetypes = Archetypes.Load(Path.Combine(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")), "archetype_setcode_constants.lua"));
             _editor.SetAnalysisData(archetypes);
             _editor.WishlistChanged += (deck, wants) =>
@@ -271,8 +277,10 @@ namespace YgoCampaign.Game
 
             // Campaign: circuits, DP, the card shop, and your collection (mods/save/profile.txt).
             Sounds.Create(gameObject);
+            StartupLog.Mark("sounds created");
             _campaign = new CampaignState(modsRoot, Path.Combine(FindDataFolder("campaign", "campaign"), "circuits.txt"),
                 _cardPack, CardFoil.Printings, _library, _roster, banlists);
+            StartupLog.Mark("campaign and save loaded");
             _campaign.Cast = cast.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First());
             // The editor tells texts apart by entry and says where each original plays (campaign/texts.txt).
             _editor.SetTexts(_campaign.Texts);
@@ -349,6 +357,7 @@ namespace YgoCampaign.Game
             // it opened. Its index is built once per open (CampaignState.BuildAlbum, the editor's archetypes and Related search).
             _album = gameObject.AddComponent<AlbumScreen>();
             _album.Init(_campaign, _cardPack);
+            StartupLog.Mark("album built");
             _album.Archetypes = archetypes;
             _album.BuildIndex = () => _campaign.BuildAlbum(archetypes, _editor.DebugCardSearch);
             // The Album steps aside while the shop asks and opens the pack (it's drawn above the shop): the shop keeps its own
@@ -468,6 +477,7 @@ namespace YgoCampaign.Game
             _storyScreen.PlaceOf = scene => StoryPlaces.Of(scene, _campaign.AlleyData, _campaign.Library);
             // The Borrowed Road: Kit's bus's screen to its duels, scenes and scout view (DuelController.Road).
             InitRoad();
+            StartupLog.Mark("road set up");
             _campaignScreen.TagDuel += (cup, match, partner) =>
                 PlayStory(new[] { "partner", "partner:" + partner }, partner, () => ShowTagVersus(cup, match, partner));
             _campaignScreen.CampaignStarted += () => { _campaignScreen.Close(); PlayStory(new[] { "start" }, "", OfferFirstDuel); };
@@ -527,6 +537,7 @@ namespace YgoCampaign.Game
             // Title screen, main menu, settings. A bot duel runs behind the title in attract mode.
             _title = gameObject.AddComponent<TitleScreen>();
             _title.Init(_cardPack);
+            StartupLog.Mark("title screen built");
             _menu = gameObject.AddComponent<MainMenu>();
             _menu.Init();
             _settings = gameObject.AddComponent<SettingsScreen>();
@@ -584,6 +595,7 @@ namespace YgoCampaign.Game
             _menu.HasCampaign = () => _campaign.Profile != null;
             // Gus's Scorebook (DuelController.Career): its screen, the wallet line's door, the Menu's item, the results' hook.
             InitCareer();
+            StartupLog.Mark("scorebook set up");
             _view.ResponsesClicked += CycleResponses;
             _view.HoldingAsk = HoldingAsk;
             _menu.FindInfo = code => _cardPack.Get(code);
@@ -681,6 +693,7 @@ namespace YgoCampaign.Game
             // Game controllers drive a virtual mouse; these are the buttons that aren't clicks.
             _controller = gameObject.AddComponent<ControllerSupport>();
             InitPad(); // the Highlight style's focus (DuelController.Pad)
+            StartupLog.Mark("controller set up");
             _controller.Back += ControllerBack;
             // (An open Picker takes B, LB/RB, Y, Start and View itself: nothing under it acts. Picker.AnyOpen.)
             _controller.Page += delta => { if (Picker.AnyOpen) return; _padActs++; if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
@@ -712,11 +725,13 @@ namespace YgoCampaign.Game
                 ? $"Card art: {art.Available} cards with pictures in {string.Join(" + ", art.Folders)} (cache: {ArtLoader.CacheFolder})"
                 : $"No card art installed (text cards). Add <card id>.jpg files to {art.Folders[0]}");
             if (art.Styles.Count > 0) _view.AppendLog($"Art styles: {string.Join(", ", art.Styles)} (in {art.StylesRoot}).");
+            StartupLog.Mark("card art counted");
 
             // `-p0 vera -p1 hollis -deck0 warriors -deck1 stall-burn` sets the first matchup; otherwise it's random.
             PickRandom();
             ApplyCommandLinePicks();
             NewDuel();
+            StartupLog.Mark("first duel set up");
 
             // Automated checks: `-autoshot <mid.png>` saves a screenshot mid-duel; `-autoshot-end <end.png>`
             // also waits for the result banner. Both run at high speed and quit afterwards.
@@ -912,9 +927,12 @@ namespace YgoCampaign.Game
             // `-padcheck <folder>` (absolute; with -mods <empty folder>): the controller's Highlight style (JAK-74 C1, DuelController.PadCheck).
             if (Arg("-padcheck") is string padCheck) { CampaignScreen.HoldRoadInvite = true; StartCoroutine(PadCheckRun(padCheck)); }
 #endif
+            // `-startupcheck <folder>` (absolute; with -mods <empty folder>): JAK-108's startup marks and picture listing (DuelController.StartupCheck).
+            var startupCheck = Arg("-startupcheck");
+            if (startupCheck != null) StartCoroutine(StartupCheck(startupCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck" };
+            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -929,12 +947,13 @@ namespace YgoCampaign.Game
                 };
             // Checks skip the coin toss (you go first) so their duels stay as they were; QA play tosses like a player.
             _autoToss = PromptTiming && Array.IndexOf(args, "-qaplay") < 0;
-            if (menuCheck != null || aboutCheck != null || importCheck != null || Arg("-typecheck") != null || !checks.Any(c => Array.IndexOf(args, c) >= 0))
+            if (menuCheck != null || aboutCheck != null || importCheck != null || Arg("-typecheck") != null || startupCheck != null || !checks.Any(c => Array.IndexOf(args, c) >= 0))
             {
                 _paused = true;
                 UpdateControls();
                 _title.Open();
             }
+            StartupLog.Mark("Start done"); // (StartupLog's own driver then marks the first frame and writes the summary)
         }
 
         private System.Collections.IEnumerator AutoScreenshot(string? midPath, string? endPath)

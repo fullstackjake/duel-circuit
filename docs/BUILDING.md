@@ -288,6 +288,58 @@ Steam entry keeps working because the game stays in the same folder.
 `mods` folder. Updating never touches it. To bring a save from another machine, copy your `mods` folder there after the
 game has run once.
 
+## Reading launch times
+
+If the game launches slowly on a PC or on the Deck, its `Player.log` says which step is slow. Every launch writes lines
+starting `startup:`, with no switch to turn on. Nobody has run this on Windows or on the Deck yet: the lines have only
+been read on the Mac used for development.
+
+**Find the log.** On Windows it is `%USERPROFILE%\AppData\LocalLow\YgoCampaign\Duel Circuit\Player.log`. On the Deck it is
+the Proton path given in [Steam Deck](#steam-deck) (look for `startup:` where that part says to look for `window:`).
+
+**What it looks like.** Lines from one launch on the Mac used for development (the lines between the dots are left
+out):
+
+```
+startup: engine start to DuelController.Start 2104 ms; process start to DuelController.Start 2612 ms
+startup: DuelController.Start +0 ms (0 ms)
+startup: cards loaded +46 ms (46 ms)
+...
+startup: first system-font fallback glyph (→ in Barlow-Regular) +40 ms
+startup: board built +1452 ms (1543 ms)
+startup: deck editor built +188 ms (1731 ms)
+startup: sounds created +803 ms (2534 ms)
+startup: campaign and save loaded +274 ms (2808 ms)
+...
+startup: picture folders listed: 14903 files in 3 folders +34 ms
+startup: title screen built +66 ms (3253 ms)
+...
+startup: title shown +169 ms (3516 ms)
+startup: Start done +0 ms (3516 ms)
+startup: first frame +56 ms (3572 ms)
+startup: done in 3572 ms; slowest: board built 1452 ms, sounds created 803 ms, campaign and save loaded 274 ms
+```
+
+**How to read it.**
+
+- The first line is the time before the game's own code runs. A slow first line points at the engine, the disk,
+  antivirus or Proton's first-run work, not at the game. `process start` reads "unknown" where the system won't say.
+- On every other line, `+<ms>` is that step alone and the bracket is the running total since `DuelController.Start`.
+- Lines for a piece inside a step (the fonts' first text, `picture folders listed`) say `+<ms> ms` with no bracket.
+  They are part of a step above them, so one can appear in `slowest` next to the step that holds it.
+- The font lines (`first text laid out`, `first system-font fallback glyph`) come from a small probe the game runs at
+  launch, so that the cost of drawing the first text and of finding a system font shows by itself. A slow fallback line
+  points at the system's fonts (under Proton, Wine's).
+- The last line names the three slowest steps. After it the game logs no more `startup:` lines.
+- If launch stops early, a line says so (`launch did not finish ...` or `no rendered frame seen ...`) and the
+  summary follows without the missing part.
+
+**Compare the second launch.** The first launch after an install or an update is often slower than the second: the
+disk is cold and Proton sets itself up. Launch twice and read the log of the second.
+
+On the Mac used for development a launch reads about 3.5 s in `Start` after about 2.1 s of engine start, with
+`board built` and `sounds created` the largest steps. That is one machine, not a target.
+
 ## Build on Windows
 
 A 64-bit Windows 10 or 11 PC can build and play the Windows game. It uses the prebuilt
