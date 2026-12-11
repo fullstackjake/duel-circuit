@@ -317,15 +317,18 @@ further down work in more places.
 | **C** | Open the **Your copies** tab for the selected card (campaign, your own collection); in the bigger card view it switches between **Card text** and **Your copies** | Types a C |
 | **Esc** | Close the top thing, then leave (see below) | Only leaves the box |
 
-- **Esc** closes one thing at a time, in this order (an open list (recipe, bot, Seen in duels), the ban list menu, the
-  name box and the Find in packs panel close first, when open; the Card Trader's question closes before the panel): the "Save changes?" question, the bar that asks how to save, the
-  bigger card view, the deck list, the test hand, the More filters. With none of them open, it goes Back.
+- **Esc** closes one thing at a time, in this order (an open list (recipe, bot, Seen in duels), the Delete deck or Clear
+  deck question, the name box, the label box, the name menu, the Import / Export menu, the ban list menu and the Find in
+  packs panel close first, when open; the Card Trader's question closes before the panel): the "Save changes?" question,
+  the bar that asks how to save, the bigger card view, the deck list, the test hand, the More filters. With none of them
+  open, it goes Back.
 - While the Album is open over the editor, the editor's keys wait. **Esc** or **B** closes the Album and returns you to the
   editor. See [Open in Album](CAMPAIGN.md#open-in-album-from-the-deck-editor).
 - Undo and Redo do nothing while the bigger card view, the deck list, the bar that asks how to save, or the test hand
   covers the deck. Save and search do nothing under the bigger card view, the deck list and that bar.
 - Nothing here works while you drag a card, and nothing but **Enter** (Save) and **Esc** (Cancel) works while the
-  "Save changes?" question is open.
+  "Save changes?" question is open. The Delete deck and Clear deck questions take **Left**, **Right**, **Enter** and
+  **Esc** and nothing else.
 - The search box isn't selected when the editor opens, so the arrows and **Enter** work on the first result at once.
   Press **Ctrl+F** or **/** to type a search.
 
@@ -341,25 +344,76 @@ drag. The right stick scrolls the card's text. **B** does what **Esc** does: it 
 
 ### The main buttons
 
-The top row has **Save**, **New**, **Delete**, **Decks...** (open another deck), **Copy** and **Back**. A small amber
-dot on the **Save** button shows that the deck has changes you haven't saved. The **▼** button on the deck's name field
-opens **Save as...** (**Ctrl+Shift+S**) and **Rename...** (**F2**). Under the top row:
+The bar across the top has two rows. Each group has its own colour and every button has a small icon. Point at a button
+to read what it does.
 
-| Button | What it does |
+| Row | Buttons, left to right |
 |---|---|
-| **Undo** / **Redo** | Takes back a change, or does it again |
-| **Sort** | Sorts the deck |
-| **Clear** | Empties the deck |
-| **Test hand** | Draws a test opening hand (5 or 6 cards) |
-| **Import** | Reads a deck you've copied: a YDKE link or a `.ydk` file's text |
-| **Import .ydk** | Opens a `.ydk` file |
-| **Export** | Copies the deck as a YDKE link, to paste anywhere |
+| Top | The deck's name, its **▼** menu, **Save** (blue), **New**, **Decks…** and **Copy**, **Import / Export ▼**, **Back** |
+| Second | **Undo**, **Redo**, **Sort**, **Test hand**, **Recipe**, **Build around card**, **Auto-fix**, **Clear deck** (red outline) |
+
+Under the bar, the status line sits on the left and the ban list box on the right (see [Ban lists](#ban-lists)).
+
+| Button | Key | What it does |
+|---|---|---|
+| **Save** | **Ctrl+S** | Saves the deck. **● Unsaved** appears beside it while the deck has changes you haven't saved |
+| **New** | | Starts an empty deck. Asks first if this one has unsaved changes |
+| **Decks…** | | Opens one of your decks, grouped by label |
+| **Copy** | | Saves a copy of this deck and keeps you working on the copy. The original stays as it was |
+| **Import / Export ▼** | | Opens a menu (below) |
+| **Back** | **Esc** | Leaves the editor. Asks first if there are unsaved changes |
+| **Undo** / **Redo** | **Ctrl+Z** / **Ctrl+Y** | Takes back a change, or does it again |
+| **Sort** | | Sorts Main, Extra and Side: monsters, then Spells, then Traps |
+| **Test hand** | | Draws a test opening hand (5 or 6 cards) |
+| **Recipe** | **R** | Campaign only (see below) |
+| **Build around card** | | Campaign only: builds a deck from the cards you own, around the card on the left |
+| **Auto-fix** | | Campaign only: makes the deck legal under the picked ban list with cards you own |
+| **Clear deck** | | Takes every card out of Main, Extra and Side. From 10 cards it asks first (below). **Undo** brings them back |
+
+In free play, **Recipe**, **Build around card** and **Auto-fix** stay in their places but are greyed out. Their tooltips
+say "Campaign only". The campaign shows them all lit (see
+[CAMPAIGN.md](CAMPAIGN.md#your-decks-in-the-campaign)).
+
+**Import / Export ▼** opens three rows. **Up**, **Down** and **Enter** work in it, and **Esc** closes it.
+
+| Row | Free play | Campaign |
+|---|---|---|
+| **Import from clipboard** | Reads a deck you've copied: a YDKE link or a `.ydk` file's text | Greyed out: "Free play only" |
+| **Import a .ydk file…** | Opens a `.ydk` file | Opens a `.ydk` file; it becomes one of your recipes |
+| **Export to clipboard** | Copies the deck as a YDKE link, to paste anywhere | Greyed out: "Free play only" |
 
 A **YDKE link** is the deck-sharing link that EDOPro and deck websites make. A **`.ydk` file** is a deck file in the
 format EDOPro uses.
 
-In the campaign, **Import** and **Export** are replaced by **Auto-fix**, **Build** and **Recipe** (see
-[CAMPAIGN.md](CAMPAIGN.md#your-decks-in-the-campaign)).
+**The deck's name menu.** The **▼** button at the end of the name field opens four rows:
+
+| Row | Key | What it does |
+|---|---|---|
+| **Save as…** | **Ctrl+Shift+S** | Asks for a name and saves the deck under it (see "Names" below) |
+| **Rename…** | **F2** | Asks for a new name and renames the deck |
+| **Label / folder…** | | Asks for a label. Decks with the same label sit together in **Decks…**. Leave it empty for none. **Set label** (or **Enter**) sets it and marks the deck as changed: **Save** keeps the label. **Cancel**, **Esc** or a click outside changes nothing |
+| **Delete deck…** | | Asks first, then deletes the deck's file (see below) |
+
+A row that can't act on this deck is greyed out, and its tooltip says why.
+
+**Delete deck…** opens a question: "Delete <deck file>?" It names the file and says "Its file is deleted for good. Undo
+can't bring it back." **Delete deck** deletes it and opens a new empty deck. **Cancel** keeps it. It deletes only the
+file the deck was opened from or last saved to, never the name typed in the name field. It refuses, with the reason on
+the row's tooltip, when there is nothing to delete or it must not go:
+
+| The deck | The game says |
+|---|---|
+| Has no file yet (never saved) | "This deck has no file yet, so there is nothing to delete." |
+| Is a built-in deck | "Built-in decks can't be deleted (only your own decks in mods/decks)." |
+| Is a campaign deck, in free play | "Campaign decks are deleted from the campaign (Campaign > Edit deck)." |
+| Is locked in the Weekend Cup | "<deck> is in the Weekend Cup until you're out: it can't be saved over or deleted. Save as new keeps your changes." |
+
+**Clear deck** with 10 cards or more in all asks "Clear all <n> cards from <deck>?" and says "Main, Extra and Side empty
+out. Undo brings them back." **Clear deck** empties it. With fewer than 10 cards, it empties the deck at once.
+
+**The questions** (Delete deck, Clear deck): the highlight starts on **Cancel**, so a stray **Enter** keeps your deck.
+**Left** and **Right** move it, **Enter** presses the highlighted button. **Cancel**, **Esc**, a controller's **B** and a
+click outside the question all cancel. A click on the question's own words does not.
 
 #### Building from a recipe
 
@@ -385,18 +439,18 @@ in [Choosing a deck from a list](#choosing-a-deck-from-a-list).
 - A recipe's missing cards go on your wishlist when you build it. Cancelling **Save as** does not take them off.
 
 **Bringing in an EDOPro deck:**
-1. In the deck editor, click **Import .ydk**.
+1. In the deck editor, click **Import / Export ▼**, then **Import a .ydk file…**.
 2. Pick the `.ydk` file in the window that opens.
 
 Or copy the file's text instead:
 1. Open the `.ydk` file in a text editor (Notepad on Windows, TextEdit on a Mac).
 2. Select all the text and copy it.
-3. In the deck editor, click **Import**.
+3. In the deck editor, click **Import / Export ▼**, then **Import from clipboard** (free play).
 
-A YDKE link works the same way: copy it, then click **Import**. Decks you save are `.ydk` files, so EDOPro can open
+A YDKE link works the same way: copy it, then click **Import from clipboard**. Decks you save are `.ydk` files, so EDOPro can open
 them too.
 
-**Leaving with unsaved changes.** While the dot shows, **Back**, **New**, picking a deck in **Decks...**, **Esc** and
+**Leaving with unsaved changes.** While **● Unsaved** shows, **Back**, **New**, picking a deck in **Decks…**, **Esc** and
 the controller's **B** ask "Save changes to <deck>?" first:
 
 | Choice | What happens |
@@ -406,8 +460,8 @@ the controller's **B** ask "Save changes to <deck>?" first:
 | **Cancel** (or **Esc**, **B**, or a click outside the question) | Closes the question; nothing else changes |
 
 If the deck needs the "how to save" question below, the question closes and your action is dropped: choose there, then
-press **Back** again. With no unsaved changes, these buttons act at once. **Delete** keeps its own check: click it,
-then click it again.
+press **Back** again. With no unsaved changes, these buttons act at once. **Delete deck…** keeps its own question (see
+"The main buttons").
 
 **Saving over a deck:** if your changes would replace a saved deck with a very different one, the editor asks:
 **Overwrite it**, or **Save as new**. A deck you've never saved, or one you import, that has another deck's name asks
@@ -457,7 +511,8 @@ tokens for one copy of the card, with the same rules as the [Card Trader](CAMPAI
 
 The editor checks your deck as you build: 40 to 60 cards in the Main Deck, up to 15 in the Extra and 15 in the Side,
 and no more than 3 copies of a card. Choose a ban list and it checks that too: click its name (or press **L**) to open the list of ban lists, then click one,
-or use the arrow keys and **Enter**. The arrows beside the name step through the same list in the same order.
+or use the arrow keys and **Enter**.
+The ban list box sits under the bar, at the right.
 
 You can pick today's lists, or dozens of historic TCG lists from 2004 to 2026. A historic deck switches to its own era's list
 when you open it.
@@ -470,7 +525,7 @@ when you open it.
 - **Save** remembers a list only if you picked it while that deck was open. For a new deck, a list you picked before
   starting it counts if it was still showing. A deck you never picked a list for keeps the list it had.
 
-In free play, picking a list yourself counts as an unsaved change: the dot lights, and **Back**, **New** and **Decks...**
+In free play, picking a list yourself counts as an unsaved change: **● Unsaved** shows, and **Back**, **New** and **Decks…**
 ask first. In the campaign it changes nothing, because the circuit picks the list.
 
 **"No limits"** checks only the deck size and 3 copies. If a free-play deck has no problems under it, the line under
@@ -505,7 +560,7 @@ its rarity, printing, text and condition word, how many you have, and how many t
 - **+** picks the best copy of that version that isn't picked yet. **−** takes the last pick off. A deck holds at most 3 of a card, so you can't pick more than the deck has slots for.
 - A copy at the Grading Desk is listed apart and can't be picked.
 - **Clear picks** puts every slot of that card back on your best copies.
-- Picks are saved with the deck. A pick counts as a deck change: the Save dot lights, and **Undo** takes it back.
+- Picks are saved with the deck. A pick counts as a deck change: **● Unsaved** shows, and **Undo** takes it back.
 - The picked copies play in your duels. They don't play when you lend the deck to a tag partner.
 - A pick is a preference, not a lock. You can still sell, grade or stake a picked copy. If a pick is away at the Grading
   Desk, gone, or doesn't fit the deck's text (for example, an original-text copy in a deck that plays the current
@@ -832,7 +887,7 @@ card you frame fills the card panel on the left, as if you had pointed at it.
 
 **Where the frame goes.** The D-pad or the left stick moves it between these parts of the screen:
 
-- the top bar (Decks, Recipe, the ban list, the deck's name, Save and the rest);
+- the top bar (the deck's name, Save, Decks…, Recipe, the ban list box and the rest);
 - the search box and the filters on the right (the search box, the chips, **More**, the active filters, the pager);
 - **Results**, the grid of cards that match;
 - your **Deck**: Main, Extra and Side;
@@ -858,7 +913,7 @@ thing in that direction. A held direction stops at the edge. Let go and press ag
   neighbour. It is never left nowhere.
 - **Anywhere else** (the top bar, the chips, the card panel's buttons), **A** presses the framed button and **X** is its
   right click.
-- **Start** opens the **Deck menu**: Undo, Redo, Sort, Clear, Test hand, Save and Save as. A row that cannot act now is
+- **Start** opens the **Deck menu**: Undo, Redo, Sort, Clear deck, Test hand, Save and Save as. A row that cannot act now is
   greyed with its reason (for example "Nothing to undo."). The cursor starts on the first row that can act. **B** closes
   the menu, and the frame goes back to where it was.
 - **The card panel** follows the frame. The right stick scrolls the card's text. **R3** opens the reading view for the
@@ -870,7 +925,12 @@ thing in that direction. A held direction stops at the edge. Let go and press ag
 - **B** always goes back: it closes the top panel, then leaves the editor. While you type in a field, the first **B** only
   lets go of the field.
 - **Leaving with unsaved changes** asks "Save changes to <deck>?" and the frame starts on **Cancel**, so a stray **A**
-  keeps you in the editor.
+  keeps you in the editor. The Delete deck and Clear deck questions start on **Cancel** too.
+- **On the top bar**, **Left** and **Right** walk the row the frame is on. The bar has three rows: the name field to
+  **Back**, **Undo** to **Clear deck**, and the ban list box. The greyed-out buttons of free play are skipped, so
+  **Test hand**'s **Right** is **Clear deck**. A held direction stops at the end of the row. Let go and press again to
+  leave the bar that way: to the search column on the right, or to the deck or the card panel on the left. It never
+  jumps to another bar row.
 
 **Panels over the editor.** A panel takes the frame and holds it: the D-pad cannot leave it. **Y**, **LB**, **RB** and
 **View** do nothing to the editor underneath. **B** closes the panel, and the frame goes back to the button or card that
@@ -878,7 +938,7 @@ opened it. A panel opened from another panel returns to that one first.
 
 | Panel | How the pad uses it |
 |---|---|
-| The unsaved-changes question, Save's bar, Save as (the name dialog), the name menu, the ban list menu, the reading view, the Decks list, Test hand, the **More** filters panel | The frame is held inside the panel. **B** closes it. |
+| The unsaved-changes question, the Delete deck and Clear deck questions, Save's bar, Save as (the name dialog), the label dialog, the name menu, the Import / Export menu, the ban list menu, the reading view, the Decks list, Test hand, the **More** filters panel | The frame is held inside the panel. **B** closes it. |
 | Recipe, the bot test's duelist and deck, Seen in duels, the Deck menu | A list that opens from the editor. It has its own highlight, as every Picker does. **B** closes it. |
 | Find in packs, the Card Trader's question, the shop's buy question over Find in packs | The frame (the shop's question has its own highlight). **B** closes Find in packs, or cancels the question. |
 | The Album | Its own highlight and the Album menu on **Start**. **B** closes it. See "The Album in the Highlight style". |

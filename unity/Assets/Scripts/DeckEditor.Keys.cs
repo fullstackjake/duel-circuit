@@ -14,7 +14,8 @@ namespace YgoCampaign.Game
     /// campaign on your own collection (DeckEditor.Copies; in the reading view it switches the tab). Not while typing.</item>
     /// <item>Ctrl/Cmd+Z: Undo; Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z: Redo. Not while typing (the field keeps the key).</item>
     /// <item>Ctrl/Cmd+F (also while typing) or "/" (a slash while typing): the search box takes the keyboard, its text selected.</item>
-    /// <item>Esc: closes the top thing (the leave question, Save's bar, the reading view, the deck list, the test hand, the More
+    /// <item>Esc: closes the top thing (the leave question, the Delete / Clear question, the name and label dialogs, the name and
+    /// Import / Export menus, the ban list menu, Save's bar, the reading view, the deck list, the test hand, the More
     /// panel), and with none open is Back (asking first with unsaved changes). While typing, Esc only leaves the field (Unity's
     /// own Esc): with the one-frame grace after typing, it never also closes or leaves in the same press.</item>
     /// </list>
@@ -68,17 +69,22 @@ namespace YgoCampaign.Game
                 else if (enter) LeaveAnswer("save");
                 return;
             }
+            // The Delete / Clear question (DeckEditor.Question): Left / Right, Enter, Esc; nothing under it sees a key.
+            if (_question != null) { Take(); QuestionKeys(ReadNav()); return; }
             // A pack bought from Find in packs: the shop's confirm and opening have the keys (Esc and B are theirs).
             if (BuyingLately) { Take(); return; }
             // The Card Trader's question over Find in packs (DeckEditor.FindTrader): Enter trades, Esc cancels, nothing else.
             if (_tradeConfirm.Update()) { Take(); return; }
             // The name dialog takes Enter (its primary button) and Esc (Cancel), typing or not; nothing under it sees a key.
             if (_nameDialog != null) { Take(); NameDialogKeys(esc, enter); return; }
+            // The label / folder dialog (DeckEditor.Names) likewise: Enter is Set label, Esc is Cancel.
+            if (_labelDialog != null) { Take(); LabelDialogKeys(esc, enter); return; }
             if (_dragging) return;
             var nav = ReadNav();
             // The menus and the Find in packs panel take every key while open (their own arrows, Enter and Esc).
             if (_banMenu != null) { Take(); BanMenuKeys(nav); return; }
             if (_nameMenu != null) { Take(); NameMenuKeys(nav); return; }
+            if (_filesMenu != null) { Take(); FilesMenuKeys(nav); return; }
             if (_findPanel != null) { Take(); FindPanelKeys(FindNav(nav)); return; }
             bool command = CommandHeld();
             // Overlays over the deck: the reading view, the deck list and Save's bar take Ctrl+S and Ctrl+F too (Save would re-ask
@@ -149,8 +155,11 @@ namespace YgoCampaign.Game
             if (BuyingLately) return; // the shop's confirm or opening over the editor has Esc and B
             if (Picker.AnyOpen) return; // an open Picker has Esc and B (it closes itself)
             if (_leaveDialog != null) LeaveAnswer("cancel");
+            else if (_question != null) AnswerQuestion("Cancel");
             else if (_nameDialog != null) CancelNameDialog();
+            else if (_labelDialog != null) CloseLabelDialog();
             else if (_nameMenu != null) CloseNameMenu();
+            else if (_filesMenu != null) CloseFilesMenu();
             else if (_banMenu != null) CloseBanMenu();
             else if (_findPanel != null) CloseFindPanel();
             else if (_renameAsk != null) RenameAnswer("cancel");

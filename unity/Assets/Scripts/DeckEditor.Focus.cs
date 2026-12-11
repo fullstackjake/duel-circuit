@@ -661,10 +661,11 @@ namespace YgoCampaign.Game
             ShowResults();
         }
 
-        /// <summary>For checks: the editor's text fields as they are now (the Archetype box only while More is open, the save-as name while Save asks).</summary>
+        /// <summary>For checks: the editor's text fields as they are now (the label only while its dialog is open, the Archetype box only while More is open, the save-as name while Save asks).</summary>
         public List<(string name, InputField field)> DebugTextFields()
         {
-            var list = new List<(string, InputField)> { ("deck name", _nameField), ("label", _labelField), ("search", _searchField) };
+            var list = new List<(string, InputField)> { ("deck name", _nameField), ("search", _searchField) };
+            if (_labelField != null) list.Insert(1, ("label", _labelField)); // the label dialog's field, only while it is open (DeckEditor.Names)
             if (MoreOpen) list.Add(("archetype", _archetypeField));
             if (_savePrompt != null && _savePrompt.GetComponentInChildren<InputField>() is InputField saveAs) list.Add(("save-as name", saveAs));
             if (_nameDialog != null && _nameInput != null) list.Add(("name dialog", _nameInput));

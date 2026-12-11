@@ -25,13 +25,16 @@ namespace YgoCampaign.Game
         /// <summary>The editor's root (the Highlight style's screen).</summary>
         public RectTransform? PadRoot => _root;
 
-#if ENABLE_INPUT_SYSTEM
         /// <summary>
-        /// For -padcheck's mutant runs only (`-padcheck ... -padmutant &lt;name&gt;`, DuelController.PadCheck.Editor): switches one
-        /// behaviour off to show a row can fail. Never set in play (only the check sets it, and only from that argument).
+        /// For the checks' mutant runs only (`-padcheck ... -padmutant &lt;name&gt;`, DuelController.PadCheck.Editor; and
+        /// `-editormutant &lt;name&gt;` for -editorcheck, -focuscheck and -searchcheck, EDITOR-REDESIGN-SPEC 7): switches one behaviour
+        /// off to show a row can fail. Never set in play (only a check sets it, and only from that argument). Outside the
+        /// input-system block so the bar's and the menus' mutants (DeckEditor.Bar, .Files, .Names, .Question, .Leave) build everywhere.
         /// </summary>
         internal static string DebugMutant = "";
         private static bool Mutant(string name) => DebugMutant.Length > 0 && DebugMutant == name;
+
+#if ENABLE_INPUT_SYSTEM
 
         private EditorPad? _pad;
         private PadZone _zModal = null!, _zResults = null!, _zDeck = null!;
@@ -137,14 +140,18 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// The panel over the editor the frame is trapped in, in the order B closes them (BackOne): the leave question, the
-        /// name dialog, the name menu, the ban menu, Save's bar, the reading view, the deck list, the test hand, More. Null: none.
+        /// Delete / Clear question, the name dialog, the label dialog, the name menu, the Import / Export menu, the ban menu,
+        /// Save's bar, the reading view, the deck list, the test hand, More. Null: none.
         /// </summary>
         private RectTransform? PadModalRoot()
         {
             if (Mutant("trap")) return null;
             if (_leaveDialog != null) return _leaveDialog;
+            if (_question != null) return _question;
             if (_nameDialog != null) return _nameDialog;
+            if (_labelDialog != null) return _labelDialog;
             if (_nameMenu != null) return _nameMenu;
+            if (_filesMenu != null && !Mutant("files:notrap")) return _filesMenu;
             if (_banMenu != null) return _banMenu;
             if (_savePrompt != null) return _savePrompt;
             if (_reading != null) return _reading;
@@ -181,7 +188,7 @@ namespace YgoCampaign.Game
         private RectTransform? PadStartAt()
         {
             var modal = PadModalRoot();
-            if (modal != null) return modal == _leaveDialog && !Mutant("cancel") ? LeaveCancel() : null;
+            if (modal != null) return modal == _leaveDialog && !Mutant("cancel") ? LeaveCancel() : modal == _question ? QuestionStart() : null;
             return PadEditorFocusView() ?? (_resultViews.Count > 0 && _resultViews[0].view != null ? (RectTransform)_resultViews[0].view.transform : (RectTransform)_searchField.transform);
         }
 
@@ -346,7 +353,7 @@ namespace YgoCampaign.Game
                 float x = local.x - r.xMin, y = r.yMax - local.y;
                 if (x < 400) _padPanel.Add((PlaceKey(rt, "p:"), rt));
                 else if (x >= 1400) _padSearch.Add((PlaceKey(rt, "s:"), rt));
-                else if (y < 126) _padTop.Add((PlaceKey(rt, "t:"), rt));
+                else if (y < 138) _padTop.Add((PlaceKey(rt, "t:"), rt)); // the bar's two rows and the context row's ban list box
                 else _padMiddle.Add((PlaceKey(rt, "x:"), rt));
             }
         }
@@ -359,12 +366,17 @@ namespace YgoCampaign.Game
             return part == PadPart.Top ? _padTop : part == PadPart.Search ? _padSearch : part == PadPart.Panel ? _padPanel : _padMiddle;
         }
 
-        /// <summary>A found thing's key: a text field by its hint, else where it sits in the layout (8 px steps). Made once per object.</summary>
+        /// <summary>
+        /// A found thing's key: a text field by its hint; a thing named "#&lt;id&gt;" (the bar's buttons, the ▼ name menu, the ban
+        /// list box) by that id, wherever it sits (EDITOR-REDESIGN-SPEC 6.2); else where it sits in the layout (8 px steps).
+        /// Made once per object.
+        /// </summary>
         private string PlaceKey(RectTransform rt, string prefix)
         {
             if (_padPlaceKeys.TryGetValue(rt, out var key)) return key;
             if (_padPlaceKeys.Count > 600) _padPlaceKeys.Clear();
             if (rt.TryGetComponent<InputField>(out var field) && field.placeholder is Text hint && hint.text.Length > 0) key = prefix + "field:" + hint.text;
+            else if (rt.name.Length > 1 && rt.name[0] == '#') key = prefix + rt.name.Substring(1);
             else
             {
                 var local = _root.InverseTransformPoint(rt.TransformPoint(rt.rect.center));
@@ -521,6 +533,7 @@ namespace YgoCampaign.Game
         {
             if (top == null) return null;
             if (top == _leaveDialog && !Mutant("cancel")) return LeaveCancel();
+            if (top == _question) return QuestionStart(); // the Delete / Clear question starts on Cancel too
             RectTransform? first = null;
             Vector2 at = default;
             var items = PadModalItems();
@@ -623,11 +636,39 @@ namespace YgoCampaign.Game
                 if ((s2 != section || i2 != index) && PadDeckView(s2, i2) is RectTransform step) { PadFocusView(step); return true; }
                 return repeat || PadExit(cur, dir, results: false);
             }
+            // The bar: Left / Right keep to the row (EDITOR-REDESIGN-SPEC 6.3), past the dimmed slots (Test hand's Right is Clear deck in
+            // free play, not New on the row above); at the row's end, the usual move. (JAK-87 stage 1; the S1-12b row.)
+            if (dir.x != 0 && !Mutant("barrow")) return PadAlongRow(cur, dir.x, repeat);
             return false;
         }
 
+        /// <summary>The nearest item of the top part on <paramref name="cur"/>'s row that way, framed; at the row's end true (stay) for a held move, false for a fresh press (the usual move).</summary>
+        private bool PadAlongRow(RectTransform cur, int dx, bool repeat)
+        {
+            var top = PadPartItems(PadPart.Top);
+            bool inTop = false;
+            for (int i = 0; i < top.Count && !inTop; i++) inTop = top[i].rt == cur;
+            if (!inTop) return false;
+            var from = (Vector2)RectTransformUtility.WorldToScreenPoint(null, cur.TransformPoint(cur.rect.center));
+            float half = cur.rect.height * cur.lossyScale.y * 0.4f;
+            RectTransform? best = null;
+            float bestAlong = float.MaxValue;
+            for (int i = 0; i < top.Count; i++)
+            {
+                var rt = top[i].rt;
+                if (rt == null || rt == cur || !rt.gameObject.activeInHierarchy) continue;
+                var c = (Vector2)RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center));
+                float along = (c.x - from.x) * dx;
+                if (along > 1f && Mathf.Abs(c.y - from.y) <= half && along < bestAlong) { bestAlong = along; best = rt; }
+            }
+            // At the row's end a held move stays put (as the grids stop at their edges); a fresh press leaves the usual way.
+            // A fresh press leaves the bar that way (the search column, the grids, the middle), never to the other bar row.
+            if (best == null) return repeat && !Mutant("barrow:hold") || PadExit(cur, new Vector2Int(dx, 0), results: false, fromBar: true);
+            return PadFocusView(best);
+        }
+
         /// <summary>Out of a grid at its edge: the best thing that way in the other zones (a 45 degree cone first, then the half-plane), on screen.</summary>
-        private bool PadExit(RectTransform cur, Vector2Int dir, bool results)
+        private bool PadExit(RectTransform cur, Vector2Int dir, bool results, bool fromBar = false)
         {
             var from = (Vector2)RectTransformUtility.WorldToScreenPoint(null, cur.TransformPoint(cur.rect.center));
             var d = new Vector2(dir.x, dir.y);
@@ -650,7 +691,8 @@ namespace YgoCampaign.Game
                 }
             }
             Look(results ? PadDeckItems() : PadResultItems());
-            Look(PadPartItems(PadPart.Top));
+            if (fromBar) Look(PadDeckItems()); // (off the bar's row end: the bar's own rows are not that way)
+            else Look(PadPartItems(PadPart.Top));
             Look(PadPartItems(PadPart.Search));
             Look(PadPartItems(PadPart.Panel));
             Look(PadPartItems(PadPart.Middle));
@@ -843,7 +885,7 @@ namespace YgoCampaign.Game
                 Row("undo", "Undo", _undo.Count > 0, "Nothing to undo.", _undo.Count > 0 ? _undo.Peek().what : ""),
                 Row("redo", "Redo", _redo.Count > 0, "Nothing to redo.", _redo.Count > 0 ? _redo.Peek().what : ""),
                 Row("sort", "Sort", cards > 0, "The deck is empty."),
-                Row("clear", "Clear", cards > 0, "The deck is empty.", cards > 0 ? $"{cards} card{(cards == 1 ? "" : "s")} out" : ""),
+                Row("clear", "Clear deck", cards > 0, "The deck is empty.", cards > 0 ? $"{cards} card{(cards == 1 ? "" : "s")} out" : ""),
                 Row("hand", "Test hand", _deck.Main.Count > 0, "Add cards to the Main Deck first."),
                 Row("save", "Save", true, ""),
                 Row("saveas", "Save as…", true, ""),
@@ -883,7 +925,7 @@ namespace YgoCampaign.Game
                 case "undo": Undo(); break;
                 case "redo": Redo(); break;
                 case "sort": SortDeck(); break;
-                case "clear": ClearDeck(); break;
+                case "clear": AskClearDeck(); break; // asks first with 10 or more cards (DeckEditor.Question)
                 case "hand": ShowTestHand(true); break;
                 case "save": Save(); break;
                 case "saveas": OpenNameDialog(rename: false); break;
@@ -1036,7 +1078,7 @@ namespace YgoCampaign.Game
             {
                 "results" => Of(1410, 184, 500, 750),
                 "deck" => Of(406, 148, 998, 636),
-                "top" => Of(0, 0, 1920, 126),
+                "top" => Of(0, 0, 1920, 138),
                 _ => Of(410, 0, 980, 1080),
             };
         }

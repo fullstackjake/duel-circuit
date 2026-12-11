@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -9,7 +10,8 @@ namespace YgoCampaign.Game
 {
     /// <summary>
     /// A deck's name (docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md, JAK-35; EDITOR-BUNDLE-UI-2026-11-28.md sections 2-4): a "▼"
-    /// menu on the end of the name field with Save as… ({cmd}+Shift+S) and Rename… (F2), both through one small name dialog;
+    /// menu on the end of the name field with Save as… ({cmd}+Shift+S) and Rename… (F2), both through one small name dialog,
+    /// Label / folder… (its own small dialog) and Delete deck… (the Delete question; EDITOR-REDESIGN-SPEC-2026-12-11.md 3.5);
     /// and, when the name field was edited on a saved deck, Save asks "Rename old to new, or save it as a new deck?" on Save's
     /// bar. Rename moves the file (DeckLibrary.Rename): no copy is left behind, and <see cref="Renamed"/> lets the campaign
     /// follow the new name. A name that belongs to another deck is refused (Save, the dialog).
@@ -28,7 +30,9 @@ namespace YgoCampaign.Game
         private Button _nameMenuButton = null!;
         private Text _nameMenuGlyph = null!;
         private RectTransform? _nameMenu, _nameMenuMark;
-        private readonly RectTransform?[] _nameMenuItems = new RectTransform?[2];
+        /// <summary>The menu's rows (0 Save as…, 1 Rename…, 2 Label / folder…, 3 Delete deck…; EDITOR-REDESIGN-SPEC 3.5).</summary>
+        private readonly RectTransform?[] _nameMenuItems = new RectTransform?[4];
+        private const int NameMenuRows = 4;
         private int _nameMenuCursor;
 
         private RectTransform? _nameDialog;
@@ -58,14 +62,54 @@ namespace YgoCampaign.Game
 
         private void BuildNameMenuButton()
         {
-            _nameMenuButton = Button(628, 10, 32, 40, "▼", () => { if (_nameMenu == null) OpenNameMenu(); else CloseNameMenu(); });
+            _nameMenuButton = Button(612, 10, 36, 40, "▼", () => { if (_nameMenu == null) OpenNameMenu(); else CloseNameMenu(); });
+            _nameMenuOpener = (RectTransform)_nameMenuButton.transform;
+            _nameMenuOpener.name = Mutant("bar:placekeys") ? "Box" : "#namemenu"; // its pad key, t:namemenu (DeckEditor.Pad)
             _nameMenuGlyph = _nameMenuButton.GetComponentInChildren<Text>();
             _nameMenuGlyph.resizeTextForBestFit = false;
             _nameMenuGlyph.fontSize = UiTheme.Size(TextRole.Small);
             var tip = _nameMenuButton.gameObject.AddComponent<TipOnHover>();
-            tip.Title = "Deck name";
-            tip.Body = $"Save as… ({Cmd}+Shift+S) or Rename… (F2)";
+            tip.Title = "Deck";
+            tip.Body = $"Save as… ({Cmd}+Shift+S), Rename… (F2), Label / folder…, Delete deck…";
         }
+
+        /// <summary>Why Delete deck… is off for this deck (Delete's own refusals, the same words), or null when it's offered.</summary>
+        private string? DeleteBlocked()
+        {
+            var file = DeleteTarget;
+            if (file == null || !_library.Contains(file)) return "This deck has no file yet, so there is nothing to delete.";
+            if (CupLockNotice(file) is string locked) return locked;
+            if (!_library.IsOwn(file)) return "Built-in decks can't be deleted (only your own decks in mods/decks).";
+            if (_library.IsCampaign(file) && OwnedCards == null) return "Campaign decks are deleted from the campaign (Campaign > Edit deck).";
+            return null;
+        }
+
+        /// <summary>
+        /// The file Delete acts on: the one this deck was loaded from or last saved to (<see cref="_savedName"/>; null for a deck
+        /// never saved), never the name typed in the field (another deck's name there would delete that deck, and dodge the cup lock).
+        /// </summary>
+        private string? DeleteTarget => Mutant("delete:byname") ? _deck.Name : _savedName;
+
+        /// <summary>For checks: the file Delete deck… would delete now (null: none), and why it's off (null: on).</summary>
+        public (string? file, string? blocked) DebugDeleteTarget => (DeleteTarget, DeleteBlocked());
+
+        /// <summary>The menu's rows as they would show now: the row's name, label, right text and why it's off (null: on).</summary>
+        private List<(string name, string label, string right, string? off)> NameMenuContent()
+        {
+            var label = _deck.Note("label");
+            var rows = new List<(string, string, string, string?)>
+            {
+                ("SaveAsItem", "Save as…", $"{Cmd}+Shift+S", null),
+                ("RenameItem", "Rename…", "F2", RenameBlocked()),
+                ("LabelItem", "Label / folder…", label.Length > 0 ? label : "none", null),
+                ("DeleteItem", "Delete deck…", "", DeleteBlocked()),
+            };
+            if (Mutant("names:nolabel")) rows.RemoveAt(2);
+            return rows;
+        }
+
+        /// <summary>A row's index in <see cref="NameMenuContent"/> for its spec number (the label row may be missing under a mutant).</summary>
+        private int NameMenuIndex(int item) => Mutant("names:nolabel") && item >= 2 ? (item == 2 ? -1 : item - 1) : item;
 
         private void OpenNameMenu()
         {
@@ -74,30 +118,44 @@ namespace YgoCampaign.Game
             var root = Ui.Stretched("NameMenu", _root, Vector2.zero, Vector2.one);
             _nameMenu = root;
             Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.001f)).transform, CloseNameMenu);
-            var panel = Box(root, 410, 54, 300, 88);
+            var content = NameMenuContent();
+            var panel = Box(root, 410, 52, 330, 8 + 40 * content.Count);
             Ui.Image(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
-            var blocked = RenameBlocked();
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < content.Count; i++)
             {
                 int item = i;
-                bool off = i == 1 && blocked != null;
-                var row = Box(panel, 4, 4 + 40 * i, 292, 40);
-                row.name = i == 0 ? "SaveAsItem" : "RenameItem";
+                var (name, text, right, blocked) = content[i];
+                bool off = blocked != null;
+                var row = Box(panel, 4, 4 + 40 * i, 322, 40);
+                row.name = name;
                 Ui.Image(row, T.RowB);
-                var label = Ui.Text(Box(row, 14, 0, 170, 40), i == 0 ? "Save as…" : "Rename…", TextRole.Body, off ? T.Text.WithAlpha(0.4f) : T.Text, TextAnchor.MiddleLeft);
+                var color = name == "DeleteItem" ? EditorPalette.RemoveText : T.Text;
+                var label = Ui.Text(Box(row, 14, 0, 160, 40), text, TextRole.Body, off ? color.WithAlpha(0.4f) : color, TextAnchor.MiddleLeft);
                 label.raycastTarget = false;
                 if (!off)
                 {
-                    Ui.Text(Box(row, 184, 0, 98, 40), i == 0 ? $"{Cmd}+Shift+S" : "F2", TextRole.Caption, T.TextMuted, TextAnchor.MiddleRight).raycastTarget = false;
+                    if (right.Length > 0)
+                    {
+                        var r = Ui.Text(Box(row, 178, 0, 134, 40), right, TextRole.Caption, T.TextMuted, TextAnchor.MiddleRight);
+                        r.raycastTarget = false;
+                        Ui.OneLine(r);
+                    }
                     Ui.Clickable(row, () => RunNameMenu(item), hover: () => MoveNameMenuCursor(item), style: HoverStyle.Row);
                 }
                 else
                 {
-                    // Disabled: no hover, a click does nothing, the tooltip says why.
-                    Ui.Clickable(row, null);
+                    // Disabled: no hover, a click does nothing (and doesn't shut the menu), the tooltip says why. As the Import / Export
+                    // menu's off rows: a Button that can't be used takes the click, and PadFind skips it, so it's no pad item.
+                    if (Mutant("names:offpad")) Ui.Clickable(row, null);
+                    else
+                    {
+                        var stop = row.gameObject.AddComponent<Button>();
+                        stop.transition = Selectable.Transition.None;
+                        stop.interactable = false;
+                    }
                     var tip = row.gameObject.AddComponent<TipOnHover>();
-                    tip.Title = "Rename";
+                    tip.Title = name == "RenameItem" ? "Rename" : "Delete deck";
                     tip.Body = blocked!;
                 }
                 _nameMenuItems[i] = row;
@@ -113,22 +171,31 @@ namespace YgoCampaign.Game
             if (_nameMenu != null) Destroy(_nameMenu.gameObject);
             _nameMenu = null;
             _nameMenuMark = null;
-            _nameMenuItems[0] = _nameMenuItems[1] = null;
+            for (int i = 0; i < _nameMenuItems.Length; i++) _nameMenuItems[i] = null;
             if (_nameMenuGlyph != null) _nameMenuGlyph.text = "▼";
         }
 
         private void MoveNameMenuCursor(int item)
         {
-            if (_nameMenu == null || _nameMenuItems[item] is not RectTransform rt) return;
+            if (_nameMenu == null || item < 0 || item >= _nameMenuItems.Length || _nameMenuItems[item] is not RectTransform rt) return;
             _nameMenuCursor = item;
             ArrowNav.Mark(ref _nameMenuMark, rt.parent as RectTransform ?? _nameMenu, rt, 2);
         }
 
+        /// <summary>A row run (a click, Enter, the pad's A): by its place in the menu as shown.</summary>
         private void RunNameMenu(int item)
         {
+            var content = NameMenuContent();
+            if (item < 0 || item >= content.Count) return;
+            var name = content[item].name;
             CloseNameMenu();
-            if (item == 0) OpenNameDialog(rename: false);
-            else AskRename();
+            switch (name)
+            {
+                case "SaveAsItem": OpenNameDialog(rename: false); break;
+                case "RenameItem": AskRename(); break;
+                case "LabelItem": OpenLabelDialog(); break;
+                case "DeleteItem": Delete(); break; // its refusals say why on the status line; else the Delete question
+            }
         }
 
         private void NameMenuKeys(NavKeys k)
@@ -136,8 +203,11 @@ namespace YgoCampaign.Game
             if (k.Esc) { CloseNameMenu(); return; }
             if (k.Up || k.Down)
             {
-                int to = Mathf.Clamp(_nameMenuCursor + (k.Down ? 1 : -1), 0, 1);
-                if (to == 1 && RenameBlocked() != null) to = 0;
+                var content = NameMenuContent();
+                int step = k.Down ? 1 : -1, to = _nameMenuCursor;
+                // The next row that is on (disabled rows are skipped; at the ends the cursor stays).
+                for (int i = _nameMenuCursor + step; i >= 0 && i < content.Count; i += step)
+                    if (content[i].off == null) { to = i; break; }
                 MoveNameMenuCursor(to);
             }
             if (k.Enter) RunNameMenu(_nameMenuCursor);
@@ -182,6 +252,7 @@ namespace YgoCampaign.Game
             Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, CancelNameDialog);
             var panel = Box(root, (1920 - 560) / 2f, (1080 - 260) / 2f, 560, 260);
             Ui.Image(panel, T.PanelDeep);
+            PanelTakesClicks(panel); // a click on the panel is no Cancel (only the scrim around it is; DeckEditor.Question)
             bool saved = _savedName != null && _library.Contains(_savedName);
             var name = _savedName ?? ShownName;
             var title = Ui.Text(Box(panel, 28, 24, 504, 34), rename ? $"Rename {name}" : "Save as a new deck", TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
@@ -341,36 +412,36 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             CloseSavePrompt();
-            var bar = Box(_root, 406, 92, 998, 40);
-            bar.name = "RenameBar";
+            // In the status line's slot (DeckEditor.Bar ContextBar): clear of the bar's rows and the ban list box (JAK-87 stage 1).
+            var bar = ContextBar("RenameBar", T.NoticeBar);
             _savePrompt = bar;
             _renameAsk = (old, now);
             _savePromptFrame = Time.frameCount;
-            Ui.Image(bar, T.NoticeBar);
-            var question = Ui.Text(Box(bar, 10, 0, 628, 40), "", TextRole.Small, T.Text, TextAnchor.MiddleLeft);
+            // Words 8..356, then Rename 96, Save as new 120, Cancel 84 (36 tall).
+            const float room = 348;
+            var question = Ui.Text(Box(bar, 8, 0, room, ContextBarH), "", TextRole.Small, T.Text, TextAnchor.MiddleLeft);
             question.supportRichText = true;
-            var full = $"Rename <b>{old}</b> to <b>{now}</b>, or save it as a new deck?";
+            // The short form in the slot (the buttons say the choice); the tooltip and DebugRenameBarText have the whole question.
+            var full = $"Rename <b>{old}</b> to <b>{now}</b>?";
             // Each name cut to fit with "…" first, so the sentence stays whole.
             string Cut(string s, int n) => s.Length <= n ? s : s.Substring(0, Math.Max(1, n - 1)).TrimEnd() + "…";
-            float room = 628 - 4;
             int size = UiTheme.Size(TextRole.Small);
             string shown = full;
-            for (int n = Math.Max(old.Length, now.Length); n > 4 && Ui.LineWidth(System.Text.RegularExpressions.Regex.Replace(shown, "<.*?>", ""), question.font, size) * 1.04f > room; n--)
-                shown = $"Rename <b>{Cut(old, n)}</b> to <b>{Cut(now, n)}</b>, or save it as a new deck?";
+            for (int n = Math.Max(old.Length, now.Length); n > 4 && Ui.LineWidth(System.Text.RegularExpressions.Regex.Replace(shown, "<.*?>", ""), question.font, size) * 1.04f > room - 4; n--)
+                shown = $"Rename <b>{Cut(old, n)}</b> to <b>{Cut(now, n)}</b>?";
             question.text = shown;
-            Ui.OneLine(question, 16);
-            if (question.text != full)
+            Ui.OneLine(question, UiTheme.Floor);
             {
                 question.raycastTarget = true;
                 var tip = question.gameObject.AddComponent<TipOnHover>();
                 tip.Title = "Save";
                 tip.Body = $"Rename {old} to {now}, or save it as a new deck?";
             }
-            var rename = Button(648, 5, 100, 30, "Rename", () => RenameAnswer("rename"), bar);
+            var rename = Button(362, 0, 96, 36, "Rename", () => RenameAnswer("rename"), bar);
             rename.targetGraphic.color = T.Primary;
             rename.GetComponentInChildren<Text>().color = T.OnAccent;
-            Button(758, 5, 130, 30, "Save as new", () => RenameAnswer("new"), bar);
-            Button(898, 5, 90, 30, "Cancel", () => RenameAnswer("cancel"), bar);
+            Button(464, 0, 120, 36, "Save as new", () => RenameAnswer("new"), bar);
+            Button(590, 0, 92, 36, "Cancel", () => RenameAnswer("cancel"), bar);
             SetStatus($"Rename keeps one deck under the new name. Save as new keeps {old} as it was and saves these cards as {now}.");
         }
 
@@ -399,7 +470,99 @@ namespace YgoCampaign.Game
             }
         }
 
+        // ---- The label / folder dialog ---------------------------------------------------------------------------------------
+
+        private RectTransform? _labelDialog;
+        private int _labelDialogFrame;
+
+        /// <summary>
+        /// Label / folder… (the name menu's row 2; EDITOR-REDESIGN-SPEC 3.5): a small dialog like the name dialog, its field holding
+        /// the deck's label. Set label (Enter) sets it as typing in the old field did; Cancel (Esc, B, a click outside) changes nothing.
+        /// </summary>
+        private void OpenLabelDialog()
+        {
+            var T = UiTheme.Current;
+            CloseLabelDialog();
+            CloseNameMenu();
+            _labelDialogFrame = Time.frameCount;
+            var root = Ui.Stretched("LabelDialog", _root, Vector2.zero, Vector2.one);
+            _labelDialog = root;
+            Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, CloseLabelDialog);
+            var panel = Box(root, (1920 - 560) / 2f, (1080 - 220) / 2f, 560, 220);
+            Ui.Image(panel, T.PanelDeep);
+            PanelTakesClicks(panel); // a click on the panel is no Cancel (only the scrim around it is; DeckEditor.Question)
+            var title = Ui.Text(Box(panel, 28, 18, 504, 34), $"Label / folder for {ShownName}", TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
+            title.supportRichText = false; // a deck name shows as typed
+            Typography.Strong(title);
+            Ui.OneLine(title, 16);
+            var body = Ui.Text(Box(panel, 28, 54, 504, 42), "Decks with the same label sit together in Decks…. Leave it empty for none.", TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
+            body.raycastTarget = false;
+            _labelField = Ui.Input(Box(panel, 28, 100, 504, 40), "label / folder", UiTheme.Size(TextRole.Body));
+            _labelField.text = _deck.Note("label");
+            var set = Button(302, 152, 110, 40, "Set label", () => LabelDialogOk(), panel);
+            set.targetGraphic.color = EditorPalette.Action;
+            set.GetComponentInChildren<Text>().color = Color.white;
+            Button(422, 152, 110, 40, "Cancel", CloseLabelDialog, panel);
+            root.SetAsLastSibling();
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(_labelField.gameObject);
+            _labelField.ActivateInputField();
+        }
+
+        private void CloseLabelDialog()
+        {
+            if (_labelDialog == null) return;
+            if (_labelField != null && EventSystem.current != null && EventSystem.current.currentSelectedGameObject == _labelField.gameObject)
+                EventSystem.current.SetSelectedGameObject(null!);
+            _labelDialog.gameObject.SetActive(false); // (off at once: the pad's panel stack, as CloseFilesMenu)
+            Destroy(_labelDialog.gameObject);
+            _labelDialog = null;
+            _labelField = null;
+        }
+
+        /// <summary>Set label: the deck's #label note (a change to save) and the status says so; the dialog shuts.</summary>
+        private void LabelDialogOk()
+        {
+            var text = _labelField != null ? _labelField.text : "";
+            CloseLabelDialog();
+            ApplyLabel(text);
+        }
+
+        private void ApplyLabel(string text)
+        {
+            if (!SetLabel(text)) return; // the label as it was: no change, no status
+            var label = _deck.Note("label");
+            SetStatus(label.Length > 0 ? $"Label set to {label}. Save to keep it." : "Label cleared. Save to keep it.");
+        }
+
+        /// <summary>The dialog's keys (it takes them all): Enter is Set label, Esc is Cancel; never on the frame it opened.</summary>
+        private void LabelDialogKeys(bool esc, bool enter)
+        {
+            if (Time.frameCount == _labelDialogFrame) return;
+            if (esc) CloseLabelDialog();
+            else if (enter) LabelDialogOk();
+        }
+
         // ---- For checks -----------------------------------------------------------------------------------------------------
+
+        /// <summary>For checks: the name menu's rows as they show now ("label · right · on|off").</summary>
+        public List<string> DebugNameMenuRows() => NameMenuContent().Select(r => $"{r.label} · {r.right} · {(r.off == null ? "on" : "off")}").ToList();
+        /// <summary>For checks: a name menu row (0 Save as…, 1 Rename…, 2 Label / folder…, 3 Delete deck…) as a click does: an off row does nothing.</summary>
+        public void DebugPickNameMenu(int row)
+        {
+            int at = NameMenuIndex(row);
+            var content = NameMenuContent();
+            if (at < 0 || at >= content.Count || content[at].off != null) return;
+            RunNameMenu(at);
+        }
+        /// <summary>For checks: sets the label as the dialog's Set label does (the status says so).</summary>
+        public void DebugSetLabel(string label) => ApplyLabel(label);
+        public bool DebugLabelDialogOpen => _labelDialog != null;
+        /// <summary>For checks: the label dialog's title, body, field text and buttons ("" when shut).</summary>
+        public (string title, string body, string field, string[] buttons) DebugLabelDialog => _labelDialog == null ? ("", "", "", Array.Empty<string>())
+            : (_labelDialog.GetComponentsInChildren<Text>()[0].text, _labelDialog.GetComponentsInChildren<Text>()[1].text, _labelField != null ? _labelField.text : "",
+                _labelDialog.GetComponentsInChildren<Button>().Where(b => b.interactable).Select(b => b.GetComponentInChildren<Text>().text).ToArray()); // (not the panel's click stop)
+        /// <summary>For checks: the label dialog's buttons: "Set label" or "Cancel".</summary>
+        public void DebugLabelDialogAnswer(string button) { if (button == "Set label") LabelDialogOk(); else CloseLabelDialog(); }
 
         public bool DebugNameDialogOpen => _nameDialog != null;
         /// <summary>For checks: the name typed in the dialog ("" when shut).</summary>
@@ -419,12 +582,14 @@ namespace YgoCampaign.Game
         public bool DebugNameMenuOpen => _nameMenu != null;
         /// <summary>For checks: the centre on screen of the name field's ▼ button.</summary>
         public Vector2 DebugNameMenuButtonOnScreen => OnScreen(_nameMenuButton.transform);
-        /// <summary>For checks: the centre on screen of the open ▼ menu's item (0 Save as…, 1 Rename…), or null.</summary>
-        public Vector2? DebugNameMenuItemOnScreen(int item) => _nameMenu != null && _nameMenuItems[item] is RectTransform rt ? OnScreen(rt) : (Vector2?)null;
+        /// <summary>For checks: the centre on screen of the open ▼ menu's item (0 Save as…, 1 Rename…, 2 Label / folder…, 3 Delete deck…), or null.</summary>
+        public Vector2? DebugNameMenuItemOnScreen(int item) => _nameMenu != null && NameMenuIndex(item) is int at && at >= 0 && at < _nameMenuItems.Length && _nameMenuItems[at] is RectTransform rt ? OnScreen(rt) : (Vector2?)null;
         /// <summary>For checks: Save's bar is the rename question.</summary>
         public bool DebugRenameBarOpen => _savePrompt != null && _renameAsk != null;
-        /// <summary>For checks: the rename question's words without markup ("" when shut).</summary>
-        public string DebugRenameBarText => _savePrompt != null && _renameAsk != null
+        /// <summary>For checks: the rename question's words in full, without markup ("" when shut).</summary>
+        public string DebugRenameBarText => _savePrompt != null && _renameAsk is { } ask ? $"Rename {ask.old} to {ask.now}, or save it as a new deck?" : "";
+        /// <summary>For checks: the rename question as it shows in its 348-wide slot (names cut with "…" when long; the tooltip has it whole).</summary>
+        public string DebugRenameBarShown => _savePrompt != null && _renameAsk != null
             ? System.Text.RegularExpressions.Regex.Replace(_savePrompt.GetComponentsInChildren<Text>().First().text, "<.*?>", "") : "";
         /// <summary>For checks: answers the rename question: "rename", "new" or "cancel".</summary>
         public void DebugRenameAnswer(string answer) => RenameAnswer(answer);

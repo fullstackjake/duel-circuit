@@ -18,7 +18,19 @@ namespace YgoCampaign.Game
         {
             var key = KeyOf(verb);
             if (Cache.TryGetValue(key, out var cached)) return cached;
-            Func<float, float, float> shape = key switch
+            return Cache[key] = Make(ShapeOf(key) ?? ((x, y) => Ring(x, y, 0.3f, 0.12f)));
+        }
+
+        /// <summary>
+        /// False when <paramref name="verb"/> has no shape of its own and would draw the default ring (a misspelt key, a word
+        /// no icon knows): the deck editor's bar check (EDITOR-REDESIGN-SPEC 7.1, S1-3) fails on that.
+        /// </summary>
+        public static bool Known(string verb) => ShapeOf(KeyOf(verb)) != null;
+
+        /// <summary>A key's shape, or null for one with none (the default ring).</summary>
+        private static Func<float, float, float>? ShapeOf(string key)
+        {
+            return key switch
             {
                 "summon" => (x, y) => Max(Arrow(x, y + 0.1f, 1), Platform(x, y)),
                 "special" => (x, y) => Max(Chevron(x, y - 0.25f), Chevron(x, y + 0.15f), Platform(x, y)),
@@ -86,9 +98,35 @@ namespace YgoCampaign.Game
                 "kind-spell" => KindSpell,
                 "kind-trap" => (x, y) => Max(CardOutline(x, y, 0.6f, 0.6f),
                     Max(Edge(Mathf.Abs((x - y) * 0.7071f - 0.2f) - 0.075f), Edge(Mathf.Abs((x - y) * 0.7071f + 0.2f) - 0.075f)) * Box(x, y, 0.52f, 0.52f)),
-                _ => (x, y) => Ring(x, y, 0.3f, 0.12f),
+                // The deck editor's bar (EDITOR-REDESIGN-SPEC 3.7): our own shapes, no glyph from another product.
+                // Bold: strokes 0.26 wide (about 2.5 px at 15 px on screen), filled heads, few parts, so each reads at 1280x720.
+                "bar-save" => Check,
+                "bar-new" => (x, y) => Max(Box(x, y, 0.72f, 0.14f), Box(x, y, 0.14f, 0.72f)),
+                // Two cards: the back one an outline (only where the front one isn't), the front one solid.
+                "bar-decks" => (x, y) => Max(Outline(x - 0.2f, y - 0.18f, 0.42f, 0.58f, 0.14f) * (1 - Box(x + 0.16f, y + 0.14f, 0.54f, 0.7f)),
+                    Box(x + 0.16f, y + 0.14f, 0.42f, 0.58f)),
+                // Two squares, the back one up-left behind the front one.
+                "bar-copy" => (x, y) => Max(Outline(x + 0.2f, y - 0.2f, 0.48f, 0.48f, 0.14f) * (1 - Box(x - 0.18f, y + 0.18f, 0.6f, 0.6f)),
+                    Outline(x - 0.18f, y + 0.18f, 0.48f, 0.48f, 0.14f)),
+                "bar-undo" => Undo,
+                "bar-redo" => (x, y) => Undo(-x, y),
+                // Three bars, left-aligned, longest on top.
+                "bar-sort" => (x, y) => Max(Box(x + 0.72f - 0.72f, y - 0.52f, 0.72f, 0.13f), Box(x + 0.72f - 0.5f, y, 0.5f, 0.13f), Box(x + 0.72f - 0.28f, y + 0.52f, 0.28f, 0.13f)),
+                // A book: an outline with a solid spine on the left and a title bar near the top.
+                "bar-recipe" => (x, y) => Max(Outline(x, y, 0.58f, 0.74f, 0.13f), Box(x + 0.4f, y, 0.16f, 0.74f), Box(x - 0.1f, y - 0.3f, 0.26f, 0.1f)),
+                // A wand with a four-point sparkle at its tip.
+                "bar-build" => (x, y) => Max(Seg(x, y, -0.72f, -0.72f, 0.12f, 0.12f, 0.14f),
+                    Tri(x, y, 0.48f, 0.9f, 0.38f, 0.48f, 0.58f, 0.48f), Tri(x, y, 0.48f, 0.06f, 0.38f, 0.48f, 0.58f, 0.48f),
+                    Tri(x, y, 0.06f, 0.48f, 0.48f, 0.38f, 0.48f, 0.58f), Tri(x, y, 0.9f, 0.48f, 0.48f, 0.38f, 0.48f, 0.58f)),
+                // A check in a ring.
+                "bar-autofix" => (x, y) => Max(Ring(x, y, 0.72f, 0.12f), Seg(x, y, -0.34f, 0.0f, -0.08f, -0.28f, 0.12f), Seg(x, y, -0.08f, -0.28f, 0.36f, 0.26f, 0.12f)),
+                // Import / Export: an arrow up (left) and an arrow down (right), each a shaft and a solid head.
+                "bar-files" => (x, y) => Max(Seg(x, y, -0.4f, -0.72f, -0.4f, 0.1f, 0.13f), Tri(x, y, -0.4f, 0.8f, -0.78f, 0.12f, -0.02f, 0.12f),
+                    Seg(x, y, 0.4f, 0.72f, 0.4f, -0.1f, 0.13f), Tri(x, y, 0.4f, -0.8f, 0.02f, -0.12f, 0.78f, -0.12f)),
+                // Back: an arrow pointing left.
+                "bar-back" => (x, y) => Max(Seg(x, y, 0.75f, 0, -0.3f, 0, 0.14f), Tri(x, y, -0.8f, 0, -0.22f, 0.52f, -0.22f, -0.52f)),
+                _ => null,
             };
-            return Cache[key] = Make(shape);
         }
 
         private static string KeyOf(string verb)
@@ -97,6 +135,7 @@ namespace YgoCampaign.Game
             if (v is "star" or "rank" or "shield" or "link" or "crown" or "lock" or "hand" or "search" or "removal" or "negate" or "play" or "gear" or "menu" or "history" or "coin" or "heart"
                 or "cancel" or "view" or "details" or "chevron" or "draw" or "standby" or "end") return v;
             if (v.StartsWith("zone-")) return v; // the empty-zone and pile marks
+            if (v.StartsWith("bar-")) return v; // the deck editor's bar
             if (v.StartsWith("attr-") || v.StartsWith("kind-")) return v; // the plain card's glyphs
             if (v.StartsWith("main")) return "main";
             if (v == "battle") return "attack";
@@ -198,6 +237,65 @@ namespace YgoCampaign.Game
             float stem = Box(x, y + 0.12f, 0.15f, 0.26f);
             return Max(head, stem);
         }
+
+        /// <summary>Inside a stroke of half-width <paramref name="w"/> along the segment a-b (round ends).</summary>
+        private static float Seg(float x, float y, float ax, float ay, float bx, float by, float w)
+        {
+            float dx = bx - ax, dy = by - ay, px = x - ax, py = y - ay;
+            float len = dx * dx + dy * dy;
+            float t = len > 0 ? Mathf.Clamp01((px * dx + py * dy) / len) : 0;
+            float ex = px - dx * t, ey = py - dy * t;
+            return Edge(Mathf.Sqrt(ex * ex + ey * ey) - w);
+        }
+
+        /// <summary>A bold check mark (Save).</summary>
+        private static float Check(float x, float y) =>
+            Max(Seg(x, y, -0.66f, 0.02f, -0.2f, -0.46f, 0.15f), Seg(x, y, -0.2f, -0.46f, 0.7f, 0.5f, 0.15f));
+
+        /// <summary>Undo: a hook, a shaft along the top turning down and back along the bottom on the right, a solid head pointing left at the top.</summary>
+        private static float Undo(float x, float y)
+        {
+            float turn = Ring(x - 0.28f, y + 0.08f, 0.38f, 0.13f) * (x >= 0.28f ? 1 : 0);
+            return Max(Seg(x, y, -0.3f, 0.3f, 0.28f, 0.3f, 0.13f), turn, Seg(x, y, 0.28f, -0.46f, -0.5f, -0.46f, 0.13f),
+                Tri(x, y, -0.8f, 0.3f, -0.26f, 0.72f, -0.26f, -0.12f));
+        }
+
+        /// <summary>A card or square outline <paramref name="t"/> thick.</summary>
+        private static float Outline(float x, float y, float hw, float hh, float t) => Mathf.Clamp01(Box(x, y, hw, hh) - Box(x, y, hw - t, hh - t));
+
+        /// <summary>Inside the triangle a-b-c (either winding), anti-aliased on its edges.</summary>
+        private static float Tri(float x, float y, float ax, float ay, float bx, float by, float cx, float cy)
+        {
+            float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+            float s = area >= 0 ? 1 : -1;
+            float E(float px, float py, float qx, float qy)
+            {
+                float ex = qx - px, ey = qy - py, len = Mathf.Sqrt(ex * ex + ey * ey);
+                return len <= 0 ? 0 : -s * (ex * (y - py) - ey * (x - px)) / len; // signed distance: inside negative
+            }
+            return Edge(Mathf.Max(E(ax, ay, bx, by), Mathf.Max(E(bx, by, cx, cy), E(cx, cy, ax, ay))));
+        }
+
+        /// <summary>
+        /// The deck editor bar's icons (EDITOR-REDESIGN-SPEC 3.7): the bold shapes above, and bold stand-ins for the shared "hand" and
+        /// "cancel" (whose thin lines blur at 15 px), mipmapped so they shrink to the bar's size without dropping strokes.
+        /// </summary>
+        public static Texture2D ForBar(string verb)
+        {
+            var key = KeyOf(verb);
+            if (BarCache.TryGetValue(key, out var cached)) return cached;
+            Func<float, float, float>? shape = key switch
+            {
+                // Three cards fanned, the middle one in front, a gap cut round it.
+                "hand" => (x, y) => Max(Box(x + 0.5f, y + 0.08f, 0.26f, 0.5f) * (1 - Box(x, y - 0.08f, 0.38f, 0.64f)),
+                    Box(x - 0.5f, y + 0.08f, 0.26f, 0.5f) * (1 - Box(x, y - 0.08f, 0.38f, 0.64f)), Box(x, y - 0.08f, 0.26f, 0.5f)),
+                "cancel" => (x, y) => Max(Seg(x, y, -0.56f, -0.56f, 0.56f, 0.56f, 0.14f), Seg(x, y, -0.56f, 0.56f, 0.56f, -0.56f, 0.14f)),
+                _ => ShapeOf(key),
+            };
+            return BarCache[key] = Make(shape ?? ((x, y) => Ring(x, y, 0.3f, 0.12f)), mips: true);
+        }
+
+        private static readonly Dictionary<string, Texture2D> BarCache = new Dictionary<string, Texture2D>();
 
         private static float Chevron(float x, float y)
         {
@@ -309,10 +407,11 @@ namespace YgoCampaign.Game
             return Max(Edge(r - 0.34f), fan * Max(Edge(Mathf.Abs(r - 0.56f) - 0.055f), Edge(Mathf.Abs(r - 0.76f) - 0.055f), Edge(Mathf.Abs(r - 0.96f) - 0.055f)));
         }
 
-        private static Texture2D Make(Func<float, float, float> alpha)
+        private static Texture2D Make(Func<float, float, float> alpha, bool mips = false)
         {
             const int size = 96;
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, mips) { wrapMode = TextureWrapMode.Clamp };
+            if (mips) texture.filterMode = FilterMode.Trilinear;
             var pixels = new Color32[size * size];
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)

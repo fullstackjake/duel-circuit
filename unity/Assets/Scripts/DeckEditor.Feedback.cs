@@ -190,6 +190,16 @@ namespace YgoCampaign.Game
 
         // ---- The message beside the section's header ----------------------------------------------------------------------
 
+        /// <summary>The Main message's left edge: its right edge (x + 296) 8 left of the ban list box at 1110.</summary>
+        private const float PillMainX = 1110 - 8 - 296;
+        /// <summary>The Main message's top: 127, under the status line's letters (its slot ends at 136) and over the grid (152).</summary>
+        private const float PillMainY = 127;
+        /// <summary>
+        /// The Main message's top while the recovery bar is on the context row (410,100,690x36, ending at 136): just under it. It
+        /// reaches 9 into the grid's first row (152) at x 806-1102 until it fades; stage 2 places it for good (EDITOR-REDESIGN-SPEC 4.9).
+        /// </summary>
+        private const float PillMainUnderBarY = 137;
+
         private static float HeaderTop(DeckSection s) => s == DeckSection.Main ? 126 : s == DeckSection.Extra ? 538 : 662;
 
         private static Color KindColor(ChangeKind kind)
@@ -227,7 +237,11 @@ namespace YgoCampaign.Game
                 return;
             }
             if (_pill != null) Destroy(_pill.gameObject);
-            var pill = Box(_pillLayer, 1094, HeaderTop(section) - 1, 296, 24);
+            // On Main the message ends 8 left of the ban list box (1110, on the context row since JAK-87 stage 1), as EDITOR-REDESIGN-SPEC
+            // 4.9 ends it 8 left of the Legal chip: never over the box. Extra and Side keep their right edge at 1390.
+            // (The recovery bar no longer hides the messages, Covered: Main's moves under it while it is up.)
+            float mainY = _recoveryBar != null && !Mutant("recovery:covers") ? PillMainUnderBarY : PillMainY;
+            var pill = section == DeckSection.Main && !Mutant("context:pill") ? Box(_pillLayer, PillMainX, mainY, 296, 24) : Box(_pillLayer, 1094, HeaderTop(section) - 1, 296, 24);
             pill.name = "ChangePill";
             Ui.Image(pill, T.PanelDeep.WithAlpha(0.95f)).raycastTarget = true; // takes the pointer: pointed at, it stays
             _pillEdge = FrameGraphic.Make("Edge", pill, 0, 1, KindColor(kind));
@@ -252,8 +266,13 @@ namespace YgoCampaign.Game
             _pillAt = now;
         }
 
-        /// <summary>An overlay is open over the deck (the test hand, More, the reading view, the deck list, Save's bar, the leave question): no message shows or takes the pointer.</summary>
-        private bool Covered => _handOverlay.gameObject.activeSelf || MoreOpen || _reading != null || _browser != null || _savePrompt != null || _leaveDialog != null;
+        /// <summary>
+        /// An overlay is open over the deck (the test hand, More, the reading view, the deck list, Save's bar, the leave question,
+        /// the Delete / Clear question, the label dialog, the Import / Export menu): no message shows or takes the pointer. The
+        /// recovery bar is not one: it can stay up while you edit, so Main's message moves under it instead (ShowPill).
+        /// </summary>
+        private bool Covered => _handOverlay.gameObject.activeSelf || MoreOpen || _reading != null || _browser != null || _savePrompt != null || _leaveDialog != null
+            || _question != null || _labelDialog != null || _filesMenu != null || (_recoveryBar != null && Mutant("recovery:covers"));
 
         private readonly List<UnityEngine.EventSystems.RaycastResult> _pillHits = new List<UnityEngine.EventSystems.RaycastResult>();
 
@@ -418,7 +437,7 @@ namespace YgoCampaign.Game
             {
                 if (_pill == null || _pillText == null || _pillGroup == null) return null;
                 float top = -((RectTransform)_pill).anchoredPosition.y + 1;
-                string section = Mathf.Approximately(top, 126) ? "Main" : Mathf.Approximately(top, 538) ? "Extra" : Mathf.Approximately(top, 662) ? "Side" : top.ToString("0");
+                string section = Mathf.Approximately(top, 126) || Mathf.Approximately(top, PillMainY + 1) || Mathf.Approximately(top, PillMainUnderBarY + 1) ? "Main" : Mathf.Approximately(top, 538) ? "Extra" : Mathf.Approximately(top, 662) ? "Side" : top.ToString("0");
                 return (_pillText.text, _pillEdge != null ? ColorUtility.ToHtmlStringRGB(_pillEdge.color) : "", _pillButton != null ? _pillButton.GetComponentInChildren<Text>().text : null,
                         _pillGroup.alpha, section);
             }

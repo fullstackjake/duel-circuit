@@ -141,6 +141,19 @@ namespace YgoCampaign.Game
             }
             string FKey() => PadFocus.DebugCurrentKey;
             string LabelOf(RectTransform? rt) => rt != null && rt.GetComponentInChildren<Text>() is Text t ? t.text : "";
+            // A bar item by its pad key (t:save, t:files…; JAK-87 stage 1), or null.
+            RectTransform? TopKey(string key) => _editor.DebugPadPart("top").FirstOrDefault(i => i.key == key).rt;
+            // A rect in the editor's 1920x1080 layout units, y down from its top (as DeckEditor.DebugBar's).
+            Rect? LayRect(RectTransform? rt)
+            {
+                var root = _editor.PadRoot;
+                if (rt == null || root == null) return null;
+                var r = root.rect;
+                var c = new Vector3[4];
+                rt.GetWorldCorners(c);
+                Vector3 a = root.InverseTransformPoint(c[0]), b = root.InverseTransformPoint(c[2]);
+                return Rect.MinMaxRect(a.x - r.xMin, r.yMax - b.y, b.x - r.xMin, r.yMax - a.y);
+            }
             int Count(DeckSection s) => _editor.CardCount(s);
             string Status() => _editor.DebugStatusLine;
             string Short(string s) => s.Length > 80 ? s.Substring(0, 80) + "..." : s;
@@ -349,7 +362,7 @@ namespace YgoCampaign.Game
                 var rows = Picker.DebugRows();
                 string spec = Picker.DebugSpecId, preview = Picker.DebugPreview;
                 yield return Shot("deck-menu");
-                bool rowsOk = spec == "editor.deck" && new[] { "Undo", "Redo", "Sort", "Clear", "Test hand", "Save", "Save as…" }.All(t => rows.Any(r => r.StartsWith(t + " ·")))
+                bool rowsOk = spec == "editor.deck" && new[] { "Undo", "Redo", "Sort", "Clear deck", "Test hand", "Save", "Save as…" }.All(t => rows.Any(r => r.StartsWith(t + " ·")))
                               && rows.Any(r => r.StartsWith("Redo ·") && r.EndsWith("Nothing to redo.")) && preview.Length == 0;
                 if (Picker.AnyOpen) Picker.Close();
                 yield return k.Frames(3);
@@ -526,7 +539,7 @@ namespace YgoCampaign.Game
                 string sorted = FKey();
                 var cur = PadFocus.Current;
                 bool onIt = cur != null && cur == _editor.DebugPadView(DKey(DeckSection.Main, celtic, 0));
-                yield return MenuRow("Clear");
+                yield return MenuRow("Clear deck"); // (3 cards: under 10 it clears at once, no question)
                 string cleared = FKey();
                 string expect = _editor.DebugPadView(RKey(celtic)) != null ? RKey(celtic) : _editor.DebugPadResultKey(0);
                 report($"84a. Sort keeps the frame on the same copy ({sorted}, on its view {onIt}): kept by the copy's key (PadFocus finds it again; no PadLand here, the keyplace mutant aims at it)",
@@ -715,7 +728,7 @@ namespace YgoCampaign.Game
 
                 // 90b. Stacked: the leave question opened over the Decks list (A on a deck's row with unsaved changes) takes the frame,
                 // starts on Cancel, keeps it, and B gives it back to that row.
-                var decksButton = _editor.DebugPadPart("top").Select(i => i.rt).FirstOrDefault(rt => LabelOf(rt) == "Decks...");
+                var decksButton = _editor.DebugPadPart("top").Select(i => i.rt).FirstOrDefault(rt => LabelOf(rt) == "Decks…");
                 yield return FrameOn(decksButton);
                 yield return Press(GamepadButton.South);
                 yield return Until(() => _editor.DebugBrowserOpen, 10);
@@ -845,7 +858,7 @@ namespace YgoCampaign.Game
                 yield return Panel("the name menu (▼)", () => Part("top", "▼"), PressA, () => _editor.DebugPadModal == "NameMenu", false);
                 yield return Panel("the ban list menu (A on the ban list box)", () => _editor.DebugPadPart("top").Select(i => i.rt).FirstOrDefault(rt => LabelOf(rt).StartsWith("Ban list")), PressA, () => _editor.DebugBanMenuOpen, false);
                 yield return Panel("the reading view (R3)", () => _editor.DebugPadView(_editor.DebugPadResultKey(0)), () => Press(GamepadButton.RightStick), () => _editor.DebugReadingOpen, false);
-                yield return Panel("the Decks list", () => Part("top", "Decks..."), PressA, () => _editor.DebugBrowserOpen, false);
+                yield return Panel("the Decks list", () => Part("top", "Decks…"), PressA, () => _editor.DebugBrowserOpen, false);
                 yield return Panel("the test hand (from the Deck menu)", () => _editor.DebugPadView(_editor.DebugPadResultKey(2)), () => MenuRow("Test hand"), () => _editor.TestHandOpen, false);
                 yield return Panel("the More filters panel (View)", null, () => Press(GamepadButton.Select), () => _editor.DebugMoreOpen, false);
                 yield return Panel("the Deck menu (a Picker)", null, () => Press(GamepadButton.Start), () => Picker.AnyOpen && Picker.DebugSpecId == "editor.deck", false);
@@ -875,7 +888,7 @@ namespace YgoCampaign.Game
                     yield return FrameOn(_editor.DebugPadView(_editor.DebugPadResultKey(0)));
                     bool fav0 = _editor.DebugSelectedFavorite;
                     int page0 = _editor.ResultsPage;
-                    yield return FrameOn(Part("top", "Decks..."));
+                    yield return FrameOn(Part("top", "Decks…"));
                     yield return PressA();
                     yield return Until(() => _editor.DebugBrowserOpen, 10);
                     yield return k.Frames(3);
@@ -922,6 +935,416 @@ namespace YgoCampaign.Game
                     () => _album.IsOpen || _editor.DebugReadingOpen, false, presses: 2, openedAs: () => _album.IsOpen,
                     insideAs: () => PadFocus.DebugScreenId == "album" && PadFocus.DebugScreenKind == PadKind.Own && !ControllerSupport.DebugLegend.StartsWith("Pointer used here")
                                     && ControllerSupport.DebugLegend.Contains("menu"));
+            }
+
+            // ---- S1-12 to S1-14 (JAK-87 stage 1, EDITOR-REDESIGN-SPEC 7.1): the new top bar by pad ------------------------------------
+            {
+                const string padDeck = "padcheck redesign deck";
+                string PadDeckFile(string name) => Path.Combine(_library.OwnFolder, DeckLibrary.SafeName(name) + ".ydk");
+                IEnumerator OpenCampaignEditor2()
+                {
+                    if (Picker.AnyOpen) Picker.Close();
+                    if (_editor.IsOpen) _editor.Close();
+                    PadFocus.DebugReset();
+                    yield return k.Frames(2);
+                    PadSettings.Style = PadStyle.Highlight;
+                    _editor.Open(profile.Deck, EditorCollection(profile.Deck), (string?)null);
+                    yield return k.Frames(3);
+                    yield return Engage();
+                    yield return Settle();
+                }
+                // A free deck of your own, saved (Delete deck… needs one), the frame up.
+                IEnumerator OpenSaved(string name, IEnumerable<uint> main)
+                {
+                    yield return OpenEditor();
+                    if (File.Exists(PadDeckFile(name))) { File.Delete(PadDeckFile(name)); _library.Refresh(); }
+                    _editor.DebugNewDeck();
+                    SetDeck(main);
+                    _editor.DebugTextFields().First(f => f.name == "deck name").field.text = name;
+                    yield return k.Frames(1);
+                    _editor.DebugSaveUnchanged();
+                    yield return Settle();
+                }
+                bool InModal(string name) => PadFocus.Current != null && _editor.DebugPadModalRoot is RectTransform m && m.name == name && PadFocus.Current.IsChildOf(m);
+                IEnumerator Moves(string modal, List<string> seen, Action<bool> trapped)
+                {
+                    bool all = true;
+                    foreach (var dir in new[] { GamepadButton.DpadUp, GamepadButton.DpadDown, GamepadButton.DpadLeft, GamepadButton.DpadRight, GamepadButton.DpadDown })
+                    {
+                        yield return Press(dir);
+                        yield return k.Frames(1);
+                        all &= InModal(modal);
+                        seen.Add(PadFocus.Current != null ? (LabelOf(PadFocus.Current).Length > 0 ? LabelOf(PadFocus.Current) : PadFocus.Current.name) : "none");
+                    }
+                    trapped(all);
+                }
+                // Down in an open menu until the frame is on the row named so (at most 5 moves).
+                IEnumerator DownTo(Func<RectTransform?, bool> isRow) { for (int i = 0; i < 5 && !isRow(PadFocus.Current); i++) yield return Press(GamepadButton.DpadDown); }
+                var mainCards = Times(mains.Take(4), 3).ToList(); // 12 cards: the Clear deck question asks
+
+                // S1-12a. Each bar item's key is t:<id>, in both modes; the dimmed three are no items in free play; the ban list box t:banlist.
+                {
+                    var lines = new List<string>();
+                    var keysOf = new List<Dictionary<string, string>>();
+                    bool ok = true;
+                    foreach (var campaign in new[] { false, true })
+                    {
+                        if (campaign) yield return OpenCampaignEditor2(); else yield return OpenSaved(padDeck, mainCards);
+                        var top = _editor.DebugPadPart("top");
+                        var keys = new Dictionary<string, string>();
+                        var wrong = new List<string>();
+                        foreach (var b in _editor.DebugBar())
+                        {
+                            var item = top.FirstOrDefault(i => LayRect(i.rt) is Rect r && Vector2.Distance(r.center, b.rect.center) < 1f && Mathf.Abs(r.width - b.rect.width) < 1f);
+                            if (item.rt != null) keys[b.id] = item.key;
+                            bool good = b.interactable ? item.key == "t:" + b.id : item.rt == null;
+                            if (!good) wrong.Add($"{b.id}: {(item.rt == null ? "no item" : item.key)}{(b.interactable ? "" : " (dimmed)")}");
+                        }
+                        bool ban = top.Any(i => i.key == "t:banlist" && LabelOf(i.rt).StartsWith("Ban list"));
+                        if (!ban) wrong.Add("no t:banlist");
+                        keysOf.Add(keys);
+                        lines.Add($"{(campaign ? "campaign" : "free play")}: {string.Join(" ", keys.Values)}" + (wrong.Count > 0 ? $" WRONG {string.Join("; ", wrong)}" : ""));
+                        ok &= wrong.Count == 0 && keys.Count == (campaign ? 15 : 12); // the ▼ and the buttons (free play: the three dimmed ones aren't items)
+                    }
+                    bool stable = keysOf.Count == 2 && keysOf[0].All(kv => keysOf[1].TryGetValue(kv.Key, out var v) && v == kv.Value);
+                    report($"S1-12a. the bar's pad keys are its ids, the same in both modes ({stable}): {string.Join("; ", lines)}", ok && stable);
+                }
+
+                // S1-12b. The D-pad along the rows: from Save right through New, Decks…, Copy, Import / Export, Back; row 2 from Sort,
+                // skipping the dimmed three in free play. And a screenshot with the frame on Build around card (campaign).
+                {
+                    var lines = new List<string>();
+                    bool ok = true;
+                    foreach (var campaign in new[] { false, true })
+                    {
+                        if (campaign) yield return OpenCampaignEditor2(); else yield return OpenSaved(padDeck, mainCards);
+                        foreach (var (from, want) in new[]
+                                 {
+                                     ("t:save", new[] { "t:new", "t:decks", "t:copy", "t:files", "t:back" }),
+                                     ("t:sort", campaign ? new[] { "t:hand", "t:recipe", "t:build", "t:autofix", "t:clear" } : new[] { "t:hand", "t:clear" }),
+                                 })
+                        {
+                            yield return FrameOn(TopKey(from));
+                            string start = FKey();
+                            var seen = new List<string>();
+                            foreach (var unused in want) { yield return Press(GamepadButton.DpadRight); yield return k.Frames(1); seen.Add(FKey()); }
+                            bool good = start == from && seen.SequenceEqual(want);
+                            lines.Add($"{(campaign ? "campaign" : "free")} {start} → {string.Join(" → ", seen)}{(good ? "" : " (WANTED " + string.Join(" → ", want) + ")")}");
+                            ok &= good;
+                        }
+                        if (campaign)
+                        {
+                            yield return FrameOn(TopKey("t:build"));
+                            yield return k.Frames(3);
+                            yield return new WaitForEndOfFrame();
+                            var path = Path.Combine(k.Folder, $"redesign-pad-bar-{Screen.width}x{Screen.height}.png");
+                            ScreenCapture.CaptureScreenshot(path);
+                            shots.Add(path);
+                            yield return k.Frames(2);
+                        }
+                    }
+                    report($"S1-12b. the D-pad along the bar: {string.Join("; ", lines)}", ok);
+                }
+
+                // S1-12c. Every bar button's job by pad: the frame on t:<id>, A (the virtual mouse's click), then B for a panel.
+                {
+                    var notes = new List<string>();
+                    IEnumerator Job(string id, Func<bool> done, bool panel = false, Action? after = null)
+                    {
+                        yield return FrameOn(TopKey("t:" + id));
+                        bool on = FKey() == "t:" + id;
+                        yield return Press(GamepadButton.South);
+                        yield return k.Frames(4);
+                        bool ok = on && done();
+                        notes.Add($"{id} {(ok ? "ok" : on ? "FAIL" : $"FAIL (frame on {FKey()}, modal \"{_editor.DebugPadModal}\", a Picker {Picker.AnyOpen} {Picker.DebugSpecId}, leave question {_editor.DebugLeaveDialogOpen}, status \"{Short(Status())}\")")}");
+                        if (_editor.DebugLeaveDialogOpen) _editor.DebugLeaveAnswer("discard"); // (New asks first with unsaved changes: that's its job too)
+                        if (Picker.AnyOpen) Picker.Close();
+                        for (int i = 0; i < 3 && _editor.DebugNameDialogOpen; i++) { yield return Press(GamepadButton.East); yield return k.Frames(2); } // (a build's Save as)
+                        if (Picker.AnyOpen) Picker.Close();
+                        for (int i = 0; i < 3 && panel && (_editor.DebugFilesMenuOpen || _editor.DebugNameMenuOpen || _editor.DebugBanMenuOpen || _editor.DebugBrowserOpen || _editor.TestHandOpen); i++)
+                        { yield return Press(GamepadButton.East); yield return k.Frames(2); }
+                        after?.Invoke();
+                        yield return Settle();
+                    }
+                    yield return OpenSaved(padDeck, mainCards);
+                    int c0 = Count(DeckSection.Main);
+                    yield return FrameOn(Result(blue));
+                    yield return Press(GamepadButton.South);
+                    yield return Settle();
+                    yield return Job("undo", () => Count(DeckSection.Main) == c0);
+                    yield return Job("redo", () => Count(DeckSection.Main) == c0 + 1);
+                    yield return Job("save", () => !_editor.DebugDirty);
+                    var order0 = string.Join(",", _editor.DebugDeck.deck.Main);
+                    yield return Job("sort", () => string.Join(",", _editor.DebugDeck.deck.Main) != order0 || Status().StartsWith("Sorted") || _editor.DebugDirty);
+                    yield return Job("hand", () => _editor.TestHandOpen, panel: true);
+                    yield return Job("decks", () => _editor.DebugBrowserOpen, panel: true);
+                    yield return Job("files", () => _editor.DebugFilesMenuOpen, panel: true);
+                    yield return Job("namemenu", () => _editor.DebugNameMenuOpen, panel: true);
+                    yield return Job("banlist", () => _editor.DebugBanMenuOpen, panel: true);
+                    yield return Job("save", () => !_editor.DebugDirty);
+                    yield return Job("copy", () => _editor.CurrentDeckName == padDeck + " (copy)" && File.Exists(PadDeckFile(padDeck + " (copy)")));
+                    SetDeck(mainCards.Take(3));
+                    yield return Settle();
+                    yield return Job("clear", () => Count(DeckSection.Main) == 0);
+                    _editor.DebugSaveUnchanged();
+                    yield return Job("new", () => (_editor.CurrentDeckName != padDeck + " (copy)" && Count(DeckSection.Main) == 0) || _editor.DebugLeaveDialogOpen);
+                    yield return OpenCampaignEditor2();
+                    yield return Job("recipe", () => Picker.DebugSpecId == "editor.recipe" || _editor.DebugRecipeMenuOpen);
+                    yield return FrameOn(_editor.DebugPadView(_editor.DebugPadResultKey(0)));
+                    string s0 = Status();
+                    yield return Job("build", () => Status() != s0);
+                    string s1 = Status();
+                    yield return Job("autofix", () => Status() != s1);
+                    _editor.Close(); // (nothing saved: Close leaves the campaign deck as it was on disk)
+                    if (File.Exists(PadDeckFile(padDeck + " (copy)"))) { File.Delete(PadDeckFile(padDeck + " (copy)")); _library.Refresh(); }
+                    report($"S1-12c. every bar button's job by pad (frame on t:<id>, A): {string.Join(", ", notes)}", notes.Count == 16 && notes.All(n => n.EndsWith(" ok")));
+                }
+
+                // S1-13. The new panels by pad: A opens, the frame is trapped, B closes, the frame back on its opener; the questions start on Cancel.
+                {
+                    // (Export by pad uses the clipboard: the owner's text is put back however this ends, a throw included: the steps
+                    // run flattened, so an exception in any of them unwinds through the finally. Only text can be kept.)
+                    var clip0 = GUIUtility.systemCopyBuffer;
+                    IEnumerator Steps()
+                    {
+                        var lines = new List<string>();
+                        bool ok = true;
+                        yield return OpenSaved(padDeck, mainCards);
+                        // The Import / Export menu.
+                        {
+                            yield return FrameOn(TopKey("t:files"));
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugFilesMenuOpen, 10);
+                            yield return k.Frames(3);
+                            bool startIn = InModal("FilesMenu");
+                            var seen = new List<string>();
+                            bool trapped = false;
+                            yield return Moves("FilesMenu", seen, t => trapped = t);
+                            yield return Press(GamepadButton.East);
+                            yield return Settle();
+                            bool back = !_editor.DebugFilesMenuOpen && FKey() == "t:files";
+                            // Export by pad: down to its row, A.
+                            yield return FrameOn(TopKey("t:files"));
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugFilesMenuOpen, 10);
+                            yield return k.Frames(3);
+                            var exportAt = _editor.DebugFilesRowOnScreen("export");
+                            yield return DownTo(cur => cur != null && exportAt is Vector2 e && Vector2.Distance(Centre(cur), e) < 2f);
+                            yield return Press(GamepadButton.South);
+                            yield return k.Frames(4);
+                            bool exported = GUIUtility.systemCopyBuffer == DeckCodes.ToYdke(_editor.DebugDeck.deck) && !_editor.DebugFilesMenuOpen;
+                            GUIUtility.systemCopyBuffer = clip0;
+                            yield return Settle();
+                            lines.Add($"Import / Export: the frame in it {startIn}, moves stay ({trapped}: {string.Join(", ", seen)}), B back on {FKey()} ({back}); Export by pad {exported}");
+                            ok &= startIn && trapped && back && exported;
+                        }
+                        // The name menu, then Delete deck… : the question starts on Cancel, B cancels, the frame back on t:namemenu; then deletes.
+                        {
+                            yield return FrameOn(TopKey("t:namemenu"));
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugNameMenuOpen, 10);
+                            yield return k.Frames(3);
+                            bool menuIn = InModal("NameMenu");
+                            var seenM = new List<string>();
+                            bool trappedM = false;
+                            yield return Moves("NameMenu", seenM, t => trappedM = t);
+                            yield return Press(GamepadButton.East);
+                            yield return Settle();
+                            bool menuBack = !_editor.DebugNameMenuOpen && FKey() == "t:namemenu";
+                            string menuKey = $"{FKey()} (menu open {_editor.DebugNameMenuOpen}; seen {string.Join(", ", seenM)}; events {string.Join(" | ", _editor.DebugPadEvents)})";
+                            yield return FrameOn(TopKey("t:namemenu"));
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugNameMenuOpen, 10);
+                            yield return k.Frames(3);
+                            yield return DownTo(cur => cur != null && cur.name == "DeleteItem");
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugQuestion != null, 10);
+                            yield return k.Frames(3);
+                            string first = LabelOf(PadFocus.Current);
+                            var seenQ = new List<string>();
+                            bool trappedQ = false;
+                            yield return Moves("Question", seenQ, t => trappedQ = t);
+                            yield return Press(GamepadButton.East);
+                            yield return Settle();
+                            bool kept = _editor.DebugQuestion == null && File.Exists(PadDeckFile(padDeck));
+                            string backKey = FKey();
+                            yield return FrameOn(TopKey("t:namemenu"));
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugNameMenuOpen, 10);
+                            yield return k.Frames(3);
+                            yield return DownTo(cur => cur != null && cur.name == "DeleteItem");
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugQuestion != null, 10);
+                            yield return k.Frames(3);
+                            yield return Press(GamepadButton.DpadLeft);
+                            string onAct = LabelOf(PadFocus.Current);
+                            yield return Press(GamepadButton.South);
+                            yield return Settle();
+                            bool deleted = !File.Exists(PadDeckFile(padDeck)) && _editor.DebugQuestion == null;
+                            lines.Add($"name menu: the frame in it {menuIn}, moves stay ({trappedM}), B back on {menuKey} ({menuBack}); Delete deck… asks with the frame on \"{first}\", moves stay ({trappedQ}: {string.Join(", ", seenQ)}), B keeps the file ({kept}) and the frame goes back to {backKey}; Left to \"{onAct}\", A deletes ({deleted})");
+                            ok &= menuIn && trappedM && menuBack && first == "Cancel" && trappedQ && kept && backKey == "t:namemenu" && onAct == "Delete deck" && deleted;
+                        }
+                        // The label dialog from the name menu.
+                        {
+                            yield return OpenSaved(padDeck, mainCards);
+                            yield return FrameOn(TopKey("t:namemenu"));
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugNameMenuOpen, 10);
+                            yield return k.Frames(3);
+                            yield return DownTo(cur => cur != null && cur.name == "LabelItem");
+                            yield return Press(GamepadButton.South);
+                            yield return Until(() => _editor.DebugLabelDialogOpen, 10);
+                            yield return k.Frames(3);
+                            bool inDialog = InModal("LabelDialog");
+                            int used = 0;
+                            for (int i = 0; i < 4 && _editor.DebugLabelDialogOpen; i++) { yield return Press(GamepadButton.East); used++; yield return k.Frames(2); }
+                            yield return Settle();
+                            yield return k.Frames(2);
+                            bool back = !_editor.DebugLabelDialogOpen && FKey() == "t:namemenu" && _editor.DebugDeck.deck.Note("label") == "";
+                            lines.Add($"label dialog: the frame in it {inDialog}; B {used} times closes it, nothing set, the frame back on {FKey()} ({back})");
+                            ok &= inDialog && back && used <= 2;
+                        }
+                        // The Clear deck question from the Deck menu (12 cards).
+                        {
+                            SetDeck(mainCards);
+                            yield return Settle();
+                            yield return MenuRow("Clear deck");
+                            yield return Until(() => _editor.DebugQuestion != null, 10);
+                            yield return k.Frames(3);
+                            string first = LabelOf(PadFocus.Current);
+                            bool inQ = InModal("Question");
+                            yield return Press(GamepadButton.East);
+                            yield return Settle();
+                            bool kept = _editor.DebugQuestion == null && Count(DeckSection.Main) == 12;
+                            yield return MenuRow("Clear deck");
+                            yield return Until(() => _editor.DebugQuestion != null, 10);
+                            yield return k.Frames(3);
+                            yield return Press(GamepadButton.DpadLeft);
+                            yield return Press(GamepadButton.South);
+                            yield return Settle();
+                            bool cleared = _editor.DebugQuestion == null && Count(DeckSection.Main) == 0;
+                            lines.Add($"Clear deck (Deck menu, 12 cards): the question with the frame on \"{first}\" ({inQ}), B keeps them ({kept}); Left, A clears ({cleared})");
+                            ok &= first == "Cancel" && inQ && kept && cleared;
+                        }
+                        report($"S1-13. the new panels by pad: {string.Join("; ", lines)}", ok);
+                    }
+                    var flat = FlatCoroutine(Steps());
+                    try { while (flat.MoveNext()) yield return flat.Current; }
+                    finally { GUIUtility.systemCopyBuffer = clip0; }
+                }
+
+                // S1-14. Under each new panel, Y, LB, RB, View and Start act on nothing: no favourite, no page, no More, no Deck menu.
+                {
+                    var lines = new List<string>();
+                    bool ok = true;
+                    foreach (var (what, open, isOpen) in new (string, Func<IEnumerator>, Func<bool>)[]
+                             {
+                                 ("Import / Export", () => FrameOn(TopKey("t:files")).Concat(Press(GamepadButton.South)), () => _editor.DebugFilesMenuOpen),
+                                 ("the name menu", () => FrameOn(TopKey("t:namemenu")).Concat(Press(GamepadButton.South)), () => _editor.DebugNameMenuOpen),
+                                 ("the label dialog", () => FrameOn(TopKey("t:namemenu")).Concat(Press(GamepadButton.South)).Concat(Until(() => _editor.DebugNameMenuOpen, 10))
+                                     .Concat(DownTo(cur => cur != null && cur.name == "LabelItem")).Concat(Press(GamepadButton.South)), () => _editor.DebugLabelDialogOpen),
+                                 ("the Delete question", () => FrameOn(TopKey("t:namemenu")).Concat(Press(GamepadButton.South)).Concat(Until(() => _editor.DebugNameMenuOpen, 10))
+                                     .Concat(DownTo(cur => cur != null && cur.name == "DeleteItem")).Concat(Press(GamepadButton.South)), () => _editor.DebugQuestion?.id == "delete"),
+                                 ("the Clear question", () => MenuRow("Clear deck"), () => _editor.DebugQuestion?.id == "clear"),
+                             })
+                    {
+                        yield return OpenSaved(padDeck, mainCards);
+                        _editor.DebugSearch("");
+                        yield return Settle();
+                        yield return FrameOn(_editor.DebugPadView(_editor.DebugPadResultKey(0))); // the left card: its favourite
+                        bool fav0 = _editor.DebugSelectedFavorite;
+                        int page0 = _editor.ResultsPage;
+                        yield return open();
+                        yield return Until(isOpen, 10);
+                        yield return k.Frames(3);
+                        bool opened = isOpen();
+                        if (_editor.DebugLabelDialogOpen) { yield return Press(GamepadButton.East); yield return k.Frames(2); } // (B leaves its field first: the buttons then are no letters)
+                        foreach (var b in new[] { GamepadButton.North, GamepadButton.LeftShoulder, GamepadButton.RightShoulder, GamepadButton.Select, GamepadButton.Start })
+                        { yield return Press(b); yield return k.Frames(2); }
+                        yield return k.Frames(3);
+                        bool fav1 = _editor.DebugSelectedFavorite, more = _editor.DebugMoreOpen, deckMenu = Picker.AnyOpen && Picker.DebugSpecId == "editor.deck";
+                        int page1 = _editor.ResultsPage;
+                        bool still = isOpen();
+                        bool good = opened && fav1 == fav0 && page1 == page0 && !more && !deckMenu && still;
+                        lines.Add($"{what}: opened {opened}, favourite {fav0}->{fav1}, page {page0}->{page1}, More {more}, Deck menu {deckMenu}, still open {still}");
+                        ok &= good;
+                        if (Picker.AnyOpen) Picker.Close();
+                        if (_editor.DebugMoreOpen) _editor.DebugToggleMore();
+                        for (int i = 0; i < 4 && (isOpen() || _editor.DebugNameMenuOpen); i++) { yield return Press(GamepadButton.East); yield return k.Frames(2); }
+                        yield return Settle();
+                    }
+                    if (File.Exists(PadDeckFile(padDeck))) { File.Delete(PadDeckFile(padDeck)); _library.Refresh(); }
+                    report($"S1-14. nothing under the new panels: {string.Join("; ", lines)}", ok);
+                }
+            }
+
+            // ---- S1-15 (fix round 5): the name menu's off rows are no controller targets, keep their reason, and a click on one keeps the menu (names:offpad)
+            {
+                var builtIn = _library.Names.FirstOrDefault(n => !_library.IsOwn(n) && !_library.IsCampaign(n));
+                yield return OpenEditor(builtIn);
+                yield return Settle();
+                yield return FrameOn(TopKey("t:namemenu"));
+                yield return Press(GamepadButton.South);
+                yield return Until(() => _editor.DebugNameMenuOpen, 10);
+                yield return k.Frames(3);
+                bool opened = _editor.DebugNameMenuOpen;
+                bool item = _editor.DebugPadPart("modal").Any(i => i.rt != null && i.rt.name == "DeleteItem");
+                var seen = new List<string>();
+                for (int i = 0; i < 8; i++)
+                {
+                    yield return Press(GamepadButton.DpadDown);
+                    yield return k.Frames(1);
+                    seen.Add(PadFocus.Current != null ? PadFocus.Current.name : "none");
+                }
+                var del = _editor.DebugPadModalRoot?.GetComponentsInChildren<RectTransform>().FirstOrDefault(r => r.name == "DeleteItem");
+                string tip = del != null ? del.GetComponent<TipOnHover>()?.Body ?? "" : "";
+                bool noHover = del != null && del.GetComponent<UiHover>() == null;
+                bool keptOpen = false;
+                if (del != null)
+                {
+                    var at = Centre(del);
+                    k.Mouse(at, false, false); yield return k.Frames(2);
+                    k.Mouse(at, true, false); yield return k.Frames(2);
+                    k.Mouse(at, false, false); yield return k.Frames(3);
+                    keptOpen = _editor.DebugNameMenuOpen && _editor.DebugQuestion == null;
+                    k.Mouse(k.Park, false, false);
+                    yield return k.Frames(2);
+                }
+                for (int i = 0; i < 3 && _editor.DebugNameMenuOpen; i++) { yield return Press(GamepadButton.East); yield return k.Frames(2); }
+                yield return Settle();
+                report($"S1-15. a built-in deck's name menu by pad (opened {opened}): Delete deck… is no pad item ({!item}) and Down never frames it ({string.Join(", ", seen)}); its reason is still its tooltip (\"{tip}\"); it has no hover ({noHover}); a click on it keeps the menu open ({keptOpen})",
+                    builtIn != null && opened && !item && !seen.Contains("DeleteItem") && tip == "Built-in decks can't be deleted (only your own decks in mods/decks)." && noHover && keptOpen);
+            }
+
+            // ---- S1-16 (fix round 6): Right held along a bar row walks it and stops at its end (the repeat never leaves the bar); a fresh
+            // press at the end leaves it as before (barrow:hold)
+            {
+                yield return OpenEditor();
+                yield return Settle();
+                var lines = new List<string>();
+                bool ok = true;
+                foreach (var (from, end) in new[] { ("t:save", "t:back"), ("t:sort", "t:clear") })
+                {
+                    yield return FrameOn(TopKey(from));
+                    string start = FKey();
+                    var held = new List<string>();
+                    k.State(new GamepadState().WithButton(GamepadButton.DpadRight));
+                    for (var until = Time.realtimeSinceStartup + 2.5f; Time.realtimeSinceStartup < until;)
+                    {
+                        yield return null;
+                        if (held.Count == 0 || held[held.Count - 1] != FKey()) held.Add(FKey());
+                    }
+                    k.State(new GamepadState());
+                    yield return k.Frames(3);
+                    string afterHold = FKey();
+                    yield return Press(GamepadButton.DpadRight);
+                    yield return k.Frames(3);
+                    string afterPress = FKey();
+                    bool good = start == from && held.All(x => x.StartsWith("t:")) && afterHold == end && afterPress != end && !afterPress.StartsWith("t:");
+                    lines.Add($"{from}: held Right {string.Join(" → ", held)}, stopped on {afterHold}; a fresh press to {afterPress}");
+                    ok &= good;
+                }
+                report($"S1-16. Right held along a bar row stops at its end, a fresh press there leaves the bar: {string.Join("; ", lines)}", ok);
             }
 
             yield return OpenEditor();
@@ -1261,6 +1684,22 @@ namespace YgoCampaign.Game
                         yield return FrameOn(_editor.DebugPadPart("top").Select(i => i.rt).FirstOrDefault(rt => LabelOf(rt) == "Save"));
                         yield return k.Frames(2);
                         yield return Shot("top-bar-button");
+                        // (JAK-87 stage 1, spec 7.3: the frame on the campaign's Build around card, the new bar's look by pad.)
+                        _editor.Close();
+                        PadFocus.DebugReset();
+                        yield return k.Frames(2);
+                        _editor.Open(profile.Deck, EditorCollection(profile.Deck), (string?)null);
+                        yield return k.Frames(3);
+                        yield return Engage();
+                        yield return FrameOn(TopKey("t:build"));
+                        yield return k.Frames(3);
+                        yield return new WaitForEndOfFrame();
+                        var padBar = Path.Combine(k.Folder, $"redesign-pad-bar-{Screen.width}x{Screen.height}.png");
+                        ScreenCapture.CaptureScreenshot(padBar);
+                        shots.Add(padBar);
+                        yield return k.Frames(2);
+                        lines.Add($"{Screen.width}x{Screen.height}: frame on {FKey()} for the bar's shot");
+                        ok &= FKey() == "t:build";
                     }
                 }
                 finally

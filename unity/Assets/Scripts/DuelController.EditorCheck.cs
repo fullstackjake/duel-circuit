@@ -107,6 +107,24 @@ namespace YgoCampaign.Game
                 .Take(14).SelectMany(c => Enumerable.Repeat(c.Code, 3)).Take(40).ToList();
             void Name(string name) => _editor.DebugTextFields().First(f => f.name == "deck name").field.text = name; // as typing does (a change)
 
+            // `-editorrows bar`: only the new top bar's rows (JAK-87 stage 1, DuelController.EditorCheck.Bar), a mutant's quick run.
+            {
+                var argv = Environment.GetCommandLineArgs();
+                int ra = Array.IndexOf(argv, "-editorrows");
+                if (ra >= 0 && ra + 1 < argv.Length && argv[ra + 1] == "bar")
+                {
+                    if (_campaign.Profile == null) _campaign.Start(CampaignState.Starters[0]);
+                    yield return EditorBarRows(folder, Report, Press, Frames, mouse);
+                    InputSystem.RemoveDevice(mouse);
+                    InputSystem.RemoveDevice(keys);
+                    InputSystem.RemoveDevice(pad);
+                    Debug.Log($"editor check: done, {bad} failed");
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    Application.Quit();
+                    yield break;
+                }
+            }
+
             // ==== Free play: the first opening (no list picked by hand) =====================================================
             _editor.Open(null);
             yield return new WaitForSecondsRealtime(0.6f);
@@ -187,7 +205,7 @@ namespace YgoCampaign.Game
             yield return Shot("mark");
             yield return ClickButton("Save");
             var plainFile = DeckFile("editor check plain");
-            Report($"a change shows the Save button's dot (before {markBefore}, after {markAfter}); Save saves ({File.Exists(plainFile)}) and the dot goes ({_editor.DebugUnsavedMark})",
+            Report($"a change shows \"● Unsaved\" beside Save (before {markBefore}, after {markAfter}); Save saves ({File.Exists(plainFile)}) and the words go ({_editor.DebugUnsavedMark})",
                 !markBefore && markAfter && File.Exists(plainFile) && !_editor.DebugUnsavedMark);
             Report("saved without a list picked by hand, the deck has no banlist note", File.Exists(plainFile) && !File.ReadAllText(plainFile).Contains("#banlist"));
             Name("editor check c"); // a second deck without a note (for the B / C steps)
@@ -700,7 +718,7 @@ namespace YgoCampaign.Game
                 _editor.DebugCycleBanlist(-1);
                 _editor.DebugCycleBanlist(-1);
                 var left = _editor.BanlistName;
-                Report($"> and < step through the menu's order ({opened} -> {right} / {left}; the menu has {(at0 + 1 < order.Count ? order[at0 + 1] : "-")} / {(at0 > 0 ? order[at0 - 1] : order[order.Count - 1])})",
+                Report($"the menu's order steps both ways (DebugCycleBanlist; the < > arrows are gone, S1-11) ({opened} -> {right} / {left}; the menu has {(at0 + 1 < order.Count ? order[at0 + 1] : "-")} / {(at0 > 0 ? order[at0 - 1] : order[order.Count - 1])})",
                     right == order[(at0 + 1) % order.Count] && left == order[(at0 - 1 + order.Count) % order.Count]);
                 _editor.DebugBanlist(b => b.Name == opened);
                 yield return Press(Key.LeftCtrl, Key.S);
@@ -771,8 +789,10 @@ namespace YgoCampaign.Game
                 var renamedBefore = File.ReadAllText(renamedFile);
                 yield return ClickButton("Save");
                 var question = _editor.DebugRenameBarText;
-                Report($"the name edited, Save asks (\"{question}\") and writes nothing yet ({File.ReadAllText(renamedFile) == renamedBefore}, {File.Exists(DeckFile("bundle renamed 2"))})",
-                    question == "Rename bundle renamed to bundle renamed 2, or save it as a new deck?" && File.ReadAllText(renamedFile) == renamedBefore && !File.Exists(DeckFile("bundle renamed 2")));
+                var questionShown = _editor.DebugRenameBarShown; // (the short form in the status line's slot since JAK-87; the tooltip has it whole)
+                Report($"the name edited, Save asks (\"{question}\", shown \"{questionShown}\") and writes nothing yet ({File.ReadAllText(renamedFile) == renamedBefore}, {File.Exists(DeckFile("bundle renamed 2"))})",
+                    question == "Rename bundle renamed to bundle renamed 2, or save it as a new deck?" && Regex.IsMatch(questionShown, @"^Rename bundle renamed to bundle renam.*\?$") // (names cut with "…" to fit the 348 slot)
+                    && File.ReadAllText(renamedFile) == renamedBefore && !File.Exists(DeckFile("bundle renamed 2")));
                 yield return Shot("rename-bar");
                 yield return Press(Key.Enter);
                 int cardsAfter = _editor.CardCount(DeckSection.Main) + _editor.CardCount(DeckSection.Extra) + _editor.CardCount(DeckSection.Side);
@@ -1390,6 +1410,8 @@ namespace YgoCampaign.Game
             yield return EditorTokensRows(folder, Report, Shot, Press, Frames, PadPress, mouse);
             // ==== JAK-43: Open in Album from the editor and back; the shared Find in packs panel ===========================
             yield return EditorAlbumRows(Report, Shot, Press, Frames, PadPress);
+            // ==== JAK-87 stage 1: the new top bar (DuelController.EditorCheck.Bar, EDITOR-REDESIGN-SPEC 7.1 S1-1 to S1-11) ======
+            yield return EditorBarRows(folder, Report, Press, Frames, mouse);
 
             InputSystem.RemoveDevice(mouse);
             InputSystem.RemoveDevice(keys);

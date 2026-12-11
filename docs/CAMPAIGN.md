@@ -1284,7 +1284,7 @@ selected card. With no card picked, the status line says "Pick a card first, the
 when you own no copy.
 
 Inside, **Back** reads "Back to deck". **Esc** (or **B** on a controller) closes the Album and puts the editor back exactly as you left it: the deck, the
-unsaved dot, the search and the selected card. A pack you buy or a card you trade for in the Album's Find in packs updates the editor's lists when you
+**● Unsaved** mark, the search and the selected card. A pack you buy or a card you trade for in the Album's Find in packs updates the editor's lists when you
 return.
 
 ### Appraisal

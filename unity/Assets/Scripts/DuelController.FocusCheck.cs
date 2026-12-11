@@ -351,7 +351,33 @@ namespace YgoCampaign.Game
             _editor.DebugAskHowToSave(false);
             _editor.DebugToggleMore();
             yield return Frames(3);
-            Report($"the fields looked at: {string.Join(", ", fields.Select(f => f.name))}", fields.Count == 5);
+            // The label field lives in its own dialog since JAK-87 stage 1 (the name menu's Label / folder…): opened by the mouse,
+            // the same keys typed into it change no card and move no focus; its Enter is Set label (the dialog shuts, the label set).
+            {
+                deck0 = Deck();
+                var focus0 = Focus();
+                var labelBefore = _editor.DebugDeck.deck.Note("label");
+                yield return Click(_editor.DebugNameMenuButtonOnScreen);
+                if (_editor.DebugNameMenuItemOnScreen(2) is Vector2 labelRow) yield return Click(labelRow);
+                yield return Frames(3);
+                var labelField = _editor.DebugTextFields().FirstOrDefault(f => f.name == "label").field;
+                bool labelOpened = _editor.DebugLabelDialogOpen && labelField != null;
+                if (labelField != null) fields.Insert(1, ("label", labelField));
+                bool typing = labelField != null && labelField.isFocused;
+                foreach (var k in new[] { Key.Delete, Key.Backspace, Key.RightArrow, Key.DownArrow, Key.PageDown, Key.S, Key.A, Key.Minus })
+                    yield return Press(k);
+                bool stillOpen = _editor.DebugLabelDialogOpen;
+                if (labelField != null) labelField.text = "focus folder"; // (as typing does: the test keyboard's keys aren't letters to a field)
+                var typed = labelField != null ? labelField.text : "";
+                yield return Press(Key.Enter);
+                yield return Frames(2);
+                Report($"keys typed into the label field (its dialog opened by the ▼ menu's Label / folder…: {labelOpened}; typing {typing}; Delete, Backspace, arrows, Page Down, s, a, -) change nothing ({Focus()}) and keep the dialog ({stillOpen}); Enter is Set label (shut {!_editor.DebugLabelDialogOpen}, label \"{labelBefore}\" -> \"{_editor.DebugDeck.deck.Note("label")}\", typed \"{typed}\")",
+                    labelOpened && typing && stillOpen && Deck() == deck0 && Focus() == focus0 && !_editor.DebugLabelDialogOpen && typed == "focus folder" && _editor.DebugDeck.deck.Note("label") == "focus folder");
+                _editor.DebugSetLabel(labelBefore);
+                EventSystem.current.SetSelectedGameObject(null!);
+                yield return Frames(3);
+            }
+            Report($"the fields looked at: {string.Join(", ", fields.Select(f => f.name))}", fields.Count == 5 && fields.Any(f => f.name == "label"));
 
             // ---- 9. Enter, Shift+Enter, Delete, Backspace, the arrows, Page Up / Down ----------------------------------------
             _editor.DebugSearch("dark magician");

@@ -10,8 +10,9 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The ban list menu (docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md, JAK-35; layout and words in EDITOR-BUNDLE-UI-2026-11-28.md
     /// section 1): the "Ban list: …" label is a select box; a click or L opens a scrolling list of every list, grouped and
-    /// newest first (No limits, this event's list, the latest lists, classic formats, TCG history). The &lt; &gt; arrows step
-    /// through the same order. A list picked by hand in free play is a change to save (the Save dot) when it differs from the
+    /// newest first (No limits, this event's list, the latest lists, classic formats, TCG history). The box sits on the context
+    /// row under the bar (EDITOR-REDESIGN-SPEC-2026-12-11.md 3.2); the &lt; &gt; arrows that stepped through the menu's order
+    /// are gone (owner decision 1): <see cref="CycleBanlist"/> stays for the checks. A list picked by hand in free play is a change to save (the Save dot) when it differs from the
     /// list the deck opened under; programmatic picks (an opening's list, a deck's own note) never are.
     /// </summary>
     public sealed partial class DeckEditor
@@ -134,20 +135,20 @@ namespace YgoCampaign.Game
 
         // ---- The select box -------------------------------------------------------------------------------------------------
 
-        /// <summary>The box between the arrows (a Well fill, the label, ▼): a click opens the menu. Returns the label.</summary>
+        /// <summary>The box on the context row (a Well fill, the label, ▼; 1110,100,280x36): a click opens the menu. Returns the label.</summary>
         private Text BuildBanSelect()
         {
             var T = UiTheme.Current;
-            var box = Box(_root, 1080, 58, 278, 34);
-            box.name = "BanSelect";
+            var box = Box(_root, 1110, 100, 280, 36);
+            box.name = Mutant("bar:placekeys") ? "BanSelect" : "#banlist"; // its pad key, t:banlist (DeckEditor.Pad)
             Ui.Image(box, T.Well);
             Ui.Clickable(box, () => { if (_banMenu == null) OpenBanMenu(); else CloseBanMenu(); }, style: HoverStyle.Button);
             _banOutline = box.gameObject.AddComponent<Outline>();
             _banOutline.effectColor = T.Focus;
             _banOutline.effectDistance = new Vector2(1, -1);
             _banOutline.enabled = false;
-            var label = Ui.Text(Box(box, 10, 0, 238, 34), "", UiTheme.RoleFor(15), T.TextBody, TextAnchor.MiddleLeft);
-            _banGlyph = Ui.Text(Box(box, 250, 0, 24, 34), "▼", TextRole.Caption, T.TextSoft);
+            var label = Ui.Text(Box(box, 10, 0, 238, 36), "", UiTheme.RoleFor(15), T.TextBody, TextAnchor.MiddleLeft);
+            _banGlyph = Ui.Text(Box(box, 250, 0, 24, 36), "▼", TextRole.Caption, T.TextSoft);
             _banGlyph.raycastTarget = false;
             return label;
         }
@@ -172,7 +173,9 @@ namespace YgoCampaign.Game
                 else { listHeight += 34 + (firstHeader ? 8 : 0); firstHeader = false; }
             }
             float height = Mathf.Min(44 + listHeight + 8, 900);
-            var panel = Box(root, 950, 96, 440, height);
+            // Under the box on the context row, right edges together (1390).
+            var panel = Box(root, 950, 140, 440, Mathf.Min(height, 1080 - 140 - 20));
+            height = panel.sizeDelta.y;
             Ui.Image(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             int lists = rows.Count(r => r.IsList);
@@ -369,7 +372,8 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A modal overlay of this bundle (or the leave question) is up: the controller's page, More and favorite keys wait.</summary>
-        private bool Modal => _leaveDialog != null || _nameDialog != null || _nameMenu != null || _banMenu != null || Picker.AnyOpen || _findPanel != null || _buying;
+        private bool Modal => _leaveDialog != null || _question != null || _nameDialog != null || _labelDialog != null || _nameMenu != null || _filesMenu != null
+            || _banMenu != null || Picker.AnyOpen || _findPanel != null || _buying;
 
         /// <summary>The bundle's overlays and Save's bar, shut (Open and Close; a question left open last time).</summary>
         private void CloseBundleOverlays()
@@ -378,6 +382,9 @@ namespace YgoCampaign.Game
             CloseEditorPickers(); // the recipe, bot, bot deck and Seen in duels Pickers (never another screen's)
             CloseNameMenu();
             CloseNameDialog();
+            CloseLabelDialog(); // (EDITOR-REDESIGN-SPEC 6.1: the label dialog, the Import / Export menu, the Delete / Clear question)
+            CloseFilesMenu();
+            CloseQuestion();
             _beforeBuild = null; // a Save as left open by "Build as a new deck": the deck it would put back goes with the editor
             _leaveFor = null;
             CloseFindPanel();
@@ -416,7 +423,7 @@ namespace YgoCampaign.Game
         public string DebugBanLabel => Regex.Replace(_banLabel.text, "<.*?>", "");
         /// <summary>For checks: the select box's ▼ / ▲ and its tooltip.</summary>
         public (string glyph, string tip) DebugBanSelect => (_banGlyph.text, _banLabel.GetComponent<TipOnHover>()?.Body ?? "");
-        /// <summary>For checks: the arrows, as their buttons do.</summary>
+        /// <summary>For checks: steps through the menu's order (the arrows did; they're gone, the stepping stays for the checks).</summary>
         public void DebugCycleBanlist(int delta) => CycleBanlist(delta);
     }
 }

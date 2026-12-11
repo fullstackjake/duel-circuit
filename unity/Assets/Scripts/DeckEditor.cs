@@ -149,9 +149,10 @@ namespace YgoCampaign.Game
         private RectTransform _charts = null!;
         private Text _artLabel = null!, _textLabel = null!;
         private RectTransform _versionPanel = null!;
-        private GameObject[] _freeTools = Array.Empty<GameObject>(), _campaignTools = Array.Empty<GameObject>();
         private Button? _recipeButton;
-        private InputField _nameField = null!, _searchField = null!, _labelField = null!;
+        private InputField _nameField = null!, _searchField = null!;
+        /// <summary>The label dialog's field while it is open (DeckEditor.Names), else null.</summary>
+        private InputField? _labelField;
         private readonly List<Image> _chipImages = new List<Image>();
 
         // Drag and drop: where a card can be dropped, and the card image that follows the pointer.
@@ -371,8 +372,7 @@ namespace YgoCampaign.Game
             if (owned == null && _scope == ScopeOwned) _scope = ScopeAll;
             // Free play has no copies: a campaign look (Foil, Slabbed...) left picked would filter on nothing there.
             if (owned == null && _look != LookAny && _look != LookAltArt) _look = LookAny;
-            foreach (var go in _freeTools) go.SetActive(owned == null);
-            foreach (var go in _campaignTools) go.SetActive(owned != null);
+            ShowBarForMode(owned != null); // the same slots in both; Recipe, Build around card, Auto-fix dimmed in free play (DeckEditor.Bar)
             ShowFindButton(); // campaign only (DeckEditor.FindPacks)
             ShowCopiesButton(); // campaign, your own collection only (DeckEditor.Copies)
             _root.gameObject.SetActive(true);
@@ -867,58 +867,6 @@ namespace YgoCampaign.Game
             _testResult.supportRichText = true;
         }
 
-        private void BuildToolbar()
-        {
-            _nameField = Ui.Input(Box(_root, 410, 10, 216, 40), "deck name", UiTheme.Size(TextRole.Body), v => { _deck.Name = v; MarkDirty(); FitName(false); });
-            _nameField.characterLimit = DeckLibrary.MaxNameLength; // what you type (an older deck's longer name still shows its first 64)
-            BuildNameMenuButton(); // "▼" on the field's end: Save as… and Rename… (DeckEditor.Names)
-            BuildUnsavedMark(Button(668, 10, 70, 40, "Save", Save)); // its dot while the deck has unsaved changes (DeckEditor.Leave)
-            Button(744, 10, 64, 40, "New", () => AskFirst(NewDeck));
-            Button(814, 10, 80, 40, "Delete", Delete);
-            Button(904, 10, 90, 40, "Decks...", ShowBrowser);
-            Button(1000, 10, 66, 40, "Copy", Duplicate);
-            _labelField = Ui.Input(Box(_root, 1072, 10, 192, 40), "label / folder", UiTheme.Size(TextRole.Small), v => { SetLabel(v); });
-            _openLabel = Label(0, 0, 0, 0, "", 1);
-            _openLabel.gameObject.SetActive(false);
-            Button(1270, 10, 120, 40, "Back", () => AskFirst(Close)); // to the duel, the campaign or the menu, wherever it was opened from
-
-            Button(410, 58, 58, 34, "Undo", Undo);
-            Button(474, 58, 58, 34, "Redo", Redo);
-            Button(538, 58, 54, 34, "Sort", SortDeck);
-            Button(598, 58, 56, 34, "Clear", ClearDeck);
-            Button(660, 58, 86, 34, "Test hand", () => ShowTestHand(true));
-            // Import: a YDKE link or .ydk text from the clipboard; Import .ydk: a .ydk file, picked in macOS's open panel.
-            _freeTools = new[]
-            {
-                Button(752, 58, 66, 34, "Import", Import).gameObject,
-                Button(822, 58, 100, 34, "Import .ydk", PickYdkFile).gameObject,
-                Button(926, 58, 62, 34, "Export", Export).gameObject,
-            };
-            // In the campaign: fix the deck for the chosen ban list from your collection, or build one (around the selected card);
-            // Recipe (or R) opens the recipe menu, yours first (DeckEditor.RecipeMenu); Import .ydk keeps a .ydk file as one of
-            // your recipes and builds it.
-            _recipeButton = Button(876, 58, 62, 34, "Recipe", ToggleRecipeMenu);
-            var recipeTip = _recipeButton.gameObject.AddComponent<TipOnHover>();
-            recipeTip.Title = "Recipe";
-            recipeTip.Body = "Build the deck from one of your recipes, from the cards you own (Undo reverts).\nClick or press R to pick a recipe.";
-            _campaignTools = new[]
-            {
-                Button(752, 58, 62, 34, "Auto-fix", AutoFix).gameObject,
-                Button(818, 58, 54, 34, "Build", BuildFromCollection).gameObject,
-                _recipeButton.gameObject,
-                Button(942, 58, 100, 34, "Import .ydk", PickYdkFile).gameObject,
-            };
-            Button(1048, 58, 30, 34, "<", () => CycleBanlist(-1));
-            _banLabel = BuildBanSelect(); // the label is a select box: a click (or L) opens the ban list menu (DeckEditor.BanMenu)
-            Button(1360, 58, 30, 34, ">", () => CycleBanlist(+1));
-            _status = Label(410, 98, 980, 26, "", 16);
-            // One line (Small); a longer message (Build's comparison, Save as new's how-to) ends in "…" and its tooltip has it whole.
-            _status.supportRichText = true;
-            _status.raycastTarget = true;
-            _statusTip = _status.gameObject.AddComponent<TipOnHover>();
-            _statusTip.Title = "Status";
-        }
-
         private void BuildDeckArea()
         {
             var T = UiTheme.Current;
@@ -926,7 +874,10 @@ namespace YgoCampaign.Game
             AddZone(Zone.Main, 406, 148, 998, 390, ZoneIdle);
             AddZone(Zone.Extra, 406, 560, 998, 100, ZoneIdle);
             AddZone(Zone.Side, 406, 684, 998, 100, ZoneIdle);
-            _mainHeader = Label(410, 126, 980, 22, "", 15);
+            // (JAK-87 stage 1: 8 lower and 4 shorter, overflowing, so its letters start under the context row's bars at 100..136; the
+            // grid still starts at 152. Stage 2 moves it to 140 with the grid, EDITOR-REDESIGN-SPEC 4.)
+            _mainHeader = Label(410, 134, 980, 18, "", 15);
+            _mainHeader.verticalOverflow = VerticalWrapMode.Overflow;
             _extraHeader = Label(410, 538, 980, 22, "", 15);
             _sideHeader = Label(410, 662, 980, 22, "", 15);
             _cardsLayer = Box(_root, 0, 0, 1920, 1080);
@@ -1903,7 +1854,6 @@ namespace YgoCampaign.Game
             _savedName = null; // not on disk yet
             _openedList = _banlists[_banIndex].Name;
             ShowName(_deck.Name);
-            _labelField.SetTextWithoutNotify("");
             RefreshDeck();
             SetStatus("New deck. Search on the right: click a card to see it, click it again to add it.");
         }
@@ -1963,7 +1913,6 @@ namespace YgoCampaign.Game
             _dirty = false;
             _rebuilt = false;
             ShowName(name);
-            _labelField.SetTextWithoutNotify(_deck.Note("label"));
             _openIndex = Math.Max(0, OpenableDecks.IndexOf(name));
             // A historic deck opens under the ban list of its era (a free deck under the list it was saved with). In free play a
             // deck without one (or naming a list that's gone) opens on the newest TCG list, unless a list was picked by hand
@@ -2126,18 +2075,23 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var suggestion = _deck.Note("title").Length > 0 && DeckLibrary.SafeName(_deck.Note("title")) != name ? _deck.Note("title") : $"{name} (new)";
             for (int n = 2; n < MaxNameTries && _library.Clash(suggestion) != null; n++) suggestion = $"{(_deck.Note("title").Length > 0 ? _deck.Note("title") : name)} ({n})";
-            var bar = Box(_root, 406, 92, 998, 40);
+            // In the status line's slot (DeckEditor.Bar ContextBar): clear of the bar's rows and the ban list box (JAK-87 stage 1).
+            var bar = ContextBar("SaveBar", T.NoticeBar);
             _savePrompt = bar;
-            Ui.Image(bar, T.NoticeBar);
             // In the campaign, saving as new asks one more thing: keep playing your deck, or play the new one.
             bool campaign = OwnedCards != null;
-            Label(10, 0, 240, 40, $"This replaces most of <b>{name}</b>.", 13, parent: bar).supportRichText = true;
-            Button(256, 5, 116, 30, "Overwrite it", () => { CloseSavePrompt(); SaveNow(); }, bar);
-            var field = Ui.Input(Box(bar, 380, 5, campaign ? 200 : 370, 30), "new deck name", UiTheme.Size(TextRole.Caption));
+            // Widths (canvas units): free play words 168, Overwrite it 104, field 150, Save as new 112, Cancel 118; the campaign
+            // adds Save new & play it, so each is narrower (labels best-fit to the floor) and the words get 126.
+            float x = campaign ? 138 : 180, overwrite = campaign ? 96 : 104, fieldW = campaign ? 100 : 150, saveNew = campaign ? 104 : 112;
+            ContextBarWords(bar, 8, x - 12, $"This replaces most of <b>{name}</b>.", "Save");
+            Button(x, 0, overwrite, 36, "Overwrite it", () => { CloseSavePrompt(); SaveNow(); }, bar);
+            var field = Ui.Input(Box(bar, x + overwrite + 6, 2, fieldW, 32), "new deck name", UiTheme.Size(TextRole.Caption));
             field.text = suggestion;
-            Button(campaign ? 588 : 758, 5, 130, 30, "Save as new", () => SaveAsNew(field.text, play: false), bar);
-            if (campaign) Button(726, 5, 166, 30, "Save new & play it", () => SaveAsNew(field.text, play: true), bar);
-            Button(900, 5, 90, 30, "Cancel", CloseSavePrompt, bar);
+            float next = x + overwrite + 6 + fieldW + 6;
+            Button(next, 0, saveNew, 36, "Save as new", () => SaveAsNew(field.text, play: false), bar);
+            next += saveNew + 6;
+            if (campaign) { Button(next, 0, 140, 36, "Save new & play it", () => SaveAsNew(field.text, play: true), bar); next += 146; }
+            Button(next, 0, 690 - 8 - next, 36, "Cancel", CloseSavePrompt, bar);
             SetStatus(campaign
                 ? $"Overwrite {name}, or save these cards as a new deck and keep {name}: Save as new keeps your campaign deck as it is, Save new & play it switches to the new one."
                 : $"Overwrite {name} with these cards, or save them as a new deck and keep {name} as it was.");
@@ -2237,16 +2191,19 @@ namespace YgoCampaign.Game
 
         private void Delete()
         {
-            if (CupLockNotice(_savedName ?? _deck.Name) is string locked) { SetStatus(locked); return; }
-            if (!_library.IsOwn(_deck.Name)) { SetStatus("Built-in decks can't be deleted (only your own decks in mods/decks)."); return; }
-            if (_library.IsCampaign(_deck.Name) && OwnedCards == null) { SetStatus("Campaign decks are deleted from the campaign (Campaign > Edit deck)."); return; }
-            Confirmed("delete", () =>
+            // The open file only (DeleteTarget: the name it was loaded from or saved to, not the field's); its refusals first, and a
+            // refused delete never asks (DeckEditor.Names DeleteBlocked: no file yet, the cup's lock, built-in, a campaign deck in free play).
+            if (DeleteBlocked() is string why) { SetStatus(why); return; }
+            var file = DeleteTarget!;
+            // A real question first (DeckEditor.Question; EDITOR-REDESIGN-SPEC 3.5), naming the file that goes.
+            void Run()
             {
-                var name = _deck.Name;
-                _library.Delete(name);
+                _library.Delete(file);
                 NewDeck();
-                SetStatus($"Deleted {name}.");
-            }, $"Delete {_deck.Name}? Click Delete again to confirm.");
+                SetStatus($"Deleted {file}.");
+            }
+            if (Mutant("delete:noask")) { Run(); return; }
+            Ask("delete", $"Delete {file}?", "Its file is deleted for good. Undo can't bring it back.", "Delete deck", removes: true, Run);
         }
 
         /// <summary>Recipe picked a deck: its name and the copies of each card it uses (for the shop's wishlist).</summary>
@@ -2525,7 +2482,7 @@ namespace YgoCampaign.Game
             if (ready && _confirm != "build")
             {
                 _confirm = "build";
-                SetStatus($"{_deck.Name} is legal and ready. Build replaces it with a deck from your whole collection, often weaker. Click Build again to build (Undo brings it back).");
+                SetStatus($"{_deck.Name} is legal and ready. Build replaces it with a deck from your whole collection, often weaker. Click Build around card again to build (Undo brings it back).");
                 return;
             }
             _confirm = null;
@@ -2676,21 +2633,6 @@ namespace YgoCampaign.Game
             SetStatus("Copied a YDKE link to the clipboard (paste it into EDOPro, deck sites, or Import).");
         }
 
-        /// <summary>
-        /// Runs <paramref name="action"/> after a second click (Delete's "click Delete again"). Unsaved changes ask in the
-        /// leave dialog instead (<see cref="AskFirst"/>).
-        /// </summary>
-        private void Confirmed(string key, Action action, string question)
-        {
-            if (_confirm != key)
-            {
-                _confirm = key;
-                SetStatus(question);
-                return;
-            }
-            _confirm = null;
-            action();
-        }
 
         private void MarkDirty()
         {
@@ -2736,11 +2678,11 @@ namespace YgoCampaign.Game
             var lines = text.Split('\n');
             var name = lines.FirstOrDefault(l => l.StartsWith("#recovery "))?.Substring(10).Trim() ?? "a deck";
             var when = lines.FirstOrDefault(l => l.StartsWith("#recovery-time "))?.Substring(15).Trim() ?? "";
-            var bar = Box(_root, 406, 92, 998, 34);
+            // In the status line's slot (DeckEditor.Bar ContextBar): clear of the bar's rows and the ban list box (JAK-87 stage 1).
+            var bar = ContextBar("RecoveryBar", T.WarnBar);
             _recoveryBar = bar;
-            Ui.Image(bar, T.WarnBar);
-            Label(10, 0, 640, 34, $"Unsaved changes to <b>{name}</b> from {when} were kept.", 14, parent: bar).supportRichText = true;
-            Button(680, 3, 150, 28, "Restore them", () =>
+            ContextBarWords(bar, 8, 690 - 8 - 134 - 6 - 100 - 8 - 6, $"Unsaved changes to <b>{name}</b> from {when} were kept.", "Unsaved changes");
+            Button(690 - 8 - 100 - 6 - 134, 0, 134, 36, "Restore them", () =>
             {
                 var deck = Deck.ParseYdk(string.Join("\n", lines.Where(l => !l.StartsWith("#recovery"))), name);
                 deck.Name = name;
@@ -2757,7 +2699,7 @@ namespace YgoCampaign.Game
                 RefreshDeck();
                 SetStatus($"Restored your unsaved {name}. Save to keep it.");
             }, bar);
-            Button(840, 3, 150, 28, "Discard", () => { ClearRecovery(); Destroy(bar.gameObject); SetStatus("Discarded the unsaved changes."); }, bar);
+            Button(690 - 8 - 100, 0, 100, 36, "Discard", () => { ClearRecovery(); Destroy(bar.gameObject); SetStatus("Discarded the unsaved changes."); }, bar);
         }
 
         // ---- Copies, labels and the deck browser -------------------------------------------------------------
@@ -2777,11 +2719,15 @@ namespace YgoCampaign.Game
             SetStatus($"Copied to {_deck.Name}: change it freely, the original stays as it was.");
         }
 
-        private void SetLabel(string label)
+        /// <summary>Sets the deck's #label note (empty removes it); false, with nothing changed and nothing to save, when it's the label it had.</summary>
+        private bool SetLabel(string label)
         {
-            if (label.Trim().Length == 0) _deck.Notes.Remove("label");
-            else _deck.Notes["label"] = label.Trim();
+            var now = label.Trim();
+            if (now == _deck.Note("label") && !Mutant("label:alwaysdirty")) return false;
+            if (now.Length == 0) _deck.Notes.Remove("label");
+            else _deck.Notes["label"] = now;
             MarkDirty();
+            return true;
         }
 
         private RectTransform? _browser;
@@ -2865,7 +2811,7 @@ namespace YgoCampaign.Game
 
         public void DebugLabelAndCopy(string label)
         {
-            _labelField.text = label; // sets the label like typing does
+            SetLabel(label); // as the label dialog's Set label does (the field it typed into is gone)
             Duplicate();
         }
 

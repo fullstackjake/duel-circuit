@@ -231,6 +231,19 @@ namespace YgoCampaign.Game
             var banlists = Banlist.LoadFolders(lists.StartsWith(Application.streamingAssetsPath)
                 ? new[] { lists, Path.Combine(modsRoot, "lflists") }
                 : new[] { lists, historic, Path.Combine(modsRoot, "lflists") });
+            // `-editormutant <name>` (with -editorcheck, -focuscheck or -searchcheck; EDITOR-REDESIGN-SPEC 7): one editor behaviour off
+            // (DeckEditor.DebugMutant) to show the rows that must fail do. Set before the editor is built: the bar's switches act
+            // as it builds. -padcheck's -padmutant names one of the bar's or new panels' switches (bar:, ban:, files:, names:,
+            // delete:, clear:, question:, unsaved:, recovery:, dialog:, label:, context:, barrow) here too, for the same reason (its editor rows set the rest themselves).
+            {
+                var margs = Environment.GetCommandLineArgs();
+                string? MArg(string name) { int i = Array.IndexOf(margs, name); return i >= 0 && i + 1 < margs.Length ? margs[i + 1] : null; }
+                bool editorChecks = MArg("-editorcheck") != null || MArg("-focuscheck") != null || MArg("-searchcheck") != null;
+                if (MArg("-editormutant") is string em && editorChecks) { DeckEditor.DebugMutant = em; Debug.Log($"editor mutant: \"{em}\" (one editor behaviour off for this run)"); }
+                else if (MArg("-padmutant") is string pm && MArg("-padcheck") != null
+                         && new[] { "bar:", "ban:", "files:", "names:", "delete:", "clear:", "question:", "unsaved:", "recovery:", "dialog:", "label:", "context:", "barrow" }.Any(pre => pm.StartsWith(pre, StringComparison.Ordinal)))
+                    DeckEditor.DebugMutant = pm;
+            }
             _editor = gameObject.AddComponent<DeckEditor>();
             _editor.Init(_cardPack, _scripts, _library, banlists, _roster);
             StartupLog.Mark("deck editor built");

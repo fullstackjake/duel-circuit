@@ -8,7 +8,7 @@ namespace YgoCampaign.Game
     /// <summary>
     /// Leaving with unsaved changes (docs/dev/EDITOR-QUICK-FIXES-SPEC-2026-11-20.md part A): Back, New, a deck picked in
     /// Decks..., the controller's B and Esc ask "Save changes to X?" (Save, Don't save, Cancel) while the deck has unsaved
-    /// changes, and act at once otherwise. A dot on the Save button shows those changes. <see cref="Close"/> stays immediate:
+    /// changes, and act at once otherwise. "● Unsaved" beside the Save button shows those changes (EDITOR-REDESIGN-SPEC 3.3). <see cref="Close"/> stays immediate:
     /// the campaign, the checks and the duel call it.
     /// </summary>
     public sealed partial class DeckEditor
@@ -19,28 +19,37 @@ namespace YgoCampaign.Game
         private Action? _leaveAction;
         /// <summary>What the question is for when it isn't leaving ("build": the recipe Picker's "Build as a new deck"), for its words.</summary>
         private string? _leaveFor;
-        private GameObject _unsavedDot = null!;
+        private TipOnHover? _saveTip;
+        /// <summary>What Save's tooltip and the words were last set for (dirty, the saved name, built-in), so a frame with no change does nothing.</summary>
+        private (bool dirty, string? saved, bool builtIn)? _unsavedShown;
 
-        /// <summary>A 10 px dot in the Warn colour inside the Save button's top-right corner; it never takes the pointer.</summary>
+        /// <summary>
+        /// "● Unsaved" in the Warn colour (8.1:1 on Base) at 740,10,90x40 (it measures 89 at 18), right of Save: its own Text, not a child of the
+        /// button (checks read Save's first Text as its label). It never takes the pointer.
+        /// </summary>
         private void BuildUnsavedMark(Button save)
         {
             var T = UiTheme.Current;
-            var dot = Ui.Rect("UnsavedDot", save.transform);
-            dot.anchorMin = dot.anchorMax = dot.pivot = Vector2.one;
-            dot.anchoredPosition = new Vector2(-4, -4);
-            dot.sizeDelta = new Vector2(10, 10);
-            var image = dot.gameObject.AddComponent<RawImage>();
-            image.texture = Icons.Round;
-            image.color = T.Warn;
-            image.raycastTarget = false;
-            _unsavedDot = dot.gameObject;
-            _unsavedDot.SetActive(false);
+            _saveTip = save.GetComponent<TipOnHover>();
+            var x = ((RectTransform)save.transform).anchoredPosition.x + ((RectTransform)save.transform).sizeDelta.x + 4;
+            _unsavedWords = Ui.Text(Box(_root, x, 10, 90, 40), "● Unsaved", UiTheme.Size(TextRole.Body), T.Warn, TextAnchor.MiddleLeft);
+            _unsavedWords.font = Typography.Font(Typography.FaceOf(TextRole.Small));
+            _unsavedWords.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _unsavedWords.gameObject.name = "UnsavedWords";
+            _unsavedWords.gameObject.SetActive(false);
+            _unsavedShown = null;
         }
 
-        /// <summary>Each frame: the dot shows exactly while the deck has unsaved changes.</summary>
+        /// <summary>Each frame: the words show exactly while the deck has unsaved changes; Save's tooltip says so (and when the deck is built-in).</summary>
         private void ShowUnsavedMark()
         {
-            if (_unsavedDot != null && _unsavedDot.activeSelf != _dirty) _unsavedDot.SetActive(_dirty);
+            if (_unsavedWords == null) return;
+            bool show = _dirty && !Mutant("unsaved:dotonly");
+            if (_unsavedShown is { } was && was.dirty == _dirty && ReferenceEquals(was.saved, _savedName)) return;
+            bool builtIn = _savedName != null && _library.Contains(_savedName) && !_library.IsOwn(_savedName);
+            _unsavedShown = (_dirty, _savedName, builtIn);
+            if (_unsavedWords.gameObject.activeSelf != show) _unsavedWords.gameObject.SetActive(show);
+            if (_saveTip != null) _saveTip.Body = SaveTipBody(show, builtIn);
         }
 
         /// <summary>Runs <paramref name="action"/> now, or, with unsaved changes, once the leave question is answered.</summary>
@@ -67,7 +76,8 @@ namespace YgoCampaign.Game
             _leaveDialog = root;
             Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, () => LeaveAnswer("cancel"));
             var panel = Box(root, (1920 - 560) / 2f, (1080 - 220) / 2f, 560, 220);
-            Ui.Image(panel, T.PanelDeep); // (it takes the pointer: a click on the panel isn't one on the scrim)
+            Ui.Image(panel, T.PanelDeep);
+            PanelTakesClicks(panel); // a click on the panel is no Cancel (only the scrim around it is; DeckEditor.Question)
             var name = string.IsNullOrWhiteSpace(_deck.Name) ? "new deck" : _deck.Name.Trim();
             _leaveTitle = Label(28, 26, 504, 34, $"Save changes to {name}?", 22, TextAnchor.MiddleLeft, panel);
             Typography.Strong(_leaveTitle);
@@ -124,8 +134,10 @@ namespace YgoCampaign.Game
 
         // ---- For checks ---------------------------------------------------------------------------------------------------
 
-        /// <summary>For checks: the Save button's dot is showing.</summary>
-        public bool DebugUnsavedMark => _unsavedDot != null && _unsavedDot.activeSelf;
+        /// <summary>For checks: "● Unsaved" is showing beside Save (the name kept from the dot it replaced).</summary>
+        public bool DebugUnsavedMark => _unsavedWords != null && _unsavedWords.gameObject.activeSelf;
+        /// <summary>For checks: the unsaved words as written, and Save's tooltip body now.</summary>
+        public (string words, string saveTip) DebugUnsavedWords => (_unsavedWords != null ? _unsavedWords.text : "", _saveTip != null ? _saveTip.Body : "");
         public bool DebugLeaveDialogOpen => _leaveDialog != null;
         /// <summary>For checks: the question's title ("" when shut).</summary>
         public string DebugLeaveDialogTitle => _leaveTitle != null ? _leaveTitle.text : "";
