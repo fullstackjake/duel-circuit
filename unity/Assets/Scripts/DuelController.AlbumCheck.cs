@@ -29,6 +29,17 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class DuelController
     {
+        /// <summary>`-albummutant &lt;name&gt;`'s name ("" without one).</summary>
+        private static string AlbumMutant
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-albummutant");
+                return at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
+            }
+        }
+
         private IEnumerator AlbumCheck(string folder)
         {
             Directory.CreateDirectory(folder);
@@ -53,6 +64,10 @@ namespace YgoCampaign.Game
                 int at = Array.IndexOf(args, "-albummutant");
                 AlbumScreen.DebugOldCursorOffsets = at >= 0 && at + 1 < args.Length && args[at + 1] == "oldcursor";
                 if (AlbumScreen.DebugOldCursorOffsets) Debug.Log("album check: MUTANT \"oldcursor\" (the cursor frame's bands as first built)");
+                // `-albummutant oldfit` (JAK-110): a tile name's words measured at scale 1, not at the size the screen draws them.
+                AlbumScreen.DebugOldFit = AlbumMutant == "oldfit";
+                if (AlbumScreen.DebugOldFit) Debug.Log("album check: MUTANT \"oldfit\" (a tile name's words measured at scale 1)");
+                if (AlbumMutant == "oldquote") Debug.Log("album check: MUTANT \"oldquote\" (the Find in packs rows expect the shelf price under the set's sink)");
             }
             yield return new WaitForSecondsRealtime(1.5f);
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-mods") < 0)
@@ -72,6 +87,15 @@ namespace YgoCampaign.Game
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-coversonly") >= 0)
             {
                 yield return AlbumCoverLookShots(folder, Report);
+                Debug.Log($"album check: done, {bad} failed");
+                yield return new WaitForSecondsRealtime(0.5f);
+                Application.Quit();
+                yield break;
+            }
+            // `-longnamesonly`: only JAK-110's long-names rows (a quick look at more window sizes), then quit.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-longnamesonly") >= 0)
+            {
+                yield return AlbumLongNamesCheck(folder, Report);
                 Debug.Log($"album check: done, {bad} failed");
                 yield return new WaitForSecondsRealtime(0.5f);
                 Application.Quit();
@@ -99,6 +123,9 @@ namespace YgoCampaign.Game
             AlbumScreen.DebugHoldStamps = true;
             // ==== JAK-44: the themed spreads (their own test saves) =========================================================
             yield return AlbumSpreadCheck(folder, Report, keys);
+            AlbumScreen.DebugNewSession();
+            // ==== JAK-110 + JAK-53: grid tiles named with long single words (its own test save) ================================
+            yield return AlbumLongNamesCheck(folder, Report);
             AlbumScreen.DebugNewSession();
             // ==== JAK-43: page-turn sounds, the arrival sweep, the view kept, # tags, the shared Find in packs (own saves) =====
             yield return AlbumPolishCheck(folder, Report, keys);
@@ -893,6 +920,96 @@ namespace YgoCampaign.Game
             Debug.Log($"album check: done, {bad} failed");
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();
+        }
+
+        /// <summary>
+        /// JAK-110 + JAK-53: a grid tile's name (96 wide) fits any single word at every window size. The collection is a fixed
+        /// set, not random cards: "Polymerization" and "Two-Pronged Attack" (each overflowed at some size) and the cards whose
+        /// longest word comes closest to the box's edge at the size the tile would draw it (measured at scale 1, so the same
+        /// cards at every window size), 25 in all (one grid page, sorted by name). Rows: the text rule on the shot, and each
+        /// tile's name under the text rule's own clip test. `-albummutant oldfit` (words measured at scale 1) must fail one
+        /// of them at 1280x800 and 1920x1080 and at 3456x2168.
+        /// </summary>
+        private IEnumerator AlbumLongNamesCheck(string folder, Action<string, bool> report)
+        {
+            void Report(string what, bool ok) => report("JAK-110: " + what, ok);
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            var album = _album;
+            _campaign.Start(CampaignState.Starters[0]);
+            var p = _campaign.Profile!;
+            p.AlbumOpened = true;
+            p.Seen.Add("album-gift");
+            p.Seen.Add("album-tip:front");
+            var c = p.Collection;
+            foreach (var x in c.All.ToList()) c.Remove(x);
+            // The fixed set: the two named cards, then the closest calls (a word that fits the box at scale 1 within 4 units of
+            // its edge, at the first size from the tile's own down to the floor where it fits), ties by name.
+            var font = Typography.Font(Typography.FaceOf(TextRole.Small));
+            int top = UiTheme.Size(TextRole.Small);
+            const float box = 96;
+            float Closest(string name)
+            {
+                float worst = 0;
+                foreach (var word in name.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    for (int fs = top; fs >= UiTheme.Floor; fs--)
+                    {
+                        float w = Ui.LineWidth(word, font, fs);
+                        if (w <= box) { worst = Math.Max(worst, w); break; }
+                    }
+                return worst;
+            }
+            var cards = _cardPack!.All.Where(k => k.Alias == 0 && !string.IsNullOrEmpty(k.Name)).GroupBy(k => k.Name).Select(g => g.OrderBy(k => k.Code).First()).ToList();
+            var named = new[] { "Polymerization", "Two-Pronged Attack" }.Select(n => cards.FirstOrDefault(k => k.Name == n)).Where(k => k != null).Select(k => k!).ToList();
+            var close = cards.Where(k => !named.Contains(k)).Select(k => (k, w: Closest(k.Name))).Where(x => x.w > box - 4)
+                .OrderByDescending(x => x.w).ThenBy(x => x.k.Name, StringComparer.Ordinal).Take(25 - named.Count).Select(x => x.k).ToList();
+            var set = named.Concat(close).ToList();
+            foreach (var k in set)
+                c.Insert(new CardCopy { Code = k.Code, Rarity = Rarity.Common, Grade = 7, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = 10, Printed = "2002-03" });
+            _campaign.Save();
+            Debug.Log($"album check: JAK-110's cards ({set.Count}): {string.Join(", ", set.Select(k => k.Name))}");
+            album.Open();
+            yield return Frames(3);
+            album.DebugSwitchTab(AlbumScreen.Tab.Cards);
+            album.DebugClearFilters();
+            album.DebugSort(AlbumSort.Name, false);
+            if (!album.DebugGrid) album.DebugToggleGrid();
+            yield return Frames(3);
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-grid-long-names.png"));
+            yield return TextRule("album-grid-long-names", Report);
+            var names = album.DebugTileNameTexts;
+            // How the fit's measure (the text's own settings, scaleFactor = pixels per unit) and the text rule's (scale 1 at
+            // round(size x pixels per unit)) compare on these words: logged, so a size where they part is seen.
+            {
+                var gen = new TextGenerator();
+                float most = 0;
+                string mostAt = "";
+                foreach (var t in names)
+                {
+                    float ppu = t.pixelsPerUnit;
+                    var own = t.GetGenerationSettings(Vector2.zero);
+                    own.resizeTextForBestFit = false; own.horizontalOverflow = HorizontalWrapMode.Overflow; own.verticalOverflow = VerticalWrapMode.Overflow; own.richText = false;
+                    var rule = own;
+                    rule.scaleFactor = 1;
+                    rule.fontSize = Mathf.RoundToInt(t.fontSize * ppu);
+                    foreach (var word in System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        float a = gen.GetPreferredWidth(word, own) / ppu, b = gen.GetPreferredWidth(word, rule) / ppu;
+                        if (Mathf.Abs(a - b) > Mathf.Abs(most)) { most = a - b; mostAt = $"\"{word}\" at {t.fontSize}: {a:0.##} by the fit, {b:0.##} by the rule"; }
+                    }
+                }
+                Debug.Log($"album check: JAK-110 measures at {Screen.width}x{Screen.height} ({(names.Count > 0 ? names[0].pixelsPerUnit : 0):0.###} px a unit): the widest gap between the fit's and the rule's word widths {most:0.##}{(mostAt.Length > 0 ? " (" + mostAt + ")" : "")}");
+            }
+            var clipped = names.Select(t => (t, why: Clip(t))).Where(x => x.why != null).Select(x => $"\"{x.t.text}\" at {x.t.fontSize}: {x.why}").ToList();
+            bool hasNamed = named.Count == 2 && named.All(k => names.Any(t => t.text.StartsWith(k.Name.Substring(0, 6))));
+            Report($"{names.Count} grid tiles named with long single words ({set.Count} cards, Polymerization and Two-Pronged Attack among them: {hasNamed}; window {Screen.width}x{Screen.height}, "
+                   + $"{(names.Count > 0 ? names[0].pixelsPerUnit : 0):0.###} px a unit): {clipped.Count} names clipped{(clipped.Count > 0 ? ": " + string.Join("; ", clipped.Take(4)) : "")}",
+                names.Count == set.Count && set.Count >= 20 && hasNamed && clipped.Count == 0);
+            album.DebugToggleGrid();
+            yield return Frames(2);
+            album.Close();
+            yield return Frames(2);
         }
 
         /// <summary>
@@ -3329,14 +3446,38 @@ namespace YgoCampaign.Game
                 yield return Frames(2);
                 int filled = album.DebugSpreadPockets.Count(x => x.kind == "Card");
                 uint findCode = targetSet.Pool.GetValueOrDefault(Rarity.Common)?.FirstOrDefault(k => _cardPack.Get(k)?.Alias == 0 && !c.Owns(k)) ?? 0;
+                // JAK-111: the shop charges today's price: Gus's, under packs.pick, on the Pick's packs while the day's Gus's-price
+                // packs last; else the set's own, under its sink. Every run buys twice (the check's own save; the game's choice is
+                // untouched): this buy with the target set pinned as today's Pick, the second (below) with another set pinned.
+                void PinPick(bool on)
+                {
+                    if (!(_campaign.Calendar is GameCalendar pinCal) || !(_campaign.Shelves() is ShopShelves pinShelves)) return;
+                    var other = GusPick.Candidates("any", pinShelves).FirstOrDefault(ps => ps.Info.Code != target);
+                    pinCal.State.Picks[pinCal.State.Day] = on ? target : other?.Info.Code ?? "-";
+                    pinCal.State.Bought.Remove(GusPick.Thing);
+                }
+                // The sink as GusPick.Buy books one pack: packs.pick when the set is today's Pick and a Gus's-price pack is left.
+                (bool pick, string sink) SinkToday()
+                {
+                    var sinkCal = _campaign.Calendar;
+                    var todayPick = sinkCal != null && _campaign.Shelves() is ShopShelves sinkShelves ? GusPick.Today(sinkCal, sinkShelves) : null;
+                    bool onPick = sinkCal != null && !sinkCal.Schedule.IsEmpty && todayPick != null && todayPick.Info.Code == target;
+                    return (onPick, onPick && GusPick.LeftToday(sinkCal) > 0 ? Ledger.PickPacks : targetSet.Sink);
+                }
+                PinPick(true);
+                bool isPick = SinkToday().pick;
+                Debug.Log($"album check: the Find in packs buy: {target} at {targetSet.Price} on the shelf; today's Pick {(isPick ? target : "another set")} (pinned)");
                 album.DebugOpenFind(findCode);
                 yield return Frames(3);
                 int dpBuy = p.Dp, earnedBuy = p.DpEarned.Values.Sum();
                 bool asked = album.DebugFindBuySet(target);
                 yield return Frames(3);
-                packPrice = targetSet.Price;
-                packSink = targetSet.Sink;
-                int sinkBefore = p.DpSpent.GetValueOrDefault(packSink);
+                // The quote the shop will charge (Gus's price on the Pick's next pack, else the set's own) and where it lands.
+                packPrice = _shop.PriceToday(targetSet);
+                packSink = SinkToday().sink;
+                if (AlbumMutant == "oldquote") { packPrice = targetSet.Price; packSink = targetSet.Sink; } // JAK-111's rows as they were
+                string otherSink = packSink == Ledger.PickPacks ? targetSet.Sink : Ledger.PickPacks;
+                int sinkBefore = p.DpSpent.GetValueOrDefault(packSink), otherBefore = p.DpSpent.GetValueOrDefault(otherSink);
                 yield return Press(Key.Enter);
                 yield return Frames(3);
                 yield return _shop.DebugRevealAll();
@@ -3344,8 +3485,8 @@ namespace YgoCampaign.Game
                 yield return Press(Key.Escape);
                 yield return Frames(4);
                 int refund = p.DpEarned.Values.Sum() - earnedBuy;
-                Report($"a real Find in packs buy of a {target} pack ({asked}; 11 of 12 before: {filled}) finishes Ryo's Notebook (stamp {p.Stamps.ContainsKey("spread:ryos-notebook")}); {packSink} grew by the price ({p.DpSpent.GetValueOrDefault(packSink) - sinkBefore} of {packPrice}); back on the panel ({album.DebugFindOpen}), nothing landed behind it (landing {album.DebugSpreadLanding}, saved \"{SavedLanded("spread:ryos-notebook")}\", drawn {album.DebugNoteStamp.shown})",
-                    asked && filled == 11 && p.Stamps.ContainsKey("spread:ryos-notebook") && p.DpSpent.GetValueOrDefault(packSink) - sinkBefore == packPrice && p.Dp == dpBuy - packPrice + refund
+                Report($"a real Find in packs buy of a {target} pack ({asked}; 11 of 12 before: {filled}) finishes Ryo's Notebook (stamp {p.Stamps.ContainsKey("spread:ryos-notebook")}); {packSink} grew by today's price ({p.DpSpent.GetValueOrDefault(packSink) - sinkBefore} of {packPrice}{(isPick ? $", Gus's Pick; the shelf price {targetSet.Price}" : "")}), {otherSink} by {p.DpSpent.GetValueOrDefault(otherSink) - otherBefore}; back on the panel ({album.DebugFindOpen}), nothing landed behind it (landing {album.DebugSpreadLanding}, saved \"{SavedLanded("spread:ryos-notebook")}\", drawn {album.DebugNoteStamp.shown})",
+                    asked && filled == 11 && p.Stamps.ContainsKey("spread:ryos-notebook") && p.DpSpent.GetValueOrDefault(packSink) - sinkBefore == packPrice && p.DpSpent.GetValueOrDefault(otherSink) == otherBefore && p.Dp == dpBuy - packPrice + refund
                     && album.IsOpen && album.DebugFindOpen && !album.DebugSpreadLanding && SavedLanded("spread:ryos-notebook") == "0" && !album.DebugNoteStamp.shown);
                 yield return Shot("spread-buy-waits");
                 Sounds.ClearLog();
@@ -3355,6 +3496,32 @@ namespace YgoCampaign.Game
                     !album.DebugFindOpen && album.DebugNoteStamp.shown && SavedLanded("spread:ryos-notebook") == "1" && Sounds.Log.Count(e => e.Name == "stamp") == 1 && Sounds.Log.Count(e => e.Name == "burst") == 1
                     && album.DebugStatus.StartsWith("Ryo: All twelve!"));
                 yield return Shot("spread-bought");
+
+                // The second buy, with another set pinned as today's Pick: the set's own price under its own sink.
+                PinPick(false);
+                var (pick2, sink2) = SinkToday();
+                album.DebugOpenFind(findCode);
+                yield return Frames(3);
+                int dpBuy2 = p.Dp, earnedBuy2 = p.DpEarned.Values.Sum();
+                bool asked2 = album.DebugFindBuySet(target);
+                yield return Frames(3);
+                int price2 = _shop.PriceToday(targetSet);
+                if (AlbumMutant == "oldquote") { price2 = targetSet.Price; sink2 = targetSet.Sink; }
+                string other2 = sink2 == Ledger.PickPacks ? targetSet.Sink : Ledger.PickPacks;
+                int sink2Before = p.DpSpent.GetValueOrDefault(sink2), other2Before = p.DpSpent.GetValueOrDefault(other2);
+                yield return Press(Key.Enter);
+                yield return Frames(3);
+                yield return _shop.DebugRevealAll();
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Press(Key.Escape);
+                yield return Frames(4);
+                int refund2 = p.DpEarned.Values.Sum() - earnedBuy2;
+                Report($"a second Find in packs buy of a {target} pack with another set as today's Pick ({asked2}; the Pick: {pick2}): {sink2} grew by today's price ({p.DpSpent.GetValueOrDefault(sink2) - sink2Before} of {price2}), {other2} by {p.DpSpent.GetValueOrDefault(other2) - other2Before}; DP {dpBuy2} -> {p.Dp} (refund {refund2})",
+                    asked2 && !pick2 && price2 == targetSet.Price && p.DpSpent.GetValueOrDefault(sink2) - sink2Before == price2 && p.DpSpent.GetValueOrDefault(other2) == other2Before
+                    && p.Dp == dpBuy2 - price2 + refund2 && album.DebugFindOpen);
+                packPrice += price2;
+                yield return Press(Key.Escape);
+                yield return new WaitForSecondsRealtime(0.4f);
             }
             album.DebugCloseSpread();
             yield return Frames(2);
@@ -3497,7 +3664,7 @@ namespace YgoCampaign.Game
             yield return Frames(2);
 
             int spentNow = p.DpSpent.Values.Sum() - spent0, earnedNow = p.DpEarned.Values.Sum() - earned0;
-            Report($"DP moved only by the pack bought ({dp0} -> {p.Dp}: spent {spentNow} = its price {packPrice} at {packSink}, {earnedNow} sold back); no exceptions ({exceptions})",
+            Report($"DP moved only by the two packs bought ({dp0} -> {p.Dp}: spent {spentNow} = their prices {packPrice}, {earnedNow} sold back); no exceptions ({exceptions})",
                 packPrice > 0 && spentNow == packPrice && p.Dp == dp0 - packPrice + earnedNow && exceptions == 0);
             Application.logMessageReceived -= onLog;
             AlbumScreen.DebugLandAt = null;

@@ -411,6 +411,9 @@ namespace YgoCampaign.Game
         // asks once, buys through _state.BuyLastCall and shows what the engine already opened or added. It never opens a
         // pack itself, never stacks with the Pick (the Pick's row stays beneath) and never names a bag's sets before the buy.
 
+        /// <summary>Measures a revealed card's tag line (JAK-79).</summary>
+        private static readonly TextGenerator TagGen = new TextGenerator();
+
         private LastCallOffer? _lcOffer;
         private LastCallShop? _lcShop;
         private bool _lcTeaser;
@@ -2480,6 +2483,22 @@ namespace YgoCampaign.Game
                 line.resizeTextMinSize = UiTheme.Floor;
                 line.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
                 Ui.OneLine(line);
+                // JAK-79: "Captain Brask and 1 more play this" at 1920x1080 cut its end ("... play…"): who plays it is the
+                // part that gives way, so a line that needs a cut cuts the first name and keeps "and 1 more play this".
+                if (!tags.Wanted && tags.PlayedBy.Count > 0 && line.text != why)
+                {
+                    string first = tags.PlayedBy[0], rest = why.Substring(first.Length);
+                    float room = ((RectTransform)line.transform).rect.width;
+                    var settings = line.GetGenerationSettings(Vector2.zero);
+                    settings.resizeTextForBestFit = false;
+                    settings.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    settings.fontSize = line.fontSize;
+                    float Width(string text) => TagGen.GetPreferredWidth(text, settings) / line.pixelsPerUnit;
+                    int n = first.Length;
+                    while (n > 1 && Width(Ui.Cut(first, n, false) + rest) > room) n--;
+                    line.text = Ui.Cut(first, n, false) + rest;
+                    if (Width(line.text) > room) { line.text = why; Ui.OneLine(line, UiTheme.Floor); }
+                }
             }
             string? tag = null;
             var badge = Ui.Hex("#E8433F");

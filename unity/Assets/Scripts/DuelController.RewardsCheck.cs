@@ -77,6 +77,17 @@ namespace YgoCampaign.Game
             bool skipBefore = CampaignScenes.DebugSkipCeremony, cardsBefore = CampaignScenes.DebugSkipUnlockCards;
             var T = UiTheme.Current;
             CloseAll();
+            // JAK-82: the duel left on the board (at launch, the title's CPU-vs-CPU duel) is held for these rows. The results
+            // screen doesn't stop the board, so that duel played on behind it and, ending while R9 had set _campaignMatch for
+            // BeginCampaignResults, went through AnnounceResult's circuit branch: a second, recorded result (Quiet, the calendar
+            // counting "a Circuit duel (Natural)") over the clear's. Held, it can't end mid-row; a duel a row starts runs as usual.
+            var heldRunner = _runner;
+            bool heldPaused = _paused, heldStep = _stepRequested, heldAnswer = _answerReady;
+            _paused = true;
+            _stepRequested = false;
+            _answerReady = false;
+            UpdateControls();
+            Debug.Log($"rewards check: the board's duel held ({(_runner == null ? "none" : _runner.IsFinished ? "finished" : "running")})");
             _campaign.Start(CampaignState.Starters[1]);
             var profile = _campaign.Profile!;
             var circuits = _campaign.Circuits;
@@ -757,6 +768,7 @@ namespace YgoCampaign.Game
             FxSettings.ReducedMotionOverride = null;
             CampaignScenes.DebugSkipCeremony = skipBefore;
             CampaignScenes.DebugSkipUnlockCards = cardsBefore;
+            if (ReferenceEquals(_runner, heldRunner)) { _paused = heldPaused; _stepRequested = heldStep; _answerReady = heldAnswer; UpdateControls(); } // the same duel: as it was
             yield return Frames(2);
         }
 

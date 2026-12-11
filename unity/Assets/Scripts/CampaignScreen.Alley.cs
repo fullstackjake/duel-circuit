@@ -347,7 +347,9 @@ namespace YgoCampaign.Game
                     Typography.Strong(tick);
                     tick.raycastTarget = false;
                 }
-                if (progress.Length > 0) Ui.Text(Ui.Box(row, 510, 54, 190, 34), progress, TextRole.Small, T.TextSoft, TextAnchor.MiddleRight).raycastTarget = false;
+                // One line in its box (JAK-79: "Midnight Open: Round of 16 ▶" wrapped and lost its "▶" at 1920x1080): shrunk to
+                // the floor, then cut.
+                if (progress.Length > 0) Ui.OneLine(Ui.Text(Ui.Box(row, 510, 54, 190, 34), progress, TextRole.Small, T.TextSoft, TextAnchor.MiddleRight), UiTheme.Floor).raycastTarget = false;
                 if (click != null) Ui.Clickable(row, () => { Sounds.Play("click"); click(); }, style: HoverStyle.Row);
                 _rowTops.Add(y);
             }
@@ -389,6 +391,49 @@ namespace YgoCampaign.Game
         /// <summary>The panel's seats as last drawn (for the checks).</summary>
         public List<AlleySeatRow> AlleySeats { get; } = new List<AlleySeatRow>();
 
+        /// <summary>For checks (JAK-78): the shown table's "Puts up" lines, seat by seat.</summary>
+        internal List<Text> DebugStakeTexts { get; } = new List<Text>();
+
+        /// <summary>For checks (`-alleymutant oldstake`): the "Puts up" line as first built (best fit over two wrapped lines).</summary>
+        internal static bool DebugOldStakeLine;
+
+        /// <summary>For checks (`-alleymutant pennyname`): Penny's line cuts her card's name, not her sentence (JAK-78's first fix).</summary>
+        internal static bool DebugPennyCutsName;
+
+        private static readonly TextGenerator StakeGen = new TextGenerator();
+
+        /// <summary>Penny's sentence after her card, and the shorter one when the line can't hold it at the floor (JAK-78).</summary>
+        internal const string PennyLine = "Penny plays for the Common: nothing of yours is held.", PennyShortLine = "Nothing of yours is held.";
+
+        /// <summary>
+        /// A seat's "Puts up" line on one line of its box (JAK-78): <paramref name="parts"/> are the words that may give way,
+        /// longest first (a stake's card name; Penny's sentence, then its short form). The first part that fits at the largest
+        /// size from the line's own down to the floor; else, at the floor, the last part cut with "…" until the line fits, so
+        /// the rest (a stake's rarity, condition and DP value; Penny's card) stays whole. Best fit is turned off.
+        /// </summary>
+        private static void FitStakeLine(Text t, Func<string, string> line, string[] parts)
+        {
+            float room = t.rectTransform.rect.width - 1;
+            if (room <= 0 || parts.Length == 0) return;
+            var settings = t.GetGenerationSettings(Vector2.zero);
+            settings.resizeTextForBestFit = false;
+            settings.horizontalOverflow = HorizontalWrapMode.Overflow;
+            settings.verticalOverflow = VerticalWrapMode.Overflow;
+            float ppu = t.pixelsPerUnit > 0 ? t.pixelsPerUnit : 1;
+            float Width(string s, int size) { settings.fontSize = size; return StakeGen.GetPreferredWidth(s, settings) / ppu; }
+            int max = t.resizeTextForBestFit ? t.resizeTextMaxSize : t.fontSize;
+            t.resizeTextForBestFit = false;
+            foreach (var part in parts)
+                for (int size = max; size >= UiTheme.Floor; size--)
+                    if (Width(line(part), size) <= room) { t.fontSize = size; t.text = line(part); return; }
+            t.fontSize = UiTheme.Floor;
+            var last = parts[parts.Length - 1];
+            int n = last.Length;
+            while (n > 1 && Width(line(Ui.Cut(last, n, false)), UiTheme.Floor) > room) n--;
+            t.text = line(Ui.Cut(last, n, false));
+            if (Width(t.text, UiTheme.Floor) > room) Ui.OneLine(t, UiTheme.Floor); // a line too long even with its part cut: its end goes
+        }
+
         /// <summary>The panel's stake line as last drawn ("Street · stake 300 DP, held · back if you win").</summary>
         public string AlleyStakeLine { get; private set; } = "";
 
@@ -397,6 +442,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             for (int i = _detail.childCount - 1; i >= 0; i--) Destroy(_detail.GetChild(i).gameObject);
             AlleySeats.Clear();
+            DebugStakeTexts.Clear();
             var profile = _state.Profile!;
             var data = _state.AlleyData;
             ChalkboardRows.Clear();
@@ -476,16 +522,27 @@ namespace YgoCampaign.Game
                     unbannedText.resizeTextMinSize = UiTheme.Floor;
                     unbannedText.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
                 }
-                var stakeLine = won ? $"<color={T.GoodHex}>Beaten tonight.</color>"
-                    : stakeCard?.Flag == Ante.PennyFlag ? $"Puts up: <b>{seat.Stake}</b> · <color={T.TextDimHex}>Penny plays for the Common: nothing of yours is held.</color>"
+                // The stake's card name (its rarity and condition follow it) is the part a long name may cut (JAK-78). On Penny's
+                // line the long part is her sentence: the card stays whole and the sentence gives way (the short one, then cut).
+                string stakeName = stakeCard != null ? _state.CardName(stakeCard.Code) : "";
+                string stakeRest = seat.Stake.StartsWith(stakeName) ? seat.Stake.Substring(stakeName.Length) : "";
+                if (stakeRest.Length == 0) stakeName = seat.Stake;
+                bool penny = !won && stakeCard?.Flag == Ante.PennyFlag;
+                bool pennyAsBuilt = penny && DebugPennyCutsName; // (checks: the round-1 fix, which cut her card's name)
+                Func<string, string> stakeLine = part => won ? $"<color={T.GoodHex}>Beaten tonight.</color>"
+                    : pennyAsBuilt ? $"Puts up: <b>{part}{stakeRest}</b> · <color={T.TextDimHex}>{PennyLine}</color>"
+                    : penny ? $"Puts up: <b>{stakeName}{stakeRest}</b> · <color={T.TextDimHex}>{part}</color>"
                     : stakeCard != null
-                    ? $"Puts up: <b>{seat.Stake}</b> · <color={T.GoldHex}>{seat.StakeValue:N0} DP</color>"
+                    ? $"Puts up: <b>{part}{stakeRest}</b> · <color={T.GoldHex}>{seat.StakeValue:N0} DP</color>"
                     : $"<color={T.TextDimHex}>Binder's empty: no stakes tonight.</color>";
-                var stakeText = Ui.Text(Ui.Box(row, 128, row5 ? 78 : 66, 620, row5 ? 24 : 26), stakeLine, TextRole.Small, T.TextBody, TextAnchor.MiddleLeft);
+                var stakeParts = penny && !pennyAsBuilt ? new[] { PennyLine, PennyShortLine } : new[] { stakeName };
+                var stakeText = Ui.Text(Ui.Box(row, 128, row5 ? 78 : 66, 620, row5 ? 24 : 26), stakeLine(stakeParts[0]), TextRole.Small, T.TextBody, TextAnchor.MiddleLeft);
                 stakeText.supportRichText = true;
                 stakeText.resizeTextForBestFit = true;
                 stakeText.resizeTextMinSize = UiTheme.Floor;
                 stakeText.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
+                if (!DebugOldStakeLine) FitStakeLine(stakeText, stakeLine, stakeParts);
+                DebugStakeTexts.Add(stakeText);
                 Ui.Text(Ui.Box(row, 128, row5 ? 100 : 92, 620, row5 ? 20 : 24), $"Binder: {binder} / {AlleyEconomy.BinderSize}", TextRole.Caption, T.TextQuiet, TextAnchor.MiddleLeft);
                 if (won) Ui.Text(Ui.Box(row, 770, 0, 150, rowH), "Won\ntonight", TextRole.Body, T.Good);
                 else if (o.Seat == next)

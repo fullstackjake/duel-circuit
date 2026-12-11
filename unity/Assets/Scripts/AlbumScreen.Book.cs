@@ -613,6 +613,9 @@ namespace YgoCampaign.Game
             }
         }
 
+        /// <summary>For checks (JAK-110): the shown grid tiles' name texts.</summary>
+        internal List<Text> DebugTileNameTexts => (_tiles ?? Array.Empty<GridTile>()).Where(t => t.Root.gameObject.activeInHierarchy).Select(t => t.Name).ToList();
+
         private void BindTile(GridTile g, int index)
         {
             var T = UiTheme.Current;

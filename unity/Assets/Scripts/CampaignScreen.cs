@@ -1749,7 +1749,8 @@ namespace YgoCampaign.Game
             DebugCaption = championLap ? ChampionsCaption : "";
             if (championLap)
                 Ui.Text(Ui.Box(_detail, 30, 58, 940, 24), ChampionsCaption, TextRole.Caption, T.Gold, TextAnchor.MiddleLeft);
-            Ui.Text(Ui.Box(_detail, 30, championLap ? 80 : 66, 940, championLap ? 22 : 28), circuit.Blurb, championLap ? TextRole.Caption : TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
+            // One line (JAK-79: a 144-character blurb wrapped and lost its end at 1920x1080): shrunk to the floor, then cut.
+            Ui.OneLine(Ui.Text(Ui.Box(_detail, 30, championLap ? 80 : 66, 940, championLap ? 22 : 28), circuit.Blurb, championLap ? TextRole.Caption : TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft), UiTheme.Floor);
             var opens = index + 1 < circuits.All.Count ? $" and {circuits.All[index + 1].Name} opens." : ".";
             // The prize pays once per save: a circuit whose prize was paid on an earlier lap says so, in grey.
             var prizeLine = cleared ? $"<color={T.GoldHex}>Cleared.</color> A rematch pays {Circuits.RepeatWinDp} DP."

@@ -159,6 +159,77 @@ namespace YgoCampaign.Game
                 seats.Count == 4 && seats.All(s => s.Handle.Length > 0) && _campaignScreen.AlleyStakeLine.Contains("300 DP")
                 && seats[0].Next && seats[0].StakeValue >= AlleyEconomy.StreetStake && seats.All(s => s.StakeValue <= AlleyEconomy.StreetCap));
 
+            // ---- 3b (JAK-78). Seat 1 puts up the card with the longest name: its "Puts up" line keeps one line in its box ----
+            // A fixed stake, not the night's random binder: the widest name in the card data at the line's size (ties by code), the
+            // longest rarity name and the longest condition.
+            // `-alleymutant oldstake` (the line as first built) must fail here.
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-alleymutant");
+                CampaignScreen.DebugOldStakeLine = at >= 0 && at + 1 < args.Length && args[at + 1] == "oldstake";
+                if (CampaignScreen.DebugOldStakeLine) Debug.Log("alley check: MUTANT \"oldstake\" (the \"Puts up\" line as first built)");
+                CampaignScreen.DebugPennyCutsName = at >= 0 && at + 1 < args.Length && args[at + 1] == "pennyname";
+                if (CampaignScreen.DebugPennyCutsName) Debug.Log("alley check: MUTANT \"pennyname\" (Penny's line cuts her card's name)");
+                // As drawn: the stake is bold in the line (<b>), in the line's own face at its own size.
+                var face = Typography.Font(Typography.FaceOf(TextRole.Small));
+                int size = UiTheme.Size(TextRole.Small);
+                float Bold(string s) => Ui.LineWidth($"<b>{s}</b>", face, size);
+                var longest = _cardPack!.All.Where(k => k.Alias == 0 && !string.IsNullOrEmpty(k.Name))
+                    .OrderByDescending(k => Bold(k.Name)).ThenBy(k => k.Code).First();
+                var seatOne = _campaign.AlleySeat(dumpster, 1)!;
+                var binder = Ante.Binder(profile, seatOne.Binder, ctx);
+                var top = binder.Cards[0];
+                uint wasCode = top.Code;
+                var wasRarity = top.Rarity;
+                int wasGrade = top.Grade, wasSlab = top.Slab;
+                string wasFlag = top.Flag;
+                top.Code = longest.Code;
+                // The longest words after it too: the longest rarity name and condition (the binder's own are random).
+                top.Rarity = ((Rarity[])Enum.GetValues(typeof(Rarity))).OrderByDescending(r => Bold(Rarities.Name(r))).ThenBy(r => r).First();
+                int widestGrade = Enumerable.Range(1, 10).OrderByDescending(g => Bold(Grades.RawLabel(g))).ThenBy(g => g).First();
+                top.Grade = widestGrade;
+                top.Slab = 0;
+                _campaignScreen.DebugShowAlley(dumpster);
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("3b-long-stake");
+                var line = _campaignScreen.DebugStakeTexts.FirstOrDefault();
+                string why = line != null ? Clip(line) ?? "" : "no line";
+                string words = line != null ? System.Text.RegularExpressions.Regex.Replace(line.text, "<.*?>", "") : "";
+                int dpValue = _campaignScreen.AlleySeats.FirstOrDefault()?.StakeValue ?? -1;
+                string tail = _campaign.StakeText(top).Substring(longest.Name.Length);
+                Report($"3b. seat 1 puts up {longest.Name} ({longest.Name.Length} characters): \"{words}\" at {line?.fontSize} in its {line?.rectTransform.rect.width:0} box{(why.Length > 0 ? $": {why}" : "")}; "
+                       + $"its rarity, condition and {dpValue:N0} DP whole",
+                    line != null && why.Length == 0 && line.cachedTextGenerator.lineCount == 1 && words.StartsWith("Puts up: ") && words.Contains(tail) && words.EndsWith($"{dpValue:N0} DP"));
+
+                // ---- 3c. Penny's line (night 1's Dumpster Row seat): her card whole, her sentence the part that gives way ----
+                // Her Kuriboh, Common, in the widest condition. Today the whole line fits at the floor at 1280x720, 1280x800 and
+                // 1920x1080, so `-alleymutant pennyname` (her card's name cut, not her sentence) passes here too: it would fail
+                // only with a longer condition name or a larger floor.
+                top.Code = Ante.PennyCard;
+                top.Rarity = Rarity.Common;
+                top.Flag = Ante.PennyFlag;
+                _campaignScreen.DebugShowAlley(dumpster);
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("3c-penny-stake");
+                var pennyLine = _campaignScreen.DebugStakeTexts.FirstOrDefault();
+                string pennyWhy = pennyLine != null ? Clip(pennyLine) ?? "" : "no line";
+                string pennyWords = pennyLine != null ? System.Text.RegularExpressions.Regex.Replace(pennyLine.text, "<.*?>", "") : "";
+                string card = $"Puts up: {_campaign.StakeText(top)} · ";
+                string sentence = pennyWords.StartsWith(card) ? pennyWords.Substring(card.Length) : "";
+                Report($"3c. Penny's line in the widest condition ({Grades.RawLabel(widestGrade)}): \"{pennyWords}\" at {pennyLine?.fontSize} on {pennyLine?.cachedTextGenerator.lineCount} line(s){(pennyWhy.Length > 0 ? $": {pennyWhy}" : "")}; "
+                       + $"the card whole ({sentence.Length > 0}), the sentence whole (\"{sentence}\")",
+                    pennyLine != null && pennyWhy.Length == 0 && pennyLine.cachedTextGenerator.lineCount == 1
+                    && (sentence == CampaignScreen.PennyLine || sentence == CampaignScreen.PennyShortLine));
+                top.Flag = wasFlag;
+                top.Code = wasCode;
+                top.Rarity = wasRarity;
+                top.Grade = wasGrade;
+                top.Slab = wasSlab;
+                _campaign.Save();
+                _campaignScreen.DebugShowAlley(dumpster);
+                yield return new WaitForSecondsRealtime(0.3f);
+            }
+
             // ---- 4. The versus: the contraband, the stake, an illegal deck refused ----
             _campaignScreen.DebugAlleyDuel();
             yield return Until(() => _scenes.IsOpen, 5);

@@ -559,6 +559,9 @@ namespace YgoCampaign.Game
 
         private static readonly TextGenerator FitGen = new TextGenerator();
 
+        /// <summary>For checks (`-albummutant oldfit`): a tile name's words measured at scale 1, as first built (JAK-110).</summary>
+        internal static bool DebugOldFit;
+
         /// <summary>See <see cref="Lines"/>: shrinks to the floor, then cuts.</summary>
         private static void FitLines(Text t)
         {
@@ -572,7 +575,29 @@ namespace YgoCampaign.Game
             float ppu = t.pixelsPerUnit > 0 ? t.pixelsPerUnit : 1;
             float Height(string s, int fs) { settings.fontSize = fs; return FitGen.GetPreferredHeight(s, settings) / ppu; }
             var words = System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "").Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            float Widest(int fs) => words.Length == 0 ? 0 : words.Max(w => Ui.LineWidth(w, t.font, fs));
+            // A word's width as the screen draws it (JAK-110): with the text's own generation settings (scaleFactor = its
+            // pixelsPerUnit, as Text.OnPopulateMesh lays it out and as Height above measures), divided back to units. At scale 1
+            // the glyphs' whole-pixel advances are lost: a word measuring 96 there draws 98-102 at 0.667 px a unit
+            // ("Two-Pronged" at 1280x800) or about 2 ("Polymerization" at 3456x2168).
+            var one = t.GetGenerationSettings(Vector2.zero);
+            one.resizeTextForBestFit = false;
+            one.horizontalOverflow = HorizontalWrapMode.Overflow;
+            one.verticalOverflow = VerticalWrapMode.Overflow;
+            one.richText = false;
+            // The text rule (DuelController.TextRule.cs, Clip) measures a word at round(size x ppu) whole pixels at scale 1.
+            // Where size x ppu has a fraction of .5 or more (15 at 1366x768, 0.711 px a unit: 10.67; 14 at 1600x900: 11.67) it
+            // reads up to 15% wider than the text's own settings lay the word out (and the screenshots match the latter).
+            // Until the rule measures as the screen draws, a word must fit by both.
+            var ruled = one;
+            ruled.scaleFactor = 1;
+            float Drawn(string w, int fs)
+            {
+                one.fontSize = fs;
+                float drawn = FitGen.GetPreferredWidth(w, one) / ppu;
+                ruled.fontSize = Mathf.RoundToInt(fs * ppu);
+                return Mathf.Max(drawn, FitGen.GetPreferredWidth(w, ruled) / ppu);
+            }
+            float Widest(int fs) => words.Length == 0 ? 0 : words.Max(w => DebugOldFit ? Ui.LineWidth(w, t.font, fs) : Drawn(w, fs));
             for (int fs = t.fontSize; fs >= UiTheme.Floor; fs--)
                 if (Height(t.text, fs) <= size.y + 1 && Widest(fs) <= size.x) { t.fontSize = fs; return; }
             t.fontSize = UiTheme.Floor;
@@ -584,7 +609,10 @@ namespace YgoCampaign.Game
             }
             var full = t.text;
             int n = full.Length;
-            while (n > 1 && Height(Ui.Cut(full, n, t.supportRichText), UiTheme.Floor) > size.y + 1) n--;
+            // (The "…" joins the last word kept: that word must still fit the box.)
+            float WidestIn(string cut) => System.Text.RegularExpressions.Regex.Replace(cut, "<.*?>", "").Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(w => DebugOldFit ? Ui.LineWidth(w, t.font, UiTheme.Floor) : Drawn(w, UiTheme.Floor)).DefaultIfEmpty(0).Max();
+            while (n > 1 && (Height(Ui.Cut(full, n, t.supportRichText), UiTheme.Floor) > size.y + 1 || WidestIn(Ui.Cut(full, n, t.supportRichText)) > size.x)) n--;
             t.text = Ui.Cut(full, n, t.supportRichText);
         }
 
