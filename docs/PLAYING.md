@@ -79,10 +79,11 @@ Duel Circuit plays like Master Duel: **click a card to act with it.**
 2. A **Change phase** panel opens. Click the phase you want.
 
 Keys: **B** goes to the Battle Phase. **M** goes from the Battle Phase to Main Phase 2. **E** ends your turn.
+On a controller, **B** with nothing open opens the same panel (see "The duel board in the Highlight style").
 
 **On your opponent's turn,** a **Skip to my turn »** button shows on the board (key: **S**). It plays their turn at
 full speed with no animations. It still stops when you can respond. When your turn comes, a list shows what they did.
-(Not in tag duels.)
+(Not in tag duels.) On a controller, hold **B** for 1.5 seconds instead.
 
 ## Chains
 
@@ -765,9 +766,10 @@ button hints appears along the bottom. Move the mouse and the controller's point
 **To choose a style:** open **Settings**, scroll to **CONTROLLER** and press **Controller style**. Each press switches
 between Cursor and Highlight. The choice is saved.
 
-**To switch at any time:** press the left stick in (**L3**). It works on every screen, and the hint line shows it ("L3
-highlight style" or "L3 cursor style"). It is a button like any other, so you can move it to another button (see "To change a
-button" below).
+**To switch at any time:** hold the left stick in (**L3**) for about half a second. It works on every screen, and the hint
+line shows it ("hold L3 highlight style" or "hold L3 cursor style"). A click does nothing, so you cannot switch by accident. A
+"Controller style: Cursor" or "Controller style: Highlight" message shows for 2 seconds. It shows when you change the style in
+Settings too. **L3** is a button like any other, so you can move it to another button (see "To change a button" below).
 
 A saved choice is never changed. If you chose Cursor, you stay on Cursor. If you never chose, you start on Highlight.
 
@@ -784,7 +786,7 @@ can play, a zone that says "Place here". The frame stays white on every screen, 
 | **A** | Click. Hold **A** and move to drag a card. |
 | **B** | Back: say no, cancel or close |
 | **X** | Right-click. In the Album: Every copy, or wishlist in the detail panel. |
-| **Y** | The screen's extra action. In a duel: on your turn the **Change phase** panel, on your opponent's turn **Skip to my turn**. In the deck editor: favorite a card. In the Album: sort and filters. |
+| **Y** | The screen's extra action. In a duel: the full card details for the card you are on (as **R3**). In the deck editor: favorite a card. In the Album: sort and filters. |
 | **LB** / **RB** | Previous / next page. In the Album: turn the pages. |
 | **LT** (hold) | Be asked "Chain?" at the next chance. In the Album: previous tab. |
 | **RT** (hold) | Look at the whole field. In the Album: next tab. |
@@ -797,14 +799,14 @@ can play, a zone that says "Place here". The frame stays white on every screen, 
 |---|---|
 | D-pad or left stick | Move the frame to the next item in that direction. Hold to repeat. |
 | **A** (the bottom button) | Choose the framed item, as a click does |
-| **B** | Back: say no, cancel or close one level. On the campaign screen it opens the menu. Where a choice is needed (the coin toss, the first-duel offer, the results) it does nothing. |
+| **B** | Back: say no, cancel or close one level. On the campaign screen it opens the menu. In a duel on your turn with nothing open, it opens the **Change phase** bar (see the board table below). Where a choice is needed (the coin toss, the first-duel offer, the results) it does nothing. |
 | **X** | The item's second action, as a right click does |
 | **LB** / **RB** | Previous / next page. On the campaign screen: the district tabs (Circuits, Library, Back Alley). On Kit's bus and the Weekend Cup: the tabs. On Replays: the pages. |
 | Right stick | Scroll the list or text the frame is in |
-| **Y** | On Free Duel and Tag Duel setup: Random opponent(s). On the board and in the deck editor: as in the Cursor style. |
+| **Y** | On Free Duel and Tag Duel setup: Random opponent(s). On the board and in the deck editor: as in the Cursor style (on the board, the card details). |
 | **Start**, **View** | What they do in the Cursor style, where the screen has them. In the Album, **Start** opens the Album menu. |
 | **R3** (the right stick in) | In a duel: open the card reader for the card you are on. In the deck editor: open the reading view. Again closes it. |
-| **L3** | Switch to the Cursor style |
+| **L3** (hold) | Switch to the Cursor style. A click does nothing. |
 
 - **Hold to repeat.** After a short pause the frame steps about 10 times a second. In a list of 40 items or more it steps
   about 20 times a second after the first second.
@@ -836,7 +838,7 @@ can play, a zone that says "Place here". The frame stays white on every screen, 
 
 **Not with a pad alone.** Two things still need a mouse or a keyboard: the system's open-file dialog (importing a file) and
 the developer panel (**F12**). Every other screen works in the Highlight style. If a screen ever shows "Pointer used here" in
-the hint line, the stick moves a pointer and **A** clicks, as in the Cursor style, and **L3** still switches style.
+the hint line, the stick moves a pointer and **A** clicks, as in the Cursor style, and holding **L3** still switches style.
 
 #### The other screens in the Highlight style
 
@@ -852,7 +854,7 @@ On these screens the frame starts on the screen's main item: the red button, the
 | The scout report | **B** closes it. |
 | Replays | **LB** / **RB** page the list. **B** closes it. **A** on the code field opens the on-screen keyboard. |
 | "Preparing the lesson" | **B** cancels. Nothing else on the screen works. |
-| The campaign screen | **B** opens the menu. **LB** / **RB** switch the district tabs, as before. |
+| The campaign screen | **B** opens the menu. **LB** / **RB** switch the district tabs, as before. The top row of buttons is a group of its own: **Left** and **Right** walk it. **Down** from it goes to the next-up Duel in the duelist panel. Further **Down** presses walk that panel to YOUR DECK, then on to the day strip at the bottom (Overtime, Close up...). **Up** walks back the same way to the top row. |
 | New game, the Locker, Gus's bounty board, a bond trade | The frame stays inside the panel. **B** closes it, and the frame goes back to the button that opened it. |
 | Kit's bus (the Road page) | **LB** / **RB** switch its tabs. **B** goes back one step. **A** on the route code box opens the on-screen keyboard. A road result waits for its **Continue**: **B** does nothing there. |
 | The Weekend Cup | **LB** / **RB** switch its tabs. **B** goes back. |
@@ -875,7 +877,7 @@ Highlight style".
 
 #### The Album in the Highlight style
 
-The Album keeps its own highlight, a double frame on the pocket you are on. **L3** still switches style. In the Highlight
+The Album keeps its own highlight, a double frame on the pocket you are on. Holding **L3** still switches style. In the Highlight
 style:
 
 - **The D-pad or the left stick** moves the cursor. A held stick repeats.
@@ -907,12 +909,12 @@ A held direction stops where your hand meets your field and where your field mee
 |---|---|
 | **A** | The same as a left click on the framed item: play the card, open its actions, pick it as a target, press the button |
 | **X** | The card's right-click menu (it pins the card's actions) |
-| **B** | Back: close the menu, the phase picker or a pile you opened, cancel or finish a selection, as in the Cursor style |
-| **Y** | On your turn, the **Change phase** picker. When nothing is asked of you, **Skip to my turn**. |
+| **B** | Back: close the menu, the phase picker or a pile you opened, cancel or finish a selection, as in the Cursor style. On your turn with nothing open, it opens the **Change phase** bar with the focus on the current phase (**A** there does nothing). **B** again closes it. On your opponent's turn, hold it for 1.5 seconds to skip to your turn (see below). |
+| **Y** | Open the full card details for the card you are on, anywhere: hand, field, the Graveyard and other pile viewers, pickers. **Y** or **B** closes it. |
 | **LB** / **RB** | Jump between your hand, your field, the opponent's field, the piles and the decision list. In a decision list of several pages, they turn the page while the frame is in the list. In the "Use which effect?" window, they change tab. |
 | **LT** (hold) | Be asked "Chain?" at the next chance |
 | **RT** (hold) | Look at the whole field |
-| **R3** | Open the card reader for the framed card (for a pile, its top card). Again closes it. A card you may not read does nothing. |
+| **R3** | The same as **Y**: open the card reader for the framed card (for a pile, its top card). Again closes it. A card you may not read does nothing. |
 | **Start** | Pause a duel you are watching |
 
 **What the frame can reach.**
@@ -930,6 +932,10 @@ A held direction stops where your hand meets your field and where your field mee
 - **Their turn, a replay, a CPU duel.** The frame roams over every card and pile, so you can read them. If something
   needs your answer meanwhile (a chain prompt), it takes the frame. Anything else leaves the frame where it is.
 
+**Skipping the opponent's turn.** On your opponent's turn, hold **B** for 1.5 seconds. A "Hold B to skip turn" panel with a
+filling bar shows, and the turn is skipped when the bar is full. Let go early and nothing happens. A tap does nothing. The
+**Skip to my turn** button on the board and the **S** key work as before.
+
 **Checking the field.** While you hold **RT**, or after you press **▼ Check Field** in a window, the windows hide and the frame
 roams the whole board to read. **A** and **X** click nothing then, except **▲ Back**. **B** ends a check you opened with
 **▼ Check Field**. Let go of **RT** to end that check.
@@ -941,8 +947,10 @@ roams the whole board to read. **A** and **X** click nothing then, except **▲ 
 - **Still needs the pointer.** The History strip's hover tiles. The detail panel's **Pin** and **Details** buttons and its
   recent-actions strip: press **X** to pin and **R3** to read instead. The opponent's hidden hand, in your own duels.
 - **The hint line** along the bottom sits beside your hand on the board. It drops its last entries when it does not fit.
-- **Cursor style.** The duel board is unchanged in the Cursor style. **R3** also opens the reader there, for the card the detail
-  panel shows.
+- **Cursor style.** The duel board's buttons are as in the Highlight style, with one difference: the pointer, not a frame,
+  shows where you are. **Y** and **R3** open the details of the card the detail panel shows. When **A** opens a card's or pile's
+  options, the pointer jumps onto the first option, and **B** closes them and puts the pointer back on the card. (The
+  Highlight style's frame does the same.) **B** with nothing open, and holding **B** on your opponent's turn, work as above.
 
 #### The deck editor in the Highlight style
 

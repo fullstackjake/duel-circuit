@@ -12,8 +12,8 @@ namespace YgoCampaign.Game
     /// <summary>
     /// Changing phase (Master Duel's "Select Phase to Change to"): the turn disc opens a bar of the six phases, the ones
     /// you can go to lit up and the current one marked. One click goes there: Main Phase 2 from Main Phase 1 passes
-    /// through the Battle Phase for you, and End from Main Phase 1 skips it. B and E (or the controller's Y, which opens
-    /// the bar) work too.
+    /// through the Battle Phase for you, and End from Main Phase 1 skips it. B and E work too; the controller's B with nothing
+    /// open opens the bar on the current phase (JAK-116: Y reads the card now).
     /// </summary>
     public sealed partial class BoardView
     {
@@ -34,7 +34,7 @@ namespace YgoCampaign.Game
             return (battle, main2 || battle, end);
         }
 
-        /// <summary>The turn disc was clicked (or Y pressed): on your turn, the phase bar.</summary>
+        /// <summary>The turn disc was clicked (or the controller's B with nothing open: OpenPhasesByBack): on your turn, the phase bar.</summary>
         public void OpenPhasePicker()
         {
             var (battle, main2, end) = Reachable();
@@ -65,6 +65,8 @@ namespace YgoCampaign.Game
                 ("Main 2", main2 && current < 4, () => GoToPhase("main2")),
                 ("End", end, () => GoToPhase("end")),
             };
+            _phaseLit.Clear();
+            _phaseHere = null;
             for (int i = 0; i < phases.Length; i++)
             {
                 var (label, reachable, go) = phases[i];
@@ -73,7 +75,10 @@ namespace YgoCampaign.Game
                 var disc = Icons.Disc(panel, new Vector2(x, 10), label, () => { if (reachable) go(); }, size: 112, primary: reachable);
                 var group = disc.gameObject.AddComponent<CanvasGroup>();
                 group.alpha = reachable || i == current ? 1f : 0.32f;
-                group.interactable = group.blocksRaycasts = reachable;
+                // The current phase can have the controller's focus too (B opens the bar on it, JAK-116): a click there changes nothing.
+                group.interactable = group.blocksRaycasts = reachable || i == current;
+                if (reachable) _phaseLit.Add(label);
+                if (i == current) _phaseHere = disc.Find("Fill") as RectTransform ?? disc;
                 if (i == current)
                     Ui.Text(Ui.Placed("Here", panel, new Vector2(x, 92), new Vector2(60, 30)), "▼", TextRole.Heading, Color.white).raycastTarget = false;
             }
@@ -87,14 +92,71 @@ namespace YgoCampaign.Game
         {
             if (_phasePicker != null) Destroy(_phasePicker.gameObject);
             _phasePicker = null;
+            _phaseHere = null;
+            _phaseCursorFrom = null;
         }
 
         /// <summary>Whether the phase bar is open (for checks).</summary>
         public bool PhasePickerOpen => _phasePicker != null;
 
-        /// <summary>The lit phases in the open bar (for checks).</summary>
-        public List<string> DebugPhasePicker() => _phasePicker == null ? new List<string>()
-            : _phasePicker.GetComponentsInChildren<CanvasGroup>().Where(g => g.interactable && g.transform != _phasePicker).Select(g => g.GetComponentInChildren<Text>()?.text ?? "").ToList();
+        /// <summary>The lit phases in the open bar (you can go there), and the current phase's disc (its hit area).</summary>
+        private readonly List<string> _phaseLit = new List<string>();
+        private RectTransform? _phaseHere;
+        /// <summary>Where the Cursor style's pointer was when B opened the bar (it goes back there when B closes it).</summary>
+        private Vector2? _phaseCursorFrom;
+
+        /// <summary>The lit phases in the open bar (for checks): the ones a click goes to, not the current one.</summary>
+        public List<string> DebugPhasePicker() => _phasePicker == null ? new List<string>() : new List<string>(_phaseLit);
+
+        /// <summary>For checks: the open bar's current-phase disc (its hit area), null when closed.</summary>
+        public RectTransform? DebugPhaseHere => _phasePicker != null ? _phaseHere : null;
+
+        /// <summary>
+        /// Nothing is over the field: no reader, lesson menu, field check, card or pile menu, pile viewer or picker, phase bar,
+        /// Concede, replay moments, dialog, gear menu or history (JAK-116: B opens the phase bar, a hold of B skips, only then).
+        /// </summary>
+        public bool NothingOverField =>
+            _reader == null && _lessonMenu == null && !CheckingField && _actionMenu == null && _pileViewer == null && _phasePicker == null
+            && _concedeDialog == null && _momentsPanel == null && !_gearMenu.gameObject.activeSelf && !_historyOpen
+            && (Dialogs == null || Dialogs.Root == null || !Dialogs.Root.gameObject.activeInHierarchy || Dialogs.Kind.Length == 0);
+
+        /// <summary>
+        /// The controller's B with nothing over the field at your turn's own decision (an idle or battle prompt that can neither
+        /// cancel nor finish), when no B closed something this press (JAK-116, owner 2026-12-12): the phase bar opens with the
+        /// focus (Highlight) or the pointer (Cursor) on the CURRENT phase, never on one a click would go to, so B then A ends nothing.
+        /// True if it opened.
+        /// </summary>
+        public bool OpenPhasesByBack()
+        {
+            if (PadSettings.DebugFbMutant == "fb:bphases") return false;
+            if (!_humanMode || !NothingOverField || BackClosedThisFrame) return false;
+            var set = Prompt.Current;
+            if (set == null || !(set.Prompt is IdlePrompt || set.Prompt is BattlePrompt) || set.CanCancel || set.CanFinish) return false;
+            var from = ControllerSupport.Instance != null ? ControllerSupport.Instance.CursorPosition : (Vector2?)null;
+            OpenPhasePicker();
+            if (_phasePicker == null || _phaseHere == null) return _phasePicker != null;
+            var here = _phaseHere;
+            PadFocusPhase(here);
+            // The Cursor style: the pointer onto the current phase (it goes back where it was when B closes the bar).
+            if (!PadFocus.Owns && ControllerSupport.Instance is ControllerSupport pad && pad.IsActive)
+            {
+                _phaseCursorFrom = from;
+                pad.FocusAt(RectTransformUtility.WorldToScreenPoint(null, here.TransformPoint(here.rect.center)));
+            }
+            return true;
+        }
+
+        /// <summary>The controller's B on the open phase bar in the Cursor style: closed, the pointer back where B opened it from.</summary>
+        public void ClosePhasePickerFromPad()
+        {
+            var back = _phaseCursorFrom;
+            ClosePhasePicker();
+            if (back is Vector2 at) ControllerSupport.Instance?.FocusAt(at);
+        }
+
+        /// <summary>The frame the board's B closed something over the field (BoardView.Pad's PadBack): that press opens nothing.</summary>
+        private int _padBackClosedFrame = -10;
+        public bool BackClosedThisFrame => _padBackClosedFrame == Time.frameCount;
 
         /// <summary>
         /// Goes to a phase ("battle", "main2", "end") if you can from here. "main2" from Main Phase 1 goes through the

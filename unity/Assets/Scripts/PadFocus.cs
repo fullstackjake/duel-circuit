@@ -962,12 +962,14 @@ namespace YgoCampaign.Game
                 foreach (var zone in zones)
                     if (zone != null && zone.Area != null && t.Rect.IsChildOf(zone.Area)) { inZone = true; break; }
                 if (inZone) continue;
+                // A thing a zone lists though it lies outside that zone's area (the campaign's header buttons, JAK-116): the zone's only.
+                if (IndexOf(t.Rect) >= 0) continue;
                 _items.Add(new Item { Key = GenericKey(t.Handler, t.Rect, root), Rt = t.Rect, Zone = Rest, Center = t.Center, Shown = true });
             }
         }
 
         /// <summary>A stable key for a found thing: its label and where it sits (in its scrolled content, else the screen), in 24 px steps.</summary>
-        private static string GenericKey(Component handler, RectTransform rt, RectTransform root)
+        internal static string GenericKey(Component handler, RectTransform rt, RectTransform root)
         {
             var text = handler.GetComponentInChildren<Text>();
             // A thing given a name of its own (a select box, whose label is the deck shown) is known by it; else by its label.

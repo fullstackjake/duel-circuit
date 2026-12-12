@@ -674,6 +674,67 @@ namespace YgoCampaign.Game
                     yield return Clean();
                 }
 
+                // ---- F6 (JAK-116). From each header button Down lands on the next-up Duel; Down again reaches YOUR DECK's row, then the
+                //      day strip; Up walks back to the header in the same steps -----------------------------------------------------
+                {
+                    yield return OpenHub();
+                    yield return k.Engage();
+                    var duel = _campaignScreen.DebugNextUpDuel;
+                    var detailArea = _campaignScreen.DebugDetail;
+                    var strip = _campaignScreen.DebugDayStrip;
+                    var deckBox = _campaignScreen.DebugDeckBox;
+                    var headers = _campaignScreen.DebugHeaderButtons();
+                    float Y(RectTransform rt) => RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center)).y;
+                    bool InDetail(RectTransform? rt) => rt != null && rt.IsChildOf(detailArea);
+                    bool OnDeckRow(RectTransform? rt) => rt != null && deckBox != null && InDetail(rt) && Mathf.Abs(Y(rt) - Y(deckBox)) <= 30 * (Screen.height / 1080f);
+                    var downs = new List<string>();
+                    bool allDown = headers.Count >= 3 && duel != null;
+                    foreach (var h in headers)
+                    {
+                        yield return FrameOn(h);
+                        bool on = PadFocus.Current == h;
+                        yield return k.Move(GamepadButton.DpadDown);
+                        bool landed = duel != null && PadFocus.Current == duel;
+                        allDown &= on && landed;
+                        downs.Add($"{LabelOf(h).Replace("\n", " ")}{(on ? "" : " (not framed)")} > {(landed ? "Duel" : Short(Key()))}");
+                    }
+                    // From the next-up Duel: Down to YOUR DECK's row (at most 12 presses), then once more to the day strip.
+                    yield return FrameOn(duel);
+                    int downSteps = 0;
+                    bool stayedInDetail = true;
+                    for (int i = 0; i < 12 && !OnDeckRow(PadFocus.Current); i++)
+                    {
+                        yield return k.Move(GamepadButton.DpadDown);
+                        downSteps++;
+                        stayedInDetail &= InDetail(PadFocus.Current);
+                    }
+                    bool deckRow = OnDeckRow(PadFocus.Current);
+                    string deckKey = Key();
+                    yield return k.Move(GamepadButton.DpadDown);
+                    bool onStrip = strip != null && PadFocus.Current != null && PadFocus.Current.IsChildOf(strip);
+                    string stripKey = Key();
+                    // Up: back to YOUR DECK's row, then up the detail panel to the header.
+                    yield return k.Move(GamepadButton.DpadUp);
+                    bool backOnDeck = OnDeckRow(PadFocus.Current);
+                    int upSteps = 0;
+                    bool upInDetail = true;
+                    for (int i = 0; i < 14 && !headers.Contains(PadFocus.Current!); i++)
+                    {
+                        if (!InDetail(PadFocus.Current)) upInDetail = false;
+                        yield return k.Move(GamepadButton.DpadUp);
+                        upSteps++;
+                    }
+                    bool atHeader = PadFocus.Current != null && headers.Contains(PadFocus.Current);
+                    string headerKey = Key();
+                    // (Left / Right inside the header walk its buttons: toward the middle.)
+                    yield return k.Move(PadFocus.Current != null && PadFocus.Current.position.x > Screen.width / 2f ? GamepadButton.DpadLeft : GamepadButton.DpadRight);
+                    bool walked = PadFocus.Current != null && headers.Contains(PadFocus.Current) && Key() != headerKey;
+                    report($"F6. the campaign page: Down from the header's {headers.Count} buttons: {string.Join(", ", downs)} ({allDown}); from the Duel {downSteps} Down to YOUR DECK's row \"{Short(deckKey)}\" ({deckRow}, inside the detail {stayedInDetail}), "
+                           + $"Down again to the day strip \"{Short(stripKey)}\" ({onStrip}); Up back on YOUR DECK's row ({backOnDeck}), {upSteps} Up to the header \"{Short(headerKey)}\" ({atHeader}, through the detail {upInDetail}); Left / Right in the header ({walked}, now \"{Short(Key())}\")",
+                        allDown && deckRow && stayedInDetail && onStrip && backOnDeck && atHeader && upInDetail && upSteps >= 1 && upSteps <= downSteps + 3 && walked);
+                    yield return Clean();
+                }
+
                 // ---- M9. Shots of M1, M2, M5 and M7 at 1920x1080 and 1280x800, each with the frame's rect on its item (row 4's rule) ----
                 {
                     var errs = new List<string>();

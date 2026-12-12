@@ -109,7 +109,7 @@ namespace YgoCampaign.Game
         public static string? Legend { get; set; }
         private Text _legendText = null!;
 
-        /// <summary>Y: the screen's extra action (the deck editor: favorite).</summary>
+        /// <summary>Y: the screen's extra action (the deck editor: favorite; in a duel, the card reader, as R3).</summary>
         public event Action? North;
         /// <summary>View: the next explained term in the card detail's text.</summary>
         public event Action? Terms;
@@ -135,6 +135,17 @@ namespace YgoCampaign.Game
         /// <summary>Until when a check's <see cref="DebugMoveTo"/> keeps the cursor up without a controller.</summary>
         private float _debugUntil = -1f;
 
+        /// <summary>The Switch style button switches only once held this long (seconds, real time; JAK-116): a click does nothing.</summary>
+        public const float SwitchHoldSeconds = 0.6f;
+        /// <summary>How long the style's message shows (seconds, real time).</summary>
+        public const float MessageSeconds = 2f;
+
+        /// <summary>
+        /// Whether the duel board is in front now (no screen over it): the Cursor style's hint line is the duel's
+        /// (<see cref="ControllerBindings.DuelLegend"/>). Set by DuelController; null: never.
+        /// </summary>
+        public static Func<bool>? DuelInFront { get; set; }
+
         private void Start()
         {
             Instance = this;
@@ -142,6 +153,7 @@ namespace YgoCampaign.Game
             _position = new Vector2(Screen.width / 2f, Screen.height / 2f);
             BuildOverlay();
             SetActive(false);
+            PadSettings.Announcer = AnnounceStyle;
             // Adding a mouse makes it the current one: the real mouse is the current one until the controller is used.
             foreach (var device in InputSystem.devices)
                 if (device is Mouse m && m != _virtualMouse) { m.MakeCurrent(); break; }
@@ -180,6 +192,66 @@ namespace YgoCampaign.Game
             _legendText.resizeTextMinSize = UiTheme.Floor;
             _legendText.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
             _legend = legend.gameObject;
+
+            // The style's message ("Controller style: Cursor"), near the top centre for about 2 seconds after a switch; it shows
+            // whether the controller is in use or not (Settings' toggle by mouse says it too).
+            var message = Ui.Rect("StyleMessage", canvasGo.transform);
+            message.anchorMin = message.anchorMax = new Vector2(0.5f, 1);
+            message.pivot = new Vector2(0.5f, 1);
+            message.anchoredPosition = new Vector2(0, -104);
+            message.sizeDelta = new Vector2(440, 52);
+            Ui.Image(message, new Color(0.04f, 0.05f, 0.08f, 0.92f)).raycastTarget = false;
+            _messageText = Ui.Text(message, "", TextRole.Label, Ui.Hex("#FFC940"));
+            _messageText.raycastTarget = false;
+            _message = message.gameObject;
+            _message.SetActive(false);
+        }
+
+        private GameObject? _message;
+        private Text? _messageText;
+        private float _messageUntil;
+
+        /// <summary>Says the style now ("Controller style: Highlight") for about 2 seconds, on the controller's own overlay.</summary>
+        public static void AnnounceStyle()
+        {
+            var me = Instance;
+            if (me == null || me._message == null || me._messageText == null) return;
+            me._messageText.text = PadSettings.Style == PadStyle.Highlight ? "Controller style: Highlight" : "Controller style: Cursor";
+            me._message.SetActive(true);
+            me._message.transform.SetAsLastSibling();
+            me._messageUntil = Time.unscaledTime + MessageSeconds;
+        }
+
+        /// <summary>For checks: the style's message as shown ("" when it isn't), and its text's size and rect (screen pixels).</summary>
+        public static string DebugStyleMessage => Instance != null && Instance._message != null && Instance._message.activeInHierarchy && Instance._messageText != null ? Instance._messageText.text : "";
+        public static int DebugStyleMessageSize => Instance != null && Instance._messageText != null ? Instance._messageText.fontSize : 0;
+
+        /// <summary>The Switch style button held this long (real time), and whether this hold has switched already.</summary>
+        private float _switchHeldFor;
+        private bool _switchDone;
+
+        /// <summary>
+        /// The Switch style button (default L3), on any screen: Cursor &lt;-&gt; Highlight once held <see cref="SwitchHoldSeconds"/>,
+        /// once a hold; a click does nothing. (The mutant fb:holdswitch: a click switches, as before JAK-116.)
+        /// </summary>
+        private void SwitchHold(Gamepad pad)
+        {
+            if (PadSettings.DebugFbMutant == "fb:holdswitch")
+            {
+                if (Pressed(pad, PadAction.SwitchStyle)) { PadFocus.SwitchStyle(_position); AnnounceStyle(); }
+                return;
+            }
+            if (!Held(pad, PadAction.SwitchStyle))
+            {
+                _switchHeldFor = 0;
+                _switchDone = false;
+                return;
+            }
+            _switchHeldFor += Time.unscaledDeltaTime;
+            if (_switchDone || _switchHeldFor < SwitchHoldSeconds) return;
+            _switchDone = true;
+            PadFocus.SwitchStyle(_position);
+            AnnounceStyle();
         }
 
         /// <summary>
@@ -202,6 +274,7 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
+            if (_message != null && _message.activeSelf && Time.unscaledTime > _messageUntil) _message.SetActive(false);
             if (_virtualMouse == null) return;
             var pad = Gamepad.current;
             if (pad != null && !pad.enabled) pad = null; // switched off while the window is in the background (ClickSupport)
@@ -257,8 +330,8 @@ namespace YgoCampaign.Game
             }
             if (!_active) return;
 
-            // The Switch style button (L3): Cursor <-> Highlight, on any screen.
-            if (Pressed(pad, PadAction.SwitchStyle)) PadFocus.SwitchStyle(_position);
+            // The Switch style button (L3), held: Cursor <-> Highlight, on any screen.
+            SwitchHold(pad);
             // Highlight on a screen it covers: PadFocus moves the frame; the pointer hides and rests on the framed item. When
             // the frame isn't up (the keyboard or the mouse took over) the mouse's pointer shows: never neither, never both.
             if (PadFocus.Owns)
@@ -367,8 +440,9 @@ namespace YgoCampaign.Game
             else if (Legend != null) text = Legend;
             else
             {
-                text = ControllerBindings.Legend();
-                var withSwitch = ControllerBindings.LegendWithSwitch();
+                bool duel = DuelInFront?.Invoke() == true;
+                text = duel ? ControllerBindings.DuelLegend() : ControllerBindings.Legend();
+                var withSwitch = ControllerBindings.LegendWithSwitch(duel);
                 if (Fits(withSwitch)) text = withSwitch;
             }
             if (_legendText.text != text) _legendText.text = text;
@@ -463,9 +537,21 @@ namespace YgoCampaign.Game
             _cursor.position = _position;
         }
 
+        /// <summary>The frame the virtual mouse's left button was last let go (a pad click lands on the UI then or a frame or two later).</summary>
+        private int _releasedFrame = -100;
+        private bool _sentLeft;
+
+        /// <summary>
+        /// A click the UI is handling now came from the pad's select button (it was let go within the last 3 frames, the controller in
+        /// use): a card's options opening may move the pointer onto them. A real mouse's click is never one.
+        /// </summary>
+        public static bool PadClickedNow => Instance != null && Instance._active && Time.frameCount - Instance._releasedFrame <= 3;
+
         /// <summary>Feeds the virtual mouse: the UI treats it like a real mouse (hover, click, right-click, drag).</summary>
         private void Send(bool left, bool right)
         {
+            if (_sentLeft && !left) _releasedFrame = Time.frameCount;
+            _sentLeft = left;
             var state = new MouseState { position = _position, delta = _position - _lastSent }
                 .WithButton(MouseButton.Left, left)
                 .WithButton(MouseButton.Right, right);

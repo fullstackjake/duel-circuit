@@ -141,15 +141,18 @@ namespace YgoCampaign.Game
         {
             PadAction.Select => "Clicks what the cursor is on (Highlight: chooses the framed item); hold it and move to drag a card.",
             PadAction.RightClick => "Right-clicks: a card's side panel and other second actions.",
-            PadAction.Back => "Declines, cancels or closes, and puts the cursor back on the card you came from.",
-            PadAction.Extra => "The screen's extra action (the deck editor: favorite a card).",
+            PadAction.Back => "Declines, cancels or closes, and puts the cursor back on the card you came from. In a duel with nothing open: "
+                              + "on your turn it opens the phase bar; on the opponent's, hold it to skip to your turn.",
+            PadAction.Extra => "The screen's extra action (the deck editor: favorite a card). In a duel: the full card reader for the card "
+                               + "you're on, as Read card; again closes it.",
             PadAction.PagePrev => "The previous page of choices or cards.",
             PadAction.PageNext => "The next page of choices or cards.",
             PadAction.Pause => "Pauses and resumes a duel you're watching.",
             PadAction.CheckField => "Hold it to hide whatever covers the board (a question, a picker, a menu) and look at the field.",
             PadAction.Terms => "Explains the next blue term in the card detail's text (each press, the next one).",
-            PadAction.SwitchStyle => "Switches the controller style between Highlight and Cursor, on any screen.",
-            PadAction.Reader => "In a duel, opens the full card reader for the card you're on (Highlight) or the card the detail shows; again closes it.",
+            PadAction.SwitchStyle => "Hold it (about half a second) to switch the controller style between Highlight and Cursor, on any screen. A click does nothing.",
+            PadAction.Reader => $"In a duel, opens the full card reader for the card you're on (Highlight) or the card the detail shows; again closes it. "
+                                + $"{Label(PadAction.Extra)} (Extra action) does the same.",
             _ => "Hold it to be asked \"Chain?\" at the next chance, whatever the Chain setting.",
         };
 
@@ -158,13 +161,23 @@ namespace YgoCampaign.Game
             $"{Label(PadAction.Select)}  select  ·  hold {Label(PadAction.Select)}  drag  ·  {Label(PadAction.RightClick)}  right-click / Side  ·  "
             + $"{Label(PadAction.Back)}  back  ·  D-pad  jump  ·  {Label(PadAction.PagePrev)} / {Label(PadAction.PageNext)}  page  ·  hold {Label(PadAction.CheckField)}  check field  ·  {Label(PadAction.Terms)}  card terms  ·  {Label(PadAction.Pause)}  pause");
 
-        /// <summary>The Cursor style's line with the Switch style button's hint after it.</summary>
-        public static string LegendWithSwitch() => Cached("cursor+switch", () => Legend() + "  ·  " + SwitchHint(PadStyle.Highlight));
+        /// <summary>
+        /// The Cursor style's hint line over a duel (JAK-116): B is the phase bar on your turn with nothing open and, held, the skip
+        /// on theirs; the Extra action reads the card.
+        /// </summary>
+        public static string DuelLegend() => Cached("cursor.duel", () =>
+            $"{Label(PadAction.Select)}  select  ·  {Label(PadAction.Back)}  back / phases  ·  hold {Label(PadAction.Back)}  skip turn  ·  {Label(PadAction.Extra)}  details  ·  "
+            + $"{Label(PadAction.RightClick)}  right-click / Side  ·  D-pad  jump  ·  {Label(PadAction.PagePrev)} / {Label(PadAction.PageNext)}  page  ·  hold {Label(PadAction.CheckField)}  check field  ·  {Label(PadAction.Pause)}  pause");
 
-        /// <summary>The Cursor style's hint for the Switch style button, added to <see cref="Legend"/> when it fits.</summary>
+        /// <summary>The Cursor style's line (over a duel: <see cref="DuelLegend"/>) with the Switch style button's hint after it.</summary>
+        public static string LegendWithSwitch(bool duel = false) => duel
+            ? Cached("cursor.duel+switch", () => DuelLegend() + "  ·  " + SwitchHint(PadStyle.Highlight))
+            : Cached("cursor+switch", () => Legend() + "  ·  " + SwitchHint(PadStyle.Highlight));
+
+        /// <summary>The hint for the Switch style button (held: a click does nothing), added to the Cursor style's line when it fits.</summary>
         public static string SwitchHint(PadStyle to) => to == PadStyle.Highlight
-            ? Cached("switch.highlight", () => $"{Label(PadAction.SwitchStyle)}  highlight style")
-            : Cached("switch.cursor", () => $"{Label(PadAction.SwitchStyle)}  cursor style");
+            ? Cached("switch.highlight", () => $"hold {Label(PadAction.SwitchStyle)}  highlight style")
+            : Cached("switch.cursor", () => $"hold {Label(PadAction.SwitchStyle)}  cursor style");
 
         /// <summary>The Highlight style's hint line (seven entries at most), on a screen it covers with no hints of its own.</summary>
         public static string HighlightLegend() => Cached("highlight", () =>

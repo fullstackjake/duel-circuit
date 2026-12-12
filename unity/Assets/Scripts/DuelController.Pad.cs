@@ -154,6 +154,66 @@ namespace YgoCampaign.Game
         /// <summary>The topmost thing at the root's centre is the screen's own (nothing is over it there).</summary>
         private static bool PadFront(RectTransform root) => root != null && PadFocus.InFront(root);
 
+        // ---- Hold B to skip to your turn (JAK-116, owner 2026-12-12) ------------------------------------------------------------
+
+        /// <summary>How long B must be held on the opponent's turn to skip to yours (seconds, real time).</summary>
+        public const float HoldSkipSeconds = 1.5f;
+        /// <summary>The panel shows once B has been held this long (a tap shows nothing).</summary>
+        private const float HoldSkipShowAfter = 0.12f;
+
+        private bool _holdSkipOn;
+        private float _holdSkipFor;
+        /// <summary>For checks: skips the hold has asked for (each one RequestSkip).</summary>
+        internal int DebugHoldSkips;
+
+        /// <summary>
+        /// Whether a press of B may start the hold now: your own duel on the opponent's turn where "Skip to my turn" applies
+        /// (CanSkipTurn), nothing asked of you, nothing over the field, the board in front, and no B closed something this press.
+        /// </summary>
+        private bool PadHoldSkipCan() =>
+            PadSettings.DebugFbMutant != "fb:holdskip" && !Picker.AnyOpen && _human != null && CanSkipTurn() && _view.Prompt.Current == null
+            && _view.NothingOverField && !_view.BackClosedThisFrame && BoardInFront;
+
+        /// <summary>B pressed where the hold may start: it starts (the panel shows once it's held a moment).</summary>
+        private void PadHoldSkipStart()
+        {
+            _holdSkipOn = true;
+            _holdSkipFor = 0;
+        }
+
+        private void PadHoldSkipStop()
+        {
+            _holdSkipOn = false;
+            _holdSkipFor = 0;
+            _view.HideHoldSkip();
+        }
+
+        /// <summary>
+        /// Each frame while the hold is on: B let go, or skipping no longer allowed (a decision of yours, something over the field,
+        /// another screen in front), ends it with nothing done; held <see cref="HoldSkipSeconds"/>, the turn is skipped, once
+        /// (as "Skip to my turn" does: RequestSkip).
+        /// </summary>
+        private void PadHoldSkipUpdate()
+        {
+            if (!_holdSkipOn) return;
+            bool still = ControllerSupport.IsHeld(PadAction.Back) && !Picker.AnyOpen && _human != null && CanSkipTurn() && _view.Prompt.Current == null
+                         && _view.NothingOverField && BoardInFront;
+            if (!still) { PadHoldSkipStop(); return; }
+            _holdSkipFor += Time.unscaledDeltaTime;
+            if (_holdSkipFor >= HoldSkipSeconds)
+            {
+                PadHoldSkipStop();
+                DebugHoldSkips++;
+                _view.RequestSkip();
+                return;
+            }
+            if (_holdSkipFor >= HoldSkipShowAfter)
+                _view.ShowHoldSkip(_holdSkipFor / HoldSkipSeconds, ControllerBindings.Cached("holdskip", () => $"Hold {ControllerBindings.Label(PadAction.Back)} to skip turn"));
+        }
+
+        /// <summary>For checks: the hold is under way, and for how long (seconds).</summary>
+        internal (bool on, float seconds) DebugHoldSkip => (_holdSkipOn, _holdSkipFor);
+
         /// <summary>A list overlay's ids, made once ("list:Shop", "list:Shop:panel"); false when it isn't on the list.</summary>
         private readonly Dictionary<RectTransform, (string? list, string? panel)> _padListIds = new Dictionary<RectTransform, (string?, string?)>();
         private bool PadListIds(RectTransform root, out (string list, string panel) ids)

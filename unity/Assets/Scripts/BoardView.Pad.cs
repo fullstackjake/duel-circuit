@@ -591,6 +591,33 @@ namespace YgoCampaign.Game
             if (DebugPadEvents.Count > 16) DebugPadEvents.RemoveAt(0);
         }
 
+        /// <summary>B opened the phase bar (OpenPhasesByBack): the frame onto the current phase's disc.</summary>
+        private void PadFocusPhase(RectTransform here)
+        {
+            if (PadDriving) PadWant("the current phase", () => here != null && here.gameObject.activeInHierarchy ? here : null);
+        }
+
+        /// <summary>
+        /// The Cursor style (JAK-116): a card's or pile's options opened by the pad's A put the pointer on the first of them (the
+        /// leftmost: Activate, Summon, View...). A mouse click moves nothing; the Highlight style moves its frame there itself.
+        /// </summary>
+        private void PadPointerToFirst(RectTransform menu)
+        {
+            if (PadSettings.DebugFbMutant == "fb:pointer" || PadFocus.Owns || !ControllerSupport.PadClickedNow) return;
+            var pad = ControllerSupport.Instance;
+            if (pad == null) return;
+            RectTransform? first = null;
+            float x = float.MaxValue;
+            for (int i = 0; i < menu.childCount; i++)
+            {
+                if (!(menu.GetChild(i) is RectTransform disc) || !disc.name.StartsWith("Disc ", StringComparison.Ordinal)) continue;
+                var hit = disc.Find("Fill") as RectTransform ?? disc;
+                var c = RectTransformUtility.WorldToScreenPoint(null, hit.TransformPoint(hit.rect.center));
+                if (c.x < x) { x = c.x; first = hit; }
+            }
+            if (first != null) pad.FocusAt(RectTransformUtility.WorldToScreenPoint(null, first.TransformPoint(first.rect.center)));
+        }
+
         /// <summary>A card's click narrowed the list to its actions (the developer layout's list): the focus goes to the first.</summary>
         private void PadAfterFilter()
         {
@@ -740,16 +767,17 @@ namespace YgoCampaign.Game
         private bool PadBack()
         {
             if (_reader != null || _lessonMenu != null) return false; // the usual Back closes them (DuelController.ControllerBack)
-            if (_checkSticky) { ToggleCheckField(); return true; } // back from checking the field to the question
+            // (Anything closed here: this press neither opens the phase bar nor starts the hold to skip. BackClosedThisFrame)
+            if (_checkSticky) { _padBackClosedFrame = Time.frameCount; ToggleCheckField(); return true; } // back from checking the field to the question
             if (CheckingField) return true; // (RT held: let go of it to come back)
-            if (_concedeDialog != null) { CloseConcede(); return true; }
-            if (_phasePicker != null) { ClosePhasePicker(); return true; }
+            if (_concedeDialog != null) { _padBackClosedFrame = Time.frameCount; CloseConcede(); return true; }
+            if (_phasePicker != null) { _padBackClosedFrame = Time.frameCount; ClosePhasePicker(); return true; }
             // A pile picker is a selection: closed, and B goes on to the decision's own Back as the Cursor style's does; a viewer just closes.
-            if (_pileViewer != null) { bool picker = _pileViewer.name == "PilePicker"; ClosePileViewer(); return !picker; }
-            if (_momentsPanel != null) { CloseMoments(); return true; }
+            if (_pileViewer != null) { _padBackClosedFrame = Time.frameCount; bool picker = _pileViewer.name == "PilePicker"; ClosePileViewer(); return !picker; }
+            if (_momentsPanel != null) { _padBackClosedFrame = Time.frameCount; CloseMoments(); return true; }
             if (_actionMenu != null) return false; // its card has the focus back (CloseActionMenu, FocusCard)
-            if (_gearMenu.gameObject.activeSelf) { _gearMenu.gameObject.SetActive(false); return true; }
-            if (_historyOpen) { ToggleHistory(); return true; }
+            if (_gearMenu.gameObject.activeSelf) { _padBackClosedFrame = Time.frameCount; _gearMenu.gameObject.SetActive(false); return true; }
+            if (_historyOpen) { _padBackClosedFrame = Time.frameCount; ToggleHistory(); return true; }
             return false;
         }
 
@@ -869,8 +897,9 @@ namespace YgoCampaign.Game
         private PadFamily _legendFamily;
 
         /// <summary>
-        /// The board's hint line, in the pad family's words, seven entries at most: what A does here, B, then Y (phases or skip)
-        /// and the rest; dropped from the right while it doesn't fit the strip, never the first three.
+        /// The board's hint line, in the pad family's words, seven entries at most: what A does here, B (on your turn with nothing
+        /// open the phase bar, on theirs held to skip), then Y (details) and the rest; dropped from the right while it doesn't fit
+        /// the strip, never the first three.
         /// </summary>
         private string PadLegend()
         {
@@ -894,8 +923,9 @@ namespace YgoCampaign.Game
                 "tabs" => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.Back)}  back", $"{page}  effects", $"{L(PadAction.Reader)}  read", $"hold {L(PadAction.CheckField)}  check field" },
                 "pick" => new[] { $"{L(PadAction.Select)}  pick", $"{L(PadAction.Back)}  cancel / finish", "D-pad  move", $"{L(PadAction.Reader)}  read", $"{L(PadAction.RightClick)}  pin", $"hold {L(PadAction.CheckField)}  check field" },
                 "watch" => new[] { $"{L(PadAction.Select)}  choose", $"{page}  zones", $"{L(PadAction.Pause)}  pause", $"{L(PadAction.Reader)}  read", $"{L(PadAction.RightClick)}  pin", $"{L(PadAction.Back)}  back" },
-                "wait" => new[] { $"{L(PadAction.Select)}  look", $"{L(PadAction.Extra)}  skip to my turn", $"{page}  zones", $"{L(PadAction.Reader)}  read", $"{L(PadAction.RightClick)}  pin", $"hold {L(PadAction.Ask)}  ask to chain" },
-                _ => new[] { $"{L(PadAction.Select)}  play", $"{L(PadAction.Back)}  back", $"{L(PadAction.Extra)}  phases", $"{page}  zones", $"{L(PadAction.Reader)}  read", $"{L(PadAction.RightClick)}  pin" },
+                "wait" => new[] { $"{L(PadAction.Select)}  look", $"hold {L(PadAction.Back)}  skip turn", $"{L(PadAction.Extra)}  details", $"{page}  zones", $"{L(PadAction.RightClick)}  pin", $"hold {L(PadAction.Ask)}  ask to chain" },
+                // (Your turn with nothing open: B is the phase bar, JAK-116; with something open the context is "modal": B back.)
+                _ => new[] { $"{L(PadAction.Select)}  play", $"{L(PadAction.Back)}  phases", $"{L(PadAction.Extra)}  details", $"{page}  zones", $"{L(PadAction.Reader)}  read", $"{L(PadAction.RightClick)}  pin" },
             };
             var all = entries.Append(ControllerBindings.SwitchHint(PadStyle.Cursor)).ToList();
             string text = string.Join("  ·  ", all);
@@ -922,7 +952,12 @@ namespace YgoCampaign.Game
                     case PadAction.PagePrev: return _board.PadPage(-1);
                     case PadAction.PageNext: return _board.PadPage(+1);
                     case PadAction.Reader: _board.PadRead(); return true;
-                    default: return false; // A and X click (the virtual mouse); Y, Start, View, LT, RT as in the Cursor style
+                    // Y (JAK-116): the card's full details, as R3 (the mutant fb:ydetails: Y as before, the phase bar or the skip).
+                    case PadAction.Extra:
+                        if (PadSettings.DebugFbMutant == "fb:ydetails") return false;
+                        _board.PadRead();
+                        return true;
+                    default: return false; // A and X click (the virtual mouse); Start, View, LT, RT as in the Cursor style
                 }
             }
             public string? PadLegend => _board.PadLegend();
@@ -937,6 +972,8 @@ namespace YgoCampaign.Game
         private void PadAfterFilter() { }
         private void PadFocusCard() { }
         private void PadCheckToggled() { }
+        private void PadFocusPhase(RectTransform here) { }
+        private void PadPointerToFirst(RectTransform menu) { }
 #endif
     }
 }

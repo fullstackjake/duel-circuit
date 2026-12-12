@@ -8,11 +8,11 @@ namespace YgoCampaign.Game
 {
     /// <summary>
     /// The board's side of "Skip to my turn": the button under the status line during the opponent's turn (S, or the
-    /// controller's Y), the status while it runs, and the recap of what they did once your turn comes.
+    /// controller's B held, JAK-116), the status while it runs, and the recap of what they did once your turn comes.
     /// </summary>
     public sealed partial class BoardView
     {
-        /// <summary>Skip to my turn was asked for (the button, S, or Y on the opponent's turn).</summary>
+        /// <summary>Skip to my turn was asked for (the button, S, or B held on the opponent's turn).</summary>
         public event Action? SkipTurnClicked;
         /// <summary>Whether the opponent's turn can be skipped right now.</summary>
         public Func<bool>? CanSkipTurn;
@@ -28,7 +28,7 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the recap's lines while it's up (null when it isn't).</summary>
         public List<string>? SkipRecap { get; private set; }
 
-        /// <summary>Asks to skip, as the button does (S and the controller's Y come here too).</summary>
+        /// <summary>Asks to skip, as the button does (S and the controller's held B come here too).</summary>
         public void RequestSkip()
         {
             if (CanSkipTurn?.Invoke() == true) SkipTurnClicked?.Invoke();
@@ -101,6 +101,66 @@ namespace YgoCampaign.Game
             if (_skipRecap != null) Destroy(_skipRecap.gameObject);
             _skipRecap = null;
             SkipRecap = null;
+        }
+
+        // ---- Hold B to skip (JAK-116) -------------------------------------------------------------------------------------------
+
+        private RectTransform? _holdSkip, _holdSkipFill;
+        private Text? _holdSkipText;
+
+        /// <summary>
+        /// The controller's B held on the opponent's turn: a small panel near the bottom centre of the board, above the hint strip,
+        /// reading "Hold B to skip turn" (<paramref name="text"/>) with a bar filled to <paramref name="fraction"/> (0 to 1). Nothing
+        /// in it takes the pointer.
+        /// </summary>
+        public void ShowHoldSkip(float fraction, string text)
+        {
+            if (_holdSkip == null)
+            {
+                var panel = Ui.Rect("HoldSkip", _canvas);
+                panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0);
+                panel.pivot = new Vector2(0.5f, 0);
+                panel.anchoredPosition = new Vector2(0, 40);
+                panel.sizeDelta = new Vector2(420, 72);
+                Ui.Image(panel, new Color(0.04f, 0.07f, 0.12f, 0.94f)).raycastTarget = false;
+                var edge = panel.gameObject.AddComponent<Outline>();
+                edge.effectColor = new Color(0.5f, 0.75f, 1f, 0.7f);
+                edge.effectDistance = new Vector2(1.5f, -1.5f);
+                _holdSkipText = Ui.Text(Ui.Placed("Text", panel, new Vector2(0, 12), new Vector2(400, 32)), "", TextRole.Label, Color.white);
+                _holdSkipText.raycastTarget = false;
+                var track = Ui.Placed("Track", panel, new Vector2(0, -20), new Vector2(360, 10));
+                Ui.Image(track, new Color(1, 1, 1, 0.16f)).raycastTarget = false;
+                var fill = Ui.Rect("Fill", track);
+                fill.anchorMin = Vector2.zero;
+                fill.anchorMax = new Vector2(0, 1);
+                fill.offsetMin = fill.offsetMax = Vector2.zero;
+                Ui.Image(fill, Ui.Hex("#7CC4FF")).raycastTarget = false;
+                _holdSkip = panel;
+                _holdSkipFill = fill;
+            }
+            if (!_holdSkip.gameObject.activeSelf) _holdSkip.gameObject.SetActive(true);
+            _holdSkip.SetAsLastSibling();
+            if (_holdSkipText != null && !ReferenceEquals(_holdSkipText.text, text)) _holdSkipText.text = text;
+            float f = Mathf.Clamp01(fraction);
+            if (_holdSkipFill != null && Mathf.Abs(_holdSkipFill.anchorMax.x - f) > 0.0001f) _holdSkipFill.anchorMax = new Vector2(f, 1);
+        }
+
+        public void HideHoldSkip()
+        {
+            if (_holdSkip != null && _holdSkip.gameObject.activeSelf) _holdSkip.gameObject.SetActive(false);
+        }
+
+        /// <summary>For checks: the hold panel as shown (null when hidden): its words, its bar's fill (0 to 1), its rect (screen pixels), its text's size.</summary>
+        public (string text, float fill, Rect rect, int size)? DebugHoldSkip
+        {
+            get
+            {
+                if (_holdSkip == null || !_holdSkip.gameObject.activeInHierarchy || _holdSkipText == null || _holdSkipFill == null) return null;
+                var c = new Vector3[4];
+                _holdSkip.GetWorldCorners(c);
+                Vector2 a = RectTransformUtility.WorldToScreenPoint(null, c[0]), b = RectTransformUtility.WorldToScreenPoint(null, c[2]);
+                return (_holdSkipText.text, _holdSkipFill.anchorMax.x, Rect.MinMaxRect(a.x, a.y, b.x, b.y), _holdSkipText.fontSize);
+            }
         }
     }
 }

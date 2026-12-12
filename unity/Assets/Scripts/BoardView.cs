@@ -1550,6 +1550,7 @@ namespace YgoCampaign.Game
             if (details != null) LabelPill(Icons.Disc(root, new Vector2(x0 + next++ * spacing, y), "Details", () => OpenReader(details), size: 72));
             LabelPill(Icons.Disc(root, new Vector2(x0 + next * spacing, y), "Cancel", () => CloseActionMenu(true), size: 72));
             root.SetAsLastSibling();
+            PadPointerToFirst(root); // the Cursor style's pointer onto the first option when the pad's A opened them (JAK-116)
         }
 
         /// <summary>
@@ -1635,6 +1636,7 @@ namespace YgoCampaign.Game
                 _menuButtons[label] = act;
             }
             root.SetAsLastSibling();
+            PadPointerToFirst(root); // (as a card's options: the pointer onto View or the action, JAK-116)
         }
 
         /// <summary>The open pile menu's buttons by label (for checks).</summary>

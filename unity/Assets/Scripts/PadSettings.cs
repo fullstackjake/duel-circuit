@@ -89,6 +89,28 @@ namespace YgoCampaign.Game
 
         public static void ToggleStyle() => Style = Style == PadStyle.Cursor ? PadStyle.Highlight : PadStyle.Cursor;
 
+        /// <summary>
+        /// Says the style now ("Controller style: Cursor"), for about 2 seconds (ControllerSupport sets it: its overlay's message).
+        /// The Switch style button's hold and Settings' own toggle call it; a check setting <see cref="Style"/> doesn't.
+        /// </summary>
+        public static Action? Announcer;
+
+        /// <summary>Settings' Controller style row: the other style, and the message saying which.</summary>
+        public static void ToggleStyleAndSay()
+        {
+            ToggleStyle();
+            Announcer?.Invoke();
+        }
+
+        /// <summary>
+        /// For checks (`-padmutant fb:&lt;name&gt;`, JAK-116's -padcheck rows F1 to F6): one of the owner's 2026-12-12 controller changes
+        /// switched off ("" none): fb:pointer (the Cursor style's pointer stays put when a card's options open), fb:ydetails (Y opens
+        /// the phase bar or skips, as before), fb:bphases (B with nothing open does nothing), fb:holdskip (holding B never skips),
+        /// fb:holdswitch (a click of the Switch style button switches, as before), fb:headerdown (Down from the campaign's header
+        /// searches the whole screen, as before). Set by -padcheck from its -padmutant argument only.
+        /// </summary>
+        public static string DebugFbMutant = "";
+
         public static string StyleLabel(PadStyle style) => style == PadStyle.Highlight ? "Highlight" : "Cursor";
 
         public static string NamesLabel(PadNames names) => names switch

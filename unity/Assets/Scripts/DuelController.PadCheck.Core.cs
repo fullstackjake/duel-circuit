@@ -187,6 +187,57 @@ namespace YgoCampaign.Game
                     yield return Clean();
                 }
 
+                // ---- F5 (JAK-116). The Switch style button is a hold: a click changes nothing; held 0.6 s it switches, and the style's
+                //      message shows the new style's name (18 or more at 1080), then goes; Settings' toggle says it too -------------------
+                {
+                    PadSettings.Style = PadStyle.Cursor;
+                    _menu.Open();
+                    yield return Frames(4);
+                    _controller.DebugMoveTo(new Vector2(Screen.width / 2f, Screen.height / 2f));
+                    yield return Frames(3);
+                    // A click (3 frames down), then a wait longer than the hold.
+                    var s0 = PadSettings.Style;
+                    k.State(new GamepadState().WithButton(GamepadButton.LeftStick));
+                    yield return Frames(3);
+                    k.State(new GamepadState());
+                    yield return new WaitForSecondsRealtime(1.0f);
+                    var afterClick = PadSettings.Style;
+                    string clickMessage = ControllerSupport.DebugStyleMessage;
+                    // Held until the style changes (at most 2.5 s), the time measured.
+                    float pressAt = Time.realtimeSinceStartup;
+                    k.State(new GamepadState().WithButton(GamepadButton.LeftStick));
+                    float capAt = pressAt + 2.5f;
+                    while (PadSettings.Style == afterClick && Time.realtimeSinceStartup < capAt) yield return null;
+                    float heldFor = Time.realtimeSinceStartup - pressAt;
+                    var afterHold = PadSettings.Style;
+                    // Still held a while longer: one switch a hold, never two.
+                    yield return new WaitForSecondsRealtime(0.8f);
+                    var stillHeld = PadSettings.Style;
+                    k.State(new GamepadState());
+                    yield return Frames(2);
+                    string message = ControllerSupport.DebugStyleMessage;
+                    int size = ControllerSupport.DebugStyleMessageSize;
+                    yield return k.Shot("fb-style-message");
+                    // The message goes (about 2 s after it showed), waited for with a cap.
+                    float goneCap = Time.realtimeSinceStartup + 4f;
+                    while (ControllerSupport.DebugStyleMessage.Length > 0 && Time.realtimeSinceStartup < goneCap) yield return null;
+                    float shownFor = Time.realtimeSinceStartup - (pressAt + heldFor);
+                    bool gone = ControllerSupport.DebugStyleMessage.Length == 0;
+                    // Settings' own toggle: the message says the style it switched to.
+                    PadSettings.ToggleStyleAndSay();
+                    yield return Frames(2);
+                    var toggled = PadSettings.Style;
+                    string toggleMessage = ControllerSupport.DebugStyleMessage;
+                    string want = afterHold == PadStyle.Highlight ? "Controller style: Highlight" : "Controller style: Cursor";
+                    report($"F5. the Switch style button: a click left the style {afterClick} (was {s0}; message \"{clickMessage}\"); held, it switched to {afterHold} after {heldFor:0.00} s (still {stillHeld} 0.8 s later); "
+                           + $"the message \"{message}\" ({size} px at 1080) went after {shownFor:0.0} s ({gone}); Settings' toggle to {toggled} said \"{toggleMessage}\"",
+                        s0 == PadStyle.Cursor && afterClick == PadStyle.Cursor && clickMessage.Length == 0 && afterHold == PadStyle.Highlight && heldFor >= 0.55f && heldFor < 1.2f
+                        && stillHeld == PadStyle.Highlight && message == want && size >= 18 && gone && shownFor > 1.5f && shownFor < 3.2f
+                        && toggled == PadStyle.Cursor && toggleMessage == "Controller style: Cursor");
+                    PadSettings.Style = PadStyle.Highlight;
+                    yield return Clean();
+                }
+
                 // ---- X1. A screen that names itself (IPadSource): its id and kind, asked before the editor; a throwing source said once
                 //      and skipped; a destroyed MonoBehaviour source dropped; removed, the resolver goes on ----------------------------
                 {

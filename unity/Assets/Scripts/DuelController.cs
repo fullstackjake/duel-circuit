@@ -718,7 +718,9 @@ namespace YgoCampaign.Game
             _controller.Back += ControllerBack;
             // (An open Picker takes B, LB/RB, Y, Start and View itself: nothing under it acts. Picker.AnyOpen.)
             _controller.Page += delta => { if (Picker.AnyOpen) return; _padActs++; if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
-            // Y: the deck editor's favorite; in a duel, the phase bar on your turn, Skip to my turn on theirs.
+            // Y: the deck editor's favorite; in a duel (the board in front), the full card reader for the card you're on, as R3
+            // (JAK-116, owner 2026-12-12: it no longer opens the phase bar or skips; B does those now). The Highlight style's board
+            // takes it first, for the framed card (BoardView.Pad).
             _controller.North += () =>
             {
                 if (Picker.AnyOpen) return;
@@ -730,8 +732,13 @@ namespace YgoCampaign.Game
                 else if (_album.IsOpen) _album.ControllerView();
                 else if (_editor.IsOpen) _editor.ControllerFavorite();
                 else if (_bracketScreen.IsOpen) _bracketScreen.ControllerSkip();
-                else if (_human != null && CanSkipTurn()) _view.RequestSkip();
-                else if (_human != null) _view.OpenPhasePicker();
+                else if (PadSettings.DebugFbMutant == "fb:ydetails")
+                {
+                    // (The mutant: Y as before JAK-116.)
+                    if (_human != null && CanSkipTurn()) _view.RequestSkip();
+                    else if (_human != null) _view.OpenPhasePicker();
+                }
+                else if (_view.PadRoot is RectTransform board && PadFront(board)) _view.PadReadShown();
             };
             _controller.Pause += () => { if (Picker.AnyOpen) return; _padActs++; if (!_editor.IsOpen) { _paused = !_paused; UpdateControls(); } };
             // View: in the deck editor its More filters panel; in a duel the next explained term.
@@ -739,6 +746,8 @@ namespace YgoCampaign.Game
             // R3 (Read card): in a duel, the full card reader for the card the detail shows, or closes it (the Highlight style's
             // board takes it first, for the framed card: BoardView.Pad).
             _controller.Reader += () => { if (Picker.AnyOpen) return; _padActs++; if (!_editor.IsOpen && !_album.IsOpen && _view.PadRoot is RectTransform board && PadFront(board)) _view.PadReadShown(); };
+            // The Cursor style's hint line over a duel says what B and Y do there (ControllerBindings.DuelLegend).
+            ControllerSupport.DuelInFront = () => _human != null && !_editor.IsOpen && !_album.IsOpen && _view.PadRoot is RectTransform board && PadFront(board);
 #endif
             _view.AppendLog($"Loaded {_cardPack.Count} cards, {_roster.Count} characters, {_allDecks.Count} decks. ocgcore {Duel.CoreVersion}.");
             var art = CardView.Art!;
@@ -3066,6 +3075,9 @@ namespace YgoCampaign.Game
             WatchChainLesson();
             UpdateMusic();
             UpdateLessonPrep();
+#if ENABLE_INPUT_SYSTEM
+            PadHoldSkipUpdate(); // holding B on the opponent's turn (JAK-116)
+#endif
             if (ScreenOverBoard) _overBoardFrame = Time.frameCount;
             if (ContinueLessonJump()) return; // a lesson's jump to its key turn: nothing else of the duel moves meanwhile
             if (_runner == null || _duel == null || _runner.IsFinished || _editor.IsOpen || _browser.IsOpen
@@ -7014,8 +7026,26 @@ namespace YgoCampaign.Game
             else if (_view.ActionMenuOpen) _view.CloseActionMenu(returnFocus: true);
             else if (LessonPreparing || LessonShowing) LessonEscape(); // a lesson: cancel its preparing, close what's open, or leave
             else if (_weekendScreen.IsOpen) _weekendScreen.ControllerBack();
-            else _view.Prompt.Back();
+            // The phase bar B opened, in the Cursor style (the Highlight style's board closes it itself, BoardView.Pad): closed, the
+            // pointer back where it was (JAK-116).
+            else if (_view.PhasePickerOpen && BoardInFront) _view.ClosePhasePickerFromPad();
+            // Your turn's own decision with nothing over the field: the phase bar, on the current phase (JAK-116, owner 2026-12-12).
+            else if (_human != null && BoardInFront && _view.OpenPhasesByBack()) { }
+            else
+            {
+#if ENABLE_INPUT_SYSTEM
+                // Their turn with nothing asked and nothing over the field: holding B skips to your turn (DuelController.Pad).
+                bool hold = PadHoldSkipCan();
+#endif
+                _view.Prompt.Back();
+#if ENABLE_INPUT_SYSTEM
+                if (hold) PadHoldSkipStart();
+#endif
+            }
         }
+
+        /// <summary>The duel board is the screen in front (nothing over its middle: no menu, campaign screen, editor...).</summary>
+        private bool BoardInFront => _view != null && _view.PadRoot is RectTransform board && PadFront(board);
 
         /// <summary>When the game stops to ask "Chain?": Auto (the default), On or Off. A saved setting.</summary>
         public static ResponseMode ResponseSetting

@@ -890,8 +890,8 @@ namespace YgoCampaign.Game
             Heading("CONTROLLER");
             Row("Controller style", PadSettings.StyleLabel(PadSettings.Style),
                 "Highlight: the D-pad or left stick moves a frame from item to item, and A chooses. Cursor: the left stick moves a pointer "
-                + "that A clicks, and the D-pad jumps it.",
-                PadSettings.ToggleStyle);
+                + $"that A clicks, and the D-pad jumps it. Hold {ControllerBindings.Label(PadAction.SwitchStyle)} (Switch style) to swap them on any screen.",
+                PadSettings.ToggleStyleAndSay);
             Row("Button names", PadSettings.NamesLabel(PadSettings.Names),
                 "The names the button hints use. Auto: the controller's own (Xbox when it can't tell). The bottom button always chooses.",
                 () => PadSettings.Names = (PadNames)(((int)PadSettings.Names + 1) % 4), () => PadSettings.Names = (PadNames)(((int)PadSettings.Names + 3) % 4));
@@ -902,7 +902,7 @@ namespace YgoCampaign.Game
                 Row(ControllerBindings.Name(a), waiting ? "Press a button..." : ControllerBindings.Label(a), ControllerBindings.Help(a),
                     () => { if (ControllerBindings.Capturing == null) ControllerBindings.BeginCapture(a, Refresh); }, steps: false);
             }
-            Row("Reset buttons", "Reset", "Back to A select, B back, X right-click, Y extra, LB/RB pages, Start pause, LT ask, RT check field, View card terms, L3 switch style and R3 read card.",
+            Row("Reset buttons", "Reset", "Back to A select, B back, X right-click, Y extra, LB/RB pages, Start pause, LT ask, RT check field, View card terms, hold L3 switch style and R3 read card.",
                 ControllerBindings.Reset, steps: false);
             _rows.sizeDelta = new Vector2(0, y + 48);
         }

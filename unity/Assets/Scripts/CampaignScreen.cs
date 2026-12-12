@@ -306,7 +306,8 @@ namespace YgoCampaign.Game
             _builtTheme = T;
             _root = Ui.Overlay(transform, "Campaign", 12);
             Ui.Image(_root, T.Base);
-            Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), T.Deep);
+            _headerBar = Ui.Box(_root, 0, 0, 1920, 90); // (the header's zone's area: CampaignScreen.Pad)
+            Ui.Image(_headerBar, T.Deep);
             Typography.Strong(Ui.Text(Ui.Box(_root, 40, 0, 400, 90), "CAMPAIGN", TextRole.Title, T.Sign, TextAnchor.MiddleLeft));
             _dp = Ui.Text(Ui.Box(_root, 280, 0, 484, 90), "", TextRole.Heading, T.Gold, TextAnchor.MiddleLeft);
             _dp.supportRichText = true;

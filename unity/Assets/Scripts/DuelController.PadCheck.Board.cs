@@ -221,7 +221,8 @@ namespace YgoCampaign.Game
                     if (set.Prompt is IdlePrompt && !mstUsed) { wantDisc = "Activate"; return ("MST", () => HandView(PbMst), null); }
                     if (set.Prompt is BattlePrompt && !attacked) { wantDisc = "Attack"; return ("Blue-Eyes", () => MonsterView(0, PbBlueEyes), null); }
                     wantPhase = set.Prompt is IdlePrompt ? "Battle" : "End";
-                    return ("phases", () => _view.DebugPhaseDisc, GamepadButton.North);
+                    // (By pad: B with nothing open opens the phase bar, JAK-116; Y did before. By mouse: the turn disc.)
+                    return ("phases", () => _view.DebugPhaseDisc, GamepadButton.East);
                 }
                 return ("first " + Short(set.Title), () => _view.Dialogs.PadStart ?? ChoiceView(set, _ => true) ?? _view.Prompt.PadFirst(), null);
             }
@@ -236,6 +237,38 @@ namespace YgoCampaign.Game
             var notes = new Dictionary<string, string>();
             var oks = new Dictionary<string, bool>();
             void Note(string row, string text, bool ok) { notes[row] = text; oks[row] = ok; }
+            // F2's parts (JAK-116: Y reads the card), gathered from the rows that open each place; reported together.
+            var fbY = new List<string>();
+            bool fbYOk = true;
+            // A shot by its own name (JAK-116's: pad116-b-phases.png, pad116-hold-skip.png) in the run's folder.
+            IEnumerator FbShot(string name)
+            {
+                yield return new WaitForEndOfFrame();
+                var path = Path.Combine(k.Folder, name + ".png");
+                ScreenCapture.CaptureScreenshot(path);
+                Debug.Log($"pad check: screenshot {path}");
+                yield return null;
+                yield return null;
+            }
+            // Y on the framed card of a pile's viewer or picker (its root): the reader on that card; then Y (or B) closes it, the frame back inside.
+            IEnumerator FbReadIn(string what, RectTransform? root, GamepadButton closeWith)
+            {
+                var view = PadFocus.Current != null ? PadFocus.Current.GetComponent<CardView>() : null;
+                yield return Until(() => view != null && CardView.PointerCard == view && CardView.Hovered.code != 0, 1f);
+                uint want = view != null && CardView.PointerCard == view ? CardView.Hovered.code : 0;
+                var key = PadFocus.DebugCurrentKey;
+                yield return k.Press(GamepadButton.North);
+                yield return Until(() => _view.ReaderOpen, 1f);
+                yield return k.Frames(2);
+                uint shown = _view.ReaderDetail?.Shown?.Code ?? 0;
+                bool open = want != 0 && _view.ReaderOpen && shown == want && !_view.PhasePickerOpen;
+                yield return k.Press(closeWith);
+                yield return Until(() => !_view.ReaderOpen && root != null && PadFocus.Current != null && PadFocus.Current.IsChildOf(root), 1.5f);
+                yield return k.Frames(2);
+                bool back = !_view.ReaderOpen && root != null && root.gameObject.activeInHierarchy && PadFocus.Current != null && PadFocus.Current.IsChildOf(root);
+                fbY.Add($"{what} \"{key}\": Y opened the reader on its card ({open}: {shown}, the card {want}); {(closeWith == GamepadButton.North ? "Y" : "B")} closed it, the frame back inside ({back})");
+                fbYOk &= open && back;
+            }
             bool zoneShot = false;
             bool extrasDone = false, menuChecked = false, zoneChecked = false, targetChecked = false, yesnoChecked = false;
             string roamKey = "";
@@ -362,7 +395,7 @@ namespace YgoCampaign.Game
                     }
                     else
                     {
-                        if (padButton == GamepadButton.North)
+                        if (what == "phases")
                         {
                             yield return MouseClick(_view.DebugPhaseDisc);
                         }
@@ -444,14 +477,51 @@ namespace YgoCampaign.Game
                     Note("57a", $"R3 on {key} opened the reader on Blue-Eyes ({open}, the focus in it: {trapped} \"{PadFocus.DebugCurrentKey}\"); R3 again closed it, the focus back ({closed})",
                         open && trapped && closed);
                 }
-                // 58. The phase bar by Y: the focus on a lit phase, Left / Right among the lit ones, B closes it.
+                // F2 (JAK-116). Y on a hand card and on a field card opens the reader on that card (never the phase bar); Y again
+                // closes it, and so does B. (The Graveyard's viewer and a pile picker: ViewerRow and PickerRow.)
                 {
+                    var parts = new List<string>();
+                    bool ok = true;
+                    foreach (var (name, find, code, closeWith) in new (string, Func<RectTransform?>, uint, GamepadButton)[]
+                             { ("a hand card", () => HandView(PbStratos), PbStratos, GamepadButton.North), ("a field card", () => MonsterView(0, PbBlueEyes), PbBlueEyes, GamepadButton.East) })
+                    {
+                        yield return NavigateTo(find);
+                        var key = _view.DebugPadKey;
+                        yield return k.Press(GamepadButton.North);
+                        yield return Until(() => _view.ReaderOpen || _view.PhasePickerOpen, 1f);
+                        yield return k.Frames(2);
+                        bool open = _view.ReaderOpen && _view.ReaderDetail?.Shown?.Code == code;
+                        bool noPhases = !_view.PhasePickerOpen;
+                        yield return k.Press(closeWith);
+                        yield return Until(() => !_view.ReaderOpen, 1f);
+                        yield return k.Frames(3);
+                        bool closed = !_view.ReaderOpen && !_view.PhasePickerOpen && _view.Prompt.Current == set;
+                        parts.Add($"{name} {key}: Y opened the reader on it ({open}), no phase bar ({noPhases}); {(closeWith == GamepadButton.North ? "Y" : "B")} closed it ({closed})");
+                        ok &= navOk && open && noPhases && closed;
+                        if (_view.PhasePickerOpen) { yield return k.Press(GamepadButton.East); yield return k.Frames(3); }
+                    }
+                    fbY.AddRange(parts);
+                    fbYOk &= ok;
+                }
+                // 58a. The phase bar by B with nothing open (JAK-116: Y opened it before): the focus on the current phase, Left / Right
+                // among the phases, B closes it, the focus back on the card it left.
+                {
+                    yield return NavigateTo(() => HandView(PbStratos));
                     var keyBefore = _view.DebugPadKey;
-                    yield return k.Press(GamepadButton.North);
-                    yield return k.Frames(5);
+                    yield return k.Press(GamepadButton.East);
+                    yield return Until(() => _view.PhasePickerOpen && PadFocus.Current != null && PadFocus.Current == _view.DebugPhaseHere, 1.5f);
+                    yield return k.Frames(2);
                     var lit = _view.DebugPhasePicker();
                     string Label(RectTransform? rt) => rt == null ? "" : (rt.name == "Fill" && rt.parent != null ? rt.parent.name : rt.name).Replace("Disc ", "");
                     var a = Label(PadFocus.Current);
+                    bool onHere = PadFocus.Current != null && PadFocus.Current == _view.DebugPhaseHere;
+                    // F3: A on the current phase changes nothing (the bar stays, the decision stays, no answer).
+                    int answers0 = Answers();
+                    yield return k.Press(GamepadButton.South);
+                    yield return k.Frames(5);
+                    bool aNothing = _view.PhasePickerOpen && _view.Prompt.Current == set && Answers() == answers0 && Label(PadFocus.Current) == a;
+                    yield return new WaitForSecondsRealtime(0.25f);
+                    yield return FbShot("pad116-b-phases");
                     yield return k.Press(GamepadButton.DpadRight);
                     yield return k.Frames(2);
                     var b = Label(PadFocus.Current);
@@ -465,10 +535,23 @@ namespace YgoCampaign.Game
                     yield return Shot("phases");
                     bool inside = PadFocus.Current != null && _view.DebugPhasePickerRoot != null && PadFocus.Current.IsChildOf(_view.DebugPhasePickerRoot);
                     yield return k.Press(GamepadButton.East);
-                    yield return k.Frames(5);
+                    yield return Until(() => !_view.PhasePickerOpen && _view.DebugPadKey == keyBefore, 1.5f);
+                    yield return k.Frames(2);
                     bool closed = !_view.PhasePickerOpen && _view.Prompt.Current == set && _view.DebugPadKey == keyBefore;
-                    Note("58a", $"Y opened the phase bar ({string.Join(", ", lit)} lit) on \"{a}\"; Right \"{b}\", Right \"{c}\", Left \"{d}\" (inside {inside}); B closed it and the focus is back on \"{_view.DebugPadKey}\" ({closed})",
-                        lit.Count >= 2 && a == lit[0] && b == lit[1] && lit.Contains(c) && d == (c == b ? lit[0] : b) && inside && closed);
+                    Note("58a", $"B with nothing open opened the phase bar ({string.Join(", ", lit)} lit) on \"{a}\", the current phase ({onHere}); Right \"{b}\", Right \"{c}\", Left \"{d}\" (inside {inside}); B closed it and the focus is back on \"{_view.DebugPadKey}\" ({closed})",
+                        lit.Count >= 2 && onHere && !lit.Contains(a) && b == lit[0] && c == lit[1] && d == lit[0] && inside && closed);
+                    // F3: with the card's options open, B closes them and does NOT open the phase bar on the same press.
+                    yield return NavigateTo(() => HandView(PbStratos));
+                    yield return k.Press(GamepadButton.South);
+                    yield return Until(() => _view.ActionMenuOpen, 1f);
+                    bool menu = _view.ActionMenuOpen;
+                    yield return k.Press(GamepadButton.East);
+                    yield return k.Frames(6);
+                    bool menuOnly = !_view.ActionMenuOpen && !_view.PhasePickerOpen && _view.Prompt.Current == set && _view.DebugPadKey == keyBefore;
+                    Note("F3", $"your turn, nothing open: B opened the phase bar with the frame on the current phase \"{a}\" ({onHere}, not one a click goes to: {!lit.Contains(a)}); A there changed nothing ({aNothing}: {Answers() - answers0} answers); "
+                               + $"B closed it, the frame back on \"{keyBefore}\" ({closed}); with the card's options open ({menu}) B closed them and opened no phase bar ({menuOnly})",
+                        onHere && !lit.Contains(a) && a.Length > 0 && aNothing && closed && menu && menuOnly);
+                    if (_view.PhasePickerOpen) { yield return k.Press(GamepadButton.East); yield return k.Frames(3); }
                 }
                 // 58. Concede: your Deck asks, the focus starts on Keep playing (No), it's trapped there; B backs out, nothing conceded.
                 {
@@ -516,6 +599,142 @@ namespace YgoCampaign.Game
                     k.Mouse(k.Park, false);
                     yield return k.Frames(3);
                     yield return k.Press(GamepadButton.DpadUp);
+                }
+                // F1 (JAK-116; after row 64: the check's DebugMoveTo keeps the pointer up 10 s, row 64 unplugs the pad). The Cursor style: A on a playable hand card opens its options with the pointer over the first; B
+                // closes them and the pointer is back on the card.
+                {
+                    var card = HandView(PbStratos);
+                    string diagF1 = "";
+                    PadSettings.Style = PadStyle.Cursor;
+                    yield return k.Frames(3);
+                    string text = "no Stratos in hand";
+                    bool ok = false;
+                    if (card != null)
+                    {
+                        // High on the card (a hand card's top shows; its neighbours cover its middle).
+                        var point = card.Find("PadPoint") as RectTransform;
+                        var aim = point != null ? Centre(point) : RectTransformUtility.WorldToScreenPoint(null, card.TransformPoint(new Vector3(0, card.rect.height * 0.3f, 0) + (Vector3)card.rect.center));
+                        _controller.DebugMoveTo(aim);
+                        yield return k.Frames(6);
+                        string top = _view.DebugPadKeyOf(card) is string ck ? _view.DebugPadWhy(ck) : "-";
+                        int clicks0 = _view.DebugCardClicks;
+                        yield return k.Press(GamepadButton.South);
+                        yield return k.Frames(2);
+                        diagF1 = $"; clicks {_view.DebugCardClicks - clicks0}, pointer shown {ControllerSupport.DebugCursorShown}, owns {PadFocus.Owns}, highlight mode {ControllerSupport.HighlightMode}, at {_controller.CursorPosition}; {top}";
+                        yield return Until(() => _view.ActionMenuOpen, 1f);
+                        yield return k.Frames(3);
+                        var menu = _view.DebugActionMenu;
+                        bool opened = menu != null;
+                        var first = menu != null ? menu.GetComponentsInChildren<RectTransform>().Where(t => t.name.StartsWith("Disc ") && t.parent == menu).OrderBy(t => Centre(t).x).FirstOrDefault() : null;
+                        var fill = first != null ? Named(first, "Fill") ?? first : null;
+                        var at = _controller.CursorPosition;
+                        bool onFirst = fill != null && ScreenRect(fill).Contains(at) && ControllerSupport.DebugCursorShown;
+                        string firstName = first != null ? first.name.Replace("Disc ", "") : "(none)";
+                        var stratos = HandView(PbStratos);
+                        yield return k.Press(GamepadButton.East);
+                        yield return Until(() => !_view.ActionMenuOpen, 1f);
+                        // (The card lifts under the pointer as it comes back: waited for, at most 1 s.)
+                        yield return Until(() => HandView(PbStratos) is RectTransform v && ScreenRect(v).Contains(_controller.CursorPosition), 1f);
+                        yield return k.Frames(2);
+                        var back = _controller.CursorPosition;
+                        var cardNow = HandView(PbStratos);
+                        bool onCard = cardNow != null && ScreenRect(cardNow).Contains(back);
+                        bool closed = !_view.ActionMenuOpen && !_view.PhasePickerOpen && _view.Prompt.Current == set;
+                        text = $"A on Stratos at {aim}{diagF1} opened its options ({opened}); the pointer {at} over the first, \"{firstName}\" ({onFirst}); B closed them ({closed}), the pointer back on the card ({onCard}: {back})";
+                        ok = opened && onFirst && firstName.Length > 0 && closed && onCard;
+                    }
+                    Note("F1", "the Cursor style: " + text, ok);
+                    if (_view.ActionMenuOpen) { _view.CloseActionMenu(); yield return k.Frames(2); }
+                    if (_view.PhasePickerOpen) { _view.ClosePhasePicker(); yield return k.Frames(2); }
+                    PadSettings.Style = PadStyle.Highlight;
+                    yield return k.Frames(3);
+                    yield return k.Engage();
+                    yield return NavigateTo(() => HandView(PbStratos));
+                }
+                // F2c / F3c (JAK-116 follow-up: the owner plays in the Cursor style). F2c: the pointer on a card, Y opens the reader on
+                // THAT card (each read follows a read of the other card, so a stale detail would show); Y or B closes it; no phase bar.
+                // F3c: B with nothing open opens the phase bar with the pointer over the current phase; A there changes nothing; B
+                // closes it and the pointer goes back; with a card's options open B closes only them.
+                {
+                    PadSettings.Style = PadStyle.Cursor;
+                    yield return k.Frames(3);
+                    Vector2? HandAim() => HandView(PbStratos) is RectTransform v ? (v.Find("PadPoint") is RectTransform p ? Centre(p) : RectTransformUtility.WorldToScreenPoint(null, v.TransformPoint(new Vector3(0, v.rect.height * 0.3f, 0) + (Vector3)v.rect.center))) : (Vector2?)null;
+                    Vector2? FieldAim() => MonsterView(0, PbBlueEyes) is RectTransform v ? Centre(v) : (Vector2?)null;
+                    // F2c.
+                    var parts = new List<string>();
+                    bool okY = true;
+                    foreach (var (name, aimAt, code, closeWith) in new (string, Func<Vector2?>, uint, GamepadButton)[]
+                             { ("a field card", FieldAim, PbBlueEyes, GamepadButton.North), ("a hand card", HandAim, PbStratos, GamepadButton.North),
+                               ("a field card", FieldAim, PbBlueEyes, GamepadButton.East), ("a hand card", HandAim, PbStratos, GamepadButton.East) })
+                    {
+                        if (aimAt() is not Vector2 aim) { parts.Add($"{name}: not on the board"); okY = false; continue; }
+                        _controller.DebugMoveTo(aim);
+                        yield return k.Frames(6);
+                        yield return new WaitForSecondsRealtime(0.15f);
+                        yield return k.Press(GamepadButton.North);
+                        yield return Until(() => _view.ReaderOpen || _view.PhasePickerOpen, 1f);
+                        yield return k.Frames(2);
+                        var shown = _view.ReaderDetail?.Shown;
+                        bool open = _view.ReaderOpen && shown?.Code == code;
+                        bool noPhases = !_view.PhasePickerOpen;
+                        yield return k.Press(closeWith);
+                        yield return Until(() => !_view.ReaderOpen, 1f);
+                        yield return k.Frames(4);
+                        bool closed = !_view.ReaderOpen && !_view.PhasePickerOpen && !_view.ActionMenuOpen && _view.Prompt.Current == set;
+                        parts.Add($"{name} at {aim}: Y opened the reader on it ({open}: {shown?.Name ?? "nothing"}), no phase bar ({noPhases}); {(closeWith == GamepadButton.North ? "Y" : "B")} closed it, nothing else opened ({closed})");
+                        okY &= open && noPhases && closed;
+                        if (_view.ReaderOpen) { _view.CloseReader(); yield return k.Frames(2); }
+                        if (_view.PhasePickerOpen) { _view.ClosePhasePicker(); yield return k.Frames(2); }
+                    }
+                    Note("F2c", "the Cursor style: " + string.Join("; ", parts), okY && parts.Count == 4);
+                    // F3c.
+                    string text = "no Stratos in hand";
+                    bool ok = false;
+                    if (HandAim() is Vector2 from)
+                    {
+                        _controller.DebugMoveTo(from);
+                        yield return k.Frames(6);
+                        var at0 = _controller.CursorPosition;
+                        yield return k.Press(GamepadButton.East);
+                        yield return Until(() => _view.PhasePickerOpen && _view.DebugPhaseHere is RectTransform h && ScreenRect(h).Contains(_controller.CursorPosition), 1.5f);
+                        yield return k.Frames(2);
+                        bool opened = _view.PhasePickerOpen;
+                        var here = _view.DebugPhaseHere;
+                        string hereName = here == null ? "(none)" : (here.name == "Fill" && here.parent != null ? here.parent.name : here.name).Replace("Disc ", "");
+                        var onAt = _controller.CursorPosition;
+                        bool onHere = here != null && ScreenRect(here).Contains(onAt) && ControllerSupport.DebugCursorShown;
+                        int answers0 = Answers();
+                        yield return k.Press(GamepadButton.South);
+                        yield return k.Frames(6);
+                        bool aNothing = _view.PhasePickerOpen && _view.Prompt.Current == set && Answers() == answers0;
+                        yield return k.Press(GamepadButton.East);
+                        yield return Until(() => !_view.PhasePickerOpen, 1f);
+                        yield return k.Frames(3);
+                        var back = _controller.CursorPosition;
+                        bool closed = !_view.PhasePickerOpen && _view.Prompt.Current == set;
+                        bool backThere = Vector2.Distance(back, at0) <= 4f;
+                        // With a card's options open (A on the hand card), B closes them only.
+                        _controller.DebugMoveTo(from);
+                        yield return k.Frames(6);
+                        yield return k.Press(GamepadButton.South);
+                        yield return Until(() => _view.ActionMenuOpen, 1f);
+                        yield return k.Frames(2);
+                        bool menu = _view.ActionMenuOpen;
+                        yield return k.Press(GamepadButton.East);
+                        yield return k.Frames(6);
+                        bool menuOnly = menu && !_view.ActionMenuOpen && !_view.PhasePickerOpen && _view.Prompt.Current == set;
+                        text = $"B with nothing open opened the phase bar ({opened}) with the pointer {onAt} over the current phase \"{hereName}\" ({onHere}); A there changed nothing ({aNothing}: {Answers() - answers0} answers); "
+                               + $"B closed it ({closed}), the pointer back at {back} from {at0} ({backThere}); with the card's options open ({menu}) B closed them and opened no phase bar ({menuOnly})";
+                        ok = opened && onHere && aNothing && closed && backThere && menuOnly;
+                    }
+                    Note("F3c", "the Cursor style: " + text, ok);
+                    if (_view.ActionMenuOpen) { _view.CloseActionMenu(); yield return k.Frames(2); }
+                    if (_view.PhasePickerOpen) { _view.ClosePhasePicker(); yield return k.Frames(2); }
+                    if (_view.ReaderOpen) { _view.CloseReader(); yield return k.Frames(2); }
+                    PadSettings.Style = PadStyle.Highlight;
+                    yield return k.Frames(3);
+                    yield return k.Engage();
+                    yield return NavigateTo(() => HandView(PbStratos));
                 }
                 // 58. A yes/no (staged over the decision, as -boardcheck stages its long one): the focus starts on Yes (the first as
                 // drawn) and stays in it; then "Use which effect?" (staged): LB / RB switch its tabs, the focus on OK. Nothing answered.
@@ -716,6 +935,8 @@ namespace YgoCampaign.Game
                 yield return k.Frames(5);
                 var root = _view.DebugPileViewerRoot;
                 bool inside = root != null && PadFocus.Current != null && PadFocus.Current.IsChildOf(root);
+                // F2: Y on the picker's framed card reads it; B closes the reader only.
+                yield return FbReadIn("a pile picker's card", root, GamepadButton.East);
                 var first = PadFocus.DebugCurrentKey;
                 yield return k.Press(GamepadButton.DpadRight);
                 var second = PadFocus.DebugCurrentKey;
@@ -736,6 +957,9 @@ namespace YgoCampaign.Game
                 var root = _view.DebugPileViewerRoot;
                 bool open = _view.PileViewerOpen;
                 bool inside = root != null && PadFocus.Current != null && PadFocus.Current.IsChildOf(root) && PadFocus.Current.GetComponent<CardView>() != null;
+                // F2: Y on a Graveyard card inside its viewer reads it; Y again closes the reader only.
+                if (inside) yield return FbReadIn("a Graveyard card in its viewer", root, GamepadButton.North);
+                else { fbY.Add("a Graveyard card in its viewer: the viewer's frame was not on a card"); fbYOk = false; }
                 yield return k.Press(GamepadButton.DpadRight);
                 bool still = root != null && PadFocus.Current != null && PadFocus.Current.IsChildOf(root);
                 yield return k.Press(GamepadButton.East);
@@ -1221,7 +1445,7 @@ namespace YgoCampaign.Game
                         yield return Shot(name);
                     }
                     yield return StripRow();
-                    yield return k.Press(GamepadButton.North);
+                    yield return k.Press(GamepadButton.East); // (B with nothing open: the phase bar, JAK-116)
                     yield return new WaitForSecondsRealtime(0.3f);
                     yield return Shot("phases");
                     yield return k.Press(GamepadButton.East);
@@ -1252,6 +1476,78 @@ namespace YgoCampaign.Game
                 if (Screen.width != w0 || Screen.height != h0) Screen.SetResolution(w0, h0, m0);
             }
             yield return Size(w0, h0, m0);
+
+            // ---- F4 (JAK-116). Their turn, nothing asked: a tap of B does nothing; held, a panel "Hold B to skip turn" with a bar that
+            //      rises; let go at about 1 s nothing is skipped; held 1.5 s the turn is skipped, exactly once --------------------------
+            // F4c (JAK-116 follow-up): the same in the Cursor style.
+            foreach (var (fRow, fStyle) in new[] { ("F4", PadStyle.Highlight), ("F4c", PadStyle.Cursor) })
+            {
+                PadSettings.Style = fStyle;
+                PadFocus.DebugReset();
+                Stage();
+                speedIndex = 0;
+                UpdateControls();
+                yield return Until(() => _board.Turn >= 1, 20);
+                yield return k.Engage();
+                // (Their turn held with nothing asked, chains declined by B as the pad run does.)
+                float until = Time.realtimeSinceStartup + 20;
+                while (Time.realtimeSinceStartup < until && _board.TurnPlayer == 1)
+                {
+                    var pending = _view.Prompt.Current;
+                    if (pending == null) { _paused = true; yield return k.Frames(3); if (_view.Prompt.Current == null) break; _paused = false; continue; }
+                    if ((pending.IsChain || _view.Dialogs.Kind == "chain") && pending.CanCancel) { yield return k.Frames(3); yield return k.Press(GamepadButton.East); yield return k.Frames(3); }
+                    else break;
+                }
+                bool ready = _paused && _view.Prompt.Current == null && _board.TurnPlayer == 1 && CanSkipTurn() && _view.NothingOverField;
+                int skips0 = DebugHoldSkips;
+                float Now() => Time.realtimeSinceStartup;
+                // A tap.
+                yield return k.Press(GamepadButton.East);
+                yield return new WaitForSecondsRealtime(0.6f);
+                bool tapNothing = !SkipState.running && DebugHoldSkips == skips0 && _view.DebugHoldSkip == null && _board.TurnPlayer == 1;
+                // Held, let go at about 1 s.
+                k.State(new GamepadState().WithButton(GamepadButton.East));
+                float t0 = Now();
+                yield return Until(() => _view.DebugHoldSkip != null, 1f);
+                var early = _view.DebugHoldSkip;
+                float earlyAt = Now() - t0;
+                yield return Until(() => Now() - t0 >= 0.6f, 1f);
+                var mid = _view.DebugHoldSkip;
+                float midAt = Now() - t0;
+                if (fStyle == PadStyle.Highlight) yield return FbShot("pad116-hold-skip");
+                yield return Until(() => Now() - t0 >= 1.0f, 1f);
+                var late = _view.DebugHoldSkip;
+                k.State(new GamepadState());
+                float shortHold = Now() - t0;
+                yield return k.Frames(3);
+                bool hidden = _view.DebugHoldSkip == null;
+                yield return new WaitForSecondsRealtime(0.6f);
+                bool shortNothing = !SkipState.running && DebugHoldSkips == skips0 && _view.DebugHoldSkip == null && _board.TurnPlayer == 1;
+                // Held 1.5 s: skipped, once (held on half a second more: still once).
+                k.State(new GamepadState().WithButton(GamepadButton.East));
+                float t1 = Now();
+                yield return Until(() => DebugHoldSkips > skips0 || SkipState.running, 3f);
+                float took = Now() - t1;
+                bool skipped = SkipState.running || _board.TurnPlayer == 0;
+                yield return new WaitForSecondsRealtime(0.5f);
+                k.State(new GamepadState());
+                yield return k.Frames(3);
+                int fired = DebugHoldSkips - skips0;
+                // The panel: the pad's B label, 18 px or more at 1080, near the bottom centre, above the hint strip, over no prompt.
+                string want = $"Hold {ControllerBindings.Label(PadAction.Back)} to skip turn";
+                var legend = ControllerSupport.Instance?.Overlay?.Find("Legend") as RectTransform;
+                Rect? strip = legend != null && legend.gameObject.activeInHierarchy ? ScreenRect(legend) : (Rect?)null;
+                bool placed = mid is { } hp && Mathf.Abs(hp.rect.center.x - Screen.width / 2f) <= 2f && hp.rect.yMin < Screen.height * 0.25f
+                              && (strip is not Rect hs || hp.rect.yMin >= hs.yMax - 1f || hp.rect.xMax <= hs.xMin || hp.rect.xMin >= hs.xMax)
+                              && !(_view.DebugPromptRoot.gameObject.activeInHierarchy && ScreenRect(_view.DebugPromptRoot).Overlaps(hp.rect));
+                bool panelOk = early is { } he && mid is { } hm && late is { } hl && he.text == want && he.size >= 18 && hm.fill > he.fill + 0.1f && hl.fill > hm.fill
+                               && Mathf.Abs(hm.fill - midAt / 1.5f) < 0.12f && placed;
+                Note(fRow, $"{(fStyle == PadStyle.Cursor ? "the Cursor style: " : "")}their turn, nothing asked (ready {ready}): a tap of B did nothing ({tapNothing}); held, the panel \"{early?.text}\" ({early?.size} px) showed at {earlyAt:0.00} s, its bar {early?.fill:0.00} -> {mid?.fill:0.00} at {midAt:0.00} s -> {late?.fill:0.00} "
+                           + $"(at {mid?.rect}, the strip {strip}; placed {placed}); let go at {shortHold:0.00} s: hidden ({hidden}), nothing skipped ({shortNothing}); held again: skipped after {took:0.00} s ({skipped}), {fired} time(s)",
+                    ready && tapNothing && panelOk && hidden && shortHold < 1.4f && shortNothing && skipped && fired == 1 && took >= 1.4f && took < 2.2f);
+                _paused = true;
+                PadSettings.Style = PadStyle.Highlight;
+            }
 
             foreach (var row in new[] { "49", "50", "51", "52", "53", "54", "105", "106", "107", "108", "109" })
                 report($"{row}. {(notes.TryGetValue(row, out var t) ? t : "(not reached in the pad run)")}", oks.TryGetValue(row, out var ok) && ok);
@@ -1526,6 +1822,15 @@ namespace YgoCampaign.Game
             report($"62. the hint strip keeps clear of the hand and the decision list: {string.Join("; ", stripNotes)}", stripOk && stripNotes.Count >= 2
                 && stripNotes.Any(n => n.StartsWith("1280x720")) && stripNotes.Any(n => n.StartsWith("1920x1080")));
             report($"64. {(notes.TryGetValue("64", out var m) ? m : "(not reached)")}", oks.TryGetValue("64", out var mo) && mo);
+            // JAK-116 (owner 2026-12-12): F1 the Cursor style's pointer on a card's first option, F2 Y reads the card, F3 B opens the
+            // phase bar on the current phase, F4 holding B skips their turn. (F5: the Core rows; F6: the Campaign rows.)
+            report($"F1. {(notes.TryGetValue("F1", out var f1) ? f1 : "(not reached in the pad run)")}", oks.TryGetValue("F1", out var f1o) && f1o);
+            report($"F2. Y reads the card in a duel: {(fbY.Count > 0 ? string.Join("; ", fbY) : "(not reached)")}", fbYOk && fbY.Count == 4);
+            report($"F3. {(notes.TryGetValue("F3", out var f3) ? f3 : "(not reached in the pad run)")}", oks.TryGetValue("F3", out var f3o) && f3o);
+            report($"F4. {(notes.TryGetValue("F4", out var f4) ? f4 : "(not reached)")}", oks.TryGetValue("F4", out var f4o) && f4o);
+            // The same rows in the Cursor style, the one the owner plays in (JAK-116 follow-up).
+            foreach (var row in new[] { "F2c", "F3c", "F4c" })
+                report($"{row}. {(notes.TryGetValue(row, out var t) ? t : "(not reached)")}", oks.TryGetValue(row, out var ok) && ok);
             yield return k.Frames(2);
             var wanted = new[] { "hand", "monster", "opponent", "target", "yesno", "phases", "tag" };
             var missing = wanted.SelectMany(w => new[] { $"pad-board-{w}-1280x720.png", $"pad-board-{w}-1920x1080.png" }).Where(f => !boardShots.Any(s => s.EndsWith(f)) || !File.Exists(Path.Combine(k.Folder, f))).ToList();

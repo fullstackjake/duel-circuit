@@ -14,6 +14,9 @@ namespace YgoCampaign.Game
     /// the header button that opened it; B on the hub itself runs the header's Menu. Kit's bus (the Road's own overlay) names
     /// itself as "road" (<see cref="RoadPad"/>): LB / RB its four tabs, B its Back one step at a time. The hub's tooltips on
     /// things nothing clicks carry a <see cref="PadHoverStop"/> (<see cref="PadStop"/>).
+    /// Since JAK-116 the header's buttons are a zone too ("header"): Left / Right walk them, Down goes to the next-up Duel (else the
+    /// district tabs, else the circuit list); the detail panel's Up goes to the header and its Down to the day strip, whose Up
+    /// comes back to the detail panel's last row.
     /// </summary>
     public sealed partial class CampaignScreen
     {
@@ -66,22 +69,112 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
             if (_root == null) return;
             var list = _circuitList.parent as RectTransform ?? _circuitList;
-            var detail = new PadZone { Id = "detail", Area = _detail, StartAt = NextUpDuel };
+            // JAK-116 (owner 2026-12-12): the detail panel sits between the header and the day strip. Up from its first row: the
+            // header; Down from its last row (YOUR DECK and its buttons): the day strip, whose Up comes back to that last row. (Down
+            // from the header: the next-up Duel, IPadScreen.PadMove below.)
+            bool headerDown = PadSettings.DebugFbMutant != "fb:headerdown";
+            var detail = new PadZone { Id = "detail", Area = _detail, StartAt = NextUpDuel, Up = headerDown ? "header" : null, Down = headerDown ? "strip" : null };
             var tabs = new PadZone { Id = "tabs", Area = (RectTransform)_districts.transform };
-            var circuits = new PadZone { Id = "list", Area = list };
-            var zones = new System.Collections.Generic.List<PadZone>(5);
+            // (Up from the list's top: the district tabs over it, when shown; the header no longer passes Down through them.)
+            var circuits = new PadZone { Id = "list", Area = list, Up = headerDown ? "tabs" : null };
+            var zones = new System.Collections.Generic.List<PadZone>(7);
             var panel = PanelRoot;
             if (panel != null && DebugPadMutant != "m:panels") zones.Add(new PadZone { Id = "panel", Area = panel, StartAt = PanelStart });
             zones.Add(detail);
             zones.Add(tabs);
             zones.Add(circuits);
+            // The header's buttons (the wallet, Guests to Trader, Menu): a zone of their own, listed (they sit on the root among the
+            // rest), keyed as the frame always knew them. Left / Right walk them.
+            if (headerDown && _headerBar != null) zones.Add(new PadZone { Id = "header", Area = _headerBar, Items = HeaderItems });
             // The day strip at the bottom (the chip's stop, Overtime, Close up, the Weekend Cup, the note's OK): a zone of its own, so
             // the header's things (outside every zone) never find the chip below them first and stop reaching the district tabs.
-            if (_dayStrip != null) zones.Add(new PadZone { Id = "strip", Area = _dayStrip });
+            if (_dayStrip != null) zones.Add(new PadZone { Id = "strip", Area = _dayStrip, Up = headerDown ? "detail" : null });
             // The day's note (on the root, over everything when it shows): its OK a zone of its own for the same reason.
             if (_dayNote != null) zones.Add(new PadZone { Id = "note", Area = _dayNote });
             PadFocus.Zones(_root, zones.ToArray());
             PadFocus.Register(this);
+#endif
+        }
+
+        /// <summary>The header's bar (its zone's area; the buttons sit on the root, over it).</summary>
+        private RectTransform? _headerBar;
+
+        private readonly System.Collections.Generic.List<(string key, RectTransform rt)> _headerItems = new System.Collections.Generic.List<(string, RectTransform)>();
+        /// <summary>Each header button's key as last made, with what it was made from (its place and label): made again only on a change.</summary>
+        private readonly System.Collections.Generic.Dictionary<RectTransform, (Vector2 at, string? label, string key)> _headerKeys =
+            new System.Collections.Generic.Dictionary<RectTransform, (Vector2, string?, string)>();
+
+        /// <summary>
+        /// The header zone's items (JAK-116): the wallet line, Guests to Trader as shown, then Menu; keyed as PadFocus keys a found
+        /// thing (so the frame's memory of them is as it was). Made without garbage while nothing in the header changes.
+        /// </summary>
+        private System.Collections.Generic.IReadOnlyList<(string key, RectTransform rt)> HeaderItems()
+        {
+            _headerItems.Clear();
+#if ENABLE_INPUT_SYSTEM
+            void Add(RectTransform? rt)
+            {
+                if (rt == null || !rt.gameObject.activeInHierarchy) return;
+                var text = rt.GetComponentInChildren<Text>();
+                string? label = text != null ? text.text : null;
+                var at = rt.anchoredPosition;
+                if (!_headerKeys.TryGetValue(rt, out var known) || known.at != at || !ReferenceEquals(known.label, label))
+                {
+                    known = (at, label, PadFocus.GenericKey(rt, rt, _root));
+                    _headerKeys[rt] = known;
+                }
+                _headerItems.Add((known.key, rt));
+            }
+            Add(_walletButton);
+            for (int i = 0; i < _nav.Length; i++) Add(_nav[i]);
+            Add(_menuButton);
+#endif
+            return _headerItems;
+        }
+
+        /// <summary>
+        /// Down from a header button (JAK-116, owner 2026-12-12): the detail panel's start (the next-up Duel), else the district
+        /// tabs, else the circuit list; never the day strip below them. False: not on a header button (PadFocus moves as usual).
+        /// </summary>
+        private bool PadHeaderDown(RectTransform current)
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (PadSettings.DebugFbMutant == "fb:headerdown") return false;
+            bool header = current == _walletButton || current == _menuButton;
+            for (int i = 0; !header && i < _nav.Length; i++) header = current == _nav[i];
+            if (!header) return false;
+            if (NextUpDuel() is RectTransform duel && PadFocus.FocusIfItem(duel)) return true;
+            if (FirstItemIn(_detail)) return true;
+            if (_districts != null && _districts.activeInHierarchy)
+            {
+                var shown = _alleyView ? _alleyTab : _libraryView ? _libraryTab : _circuitsTab;
+                if (shown != null && PadFocus.FocusIfItem((RectTransform)shown.transform)) return true;
+                if (FirstItemIn((RectTransform)_districts.transform)) return true;
+            }
+            if (FirstItemIn(_circuitList)) return true;
+            return false;
+#else
+            return false;
+#endif
+        }
+
+        /// <summary>The frame onto the first item under <paramref name="area"/> in reading order (top row first); false: none there.</summary>
+        private static bool FirstItemIn(RectTransform? area)
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (area == null || !area.gameObject.activeInHierarchy) return false;
+            RectTransform? first = null;
+            Vector2 best = default;
+            foreach (var b in area.GetComponentsInChildren<Selectable>())
+            {
+                var rt = (RectTransform)b.transform;
+                if (!b.IsInteractable() || !PadFocus.IsItem(rt)) continue;
+                var c = RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(rt.rect.center));
+                if (first == null || c.y > best.y + 8 || (Mathf.Abs(c.y - best.y) <= 8 && c.x < best.x)) { first = rt; best = c; }
+            }
+            return first != null && PadFocus.FocusIfItem(first);
+#else
+            return false;
 #endif
         }
 
@@ -193,6 +286,8 @@ namespace YgoCampaign.Game
         bool IPadScreen.PadMove(Vector2Int dir, bool repeat)
         {
 #if ENABLE_INPUT_SYSTEM
+            // Down from the header: the duelists (the next-up Duel), not the day strip a search would find (JAK-116).
+            if (dir.y < 0 && dir.x == 0 && !repeat && !PanelOpen && PadFocus.Current is RectTransform from && ArrowNav.InFront(_root, from) && PadHeaderDown(from)) return true;
             if (dir.x == 0 || _partnerStep == null || repeat || PanelOpen) return false;
             var current = PadFocus.Current;
             if (current != null && !ArrowNav.InFront(_root, current)) return false;
@@ -391,6 +486,16 @@ namespace YgoCampaign.Game
         /// <summary>For checks: YOUR DECK's "&gt;" arrow and its select box.</summary>
         public RectTransform? DebugDeckNext => _deckNext;
         public RectTransform? DebugDeckBox => _deckBox;
+        /// <summary>For checks (JAK-116): the header zone's buttons as listed now; the detail panel; the day strip (null when not shown).</summary>
+        public System.Collections.Generic.List<RectTransform> DebugHeaderButtons()
+        {
+            var list = new System.Collections.Generic.List<RectTransform>();
+            foreach (var (_, rt) in HeaderItems()) list.Add(rt);
+            return list;
+        }
+        public RectTransform DebugDetail => _detail;
+        public RectTransform? DebugDayStrip => _dayStrip;
+
         /// <summary>For checks: the next-up Duel button the Highlight style starts on.</summary>
         public RectTransform? DebugNextUpDuel => NextUpDuel();
         /// <summary>For checks: the partner deck stepper's arrows (null when not drawn).</summary>

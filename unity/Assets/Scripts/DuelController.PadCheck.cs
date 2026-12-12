@@ -55,7 +55,8 @@ namespace YgoCampaign.Game
             }
         }
 
-        /// <summary>`-padrows &lt;part&gt;` (only with -padcheck): "editor", "core", "scenes", "campaign", "album", or "" (every row).</summary>
+        /// <summary>`-padrows &lt;part&gt;` (only with -padcheck): "editor", "core", "scenes", "campaign", "album", "board" (the duel board's
+        /// rows, JAK-116), or "" (every row).</summary>
         private static string PadRowsArg
         {
             get
@@ -75,9 +76,16 @@ namespace YgoCampaign.Game
                 int at = Array.IndexOf(args, "-padrows");
                 if (at < 0) return null;
                 if (at + 1 >= args.Length || args[at + 1].StartsWith("-", StringComparison.Ordinal)) return "(no value)";
-                return args[at + 1] is "editor" or "core" or "scenes" or "campaign" or "album" ? null : args[at + 1];
+                return args[at + 1] is "editor" or "core" or "scenes" or "campaign" or "album" or "board" ? null : args[at + 1];
             }
         }
+
+        /// <summary>JAK-116's mutants (`-padmutant fb:&lt;name&gt;`) and the row each must fail.</summary>
+        private static string PadFbMutantRow(string mutant) => mutant switch
+        {
+            "fb:pointer" => "F1", "fb:ydetails" => "F2", "fb:bphases" => "F3", "fb:holdskip" => "F4", "fb:holdswitch" => "F5", "fb:headerdown" => "F6",
+            _ => "(none: an unknown fb: name)",
+        };
 
         /// <summary>A C4c part's rows alone (`-padrows core|scenes|campaign|album`): only those, then row 99.</summary>
         private static bool PadPartOnly => PadRowsArg is "core" or "scenes" or "campaign" or "album";
@@ -355,6 +363,7 @@ namespace YgoCampaign.Game
                     foreach (var device in InputSystem.devices.ToList())
                         if (device.name.StartsWith("PadCheck", StringComparison.Ordinal)) InputSystem.RemoveDevice(device);
                     PadSettings.DebugSavedStyle = null; // (row 56's reader, were it stopped mid-row)
+                    PadSettings.DebugFbMutant = "";
                     PadSettings.Persist = false;
                     PadSettings.Reload();
                     PadSettings.Style = PadStyle.Cursor;
@@ -373,7 +382,7 @@ namespace YgoCampaign.Game
             string? refused = mods.Length == 0 ? "-mods <an empty scratch folder> is required"
                 : IsGameModsFolder(mods) ? $"-mods is one of the game's own mods folders (\"{mods}\")"
                 : File.Exists(_campaign.SavePath) || _campaign.Profile != null ? $"-mods already holds a save (\"{_campaign.SavePath}\"): give a fresh scratch folder"
-                : PadRowsBad is string badRows ? $"-padrows {badRows} names no rows (editor, core, scenes, campaign or album)"
+                : PadRowsBad is string badRows ? $"-padrows {badRows} names no rows (editor, core, scenes, campaign, album or board)"
                 : null;
             if (refused != null)
             {
@@ -487,7 +496,13 @@ namespace YgoCampaign.Game
             // `-padrows editor` (a mutant's quick run): only row 17, the editor rows (74 to 98) and the window row.
             DeckEditor.DebugMutant = PadMutantArg; // (a mutant run: from row 17 on; the editor rows set it again and clear it)
             PadMarkerMutants(PadMutantArg); // (the marker's mutants, JAK-97: rows 100 to 108)
+            // JAK-116's mutants (`-padmutant fb:<name>`, rows F1 to F6): one of the owner's 2026-12-12 changes off for the whole run.
+            PadSettings.DebugFbMutant = PadMutantArg.StartsWith("fb:", StringComparison.Ordinal) ? PadMutantArg : "";
+            if (PadSettings.DebugFbMutant.Length > 0)
+                Debug.Log($"pad check: MUTANT \"{PadSettings.DebugFbMutant}\" (one JAK-116 change off for this run: row {PadFbMutantRow(PadSettings.DebugFbMutant)} must fail)");
             if (PadEditorOnly) goto editorRow17;
+            // `-padrows board` (a mutant's quicker run): only the duel board's rows (49 to 73, F1 to F4) and the window row.
+            if (PadRowsArg == "board") goto boardRows;
             // `-padrows core` (scenes, campaign, album): only that part's rows, on a campaign made for them, and the window row.
             if (PadPartOnly)
             {
@@ -663,8 +678,18 @@ namespace YgoCampaign.Game
                     shownBefore && hidden && stayedHidden && restored == key && shownAfter && key.Length > 0);
             }
 
-            // ---- 6. The Switch style button (L3) flips both ways; the hints follow ------------------------------------------
+            // ---- 6. The Switch style button (L3), held (JAK-116: a click does nothing), flips both ways; the hints follow -------
             {
+                // Held until the style changes (at most 2 s; the switch needs 0.6 s), then let go.
+                IEnumerator HoldSwitch()
+                {
+                    var was = PadSettings.Style;
+                    PadState(new GamepadState().WithButton(GamepadButton.LeftStick));
+                    float until = Time.realtimeSinceStartup + 2f;
+                    while (PadSettings.Style == was && Time.realtimeSinceStartup < until) yield return null;
+                    PadState(new GamepadState());
+                    yield return Frames(3);
+                }
                 PadSettings.Style = PadStyle.Cursor;
                 yield return Frames(3);
                 ClickTargets.Invalidate();
@@ -673,8 +698,7 @@ namespace YgoCampaign.Game
                 _controller.DebugMoveTo(replaysAt);
                 yield return Frames(3);
                 var cursorLegend = ControllerSupport.DebugLegend;
-                yield return PadPress(GamepadButton.LeftStick);
-                yield return Frames(3);
+                yield return HoldSwitch();
                 var style1 = PadSettings.Style;
                 var key1 = PadFocus.DebugCurrentKey;
                 var legend1 = ControllerSupport.DebugLegend;
@@ -682,12 +706,11 @@ namespace YgoCampaign.Game
                 yield return Move(GamepadButton.DpadDown);
                 var key2 = PadFocus.DebugCurrentKey;
                 var at2 = PadFocus.DebugItemRect?.center ?? Vector2.zero;
-                yield return PadPress(GamepadButton.LeftStick);
-                yield return Frames(3);
+                yield return HoldSwitch();
                 var style2 = PadSettings.Style;
                 var legend2 = ControllerSupport.DebugLegend;
                 bool pointerBack = ControllerSupport.DebugCursorShown && PadFocus.DebugFrameRect == null && Vector2.Distance(_controller.CursorPosition, at2) < 1.5f;
-                Report($"6. L3: Cursor -> {style1} with the frame on \"{key1}\" (nearest the pointer; {frame1}), hints \"{legend1}\"; -> {style2} with the pointer on \"{key2}\" ({pointerBack}), hints \"{legend2}\" (were \"{cursorLegend}\")",
+                Report($"6. L3 held: Cursor -> {style1} with the frame on \"{key1}\" (nearest the pointer; {frame1}), hints \"{legend1}\"; -> {style2} with the pointer on \"{key2}\" ({pointerBack}), hints \"{legend2}\" (were \"{cursorLegend}\")",
                     style1 == PadStyle.Highlight && key1 == "menu.Replays" && frame1 && legend1 == ControllerBindings.HighlightLegend() && legend1 != cursorLegend
                     && style2 == PadStyle.Cursor && pointerBack && legend2 == cursorLegend && cursorLegend.Contains("D-pad  jump") && key2 != key1 && key2.Length > 0);
             }
@@ -1032,6 +1055,7 @@ namespace YgoCampaign.Game
             }
             if (PadEditorOnly) goto editorRows;
 
+        boardRows:
             // =========================================== The duel board (C2): rows 49 to 73 ===========================================
             {
                 var mouseAt2 = park;
@@ -1046,6 +1070,7 @@ namespace YgoCampaign.Game
                 yield return Frames(3);
                 PadSettings.Style = PadStyle.Highlight;
             }
+            if (PadRowsArg == "board") goto partRows;
 
             // =========================================== Milestone 2: the screens ===========================================
             _campaign.Start(CampaignState.Starters[0]);
@@ -2036,6 +2061,7 @@ namespace YgoCampaign.Game
                     yield return Frames(3);
                 }
 
+            PadSettings.DebugFbMutant = "";
             RestorePrefs();
             Application.quitting -= RestoreAtQuit;
             if (pad.added) InputSystem.RemoveDevice(pad);
