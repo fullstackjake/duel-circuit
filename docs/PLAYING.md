@@ -465,6 +465,7 @@ the row's tooltip, when there is nothing to delete or it must not go:
 | Has no file yet (never saved) | "This deck has no file yet, so there is nothing to delete." |
 | Is a built-in deck | "Built-in decks can't be deleted (only your own decks in mods/decks)." |
 | Is a campaign deck, in free play | "Campaign decks are deleted from the campaign (Campaign > Edit deck)." |
+| Is the deck you play in the campaign | "<deck> is the deck you play in the campaign. Choose another deck on the campaign page first, then delete this one." |
 | Is locked in the Weekend Cup | "<deck> is in the Weekend Cup until you're out: it can't be saved over or deleted. Save as new keeps your changes." |
 
 **Clear deck** with 10 cards or more in all asks "Clear all <n> cards from <deck>?" and says "Main, Extra and Side empty

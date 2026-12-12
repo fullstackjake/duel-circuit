@@ -1148,7 +1148,10 @@ Numbers are on the 1920x1080 canvas.
 
 **Still open (JAK-115).**
 
-- Whether Delete is refused for the campaign's current deck: the owner's call.
+- ~~Whether Delete is refused for the campaign's current deck.~~ **Decided (owner, 2026-12-12): refuse it.** Built after
+  stage 2: in the campaign, Delete deck… is off for the deck you play ("{deck} is the deck you play in the campaign.
+  Choose another deck on the campaign page first, then delete this one."); other campaign decks stay deletable. One new
+  row among the bar rows, mutant `delete:current`; `-editorcheck` is 326 rows and `-editorrows bar` 53 from that commit on.
 - Row S1-14 has no mutant that can fail it. With `swallow` on, a second guard blocks the same buttons, so the row still
   passes. The row guards the outcome, not one switch.
 

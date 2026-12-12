@@ -644,6 +644,45 @@ namespace YgoCampaign.Game
                 Report($"a campaign deck in free play: Delete deck… off (\"{rowCamp}\"), tooltip \"{tipCamp}\"; a click asks nothing ({!campAsked}); the file stays ({File.Exists(campFile)})",
                     rowCamp == "Delete deck… ·  · off" && tipCamp == "Campaign decks are deleted from the campaign (Campaign > Edit deck)." && !campAsked && File.Exists(campFile));
                 _editor.Close();
+
+                // The deck you play in the campaign (owner, 2026-12-12, JAK-115 item 2): Delete deck… is off with the reason, Delete says
+                // it and asks nothing, the file and the campaign's pick stay; another campaign deck still asks (delete:current).
+                {
+                    var playing = profile.Deck;
+                    yield return OpenCampaign();
+                    var playBytes = File.Exists(campFile) ? File.ReadAllText(campFile) : "";
+                    yield return OpenMenu();
+                    var rowPlay = _editor.DebugNameMenuRows().ElementAtOrDefault(3) ?? "";
+                    var tipPlay = DeleteTip();
+                    yield return Click(_editor.DebugNameMenuItemOnScreen(3));
+                    bool playAsked = _editor.DebugQuestion != null;
+                    if (playAsked) _editor.DebugAnswerQuestion("Cancel");
+                    yield return CloseMenu();
+                    var statusPlay = _editor.DebugDelete();
+                    bool playAsked2 = _editor.DebugQuestion != null;
+                    if (playAsked2) _editor.DebugAnswerQuestion("Cancel");
+                    yield return Frames(2);
+                    var playWords = $"{playing} is the deck you play in the campaign. Choose another deck on the campaign page first, then delete this one.";
+                    bool playKept = File.Exists(campFile) && File.ReadAllText(campFile) == playBytes && profile.Deck == playing;
+                    // Another campaign deck (saved as a copy here, so not the one played): offered, and its question opens.
+                    const string otherCamp = "redesign other campaign deck";
+                    _editor.DebugSaveAsNew(otherCamp);
+                    yield return Frames(2);
+                    var otherName = _editor.CurrentDeckName;
+                    yield return OpenMenu();
+                    var rowOther = _editor.DebugNameMenuRows().ElementAtOrDefault(3) ?? "";
+                    yield return Click(_editor.DebugNameMenuItemOnScreen(3));
+                    var otherTitle = _editor.DebugQuestion?.title ?? "";
+                    if (_editor.DebugQuestion != null) _editor.DebugAnswerQuestion("Cancel");
+                    yield return CloseMenu();
+                    bool otherKept = File.Exists(DeckFile(otherName));
+                    Report($"the deck you play in the campaign ({playing}): Delete deck… off (\"{rowPlay}\") with the reason as its tooltip (\"{tipPlay}\"); a click asks nothing ({!playAsked}); Delete says \"{Plain(statusPlay)}\" and asks nothing ({!playAsked2}); the file and the campaign's pick stay ({playKept}); another campaign deck ({otherName}): the row \"{rowOther}\", its question \"{otherTitle}\" (Cancel: the file stays {otherKept})",
+                        rowPlay == "Delete deck… ·  · off" && tipPlay == playWords && !playAsked && Plain(statusPlay) == playWords && !playAsked2 && playKept
+                        && rowOther == "Delete deck… ·  · on" && otherTitle == $"Delete {otherName}?" && otherKept);
+                    _editor.Close();
+                    if (File.Exists(DeckFile(otherName))) File.Delete(DeckFile(otherName));
+                    _library.Refresh();
+                }
                 foreach (var n in new[] { delA, delB }) if (File.Exists(DeckFile(n))) File.Delete(DeckFile(n));
                 _library.Refresh();
             }

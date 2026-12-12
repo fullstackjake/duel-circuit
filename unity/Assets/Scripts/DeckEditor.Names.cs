@@ -81,6 +81,10 @@ namespace YgoCampaign.Game
             if (CupLockNotice(file) is string locked) return locked;
             if (!_library.IsOwn(file)) return "Built-in decks can't be deleted (only your own decks in mods/decks).";
             if (_library.IsCampaign(file) && OwnedCards == null) return "Campaign decks are deleted from the campaign (Campaign > Edit deck).";
+            // The deck the campaign plays (owner, 2026-12-12, JAK-115 item 2): never deleted from under it. (delete:current, a check's
+            // mutant: offered, as before.)
+            if (OwnedCards != null && PlaysDeck?.Invoke(file) == true && !Mutant("delete:current"))
+                return $"{file} is the deck you play in the campaign. Choose another deck on the campaign page first, then delete this one.";
             return null;
         }
 
