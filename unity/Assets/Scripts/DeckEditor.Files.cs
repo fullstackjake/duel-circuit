@@ -55,6 +55,7 @@ namespace YgoCampaign.Game
                 label.raycastTarget = false;
                 var second = Ui.Text(Box(row, 226, 0, 200, 44), right, TextRole.Small, on ? T.TextMuted : T.TextMuted.WithAlpha(0.7f), TextAnchor.MiddleRight);
                 second.raycastTarget = false;
+                EditorType.Lift(second);
                 Ui.OneLine(second);
                 if (on) Ui.Clickable(row, () => RunFilesMenu(id), hover: () => MoveFilesCursor(at), style: HoverStyle.Row);
                 else

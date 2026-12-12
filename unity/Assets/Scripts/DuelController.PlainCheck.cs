@@ -237,6 +237,17 @@ namespace YgoCampaign.Game
                 Destroy(foilRoot.gameObject);
                 Report($"17. foil never over a name: each variant's foil regions stay off its drawn name plate, the rarity mark sits in its window, and CardFoil's material has each variant's own regions"
                        + (foilProblems.Count > 0 ? ": " + string.Join("; ", foilProblems.Take(6)) : ""), foilProblems.Count == 0);
+                // (Stage 2, EDITOR-REDESIGN-SPEC 4.7: the limit badge grows to 24 on a 62x90 tile and 26 on a 70x102 one or a result;
+                // CardFit.Badged's reserve grows with it: the name plate starts under the tallest of them, 24/90 of the card.)
+                // The real geometry (as the editor draws a tile: DeckEditor.Deck's Badge at 2,2 from the tile's top-left; CardView's face
+                // inset 3 on every side): the badge's bottom, in the face's own fraction from its top, is (2 + side - 3) / (H - 6). The
+                // name plate (its top, UV from the bottom) must start under the deepest of the three tiles: 62x90 with 24, 70x102 with
+                // 26, a 88x128 result with 26.
+                const float badgeInset = 2, faceInset = 3;
+                float reserve = new[] { (h: 90f, side: 24f), (h: 102f, side: 26f), (h: 128f, side: 26f) }.Max(t => (badgeInset + t.side - faceInset) / (t.h - 2 * faceInset));
+                var badgedTops = new[] { FaceVariant.CompactNameOnly, FaceVariant.Compact }.Select(v => (v, top: PlainCards.DebugNameRect(CardLayout.Compact, CardFit.Badged, v).w)).ToList();
+                Report($"17. the badged faces' names start under the stage 2 badges (badge 2 px in, face 3 px in): name tops {string.Join(", ", badgedTops.Select(t => $"{t.v} {t.top:0.###}"))} (at most {1 - reserve:0.###})",
+                    badgedTops.All(t => t.top <= 1 - reserve + 0.0005f));
             }
             if (withPictures)
             {

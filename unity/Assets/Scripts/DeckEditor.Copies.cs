@@ -56,7 +56,9 @@ namespace YgoCampaign.Game
 
         private void BuildCopiesButton()
         {
-            _copiesButton = Button(162, 640, 96, 34, "Copies", () => { if (_selected != null) OpenCopies(_selected); });
+            // On the left column's third button row (EDITOR-REDESIGN-SPEC 4.3); named so its pad key is p:copies (6.2).
+            _copiesButton = Button(162, 824, 96, 36, "Copies", () => { if (_selected != null) OpenCopies(_selected); });
+            _copiesButton.name = "#copies";
             var tip = _copiesButton.gameObject.AddComponent<TipOnHover>();
             tip.Title = "Your copies";
             tip.Body = "Your copies of this card, and which ones play in this deck. (C)";
@@ -162,7 +164,7 @@ namespace YgoCampaign.Game
             }
         }
 
-        /// <summary>The slot chip on a deck tile (top right; the limit / problem badge keeps the top left).</summary>
+        /// <summary>The slot chip on a deck tile: 2 left of the kind letter in the top-right corner, its size (the limit / problem badge keeps the top left, 4.7).</summary>
         private void PickChip(Transform tile, int slot)
         {
             if (!_pickChips.TryGetValue(slot, out var playing)) return;
@@ -170,8 +172,9 @@ namespace YgoCampaign.Game
             var rt = Ui.Rect(playing ? "PickChip" : "PickWarn", tile);
             rt.anchorMin = rt.anchorMax = new Vector2(1, 1);
             rt.pivot = new Vector2(1, 1);
-            rt.anchoredPosition = new Vector2(-2, -2);
-            rt.sizeDelta = new Vector2(18, 18);
+            float kind = KindWidth(tile);
+            rt.anchoredPosition = new Vector2(-2 - kind - 2, -2);
+            rt.sizeDelta = new Vector2(kind, kind + 2);
             Ui.Image(rt, playing ? T.Info : T.Warn).raycastTarget = false;
             var text = Ui.Text(rt, playing ? "✓" : "!", TextRole.Caption, T.OnAccent);
             Typography.Strong(text);
@@ -476,7 +479,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var row = Box(content, 0, y, 800, 30);
             row.name = "Header";
-            var text = Ui.Text(Box(row, 8, 4, 784, 26), $"{words}  <size=14><color={T.TextDimHex}>{count}</color></size>", TextRole.Small, T.Gold, TextAnchor.LowerLeft);
+            var text = Ui.Text(Box(row, 8, 4, 784, 26), $"{words}  <size=18><color={T.TextDimHex}>{count}</color></size>", TextRole.Small, T.Gold, TextAnchor.LowerLeft);
             Typography.Strong(text);
             text.supportRichText = true;
             text.raycastTarget = false;

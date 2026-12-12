@@ -707,10 +707,12 @@ Pass the three chain lessons (1 to 3) to unlock a [special guest](#special-guest
 
 In the campaign you build decks from **the cards you own**. Use **New deck** and **Edit deck** on the campaign screen.
 
-- The search shows only your cards, and a deck can't use more copies than you have.
+- The search shows only your cards, and a deck can't use more copies than you have. Under each result, a caption says
+  "own 2" or "not owned". The condition of your best copy is on the left, in the card's own-copies line.
 - A deck holds at most 3 of a card. You can own more: every version you get is kept (see
   [A 4th copy?](#a-4th-copy)).
 - To choose which copies a deck plays, press **C** in the editor ([PLAYING.md](PLAYING.md#your-copies)).
+- A card a Ban Pass lets in wears a blue **P** on its tile. **+ Pass** and **− Pass** are on the left, under the card.
 
 **Choosing your deck.** The **YOUR DECK** box on the campaign screen opens a list of your decks
 (**CHOOSE YOUR DECK**), in one group: the deck you have now, then the decks you played most recently (the last 8, from
@@ -724,7 +726,7 @@ controller buttons are in [PLAYING.md](PLAYING.md#choosing-a-deck-from-a-list).
 | Button | What it does |
 |---|---|
 | **Auto-fix** | Removes every card the ban list (or your collection) doesn't allow, and fills the gaps from your best spare cards |
-| **Build** | Builds a whole deck from your collection, around the selected card if you own it |
+| **Build around card** | Builds a whole deck from your collection, around the selected card if you own it |
 | **Recipe** (or **R**) | Opens the recipe list: pick a known deck and it builds it from what you own and fills the gaps |
 
 Each change can be undone.

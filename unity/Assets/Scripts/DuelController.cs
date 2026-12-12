@@ -231,17 +231,25 @@ namespace YgoCampaign.Game
             var banlists = Banlist.LoadFolders(lists.StartsWith(Application.streamingAssetsPath)
                 ? new[] { lists, Path.Combine(modsRoot, "lflists") }
                 : new[] { lists, historic, Path.Combine(modsRoot, "lflists") });
-            // `-editormutant <name>` (with -editorcheck, -focuscheck or -searchcheck; EDITOR-REDESIGN-SPEC 7): one editor behaviour off
-            // (DeckEditor.DebugMutant) to show the rows that must fail do. Set before the editor is built: the bar's switches act
-            // as it builds. -padcheck's -padmutant names one of the bar's or new panels' switches (bar:, ban:, files:, names:,
-            // delete:, clear:, question:, unsaved:, recovery:, dialog:, label:, context:, barrow) here too, for the same reason (its editor rows set the rest themselves).
+            // `-editormutant <name>` (with -editorcheck, -focuscheck or -searchcheck; also -copiescheck, -layoutcheck and -plaincheck,
+            // whose editor rows stage 2 touches; EDITOR-REDESIGN-SPEC 7): one editor behaviour off (DeckEditor.DebugMutant) to show
+            // the rows that must fail do. Set before the editor is built: the bar's switches, and stage 2's grid, type, colours,
+            // left panel, search column, hints, captions and Save's bars (JAK-88), act as it builds. -padcheck's -padmutant names
+            // one of those switches (bar:, ban:, files:, names:, delete:, clear:, question:, unsaved:, recovery:, dialog:, label:,
+            // context:, barrow; stage 2's grid:, legal:, marks:, levels:, colour:, left:, type:, bot:, help:, caption:, targets:,
+            // hints:, feedback:, savebar:) here too, for the same reason (its editor rows set the rest themselves).
             {
                 var margs = Environment.GetCommandLineArgs();
                 string? MArg(string name) { int i = Array.IndexOf(margs, name); return i >= 0 && i + 1 < margs.Length ? margs[i + 1] : null; }
-                bool editorChecks = MArg("-editorcheck") != null || MArg("-focuscheck") != null || MArg("-searchcheck") != null;
+                bool editorChecks = MArg("-editorcheck") != null || MArg("-focuscheck") != null || MArg("-searchcheck") != null
+                                    || MArg("-copiescheck") != null || MArg("-layoutcheck") != null || MArg("-plaincheck") != null;
                 if (MArg("-editormutant") is string em && editorChecks) { DeckEditor.DebugMutant = em; Debug.Log($"editor mutant: \"{em}\" (one editor behaviour off for this run)"); }
                 else if (MArg("-padmutant") is string pm && MArg("-padcheck") != null
-                         && new[] { "bar:", "ban:", "files:", "names:", "delete:", "clear:", "question:", "unsaved:", "recovery:", "dialog:", "label:", "context:", "barrow" }.Any(pre => pm.StartsWith(pre, StringComparison.Ordinal)))
+                         && new[]
+                         {
+                             "bar:", "ban:", "files:", "names:", "delete:", "clear:", "question:", "unsaved:", "recovery:", "dialog:", "label:", "context:", "barrow",
+                             "grid:", "legal:", "marks:", "levels:", "colour:", "left:", "type:", "bot:", "help:", "caption:", "targets:", "hints:", "feedback:", "savebar:",
+                         }.Any(pre => pm.StartsWith(pre, StringComparison.Ordinal)))
                     DeckEditor.DebugMutant = pm;
             }
             _editor = gameObject.AddComponent<DeckEditor>();
@@ -6167,6 +6175,11 @@ namespace YgoCampaign.Game
                     Report($"in the editor, {names} cards without a picture (search \"{query}\", deck {deckName}, {badges} with a limit badge, {counts} with an in-deck count) keep their words whole, hyphens off \"gh\"/\"th\", and clear of the badges"
                            + (problems.Count > 0 ? ": " + string.Join("; ", problems.Take(6)) : ""),
                         names >= 10 && problems.Count == 0 && (query != "terraforming" || badges > 0) && (query != "crusadia" || counts > 0));
+                    // (Stage 2, 4.7: the badges grow to 24 / 26 and every tile wears a kind letter top-right; the names clear both.)
+                    var marks = EditorNamesClearOfMarks();
+                    Report($"in the editor (search \"{query}\"), {marks.names} plain names clear of the limit badges ({marks.badges}, 24 on small tiles, 26 on large and results) and of the kind letters ({marks.kinds})"
+                           + (marks.problems.Count > 0 ? ": " + string.Join("; ", marks.problems.Take(6)) : ""),
+                        marks.names >= 10 && marks.kinds >= marks.names && marks.problems.Count == 0 && (query != "terraforming" || marks.badges > 0));
                     _editor.DebugTextLook(false);
                 }
                 _editor.Close();

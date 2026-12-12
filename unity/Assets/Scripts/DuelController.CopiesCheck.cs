@@ -37,7 +37,7 @@ namespace YgoCampaign.Game
             {
                 yield return new WaitForEndOfFrame();
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"copies-{name}.png"));
-                yield return TextRule($"copies-{name}", Report);
+                yield return TextRule($"copies-{name}", Report, EditorShotFloor, folder); // (S2-5)
                 yield return null;
             }
             yield return new WaitForSecondsRealtime(1.5f);
@@ -114,8 +114,10 @@ namespace YgoCampaign.Game
             Report($"the detail's own line names the versions (\"{detailBefore.Replace("\n", " / ")}\")", detailBefore.Contains($"own {c.Count(x)} · {c.CopiesOf(x).Select(c.KeyOf).Distinct().Count()} versions"));
             var listed = _editor.DebugCardDetail.DebugCopiesShown.Split('\n');
             int versions = c.CopiesOf(x).Select(k => k.IsSlab ? $"s{k.Id}" : c.KeyOf(k).ToString()).Distinct().Count();
-            Report($"the card detail lists 2 versions and \"and {versions - 2} more versions · {c.Owned(x)} copies\" (\"{string.Join(" / ", listed)}\")",
-                listed.Length == 3 && listed[2] == $"and {versions - 2} more versions · {c.Owned(x)} copies");
+            // (Stage 2: the editor's printing box ends "+{n} version{s} · {copies} copies"; the duel keeps "and {n} more versions".)
+            string moreLine = $"+{versions - 2} version{(versions - 2 == 1 ? "" : "s")} · {c.Owned(x)} copies";
+            Report($"the card detail lists 2 versions and \"{moreLine}\" (\"{string.Join(" / ", listed)}\")",
+                listed.Length == 3 && listed[2] == moreLine);
             yield return Press(Key.C);
             yield return Frames(3);
             var rows = _editor.DebugCopiesRows();
@@ -407,8 +409,10 @@ namespace YgoCampaign.Game
                 Canvas.ForceUpdateCanvases();
                 var (shownText, fits) = _editor.DebugCardDetail.DebugCopiesRendered;
                 var shownLines = shownText.Split('\n');
+                // (Stage 2: the editor's printing box at 18 shows the first printing, then the short more-line "+28 versions · 29 copies",
+                // decided 2026-12-11 so the first printing still fits at the editor's floor.)
                 Report($"29 versions, a slab best: the copy box shows \"{shownText.Replace("\n", " / ")}\" and it fits ({fits})",
-                    fits && shownLines.Last().StartsWith("and ") && shownLines.Last().EndsWith("more versions · 29 copies") && shownLines.Length >= 2 && shownLines[0].Contains("Grade 10"));
+                    fits && shownLines.Length == 2 && shownLines[0].Contains("Grade 10") && shownLines[1] == "+28 versions · 29 copies");
                 yield return Shot("detail-29-versions");
                 _editor.Close();
                 yield return Frames(2);

@@ -97,14 +97,20 @@ namespace YgoCampaign.Game
             IEnumerator Bar(string id) => Click(_editor.DebugBarButtonOnScreen(id));
             // A step made when it runs, not when the chain is built (a menu's row has no place until the menu is open).
             IEnumerator Then(Func<IEnumerator> step) { yield return step(); }
+            var cursorLeft = new List<string>();
             IEnumerator Shot(string name)
             {
                 Put(off);
+                yield return Frames(2);
+                // (JAK-115 10: the check's cursor diamond off the shot; a row at the end says if one stayed.)
+                bool gone = true;
+                yield return HideCheckCursor(mouse, off, Frames, g => gone = g);
+                if (!gone) cursorLeft.Add(name);
                 yield return Frames(3);
                 yield return new WaitForEndOfFrame();
                 var file = $"redesign-{name}-{Screen.width}x{Screen.height}";
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, file + ".png"));
-                yield return TextRule(file, Report);
+                yield return TextRule(file, Report, EditorShotFloor, folder); // (S2-5: the editor's own texts at 18)
                 yield return null;
             }
             var T = UiTheme.Current;
@@ -130,6 +136,10 @@ namespace YgoCampaign.Game
             RectTransform? Named(string name) => root.GetComponentsInChildren<RectTransform>(true).FirstOrDefault(r => r.name == name && r.gameObject.activeInHierarchy);
             RectTransform? BanBox() => Named("#banlist") ?? Named("BanSelect");
             string Shown(Rect r) => $"{r.x:0},{r.y:0},{r.width:0}x{r.height:0}";
+            // A menu's rows as drawn (JAK-115 8): each row's visible Texts, in order, joined " · " (not the menu's content list).
+            List<string> Drawn(Func<RectTransform, bool> isRow) => root.GetComponentsInChildren<RectTransform>().Where(r => r.gameObject.activeInHierarchy && isRow(r))
+                .OrderBy(r => Lay(r).y).Select(r => string.Join(" · ", r.GetComponentsInChildren<Text>().Where(t => t.isActiveAndEnabled && t.text.Length > 0).Select(t => Plain(t.text)))).ToList();
+            string[] nameRows = { "SaveAsItem", "RenameItem", "LabelItem", "DeleteItem" };
             // Forty Normal monsters no list limits (a legal deck), and ten of them for the Clear question.
             var forty = _cardPack!.All.Where(c => c.Alias == 0 && (c.Type & CardType.Monster) != 0 && (c.Type & 0x10) != 0 && (c.Type & 0x20) == 0
                                                   && (c.Type & 0x4000) == 0 && !c.IsExtraDeckMonster && c.Code < 100000000)
@@ -188,8 +198,18 @@ namespace YgoCampaign.Game
                     if (!same || !on) notes.Add($"{f.id} free {Shown(f.rect)} shown {f.shown} on {f.interactable} / campaign {c.id} {Shown(c.rect)} shown {c.shown} on {c.interactable}");
                     ok &= same && on;
                 }
-                Report($"S1-1. the bar's {free.Count} targets sit in the same slots in free play and the campaign ({string.Join(" ", free.Select(b => $"{b.id}@{b.rect.x:0},{b.rect.y:0}"))}); each shown; Recipe, Build around card and Auto-fix usable only in the campaign"
-                       + (notes.Count > 0 ? $": DIFFER {string.Join("; ", notes)}" : ""), ok && notes.Count == 0);
+                // (JAK-115 9) And the slots are the ones the code documents (spec "As built", DeckEditor.Bar's BarButton calls): x, y, w; all 40 tall.
+                var slots = new Dictionary<string, (float x, float y, float w)>
+                {
+                    { "namemenu", (612, 10, 36) }, { "save", (656, 10, 80) }, { "new", (842, 10, 74) }, { "decks", (920, 10, 102) }, { "copy", (1026, 10, 78) },
+                    { "files", (1116, 10, 180) }, { "back", (1310, 10, 80) }, { "undo", (410, 56, 82) }, { "redo", (496, 56, 82) }, { "sort", (590, 56, 76) },
+                    { "hand", (670, 56, 118) }, { "recipe", (800, 56, 94) }, { "build", (898, 56, 180) }, { "autofix", (1082, 56, 106) }, { "clear", (1268, 56, 122) },
+                };
+                foreach (var b in free.Concat(camp))
+                    if (!slots.TryGetValue(b.id, out var want) || Mathf.Abs(b.rect.x - want.x) > 0.5f || Mathf.Abs(b.rect.y - want.y) > 0.5f || Mathf.Abs(b.rect.width - want.w) > 0.5f || Mathf.Abs(b.rect.height - 40) > 0.5f)
+                        notes.Add($"{b.id} at {Shown(b.rect)} (documented {(slots.TryGetValue(b.id, out var d) ? $"{d.x:0},{d.y:0},{d.w:0}x40" : "nothing")})");
+                Report($"S1-1. the bar's {free.Count} targets sit in the same slots in free play and the campaign, each at its documented x, y and width ({string.Join(" ", free.Select(b => $"{b.id}@{b.rect.x:0},{b.rect.y:0}"))}); each shown; Recipe, Build around card and Auto-fix usable only in the campaign"
+                       + (notes.Count > 0 ? $": DIFFER {string.Join("; ", notes.Distinct())}" : ""), ok && notes.Count == 0);
             }
 
             // ==== S1-2 bar groups: fills, Save the only blue, Clear deck's red edge, the gaps ===============================
@@ -319,6 +339,7 @@ namespace YgoCampaign.Game
                 yield return Bar("files");
                 bool opened = _editor.DebugFilesMenuOpen;
                 var freeRows = _editor.DebugFilesMenuRows();
+                var freeDrawn = Drawn(r => r.name == "FilesRow");
                 var cursor = _editor.DebugFilesCursor;
                 yield return Click(_editor.DebugFilesRowOnScreen("export"));
                 var copied = GUIUtility.systemCopyBuffer;
@@ -343,6 +364,7 @@ namespace YgoCampaign.Game
                 GUIUtility.systemCopyBuffer = "redesign check clipboard";
                 yield return Bar("files");
                 var campRows = _editor.DebugFilesMenuRows();
+                var campDrawn = Drawn(r => r.name == "FilesRow");
                 var campCursor = _editor.DebugFilesCursor;
                 yield return Press(new[] { Key.UpArrow });
                 var afterUp = _editor.DebugFilesCursor;
@@ -372,6 +394,10 @@ namespace YgoCampaign.Game
                         "clipboard · Import from clipboard · Free play only · off", "file · Import a .ydk file… · becomes a recipe · on", "export · Export to clipboard · Free play only · off",
                     });
                 bool tipsOk = tips.SequenceEqual(new[] { "In the campaign, bring decks in as .ydk files: each becomes one of your recipes.", "Free play only." });
+                // (JAK-115 8: what the rows draw, not only the content list.)
+                rowsOk &= freeDrawn.SequenceEqual(new[] { "Import from clipboard · YDKE link or .ydk text", "Import a .ydk file… · pick a file", "Export to clipboard · copies a YDKE link" })
+                          && campDrawn.SequenceEqual(new[] { "Import from clipboard · Free play only", "Import a .ydk file… · becomes a recipe", "Export to clipboard · Free play only" });
+                if (!rowsOk) Debug.Log($"editor check: diag S1-6: drawn free {string.Join(" / ", freeDrawn)}; drawn campaign {string.Join(" / ", campDrawn)}");
                 Report($"S1-6. Import / Export by mouse opens its menu ({opened}): free play {string.Join(" / ", freeRows)}; the campaign {string.Join(" / ", campRows)}; Export copies the deck's YDKE link ({exported}: \"{Status()}\"); Enter on the cursor's row ({cursor}, {cursorImport}) imports it back ({imported}); Esc closes it ({escClosed})",
                     opened && rowsOk && cursor == "clipboard" && exported && cursorImport == "clipboard" && imported && escClosed);
                 Report($"S1-6b. in the campaign the off rows say why ({string.Join(" | ", tips)}), show no hover ({noHover}), a click on them does nothing ({offNothing}), the keys skip them (cursor {campCursor}, Up {afterUp}, Down {afterDown})",
@@ -385,11 +411,16 @@ namespace YgoCampaign.Game
                 var file = DeckFile(barDeck);
                 yield return Click(_editor.DebugNameMenuButtonOnScreen);
                 var rows = _editor.DebugNameMenuRows();
+                var drawnRows = Drawn(r => nameRows.Contains(r.name));
                 bool rowsOk = rows.Count == 4 && Regex.IsMatch(rows[0], @"^Save as… · (Cmd|Ctrl)\+Shift\+S · on$") && rows[1] == "Rename… · F2 · on"
-                              && rows[2] == "Label / folder… · none · on" && rows[3] == "Delete deck… ·  · on";
+                              && rows[2] == "Label / folder… · none · on" && rows[3] == "Delete deck… ·  · on"
+                              // (JAK-115 8: what the rows draw.)
+                              && drawnRows.Count == 4 && Regex.IsMatch(drawnRows[0], @"^Save as… · (Cmd|Ctrl)\+Shift\+S$") && drawnRows[1] == "Rename… · F2"
+                              && drawnRows[2] == "Label / folder… · none" && drawnRows[3] == "Delete deck…";
+                if (!rowsOk) Debug.Log($"editor check: diag S1-7: drawn {string.Join(" / ", drawnRows)}");
                 yield return Click(_editor.DebugNameMenuItemOnScreen(2));
                 var dialog = _editor.DebugLabelDialog;
-                bool dialogOk = _editor.DebugLabelDialogOpen && dialog.title == $"Label / folder for {barDeck}" && dialog.body == "Decks with the same label sit together in Decks…. Leave it empty for none."
+                bool dialogOk = _editor.DebugLabelDialogOpen && dialog.title == $"Label / folder for {barDeck}" && dialog.body == "Decks with the same label sit together in Decks…\nLeave it empty for none." // (JAK-115 4: no "…." any more)
                                 && dialog.field == "" && dialog.buttons.SequenceEqual(new[] { "Set label", "Cancel" });
                 var field = _editor.DebugTextFields().FirstOrDefault(f => f.name == "label").field;
                 if (field != null) field.text = "Redesign Folder"; // as typing does
@@ -773,9 +804,12 @@ namespace YgoCampaign.Game
                 float barBottom = bar.Max(b => b.rect.yMax);
                 var seen = new List<string>();
                 bool ok = box != null;
-                void Look(string what, Rect r)
+                // (Stage 2, 4.13: Save's bars lie over the whole context row, the ban list box included, at 406,98,998x40; what they
+                // must clear is the bar above and the Main header below. The change message and the header still clear the box.)
+                Rect headerRect = new Rect(-1, -1, 0, 0);
+                void Look(string what, Rect r, bool overContextRow = false)
                 {
-                    bool good = !r.Overlaps(boxRect) && r.yMin >= barBottom && r.width > 0;
+                    bool good = (overContextRow ? !r.Overlaps(headerRect) && Mathf.Abs(r.y - 98) < 0.6f && Mathf.Abs(r.height - 40) < 0.6f : !r.Overlaps(boxRect)) && r.yMin >= barBottom && r.width > 0;
                     seen.Add($"{what} {Shown(r)}{(good ? "" : " OVERLAPS")}");
                     ok &= good;
                 }
@@ -784,12 +818,19 @@ namespace YgoCampaign.Game
                 yield return Click(_editor.DebugResultOnScreen(1));
                 yield return Frames(3);
                 var pill = Named("ChangePill");
-                if (pill != null) Look("change message", Lay(pill)); else { seen.Add("change message MISSING"); ok = false; }
+                if (pill != null)
+                {
+                    Look("change message", Lay(pill));
+                    // (Stage 2, 4.9: Main's message ends 8 left of the Legal chip; it never lies over it. `context:pill` puts it back.)
+                    if (_editor.DebugLegalChip is { } chip && Lay(pill).Overlaps(chip.rect)) { seen.Add($"change message OVER the Legal chip {Shown(chip.rect)}"); ok = false; }
+                }
+                else { seen.Add("change message MISSING"); ok = false; }
                 var header = Plain(_editor.DebugHeader(DeckSection.Main));
                 var headerText = root.GetComponentsInChildren<Text>().FirstOrDefault(t => Plain(t.text) == header && header.Length > 0);
                 if (headerText != null)
                 {
                     var hr = Lay((RectTransform)headerText.transform);
+                    headerRect = hr;
                     float ink = Ui.LineWidth(Plain(headerText.text), headerText.font, headerText.fontSize);
                     Look("Main header's ink", new Rect(hr.x, hr.y, Mathf.Min(ink, hr.width), hr.height));
                 }
@@ -797,16 +838,16 @@ namespace YgoCampaign.Game
                 // Save's bar (how to save), the rename bar, the recovery bar.
                 _editor.DebugAskHowToSave(true);
                 yield return Frames(2);
-                if (Named("SaveBar") is RectTransform sb) Look("Save's bar", Lay(sb)); else { seen.Add("Save's bar MISSING"); ok = false; }
+                if (Named("SaveBar") is RectTransform sb) Look("Save's bar", Lay(sb), overContextRow: true); else { seen.Add("Save's bar MISSING"); ok = false; }
                 _editor.DebugAskHowToSave(false);
                 _editor.DebugTextFields().First(f => f.name == "deck name").field.text = barDeck + " renamed";
                 yield return Bar("save");
-                if (Named("RenameBar") is RectTransform rb) Look("the rename bar", Lay(rb)); else { seen.Add("the rename bar MISSING"); ok = false; }
+                if (Named("RenameBar") is RectTransform rb) Look("the rename bar", Lay(rb), overContextRow: true); else { seen.Add("the rename bar MISSING"); ok = false; }
                 var shown = _editor.DebugRenameBarShown;
                 _editor.DebugRenameAnswer("cancel");
                 _editor.DebugTextFields().First(f => f.name == "deck name").field.text = barDeck;
                 yield return Press(new[] { Key.LeftCtrl, Key.S });
-                Report($"the context row: {string.Join("; ", seen)}; none over the ban list box {Shown(boxRect)} or the bar (its bottom {barBottom:0}); the rename bar shows \"{shown}\"",
+                Report($"the context row: {string.Join("; ", seen)}; the message and the header clear of the ban list box {Shown(boxRect)}, Save's bars over the context row and clear of the Main header, none over the bar (its bottom {barBottom:0}); the rename bar shows \"{shown}\"",
                     ok && Regex.IsMatch(shown, @"^Rename .+ to .+\?$"));
             }
 
@@ -1039,6 +1080,8 @@ namespace YgoCampaign.Game
                 yield return new WaitForSecondsRealtime(1.2f);
                 Report($"S1-4. the bar fits: every target 24 px or more both ways, none overlapping, all inside x 410-1390, each label whole at 18 or more: {string.Join("; ", lines)}", ok);
             }
+
+            Report($"the check's cursor diamond is off every redesign bar shot (JAK-115 10){(cursorLeft.Count > 0 ? $": STILL ON {string.Join(", ", cursorLeft)}" : "")}", cursorLeft.Count == 0);
 
             // Tidy: the decks this part saved go; the clipboard as it was.
             foreach (var n in new[] { barDeck, barDeck + " (copy)", "redesign delete me", "redesign delete by keys", "redesign delete a", "redesign delete b" })

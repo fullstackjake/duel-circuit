@@ -100,7 +100,10 @@ namespace YgoCampaign.Game
                 else if (takes.Count == 1 && adds.Count == 0)
                 {
                     var e = takes[0];
-                    if (!FxSettings.ReducedMotion) _slide = (e.section, e.index, Time.unscaledTime);
+                    // The cards after it slide in to close the gap, unless the grid changed its tiles (a Main going from 49 to 48
+                    // cards: 15 small to a row becomes 12 large, every tile moves at once): then it is only redrawn (4.1).
+                    if (!FxSettings.ReducedMotion && PerRow(e.section, Section(before, e.section).Count) == PerRow(e.section, Section(_deck, e.section).Count))
+                        _slide = (e.section, e.index, Time.unscaledTime);
                     FlashTile(TileRef.Result(Key(e.code)), T.Bad, grow: false);
                     Pulse(Key(e.code));
                 }
@@ -176,7 +179,13 @@ namespace YgoCampaign.Game
             _mainHeader.text = $"{Head(DeckSection.Main, "Main", _deck.Main.Count)}   {DeckRules.Breakdown(_deck.Main, _cards)}";
             _extraHeader.text = $"{Head(DeckSection.Extra, "Extra", _deck.Extra.Count)}   {DeckRules.ExtraBreakdown(_deck.Extra, _cards)}";
             _sideHeader.text = $"{Head(DeckSection.Side, "Side", _deck.Side.Count)}   {DeckRules.Breakdown(_deck.Side, _cards)}";
-            foreach (var t in new[] { _mainHeader, _extraHeader, _sideHeader }) t.supportRichText = true;
+            // One line each at 18 (the Main one ends 8 left of the Legal chip): past that it ends in "…".
+            foreach (var t in new[] { _mainHeader, _extraHeader, _sideHeader })
+            {
+                t.supportRichText = true;
+                t.fontSize = EditorType.Size(TextRole.Body);
+                Ui.OneLine(t, EditorType.Floor);
+            }
         }
 
         private void Sound(string name, float volume, float pitch = 1f)
@@ -190,17 +199,21 @@ namespace YgoCampaign.Game
 
         // ---- The message beside the section's header ----------------------------------------------------------------------
 
-        /// <summary>The Main message's left edge: its right edge (x + 296) 8 left of the ban list box at 1110.</summary>
-        private const float PillMainX = 1110 - 8 - 296;
-        /// <summary>The Main message's top: 127, under the status line's letters (its slot ends at 136) and over the grid (152).</summary>
-        private const float PillMainY = 127;
-        /// <summary>
-        /// The Main message's top while the recovery bar is on the context row (410,100,690x36, ending at 136): just under it. It
-        /// reaches 9 into the grid's first row (152) at x 806-1102 until it fades; stage 2 places it for good (EDITOR-REDESIGN-SPEC 4.9).
-        /// </summary>
-        private const float PillMainUnderBarY = 137;
+        /// <summary>The top of a section's header row (EDITOR-REDESIGN-SPEC 4's vertical plan): Main 140, Extra 604, Side 736.</summary>
+        private static float HeaderTop(DeckSection s) => s == DeckSection.Main ? 140 : s == DeckSection.Extra ? 604 : 736;
 
-        private static float HeaderTop(DeckSection s) => s == DeckSection.Main ? 126 : s == DeckSection.Extra ? 538 : 662;
+        /// <summary>
+        /// The message's top: its header's top − 3 (Extra 601, Side 733: just under the grid above), Main 138 rather than 4.9's
+        /// 137, so it starts where Save's bars (406,98,998x40, part 2D) end and the recovery bar never hides a pixel of it.
+        /// </summary>
+        private static float PillTop(DeckSection s) => s == DeckSection.Main ? HeaderTop(s) - 2 : HeaderTop(s) - 3;
+
+        /// <summary>The message's size, and its Undo / Redo button's place in it (4.9).</summary>
+        private const float PillWidth = 296, PillHeight = 40, PillButtonX = 228, PillButtonWidth = 64, PillButtonHeight = 36;
+
+        /// <summary>The section the message is beside, and its words whole (the shown text may end in "…").</summary>
+        private DeckSection _pillSection;
+        private string _pillWords = "";
 
         private static Color KindColor(ChangeKind kind)
         {
@@ -229,35 +242,37 @@ namespace YgoCampaign.Game
             int count = merges ? _pillLast.count + 1 : 1;
             _pillLast = (kind, key, section, count, now);
             _pillSteps = merges ? count : steps;
-            var text = count > 1 ? $"{words} ×{count}" : words;
+            // A merge's "×2" goes before a count tail ("+ Pot of Greed ×2 (2 of 3)"), else at the end.
+            int tailAt = words.EndsWith(")") ? words.LastIndexOf(" (", StringComparison.Ordinal) : -1;
+            var text = count <= 1 ? words : tailAt > 0 ? $"{words.Substring(0, tailAt)} ×{count}{words.Substring(tailAt)}" : $"{words} ×{count}";
             if (merges && _pillText != null)
             {
-                _pillText.text = text;
+                SetPillText(text);
+                PlaceMainPill(); // the chip may have changed its width with this change
                 _pillAt = now - PillIn; // held again from now, already in
                 return;
             }
             if (_pill != null) Destroy(_pill.gameObject);
-            // On Main the message ends 8 left of the ban list box (1110, on the context row since JAK-87 stage 1), as EDITOR-REDESIGN-SPEC
-            // 4.9 ends it 8 left of the Legal chip: never over the box. Extra and Side keep their right edge at 1390.
-            // (The recovery bar no longer hides the messages, Covered: Main's moves under it while it is up.)
-            float mainY = _recoveryBar != null && !Mutant("recovery:covers") ? PillMainUnderBarY : PillMainY;
-            var pill = section == DeckSection.Main && !Mutant("context:pill") ? Box(_pillLayer, PillMainX, mainY, 296, 24) : Box(_pillLayer, 1094, HeaderTop(section) - 1, 296, 24);
+            // 296x40 at its header's top − 3 (PillTop). On Main its right edge is 8 left of the Legal chip (4.2), never over it;
+            // on Extra and Side at 1390. (The mutant context:pill puts Main's at 1390 too: over the chip.)
+            float right = section == DeckSection.Main && !Mutant("context:pill") ? LegalChipLeft - 8 : 1390;
+            var pill = Box(_pillLayer, right - PillWidth, PillTop(section), PillWidth, PillHeight);
             pill.name = "ChangePill";
+            _pillSection = section;
             Ui.Image(pill, T.PanelDeep.WithAlpha(0.95f)).raycastTarget = true; // takes the pointer: pointed at, it stays
             _pillEdge = FrameGraphic.Make("Edge", pill, 0, 1, KindColor(kind));
             bool button = kind != ChangeKind.Refused;
-            _pillText = Ui.Text(Box(pill, 8, 0, button ? 296 - 8 - 62 : 296 - 16, 24), text, TextRole.Small, T.Text, TextAnchor.MiddleLeft);
-            _pillText.resizeTextForBestFit = true;
-            _pillText.resizeTextMinSize = UiTheme.Floor;
-            _pillText.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
+            _pillText = Ui.Text(Box(pill, 8, 0, button ? PillButtonX - 4 - 8 : PillWidth - 16, PillHeight), "", TextRole.Label, T.Text, TextAnchor.MiddleLeft);
+            SetPillText(text);
             _pillButton = null;
             if (button)
             {
                 bool redo = kind == ChangeKind.Undo;
-                _pillButton = Button(296 - 58, 2, 56, 20, redo ? "Redo" : "Undo", () => { if (redo) RedoSteps(_pillSteps); else UndoSteps(_pillSteps); }, pill);
+                _pillButton = Button(PillButtonX, 2, PillButtonWidth, PillButtonHeight, redo ? "Redo" : "Undo", () => { if (redo) RedoSteps(_pillSteps); else UndoSteps(_pillSteps); }, pill);
                 var label = _pillButton.GetComponentInChildren<Text>();
                 label.color = T.Info;
-                label.fontSize = UiTheme.Size(TextRole.Caption);
+                label.fontSize = label.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
+                label.resizeTextMinSize = EditorType.Floor;
                 Typography.Strong(label);
             }
             _pillGroup = pill.gameObject.AddComponent<CanvasGroup>();
@@ -267,9 +282,55 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
+        /// Main's message keeps its right edge 8 left of the Legal chip as the chip changes width (a merge, a redraw): called
+        /// on every merge and from ShowLegalChip. Extra's and Side's stay at 1390.
+        /// </summary>
+        private void PlaceMainPill()
+        {
+            if (_pill == null || _pillSection != DeckSection.Main || Mutant("context:pill")) return;
+            _pill.anchoredPosition = new Vector2(LegalChipLeft - 8 - PillWidth, _pill.anchoredPosition.y);
+        }
+
+        /// <summary>The message's words: one line at Label 20, down to the floor, then cut with "…" (<see cref="_pillWords"/> keeps them whole).</summary>
+        private void SetPillText(string text)
+        {
+            if (_pillText == null) return;
+            _pillWords = text;
+            _pillText.text = text;
+            _pillText.fontSize = UiTheme.Size(TextRole.Label);
+            _pillText.resizeTextForBestFit = false;
+            _pillText.supportRichText = false; // card names go in plain (Ui.Plain's rule)
+            // A count tail ("+ {name} ({k} of {limit})", "Ban Pass: + {name} ({used} of {passes})", a merge's " ×2" after it)
+            // stays whole: when the words don't fit at the floor, the name before it is cut with "…" instead.
+            var m = System.Text.RegularExpressions.Regex.Match(text, @"^(.+?( ×\d+)?)( \([^()]*\)(?: ×\d+)?)$");
+            float room = _pillText.rectTransform.rect.width;
+            if (m.Success && room > 0)
+            {
+                // The largest size from Label 20 down to the floor at which it fits whole.
+                for (int size = UiTheme.Size(TextRole.Label); size >= EditorType.Floor; size--)
+                {
+                    _pillText.fontSize = size;
+                    if (_pillText.preferredWidth <= room) return;
+                }
+                string head = m.Groups[1].Value, tail = m.Groups[3].Value;
+                // A merge's "×2" stays whole with the tail.
+                if (m.Groups[2].Success) { head = head.Substring(0, head.Length - m.Groups[2].Length); tail = m.Groups[2].Value + tail; }
+                for (int n = head.Length - 1; n > 0; n--)
+                {
+                    if (char.IsLowSurrogate(head[n])) continue;
+                    _pillText.text = head.Substring(0, n).TrimEnd() + "…" + tail;
+                    if (_pillText.preferredWidth <= room) return;
+                }
+                return;
+            }
+            Ui.OneLine(_pillText, EditorType.Floor);
+        }
+
+        /// <summary>
         /// An overlay is open over the deck (the test hand, More, the reading view, the deck list, Save's bar, the leave question,
         /// the Delete / Clear question, the label dialog, the Import / Export menu): no message shows or takes the pointer. The
-        /// recovery bar is not one: it can stay up while you edit, so Main's message moves under it instead (ShowPill).
+        /// recovery bar is not one: it can stay up while you edit, and it ends (138) where Main's message starts (PillTop).
+        /// (The mutant recovery:covers counts it, so a message hides under it.)
         /// </summary>
         private bool Covered => _handOverlay.gameObject.activeSelf || MoreOpen || _reading != null || _browser != null || _savePrompt != null || _leaveDialog != null
             || _question != null || _labelDialog != null || _filesMenu != null || (_recoveryBar != null && Mutant("recovery:covers"));
@@ -300,6 +361,7 @@ namespace YgoCampaign.Game
             _pill = null;
             _pillGroup = null;
             _pillText = null;
+            _pillWords = "";
             _pillButton = null;
             _pillLast = default;
             _pillSteps = 1;
@@ -345,7 +407,11 @@ namespace YgoCampaign.Game
             {
                 float t = (now - slide.start) / SlideTime;
                 if (t >= 1 || reduced) _slide = null;
-                else foreach (var d in _deckViews) if (d.section == slide.section && d.index >= slide.from && d.view != null) _offsets[d.view] = SlideBy * (1 - EaseOut(t));
+                else
+                {
+                    float by = TilePitch(slide.section, Section(_deck, slide.section).Count).x; // one tile across, at this grid's pitch
+                    foreach (var d in _deckViews) if (d.section == slide.section && d.index >= slide.from && d.view != null) _offsets[d.view] = by * (1 - EaseOut(t));
+                }
             }
             if (_shake is { } shake)
             {
@@ -436,12 +502,13 @@ namespace YgoCampaign.Game
             get
             {
                 if (_pill == null || _pillText == null || _pillGroup == null) return null;
-                float top = -((RectTransform)_pill).anchoredPosition.y + 1;
-                string section = Mathf.Approximately(top, 126) || Mathf.Approximately(top, PillMainY + 1) || Mathf.Approximately(top, PillMainUnderBarY + 1) ? "Main" : Mathf.Approximately(top, 538) ? "Extra" : Mathf.Approximately(top, 662) ? "Side" : top.ToString("0");
                 return (_pillText.text, _pillEdge != null ? ColorUtility.ToHtmlStringRGB(_pillEdge.color) : "", _pillButton != null ? _pillButton.GetComponentInChildren<Text>().text : null,
-                        _pillGroup.alpha, section);
+                        _pillGroup.alpha, SectionName(_pillSection));
             }
         }
+
+        /// <summary>For checks: the message's words whole (what DebugPill shows may end in "…" inside the name).</summary>
+        public string DebugPillWords => _pill == null ? "" : _pillWords;
 
         /// <summary>For checks: the message's button, centre on screen (null without one).</summary>
         public Vector2? DebugPillButtonOnScreen =>
@@ -497,7 +564,7 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the message's box (1920x1080 layout from the top left) and whether it shows and takes the pointer now.</summary>
         public (Rect box, bool shown, bool takesPointer)? DebugPillBox =>
             _pill == null || _pillGroup == null ? null
-                : (new Rect(((RectTransform)_pill).anchoredPosition.x, -((RectTransform)_pill).anchoredPosition.y, 296, 24), _pillGroup.alpha > 0.01f, _pillGroup.blocksRaycasts);
+                : (new Rect(((RectTransform)_pill).anchoredPosition.x, -((RectTransform)_pill).anchoredPosition.y, PillWidth, PillHeight), _pillGroup.alpha > 0.01f, _pillGroup.blocksRaycasts);
             // ---- Finding what's illegal (docs/dev/EDITOR-QUICK-FIXES-SPEC-2026-11-20.md part E) ------------------------------
 
         /// <summary>The red of a card a problem names (the Forbidden X's).</summary>
@@ -506,7 +573,7 @@ namespace YgoCampaign.Game
         /// <summary>The base cards the deck's problems name (set by RefreshDeck before the grids are drawn).</summary>
         private readonly HashSet<uint> _problemKeys = new HashSet<uint>();
 
-        /// <summary>A problem card's badge: its limit when it's over a limit of 1 or 2, X when Forbidden, ! for anything else.</summary>
+        /// <summary>A problem card's badge: its limit when it's over a limit of 1 or 2, X when Forbidden (drawn as a round ✕, Badge), ! for anything else.</summary>
         private string ProblemBadge(uint key)
         {
             int allowed = EffectiveList.Allowed(key, _cards);
@@ -515,7 +582,7 @@ namespace YgoCampaign.Game
             return allowed is 1 or 2 && copies > allowed ? allowed.ToString() : "!";
         }
 
-        /// <summary>Over the problems box: one target per shown problem line that names a card (its base card, the target, its underline).</summary>
+        /// <summary>In the problems block's scrolling content, over its text: one target per shown problem line that names a card (its base card, the target, its underline).</summary>
         private RectTransform _problemLinks = null!;
         private readonly List<(uint key, RectTransform target, GameObject underline, int line)> _links = new List<(uint, RectTransform, GameObject, int)>();
         /// <summary>What the links were last built from, and the screen they were measured on (rebuilt when it changes).</summary>
@@ -528,8 +595,8 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// The shown problem lines that name a card become links: a target the size of the line as drawn (wrapped lines too)
-        /// over the unchanged block, underlined while pointed at; a click focuses that card's first copy in the deck.
-        /// <paramref name="firstLine"/>: the block's line the problems start on (after the story, Ban Passes and analysis).
+        /// in the block's scrolling content (so it scrolls with its line), underlined while pointed at; a click focuses that
+        /// card's first copy in the deck. <paramref name="firstLine"/>: the block's line the problems start on (0: they come first, 4.2).
         /// </summary>
         private void ShowProblemLinks(List<DeckProblem> shown, int firstLine)
         {
@@ -559,7 +626,7 @@ namespace YgoCampaign.Game
                 if (top >= size.y - 1) break; // cut off by the box: not drawn, so no link
                 bottom = Mathf.Min(bottom, size.y);
                 var target = Box(_problemLinks, 0, top, size.x, bottom - top);
-                target.name = "ProblemLink";
+                target.name = $"#problem-{k}"; // its pad key, x:problem-<n>, n the line among the problems (EDITOR-REDESIGN-SPEC 6.2)
                 var key = Key(shown[k].Code);
                 Ui.Clickable(target, () => FocusProblem(key));
                 // The underline: 2 px (a line at least one screen pixel at 1280x720), under the line's last row.
@@ -630,13 +697,16 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the problems box as shown, rich text included.</summary>
         public string DebugProblemsText => _problems.text;
 
-        /// <summary>For checks: every badge in the deck's grids (limit, X, !, P): where, its text and its colour.</summary>
+        /// <summary>For checks: every badge in the deck's grids (limit, X, !, P): where, its text (a Forbidden one "✕") and its fill colour.</summary>
         public IReadOnlyList<(DeckSection section, int index, string text, string color)> DebugProblemBadges()
         {
             var list = new List<(DeckSection, int, string, string)>();
             foreach (var d in _deckViews)
-                if (d.view != null && d.view.transform.Find("Limit") is Transform badge && badge.GetComponent<Image>() is Image image)
-                    list.Add((d.section, d.index, badge.GetComponentInChildren<Text>()?.text ?? "", ColorUtility.ToHtmlStringRGB(image.color)));
+                if (d.view != null && d.view.transform.Find("Limit") is Transform badge && badge.GetComponent<Graphic>() is Graphic image)
+                {
+                    var text = badge.GetComponentInChildren<Text>()?.text ?? "";
+                    list.Add((d.section, d.index, text, ColorUtility.ToHtmlStringRGB(image.color)));
+                }
             return list;
         }
 

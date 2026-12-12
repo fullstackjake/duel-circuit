@@ -50,11 +50,12 @@ namespace YgoCampaign.Game
 
         private void BuildFindButton()
         {
-            // Row 3 (KEEP-COPIES-UI 1.2): Find in packs 136 wide, then Copies (DeckEditor.Copies), then the Ban Pass pair.
-            _findButton = Button(20, 640, 136, 34, "Find in packs", () =>
+            // Row 3 (KEEP-COPIES-UI 1.2; EDITOR-REDESIGN-SPEC 4.3): Find in packs 136 wide at y 824, then Copies
+            // (DeckEditor.Copies), then the Ban Pass pair. Pad key p:find.
+            _findButton = Named(Button(20, 824, 136, 36, "Find in packs", () =>
             {
                 if (_selected != null) OpenFindPacks(_selected);
-            });
+            }), "find");
             var tip = _findButton.gameObject.AddComponent<TipOnHover>();
             tip.Title = "Find in packs";
             tip.Body = "The packs on sale with this card, and your odds of pulling it. (P)";

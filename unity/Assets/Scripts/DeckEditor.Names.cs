@@ -67,7 +67,7 @@ namespace YgoCampaign.Game
             _nameMenuOpener.name = Mutant("bar:placekeys") ? "Box" : "#namemenu"; // its pad key, t:namemenu (DeckEditor.Pad)
             _nameMenuGlyph = _nameMenuButton.GetComponentInChildren<Text>();
             _nameMenuGlyph.resizeTextForBestFit = false;
-            _nameMenuGlyph.fontSize = UiTheme.Size(TextRole.Small);
+            _nameMenuGlyph.fontSize = EditorType.Size(TextRole.Small); // (4.4: 18; the button is 36 wide, 4.11)
             var tip = _nameMenuButton.gameObject.AddComponent<TipOnHover>();
             tip.Title = "Deck";
             tip.Body = $"Save as… ({Cmd}+Shift+S), Rename… (F2), Label / folder…, Delete deck…";
@@ -139,6 +139,7 @@ namespace YgoCampaign.Game
                     {
                         var r = Ui.Text(Box(row, 178, 0, 134, 40), right, TextRole.Caption, T.TextMuted, TextAnchor.MiddleRight);
                         r.raycastTarget = false;
+                        EditorType.Lift(r);
                         Ui.OneLine(r);
                     }
                     Ui.Clickable(row, () => RunNameMenu(item), hover: () => MoveNameMenuCursor(item), style: HoverStyle.Row);
@@ -257,16 +258,18 @@ namespace YgoCampaign.Game
             var name = _savedName ?? ShownName;
             var title = Ui.Text(Box(panel, 28, 24, 504, 34), rename ? $"Rename {name}" : "Save as a new deck", TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
             Typography.Strong(title);
-            // One line: a long name shrinks to 16, then ends in "…" (the input below has it whole).
-            Ui.OneLine(title, 16);
+            // One line: a long name shrinks to the floor (18), then ends in "…" (the input below has it whole).
+            Ui.OneLine(title, EditorType.Floor);
             var body = Ui.Text(Box(panel, 28, 62, 504, 24), rename ? "Its cards stay the same. New name:" : saved ? $"{name} stays as it was saved. Name the new deck:" : "Name this deck:",
                 TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
-            Ui.OneLine(body, 16);
+            EditorType.Lift(body);
+            Ui.OneLine(body, EditorType.Floor);
             _nameInput = Ui.Input(Box(panel, 28, 96, 504, 44), rename ? "deck name" : "new deck name", UiTheme.Size(TextRole.Body), _ => CheckDialogName());
             _nameInput.characterLimit = DeckLibrary.MaxNameLength;
             _nameMessage = Ui.Text(Box(panel, 28, 146, 504, 24), "", TextRole.Small, T.TextMuted, TextAnchor.MiddleLeft);
             _nameMessage.supportRichText = true;
-            Ui.OneLine(_nameMessage, 16);
+            EditorType.Lift(_nameMessage);
+            Ui.OneLine(_nameMessage, EditorType.Floor);
             Button(422, 192, 110, 40, "Cancel", CancelNameDialog, panel);
             _namePrimary = rename ? Button(292, 192, 120, 40, "Rename", () => NameDialogOk(play: false), panel)
                 : Button(302, 192, 110, 40, "Save", () => NameDialogOk(play: false), panel);
@@ -318,16 +321,17 @@ namespace YgoCampaign.Game
             var (error, note) = DialogNameProblem(_nameInput.text);
             _nameMessage.text = error.Length > 0 ? error : note;
             _nameMessage.color = error.Length > 0 ? T.Bad : T.TextMuted;
-            _nameMessage.fontSize = UiTheme.Size(TextRole.Small);
-            Ui.OneLine(_nameMessage, 16);
+            _nameMessage.fontSize = EditorType.Size(TextRole.Small);
+            Ui.OneLine(_nameMessage, EditorType.Floor);
             foreach (var b in new[] { _namePrimary, _namePlay })
             {
                 if (b == null) continue;
                 b.interactable = error.Length == 0;
                 var label = b.GetComponentInChildren<Text>();
                 bool primary = b == _namePrimary;
-                b.targetGraphic.color = primary ? T.Primary : T.Button;
-                label.color = error.Length > 0 ? T.Text.WithAlpha(0.4f) : primary ? T.OnAccent : T.Text;
+                // The main button in the editor's Action blue (4.6), white on it (5.17:1), as Save on the bar.
+                b.targetGraphic.color = primary ? EditorPalette.Action : T.Button;
+                label.color = error.Length > 0 ? T.Text.WithAlpha(0.4f) : primary ? Color.white : T.Text;
             }
         }
 
@@ -412,36 +416,40 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             CloseSavePrompt();
-            // In the status line's slot (DeckEditor.Bar ContextBar): clear of the bar's rows and the ban list box (JAK-87 stage 1).
+            // Over the context row (DeckEditor.Bar ContextBar, 406,98,998x40; EDITOR-REDESIGN-SPEC 4.13): clear of the Main header.
             var bar = ContextBar("RenameBar", T.NoticeBar);
             _savePrompt = bar;
             _renameAsk = (old, now);
             _savePromptFrame = Time.frameCount;
-            // Words 8..356, then Rename 96, Save as new 120, Cancel 84 (36 tall).
-            const float room = 348;
+            // From the right edge (8 in): Cancel 92, Save as new 120, Rename 96 (36 tall at y 2, 6 apart); the words get the rest
+            // (654 on the 998 bar, where stage 1's slot gave them 348 and cut ordinary names).
+            float w = ContextBarW, by = ContextBarButtonY, bh = ContextBarButtonH;
+            float cancelX = w - 8 - 92, saveNewX = cancelX - 6 - 120, renameX = saveNewX - 6 - 96;
+            float room = renameX - 8 - 8;
             var question = Ui.Text(Box(bar, 8, 0, room, ContextBarH), "", TextRole.Small, T.Text, TextAnchor.MiddleLeft);
+            EditorType.Lift(question);
             question.supportRichText = true;
             // The short form in the slot (the buttons say the choice); the tooltip and DebugRenameBarText have the whole question.
             var full = $"Rename <b>{old}</b> to <b>{now}</b>?";
             // Each name cut to fit with "…" first, so the sentence stays whole.
             string Cut(string s, int n) => s.Length <= n ? s : s.Substring(0, Math.Max(1, n - 1)).TrimEnd() + "…";
-            int size = UiTheme.Size(TextRole.Small);
+            int size = question.fontSize;
             string shown = full;
             for (int n = Math.Max(old.Length, now.Length); n > 4 && Ui.LineWidth(System.Text.RegularExpressions.Regex.Replace(shown, "<.*?>", ""), question.font, size) * 1.04f > room - 4; n--)
                 shown = $"Rename <b>{Cut(old, n)}</b> to <b>{Cut(now, n)}</b>?";
             question.text = shown;
-            Ui.OneLine(question, UiTheme.Floor);
+            Ui.OneLine(question, EditorType.Floor);
             {
                 question.raycastTarget = true;
                 var tip = question.gameObject.AddComponent<TipOnHover>();
                 tip.Title = "Save";
                 tip.Body = $"Rename {old} to {now}, or save it as a new deck?";
             }
-            var rename = Button(362, 0, 96, 36, "Rename", () => RenameAnswer("rename"), bar);
-            rename.targetGraphic.color = T.Primary;
-            rename.GetComponentInChildren<Text>().color = T.OnAccent;
-            Button(464, 0, 120, 36, "Save as new", () => RenameAnswer("new"), bar);
-            Button(590, 0, 92, 36, "Cancel", () => RenameAnswer("cancel"), bar);
+            var rename = Button(renameX, by, 96, bh, "Rename", () => RenameAnswer("rename"), bar);
+            rename.targetGraphic.color = EditorPalette.Action; // the editor's Action blue (4.6)
+            rename.GetComponentInChildren<Text>().color = Color.white;
+            Button(saveNewX, by, 120, bh, "Save as new", () => RenameAnswer("new"), bar);
+            Button(cancelX, by, 92, bh, "Cancel", () => RenameAnswer("cancel"), bar);
             SetStatus($"Rename keeps one deck under the new name. Save as new keeps {old} as it was and saves these cards as {now}.");
         }
 
@@ -494,8 +502,10 @@ namespace YgoCampaign.Game
             var title = Ui.Text(Box(panel, 28, 18, 504, 34), $"Label / folder for {ShownName}", TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
             title.supportRichText = false; // a deck name shows as typed
             Typography.Strong(title);
-            Ui.OneLine(title, 16);
-            var body = Ui.Text(Box(panel, 28, 54, 504, 42), "Decks with the same label sit together in Decks…. Leave it empty for none.", TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
+            Ui.OneLine(title, EditorType.Floor);
+            // (JAK-115: no "…." where Decks… ends the sentence; the next one starts on its own line.)
+            var body = Ui.Text(Box(panel, 28, 52, 504, 46), "Decks with the same label sit together in Decks…\nLeave it empty for none.", TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
+            EditorType.Lift(body);
             body.raycastTarget = false;
             _labelField = Ui.Input(Box(panel, 28, 100, 504, 40), "label / folder", UiTheme.Size(TextRole.Body));
             _labelField.text = _deck.Note("label");
@@ -588,7 +598,7 @@ namespace YgoCampaign.Game
         public bool DebugRenameBarOpen => _savePrompt != null && _renameAsk != null;
         /// <summary>For checks: the rename question's words in full, without markup ("" when shut).</summary>
         public string DebugRenameBarText => _savePrompt != null && _renameAsk is { } ask ? $"Rename {ask.old} to {ask.now}, or save it as a new deck?" : "";
-        /// <summary>For checks: the rename question as it shows in its 348-wide slot (names cut with "…" when long; the tooltip has it whole).</summary>
+        /// <summary>For checks: the rename question as it shows in its slot (654 wide on the 998 bar) (names cut with "…" when long; the tooltip has it whole).</summary>
         public string DebugRenameBarShown => _savePrompt != null && _renameAsk != null
             ? System.Text.RegularExpressions.Regex.Replace(_savePrompt.GetComponentsInChildren<Text>().First().text, "<.*?>", "") : "";
         /// <summary>For checks: answers the rename question: "rename", "new" or "cancel".</summary>

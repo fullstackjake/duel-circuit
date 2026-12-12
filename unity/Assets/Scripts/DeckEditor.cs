@@ -267,11 +267,12 @@ namespace YgoCampaign.Game
             if (_selected == null || PassAllowance == null) return;
             var key = Banlist.BaseCode(_selected.Code, _cards);
             var passes = BanPasses.Of(_deck);
-            if (!CanPass(key)) { SetStatus(NoPass?.Contains(key) == true ? $"{_selected.Name} can't be passed: it wins on its own." : $"{_selected.Name} isn't limited by this ban list."); return; }
-            if (passes.Count >= Passes) { SetStatus($"All {Passes} Ban Passes are in use. Remove one first."); return; }
-            if (_banlists[_banIndex].Allowed(key, _cards) + passes.Count(c => c == key) >= Collection.DeckCopies) { SetStatus($"{_selected.Name} is already allowed at 3."); return; }
-            Change(d => BanPasses.Set(d, passes.Append(key)), $"+ Pass on {_selected.Name}", $"Ban Pass: + {_selected.Name}");
-            SetStatus($"Ban Pass on {_selected.Name}: one more copy allowed ({BanPasses.Of(_deck).Count} of {Passes} passes used).");
+            if (!CanPass(key)) { SetCardStatus(NoPass?.Contains(key) == true ? $"{_selected.Name} can't be passed: it wins on its own." : $"{_selected.Name} isn't limited by this ban list."); return; }
+            if (passes.Count >= Passes) { SetCardStatus($"All {Passes} Ban Passes are in use. Remove one first."); return; }
+            if (_banlists[_banIndex].Allowed(key, _cards) + passes.Count(c => c == key) >= Collection.DeckCopies) { SetCardStatus($"{_selected.Name} is already allowed at 3."); return; }
+            // Said once, in the change message (4.9): "Ban Pass: + Pot of Greed (2 of 3)", passes used of the ones you have.
+            Change(d => BanPasses.Set(d, passes.Append(key)), $"+ Pass on {_selected.Name}", $"Ban Pass: + {_selected.Name} ({passes.Count + 1} of {Passes})");
+            if (Mutant("feedback:twice")) SetCardStatus($"Ban Pass on {_selected.Name}: one more copy allowed ({BanPasses.Of(_deck).Count} of {Passes} passes used).");
         }
 
         private void RemovePass()
@@ -282,7 +283,7 @@ namespace YgoCampaign.Game
             int at = passes.IndexOf(key);
             if (at < 0) return;
             passes.RemoveAt(at);
-            Change(d => BanPasses.Set(d, passes), $"− Pass on {_selected.Name}", $"Ban Pass: − {_selected.Name}");
+            Change(d => BanPasses.Set(d, passes), $"− Pass on {_selected.Name}", $"Ban Pass: − {_selected.Name} ({passes.Count} of {Passes})");
         }
 
         public void Open(string? deckName, Collection? owned = null, string? banlist = null) => Open(deckName, owned, banlist, null);
@@ -631,13 +632,13 @@ namespace YgoCampaign.Game
 
             side = _deck.Side.Count;
             int home = _deck.Main.Count + _deck.Extra.Count;
-            Drag(FirstCardIn(688), ZoneCenter(Zone.Main));
+            Drag(FirstCardIn(SectionTop(DeckSection.Side)), ZoneCenter(Zone.Main));
             yield return null;
             Report($"Side card -> Main (side {side}->{_deck.Side.Count}, main+extra {home}->{_deck.Main.Count + _deck.Extra.Count})",
                 _deck.Side.Count == side - 1 && _deck.Main.Count + _deck.Extra.Count == home + 1);
 
             main = _deck.Main.Count;
-            Drag(FirstCardIn(152), ZoneCenter(Zone.Search));
+            Drag(FirstCardIn(SectionTop(DeckSection.Main)), ZoneCenter(Zone.Search));
             yield return null;
             Report($"Main card -> search panel removes it (main {main}->{_deck.Main.Count})", _deck.Main.Count == main - 1);
 
@@ -733,9 +734,12 @@ namespace YgoCampaign.Game
             return rt;
         }
 
-        /// <summary>A label at the type scale's role for <paramref name="size"/> (the mapping rule: never under Caption, 14).</summary>
+        /// <summary>
+        /// A label at the type scale's role for <paramref name="size"/>, never under the editor's floor (EditorType.Floor, 18;
+        /// EDITOR-REDESIGN-SPEC 4.4): a size under 18 is 18.
+        /// </summary>
         private Text Label(float x, float y, float w, float h, string text, int size, TextAnchor anchor = TextAnchor.MiddleLeft, Transform? parent = null) =>
-            Ui.Text(Box(parent ?? _root, x, y, w, h), text, UiTheme.RoleFor(size), UiTheme.Current.TextBody, anchor);
+            Ui.Text(Box(parent ?? _root, x, y, w, h), text, UiTheme.RoleFor(Mathf.Max(size, EditorType.Floor)), UiTheme.Current.TextBody, anchor);
 
         private Button Button(float x, float y, float w, float h, string label, Action onClick, Transform? parent = null)
         {
@@ -745,11 +749,11 @@ namespace YgoCampaign.Game
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             button.onClick.AddListener(() => { Sounds.Play("click"); onClick(); });
-            // Buttons and chips: Label (Barlow Condensed SemiBold 20), shrinking to the floor (14) in a narrow one.
+            // Buttons and chips: Label (Barlow Condensed SemiBold 20), shrinking to the editor's floor (18, 4.4) in a narrow one.
             var text = Ui.Text(rt, label, TextRole.Label, T.Text);
             text.resizeTextForBestFit = true;
-            text.resizeTextMinSize = UiTheme.Floor;
-            text.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
+            text.resizeTextMinSize = EditorType.Floor;
+            text.resizeTextMaxSize = EditorType.Size(TextRole.Label);
             UiHover.Attach(button);
             return button;
         }
@@ -1185,15 +1189,17 @@ namespace YgoCampaign.Game
                 // The duel picker: all kept duels, the last one, then each one by opponent and day (click / right-click).
                 // A select box (PICKERS spec A12): it opens CARDS SEEN IN A DUEL; the click / right-click stepping went.
                 var label = SeenDuelLabel(_seenDuel);
-                float w = Mathf.Min(200, label.Length * 7f + 18 + 24);
-                var rt = Picker.SelectBox(_activeContent, x, 0, w - 4, 26, "", OpenSeenDuelPicker, "Which duel", 22);
+                // Sized from the label's ink at its real size (18, the select box's Subhead face): the box's label slot is its width
+                // less 14 + 22 + 22 (its left inset, the ▾ segment and the right gap), plus the 4 between chips. A long one still ends in "…".
+                float w = Mathf.Min(260, Mathf.Ceil(Ui.LineWidth(label, Typography.Font(Typography.FaceOf(TextRole.Subhead)), EditorType.Size(TextRole.Caption))) + 14 + 22 + 22 + 4 + 2);
+                var rt = Picker.SelectBox(_activeContent, x, 0, w - 4, 36, "", OpenSeenDuelPicker, "Which duel", 22);
                 rt.name = "SeenDuelBox";
                 _seenDuelBox = rt;
                 if (rt.Find("Label")?.GetComponentInChildren<Text>() is Text t)
                 {
                     t.resizeTextForBestFit = false;
-                    t.fontSize = UiTheme.Size(TextRole.Caption);
-                    Ui.OneLine(Ui.Plain(t, label), UiTheme.Floor);
+                    t.fontSize = EditorType.Size(TextRole.Caption);
+                    Ui.OneLine(Ui.Plain(t, label), EditorType.Floor);
                 }
                 if (rt.GetComponent<TipOnHover>() is TipOnHover tip)
                     tip.Body = SeenDuel is SeenLog.Duel d
@@ -1203,19 +1209,20 @@ namespace YgoCampaign.Game
             }
             foreach (var (label, remove) in active)
             {
-                // As wide as its words at the floor in the chip face (the row scrolls), so a long search reads whole.
-                float w = Mathf.Min(320, Ui.LineWidth($"{label} ×", Typography.Font(Face.Condensed), UiTheme.Floor) + 22);
-                var rt = Box(_activeContent, x, 0, w - 4, 26);
+                // As wide as its words at the floor in the chip face (the row scrolls), so a long search reads whole. 36 tall, the
+                // active row's height (4.11): the whole chip, its "×" included, is the target.
+                float w = Mathf.Min(320, Ui.LineWidth($"{label} ×", Typography.Font(Face.Condensed), EditorType.Floor) + 22);
+                var rt = Box(_activeContent, x, 0, w - 4, 36);
                 Ui.Image(rt, T.Chip);
                 var t = Ui.Text(rt, $"{label} ×", TextRole.Label, T.Text);
                 t.resizeTextForBestFit = true;
-                t.resizeTextMinSize = UiTheme.Floor;
-                t.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
+                t.resizeTextMinSize = EditorType.Floor;
+                t.resizeTextMaxSize = EditorType.Size(TextRole.Label);
                 Ui.Clickable(rt, () => { remove(); RunSearch(); });
                 x += w;
             }
             // Wider than the window: it scrolls, keeping where it was (clamped to the new width).
-            _activeContent.sizeDelta = new Vector2(Mathf.Max(300, x), 26);
+            _activeContent.sizeDelta = new Vector2(Mathf.Max(300, x), 36);
             _activeContent.anchoredPosition = new Vector2(Mathf.Clamp(keptX, -(Mathf.Max(300, x) - 300), 0), 0);
             ShowActiveEnds();
             for (int i = 0; i < 4; i++) _pickLabels[i].text = options[i][_picks[i]].label;
@@ -1229,7 +1236,7 @@ namespace YgoCampaign.Game
                 ScopeViewed => "Recently viewed",
                 _ => "All cards",
             };
-            _modeLabel.text = $"<size=14>LOOKS IN</size>\n{ModeLabel(_searchMode)}";
+            _modeLabel.text = $"<size=18>LOOKS IN</size>\n{ModeLabel(_searchMode)}";
             ShowMoreButton();
         }
 
@@ -1262,7 +1269,7 @@ namespace YgoCampaign.Game
             _ghost = Ui.Rect("DragGhost", _root);
             _ghost.anchorMin = _ghost.anchorMax = _ghost.pivot = new Vector2(0.5f, 0.5f);
             _ghost.sizeDelta = new Vector2(74, 108);
-            _ghostFrame = Ui.Image(_ghost, T.Highlight);
+            _ghostFrame = Ui.Image(_ghost, T.Info); // (4.6: the gold is the pad's diamond's alone)
             _ghostFrame.raycastTarget = false;
             var face = Ui.Stretched("Face", _ghost, Vector2.zero, Vector2.one);
             face.offsetMin = new Vector2(3, 3);
@@ -1270,6 +1277,7 @@ namespace YgoCampaign.Game
             _ghostArt = face.gameObject.AddComponent<RawImage>();
             _ghostArt.raycastTarget = false;
             _ghostName = Ui.Text(Ui.Stretched("Name", face, Vector2.zero, Vector2.one), "", TextRole.Caption, Color.white);
+            EditorType.Lift(_ghostName);
             _ghost.gameObject.SetActive(false);
         }
 
@@ -1361,14 +1369,33 @@ namespace YgoCampaign.Game
             RefreshDeck();
             // Every change signals: its counts and a message (with Undo) that replaces the one before.
             Signal(before, kind, words ?? what, at ?? ChangedSection(before), key);
-            // A bulk change names itself on the status line ("Sorted."), so an older line ("Added Pot of Greed (2 of 3).") never
-            // stays under it; a caller with more to say (Recipe, Import...) writes its own after this. (Single-card changes write theirs.)
+            // Feedback said once (EDITOR-REDESIGN-SPEC 4.9, owner decision 10): the change message says what changed; the status
+            // line isn't written for it. A line about a card change or a refusal goes (it would be stale under this change); a
+            // lasting line from elsewhere (a search note, the cup's lock) stays. A caller with more to say (Recipe, Import,
+            // Auto-fix...) writes its own after this. (feedback:twice, a check's mutant: the old Bulk line, said twice.)
             var said = words ?? what;
             // (What it dropped of the picks follows the change's own words on the status line, this frame: SetStatus adds it.)
             _pickDropped = dropped;
             _pickDroppedFrame = Time.frameCount;
-            if (kind == ChangeKind.Bulk && said != "Change") SetStatus(said.EndsWith(".") ? said : said + ".");
+            if (Mutant("feedback:twice") && kind == ChangeKind.Bulk && said != "Change") SetCardStatus(said.EndsWith(".") ? said : said + ".");
             else if (dropped != null) SetStatus(dropped);
+            else ClearCardStatus();
+        }
+
+        /// <summary>The status line holds a refusal or a card change's words: the next change that writes no line of its own clears it.</summary>
+        private bool _statusOfCard;
+
+        /// <summary>A refusal's lasting line (3 copies, not owned, a full section, nothing to undo): cleared by the next change (4.9).</summary>
+        private void SetCardStatus(string text)
+        {
+            SetStatus(text);
+            _statusOfCard = true;
+        }
+
+        /// <summary>A change that writes no status: a line about a card change or a refusal goes; any other line stays.</summary>
+        private void ClearCardStatus()
+        {
+            if (_statusOfCard) SetStatus("");
         }
 
         /// <summary>What the last change dropped of the copy picks ("Sangan: 1 pick dropped: the deck has 2 now."), and its frame.</summary>
@@ -1382,9 +1409,11 @@ namespace YgoCampaign.Game
         private void ClearDeck()
         {
             int n = _deck.Main.Count + _deck.Extra.Count + _deck.Side.Count;
+            // An empty deck: nothing to clear, no change, no Undo step (JAK-115).
+            if (n == 0) { SetCardStatus("The deck is already empty."); return; }
             var cleared = $"Cleared {n} card{(n == 1 ? "" : "s")}";
             Change(d => { d.Main.Clear(); d.Extra.Clear(); d.Side.Clear(); }, $"Clear ({n} card{(n == 1 ? "" : "s")})", cleared);
-            SetStatus($"{cleared}. Undo brings {(n == 1 ? "it" : "them")} back.");
+            if (Mutant("feedback:twice")) SetCardStatus($"{cleared}. Undo brings {(n == 1 ? "it" : "them")} back.");
         }
 
         /// <summary>For checks: the Clear button.</summary>
@@ -1404,22 +1433,24 @@ namespace YgoCampaign.Game
             int copies = CopiesInDeck(info.Code);
             var section = side ? DeckSection.Side : DeckRules.HomeSection(info);
             var tile = from ?? TileRef.Result(key);
-            if (copies >= 3) { SetStatus($"You already have 3 copies of {info.Name}."); Refuse("You already have 3.", section, tile); return; }
+            if (copies >= 3) { SetCardStatus($"You already have 3 copies of {info.Name}."); Refuse("You already have 3.", section, tile); return; }
             int own = OwnedCards?.Count(key) ?? 3;
             if (OwnedCards != null && copies >= own)
             {
-                SetStatus(own == 0 ? $"You don't own {info.Name} yet. Get it {WhereToGet?.Invoke(key) ?? "in the Card Shop"}."
+                SetCardStatus(own == 0 ? $"You don't own {info.Name} yet. Get it {WhereToGet?.Invoke(key) ?? "in the Card Shop"}."
                     : $"You own {own} {info.Name} and they're all in the deck.");
                 Refuse(own == 0 ? "You don't own it yet." : "All your copies are in.", section, tile);
                 return;
             }
             int max = MaxOf(section);
-            if (Section(_deck, section).Count >= max) { SetStatus($"The {section} Deck is full ({max} cards)."); Refuse($"{section} Deck is full ({max}).", section, tile); return; }
-            Change(d => Section(d, section).Add(info.Code), $"+ {info.Name}", $"+ {info.Name}", ChangeKind.Add, key, section);
-            // Of how many this deck may hold: 3, the copies you own, and the ban list's allowance (with your Ban Passes).
+            if (Section(_deck, section).Count >= max) { SetCardStatus($"The {section} Deck is full ({max} cards)."); Refuse($"{section} Deck is full ({max}).", section, tile); return; }
+            // Of how many this deck may hold: 3, the copies you own, and the ban list's allowance (with your Ban Passes). Said once, in
+            // the change message (4.9): "+ Pot of Greed (2 of 3)".
             int limit = Math.Min(Math.Min(3, own), EffectiveList.Allowed(info.Code, _cards));
-            SetStatus(copies + 1 <= limit ? $"Added {info.Name} ({copies + 1} of {limit})."
-                : $"Added {info.Name} ({copies + 1}; {_banlists[_banIndex].Name} allows {limit}).");
+            Change(d => Section(d, section).Add(info.Code), $"+ {info.Name}", copies + 1 > limit ? $"+ {info.Name} ({copies + 1}, {limit} allowed)" : $"+ {info.Name} ({copies + 1} of {limit})", ChangeKind.Add, key, section);
+            // (Over the list's allowance the add is let through and the message says so, "+ Pot of Greed (1, 0 allowed)"; the Legal
+            // chip and the problems block say why. Either tail starts at the last " (", which the message's name cutting keeps.)
+            if (Mutant("feedback:twice")) SetCardStatus($"Added {info.Name} ({copies + 1} of {limit}).");
         }
 
         /// <summary>The panel's Remove one: the last copy of the card in the deck (Main, then Extra, then Side).</summary>
@@ -1449,7 +1480,7 @@ namespace YgoCampaign.Game
             bool focused = FocusLeaving(section, index);
             Change(d => Section(d, section).RemoveAt(index), $"− {name}", $"− {name}", ChangeKind.Remove, key, section);
             if (focused) RefocusAfterRemoval(section, index, key);
-            SetStatus($"Took out {name}. Undo brings it back.");
+            if (Mutant("feedback:twice")) SetCardStatus($"Took out {name}. Undo brings it back.");
         }
 
         /// <summary>
@@ -1468,7 +1499,7 @@ namespace YgoCampaign.Game
             int max = MaxOf(to);
             if (Section(_deck, to).Count >= max)
             {
-                SetStatus($"The {to} Deck is full ({max} cards).");
+                SetCardStatus($"The {to} Deck is full ({max} cards).");
                 Refuse($"{to} Deck is full ({max}).", to, DeckTile(from, index));
                 return;
             }
@@ -1486,7 +1517,7 @@ namespace YgoCampaign.Game
                 _armedAt = null; // it moved: the next click on it arms it again
                 ShowRing();
             }
-            SetStatus($"Moved {name} to the {to} Deck.");
+            if (Mutant("feedback:twice")) SetCardStatus($"Moved {name} to the {to} Deck.");
         }
 
         private static List<uint> Section(Deck d, DeckSection s) => s == DeckSection.Main ? d.Main : s == DeckSection.Extra ? d.Extra : d.Side;
@@ -1503,7 +1534,7 @@ namespace YgoCampaign.Game
         /// <summary>Undo, <paramref name="steps"/> times at once (the Undo of a merged "+ Pot of Greed ×3" message), with one signal.</summary>
         private void UndoSteps(int steps)
         {
-            if (_undo.Count == 0) { SetStatus("Nothing to undo."); return; }
+            if (_undo.Count == 0) { SetCardStatus("Nothing to undo."); return; }
             var was = _deck;
             var whats = new List<string>();
             for (int i = 0; i < steps && _undo.Count > 0; i++)
@@ -1516,13 +1547,14 @@ namespace YgoCampaign.Game
             MarkDirty();
             RefreshDeck();
             var label = StepsLabel(whats);
-            SetStatus($"Undone: {label}.");
+            if (Mutant("feedback:twice")) SetCardStatus($"Undone: {label}.");
+            else ClearCardStatus(); // said once, in the change message (4.9)
             Signal(was, ChangeKind.Undo, $"Undone: {label}", ChangedSection(was), 0, whats.Count);
         }
 
         private void RedoSteps(int steps)
         {
-            if (_redo.Count == 0) { SetStatus("Nothing to redo."); return; }
+            if (_redo.Count == 0) { SetCardStatus("Nothing to redo."); return; }
             var was = _deck;
             var whats = new List<string>();
             for (int i = 0; i < steps && _redo.Count > 0; i++)
@@ -1535,7 +1567,8 @@ namespace YgoCampaign.Game
             MarkDirty();
             RefreshDeck();
             var label = StepsLabel(whats);
-            SetStatus($"Redone: {label}.");
+            if (Mutant("feedback:twice")) SetCardStatus($"Redone: {label}.");
+            else ClearCardStatus();
             Signal(was, ChangeKind.Redo, $"Redone: {label}", ChangedSection(was), 0, whats.Count);
         }
 
@@ -1609,7 +1642,7 @@ namespace YgoCampaign.Game
             float width = ((RectTransform)text.transform).rect.width;
             var generator = new TextGenerator();
             int size = UiTheme.Size(TextRole.Body);
-            for (; size > UiTheme.Floor && width > 0; size--)
+            for (; size > EditorType.Floor && width > 0; size--)
             {
                 text.fontSize = size;
                 if (generator.GetPreferredWidth(_nameField.text, text.GetGenerationSettings(Vector2.zero)) / text.pixelsPerUnit <= width) break;
@@ -1809,23 +1842,26 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var suggestion = _deck.Note("title").Length > 0 && DeckLibrary.SafeName(_deck.Note("title")) != name ? _deck.Note("title") : $"{name} (new)";
             for (int n = 2; n < MaxNameTries && _library.Clash(suggestion) != null; n++) suggestion = $"{(_deck.Note("title").Length > 0 ? _deck.Note("title") : name)} ({n})";
-            // In the status line's slot (DeckEditor.Bar ContextBar): clear of the bar's rows and the ban list box (JAK-87 stage 1).
+            // Over the context row (DeckEditor.Bar ContextBar, 406,98,998x40; EDITOR-REDESIGN-SPEC 4.13): clear of the Main header.
             var bar = ContextBar("SaveBar", T.NoticeBar);
             _savePrompt = bar;
             // In the campaign, saving as new asks one more thing: keep playing your deck, or play the new one.
             bool campaign = OwnedCards != null;
-            // Widths (canvas units): free play words 168, Overwrite it 104, field 150, Save as new 112, Cancel 118; the campaign
-            // adds Save new & play it, so each is narrower (labels best-fit to the floor) and the words get 126.
-            float x = campaign ? 138 : 180, overwrite = campaign ? 96 : 104, fieldW = campaign ? 100 : 150, saveNew = campaign ? 104 : 112;
-            ContextBarWords(bar, 8, x - 12, $"This replaces most of <b>{name}</b>.", "Save");
-            Button(x, 0, overwrite, 36, "Overwrite it", () => { CloseSavePrompt(); SaveNow(); }, bar);
-            var field = Ui.Input(Box(bar, x + overwrite + 6, 2, fieldW, 32), "new deck name", UiTheme.Size(TextRole.Caption));
+            // From the right edge (8 in): Cancel, [Save new & play it,] Save as new, the name field, Overwrite it; the words get the rest.
+            float w = ContextBarW, by = ContextBarButtonY, bh = ContextBarButtonH;
+            float cancel = 100, saveNew = 130, play = 178, fieldW = campaign ? 190 : 230, overwrite = 124;
+            float next = w - 8 - cancel;
+            InputField field = null!; // (made below, left of the buttons that read it)
+            Button(next, by, cancel, bh, "Cancel", CloseSavePrompt, bar);
+            if (campaign) { next -= 6 + play; Button(next, by, play, bh, "Save new & play it", () => SaveAsNew(field.text, play: true), bar); }
+            next -= 6 + saveNew;
+            Button(next, by, saveNew, bh, "Save as new", () => SaveAsNew(field.text, play: false), bar);
+            next -= 6 + fieldW;
+            field = Ui.Input(Box(bar, next, by, fieldW, bh), "new deck name", EditorType.Floor);
             field.text = suggestion;
-            float next = x + overwrite + 6 + fieldW + 6;
-            Button(next, 0, saveNew, 36, "Save as new", () => SaveAsNew(field.text, play: false), bar);
-            next += saveNew + 6;
-            if (campaign) { Button(next, 0, 140, 36, "Save new & play it", () => SaveAsNew(field.text, play: true), bar); next += 146; }
-            Button(next, 0, 690 - 8 - next, 36, "Cancel", CloseSavePrompt, bar);
+            next -= 6 + overwrite;
+            Button(next, by, overwrite, bh, "Overwrite it", () => { CloseSavePrompt(); SaveNow(); }, bar);
+            ContextBarWords(bar, 8, next - 8 - 8, $"This replaces most of <b>{name}</b>.", "Save");
             SetStatus(campaign
                 ? $"Overwrite {name}, or save these cards as a new deck and keep {name}: Save as new keeps your campaign deck as it is, Save new & play it switches to the new one."
                 : $"Overwrite {name} with these cards, or save them as a new deck and keep {name} as it was.");
@@ -1920,7 +1956,7 @@ namespace YgoCampaign.Game
             if (_recoveryBar != null) { Destroy(_recoveryBar.gameObject); _recoveryBar = null; }
             _openIndex = Math.Max(0, OpenableDecks.IndexOf(_deck.Name));
             RefreshDeck();
-            SetStatus($"Saved to {System.IO.Path.Combine(_library.OwnFolder, _deck.Name + ".ydk")}");
+            SetStatus($"Saved {_deck.Name}."); // the name, not the path (4.9)
         }
 
         private void Delete()
@@ -1932,7 +1968,18 @@ namespace YgoCampaign.Game
             // A real question first (DeckEditor.Question; EDITOR-REDESIGN-SPEC 3.5), naming the file that goes.
             void Run()
             {
+                // Its recovery copy goes with it (JAK-115): unsaved changes autosave to recovery.txt, and NewDeck leaves that file, so
+                // the next opening offered to restore the deck the question said was "deleted for good". A recovery copy of another
+                // deck (offered and not answered yet) stays.
+                bool ours = _dirty || RecoveryNames(file);
                 _library.Delete(file);
+                if (!Mutant("delete:keepsrecovery"))
+                {
+                    if (ours) ClearRecovery(); // the file, when it's this deck's copy
+                    // The bar only when its offer is the deleted deck: a bar offering another deck stays and still restores it (its
+                    // lines are its own).
+                    if (_recoveryBar != null && _recoveryOffer == file) { Destroy(_recoveryBar.gameObject); _recoveryBar = null; }
+                }
                 NewDeck();
                 SetStatus($"Deleted {file}.");
             }
@@ -2391,6 +2438,20 @@ namespace YgoCampaign.Game
             catch (System.IO.IOException) { }
         }
 
+        /// <summary>The recovery copy on disk is of the deck saved as <paramref name="file"/> (its "#recovery-saved" line, or its name when never saved).</summary>
+        private bool RecoveryNames(string file)
+        {
+            try
+            {
+                if (!System.IO.File.Exists(RecoveryPath)) return false;
+                var lines = System.IO.File.ReadAllLines(RecoveryPath);
+                var saved = lines.FirstOrDefault(l => l.StartsWith("#recovery-saved "))?.Substring(16).Trim();
+                var name = lines.FirstOrDefault(l => l.StartsWith("#recovery "))?.Substring(10).Trim();
+                return saved != null ? saved == file : name == file;
+            }
+            catch (System.IO.IOException) { return false; }
+        }
+
         private void ClearRecovery()
         {
             try { if (System.IO.File.Exists(RecoveryPath)) System.IO.File.Delete(RecoveryPath); }
@@ -2398,6 +2459,8 @@ namespace YgoCampaign.Game
         }
 
         private RectTransform? _recoveryBar;
+        /// <summary>The deck the recovery bar offers (its saved file, else its name).</summary>
+        private string? _recoveryOffer;
 
         /// <summary>Unsaved work from last time (the editor was closed or the game quit without saving): offer it back.</summary>
         private void OfferRecovery()
@@ -2412,11 +2475,14 @@ namespace YgoCampaign.Game
             var lines = text.Split('\n');
             var name = lines.FirstOrDefault(l => l.StartsWith("#recovery "))?.Substring(10).Trim() ?? "a deck";
             var when = lines.FirstOrDefault(l => l.StartsWith("#recovery-time "))?.Substring(15).Trim() ?? "";
-            // In the status line's slot (DeckEditor.Bar ContextBar): clear of the bar's rows and the ban list box (JAK-87 stage 1).
+            // Over the context row (DeckEditor.Bar ContextBar, 406,98,998x40; 4.13): clear of the Main header. Buttons 36 tall (4.11).
             var bar = ContextBar("RecoveryBar", T.WarnBar);
             _recoveryBar = bar;
-            ContextBarWords(bar, 8, 690 - 8 - 134 - 6 - 100 - 8 - 6, $"Unsaved changes to <b>{name}</b> from {when} were kept.", "Unsaved changes");
-            Button(690 - 8 - 100 - 6 - 134, 0, 134, 36, "Restore them", () =>
+            // The deck it offers: the file it was saved under, else its name (Delete closes the bar only for that deck).
+            _recoveryOffer = lines.FirstOrDefault(l => l.StartsWith("#recovery-saved "))?.Substring(16).Trim() ?? name;
+            float w = ContextBarW, by = ContextBarButtonY, bh = ContextBarButtonH;
+            ContextBarWords(bar, 8, w - 8 - 100 - 6 - 134 - 8 - 8, $"Unsaved changes to <b>{name}</b> from {when} were kept.", "Unsaved changes");
+            Button(w - 8 - 100 - 6 - 134, by, 134, bh, "Restore them", () =>
             {
                 var deck = Deck.ParseYdk(string.Join("\n", lines.Where(l => !l.StartsWith("#recovery"))), name);
                 deck.Name = name;
@@ -2433,7 +2499,7 @@ namespace YgoCampaign.Game
                 RefreshDeck();
                 SetStatus($"Restored your unsaved {name}. Save to keep it.");
             }, bar);
-            Button(690 - 8 - 100, 0, 100, 36, "Discard", () => { ClearRecovery(); Destroy(bar.gameObject); SetStatus("Discarded the unsaved changes."); }, bar);
+            Button(w - 8 - 100, by, 100, bh, "Discard", () => { ClearRecovery(); Destroy(bar.gameObject); SetStatus("Discarded the unsaved changes."); }, bar);
         }
 
         // ---- Copies, labels and the deck browser -------------------------------------------------------------
@@ -2506,17 +2572,24 @@ namespace YgoCampaign.Game
             float y = 0;
             foreach (var group in entries.GroupBy(e => e.folder).OrderBy(g => Order(g.Key)).ThenBy(g => g.Key))
             {
-                var heading = Label(4, y + 6, 900, 26, $"{group.Key.ToUpperInvariant()}  <color={T.TextDimHex}><size=14>{group.Count()}</size></color>", 16, parent: list);
+                var heading = Label(4, y + 6, 900, 28, $"{group.Key.ToUpperInvariant()}  <color={T.TextDimHex}><size=18>{group.Count()}</size></color>", 18, parent: list);
                 heading.supportRichText = true;
-                heading.color = T.Gold; // DebugBrowser finds headings by this role
+                heading.color = T.TextSoft; // (4.6: TextSoft, bold; not gold)
+                Typography.Strong(heading);
+                heading.gameObject.name = FolderHeading; // DebugBrowser finds headings by this name
                 y += 36;
                 foreach (var e in group.OrderBy(e => e.name))
                 {
                     var row = Box(list, 0, y, 940, 44);
                     Ui.Image(row, e.name == _deck.Name ? T.RowSelected : T.RowB);
-                    Ui.Plain(Label(14, 0, 520, 44, "", 16, parent: row), DeckLabel(e.name)).color = T.Text;
-                    Label(540, 0, 260, 44, e.era, 13, parent: row).color = T.TextMuted;
-                    Label(800, 0, 130, 44, $"{e.main} main · {e.extra} extra", 13, TextAnchor.MiddleRight, row).color = T.TextMuted;
+                    // At the floor (18): the name 460, the era 260 (one line, "…"), the counts 186 (right-aligned).
+                    var deckName = Ui.Plain(Label(14, 0, 460, 44, "", 18, parent: row), DeckLabel(e.name));
+                    deckName.color = T.Text;
+                    Ui.OneLine(deckName, EditorType.Floor);
+                    var era = Label(480, 0, 260, 44, e.era, 18, parent: row);
+                    era.color = T.TextMuted;
+                    Ui.OneLine(era, EditorType.Floor);
+                    Label(744, 0, 186, 44, $"{e.main} main · {e.extra} extra", 18, TextAnchor.MiddleRight, row).color = T.TextMuted;
                     var name = e.name;
                     Ui.Clickable(row, () => PickFromList(name)); // asks first with unsaved changes (DeckEditor.Leave)
                     y += 48;
@@ -2536,11 +2609,14 @@ namespace YgoCampaign.Game
             _browser = null;
         }
 
+        /// <summary>The Decks list's folder headings' name (DebugBrowser finds them by it, not by colour or size; 4.6).</summary>
+        private const string FolderHeading = "FolderHeading";
+
         /// <summary>For automated checks: opens the deck browser and returns its folder names.</summary>
         public List<string> DebugBrowser()
         {
             ShowBrowser();
-            return _browser!.GetComponentsInChildren<Text>().Where(t => t.fontSize == 16 && t.color == UiTheme.Current.Gold).Select(t => t.text).ToList();
+            return _browser!.GetComponentsInChildren<Text>().Where(t => t.gameObject.name == FolderHeading).Select(t => t.text).ToList();
         }
 
         public void DebugLabelAndCopy(string label)
@@ -2778,9 +2854,13 @@ namespace YgoCampaign.Game
                 int slot = i;
                 var info = _cards.Get(_testHand[i]);
                 var card = new FieldCard { Code = _testHand[i], Type = info?.Type ?? 0, Level = info?.Level ?? 0, Attack = info?.Attack ?? 0, Defense = info?.Defense ?? 0, Position = Ygo.Engine.Position.FaceUpAttack };
-                // A click focuses it, to read (look only).
+                // A click focuses it, to read (look only). A starter wears the star chip, not a gold frame (4.6; colour:goldstarter, a
+                // check's mutant: the gold frame back).
+                bool starter = starters.Contains(Banlist.BaseCode(_testHand[i], _cards));
+                bool gold = starter && Mutant("colour:goldstarter");
                 var view = CardView.Create(_handCards, new Vector2((i - (_testHand.Count - 1) / 2f) * 150, 0), new Vector2(136, 196), card, info, 0, true,
-                    null, offField: true, highlight: starters.Contains(Banlist.BaseCode(_testHand[i], _cards)));
+                    null, offField: true, highlight: gold);
+                if (starter && !gold) StarterStar(view.transform);
                 view.EditorMode(button => ClickHand(slot, button));
                 _handViews.Add(view);
             }
@@ -2846,8 +2926,8 @@ namespace YgoCampaign.Game
             foreach (var label in new[] { _opponentLabel, _opponentDeckLabel })
             {
                 label.resizeTextForBestFit = false;
-                label.fontSize = UiTheme.Size(UiTheme.RoleFor(15));
-                Ui.OneLine(label, UiTheme.Floor);
+                label.fontSize = EditorType.Floor;
+                Ui.OneLine(label, EditorType.Floor);
             }
         }
 
@@ -2909,9 +2989,12 @@ namespace YgoCampaign.Game
             // A change that dropped copy picks says so after its own words (the same frame's status lines).
             if (_pickDropped != null && _pickDroppedFrame == Time.frameCount && !text.Contains(_pickDropped)) text = text + " " + _pickDropped;
             _statusFull = text;
-            _status.fontSize = UiTheme.Size(TextRole.Small);
+            _statusOfCard = false; // (a refusal's SetCardStatus marks its line after this)
+            // Reading text (4.4): Small 18 times Settings > Card text size, best fit back to the floor in its box, then "…" (the
+            // tooltip has it whole).
+            _status.fontSize = EditorType.Reading(EditorType.Floor);
             _status.text = text;
-            Ui.OneLine(_status);
+            Ui.OneLine(_status, EditorType.Floor);
             if (_statusTip != null) ShowTip(_statusTip, text, _status.text != text);
         }
 

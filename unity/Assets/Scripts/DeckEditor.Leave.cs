@@ -83,16 +83,16 @@ namespace YgoCampaign.Game
             Typography.Strong(_leaveTitle);
             _leaveTitle.color = T.Text;
             _leaveTitle.resizeTextForBestFit = true; // a long deck name shrinks rather than runs off
-            _leaveTitle.resizeTextMinSize = 14;
+            _leaveTitle.resizeTextMinSize = EditorType.Floor;
             _leaveTitle.resizeTextMaxSize = UiTheme.Size(TextRole.Subhead);
             Label(28, 70, 504, 50, "You changed this deck and haven't saved it.", 15, TextAnchor.UpperLeft, panel).color = T.TextSoft;
-            // Right-aligned: Save (the accent), Don't save, Cancel.
+            // Right-aligned: Save (the editor's Action blue, 4.6), Don't save, Cancel.
             const float y = 220 - 28 - 40;
             Button(560 - 28 - 110, y, 110, 40, "Cancel", () => LeaveAnswer("cancel"), panel);
             Button(560 - 28 - 110 - 10 - 130, y, 130, 40, "Don't save", () => LeaveAnswer("discard"), panel);
             var save = Button(560 - 28 - 110 - 10 - 130 - 10 - 110, y, 110, 40, "Save", () => LeaveAnswer("save"), panel);
-            save.targetGraphic.color = T.Primary;
-            save.GetComponentInChildren<Text>().color = T.OnAccent;
+            save.targetGraphic.color = EditorPalette.Action;
+            save.GetComponentInChildren<Text>().color = Color.white;
             root.SetAsLastSibling();
         }
 

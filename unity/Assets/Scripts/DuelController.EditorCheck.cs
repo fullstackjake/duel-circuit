@@ -34,7 +34,7 @@ namespace YgoCampaign.Game
             {
                 yield return new WaitForEndOfFrame();
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"editor-{name}.png"));
-                yield return TextRule($"editor-{name}", Report);
+                yield return TextRule($"editor-{name}", Report, EditorShotFloor, folder); // (S2-5: the editor's own texts at 18)
                 yield return null;
             }
             yield return new WaitForSecondsRealtime(1.5f);
@@ -108,13 +108,15 @@ namespace YgoCampaign.Game
             void Name(string name) => _editor.DebugTextFields().First(f => f.name == "deck name").field.text = name; // as typing does (a change)
 
             // `-editorrows bar`: only the new top bar's rows (JAK-87 stage 1, DuelController.EditorCheck.Bar), a mutant's quick run.
+            // `-editorrows layout`: only stage 2's rows (JAK-88, DuelController.EditorCheck.Layout), likewise.
             {
                 var argv = Environment.GetCommandLineArgs();
                 int ra = Array.IndexOf(argv, "-editorrows");
-                if (ra >= 0 && ra + 1 < argv.Length && argv[ra + 1] == "bar")
+                if (ra >= 0 && ra + 1 < argv.Length && (argv[ra + 1] == "bar" || argv[ra + 1] == "layout"))
                 {
                     if (_campaign.Profile == null) _campaign.Start(CampaignState.Starters[0]);
-                    yield return EditorBarRows(folder, Report, Press, Frames, mouse);
+                    if (argv[ra + 1] == "bar") yield return EditorBarRows(folder, Report, Press, Frames, mouse);
+                    else yield return EditorLayoutRows(folder, Report, Press, Frames, mouse, pad);
                     InputSystem.RemoveDevice(mouse);
                     InputSystem.RemoveDevice(keys);
                     InputSystem.RemoveDevice(pad);
@@ -135,8 +137,10 @@ namespace YgoCampaign.Game
             // ---- D: on open the first result has the focus, not the search box --------------------------------------------
             Report($"on open the search box doesn't have the keyboard and the first result is focused ({Focus()})",
                 !_editor.DebugSearchHasKeyboard && _editor.DebugFocus.ring == "result 0");
-            Report($"the help lines name the keys (\"{_editor.DebugHelp.Split('\n').LastOrDefault()}\")",
-                Regex.IsMatch(_editor.DebugHelp, @"(Ctrl|Cmd)\+S save · (Ctrl|Cmd)\+Z undo · (Ctrl|Cmd)\+F or / search · Esc back"));
+            // (Stage 2, 4.5: the three help lines exactly, then the keys line, which moved to the hint strip; DebugHelp joins them.)
+            Report($"the help lines and the keys line (\"{_editor.DebugHelp.Replace("\n", " | ")}\")",
+                Regex.IsMatch(_editor.DebugHelp, @"^Click a card to see it\. Click it again to add it\.\nIn your deck, click it again to take it out\. Drag works too\.\nRight-click: Side Deck\. Shift\+click: at once\.\n"
+                                                + @"Enter add · Del remove · (Ctrl|Cmd)\+S save · (Ctrl|Cmd)\+Z undo · (Ctrl|Cmd)\+F or / search · Esc back$"));
 
             // ---- B: the newest TCG list ---------------------------------------------------------------------------------
             Report($"free play opens a new deck on the newest TCG list ({_editor.BanlistName}; the newest is {newestName})",
@@ -163,7 +167,8 @@ namespace YgoCampaign.Game
                 string Badge(int i) { var b = badges.FirstOrDefault(x => x.section == DeckSection.Main && x.index == i); return b.text == null ? "none" : $"{b.text} {b.color}"; }
                 Report($"3 copies of {limited[0].Name} (limited to 1) wear a red 1 ({Badge(1)}, {Badge(3)}, {Badge(5)})",
                     new[] { 1, 3, 5 }.All(i => Badge(i) == $"1 {red}"));
-                Report($"Forbidden {pot} wears a red X ({Badge(0)}, {Badge(4)}, {Badge(6)})", new[] { 0, 4, 6 }.All(i => Badge(i) == $"X {red}"));
+                // (Stage 2, 4.7: Forbidden is a red circle with ✕, U+2715.)
+                Report($"Forbidden {pot} wears a red ✕ ({Badge(0)}, {Badge(4)}, {Badge(6)})", new[] { 0, 4, 6 }.All(i => Badge(i) == $"✕ {red}"));
                 Report($"{limited[1].Name} within its limit keeps the amber number ({Badge(2)})", Badge(2) == $"1 {amber}");
                 Report($"no badge counts as a change edge ({_editor.DebugEdges().Count} edges)", _editor.DebugEdges().Count == 0);
                 // The size line isn't a link; the two card lines are.
@@ -171,10 +176,15 @@ namespace YgoCampaign.Game
                 var textLines = Plain(_editor.DebugProblemsText).Split('\n');
                 int sizeLine = Array.FindIndex(textLines, l => l.Contains("Main Deck needs at least 40"));
                 var linkLines = _editor.DebugProblemLinkLines();
+                // (Stage 2, 4.2: the block lists the problems first, so the three problems are its first three lines; each link's pad
+                // key is x:problem-<its line among the problems>.)
+                var problemKeys = _editor.DebugPadPart("middle").Select(i => i.key).Where(k => k.StartsWith("x:problem-")).OrderBy(k => k).ToList();
+                var wantKeys = linkLines.Select(i => $"x:problem-{i}").OrderBy(k => k).ToList();
                 Report($"the problem lines that name a card are links ({string.Join(", ", links.Select(l => l.card))} on lines {string.Join(", ", linkLines)}: "
-                       + $"{string.Join(" / ", linkLines.Select(i => i < textLines.Length ? textLines[i] : "?"))}); the size line ({sizeLine}) has no target",
+                       + $"{string.Join(" / ", linkLines.Select(i => i < textLines.Length ? textLines[i] : "?"))}); the size line ({sizeLine}) has no target; the problems are the block's first lines; pad keys {string.Join(", ", problemKeys)}",
                     links.Count == 2 && links.Any(l => l.card == limited[0].Name) && links.Any(l => l.card == pot) && sizeLine >= 0 && !linkLines.Contains(sizeLine)
-                    && linkLines.All(i => i < textLines.Length && (textLines[i].Contains(limited[0].Name) || textLines[i].Contains(pot))));
+                    && linkLines.All(i => i < textLines.Length && (textLines[i].Contains(limited[0].Name) || textLines[i].Contains(pot)))
+                    && sizeLine < 3 && linkLines.All(i => i < 3) && problemKeys.SequenceEqual(wantKeys));
                 // Pointing underlines it; a click focuses the first copy (ring, left panel), not armed, and changes nothing.
                 _editor.DebugSearch("");
                 yield return Frames(3);
@@ -242,7 +252,7 @@ namespace YgoCampaign.Game
             yield return Press(Key.LeftCtrl, Key.S);
             var noted = File.Exists(plainFile) ? File.ReadAllLines(plainFile).FirstOrDefault(l => l.StartsWith("#banlist")) ?? "" : "";
             Report($"Ctrl+S saves the deck with the list picked by hand (\"{noted}\"; status \"{_editor.DebugDeck.status}\")",
-                april != null && noted == $"#banlist {april}" && _editor.DebugDeck.status.StartsWith("Saved to"));
+                april != null && noted == $"#banlist {april}" && _editor.DebugDeck.status == "Saved editor check plain."); // (stage 2, 4.9: "Saved {name}.")
             _editor.Close();
             _editor.Open(null);
             yield return Frames(2);
@@ -258,8 +268,14 @@ namespace YgoCampaign.Game
                 _editor.DebugSetDeck(forty.Take(39).Append(ash.Code), Array.Empty<uint>());
                 yield return Frames(2);
                 var b = _editor.DebugProblemBadges().FirstOrDefault(x => x.section == DeckSection.Main && x.index == 39);
-                Report($"{ash.Name}, not out yet under {april}, wears a red \"!\" ({b.text} {b.color}); \"{Plain(_editor.DebugProblemsText).Split('\n').LastOrDefault()}\"",
-                    b.text == "!" && b.color == red);
+                // (Stage 2, 4.2: problems come first in the block. Under April 2004 more than one card is not out yet: its line is found
+                // among the problem lines (the linked ones, each naming a card), and those are the block's first lines, before any other.)
+                var blockLines = Plain(_editor.DebugProblemsText).Split('\n');
+                var probLines = _editor.DebugProblemLinkLines().OrderBy(i => i).ToList();
+                int ashLine = Array.FindIndex(blockLines, l => l.Contains(ash.Name));
+                bool first = probLines.Count > 0 && probLines.SequenceEqual(Enumerable.Range(0, probLines.Count));
+                Report($"{ash.Name}, not out yet under {april}, wears a red \"!\" ({b.text} {b.color}); its line ({ashLine}: \"{(ashLine >= 0 ? blockLines[ashLine] : "")}\") is among the problem lines, which come first ({string.Join(",", probLines)} of {blockLines.Length})",
+                    b.text == "!" && b.color == red && ashLine >= 0 && probLines.Contains(ashLine) && first);
             }
             else Report("Ash Blossom is in the card data", false);
             // A historic deck opens under its era.
@@ -674,9 +690,35 @@ namespace YgoCampaign.Game
                 bool newestFirst = historyDates.Count > 2 && historyDates.Zip(historyDates.Skip(1), (a, b) => string.CompareOrdinal(a, b) >= 0).All(x => x);
                 Report($"a click on the ban list label opens the menu ({_editor.DebugBanMenuOpen}; glyph {_editor.DebugBanSelect.glyph}); the tooltip says how (\"{tipText.Split('\n').Last()}\")",
                     _editor.DebugBanMenuOpen && _editor.DebugBanSelect.glyph == "▲" && tipText.EndsWith("Click or press L to pick a list."));
-                Report($"its rows: No limits first ({rows.FirstOrDefault()}), then LATEST LISTS ({Row("# LATEST")}), CLASSIC FORMATS ({Row("# CLASSIC")}), TCG HISTORY ({Row("# TCG HISTORY")}) newest first ({history.FirstOrDefault()} .. {history.LastOrDefault()}); every list once ({rows.Count(r => !r.StartsWith("# "))} of {lists.Count})",
+                // (Stage 2, 4.13 and risk 10: a TCG HISTORY list that is the twin of a LATEST LISTS one (the same Date, the same
+                // content) is hidden from the menu; every other list shows once. The hidden twin stays loadable: below, a deck noting it.)
+                var shownNames = rows.Where(r => !r.StartsWith("# ")).Select(r => r.TrimStart('✓', ' ').Split(new[] { " · " }, StringSplitOptions.None)[0]).ToList();
+                string Content(Banlist b) => (b.Whitelist ? "W|" : "B|") + string.Join(",", b.Limits.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}:{kv.Value}"));
+                var hidden = lists.Where(l => !shownNames.Contains(l.Name)).ToList();
+                // The twins the rule defines (4.13), worked out here from the lists loaded: two TCG lists of the same Date and the same
+                // content. Of each pair exactly one is hidden; the one shown is the LATEST LISTS row, unless the other is the
+                // current list. No list outside such a pair is hidden.
+                int latestAt = Row("# LATEST"), nextHeader = rows.FindIndex(latestAt + 1, r => r.StartsWith("# "));
+                var latestNames = rows.Skip(latestAt + 1).Take((nextHeader < 0 ? rows.Count : nextHeader) - latestAt - 1)
+                    .Select(r => r.TrimStart('✓', ' ').Split(new[] { " · " }, StringSplitOptions.None)[0]).ToList();
+                var pairs = lists.SelectMany((a, i) => lists.Skip(i + 1).Where(b => a.Name.Contains("TCG") && b.Name.Contains("TCG") && a.Date.Length > 0 && a.Date == b.Date && Content(a) == Content(b)).Select(b => (a, b))).ToList();
+                var expectedHidden = new HashSet<string>();
+                bool pairsOk = true;
+                foreach (var (a, b) in pairs)
+                {
+                    bool aShown = shownNames.Contains(a.Name), bShown = shownNames.Contains(b.Name);
+                    if (aShown == bShown) { pairsOk = false; continue; }
+                    var (keptOne, hid) = aShown ? (a, b) : (b, a);
+                    expectedHidden.Add(hid.Name);
+                    pairsOk &= latestNames.Contains(keptOne.Name) || hid.Name == opened || keptOne.Name == opened;
+                }
+                bool hiddenAreTwins = pairsOk && hidden.Select(h => h.Name).ToHashSet().SetEquals(expectedHidden);
+                Report($"its rows: No limits first ({rows.FirstOrDefault()}), then LATEST LISTS ({Row("# LATEST")}), CLASSIC FORMATS ({Row("# CLASSIC")}), TCG HISTORY ({Row("# TCG HISTORY")}) newest first ({history.FirstOrDefault()} .. {history.LastOrDefault()}); "
+                       + $"every list once ({shownNames.Count} rows of {lists.Count} lists) but the hidden twins ({string.Join(", ", hidden.Select(h => h.Name))}; the rule's twins {string.Join(", ", pairs.Select(pr => $"{pr.a.Name} = {pr.b.Name}"))}: hidden exactly those {hiddenAreTwins})",
                     rows.Count > 0 && rows[0].Contains("No limits") && Row("# LATEST") > 0 && Row("# CLASSIC") > Row("# LATEST") && Row("# TCG HISTORY") > Row("# CLASSIC")
-                    && newestFirst && rows.Count(r => !r.StartsWith("# ")) == lists.Count && rows.Count(r => r.StartsWith("✓ ")) == 1 && rows.Any(r => r.StartsWith($"✓ {opened} · ")));
+                    && newestFirst && shownNames.Distinct().Count() == shownNames.Count && shownNames.Count + hidden.Count == lists.Count && hiddenAreTwins
+                    && rows.Count(r => r.StartsWith("✓ ")) == 1 && rows.Any(r => r.StartsWith($"✓ {opened} · ")));
+                // (The hidden twin still loads for a deck that names it: S2-16, DuelController.EditorCheck.Layout.)
                 Report($"the cursor starts on the current list ({_editor.DebugBanCursor})", _editor.DebugBanCursor == opened);
                 yield return Shot("ban-menu");
                 var deckM = Deck();
@@ -1412,6 +1454,8 @@ namespace YgoCampaign.Game
             yield return EditorAlbumRows(Report, Shot, Press, Frames, PadPress);
             // ==== JAK-87 stage 1: the new top bar (DuelController.EditorCheck.Bar, EDITOR-REDESIGN-SPEC 7.1 S1-1 to S1-11) ======
             yield return EditorBarRows(folder, Report, Press, Frames, mouse);
+            // ==== JAK-88 stage 2: layout and legibility (DuelController.EditorCheck.Layout, EDITOR-REDESIGN-SPEC 7.2, the S2 rows) ===
+            yield return EditorLayoutRows(folder, Report, Press, Frames, mouse, pad);
 
             InputSystem.RemoveDevice(mouse);
             InputSystem.RemoveDevice(keys);

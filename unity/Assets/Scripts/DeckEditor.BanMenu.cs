@@ -53,11 +53,39 @@ namespace YgoCampaign.Game
             return parts.Length == 2 && parts[0].Length > 3 ? $"{parts[0].Substring(0, 3)} {parts[1]}" : full;
         }
 
-        /// <summary>The menu's rows, top to bottom (EDITOR-BUNDLE-UI 1.2's table): headers and lists, each list once.</summary>
+        /// <summary>
+        /// The current list's twin (EDITOR-REDESIGN-SPEC 4.13): a TCG HISTORY list still in play (no format end) with the same
+        /// month as a LATEST LISTS TCG list is that list under its history name ("TCG October 2026" and "2026.10 TCG"). The menu
+        /// shows one of each pair: the LATEST one, unless the history twin is the list in use (then that one). The hidden row's
+        /// list stays in <see cref="_banlists"/> (risk 10): a deck's "#banlist TCG October 2026" note still loads. (ban:twins, a
+        /// check's mutant: both rows.)
+        /// </summary>
+        private HashSet<int> HiddenTwins()
+        {
+            var hidden = new HashSet<int>();
+            if (Mutant("ban:twins")) return hidden;
+            bool Classic(int i) => GoatWord.IsMatch(_banlists[i].Name);
+            bool History(int i) => HistoryName.IsMatch(_banlists[i].Name);
+            for (int h = 0; h < _banlists.Count; h++)
+            {
+                if (!History(h) || _banlists[h].Date.Length == 0 || _formatOnly.Contains(_banlists[h].Name)) continue;
+                if (DeckRules.FormatEnd(_banlists[h], _banlists).Length > 0) continue;
+                for (int l = 0; l < _banlists.Count; l++)
+                {
+                    if (l == h || Classic(l) || History(l) || _formatOnly.Contains(_banlists[l].Name) || !HasWord(_banlists[l].Name, "TCG")) continue;
+                    if (_banlists[l].Date != _banlists[h].Date) continue;
+                    hidden.Add(_banIndex == h ? l : h);
+                    break;
+                }
+            }
+            return hidden;
+        }
+
+        /// <summary>The menu's rows, top to bottom (EDITOR-BUNDLE-UI 1.2's table): headers and lists, each list once (a twin once, 4.13).</summary>
         private List<BanRow> BanMenuRows()
         {
             var rows = new List<BanRow>();
-            var placed = new HashSet<int>();
+            var placed = HiddenTwins(); // (placed already: never listed)
             int none = _banlists.FindIndex(b => b.Name == Banlist.None.Name);
             if (none < 0) none = 0;
             rows.Add(new BanRow("", none, "size and copies only"));
@@ -149,6 +177,7 @@ namespace YgoCampaign.Game
             _banOutline.enabled = false;
             var label = Ui.Text(Box(box, 10, 0, 238, 36), "", UiTheme.RoleFor(15), T.TextBody, TextAnchor.MiddleLeft);
             _banGlyph = Ui.Text(Box(box, 250, 0, 24, 36), "▼", TextRole.Caption, T.TextSoft);
+            EditorType.Lift(_banGlyph);
             _banGlyph.raycastTarget = false;
             return label;
         }
@@ -179,9 +208,10 @@ namespace YgoCampaign.Game
             Ui.Image(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             int lists = rows.Count(r => r.IsList);
-            var caption = Ui.Text(Box(panel, 16, 10, 220, 22), $"BAN LISTS  <color={T.TextDimHex}>{lists}</color>", TextRole.Caption, T.Caption, TextAnchor.MiddleLeft);
+            var caption = Ui.Text(Box(panel, 16, 10, 200, 24), $"BAN LISTS  <color={T.TextDimHex}>{lists}</color>", TextRole.Caption, T.Caption, TextAnchor.MiddleLeft);
             caption.supportRichText = true;
-            Ui.Text(Box(panel, 236, 10, 188, 22), "Enter pick · Esc close", TextRole.Caption, T.TextDim, TextAnchor.MiddleRight);
+            EditorType.Lift(caption);
+            EditorType.Lift(Ui.Text(Box(panel, 216, 10, 208, 24), "Enter pick · Esc close", TextRole.Caption, T.TextDim, TextAnchor.MiddleRight));
             var viewport = Box(panel, 8, 40, 424, height - 48);
             Ui.Image(viewport, new Color(0, 0, 0, 0.001f)); // theme: kept, an invisible raycast catcher for scrolling
             viewport.gameObject.AddComponent<RectMask2D>();
@@ -212,7 +242,9 @@ namespace YgoCampaign.Game
                     if (firstHeader) { y += 8; firstHeader = false; }
                     int n = rows.Skip(i + 1).TakeWhile(x => x.IsList).Count();
                     var header = Box(content, 0, y, 424, 32);
-                    var text = Ui.Text(Box(header, 12, 8, 400, 22), $"{r.Header}  <size=14><color={T.TextDimHex}>{n}</color></size>", TextRole.Small, T.Gold, TextAnchor.LowerLeft);
+                    // A group header in TextSoft, bold (4.6: no gold on this screen but the pad's diamond and DP).
+                    var text = Ui.Text(Box(header, 12, 6, 400, 24), $"{r.Header}  <size=18><color={T.TextDimHex}>{n}</color></size>", TextRole.Small, T.TextSoft, TextAnchor.LowerLeft);
+                    EditorType.Lift(text);
                     Typography.Strong(text);
                     text.supportRichText = true;
                     text.raycastTarget = false;
@@ -226,9 +258,10 @@ namespace YgoCampaign.Game
                 Ui.Image(row, current ? T.RowSelected : T.RowB);
                 var mark = Ui.Text(Box(row, 10, 0, 20, 38), current ? "✓" : "", TextRole.Small, T.Good);
                 mark.raycastTarget = false;
+                EditorType.Lift(mark);
                 var full = _banlists[r.List].Name;
                 var name = Ui.Text(Box(row, 34, 0, 216, 38), full, TextRole.Body, T.Text, TextAnchor.MiddleLeft);
-                Ui.OneLine(name, 16);
+                Ui.OneLine(name, EditorType.Floor);
                 name.raycastTarget = false;
                 if (name.text != full)
                 {
@@ -238,7 +271,8 @@ namespace YgoCampaign.Game
                     tip.Body = full;
                 }
                 var second = Ui.Text(Box(row, 254, 0, 160, 38), r.Second, TextRole.Small, T.TextMuted, TextAnchor.MiddleRight);
-                Ui.OneLine(second, 16);
+                EditorType.Lift(second);
+                Ui.OneLine(second, EditorType.Floor);
                 second.raycastTarget = false;
                 int at = _banMenuRows.Count, list = r.List;
                 // (A pointer resting where the menu opened isn't a hover: the cursor starts on the current list.)
@@ -265,7 +299,9 @@ namespace YgoCampaign.Game
 
         private void CloseBanMenu()
         {
-            if (_banMenu != null) Destroy(_banMenu.gameObject);
+            // Off at once (Destroy waits for the frame's end): the pad's panel stack sees it gone this frame, so a pick that shuts
+            // it leaves no stale opener (stage 1's "Found, not fixed"; as CloseFilesMenu and the dialogs).
+            if (_banMenu != null) { _banMenu.gameObject.SetActive(false); Destroy(_banMenu.gameObject); }
             _banMenu = null;
             _banMenuContent = null;
             _banMenuViewport = null;

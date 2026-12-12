@@ -305,7 +305,7 @@ namespace YgoCampaign.Game
             var kind = CardVersions.KindOf(info);
             _version.text = kind == CardVersions.TextKind.Current ? "" : $"◆ {CardVersions.Label(kind)}";
             _printingFull = CardFoil.PrintingsText(info, 1);
-            _copiesText = ShowOwnership ? CopiesText(info) : "";
+            _copiesText = ShowOwnership ? CopiesText(info, FloorOverride != null) : "";
             _copiesMore = ShowOwnership ? CopiesMore(info) : null;
             _printing.text = _copiesText.Length > 0 ? _copiesText : _printingFull;
             _type.text = TypeLine(info);
@@ -313,7 +313,7 @@ namespace YgoCampaign.Game
             bool sameCard = _scrolledCode == info.Code;
             _scrolledCode = info.Code;
             SetText(info.Text);
-            _text.fontSize = FxSettings.Scaled(_reading ? 22 : 16);
+            _text.fontSize = TextSizeOverride ?? FxSettings.Scaled(_reading ? 22 : 16);
             Layout();
             // The text's box takes its new height now (its fitter waited for a layout pass that a screen opening this frame
             // can skip: the box stayed one line tall under longer text).
@@ -335,6 +335,18 @@ namespace YgoCampaign.Game
 
         /// <summary>The deck editor: showing the card already shown (it redraws after every change) keeps its text's scroll.</summary>
         public bool KeepScrollOnSameCard { get; set; }
+
+        /// <summary>
+        /// The card text's size in place of the usual one (FxSettings.Scaled(16), 22 in the reading view): the deck editor sets
+        /// EditorType.Reading(18) (EDITOR-REDESIGN-SPEC 4.3); null, as in a duel, keeps the usual size.
+        /// </summary>
+        public int? TextSizeOverride { get; set; }
+
+        /// <summary>
+        /// The tag chips' height and text size in place of the usual ones (24 tall, Caption text): the deck editor sets 36 and 18
+        /// so a chip is a 36 x 36 target at least (EDITOR-REDESIGN-SPEC 4.11, 4.4); null, as in a duel, keeps the usual.
+        /// </summary>
+        public (float height, int textSize)? TagSizeOverride { get; set; }
 
         /// <summary>The line shown while no card is (a duel: "Hover a card to read it.").</summary>
         public string EmptyHint
@@ -575,7 +587,7 @@ namespace YgoCampaign.Game
                 Place((RectTransform)_version.transform, 0, 3 * rowH + 4, statW, 20);
                 Place((RectTransform)_printing.transform, 0, 3 * rowH + 24, statW, artH - 3 * rowH - 24);
                 Place(_typeBar, 0, headerH + gap + artH + gap, size.x, typeH);
-                float tagsTop = headerH + gap + artH + gap + typeH + 4, tagsH = _tags.Count > 0 ? 24 : 0;
+                float tagsTop = headerH + gap + artH + gap + typeH + 4, tagsH = _tags.Count > 0 ? TagSizeOverride?.height ?? 24 : 0;
                 Place(_tagRow, 0, tagsTop, size.x, tagsH);
                 PlaceTags(size.x);
                 float textTop = tagsTop + tagsH + (tagsH > 0 ? 4 : -2);
@@ -634,7 +646,7 @@ namespace YgoCampaign.Game
         /// recorded" for a copy from before printings were (4.4), and "×2" for a version held twice. Each slab is a line of its
         /// own, desk copies are grouped apart; best first. Past 3 versions: the first 2, then "and N more versions · M copies".
         /// </summary>
-        private static string CopiesText(CardInfo info)
+        private static string CopiesText(CardInfo info, bool brief = false)
         {
             if (CopiesOf == null) return "";
             var copies = CopiesOf(info.Alias != 0 ? info.Alias : info.Code);
@@ -649,7 +661,7 @@ namespace YgoCampaign.Game
                        + (c.AtDesk ? " <color=#8A93A6>(at the desk)</color>" : "");
             }
             if (versions.Count <= 3) return string.Join("\n", versions.Select(Line));
-            return string.Join("\n", versions.Take(2).Select(Line)) + "\n" + MoreLine(versions.Count - 2, copies.Count);
+            return string.Join("\n", versions.Take(2).Select(Line)) + "\n" + MoreLine(versions.Count - 2, copies.Count, brief);
         }
 
         /// <summary>The list's "and N more" counts (versions past the first 2, copies in all) when it has more than 3 versions, else null.</summary>
@@ -664,7 +676,10 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The copy list's last line past 3 versions: "and 4 more versions · 12 copies".</summary>
-        private static string MoreLine(int more, int copies) => $"<color=#8A93A6>and {more} more version{(more == 1 ? "" : "s")} · {copies} copies</color>";
+        /// <summary>The "more versions" line; <paramref name="brief"/> (the deck editor, at its floor of 18): "+28 versions · 29 copies", one line in the box.</summary>
+        private static string MoreLine(int more, int copies, bool brief = false) => brief
+            ? $"<color=#8A93A6>+{more} version{(more == 1 ? "" : "s")} · {copies} copies</color>"
+            : $"<color=#8A93A6>and {more} more version{(more == 1 ? "" : "s")} · {copies} copies</color>";
 
         /// <summary>
         /// A copy's version for the list (Collection.KeyOf's parts: rarity, printing, text, condition word), each slab its own
@@ -771,52 +786,60 @@ namespace YgoCampaign.Game
         /// The printings line in its box: when it runs long, the first set's rarities are cut at a whole name (with "…",
         /// never a dangling comma) so the "+N more printings" line under it still shows.
         /// </summary>
+        /// <summary>
+        /// The smallest size the printing / your-copies line fits down to in place of UiTheme.Floor: the deck editor sets its
+        /// floor of 18 (EDITOR-REDESIGN-SPEC 4.4); null, as in a duel, keeps UiTheme.Floor.
+        /// </summary>
+        public int? FloorOverride { get; set; }
+
+        private int PrintFloor => FloorOverride ?? UiTheme.Floor;
+
         private void FitPrinting()
         {
             // Your copies: up to three short lines, shrunk to fit down to the floor; past that the last lines go and the
             // last kept one ends in "…" (a narrow column: the board's detail at 1280x720).
-            _printing.fontSize = UiTheme.Size(_reading ? TextRole.Small : TextRole.Caption);
+            _printing.fontSize = Mathf.Max(UiTheme.Size(_reading ? TextRole.Small : TextRole.Caption), PrintFloor);
             _printing.resizeTextForBestFit = _copiesText.Length > 0;
-            _printing.resizeTextMinSize = UiTheme.Floor;
+            _printing.resizeTextMinSize = PrintFloor;
             _printing.resizeTextMaxSize = _printing.fontSize;
             if (_copiesText.Length > 0)
             {
                 _printing.text = _copiesText;
                 float space = _printing.rectTransform.rect.height;
-                if (space <= 0 || HeightAt(_printing, _copiesText, UiTheme.Floor) <= space + 0.5f) return;
+                if (space <= 0 || HeightAt(_printing, _copiesText, PrintFloor) <= space + 0.5f) return;
                 var kept = _copiesText.Split('\n').ToList();
                 // Past 3 versions the list ends in "and N more versions": when the box holds two lines, line 1 and that line
                 // (recounted), not the more line cut off (KEEP-COPIES-UI 2.3).
                 if (_copiesMore is (int more, int total) && kept.Count == 3)
                 {
-                    var moreLine = MoreLine(more + 1, total);
+                    var moreLine = MoreLine(more + 1, total, FloorOverride != null);
                     var two = kept[0] + "\n" + moreLine;
                     _printing.resizeTextForBestFit = false;
-                    _printing.fontSize = UiTheme.Floor;
-                    if (HeightAt(_printing, two, UiTheme.Floor) > space + 0.5f)
+                    _printing.fontSize = PrintFloor;
+                    if (HeightAt(_printing, two, PrintFloor) > space + 0.5f)
                     {
                         // Line 1 wraps (a slab's long words): cut it to one line with "…", so the "more" line still shows; with no
                         // room for both, the "more" line alone.
                         var first = System.Text.RegularExpressions.Regex.Replace(kept[0], "<.*?>", "");
-                        while (first.Length > 1 && HeightAt(_printing, first + "…\n" + moreLine, UiTheme.Floor) > space + 0.5f) first = first.Substring(0, first.Length - 1);
-                        two = HeightAt(_printing, first + "…\n" + moreLine, UiTheme.Floor) <= space + 0.5f ? first.TrimEnd(' ', '·') + "…\n" + moreLine : moreLine;
+                        while (first.Length > 1 && HeightAt(_printing, first + "…\n" + moreLine, PrintFloor) > space + 0.5f) first = first.Substring(0, first.Length - 1);
+                        two = HeightAt(_printing, first + "…\n" + moreLine, PrintFloor) <= space + 0.5f ? first.TrimEnd(' ', '·') + "…\n" + moreLine : moreLine;
                     }
                     _printing.text = two;
                     return;
                 }
-                while (kept.Count > 1 && HeightAt(_printing, string.Join("\n", kept) + " …", UiTheme.Floor) > space + 0.5f) kept.RemoveAt(kept.Count - 1);
+                while (kept.Count > 1 && HeightAt(_printing, string.Join("\n", kept) + " …", PrintFloor) > space + 0.5f) kept.RemoveAt(kept.Count - 1);
                 string head = string.Join("\n", kept.Take(kept.Count - 1));
                 string last = kept[kept.Count - 1];
                 string Join(string l) => (head.Length > 0 ? head + "\n" : "") + l;
-                if (HeightAt(_printing, Join(last + " …"), UiTheme.Floor) > space + 0.5f)
+                if (HeightAt(_printing, Join(last + " …"), PrintFloor) > space + 0.5f)
                 {
                     last = System.Text.RegularExpressions.Regex.Replace(last, "<.*?>", "");
-                    while (last.Length > 1 && HeightAt(_printing, Join(last + "…"), UiTheme.Floor) > space + 0.5f) last = last.Substring(0, last.Length - 1);
+                    while (last.Length > 1 && HeightAt(_printing, Join(last + "…"), PrintFloor) > space + 0.5f) last = last.Substring(0, last.Length - 1);
                     last = last.TrimEnd(' ', '·') + "…";
                 }
                 else last += " …";
                 _printing.resizeTextForBestFit = false;
-                _printing.fontSize = UiTheme.Floor;
+                _printing.fontSize = PrintFloor;
                 _printing.text = Join(last);
                 return;
             }
@@ -917,7 +940,7 @@ namespace YgoCampaign.Game
             var edge = chip.gameObject.AddComponent<Outline>();
             edge.effectColor = speed ? Ui.Hex("#FFC940") : archetype ? new Color(0.55f, 0.75f, 1f, 0.6f) : new Color(1, 1, 1, 0.25f);
             edge.effectDistance = new Vector2(1, -1);
-            var text = Ui.Text(Ui.Stretched("Label", chip, Vector2.zero, Vector2.one), label, UiTheme.Size(TextRole.Caption, reading: true), speed ? Ui.Hex("#FFD86A") : Ui.Hex("#D8DEE8"));
+            var text = Ui.Text(Ui.Stretched("Label", chip, Vector2.zero, Vector2.one), label, TagSizeOverride?.textSize ?? UiTheme.Size(TextRole.Caption, reading: true), speed ? Ui.Hex("#FFD86A") : Ui.Hex("#D8DEE8"));
             Typography.Weight(text, speed);
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             text.raycastTarget = false;
@@ -926,7 +949,7 @@ namespace YgoCampaign.Game
             var tip = chip.gameObject.AddComponent<TipOnHover>();
             tip.Title = title;
             tip.Body = meaning;
-            _tags.Add((chip, text.preferredWidth + 16, label, archetype));
+            _tags.Add((chip, Mathf.Max(text.preferredWidth + 16, TagSizeOverride?.height ?? 0), label, archetype));
         }
 
         /// <summary>

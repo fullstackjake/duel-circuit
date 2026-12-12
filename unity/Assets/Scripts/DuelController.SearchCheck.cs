@@ -42,7 +42,7 @@ namespace YgoCampaign.Game
             {
                 yield return new WaitForSecondsRealtime(0.4f); // pictures load
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"search-{name}.png"));
-                yield return TextRule($"search-{name}", Report);
+                yield return TextRule($"search-{name}", Report, EditorShotFloor, folder); // (S2-5)
                 yield return null;
                 yield return null;
             }
@@ -70,6 +70,12 @@ namespace YgoCampaign.Game
             var every = _editor.DebugCardSearch.Find("", 20000); // (uncapped: what Seen in duels can show)
             yield return Shot("panel");
             yield return LayoutChecks(Report, more: false, "the search panel");
+            // S2-7 the help lines at full contrast (help:dim).
+            {
+                var h = HelpLook();
+                Report($"S2-7. the help lines (free play) read \"{h.words.Replace("\n", " | ")}\" at {h.box.x:0},{h.box.y:0},{h.box.width:0}x{h.box.height:0}, {h.contrast:0.00}:1 against the panel behind them (found {h.found})",
+                    h.found && h.words == HelpWords && h.contrast >= 7f && Mathf.Abs(h.box.x - 1410) < 0.6f && Mathf.Abs(h.box.y - 1010) < 0.6f && Mathf.Abs(h.box.width - 500) < 0.6f && Mathf.Abs(h.box.height - 66) < 0.6f);
+            }
 
             // ---- The switch: Name + text / Name / Text ----
             var both = _editor.DebugSearch("dark");
@@ -426,6 +432,31 @@ namespace YgoCampaign.Game
             _editor.Open(profile.Deck, EditorCollection(profile.Deck), (string?)null);
             yield return new WaitForSecondsRealtime(0.5f);
             Report("the campaign's scope has Owned only", _editor.DebugScope(1) && _editor.DebugScopeLabel.Contains("Owned only"));
+            // S2-7 in the campaign: the same words, the same contrast (help:dim).
+            {
+                var h = HelpLook();
+                Report($"S2-7. the help lines (the campaign) read the same (\"{h.words.Replace("\n", " | ")}\"), {h.contrast:0.00}:1", h.found && h.words == HelpWords && h.contrast >= 7f);
+            }
+            // S2-10 the line under a campaign result is "own N" or "not owned" (a list's verdict, Forbidden or not legal, stays: 4.8);
+            // no grade; the left panel's own-copies line names the grade of the copy you own (caption:grade).
+            {
+                yield return null;
+                var unders = _editor.DebugUnderLines();
+                var wrong = unders.Where(u => !System.Text.RegularExpressions.Regex.IsMatch(u, @"^own \d+$") && u != "not owned" && u != "Forbidden" && u != "not legal").Distinct().ToList();
+                var ownedCard = _editor.DebugResults.FirstOrDefault(c => profile.Collection.CopiesOf(Banlist.BaseCode(c.Code, _cardPack!)).Any(cp => !cp.AtDesk));
+                string grade = "", leftDetail = "";
+                if (ownedCard != null)
+                {
+                    var copy = profile.Collection.CopiesOf(Banlist.BaseCode(ownedCard.Code, _cardPack!)).First(cp => !cp.AtDesk);
+                    grade = copy.IsSlab ? Grades.Label(copy.Slab) : Grades.Word(copy.Shown);
+                    _editor.DebugSelect(ownedCard.Code);
+                    yield return null;
+                    leftDetail = _editor.DebugDetailText;
+                }
+                Report($"S2-10. the {unders.Count} lines under the campaign's results say only what you own ({string.Join(", ", unders.Distinct().Take(4))}{(wrong.Count > 0 ? $"; WRONG {string.Join(", ", wrong.Take(4))}" : "")}); "
+                       + $"the left panel names the grade of your {ownedCard?.Name} (\"{grade}\" in \"{leftDetail.Replace("\n", " | ")}\")",
+                    unders.Count > 0 && wrong.Count == 0 && ownedCard != null && grade.Length > 0 && leftDetail.Contains(grade));
+            }
             int owned = _editor.DebugResults.Count;
             _editor.DebugScope(0);
             var looks = new List<string>();
@@ -468,6 +499,47 @@ namespace YgoCampaign.Game
             Application.Quit();
         }
 
+        /// <summary>
+        /// S2-7 (EDITOR-REDESIGN-SPEC 4.5, `help:dim`): the help lines under the results, read from what is drawn: the Text that
+        /// starts "Click a card to see it.", its colour against the panel Image behind it (the smallest opaque Image under the
+        /// editor that holds the help's rect), its words exactly, and its box at 1410,1010,500x66.
+        /// </summary>
+        private (string words, float contrast, Rect box, bool found) HelpLook()
+        {
+            var root = _editor.PadRoot;
+            if (root == null) return ("", 0, Rect.zero, false);
+            Rect Lay(RectTransform rt)
+            {
+                var r = root.rect;
+                var c = new Vector3[4];
+                rt.GetWorldCorners(c);
+                Vector3 a = root.InverseTransformPoint(c[0]), b = root.InverseTransformPoint(c[2]);
+                return Rect.MinMaxRect(a.x - r.xMin, r.yMax - b.y, b.x - r.xMin, r.yMax - a.y);
+            }
+            var help = root.GetComponentsInChildren<Text>().FirstOrDefault(t => t.gameObject.activeInHierarchy && t.text.StartsWith("Click a card to see it.", StringComparison.Ordinal));
+            if (help == null) return ("", 0, Rect.zero, false);
+            var box = Lay(help.rectTransform);
+            var panel = root.GetComponentsInChildren<Image>().Where(i => i.gameObject.activeInHierarchy && i.color.a > 0.99f && !i.transform.IsChildOf(help.transform))
+                .Select(i => (i, r: Lay(i.rectTransform))).Where(x => x.r.Contains(box.min) && x.r.Contains(box.max - new Vector2(0.01f, 0.01f)))
+                .OrderBy(x => x.r.width * x.r.height).Select(x => x.i).FirstOrDefault();
+            static float Lum(Color c)
+            {
+                static float L(float v) => v <= 0.03928f ? v / 12.92f : Mathf.Pow((v + 0.055f) / 1.055f, 2.4f);
+                return 0.2126f * L(c.r) + 0.7152f * L(c.g) + 0.0722f * L(c.b);
+            }
+            float contrast = 0;
+            if (panel != null)
+            {
+                // The text's colour over the panel at its alpha.
+                var col = Color.Lerp(panel.color, new Color(help.color.r, help.color.g, help.color.b, 1), help.color.a);
+                float la = Lum(col), lb = Lum(panel.color);
+                contrast = (Mathf.Max(la, lb) + 0.05f) / (Mathf.Min(la, lb) + 0.05f);
+            }
+            return (System.Text.RegularExpressions.Regex.Replace(help.text, "<.*?>", ""), contrast, box, panel != null);
+        }
+
+        private const string HelpWords = "Click a card to see it. Click it again to add it.\nIn your deck, click it again to take it out. Drag works too.\nRight-click: Side Deck. Shift+click: at once.";
+
         /// <summary>The search panel's (or the More panel's) controls: none overlap another, and every label fits its box.</summary>
         private IEnumerator LayoutChecks(Action<string, bool> report, bool more, string what)
         {
@@ -484,8 +556,9 @@ namespace YgoCampaign.Game
                     if (a.xMin < b.xMax - 0.5f && b.xMin < a.xMax - 0.5f && a.yMin < b.yMax - 0.5f && b.yMin < a.yMax - 0.5f)
                         overlaps.Add($"{boxes[i].what} / {boxes[j].what}");
                 }
-            // The More panel inside the grid's place; the search panel's controls on its backdrop (1400-1920).
-            var outside = more ? boxes.Where(b => b.rect.xMin < 1409.5f || b.rect.xMax > 1910.5f || b.rect.yMin < 183.5f || b.rect.yMax > 934.5f).Select(b => b.what).ToList()
+            // The More panel inside the grid's place (stage 2, 4.11: the grid and the More panel moved down 32, 216 to 966); the search
+            // panel's controls on its backdrop (1400-1920).
+            var outside = more ? boxes.Where(b => b.rect.xMin < 1409.5f || b.rect.xMax > 1910.5f || b.rect.yMin < 215.5f || b.rect.yMax > 966.5f).Select(b => b.what).ToList()
                 : boxes.Where(b => b.rect.xMin < 1400 || b.rect.xMax > 1920 || b.rect.yMax > 1080.5f).Select(b => b.what).ToList();
             report($"{what}: {boxes.Count} boxes, none overlapping{(overlaps.Count > 0 ? ": " + string.Join("; ", overlaps.Take(4)) : "")}"
                    + $", all inside it{(outside.Count > 0 ? ": " + string.Join(", ", outside) : "")}", boxes.Count > 5 && overlaps.Count == 0 && outside.Count == 0);

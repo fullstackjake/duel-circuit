@@ -218,6 +218,6 @@ namespace YgoCampaign.Game
         public bool DebugSelectedFavorite => _selected != null && _favorites.Contains(Key(_selected.Code));
 
         /// <summary>For checks: the help lines under the results.</summary>
-        public string DebugHelp => _help != null ? _help.text : "";
+        public string DebugHelp => HelpWithKeys; // the three help lines, a newline, then the keys line (4.5; DeckEditor.Search)
     }
 }

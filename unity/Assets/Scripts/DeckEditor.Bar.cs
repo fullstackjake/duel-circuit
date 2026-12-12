@@ -138,6 +138,7 @@ namespace YgoCampaign.Game
             // ▼ at the button's end (▲ while the menu is open), the name menu's glyph: Noto Sans Symbols 2 has it, Barlow doesn't.
             _filesGlyph = Ui.Text(Box(_filesButton, 180 - 30, 0, 22, BarHeight), "▼", TextRole.Small, UiTheme.Current.Text);
             _filesGlyph.raycastTarget = false;
+            EditorType.Lift(_filesGlyph); // (4.4: nothing under 18)
             ((RectTransform)BarItemOf("files")!.Text.transform).sizeDelta -= new Vector2(22, 0); // the label stops before the glyph
             _openLabel = Label(0, 0, 0, 0, "", 1);
             _openLabel.gameObject.SetActive(false);
@@ -176,13 +177,21 @@ namespace YgoCampaign.Game
             _statusTip.Title = "Status";
         }
 
-        // ---- Save's, the rename and the recovery bars: in the status line's slot ---------------------------------------------
+        // ---- Save's, the rename and the recovery bars: over the context row --------------------------------------------------
 
         /// <summary>
-        /// Save's question bars (how to save, rename or save as new) and the recovery bar sit in the status line's slot on the
-        /// context row (410,100,690x36): clear of the bar's two rows above and of the ban list box beside it. Buttons 36 tall at y 0.
+        /// Save's question bars (how to save, rename or save as new) and the recovery bar sit over the context row (the status line
+        /// and the ban list box), 406,98,998x40 (EDITOR-REDESIGN-SPEC 4.13): clear of the bar's two rows above and of the Main header
+        /// at 140 below. Their buttons are 36 tall at y 2 (4.11). (savebar:old, a check's mutant: back in the status line's slot of
+        /// stage 1, 410,100,690x36, buttons at y 0.)
         /// </summary>
-        private const float ContextBarX = 410, ContextBarY = 100, ContextBarW = 690, ContextBarH = 36;
+        private static float ContextBarX => Mutant("savebar:old") ? 410 : 406;
+        private static float ContextBarY => Mutant("savebar:old") ? 100 : 98;
+        private static float ContextBarW => Mutant("savebar:old") ? 690 : 998;
+        private static float ContextBarH => Mutant("savebar:old") ? 36 : 40;
+        /// <summary>The y and height of a context bar's buttons (and its name field) inside it.</summary>
+        private static float ContextBarButtonY => Mutant("savebar:old") ? 0 : 2;
+        private const float ContextBarButtonH = 36;
 
         private RectTransform ContextBar(string name, Color fill)
         {
@@ -198,7 +207,8 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var text = Ui.Text(Box(bar, x, 0, w, ContextBarH), rich, TextRole.Small, T.Text, TextAnchor.MiddleLeft);
             text.supportRichText = true;
-            Ui.OneLine(text, UiTheme.Floor);
+            text.fontSize = EditorType.Size(TextRole.Small);
+            Ui.OneLine(text, EditorType.Floor);
             if (text.text != rich)
             {
                 text.raycastTarget = true;

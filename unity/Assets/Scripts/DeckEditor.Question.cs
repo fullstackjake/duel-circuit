@@ -47,7 +47,7 @@ namespace YgoCampaign.Game
             var titleText = Ui.Text(Box(panel, 28, 26, 504, 34), title, TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
             titleText.supportRichText = false; // a deck name shows as typed
             Typography.Strong(titleText);
-            Ui.OneLine(titleText, 16); // a long deck name shrinks, then ends in "…"
+            Ui.OneLine(titleText, EditorType.Floor); // a long deck name shrinks to the floor (18), then ends in "…"
             if (titleText.text != title)
             {
                 titleText.raycastTarget = true;
@@ -57,6 +57,7 @@ namespace YgoCampaign.Game
             }
             var bodyText = Ui.Text(Box(panel, 28, 70, 504, 60), body, TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
             bodyText.raycastTarget = false;
+            EditorType.Lift(bodyText);
             _questionAct = Button(290, 152, 132, 40, act, () => AnswerQuestion(act), panel);
             var actText = _questionAct.GetComponentInChildren<Text>();
             if (removes)

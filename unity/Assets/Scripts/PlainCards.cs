@@ -69,14 +69,18 @@ namespace YgoCampaign.Game
 
         private static readonly Vector4 CompactName = new Vector4(0.06f, 0.56f, 0.94f, 0.95f), CompactWindow = new Vector4(0.06f, 0.20f, 0.94f, 0.54f),
             CompactChip = new Vector4(0.06f, 0.29f, 0.58f, 0.45f), Footer = new Vector4(0.04f, 0.03f, 0.96f, 0.18f);
-        private static readonly Vector4 BadgedBand = new Vector4(0.40f, 0.78f, 0.94f, 0.97f), BadgedName = new Vector4(0.06f, 0.40f, 0.94f, 0.76f),
+        // A badged face (the deck editor's tiles, EDITOR-REDESIGN-SPEC 4.7) keeps its top 0.28 for the tile's marks: the limit
+        // badge top left (24 on a 62x90 tile, 26 on 70x102 and the results' 88x128, 2 in), the kind letter and the copy-pick
+        // chip top right. The name ends under them (0.72: under the deepest, a 24 badge on a 62x90 tile's 84-tall face); the
+        // chip (or a Link's grid) sits right of the window.
+        private static readonly Vector4 BadgedChip = new Vector4(0.62f, 0.22f, 0.94f, 0.36f), BadgedName = new Vector4(0.06f, 0.40f, 0.94f, 0.72f),
             BadgedWindow = new Vector4(0.06f, 0.20f, 0.58f, 0.38f);
         private static readonly Vector4 BigName = new Vector4(0.05f, 0.865f, 0.95f, 0.965f), BigRow = new Vector4(0.05f, 0.80f, 0.95f, 0.86f),
             StandardWindow = new Vector4(0.05f, 0.50f, 0.95f, 0.79f), StandardText = new Vector4(0.06f, 0.20f, 0.94f, 0.49f),
             BigFooter = new Vector4(0.05f, 0.04f, 0.95f, 0.18f), FullWindow = new Vector4(0.05f, 0.66f, 0.95f, 0.79f), FullText = new Vector4(0.06f, 0.20f, 0.94f, 0.65f);
         // Section 2's small variants: a Compact name alone (under 52 px), a Standard face without its text box (under 200 px).
         // (The name-only footer is taller than the spec's, its plate starting at 0.25: "SPELL" at 7 px fits it down to 30 px.)
-        private static readonly Vector4 NameOnly = new Vector4(0.06f, 0.25f, 0.94f, 0.95f), NameOnlyBadged = new Vector4(0.06f, 0.25f, 0.94f, 0.76f),
+        private static readonly Vector4 NameOnly = new Vector4(0.06f, 0.25f, 0.94f, 0.95f), NameOnlyBadged = new Vector4(0.06f, 0.25f, 0.94f, 0.72f),
             NameOnlyFooter = new Vector4(0.04f, 0.015f, 0.96f, 0.24f);
         private static readonly Vector4 NoTextName = new Vector4(0.05f, 0.58f, 0.95f, 0.965f), NoTextType = new Vector4(0.05f, 0.52f, 0.95f, 0.57f),
             NoTextWindow = new Vector4(0.05f, 0.20f, 0.95f, 0.50f), NoTextChip = new Vector4(0.08f, 0.415f, 0.42f, 0.485f);
@@ -109,7 +113,7 @@ namespace YgoCampaign.Game
         private static (Vector4 name, Vector4 art, Vector4 attr, Vector4 stars, Vector4 text) FoilRectsOf(CardLayout layout, CardFit fit) => layout switch
         {
             CardLayout.Thumb => (Vector4.zero, Vector4.zero, Vector4.zero, Vector4.zero, Vector4.zero),
-            CardLayout.Compact when fit == CardFit.Badged => (BadgedName, BadgedWindow, Disc(0.32f, 0.29f, BadgedDisc), BadgedBand, Footer),
+            CardLayout.Compact when fit == CardFit.Badged => (BadgedName, BadgedWindow, Disc(0.32f, 0.29f, BadgedDisc), BadgedChip, Footer),
             CardLayout.Compact => (CompactName, CompactWindow, Disc(CompactDiscX, 0.37f, 0.30f), CompactChip, Footer),
             CardLayout.Standard => (BigName, StandardWindow, RowDiscRect, RowChip, StandardText),
             _ => (BigName, FullWindow, RowDiscRect, RowChip, FullText),
@@ -576,11 +580,11 @@ namespace YgoCampaign.Game
                     var disc = badged ? Disc(0.32f, 0.29f, BadgedDisc) : Disc(CompactDiscX, 0.37f, 0.30f);
                     _disc = Raw("Disc", disc, Icons.Round);
                     _glyph = Raw("Glyph", Shrunk(disc, 0.72f), null);
-                    var chip = badged ? new Vector4(0.42f, 0.80f, 0.94f, 0.95f) : CompactChip;
+                    var chip = badged ? BadgedChip : CompactChip;
                     (_chip, _chipText) = Plate("Chip", chip, TextAnchor.MiddleCenter, chip: true);
                     _chipText!.font = Typography.Font(Face.Condensed);
                     Best(_chipText, 6, 12);
-                    _grid = Grid(badged ? Disc(0.83f, 0.875f, 0.22f) : Disc(0.30f, 0.37f, 0.30f), out _rating);
+                    _grid = Grid(badged ? Disc(0.78f, 0.29f, 0.22f) : Disc(0.30f, 0.37f, 0.30f), out _rating);
                     _footer = Words("Footer", nameOnly ? NameOnlyFooter : Footer, 12, TextAnchor.MiddleCenter);
                     _footer.font = Typography.Font(Face.Strong);
                     Best(_footer, 7, 12);

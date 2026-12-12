@@ -266,10 +266,15 @@ namespace YgoCampaign.Game
                 bool found = view != null; // (the add draws the grids again: this view goes)
                 yield return FrameOn(view);
                 int main = Count(DeckSection.Main), undo = _editor.DebugUndoCount;
+                var status0 = Status();
                 yield return Press(GamepadButton.South);
                 yield return Settle();
-                report($"75. A on a result adds it: Main {main} -> {Count(DeckSection.Main)}, undo steps {undo} -> {_editor.DebugUndoCount}, \"{Status()}\"; the frame stays on {FKey()}",
-                    found && Count(DeckSection.Main) == main + 1 && _editor.DebugUndoCount == undo + 1 && Status().StartsWith($"Added {celtic.Name}") && FKey() == RKey(celtic));
+                // (Stage 2, 4.9: said once: the add is the change message "+ {name} ({k} of {limit})"; the status line isn't written.)
+                var added = _editor.DebugPill?.text;
+                int limit = _editor.DebugList.Allowed(celtic.Code, _cardPack!);
+                report($"75. A on a result adds it: Main {main} -> {Count(DeckSection.Main)}, undo steps {undo} -> {_editor.DebugUndoCount}, the message \"{added}\", the status line \"{status0}\" -> \"{Status()}\"; the frame stays on {FKey()}",
+                    found && Count(DeckSection.Main) == main + 1 && _editor.DebugUndoCount == undo + 1 && added == $"+ {celtic.Name} (1 of {Math.Min(3, limit)})"
+                    && (Status() == status0 || Status() == "") && !Status().StartsWith("Added") && FKey() == RKey(celtic));
             }
 
             // ---- 76. X in Results adds to the Side; Y favourites (and back) -----------------------------------------------------
@@ -300,10 +305,13 @@ namespace YgoCampaign.Game
                 bool found = view != null;
                 yield return FrameOn(view);
                 int main = Count(DeckSection.Main);
+                var status0 = Status();
                 yield return Press(GamepadButton.South);
                 yield return Settle();
-                report($"77. A on a deck copy takes it out: Main {main} -> {Count(DeckSection.Main)} (Blue-Eyes gone: {_editor.DebugDeckCard(DeckSection.Main, 1)}), \"{Status()}\"",
-                    found && Count(DeckSection.Main) == main - 1 && Status().StartsWith($"Took out {blue.Name}") && _editor.DebugDeckCard(DeckSection.Main, 1) == celtic.Name);
+                // (Stage 2, 4.9: "− {name}" in the change message; the status line isn't written.)
+                var taken = _editor.DebugPill?.text;
+                report($"77. A on a deck copy takes it out: Main {main} -> {Count(DeckSection.Main)} (Blue-Eyes gone: {_editor.DebugDeckCard(DeckSection.Main, 1)}), the message \"{taken}\", the status line \"{status0}\" -> \"{Status()}\"",
+                    found && Count(DeckSection.Main) == main - 1 && taken == $"− {blue.Name}" && (Status() == status0 || Status() == "") && !Status().StartsWith("Took out") && _editor.DebugDeckCard(DeckSection.Main, 1) == celtic.Name);
             }
 
             // ---- 77b. A on the left panel's "Remove one" twice: two copies out, the frame stays on the button (it doesn't follow the
@@ -426,21 +434,32 @@ namespace YgoCampaign.Game
                     limited = all.FirstOrDefault(c => c.Alias == 0 && DeckRules.HomeSection(c) == DeckSection.Main && b.Allowed(c.Code, _cardPack) == 1);
                     if (limited != null) { list = _editor.DebugBanlist(x => x.Name == b.Name); break; }
                 }
-                string pad2 = "", key2 = "";
+                // (Stage 2, 4.9: the add writes no status line; the message counts against the list, over its limit "(2, 1 allowed)" (decided 2026-12-11), and the Legal chip
+                // and the problems block say what is wrong.)
+                string pad2 = "", key2 = "", chip2 = "", problems2 = "", padWords = "", keyWords = "";
+                // (The drawn message may cut the name with "…"; the tail stays whole. The whole words are DebugPillWords.)
+                bool DrawnOf(string drawn, string words, string name, string tail) => drawn.StartsWith("+ ") && drawn.EndsWith(tail)
+                    && drawn.Length > 2 + tail.Length && (drawn == words || (drawn.Contains("…") && name.StartsWith(drawn.Substring(2, drawn.Length - 2 - tail.Length).TrimEnd('…').TrimEnd())));
                 if (limited != null)
                 {
                     SetDeck(new[] { limited.Code });
                     yield return FrameOn(Result(limited));
                     yield return Press(GamepadButton.South);
                     yield return Settle();
-                    pad2 = Status();
+                    pad2 = _editor.DebugPill?.text ?? "";
+                    padWords = _editor.DebugPillWords;
+                    chip2 = _editor.DebugLegalChip?.text ?? "";
+                    problems2 = System.Text.RegularExpressions.Regex.Replace(_editor.DebugProblemsText, "<.*?>", "");
                     _editor.DebugUndo();
+                    _editor.DebugClearSignals();
                     yield return k.Frames(2);
                     yield return KeyPress(Key.Enter);
-                    key2 = Status();
+                    key2 = _editor.DebugPill?.text ?? "";
+                    keyWords = _editor.DebugPillWords;
                 }
-                report($"80b. a card {list} limits to 1 ({limited?.Name}): a second copy by pad says \"{pad2}\", by the keys \"{key2}\"",
-                    limited != null && pad2 == key2 && pad2.Contains("allows 1"));
+                report($"80b. a card {list} limits to 1 ({limited?.Name}): a second copy by pad shows \"{pad2}\" (whole: \"{padWords}\"), by the keys \"{key2}\" (\"{keyWords}\"); the Legal chip \"{chip2}\", the problems block names it ({problems2.Contains(limited?.Name ?? "?")})",
+                    limited != null && padWords == keyWords && padWords == $"+ {limited.Name} (2, 1 allowed)"
+                    && DrawnOf(pad2, padWords, limited.Name, " (2, 1 allowed)") && DrawnOf(key2, keyWords, limited.Name, " (2, 1 allowed)") && chip2 == $"2 of {DeckRules.MainMin} to {DeckRules.MainMax} · 2 problems ▼" && problems2.Contains(limited.Name));
             }
 
             // ---- 81. Full sections refuse with the keys' words: Main at 60, Extra at 15, Side at 15 -------------------------------
@@ -1234,6 +1253,11 @@ namespace YgoCampaign.Game
                 }
 
                 // S1-14. Under each new panel, Y, LB, RB, View and Start act on nothing: no favourite, no page, no More, no Deck menu.
+                // (JAK-115 6: a guard on the outcome, not on one switch. Two guards block these buttons: PadButton's modal rule
+                // (DeckEditor.Pad, the `swallow` mutant takes it away) and each handler's own Modal test (ControllerFavorite, the
+                // paging, More, the Deck menu in DeckEditor.cs / .Keys.cs). With `swallow` alone the second still holds, so this row
+                // passes under `swallow` by design; it fails only when both go. A switch that would make it fail: `swallow:all`,
+                // `swallow` plus the handlers' Modal test (part 2D, DeckEditor.cs and DeckEditor.Pad.cs). The row is no mutant's.)
                 {
                     var lines = new List<string>();
                     bool ok = true;
@@ -1348,6 +1372,115 @@ namespace YgoCampaign.Game
             }
 
             yield return OpenEditor();
+            // ---- S2-2 (JAK-88 stage 2, EDITOR-REDESIGN-SPEC 4.1, grid:column): the d-pad across rows of different pitch -------------
+            // Main 40 is 12 large tiles a row (its last row Main 36 to 39), Extra small ones 15 a row: Down from Main 39 (centre x 679)
+            // frames Extra 4 (705), the nearest in x, not Extra 3 (the same column index, 639); Up goes back to Main 39.
+            {
+                yield return OpenEditor();
+                SetDeck(Times(mains, 2).Take(40).Concat(extras.Select(c => c.Code)));
+                yield return Settle();
+                string main39 = _editor.DebugPadDeckKey(DeckSection.Main, 39), extra4 = _editor.DebugPadDeckKey(DeckSection.Extra, 4);
+                yield return FrameOn(DeckView(DeckSection.Main, 39));
+                string from = FKey();
+                yield return Press(GamepadButton.DpadDown);
+                yield return Settle();
+                string down = FKey();
+                yield return Press(GamepadButton.DpadUp);
+                yield return Settle();
+                string up = FKey();
+                report($"S2-2. the d-pad across rows: from {from} (Main 39) Down frames {down} (want Extra 4, {extra4}), Up frames {up} (want {main39})",
+                    extras.Count >= 5 && from == main39 && down == extra4 && up == main39);
+            }
+
+            // ---- S2-2b (4.1, risk 3): the frame's landing across sections after the last copy of a section goes ------------------------
+            // Main 40 (large, its last row Main 36 to 39) and one Extra card: A on that Extra copy takes it out, Extra is empty, and the
+            // frame lands on Main's last row on the tile nearest in x (Main 36). (Note: `grid:column`'s half in DeckEditor.Pad.cs, the
+            // landing, can't make this fail: the frame only crosses sections when the section it left is empty, so the removed copy was
+            // its index 0, and index 0's column and the nearest x pick the same tile. The row guards the landing itself.)
+            {
+                yield return OpenEditor();
+                SetDeck(Times(mains, 2).Take(40).Append(extras[0].Code));
+                yield return Settle();
+                string main36 = _editor.DebugPadDeckKey(DeckSection.Main, 36);
+                yield return FrameOn(DeckView(DeckSection.Extra, 0));
+                yield return Press(GamepadButton.South);
+                yield return Settle();
+                report($"S2-2b. the last Extra copy taken out by A: Extra {Count(DeckSection.Extra)}, the frame lands on {FKey()} (want Main 36, {main36})",
+                    Count(DeckSection.Extra) == 0 && FKey() == main36);
+            }
+
+            // ---- 4.10: the frame on the bot test's Cancel goes to Play when Cancel hides (p:cancel to p:play) -------------------------
+            {
+                yield return OpenEditor();
+                SetDeck(Times(mains, 2).Take(40));
+                yield return Settle();
+                _editor.DebugSetup(null, runTest: true, testHand: false);
+                RectTransform? PanelKey(string key) => _editor.DebugPadPart("panel").FirstOrDefault(i => i.key == key).rt;
+                yield return Until(() => PanelKey("p:cancel") != null, 120);
+                var cancel = PanelKey("p:cancel");
+                yield return FrameOn(cancel);
+                string on = FKey();
+                yield return Press(GamepadButton.South);
+                yield return Until(() => PanelKey("p:cancel") == null, 120);
+                yield return Settle();
+                yield return k.Frames(3);
+                report($"4.10. the bot test running, the frame on {on}; A cancels, Cancel hides ({PanelKey("p:cancel") == null}) and the frame moves to {FKey()} (want p:play)",
+                    cancel != null && on == "p:cancel" && PanelKey("p:cancel") == null && FKey() == "p:play");
+            }
+
+            // ---- Review H (4.2, 2D's fix): pad A on "No ban list ▼" opens the ban menu; a list picked, the frame is on a live item ------
+            // (the ban list box, t:banlist), never on the chip, which no longer acts once a real list is picked.
+            {
+                yield return OpenEditor();
+                _editor.DebugBanlist(b => b.Name == Banlist.None.Name);
+                SetDeck(Times(mains, 2).Take(40));
+                yield return Settle();
+                var chipItem = _editor.DebugPadPart("middle").FirstOrDefault(i => i.key == "x:legal").rt;
+                string chipWords = _editor.DebugLegalChip?.text ?? "";
+                yield return FrameOn(chipItem);
+                string onChip = FKey();
+                yield return Press(GamepadButton.South);
+                yield return Until(() => _editor.DebugBanMenuOpen, 10);
+                bool opened = _editor.DebugBanMenuOpen;
+                yield return Press(GamepadButton.DpadDown);
+                yield return Press(GamepadButton.South);
+                yield return Until(() => !_editor.DebugBanMenuOpen, 10);
+                yield return Settle();
+                yield return k.Frames(3);
+                string after = FKey();
+                bool live = PadFocus.Current != null && PadFocus.Current.gameObject.activeInHierarchy;
+                report($"H. \"{chipWords}\" by pad: the frame on {onChip}, A opens the ban menu ({opened}); a list picked ({_editor.BanlistName}), the frame is on {after} (live {live}), the chip now \"{_editor.DebugLegalChip?.text}\"",
+                    chipItem != null && onChip == "x:legal" && opened && !_editor.DebugBanMenuOpen && after == "t:banlist" && live && _editor.BanlistName != Banlist.None.Name);
+            }
+
+            // ---- S2-14 (4.12, hints:both): only the hints for the last input: the mouse's (help lines, keys line), or the pad's line ---
+            {
+                yield return OpenEditor();
+                yield return Settle();
+                bool HelpDrawn() => _editor.PadRoot != null && _editor.PadRoot.GetComponentsInChildren<Text>().Any(t => t.gameObject.activeInHierarchy && t.color.a > 0.1f && t.text.StartsWith("Click a card to see it.", StringComparison.Ordinal));
+                bool KeysDrawn() => _editor.PadRoot != null && _editor.PadRoot.GetComponentsInChildren<Text>().Any(t => t.gameObject.activeInHierarchy && t.color.a > 0.1f && t.text.StartsWith("Enter add", StringComparison.Ordinal));
+                var centre = new Vector2(Screen.width / 2f, Screen.height / 2f);
+                k.Mouse(centre, false, false);
+                yield return k.Frames(2);
+                k.Mouse(centre + new Vector2(30, 20), false, false);
+                yield return k.Frames(4);
+                var mouseHints = _editor.DebugHints;
+                bool mouseHelp = HelpDrawn(), mouseKeys = KeysDrawn();
+                bool padUpAfterMouse = ControllerSupport.Instance != null && ControllerSupport.Instance.IsActive;
+                yield return Press(GamepadButton.DpadRight);
+                yield return Settle();
+                yield return k.Frames(3);
+                var padHints = _editor.DebugHints;
+                bool padHelp = HelpDrawn(), padKeys = KeysDrawn();
+                bool padLine = ControllerSupport.Instance != null && ControllerSupport.Instance.IsActive && ControllerSupport.DebugLegend.Length > 0;
+                report($"S2-14. after a mouse move: help {mouseHints.help} (drawn {mouseHelp}), keys line {mouseHints.keysLine} (drawn {mouseKeys}), pad line {mouseHints.padLegend} (controller up {padUpAfterMouse}); "
+                       + $"after a pad press: help {padHints.help} (drawn {padHelp}), keys line {padHints.keysLine} (drawn {padKeys}), pad line {padHints.padLegend} (\"{Short(ControllerSupport.DebugLegend)}\")",
+                    mouseHints.help && mouseHints.keysLine && !mouseHints.padLegend && mouseHelp && mouseKeys && !padUpAfterMouse
+                    && !padHints.help && !padHints.keysLine && padHints.padLegend && !padHelp && !padKeys && padLine);
+                k.Mouse(k.Park, false, false);
+                yield return k.Frames(2);
+            }
+
             // ---- 92. Reachability tour: every clickable in the top bar, the search and filters and the left panel, by moves -----------
             {
                 // Four copies of a card (a problem line naming it: a link in the middle) and a change just made (its message's Undo).

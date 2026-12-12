@@ -8,6 +8,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.UI;
 using Ygo.Engine;
 using Ygo.Engine.Data;
 using Ygo.Engine.DeckBuilding;
@@ -31,7 +32,7 @@ namespace YgoCampaign.Game
             {
                 yield return new WaitForEndOfFrame();
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"focus-{name}.png"));
-                yield return TextRule($"focus-{name}", Report);
+                yield return TextRule($"focus-{name}", Report, EditorShotFloor, folder); // (S2-5)
                 yield return null;
             }
             yield return new WaitForSecondsRealtime(1.5f);
@@ -103,6 +104,8 @@ namespace YgoCampaign.Game
             string Focus() { var f = _editor.DebugFocus; return $"{f.zone} {f.card} (ring {f.ring}; left: {f.panel})"; }
             uint Code(string name) => _cardPack!.All.First(c => c.Name == name && c.Alias == 0).Code;
             string LastSound() => _editor.DebugSounds.LastOrDefault() ?? "none";
+            // Copies of a card in the whole deck (Main, Extra, Side): the k of a message's "(k of n)" after a change (stage 2, 4.9).
+            int InDeck(string cardName) { var d = _editor.DebugDeck.deck; return d.Main.Concat(d.Extra).Concat(d.Side).Count(c => _cardPack!.Get(c)?.Name == cardName); }
             var T = UiTheme.Current;
             string good = ColorUtility.ToHtmlStringRGB(T.Good), badHex = ColorUtility.ToHtmlStringRGB(T.Bad), text = ColorUtility.ToHtmlStringRGB(T.Text);
 
@@ -165,6 +168,7 @@ namespace YgoCampaign.Game
             yield return Shot("ring-result");
 
             _editor.DebugClearSounds();
+            var statusBeforeAdd = _editor.DebugDeck.status; // (stage 2, 4.9: an add writes no status line)
             bool sawGreen = false;
             float grew = 0, pulsed = 0;
             yield return Click(R(slot));
@@ -177,18 +181,21 @@ namespace YgoCampaign.Game
             });
             yield return Shot("pill-add"); // the edge still on (held 0.25 s), the message in
             var pill = _editor.DebugPill;
+            int k1 = InDeck(name);
             Report($"the focused card clicked again adds one ({home0} -> {home1}), the focus staying ({Focus()})", home1 == home0 + 1 && _editor.DebugFocus.ring == $"result {slot}");
             Report($"the add shows: a green edge on the new tile Main {newSlot} ({sawGreen}), scaled from up to {grew:0.00}; its result's count pulsed to {pulsed:0.00}",
                 sawGreen && grew > 1.005f && pulsed > 1.005f);
             Report($"\"(+1)\" by the Main count ({_editor.DebugHeader(DeckSection.Main)})", _editor.DebugHeader(DeckSection.Main).Contains($"Main {home1} (+1)"));
             Report($"the message beside Main: \"{pill?.text}\" edged {pill?.edge}, with {pill?.button} (beside {pill?.section})",
-                pill is { } p1 && p1.text == $"+ {name}" && p1.edge == good && p1.button == "Undo" && p1.section == "Main");
-            Report($"the status line: \"{_editor.DebugDeck.status}\"; the sound: {LastSound()}",
-                _editor.DebugDeck.status == $"Added {name} (1 of 3)." && LastSound() == "place 0.35 pitch 1.00 (interface volume)");
+                pill is { } p1 && p1.text == $"+ {name} ({k1} of 3)" && p1.edge == good && p1.button == "Undo" && p1.section == "Main"); // (stage 2, 4.9: "+ {name} ({k} of {limit})")
+            // (Stage 2, 4.9: said once: the add is in the message only; the status line is left as it was, or cleared when it was about a card change.)
+            Report($"the status line is not written by the add (\"{statusBeforeAdd}\" -> \"{_editor.DebugDeck.status}\"); the sound: {LastSound()}",
+                (_editor.DebugDeck.status == statusBeforeAdd || _editor.DebugDeck.status == "") && !_editor.DebugDeck.status.StartsWith("Added") && LastSound() == "place 0.35 pitch 1.00 (interface volume)");
 
             // Quick changes merge.
             yield return Click(R(slot));
-            Report($"the same card added again within 2 s merges the message (\"{_editor.DebugPill?.text}\")", _editor.DebugPill?.text == $"+ {name} ×2");
+            // (Stage 2: the merged message keeps its count and says where the copies stand; the spec gives only the single add's words.)
+            Report($"the same card added again within 2 s merges the message (\"{_editor.DebugPill?.text}\")", _editor.DebugPill?.text == $"+ {name} ×2 ({InDeck(name)} of 3)");
 
             // Its Undo puts the deck back.
             _editor.DebugClearSounds();
@@ -246,6 +253,7 @@ namespace YgoCampaign.Game
                 Deck() == deck0 && f5.zone == "Deck" && f5.ring == "Main 0" && f5.panel == sangan && ring is { } r5 && r5.width == 3 && r5.gap == 1);
             yield return Shot("ring-deck");
             _editor.DebugClearSounds();
+            var statusBeforeRemove = _editor.DebugDeck.status;
             int main0 = Count(DeckSection.Main);
             float slid = 0;
             bool sawRed = false;
@@ -262,7 +270,7 @@ namespace YgoCampaign.Game
                 Count(DeckSection.Main) == main0 - 1 && f6.card == sangan && f6.ring == "Main 2" && _editor.DebugDeckCard(DeckSection.Main, 2) == sangan);
             Report($"the removal shows: the cards after it slide in (up to {slid:0} px), the result tile's red edge ({sawRed}), \"{_editor.DebugHeader(DeckSection.Main)}\", \"{pill?.text}\" edged {pill?.edge}; sound {LastSound()}; status \"{_editor.DebugDeck.status}\"",
                 slid > 5 && sawRed && _editor.DebugHeader(DeckSection.Main).Contains("(−1)") && pill is { } p6 && p6.text == $"− {sangan}" && p6.edge == badHex && p6.button == "Undo"
-                && LastSound() == "draw 0.30 pitch 0.90 (interface volume)" && _editor.DebugDeck.status == $"Took out {sangan}. Undo brings it back.");
+                && LastSound() == "draw 0.30 pitch 0.90 (interface volume)" && (_editor.DebugDeck.status == statusBeforeRemove || _editor.DebugDeck.status == "") && !_editor.DebugDeck.status.StartsWith("Took out")); // (4.9: not written)
             int main1 = Count(DeckSection.Main);
             yield return Click(D(DeckSection.Main, 0));
             Report($"a third click where it was focuses {_editor.DebugDeckCard(DeckSection.Main, 0)} and takes nothing out ({main1} -> {Count(DeckSection.Main)}; {Focus()})",
@@ -445,7 +453,12 @@ namespace YgoCampaign.Game
             var detail = _editor.DebugCardDetail;
             var top = detail.DebugScroll;
             yield return Shot("text-hint");
-            Report($"the text hint on {longText}: \"▼ more\" ({top.more}) and the bar ({top.bar}) while it runs on ({top.room:0} px more)", longText != null && top.more && top.bar);
+            // (Stage 2, 4.3: the box is taller now; the text found must still run past it by three notches and more, and the box is
+            // the new one: the card part of the left column 640 or more tall in free play with no versions and no starters.)
+            var leftCard = _editor.DebugLeftLayout().FirstOrDefault(p => p.part == "card");
+            bool versionsUp = _editor.DebugLeftLayout().Any(p => p.part == "versions" && p.shown);
+            Report($"the text hint on {longText}: \"▼ more\" ({top.more}) and the bar ({top.bar}) while it runs on ({top.room:0} px more, wanted {3 * detail.NotchPixels + 10:0}); the card {leftCard.rect.height:0} tall (versions {versionsUp})",
+                longText != null && top.more && top.bar && top.room >= 3 * detail.NotchPixels + 10 - 0.5f && (versionsUp || leftCard.rect.height >= 640 - 0.5f));
             var strip = detail.DebugMoreStrip;
             Report($"G3: \"▼ more\" sits on its own strip in the box's colour, under the fade (shown {strip.shown}, {strip.height:0} px, opaque {strip.opaque})",
                 strip.shown && strip.height >= 16 && strip.opaque);
@@ -517,6 +530,7 @@ namespace YgoCampaign.Game
             yield return Click(R(Slot(pot)));
             var beforeSort = Deck();
             var addPill = _editor.DebugPill?.text;
+            int potK = InDeck(pot);
             var addStatus = _editor.DebugDeck.status;
             _editor.DebugSort();
             var sortStatus = _editor.DebugDeck.status;
@@ -527,14 +541,17 @@ namespace YgoCampaign.Game
             var sortAt = _editor.DebugPillButtonOnScreen;
             if (sortAt != null) yield return Click(sortAt.Value);
             Report($"Sort replaces \"{addPill}\" with \"{pill?.text}\" ({pill?.button}), and that Undo undoes the Sort, not the add (order back: {Deck() == beforeSort}; still {Count(DeckSection.Main)} cards)",
-                addPill == $"+ {pot}" && pill?.text == "Sorted" && pill?.button == "Undo" && sorted != beforeSort && Deck() == beforeSort);
-            Report($"G1: after Sort the status line names it (\"{sortStatus}\", not the add's \"{addStatus}\")", sortStatus == "Sorted." && addStatus.StartsWith($"Added {pot}"));
+                addPill == $"+ {pot} ({potK} of 3)" && pill?.text == "Sorted" && pill?.button == "Undo" && sorted != beforeSort && Deck() == beforeSort);
+            // (Stage 2, 4.9: Sort, Clear, Undo and Redo write no status line; their message says it. The add before wrote none either.)
+            Report($"Sort writes no status line (after the add \"{addStatus}\", after Sort \"{sortStatus}\")", !addStatus.StartsWith("Added") && (sortStatus == addStatus || sortStatus == "") && !sortStatus.StartsWith("Sorted"));
             int all2 = Count(DeckSection.Main) + Count(DeckSection.Extra) + Count(DeckSection.Side);
+            var statusBeforeClear = _editor.DebugDeck.status;
             _editor.DebugClearDeck();
             yield return new WaitForSecondsRealtime(0.2f);
             Report($"Clear signals too: \"{_editor.DebugPill?.text}\" with {_editor.DebugPill?.button}, \"{_editor.DebugHeader(DeckSection.Main)}\"; overlaps no button ({string.Join(", ", _editor.DebugPillOverlaps())})",
                 _editor.DebugPill?.text == $"Cleared {all2} cards" && _editor.DebugPill?.button == "Undo" && _editor.DebugHeader(DeckSection.Main).Contains("(−") && _editor.DebugPillOverlaps().Count == 0);
-            Report($"G1: and the status line says \"{_editor.DebugDeck.status}\"", _editor.DebugDeck.status == $"Cleared {all2} cards. Undo brings them back.");
+            Report($"and Clear writes no status line (\"{statusBeforeClear}\" -> \"{_editor.DebugDeck.status}\")",
+                (_editor.DebugDeck.status == statusBeforeClear || _editor.DebugDeck.status == "") && !_editor.DebugDeck.status.StartsWith("Cleared"));
             _editor.DebugUndo();
             yield return Frames(2);
 
@@ -616,15 +633,17 @@ namespace YgoCampaign.Game
             yield return Click(R(mr));
             yield return Click(R(mr));
             var mainMsg = _editor.DebugPill;
+            int mainK = InDeck(reborn);
             yield return Click(R(mr), right: true);
             var sideMsg = _editor.DebugPill;
+            int sideK = InDeck(reborn);
             int sideN = Count(DeckSection.Side);
             yield return Click(D(DeckSection.Side, sideN - 1), right: true);
             var toMain = _editor.DebugPill;
             yield return Click(D(DeckSection.Main, Count(DeckSection.Main) - 1), right: true);
             var toSide = _editor.DebugPill;
             Report($"no merging across sections: \"{mainMsg?.text}\" by {mainMsg?.section}, then \"{sideMsg?.text}\" by {sideMsg?.section}; \"{toMain?.text}\", then \"{toSide?.text}\"",
-                mainMsg?.text == $"+ {reborn}" && mainMsg?.section == "Main" && sideMsg?.text == $"+ {reborn}" && sideMsg?.section == "Side"
+                mainMsg?.text == $"+ {reborn} ({mainK} of 3)" && mainMsg?.section == "Main" && sideMsg?.text == $"+ {reborn} ({sideK} of 3)" && sideMsg?.section == "Side"
                 && toMain?.text == $"{reborn} → Main" && toSide?.text == $"{reborn} → Side");
             _editor.DebugClearSignals();
             _editor.DebugSearch("dark magician");
@@ -634,10 +653,11 @@ namespace YgoCampaign.Game
             int before3 = Count(DeckSection.Main);
             for (int i = 0; i < 3; i++) yield return Click(R(dm));
             var merged = _editor.DebugPill?.text;
+            int mergedK = InDeck(magician);
             var undo3 = _editor.DebugPillButtonOnScreen;
             if (undo3 != null) yield return Click(undo3.Value);
             Report($"\"{merged}\": its Undo takes all three back ({before3} -> {before3 + 3} -> {Count(DeckSection.Main)}; \"{_editor.DebugPill?.text}\")",
-                merged == $"+ {magician} ×3" && Count(DeckSection.Main) == before3 && _editor.DebugPill?.text == $"Undone: + {magician} ×3");
+                merged == $"+ {magician} ×3 ({mergedK} of 3)" && Count(DeckSection.Main) == before3 && _editor.DebugPill?.text == $"Undone: + {magician} ×3");
 
             // Fix 8: only a click (or the reading view) counts as viewed; the arrows and a drag don't.
             var viewedFront = _editor.DebugViewedFront;
@@ -715,10 +735,12 @@ namespace YgoCampaign.Game
             var tcg = _editor.DebugBanlist(b => b.Name.Contains("TCG") && !b.Whitelist && b.Allowed(Code(pot), _cardPack!) == 0);
             _editor.DebugSearch("pot of greed");
             yield return Frames(3);
-            int potCopies = _editor.DebugDeck.deck.Main.Count(c => c == Code(pot));
+            int potCopies = InDeck(pot);
             yield return Click(R(Slot(pot)));
             yield return Click(R(Slot(pot)));
-            Report($"under {tcg} (Pot of Greed forbidden) the add says \"{_editor.DebugDeck.status}\"", tcg != null && _editor.DebugDeck.status == $"Added {pot} ({potCopies + 1}; {tcg} allows 0).");
+            // (Stage 2, 4.9, words decided 2026-12-11: over the list's limit the message reads "({k}, {limit} allowed)": "(1, 0 allowed)" for a forbidden card.)
+            Report($"under {tcg} (Pot of Greed forbidden) the add's message says \"{_editor.DebugPill?.text}\"; the status line not written (\"{_editor.DebugDeck.status}\")",
+                tcg != null && _editor.DebugPill?.text == $"+ {pot} ({potCopies + 1}, 0 allowed)" && !_editor.DebugDeck.status.StartsWith("Added"));
             _editor.DebugBanlist(b => b.Name == Banlist.None.Name);
 
             // Fix 10: another deck (or closing the editor) leaves no message, "(+1)" or edge behind.
@@ -821,6 +843,138 @@ namespace YgoCampaign.Game
                     drifting != null && drift < 0.5f && pushed > 5);
                 InputSystem.RemoveDevice(pad);
                 _editor.Close();
+                yield return Frames(3);
+            }
+
+            // ==== Stage 2 (JAK-88, EDITOR-REDESIGN-SPEC 7.2): S2-2 by the keys and a drag, S2-11 said once ======================
+            {
+                var s2Normals = _cardPack!.All.Where(c => c.Alias == 0 && (c.Type & CardType.Monster) != 0 && (c.Type & 0x10) != 0 && (c.Type & 0x20) == 0
+                                                        && (c.Type & 0x4000) == 0 && !c.IsExtraDeckMonster && c.Code < 100000000).Take(20).Select(c => c.Code).ToList();
+                var s2Forty = s2Normals.SelectMany(c => Enumerable.Repeat(c, 3)).Take(40).ToList();
+                var s2Extras = _cardPack.All.Where(c => c.Alias == 0 && c.IsExtraDeckMonster && c.Code < 100000000).GroupBy(c => c.Name).Select(g => g.First().Code).Take(15).ToList();
+                _editor.Open(null);
+                yield return Frames(3);
+                _editor.DebugBanlist(b => b.Name == Banlist.None.Name);
+                _editor.DebugSetDeck(s2Forty.Concat(s2Extras), Array.Empty<uint>());
+                yield return Frames(3);
+                var s2Root = _editor.PadRoot!;
+                Rect s2Lay(RectTransform rt)
+                {
+                    var r = s2Root.rect;
+                    var c = new Vector3[4];
+                    rt.GetWorldCorners(c);
+                    Vector3 a = s2Root.InverseTransformPoint(c[0]), b = s2Root.InverseTransformPoint(c[2]);
+                    return Rect.MinMaxRect(a.x - r.xMin, r.yMax - b.y, b.x - r.xMin, r.yMax - a.y);
+                }
+                string s2Shown(Rect r) => $"{r.x:0},{r.y:0},{r.width:0}x{r.height:0}";
+
+                // S2-2 by the keys (grid:column): Main 40 is 12 large tiles a row, its last row 4 (Main 36 to 39); Extra 15 small ones.
+                // Down from Main 39 (centre x 679) lands on Extra 4 (centre 685), the nearest in x, not Extra 3 (the same column index);
+                // Up from there goes back to Main 39.
+                yield return Click(D(DeckSection.Main, 39));
+                var s2From = _editor.DebugFocus.ring;
+                yield return Press(Key.DownArrow);
+                var s2Down = _editor.DebugFocus.ring;
+                yield return Press(Key.UpArrow);
+                var s2Up = _editor.DebugFocus.ring;
+                // And from Main 36 (centre 445): Extra 0 (441).
+                yield return Click(D(DeckSection.Main, 36));
+                yield return Press(Key.DownArrow);
+                var s2Down36 = _editor.DebugFocus.ring;
+                Report($"S2-2. the keys across rows of different pitch: Down from {s2From} lands on {s2Down} (the nearest in x, Extra 4), Up goes back to {s2Up}; Down from Main 36 lands on {s2Down36}",
+                    s2From == "Main 39" && s2Down == "Extra 4" && s2Up == "Main 39" && s2Down36 == "Extra 0");
+                // S2-2 a drag of a large tile: Main 0 dropped on the Side moves it; that Side copy dropped on Extra sends it home to Main.
+                IEnumerator s2Drag(Vector2 at, Vector2 to)
+                {
+                    Put(at);
+                    yield return Frames(2);
+                    Put(at, left: true);
+                    yield return Frames(2);
+                    for (int i = 1; i <= 4; i++) { Put(at + new Vector2(0, -15 * i), left: true); yield return Frames(1); }
+                    for (int i = 1; i <= 6; i++) { Put(Vector2.Lerp(at + new Vector2(0, -60), to, i / 6f), left: true); yield return Frames(1); }
+                    Put(to);
+                    yield return Frames(3);
+                }
+                int s2Main0 = Count(DeckSection.Main), s2Side0 = Count(DeckSection.Side);
+                var s2Tile0 = _editor.DebugPadView(_editor.DebugPadDeckKey(DeckSection.Main, 0));
+                var s2TileSize = s2Tile0 != null ? s2Lay(s2Tile0).size : Vector2.zero;
+                yield return s2Drag(D(DeckSection.Main, 0), _editor.DebugZoneOnScreen(DeckSection.Side));
+                int s2Main1 = Count(DeckSection.Main), s2Side1 = Count(DeckSection.Side);
+                yield return s2Drag(D(DeckSection.Side, s2Side1 - 1), _editor.DebugZoneOnScreen(DeckSection.Extra));
+                Report($"S2-2. a large tile ({s2TileSize.x:0}x{s2TileSize.y:0}) dragged from Main to the Side moves it (Main {s2Main0} -> {s2Main1}, Side {s2Side0} -> {s2Side1}); dropped on Extra it goes home to Main (Main {Count(DeckSection.Main)}, Side {Count(DeckSection.Side)})",
+                    Mathf.Abs(s2TileSize.x - 70) < 0.6f && Mathf.Abs(s2TileSize.y - 102) < 0.6f && s2Main1 == s2Main0 - 1 && s2Side1 == s2Side0 + 1 && Count(DeckSection.Main) == s2Main0 && Count(DeckSection.Side) == s2Side0);
+
+                // S2-11 said once (feedback:twice): an add's message "+ {name} ({k} of {n})", the status line left as it was (a search's note
+                // stays); a refusal's reason, then cleared by the next change; Sort writes none; Save says "Saved {name}." exactly.
+                _editor.DebugSetDeck(s2Forty.Take(12), Array.Empty<uint>());
+                _editor.DebugSearch("bleu-eyes");
+                yield return Frames(3);
+                var s2Note = _editor.DebugDeck.status;
+                var s2First = _editor.DebugPageNames().FirstOrDefault() ?? "";
+                yield return Click(R(0));
+                yield return Click(R(0));
+                yield return Frames(2);
+                var s2AddPill = _editor.DebugPill?.text;
+                var s2AfterAdd = _editor.DebugDeck.status;
+                int s2Have = InDeck(s2First);
+                bool s2AddOk = s2Note.Contains("close names") && s2AddPill == $"+ {s2First} ({s2Have} of 3)" && s2AfterAdd == s2Note;
+                // The pill's place (4.9, decided 2026-12-11: y 138, where Save's bars end): 296x40 at y 138 on Main, its right edge 8 left of the Legal chip, its Undo 64x36 at 228,2; clear of every button.
+                var s2Pill = s2Root.GetComponentsInChildren<RectTransform>().FirstOrDefault(r => r.name == "ChangePill" && r.gameObject.activeInHierarchy);
+                var s2PillRect = s2Pill != null ? s2Lay(s2Pill) : Rect.zero;
+                var s2Chip = _editor.DebugLegalChip;
+                var s2UndoButton = s2Pill != null ? s2Pill.GetComponentInChildren<Button>() : null;
+                var s2UndoRect = s2UndoButton != null ? s2Lay((RectTransform)s2UndoButton.transform) : Rect.zero;
+                var s2Hits = s2Root.GetComponentsInChildren<Button>().Where(b => b.gameObject.activeInHierarchy && (s2Pill == null || !b.transform.IsChildOf(s2Pill)) && s2Lay((RectTransform)b.transform).Overlaps(s2PillRect))
+                    .Select(b => b.GetComponentInChildren<Text>()?.text ?? b.name).ToList();
+                bool s2Placed = s2Pill != null && s2Chip is { } s2Ch && Mathf.Abs(s2PillRect.width - 296) < 0.6f && Mathf.Abs(s2PillRect.height - 40) < 0.6f && Mathf.Abs(s2PillRect.y - 138) < 0.6f
+                              && Mathf.Abs(s2PillRect.xMax - (s2Ch.rect.xMin - 8)) < 0.6f && !s2PillRect.Overlaps(s2Ch.rect) && s2Hits.Count == 0
+                              && Mathf.Abs(s2UndoRect.width - 64) < 0.6f && Mathf.Abs(s2UndoRect.height - 36) < 0.6f && Mathf.Abs(s2UndoRect.x - s2PillRect.x - 228) < 0.6f && Mathf.Abs(s2UndoRect.y - s2PillRect.y - 2) < 0.6f;
+                // A refusal: a fourth copy (No limits: 3 copies), then another add clears its reason.
+                yield return Click(R(0));
+                yield return Click(R(0));
+                yield return Click(R(0));
+                yield return Frames(2);
+                var s2Refused = _editor.DebugDeck.status;
+                _editor.DebugSearch("dark magician");
+                yield return Frames(3);
+                yield return Click(R(0));
+                yield return Click(R(0));
+                yield return Frames(2);
+                var s2AfterRefusal = _editor.DebugDeck.status;
+                var s2BeforeSort = _editor.DebugDeck.status;
+                var s2AfterSort = _editor.DebugStatusAfter(() => _editor.DebugSort());
+                _editor.DebugTextFields().First(f => f.name == "deck name").field.text = "focus said once";
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftCtrl, Key.S));
+                yield return Frames(2);
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return Frames(3);
+                var s2Saved = _editor.DebugDeck.status;
+                Report($"S2-11. said once: an add shows \"{s2AddPill}\" and leaves the status line as it was (\"{s2Note}\" -> \"{s2AfterAdd}\"); the message at {s2Shown(s2PillRect)} (chip at {(s2Chip is { } s2C2 ? s2Shown(s2C2.rect) : "none")}, Undo {s2Shown(s2UndoRect)}, over {(s2Hits.Count == 0 ? "no button" : string.Join(", ", s2Hits))}): {s2Placed}; "
+                       + $"a refusal says \"{s2Refused}\", the next add clears it (\"{s2AfterRefusal}\"); Sort writes none (\"{s2BeforeSort}\" -> \"{s2AfterSort}\"); Save says \"{s2Saved}\"",
+                    s2AddOk && s2Placed && s2Refused.Length > 0 && s2AfterRefusal == "" && s2AfterSort == s2BeforeSort && s2Saved == "Saved focus said once.");
+                // Review A: the message draws what fits: a name too long is cut with "…" and the tail "(k of n)" stays whole; the
+                // whole words are in DebugPillWords (DebugPill is what is drawn).
+                var s2Long = _cardPack.All.Where(c => c.Alias == 0 && !c.IsExtraDeckMonster && c.Code < 100000000 && c.Name.Length >= 44).OrderByDescending(c => c.Name.Length).FirstOrDefault();
+                string s2Drawn = "", s2Words = "";
+                if (s2Long != null)
+                {
+                    _editor.DebugClearSignals();
+                    _editor.DebugSearch(s2Long.Name, CardSearch.SearchMode.NameOnly);
+                    yield return Frames(3);
+                    int s2Slot = Math.Max(0, _editor.DebugPageNames().IndexOf(s2Long.Name));
+                    yield return Click(R(s2Slot));
+                    yield return Click(R(s2Slot));
+                    yield return Frames(2);
+                    s2Drawn = _editor.DebugPill?.text ?? "";
+                    s2Words = _editor.DebugPillWords;
+                }
+                int s2LongK = s2Long != null ? InDeck(s2Long.Name) : 0;
+                Report($"S2-11b. a name too long for the message ({s2Long?.Name}): drawn \"{s2Drawn}\", whole words \"{s2Words}\"",
+                    s2Long != null && s2Drawn.EndsWith($"… ({s2LongK} of 3)") && !s2Drawn.Contains(s2Long.Name) && s2Drawn.StartsWith("+ ") && s2Words == $"+ {s2Long.Name} ({s2LongK} of 3)");
+                _editor.Close();
+                var s2SavedFile = Path.Combine(_library.OwnFolder, DeckLibrary.SafeName("focus said once") + ".ydk");
+                if (File.Exists(s2SavedFile)) { File.Delete(s2SavedFile); _library.Refresh(); }
                 yield return Frames(3);
             }
 

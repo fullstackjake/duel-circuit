@@ -390,6 +390,8 @@ namespace YgoCampaign.Game
         // ---- Each frame (Update) ------------------------------------------------------------------------------------------
 
         private bool _padRingHidden, _padWasDriving;
+        /// <summary>The frame was on the bot test's Cancel (p:cancel) the frame before.</summary>
+        private bool _padOnCancel;
         private RectTransform? _padSyncedView;
         private (FocusZone zone, uint key, DeckSection section, int copy) _padSeen;
         private string? _padLastResultKey, _padLastDeckKey;
@@ -397,7 +399,12 @@ namespace YgoCampaign.Game
         private string? _deckMenuPending;
         private int _deckMenuWait;
         /// <summary>The panels open over the editor, bottom first, each with the key of the item that opened it (review finding 1).</summary>
-        private readonly List<(RectTransform root, string opener)> _padPanels = new List<(RectTransform, string)>();
+        private readonly List<(RectTransform root, string opener, string? fallback)> _padPanels = new List<(RectTransform, string, string?)>();
+        /// <summary>
+        /// Where the frame goes when a closed panel's opener is no item any more: the ban list menu's is the ban list box (t:banlist).
+        /// Its opener can go with the pick: "No ban list ▼" (x:legal) acts only while no list is picked (EDITOR-REDESIGN-SPEC 6.3).
+        /// </summary>
+        private string? _padReturnFallback;
         private RectTransform? _padTopSeen;
         /// <summary>The frame's key the last frame nothing opened or closed (a panel's opener).</summary>
         private string _padKeyBefore = "";
@@ -437,6 +444,9 @@ namespace YgoCampaign.Game
             if (hide != _padRingHidden) { _padRingHidden = hide; ShowRing(); }
             bool driving = PadDrivingEditor;
             var cur = driving ? PadFocus.Current : null;
+            // The bot test's Cancel was framed (EDITOR-REDESIGN-SPEC 4.10): when it hides under the frame, the frame goes to Play.
+            bool wasOnCancel = _padOnCancel;
+            _padOnCancel = driving && PadFocus.DebugCurrentKey == "p:cancel";
             if (cur != null && ReferenceEquals(PadModalRoot(), _padTopSeen) && !_padStartWanted && _padReturnKey == null) _padKeyBefore = PadFocus.DebugCurrentKey;
             bool wake = driving && !_padWasDriving;
             if (wake && Mutant("wake") && _resultViews.Count > 0 && _resultViews[_resultViews.Count - 1].view != null)
@@ -457,12 +467,16 @@ namespace YgoCampaign.Game
             if (_padOpenStart || _padStartWanted || _padReturnKey != null)
             {
                 RectTransform? to = _padOpenStart ? (top == null ? PadStartAt() : null) : _padStartWanted ? PadPanelStart(top) : PadFindKey(_padReturnKey!);
+                // The opener is gone (a pick turned the Legal chip off): after two looks (a redraw may list it again), its fallback.
+                if (to == null && !_padOpenStart && !_padStartWanted && _padTries >= 2 && _padReturnFallback != null)
+                    to = PadFindKey(_padReturnFallback);
                 if (to != null || ++_padTries > 30)
                 {
                     if (to != null) PadFocus.FocusOn(to);
                     PadEvent($"{(_padOpenStart ? "open start" : _padStartWanted ? "panel start" : "return to " + _padReturnKey)}: {(to != null ? to.name : "gave up")}");
                     _padOpenStart = _padStartWanted = false;
                     _padReturnKey = null;
+                    _padReturnFallback = null;
                     _padTries = 0;
                     _padSyncedView = to;
                     if (to != null) PadSyncEditorTo(to);
@@ -471,6 +485,14 @@ namespace YgoCampaign.Game
                 return;
             }
             if (changed) { _padSeen = seen; return; }
+            if (wasOnCancel && !_padOnCancel && top == null && PadFindKey("p:cancel") == null && PadFindKey("p:play") is RectTransform play)
+            {
+                PadEvent("Cancel hid: to Play");
+                PadFocus.FocusOn(play);
+                _padSyncedView = play;
+                _padOnCancel = false;
+                return;
+            }
             // The editor moved its focus (a search's Enter, a removal by the keys): the frame follows only from a card (or from
             // nothing): a frame on a button stays on it (finding 3).
             if (seen != _padSeen)
@@ -509,12 +531,13 @@ namespace YgoCampaign.Game
                 bool dead = e.root == null || !e.root.gameObject.activeInHierarchy;
                 if (!dead && (topAt < 0 || i <= topAt)) continue;
                 back = e.opener;
+                _padReturnFallback = e.fallback;
                 _padPanels.RemoveAt(i);
             }
             PadEvent($"panels: top {(top != null ? top.name : "none")}, opener back {back ?? "-"}, before {_padKeyBefore}");
             if (top != null && topAt < 0)
             {
-                _padPanels.Add((top, back ?? _padKeyBefore));
+                _padPanels.Add((top, back ?? _padKeyBefore, ReferenceEquals(top, _banMenu) ? "t:banlist" : null));
                 _padStartWanted = !Mutant("panelstart") && !(Mutant("stack") && _padPanels.Count > 1);
                 _padReturnKey = null;
             }
@@ -629,7 +652,9 @@ namespace YgoCampaign.Game
                 if (dir.x != 0)
                 {
                     int to = index + dir.x;
-                    if (to >= 0 && to < count && to / DeckPerRow == index / DeckPerRow && PadDeckView(section, to) is RectTransform next) { PadFocusView(next); return true; }
+                    // Left / Right keep to the row: rows hold PerRow tiles, which differ by section and deck size (EDITOR-REDESIGN-SPEC 4.1).
+                    int perRow = PerRow(section, count);
+                    if (to >= 0 && to < count && to / perRow == index / perRow && PadDeckView(section, to) is RectTransform next) { PadFocusView(next); return true; }
                     return repeat || PadExit(cur, dir, results: false);
                 }
                 var (s2, i2) = DeckStep(section, index, 0, -dir.y);
@@ -826,16 +851,21 @@ namespace YgoCampaign.Game
             if (!Mutant("land3") && index - 1 >= 0 && index - 1 < list.Count && PadDeckView(section, index - 1) is RectTransform before) return before;
             // The nearest section with cards: the one beside it first (Main: Extra, Side; Extra: Main, Side; Side: Extra, Main).
             int me = Array.IndexOf(PadSections, section);
+            // "The same column" across sections is the nearest x: Main's rows and Extra's differ in pitch (4.1, risk 3). The slot the
+            // copy left, by the geometry of its section as it is now (grid:column, a check's mutant: the index's column, as before).
+            int fromPerRow = PerRow(section, list.Count);
+            float fromX = 410 + (index % fromPerRow) * TilePitch(section, list.Count).x + TileSize(section, list.Count).x / 2;
             for (int step = 1; step <= 2 && !Mutant("land4"); step++)
                 foreach (int s in section == DeckSection.Extra ? new[] { me - step, me + step } : section == DeckSection.Main ? new[] { me + step } : new[] { me - step })
                 {
                     if (s < 0 || s >= PadSections.Length) continue;
                     var other = Section(_deck, PadSections[s]);
                     if (other.Count == 0) continue;
-                    int column = index % DeckPerRow;
-                    // Below: its first row; above: its last row, in the same column as far as it reaches.
-                    int row = s > me ? 0 : (other.Count - 1) / DeckPerRow;
-                    if (PadDeckView(PadSections[s], Mathf.Min(row * DeckPerRow + column, other.Count - 1)) is RectTransform near) return near;
+                    int perRow = PerRow(PadSections[s], other.Count);
+                    // Below: its first row; above: its last row, on the tile nearest in x.
+                    int row = s > me ? 0 : (other.Count - 1) / perRow;
+                    int slot = Mutant("grid:column") ? Mathf.Min(row * perRow + index % perRow, other.Count - 1) : NearestInRow(PadSections[s], row, fromX);
+                    if (slot >= 0 && PadDeckView(PadSections[s], slot) is RectTransform near) return near;
                 }
             if (!Mutant("land5") && PadResultView(key) is RectTransform tile) return tile;
             if (!Mutant("land6") && _resultViews.Count > 0 && _resultViews[0].view != null) return (RectTransform)_resultViews[0].view.transform;

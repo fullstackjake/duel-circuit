@@ -34,6 +34,15 @@ namespace YgoCampaign.Game
 
         private static bool _textRuleNamed;
 
+        /// <summary>
+        /// The deck editor's floor on its shots (EDITOR-REDESIGN-SPEC 4.4, owner decision 2; row S2-5): the spec's number, not
+        /// <see cref="EditorType.Floor"/>, so a build that lowers the editor's floor (`-editormutant type:floor14`) fails here.
+        /// </summary>
+        internal const int EditorShotFloor = 18;
+
+        /// <summary>On the editor (any check's shot of it), the floor of a text drawn on a card tile (under a CardView): the card face's 7 px (4.7).</summary>
+        private const float CardTileFloorPx = 7f;
+
 
         /// <summary>A text the rule found under the floor or clipped: the Text itself (the re-check matches on it) and the note.</summary>
         internal sealed class TextProblem
@@ -48,8 +57,13 @@ namespace YgoCampaign.Game
         /// (the full list in note lines). A problem must still be there 0.4 s later on the same Text (a badge popping in, a
         /// banner growing are on their way to their size; a log or a countdown whose words change stays caught); the
         /// screenshot is the shot's frame. The first call also names the exclusions and runs the self-test.
+        /// <paramref name="floor"/> (0: <see cref="UiTheme.Floor"/>) is the floor for the deck editor's own texts
+        /// (<see cref="EditorFloorApplies"/>): the editor's checks pass <see cref="EditorShotFloor"/>, 18
+        /// (EDITOR-REDESIGN-SPEC 4.4, row S2-5); every other text on the shot, and every other check, keeps 14.
         /// </summary>
-        private System.Collections.IEnumerator TextRule(string shot, Action<string, bool> report)
+        /// With <paramref name="listFolder"/>, the full list of problems is also written beside the shot, as
+        /// &lt;shot&gt;-textrule.txt (the log line stays cut at four).
+        private System.Collections.IEnumerator TextRule(string shot, Action<string, bool> report, int floor = 0, string? listFolder = null)
         {
             var board = ScreenRoot("Canvas");
             _ruleDevBoard = board != null && board.gameObject.activeInHierarchy && _view != null && !_view.PlayLayout ? board : null;
@@ -59,20 +73,26 @@ namespace YgoCampaign.Game
                 Debug.Log($"text rule: excluded: {string.Join("; ", TextRuleExclusions.Select(e => e.what))}");
                 SelfTest(report);
             }
-            var (problems, seen) = TextProblems();
+            var (problems, seen) = TextProblems(floor);
             if (problems.Count > 0)
             {
                 yield return new WaitForSecondsRealtime(0.4f);
-                var (again, seen1) = TextProblems();
+                var (again, seen1) = TextProblems(floor);
                 problems = StillThere(problems, again);
                 seen = seen1;
             }
             int small = problems.Count(p => p.Small), clipped = problems.Count - small;
-            var lines = problems.Select(p => (p.Small ? $"under {UiTheme.Floor}: " : "clipped: ") + p.Note).ToList();
-            report($"text rule on {shot}: {seen} texts, {small} under {UiTheme.Floor} at 1080, {clipped} clipped"
+            string floors = floor > UiTheme.Floor ? $"{floor} (the editor's own texts; {UiTheme.Floor} elsewhere, and in the reading view, Find in packs, the More panel's inside and hover tooltips: spec 4.4; 4.7's marks on card tiles, the kind letter, badges, starter star and pick chip, {CardTileFloorPx:0} px, the card face's)" : $"{UiTheme.Floor}";
+            var lines = problems.Select(p => (p.Small ? $"under {(floor > UiTheme.Floor ? floor : UiTheme.Floor)}: " : "clipped: ") + p.Note).ToList();
+            report($"text rule on {shot}: {seen} texts, {small} under {floors} at 1080, {clipped} clipped"
                    + (lines.Count > 0 ? ": " + string.Join("; ", lines.Take(4)) + (lines.Count > 4 ? $"; and {lines.Count - 4} more" : "") : ""),
                 lines.Count == 0);
             foreach (var line in lines) Debug.Log($"text rule: note   {shot}: {line}");
+            if (listFolder != null && lines.Count > 0)
+            {
+                try { System.IO.File.WriteAllLines(System.IO.Path.Combine(listFolder, shot + "-textrule.txt"), lines); }
+                catch (Exception e) { Debug.Log($"text rule: (the list for {shot} not written: {e.Message})"); }
+            }
             if (_sidewaysChecked.Count > 0) Debug.Log($"text rule: seen   {shot}: {_sidewaysChecked.Count} one-line texts checked for a sideways spill: {string.Join(", ", _sidewaysChecked.Take(30))}");
         }
 
@@ -88,8 +108,49 @@ namespace YgoCampaign.Game
             public Seen(Text text, Rect ink) { Text = text; Ink = ink; }
         }
 
+        /// <summary>
+        /// Whether the deck editor's floor (<see cref="TextRule"/>'s floor argument) applies to a text: a text on the editor's
+        /// own canvas ("DeckEditorCanvas"), outside the parts EDITOR-REDESIGN-SPEC 4.4 leaves at their own sizes (the reading
+        /// view "Reading", Find in packs "FindPacks", the More panel's inside: the panel holding the "MORE FILTERS" caption).
+        /// Shared Picker panels and the Album are canvases of their own, so they keep 14 already; card faces (CardText) keep
+        /// the card's floor.
+        /// </summary>
+        internal static bool EditorFloorApplies(Text text)
+        {
+            var canvas = text.canvas != null ? text.canvas.rootCanvas : null;
+            if (canvas == null || canvas.name != "DeckEditorCanvas") return false;
+            for (var t = text.transform; t != null; t = t.parent)
+            {
+                if (t.name == "Reading" || t.name == "FindPacks") return false;
+                // (Hover tooltips, TermTooltip and TipOnHover's panel: shared UI drawn over the editor, out of the editor's floor
+                // like the Picker panels; they keep 14. Decided 2026-12-11.)
+                if (t.name == "TermTooltip") return false;
+                for (int i = 0; i < t.childCount; i++)
+                    if (t.GetChild(i).TryGetComponent<Text>(out var caption) && caption.text == "MORE FILTERS") return false;
+                if (t == canvas.transform) break;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The deck editor's marks on a card tile (EDITOR-REDESIGN-SPEC 4.7), which keep the card face's floor: a text inside the
+        /// kind letter ("Kind"), the limit / problem / Ban Pass badge ("Limit"), the starter star's chip ("StarterStar") or the
+        /// copy-pick chip ("PickChip", "PickWarn"), on a tile (under a CardView).
+        /// </summary>
+        private static readonly HashSet<string> TileMarks = new HashSet<string> { "Kind", "Limit", "StarterStar", "PickChip", "PickWarn" };
+
+        private static bool IsTileMark(Text text)
+        {
+            for (var t = text.transform; t != null; t = t.parent)
+            {
+                if (TileMarks.Contains(t.name)) return t.parent != null && t.parent.GetComponentInParent<CardView>() != null;
+                if (t.GetComponent<CardView>() != null) return false;
+            }
+            return false;
+        }
+
         /// <summary>The visible shell texts under the floor and the clipped ones, and how many were looked at.</summary>
-        internal static (List<TextProblem> problems, int seen) TextProblems()
+        internal static (List<TextProblem> problems, int seen) TextProblems(int editorFloor = 0)
         {
             var problems = new List<TextProblem>();
             Canvas.ForceUpdateCanvases(); // so best-fit text reports the size it came out at this frame
@@ -131,18 +192,25 @@ namespace YgoCampaign.Game
                 // Text drawn on a card or a slab (CardText) has the card's floor in screen pixels (section 2: 7 px, 8 for card
                 // text); shell text the type scale's floor at 1080.
                 bool onCard = text.TryGetComponent<CardText>(out var cardText);
-                bool under = onCard ? px < cardText.FloorPx - 0.01f
-                    : fit ? px < Mathf.FloorToInt(UiTheme.Floor * ppu * rel) - 0.01f : text.fontSize * rel < UiTheme.Floor - 0.01f;
+                // (The editor's floor on its own texts when the shot asks for it, else the type scale's.)
+                int floorHere = editorFloor > UiTheme.Floor && !onCard && EditorFloorApplies(text) ? editorFloor : UiTheme.Floor;
+                // On the editor's shots, a text drawn on a card tile (anything under a CardView: the kind letter, the limit badge,
+                // the starter star, the in-deck count) keeps the card face's floor, 7 px on screen (EDITOR-REDESIGN-SPEC 4.7).
+                // (On any check's shot of the editor, not only the editor's own: a Picker over the editor shows its tiles too. Only
+                // 4.7's marks, by name: the in-deck "x2" chip and anything else on a tile keeps the shot's floor.)
+                bool onTile = !onCard && canvas != null && canvas.name == "DeckEditorCanvas" && IsTileMark(text);
+                bool under = onTile ? px < CardTileFloorPx - 0.01f : onCard ? px < cardText.FloorPx - 0.01f
+                    : fit ? px < Mathf.FloorToInt(floorHere * ppu * rel) - 0.01f : text.fontSize * rel < floorHere - 0.01f;
                 string where = $"{(rt.parent != null ? rt.parent.name + "/" : "")}{rt.name}: \"{Words(text.text)}\"";
-                if (under) problems.Add(new TextProblem { Text = text, Small = true, Note = onCard ? $"{where} ({px:0.#} px on screen, a card's floor is {cardText.FloorPx:0} px)"
-                    : $"{where} ({at1080:0.#} at 1080{(fit ? $", best fit {text.resizeTextMinSize}-{text.resizeTextMaxSize}" : "")})" });
+                if (under) problems.Add(new TextProblem { Text = text, Small = true, Note = onTile ? $"{where} ({px:0.#} px on screen, a card tile's floor is {CardTileFloorPx:0} px)" : onCard ? $"{where} ({px:0.#} px on screen, a card's floor is {cardText.FloorPx:0} px)"
+                    : $"{where} ({at1080:0.#} at 1080, floor {floorHere}{(fit ? $", best fit {text.resizeTextMinSize}-{text.resizeTextMaxSize}" : "")})" });
                 // A rich-text run with a smaller <size=N> than the floor (a second line in one text), best fit or not.
                 else if (text.supportRichText && text.text.Contains("<size="))
                 {
                     int least = int.MaxValue;
                     foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text.text, @"<size=(\d+)>"))
                         least = Math.Min(least, int.Parse(m.Groups[1].Value));
-                    if (!onCard && least * rel < UiTheme.Floor - 0.01f) problems.Add(new TextProblem { Text = text, Small = true, Note = $"{where} (a <size={least}> run: {least * rel:0.#} at 1080)" });
+                    if (!onCard && !onTile && least * rel < floorHere - 0.01f) problems.Add(new TextProblem { Text = text, Small = true, Note = $"{where} (a <size={least}> run: {least * rel:0.#} at 1080)" });
                 }
                 var why = Clip(text) ?? Sideways(s, shown, buttons, screen);
                 if (why != null) problems.Add(new TextProblem { Text = text, Note = $"{where} ({why})" });

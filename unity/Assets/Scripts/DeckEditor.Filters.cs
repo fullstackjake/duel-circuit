@@ -64,11 +64,12 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var rt = Box(_root, x, y, w, h);
+            rt.name = "#more"; // its pad key, s:more (DeckEditor.Pad)
             _moreFill = Ui.Image(rt, T.Button);
-            _moreLabel = Ui.Text(rt, "More", TextRole.Caption, T.Text);
+            _moreLabel = Ui.Text(rt, "More", TextRole.Label, T.Text);
             _moreLabel.resizeTextForBestFit = true;
-            _moreLabel.resizeTextMinSize = UiTheme.Floor;
-            _moreLabel.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
+            _moreLabel.resizeTextMinSize = EditorType.Floor;
+            _moreLabel.resizeTextMaxSize = EditorType.Size(TextRole.Label);
             Ui.Clickable(rt, ToggleMore, style: HoverStyle.Button);
             var tip = rt.gameObject.AddComponent<TipOnHover>();
             tip.Title = "More filters";
@@ -79,15 +80,15 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             // Over the results grid, the same size; it takes the pointer so the cards under it don't show on hover.
-            _more = Box(_root, 1410, 184, 500, 750);
+            _more = Box(_root, 1410, 216, 500, 750); // (the results grid's place, EDITOR-REDESIGN-SPEC 4.11)
             Ui.Image(_more, T.PanelDeep).raycastTarget = true;
             _more.gameObject.AddComponent<Outline>().effectColor = T.Focus;
-            Label(16, 10, 230, 30, "MORE FILTERS", 15, parent: _more).color = T.Caption;
-            Button(262, 10, 110, 30, "Clear these", () => { ClearMoreFilters(); RunSearch(); }, _more);
-            Button(380, 10, 104, 30, "Close", CloseMore, _more);
+            MoreLabel(16, 10, 230, 30, "MORE FILTERS", 15, parent: _more).color = T.Caption;
+            Button(262, 8, 110, 36, "Clear these", () => { ClearMoreFilters(); RunSearch(); }, _more);
+            Button(380, 8, 104, 36, "Close", CloseMore, _more);
 
             // Archetype: two letters or more for up to 8 suggestions ("Burning Abyss · 24"); a pick adds @name.
-            Label(16, 50, 300, 18, "ARCHETYPE", 12, parent: _more).color = T.Caption;
+            MoreLabel(16, 50, 300, 18, "ARCHETYPE", 12, parent: _more).color = T.Caption;
             _archetypeField = Ui.Input(Box(_more, 16, 70, 300, 32), "two letters or more...", UiTheme.Size(TextRole.Small), ShowSuggestions, _ =>
             {
                 // Enter picks the first suggestion (leaving the box any other way doesn't).
@@ -100,17 +101,17 @@ namespace YgoCampaign.Game
                 var first = _archetypeField.text.Trim().Length >= 2 ? _search.ArchetypeSuggestions(_archetypeField.text, 1) : null;
                 if (enter && first is { Count: > 0 }) PickArchetype(first[0].code, first[0].name);
             });
-            var hint = Label(326, 66, 158, 40, "Members only. Related: cards naming it.", 12, TextAnchor.MiddleLeft, _more);
+            var hint = MoreLabel(326, 66, 158, 40, "Members only. Related: cards naming it.", 12, TextAnchor.MiddleLeft, _more);
             hint.color = T.TextSoft;
             _archetypeRow = Box(_more, 16, 108, 468, 24);
 
             // Limit, under the picked ban list; Look, over your copies.
-            _limitCaption = Label(16, 142, 226, 18, "LIMIT", 12, parent: _more);
+            _limitCaption = MoreLabel(16, 142, 226, 18, "LIMIT", 12, parent: _more);
             _limitCaption.color = T.Caption;
             _limitCaption.resizeTextForBestFit = true; // (the list's name rides along: a long one shrinks)
             _limitCaption.resizeTextMinSize = UiTheme.Floor;
             _limitCaption.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
-            Label(258, 142, 226, 18, "LOOK", 12, parent: _more).color = T.Caption;
+            MoreLabel(258, 142, 226, 18, "LOOK", 12, parent: _more).color = T.Caption;
             _limitLabel = MorePicker(16, 162, 226, d => { _limit = (_limit + d + LimitLabels.Length) % LimitLabels.Length; RunSearch(); },
                 "Limit", "The picked ban list's limit: Forbidden (Not legal under a whitelist list such as Goat), Limited, Semi-Limited, Unlimited, "
                          + "on the list at all, or Legal here (allowed and already out in the list's format). Typed: limit:0 to limit:3, legal.");
@@ -119,7 +120,7 @@ namespace YgoCampaign.Game
                         + "or worn (4 or under). Any mode: cards with another artwork in the database.");
 
             // Match all / Match any (Master Duel's AND / OR) over the genres.
-            Label(16, 206, 240, 26, "WHAT IT DOES", 12, parent: _more).color = T.Caption;
+            MoreLabel(16, 206, 240, 26, "WHAT IT DOES", 12, parent: _more).color = T.Caption;
             _allImage = MoreSegment(284, 206, "Match all", false);
             _anyImage = MoreSegment(386, 206, "Match any", true);
 
@@ -127,7 +128,7 @@ namespace YgoCampaign.Game
             float y = 240;
             foreach (var group in CardTags.Groups)
             {
-                Label(16, y - 1, 468, 18, group.ToUpperInvariant(), 12, parent: _more).color = T.Caption;
+                MoreLabel(16, y - 1, 468, 18, group.ToUpperInvariant(), 12, parent: _more).color = T.Caption;
                 y += 18;
                 var genres = CardTags.GenresIn(group);
                 for (int i = 0; i < genres.Count; i++)
@@ -147,7 +148,7 @@ namespace YgoCampaign.Game
                 }
                 y += (genres.Count + 3) / 4 * 30 + 6;
             }
-            var typed = Label(16, 700, 468, 40, "Typed in the box: does:banish, @burningabyss, name:dark or $dark, text:dragon, pend:destroy, "
+            var typed = MoreLabel(16, 700, 468, 40, "Typed in the box: does:banish, @burningabyss, name:dark or $dark, text:dragon, pend:destroy, "
                                                  + "a or b, limit:1, legal.", 12, TextAnchor.UpperLeft, _more);
             typed.color = T.TextSoft;
 
@@ -158,6 +159,13 @@ namespace YgoCampaign.Game
             _suggestions.gameObject.SetActive(false);
             _more.gameObject.SetActive(false);
         }
+
+        /// <summary>
+        /// A text inside the More panel at its own size (the role for <paramref name="size"/>, as before stage 2): the panel's
+        /// inside keeps its sizes (EDITOR-REDESIGN-SPEC 4.4), so it doesn't take Label()'s lift to 18.
+        /// </summary>
+        private Text MoreLabel(float x, float y, float w, float h, string text, int size, TextAnchor anchor = TextAnchor.MiddleLeft, Transform? parent = null) =>
+            Ui.Text(Box(parent ?? _more, x, y, w, h), text, UiTheme.RoleFor(size), UiTheme.Current.TextBody, anchor);
 
         /// <summary>A picker in the panel (click: the next option, right-click: the previous); its label.</summary>
         private Text MorePicker(float x, float y, float w, Action<int> step, string title, string help)
@@ -250,7 +258,7 @@ namespace YgoCampaign.Game
             float h = Math.Max(1, found.Count) * 28;
             _suggestions.sizeDelta = new Vector2(300, h + 2);
             if (found.Count == 0)
-                Label(10, 1, 280, 28, "No archetype with 2+ cards is called that.", 13, parent: _suggestions).color = T.TextSoft;
+                MoreLabel(10, 1, 280, 28, "No archetype with 2+ cards is called that.", 13, parent: _suggestions).color = T.TextSoft;
             for (int i = 0; i < found.Count; i++)
             {
                 var (code, name, count) = found[i];
@@ -381,6 +389,7 @@ namespace YgoCampaign.Game
         private void ShowMoreButton()
         {
             var T = UiTheme.Current;
+            ShowSearchControls(); // the chips, pickers, scope and active row as the filters now stand (DeckEditor.Search)
             int on = MoreCount;
             _moreLabel.text = on > 0 ? $"More · {on}" : "More";
             _moreFill.color = on > 0 ? T.TabOn : T.Button;
@@ -399,7 +408,7 @@ namespace YgoCampaign.Game
             _limitCaption.supportRichText = true;
             ClearChildren(_archetypeRow);
             if (_archetypePicks.Count == 0)
-                Label(0, 0, 468, 24, "None picked.", 12, parent: _archetypeRow).color = T.TextSoft;
+                MoreLabel(0, 0, 468, 24, "None picked.", 12, parent: _archetypeRow).color = T.TextSoft;
             float x = 0;
             foreach (var (code, name) in _archetypePicks)
             {
@@ -568,16 +577,7 @@ namespace YgoCampaign.Game
         /// <summary>The search panel's controls (and, while it's open, the More panel's), in 1920x1080 layout pixels from the top-left.</summary>
         public List<(string what, Rect rect)> DebugSearchBoxes(bool more)
         {
-            var corners = new Vector3[4];
-            Rect Of(RectTransform rt)
-            {
-                rt.GetWorldCorners(corners);
-                var a = _root.InverseTransformPoint(corners[0]);
-                var b = _root.InverseTransformPoint(corners[2]);
-                var size = _root.rect.size;
-                // _root's local space is centred; the layout counts from its top-left.
-                return Rect.MinMaxRect(a.x + size.x / 2, size.y / 2 - b.y, b.x + size.x / 2, size.y / 2 - a.y);
-            }
+            Rect Of(RectTransform rt) => LayoutRect(rt); // (DeckEditor.Bar)
             if (!more) return _searchLayout.Select(b => (b.what, Of(b.rt))).ToList();
             var boxes = new List<(string, Rect)>();
             foreach (Transform child in _more)
@@ -611,15 +611,19 @@ namespace YgoCampaign.Game
         private void BuildNoMatch()
         {
             var T = UiTheme.Current;
-            _noMatch = Box(_root, 1430, 250, 460, 190);
+            _noMatch = Box(_root, 1430, 282, 460, 190); // 32 lower with the results grid (EDITOR-REDESIGN-SPEC 4.11)
             _noMatch.name = "NoMatch";
             _noMatchTitle = Label(0, 0, 460, 28, "No cards match.", 17, TextAnchor.MiddleCenter, _noMatch);
             _noMatchTitle.color = T.Text;
-            _noMatchOn = Label(0, 32, 460, 40, "", 13, TextAnchor.UpperCenter, _noMatch);
+            _noMatchTitle.fontSize = Mathf.Max(_noMatchTitle.fontSize, EditorType.Floor);
+            // Two lines at the floor (FitTwoLines cuts past them), then the scope.
+            _noMatchOn = Label(0, 32, 460, 46, "", 18, TextAnchor.UpperCenter, _noMatch);
+            _noMatchOn.fontSize = EditorType.Floor;
             _noMatchOn.color = T.TextSoft;
-            _noMatchScope = Label(0, 76, 460, 22, "", 13, TextAnchor.MiddleCenter, _noMatch);
+            _noMatchScope = Label(0, 82, 460, 24, "", 18, TextAnchor.MiddleCenter, _noMatch);
+            _noMatchScope.fontSize = EditorType.Floor;
             _noMatchScope.color = T.TextSoft;
-            _clearAll = Button(170, 110, 120, 36, "Clear all", ClearAll, _noMatch).gameObject;
+            _clearAll = Button(170, 116, 120, 36, "Clear all", ClearAll, _noMatch).gameObject;
             _noMatch.gameObject.SetActive(false);
         }
 

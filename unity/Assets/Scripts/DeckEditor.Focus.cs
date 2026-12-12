@@ -418,8 +418,6 @@ namespace YgoCampaign.Game
             if (slot >= 0) RemoveAt(_focusSection, slot);
         }
 
-        private const int DeckPerRow = 15;
-
         /// <summary>The arrows: the focus moves in the grid it's in (with none, to the page's first result).</summary>
         private void MoveFocus(int dx, int dy)
         {
@@ -453,16 +451,23 @@ namespace YgoCampaign.Game
             int count = Section(_deck, section).Count;
             if (dx != 0) index = Mathf.Clamp(index + dx, 0, count - 1);
             if (dy == 0) return (section, index);
-            int column = index % DeckPerRow, row = index / DeckPerRow, rows = (count + DeckPerRow - 1) / DeckPerRow;
+            // Rows of one section share a pitch: the same column. Across sections the rows differ (Main 12 large to a row up to
+            // 48 cards, Extra and Side 15 small): "the same column" is the slot whose centre is nearest in x (4.1).
+            int perRow = PerRow(section, count);
+            int column = index % perRow, row = index / perRow, rows = (count + perRow - 1) / perRow;
             int next = row + dy;
-            if (next >= 0 && next < rows) return (section, Mathf.Min(next * DeckPerRow + column, count - 1));
+            if (next >= 0 && next < rows) return (section, Mathf.Min(next * perRow + column, count - 1));
+            float x = SlotCentreX(section, index);
             // Off this section's rows: the next section that has cards, its nearest row.
             for (int s = System.Array.IndexOf(order, section) + dy; s >= 0 && s < order.Length; s += dy)
             {
                 int n = Section(_deck, order[s]).Count;
                 if (n == 0) continue;
-                int r = dy > 0 ? 0 : (n - 1) / DeckPerRow;
-                return (order[s], Mathf.Min(r * DeckPerRow + column, n - 1));
+                int theirs = PerRow(order[s], n);
+                int r = dy > 0 ? 0 : (n - 1) / theirs;
+                if (Mutant("grid:column")) return (order[s], Mathf.Min(r * theirs + column, n - 1)); // the index column, not the nearest x
+                int near = NearestInRow(order[s], r, x);
+                return (order[s], near >= 0 ? near : Mathf.Min(r * theirs, n - 1));
             }
             return (section, index);
         }
@@ -491,9 +496,29 @@ namespace YgoCampaign.Game
             {
                 float stick = pad.rightStick.ReadValue().y;
                 if (Mathf.Abs(stick) <= StickDeadZone) _stickRested = true;
-                else if (_stickRested) _cardDetail.ScrollBy(-stick * StickTicksPerSecond * Time.unscaledDeltaTime);
+                else if (_stickRested)
+                {
+                    // The pad's frame on a problem link or the Legal chip, or the pointer (the mouse, the pad's virtual cursor) over
+                    // the problems block: the stick scrolls the block (4.2).
+                    if (StickScrollsProblems()) ScrollProblemsTo(_problemsContent.anchoredPosition.y - stick * StickTicksPerSecond * _problemsScroll.scrollSensitivity * Time.unscaledDeltaTime);
+                    else _cardDetail.ScrollBy(-stick * StickTicksPerSecond * Time.unscaledDeltaTime);
+                }
             }
 #endif
+        }
+
+        /// <summary>
+        /// The right stick scrolls the problems block rather than the card text: the pad's frame is on a problem link or the Legal
+        /// chip, or the pointer (the mouse, or the pad's virtual cursor) is over the block.
+        /// </summary>
+        private bool StickScrollsProblems()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (PadFocus.Current is RectTransform on && (on == _legalChip || on.IsChildOf(_problemsView))) return true;
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+                if (device is UnityEngine.InputSystem.Mouse m && m.enabled && RectTransformUtility.RectangleContainsScreenPoint(_problemsView, m.position.ReadValue(), null)) return true;
+#endif
+            return false;
         }
 
         /// <summary>Wheel ticks per second at full tilt of the right stick; its dead zone.</summary>
@@ -639,17 +664,32 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// For checks: focuses the first result (from the page's first on, turning pages, up to 300 cards) whose text runs on
-        /// past its box; its name, or null. Leaves that page showing.
+        /// past its box; its name, or null. Leaves that page showing. When none of those runs on (the stage 2 card box is tall),
+        /// the 40 cards with the longest texts are tried, each put in the results by a name search (as DebugSearch does): the
+        /// first that runs on stays searched, its page showing and focused.
         /// </summary>
         public string? DebugFocusLongText(float minRoom = 1)
         {
+            bool RunsOn(CardInfo card)
+            {
+                FocusResult(card, viewed: false);
+                Canvas.ForceUpdateCanvases();
+                var s = _cardDetail.DebugScroll;
+                return s.runsOn && s.room >= minRoom;
+            }
             for (int i = 0; i < _results.Count && i < 300; i++)
             {
                 if (i / ResultsPerPage != _page) { _page = i / ResultsPerPage; ShowResults(); }
-                FocusResult(_results[i], viewed: false);
-                Canvas.ForceUpdateCanvases();
-                var s = _cardDetail.DebugScroll;
-                if (s.runsOn && s.room >= minRoom) return _cards.Get(Key(_results[i].Code))?.Name;
+                if (RunsOn(_results[i])) return _cards.Get(Key(_results[i].Code))?.Name;
+            }
+            var longest = _cards.All.Where(c => c.Alias == 0 && c.Text.Length > 0).OrderByDescending(c => c.Text.Length).Take(40).ToList();
+            foreach (var card in longest)
+            {
+                DebugSearch(card.Name, CardSearch.SearchMode.NameOnly);
+                int at = _results.FindIndex(c => Key(c.Code) == Key(card.Code));
+                if (at < 0) continue; // not in this scope
+                if (at / ResultsPerPage != _page) { _page = at / ResultsPerPage; ShowResults(); }
+                if (RunsOn(_results[at])) return card.Name;
             }
             return null;
         }

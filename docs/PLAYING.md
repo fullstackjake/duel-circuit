@@ -258,6 +258,61 @@ so the left side stays on the card you clicked while you move to its buttons. Th
 result shown. In the campaign the card on the left shows how many copies you
 own; in free play you have no collection, so it shows no ownership line.
 
+### Reading your deck
+
+**The tiles.** A Main Deck of up to 48 cards shows 12 large tiles to a row. From 49 cards it shows 15 smaller ones to a
+row. Extra and Side are always one row of 15 small tiles. Press **Down** from the Main Deck and you land on the nearest
+tile in the Extra Deck, because the rows differ in width.
+
+**The Main header.** On the right of "Main 40" sits a label that says where the deck stands:
+
+| Label | Colour | A click |
+|---|---|---|
+| "40 of 40 to 60 · Legal" | Green | Nothing |
+| "40 of 40 to 60 · No ban list ▼" | Amber | Opens the ban list menu (free play, with **No limits** picked and no problems) |
+| "37 of 40 to 60 · 2 problems ▼" | Red | Scrolls the block under the charts to the top and shows the first problem that names a card |
+
+The block under the charts lists the problems first, then the text-shortfall notes, the Ban Passes, the analysis and the
+deck's story. It scrolls: use the mouse wheel, the controller's right stick, or the scrollbar. The right stick scrolls it
+when the controller's frame is on a problem or on the label.
+
+**Marks on a tile.** A letter at the top right says what the card is: **M** (Main Deck monster), **S** (Spell),
+**T** (Trap), **E** (Extra Deck monster). At the top left, a badge shows a limit or a problem:
+
+| Badge | Means |
+|---|---|
+| Amber square with a dark digit | Limited to that many (1 or 2) |
+| Red circle with ✕ | Forbidden |
+| Red square | A problem: a card that wasn't out yet, one you don't own, or too many of a limited card |
+| Blue **P** | A Ban Pass lets this card in |
+
+A star at the bottom left marks a starter (see [Planning your opening](#planning-your-opening)). A starter has no gold
+frame any more: gold now belongs to the controller's marker and to DP amounts.
+
+**The left panel.** The card takes all the room it can. Its text scrolls only when it is longer than the box, and a
+"▼ more" at the bottom says so. The **OPENING HAND** block shows only while a starter is marked. In the card's detail
+the printings box ends "+28 versions · 29 copies" when a card has many. The **TEST AGAINST A BOT** block shows **Cancel**
+only while games run, with "You've won 12 so far (60%)" under it. When the games end it shows your wins, your win rate
+going first and second, and the average game length.
+
+**Text sizes.** Nothing on this screen is smaller than 18 at the 1080 canvas (12 px in a 1280x720 window). **Settings**,
+**Card text size** makes these larger: the card's text, the detail block, the opening-hand odds, the bot test's result,
+the status line, the block under the charts, the three help lines and the keys line. The captions under results stay at
+18 at every setting, because the grid leaves no room. Button and chip labels do not scale.
+
+**The search column.** The chips and pickers are bigger. Each picker ends in a **▼**. A picker label that is too long is
+cut, and its tooltip says it whole. The **Sort** picker shows its value alone ("Best match ▼"). The role chips are grey
+until you turn one on. Under each result in the campaign, a caption says "own 2" or "not owned"; the condition of your
+best copy is on the left, in the card's own-copies line. The three help lines under the results read: "Click a card to
+see it. Click it again to add it." "In your deck, click it again to take it out. Drag works too." "Right-click: Side
+Deck. Shift+click: at once."
+
+**Hints for the last input.** After the mouse or keyboard, the editor shows the three help lines and, under the deck, a
+keys line ("Enter add · Del remove · Ctrl+S save · Ctrl+Z undo · Ctrl+F or / search · Esc back"; **Cmd** on a Mac). After
+you press a controller button, it shows only the controller's hint line. Move the mouse and the help comes back.
+
+**The charts.** The Monster Levels chart has a key: "■ Lv 1-4  ■ Lv 5-6  ■ Lv 7+". Point at it for the tribute rule.
+
 ### Adding and removing cards
 
 | To do this | Do this |
@@ -279,12 +334,15 @@ So one click too many never adds or takes out a card you didn't mean. If somethi
 beside that part of the deck has an **Undo** button.
 
 Every change to the deck shows at once: the section's count shows **(+1)** or **(−1)**, and a message appears at the
-right of the section's title with an **Undo** button: "+ Pot of Greed", "Pot of Greed → Side", or for bigger changes
-"Sorted", "Cleared 40 cards", "Built from Stall Burn", "Imported my-deck.ydk", "Starter: Sangan". A new change replaces
-the message; quick adds of the same card to the same section become one ("+ Pot of Greed ×3"), and its Undo takes them
-all back. Point at the message to keep it open. When one card goes in, out or moves, it also flashes (green when it goes
+right of the section's title with an **Undo** button. An add reads "+ Pot of Greed (2 of 3)": the copies in the deck,
+then how many it may hold. Over a ban list's allowance it reads "+ Pot of Greed (2, 1 allowed)". Other messages: "− Pot
+of Greed", "Pot of Greed → Side", "Undone: + Pot of Greed", and for bigger changes "Sorted", "Cleared 40 cards", "Built
+from Stall Burn", "Imported my-deck.ydk", "Starter: Sangan". A new change replaces the message; quick adds of the same
+card to the same section become one ("+ Pot of Greed ×2 (2 of 3)"), and its Undo takes them all back. A change shows
+only its message: the status line under the bar is for lasting words (a refusal, a search note, "Saved my-deck."), and
+the next change clears a refusal's line. Point at the message to keep it open. When one card goes in, out or moves, it also flashes (green when it goes
 in, white when it moves; the gap closes when one comes out). A change the editor can't make (a fourth copy, a full Main
-Deck, a card you don't own yet) shakes the card and says why in red. The message hides while the test hand, More,
+Deck, a card you don't own yet) shakes the card and says why in red (**Clear deck** on an empty deck says "The deck is already empty."). The message hides while the test hand, More,
 the deck list or the bigger card view is open.
 
 **Keys** (the ring keys below do nothing while you're typing in a box, and while the test hand or More filters is
@@ -397,7 +455,8 @@ format EDOPro uses.
 A row that can't act on this deck is greyed out, and its tooltip says why.
 
 **Delete deck…** opens a question: "Delete <deck file>?" It names the file and says "Its file is deleted for good. Undo
-can't bring it back." **Delete deck** deletes it and opens a new empty deck. **Cancel** keeps it. It deletes only the
+can't bring it back." **Delete deck** deletes it, along with the editor's recovery copy of its unsaved changes, and opens a new empty deck.
+(A recovery bar that offers another deck stays.) **Cancel** keeps it. It deletes only the
 file the deck was opened from or last saved to, never the name typed in the name field. It refuses, with the reason on
 the row's tooltip, when there is nothing to delete or it must not go:
 
@@ -464,7 +523,8 @@ press **Back** again. With no unsaved changes, these buttons act at once. **Dele
 "The main buttons").
 
 **Saving over a deck:** if your changes would replace a saved deck with a very different one, the editor asks:
-**Overwrite it**, or **Save as new**. A deck you've never saved, or one you import, that has another deck's name asks
+**Overwrite it**, or **Save as new**. This question, the rename question and the "Unsaved changes ... were kept" recovery
+bar sit across the top, over the status line and the ban list box. A deck you've never saved, or one you import, that has another deck's name asks
 the same way.
 
 **Names.** A deck's name holds up to 64 characters.
@@ -528,13 +588,14 @@ when you open it.
 In free play, picking a list yourself counts as an unsaved change: **● Unsaved** shows, and **Back**, **New** and **Decks…**
 ask first. In the campaign it changes nothing, because the circuit picks the list.
 
-**"No limits"** checks only the deck size and 3 copies. If a free-play deck has no problems under it, the line under
-the deck reads amber and says no ban list is picked, instead of green "legal".
+**"No limits"** checks only the deck size and 3 copies. If a free-play deck has no problems under it, the Main header's
+label reads amber "No ban list ▼" instead of green "Legal". Click it to pick a list. The ban list menu lists the
+current list once.
 
-**When a deck isn't legal**, every card a problem names wears a red badge on its tile: the limit number when you have
-too many of a card limited to 1 or 2, **X** when the card is Forbidden, and **!** for any other problem (a card that
-wasn't out yet in that format, or one you don't own). A card within its limit keeps its amber number, and a Ban Pass
-card keeps its gold **P** unless a problem names it. Click a problem line that names a card to show that card's first
+**When a deck isn't legal**, every card a problem names wears a red badge on its tile: **✕** (a red circle) when the card
+is Forbidden, and a red square for any other problem (a card that wasn't out yet in that format, one you don't own, or
+too many of a card limited to 1 or 2). A card within its limit keeps its amber square with a number, and a Ban Pass
+card keeps its blue **P** unless a problem names it. Click a problem line that names a card to show that card's first
 copy in your deck. Lines about the deck as a whole, like its size, can't be clicked. Only the first seven problems get
 a line.
 
@@ -549,7 +610,7 @@ Some cards have more than one look or wording:
 Your choice applies to every copy of that card in the deck, and to the copies you add after. All versions count as
 the same card for limits and for your collection. In the campaign you can own copies of several versions at once (see
 [Your copies](#your-copies) below and [CAMPAIGN.md](CAMPAIGN.md#a-4th-copy)). In the card's detail, the list of your
-copies is grouped by version, with a line like "and 2 more versions".
+copies is grouped by version, with a line like "and 2 more versions" (in the editor, "+2 versions · 3 copies").
 
 ### Your copies
 
@@ -570,10 +631,13 @@ its rarity, printing, text and condition word, how many you have, and how many t
 ### Planning your opening
 
 - **Opening hand odds** (left): select a card and click **Mark starter**. Do this for each card that can start your
-  combo. The editor shows the exact chance to open at least one, going first and going second.
+  combo. A marked card wears a star on its tile. The **OPENING HAND** block then shows the exact chance to open at least
+  one, going first and going second. It is not there until you mark a starter. Point at **Mark starter** for the same
+  explanation.
 - **TEST AGAINST A BOT** (left): click the duelist box and the deck box to choose a CPU duelist (any duelist in the
   game) and their deck, then click **Play 100 games**. Your deck plays
-  100 quick games against them, and the editor shows your win rate going first and going second.
+  100 quick games against them, and the editor shows your win rate going first and going second. While the games run,
+  **Cancel** appears beside the button and the button counts the games ("Playing… 40 of 100").
 
 ## Searching for cards
 
@@ -931,6 +995,11 @@ thing in that direction. A held direction stops at the edge. Let go and press ag
   **Test hand**'s **Right** is **Clear deck**. A held direction stops at the end of the row. Let go and press again to
   leave the bar that way: to the search column on the right, or to the deck or the card panel on the left. It never
   jumps to another bar row.
+- **The other new places.** **Down** from a Main tile lands on the nearest tile in Extra (the rows differ in width).
+  After you pick a list from the Main header's "No ban list ▼" label, the frame goes to the ban list box. While the bot
+  test runs, **Cancel** can be framed; when it hides, the frame moves to **Play 100 games**. The right stick scrolls
+  the block under the charts while the frame is on a problem or on the Main header's label, and the card's text
+  otherwise.
 
 **Panels over the editor.** A panel takes the frame and holds it: the D-pad cannot leave it. **Y**, **LB**, **RB** and
 **View** do nothing to the editor underneath. **B** closes the panel, and the frame goes back to the button or card that

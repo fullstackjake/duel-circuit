@@ -4,7 +4,7 @@ JAK-86 (parent), JAK-87 (stage 1, the top bar), JAK-88 (stage 2, layout and legi
 changed. All sizes are on the 1920x1080 reference canvas unless a line says "px at 720" (x 0.667) or "px at 1280x800"
 (the Steam Deck: the same 0.667 scale, the layout letterboxed between two 40 px bars).
 
-**Status (2026-12-11):** stage 1 (JAK-87) is built and checked in the app: see "As built" at the end. Stage 2 (JAK-88) is not built.
+**Status (2026-12-11):** stage 1 (JAK-87) and stage 2 (JAK-88) are built and checked in the app: see "As built" at the end. Check counts for stage 2: see "As built".
 
 ## 0. Sources
 
@@ -854,7 +854,7 @@ argument `-editormutant <name>` sets `DeckEditor.DebugMutant` for `-editorcheck`
 | S1-11 arrows gone | `-editorcheck` | no button labelled `<` or `>` in the top part; `DebugMenuOrder` unchanged; L opens the menu | `ban:arrows` |
 | S1-12 bar keys | `-padcheck` | each bar item's key is `t:<id>` in both modes; the D-pad from Save goes right through New, Decks…, Copy, Import / Export, Back; free play skips the three dimmed buttons | `bar:placekeys` |
 | S1-13 menus by pad | `-padcheck` | A on `t:files` opens the menu, the frame is trapped, B closes, frame on `t:files`; same for `t:namemenu`; Delete deck… by pad starts the question on Cancel, B cancels, frame on `t:namemenu` | `files:notrap`, `question:start` |
-| S1-14 nothing under | `-padcheck` | with each new panel open, Y, LB, RB, View, Start act on nothing under it (no page change, no favourite, no Deck menu) | `swallow` (exists) |
+| S1-14 nothing under | `-padcheck` | with each new panel open, Y, LB, RB, View, Start act on nothing under it (no page change, no favourite, no Deck menu) | none: guards the outcome (see As built) |
 
 Existing rows that must change in stage 1:
 
@@ -1084,3 +1084,110 @@ muted. The window sizes are 1280x720, 1280x800 and 1920x1080 (the fit row sets t
 - Hover tooltips drawn on screen. The rows read the tooltip's title and body, not the picture of it.
 - The "Import a .ydk file…" system panel (the rows stop at the menu row).
 - A real cup started from the Weekend Cup screen. The lock rows set `DeckEditor.CupLocked` directly.
+
+### Stage 2 (JAK-88, layout and legibility): built, checked in the app, not yet on real hardware
+
+Everything below is read from the code of 2026-12-11; where it differs from sections 4, 5.2 and 6, this section wins.
+Numbers are on the 1920x1080 canvas.
+
+**Where things are** (after the 2-0 split, under `unity/Assets/Scripts/`):
+
+| File | What it holds |
+|---|---|
+| `EditorType.cs` | `Floor` (a property, 18), `Reading`, `Size`, `Lift`, `Scale` |
+| `CardDetail.cs` | Three editor-only overrides, null in the duel: `TextSizeOverride`, `TagSizeOverride`, `FloorOverride` (the last also gives the printing box its short more-line, "+28 versions · 29 copies") |
+| `PlainCards.cs` | The badged face's reserve for the bigger badges: the name ends at 0.72, the level chip and the Link grid sit right of the window, out of the top band |
+| `DeckEditor.Deck.cs` | The grids (`PerRow`, `TileSize`, `TilePitch`, `SectionTop`, `SlotCentreX`, `NearestInRow`), the Legal chip, the problems block (a `ScrollRect`), the charts and the Levels key, the tiles' marks (`KindLetter`, `Badge`, `StarterStar`) |
+| `DeckEditor.Left.cs` | `LayoutLeft` (the stack), `FitDetailBox`, `FitReading`, the bot test's three states, `LiftCardPanel` |
+| `DeckEditor.Search.cs` | The role chips, pickers, active row, result captions, the help and keys line (`FitHints`), `DebugHints`, `DebugTargets` |
+| `DeckEditor.Filters.cs` | The More panel (its inside keeps its own sizes; `MoreLabel`) |
+| `DeckEditor.Feedback.cs` | The change message (`PillTop`, `PlaceMainPill`, `SetPillText`, `DebugPillWords`), the problem links (`#problem-<n>`) |
+| `DeckEditor.cs` | `Change` and its status words (`SetCardStatus`, `ClearCardStatus`), Delete's recovery clean-up, Save's bars, the Decks list, the test hand |
+| `DeckEditor.BanMenu.cs` | `HiddenTwins` (one row per list), the menu shut at once on a pick |
+| `DeckEditor.Pad.cs`, `.Focus.cs`, `.Copies.cs`, `.FindPacks.cs`, `.Bar.cs`, `.Names.cs`, `.Leave.cs`, `.Question.cs` | Pad keys and moves across rows, the frame's returns, the right stick on the problems block; the Copies button and pick chip positions; the context bars' geometry; the dialogs' text at the floor |
+| Checks | `DuelController.EditorCheck.Layout.cs` (new: S2-1, 3, 4, 6, 8, 9, 12, 13, 15, 16, 17 and the shots), `.EditorCheck.cs`, `.EditorCheck.Bar.cs`, `.FocusCheck.cs` (S2-2, S2-11), `.SearchCheck.cs` (S2-7, S2-10), `.PadCheck.Editor.cs` (S2-2, S2-2b, S2-14), `.CopiesCheck.cs`, `.PlainCheck.cs`, `.TextRule.cs` (the editor's floor), `.cs` (the layout check's editor names row, the `-editormutant` and `-padmutant` names) |
+
+**Where the build left the spec.**
+
+| Item | Spec | Built |
+|---|---|---|
+| Main's change message | top 137, 296x40 | top 138 (header 140 − 2), so it starts where Save's bars (406,98,998x40) end and the recovery bar never covers a pixel of it. Extra 601 and Side 733 as specced |
+| Versions panel (ART, CARD TEXT) | 58 tall | 62 tall: captions 24 high (a caption at 18 needs it), the controls at y 26 |
+| Opening hand block | 94 | 96 (caption 24, odds 72) |
+| Bot caption | 20,866,360x20 | 20,862,360x24 |
+| Campaign worst-case card | 446 tall | 440 (the 96 px detail block, the 96 opening hand, the 62 versions panel, three 6 px gaps) |
+| Result captions | reading size, scaled | 18 at every Card text size: the grid's pitch fixes the 98 x 22 box |
+| Role chips | all keep their icon, or drop it if the label does not fit at 18 | "Sp. Summon", "S/T removal" and "Board wipe" drop their icon; the other seven keep it (S2-13 asserts exactly these three) |
+| Picker labels | a "▼" at the end | cut with a tooltip that says them whole; the Sort picker shows its value alone ("Best match ▼") |
+| Plain badged face | badge corner reserved | the level chip and a Link's grid also moved out of the top band (chip at 0.62,0.22; grid at 0.78,0.29) |
+| Copy-pick chip | 2 px left of the kind letter | the same, and as wide as the kind letter (16 or 18) and 2 taller |
+| Problems list | first seven, then "...and N more" | the same (kept) |
+| `EditorType.Floor` | `const int` | a property, so `type:floor14` can lower it; use it only where a value is read at run time |
+| Change message words | the single add only | also merged: "+ Name ×2 (2 of 3)"; over a limit: "+ Name (2, 1 allowed)" |
+| Undo, Redo | "as today" | "Undone: + Name ×2": the step's own words, with no count |
+| The card detail's "more versions" | not specced | in the editor "+28 versions · 29 copies" (the duel keeps "and 28 more versions · 29 copies"), so the first printing still fits at 18 |
+| The card panel's small lines | inside `CardDetail` | lifted from `DeckEditor.Left.cs` (`LiftCardPanel`), after every layout, so the duel's `CardDetail` keeps its sizes |
+
+**Decided during the build (architect, 2026-12-11).**
+
+- Hover tooltips are outside the editor's floor of 18. They are shared UI, drawn over the editor like the Picker panels, and
+  keep 14. The reviewer noted that 4.4 does not list them.
+- Marks on card tiles (the kind letter, the badges, the starter star, the copy-pick chip) keep the card face's floor of 7 px
+  on screen. They are found by name in the text rule.
+- An add over a ban list's allowance is let through and reads "+ Name (k, n allowed)"; the Legal label and the problems
+  block say why.
+
+**From JAK-115, done in stage 2.**
+
+- Delete of a deck also removes its recovery copy; a recovery bar that offers another deck stays and still restores it.
+- Clear deck on an empty deck says "The deck is already empty." and records no change.
+- The label dialog's body no longer ends "Decks….": it reads "Decks with the same label sit together in Decks…", then "Leave it empty for none." on a second line.
+- The ban list menu is switched off at once when a pick shuts it (no stale pad opener).
+- The frame returns to the ban list box (`t:banlist`) after a list is picked from the Main header's "No ban list ▼" label,
+  whose own key is gone with the pick.
+
+**Still open (JAK-115).**
+
+- Whether Delete is refused for the campaign's current deck: the owner's call.
+- Row S1-14 has no mutant that can fail it. With `swallow` on, a second guard blocks the same buttons, so the row still
+  passes. The row guards the outcome, not one switch.
+
+**Verified.** By the checks agent's proving on the finished tree (`build/qa-editor-s2e`, all runs muted, 0 failed in each,
+every mutant run once; the mutant names are in DEVELOPING.md, "Deck editor check switches"):
+
+| Check | ok lines |
+|---|---|
+| `-editorcheck` | 325, at 1280x720, 1280x800 and 1920x1080 (`-editorrows layout` 55, `-editorrows bar` 52) |
+| `-padcheck` | 221 |
+| `-focuscheck` | 98 |
+| `-searchcheck` | 92 |
+| `-copiescheck` | 69 |
+| `-pickercheck` | 71 |
+| `-layoutcheck` | 95, at 1280x800 |
+| `-plaincheck` | 39 |
+| `-startupcheck`, `-themecheck` | 8 and 98, both run with the real pictures |
+
+The other checks ran with no pictures (an empty `-pics` folder and `-hdpics off`).
+
+**Independent test pass** (Evidence Collector, a fresh build `build/qa-editor-s2ev`, 2026-12-11): every count above
+matched its rerun exactly, `-editorcheck` also 325 ok with the real pictures, and all 24 mutants failed the rows they
+should. No defect that blocks a player. The duel's card panel and the plain faces on the board look the same as on the
+stage 1 build (`-layoutcheck`, `-plaincheck` and `-clickcheck` shots compared side by side). The owner's 10 deck files,
+copied to a scratch folder, all open with their tiles and chip drawn and no error logged. A probe crossed 48/49 by add,
+Undo, Redo, Sort, drag and the pad, ran Card text size Normal, Large and Larger in both modes, cancelled and finished a
+bot test, and opened an old CRLF deck file and one with unknown card codes: all right. What it left is in JAK-115: a
+long search query's chip overflows its box; free-play captions under pictured results show about 9 characters at
+1280x720; a deck file with more than 60 Main cards draws only 60 tiles (also on stage 1); a merged message for a card
+whose name ends in ")" misplaces its "×N" (traced, not run); and some weak rows (S2-4 never reaches the 4-line worst
+case, S2-1 never crosses 48/49 by a real change).
+
+**Not verified, and known.**
+
+- With no pictures, `-themecheck`'s face audit finds blank faces on the editor and the versus screen. It does the same on the stage 1 build, so it is older than stage 2: not a stage 2 failure.
+- A real controller, the Steam Deck, and Windows.
+- Audio (every run was muted).
+- Hover tooltips drawn on screen. The rows read the tooltip's title and body, not its picture.
+- The "Import a .ydk file…" system panel.
+- Changing Card text size while the editor is open (by the code only the hints refit at once; the left column refits on
+  the next redraw).
+- 3456x2168.
