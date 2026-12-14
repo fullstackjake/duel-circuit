@@ -60,7 +60,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A deck picked in Decks...: it opens (asking first with unsaved changes; Cancel leaves the list open).</summary>
-        private void PickFromList(string name) => AskFirst(() => { CloseBrowser(); LoadDeck(name); });
+        private void PickFromList(string name) { if (!InCapsule) AskFirst(() => { CloseBrowser(); LoadDeck(name); }); } // (closed in a capsule: DeckEditor.Capsule)
 
         /// <summary>
         /// The question, over everything in the editor: a scrim (a click on it is Cancel) and a 560 x 220 panel, centred.
@@ -79,7 +79,7 @@ namespace YgoCampaign.Game
             Ui.Image(panel, T.PanelDeep);
             PanelTakesClicks(panel); // a click on the panel is no Cancel (only the scrim around it is; DeckEditor.Question)
             var name = string.IsNullOrWhiteSpace(_deck.Name) ? "new deck" : _deck.Name.Trim();
-            _leaveTitle = Label(28, 26, 504, 34, $"Save changes to {name}?", 22, TextAnchor.MiddleLeft, panel);
+            _leaveTitle = Label(28, 26, 504, 34, InCapsule ? "Save your capsule deck?" : $"Save changes to {name}?", 22, TextAnchor.MiddleLeft, panel);
             Typography.Strong(_leaveTitle);
             _leaveTitle.color = T.Text;
             _leaveTitle.resizeTextForBestFit = true; // a long deck name shrinks rather than runs off

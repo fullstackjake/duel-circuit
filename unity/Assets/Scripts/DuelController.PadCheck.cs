@@ -76,7 +76,7 @@ namespace YgoCampaign.Game
                 int at = Array.IndexOf(args, "-padrows");
                 if (at < 0) return null;
                 if (at + 1 >= args.Length || args[at + 1].StartsWith("-", StringComparison.Ordinal)) return "(no value)";
-                return args[at + 1] is "editor" or "core" or "scenes" or "campaign" or "album" or "board" ? null : args[at + 1];
+                return args[at + 1] is "editor" or "core" or "scenes" or "campaign" or "album" or "board" or "capsule" ? null : args[at + 1];
             }
         }
 
@@ -88,13 +88,14 @@ namespace YgoCampaign.Game
         };
 
         /// <summary>A C4c part's rows alone (`-padrows core|scenes|campaign|album`): only those, then row 99.</summary>
-        private static bool PadPartOnly => PadRowsArg is "core" or "scenes" or "campaign" or "album";
+        private static bool PadPartOnly => PadRowsArg is "core" or "scenes" or "campaign" or "album" or "capsule";
 
         // C4c's parts (spec E.10.7): Core declares and calls these; each part implements its own in its file (a part not built yet
         // leaves rows null: nothing runs). Core's own rows: PadRowsCore (DuelController.PadCheck.Core).
         partial void PadRowsScenes(PadEditorKit k, ref IEnumerator? rows);    // DuelController.PadCheck.Scenes.cs
         partial void PadRowsCampaign(PadEditorKit k, ref IEnumerator? rows);  // DuelController.PadCheck.Campaign.cs
         partial void PadRowsAlbum(PadEditorKit k, ref IEnumerator? rows);     // DuelController.PadCheck.Album.cs
+        partial void PadRowsCapsule(PadEditorKit k, ref IEnumerator? rows);   // DuelController.PadCheck.Capsule.cs (JAK-54 U3: Gus's back room)
 
         /// <summary>A part's rows (null: the part has none yet).</summary>
         private IEnumerator? PadPartRows(string part, PadEditorKit k)
@@ -106,6 +107,7 @@ namespace YgoCampaign.Game
                 case "scenes": PadRowsScenes(k, ref rows); break;
                 case "campaign": PadRowsCampaign(k, ref rows); break;
                 case "album": PadRowsAlbum(k, ref rows); break;
+                case "capsule": PadRowsCapsule(k, ref rows); break;
             }
             return rows;
         }
@@ -382,7 +384,7 @@ namespace YgoCampaign.Game
             string? refused = mods.Length == 0 ? "-mods <an empty scratch folder> is required"
                 : IsGameModsFolder(mods) ? $"-mods is one of the game's own mods folders (\"{mods}\")"
                 : File.Exists(_campaign.SavePath) || _campaign.Profile != null ? $"-mods already holds a save (\"{_campaign.SavePath}\"): give a fresh scratch folder"
-                : PadRowsBad is string badRows ? $"-padrows {badRows} names no rows (editor, core, scenes, campaign, album or board)"
+                : PadRowsBad is string badRows ? $"-padrows {badRows} names no rows (editor, core, scenes, campaign, album, capsule or board)"
                 : null;
             if (refused != null)
             {
@@ -2050,7 +2052,7 @@ namespace YgoCampaign.Game
         partRows:
             // =========================================== C4c's parts: X (Core), S, M, A ===========================================
             if (!PadEditorOnly)
-                foreach (var part in new[] { "core", "scenes", "campaign", "album" })
+                foreach (var part in new[] { "core", "scenes", "campaign", "album", "capsule" })
                 {
                     if (PadRowsArg.Length > 0 && PadRowsArg != part) continue;
                     padKit.Part = part;

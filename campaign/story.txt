@@ -2151,3 +2151,40 @@ when: weekendwin
 place: shop-floor
 old-gus: First title off my tables. I'll write it on the wall. In pencil, till you do it twice.
 old-gus: Go on, tell everybody. I'll be here, counting the till.
+
+# Gus's Time Capsule (docs/dev/CAPSULE-BUILD-SPEC-2026-12-05.md 3.3, docs/dev/CAPSULE-LINES-2026-11-30.md sections 2 and 7): the
+# first time the back room's shelf opens (trigger capsule), and once every open box has a finished capsule (trigger capsuleall).
+scene: capsule-unlock
+when: capsule
+after: library-opens
+place: back-room
+-: Under Hollis's binders, the bottom shelf holds a row of boxes in shop bags, each with a strip of tape.
+old-gus: Hollis kept the lists. I kept those. A second box of every year's sets, bought and never opened.
+hollis: He considers the tape a filing system.
+old-gus: First box I opened in a night. By Sunday I couldn't name half. After that, one stayed shut.
+old-gus: Some years I cracked. A few made it. Nobody's seen inside those in a long time.
+old-gus: Nothing in the case you don't own, I said. You don't own these. Nobody does.
+old-gus: Each box has a few capsules marked. Pay for a seat, I cut the tape, you open twelve packs.
+old-gus: Build from that. Five rounds at my back table. Win or lose, it goes back in the box.
+hollis: He is spending something, for once. I should like that minuted.
+old-gus: Not spending if it comes back. Read the label first, kid. I wrote them myself.
+
+scene: capsule-complete
+when: capsuleall
+place: back-room
+-: The back table is cleared. Gus squares the last label with his thumb.
+old-gus: A capsule out of every box I put out. I never got through them all myself.
+old-gus: You played what was in the box, every time. That's the whole trick, and nobody believes it.
+old-gus: So go buy a box from the shop. Write the year on the tape yourself. Don't open it.
+old-gus: That's the whole secret. Waste not, kid.
+
+# The first 5-0 pinned (trigger capsulepin: raised on every pin, CapsulePlay.cs; Seen keeps the scene to the first).
+scene: capsule-first-pin
+when: capsulepin
+place: back-room
+-: A strip of cork hangs over the back table, bare but for old tack holes. Gus fishes a tack from a jar.
+old-gus: Read me your list, kid. I'll write it out. My hand, so nobody says you padded it.
+-: He reads it back once, slow, then pushes the tack home and taps it twice.
+old-gus: Cards go back in the box. The list stays up. Only part of a box I ever let out.
+hollis: He has never once let me pin anything up there. I have asked. In writing.
+old-gus: Your lists are about other people's decks. That one's about my box. Next box goes beside it.

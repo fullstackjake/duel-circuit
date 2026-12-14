@@ -63,7 +63,7 @@ namespace YgoCampaign.Game
 
         private void OpenRecipeMenu()
         {
-            if (OwnedCards == null) return;
+            if (OwnedCards == null || InCapsule) return; // (no recipes in a capsule: DeckEditor.Capsule)
             var T = UiTheme.Current;
             var list = _banlists[_banIndex];
             EnsureRecipes(list);

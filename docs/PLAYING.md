@@ -12,6 +12,7 @@ This guide covers duels, the deck editor, controls and settings. For the campaig
 - [Choosing a deck from a list](#choosing-a-deck-from-a-list)
 - [The deck editor](#the-deck-editor)
 - [Searching for cards](#searching-for-cards)
+- [Gus's Time Capsule](#guss-time-capsule)
 - [Controls](#controls)
 - [Settings](#settings)
 - [Animations](#animations)
@@ -724,6 +725,56 @@ The scope button switches between:
 An empty **Favorites** says how to fill it: "Cards you mark ☆ Favorite show here."
 
 "Seen in duels" answers the question "what was that card the boss just played?"
+
+## Gus's Time Capsule
+
+Gus's back room holds sealed boxes of old packs. You open a box at his table, build a deck from the cards its packs
+gave you, and play five duels with that deck.
+
+### Getting in
+
+On the campaign screen, the **Back room** tab sits after the district tabs (Circuits, Library, Back Alley). It says
+"(new)" until you open it once. It stays shut until the Library is open. The first time it opens, Gus's unlock scene plays.
+
+### A capsule
+
+1. **Pay the entry.** It costs 700 DP on Tape 0, plus 200 DP for each tape up: 1,500 DP on Tape 4. If you have less
+   than 700 DP, the Tape 0 seat is free.
+2. **Open the packs.** The box gives 12 packs, in a fixed order.
+3. **Build the deck.** Use **Auto-build**, or build by hand. The deck needs 40 to 60 cards in the Main Deck, at most
+   15 in the Extra Deck, and no Side Deck. Use only cards from the pile, at most three copies of one card. Auto-build
+   is not offered on Tape 4.
+4. **Play five rounds** against regulars from the table. Every round is played. On Tapes 3 and 4, Gus sits for round 5.
+   On Tapes 0 and 1 the coin toss is random. On Tapes 2 to 4 the seat calls it.
+
+### Your cards
+
+Nothing from the pile is kept. The cards go back in the box when the capsule ends or you leave it. They never reach
+your binder. A capsule pays no DP and no EXP.
+
+### Tapes and wins
+
+Each box has five tapes, Tape 0 to Tape 4 (the screen says "Tape n"). Four or more wins in the five rounds open the
+next tape.
+
+### Pins, frames and the cover
+
+A 5-0 pins its deck list on Gus's wall. A new 5-0 on the same box and tape replaces the older pin, unless that pin is
+framed. A **frame** costs 2,500 DP and hangs a box's best pin for good. Each box gets one frame. You can frame it
+again only for a higher tape. The pinned cards show as plain cards, read only.
+
+The album cover **Gus's Back Room** is a premium cover. It costs 5,000 DP and is sold once Tape 4 is open. The wall
+says where to find it.
+
+### Leaving or quitting
+
+**Leave** puts the capsule back on the shelf, as it was. You get no refund, and the same capsule waits there next
+time. A duel still open when you leave, quit or the game closes counts as a loss.
+
+### Controller
+
+On a pad, **A** presses the focused button, **B** steps back, and **Y** opens every pack on the pack replay. A round's
+result waits for its **Continue**.
 
 ## Controls
 

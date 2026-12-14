@@ -186,6 +186,7 @@ namespace YgoCampaign.Game
             ScrollToSelected();
             AlleyOnOpen(message);
             RoadOnOpen(); // the Road's invite, once it opens (CampaignScreen.Road)
+            CapsuleOnOpen(); // Gus's back room's unlock scene, once it opens (CampaignScreen.Capsule)
             // The Champion's Circuit (JAK-31): its scene the first time the screen opens in a champion lap, when nothing else
             // closed the screen to play (the story skips a scene already seen, so this plays once per save).
             if (IsOpen && Circuits.IsChampionLap(profile)) StoryEvents?.Invoke(new[] { ChampionsEvent });
@@ -584,6 +585,7 @@ namespace YgoCampaign.Game
         {
             CalendarUpdate(); // the day note's dismissal and the Road's cost lines (the week at Gus's, below)
             if (RoadKeys()) return; // Kit's bus's screen is up (CampaignScreen.Road)
+            if (CapsuleKeys()) return; // Gus's back room's screen is up (CampaignScreen.Capsule)
             if (!IsOpen || _state.Profile == null || _newGame != null || _locker != null || ArrowNav.TypingSomewhere()) return;
             if (Picker.AnyOpen) return; // the deck Picker takes every key ("b" and "t" go to its search)
 #if ENABLE_INPUT_SYSTEM
@@ -2230,6 +2232,7 @@ namespace YgoCampaign.Game
             _alleyTab.GetComponentInChildren<Text>().supportRichText = true;
             _alleyTab.gameObject.SetActive(false);
             BuildRoadTab(box); // Kit's bus, once the Road opens (CampaignScreen.Road)
+            BuildCapsuleTab(box); // Gus's back room, once the capsule opens (CampaignScreen.Capsule)
             _districts.SetActive(false);
         }
 
@@ -2239,6 +2242,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             LayOutDistricts(profile);
             LayOutRoadTab(profile); // Kit's bus's tab: nothing while the Road is shut (CampaignScreen.Road)
+            LayOutCapsuleTab(profile); // the back room's tab, after it: nothing while the capsule is shut (CampaignScreen.Capsule)
             foreach (var (tab, on) in new[] { (_circuitsTab, !_libraryView && !_alleyView), (_libraryTab, _libraryView), (_alleyTab, _alleyView) })
             {
                 tab.targetGraphic.color = on ? T.TabOn : T.ButtonOff;
@@ -2253,6 +2257,7 @@ namespace YgoCampaign.Game
                 ? $"THE FORMAT LIBRARY  ·  {library.ClearedCount(profile)}/{library.Cups.Count} cups cleared · {stamps} stamp{(stamps == 1 ? "" : "s")}"
                 : CircuitsTitle;
             FitRoadTitle(profile); // the title's room with Kit's bus's tab (CampaignScreen.Road)
+            FitCapsuleTitle(profile); // and with the back room's (CampaignScreen.Capsule)
         }
 
         private void ShowDistrict(bool library) => ShowDistrictView(library ? District.Library : District.Circuits);

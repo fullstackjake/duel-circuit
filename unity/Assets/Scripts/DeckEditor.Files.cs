@@ -33,6 +33,7 @@ namespace YgoCampaign.Game
 
         private void OpenFilesMenu()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var T = UiTheme.Current;
             CloseFilesMenu();
             var root = Ui.Stretched("FilesMenu", _root, Vector2.zero, Vector2.one);

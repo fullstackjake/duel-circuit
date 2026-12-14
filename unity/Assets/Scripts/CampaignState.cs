@@ -243,6 +243,8 @@ namespace YgoCampaign.Game
             LoadLadder(Path.GetDirectoryName(circuitsFile) ?? "", roster);
             // The Borrowed Road after it (CampaignState.Road): shut until the Library opens, absent without campaign/road.txt.
             LoadRoad(Path.GetDirectoryName(circuitsFile) ?? "", roster);
+            // Gus's Time Capsule after it (CampaignState.Capsule): shut until the Library opens and a box ships, absent without campaign/capsules.txt.
+            LoadCapsules(Path.GetDirectoryName(circuitsFile) ?? "", roster);
             // Gus's Scorebook (CampaignState.Career): campaign/accomplishments.txt, before the save (its load back-fills and settles).
             LoadCareer(Path.GetDirectoryName(circuitsFile) ?? "");
             Scouting = Scouting.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", "scouting.txt"));
@@ -727,6 +729,7 @@ namespace YgoCampaign.Game
         public string DeckTitle(string deck)
         {
             if (MyRecipes.IsMine(deck)) return MyRecipes.NameOf(deck); // one of your own recipes (CampaignState.MyRecipes)
+            if (deck.StartsWith("capsule:", StringComparison.Ordinal)) return CapsuleDeckTitle(deck); // Gus's Time Capsule (CampaignState.Capsule)
             if (Alley.IsAlleyDeck(deck)) return AlleyDeckTitle(deck);
             if (Ygo.Engine.Campaign.Loaners.IsLoaner(deck)) return $"{DeckTitle(Ygo.Engine.Campaign.Loaners.RecipeOf(deck))} (loaner)";
             var title = _library.Contains(deck) ? _library.Load(deck).Note("title") : "";

@@ -130,11 +130,12 @@ namespace YgoCampaign.Game
             // Always on: the full text when it's cut, then how to open the menu (EDITOR-BUNDLE-UI 1.1).
             banTip.Body = (banTip.Body.Length > 0 ? banTip.Body + "\n\n" : "") + "Click or press L to pick a list.";
             banTip.enabled = true;
-            var problems = DeckRules.Validate(_deck, EffectiveList, _cards);
-            if (OwnedCards != null) problems.AddRange(CollectionRules.Validate(_deck, OwnedCards, _cards));
+            // A capsule deck: the capsule's own rules in the pile's words (DeckEditor.Capsule).
+            var problems = InCapsule ? CapsuleProblemList() : DeckRules.Validate(_deck, EffectiveList, _cards);
+            if (OwnedCards != null && !InCapsule) problems.AddRange(CollectionRules.Validate(_deck, OwnedCards, _cards));
             // Cards that weren't out yet in the list's format (in the campaign only when it's era-limited).
             var formatEnd = PoolEnd(banlist);
-            if (OwnedCards == null || (EraLimited?.Invoke() ?? true) || Format != null)
+            if (!InCapsule && (OwnedCards == null || (EraLimited?.Invoke() ?? true) || Format != null))
                 problems.AddRange(DeckRules.Releases(_deck, banlist, formatEnd, CardFoil.Printings, _cards));
             // The cards a problem names wear a red badge in the grids (spec part E).
             _problemKeys.Clear();
@@ -159,16 +160,17 @@ namespace YgoCampaign.Game
                 problems.Count == 0
                     ? noList
                         ? $"<color={T.WarnHex}>No ban list picked ({banlist.Name}): only deck size and 3 copies are checked. Click Ban list above or press L to pick one.</color>"
+                        : InCapsule ? $"<color={T.GoodHex}>This deck is legal for the capsule. Save keeps it.</color>"
                         : $"<color={T.GoodHex}>This deck is legal under {banlist.Name}.</color>"
                     : string.Join("\n", problems.Take(7).Select(p => $"<color={T.BadHex}>•</color> {p.Message}"))
                       + (problems.Count > 7 ? $"\n...and {problems.Count - 7} more." : ""),
             };
             var shownProblems = problems.Count == 0 ? new List<DeckProblem>() : problems.Take(7).ToList();
             // Original-text slots you don't own enough original copies of: they play current text (spec 4.4, D3: a note).
-            if (OwnedCards != null && CollectionRules.TextShortfalls(_deck, OwnedCards, _versions.TextRows, _cards) is { Count: > 0 } shortfalls)
+            if (OwnedCards != null && !InCapsule && CollectionRules.TextShortfalls(_deck, OwnedCards, _versions.TextRows, _cards) is { Count: > 0 } shortfalls)
                 blocks.Add(string.Join("\n", shortfalls.Take(3).Select(p => $"<color={T.WarnHex}>•</color> {p.Message}."))
                            + (shortfalls.Count > 3 ? $"\n...and {shortfalls.Count - 3} more short of original copies." : ""));
-            if (OwnedCards != null && PassAllowance != null && _deck.Note("loaner").Length == 0)
+            if (OwnedCards != null && PassAllowance != null && !InCapsule && _deck.Note("loaner").Length == 0)
                 blocks.Add($"<color={T.InfoSoftHex}>Ban Passes: {BanPasses.Used(_deck, banlist, _cards, NoPass)} of {Passes} used</color>  <size=18><color={T.TextDimHex}>(select a limited card, then + Pass)</color></size>");
             var analysis = Analysis().TrimEnd('\n');
             if (analysis.Length > 0) blocks.Add(analysis);

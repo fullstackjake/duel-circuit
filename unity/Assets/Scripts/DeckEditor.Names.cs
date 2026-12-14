@@ -117,6 +117,7 @@ namespace YgoCampaign.Game
 
         private void OpenNameMenu()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var T = UiTheme.Current;
             CloseNameMenu();
             var root = Ui.Stretched("NameMenu", _root, Vector2.zero, Vector2.one);
@@ -221,6 +222,7 @@ namespace YgoCampaign.Game
         /// <summary>Rename… (F2, the menu): the dialog, or, when it's off for this deck, the status says why.</summary>
         private void AskRename()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             if (RenameBlocked() is string why) { SetStatus(why); return; }
             OpenNameDialog(rename: true);
         }
@@ -247,6 +249,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void OpenNameDialog(bool rename, string? suggestion = null)
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var T = UiTheme.Current;
             CloseNameDialog();
             CloseNameMenu();
@@ -369,6 +372,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private bool RenameTo(string typed)
         {
+            if (InCapsule) return false; // a capsule deck: closed (DeckEditor.Capsule)
             var T = UiTheme.Current;
             var old = _savedName;
             // The Weekend Cup's entered deck keeps its name until you're out (the entry is saved by name): every rename path ends here.
@@ -493,6 +497,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void OpenLabelDialog()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var T = UiTheme.Current;
             CloseLabelDialog();
             CloseNameMenu();

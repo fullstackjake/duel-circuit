@@ -907,6 +907,16 @@ namespace YgoCampaign.Game
         private void OpenDeckMenu()
         {
             if (Picker.AnyOpen || !IsOpen) return;
+            var items = DeckMenuItems();
+            // The cursor starts on the first row that can act now, never a disabled one.
+            var start = items.Find(i => i.Enabled);
+            var spec = new PickerSpec { Id = "editor.deck", Title = "DECK MENU", Items = items, PreviewPane = false, Noun = "actions", StartId = Mutant("menustart") ? "" : start?.Id ?? "" };
+            Picker.Open(_root, spec, id => { _deckMenuPending = id; _deckMenuWait = 0; });
+        }
+
+        /// <summary>The Deck menu's rows now (Save as… not in a capsule: DeckEditor.Capsule).</summary>
+        private List<PickerItem> DeckMenuItems()
+        {
             int cards = _deck.Main.Count + _deck.Extra.Count + _deck.Side.Count;
             PickerItem Row(string id, string title, bool on, string why, string right = "") =>
                 new PickerItem { Id = id, Title = title, Enabled = on, DisabledWhy = on ? "" : why, Right = on ? right : why };
@@ -918,12 +928,9 @@ namespace YgoCampaign.Game
                 Row("clear", "Clear deck", cards > 0, "The deck is empty.", cards > 0 ? $"{cards} card{(cards == 1 ? "" : "s")} out" : ""),
                 Row("hand", "Test hand", _deck.Main.Count > 0, "Add cards to the Main Deck first."),
                 Row("save", "Save", true, ""),
-                Row("saveas", "Save as…", true, ""),
             };
-            // The cursor starts on the first row that can act now, never a disabled one.
-            var start = items.Find(i => i.Enabled);
-            var spec = new PickerSpec { Id = "editor.deck", Title = "DECK MENU", Items = items, PreviewPane = false, Noun = "actions", StartId = Mutant("menustart") ? "" : start?.Id ?? "" };
-            Picker.Open(_root, spec, id => { _deckMenuPending = id; _deckMenuWait = 0; });
+            if (!InCapsule) items.Add(Row("saveas", "Save as…", true, ""));
+            return items;
         }
 
         /// <summary>A picked Deck menu row runs once the Picker is gone and the frame is back on its item (or after 30 frames).</summary>
@@ -958,7 +965,7 @@ namespace YgoCampaign.Game
                 case "clear": AskClearDeck(); break; // asks first with 10 or more cards (DeckEditor.Question)
                 case "hand": ShowTestHand(true); break;
                 case "save": Save(); break;
-                case "saveas": OpenNameDialog(rename: false); break;
+                case "saveas": OpenNameDialog(rename: false); break; // (closed in a capsule: DeckEditor.Names)
             }
             if (!driving || Mutant("reland")) return;
             // The card the frame was on is gone from its grid: it lands as after a removal (a result: on its slot's card, else the first).
@@ -976,6 +983,7 @@ namespace YgoCampaign.Game
         private PadContext _legendContext = (PadContext)(-1);
         private int _legendWidth = -2, _legendVersion = -1;
         private PadFamily _legendFamily;
+        private bool _legendCapsule;
         private string _legendText = "";
 
         private PadContext PadContextNow()
@@ -995,18 +1003,19 @@ namespace YgoCampaign.Game
         /// right while it doesn't fit the strip, never the first three. Made only when the context, the strip, the buttons or
         /// the family change.
         /// </summary>
-        private string PadLegendNow()
+        private string PadLegendNow(PadContext? forContext = null)
         {
-            var context = PadContextNow();
+            var context = forContext ?? PadContextNow(); // (a given context: the checks' read of one line)
             var span = PadSpan();
             int width = span is { } sp ? Mathf.RoundToInt(sp.right - sp.left) : -1;
             if (Mutant("alloc")) _legendText = new string('x', 4);
-            if (context == _legendContext && width == _legendWidth && ControllerBindings.Version == _legendVersion && PadSettings.Family == _legendFamily && _legendText.Length > 0)
+            if (context == _legendContext && width == _legendWidth && ControllerBindings.Version == _legendVersion && PadSettings.Family == _legendFamily && InCapsule == _legendCapsule && _legendText.Length > 0)
                 return _legendText;
             _legendContext = context;
             _legendWidth = width;
             _legendVersion = ControllerBindings.Version;
             _legendFamily = PadSettings.Family;
+            _legendCapsule = InCapsule;
             string L(PadAction a) => ControllerBindings.Label(a);
             string jump = $"{L(PadAction.Ask)} / {L(PadAction.CheckField)}  results / deck", menu = $"{L(PadAction.Pause)}  deck menu";
             string[] entries = context switch
@@ -1021,6 +1030,8 @@ namespace YgoCampaign.Game
                 PadContext.Modal => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.Back)}  close", "D-pad  move", $"{L(PadAction.RightClick)}  right-click" },
                 _ => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.Back)}  back", jump, menu, $"{L(PadAction.Terms)}  more filters", $"{L(PadAction.RightClick)}  right-click" },
             };
+            // A capsule deck has no Side Deck and no favorites: their lines go (the actions are refused there; DeckEditor.Capsule).
+            if (InCapsule) entries = Array.FindAll(entries, e => !e.Contains("Side") && !e.EndsWith("favorite"));
             var all = new List<string>(entries) { ControllerBindings.SwitchHint(PadStyle.Cursor) };
             if (all.Count > 7) all.RemoveRange(6, all.Count - 7);
             string text = string.Join("  ·  ", all);

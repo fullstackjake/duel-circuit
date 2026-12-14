@@ -403,6 +403,7 @@ namespace YgoCampaign.Game
             if (p.Weekend.Entry is WeekendEntry running)
                 return running.Week == CupWeek ? "One entry a week" : "Your last weekend event isn't settled yet.";
             if (LiveDuels.RoadBlocked(p) is string road) return road;
+            if (LiveDuels.CapsuleBlocked(p) is string capsule) return capsule;
             var decks = CupDecks();
             if (decks.Count == 0) return "No deck of your own yet";
             if (d == null) return "No such room.";
@@ -443,6 +444,7 @@ namespace YgoCampaign.Game
             if (Cup is not WeekendCup cup || Profile is not Profile p) return "The calendar is off.";
             if (cup.EntryOf(p) == null) return "You're not entered this week.";
             if (LiveDuels.RoadBlocked(p) is string road) return road;
+            if (LiveDuels.CapsuleBlocked(p) is string capsule) return capsule;
             if (CupNext() == null) return cup.CurrentMatch(p) < 0 ? "Nothing of yours to play." : "Not today.";
             return null;
         }

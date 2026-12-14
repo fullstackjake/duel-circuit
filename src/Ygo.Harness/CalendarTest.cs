@@ -1179,12 +1179,13 @@ public static class CalendarTest
     /// <summary>One finding of the wiring scan: a kind (what rule), where, and the message.</summary>
     internal sealed record Finding(string Kind, string Where, string Message);
 
-    /// <summary>The nine result branches (spec 3.1, 9.2): file, the CareerMode its context names, the CalendarEvents form its dayEvent must use (null: none).</summary>
+    /// <summary>The ten result branches (spec 3.1, 9.2; the capsule's from CAPSULE-BUILD-SPEC 3.7): file, the CareerMode its context names, the CalendarEvents form its dayEvent must use (null: none).</summary>
     internal static readonly (string file, string mode, string? form)[] Branches =
     {
         ("DuelController.cs", "Circuit", null), ("DuelController.cs", "Tag", "ForTag"), ("DuelController.cs", "Cup", "ForCup"), ("DuelController.cs", "Final", "ForRound"),
         ("DuelController.Guests.cs", "Guest", null), ("DuelController.Ladder.cs", "Ladder", null), ("DuelController.Alley.cs", "Alley", null),
         ("DuelController.Brackets.cs", "Bracket", "ForBracket"), ("DuelController.Road.cs", "Road", "Road"),
+        ("DuelController.Capsule.cs", "Capsule", "Capsule"),
     };
 
     private static readonly Regex CallRx = new Regex(@"(?<![\w.])(?:_campaign\.)?(AfterDuel|CountCareer)\(", RegexOptions.Compiled);
@@ -1259,7 +1260,7 @@ public static class CalendarTest
         var calls = ui.ToDictionary(kv => kv.Key, kv => Calls(kv.Value));
         static List<string> Modes(string call) => Regex.Matches(call, @"CareerMode\.(\w+)").Select(x => x.Groups[1].Value).ToList();
         static bool Left(string call) => call.Contains("DuelEnd.Left");
-        // The nine branches: a context; the event branches a dayEvent from CalendarEvents; the single-duel branches none.
+        // The ten branches: a context; the event branches a dayEvent from CalendarEvents; the single-duel branches none.
         foreach (var (file, mode, form) in Branches)
         {
             var where = $"{file} {mode}";
@@ -1294,6 +1295,17 @@ public static class CalendarTest
             var counted = calls["DuelController.Road.cs"].Where(c => Modes(c.text).Contains("Road") && !Left(c.text)).ToList();
             int at = counted.Count == 0 ? -1 : road.IndexOf(counted[0].text, StringComparison.Ordinal);
             if (settled < 0 || at < settled) found.Add(new Finding("watched", "DuelController.Road.cs", "DuelController.Road.cs: the settled path doesn't return before the Road's count"));
+        }
+        // The capsule's (CAPSULE-BUILD-SPEC 3.7): in FinishCapsuleDuel, a result not recorded (Recorded false) returns before the count.
+        if (ui.TryGetValue("DuelController.Capsule.cs", out var capsule))
+        {
+            var finish = Body(capsule, "private bool FinishCapsuleDuel(");
+            var rec = Regex.Match(finish, @"!\s*\w+\.Recorded\b|\.Recorded\s*==\s*false|Recorded\s*!=\s*true");
+            int ret = rec.Success ? finish.IndexOf("return", rec.Index, StringComparison.Ordinal) : -1;
+            var counted = Calls(finish).Where(c => Modes(c.text).Contains("Capsule") && !Left(c.text)).ToList();
+            int at = counted.Count == 0 ? -1 : finish.IndexOf(counted[0].text, StringComparison.Ordinal);
+            if (finish.Length == 0 || !rec.Success || ret < 0 || at < ret)
+                found.Add(new Finding("watched", "DuelController.Capsule.cs", "DuelController.Capsule.cs: FinishCapsuleDuel doesn't return on Recorded false before the capsule's count"));
         }
         // The spend: Calendar?.Count( only in CampaignState.cs's AfterDuel and CampaignState.Career.cs's CountCareer, before the Scorebook, the turn after.
         var allowed = new (string file, string method)[] { ("CampaignState.cs", "public List<Grant> AfterDuel("), ("CampaignState.Career.cs", "public CareerResult? CountCareer(") };
@@ -1355,6 +1367,11 @@ public static class CalendarTest
         ["DuelController.Road.cs"] =
             "void R() { if (x) { _view.SetResult(\"\", \"\", \"Nothing recorded: that road duel was already settled.\"); return; }\n"
             + " var career = _campaign.CountCareer(_stats, CareerContext(CareerMode.Road, null, id, loaner: true), CalendarEvents.Road); }\n",
+        ["DuelController.Capsule.cs"] =
+            "private bool FinishCapsuleDuel()\n{\n var result = _campaign.RecordCapsule(winner);\n if (result == null || !result.Recorded) { _view.SetResult(\"\", \"\", \"Nothing recorded.\"); return true; }\n"
+            + " var career = _campaign.CountCareer(_stats, CareerContext(CareerMode.Capsule, null, id, loaner: true, deck: d), dayEvent: CalendarEvents.Capsule);\n return true;\n}\n",
+        ["CampaignState.Capsule.cs"] =
+            "public bool SettleCapsuleLive()\n{\n CountCareer(null, new DuelContext { Mode = CareerMode.Capsule, End = DuelEnd.Left, Winner = 1, Opponent = o, Loaner = true }, queueScenes: true);\n return true;\n}\n",
         ["DuelController.Show.cs"] = "private bool FinishShowDuel()\n{\n if (x) return false;\n _view.SetResult(\"a\", \"b\", \"c\");\n return true;\n}\n",
         ["CampaignState.cs"] =
             "public List<Grant> AfterDuel(DuelReward reward, string band, DuelTally? tally, bool loaner, bool tag, DuelContext? career = null, DuelStats? stats = null, string? dayEvent = null)\n{\n"
@@ -1390,10 +1407,10 @@ public static class CalendarTest
             Check(what + (mine.Count > 0 ? ": " + string.Join("; ", mine.Select(f => f.Message)) : ""), mine.Count == 0);
         }
         Console.WriteLine($"    ({ui.Count} files scanned: {string.Join(", ", Branches.Select(b => b.file).Distinct())}, CampaignState*.cs ...)");
-        Group("the nine result branches (circuit, tag, cup, round, guest, ladder, alley, bracket, Road) each count once with a context", "context");
-        Group("the tag, cup, round and bracket branches pass a dayEvent from CalendarEvents.For*, the Road CalendarEvents.Road", "event");
+        Group("the ten result branches (circuit, tag, cup, round, guest, ladder, alley, bracket, Road, capsule) each count once with a context", "context");
+        Group("the tag, cup, round and bracket branches pass a dayEvent from CalendarEvents.For*, the Road CalendarEvents.Road, the capsule CalendarEvents.Capsule", "event");
         Group("the single-duel branches (circuit, guest, ladder, alley) pass no event; settle paths (DuelEnd.Left) and context-less calls pass none", "unwanted", "settle");
-        Group("the watched bracket final and the show duel count nothing; the Road's settled path returns before its count", "watched");
+        Group("the watched bracket final and the show duel count nothing; the Road's settled path and the capsule's Recorded == false path return before their counts", "watched");
         Group("Calendar?.Count( appears once in CampaignState.cs's AfterDuel and once in CampaignState.Career.cs's CountCareer (both take a dayEvent), nowhere else; "
               + "it spends before the Scorebook and TurnIfDue comes last", "count", "order");
         if (Br("guard")) found.Add(new Finding("guard", "(broken)", "(the broken expectation: an unguarded TurnIfDue)"));
@@ -1410,6 +1427,14 @@ public static class CalendarTest
             ("a guest branch without a context", (u, e) => { u["DuelController.Guests.cs"] = "void G() { _campaign.AfterDuel(r, \"\", _tally, false, false); }\n"; return (u, e); }, "context", "DuelController.Guests.cs Guest"),
             ("a Left settle passing an event", (u, e) => { u["DuelController.Alley.cs"] = u["DuelController.Alley.cs"].Replace("end: DuelEnd.Left), queueScenes: true);", "end: DuelEnd.Left), CalendarEvents.Locals, queueScenes: true);"); return (u, e); }, "settle", "DuelController.Alley.cs"),
             ("the Road without its event", (u, e) => { u["DuelController.Road.cs"] = u["DuelController.Road.cs"].Replace(", CalendarEvents.Road)", ")"); return (u, e); }, "event", "DuelController.Road.cs Road"),
+            ("the capsule without its event", (u, e) => { u["DuelController.Capsule.cs"] = u["DuelController.Capsule.cs"].Replace(", dayEvent: CalendarEvents.Capsule)", ")"); return (u, e); }, "event", "DuelController.Capsule.cs Capsule"),
+            ("the capsule counting before its Recorded check", (u, e) =>
+            {
+                const string count = " var career = _campaign.CountCareer(_stats, CareerContext(CareerMode.Capsule, null, id, loaner: true, deck: d), dayEvent: CalendarEvents.Capsule);\n";
+                u["DuelController.Capsule.cs"] = u["DuelController.Capsule.cs"].Replace(count, "").Replace(" var result = _campaign.RecordCapsule(winner);\n", " var result = _campaign.RecordCapsule(winner);\n" + count);
+                return (u, e);
+            }, "watched", "DuelController.Capsule.cs"),
+            ("the capsule's settle passing an event", (u, e) => { u["CampaignState.Capsule.cs"] = u["CampaignState.Capsule.cs"].Replace("queueScenes: true);", "queueScenes: true, dayEvent: CalendarEvents.Capsule);"); return (u, e); }, "settle", "CampaignState.Capsule.cs"),
             ("the watched final counted", (u, e) => { u["DuelController.Brackets.cs"] += "void W() { _campaign.AfterDuel(r, \"\", _tally, false, false, CareerContext(CareerMode.Locals, r, x, false), _stats); }\n"; return (u, e); }, "watched", "DuelController.Brackets.cs"),
             ("a show duel counted", (u, e) => { u["DuelController.Show.cs"] = u["DuelController.Show.cs"].Replace(" return true;", " _campaign.AfterDuel(r, \"\", null, false, false);\n return true;"); return (u, e); }, "watched", "DuelController.Show.cs"),
             ("a Calendar.Count in a branch", (u, e) => { u["DuelController.Ladder.cs"] += "void X() { _campaign.Calendar?.Count(DuelEnd.Natural, null); }\n"; return (u, e); }, "count", "DuelController.Ladder.cs"),

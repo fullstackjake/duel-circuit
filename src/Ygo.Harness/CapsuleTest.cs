@@ -139,7 +139,7 @@ public static class CapsuleTest
             && LevelsText(real) == wantLevels && r0.Packs == 12 && r0.Shelf == 3 && r0.Rounds == 5 && r0.Entry == 700 && r0.EntryStep == 200 && r0.Frame == 2500
             && r0.FreeBelow == 700 && r0.OffsetStart == -160 && r0.WinStep == 20 && r0.LossStep == -30 && r0.OffsetMin == -220 && r0.OffsetMax == 60
             && r0.Window == 60 && r0.Widen == 20 && r0.MinCandidates == 3 && r0.ClampMargin == 60 && Math.Abs(r0.GusFloor - 0.30) < 1e-9 && r0.OpenAt == 4
-            && real.Boxes.Count == 8 && real.Boxes.All(b => !b.Ships && b.Note.Length > 0));
+            && real.Boxes.Count == 8 && real.Boxes.All(b => b.Note.Length > 0 && b.Ships == CapsuleCheck.HasShippedVault(root, b.Id, c => cards.Get(c) != null)));
         var missingKeys = Capsules.LineKeys.Where(k => !real.LineKeysPresent.Contains(k)).ToList();
         if (Br("words")) missingKeys.Add("broken");
         var strangers = real.SeatLineCharacters.Where(c => c != real.Host && !real.Seats.Contains(c)).Distinct().ToList();
@@ -149,7 +149,8 @@ public static class CapsuleTest
             && real.Line("nope") == "" && real.SeatLine("vera", "open", 7).Length > 0 && real.SeatLine("vera", "lose", 7) == "");
 
         Capsules P(string text, Func<string, string?>? vault = null) => Capsules.Parse(text, roster, vault ?? (_ => null));
-        string baseText = string.Join("\n", capsulesText.Split('\n').Where(l => !l.StartsWith("box:") || l.StartsWith("box: c2002 ")));
+        string baseText = string.Join("\n", capsulesText.Split('\n').Where(l => !l.StartsWith("box:") || l.StartsWith("box: c2002 "))
+            .Select(l => l.StartsWith("box:") ? l.Replace("| ships yes", "| ships no") : l));
         var bad = new (string what, string text, Func<string, string?>? vault)[]
         {
             ("toss coin", baseText.Replace("level: 1 | shift 50  | toss random", "level: 1 | shift 50  | toss coin"), null),
@@ -191,8 +192,8 @@ public static class CapsuleTest
         var opened = CapsuleCheck.NewSave(0x6u);
         bool dueBefore = data.OpenDue(opened);
         opened.Seen.Add(Capsules.UnlockScene);
-        Check("the unlock: open only with the Library open and a shipped Playable box; OpenDue until capsule-unlock is seen; the real file (no box ships) is shut",
-            !data.IsOpen(closed) && data.IsOpen(opened) && dueBefore && !data.OpenDue(opened) && !real.IsOpen(opened) && (data.IsOpen(opened) != Br("unlock")));
+        Check($"the unlock: open only with the Library open and a shipped Playable box; OpenDue until capsule-unlock is seen; the real file is open exactly when a box ships ({real.Boxes.Count(b => b.Ships)} ship)",
+            !data.IsOpen(closed) && data.IsOpen(opened) && dueBefore && !data.OpenDue(opened) && real.IsOpen(opened) == real.Boxes.Any(b => b.Ships) && (data.IsOpen(opened) != Br("unlock")));
 
         // ---- The shelf --------------------------------------------------------------------------------------------
         Console.WriteLine("\nThe shelf, the entry and the free seat:");
@@ -636,6 +637,35 @@ public static class CapsuleTest
             last.Over && fin.Capsule.Active == null && fin.Capsule.Finished == 3 && pinned1 && pinReplaced
             && firstEvents.SequenceEqual(Br("finish") ? new[] { "capsuledone:5" } : new[] { "capsuledone:5", Capsules.PinEvent, Capsules.AllEvent })
             && last.Events.SequenceEqual(new[] { "capsuledone:2" }) && logLine == $"capsulelog {box} wins=5 level=0 played=3 best5=0" && last.Wins == 2 && last.Losses == 3);
+
+        // A framed list hangs for good (U3 review, owner decision pending: the frame keeps the list it was frBought for): a later 5-0 at the
+        // framed box and level still counts as a pin (its events, its records) but leaves the framed list up; an old save's pin and frame load as they were.
+        {
+            var fr = CapsuleCheck.NewSave(0xF16u, dp: 50000);
+            var frShelf = CapsulePlay.Shelf(fr, data, box, 0).Select(l => l.Pool).ToList();
+            CapsulePlay.Start(fr, data, box, frShelf[0], 0); CapsuleCheck.QuickDeck(fr, data);
+            var framedDeck = fr.Capsule.Active!.Deck!.Clone();
+            for (int r = 0; r < 5; r++) CapsuleCheck.Play(fr, data, 0);
+            bool frBought = CapsulePlay.BuyFrame(fr, data, box);
+            var frBox = fr.Capsule.Boxes[box];
+            CapsulePlay.Start(fr, data, box, frBox.Shelf[0], 0); CapsuleCheck.QuickDeck(fr, data);
+            var laterDeck = fr.Capsule.Active!.Deck!.Clone();
+            CapsuleDuelResult later = new CapsuleDuelResult();
+            for (int r = 0; r < 5; r++) later = CapsuleCheck.Play(fr, data, 0);
+            var pin = fr.Capsule.Pins.SingleOrDefault(x => x.Box == box && x.Level == 0);
+            bool kept = pin != null && pin.Counter == 1 && SameCards(pin.List, framedDeck) && fr.Capsule.Frames.GetValueOrDefault(box, -1) == 0;
+            var text = CapsuleCheck.SaveText(fr, scratch);
+            var reloadPath = Path.Combine(scratch, "framed-reload.txt");
+            File.WriteAllText(reloadPath, text);
+            var frBack = Profile.Load(reloadPath);
+            bool reloads = frBack != null && frBack.Capsule.Pins.Count == 1 && frBack.Capsule.Pins[0].Counter == 1 && SameCards(frBack.Capsule.Pins[0].List, framedDeck)
+                           && CapsuleCheck.SaveText(frBack, scratch) == text;
+            Check($"a framed list hangs for good: frame bought ({frBought}); a later 5-0 at that box and level (decks differ: {!SameCards(laterDeck, framedDeck)}) counts as a pin "
+                  + $"(Pinned {later.Pinned}, KeptFramed {later.KeptFramed}, events {string.Join(" ", later.Events)}) but the pin stays capsule {pin?.Counter} with the framed list ({kept}); "
+                  + $"Finished {fr.Capsule.Finished}, best 5-0 tape {frBox.Best50Level}; saved and loaded the same ({reloads})",
+                frBought && later.Over && later.Pinned && later.KeptFramed && later.Events.Contains(Capsules.PinEvent) && kept && fr.Capsule.Pins.Count == 1
+                && fr.Capsule.Finished == 2 && frBox.Best50Level == 0 && reloads && CapsulePlay.Frameable(fr, box) == null);
+        }
 
         // Retiring: over 150 finished capsules (three laps), each retires exactly its pool, its slot refills with another capsule in place.
         var lap = CapsuleCheck.NewSave(0x1A9u, dp: 1_000_000);
@@ -1783,8 +1813,11 @@ public static class CapsuleTest
         Check($"the eight boxes in order, three sets of 4 packs each, every set in the pack catalog ({string.Join("; ", boxes.Select(b => $"{b.id} {b.years} {string.Join(",", b.mix.Select(m => m.set + ":" + m.packs))}"))})",
             boxes.Select(b => b.id).SequenceEqual(wantIds) && boxes.All(b => b.mix.Count == 3 && b.mix.All(m => m.packs == 4) && b.years == b.id.Substring(1))
             && missingSets.Count == 0);
-        Check("capsules.txt has no \\r, starts with a comment, and every box line says ships no",
-            !capsules.Contains('\r') && capsules.StartsWith("#") && capsules.Split('\n').Where(l => l.StartsWith("box:")).All(l => l.Contains("| ships no")));
+        var shipsWrong = capsules.Split('\n').Where(l => l.StartsWith("box:"))
+            .Where(l => l.Contains("| ships yes") != CapsuleCheck.HasShippedVault(ctx.Root, l.Substring(5).Split('|')[0].Trim(), c => ctx.Cards.Get(c) != null)).ToList();
+        Check($"capsules.txt has no \\r, starts with a comment, and a box line says ships yes exactly when campaign/capsule-vault/<box>.txt loads and is rated"
+              + (shipsWrong.Count > 0 ? ": wrong on " + string.Join(", ", shipsWrong.Select(l => l.Substring(5).Split('|')[0].Trim())) : ""),
+            !capsules.Contains('\r') && capsules.StartsWith("#") && shipsWrong.Count == 0);
         var withBad = capsules + "box: broken | | LOB:x\nbox: c1999 1999 LOB:4\nbox: c9999 | 1999 | LOB:4\n";
         var badBoxes = CapsuleVault.Boxes(withBad);
         Check($"a box line that can't be read is skipped ({badBoxes.Count} boxes from 8 good, 2 bad and 1 more good line)",

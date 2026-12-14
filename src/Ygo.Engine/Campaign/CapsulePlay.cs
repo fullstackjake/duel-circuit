@@ -27,6 +27,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>After the result.</summary>
         public int Round, Wins, Losses;
         public bool NewBest, Pinned; public int? LevelOpened;
+        /// <summary>A 5-0 on a box and level whose pin is framed: it counts as a pin, but the framed list stays up (not replaced).</summary>
+        public bool KeptFramed;
         /// <summary>Story triggers to raise: "capsuledone:&lt;wins&gt;", "capsulepin", "capsuleall".</summary>
         public List<string> Events = new List<string>();
     }
@@ -480,10 +482,16 @@ namespace Ygo.Engine.Campaign
             if (wins >= data.Rules.Rounds)
             {
                 b.Best50Level = Math.Max(b.Best50Level ?? 0, a.Level);
-                s.Pins.RemoveAll(x => x.Box == a.Box && x.Level == a.Level);
-                var list = a.Deck != null ? Canonical(a.Deck) : new Deck { Campaign = true };
-                list.Name = "capsule:pin";
-                s.Pins.Add(new CapsulePin { Box = a.Box, Level = a.Level, Counter = a.Counter, List = list });
+                // A framed list hangs for good (the frame was bought for that list): a later 5-0 at the framed level keeps it up.
+                if (s.Frames.TryGetValue(a.Box, out var framedAt) && framedAt == a.Level && s.Pins.Any(x => x.Box == a.Box && x.Level == a.Level))
+                    res.KeptFramed = true;
+                else
+                {
+                    s.Pins.RemoveAll(x => x.Box == a.Box && x.Level == a.Level);
+                    var list = a.Deck != null ? Canonical(a.Deck) : new Deck { Campaign = true };
+                    list.Name = "capsule:pin";
+                    s.Pins.Add(new CapsulePin { Box = a.Box, Level = a.Level, Counter = a.Counter, List = list });
+                }
                 res.Pinned = true;
             }
             if (wins >= data.Rules.OpenAt && a.Level + 1 < data.Levels.Count && a.Level + 1 > s.LevelOpen)

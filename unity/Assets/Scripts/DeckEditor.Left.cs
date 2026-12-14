@@ -184,12 +184,13 @@ namespace YgoCampaign.Game
             info = Resolve(info);
             _selected = info;
             // Free play has no collection: no ownership line (the detail would read the campaign's copies).
-            _cardDetail.ShowOwnership = OwnedCards != null;
+            _cardDetail.ShowOwnership = OwnedCards != null && !InCapsule; // (a capsule's pile isn't your binder)
             // Card text at the reading size (18, times Settings > Card text size; EDITOR-REDESIGN-SPEC 4.4).
             _cardDetail.TextSizeOverride = EditorType.Reading(18);
             _cardDetail.TagSizeOverride = (36, EditorType.Floor);
             _cardDetail.FloorOverride = EditorType.Floor;
             _cardDetail.Show(info);
+            if (InCapsule) { CapsuleShowDetail(info); return; } // in the deck, in the pile; no list, value or versions (DeckEditor.Capsule)
             var key = Banlist.BaseCode(info.Code, _cards);
             var limits = _banlists[_banIndex];
             int allowed = limits.Allowed(info.Code, _cards);

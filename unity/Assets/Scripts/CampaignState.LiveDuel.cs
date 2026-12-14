@@ -28,6 +28,8 @@ namespace YgoCampaign.Game
             else SettleLiveDuel();
             // The Road's mirror guard (ROAD-BUILD-SPEC section 2): a road duel still live is settled as its strike first.
             if (LiveDuels.RoadBlocked(Profile) != null) SettleRoadLive();
+            // The capsule's the same way: a capsule duel still live is settled as its round's loss first (CampaignState.Capsule).
+            if (LiveDuels.CapsuleBlocked(Profile) != null) SettleCapsuleLive();
             Profile.LiveDuel = live;
             Save();
         }
@@ -64,6 +66,8 @@ namespace YgoCampaign.Game
             bool changed = SettleLiveDuel();
             // A road duel left live: a strike, beside the other modes' settling (CampaignState.Road).
             changed |= SettleRoadLive();
+            // A capsule duel left live: that round's loss, counted once as left (CampaignState.Capsule). (-capsulemutant left skips it.)
+            if (DebugCapsuleMutant != "left") changed |= SettleCapsuleLive();
             if (changed) Save();
         }
     }

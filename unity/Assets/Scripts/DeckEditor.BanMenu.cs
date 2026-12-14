@@ -146,6 +146,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void SetBanlist(int index)
         {
+            if (InCapsule) return; // a capsule deck: No limits only (DeckEditor.Capsule)
             if (index < 0 || index >= _banlists.Count) return;
             _recipes = null;
             _banIndex = index;
@@ -186,6 +187,7 @@ namespace YgoCampaign.Game
 
         private void OpenBanMenu()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var T = UiTheme.Current;
             CloseBanMenu();
             var root = Ui.Stretched("BanMenu", _root, Vector2.zero, Vector2.one);

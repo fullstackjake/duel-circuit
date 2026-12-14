@@ -348,8 +348,9 @@ namespace YgoCampaign.Game
             _hintsScale = FxSettings.TextScale;
             if (_help != null)
             {
-                bool cut = FitBlock(_help, HelpLines, EditorType.Reading(18));
-                HintTip(_help, cut, "Mouse", HelpLines);
+                var helpLines = InCapsule ? CapsuleHelpLines : HelpLines; // (a capsule has no Side Deck: DeckEditor.Capsule)
+                bool cut = FitBlock(_help, helpLines, EditorType.Reading(18));
+                HintTip(_help, cut, "Mouse", helpLines);
             }
             if (_keysLine != null)
             {
@@ -443,7 +444,7 @@ namespace YgoCampaign.Game
                 // Under the card: how many you own (campaign; the grade is the left panel's, EDITOR-REDESIGN-SPEC 4.8), or its kind.
                 var under = OwnedCards != null && allowed > 0
                     ? (ownCount == 0 ? $"<color={T.BadHex}>not owned</color>"
-                        : $"<color={T.InfoSoftHex}>own {ownCount}</color>" + (Mutant("caption:grade") && ownedCopies is { Count: > 0 } c0
+                        : $"<color={T.InfoSoftHex}>{(InCapsule ? "pile" : "own")} {ownCount}</color>" + (Mutant("caption:grade") && ownedCopies is { Count: > 0 } c0
                             ? $" · <color={Grades.Color(c0[0].Shown)}>{Grades.Glyph(c0[0].Shown)} {(c0[0].IsSlab ? Grades.Label(c0[0].Slab) : Grades.Word(c0[0].Shown))}</color>" : ""))
                     : allowed == 0 ? (limits.Whitelist ? $"<color={T.BadStrongHex}>not legal</color>" : $"<color={T.BadStrongHex}>Forbidden</color>") : shown.Name;
                 // Seen in duels: who played it (the latest duel it was seen in, or the duel picked).

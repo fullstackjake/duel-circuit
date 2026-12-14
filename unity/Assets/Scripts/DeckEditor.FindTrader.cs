@@ -41,7 +41,7 @@ namespace YgoCampaign.Game
         private void Trade(CardInfo card, int cursor)
         {
             var T = UiTheme.Current;
-            if (TradeToken == null || TokenCost == null || !IsOpen) return;
+            if (TradeToken == null || TokenCost == null || !IsOpen || InCapsule) return; // (no Trader in a capsule: DeckEditor.Capsule)
             var key = Banlist.BaseCode(card.Code, _cards);
             int cost = TokenCost(key);
             var sets = TradeToken(key, TraderPool);

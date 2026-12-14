@@ -162,6 +162,11 @@ namespace YgoCampaign.Game
         /// </summary>
         public Collection? OwnedCards { get; private set; }
 
+        /// <summary>The collection open before a capsule session (DeckEditor.Capsule), put back when it ends.</summary>
+        private Collection? _ownedBeforeCapsule;
+        private void KeepOwnedForCapsule() => _ownedBeforeCapsule = OwnedCards;
+        private void PutBackOwnedAfterCapsule() { OwnedCards = _ownedBeforeCapsule; _ownedBeforeCapsule = null; }
+
         /// <summary>Decks the Open list cycles through: your campaign decks in collection mode, every deck otherwise.</summary>
         private List<string> OpenableDecks => (OwnedCards != null ? _library.CampaignNames : _library.Names).ToList();
 
@@ -200,7 +205,7 @@ namespace YgoCampaign.Game
         public ISet<uint>? NoPass;
 
         /// <summary>The ban list as it applies to this deck: in the campaign, its Ban Passes let some cards past it.</summary>
-        private Banlist EffectiveList => OwnedCards != null && PassAllowance != null
+        private Banlist EffectiveList => InCapsule ? Banlist.None : OwnedCards != null && PassAllowance != null
             ? BanPasses.For(_deck, _banlists[_banIndex], Passes, NoPass ?? new HashSet<uint>(), _cards)
             : _banlists[_banIndex];
 
@@ -258,13 +263,13 @@ namespace YgoCampaign.Game
         /// <summary>The last month of cards a list allows: the cup's pool under its format, else the list's own format.</summary>
         private string PoolEnd(Banlist list) => Format != null ? Format.Pool : DeckRules.FormatEnd(list, _banlists);
 
-        private bool CanPass(uint key) => OwnedCards != null && PassAllowance != null && _deck.Note("loaner").Length == 0
+        private bool CanPass(uint key) => !InCapsule && OwnedCards != null && PassAllowance != null && _deck.Note("loaner").Length == 0
                                           && _banlists[_banIndex].Allowed(key, _cards) < 3 && NoPass?.Contains(key) != true;
 
         /// <summary>One more Ban Pass on the selected card (if a pass is free and it would allow another copy).</summary>
         private void AddPass()
         {
-            if (_selected == null || PassAllowance == null) return;
+            if (_selected == null || PassAllowance == null || InCapsule) return;
             var key = Banlist.BaseCode(_selected.Code, _cards);
             var passes = BanPasses.Of(_deck);
             if (!CanPass(key)) { SetCardStatus(NoPass?.Contains(key) == true ? $"{_selected.Name} can't be passed: it wins on its own." : $"{_selected.Name} isn't limited by this ban list."); return; }
@@ -322,6 +327,8 @@ namespace YgoCampaign.Game
 
         private void Open(string? deckName, Collection? owned, string? banlist, FormatRules? format, TextRules? circuitTexts = null)
         {
+            // Another opening ends a capsule session first, and its closed callback runs, as Close would have (DeckEditor.Capsule).
+            if (InCapsule && !_capsuleOpening && EndCapsule() is Action capsuleClosed) capsuleClosed();
             DropFormatLists(format);
             CloseLeaveDialog(); // a question left open last time (Close from outside)
             CloseBundleOverlays(); // the ban list menu, the name menu and dialog, Find in packs, Save's bar (DeckEditor.BanMenu)
@@ -647,21 +654,38 @@ namespace YgoCampaign.Game
 
         public void Close()
         {
-            // Leaving on purpose (after the "unsaved changes" warning) drops the recovery copy; a crash or quit keeps it.
-            if (_dirty) ClearRecovery();
-            _shownFrame = Time.frameCount;
-            CloseLeaveDialog();
-            CloseBundleOverlays();
-            CloseReading();
-            _buying = false;
-            ClearFeedback();
-            _dragging = false;
+            var capsule = _capsule;
+            try
+            {
+                // Leaving on purpose (after the "unsaved changes" warning) drops the recovery copy; a crash or quit keeps it. (A capsule
+                // session has none: its deck lives in the save, DeckEditor.Capsule.)
+                if (_dirty && capsule == null) ClearRecovery();
+                _shownFrame = Time.frameCount;
+                CloseLeaveDialog();
+                CloseBundleOverlays();
+                CloseReading();
+                if (capsule != null) CapsuleFaultAt("close");
+                _buying = false;
+                ClearFeedback();
+                _dragging = false;
 #if ENABLE_INPUT_SYSTEM
-            ControllerSupport.Legend = null;
+                ControllerSupport.Legend = null;
 #endif
-            if (_tester.Running) _tester.Cancel();
-            _root.gameObject.SetActive(false);
-            Closed?.Invoke();
+                if (_tester.Running) _tester.Cancel();
+            }
+            finally
+            {
+                _root.gameObject.SetActive(false);
+                // A capsule session ends here, even after a throw above: the collection and mode go back, then its own callback runs
+                // (not Closed, the campaign's and the menu's way back).
+                if (capsule == null) Closed?.Invoke();
+                else
+                {
+                    Action? back = null;
+                    try { back = EndCapsule(); }
+                    finally { (back ?? capsule.Closed)(); }
+                }
+            }
         }
 
         private void OnDestroy() => _tester.Cancel();
@@ -836,7 +860,8 @@ namespace YgoCampaign.Game
             var limits = _banlists[_banIndex];
             int allowed = limits.Allowed(info.Code, _cards);
             var lines = new List<string>();
-            if (picker) lines.Add(CopiesFactsLine(key)); // the per-copy lines are on the Your copies tab
+            if (InCapsule) lines.Add(CapsuleReadingLine(key)); // the pile's count, no value or grade (DeckEditor.Capsule)
+            else if (picker) lines.Add(CopiesFactsLine(key)); // the per-copy lines are on the Your copies tab
             else if (OwnedCards != null)
             {
                 int own = OwnedCards.Count(key);
@@ -847,7 +872,7 @@ namespace YgoCampaign.Game
                               + $"  ·  {CardDetail.PrintingTag(copy)}"
                               + (copy.AtDesk ? $"  <color={T.TextDimHex}>(at the Grading Desk)</color>" : ""));
             }
-            lines.Add(allowed >= 3 ? $"Unlimited in {limits.Name}." : allowed == 0 ? $"<color={T.BadHex}>Not allowed in {limits.Name}.</color>" : $"<color={T.WarnHex}>Limited to {allowed} in {limits.Name}.</color>");
+            if (!InCapsule) lines.Add(allowed >= 3 ? $"Unlimited in {limits.Name}." : allowed == 0 ? $"<color={T.BadHex}>Not allowed in {limits.Name}.</color>" : $"<color={T.WarnHex}>Limited to {allowed} in {limits.Name}.</color>");
             var printings = CardFoil.PrintingsText(info, 6);
             if (printings.Length > 0) lines.Add(printings);
             var facts = Label(30, 570, 1200, 170, string.Join("\n", lines), 15, TextAnchor.UpperLeft, panel);
@@ -956,6 +981,7 @@ namespace YgoCampaign.Game
         private void ToggleFavorite()
         {
             if (_selected == null) return;
+            if (InCapsule) { SetCardStatus("Favorites are off while you build a capsule deck."); return; } // (favorites.txt: DeckEditor.Capsule)
             var key = Banlist.BaseCode(_selected.Code, _cards);
             bool on = _favorites.Add(key);
             if (!on) _favorites.Remove(key);
@@ -968,6 +994,7 @@ namespace YgoCampaign.Game
 
         private void CycleScope(int delta)
         {
+            if (InCapsule) { SetCardStatus("A capsule deck is built from your pile: the search shows the pile only."); return; }
             // Campaign: every card, owned only, favorites, seen in duels, recently viewed. Free play: the same without owned only.
             var scopes = OwnedCards != null
                 ? new[] { ScopeAll, ScopeOwned, ScopeFavorites, ScopeSeen, ScopeViewed }
@@ -1011,6 +1038,7 @@ namespace YgoCampaign.Game
         /// <summary>A card picked in the editor or opened in the reading view: the front of Recently viewed (hovering doesn't count).</summary>
         private void Viewed(CardInfo info)
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var key = Banlist.BaseCode(info.Code, _cards);
             if (_seenLog.Viewed.Count > 0 && _seenLog.Viewed[0] == key) return;
             // Read fresh, so a duel written since the editor opened stays in the file.
@@ -1231,7 +1259,7 @@ namespace YgoCampaign.Game
             _ownedLabel.text = _scope switch
             {
                 ScopeFavorites => "★ Favorites",
-                ScopeOwned => "✓ Owned only",
+                ScopeOwned => InCapsule ? "✓ Your pile" : "✓ Owned only",
                 ScopeSeen => "Seen in duels",
                 ScopeViewed => "Recently viewed",
                 _ => "All cards",
@@ -1433,6 +1461,18 @@ namespace YgoCampaign.Game
             int copies = CopiesInDeck(info.Code);
             var section = side ? DeckSection.Side : DeckRules.HomeSection(info);
             var tile = from ?? TileRef.Result(key);
+            // A capsule deck: no Side Deck, and the pile's copies only (DeckEditor.Capsule), said in the pile's words.
+            if (InCapsule)
+            {
+                if (side) { SetCardStatus("No Side Deck in a capsule: the deck is Main and Extra only."); Refuse("No Side Deck in a capsule.", section, tile); return; }
+                int inPile = OwnedCards?.Count(key) ?? 0;
+                if (inPile == 0 || (copies >= inPile && copies < 3))
+                {
+                    SetCardStatus(inPile == 0 ? $"{info.Name} isn't in your pile." : $"Your pile has {inPile} {info.Name} and they're all in the deck.");
+                    Refuse(inPile == 0 ? "Not in your pile." : "All the pile's copies are in.", section, tile);
+                    return;
+                }
+            }
             if (copies >= 3) { SetCardStatus($"You already have 3 copies of {info.Name}."); Refuse("You already have 3.", section, tile); return; }
             int own = OwnedCards?.Count(key) ?? 3;
             if (OwnedCards != null && copies >= own)
@@ -1496,6 +1536,12 @@ namespace YgoCampaign.Game
             var key = Key(code);
             var name = info?.Name ?? code.ToString();
             var to = from == DeckSection.Side ? (info != null ? DeckRules.HomeSection(info) : DeckSection.Main) : DeckSection.Side;
+            if (InCapsule && to == DeckSection.Side)
+            {
+                SetCardStatus("No Side Deck in a capsule: the deck is Main and Extra only.");
+                Refuse("No Side Deck in a capsule.", to, DeckTile(from, index));
+                return;
+            }
             int max = MaxOf(to);
             if (Section(_deck, to).Count >= max)
             {
@@ -1594,6 +1640,7 @@ namespace YgoCampaign.Game
         private void ToggleStarter()
         {
             if (_selected == null) return;
+            if (InCapsule) { SetCardStatus("A capsule deck keeps no starter marks."); return; }
             var key = Banlist.BaseCode(_selected.Code, _cards);
             bool off = _deck.Starters.Contains(key);
             Change(d => { if (!d.Starters.Remove(key)) d.Starters.Add(key); }, off ? $"starter mark off {_selected.Name}" : $"starter mark on {_selected.Name}",
@@ -1605,6 +1652,7 @@ namespace YgoCampaign.Game
 
         private void NewDeck()
         {
+            if (InCapsule && !_capsuleOpening) return; // (New is the capsule opening's own empty deck only: DeckEditor.Capsule)
             _deck = new Deck { Name = OwnedCards != null ? "my campaign deck" : "new deck", Campaign = OwnedCards != null };
             LeaveDeckFocus();
             ClearFeedback();
@@ -1667,6 +1715,7 @@ namespace YgoCampaign.Game
 
         private void LoadDeck(string name)
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             _deck = _library.Load(name);
             _deck.Name = name;
             LeaveDeckFocus();
@@ -1734,6 +1783,7 @@ namespace YgoCampaign.Game
         private void Save()
         {
             CloseSavePrompt();
+            if (InCapsule) { CapsuleSave(); return; } // the session's save callback only, legal decks only (DeckEditor.Capsule)
             if (CupLockNotice(_savedName) is string locked) { SetStatus(locked); return; }
             NoteListPick(); // before the comparison: a list picked by hand is a change to save
             var name = DeckLibrary.SafeName(string.IsNullOrWhiteSpace(_deck.Name) ? "new deck" : _deck.Name);
@@ -1881,6 +1931,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void SaveAsNew(string typed, bool play, bool named = false)
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var from = _savedName ?? _deck.Name;
             var savedBefore = _savedName; // null: never saved, no file to keep
             // These cards are already one of your decks: open that one (and play it) instead of saving a copy of it. (Not when
@@ -1930,6 +1981,7 @@ namespace YgoCampaign.Game
 
         private void SaveNow()
         {
+            if (InCapsule && !CapsuleMutant("ed:libwrite")) return; // a capsule deck: never the library (DeckEditor.Capsule)
             NoteListPick();
             if (string.IsNullOrWhiteSpace(_deck.Name)) _deck.Name = "new deck";
             _deck.Name = DeckLibrary.SafeName(_deck.Name);
@@ -1961,6 +2013,7 @@ namespace YgoCampaign.Game
 
         private void Delete()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             // The open file only (DeleteTarget: the name it was loaded from or saved to, not the field's); its refusals first, and a
             // refused delete never asks (DeckEditor.Names DeleteBlocked: no file yet, the cup's lock, built-in, a campaign deck in free play).
             if (DeleteBlocked() is string why) { SetStatus(why); return; }
@@ -2008,7 +2061,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void NextRecipe()
         {
-            if (OwnedCards == null) return;
+            if (OwnedCards == null || InCapsule) return; // (no recipes, no wishlist in a capsule: DeckEditor.Capsule)
             var list = _banlists[_banIndex];
             EnsureRecipes(list);
             if (_recipes!.Count == 0)
@@ -2054,7 +2107,7 @@ namespace YgoCampaign.Game
         /// <summary>A recipe built from your collection into the deck (Undo reverts), its missing cards set as the wishlist.</summary>
         private void ApplyRecipe(Deck recipe, double owned, Banlist list)
         {
-            if (OwnedCards == null || _recipes == null || _recipes.Count == 0) return;
+            if (OwnedCards == null || _recipes == null || _recipes.Count == 0 || InCapsule) return;
             bool yours = MyRecipes.IsMine(recipe.Name);
             var result = AutoDeck.FromRecipe(recipe, OwnedCards, list, _cards, Released);
             Change(d =>
@@ -2172,7 +2225,7 @@ namespace YgoCampaign.Game
         /// The deck's problems as the problems box counts them: the ban list with your passes, your collection, and (an
         /// era-limited campaign) cards not out yet in the list's format.
         /// </summary>
-        private int Problems() => DeckRules.Validate(_deck, EffectiveList, _cards).Count
+        private int Problems() => InCapsule ? CapsuleProblemList().Count : DeckRules.Validate(_deck, EffectiveList, _cards).Count
                                   + (OwnedCards != null ? CollectionRules.Validate(_deck, OwnedCards, _cards).Count : 0)
                                   + (Released != null ? DeckRules.Releases(_deck, _banlists[_banIndex], PoolEnd(_banlists[_banIndex]), CardFoil.Printings, _cards).Count : 0);
 
@@ -2181,7 +2234,7 @@ namespace YgoCampaign.Game
         {
             get
             {
-                if (OwnedCards == null || (EraLimited?.Invoke() == false && Format == null)) return null;
+                if (InCapsule || OwnedCards == null || (EraLimited?.Invoke() == false && Format == null)) return null;
                 var end = PoolEnd(_banlists[_banIndex]);
                 if (end.Length == 0 || CardFoil.Printings == null) return null;
                 return code => DeckRules.Released(code, end, CardFoil.Printings, _cards);
@@ -2241,7 +2294,7 @@ namespace YgoCampaign.Game
         /// <summary>Campaign: drops cards the ban list or your collection doesn't allow and refills from your best spare cards.</summary>
         private void AutoFix()
         {
-            if (OwnedCards == null) return;
+            if (OwnedCards == null || InCapsule) return;
             var result = AutoDeck.Fix(_deck, OwnedCards, EffectiveList, _cards, Released);
             if (result.Changes.Count == 0) { SetStatus($"Nothing to fix: the deck is legal under {_banlists[_banIndex].Name} with cards you own."); return; }
             Change(d => { d.Main = result.Deck.Main; d.Extra = result.Deck.Extra; d.Side = result.Deck.Side; }, "Auto-fix", "Auto-fixed for the list");
@@ -2259,6 +2312,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             if (OwnedCards == null) return;
+            if (InCapsule) { CapsuleAutoBuild(); return; } // the bar's Auto-build in a capsule (DeckEditor.Capsule)
             bool ready = _deck.Main.Count >= DeckRules.MainMin && Problems() == 0;
             if (ready && _confirm != "build")
             {
@@ -2316,6 +2370,7 @@ namespace YgoCampaign.Game
 
         private void Import()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var text = GUIUtility.systemCopyBuffer ?? "";
             var deck = DeckCodes.Parse(text, _deck.Name);
             if (deck == null) { SetStatus("The clipboard doesn't hold a YDKE link or .ydk text."); return; }
@@ -2334,6 +2389,7 @@ namespace YgoCampaign.Game
         /// <summary>Import .ydk: macOS's open panel, then the file imported (nothing when it's cancelled).</summary>
         private void PickYdkFile()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var path = YdkFilePicker.Pick(out var refused);
             if (path == null)
             {
@@ -2350,6 +2406,7 @@ namespace YgoCampaign.Game
         /// </summary>
         public bool ImportYdkFile(string path)
         {
+            if (InCapsule) return false; // a capsule deck: closed (DeckEditor.Capsule)
             if (OwnedCards != null)
             {
                 if (ImportRecipe == null) { SetStatus("Your recipes can't be imported here."); return false; }
@@ -2428,6 +2485,7 @@ namespace YgoCampaign.Game
 
         private void Autosave()
         {
+            if (InCapsule) return; // a capsule deck has no recovery file (DeckEditor.Capsule)
             try
             {
                 // The name it's saved under too (a typed name may be another deck's): Restore keeps saving to the right file.
@@ -2454,6 +2512,7 @@ namespace YgoCampaign.Game
 
         private void ClearRecovery()
         {
+            if (InCapsule) return; // (the campaign's recovery file isn't the capsule's: DeckEditor.Capsule)
             try { if (System.IO.File.Exists(RecoveryPath)) System.IO.File.Delete(RecoveryPath); }
             catch (System.IO.IOException) { }
         }
@@ -2468,6 +2527,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             if (_recoveryBar != null) Destroy(_recoveryBar.gameObject);
             _recoveryBar = null;
+            if (InCapsule) return; // no recovery bar in a capsule (DeckEditor.Capsule)
             if (!System.IO.File.Exists(RecoveryPath)) return;
             string text;
             try { text = System.IO.File.ReadAllText(RecoveryPath); }
@@ -2506,6 +2566,7 @@ namespace YgoCampaign.Game
 
         private void Duplicate()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var copy = _deck.Clone();
             var name = $"{_deck.Name} (copy)";
             for (int n = 2; n < MaxNameTries && _library.Clash(name) != null; n++) name = $"{_deck.Name} (copy {n})";
@@ -2522,6 +2583,7 @@ namespace YgoCampaign.Game
         /// <summary>Sets the deck's #label note (empty removes it); false, with nothing changed and nothing to save, when it's the label it had.</summary>
         private bool SetLabel(string label)
         {
+            if (InCapsule) return false; // a capsule deck: closed (DeckEditor.Capsule)
             var now = label.Trim();
             if (now == _deck.Note("label") && !Mutant("label:alwaysdirty")) return false;
             if (now.Length == 0) _deck.Notes.Remove("label");
@@ -2535,6 +2597,7 @@ namespace YgoCampaign.Game
         /// <summary>Your decks grouped by label (folders), with each one's era or ban list; click one to open it.</summary>
         private void ShowBrowser()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var T = UiTheme.Current;
             if (_browser != null) Destroy(_browser.gameObject);
             var root = Ui.Stretched("Decks", _root, Vector2.zero, Vector2.one);
@@ -2663,7 +2726,7 @@ namespace YgoCampaign.Game
             var close = closeAt >= 0 ? found.Skip(closeAt).ToList() : new List<CardInfo>();
             if (closeAt >= 0) found = found.Take(closeAt).ToList();
             bool Owns(CardInfo c) => OwnedCards!.Owns(Banlist.BaseCode(c.Code, _cards));
-            _ownedOnly = OwnedCards != null && _scope == ScopeOwned;
+            _ownedOnly = OwnedCards != null && (_scope == ScopeOwned || InCapsule); // (a capsule: the pile only, DeckEditor.Capsule)
             // Seen in duels: newest duel first, in the order the cards appeared. Recently viewed: newest first.
             Dictionary<uint, int>? listed = null;
             if (_scope == ScopeSeen || _scope == ScopeViewed)
@@ -2754,6 +2817,8 @@ namespace YgoCampaign.Game
         private CardInfo Resolve(CardInfo info)
         {
             var key = Banlist.BaseCode(info.Code, _cards);
+            // A capsule deck plays every card as itself, its base code (CapsulePlay.DeckProblems counts exact codes).
+            if (InCapsule) return _cards.Get(key) ?? info;
             if (info.Code != key) return info;
             // In the campaign a text you'd add needs a copy of it not yet in the deck (spec 5.4); else the current text, in
             // the artwork chosen for it.
@@ -2768,6 +2833,7 @@ namespace YgoCampaign.Game
 
         private void CycleArt(int delta)
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             if (_selected == null) return;
             var arts = _versions.Arts(_selected.Code);
             if (arts.Count < 2) return;
@@ -2777,6 +2843,7 @@ namespace YgoCampaign.Game
 
         private void CycleText()
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             if (_selected == null) return;
             var texts = SwitchTexts(_selected.Code);
             if (texts.Count < 2) return;
@@ -2796,6 +2863,7 @@ namespace YgoCampaign.Game
         /// <summary>Makes <paramref name="code"/> the version of its card: every copy in the deck switches to it.</summary>
         private void ChooseVersion(uint code, bool sameText)
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             var info = _cards.Get(code);
             if (info == null || _selected == null) return;
             var key = Banlist.BaseCode(code, _cards);

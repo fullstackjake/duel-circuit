@@ -40,7 +40,7 @@ namespace YgoCampaign.Game
             _campaignMatch != null || _campaignTag != null || _campaignCup != null || _campaignRound != null || _guestDuel != null || _ladderDuel != null
             || _alleyTable != null || _bracketMatch != null || _bracketWatch
             // A road duel (DuelController.Road): locked like the others; its result still goes only through RoadPlay.RecordDuel.
-            || _roadDuel != null;
+            || _roadDuel != null || _capsuleDuel != null;
 
         private bool DuelLive => _runner != null && !_runner.IsFinished && _watching == null && _showDuel == null;
 

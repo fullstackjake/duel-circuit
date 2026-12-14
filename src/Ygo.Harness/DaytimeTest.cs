@@ -844,6 +844,8 @@ overtime: Gauntlet | 1500
         ("watched bracket final", "DuelController.Brackets.cs", @"^CoinToss\(Name\(", 1, false, null),
         ("Weekend Cup round or cut match", "DuelController.Weekend.cs", @"\bStartCupDuelNow\b", 1, false, null),
         ("Road", "DuelController.Road.cs", @"NewDuel\(\)", 1, false, null),
+        // Gus's Time Capsule (CAPSULE-BUILD-SPEC 3.3, 4.2): a tape's toss is its own rule (a coin, or the seat calls it), never First Light's.
+        ("Gus's Time Capsule", "DuelController.Capsule.cs", @"NewDuel\(\)", 1, false, null),
         ("show duel", "DuelController.Show.cs", @"\.Handle\b", 1, false, null),
         ("free play Start/Random", "DuelController.cs", @"^CoinToss\(SideName\(0\)", 1, false, null),
         ("free play tag lineup", "DuelController.cs", @"lineup\.Decks", 1, false, null),
@@ -994,6 +996,7 @@ overtime: Gauntlet | 1500
         ["DuelController.Alley.cs"] = "void A() { CoinToss(\"You\", o.Handle, deckName, theirDeck, () => StartAlleyDuel(table, o)); }\n",
         ["DuelController.Weekend.cs"] = "void W() { CoinToss(\"You\", who.Name, deckName, them.Deck, StartCupDuelNow, leftChooses: leftChooses, game: game); }\n",
         ["DuelController.Road.cs"] = "void R() { CoinToss(\"You\", opponent.Name, a.Deck, deck, () => NewDuel()); }\n",
+        ["DuelController.Capsule.cs"] = "void C() { CoinToss(\"You\", seat.Opponent.Name, CampaignState.CapsuleYourDeck, CampaignState.CapsuleSeatDeck, () => NewDuel()); }\n",
         ["DuelController.Show.cs"] = "void S() { CoinToss(a.Handle, b.Handle, x, y, () => { Go(); }); }\n",
     };
 

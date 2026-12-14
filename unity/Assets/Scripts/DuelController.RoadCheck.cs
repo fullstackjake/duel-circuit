@@ -175,8 +175,8 @@ namespace YgoCampaign.Game
             yield return Frames(3);
             var after = Listing();
             yield return Shot("hub-open");
-            Report($"2. after: the hub lists the bus's tab last (tabs [{string.Join(", ", after.Item1)}]), the title in its room (\"{after.Item3}\"), the header unchanged ([{string.Join(", ", after.Item2)}])",
-                after.Item5 && after.Item1.LastOrDefault()?.StartsWith("Kit's bus") == true && after.Item2.SequenceEqual(withRoad.Item2));
+            Report($"2. after: the hub lists the bus's tab last of the districts, before Gus's back room if that is open (tabs [{string.Join(", ", after.Item1)}]), the title in its room (\"{after.Item3}\"), the header unchanged ([{string.Join(", ", after.Item2)}])",
+                after.Item5 && after.Item1.LastOrDefault(t => !t.Contains("ack room"))?.StartsWith("Kit's bus") == true && after.Item2.SequenceEqual(withRoad.Item2));
 
             // ---- 3. The Album's Road spine (B, then the Spreads shelf) ---------------------------------------------------------------
             var album = _album;

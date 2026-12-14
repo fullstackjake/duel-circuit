@@ -49,7 +49,7 @@ namespace Ygo.Engine.Campaign
         public const double Skill = 1.0;
         public const uint Salt = 0xCA95u;
         /// <summary>The <c>line:</c> keys the game asks for (the lines pass's R1-R7 rules lines and H1-H4 shelf lines).</summary>
-        public static readonly string[] LineKeys = { "r1", "r2", "r3", "r4", "r5", "r6", "r7", "h1", "h2", "h3", "h4" };
+        public static readonly string[] LineKeys = { "r1", "r2", "r3", "r4", "r5", "r6", "r6b", "r7", "h1", "h2", "h3", "h4" };
         /// <summary>The <c>seatline:</c> moments.</summary>
         public static readonly string[] SeatMoments = { "open", "close", "win", "lose" };
 

@@ -502,6 +502,7 @@ namespace YgoCampaign.Game
             [Ledger.AlleyBrackets] = "alley brackets", [Ledger.NoLimitsStake] = "No Limits stakes", [Ledger.NoLimitsEntry] = "No Limits entries",
             [Ledger.NoLimits] = "No Limits", [Ledger.Ladder] = "the Ladder", [Ledger.AlbumCover] = "Album covers", [Ledger.RoadFare] = "Road fares",
             [Ledger.RoadBus] = "Kit's bus",
+            [Ledger.CapsuleEntry] = "capsule seats", [Ledger.CapsuleFrame] = "capsule frames",
         };
 
         private List<Row> ModeRows(Profile p)

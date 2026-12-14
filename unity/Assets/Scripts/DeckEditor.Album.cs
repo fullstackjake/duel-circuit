@@ -57,7 +57,7 @@ namespace YgoCampaign.Game
 
         private void OpenAlbumOn(CardInfo info)
         {
-            if (OpenInAlbum == null) return;
+            if (OpenInAlbum == null || InCapsule) return; // (no Album in a capsule: DeckEditor.Capsule)
             var key = Banlist.BaseCode(info.Code, _cards);
             if ((OwnedCards?.Owned(key) ?? 0) == 0) { SetStatus("You don't own a copy yet."); return; }
             DebugAlbumOpens++;

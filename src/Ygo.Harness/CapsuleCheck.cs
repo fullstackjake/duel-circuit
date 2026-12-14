@@ -41,8 +41,25 @@ public static class CapsuleCheck
     {
         var text = File.ReadAllText(Path.Combine(root, "campaign", Capsules.FileName));
         var vault = FixtureVaultText(cards, catalog, text, pools, seed);
-        var lines = text.Split('\n').Select(l => l.StartsWith("box: " + FixtureBox + " ", StringComparison.Ordinal) ? l.Replace("| ships no", "| ships yes") : l);
-        return Capsules.Parse(string.Join("\n", lines), roster, id => id == FixtureBox ? vault : null, c => cards.Get(c) != null);
+        return Capsules.Parse(OnlyShips(text, FixtureBox), roster, id => id == FixtureBox ? vault : null, c => cards.Get(c) != null);
+    }
+
+    /// <summary>
+    /// capsules.txt's text with <paramref name="box"/> set to `ships yes` and every other box line to `ships no`, so a fixture
+    /// never depends on which real boxes ship (T6, 2026-12-14).
+    /// </summary>
+    public static string OnlyShips(string capsulesText, string box) => string.Join("\n", capsulesText.Split('\n').Select(l =>
+        !l.StartsWith("box: ", StringComparison.Ordinal) ? l
+        : l.StartsWith("box: " + box + " ", StringComparison.Ordinal) ? l.Replace("| ships no", "| ships yes")
+        : l.Replace("| ships yes", "| ships no")));
+
+    /// <summary>Whether campaign/capsule-vault/&lt;box&gt;.txt exists, loads with no problems and is rated (it has elo lines).</summary>
+    public static bool HasShippedVault(string root, string box, Func<uint, bool>? cardExists = null)
+    {
+        var path = Path.Combine(root, "campaign", Capsules.VaultFolder, box + ".txt");
+        if (!File.Exists(path)) return false;
+        var v = CapsuleVault.Load(path, cardExists);
+        return v.Problems.Count == 0 && v.RatedStamp.Length > 0 && v.Pools.Any(p => p.Rated);
     }
 
     /// <summary>A save with the Library open, the given salt and DP (topped up through <see cref="Ledger.Debug"/>).</summary>
@@ -262,8 +279,7 @@ public static class CapsuleCheck
         Check($"no pool is drawn twice within a lap ({lapRepeats} repeats)", lapRepeats == 0);
         // A vault re-rated mid-lap: an undrawn pool loses its elo line, or one comes back; the lap still never repeats a pool.
         var vaultLines = FixtureVaultText(cards, catalog, File.ReadAllText(Path.Combine(root, "campaign", Capsules.FileName))).Split('\n');
-        var shipped = File.ReadAllText(Path.Combine(root, "campaign", Capsules.FileName)).Split('\n')
-            .Select(l => l.StartsWith("box: " + FixtureBox + " ", StringComparison.Ordinal) ? l.Replace("| ships no", "| ships yes") : l);
+        var shipped = OnlyShips(File.ReadAllText(Path.Combine(root, "campaign", Capsules.FileName)), FixtureBox).Split('\n');
         int rerateRepeats = 0, rerateFinishes = 0, rerateSaves = Math.Max(4, Math.Min(20, seeds / 500));
         for (int i = 0; i < rerateSaves; i++)
         {

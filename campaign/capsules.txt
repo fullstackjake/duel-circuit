@@ -36,7 +36,7 @@
 #   arc: <finished capsules> | <text>
 #       Gus's line when that many capsules are finished (1st, 5th, 20th...).
 #
-# The words below marked "(placeholder, T7)" are stand-ins: stage T7 replaces them with the lines pass's text.
+# The words below are stage T7's (2026-12-12), from the lines pass (docs/dev/CAPSULE-LINES-2026-11-30.md).
 host: old-gus
 seats: brask ines tink vera kit odile hollis rookie-ryo
 rule: packs 12 | shelf 3 | rounds 5 | entry 700 | entry-step 200 | frame 2500 | free-below 700
@@ -47,34 +47,45 @@ level: 1 | shift 50  | toss random | gus no  | autobuild yes
 level: 2 | shift 50  | toss cpu    | gus no  | autobuild yes
 level: 3 | shift 50  | toss cpu    | gus yes | autobuild yes
 level: 4 | shift 100 | toss cpu    | gus yes | autobuild no
-box: c2002 | 2002 | LOB:4,MRD:4,MRL:4 | ships no | (placeholder, T7) Note for the 2002 box.
-box: c2004 | 2004 | IOC:4,AST:4,SOD:4 | ships no | (placeholder, T7) Note for the 2004 box.
-box: c2007 | 2007 | FOTB:4,TAEV:4,GLAS:4 | ships no | (placeholder, T7) Note for the 2007 box.
-box: c2008 | 2008 | TDGS:4,CSOC:4,CRMS:4 | ships no | (placeholder, T7) Note for the 2008 box.
-box: c2010 | 2010 | STBL:4,STOR:4,EXVC:4 | ships no | (placeholder, T7) Note for the 2010 box.
-box: c2012 | 2012 | REDU:4,ABYR:4,CBLZ:4 | ships no | (placeholder, T7) Note for the 2012 box.
-box: c2017 | 2017 | CIBR:4,EXFO:4,FLOD:4 | ships no | (placeholder, T7) Note for the 2017 box.
-box: c2020 | 2020 | ETCO:4,ROTD:4,PHRA:4 | ships no | (placeholder, T7) Note for the 2020 box.
-line: r1 | (placeholder, T7) The capsule is over; everything goes back in the box.
-line: r2 | (placeholder, T7) The {year} box. Stars rate the pile, not your odds.
-line: r3 | (placeholder, T7) The first pack of the capsule.
-line: r4 | (placeholder, T7) Your record: {wins} wins.
-line: r5 | (placeholder, T7) A five and oh, pinned to the corkboard.
-line: r6 | (placeholder, T7) A list in a frame on the wall.
-line: r7 | (placeholder, T7) The seat is free today.
-line: h1 | (placeholder, T7) Pick a capsule from the shelf.
-line: h2 | (placeholder, T7) The seats are set to match the pile.
-line: h3 | (placeholder, T7) Leaving puts the capsule back on the shelf as it was. No refund.
-line: h4 | (placeholder, T7) The same capsule, waiting where you left it.
-seatline: old-gus | open | (placeholder, T7) Gus takes the last seat.
-seatline: brask | open | (placeholder, T7) Brask sits down.
-seatline: ines | open | (placeholder, T7) Ines sits down.
-seatline: tink | open | (placeholder, T7) Tink sits down.
-seatline: vera | open | (placeholder, T7) Vera sits down.
-seatline: kit | open | (placeholder, T7) Kit sits down.
-seatline: odile | open | (placeholder, T7) Odile sits down.
-seatline: hollis | open | (placeholder, T7) Hollis sits down.
-seatline: rookie-ryo | open | (placeholder, T7) Ryo sits down.
-arc: 1 | (placeholder, T7) Gus's line after the first capsule.
-arc: 5 | (placeholder, T7) Gus's line after the fifth capsule.
-arc: 20 | (placeholder, T7) Gus's line after the twentieth capsule.
+box: c2002 | 2002 | LOB:4,MRD:4,MRL:4 | ships yes | My first box came out of these sets. I opened it in a night and couldn't name half of it. Brask came in every Saturday for the big monsters, and left with the same eleven cards.
+box: c2004 | 2004 | IOC:4,AST:4,SOD:4 | ships no | Monsters started doing things, and every kid built around the one trick they'd found. Beatdown with a surprise in it. Somebody always played the same surprise twice.
+box: c2007 | 2007 | FOTB:4,TAEV:4,GLAS:4 | ships no | Real removal showed up and games slowed down for the first time. Kids learned to keep a trap back. Hollis said it was the first year a deck could be wrong.
+box: c2008 | 2008 | TDGS:4,CSOC:4,CRMS:4 | ships no | Small monsters that needed a partner, and half the shop asked if it was cheating. Nobody explained it the same way twice. I wrote the rule on the counter.
+box: c2010 | 2010 | STBL:4,STOR:4,EXVC:4 | ships no | Everybody had one of the big new monsters and summoned it the moment they could. Fast, loud, and a lot of counting levels out loud across the shop.
+box: c2012 | 2012 | REDU:4,ABYR:4,CBLZ:4 | ships no | Two monsters of the same level stacked, and out came something bigger. Kids kept their stacks in rubber bands. We lost a table leg to the noise.
+box: c2017 | 2017 | CIBR:4,EXFO:4,FLOD:4 | ships yes | Monsters with arrows that pointed at the next monster. Kids drew the arrows on napkins to plan. Games ended before I'd refilled the coffee.
+box: c2020 | 2020 | ETCO:4,ROTD:4,PHRA:4 | ships yes | Everybody played a piece of something: a few cards from one deck, a few from another, none finished. Ryo's notebook has a page of half-decks.
+line: r1 | That's the lot. Back in the box, kid, same as every other night.
+line: r2 | The {year} box. Twelve packs, one shot. Tape's still on.
+line: r3 | Tape's off. That smell's the year. Open it slow, kid.
+line: r4 | {wins} wins out of five. The box keeps the record, kid.
+line: r5 | Five and oh. Pinned in your row, kid, where I can see it.
+line: r6 | That one needs a frame. Hold still while I find the nail.
+line: r6b | Framed and hung. The glass is cheap. The list isn't.
+line: r7 | Short today? Sit. The seat's free. The cards come back, so I lose nothing.
+line: h1 | Pick a label, kid. They're taped the same. Only my handwriting differs.
+line: h2 | Stars rate the pile, not your odds. I seat you to match what's in it.
+line: h3 | Leaving it? It goes back on the shelf as it was. No refund, kid.
+line: h4 | That one again? Still waiting where you left it.
+seatline: old-gus | open | Round five's mine. Same box as yours. I kept my hands off it longer, that's all.
+seatline: old-gus | win | Good game, kid. Same box, same cards. Every one of them goes back in anyway.
+seatline: old-gus | lose | Beat the old man with the old man's own box. Back it goes. Don't tell Ines.
+seatline: brask | open | Fall in, soldier! Same box for both of us. No spares!
+seatline: brask | close | Good fight. Now put it back in the box, soldier. Eyes front.
+seatline: ines | open | Same box as you. I counted my copies before I sat down. Gus never would.
+seatline: ines | close | Tell Gus I put every card back. He'll check, and he'll lose count.
+seatline: tink | open | Look at all these parts! Nobody lose a gear before turn three!
+seatline: tink | close | Fun game! Every little bit goes back in the box. I counted the gears.
+seatline: vera | open | Same cards for both of us? Good. Show me what you built.
+seatline: vera | close | Fine. That was a good one. Come harder next time. Both of us.
+seatline: kit | open | No spares tonight, partner. Same box, and every card on the table is fair.
+seatline: kit | close | It all goes back in the box. First time I've liked hearing that.
+seatline: odile | open | Twelve packs, nothing to grade. I'll allow it.
+seatline: odile | close | Honest wear. Shut the box properly.
+seatline: hollis | open | Every card on this table comes from the same few sets. How refreshing.
+seatline: hollis | close | A well-built pile, whichever way it went. Do close the lid properly.
+seatline: rookie-ryo | open | Same box as you? Okay! I wrote down what I pulled, every pack!
+seatline: rookie-ryo | close | That's going in my notebook! Page one! Then it goes in the box!
+arc: 1 | House rule, kid. It goes in the box. Ask me why some other night.
+arc: 5 | First box I ever opened, I couldn't name three cards of it by Sunday. So I started keeping one shut.
+arc: 20 | Skip the label. You know the year better than the tape does. What are you building?

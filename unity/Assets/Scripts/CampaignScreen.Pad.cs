@@ -374,6 +374,7 @@ namespace YgoCampaign.Game
         private void PadInit()
         {
 #if ENABLE_INPUT_SYSTEM
+            PadInitCapsule(); // Gus's back room, the same way (CampaignScreen.Capsule)
             if (_roadPad != null) return;
             _roadPad = new RoadPad(this);
             PadFocus.AddSource(_roadPad);

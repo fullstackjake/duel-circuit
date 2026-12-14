@@ -173,6 +173,8 @@ namespace YgoCampaign.Game
                 if (_ladderDuel is LadderSeat ladderSeat) { ShowLadderVersus(ladderSeat.Key); return; }
                 // A road duel: back to Kit's bus (the run's next duel comes from its versus).
                 if (RoadRematch()) return;
+                // A capsule duel: back to Gus's back room (the sitting's next duel comes from its seat card).
+                if (CapsuleRematch()) return;
                 // Card Shop Tag Night's unwon matches start on Fridays only (CALENDAR-SPEC 3.6): a rematch of a lost one waits too.
                 if (_campaignTag is { } gated && _campaign.TagStartBlocked(gated.cup, gated.match) is string gateText) { _campaignScreen.Open(TagGateMessage(gated.cup, gateText)); return; }
                 seed++;
@@ -498,6 +500,8 @@ namespace YgoCampaign.Game
             _storyScreen.PlaceOf = scene => StoryPlaces.Of(scene, _campaign.AlleyData, _campaign.Library);
             // The Borrowed Road: Kit's bus's screen to its duels, scenes and scout view (DuelController.Road).
             InitRoad();
+            // Gus's Time Capsule: the back room's screen to its duels and scenes (DuelController.Capsule).
+            InitCapsule();
             StartupLog.Mark("road set up");
             _campaignScreen.TagDuel += (cup, match, partner) =>
                 PlayStory(new[] { "partner", "partner:" + partner }, partner, () => ShowTagVersus(cup, match, partner));
@@ -612,7 +616,9 @@ namespace YgoCampaign.Game
             _view.EscapeUnused += LessonEscape; // a lesson: Esc cancels its preparing, or leaves it (DuelController.Lessons)
             _menu.MidDuel = () => CampaignDuelLive ? "Your duel is waiting." : null;
             _menu.CanConcede = () => _view.CanConcede?.Invoke() == true;
-            _menu.QuitLoses = () => _campaign.Profile?.LiveDuel != null;
+            // (A capsule duel live too: quitting mid-round loses the round. -capsulemutant quit drops it for the check's row.)
+            _menu.QuitLoses = () => _campaign.Profile?.LiveDuel != null
+                || (_campaign.Profile?.Capsule.Live != null && CampaignState.DebugCapsuleMutant != "quit");
             _menu.HasCampaign = () => _campaign.Profile != null;
             // Gus's Scorebook (DuelController.Career): its screen, the wallet line's door, the Menu's item, the results' hook.
             InitCareer();
@@ -851,6 +857,7 @@ namespace YgoCampaign.Game
             // of a real mods folder>): a first rank-0 clear on that save.
 #if ENABLE_INPUT_SYSTEM
             if (Arg("-roadcheck") is string roadCheck) StartCoroutine(RoadCheck(roadCheck));
+            if (Arg("-capsulecheck") is string capsuleCheck) StartCoroutine(CapsuleCheck(capsuleCheck, Arg("-capsulemutant") ?? ""));
             if (Arg("-roadsaveclear") is string roadSaveClear) StartCoroutine(RoadSaveClear(roadSaveClear));
 #endif
             // `-themecheck <folder>`: the shell screens in both UI themes (Main Street, the Back Alley), screenshotted.
@@ -962,7 +969,7 @@ namespace YgoCampaign.Game
             if (startupCheck != null) StartCoroutine(StartupCheck(startupCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck" };
+            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -2109,6 +2116,8 @@ namespace YgoCampaign.Game
             _duelSerial++;
             // A road duel's setup, when Duel! on the road's versus started this one (DuelController.Road).
             TakeRoadDuel();
+            // A capsule duel's setup, when Duel! on the seat card started this one; a capsule duel left live is settled (DuelController.Capsule).
+            TakeCapsuleDuel();
             // A held alley duel left for another one is a loss (DuelController.Alley).
             AbandonAlleyDuel();
             _alleyTable = alleyTable;
@@ -2176,6 +2185,14 @@ namespace YgoCampaign.Game
             {
                 // An alley opponent's deck, rebuilt from the save as it was met.
                 if (Alley.IsAlleyDeck(d)) return _campaign.AlleyDeck(d) ?? new Deck { Name = d };
+                // A capsule's two decks: yours from the save, the seat's from its vault pile (CampaignState.Capsule).
+                // Only in a capsule duel: anywhere else a stale capsule key falls back to the library's first deck, never the pile.
+                if (CampaignState.IsCapsuleDeck(d))
+                {
+                    if (_capsuleDuel != null) return _campaign.CapsuleDeck(d) ?? new Deck { Name = d };
+                    Debug.LogWarning($"a capsule deck ({d}) picked outside a capsule duel: the library's first deck plays instead");
+                    d = _allDecks.FirstOrDefault() ?? "";
+                }
                 // A loaner: the recipe, made legal for the circuit's ban list (a cup's list and pool).
                 if (Loaners.IsLoaner(d))
                 {
@@ -2230,6 +2247,8 @@ namespace YgoCampaign.Game
                     ladderSeat != null ? Ladder.Opponent(ladderSeat)
                     // A road seat: RoadPlay.Next's copy at skill 1.0 (DuelController.Road).
                     : _roadDuel != null ? _roadDuel.Opponent
+                    // A capsule seat: CapsulePlay.Next's copy at skill 1.0, neutral knobs (DuelController.Capsule).
+                    : _capsuleDuel != null ? _capsuleDuel.Opponent
                     // A circuit match in a champion lap: Circuits.Opponent's copy at skill 1.0 (JAK-31).
                     : campaignMatch is { } champMatch && _campaign.Profile is Profile matchProfile && Circuits.IsChampionLap(matchProfile)
                         ? _campaign.Circuits.Opponent(matchProfile, champMatch.circuit, champMatch.match).Character
@@ -2247,6 +2266,7 @@ namespace YgoCampaign.Game
                 : guestDuel is { } gd ? BossMusic.ForGuest(gd.guest)
                 : ladderSeat != null ? LadderMusic(_campaign.Ladder, ladderSeat)
                 : _roadDuel != null ? RoadMusic(_roadDuel)
+                : _capsuleDuel != null ? CapsuleMusic(_capsuleDuel)
                 : campaignCup is { } lc ? CupMusic(lc.cup, lc.match)
                 : campaignRound is int mround ? RoundMusic(mround)
                 : bracketMatch != null || bracketWatch ? BracketMusic(bracketMatch)
@@ -2267,7 +2287,8 @@ namespace YgoCampaign.Game
             bool campaignDuel = campaignMatch != null || campaignTag != null || campaignCup != null || campaignRound != null
                                 || guestDuel != null || bracketMatch != null || alleyTable != null || ladderSeat != null || cupMatch != null;
             // (A road rental is a shop's deck, not yours: your copies don't play in it. DuelController.Road.)
-            var owner = humanSeat && lesson == null && _roadDuel == null ? _campaign.Profile : null;
+            // (Nor is a capsule's pile: its copies are the box's, never Profile.Collection's. DuelController.Capsule.)
+            var owner = humanSeat && lesson == null && _roadDuel == null && _capsuleDuel == null ? _campaign.Profile : null;
             // Your copies: each of your deck's slots plays one, the copies picked in the editor first (the deck's #pins, your
             // seat only: JAK-38), the rest best first; the cards carry their slot through the duel.
             var yourCopies = owner?.Collection.Assign(decks[0], _cardPack!);
@@ -2407,6 +2428,8 @@ namespace YgoCampaign.Game
                 campaignTitle = $"The Champion's Ladder  <color=#B8C0D0>·  {(ladderSeat.IsVisitor ? $"{ladderSeat.Character.Name}, visiting" : $"Rung {ladderSeat.Rung}, {ladderSeat.Character.Name}")}</color>";
             else if (_roadDuel != null)
                 campaignTitle = _roadDuel.Title;
+            else if (_capsuleDuel != null)
+                campaignTitle = _capsuleDuel.Title;
             else if (guestDuel is { } gduel)
                 campaignTitle = $"Special guest  <color=#B8C0D0>·  {gduel.guest.Character.Name}{(gduel.tag ? " & " + gduel.guest.Partner.Name : "")}</color>";
             if (lesson != null) campaignTitle = lesson == ChainLessons.FirstDuel ? "Gus's Lessons  <color=#B8C0D0>·  First duel</color>"
@@ -2539,10 +2562,11 @@ namespace YgoCampaign.Game
             WatchMessages();
             if (_tally != null) _runner.MessageReceived += _tally.Observe;
             // Gus's Scorebook: your plays in your own campaign or road duel, after the tally and the tag seats (DuelController.Career).
-            WatchCareer((campaignDuel || _roadDuel != null) && humanSeat && lesson == null && _showDuel == null && !bracketWatch, tag != null);
+            WatchCareer((campaignDuel || _roadDuel != null || _capsuleDuel != null) && humanSeat && lesson == null && _showDuel == null && !bracketWatch, tag != null);
             // The opponent's cards you saw, for the editor's Seen in duels: your own duels only (seat 0, your team in a tag
             // duel), never a show duel, a lesson, a duel you watch, or a check run that doesn't ask (the search check does).
-            _seen = _showDuel == null && lesson == null && humanSeat && !bracketWatch && (!IsCheckRun || DeckEditor.SeenInChecks)
+            // A capsule duel records none: its cards are a vault pile's, not a deck you met (CAPSULE-BUILD-SPEC 4.2).
+            _seen = _showDuel == null && lesson == null && humanSeat && !bracketWatch && _capsuleDuel == null && (!IsCheckRun || DeckEditor.SeenInChecks)
                 ? new SeenCards(_cardPack, 0) : null;
             if (_seen != null) _runner.MessageReceived += _seen.Observe;
 
@@ -6640,6 +6664,8 @@ namespace YgoCampaign.Game
             }
             RecordSeen();
 
+            // A capsule duel first: recorded once, counted once, never paid (DuelController.Capsule).
+            if (FinishCapsuleDuel()) return;
             if (FinishShowDuel()) return;
             if (FinishGuestDuel()) return;
             if (FinishLadderDuel()) return;
@@ -7016,6 +7042,8 @@ namespace YgoCampaign.Game
             if (_scorebook != null && _scorebook.IsOpen && !_storyScreen.IsOpen) { _scorebook.Close(); return; }
             // Kit's bus's screen (DuelController.Road), when nothing is over it.
             if (!_scenes.UnlockShowing && !_album.IsOpen && !_scenes.IsOpen && RoadControllerBack()) return;
+            // Gus's back room's screen (DuelController.Capsule), the same way.
+            if (!_scenes.UnlockShowing && !_album.IsOpen && !_scenes.IsOpen && CapsuleControllerBack()) return;
             if (_scenes.UnlockShowing && !_storyScreen.IsOpen) _scenes.SkipAll(); // an unlock card: Skip all (REWARDS-UI 2.5)
             else if (_album.IsOpen && !_storyScreen.IsOpen) _album.ControllerBack();
             else if (_about.IsOpen) _about.Back();

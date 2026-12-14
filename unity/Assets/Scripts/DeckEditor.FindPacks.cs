@@ -32,7 +32,7 @@ namespace YgoCampaign.Game
         public Func<PackSet, int>? PackPrice;
 
         /// <summary>Find in packs is offered: a campaign opening with the shop's packs to look in.</summary>
-        private bool FindOffered => OwnedCards != null && PacksWithCard != null && (IsOwnCollection?.Invoke(OwnedCards) ?? true);
+        private bool FindOffered => !InCapsule && OwnedCards != null && PacksWithCard != null && (IsOwnCollection?.Invoke(OwnedCards) ?? true);
 
         /// <summary>Campaign: whether a collection is the profile's own (Find in packs is off for a borrowed one: a loaner's, a partner edit's).</summary>
         public Func<Collection, bool>? IsOwnCollection;
@@ -77,6 +77,7 @@ namespace YgoCampaign.Game
 
         private void OpenFindPacks(CardInfo info)
         {
+            if (InCapsule) return; // a capsule deck: closed (DeckEditor.Capsule)
             BuildFindPanel(info, -1, false, "", null);
 #if ENABLE_INPUT_SYSTEM
             // The Highlight frame (C4c, editor.find) starts on the cursor row's Buy (else the first Buy, else Close) on every open;

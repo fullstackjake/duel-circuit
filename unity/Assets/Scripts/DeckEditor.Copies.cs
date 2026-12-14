@@ -50,7 +50,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The picker is offered: the campaign, your own collection, a deck of yours (not a loaner).</summary>
-        private bool PicksOffered => OwnedCards != null && _deck.Note("loaner").Length == 0 && (IsOwnCollection?.Invoke(OwnedCards) ?? true);
+        private bool PicksOffered => !InCapsule && OwnedCards != null && _deck.Note("loaner").Length == 0 && (IsOwnCollection?.Invoke(OwnedCards) ?? true);
 
         // ---- The left column's button ---------------------------------------------------------------------------------
 
