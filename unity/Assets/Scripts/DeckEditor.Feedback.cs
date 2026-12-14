@@ -179,6 +179,7 @@ namespace YgoCampaign.Game
             _mainHeader.text = $"{Head(DeckSection.Main, "Main", _deck.Main.Count)}   {DeckRules.Breakdown(_deck.Main, _cards)}";
             _extraHeader.text = $"{Head(DeckSection.Extra, "Extra", _deck.Extra.Count)}   {DeckRules.ExtraBreakdown(_deck.Extra, _cards)}";
             _sideHeader.text = $"{Head(DeckSection.Side, "Side", _deck.Side.Count)}   {DeckRules.Breakdown(_deck.Side, _cards)}";
+            _sideHeader.gameObject.SetActive(!InCapsule); // a capsule deck has no Side Deck: no empty "Side 0" line
             // One line each at 18 (the Main one ends 8 left of the Legal chip): past that it ends in "…".
             foreach (var t in new[] { _mainHeader, _extraHeader, _sideHeader })
             {

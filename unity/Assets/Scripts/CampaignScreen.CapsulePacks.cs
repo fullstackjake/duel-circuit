@@ -42,7 +42,8 @@ namespace YgoCampaign.Game
                     {
                         Code = pull.Code, Type = info?.Type ?? 0, Level = info?.Level ?? 0, Attack = info?.Attack ?? 0, Defense = info?.Defense ?? 0, Position = 0x1,
                     };
-                    CardView.Create(layer, new Vector2(left + i * step, 30), CapCard, shown, info, 0, true, null, offField: true);
+                    // (Not offField: an off-field card wears your own best copy's foil; a pack's cards are the box's, so they show plain.)
+                    CardView.Create(layer, new Vector2(left + i * step, 30), CapCard, shown, info, 0, true, null);
                     // The rarity as printed in the pack: a plain word, nothing more.
                     CapText(layer, 960 + left + i * step - CapCard.x / 2, 340, CapCard.x, 30, Rarities.Name(pull.Rarity), TextRole.Caption, T.TextMuted, TextAnchor.MiddleCenter);
                     CapsuleRows.Add($"pull {opened - 1}.{i} | {pull.Code} | {pull.Rarity}");

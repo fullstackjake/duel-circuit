@@ -312,6 +312,10 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the seat card's cost line as last refreshed.</summary>
         public string DebugCapsuleCost { get; private set; } = "";
+        /// <summary>For checks: the cost line's text on screen now ("" with no seat card).</summary>
+        public string DebugCapsuleCostShown => _capCost != null ? _capCost.text : "";
+        /// <summary>For checks: puts stale words on the cost line, so a check sees the refresh write it back.</summary>
+        public void DebugCapsuleCostStale() { if (_capCost != null) _capCost.text = "stale"; }
 
         // ---- Layout ---------------------------------------------------------------------------------------------------------
 

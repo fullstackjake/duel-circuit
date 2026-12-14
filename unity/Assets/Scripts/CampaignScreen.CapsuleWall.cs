@@ -225,7 +225,7 @@ namespace YgoCampaign.Game
                 bool listed = AlbumCovers.Listed(p, _state.Covers).Any(c => c.Id == cover.Id);
                 string words = owned ? $"The \"{cover.Name}\" Album cover is yours. Wear it from the Album's cover drawer."
                     : listed ? $"The \"{cover.Name}\" Album cover is in the Album's cover drawer: {cover.Price:N0} DP."
-                    : $"The \"{cover.Name}\" Album cover goes in the Album's cover drawer once Tape {cover.NeedsCapsuleLevel} is open ({cover.Price:N0} DP).";
+                    : $"The \"{cover.Name}\" Album cover goes in the Album's cover drawer once Tape {cover.NeedsCapsuleLevel} is open: {cover.Price:N0} DP.";
                 CapText(_capBody, 40, 800, 1380, 64, words, TextRole.Body, owned || listed ? T.Gold : T.TextSoft);
                 CapsuleRows.Add($"cover | {(owned ? "owned" : listed ? "listed" : "not yet")} | {words}");
             }

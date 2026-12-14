@@ -341,6 +341,13 @@ namespace YgoCampaign.Game
             Report($"9. Auto-build: a legal deck ({deck9?.Main.Count}+{deck9?.Extra.Count}, problems: {string.Join("; ", problems9)}), saved; the seat card ({screen.CapsulePanel}): {seatRow}; the day's cost line \"{costRow}\"; your binder unchanged ({p.Collection.All.Count()})",
                 deck9 != null && problems9.Count == 0 && Saved()?.Capsule.Active?.Deck != null && screen.CapsulePanel == "seat" && seatRow.Contains("round 1") && screen.CapsuleButtons.ContainsKey("duel")
                 && screen.CapsuleButtons.ContainsKey("rebuild") && screen.CapsuleButtons.ContainsKey("leave") && p.Collection.All.Count() == binder);
+            // The cost line is rewritten while the seat card shows: stale words on it are gone within a few frames.
+            screen.DebugCapsuleCostStale();
+            var stale9 = screen.DebugCapsuleCostShown;
+            yield return Frames(12);
+            var want9 = _campaign.CostText(CalendarEvents.Capsule);
+            Report($"9c. the seat card's cost line refreshes itself: \"{stale9}\" -> \"{screen.DebugCapsuleCostShown}\" (the day's line \"{want9}\")",
+                stale9 == "stale" && want9.Length > 0 && screen.DebugCapsuleCostShown == want9);
             // Leave's "click again" lasts until anything else happens: Auto-build, Rebuild, Keep.
             Press1("leave");
             bool armedSeat = screen.DebugCapsuleArmed;
@@ -394,6 +401,13 @@ namespace YgoCampaign.Game
                 .Select(l => l.Substring(l.IndexOf("| close | ", StringComparison.Ordinal) + 10).Trim()).ToList();
             Report($"10. {seat10.Opponent.Id}'s line after the duel is one of its close lines ({closes.Count}): \"{_lastCapsuleLine}\", on the result panel ({Rows("result |").Any(r => r.Contains(_lastCapsuleLine))})",
                 seat10.IsGus || (closes.Contains(_lastCapsuleLine) && Rows("result |").Any(r => r.Contains(_lastCapsuleLine))));
+            // Gus's own seat: his win line when he wins, his lose line when you do (the line picker asked directly, no duel played).
+            string GusWord(string when) => capsulesText.Split('\n').Where(l => l.StartsWith($"seatline: old-gus | {when} | ", StringComparison.Ordinal))
+                .Select(l => l.Substring(l.IndexOf($"| {when} | ", StringComparison.Ordinal) + when.Length + 5).Trim()).FirstOrDefault() ?? "";
+            var gusWon = CampaignState.CapsuleEndLine(_campaign.Capsules, "old-gus", true, 1, 7, null);
+            var gusLost = CampaignState.CapsuleEndLine(_campaign.Capsules, "old-gus", true, 0, 7, null);
+            Report($"10b. Gus's own lines: he wins \"{gusWon}\", he loses \"{gusLost}\"",
+                gusWon.Length > 0 && gusLost.Length > 0 && gusWon != gusLost && gusWon == GusWord("win") && gusLost == GusWord("lose"));
             // The free play's picks are back as soon as the result is handled (never the capsule's two keys).
             Report($"10. the picks are back: you {_pickCharacter[0]}/{_pickDeck[0]}, them {_pickCharacter[1]}/{_pickDeck[1]} (before: {picks0})",
                 (_pickCharacter[0], _pickDeck[0], _pickCharacter[1], _pickDeck[1]) == picks0 && !CampaignState.IsCapsuleDeck(_pickDeck[0]) && !CampaignState.IsCapsuleDeck(_pickDeck[1]));
