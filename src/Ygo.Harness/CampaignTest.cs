@@ -146,6 +146,30 @@ public static class CampaignTest
         Check("EXP, tokens, bought tokens and the era option survive saving", reloaded.Exp == player.Exp && reloaded.Tokens == player.Tokens
             && reloaded.TokensBought == 2 && reloaded.PassRefund == 0
             && reloaded.TokensSpent == 1 + ashCost && reloaded.EraLimited == player.EraLimited);
+        // The seen lines are written in ordinal order, whatever the machine's language (':' and '#' sort apart by culture).
+        {
+            var seenSave = Path.Combine(Path.GetTempPath(), $"ygo-profile-{Guid.NewGuid():N}.txt");
+            var seer = new Profile();
+            foreach (var id in new[] { "shopline:arrival:2015#0", "shopline:arrival#0", "b", "B", "a#1", "a:1" }) seer.Seen.Add(id);
+            var was = System.Globalization.CultureInfo.CurrentCulture;
+            var texts = new List<string>();
+            try
+            {
+                foreach (var culture in new[] { "en-US", "tr-TR", "" })
+                {
+                    System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
+                    seer.Save(seenSave);
+                    texts.Add(File.ReadAllText(seenSave));
+                    Profile.Load(seenSave)!.Save(seenSave);
+                    texts.Add(File.ReadAllText(seenSave));
+                }
+            }
+            finally { System.Globalization.CultureInfo.CurrentCulture = was; }
+            File.Delete(seenSave);
+            var seenLines = texts[0].Split('\n').Where(l => l.StartsWith("seen ", StringComparison.Ordinal)).Select(l => l.Substring(5).Trim()).ToList();
+            Check($"the save's seen lines are in ordinal order under any culture, and re-saving is byte-identical ({string.Join(", ", seenLines)})",
+                seenLines.Count == 6 && seenLines.SequenceEqual(seenLines.OrderBy(s => s, StringComparer.Ordinal)) && texts.All(t => t == texts[0]));
+        }
         // A save from when Ban Pass slots were sold (3 bought: 4,000 + 8,000 + 12,000 DP) gets the DP back, once.
         var oldSave = Path.Combine(Path.GetTempPath(), $"ygo-profile-{Guid.NewGuid():N}.txt");
         player.Save(oldSave);

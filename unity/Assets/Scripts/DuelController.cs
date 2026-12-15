@@ -974,6 +974,8 @@ namespace YgoCampaign.Game
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
             CampaignScenes.DebugSkipCeremony = CampaignScenes.DebugSkipUnlockCards = args.Any(a => a.StartsWith("-") && a.EndsWith("check", StringComparison.Ordinal));
+            CampaignState.DebugNoCapsuleScene = CampaignScenes.DebugSkipCeremony
+                && !new[] { "-capsulecheck", "-padcheck", "-roadcheck" }.Any(c => Array.IndexOf(args, c) >= 0);
             // A check that throws stops its coroutine; without this the app would sit there forever. Fail and quit instead.
             if (PromptTiming)
                 Application.logMessageReceived += (message, stack, type) =>

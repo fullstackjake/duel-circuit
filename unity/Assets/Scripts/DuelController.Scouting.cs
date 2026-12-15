@@ -150,10 +150,12 @@ namespace YgoCampaign.Game
             int price = quote.Price, cards = quote.Cards;
             var what = price > 0 ? $"Buy the {cards} card{(cards == 1 ? "" : "s")} you're missing and play <b>{title}</b> as your own deck."
                 : $"Build <b>{title}</b> from your cards as your own deck.";
+            // "You have 8,555 DP" never breaks inside itself (no-break spaces): it wraps whole or not at all.
+            var have = $"You\u00A0have\u00A0{profile.Dp:N0}\u00A0DP";
             return new CampaignScenes.StuckOffer
             {
                 Label = price > 0 ? $"Make it yours · {price:N0} DP" : "Make it yours · free",
-                Note = (price > profile.Dp ? $"{what} You have {profile.Dp:N0} DP{(measuredHere ? ": win with the loaner first, then come back." : ".")}" : $"{what} {Why} You have {profile.Dp:N0} DP.") + standIns,
+                Note = (price > profile.Dp ? $"{what} {have}{(measuredHere ? ": win with the loaner first, then come back." : ".")}" : $"{what} {Why} {have}.") + standIns,
                 Enabled = price <= profile.Dp,
                 Refused = $"<color=#FF8A8A>Not enough DP:</color> it costs {price:N0} DP, you have {profile.Dp:N0}." + (measuredHere ? " The loaner still works, at half DP." : ""),
                 Confirm = price > 0 ? $"Confirm · {price:N0} DP" : "",

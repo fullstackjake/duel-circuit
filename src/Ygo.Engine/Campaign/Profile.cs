@@ -1455,7 +1455,7 @@ namespace Ygo.Engine.Campaign
             Career.Write(sb);
             Calendar.Write(sb);
             Weekend.Write(sb);
-            foreach (var id in Seen.OrderBy(s => s)) sb.AppendLine($"seen {id}");
+            foreach (var id in Seen.OrderBy(s => s, StringComparer.Ordinal)) sb.AppendLine($"seen {id}");
             WriteStoryQueue(sb);
             foreach (var w in Wins.OrderBy(p => p.Key)) sb.AppendLine($"win {w.Key} {w.Value}");
             foreach (var l in Losses.OrderBy(p => p.Key)) sb.AppendLine($"loss {l.Key} {l.Value}");

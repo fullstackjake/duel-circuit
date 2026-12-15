@@ -23,7 +23,13 @@ namespace YgoCampaign.Game
         public bool CapsuleOpen => Profile != null && Capsules.IsOpen(Profile);
 
         /// <summary>Whether the unlock scene is due on this Open (open, capsule-unlock not seen).</summary>
-        public bool CapsuleDue => Profile != null && Capsules.OpenDue(Profile);
+        public bool CapsuleDue => !DebugNoCapsuleScene && Profile != null && Capsules.OpenDue(Profile);
+
+        /// <summary>
+        /// For the app checks written before the capsule shipped: the unlock scene never plays (they open the Library on their
+        /// way and expect the hub next). The capsule, controller and road checks leave it off and see the scene as a player does.
+        /// </summary>
+        public static bool DebugNoCapsuleScene;
 
         /// <summary>The two deck names a capsule duel's seats use (never files in the deck library).</summary>
         public const string CapsuleYourDeck = "capsule:you", CapsuleSeatDeck = "capsule:seat";
