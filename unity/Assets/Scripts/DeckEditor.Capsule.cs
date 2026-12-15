@@ -293,6 +293,8 @@ namespace YgoCampaign.Game
         /// </summary>
         private void CapsuleLeftRow(bool capsule)
         {
+            // The Side Deck's band goes with it (its header is hidden in Feedback): a capsule deck has no Side Deck.
+            foreach (var (zone, rect, _) in _zones) if (zone == Zone.Side) rect.gameObject.SetActive(!capsule);
             if (_leftRow1.Length < 3) return;
             var add = (RectTransform)_leftRow1[0].transform;
             var side = _leftRow1[1].gameObject;

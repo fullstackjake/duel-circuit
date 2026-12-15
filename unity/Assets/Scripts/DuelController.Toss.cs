@@ -138,10 +138,13 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the last toss screen's second subtitle line ("" for none).</summary>
         private string LastTossLine2 = "";
 
+        /// <summary>The fewest points first and second must differ by for the toss tip to show (owner, 2026-12-14: 15, was 20; JAK-6).</summary>
+        private const int TossTipGap = 15;
+
         /// <summary>
         /// The toss tip at a measured match (campaign/wall-advice.txt, and for circuit matches campaign/toss-advice.txt) for
         /// the team you're bringing: your deck, and in a tag duel your partner and their deck. Null when that team wasn't
-        /// measured there, or first and second were within 20. Only your side reads it: the CPUs choose as their decks do.
+        /// measured there, or first and second were within <see cref="TossTipGap"/>. Only your side reads it: the CPUs choose as their decks do.
         /// </summary>
         private (string hint, bool first)? MeasuredToss(string matchKey, string partnerId = "", string partnerDeck = "") =>
             MeasuredToss(_campaign.Advice.For(matchKey).Concat(_campaign.TossAdvice.For(matchKey)), partnerId, partnerDeck);
@@ -155,7 +158,7 @@ namespace YgoCampaign.Game
                 bool deck = o.Borrows ? Loaners.NameFor(o.Deck) == yourDeck : !Loaners.IsLoaner(yourDeck);
                 if (!deck || o.Partner != partnerId) continue;
                 if (partnerId.Length > 0 && o.PartnerDeck != partnerDeck && Loaners.NameFor(o.PartnerDeck) != partnerDeck) continue;
-                if (o.YouFirst < 0 || o.YouSecond < 0 || Math.Abs(o.YouFirst - o.YouSecond) < 20) return null;
+                if (o.YouFirst < 0 || o.YouSecond < 0 || Math.Abs(o.YouFirst - o.YouSecond) < TossTipGap) return null;
                 bool first = o.YouFirst > o.YouSecond;
                 int best = Math.Max(o.YouFirst, o.YouSecond), other = Math.Min(o.YouFirst, o.YouSecond);
                 return ($"Measured with this {(partnerId.Length > 0 ? "team" : "deck")} here: going {(first ? "first" : "second")} won {best}%, going {(first ? "second" : "first")} {other}%.", first);
