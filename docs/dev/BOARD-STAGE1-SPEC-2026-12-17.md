@@ -281,11 +281,14 @@ Shots: `board-s1-hints-<mat>-<w>x<h>.png` on a bright mat (`vera`) and a dark on
 1. **The damage number is born on the plate and becomes the chip** (taken). Offered: a big number only, no chip after.
 2. **The LP roll and jolt stay at render in this stage** (taken; JAK-98 moves them with the hit effects). Offered: move
    them to the moment the number lands now (the designer's recommendation: the three then tell one moment).
+   **Decided (owner, 2026-12-18): leave it for JAK-98.**
 3. **Any attack arrow, hover previews included, clears the numbers; the arrow's readout hides when a number appears;
    the direct readout is white, not `#FFD24A`** (taken). Offered: only a real attack clears; keep the colour.
+   **Decided (owner, 2026-12-18): keep the arrow's damage preview as built.**
 4. **Tags are first names with titles skipped** (Captain, Professor, Sir and the rest of design note B's list), up to
    8 letters, longer cut to 7 and "…" (taken). Callout and chain-row boxes keep their size, so 20 of 113 names are cut
    there. Offered: a `tag:` line per profile; or widen those two boxes by 10 px.
+   **Decided (owner, 2026-12-18): widen those two boxes by 10 px before the stage closes (JAK-127).**
 5. **Speech bubbles go between the two plates**, 360 wide, tails to their own plate (taken: the top plate has no room
    above it, so "above the plate" works for one seat only). Offered: the bottom seat's above its plate, the top seat's
    beside its plate.
@@ -295,7 +298,7 @@ Shots: `board-s1-hints-<mat>-<w>x<h>.png` on a bright mat (`vera`) and a dark on
    to 1.89:1 on a dark mat under bright art).
 8. **A callout fades 0.5 s after its chain ends, as the ticket says**, even when that is under the 3 s it had (taken).
    A lone quick effect's text is on screen for less time than today; the card is a hover away and the log has the line.
-   Offered: a floor of 1.5 s from its birth.
+   Offered: a floor of 1.5 s from its birth. **Decided (owner, 2026-12-18): 0.5 s, no floor.**
 9. **Zone words: leftmost, 2nd from left, middle, 2nd from right, rightmost, as you see them**; a card's label gets
    its position only when two choices would read the same (taken). Offered: always the position; ordinals only.
 10. **Log lines: "Mika's Cyber Dragon attacks your face-down Man-Eater Bug"** (taken). Your own face-down card is

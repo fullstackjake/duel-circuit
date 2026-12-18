@@ -67,6 +67,7 @@ Before finishing a change, run the checks that cover it (none may report a failu
 - `--weekend-test`, `--arbitrage --only Weekend` for the Weekend Cup (`campaign/weekend.txt`, `WeekendCup.cs`, `WeekendSchedule.cs`, `Swiss.cs`)
 - `--road-test`, `--road-check` for Road changes (`campaign/road.txt`, `Road*.cs`); `--road-sim` takes hours
 - `--capsule-test`, `--capsule-check`, `--arbitrage --only Capsule` for Time Capsule changes (`campaign/capsules.txt`, `campaign/capsule-vault/`, `Capsule*.cs`); `--capsule-rate`/`--capsule-sim` take hours
+- `--board-words-test` for the duel log's words and owner tags (`DuelNarrator.cs`, `DuelText.cs`, `PromptPresenter.cs` labels, `OwnerTags.cs`); `-boardcheck` plus each `-boardmutant` of the rows touched for the duel board (`BoardView*.cs`, `BoardFx.cs`, `AttackArrow.cs`, `Playmat.cs`)
 - `python3 tools/check_history_decks.py` for deck/ban-list changes
 - Bot changes: compare before/after with `--matrix`, `--rate-decks` or the fitting study, same seeds
 - Screen changes: the matching app checks (docs/DEVELOPING.md#app-checks)

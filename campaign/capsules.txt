@@ -50,7 +50,7 @@ level: 4 | shift 100 | toss cpu    | gus yes | autobuild no
 box: c2002 | 2002 | LOB:4,MRD:4,MRL:4 | ships yes | My first box came out of these sets. I opened it in a night and couldn't name half of it. Brask came in every Saturday for the big monsters, and left with the same eleven cards.
 box: c2004 | 2004 | IOC:4,AST:4,SOD:4 | ships no | Monsters started doing things, and every kid built around the one trick they'd found. Beatdown with a surprise in it. Somebody always played the same surprise twice.
 box: c2007 | 2007 | FOTB:4,TAEV:4,GLAS:4 | ships no | Real removal showed up and games slowed down for the first time. Kids learned to keep a trap back. Hollis said it was the first year a deck could be wrong.
-box: c2008 | 2008 | TDGS:4,CSOC:4,CRMS:4 | ships no | Small monsters that needed a partner, and half the shop asked if it was cheating. Nobody explained it the same way twice. I wrote the rule on the counter.
+box: c2008 | 2008 | TDGS:4,CSOC:4,CRMS:4 | ships yes | Small monsters that needed a partner, and half the shop asked if it was cheating. Nobody explained it the same way twice. I wrote the rule on the counter.
 box: c2010 | 2010 | STBL:4,STOR:4,EXVC:4 | ships no | Everybody had one of the big new monsters and summoned it the moment they could. Fast, loud, and a lot of counting levels out loud across the shop.
 box: c2012 | 2012 | REDU:4,ABYR:4,CBLZ:4 | ships no | Two monsters of the same level stacked, and out came something bigger. Kids kept their stacks in rubber bands. We lost a table leg to the noise.
 box: c2017 | 2017 | CIBR:4,EXFO:4,FLOD:4 | ships yes | Monsters with arrows that pointed at the next monster. Kids drew the arrows on napkins to plan. Games ended before I'd refilled the coffee.

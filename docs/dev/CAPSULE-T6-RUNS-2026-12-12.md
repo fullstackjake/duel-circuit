@@ -83,7 +83,7 @@ All 20 of c2008's rating duels over 2 minutes are prompt-cap timeouts (6,000 pro
 
 ## 4. Decision 3: level 2's toss rule
 
-**Open: second-seed numbers pending.** The splits are in each vault's `elo` lines (seed 1). The second-seed ratings
+**Second seed run 2026-12-17/18: see section 9; the owner's answer is still open.** Earlier note: the splits are in each vault's `elo` lines (seed 1). The second-seed ratings
 needed to say whether they repeat were **deferred until after the usage reset (2026-12-17)**; the owner will be
 asked then. The data keeps the spec's default (`level: 2 | ... | toss cpu`). When run:
 `build/capsule/t6/seed2.sh <box>` per box (about 1 h for c2002, 2.2 h c2020, 2.6 h c2017), then
@@ -96,12 +96,21 @@ asked then. The data keeps the spec's default (`level: 2 | ... | toss cpu`). Whe
 2. **Decided (owner, 2026-12-13):** c2008 ships only after a check of its slow duels, replayed alone; if a real player
    would wait, it is held and the CPU is not changed. Result: held (section 3).
 
+3. **Decided (owner, 2026-12-18): keep `toss cpu` on level 2.** No file changes: it is what ships. The reasoning
+   as recommended: the second seed (section 9) says a single
+   pool's first/second split does not repeat, so the CPU's call mostly follows the box-wide edge. That edge is real only
+   in c2017 (going second wins 52.8% in both seeds); there the call costs the player about 3 points a duel against a
+   coin, and in c2002 and c2020 it is close to a coin. Keeping it changes no data and no shipped vault. The other
+   choice: `toss random` on level 2 (one line in `capsules.txt`), if the owner would rather Tape 2 differ from Tape 1
+   only by what the numbers can show. Either way the per-pool splits in the vaults should not be read as facts about
+   a pool.
+
 ## 6. Open
 
 - c2008's Battle Phase loop: a CPU bug for a ticket (pools 0 vs 29, seed 229296669, aFirst 1 reproduces it).
 - c2020's slowest duel (pools 29 vs 35 game 3, seed 683041259), replayed alone, stopped at the 20-minute cap after 1,526 of its 1,763 decisions: no loop (a normal prompt mix), but 68 decisions over 900 ms and single Main Phase decisions up to 73 s. A player would wait.
 - c2017's slowest duel (pools 5 vs 6 game 4, seed 155865957), alone: 399 s (781 under load), 67 turns, 2,139 prompts, the same result as its row; no loop; 133 decisions over 900 ms, the longest 6.7 s, mostly late in the duel. A player waits a few seconds a move late on, never stuck.
-- Decision 3 (section 4). Two seeds were not compared for any gate.
+- Two seeds were not compared for any gate.
 - Not measured: the four boxes that failed were not re-run on another seed (the spec's ladder says a spare, and none
   is left); load effects on later eras beyond the determinism pairs; anything about humans; Windows.
 
@@ -151,3 +160,44 @@ repository changed):
 | nothing ships, no vaults | `--capsule-test` 135 pass, `--capsule-check` 14 pass, the arbitrage passes: the fixtures don't depend on real boxes |
 | `--break unlock` | the unlock row fails (1) |
 | `--break parse` | the bad-file row fails (1) |
+
+## 9. The second seed (2026-12-17 and 18), for decision 3
+
+Same build as seed 1 (`build/bin/capsule-t6`; the JAK-118 fix, commit `58ffba4`, is **not** in it), same vaults, `--seed 2`,
+6 games a pair, 6,768 duels a box. Each CSV's stamp (decks, core, scripts) matches its seed-1 file. No engine errors,
+timeouts, draws or duplicate rows in any box, and each box passes every rating gate on seed 2 as well.
+
+| Box | Going first wins, seed 1 / 2 | Mean split (first minus second), seed 1 / 2 | SD across pools, seed 1 / 2 | r between seeds | Same sign | SD of the difference |
+|---|---|---|---|---|---|---|
+| c2002 | 48.9% / 49.9% | -2.1 / -0.3 pp | 5.1 / 4.5 pp | 0.32 | 30 of 48 | 5.6 pp |
+| c2020 | 49.6% / 50.4% | -0.9 / +0.7 pp | 5.3 / 6.3 pp | 0.23 | 30 of 48 | 7.3 pp |
+| c2017 | 47.2% / 47.2% | -5.6 / -5.5 pp | 5.8 / 4.9 pp | -0.24 | 35 of 48 | 8.4 pp |
+
+One pool's split from one seed (about 141 games each way) has a noise SD of 6.0 pp; the difference of two seeds would
+have 8.4 pp from noise alone.
+
+**What it says.**
+- The spread of the splits across pools is no wider than noise in any box, and the seeds barely agree on which pool
+  prefers which side (r 0.32, 0.23, -0.24). From the covariance, a pool's own real lean is at most about 3 pp in c2002
+  and c2020 and not measurable in c2017. c2017's 35 of 48 is the whole box leaning to second, not pools repeating.
+- The box-wide edge does repeat in c2017 (second wins 52.8% both times). In c2002 and c2020 it is within 1 point of
+  even and changes sign between seeds.
+- So `toss cpu` works through the box edge. Each vault's per-pool `elo` splits (seed 1 only) are mostly noise; a call
+  made on them picks the worse side for the player little better than a coin, except in c2017.
+- Not done: the vaults were not re-rated on both seeds together, and the model's cost of the toss (`TossCall.P`) was
+  not recomputed with pooled splits. Two seeds were still not compared for any gate.
+
+**How it was run.** In pieces sharing the Unity lock (holds of 9 minutes at most, 10 threads, the CSV resumes):
+c2002 in 7 pieces (19:54 to 21:03), c2017 in 18 (05:34 to 08:42). c2020 took 15 pieces for 6,767 duels; its last duel
+could not fit a hold, and the loop wrongly retried it for 28 more pieces (about 4 hours of lock time, the closeout
+session's mistake; the script now stops after two pieces with no new row). That row was then played by the rater alone,
+one thread, no lock, no time limit: 1,022 s.
+
+**c2020's slow duel** (pools 21 vs 35 game 1, duel seed 573199747, pool 21 first): alone on the tape build 1,010 s,
+35 turns, 940 prompts, pool 21 wins; 39 decisions over 10 s, the longest 82 s (a Battle prompt of pool 35's seat);
+34 s for the first half of the prompts, 972 s for the second. No loop and no retried answer: the time is inside the
+core's summon checks during the planner's replays. On a build of HEAD `0dff91e` (JAK-118 fix in, the same core) it takes
+268 s with the same winner, turns and prompts; 2 decisions over 10 s, the longest 17.5 s. Filed as a repro on JAK-122.
+A player would still wait in this duel.
+
+Files: `build/capsule/<box>/t6-rate-seed2.csv/.log`; scripts and the replay under `build/qa-capsule-ev/tape2/`.
