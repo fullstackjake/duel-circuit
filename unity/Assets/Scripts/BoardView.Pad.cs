@@ -950,7 +950,8 @@ namespace YgoCampaign.Game
                 switch (action)
                 {
                     case PadAction.RightClick when _board.FormPadConfirm(): return true; // the summon form: X confirms
-                    case PadAction.Pause when _board.FormPadConfirm(): return true;      // and so does Start (decision 12)
+                    // Start stays pause, also on the form (decision 12, owner 2026-12-18: X only). The mutant p:startconfirm: as before.
+                    case PadAction.Pause when DebugRevealMutant == "p:startconfirm" && _board.FormPadConfirm(): return true;
                     case PadAction.Select:
                     case PadAction.RightClick: return !_board.PadClickAllowed(action);
                     case PadAction.Back: return _board.PadBack();

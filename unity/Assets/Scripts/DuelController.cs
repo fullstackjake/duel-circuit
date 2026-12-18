@@ -2845,14 +2845,37 @@ namespace YgoCampaign.Game
         private void WatchMessages()
         {
             _runner!.MessageReceived += _board.Observe;
-            _runner.MessageReceived += message =>
-            {
-                _sawVisibleEvent |= IsVisible(message[0]);
-                _sawNewTurn |= message[0] == Msg.NewTurn;
-                var e = DuelEvent.Parse(message);
-                if (e != null) _events.Add(e);
-            };
+            _runner.MessageReceived += OnDuelMessage;
             _events.Clear();
+            _turnEventsEndOnNewTurn = false;
+        }
+
+        /// <summary>Every core message of the duel shown: what the step waits on, its events, and where the turn stands (jumps).</summary>
+        private void OnDuelMessage(byte[] message)
+        {
+            _sawVisibleEvent |= IsVisible(message[0]);
+            _sawNewTurn |= message[0] == Msg.NewTurn;
+            var e = DuelEvent.Parse(message);
+            if (e != null) { _events.Add(e); NoteTurnEvent(e); }
+        }
+
+        /// <summary>
+        /// Whether the duel's last turn or phase message so far was a new turn (the board then still holds the last turn's
+        /// End Phase). A jump that stops there shows the new turn with no phase (<see cref="DrawJumped"/>; JAK-126).
+        /// </summary>
+        private bool _turnEventsEndOnNewTurn;
+
+        private void NoteTurnEvent(DuelEvent e)
+        {
+            if (e.Kind is Ygo.Engine.Presentation.DuelEventKind.NewTurn or Ygo.Engine.Presentation.DuelEventKind.Phase)
+                _turnEventsEndOnNewTurn = e.Kind == Ygo.Engine.Presentation.DuelEventKind.NewTurn;
+        }
+
+        /// <summary>A jump's board drawn at once (a replay jump, a lesson's jump, a skip to the next turn): its turn, and no phase yet on a new turn.</summary>
+        private void DrawJumped(BoardState board)
+        {
+            _view.Render(board);
+            _view.ShowJumpedTurn(_turnEventsEndOnNewTurn);
         }
 
         /// <summary>
@@ -3004,7 +3027,7 @@ namespace YgoCampaign.Game
             _events.Clear();
             _board.Refresh(_duel);
             if (_board.Winner >= 0 && !_announcedResult) AnnounceResult();
-            _view.Render(_board);
+            DrawJumped(_board);
                 if (_narrator != null) _view.ShowChain(_narrator.Chain.Links);
             if (skipTo > 0) { _paused = true; _view.Fx.Clear(); }
             _view.SyncTraysNow(); // a jump: the trays as the duel stands, no fan, no stale tray (JAK-119)
@@ -3053,7 +3076,7 @@ namespace YgoCampaign.Game
             _view.SyncTraysNow();
             _board.Refresh(_duel!);
             if (_board.Winner >= 0 && !_announcedResult) AnnounceResult();
-            _view.Render(_board);
+            DrawJumped(_board);
                 if (_narrator != null) _view.ShowChain(_narrator.Chain.Links);
             _paused = true;
             UpdateControls();

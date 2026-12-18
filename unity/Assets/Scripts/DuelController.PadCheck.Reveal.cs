@@ -16,11 +16,13 @@ namespace YgoCampaign.Game
     /// check's test gamepad, on staged free duels (Cyber Jar flipped, three monsters to summon). Every move is a real press
     /// (A, B, X, Y, Start, the D-pad); nothing is focused by hand.
     /// P1 the frame starts on the first row and the D-pad never leaves the form (nothing under it takes the frame);
-    /// P2 A flips a switch; P3 a move by A, D-pad, A, and B closes a pending move only; P4 X confirms; P5 Start confirms;
+    /// P2 A flips a switch; P3 a move by A, D-pad, A, and B closes a pending move only; P4 X confirms; P5 Start on the form pauses and
+    /// confirms nothing (owner, 2026-12-18: only X confirms), and Start again resumes;
     /// P6 Y reads a card and B closes the reader, back on the form; P7 during the tray's fan (the form not drawn yet) X does
     /// nothing to it and Start pauses as it does today; P8 the same staged duel by mouse and by pad gives byte-equal
     /// ResponseLogs; P9 the Cursor style reaches every target of the form.
-    /// Mutants (`-padmutant`): p:noflip (P2, and P8: the pad's log lacks the flip), p:noconfirm (P4, P5), p:blindconfirm (P7).
+    /// Mutants (`-padmutant`): p:noflip (P2, and P8: the pad's log lacks the flip), p:noconfirm (P4), p:blindconfirm (P7),
+    /// p:startconfirm (P5: Start confirms the form, as before the owner's decision).
     /// Each mutant is on for the pad rounds only; the mouse round (P8's reference) runs with none.
     /// </summary>
     public sealed partial class DuelController
@@ -29,7 +31,7 @@ namespace YgoCampaign.Game
 
         private static readonly Dictionary<string, string> PadRevealMutantRows = new Dictionary<string, string>
         {
-            ["p:noflip"] = "P2, P8", ["p:noconfirm"] = "P4, P5", ["p:blindconfirm"] = "P7",
+            ["p:noflip"] = "P2, P8", ["p:noconfirm"] = "P4", ["p:blindconfirm"] = "P7", ["p:startconfirm"] = "P5",
         };
 
         private IEnumerator PadRevealRows(PadEditorKit k)
@@ -236,7 +238,7 @@ namespace YgoCampaign.Game
                 padLog = _recording?.Responses.Skip(answersFrom).Select(r => r.ToArray()).ToList();
             }
 
-            // ---- Round 2 (fast): P9 in the Cursor style, then P5 (Start) ---------------------------------------------------
+            // ---- Round 2 (fast): P9 in the Cursor style, then P5 (Start pauses) ---------------------------------------------------
             yield return RStage("P Start", RYourTop, RTheirTop, RFieldA());
             c = _rctx;
             if (c == null) { report("P5. the staged duel (Cyber Jar flipped) did not start", false); yield break; }
@@ -259,19 +261,22 @@ namespace YgoCampaign.Game
                 yield return k.Engage();
             }
             {
-                int plans0 = _human!.PlansCompleted, drawn = 0;
-                var confirmed = _human.Current;
+                // P5 (owner, 2026-12-18: only X confirms): Start on the live form pauses and confirms nothing; Start again resumes.
+                int plans0 = _human!.PlansCompleted;
+                bool live = _view.FormVisible, paused0 = _paused;
                 yield return Press(GamepadButton.Start);
-                var until = Time.realtimeSinceStartup + 15;
-                while (Time.realtimeSinceStartup < until && _human.PlansCompleted == plans0)
-                {
-                    if (_human.Current != null && _human.Current != confirmed && !_human.PlanActive) drawn++;
-                    yield return null;
-                }
-                bool done = _human.PlansCompleted == plans0 + 1;
-                if (!done && _view.FormShown) _view.DebugFormConfirm();
-                report($"P5. Start on the form confirms: plans completed {_human.PlansCompleted - plans0}, prompts drawn meanwhile {drawn}, paused {_paused}", done && drawn == 0 && !_paused);
+                yield return k.Frames(20); // (a confirm would have completed its plan by now: P4's takes fewer frames at this speed)
+                bool pausedByStart = _paused != paused0;
+                bool nothing = _human.PlansCompleted == plans0 && _view.FormShown && _view.FormVisible;
+                yield return Press(GamepadButton.Start);
+                yield return k.Frames(4);
+                bool resumed = _paused == paused0;
+                bool stillUp = _human.PlansCompleted == plans0 && _view.FormShown;
+                report($"P5. Start on the form (drawn: {live}) pauses ({pausedByStart}) and confirms nothing ({nothing}: plans completed {_human.PlansCompleted - plans0}); "
+                    + $"Start again resumes ({resumed}) with the form still up ({stillUp})",
+                    live && pausedByStart && nothing && resumed && stillUp);
                 _paused = false;
+                if (_view.FormShown) _view.DebugFormConfirm();
                 yield return k.Until(() => _view.Prompt.Current?.Prompt is IdlePrompt, 600);
             }
 

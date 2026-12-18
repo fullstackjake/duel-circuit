@@ -289,7 +289,7 @@ they must run unchanged.
 The plain zone prompt gets the note's banner with its title, everywhere a zone is asked.
 
 **Controller** (design note section C; Highlight style): the tray is a row; A flips the switch (or toggles "summon"
-in N of M), X or Start confirms, Y reads the card, moving a monster by A on its zone chip then A on a free zone; B
+in N of M), X confirms (Start stays pause: decision 12), Y reads the card, moving a monster by A on its zone chip then A on a free zone; B
 does not cancel (there is nothing to cancel to) but closes a pending move. The Cursor style clicks the same targets.
 
 **Effects** (design note section D): `ShuffleSet` riffles the listed face-down cards (a short swap animation; none in
@@ -317,7 +317,7 @@ and put the window back on every exit path. Rows never write settings.
 | F9 | The column cap: 1 to 5 columns fit; 6 or more: no form (the decision is asked one prompt at a time) | `nocap` |
 | C1 | Normal speed: after Confirm each summon lands at least 0.4 s after the one before; the hand cards leave the tray; with 36 the riffle plays and the log says "Face-down monsters are shuffled"; Reduced motion: none of the motion, the same end state | `noshuffle`, `quiet` |
 | C2 | The opponent's summons leave their tray one at a time, and the add line names their two cards | `quiet` |
-| P1 to P9 (`-padcheck -padrows reveal`) | By test gamepad, every move a real press. P1 the frame starts on the first row and the D-pad never leaves the form (nothing under it acts); P2 A flips; P3 a move by A, D-pad, A, and B closes a pending move only; P4 X confirms; P5 Start confirms; P6 Y reads and B closes the reader; P7 during the tray's fan (the form not drawn) X confirms nothing and Start pauses as today; P8 the same staged duel by mouse and by pad gives byte-equal `ResponseLog`s; P9 the Cursor style reaches every target | `p:noflip` (P2, P8), `p:noconfirm` (P4, P5), `p:blindconfirm` (P7) |
+| P1 to P9 (`-padcheck -padrows reveal`) | By test gamepad, every move a real press. P1 the frame starts on the first row and the D-pad never leaves the form (nothing under it acts); P2 A flips; P3 a move by A, D-pad, A, and B closes a pending move only; P4 X confirms; P5 Start on the form pauses and confirms nothing, and Start again resumes; P6 Y reads and B closes the reader; P7 during the tray's fan (the form not drawn) X confirms nothing and Start pauses as today; P8 the same staged duel by mouse and by pad gives byte-equal `ResponseLog`s; P9 the Cursor style reaches every target | `p:noflip` (P2, P8), `p:noconfirm` (P4), `p:blindconfirm` (P7), `p:startconfirm` (P5) |
 
 Shots (looked at by the Evidence Collector, never attached anywhere): `reveal-tray-<side>-<w>x<h>.png`,
 `reveal-form-<n>-<w>x<h>.png`, `reveal-form-select-<w>x<h>.png`, `reveal-pad-<w>x<h>.png`.
@@ -408,8 +408,10 @@ Defaults taken while building (recommendation first; say if another was meant):
    duels are its own; `-boardcheck` must still pass). The ticket named `-boardcheck` rows.
 10. **A revealed card that goes to the opponent's hand is named in the log** (taken: it was revealed to both
     players). Offered: keep "a card".
-12. **X or Start confirms, as the ticket says** (taken). The designer recommends X only: Start is the pause button,
-    so the pause menu cannot open by pad while the form is up (the form's hide pill and the mouse still reach it).
+12. **Only X confirms the form; Start stays pause, also while the form is up.** Decided (owner, 2026-12-18): X only.
+    This was the designer's recommendation. First built as "X or Start confirms", as the ticket said (39493c2); changed
+    in the follow-up: pad row P5 is now "Start on the form pauses and confirms nothing", with the mutant
+    `p:startconfirm`.
 13. **Reduced motion keeps the tray's read times** and drops only the motion (taken, the designer's point).
 14. **The N-of-M counter reads "1 of 2 chosen"**: chosen of how many can be summoned (taken).
 11. **The zone prompt names its card everywhere** ("Choose a zone for X"), not only in the fallback (taken).

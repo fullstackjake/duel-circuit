@@ -90,7 +90,7 @@ namespace YgoCampaign.Game
         {
             _view.Fx.Clear();
             _board.Refresh(_duel!);
-            _view.Render(_board);
+            DrawJumped(_board); // a skip that stops on a new turn shows it with no phase yet (JAK-126)
             if (_narrator != null) _view.ShowChain(_narrator.Chain.Links);
         }
 

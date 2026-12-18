@@ -31,6 +31,9 @@ namespace YgoCampaign.Game
             ("earlyring", "S1-4a"), ("nosync", "S1-4b"), ("stalecallout", "S1-5a, S1-5b"), ("overdraw", "S1-5c"), ("dash", "S1-7a"),
             ("oldlog", "S1-3"), ("zonenumbers", "S1-3"), ("sixletters", "S1-6"), ("oldbubble", "S1-7b"), ("brightfield", "S1-7c"),
             ("noplate", "S1-8a, S1-8b"),
+            // The leftovers (JAK-126, JAK-127).
+            ("oldbanner", "S1-4d"), ("jumpend", "S1-4e"), ("lpdelta", "S1-2e"), ("grazebar", "S1-2f"), ("narrowwho", "S1-6c"), ("longname", "S1-6d"),
+            ("latchend", "S1-4e, S1-4f"),
         };
 
         /// <summary>`-boardmutant &lt;name&gt;` (read only on a `-boardcheck` run): one stage 1 behaviour off for this run.</summary>
@@ -359,6 +362,89 @@ namespace YgoCampaign.Game
                     frames >= 10 && problems.Count == 0 && chipAtRender == "−2000" && ff.Count == 1 && ff[0].kind == "chip" && ff[0].text == "−2000");
             }
 
+            // ==== S1-2e: fast-forward, the chip says the damage dealt (as at normal speed), not the LP change (JAK-126) ============
+            {
+                fx.Tempo = 0;
+                // An attack's damage, a batch of its own as play has it: 1200 at 300 LP (the board says why: Battle).
+                yield return Begin(StageBoard(4, 0, Battle, 8000, 300));
+                _view.Render(StageBoard(4, 0, Battle, 8000, 0, why1: LpChange.Battle), deferTurnDisplay: true);
+                string atRender = _view.ChangeChip(1);
+                fx.Play(new[] { Hit(DuelEventKind.Damage, 1, 1200) });
+                string chip = _view.ChangeChip(1);
+                var why = _view.ChangeChipReason(1);
+                var nums = _view.DebugLpNumbers(1);
+                // Two hits in one batch (an effect's 500, then 1200): the last one, as at normal speed.
+                yield return Begin(StageBoard(4, 0, Main1, 8000, 2000));
+                _view.Render(StageBoard(4, 0, Main1, 8000, 300, why1: LpChange.Effect), deferTurnDisplay: true);
+                fx.Play(new[] { Hit(DuelEventKind.Damage, 1, 500), Hit(DuelEventKind.Damage, 1, 1200) });
+                string twoChip = _view.ChangeChip(1);
+                var twoWhy = _view.ChangeChipReason(1);
+                // A number still in flight from a normal-speed batch (500), then fast-forward with a 1200 hit before it lands:
+                // the chip reads −1200 and stays (the old number does not land over it).
+                fx.Tempo = 1;
+                yield return Begin(StageBoard(4, 0, Main1, 8000, 8000));
+                _view.Render(StageBoard(4, 0, Main1, 8000, 7500, why1: LpChange.Effect), deferTurnDisplay: true);
+                fx.Play(new[] { Hit(DuelEventKind.Damage, 1, 500) });
+                yield return Wait(0.2f);
+                bool inFlight = _view.DebugLpNumbers(1).Any(n => n.kind == "big");
+                fx.Tempo = 0;
+                _view.Render(StageBoard(4, 0, Main1, 8000, 6300, why1: LpChange.Effect), deferTurnDisplay: true);
+                fx.Play(new[] { Hit(DuelEventKind.Damage, 1, 1200) });
+                yield return Wait(1.2f);
+                string stayChip = _view.ChangeChip(1);
+                var stayNums = _view.DebugLpNumbers(1);
+                fx.Tempo = 1;
+                Report($"S1-2e fast-forward: 1200 battle damage at 300 LP: the render's chip \"{atRender}\", after the batch \"{chip}\" {why} "
+                       + $"({string.Join(", ", nums.Select(n => $"{n.kind} {n.text}"))}; want \"−1200\" Battle, the chip alone); two hits in a batch (500, 1200 at 2000 LP): "
+                       + $"\"{twoChip}\" {twoWhy} (want \"−1200\" Effect); a 500 {(inFlight ? "in flight" : "NOT in flight")} then 1200 fast-forwarded: 1.2 s later "
+                       + $"\"{stayChip}\" ({string.Join(", ", stayNums.Select(n => $"{n.kind} {n.text}"))}; want the chip \"−1200\" alone)",
+                    chip == "−1200" && why == LpChange.Battle && nums.Count == 1 && nums[0].kind == "chip" && twoChip == "−1200" && twoWhy == LpChange.Effect
+                    && inFlight && stayChip == "−1200" && stayNums.Count == 1 && stayNums[0].kind == "chip");
+            }
+
+            // ==== S1-2f: the big number at its pop's peak (scale 1.5) clears the LP bar, at three sizes, both layouts (JAK-126) ====
+            {
+                var problems = new List<string>();
+                var notes = new List<string>();
+                int measured = 0;
+                foreach (var (w, h) in new[] { (1280, 720), (1280, 800), (1920, 1080) })
+                {
+                    yield return Resize(w, h);
+                    foreach (bool dev in new[] { false, true })
+                    {
+                        if (_view.DevPanel != dev) _view.DevPanel = dev;
+                        yield return Begin(StageBoard(4, 0, Main1, 8000, 8000));
+                        for (int p = 0; p < 2; p++)
+                        {
+                            fx.Play(new[] { Hit(DuelEventKind.Damage, p, 10000) }); // the biggest number: 62 at 1.5
+                            yield return null;
+                            var where = $"{w}x{h} {(dev ? "developer" : "play")} layout, plate {p}";
+                            var bar = _view.DebugLpBarRect(p);
+                            foreach (float u in new[] { 0f, 0.04f, 0.08f }) // the peak, and on down the pop
+                            {
+                                var big = _view.DebugHitsAt(p, u);
+                                if (big.Count != 1) { problems.Add($"{where} at {u:0.00} s: {big.Count} big numbers"); continue; }
+                                var (text, r, scale) = big[0];
+                                if (u == 0)
+                                {
+                                    measured++;
+                                    if (Mathf.Abs(scale - 1.5f) > 0.01f) problems.Add($"{where}: scale {scale:0.00} at the peak (want 1.50)");
+                                    notes.Add($"{where} {r.yMin - bar.yMax:0.0}");
+                                }
+                                if (r.Overlaps(bar)) problems.Add($"{where} at {u:0.00} s (scale {scale:0.00}): \"{text}\" {Fmt(r)} OVER the LP bar {Fmt(bar)}");
+                            }
+                            if (!dev && p == 0 && w == 1920) yield return Shot($"s1-pop-{w}x{h}");
+                            _view.DebugResetLp(8000, 8000);
+                        }
+                    }
+                }
+                Report($"S1-2f the big number as drawn (glyphs, outline and shadow) at its pop's peak (1.5) and on down clear the LP bar at 1280x720, 1280x800 and 1920x1080, both layouts "
+                       + $"({measured} of 12 measured; gap above the bar at the peak, px: {string.Join(", ", notes)}){(problems.Count > 0 ? ": " + string.Join("; ", problems.Take(6)) : "")}",
+                    problems.Count == 0 && measured == 12);
+            }
+            _view.DevPanel = true;
+            yield return Resize(1920, 1080);
+
             // ==== S1-4a: the ring, the header, the lit plate and the banner change on the same frame ===============================
             // As play has them: the summons in a batch, the new turn alone in the next (the board still holding the last turn's
             // End Phase: the core sends the new turn's phase after), then its phase in a third.
@@ -457,6 +543,136 @@ namespace YgoCampaign.Game
                 var shown = _view.DebugShownTurn;
                 Report($"S1-4c a replay jump's redraw shows its turn at once (ring \"{d.ringTurn} {d.ringPhase}\", header \"{d.header}\", lit {d.lit})",
                     shown == (9, 1, Main2) && d.ringTurn == "Turn 9" && d.ringPhase == "Main 2" && d.lit == 1 && d.header.StartsWith("Turn 9  -  "));
+            }
+
+            // ==== S1-4d: the last turn's END PHASE still sweeping out goes the frame the new turn shows (JAK-126) ===================
+            // As play has it: the End Phase a batch, the new turn alone in the next as soon as the first stops holding the duel
+            // (its banner holds 0.85 of its 0.9 s, so the END PHASE is still sweeping out then).
+            {
+                yield return Begin(StageBoard(5, 0, Main2, 8000, 8000));
+                _view.Render(StageBoard(5, 0, End, 8000, 8000), deferTurnDisplay: true);
+                fx.Play(new[] { new DuelEvent { Kind = DuelEventKind.Phase, Player = 0, Amount = End } });
+                var until = Time.unscaledTime + 3f;
+                while (Time.unscaledTime < until && fx.Busy) yield return null;
+                float oldUp = fx.DebugBanners.Where(b => b.text == "END PHASE").Select(b => b.alpha).DefaultIfEmpty(0).Max();
+                _view.Render(StageBoard(6, 1, End, 8000, 8000), deferTurnDisplay: true);
+                int turnFrames = 0, bad = 0;
+                string first = "";
+                void LookBanners()
+                {
+                    if (_view.DebugShownTurn.turn != 6) return;
+                    turnFrames++;
+                    foreach (var b in fx.DebugBanners)
+                        if (b.text == "END PHASE" && b.alpha > 0.01f && bad++ == 0)
+                            first = $"frame {Time.frameCount}: END PHASE at alpha {b.alpha:0.00} with {string.Join(", ", fx.DebugBanners.Select(x => $"{x.text} {x.alpha:0.00}"))}";
+                }
+                fx.Play(new[] { new DuelEvent { Kind = DuelEventKind.NewTurn, Player = 1 } });
+                LookBanners(); // the frame the new turn shows
+                var look = Time.unscaledTime + 0.4f;
+                while (Time.unscaledTime < look) { yield return null; LookBanners(); }
+                // A jump (Fx.Clear) with a banner up: it goes that frame.
+                _view.Render(StageBoard(6, 1, End, 8000, 8000), deferTurnDisplay: true);
+                fx.Play(new[] { new DuelEvent { Kind = DuelEventKind.Phase, Player = 1, Amount = End } });
+                yield return Wait(0.3f);
+                int upBeforeClear = fx.DebugBanners.Count;
+                fx.Clear();
+                var afterClear = fx.DebugBanners;
+                var newest = fx.DebugBanner;
+                Report($"S1-4d the last turn's END PHASE (alpha {oldUp:0.00} as the new turn's batch came) is gone on every frame the new turn shows "
+                       + $"({turnFrames} frames, {bad} with it{(first.Length > 0 ? $": {first}" : "")}); Fx.Clear with {upBeforeClear} banner(s) up leaves "
+                       + $"{afterClear.Count}, newest \"{newest.text}\"",
+                    oldUp > 0.01f && turnFrames > 0 && bad == 0 && upBeforeClear > 0 && afterClear.Count == 0 && newest.text.Length == 0);
+            }
+
+            // ==== S1-4e: a jump that stops on a new turn shows it with no phase, not the last turn's End Phase (JAK-126) =============
+            // Through the jumps' own drawing (DrawJumped, as ShowJumped and SkipToNextTurn draw), fed the turn messages the jump ran
+            // through (NoteTurnEvent, as the duel's listener is). A staged board: a replay records no staged setup to jump through.
+            {
+                bool flag0 = _turnEventsEndOnNewTurn;
+                static string ShortPhase(ushort ph) => ph == 0 ? "" : Ygo.Engine.Phase.Name(ph).Replace("Main Phase ", "Main ").Replace(" Phase", "");
+                // First the real wiring: the duel's own message listener fed a new turn, then ShowJumped on the check's own duel
+                // (its board as it stands, the way a replay jump ends); then a phase message and ShowJumped again.
+                var real = _board;
+                OnDuelMessage(new byte[] { Ygo.Engine.Msg.NewTurn, (byte)Math.Max(0, real.TurnPlayer) });
+                ShowJumped(0);
+                var probeTurn = _view.DebugTurnDisplay;
+                ushort realPhase = real.Phase;
+                OnDuelMessage(new byte[] { Ygo.Engine.Msg.NewPhase, (byte)(realPhase & 0xff), (byte)(realPhase >> 8) });
+                ShowJumped(0);
+                var probePhase = _view.DebugTurnDisplay;
+                bool probeOk = real.Turn > 0 && realPhase != 0 && probeTurn.ringTurn == $"Turn {real.Turn}" && probeTurn.ringPhase == ""
+                               && probePhase.ringPhase == ShortPhase(realPhase);
+                _view.DebugEndTurnLatch();
+                yield return Begin(StageBoard(7, 0, Main2, 8000, 8000));
+                NoteTurnEvent(new DuelEvent { Kind = DuelEventKind.Phase, Player = 0, Amount = End });
+                NoteTurnEvent(new DuelEvent { Kind = DuelEventKind.NewTurn, Player = 1 });
+                DrawJumped(StageBoard(8, 1, End, 8000, 8000)); // the board still holds turn 7's End Phase
+                var onNew = _view.DebugTurnDisplay;
+                var shownNew = _view.DebugShownTurn;
+                // The duel plays on from there: its first phase shows.
+                _view.Render(StageBoard(8, 1, Draw, 8000, 8000), deferTurnDisplay: true);
+                fx.Play(new[] { new DuelEvent { Kind = DuelEventKind.Phase, Player = 1, Amount = Draw } });
+                var next = _view.DebugTurnDisplay;
+                yield return Wait(0.2f);
+                // ...and on to that turn's own End Phase: "End", not "no phase yet".
+                _view.Render(StageBoard(8, 1, End, 8000, 8000), deferTurnDisplay: true);
+                fx.Play(new[] { new DuelEvent { Kind = DuelEventKind.Phase, Player = 1, Amount = End } });
+                var untilEnd = Time.unscaledTime + 3f;
+                while (Time.unscaledTime < untilEnd && fx.Busy) yield return null;
+                var ownEnd = _view.DebugTurnDisplay;
+                // A jump that stops in a turn's own End Phase still shows it.
+                NoteTurnEvent(new DuelEvent { Kind = DuelEventKind.NewTurn, Player = 0 });
+                NoteTurnEvent(new DuelEvent { Kind = DuelEventKind.Phase, Player = 0, Amount = End });
+                DrawJumped(StageBoard(9, 0, End, 8000, 8000));
+                var inEnd = _view.DebugTurnDisplay;
+                _turnEventsEndOnNewTurn = flag0;
+                Report($"S1-4e the check's own duel through its listener and ShowJumped: after a new turn message ring \"{probeTurn.ringTurn} {probeTurn.ringPhase}\" "
+                       + $"(want Turn {real.Turn}, no phase), after a {ShortPhase(realPhase)} message \"{probePhase.ringTurn} {probePhase.ringPhase}\"; "
+                       + $"staged: a jump that stops on turn 8's start: ring \"{onNew.ringTurn} {onNew.ringPhase}\", header \"{onNew.header}\" (want turn 8, no phase); "
+                       + $"its Draw Phase then: ring \"{next.ringTurn} {next.ringPhase}\", its own End Phase: ring \"{ownEnd.ringTurn} {ownEnd.ringPhase}\"; a jump that stops in turn 9's End Phase: ring \"{inEnd.ringTurn} {inEnd.ringPhase}\"",
+                    shownNew == (8, 1, 0) && onNew.ringTurn == "Turn 8" && onNew.ringPhase == "" && onNew.header.StartsWith("Turn 8") && !onNew.header.Contains("Phase")
+                    && next.ringPhase == "Draw" && ownEnd.ringTurn == "Turn 8" && ownEnd.ringPhase == "End" && ownEnd.header.EndsWith("End Phase")
+                    && inEnd.ringTurn == "Turn 9" && inEnd.ringPhase == "End" && probeOk);
+            }
+
+            // ==== S1-4f: a new turn shows with no phase, then its own phases, its End Phase as "End" (JAK-126 review) ================
+            // As play delivers it: each phase a batch of its own after the new turn's; and fast-forwarded, a whole turn in one batch.
+            {
+                var seen = new List<string>();
+                System.Collections.IEnumerator Batch(BoardState b, DuelEvent e)
+                {
+                    _view.Render(b, deferTurnDisplay: true);
+                    fx.Play(new[] { e });
+                    var until = Time.unscaledTime + 3f;
+                    while (Time.unscaledTime < until && fx.Busy) yield return null;
+                    yield return null;
+                    seen.Add(_view.DebugTurnDisplay.ringPhase);
+                }
+                yield return Begin(StageBoard(7, 0, Main2, 8000, 8000));
+                yield return Batch(StageBoard(7, 0, End, 8000, 8000), new DuelEvent { Kind = DuelEventKind.Phase, Player = 0, Amount = End });
+                yield return Batch(StageBoard(8, 1, End, 8000, 8000), new DuelEvent { Kind = DuelEventKind.NewTurn, Player = 1 });
+                foreach (var ph in new[] { Draw, Standby, Main1, Main2, End })
+                    yield return Batch(StageBoard(8, 1, ph, 8000, 8000), new DuelEvent { Kind = DuelEventKind.Phase, Player = 1, Amount = ph });
+                var animated = _view.DebugTurnDisplay;
+                // Fast-forward: the new turn alone, then its whole turn in one batch.
+                fx.Tempo = 0;
+                _view.Render(StageBoard(9, 0, End, 8000, 8000), deferTurnDisplay: true);
+                fx.Play(new[] { new DuelEvent { Kind = DuelEventKind.NewTurn, Player = 0 } });
+                var ffStart = _view.DebugTurnDisplay;
+                _view.Render(StageBoard(9, 0, End, 8000, 8000), deferTurnDisplay: true);
+                fx.Play(new[]
+                {
+                    new DuelEvent { Kind = DuelEventKind.Phase, Player = 0, Amount = Draw }, new DuelEvent { Kind = DuelEventKind.Phase, Player = 0, Amount = Standby },
+                    new DuelEvent { Kind = DuelEventKind.Phase, Player = 0, Amount = Main1 }, new DuelEvent { Kind = DuelEventKind.Phase, Player = 0, Amount = End },
+                });
+                var ffEnd = _view.DebugTurnDisplay;
+                fx.Tempo = 1;
+                var want = new List<string> { "End", "", "Draw", "Standby", "Main 1", "Main 2", "End" };
+                Report($"S1-4f turn 7's End, turn 8 alone, then each phase a batch: the ring said {string.Join(" > ", seen.Select(x => x.Length == 0 ? "(none)" : x))} "
+                       + $"(want {string.Join(" > ", want.Select(x => x.Length == 0 ? "(none)" : x))}), header \"{animated.header}\"; fast-forwarded turn 9: "
+                       + $"\"{ffStart.ringPhase}\" at its start, \"{ffEnd.ringPhase}\" after its whole turn (want none, then End)",
+                    seen.SequenceEqual(want) && animated.header.EndsWith("End Phase") && ffStart.ringTurn == "Turn 9" && ffStart.ringPhase == ""
+                    && ffEnd.ringPhase == "End" && ffEnd.header.EndsWith("End Phase"));
             }
 
             // ==== S1-5a: a chain's callout fades 0.5 s after the chain ends =========================================================

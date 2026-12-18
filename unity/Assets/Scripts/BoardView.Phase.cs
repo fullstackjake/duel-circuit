@@ -219,6 +219,8 @@ namespace YgoCampaign.Game
         /// <summary>Shows a turn on the ring, the header and the lit plate (BoardFx calls it as a banner enters).</summary>
         public void ShowTurnState(int turn, int turnPlayer, ushort phase)
         {
+            // A new turn shows: the last turn's banner still sweeping out goes this frame (JAK-126; its own banner stays).
+            if (turn > _shownTurn) Fx?.NewTurnShown();
             _shownTurn = Math.Max(0, turn);
             _shownTurnPlayer = turnPlayer;
             _shownPhase = phase;
@@ -236,6 +238,18 @@ namespace YgoCampaign.Game
         /// <summary>A phase begins (its banner enters, or its time in the batch comes): same turn, that phase.</summary>
         public void ShowPhase(ushort phase) => ShowTurnState(_shownTurn, _shownTurnPlayer, phase);
 
+        /// <summary>
+        /// A phase began in the turn (BoardFx.Play: the batch's last turn message is a phase): the board's phase is that turn's
+        /// own from now on, so the new-turn latch ends (its End Phase is "End", not "no phase yet"). JAK-126 review.
+        /// </summary>
+        public void PhaseMoved()
+        {
+            if (DebugStage1Mutant != "latchend") _phaselessTurn = -1;
+        }
+
+        /// <summary>For checks: forget the new-turn latch (a probe of the duel's own board put it there).</summary>
+        public void DebugEndTurnLatch() => _phaselessTurn = -1;
+
         // The board keeps the last turn's phase (End) into a new turn until the core says which phase begins: a turn
         // shown at its start has no phase, and stays so until the board's phase changes (or a phase banner shows one).
         private int _phaselessTurn = -1;
@@ -251,8 +265,21 @@ namespace YgoCampaign.Game
             if (b == null) return;
             bool endphase = DebugStage1Mutant == "endphase"; // a check's mutant: the old turn's phase shows into the new turn
             if (newTurn && !endphase) { _phaselessTurn = b.Turn; _stalePhase = b.Phase; }
+            // The phase has moved on in that turn: from now on the board's phase is the turn's own (its own End Phase shows).
+            else if (b.Turn == _phaselessTurn && b.Phase != _stalePhase && DebugStage1Mutant != "latchend") _phaselessTurn = -1;
             bool phaseless = b.Turn == 0 || (!endphase && b.Turn == _phaselessTurn && b.Phase == _stalePhase);
             ShowTurnState(b.Turn, b.TurnPlayer, phaseless ? (ushort)0 : b.Phase);
+        }
+
+        /// <summary>
+        /// A replay jump or a skip to the next turn has drawn the board (a plain Render, synced from the board): when the jump
+        /// ended on a new turn (its last turn or phase message was NewTurn), the board still holds the last turn's phase (End),
+        /// so the new turn shows with no phase, as the duel's step shows it (JAK-126). The engine's BoardState is not touched.
+        /// </summary>
+        public void ShowJumpedTurn(bool endedOnNewTurn)
+        {
+            if (endedOnNewTurn) { if (DebugStage1Mutant != "jumpend") SyncTurnState(newTurn: true); }
+            else { PhaseMoved(); SyncTurnState(); } // it stopped on a phase: the board's phase is that turn's own
         }
 
         /// <summary>Writes the shown turn to the ring, the header and the lit plate.</summary>

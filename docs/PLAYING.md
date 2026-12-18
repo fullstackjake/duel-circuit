@@ -71,7 +71,7 @@ Duel Circuit plays like Master Duel: **click a card to act with it.**
 what happens to it: Special Summoned, Set, added to your hand or sent to the Graveyard. When an effect Special Summons
 several of your monsters, you do not answer one prompt per monster. One screen shows each monster with its position
 switch and its zone. Pick the positions and zones for all of them, then press **Confirm** once. On a controller, **A**
-flips a position switch or picks a monster up and puts it down on a zone, **X** or **Start** confirms, **B** cancels a
+flips a position switch or picks a monster up and puts it down on a zone, **X** confirms, **B** cancels a
 move you started, and **Y** reads the card the frame is on.
 
 **More tips:**

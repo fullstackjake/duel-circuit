@@ -386,7 +386,7 @@ namespace YgoCampaign.Game
             string? refused = mods.Length == 0 ? "-mods <an empty scratch folder> is required"
                 : IsGameModsFolder(mods) ? $"-mods is one of the game's own mods folders (\"{mods}\")"
                 : File.Exists(_campaign.SavePath) || _campaign.Profile != null ? $"-mods already holds a save (\"{_campaign.SavePath}\"): give a fresh scratch folder"
-                : PadRowsBad is string badRows ? $"-padrows {badRows} names no rows (editor, core, scenes, campaign, album, capsule or board)"
+                : PadRowsBad is string badRows ? $"-padrows {badRows} names no rows (editor, core, scenes, campaign, album, capsule, board or reveal)"
                 : null;
             if (refused != null)
             {

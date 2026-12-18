@@ -38,7 +38,14 @@ namespace YgoCampaign.Game
 
         private const float CalloutLife = 3f, CalloutFade = 0.35f, CalloutGap = 8, ChainScale = 1.25f, ChainWidth = 360;
         private const int MaxCallouts = 3;
-        private const float TextLeft = 108, TextRight = 14;
+        private const float TextRight = 14;
+        /// <summary>
+        /// The "Who" boxes (a callout's and a chain row's) are this much wider than stage 1 left them, and their neighbours
+        /// move over, so every 8-letter owner tag shows whole (JAK-127). `narrowwho`: a check's mutant puts the old sizes back.
+        /// </summary>
+        private static float WhoWiden => DebugStage1Mutant == "narrowwho" ? 0 : 10;
+        /// <summary>Where a callout's words start (after the number, the Who box and the card's thumb).</summary>
+        private static float TextLeft => 108 + WhoWiden;
         /// <summary>The least room a callout's card text keeps when it has to make way (three lines at the smallest size).</summary>
         private const float SqueezedText = 40;
         private readonly List<Callout> _callouts = new List<Callout>();
@@ -192,13 +199,13 @@ namespace YgoCampaign.Game
             stripe.sizeDelta = new Vector2(6, 0);
             Ui.Image(stripe, owner).raycastTarget = false;
 
-            var num = Ui.Text(TopLeft(rt, "N", 8, 10, 40, 44), link > 0 ? link.ToString() : "•", TextRole.Title, Ui.Hex("#FFC940"));
+            var num = Ui.Text(TopLeft(rt, "N", 8, 10, 40 + WhoWiden, 44), link > 0 ? link.ToString() : "•", TextRole.Title, Ui.Hex("#FFC940"));
             Typography.Strong(num);
-            // Whose play it is in words too, under its number (the stripe's color isn't the only sign).
-            // Its box keeps its size: a first name to 7 letters shows whole, a longer one is cut with "…" (design note B).
-            FitTag(Ui.Text(TopLeft(rt, "Who", 6, 55, 44, 18), OwnerTag(player), TextRole.Caption, new Color(0.8f, 0.84f, 0.92f)));
+            // Whose play it is in words too, under its number (the stripe's color isn't the only sign). 54 wide: a first name
+            // of 8 letters shows whole (JAK-127); a longer one is already cut to 7 and "…" by OwnerTags.Short.
+            FitTag(Ui.Text(TopLeft(rt, "Who", 6, 55, 44 + WhoWiden, 18), OwnerTag(player), TextRole.Caption, new Color(0.8f, 0.84f, 0.92f)));
 
-            var thumb = TopLeft(rt, "Art", 50, 12, 48, 70);
+            var thumb = TopLeft(rt, "Art", 50 + WhoWiden, 12, 48, 70);
             // The picture, else the plain card's thumb.
             CardFace.Draw(thumb.gameObject.AddComponent<RawImage>(), code, info, new Vector2(48, 70));
 
@@ -399,6 +406,14 @@ namespace YgoCampaign.Game
                 foreach (var c in _callouts) if (c.Rt != null) list.Add((c.Name, ScreenRect(c.Rt), c.Group.alpha));
                 return list;
             }
+        }
+
+        /// <summary>For checks: the newest callout's "Who" box (its text as drawn, and its width).</summary>
+        public (string text, float width) DebugCalloutWho()
+        {
+            var c = _callouts.LastOrDefault(x => x.Rt != null);
+            var who = c?.Rt.Find("Who")?.GetComponent<Text>();
+            return who == null ? ("", 0) : (who.text, who.rectTransform.rect.width);
         }
 
         /// <summary>For checks: a callout as an activation shows it, at any speed.</summary>

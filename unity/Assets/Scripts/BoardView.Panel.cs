@@ -303,6 +303,10 @@ namespace YgoCampaign.Game
             public DuelEventKind Kind;
             public LpChange Why;
             public float Scale = 1, Slide;
+            /// <summary>The lowest point of its glyphs below its pivot at scale 1, in plate units (negative).</summary>
+            public float GlyphBottom;
+            /// <summary>How far its outline and shadow draw below its glyphs at scale 1 (plate units).</summary>
+            public float EffectBelow;
         }
 
         private readonly List<LpHit> _hits = new List<LpHit>();
@@ -349,6 +353,43 @@ namespace YgoCampaign.Game
             }
         }
         private const float HitHold = 0.70f, HitEnd = 0.90f, HitPop = 0.12f, HitY = -104, HitSlide = 23;
+        /// <summary>The top of the LP bar in plate units (its segments sit at y -138, 12 high), and the gap a number keeps above it.</summary>
+        private const float BarTop = -138 + SegmentHeight / 2, BarGap = 1;
+
+        /// <summary>How far a text's Outline and Shadow effects draw past its glyphs (local units at scale 1), each side.</summary>
+        internal static (float left, float right, float down, float up) EffectReach(Text text)
+        {
+            float l = 0, r = 0, d = 0, u = 0;
+            foreach (var s in text.GetComponents<Shadow>())
+            {
+                if (!s.enabled) continue;
+                var v = s.effectDistance;
+                if (s is Outline) { l = Mathf.Max(l, Mathf.Abs(v.x)); r = Mathf.Max(r, Mathf.Abs(v.x)); d = Mathf.Max(d, Mathf.Abs(v.y)); u = Mathf.Max(u, Mathf.Abs(v.y)); }
+                else { l = Mathf.Max(l, -v.x); r = Mathf.Max(r, v.x); d = Mathf.Max(d, -v.y); u = Mathf.Max(u, v.y); }
+            }
+            return (l, r, d, u);
+        }
+
+        /// <summary>What a text draws on screen: its glyphs grown by its Outline and Shadow (scaled as it is).</summary>
+        internal static Rect DrawnRect(Text text)
+        {
+            var g = GlyphRect(text);
+            var (l, r, d, u) = EffectReach(text);
+            var t = text.rectTransform;
+            float sx = t.TransformVector(Vector3.right).magnitude, sy = t.TransformVector(Vector3.up).magnitude;
+            return Rect.MinMaxRect(g.xMin - l * sx, g.yMin - d * sy, g.xMax + r * sx, g.yMax + u * sy);
+        }
+
+        /// <summary>How far a text's glyphs reach below its pivot (plate units at scale 1), laid out once, as the text draws it.</summary>
+        private static float GlyphBottom(Text text)
+        {
+            var gen = new TextGenerator();
+            gen.Populate(text.text, text.GetGenerationSettings(text.rectTransform.rect.size));
+            if (gen.vertexCount == 0) return -text.fontSize * 0.5f;
+            float min = float.MaxValue;
+            foreach (var v in gen.verts) min = Mathf.Min(min, v.position.y);
+            return min / Mathf.Max(0.0001f, text.pixelsPerUnit);
+        }
 
         /// <summary>
         /// A hit (Damage, Cost or Recover) reaches player <paramref name="p"/>'s plate: its number, big at the chip's place,
@@ -358,11 +399,7 @@ namespace YgoCampaign.Game
         {
             if (p is not (0 or 1) || amount <= 0 || _plateRoot[p] == null) return;
             if (DebugStage1Mutant != "keepold") ClearLpNumbers(p); // the new hit is the news: the old number and chip go
-            // Damage with no reason from its batch: the board's (an attack's damage arrives in the batch after the attack, the
-            // board still in its battle: the sword). `nosword`: a check's mutant loses it.
-            if (why == LpChange.None && kind == DuelEventKind.Damage && _lastBoard != null && DebugStage1Mutant != "nosword"
-                && _lastBoard.Players[p].LastLpChange is LpChange.Battle or LpChange.Effect)
-                why = _lastBoard.Players[p].LastLpChange;
+            why = HitReason(p, kind, why);
             _hitSerial[p]++;
             var color = kind == DuelEventKind.Recover ? Ui.Hex("#7CE38B") : kind == DuelEventKind.Cost ? Ui.Hex("#FFB347") : Ui.Hex("#FF4D4D");
             int size = kind == DuelEventKind.Damage ? Mathf.RoundToInt(Mathf.Lerp(44, 62, Mathf.Clamp01(amount / 4000f))) : 44;
@@ -383,9 +420,48 @@ namespace YgoCampaign.Game
                 Player = p, Rt = rt, Text = text, Start = Time.unscaledTime, Duration = HitEnd * Mathf.Max(0.05f, tempo),
                 Size = size, Amount = amount, Kind = kind, Why = why,
             };
+            hit.GlyphBottom = GlyphBottom(text);
+            hit.EffectBelow = EffectReach(text).down;
             _hits.Add(hit);
             _arrow.HideReadout(); // the prediction is over: the number is the news (A7)
             StepHit(hit, Time.unscaledTime); // on screen this frame, in place
+        }
+
+        /// <summary>
+        /// Damage with no reason from its batch: the board's (an attack's damage arrives in the batch after the attack, the
+        /// board still in its battle: the sword). `nosword`: a check's mutant loses it.
+        /// </summary>
+        private LpChange HitReason(int p, DuelEventKind kind, LpChange why)
+        {
+            if (why == LpChange.None && kind == DuelEventKind.Damage && _lastBoard != null && DebugStage1Mutant != "nosword"
+                && _lastBoard.Players[p].LastLpChange is LpChange.Battle or LpChange.Effect)
+                return _lastBoard.Players[p].LastLpChange;
+            return why;
+        }
+
+        /// <summary>
+        /// Nothing animates (fast-forward, BoardFx.Play at Tempo 0): each player's chip shows the damage dealt, the last Damage,
+        /// Cost or Recover event of the batch for them (its amount and reason, as when its number lands at normal speed), not
+        /// the LP change the render showed ("−1200" with the sword at 300 LP, not "−300"). JAK-126. `lpdelta`: a check's mutant.
+        /// </summary>
+        public void LandHitsNow(IReadOnlyList<DuelEvent> events)
+        {
+            if (DebugStage1Mutant == "lpdelta") return;
+            bool inBattle = false;
+            var last = new (DuelEventKind kind, int amount, LpChange why)?[2];
+            foreach (var e in events)
+            {
+                if (e.Kind == DuelEventKind.Attack) inBattle = true;
+                else if (e.Kind is DuelEventKind.AttackOver or DuelEventKind.Phase or DuelEventKind.NewTurn) inBattle = false;
+                else if (e.Kind is DuelEventKind.Damage or DuelEventKind.Cost or DuelEventKind.Recover && e.Amount > 0 && e.Player is 0 or 1)
+                    last[e.Player] = (e.Kind, e.Amount, e.Kind == DuelEventKind.Damage && inBattle ? LpChange.Battle : LpChange.None);
+            }
+            for (int p = 0; p < 2; p++)
+                if (last[p] is { } hit)
+                {
+                    ClearLpNumbers(p); // a number still in flight from a batch before: it would land later with the old amount
+                    LandHit(p, hit.kind, hit.amount, HitReason(p, hit.kind, hit.why));
+                }
         }
 
         /// <summary>
@@ -477,7 +553,14 @@ namespace YgoCampaign.Game
             // With Reduced motion it stays where it began instead (no drift as the number rolls).
             if (float.IsNaN(hit.StillX)) hit.StillX = _chip[hit.Player].anchoredPosition.x;
             float x = calm ? hit.StillX : _chip[hit.Player].anchoredPosition.x;
-            hit.Rt.anchoredPosition = new Vector2(x + slide, HitY); // plate space, as the chip's
+            // The pop grows it about its middle: lifted as much as it grows past the LP bar's top, so nothing it draws (glyphs,
+            // outline, shadow) touches the bar (JAK-126; at 1920x1080 the 1.5 pop grazed it). `grazebar`: a check's mutant leaves it where it was.
+            // While it pops, its outline and shadow count too. Settled (from the pop's end) only its glyphs do: at scale 1 a
+            // 62-size number with its shadow is taller than the room between the bar and the name tab, and the name tab wins.
+            // Reduced motion: no pop, so it never moves (it stays where it settles).
+            float effects = u < HitPop && !calm ? Mathf.Clamp01((HitPop - u) / (HitPop * 0.25f)) : 0;
+            float lift = DebugStage1Mutant == "grazebar" ? 0 : Mathf.Max(0, BarTop + BarGap - (HitY + scale * (hit.GlyphBottom - effects * hit.EffectBelow)));
+            hit.Rt.anchoredPosition = new Vector2(x + slide, HitY + lift); // plate space, as the chip's
             hit.Rt.localScale = Vector3.one * scale;
         }
 
@@ -508,6 +591,37 @@ namespace YgoCampaign.Game
                 list.Add(("chip", _chipText[p].text, ScreenRect(_chip[p]), _chipFade[p].alpha, 1));
             return list;
         }
+
+        /// <summary>
+        /// For checks: plate <paramref name="p"/>'s big numbers placed as at <paramref name="u"/> seconds into their hit (tempo 1;
+        /// 0: the pop's peak, scale 1.5), laid out now, with what they draw on screen (glyphs, outline, shadow) and scale. The next frame carries on from there.
+        /// </summary>
+        public List<(string text, Rect rect, float scale)> DebugHitsAt(int p, float u)
+        {
+            float now = Time.unscaledTime;
+            foreach (var hit in _hits)
+                if (hit.Player == p && hit.Rt != null)
+                {
+                    hit.Start = now - u / HitEnd * hit.Duration;
+                    StepHit(hit, now);
+                }
+            Canvas.ForceUpdateCanvases();
+            var list = new List<(string, Rect, float)>();
+            foreach (var hit in _hits)
+                if (hit.Player == p && hit.Rt != null) list.Add((hit.Text.text, DrawnRect(hit.Text), hit.Scale));
+            return list;
+        }
+
+        /// <summary>For checks: plate <paramref name="p"/>'s LP bar (its eight segments) on screen.</summary>
+        public Rect DebugLpBarRect(int p)
+        {
+            var r = ScreenRect((RectTransform)_segFill[p][0].transform.parent);
+            foreach (var fill in _segFill[p]) { var s = ScreenRect((RectTransform)fill.transform.parent); r = Rect.MinMaxRect(Mathf.Min(r.xMin, s.xMin), Mathf.Min(r.yMin, s.yMin), Mathf.Max(r.xMax, s.xMax), Mathf.Max(r.yMax, s.yMax)); }
+            return r;
+        }
+
+        /// <summary>For checks: plate <paramref name="p"/>'s name as drawn (its text, font size and glyphs on screen).</summary>
+        public (string text, int size, Rect glyphs) DebugPlateName(int p) => (_plateName[p].text, _plateName[p].fontSize, GlyphRect(_plateName[p]));
 
         /// <summary>For checks: both plates at these LP at once (as a duel starts), with no number or chip up.</summary>
         public void DebugResetLp(int lp0, int lp1)
@@ -557,7 +671,9 @@ namespace YgoCampaign.Game
             var name = _names[p];
             var amp = name.IndexOf(" & ", StringComparison.Ordinal);
             var who = amp > 0 ? name.Substring(0, amp) : name;
-            _plateName[p].text = who.Length > 18 ? $"<size=18>{who}</size>" : who.Length > 13 ? $"<size=22>{who}</size>" : who;
+            if (DebugStage1Mutant == "longname") // the name as it was: sized by its length, never cut (a long one left the plate)
+                _plateName[p].text = who.Length > 18 ? $"<size=18>{who}</size>" : who.Length > 13 ? $"<size=22>{who}</size>" : who;
+            else FitPlateName(p, who);
             float tab = Mathf.Min(_plateName[p].preferredWidth + 30, 260);
             _nameTab[p].rectTransform.sizeDelta = new Vector2(tab, 36);
             _nameTab[p].SetPoints(Slanted(tab, 36, 10));
@@ -599,6 +715,28 @@ namespace YgoCampaign.Game
             _crack[p].SetActive(defeated);
             if (_portraitBase[p] is RawImage portrait && portrait != null)
                 portrait.color = defeated ? new Color(0.42f, 0.42f, 0.46f, 1) : Color.white;
+        }
+
+        /// <summary>The room for a plate's name: from x -162 to 68, so its tab (+30) ends before the Turn tag (x 92).</summary>
+        private const float NameRoom = 230;
+        private readonly string?[] _plateNameFitted = new string?[2];
+
+        /// <summary>
+        /// A plate's name on one line in its room: its size by length as before (Heading, 22 past 13 letters, 18 past 18), then
+        /// smaller to the floor, then cut with "…" (JAK-127: a 52-letter name ran past the plate and under the Turn tag).
+        /// Fitted once per name (DrawPanel runs every frame of an LP roll).
+        /// </summary>
+        private void FitPlateName(int p, string who)
+        {
+            var t = _plateName[p];
+            if (_plateNameFitted[p] == who && t.rectTransform.sizeDelta.x == NameRoom) return;
+            _plateNameFitted[p] = who;
+            t.rectTransform.sizeDelta = new Vector2(NameRoom, t.rectTransform.sizeDelta.y);
+            int heading = UiTheme.Size(TextRole.Heading);
+            t.resizeTextForBestFit = false;
+            t.fontSize = who.Length > 18 ? Mathf.Min(heading, 18) : who.Length > 13 ? Mathf.Min(heading, 22) : heading;
+            t.text = who;
+            Ui.OneLine(t, UiTheme.Floor);
         }
 
         /// <summary>Each frame: the change chip fades, low LP pulses, and the active panel is lit while the other dims.</summary>

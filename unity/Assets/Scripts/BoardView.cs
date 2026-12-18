@@ -57,6 +57,31 @@ namespace YgoCampaign.Game
             Ui.OneLine(t, UiTheme.Floor);
             return t;
         }
+        /// <summary>For checks: the chain panel's Who boxes, top row first (their text as drawn, and their width).</summary>
+        public List<(string text, float width)> DebugChainWho()
+        {
+            var list = new List<(string, float)>();
+            if (_chainPanel == null) return list;
+            foreach (var t in _chainPanel.GetComponentsInChildren<Text>())
+                if (t.name == "Who") list.Add((t.text, t.rectTransform.rect.width));
+            return list;
+        }
+
+        /// <summary>For checks: how many chain rows have their Who box over the row's owner stripe (0 when all are clear).</summary>
+        public int DebugChainWhoOverStripe()
+        {
+            int over = 0;
+            if (_chainPanel == null) return over;
+            foreach (var t in _chainPanel.GetComponentsInChildren<Text>())
+            {
+                if (t.name != "Who") continue;
+                var stripe = t.transform.parent.Find("Owner") as RectTransform;
+                var rt = t.rectTransform;
+                if (stripe != null && rt.anchoredPosition.x - rt.rect.width / 2 < stripe.anchoredPosition.x + stripe.rect.width / 2) over++;
+            }
+            return over;
+        }
+
         private string[] _deckNames = { "", "" };
         private Text _bannerQuote = null!;
         private RectTransform _bannerRoot = null!;
@@ -207,6 +232,10 @@ namespace YgoCampaign.Game
             if (links.Count == 0) return;
             if (links.Count >= 2) ChainShown?.Invoke(links.Count);
             const float rowH = 50, tallRowH = 72, width = 360, textW = 176, gap = 4;
+            // The Who box 10 wider (JAK-127): its number stays centred over it and the thumb moves over (clear of the box, into
+            // the gap before the words: the words keep their room, so a two-target line still reads whole).
+            // The box also starts 5 right of where it did, clear of the row's owner stripe (an 8-letter tag fills the box).
+            float widen = WhoWiden, whoShift = widen > 0 ? 5 : 0, thumbShift = widen > 0 ? 14 + whoShift : 0;
             var ordered = links.OrderByDescending(l => l.Number).ToList();
             // Each row's second line first (its targets, else for the newest link what the effect does): a row grows to two
             // lines when the line needs them, so a second target is never cut off after its comma.
@@ -249,16 +278,22 @@ namespace YgoCampaign.Game
                 subRt.anchoredPosition = new Vector2(7, twoLines ? -inner / 2 + subH / 2 + 3 : -11 - (inner - (rowH - gap)) / 2);
                 var edge = Ui.Placed("Owner", row, new Vector2(-(width - 8) / 2 + 2, 0), new Vector2(4, inner));
                 Ui.Image(edge, l.Controller == HumanSeat || (HumanSeat < 0 && l.Controller == 0) ? Ui.Hex("#4FA3FF") : Ui.Hex("#FF5A5A")).raycastTarget = false;
-                var num = Ui.Text(Ui.Placed("N", row, new Vector2(-(width - 8) / 2 + 20, 5), new Vector2(28, 24)), l.Number.ToString(), TextRole.Body, Ui.Hex("#FFC940"));
+                var num = Ui.Text(Ui.Placed("N", row, new Vector2(-(width - 8) / 2 + 20 + widen / 2 + whoShift, 5), new Vector2(28, 24)), l.Number.ToString(), TextRole.Body, Ui.Hex("#FFC940"));
                 Typography.Strong(num);
                 num.raycastTarget = false;
                 // Whose link it is in words too, under its number (the stripe's color isn't the only sign).
-                var who = Ui.Text(Ui.Placed("Who", row, new Vector2(-(width - 8) / 2 + 21, -14), new Vector2(42, 17)), OwnerTag(l.Controller), TextRole.Caption, new Color(0.8f, 0.84f, 0.92f));
-                who.font = Typography.Font(Face.Condensed); // a name when watching ("SUMIRE"): condensed, then cut with "…"
-                Typography.Strong(who);
-                Ui.OneLine(who);
+                var who = Ui.Text(Ui.Placed("Who", row, new Vector2(-(width - 8) / 2 + 21 + widen / 2 + whoShift, -14), new Vector2(42 + widen, 17)), OwnerTag(l.Controller), TextRole.Caption, new Color(0.8f, 0.84f, 0.92f));
+                // A name when watching ("SHEPHERD"): the owner tags' own recipe (condensed, to the floor, then "…"), as in the
+                // callout's box; the bold face cut 8-letter tags at 1920x1080 even in the wider box (JAK-127). `narrowwho`: as it was.
+                if (DebugStage1Mutant == "narrowwho")
+                {
+                    who.font = Typography.Font(Face.Condensed);
+                    Typography.Strong(who);
+                    Ui.OneLine(who);
+                }
+                else FitTag(who);
                 who.raycastTarget = false;
-                var thumb = Ui.Placed("Art", row, new Vector2(-(width - 8) / 2 + 52, 0), new Vector2(27, 39));
+                var thumb = Ui.Placed("Art", row, new Vector2(-(width - 8) / 2 + 52 + thumbShift, 0), new Vector2(27, 39));
                 if (l.Code != 0)
                 {
                     // The picture, else the plain card's thumb (its kind's colour and glyph).

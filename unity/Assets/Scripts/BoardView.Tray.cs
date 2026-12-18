@@ -1049,11 +1049,11 @@ namespace YgoCampaign.Game
             return other.seg != null ? other.seg : col.Chip ?? _formConfirm;
         }
 
-        /// <summary>X or Start: Confirm (disabled: the deny sound). True: the press is taken.</summary>
+        /// <summary>X: Confirm (disabled: the deny sound). True: the press is taken. Start is pause, never Confirm (decision 12).</summary>
         private bool FormPadConfirm()
         {
             if (DebugRevealMutant == "p:noconfirm") return false;
-            // Only a form the player can see: during the fan, Check Field or the ▼, X and Start do what they do today.
+            // Only a form the player can see: during the fan, Check Field or the ▼, X does what it does today.
             if (DebugRevealMutant == "p:blindconfirm" ? !FormShown : !FormLive) return false;
             FormConfirm();
             return true;

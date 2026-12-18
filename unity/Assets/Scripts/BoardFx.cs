@@ -153,6 +153,7 @@ namespace YgoCampaign.Game
             _board.DropHitsInFlight(); // a jump (replay skip, a skip's end, a new duel): no old number lands on the new board
             _badgePlace.Clear();
             _board.ClearTrays(); // a jump or a new duel: no tray stays (the caller redraws them from the tracker)
+            if (BoardView.DebugStage1Mutant != "oldbanner") DropBanners(all: true); // gone this frame, not at the frame's end
             for (int i = _layer.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_layer.GetChild(i).gameObject);
             _cards.anchoredPosition = Vector2.zero;
         }
@@ -182,6 +183,13 @@ namespace YgoCampaign.Game
         /// <summary>Animates what just happened (the events since the last redraw), in order.</summary>
         public void Play(IReadOnlyList<DuelEvent> events)
         {
+            // A batch whose last turn message is a phase: the board's phase is the turn's own now (BoardView.PhaseMoved).
+            for (int i = events.Count - 1; i >= 0; i--)
+                if (events[i].Kind is DuelEventKind.NewTurn or DuelEventKind.Phase)
+                {
+                    if (events[i].Kind == DuelEventKind.Phase) _board.PhaseMoved();
+                    break;
+                }
             if (Tempo <= 0)
             {
                 // Fast forward: finish anything in flight so cards end up in place.
@@ -193,6 +201,7 @@ namespace YgoCampaign.Game
                 if (events.Any(e => e.Kind == DuelEventKind.ChainEnd)) RemoveChainMarks();
                 // Nothing animates, so nothing waits: the LP chips, the turn shown and old callouts all catch up now (JAK-94).
                 _board.FlushChips(null);
+                _board.LandHitsNow(events); // the chip says the damage dealt, as at normal speed (not the LP change)
                 if (BoardView.DebugStage1Mutant != "nosync")
                 {
                     _turnApplied = ++_turnSeq; // nothing scheduled before this may move the turn shown back
@@ -1258,12 +1267,18 @@ namespace YgoCampaign.Game
             var label = Ui.Text(Ui.Stretched("T", rt, Vector2.zero, Vector2.one), text, TextRole.Display, new Color(1, 1, 1, 0));
             Typography.Strong(label);
             label.gameObject.AddComponent<Outline>().effectDistance = new Vector2(3, -3);
+            var banner = new Banner { Rt = rt, Label = label, Text = text };
             Animate(delay, duration, t =>
             {
-                // Its first animated frame is the frame it enters: the turn shown moves on with it (JAK-94 item 4).
+                if (banner.Dead) return; // a newer banner or a new turn took its place (DropBanners)
+                // Its first animated frame is the frame it enters: the turn shown moves on with it (JAK-94 item 4). An older
+                // banner still sweeping out goes that frame (JAK-126: the last turn's END PHASE under the new turn's).
                 if (!begun)
                 {
                     begun = true;
+                    if (BoardView.DebugStage1Mutant != "oldbanner") DropBanners(all: true);
+                    banner.Entered = Time.frameCount;
+                    _banners.Add(banner);
                     _bannerLabel = label;
                     _bannerText = text;
                     onEnter?.Invoke();
@@ -1278,17 +1293,69 @@ namespace YgoCampaign.Game
                 label.color = new Color(1, 1, 1, a);
             }, () =>
             {
+                _banners.Remove(banner);
                 if (_bannerLabel == label) { _bannerLabel = null; _bannerText = ""; }
-                UnityEngine.Object.Destroy(rt.gameObject);
+                if (rt != null) UnityEngine.Object.Destroy(rt.gameObject);
             });
             return duration * 0.85f;
         }
 
+        /// <summary>A phase or turn banner that has entered and not yet swept out.</summary>
+        private sealed class Banner
+        {
+            public RectTransform Rt = null!;
+            public Text Label = null!;
+            public string Text = "";
+            public int Entered;
+            public bool Dead;
+        }
+
+        private readonly List<Banner> _banners = new List<Banner>();
         private Text? _bannerLabel;
         private string _bannerText = "";
 
+        /// <summary>
+        /// The banners up go at once (hidden this frame, destroyed at its end): every one (<paramref name="all"/>: a newer banner
+        /// enters, Clear), or those that entered before this frame (the turn shown moves to a new turn: BoardView.ShowTurnState;
+        /// the new turn's own banner, entering this frame, stays).
+        /// </summary>
+        internal void DropBanners(bool all)
+        {
+            for (int i = _banners.Count - 1; i >= 0; i--)
+            {
+                var b = _banners[i];
+                if (!all && b.Entered >= Time.frameCount) continue;
+                b.Dead = true;
+                _banners.RemoveAt(i);
+                if (b.Rt != null)
+                {
+                    b.Rt.gameObject.SetActive(false);
+                    UnityEngine.Object.Destroy(b.Rt.gameObject);
+                }
+                if (_bannerLabel == b.Label) { _bannerLabel = null; _bannerText = ""; }
+            }
+        }
+
+        /// <summary>The turn shown moves on to a new turn: an older banner still sweeping out goes (JAK-126).</summary>
+        internal void NewTurnShown()
+        {
+            if (BoardView.DebugStage1Mutant != "oldbanner") DropBanners(all: false);
+        }
+
         /// <summary>For checks: the newest phase or turn banner that has entered (its text and alpha), "" when none is up.</summary>
         public (string text, float alpha) DebugBanner => _bannerLabel != null ? (_bannerText, _bannerLabel.color.a) : ("", 0f);
+
+        /// <summary>For checks: every phase or turn banner drawn now (entered, not gone), oldest first, with its alpha.</summary>
+        public List<(string text, float alpha)> DebugBanners
+        {
+            get
+            {
+                var list = new List<(string, float)>();
+                foreach (var b in _banners)
+                    if (!b.Dead && b.Rt != null && b.Rt.gameObject.activeInHierarchy) list.Add((b.Text, b.Label.color.a));
+                return list;
+            }
+        }
 
         private float PhaseBanner(DuelEvent e, float delay, Action? onEnter = null)
         {

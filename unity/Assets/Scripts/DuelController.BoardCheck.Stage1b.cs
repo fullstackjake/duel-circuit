@@ -389,6 +389,113 @@ namespace YgoCampaign.Game
                 _view.Render(Full(0, false));
             }
 
+            // ==== S1-6c: every character's tag shows whole in a callout's Who box and a chain row's (JAK-127) =====================
+            {
+                int hiddenBefore = _view.HiddenSeat;
+                var (namesBefore, decksBefore) = _view.DebugNames;
+                namesBefore = (string[])namesBefore.Clone();
+                decksBefore = (string[])decksBefore.Clone();
+                var cast = Ygo.Engine.AI.Personality.LoadFolder(FindDataFolder("personalities", "personalities"))
+                    .Select(c => c.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
+                _view.HiddenSeat = -1; // watching: the tags are first names
+                var cut = new List<string>();
+                int drawn = 0, eights = 0;
+                float calloutBox = 0, rowBox = 0;
+                var link = new TrackedLink { Number = 1, Code = monsters[0], Controller = 0, Location = Location.MZone, Sequence = 2, State = LinkState.Resolving };
+                var noLinks = new List<TrackedLink>();
+                foreach (var (w, h) in new[] { (1280, 720), (1280, 800), (1920, 1080) })
+                {
+                    yield return Resize(w, h);
+                    yield return UseLayout(false);
+                    yield return Begin(Full(0, false));
+                    int n = 0;
+                    foreach (var name in cast)
+                    {
+                        string want = OwnerTags.Short(name);
+                        if (w == 1280 && h == 720 && want.Length == 8 && !want.EndsWith("…")) eights++;
+                        _view.SetPlayerName(0, name, "Staged");
+                        _view.DebugCallout(monsters[0], 0, 1);
+                        var callout = _view.DebugCalloutWho();
+                        _view.ClearCallouts();
+                        _view.ShowChain(noLinks);
+                        _view.ShowChain(new List<TrackedLink> { link });
+                        var rows = _view.DebugChainWho();
+                        drawn++;
+                        calloutBox = callout.width;
+                        if (callout.text != want) cut.Add($"{w}x{h} callout \"{callout.text}\" for {name} (want \"{want}\")");
+                        if (rows.Count != 1) cut.Add($"{w}x{h} {rows.Count} chain rows for {name}");
+                        else
+                        {
+                            rowBox = rows[0].width;
+                            if (rows[0].text != want) cut.Add($"{w}x{h} chain row \"{rows[0].text}\" for {name} (want \"{want}\")");
+                            else if (n == 0 && _view.DebugChainWhoOverStripe() > 0) cut.Add($"{w}x{h} chain row's Who box is over its owner stripe");
+                        }
+                        if (++n % 20 == 0) yield return null;
+                    }
+                    if (w == 1920)
+                    {
+                        // A shot: the widest 8-letter tag in both boxes.
+                        _view.SetPlayerName(0, "Shepherd Wren", "Staged");
+                        _view.DebugCallout(monsters[0], 0, 1);
+                        _view.ShowChain(noLinks);
+                        _view.ShowChain(new List<TrackedLink> { link });
+                        yield return Wait(0.4f);
+                        yield return Shot($"s1-whoboxes-{w}x{h}");
+                        _view.ClearCallouts();
+                    }
+                }
+                _view.ShowChain(noLinks);
+                _view.HiddenSeat = hiddenBefore;
+                for (int p = 0; p < 2; p++) _view.SetPlayerName(p, namesBefore[p], decksBefore[p]);
+                Report($"S1-6c all {cast.Count} character tags (OwnerTags.Short of personalities/*.profile names; {eights} of 8 letters) drawn whole in a callout's Who box "
+                       + $"({calloutBox:0} wide) and a chain row's ({rowBox:0} wide) at 1280x720, 1280x800 and 1920x1080 ({drawn} drawn, {cut.Count} cut)"
+                       + (cut.Count > 0 ? ": " + string.Join("; ", cut.Take(6)) : ""),
+                    cut.Count == 0 && cast.Count >= 113 && drawn == cast.Count * 3);
+            }
+
+            // ==== S1-6d: a 52-letter player name shrinks, then is cut, inside its plate and clear of the Turn tag (JAK-127) =========
+            {
+                const string LongName = "Wilhelmina Bartholomew Featherstonehaughs-Montgomery";
+                var (namesBefore, decksBefore) = _view.DebugNames;
+                namesBefore = (string[])namesBefore.Clone();
+                decksBefore = (string[])decksBefore.Clone();
+                var problems = new List<string>();
+                string seen = "";
+                int measured = 0;
+                foreach (var (w, h) in new[] { (1280, 720), (1280, 800), (1920, 1080) })
+                {
+                    yield return Resize(w, h);
+                    foreach (bool dev in new[] { false, true })
+                    {
+                        yield return UseLayout(dev);
+                        _view.SetPlayerName(0, LongName, "Staged");
+                        yield return Begin(Full(0, false)); // seat 0's turn: its Turn tag is up
+                        yield return null;
+                        var (text, size, glyphs) = _view.DebugPlateName(0);
+                        var (pane, _, tab, turnTag) = _view.DebugPlateRects(0);
+                        var where = $"{w}x{h} {(dev ? "developer" : "play")} layout";
+                        measured++;
+                        seen = $"\"{text}\" at {size}";
+                        var wrong = new List<string>();
+                        if (!Inside(glyphs, pane, Tol)) wrong.Add($"glyphs {Fmt(glyphs)} outside the plate {Fmt(pane)}");
+                        if (!Inside(tab, pane, Tol)) wrong.Add($"name tab {Fmt(tab)} outside the plate {Fmt(pane)}");
+                        if (_view.ActivePanel != 0) wrong.Add("the Turn tag is not up");
+                        if (Hits(glyphs, turnTag)) wrong.Add($"glyphs {Fmt(glyphs)} under the Turn tag {Fmt(turnTag)}");
+                        if (Hits(tab, turnTag)) wrong.Add($"name tab {Fmt(tab)} under the Turn tag {Fmt(turnTag)}");
+                        if (size < UiTheme.Floor) wrong.Add($"font {size}");
+                        if (!text.EndsWith("…") || !LongName.StartsWith(text.TrimEnd('…'))) wrong.Add($"drawn \"{text}\" (want the name's start and \"…\")");
+                        if (wrong.Count > 0) problems.Add($"{where}: {string.Join(", ", wrong)}");
+                        if (!dev && w == 1920) yield return Shot($"s1-longname-{w}x{h}");
+                    }
+                }
+                for (int p = 0; p < 2; p++) _view.SetPlayerName(p, namesBefore[p], decksBefore[p]);
+                _view.Render(Full(0, false));
+                Report($"S1-6d a {LongName.Length}-letter name ({seen}) stays inside its plate, its tab too, clear of the Turn tag, at the floor or above, "
+                       + $"cut with \"…\" at 1280x720, 1280x800 and 1920x1080, both layouts ({measured} of 6 measured)"
+                       + (problems.Count > 0 ? ": " + string.Join("; ", problems.Take(6)) : ""),
+                    problems.Count == 0 && measured == 6 && LongName.Length == 52);
+            }
+
             // ==== S1-7b: speech bubbles between the plates ======================================================================
             const string Said = "Down to pocket change, friend. Still enough to pay you back!"; // 60 characters
             {
