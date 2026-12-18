@@ -71,12 +71,35 @@ namespace Ygo.Engine.AI
         public double NegatedCardCost { get; set; } = 600;
 
         public int Decisions { get; private set; }
-        public int Rollouts { get; private set; }
-        /// <summary>Rollouts whose replay didn't reproduce the duel (that decision goes unplanned).</summary>
-        public int DivergedRollouts { get; private set; }
+        /// <summary>
+        /// Rollouts started. Since JAK-118 a decision's rollouts run side by side, so this also counts rollouts of later
+        /// candidates that one after the other would never have started (an earlier candidate's rollout came back unplayable
+        /// and the decision went unplanned); the choice is the same.
+        /// </summary>
+        public int Rollouts => _rollouts;
+        /// <summary>Rollouts whose replay didn't reproduce the duel (that decision goes unplanned); counted as <see cref="Rollouts"/> is.</summary>
+        public int DivergedRollouts => _divergedRollouts;
+        private int _rollouts, _divergedRollouts;
+
+        /// <summary>
+        /// How many of one decision's rollouts may run at once, each in its own scratch duel (JAK-118). Every rollout replays the
+        /// whole duel from its first answer, so late in a long duel one rollout takes 0.3 s and more (c2017: 96% of the
+        /// planner's time was that replay), and a decision tries up to 12 lines, most of them twice. The rollouts don't depend on
+        /// each other: run side by side and read back in order, they give the same scores, so the same choice, in less time.
+        /// 1: one after the other, as before.
+        /// </summary>
+        public static int RolloutThreads { get; set; } = Math.Max(1, Math.Min(8, Environment.ProcessorCount));
 
         /// <summary>Process-wide timing, for reporting how long planning takes per decision.</summary>
         public static long TotalDecisions, TotalMilliseconds, SlowestMilliseconds;
+        /// <summary>
+        /// Process-wide rollout cost, for reporting (JAK-118): Stopwatch ticks spent creating scratch duels and replaying the
+        /// answers so far, and ticks and runner steps spent after the planned answer (the rest of the turn).
+        /// </summary>
+        public static long CreateTicks, ReplayTicks, TailTicks, TailSteps;
+        /// <summary>Process-wide, for tests: the most rollouts that were running at once, and how many are running now.</summary>
+        public static int PeakConcurrentRollouts;
+        private static int _runningRollouts;
 
         /// <summary>The planned duelist's removal-timing sense (see SmartDuelist.UseRemovalTiming): off only for the A/B that measures it.</summary>
         public bool RemovalTiming { get; set; } = true;
@@ -296,17 +319,46 @@ namespace Ygo.Engine.AI
                 : 0;
             var scored = new List<(Candidate c, double score)>();
             double lethalCharge = double.MaxValue;
-            foreach (var c in candidates.Take(MaxCandidates))
+            // Every candidate's rollouts first (candidates side by side, see RolloutThreads; its plain rollout, then the one with
+            // its first interruptible step negated), then the scores in candidate order, as before.
+            var tried = candidates.Take(MaxCandidates).ToList();
+            var plains = new double?[tried.Count];
+            var firsts = new uint[tried.Count];
+            var interrupteds = new double?[tried.Count];
+            var failures = new Exception?[tried.Count * 2];
+            RunEach(tried.Count, k =>
             {
-                var plain = Rollout(c, prompt, me, blocked: 0, out var firstInterruptible, alone);
-                if (plain == null) return null;
-                double score = plain.Value - c.Risk;
-                double? interruptedScore = null;
-                if (interruptChance > 0 && firstInterruptible != 0)
+                try { plains[k] = Rollout(tried[k], prompt, me, blocked: 0, out firsts[k], alone); }
+                catch (Exception e) { failures[2 * k] = e; return; }
+                if (plains[k] != null && interruptChance > 0 && firsts[k] != 0)
                 {
-                    var interrupted = Rollout(c, prompt, me, firstInterruptible, out _, alone);
-                    if (interrupted == null) return null;
-                    interruptedScore = interrupted.Value;
+                    try { interrupteds[k] = Rollout(tried[k], prompt, me, firsts[k], out _, alone); }
+                    catch (Exception e) { failures[2 * k + 1] = e; }
+                }
+            });
+            // The outcome one after the other would have had: walk the rollouts in candidate order (each plain rollout, then its
+            // interrupted one); the first unplayable rollout leaves the decision unplanned, the first exception is rethrown, and
+            // whatever came after either is ignored as if it never ran.
+            for (int k = 0; k < tried.Count; k++)
+            {
+                if (failures[2 * k] is Exception plainFailure) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(plainFailure).Throw();
+                if (plains[k] == null) return null;
+                if (interruptChance > 0 && firsts[k] != 0)
+                {
+                    if (failures[2 * k + 1] is Exception interruptedFailure) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(interruptedFailure).Throw();
+                    if (interrupteds[k] == null) return null;
+                }
+            }
+            for (int k = 0; k < tried.Count; k++)
+            {
+                var c = tried[k];
+                var plain = plains[k];
+                double score = plain!.Value - c.Risk;
+                double? interruptedScore = null;
+                if (interruptChance > 0 && firsts[k] != 0)
+                {
+                    var interrupted = interrupteds[k];
+                    interruptedScore = interrupted!.Value;
                     score = (1 - interruptChance) * score
                             + interruptChance * (interrupted.Value - c.Risk - NegatedCardCost);
                 }
@@ -332,6 +384,29 @@ namespace Ygo.Engine.AI
                     }
                 }
             return scored;
+        }
+
+        /// <summary>
+        /// Runs <paramref name="body"/> for 0 .. <paramref name="count"/> - 1, up to <see cref="RolloutThreads"/> at once. Each call
+        /// writes only its own slot, so the order they finish in changes nothing. Bodies keep their own exceptions (see
+        /// ScoreCandidates); one that escapes anyway comes out as itself.
+        /// </summary>
+        private static void RunEach(int count, Action<int> body)
+        {
+            int threads = Math.Min(RolloutThreads, count);
+            if (threads <= 1)
+            {
+                for (int k = 0; k < count; k++) body(k);
+                return;
+            }
+            try
+            {
+                System.Threading.Tasks.Parallel.For(0, count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = threads }, body);
+            }
+            catch (AggregateException e) when (e.InnerExceptions.Count > 0)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerExceptions[0]).Throw();
+            }
         }
 
         /// <summary>
@@ -451,9 +526,20 @@ namespace Ygo.Engine.AI
         /// </summary>
         private double? Rollout(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone = false)
         {
-            Rollouts++;
+            System.Threading.Interlocked.Increment(ref _rollouts);
+            int running = System.Threading.Interlocked.Increment(ref _runningRollouts);
+            for (int peak = PeakConcurrentRollouts; running > peak; peak = PeakConcurrentRollouts)
+                System.Threading.Interlocked.CompareExchange(ref PeakConcurrentRollouts, running, peak);
+            try { return RolloutCore(candidate, current, me, blocked, out firstInterruptible, alone); }
+            finally { System.Threading.Interlocked.Decrement(ref _runningRollouts); }
+        }
+
+        private double? RolloutCore(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone)
+        {
             uint first = 0;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(), tExhausted = 0;
             using var duel = _recipe.Create();
+            System.Threading.Interlocked.Add(ref CreateTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
             var ctx = new DuelContext(duel, _recipe.Cards);
             bool deferCandidate = blocked != 0 && IsActivationOf(candidate.Response, current, blocked);
             var feed = new ReplayFeed(_log.Responses, candidate, current, deferCandidate);
@@ -489,6 +575,7 @@ namespace Ygo.Engine.AI
                 while (!turnOver && runner.Step())
                 {
                     if (feed.Diverged) break;
+                    if (feed.Exhausted && tExhausted == 0) tExhausted = System.Diagnostics.Stopwatch.GetTimestamp();
                     if (feed.Exhausted && ++steps > RolloutPromptLimit * 4) break;
                 }
             }
@@ -497,8 +584,16 @@ namespace Ygo.Engine.AI
                 firstInterruptible = first;
                 return feed.Exhausted ? -1e7 : (double?)null; // an unanswerable rollout is just a bad line
             }
+            finally
+            {
+                long end = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (tExhausted == 0) tExhausted = end;
+                System.Threading.Interlocked.Add(ref ReplayTicks, tExhausted - t0);
+                System.Threading.Interlocked.Add(ref TailTicks, end - tExhausted);
+                System.Threading.Interlocked.Add(ref TailSteps, steps);
+            }
             firstInterruptible = first;
-            if (feed.Diverged || !feed.Exhausted) { DivergedRollouts++; return null; }
+            if (feed.Diverged || !feed.Exhausted) { System.Threading.Interlocked.Increment(ref _divergedRollouts); return null; }
             return Score(ctx, duel, me, runner.Result.Winner);
         }
 
@@ -661,6 +756,14 @@ namespace Ygo.Engine.AI
             public void OnPhaseChanged() => _policy.OnPhaseChanged();
 
             public byte[]? Respond(Prompt prompt, int attempt)
+            {
+                // The rollout's context learns every answer, replayed or new, as the real duel's did (DuelContext.NoteAnswer).
+                var response = RespondCore(prompt, attempt);
+                _ctx.NoteAnswer(prompt, response);
+                return response;
+            }
+
+            private byte[]? RespondCore(Prompt prompt, int attempt)
             {
                 if (!_feed.Exhausted)
                 {

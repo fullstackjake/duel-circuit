@@ -114,8 +114,23 @@ namespace Ygo.Engine.AI
 
         public byte[] Respond(Prompt prompt, int attempt)
         {
+            var response = RespondCore(prompt, attempt);
+            // The context keeps what our Battle Phase menu was answered with (DuelContext.NoteAnswer): the planner's rollouts
+            // replay the same answers into theirs.
+            _ctx.NoteAnswer(prompt, response);
+            return response;
+        }
+
+        private byte[] RespondCore(Prompt prompt, int attempt)
+        {
             // If the core rejected our answer, let the random bot find any legal one.
-            if (attempt > 0) return _fallback.Respond(prompt, attempt - 1);
+            if (attempt > 0)
+            {
+                var other = _fallback.Respond(prompt, attempt - 1);
+                // The attack we noted was refused: what the menu was really answered with is this one.
+                if (prompt is BattlePrompt bp && other != null && other.Length >= 4) NoteAttacker(bp, other);
+                return other;
+            }
 
             if (Board.Turn != _turnSeen)
             {
@@ -665,6 +680,12 @@ namespace Ygo.Engine.AI
             int me = p.Player, opp = 1 - me;
             var targets = Monsters(opp).ToList();
 
+            // The attack we declared at the last menu never happened (no attack message since, same turn): it bounced, so
+            // declaring it again would bounce again and loop until the duel's prompt cap (JAK-118). It sits out this turn.
+            if (!CpuLoopBreaks.NoBounceGuard && _lastAttacker is uint bounced && _declaredTurn == Board.Turn
+                && _declaredAttackMessages == _ctx.AttackMessages && _calledOff.Add(BattleKey(me, bounced)))
+                Decide($"doesn't declare the attack with {Name(Live(new CardRef(0, (byte)me, Location.MZone, bounced))?.Code ?? 0u)} again (it didn't go ahead)");
+
             // If the monster we just attacked is still standing, attacking it again won't help this turn.
             if (_lastAttackedKey is long attacked && targets.FirstOrDefault(t => BattleKey(opp, t.seq) == attacked) is var (survivorSeq, survivor)
                 && survivor != null && !(UseBattleTriggerSense && KnownMonster(survivor, opp, survivorSeq) is CardInfo worn && WearsDown.IsMatch(worn.Text)))
@@ -697,7 +718,12 @@ namespace Ygo.Engine.AI
             int index = value >> 16;
             _lastAttacker = (BattleAction)(value & 0xffff) == BattleAction.Attack && index < p.Attackers.Count ? p.Attackers[index].Sequence : null;
             if (_lastAttacker is uint seq) _attackedThisTurn.Add(BattleKey(p.Player, seq));
+            _declaredTurn = Board.Turn;
+            _declaredAttackMessages = _ctx.AttackMessages;
         }
+
+        /// <summary>The turn and <see cref="DuelContext.AttackMessages"/> when we last answered a Battle Phase menu.</summary>
+        private int _declaredTurn = -1, _declaredAttackMessages = -1;
 
         /// <summary>Our monsters (see BattleKey) that have declared an attack this turn.</summary>
         private readonly HashSet<long> _attackedThisTurn = new HashSet<long>();
@@ -1168,6 +1194,17 @@ namespace Ygo.Engine.AI
             bool cost = IsCostHint(hint);
             int selected = p.Unselectable.Count;
 
+            // The cost of the attack we are declaring (Hydra Viper: "you must Tribute 1 Aqua monster"): finishing with nothing
+            // picked takes the attack back, and the same menu comes again. We chose the attack (the planner played it out with
+            // the cost paid), so pay it, ranked as every cost is (cheapest first, the playbook's bias included). Before JAK-118
+            // the bot finished at once and declared it again.
+            if (selected == 0 && p.Selectable.Count > 0 && !CpuLoopBreaks.NoAttackCost && PayingAttackCost(me))
+            {
+                int pick = Rank(p.Selectable, cost ? hint : DuelContext.HintRelease, me).First();
+                Decide($"pays the attack's cost with {Name(p.Selectable[pick].Code)}");
+                return Responses.PickOne(pick);
+            }
+
             if (p.Finishable && (cost || selected >= p.Max || p.Selectable.Count == 0))
                 return Responses.CancelSelection();
             if (p.Selectable.Count > 0)
@@ -1181,6 +1218,13 @@ namespace Ygo.Engine.AI
             if (p.Finishable || p.Cancelable) return Responses.CancelSelection();
             return Responses.PickOne(p.Selectable.Count);
         }
+
+        /// <summary>
+        /// A selection now pays for the attack we are declaring: our turn, our Battle Phase menu answered with an attack and no
+        /// attack, chain link, menu or new phase since, no battle in progress (<see cref="DuelContext.DeclaringAttack"/>).
+        /// </summary>
+        private bool PayingAttackCost(int me) =>
+            Board.TurnPlayer == me && _ctx.DeclaringAttack[me & 1] && _ctx.Battle == null && _ctx.Chain.Count == 0 && _ctx.ActivatingCode == 0;
 
         /// <summary>Synchro / Ritual style "levels must add up" selections: cheapest valid set.</summary>
         private byte[]? Sum(SumPrompt p) => Sum(p, out _);
@@ -1588,8 +1632,42 @@ namespace Ygo.Engine.AI
         {
             bool yes = !PaysWhatWeLack(p) && !(_cards.Get(p.Card.Code) is CardInfo yn && !SpellTrapGraveEffect(p.Card, yn)
                                                 && RemovalBlunder(p.Card, yn, p.Player) != null);
+            if (yes && !CpuLoopBreaks.NoRepeatGuard && AnsweredAlready(p))
+            {
+                yes = false;
+                Decide($"doesn't use {Name(p.Card.Code)}'s effect again on the same attack (it would only repeat)");
+            }
             if (Environment.GetEnvironmentVariable("YGO_DEBUG_CHAINS") == "1") Decide($"(use {Name(p.Card.Code)}'s effect? {(yes ? "yes" : "no")})");
             return Responses.YesNo(yes);
+        }
+
+        /// <summary>
+        /// Optional effects we said yes to during the attack numbered <see cref="_usedAttackSerial"/>: the card (code and place),
+        /// the effect, and the battle as it stood when asked (attacker and attack target).
+        /// </summary>
+        private readonly HashSet<(uint code, byte controller, uint location, uint sequence, ulong description, long attacker, long target)> _usedThisAttack =
+            new HashSet<(uint, byte, uint, uint, ulong, long, long)>();
+        private int _usedAttackSerial = -1;
+
+        /// <summary>
+        /// During a battle: whether we already said yes to this effect of this card in the same situation (the same attack, the
+        /// same attacker and attack target); otherwise it is noted now. Two Ghost Gardnas ("when another monster you control is
+        /// targeted for an attack: you can change the attack target to this card", no once per turn) handed the attack back and
+        /// forth until the duel hit its prompt cap (JAK-118, c2008): asked again with the battle back where it was, a yes would
+        /// only go round again. A use that meets a new situation (another target, a replay, a new attack) is still taken.
+        /// </summary>
+        private bool AnsweredAlready(EffectYesNoPrompt p)
+        {
+            if (!(_ctx.Battle is var (attacker, target))) return false;
+            if (_usedAttackSerial != _ctx.AttackSerial)
+            {
+                _usedAttackSerial = _ctx.AttackSerial;
+                _usedThisAttack.Clear();
+            }
+            long Place(CardRef c) => ((long)c.Controller << 40) | ((long)(c.Location & 0xff) << 32) | c.Sequence;
+            long from = Place(attacker), to = target is CardRef t ? Place(t) : -1;
+            if (CpuLoopBreaks.OncePerAttack) from = to = 0; // the first version: once per attack, whatever the target
+            return !_usedThisAttack.Add((p.Card.Code, p.Card.Controller, p.Card.Location, p.Card.Sequence, p.Description, from, to));
         }
     }
 }

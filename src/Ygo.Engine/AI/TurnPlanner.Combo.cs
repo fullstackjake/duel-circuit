@@ -138,7 +138,7 @@ namespace Ygo.Engine.AI
         private Line? Play(Line line, int me)
         {
             SearchRollouts++;
-            Rollouts++;
+            System.Threading.Interlocked.Increment(ref _rollouts);
             using var duel = _recipe.Create();
             var ctx = new DuelContext(duel, _recipe.Cards);
             var feed = new PathFeed(_log.Responses, line.Path, me, ctx);

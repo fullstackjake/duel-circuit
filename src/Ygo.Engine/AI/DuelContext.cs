@@ -52,8 +52,39 @@ namespace Ygo.Engine.AI
 
         public DuelEventKind LastEvent { get; private set; }
         /// <summary>The battle in progress (from the attack declaration to the end of the Damage Step): the attacking
-        /// monster, and the attacked one (null for a direct attack). Null outside a battle.</summary>
+        /// monster, and the attacked one (null for a direct attack). Null outside a battle: also once the Battle Phase menu is
+        /// back (an attack called off in the battle step sends no AttackDisabled or DamageStepEnd: Sakuretsu Armor destroying
+        /// the attacker) and while the attack is offered again (a replay).</summary>
         public (CardRef attacker, CardRef? target)? Battle { get; private set; }
+        /// <summary>
+        /// Counts attack declarations, replays included (an attack message with no battle in progress, or from another
+        /// attacker). A changed attack target (Ghost Gardna: "change the attack target to this card") sends the attack message
+        /// again for the same attacker in the same battle: that is the same attack and does not count.
+        /// </summary>
+        public int AttackSerial { get; private set; }
+        /// <summary>Every attack message (declarations and changed targets alike).</summary>
+        public int AttackMessages { get; private set; }
+        /// <summary>
+        /// Per player: they answered their Battle Phase menu with an attack (see <see cref="NoteAnswer"/>) and since then no
+        /// attack message, chain link, menu or new phase came. A selection made now (no chain, no battle) pays the cost of the
+        /// attack being declared: Hydra Viper's "each time this card declares an attack, you must Tribute 1 Aqua monster".
+        /// Going to Main Phase 2 or the End Phase, or activating a card from the menu, never sets it.
+        /// </summary>
+        public bool[] DeclaringAttack { get; } = new bool[2];
+
+        /// <summary>
+        /// Tells the context how a player answered a prompt. Whoever answers on this context calls it: SmartDuelist for its own
+        /// answers in a real duel, and the planner's rollouts for every answer they replay or make, so a rollout's context sees
+        /// the same answers the real duel's did. Only a Battle Phase menu's answer is used (<see cref="DeclaringAttack"/>).
+        /// </summary>
+        public void NoteAnswer(Prompt prompt, byte[]? response)
+        {
+            if (!(prompt is BattlePrompt) || response == null || response.Length < 4 || CpuLoopBreaks.AnswerBlind) return;
+            DeclaringAttack[prompt.Player & 1] = (BattleAction)(System.BitConverter.ToInt32(response, 0) & 0xffff) == BattleAction.Attack;
+        }
+
+        /// <summary>The system string of the core's "attack again?" question (a replay: the opponent's monsters changed).</summary>
+        public const ulong DescReplay = 30;
         public int LastEventPlayer { get; private set; } = -1;
         /// <summary>The card behind the last event (summoned, activated, or attacking); 0 if hidden.</summary>
         public uint LastEventCode { get; private set; }
@@ -168,6 +199,7 @@ namespace Ygo.Engine.AI
                     SpecialSummonsThisTurn[0] = SpecialSummonsThisTurn[1] = 0;
                     NormalSummonsThisTurn[0] = NormalSummonsThisTurn[1] = 0;
                     AttackForced[0] = AttackForced[1] = false;
+                    DeclaringAttack[0] = DeclaringAttack[1] = false;
                     Battle = null;
                     _monstersActivatedThisTurn.Clear();
                     break;
@@ -250,13 +282,20 @@ namespace Ygo.Engine.AI
                 {
                     var attacker = r.LocInfo(0);
                     var target = r.LocInfo(0);
+                    AttackMessages++;
+                    if (!(Battle is { } was && was.attacker.Controller == attacker.Controller && was.attacker.Location == attacker.Location
+                          && was.attacker.Sequence == attacker.Sequence)) AttackSerial++;
                     Battle = (attacker, (target.Location & Location.MZone) != 0 ? target : (CardRef?)null);
+                    DeclaringAttack[0] = DeclaringAttack[1] = false;
                     Event(DuelEventKind.Attack, attacker.Controller, 0);
                     break;
                 }
+                case Msg.NewPhase:
+                    DeclaringAttack[0] = DeclaringAttack[1] = false;
+                    Battle = null;
+                    break;
                 case Msg.AttackDisabled:
                 case Msg.DamageStepEnd:
-                case Msg.NewPhase:
                     Battle = null;
                     break;
                 case Msg.Chaining:
@@ -267,6 +306,7 @@ namespace Ygo.Engine.AI
                     var location = r.U8();
                     r.U32(); // triggering sequence
                     var description = r.U64();
+                    DeclaringAttack[0] = DeclaringAttack[1] = false;
                     if (ChainResolving) { Chain.Clear(); ChainResolving = false; }
                     Chain.Add(new ChainLink { Code = card.Code, Controller = controller, Location = location, Description = description, Card = card });
                     if (card.Location == Location.MZone && card.Sequence < 7) _monstersActivatedThisTurn.Add(MonsterIdentity(card.Controller, card.Sequence));
@@ -313,7 +353,21 @@ namespace Ygo.Engine.AI
                         PromptHint[player] = _pendingHint[player];
                         _pendingHint[player] = 0;
                         if (message[0] == Msg.SelectBattleCmd && PromptParser.Parse(message) is BattlePrompt battle)
+                        {
                             AttackForced[player] = !battle.CanMain2 && !battle.CanEndPhase && battle.Attackers.Count > 0;
+                            // The menu is back: no battle is in progress (an attack called off in the battle step leaves no
+                            // other trace), and nothing is being declared until it is answered (NoteAnswer).
+                            if (!CpuLoopBreaks.StaleBattle) Battle = null;
+                            DeclaringAttack[player] = CpuLoopBreaks.AnswerBlind;
+                        }
+                        else if (message[0] == Msg.SelectIdleCmd)
+                        {
+                            if (!CpuLoopBreaks.StaleBattle) Battle = null;
+                            DeclaringAttack[player] = false;
+                        }
+                        else if (message[0] == Msg.SelectYesNo && !CpuLoopBreaks.StaleBattle && !CpuLoopBreaks.OncePerAttack
+                                 && Battle != null && PromptParser.Parse(message) is YesNoPrompt { Description: DescReplay })
+                            Battle = null; // a replay: the attack that follows is a new one
                     }
                     break;
             }
