@@ -44,6 +44,12 @@ namespace Ygo.Engine.Interactive
         /// <summary>For chains and chain orders: how many links are on the chain already (the next one is that + 1).</summary>
         public int ChainLength;
 
+        /// <summary>
+        /// Set on the first prompt of a run of Special Summons (JAK-119): the one-screen form. The set is still that prompt's
+        /// normal ChoiceSet: <see cref="Choose(int[])"/> answers it as today and uses no plan.
+        /// </summary>
+        public SummonForm? Form;
+
         /// <summary>The prompt this set was built from.</summary>
         public Prompt Prompt = null!;
 

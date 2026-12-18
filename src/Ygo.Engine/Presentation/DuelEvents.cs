@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Ygo.Engine.Protocol;
 
 namespace Ygo.Engine.Presentation
@@ -32,6 +33,12 @@ namespace Ygo.Engine.Presentation
         AttackOver,
         /// <summary><see cref="DuelEvent.Player"/>'s Deck was shuffled (the board riffles the pile).</summary>
         ShuffleDeck,
+        /// <summary><see cref="DuelEvent.Player"/> reveals <see cref="DuelEvent.Cards"/> from the top of their Deck, top first
+        /// (<see cref="DuelEvent.Amount"/> cards; MSG_CONFIRM_DECKTOP).</summary>
+        Reveal,
+        /// <summary>The face-down cards in <see cref="DuelEvent.Cards"/> (as they were before) were shuffled among their zones;
+        /// <see cref="DuelEvent.Player"/> is their controller (MSG_SHUFFLE_SET_CARD).</summary>
+        ShuffleSet,
     }
 
     /// <summary>Something the board should animate, read from one core message.</summary>
@@ -48,6 +55,8 @@ namespace Ygo.Engine.Presentation
         public int ChainLink;
         /// <summary>Moves: why the card moved (the core's REASON_ bits: 0x1 destroyed, 0x8 material, 0x20 battle...).</summary>
         public uint Reason;
+        /// <summary>Reveal and ShuffleSet: the cards (Reveal: code, controller, Deck, sequence, top first). Null for every other kind.</summary>
+        public List<CardRef>? Cards;
 
         /// <summary>The event in a core message, or null for messages with nothing to animate.</summary>
         public static DuelEvent? Parse(byte[] message)
@@ -88,6 +97,30 @@ namespace Ygo.Engine.Presentation
                     return new DuelEvent { Kind = DuelEventKind.NewTurn, Player = r.U8() };
                 case Msg.ShuffleDeck:
                     return new DuelEvent { Kind = DuelEventKind.ShuffleDeck, Player = r.U8() };
+                case Msg.ConfirmDecktop:
+                {
+                    var player = r.U8();
+                    var count = (int)r.U32();
+                    var cards = new List<CardRef>(count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        var code = r.U32();
+                        var controller = r.U8();
+                        var location = r.U8();
+                        var sequence = r.U32();
+                        cards.Add(new CardRef(code, controller, location, sequence));
+                    }
+                    return new DuelEvent { Kind = DuelEventKind.Reveal, Player = player, Amount = count, Cards = cards };
+                }
+                case Msg.ShuffleSetCard:
+                {
+                    r.U8(); // location
+                    var count = r.U8();
+                    if (count == 0) return null;
+                    var cards = new List<CardRef>(count);
+                    for (int i = 0; i < count; i++) cards.Add(r.LocInfo(0));
+                    return new DuelEvent { Kind = DuelEventKind.ShuffleSet, Player = cards[0].Controller, Amount = count, Cards = cards };
+                }
                 case Msg.ChainEnd:
                     return new DuelEvent { Kind = DuelEventKind.ChainEnd };
                 case Msg.Attack:

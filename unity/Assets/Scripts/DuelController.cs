@@ -223,6 +223,16 @@ namespace YgoCampaign.Game
                 _human?.Submit(response);
                 _answerReady = true;
             };
+            // The one-screen summon form's Confirm (JAK-119): the plan answers the run's prompts as they come; the rest as a click.
+            _view.FormConfirmed += (set, plan) =>
+            {
+                // Only for the decision it was drawn for, of the duelist asking now (never a stale form after leaving a duel).
+                if (_human == null || !ReferenceEquals(_human.Current, set)) { Debug.LogWarning("summon form: a Confirm for a decision that is no longer asked was ignored"); return; }
+                if (PromptTiming && _promptShownAt > 0 && Time.realtimeSinceStartup - _promptShownAt > 1.5f)
+                    Debug.Log($"prompt timing: \"{_promptShownTitle}\" waited {Time.realtimeSinceStartup - _promptShownAt:0.0} s (turn {_board.Turn}, {Phase.Name(_board.Phase)})");
+                _human?.SubmitPlan(plan);
+                _answerReady = true;
+            };
 
             _allDecks = _library.Names.ToList();
 
@@ -893,6 +903,9 @@ namespace YgoCampaign.Game
             // `-ordercheck <folder>`: choosing the order of effects that activate at once, and the chain dialog's hint.
             var orderCheck = Arg("-ordercheck");
             if (orderCheck != null) StartCoroutine(OrderCheck(orderCheck));
+            // `-revealcheck <folder>` (absolute; with -mods <empty folder>): Cyber Jar resolving, filmed at Normal speed (JAK-119, DuelController.RevealCheck).
+            // `-revealmutant <name>` turns one tray or form behaviour off; `-revealrows tray|form|pace|watch` runs one part.
+            if (Arg("-revealcheck") is string revealCheck) StartCoroutine(RevealCheck(revealCheck, Arg("-revealrows") ?? "", Arg("-revealmutant") ?? ""));
             var musicCheck = Arg("-musiccheck");
             if (musicCheck != null) StartCoroutine(MusicCheck(musicCheck));
             var qaReplay = Arg("-qareplay");
@@ -971,7 +984,7 @@ namespace YgoCampaign.Game
             if (startupCheck != null) StartCoroutine(StartupCheck(startupCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck" };
+            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck", "-revealcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.
@@ -2364,6 +2377,10 @@ namespace YgoCampaign.Game
             narrator.Viewer = humanSeat ? 0 : -1;
             narrator.AnyCodeAt = place => BoardState.CodeAt(namedDuel, place);
             _narrator = narrator;
+            // The reveal trays (JAK-119): one tracker per duel, fed before the narrator; the board draws from it.
+            var reveals = new RevealTracker();
+            narrator.Reveals = reveals;
+            _view.Reveals = reveals;
             if (tag != null)
             {
                 _view.SetPlayerName(0, TeamName(0), DeckTitle(decks[0].Name));
@@ -2389,6 +2406,10 @@ namespace YgoCampaign.Game
                 _human.Presenter.AskForZones = true;
                 _human.Presenter.Mode = lesson != null ? _lessonMode : ResponseSetting;
                 _human.Presenter.HoldToAsk = HoldingAsk;
+                // A run of Special Summons gets the one-screen form (JAK-119): found on a scratch copy fed the live answers.
+                _human.Reveals = reveals;
+                if (tag == null) _human.Lookahead = seat => SummonLookahead.Probe(recipe, answers, seat);
+                _plansDropped = 0;
             }
             _view.SetResponseMode(_human != null, lesson != null ? _lessonMode : ResponseSetting);
             if (_human != null)
@@ -2396,6 +2417,12 @@ namespace YgoCampaign.Game
                 var human = _human;
                 human.Changed += () =>
                 {
+                    if (human.PlansDropped != _plansDropped)
+                    {
+                        _plansDropped = human.PlansDropped;
+                        _view.AppendLog("  The plan no longer fits: choosing one at a time");
+                        DebugDropLines++;
+                    }
                     if (human.Current != null) { _promptShownAt = Time.realtimeSinceStartup; _promptShownTitle = human.Current.Title; }
                     _view.ShowChoices(human.Current, human.PreviousAnswerRejected);
                 };
@@ -2559,6 +2586,7 @@ namespace YgoCampaign.Game
             _runner.MessageReceived += m => { if (m[0] == Msg.NewTurn && FirstTurnPlayer < 0) FirstTurnPlayer = m[1]; };
             if (_qaAdvisor is { } advisor)
                 _runner.MessageReceived += m => { if (m[0] == Msg.NewTurn || m[0] == Msg.NewPhase) advisor.OnPhaseChanged(); };
+            _runner.MessageReceived += reveals.Observe; // before the narrator: its add line names the tray's cards
             _runner.MessageReceived += narrator.Handle;
             _runner.MessageReceived += history.Handle;
             YataLock.Attach(_runner, _duel);
@@ -2909,12 +2937,17 @@ namespace YgoCampaign.Game
             narrator.AnyCodeAt = place => BoardState.CodeAt(replayDuel, place);
             _narrator = narrator;
             narrator.Line += _view.AppendLog;
+            // A replay (and every jump in it, which replays it from the start) rebuilds its trays from the messages (JAK-119).
+            var replayReveals = new RevealTracker();
+            narrator.Reveals = replayReveals;
+            _view.Reveals = replayReveals;
             var feed = new ReplayFeed(replay.Responses);
             _runner = new DuelRunner(_duel, new ReplayDuelist(feed), new ReplayDuelist(feed));
             YataLock.Attach(_runner, _duel);
             // An alley duel's replay ends where it did: at the turn cap.
             _turnCap = replay.DeckNames.Any(Alley.IsAlleyDeck) ? TurnCap.Attach(_runner, _duel) : null;
             _view.TurnCapLast = _turnCap?.LastTurn ?? 0;
+            _runner.MessageReceived += replayReveals.Observe;
             _runner.MessageReceived += narrator.Handle;
             var replayHistory = new DuelHistory(_cardPack!, teamNames[0], teamNames[1]) { CodeAt = narrator.CodeAt };
             _history = replayHistory;
@@ -2974,6 +3007,7 @@ namespace YgoCampaign.Game
             _view.Render(_board);
                 if (_narrator != null) _view.ShowChain(_narrator.Chain.Links);
             if (skipTo > 0) { _paused = true; _view.Fx.Clear(); }
+            _view.SyncTraysNow(); // a jump: the trays as the duel stands, no fan, no stale tray (JAK-119)
             UpdateControls();
         }
 
@@ -3016,6 +3050,7 @@ namespace YgoCampaign.Game
             while (!_sawNewTurn && !_runner.IsWaiting && Advance()) { }
             _events.Clear();
             _view.Fx.Clear();
+            _view.SyncTraysNow();
             _board.Refresh(_duel!);
             if (_board.Winner >= 0 && !_announcedResult) AnnounceResult();
             _view.Render(_board);
@@ -7036,6 +7071,10 @@ namespace YgoCampaign.Game
         }
 
         private DuelNarrator? _narrator;
+        /// <summary>The human's dropped summon plans already logged (JAK-119).</summary>
+        private int _plansDropped;
+        /// <summary>For checks: the dropped-plan log lines written.</summary>
+        public int DebugDropLines { get; private set; }
         private DuelHistory? _history;
 
         private bool _settingsFromDuel, _pausedBeforeSettings;

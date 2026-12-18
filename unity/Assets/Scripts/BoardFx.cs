@@ -75,6 +75,12 @@ namespace YgoCampaign.Game
             Animate(delay, 0.001f, _ => { }, act);
         }
 
+        /// <summary>Does something <paramref name="delay"/> s from now, in step with the batch (BoardView.Tray).</summary>
+        internal void Schedule(float delay, Action act) => AtTime(delay, act);
+
+        /// <summary>Raises <see cref="Started"/> (BoardView.Tray: "reveal").</summary>
+        internal void Announce(string what) => Started?.Invoke(what);
+
         /// <summary>The duel waits until this many seconds from now.</summary>
         private void Hold(float seconds) => _busyUntil = Mathf.Max(_busyUntil, Time.unscaledTime + seconds);
 
@@ -83,6 +89,7 @@ namespace YgoCampaign.Game
             var now = Time.unscaledTime;
             for (int i = _tweens.Count - 1; i >= 0; i--)
                 if (i < _tweens.Count && Run(_tweens[i], now)) _tweens.Remove(_tweens[i]);
+            _board.TickTrays(); // the reveal trays' fan, read time, traces and fade (BoardView.Tray)
             // No chain going, the board not busy, and a chain-link number up for longer than a chain's end takes: its
             // chain's end missed it (skipped at 60/s, or its clean-up cut short), so it goes now.
             if (_board.ChainLinksShown > 0) _noChainSince = now;
@@ -145,6 +152,7 @@ namespace YgoCampaign.Game
             _busyUntil = 0;
             _board.DropHitsInFlight(); // a jump (replay skip, a skip's end, a new duel): no old number lands on the new board
             _badgePlace.Clear();
+            _board.ClearTrays(); // a jump or a new duel: no tray stays (the caller redraws them from the tracker)
             for (int i = _layer.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_layer.GetChild(i).gameObject);
             _cards.anchoredPosition = Vector2.zero;
         }
@@ -197,6 +205,7 @@ namespace YgoCampaign.Game
                 if (_board.Arrivals.Count > 0) PrizesFastForwarded++;
                 _board.Arrivals.Clear();
                 CardFoil.Prizes.Clear();
+                _board.SyncTraysNow(); // the trays as the duel stands: appear and go at once (JAK-119)
                 return;
             }
             _landed.Clear();
@@ -223,6 +232,7 @@ namespace YgoCampaign.Game
                 {
                     case DuelEventKind.Move:
                     {
+                        at += _board.TrayWait(e, at, Tempo); // a revealed card is read for a moment before it leaves its tray
                         var left = e.From;
                         AtTime(at, () => { _board.MonsterLeft(left); DropBadgesAt(left); });
                         at += MoveCard(e, at, MaterialTarget(events, index));
@@ -232,7 +242,12 @@ namespace YgoCampaign.Game
                     case DuelEventKind.NormalSummon:
                     case DuelEventKind.SpecialSummon:
                     case DuelEventKind.FlipSummon: at += Summon(e, at); break;
-                    case DuelEventKind.Activate: at += Spotlight(e, at); break;
+                    case DuelEventKind.Activate:
+                        if (e.ChainLink <= 1) _board.TraysChainStarts(at); // a new chain: last chain's closed trays go
+                        at += Spotlight(e, at);
+                        break;
+                    case DuelEventKind.Reveal: at += _board.TrayOpen(e, at, Tempo); break;
+                    case DuelEventKind.ShuffleSet: at += Riffle(e, at); break;
                     case DuelEventKind.Attack: inBattle = true; at += Attack(e, at); break;
                     case DuelEventKind.Damage:
                     case DuelEventKind.Cost:
@@ -252,6 +267,7 @@ namespace YgoCampaign.Game
                         inBattle = false;
                         AtTime(at, _board.HideAttackArrow);
                         int player = e.Player;
+                        _board.TraysNewTurn(at);
                         bool last = index == lastTurnEvent && sync;
                         var show = TurnStep(() => { if (last) _board.SyncTurnState(newTurn: true); else _board.ShowNextTurn(player); });
                         at += TurnBanner(e, at, () =>
@@ -263,6 +279,7 @@ namespace YgoCampaign.Game
                     }
                     case DuelEventKind.AttackOver: inBattle = false; AtTime(at, _board.HideAttackArrow); break;
                     case DuelEventKind.ChainEnd:
+                        _board.TrayCloseCheck(at, Tempo); // a tray whose effect finished starts its linger as the chain ends
                         ClearChain(at);
                         if (freshNews) AtTime(at, _board.CalloutsChainEnded); // the chain's callouts fade 0.5 s after it ends
                         break;
@@ -272,6 +289,7 @@ namespace YgoCampaign.Game
                         break;
                 }
             }
+            _board.TrayCloseCheck(at, Tempo); // a tray whose effect finished starts its linger where the batch ends
             Prize(at);
             Hold(at);
             if (at <= 0) return;
@@ -345,7 +363,8 @@ namespace YgoCampaign.Game
             bool xyzMaterial = (to.Location & Location.Overlay) != 0 && converge != null;
             if (((from.Location | to.Location) & Location.Overlay) != 0 && !xyzMaterial) return 0;
             if (from.Location == to.Location && from.Controller == to.Controller && from.Sequence == to.Sequence) return 0;
-            var src = _board.PreviousPosition(from.Controller, from.Location, (int)from.Sequence);
+            var traySlot = _board.TraySource(e); // a revealed card leaves from its place in the tray (JAK-119)
+            var src = traySlot ?? _board.PreviousPosition(from.Controller, from.Location, (int)from.Sequence);
             bool leavesField = (from.Location & (Location.MZone | Location.SZone)) != 0;
             bool faceUp = (to.Position & 0xA) == 0 && !(_board.IsHidden(to.Controller) && (to.Location & (Location.Deck | Location.Hand)) != 0);
 
@@ -394,6 +413,7 @@ namespace YgoCampaign.Game
                 var end = dest.anchoredPosition;
                 dest.anchoredPosition = src;
                 dest.SetAsLastSibling();
+                if (traySlot != null && delay > 0) dest.localScale = Vector3.zero; // not over its tray slot before its flight
                 Animate(delay, duration, t =>
                 {
                     var k = EaseOutCubic(t);
@@ -674,6 +694,54 @@ namespace YgoCampaign.Game
             var view = CardView.Create(_layer, at, size ?? CardView.FieldSize, card, info, owner, faceUp && info != null, null, offField: true);
             foreach (var graphic in view.GetComponentsInChildren<Graphic>()) graphic.raycastTarget = false;
             return (RectTransform)view.transform;
+        }
+
+        // ---- Face-down monsters shuffled (MSG_SHUFFLE_SET_CARD, JAK-119) ------------------------------
+
+        /// <summary>For checks: riffles played (objects named "Riffle"), and the last one's length in seconds.</summary>
+        public int Riffles { get; private set; }
+
+        /// <summary>
+        /// The listed face-down cards gather, hop and are dealt back (0.50 s; the duel waits 0.30 s). None for one card, in
+        /// Reduced motion or fast-forward; the board is redrawn from the core after it.
+        /// </summary>
+        private float Riffle(DuelEvent e, float delay)
+        {
+            var cards = e.Cards;
+            if (cards == null || cards.Count < 2 || FxSettings.ReducedMotion || Tempo <= 0 || BoardView.DebugRevealMutant == "noshuffle") return 0;
+            Started?.Invoke("riffle");
+            Riffles++;
+            var homes = cards.Select(c => _board.PreviousPosition(c.Controller, c.Location, (int)c.Sequence)).ToList();
+            var stack = new Vector2(homes.Average(h => h.x), homes[0].y);
+            float T = Tempo;
+            int[] order = { 0, 2, 1, 3, 4 };
+            for (int i = 0; i < cards.Count; i++)
+            {
+                int n = i;
+                var home = homes[i];
+                var ghost = Ghost(0, cards[i].Controller, home, faceUp: false);
+                ghost.name = "Riffle";
+                ghost.localRotation = Quaternion.Euler(0, 0, 90);
+                ghost.gameObject.SetActive(delay <= 0);
+                float side = cards[i].Controller == 1 ? 1 : -1;
+                int hop = Array.IndexOf(order, n % 5);
+                Animate(delay, 0.50f * T, t =>
+                {
+                    ghost.gameObject.SetActive(true);
+                    float s = t * 0.50f; // seconds at Tempo 1
+                    Vector2 p;
+                    if (s < 0.15f) p = Vector2.LerpUnclamped(home, stack, EaseInCubic(s / 0.15f));
+                    else if (s < 0.35f)
+                    {
+                        float h = (s - 0.15f - Mathf.Max(0, hop) * 0.05f) / 0.10f;
+                        p = stack + new Vector2(0, h is > 0 and < 1 ? side * 12 * Mathf.Sin(h * Mathf.PI) : 0);
+                    }
+                    else p = Vector2.LerpUnclamped(stack, home, EaseOutCubic((s - 0.35f) / 0.15f));
+                    ghost.anchoredPosition = p;
+                }, () => UnityEngine.Object.Destroy(ghost.gameObject));
+            }
+            Sound(delay, "shuffle", 0.4f);
+            return 0.30f * T;
         }
 
         // ---- Summons ---------------------------------------------------------------------------------

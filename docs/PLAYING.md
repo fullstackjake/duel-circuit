@@ -67,6 +67,13 @@ Duel Circuit plays like Master Duel: **click a card to act with it.**
 5. When you place a card, the zones it can go to light up ("Place here"). Click one. This matters for decks that care
    about columns, like Mekk-Knights.
 
+**Cards revealed from your Deck** (Cyber Jar, for one) are shown in a tray on the board. A tag under each card says
+what happens to it: Special Summoned, Set, added to your hand or sent to the Graveyard. When an effect Special Summons
+several of your monsters, you do not answer one prompt per monster. One screen shows each monster with its position
+switch and its zone. Pick the positions and zones for all of them, then press **Confirm** once. On a controller, **A**
+flips a position switch or picks a monster up and puts it down on a zone, **X** or **Start** confirms, **B** cancels a
+move you started, and **Y** reads the card the frame is on.
+
 **More tips:**
 - Cards you can use right now have a gold border. For a gold ▶ tab above them too, turn on **Playable card tabs** in
   Settings.

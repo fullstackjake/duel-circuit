@@ -117,6 +117,26 @@ are their own components. The built game reads cards, scripts, decks, characters
   big number to land. Every other `Render` (a replay jump, a settings redraw, a staged check) shows the board's turn at
   once. Fast-forward always shows it at once.
 
+**The reveal tray and the summon form (JAK-119, [CYBER-JAR-TRAY-SPEC-2026-12-17.md](dev/CYBER-JAR-TRAY-SPEC-2026-12-17.md)).**
+
+- `RevealTracker` (`Presentation/`) is the tray model. It is fed every core message in order, as the narrator is: message
+  30 (`CONFIRM_DECKTOP`) opens a tray for the player who revealed, a move of a tray card sets its fate, and message 36
+  (shuffle) is the shuffle. The tray closes at the `CHAIN_SOLVED` of the link that was resolving. `BoardView.Tray.cs`
+  draws it, when the Reveal event plays in the animation batch, never ahead of it.
+- `SummonLookahead.Probe` (`Interactive/`) finds a run of Special Summon prompts. It replays the duel in a scratch copy,
+  answers the run with defaults and records it. It runs at most once per chain link. It returns null when the run can't be
+  planned safely (a tag duel, a lone summon, a monster you can't already see) or when the copy disagrees with the live duel.
+- `SummonForm` is the board's one screen: a position switch and a zone for each monster, then Confirm. Confirm builds a
+  `SummonPlan`. `HumanDuelist.Respond` answers the core's prompts from the plan one by one, so no prompt is drawn. The
+  answers go into the `ResponseLog` as the same bytes clicking prompt by prompt gives (`--reveal-test` R1, `-revealcheck`
+  F7, `-padcheck -padrows reveal` P8). Any mismatch (a wrong card, a zone no longer free, a position not offered, a
+  rejected answer) drops the plan at that prompt: the log says so and the ordinary prompts take over.
+- `ChoiceSet.Form` is the only thing that makes the UI draw a form. With it null, every prompt is as before.
+
+Run the checks when you touch these files. `RevealTracker.cs`, `SummonLookahead.cs`, `SummonForm.cs`, `HumanDuelist.cs`,
+`PromptPresenter.cs` or `DuelNarrator.cs`: `--reveal-test` (and `--board-words-test`). `BoardView.Tray.cs`, `BoardView.Pad.cs`,
+`BoardFx.cs` or `PromptDialogs.cs`: `-revealcheck` and `-padcheck -padrows reveal`. See [App checks](#app-checks).
+
 **The collection (JAK-38, [KEEP-COPIES-SPEC-2026-11-28.md](dev/KEEP-COPIES-SPEC-2026-11-28.md)).** Campaign rules for
 which copies you keep live in `Campaign/Profile.cs` (`Collection`) and `Campaign/CopyPins.cs`:
 
@@ -1029,6 +1049,8 @@ than one game (`--games N`) runs quietly and prints totals. Pass two `.ydk` path
 | `--profile-check <save>` | Loads a save (migrating an old one), reports its copies by grade; only reads the file |
 | `--replay-test` | Bot duels round-tripped through replay codes, every core message compared |
 | `--board-words-test [--mutant oldlog\|zonenumbers\|six\|leak] [--replays <folder>] [--verbose]` | The duel board's words (JAK-94 stage 1), on the real core. W1 the attack lines on staged duels (every template, and the 90-character rule); W2 no face-down card of another seat named, and none at all when watching; W3 zone words (leftmost to rightmost as the viewer sees them, both Extra Monster Zones, the Field Zone, no digit in any label, a position only where two labels would match); W4 `OwnerTags.Short` over every `personalities/*.profile` name (8 letters at most, no title, all distinct); W5 recorded replays play to the same winner and turn count with the new words and the old ones (labels never change a response). `--replays` adds every `.replay` in a folder to W5 (read only). `--mutant` turns one rule off and its row must fail: `oldlog` W1, `leak` W2, `zonenumbers` W3, `six` W4 (exit 1 when it fails as it must, 3 when it passes). Put the flag first on the command line |
+| `--reveal-test [--mutant <name>] [--replays <folder>] [--verbose]` | The reveal tray's and summon form's engine half (JAK-119), staged on the real core with `--reveal-probe`'s staging. Must come first. R1 form + plan and click by click give byte-identical `ResponseLog`s; R2 each drop rule drops the plan at that prompt and the duel goes on; R3 `SummonLookahead.Probe`'s run equals the real prompts, null for one ordinary summon, a tag duel, mid-run; R4 N of M: exactly N included, 0 zones: no form; R5 no tray for the other seat before its own message 30, and the run names only your own cards; R6 tracker fates, predictions equal real fates, the tray closes at `CHAIN_SOLVED`; R7 narrator reveal, shuffle and add lines; R8 replays end as recorded and CPU-vs-CPU `ResponseLog` hashes equal the ones from before the change; R9 `Probe` leaves the live duel alone; R10 zone title names the card; R11 a plain "Special Summon 1 from your Deck" gets no form; R12 probe counts (one per chain link); R13 tracker and narrator go by place, not by code; R14 a plan whose link ends early closes quietly; R15 a form names only monsters you can already see. `--replays` adds every `.replay` in a folder to R8 and R9 (read only). `--mutant` turns one rule off and exactly its row must fail: `planbytes` and `selbytes` R1, `nodrop` R2, `shortrun` R3, `selectfirst` R4, `earlytray` R5, `nofates` R6, `quiet` R7, `sharedlog` R9, `plainzone` R10, `anyselection` R11, `probeagain` R12, `codematch` R13, `noendquiet` R14, `leakorigin` R15 (a mutant run exits 1; its last line says whether exactly that row failed; an unknown name exits 2). Exit 1 on any failed row |
+| `--reveal-probe [code] [--hashes]` | Read only. Prints every core message and prompt of staged Cyber Jar resolutions, message by message, or of the one card with that `code` (Morphing Jar #2 79106360, Pot of Duality 98645731, Soul Charge 54447022, any Flip monster or Spell). `--hashes` instead prints the `ResponseLog` hashes of the four baseline duels `--reveal-test` R8 compares against |
 | `--tag-test` | Tag duels with simple, playbook and planning bots: turn order, swaps, all four play, a tag replay round trip |
 | `--sense-test` | The CPU's rules sense on set-up boards |
 | `--first-turn-test` | The going-second core patch and the tag turn order |
@@ -1195,6 +1217,8 @@ run, so working beside it can't press anything in the check. Its window still co
 | `-roadsaveclear <folder> -mods <scratch copy> [-roadopen]` | A first rank-0 clear on a copy of a real save. The Road open, the invite if due, a run started (the fare or the spare seat) and driven to Kit through `RoadPlay.RecordDuel` (not real duels), the keepsake `road:0` and its Album pocket, saved, reloaded, checked again, and the DP change (only the fare). It refuses the game's own mods folder (anything under `~/Library/Application Support`, the editor's `mods/`, no `-mods` at all) and a folder with no `save/profile.txt`. `-roadopen` opens the Library on the copy when the save hadn't cleared the Gauntlet. Copy the save and decks into a fresh folder first |
 | `-capsulecheck <folder> -mods <fresh empty folder> [-capsulemutant <name>]` | Gus's Time Capsule as a player meets it, on a scratch save with a fixture vault written into its own `-mods` folder (no file under `campaign/` changes): the shut mode, the tab, the boxes, the shelf, paying, the packs, the build, five rounds, Leave, a 5-0 pin, the wall and frames, the cover. `-capsulemutant` switches one rule off so its row must fail: `count`, `nopay`, `shelf`, `left`, `quit`, `wall:noarm`, `wall:list`, `ed:offlist`, `ed:illegal`, `ed:libwrite`, `ed:leak` |
 | `-padcheck <folder> -mods <fresh empty folder> -padrows capsule` | Gus's back room on the pad, rows G1 to G12 (the views, A, B and Y), with the same fixture vault. Runs only these rows and row 99 |
+| `-padcheck <folder> -mods <fresh empty folder> -padrows reveal [-padmutant p:<name>]` | The summon form by the test gamepad (JAK-119, rows P1 to P9, `DuelController.PadCheck.Reveal.cs`), in the Highlight style, on staged free duels (Cyber Jar flipped, three monsters to summon). Every move is a real press. P1 the frame starts on the first row and the D-pad never leaves the form; P2 A flips a position switch; P3 A on a chip, the D-pad to a "Move here" zone, A moves it, and B closes a pending move only; P4 X confirms (one plan completed, no prompt drawn); P5 Start confirms; P6 Y reads a card and B closes the reader with the form still up; P7 during the tray's fan (the form not drawn yet) X confirms nothing and Start pauses as it does today; P8 the same staged duel by mouse and by pad gives byte-equal `ResponseLog`s; P9 the Cursor style reaches every target of the form. Runs only these rows and row 99; this part runs only when asked for. `-padmutant` takes `p:noflip` (P2 and P8: the pad's A does not flip), `p:noconfirm` (P4 and P5: X and Start do not confirm) and `p:blindconfirm` (P7: X and Start confirm a form that is not drawn yet). Each is on for the pad rounds only: the mouse round, P8's reference, runs with none. Shot `reveal-pad-<w>x<h>.png` |
+| `-revealcheck <folder> -mods <fresh empty folder> [-revealrows tray\|form\|pace\|watch] [-revealmutant <name>]` | The Cyber Jar reveal tray and the one-screen summon form (JAK-119, `DuelController.RevealCheck.cs`; the tray and form are `BoardView.Tray.cs`). Staged duels, no card pictures. `-revealrows` picks a part; with none, `tray`, `form` and `pace` all run. `tray` (Normal speed): T1 your tray after your message 30 (five faces in reveal order, inside the field and clear of the plates, hand, piles and chain panel at 1280x720, 1280x800 and 1920x1080; text at least the floor; the log line); T2 their tray does not exist on any frame before their message 30 plays, then shows their five; T3 each card's tag follows its fate (summoned, set, to hand, to Graveyard), predicted tags are marked, and a card leaves the tray when its move plays; T4 the tray stays until the link has resolved, then goes in time, none is left at the next chain, a replay jump leaves no stale tray. `form` (fast): F1 three monsters: the form at the first prompt, no zone highlight, no position dialog, switches on face-up Attack; F2 flip a switch, move a monster, Confirm: the board, the six answers in the `ResponseLog` and `PlansCompleted` 1, no prompt after Confirm; F3 0, 1 and 5 summonable monsters (none: tray only; five: all inside the field at the three sizes); F4 more monsters than zones: the counter, Confirm off until exactly N are in, only predicted fates tagged, the others end in the Graveyard; F5 a dropped plan (the codes made wrong before Confirm): the log line, today's prompts with the zone banner, the banner hidden while you check the field, the duel goes on; F6 Soul Charge (no reveal: the form is its own tray) and Morphing Jar #2 (rows with no switch); F7 the same duel by the form and by clicks ends on the same board; F8 leaving mid-form (a concession, a new duel over it) leaves nothing of the form and a Confirm then sends nothing; F9 the column cap: 1 to 5 columns fit, 6 or more draws no form. `pace` (Normal speed, then Reduced motion): C1 after Confirm each summon lands at least 0.4 s after the one before, the hand cards leave the tray, message 36 plays the riffle and the log says "Face-down monsters are shuffled"; with Reduced motion none of the motion and the same end state; C2 their summons leave their tray one at a time and the add line names their two cards. `watch` is the observation run (case A your Flip Summon, case B their attack on your set Jar, filmed at Normal speed: `reveal-*.png`), not rows. Rows that measure layout run at the three sizes. The window, Reduced motion and the speed are put back on every exit path; nothing is saved. Shots `reveal-tray-you\|them-<w>x<h>.png`, `reveal-form-3\|5\|select-<w>x<h>.png`. `-revealmutant` breaks one thing on purpose (see [Reveal check switches](#reveal-check-switches)) |
 | `-themecheck <folder>` | The shell screens in both UI themes. With no pictures it also audits the card faces on its screens (below) |
 | `-musiccheck <folder>` | (20 steps) The duel music, including a real boss duel to the end (run it with `-mute`) |
 | `-soundcheck <folder>` | (51 steps) The sound groups and Settings sliders (mouse, `<` `>`, keys, pad), the old-settings conversion, hover, the pause (the duel theme at half volume under Settings from the gear), the background fade, moves and chains, a real duel's phases, LP ticks and climbing chains, the coin, the draw game, packs and grading, tuning to the music, the voices, the limiter on a final blow's pile-up, a simulated output-device change. Run it with `-mute` and `-mods <empty folder>`: `-mute` zeroes the output after the limiter, so the check still reads real levels |
@@ -1254,6 +1278,40 @@ grep -c "board check: ok" "$OUT/log.txt"; grep "board check: FAIL" "$OUT/log.txt
 ```
 
 The engine's half of stage 1 has a harness test of its own, `--board-words-test` (see [The harness](#the-harness)).
+
+### Reveal check switches
+
+`-revealmutant <name>` is read only on a `-revealcheck` run. It sets `BoardView.DebugRevealMutant` (and, for `nodrop` and
+`quiet`, the engine's `HumanDuelist.DebugRevealMutant`), so one tray or form behaviour is off and its rows must fail. The
+check logs `reveal check: mutant <name>: row <id> must fail` for each row, and at the end says whether exactly those
+rows failed. An unknown name logs a `FAIL` line that lists the names. The names and their rows are `RevealMutantRows` in
+`DuelController.RevealCheck.cs`. Run each with the `-revealrows` part that holds its rows:
+
+| Mutant | What it breaks | Rows that must fail |
+|---|---|---|
+| `notray` | Your own tray is never drawn (so its tags and its going can't be seen either) | T1, T3, T4 |
+| `earlytray` | A fake tray of theirs is drawn before their message 30 plays, and never empties | T2, T3 |
+| `notags` | Tray cards show no fate tag | T3 |
+| `staytray` | Trays never close | T4 |
+| `noform` | No form is drawn: every prompt is asked one at a time | F1 to F8 |
+| `ignoreform` | Confirm sends the defaults, not what you set | F2, F7 |
+| `nocount` | The counter is gone and Confirm is on with the wrong number | F4 |
+| `gytag` | A monster left out of an N-of-M is tagged "To GY" | F4 |
+| `nodrop` | The engine keeps a wrong plan instead of dropping it | F5 |
+| `bannerstays` | The zone banner stays up while you check the field | F5 |
+| `keepform` | A form survives a concession or a new duel | F8 |
+| `nocap` | A form is drawn for 6 or more columns | F9 |
+| `noshuffle` | No riffle on message 36 | C1 |
+| `quiet` | The narrator says nothing for the reveal and the shuffle | C1, C2 |
+
+```bash
+APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/reveal"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -revealcheck "$OUT/out" -mute -logFile "$OUT/log.txt"
+grep -c "reveal check: ok" "$OUT/log.txt"; grep "reveal check: FAIL" "$OUT/log.txt"
+# a mutant: add  -revealrows tray -revealmutant staytray  (row T4 must then fail)
+```
+
+The summon form's pad rows are `-padcheck ... -padrows reveal`; their mutants (`p:noflip`, `p:noconfirm`, `p:blindconfirm`)
+are `-padmutant` names, in the App checks table above.
 
 ### Deck editor check switches
 
@@ -1795,6 +1853,10 @@ harness --board-words-test
 and `--texts-check`. For a change to how the duel board draws (`BoardView*.cs`, `BoardFx.cs`, `AttackArrow.cs`,
 `Playmat.cs`, `CardView.cs`'s piles), run `-boardcheck` from a fresh `-mods` folder with `-mute`, and the `-boardmutant`
 of the rows you touched once each ([Board check switches](#board-check-switches)).
+
+For a change to the reveal tray or the summon form (`RevealTracker.cs`, `SummonLookahead.cs`, `SummonForm.cs`,
+`HumanDuelist.cs`, `BoardView.Tray.cs`), run `--reveal-test` with each of its `--mutant` names once, then `-revealcheck`
+and `-padcheck -padrows reveal` from fresh `-mods` folders with `-mute` ([Reveal check switches](#reveal-check-switches)).
 
 For a change to the week calendar (`campaign/calendar.txt`, `GameCalendar.cs`, `CalendarSchedule.cs`, `CalendarEvents.cs`,
 `GusPick.cs`, `TournamentShelf.cs`, the `day:` lines in `campaign/shop.txt`), also run:

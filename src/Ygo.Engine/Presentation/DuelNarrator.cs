@@ -34,8 +34,16 @@ namespace Ygo.Engine.Presentation
         /// <summary>The seat reading the log (0 when you play), -1 watching: no face-down card is named then.</summary>
         public int Viewer { get; set; } = -1;
 
+        /// <summary>
+        /// The reveal trays (JAK-119): a card that goes to a hand while it is in that player's open tray was revealed, so the
+        /// add line names it even for the hidden seat. Feed the tracker before the narrator. Null: the add lines as before.
+        /// </summary>
+        public RevealTracker? Reveals { get; set; }
+
         /// <summary>For mutant checks only: the old attack lines ("Mika attacks from zone 3 into zone 3").</summary>
         public static bool DebugOldAttackLines;
+        /// <summary>The `quiet` mutant (`--reveal-test --mutant quiet`): the JAK-119 lines are off, as before the change.</summary>
+        private static bool Quiet => Interactive.HumanDuelist.DebugRevealMutant == "quiet";
         /// <summary>Test switch (`--board-words-test --mutant leak`): asks <see cref="AnyCodeAt"/> for any seat's cards.</summary>
         internal static bool DebugNoViewerGuard;
 
@@ -86,7 +94,8 @@ namespace Ygo.Engine.Presentation
             Chain.Handle(message);
             // The confirm (and shuffles) that follow a search belong to it; anything else says what was added.
             if (message[0] != Msg.Move && message[0] != Msg.ConfirmCards && message[0] != Msg.ShuffleDeck
-                && message[0] != Msg.ShuffleHand && message[0] != Msg.Hint && message[0] != Msg.CardHint)
+                && message[0] != Msg.ShuffleHand && message[0] != Msg.Hint && message[0] != Msg.CardHint
+                && (Quiet || (message[0] != Msg.ConfirmDecktop && message[0] != Msg.ShuffleSetCard)))
                 SayAdded();
             var r = new MessageReader(message, 1);
             switch (message[0])
@@ -98,7 +107,7 @@ namespace Ygo.Engine.Presentation
                     var to = r.LocInfo(code);
                     uint fromLoc = from.Location & 0x7f, toLoc = to.Location & 0x7f;
                     if (toLoc == Location.Hand && (fromLoc == Location.Deck || fromLoc == Location.Grave || fromLoc == Location.Removed) && code != 0)
-                        _added.Add((to.Controller, code, fromLoc, fromLoc != Location.Deck));
+                        _added.Add((to.Controller, code, fromLoc, fromLoc != Location.Deck || (!Quiet && Reveals?.WasRevealed(code, from, to) == true)));
                     break;
                 }
                 case Msg.ConfirmCards:
@@ -112,6 +121,32 @@ namespace Ygo.Engine.Presentation
                         var at = _added.FindIndex(a => a.Code == code && !a.Shown);
                         if (at >= 0) _added[at] = (_added[at].Player, code, _added[at].From, true);
                     }
+                    break;
+                }
+                case Msg.ConfirmDecktop:
+                {
+                    if (Quiet) break;
+                    var player = r.U8();
+                    var count = r.U32();
+                    var names = new List<string>();
+                    for (int i = 0; i < count; i++)
+                    {
+                        var code = r.U32();
+                        r.U8(); r.U8(); r.U32();
+                        names.Add(code == 0 ? "a card" : Name(code));
+                    }
+                    if (names.Count > 0) Write($"  {Says(player, "reveals")} {string.Join(", ", names)}");
+                    break;
+                }
+                case Msg.ShuffleSetCard:
+                {
+                    if (Quiet) break;
+                    r.U8();
+                    var count = r.U8();
+                    if (count == 0) break;
+                    bool monsters = true;
+                    for (int i = 0; i < count; i++) if ((r.LocInfo(0).Location & 0x7f) != Location.MZone) monsters = false;
+                    Write(monsters ? "  Face-down monsters are shuffled" : "  Face-down cards are shuffled");
                     break;
                 }
                 case ChainTracker.MsgBecomeTarget:

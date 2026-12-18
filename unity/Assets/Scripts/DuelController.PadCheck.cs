@@ -76,7 +76,7 @@ namespace YgoCampaign.Game
                 int at = Array.IndexOf(args, "-padrows");
                 if (at < 0) return null;
                 if (at + 1 >= args.Length || args[at + 1].StartsWith("-", StringComparison.Ordinal)) return "(no value)";
-                return args[at + 1] is "editor" or "core" or "scenes" or "campaign" or "album" or "board" or "capsule" ? null : args[at + 1];
+                return args[at + 1] is "editor" or "core" or "scenes" or "campaign" or "album" or "board" or "capsule" or "reveal" ? null : args[at + 1];
             }
         }
 
@@ -96,6 +96,7 @@ namespace YgoCampaign.Game
         partial void PadRowsCampaign(PadEditorKit k, ref IEnumerator? rows);  // DuelController.PadCheck.Campaign.cs
         partial void PadRowsAlbum(PadEditorKit k, ref IEnumerator? rows);     // DuelController.PadCheck.Album.cs
         partial void PadRowsCapsule(PadEditorKit k, ref IEnumerator? rows);   // DuelController.PadCheck.Capsule.cs (JAK-54 U3: Gus's back room)
+        partial void PadRowsReveal(PadEditorKit k, ref IEnumerator? rows);    // DuelController.PadCheck.Reveal.cs (JAK-119: the summon form)
 
         /// <summary>A part's rows (null: the part has none yet).</summary>
         private IEnumerator? PadPartRows(string part, PadEditorKit k)
@@ -108,6 +109,7 @@ namespace YgoCampaign.Game
                 case "campaign": PadRowsCampaign(k, ref rows); break;
                 case "album": PadRowsAlbum(k, ref rows); break;
                 case "capsule": PadRowsCapsule(k, ref rows); break;
+                case "reveal": PadRowsReveal(k, ref rows); break;
             }
             return rows;
         }
@@ -505,6 +507,8 @@ namespace YgoCampaign.Game
             if (PadEditorOnly) goto editorRow17;
             // `-padrows board` (a mutant's quicker run): only the duel board's rows (49 to 73, F1 to F4) and the window row.
             if (PadRowsArg == "board") goto boardRows;
+            // `-padrows reveal` (JAK-119): only the summon form's rows P1 to P9, on staged free duels, and the window row.
+            if (PadRowsArg == "reveal") goto partRows;
             // `-padrows core` (scenes, campaign, album): only that part's rows, on a campaign made for them, and the window row.
             if (PadPartOnly)
             {
@@ -2052,9 +2056,10 @@ namespace YgoCampaign.Game
         partRows:
             // =========================================== C4c's parts: X (Core), S, M, A ===========================================
             if (!PadEditorOnly)
-                foreach (var part in new[] { "core", "scenes", "campaign", "album", "capsule" })
+                foreach (var part in new[] { "core", "scenes", "campaign", "album", "capsule", "reveal" })
                 {
                     if (PadRowsArg.Length > 0 && PadRowsArg != part) continue;
+                    if (part == "reveal" && PadRowsArg != "reveal") continue; // (staged free duels: only when asked for)
                     padKit.Part = part;
                     var rows = PadPartRows(part, padKit);
                     if (rows != null) yield return rows;

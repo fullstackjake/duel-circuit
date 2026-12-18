@@ -156,9 +156,13 @@ namespace Ygo.Engine
         public const byte SelectDisfield = 24;
         public const byte SortCard = 25;
         public const byte SelectUnselectCard = 26;
+        /// <summary>MSG_CONFIRM_DECKTOP: a player reveals cards from the top of their Deck (player, count, then code, controller, location, sequence per card, top first).</summary>
+        public const byte ConfirmDecktop = 30;
         public const byte ConfirmCards = 31;
         public const byte ShuffleDeck = 32;
         public const byte ShuffleHand = 33;
+        /// <summary>MSG_SHUFFLE_SET_CARD: face-down cards were shuffled among their zones (location, count, the cards before, then after).</summary>
+        public const byte ShuffleSetCard = 36;
         public const byte NewTurn = 40;
         public const byte NewPhase = 41;
         public const byte Move = 50;

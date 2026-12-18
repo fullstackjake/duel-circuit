@@ -30,6 +30,8 @@ using Ygo.Harness;
 //       [--daytime-test [--break step,...] [--slot <id>]] (the day at Gus's, Stage D1: docs/dev/DAYTIME-SPEC-2026-12-02.md 12.1; also in --campaign-test)
 //       [--weekend-test [--break step,...] [--tournament]] (the Weekend Cup, Stage D3: docs/dev/DAYTIME-SPEC-2026-12-02.md 12.2; also in --campaign-test)
 //       [--board-words-test [--mutant oldlog|zonenumbers|six|leak] [--replays folder]] (the duel log's card names, zone words, owner tags: docs/dev/BOARD-STAGE1-SPEC-2026-12-17.md item 3; must come first)
+//       [--reveal-probe [code]]       (JAK-119: every core message and prompt of staged Cyber Jar resolutions, or of one card by code (Morphing Jar #2, Pot of Duality, Soul Charge, any Flip monster or Spell); read only)
+//       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R10; must come first)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
@@ -123,6 +125,12 @@ for (int i = 0; i < args.Length; i++)
         //   --road-sim --rr N --runs K [--seed S] [--threads T] [--out file]: real duels at skill 1.0 with the greedy pilot of road.py (run it from a copy).
         case "--road-test": return RoadTest.Run(FindProjectRoot(), args);
         case "--board-words-test": return BoardWordsTest.Run(FindProjectRoot(), args); // JAK-94 stage 1 rows W1 to W5 (BoardWordsTest)
+        case "--reveal-test": // JAK-119 rows R1 to R15 (RevealTest)
+        {
+            var revealRoot = FindProjectRoot();
+            return RevealTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(revealRoot, "vendor", "BabelCDB")),
+                new FileScriptProvider(Path.Combine(revealRoot, "vendor", "CardScripts")), revealRoot, args);
+        }
         case "--road-check": return RoadCheck.Run(FindProjectRoot(), args);
         case "--road-sim": return RoadSim.Run(FindProjectRoot(), args);
         // Gus's Time Capsule (docs/dev/CAPSULE-BUILD-SPEC-2026-12-05.md 3.5, JAK-54). Each reads its own flags from the whole command line;
@@ -280,6 +288,7 @@ for (int i = 0; i < args.Length; i++)
         case "--forced-attack-test": break; // see below (ForcedAttackTest)
         case "--cpu-loop-test": break; // see below (CpuLoopTest)
         case "--shuffle-test": break; // see below (ShuffleTest)
+        case "--reveal-probe": if (i + 1 < args.Length && (args[i + 1] == "--hashes" || !args[i + 1].StartsWith("--"))) i++; break; // see below (RevealProbe, JAK-119)
         case "--import-test": break; // see below (ImportTest)
         case "--ydk-test": if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) i++; break; // see below (YdkImportTest)
         case "--card-search-test": case "--write-baseline": break; // see below (CardSearchTest)
@@ -456,6 +465,8 @@ if (args.Contains("--forced-attack-test")) return ForcedAttackTest.Run(cards, sc
 // time): each turn ends. --break battle|replay|answer|pay|bounce|repeat turns a rule back; its cases must fail. Under a minute.
 if (args.Contains("--cpu-loop-test")) return CpuLoopTest.Run(cards, scripts, args);
 if (args.Contains("--shuffle-test")) return ShuffleTest.Run(cards, scripts);
+// `--reveal-probe [code]` (JAK-119): what the core sends for Cyber Jar's reveal-and-summon (and other cards by code), message by message.
+if (args.Contains("--reveal-probe")) return RevealProbe.Run(cards, scripts, args);
 // `--ydk-test [folder]`: the .ydk import's reader and My recipes (docs/dev/YDK-IMPORT-2026-11-07.md); folder defaults to build/ydk-test.
 if (Array.IndexOf(args, "--ydk-test") is var yt and >= 0)
     return YdkImportTest.Run(cards, root, yt + 1 < args.Length && !args[yt + 1].StartsWith("--") ? args[yt + 1] : null);

@@ -130,13 +130,14 @@ namespace YgoCampaign.Game
             // Checking the field (the dialogs' ▼, or RT held): everything over the board is hidden; the board is free to read.
             if (CheckingField) return null;
             RectTransform? top = null;
-            var dialog = Dialogs != null && Dialogs.Root != null && !Dialogs.Hidden && Dialogs.Kind.Length > 0 && Dialogs.Kind != "field" ? Dialogs.Root : null;
+            var dialog = Dialogs != null && Dialogs.Root != null && !Dialogs.Hidden && Dialogs.Kind.Length > 0 && Dialogs.Kind != "field" && Dialogs.Kind != "form" ? Dialogs.Root : null;
             Top(ref top, _actionMenu);
             Top(ref top, _pileViewer);
             Top(ref top, _phasePicker);
             Top(ref top, _concedeDialog);
             Top(ref top, _momentsPanel);
             Top(ref top, dialog);
+            if (top == null) top = FormPadModal; // the summon form (JAK-119): nothing under it acts
             return top;
         }
 
@@ -502,6 +503,7 @@ namespace YgoCampaign.Game
         {
             if (modal == _concedeDialog) return modal.GetComponentsInChildren<Button>().Where(b => b.name == "Keep playing").Select(b => (RectTransform)b.transform).FirstOrDefault();
             if (Dialogs.Root != null && modal == Dialogs.Root && Dialogs.PadStart is RectTransform start) return start;
+            if (modal == _formRoot && FormPadStart() is RectTransform formStart) return formStart;
             var items = modal == _reader || modal == _lessonMenu ? PadReaderItems() : PadOverlayItems();
             // The reader: its close ring (the only way back besides B); else the first in reading order.
             if (modal == _reader) return items.Select(i => i.Item2).FirstOrDefault(rt => rt.name == "Close") ?? PadReadingFirst(items.Select(i => i.Item2));
@@ -770,6 +772,7 @@ namespace YgoCampaign.Game
             // (Anything closed here: this press neither opens the phase bar nor starts the hold to skip. BackClosedThisFrame)
             if (_checkSticky) { _padBackClosedFrame = Time.frameCount; ToggleCheckField(); return true; } // back from checking the field to the question
             if (CheckingField) return true; // (RT held: let go of it to come back)
+            if (FormLive) { FormCancelMove(); return true; } // the summon form on screen: B closes a pending move, else nothing
             if (_concedeDialog != null) { _padBackClosedFrame = Time.frameCount; CloseConcede(); return true; }
             if (_phasePicker != null) { _padBackClosedFrame = Time.frameCount; ClosePhasePicker(); return true; }
             // A pile picker is a selection: closed, and B goes on to the decision's own Back as the Cursor style's does; a viewer just closes.
@@ -946,6 +949,8 @@ namespace YgoCampaign.Game
                 if (action != PadAction.Reader) _board._padWant = null; // a button pressed: an earlier wish doesn't land later
                 switch (action)
                 {
+                    case PadAction.RightClick when _board.FormPadConfirm(): return true; // the summon form: X confirms
+                    case PadAction.Pause when _board.FormPadConfirm(): return true;      // and so does Start (decision 12)
                     case PadAction.Select:
                     case PadAction.RightClick: return !_board.PadClickAllowed(action);
                     case PadAction.Back: return _board.PadBack();

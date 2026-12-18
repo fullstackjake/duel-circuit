@@ -333,7 +333,7 @@ namespace Ygo.Engine.Interactive
             var zones = FreeZones(p).ToList();
             var set = new ChoiceSet
             {
-                Title = p.DisableField ? "Choose a zone to disable" : "Choose a zone",
+                Title = p.DisableField ? "Choose a zone to disable" : ZoneTitle(me),
                 Mode = p.Count > 1 ? ChoiceMode.Multi : ChoiceMode.Single,
                 Min = p.Count,
                 Max = p.Count,
@@ -347,6 +347,17 @@ namespace Ygo.Engine.Interactive
                 });
             set.Build = idx => Responses.Places(idx.Select(i => zones[i]));
             return set;
+        }
+
+        /// <summary>
+        /// "Choose a zone for La Jinn the Mystical Genie of the Lamp" when the selection hint names a card (JAK-119; the rule
+        /// is <see cref="SummonLookahead.HintCard"/>), else "Choose a zone". Callers match StartsWith("Choose a zone").
+        /// </summary>
+        private string ZoneTitle(int me)
+        {
+            var code = HumanDuelist.DebugRevealMutant == "plainzone" ? 0 : SummonLookahead.HintCard(_ctx.PromptHint[me & 1], _cards);
+            var name = code == 0 ? null : _cards.Get(code)?.Name;
+            return string.IsNullOrEmpty(name) ? "Choose a zone" : $"Choose a zone for {name}";
         }
 
         private ChoiceSet Position(PositionPrompt p)

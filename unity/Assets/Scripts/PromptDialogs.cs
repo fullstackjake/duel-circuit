@@ -100,6 +100,15 @@ namespace YgoCampaign.Game
         /// </summary>
         public Func<string>? Responding;
 
+        /// <summary>The summon form's banner words (BoardView.Tray, JAK-119): title and status.</summary>
+        public Func<(string title, string status)>? FormWords;
+
+        /// <summary>The plain zone prompt's banner ("Choose a zone for X", JAK-119), while it shows; not a dialog (Kind stays "").</summary>
+        public RectTransform? ZoneBanner => _zoneBanner;
+        /// <summary>The zone banner's group (null without one): Check Field hides it like the other overlays.</summary>
+        public CanvasGroup? ZoneBannerGroup { get; private set; }
+        private RectTransform? _zoneBanner;
+
         /// <summary>The dialogs' "check the field" button: the board's Check Field (when set) instead of hiding the dialog alone.</summary>
         public Action? CheckField;
 
@@ -133,6 +142,7 @@ namespace YgoCampaign.Game
         public static string KindOf(ChoiceSet? set)
         {
             if (set == null) return "";
+            if (set.Form != null && BoardView.DebugRevealMutant != "noform") return "form";
             if (set.IsChain) return "chain";
             switch (set.Prompt)
             {
@@ -171,7 +181,11 @@ namespace YgoCampaign.Game
             _banner = null;
             _padStart = null;
             _discs.Clear();
+            if (_zoneBanner != null) UnityEngine.Object.Destroy(_zoneBanner.gameObject);
+            _zoneBanner = null;
+            ZoneBannerGroup = null;
             Kind = KindOf(_set);
+            if (_set != null && Kind == "" && _set.Prompt is PlacePrompt && _set.Title.StartsWith("Choose a zone")) DrawZoneBanner(_set);
             if (_set == null || Kind == "") return;
             _root = Ui.Stretched("PromptDialog", _field, Vector2.zero, Vector2.one);
             if (_hidden)
@@ -180,15 +194,17 @@ namespace YgoCampaign.Game
                 var pill = Ui.Placed("ShowChoices", _root, new Vector2(0, 470), new Vector2(420, 50));
                 _banner = pill;
                 Ui.Image(pill, ChainHeader);
-                Ui.Text(pill, $"{Highlight(Short(_set.Title))}   ▲ Show", TextRole.Body, Color.white).supportRichText = true;
+                var pillTitle = Kind == "form" && FormWords != null ? FormWords().title : _set.Title;
+                Ui.Text(pill, $"{Highlight(Short(pillTitle))}   ▲ Show", TextRole.Body, Color.white).supportRichText = true;
                 Ui.Clickable(pill, () => SetHidden(false), style: HoverStyle.Button);
                 return;
             }
             // Dialogs dim the board a little; field picks and positions leave it clear (and clickable).
-            if (Kind != "field" && Kind != "position") Ui.Image(_root, new Color(0, 0, 0, 0.35f));
+            if (Kind != "field" && Kind != "position" && Kind != "form") Ui.Image(_root, new Color(0, 0, 0, 0.35f));
             switch (Kind)
             {
                 case "field": DrawFieldPick(_set); break;
+                case "form": DrawFormBanner(); break;
                 case "position": DrawPosition(_set); break;
                 case "picker": DrawPicker(_set); break;
                 case "chain": DrawChain(_set); break;
@@ -316,6 +332,48 @@ namespace YgoCampaign.Game
                 if (!enabled) continue;
                 _discs.Add(Icons.Disc(_root!, new Vector2(470 - i * 120, 300), label == "Select" ? "Confirm" : label, act, 84, primary));
             }
+        }
+
+        /// <summary>
+        /// The summon form's banner (JAK-119): the field pick's look, its title and status from the board; the form itself
+        /// is drawn on the board (BoardView.Tray). The root lets clicks through to it.
+        /// </summary>
+        private void DrawFormBanner()
+        {
+            var (titleText, statusText) = FormWords?.Invoke() ?? ("", "");
+            var banner = Ui.Placed("Banner", _root!, new Vector2(-150, 440), new Vector2(800, 120));
+            _banner = banner;
+            Ui.Image(banner, Panel);
+            Ui.Image(Ui.Placed("Edge", banner, new Vector2(0, -58), new Vector2(800, 4)), Gold);
+            var title = Ui.Text(Ui.Placed("Title", banner, new Vector2(-24, 26), new Vector2(700, 44)), titleText, TextRole.Heading, Color.white);
+            title.resizeTextForBestFit = true;
+            title.resizeTextMinSize = 14;
+            title.resizeTextMaxSize = UiTheme.Size(TextRole.Heading);
+            var status = Ui.Text(Ui.Placed("Status", banner, new Vector2(0, -24), new Vector2(760, 36)), statusText, TextRole.Body, Color.white);
+            status.supportRichText = true;
+            if (CheckField != null)
+            {
+                var peek = Ui.Button(banner, "▼", new Vector2(372, 26), new Vector2(44, 40), CheckField);
+                var tip = peek.gameObject.AddComponent<TipOnHover>();
+                tip.Title = "Check field";
+                tip.Body = "Hides this to look at the board. Hold Space to peek instead.";
+            }
+        }
+
+        /// <summary>The plain zone prompt (no form): a banner with its title, "Choose a zone for X" (JAK-119, decision 6).</summary>
+        private void DrawZoneBanner(ChoiceSet set)
+        {
+            var banner = Ui.Placed("ZoneBanner", _field, new Vector2(-150, 440), new Vector2(800, 70));
+            _zoneBanner = banner;
+            ZoneBannerGroup = banner.gameObject.AddComponent<CanvasGroup>(); // hidden with Check Field (BoardView.TickTrays)
+            var fill = Ui.Image(banner, Panel);
+            fill.raycastTarget = false;
+            var title = Ui.Text(Ui.Placed("Title", banner, Vector2.zero, new Vector2(780, 60)), Highlight(set.Title), TextRole.Subhead, Color.white);
+            title.supportRichText = true;
+            title.resizeTextForBestFit = true;
+            title.resizeTextMinSize = 14;
+            title.resizeTextMaxSize = UiTheme.Size(TextRole.Subhead);
+            title.raycastTarget = false;
         }
 
         /// <summary>Choosing a position: the card with a round button for each position above it.</summary>

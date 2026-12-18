@@ -1121,7 +1121,7 @@ namespace YgoCampaign.Game
             // After a cancel, the cursor goes back to the card you were using once the next decision shows.
             // (Only a cancel soon after using the card: picking its target or zone, not a "Don't chain" turns later.)
             Prompt.Cancelled += () => _focusPending = _focusCard != null && _promptsSinceFocus <= 2;
-            Dialogs = new PromptDialogs(_field, Prompt, cards, LiveCard, ShowInfo) { CheckField = ToggleCheckField, Responding = RespondingTo };
+            Dialogs = new PromptDialogs(_field, Prompt, cards, LiveCard, ShowInfo) { CheckField = ToggleCheckField, Responding = RespondingTo, FormWords = FormWords };
             // A toggled pick redraws the board so its checkmark shows.
             Prompt.Refreshed += () => { if (_lastBoard != null && Prompt.Current != null && Dialogs.Kind == "field") Render(_lastBoard); };
             // The panel shows itself on every redraw (a pick toggled, a card ordered): the play layout hides it again
@@ -1483,6 +1483,12 @@ namespace YgoCampaign.Game
         public void ShowChoices(ChoiceSet? set, bool previousRejected)
         {
             var padBefore = PadFocusedKey();
+            // A run of Special Summons comes with the one-screen form (JAK-119): drawn instead of the zone highlight and
+            // the position dialog. The decision stays current (set.Choose still answers it: checks, -autoclick, dev tools).
+            if (set != null && set.Form != null && set == _formSet && _formDone) set.Form = null; // confirmed, then dropped at once: today's prompt
+            // More columns than fit (a reveal of 6 or more): no form, the decision is asked one prompt at a time as today.
+            if (set != null && set.Form != null && !FormFits(FormColumnsFor(set.Form))) set.Form = null;
+            bool form = set?.Form != null && DebugRevealMutant != "noform";
             if (set != Prompt.Current)
             {
                 if (set != null)
@@ -1493,7 +1499,7 @@ namespace YgoCampaign.Game
                 }
                 Prompt.Show(set, previousRejected);
                 // A card dragged onto a zone goes to that zone when the game then asks where.
-                if (set != null && TakeDropZone(set)) return;
+                if (set != null && !form && TakeDropZone(set)) return;
             }
             CloseActionMenu();
             if (_pileViewer != null && _pileViewer.name == "PilePicker") ClosePileViewer(); // its choices are gone
@@ -1501,11 +1507,12 @@ namespace YgoCampaign.Game
             // A new Battle or Main Phase decision: any attack is over, however it ended.
             if (!_arrow.Preview && (set?.Prompt is BattlePrompt || set?.Prompt is IdlePrompt)) HideAttackArrow();
             ClosePhasePicker();
+            if (form) ShowForm(set!); else HideForm(); // (before the dialogs: the form's banner reads its words)
             Dialogs.Show(set);
             UpdatePromptList();
             _actionable.Clear();
             _actionablePiles.Clear();
-            if (set != null)
+            if (set != null && !form)
             {
                 foreach (var choice in set.Choices)
                 {
@@ -1912,6 +1919,7 @@ namespace YgoCampaign.Game
         /// <summary>Closes whatever the board has open over the field (a card or pile menu, a pile viewer or picker).</summary>
         public bool CloseOverlays()
         {
+            if (FormCancelMove()) return true; // Esc during a move on the summon form: the move is cancelled (JAK-119)
             bool any = _actionMenu != null || _pileViewer != null || _phasePicker != null || _concedeDialog != null || _checkSticky || _skipRecap != null || _reader != null;
             CloseReader();
             CloseSkipRecap();
