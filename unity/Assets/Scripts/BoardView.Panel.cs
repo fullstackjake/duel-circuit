@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using Ygo.Engine;
+using Ygo.Engine.Presentation;
 
 namespace YgoCampaign.Game
 {
@@ -40,6 +42,7 @@ namespace YgoCampaign.Game
         private readonly Text[] _partnerName = new Text[2];
         private readonly string[] _partnerId = { "", "" };
         private readonly GameObject[] _crack = new GameObject[2];
+        private readonly RectTransform[] _pane = new RectTransform[2];
         private int _activePanel = -1;
         private static Texture2D? _stripes;
 
@@ -62,7 +65,7 @@ namespace YgoCampaign.Game
                 _plateFade[p].blocksRaycasts = false;
                 // Frame: a dark pane, a bright edge (it pulses in danger: the Outline below), an inner line, two shards.
                 var shape = UiPolygon.Chamfered(380, 300, 46, 30, 56, 18);
-                Poly("Pane", plate, shape, new Vector2(0, -40), new Vector2(380, 300), new Color(0.03f, 0.05f, 0.1f, 0.88f), 0);
+                _pane[p] = Poly("Pane", plate, shape, new Vector2(0, -40), new Vector2(380, 300), new Color(0.03f, 0.05f, 0.1f, 0.88f), 0).rectTransform;
                 var glow = Ui.Placed("Glow", plate, new Vector2(-20, 40), new Vector2(360, 360)).gameObject.AddComponent<RawImage>();
                 glow.texture = BoardFx.Textures.Glow;
                 glow.color = new Color(accent.r, accent.g, accent.b, 0.28f);
@@ -276,8 +279,275 @@ namespace YgoCampaign.Game
             _chipIcon[p].color = ink;
             _chipText[p].color = ink;
             _chipText[p].text = delta > 0 ? $"+{delta}" : $"−{-delta}";
+            _chipWhy[p] = why == LpChange.None && delta < 0 ? LpChange.Effect : why;
             _chipFade[p].alpha = 1;
             _chipUntil[p] = Time.unscaledTime + 4f;
+            // A number is up: the attack arrow's prediction beside it goes (JAK-94 A7; the chevrons stay until the attack is over).
+            if (DebugStage1Mutant != "twonumbers" && _arrow != null) _arrow.HideReadout();
+        }
+
+        // ---- One damage number per hit (JAK-94 item 2, design note A) ----------------------------------------------------
+        // A hit's number is born big on its plate, where the change chip sits, and settles into the chip: never two numbers
+        // for one hit, and a new hit (or a new attack arrow) clears the old one. A child of the plate, drawn over the rest of
+        // it, so it follows the plate's jolt and scale; placed each frame at the chip's x (with Reduced motion, where it began).
+
+        private sealed class LpHit
+        {
+            public int Player;
+            public RectTransform Rt = null!;
+            public Text Text = null!;
+            public float Start, Duration;
+            /// <summary>The chip's x as the hit began: with Reduced motion the number holds there (it never moves).</summary>
+            public float StillX = float.NaN;
+            public int Size, Amount;
+            public DuelEventKind Kind;
+            public LpChange Why;
+            public float Scale = 1, Slide;
+        }
+
+        private readonly List<LpHit> _hits = new List<LpHit>();
+        /// <summary>The reason each plate's chip shows (its icon: Battle the sword, Effect, Cost, Gain).</summary>
+        private readonly LpChange[] _chipWhy = { LpChange.None, LpChange.None };
+
+        /// <summary>For checks: the reason plate <paramref name="p"/>'s chip shows (None when it's hidden).</summary>
+        public LpChange ChangeChipReason(int p) => _chipFade[p] != null && _chipFade[p].alpha > 0.01f ? _chipWhy[p] : LpChange.None;
+
+        /// <summary>
+        /// The board jumps (Fx.Clear: a replay skip, a skip's end, a new duel): the numbers in flight and the chips held for
+        /// them go, so nothing lands later on the new board. The chip already up stays (the jump's redraw replaces it).
+        /// </summary>
+        public void DropHitsInFlight()
+        {
+            if (DebugStage1Mutant == "keephits") return; // a check's mutant: the old numbers land on the new board
+            for (int i = _hits.Count - 1; i >= 0; i--)
+                if (_hits[i].Rt != null) Destroy(_hits[i].Rt.gameObject);
+            _hits.Clear();
+            _chipPending[0] = _chipPending[1] = null;
+        }
+        /// <summary>The step's render (deferred): each player's LP change waiting for its batch (BoardFx.Play shows it or its hit does).</summary>
+        private readonly (int delta, LpChange why)?[] _chipPending = new (int, LpChange)?[2];
+        private bool _deferChips;
+        /// <summary>Hits started per plate, and the count when a redraw was held for a card press (see RenderHeld).</summary>
+        private readonly int[] _hitSerial = new int[2], _heldHitSerial = new int[2];
+        private bool _renderPendingDefer;
+
+        /// <summary>
+        /// A redraw held while a card was pressed, drawn on release (BoardView.Clicks). A duel step's redraw stays deferred
+        /// (the turn shown is the banners'); its animations already played on the press's frame, so a chip it holds shows
+        /// now, unless a hit for that plate started since (its number shows the chip when it lands, or already did).
+        /// </summary>
+        private void RenderHeld(BoardState board)
+        {
+            bool defer = _renderPendingDefer;
+            _renderPendingDefer = false;
+            Render(board, deferTurnDisplay: defer);
+            for (int p = 0; p < 2; p++)
+            {
+                if (_chipPending[p] is not { } held) continue;
+                _chipPending[p] = null;
+                if (_hitSerial[p] == _heldHitSerial[p]) ShowChange(p, held.delta, held.why);
+            }
+        }
+        private const float HitHold = 0.70f, HitEnd = 0.90f, HitPop = 0.12f, HitY = -104, HitSlide = 23;
+
+        /// <summary>
+        /// A hit (Damage, Cost or Recover) reaches player <paramref name="p"/>'s plate: its number, big at the chip's place,
+        /// holds, then shrinks onto the chip (all x <paramref name="tempo"/>); the chip shows it when it lands (<see cref="LandHit"/>).
+        /// </summary>
+        public void StartHit(int p, DuelEventKind kind, int amount, LpChange why, float tempo)
+        {
+            if (p is not (0 or 1) || amount <= 0 || _plateRoot[p] == null) return;
+            if (DebugStage1Mutant != "keepold") ClearLpNumbers(p); // the new hit is the news: the old number and chip go
+            // Damage with no reason from its batch: the board's (an attack's damage arrives in the batch after the attack, the
+            // board still in its battle: the sword). `nosword`: a check's mutant loses it.
+            if (why == LpChange.None && kind == DuelEventKind.Damage && _lastBoard != null && DebugStage1Mutant != "nosword"
+                && _lastBoard.Players[p].LastLpChange is LpChange.Battle or LpChange.Effect)
+                why = _lastBoard.Players[p].LastLpChange;
+            _hitSerial[p]++;
+            var color = kind == DuelEventKind.Recover ? Ui.Hex("#7CE38B") : kind == DuelEventKind.Cost ? Ui.Hex("#FFB347") : Ui.Hex("#FF4D4D");
+            int size = kind == DuelEventKind.Damage ? Mathf.RoundToInt(Mathf.Lerp(44, 62, Mathf.Clamp01(amount / 4000f))) : 44;
+            // On the plate, over everything in it (under the field's effects layer the plate's pane would dim it); the
+            // `midfield` mutant puts it back where the old floater stood.
+            var rt = Ui.Placed($"LpHit{p}", DebugStage1Mutant == "midfield" ? _fxLayer : _plateRoot[p], Vector2.zero, new Vector2(260, 90));
+            rt.SetAsLastSibling();
+            rt.pivot = new Vector2(0, 0.5f);
+            var text = Ui.Text(rt, kind == DuelEventKind.Recover ? $"+{amount}" : $"−{amount}", size, color, TextAnchor.MiddleLeft);
+            Typography.Hero(Typography.Strong(text));
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.raycastTarget = false;
+            text.gameObject.AddComponent<Outline>().effectDistance = new Vector2(3, -3);
+            text.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0, -6);
+            var hit = new LpHit
+            {
+                Player = p, Rt = rt, Text = text, Start = Time.unscaledTime, Duration = HitEnd * Mathf.Max(0.05f, tempo),
+                Size = size, Amount = amount, Kind = kind, Why = why,
+            };
+            _hits.Add(hit);
+            _arrow.HideReadout(); // the prediction is over: the number is the news (A7)
+            StepHit(hit, Time.unscaledTime); // on screen this frame, in place
+        }
+
+        /// <summary>
+        /// A hit's number has landed: the chip shows its amount and reason (several hits in one batch: one at a time, each
+        /// replacing the last), for 4 s, then fades as before.
+        /// </summary>
+        public void LandHit(int player, DuelEventKind kind, int amount, LpChange why = LpChange.None)
+        {
+            if (player is not (0 or 1) || amount <= 0) return;
+            var reason = why != LpChange.None ? why
+                : kind == DuelEventKind.Cost ? LpChange.Cost : kind == DuelEventKind.Recover ? LpChange.Gain : LpChange.Effect;
+            ShowChange(player, kind == DuelEventKind.Recover ? amount : -amount, reason);
+        }
+
+        /// <summary>Clears plate <paramref name="p"/>'s numbers at once: the big one in flight goes and the chip hides.</summary>
+        public void ClearLpNumbers(int p)
+        {
+            for (int i = _hits.Count - 1; i >= 0; i--)
+                if (_hits[i].Player == p)
+                {
+                    if (_hits[i].Rt != null) Destroy(_hits[i].Rt.gameObject);
+                    _hits.RemoveAt(i);
+                }
+            if (_chipFade[p] != null) _chipFade[p].alpha = 0;
+        }
+
+        /// <summary>
+        /// The step's batch starts (BoardFx.Play): a player whose LP changed with no Damage, Cost or Recover event in it gets
+        /// the chip now, as before; the others get it when their number lands. All of them when nothing animates.
+        /// </summary>
+        public void FlushChips(IReadOnlyList<DuelEvent>? events)
+        {
+            for (int p = 0; p < 2; p++)
+            {
+                if (_chipPending[p] is not { } pending) continue;
+                _chipPending[p] = null;
+                bool hit = false;
+                if (events != null)
+                    for (int i = 0; i < events.Count && !hit; i++)
+                        hit = events[i].Player == p && events[i].Amount > 0
+                              && events[i].Kind is DuelEventKind.Damage or DuelEventKind.Cost or DuelEventKind.Recover;
+                if (!hit) ShowChange(p, pending.delta, pending.why);
+            }
+        }
+
+        /// <summary>Each frame (after the plates moved): the numbers in flight follow their plates, pop, hold and settle.</summary>
+        private void UpdateHits()
+        {
+            if (_hits.Count == 0) return;
+            float now = Time.unscaledTime;
+            for (int i = _hits.Count - 1; i >= 0; i--)
+            {
+                if (i >= _hits.Count) continue;
+                var hit = _hits[i];
+                if (hit.Rt == null) { _hits.RemoveAt(i); continue; } // its plate was rebuilt (a new duel's plates)
+                if (now - hit.Start < hit.Duration) { StepHit(hit, now); continue; }
+                Destroy(hit.Rt.gameObject);
+                _hits.RemoveAt(i);
+                LandHit(hit.Player, hit.Kind, hit.Amount, hit.Why);
+            }
+        }
+
+        /// <summary>Places a number for time <paramref name="now"/>: 0-0.12 pop 1.5 to 1, hold, 0.70-0.90 shrink onto the chip.</summary>
+        private void StepHit(LpHit hit, float now)
+        {
+            float u = Mathf.Clamp01((now - hit.Start) / Mathf.Max(0.0001f, hit.Duration)) * HitEnd; // the design's seconds at tempo 1
+            bool calm = FxSettings.ReducedMotion && DebugStage1Mutant != "motion";
+            float scale = 1, slide = 0;
+            if (!calm)
+            {
+                if (u < HitPop) scale = Mathf.LerpUnclamped(1.5f, 1f, EaseOutBack(u / HitPop));
+                else if (u > HitHold)
+                {
+                    float k = Mathf.Clamp01((u - HitHold) / (HitEnd - HitHold));
+                    scale = Mathf.Lerp(1f, 16f / hit.Size, k);
+                    slide = HitSlide * k;
+                }
+            }
+            hit.Scale = scale;
+            hit.Slide = slide;
+            if (DebugStage1Mutant == "midfield")
+            {
+                // As the old floater stood: mid-field on the player's side.
+                hit.Rt.anchoredPosition = PlayerSide(hit.Player) + new Vector2(0, hit.Player == 0 ? 40 : -40);
+                hit.Rt.localScale = Vector3.one * scale;
+                return;
+            }
+            // Its left edge at the chip's (read each frame: the LP number's width changes as it rolls), centred at y -104.
+            // With Reduced motion it stays where it began instead (no drift as the number rolls).
+            if (float.IsNaN(hit.StillX)) hit.StillX = _chip[hit.Player].anchoredPosition.x;
+            float x = calm ? hit.StillX : _chip[hit.Player].anchoredPosition.x;
+            hit.Rt.anchoredPosition = new Vector2(x + slide, HitY); // plate space, as the chip's
+            hit.Rt.localScale = Vector3.one * scale;
+        }
+
+        private static float EaseOutBack(float t)
+        {
+            const float c1 = 1.70158f, c3 = c1 + 1;
+            return 1 + c3 * Mathf.Pow(t - 1, 3) + c1 * Mathf.Pow(t - 1, 2);
+        }
+
+        /// <summary>
+        /// For checks: plate <paramref name="p"/>'s LP numbers on screen (alpha above 0.01): the big one in flight ("big"), the
+        /// old mid-field floater when a mutant brings it back ("big"), and the chip ("chip"), each with its text, its rect on
+        /// screen (the drawn glyphs for the big one), alpha and scale.
+        /// </summary>
+        public List<(string kind, string text, Rect rect, float alpha, float scale)> DebugLpNumbers(int p)
+        {
+            var list = new List<(string, string, Rect, float, float)>();
+            foreach (var hit in _hits)
+                if (hit.Player == p && hit.Rt != null && hit.Text.color.a > 0.01f)
+                    list.Add(("big", hit.Text.text, GlyphRect(hit.Text), hit.Text.color.a, hit.Scale));
+            for (int i = 0; i < _fxLayer.childCount; i++)
+            {
+                var child = _fxLayer.GetChild(i);
+                if (child.name != $"LpChange{p}" || child.GetComponentInChildren<Text>() is not Text old || old.color.a <= 0.01f) continue;
+                list.Add(("big", old.text, GlyphRect(old), old.color.a, child.localScale.x));
+            }
+            if (_chipFade[p] != null && _chipFade[p].alpha > 0.01f)
+                list.Add(("chip", _chipText[p].text, ScreenRect(_chip[p]), _chipFade[p].alpha, 1));
+            return list;
+        }
+
+        /// <summary>For checks: both plates at these LP at once (as a duel starts), with no number or chip up.</summary>
+        public void DebugResetLp(int lp0, int lp1)
+        {
+            _snapLifePoints = true;
+            SetLifePoints(0, lp0);
+            SetLifePoints(1, lp1); // (seat 1 ends the snap)
+            _chipPending[0] = _chipPending[1] = null;
+            ClearLpNumbers(0);
+            ClearLpNumbers(1);
+            _jolt[0] = _jolt[1] = 0;
+        }
+
+        /// <summary>For checks: plate <paramref name="p"/>'s pane, LP number (its glyphs), name tab and turn tag, on screen.</summary>
+        public (Rect pane, Rect lp, Rect nameTab, Rect turnTag) DebugPlateRects(int p) =>
+            (ScreenRect(_pane[p]), GlyphRect(_lifePoints[p]), ScreenRect(_nameTab[p].rectTransform), ScreenRect((RectTransform)_turnTag[p].transform));
+
+        /// <summary>A rect's box on screen (the board's canvas is an overlay: world space is screen space).</summary>
+        internal static Rect ScreenRect(RectTransform rt)
+        {
+            var corners = new Vector3[4];
+            rt.GetWorldCorners(corners);
+            return Rect.MinMaxRect(Mathf.Min(corners[0].x, corners[2].x), Mathf.Min(corners[0].y, corners[2].y),
+                Mathf.Max(corners[0].x, corners[2].x), Mathf.Max(corners[0].y, corners[2].y));
+        }
+
+        /// <summary>The glyphs a text drew, on screen (its rect when it has drawn none yet).</summary>
+        internal static Rect GlyphRect(Text text)
+        {
+            var verts = text.cachedTextGenerator.verts;
+            if (verts.Count == 0) return ScreenRect(text.rectTransform);
+            float unit = 1f / Mathf.Max(0.0001f, text.pixelsPerUnit);
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+            foreach (var v in verts)
+            {
+                var w = text.rectTransform.TransformPoint(v.position * unit);
+                min = Vector2.Min(min, w);
+                max = Vector2.Max(max, w);
+            }
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
         /// <summary>Draws a panel's name tab, LP tag, number, bar and defeat state from the LP shown now.</summary>

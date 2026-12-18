@@ -99,6 +99,24 @@ are their own components. The built game reads cards, scripts, decks, characters
 `StreamingAssets` (copied there by `ProjectSetup`); the editor reads them straight from the repository, so a change to
 `campaign/` or `personalities/` shows on the next Play.
 
+**The board's words and turn display (JAK-94 stage 1,
+[BOARD-STAGE1-SPEC-2026-12-17.md](dev/BOARD-STAGE1-SPEC-2026-12-17.md)).**
+
+- `DuelNarrator` names cards in attack lines. `CodeAt` gives public cards. `AnyCodeAt` gives a card whatever its facing
+  (`BoardState.CodeAt(duel, place)`), and the narrator asks it only for places whose controller is `Viewer`. `Viewer` is
+  the seat reading the log: 0 when you play, -1 when watching (a CPU-vs-CPU duel or a replay), and then no face-down
+  card is named. Never point `AnyCodeAt` at another seat's cards.
+- `DuelText.Zone(card, viewer)` says an empty zone in words ("your Monster Zone, leftmost"; columns as the viewer sees
+  them, the opponent's reversed). `DuelText.CardPlace(card, viewer, withPosition)` says where a card is;
+  `PromptPresenter` adds the position only when two labels in one list would match. Labels are words only: a prompt's
+  answer is the choice's index, so replays and `ResponseLog`s don't depend on them.
+- `OwnerTags.Short(name)` is a duelist's tag for small boxes when you watch: the first name with titles skipped, upper
+  case, at most 8 characters (longer: 7 and "…"). When you play, `BoardView` shows YOU and OPP instead.
+- `BoardView.Render(board, deferTurnDisplay)`: only the duel step passes `true`. Then the ring, the header and the lit
+  plate keep the turn shown until `BoardFx.Play` reaches each `NewTurn` and `Phase` event, and a hit's chip waits for its
+  big number to land. Every other `Render` (a replay jump, a settings redraw, a staged check) shows the board's turn at
+  once. Fast-forward always shows it at once.
+
 **The collection (JAK-38, [KEEP-COPIES-SPEC-2026-11-28.md](dev/KEEP-COPIES-SPEC-2026-11-28.md)).** Campaign rules for
 which copies you keep live in `Campaign/Profile.cs` (`Collection`) and `Campaign/CopyPins.cs`:
 
@@ -1010,6 +1028,7 @@ than one game (`--games N`) runs quietly and prints totals. Pass two `.ydk` path
 | `--arbitrage [--load <save>]` | Buys and sells every way the shop allows and reports any loop that gains DP (must be 0) and each loop's share paid back (new keep-rule loops must stay at 50% or less). `YGO_KEEP=three\|versions\|all` picks the arrival rule for a side-by-side run (`Collection.Keep`: `three` is the rule before JAK-38, `versions` the game's, `all` sells nothing on arrival); it replaces `YGO_KEEPLONE`. The Album's loops (`Arbitrage.Album.cs`, or `--arbitrage --only Album`): A1 every premium cover bought, worn and switched, then everything sold, exactly 0 back; A2 a keepsake on every path to DP (sell, Sell spares, the van, Orvel, bond trade, the Grading Desk); A3 an exhaustive search over the Album's actions beside the shop's; A5 300 packs with stamps checked after each against unchecked (stamps pay nothing that sells). The shop's exhaustive search now has the Album's 5 actions in it (7,239 sequences). A4 (the Road's 11) waits for JAK-26. The Champion's Circuit's loops (`Arbitrage.Champions.cs`, or `--arbitrage --only Champions`): the early farm run 50 times pays its prize once, each of three champion laps pays no prize, stays under its DP ceiling and gives exactly 47 clear tokens, and no sink is touched. The Scorebook's loops (`Arbitrage.Career.cs`, or `--arbitrage --only Career`): K1 to K11 and K13 to K15 run each farm on twin saves, with and without the Scorebook, and enforce that a duel pays at most its twin's DP plus 75, that repeat DP equals `min(75, floor(win DP / 50) x 25, 25 x repeatable feats met)`, and that first-times and tiers (the once-per-save pool) never pay twice, in New Game+ and in a champion lap too |
 | `--profile-check <save>` | Loads a save (migrating an old one), reports its copies by grade; only reads the file |
 | `--replay-test` | Bot duels round-tripped through replay codes, every core message compared |
+| `--board-words-test [--mutant oldlog\|zonenumbers\|six\|leak] [--replays <folder>] [--verbose]` | The duel board's words (JAK-94 stage 1), on the real core. W1 the attack lines on staged duels (every template, and the 90-character rule); W2 no face-down card of another seat named, and none at all when watching; W3 zone words (leftmost to rightmost as the viewer sees them, both Extra Monster Zones, the Field Zone, no digit in any label, a position only where two labels would match); W4 `OwnerTags.Short` over every `personalities/*.profile` name (8 letters at most, no title, all distinct); W5 recorded replays play to the same winner and turn count with the new words and the old ones (labels never change a response). `--replays` adds every `.replay` in a folder to W5 (read only). `--mutant` turns one rule off and its row must fail: `oldlog` W1, `leak` W2, `zonenumbers` W3, `six` W4 (exit 1 when it fails as it must, 3 when it passes). Put the flag first on the command line |
 | `--tag-test` | Tag duels with simple, playbook and planning bots: turn order, swaps, all four play, a tag replay round trip |
 | `--sense-test` | The CPU's rules sense on set-up boards |
 | `--first-turn-test` | The going-second core patch and the tag turn order |
@@ -1150,7 +1169,7 @@ run, so working beside it can't press anything in the check. Its window still co
 | `-rescheck <folder>` | Settings > Resolution and the launch's landscape guard (JAK-107): the decision cases, an emulated portrait window, the Picker by mouse, keys and pad, the text rule and the 44 pitch at three sizes, then real launches: the app starts itself again with `-launchcheck` (the real launch path and timer, staged through Unity's window keys and `launchCheck.*` keys, which are put back) for a tall window nobody sized (twice), a window the player sized, a remembered Resolution, the command line, a pick in Settings and a Mac full screen. Own check, with `-mods <empty folder>`; long `-pics` paths are fine. `-reslaunchonly` runs only the real launches; `-windowtrace` on any launch logs the screen's changes in its first 8 s |
 | `-replaycheck <folder>` | A duel, then its auto-saved replay played back to the same end |
 | `-tagcheck <folder>` | The tag setup screen, a four-bot tag duel past a swap, its result and replay |
-| `-boardcheck <folder>` | You play with random clicks: zone choice, the Graveyard viewer |
+| `-boardcheck <folder> [-boardmutant <name>]` | You play with random clicks: zone choice, the Graveyard viewer. Then the board redesign's stage 1 rows (JAK-94, `S1-*`), on staged boards of their own with the check's duel paused: S1-2a to S1-2d one damage number per hit, born on the LP plate and settling into its chip (`DuelController.BoardCheck.Stage1.cs`); S1-4a to S1-4c the turn ring, header and lit plate changing with the banners; S1-5a to S1-5c callouts fading after a chain ends and at a new turn, never overlapping; S1-7a the header with no trailing dash; then (`.Stage1b.cs`) S1-3 no log line or choice label reading a zone by its number, S1-6 owner tags up to 8 letters in a real watched duel (Shepherd Wren against Puppetmistress Nadia), S1-7b speech bubbles between the plates, S1-7c the Field Spell backdrop (a flat white test picture the check makes, never a card picture) and S1-8a, S1-8b the hint plate under the waiting line and the pile labels. Rows that measure layout run at 1280x720 and 1920x1080 (S1-7b at 1280x800 too). The rows put back the window, Reduced motion and the tempo on every exit path. Shots `board-s1-*.png`. `-boardmutant` (below) breaks one of these on purpose |
 | `-matcheck <folder>` | Two Field Spell decks: the mats and a Field Spell taking over |
 | `-pilecheck <folder>` | Pile menus, the picker, double-click to view, face-down banished cards, Cancel |
 | `-controlscheck <folder>` | The phase bar, the attack arrow, pinning |
@@ -1196,6 +1215,45 @@ run, so working beside it can't press anything in the check. Its window still co
 | `-typecheck <folder>` | The fonts (see [Fonts and text](#fonts-and-text)). Needs `-mods <empty folder>`, `-pics <empty folder>` and `-hdpics off`. Steps: each face loads its own font file and the alley's stencil lookup finds none; every character in the glyph corpus and in every card's name and text is drawn by some font (with a control character no font has, so the test can fail), and a note says which font draws each symbol; the corpus carries its hash; `Strong`, `Italic` and `Weight` pick the right face; fixed-width digits hold their places through an LP roll, in three alignments, with colour tags, over two lines and at mixed sizes (and don't without the effect); on the title, menu, Settings, About, campaign, shop, van, board and concede dialog no text has a faux weight or draws in the built-in font; hero numbers are marked; a long wallet stays inside its box; About credits the fonts and the third-party reader ends with both licences. A cut made by `Ui.OneLine` keeps its tags, a literal `<` and a whole surrogate pair. It also lists the script lines that still use rich-text `<b>` or `<i>` (a note, not a failure). Run it at 1280x720, 1920x1080 and 3024x1964 |
 | `-artcheck <folder>` | Card picture load times and memory (needs an HD picture folder) |
 | `-editor <deck> -versioncheck <folder>` | Switching card versions in the editor |
+
+### Board check switches
+
+`-boardmutant <name>` is read only on a `-boardcheck` run. It sets `BoardView.DebugStage1Mutant` (and, for `oldlog` and
+`zonenumbers`, the engine's `DuelNarrator.DebugOldAttackLines` and `DuelText.DebugZoneNumbers`), so one stage 1 behaviour
+goes back to how it was and its rows must fail. The check logs `board check: mutant <name>: row <id> must fail`; an
+unknown name logs a `FAIL` line that lists the names. The names and their rows are `BoardStage1MutantNames` in
+`DuelController.BoardCheck.Stage1.cs`:
+
+| Mutant | What it breaks | Row that must fail |
+|---|---|---|
+| `twonumbers` | The chip shows at render and the old mid-field floater plays too | S1-2a |
+| `nosword` | A battle hit's chip loses the sword (its reason comes only from its own batch) | S1-2a |
+| `midfield` | The big number starts mid-field, where the old floater stood | S1-2b |
+| `keepold` | A new hit leaves the old number and chip up | S1-2c |
+| `keephits` | Numbers in flight survive a board jump and land on the new board | S1-2c |
+| `motion` | Reduced motion still pops, shrinks and slides the number | S1-2d |
+| `earlyring` | Every `Render` writes the turn display from the board at once | S1-4a |
+| `endphase` | The old turn's phase shows into the new turn | S1-4a |
+| `nosync` | The turn shown is never synced back to the board after a batch | S1-4b |
+| `stalecallout` | Callouts ignore a chain's end and a new turn | S1-5a, S1-5b |
+| `overdraw` | Callouts may draw over each other | S1-5c |
+| `dash` | The header keeps its trailing dash | S1-7a |
+| `oldlog` | The old attack lines ("from zone 3 into zone 3") | S1-3 |
+| `zonenumbers` | The old zone words ("your Monster Zone 3") | S1-3 |
+| `sixletters` | Owner tags cut at 6 letters | S1-6 |
+| `oldbubble` | Speech bubbles beside the plate, over the piles | S1-7b |
+| `brightfield` | The old Field Spell backdrop (0.62 alpha at 0.85 grey, no shade) | S1-7c |
+| `noplate` | No plate under the waiting line and the pile labels | S1-8a, S1-8b |
+
+Run it as any check, with a fresh `-mods` folder:
+
+```bash
+APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/board"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -boardcheck "$OUT/out" -mute -logFile "$OUT/log.txt"
+grep -c "board check: ok" "$OUT/log.txt"; grep "board check: FAIL" "$OUT/log.txt"
+# a mutant: add  -boardmutant dash  (row S1-7a must then fail)
+```
+
+The engine's half of stage 1 has a harness test of its own, `--board-words-test` (see [The harness](#the-harness)).
 
 ### Deck editor check switches
 
@@ -1343,6 +1401,7 @@ Part R2 of the spec applied it to the shell screens; part R3 applied it to card 
 | A number that changes while it's on screen (LP, DP, pile counts, prices) | `Typography.Counter(text)`: fixed-width digits |
 | A number outside the scale (LP, pile counts, the turn disc, the results' DP total) | `Typography.Hero(text)`: marks it; the text rule skips it (`Typography.IsHero`) |
 | A main-street or alley title | `UiTheme.Current.Title(text)` (Barlow Condensed Bold; the alley's stencil when it's there) |
+| A hint on the duel mat (the waiting line, the pile labels) | `Ui.HintPlate(text)`: a dark plate (`#0A0E16` at 0.85, padding 8 and 3) that hugs the text, sits behind it, takes no clicks and hides while the text is empty |
 
 Each weight is its own font file, so there is no synthesized bold. `Strong` picks Barlow SemiBold, or Barlow Condensed
 Bold for condensed text and for text at size 30 and up (the Title and Display roles). Buttons use Barlow Condensed
@@ -1725,6 +1784,17 @@ counter Tournament Packs and the cup's prize packs of the same set, in every era
 back, and the cup's entries and pay together stay below what went in), a check that no room is a pack farm, and a measured
 table of 20,000 seeded weekends a room and player (the `WEEKEND-MEASURED` lines, beside the economy's estimates). It fails
 when a loop is DP-positive or pays for not playing. Each loop line starts `ok` or `FAIL`.
+
+For a change to the duel board's words (`DuelNarrator.cs`, `DuelText.cs`, `PromptPresenter.cs`'s labels, `OwnerTags.cs`),
+also run:
+
+```bash
+harness --board-words-test
+```
+
+and `--texts-check`. For a change to how the duel board draws (`BoardView*.cs`, `BoardFx.cs`, `AttackArrow.cs`,
+`Playmat.cs`, `CardView.cs`'s piles), run `-boardcheck` from a fresh `-mods` folder with `-mute`, and the `-boardmutant`
+of the rows you touched once each ([Board check switches](#board-check-switches)).
 
 For a change to the week calendar (`campaign/calendar.txt`, `GameCalendar.cs`, `CalendarSchedule.cs`, `CalendarEvents.cs`,
 `GusPick.cs`, `TournamentShelf.cs`, the `day:` lines in `campaign/shop.txt`), also run:

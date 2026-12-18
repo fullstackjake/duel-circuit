@@ -21,6 +21,15 @@ namespace YgoCampaign.Game
         public bool Showing => _root != null;
         public bool Preview { get; private set; }
         public string Readout { get; private set; } = "";
+        /// <summary>Whether the readout is on screen (JAK-94: it hides when a damage number appears; the chevrons stay).</summary>
+        public bool ReadoutShown => _readout != null && _readout.activeSelf;
+        private GameObject? _readout;
+
+        /// <summary>Hides the readout and keeps the arrow (a damage number has appeared: the prediction is over).</summary>
+        public void HideReadout()
+        {
+            if (_readout != null) _readout.SetActive(false);
+        }
 
         public void Show(Vector2 from, Vector2 to, bool mine, string readout, Color readoutColor, bool preview)
         {
@@ -81,6 +90,7 @@ namespace YgoCampaign.Game
                 Typography.Strong(text);
                 text.supportRichText = true;
                 plate.SetParent(_root, true); // goes away with the arrow
+                _readout = plate.gameObject;
             }
             Update();
         }
@@ -89,6 +99,7 @@ namespace YgoCampaign.Game
         {
             if (_root != null) Destroy(_root.gameObject);
             _root = null;
+            _readout = null;
             _chevrons.Clear();
             Readout = "";
         }

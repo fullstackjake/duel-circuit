@@ -101,6 +101,7 @@ namespace YgoCampaign.Game
         internal static bool DebugGoldZones;
 
         private readonly RawImage[] _base = new RawImage[2], _field = new RawImage[2], _tint = new RawImage[2];
+        private readonly Image[] _fieldShade = new Image[2];
         private readonly Theme[] _themes = { Neutral, Neutral };
         private readonly uint[] _fieldCode = new uint[2];
         private readonly float[] _fieldAlpha = new float[2], _fieldTarget = new float[2];
@@ -129,6 +130,10 @@ namespace YgoCampaign.Game
                 art.raycastTarget = false;
                 art.color = new Color(1, 1, 1, 0);
                 mat._field[p] = art;
+                // A black shade over the art while a Field Spell is out, so the zones and borders on top keep their contrast.
+                var shade = Ui.Image(Ui.Stretched("FieldShade", half, Vector2.zero, Vector2.one), new Color(0, 0, 0, 0));
+                shade.raycastTarget = false;
+                mat._fieldShade[p] = shade;
             }
             // The line between the two fields.
             var seam = Ui.Stretched("Seam", root, new Vector2(0, 0.5f), new Vector2(1, 0.5f));
@@ -232,24 +237,47 @@ namespace YgoCampaign.Game
         }
         public Color DebugSeamColor => _frames.Count > 0 && _frames[0] != null ? _frames[0].color : Color.clear;
 
-        /// <summary>The face-up Field Spell on each side (0 for none); its art fades in over that half.</summary>
+        /// <summary>A Field Spell's art over its half: alpha 0.30, colour 0.70 grey (JAK-94 item 7c, design note E).</summary>
+        public const float FieldArtAlpha = 0.30f, FieldArtGrey = 0.70f;
+        /// <summary>The black shade over the art at full art: 0.40 (it fades with the art: 0.40 x alpha / 0.30).</summary>
+        public const float FieldShadeAlpha = 0.40f;
+        /// <summary>The check's mutant `brightfield`: the backdrop as it was (0.62 at 0.85 grey, no shade).</summary>
+        private static bool BrightField => BoardView.DebugStage1Mutant == "brightfield";
+        /// <summary>For checks: a flat test picture drawn for any Field Spell instead of its card's (never a card picture in a check).</summary>
+        internal static Texture? DebugFieldArt;
+
+        /// <summary>The face-up Field Spell on each side (0 for none); its art fades in over that half, under a dark shade.</summary>
         public void SetFieldSpells(uint[] codes)
         {
             for (int p = 0; p < 2; p++)
             {
                 if (codes[p] == _fieldCode[p]) continue;
                 _fieldCode[p] = codes[p];
-                var art = codes[p] == 0 ? null : CardView.Art?.Get(codes[p]);
+                var art = codes[p] == 0 ? null : DebugFieldArt ?? CardView.Art?.Get(codes[p]);
                 if (art != null)
                 {
                     _field[p].texture = art;
                     // The artwork box of a card picture (roughly its middle), stretched over the half.
                     _field[p].uvRect = new Rect(0.13f, 0.32f, 0.74f, 0.42f);
-                    _fieldTarget[p] = 0.62f;
+                    _fieldTarget[p] = BrightField ? 0.62f : FieldArtAlpha;
                 }
                 else _fieldTarget[p] = 0;
+                if (FxSettings.ReducedMotion) DrawFieldSpell(p, _fieldTarget[p]); // Reduced motion: no fade
             }
         }
+
+        /// <summary>A side's Field Spell backdrop at an art alpha: the art in its grey, and the shade in step with it.</summary>
+        private void DrawFieldSpell(int p, float alpha)
+        {
+            _fieldAlpha[p] = alpha;
+            float grey = BrightField ? 0.85f : FieldArtGrey; // darker than the picture, so cards on top stay readable
+            _field[p].color = new Color(grey, grey, grey, alpha);
+            if (_fieldShade[p] != null) _fieldShade[p].color = new Color(0, 0, 0, BrightField ? 0 : FieldShadeAlpha * alpha / FieldArtAlpha);
+        }
+
+        /// <summary>For checks: a side's Field Spell backdrop now: the art's alpha and grey, and the shade's alpha.</summary>
+        public (float artAlpha, float artGrey, float shadeAlpha) DebugFieldSpell(int p) =>
+            (_field[p].color.a, _field[p].color.r, _fieldShade[p] != null ? _fieldShade[p].color.a : 0);
 
         private void Update()
         {
@@ -257,8 +285,7 @@ namespace YgoCampaign.Game
             for (int p = 0; p < 2; p++)
             {
                 if (Mathf.Approximately(_fieldAlpha[p], _fieldTarget[p])) continue;
-                _fieldAlpha[p] = Mathf.MoveTowards(_fieldAlpha[p], _fieldTarget[p], Time.unscaledDeltaTime * 1.2f);
-                _field[p].color = new Color(0.85f, 0.85f, 0.85f, _fieldAlpha[p]); // a touch darker, so cards on top stay readable
+                DrawFieldSpell(p, FxSettings.ReducedMotion ? _fieldTarget[p] : Mathf.MoveTowards(_fieldAlpha[p], _fieldTarget[p], Time.unscaledDeltaTime * 1.2f));
             }
             foreach (var (img, from, velocity, phase, side) in _motes)
             {

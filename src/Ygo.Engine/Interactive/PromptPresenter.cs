@@ -213,7 +213,8 @@ namespace Ygo.Engine.Interactive
                     : "Click the cards in order: the first ends up nearest the top of the Deck.",
                 ChainLength = p.IsChain ? _ctx.Chain.Count : 0,
             };
-            foreach (var c in p.Cards) set.Choices.Add(new Choice { Label = Label(c, me), Card = c });
+            var labels = Labels(p.Cards, me);
+            for (int i = 0; i < p.Cards.Count; i++) set.Choices.Add(new Choice { Label = labels[i], Card = p.Cards[i] });
             set.Build = picks =>
             {
                 var positions = new byte[n];
@@ -276,7 +277,8 @@ namespace Ygo.Engine.Interactive
                 Min = min,
                 Max = max,
             };
-            foreach (var c in cards) set.Choices.Add(new Choice { Label = Label(c, me), Card = c });
+            var labels = Labels(cards, me);
+            for (int i = 0; i < cards.Count; i++) set.Choices.Add(new Choice { Label = labels[i], Card = cards[i] });
             set.Build = idx => Responses.Cards(idx);
             if (cancelable) set.CancelBytes = Responses.CancelSelection();
             return set;
@@ -303,8 +305,10 @@ namespace Ygo.Engine.Interactive
                 Detail = $"Picked {p.Unselectable.Count} so far (need {p.Min}{(p.Max > p.Min ? $" to {p.Max}" : "")}).",
                 Mode = ChoiceMode.Incremental,
             };
-            foreach (var c in p.Selectable) set.Choices.Add(new Choice { Label = Label(c, me), Card = c });
-            foreach (var c in p.Unselectable) set.Choices.Add(new Choice { Label = $"{Label(c, me)} (picked, choose to remove)", Card = c, AlreadySelected = true });
+            var labels = Labels(p.Selectable.Concat(p.Unselectable).ToList(), me);
+            for (int i = 0; i < p.Selectable.Count; i++) set.Choices.Add(new Choice { Label = labels[i], Card = p.Selectable[i] });
+            for (int i = 0; i < p.Unselectable.Count; i++)
+                set.Choices.Add(new Choice { Label = $"{labels[p.Selectable.Count + i]} (picked, choose to remove)", Card = p.Unselectable[i], AlreadySelected = true });
             set.Build = idx => Responses.PickOne(idx[0]);
             if (p.Finishable) set.FinishBytes = Responses.CancelSelection();
             if (p.Cancelable) set.CancelBytes = Responses.CancelSelection();
@@ -449,9 +453,20 @@ namespace Ygo.Engine.Interactive
             return effect.Length > 0 ? $"Activate {Name(o.Card, me)}{from}: {effect}" : $"Activate {Name(o.Card, me)}{from}";
         }
 
-        private string Label(CardRef c, int me)
+        /// <summary>
+        /// The labels of a list of cards: "Dark Magician (your Monster Zone)", with the zone's position only where two
+        /// choices in the list would otherwise read the same ("Dark Magician (your Monster Zone, leftmost)"). Words only:
+        /// the answer is the choice's index, so replays and response logs don't depend on them.
+        /// </summary>
+        private List<string> Labels(IReadOnlyList<CardRef> cards, int me)
         {
-            var zone = DuelText.Zone(c, me);
+            var plain = cards.Select(c => Label(c, me, false)).ToList();
+            return plain.Select((label, i) => plain.Count(other => other == label) > 1 ? Label(cards[i], me, true) : label).ToList();
+        }
+
+        private string Label(CardRef c, int me, bool withPosition)
+        {
+            var zone = DuelText.CardPlace(c, me, withPosition);
             return zone.Length > 0 ? $"{Name(c, me)} ({zone})" : Name(c, me);
         }
 

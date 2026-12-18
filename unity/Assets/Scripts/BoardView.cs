@@ -27,12 +27,35 @@ namespace YgoCampaign.Game
         private ICardDataProvider _cards = null!;
         private string[] _names = { "", "" };
 
-        /// <summary>A short word for whose card it is: YOU / OPP when you play, else the duelist's first name.</summary>
+        /// <summary>
+        /// A short word for whose card it is: YOU / OPP when you play, else the duelist's first name up to 8 letters
+        /// (<see cref="OwnerTags.Short"/>: titles skipped, longer cut to 7 and "…"). JAK-94 item 6.
+        /// </summary>
         private string OwnerTag(int controller)
         {
             if (HumanSeat >= 0) return controller == HumanSeat ? "YOU" : "OPP";
-            var name = controller >= 0 && controller < _names.Length ? _names[controller].Split(' ', '&')[0] : "";
-            return (name.Length > 6 ? name.Substring(0, 6) : name).ToUpperInvariant();
+            var full = controller >= 0 && controller < _names.Length ? _names[controller] : "";
+            if (DebugStage1Mutant == "sixletters") // the old cut, for the check's mutant: the first word to 6 letters
+            {
+                var first = full.Split(' ', '&')[0];
+                return (first.Length > 6 ? first.Substring(0, 6) : first).ToUpperInvariant();
+            }
+            return OwnerTags.Short(full);
+        }
+
+        /// <summary>
+        /// An owner tag in its small box (the RECENT band, the history drawer, a callout): Barlow Condensed SemiBold, Caption,
+        /// one line, shrinking never below the floor, cut with "…" past that (design note B, rule 3).
+        /// </summary>
+        private static Text FitTag(Text t)
+        {
+            t.font = Typography.Font(Face.Condensed);
+            t.fontStyle = FontStyle.Normal;
+            t.resizeTextForBestFit = false;
+            t.fontSize = UiTheme.Size(TextRole.Caption);
+            t.horizontalOverflow = HorizontalWrapMode.Overflow; // one line: OneLine has already made it fit
+            Ui.OneLine(t, UiTheme.Floor);
+            return t;
         }
         private string[] _deckNames = { "", "" };
         private Text _bannerQuote = null!;
@@ -439,16 +462,41 @@ namespace YgoCampaign.Game
             if (line.Length > 0) ShowBubble(player, line);
         }
 
+        private const float BubbleHeight = 86;
+        private const int BubbleLines = 3;
+
+        /// <summary>
+        /// A duelist's line in a speech bubble (JAK-94 item 7b, design note C): both seats' bubbles sit in the gutter between
+        /// the two plates, at the plates' x, no wider than a plate's pane (380 x scale - 20), the bottom seat's just above its
+        /// portrait and the top seat's right above that, each with its tail toward its own plate. (The top seat's under its
+        /// own pane would cover its Banished pile in the developer layout, whose plates are smaller; above the bottom seat's
+        /// bubble it is clear in both layouts and is the same place in the play layout.) Body 18 to the floor, at most 3
+        /// lines, then cut at a word with "…". No scale pop in Reduced motion.
+        /// </summary>
         private void ShowBubble(int player, string line)
         {
             if (_bubble[player] != null) Destroy(_bubble[player]!.gameObject);
-            // Beside the plate, level with the portrait; the tail points back at the speaker.
-            var y = _plateHome[player].y + 76;
-            var bubble = Ui.Placed("Bubble", _field, new Vector2(-404, y), new Vector2(270, 86));
+            bool old = DebugStage1Mutant == "oldbubble"; // the check's mutant: the bubble as it was (beside the plate, over the piles)
+            float s = _plateRoot[0] != null ? _plateRoot[0].localScale.x : 1;
+            Vector2 size, centre;
+            if (old)
+            {
+                size = new Vector2(270, BubbleHeight);
+                centre = new Vector2(-404, _plateHome[player].y + 76);
+            }
+            else
+            {
+                size = new Vector2(380 * s - 20, BubbleHeight);
+                float lower = _plateHome[0].y + s * 210 + 7; // 7 above the bottom portrait's top
+                if (player == 1) lower += BubbleHeight + 7;
+                centre = new Vector2(_plateHome[player].x, lower + BubbleHeight / 2);
+            }
+            var bubble = Ui.Placed("Bubble", _field, centre, size);
             _bubble[player] = bubble;
             var group = bubble.gameObject.AddComponent<CanvasGroup>();
             group.blocksRaycasts = false;
-            var tail = Ui.Placed("Tail", bubble, new Vector2(-135, 0), new Vector2(18, 18));
+            var tail = old ? Ui.Placed("Tail", bubble, new Vector2(-135, 0), new Vector2(18, 18))
+                : Ui.Placed("Tail", bubble, new Vector2(-30 * s, player == 0 ? -BubbleHeight / 2 : BubbleHeight / 2), new Vector2(16, 16));
             tail.localRotation = Quaternion.Euler(0, 0, 45);
             Ui.Image(tail, new Color(0.97f, 0.96f, 0.92f, 0.97f));
             Ui.Image(bubble, new Color(0.97f, 0.96f, 0.92f, 0.97f));
@@ -459,14 +507,40 @@ namespace YgoCampaign.Game
             Typography.Strong(text);
             text.rectTransform.offsetMin = new Vector2(12, 6);
             text.rectTransform.offsetMax = new Vector2(-12, -6);
-            text.resizeTextForBestFit = true;
             text.resizeTextMinSize = UiTheme.Floor;
             text.resizeTextMaxSize = UiTheme.Size(TextRole.Body);
+            if (old) text.resizeTextForBestFit = true;
+            else FitBubbleText(text, line);
             bubble.SetAsLastSibling();
-            StartCoroutine(BubbleLife(bubble, group));
+            StartCoroutine(BubbleLife(bubble, group, old));
         }
 
-        private System.Collections.IEnumerator BubbleLife(RectTransform bubble, CanvasGroup group)
+        private readonly TextGenerator _bubbleGen = new TextGenerator();
+
+        /// <summary>A bubble's line at the largest size from Body down to the floor that takes at most 3 lines in its box; else cut at a word with "…" at the floor.</summary>
+        private void FitBubbleText(Text text, string line)
+        {
+            text.resizeTextForBestFit = false;
+            var box = text.rectTransform.rect.size;
+            var settings = text.GetGenerationSettings(new Vector2(box.x, 0));
+            settings.resizeTextForBestFit = false;
+            settings.verticalOverflow = VerticalWrapMode.Overflow;
+            float unit = Mathf.Max(0.0001f, text.pixelsPerUnit);
+            bool Fits(string s, int size)
+            {
+                settings.fontSize = size; // (the generator scales it by the settings' scale factor, as for the text itself)
+                _bubbleGen.Populate(s, settings);
+                return _bubbleGen.lineCount <= BubbleLines && _bubbleGen.GetPreferredHeight(s, settings) / unit <= box.y;
+            }
+            for (int size = UiTheme.Size(TextRole.Body); size >= UiTheme.Floor; size--)
+                if (Fits(line, size)) { text.fontSize = size; text.text = line; return; }
+            text.fontSize = UiTheme.Floor;
+            var words = line.Split(' ').ToList();
+            while (words.Count > 1 && !Fits(string.Join(" ", words) + "…", UiTheme.Floor)) words.RemoveAt(words.Count - 1);
+            text.text = string.Join(" ", words).TrimEnd(',', '.', ':', ';', '!', '?') + "…";
+        }
+
+        private System.Collections.IEnumerator BubbleLife(RectTransform bubble, CanvasGroup group, bool old)
         {
             float start = Time.unscaledTime;
             while (bubble != null)
@@ -474,9 +548,66 @@ namespace YgoCampaign.Game
                 float t = Time.unscaledTime - start;
                 if (t > 3.2f) { Destroy(bubble.gameObject); yield break; }
                 group.alpha = t < 0.15f ? t / 0.15f : t > 2.8f ? (3.2f - t) / 0.4f : 1;
-                bubble.localScale = Vector3.one * (t < 0.2f ? Mathf.Lerp(0.6f, 1f, 1 - Mathf.Pow(1 - t / 0.2f, 3)) : 1);
+                bool pop = old || !FxSettings.ReducedMotion; // Reduced motion: it fades in, no pop
+                bubble.localScale = Vector3.one * (pop && t < 0.2f ? Mathf.Lerp(0.6f, 1f, 1 - Mathf.Pow(1 - t / 0.2f, 3)) : 1);
                 yield return null;
             }
+        }
+
+        /// <summary>For checks: a duelist's line in their bubble now, as a reaction would show it.</summary>
+        public void DebugBubble(int player, string line) => ShowBubble(player, line);
+
+        /// <summary>For checks: both bubbles go at once.</summary>
+        public void DebugClearBubbles()
+        {
+            for (int p = 0; p < 2; p++)
+                if (_bubble[p] != null) { Destroy(_bubble[p]!.gameObject); _bubble[p] = null; }
+        }
+
+        /// <summary>For checks: the field's and the header bar's rects on screen (the header's empty when it is hidden).</summary>
+        public (Rect field, Rect header) DebugFieldAndHeader =>
+            (ScreenRect(_field), _headerRt != null && _headerRt.gameObject.activeInHierarchy ? ScreenRect(_headerRt) : Rect.zero);
+
+        /// <summary>For checks: the eight piles drawn now, each with its rect on screen, its label's text and the label's plate (or words) on screen.</summary>
+        public List<(string name, Rect pile, Text? label, Rect labelRect)> DebugPiles()
+        {
+            var list = new List<(string, Rect, Text?, Rect)>();
+            foreach (var kv in _views)
+            {
+                var (owner, location, seq) = kv.Key;
+                var view = kv.Value;
+                if (seq != -1 || view == null || !IsPile(location)) continue;
+                var label = view.Find("Count")?.GetComponentInChildren<Text>();
+                var plate = label != null ? Ui.HintPlateOf(label) : null;
+                var labelRect = plate != null && plate.gameObject.activeInHierarchy ? ScreenRect(plate.rectTransform) : label != null ? GlyphRect(label) : Rect.zero;
+                list.Add(($"{owner}:{view.name}", ScreenRect(view), label, labelRect));
+            }
+            return list;
+        }
+
+        /// <summary>For checks: the hand cards drawn now, on screen.</summary>
+        public List<Rect> DebugHandRects() =>
+            _views.Where(v => v.Key.Item2 == Location.Hand && v.Value != null).Select(v => ScreenRect(v.Value)).ToList();
+
+        /// <summary>For checks: the waiting line (its words and its hint plate).</summary>
+        public Text DebugWaiting => _waiting;
+
+        /// <summary>For checks: the seats' names and deck names as set (to put back after a staged duel's).</summary>
+        public (string[] names, string[] decks) DebugNames => (_names, _deckNames);
+
+        /// <summary>For checks: the bubbles up now, each with its rect on screen, its line count, font size, scale and text.</summary>
+        public List<(int seat, Rect rect, int lines, int size, float scale, string text)> DebugBubbles()
+        {
+            var list = new List<(int, Rect, int, int, float, string)>();
+            for (int p = 0; p < 2; p++)
+            {
+                var b = _bubble[p];
+                if (b == null || b.GetComponentInChildren<Text>() is not Text t) continue;
+                int size = t.resizeTextForBestFit && t.cachedTextGenerator.fontSizeUsedForBestFit > 0
+                    ? Mathf.RoundToInt(t.cachedTextGenerator.fontSizeUsedForBestFit / Mathf.Max(0.0001f, t.pixelsPerUnit)) : t.fontSize;
+                list.Add((p, ScreenRect(b), t.cachedTextGenerator.lineCount, size, b.localScale.x, t.text));
+            }
+            return list;
         }
 
         /// <summary>The portrait's mood: a colored flash that fades (gold when smug, red when hurt), a red pulse in danger.</summary>
@@ -915,6 +1046,7 @@ namespace YgoCampaign.Game
             _waiting.supportRichText = true;
             // A paused duel of yours says so, and a click resumes it (your own duels have no Pause button).
             Ui.Clickable(_waiting.rectTransform, () => { if (IsPaused?.Invoke() == true) PauseClicked?.Invoke(); });
+            Ui.HintPlate(_waiting); // a dark plate under it, so it reads on a bright mat (JAK-94 item 8)
 
             // Duelist panels (BoardView.Panel): an angular HUD frame per duelist at the field's left edge.
             BuildPanels();
@@ -1189,6 +1321,7 @@ namespace YgoCampaign.Game
             _replayMode = on;
             _replayRow.SetActive(on);
             ApplyLayout();
+            RefreshTurnDisplay(); // the header's "REPLAY"
         }
 
         public void SetHumanMode(bool on)
@@ -1352,7 +1485,12 @@ namespace YgoCampaign.Game
             var padBefore = PadFocusedKey();
             if (set != Prompt.Current)
             {
-                if (set != null) _promptsSinceFocus++;
+                if (set != null)
+                {
+                    _promptsSinceFocus++;
+                    DebugWordsSeen("title", set.Title ?? "");
+                    foreach (var choice in set.Choices) DebugWordsSeen("label", choice.Label ?? "");
+                }
                 Prompt.Show(set, previousRejected);
                 // A card dragged onto a zone goes to that zone when the game then asks where.
                 if (set != null && TakeDropZone(set)) return;
@@ -1502,14 +1640,17 @@ namespace YgoCampaign.Game
             return zones.Count > 5 && zones[5] is FieldCard f && f.IsFaceUp ? f.Code : 0;
         }
 
-        private void UpdatePhaseButton(BoardState board)
+        /// <summary>The turn ring from the turn shown (<see cref="ShowTurnState"/>); its brightness from the prompt now.</summary>
+        private void UpdatePhaseButton()
         {
-            var phase = board.Phase == 0 ? "" : Phase.Name(board.Phase).Replace("Main Phase ", "Main ").Replace(" Phase", "");
+            var phase = _shownPhase == 0 ? "" : Phase.Name(_shownPhase).Replace("Main Phase ", "Main ").Replace(" Phase", "");
             var set = Prompt.Current;
             bool canAdvance = set != null && set.Choices.Any(c => c.Card == null && (c.Label == "Go to the Battle Phase" || c.Label == "Go to Main Phase 2" || c.Label == "End your turn"));
-            _phaseLabel.text = $"<size=18>{TurnText(board.Turn, compact: true)}</size>\n<b>{phase}</b>";
+            _ringTurnText = TurnText(_shownTurn, compact: true);
+            _ringPhaseText = phase;
+            _phaseLabel.text = $"<size=18>{_ringTurnText}</size>\n<b>{phase}</b>";
             // The bottom seat's turn is blue (yours, or the near duelist's when watching), the far seat's red.
-            bool mine = board.TurnPlayer == (HumanSeat >= 0 ? HumanSeat : 0);
+            bool mine = _shownTurnPlayer == (HumanSeat >= 0 ? HumanSeat : 0);
             // Brightest when a click on it changes phase; dimmer blue while you wait on your turn; red on theirs.
             var ring = canAdvance ? Ui.Hex("#7CC4FF") : mine ? Ui.Hex("#3D7FE0") : Ui.Hex("#D2424A");
             _phaseDisc.color = ring;
@@ -1870,6 +2011,9 @@ namespace YgoCampaign.Game
             _snapLifePoints = true;
             _stats.Clear();
             Fx.Clear();
+            ClearLpNumbers(0);
+            ClearLpNumbers(1);
+            _chipPending[0] = _chipPending[1] = null;
             _names = names;
             _deckNames = deckNames;
             DrawHands();
@@ -1953,13 +2097,21 @@ namespace YgoCampaign.Game
             _arrivalsArmed = true;
         }
 
-        public void Render(BoardState board)
+        /// <summary>
+        /// Draws the board. <paramref name="deferTurnDisplay"/> (only the duel's step, whose batch of animations plays right
+        /// after): the turn ring, the header and the lit plate keep the turn they show until the batch's banners reach the
+        /// new one (BoardFx.Play), and a hit's LP change chip waits for its damage number to land (JAK-94 items 2 and 4).
+        /// Every other caller (a replay jump, a settings redraw, a staged check) shows the board's turn at once.
+        /// </summary>
+        public void Render(BoardState board, bool deferTurnDisplay = false)
         {
             // A press held on a card: redrawing now would destroy the pressed card and lose the click. Drawn on release.
             if (DeferRenders && CardPressHeld())
             {
+                if (_renderPending == null) { _heldHitSerial[0] = _hitSerial[0]; _heldHitSerial[1] = _hitSerial[1]; }
                 _lastBoard = board;
                 _renderPending = board;
+                _renderPendingDefer = deferTurnDisplay; // drawn on release the way it was asked for (RenderHeld)
                 return;
             }
             _renderPending = null;
@@ -1979,18 +2131,22 @@ namespace YgoCampaign.Game
             _padIds.Clear();
             _padSlotsFrame = -1;
 
-            var phase = board.Phase == 0 ? "" : Phase.Name(board.Phase);
-            _header.text = (_replayMode ? "REPLAY  -  " : "")
-                           + (board.Turn == 0 ? "Starting duel..." : $"{TurnText(board.Turn)}  -  {_names[board.TurnPlayer]}  -  {phase}");
-            UpdatePhaseButton(board);
+            // The ring, the header and the lit plate: the board's turn at once, or (the duel's step, animated) the turn shown
+            // so far, which the batch's banners move on (BoardFx.Play). `nosync` (a check's mutant) defers even when nothing animates.
+            bool animated = Fx.Tempo > 0 || DebugStage1Mutant == "nosync";
+            if (!deferTurnDisplay || !animated || board.Turn == 0 || DebugStage1Mutant == "earlyring") SyncTurnState();
+            else RefreshTurnDisplay(); // the shown turn, with the ring's colour for the prompt now
             // Face-up Field Spells take over their side of the mat.
             Mat.SetFieldSpells(new[] { FieldSpell(board, 0), FieldSpell(board, 1) });
 
-            SetActivePanel(board.Turn == 0 ? -1 : board.TurnPlayer);
+            // A hit's chip waits for its number to land when the step's batch animates (BoardFx.Play shows the rest).
+            bool deferChips = deferTurnDisplay && Fx.Tempo > 0 && DebugStage1Mutant != "twonumbers";
             for (int p = 0; p < 2; p++)
             {
                 var pb = board.Players[p];
+                _deferChips = deferChips;
                 SetLifePoints(p, pb.LifePoints, pb.LastLpChange);
+                _deferChips = false;
 
                 bool reveal = p != HiddenSeat;
                 for (int i = 0; i < pb.Monsters.Count; i++)
@@ -2081,6 +2237,7 @@ namespace YgoCampaign.Game
             foreach (var part in line.Split('\n'))
             {
                 if (part.Length == 0) continue;
+                DebugWordsSeen("log", part);
                 if (_logOpening.Count < 12) _logOpening.Add(part);
                 _logLines.Enqueue(LogStyled(part));
                 while (_logLines.Count > MaxLogLines) _logLines.Dequeue();
@@ -2090,6 +2247,20 @@ namespace YgoCampaign.Game
         }
 
         private readonly TextGenerator _logGen = new TextGenerator();
+
+        /// <summary>A zone read by its number ("Zone 3", "from zone 3"): the board's words never do that now (JAK-94 item 3).</summary>
+        public static readonly System.Text.RegularExpressions.Regex ZoneByNumber = new System.Text.RegularExpressions.Regex(@"[Zz]one \d");
+        /// <summary>For checks (S1-3): log lines and choice labels the board was given since the app started, and those read a zone by number.</summary>
+        public int DebugLogLinesSeen { get; private set; }
+        public int DebugLabelsSeen { get; private set; }
+        public readonly List<string> DebugZoneNumbered = new List<string>();
+
+        private void DebugWordsSeen(string kind, string words)
+        {
+            if (kind == "log") DebugLogLinesSeen++;
+            else DebugLabelsSeen++;
+            if (ZoneByNumber.IsMatch(words) && DebugZoneNumbered.Count < 50) DebugZoneNumbered.Add($"{kind}: {words}");
+        }
 
         /// <summary>
         /// The log's newest lines that fit its box (it truncates at the bottom, where the newest are): the oldest go first.
@@ -2222,6 +2393,8 @@ namespace YgoCampaign.Game
         /// </summary>
         public void ShowAttackArrow(CardRef from, CardRef to, bool preview = false)
         {
+            // A new attack (or a target pointed at) is new news: both plates' damage numbers go (JAK-94 A6).
+            if (DebugStage1Mutant != "twonumbers") { ClearLpNumbers(0); ClearLpNumbers(1); }
             var attackerView = ViewAt(from.Controller, Location.MZone, (int)from.Sequence);
             if (attackerView == null) return;
             bool direct = (to.Location & 0x7f) == 0;
@@ -2233,7 +2406,7 @@ namespace YgoCampaign.Game
             if (direct)
             {
                 readout = $"{atk} damage";
-                color = Ui.Hex("#FFD24A");
+                color = Color.white; // (was #FFD24A: gold means "you can act")
             }
             else
             {
@@ -2256,6 +2429,9 @@ namespace YgoCampaign.Game
         }
 
         public void HideAttackArrow() => _arrow.Hide();
+
+        /// <summary>For checks: whether the attack arrow's readout ("2700 damage", "1800 vs 1500") is on screen.</summary>
+        public bool AttackReadoutShown => _arrow.ReadoutShown;
 
         /// <summary>The attack under way (its arrow showing, not a preview): attacker and target (null: a direct attack).</summary>
         public (CardRef from, CardRef? to)? AttackShowing => _arrow.Showing && !_arrow.Preview ? _arrowEnds : ((CardRef, CardRef?)?)null;
@@ -2749,7 +2925,12 @@ namespace YgoCampaign.Game
 
         private void SetLifePoints(int p, int value, LpChange why = LpChange.None)
         {
-            if (!_snapLifePoints) ShowChange(p, value - _lpTarget[p], why); // not when a duel starts or a replay jumps
+            // Not when a duel starts or a replay jumps; in the duel's animated step, when its damage number lands (BoardFx.Play).
+            if (!_snapLifePoints && value != _lpTarget[p])
+            {
+                if (_deferChips) _chipPending[p] = (value - _lpTarget[p], why);
+                else ShowChange(p, value - _lpTarget[p], why);
+            }
             // The LP bar is scaled to the duel's starting LP (a lesson's 2000 fills it), learned when the duel starts.
             if (_snapLifePoints && value > 0) _lpScale[p] = value;
             if (_snapLifePoints || LifePointRollTime <= 0) { _lpShown[p] = value; _lpTrail[p] = value; }
@@ -2843,6 +3024,7 @@ namespace YgoCampaign.Game
                     Sounds.Play("lp_tick", 0.3f, falling ? 1f : 1.25f);
                 }
             }
+            UpdateHits(); // after the plates moved: the damage numbers follow them
             if (_waiting != null)
             {
                 var board = _lastBoard;

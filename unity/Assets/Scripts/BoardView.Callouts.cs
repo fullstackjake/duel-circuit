@@ -195,11 +195,8 @@ namespace YgoCampaign.Game
             var num = Ui.Text(TopLeft(rt, "N", 8, 10, 40, 44), link > 0 ? link.ToString() : "•", TextRole.Title, Ui.Hex("#FFC940"));
             Typography.Strong(num);
             // Whose play it is in words too, under its number (the stripe's color isn't the only sign).
-            var who = Ui.Text(TopLeft(rt, "Who", 6, 55, 44, 18), OwnerTag(player), TextRole.Caption, new Color(0.8f, 0.84f, 0.92f));
-            Typography.Strong(who);
-            who.resizeTextForBestFit = true; // a six-letter name (when watching) still fits under the number
-            who.resizeTextMinSize = UiTheme.Floor;
-            who.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
+            // Its box keeps its size: a first name to 7 letters shows whole, a longer one is cut with "…" (design note B).
+            FitTag(Ui.Text(TopLeft(rt, "Who", 6, 55, 44, 18), OwnerTag(player), TextRole.Caption, new Color(0.8f, 0.84f, 0.92f)));
 
             var thumb = TopLeft(rt, "Art", 50, 12, 48, 70);
             // The picture, else the plain card's thumb.
@@ -318,9 +315,14 @@ namespace YgoCampaign.Game
             foreach (var c in _callouts) if (c.Rt != null) FitCalloutText(c);
             // Oldest first: one never outlasts the one above it.
             for (int i = 1; i < _callouts.Count; i++) _callouts[i].Until = Mathf.Max(_callouts[i].Until, _callouts[i - 1].Until);
+            // Two callouts never draw over each other (JAK-94 item 5): when the stack is tight, a fading one would have the
+            // ones below slide up over it, so it goes at once instead. (`overdraw`: a check's mutant keeps the old overlap.)
+            bool overdraw = DebugStage1Mutant == "overdraw";
+            bool tightNow = !overdraw && _callouts.Count > 1 && StackCovers(_callouts);
             for (int i = _callouts.Count - 1; i >= 0; i--)
             {
-                if (now < _callouts[i].Until + CalloutFade && _callouts[i].Rt != null) continue;
+                bool shared = tightNow && now >= _callouts[i].Until && i < _callouts.Count - 1;
+                if (now < _callouts[i].Until + CalloutFade && _callouts[i].Rt != null && !shared) continue;
                 if (_callouts[i].Rt != null) Destroy(_callouts[i].Rt.gameObject);
                 _callouts.RemoveAt(i);
             }
@@ -339,13 +341,16 @@ namespace YgoCampaign.Game
             // A fading callout keeps its place while the rest fit; when keeping it would push the stack onto the board (the
             // turn dial, a pile), the ones below slide up over it at once.
             bool tight = StackCovers(_callouts);
-            float y = CalloutTop();
+            float y = CalloutTop(), below = float.MinValue;
             foreach (var c in _callouts)
             {
                 float appear = Mathf.Clamp01((now - c.Born) / 0.2f);
                 float leave = Mathf.Clamp01((now - c.Until) / CalloutFade);
                 c.Group.alpha = Mathf.Min(reduced ? 1 : appear, 1 - leave);
                 c.Y = c.Placed ? Mathf.Lerp(c.Y, y, follow) : y;
+                // Never above the bottom of the one before it (it may still be sliding up, or have grown a context line).
+                if (!overdraw) c.Y = Mathf.Max(c.Y, below);
+                below = c.Y + c.Rt.sizeDelta.y + CalloutGap;
                 c.Placed = true;
                 float slideIn = reduced ? 0 : (1 - appear) * (1 - appear) * 40;
                 c.Rt.anchoredPosition = new Vector2(-ColumnMargin + _columnDodge + slideIn, -c.Y);
@@ -360,6 +365,40 @@ namespace YgoCampaign.Game
                 _chainPanel.anchoredPosition = new Vector2(-ColumnMargin + _columnDodge, -_chainY);
             }
             else _chainY = -1;
+        }
+
+        // ---- Old news clears (JAK-94 item 5) ---------------------------------------------------------------------------------
+
+        /// <summary>A chain ended (at its time in the batch): its callouts fade 0.5 s from now, or sooner if they would anyway.</summary>
+        public void CalloutsChainEnded()
+        {
+            float until = Time.unscaledTime + 0.5f;
+            foreach (var c in _callouts) c.Until = Mathf.Min(c.Until, until);
+        }
+
+        /// <summary>A new turn shows: every callout starts fading now.</summary>
+        public void CalloutsNewTurn()
+        {
+            float now = Time.unscaledTime;
+            foreach (var c in _callouts) c.Until = Mathf.Min(c.Until, now);
+        }
+
+        /// <summary>Fast-forward past a chain's end or a new turn: the callouts go at once.</summary>
+        public void ClearCallouts()
+        {
+            foreach (var c in _callouts) if (c.Rt != null) Destroy(c.Rt.gameObject);
+            _callouts.Clear();
+        }
+
+        /// <summary>For checks: each callout's box on screen and its alpha, top to bottom.</summary>
+        public List<(string name, Rect rect, float alpha)> DebugCalloutRects
+        {
+            get
+            {
+                var list = new List<(string, Rect, float)>();
+                foreach (var c in _callouts) if (c.Rt != null) list.Add((c.Name, ScreenRect(c.Rt), c.Group.alpha));
+                return list;
+            }
         }
 
         /// <summary>For checks: a callout as an activation shows it, at any speed.</summary>

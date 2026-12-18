@@ -25,6 +25,22 @@ namespace Ygo.Engine.Presentation
 
         /// <summary>Names targeted places from what's visible on the board (see <see cref="BoardState.PublicCodeAt"/>).</summary>
         public Func<CardRef, uint>? CodeAt { get => Chain.CodeAt; set => Chain.CodeAt = value; }
+
+        /// <summary>
+        /// The code at a place whatever its facing (<see cref="BoardState.CodeAt"/>), 0 unknown: the viewer's own Set cards
+        /// may be named to the viewer. Asked ONLY for a place whose Controller == <see cref="Viewer"/>, never another seat.
+        /// </summary>
+        public Func<CardRef, uint>? AnyCodeAt { get; set; }
+        /// <summary>The seat reading the log (0 when you play), -1 watching: no face-down card is named then.</summary>
+        public int Viewer { get; set; } = -1;
+
+        /// <summary>For mutant checks only: the old attack lines ("Mika attacks from zone 3 into zone 3").</summary>
+        public static bool DebugOldAttackLines;
+        /// <summary>Test switch (`--board-words-test --mutant leak`): asks <see cref="AnyCodeAt"/> for any seat's cards.</summary>
+        internal static bool DebugNoViewerGuard;
+
+        /// <summary>An attack line longer than this shortens the duelists' names, then drops the attacker's owner (design note F).</summary>
+        public const int AttackLineLimit = 90;
         public int Summons { get; private set; }
 
         public DuelNarrator(ICardDataProvider cards, string player0, string player1)
@@ -187,10 +203,15 @@ namespace Ygo.Engine.Presentation
                 {
                     var attacker = r.LocInfo(0);
                     var target = r.LocInfo(0);
-                    var who = Says(attacker.Controller, "attacks");
-                    Write(target.Location == 0
-                        ? $"  {who} directly (zone {attacker.Sequence + 1})"
-                        : $"  {who} from zone {attacker.Sequence + 1} into zone {target.Sequence + 1}");
+                    if (DebugOldAttackLines)
+                    {
+                        var who = Says(attacker.Controller, "attacks");
+                        Write(target.Location == 0
+                            ? $"  {who} directly (zone {attacker.Sequence + 1})"
+                            : $"  {who} from zone {attacker.Sequence + 1} into zone {target.Sequence + 1}");
+                        break;
+                    }
+                    Write(AttackLine(attacker, target));
                     break;
                 }
                 case Msg.Damage:
@@ -239,6 +260,61 @@ namespace Ygo.Engine.Presentation
         }
 
         private string Name(uint code) => _cards.Get(code)?.Name ?? $"#{code}";
+
+        /// <summary>
+        /// "  Mika's Cyber Dragon attacks your face-down Man-Eater Bug" (design note F, "Templates"). The core sends only
+        /// places; the facing is the message's own (a face-down target flipped later in the same batch stays unnamed).
+        /// </summary>
+        private string AttackLine(CardRef attacker, CardRef target)
+        {
+            bool direct = target.Location == 0;
+            var a = AttackCard(attacker);
+            var t = direct ? (Name: null, FaceDown: false) : AttackCard(target);
+            int defender = direct ? 1 - (attacker.Controller & 1) : target.Controller & 1;
+            return AttackText(_names[attacker.Controller & 1], a.Name, _names[defender], direct, t.Name, t.FaceDown);
+        }
+
+        /// <summary>
+        /// A card in an attack: its name if the reader may know it, and whether it is face-down. Public cards come from
+        /// <see cref="CodeAt"/>; the viewer's own (face-down too) from <see cref="AnyCodeAt"/>, asked only for the viewer's seat.
+        /// </summary>
+        private (string? Name, bool FaceDown) AttackCard(CardRef place)
+        {
+            bool faceDown = (place.Position & (Position.FaceDownAttack | Position.FaceDownDefense)) != 0;
+            uint code = 0;
+            if (DebugNoViewerGuard || (Viewer >= 0 && place.Controller == Viewer)) code = AnyCodeAt?.Invoke(place) ?? 0;
+            if (code == 0 && !faceDown) code = CodeAt?.Invoke(place) ?? 0;
+            return (code != 0 ? Name(code) : null, faceDown);
+        }
+
+        /// <summary>
+        /// An attack line from names: <paramref name="attacker"/> and <paramref name="defender"/> are the duelists ("You" is
+        /// the reader), the cards null when unknown. Over <see cref="AttackLineLimit"/> characters the duelists' names
+        /// shorten to their first word, then the attacker's owner goes; a card name is never cut (the log wraps).
+        /// </summary>
+        public static string AttackText(string attacker, string? attackerCard, string defender, bool direct, string? targetCard, bool targetFaceDown)
+        {
+            string Build(bool shortNames, bool dropOwner)
+            {
+                string Who(string name) => name == "You" ? "your" : $"{(shortNames ? FirstWord(name) : name)}'s";
+                var from = attackerCard == null ? $"{Who(attacker)} monster" : dropOwner ? attackerCard : $"{Who(attacker)} {attackerCard}";
+                if (from.StartsWith("your ")) from = "Your" + from.Substring(4);
+                var to = direct ? $"{(defender == "You" ? "you" : shortNames ? FirstWord(defender) : defender)} directly"
+                    : $"{Who(defender)} {(targetFaceDown ? "face-down " : "")}{targetCard ?? "monster"}";
+                return $"  {from} attacks {to}";
+            }
+            var line = Build(false, false);
+            if (line.Length > AttackLineLimit) line = Build(true, false);
+            if (line.Length > AttackLineLimit && attackerCard != null) line = Build(true, true);
+            return line;
+        }
+
+        /// <summary>A duelist's first word, quotes stripped: "Shepherd Wren" is "Shepherd".</summary>
+        private static string FirstWord(string name)
+        {
+            var words = name.Replace("\"", "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            return words.Length > 0 ? words[0] : name;
+        }
 
         /// <summary>The alley's turn-cap result in a log (the turn just started is the one that never happens).</summary>
         private string TurnCapLine(int winner) => winner > 1

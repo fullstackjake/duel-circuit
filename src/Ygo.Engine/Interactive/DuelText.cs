@@ -78,7 +78,52 @@ namespace Ygo.Engine.Interactive
             return System.TryGetValue(description, out var text) ? text : "";
         }
 
-        public static string Zone(CardRef card, int viewer)
+        /// <summary>For mutant checks only: the old zone words with numbers ("your Monster Zone 3").</summary>
+        public static bool DebugZoneNumbers;
+
+        /// <summary>Columns 0..4 as the viewer sees them, left to right (design note F, "Zone words").</summary>
+        public static readonly string[] ColumnWords = { "leftmost", "2nd from left", "middle", "2nd from right", "rightmost" };
+
+        /// <summary>
+        /// A zone as the viewer sees it, with its position: "your Monster Zone, leftmost", "opponent's Spell &amp; Trap Zone,
+        /// 2nd from right", "your Field Zone", "your left Extra Monster Zone"; "your hand", "opponent's GY" and so on off the
+        /// field. For an empty zone (a "Choose a zone" prompt). A viewer of -1 sees from seat 0 (the words stay "opponent's").
+        /// </summary>
+        public static string Zone(CardRef card, int viewer) => CardPlace(card, viewer, true);
+
+        /// <summary>
+        /// Where a card is, for its label in a selection list: "your Monster Zone"; with <paramref name="withPosition"/>
+        /// (another choice would read the same) "your Monster Zone, leftmost". Columns are counted as the viewer sees them:
+        /// their own zones by sequence 0..4, the opponent's reversed.
+        /// </summary>
+        public static string CardPlace(CardRef card, int viewer, bool withPosition)
+        {
+            if (DebugZoneNumbers) return OldZone(card, viewer);
+            var whose = card.Controller == viewer ? "your" : "opponent's";
+            int side = viewer is 0 or 1 ? viewer : 0;
+            bool mine = card.Controller == side;
+            string Column(uint sequence) => ColumnWords[mine ? sequence : 4 - sequence];
+            switch (card.Location & 0x7f)
+            {
+                case Location.Hand: return $"{whose} hand";
+                case Location.MZone:
+                    if (card.Sequence >= 5) // seq 5 is the left Extra Monster Zone for its controller, the right one across the table
+                        return withPosition ? $"{whose} {(mine == (card.Sequence == 5) ? "left" : "right")} Extra Monster Zone" : $"{whose} Extra Monster Zone";
+                    return withPosition ? $"{whose} Monster Zone, {Column(card.Sequence)}" : $"{whose} Monster Zone";
+                case Location.SZone:
+                    if (card.Sequence == 5) return $"{whose} Field Zone";
+                    if (card.Sequence >= 6) // the old rules' Pendulum Zones: seq 6 at its controller's left
+                        return withPosition ? $"{whose} {(mine == (card.Sequence == 6) ? "left" : "right")} Pendulum Zone" : $"{whose} Pendulum Zone";
+                    return withPosition ? $"{whose} Spell & Trap Zone, {Column(card.Sequence)}" : $"{whose} Spell & Trap Zone";
+                case Location.Grave: return $"{whose} GY";
+                case Location.Removed: return $"{whose} banished cards";
+                case Location.Extra: return $"{whose} Extra Deck";
+                case Location.Deck: return $"{whose} Deck";
+                default: return "";
+            }
+        }
+
+        private static string OldZone(CardRef card, int viewer)
         {
             var whose = card.Controller == viewer ? "your" : "opponent's";
             switch (card.Location & 0x7f)

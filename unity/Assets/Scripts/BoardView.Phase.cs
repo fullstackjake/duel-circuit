@@ -200,5 +200,105 @@ namespace YgoCampaign.Game
             }
             else if (set?.Prompt is IdlePrompt && _lastBoard?.Phase == Phase.Main2) _pendingMain2 = false;
         }
+
+        // ---- The turn shown (JAK-94 item 4) -------------------------------------------------------------------------------
+        // The ring (turn and phase words, its colour), the header line and the lit plate read the turn SHOWN, never the board:
+        // the duel's step draws the board before its animations play, so the banners (BoardFx.Play) move the shown turn on
+        // when they enter, and the batch ends on the board's turn. Every other redraw shows the board's turn at once.
+
+        /// <summary>
+        /// For checks (`-boardmutant &lt;name&gt;`, only on a `-boardcheck` run): one JAK-94 stage 1 behaviour switched off, so
+        /// the check row that guards it must fail. "" in play. Names: DuelController.BoardCheck.Stage1 (U1) and .Stage1b (U2).
+        /// </summary>
+        public static string DebugStage1Mutant = "";
+
+        private int _shownTurn, _shownTurnPlayer;
+        private ushort _shownPhase;
+        private string _ringTurnText = "", _ringPhaseText = "";
+
+        /// <summary>Shows a turn on the ring, the header and the lit plate (BoardFx calls it as a banner enters).</summary>
+        public void ShowTurnState(int turn, int turnPlayer, ushort phase)
+        {
+            _shownTurn = Math.Max(0, turn);
+            _shownTurnPlayer = turnPlayer;
+            _shownPhase = phase;
+            RefreshTurnDisplay();
+        }
+
+        /// <summary>A new turn's banner enters: the next turn, the player's, no phase yet (never past the board's turn).</summary>
+        public void ShowNextTurn(int turnPlayer)
+        {
+            int next = _shownTurn + 1;
+            if (_lastBoard != null && _lastBoard.Turn > 0) next = Math.Min(next, _lastBoard.Turn);
+            ShowTurnState(next, turnPlayer, 0);
+        }
+
+        /// <summary>A phase begins (its banner enters, or its time in the batch comes): same turn, that phase.</summary>
+        public void ShowPhase(ushort phase) => ShowTurnState(_shownTurn, _shownTurnPlayer, phase);
+
+        // The board keeps the last turn's phase (End) into a new turn until the core says which phase begins: a turn
+        // shown at its start has no phase, and stays so until the board's phase changes (or a phase banner shows one).
+        private int _phaselessTurn = -1;
+        private ushort _stalePhase;
+
+        /// <summary>
+        /// The shown turn becomes the board's (the last redraw's). <paramref name="newTurn"/>: the batch ended on a new turn
+        /// (its banner): that turn shows with no phase, not the last turn's End Phase the board still holds.
+        /// </summary>
+        public void SyncTurnState(bool newTurn = false)
+        {
+            var b = _lastBoard;
+            if (b == null) return;
+            bool endphase = DebugStage1Mutant == "endphase"; // a check's mutant: the old turn's phase shows into the new turn
+            if (newTurn && !endphase) { _phaselessTurn = b.Turn; _stalePhase = b.Phase; }
+            bool phaseless = b.Turn == 0 || (!endphase && b.Turn == _phaselessTurn && b.Phase == _stalePhase);
+            ShowTurnState(b.Turn, b.TurnPlayer, phaseless ? (ushort)0 : b.Phase);
+        }
+
+        /// <summary>Writes the shown turn to the ring, the header and the lit plate.</summary>
+        private void RefreshTurnDisplay()
+        {
+            if (_header == null || _phaseLabel == null) return; // not built yet
+            _header.text = HeaderText(_shownTurn, _shownTurnPlayer >= 0 && _shownTurnPlayer < _names.Length ? _names[_shownTurnPlayer] : "", _shownPhase, _replayMode);
+            UpdatePhaseButton();
+            SetActivePanel(_shownTurn == 0 ? -1 : _shownTurnPlayer);
+        }
+
+        /// <summary>
+        /// The header line: its parts joined by "  -  ", the empty ones left out (no trailing dash before the first phase).
+        /// "REPLAY  -  Turn 5  -  Bunny Rex  -  Main Phase 1", "Turn 1  -  Bunny Rex", "Starting duel..." (design note E).
+        /// </summary>
+        private string HeaderText(int turn, string name, ushort phase, bool replay)
+        {
+            var phaseName = phase == 0 ? "" : Phase.Name(phase);
+            if (DebugStage1Mutant == "dash") // the line as it was: a trailing dash before the first phase
+                return (replay ? "REPLAY  -  " : "") + (turn == 0 ? "Starting duel..." : $"{TurnText(turn)}  -  {name}  -  {phaseName}");
+            var parts = new List<string>(4);
+            if (replay) parts.Add("REPLAY");
+            if (turn == 0) parts.Add("Starting duel...");
+            else
+            {
+                parts.Add(TurnText(turn));
+                if (!string.IsNullOrWhiteSpace(name)) parts.Add(name.Trim());
+                if (phaseName.Length > 0) parts.Add(phaseName);
+            }
+            return string.Join("  -  ", parts);
+        }
+
+        /// <summary>For checks: what the ring (its turn and phase words), the header and the lit plate show now.</summary>
+        public (string ringTurn, string ringPhase, string header, int lit) DebugTurnDisplay => (_ringTurnText, _ringPhaseText, _header.text, _activePanel);
+
+        /// <summary>For checks: the turn shown (turn, turn player, phase).</summary>
+        public (int turn, int player, ushort phase) DebugShownTurn => (_shownTurn, _shownTurnPlayer, _shownPhase);
+
+        /// <summary>For checks: writes the header for a state of the check's choosing (through the real line) and returns it.</summary>
+        public string DebugHeader(int turn, string name, ushort phase, bool replay)
+        {
+            _header.text = HeaderText(turn, name, phase, replay);
+            return _header.text;
+        }
+
+        /// <summary>For checks: the header back to the turn shown.</summary>
+        public void DebugRefreshTurnDisplay() => RefreshTurnDisplay();
     }
 }

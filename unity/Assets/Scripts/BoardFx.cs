@@ -143,9 +143,32 @@ namespace YgoCampaign.Game
             _openingDue = false;
             _tweens.Clear();
             _busyUntil = 0;
+            _board.DropHitsInFlight(); // a jump (replay skip, a skip's end, a new duel): no old number lands on the new board
             _badgePlace.Clear();
             for (int i = _layer.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_layer.GetChild(i).gameObject);
             _cards.anchoredPosition = Vector2.zero;
+        }
+
+        // The turn shown moves only forward through a batch's turn and phase actions, whatever order the tweens due on one
+        // frame run in (Tick walks them backwards): an action scheduled before the last one applied is dropped.
+        private int _turnSeq, _turnApplied;
+
+        private Action TurnStep(Action act)
+        {
+            int seq = ++_turnSeq;
+            return () =>
+            {
+                if (seq < _turnApplied) return;
+                _turnApplied = seq;
+                act();
+            };
+        }
+
+        private static bool LastTurnEventIsNewTurn(IReadOnlyList<DuelEvent> events)
+        {
+            for (int i = events.Count - 1; i >= 0; i--)
+                if (events[i].Kind is DuelEventKind.NewTurn or DuelEventKind.Phase) return events[i].Kind == DuelEventKind.NewTurn;
+            return false;
         }
 
         /// <summary>Animates what just happened (the events since the last redraw), in order.</summary>
@@ -160,6 +183,15 @@ namespace YgoCampaign.Game
                 _board.HideAttackArrow();
                 // A chain that ends while fast-forwarding still takes its link numbers with it (no fade).
                 if (events.Any(e => e.Kind == DuelEventKind.ChainEnd)) RemoveChainMarks();
+                // Nothing animates, so nothing waits: the LP chips, the turn shown and old callouts all catch up now (JAK-94).
+                _board.FlushChips(null);
+                if (BoardView.DebugStage1Mutant != "nosync")
+                {
+                    _turnApplied = ++_turnSeq; // nothing scheduled before this may move the turn shown back
+                    _board.SyncTurnState(newTurn: LastTurnEventIsNewTurn(events));
+                }
+                if (BoardView.DebugStage1Mutant != "stalecallout" && events.Any(e => e.Kind is DuelEventKind.ChainEnd or DuelEventKind.NewTurn))
+                    _board.ClearCallouts();
                 // No moments while fast-forwarding (the cards still count as seen face-up).
                 _openingDue = false; // a duel fast-forwarded from its start has no opening riffle to catch up on
                 if (_board.Arrivals.Count > 0) PrizesFastForwarded++;
@@ -169,6 +201,16 @@ namespace YgoCampaign.Game
             }
             _landed.Clear();
             _shuffledThisBatch.Clear();
+            // A hit's chip waits for its number (LifePoints); any other LP change shows its chip now (JAK-94 A5).
+            _board.FlushChips(events);
+            // The turn shown (ring, header, lit plate) moves on as each turn and phase begins in the batch; the last of them
+            // ends it on the board's turn (at once when the batch has none). JAK-94 item 4.
+            int lastTurnEvent = -1;
+            for (int i = 0; i < events.Count; i++)
+                if (events[i].Kind is DuelEventKind.NewTurn or DuelEventKind.Phase) lastTurnEvent = i;
+            bool sync = BoardView.DebugStage1Mutant != "nosync", freshNews = BoardView.DebugStage1Mutant != "stalecallout";
+            if (lastTurnEvent < 0 && sync) { _turnApplied = ++_turnSeq; _board.SyncTurnState(); }
+            bool inBattle = false; // between an attack and its end: damage now is battle damage (the chip's sword)
             float at = 0;
             for (int index = 0; index < events.Count; index++)
             {
@@ -191,15 +233,39 @@ namespace YgoCampaign.Game
                     case DuelEventKind.SpecialSummon:
                     case DuelEventKind.FlipSummon: at += Summon(e, at); break;
                     case DuelEventKind.Activate: at += Spotlight(e, at); break;
-                    case DuelEventKind.Attack: at += Attack(e, at); break;
+                    case DuelEventKind.Attack: inBattle = true; at += Attack(e, at); break;
                     case DuelEventKind.Damage:
                     case DuelEventKind.Cost:
-                    case DuelEventKind.Recover: at += LifePoints(e, at); break;
+                    case DuelEventKind.Recover: at += LifePoints(e, at, inBattle); break;
                     case DuelEventKind.Negate: at += Negated(at, effectOnly: e.Reason == 1); break;
-                    case DuelEventKind.Phase: AtTime(at, _board.HideAttackArrow); at += PhaseBanner(e, at); break;
-                    case DuelEventKind.NewTurn: AtTime(at, _board.HideAttackArrow); at += TurnBanner(e, at); break;
-                    case DuelEventKind.AttackOver: AtTime(at, _board.HideAttackArrow); break;
-                    case DuelEventKind.ChainEnd: ClearChain(at); break;
+                    case DuelEventKind.Phase:
+                    {
+                        inBattle = false;
+                        AtTime(at, _board.HideAttackArrow);
+                        var phase = (ushort)e.Amount;
+                        bool last = index == lastTurnEvent && sync;
+                        at += PhaseBanner(e, at, TurnStep(() => { if (last) _board.SyncTurnState(); else _board.ShowPhase(phase); }));
+                        break;
+                    }
+                    case DuelEventKind.NewTurn:
+                    {
+                        inBattle = false;
+                        AtTime(at, _board.HideAttackArrow);
+                        int player = e.Player;
+                        bool last = index == lastTurnEvent && sync;
+                        var show = TurnStep(() => { if (last) _board.SyncTurnState(newTurn: true); else _board.ShowNextTurn(player); });
+                        at += TurnBanner(e, at, () =>
+                        {
+                            show();
+                            if (freshNews) _board.CalloutsNewTurn(); // last turn's callouts start fading as the new turn shows
+                        });
+                        break;
+                    }
+                    case DuelEventKind.AttackOver: inBattle = false; AtTime(at, _board.HideAttackArrow); break;
+                    case DuelEventKind.ChainEnd:
+                        ClearChain(at);
+                        if (freshNews) AtTime(at, _board.CalloutsChainEnded); // the chain's callouts fade 0.5 s after it ends
+                        break;
                     case DuelEventKind.ShuffleDeck:
                         // Repeats in one batch (a search, then another) riffle once.
                         if (_shuffledThisBatch.Add(e.Player)) at += Shuffle(e.Player, at, full: First("shuffle", count: false));
@@ -1115,9 +1181,10 @@ namespace YgoCampaign.Game
         // ---- Phase and turn banners ----------------------------------------------------------------------
 
         /// <summary>A banner that sweeps in from the left, holds, and sweeps out ("BATTLE PHASE").</summary>
-        private float Sweep(string text, Color color, float delay, float y = 60)
+        private float Sweep(string text, Color color, float delay, Action? onEnter = null, float y = 60)
         {
             var duration = 0.9f * Tempo;
+            bool begun = false;
             var rt = Ui.Placed("Banner", _layer, new Vector2(0, y), new Vector2(1400, 86));
             var bar = Ui.Image(rt, WithAlpha(color, 0));
             var label = Ui.Text(Ui.Stretched("T", rt, Vector2.zero, Vector2.one), text, TextRole.Display, new Color(1, 1, 1, 0));
@@ -1125,6 +1192,14 @@ namespace YgoCampaign.Game
             label.gameObject.AddComponent<Outline>().effectDistance = new Vector2(3, -3);
             Animate(delay, duration, t =>
             {
+                // Its first animated frame is the frame it enters: the turn shown moves on with it (JAK-94 item 4).
+                if (!begun)
+                {
+                    begun = true;
+                    _bannerLabel = label;
+                    _bannerText = text;
+                    onEnter?.Invoke();
+                }
                 float x = t < 0.2f ? Mathf.Lerp(-1600, 0, EaseOutCubic(t / 0.2f)) : t < 0.8f ? Mathf.Lerp(0, 30, (t - 0.2f) / 0.6f)
                         : Mathf.Lerp(30, 1600, EaseInCubic((t - 0.8f) / 0.2f));
                 rt.anchoredPosition = new Vector2(x, y);
@@ -1133,29 +1208,43 @@ namespace YgoCampaign.Game
                 float a = t < 0.2f ? EaseOutCubic(t / 0.2f) : t < 0.8f ? 1 : 1 - (t - 0.8f) / 0.2f;
                 bar.color = WithAlpha(color, 0.85f * a);
                 label.color = new Color(1, 1, 1, a);
-            }, () => UnityEngine.Object.Destroy(rt.gameObject));
+            }, () =>
+            {
+                if (_bannerLabel == label) { _bannerLabel = null; _bannerText = ""; }
+                UnityEngine.Object.Destroy(rt.gameObject);
+            });
             return duration * 0.85f;
         }
 
-        private float PhaseBanner(DuelEvent e, float delay)
+        private Text? _bannerLabel;
+        private string _bannerText = "";
+
+        /// <summary>For checks: the newest phase or turn banner that has entered (its text and alpha), "" when none is up.</summary>
+        public (string text, float alpha) DebugBanner => _bannerLabel != null ? (_bannerText, _bannerLabel.color.a) : ("", 0f);
+
+        private float PhaseBanner(DuelEvent e, float delay, Action? onEnter = null)
         {
             string? name = e.Amount switch
             {
                 Ygo.Engine.Phase.Standby => "STANDBY PHASE", Ygo.Engine.Phase.BattleStart => "BATTLE PHASE",
                 Ygo.Engine.Phase.Main2 => "MAIN PHASE 2", Ygo.Engine.Phase.End => "END PHASE", _ => null,
             };
-            if (name == null) return 0;
+            if (name == null)
+            {
+                if (onEnter != null) AtTime(delay, onEnter); // no banner (Draw, Main Phase 1, the battle steps): at its own time
+                return 0;
+            }
             Started?.Invoke("phase");
             Sound(delay, "phase", e.Amount == Ygo.Engine.Phase.BattleStart ? 0.8f : 0.5f);
-            return Sweep(name, e.Amount == Ygo.Engine.Phase.BattleStart ? Ui.Hex("#B8322F") : Ui.Hex("#8A2B2B"), delay);
+            return Sweep(name, e.Amount == Ygo.Engine.Phase.BattleStart ? Ui.Hex("#B8322F") : Ui.Hex("#8A2B2B"), delay, onEnter);
         }
 
-        private float TurnBanner(DuelEvent e, float delay)
+        private float TurnBanner(DuelEvent e, float delay, Action? onEnter = null)
         {
             Started?.Invoke("turn");
             var mine = e.Player == _board.HumanSeat;
             return Sweep(_board.HumanSeat < 0 ? $"{_board.PlayerName(e.Player).ToUpperInvariant()}'S TURN" : mine ? "YOUR TURN" : "OPPONENT'S TURN",
-                mine || _board.HumanSeat < 0 && e.Player == 0 ? Ui.Hex("#2F5FB8") : Ui.Hex("#2A3A66"), delay);
+                mine || _board.HumanSeat < 0 && e.Player == 0 ? Ui.Hex("#2F5FB8") : Ui.Hex("#2A3A66"), delay, onEnter);
         }
 
         private float Spotlight(DuelEvent e, float delay)
@@ -1319,18 +1408,41 @@ namespace YgoCampaign.Game
 
         // ---- Life points -----------------------------------------------------------------------------
 
-        private float LifePoints(DuelEvent e, float delay)
+        /// <summary>
+        /// A hit: its number is born big on the player's plate and settles into the plate's change chip
+        /// (<see cref="BoardView.StartHit"/>, JAK-94 item 2); the shake, the red flash and the final blow as before.
+        /// </summary>
+        private float LifePoints(DuelEvent e, float delay, bool inBattle = false)
         {
             if (e.Amount <= 0) return 0;
-            var color = e.Kind == DuelEventKind.Recover ? Ui.Hex("#7CE38B") : e.Kind == DuelEventKind.Cost ? Ui.Hex("#FFB347") : Ui.Hex("#FF4D4D");
-            var label = e.Kind == DuelEventKind.Recover ? $"+{e.Amount}" : $"-{e.Amount}";
-            var size = e.Kind == DuelEventKind.Damage ? Mathf.RoundToInt(Mathf.Lerp(54, 92, Mathf.Clamp01(e.Amount / 4000f))) : 46;
-            var start = BoardView.PlayerSide(e.Player) + new Vector2(0, e.Player == 0 ? 40 : -40);
             var duration = 1.0f * Tempo;
             Started?.Invoke("damage");
             Sound(delay, e.Kind == DuelEventKind.Recover ? "recover" : e.Kind == DuelEventKind.Cost ? "cost" : e.Amount >= 2000 ? "damage_big" : "damage");
 
-            var holder = Ui.Placed("LpChange", _layer, start, new Vector2(500, 120));
+            if (BoardView.DebugStage1Mutant == "twonumbers") OldFloater(e, delay, duration);
+            else
+            {
+                int player = e.Player, amount = e.Amount;
+                var kind = e.Kind;
+                // In this batch after an attack: battle damage. Otherwise StartHit takes the reason the board gives (an attack's
+                // damage comes in the batch after its attack, the board still in the battle).
+                var why = kind == DuelEventKind.Damage && inBattle ? LpChange.Battle : LpChange.None;
+                AtTime(delay, () => _board.StartHit(player, kind, amount, why, Tempo));
+            }
+            if (e.Kind == DuelEventKind.Damage && e.Amount >= 1000) Shake(delay, 0.35f * Tempo, Mathf.Min(18, e.Amount / 250f));
+            if (e.Kind == DuelEventKind.Damage && (e.Player == _board.HumanSeat || e.Amount >= 2000)) Flash(delay, new Color(0.9f, 0.1f, 0.1f), 0.5f * Tempo);
+            if (e.Kind == DuelEventKind.Damage && _board.LifePoints(e.Player) <= 0) return duration * 0.55f + FinalBlow(delay + duration * 0.3f);
+            return duration * 0.55f;
+        }
+
+        /// <summary>The mid-field floater as it was before JAK-94 (only for the check's `twonumbers` mutant).</summary>
+        private void OldFloater(DuelEvent e, float delay, float duration)
+        {
+            var color = e.Kind == DuelEventKind.Recover ? Ui.Hex("#7CE38B") : e.Kind == DuelEventKind.Cost ? Ui.Hex("#FFB347") : Ui.Hex("#FF4D4D");
+            var label = e.Kind == DuelEventKind.Recover ? $"+{e.Amount}" : $"-{e.Amount}";
+            var size = e.Kind == DuelEventKind.Damage ? Mathf.RoundToInt(Mathf.Lerp(54, 92, Mathf.Clamp01(e.Amount / 4000f))) : 46;
+            var start = BoardView.PlayerSide(e.Player) + new Vector2(0, e.Player == 0 ? 40 : -40);
+            var holder = Ui.Placed($"LpChange{e.Player}", _layer, start, new Vector2(500, 120));
             var text = Ui.Text(holder, label, size, color);
             Typography.Strong(text);
             text.gameObject.AddComponent<Outline>().effectDistance = new Vector2(3, -3);
@@ -1341,10 +1453,6 @@ namespace YgoCampaign.Game
                 holder.localScale = Vector3.one * Mathf.Lerp(1.8f, 1f, EaseOutBack(Mathf.Clamp01(t * 5)));
                 text.color = WithAlpha(color, t < 0.6f ? 1 : (1 - t) / 0.4f);
             }, () => UnityEngine.Object.Destroy(holder.gameObject));
-            if (e.Kind == DuelEventKind.Damage && e.Amount >= 1000) Shake(delay, 0.35f * Tempo, Mathf.Min(18, e.Amount / 250f));
-            if (e.Kind == DuelEventKind.Damage && (e.Player == _board.HumanSeat || e.Amount >= 2000)) Flash(delay, new Color(0.9f, 0.1f, 0.1f), 0.5f * Tempo);
-            if (e.Kind == DuelEventKind.Damage && _board.LifePoints(e.Player) <= 0) return duration * 0.55f + FinalBlow(delay + duration * 0.3f);
-            return duration * 0.55f;
         }
 
         /// <summary>A short label that rises from a point and fades ("-800 ATK").</summary>

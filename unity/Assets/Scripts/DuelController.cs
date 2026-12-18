@@ -842,6 +842,8 @@ namespace YgoCampaign.Game
             var matCheck = Arg("-matcheck");
             if (matCheck != null) StartCoroutine(MatCheck(matCheck));
             var boardCheck = Arg("-boardcheck");
+            // `-boardmutant <name>` (only with -boardcheck): one JAK-94 stage 1 behaviour off, so its row must fail.
+            if (boardCheck != null) BoardStage1Mutants(Arg("-boardmutant") ?? "");
             if (boardCheck != null) StartCoroutine(BoardCheck(boardCheck));
             var tagCheck = Arg("-tagcheck");
             if (tagCheck != null) StartCoroutine(TagCheck(tagCheck));
@@ -2358,6 +2360,9 @@ namespace YgoCampaign.Game
             var narrator = new DuelNarrator(_cardPack!, names[0], tag != null ? _partners[1].Name : names[1]) { HiddenPlayer = humanSeat ? 1 : -1 };
             var namedDuel = _duel;
             narrator.CodeAt = place => BoardState.PublicCodeAt(namedDuel, place);
+            // JAK-94 item 3: you read the log, so your own Set cards may be named to you (never the other seat's); watching names none.
+            narrator.Viewer = humanSeat ? 0 : -1;
+            narrator.AnyCodeAt = place => BoardState.CodeAt(namedDuel, place);
             _narrator = narrator;
             if (tag != null)
             {
@@ -2900,6 +2905,8 @@ namespace YgoCampaign.Game
             var narrator = new DuelNarrator(_cardPack!, teamNames[0], teamNames[1]);
             var replayDuel = _duel;
             narrator.CodeAt = place => BoardState.PublicCodeAt(replayDuel, place);
+            narrator.Viewer = -1; // a replay is watched: no face-down card is named (JAK-94 item 3)
+            narrator.AnyCodeAt = place => BoardState.CodeAt(replayDuel, place);
             _narrator = narrator;
             narrator.Line += _view.AppendLog;
             var feed = new ReplayFeed(replay.Responses);
@@ -3151,7 +3158,8 @@ namespace YgoCampaign.Game
                 _view.ShowChanges(null); // the marks from a jump last until the replay plays on
                 _board.Refresh(_duel);
                 if (_board.Winner >= 0 && !_announcedResult) AnnounceResult();
-                _view.Render(_board);
+                // The turn shown and a hit's chip wait for this step's animations (JAK-94: the banners and numbers move them on).
+                _view.Render(_board, deferTurnDisplay: true);
                 if (_narrator != null) _view.ShowChain(_narrator.Chain.Links);
                 if (_board.Turn != _soundTurn && _view.Fx.Tempo > 0) { _soundTurn = _board.Turn; Sounds.Play("turn", 0.7f); }
                 _view.Fx.Play(_events);
@@ -5101,6 +5109,9 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.4f);
             yield return Shot("detail");
             Report($"the card detail shows {monster?.Name}", monster != null && _view.Detail.Text.Length > 0);
+            // JAK-94 stage 1's rows (DuelController.BoardCheck.Stage1), on staged boards of their own.
+            yield return BoardStage1Rows(folder, Report);
+            yield return BoardStage1bRows(folder, Report); // U2's (DuelController.BoardCheck.Stage1b)
             Application.Quit();
         }
 

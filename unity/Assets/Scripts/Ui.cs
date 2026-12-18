@@ -369,6 +369,153 @@ namespace YgoCampaign.Game
             if (style != HoverStyle.None) UiHover.Add(rt, style);
             return c;
         }
+
+        /// <summary>The hint plate's colour: #0A0E16 at 0.85 (JAK-94 design note D).</summary>
+        public static readonly Color HintPlateColor = new Color(10 / 255f, 14 / 255f, 22 / 255f, 0.85f);
+        /// <summary>The hint plate's padding around the text: 8 left and right, 3 top and bottom.</summary>
+        public static readonly Vector2 HintPlatePadding = new Vector2(8, 3);
+
+        /// <summary>
+        /// A dark plate under a hint on the mat (the waiting line, the pile labels), so it reads on any mat picture: #0A0E16 at
+        /// 0.85, square, hugging the text (its one-line width + 16, at most the text box's width; one line's height + 6),
+        /// centred where the text is aligned, behind it, with no raycast (the text keeps its clicks). Hidden while the text is
+        /// empty or white space. It follows the text every frame (a trailing "." to "..." counts as "...", so animated dots
+        /// don't make it twitch). Null under the `-boardmutant noplate` check switch (no plate at all).
+        /// </summary>
+        public static Image? HintPlate(Text t)
+        {
+            if (BoardView.DebugStage1Mutant == "noplate") return null;
+            var follower = t.GetComponent<HintPlateFollower>();
+            if (follower != null) return follower.Plate;
+            var plate = Rect("HintPlate", t.transform.parent);
+            plate.anchorMin = plate.anchorMax = plate.pivot = new Vector2(0.5f, 0.5f);
+            plate.SetSiblingIndex(t.transform.GetSiblingIndex()); // just behind the text
+            var image = Image(plate, HintPlateColor);
+            image.raycastTarget = false;
+            follower = t.gameObject.AddComponent<HintPlateFollower>();
+            follower.Text = t;
+            follower.Plate = image;
+            follower.Fit();
+            return image;
+        }
+
+        /// <summary>For checks: the hint plate under a text (null: none).</summary>
+        public static Image? HintPlateOf(Text t) => t != null && t.TryGetComponent<HintPlateFollower>(out var f) ? f.Plate : null;
+
+        /// <summary>For checks: the rect (in the text's parent's space, centred like the plate) the hint's words take, before padding.</summary>
+        public static Rect HintTextRect(Text t) => HintPlateFollower.TextRect(t);
+    }
+
+    /// <summary>Keeps a <see cref="Ui.HintPlate"/> hugging its text (sized as the text changes; hidden when it is empty).</summary>
+    public sealed class HintPlateFollower : MonoBehaviour
+    {
+        public Text Text = null!;
+        public Image Plate = null!;
+
+        private static readonly TextGenerator Gen = new TextGenerator();
+
+        /// <summary>
+        /// The text as measured: trailing dots (before any closing tags) always "..." (the waiting line animates them).
+        /// Allocates only when there are one or two trailing dots to pad.
+        /// </summary>
+        internal static string Measured(string s)
+        {
+            int end = s.Length;
+            while (end > 0 && s[end - 1] == '>') // skip closing tags such as </color></b>
+            {
+                int open = s.LastIndexOf('<', end - 1);
+                if (open < 0 || open + 1 >= end || s[open + 1] != '/') break;
+                end = open;
+            }
+            int dots = 0;
+            while (dots < 3 && end - dots > 0 && s[end - dots - 1] == '.') dots++;
+            if (dots == 0 || dots == 3) return s;
+            return s.Substring(0, end) + new string('.', 3 - dots) + s.Substring(end);
+        }
+
+        /// <summary>The words' rect in the parent's space: one line's preferred width and height, placed by the text's alignment.</summary>
+        internal static Rect TextRect(Text t)
+        {
+            var rt = t.rectTransform;
+            var box = rt.rect;
+            var settings = t.GetGenerationSettings(new Vector2(box.width, 0));
+            settings.resizeTextForBestFit = false;
+            settings.horizontalOverflow = HorizontalWrapMode.Overflow;
+            settings.verticalOverflow = VerticalWrapMode.Overflow;
+            float unit = Mathf.Max(0.0001f, t.pixelsPerUnit);
+            var s = Measured(t.text ?? "");
+            float w = Mathf.Min(Gen.GetPreferredWidth(s, settings) / unit, box.width);
+            float h = Gen.GetPreferredHeight(s.Length > 0 ? s : " ", settings) / unit;
+            // Where the words sit along the box: left, centre or right, as the text is aligned.
+            int column = (int)t.alignment % 3;
+            float x = column == 0 ? box.xMin + w / 2 : column == 2 ? box.xMax - w / 2 : box.center.x;
+            var centre = rt.parent.InverseTransformPoint(rt.TransformPoint(new Vector3(x, box.center.y, 0)));
+            return new Rect(centre.x - w / 2, centre.y - h / 2, w, h);
+        }
+
+        // What the plate was last fitted to: LateUpdate re-fits only when one of these changes (no work, no allocation otherwise).
+        private string? _fitText;
+        private Rect _fitBox;
+        private Vector3 _fitPosition, _fitScale;
+        private int _fitFontSize;
+        private TextAnchor _fitAlignment;
+        private float _fitUnit;
+        private bool _fitShown, _fitDone;
+
+        /// <summary>For checks: how many times any plate has re-measured its words (a still board adds none).</summary>
+        internal static int DebugMeasures;
+
+        /// <summary>Fits the plate now, whatever changed (checks call it after changing a text by hand).</summary>
+        public void Fit()
+        {
+            _fitDone = false;
+            Refit();
+        }
+
+        private void Refit()
+        {
+            if (Text == null || Plate == null) return;
+            var rt = Text.rectTransform;
+            var text = Text.text;
+            // (The `noplate` check switch also hides plates made before it was set: the waiting line's, made with the board.)
+            bool show = !string.IsNullOrWhiteSpace(text) && Text.isActiveAndEnabled && BoardView.DebugStage1Mutant != "noplate";
+            if (_fitDone && show == _fitShown && string.Equals(text, _fitText, StringComparison.Ordinal) && rt.rect == _fitBox
+                && rt.localPosition == _fitPosition && rt.localScale == _fitScale && Text.fontSize == _fitFontSize
+                && Text.alignment == _fitAlignment && Text.pixelsPerUnit == _fitUnit)
+                return;
+            _fitDone = true;
+            _fitShown = show;
+            _fitText = text;
+            _fitBox = rt.rect;
+            _fitPosition = rt.localPosition;
+            _fitScale = rt.localScale;
+            _fitFontSize = Text.fontSize;
+            _fitAlignment = Text.alignment;
+            _fitUnit = Text.pixelsPerUnit;
+            if (Plate.gameObject.activeSelf != show) Plate.gameObject.SetActive(show);
+            if (!show) return;
+            DebugMeasures++;
+            var r = TextRect(Text);
+            var pad = Ui.HintPlatePadding;
+            var plate = Plate.rectTransform;
+            var size = new Vector2(Mathf.Min(r.width + 2 * pad.x, _fitBox.width), r.height + 2 * pad.y);
+            if (plate.sizeDelta != size) plate.sizeDelta = size;
+            var at = new Vector3(r.center.x, r.center.y, 0);
+            if (plate.localPosition != at) plate.localPosition = at;
+        }
+
+        private void LateUpdate() => Refit();
+
+        private void OnDisable()
+        {
+            _fitDone = false; // shown again: fitted afresh
+            if (Plate != null) Plate.gameObject.SetActive(false);
+        }
+
+        private void OnDestroy()
+        {
+            if (Plate != null) Destroy(Plate.gameObject);
+        }
     }
 
     /// <summary>

@@ -70,6 +70,17 @@ namespace Ygo.Engine
             var list = duel.QueryLocation(place.Controller, place.Location & 0x7f);
             return place.Sequence < list.Count && list[(int)place.Sequence] is FieldCard card ? PublicCode(card, place.Location) : 0;
         }
+
+        /// <summary>
+        /// The card at a place asked of the core, whatever its facing (0: none). Only for the viewer's own places
+        /// (<see cref="Presentation.DuelNarrator.AnyCodeAt"/>): it names Set cards.
+        /// </summary>
+        public static uint CodeAt(Duel duel, Protocol.CardRef place)
+        {
+            if (place.Controller > 1 || (place.Location & 0x80) != 0) return 0;
+            var list = duel.QueryLocation(place.Controller, place.Location & 0x7f);
+            return place.Sequence < list.Count && list[(int)place.Sequence] is FieldCard card ? card.Code : 0;
+        }
         public int Turn;
         public int TurnPlayer;
         public ushort Phase;

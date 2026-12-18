@@ -632,11 +632,10 @@ namespace YgoCampaign.Game
                 icon.color = new Color(1, 1, 1, 0.28f);
                 icon.raycastTarget = false;
             }
-            // Its name on a dark plate underneath, so it reads on any mat picture.
+            // Its name on a dark plate underneath (the shared hint plate, Ui.HintPlate), so it reads on any mat picture.
             // (Shell text under the card, not on it: the zone label is Caption.)
-            var badge = Ui.Placed("Count", slot, new Vector2(0, -FieldSize.y / 2 - 11), new Vector2(Mathf.Min(FieldSize.x + 30, label.Length * 8.5f + 14), 19));
-            Ui.Image(badge, new Color(0.02f, 0.03f, 0.06f, 0.72f)).raycastTarget = false;
-            Ui.Text(badge, label, TextRole.Caption, new Color(1, 1, 1, 0.92f)).raycastTarget = false;
+            var badge = Ui.Placed("Count", slot, new Vector2(0, -FieldSize.y / 2 - 12), new Vector2(FieldSize.x + 30, 19));
+            Ui.HintPlate(Ui.Text(badge, label, TextRole.Caption, new Color(1, 1, 1, 0.92f)));
             if (highlight && FxSettings.PlayableTabs) ActionTab(slot, FieldSize);
             return slot;
         }

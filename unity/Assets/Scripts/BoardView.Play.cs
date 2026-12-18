@@ -466,6 +466,27 @@ namespace YgoCampaign.Game
             if (_historyOpen) ToggleHistory();
         }
 
+        private readonly List<(Text tag, RectTransform band)> _stripTags = new List<(Text, RectTransform)>();
+        private readonly List<Text> _drawerTags = new List<Text>();
+
+        /// <summary>
+        /// For checks (S1-6): the RECENT tiles' owner tags, newest first: the text, its font size, its line count, its drawn
+        /// glyphs and its band on screen.
+        /// </summary>
+        public List<(string text, int size, int lines, Rect glyphs, Rect band)> DebugRecentTags() =>
+            _stripTags.Where(t => t.tag != null).Select(t => (t.tag.text, t.tag.fontSize, t.tag.cachedTextGenerator.lineCount, GlyphRect(t.tag), ScreenRect(t.band))).ToList();
+
+        /// <summary>For checks (S1-6): the history drawer's owner tags, oldest first: the text, its font size, its line count, glyphs and box on screen.</summary>
+        public List<(string text, int size, int lines, Rect glyphs, Rect box)> DebugDrawerTags() =>
+            _drawerTags.Where(t => t != null).Select(t => (t.text, t.fontSize, t.cachedTextGenerator.lineCount, GlyphRect(t), ScreenRect(t.rectTransform))).ToList();
+
+        /// <summary>For checks: the card detail goes (as if the pointer had left it long ago), so the RECENT strip shows.</summary>
+        public void DebugHideDetail()
+        {
+            _detailShownUntil = 0;
+            _pointerSeenAt = -10f;
+        }
+
         /// <summary>For checks: the strip's tiles, and whether the drawer is open with how many rows.</summary>
         public int StripTiles => _strip == null ? 0 : _strip.childCount - 1;
         public (bool open, int rows) DrawerState => (_historyOpen, _drawerRows == null ? 0 : _drawerRows.childCount);
@@ -552,6 +573,7 @@ namespace YgoCampaign.Game
             if (_history!.Version == _historyShown) return;
             _historyShown = _history.Version;
             for (int i = _strip.childCount - 1; i >= 1; i--) Destroy(_strip.GetChild(i).gameObject);
+            _stripTags.Clear();
             var recent = _history.Entries.Where(e => e.Kind != HistoryKind.Turn).Reverse().Take(6).ToList();
             float top = (6 * 80 + 24) / 2f - 24;
             for (int i = 0; i < recent.Count; i++) Tile(recent[i], new Vector2(0, top - 38 - i * 80));
@@ -595,11 +617,9 @@ namespace YgoCampaign.Game
             // Whose it is in words, on a band at the bottom; what happened as an icon in the corner.
             var band = Ui.Placed("Who", tile, new Vector2(0, -38 + 9.5f), new Vector2(56, 19));
             Ui.Image(band, new Color(0, 0, 0, 0.72f)).raycastTarget = false;
-            var whose = Ui.Text(band, OwnerTag(e.Player), TextRole.Caption, Color.white);
-            Typography.Strong(whose);
-            whose.resizeTextForBestFit = true; // a six-letter name still fits
-            whose.resizeTextMinSize = UiTheme.Floor;
-            whose.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
+            // An 8-letter first name ("SHEPHERD") whole: condensed, in a 54-wide box inside the band (design note B).
+            var whose = FitTag(Ui.Text(Ui.Placed("Tag", band, Vector2.zero, new Vector2(54, 19)), OwnerTag(e.Player), TextRole.Caption, Color.white));
+            _stripTags.Add((whose, band));
             var icon = IconFor(e.Kind);
             if (icon.Length > 0)
             {
@@ -645,6 +665,7 @@ namespace YgoCampaign.Game
             if (!_historyOpen) return;
             _drawer.SetAsLastSibling();
             for (int i = _drawerRows.childCount - 1; i >= 0; i--) Destroy(_drawerRows.GetChild(i).gameObject);
+            _drawerTags.Clear();
             float y = 0;
             foreach (var e in _history?.Entries ?? (IReadOnlyList<HistoryEntry>)Array.Empty<HistoryEntry>())
             {
@@ -673,12 +694,10 @@ namespace YgoCampaign.Game
                 var owner = OwnerTag(e.Player);
                 var said = e.Text;
                 if (owner == "YOU" && said.StartsWith("You ", StringComparison.Ordinal)) said = said.Substring(4);
-                var tag = Ui.Text(Ui.Box(row, 58, 0, 52, 52), owner, TextRole.Caption, Ui.Hex("#9AA3B5"), TextAnchor.MiddleLeft);
-                Typography.Strong(tag);
-                tag.resizeTextForBestFit = true; // a six-letter name (when watching) still fits the column
-                tag.resizeTextMinSize = UiTheme.Floor;
-                tag.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
-                var text = Ui.Text(Ui.Box(row, 112, 0, 372, 52), said, TextRole.Small, Color.white, TextAnchor.MiddleLeft);
+                // An 8-letter first name whole (when watching): condensed, in a 56-wide column (design note B).
+                var tag = FitTag(Ui.Text(Ui.Box(row, 58, 0, 56, 52), owner, TextRole.Caption, Ui.Hex("#9AA3B5"), TextAnchor.MiddleLeft));
+                _drawerTags.Add(tag);
+                var text = Ui.Text(Ui.Box(row, 116, 0, 368, 52), said, TextRole.Small, Color.white, TextAnchor.MiddleLeft);
                 text.supportRichText = true;
                 var icon = IconFor(e.Kind);
                 if (icon.Length > 0)

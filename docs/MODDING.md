@@ -284,7 +284,7 @@ are skipped.
 
 | Key | What it is |
 |---|---|
-| `name`, `title` | Shown as "Vera, the Vanguard" |
+| `name`, `title` | Shown as "Vera, the Vanguard". When a duel is watched, the board's small tags show the first word of `name` in capitals, up to 8 letters (a longer one is cut to 7 and "…"). A leading title such as Captain or Professor is skipped (the list is `OwnerTags.Titles`). `harness --board-words-test` checks that every character's tag is distinct |
 | `decks` | Their own decks, by `.ydk` file name, separated by commas (Free Duel offers these first). A character with none of their decks in the game doesn't appear |
 | `intro` | What they say before a duel |
 | `rematch` | What they say the second time you meet them in the same circuit (optional) |

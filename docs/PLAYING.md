@@ -96,6 +96,8 @@ When you can respond to something, a **Chain?** dialog opens over the field:
 
 While a chain builds, the top right shows each effect being activated, with its chain link number. Each card in the
 chain gets a numbered badge. The chain then resolves from the last link back to the first.
+Each of these fades half a second after its chain ends, and as soon as a new turn starts. They never draw over each
+other.
 
 ### When the game asks "Chain?"
 
@@ -120,8 +122,9 @@ the top (red). It shows the duelist, their name, their Life Points (LP) and thei
 
 **Life Points.**
 - The LP bar has 8 segments of 1,000 LP. A white trail shows what was just lost.
-- Each change shows beside the number with a symbol: a sword for battle damage, a burst for effect damage, a coin for a
-  cost, a heart for LP gained.
+- Each hit shows one number. It pops up big on the panel, beside the LP, then shrinks into a small chip there.
+- The chip has a symbol: a sword for battle damage, a burst for effect damage, a coin for a cost, a heart for LP gained.
+- A new hit or a new attack clears the old number. When the number appears, the attack arrow's damage preview goes.
 - The bar warns you without relying on color: amber at half, red with stripes at a quarter, and at 1,000 or less it
   pulses and reads "! Low".
 
@@ -129,11 +132,15 @@ the top (red). It shows the duelist, their name, their Life Points (LP) and thei
 - Phases and turns sweep in as banners.
 - The turn ring on the center line shows the turn and phase: blue on your turn, red on theirs.
 - The panel of the player whose turn it is reads "Your turn" or "Their turn"; the other one dims.
+- The ring, the header at the top of the board and the lit panel change together, as the banner sweeps in.
 
 **Monsters.** ATK or DEF higher than the printed value shows in blue. Lower than the printed value shows in red.
 
 **Field Spells.** While one is face-up, its artwork fades in over its owner's half of the field (if you've added card
-pictures).
+pictures). The art is dimmed under a dark shade, so the zones and cards on top stay easy to see.
+
+**Hints on the mat.** The waiting line ("Opponent is playing...", "Resolving...", "Paused") and the pile labels sit on a
+dark plate, so they read on any mat.
 
 **Your set cards** carry a small name tag, and you can still read them by pointing at them.
 
@@ -149,6 +156,12 @@ list). Let go to bring it back.
 | **Gear icon** | top right | Duel speed, Chain prompts, the text log, **Save replay** and Settings |
 
 **Duel speed.** The **+** and **−** buttons change how fast the duel plays.
+
+**The duel log names cards.** An attack reads like "Mika's Cyber Dragon attacks your face-down Man-Eater Bug". Your
+own face-down cards are named to you; your opponent's never are. When you watch a duel or a replay, no face-down card
+is named. Places are said in words, as you see the board: "your Monster Zone, leftmost", "opponent's Spell & Trap
+Zone, 2nd from right", never a zone number. In a list of choices, a card's label gives its place in the row only when
+two choices would otherwise read the same.
 
 ## Tag duels
 
@@ -1384,7 +1397,8 @@ Everything that happens in a duel is animated before the duel moves on:
   an Xyz galaxy, Link Arrows lighting up, a Ritual circle.
 - Attackers lunge at their target. Destroyed cards shatter; banished cards fade away in pale light.
 - Direct attacks get a big "DIRECT ATTACK". The winning hit gets "FINAL BLOW!".
-- Duelists react on their panels with a speech bubble when something big happens.
+- Duelists react with a speech bubble when something big happens. Both bubbles sit between the two panels, each
+  pointing at its own duelist, so they cover no pile.
 
 Too much? Turn on **Reduced motion**, or turn off single effects, in [Settings](#settings). You'll still see
 everything that happens.
@@ -1457,6 +1471,10 @@ The game records every duel and keeps your **last 30**. You can watch them again
 
 **While you watch:**
 - Both players' hands are shown.
+- The small tags that say whose card it is show each duelist's first name; titles like Captain are skipped. The
+  recent-actions strip and the history drawer show up to 8 letters ("SHEPHERD"). The callouts and the chain list have
+  smaller boxes, so a long name can end in "…" there. In your own duels the tags read YOU and OPP. A CPU-vs-CPU duel in
+  Free Duel shows names too.
 - Pause, step, and change the speed as in any duel.
 - The bar at the bottom has **< Back** (one step back), **Next turn** (skip ahead), **Moments**, **Copy code** and
   **Replays** (back to the list).

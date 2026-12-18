@@ -105,7 +105,7 @@ namespace YgoCampaign.Game
             {
                 var board = _renderPending;
                 _renderPending = null;
-                Render(board);
+                RenderHeld(board);
             }
         }
 
