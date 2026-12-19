@@ -4,6 +4,7 @@ using System.Linq;
 using Ygo.Engine.AI;
 using Ygo.Engine.Presentation;
 using Ygo.Engine.Protocol;
+using Ygo.Engine.Scratch;
 
 namespace Ygo.Engine.Interactive
 {
@@ -120,9 +121,69 @@ namespace Ygo.Engine.Interactive
         public static SummonRun? Probe(DuelRecipe recipe, ResponseLog answers, int player, int maxPrompts = 80)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                // JAK-131: on a warm scratch lane (the duel's ScratchPool, shared with the CPU's planner) instead of a new duel that
+                // replays every answer. A scratch failure reruns the replay path; a legitimate null does not.
+                if (TurnPlanner.UseScratch && !recipe.IsTag && player >= 0 && player <= 1)
+                {
+                    if (TurnPlanner.VerifyScratch)
+                    {
+                        var replay = ProbeReplay(recipe, answers, player, maxPrompts);
+                        var other = ProbeFast(recipe, answers, player, maxPrompts, out bool ran);
+                        if (!ran) NoteProbeFallback();
+                        else if (Fingerprint(other) != Fingerprint(replay)) System.Threading.Interlocked.Increment(ref ProbeDisagreements);
+                        return replay;
+                    }
+                    var fast = ProbeFast(recipe, answers, player, maxPrompts, out bool ok);
+                    if (ok) return fast;
+                    NoteProbeFallback();
+                }
+                return ProbeReplay(recipe, answers, player, maxPrompts);
+            }
+            finally { LastProbeMs = watch.Elapsed.TotalMilliseconds; }
+        }
+
+        /// <summary>Process-wide (Interlocked): probes run on a scratch lane, on the replay path; lane probes that fell back;
+        /// verified probes whose two paths differed.</summary>
+        public static long FastProbes, ReplayProbes, ProbeFallbacks, ProbeDisagreements;
+
+        private static void NoteProbeFallback()
+        {
+            System.Threading.Interlocked.Increment(ref ProbeFallbacks);
+            ScratchPool.Warn("probe fallback", "summon lookahead fell back to the replay path");
+        }
+
+        /// <summary>Today's path: a new scratch duel that replays the answers so far.</summary>
+        private static SummonRun? ProbeReplay(DuelRecipe recipe, ResponseLog answers, int player, int maxPrompts)
+        {
+            System.Threading.Interlocked.Increment(ref ReplayProbes);
             try { return ProbeCore(recipe, answers, player, maxPrompts); }
             catch (Exception e) when (!(e is OutOfMemoryException)) { return null; }
-            finally { LastProbeMs = watch.Elapsed.TotalMilliseconds; }
+        }
+
+        /// <summary>The probe on a scratch lane. <paramref name="ran"/> false: no lane, or anything went wrong on it.</summary>
+        private static SummonRun? ProbeFast(DuelRecipe recipe, ResponseLog answers, int player, int maxPrompts, out bool ran)
+        {
+            ran = false;
+            var pool = ScratchPool.For(recipe, answers);
+            if (pool == null) return null;
+            SummonRun? run = null;
+            // Anything thrown on the lane (a journal mismatch, a catch-up fault, the probe itself) drops that lane in TryRun
+            // and sends this probe to the replay path, which gives the real outcome (null included).
+            try { ran = pool.TryRun(answers.Responses.Count, duel => run = ProbeOn(duel, recipe, answers, player, maxPrompts)); }
+            catch (Exception e) when (!(e is OutOfMemoryException)) { ran = false; }
+            if (ran) System.Threading.Interlocked.Increment(ref FastProbes);
+            return ran ? run : null;
+        }
+
+        /// <summary>Everything a probe found, as text: equal texts, equal runs (tests and verify mode).</summary>
+        internal static string Fingerprint(SummonRun? run)
+        {
+            if (run == null) return "null";
+            return $"{run.Player}|{run.Source}|{run.Summon}|{run.IsSelection}|{run.Prompts}|{string.Join(",", run.FreeZones)}|{string.Join(",", run.PromptCodes)}|"
+                   + string.Join(";", run.Entries.Select(e => $"{e.Code}/{e.Positions}/{e.Position}/{e.Zone}/{e.RevealIndex}/{e.Candidate}")) + "|"
+                   + string.Join(";", run.Fates.Select(f => $"{f.code}/{f.index}/{f.fate}")) + $"|{run.FirstHint}|{run.First?.GetType().Name}|{run.First?.Player}";
         }
 
         private sealed class Scratch
@@ -169,9 +230,14 @@ namespace Ygo.Engine.Interactive
         private static SummonRun? ProbeCore(DuelRecipe recipe, ResponseLog answers, int player, int maxPrompts)
         {
             if (recipe.IsTag || player < 0 || player > 1) return null;
+            using var duel = recipe.Create();
+            return ProbeOn(duel, recipe, answers, player, maxPrompts);
+        }
+
+        private static SummonRun? ProbeOn(Duel duel, DuelRecipe recipe, ResponseLog answers, int player, int maxPrompts)
+        {
             var cards = recipe.Cards;
             var s = new Scratch { Feed = answers.Responses.ToArray() };
-            using var duel = recipe.Create();
             var ctx = new DuelContext(duel, cards);
             var tracker = new RevealTracker();
             var seat = new ScratchSeat(s);

@@ -1,0 +1,848 @@
+diff --git a/Android.mk b/Android.mk
+index 7598c6e..78f0ede 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -5,7 +5,8 @@ include $(CLEAR_VARS)
+ 
+ LOCAL_MODULE    := ocgcore
+ LOCAL_MODULE_FILENAME := libocgcore
+-LOCAL_SRC_FILES := card.cpp \
++LOCAL_SRC_FILES := arena.cpp \
++				card.cpp \
+ 				duel.cpp \
+ 				effect.cpp \
+ 				field.cpp \
+diff --git a/arena.cpp b/arena.cpp
+new file mode 100644
+index 0000000..da7c669
+--- /dev/null
++++ b/arena.cpp
+@@ -0,0 +1,484 @@
++/*
++ * Duel Circuit (not upstream): see arena.h.
++ *
++ * Layout of an arena: one region reserved at creation and committed in 1 MiB steps as it grows. The region starts with
++ * a header (the allocator's state: bump offset and one free list per size class), then the blocks. Every block has a
++ * 16-byte prefix (its size class) and is handed out 16-byte aligned. Size classes: 16..256 in steps of 16, then four
++ * per power of two. A freed block goes on its class's free list and is reused first; nothing is coalesced. Because
++ * all of the allocator's state is inside the region, copying the region back (restore) rewinds the allocator too, and
++ * since the region never moves, every pointer in it stays valid.
++ *
++ * The library's operator new/delete (all replaceable forms, hidden: they never leave the library) and the Lua
++ * allocator of an arena duel allocate in this thread's current arena (set per OCG_* call by duel_entry), else with
++ * malloc as before.
++ *
++ * SPDX-License-Identifier: AGPL-3.0-or-later
++ */
++#include <cstdlib>
++#include <cstring>
++#include <cstdio>
++#include <new>
++#include <lauxlib.h>
++#include <lua.h>
++#include "arena.h"
++
++#if defined(_WIN32)
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <malloc.h>
++#else
++#include <sys/mman.h>
++#endif
++
++namespace ocg_arena {
++
++namespace {
++
++constexpr uint64_t kDefaultReserve = uint64_t(1) << 30;    // 1 GiB of address space
++constexpr uint64_t kCommitStep = uint64_t(1) << 20;        // committed in 1 MiB steps
++constexpr uint64_t kMagic = 0x44434152454E4131ULL;          // "DCARENA1"
++constexpr uint32_t kBlockTag = 0xA4E4B10Cu;
++constexpr uint32_t kAlignedClass = 0xFFFFFFFFu;
++constexpr uint32_t kSmallClasses = 16;                     // 16..256 by 16
++constexpr uint32_t kClasses = kSmallClasses + 4 * (48 - 8); // then 4 per power of two, up to 2^48
++constexpr size_t kPrefix = 16;
++
++struct block_prefix {
++	uint32_t cls;
++	uint32_t tag;
++	uint64_t extra; // aligned blocks: distance back to the real block's payload
++};
++static_assert(sizeof(block_prefix) == kPrefix, "block prefix must stay 16 bytes");
++
++// Inside the region (saved and restored with it).
++struct header {
++	uint64_t magic;
++	uint64_t bump;                // first free byte, from the region's start (the high-water mark)
++	uint64_t free_head[kClasses]; // offset of a free block's prefix, 0: none
++};
++
++inline uint64_t round_up(uint64_t v, uint64_t step) { return (v + step - 1) / step * step; }
++
++inline uint32_t floor_log2(uint64_t v) {
++	uint32_t r = 0;
++	while(v >>= 1)
++		++r;
++	return r;
++}
++
++inline uint64_t class_size(uint32_t c) {
++	if(c < kSmallClasses)
++		return uint64_t(c + 1) * 16;
++	uint32_t j = c - kSmallClasses;
++	uint32_t p = 8 + j / 4;
++	uint32_t m = j % 4;
++	return (uint64_t(1) << p) + uint64_t(m + 1) * (uint64_t(1) << (p - 2));
++}
++
++// The smallest class whose size is at least `size`; kClasses when too big.
++inline uint32_t class_of(uint64_t size) {
++	if(size <= 256)
++		return size == 0 ? 0 : uint32_t((size + 15) / 16 - 1);
++	uint32_t p = floor_log2(size - 1);
++	if(p >= 48)
++		return kClasses;
++	uint64_t base = uint64_t(1) << p;
++	uint64_t step = uint64_t(1) << (p - 2);
++	uint32_t m = uint32_t((size - base + step - 1) / step - 1);
++	return kSmallClasses + (p - 8) * 4 + m;
++}
++
++thread_local arena* t_current = nullptr;
++
++}
++
++// Outside the region (a restore must not rewind these).
++struct arena {
++	uint8_t* base;
++	uint64_t reserve;
++	uint64_t committed;
++	uint64_t touched;   // highest byte ever handed out since the last save/restore (zeroed back on restore)
++	bool failed;        // commit refused or region full: allocations go to malloc, save/restore refuse
++	uint8_t* slot;      // save slot
++	uint64_t slot_size;
++	uint64_t slot_cap;
++	bool saved;
++	duel* pduel;
++};
++
++namespace {
++
++inline header* head(arena* a) { return reinterpret_cast<header*>(a->base); }
++inline const header* head(const arena* a) { return reinterpret_cast<const header*>(a->base); }
++
++bool commit_to(arena* a, uint64_t end) {
++	if(end <= a->committed)
++		return true;
++	if(end > a->reserve)
++		return false;
++	uint64_t target = round_up(end, kCommitStep);
++	if(target > a->reserve)
++		target = a->reserve;
++	uint8_t* from = a->base + a->committed;
++	size_t len = static_cast<size_t>(target - a->committed);
++#if defined(_WIN32)
++	if(VirtualAlloc(from, len, MEM_COMMIT, PAGE_READWRITE) == nullptr)
++		return false;
++#else
++	if(mprotect(from, len, PROT_READ | PROT_WRITE) != 0)
++		return false;
++#endif
++	a->committed = target;
++	return true;
++}
++
++// nullptr when the arena cannot hold it (the arena is then failed).
++void* arena_alloc(arena* a, uint64_t size) {
++	uint32_t c = class_of(size);
++	if(c >= kClasses) {
++		a->failed = true;
++		return nullptr;
++	}
++	header* h = head(a);
++	uint64_t off = h->free_head[c];
++	if(off != 0) {
++		uint8_t* payload = a->base + off + kPrefix;
++		uint64_t next;
++		std::memcpy(&next, payload, sizeof(next));
++		h->free_head[c] = next;
++	} else {
++		uint64_t need = kPrefix + class_size(c);
++		uint64_t end = h->bump + need;
++		if(!commit_to(a, end)) {
++			a->failed = true;
++			return nullptr;
++		}
++		off = h->bump;
++		h->bump = end;
++		if(end > a->touched)
++			a->touched = end;
++	}
++	block_prefix* pre = reinterpret_cast<block_prefix*>(a->base + off);
++	pre->cls = c;
++	pre->tag = kBlockTag;
++	pre->extra = 0;
++	return a->base + off + kPrefix;
++}
++
++inline block_prefix* prefix_of(void* p) {
++	return reinterpret_cast<block_prefix*>(static_cast<uint8_t*>(p) - kPrefix);
++}
++
++// The real block of an arena pointer (undoes an aligned allocation's offset).
++inline void* real_block(void* p) {
++	block_prefix* pre = prefix_of(p);
++	if(pre->cls == kAlignedClass)
++		return static_cast<uint8_t*>(p) - pre->extra;
++	return p;
++}
++
++void arena_free(arena* a, void* p) {
++	p = real_block(p);
++	block_prefix* pre = prefix_of(p);
++	uint32_t c = pre->cls;
++	if(c >= kClasses || pre->tag != kBlockTag) {
++		// Not a block of ours: a corrupted heap. Stop rather than make it worse.
++		std::fprintf(stderr, "ocgcore arena: bad free %p\n", p);
++		std::abort();
++	}
++	header* h = head(a);
++	uint64_t next = h->free_head[c];
++	std::memcpy(p, &next, sizeof(next));
++	h->free_head[c] = static_cast<uint64_t>(reinterpret_cast<uint8_t*>(pre) - a->base);
++}
++
++// Allocation in the current arena, or malloc (also when the arena failed). nullptr only when malloc fails.
++void* allocate(arena* a, uint64_t size) {
++	if(a != nullptr && !a->failed) {
++		void* p = arena_alloc(a, size);
++		if(p != nullptr)
++			return p;
++	}
++	return std::malloc(size ? static_cast<size_t>(size) : 1);
++}
++
++void deallocate(arena* a, void* p) {
++	if(p == nullptr)
++		return;
++	if(a != nullptr && contains(a, p))
++		arena_free(a, p);
++	else
++		std::free(p);
++}
++
++void* allocate_aligned(arena* a, uint64_t size, uint64_t align) {
++	if(align <= kPrefix)
++		return allocate(a, size);
++	if(a != nullptr && !a->failed) {
++		void* raw = arena_alloc(a, size + align + kPrefix);
++		if(raw != nullptr) {
++			uintptr_t start = reinterpret_cast<uintptr_t>(raw) + kPrefix;
++			uintptr_t aligned = (start + align - 1) & ~uintptr_t(align - 1);
++			block_prefix* pre = reinterpret_cast<block_prefix*>(aligned - kPrefix);
++			pre->cls = kAlignedClass;
++			pre->tag = kBlockTag;
++			pre->extra = aligned - reinterpret_cast<uintptr_t>(raw);
++			return reinterpret_cast<void*>(aligned);
++		}
++	}
++#if defined(_WIN32)
++	return _aligned_malloc(size ? static_cast<size_t>(size) : 1, static_cast<size_t>(align));
++#else
++	void* p = nullptr;
++	if(posix_memalign(&p, static_cast<size_t>(align), size ? static_cast<size_t>(size) : 1) != 0)
++		return nullptr;
++	return p;
++#endif
++}
++
++void deallocate_aligned(arena* a, void* p, uint64_t align) {
++	if(p == nullptr)
++		return;
++	if(a != nullptr && contains(a, p)) {
++		arena_free(a, p);
++		return;
++	}
++#if defined(_WIN32)
++	if(align > kPrefix) {
++		_aligned_free(p);
++		return;
++	}
++#else
++	(void)align;
++#endif
++	std::free(p);
++}
++
++// The Lua allocator of an arena duel (ud: the arena).
++void* lua_arena_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
++	arena* a = static_cast<arena*>(ud);
++	if(nsize == 0) {
++		deallocate(a, ptr);
++		return nullptr;
++	}
++	if(ptr == nullptr) {
++		void* p = allocate(a, nsize);
++		return p;
++	}
++	if(!contains(a, ptr))
++		return std::realloc(ptr, nsize);
++	uint32_t c = prefix_of(ptr)->cls;
++	uint32_t want = class_of(nsize);
++	// In place when the block's class still fits and is not much too big.
++	if(want <= c && want + 2 > c)
++		return ptr;
++	void* p = allocate(a, nsize);
++	if(p == nullptr)
++		return nullptr;
++	std::memcpy(p, ptr, osize < nsize ? osize : nsize);
++	arena_free(a, ptr);
++	return p;
++}
++
++int lua_arena_panic(lua_State* L) {
++	const char* msg = (lua_type(L, -1) == LUA_TSTRING) ? lua_tostring(L, -1) : "error object is not a string";
++	std::fprintf(stderr, "PANIC: unprotected error in call to Lua API (%s)\n", msg);
++	std::fflush(stderr);
++	return 0;
++}
++
++// luaL_newstate's default is "warnings off"; an arena state keeps them off.
++void lua_arena_warn(void*, const char*, int) {}
++
++}
++
++arena* current() noexcept {
++	return t_current;
++}
++
++arena* create(uint64_t reserve) noexcept {
++	if(reserve == 0)
++		reserve = kDefaultReserve;
++	reserve = round_up(reserve, kCommitStep);
++	arena* a = static_cast<arena*>(std::calloc(1, sizeof(arena)));
++	if(a == nullptr)
++		return nullptr;
++#if defined(_WIN32)
++	void* base = VirtualAlloc(nullptr, static_cast<size_t>(reserve), MEM_RESERVE, PAGE_NOACCESS);
++	if(base == nullptr) {
++		std::free(a);
++		return nullptr;
++	}
++#else
++	void* base = mmap(nullptr, static_cast<size_t>(reserve), PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
++	if(base == MAP_FAILED) {
++		std::free(a);
++		return nullptr;
++	}
++#endif
++	a->base = static_cast<uint8_t*>(base);
++	a->reserve = reserve;
++	a->committed = 0;
++	if(!commit_to(a, round_up(sizeof(header), 16))) {
++		destroy(a);
++		return nullptr;
++	}
++	header* h = head(a);
++	std::memset(h, 0, sizeof(header));
++	h->magic = kMagic;
++	h->bump = round_up(sizeof(header), 16);
++	a->touched = h->bump;
++	return a;
++}
++
++void destroy(arena* a) noexcept {
++	if(a == nullptr)
++		return;
++	if(a->base != nullptr) {
++#if defined(_WIN32)
++		VirtualFree(a->base, 0, MEM_RELEASE);
++#else
++		munmap(a->base, static_cast<size_t>(a->reserve));
++#endif
++	}
++	std::free(a->slot);
++	std::free(a);
++}
++
++bool contains(const arena* a, const void* p) noexcept {
++	auto v = reinterpret_cast<uintptr_t>(p);
++	auto b = reinterpret_cast<uintptr_t>(a->base);
++	return v >= b && v < b + a->reserve;
++}
++
++bool save(arena* a) noexcept {
++	if(a == nullptr || a->failed)
++		return false;
++	uint64_t hw = head(a)->bump;
++	if(hw > a->slot_cap) {
++		uint64_t cap = round_up(hw + hw / 8, kCommitStep);
++		auto* slot = static_cast<uint8_t*>(std::realloc(a->slot, static_cast<size_t>(cap)));
++		if(slot == nullptr)
++			return false;
++		a->slot = slot;
++		a->slot_cap = cap;
++	}
++	std::memcpy(a->slot, a->base, static_cast<size_t>(hw));
++	a->slot_size = hw;
++	a->saved = true;
++	a->touched = hw;
++	return true;
++}
++
++bool restore(arena* a) noexcept {
++	if(a == nullptr || a->failed || !a->saved)
++		return false;
++	std::memcpy(a->base, a->slot, static_cast<size_t>(a->slot_size));
++	// Bytes handed out after the save are zero again, as in a duel that never ran past it.
++	if(a->touched > a->slot_size)
++		std::memset(a->base + a->slot_size, 0, static_cast<size_t>(a->touched - a->slot_size));
++	a->touched = a->slot_size;
++	return true;
++}
++
++uint64_t used(const arena* a) noexcept {
++	return a == nullptr ? 0 : head(a)->bump;
++}
++
++uint64_t held(const arena* a) noexcept {
++	return a == nullptr ? 0 : a->committed + a->slot_cap;
++}
++
++bool supported() noexcept {
++#if defined(OCG_ARENA_OPERATORS_HIDDEN)
++	return true;
++#else
++	return false;
++#endif
++}
++
++void set_duel(arena* a, duel* pduel) noexcept {
++	a->pduel = pduel;
++}
++
++duel* get_duel(const arena* a) noexcept {
++	return a->pduel;
++}
++
++lua_State* new_lua_state() {
++	arena* a = t_current;
++	if(a == nullptr)
++		return luaL_newstate();
++	lua_State* L = lua_newstate(lua_arena_alloc, a);
++	if(L != nullptr) {
++		lua_atpanic(L, lua_arena_panic);
++		lua_setwarnf(L, lua_arena_warn, L);
++	}
++	return L;
++}
++
++scope::scope(arena* a) noexcept : prev(t_current) {
++	t_current = a;
++}
++
++scope::~scope() {
++	t_current = prev;
++}
++
++void* route_new(std::size_t size) noexcept { return allocate(t_current, size); }
++void route_delete(void* p) noexcept { deallocate(t_current, p); }
++void* route_new_aligned(std::size_t size, std::size_t align) noexcept { return allocate_aligned(t_current, size, align); }
++void route_delete_aligned(void* p, std::size_t align) noexcept { deallocate_aligned(t_current, p, align); }
++
++}
++
++/*
++ * The replaceable allocation functions, defined inside the library: every new/delete compiled into ocgcore (core and Lua)
++ * binds to these at link time and none is imported (tools/build_core.sh checks with nm). They are kept out of the
++ * library's exports (hidden): on macOS by the linker (meson.build: -unexported_symbol, since the compiler's implicit
++ * declarations of these functions carry default visibility and refuse a hidden attribute); a Windows DLL exports only
++ * what is marked dllexport.
++ */
++#define OCG_ARENA_HIDDEN
++
++namespace {
++[[noreturn]] void out_of_memory() {
++#if defined(__cpp_exceptions) || defined(__EXCEPTIONS)
++	throw std::bad_alloc();
++#else
++	std::abort();
++#endif
++}
++inline void* must(void* p) {
++	if(p == nullptr)
++		out_of_memory();
++	return p;
++}
++}
++
++OCG_ARENA_HIDDEN void* operator new(std::size_t n) { return must(ocg_arena::route_new(n)); }
++OCG_ARENA_HIDDEN void* operator new[](std::size_t n) { return must(ocg_arena::route_new(n)); }
++OCG_ARENA_HIDDEN void* operator new(std::size_t n, const std::nothrow_t&) noexcept { return ocg_arena::route_new(n); }
++OCG_ARENA_HIDDEN void* operator new[](std::size_t n, const std::nothrow_t&) noexcept { return ocg_arena::route_new(n); }
++OCG_ARENA_HIDDEN void* operator new(std::size_t n, std::align_val_t al) { return must(ocg_arena::route_new_aligned(n, static_cast<std::size_t>(al))); }
++OCG_ARENA_HIDDEN void* operator new[](std::size_t n, std::align_val_t al) { return must(ocg_arena::route_new_aligned(n, static_cast<std::size_t>(al))); }
++OCG_ARENA_HIDDEN void* operator new(std::size_t n, std::align_val_t al, const std::nothrow_t&) noexcept { return ocg_arena::route_new_aligned(n, static_cast<std::size_t>(al)); }
++OCG_ARENA_HIDDEN void* operator new[](std::size_t n, std::align_val_t al, const std::nothrow_t&) noexcept { return ocg_arena::route_new_aligned(n, static_cast<std::size_t>(al)); }
++
++OCG_ARENA_HIDDEN void operator delete(void* p) noexcept { ocg_arena::route_delete(p); }
++OCG_ARENA_HIDDEN void operator delete[](void* p) noexcept { ocg_arena::route_delete(p); }
++OCG_ARENA_HIDDEN void operator delete(void* p, const std::nothrow_t&) noexcept { ocg_arena::route_delete(p); }
++OCG_ARENA_HIDDEN void operator delete[](void* p, const std::nothrow_t&) noexcept { ocg_arena::route_delete(p); }
++OCG_ARENA_HIDDEN void operator delete(void* p, std::size_t) noexcept { ocg_arena::route_delete(p); }
++OCG_ARENA_HIDDEN void operator delete[](void* p, std::size_t) noexcept { ocg_arena::route_delete(p); }
++OCG_ARENA_HIDDEN void operator delete(void* p, std::align_val_t al) noexcept { ocg_arena::route_delete_aligned(p, static_cast<std::size_t>(al)); }
++OCG_ARENA_HIDDEN void operator delete[](void* p, std::align_val_t al) noexcept { ocg_arena::route_delete_aligned(p, static_cast<std::size_t>(al)); }
++OCG_ARENA_HIDDEN void operator delete(void* p, std::size_t, std::align_val_t al) noexcept { ocg_arena::route_delete_aligned(p, static_cast<std::size_t>(al)); }
++OCG_ARENA_HIDDEN void operator delete[](void* p, std::size_t, std::align_val_t al) noexcept { ocg_arena::route_delete_aligned(p, static_cast<std::size_t>(al)); }
++OCG_ARENA_HIDDEN void operator delete(void* p, std::align_val_t al, const std::nothrow_t&) noexcept { ocg_arena::route_delete_aligned(p, static_cast<std::size_t>(al)); }
++OCG_ARENA_HIDDEN void operator delete[](void* p, std::align_val_t al, const std::nothrow_t&) noexcept { ocg_arena::route_delete_aligned(p, static_cast<std::size_t>(al)); }
+diff --git a/arena.h b/arena.h
+new file mode 100644
+index 0000000..cc6deac
+--- /dev/null
++++ b/arena.h
+@@ -0,0 +1,98 @@
++/*
++ * Duel Circuit (not upstream): a duel whose whole heap (C++ objects and its Lua state) lives in one private region at a
++ * fixed address, so the duel can be saved and restored in place (OCG_CreateDuelInArena, OCG_DuelSaveState,
++ * OCG_DuelRestoreState). A duel made by OCG_CreateDuel has no arena and behaves exactly as before.
++ *
++ * SPDX-License-Identifier: AGPL-3.0-or-later
++ */
++#ifndef ARENA_H_
++#define ARENA_H_
++
++#include <cstdint>
++#include "ocgapi_types.h"
++
++class duel;
++struct lua_State;
++
++namespace ocg_arena {
++
++struct arena;
++
++/* The arena this thread's allocations go to right now (nullptr: malloc). Set only by `scope`. */
++arena* current() noexcept;
++/* Reserves `reserve` bytes of address space (0: 1 GiB). nullptr when the system refuses. */
++arena* create(uint64_t reserve) noexcept;
++/* Unmaps the region and frees the save slot. The duel in it must already be destroyed. */
++void destroy(arena* a) noexcept;
++bool contains(const arena* a, const void* p) noexcept;
++/* Copies the arena (up to its high-water mark) into its save slot. false when the arena failed. */
++bool save(arena* a) noexcept;
++/* Copies the save slot back. false when nothing was saved or the arena failed. */
++bool restore(arena* a) noexcept;
++/* High-water mark in bytes. */
++uint64_t used(const arena* a) noexcept;
++/* Committed bytes plus the save slot's capacity: the memory the arena holds. */
++uint64_t held(const arena* a) noexcept;
++/* True when this build keeps its operator new/delete inside the library (OCG_ARENA_OPERATORS_HIDDEN, set by meson.build
++ * for the shared macOS and Windows builds). Without that an arena could miss allocations, so none is made. */
++bool supported() noexcept;
++void set_duel(arena* a, duel* pduel) noexcept;
++duel* get_duel(const arena* a) noexcept;
++/* A new Lua state: in the current arena (lua_newstate with the arena's allocator), else luaL_newstate as before. */
++lua_State* new_lua_state();
++
++/* RAII: makes `a` this thread's current arena until the scope ends (nesting-safe: the previous one comes back). */
++class scope {
++public:
++	explicit scope(arena* a) noexcept;
++	~scope();
++	scope(const scope&) = delete;
++	scope& operator=(const scope&) = delete;
++private:
++	arena* prev;
++};
++
++/* An arena duel's OCG_Duel handle is its arena's address with the low bit set; a plain duel's is its duel*. */
++inline bool is_arena_handle(OCG_Duel handle) noexcept {
++	return (reinterpret_cast<uintptr_t>(handle) & 1u) != 0;
++}
++inline arena* arena_of_handle(OCG_Duel handle) noexcept {
++	return is_arena_handle(handle) ? reinterpret_cast<arena*>(reinterpret_cast<uintptr_t>(handle) & ~uintptr_t(1)) : nullptr;
++}
++inline OCG_Duel handle_of_arena(arena* a) noexcept {
++	return reinterpret_cast<OCG_Duel>(reinterpret_cast<uintptr_t>(a) | 1u);
++}
++
++/*
++ * Every OCG_* function that takes a duel enters through this (macro OCG_DUEL_ENTRY): it finds the duel behind the handle
++ * and routes the call's allocations to the duel's arena, or to malloc for a plain duel. A raw duel* (the script reader
++ * gets one) of the arena being used right now keeps that arena.
++ */
++class duel_entry {
++public:
++	explicit duel_entry(OCG_Duel handle) noexcept : guard(pick(handle)), pduel(resolve(handle)) {}
++	duel* get() const noexcept { return pduel; }
++	duel_entry(const duel_entry&) = delete;
++	duel_entry& operator=(const duel_entry&) = delete;
++private:
++	static arena* pick(OCG_Duel handle) noexcept {
++		if(is_arena_handle(handle))
++			return arena_of_handle(handle);
++		arena* cur = current();
++		return (cur != nullptr && contains(cur, handle)) ? cur : nullptr;
++	}
++	static duel* resolve(OCG_Duel handle) noexcept {
++		if(is_arena_handle(handle))
++			return get_duel(arena_of_handle(handle));
++		return static_cast<duel*>(handle);
++	}
++	scope guard;
++	duel* pduel;
++};
++
++}
++
++/* The one way an OCG_* function gets its duel: `OCG_DUEL_ENTRY(pduel, ocg_duel);` declares `duel* pduel`. */
++#define OCG_DUEL_ENTRY(var, handle) ::ocg_arena::duel_entry var##_arena_entry_(handle); duel* var = var##_arena_entry_.get()
++
++#endif /* ARENA_H_ */
+diff --git a/interpreter.cpp b/interpreter.cpp
+index a172686..a0f2662 100644
+--- a/interpreter.cpp
++++ b/interpreter.cpp
+@@ -15,6 +15,7 @@
+ #include "lua_obj.h"
+ #include "group.h"
+ #include "scriptlib.h"
++#include "arena.h"
+ 
+ using namespace scriptlib;
+ 
+@@ -58,7 +59,7 @@ static bool check_lua_stack_unwinding(lua_State* L) {
+ }
+ 
+ interpreter::interpreter(duel* pd, const OCG_DuelOptions& options, bool& valid_lua_lib): coroutines(256), deleted(pd) {
+-	lua_state = luaL_newstate();
++	lua_state = ocg_arena::new_lua_state(); // Duel Circuit: in the duel's arena, if it has one
+ 	if(!check_lua_stack_unwinding(lua_state)) {
+ 		valid_lua_lib = false;
+ 		pd->handle_message("The lua library linked with this ocgcore does not support c++'s stack unwinding", OCG_LOG_TYPE_ERROR);
+diff --git a/meson.build b/meson.build
+index 937efbf..654c3c2 100644
+--- a/meson.build
++++ b/meson.build
+@@ -17,9 +17,23 @@ endif
+ 
+ if host_machine.system() == 'darwin'
+ 	ocg_args += ['-D_LIBCPP_NO_EXCEPTIONS']
++	# Duel Circuit (arena.cpp): the library's own operator new/delete stay inside it (hidden, not exported).
++	foreach sym : ['__Znw*', '__Zna*', '__Zdl*', '__Zda*']
++		linker_args += ['-Wl,-unexported_symbol,' + sym]
++	endforeach
++	if get_option('default_library') == 'shared'
++		ocg_args += ['-DOCG_ARENA_OPERATORS_HIDDEN']
++	endif
++endif
++
++# Duel Circuit (arena.cpp): a Windows DLL exports only its OCGAPI functions, so the operators stay inside it there too.
++# Any other build (Linux, Android, a static library) reports no arenas (OCG_ArenaVersion 0).
++if host_machine.system() == 'windows' and get_option('default_library') == 'shared'
++	ocg_args += ['-DOCG_ARENA_OPERATORS_HIDDEN']
+ endif
+ 
+ ocgcore_src = files([
++	'arena.cpp',
+ 	'card.cpp',
+ 	'duel.cpp',
+ 	'effect.cpp',
+diff --git a/ocgapi.cpp b/ocgapi.cpp
+index 26dc09c..f284141 100644
+--- a/ocgapi.cpp
++++ b/ocgapi.cpp
+@@ -12,6 +12,7 @@
+ #include "duel.h"
+ #include "field.h"
+ #include "effect.h"
++#include "arena.h"
+ 
+ void OCG_GetVersion(int* major, int* minor) {
+ 	if(major)
+@@ -55,12 +56,77 @@ int OCG_CreateDuel(OCG_Duel* out_ocg_duel, const OCG_DuelOptions* options_ptr) {
+ }
+ 
+ void OCG_DestroyDuel(OCG_Duel ocg_duel) {
+-	if(ocg_duel)
+-		delete static_cast<duel*>(ocg_duel);
++	if(!ocg_duel)
++		return;
++	auto* a = ocg_arena::arena_of_handle(ocg_duel);
++	{
++		OCG_DUEL_ENTRY(pduel, ocg_duel);
++		delete pduel;
++	}
++	// An arena duel: its region and save slot go once ~duel() has run in it.
++	ocg_arena::destroy(a);
++}
++
++int OCG_ArenaVersion(void) {
++	return ocg_arena::supported() ? 1 : 0;
++}
++
++int OCG_CreateDuelInArena(OCG_Duel* out_ocg_duel, const OCG_DuelOptions* options_ptr, uint64_t reserve_bytes) {
++	if(out_ocg_duel == nullptr)
++		return OCG_DUEL_CREATION_NO_OUTPUT;
++	*out_ocg_duel = nullptr;
++	// A build whose operator new/delete are not kept inside the library could miss allocations: no arenas there.
++	if(!ocg_arena::supported())
++		return OCG_DUEL_CREATION_NOT_CREATED;
++	auto* a = ocg_arena::create(reserve_bytes);
++	if(a == nullptr)
++		return OCG_DUEL_CREATION_NOT_CREATED;
++	OCG_Duel inner = nullptr;
++	int status;
++	{
++		// Everything the duel allocates from its creation on (the duel object, the field, the Lua state) is in the arena.
++		ocg_arena::scope guard(a);
++		status = OCG_CreateDuel(&inner, options_ptr);
++	}
++	if(status != OCG_DUEL_CREATION_SUCCESS || inner == nullptr) {
++		ocg_arena::destroy(a);
++		return status != OCG_DUEL_CREATION_SUCCESS ? status : OCG_DUEL_CREATION_NOT_CREATED;
++	}
++	ocg_arena::set_duel(a, static_cast<duel*>(inner));
++	*out_ocg_duel = ocg_arena::handle_of_arena(a);
++	return OCG_DUEL_CREATION_SUCCESS;
++}
++
++int OCG_DuelSaveState(OCG_Duel ocg_duel) {
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
++	(void)pduel;
++	auto* a = ocg_arena::arena_of_handle(ocg_duel);
++	return (a != nullptr && ocg_arena::save(a)) ? 1 : 0;
++}
++
++int OCG_DuelRestoreState(OCG_Duel ocg_duel) {
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
++	(void)pduel;
++	auto* a = ocg_arena::arena_of_handle(ocg_duel);
++	return (a != nullptr && ocg_arena::restore(a)) ? 1 : 0;
++}
++
++uint64_t OCG_DuelArenaUsed(OCG_Duel ocg_duel) {
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
++	(void)pduel;
++	auto* a = ocg_arena::arena_of_handle(ocg_duel);
++	return a != nullptr ? ocg_arena::used(a) : 0;
++}
++
++uint64_t OCG_DuelArenaHeld(OCG_Duel ocg_duel) {
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
++	(void)pduel;
++	auto* a = ocg_arena::arena_of_handle(ocg_duel);
++	return a != nullptr ? ocg_arena::held(a) : 0;
+ }
+ 
+ void OCG_DuelNewCard(OCG_Duel ocg_duel, const OCG_NewCardInfo* info_ptr) {
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	auto& game_field = *(pduel->game_field);
+ 	const auto& info = *info_ptr;
+ 	if(bit::popcnt(info.loc) > 1)
+@@ -104,12 +170,12 @@ void OCG_DuelNewCard(OCG_Duel ocg_duel, const OCG_NewCardInfo* info_ptr) {
+ }
+ 
+ void OCG_StartDuel(OCG_Duel ocg_duel) {
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	pduel->game_field->emplace_process<Processors::Startup>();
+ }
+ 
+ int OCG_DuelProcess(OCG_Duel ocg_duel) {
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	pduel->buff.clear();
+ 	auto flag = OCG_DUEL_STATUS_END;
+ 	do {
+@@ -120,7 +186,7 @@ int OCG_DuelProcess(OCG_Duel ocg_duel) {
+ }
+ 
+ void* OCG_DuelGetMessage(OCG_Duel ocg_duel, uint32_t* length) {
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	pduel->generate_buffer();
+ 	if(length)
+ 		*length = static_cast<uint32_t>(pduel->buff.size());
+@@ -128,17 +194,17 @@ void* OCG_DuelGetMessage(OCG_Duel ocg_duel, uint32_t* length) {
+ }
+ 
+ void OCG_DuelSetResponse(OCG_Duel ocg_duel, const void* buffer, uint32_t length) {
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	pduel->set_response(buffer, length);
+ }
+ 
+ int OCG_LoadScript(OCG_Duel ocg_duel, const char* buffer, uint32_t length, const char* name) {
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	return pduel->lua->load_script(buffer, length, name);
+ }
+ 
+ uint32_t OCG_DuelQueryCount(OCG_Duel ocg_duel, uint8_t team, uint32_t loc) {
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	if(team > 1)
+ 		return 0;
+ 	if(bit::popcnt(loc) != 1)
+@@ -179,7 +245,7 @@ ForceInline void insert_value(std::vector<uint8_t>& vec, T2 val) {
+ 
+ void* OCG_DuelQuery(OCG_Duel ocg_duel, uint32_t* length, const OCG_QueryInfo* info_ptr) {
+ 	const auto& info = *info_ptr;
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	if(bit::popcnt(info.loc & ~LOCATION_OVERLAY) != 1)
+ 		return nullptr;
+ 	pduel->query_buffer.clear();
+@@ -206,7 +272,7 @@ void* OCG_DuelQuery(OCG_Duel ocg_duel, uint32_t* length, const OCG_QueryInfo* in
+ 
+ void* OCG_DuelQueryLocation(OCG_Duel ocg_duel, uint32_t* length, const OCG_QueryInfo* info_ptr) {
+ 	const auto& info = *info_ptr;
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	auto& buffer = pduel->query_buffer;
+ 	auto populate = [&flags = info.flags, &buffer](const card_vector& list) {
+ 		for(auto& pcard : list) {
+@@ -248,7 +314,7 @@ void* OCG_DuelQueryLocation(OCG_Duel ocg_duel, uint32_t* length, const OCG_Query
+ }
+ 
+ void* OCG_DuelQueryField(OCG_Duel ocg_duel, uint32_t* length) {
+-	auto* pduel = static_cast<duel*>(ocg_duel);
++	OCG_DUEL_ENTRY(pduel, ocg_duel);
+ 	auto& query = pduel->query_buffer;
+ 	query.clear();
+ 	//insert_value<int8_t>(query, MSG_RELOAD_FIELD);
+diff --git a/ocgapi.h b/ocgapi.h
+index b95a2cf..08b1c87 100644
+--- a/ocgapi.h
++++ b/ocgapi.h
+@@ -33,6 +33,21 @@ OCGAPI void OCG_DestroyDuel(OCG_Duel ocg_duel);
+ OCGAPI void OCG_DuelNewCard(OCG_Duel ocg_duel, const OCG_NewCardInfo* info_ptr);
+ OCGAPI void OCG_StartDuel(OCG_Duel ocg_duel);
+ 
++/*** DUEL SNAPSHOTS (Duel Circuit, not upstream) ***/
++/* 1 when this library has the calls below and can use them: its operator new/delete are kept inside the library (hidden).
++ * 0 on a build where they are not (OCG_CreateDuelInArena then refuses). */
++OCGAPI int OCG_ArenaVersion(void);
++/* Like OCG_CreateDuel, with the duel's memory in a private arena. reserve_bytes 0: the default (1 GiB of address space). */
++OCGAPI int OCG_CreateDuelInArena(OCG_Duel* out_ocg_duel, const OCG_DuelOptions* options, uint64_t reserve_bytes);
++/* Copies the duel's arena (up to its high-water mark) into the duel's one save slot. 1 ok, 0 failed or not an arena duel. */
++OCGAPI int OCG_DuelSaveState(OCG_Duel ocg_duel);
++/* Copies the save slot back. 1 ok, 0 nothing saved or not an arena duel. Only between calls, never from a callback. */
++OCGAPI int OCG_DuelRestoreState(OCG_Duel ocg_duel);
++/* Bytes of the arena in use (high-water mark); 0 for a plain duel. */
++OCGAPI uint64_t OCG_DuelArenaUsed(OCG_Duel ocg_duel);
++/* Memory the arena holds: its committed pages plus its save slot (0 for a plain duel). */
++OCGAPI uint64_t OCG_DuelArenaHeld(OCG_Duel ocg_duel);
++
+ /*** DUEL PROCESSING AND QUERYING ***/
+ OCGAPI int OCG_DuelProcess(OCG_Duel ocg_duel);
+ OCGAPI void* OCG_DuelGetMessage(OCG_Duel ocg_duel, uint32_t* length);

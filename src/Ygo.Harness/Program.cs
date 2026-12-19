@@ -31,6 +31,7 @@ using Ygo.Harness;
 //       [--weekend-test [--break step,...] [--tournament]] (the Weekend Cup, Stage D3: docs/dev/DAYTIME-SPEC-2026-12-02.md 12.2; also in --campaign-test)
 //       [--board-words-test [--mutant oldlog|zonenumbers|six|leak] [--replays folder]] (the duel log's card names, zone words, owner tags: docs/dev/BOARD-STAGE1-SPEC-2026-12-17.md item 3; must come first)
 //       [--reveal-probe [code]]       (JAK-119: every core message and prompt of staged Cyber Jar resolutions, or of one card by code (Morphing Jar #2, Pot of Duality, Soul Charge, any Flip monster or Spell); read only)
+//       [--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault] [--verbose]] (JAK-122/JAK-131: duel snapshots, rows 1-16; must come first)
 //       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R10; must come first)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
@@ -130,6 +131,15 @@ for (int i = 0; i < args.Length; i++)
             var revealRoot = FindProjectRoot();
             return RevealTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(revealRoot, "vendor", "BabelCDB")),
                 new FileScriptProvider(Path.Combine(revealRoot, "vendor", "CardScripts")), revealRoot, args);
+        }
+        // JAK-122/JAK-131 duel snapshots (SnapshotTest; docs/dev/DUEL-SNAPSHOT-SPEC-2026-12-18.md): rows 1 to 8, each failing without its part.
+        // `--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault] [--verbose]`; must come first. Needs the
+        // patched core (tools/build_core.sh --out build/snapshot-core). Rows 3 and 4 play planner duels (--duels, default 8): minutes.
+        case "--snapshot-test":
+        {
+            var snapRoot = FindProjectRoot();
+            return SnapshotTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(snapRoot, "vendor", "BabelCDB")),
+                new FileScriptProvider(Path.Combine(snapRoot, "vendor", "CardScripts")), snapRoot, args);
         }
         case "--road-check": return RoadCheck.Run(FindProjectRoot(), args);
         case "--road-sim": return RoadSim.Run(FindProjectRoot(), args);

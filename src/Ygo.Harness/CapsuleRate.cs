@@ -186,7 +186,7 @@ public static class CapsuleRate
         var outcome = new Outcome();
         void Say(string line) { outcome.LastLine = line; say(line); }
         Outcome Refuse(string why) { Say(why); outcome.Exit = 2; return outcome; }
-        Say($"--capsule-rate {o.Box}: {o.Threads} threads, {Environment.ProcessorCount} cores (TurnPlanner's search stops on a 900 ms wall-clock budget: run nothing else beside a rating)");
+        Say($"--capsule-rate {o.Box}: {o.Threads} threads, {Environment.ProcessorCount} cores (the planner has no wall-clock budget: ComboSearch's 900 ms one is off here, so work beside a rating only slows it, the results stay the same)");
 
         var vaultPath = o.VaultPath ?? Path.Combine(env.Root, "campaign", "capsule-vault", o.Box + ".txt");
         outcome.VaultPath = vaultPath;

@@ -97,6 +97,28 @@ namespace Ygo.Engine.Native
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern void OCG_DestroyDuel(IntPtr duel);
 
+        // Duel snapshots (patches/ygopro-core/0004-duel-arena-snapshot.patch, JAK-122). An older core lacks these entry points
+        // (EntryPointNotFoundException): Duel.SnapshotSupported is then false.
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int OCG_ArenaVersion();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int OCG_CreateDuelInArena(out IntPtr duel, ref OcgDuelOptions options, ulong reserveBytes);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int OCG_DuelSaveState(IntPtr duel);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int OCG_DuelRestoreState(IntPtr duel);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern ulong OCG_DuelArenaUsed(IntPtr duel);
+
+        /// <summary>Memory an arena duel holds: committed pages plus the save slot (0 for a plain duel).</summary>
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern ulong OCG_DuelArenaHeld(IntPtr duel);
+
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern void OCG_DuelNewCard(IntPtr duel, ref OcgNewCardInfo info);
 

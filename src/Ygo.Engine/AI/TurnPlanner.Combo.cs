@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Ygo.Engine.Protocol;
+using Ygo.Engine.Scratch;
 
 namespace Ygo.Engine.AI
 {
@@ -49,10 +50,26 @@ namespace Ygo.Engine.AI
         private int _planStep;
         private int _planTurn = -1;
 
+        /// <summary>This search's lines are played on scratch lanes (see <see cref="UseScratch"/>).</summary>
+        private bool _comboFast;
+
         /// <summary>
         /// The next action of the best combo line from here, or null to leave the decision to the one-step planner.
         /// </summary>
         private byte[]? ChooseCombo(IdlePrompt prompt, int me, byte[] usual, int turn, out string why)
+        {
+            // The whole search on one path: the lanes, or (they went wrong anywhere, or verify mode) the replay path.
+            if (!VerifyScratch && ScratchReady)
+            {
+                _comboFast = true;
+                try { return ChooseComboOn(prompt, me, usual, turn, out why); }
+                catch (ScratchFallback e) { NoteFallback(e.Message); }
+                finally { _comboFast = false; }
+            }
+            return ChooseComboOn(prompt, me, usual, turn, out why);
+        }
+
+        private byte[]? ChooseComboOn(IdlePrompt prompt, int me, byte[] usual, int turn, out string why)
         {
             why = "";
             var signature = Signature(prompt);
@@ -139,7 +156,42 @@ namespace Ygo.Engine.AI
         {
             SearchRollouts++;
             System.Threading.Interlocked.Increment(ref _rollouts);
-            using var duel = _recipe.Create();
+            if (_comboFast) return PlayFast(line, me);
+            Line? played;
+            using (var duel = _recipe.Create()) played = PlayOn(duel, line, me, fast: false);
+            System.Threading.Interlocked.Increment(ref ReplayRollouts);
+            if (VerifyScratch && ScratchReady)
+            {
+                var copy = new Line { Path = line.Path, Signatures = line.Signatures, Label = line.Label };
+                try
+                {
+                    var other = PlayFast(copy, me);
+                    bool same = (played == null) == (other == null)
+                                && (played == null || (BitConverter.DoubleToInt64Bits(played.Score) == BitConverter.DoubleToInt64Bits(other!.Score)
+                                                       && played.NextSignature == other.NextSignature));
+                    if (!same) System.Threading.Interlocked.Increment(ref ScratchDisagreements);
+                }
+                catch (ScratchFallback e) { NoteFallback(e.Message); }
+                catch (Exception e) when (!(e is OutOfMemoryException)) { NoteFallback("exception: " + e.GetType().Name); }
+            }
+            return played;
+        }
+
+        /// <summary>A line played on a scratch lane; any trouble throws <see cref="ScratchFallback"/>.</summary>
+        private Line? PlayFast(Line line, int me)
+        {
+            var pool = ScratchPool.For(_recipe, _log) ?? throw new ScratchFallback("no pool: this core has no arenas");
+            Line? played = null;
+            bool ran;
+            try { ran = pool.TryRun(_log.Responses.Count, duel => played = PlayOn(duel, line, me, fast: true)); }
+            catch (ScratchMismatchException e) { throw new ScratchFallback("mismatch: " + e.Message); }
+            if (!ran) throw new ScratchFallback("no lane: none free, over the memory cap or broken");
+            System.Threading.Interlocked.Increment(ref FastRollouts);
+            return played;
+        }
+
+        private Line? PlayOn(Duel duel, Line line, int me, bool fast)
+        {
             var ctx = new DuelContext(duel, _recipe.Cards);
             var feed = new PathFeed(_log.Responses, line.Path, me, ctx);
             IDuelist policy = new SmartDuelist("plan", 7 + me, ctx, null, _style, _playbook()) { UseRemovalTiming = RemovalTiming, UseCardIdentity = CardIdentity, UseIndestructibleSense = IndestructibleSense, UseBattleTriggerSense = BattleTriggerSense, UseDeckSetSense = DeckSetSense, UseRecoverySense = RecoverySense, UseActivationWindowSense = ActivationWindowSense, UseSelfDamageSense = SelfDamageSense };
@@ -158,7 +210,11 @@ namespace Ygo.Engine.AI
             {
                 while (!turnOver && runner.Step())
                 {
-                    if (feed.Diverged) return null;
+                    if (feed.Diverged)
+                    {
+                        if (fast) throw new ScratchFallback("diverged: a fast combo line left the recorded duel");
+                        return null;
+                    }
                     if (feed.ReplayDone && ++steps > RolloutPromptLimit * 4) break;
                 }
             }
@@ -167,6 +223,7 @@ namespace Ygo.Engine.AI
                 line.Score = -1e7;
                 return line;
             }
+            if (feed.Diverged && fast) throw new ScratchFallback("diverged: a fast combo line left the recorded duel");
             if (feed.Diverged || !feed.PathDone) return feed.Diverged ? null : Unreached(line);
             line.Score = Score(ctx, duel, me, runner.Result.Winner);
             line.Next = feed.NextDecision;

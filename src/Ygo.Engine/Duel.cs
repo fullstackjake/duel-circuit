@@ -3,6 +3,7 @@ using System.Text;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Ygo.Engine.Native;
+using Ygo.Engine.Scratch;
 
 namespace Ygo.Engine
 {
@@ -58,7 +59,85 @@ namespace Ygo.Engine
         /// <summary>Each player's Life Points at the start (the core doesn't announce them).</summary>
         public uint StartingLP { get; }
 
-        public Duel(ICardDataProvider cards, IScriptProvider scripts, DuelSettings settings)
+        // ------------------------------------------------------------ Snapshots (JAK-122, JAK-131)
+
+        private static readonly Lazy<bool> SnapshotProbe = new Lazy<bool>(ProbeSnapshot);
+
+        /// <summary>
+        /// True when the loaded core has the arena calls (patches/ygopro-core/0004) and YGO_NO_SNAPSHOT is not 1. Probed once;
+        /// an old core (EntryPointNotFoundException) gives false.
+        /// </summary>
+        public static bool SnapshotSupported => SnapshotForced ?? SnapshotProbe.Value;
+
+        /// <summary>Tests only (--snapshot-test row 7): overrides <see cref="SnapshotSupported"/>; null: the probe.</summary>
+        internal static bool? SnapshotForced { get; set; }
+
+        private static bool ProbeSnapshot()
+        {
+            if (Environment.GetEnvironmentVariable("YGO_NO_SNAPSHOT") == "1") return false;
+            // Any failure means no snapshots (an old core: EntryPointNotFoundException; anything else alike): a Lazy would
+            // cache and rethrow an exception on every read.
+            try { return OcgApi.OCG_ArenaVersion() >= 1; }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>This duel's core memory is in a private arena (a scratch lane): it can be saved and restored in place.</summary>
+        public bool InArena { get; }
+
+        /// <summary>Copies the arena into its save slot. False when not an arena duel or the arena failed.</summary>
+        public bool SaveState() => InArena && _handle != IntPtr.Zero && OcgApi.OCG_DuelSaveState(_handle) == 1;
+
+        /// <summary>Copies the save slot back (only between calls). False when nothing was saved or not an arena duel.</summary>
+        public bool RestoreState() => InArena && _handle != IntPtr.Zero && OcgApi.OCG_DuelRestoreState(_handle) == 1;
+
+        /// <summary>Bytes of the arena in use (its high-water mark); 0 for a plain duel.</summary>
+        public long ArenaBytes => InArena && _handle != IntPtr.Zero ? (long)OcgApi.OCG_DuelArenaUsed(_handle) : 0;
+
+        /// <summary>Memory the arena holds (committed pages, pages touched past the save point included, plus the save slot); 0 for a plain duel.</summary>
+        public long ArenaHeld => InArena && _handle != IntPtr.Zero ? (long)OcgApi.OCG_DuelArenaHeld(_handle) : 0;
+
+        /// <summary>Recording: Start, Process, GetMessages and SetResponse are appended to the journal as they happen.</summary>
+        internal DuelJournal? Recording { get; set; }
+
+        // A view (see View): the lane it continues on and the journal it answers from first.
+        private readonly Duel? _lane;
+        private readonly DuelJournal? _journal;
+        private readonly int _journalEnd;
+        private int _journalNext;
+
+        /// <summary>A view: entries of its journal not answered yet (0 once it runs on the live lane).</summary>
+        internal int JournalRemaining => _journal == null ? 0 : _journalEnd - _journalNext;
+
+        /// <summary>
+        /// A duel that answers Start/Process/GetMessages from <paramref name="journal"/> (checking each SetResponse against it)
+        /// and, once the journal is used up, passes every call to <paramref name="lane"/>'s core duel. It does not own the
+        /// native duel.
+        /// </summary>
+        internal static Duel View(Duel lane, DuelJournal journal) => new Duel(lane, journal);
+
+        private Duel(Duel lane, DuelJournal journal)
+        {
+            _lane = lane;
+            _journal = journal;
+            _journalEnd = journal.Count;
+            _cards = lane._cards;
+            _scripts = lane._scripts;
+            _shuffleRng = new Random(0);
+            StartingLP = lane.StartingLP;
+            Looks = lane.Looks;
+            InArena = false;
+        }
+
+        private DuelJournal.Entry NextEntry(DuelJournal.Kind kind)
+        {
+            var entry = _journal![_journalNext];
+            if (entry.What != kind)
+                throw new ScratchMismatchException($"scratch view: {kind} where the journal has {entry.What} (entry {_journalNext} of {_journalEnd})");
+            _journalNext++;
+            return entry;
+        }
+
+        public Duel(ICardDataProvider cards, IScriptProvider scripts, DuelSettings settings, bool arena = false)
         {
             StartingLP = settings.StartingLP;
             _cards = cards;
@@ -90,18 +169,35 @@ namespace Ygo.Engine
                 Payload4 = payload,
             };
 
-            var status = OcgApi.OCG_CreateDuel(out _handle, ref options);
+            if (arena && !SnapshotSupported)
+            {
+                _self.Free();
+                throw new InvalidOperationException("This core has no duel arenas (OCG_CreateDuelInArena)");
+            }
+            var status = arena
+                ? OcgApi.OCG_CreateDuelInArena(out _handle, ref options, 0)
+                : OcgApi.OCG_CreateDuel(out _handle, ref options);
             if (status != 0 || _handle == IntPtr.Zero)
             {
                 _self.Free();
-                throw new InvalidOperationException($"OCG_CreateDuel failed with status {status}");
+                throw new InvalidOperationException($"{(arena ? "OCG_CreateDuelInArena" : "OCG_CreateDuel")} failed with status {status}");
             }
+            InArena = arena;
 
             // The core does not load the shared Lua libraries itself; every client loads these two first.
-            foreach (var bootstrap in new[] { "constant.lua", "utility.lua" })
+            try
             {
-                if (!LoadScript(bootstrap))
-                    throw new InvalidOperationException($"Could not load {bootstrap}. Check the CardScripts path.");
+                foreach (var bootstrap in new[] { "constant.lua", "utility.lua" })
+                {
+                    if (!LoadScript(bootstrap))
+                        throw new InvalidOperationException($"Could not load {bootstrap}. Check the CardScripts path.");
+                }
+            }
+            catch
+            {
+                // The caller never gets this object: free the native duel (an arena duel holds a 1 GiB reservation) and the handle.
+                Dispose();
+                throw;
             }
         }
 
@@ -117,6 +213,7 @@ namespace Ygo.Engine
                 Sequence = sequence,
                 Position = position,
             };
+            if (_journal != null) throw new ScratchMismatchException("scratch view: AddCard");
             OcgApi.OCG_DuelNewCard(_handle, ref info);
         }
 
@@ -172,6 +269,7 @@ namespace Ygo.Engine
         /// <summary>Runs a chunk of Lua in the duel (before it starts: setting up cards).</summary>
         public bool RunLua(string name, string source)
         {
+            if (_journal != null) throw new ScratchMismatchException("scratch view: RunLua");
             var bytes = Encoding.UTF8.GetBytes(source);
             return OcgApi.OCG_LoadScript(_handle, bytes, (uint)bytes.Length, name) != 0;
         }
@@ -179,12 +277,48 @@ namespace Ygo.Engine
         /// <summary>Which copy each card is (set from the recipe's decks); null when no deck has looks.</summary>
         public CopyLooks? Looks { get; set; }
 
-        public void Start() => OcgApi.OCG_StartDuel(_handle);
+        public void Start()
+        {
+            if (_journal != null)
+            {
+                if (_journalNext < _journalEnd) { NextEntry(DuelJournal.Kind.Start); return; }
+                _lane!.NativeStart();
+                return;
+            }
+            NativeStart();
+            Recording?.AddStart();
+        }
 
-        public DuelStatus Process() => (DuelStatus)OcgApi.OCG_DuelProcess(_handle);
+        public DuelStatus Process()
+        {
+            if (_journal != null)
+            {
+                if (_journalNext < _journalEnd) return NextEntry(DuelJournal.Kind.Process).Status;
+                return _lane!.NativeProcess();
+            }
+            var status = NativeProcess();
+            Recording?.AddProcess(status);
+            return status;
+        }
 
         /// <summary>Returns every message the core produced since the last call, each as [type, payload...].</summary>
         public List<byte[]> GetMessages()
+        {
+            if (_journal != null)
+            {
+                if (_journalNext < _journalEnd) return _journal.Messages(NextEntry(DuelJournal.Kind.GetMessages));
+                return _lane!.NativeGetMessages();
+            }
+            var messages = NativeGetMessages();
+            Recording?.AddMessages(messages);
+            return messages;
+        }
+
+        private void NativeStart() => OcgApi.OCG_StartDuel(_handle);
+
+        private DuelStatus NativeProcess() => (DuelStatus)OcgApi.OCG_DuelProcess(_handle);
+
+        private List<byte[]> NativeGetMessages()
         {
             var result = new List<byte[]>();
             var ptr = OcgApi.OCG_DuelGetMessage(_handle, out var length);
@@ -212,6 +346,16 @@ namespace Ygo.Engine
         /// </summary>
         public List<FieldCard?> QueryLocation(byte player, uint location, uint flags = QueryParser.BoardFlags)
         {
+            if (_journal != null)
+            {
+                // The lane's core stands at the journal's end: a question about an earlier moment can't be answered.
+                if (_journalNext < _journalEnd)
+                {
+                    System.Threading.Interlocked.Increment(ref DuelJournal.EarlyQueries);
+                    throw new ScratchMismatchException($"scratch view: QueryLocation with {_journalEnd - _journalNext} journal entries left");
+                }
+                return _lane!.QueryLocation(player, location, flags);
+            }
             var info = new OcgQueryInfo { Flags = flags, Controller = player, Location = location };
             var ptr = OcgApi.OCG_DuelQueryLocation(_handle, out var length, ref info);
             if (ptr == IntPtr.Zero || length == 0) return new List<FieldCard?>();
@@ -220,11 +364,47 @@ namespace Ygo.Engine
             return QueryParser.ParseLocation(buffer);
         }
 
-        public void SetResponse(byte[] response) =>
+        /// <summary>Tests only (--snapshot-test): a location's raw OCG_DuelQueryLocation buffer (a view: its lane's, once the journal is used up).</summary>
+        internal byte[] QueryLocationRaw(byte player, uint location, uint flags)
+        {
+            if (_journal != null)
+            {
+                if (_journalNext < _journalEnd) throw new ScratchMismatchException("scratch view: QueryLocationRaw before the journal's end");
+                return _lane!.QueryLocationRaw(player, location, flags);
+            }
+            var info = new OcgQueryInfo { Flags = flags, Controller = player, Location = location };
+            var ptr = OcgApi.OCG_DuelQueryLocation(_handle, out var length, ref info);
+            if (ptr == IntPtr.Zero || length == 0) return Array.Empty<byte>();
+            var buffer = new byte[length];
+            Marshal.Copy(ptr, buffer, 0, (int)length);
+            return buffer;
+        }
+
+        public void SetResponse(byte[] response)
+        {
+            if (_journal != null)
+            {
+                if (_journalNext < _journalEnd)
+                {
+                    var entry = NextEntry(DuelJournal.Kind.SetResponse);
+                    // `mismatch` mutant (checks only): the journal's answer never matches.
+                    if (!DuelJournal.SameBytes(entry.Response!, response) || ScratchPool.Mutant == "mismatch")
+                        throw new ScratchMismatchException($"scratch view: answer {BitConverter.ToString(response)} where the journal has {BitConverter.ToString(entry.Response!)}");
+                    return;
+                }
+                _lane!.NativeSetResponse(response);
+                return;
+            }
+            NativeSetResponse(response);
+            Recording?.AddResponse(response);
+        }
+
+        private void NativeSetResponse(byte[] response) =>
             OcgApi.OCG_DuelSetResponse(_handle, response, (uint)response.Length);
 
         public bool LoadScript(string name)
         {
+            if (_journal != null) throw new ScratchMismatchException("scratch view: LoadScript");
             var source = _scripts.Load(name);
             if (source == null)
             {

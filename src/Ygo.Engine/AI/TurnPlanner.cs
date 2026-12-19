@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Ygo.Engine.AI.Playbooks;
 using Ygo.Engine.Protocol;
+using Ygo.Engine.Scratch;
 
 namespace Ygo.Engine.AI
 {
@@ -100,6 +101,40 @@ namespace Ygo.Engine.AI
         /// <summary>Process-wide, for tests: the most rollouts that were running at once, and how many are running now.</summary>
         public static int PeakConcurrentRollouts;
         private static int _runningRollouts;
+
+        /// <summary>
+        /// Rollouts run on warm scratch duels (JAK-122, <see cref="ScratchPool"/>): a lane that already stands where the real duel
+        /// stands, restored after each rollout, instead of a new duel that replays every answer since turn 1. Same scores, same
+        /// choices (a decision whose fast rollouts go wrong in any way is scored again on the replay path). Off: the replay path
+        /// always. Also off when the core has no arenas (<see cref="Duel.SnapshotSupported"/>).
+        /// </summary>
+        public static bool UseScratch { get; set; } = true;
+        /// <summary>
+        /// Checks only (YGO_VERIFY_SNAPSHOT=1): every rollout runs on both paths; the scores and first interruptible steps are
+        /// compared exactly (a difference counts in <see cref="ScratchDisagreements"/>) and the replay path's result is used.
+        /// </summary>
+        public static bool VerifyScratch { get; set; } = Environment.GetEnvironmentVariable("YGO_VERIFY_SNAPSHOT") == "1";
+        /// <summary>
+        /// Process-wide (Interlocked): rollouts that ran on a scratch lane and on the replay path; decisions (or lookahead
+        /// rollouts in verify mode) that fell back from the lanes to the replay path; verified rollouts whose two paths differed.
+        /// </summary>
+        public static long FastRollouts, ReplayRollouts, FastFallbacks, ScratchDisagreements;
+
+        /// <summary>A fast-path rollout went wrong (no lane, a journal mismatch, a feed that diverged): score it all on the replay path.</summary>
+        private sealed class ScratchFallback : Exception
+        {
+            public ScratchFallback(string why) : base(why) { }
+        }
+
+        /// <summary>A decision (or, in verify mode, one lane rollout) went to the replay path: counted, and warned once per kind.</summary>
+        private static void NoteFallback(string why)
+        {
+            System.Threading.Interlocked.Increment(ref FastFallbacks);
+            ScratchPool.Warn("fallback " + why.Split(':')[0], "scratch fallback to the replay path: " + why);
+        }
+
+        /// <summary>The fast path is on for this planner's duel (a pool could be had).</summary>
+        private bool ScratchReady => UseScratch && ScratchPool.For(_recipe, _log) != null;
 
         /// <summary>The planned duelist's removal-timing sense (see SmartDuelist.UseRemovalTiming): off only for the A/B that measures it.</summary>
         public bool RemovalTiming { get; set; } = true;
@@ -312,6 +347,20 @@ namespace Ygo.Engine.AI
         private List<(Candidate c, double score)>? ScoreCandidates(List<Candidate> candidates, Prompt prompt, int me, Exposure exposure,
             List<PlannerScore>? report, bool alone = false)
         {
+            // A decision is scored entirely on one path: the lanes, or (they went wrong anywhere, or verify mode) the replay path.
+            if (!VerifyScratch && ScratchReady)
+            {
+                var fast = ScoreCandidatesOn(candidates, prompt, me, exposure, report, alone, fast: true, out var fellBack);
+                if (fellBack == null) return fast;
+                NoteFallback(fellBack);
+            }
+            return ScoreCandidatesOn(candidates, prompt, me, exposure, report, alone, fast: false, out _);
+        }
+
+        private List<(Candidate c, double score)>? ScoreCandidatesOn(List<Candidate> candidates, Prompt prompt, int me, Exposure exposure,
+            List<PlannerScore>? report, bool alone, bool fast, out string? fellBack)
+        {
+            fellBack = null;
             // Chance the opponent stops our first interruptible step: more cards in hand, more risk, and
             // much more once they've shown they play hand traps or negations.
             double interruptChance = ModelInterruptions
@@ -328,14 +377,30 @@ namespace Ygo.Engine.AI
             var failures = new Exception?[tried.Count * 2];
             RunEach(tried.Count, k =>
             {
-                try { plains[k] = Rollout(tried[k], prompt, me, blocked: 0, out firsts[k], alone); }
+                try { plains[k] = Rollout(tried[k], prompt, me, blocked: 0, out firsts[k], alone, fast); }
                 catch (Exception e) { failures[2 * k] = e; return; }
                 if (plains[k] != null && interruptChance > 0 && firsts[k] != 0)
                 {
-                    try { interrupteds[k] = Rollout(tried[k], prompt, me, firsts[k], out _, alone); }
+                    try { interrupteds[k] = Rollout(tried[k], prompt, me, firsts[k], out _, alone, fast); }
                     catch (Exception e) { failures[2 * k + 1] = e; }
                 }
             });
+            if (fast)
+            {
+                // Any failure or unplayable rollout on the lanes: the decision goes to the replay path, which gives the true outcome.
+                for (int k = 0; k < failures.Length; k++)
+                    if (failures[k] != null)
+                    {
+                        fellBack = failures[k] is ScratchFallback sf ? sf.Message : "exception: " + failures[k]!.GetType().Name;
+                        return null;
+                    }
+                for (int k = 0; k < tried.Count; k++)
+                    if (plains[k] == null || (interruptChance > 0 && firsts[k] != 0 && interrupteds[k] == null))
+                    {
+                        fellBack = "diverged: a fast rollout did not reach the decision";
+                        return null;
+                    }
+            }
             // The outcome one after the other would have had: walk the rollouts in candidate order (each plain rollout, then its
             // interrupted one); the first unplayable rollout leaves the decision unplanned, the first exception is rethrown, and
             // whatever came after either is ignored as if it never ran.
@@ -524,22 +589,80 @@ namespace Ygo.Engine.AI
         /// <paramref name="firstInterruptible"/> reports our first interruptible activation in the line. With
         /// <paramref name="alone"/>, our later Main Phase menus this turn answer "End Phase" (see <see cref="BestAlone"/>).
         /// </summary>
-        private double? Rollout(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone = false)
+        private double? Rollout(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone = false, bool fast = false)
         {
             System.Threading.Interlocked.Increment(ref _rollouts);
             int running = System.Threading.Interlocked.Increment(ref _runningRollouts);
             for (int peak = PeakConcurrentRollouts; running > peak; peak = PeakConcurrentRollouts)
                 System.Threading.Interlocked.CompareExchange(ref PeakConcurrentRollouts, running, peak);
-            try { return RolloutCore(candidate, current, me, blocked, out firstInterruptible, alone); }
+            try { return RolloutCore(candidate, current, me, blocked, out firstInterruptible, alone, fast); }
             finally { System.Threading.Interlocked.Decrement(ref _runningRollouts); }
         }
 
-        private double? RolloutCore(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone)
+        /// <summary>
+        /// One rollout: on a scratch lane (<paramref name="fast"/>; any trouble throws <see cref="ScratchFallback"/>) or on a new
+        /// duel that replays the log. In verify mode the replay path's rollout is also run on a lane and the two compared.
+        /// </summary>
+        private double? RolloutCore(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone, bool fast)
+        {
+            if (fast) return RolloutFast(candidate, current, me, blocked, out firstInterruptible, alone);
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            double? replay;
+            using (var duel = _recipe.Create())
+            {
+                System.Threading.Interlocked.Add(ref CreateTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+                replay = RolloutOn(duel, t0, candidate, current, me, blocked, out firstInterruptible, alone, fast: false);
+            }
+            System.Threading.Interlocked.Increment(ref ReplayRollouts);
+            if (VerifyScratch && ScratchReady)
+            {
+                try
+                {
+                    var other = RolloutFast(candidate, current, me, blocked, out var otherFirst, alone);
+                    if (!SameScore(replay, other) || otherFirst != firstInterruptible)
+                    {
+                        System.Threading.Interlocked.Increment(ref ScratchDisagreements);
+                        System.Diagnostics.Debug.WriteLine($"TurnPlanner: scratch disagreement on {candidate.Label}: replay {replay}/{firstInterruptible}, lane {other}/{otherFirst}");
+                    }
+                }
+                // The lane run is only checked here: whatever it throws counts and never touches the replay result.
+                catch (ScratchFallback e) { NoteFallback(e.Message); }
+                catch (Exception e) when (!(e is OutOfMemoryException)) { NoteFallback("exception: " + e.GetType().Name); }
+            }
+            return replay;
+        }
+
+        private static bool SameScore(double? a, double? b) =>
+            a.HasValue == b.HasValue && (!a.HasValue || BitConverter.DoubleToInt64Bits(a.Value) == BitConverter.DoubleToInt64Bits(b!.Value));
+
+        /// <summary>The rollout on a scratch lane: the same C# on a view that replays the lane's journal, then runs on the lane.</summary>
+        private double? RolloutFast(Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone)
+        {
+            var pool = ScratchPool.For(_recipe, _log) ?? throw new ScratchFallback("no pool: this core has no arenas");
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            double? result = null;
+            uint first = 0;
+            bool ran;
+            try
+            {
+                ran = pool.TryRun(_log.Responses.Count, duel =>
+                {
+                    System.Threading.Interlocked.Add(ref CreateTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+                    result = RolloutOn(duel, t0, candidate, current, me, blocked, out first, alone, fast: true);
+                });
+            }
+            catch (ScratchMismatchException e) { throw new ScratchFallback("mismatch: " + e.Message); }
+            if (!ran) throw new ScratchFallback("no lane: none free, over the memory cap or broken");
+            if (result == null) throw new ScratchFallback("diverged: a fast rollout did not reach the decision");
+            System.Threading.Interlocked.Increment(ref FastRollouts);
+            firstInterruptible = first;
+            return result;
+        }
+
+        private double? RolloutOn(Duel duel, long t0, Candidate candidate, Prompt current, int me, uint blocked, out uint firstInterruptible, bool alone, bool fast)
         {
             uint first = 0;
-            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(), tExhausted = 0;
-            using var duel = _recipe.Create();
-            System.Threading.Interlocked.Add(ref CreateTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+            long tExhausted = 0;
             var ctx = new DuelContext(duel, _recipe.Cards);
             bool deferCandidate = blocked != 0 && IsActivationOf(candidate.Response, current, blocked);
             var feed = new ReplayFeed(_log.Responses, candidate, current, deferCandidate);
@@ -593,7 +716,12 @@ namespace Ygo.Engine.AI
                 System.Threading.Interlocked.Add(ref TailSteps, steps);
             }
             firstInterruptible = first;
-            if (feed.Diverged || !feed.Exhausted) { System.Threading.Interlocked.Increment(ref _divergedRollouts); return null; }
+            if (feed.Diverged || !feed.Exhausted)
+            {
+                // On a lane this sends the decision to the replay path, which counts it if it diverges there too.
+                if (!fast) System.Threading.Interlocked.Increment(ref _divergedRollouts);
+                return null;
+            }
             return Score(ctx, duel, me, runner.Result.Winner);
         }
 

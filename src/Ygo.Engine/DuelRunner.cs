@@ -45,9 +45,13 @@ namespace Ygo.Engine
         /// <summary>Cards placed before the duel starts (lessons and puzzles): in the hand, on the field, in the GY.</summary>
         public List<PlacedCard> Setup = new List<PlacedCard>();
 
-        public Duel Create()
+        /// <summary>
+        /// A new duel set up from this recipe. <paramref name="arena"/>: in a private arena (a scratch lane, JAK-122), so it can be
+        /// saved and restored in place; needs <see cref="Duel.SnapshotSupported"/>. The same cards are added either way.
+        /// </summary>
+        public Duel Create(bool arena = false)
         {
-            var duel = new Duel(Cards, Scripts, Settings);
+            var duel = new Duel(Cards, Scripts, Settings, arena);
             duel.AddDeck(0, Deck0, deckId: 0);
             duel.AddDeck(1, Deck1, deckId: 1);
             if (IsTag)
@@ -135,7 +139,14 @@ namespace Ygo.Engine
             MessageReceived?.Invoke(win);
             Result.Winner = winner;
             Result.Reason = c.reason;
+            Finish();
+        }
+
+        /// <summary>The duel is over: its scratch lanes (planner rollouts, summon lookahead) are no longer needed.</summary>
+        private void Finish()
+        {
             IsFinished = true;
+            if (_log != null) Scratch.ScratchPool.Release(_log);
         }
 
         public DuelResult Run(int maxPrompts = 20000)
@@ -199,7 +210,7 @@ namespace Ygo.Engine
             if (status != DuelStatus.End) EndByConcession();
             if (status == DuelStatus.End || Result.Winner >= 0)
             {
-                IsFinished = true;
+                Finish();
                 return false;
             }
             if (status != DuelStatus.Awaiting) return true;
