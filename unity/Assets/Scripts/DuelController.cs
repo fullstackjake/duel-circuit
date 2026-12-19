@@ -3242,13 +3242,14 @@ namespace YgoCampaign.Game
             UpdateControls();
             float pace = _view.Fx.Tempo;
             var wanted = new HashSet<string> { "draw", "move", "summon", "spotlight", "attack", "damage", "phase", "turn", "cutin", "finalblow",
+                "turn-blue", "turn-red", "battle-blue", "battle-red", // JAK-95: the banners in the turn player's colour
                 "material", "shatter", "banish", "scene-fusion", "scene-synchro", "scene-xyz", "scene-link", "scene-ritual" };
             var pending = new Queue<(string kind, float at)>();
             _view.Fx.Started += kind =>
             {
                 if (!wanted.Remove(kind)) return;
                 var delay = kind.StartsWith("scene") ? 0.5f : kind == "material" ? 0.25f : kind == "banish" ? 0.2f : kind == "shatter" ? 0.18f
-                    : kind == "spotlight" ? 0.4f : kind == "phase" || kind == "turn" || kind == "cutin" ? 0.35f : kind == "finalblow" ? 0.5f : kind == "attack" ? 0.22f : kind == "damage" ? 0.12f : 0.1f;
+                    : kind == "spotlight" ? 0.4f : kind == "phase" || kind == "turn" || kind.StartsWith("turn-") || kind.StartsWith("battle-") || kind == "cutin" ? 0.35f : kind == "finalblow" ? 0.5f : kind == "attack" ? 0.22f : kind == "damage" ? 0.12f : 0.1f;
                 pending.Enqueue((kind, Time.unscaledTime + delay * pace));
                 if (kind == "damage") pending.Enqueue(("damage-late", Time.unscaledTime + 0.45f * pace));
             };
@@ -5170,6 +5171,7 @@ namespace YgoCampaign.Game
             // JAK-94 stage 1's rows (DuelController.BoardCheck.Stage1), on staged boards of their own.
             yield return BoardStage1Rows(folder, Report);
             yield return BoardStage1bRows(folder, Report); // U2's (DuelController.BoardCheck.Stage1b)
+            yield return BoardStage2Rows(folder, Report); // JAK-95 stage 2's (DuelController.BoardCheck.Stage2)
             Application.Quit();
         }
 

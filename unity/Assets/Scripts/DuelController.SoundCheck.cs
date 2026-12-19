@@ -568,7 +568,10 @@ namespace YgoCampaign.Game
                            + $"{turns} turn chimes, {activates} activations, {resolves} resolve ticks, longest chain shown {maxChain}, longest climb heard {longest} links ({climbs} steps up; {wrong} out of order{(odd.Count > 0 ? ": " + string.Join(", ", odd) : "")})";
                 if (maxChain >= 2)
                 {
-                    Report(what, ended && phases >= 4 && ticks >= 3 && turns >= 1 && wrong == 0 && longest >= 2 && resolves >= 2);
+                    // JAK-95: the "phase" tick now plays only with a Battle Phase banner and with a phase's pulse (something
+                    // happening in Standby, Main Phase 2 or End). A duel need not have either (no attack, nothing done in those
+                    // phases), so the rules guarantee no phase ticks at all: the count is reported, not bounded.
+                    Report(what, ended && ticks >= 3 && turns >= 1 && wrong == 0 && longest >= 2 && resolves >= 2);
                     break;
                 }
                 Debug.Log($"sound check: (no chain of two links: {what}; the next seed)");

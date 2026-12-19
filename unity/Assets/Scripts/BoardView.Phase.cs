@@ -327,5 +327,164 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the header back to the turn shown.</summary>
         public void DebugRefreshTurnDisplay() => RefreshTurnDisplay();
+
+        // ---- The banners' words and colour, the ring's pulse (JAK-95) -----------------------------------------------------
+
+        /// <summary>A banner for <paramref name="player"/>'s turn is blue: your seat, or the near seat when watching; else red.</summary>
+        internal bool BannerBlue(int player) => player == (HumanSeat >= 0 ? HumanSeat : 0);
+
+        /// <summary>
+        /// The turn banner's words for <paramref name="player"/>'s turn as the turn shown says now (design note C), split into
+        /// the name (the part a long one may lose) and the rest: ("", "YOUR TURN · TURN 7"), ("MIKA", "'S TURN · TURN 6"); in
+        /// a tag duel your partner's turn names the partner as your plate does; an alley duel's turn reads "TURN 34 / 40".
+        /// </summary>
+        internal (string name, string suffix) TurnBannerWords(int player)
+        {
+            var turn = TurnText(_shownTurn).ToUpperInvariant();
+            if (HumanSeat >= 0 && player == HumanSeat && YourSideTurn(player) == "Your turn") return ("", $"YOUR TURN · {turn}");
+            var shown = PlayerName(player).Trim();
+            // A replay of your own duel watches both seats (HiddenSeat -1), and your seat's recorded name is the game's own
+            // "You" ("You & Ryo" in a tag duel): that is still your turn, never "YOU'S TURN". The mutant `youword` forgets it.
+            if (shown == "You" && DebugStage1Mutant != "youword") return ("", $"YOUR TURN · {turn}");
+            var name = shown.ToUpperInvariant();
+            return name.Length == 0 ? ("", turn) : (name, $"'S TURN · {turn}");
+        }
+
+        /// <summary>For checks: canvas units to screen pixels (the field's scale on screen).</summary>
+        internal float DebugCanvasScale => _field.lossyScale.x;
+
+        /// <summary>For checks: a seat's waiting tag partner (its character id and name), to put back after a staged one.</summary>
+        internal (string id, string name) DebugPartner(int p) => (_partnerId[p], _partnerName[p] != null ? _partnerName[p].text : "");
+
+        /// <summary>
+        /// For checks: what the banners keep clear of on the centre line, in screen pixels: each side's Main Monster Zones
+        /// ("mz{p}:{i}"), Spell &amp; Trap Zones ("sz{p}:{i}") and Field Zone ("fz{p}") as 86x120 card places, the two Extra
+        /// Monster Zones ("emz5", "emz6", which a banner may cross), both plates' panes and the turn ring.
+        /// </summary>
+        internal List<(string what, Rect rect)> DebugCentreLineObstacles()
+        {
+            var list = new List<(string, Rect)>();
+            Rect Probe(Vector2 at)
+            {
+                var probe = Ui.Placed("ZoneProbe", _field, at, CardView.FieldSize);
+                var r = ScreenRect(probe);
+                DestroyImmediate(probe.gameObject);
+                return r;
+            }
+            for (int p = 0; p < 2; p++)
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    list.Add(($"mz{p}:{i}", Probe(MonsterZone(p, i))));
+                    list.Add(($"sz{p}:{i}", Probe(SpellZone(p, i))));
+                }
+                list.Add(($"fz{p}", Probe(SpellZone(p, 5))));
+                list.Add(($"plate{p}", DebugPlateRects(p).pane));
+            }
+            list.Add(("emz5", Probe(MonsterZone(0, 5))));
+            list.Add(("emz6", Probe(MonsterZone(0, 6))));
+            list.Add(("ring", ScreenRect(_phaseRt)));
+            return list;
+        }
+
+        private float _pulseStart = -1, _pulseLength;
+        private bool _pulseCalm, _pulseOn;
+        private float _pulseGlow;
+        /// <summary>The halo's alpha as the colour rule (UpdatePhaseButton) set it: the pulse draws over it, never into it.</summary>
+        private float _ruleHaloAlpha = 0.35f;
+        private RawImage? _ripple;
+        private Image? _headerPulse;
+
+        /// <summary>
+        /// The turn ring (and the header line where it is shown) pulses for <paramref name="seconds"/>: brighter, and a
+        /// little bigger with a white ripple going out (design note E). <paramref name="calm"/>: Reduced motion, no growth.
+        /// </summary>
+        public void PulseTurnRing(float seconds, bool calm)
+        {
+            if (seconds <= 0 || _phaseRt == null) return;
+            if (DebugStage1Mutant == "sweepcalm") calm = false; // the mutant: Reduced motion still grows it
+            if (_ripple == null)
+            {
+                _ripple = Ui.Placed("Ripple", _phaseRt, Vector2.zero, new Vector2(136, 136)).gameObject.AddComponent<RawImage>();
+                _ripple.texture = BoardFx.Textures.Ring;
+                _ripple.raycastTarget = false;
+                _ripple.rectTransform.SetSiblingIndex(_phaseDisc.rectTransform.GetSiblingIndex() + 1);
+                _ripple.gameObject.SetActive(false);
+            }
+            if (_headerPulse == null && _headerRt != null)
+            {
+                var rt = Ui.Stretched("Pulse", _headerRt, Vector2.zero, Vector2.one);
+                rt.SetAsFirstSibling(); // behind the words and the menu button
+                _headerPulse = Ui.Image(rt, Color.clear);
+                _headerPulse.raycastTarget = false;
+            }
+            _pulseStart = Time.unscaledTime;
+            _pulseLength = seconds;
+            _pulseCalm = calm;
+            ApplyRingPulse();
+        }
+
+        /// <summary>A pulse playing stops now (a jump, a new duel: BoardFx.Clear).</summary>
+        internal void StopRingPulse()
+        {
+            if (_pulseStart < 0) return;
+            _pulseStart = -1;
+            ApplyRingPulse();
+        }
+
+        /// <summary>For checks: whether a pulse is playing, the ring's scale and the pulse's strength 0..1 now.</summary>
+        public (bool on, float scale, float glow) DebugRingPulse => (_pulseOn, _phaseRt != null ? _phaseRt.localScale.x : 1, _pulseGlow);
+
+        /// <summary>For checks: the ring's colour now and the rule's halo alpha, the ripple and the header's pulse (alpha, -1 when none).</summary>
+        public (Color disc, Color halo, float ruleHalo, bool ripple, float header) DebugRingLook =>
+            (_phaseDisc.color, _phaseHalo.color, _ruleHaloAlpha, _ripple != null && _ripple.gameObject.activeSelf, _headerPulse != null && _headerPulse.enabled ? _headerPulse.color.a : -1);
+
+        private static float EaseOutCubicRing(float t) => 1 - Mathf.Pow(1 - Mathf.Clamp01(t), 3);
+        private static float EaseInOutSine(float t) => -(Mathf.Cos(Mathf.PI * Mathf.Clamp01(t)) - 1) / 2;
+
+        /// <summary>
+        /// The pulse as of now, drawn over the ring's colour rule (each frame, and after UpdatePhaseButton): strength g goes
+        /// up in the first quarter and settles (motion on), or steps up and back (Reduced motion); g = 0 leaves the ring exactly
+        /// as the rule left it.
+        /// </summary>
+        private void ApplyRingPulse()
+        {
+            if (_phaseRt == null || _phaseHalo == null) return;
+            float now = Time.unscaledTime;
+            bool on = _pulseStart >= 0 && now < _pulseStart + _pulseLength;
+            if (!on) _pulseStart = -1;
+            // No pulse this frame nor the last: the ring is as the rule left it (UpdatePhaseButton writes the halo), nothing to
+            // write. The frame a pulse ends still runs below once, to put scale 1, the rule's halo and no ripple back.
+            if (!on && !_pulseOn) return;
+            float u = on ? Mathf.Clamp01((now - _pulseStart) / Mathf.Max(0.0001f, _pulseLength)) : 0, g = 0;
+            if (on)
+                g = _pulseCalm ? (u < 0.1f ? u / 0.1f : u < 0.7f ? 1 : (1 - u) / 0.3f)
+                    : u < 0.25f ? EaseOutCubicRing(u / 0.25f) : 1 - EaseInOutSine((u - 0.25f) / 0.75f);
+            g = Mathf.Clamp01(g);
+            _pulseOn = on;
+            _pulseGlow = g;
+            bool grow = on && !_pulseCalm;
+            _phaseRt.localScale = Vector3.one * (grow ? 1 + 0.08f * g : 1);
+            _phaseHalo.rectTransform.sizeDelta = Vector2.one * 190 * (grow ? 1 + 0.15f * g : 1);
+            var h = _phaseHalo.color;
+            _phaseHalo.color = new Color(h.r, h.g, h.b, Mathf.Min(0.85f, _ruleHaloAlpha + 0.30f * g));
+            if (_ripple != null)
+            {
+                if (_ripple.gameObject.activeSelf != on) _ripple.gameObject.SetActive(on);
+                if (on)
+                {
+                    _ripple.rectTransform.sizeDelta = Vector2.one * 136 * (_pulseCalm ? 1 : 1 + 0.30f * EaseOutCubicRing(u));
+                    _ripple.color = new Color(1, 1, 1, _pulseCalm ? 0.6f * g : 0.8f * Mathf.Pow(1 - u, 1.5f));
+                }
+            }
+            if (_headerPulse != null)
+            {
+                var ring = _phaseDisc.color;
+                // Only where the header line shows (the developer layout); the play layout's top bar never changes. The
+                // mutant `playglow` pulses it there too.
+                _headerPulse.enabled = on && (!_playLayout || DebugStage1Mutant == "playglow");
+                _headerPulse.color = new Color(ring.r, ring.g, ring.b, 0.28f * g);
+            }
+        }
     }
 }

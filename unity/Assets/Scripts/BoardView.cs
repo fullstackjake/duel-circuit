@@ -1395,7 +1395,7 @@ namespace YgoCampaign.Game
             // The alley's theme itself, not UiTheme.Current: the menu over a duel switches Current to main street.
             var T = UiTheme.BackAlley;
             if (AlleyBar) _headerRt.GetComponent<Image>().color = T.Deep.WithAlpha(_playLayout ? 0.82f : 1);
-            if (_headerTitle != null) _headerTitle.color = AlleyBar ? T.Text : Ui.Hex("#FFC940");
+            if (_headerTitle != null) _headerTitle.color = AlleyBar ? T.Text : PlayTitleColor;
             foreach (var g in _headerRt.GetComponentsInChildren<Button>(true).Select(b => b.targetGraphic).Where(g => g != null))
             {
                 if (!_barButtons.ContainsKey(g)) _barButtons[g] = g.color;
@@ -1531,6 +1531,8 @@ namespace YgoCampaign.Game
                     _promptsSinceFocus++;
                     DebugWordsSeen("title", set.Title ?? "");
                     foreach (var choice in set.Choices) DebugWordsSeen("label", choice.Label ?? "");
+                    // A decision of yours is first drawn: in a phase armed for its pulse, it plays now (JAK-95).
+                    if (_humanMode) Fx?.PhaseActivity();
                 }
                 Prompt.Show(set, previousRejected);
                 // A card dragged onto a zone goes to that zone when the game then asks where.
@@ -1696,7 +1698,9 @@ namespace YgoCampaign.Game
             // Brightest when a click on it changes phase; dimmer blue while you wait on your turn; red on theirs.
             var ring = canAdvance ? Ui.Hex("#7CC4FF") : mine ? Ui.Hex("#3D7FE0") : Ui.Hex("#D2424A");
             _phaseDisc.color = ring;
-            _phaseHalo.color = new Color(ring.r, ring.g, ring.b, canAdvance ? 0.55f : 0.35f);
+            _ruleHaloAlpha = canAdvance ? 0.55f : 0.35f;
+            _phaseHalo.color = new Color(ring.r, ring.g, ring.b, _ruleHaloAlpha);
+            ApplyRingPulse(); // a pulse playing draws over the rule (JAK-95)
         }
 
         public void CloseActionMenu(bool returnFocus = false)
@@ -3085,6 +3089,7 @@ namespace YgoCampaign.Game
             if (_pointAt.Length > 0 || _pointer != null) UpdatePointer();
             UpdatePad();
             Fx.Tick();
+            ApplyRingPulse(); // the turn ring's pulse, over its colour rule (JAK-95)
         }
 
         private void UpdateKeys()

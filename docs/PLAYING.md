@@ -136,10 +136,12 @@ the top (red). It shows the duelist, their name, their Life Points (LP) and thei
   pulses and reads "! Low".
 
 **Turns and phases.**
-- Phases and turns sweep in as banners.
+- A turn shows two banners at most. The first names whose turn it is and the turn number ("YOUR TURN · TURN 7", "MIKA'S TURN · TURN 6"). The second reads "BATTLE" when the Battle Phase starts. Banners are blue for your side and red for the opponent's.
+- Standby, Main Phase 2 and End have no banner. The turn ring pulses briefly instead, and only when something happens in that phase.
 - The turn ring on the center line shows the turn and phase: blue on your turn, red on theirs.
 - The panel of the player whose turn it is reads "Your turn" or "Their turn"; the other one dims.
-- The ring, the header at the top of the board and the lit panel change together, as the banner sweeps in.
+- The ring, the header at the top of the board and the lit panel change together, as the turn's banner appears.
+- With **Reduced motion** on, a banner fades in and out in place, and the ring's pulse doesn't grow.
 
 **Monsters.** ATK or DEF higher than the printed value shows in blue. Lower than the printed value shows in red.
 
@@ -1387,7 +1389,7 @@ the keyboard or the d-pad. A change applies at once and is saved. At Master 0% o
 **While a duel waits.** Open Settings from the duel's gear, or the menu or Settings over a campaign duel, and the duel's
 music carries on at half volume. A free duel behind the main menu plays the menu music instead.
 
-**Sounds you'll notice.** The coin spins and lands. A soft tick marks each phase, and LP tick up or down as they change.
+**Sounds you'll notice.** The coin spins and lands. A soft tick marks the Battle Phase and each phase where something happens, and LP tick up or down as they change.
 Setting and banishing a card have their own sounds. Destroying a card is louder than sending it to the Graveyard. A chain climbs in pitch with each
 link, then ticks back down as it resolves. Packs tick as each card is dealt, and the top rarities chime in the music's key.
 Buttons tick when the pointer moves onto them, or when the keys or d-pad move to them.

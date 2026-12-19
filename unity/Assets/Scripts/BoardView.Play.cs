@@ -21,6 +21,11 @@ namespace YgoCampaign.Game
         private RectTransform _controlsRt = null!;
         private Image _watchBg = null!;
         private Text _headerTitle = null!;
+
+        /// <summary>
+        /// The play layout's title colour, #E8ECF4 (design note F); the `goldtitle` check mutant puts back the old gold #FFC940.
+        /// </summary>
+        internal static Color PlayTitleColor => Ui.Hex(DebugStage1Mutant == "goldtitle" ? "#FFC940" : "#E8ECF4");
         private GameObject _headerButtons = null!;
         private RectTransform _gearMenu = null!;
         private bool _detailOnLeft;
@@ -58,8 +63,9 @@ namespace YgoCampaign.Game
             title.pivot = new Vector2(0, 0.5f);
             title.anchoredPosition = new Vector2(70, 0);
             title.sizeDelta = new Vector2(520, 40);
-            // Opaque gold with a dark edge: there's no bar behind it, and it must read over the brightest mats.
-            _headerTitle = Ui.Text(title, "", TextRole.Small, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
+            // A cool off-white with a dark edge: there's no bar behind it, and it must read over the brightest mats. Not gold:
+            // gold means "you can act" (JAK-95 item 6).
+            _headerTitle = Ui.Text(title, "", TextRole.Small, PlayTitleColor, TextAnchor.MiddleLeft);
             _headerTitle.supportRichText = true;
             var titleEdge = _headerTitle.gameObject.AddComponent<Outline>();
             titleEdge.effectColor = new Color(0, 0, 0, 0.8f);

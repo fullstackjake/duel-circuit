@@ -153,7 +153,15 @@ namespace YgoCampaign.Game
             _board.DropHitsInFlight(); // a jump (replay skip, a skip's end, a new duel): no old number lands on the new board
             _badgePlace.Clear();
             _board.ClearTrays(); // a jump or a new duel: no tray stays (the caller redraws them from the tracker)
-            if (BoardView.DebugStage1Mutant != "oldbanner") DropBanners(all: true); // gone this frame, not at the frame's end
+            bool ffMutant = BoardView.DebugStage1Mutant == "ffbanner"; // the mutant: banners and the armed pulse outlive a jump
+            if (BoardView.DebugStage1Mutant != "oldbanner" && !ffMutant) DropBanners(all: true); // gone this frame, not at the frame's end
+            if (!ffMutant)
+            {
+                _armed = 0; // no pulse waits across a jump (JAK-95)
+                _board.StopRingPulse();
+            }
+            BannerHeld = 0;
+            _turnBanners = _battleBanners = _pulses = 0;
             for (int i = _layer.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_layer.GetChild(i).gameObject);
             _cards.anchoredPosition = Vector2.zero;
         }
@@ -192,6 +200,8 @@ namespace YgoCampaign.Game
                 }
             if (Tempo <= 0)
             {
+                _armed = 0; // no banner, no pulse, nothing armed (JAK-95)
+                if (BoardView.DebugStage1Mutant != "ffbanner") _board.StopRingPulse(); // nor one already on screen
                 // Fast forward: finish anything in flight so cards end up in place.
                 foreach (var tween in _tweens.ToArray()) { tween.Start = -100; Run(tween, Time.unscaledTime); }
                 _tweens.Clear();
@@ -215,10 +225,12 @@ namespace YgoCampaign.Game
                 _board.Arrivals.Clear();
                 CardFoil.Prizes.Clear();
                 _board.SyncTraysNow(); // the trays as the duel stands: appear and go at once (JAK-119)
+                if (BoardView.DebugStage1Mutant == "ffbanner") FastForwardMutant(events); // the mutant draws and arms them anyway
                 return;
             }
             _landed.Clear();
             _shuffledThisBatch.Clear();
+            DebugBatchStarts.Clear();
             // A hit's chip waits for its number (LifePoints); any other LP change shows its chip now (JAK-94 A5).
             _board.FlushChips(events);
             // The turn shown (ring, header, lit plate) moves on as each turn and phase begins in the batch; the last of them
@@ -236,6 +248,14 @@ namespace YgoCampaign.Game
                 // The opening hands: both Decks are riffled together first (the core shuffles them without a message).
                 // Only the hands dealt before turn 1: a duel with no opening hand (a lesson, a check setup) has none.
                 if (e.Kind == DuelEventKind.NewTurn) _openingDue = false;
+                // A phase armed for its pulse (Standby, Main Phase 2, End): the next turn or phase message drops it (nothing
+                // happened in it); something happening plays it first, and the batch waits for it (JAK-95 item 3).
+                if (_armed != 0)
+                {
+                    if (e.Kind is DuelEventKind.Phase or DuelEventKind.NewTurn) _armed = 0;
+                    else if (IsActivity(e.Kind)) at += Pulse(at, hold: true);
+                }
+                DebugBatchStarts.Add((e.Kind, at));
                 if (e.Kind == DuelEventKind.Draw && _openingDue) { _openingDue = false; at += OpeningShuffle(at); }
                 switch (e.Kind)
                 {
@@ -269,6 +289,11 @@ namespace YgoCampaign.Game
                         var phase = (ushort)e.Amount;
                         bool last = index == lastTurnEvent && sync;
                         at += PhaseBanner(e, at, TurnStep(() => { if (last) _board.SyncTurnState(); else _board.ShowPhase(phase); }));
+                        if (IsArmable(phase))
+                        {
+                            if (BoardView.DebugStage1Mutant == "alwayspulse") at += Pulse(at, hold: true); // the mutant: as the phase begins
+                            else _armed = phase;
+                        }
                         break;
                     }
                     case DuelEventKind.NewTurn:
@@ -307,6 +332,23 @@ namespace YgoCampaign.Game
             // A batch this long holds the duel a while: say what was in it, to find out why.
             if (at > LongBatch)
                 Debug.Log($"Long animation: {at:0.0}s for {events.Count} events ({string.Join(", ", events.GroupBy(e => e.Kind).Select(g => $"{g.Count()} {g.Key}"))}), tempo {Tempo:0.00}");
+        }
+
+        /// <summary>The `ffbanner` mutant: a fast-forwarded batch still draws its banners (at Tempo 1) and arms its phases.</summary>
+        private void FastForwardMutant(IReadOnlyList<DuelEvent> events)
+        {
+            float tempo = Tempo;
+            Tempo = 1;
+            foreach (var e in events)
+            {
+                if (e.Kind == DuelEventKind.NewTurn) TurnBanner(e, 0);
+                else if (e.Kind == DuelEventKind.Phase)
+                {
+                    PhaseBanner(e, 0);
+                    if (IsArmable((ushort)e.Amount)) _armed = (ushort)e.Amount;
+                }
+            }
+            Tempo = tempo;
         }
 
         /// <summary>For checks: how many animated batches have played, and the longest one's length (seconds).</summary>
@@ -1255,64 +1297,216 @@ namespace YgoCampaign.Game
             return duration;
         }
 
-        // ---- Phase and turn banners ----------------------------------------------------------------------
+        // ---- Turn and Battle banners, and the ring's pulse (JAK-95) ----------------------------------------------------------
+        // Two banners a turn at most: the turn change and the Battle Phase, in the turn player's colour, on the centre line
+        // between the two fields. Standby, Main Phase 2 and End get a short pulse on the turn ring instead, and only when
+        // something happens in them. Drawing only: the duel's pace changes only through what a batch adds up (Hold).
 
-        /// <summary>A banner that sweeps in from the left, holds, and sweeps out ("BATTLE PHASE").</summary>
-        private float Sweep(string text, Color color, float delay, Action? onEnter = null, float y = 60)
-        {
-            var duration = 0.9f * Tempo;
-            bool begun = false;
-            var rt = Ui.Placed("Banner", _layer, new Vector2(0, y), new Vector2(1400, 86));
-            var bar = Ui.Image(rt, WithAlpha(color, 0));
-            var label = Ui.Text(Ui.Stretched("T", rt, Vector2.zero, Vector2.one), text, TextRole.Display, new Color(1, 1, 1, 0));
-            Typography.Strong(label);
-            label.gameObject.AddComponent<Outline>().effectDistance = new Vector2(3, -3);
-            var banner = new Banner { Rt = rt, Label = label, Text = text };
-            Animate(delay, duration, t =>
-            {
-                if (banner.Dead) return; // a newer banner or a new turn took its place (DropBanners)
-                // Its first animated frame is the frame it enters: the turn shown moves on with it (JAK-94 item 4). An older
-                // banner still sweeping out goes that frame (JAK-126: the last turn's END PHASE under the new turn's).
-                if (!begun)
-                {
-                    begun = true;
-                    if (BoardView.DebugStage1Mutant != "oldbanner") DropBanners(all: true);
-                    banner.Entered = Time.frameCount;
-                    _banners.Add(banner);
-                    _bannerLabel = label;
-                    _bannerText = text;
-                    onEnter?.Invoke();
-                }
-                float x = t < 0.2f ? Mathf.Lerp(-1600, 0, EaseOutCubic(t / 0.2f)) : t < 0.8f ? Mathf.Lerp(0, 30, (t - 0.2f) / 0.6f)
-                        : Mathf.Lerp(30, 1600, EaseInCubic((t - 0.8f) / 0.2f));
-                rt.anchoredPosition = new Vector2(x, y);
-                // Fades in as it slides in: at full strength from the first frame, its edge showed as a box at the
-                // field's left edge (caught by screenshots taken as a turn starts).
-                float a = t < 0.2f ? EaseOutCubic(t / 0.2f) : t < 0.8f ? 1 : 1 - (t - 0.8f) / 0.2f;
-                bar.color = WithAlpha(color, 0.85f * a);
-                label.color = new Color(1, 1, 1, a);
-            }, () =>
-            {
-                _banners.Remove(banner);
-                if (_bannerLabel == label) { _bannerLabel = null; _bannerText = ""; }
-                if (rt != null) UnityEngine.Object.Destroy(rt.gameObject);
-            });
-            return duration * 0.85f;
-        }
+        /// <summary>A banner's whole time on screen, which is also its whole hold, and a pulse's (each x <see cref="Tempo"/>).</summary>
+        public const float TurnBannerSeconds = 1.1f, BattleBannerSeconds = 0.7f, PhasePulseSeconds = 0.3f;
 
-        /// <summary>A phase or turn banner that has entered and not yet swept out.</summary>
+        /// <summary>The banner at rest: 912 x 56 at the field's centre, on the seam between the two fields (design note A).</summary>
+        private static readonly Vector2 BannerSize = new Vector2(912, 56);
+        private const float BannerPad = 28;        // the words' box: 856 wide
+        private const int BannerFontMin = 26;      // Title (34) down to Heading (26), then the name is cut
+        private const float BarAlpha = 0.92f;
+
+        private static Color Rgb(int r, int g, int b) => new Color(r / 255f, g / 255f, b / 255f, 1);
+        /// <summary>The bars and their edge rules: blue the near seat's (yours), red the far seat's (design note B).</summary>
+        internal static Color BannerBar(bool blue) => blue ? Rgb(0x27, 0x50, 0x9A) : Rgb(0x8E, 0x3B, 0x3B);
+        internal static Color BannerEdge(bool blue) => blue ? Rgb(0x4F, 0xA3, 0xFF) : Rgb(0xFF, 0x5A, 0x5A);
+
+        /// <summary>A turn or Battle banner that has been made (entered once its first frame runs).</summary>
         private sealed class Banner
         {
-            public RectTransform Rt = null!;
+            public RectTransform Rt = null!, Words = null!;
             public Text Label = null!;
+            public Image Bar = null!, EdgeTop = null!, EdgeBottom = null!;
+            public RectMask2D Mask = null!;
+            public CanvasGroup Group = null!;
             public string Text = "";
             public int Entered;
+            public float EndsAt, OffsetX;
             public bool Dead;
+            public bool Up => !Dead && Rt != null && Rt.gameObject.activeInHierarchy && Time.unscaledTime < EndsAt;
+            public float Alpha => Group != null && Label != null ? Group.alpha * Label.color.a : 0;
         }
 
         private readonly List<Banner> _banners = new List<Banner>();
-        private Text? _bannerLabel;
-        private string _bannerText = "";
+
+        /// <summary>
+        /// Seconds the banners and pulses have held the duel since the last <see cref="Clear"/> (what they added to the
+        /// batches' lengths).
+        /// </summary>
+        public float BannerHeld { get; private set; }
+
+        private int _turnBanners, _battleBanners, _pulses;
+        /// <summary>How many turn banners, Battle banners and pulses have played since the last <see cref="Clear"/>.</summary>
+        public (int turn, int battle, int pulse) BannerCounts => (_turnBanners, _battleBanners, _pulses);
+
+        /// <summary>The phase whose pulse waits for something to happen in it (Standby, Main2 or End); 0 when none.</summary>
+        private ushort _armed;
+        public ushort DebugPulseArmed => _armed;
+
+        /// <summary>For checks: each event's start in the last animated batch (seconds from the batch's start).</summary>
+        public List<(DuelEventKind kind, float at)> DebugBatchStarts { get; } = new List<(DuelEventKind, float)>();
+
+        /// <summary>
+        /// A turn banner (<paramref name="text"/> null: its words are the turn shown as it enters) or a Battle banner, in place
+        /// on the centre line: the bar wipes in and out under a mask and only the words slide. Returns the time it holds the
+        /// batch: its whole length, so nothing starts under a banner that is still leaving.
+        /// </summary>
+        private float Sweep(string? text, bool battle, int player, float delay, Action? onEnter = null)
+        {
+            string mutant = BoardView.DebugStage1Mutant;
+            bool longer = mutant == "longbanner";
+            float length = (longer ? 0.9f : battle ? BattleBannerSeconds : TurnBannerSeconds) * Tempo;
+            float hold = longer ? length * 0.85f : length; // the mutant: as it was, the batch waits 0.85 of it
+            bool oldLane = mutant == "oldlane";
+            var size = oldLane ? new Vector2(BannerSize.x, 86) : BannerSize;
+            var rt = Ui.Placed("Banner", _layer, new Vector2(0, oldLane ? 60 : 0), size);
+            var group = rt.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = false;
+            group.interactable = false;
+            var mask = rt.gameObject.AddComponent<RectMask2D>();
+            mask.softness = new Vector2Int(24, 0);
+            mask.padding = new Vector4(0, 0, size.x, 0); // nothing drawn until it enters
+            var bar = Ui.Image(Ui.Stretched("Bar", rt, Vector2.zero, Vector2.one), Color.clear);
+            bar.raycastTarget = false;
+            Image Edge(string name, bool top)
+            {
+                var e = Ui.Stretched(name, rt, new Vector2(0, top ? 1 : 0), new Vector2(1, top ? 1 : 0));
+                e.offsetMin = new Vector2(0, top ? -2 : 0);
+                e.offsetMax = new Vector2(0, top ? 0 : 2);
+                var image = Ui.Image(e, Color.clear);
+                image.raycastTarget = false;
+                return image;
+            }
+            var edgeTop = Edge("EdgeTop", true);
+            var edgeBottom = Edge("EdgeBottom", false);
+            var words = Ui.Stretched("Words", rt, Vector2.zero, Vector2.one);
+            words.offsetMin = new Vector2(BannerPad, 0);
+            words.offsetMax = new Vector2(-BannerPad, 0);
+            var label = Ui.Text(words, "", TextRole.Title, new Color(1, 1, 1, 0));
+            Typography.Strong(label);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
+            var outline = label.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0, 0, 0, 0.45f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
+            var banner = new Banner
+            {
+                Rt = rt, Words = words, Label = label, Bar = bar, EdgeTop = edgeTop, EdgeBottom = edgeBottom, Mask = mask, Group = group,
+                EndsAt = Time.unscaledTime + Mathf.Max(0, delay) + Mathf.Max(0.01f, length),
+            };
+            DrawBanner(banner, 0, size.x);
+            BannerHeld += hold;
+            bool begun = false;
+            Animate(delay, length, t =>
+            {
+                if (banner.Dead) return; // a newer banner or a new turn took its place (DropBanners)
+                // Its first animated frame is the frame it enters: the turn shown moves on with it (JAK-94 item 4), and an
+                // older banner still up goes that frame (JAK-126).
+                if (!begun)
+                {
+                    begun = true;
+                    if (mutant != "oldbanner") DropBanners(all: true);
+                    banner.Entered = Time.frameCount;
+                    _banners.Add(banner);
+                    onEnter?.Invoke();
+                    // The words and the colour as the turn shown says now: the turn banner's number is the turn its entry shows.
+                    bool blue = _board.BannerBlue(battle ? _board.DebugShownTurn.player : player);
+                    if (text != null) { label.text = text; FitWords(label, "", text); }
+                    else if (mutant == "oldwords")
+                        FitWords(label, "", _board.HumanSeat < 0 ? $"{_board.PlayerName(player).ToUpperInvariant()}'S TURN" : player == _board.HumanSeat ? "YOUR TURN" : "OPPONENT'S TURN");
+                    else
+                    {
+                        var (name, suffix) = _board.TurnBannerWords(player);
+                        FitWords(label, name, suffix);
+                    }
+                    banner.Text = label.text;
+                    if (mutant == "allred") // the colours as they were: a dark blue for theirs, the Battle Phase's red
+                    {
+                        bool mine = player == _board.HumanSeat || _board.HumanSeat < 0 && player == 0;
+                        bar.color = WithAlpha(battle ? Ui.Hex("#B8322F") : mine ? Ui.Hex("#2F5FB8") : Ui.Hex("#2A3A66"), 0.85f);
+                        edgeTop.color = edgeBottom.color = Color.clear;
+                    }
+                    else
+                    {
+                        bar.color = WithAlpha(BannerBar(blue), BarAlpha);
+                        edgeTop.color = edgeBottom.color = BannerEdge(blue);
+                    }
+                    if (battle) _battleBanners++; else _turnBanners++;
+                }
+                DrawBanner(banner, t, size.x);
+            }, () =>
+            {
+                _banners.Remove(banner);
+                if (rt != null) UnityEngine.Object.Destroy(rt.gameObject);
+            });
+            return hold;
+        }
+
+        /// <summary>
+        /// A banner at <paramref name="u"/> (0..1 of its length), design note D: the bar wipes in left to right (u 0..0.2) and
+        /// out to the right (0.8..1) under its mask; the words slide 40 in and 40 out and fade. Reduced motion: in place,
+        /// the whole banner fades in and out (it never slides).
+        /// </summary>
+        private static void DrawBanner(Banner b, float u, float width)
+        {
+            bool calm = FxSettings.ReducedMotion && BoardView.DebugStage1Mutant != "sweepcalm";
+            float padLeft = 0, padRight = 0, offset = 0, wordsAlpha = 1, groupAlpha = 1;
+            if (calm) groupAlpha = u < 0.1f ? u / 0.1f : u < 0.88f ? 1 : (1 - u) / 0.12f;
+            else
+            {
+                if (u < 0.2f) padRight = width * (1 - EaseOutCubic(u / 0.2f));
+                else if (u >= 0.8f) padLeft = width * EaseInCubic((u - 0.8f) / 0.2f);
+                if (u < 0.05f) { offset = -40; wordsAlpha = 0; }
+                else if (u < 0.2f) { float k = (u - 0.05f) / 0.15f; offset = -40 * (1 - EaseOutCubic(k)); wordsAlpha = k; }
+                else if (u < 0.8f) { offset = 0; wordsAlpha = 1; }
+                else if (u < 0.95f) { float k = (u - 0.8f) / 0.15f; offset = 40 * EaseInCubic(k); wordsAlpha = 1 - k; }
+                else { offset = 40; wordsAlpha = 0; }
+            }
+            if (b.Mask != null) b.Mask.padding = new Vector4(padLeft, 0, padRight, 0);
+            if (b.Group != null) b.Group.alpha = Mathf.Clamp01(groupAlpha);
+            if (b.Words != null)
+            {
+                b.Words.offsetMin = new Vector2(BannerPad + offset, 0);
+                b.Words.offsetMax = new Vector2(-BannerPad + offset, 0);
+            }
+            if (b.Label != null) b.Label.color = new Color(1, 1, 1, Mathf.Clamp01(wordsAlpha));
+            b.OffsetX = offset;
+        }
+
+        private static readonly TextGenerator FitGen = new TextGenerator();
+
+        /// <summary>
+        /// The words on one line in the 856 box (design note C): Title (34) down to 26 until they fit; still too wide, the
+        /// name is cut from its end (trailing spaces and punctuation trimmed) and "…" put before the suffix, which is never cut.
+        /// </summary>
+        private static void FitWords(Text t, string name, string suffix)
+        {
+            float room = BannerSize.x - 2 * BannerPad;
+            var settings = t.GetGenerationSettings(Vector2.zero);
+            settings.resizeTextForBestFit = false;
+            settings.horizontalOverflow = HorizontalWrapMode.Overflow;
+            settings.verticalOverflow = VerticalWrapMode.Overflow;
+            float ppu = Mathf.Max(0.0001f, t.pixelsPerUnit);
+            float Width(string s, int size) { settings.fontSize = size; return FitGen.GetPreferredWidth(s, settings) / ppu; }
+            int max = UiTheme.Size(TextRole.Title);
+            string full = name + suffix;
+            for (int size = max; size >= BannerFontMin; size--)
+                if (Width(full, size) <= room) { t.fontSize = size; t.text = full; return; }
+            t.fontSize = BannerFontMin;
+            var cut = name;
+            do
+            {
+                cut = cut.Substring(0, Math.Max(0, cut.Length - 1));
+                if (cut.Length > 0 && char.IsHighSurrogate(cut[cut.Length - 1])) cut = cut.Substring(0, cut.Length - 1);
+                cut = cut.TrimEnd(' ', '.', ',', '-', '\'', '"', '&', ':', ';', '!', '?', '·');
+            } while (cut.Length > 0 && Width(cut + "…" + suffix, BannerFontMin) > room);
+            t.text = cut + "…" + suffix;
+        }
 
         /// <summary>
         /// The banners up go at once (hidden this frame, destroyed at its end): every one (<paramref name="all"/>: a newer banner
@@ -1332,54 +1526,122 @@ namespace YgoCampaign.Game
                     b.Rt.gameObject.SetActive(false);
                     UnityEngine.Object.Destroy(b.Rt.gameObject);
                 }
-                if (_bannerLabel == b.Label) { _bannerLabel = null; _bannerText = ""; }
             }
         }
 
-        /// <summary>The turn shown moves on to a new turn: an older banner still sweeping out goes (JAK-126).</summary>
+        /// <summary>The turn shown moves on to a new turn: an older banner still up goes (JAK-126).</summary>
         internal void NewTurnShown()
         {
             if (BoardView.DebugStage1Mutant != "oldbanner") DropBanners(all: false);
         }
 
-        /// <summary>For checks: the newest phase or turn banner that has entered (its text and alpha), "" when none is up.</summary>
-        public (string text, float alpha) DebugBanner => _bannerLabel != null ? (_bannerText, _bannerLabel.color.a) : ("", 0f);
+        private Banner? NewestUp()
+        {
+            for (int i = _banners.Count - 1; i >= 0; i--)
+                if (_banners[i].Up) return _banners[i];
+            return null;
+        }
 
-        /// <summary>For checks: every phase or turn banner drawn now (entered, not gone), oldest first, with its alpha.</summary>
+        /// <summary>For checks: the newest banner that has entered (its text and alpha), "" when none is up.</summary>
+        public (string text, float alpha) DebugBanner => NewestUp() is Banner b ? (b.Text, b.Alpha) : ("", 0f);
+
+        /// <summary>For checks: every banner drawn now (entered, not gone), oldest first, with its alpha.</summary>
         public List<(string text, float alpha)> DebugBanners
         {
             get
             {
                 var list = new List<(string, float)>();
                 foreach (var b in _banners)
-                    if (!b.Dead && b.Rt != null && b.Rt.gameObject.activeInHierarchy) list.Add((b.Text, b.Label.color.a));
+                    if (b.Up) list.Add((b.Text, b.Alpha));
                 return list;
             }
         }
 
+        /// <summary>
+        /// The newest turn or Battle banner as drawn: its words, bar colour, rect in screen pixels (what its mask lets show),
+        /// the words' x offset from their resting place, alpha. Null when none is up.
+        /// </summary>
+        public (string text, Color bar, Rect screen, float offsetX, float alpha)? DebugBannerDrawn
+        {
+            get
+            {
+                if (NewestUp() is not Banner b) return null;
+                var r = BoardView.ScreenRect(b.Rt);
+                float scale = r.width / Mathf.Max(1, b.Rt.rect.width);
+                var pad = b.Mask.padding;
+                float x0 = r.xMin + pad.x * scale, x1 = Mathf.Max(x0, r.xMax - pad.z * scale);
+                float y0 = r.yMin + pad.y * scale, y1 = Mathf.Max(y0, r.yMax - pad.w * scale);
+                return (b.Text, b.Bar.color, Rect.MinMaxRect(x0, y0, x1, y1), b.OffsetX, b.Alpha);
+            }
+        }
+
+        /// <summary>For checks: the newest banner's edge rule colour and its words' font size and line count (null: none up).</summary>
+        public (Color edge, int fontSize, int lines, float preferred)? DebugBannerWords =>
+            NewestUp() is Banner b ? (b.EdgeTop.color, b.Label.fontSize, b.Label.cachedTextGenerator.lineCount, b.Label.preferredWidth) : null;
+
+        /// <summary>Only the Battle Phase draws a banner; Standby, Main Phase 2 and End pulse the ring instead (see Play).</summary>
         private float PhaseBanner(DuelEvent e, float delay, Action? onEnter = null)
         {
-            string? name = e.Amount switch
+            var phase = (ushort)e.Amount;
+            bool five = BoardView.DebugStage1Mutant == "fivebanners" && IsArmable(phase); // the mutant: their banners as they were
+            if (phase != Ygo.Engine.Phase.BattleStart && !five)
             {
-                Ygo.Engine.Phase.Standby => "STANDBY PHASE", Ygo.Engine.Phase.BattleStart => "BATTLE PHASE",
-                Ygo.Engine.Phase.Main2 => "MAIN PHASE 2", Ygo.Engine.Phase.End => "END PHASE", _ => null,
-            };
-            if (name == null)
-            {
-                if (onEnter != null) AtTime(delay, onEnter); // no banner (Draw, Main Phase 1, the battle steps): at its own time
+                if (onEnter != null) AtTime(delay, onEnter); // no banner (Draw, Main Phase 1, the battle steps...): at its own time
                 return 0;
             }
             Started?.Invoke("phase");
-            Sound(delay, "phase", e.Amount == Ygo.Engine.Phase.BattleStart ? 0.8f : 0.5f);
-            return Sweep(name, e.Amount == Ygo.Engine.Phase.BattleStart ? Ui.Hex("#B8322F") : Ui.Hex("#8A2B2B"), delay, onEnter);
+            Sound(delay, "phase", five ? 0.5f : 0.8f);
+            if (five)
+                return Sweep(phase == Ygo.Engine.Phase.Standby ? "STANDBY PHASE" : phase == Ygo.Engine.Phase.Main2 ? "MAIN PHASE 2" : "END PHASE",
+                    true, e.Player, delay, onEnter);
+            Started?.Invoke(_board.BannerBlue(_board.DebugShownTurn.player) ? "battle-blue" : "battle-red");
+            return Sweep(BoardView.DebugStage1Mutant == "oldwords" ? "BATTLE PHASE" : "BATTLE", true, e.Player, delay, onEnter);
         }
 
         private float TurnBanner(DuelEvent e, float delay, Action? onEnter = null)
         {
             Started?.Invoke("turn");
-            var mine = e.Player == _board.HumanSeat;
-            return Sweep(_board.HumanSeat < 0 ? $"{_board.PlayerName(e.Player).ToUpperInvariant()}'S TURN" : mine ? "YOUR TURN" : "OPPONENT'S TURN",
-                mine || _board.HumanSeat < 0 && e.Player == 0 ? Ui.Hex("#2F5FB8") : Ui.Hex("#2A3A66"), delay, onEnter);
+            Started?.Invoke(_board.BannerBlue(e.Player) ? "turn-blue" : "turn-red");
+            return Sweep(null, false, e.Player, delay, onEnter);
+        }
+
+        /// <summary>The phases that pulse the ring when something happens in them.</summary>
+        private static bool IsArmable(ushort phase) =>
+            phase == Ygo.Engine.Phase.Standby || phase == Ygo.Engine.Phase.Main2 || phase == Ygo.Engine.Phase.End;
+
+        /// <summary>Events that are "something happening" in an armed phase: the pulse plays before them.</summary>
+        private static bool IsActivity(DuelEventKind kind) => kind is DuelEventKind.Move or DuelEventKind.Draw or DuelEventKind.NormalSummon
+            or DuelEventKind.SpecialSummon or DuelEventKind.FlipSummon or DuelEventKind.Activate or DuelEventKind.Reveal or DuelEventKind.Attack
+            or DuelEventKind.Damage or DuelEventKind.Cost or DuelEventKind.Recover or DuelEventKind.Negate or DuelEventKind.ShuffleSet
+            or DuelEventKind.ShuffleDeck;
+
+        /// <summary>
+        /// The armed phase's pulse plays at <paramref name="delay"/>: the ring and its halo brighten (and grow, motion on) for
+        /// PhasePulseSeconds x Tempo, with the phase sound, quietly. <paramref name="hold"/>: the batch waits for it (what
+        /// happens in the phase starts after it). Returns the time it adds to the batch.
+        /// </summary>
+        private float Pulse(float delay, bool hold)
+        {
+            _armed = 0;
+            if (BoardView.DebugStage1Mutant == "nopulse") return 0; // the mutant: dropped, never played
+            float length = PhasePulseSeconds * Tempo;
+            AtTime(delay, () =>
+            {
+                _pulses++;
+                _board.PulseTurnRing(length, FxSettings.ReducedMotion);
+            });
+            Sound(delay, "phase", 0.5f);
+            if (!hold) return 0;
+            BannerHeld += length;
+            return length;
+        }
+
+        /// <summary>A decision of the viewer's is on screen in the armed phase: its pulse plays now and holds nothing.</summary>
+        internal void PhaseActivity()
+        {
+            if (_armed == 0) return;
+            if (Tempo <= 0) { _armed = 0; return; }
+            Pulse(0, hold: false);
         }
 
         private float Spotlight(DuelEvent e, float delay)
