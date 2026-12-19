@@ -1461,7 +1461,8 @@ Other launch options for checks and screenshots:
 
 Every launch writes `startup:` lines to the player log, in every build, with no flag: one line per launch step, a first
 line for the time before `DuelController.Start`, and one summary naming the slowest steps. `StartupLog.cs` writes them
-and stops after the summary, so nothing logs during play. How to read them is in
+and stops after the summary, so it logs nothing during play. (One other line is written when a duel ends: `lookahead:`,
+with how many CPU lookaheads ran on scratch duels and how many on the replay path.) How to read them is in
 [BUILDING.md](BUILDING.md#reading-launch-times). When you add a step to launch (in `DuelController.Start` or a screen it
 builds), put a `StartupLog.Mark("<step>")` after it, so the log keeps naming where the time goes. `-startupcheck` lists
 the expected marks (`ExpectedStartupMarks`): add the new one there.

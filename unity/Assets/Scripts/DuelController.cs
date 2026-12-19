@@ -778,6 +778,8 @@ namespace YgoCampaign.Game
             ApplyCommandLinePicks();
             NewDuel();
             StartupLog.Mark("first duel set up");
+            // A scratch lane that failed and sent a decision back to the replay path says so once per kind (JAK-122).
+            Ygo.Engine.Scratch.ScratchPool.Warning += message => Debug.LogWarning($"lookahead: {message}");
 
             // Automated checks: `-autoshot <mid.png>` saves a screenshot mid-duel; `-autoshot-end <end.png>`
             // also waits for the result banner. Both run at high speed and quit afterwards.
@@ -6718,6 +6720,10 @@ namespace YgoCampaign.Game
         {
             _view.HideAttackArrow(); // the winning blow's arrow: the attack never gets to end
             _announcedResult = true;
+            // Which lookahead path the CPUs and the summon preview used, process-wide so far (JAK-122): scratch lanes or the replay path.
+            Debug.Log($"lookahead: snapshot {(Duel.SnapshotSupported ? "on" : "off")}; planner {TurnPlanner.FastRollouts} fast rollouts, {TurnPlanner.ReplayRollouts} replay, {TurnPlanner.FastFallbacks} fallbacks; "
+                + $"summon preview {SummonLookahead.FastProbes} fast probes, {SummonLookahead.ReplayProbes} replay, {SummonLookahead.ProbeFallbacks} fallbacks; "
+                + $"lanes {Ygo.Engine.Scratch.ScratchPool.LanesCreated} made, {Ygo.Engine.Scratch.ScratchPool.LiveLanes} live ({Ygo.Engine.Scratch.ScratchPool.LiveBytes >> 20} MiB)");
             ShowDuelOver();
             if (_runner?.Result.Reason == DuelRunner.ReasonYataLock && _board.Winner is 0 or 1)
                 _view.AppendLog($"{TeamName(1 - _board.Winner)} {(_players[1 - _board.Winner].Id == "you" ? "are" : "is")} Yata-locked: no cards to play and no draws to come.");
