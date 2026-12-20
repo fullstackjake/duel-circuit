@@ -118,7 +118,7 @@ Applies our patches to the rules engine, builds it, and copies it into the Unity
 tools/build_core.sh
 ```
 
-You should see `applied:` (or `already applied:`) for each of the three patches, the compiler's progress, and at the
+You should see `applied:` (or `already applied:`) for each of the four patches, the compiler's progress, and at the
 end `copied libocgcore.dylib to unity/Assets/Plugins/macOS`.
 
 The Windows rules engine, `unity/Assets/Plugins/Windows/x86_64/ocgcore.dll`, is already in the repository. You only

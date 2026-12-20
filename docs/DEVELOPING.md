@@ -35,7 +35,7 @@ alias harness='dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll'
 | `vendor/CardScripts/` | Submodule: Project Ignis's Lua script for every card's effects |
 | `vendor/BabelCDB/` | Submodule: Project Ignis's card databases (SQLite: stats and text) |
 | `vendor/LFLists/` | Submodule: Project Ignis's Forbidden/Limited lists (the ones EDOPro uses) |
-| `patches/ygopro-core/` | Our three patches to the rules engine, applied by `tools/build_core.sh` |
+| `patches/ygopro-core/` | Our four patches to the rules engine, applied by `tools/build_core.sh` |
 | `personalities/` | One `.profile` per character: name, deck pool, dialogue, play-style knobs ([MODDING.md](MODDING.md#characters)) |
 | `decks/` | Built-in decks: the starter decks and other built-in decks directly in `decks/`; `history/` (74 historic tournament decks and `SOURCES.md`), `structure/` (the shop's structure decks), `alley/` and `headliners/` (Back Alley tables), `no-limits/` (the locked No Limits table), `recipes/` (card-name recipes for `tools/build_deck.py`) |
 | `campaign/` | The campaign as data: circuits, story, guests, shop lines, the Library, the Back Alley, the Ladder, the Borrowed Road (`road.txt`), mats, card text timeline, deck ratings, measured advice. Each file explains its format at the top |
@@ -66,13 +66,15 @@ Unity front end (unity/Assets/Scripts)        Harness (src/Ygo.Harness)
 and the harness run the same duel code.
 
 **The rules engine.** `Native/OcgApi.cs` binds ygopro-core's C API with `DllImport("ocgcore")`, which resolves to
-`libocgcore.dylib` on a Mac and `ocgcore.dll` on Windows. The core is built with three patches
+`libocgcore.dylib` on a Mac and `ocgcore.dll` on Windows. The core is built with four patches
 (`patches/ygopro-core/`):
 
 1. `DUEL_SECOND_PLAYER_STARTS`: the second player can take the first turn (the coin toss; upstream always starts with
    player 0).
 2. Effect sets ordered by creation instead of memory address, so a replay plays out exactly like the duel it recorded.
 3. `DUEL_SHUFFLE_AFTER_DECK_LOOK`: the Deck is shuffled after any effect looks through it.
+4. Duel snapshots: a duel made in its own memory arena (`OCG_CreateDuelInArena`) can be saved and restored in place,
+   for the CPU's fast lookahead (JAK-122).
 
 **How a duel runs.**
 

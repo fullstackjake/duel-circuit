@@ -9,11 +9,11 @@ Thank you to everyone below.
 
 | Component | What it is | Version (pinned commit) | License | Changed? | Ships in the game? |
 |---|---|---|---|---|---|
-| [ygopro-core](#ygopro-core) | The rules engine | `e7f3e9b` | AGPL-3.0-or-later; parts MIT | Yes, 3 patches | Yes, built as a library |
+| [ygopro-core](#ygopro-core) | The rules engine | `e7f3e9b` | AGPL-3.0-or-later; parts MIT | Yes, 4 patches | Yes, built as a library |
 | [Lua](#lua) | The scripting language inside the rules engine | 5.4.8 (`6e22fed`) | MIT | No | Yes, inside the rules engine |
-| [CardScripts](#cardscripts) | One script per card | `070cdbb` | AGPL-3.0-or-later | No | Yes, as source files |
-| [BabelCDB](#babelcdb) | Card database | `d4f1107` | None stated | Converted | Yes, as `cards.bin` |
-| [LFLists](#lflists) | Current ban lists | `1c34c46` | None stated | No | Yes, as `.conf` files |
+| [CardScripts](#cardscripts) | One script per card | `9351f16` | AGPL-3.0-or-later | No | Yes, as source files |
+| [BabelCDB](#babelcdb) | Card database | `b8268f3` | None stated | Converted | Yes, as `cards.bin` |
+| [LFLists](#lflists) | Current ban lists | `336ec7e` | None stated | No | Yes, as `.conf` files |
 | [YGOPRODeck](#ygoprodeck) | Card sets, printings, rarities | API, fetched for each data update | None stated | Converted | Yes, inside `printings.bin` |
 | [Format Library](#format-library) | Historic decks and ban lists | Fetched for each data update | None stated | Reformatted | Yes, as `.ydk` and `.conf` files |
 | [yugiohmeta.com](#yugiohmetacom) | Recent tournament deck lists | Fetched for each data update | None stated | Reformatted | Yes, as `.ydk` files |
@@ -71,14 +71,15 @@ The rules engine: it runs the duel, applies the rules and runs the card scripts.
 
 ### What we changed
 
-Three patches in [`patches/ygopro-core/`](patches/ygopro-core/), applied by [`tools/build_core.sh`](tools/build_core.sh)
-before the build. Patches 0001 and 0003 mark their changes with a `Duel Circuit:` comment.
+Four patches in [`patches/ygopro-core/`](patches/ygopro-core/), applied by [`tools/build_core.sh`](tools/build_core.sh)
+before the build. Patches 0001, 0003 and 0004 mark their changes with a `Duel Circuit:` comment.
 
 | Patch | Date | What it does |
 |---|---|---|
 | `0001-second-player-starts.patch` | 2026-10-26 | Adds a duel flag, `DUEL_SECOND_PLAYER_STARTS`, that gives the first turn to the second player (so the player who lost the coin toss, or chose to go second, can go second). |
 | `0002-deterministic-effect-order.patch` | 2026-10-27 | Orders sets of effects by when each effect was created instead of by memory address, so the same duel plays out the same way every time (replays depend on this). |
 | `0003-shuffle-after-deck-look.patch` | 2026-11-07 | Adds a duel flag, `DUEL_SHUFFLE_AFTER_DECK_LOOK`: a Deck that a resolving effect looked through is shuffled afterwards, whether or not a card was found, unless the effect kept the Deck's order (top or bottom cards). |
+| `0004-duel-arena-snapshot.patch` | 2026-12-19 | Adds duel snapshots: a duel can be created inside one private memory arena (`OCG_CreateDuelInArena` and related functions), saved and restored in place, so the CPU can look ahead in scratch copies of a duel quickly. Adds `arena.cpp`; no rules change. |
 
 ### How the Windows library is built
 
@@ -181,7 +182,7 @@ The scripting language the rules engine runs the card scripts in. It is built in
 Project Ignis' scripts for every card: one Lua file per card, plus shared procedures.
 
 - **Source:** https://github.com/ProjectIgnis/CardScripts
-- **Pinned commit:** `070cdbb59eab9f1e4d03302cf6b6ee338e130ca3` (git submodule `vendor/CardScripts`)
+- **Pinned commit:** `9351f16e30d5eb55787a864dcbb91707b556624e` (git submodule `vendor/CardScripts`)
 - **License:** GNU Affero General Public License, version 3 or later. Copyright (C) 2020 Project Ignis contributors
   (see each file's history and author line). The full text is in `vendor/CardScripts/COPYING`.
 - **Changed:** no.
@@ -193,7 +194,7 @@ Project Ignis' scripts for every card: one Lua file per card, plus shared proced
 Project Ignis' card database: every card's name, text, stats and IDs.
 
 - **Source:** https://github.com/ProjectIgnis/BabelCDB
-- **Pinned commit:** `d4f1107a1255d41f0ea2697dfd562df79cbee9ef` (git submodule `vendor/BabelCDB`)
+- **Pinned commit:** `b8268f3d719c358f7151892afddce82fb24a86a7` (git submodule `vendor/BabelCDB`)
 - **License:** none stated in the repository. Card names and card text are Konami's.
 - **Changed:** converted by our tools into `cards.bin` (not committed; made from the database for each build).
 - **Ships as:** `cards.bin` in the game's data folder.
@@ -204,7 +205,7 @@ Project Ignis' card database: every card's name, text, stats and IDs.
 Project Ignis' ban lists (Forbidden and Limited Lists). The lists themselves are Konami's.
 
 - **Source:** https://github.com/ProjectIgnis/LFLists
-- **Pinned commit:** `1c34c462f8abd5627ec58b95507357d9b066f122` (git submodule `vendor/LFLists`)
+- **Pinned commit:** `336ec7e282c3a6e8c0b621108a050fdeb98ababc` (git submodule `vendor/LFLists`)
 - **License:** none stated in the repository.
 - **Changed:** no.
 - **Ships as:** the `.conf` files, copied into the game's data folder (`StreamingAssets/lflists`).
