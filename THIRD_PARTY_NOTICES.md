@@ -9,7 +9,7 @@ Thank you to everyone below.
 
 | Component | What it is | Version (pinned commit) | License | Changed? | Ships in the game? |
 |---|---|---|---|---|---|
-| [ygopro-core](#ygopro-core) | The rules engine | `baa3881` | AGPL-3.0-or-later; parts MIT | Yes, 3 patches | Yes, built as a library |
+| [ygopro-core](#ygopro-core) | The rules engine | `e7f3e9b` | AGPL-3.0-or-later; parts MIT | Yes, 3 patches | Yes, built as a library |
 | [Lua](#lua) | The scripting language inside the rules engine | 5.4.8 (`6e22fed`) | MIT | No | Yes, inside the rules engine |
 | [CardScripts](#cardscripts) | One script per card | `070cdbb` | AGPL-3.0-or-later | No | Yes, as source files |
 | [BabelCDB](#babelcdb) | Card database | `d4f1107` | None stated | Converted | Yes, as `cards.bin` |
@@ -62,7 +62,7 @@ in this file and on the game's About screen.
 The rules engine: it runs the duel, applies the rules and runs the card scripts.
 
 - **Source:** https://github.com/edo9300/ygopro-core
-- **Pinned commit:** `baa3881d0bae48e9994f915f5c931be53c1ba8ef` (git submodule `vendor/ygopro-core`)
+- **Pinned commit:** `e7f3e9b461c09c1aca63a291883bb33ac21d6f58` (git submodule `vendor/ygopro-core`)
 - **License:** GNU Affero General Public License, version 3 or later. Copyright (C) 2019-2026 Edoardo Lolletti
   (edo9300) and contributors. The full text is in `vendor/ygopro-core/COPYING` and in our [LICENSE](LICENSE) (the same
   license).
