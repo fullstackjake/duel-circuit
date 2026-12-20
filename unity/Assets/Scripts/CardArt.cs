@@ -452,8 +452,8 @@ namespace YgoCampaign.Game
                 var key = ArtKey(code);
                 if (FindFile(new[] { Path.Combine(StylesRoot, style) }, key) is { } styled) yield return (styled, $"art {key} {style}");
             }
-            else
-                foreach (var path in StandardFiles(code)) yield return (path, $"art {code}");
+            // The Standard pictures come next even under a style: a style picture that won't load (a broken file) falls back to them.
+            foreach (var path in StandardFiles(code)) yield return (path, $"art {code}");
             var alias = _cards.Get(code)?.Alias ?? 0;
             if (alias != 0)
                 foreach (var path in StandardFiles(alias)) yield return (path, $"art {alias}");

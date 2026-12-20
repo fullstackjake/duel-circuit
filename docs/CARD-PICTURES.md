@@ -190,6 +190,8 @@ How to use them:
 - A card with pictures in more than one style gets an **Art** button on its picture (for example "Art: Extended ▸"),
   in the deck editor and in the big card view. Click it for the next style; right-click for the previous one.
 - **Settings → Prefer style** picks a style for every card that has one, unless you chose differently for that card.
+- If a style's picture is broken and can't be loaded, the card shows its standard picture instead.
+- Style pictures must be `.jpg` or `.png`. Name them by card number without leading zeroes (`64865.jpg`, not `00064865.jpg`).
 - Your choices are remembered and show everywhere: in duels, in your hand, in the deck editor and in packs.
 - A picture that isn't card-shaped gets borders instead of being stretched.
 

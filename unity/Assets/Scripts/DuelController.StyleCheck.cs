@@ -15,7 +15,7 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class DuelController
     {
-        private const uint StyleCard = 89631139, StylePreferredCard = 46986414, StyleNone = 55144522; // Blue-Eyes, Dark Magician, Pot of Greed
+        private const uint StyleCard = 89631139, StylePreferredCard = 46986414, StyleNone = 55144522, StyleBroken = 64865; // Blue-Eyes, Dark Magician, Pot of Greed, Cyberse Code Magician
 
         private System.Collections.IEnumerator StyleCheck(string folder)
         {
@@ -114,6 +114,16 @@ namespace YgoCampaign.Game
             art.Choose(StylePreferredCard, CardArt.Standard);
             Report($"Dark Magician set back to Standard stays Standard over the preference ({Name(StylePreferredCard)})",
                 art.ChoiceFor(StylePreferredCard) == CardArt.Standard && !Name(StylePreferredCard).Contains("extended"));
+            // A style picture that won't load (a broken file) falls back to the card's Standard picture. The card's printed
+            // number starts with zeroes (00064865): files go by the number without them.
+            File.WriteAllBytes(Path.Combine(art.StylesRoot, "extended", $"{StyleBroken}.png"), new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+            art.ScanStyles();
+            art.Preferred = "extended"; // forgets the loaded pictures
+            bool hasStandard = art.Installed.Contains(StyleBroken);
+            Report($"a broken extended picture of {StyleBroken}: the style is offered ({art.StyleOf(StyleBroken)}) but the Standard picture is drawn ({Name(StyleBroken)})"
+                   + (hasStandard ? "" : " [no Standard picture here: run with -pics]"),
+                art.StyleOf(StyleBroken) == "extended" && (!hasStandard || Name(StyleBroken) == $"art {StyleBroken}"));
+            Report($"the preference is still drawn for a card whose picture loads ({Name(StyleCard)})", Name(StyleCard) == $"art {StyleCard} manga");
             var older = _cardPack.All.FirstOrDefault(c => c.Alias == StyleCard && art.ArtKey(c.Code) == StyleCard);
             if (older != null)
                 Report($"{older.Name} ({older.Code}, no picture of its own) follows Blue-Eyes's style", art.StyleOf(older.Code) == "manga");
