@@ -292,6 +292,9 @@ namespace YgoCampaign.Game
             _choices.Clear();
             _preferred = Standard;
             if (!File.Exists(ChoicesFile)) return;
+            // A card the card data renumbered (campaign/card-renumbers.txt): its choice moves to the new id, unless that has its own.
+            var renumbers = Ygo.Engine.Campaign.CardRenumbers.Current;
+            var renumbered = new List<(uint code, string style)>();
             foreach (var raw in File.ReadAllLines(ChoicesFile))
             {
                 var line = raw.Trim();
@@ -301,8 +304,14 @@ namespace YgoCampaign.Game
                 var value = line.Substring(colon + 1).Trim();
                 var style = value.Equals("standard", StringComparison.OrdinalIgnoreCase) ? Standard : value;
                 if (key.Equals("prefer", StringComparison.OrdinalIgnoreCase)) _preferred = style;
-                else if (uint.TryParse(key, out var code)) _choices[code] = style;
+                else if (uint.TryParse(key, out var code))
+                {
+                    if (renumbers.IsOld(code)) renumbered.Add((renumbers.Map(code), style));
+                    else _choices[code] = style;
+                }
             }
+            foreach (var (newCode, newStyle) in renumbered)
+                if (!_choices.ContainsKey(newCode)) _choices[newCode] = newStyle;
         }
 
         private void SaveChoices()
@@ -621,6 +630,14 @@ namespace YgoCampaign.Game
                     var path = Path.Combine(folder, code + ext);
                     if (File.Exists(path)) return path;
                 }
+            // A card the card data renumbered (campaign/card-renumbers.txt): a picture still named by its old id is its picture.
+            foreach (var old in Ygo.Engine.Campaign.CardRenumbers.Current.OldIdsOf(code))
+                foreach (var folder in folders)
+                    foreach (var ext in Extensions)
+                    {
+                        var path = Path.Combine(folder, old + ext);
+                        if (File.Exists(path)) return path;
+                    }
             return null;
         }
 

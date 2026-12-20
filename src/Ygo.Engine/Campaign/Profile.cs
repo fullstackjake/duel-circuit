@@ -1511,7 +1511,8 @@ namespace Ygo.Engine.Campaign
             var profile = new Profile();
             var oldCards = new List<(uint code, Rarity rarity, int copies)>();
             var loadedCopies = new List<CardCopy>();
-            foreach (var raw in File.ReadAllLines(path))
+            // Cards the card data renumbered (campaign/card-renumbers.txt): an old id reads as its new one, on every line.
+            foreach (var raw in CardRenumbers.Current.SaveLines(File.ReadAllLines(path)))
             {
                 var line = raw.Trim();
                 if (line.Length == 0 || line.StartsWith("#")) continue;

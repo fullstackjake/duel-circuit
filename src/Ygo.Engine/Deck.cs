@@ -71,6 +71,8 @@ namespace Ygo.Engine
                 if (current != null && uint.TryParse(line, out var code))
                     current.Add(code);
             }
+            // Cards the card data renumbered (campaign/card-renumbers.txt) read as their new ids.
+            Ygo.Engine.Campaign.CardRenumbers.Current.Migrate(deck);
             return deck;
         }
 

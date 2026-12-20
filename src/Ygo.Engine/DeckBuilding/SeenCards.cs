@@ -168,6 +168,7 @@ namespace Ygo.Engine.DeckBuilding
                 var source = File.Exists(path) ? path : File.Exists(path + ".tmp") ? path + ".tmp" : null;
                 if (source == null) return log;
                 Duel? duel = null;
+                var renumbered = new HashSet<uint>();   // this duel's cards read under an old id (campaign/card-renumbers.txt)
                 foreach (var raw in File.ReadAllLines(source))
                 {
                     var line = raw.TrimEnd('\r');
@@ -178,6 +179,7 @@ namespace Ygo.Engine.DeckBuilding
                         if (fields.Length < 3 || !DateTime.TryParseExact(fields[0].Trim(), DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var when))
                             continue;
                         duel = new Duel { When = when, Opponent = fields[1].Trim(), Mode = fields[2].Trim() };
+                        renumbered.Clear();
                         if (log.Duels.Count < MaxDuels) log.Duels.Add(duel);
                         continue;
                     }
@@ -186,7 +188,7 @@ namespace Ygo.Engine.DeckBuilding
                         duel = null;
                         foreach (var word in line.Substring(6).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                             if (uint.TryParse(word, NumberStyles.None, CultureInfo.InvariantCulture, out var code) && code != 0
-                                && !log.Viewed.Contains(code) && log.Viewed.Count < MaxViewed)
+                                && !log.Viewed.Contains(code = Campaign.CardRenumbers.Current.Map(code)) && log.Viewed.Count < MaxViewed)
                                 log.Viewed.Add(code);
                         continue;
                     }
@@ -195,6 +197,16 @@ namespace Ygo.Engine.DeckBuilding
                     if (parts.Length != 2 || !uint.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var c) || c == 0
                         || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n <= 0)
                         continue;
+                    // A card the card data renumbered (campaign/card-renumbers.txt) reads as its new id; seen under both, the counts add.
+                    if (Campaign.CardRenumbers.Current.IsOld(c) || renumbered.Contains(c))
+                    {
+                        c = Campaign.CardRenumbers.Current.Map(c);
+                        renumbered.Add(c);
+                        int at = duel.Cards.FindIndex(x => x.code == c);
+                        if (at >= 0) duel.Cards[at] = (c, duel.Cards[at].count + n);
+                        else duel.Cards.Add((c, n));
+                        continue;
+                    }
                     if (!duel.Has(c)) duel.Cards.Add((c, n));
                 }
             }

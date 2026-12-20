@@ -131,6 +131,7 @@ namespace Ygo.Engine.DeckBuilding
                 // The code is the line's first word ("12345", "  12345  ", "12345 # Ash Blossom").
                 var word = line.Split(new[] { ' ', '\t', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)[0];
                 if (!uint.TryParse(word, out var code) || code == 0) { result.BadLines++; continue; }
+                code = Campaign.CardRenumbers.Current.Map(code);   // a renumbered card (campaign/card-renumbers.txt) imports under its new id
                 codes++;
                 if (cards.Get(code) == null)
                 {

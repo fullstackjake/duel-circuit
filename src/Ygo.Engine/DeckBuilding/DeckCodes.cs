@@ -41,7 +41,9 @@ namespace Ygo.Engine.DeckBuilding
                 if (parts.Length < 3) return null;
                 try
                 {
-                    return new Deck { Name = name, Main = Unpack(parts[0]), Extra = Unpack(parts[1]), Side = Unpack(parts[2]) };
+                    var deck = new Deck { Name = name, Main = Unpack(parts[0]), Extra = Unpack(parts[1]), Side = Unpack(parts[2]) };
+                    Campaign.CardRenumbers.Current.Migrate(deck);   // renumbered cards (campaign/card-renumbers.txt) under their new ids
+                    return deck;
                 }
                 catch (FormatException)
                 {

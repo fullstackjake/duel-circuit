@@ -22,6 +22,7 @@ using Ygo.Harness;
 //       [--capsule-audit <box or folder> [--games 500]] (idle turns, missed lethal, the random-pilot check; JAK-54 T3, CAPSULE-BUILD-SPEC 3.5)
 //       [--capsule-sim <box> --level N [--runs 500] [--gap E] [--duels]] (whole capsules with an Auto-build pilot; JAK-54 T5, CAPSULE-BUILD-SPEC 3.5)
 //       [--capsule-check [--seeds 10000]] (shelves, seats and laps, no duels; every shipped box loads; JAK-54 T4, CAPSULE-BUILD-SPEC 3.5)
+//       [--renumber-test [save file]] (cards the card data renumbered, campaign/card-renumbers.txt: the table against the card data, an old save, decks, replays; a save given is copied, never written)
 //       [--champions-test [--break step,...]] (the Champion's Circuit's engine, JAK-31: docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4; also in --campaign-test)
 //       [--career-probe [--games N] [--seed S]] (the message order behind the Career's observer, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 15.1)
 //       [--career-test [--break step,...]] (the Career and Accomplishments, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 8.3; also in --campaign-test)
@@ -105,6 +106,10 @@ var rounds = 40;
 GoldfishStats? goldfishStats = null;
 UiTestStats? uiStats = null;
 var deckPaths = new List<string>();
+// Cards the card data renumbered (campaign/card-renumbers.txt): every save, deck and replay read below maps an old id to its new
+// one, as the game does (CardRenumbers; set before any flag runs).
+try { Ygo.Engine.Campaign.CardRenumbers.Use(Ygo.Engine.Campaign.CardRenumbers.Load(Path.Combine(FindProjectRoot(), "campaign", Ygo.Engine.Campaign.CardRenumbers.FileName))); }
+catch (DirectoryNotFoundException) { }
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -154,6 +159,9 @@ for (int i = 0; i < args.Length; i++)
         case "--capsule-audit": return CapsuleAudit.Run(FindProjectRoot(), args);
         case "--capsule-sim": return CapsuleSim.Run(FindProjectRoot(), args);
         case "--capsule-check": return CapsuleCheck.Run(FindProjectRoot(), args);
+        // Cards the card data renumbered (campaign/card-renumbers.txt, CardRenumbers): `--renumber-test [save file]`, its seven steps
+        // (the table, its grammar, an old save, loading twice, decks and other files, no table, a copy of a real save). Must come first.
+        case "--renumber-test": return RenumberTest.Run(FindProjectRoot(), args);
         // The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4, JAK-31): --champions-test [--break <step,...>], its ten steps, each
         // failing when its rule breaks (--break feeds a step the broken rule's expectation: ChampionsTest.Breaks). Also a section of --campaign-test.
         case "--champions-test": return ChampionsTest.Run(FindProjectRoot(), args);

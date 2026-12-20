@@ -973,7 +973,7 @@ namespace YgoCampaign.Game
             {
                 if (!System.IO.File.Exists(FavoritesPath)) return;
                 foreach (var line in System.IO.File.ReadAllLines(FavoritesPath))
-                    if (uint.TryParse(line.Split('#')[0].Trim(), out var code)) _favorites.Add(code);
+                    if (uint.TryParse(line.Split('#')[0].Trim(), out var code)) _favorites.Add(Ygo.Engine.Campaign.CardRenumbers.Current.Map(code)); // renumbered: its new id
             }
             catch (System.IO.IOException) { }
         }

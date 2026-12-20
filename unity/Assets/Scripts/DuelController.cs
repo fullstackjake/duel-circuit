@@ -94,6 +94,9 @@ namespace YgoCampaign.Game
             _cardPack ??= CardPack.Load(Path.Combine(Application.streamingAssetsPath, "cards.bin"));
             BoardChooser.Cards = _cardPack; // the Board display chooser's little boards (JAK-96)
             StartupLog.Mark("cards loaded");
+            // Cards the card data renumbered (campaign/card-renumbers.txt): the save, decks, replays, favorites and art styles read
+            // an old id as its new one. Set before anything below reads a player file.
+            CardRenumbers.Use(CardRenumbers.Load(Path.Combine(FindDataFolder("campaign", "campaign"), CardRenumbers.FileName)));
             _scripts = new FileScriptProvider(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")));
 
             // Player files live in mods/: card pictures (the game ships with none), and decks made in the editor.

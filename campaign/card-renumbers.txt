@@ -1,0 +1,44 @@
+# Cards the card data renumbered: a card first released under a temporary pre-release number gets its official
+# number later, and EDOPro then drops the old one. A save, a deck, a replay or any other file of the player's that
+# still holds an old number reads it as the new one when it loads (CardRenumbers.cs), so nothing is lost.
+#
+# One pair per line: "<old id> <new id>" (anything after a "#" is a comment). Each batch goes under a dated header
+# comment, newest last; never edit or remove a pair once it has shipped (old saves may still hold it). A pair whose
+# new id is itself renumbered later is followed through (old -> newer -> newest). A pair that maps an id to itself, or
+# a loop, is ignored. docs/DEVELOPING.md ("When EDOPro renumbers pre-release cards") says how to make a batch.
+
+# 2026-12-20: DBGV official release (pre-release 100458001-100458041 to the official ids; same type, ATK, DEF, Level,
+# Race and Attribute in both databases)
+100458001 84512726
+100458002 10007434
+100458003 47095439
+100458004 73490148
+100458005 10884847
+100458006 46273941
+100458007 72278590
+100458008 9762295
+100458009 45151304
+100458010 12555008
+100458011 48940617
+100458016 75934716
+100458017 11333460
+100458018 47828069
+100458019 74212164
+100458020 10611873
+100458021 47605577
+100458022 73090586
+100458023 9484285
+100458024 46983930
+100458025 72978038
+100458026 9362643
+100458031 35761342
+100458032 71155456
+100458033 8540055
+100458034 34645790
+100458035 61033809
+100458036 7428507
+100458037 33822112
+100458038 60811211
+100458039 33700664
+100458040 96205925
+100458041 65195679

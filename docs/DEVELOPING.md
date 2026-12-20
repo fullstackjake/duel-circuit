@@ -1051,6 +1051,7 @@ than one game (`--games N`) runs quietly and prints totals. Pass two `.ydk` path
 | `--capsule-test [--break <name,...>]` | Gus's Time Capsule's engine (JAK-54): the sealed builder, the gate and the vault file (part 1), then the rules (part 2). `--break` switches one rule off, and that line must FAIL. Its flags must come first on the command line |
 | `--capsule-check [--seeds 10000]` | Shelves, seats and laps with no duels, over N seeds (default 10,000); every shipped box loads |
 | `--capsule-vault <box> [--pools 48] [--seed N] [--write]` | A box's vault: its packs, sealed builds and the gate. `--write` saves the box's vault file (`campaign/capsule-vault/`); a rated vault is never overwritten by accident |
+| `--renumber-test [save file]` | Cards the card data renumbered (`campaign/card-renumbers.txt`, `CardRenumbers`; see [When EDOPro renumbers pre-release cards](#when-edopro-renumbers-pre-release-cards)). Checks the table against the card data and its grammar. Loads a synthetic old save and checks that only the card-id fields move: copies, merges and DP kept, numbers and deck names equal to an old id kept. Also checks that a second load changes nothing; decks, YDKE links, imports, the seen log and replays (decks and declared cards); and that with no table nothing changes. With a save file, it reads a copy of it with and without the table; the original is only read. Every save line key must be in the allowlist or the no-id list |
 | `--capsule-rate <box> [--per-pair 6] [--seed N] [--threads T] [--out csv] [--write]` | A box's ratings: one flat batch of duels, then the fit. **Takes hours**: run it from a copy |
 | `--capsule-audit <box or folder> [--games 500]` | Idle turns, missed lethal and the random-pilot check, over duels played in the run |
 | `--capsule-sim <box> --level N [--runs 500] [--gap E] [--duels]` | Whole capsules played with an Auto-build pilot. **Takes hours**: run it from a copy |
@@ -1834,6 +1835,65 @@ python3 tools/fetch_banlists.py
 
 A full rewrite drops lists added one at a time with `--list "<Month Year>"`; the script's header says how to re-add
 them.
+
+### When EDOPro renumbers pre-release cards
+
+The newest cards first arrive under temporary pre-release ids (`100458001` and so on). When they come out officially,
+EDOPro gives them their real ids and drops the old ones. A player's save, decks, replays, seen log, favorites and art
+styles may still hold an old id, so the game maps each old id to its new one as it loads them
+(`src/Ygo.Engine/Campaign/CardRenumbers.cs`, from `campaign/card-renumbers.txt`). Copies, deck slots, pins, rarities,
+printings and counts all move with the card. A card held under both ids is merged: the Scorebook's plays and finishes
+add up, and a wishlist keeps the larger count (it is a target, not a tally). Nothing is lost and no DP changes.
+
+In the save, only fields known to hold a card id are mapped. `CardRenumbers.IdFields` lists them by line key and word
+(copies, the wishlist, set completion, the Album's front and shelf, stakes and antes, Moth's rail and van shelf, alley
+and bracket opponents' added and cut cards, Unlisted pages, story grants, the Scorebook's cards and hands, Time Capsule
+pins, run decks and packs, and Last call's offer). Every other line and field is left as written, even when its value
+looks like an old id: DP, the ledger, counts, prices, seeds and deck names. A new save line goes in `IdFields` if it
+holds a card id, or in `CardRenumbers.KeysWithoutIds` if it doesn't. `--renumber-test` reads every key the engine
+writes (from its source and from saves) and fails on a key in neither list.
+
+Other places that hold an id are covered too. A replay's declared card (an AnnounceCard answer) is played back under
+the new id. In the app, a picture still named by an old id (in `mods/cards/images`, the HD folders or a style folder)
+is used for the new id when the new id has none (`CardRenumbers.OldIdsOf`, in `CardArt.FindFile`).
+
+Known limits:
+
+- The Scorebook's deck rows keep the hash they were saved with (`careerdeck`). A deck that held an old id hashes
+  differently after the update. Its next duel starts a new row under the same name, as an edited deck would.
+- A replay is played back under the new ids. If a renumbered card's script changed, the replay may not match the duel
+  as it was played. Of the first batch, 22 scripts are unchanged and 11 differ by 3-9% (a set name and an operation
+  hint).
+
+After a card update ([BUILDING.md](BUILDING.md#update-to-the-newest-cards)), make the table for the cards that moved:
+
+1. List the scripts that moved. In `vendor/CardScripts`, compare the old commit (the one the project pinned, from
+   `git ls-tree HEAD vendor/CardScripts` at the repository root) with the new one:
+
+   ```bash
+   cd vendor/CardScripts
+   git diff -M50% --name-status <old> <new> | grep '^R.*pre-release/'
+   ```
+
+   Each `R<similarity>  pre-release/c<old>.lua  official/c<new>.lua` line is a pair.
+2. Check each pair is the same card: in the old commit's `.cdb` files (`git -C vendor/BabelCDB show <old>:<file>.cdb`)
+   and the new ones, the old and the new id have the same type, ATK, DEF, Level, Race and Attribute. Names often change,
+   so don't match by name. Also check that every id that left the card data has a pair (or is meant to go).
+3. Append the pairs to `campaign/card-renumbers.txt` under a dated header (`# YYYY-MM-DD: <set> official release`), one
+   `<old> <new>` per line. Never edit or remove a pair that has shipped: old saves may still hold it.
+4. Regenerate what depends on the card data, then run the checks:
+
+   ```bash
+   dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --ocg-imports
+   python3 tools/glyph_corpus.py
+   dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --export-cards unity/Assets/StreamingAssets/cards.bin
+   dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --renumber-test
+   python3 tools/check_history_decks.py
+   ```
+
+   `--renumber-test` fails if an old id is still in the card data or a new id isn't a real card with a script. Also
+   search `campaign/`, `decks/` and `personalities/` for the old ids: content should name the new ones (the table only
+   covers the player's files).
 
 ## Replays
 

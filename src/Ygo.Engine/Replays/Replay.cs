@@ -283,7 +283,8 @@ namespace Ygo.Engine.Replays
         {
             var list = new List<uint>();
             int n = r.ReadUInt16();
-            for (int i = 0; i < n; i++) list.Add(r.ReadUInt32());
+            // A card the card data renumbered since (campaign/card-renumbers.txt) plays under its new id: same card, same script, same slot.
+            for (int i = 0; i < n; i++) list.Add(Campaign.CardRenumbers.Current.Map(r.ReadUInt32()));
             return list;
         }
 
@@ -324,7 +325,19 @@ namespace Ygo.Engine.Replays
 
         public ReplayDuelist(ReplayFeed feed) => _feed = feed;
 
-        public byte[]? Respond(Prompt prompt, int attempt) => _feed.Take();
+        public byte[]? Respond(Prompt prompt, int attempt)
+        {
+            var answer = _feed.Take();
+            // A card declared by its id (AnnounceCard: the answer is the id as an Int32) under an id the card data renumbered since
+            // (campaign/card-renumbers.txt) is declared under its new id, as the replay's decks are (ReadCards). A new array: the
+            // recorded answers stay as they were.
+            if (prompt is AnnounceCardPrompt && answer != null && answer.Length == 4)
+            {
+                uint code = BitConverter.ToUInt32(answer, 0), to = Campaign.CardRenumbers.Current.Map(code);
+                if (to != code) answer = BitConverter.GetBytes(to);
+            }
+            return answer;
+        }
 
         public void OnPhaseChanged() { }
     }
