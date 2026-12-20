@@ -32,6 +32,8 @@ namespace YgoCampaign.Game
         private List<int> _pinnedChoices = new List<int>();
 
         private ChoiceSet? _set;
+        /// <summary>The status line's whole sentence (Large labels may cut what shows with "…"; Standard shows it as today).</summary>
+        private string _statusFull = "";
         private readonly HashSet<int> _toggled = new HashSet<int>();
         /// <summary>Order mode: the choices clicked so far, first to last.</summary>
         private readonly List<int> _ordered = new List<int>();
@@ -119,7 +121,7 @@ namespace YgoCampaign.Game
             bool pin = set != null && set.Mode == ChoiceMode.Single && set.Choices.Any(c => c.Card != null) && !set.CanCancel;
             _pinnedChoices = pin ? Enumerable.Range(0, set!.Choices.Count).Where(i => set.Choices[i].Card == null).Take(3).ToList() : new List<int>();
             _visible = set == null ? new List<int>() : Enumerable.Range(0, set.Choices.Count).Where(i => !_pinnedChoices.Contains(i)).ToList();
-            _status.text = set != null && previousRejected ? "That choice isn't allowed. Try again." : "";
+            _statusFull = set != null && previousRejected ? "That choice isn't allowed. Try again." : "";
             Refresh();
         }
 
@@ -289,6 +291,7 @@ namespace YgoCampaign.Game
         {
             var set = _set;
             _root.gameObject.SetActive(true);
+            ApplyLabelSize();
             if (set == null)
             {
                 _title.text = "Waiting for your opponent...";
@@ -310,7 +313,7 @@ namespace YgoCampaign.Game
             Paginate(set);
             int pages = _pageStarts.Count;
             _page = Mathf.Clamp(_page, 0, pages - 1);
-            float y = 84;
+            float y = ChoicesTop;
             for (int slot = 0; slot < PerPage; slot++)
             {
                 int i = PageStart(_page) + slot;
@@ -328,7 +331,7 @@ namespace YgoCampaign.Game
                 image.color = _toggled.Contains(_visible[i]) ? Toggled : choice.AlreadySelected ? Picked : Idle;
             }
             // The pager and the action buttons sit under the rows, wherever the rows end.
-            float pagerY = Mathf.Max(y + 2, 84 + PerPage * (ButtonHeight + 4) + 2);
+            float pagerY = Mathf.Max(y + 2, ChoicesTop + PerPage * (ButtonHeight + 4) + 2);
             if (pagerY + 62 > Room) pagerY = y + 2;
             foreach (var b in new[] { _prev, _next, _showAll }) SetTop((RectTransform)b.transform, pagerY, 28);
             SetTop((RectTransform)_pageLabel.transform, pagerY, 26);
@@ -372,7 +375,7 @@ namespace YgoCampaign.Game
         private int RowsOn(int page) => Math.Min(PageStart(page + 1), _visible.Count) - PageStart(page);
 
         /// <summary>The panel's height for the rows, the pager and the action buttons (from the top).</summary>
-        private float Room => _root.rect.height > 0 ? _root.rect.height : 84 + PerPage * (ButtonHeight + 4) + 64;
+        private float Room => _root.rect.height > 0 ? _root.rect.height : ChoicesTop + PerPage * (ButtonHeight + 4) + 64;
 
         private float LabelHeight(Text label, string s)
         {
@@ -399,7 +402,7 @@ namespace YgoCampaign.Game
                 if (LabelHeight(label, tick + text) > 3 * line + 1) text = MiddleCut(label, text, 3 * line + 1, tick);
                 _rows.Add((text, Mathf.Max(ButtonHeight, Mathf.Ceil(LabelHeight(label, tick + text)) + 8)));
             }
-            float room = Room - 84 - 64;
+            float room = Room - ChoicesTop - 64;
             float used = 0;
             int onPage = 0;
             _pageStarts.Add(0);
@@ -472,6 +475,34 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the decision list's rows on this page as shown (label, row height).</summary>
         public List<(string label, float height)> DebugRows =>
             _slots.Where(s => s.button.gameObject.activeSelf).Select(s => (s.label.text, ((RectTransform)s.button.transform).rect.height)).ToList();
+
+        // ---- Label size (JAK-96, design note F) -----------------------------------------------------------------------------
+        // Standard: the detail and status rows as they always were (Caption 14, rows 46..64 and 64..82, choices from 84).
+        // Large: the detail 18 in two lines (46..90), the status 18 in one line (90..112, down to 16, then cut with "…"),
+        // the choices from 114. Every value is set on each redraw, so a switch back to Standard puts back exactly today's.
+
+        /// <summary>Where the choices start, from the panel's top: 84 (Standard), 114 (Large labels).</summary>
+        private static float ChoicesTop => BoardView.LargeLabelsShown ? 114 : 84;
+
+        /// <summary>The detail and status rows at the board's Label size (called on every redraw).</summary>
+        public void ApplyLabelSize()
+        {
+            bool large = BoardView.LargeLabelsShown;
+            SetTop(_detail.rectTransform, 46, large ? 44 : 18);
+            SetTop(_status.rectTransform, large ? 90 : 64, large ? 22 : 18);
+            _detail.fontSize = BoardView.LabelSize(TextRole.Caption);
+            _status.resizeTextForBestFit = false;
+            _status.fontSize = BoardView.LabelSize(TextRole.Caption);
+            _status.horizontalOverflow = large ? HorizontalWrapMode.Overflow : HorizontalWrapMode.Wrap;
+            _status.text = _statusFull;
+            if (large && _statusFull.Length > 0) Ui.OneLine(_status, 16);
+        }
+
+        /// <summary>The panel laid out again (after the board's Label size changed).</summary>
+        public void Relayout() => Refresh();
+
+        /// <summary>For checks: the detail and status texts (Label size follows them).</summary>
+        internal (Text detail, Text status) DebugLabelTexts => (_detail, _status);
 
         /// <summary>A full-width (or partial) row positioned from the top of the panel.</summary>
         private RectTransform Row(string name, float top, float height, float xMin = 0.02f, float xMax = 0.98f)

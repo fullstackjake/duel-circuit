@@ -54,10 +54,13 @@ namespace YgoCampaign.Game
             int owner, bool reveal, Action<CardInfo>? onHover, bool offField = false, Action? onClick = null, bool highlight = false,
             Action? onRightClick = null, bool flip = false, bool hand = false, CardFit fit = CardFit.Normal)
         {
-            var view = Build(parent, center, size, card, info, owner, reveal, onHover, offField, onClick, highlight, onRightClick, fit);
+            // The Large stat plate is the field's only (owner decision 8): never a hand card, a pile, a viewer or a picker.
+            bool plate = BoardDisplay.LargeStats && (Mutant == "largeeverywhere" || !offField && !hand && size == FieldSize);
+            var view = Build(parent, center, size, card, info, owner, reveal, onHover, offField, onClick, highlight, onRightClick, fit, plate);
             if (hand) HandStats(view, card, info, flip);
             if (!offField) StatusBadges(view, card, size, reveal || card.IsFaceUp);
-            if (highlight && FxSettings.PlayableTabs) ActionTab(view.transform, size);
+            bool tag = highlight && FxSettings.PlayableTabs;
+            if (tag && Mutant == "glyphtag") ActionTab(view.transform, size); // the check's mutant: the old ▶ tab
             if (flip)
             {
                 // The opponent's cards face them: turned around, with their writing turned back so it reads upright.
@@ -66,8 +69,15 @@ namespace YgoCampaign.Game
                 foreach (var text in view.GetComponentsInChildren<Text>()) text.rectTransform.localRotation = Quaternion.Euler(0, 0, 180);
                 if (view._plainFace) TurnBack(view);
             }
+            // JAK-96's parts are made after the turn, upright on screen whatever the card's turn (each undoes the root's).
+            if (view._plateFor != null) StatPlate(view, card, view._plateFor, highlight ? Actionable : OwnerBorder[owner], flip);
+            if (view._labelFor != null) SetLabel(view, card, view._labelFor, highlight, flip);
+            if (tag && Mutant != "glyphtag") WordTag(view.transform, hand ? WordAt.Hand : view._sideways ? WordAt.Sideways : WordAt.Field, size, flip);
             return view;
         }
+
+        /// <summary>The check's switch for every stage's mutants (BoardView.DebugStage1Mutant).</summary>
+        private static string Mutant => BoardView.DebugStage1Mutant;
 
         /// <summary>
         /// A turned plain card is turned back so its writing reads upright, as the text look's did (owner decision N2): the
@@ -89,7 +99,8 @@ namespace YgoCampaign.Game
         }
 
         private static CardView Build(Transform parent, Vector2 center, Vector2 size, FieldCard card, CardInfo? info,
-            int owner, bool reveal, Action<CardInfo>? onHover, bool offField, Action? onClick, bool highlight, Action? onRightClick, CardFit fit)
+            int owner, bool reveal, Action<CardInfo>? onHover, bool offField, Action? onClick, bool highlight, Action? onRightClick, CardFit fit,
+            bool plate)
         {
             var root = Ui.Placed("Card", parent, center, size);
             var view = root.gameObject.AddComponent<CardView>();
@@ -101,7 +112,10 @@ namespace YgoCampaign.Game
             // Defense position monsters on the field lie sideways, like on a real mat. The core also
             // reports cards in hand / GY with a defense position, so those stay upright.
             if (!offField && card.IsDefense && (card.Type & CardType.Monster) != 0)
+            {
                 root.localRotation = Quaternion.Euler(0, 0, 90);
+                view._sideways = true;
+            }
 
             view._border = Ui.Image(root, highlight ? Actionable : OwnerBorder[owner]);
             view._border.raycastTarget = true;
@@ -116,7 +130,11 @@ namespace YgoCampaign.Game
             if (!card.IsFaceUp && !offField && (card.Position & 0x0f) != 0)
             {
                 DrawBack(face, owner: owner);
+                // Set card labels (JAK-96 D): made in Create, after the turn. Only where the peek tag would be (`labelleak`, a
+                // check's mutant: on cards the viewer may not see too).
+                if (BoardDisplay.SetLabels && info != null && (reveal || Mutant == "labelleak")) view._labelFor = info;
                 if (!reveal || info == null) { view._info = null; return view; }
+                if (BoardDisplay.SetLabels) return view;
                 // A Trap set this turn wears its "set this turn" tag along the bottom: the name goes just above it.
                 bool setTag = card.SetThisTurn && (card.Type & CardType.Trap) != 0;
                 var peek = Ui.Stretched("Peek", face, new Vector2(0, setTag ? 0.2f : 0), new Vector2(1, setTag ? 0.44f : 0.24f));
@@ -135,11 +153,14 @@ namespace YgoCampaign.Game
             }
             // Every shown face: the player's picture, else the plain card (a card with no data too: "Card <code>"). Under
             // either the face is see-through, so the picture's rounded corners (CardFoil) show round.
-            var texture = CardFace.Picture(card.Code, info, size, fit);
+            var texture = PlainFaces ? PlainOnly(card.Code, info, size, fit) : CardFace.Picture(card.Code, info, size, fit);
             Ui.Image(face, texture != null ? Color.clear : Ui.Hex("#6B3F1F")); // only code 0 has no face at all
             if (texture == null) return view;
             if (info != null) view._look = LookOf(card, info, offField);
-            view._face = DrawArt(face, texture, card, info, offField, size, view._look);
+            // A monster with the Large plate (JAK-96 B) has no Small strip: one set of numbers on a card.
+            bool withPlate = plate && info != null && (info.Type & CardType.Monster) != 0;
+            if (withPlate) view._plateFor = info;
+            view._face = DrawArt(face, texture, card, info, offField, size, view._look, withStrip: !withPlate);
             view._plainFace = CardFace.IsPlain(texture);
             CardFace.Tag(view._face, card.Code, size, fit, info);
             return view;
@@ -435,7 +456,8 @@ namespace YgoCampaign.Game
         public static (uint code, CopyLook? look) Hovered { get; private set; }
 
         /// <summary>The card's face (its picture or plain card) over its whole face, plus a strip with live stats for monsters.</summary>
-        private static RawImage DrawArt(RectTransform face, Texture art, FieldCard card, CardInfo? info, bool offField, Vector2 size, CopyLook? look)
+        private static RawImage DrawArt(RectTransform face, Texture art, FieldCard card, CardInfo? info, bool offField, Vector2 size, CopyLook? look,
+            bool withStrip = true)
         {
             var picture = Ui.Stretched("Art", face, Vector2.zero, Vector2.one);
             var raw = picture.gameObject.AddComponent<RawImage>();
@@ -453,7 +475,7 @@ namespace YgoCampaign.Game
             else CardFoil.Apply(raw, info, info == null ? Rarity.Common : CardFoil.RarityOf(info), offField ? 0.75f : 0.6f, look ?? default);
 
             // Printed ATK/DEF can't show boosts or reductions, so monsters get the live values on top.
-            if ((info.Type & CardType.Monster) != 0)
+            if ((info.Type & CardType.Monster) != 0 && withStrip)
             {
                 var strip = Ui.Stretched("Stats", face, new Vector2(0, 0), new Vector2(1, 0.18f));
                 // Over a plain card's footer (its printed stats, inside this strip's 0.18 of the card) the strip is opaque, so
@@ -591,6 +613,273 @@ namespace YgoCampaign.Game
             glyph.raycastTarget = false;
         }
 
+        // ---- Board display (JAK-96, docs/dev/BOARD-STAGE3-SPEC-2026-12-19.md part B; numbers from the design note) ----------
+
+        /// <summary>
+        /// The word on the action tag of the cards being built now: "CAN PLAY" or "TARGET" (JAK-96). BoardView sets it around
+        /// its card building; the tag carries it as a word (design note C).
+        /// </summary>
+        public static string ActionWord = "CAN PLAY";
+        /// <summary>While true, every face built is a plain card (CardFace.PlainOnly), whatever pictures are installed.</summary>
+        public static bool PlainFaces;
+
+        /// <summary>The plate's and the tag's ink, the set label's plate: #0E121B (board 1's dark ink).</summary>
+        private static readonly Color Ink = Ui.Hex("#0E121B");
+        /// <summary>The stat plate's size and where it sits on screen, relative to the card's centre (design note B).</summary>
+        private static readonly Vector2 PlateSize = new Vector2(102, 23);
+        private const float PlateY = 48.5f; // centre of -60..-37 (or +37..+60)
+
+        /// <summary>A Defense Position monster lies sideways (its root turned 90).</summary>
+        private bool _sideways;
+        /// <summary>The card the Large plate is made for in Create (null: no plate), and the set label's.</summary>
+        private CardInfo? _plateFor, _labelFor;
+        private RectTransform? _plate;
+        private Text? _plateText;
+        private Text? _labelKind, _labelName;
+        private RectTransform? _label;
+
+        private static Texture? PlainOnly(uint code, CardInfo? info, Vector2 size, CardFit fit)
+        {
+            if (code == 0) return null;
+            var layout = CardFace.LayoutFor(size);
+            return CardFace.PlainOnly(code, info, layout, CardFace.PixelWidth(layout, size.x), fit);
+        }
+
+        /// <summary>A child of the card's root that stays upright on screen, centred at <paramref name="screenOffset"/> from the card's centre as the viewer sees it.</summary>
+        private static RectTransform Upright(string name, Transform root, Vector2 screenOffset, Vector2 size)
+        {
+            var undo = Quaternion.Inverse(root.localRotation);
+            var rt = Ui.Placed(name, root, Vector2.zero, size);
+            rt.localRotation = undo;
+            rt.localPosition = undo * new Vector3(screenOffset.x, screenOffset.y, 0);
+            return rt;
+        }
+
+        /// <summary>
+        /// Card stats, Large: Level (Rank, Link rating), ATK and DEF on one plate on the card's bottom edge, 8 wider than the card
+        /// each side, rising 23 into it (its text box and lower margin only). A Defense Position monster's hangs under it, 6 into
+        /// its bottom long edge; the opponent's pictured card (not turned back) wears it at the screen top, its own bottom.
+        /// </summary>
+        private static void StatPlate(CardView view, FieldCard card, CardInfo info, Color edge, bool flip)
+        {
+            var root = view.transform;
+            bool top = flip && !view._plainFace && !view._sideways;
+            float y = Mutant == "plateonart" ? 0 : top ? PlateY : -PlateY;
+            var plate = Upright("StatPlate", root, new Vector2(0, y), PlateSize);
+            var face = root.Find("Face");
+            if (face != null) plate.SetSiblingIndex(face.GetSiblingIndex() + 1); // over the face, under NEGATED and the badges
+            var fill = Ui.Image(plate, Color.white);
+            fill.sprite = SlabTextures.RoundRect(4, 0, Ink, edge, 1.5f);
+            fill.type = Image.Type.Sliced;
+            fill.raycastTarget = false;
+            var box = Ui.Stretched("Words", plate, Vector2.zero, Vector2.one);
+            box.offsetMin = new Vector2(3, 1);
+            box.offsetMax = new Vector2(-3, -1);
+            var choices = PlateChoices(card, info);
+            var t = Ui.Text(box, choices[0], 17, Color.white);
+            t.font = Typography.Font(Face.CondensedBold);
+            t.supportRichText = true;
+            t.raycastTarget = false;
+            // The plate never grows: 17 down to 9 px on screen (13 at 1080, 14 at 720), then a part drops (Level, materials, DEF).
+            var fit = CardTextFit(t, 17, 9, cut: false);
+            fit.MinSize = 13;
+            fit.Choices = choices;
+            fit.Holder = fill;
+            fit.Refit(force: true);
+            view._plate = plate;
+            view._plateText = t;
+        }
+
+        /// <summary>The plate's words, longest first, from StatLine's own pieces: Level dimmed, then ATK/DEF and materials.</summary>
+        private static string[] PlateChoices(FieldCard card, CardInfo info)
+        {
+            static string Dim(string s) => $"<color=#B9C4D6>{s}</color>";
+            string atk = PlateStat(card, info, card.Attack, info.Attack);
+            if ((info.Type & CardType.Link) != 0)
+                return Mutant == "platenolevel" ? new[] { atk } : new[] { $"{Dim($"LINK-{card.LinkRating}")} {atk}", atk };
+            string def = PlateStat(card, info, card.Defense, info.Defense);
+            int rank = card.Rank > 0 ? (int)card.Rank : (int)(info.Level & 0xff);
+            var stars = (info.Type & CardType.Xyz) != 0 ? $"R{rank}" : $"L{card.Level}";
+            var mats = card.OverlayCount > 0 ? Dim($" [{card.OverlayCount}]") : "";
+            var stats = $"{atk}<color=#8C97AB>/</color>{def}";
+            var all = new System.Collections.Generic.List<string>();
+            if (Mutant != "platenolevel") all.Add($"{Dim(stars)} {stats}{mats}");
+            all.Add(stats + mats);
+            if (mats.Length > 0) all.Add(stats);
+            all.Add(atk);
+            return all.ToArray();
+        }
+
+        /// <summary>One stat as the Small strip writes it (StatLine's Stat): ▲ blue above its printed value, ▼ red below, "?" plain.</summary>
+        private static string PlateStat(FieldCard card, CardInfo info, int now, int printed) =>
+            printed <= 0 || now == printed || !card.IsFaceUp ? CardDetail.Stat(now)
+            : now > printed ? $"<color=#6FC3FF>▲{now}</color>" : $"<color=#FF7070>▼{now}</color>";
+
+        /// <summary>
+        /// Set card labels, On (design note D): your own set card's kind and name on a dark plate across the face's bottom (above
+        /// "set this turn"), or under a sideways monster's back. Only where the peek tag goes (the viewer may see the card).
+        /// </summary>
+        private static void SetLabel(CardView view, FieldCard card, CardInfo info, bool highlight, bool flip)
+        {
+            var root = view.transform;
+            string kind = (info.Type & CardType.Trap) != 0 ? "Trap" : (info.Type & CardType.Spell) != 0 ? "Spell" : "Monster";
+            var kindColour = Ui.Hex(kind == "Trap" ? "#F08FC6" : kind == "Spell" ? "#7FD9B4" : "#F0B878");
+            float border = highlight ? 5 : 3;
+            float faceW = FieldSize.x - 2 * border, faceH = FieldSize.y - 2 * border;
+            const float KindH = 14.4f, NameLine = 16.8f, Pad = 3;
+            var plate = Upright("SetLabel", root, Vector2.zero, new Vector2(faceW, 40));
+            Ui.Image(plate, new Color(Ink.r, Ink.g, Ink.b, 0.92f)).raycastTarget = false;
+            Text Line(string name, string words, Face typeface, int size, Color colour)
+            {
+                var rt = Ui.Rect(name, plate);
+                var t = Ui.Text(rt, words, size, colour);
+                t.font = Typography.Font(typeface);
+                t.raycastTarget = false;
+                t.verticalOverflow = VerticalWrapMode.Overflow; // a line box of 1.2 em exactly: never truncate a whole line
+                // Text on a card: the text rule judges it by the card's floor (7 px on screen), as the peek tag it replaces.
+                t.gameObject.AddComponent<CardText>().FloorPx = CardText.NameFloor;
+                return t;
+            }
+            var kindText = Line("Kind", kind, Face.CondensedBold, 12, kindColour);
+            var nameText = Line("Name", info.Name, Face.Condensed, 14, Ui.Hex("#F4F6FA"));
+            float canvasScale = nameText.canvas != null ? nameText.canvas.rootCanvas.scaleFactor : 1;
+            int least = CardText.LeastFor(canvasScale, CardText.NameFloor);
+            float width, height, bottom;
+            if (view._sideways)
+            {
+                // Under the sideways back: the face's width on screen, one name line (two would cover two thirds of it).
+                width = faceH;
+                height = Pad + KindH + NameLine + Pad;
+                bottom = -FieldSize.x / 2 + border;
+                nameText.rectTransform.sizeDelta = new Vector2(width - 8, NameLine);
+                nameText.horizontalOverflow = HorizontalWrapMode.Overflow;
+                nameText.fontSize = 14;
+                Ui.OneLine(nameText, least);
+            }
+            else
+            {
+                width = faceW;
+                nameText.rectTransform.sizeDelta = new Vector2(72, 2 * NameLine);
+                FitWords(nameText, 72, 14, least);
+                int size = nameText.fontSize;
+                nameText.resizeTextForBestFit = false;
+                float line = TextHeight(nameText, "Ag", size, 0);
+                // At most two lines: the second cut with "…" when the name is longer still.
+                if (TextHeight(nameText, nameText.text, size, 72) > 2 * line + 0.5f)
+                {
+                    var full = nameText.text;
+                    int n = full.Length;
+                    while (n > 1 && TextHeight(nameText, full.Substring(0, n).TrimEnd() + "…", size, 72) > 2 * line + 0.5f) n--;
+                    nameText.text = full.Substring(0, n).TrimEnd() + "…";
+                }
+                int lines = Mathf.Clamp(Mathf.RoundToInt(TextHeight(nameText, nameText.text, size, 72) / Mathf.Max(1, line)), 1, 2);
+                height = Pad + KindH + NameLine * lines + Pad;
+                // Above "set this turn" when it is at the screen bottom (yours); a turned card's is at the screen top.
+                bool tagBelow = !flip && card.SetThisTurn && (card.Type & CardType.Trap) != 0;
+                bottom = -faceH / 2 + (tagBelow ? 0.2f * faceH : 0);
+                nameText.rectTransform.sizeDelta = new Vector2(72, NameLine * lines);
+            }
+            plate.sizeDelta = new Vector2(width, height);
+            plate.localPosition = Quaternion.Inverse(root.localRotation) * new Vector3(0, bottom + height / 2, 0);
+            var k = kindText.rectTransform;
+            k.anchorMin = k.anchorMax = new Vector2(0.5f, 1);
+            k.pivot = new Vector2(0.5f, 1);
+            k.sizeDelta = new Vector2(width - 8, KindH);
+            k.anchoredPosition = new Vector2(0, -Pad);
+            var nm = nameText.rectTransform;
+            nm.anchorMin = nm.anchorMax = new Vector2(0.5f, 1);
+            nm.pivot = new Vector2(0.5f, 1);
+            nm.anchoredPosition = new Vector2(0, -Pad - KindH);
+            view._label = plate;
+            view._labelKind = kindText;
+            view._labelName = nameText;
+        }
+
+        private enum WordAt { Field, Sideways, Hand, Pile }
+
+        /// <summary>
+        /// The action tag (design note C): <see cref="ActionWord"/> on a gold ("CAN PLAY") or white ("TARGET") tag, dark words,
+        /// upright on screen: above a field card, above a sideways one's screen box, straddling a hand card's top on its visible
+        /// side, inside a pile's top.
+        /// </summary>
+        private static void WordTag(Transform card, WordAt at, Vector2 size, bool flip)
+        {
+            var word = ActionWord ?? "";
+            var fillColour = word == "TARGET" ? Color.white : Actionable;
+            var tag = Upright("Act", card, Vector2.zero, new Vector2(62, 18));
+            // (A white shape tinted by the image's colour: the fill reads as the tag's colour; the dark edge stays dark.)
+            var fill = Ui.Image(tag, fillColour);
+            fill.sprite = SlabTextures.RoundRect(3, 0, Color.white, Ink, 1.5f);
+            fill.type = Image.Type.Sliced;
+            fill.raycastTarget = false;
+            var t = Ui.Text(Ui.Stretched("Word", tag, Vector2.zero, Vector2.one), word, 14, Ink);
+            t.font = Typography.Font(Face.CondensedBold);
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.raycastTarget = false;
+            float w = Mathf.Ceil(TextWidth(t, word, 14) + 12);
+            tag.sizeDelta = new Vector2(w, 18);
+            Vector2 centre = at switch
+            {
+                WordAt.Pile => new Vector2(0, size.y / 2 - 14),          // inside the pile's top: 37..55
+                WordAt.Sideways => new Vector2(0, size.x / 2 + 10),      // over the sideways card's screen box: 44..62
+                WordAt.Hand => new Vector2(flip ? 41 - w / 2 : -41 + w / 2, size.y / 2), // straddling the top, its visible side
+                _ => new Vector2(0, size.y / 2 + 10),                    // above the card: 61..79
+            };
+            tag.localPosition = Quaternion.Inverse(card.localRotation) * new Vector3(centre.x, centre.y, 0);
+        }
+
+        /// <summary>For checks: the Large stat plate of this card (null: none), with the face's name bar, art and text box, all in screen pixels.</summary>
+        public (Rect screen, string text, int fontSize, Rect nameBar, Rect art, Rect textBox)? DebugStatPlate
+        {
+            get
+            {
+                if (_plate == null || _plateText == null || _face == null) return null;
+                var art = _face.rectTransform;
+                var r = art.rect;
+                float border = _highlighted ? 5 : 3;
+                Rect Frac(float x0, float x1, float y0, float y1) => ScreenBox(art, new Rect(r.x + x0 * r.width, r.y + y0 * r.height, (x1 - x0) * r.width, (y1 - y0) * r.height));
+                Rect name, picture, text;
+                if (_plainFace)
+                {
+                    name = Frac(0.06f, 0.94f, 0.56f, 0.95f);
+                    picture = Frac(0.06f, 0.94f, 0.20f, 0.54f);
+                    text = ScreenBox(art, Rect.MinMaxRect(r.xMin - border, r.yMin - border, r.xMax + border, r.yMin + 0.18f * r.height));
+                }
+                else
+                {
+                    var bar = Frac(0.06f, 0.83f, 0.885f, 0.955f);
+                    var attribute = Frac(0.835f, 0.945f, 0.885f, 0.96f);
+                    name = Rect.MinMaxRect(Mathf.Min(bar.xMin, attribute.xMin), Mathf.Min(bar.yMin, attribute.yMin),
+                        Mathf.Max(bar.xMax, attribute.xMax), Mathf.Max(bar.yMax, attribute.yMax));
+                    picture = Frac(0.12f, 0.885f, 0.285f, 0.82f);
+                    text = ScreenBox(art, Rect.MinMaxRect(r.xMin - border, r.yMin - border, r.xMax + border, r.yMin + 0.262f * r.height));
+                }
+                // Best fit reports the size it used in pixels at the canvas's scale: back to layout units.
+                int used = _plateText.cachedTextGenerator.fontSizeUsedForBestFit;
+                int units = used > 0 ? Mathf.RoundToInt(used / Mathf.Max(0.01f, _plateText.pixelsPerUnit)) : _plateText.fontSize;
+                return (ScreenBox(_plate, _plate.rect), _plateText.enabled ? _plateText.text : "", units, name, picture, text);
+            }
+        }
+
+        /// <summary>For checks: the action tag's word ("" none).</summary>
+        public string DebugActionTag => transform.Find("Act")?.GetComponentInChildren<Text>() is Text t ? t.text : "";
+
+        /// <summary>For checks: your own set card's label (null: none): its kind and name as drawn ("kind\nname"), its screen rect and the name's size.</summary>
+        public (string text, Rect screen, int fontSize)? DebugSetLabel => _label == null || _labelKind == null || _labelName == null ? null
+            : ((string text, Rect screen, int fontSize)?)(_labelKind.text + "\n" + _labelName.text, ScreenBox(_label, _label.rect), _labelName.fontSize);
+
+        /// <summary>A rect in <paramref name="rt"/>'s own space as a box on screen (the board's canvas is an overlay).</summary>
+        private static Rect ScreenBox(RectTransform rt, Rect local)
+        {
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (var p in new[] { new Vector3(local.xMin, local.yMin), new Vector3(local.xMax, local.yMin), new Vector3(local.xMin, local.yMax), new Vector3(local.xMax, local.yMax) })
+            {
+                var w = rt.TransformPoint(p);
+                x0 = Mathf.Min(x0, w.x); y0 = Mathf.Min(y0, w.y); x1 = Mathf.Max(x1, w.x); y1 = Mathf.Max(y1, w.y);
+            }
+            return Rect.MinMaxRect(x0, y0, x1, y1);
+        }
+
         public static RectTransform Pile(Transform parent, string label, Vector2 center, int count, FieldCard? top, CardInfo? topInfo,
             int owner, Action<CardInfo>? onHover, Action? onClick = null, bool highlight = false)
         {
@@ -634,9 +923,29 @@ namespace YgoCampaign.Game
             }
             // Its name on a dark plate underneath (the shared hint plate, Ui.HintPlate), so it reads on any mat picture.
             // (Shell text under the card, not on it: the zone label is Caption.)
-            var badge = Ui.Placed("Count", slot, new Vector2(0, -FieldSize.y / 2 - 12), new Vector2(FieldSize.x + 30, 19));
-            Ui.HintPlate(Ui.Text(badge, label, TextRole.Caption, new Color(1, 1, 1, 0.92f)));
-            if (highlight && FxSettings.PlayableTabs) ActionTab(slot, FieldSize);
+            if (BoardDisplay.LargeLabels)
+            {
+                // Label size, Large (design note F): the Large Caption in a 22-high box at -70, its plate hugging the line (no
+                // padding above and below: it sits in the 20-unit gap between stacked piles).
+                var large = Ui.Placed("Count", slot, new Vector2(0, -FieldSize.y / 2 - 10), new Vector2(FieldSize.x + 30, 22));
+                var words = Ui.Text(large, label, TextRole.Caption, new Color(1, 1, 1, 0.92f));
+                words.fontSize = BoardView.LabelSize(TextRole.Caption);
+                if (Ui.HintPlate(words) != null && words.TryGetComponent<HintPlateFollower>(out var follower))
+                {
+                    follower.Padding = new Vector2(8, 0);
+                    follower.Fit();
+                }
+            }
+            else
+            {
+                var badge = Ui.Placed("Count", slot, new Vector2(0, -FieldSize.y / 2 - 12), new Vector2(FieldSize.x + 30, 19));
+                Ui.HintPlate(Ui.Text(badge, label, TextRole.Caption, new Color(1, 1, 1, 0.92f)));
+            }
+            if (highlight && FxSettings.PlayableTabs)
+            {
+                if (Mutant == "glyphtag") ActionTab(slot, FieldSize); // the check's mutant: the old ▶ tab
+                else WordTag(slot, WordAt.Pile, FieldSize, flip: false);
+            }
             return slot;
         }
 

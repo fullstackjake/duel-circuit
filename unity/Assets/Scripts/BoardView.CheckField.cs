@@ -69,6 +69,7 @@ namespace YgoCampaign.Game
 #else
             if (Input.GetKey(KeyCode.Space)) held = true;
 #endif
+            if (BoardChooser.Blocking) held = false; // Space and the pad's check button belong to the chooser over the duel (JAK-96)
             _checkHeld = held;
             // A new decision: show it (you'd want to see what's being asked).
             if (_checkSticky && Prompt.Current != _checkSet) _checkSticky = false;

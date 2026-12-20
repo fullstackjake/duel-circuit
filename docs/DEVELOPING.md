@@ -1201,7 +1201,7 @@ run, so working beside it can't press anything in the check. Its window still co
 | `-rescheck <folder>` | Settings > Resolution and the launch's landscape guard (JAK-107): the decision cases, an emulated portrait window, the Picker by mouse, keys and pad, the text rule and the 44 pitch at three sizes, then real launches: the app starts itself again with `-launchcheck` (the real launch path and timer, staged through Unity's window keys and `launchCheck.*` keys, which are put back) for a tall window nobody sized (twice), a window the player sized, a remembered Resolution, the command line, a pick in Settings and a Mac full screen. Own check, with `-mods <empty folder>`; long `-pics` paths are fine. `-reslaunchonly` runs only the real launches; `-windowtrace` on any launch logs the screen's changes in its first 8 s |
 | `-replaycheck <folder>` | A duel, then its auto-saved replay played back to the same end |
 | `-tagcheck <folder>` | The tag setup screen, a four-bot tag duel past a swap, its result and replay |
-| `-boardcheck <folder> [-boardmutant <name>]` | You play with random clicks: zone choice, the Graveyard viewer. Then the board redesign's stage 1 rows (JAK-94, `S1-*`) and stage 2 rows (JAK-95, `S2-*`, below), on staged boards of their own with the check's duel paused: S1-2a to S1-2d one damage number per hit, born on the LP plate and settling into its chip (`DuelController.BoardCheck.Stage1.cs`); S1-4a to S1-4c the turn ring, header and lit plate changing with the new turn's banner and the BATTLE banner (S1-4a stages a new turn, then its Battle Phase; S1-4b ends on the Battle Phase's board); S1-5a to S1-5c callouts fading after a chain ends and at a new turn, never overlapping; S1-7a the header with no trailing dash; the leftovers' rows (JAK-126): S1-2e a fast-forwarded hit's chip shows the damage dealt, with its sword, S1-2f the big number stays clear of the LP bar while it pops, S1-4d no older BATTLE banner on a frame that shows a newer turn (a BATTLE banner up, then the new turn shown; then a jump with a banner up), S1-4e a jump that lands on a new turn shows no phase (the duel's own listener and `ShowJumped`), S1-4f a turn's own End Phase shows "End"; then (`.Stage1b.cs`) S1-3 no log line or choice label reading a zone by its number, S1-6 owner tags up to 8 letters in a real watched duel (Shepherd Wren against Puppetmistress Nadia), S1-7b speech bubbles between the plates, S1-7c the Field Spell backdrop (a flat white test picture the check makes, never a card picture) S1-8a, S1-8b the hint plate under the waiting line and the pile labels, and the name rows (JAK-127): S1-6c every character's tag drawn whole in a callout's Who box and a chain row's (clear of the row's owner stripe), S1-6d a 52-letter player name shrunk, then cut with "…", inside its plate and clear of the Turn tag. S1-6c and S1-6d run at 1280x800 too. Rows that measure layout run at 1280x720 and 1920x1080 (S1-7b at 1280x800 too). The rows put back the window, Reduced motion and the tempo on every exit path. Shots `board-s1-*.png`. Stage 2's rows (`DuelController.BoardCheck.Stage2.cs`, JAK-95) run after stage 1's on staged boards of their own, at Tempo 1 where a row measures time: S2-1a a scripted turn draws two banners (the turn's and the Battle Phase's) and no pulse for empty phases, 2 x 1.1 s + 0.7 s held; S2-1b each banner is drawn and held for its whole length (1.1 s, 0.7 s) at Tempo 1 and 0.5, bar and words timed, gone on the frame the batch stops holding; S2-2a the bar is blue for the near seat and red for the far one (you playing and watching), at 0.92 alpha, white words at 4.5:1 over the brightest and the darkest mat; S2-2b the words case by case ("YOUR TURN · TURN 7", "MIKA'S TURN · TURN 6", a partner, a watched duel, a replay of your own duel, the Alley's "TURN 34 / 40", "BATTLE"), a 24-letter name whole at size 34, a 60-letter name cut with "…" at 26, and the banner's turn number equal to the ring's and the header's on every frame; S2-3 the banners at rest are 56 high on the centre line in the design note's rect, inside the field, over no Monster or Spell & Trap row, hand, plate or the ring (3 window sizes, both layouts, 12 measured), and nothing is drawn outside that rect while moving; S2-4a a Move in the Standby Phase plays the ring's pulse first (0.3 s, peak 1.08, the ring's colour unwritten, the developer layout's header line pulsing too), the Move waits for it, `PhaseActivity()` pulses without holding the duel, and the play layout's ring pulses but its top bar does not; S2-4b a Standby, Main 1, Main 2, End and new turn with nothing in them pulse nothing, the ring's word still changes, and Main 2 and End are disarmed by the next message; S2-5 Reduced motion: banners fade in place for their whole length, and the pulse is on but never grows the ring; S2-6 at Tempo 0 a new turn and its Battle Phase draw no banner and the board's turn shows; `Clear` disarms a pulse and drops a banner on that frame; a Tempo 0 batch stops a pulse on screen; S2-7 the play layout's title is `#E8ECF4`, not gold, and reads over the brightest and the darkest mat (the Alley bar keeps its theme's colour). Shots `board-s2-turn-blue-*`, `board-s2-battle-blue-*`, `board-s2-turn-red-*`, `board-s2-battle-red-*`, `board-s2-pulse-*` and `board-s2-calm-turn-*` (Reduced motion), each at `1280x720` and `1920x1080` (`board-s2-<kind>-<w>x<h>.png`), over flat-colour mats the check makes. `-boardmutant` (below) breaks one of these on purpose |
+| `-boardcheck <folder> [-boardmutant <name>]` | You play with random clicks: zone choice, the Graveyard viewer. Then the board redesign's stage 1 rows (JAK-94, `S1-*`) and stage 2 rows (JAK-95, `S2-*`, below), on staged boards of their own with the check's duel paused: S1-2a to S1-2d one damage number per hit, born on the LP plate and settling into its chip (`DuelController.BoardCheck.Stage1.cs`); S1-4a to S1-4c the turn ring, header and lit plate changing with the new turn's banner and the BATTLE banner (S1-4a stages a new turn, then its Battle Phase; S1-4b ends on the Battle Phase's board); S1-5a to S1-5c callouts fading after a chain ends and at a new turn, never overlapping; S1-7a the header with no trailing dash; the leftovers' rows (JAK-126): S1-2e a fast-forwarded hit's chip shows the damage dealt, with its sword, S1-2f the big number stays clear of the LP bar while it pops, S1-4d no older BATTLE banner on a frame that shows a newer turn (a BATTLE banner up, then the new turn shown; then a jump with a banner up), S1-4e a jump that lands on a new turn shows no phase (the duel's own listener and `ShowJumped`), S1-4f a turn's own End Phase shows "End"; then (`.Stage1b.cs`) S1-3 no log line or choice label reading a zone by its number, S1-6 owner tags up to 8 letters in a real watched duel (Shepherd Wren against Puppetmistress Nadia), S1-7b speech bubbles between the plates, S1-7c the Field Spell backdrop (a flat white test picture the check makes, never a card picture) S1-8a, S1-8b the hint plate under the waiting line and the pile labels, and the name rows (JAK-127): S1-6c every character's tag drawn whole in a callout's Who box and a chain row's (clear of the row's owner stripe), S1-6d a 52-letter player name shrunk, then cut with "…", inside its plate and clear of the Turn tag. S1-6c and S1-6d run at 1280x800 too. Rows that measure layout run at 1280x720 and 1920x1080 (S1-7b at 1280x800 too). The rows put back the window, Reduced motion and the tempo on every exit path. Shots `board-s1-*.png`. Stage 2's rows (`DuelController.BoardCheck.Stage2.cs`, JAK-95) run after stage 1's on staged boards of their own, at Tempo 1 where a row measures time: S2-1a a scripted turn draws two banners (the turn's and the Battle Phase's) and no pulse for empty phases, 2 x 1.1 s + 0.7 s held; S2-1b each banner is drawn and held for its whole length (1.1 s, 0.7 s) at Tempo 1 and 0.5, bar and words timed, gone on the frame the batch stops holding; S2-2a the bar is blue for the near seat and red for the far one (you playing and watching), at 0.92 alpha, white words at 4.5:1 over the brightest and the darkest mat; S2-2b the words case by case ("YOUR TURN · TURN 7", "MIKA'S TURN · TURN 6", a partner, a watched duel, a replay of your own duel, the Alley's "TURN 34 / 40", "BATTLE"), a 24-letter name whole at size 34, a 60-letter name cut with "…" at 26, and the banner's turn number equal to the ring's and the header's on every frame; S2-3 the banners at rest are 56 high on the centre line in the design note's rect, inside the field, over no Monster or Spell & Trap row, hand, plate or the ring (3 window sizes, both layouts, 12 measured), and nothing is drawn outside that rect while moving; S2-4a a Move in the Standby Phase plays the ring's pulse first (0.3 s, peak 1.08, the ring's colour unwritten, the developer layout's header line pulsing too), the Move waits for it, `PhaseActivity()` pulses without holding the duel, and the play layout's ring pulses but its top bar does not; S2-4b a Standby, Main 1, Main 2, End and new turn with nothing in them pulse nothing, the ring's word still changes, and Main 2 and End are disarmed by the next message; S2-5 Reduced motion: banners fade in place for their whole length, and the pulse is on but never grows the ring; S2-6 at Tempo 0 a new turn and its Battle Phase draw no banner and the board's turn shows; `Clear` disarms a pulse and drops a banner on that frame; a Tempo 0 batch stops a pulse on screen; S2-7 the play layout's title is `#E8ECF4`, not gold, and reads over the brightest and the darkest mat (the Alley bar keeps its theme's colour). Shots `board-s2-turn-blue-*`, `board-s2-battle-blue-*`, `board-s2-turn-red-*`, `board-s2-battle-red-*`, `board-s2-pulse-*` and `board-s2-calm-turn-*` (Reduced motion), each at `1280x720` and `1920x1080` (`board-s2-<kind>-<w>x<h>.png`), over flat-colour mats the check makes. Stage 3's rows (`S3-*`, JAK-96, `DuelController.BoardCheck.Stage3a.cs`, `.Stage3b.cs`, `.Stage3c.cs`) run after stage 2's: see [Board display checks](#board-display-checks). `-boardmutant` (below) breaks one of these on purpose |
 | `-matcheck <folder>` | Two Field Spell decks: the mats and a Field Spell taking over |
 | `-pilecheck <folder>` | Pile menus, the picker, double-click to view, face-down banished cards, Cancel |
 | `-controlscheck <folder>` | The phase bar, the attack arrow, pinning |
@@ -1253,10 +1253,12 @@ run, so working beside it can't press anything in the check. Its window still co
 ### Board check switches
 
 `-boardmutant <name>` is read only on a `-boardcheck` run. It sets `BoardView.DebugStage1Mutant` (and, for `oldlog` and
-`zonenumbers`, the engine's `DuelNarrator.DebugOldAttackLines` and `DuelText.DebugZoneNumbers`), so one stage 1 or stage 2 behaviour
+`zonenumbers`, the engine's `DuelNarrator.DebugOldAttackLines` and `DuelText.DebugZoneNumbers`), so one stage 1, 2 or 3 behaviour
 goes back to how it was and its rows must fail. The check logs `board check: mutant <name>: row <id> must fail`; an
 unknown name logs a `FAIL` line that lists the names. The names and their rows are `BoardStage1MutantNames` in
-`DuelController.BoardCheck.Stage1.cs` and `BoardStage2MutantNames` in `DuelController.BoardCheck.Stage2.cs`:
+`DuelController.BoardCheck.Stage1.cs` and `BoardStage2MutantNames` in `DuelController.BoardCheck.Stage2.cs`. Stage 3's
+are `BoardStage3aMutantNames`, `BoardStage3bMutantNames` and `BoardStage3cMutantNames` (`.Stage3a.cs`, `.Stage3b.cs`,
+`.Stage3c.cs`), listed in [Board display checks](#board-display-checks). The names of stages 1 and 2:
 
 | Mutant | What it breaks | Row that must fail |
 |---|---|---|
@@ -1277,7 +1279,7 @@ unknown name logs a `FAIL` line that lists the names. The names and their rows a
 | `sixletters` | Owner tags cut at 6 letters | S1-6 (S1-6c fails too) |
 | `oldbubble` | Speech bubbles beside the plate, over the piles | S1-7b |
 | `brightfield` | The old Field Spell backdrop (0.62 alpha at 0.85 grey, no shade) | S1-7c |
-| `noplate` | No plate under the waiting line and the pile labels | S1-8a, S1-8b |
+| `noplate` | No plate under the waiting line and the pile labels | S1-8a, S1-8b (S3-3a fails too) |
 | `lpdelta` | A fast-forwarded hit's chip shows the LP change, not the damage dealt | S1-2e |
 | `grazebar` | The big number pops where it used to, touching the LP bar | S1-2f |
 | `oldbanner` | An older banner stays up when a newer one enters or the new turn shows | S1-4d (S2-6 fails too) |
@@ -1290,9 +1292,9 @@ unknown name logs a `FAIL` line that lists the names. The names and their rows a
 | `allred` | The old colours: a dark blue for their turn, red for the Battle Phase, no edge | S2-2a (S2-2b fails too) |
 | `oldwords` | The old words: "YOUR TURN" or "OPPONENT'S TURN" with no number, "BATTLE PHASE" | S2-2b (S2-1a, S1-4a and S1-4d fail too) |
 | `oldlane` | The old lane: 86 high, 60 above the centre line | S2-3 |
-| `nopulse` | The ring's pulse is dropped, never played | S2-4a (S2-5 and S2-6 fail too) |
-| `alwayspulse` | The pulse plays as the phase begins, even when nothing happens in it | S2-4b (S2-1a, S2-4a and S2-6 fail too) |
-| `sweepcalm` | Reduced motion still sweeps the banner and grows the pulse | S2-5 |
+| `nopulse` | The ring's pulse is dropped, never played | S2-4a (S2-5, S2-6 and S3-5b fail too) |
+| `alwayspulse` | The pulse plays as the phase begins, even when nothing happens in it | S2-4b (S2-1a, S2-4a, S2-6 and S3-5b fail too) |
+| `sweepcalm` | Reduced motion still sweeps the banner and grows the pulse | S2-5 (S3-5b fails too) |
 | `ffbanner` | Banners and the armed pulse outlive a jump or a Tempo 0 batch | S2-6 (S1-4d fails too) |
 | `goldtitle` | The play layout's title is gold again (`#FFC940`) | S2-7 |
 | `playglow` | The play layout's top bar pulses with the ring | S2-4a |
@@ -1309,6 +1311,129 @@ grep -c "board check: ok" "$OUT/log.txt"; grep "board check: FAIL" "$OUT/log.txt
 ```
 
 The engine's half of stage 1 has a harness test of its own, `--board-words-test` (see [The harness](#the-harness)).
+
+### Board display checks
+
+The Board display setting (JAK-96, stage 3 of the board redesign, [BOARD-STAGE3-SPEC-2026-12-19.md](dev/BOARD-STAGE3-SPEC-2026-12-19.md);
+where the code and the spec differ, the code wins). It has three modes, Classic (the default: the board as it was), Clear
+and Custom (six switches), and a chooser shown once before the first duel of your own. It changes drawing only: the same
+duel plays to the same end in every mode.
+
+**How the parts hang together.**
+
+- `BoardDisplay.cs` holds the setting. `Switches` is six bools (`LargeStats`, `LargeLabels`, `ActionTags`, `TurnHeader`,
+  `SetLabels`, `GentleHits`); `Switches.Classic` is all off and `Switches.Clear` is all on but `GentleHits`. Everything
+  the board draws asks `BoardDisplay.LargeStats` and the like, never the mode. They read `Current`, which is `Override`
+  (one run or one row, wins over everything) or else the saved mode's set (Custom: the saved switches). `GentleHits` is
+  also true whenever Reduced motion is on.
+- `BoardDisplay.As(switches)` draws as those switches until disposed (it nests and puts back what was there): the
+  chooser's two little boards use it. `Store` is where the setting lives (`IStore`: PlayerPrefs by default, or a
+  `MemoryStore` dictionary that counts its writes). Checks swap it, and call `Reload()` when they edit it.
+- Setting `Mode` or `Custom`, `MakeCustom()` and `Choose(mode)` save and raise `Changed`.
+- On `Changed`, `BoardView` (`BoardView.Display.cs`) calls `ApplyBoardDisplay()`, but only when `Current` differs from what
+  it last drew (a chooser answer of Classic on a Classic board redraws nothing). That sets every label's size again
+  (`BoardView.LabelSize`), the decision panel, the log, the turn header pill, and each card's plate, tag and set label.
+  Every value a switch touches is set again, so a trip to Clear and back leaves the board as it was. `FxSettings.PlayableTabs`
+  is the Action tags switch (`BoardDisplay.ActionTags`); `-noplaytabs` still turns them off for a run. Settings
+  (`MenuScreens.BoardDisplayRows`) steps the mode, and shows the six switch rows only in Custom. The first step into Custom
+  calls `MakeCustom()` so the switches start from what was showing.
+- `BoardChooser.cs` is the chooser. `DuelController.BoardChooserHook` opens it before the duel's first step, when a duel of
+  yours is about to start and `BoardDisplay.Chosen` is false, and holds the duel while it is open. It never opens for a
+  watched duel or a replay, and not on a check run unless `-chooser` or a row asks. Its two boards are built by `CardView`
+  in `BoardDisplay.As(...)`, with `CardView.PlainFaces` true: every face it builds is a plain card (`CardFace.PlainOnly`),
+  whatever pictures are installed. The staged rows of stage 3c set `PlainFaces` too, so no shot holds a card picture.
+
+**Settings keys** (`BoardDisplay.Keys`, in `PlayerPrefs`, ints; never in a save):
+
+| Key | Meaning |
+|---|---|
+| `boardMode` | 0 Classic, 1 Clear, 2 Custom |
+| `boardChosen` | 1 once the chooser was answered or dismissed |
+| `boardLargeStats`, `boardLargeLabels`, `playableTabs`, `boardTurnHeader`, `boardSetLabels`, `boardGentleHits` | Custom's six switches (`playableTabs` is the older "Playable card tabs" key, now Action tags) |
+
+`boardLogOpen` is reserved for the duel log's "Always open" switch (JAK-100); the code does not read or write it yet.
+
+**Old settings.** No `boardMode` key reads Classic. No `boardMode` and `playableTabs` 1 reads Custom with only Action tags on
+(that player's board as it was). Either way `boardChosen` is unset, so the chooser shows once. Reading never writes a key
+(rows S3-1c, S3-8).
+
+**Flags** (read on any run, not only on a check):
+
+| Flag | What it does |
+|---|---|
+| `-boarddisplay classic\|clear\|custom:<letters>` | Sets `BoardDisplay.Override` for this run; nothing is saved. `BoardDisplay.Parse` reads it, case-insensitive. Letters: `s` Card stats, `l` Label size, `a` Action tags, `h` Turn header, `c` Set card labels, `g` Hit effects Gentle; any not named is off (`custom` alone is all off). An unparsable value is ignored |
+| `-chooser [folder]` | The chooser may open on a check run (it never does otherwise). It answers into an in-memory copy of the saved settings (`ChooserStoreCopy`), so a flag-driven run never writes the saved ones. With a folder, its first opening is shot as `chooser-launch-open.png`, answered by the check's own keyboard (Right, Enter: Clear), and the board shot as `chooser-launch-after.png`. Ignored with `-boardcheck` (its rows open the chooser themselves, and a pending chooser would hold the check's duel); the log says so |
+
+Every launch logs `board display: <description>, chooser <done|pending>`, for example `board display: Clear (this run), chooser pending`
+(`BoardDisplay.Describe()`; a run's override adds "(this run)"). The chooser logs `board display: the chooser opens before duel <seed>'s first step`
+and `board display: chose <mode>; now <description>`.
+
+```bash
+APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/board3"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -boardcheck "$OUT/out" -mute -boarddisplay clear -logFile "$OUT/log.txt"
+# a mutant: add  -boardmutant noredraw  (row S3-0b must then fail)
+# the chooser on a real launch: replace -boardcheck "$OUT/out" with  -chooser "$OUT/out"
+```
+
+Every S3 row sets its own override and puts it back, so each runs the same on a `-boarddisplay classic` and a
+`-boarddisplay clear` run; stage 1's and 2's rows must pass on both too. Rows never write the saved settings.
+
+**Stage 3 rows.** Part A is `.Stage3a.cs`, part B `.Stage3b.cs`, part C `.Stage3c.cs`. Shots are `board-s3-*.png`.
+
+| Row | Part | What it proves |
+|---|---|---|
+| S3-0 | C | Classic is the board as it was: a staged board (both positions on both sides, your set cards, a Trap set this turn, piles, a playable card) holds no plate, word tag, set label or pill, every label is at its role's size, and `DebugDump()` is the same before and after a trip through Clear and back |
+| S3-0b | C | A change of the saved setting (an in-memory store) redraws the running board through `Changed` alone, with no direct redraw, and writes nothing to PlayerPrefs |
+| S3-1a | A | The table: Classic and Clear are the agreed values; each mode gives the right six; `Changed` fires once per set |
+| S3-1b | A | Round trip on an in-memory store: every mode and all 64 Custom sets read back equal; Custom survives a trip through Classic; `MakeCustom()` changes nothing drawn |
+| S3-1c | A | Old settings (see above), and that reading writes no key |
+| S3-1d | A | The Settings screen: the row steps by click, keys and pad; the six switch rows show only in Custom and each drives its property; no "Playable card tabs" row; the text rule at three sizes |
+| S3-2a | B | The Large plate: inside the card's text box, clear of the name bar and art, no wider than the design note's overhang, the Small strip absent, readable size, upright for the opponent (3 sizes, both layouts, pictured and plain, both positions, both seats) |
+| S3-2b | B | The plate's words: Level, Rank or Link rating by kind, ATK and DEF, no DEF on a Link monster, boosted and cut stats keep `StatLine`'s colours and arrows, "?" stats |
+| S3-2c | B | Small is today's strip with Large off; hand cards, piles and the pile viewer keep Small with Large on |
+| S3-2d | C | Large stats on the field only: the Special Summon form's ghost cards wear no plate |
+| S3-3a | C | Label size: every label has the design note's size with Large and its role's with Standard, and each is inside its plate and the screen and clear of cards and other labels (3 sizes) |
+| S3-3b | C | Card text size Larger with Label size Large: no size is multiplied twice |
+| S3-4 | B | Action tags: on, highlighted hand, field and pile cards carry the `ActionWord` tag in the agreed colours at 4.5:1 or better; off, none; `-noplaytabs` still turns them off |
+| S3-5a | C | The turn header pill at three sizes: words case by case, colour by the turn shown, white at 4.5:1, clear of every zone, card, plate, pile and the ring; null when off or in the developer layout |
+| S3-5b | C | The pill moves with the ring over a staged batch, pulses when the ring does and holds still in Reduced motion |
+| S3-6 | B | Set card labels: your own set Spell, Trap and monster carry name and kind; the opponent's and a watched hidden seat's carry none; off, today's small tag is there |
+| S3-6b | C | The action word: "TARGET" for a card selection, "CAN PLAY" for an idle command, back to the default after the render |
+| S3-7a | A | The chooser's layout at three sizes: two boards side by side, buttons under them, inside the screen, the text rule, plain faces only with pictures installed; the Clear board shows a plate and a tag, the Classic board neither |
+| S3-7b | A | The chooser by mouse, keys and pad (Esc, B and a click outside keep the current mode, also from old `playableTabs` 1): each ends with the right mode, `Chosen` true, the chooser closed, `done` called once; Start and Terms (View) on the pad do not reach the duel under it |
+| S3-7c | A | Shown once: opens at the first staged human start, not again once chosen, never for a watched duel or a replay, and the duel has not stepped while it is open |
+| S3-8 | A | Old settings see the chooser once. Three cases: no keys, dismissed (still Classic, dump the same); `playableTabs` 1, dismissed (still Custom, tags stay, dump the same); `playableTabs` 1, Use Classic (Classic, tags gone, the rest the same) |
+| S3-9 | A | Drawing only. Pass one: two bots in Classic, Clear and Gentle hits, same seed, give the same `ResponseLog`, winner, turn count, LP and steps, and the same banner and batch holds within a frame. Pass two: you at seat 0, answered by seeded picks, in Classic and Clear |
+| S3-10 | C | Gentle hits: Bold shakes and flashes on a 3000 hit and a final blow; Gentle and Reduced motion do neither; the damage number, chip and hold are the same in all three |
+
+**Stage 3 mutants.** Each is `-boardmutant <name>` on a `-boardcheck` run. The rows are those in the code's lists, its own row first.
+
+| Mutant | What it breaks | Rows it fails |
+|---|---|---|
+| `cleartable` | Clear leaves Card stats Small | S3-1a, S3-7a, S3-0b |
+| `losecustom` | Custom's switches are not saved | S3-1a, S3-1b, S3-1d, S3-0b |
+| `oldclear` | No `boardMode` key reads as Clear | S3-1c, S3-1d, S3-7b, S3-7c, S3-8 |
+| `norows` | Custom shows no switch rows | S3-1d |
+| `picturechooser` | The chooser's boards use installed pictures | S3-7a |
+| `deadpad` | The pad does nothing in the chooser | S3-7b |
+| `everyduel` | The chooser opens at every duel | S3-7c, S3-8, S3-9 |
+| `gentlefast` | A hit's hold is cut by half when Gentle hits are on | S3-9 |
+| `pausethrough` | Pad Start and Terms (View) reach the duel under the chooser | S3-7b |
+| `tabsclassic` | Old `playableTabs` 1 reads as Classic | S3-1c, S3-7b, S3-8 |
+| `dismissclassic` | Dismissing the chooser picks Classic (the rule before 2026-12-20) | S3-7b, S3-8 |
+| `plateonart` | The plate sits at mid-card | S3-2a |
+| `platenolevel` | The plate drops its Level part | S3-2b |
+| `largeeverywhere` | Hand cards get the plate | S3-2c |
+| `glyphtag` | The action tag is the old ▶ glyph | S3-4, S3-6b, S3-7a, S3-8 |
+| `labelleak` | The opponent's set cards get a label | S3-6 |
+| `leakclassic` | Classic draws the pill and Large labels | S3-0, S3-0b, S3-3a, S3-5a |
+| `smalllabels` | Large labels are ignored | S3-0b, S3-3a, S3-3b |
+| `doublescale` | Card text size multiplies a Large label's size again | S3-3b |
+| `nopill` | The turn header pill is never built | S3-0b, S3-5a, S3-5b |
+| `pillearly` | The pill reads the board, not the turn shown | S3-5a, S3-5b |
+| `alwaysplay` | The action word is always "CAN PLAY" | S3-6b |
+| `gentleshake` | Gentle hits still shake | S3-10 |
+| `noredraw` | A change of the setting waits for the next render | S3-0b |
+| `ghostplate` | The summon form's ghost cards wear the plate | S3-2d |
 
 ### Reveal check switches
 

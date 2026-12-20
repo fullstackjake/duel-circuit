@@ -1200,6 +1200,7 @@ namespace YgoCampaign.Game
         private void Flash(float delay, Color color, float duration)
         {
             if (!FxSettings.Flashes) return;
+            DebugFlashes++;
             var img = Ui.Image(Ui.Stretched("Flash", _layer, Vector2.zero, Vector2.one), WithAlpha(color, 0));
             img.raycastTarget = false;
             Animate(delay, Mathf.Max(0.05f, duration), k => img.color = WithAlpha(color, 0.45f * (1 - k)), () => UnityEngine.Object.Destroy(img.gameObject));
@@ -1291,8 +1292,9 @@ namespace YgoCampaign.Game
                     label.rectTransform.anchoredPosition = new Vector2(0, s * 300 * k);
                 }, () => UnityEngine.Object.Destroy(strip.gameObject));
             }
-            Flash(delay + 0.2f * duration, Color.white, 0.4f * duration);
-            Shake(delay + 0.2f * duration, 0.5f * duration, 22);
+            // Hit effects, Gentle (JAK-96): the final blow neither flashes the screen nor shakes the board; its time is the same.
+            if (!GentleFlash) Flash(delay + 0.2f * duration, Color.white, 0.4f * duration);
+            if (!GentleShake) Shake(delay + 0.2f * duration, 0.5f * duration, 22);
             BigText("FINISHED", Color.white, delay + 0.6f * duration, 0.8f * duration, 0);
             return duration;
         }
@@ -1826,8 +1828,9 @@ namespace YgoCampaign.Game
                 var why = kind == DuelEventKind.Damage && inBattle ? LpChange.Battle : LpChange.None;
                 AtTime(delay, () => _board.StartHit(player, kind, amount, why, Tempo));
             }
-            if (e.Kind == DuelEventKind.Damage && e.Amount >= 1000) Shake(delay, 0.35f * Tempo, Mathf.Min(18, e.Amount / 250f));
-            if (e.Kind == DuelEventKind.Damage && (e.Player == _board.HumanSeat || e.Amount >= 2000)) Flash(delay, new Color(0.9f, 0.1f, 0.1f), 0.5f * Tempo);
+            // Hit effects, Gentle (JAK-96): a hit neither shakes the board nor flashes the screen. Nothing else of it changes.
+            if (e.Kind == DuelEventKind.Damage && e.Amount >= 1000 && !GentleShake) Shake(delay, 0.35f * Tempo, Mathf.Min(18, e.Amount / 250f));
+            if (e.Kind == DuelEventKind.Damage && (e.Player == _board.HumanSeat || e.Amount >= 2000) && !GentleFlash) Flash(delay, new Color(0.9f, 0.1f, 0.1f), 0.5f * Tempo);
             if (e.Kind == DuelEventKind.Damage && _board.LifePoints(e.Player) <= 0) return duration * 0.55f + FinalBlow(delay + duration * 0.3f);
             return duration * 0.55f;
         }
@@ -1871,9 +1874,19 @@ namespace YgoCampaign.Game
 
         // ---- Helpers ---------------------------------------------------------------------------------
 
+        /// <summary>Board display's Hit effects is Gentle (or Reduced motion): a hit's shake and screen flash are left out (JAK-96).
+        /// The check's mutant `gentleshake` keeps the shake.</summary>
+        private static bool GentleShake => BoardDisplay.GentleHits && BoardView.DebugStage1Mutant != "gentleshake";
+        private static bool GentleFlash => BoardDisplay.GentleHits;
+
+        /// <summary>For checks: board shakes and screen flashes started since the app began (each counted as it is set going).</summary>
+        public int DebugShakes { get; private set; }
+        public int DebugFlashes { get; private set; }
+
         private void Shake(float delay, float duration, float strength)
         {
             if (!FxSettings.Shake) return;
+            DebugShakes++;
             Animate(delay, duration, t =>
             {
                 var falloff = 1 - t;

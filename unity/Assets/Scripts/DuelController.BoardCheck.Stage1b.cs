@@ -671,8 +671,10 @@ namespace YgoCampaign.Game
                     var words = Ui.HintTextRect(t);
                     var prt = plate.rectTransform;
                     var plateLocal = new Rect((Vector2)prt.localPosition - prt.sizeDelta / 2, prt.sizeDelta);
-                    var grown = Rect.MinMaxRect(words.xMin - 8, words.yMin - 3, words.xMax + 8, words.yMax + 3);
-                    if (!Inside(grown, plateLocal, 0.01f)) problems.Add($"{what}: plate {Fmt(plateLocal)} does not hold the words grown by (8, 3) {Fmt(grown)}");
+                    // JAK-96: a Large pile label's plate has no room above and below (the pile over it is 1 unit away), so it grows by (8, 0).
+                    float growY = BoardDisplay.LargeLabels && what.Contains(" pile ") ? 0 : 3;
+                    var grown = Rect.MinMaxRect(words.xMin - 8, words.yMin - growY, words.xMax + 8, words.yMax + growY);
+                    if (!Inside(grown, plateLocal, 0.01f)) problems.Add($"{what}: plate {Fmt(plateLocal)} does not hold the words grown by (8, {growY}) {Fmt(grown)}");
                     var glyphs = BoardView.GlyphRect(t);
                     var onScreen = BoardView.ScreenRect(prt);
                     if (!Inside(glyphs, onScreen, 2f)) problems.Add($"{what}: drawn words {Fmt(glyphs)} outside the plate {Fmt(onScreen)}");

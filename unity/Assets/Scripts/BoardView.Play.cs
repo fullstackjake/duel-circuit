@@ -166,6 +166,7 @@ namespace YgoCampaign.Game
             }
             if (_headerRt.Find("Menu") is Transform menuButton) menuButton.gameObject.SetActive(!_attract);
             _handsRoot.SetActive(!_humanMode && !_attract);
+            RefreshHeaderPill(); // the turn header pill: the play layout's only, with Board display's Turn header (JAK-96)
         }
 
         private bool _attract;
@@ -387,7 +388,7 @@ namespace YgoCampaign.Game
         /// <summary>The lesson menu's keys (Up / Down, Enter), each frame while it's open; Esc is the controller's (DuelController.Lessons).</summary>
         private void LessonMenuKeys()
         {
-            if (_lessonMenu == null || _lessonMenuRows.Count == 0) return;
+            if (_lessonMenu == null || _lessonMenuRows.Count == 0 || BoardChooser.Blocking) return; // (the chooser's keys are its own)
             DropUiSelection(); // its keys are these alone: the EventSystem's arrows and Submit stay off while it's open
 #if ENABLE_INPUT_SYSTEM
             var k = UnityEngine.InputSystem.Keyboard.current;

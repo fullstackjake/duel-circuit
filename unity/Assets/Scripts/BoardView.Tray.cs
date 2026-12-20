@@ -873,8 +873,14 @@ namespace YgoCampaign.Game
                 uint pos = e.Position != 0 ? e.Position : 0x1u;
                 var field = new FieldCard { Code = e.Code, Position = pos, Type = info?.Type ?? 0, Level = (info?.Level ?? 0) & 0xff, Attack = info?.Attack ?? 0, Defense = info?.Defense ?? 0 };
                 int zone = e.Zone;
-                var view = CardView.Create(_formRoot!, MonsterZone(p, zone), CardView.FieldSize, field, info, p, true, ShowInfo,
-                    onClick: () => FormZoneClicked(zone), flip: p == 1);
+                // Large stats are for cards on the field (design note, decision 8): a ghost is a preview, so it is drawn without the
+                // stat plate (as Board display with Large stats off; everything else as set, so Classic draws it as before).
+                var noPlate = BoardDisplay.Current;
+                noPlate.LargeStats = DebugStage1Mutant == "ghostplate" && noPlate.LargeStats; // (the check's mutant: ghosts wear the plate)
+                CardView view;
+                using (BoardDisplay.As(noPlate))
+                    view = CardView.Create(_formRoot!, MonsterZone(p, zone), CardView.FieldSize, field, info, p, true, ShowInfo,
+                        onClick: () => FormZoneClicked(zone), flip: p == 1);
                 view.name = $"Ghost{zone}";
                 var rt = (RectTransform)view.transform;
                 var ghostGroup = view.gameObject.AddComponent<CanvasGroup>();

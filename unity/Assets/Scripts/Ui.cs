@@ -411,6 +411,8 @@ namespace YgoCampaign.Game
     {
         public Text Text = null!;
         public Image Plate = null!;
+        /// <summary>This plate's own padding (null: <see cref="Ui.HintPlatePadding"/>). Set it, then the plate refits (JAK-96: Large pile labels).</summary>
+        public Vector2? Padding;
 
         private static readonly TextGenerator Gen = new TextGenerator();
 
@@ -496,7 +498,7 @@ namespace YgoCampaign.Game
             if (!show) return;
             DebugMeasures++;
             var r = TextRect(Text);
-            var pad = Ui.HintPlatePadding;
+            var pad = Padding ?? Ui.HintPlatePadding;
             var plate = Plate.rectTransform;
             var size = new Vector2(Mathf.Min(r.width + 2 * pad.x, _fitBox.width), r.height + 2 * pad.y);
             if (plate.sizeDelta != size) plate.sizeDelta = size;

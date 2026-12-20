@@ -92,6 +92,7 @@ namespace YgoCampaign.Game
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // keep the duel going while another window has focus
             _cardPack ??= CardPack.Load(Path.Combine(Application.streamingAssetsPath, "cards.bin"));
+            BoardChooser.Cards = _cardPack; // the Board display chooser's little boards (JAK-96)
             StartupLog.Mark("cards loaded");
             _scripts = new FileScriptProvider(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")));
 
@@ -146,20 +147,22 @@ namespace YgoCampaign.Game
             _view.DevPanel = DeveloperMode && new[] { "-devpanel", "-boardcheck", "-replaycheck", "-tagcheck", "-fxshots", "-matcheck", "-autoshot", "-autoshot-end", "-autoclick" }
                 .Any(a => Array.IndexOf(launch, a) >= 0);
             _view.DevPanelClicked += ToggleDevPanel;
-            _view.SettingsClicked += () => { _settingsFromDuel = true; _pausedBeforeSettings = _paused; _paused = true; UpdateControls(); _settings.Open(); };
+            _view.SettingsClicked += () => { if (BoardChooser.Blocking) return; _settingsFromDuel = true; _pausedBeforeSettings = _paused; _paused = true; UpdateControls(); _settings.Open(); };
             _view.IsPaused = () => _paused;
             // Screens over the board (a story, the menu, Settings): the board's keys (Space, P, B, E) are theirs then.
             _view.KeysElsewhere = () => _storyScreen.IsOpen || _menu.IsOpen || _settings.IsOpen || _about.IsOpen || _import.IsOpen || _editor.IsOpen || _shop.IsOpen
-                                       || (_album != null && _album.IsOpen) || (_scorebook != null && _scorebook.IsOpen) || LessonPreparing;
+                                       || (_album != null && _album.IsOpen) || (_scorebook != null && _scorebook.IsOpen) || LessonPreparing
+                                       || BoardChooser.Blocking; // the Board display chooser (JAK-96) reads its own keys
             _view.CanConcede = () => _runner != null && !_runner.IsFinished && _human != null && _watching == null && _lessonJudge == null;
             _view.Concede = ConcedeDuel;
             _view.CanSkipTurn = CanSkipTurn;
-            _view.SkipTurnClicked += StartSkip;
-            _view.PauseClicked += () => { _paused = !_paused; UpdateControls(); };
-            _view.StepClicked += () => { _paused = true; _stepRequested = true; UpdateControls(); };
-            _view.SpeedChanged += delta => { speedIndex = Mathf.Clamp(speedIndex + delta, 0, Speeds.Length - 1); UpdateControls(); };
+            _view.SkipTurnClicked += () => { if (!BoardChooser.Blocking) StartSkip(); }; // (the chooser holds every duel control: JAK-96)
+            _view.PauseClicked += () => { if (BoardChooser.Blocking) return; _paused = !_paused; UpdateControls(); };
+            _view.StepClicked += () => { if (BoardChooser.Blocking) return; _paused = true; _stepRequested = true; UpdateControls(); };
+            _view.SpeedChanged += delta => { if (BoardChooser.Blocking) return; speedIndex = Mathf.Clamp(speedIndex + delta, 0, Speeds.Length - 1); UpdateControls(); };
             _view.RematchClicked += () =>
             {
+                if (BoardChooser.Blocking) return;
                 // A replay (a lesson, or one from the Replays browser) has no rematch: it would play the last real duel again.
                 if (_watching != null) return;
                 if (DuelToolRefused("Rematch")) return; // a campaign duel isn't played again from the developer panel
@@ -543,7 +546,7 @@ namespace YgoCampaign.Game
                 WatchReplay(replay, replay.OpenAt);
                 if (replay.OpenAt > 0) _view.AppendLog($"The code opens at turn {_board.Turn}. Press Play to watch from here, or Restart for the beginning.");
             };
-            _view.ReplaysClicked += () => { if (DuelToolRefused("Replays")) return; _paused = true; UpdateControls(); _browser.Open(); };
+            _view.ReplaysClicked += () => { if (BoardChooser.Blocking) return; if (DuelToolRefused("Replays")) return; _paused = true; UpdateControls(); _browser.Open(); };
             _view.SaveReplayClicked += SaveReplay;
             _view.CopyCodeClicked += () =>
             {
@@ -557,9 +560,10 @@ namespace YgoCampaign.Game
             };
             _view.RestartClicked += () => { if (_watching != null) WatchReplay(_watching, 0); };
             _view.BackClicked += () => { if (_watching != null) WatchReplay(_watching, Math.Max(0, _ticks - 1)); };
-            _view.NextTurnClicked += SkipToNextTurn;
+            _view.NextTurnClicked += () => { if (!BoardChooser.Blocking) SkipToNextTurn(); };
             _view.MomentsClicked += () =>
             {
+                if (BoardChooser.Blocking) return;
                 if (_watching == null) return;
                 if (_moments == null) { _view.AppendLog("Finding the key moments..."); return; }
                 _paused = true;
@@ -622,8 +626,8 @@ namespace YgoCampaign.Game
             };
             // Leaving a held alley duel, or an alley bracket duel, for the menu is a loss (DuelController.Alley, .Brackets);
             // any other campaign duel waits behind the menu, which keeps its other doors shut until it's over (.DevMode).
-            _view.MenuClicked += OpenMenuFromDuel;
-            _view.EscapeUnused += LessonEscape; // a lesson: Esc cancels its preparing, or leaves it (DuelController.Lessons)
+            _view.MenuClicked += () => { if (!BoardChooser.Blocking) OpenMenuFromDuel(); };
+            _view.EscapeUnused += () => { if (!BoardChooser.Blocking) LessonEscape(); }; // a lesson: Esc cancels its preparing, or leaves it (DuelController.Lessons); the chooser's Esc is its own
             _menu.MidDuel = () => CampaignDuelLive ? "Your duel is waiting." : null;
             _menu.CanConcede = () => _view.CanConcede?.Invoke() == true;
             // (A capsule duel live too: quitting mid-round loses the round. -capsulemutant quit drops it for the check's row.)
@@ -633,7 +637,7 @@ namespace YgoCampaign.Game
             // Gus's Scorebook (DuelController.Career): its screen, the wallet line's door, the Menu's item, the results' hook.
             InitCareer();
             StartupLog.Mark("scorebook set up");
-            _view.ResponsesClicked += CycleResponses;
+            _view.ResponsesClicked += () => { if (!BoardChooser.Blocking) CycleResponses(); };
             _view.HoldingAsk = HoldingAsk;
             _menu.FindInfo = code => _cardPack.Get(code);
             _menu.CampaignLine = () =>
@@ -733,13 +737,13 @@ namespace YgoCampaign.Game
             StartupLog.Mark("controller set up");
             _controller.Back += ControllerBack;
             // (An open Picker takes B, LB/RB, Y, Start and View itself: nothing under it acts. Picker.AnyOpen.)
-            _controller.Page += delta => { if (Picker.AnyOpen) return; _padActs++; if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
+            _controller.Page += delta => { if (Picker.AnyOpen || BoardChooser.Blocking) return; _padActs++; if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
             // Y: the deck editor's favorite; in a duel (the board in front), the full card reader for the card you're on, as R3
             // (JAK-116, owner 2026-12-12: it no longer opens the phase bar or skips; B does those now). The Highlight style's board
             // takes it first, for the framed card (BoardView.Pad).
             _controller.North += () =>
             {
-                if (Picker.AnyOpen) return;
+                if (Picker.AnyOpen || BoardChooser.Blocking) return;
                 _padActs++;
                 if (_scenes.UnlockShowing) _scenes.CardAction(); // an unlock card's action (REWARDS-UI 2.5)
                 // The shop in front (a pack it opens over the Album or the editor, its confirm): Y is the shop's, never the editor's
@@ -756,12 +760,12 @@ namespace YgoCampaign.Game
                 }
                 else if (_view.PadRoot is RectTransform board && PadFront(board)) _view.PadReadShown();
             };
-            _controller.Pause += () => { if (Picker.AnyOpen) return; _padActs++; if (!_editor.IsOpen) { _paused = !_paused; UpdateControls(); } };
+            _controller.Pause += () => { if (Picker.AnyOpen || (BoardChooser.Blocking && BoardView.DebugStage1Mutant != "pausethrough")) return; _padActs++; if (!_editor.IsOpen) { _paused = !_paused; UpdateControls(); } };
             // View: in the deck editor its More filters panel; in a duel the next explained term.
-            _controller.Terms += () => { if (Picker.AnyOpen) return; _padActs++; if (_recipeBook.IsOpen && !_album.IsOpen && !_storyScreen.IsOpen) _recipeBook.CycleOrder(+1); else if (_album.IsOpen) _album.ControllerLayout(); else if (_editor.IsOpen) _editor.ControllerMore(); else _view.NextTerm(); };
+            _controller.Terms += () => { if (Picker.AnyOpen || (BoardChooser.Blocking && BoardView.DebugStage1Mutant != "pausethrough")) return; _padActs++; if (_recipeBook.IsOpen && !_album.IsOpen && !_storyScreen.IsOpen) _recipeBook.CycleOrder(+1); else if (_album.IsOpen) _album.ControllerLayout(); else if (_editor.IsOpen) _editor.ControllerMore(); else _view.NextTerm(); };
             // R3 (Read card): in a duel, the full card reader for the card the detail shows, or closes it (the Highlight style's
             // board takes it first, for the framed card: BoardView.Pad).
-            _controller.Reader += () => { if (Picker.AnyOpen) return; _padActs++; if (!_editor.IsOpen && !_album.IsOpen && _view.PadRoot is RectTransform board && PadFront(board)) _view.PadReadShown(); };
+            _controller.Reader += () => { if (Picker.AnyOpen || BoardChooser.Blocking) return; _padActs++; if (!_editor.IsOpen && !_album.IsOpen && _view.PadRoot is RectTransform board && PadFront(board)) _view.PadReadShown(); };
             // The Cursor style's hint line over a duel says what B and Y do there (ControllerBindings.DuelLegend).
             ControllerSupport.DuelInFront = () => _human != null && !_editor.IsOpen && !_album.IsOpen && _view.PadRoot is RectTransform board && PadFront(board);
 #endif
@@ -838,6 +842,22 @@ namespace YgoCampaign.Game
             // `-cardtilt on|off`: the Card tilt setting for this run only.
             if (Arg("-cardtilt") is string cardTilt) FxSettings.CardTiltOverride = !cardTilt.Trim().Equals("off", StringComparison.OrdinalIgnoreCase);
             if (Array.IndexOf(args, "-noplaytabs") >= 0) FxSettings.PlayableTabsOverride = false;
+            // `-boarddisplay classic|clear|custom:<letters>`: the Board display setting for this run only (JAK-96).
+            if (Arg("-boarddisplay") is string boardDisplay && BoardDisplay.Parse(boardDisplay) is BoardDisplay.Switches boardSwitches) BoardDisplay.Override = boardSwitches;
+            // `-chooser [folder]`: the first-run Board display chooser may show on this check run (it never does otherwise). Its
+            // answer goes to a copy of the settings in memory, never to the saved ones. With a folder, the chooser's first
+            // opening is shot there and answered by a keyboard Right then Enter (a real launch's proof: DuelController.BoardChooserHook).
+            // Never with -boardcheck: its rows open the chooser themselves, and a pending chooser would hold the check's duel.
+            if (Array.IndexOf(args, "-chooser") >= 0 && Array.IndexOf(args, "-boardcheck") >= 0)
+                Debug.Log("board display: -chooser is ignored with -boardcheck (its rows open the chooser themselves; run -chooser on its own)");
+            else if (Array.IndexOf(args, "-chooser") >= 0)
+            {
+                _chooserOnChecks = true;
+                var chooserFolder = Arg("-chooser");
+                _chooserShots = chooserFolder != null && !chooserFolder.StartsWith("-", StringComparison.Ordinal) ? chooserFolder : null;
+                BoardDisplay.Store = ChooserStoreCopy(); // (always: a flag-driven run never writes the saved settings)
+            }
+            Debug.Log($"board display: {BoardDisplay.Describe()}, chooser {(BoardDisplay.Chosen ? "done" : "pending")}");
             if (Arg("-textsize") is string textSize && int.TryParse(textSize, out var size)) FxSettings.TextSizeOverride = Mathf.Clamp(size, 0, 2);
             // `-fxshots <folder>`: plays at normal speed and saves a screenshot of each kind of animation, then quits.
             var fxShots = Arg("-fxshots");
@@ -2623,6 +2643,10 @@ namespace YgoCampaign.Game
             _view.Render(_board);
                 if (_narrator != null) _view.ShowChain(_narrator.Chain.Links);
             UpdateControls();
+            // The Board display chooser (JAK-96): due before this duel's first step when you play a seat (every live duel passes
+            // here: Free Duel, the campaign's, the first duel of a new game, the Alley, the Road, the Cups, lessons, Rematch);
+            // never for a watched duel, a show or a replay (which never comes here). Opened by Update, once nothing covers the board.
+            _chooserDue = _human != null && _showDuel == null && !bracketWatch;
         }
 
         // ---- Gus's chain lessons ----------------------------------------------------------------------
@@ -3178,6 +3202,7 @@ namespace YgoCampaign.Game
                 || (_scorebook != null && _scorebook.IsOpen)
                 || _storyScreen.IsOpen // a story scene holds the duel until it's read
                 || (_title.IsOpen && !_title.InAttract)) return;
+            if (BoardChooserHook()) return; // the first-run Board display chooser, before the duel's first step (JAK-96)
             if (SkipStep()) return; // skipping the opponent's turn: it runs the duel itself
 
             // Waiting on you: nothing moves until you answer, then play resumes immediately.
@@ -3223,6 +3248,7 @@ namespace YgoCampaign.Game
                 if (_narrator != null) _view.ShowChain(_narrator.Chain.Links);
                 if (_board.Turn != _soundTurn && _view.Fx.Tempo > 0) { _soundTurn = _board.Turn; Sounds.Play("turn", 0.7f); }
                 _view.Fx.Play(_events);
+                if (_stage3aWatch) Stage3aAfterPlay(_events); // checks only (row S3-9 and `-boardmutant gentlefast`): off in every game
                 React();
                 StepShow();
                 _events.Clear();
@@ -5174,6 +5200,9 @@ namespace YgoCampaign.Game
             yield return BoardStage1Rows(folder, Report);
             yield return BoardStage1bRows(folder, Report); // U2's (DuelController.BoardCheck.Stage1b)
             yield return BoardStage2Rows(folder, Report); // JAK-95 stage 2's (DuelController.BoardCheck.Stage2)
+            yield return BoardStage3aRows(folder, Report); // JAK-96 stage 3's: the setting, Settings, the chooser (.Stage3a)
+            yield return BoardStage3bRows(folder, Report); // on the cards: the stat plate, set labels, action tags (.Stage3b)
+            yield return BoardStage3cRows(folder, Report); // on the board: Classic unchanged, labels, the pill, gentle hits (.Stage3c)
             Application.Quit();
         }
 
@@ -7120,6 +7149,7 @@ namespace YgoCampaign.Game
         private void ControllerBack()
         {
             if (Picker.AnyOpen) return; // B is the open Picker's close (it reads it), never also the screen's back
+            if (BoardChooser.Blocking) return; // B is the Board display chooser's "keep the board as it is" (it reads it)
             _padActs++;
             // The Scorebook (part E's screen) over everything it opens from: B closes it, as Esc does.
             if (_scorebook != null && _scorebook.IsOpen && !_storyScreen.IsOpen) { _scorebook.Close(); return; }
@@ -7153,6 +7183,85 @@ namespace YgoCampaign.Game
                 if (hold) PadHoldSkipStart();
 #endif
             }
+        }
+
+        // ---- The Board display chooser (JAK-96, docs/dev/BOARD-STAGE3-SPEC-2026-12-19.md part A) ----------------------------
+
+        /// <summary>The duel NewDuel just set up has a seat of yours and has not stepped yet: the chooser may open before it does.</summary>
+        private bool _chooserDue;
+        /// <summary>`-chooser`: the chooser may show on a check run; with a folder, its first opening is shot and answered.</summary>
+        private bool _chooserOnChecks;
+        private string? _chooserShots;
+        /// <summary>For checks (rows S3-7c, S3-8): the chooser may open on this check run, as with `-chooser`.</summary>
+        private bool _chooserInRows;
+        /// <summary>For checks: how many times the hook opened the chooser.</summary>
+        private int _chooserOpens;
+
+        /// <summary>
+        /// Called by Update once nothing covers the board, before the duel's step: opens the chooser the first time a duel of
+        /// yours is about to start (Board display not chosen yet), and holds the duel while it is open. True: the duel waits.
+        /// Not on a check run unless `-chooser` (or a row) asks; never for a watched duel or a replay.
+        /// </summary>
+        private bool BoardChooserHook()
+        {
+            if (BoardChooser.IsOpen) return true; // (the duel has not stepped: no prompt is answered meanwhile)
+            if (!_chooserDue) return false;
+            _chooserDue = false;
+            bool everyDuel = BoardView.DebugStage1Mutant == "everyduel"; // (the mutant: it opens at every duel)
+            if (_human == null || _watching != null || (BoardDisplay.Chosen && !everyDuel)) return false;
+            if (IsCheckRun && !_chooserOnChecks && !_chooserInRows) return false;
+            if (_view.PadRoot is not RectTransform board) return false;
+            _chooserOpens++;
+            Debug.Log($"board display: the chooser opens before duel {seed}'s first step (board display {BoardDisplay.Describe()})");
+            var modeBefore = BoardDisplay.Mode;
+            BoardChooser.Open(board, mode =>
+            {
+                Debug.Log($"board display: chose {mode}; now {BoardDisplay.Describe()}");
+                // The board in the mode picked (BoardDisplay.Changed redraws it too); a dismissal keeps the mode, so no redraw.
+                if (mode != modeBefore) _view.Render(_board);
+            });
+            if (_chooserShots != null) { var shots = _chooserShots; _chooserShots = null; StartCoroutine(ChooserLaunchProof(shots)); }
+            return true;
+        }
+
+        /// <summary>
+        /// `-chooser &lt;folder&gt;` on a real launch: the chooser's first opening shot as it is, then answered by a keyboard of
+        /// the check's own (Right, Enter: Clear), and the board shot after.
+        /// </summary>
+        private System.Collections.IEnumerator ChooserLaunchProof(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            yield return new WaitForSecondsRealtime(1.0f);
+            yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "chooser-launch-open.png"));
+            var layout = BoardChooser.Current?.DebugLayout;
+            Debug.Log($"board display: chooser launch proof: open {BoardChooser.IsOpen}, window {Screen.width}x{Screen.height}, layout {layout}");
+#if ENABLE_INPUT_SYSTEM
+            var keys = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>("ChooserLaunchKeys");
+            foreach (var key in new[] { UnityEngine.InputSystem.Key.RightArrow, UnityEngine.InputSystem.Key.Enter })
+            {
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(keys, new UnityEngine.InputSystem.LowLevel.KeyboardState(key));
+                for (int i = 0; i < 3; i++) yield return null;
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(keys, new UnityEngine.InputSystem.LowLevel.KeyboardState());
+                for (int i = 0; i < 3; i++) yield return null;
+            }
+            UnityEngine.InputSystem.InputSystem.RemoveDevice(keys);
+#endif
+            yield return new WaitForSecondsRealtime(1.5f);
+            yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "chooser-launch-after.png"));
+            Debug.Log($"board display: chooser launch proof: after Right, Enter: open {BoardChooser.IsOpen}, chosen {BoardDisplay.Chosen}, "
+                      + $"now {BoardDisplay.Describe()}, duel stepped {_ticks} ticks");
+        }
+
+        /// <summary>The saved Board display settings copied into memory: a check run with `-chooser` answers into the copy.</summary>
+        private static BoardDisplay.IStore ChooserStoreCopy()
+        {
+            var copy = new BoardDisplay.MemoryStore();
+            foreach (var key in BoardDisplay.Keys)
+                if (PlayerPrefs.HasKey(key)) copy.Values[key] = PlayerPrefs.GetInt(key, 0);
+            Debug.Log($"board display: -chooser: the setting is read from the saved one and answered in memory ({copy.Values.Count} keys copied)");
+            return copy;
         }
 
         /// <summary>The duel board is the screen in front (nothing over its middle: no menu, campaign screen, editor...).</summary>

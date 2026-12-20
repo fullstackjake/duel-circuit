@@ -29,8 +29,8 @@ namespace YgoCampaign.Game
         private static readonly (string name, string rows)[] BoardStage2MutantNames =
         {
             ("fivebanners", "S2-1a, S2-4a"), ("longbanner", "S2-1b, S2-1a, S2-5"), ("allred", "S2-2a, S2-2b"),
-            ("oldwords", "S2-2b, S2-1a, S1-4a, S1-4d"), ("oldlane", "S2-3"), ("nopulse", "S2-4a, S2-5, S2-6"),
-            ("alwayspulse", "S2-4b, S2-1a, S2-4a, S2-6"), ("sweepcalm", "S2-5"), ("ffbanner", "S2-6, S1-4d"), ("goldtitle", "S2-7"),
+            ("oldwords", "S2-2b, S2-1a, S1-4a, S1-4d"), ("oldlane", "S2-3"), ("nopulse", "S2-4a, S2-5, S2-6, S3-5b"),
+            ("alwayspulse", "S2-4b, S2-1a, S2-4a, S2-6, S3-5b"), ("sweepcalm", "S2-5, S3-5b"), ("ffbanner", "S2-6, S1-4d"), ("goldtitle", "S2-7"),
             ("playglow", "S2-4a"), ("youword", "S2-2b"),
         };
 

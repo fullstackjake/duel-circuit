@@ -82,8 +82,8 @@ namespace YgoCampaign.Game
                 if (i == current)
                     Ui.Text(Ui.Placed("Here", panel, new Vector2(x, 92), new Vector2(60, 30)), "▼", TextRole.Heading, Color.white).raycastTarget = false;
             }
-            Ui.Text(Ui.Placed("Keys", panel, new Vector2(0, -98), new Vector2(1000, 24)), "B: Battle Phase  ·  M: Main Phase 2  ·  E: end your turn  ·  Esc: cancel", TextRole.Caption,
-                new Color(1, 1, 1, 0.5f)).raycastTarget = false;
+            SizedLabel(Ui.Text(Ui.Placed("Keys", panel, new Vector2(0, -98), new Vector2(1000, 24)), "B: Battle Phase  ·  M: Main Phase 2  ·  E: end your turn  ·  Esc: cancel", TextRole.Caption,
+                new Color(1, 1, 1, 0.5f)), TextRole.Caption, "Keys").raycastTarget = false;
             Ui.Button(panel, "Cancel", new Vector2(0, -136), new Vector2(240, 44), ClosePhasePicker);
             root.SetAsLastSibling();
         }
@@ -289,6 +289,7 @@ namespace YgoCampaign.Game
             _header.text = HeaderText(_shownTurn, _shownTurnPlayer >= 0 && _shownTurnPlayer < _names.Length ? _names[_shownTurnPlayer] : "", _shownPhase, _replayMode);
             UpdatePhaseButton();
             SetActivePanel(_shownTurn == 0 ? -1 : _shownTurnPlayer);
+            UpdateHeaderPill(); // the turn header pill reads the same shown turn, on the same frame (JAK-96)
         }
 
         /// <summary>
@@ -485,6 +486,7 @@ namespace YgoCampaign.Game
                 _headerPulse.enabled = on && (!_playLayout || DebugStage1Mutant == "playglow");
                 _headerPulse.color = new Color(ring.r, ring.g, ring.b, 0.28f * g);
             }
+            PulseHeaderPill(on ? g : 0, grow); // the turn header pill pulses with the ring (JAK-96)
         }
     }
 }

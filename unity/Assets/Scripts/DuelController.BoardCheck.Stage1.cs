@@ -28,10 +28,10 @@ namespace YgoCampaign.Game
         /// </summary>
         private static readonly (string name, string rows)[] BoardStage1MutantNames =
         {
-            ("twonumbers", "S1-2a"), ("nosword", "S1-2a"), ("keephits", "S1-2c"), ("endphase", "S1-4a, S1-4e, S1-4f, S2-4b"), ("midfield", "S1-2b"), ("keepold", "S1-2c"), ("motion", "S1-2d"),
+            ("twonumbers", "S1-2a, S1-2b, S1-2c, S1-2d, S1-2f"), ("nosword", "S1-2a, S1-2e"), ("keephits", "S1-2c"), ("endphase", "S1-4a, S1-4e, S1-4f, S2-4b"), ("midfield", "S1-2b"), ("keepold", "S1-2c"), ("motion", "S1-2d"),
             ("earlyring", "S1-4a"), ("nosync", "S1-4b, S1-4f, S2-6"), ("stalecallout", "S1-5a, S1-5b"), ("overdraw", "S1-5c"), ("dash", "S1-7a, S1-4a"),
-            ("oldlog", "S1-3"), ("zonenumbers", "S1-3"), ("sixletters", "S1-6"), ("oldbubble", "S1-7b"), ("brightfield", "S1-7c"),
-            ("noplate", "S1-8a, S1-8b"),
+            ("oldlog", "S1-3"), ("zonenumbers", "S1-3"), ("sixletters", "S1-6, S1-6c"), ("oldbubble", "S1-7b"), ("brightfield", "S1-7c"),
+            ("noplate", "S1-8a, S1-8b, S3-3a"),
             // The leftovers (JAK-126, JAK-127).
             ("oldbanner", "S1-4d, S2-6"), ("jumpend", "S1-4e"), ("lpdelta", "S1-2e"), ("grazebar", "S1-2f"), ("narrowwho", "S1-6c"), ("longname", "S1-6d"),
             ("latchend", "S1-4f, S1-4e, S2-4b"),
@@ -45,7 +45,7 @@ namespace YgoCampaign.Game
             Ygo.Engine.Interactive.DuelText.DebugZoneNumbers = name == "zonenumbers";
             if (name.Length == 0) return;
             // One switch for both stages: stage 2's names (JAK-95) are DuelController.BoardCheck.Stage2's.
-            var all = BoardStage1MutantNames.Concat(BoardStage2MutantNames).ToList();
+            var all = BoardStage1MutantNames.Concat(BoardStage2MutantNames).Concat(BoardStage3aMutantNames).Concat(BoardStage3bMutantNames).Concat(BoardStage3cMutantNames).ToList();
             var known = all.FirstOrDefault(m => m.name == name);
             Debug.Log(known.name != null
                 ? $"board check: mutant {name}: row {known.rows} must fail"

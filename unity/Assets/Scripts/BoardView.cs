@@ -801,8 +801,8 @@ namespace YgoCampaign.Game
             Ui.Image(panel, Ui.Hex("#161B27"));
             Typography.Strong(Ui.Text(Ui.Placed("Title", panel, new Vector2(-150, 420), new Vector2(560, 40)), "KEY MOMENTS", TextRole.Heading, Color.white, TextAnchor.MiddleLeft));
             Ui.Button(panel, "Close", new Vector2(370, 420), new Vector2(110, 38), CloseMoments);
-            Ui.Text(Ui.Placed("Hint", panel, new Vector2(0, 388), new Vector2(840, 24)),
-                "Click a moment to jump to just before it; press Pause / Step or wait to see it happen.", TextRole.Caption, new Color(0.75f, 0.78f, 0.86f), TextAnchor.MiddleLeft);
+            SizedLabel(Ui.Text(Ui.Placed("Hint", panel, new Vector2(0, 388), new Vector2(840, 24)),
+                "Click a moment to jump to just before it; press Pause / Step or wait to see it happen.", TextRole.Caption, new Color(0.75f, 0.78f, 0.86f), TextAnchor.MiddleLeft), TextRole.Caption, "Hint moments");
             var viewport = Ui.Placed("View", panel, new Vector2(0, -40), new Vector2(860, 780));
             Ui.Image(viewport, new Color(0, 0, 0, 0.001f));
             viewport.gameObject.AddComponent<RectMask2D>();
@@ -1082,6 +1082,7 @@ namespace YgoCampaign.Game
             // A paused duel of yours says so, and a click resumes it (your own duels have no Pause button).
             Ui.Clickable(_waiting.rectTransform, () => { if (IsPaused?.Invoke() == true) PauseClicked?.Invoke(); });
             Ui.HintPlate(_waiting); // a dark plate under it, so it reads on a bright mat (JAK-94 item 8)
+            SizedLabel(_waiting, TextRole.Small, "Waiting"); // Label size (JAK-96): 16, Large 18
 
             // Duelist panels (BoardView.Panel): an angular HUD frame per duelist at the field's left edge.
             BuildPanels();
@@ -1202,6 +1203,7 @@ namespace YgoCampaign.Game
             };
 #endif
             InitPad(); // the controller's Highlight style on the board (BoardView.Pad)
+            HookBoardDisplay(); // the Board display setting redraws the board when it changes (BoardView.Display, JAK-96)
         }
 
         /// <summary>The living mat (painted per duelist, Field Spell art) under framed zone slots.</summary>
@@ -1881,7 +1883,7 @@ namespace YgoCampaign.Game
             var dim = Ui.Image(root, new Color(0, 0, 0, 0.78f));
             Ui.Clickable((RectTransform)dim.transform, () => { if (!JustOpened) ClosePileViewer(); });
             Typography.Strong(Ui.Text(Ui.Placed("Title", root, new Vector2(0, 420), new Vector2(1200, 50)), title, TextRole.Heading, Color.white));
-            Ui.Text(Ui.Placed("Hint", root, new Vector2(0, 382), new Vector2(1200, 30)), "Click a card to use it · hover to read it · Cancel to go back", TextRole.Small, new Color(1, 1, 1, 0.55f));
+            SizedLabel(Ui.Text(Ui.Placed("Hint", root, new Vector2(0, 382), new Vector2(1200, 30)), "Click a card to use it · hover to read it · Cancel to go back", TextRole.Small, new Color(1, 1, 1, 0.55f)), TextRole.Small, "Hint picker");
             var view = Ui.Placed("View", root, new Vector2(0, -10), new Vector2(1240, 680));
             Ui.Image(view, new Color(0, 0, 0, 0.001f));
             view.gameObject.AddComponent<RectMask2D>();
@@ -1910,8 +1912,14 @@ namespace YgoCampaign.Game
                     LinkRating = OrPrinted(live?.LinkRating ?? 0, info), Attack = live?.Attack ?? info?.Attack ?? 0, Defense = live?.Defense ?? info?.Defense ?? 0,
                     Position = Ygo.Engine.Position.FaceUpAttack, IsPublic = true,
                 };
-                CardView.Create(content, center, size, shown, info, HumanSeat, true, ShowInfo, offField: true,
-                    onClick: () => { ClosePileViewer(); Prompt.ClickChoice(index); }, highlight: true, onRightClick: () => PinCard(info));
+                var word0 = CardView.ActionWord;
+                CardView.ActionWord = ActionWordNow(); // "TARGET" while the decision picks cards (JAK-96)
+                try
+                {
+                    CardView.Create(content, center, size, shown, info, HumanSeat, true, ShowInfo, offField: true,
+                        onClick: () => { ClosePileViewer(); Prompt.ClickChoice(index); }, highlight: true, onRightClick: () => PinCard(info));
+                }
+                finally { CardView.ActionWord = word0; }
                 var label = choice.Verb.Length > 0 ? choice.Verb : choice.Label;
                 // A pick already made says so in words too, not only by colour (JAK-97).
                 if (Prompt.IsSelected(index) && !DebugOldPicked) label = "✓ Picked";
@@ -1989,7 +1997,7 @@ namespace YgoCampaign.Game
             // The second click of a double-click lands here: it doesn't close what the first one opened.
             Ui.Clickable((RectTransform)dim.transform, () => { if (!JustOpened) ClosePileViewer(); });
             Typography.Strong(Ui.Text(Ui.Placed("Title", root, new Vector2(0, 420), new Vector2(1200, 50)), $"{title}  ({cards.Count})", TextRole.Heading, Color.white));
-            Ui.Text(Ui.Placed("Hint", root, new Vector2(0, 382), new Vector2(1200, 30)), "Hover a card to read it · scroll for more · click outside or press Esc to close", TextRole.Small, new Color(1, 1, 1, 0.55f));
+            SizedLabel(Ui.Text(Ui.Placed("Hint", root, new Vector2(0, 382), new Vector2(1200, 30)), "Hover a card to read it · scroll for more · click outside or press Esc to close", TextRole.Small, new Color(1, 1, 1, 0.55f)), TextRole.Small, "Hint viewer");
             var view = Ui.Placed("View", root, new Vector2(0, -30), new Vector2(1240, 760));
             Ui.Image(view, new Color(0, 0, 0, 0.001f));
             view.gameObject.AddComponent<RectMask2D>();
@@ -2162,7 +2170,18 @@ namespace YgoCampaign.Game
                 return;
             }
             _renderPending = null;
+            // The action tags' word for the cards built now: "TARGET" while the decision picks cards, else "CAN PLAY"; put
+            // back after (JAK-96).
+            var actionWord0 = CardView.ActionWord;
+            CardView.ActionWord = ActionWordNow();
+            try { RenderBoard(board, deferTurnDisplay); }
+            finally { CardView.ActionWord = actionWord0; }
+        }
+
+        private void RenderBoard(BoardState board, bool deferTurnDisplay)
+        {
             PadBeforeRender(); // which card the controller's focus is on (BoardView.Pad)
+            _lastRenderDeferred = deferTurnDisplay;
             DebugRenders++;
             _boardVersion++;
             _lastBoard = board;
@@ -2289,7 +2308,8 @@ namespace YgoCampaign.Game
                 _logLines.Enqueue(LogStyled(part));
                 while (_logLines.Count > MaxLogLines) _logLines.Dequeue();
             }
-            _log.fontSize = UiTheme.Size(TextRole.Small, reading: true);
+            _log.fontSize = LogFontSize(); // Small x Card text size; Large labels: at least 18, never the product (JAK-96)
+            _logSized = true;
             FitLog();
         }
 
@@ -3094,6 +3114,8 @@ namespace YgoCampaign.Game
 
         private void UpdateKeys()
         {
+            // The first-run Board display chooser over the duel takes every key (its Esc, arrows and Enter are its own, JAK-96).
+            if (BoardChooser.Blocking) return;
 #if ENABLE_INPUT_SYSTEM
             var keys = UnityEngine.InputSystem.Keyboard.current;
             // (Not while the deck editor is open over the duel, or left it with this Esc: that Esc is the editor's.)
@@ -3180,6 +3202,20 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>Where the card's centre rests in the fan (world space), lifted or not.</summary>
+        /// <summary>
+        /// For checks (BoardView.DebugDump): the card's resting pose in the fan, local to world, whatever its lift is now (false:
+        /// never lifted, so it rests where it is; or being dragged).
+        /// </summary>
+        internal bool DebugRestingPose(out UnityEngine.Matrix4x4 restingToWorld)
+        {
+            restingToWorld = UnityEngine.Matrix4x4.identity;
+            if (!_started || _dragging || transform.parent == null) return false;
+            var rt = (UnityEngine.RectTransform)transform;
+            var local = rt.localPosition + (UnityEngine.Vector3)(_home - rt.anchoredPosition);
+            restingToWorld = transform.parent.localToWorldMatrix * UnityEngine.Matrix4x4.TRS(local, _homeRotation, UnityEngine.Vector3.one);
+            return true;
+        }
+
         public UnityEngine.Vector3 RestingCenter()
         {
             if (_homeHit != null) return _homeHit.TransformPoint(_homeHit.rect.center);

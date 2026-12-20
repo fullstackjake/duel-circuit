@@ -805,6 +805,20 @@ namespace YgoCampaign.Game
                 else Ui.Text(Ui.Box(rt, 1160, 0, 500, 94), value, TextRole.Body, Color.white, TextAnchor.MiddleRight);
                 y += 104;
             }
+            // A Board display switch's row (JAK-96, design note A): inset under "Board display", a step darker, its name a size
+            // smaller; its value button in the same column as every row's (x 1260..1660 of the list).
+            void SubRow(string name, string value, string help, Action change)
+            {
+                var rt = Ui.Box(_rows, 48, y, 1652, 94);
+                Ui.Image(rt, Ui.Hex("#151A27"));
+                Typography.Strong(Ui.Text(Ui.Box(rt, 30, 10, 500, 38), name, TextRole.Subhead, Color.white, TextAnchor.MiddleLeft));
+                Ui.Text(Ui.Box(rt, 30, 50, 1052, 40), help, TextRole.Small, new Color(0.72f, 0.76f, 0.86f), TextAnchor.UpperLeft);
+                _padRows.Add((name, rt));
+                var button = Ui.BoxButton(rt, 1212, 19, 400, 56, value, () => { change(); Refresh(); }, TextRole.Label);
+                _rowValue[rt] = (RectTransform)button.transform;
+                _rowSteps[rt] = (() => { Sounds.Play("click"); change(); Refresh(); }, () => { Sounds.Play("click"); change(); Refresh(); }, false);
+                y += 104;
+            }
             void Times(int n, Action step) { for (int i = 0; i < n; i++) step(); }
             Heading("GAME");
             var foils = CardFoil.ModeLabel.Replace("Foils: ", "");
@@ -833,6 +847,7 @@ namespace YgoCampaign.Game
                 () => { DuelController.ResponseSetting = DuelController.ResponseSetting switch { Ygo.Engine.Interactive.ResponseMode.Auto => Ygo.Engine.Interactive.ResponseMode.On, Ygo.Engine.Interactive.ResponseMode.On => Ygo.Engine.Interactive.ResponseMode.Off, _ => Ygo.Engine.Interactive.ResponseMode.Auto }; },
                 () => { DuelController.ResponseSetting = DuelController.ResponseSetting switch { Ygo.Engine.Interactive.ResponseMode.Auto => Ygo.Engine.Interactive.ResponseMode.Off, Ygo.Engine.Interactive.ResponseMode.Off => Ygo.Engine.Interactive.ResponseMode.On, _ => Ygo.Engine.Interactive.ResponseMode.Auto }; });
             Heading("DUEL PRESENTATION");
+            BoardDisplayRows(Row, SubRow, () => y, OnOff);
             Row("Repeated animations", FxSettings.ShorterRepeats ? "Shorter" : "Full every time",
                 "Summon scenes and spotlights play in full the first time in a duel and quicker after; an ace's cut-in plays once.",
                 () => FxSettings.ShorterRepeats = !FxSettings.ShorterRepeats);
@@ -858,9 +873,6 @@ namespace YgoCampaign.Game
             Row("Card term help", OnOff(FxSettings.CardTermHelp),
                 "Card-text terms (Quick Effect, once per turn, negate the activation...) in blue in the card detail; point at one to see what it means.",
                 () => FxSettings.CardTermHelp = !FxSettings.CardTermHelp);
-            Row("Playable card tabs", OnOff(FxSettings.PlayableTabs),
-                "A gold ▶ tab above every card you can play right now, besides the gold border, so they stand out without relying on color.",
-                () => FxSettings.PlayableTabs = !FxSettings.PlayableTabs);
             Heading("SOUND AND SCREEN");
             int soundFirst = _rows.childCount;
             y = SettingsSound.Build(_rows, y, Refresh);
@@ -906,6 +918,70 @@ namespace YgoCampaign.Game
                 ControllerBindings.Reset, steps: false);
             _rows.sizeDelta = new Vector2(0, y + 48);
         }
+
+        /// <summary>
+        /// Board display (JAK-96, design note A): its row first under DUEL PRESENTATION, stepping Classic, Clear, Custom; in
+        /// Custom its six switches under it (the old "Playable card tabs" row is Custom's Action tags now), with a rule down
+        /// their left edge. Stepping into Custom the first time starts its switches from what was showing (MakeCustom).
+        /// </summary>
+        private void BoardDisplayRows(Action<string, string, string, Action?, Action?, bool> row, Action<string, string, string, Action> subRow,
+            Func<float> y, Func<bool, string> onOff)
+        {
+            static void StepMode(int by)
+            {
+                var next = (BoardMode)(((int)BoardDisplay.Mode + by + 3) % 3);
+                if (next == BoardMode.Custom && !BoardDisplay.CustomSaved) BoardDisplay.MakeCustom();
+                else BoardDisplay.Mode = next;
+            }
+            var mode = BoardDisplay.Mode;
+            row("Board display", BoardDisplay.Name(mode),
+                "How the duel board looks. Classic keeps it as it is. Clear makes stats, labels and tags bigger where they are hard to read. "
+                + "Custom lets you switch each part on or off.",
+                () => StepMode(+1), () => StepMode(-1), true);
+            if (mode != BoardMode.Custom || BoardView.DebugStage1Mutant == "norows") return; // (the mutant: Custom shows no switch rows)
+            float top = y();
+            static void Flip(Func<BoardDisplay.Switches, BoardDisplay.Switches> change) => BoardDisplay.Custom = change(BoardDisplay.Custom);
+            var c = BoardDisplay.Custom;
+            subRow("Card stats", c.LargeStats ? "Large" : "Small",
+                "Large puts Level, ATK and DEF in one bigger plate on the bottom edge of each card on the field. It never covers a card's art or name.",
+                () => Flip(s => { s.LargeStats = !s.LargeStats; return s; }));
+            subRow("Label size", c.LargeLabels ? "Large" : "Standard",
+                "Larger words under the piles, in the decision panel, on the waiting line, in the duel log and in the board's hints.",
+                () => Flip(s => { s.LargeLabels = !s.LargeLabels; return s; }));
+            subRow("Action tags", onOff(c.ActionTags),
+                "A word above each card you can use right now: CAN PLAY, or TARGET when you are choosing cards.",
+                () => Flip(s => { s.ActionTags = !s.ActionTags; return s; }));
+            subRow("Turn header", onOff(c.TurnHeader),
+                "A bar at the top right that says the turn, whose turn it is and the phase.",
+                () => Flip(s => { s.TurnHeader = !s.TurnHeader; return s; }));
+            subRow("Set card labels", onOff(c.SetLabels),
+                "Your own face-down cards show their name and whether they are a Spell, a Trap or a monster. Off keeps the small name tag.",
+                () => Flip(s => { s.SetLabels = !s.SetLabels; return s; }));
+            subRow("Hit effects", FxSettings.ReducedMotion ? "Gentle (reduced motion)" : c.GentleHits ? "Gentle" : "Bold",
+                "Gentle: when damage lands, the board does not shake and the screen does not flash. Reduced motion always uses Gentle.",
+                () => Flip(s => { s.GentleHits = !s.GentleHits; return s; }));
+            // The rule: 4 wide at x 20..24, from the first switch row's top to the last one's bottom.
+            var rule = Ui.Image(Ui.Box(_rows, 20, top, 4, y() - top - 10), Ui.Hex("#6878A0"));
+            rule.raycastTarget = false;
+            rule.name = "BoardDisplayRule";
+        }
+
+        /// <summary>For checks: the Board display switch rows' rule (its rect in the list), or null when not drawn.</summary>
+        public RectTransform? DebugBoardRule
+        {
+            get
+            {
+                foreach (Transform child in _rows)
+                    if (child.GetComponent<Image>() is Image image && image.name == "BoardDisplayRule") return (RectTransform)child;
+                return null;
+            }
+        }
+
+        /// <summary>For checks: a row's value button (null: none, or a row without one).</summary>
+        public RectTransform? DebugRowButton(string name) => DebugPadRow(name) is RectTransform rt && _rowValue.TryGetValue(rt, out var b) ? b : null;
+
+        /// <summary>For checks: the rows' value buttons' rects in the list's own units (their x column).</summary>
+        public RectTransform Rows => _rows;
 
         private (int w, int h) _shownSize, _lastSeen;
         private float _seenAt;

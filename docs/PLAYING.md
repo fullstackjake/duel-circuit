@@ -29,7 +29,7 @@ This guide covers duels, the deck editor, controls and settings. For the campaig
 | **Tag Duel** | Two against two, with any decks. |
 | **Deck Editor** | Build decks with every card. |
 | **Replays** | Watch, keep and share your past duels. |
-| **Settings** | Sound, speed, motion, foils, window and resolution, card pictures, and the controller's style and buttons. |
+| **Settings** | Sound, speed, motion, foils, how the board looks, window and resolution, card pictures, and the controller's style and buttons. |
 | **Import Cards** | Add your own card pictures from a zip or picture files ([CARD-PICTURES.md](CARD-PICTURES.md#import-from-the-game)). Shut during a campaign duel. |
 | **About** | Licenses, credits and where to get the source code. |
 | **Quit** | Close the game. |
@@ -75,8 +75,8 @@ flips a position switch or picks a monster up and puts it down on a zone, **X** 
 move you started, and **Y** reads the card the frame is on.
 
 **More tips:**
-- Cards you can use right now have a gold border. For a gold ▶ tab above them too, turn on **Playable card tabs** in
-  Settings.
+- Cards you can use right now have a gold border. For a word above them too (CAN PLAY, or TARGET when you are
+  choosing cards), turn on **Action tags** in [Board display](#board-display).
 - Click a Graveyard, your banished cards or your Extra Deck to look through them.
 - Point at any card to read it in the side column. Click its picture for a bigger view.
 - A card's detail shows its Attribute as a symbol on a coloured disc (Earth, Water, Fire, Wind, Light, Dark and Divine
@@ -1353,6 +1353,7 @@ Open **Settings** from the main menu, or from the gear icon in a duel. Click a s
 
 | Setting | What it does |
 |---|---|
+| Board display | How the duel board looks: **Classic**, **Clear** or **Custom** (see [Board display](#board-display)) |
 | Repeated animations | Big animations play in full the first time in a duel and quicker after |
 | Reduced motion | Turns off shake, flashes, summon scenes, cut-ins and drifting particles in one go |
 | Summon scenes | The special scene before Fusion, Synchro, Xyz, Link and Ritual Summons |
@@ -1362,11 +1363,46 @@ Open **Settings** from the main menu, or from the gear icon in a duel. Click a s
 | Slow down for combos | When a headliner (a duelist famous for one big combo) plays that combo, the duel slows to Normal speed so you can follow it |
 | Card text size | Normal, Large or Larger text for reading: card effects, the log and dialogs |
 | Card term help | Card terms (Quick Effect, once per turn...) in blue; point at one to see what it means |
-| Playable card tabs | A gold ▶ tab above every card you can play now (off at first) |
 
 **Card text size** makes the text you read bigger (Large is 20% bigger, Larger 40%): a card's text in its detail and in the
 reading view, the duel log, the words in dialogs and the term help, and the options in prompts. It doesn't change buttons,
 titles or the text printed on the cards themselves. Long text that no longer fits scrolls.
+
+### Board display
+
+**Board display** is the first row under **Duel presentation**. It changes how the duel board looks, not how the duel
+plays: the same moves, the same answers and the same result in every mode. Click the row (or press Left or Right, or
+**A** on a controller) to step through the three modes.
+
+| Mode | What you get |
+|---|---|
+| **Classic** | The board as it has always been. This is the default. |
+| **Clear** | Bigger text and labels where things are hard to read: Level, ATK and DEF in a larger plate on each card's bottom edge, bigger labels, a word above each card you can use, a turn bar, and a label on your own face-down cards. Hits stay bold. |
+| **Custom** | The same parts, each its own switch. |
+
+**The first time you start a duel of your own,** before its first move, the game asks how you want the board to look.
+It shows Classic and Clear side by side, each on a small board, with a button under each. Click a button, or press Left
+or Right and then Enter, or press **A** on a controller. **Esc**, **B** on a controller, or a click outside the two
+boards keeps the board as it is. You are asked once. The choice is saved, and you can change it at any time in Settings. Duels you
+watch and replays never ask.
+
+**Custom.** Step the row to **Custom** and six switches appear under it. The first time, they start from what the board
+was showing, so stepping from Classic to Custom changes nothing until you flip one. Your switches are kept when you step
+back to Classic or Clear and return.
+
+| Switch | Values | What you see |
+|---|---|---|
+| Card stats | Small / Large | Large puts Level, ATK and DEF in one bigger plate on the bottom edge of each card on the field. It never covers the card's art or name. Cards in your hand, the piles and the pile viewer keep the small strip |
+| Label size | Standard / Large | Larger words under the piles, in the decision panel, on the waiting line, in the duel log and in the board's hints |
+| Action tags | Off / On | A word above each card you can use right now: CAN PLAY, or TARGET when you are choosing cards |
+| Turn header | Off / On | A bar at the top right that says the turn, whose turn it is and the phase |
+| Set card labels | Off / On | Your own face-down cards show their name and whether they are a Spell, a Trap or a monster. Off keeps the small name tag. Your opponent's face-down cards never show one |
+| Hit effects | Bold / Gentle | Gentle: when damage lands, the board does not shake and the screen does not flash. The damage number still shows. Reduced motion always makes hits gentle, and the row then reads "Gentle (reduced motion)" |
+
+**If you had Playable card tabs on.** That row is now **Action tags**, and it shows a word instead of the ▶ tab. If you
+had the tabs on, the game starts you in **Custom** with only Action tags on, so your board looks the same as before
+apart from the word. Everyone else starts on Classic. You will still see the first-duel question once: closing it with Esc or B keeps your tags, and **Use Classic** turns
+them off.
 
 **Sound and screen**
 
