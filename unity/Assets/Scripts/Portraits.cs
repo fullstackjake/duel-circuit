@@ -65,7 +65,7 @@ namespace YgoCampaign.Game
             {
                 var path = Path.Combine(folder, id + ".png");
                 if (!File.Exists(path)) continue;
-                texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+                texture = new Texture2D(2, 2, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };
                 if (!texture.LoadImage(File.ReadAllBytes(path))) { texture = null; continue; }
                 break;
             }
