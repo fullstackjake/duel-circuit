@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 namespace YgoCampaign.Game
@@ -65,15 +68,96 @@ namespace YgoCampaign.Game
             {
                 var path = Path.Combine(folder, id + ".png");
                 if (!File.Exists(path)) continue;
-                texture = new Texture2D(2, 2, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };
-                if (!texture.LoadImage(File.ReadAllBytes(path))) { texture = null; continue; }
-                break;
+                texture = Load(path, id);
+                if (texture != null) break;
             }
             Cache[id] = texture;
             return texture;
         }
 
+        /// <summary>
+        /// The longest side, in 1920 x 1080 layout units, that a portrait is ever drawn at: Old Gus in the story scenes
+        /// (CampaignScenes, a 560 x 760 box). A new screen that draws one bigger must raise this, or it shows softer.
+        /// </summary>
+        public const float MaxLayoutSide = 760f;
+
+        /// <summary>For checks: portraits loaded, how many were shrunk, and their GPU bytes (mips included).</summary>
+        internal static int DebugLoaded, DebugShrunk;
+        internal static long DebugBytes;
+
+        /// <summary>
+        /// The longest side in pixels a portrait can be drawn at on this machine: <see cref="MaxLayoutSide"/> at the layout's
+        /// scale (Expand: min(w / 1920, h / 1080)) on the largest display, since the window can grow to fill it.
+        /// </summary>
+        public static int MaxPixels()
+        {
+            int w = Mathf.Max(Screen.currentResolution.width, Screen.width), h = Mathf.Max(Screen.currentResolution.height, Screen.height);
+            foreach (var d in Display.displays)
+            {
+                w = Mathf.Max(w, d.systemWidth);
+                h = Mathf.Max(h, d.systemHeight);
+            }
+            float scale = Mathf.Min(w / 1920f, h / 1080f);
+            return Mathf.Max(64, Mathf.CeilToInt(MaxLayoutSide * scale));
+        }
+
+        /// <summary>
+        /// One portrait, GPU only (no readable CPU copy), mipmapped and trilinear. Bigger than <see cref="MaxPixels"/>: shrunk
+        /// once on the GPU (a blit that samples the mips) to that size. The file on disk is never changed (JAK-150).
+        /// </summary>
+        private static Texture2D? Load(string path, string id)
+        {
+            var source = new Texture2D(2, 2, TextureFormat.RGBA32, true) { name = "portrait " + id, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };
+            if (!source.LoadImage(File.ReadAllBytes(path), markNonReadable: true))
+            {
+                Object.Destroy(source);
+                return null;
+            }
+            DebugLoaded++;
+            int cap = MaxPixels(), longest = Mathf.Max(source.width, source.height);
+            if (longest <= cap || (SystemInfo.copyTextureSupport & CopyTextureSupport.RTToTexture) == 0)
+            {
+                DebugBytes += PlainCards.BytesOf(source);
+                return source;
+            }
+            float k = (float)cap / longest;
+            int tw = Mathf.Max(1, Mathf.RoundToInt(source.width * k)), th = Mathf.Max(1, Mathf.RoundToInt(source.height * k));
+            var texture = PlainCards.NewTexture(tw, th, "portrait " + id);
+            var desc = new RenderTextureDescriptor(tw, th, GraphicsFormat.R8G8B8A8_UNorm, 0)
+            {
+                useMipMap = true, autoGenerateMips = false, mipCount = texture.mipmapCount, msaaSamples = 1, sRGB = false,
+            };
+            var rt = RenderTexture.GetTemporary(desc);
+            var previous = RenderTexture.active;
+            Graphics.Blit(source, rt);
+            RenderTexture.active = previous;
+            rt.GenerateMips();
+            Graphics.CopyTexture(rt, texture);
+            RenderTexture.ReleaseTemporary(rt);
+            Object.Destroy(source);
+            DebugShrunk++;
+            DebugBytes += PlainCards.BytesOf(texture);
+            return texture;
+        }
+
         public static bool Has(string id) => Get(id) != null;
+
+        /// <summary>For checks: every portrait file the game can load, by id, the first folder winning (as <see cref="Get"/>).</summary>
+        internal static List<(string id, string path)> Files()
+        {
+            var seen = new HashSet<string>();
+            var files = new List<(string, string)>();
+            foreach (var folder in Folders)
+            {
+                if (!Directory.Exists(folder)) continue;
+                foreach (var file in Directory.GetFiles(folder, "*.png").OrderBy(f => f, System.StringComparer.Ordinal))
+                {
+                    var id = Path.GetFileNameWithoutExtension(file);
+                    if (seen.Add(id)) files.Add((id, file));
+                }
+            }
+            return files;
+        }
 
         /// <summary>
         /// A head-and-shoulders crop: the portrait fills <paramref name="box"/>'s width and hangs from its top edge (the
