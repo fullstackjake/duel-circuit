@@ -721,6 +721,11 @@ public static class SnapshotTest
         int k1 = full.Count / 4, k2 = full.Count / 2;
         var pool = ScratchPool.For(recipe, log)!;
         var saved = ScratchPool.Mutant;
+        // LiveLanes is process-wide: an earlier row's unreleased pool (row 8's reveal duels) is freed only by its finalizer.
+        // Settle those first, or a GC during this row drops them and the count looks short (JAK-148: Windows, .NET 10).
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
         long live0 = Interlocked.Read(ref ScratchPool.LiveLanes);
         bool first = pool.TryRun(k1, _ => { });
         int lanesAfterFirst = pool.Lanes;
