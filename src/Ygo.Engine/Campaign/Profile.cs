@@ -1493,7 +1493,11 @@ namespace Ygo.Engine.Campaign
             var temp = path + ".tmp";
             // UTF-8 without a BOM, as File.WriteAllText writes, but never throwing: a lone UTF-16 surrogate in free text (a deck
             // name) is written as U+FFFD instead of failing the whole save. A save without one is byte-identical.
-            File.WriteAllText(temp, sb.ToString(), SaveEncoding);
+            // LF on every platform (JAK-147): AppendLine ends lines with CRLF on Windows, so a save re-saved on a PC differed
+            // from the same save on a Mac. Load reads either.
+            var text = sb.ToString();
+            if (Environment.NewLine != "\n") text = text.Replace(Environment.NewLine, "\n");
+            File.WriteAllText(temp, text, SaveEncoding);
             if (File.Exists(path))
             {
                 if (backup) File.Copy(path, path + ".bak", overwrite: true);
