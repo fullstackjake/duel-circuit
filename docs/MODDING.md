@@ -161,8 +161,9 @@ Your lists appear in the deck editor's ban list choice next to the game's.
 
 Each duelist has a portrait: a PNG with a transparent background, named after the character's id (the file name of
 their profile, see [Characters](#characters)). The game's are in the project's `art/portraits/`. They're trimmed to the
-figure in a 7:8 portrait frame: the duelists' portraits are 2240 x 2560 pixels, and the Back Alley regulars' faces
-are 1000 x 800. Use the same shape so yours sits the same way.
+figure, with no empty border, so their sizes vary: most duelists' portraits are about 1200 x 1500 pixels (from about
+860 to 1850 wide and 1210 to 1840 tall), and the Back Alley regulars' faces are 1000 x 800. Trim yours to the figure
+too, or it will look smaller than the others.
 
 To replace one, or give a portrait to a character who has none, put `<character id>.png` in `mods/portraits/`. For
 example, `mods/portraits/vera.png` replaces Vera's.
