@@ -15,6 +15,59 @@ namespace Ygo.Harness;
 /// </summary>
 public static class CapsuleCheck
 {
+    /// <summary>
+    /// JAK-153's pay table as CAPSULE-PAY-PROPOSAL R2 states it, tape by tape: seat, deposit, win, loss, finish, prize4, prize5.
+    /// The guards pin the parsed capsules.txt against it, and <see cref="Table"/> computes each record's pay from the parsed
+    /// levels by the R2 rules, apart from CapsulePlay (a harness reading, so a mutant of the game's pay can't hide in it).
+    /// </summary>
+    public static readonly int[][] R2 =
+    {
+        new[] { 700, 750, 600, 50, 400, 900, 2000 },
+        new[] { 900, 1250, 650, 50, 550, 1700, 3000 },
+        new[] { 1100, 2250, 700, 75, 650, 3000, 4500 },
+        new[] { 1300, 3000, 750, 75, 800, 4500, 6000 },
+        new[] { 1500, 3500, 800, 100, 900, 6500, 6700 },
+    };
+    /// <summary>R2's pay-max: no sitting pays more.</summary>
+    public const int R2PayMax = 18100;
+    /// <summary>The free seat's line by R2: Tape 0's seat plus its deposit (700 + 750). Below it the free seat; at it Tape 0 is paid.</summary>
+    public const int R2FreeBelow = 700 + 750;
+
+    /// <summary>What one record pays by the R2 rules (harness side): the round pay landed, and at a finish the finish bonus's share and the prizes.</summary>
+    public readonly struct Pay
+    {
+        public readonly int Round, Bonus, Prizes;
+        public Pay(int round, int bonus, int prizes) { Round = round; Bonus = bonus; Prizes = prizes; }
+        public int Total => Round + Bonus + Prizes;
+    }
+
+    /// <summary>
+    /// The R2 pay of <paramref name="results"/> (W, L played, C conceded or left) at <paramref name="level"/>: each W its win pay,
+    /// each L its loss pay, a C nothing; when the record is whole (Rounds letters) the finish bonus × (W + L) / Rounds, prize4 at
+    /// Rounds - 1 wins or more and prize5 on top at Rounds; the whole never above pay-max (the round pay first, then the bonus, then
+    /// the prizes). The free seat: no round pay as it goes, and at the finish the whole less the level-0 seat (never below 0), the
+    /// seat taken from the round pay and the bonus first.
+    /// </summary>
+    public static Pay Table(Capsules data, int level, string results, bool free = false)
+    {
+        var l = data.Level(level);
+        if (l == null) return new Pay(0, 0, 0);
+        int rounds = data.Rules.Rounds, cap = data.Rules.PayMax;
+        int round = results.Sum(c => c == 'W' ? l.WinPay : c == 'L' ? l.LossPay : 0);
+        round = Math.Min(cap, round);
+        int bonus = 0, prizes = 0;
+        if (results.Length >= rounds)
+        {
+            int wins = results.Count(c => c == 'W'), played = results.Count(c => c == 'W' || c == 'L');
+            bonus = Math.Min(cap - round, l.FinishBonus * played / rounds);
+            prizes = Math.Min(cap - round - bonus, (wins >= rounds - 1 ? l.Prize4 : 0) + (wins >= rounds ? l.Prize5 : 0));
+        }
+        if (!free) return new Pay(round, bonus, prizes);
+        if (results.Length < rounds) return new Pay(0, 0, 0);
+        int seat = data.Rules.Entry, rb = round + bonus;
+        return new Pay(0, Math.Max(0, rb - seat), Math.Max(0, prizes - Math.Max(0, seat - rb)));
+    }
+
     /// <summary>The fixture box: c2002's mix from capsules.txt, 48 pools, seed 1 (cached per process).</summary>
     public const string FixtureBox = "c2002";
     private static readonly Dictionary<string, string> VaultCache = new Dictionary<string, string>();
@@ -104,11 +157,11 @@ public static class CapsuleCheck
         CapsulePlay.ToSeat(p.Capsule);
     }
 
-    /// <summary>One round played with <paramref name="winner"/>: BeginDuel then RecordDuel.</summary>
-    public static CapsuleDuelResult Play(Profile p, Capsules data, int winner)
+    /// <summary>One round played with <paramref name="winner"/> and its end (played out by default): BeginDuel then RecordDuel.</summary>
+    public static CapsuleDuelResult Play(Profile p, Capsules data, int winner, DuelEnd end = DuelEnd.Natural)
     {
         CapsulePlay.BeginDuel(p.Capsule, data);
-        return CapsulePlay.RecordDuel(p, data, winner);
+        return CapsulePlay.RecordDuel(p, data, winner, end);
     }
 
     /// <summary>

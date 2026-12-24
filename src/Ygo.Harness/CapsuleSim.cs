@@ -91,6 +91,10 @@ public static class CapsuleSim
         public List<RoundRow> Rounds = new List<RoundRow>();
         public int Duels, Draws, Errors, Timeouts, DrawCaps;
         public double DuelMs;
+        /// <summary>JAK-153: the sitting's pay by the table (round pay, finish share, prizes; the deposit back not counted) and its DP change.</summary>
+        public int Pay, Net;
+        /// <summary>JAK-153, level 0: what the free seat would have paid for this record less what this paid seat netted (the free seat's edge).</summary>
+        public int FreeEdge;
     }
 
     internal sealed class Outcome
@@ -328,7 +332,21 @@ public static class CapsuleSim
                 + $"met in any earlier capsule of the save: {F(prev.Count == 0 ? 0 : 100 * prev.Average(c => c.RepeatAny), "F1")}%; distinct seats met in {o.Career} capsules: {F(caps.GroupBy(c => c.Run).Average(g => g.SelectMany(c => c.Seats).Distinct().Count()), "F1")} a save");
         else Say("seat repeats across capsules: not measured (--career 1: every run is a fresh save; use --career 20)");
         Say($"chance check (gap 0, rated decks) against CapsulePlay.Next's seat.Chance: {outcome.ChanceMismatch} mismatches of {outcome.ChanceChecked} rounds");
-        Say($"capsules ended after exactly {R} results with Finished +1: {outcome.FinishedOk} of {n}; DP fell by exactly the entry ({CapsulePlay.Entry(data, o.Level):N0}) with nothing earned: {outcome.DpOk} of {n}");
+        int seatDp = CapsulePlay.Entry(data, o.Level), depositDp = CapsulePlay.Deposit(data, o.Level);
+        Say($"capsules ended after exactly {R} results with Finished +1: {outcome.FinishedOk} of {n}; DP moved by exactly -seat {seatDp:N0} - deposit {depositDp:N0} + the table's round pay "
+            + $"as each round landed, then the finish, the prizes and the deposit back at round 5 (capsule.round, capsule.finish, capsule.deposit.back, nothing else earned): {outcome.DpOk} of {n}");
+        // The pay (JAK-153, CAPSULE-PAY-PROPOSAL R3's measure: net a sitting, all five rounds played; DP an hour at 70 and 50 minutes).
+        {
+            double payMean = caps.Average(c => (double)c.Pay), netMean = caps.Average(c => (double)c.Net);
+            double netSe = n > 1 ? Math.Sqrt(caps.Sum(c => (c.Net - netMean) * (c.Net - netMean)) / (n - 1) / n) : double.NaN;
+            Say($"pay a sitting: gross {F(payMean, "F0")} (round pay, finish, prizes), net {F(netMean, "+0;-0;0")} ± {(double.IsNaN(netSe) ? "n/a" : F(netSe, "F0"))} after the {seatDp:N0} seat "
+                + $"(the {depositDp:N0} deposit back); {F(netMean * 60 / 70, "+0;-0;0")} DP an hour at 70 minutes, {F(netMean * 60 / 50, "+0;-0;0")} at 50; the most a sitting paid "
+                + $"{caps.Max(c => c.Pay):N0} (pay-max {data.Rules.PayMax:N0})");
+            if (o.Level == 0)
+                Say($"the free seat (under {CapsulePlay.FreeBelow(data):N0} DP) on these records: it would pay {F(caps.Average(c => (double)(c.Net + c.FreeEdge)), "+0;-0;0")} a sitting, an edge of "
+                    + $"{F(caps.Average(c => (double)c.FreeEdge), "F1")} DP a sitting over the paid seat (at most {caps.Max(c => c.FreeEdge)}; {caps.Count(c => c.FreeEdge > 0)} of {n} sittings, {caps.Count(c => c.FreeEdge > 0 && c.Wins == 0)} of them winless)");
+            Say("pay by wins " + string.Join("  ", Enumerable.Range(0, R + 1).Where(w => caps.Any(c => c.Wins == w)).Select(w => $"{w}: {caps.Where(c => c.Wins == w).Average(c => (double)c.Pay):N0}")));
+        }
         if (outcome.NotNeutral > 0) Say($"seat CPUs not at Skill {Capsules.Skill} with neutral knobs: {outcome.NotNeutral}");
         if (o.Duels)
         {
@@ -372,8 +390,8 @@ public static class CapsuleSim
         var box = data.Box(o.Box)!;
         var vault = box.Vault;
         int R = data.Rules.Rounds;
-        int entry = CapsulePlay.Entry(data, o.Level);
-        var p = CapsuleCheck.NewSave(Hash.Mix((uint)o.Seed, (uint)r, 0x5A17u), Math.Max(20000, (entry + 100) * o.Career * 2));
+        int entry = CapsulePlay.Entry(data, o.Level), deposit = data.Level(o.Level)?.Deposit ?? 0;
+        var p = CapsuleCheck.NewSave(Hash.Mix((uint)o.Seed, (uint)r, 0x5A17u), Math.Max(20000, (entry + deposit + 100) * o.Career * 2));
         if (o.Sab("dp")) p.Dp = data.Rules.FreeBelow - 1;          // a free seat: the DP row must see it
         p.Capsule.LevelOpen = o.Level;
         var rng = new SeedRng(Hash.Mix((uint)o.Seed, (uint)r, 0x0C0Bu));
@@ -401,6 +419,8 @@ public static class CapsuleSim
                 _ => shelf[0],
             };
             int dpBefore = p.Dp, earnedBefore = p.DpEarned.Values.Sum(), finishedBefore = p.Capsule.Finished;
+            int roundBefore = p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound), finishBefore = p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish);
+            int backBefore = p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack), entrySpent = p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry), depSpent = p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit);
             var run = CapsulePlay.Start(p, data, o.Box, label.Pool, o.Level)
                       ?? throw new InvalidOperationException($"run {r} capsule {k}: Start refused pool {label.Pool}: {CapsulePlay.Blocked(p, data, o.Box, label.Pool, o.Level)}");
             row.Pool = run.Pool;
@@ -496,13 +516,23 @@ public static class CapsuleSim
                         if (!res.Draw) { rr.Won = res.Won; break; }
                     }
                 }
-                if (p.Dp != dpPaid) row.DpMoved = true;
+                // While the sitting runs, DP moves only by the table's round pay as each round lands (the harness's reading of R2).
+                if (p.Capsule.Active == run && p.Dp != dpPaid + (run.Free ? 0 : CapsuleCheck.Table(data, o.Level, run.Results).Round)) row.DpMoved = true;
                 row.Rounds.Add(rr);
             }
             row.Results = run.Results.Length;
             row.Wins = run.Wins;
             row.FinishedOk = p.Capsule.Active == null && run.Results.Length == R && p.Capsule.Finished == finishedBefore + 1;
-            row.DpOk = !row.DpMoved && dpBefore - p.Dp == entry && p.DpEarned.Values.Sum() == earnedBefore;
+            var table = CapsuleCheck.Table(data, o.Level, run.Results);
+            row.Pay = table.Total;
+            row.FreeEdge = CapsuleCheck.Table(data, o.Level, run.Results, free: true).Total - (table.Total - entry);
+            row.Net = p.Dp - dpBefore;
+            row.DpOk = !row.DpMoved && !run.Free && dpBefore - dpPaid == entry + deposit && p.Dp - dpBefore == table.Total - entry
+                       && p.DpEarned.Values.Sum() - earnedBefore == table.Total + deposit
+                       && p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - roundBefore == table.Round
+                       && p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) - finishBefore == table.Bonus + table.Prizes
+                       && p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) - backBefore == deposit
+                       && p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - entrySpent == entry && p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) - depSpent == deposit;
             if (p.Capsule.Active != null) CapsulePlay.Forfeit(p, data);   // a sabotaged capsule: leave it so the next can start
             if (prevSeats != null)
             {
@@ -519,7 +549,7 @@ public static class CapsuleSim
 
     private static CapsuleDuelResult Record(Profile p, Capsules data, int winner, int r, int k, int round)
     {
-        var res = CapsulePlay.RecordDuel(p, data, winner);
+        var res = CapsulePlay.RecordDuel(p, data, winner, DuelEnd.Natural);
         if (!res.Recorded) throw new InvalidOperationException($"run {r} capsule {k} round {round}: RecordDuel matched no live duel (a sim bug)");
         return res;
     }
@@ -651,7 +681,8 @@ public static class CapsuleSim
             Check($"every capsule ends after exactly five results and Finished rises by one ({f.FinishedOk} of {f.Capsules.Count}; results {string.Join(",", f.Capsules.Select(c => c.Results).Distinct())})",
                 f.FinishedOk == f.Capsules.Count && f.Capsules.All(c => c.Results == 5));
             var d = Sim(env, data, info, Opt(0, 200, 0, S("dp")), Quiet);
-            Check($"DP falls by exactly the entry ({CapsulePlay.Entry(data, 0)}) and nothing is earned ({d.DpOk} of {d.Capsules.Count})", d.DpOk == d.Capsules.Count);
+            Check($"DP moves by exactly -seat {CapsulePlay.Entry(data, 0)} - deposit {CapsulePlay.Deposit(data, 0)} + the table's pay (round pay as each lands; the finish, prizes and deposit at "
+                  + $"round 5), each under its own capsule kind and nothing else ({d.DpOk} of {d.Capsules.Count}; mean net {F(d.Capsules.Average(c => (double)c.Net), "+0;-0;0")})", d.DpOk == d.Capsules.Count);
             var career = Sim(env, data, info, new Options { Box = box, Level = 0, Runs = 20, Career = 20, Seed = 7 }, Quiet);
             Check($"--career 20: 400 capsules on 20 saves, every one finished with DP right ({career.FinishedOk}, {career.DpOk}), no repeats inside a capsule ({career.SeatRepeats})",
                 career.FinishedOk == 400 && career.DpOk == 400 && career.SeatRepeats == 0);

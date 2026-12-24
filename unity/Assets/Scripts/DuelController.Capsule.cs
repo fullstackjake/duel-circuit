@@ -13,9 +13,10 @@ namespace YgoCampaign.Game
     /// shape: Duel! on the seat card settles a stale live token, then <see cref="CapsulePlay.BeginDuel"/> and a save before anything
     /// else; your seat plays the deck saved for the sitting (pile copies, never your binder's); the seat is
     /// <see cref="CapsulePlay.Next"/>'s copy of a regular at skill 1.0 with neutral knobs, on its vault pile as built; the toss is the
-    /// seat's call on a "toss cpu" tape (no coin), else the ordinary coin. At its end <see cref="CampaignState.RecordCapsule"/>, then
-    /// the one count (the Scorebook and the day, CalendarEvents.Capsule), a save, the round's result and its scenes. Nothing here
-    /// pays: no circuit, card or EXP path is called. A duel left mid-way is its round's loss (CampaignState.Capsule).
+    /// seat's call on a "toss cpu" tape (no coin), else the ordinary coin. At its end <see cref="CampaignState.RecordCapsule"/> with the
+    /// duel's real end (the same the Scorebook gets: a conceded loss is a C and pays nothing, JAK-153), then the one count (the
+    /// Scorebook and the day, CalendarEvents.Capsule), a save, the round's result and its scenes. Nothing here pays: the capsule's
+    /// own pay is CapsulePlay's, and no circuit, card or EXP path is called. A duel left mid-way is its round's loss (CampaignState.Capsule).
     /// </summary>
     public sealed partial class DuelController
     {
@@ -143,9 +144,11 @@ namespace YgoCampaign.Game
         {
             if (_capsuleDuel is not CapsuleDuel cd || _watching != null || _campaign.Profile is not Profile profile) return false;
             int winner = _board.Winner > 1 ? 2 : _board.Winner;
+            // The duel's end as the Scorebook gets it (CareerContext reads the same runner reason): a concession is a C, unpaid.
+            var end = Ygo.Engine.Campaign.DuelContext.EndOf(_runner?.Result.Reason ?? 0);
             var s = profile.Capsule;
             bool countAnyway = CampaignState.DebugCapsuleMutant == "count";
-            var result = s.Live != null && s.Live == cd.LiveKey ? _campaign.RecordCapsule(winner) : null;
+            var result = s.Live != null && s.Live == cd.LiveKey ? _campaign.RecordCapsule(winner, end) : null;
             RestoreCapsulePicks(); // (the free play's picks back: the capsule's two keys mean nothing now)
             if ((result == null || !result.Recorded) && !countAnyway)
             {

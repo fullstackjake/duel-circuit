@@ -13,6 +13,10 @@ namespace Ygo.Harness;
 /// </summary>
 public static class LedgerCheck
 {
+    /// <summary>JAK-153: the only capsule.* keys a save may have earned are the mode's three sources (round pay, the finish, the deposit back).</summary>
+    internal static bool CapsuleEarnedOnlySources(Profile p) => p.DpEarned.Keys.Where(k => k.StartsWith("capsule", StringComparison.Ordinal))
+        .All(k => k == Ledger.CapsuleRound || k == Ledger.CapsuleFinish || k == Ledger.CapsuleDepositBack);
+
     public static int Run(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog, List<Personality> roster,
         Circuits circuits, Library library, GuestList guests, Deck starter)
     {
@@ -326,9 +330,10 @@ public static class LedgerCheck
         Check($"the Borrowed Road: {string.Join(", ", roadRows)} under {Ledger.RoadFare} and {Ledger.RoadBus}; Kit's spare seat at 599 DP writes no line; the ledger balances after each "
               + $"and no road.* key is ever earned", roadOk && !p.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal)));
 
-        // Gus's Time Capsule (CAPSULE-BUILD-SPEC 3.4, section 5 "The ledger"): on the mix's save, over the fixture vault (no measured vault
-        // exists), a paid level-0 capsule (capsule.entry) played to a 5-0 through CapsulePlay alone, then its frame (capsule.frame). Both
-        // are sinks; nothing is earned under capsule.*, the collection is untouched, and the ledger balances after every step.
+        // Gus's Time Capsule (CAPSULE-BUILD-SPEC 3.4, section 5 "The ledger"; JAK-153): on the mix's save, over the fixture vault, a paid
+        // level-0 capsule (capsule.entry and capsule.deposit) played to a 5-0 through CapsulePlay alone, then its frame (capsule.frame).
+        // The pay lands under the three capsule sources only, each the R2 table's (capsule.round as rounds land, capsule.finish and
+        // capsule.deposit.back at the finish); the collection is untouched, and the ledger balances after every step.
         var capsuleData = CapsuleCheck.FixtureData(cards, catalog, root, roster);
         bool capsuleOk = capsuleData.Problems.Count == 0;
         var capsuleRows = new List<string>();
@@ -336,32 +341,38 @@ public static class LedgerCheck
         {
             p.LibraryOpen = true;
             p.Earn(Ledger.Debug, 5000);
-            int entry0 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry), frame0 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame);
+            int entry0 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry), frame0 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame), deposit0 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit);
             int copies0 = p.Collection.Total, next0 = p.Collection.NextId, dpBefore = p.Dp;
             var shelf = CapsulePlay.Shelf(p, capsuleData, CapsuleCheck.FixtureBox, 0);
             capsuleOk &= shelf.Count > 0 && Balanced() && p.Dp == dpBefore;
             var run = shelf.Count > 0 ? CapsulePlay.Start(p, capsuleData, CapsuleCheck.FixtureBox, shelf[0].Pool, 0) : null;
-            capsuleOk &= run != null && !run.Free && Balanced() && dpBefore - p.Dp == CapsulePlay.Entry(capsuleData, 0);
-            capsuleRows.Add($"entry {dpBefore - p.Dp:N0}");
+            capsuleOk &= run != null && !run.Free && Balanced() && dpBefore - p.Dp == CapsuleCheck.R2[0][0] + CapsuleCheck.R2[0][1];
+            capsuleRows.Add($"entry and deposit {dpBefore - p.Dp:N0}");
             if (run != null)
             {
                 CapsuleCheck.QuickDeck(p, capsuleData);
+                int payDp = p.Dp;
                 for (int r = 0; r < capsuleData.Rules.Rounds; r++) { CapsuleCheck.Play(p, capsuleData, 0); capsuleOk &= Balanced(); }
+                var t = CapsuleCheck.Table(capsuleData, 0, "WWWWW");
+                capsuleOk &= p.Dp - payDp == t.Total + CapsuleCheck.R2[0][1] && p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) == t.Round
+                             && p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) == t.Bonus + t.Prizes && p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) == CapsuleCheck.R2[0][1];
+                capsuleRows.Add($"a 5-0's pay {p.Dp - payDp:N0} ({Ledger.CapsuleRound} {t.Round:N0}, {Ledger.CapsuleFinish} {t.Bonus + t.Prizes:N0}, {Ledger.CapsuleDepositBack} {CapsuleCheck.R2[0][1]:N0})");
                 int frameDp = p.Dp;
                 capsuleOk &= CapsulePlay.BuyFrame(p, capsuleData, CapsuleCheck.FixtureBox) && Balanced() && frameDp - p.Dp == capsuleData.Rules.Frame;
                 capsuleRows.Add($"frame {frameDp - p.Dp:N0}");
             }
-            capsuleOk &= p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - entry0 == CapsulePlay.Entry(capsuleData, 0)
+            capsuleOk &= p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - entry0 == CapsulePlay.Entry(capsuleData, 0) && p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) - deposit0 == CapsuleCheck.R2[0][1]
                          && p.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame) - frame0 == capsuleData.Rules.Frame
                          && p.Collection.Total == copies0 && p.Collection.NextId == next0 && p.Capsule.Finished == 1 && p.Capsule.Pins.Count == 1;
         }
-        Check($"Gus's Time Capsule (fixture vault): {string.Join(", ", capsuleRows)} under {Ledger.CapsuleEntry} and {Ledger.CapsuleFrame}, a 5-0 played through CapsulePlay alone in between; "
-              + "the ledger balances after each step, the collection is untouched and no capsule.* key is ever earned",
-            capsuleOk && !p.DpEarned.Keys.Any(k => k.StartsWith("capsule", StringComparison.Ordinal)));
+        Check($"Gus's Time Capsule (fixture vault): {string.Join(", ", capsuleRows)}; spent under {Ledger.CapsuleEntry}, {Ledger.CapsuleDeposit} and {Ledger.CapsuleFrame}, "
+              + "a 5-0 played through CapsulePlay alone in between; the ledger balances after each step, the collection is untouched and only the three capsule sources are earned",
+            capsuleOk && CapsuleEarnedOnlySources(p));
         // JAK-54 T5: the capsule's ledger after every single step and across saves (CAPSULE-BUILD-SPEC 5 "The ledger"). On a copy of the
         // mix's save (the mix plays on unchanged): a paid level-1 capsule with each pack revealed, the deck saved, a save and load at the seat,
-        // a draw, a duel left live and settled across a save and load, a forfeit (no refund line); then on a broke save of its own (699 DP) the
-        // free seat (no line at all). After every step Ledger.Net == Dp - 1,000 and no capsule.* key is earned, before and after each load.
+        // a draw, a win, a duel left live and settled across a save and load (a C, unpaid), a forfeit (no refund line, the win's pay kept);
+        // then on a broke save of its own (699 DP) the free seat (no line until the finish, then the table less 700 under capsule.finish).
+        // After every step Ledger.Net == Dp - 1,000 and capsule.* is earned only under its three sources, before and after each load.
         {
             var rows = new List<string>();
             bool ok = capsuleData.Problems.Count == 0;
@@ -377,13 +388,14 @@ public static class LedgerCheck
                 loads++;
                 return y;
             }
-            bool Fine(Profile x) => Ledger.Net(x) == x.Dp - Profile.StartingDp && !x.DpEarned.Keys.Any(k => k.StartsWith("capsule", StringComparison.Ordinal));
+            bool Fine(Profile x) => Ledger.Net(x) == x.Dp - Profile.StartingDp && CapsuleEarnedOnlySources(x);
             void After(Profile x) { stepsAll++; if (Fine(x)) stepsOk++; }
             if (ok)
             {
                 var c = CapsuleReload(p);
                 c.Capsule.LevelOpen = Math.Max(c.Capsule.LevelOpen, 1);
-                int capDp0 = c.Dp, capEarned0 = c.DpEarned.Values.Sum(), entry0 = c.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry);
+                int capDp0 = c.Dp, capEarned0 = c.DpEarned.Values.Sum(), entry0 = c.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry), round0 = c.DpEarned.GetValueOrDefault(Ledger.CapsuleRound);
+                int finish0 = c.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish), back0 = c.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack);
                 var shelf = CapsulePlay.Shelf(c, capsuleData, CapsuleCheck.FixtureBox, 1);
                 After(c);
                 var run = shelf.Count > 0 ? CapsulePlay.Start(c, capsuleData, CapsuleCheck.FixtureBox, shelf[0].Pool, 1) : null;
@@ -413,8 +425,11 @@ public static class LedgerCheck
                     After(c);
                     c = CapsuleReload(c);
                     After(c);
-                    ok &= c.Capsule.Active == null && c.DpEarned.Values.Sum() == capEarned0 && capDp0 - c.Dp == CapsulePlay.Entry(capsuleData, 1);
-                    rows.Add($"a level-1 capsule paid ({capDp0 - c.Dp:N0}), played and forfeited with no refund");
+                    int win1 = CapsuleCheck.R2[1][2];
+                    ok &= c.Capsule.Active == null && c.DpEarned.Values.Sum() == capEarned0 + win1 && c.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - round0 == win1
+                          && c.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) == finish0 && c.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) == back0
+                          && capDp0 - c.Dp == CapsuleCheck.R2[1][0] + CapsuleCheck.R2[1][1] - win1;
+                    rows.Add($"a level-1 capsule paid with its deposit, a draw, a win ({win1} under {Ledger.CapsuleRound}), a duel left (nothing) and forfeited with no refund (net {c.Dp - capDp0:N0})");
                 }
                 var broke = new Profile { LibraryOpen = true };
                 broke.Collection.Salt = 0x699;
@@ -429,14 +444,18 @@ public static class LedgerCheck
                     CapsulePlay.ToSeat(broke.Capsule);
                     After(broke);
                 }
-                for (int r = 0; r < capsuleData.Rules.Rounds; r++) { CapsuleCheck.Play(broke, capsuleData, 0); After(broke); }
+                bool freeQuiet = true;
+                for (int r = 0; r < capsuleData.Rules.Rounds; r++) { CapsuleCheck.Play(broke, capsuleData, 0); After(broke); if (r < capsuleData.Rules.Rounds - 1) freeQuiet &= broke.Dp == 699 && broke.DpEarned.Count == 0; }
                 broke = CapsuleReload(broke);
                 After(broke);
-                bool freeOk = brokeDeck && free != null && free.Free && broke.Dp == 699 && !broke.DpSpent.ContainsKey(Ledger.CapsuleEntry) && broke.Capsule.Finished == 1;
-                rows.Add($"the free seat at 699 DP {(freeOk ? "wrote no line" : "WRONG")}");
+                var freePay = CapsuleCheck.Table(capsuleData, 0, "WWWWW", free: true).Total;
+                bool freeOk = brokeDeck && free != null && free.Free && freeQuiet && broke.Dp == 699 + freePay && freePay == 6300 - 700 && !broke.DpSpent.ContainsKey(Ledger.CapsuleEntry)
+                              && !broke.DpSpent.ContainsKey(Ledger.CapsuleDeposit) && broke.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) == freePay && broke.DpEarned.Count == 1
+                              && broke.Capsule.Finished == 1;
+                rows.Add($"the free seat at 699 DP {(freeOk ? $"wrote no line until its 5-0's finish paid {freePay:N0}" : "WRONG")}");
                 ok &= freeOk;
             }
-            Check($"Gus's Time Capsule, every step and across saves: {string.Join("; ", rows)}; the ledger balances and no capsule.* key is earned after {stepsOk} of {stepsAll} steps "
+            Check($"Gus's Time Capsule, every step and across saves: {string.Join("; ", rows)}; the ledger balances and capsule.* is earned only under its three sources after {stepsOk} of {stepsAll} steps "
                   + $"({loads} saves and loads among them)", ok && stepsOk == stepsAll && stepsAll > 20);
             try { var dir = Path.Combine(root, "build", "ledger-capsule"); if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch { }
         }
@@ -599,7 +618,7 @@ public static class LedgerCheck
             Ledger.Prize(Ledger.Guest), Ledger.Loss(Ledger.Guest), Ledger.Cup, Ledger.Prize(Ledger.Cup), Ledger.Loss(Ledger.Cup), Ledger.Final,
             Ledger.Loss(Ledger.Final), Ledger.Locals, Ledger.LevelUp, Ledger.Sell, Ledger.StructureRefund, Ledger.Debug, Ledger.Alley,
             Ledger.NoLimits, Ledger.AccomplishDuel, Ledger.AccomplishRepeat, Ledger.AccomplishCareer, Ledger.AccomplishBackfill,
-            Ledger.AccomplishDay, Ledger.AccomplishWeek, Ledger.Weekend,
+            Ledger.AccomplishDay, Ledger.AccomplishWeek, Ledger.Weekend, Ledger.CapsuleRound, Ledger.CapsuleFinish, Ledger.CapsuleDepositBack,
         };
         var wantSinks = new[]
         {
@@ -607,7 +626,7 @@ public static class LedgerCheck
             Ledger.Grading, Ledger.Used, Ledger.Order, Ledger.Mats, Ledger.Engrave, Ledger.Brackets, Ledger.AlleyStake, Ledger.AlleyRail, Ledger.AlleyShelf,
             Ledger.AlleyUsed, Ledger.AlleyBrackets, Ledger.NoLimitsStake, Ledger.NoLimitsEntry, Ledger.AlbumCover, Ledger.RoadFare, Ledger.RoadBus,
             Ledger.PickPacks, Ledger.TournamentPacks, Ledger.Overtime, Ledger.LastCallCard, Ledger.LastCallBinder, Ledger.LastCallPacks,
-            Ledger.WeekendEntry, Ledger.CapsuleEntry, Ledger.CapsuleFrame,
+            Ledger.WeekendEntry, Ledger.CapsuleEntry, Ledger.CapsuleDeposit, Ledger.CapsuleFrame,
         };
         var missing = wantSources.Where(s => !p.DpEarned.ContainsKey(s)).Concat(wantSinks.Where(s => !p.DpSpent.ContainsKey(s))).ToList();
         Check($"every source and sink the mix touched is counted under its name ({wantSources.Length} sources, {wantSinks.Length} sinks)"
@@ -671,9 +690,12 @@ public static class LedgerCheck
             !p.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal)) && !back.DpEarned.Keys.Any(k => k.StartsWith("road", StringComparison.Ordinal))
             && back.DpSpent.GetValueOrDefault(Ledger.RoadFare) == p.DpSpent.GetValueOrDefault(Ledger.RoadFare) && p.DpSpent.ContainsKey(Ledger.RoadFare)
             && back.DpSpent.GetValueOrDefault(Ledger.RoadBus) == p.DpSpent.GetValueOrDefault(Ledger.RoadBus) && p.DpSpent.ContainsKey(Ledger.RoadBus));
-        Check($"no ledger key starting with capsule is ever earned (the mix's {p.DpEarned.Count} sources, and the same after a save and load); {Ledger.CapsuleEntry} and "
-              + $"{Ledger.CapsuleFrame} come back as sinks ({back.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry):N0}, {back.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame):N0})",
-            !p.DpEarned.Keys.Any(k => k.StartsWith("capsule", StringComparison.Ordinal)) && !back.DpEarned.Keys.Any(k => k.StartsWith("capsule", StringComparison.Ordinal))
+        Check($"no ledger key starting with capsule is earned but its three sources ({Ledger.CapsuleRound}, {Ledger.CapsuleFinish}, {Ledger.CapsuleDepositBack}: the mix's "
+              + $"{p.DpEarned.Count} sources, and the same after a save and load, each the same sum); {Ledger.CapsuleEntry}, {Ledger.CapsuleDeposit} and {Ledger.CapsuleFrame} "
+              + $"come back as sinks ({back.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry):N0}, {back.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit):N0}, {back.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame):N0})",
+            CapsuleEarnedOnlySources(p) && CapsuleEarnedOnlySources(back) && p.DpEarned.ContainsKey(Ledger.CapsuleRound)
+            && new[] { Ledger.CapsuleRound, Ledger.CapsuleFinish, Ledger.CapsuleDepositBack }.All(k => back.DpEarned.GetValueOrDefault(k) == p.DpEarned.GetValueOrDefault(k))
+            && back.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) == p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) && p.DpSpent.ContainsKey(Ledger.CapsuleDeposit)
             && back.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) == p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) && p.DpSpent.ContainsKey(Ledger.CapsuleEntry)
             && back.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame) == p.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame) && p.DpSpent.ContainsKey(Ledger.CapsuleFrame));
         Check($"no ledger key starting with album is ever earned (the mix's {p.DpEarned.Count} sources, and the same after a save and load); {Ledger.AlbumCover} is a sink only",
@@ -1069,13 +1091,15 @@ public static class LedgerCheck
     /// <summary>
     /// Gus's Time Capsule's source rules (JAK-54 T5; CAPSULE-BUILD-SPEC 5 "The same, in source"), the Road guard's shape. Scanned: the
     /// engine's src/Ygo.Engine/Campaign/Capsule*.cs and the Unity capsule files named in <c>unityFiles</c> below (U1 only adds paths; a
-    /// listed file not there yet is skipped and counted). Forbidden in them: .Earn(, PayDuel, AddExp, AddWin, AfterDuel(, Calendar.Count,
+    /// listed file not there yet is skipped and counted). Forbidden in them: PayDuel, AddExp, AddWin, AfterDuel(, Calendar.Count,
     /// Calendar?.Count, TurnIfDue, NoteResult, CheckSets, OpenPack, AddPulled, GiveKeepsake, HoldStake, _library.Save, RecordSeen, a
     /// LiveDuel write (the capsule's token is Live; reads are fine), writes to Tokens, Exp and DuelsPlayed, record writes (Wins[...],
     /// Losses[...], MatchWins, LibraryWins, LossStreaks, Unlocks), and the Road's collection rule (any Collection mention, and the
     /// collection mutators by name) with the allowed sites as built: Collection.Salt and the constant Collection.DeckCopies anywhere; the
     /// Collection type only inside CapsuleRun.Pile in Capsule.cs; in Unity, DeckEditor.OpenCapsule's pile parameter. .Spend( only with
-    /// Ledger.CapsuleEntry in CapsulePlay.cs|Start and Ledger.CapsuleFrame in CapsulePlay.cs|BuyFrame (none in Unity). CountCareer( nowhere
+    /// Ledger.CapsuleEntry and Ledger.CapsuleDeposit in CapsulePlay.cs|Start and Ledger.CapsuleFrame in CapsulePlay.cs|BuyFrame (none in
+    /// Unity). .Earn( (JAK-153) at exactly three sites, one each: Ledger.CapsuleRound in CapsulePlay.cs|RecordDuel, Ledger.CapsuleFinish and
+    /// Ledger.CapsuleDepositBack in CapsulePlay.cs|Finish; any other Earn, any second one, and any in Unity is caught. CountCareer( nowhere
     /// in the engine's capsule files; in Unity in exactly DuelController.Capsule.cs|FinishCapsuleDuel (with CalendarEvents.Capsule) and
     /// CampaignState.Capsule.cs|SettleCapsuleLive (without), each holding one when its file exists. A probe of made-up files proves each
     /// pattern is caught in the method it sits in, and that the allowed forms, a comparison, a comment and a string literal are not.
@@ -1094,7 +1118,6 @@ public static class LedgerCheck
         System.Text.RegularExpressions.Regex R(string pattern) => new System.Text.RegularExpressions.Regex(pattern, O);
         var forbidden = new (string what, System.Text.RegularExpressions.Regex re)[]
         {
-            (".Earn(", R(@"\.\s*Earn\s*\(")),
             ("PayDuel", R(@"\bPayDuel\s*\(")),
             ("AddExp", R(@"\bAddExp\s*\(")),
             ("AddWin", R(@"\bAddWin\s*\(")),
@@ -1122,7 +1145,17 @@ public static class LedgerCheck
         };
         var spend = R(@"\.\s*Spend\s*\(\s*(?<kind>[^,()]*)");
         var countCareer = R(@"\bCountCareer\s*\(");
-        var spendAt = new Dictionary<string, string> { ["Ledger.CapsuleEntry"] = "CapsulePlay.cs|Start", ["Ledger.CapsuleFrame"] = "CapsulePlay.cs|BuyFrame" };
+        var spendAt = new Dictionary<string, string> { ["Ledger.CapsuleEntry"] = "CapsulePlay.cs|Start", ["Ledger.CapsuleDeposit"] = "CapsulePlay.cs|Start", ["Ledger.CapsuleFrame"] = "CapsulePlay.cs|BuyFrame" };
+        // JAK-153: the capsule's four Earn sites, one each (CAPSULE-PAY-PROPOSAL R7; the review added the stranded sitting's deposit in Forfeit).
+        var earn = R(@"\.\s*Earn\s*\(\s*(?<kind>[^,()]*)");
+        var earnSites = new List<(string kind, string site)>
+        {
+            ("Ledger.CapsuleRound", "CapsulePlay.cs|RecordDuel"), ("Ledger.CapsuleFinish", "CapsulePlay.cs|Finish"),
+            ("Ledger.CapsuleDepositBack", "CapsulePlay.cs|Finish"), ("Ledger.CapsuleDepositBack", "CapsulePlay.cs|Forfeit"),
+        };
+        // Every allowed Earn the scans found (engine code only, not the holes), as kind@site: each site must hold its kind exactly once.
+        List<string> EarnCount(List<string> found) => earnSites.Where(es => found.Count(f => f == es.kind + "@" + es.site) != 1)
+            .Select(es => $"{found.Count(f => f == es.kind + "@" + es.site)} Earn calls at {es.kind} in {es.site}, want exactly one").ToList();
         // The two Unity counts: the method, and whether its call passes the capsule's day event.
         var countAt = new Dictionary<string, bool> { ["DuelController.Capsule.cs|FinishCapsuleDuel"] = true, ["CampaignState.Capsule.cs|SettleCapsuleLive"] = false };
         // From an opening bracket at <paramref name="open"/>: the index of its match (or the end).
@@ -1165,7 +1198,7 @@ public static class LedgerCheck
             return sites;
         }
         // code: the text the patterns run over (CodeOnly's, or the interpolation holes'); structure: the CodeOnly text the methods are read from.
-        List<string> Scan(string fileName, string code, bool unity, string? structure = null)
+        List<string> Scan(string fileName, string code, bool unity, string? structure = null, List<string>? earns = null)
         {
             bool holes = structure != null;
             structure ??= code;
@@ -1185,6 +1218,12 @@ public static class LedgerCheck
             {
                 var kind = m.Groups["kind"].Value.Trim();
                 if (unity || !spendAt.TryGetValue(kind, out var where) || where != Key(m.Index)) bad.Add($"{At(m.Index)}: {Hole("a Spend")} at {kind} in {Key(m.Index)}");
+            }
+            foreach (System.Text.RegularExpressions.Match m in earn.Matches(code))
+            {
+                var kind = m.Groups["kind"].Value.Trim();
+                if (holes || unity || !earnSites.Contains((kind, Key(m.Index)))) bad.Add($"{At(m.Index)}: {Hole("an Earn")} at {kind} in {Key(m.Index)}");
+                else earns?.Add(kind + "@" + Key(m.Index));
             }
             var counted = new Dictionary<string, int>();
             foreach (System.Text.RegularExpressions.Match m in countCareer.Matches(code))
@@ -1282,15 +1321,17 @@ public static class LedgerCheck
             }
             return new string(o);
         }
-        List<string> ScanFile(string fileName, string raw, bool unity)
+        List<string> ScanFile(string fileName, string raw, bool unity, List<string>? earns = null)
         {
             var code = CodeOnly(raw);
-            return Scan(fileName, code, unity).Concat(Scan(fileName, HoleCode(raw), unity, structure: code)).ToList();
+            return Scan(fileName, code, unity, earns: earns).Concat(Scan(fileName, HoleCode(raw), unity, structure: code)).ToList();
         }
 
         var stray = new List<string>();
         var engineFiles = Directory.GetFiles(campaignDir, "Capsule*.cs").OrderBy(f => f, StringComparer.Ordinal).ToList();
-        foreach (var file in engineFiles) stray.AddRange(ScanFile(Path.GetFileName(file), File.ReadAllText(file), unity: false));
+        var earnsFound = new List<string>();
+        foreach (var file in engineFiles) stray.AddRange(ScanFile(Path.GetFileName(file), File.ReadAllText(file), unity: false, earns: earnsFound));
+        stray.AddRange(EarnCount(earnsFound));
         var unityDir = Path.Combine(root, "unity", "Assets", "Scripts");
         int unityScanned = 0, unityMissing = 0;
         foreach (var name in unityFiles)
@@ -1305,7 +1346,7 @@ public static class LedgerCheck
 
         // The probe: made-up files. Each forbidden form in its own method is caught there; the allowed forms, comparisons, a comment and a string are not.
         const string probe = "static class CapsuleProbe {\n"
-            + " void A(Profile p) { p.Earn(Ledger.Sell, 5); }\n void B(Profile p) { Circuits.PayDuel(p); }\n void C(Profile p) { Leveling.AddExp(p, 9); }\n void D(Profile p) { p.AddWin(\"x\"); }\n"
+            + " void A(Profile p) { p.Earn(Ledger.Sell, 5); }\n void A2(Profile p) { p.Earn(Ledger.CapsuleRound, 600); }\n void B(Profile p) { Circuits.PayDuel(p); }\n void C(Profile p) { Leveling.AddExp(p, 9); }\n void D(Profile p) { p.AddWin(\"x\"); }\n"
             + " void E(Profile p) { u.AfterDuel(p, s, ctx, cal); }\n void F(Profile p) { _campaign.Calendar.Count(end, ev); }\n void G(Profile p) { _campaign.Calendar?.Count(end, null); }\n"
             + " void H(Profile p) { cal.TurnIfDue(); }\n void I(Profile p) { p.NoteResult(\"a\", 0); }\n void J(Profile p) { u.CheckSets(p); }\n void K(Profile p) { p.OpenPack(set, rng, out _); }\n"
             + " void L(Profile p) { col.AddPulled(1, r); }\n void M(Profile p) { u.GiveKeepsake(p, 1, r, 0, \"capsule:1\"); }\n void N(Profile p) { p.HoldStake(live); }\n void O(Profile p) { _library.Save(deck); }\n"
@@ -1313,7 +1354,7 @@ public static class LedgerCheck
             + " void U(Profile p) { p.DuelsPlayed++; }\n void V(Profile p) { p.Wins[\"v\"] = 1; }\n void W(Profile p) { ++p.Losses[\"v\"]; }\n void X(Profile p) { p.MatchWins.Add(\"m\", 1); }\n"
             + " void Y(Profile p) { p.LibraryWins[\"k\"] += 1; }\n void Y2(Profile p) { p.LossStreaks[\"k\"] = 0; }\n void Y3(Profile p) { p.Unlocks.Add(\"u\"); }\n"
             + " void Z1(Profile p) { var c = p.Collection; c.Add(1, r); }\n void Z2(Profile p) { p.Collection.InsertAll(x); }\n void Z3(Profile p) { Collection pile = null; }\n"
-            + " void Z4(Profile p) { p.Spend(Ledger.CapsuleEntry, 700); }\n void Z5(Profile p) { p.Spend(Ledger.Mats, 5); }\n void Z6(Profile p) { s.CountCareer(null, ctx); }\n"
+            + " void Z4(Profile p) { p.Spend(Ledger.CapsuleEntry, 700); }\n void Z5(Profile p) { p.Spend(Ledger.Mats, 5); }\n void Z6(Profile p) { s.CountCareer(null, ctx); }\n void Z7(Profile p) { p.Spend(Ledger.CapsuleDeposit, 750); }\n"
             + " void H1(Profile p) { var t = $\"{p.Earn(Ledger.Sell, 500)}\"; }\n void H2(Profile p) { var t = $@\"x {p.Spend(Ledger.Mats, 5)} y\"; }\n"
             + " void H3(Profile p) { var t = $\"a {$\"{p.Tokens++}\"} b\"; }\n void H4(Profile p) { var t = $\"{(p.Collection.Salt = 9)}\"; }\n void H5(Profile p) { var t = $\"{c.CountCareer(null, x)}\"; }\n"
             + " void S1(Profile p) { p.Collection.Salt = 5; }\n void S2(Profile p) { p.Collection.Salt++; }\n void S3(Profile p) { p.Collection.Salt ^= 1u; }\n void S4(Profile p) { Read(out p.Collection.Salt); }\n"
@@ -1325,7 +1366,7 @@ public static class LedgerCheck
         var probed = ScanFile("CapsuleProbe.cs", probe, unity: false);
         string[] want =
         {
-            ".Earn( in CapsuleProbe.cs|A", "PayDuel in CapsuleProbe.cs|B", "AddExp in CapsuleProbe.cs|C", "AddWin in CapsuleProbe.cs|D", "AfterDuel( in CapsuleProbe.cs|E",
+            "an Earn at Ledger.Sell in CapsuleProbe.cs|A", "an Earn at Ledger.CapsuleRound in CapsuleProbe.cs|A2", "PayDuel in CapsuleProbe.cs|B", "AddExp in CapsuleProbe.cs|C", "AddWin in CapsuleProbe.cs|D", "AfterDuel( in CapsuleProbe.cs|E",
             "Calendar.Count in CapsuleProbe.cs|F", "Calendar.Count in CapsuleProbe.cs|G", "TurnIfDue in CapsuleProbe.cs|H", "NoteResult in CapsuleProbe.cs|I", "CheckSets in CapsuleProbe.cs|J",
             "OpenPack in CapsuleProbe.cs|K", "AddPulled in CapsuleProbe.cs|L", "GiveKeepsake in CapsuleProbe.cs|M", "HoldStake in CapsuleProbe.cs|N", "_library.Save in CapsuleProbe.cs|O",
             "RecordSeen in CapsuleProbe.cs|P", "a LiveDuel write in CapsuleProbe.cs|Q", "a Tokens write in CapsuleProbe.cs|S", "an Exp write in CapsuleProbe.cs|T",
@@ -1333,7 +1374,7 @@ public static class LedgerCheck
             "a record write in CapsuleProbe.cs|Y", "a record write in CapsuleProbe.cs|Y2", "a record write in CapsuleProbe.cs|Y3", "a collection change in CapsuleProbe.cs|Z1",
             "a collection change in CapsuleProbe.cs|Z2", "a collection change in CapsuleProbe.cs|Z3", "a Spend at Ledger.CapsuleEntry in CapsuleProbe.cs|Z4",
             "a Spend at Ledger.Mats in CapsuleProbe.cs|Z5", "CountCareer in CapsuleProbe.cs|Z6",
-            "(in an interpolated string) .Earn( in CapsuleProbe.cs|H1", "(in an interpolated string) a Spend at Ledger.Mats in CapsuleProbe.cs|H2",
+            "(in an interpolated string) an Earn at Ledger.Sell in CapsuleProbe.cs|H1", "a Spend at Ledger.CapsuleDeposit in CapsuleProbe.cs|Z7", "(in an interpolated string) a Spend at Ledger.Mats in CapsuleProbe.cs|H2",
             "(in an interpolated string) a Tokens write in CapsuleProbe.cs|H3", "(in an interpolated string) a Salt write in CapsuleProbe.cs|H4",
             "(in an interpolated string) CountCareer in CapsuleProbe.cs|H5",
             "a Salt write in CapsuleProbe.cs|S1", "a Salt write in CapsuleProbe.cs|S2", "a Salt write in CapsuleProbe.cs|S3", "a Salt write in CapsuleProbe.cs|S4",
@@ -1343,14 +1384,33 @@ public static class LedgerCheck
         var okFlagged = probed.Where(x => x.EndsWith("|Ok", StringComparison.Ordinal) || x.EndsWith("|D3", StringComparison.Ordinal)).ToList();
         // The allowed forms, each in the file and method that may hold it; then the same forms one step off, each caught.
         var allowed = new List<string>();
-        allowed.AddRange(ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static CapsuleRun Start(Profile p) { if (!p.Spend(Ledger.CapsuleEntry, 700)) return null; uint s = p.Collection.Salt; return null; }\n"
-            + " static bool BuyFrame(Profile p) { return p.Spend(Ledger.CapsuleFrame, 2500); }\n static int Copies() => Collection.DeckCopies;\n static uint SeedOf(Profile p) => p.Collection.Salt;\n}\n"), unity: false));
+        var allowedEarns = new List<string>();
+        allowed.AddRange(ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static CapsuleRun Start(Profile p) { if (!p.Spend(Ledger.CapsuleEntry, 700)) return null; if (!p.Spend(Ledger.CapsuleDeposit, 750)) return null; uint s = p.Collection.Salt; return null; }\n"
+            + " static CapsuleDuelResult RecordDuel(Profile p) { if (landed > 0) p.Earn(Ledger.CapsuleRound, landed); return null; }\n"
+            + " static void Finish(Profile p) { p.Earn(Ledger.CapsuleFinish, pay); p.Earn(Ledger.CapsuleDepositBack, a.Deposit); }\n"
+            + " static void Forfeit(Profile p) { int back = StrandedDeposit(s, data); if (back > 0) p.Earn(Ledger.CapsuleDepositBack, back); }\n"
+            + " static bool BuyFrame(Profile p) { return p.Spend(Ledger.CapsuleFrame, 2500); }\n static int Copies() => Collection.DeckCopies;\n static uint SeedOf(Profile p) => p.Collection.Salt;\n}\n"), unity: false, earns: allowedEarns));
+        allowed.AddRange(EarnCount(allowedEarns));
+        // The count rule on its own: a second round-pay Earn, and a missing deposit-back Earn, each caught.
+        var twoEarns = new List<string>();
+        ScanFile("CapsulePlay.cs", "static class CapsulePlay {\n static void RecordDuel(Profile p) { p.Earn(Ledger.CapsuleRound, 1); p.Earn(Ledger.CapsuleRound, 2); }\n"
+            + " static void Finish(Profile p) { p.Earn(Ledger.CapsuleFinish, 1); }\n}\n", unity: false, earns: twoEarns);
         allowed.AddRange(ScanFile("Capsule.cs", ("sealed class CapsuleRun {\n public Collection Pile\n {\n  get { var pile = new Collection(); pile.Add(1, r); return pile; }\n }\n}\nsealed class CapsuleState { }\n"), unity: false));
         allowed.AddRange(ScanFile("DeckEditor.Capsule.cs", ("partial class DeckEditor {\n public void OpenCapsule(Collection pile, Deck deck) { int n = pile.Count(1); }\n}\n"), unity: true));
         allowed.AddRange(ScanFile("DuelController.Capsule.cs", ("partial class DuelController {\n void FinishCapsuleDuel(int w) { if (!r.Recorded) return; _campaign.CountCareer(_stats, ctx, dayEvent: CalendarEvents.Capsule); }\n}\n"), unity: true));
         allowed.AddRange(ScanFile("CampaignState.Capsule.cs", ("partial class CampaignState {\n void SettleCapsuleLive() { CountCareer(null, ctx, queueScenes: true); }\n}\n"), unity: true));
         var offByOne = new List<(string what, List<string> hits)>
         {
+            ("a second round-pay Earn and no deposit-back Earn", EarnCount(twoEarns)),
+            ("the round pay earned in Finish", ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static void Finish(Profile p) { p.Earn(Ledger.CapsuleRound, 1); }\n}\n"), unity: false)),
+            ("the round pay earned in Forfeit (a free forfeit that pays)", ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static void Forfeit(Profile p) { p.Earn(Ledger.CapsuleRound, 600); }\n}\n"), unity: false)),
+            ("the finish earned in Forfeit", ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static void Forfeit(Profile p) { p.Earn(Ledger.CapsuleFinish, 1); }\n}\n"), unity: false)),
+            ("the deposit back earned in SettleLive", ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static void SettleLive(Profile p) { p.Earn(Ledger.CapsuleDepositBack, 1); }\n}\n"), unity: false)),
+            ("the deposit back earned in RecordDuel", ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static void RecordDuel(Profile p) { p.Earn(Ledger.CapsuleDepositBack, 1); }\n}\n"), unity: false)),
+            ("the finish earned in another capsule file", ScanFile("Capsule.cs", ("sealed class CapsuleState {\n void Finish(Profile p) { p.Earn(Ledger.CapsuleFinish, 1); }\n}\n"), unity: false)),
+            ("an Earn in a Unity file", ScanFile("CampaignState.Capsule.cs", ("partial class CampaignState {\n void SettleCapsuleLive() { CountCareer(null, ctx); Profile.Earn(Ledger.CapsuleRound, 1); }\n}\n"), unity: true)),
+            ("an Earn of the round pay in an interpolated string in RecordDuel", ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static void RecordDuel(Profile p) { var t = $\"{p.Earn(Ledger.CapsuleRound, 1)}\"; }\n}\n"), unity: false)),
+            ("the deposit spent in BuyFrame", ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static bool BuyFrame(Profile p) { return p.Spend(Ledger.CapsuleDeposit, 1); }\n}\n"), unity: false)),
             ("a Spend of the frame in Start", ScanFile("CapsulePlay.cs", ("static class CapsulePlay {\n static void Start(Profile p) { p.Spend(Ledger.CapsuleFrame, 1); }\n}\n"), unity: false)),
             ("a Spend in a Unity file", ScanFile("DuelController.Capsule.cs", ("partial class DuelController {\n void FinishCapsuleDuel() { _campaign.CountCareer(_stats, ctx, dayEvent: CalendarEvents.Capsule); p.Spend(Ledger.CapsuleEntry, 1); }\n}\n"), unity: true)),
             ("the Collection type outside Pile", ScanFile("Capsule.cs", ("sealed class CapsuleRun {\n public Collection Pile { get { return new Collection(); } }\n}\nsealed class CapsuleState { Collection Other; }\n"), unity: false)),
@@ -1374,9 +1434,10 @@ public static class LedgerCheck
         if (!probeOk)
             stray.Add($"the scan's own probe: missed {string.Join(", ", missed)}; the allowed method flagged: {string.Join(" | ", okFlagged)}; allowed forms flagged: {string.Join(" | ", allowed)}; "
                       + $"not caught: {string.Join(", ", notCaught)}");
-        Check($"Gus's Time Capsule's source rules: the capsule's files never Earn, pay a duel, add EXP or wins, count a duel (AfterDuel, Calendar.Count, TurnIfDue), open a pack, "
+        Check($"Gus's Time Capsule's source rules: the capsule's files Earn only at its four sites, once each ({Ledger.CapsuleRound} in CapsulePlay.RecordDuel, {Ledger.CapsuleFinish} and "
+              + $"{Ledger.CapsuleDepositBack} in CapsulePlay.Finish, {Ledger.CapsuleDepositBack} in CapsulePlay.Forfeit for a sitting that can't be seated; found {string.Join(", ", earnsFound)}), and never pay a duel, add EXP or wins, count a duel (AfterDuel, Calendar.Count, TurnIfDue), open a pack, "
               + $"give a keepsake, hold a stake, save a deck, write Tokens, Exp, DuelsPlayed, the record or LiveDuel, or touch the collection outside CapsuleRun.Pile (and OpenCapsule's pile); "
-              + $"they spend only the entry in CapsulePlay.Start and the frame in CapsulePlay.BuyFrame; CountCareer exactly once in FinishCapsuleDuel (CalendarEvents.Capsule only) and once in SettleCapsuleLive (no event); interpolated strings' holes scanned too "
+              + $"they spend only the entry and the deposit in CapsulePlay.Start and the frame in CapsulePlay.BuyFrame; CountCareer exactly once in FinishCapsuleDuel (CalendarEvents.Capsule only) and once in SettleCapsuleLive (no event); interpolated strings' holes scanned too "
               + $"({engineFiles.Count} engine files scanned: {string.Join(", ", engineNames)}; {unityScanned} Unity capsule files scanned, {unityMissing} of {unityFiles.Length} listed not there yet; "
               + $"the probe catches all {want.Length} forms, interpolation holes and Salt writes among them, and {offByOne.Count} near misses, and passes the allowed ones)" + (stray.Count > 0 ? "; found: " + string.Join(" | ", stray) : ""),
             stray.Count == 0 && fourThere);

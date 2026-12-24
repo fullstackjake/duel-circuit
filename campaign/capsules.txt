@@ -12,15 +12,24 @@
 #   rule: <key> <number> | <key> <number> | ...
 #       packs: packs a capsule (the box's mix must add up to it); shelf: capsules on a box's shelf; rounds: rounds a
 #       capsule, always all played; entry, entry-step: the seat's price, entry + entry-step x level (DP); frame: a frame's
-#       price (DP); free-below: the free seat at level 0 when you hold less DP than this;
+#       price (DP); (the free seat at level 0 is offered when you hold less DP than level 0's entry plus its deposit:
+#       no rule sets it, so the two can't drift apart);
 #       offset-start, win-step, loss-step, offset-min, offset-max: where round n's seat sits against your pile's rating
 #       (start there, step after each win or loss, clamped after each step); window, widen, min-candidates: the seats
 #       looked at (within window of that centre, widened by widen until min-candidates); clamp-margin: the centre stays
 #       this far inside the box's weakest and strongest pools; gus-floor: Gus's deck leaves you at least this chance;
-#       open-at: wins that open the next level.
-#   level: <n> | shift <n> | toss random|cpu | gus yes|no | autobuild yes|no
+#       open-at: wins that open the next level; pay-max: the most one sitting pays in all, round pay and finish together
+#       (DP; without it nothing pays).
+#   level: <n> | shift <n> | toss random|cpu | gus yes|no | autobuild yes|no | deposit <n> | win <n> | loss <n> | finish <n> | prize4 <n> | prize5 <n>
 #       One line a level, 0 up, none missing ("Tape n" on screen). shift: added to every offset and clamp; toss: a coin
 #       (random) or the seat calls it (cpu); gus: Gus sits round 5; autobuild: the editor offers Auto-build.
+#       The pay (JAK-153, docs/dev/CAPSULE-PAY-PROPOSAL-2026-12-23.md R2), each optional (missing: 0), all in DP:
+#       deposit: held beside a paid seat and returned when round 5 settles (a forfeit loses it; the free seat holds none);
+#       win, loss: paid as each round lands, for a win and for a loss played out (a conceded or left loss pays nothing);
+#       finish: the finish bonus, one fifth for each round played out, paid when round 5 settles; prize4: paid at the
+#       finish for 4 or more wins; prize5: paid on top of prize4 for a 5-0. A forfeit keeps the round pay already landed
+#       and gets no bonus or prize. The free seat pays nothing as rounds land; at the finish it pays the whole table less
+#       the level-0 seat (never below 0). No sitting pays more than pay-max.
 #   box: <id> | <years> | <SET>:<packs>,... | ships <yes|no> | <Gus's note>
 #       id: the box and its vault file, campaign/capsule-vault/<id>.txt; years: the label's year; the pack mix in
 #       opening order, set codes as the pack catalog names them (12 packs a capsule); ships yes only once the box's
@@ -28,7 +37,8 @@
 #       label words.
 #   line: <key> | <text>
 #       A rules or status line the screens show: r1-r7 (the end, the label, the first pack, the record, the pin, the
-#       frame, the free seat) and h1-h4 (the shelf: choose, label, leave, return). {box}, {year}, {wins} and other
+#       frame, the free seat) and h1-h4 (the shelf: choose, label, leave, return); h3f, h3n and h3l are Leave's
+#       other lines (the free seat; nobody can sit, the deposit back; the last round live). {box}, {year}, {wins} and other
 #       {names} are filled in by the screen. One line a key.
 #   seatline: <character> | open|close|win|lose | <text>
 #       A seat's words when it sits down, gets up, wins or loses; several a moment allowed (one is picked). The
@@ -39,14 +49,14 @@
 # The words below are stage T7's (2026-12-12), from the lines pass (docs/dev/CAPSULE-LINES-2026-11-30.md).
 host: old-gus
 seats: brask ines tink vera kit odile hollis rookie-ryo
-rule: packs 12 | shelf 3 | rounds 5 | entry 700 | entry-step 200 | frame 2500 | free-below 700
+rule: packs 12 | shelf 3 | rounds 5 | entry 700 | entry-step 200 | frame 2500
 rule: offset-start -160 | win-step 20 | loss-step -30 | offset-min -220 | offset-max 60
-rule: window 60 | widen 20 | min-candidates 3 | clamp-margin 60 | gus-floor 0.30 | open-at 4
-level: 0 | shift 0   | toss random | gus no  | autobuild yes
-level: 1 | shift 50  | toss random | gus no  | autobuild yes
-level: 2 | shift 50  | toss cpu    | gus no  | autobuild yes
-level: 3 | shift 50  | toss cpu    | gus yes | autobuild yes
-level: 4 | shift 100 | toss cpu    | gus yes | autobuild no
+rule: window 60 | widen 20 | min-candidates 3 | clamp-margin 60 | gus-floor 0.30 | open-at 4 | pay-max 18100
+level: 0 | shift 0   | toss random | gus no  | autobuild yes | deposit 750  | win 600 | loss 50  | finish 400 | prize4 900  | prize5 2000
+level: 1 | shift 50  | toss random | gus no  | autobuild yes | deposit 1250 | win 650 | loss 50  | finish 550 | prize4 1700 | prize5 3000
+level: 2 | shift 50  | toss cpu    | gus no  | autobuild yes | deposit 2250 | win 700 | loss 75  | finish 650 | prize4 3000 | prize5 4500
+level: 3 | shift 50  | toss cpu    | gus yes | autobuild yes | deposit 3000 | win 750 | loss 75  | finish 800 | prize4 4500 | prize5 6000
+level: 4 | shift 100 | toss cpu    | gus yes | autobuild no  | deposit 3500 | win 800 | loss 100 | finish 900 | prize4 6500 | prize5 6700
 box: c2002 | 2002 | LOB:4,MRD:4,MRL:4 | ships yes | My first box came out of these sets. I opened it in a night and couldn't name half of it. Brask came in every Saturday for the big monsters, and left with the same eleven cards.
 box: c2004 | 2004 | IOC:4,AST:4,SOD:4 | ships no | Monsters started doing things, and every kid built around the one trick they'd found. Beatdown with a surprise in it. Somebody always played the same surprise twice.
 box: c2007 | 2007 | FOTB:4,TAEV:4,GLAS:4 | ships no | Real removal showed up and games slowed down for the first time. Kids learned to keep a trap back. Hollis said it was the first year a deck could be wrong.
@@ -65,7 +75,10 @@ line: r6b | Framed and hung. The glass is cheap. The list isn't.
 line: r7 | Short today? Sit. The seat's free. The cards come back, so I lose nothing.
 line: h1 | Pick a label, kid. They're taped the same. Only my handwriting differs.
 line: h2 | Stars rate the pile, not your odds. I seat you to match what's in it.
-line: h3 | Leaving it? It goes back on the shelf as it was. No refund, kid.
+line: h3 | Leaving early? Your round pay's yours. The seat and any deposit stay with me, kid.
+line: h3f | The free seat? Walk off any time. It cost you nothing, and it pays nothing, kid.
+line: h3n | Nobody left to sit across from you. Take your deposit back, kid. The seat stays mine.
+line: h3l | Walking out on the last round? It counts as a loss, but the capsule's done. I'll settle up.
 line: h4 | That one again? Still waiting where you left it.
 seatline: old-gus | open | Round five's mine. Same box as yours. I kept my hands off it longer, that's all.
 seatline: old-gus | win | Good game, kid. Same box, same cards. Every one of them goes back in anyway.

@@ -17,21 +17,32 @@ namespace Ygo.Engine.Campaign
         public CapsuleVault Vault = new CapsuleVault();
     }
 
-    /// <summary>One level ("Tape n" on screen): the offset shift, the toss rule, Gus in round 5, Auto-build allowed.</summary>
+    /// <summary>
+    /// One level ("Tape n" on screen): the offset shift, the toss rule, Gus in round 5, Auto-build allowed; and its pay (JAK-153,
+    /// CAPSULE-PAY-PROPOSAL R2): the deposit Gus holds beside a paid seat (returned when round 5 settles), the pay for each win and
+    /// each played loss, the finish bonus (one fifth for each round played out, paid at the finish), the 4+ wins prize and the
+    /// 5-0 extra. A level line without the pay columns pays 0 (a mod's file keeps the old, unpaid mode).
+    /// </summary>
     public sealed class CapsuleLevel
     {
         public int Level, Shift;
         public TossMode Toss = TossMode.Random;   // Random (a coin) or Cpu (the seat calls it); Player is never a level's
         public bool Gus, AutoBuild = true;
+        public int Deposit, WinPay, LossPay, FinishBonus, Prize4, Prize5;
     }
 
     /// <summary>Every tuned number of the mode ("rule:" lines; defaults are the build spec's 3.3).</summary>
     public sealed class CapsuleRules
     {
+        /// <summary>FreeBelow is not read from the file (JAK-153): Parse sets it to level 0's seat plus its deposit, the same number
+        /// <see cref="CapsulePlay.FreeBelow"/> derives, so a player who can't pay Tape 0 always has the free seat. Kept for readers.</summary>
         public int Packs = 12, Shelf = 3, Rounds = 5, Entry = 700, EntryStep = 200, Frame = 2500, FreeBelow = 700,
             OffsetStart = -160, WinStep = 20, LossStep = -30, OffsetMin = -220, OffsetMax = 60,
             Window = 60, Widen = 20, MinCandidates = 3, ClampMargin = 60, OpenAt = 4;
         public double GusFloor = 0.30;
+        /// <summary>The most one sitting may pay in all, round pay and finish together (JAK-153 R2: no sitting pays more). 0 when the
+        /// file has no pay-max rule: then nothing pays.</summary>
+        public int PayMax;
     }
 
     /// <summary>
@@ -234,7 +245,12 @@ namespace Ygo.Engine.Campaign
             if (c.Rules.OffsetMin > c.Rules.OffsetMax) problems.Add($"rule: offset-min {c.Rules.OffsetMin} above offset-max {c.Rules.OffsetMax}");
             if (c.Rules.Shelf < 1 || c.Rules.Rounds < 1 || c.Rules.Packs < 1 || c.Rules.MinCandidates < 1 || c.Rules.Window < 0 || c.Rules.Widen < 1)
                 problems.Add("rule: shelf, rounds, packs, min-candidates and widen must be at least 1, window at least 0");
-            if (c.Rules.Entry < 0 || c.Rules.EntryStep < 0 || c.Rules.Frame < 0 || c.Rules.FreeBelow < 0) problems.Add("rule: no price may be negative");
+            if (c.Rules.Entry < 0 || c.Rules.EntryStep < 0 || c.Rules.Frame < 0) problems.Add("rule: no price may be negative");
+            // JAK-153: the free seat is offered under exactly what Tape 0 costs to sit (seat + deposit), so no DP leaves you locked out.
+            c.Rules.FreeBelow = c.Rules.Entry + Math.Max(0, c._levels.FirstOrDefault(l => l.Level == 0)?.Deposit ?? 0);
+            if (c.Rules.PayMax < 0) problems.Add("rule: pay-max may not be negative");
+            if (c.Rules.PayMax == 0 && c._levels.Any(l => l.Deposit + l.WinPay + l.LossPay + l.FinishBonus + l.Prize4 + l.Prize5 > 0))
+                problems.Add("rule: the levels have pay columns but there is no pay-max rule (no sitting pays without one)");
 
             foreach (var box in c._boxes)
             {
@@ -272,7 +288,7 @@ namespace Ygo.Engine.Campaign
                 case "entry": r.Entry = n; break;
                 case "entry-step": r.EntryStep = n; break;
                 case "frame": r.Frame = n; break;
-                case "free-below": r.FreeBelow = n; break;
+                case "free-below": problem("free-below is retired (JAK-153): the free seat is offered under level 0's seat plus its deposit"); break;
                 case "offset-start": r.OffsetStart = n; break;
                 case "win-step": r.WinStep = n; break;
                 case "loss-step": r.LossStep = n; break;
@@ -283,23 +299,42 @@ namespace Ygo.Engine.Campaign
                 case "min-candidates": r.MinCandidates = n; break;
                 case "clamp-margin": r.ClampMargin = n; break;
                 case "open-at": r.OpenAt = n; break;
+                case "pay-max": r.PayMax = n; break;
                 default: problem($"unknown rule \"{t[0]}\""); break;
             }
         }
 
+        /// <summary>The level line's pay columns, each optional and at most once (a level without them pays 0).</summary>
+        private static readonly string[] PayKeys = { "deposit", "win", "loss", "finish", "prize4", "prize5" };
+
         private void ParseLevel(string value, Action<string> problem)
         {
+            const string want = "want \"level: <n> | shift <n> | toss random|cpu | gus yes|no | autobuild yes|no [| deposit <n> | win <n> | loss <n> | finish <n> | prize4 <n> | prize5 <n>]\"";
             var f = Road.Fields(value);
-            if (f.Length != 5 || !int.TryParse(f[0], NumberStyles.None, CultureInfo.InvariantCulture, out var level))
-            { problem("want \"level: <n> | shift <n> | toss random|cpu | gus yes|no | autobuild yes|no\""); return; }
+            if (f.Length < 5 || f.Length > 5 + PayKeys.Length || !int.TryParse(f[0], NumberStyles.None, CultureInfo.InvariantCulture, out var level))
+            { problem(want); return; }
             var l = new CapsuleLevel { Level = level };
             bool ok = true;
             var seen = new HashSet<string>();
-            for (int i = 1; i < 5; i++)
+            for (int i = 1; i < f.Length; i++)
             {
                 var w = Road.Words(f[i]);
                 if (w.Length != 2) { ok = false; continue; }
                 if (!seen.Add(w[0])) { problem($"level {level}: \"{w[0]}\" given twice"); ok = false; continue; }
+                if (Array.IndexOf(PayKeys, w[0]) >= 0)
+                {
+                    if (!int.TryParse(w[1], NumberStyles.None, CultureInfo.InvariantCulture, out var dp)) { problem($"level {level}: {w[0]} \"{w[1]}\" is not a whole number of DP"); ok = false; continue; }
+                    switch (w[0])
+                    {
+                        case "deposit": l.Deposit = dp; break;
+                        case "win": l.WinPay = dp; break;
+                        case "loss": l.LossPay = dp; break;
+                        case "finish": l.FinishBonus = dp; break;
+                        case "prize4": l.Prize4 = dp; break;
+                        case "prize5": l.Prize5 = dp; break;
+                    }
+                    continue;
+                }
                 switch (w[0])
                 {
                     case "shift": ok &= int.TryParse(w[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out l.Shift); break;
@@ -314,7 +349,7 @@ namespace Ygo.Engine.Campaign
                 }
             }
             foreach (var need in new[] { "shift", "toss", "gus", "autobuild" }) if (!seen.Contains(need)) { problem($"level {level}: no \"{need}\""); ok = false; }
-            if (!ok) { problem($"level {level}: want \"shift <n> | toss random|cpu | gus yes|no | autobuild yes|no\""); return; }
+            if (!ok) { problem($"level {level}: {want}"); return; }
             if (_levels.Any(x => x.Level == level)) { problem($"level {level} given twice"); return; }
             _levels.Add(l);
         }

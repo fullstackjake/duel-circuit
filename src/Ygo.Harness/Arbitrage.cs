@@ -103,7 +103,7 @@ public static partial class Arbitrage
         if (only.Length > 0 && "Capsule".Contains(only, StringComparison.OrdinalIgnoreCase))
         {
             int badCapsule = CapsuleLoops(cards, root, printings, roster, circuits, library, seed);
-            Console.WriteLine(badCapsule == 0 ? "\nNo capsule loop is DP-positive or pays." : $"\n{badCapsule} capsule loops fail.");
+            Console.WriteLine(badCapsule == 0 ? "\nNo capsule loop pays beyond its table." : $"\n{badCapsule} capsule loops fail.");
             return badCapsule == 0 ? 0 : 1;
         }
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));

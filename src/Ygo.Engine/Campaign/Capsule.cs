@@ -16,11 +16,18 @@ namespace Ygo.Engine.Campaign
         public string Box = ""; public int Pool, Level, Round = 1, Opened, Replays;
         /// <summary>The capsule counter this sitting was started as, and its seed (fixed at payment: Hash.Mix over the save's salt, Capsules.Salt and the counter).</summary>
         public int Counter; public uint Seed;
-        /// <summary>"WLW": one letter a finished round, in order (the offset depends on the order).</summary>
+        /// <summary>
+        /// "WLC": one letter a finished round, in order (the offset depends on the order). W a win, L a loss played out (the duel ended
+        /// Natural, TurnCap or YataLock), C a loss conceded or left (JAK-153: a loss everywhere, for the record and the seating, but it
+        /// pays nothing and loses its fifth of the finish bonus). A save from before JAK-153 holds only W and L.
+        /// </summary>
         public string Results = "";
         public int Wins => Results.Count(c => c == 'W');
-        public int Losses => Results.Count(c => c == 'L');
+        public int Losses => Results.Count(CapsulePlay.IsLoss);
         public bool Free; public double Par; public int? GusPool; public string Stamp = "";
+        /// <summary>The deposit Gus holds for this sitting (JAK-153; spent under capsule.deposit at Start, earned back under
+        /// capsule.deposit.back when round 5 settles; a forfeit loses it). 0 for the free seat and for a sitting open at the update.</summary>
+        public int Deposit;
         public CapsulePhase Phase;
         public List<VaultPack> Packs = new List<VaultPack>();
         /// <summary>The box's met-history as it was at payment (pool -> the capsule counter it was last met in).</summary>
@@ -78,10 +85,10 @@ namespace Ygo.Engine.Campaign
 
         private const string Main = "capsule", BoxLine = "capsulebox", MetLine = "capsulemet", LogLine = "capsulelog", PinLine = "capsulepin",
             FrameLine = "capsuleframe", Run = "capsulerun", RunPack = "capsulerunpack", RunMet = "capsulerunmet", RunSeats = "capsulerunseats",
-            RunDeck = "capsulerundeck", LiveLine = "capsulelive";
+            RunDeck = "capsulerundeck", LiveLine = "capsulelive", RunDeposit = "capsulerundeposit";
 
         // Loading bookkeeping: whether the sitting's "capsulerun" line was read, how many packs it says, and whether any of its lines was bad.
-        private bool _runLine, _runBad;
+        private bool _runLine, _runBad, _runDeposit;
         private int _runPacks = -1;
 
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -164,6 +171,8 @@ namespace Ygo.Engine.Campaign
                 if (a.MetAtStart.Count > 0) sb.Append(RunMet).Append(' ').Append(Pairs(a.MetAtStart)).AppendLine();
                 if (a.SeatsMet.Count > 0) sb.Append(RunSeats).Append(' ').Append(string.Join(" ", a.SeatsMet.Select(I))).AppendLine();
                 if (a.Deck != null) sb.Append(RunDeck).Append(' ').Append(DeckText(a.Deck)).AppendLine();
+                // Only a held deposit writes its line: a free seat, or a sitting open at the update, re-saves as it was.
+                if (a.Deposit > 0) sb.Append(RunDeposit).Append(' ').Append(I(a.Deposit)).AppendLine();
             }
             if (Live != null) sb.Append(LiveLine).Append(' ').Append(Live.Length > 0 ? Live : "-").AppendLine();
         }
@@ -171,6 +180,9 @@ namespace Ygo.Engine.Campaign
         // ---- Reading ----------------------------------------------------------------------------------------------
 
         private static bool N(string s, out int n) => int.TryParse(s, NumberStyles.None, Inv, out n);
+
+        /// <summary>A result letter a save may hold: W, L or C (a save from before JAK-153 holds only W and L).</summary>
+        private static bool Letter(char c) => c == 'W' || CapsulePlay.IsLoss(c);
 
         /// <summary>The highest a counter goes (a hand-edited save is clamped here at load, and nothing counts past it).</summary>
         public const int Cap = 1_000_000_000;
@@ -298,7 +310,7 @@ namespace Ygo.Engine.Campaign
                             case "par": ok = double.TryParse(v, NumberStyles.Float, Inv, out a.Par) && !double.IsNaN(a.Par) && !double.IsInfinity(a.Par); break;
                             case "gus": if (v == "-") a.GusPool = null; else if (N(v, out var g)) a.GusPool = g; else ok = false; break;
                             case "round": ok = N(v, out a.Round); break;
-                            case "results": a.Results = v == "-" ? "" : v; ok = a.Results.All(c => c == 'W' || c == 'L'); break;
+                            case "results": a.Results = v == "-" ? "" : v; ok = a.Results.All(Letter); break;
                             case "phase": ok = Enum.TryParse<CapsulePhase>(v, out var ph) && Enum.IsDefined(typeof(CapsulePhase), ph) && v == ph.ToString(); if (ok) a.Phase = ph; break;
                             case "opened": ok = N(v, out a.Opened); break;
                             case "stamp": a.Stamp = v == "-" ? "" : v; break;
@@ -349,6 +361,14 @@ namespace Ygo.Engine.Campaign
                     if (d == null || a.Deck != null) _runBad = true; else a.Deck = d;
                     return true;
                 }
+                case RunDeposit:
+                {
+                    // The deposit held (JAK-153): one whole positive number, once. No line: deposit 0 (the free seat, or a sitting open at the update).
+                    var a = EnsureRun();
+                    if (parts.Length != 1 || !N(parts[0], out var dep) || dep <= 0 || _runDeposit) _runBad = true; else a.Deposit = dep;
+                    _runDeposit = true;
+                    return true;
+                }
                 default:
                     return false;
             }
@@ -369,7 +389,8 @@ namespace Ygo.Engine.Campaign
                 if (_runBad || a.Box.Length == 0) return false;
                 if (_runPacks >= 0 && a.Packs.Count != _runPacks) return false;
                 if (a.Packs.Count == 0 || a.Packs.Any(p => p.Pulls.Count == 0 || p.Set.Length == 0)) return false;
-                if (a.Round < 1 || a.Results.Length != a.Round - 1 || a.Results.Any(c => c != 'W' && c != 'L')) return false;
+                if (a.Round < 1 || a.Results.Length != a.Round - 1 || !a.Results.All(Letter)) return false;
+                if (a.Deposit < 0 || (a.Free && a.Deposit > 0)) return false;
                 if (a.SeatsMet.Count != a.Results.Length || a.SeatsMet.Distinct().Count() != a.SeatsMet.Count) return false;
                 if (a.Opened < 0 || a.Opened > a.Packs.Count) return false;
                 if ((a.Phase == CapsulePhase.Open) != (a.Opened < a.Packs.Count)) return false;
@@ -398,7 +419,7 @@ namespace Ygo.Engine.Campaign
             }
             if (Active != null && !ActiveValid) { Active = null; Live = null; }
             if (Active == null) Live = null;
-            _runLine = false; _runBad = false; _runPacks = -1;
+            _runLine = false; _runBad = false; _runDeposit = false; _runPacks = -1;
         }
 
         /// <summary>

@@ -12,7 +12,8 @@ namespace YgoCampaign.Game
     /// the sitting on the save (<see cref="Profile.Capsule"/>), its results through <see cref="CapsulePlay.RecordDuel"/>, and a
     /// capsule duel left live settled as that round's loss (at load, as the capsule screen opens, and before any other duel starts).
     /// The screens are CampaignScreen.Capsule*, the duels DuelController.Capsule. Nothing here pays DP, EXP, tokens or cards: the
-    /// only count is the Scorebook's and the day's, once, through the Road's own path (3.7).
+    /// capsule's own pay (JAK-153: round pay, the finish, the deposit back) is CapsulePlay's alone, and the only count is the
+    /// Scorebook's and the day's, once, through the Road's own path (3.7).
     /// </summary>
     public sealed partial class CampaignState
     {
@@ -78,15 +79,20 @@ namespace YgoCampaign.Game
         public CapsuleSeat CapsuleNextSeat() =>
             Profile == null ? new CapsuleSeat() : CapsulePlay.Next(Profile.Capsule, Capsules, CapsuleCast);
 
-        /// <summary>Records a capsule duel (0 you, 1 them, 2 draw). The caller counts it (once, only when Recorded) and saves.</summary>
-        public CapsuleDuelResult? RecordCapsule(int winner) => Profile == null ? null : CapsulePlay.RecordDuel(Profile, Capsules, winner);
+        /// <summary>
+        /// Records a capsule duel (0 you, 1 them, 2 draw) and how it ended (the duel's real end, the one the Scorebook gets: a loss
+        /// Conceded or Left is stored as C and pays nothing, JAK-153). The result carries the DP it paid. The caller counts it (once,
+        /// only when Recorded) and saves.
+        /// </summary>
+        public CapsuleDuelResult? RecordCapsule(int winner, DuelEnd end) => Profile == null ? null : CapsulePlay.RecordDuel(Profile, Capsules, winner, end);
 
         /// <summary>The last capsule duel settled at load or before another duel (a loss), for the capsule screen; null when none.</summary>
         public CapsuleDuelResult? CapsuleSettled;
 
         /// <summary>
-        /// A capsule duel left live (the app closed or crashed mid-duel, or another duel started over it): that round is a loss,
-        /// counted once in the Scorebook as left (no day, no pay: 3.7), with the hub's notice. True when the save changed.
+        /// A capsule duel left live (the app closed or crashed mid-duel, or another duel started over it): that round is a loss (a C:
+        /// no loss pay; settling round 5 still pays the finish, the prizes and the deposit, JAK-153), counted once in the Scorebook as
+        /// left (no day: 3.7), with the hub's notice. True when the save changed.
         /// </summary>
         public bool SettleCapsuleLive()
         {
@@ -106,7 +112,10 @@ namespace YgoCampaign.Game
             }, queueScenes: true);
             CapsuleSettled = result;
             if (result.Events.Count > 0) QueueAlleyStory(result.Events, CapsuleFill(box, result.Wins));
-            var words = result.Over ? $"You left a capsule duel mid-way. That round is a loss, and it was the last: the capsule is over ({result.Wins}-{result.Losses})."
+            int finishPaid = result.FinishPay + result.PrizePay;
+            var paid = finishPaid > 0 && result.DepositBack > 0 ? $" Gus paid the finish ({finishPaid:N0} DP) and your {result.DepositBack:N0} DP deposit back."
+                : finishPaid > 0 ? $" Gus paid the finish: {finishPaid:N0} DP." : result.DepositBack > 0 ? $" Gus paid your {result.DepositBack:N0} DP deposit back." : "";
+            var words = result.Over ? $"You left a capsule duel mid-way. That round is a loss, and it was the last: the capsule is over ({result.Wins}-{result.Losses}).{paid}"
                 : $"You left a capsule duel mid-way. That round counts as a loss ({result.Wins}-{result.Losses} so far).";
             AlleyNotice = string.Join("  ·  ", new[] { AlleyNotice, words }.Where(s => s.Length > 0));
             return true;

@@ -901,8 +901,17 @@ namespace Ygo.Engine.Campaign
         public const string AlbumCover = "album.cover";
         /// <summary>The Borrowed Road's sinks (ENDGAME-ECONOMY section 6): a run's fare and the bus's stages. No Road source exists.</summary>
         public const string RoadFare = "road.fare", RoadBus = "road.bus";
-        /// <summary>Gus's Time Capsule's sinks (CAPSULE-BUILD-SPEC 3.4): a sitting's entry and a 5-0's frame. No capsule source exists.</summary>
-        public const string CapsuleEntry = "capsule.entry", CapsuleFrame = "capsule.frame";
+        /// <summary>
+        /// Gus's Time Capsule's sinks (CAPSULE-BUILD-SPEC 3.4; JAK-153): a sitting's entry (the seat, kept), its deposit (held, back
+        /// when round 5 settles) and a 5-0's frame.
+        /// </summary>
+        public const string CapsuleEntry = "capsule.entry", CapsuleDeposit = "capsule.deposit", CapsuleFrame = "capsule.frame";
+        /// <summary>
+        /// Gus's Time Capsule's three sources (JAK-153, CAPSULE-PAY-PROPOSAL R2 and R7), all earned in CapsulePlay alone: a round's pay
+        /// (a win or a loss played out, in RecordDuel), the finish (the finish bonus and the prizes, in Finish) and the deposit's
+        /// return (in Finish). Nothing else under capsule.* is ever earned.
+        /// </summary>
+        public const string CapsuleRound = "capsule.round", CapsuleFinish = "capsule.finish", CapsuleDepositBack = "capsule.deposit.back";
 
         /// <summary>sum(earned) - sum(spent): what the ledger says DP moved since a save started (== Dp - StartingDp for a save started with it).</summary>
         public static int Net(Profile profile) => profile.DpEarned.Values.Sum() - profile.DpSpent.Values.Sum();

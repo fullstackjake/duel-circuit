@@ -13,8 +13,11 @@ namespace YgoCampaign.Game
     /// hub's district tabs once the mode opens (owner decision 2; absent before: a shut mode changes nothing on the hub). It opens
     /// a screen of its own over the hub: the boxes, a box's shelf of labels (a Tape picked), the pay confirm, the pack replay
     /// (CampaignScreen.CapsulePacks), the build step (Auto-build in U1; the hand editor is U2's, behind <see cref="CapsuleEditDeck"/>),
-    /// the seat card, each round's result, the end card and the Log. Every DP change is the engine's (the entry in
-    /// <see cref="CapsulePlay.Start"/>); nothing here pays, and the pile's cards never reach your binder.
+    /// the seat card, each round's result, the end card and the Log. Every DP change is the engine's: the seat and the deposit in
+    /// <see cref="CapsulePlay.Start"/>, the capsule's pay (JAK-153: each round as it lands, then the finish bonus, the prizes and
+    /// the deposit back) in <see cref="CapsulePlay.RecordDuel"/>. This screen only shows them: the tape's pay table before you
+    /// pay, the total taken on the confirm, each result's pay, and what leaving early loses. The pile's cards never reach your
+    /// binder.
     /// </summary>
     public sealed partial class CampaignScreen
     {
@@ -538,8 +541,9 @@ namespace YgoCampaign.Game
                 var area = Ui.Box(_capBody, 40, 100, 1840, 70);
                 Ui.FitOrScroll(area, $"<color={T.GoldSoftHex}>Gus's note:</color> “{note}”", UiTheme.Size(TextRole.Body), UiTheme.Floor, T.TextBody, TextAnchor.UpperLeft);
             }
-            // The labels: one row of three.
-            const float w = 600, gap = 20, top = 186, h = 330;
+            // The labels: one row of three. Each says the seat (kept) and the deposit (held until round 5), JAK-153.
+            const float w = 600, gap = 20, top = 186, h = 340;
+            int deposit = CapsulePlay.Deposit(data, level);
             for (int i = 0; i < labels.Count; i++)
             {
                 var l = labels[i];
@@ -549,44 +553,168 @@ namespace YgoCampaign.Game
                 CapText(card, 24, 18, w - 48, 40, $"Label {i + 1}: the {b.Years} box", TextRole.Subhead, T.Text, strong: true);
                 CapText(card, 24, 60, w - 48, 30, string.Join(" / ", b.Mix.Select(m => m.packs.ToString())) + " packs: " + string.Join(", ", b.Mix.Select(m => m.set)), TextRole.Small, T.TextSoft);
                 CapText(card, 24, 96, w - 48, 40, $"The pile {CapStars(l.Stars)}", TextRole.Body, T.Text);
-                CapText(card, 24, 140, w - 48, 34, l.FreeSeat ? "Free seat tonight" : $"Entry: {l.Entry:N0} DP", TextRole.Body, l.FreeSeat ? T.Good : T.Gold);
+                CapText(card, 24, 140, w - 48, 34, l.FreeSeat ? "Free seat tonight: no deposit" : deposit > 0 ? $"Seat {l.Entry:N0} DP  ·  deposit {deposit:N0} DP" : $"Seat {l.Entry:N0} DP",
+                    TextRole.Body, l.FreeSeat ? T.Good : T.Gold);
+                if (!l.FreeSeat && deposit > 0)
+                    CapText(card, 24, 176, w - 48, 28, $"The deposit comes back when round {data.Rules.Rounds} is done. Leave early and it's lost.", TextRole.Small, T.TextSoft);
                 var why = CapsulePlay.Blocked(p, data, b.Id, l.Pool, level) ?? NoWayToBuild(level);
-                if (why != null) CapText(card, 24, 180, w - 48, 56, why, TextRole.Small, T.Warn, TextAnchor.UpperLeft);
+                if (why != null) CapText(card, 24, 208, w - 48, 46, why, TextRole.Small, T.Warn, TextAnchor.UpperLeft);
                 int pool = l.Pool, at = i;
-                CapButton(card, 24, h - 84, w - 48, 64, l.FreeSeat ? "Take this one: free seat" : $"Take this one: {l.Entry:N0} DP", "label:" + i,
+                int taken = l.Entry + (l.FreeSeat ? 0 : deposit);
+                CapButton(card, 24, h - 84, w - 48, 64, l.FreeSeat ? "Take this one: free seat" : $"Take this one: {taken:N0} DP", "label:" + i,
                     () => { _capConfirm = pool; _capConfirmFrom = "label:" + at; DrawCapsule(); }, primary: i == 0 && why == null, enabled: why == null, role: TextRole.Subhead);
-                CapsuleRows.Add($"label {i} | pool {l.Pool} | stars {l.Stars} | entry {l.Entry} | {(l.FreeSeat ? "free" : "paid")}{(why != null ? " | blocked: " + why : "")}");
-            }
-            // Under the labels: the stars line and the house rules, before anything is paid.
-            float y = top + h + 20;
-            CapText(_capBody, 40, y, 1840, 32, CapLine("h2", b.Id, fallback: "Stars rate the pile, not your odds."), TextRole.Body, T.TextSoft);
-            y += 44;
-            CapText(_capBody, 40, y, 1840, 30, "HOUSE RULES", TextRole.Small, T.Caption, strong: true);
-            y += 34;
-            foreach (var rule in HouseRules())
-            {
-                CapText(_capBody, 60, y, 1820, 34, "·  " + rule, TextRole.Body, T.Text);
-                CapsuleRows.Add("rule | " + rule);
-                y += 38;
+                CapsuleRows.Add($"label {i} | pool {l.Pool} | stars {l.Stars} | entry {l.Entry} | deposit {(l.FreeSeat ? 0 : deposit)} | {(l.FreeSeat ? "free" : "paid")}{(why != null ? " | blocked: " + why : "")}");
             }
             bool free = labels.Count > 0 && labels[0].FreeSeat;
+            // Under the labels: the stars line, then the house rules (left) and what the tape pays (right), before anything is paid.
+            float y = top + h + 16;
+            CapText(_capBody, 40, y, 1840, 32, CapLine("h2", b.Id, fallback: "Stars rate the pile, not your odds."), TextRole.Body, T.TextSoft);
+            y += 44;
+            CapText(_capBody, 40, y, 1040, 30, "HOUSE RULES", TextRole.Small, T.Caption, strong: true);
+            CapPayTable(_capBody, 1120, y, 760, level, free);
+            y += 34;
+            foreach (var rule in HouseRules(level, free))
+            {
+                CapText(_capBody, 60, y, 1020, 34, "·  " + rule, TextRole.Body, T.Text);
+                CapsuleRows.Add("rule | " + rule);
+                y += 36;
+            }
             _capStatus.text = GusSays(free ? CapLine("r7", b.Id) : CapLine("h1", b.Id));
             if (labels.Count == 0) CapText(_capBody, 40, top, 1840, 40, "This box has no labels left on the shelf.", TextRole.Body, T.TextMuted);
         }
 
-        /// <summary>What the capsule spec's rule 2 says before paying (its last item reworded for owner decision 1).</summary>
-        private List<string> HouseRules()
+        /// <summary>
+        /// What the capsule spec's rule 2 says before paying, for a tape (JAK-153: how it pays, the deposit, conceding, leaving
+        /// early). A file whose tapes pay nothing (no pay-max rule: a mod's old file) keeps the old, unpaid words.
+        /// </summary>
+        private List<string> HouseRules(int level, bool free)
         {
             var r = CapData.Rules;
-            return new List<string>
+            var rules = new List<string>
             {
                 $"{r.Packs} packs, opened at Gus's table. You build one deck from them and nothing else.",
-                $"{r.Rounds} rounds, always all played. A draw replays the same seat.",
-                "Everything goes back in the box at the end. Nothing joins your binder.",
-                "The capsule itself pays no DP, no cards and no tokens.",
-                "Its duels count in your Scorebook and on the day, like any duel.",
-                $"Leave early and the entry isn't refunded. Finish {r.OpenAt} or more wins to open the next tape.",
+                $"{r.Rounds} rounds. A draw replays the same seat. Everything goes back in the box: nothing joins your binder.",
             };
+            if (!CapPays)
+            {
+                rules.Add("The capsule itself pays no DP, no cards and no tokens.");
+                rules.Add("Its duels count in your Scorebook and on the day, like any duel.");
+                rules.Add($"Leave early and the entry isn't refunded. Finish {r.OpenAt} or more wins to open the next tape.");
+                return rules;
+            }
+            int deposit = CapsulePlay.Deposit(CapData, level), seat = CapsulePlay.Entry(CapData, 0);
+            if (free)
+            {
+                rules.Add($"The free seat holds no deposit. It pays only at the finish: the table, less the {seat:N0} DP seat.");
+                rules.Add("Leave early and the free seat pays nothing.");
+            }
+            else
+            {
+                rules.Add("Each round pays as it lands. A loss you play out pays a little. Conceding pays nothing.");
+                // (As the pay table has it: the bonus is paid in shares, one for each round played out, not all or nothing.)
+                rules.Add(deposit > 0 ? $"After round {r.Rounds}: a {Ordinal(r.Rounds)} of the finish bonus for each round played out, and your deposit back. {Math.Max(1, r.Rounds - 1)} or more wins pays a prize."
+                    : $"After round {r.Rounds}: a {Ordinal(r.Rounds)} of the finish bonus for each round played out. {Math.Max(1, r.Rounds - 1)} or more wins pays a prize.");
+                rules.Add(deposit > 0 ? "Leave early and you lose the seat and the deposit. The round pay you won is yours to keep."
+                    : "Leave early and the seat isn't refunded. The round pay you won is yours to keep.");
+            }
+            rules.Add("Its duels count in your Scorebook and on the day, like any duel.");
+            rules.Add($"Finish {r.OpenAt} or more wins to open the next tape.");
+            return rules;
+        }
+
+        // ---- The pay (JAK-153, docs/dev/CAPSULE-PAY-PROPOSAL-2026-12-23.md R2) -------------------------------------------------
+        // Every number is the engine's: the level line's columns, CapsulePlay.Deposit, Entry and SittingPay, and each result's
+        // RoundPay, FinishPay, PrizePay and DepositBack. Nothing here moves DP.
+
+        /// <summary>Whether this capsule data pays at all (a pay-max rule; without one nothing pays).</summary>
+        private bool CapPays => CapData.Rules.PayMax > 0;
+
+        /// <summary>"WWWLL": a record played out, wins first.</summary>
+        private string CapRecord(int wins) => new string('W', wins) + new string('L', Math.Max(0, CapData.Rules.Rounds - wins));
+
+        /// <summary>
+        /// The round pay a sitting has landed so far, by the table (display only; the engine paid it as each round landed): 0 on
+        /// the free seat, and for a sitting open at the update (no deposit held, so its earlier rounds may have paid nothing).
+        /// </summary>
+        /// <summary>The round pay a record has landed by the table (each W and L, capped at pay-max), whatever the deposit: the finish's base.</summary>
+        private int CapRoundsCapped(CapsuleRun a)
+        {
+            if (a.Free || CapData.Level(a.Level) is not CapsuleLevel l) return 0;
+            long sum = a.Results.Sum(c => (long)(c == 'W' ? Math.Max(0, l.WinPay) : c == 'L' ? Math.Max(0, l.LossPay) : 0));
+            return (int)Math.Min(Math.Max(0, CapData.Rules.PayMax), sum);
+        }
+
+        private int CapRoundPaid(CapsuleRun a)
+        {
+            if (a.Free || a.Deposit <= 0 || CapData.Level(a.Level) is not CapsuleLevel l) return 0;
+            long sum = a.Results.Sum(c => (long)(c == 'W' ? Math.Max(0, l.WinPay) : c == 'L' ? Math.Max(0, l.LossPay) : 0));
+            return (int)Math.Min(Math.Max(0, CapData.Rules.PayMax), sum);
+        }
+
+        /// <summary>
+        /// What a tape pays, drawn before you pay (the shelf's right column): the caption, then one row a line, words left and DP
+        /// right. A paid seat: each win, each loss played out, the finish bonus, the prizes, the deposit back and the best night
+        /// (SittingPay of a 5-0). The free seat: what each record played out pays at the finish (SittingPay, free). Its numbers go
+        /// in a "pay |" row for the checks.
+        /// </summary>
+        private void CapPayTable(Transform parent, float x, float y, float w, int level, bool free)
+        {
+            var T = UiTheme.Current;
+            var data = CapData;
+            if (!CapPays || data.Level(level) is not CapsuleLevel l) return;
+            int rounds = data.Rules.Rounds, deposit = CapsulePlay.Deposit(data, level);
+            var rows = new List<(string what, string dp)>();
+            if (free)
+            {
+                CapText(parent, x, y, w, 30, "THE FREE SEAT PAYS AT THE FINISH", TextRole.Small, T.Caption, strong: true);
+                var record = new List<string>();
+                for (int wins = rounds; wins >= 0; wins--)
+                {
+                    int pay = CapsulePlay.SittingPay(data, level, CapRecord(wins), true);
+                    rows.Add(($"{wins}-{rounds - wins}, all played", $"{pay:N0} DP"));
+                    record.Add($"{wins}-{rounds - wins} {pay}");
+                }
+                rows.Add(("No deposit. Leave early and it pays nothing.", ""));
+                CapsuleRows.Add($"pay | tape {level} | free | {string.Join(" | ", record)}");
+            }
+            else
+            {
+                CapText(parent, x, y, w, 30, $"WHAT TAPE {level} PAYS", TextRole.Small, T.Caption, strong: true);
+                int best = CapsulePlay.SittingPay(data, level, CapRecord(rounds), false);
+                rows.Add(("Each win", $"{Math.Max(0, l.WinPay):N0} DP"));
+                rows.Add(("Each loss played out (a conceded one pays nothing)", $"{Math.Max(0, l.LossPay):N0} DP"));
+                rows.Add(($"Finish bonus, a {Ordinal(rounds)} for each round played", $"{Math.Max(0, l.FinishBonus):N0} DP"));
+                rows.Add(($"{Math.Max(1, rounds - 1)} or more wins: a prize", $"+{Math.Max(0, l.Prize4):N0} DP"));
+                rows.Add(($"{rounds}-0: an extra prize on top", $"+{Math.Max(0, l.Prize5):N0} DP"));
+                if (deposit > 0) rows.Add(($"Your deposit, back after round {rounds}", $"{deposit:N0} DP"));
+                rows.Add(($"The best night, {rounds}-0", $"{best:N0} DP"));
+                CapsuleRows.Add($"pay | tape {level} | win {l.WinPay} | loss {l.LossPay} | finish {l.FinishBonus} | prize4 {l.Prize4} | prize5 {l.Prize5} | deposit {deposit} | best {best}");
+            }
+            var box = Ui.Box(parent, x, y + 34, w, rows.Count * 36 + 8);
+            Ui.Image(box, T.Inset);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var (what, dp) = rows[i];
+                bool last = !free && i == rows.Count - 1;
+                CapText(box, 16, 4 + i * 36, dp.Length > 0 ? w - 200 : w - 32, 36, what, TextRole.Body, dp.Length > 0 ? T.Text : T.TextSoft, strong: last);
+                if (dp.Length > 0) CapText(box, w - 184, 4 + i * 36, 168, 36, dp, TextRole.Body, T.Gold, TextAnchor.MiddleRight, strong: last);
+            }
+        }
+
+        /// <summary>"fifth" for 5 (the finish bonus's share a round), else "1/n".</summary>
+        private static string Ordinal(int n) => n switch { 2 => "half", 3 => "third", 4 => "quarter", 5 => "fifth", 6 => "sixth", _ => $"1/{n}" };
+
+        /// <summary>The confirm's one-line pay summary (paid: the table's columns; free: what three records pay at the finish).</summary>
+        private string CapPayLine(int level, bool free)
+        {
+            var data = CapData;
+            if (!CapPays || data.Level(level) is not CapsuleLevel l) return "";
+            int rounds = data.Rules.Rounds;
+            if (free)
+                return "Pays at the finish: " + string.Join("  ·  ", new[] { rounds, rounds - 1, rounds - 2 }.Where(x => x >= 0)
+                    .Select(x => $"{x}-{rounds - x} {CapsulePlay.SittingPay(data, level, CapRecord(x), true):N0} DP"));
+            return $"Pays: {Math.Max(0, l.WinPay):N0} a win  ·  {Math.Max(0, l.LossPay):N0} a loss played out  ·  finish bonus {Math.Max(0, l.FinishBonus):N0}"
+                + $"  ·  {Math.Max(0, l.Prize4):N0} for {Math.Max(1, rounds - 1)}+ wins  ·  {Math.Max(0, l.Prize5):N0} more for {rounds}-0";
         }
 
         /// <summary>
@@ -599,6 +727,19 @@ namespace YgoCampaign.Game
 
         /// <summary>The label whose button opened the confirm (the focus goes back to it on "Not yet").</summary>
         private string? _capConfirmFrom;
+
+        /// <summary>What a tape adds over the one below it, short ("+ seat's toss", "+ Gus sits", "+ no Auto-build"): the picker's middle column.</summary>
+        private string TapeAdds(int level)
+        {
+            var l = CapData.Level(level);
+            if (l == null) return "";
+            var below = CapData.Level(level - 1);
+            var bits = new List<string>();
+            if (l.Toss == TossMode.Cpu && below?.Toss != TossMode.Cpu) bits.Add("+ seat's toss");
+            if (l.Gus && below?.Gus != true) bits.Add("+ Gus sits");
+            if (!l.AutoBuild && below?.AutoBuild != false) bits.Add("+ no Auto-build");
+            return string.Join(" ", bits);
+        }
 
         private string TapeWords(int level)
         {
@@ -651,11 +792,17 @@ namespace YgoCampaign.Game
             var p = CapProfile;
             var items = CapData.Levels.Select(l => new PickerItem
             {
-                Id = l.Level.ToString(), Title = $"Tape {l.Level}", Second = TapeWords(l.Level),
-                Right = $"{CapsulePlay.Entry(CapData, l.Level):N0} DP",
+                // (The middle column is narrow: only what this tape adds, "+ Gus sits"; the full words stay on the select box.)
+                Id = l.Level.ToString(), Title = $"Tape {l.Level}", Second = TapeAdds(l.Level), SearchWords = TapeWords(l.Level),
+                // (The seat and the deposit Gus holds beside it, JAK-153; the free seat when it applies, as the labels say.)
+                Right = CapsulePlay.FreeSeat(p, CapData, l.Level) ? "free seat, no deposit"
+                    : CapsulePlay.Deposit(CapData, l.Level) > 0
+                    ? $"seat {CapsulePlay.Entry(CapData, l.Level):N0} + deposit {CapsulePlay.Deposit(CapData, l.Level):N0} DP" : $"{CapsulePlay.Entry(CapData, l.Level):N0} DP",
                 Enabled = l.Level <= p.Capsule.LevelOpen,
                 DisabledWhy = $"Finish {CapData.Rules.OpenAt} or more wins on Tape {l.Level - 1} first.",
             }).ToList();
+            foreach (var it in items) CapsuleRows.Add($"picktape | {it.Id} | {it.Right}");
+            foreach (var it in items) CapsuleRows.Add($"picksecond | {it.Id} | {it.Second}");
             Picker.Open(_capRoot, new PickerSpec { Id = "capsule.tape", Title = "Pick a tape", Items = items, CurrentId = _capLevel.ToString(), Noun = "tapes", PreviewPane = false },
                 CapPickedTape, () => CapPickerClosed("pick:tape"));
         }
@@ -679,21 +826,34 @@ namespace YgoCampaign.Game
             CapText(panel, 40, 100, 1120, 40, $"{BoxName(b)} · {TapeWords(level)}", TextRole.Subhead, T.Text, TextAnchor.MiddleCenter);
             CapText(panel, 40, 146, 1120, 36, label != null ? $"The pile {CapStars(label.Stars)}" : "", TextRole.Body, T.Text, TextAnchor.MiddleCenter);
             bool free = label?.FreeSeat == true;
-            int entry = CapsulePlay.Entry(data, level);
-            CapText(panel, 40, 190, 1120, 40, free ? "Free seat: this one costs nothing." : $"Entry: {entry:N0} DP (you have {p.Dp:N0}). No refund.",
+            int entry = CapsulePlay.Entry(data, level), deposit = free ? 0 : CapsulePlay.Deposit(data, level), taken = free ? 0 : entry + deposit;
+            // The total taken now: the seat (kept) and the deposit (held until round 5), JAK-153.
+            CapText(panel, 40, 190, 1120, 40, free ? "Free seat: this one costs nothing, and Gus holds no deposit."
+                : deposit > 0 ? $"Seat {entry:N0} DP + deposit {deposit:N0} DP: {taken:N0} DP taken now (you have {p.Dp:N0})."
+                : $"Seat {entry:N0} DP taken now (you have {p.Dp:N0}). No refund.",
                 TextRole.Body, free ? T.Good : T.Gold, TextAnchor.MiddleCenter);
-            float y = 250;
-            foreach (var rule in HouseRules())
+            if (!free && deposit > 0)
+                CapText(panel, 40, 232, 1120, 30, $"The seat is kept. The deposit comes back when round {data.Rules.Rounds} is done, or if nobody's left to seat you. Leave early and it's lost.",
+                    TextRole.Small, T.TextSoft, TextAnchor.MiddleCenter);
+            float y = 274;
+            foreach (var rule in HouseRules(level, free))
             {
                 CapText(panel, 80, y, 1040, 34, "·  " + rule, TextRole.Body, T.TextSoft);
-                y += 40;
+                y += 36;
+            }
+            var payLine = CapPayLine(level, free);
+            if (payLine.Length > 0)
+            {
+                CapText(panel, 40, y + 6, 1120, 36, payLine, TextRole.Body, T.Gold, TextAnchor.MiddleCenter);
+                CapsuleRows.Add("payline | " + payLine);
+                y += 44;
             }
             var why = CapsulePlay.Blocked(p, data, b.Id, pool, level) ?? NoWayToBuild(level);
-            if (why != null) CapText(panel, 40, y + 6, 1120, 34, why, TextRole.Body, T.Warn, TextAnchor.MiddleCenter);
-            CapButton(panel, 140, 700, 500, 76, free ? "Open it: free seat" : $"Pay {entry:N0} DP and open it", "pay", () => PayClicked(pool, level),
+            if (why != null) CapText(panel, 40, y + 6, 1120, 56, why, TextRole.Body, T.Warn, TextAnchor.MiddleCenter);
+            CapButton(panel, 140, 700, 500, 76, free ? "Open it: free seat" : $"Pay {taken:N0} DP and open it", "pay", () => PayClicked(pool, level),
                 primary: true, enabled: why == null, role: TextRole.Heading);
             CapButton(panel, 680, 700, 380, 76, "Not yet", "cancel", CapConfirmCancel, role: TextRole.Heading);
-            CapsuleRows.Add($"confirm | {b.Id} | pool {pool} | tape {level} | {(free ? "free" : entry + " DP")}{(why != null ? " | blocked: " + why : "")}");
+            CapsuleRows.Add($"confirm | {b.Id} | pool {pool} | tape {level} | {(free ? "free" : $"seat {entry} | deposit {deposit} | taken {taken}")}{(why != null ? " | blocked: " + why : "")}");
             _capStatus.text = GusSays(CapLine("r2", b.Id));
         }
 
@@ -729,7 +889,9 @@ namespace YgoCampaign.Game
             _capConfirm = null;
             _capView = CapView.Boxes;
             DrawCapsule();
-            _capStatus.text = run.Free ? "Free seat. Gus cuts the tape." : $"Entry paid: {dp - p.Dp:N0} DP. Gus cuts the tape.";
+            _capStatus.text = run.Free ? "Free seat. Gus cuts the tape."
+                : run.Deposit > 0 ? $"Paid {dp - p.Dp:N0} DP: the seat, and a {run.Deposit:N0} DP deposit Gus holds until round {data.Rules.Rounds}. Gus cuts the tape."
+                : $"Seat paid: {dp - p.Dp:N0} DP. Gus cuts the tape.";
         }
 
         // ---- Build (U1: Auto-build) ---------------------------------------------------------------------------------------------
@@ -804,13 +966,21 @@ namespace YgoCampaign.Game
             var b = data.Box(a.Box);
             _capBox = a.Box; // (the box the result and the shelf after it name)
             CapText(_capBody, 40, 10, 1000, 46, $"{(b != null ? BoxName(b) : a.Box)} · Tape {a.Level}", TextRole.Heading, T.Text, strong: true);
-            var dots = string.Concat(Enumerable.Range(0, data.Rules.Rounds).Select(i =>
-                i < a.Results.Length ? (a.Results[i] == 'W' ? $"<color={T.GoodHex}>W</color> " : $"<color={T.BadHex}>L</color> ") : $"<color={T.TextDimHex}>·</color> "));
-            CapText(_capBody, 40, 58, 1000, 40, $"Record {a.Wins}-{a.Losses}   {dots}", TextRole.Body, T.TextSoft);
+            // W won, L lost (played out), C conceded or left (a loss that paid nothing, JAK-153).
+            var dots = string.Concat(Enumerable.Range(0, data.Rules.Rounds).Select(i => i >= a.Results.Length ? $"<color={T.TextDimHex}>·</color> "
+                : a.Results[i] == 'W' ? $"<color={T.GoodHex}>W</color> " : a.Results[i] == 'C' ? $"<color={T.WarnHex}>C</color> " : $"<color={T.BadHex}>L</color> "));
+            bool conceded = a.Results.Contains('C');
+            CapText(_capBody, 40, 58, 1000, 40, $"Record {a.Wins}-{a.Losses}   {dots}{(conceded ? $"  <color={T.TextDimHex}>C: conceded, paid nothing</color>" : "")}", TextRole.Body, T.TextSoft);
+            // The pay so far and the deposit held (JAK-153), on the right.
+            int paid = CapRoundPaid(a);
+            var payWords = !CapPays ? "" : a.Free ? $"Free seat: the pay comes after round {data.Rules.Rounds}"
+                : a.Deposit > 0 ? $"Round pay so far: {paid:N0} DP  ·  Gus holds your {a.Deposit:N0} DP deposit" : "";
+            if (payWords.Length > 0) CapText(_capBody, 1060, 10, 820, 46, payWords, TextRole.Body, T.Gold, TextAnchor.MiddleRight);
             if (CapsulePlay.StampChanged(a, data))
                 CapText(_capBody, 1060, 58, 820, 40, "Gus re-rated this box since you paid. Your capsule plays on as it was.", TextRole.Small, T.Warn);
             Ui.Image(Ui.Box(_capBody, 40, 112, 1840, 2), T.Divider).raycastTarget = false;
             CapsuleRows.Add($"run | {a.Box} | pool {a.Pool} | tape {a.Level} | round {a.Round} | {a.Results} | phase {a.Phase}");
+            CapsuleRows.Add($"runpay | paid {paid} | deposit {a.Deposit} | free {(a.Free ? "yes" : "no")}");
         }
 
         private void DrawCapSeat(CapsuleRun a)
@@ -826,7 +996,9 @@ namespace YgoCampaign.Game
             CapText(card, 30, 20, 1120, 44, $"ROUND {a.Round} OF {data.Rules.Rounds}{(a.Replays > 0 ? $" · REPLAY {a.Replays}" : "")}", TextRole.Heading, T.LibraryGold, strong: true);
             if (seat.Pool < 0)
             {
-                CapText(card, 30, 90, 1120, 80, "Nobody can sit at this table now: the box has no seat left. Leave the capsule.", TextRole.Body, T.Warn);
+                int strandedDep = CapsulePlay.StrandedDeposit(p.Capsule, data);
+                CapText(card, 30, 90, 1120, 80, strandedDep > 0 ? $"Nobody can sit at this table now: the box has no seat left. Leave the capsule: your {strandedDep:N0} DP deposit comes back."
+                    : "Nobody can sit at this table now: the box has no seat left. Leave the capsule.", TextRole.Body, T.Warn);
                 CapLeaveButton(_capBody, 40, 800);
                 CapsuleRows.Add("seat | none");
                 return;
@@ -857,6 +1029,14 @@ namespace YgoCampaign.Game
             var cost = _state.CostText(CalendarEvents.Capsule);
             // (Always drawn, refreshed while the card shows (CapsuleCostUpdate), as the Road's versus keeps its line.)
             _capCost = CapText(card, 30, 446, 1120, 34, cost, TextRole.Small, _state.CostOverflows(CalendarEvents.Capsule) ? T.Warn : T.TextMuted);
+            // What this round pays (JAK-153), under the cost line.
+            if (CapPays && data.Level(a.Level) is CapsuleLevel pay)
+            {
+                var roundPay = a.Free ? $"Free seat: nothing pays as the rounds land. Finish all {data.Rules.Rounds} and the table pays, less the {CapsulePlay.Entry(data, 0):N0} DP seat."
+                    : $"This round: a win pays {Math.Max(0, pay.WinPay):N0} DP, a loss played out {Math.Max(0, pay.LossPay):N0} DP. Conceding pays nothing.";
+                CapText(card, 30, 482, 1120, 32, roundPay, TextRole.Small, T.TextSoft);
+                CapsuleRows.Add("roundpay | " + roundPay);
+            }
             CapButton(card, 30, 520, 520, 76, "Duel!", "duel", CapDuelClicked, primary: true, enabled: mine != null && p.Capsule.Live == null, role: TextRole.Heading);
             CapButton(card, 580, 520, 300, 76, "Rebuild", "rebuild", () => { CapsulePlay.ToBuild(CapProfile.Capsule); _state.Save(); DrawCapsule(); },
                 enabled: p.Capsule.Live == null, role: TextRole.Subhead);
@@ -871,9 +1051,11 @@ namespace YgoCampaign.Game
                 bool gusRound = i == data.Rules.Rounds - 1 && data.Level(a.Level)?.Gus == true;
                 var id = gusRound ? data.Host : i < who.Count ? who[i] : "";
                 var name = _state.CapsuleCharacter(id)?.Name ?? CampaignState.SlugTitle(id);
-                var state = i < a.Results.Length ? (a.Results[i] == 'W' ? "won" : "lost") : i == a.Round - 1 ? "now" : "";
+                // (C: a loss conceded or left, its own word: it paid nothing, JAK-153.)
+                var state = i < a.Results.Length ? (a.Results[i] == 'W' ? "won" : a.Results[i] == 'C' ? "conceded" : "lost") : i == a.Round - 1 ? "now" : "";
                 CapText(side, 24, 64 + i * 60, 400, 50, $"Round {i + 1}: {name}", TextRole.Body, i == a.Round - 1 ? T.Highlight : T.Text);
-                CapText(side, 430, 64 + i * 60, 166, 50, state, TextRole.Small, state == "won" ? T.Good : state == "lost" ? T.Bad : T.Gold, TextAnchor.MiddleRight);
+                CapText(side, 430, 64 + i * 60, 166, 50, state, TextRole.Small, state == "won" ? T.Good : state == "lost" ? T.Bad : state == "conceded" ? T.Warn : T.Gold, TextAnchor.MiddleRight);
+                if (state.Length > 0 && state != "now") CapsuleRows.Add($"table | round {i + 1} | {state}");
             }
             CapsuleRows.Add($"seat | round {seat.Round} | {seat.Opponent.Id} | pool {seat.Pool} | stars {seat.Stars} | gus {(seat.IsGus ? "yes" : "no")} | chance {seat.Chance:0.00}");
             if (cost.Length > 0) CapsuleRows.Add("cost | " + cost);
@@ -898,31 +1080,115 @@ namespace YgoCampaign.Game
             CapsuleDuelStart?.Invoke();
         }
 
-        /// <summary>"Leave the capsule", asked twice: no refund, the same capsule back on the shelf.</summary>
+        /// <summary>
+        /// "Leave the capsule", asked twice: no refund, the same capsule back on the shelf. While it asks, a line beside it says
+        /// what leaving loses (JAK-153 R5): the seat and the deposit, and no finish bonus or prize; the round pay already won is kept.
+        /// </summary>
         private void CapLeaveButton(Transform parent, float x, float y)
         {
             bool armed = _capArmed == "leave";
             CapButton(parent, x, y, 520, 64, armed ? "Sure? Click again to leave" : "Leave the capsule", "leave", LeaveClicked, primary: false, role: TextRole.Subhead);
+            if (!armed || CapsuleActive is not CapsuleRun a) return;
+            var T = UiTheme.Current;
+            int kept = CapRoundPaid(a);
+            var words = LeaveWords(a, kept);
+            CapText(parent, x + 550, y, 1880 - (x + 550), 64, words, TextRole.Body, T.Warn);
+            CapsuleRows.Add($"leave | armed | deposit {a.Deposit} | kept {kept} | free {(a.Free ? "yes" : "no")}");
+            CapsuleRows.Add("leavewarn | " + System.Text.RegularExpressions.Regex.Replace(words, "<.*?>", ""));
+        }
+
+        /// <summary>
+        /// What leaving now loses and keeps, in plain words (the forfeit's confirm). When the last round is still live, leaving
+        /// settles it first as a loss and that finishes the capsule: the words then say what the finish pays (the engine's
+        /// <see cref="CapsulePlay.SittingPay"/> with that round as a C), and that the deposit comes back.
+        /// </summary>
+        private string LeaveWords(CapsuleRun a, int kept)
+        {
+            if (!CapPays) return "Leaving now: the entry isn't refunded.";
+            int rounds = CapData.Rules.Rounds;
+            if (CapsulePlay.StrandedDeposit(CapProfile.Capsule, CapData) is int stranded && stranded > 0)
+                return $"Nobody can sit at this table now. Leaving hands back your {stranded:N0} DP deposit; the seat isn't refunded.";
+            if (CapProfile.Capsule.Live != null && a.Results.Length == rounds - 1)
+            {
+                if (a.Free)
+                    return $"Round {rounds} is still live. Leaving counts it as a loss and finishes the capsule: the free seat pays {CapsulePlay.SittingPay(CapData, a.Level, a.Results + "C", true):N0} DP.";
+                // What the finish pays (the bonus's share and the prizes, as CapsulePlay.Finish does): the table for the record with this
+                // round a C, less the round pay the record already landed. Not less CapRoundPaid: that is 0 for a sitting with no deposit.
+                int finish = Math.Max(0, CapsulePlay.SittingPay(CapData, a.Level, a.Results + "C", false) - CapRoundsCapped(a));
+                return $"Round {rounds} is still live. Leaving counts it as a loss and finishes the capsule: it pays {finish:N0} DP"
+                    + (a.Deposit > 0 ? $" and hands back your {a.Deposit:N0} DP deposit." : ".");
+            }
+            if (a.Free) return "Leaving now pays nothing. The free seat holds no deposit.";
+            var keep = kept > 0 ? $"You keep the {kept:N0} DP of round pay you've earned." : "No round pay has landed yet.";
+            if (a.Deposit > 0) return $"Leaving now loses the seat and your {a.Deposit:N0} DP deposit, and pays no finish bonus or prize. {keep}";
+            return "Leaving now pays no finish bonus or prize, and the seat isn't refunded. The round pay you've earned is yours to keep.";
+        }
+
+        /// <summary>
+        /// Gus's line beside an armed Leave: h3 (the seat and any deposit stay with him) only when a paid seat really loses them;
+        /// h3n when nobody can sit (the deposit comes back), h3l when the last round is live (leaving finishes the capsule), h3f on
+        /// the free seat (nothing held, nothing paid).
+        /// </summary>
+        private string LeaveGusLine(CapsuleRun? a, string box)
+        {
+            const string kept = "Leaving early? Your round pay's yours. The seat and any deposit stay with me, kid.";
+            if (a == null || !CapPays) return CapLine("h3", box, fallback: kept);
+            if (CapsulePlay.StrandedDeposit(CapProfile.Capsule, CapData) > 0)
+                return CapLine("h3n", box, fallback: "Nobody left to sit across from you. Take your deposit back, kid. The seat stays mine.");
+            if (CapProfile.Capsule.Live != null && a.Results.Length == CapData.Rules.Rounds - 1)
+                return CapLine("h3l", box, fallback: "Walking out on the last round? It counts as a loss, but the capsule's done. I'll settle up.");
+            if (a.Free) return CapLine("h3f", box, fallback: "The free seat? Walk off any time. It cost you nothing, and it pays nothing, kid.");
+            return CapLine("h3", box, fallback: kept);
         }
 
         private void LeaveClicked()
         {
-            var box = CapsuleActive?.Box ?? _capBox;
+            var run = CapsuleActive;
+            var box = run?.Box ?? _capBox;
             if (_capArmed != "leave")
             {
                 _capArmed = "leave";
                 _capArming = true;
                 _capFocusKey = "leave"; // (the frame stays on Leave: a second A leaves, never the Duel! the redraw would start on)
                 try { DrawCapsule(); } finally { _capArming = false; }
-                _capStatus.text = GusSays(CapLine("h3", box, fallback: "Leaving it? It goes back on the shelf as it was. No refund."));
+                _capStatus.text = GusSays(LeaveGusLine(run, box));
                 return;
             }
             _capArmed = null;
+            var p = CapProfile;
+            int deposit = run?.Deposit ?? 0;
+            bool free = run?.Free == true;
+            int dpBefore = p.Dp, stranded = CapsulePlay.StrandedDeposit(p.Capsule, CapData);
+            _state.CapsuleSettled = null;
             _state.ForfeitCapsule();
+            // A live round settled first (SettleCapsuleLive) may have finished the capsule: the words then come from that result,
+            // what it actually paid, and the settled result is not shown again on the next open.
+            var settled = _state.CapsuleSettled;
+            _state.CapsuleSettled = null;
             _capBox = box;
             _capView = CapView.Shelf;
             DrawCapsule();
-            _capStatus.text = "You left the capsule. It's back on the shelf, taped as it was. The entry isn't refunded.";
+            int paidNow = p.Dp - dpBefore;
+            _capStatus.text = settled is { Over: true } done ? CapFinishedOnLeave(done, free, paidNow)
+                : stranded > 0 && paidNow >= stranded ? $"You left the capsule. Nobody could sit at that table, so Gus handed back your {stranded:N0} DP deposit. The seat isn't refunded."
+                : !CapPays ? "You left the capsule. It's back on the shelf, taped as it was. The entry isn't refunded."
+                : free ? "You left the capsule. It's back on the shelf, taped as it was. The free seat paid nothing."
+                : deposit > 0 ? $"You left the capsule. It's back on the shelf, taped as it was. The seat and the {deposit:N0} DP deposit are lost; the round pay you've earned is kept."
+                : "You left the capsule. It's back on the shelf, taped as it was. The seat isn't refunded; the round pay you've earned is kept.";
+            if (settled != null) CapsuleRows.Add($"leftsettled | over {(settled.Over ? "yes" : "no")} | finish {settled.FinishPay} | prize {settled.PrizePay} | deposit {settled.DepositBack} | dp {paidNow}");
+        }
+
+        /// <summary>The status after a Leave whose live last round was settled first, so the capsule finished: what that finish paid.</summary>
+        private string CapFinishedOnLeave(CapsuleDuelResult r, bool free, int paidNow)
+        {
+            int rounds = CapData.Rules.Rounds;
+            if (!CapPays) return $"Round {rounds} was still live: it counts as a loss, and the capsule finished.";
+            if (free) return paidNow > 0 ? $"Round {rounds} was still live: it counts as a loss, and the capsule finished. The free seat paid {paidNow:N0} DP."
+                : $"Round {rounds} was still live: it counts as a loss, and the capsule finished. The free seat paid nothing at {r.Wins}-{r.Losses}.";
+            var parts = new List<string> { $"finish bonus {r.FinishPay:N0} DP" };
+            if (r.PrizePay > 0) parts.Add($"prize {r.PrizePay:N0} DP");
+            if (r.DepositBack > 0) parts.Add($"your {r.DepositBack:N0} DP deposit back");
+            return $"Round {rounds} was still live: it counts as a loss, and the capsule finished. Gus paid {string.Join(", ", parts)}.";
         }
 
         // ---- A round's result and the end card ------------------------------------------------------------------------------------
@@ -981,13 +1247,29 @@ namespace YgoCampaign.Game
                 if (data.ArcLine(p.Capsule.Finished) is string arc && CampaignState.CapsuleWords(arc).Length > 0) lines.Add(GusSays(CampaignState.CapsuleWords(arc)));
                 CapEndWallLines(r, box, lines); // (the keepsake's line under the arc lines: CampaignScreen.CapsuleWall)
             }
-            float y = 130;
+            // What the round paid (JAK-153) goes in its own box over Continue; the lines share the room above it.
+            var pay = CapPayLines(r, p.Capsule.Active);
+            float payTop = pay.Count > 0 ? 704 - pay.Count * 38 - 12 : 704;
+            float y = lines.Count > 8 ? 120 : 130;
+            float step = Mathf.Min(56, (payTop - 16 - y) / Mathf.Max(1, lines.Count));
             foreach (var l in lines)
             {
-                CapText(panel, 60, y, 1080, 48, l, TextRole.Subhead, T.Text, TextAnchor.MiddleCenter);
+                CapText(panel, 60, y, 1080, step - 6, l, TextRole.Subhead, T.Text, TextAnchor.MiddleCenter);
                 CapsuleRows.Add("result | " + System.Text.RegularExpressions.Regex.Replace(l, "<.*?>", ""));
-                y += 56;
+                y += step;
             }
+            if (pay.Count > 0)
+            {
+                var payBox = Ui.Box(panel, 60, payTop, 1080, pay.Count * 38 + 12);
+                Ui.Image(payBox, T.Inset);
+                for (int i = 0; i < pay.Count; i++)
+                {
+                    var (words, warn) = pay[i];
+                    CapText(payBox, 20, 6 + i * 38, 1040, 38, words, TextRole.Subhead, warn ? T.Warn : T.Gold, TextAnchor.MiddleCenter, strong: i == 0);
+                    CapsuleRows.Add("paybox | " + System.Text.RegularExpressions.Regex.Replace(words, "<.*?>", ""));
+                }
+            }
+            CapsuleRows.Add($"paid | round {r.RoundPay} | finish {r.FinishPay} | prize {r.PrizePay} | deposit {r.DepositBack} | played {(r.Played ? "yes" : "no")}");
             CapsuleRows.Add($"record | {r.Wins}-{r.Losses} | over {(r.Over ? "yes" : "no")} | pinned {(r.Pinned ? "yes" : "no")}");
             var go = CapButton(panel, r.Over ? 180 : 400, 720, 400, 76, "Continue", "continue", CapResultContinue, primary: true, role: TextRole.Heading);
             if (r.Over) CapEndWallButton(panel); // ("See the wall": CampaignScreen.CapsuleWall)
@@ -995,6 +1277,43 @@ namespace YgoCampaign.Game
             // The day's turn under the result (CALENDAR-SPEC 3.7), as the board's result line says it: only the turn this
             // duel's own count made (a settled round shows none, never a later duel's).
             if (_capResultTurn is string turned) _capStatus.text = turned;
+        }
+
+        /// <summary>
+        /// The result's pay box (JAK-153), from the result's own fields: after a round, its <see cref="CapsuleDuelResult.RoundPay"/>
+        /// (or why it paid nothing: conceded, left, a draw, the free seat) and the pay so far beside the deposit held; at the finish,
+        /// round 5's pay, the finish bonus and the prize, and the deposit back. Each line with whether it is a warning (nothing paid).
+        /// Empty when this capsule data pays nothing.
+        /// </summary>
+        private List<(string words, bool warn)> CapPayLines(CapsuleDuelResult r, CapsuleRun? a)
+        {
+            var lines = new List<(string, bool)>();
+            if (!CapPays) return lines;
+            int rounds = CapData.Rules.Rounds;
+            bool left = _capResultWho.Length == 0, lost = !r.Won && !r.Draw, unpaid = lost && !r.Played;
+            if (!r.Over)
+            {
+                bool free = r.Free;
+                if (r.Draw) lines.Add(("A draw pays nothing. The same seat again.", true));
+                else if (r.RoundPay > 0) lines.Add((r.Won ? $"+{r.RoundPay:N0} DP for the win." : $"+{r.RoundPay:N0} DP for a loss played out.", false));
+                else if (unpaid) lines.Add((left ? "Left mid-way: this round paid nothing." : "Conceded: this round paid nothing.", true));
+                else if (free) lines.Add(("Free seat: this round pays at the finish.", false));
+                else lines.Add(("This round paid no DP.", true));
+                if (free) lines.Add(($"Finish all {rounds} rounds and the table pays, less the {CapsulePlay.Entry(CapData, 0):N0} DP seat.", false));
+                else if (a != null && a.Deposit > 0) lines.Add(($"Round pay so far: {CapRoundPaid(a):N0} DP. Gus holds your {a.Deposit:N0} DP deposit until round {rounds} is done.", false));
+                return lines;
+            }
+            // The finish: the free seat as the result says (never guessed from the pay: a sitting open at the update, deposit 0 and
+            // paid, looks the same).
+            bool freeEnd = r.Free;
+            if (r.RoundPay > 0) lines.Add(($"Round {rounds}: +{r.RoundPay:N0} DP {(r.Won ? "for the win" : "for a loss played out")}.", false));
+            else if (unpaid) lines.Add(($"Round {rounds} was {(left ? "left mid-way" : "conceded")}: it paid nothing.", true));
+            else if (freeEnd) lines.Add(($"The free seat pays now: the table, less the {CapsulePlay.Entry(CapData, 0):N0} DP seat.", false));
+            var prize = r.PrizePay <= 0 ? $"no prize under {Math.Max(1, rounds - 1)} wins"
+                : r.Wins >= rounds ? $"Prizes +{r.PrizePay:N0} DP ({Math.Max(1, rounds - 1)}+ wins and the {rounds}-0)" : $"Prize +{r.PrizePay:N0} DP ({Math.Max(1, rounds - 1)}+ wins)";
+            lines.Add(($"{(freeEnd ? "Finish pay" : "Finish bonus")} +{r.FinishPay:N0} DP  ·  {prize}", false));
+            lines.Add((r.DepositBack > 0 ? $"Deposit back +{r.DepositBack:N0} DP" : freeEnd ? "No deposit on the free seat." : "No deposit was held.", false));
+            return lines;
         }
 
         private void CapResultContinue()

@@ -466,15 +466,45 @@ namespace YgoCampaign.Game
 
         private List<Row> EconomyRows(Profile p)
         {
-            int earned = p.DpEarned.Values.Sum(), spent = p.DpSpent.Values.Sum();
+            var (earnedKinds, spentKinds) = EconomyKinds(p);
+            int earned = earnedKinds.Values.Sum(), spent = spentKinds.Values.Sum();
             var rows = new List<Row> { Read("dpearned", earned, "DP earned"), Read("dpspent", spent, "DP spent") };
-            var biggest = p.DpEarned.Where(e => e.Value > 0).OrderByDescending(e => e.Value).ThenBy(e => e.Key, StringComparer.Ordinal).FirstOrDefault();
+            var biggest = earnedKinds.Where(e => e.Value > 0).OrderByDescending(e => e.Value).ThenBy(e => e.Key, StringComparer.Ordinal).FirstOrDefault();
             if (biggest.Key != null) rows.Add(Read("dpbiggest", biggest.Value, $"Biggest source: {KindLabel(biggest.Key)}"));
-            foreach (var e in p.DpEarned.Where(e => e.Value > 0).OrderByDescending(e => e.Value).ThenBy(e => e.Key, StringComparer.Ordinal))
+            foreach (var e in earnedKinds.Where(e => e.Value > 0).OrderByDescending(e => e.Value).ThenBy(e => e.Key, StringComparer.Ordinal))
                 rows.Add(Read("earned." + e.Key, e.Value, $"From {KindLabel(e.Key)}"));
-            foreach (var s in p.DpSpent.Where(s => s.Value > 0).OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal))
+            foreach (var s in spentKinds.Where(s => s.Value > 0).OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal))
                 rows.Add(Read("spent." + s.Key, s.Value, $"On {KindLabel(s.Key)}"));
             return rows;
+        }
+
+        /// <summary>The ledger key the page uses for the deposit Gus holds on the sitting that is open now (not a ledger kind).</summary>
+        internal const string CapsuleDepositHeld = "capsule.deposit.held";
+
+        /// <summary>
+        /// The ledger as the economy page shows it (JAK-153). A capsule deposit is DP held, not DP earned and spent: each
+        /// <see cref="Ledger.CapsuleDepositBack"/> is netted against <see cref="Ledger.CapsuleDeposit"/>, so neither total grows
+        /// with deposits that came back and "biggest source" is never a deposit. What is left of the deposits is split into the
+        /// one Gus holds on the open sitting and the ones lost (by leaving, or cut back to the tape's deposit). Earned less spent still equals the ledger's net.
+        /// </summary>
+        internal static (Dictionary<string, int> earned, Dictionary<string, int> spent) EconomyKinds(Profile p)
+        {
+            var earned = new Dictionary<string, int>(p.DpEarned);
+            var spent = new Dictionary<string, int>(p.DpSpent);
+            int paid = spent.GetValueOrDefault(Ledger.CapsuleDeposit);
+            int back = earned.GetValueOrDefault(Ledger.CapsuleDepositBack);
+            earned.Remove(Ledger.CapsuleDepositBack);
+            spent.Remove(Ledger.CapsuleDeposit);
+            int net = paid - back;
+            if (net < 0) earned[Ledger.CapsuleDepositBack] = -net; // more back than paid (never in play): shown, so the net still adds up
+            else if (net > 0)
+            {
+                var run = p.Capsule?.Active;
+                int holding = run != null && !run.Free ? Math.Min(net, Math.Max(0, run.Deposit)) : 0;
+                if (holding > 0) spent[CapsuleDepositHeld] = holding;
+                if (net - holding > 0) spent[Ledger.CapsuleDeposit] = net - holding;
+            }
+            return (earned, spent);
         }
 
         /// <summary>A ledger kind in words ("circuit" -> "circuit wins"); an unknown one as it is.</summary>
@@ -502,7 +532,9 @@ namespace YgoCampaign.Game
             [Ledger.AlleyBrackets] = "alley brackets", [Ledger.NoLimitsStake] = "No Limits stakes", [Ledger.NoLimitsEntry] = "No Limits entries",
             [Ledger.NoLimits] = "No Limits", [Ledger.Ladder] = "the Ladder", [Ledger.AlbumCover] = "Album covers", [Ledger.RoadFare] = "Road fares",
             [Ledger.RoadBus] = "Kit's bus",
-            [Ledger.CapsuleEntry] = "capsule seats", [Ledger.CapsuleFrame] = "capsule frames",
+            [Ledger.CapsuleEntry] = "capsule seats", [Ledger.CapsuleFrame] = "capsule frames", [Ledger.CapsuleRound] = "capsule round pay",
+            [Ledger.CapsuleFinish] = "capsule finishes and prizes", [Ledger.CapsuleDeposit] = "capsule deposits lost or cut",
+            [Ledger.CapsuleDepositBack] = "capsule deposits back", [CapsuleDepositHeld] = "the capsule deposit Gus holds",
         };
 
         private List<Row> ModeRows(Profile p)
@@ -668,6 +700,21 @@ namespace YgoCampaign.Game
             if (open) foreach (var g in Groups) OpenGroups.Add(g);
             else OpenGroups.Add("Cards played");
             if (IsOpen) Build();
+        }
+
+        /// <summary>Opens one group of the Career's right page, folds the rest and scrolls its header to the top (the economy check, JAK-153).</summary>
+        public void DebugOpenOnly(string group)
+        {
+            OpenGroups.Clear();
+            OpenGroups.Add(group);
+            if (!IsOpen) return;
+            Build();
+            if (_content == null || !_groupHeaders.TryGetValue(group, out var header) || header == null) return;
+            Canvas.ForceUpdateCanvases();
+            var corners = new Vector3[4];
+            header.GetWorldCorners(corners); // (1: the top left)
+            float top = _content.InverseTransformPoint(corners[1]).y; // (0 at the content's top, negative below it)
+            ScrollTo(-top - 12);
         }
 
         /// <summary>The Opponents table's ids in the order shown (after the last build).</summary>

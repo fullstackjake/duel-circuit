@@ -228,6 +228,7 @@ namespace Ygo.Engine.Campaign
             "road", "roadcleared", "roadlog", "roadsouv", "roadequip", "roadbeat", "roadheld", "roadreroll", "roadlive", "roadrun", "roadlist", "roadroute",
             // Gus's Time Capsule
             "capsule", "capsulebox", "capsulemet", "capsulelog", "capsuleframe", "capsulerun", "capsulerunmet", "capsulerunseats", "capsulelive",
+            "capsulerundeposit",
             // The Scorebook
             "careersince", "careerbf", "career", "careerbest", "careerdeck", "careerpartner", "acc", "title", "accday", "accweek",
             "careerday", "careerweek", "careerweekset", "careerlast",

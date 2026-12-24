@@ -72,6 +72,7 @@ public static class CapsuleTest
         "settle", "forfeit", "finish", "guard", "frame", "roundtrip2", "default", "malformed", "broken", "ngplus", "resume", "oldsave",
         "zeropay", "count", "retire", "reroll", "noseat", "rerate", "forfeitlive", "tamper", "levelline",
         "fullstrength", "fiverounds", "reloadmet", "repile", // JAK-120
+        "deposit", "cletter", "forfeitpay", "paytable", "sittingpay", "payparse", "depositline", "olddeposit", "freepay", "freeline", "freerule", "bigdeposit", "stranded", "freeflag", "freecap", "coffset", // JAK-153
     };
 
     /// <summary>The old-save fixture (JAK-54 T4): a rich save with no capsule activity, written by Profile's save code.</summary>
@@ -138,7 +139,7 @@ public static class CapsuleTest
               + $"gus-floor {r0.GusFloor}, open-at {r0.OpenAt})" + (real.Problems.Count > 0 ? ": " + string.Join("; ", real.Problems) : ""),
             real.Problems.Count == 0 && real.Host == "old-gus" && real.Seats.SequenceEqual(new[] { "brask", "ines", "tink", "vera", "kit", "odile", "hollis", "rookie-ryo" })
             && LevelsText(real) == wantLevels && r0.Packs == 12 && r0.Shelf == 3 && r0.Rounds == 5 && r0.Entry == 700 && r0.EntryStep == 200 && r0.Frame == 2500
-            && r0.FreeBelow == 700 && r0.OffsetStart == -160 && r0.WinStep == 20 && r0.LossStep == -30 && r0.OffsetMin == -220 && r0.OffsetMax == 60
+            && r0.FreeBelow == 1450 && r0.OffsetStart == -160 && r0.WinStep == 20 && r0.LossStep == -30 && r0.OffsetMin == -220 && r0.OffsetMax == 60
             && r0.Window == 60 && r0.Widen == 20 && r0.MinCandidates == 3 && r0.ClampMargin == 60 && Math.Abs(r0.GusFloor - 0.30) < 1e-9 && r0.OpenAt == 4
             && real.Boxes.Count == 8 && real.Boxes.All(b => b.Note.Length > 0 && b.Ships == CapsuleCheck.HasShippedVault(root, b.Id, c => cards.Get(c) != null)));
         var missingKeys = Capsules.LineKeys.Where(k => !real.LineKeysPresent.Contains(k)).ToList();
@@ -216,12 +217,14 @@ public static class CapsuleTest
         var entries = Enumerable.Range(0, 5).Select(l => CapsulePlay.Entry(data, l)).ToList();
         Check($"the entry is 700 + 200 x level ({string.Join(", ", entries)})", entries.SequenceEqual(Br("entry") ? new[] { 700, 900, 1100, 1300, 1600 } : new[] { 700, 900, 1100, 1300, 1500 }));
 
-        // Paid, then the free seat at 699 / 700 DP.
+        // Paid, then the free seat either side of its line (1,449 / 1,450 DP).
         var paid = CapsuleCheck.NewSave(0xC1u, dp: 5000);
         var paidShelf = CapsulePlay.Shelf(paid, data, box, 0).Select(l => l.Pool).ToList();
         var run1 = CapsulePlay.Start(paid, data, box, paidShelf[1], 0);
-        Check($"a paid seat spends 700 under {Ledger.CapsuleEntry} ({5000 - paid.Dp} DP), the counter goes to 1, the run is the shelf's capsule; the ledger balances",
-            run1 != null && paid.Dp == 4300 && paid.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) == 700 && paid.Capsule.Counter == 1 && run1.Counter == 1 && !run1.Free
+        Check($"a paid seat spends 700 under {Ledger.CapsuleEntry} and the 750 deposit under {Ledger.CapsuleDeposit} ({5000 - paid.Dp} DP; the run holds {run1?.Deposit}), "
+              + "the counter goes to 1, the run is the shelf's capsule; the ledger balances",
+            run1 != null && paid.Dp == 3550 && paid.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) == 700 && paid.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) == 750
+            && run1.Deposit == (Br("deposit") ? 0 : 750) && paid.Capsule.Counter == 1 && run1.Counter == 1 && !run1.Free
             && run1.Pool == paidShelf[1] && run1.Seed == Hash.Mix(Hash.Mix(0xC1u, Capsules.Salt, CardUnlocks.StableHash(box)), (uint)paidShelf[1], 0u) && Ledger.Net(paid) == paid.Dp - Profile.StartingDp);
         Profile Broke(int dp, uint salt)
         {
@@ -230,22 +233,106 @@ public static class CapsuleTest
             p.Spend(Ledger.Mats, p.Dp - dp);
             return p;
         }
-        var b699 = Broke(699, 0xF1u); var b700 = Broke(700, 0xF1u);
-        var s699 = CapsulePlay.Shelf(b699, data, box, 0); var s700 = CapsulePlay.Shelf(b700, data, box, 0);
-        var free = CapsulePlay.Start(b699, data, box, s699[0].Pool, 0);
-        var notFree = CapsulePlay.Start(b700, data, box, s700[0].Pool, 0);
-        var b699l1 = Broke(699, 0xF2u); b699l1.Capsule.LevelOpen = 1;
-        CapsulePlay.Shelf(b699l1, data, box, 1);
-        bool level1Free = CapsulePlay.FreeSeat(b699l1, data, 1);
-        var level1Start = CapsulePlay.Start(b699l1, data, box, b699l1.Capsule.Boxes[box].Shelf[0], 1);
+        // JAK-153: the free seat's line is Tape 0's seat plus its deposit (700 + 750 = 1,450, read here from R2, not from the game), so
+        // every DP either has the free seat or can pay Tape 0: 1,449 is free, 1,450 pays and is left with 0.
+        int line = CapsuleCheck.R2FreeBelow;
+        Profile At(int dp, uint salt) { var q = Broke(Math.Min(dp, 999), salt); if (dp > 999) q.Earn(Ledger.Debug, dp - 999); return q; }
+        var b1449 = At(line - 1, 0xF1u); var b1450 = At(line, 0xF1u);
+        var s1449 = CapsulePlay.Shelf(b1449, data, box, 0); var s1450 = CapsulePlay.Shelf(b1450, data, box, 0);
+        var free = CapsulePlay.Start(b1449, data, box, s1449[0].Pool, 0);
+        var paid1450 = CapsulePlay.Start(b1450, data, box, s1450[0].Pool, 0);
+        // Level 1 at 1,449: not free, and its seat with its deposit (900 + 1,250) unpayable: blocked, the message names both.
+        var b1449l1 = At(line - 1, 0xF2u); b1449l1.Capsule.LevelOpen = 1;
+        CapsulePlay.Shelf(b1449l1, data, box, 1);
+        bool level1Free = CapsulePlay.FreeSeat(b1449l1, data, 1);
+        var whyL1 = CapsulePlay.Blocked(b1449l1, data, box, b1449l1.Capsule.Boxes[box].Shelf[0], 1) ?? "";
+        var level1Start = CapsulePlay.Start(b1449l1, data, box, b1449l1.Capsule.Boxes[box].Shelf[0], 1);
         var held = Broke(500, 0xF3u);
         held.HoldStake(new AnteLive { Held = 0 });
         CapsulePlay.Shelf(held, data, box, 0);
-        Check($"the free seat: at 699 DP on level 0 it is offered and taken with no Spend (DP {b699.Dp}, no {Ledger.CapsuleEntry} line, counter {b699.Capsule.Counter}); at 700 it is not "
-              + $"(paid: {b700.Dp} DP left); not at level 1, not with an alley stake held",
-            s699[0].FreeSeat && free != null && free.Free && b699.Dp == 699 && !b699.DpSpent.ContainsKey(Ledger.CapsuleEntry) && b699.Capsule.Counter == 1
-            && !s700[0].FreeSeat && notFree != null && !notFree.Free && b700.Dp == 0 && !level1Free && level1Start == null
-            && !CapsulePlay.FreeSeat(held, data, 0) && !CapsulePlay.FreeSeat(b699, data, 0) && b699.Dp == (Br("free") ? 0 : 699));
+        // No dead zone: at every DP from 0 to 3,000, level 0 is either the free seat (below the line) or payable (at it and above).
+        var sweep = At(0, 0xF5u);
+        int sweepPool = CapsulePlay.Shelf(sweep, data, box, 0)[0].Pool, dead = 0, wrongSide = 0;
+        for (int dp = 0; dp <= 3000; dp++)
+        {
+            sweep.Dp = dp;   // a probe of the rules only: nothing starts, so the ledger isn't asked to balance here
+            bool isFree = CapsulePlay.FreeSeat(sweep, data, 0);
+            if (!isFree && CapsulePlay.Blocked(sweep, data, box, sweepPool, 0) != null) dead++;
+            if (isFree != (dp < (Br("freeline") ? line - 1 : line))) wrongSide++;
+        }
+        Check($"the free seat: under {line:N0} DP (Tape 0's seat plus its deposit; CapsulePlay.FreeBelow {CapsulePlay.FreeBelow(data):N0}, the rules {data.Rules.FreeBelow:N0}) it is offered "
+              + $"and taken with no Spend and no deposit (at {line - 1:N0}: DP {b1449.Dp}, deposit {free?.Deposit}, counter {b1449.Capsule.Counter}); at {line:N0} it closes and Tape 0 is paid "
+              + $"({b1450.Dp} DP left); DP 0-3,000: {dead} with no capsule to play, {wrongSide} on the wrong side of the line; not at level 1 (\"{whyL1}\"), not with an alley stake held",
+            s1449[0].FreeSeat && free != null && free.Free && free.Deposit == 0 && b1449.Dp == line - 1 && !b1449.DpSpent.ContainsKey(Ledger.CapsuleEntry)
+            && !b1449.DpSpent.ContainsKey(Ledger.CapsuleDeposit) && b1449.Capsule.Counter == 1 && line == 1450
+            && CapsulePlay.FreeBelow(data) == line && data.Rules.FreeBelow == line && dead == 0 && wrongSide == 0
+            && !s1450[0].FreeSeat && paid1450 != null && !paid1450.Free && paid1450.Deposit == 750 && b1450.Dp == 0
+            && !level1Free && level1Start == null && whyL1.Contains("900 DP") && whyL1.Contains("1,250 DP deposit") && b1449l1.Dp == line - 1
+            && !CapsulePlay.FreeSeat(held, data, 0) && !CapsulePlay.FreeSeat(b1449, data, 0) && b1449.Dp == (Br("free") ? 0 : line - 1));
+        // JAK-153: the free seat pays nothing as rounds land; at the finish it pays the table less the 700 seat (a 5-0 at tape 0: 6,300 - 700).
+        {
+            var fp = Broke(699, 0xF4u);
+            var fs = CapsulePlay.Shelf(fp, data, box, 0);
+            var frun = CapsulePlay.Start(fp, data, box, fs[0].Pool, 0);
+            var dps = new List<int>();
+            if (frun != null)
+            {
+                CapsuleCheck.QuickDeck(fp, data);
+                for (int r = 0; r < 5; r++) { CapsuleCheck.Play(fp, data, 0); dps.Add(fp.Dp); }
+            }
+            int wantFree = CapsuleCheck.Table(data, 0, "WWWWW", free: true).Total;
+            // And a winless one, played out (the table, 650, is under the seat): it pays nothing at all, no capsule line.
+            var fp0 = Broke(699, 0xF6u);
+            var frun0 = CapsulePlay.Start(fp0, data, box, CapsulePlay.Shelf(fp0, data, box, 0)[0].Pool, 0);
+            if (frun0 != null) { CapsuleCheck.QuickDeck(fp0, data); for (int r = 0; r < 5; r++) CapsuleCheck.Play(fp0, data, 1); }
+            bool winlessNothing = frun0 != null && frun0.Free && fp0.Capsule.Active == null && fp0.Dp == 699 && !fp0.DpEarned.Keys.Any(k => k.StartsWith("capsule."));
+            Check($"a free seat's 5-0 pays nothing as the rounds land (DP after each round {string.Join("/", dps)}) and {wantFree:N0} at the finish (the table's 6,300 less the 700 seat), "
+                  + $"all under {Ledger.CapsuleFinish} (round pay {fp.DpEarned.GetValueOrDefault(Ledger.CapsuleRound)}, deposit back {fp.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack)}); "
+                  + $"a free 0-5 played out pays nothing ({winlessNothing}: DP {fp0.Dp})",
+                frun != null && frun.Free && dps.Count == 5 && dps.Take(4).All(d => d == 699) && dps[4] == 699 + (Br("freepay") ? 0 : wantFree) && wantFree == 5600
+                && !fp.DpEarned.ContainsKey(Ledger.CapsuleRound) && !fp.DpEarned.ContainsKey(Ledger.CapsuleDepositBack)
+                && fp.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) == 5600 && Ledger.Net(fp) == fp.Dp - Profile.StartingDp && winlessNothing);
+        }
+
+        // JAK-153 (evidence pass, X4): pay-max binds the free seat too. The shipped pay-max never binds Tape 0, so a fixture cuts it to
+        // 2,500: for each record, what CapsulePlay.SittingPay says the table pays must be what the game paid at the finish, free and paid
+        // (the paid seat's pay is its capsule earnings less the deposit back), and the cap must bind on the free seat at least once.
+        {
+            var capData = CapsuleCheck.FixtureData(cards, ctx.Catalog, root, roster);
+            capData.Rules.PayMax = 2500;
+            void PlayRecord(Profile q, string record)
+            {
+                foreach (var c in record) CapsuleCheck.Play(q, capData, c == 'W' ? 0 : 1, c == 'C' ? DuelEnd.Conceded : DuelEnd.Natural);
+            }
+            var capRows = new List<string>();
+            bool capOk = true, bound = false;
+            uint salt = 0xCA90u;
+            foreach (var record in new[] { "WWWWW", "WWWWL", "WWWLL", "WWLLL", "WWWWC", "CWWWW", "LLLLL", "CCCCC" })
+            {
+                var fq = Broke(699, salt++);
+                var fr = CapsulePlay.Start(fq, capData, box, CapsulePlay.Shelf(fq, capData, box, 0)[0].Pool, 0);
+                if (fr == null || !fr.Free) { capOk = false; capRows.Add($"{record}: no free seat"); continue; }
+                CapsuleCheck.QuickDeck(fq, capData);
+                PlayRecord(fq, record);
+                int freeGot = fq.Dp - 699, freeTable = CapsulePlay.SittingPay(capData, 0, record, true);
+                var pq = CapsuleCheck.NewSave(salt++, dp: 5000);
+                var pr = CapsulePlay.Start(pq, capData, box, CapsulePlay.Shelf(pq, capData, box, 0)[0].Pool, 0);
+                if (pr == null || pr.Free) { capOk = false; capRows.Add($"{record}: no paid seat"); continue; }
+                CapsuleCheck.QuickDeck(pq, capData);
+                PlayRecord(pq, record);
+                int paidGot = pq.DpEarned.Where(k => k.Key.StartsWith("capsule.") && k.Key != Ledger.CapsuleDepositBack).Sum(k => k.Value);
+                int paidTable = CapsulePlay.SittingPay(capData, 0, record, false);
+                bool binds = CapsulePlay.SittingPay(data, 0, record, true) > freeTable;
+                bound |= binds && freeTable > 0;
+                bool ok = fq.Capsule.Active == null && pq.Capsule.Active == null && freeGot == freeTable && paidGot == paidTable && paidTable <= 2500
+                          && freeTable == Math.Max(0, paidTable - 700) && Ledger.Net(fq) == fq.Dp - Profile.StartingDp && Ledger.Net(pq) == pq.Dp - Profile.StartingDp;
+                capOk &= ok;
+                capRows.Add($"{record} free {freeGot}/{freeTable} paid {paidGot}/{paidTable}{(binds ? " (capped)" : "")}{(ok ? "" : " MISMATCH")}");
+            }
+            if (Br("freecap")) capOk = !capOk;
+            Check($"pay-max binds the free seat as it binds a paid one (a fixture at pay-max 2,500; the game's finish / SittingPay): {string.Join("; ", capRows)}; the cap bites a free seat that pays ({bound})",
+                capOk && bound);
+        }
 
         // Blocked: nothing changes.
         var blockRows = new List<string>();
@@ -270,7 +357,7 @@ public static class CapsuleTest
         Blocked("an alley stake held", p => p.HoldStake(new AnteLive { Held = 0 }));
         Blocked("the Library shut", p => p.LibraryOpen = false);
         Blocked("a capsule duel live", p => p.Capsule.Live = "1.1.0");
-        // Short of DP can only bite above level 0 (under 700 DP level 0 is the free seat).
+        // Short of DP can only bite above level 0 (under 1,450 DP, Tape 0's seat plus deposit, level 0 is the free seat).
         Blocked("short of DP at level 1", p => { p.Capsule.LevelOpen = 1; p.Spend(Ledger.Mats, p.Dp - 850); }, level: 1);
         if (Br("blocked")) blockOk = false;
         Check($"Start returns null and the save is unchanged when blocked ({string.Join("; ", blockRows)})", blockOk);
@@ -330,6 +417,35 @@ public static class CapsuleTest
               + $"the level shift adds {string.Join("/", offs.Select(o => o - offs[0]))}",
             oWWL == 30 && oLWW == (Br("offset") ? 30 : 50) && offs.SequenceEqual(new[] { -170, -120, -120, -120, -70 })
             && CapsulePlay.Offset(new CapsuleRun { Results = "LLLL" }, data) == -220 && CapsulePlay.Offset(new CapsuleRun(), data) == -160);
+        // JAK-153 (evidence pass, X5): a C steps the offset as an L does (LossStep), never as a W. By the rule alone, and through the game:
+        // after a round won, lost or conceded, the sitting's offset and the next seat's centre are the start plus that step.
+        {
+            int o0 = CapsulePlay.Offset(new CapsuleRun(), data), win = data.Rules.WinStep, loss = data.Rules.LossStep;
+            double lo0 = vault.MinElo + data.Rules.ClampMargin, hi0 = vault.MaxElo - data.Rules.ClampMargin;
+            var unit = new[] { ("W", o0 + win), ("L", o0 + loss), ("C", o0 + loss), ("WC", o0 + win + loss), ("CW", o0 + loss + win), ("CC", o0 + 2 * loss), ("WCL", o0 + win + 2 * loss) };
+            var unitRows = unit.Select(u => (u.Item1, got: CapsulePlay.Offset(new CapsuleRun { Results = u.Item1 }, data), want: u.Item2)).ToList();
+            var gameRows = new List<string>();
+            bool gameOk = true;
+            uint salt = 0xC0F5u;
+            foreach (var (letter, winner, end, step) in new[] { ('W', 0, DuelEnd.Natural, win), ('L', 1, DuelEnd.Natural, loss), ('C', 1, DuelEnd.Conceded, loss), ('C', 1, DuelEnd.Left, loss) })
+            {
+                var q = CapsuleCheck.NewSave(salt++, dp: 5000);
+                var run = CapsulePlay.Start(q, data, box, CapsulePlay.Shelf(q, data, box, 0)[0].Pool, 0);
+                if (run == null) { gameOk = false; gameRows.Add($"{letter}: no seat"); continue; }
+                CapsuleCheck.QuickDeck(q, data);
+                CapsuleCheck.Play(q, data, winner, end);
+                var a = q.Capsule.Active;
+                int got = a == null ? int.MinValue : CapsulePlay.Offset(a, data);
+                double centre = a == null ? double.NaN : CapsulePlay.Centre(a, data, vault), wantCentre = a == null ? double.NaN : Math.Max(lo0, Math.Min(hi0, a.Par + o0 + step));
+                bool ok = a != null && a.Results == letter.ToString() && got == o0 + step && Math.Abs(centre - wantCentre) < 1e-9;
+                gameOk &= ok;
+                gameRows.Add($"{letter} ({end}): results \"{a?.Results}\", offset {got}, centre {centre:F0} (want {o0 + step}, {wantCentre:F0}){(ok ? "" : " MISMATCH")}");
+            }
+            bool unitOk = unitRows.All(u => u.got == u.want);
+            if (Br("coffset")) unitOk = !unitOk;
+            Check($"a concession steps the offset as a loss ({loss:+#;-#}), a win by {win:+#;-#}: {string.Join(", ", unitRows.Select(u => $"{u.Item1} {u.got} (want {u.want})"))}; "
+                  + $"through the game, the next seat after one round: {string.Join("; ", gameRows)}", unitOk && gameOk);
+        }
         double lo = vault.MinElo + 60, hi = vault.MaxElo - 60;
         var topRun = new CapsuleRun { Par = vault.MaxElo, Results = "WWWW" }; var lowRun = new CapsuleRun { Par = vault.MinElo };
         Check($"the centre is par + offset, clamped to the vault's {vault.MinElo:F0}+60 .. {vault.MaxElo:F0}-60 ({CapsulePlay.Centre(topRun, data, vault):F0}, {CapsulePlay.Centre(lowRun, data, vault):F0})",
@@ -544,19 +660,19 @@ public static class CapsuleTest
         CapsulePlay.Start(rec, data, box, CapsulePlay.Shelf(rec, data, box, 0)[0].Pool, 0);
         CapsuleCheck.QuickDeck(rec, data);
         var recBefore = CapsuleCheck.SaveText(rec, scratch);
-        var unmarked = CapsulePlay.RecordDuel(rec, data, 0);
+        var unmarked = CapsulePlay.RecordDuel(rec, data, 0, DuelEnd.Natural);
         bool unchanged = CapsuleCheck.SaveText(rec, scratch) == recBefore;
         CapsulePlay.BeginDuel(rec.Capsule, data);
         string token = rec.Capsule.Live ?? "";
-        var once = CapsulePlay.RecordDuel(rec, data, 0);
-        var twice = CapsulePlay.RecordDuel(rec, data, 0);
+        var once = CapsulePlay.RecordDuel(rec, data, 0, DuelEnd.Natural);
+        var twice = CapsulePlay.RecordDuel(rec, data, 0, DuelEnd.Natural);
         Check($"a result lands only for a duel BeginDuel marked (token {token}), once: unmarked Recorded {unmarked.Recorded}, then {once.Recorded} ({once.Wins}-{once.Losses}), "
               + $"again {twice.Recorded}; nothing changes when it doesn't land",
             !unmarked.Recorded && unchanged && token == $"{rec.Capsule.Counter}.1.0" && once.Recorded && once.Won && once.Wins == 1 && once.Round == 2
             && !twice.Recorded && rec.Capsule.Active!.Results == (Br("record") ? "WW" : "W") && rec.Capsule.Live == null);
         CapsulePlay.BeginDuel(rec.Capsule, data);
         var seatR2 = CapsulePlay.Next(rec.Capsule, data, roster).Pool;
-        var draw = CapsulePlay.RecordDuel(rec, data, 2);
+        var draw = CapsulePlay.RecordDuel(rec, data, 2, DuelEnd.Natural);
         bool liveCleared = rec.Capsule.Live == null;
         CapsulePlay.BeginDuel(rec.Capsule, data);
         string token2 = rec.Capsule.Live ?? "";
@@ -570,10 +686,12 @@ public static class CapsuleTest
         var leftBack = CapsuleCheck.Reload(left, scratch);
         var settled3 = CapsulePlay.SettleLive(leftBack, data);
         CapsulePlay.BeginDuel(leftBack.Capsule, data);
-        Check($"a duel left live is a loss exactly once: settled after a load ({settled?.Wins}-{settled?.Losses}), a second settle and a settle after another load find nothing; "
+        Check($"a duel left live is a loss exactly once, as left (a C, unpaid: round pay {settled?.RoundPay}, played {settled?.Played}): settled after a load ({settled?.Wins}-{settled?.Losses}), "
+              + $"a second settle and a settle after another load find nothing; the C round-trips through the save (\"{leftBack.Capsule.Active?.Results}\"); "
               + $"started again, it is round {leftBack.Capsule.Active?.Round} (token {leftBack.Capsule.Live})",
             settled != null && settled.Recorded && !settled.Won && settled.Losses == (Br("settle") ? 0 : 1) && settled2 == null && settled3 == null
-            && leftBack.Capsule.Active!.Results == "WL" && leftBack.Capsule.Live == $"{leftBack.Capsule.Counter}.3.0" && leftBack.Dp == rec.Dp);
+            && !settled.Played && settled.RoundPay == 0 && left.Dp == rec.Dp
+            && leftBack.Capsule.Active?.Results == (Br("cletter") ? "WL" : "WC") && leftBack.Capsule.Live == $"{leftBack.Capsule.Counter}.3.0" && leftBack.Dp == rec.Dp);
         // LiveDuels.CapsuleBlocked and its six call sites beside RoadBlocked: each start succeeds with no capsule duel live and is
         // refused, with the capsule's words where it gives words, with one (the Road's pattern, RoadTest's mirror rows).
         {
@@ -673,10 +791,11 @@ public static class CapsuleTest
         int ffDp = ff.Dp;
         CapsulePlay.Forfeit(ff, data);
         var ffBox = ff.Capsule.Boxes[box];
-        Check($"a forfeit ends the sitting with no refund ({ff.Dp} DP), no Log, no level, the same capsule on the shelf, the seats met ({string.Join(",", metSeats)}) in the box's history",
-            ff.Capsule.Active == null && ff.Dp == ffDp && ffBox.Played == 0 && ffBox.BestWins == -1 && ff.Capsule.Finished == 0 && ff.Capsule.LevelOpen == 0
+        Check($"a forfeit ends the sitting with no refund ({ff.Dp} DP: the seat and the 750 deposit lost, the round pay landed kept, {ff.DpEarned.GetValueOrDefault(Ledger.CapsuleRound)} = 600 + 50; "
+              + $"no finish, no deposit back), no Log, no level, the same capsule on the shelf, the seats met ({string.Join(",", metSeats)}) in the box's history",
+            ff.Capsule.Active == null && ff.Dp == ffDp && ff.Dp == (Br("forfeitpay") ? 5000 - 1450 + 650 + 750 : 5000 - 1450 + 650) && ffBox.Played == 0 && ffBox.BestWins == -1 && ff.Capsule.Finished == 0 && ff.Capsule.LevelOpen == 0
             && ffBox.Shelf.SequenceEqual(ffShelf) && metSeats.Count == 2 && metSeats.All(m => ffBox.Met.TryGetValue(m, out var c) && c == ffRun.Counter) != Br("forfeit")
-            && !ff.DpEarned.Keys.Any(k => k.StartsWith("capsule")));
+            && ff.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) == 650 && ff.DpEarned.Keys.Count(k => k.StartsWith("capsule")) == 1);
 
         // Finishing: the Log, the pin, the events.
         var fin = CapsuleCheck.NewSave(0xF15u, dp: 50000);
@@ -770,6 +889,7 @@ public static class CapsuleTest
         int? fAfter = CapsulePlay.Frameable(fin, box);
         bool again = CapsulePlay.BuyFrame(fin, data, box);
         fin.Capsule.LevelOpen = 1;
+        int finPaid0 = fin.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) + fin.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish), finBack0 = fin.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack);
         CapsulePlay.Start(fin, data, box, finBox.Shelf[0], 1); CapsuleCheck.QuickDeck(fin, data);
         for (int r = 0; r < 5; r++) CapsuleCheck.Play(fin, data, 0);
         int? f1 = CapsulePlay.Frameable(fin, box);
@@ -782,7 +902,9 @@ public static class CapsuleTest
               + $"then not again; a level-1 5-0 is frameable ({f1}), refused at 2,499 DP, re-framed for 2,500 more ({fin.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame)} in all); never refunded",
             CapsulePlay.Frameable(none, box) == null && !CapsulePlay.BuyFrame(none, data, box) && f0 == 0 && bought && fAfter == null && !again && f1 == 1 && !shortRe
             && reframe && fin.Capsule.Frames[box] == 1 && fin.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame) == (Br("frame") ? 2500 : 5000)
-            && !fin.DpEarned.Keys.Any(k => k.StartsWith("capsule")) && Ledger.Net(fin) == fin.Dp - Profile.StartingDp);
+            && !fin.DpEarned.ContainsKey(Ledger.CapsuleFrame) && !fin.DpEarned.ContainsKey(Ledger.CapsuleEntry) && !fin.DpEarned.ContainsKey(Ledger.CapsuleDeposit)
+            && fin.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) + fin.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) - finPaid0 == CapsuleCheck.Table(data, 1, "WWWWW").Total
+            && fin.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) - finBack0 == 1250 && Ledger.Net(fin) == fin.Dp - Profile.StartingDp);
 
         // ---- The save ----------------------------------------------------------------------------------------------
         Console.WriteLine("\nThe save:");
@@ -807,7 +929,7 @@ public static class CapsuleTest
         RoundTrip("Build");
         CapsulePlay.SetDeck(rt.Capsule, CapsulePlay.AutoBuild(rt.Capsule, cards), cards); CapsulePlay.ToSeat(rt.Capsule); RoundTrip("Seat with a deck");
         CapsulePlay.BeginDuel(rt.Capsule, data); RoundTrip("Duel, live");
-        CapsulePlay.RecordDuel(rt, data, 2); RoundTrip("after a draw");
+        CapsulePlay.RecordDuel(rt, data, 2, DuelEnd.Natural); RoundTrip("after a draw");
         CapsuleCheck.Play(rt, data, 0); CapsuleCheck.Play(rt, data, 1); RoundTrip("two rounds in");
         for (int r = 0; r < 3; r++) CapsuleCheck.Play(rt, data, 0);
         RoundTrip("finished");
@@ -852,7 +974,9 @@ public static class CapsuleTest
             var t1 = CapsuleCheck.SaveText(q, scratch);
             var t2 = CapsuleCheck.SaveText(CapsuleCheck.Reload(q, scratch), scratch);
             bool ok = q.Capsule.Active == null && q.Capsule.Live == null && t1 == t2 && q.Dp == bk.Dp && q.Capsule.Counter == bk.Capsule.Counter
-                      && q.Capsule.Finished == 0 && !t1.Contains("capsulerun") && q.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) == 700 && !q.DpEarned.Keys.Any(k => k.StartsWith("capsule"))
+                      && q.Capsule.Finished == 0 && !t1.Contains("capsulerun") && q.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) == 700
+                      && q.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) == 750 && q.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) == 600   // the round landed stays; no deposit back
+                      && q.DpEarned.Keys.Count(k => k.StartsWith("capsule")) == 1
                       && q.Capsule.Boxes[box].Shelf.SequenceEqual(bk.Capsule.Boxes[box].Shelf);
             brokenOk &= ok;
             brokenRows.Add(what + (ok ? "" : " NOT DROPPED"));
@@ -905,6 +1029,220 @@ public static class CapsuleTest
         Check($"the old-save fixture ({OldSaveFixture}, {fixtureText.Split('\n').Length} lines, no capsule line) loads to a default capsule state and re-saves byte-identical",
             fixtureOk && fixtureSave != null && !fixtureText.Contains("capsule") && fixtureSave.Capsule.IsDefault && !fixtureText.Contains('\r')
             && (fixtureAgain == fixtureText) != Br("oldsave") && fixtureText.Contains("\nroad") && fixtureText.Contains("\ncareer") && fixtureText.Contains("\ncalendar"));
+
+        // ---- JAK-153: the pay (CAPSULE-PAY-PROPOSAL R1-R8) -------------------------------------------------------------
+        Console.WriteLine("\nThe pay (JAK-153):");
+        {
+            // The data: the five tapes' columns and pay-max as R2 states them.
+            var tapes = Enumerable.Range(0, 5).Select(l => real.Level(l)).ToList();
+            var got = tapes.Select((l, i) => l == null ? new int[7] : new[] { CapsulePlay.Entry(real, i), l.Deposit, l.WinPay, l.LossPay, l.FinishBonus, l.Prize4, l.Prize5 }).ToList();
+            bool tableOk = got.Select((g, i) => g.SequenceEqual(CapsuleCheck.R2[i])).All(x => x) && real.Rules.PayMax == CapsuleCheck.R2PayMax
+                           && Enumerable.Range(0, 5).All(i => CapsulePlay.Deposit(real, i) == CapsuleCheck.R2[i][1]);
+            Check($"capsules.txt's pay is R2's: {string.Join(" / ", got.Select((g, i) => $"tape {i} " + string.Join(",", g)))}; pay-max {real.Rules.PayMax}",
+                tableOk != Br("paytable"));
+
+            // The gross table by record (R2's second table), the free seat, a C, and pay-max's cap.
+            string Rec(int w, char loss = 'L') => new string('W', w) + new string(loss, 5 - w);
+            var t0 = Enumerable.Range(0, 6).Select(w => CapsulePlay.SittingPay(real, 0, Rec(w), false)).ToList();
+            var t4 = Enumerable.Range(0, 6).Select(w => CapsulePlay.SittingPay(real, 4, Rec(w), false)).ToList();
+            int c41 = CapsulePlay.SittingPay(real, 0, "WWWWC", false), free50 = CapsulePlay.SittingPay(real, 0, "WWWWW", true), free05 = CapsulePlay.SittingPay(real, 0, "CCCCC", true);
+            int free14 = CapsulePlay.SittingPay(real, 0, "WLLLL", true);
+            var capped = P(baseText.Replace("| pay-max 18100", "| pay-max 10000"));
+            int cap50 = CapsulePlay.SittingPay(capped, 4, "WWWWW", false), cap41 = CapsulePlay.SittingPay(capped, 4, "WWWWL", false);
+            // Every one of the 243 W/L/C records at every tape: the game's SittingPay is the harness's reading of R2, never above pay-max.
+            int agree = 0, all243 = 0, maxSeen = 0;
+            for (int tape = 0; tape < 5; tape++)
+                for (int code = 0; code < 243; code++)
+                {
+                    var rec5 = new char[5]; int x = code;
+                    for (int i = 0; i < 5; i++) { rec5[i] = "WLC"[x % 3]; x /= 3; }
+                    var r = new string(rec5);
+                    foreach (bool fr in new[] { false, true })
+                    {
+                        if (fr && tape > 0) continue;
+                        all243++;
+                        int game = CapsulePlay.SittingPay(real, tape, r, fr);
+                        maxSeen = Math.Max(maxSeen, game);
+                        if (game == CapsuleCheck.Table(real, tape, r, fr).Total && game <= real.Rules.PayMax) agree++;
+                    }
+                }
+            bool grossOk = t0.SequenceEqual(new[] { 650, 1200, 1750, 2300, 3750, 6300 }) && t4.SequenceEqual(new[] { 1400, 2100, 2800, 3500, 10700, 18100 })
+                           && c41 == 4 * 600 + 400 * 4 / 5 + 900 && free50 == 6300 - 700 && free05 == 0 && free14 == 1200 - 700 && cap50 == 10000 && cap41 == 10000
+                           && agree == all243 && maxSeen == CapsuleCheck.R2PayMax;
+            Check($"SittingPay is R2's gross table: tape 0 by wins 0-5 {string.Join("/", t0)}, tape 4 {string.Join("/", t4)}; a 4-1 whose loss was conceded {c41} (prize4 kept, the C's "
+                  + $"pay and bonus fifth lost); the free seat 5-0 {free50}, 1-4 {free14}, five concessions {free05} (the table less 700, never below 0); with pay-max 10000 a tape-4 5-0 "
+                  + $"{cap50} and 4-1 {cap41}; all {all243} W/L/C records (243 a tape, tape 0 also free) agree with the harness's reading of R2 ({agree}), the most {maxSeen:N0}",
+                grossOk != Br("sittingpay"));
+
+            // The level line: the pay columns are optional (a mod's file pays nothing), a bad number or pay without pay-max is a Problem.
+            var unpaid = P(string.Join("\n", baseText.Split('\n').Select(l => l.StartsWith("level: ") ? l.Substring(0, l.IndexOf(" | deposit", StringComparison.Ordinal)) : l)
+                .Select(l => l.Replace(" | pay-max 18100", ""))));
+            var badNum = P(baseText.Replace("| win 650 |", "| win lots |"));
+            var noMax = P(baseText.Replace(" | pay-max 18100", ""));
+            var twiceCol = P(baseText.Replace("| prize5 2000", "| win 5"));
+            var depOnly = P(string.Join("\n", baseText.Split('\n').Select(l => l.StartsWith("level: ") ? l.Substring(0, l.IndexOf(" | deposit", StringComparison.Ordinal)) + (l.StartsWith("level: 0 ") ? " | deposit 750" : "") : l)
+                .Select(l => l.Replace(" | pay-max 18100", ""))));
+            bool parseOk = unpaid.Problems.Count == 0 && unpaid.Levels.Count == 5 && unpaid.Levels.All(l => l.Deposit + l.WinPay + l.LossPay + l.FinishBonus + l.Prize4 + l.Prize5 == 0)
+                           && CapsulePlay.SittingPay(unpaid, 4, "WWWWW", false) == 0 && CapsulePlay.Deposit(unpaid, 2) == 0
+                           && badNum.Problems.Any(x => x.Contains("win")) && badNum.Level(1) == null
+                           && noMax.Problems.Any(x => x.Contains("pay-max")) && twiceCol.Problems.Any(x => x.Contains("twice")) && twiceCol.Level(0) == null
+                           && depOnly.Problems.Any(x => x.Contains("pay-max")) && depOnly.Level(0)?.Deposit == 750;
+            Check($"level lines: without pay columns they pay nothing and hold no deposit ({unpaid.Problems.Count} problems); a bad number ({badNum.Problems.FirstOrDefault()}), pay with no "
+                  + $"pay-max ({noMax.Problems.FirstOrDefault(x => x.Contains("pay-max"))}), a column twice ({twiceCol.Problems.FirstOrDefault()}) and a deposit alone with no pay-max ({depOnly.Problems.FirstOrDefault(x => x.Contains("pay-max"))}) are Problems",
+                parseOk != Br("payparse"));
+
+            // The free seat's line is derived, never read (deviation 7 closed): it follows Tape 0's deposit, and a free-below rule is a Problem.
+            var dearer = P(baseText.Replace("deposit 750 ", "deposit 1000"));
+            var retired = P(baseText.Replace(" | frame 2500", " | frame 2500 | free-below 700"));
+            var realLine = P(baseText);
+            bool ruleOk = realLine.Problems.Count == 0 && CapsulePlay.FreeBelow(realLine) == 1450 && realLine.Rules.FreeBelow == 1450
+                          && dearer.Problems.Count == 0 && CapsulePlay.FreeBelow(dearer) == 1700 && dearer.Rules.FreeBelow == 1700
+                          && CapsulePlay.FreeBelow(unpaid) == 700 && unpaid.Rules.FreeBelow == 700
+                          && retired.Problems.Any(x => x.Contains("free-below is retired"));
+            Check($"the free seat's line is Tape 0's seat plus its deposit, derived and never read: {CapsulePlay.FreeBelow(realLine):N0} as shipped, {CapsulePlay.FreeBelow(dearer):N0} with a "
+                  + $"1,000 deposit, {CapsulePlay.FreeBelow(unpaid):N0} with none (the rules field agrees each time); a free-below rule is a Problem ({retired.Problems.FirstOrDefault(x => x.Contains("free-below"))})",
+                ruleOk != Br("freerule"));
+
+            // The deposit's save line: written only when held, read back, a bad one drops the run.
+            var dp1 = CapsuleCheck.NewSave(0x153Du, dp: 50000);
+            dp1.Capsule.LevelOpen = 1;
+            CapsulePlay.Start(dp1, data, box, CapsulePlay.Shelf(dp1, data, box, 1)[0].Pool, 1); CapsuleCheck.QuickDeck(dp1, data);
+            CapsuleCheck.Play(dp1, data, 0);
+            var dpText = CapsuleCheck.SaveText(dp1, scratch);
+            var dpBack = CapsuleCheck.Reload(dp1, scratch);
+            Profile? LoadText(string text)
+            {
+                var path = Path.Combine(scratch, $"dep-{Guid.NewGuid():N}.txt");
+                File.WriteAllText(path, text);
+                var q = Profile.Load(path);
+                File.Delete(path);
+                return q;
+            }
+            var lines = dpText.Split('\n').ToList();
+            string depLine = lines.FirstOrDefault(l => l.StartsWith("capsulerundeposit ")) ?? "";
+            var badDeps = new[] { "capsulerundeposit 0", "capsulerundeposit x", "capsulerundeposit 1250 1", depLine + "\n" + depLine }
+                .Select(bd => LoadText(string.Join("\n", lines.Select(l => l.StartsWith("capsulerundeposit ") ? bd : l)))).ToList();
+            var freeDep = CapsuleCheck.NewSave(0x153Eu, dp: 5000);
+            freeDep.Spend(Ledger.Mats, freeDep.Dp - 699);
+            CapsulePlay.Start(freeDep, data, box, CapsulePlay.Shelf(freeDep, data, box, 0)[0].Pool, 0);
+            var freeText = CapsuleCheck.SaveText(freeDep, scratch);
+            var freeWithDep = LoadText(freeText.Replace("\ncapsulerun ", "\ncapsulerundeposit 750\ncapsulerun "));
+            bool depOk = depLine == "capsulerundeposit 1250" && dpBack.Capsule.Active?.Deposit == 1250 && CapsuleCheck.SaveText(dpBack, scratch) == dpText
+                         && badDeps.All(q => q != null && q.Capsule.Active == null) && !freeText.Contains("capsulerundeposit")
+                         && freeWithDep != null && freeWithDep.Capsule.Active == null;
+            Check($"the deposit's save line (\"{depLine}\") round-trips; a 0, a nonsense number, a second field, a second line, or one on a free seat drop the run; the free seat writes none",
+                depOk != Br("depositline"));
+
+            // A deposit above its tape's current one (hand-edited, or an update that lowered the tape's deposit): the line loads, and the
+            // rules cut it to the tape's the first time they read the sitting; the sitting goes on, and the finish pays back the cut
+            // deposit, never more than the tape takes now. A tape lowered to no deposit keeps the sitting with none (no line written).
+            {
+                (bool kept, int held, string resaved, int back, bool balanced) Clamped(Profile? q, Capsules d)
+                {
+                    if (q == null) return (false, -1, "", -1, false);
+                    bool kept = CapsulePlay.Next(q.Capsule, d, roster).Pool >= 0 && q.Capsule.Active != null;
+                    int held = q.Capsule.Active?.Deposit ?? -1;
+                    string resaved = CapsuleCheck.SaveText(q, scratch).Split('\n').FirstOrDefault(l => l.StartsWith("capsulerundeposit ")) ?? "(none)";
+                    CapsuleDuelResult? last = null;
+                    for (int r = 0; r < 4 && q.Capsule.Active != null; r++) last = CapsuleCheck.Play(q, d, 0);
+                    return (kept, held, resaved, last?.DepositBack ?? -1, Ledger.Net(q) == q.Dp - Profile.StartingDp && q.Capsule.Active == null);
+                }
+                var big = LoadText(string.Join("\n", lines.Select(l => l.StartsWith("capsulerundeposit ") ? "capsulerundeposit 5000" : l)));
+                bool bigLoaded = big?.Capsule.Active?.Deposit == 5000;
+                var bc = Clamped(big, data);
+                var lowered = CapsuleCheck.FixtureData(cards, ctx.Catalog, root, roster);
+                lowered.Level(1)!.Deposit = 1000;
+                var lc = Clamped(LoadText(dpText), lowered);
+                var noDep = CapsuleCheck.FixtureData(cards, ctx.Catalog, root, roster);
+                noDep.Level(1)!.Deposit = 0;
+                var nc = Clamped(LoadText(dpText), noDep);
+                var low = LoadText(string.Join("\n", lines.Select(l => l.StartsWith("capsulerundeposit ") ? "capsulerundeposit 1000" : l)));
+                bool lowKept = low != null && CapsulePlay.Next(low.Capsule, data, roster).Pool >= 0 && low.Capsule.Active?.Deposit == 1000;
+                // Stranded too: what the screen shows before the rules have read the sitting is the cut deposit, and Forfeit pays that.
+                var bigS = LoadText(string.Join("\n", lines.Select(l => l.StartsWith("capsulerundeposit ") ? "capsulerundeposit 5000" : l)));
+                var gone = CapsuleCheck.FixtureData(cards, ctx.Catalog, root, roster);
+                foreach (var vp in gone.Box(box)!.Vault.Pools) vp.Disabled = true;
+                int shown = bigS == null ? -1 : CapsulePlay.StrandedDeposit(bigS.Capsule, gone), dpS = bigS?.Dp ?? 0;
+                if (bigS != null) CapsulePlay.Forfeit(bigS, gone);
+                int paidS = bigS == null ? -1 : bigS.Dp - dpS;
+                bool clampOk = shown == 1250 && paidS == 1250
+                               && bigLoaded && bc.kept && bc.held == 1250 && bc.resaved == "capsulerundeposit 1250" && bc.back == 1250 && bc.balanced
+                               && lc.kept && lc.held == 1000 && lc.resaved == "capsulerundeposit 1000" && lc.back == 1000 && lc.balanced
+                               && nc.kept && nc.held == 0 && nc.resaved == "(none)" && nc.back == 0 && nc.balanced && lowKept;
+                Check($"a deposit above its tape's is cut to the tape's and the sitting goes on: 5,000 hand-edited on tape 1's 1,250 loads ({bigLoaded}), kept {bc.kept}, held {bc.held}, "
+                      + $"re-saved \"{bc.resaved}\", {bc.back} back at the finish; a real 1,250 after an update lowers tape 1 to 1,000: kept {lc.kept}, held {lc.held}, \"{lc.resaved}\", {lc.back} back; "
+                      + $"lowered to none: kept {nc.kept}, held {nc.held}, {nc.resaved}, {nc.back} back; stranded, StrandedDeposit shows {shown} and Forfeit pays {paidS}; the ledger balances each time; 1,000 under the tape's is kept as it is ({lowKept})",
+                    clampOk != Br("bigdeposit"));
+            }
+
+            // A sitting that can't be seated (an update or a mod sLeft its box no pool): leaving returns a paid seat's deposit under
+            // capsule.deposit.back, the seat kept; a free seat gets nothing; a sitting that can be seated gets nothing back (the forfeit row).
+            {
+                var stranded = CapsuleCheck.FixtureData(cards, ctx.Catalog, root, roster);
+                var sp = CapsuleCheck.NewSave(0x5747u, dp: 5000);
+                CapsulePlay.Start(sp, stranded, box, CapsulePlay.Shelf(sp, stranded, box, 0)[0].Pool, 0); CapsuleCheck.QuickDeck(sp, stranded);
+                CapsuleCheck.Play(sp, stranded, 0);
+                int before = sp.Dp, roundPaid = sp.DpEarned.GetValueOrDefault(Ledger.CapsuleRound);
+                bool seatableFirst = !CapsulePlay.CannotSeat(sp.Capsule, stranded) && CapsulePlay.StrandedDeposit(sp.Capsule, stranded) == 0;
+                CapsulePlay.BeginDuel(sp.Capsule, stranded);   // a duel live when the pools go
+                foreach (var vp in stranded.Box(box)!.Vault.Pools) vp.Disabled = true;
+                bool cannot = CapsulePlay.CannotSeat(sp.Capsule, stranded);
+                int would = CapsulePlay.StrandedDeposit(sp.Capsule, stranded);
+                var sLeft = CapsulePlay.Forfeit(sp, stranded);
+                int sGot = sp.Dp - before;
+                if (Br("stranded")) sGot += 1;
+                var fq = Broke(699, 0x5748u);
+                var freeData = CapsuleCheck.FixtureData(cards, ctx.Catalog, root, roster);
+                CapsulePlay.Start(fq, freeData, box, CapsulePlay.Shelf(fq, freeData, box, 0)[0].Pool, 0); CapsuleCheck.QuickDeck(fq, freeData);
+                foreach (var vp in freeData.Box(box)!.Vault.Pools) vp.Disabled = true;
+                int freeWould = CapsulePlay.StrandedDeposit(fq.Capsule, freeData);
+                CapsulePlay.Forfeit(fq, freeData);
+                Check($"a paid sitting that can't be seated (every pool of its box disabled, a duel live): CannotSeat {cannot}, StrandedDeposit {would}; leaving it returned {sGot} DP under "
+                      + $"{Ledger.CapsuleDepositBack} ({sp.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack)}), the seat and the round pay already landed ({roundPaid}) as they were, the live duel cleared "
+                      + $"(no result: {sLeft?.Recorded != true}); seatable before ({seatableFirst}); a stranded free seat gets {freeWould} (DP {fq.Dp})",
+                    seatableFirst && cannot && would == 750 && sGot == 750 && sp.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) == 750 && sp.Capsule.Active == null && sp.Capsule.Live == null
+                    && sp.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) == roundPaid && sp.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) == 700 && sLeft?.Recorded != true
+                    && freeWould == 0 && fq.Dp == 699 && !fq.DpEarned.Keys.Any(k => k.StartsWith("capsule.")) && Ledger.Net(sp) == sp.Dp - Profile.StartingDp);
+            }
+
+            // CapsuleDuelResult.Free: set from the run, on a duel recorded, on a live duel settled, and on Forfeit's settled result.
+            {
+                var paidQ = CapsuleCheck.NewSave(0xF7EEu, dp: 5000);
+                CapsulePlay.Start(paidQ, data, box, CapsulePlay.Shelf(paidQ, data, box, 0)[0].Pool, 0); CapsuleCheck.QuickDeck(paidQ, data);
+                var paidRes = CapsuleCheck.Play(paidQ, data, 0);
+                var freeQ = Broke(699, 0xF7EFu);
+                CapsulePlay.Start(freeQ, data, box, CapsulePlay.Shelf(freeQ, data, box, 0)[0].Pool, 0); CapsuleCheck.QuickDeck(freeQ, data);
+                var freeRes = CapsuleCheck.Play(freeQ, data, 1);
+                CapsulePlay.BeginDuel(freeQ.Capsule, data);
+                var freeSettled = CapsulePlay.SettleLive(freeQ, data);
+                CapsulePlay.BeginDuel(freeQ.Capsule, data);
+                var freeForfeit = CapsulePlay.Forfeit(freeQ, data);
+                CapsulePlay.BeginDuel(paidQ.Capsule, data);
+                var paidForfeit = CapsulePlay.Forfeit(paidQ, data);
+                bool flags = paidRes.Recorded && !paidRes.Free && freeRes.Recorded && freeRes.Free && freeSettled?.Recorded == true && freeSettled.Free
+                             && freeForfeit?.Recorded == true && freeForfeit.Free && paidForfeit?.Recorded == true && !paidForfeit.Free;
+                Check($"CapsuleDuelResult.Free comes from the run: a paid duel {paidRes.Free}, a free one {freeRes.Free}, a free duel settled live {freeSettled?.Free}, Forfeit's settled result "
+                      + $"free {freeForfeit?.Free} and paid {paidForfeit?.Free}", flags != Br("freeflag"));
+            }
+
+            // An old save: a sitting open at the update has no deposit line and only W/L results. It loads with deposit 0, re-saves as it
+            // was, and finishes under the new table (round pay as it lands, the finish and prizes) with no deposit back.
+            var oldText = string.Join("\n", lines.Where(l => !l.StartsWith("capsulerundeposit ")));
+            var old = LoadText(oldText);
+            var oldAgain = old == null ? "" : CapsuleCheck.SaveText(old, scratch);
+            int oldDp = old?.Dp ?? 0, oldRound = old?.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) ?? 0, oldDeposit = old?.Capsule.Active?.Deposit ?? -1;
+            string oldResults = old?.Capsule.Active?.Results ?? "";
+            CapsuleDuelResult? oldLast = null;
+            if (old?.Capsule.Active != null) for (int r = 0; r < 4; r++) oldLast = CapsuleCheck.Play(old, data, r == 3 ? 1 : 0);
+            var oldTable = CapsuleCheck.Table(data, 1, "WWWWL");
+            bool oldOk = oldDeposit == 0 && oldResults == "W" && old?.Capsule.Active == null && oldAgain == oldText && oldLast != null && oldLast.Over && oldLast.DepositBack == 0
+                         && old!.Dp - oldDp == oldTable.Total - 650 && old.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - oldRound == 3 * 650 + 50
+                         && old.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) == oldTable.Bonus + oldTable.Prizes && !old.DpEarned.ContainsKey(Ledger.CapsuleDepositBack)
+                         && Ledger.Net(old) == old.Dp - Profile.StartingDp;
+            Check($"an old save's open sitting (no deposit line, results W/L) loads with deposit 0, re-saves as it was, and finishes 4-1 under the new table "
+                  + $"(+{(old == null ? 0 : old.Dp - oldDp):N0} DP after the load: round pay and the finish {oldTable.Bonus + oldTable.Prizes:N0}, no deposit back)",
+                (oldOk && old != null) != Br("olddeposit"));
+        }
 
         // ---- Fix round (review of 2026-12-05) ----------------------------------------------------------------------------
         Console.WriteLine("\nThe review's fixes:");
@@ -970,7 +1308,7 @@ public static class CapsuleTest
                 bool noLive = q.Capsule.Live == null;
                 // Live from before the data changed: nothing lands, the settle clears it.
                 q.Capsule.Live = CapsulePlay.LiveToken(q.Capsule.Active!); q.Capsule.Active!.Phase = CapsulePhase.Duel;
-                var rec5 = Enumerable.Range(0, 5).Select(_ => CapsulePlay.RecordDuel(q, d, 0)).ToList();
+                var rec5 = Enumerable.Range(0, 5).Select(_ => CapsulePlay.RecordDuel(q, d, 0, DuelEnd.Natural)).ToList();
                 var fSettled = CapsulePlay.SettleLive(q, d);
                 bool fNone = rec5.All(x => !x.Recorded) && fSettled == null && q.Capsule.Live == null && q.Capsule.Pins.Count == 0 && q.Capsule.LevelOpen == 0
                             && q.Capsule.Finished == 0 && q.Capsule.Active!.Results == "";
@@ -1071,7 +1409,7 @@ public static class CapsuleTest
             bool loadedPast = pastEnd.Capsule.Active != null;
             var pastSeat = CapsulePlay.Next(pastEnd.Capsule, data, roster);
             CapsulePlay.BeginDuel(pastEnd.Capsule, data);
-            var pastRec = CapsulePlay.RecordDuel(pastEnd, data, 0);
+            var pastRec = CapsulePlay.RecordDuel(pastEnd, data, 0, DuelEnd.Natural);
             Row("round 9 of 5 (well formed, the state alone can't see it): CapsulePlay drops it, nothing recorded, no event",
                 loadedPast && pastSeat.Pool == -1 && !pastRec.Recorded && pastRec.Events.Count == 0 && pastEnd.Capsule.Active == null && pastEnd.Capsule.Finished == 0 && Stable(pastEnd));
             var longRecord = Load(seatText, l => l.Select(x => x.StartsWith("capsulerunseats ") ? x + " 47 46" : x).ToList());
@@ -1100,44 +1438,63 @@ public static class CapsuleTest
                 && !noneActive && !at4 && at0 != Br("levelline"));
         }
 
-        // ---- Zero pay -----------------------------------------------------------------------------------------------
-        Console.WriteLine("\nZero pay and the count:");
+        // ---- The pay: exactly the table, nothing else ------------------------------------------------------------------
+        Console.WriteLine("\nThe pay (the table, nothing else) and the count:");
         var zp = RichSave(env);
         zp.Earn(Ledger.Debug, 100000);
         zp.Capsule.LevelOpen = 4;
         var zBefore = CapsuleCheck.SaveText(zp, scratch).Split('\n').ToList();
         int zDp = zp.Dp, zTokens = zp.Tokens, zExp = zp.Exp, zDuels = zp.DuelsPlayed, zCount = zp.Collection.Total, zNext = zp.Collection.NextId;
         var zEarned = zp.DpEarned.ToDictionary(k => k.Key, k => k.Value);
-        int zSpentCapsule = 0;
-        var seqs = new[] { "WWWWW", "LLLLL", "WLWLW", "LWLWL", "WWWWL" };
+        int zSpentCapsule = 0, zRound = 0, zFinish = 0, zBack = 0;
+        bool zResults = true;   // every result's RoundPay / FinishPay / PrizePay / DepositBack the table's
+        var seqs = new[] { "WWWWW", "LLLLL", "WLWLW", "LWLWL", "WWWWL", "CCCCC", "WWWWC", "CLWLC" };
+        DuelEnd EndOf(char c) => c == 'C' ? (zSpentCapsule % 2 == 0 ? DuelEnd.Conceded : DuelEnd.Left) : c == 'L' && zSpentCapsule % 3 == 0 ? DuelEnd.TurnCap : DuelEnd.Natural;
         for (int level = 0; level < 5; level++)
             foreach (var seq in seqs)
             {
                 CapsulePlay.Shelf(zp, data, box, level);
                 if (CapsulePlay.Start(zp, data, box, zp.Capsule.Boxes[box].Shelf[0], level) == null) continue;
-                zSpentCapsule += CapsulePlay.Entry(data, level);
+                zSpentCapsule += CapsulePlay.Entry(data, level) + CapsuleCheck.R2[level][1];
                 CapsuleCheck.QuickDeck(zp, data);
+                string so = "";
                 foreach (var c in seq)
                 {
                     CapsulePlay.BeginDuel(zp.Capsule, data);
-                    if (c == 'W') CapsulePlay.RecordDuel(zp, data, 2);   // a draw first, then the real result
-                    CapsuleCheck.Play(zp, data, c == 'W' ? 0 : 1);
+                    if (c == 'W') { var dr = CapsulePlay.RecordDuel(zp, data, 2, DuelEnd.Natural); zResults &= dr.RoundPay + dr.FinishPay + dr.PrizePay + dr.DepositBack == 0; }   // a draw first, then the real result
+                    var r = CapsuleCheck.Play(zp, data, c == 'W' ? 0 : 1, EndOf(c));
+                    var before = CapsuleCheck.Table(data, level, so);
+                    so += c;
+                    var after = CapsuleCheck.Table(data, level, so);
+                    zResults &= r.RoundPay == after.Round - before.Round && r.Played == (c != 'C');
+                    if (so.Length == 5) zResults &= r.FinishPay == after.Bonus && r.PrizePay == after.Prizes && r.DepositBack == CapsuleCheck.R2[level][1];
+                    else zResults &= r.FinishPay + r.PrizePay + r.DepositBack == 0;
                 }
+                var t = CapsuleCheck.Table(data, level, so);
+                zRound += t.Round; zFinish += t.Bonus + t.Prizes; zBack += CapsuleCheck.R2[level][1];
                 if (CapsulePlay.BuyFrame(zp, data, box)) zSpentCapsule += data.Rules.Frame;
             }
-        CapsulePlay.Start(zp, data, box, zp.Capsule.Boxes[box].Shelf[0], 0); zSpentCapsule += 700; CapsuleCheck.QuickDeck(zp, data); CapsuleCheck.Play(zp, data, 0);
-        CapsulePlay.BeginDuel(zp.Capsule, data); CapsulePlay.SettleLive(zp, data); CapsulePlay.Forfeit(zp, data);
+        // Then a sitting forfeited after a win and a duel left: the win's pay kept, the seat and deposit lost, no finish.
+        CapsulePlay.Start(zp, data, box, zp.Capsule.Boxes[box].Shelf[0], 0); zSpentCapsule += 700 + 750; CapsuleCheck.QuickDeck(zp, data); CapsuleCheck.Play(zp, data, 0);
+        zRound += 600;
+        CapsulePlay.BeginDuel(zp.Capsule, data); var zs = CapsulePlay.SettleLive(zp, data); var zf = CapsulePlay.Forfeit(zp, data);
+        zResults &= zs != null && zs.RoundPay + zs.FinishPay + zs.PrizePay + zs.DepositBack == 0 && zf == null && zp.Capsule.Active == null;
         var zAfter = CapsuleCheck.SaveText(zp, scratch).Split('\n').ToList();
-        bool Allowed(string l) => l.StartsWith("capsule") || l.StartsWith("dp ") || l.StartsWith("spent capsule.");
+        bool Allowed(string l) => l.StartsWith("capsule") || l.StartsWith("dp ") || l.StartsWith("spent capsule.") || l.StartsWith("earned capsule.");
         var zDiff = zBefore.Except(zAfter).Concat(zAfter.Except(zBefore)).Where(l => !Allowed(l)).ToList();
         if (Br("zeropay")) zDiff.Add("broken");
-        Check($"{zp.Capsule.Finished} whole capsules through CapsulePlay alone (levels 0-4, five records each, draws, frames, a settle and a forfeit): DP moved only by entries and frames "
-              + $"({zDp - zp.Dp:N0} = {zSpentCapsule:N0}), DpEarned, tokens, EXP, duels played, wins, losses, match wins, Library wins, loss streaks, the collection "
-              + $"({zp.Collection.Total} copies, next id {zp.Collection.NextId}), the Scorebook and the calendar unchanged; the save differs only in capsule lines, dp and spent capsule.*"
-              + (zDiff.Count > 0 ? ": " + string.Join(" | ", zDiff.Take(4)) : ""),
-            zDiff.Count == 0 && zDp - zp.Dp == zSpentCapsule && zp.DpEarned.Count == zEarned.Count && zEarned.All(e => zp.DpEarned.GetValueOrDefault(e.Key) == e.Value)
+        int zgRound = zp.DpEarned.GetValueOrDefault(Ledger.CapsuleRound), zgFinish = zp.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish), zgBack = zp.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack);
+        var zOther = zp.DpEarned.Where(e => !zEarned.ContainsKey(e.Key) && e.Key != Ledger.CapsuleRound && e.Key != Ledger.CapsuleFinish && e.Key != Ledger.CapsuleDepositBack).Select(e => e.Key).ToList();
+        Check($"{zp.Capsule.Finished} whole capsules through CapsulePlay alone (levels 0-4, eight records each with W, L, TurnCap L, C conceded and left, draws, frames; then a settle and "
+              + $"a forfeit) pay exactly the table's three kinds: {Ledger.CapsuleRound} {zgRound:N0} = {zRound:N0}, {Ledger.CapsuleFinish} {zgFinish:N0} = {zFinish:N0}, "
+              + $"{Ledger.CapsuleDepositBack} {zgBack:N0} = {zBack:N0}, every result's own pay the table's ({zResults}); DP moved by those less the entries, deposits and frames "
+              + $"({zp.Dp - zDp:N0}); no other DpEarned key, tokens, EXP, duels played, wins, losses, match wins, Library wins, loss streaks, the collection "
+              + $"({zp.Collection.Total} copies, next id {zp.Collection.NextId}), the Scorebook and the calendar unchanged; the save differs only in capsule lines, dp, spent and earned capsule.*"
+              + (zDiff.Count > 0 || zOther.Count > 0 ? ": " + string.Join(" | ", zDiff.Concat(zOther).Take(4)) : ""),
+            zDiff.Count == 0 && zOther.Count == 0 && zgRound == zRound && zgFinish == zFinish && zgBack == zBack && zResults
+            && zp.Dp - zDp == zRound + zFinish + zBack - zSpentCapsule && zEarned.All(e => zp.DpEarned.GetValueOrDefault(e.Key) == e.Value)
             && zp.Tokens == zTokens && zp.Exp == zExp && zp.DuelsPlayed == zDuels && zp.Collection.Total == zCount && zp.Collection.NextId == zNext
-            && zp.Capsule.Finished == 25 && Ledger.Net(zp) == zp.Dp - Profile.StartingDp);
+            && zp.Capsule.Finished == 40 && Ledger.Net(zp) == zp.Dp - Profile.StartingDp);
 
         // ---- The count as the app does it (spec 3.7, C10c) ------------------------------------------------------------
         CareerContext Ctx(Profile p, CapsuleSeat seat, int winner, DuelEnd end = DuelEnd.Natural) => new CareerContext
@@ -1155,10 +1512,10 @@ public static class CapsuleTest
         int duels0 = Duels(f.P), today0 = f.C.DuelsToday;
         var seatC = CapsulePlay.Next(f.P.Capsule, data, roster);
         CapsulePlay.BeginDuel(f.P.Capsule, data);
-        var r1 = CapsulePlay.RecordDuel(f.P, data, 0);
+        var r1 = CapsulePlay.RecordDuel(f.P, data, 0, DuelEnd.Natural);
         if (r1.Recorded) f.Duel(Ctx(f.P, seatC, 0), CalendarTest.Challenges.Big(cards), CalendarEvents.Capsule);
         int duels1 = Duels(f.P), today1 = f.C.DuelsToday;
-        var r2 = CapsulePlay.RecordDuel(f.P, data, 0);
+        var r2 = CapsulePlay.RecordDuel(f.P, data, 0, DuelEnd.Natural);
         if (r2.Recorded || Br("count")) f.Duel(Ctx(f.P, seatC, 0), CalendarTest.Challenges.Big(cards), CalendarEvents.Capsule);
         int duels2 = Duels(f.P), today2 = f.C.DuelsToday;
         // Left live, then settled at load and again at the screen's opening: one loss as left, no day event.
@@ -1179,7 +1536,7 @@ public static class CapsuleTest
               + $"earned keys: {string.Join(", ", f.P.DpEarned.Keys.OrderBy(k => k))}",
             r1.Recorded && !r2.Recorded && duels1 == duels0 + 1 && duels2 == duels1 && today1 == today0 + 1 && today2 == today1 && duels3 == duels2 + 1 && left3 == 1
             && today3 == today2 && duels4 == duels3 && f.P.DpEarned.GetValueOrDefault(Ledger.AccomplishRepeat) == 0
-            && f.P.DpEarned.Keys.All(k => k == Ledger.Debug || k.StartsWith("accomplish.")) && deckRow != null && deckRow.Loaner && deckRow.Duels == 2
+            && f.P.DpEarned.Keys.All(k => k == Ledger.Debug || k.StartsWith("accomplish.") || k == Ledger.CapsuleRound) && f.P.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) == 600 && deckRow != null && deckRow.Loaner && deckRow.Duels == 2
             && f.P.Exp == 0 && f.P.DuelsPlayed == 0 && f.P.Wins.Count == 0 && f.P.Losses.Count == 0);
 
         try { if (Directory.Exists(scratch)) Directory.Delete(scratch, recursive: true); } catch { }

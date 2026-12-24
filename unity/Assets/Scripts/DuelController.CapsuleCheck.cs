@@ -25,7 +25,11 @@ namespace YgoCampaign.Game
     /// once, no clock), a draw in the app, wins); the seat's close line; the free play's picks back; the day's count; the quit
     /// warning; the end card and capsuleall's scene; the Log; the free seat; Leave (the same capsule back, no refund, the same
     /// seed); a 5-0 pin (round 5 a real duel); your record, binder, seen.txt and deck library untouched; a free duel after it;
-    /// a save with no capsule lines, in the app too; the pad's back; no DP moved but entries. Every shot goes through the text rule.
+    /// a save with no capsule lines, in the app too; the pad's back; DP moved only by the capsule's own kinds. Every shot goes
+    /// through the text rule. JAK-153's pay rows (5c, 6c, 10p, 11p, 11c, 12p, 14p, 16p, 16w, 16b, 17p, 18): the shelf's seat,
+    /// deposit and pay table, the confirm's total taken now, a conceded or left round paying nothing (marked C, "conceded"), a
+    /// played win's pay, the finish's bonus, prize and deposit back, the free seat's table, Leave's warning (the deposit lost, the
+    /// round pay kept), each number on screen checked against the engine's result fields, the level data and SittingPay.
     /// `-capsulemutant &lt;name&gt;` switches one rule off (count, nopay, shelf, left, quit) so its row must fail.
     /// Stage U3 (after U2's E rows): Gus's wall, rows W1-W9: the way in from the shelf and the end card, a pin's list in the card
     /// view (exactly the saved list, read only), a frame asked twice and paid once at capsule.frame with its trim, a re-frame for a
@@ -90,6 +94,11 @@ namespace YgoCampaign.Game
             }
             Profile? Saved() => Profile.Load(_campaign.SavePath);
             List<string> Rows(string prefix) => screen.CapsuleRows.Where(r => r.StartsWith(prefix)).ToList();
+            // The texts on the capsule's screen now, tags out (the words a player reads, JAK-153's pay rows).
+            List<string> CapsuleTexts() => screen.DebugCapsuleRoot == null ? new List<string>()
+                : screen.DebugCapsuleRoot.GetComponentsInChildren<Text>().Where(t => t.isActiveAndEnabled).Select(t => System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "")).ToList();
+            // A result's pay box as drawn (its "paybox |" rows, one line each) and the engine's fields under it.
+            string PayBox() => string.Join(" / ", Rows("paybox |").Select(r => r.Substring(9)));
             CampaignScreen.HoldRoadInvite = true;
             speedIndex = Speeds.Length - 1;
             UpdateControls();
@@ -193,8 +202,23 @@ namespace YgoCampaign.Game
             var savedShelf = Saved()?.Capsule.Boxes.TryGetValue(box, out var sbs) == true ? sbs!.Shelf.ToList() : new List<int>();
             Report($"5. the shelf ({screen.CapsulePanel}): {labels.Count} labels ({string.Join(" / ", labels)}), saved as [{string.Join(",", savedShelf)}]; {rules.Count} house rules; DP {dpStart.Dp} -> {p.Dp}",
                 screen.CapsulePanel == "shelf" && labels.Count == fixture.Rules.Shelf && shelf5.Count == fixture.Rules.Shelf && savedShelf.SequenceEqual(shelf5)
-                && rules.Count == 6 && rules.Any(r => r.Contains("always all played")) && rules.Any(r => r.Contains("no DP, no cards and no tokens")) && rules.Any(r => r.Contains("Scorebook"))
+                && rules.Count == 7 && rules.Any(r => r.Contains("nothing joins your binder")) && rules.Any(r => r.Contains("Scorebook"))
                 && labels.All(l => l.Contains("stars ")) && p.Dp == dpStart.Dp && p.Capsule.Active == null);
+            // ---- 5c. JAK-153: the house rules say how it pays; each label names the seat and the deposit; the pay table is the tape's own --
+            {
+                var lv5 = fixture.Level(0)!;
+                int dep0 = CapsulePlay.Deposit(fixture, 0), seat0 = CapsulePlay.Entry(fixture, 0);
+                string wantPay = $"pay | tape 0 | win {lv5.WinPay} | loss {lv5.LossPay} | finish {lv5.FinishBonus} | prize4 {lv5.Prize4} | prize5 {lv5.Prize5} | deposit {dep0} | best {CapsulePlay.SittingPay(fixture, 0, "WWWWW", false)}";
+                var payRow = Rows("pay |").FirstOrDefault() ?? "(none)";
+                bool says = rules.Any(r => r.Contains("Conceding pays nothing")) && rules.Any(r => r.Contains("A loss you play out pays a little"))
+                    && rules.Any(r => r.Contains("of the finish bonus for each round played out") && r.Contains("deposit back")) && !rules.Any(r => r.Contains("Finish all")) && rules.Any(r => r.Contains("Leave early and you lose the seat and the deposit") && r.Contains("yours to keep"))
+                    && !rules.Any(r => r.Contains("pays no DP"));
+                bool depositShown = labels.All(l => l.Contains($"| entry {seat0} | deposit {dep0} | paid"));
+                var labelTexts = CapsuleTexts().Where(t => t.Contains("Seat ") && t.Contains("deposit")).ToList();
+                Report($"5c. the shelf pays (JAK-153): the rules say so ({says}); each label: seat {seat0} and deposit {dep0} ({depositShown}; on screen \"{labelTexts.FirstOrDefault()}\"); the pay table \"{payRow}\" = the tape's (\"{wantPay}\")",
+                    dep0 > 0 && lv5.WinPay > 0 && says && depositShown && labelTexts.Count == fixture.Rules.Shelf && labelTexts.All(t => t.Contains($"{seat0:N0} DP") && t.Contains($"{dep0:N0} DP"))
+                    && payRow == wantPay && CapsuleTexts().Any(t => t == $"{lv5.WinPay:N0} DP") && CapsuleTexts().Any(t => t == $"+{lv5.Prize5:N0} DP"));
+            }
             screen.HideCapsule();
             _campaign.DebugReload();
             p = _campaign.Profile!;
@@ -240,12 +264,26 @@ namespace YgoCampaign.Game
 
             // ---- 6. The pay confirm; the entry paid once; the shelf unchanged by paying ---------------------------------------------------
             int pool = shelf5[0];
-            int entry = CapsulePlay.Entry(fixture, 0);
+            int entry = CapsulePlay.Entry(fixture, 0), deposit = CapsulePlay.Deposit(fixture, 0);
             Press1("label:0");
             yield return Frames(3);
             yield return Shot("confirm");
             Report($"6. a label asks first ({screen.CapsulePanel}: {Rows("confirm").FirstOrDefault()}); nothing paid yet (DP {p.Dp})",
                 screen.CapsulePanel == "confirm" && p.Dp == dpStart.Dp && p.Capsule.Active == null);
+            {
+                // JAK-153: the confirm names the total taken now (the seat and the deposit), on its line and its Pay button, and the pay.
+                var confirmRow = Rows("confirm").FirstOrDefault() ?? "";
+                var texts6 = CapsuleTexts();
+                string payLabel = texts6.FirstOrDefault(t => t.StartsWith("Pay ")) ?? "(none)";
+                string totalLine = texts6.FirstOrDefault(t => t.Contains("taken now")) ?? "(none)";
+                var payLine6 = Rows("payline |").FirstOrDefault() ?? "(none)";
+                var lv = fixture.Level(0)!;
+                Report($"6c. the confirm's total taken now: \"{totalLine}\", the button \"{payLabel}\" ({confirmRow}); {payLine6}",
+                    confirmRow.Contains($"seat {entry} | deposit {deposit} | taken {entry + deposit}") && payLabel == $"Pay {entry + deposit:N0} DP and open it"
+                    && totalLine.Contains($"{entry:N0} DP") && totalLine.Contains($"{deposit:N0} DP") && totalLine.Contains($"{entry + deposit:N0} DP taken now")
+                    && payLine6.Contains($"{lv.WinPay:N0} a win") && payLine6.Contains($"{lv.LossPay:N0} a loss played out") && payLine6.Contains($"finish bonus {lv.FinishBonus:N0}")
+                    && texts6.Any(t => t.Contains("The deposit comes back") && t.Contains("or if nobody's left to seat you")));
+            }
             Press1("cancel");
             yield return Frames(2);
             Report($"6. \"Not yet\": back on the shelf ({screen.CapsulePanel}), the focus on the label that opened it ({screen.DebugCapsuleFocusKey})",
@@ -258,15 +296,16 @@ namespace YgoCampaign.Game
                 back6 && screen.CapsulePanel == "shelf" && screen.DebugCapsuleFocusKey == "label:0" && p.Dp == dpStart.Dp && p.Capsule.Active == null);
             Press1("label:0");
             yield return Frames(2);
-            int dp6 = p.Dp, ledger6 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry), counter6 = p.Capsule.Counter;
+            int dp6 = p.Dp, ledger6 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry), counter6 = p.Capsule.Counter, held6 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit);
             if (CampaignState.DebugCapsuleMutant == "nopay") CampaignScreen.DebugAfterCapsulePay = before => DebugSetDp(_campaign.Profile!, before);
             Press1("pay");
             yield return Frames(3);
             var saved6 = Saved();
             var shelf6 = p.Capsule.Boxes[box].Shelf.ToList();
-            Report($"6. Pay: the entry once, DP {dp6} -> {p.Dp} (entry {entry}), {Ledger.CapsuleEntry} +{p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - ledger6}; the ledger reconciles (DP - net {p.Dp - Ledger.Net(p)} = {ledgerStart} at the start); the sitting saved (pool {saved6?.Capsule.Active?.Pool}, phase {saved6?.Capsule.Active?.Phase}, counter {counter6} -> {saved6?.Capsule.Counter})",
-                dp6 - p.Dp == entry && p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - ledger6 == entry && p.Dp - Ledger.Net(p) == ledgerStart && saved6?.Capsule.Active?.Pool == pool
-                && saved6.Capsule.Active.Phase == CapsulePhase.Open && saved6.Capsule.Counter == counter6 + 1 && saved6.Dp == p.Dp);
+            Report($"6. Pay: the seat and the deposit once, DP {dp6} -> {p.Dp} (seat {entry}, deposit {deposit}), {Ledger.CapsuleEntry} +{p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - ledger6}, {Ledger.CapsuleDeposit} +{p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) - held6}; the ledger reconciles (DP - net {p.Dp - Ledger.Net(p)} = {ledgerStart} at the start); the sitting saved (pool {saved6?.Capsule.Active?.Pool}, phase {saved6?.Capsule.Active?.Phase}, deposit {saved6?.Capsule.Active?.Deposit}, counter {counter6} -> {saved6?.Capsule.Counter}); the status \"{screen.DebugCapsuleStatus}\"",
+                dp6 - p.Dp == entry + deposit && p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - ledger6 == entry && p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) - held6 == deposit
+                && p.Dp - Ledger.Net(p) == ledgerStart && saved6?.Capsule.Active?.Pool == pool && saved6.Capsule.Active.Deposit == deposit
+                && saved6.Capsule.Active.Phase == CapsulePhase.Open && saved6.Capsule.Counter == counter6 + 1 && saved6.Dp == p.Dp && screen.DebugCapsuleStatus.Contains($"Paid {entry + deposit:N0} DP"));
             Report($"6. the shelf is unchanged by paying: [{string.Join(",", shelf5)}] -> [{string.Join(",", shelf6)}]", shelf6.SequenceEqual(shelf5));
 
             // ---- 7. The pack replay: one pack a press, saved each time, nothing in your binder, no value or new mark -----------------------
@@ -374,6 +413,9 @@ namespace YgoCampaign.Game
             var seat10 = _campaign.CapsuleNextSeat();
             var cal = _campaign.Calendar;
             int week0 = cal?.State.DuelsWeek ?? -1, ev0 = CapsuleEventDuels(cal);
+            var seatPay10 = Rows("roundpay |").FirstOrDefault() ?? "(none)";
+            var lv0 = fixture.Level(0)!;
+            int dp10 = p.Dp;
             Press1("duel");
             yield return Until(YourTurnWaits, 60);
             yield return new WaitForSecondsRealtime(0.4f);
@@ -390,9 +432,14 @@ namespace YgoCampaign.Game
             yield return Until(() => screen.CapsuleShown && screen.CapsulePanel == "result", 10);
             yield return Shot("loss-result");
             var r10 = _lastCapsuleResult;
-            Report($"10. conceded: a loss ({p.Capsule.Active?.Results}), round {p.Capsule.Active?.Round}; the Scorebook counts it once: duels {duels0} -> {p.Career.Total("duels")}, conceded {conceded0} -> {p.Career.Total("conceded")}, the \"Capsule {box}\" row {deck0} -> {deckDuels()}; nothing live after",
-                r10 != null && r10.Recorded && !r10.Won && p.Capsule.Active?.Results == "L" && p.Capsule.Active.Round == 2 && p.Career.Total("duels") == duels0 + 1
+            Report($"10. conceded: a loss ({p.Capsule.Active?.Results}: C, a loss conceded), round {p.Capsule.Active?.Round}; the Scorebook counts it once: duels {duels0} -> {p.Career.Total("duels")}, conceded {conceded0} -> {p.Career.Total("conceded")}, the \"Capsule {box}\" row {deck0} -> {deckDuels()}; nothing live after",
+                r10 != null && r10.Recorded && !r10.Won && p.Capsule.Active?.Results == "C" && p.Capsule.Active.Round == 2 && p.Career.Total("duels") == duels0 + 1
                 && p.Career.Total("conceded") == conceded0 + 1 && deckDuels() == deck0 + 1 && Saved()?.Capsule.Live == null && screen.CapsulePanel == "result");
+            // JAK-153: the seat card said what the round pays; a conceded loss pays nothing, and its result says so.
+            Report($"10p. the seat card before it: \"{seatPay10}\"; conceded: pays nothing (round pay {r10?.RoundPay}, played {r10?.Played}, DP {dp10} -> {p.Dp}); the pay box \"{PayBox()}\"",
+                seatPay10.Contains($"a win pays {lv0.WinPay:N0} DP") && seatPay10.Contains($"a loss played out {lv0.LossPay:N0} DP") && seatPay10.Contains("Conceding pays nothing")
+                && r10 != null && r10.RoundPay == 0 && !r10.Played && r10.FinishPay == 0 && r10.PrizePay == 0 && r10.DepositBack == 0 && p.Dp == dp10
+                && Rows("paybox |").FirstOrDefault() == "paybox | Conceded: this round paid nothing." && PayBox().Contains($"Round pay so far: 0 DP") && PayBox().Contains($"{deposit:N0} DP deposit"));
             // The day: a conceded loss moves no clock (GameCalendar.Counts: natural ends only, as for any duel); row 13's draw does.
             Report($"10. a conceded round moves no clock: duels this week {week0} -> {cal?.State.DuelsWeek}, the capsule event's duels today {ev0} -> {CapsuleEventDuels(cal)} (day {cal?.Day})",
                 cal != null && cal.State.DuelsWeek == week0 && CapsuleEventDuels(cal) == ev0);
@@ -434,7 +481,7 @@ namespace YgoCampaign.Game
             var results11 = p.Capsule.Active?.Results;
             bool settledNow = p.Capsule.Live == null && Saved()?.Capsule.Live == null;
             Report($"11. a capsule duel left live ({live11}): the load settles it as that round's loss ({results11}, live now {p.Capsule.Live ?? "none"}), counted once as left: left {left11} -> {p.Career.Total("left")}, duels {duels11} -> {p.Career.Total("duels")}",
-                live11 && settledNow && results11 == "LL" && p.Career.Total("left") == left11 + 1 && p.Career.Total("duels") == duels11 + 1);
+                live11 && settledNow && results11 == "CC" && p.Career.Total("left") == left11 + 1 && p.Career.Total("duels") == duels11 + 1);
             uint hash11 = p.Career.Decks.TryGetValue(CampaignState.CapsuleDeckName(box), out var row11) ? row11.Hash : 0;
             Report($"11. the duel left moves no clock (duels this week {week11} -> {_campaign.Calendar?.State.DuelsWeek}, the capsule event's {ev11} -> {CapsuleEventDuels(_campaign.Calendar)}); the Scorebook's \"Capsule {box}\" row keeps one hash, the deck's base codes ({hash10:X8} -> {hash11:X8}, want {hashWant:X8})",
                 _campaign.Calendar?.State.DuelsWeek == week11 && CapsuleEventDuels(_campaign.Calendar) == ev11 && hash10 == hashWant && hash11 == hashWant);
@@ -443,16 +490,27 @@ namespace YgoCampaign.Game
             yield return Until(() => _announcedResult, 20);
             yield return new WaitForSecondsRealtime(0.5f);
             Report($"11. the left duel then ends on the board (a win there): nothing recorded ({_lastCapsuleResult == null}), still {p.Capsule.Active?.Results}; counted once in all: duels {duels11} -> {p.Career.Total("duels")}",
-                _lastCapsuleResult == null && p.Capsule.Active?.Results == "LL" && p.Career.Total("duels") == duels11 + 1);
+                _lastCapsuleResult == null && p.Capsule.Active?.Results == "CC" && p.Career.Total("duels") == duels11 + 1);
             screen.OpenCapsule();
             yield return Frames(3);
             yield return Shot("left-result");
             Report($"11. the capsule screen shows the settled round first ({screen.CapsulePanel}: {string.Join(" / ", Rows("result |"))}), with no day line of another duel (status \"{screen.DebugCapsuleStatus}\")",
                 screen.CapsulePanel == "result" && Rows("result |").Any(r => r.Contains("left a capsule duel")) && (_campaign.TurnLine == null || !screen.DebugCapsuleStatus.Contains(_campaign.TurnLine)));
+            Report($"11p. the round left pays nothing: the pay box \"{PayBox()}\" ({Rows("paid |").FirstOrDefault()}); DP {dp10} -> {p.Dp}",
+                Rows("paybox |").FirstOrDefault() == "paybox | Left mid-way: this round paid nothing." && (Rows("paid |").FirstOrDefault() ?? "").StartsWith("paid | round 0 | finish 0 | prize 0 | deposit 0 | played no") && p.Dp == dp10);
             Press1("continue");
             yield return Until(() => screen.CapsuleShown && screen.CapsulePanel == "seat", 6);
+            {
+                // The table tonight marks the two losses "conceded", the record line's dots C (their own look: they paid nothing).
+                var table11 = Rows("table |");
+                var dotLine = CapsuleTexts().FirstOrDefault(t => t.StartsWith("Record ")) ?? "(none)";
+                Report($"11c. the seat card: [{string.Join(" / ", table11)}]; \"{dotLine}\"; {Rows("runpay |").FirstOrDefault()}",
+                    table11.SequenceEqual(new[] { "table | round 1 | conceded", "table | round 2 | conceded" }) && dotLine.StartsWith("Record 0-2   C C ") && dotLine.Contains("C: conceded, paid nothing")
+                    && Rows("runpay |").FirstOrDefault() == $"runpay | paid 0 | deposit {deposit} | free no");
+            }
 
             // ---- 12. Round 3, a real duel won ------------------------------------------------------------------------------------------------
+            int dp12 = p.Dp, round12 = p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound);
             Press1("duel");
             yield return Until(YourTurnWaits, 60);
             yield return new WaitForSecondsRealtime(0.3f);
@@ -463,7 +521,11 @@ namespace YgoCampaign.Game
             yield return Shot("win-result");
             var r12 = _lastCapsuleResult;
             Report($"12. round 3, a real duel won: {p.Capsule.Active?.Results}, the result panel ({string.Join(" / ", Rows("result |"))})",
-                r12 != null && r12.Won && p.Capsule.Active?.Results == "LLW" && Rows("result |").Any(r => r.Contains("You beat")));
+                r12 != null && r12.Won && p.Capsule.Active?.Results == "CCW" && Rows("result |").Any(r => r.Contains("You beat")));
+            // JAK-153: a win pays as it lands: the engine's RoundPay, the table's win, on the pay box and in DP.
+            Report($"12p. the win paid {r12?.RoundPay} (the table's {lv0.WinPay}): DP {dp12} -> {p.Dp}, {Ledger.CapsuleRound} +{p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - round12}; the pay box \"{PayBox()}\"",
+                r12 != null && r12.RoundPay == lv0.WinPay && r12.Played && p.Dp == dp12 + r12.RoundPay && p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - round12 == r12.RoundPay
+                && Rows("paybox |").FirstOrDefault() == $"paybox | +{r12.RoundPay:N0} DP for the win." && PayBox().Contains($"Round pay so far: {lv0.WinPay:N0} DP") && p.Dp - Ledger.Net(p) == ledgerStart);
             Press1("continue");
             yield return Until(() => _storyScreen.IsOpen || (screen.CapsuleShown && screen.CapsulePanel == "seat"), 6);
             yield return ReadStory("round 3");
@@ -483,7 +545,8 @@ namespace YgoCampaign.Game
             yield return Shot("draw-result");
             var draw = _lastCapsuleResult;
             Report($"13. round 4, a draw in the app: recorded ({draw?.Recorded}, draw {draw?.Draw}), the panel says so ({string.Join(" / ", Rows("result |"))}); counted as one more duel ({duels13} -> {p.Career.Total("duels")}); results still {p.Capsule.Active?.Results}",
-                draw != null && draw.Recorded && draw.Draw && Rows("result |").Any(r => r.Contains("draw")) && p.Career.Total("duels") == duels13 + 1 && p.Capsule.Active?.Results == "LLW");
+                draw != null && draw.Recorded && draw.Draw && Rows("result |").Any(r => r.Contains("draw")) && p.Career.Total("duels") == duels13 + 1 && p.Capsule.Active?.Results == "CCW"
+                && draw.RoundPay == 0 && Rows("paybox |").FirstOrDefault() == "paybox | A draw pays nothing. The same seat again.");
             Report($"13. the day counts the draw (a natural end, CalendarEvents.Capsule): duels this week {week13} -> {cal13?.State.DuelsWeek}, the capsule event's duels today {ev13} -> {CapsuleEventDuels(cal13)}, spent {cal13?.Spent} of {cal13?.DayTime}",
                 cal13 != null && cal13.State.DuelsWeek == week13 + 1 && CapsuleEventDuels(cal13) == ev13 + 1);
             Press1("continue");
@@ -495,12 +558,14 @@ namespace YgoCampaign.Game
                 screen.CapsulePanel == "seat" && p.Capsule.Active?.Round == 4 && seat13b.Pool == seat13.Pool && seat13b.Opponent.Id == seat13.Opponent.Id && p.Capsule.Active.Replays == 1
                 && (Rows("seat |").FirstOrDefault() ?? "").Contains("round 4"));
             CapsulePlay.BeginDuel(p.Capsule, fixture);
-            _campaign.RecordCapsule(0);
+            _campaign.RecordCapsule(0, DuelEnd.Natural);
             _campaign.Save();
             screen.OpenCapsule();
             yield return Frames(3);
 
             // ---- 14. Round 5, a real duel won: the end card ------------------------------------------------------------------------------------
+            int dp14 = p.Dp;
+            var earned14 = (round: p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound), finish: p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish), back: p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack));
             Press1("duel");
             yield return Until(YourTurnWaits, 60);
             yield return new WaitForSecondsRealtime(0.3f);
@@ -514,6 +579,24 @@ namespace YgoCampaign.Game
             Report($"14. round 5 won: the capsule is over ({r14?.Over}, {r14?.Wins}-{r14?.Losses}), the end card ({screen.CapsulePanel}: {string.Join(" / ", Rows("result |"))}); the box played {st14.Played}, best {st14.BestWins}; nothing open ({p.Capsule.Active == null})",
                 r14 != null && r14.Over && r14.Wins == 3 && r14.Losses == 2 && screen.CapsulePanel == "end" && st14.Played == 1 && st14.BestWins == 3 && p.Capsule.Active == null
                 && Saved()?.Capsule.Active == null && Saved()?.Capsule.Finished == 1 && !p.Capsule.Boxes[box].Shelf.Contains(pool));
+            {
+                // JAK-153: the finish of "CCWWW": round 5's win, the finish bonus for the three rounds played (3 fifths), no prize at 3 wins,
+                // the deposit back; each on the end card's pay box and in DP, equal to the engine's fields and to SittingPay.
+                int want14 = CapsulePlay.SittingPay(fixture, 0, "CCWWW", false);
+                int bonus14 = lv0.FinishBonus * 3 / fixture.Rules.Rounds;
+                int got14 = p.Dp - dp14;
+                var box14 = Rows("paybox |");
+                Report($"14p. the finish of CCWWW: round {r14?.RoundPay}, finish bonus {r14?.FinishPay} (3 of {fixture.Rules.Rounds} played: {bonus14}), prize {r14?.PrizePay}, deposit back {r14?.DepositBack}; DP {dp14} -> {p.Dp} (+{got14}); "
+                    + $"{Ledger.CapsuleRound} +{p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - earned14.round}, {Ledger.CapsuleFinish} +{p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) - earned14.finish}, {Ledger.CapsuleDepositBack} +{p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) - earned14.back}; "
+                    + $"the night's pay {3 * lv0.WinPay + (r14?.FinishPay ?? 0) + (r14?.PrizePay ?? 0)} = SittingPay {want14}; the pay box \"{PayBox()}\"",
+                    r14 != null && r14.RoundPay == lv0.WinPay && r14.FinishPay == bonus14 && r14.PrizePay == 0 && r14.DepositBack == deposit
+                    && got14 == r14.RoundPay + r14.FinishPay + r14.PrizePay + r14.DepositBack && 3 * lv0.WinPay + r14.FinishPay + r14.PrizePay == want14
+                    && p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - earned14.round == r14.RoundPay && p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) - earned14.finish == r14.FinishPay + r14.PrizePay
+                    && p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) - earned14.back == r14.DepositBack
+                    && box14.Count == 3 && box14[0] == $"paybox | Round {fixture.Rules.Rounds}: +{r14.RoundPay:N0} DP for the win."
+                    && box14[1] == $"paybox | Finish bonus +{r14.FinishPay:N0} DP  ·  no prize under {fixture.Rules.Rounds - 1} wins" && box14[2] == $"paybox | Deposit back +{r14.DepositBack:N0} DP"
+                    && p.Dp - Ledger.Net(p) == ledgerStart);
+            }
             // The first finished capsule leaves every open box finished: capsuleall, its scene (story.txt's) played after Continue.
             var allScene = _story.Scenes.FirstOrDefault(sc => sc.Trigger == Capsules.AllEvent)?.Id ?? "";
             bool allRaised = r14 != null && r14.Events.Contains(Capsules.AllEvent);
@@ -546,6 +629,33 @@ namespace YgoCampaign.Game
             var shelf16 = p.Capsule.Boxes[box].Shelf.ToList();
             var freeLabels = Rows("label ");
             Report($"16. under {fixture.Rules.FreeBelow} DP the labels offer the free seat: {string.Join(" / ", freeLabels)}", freeLabels.Count > 0 && freeLabels.All(l => l.EndsWith("free")));
+            {
+                // JAK-153: the free seat holds no deposit; its pay table is what each record played out pays at the finish (SittingPay, free).
+                yield return Shot("free-shelf");
+                Press1("pick:tape");
+                yield return Frames(3);
+                var pickTape = Rows("picktape |");
+                var pickSecond = Rows("picksecond |");
+                Canvas.ForceUpdateCanvases();
+                var pickCut = UnityEngine.Object.FindObjectsByType<Text>(FindObjectsSortMode.None)
+                    .Where(t => t.isActiveAndEnabled && (t.text.Contains("…") || (t.horizontalOverflow == HorizontalWrapMode.Overflow && t.preferredWidth > t.rectTransform.rect.width + 1f)))
+                    .Select(t => t.text).ToList();
+                yield return Shot("free-tape-picker");
+                Picker.Close();
+                yield return Frames(2);
+                Report($"16t. the tape picker under {fixture.Rules.FreeBelow} DP: [{string.Join(" / ", pickTape)}]; middle column [{string.Join(" / ", pickSecond)}]; cut or too wide: [{string.Join(" / ", pickCut)}]",
+                    pickTape.Count > 0 && pickTape[0] == "picktape | 0 | free seat, no deposit"
+                    && pickTape.Skip(1).All(t => !t.Contains("free") && t.Contains("deposit")) && pickCut.Count == 0
+                    && pickSecond.Count == pickTape.Count && pickSecond.All(t => !t.Contains("Tape ")) && pickSecond.Any(t => t.EndsWith("+ Gus sits")));
+                var freePay = Rows("pay |").FirstOrDefault() ?? "(none)";
+                int n = fixture.Rules.Rounds;
+                string wantFree = $"pay | tape 0 | free | " + string.Join(" | ", Enumerable.Range(0, n + 1).Select(i => n - i)
+                    .Select(w => $"{w}-{n - w} {CapsulePlay.SittingPay(fixture, 0, new string('W', w) + new string('L', n - w), true)}"));
+                var freeRules = Rows("rule | ");
+                Report($"16p. the free seat's shelf: no deposit on its labels ({freeLabels.All(l => l.Contains("| deposit 0 | free"))}); its pay table \"{freePay}\" = \"{wantFree}\"; the rules say it pays only at the finish ({freeRules.Any(r => r.Contains("free seat holds no deposit") && r.Contains("only at the finish"))})",
+                    freeLabels.All(l => l.Contains("| deposit 0 | free")) && freePay == wantFree && freeRules.Any(r => r.Contains("free seat holds no deposit") && r.Contains("only at the finish"))
+                    && !CapsuleTexts().Any(t => t.Contains("deposit comes back")) && CapsuleTexts().Any(t => t == "Free seat tonight: no deposit"));
+            }
             Press1("label:0");
             yield return Frames(2);
             Press1("pay");
@@ -557,11 +667,17 @@ namespace YgoCampaign.Game
             int pool16 = run16?.Pool ?? -1, played16 = p.Capsule.Boxes[box].Played;
             var chars16 = run16 != null ? string.Join(",", CapsulePlay.Characters(run16, fixture)) : "";
             bool armedOnly = Press1("leave") && p.Capsule.Active != null;
+            var freeWarn = Rows("leavewarn |").FirstOrDefault() ?? "(none)";
+            var freeGus = System.Text.RegularExpressions.Regex.Replace(screen.DebugCapsuleStatus, "<.*?>", "");
+            var freeGusWant = System.Text.RegularExpressions.Regex.Replace(_campaign.CapsuleLine("h3f", _campaign.CapsuleFill(box, 0)), "<.*?>", "");
             Press1("leave");
             yield return Frames(3);
             yield return Shot("left-shelf");
             Report($"16. Leave asks twice ({armedOnly}); then the capsule is gone (active {p.Capsule.Active != null}), back on the shelf as it was ([{string.Join(",", p.Capsule.Boxes[box].Shelf)}]), no refund (DP {p.Dp}), the Log unchanged (played {played16} -> {p.Capsule.Boxes[box].Played})",
                 armedOnly && p.Capsule.Active == null && Saved()?.Capsule.Active == null && p.Capsule.Boxes[box].Shelf.SequenceEqual(shelf16) && p.Dp == 500 && p.Capsule.Boxes[box].Played == played16);
+            Report($"16w. the free seat's Leave says what it costs: \"{freeWarn}\" (Gus \"{freeGus}\"); then \"{screen.DebugCapsuleStatus}\"",
+                freeWarn == "leavewarn | Leaving now pays nothing. The free seat holds no deposit." && screen.DebugCapsuleStatus.Contains("The free seat paid nothing")
+                && freeGusWant.Length > 0 && freeGus.Contains(freeGusWant) && !freeGus.Contains("deposit stay with me"));
             Press1("label:0");
             yield return Frames(2);
             Press1("pay");
@@ -572,6 +688,133 @@ namespace YgoCampaign.Game
             _campaign.ForfeitCapsule();
             DebugSetDp(p, dpFree.Dp);
             _campaign.Save();
+
+            // ---- 16b. JAK-153: Leave on a paid seat after a round won: its confirm warns the deposit is lost (the amount) and the
+            //      round pay is kept; the second click loses the deposit and takes nothing back --------------------------------------
+            {
+                screen.DebugCapsuleView("shelf:" + box);
+                yield return Frames(2);
+                foreach (var key in new[] { "label:0", "pay", "openall", "tobuild", "autobuild" }) { Press1(key); yield return Frames(2); }
+                CapsulePlay.BeginDuel(p.Capsule, fixture);
+                var r16b = _campaign.RecordCapsule(0, DuelEnd.Natural);
+                _campaign.Save();
+                screen.OpenCapsule();
+                yield return Frames(3);
+                int dpLeave = p.Dp, backLeave = p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack), finishLeave = p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish);
+                int roundLeave = p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound);
+                string panel16b = screen.CapsulePanel;
+                Press1("leave");
+                yield return Frames(2);
+                var warn16b = Rows("leavewarn |").FirstOrDefault() ?? "(none)";
+                var gus16b = System.Text.RegularExpressions.Regex.Replace(screen.DebugCapsuleStatus, "<.*?>", "");
+                var gus16bWant = System.Text.RegularExpressions.Regex.Replace(_campaign.CapsuleLine("h3", _campaign.CapsuleFill(box, 0)), "<.*?>", "");
+                var leave16b = Rows("leave |").FirstOrDefault() ?? "(none)";
+                bool warnShown = CapsuleTexts().Any(t => "leavewarn | " + t == warn16b);
+                yield return Shot("leave-armed");
+                Press1("leave");
+                yield return Frames(3);
+                Report($"16b. a paid seat, round 1 won (+{r16b?.RoundPay}): Leave on the {panel16b} asks: \"{warn16b}\" (on screen {warnShown}; {leave16b}; Gus \"{gus16b}\"); "
+                    + $"then left: DP {dpLeave} -> {p.Dp}, {Ledger.CapsuleDepositBack} +{p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) - backLeave}, {Ledger.CapsuleFinish} +{p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) - finishLeave}, "
+                    + $"{Ledger.CapsuleRound} +{p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - roundLeave}; \"{screen.DebugCapsuleStatus}\"",
+                    r16b != null && r16b.RoundPay == lv0.WinPay && panel16b == "seat" && leave16b == $"leave | armed | deposit {deposit} | kept {lv0.WinPay} | free no"
+                    && warn16b.Contains($"your {deposit:N0} DP deposit") && warn16b.Contains($"You keep the {lv0.WinPay:N0} DP of round pay you've earned") && warnShown
+                    && gus16bWant.Length > 0 && gus16b.Contains(gus16bWant)
+                    && p.Capsule.Active == null && p.Dp == dpLeave && p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) == backLeave
+                    && p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) == finishLeave && p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) == roundLeave
+                    && screen.DebugCapsuleStatus.Contains($"{deposit:N0} DP deposit are lost") && p.Dp - Ledger.Net(p) == ledgerStart);
+            }
+
+            // ---- 16c. JAK-153: Leave while round 5 is still live: leaving settles it as a loss (a C) and that finishes the capsule.
+            //      The confirm says what the finish pays (and the deposit back), Gus's line says he'll settle up, and the status says
+            //      what it paid: the free seat its table for WWWLC; a paid seat the finish bonus's share, the prize and the deposit; a
+            //      sitting with no deposit (as one open at the update) the bonus's share and the prize only, its round pay not taken off
+            //      twice -------------------------------------------------------------------------------------------------------------------
+            string GusLine(string key) => System.Text.RegularExpressions.Regex.Replace(_campaign.CapsuleLine(key, _campaign.CapsuleFill(box, 0)), "<.*?>", "");
+            string StatusPlain() => System.Text.RegularExpressions.Regex.Replace(screen.DebugCapsuleStatus, "<.*?>", "");
+            foreach (var mode in new[] { "free", "paid", "nodeposit" })
+            {
+                var dpKeep = SnapshotDp(p);
+                if (mode == "free") DebugSetDp(p, 500);
+                _campaign.Save();
+                screen.DebugCapsuleView("shelf:" + box);
+                yield return Frames(2);
+                foreach (var key in new[] { "label:0", "pay", "openall", "tobuild", "autobuild" }) { Press1(key); yield return Frames(2); }
+                bool free = p.Capsule.Active?.Free == true;
+                if (mode == "nodeposit" && p.Capsule.Active != null) p.Capsule.Active.Deposit = 0; // (its deposit paid, then dropped: the ledger keeps it as lost)
+                int held = p.Capsule.Active?.Deposit ?? 0;
+                for (int r = 0; r < fixture.Rules.Rounds - 1 && p.Capsule.Active != null; r++)
+                {
+                    CapsulePlay.BeginDuel(p.Capsule, fixture);
+                    _campaign.RecordCapsule(r == fixture.Rules.Rounds - 2 ? 1 : 0, DuelEnd.Natural); // WWWL: under 4 wins, so no tape opens before row 17
+                }
+                _campaign.Save();
+                screen.OpenCapsule();
+                yield return Frames(3);
+                var results = p.Capsule.Active?.Results ?? "(none)";
+                CapsulePlay.BeginDuel(p.Capsule, fixture); // round 5 goes live and stays live
+                int dpLive = p.Dp;
+                Press1("leave");
+                yield return Frames(2);
+                var warn = Rows("leavewarn |").FirstOrDefault() ?? "(none)";
+                string gus = StatusPlain();
+                yield return Shot("leave-live-" + mode);
+                Press1("leave");
+                yield return Frames(3);
+                int paidLive = p.Dp - dpLive;
+                var settledRow = Rows("leftsettled |").FirstOrDefault() ?? "(none)";
+                string last5 = results + "C";
+                int landed = free ? 0 : results.Count(c => c == 'W') * lv0.WinPay + results.Count(c => c == 'L') * lv0.LossPay;
+                int wantPaid = free ? CapsulePlay.SittingPay(fixture, 0, last5, true) : CapsulePlay.SittingPay(fixture, 0, last5, false) - landed + held;
+                string wantWarn = free
+                    ? $"leavewarn | Round {fixture.Rules.Rounds} is still live. Leaving counts it as a loss and finishes the capsule: the free seat pays {wantPaid:N0} DP."
+                    : held > 0 ? $"leavewarn | Round {fixture.Rules.Rounds} is still live. Leaving counts it as a loss and finishes the capsule: it pays {wantPaid - held:N0} DP and hands back your {held:N0} DP deposit."
+                    : $"leavewarn | Round {fixture.Rules.Rounds} is still live. Leaving counts it as a loss and finishes the capsule: it pays {wantPaid:N0} DP.";
+                string status = screen.DebugCapsuleStatus;
+                bool statusOk = free ? status.Contains($"The free seat paid {wantPaid:N0} DP.")
+                    : held > 0 ? status.Contains($"your {held:N0} DP deposit back") && status.Contains("finish bonus")
+                    : status.Contains("finish bonus") && !status.Contains("deposit back");
+                bool gusOk = gus.Contains(GusLine("h3l")) && GusLine("h3l").Length > 0 && !gus.Contains("deposit stay with me");
+                Report($"16c. {mode}: left with round {fixture.Rules.Rounds} live ({results} + live, deposit {held}): the confirm \"{warn}\"; Gus \"{gus}\"; then DP {dpLive} -> {p.Dp} (+{paidLive}, the table's {wantPaid}); "
+                       + $"{settledRow}; \"{status}\"",
+                    free == (mode == "free") && (mode != "nodeposit" || held == 0) && results.Length == fixture.Rules.Rounds - 1 && warn == wantWarn && paidLive == wantPaid && statusOk && gusOk
+                    && !status.Contains("paid nothing") && !status.Contains("are lost") && p.Capsule.Active == null && p.Dp - Ledger.Net(p) == ledgerStart);
+                DebugSetDp(p, dpKeep.Dp);
+                _campaign.Save();
+            }
+
+            // ---- 16s. JAK-153: a paid sitting whose box is gone can't be seated: the seat card and Leave say the deposit comes back, and
+            //      leaving hands it back (CapsulePlay.StrandedDeposit); the seat stays Gus's -------------------------------------------------
+            {
+                screen.DebugCapsuleView("shelf:" + box);
+                yield return Frames(2);
+                foreach (var key in new[] { "label:0", "pay", "openall", "tobuild", "autobuild" }) { Press1(key); yield return Frames(2); }
+                var gone = p.Capsule.Active;
+                bool hadGone = p.Capsule.Boxes.ContainsKey("gone-check");
+                if (gone != null) gone.Box = "gone-check"; // in memory: the box gone from the data, as a mod removed it
+                int stranded = CapsulePlay.StrandedDeposit(p.Capsule, fixture);
+                screen.OpenCapsule();
+                yield return Frames(3);
+                var seatNone = Rows("seat |").FirstOrDefault() ?? "(none)";
+                var seatWords = CapsuleTexts().FirstOrDefault(t => t.StartsWith("Nobody can sit")) ?? "(none)";
+                Press1("leave");
+                yield return Frames(2);
+                var warnS = Rows("leavewarn |").FirstOrDefault() ?? "(none)";
+                string gusS = StatusPlain();
+                yield return Shot("leave-stranded");
+                int dpS = p.Dp, backS = p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack);
+                Press1("leave");
+                yield return Frames(3);
+                string statusS = screen.DebugCapsuleStatus;
+                Report($"16s. a paid sitting with its box gone: stranded {stranded} (the deposit {deposit}); {seatNone}, \"{seatWords}\"; Leave asks \"{warnS}\" (Gus \"{gusS}\"); "
+                       + $"then DP {dpS} -> {p.Dp}, {Ledger.CapsuleDepositBack} +{p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) - backS}; \"{statusS}\"",
+                    stranded == deposit && seatNone == "seat | none" && seatWords.Contains($"your {deposit:N0} DP deposit comes back")
+                    && warnS == $"leavewarn | Nobody can sit at this table now. Leaving hands back your {deposit:N0} DP deposit; the seat isn't refunded."
+                    && GusLine("h3n").Length > 0 && gusS.Contains(GusLine("h3n")) && !gusS.Contains("deposit stay with me")
+                    && p.Capsule.Active == null && p.Dp == dpS + deposit && p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) == backS + deposit
+                    && statusS.Contains($"Gus handed back your {deposit:N0} DP deposit") && p.Dp - Ledger.Net(p) == ledgerStart);
+                if (!hadGone) p.Capsule.Boxes.Remove("gone-check");
+                _campaign.Save();
+            }
 
             // ---- 17. A 5-0: four rounds through the engine, the fifth a real duel won: the pin through FinishCapsuleDuel ----------------------
             screen.DebugCapsuleView("shelf:" + box);
@@ -590,11 +833,12 @@ namespace YgoCampaign.Game
             for (int r = 0; r < fixture.Rules.Rounds - 1 && p.Capsule.Active != null; r++)
             {
                 CapsulePlay.BeginDuel(p.Capsule, fixture);
-                _campaign.RecordCapsule(0);
+                _campaign.RecordCapsule(0, DuelEnd.Natural);
             }
             _campaign.Save();
             screen.OpenCapsule();
             yield return Frames(3);
+            int dp17 = p.Dp;
             Press1("duel");
             yield return Until(YourTurnWaits, 60);
             yield return new WaitForSecondsRealtime(0.3f);
@@ -607,18 +851,44 @@ namespace YgoCampaign.Game
             yield return Shot("end-pin");
             Report($"17. a 5-0 (rounds 1-4 RecordDuel, round 5 a real duel won; Open all showed the last pack first: {lastShown17}): pinned ({last?.Pinned}; saved pin tape {pinSaved?.Level}, {pinSaved?.List.Main.Count} cards), Tape {last?.LevelOpened} opened; the end card says so ({string.Join(" / ", Rows("result |"))}). Frames are U3's",
                 lastShown17 && last != null && last.Over && last.Pinned && pinSaved != null && last.LevelOpened == 1 && Rows("result |").Any(r => r.Contains("Tape 1 is open")));
+            {
+                // JAK-153: a 5-0's finish: round 5's win, the full finish bonus, the 4+ prize and the 5-0 extra, the deposit back; the night
+                // equal to SittingPay's 5-0, each on the end card's pay box and in DP.
+                var box17 = Rows("paybox |");
+                int want17 = CapsulePlay.SittingPay(fixture, 0, "WWWWW", false);
+                Report($"17p. the 5-0's finish: round {last?.RoundPay}, finish bonus {last?.FinishPay}, prizes {last?.PrizePay} ({lv0.Prize4} + {lv0.Prize5}), deposit back {last?.DepositBack}; DP {dp17} -> {p.Dp}; "
+                    + $"the night {5 * lv0.WinPay + (last?.FinishPay ?? 0) + (last?.PrizePay ?? 0)} = SittingPay {want17}; the pay box \"{PayBox()}\"",
+                    last != null && last.RoundPay == lv0.WinPay && last.FinishPay == lv0.FinishBonus && last.PrizePay == lv0.Prize4 + lv0.Prize5 && last.DepositBack == deposit
+                    && p.Dp == dp17 + last.RoundPay + last.FinishPay + last.PrizePay + last.DepositBack && 5 * lv0.WinPay + last.FinishPay + last.PrizePay == want17
+                    && box17.Count == 3 && box17[0] == $"paybox | Round {fixture.Rules.Rounds}: +{last.RoundPay:N0} DP for the win."
+                    && box17[1] == $"paybox | Finish bonus +{last.FinishPay:N0} DP  ·  Prizes +{last.PrizePay:N0} DP ({fixture.Rules.Rounds - 1}+ wins and the {fixture.Rules.Rounds}-0)"
+                    && box17[2] == $"paybox | Deposit back +{last.DepositBack:N0} DP" && p.Dp - Ledger.Net(p) == ledgerStart);
+            }
             Press1("continue");
             yield return Until(() => _storyScreen.IsOpen || screen.CapsuleShown, 6);
             yield return ReadStory("pin");
             yield return Until(() => screen.CapsuleShown, 6);
             yield return Frames(3);
 
-            // ---- 18. No DP moved but the entries ---------------------------------------------------------------------------------------------------------
-            var spent = p.DpSpent.Where(kv => kv.Value != dpStart.Spent.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Key} +{kv.Value - dpStart.Spent.GetValueOrDefault(kv.Key)}").ToList();
-            var earned = p.DpEarned.Where(kv => kv.Value != dpStart.Earned.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Key} +{kv.Value - dpStart.Earned.GetValueOrDefault(kv.Key)}").ToList();
-            int entries = p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - dpStart.Spent.GetValueOrDefault(Ledger.CapsuleEntry);
-            Report($"18. DP moved only by the entries (and the check's own {Ledger.Debug}): spent [{string.Join(", ", spent)}], earned [{string.Join(", ", earned)}]; entries {entries} = 2 paid capsules ({2 * entry})",
-                entries == 2 * entry && spent.All(s => s.StartsWith(Ledger.CapsuleEntry + " ") || s.StartsWith(Ledger.Debug + " ")) && earned.All(s => s.StartsWith(Ledger.Debug + " ")));
+            // ---- 18. DP moved only by the capsule's own kinds (JAK-153): three paid seats and their deposits; the round pay, the finish and two
+            //      deposits back by the table (CCWWW finished, W then left, WWWWW finished); the free seats nothing ------------------------------------
+            {
+                var spent = p.DpSpent.Where(kv => kv.Value != dpStart.Spent.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Key} +{kv.Value - dpStart.Spent.GetValueOrDefault(kv.Key)}").ToList();
+                var earned = p.DpEarned.Where(kv => kv.Value != dpStart.Earned.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Key} +{kv.Value - dpStart.Earned.GetValueOrDefault(kv.Key)}").ToList();
+                int Spent(string kind) => p.DpSpent.GetValueOrDefault(kind) - dpStart.Spent.GetValueOrDefault(kind);
+                int Earned(string kind) => p.DpEarned.GetValueOrDefault(kind) - dpStart.Earned.GetValueOrDefault(kind);
+                int entries = Spent(Ledger.CapsuleEntry), held = Spent(Ledger.CapsuleDeposit), back = Earned(Ledger.CapsuleDepositBack);
+                int rounds = Earned(Ledger.CapsuleRound), finish = Earned(Ledger.CapsuleFinish);
+                // (16c's three: the free seat's WWWLC, a paid WWWLC and a no-deposit WWWLC, all finished by Leave.)
+                int wantPay = CapsulePlay.SittingPay(fixture, 0, "CCWWW", false) + CapsulePlay.SittingPay(fixture, 0, "WWWWW", false) + lv0.WinPay
+                    + 2 * CapsulePlay.SittingPay(fixture, 0, "WWWLC", false) + CapsulePlay.SittingPay(fixture, 0, "WWWLC", true);
+                var spends = new[] { Ledger.CapsuleEntry, Ledger.CapsuleDeposit, Ledger.Debug };
+                var earns = new[] { Ledger.CapsuleRound, Ledger.CapsuleFinish, Ledger.CapsuleDepositBack, Ledger.Debug };
+                Report($"18. DP moved only by the capsule's kinds (and the check's own {Ledger.Debug}): spent [{string.Join(", ", spent)}], earned [{string.Join(", ", earned)}]; "
+                    + $"seats {entries} = 6 x {entry}, deposits {held} = 6 x {deposit}, back {back} = 4 x {deposit}; round pay {rounds} = 15 wins x {lv0.WinPay} + 2 losses played out x {lv0.LossPay}; round pay + finish {rounds + finish} = the table's {wantPay}",
+                    entries == 6 * entry && held == 6 * deposit && back == 4 * deposit && rounds == 15 * lv0.WinPay + 2 * lv0.LossPay && rounds + finish == wantPay
+                    && spent.All(s => spends.Any(k => s.StartsWith(k + " "))) && earned.All(s => earns.Any(k => s.StartsWith(k + " "))) && p.Dp - Ledger.Net(p) == ledgerStart);
+            }
 
             // ---- 18b. After every real capsule duel: your record, EXP, binder, seen.txt and the deck library as they were -------------
             {
@@ -1195,7 +1465,7 @@ namespace YgoCampaign.Game
                     for (int r = 0; r < rounds && p.Capsule.Active != null; r++)
                     {
                         CapsulePlay.BeginDuel(p.Capsule, fixture);
-                        last4 = _campaign.RecordCapsule(0);
+                        last4 = _campaign.RecordCapsule(0, DuelEnd.Natural);
                         if (r == 0 && last4 != null && !last4.Over)
                         {
                             _campaign.TakeQueuedStory();
@@ -1315,17 +1585,25 @@ namespace YgoCampaign.Game
                     Report($"W8. the wall opened from the Log, B ({backW8}): {screen.CapsulePanel}", backW8 && screen.CapsulePanel == "log");
                 }
 
-                // ---- W9. Since the wall's rows began: DP moved only by the Tape 1 entry and two frames; record, EXP, binder, seen.txt and the deck library as they were --
+                // ---- W9. Since the wall's rows began: DP moved only by the Tape 1 seat and deposit, its 5-0's pay and deposit back (JAK-153), and two
+                //      frames; record, EXP, binder, seen.txt and the deck library as they were ---------------------------------------------------
                 {
                     var spentW = p.DpSpent.Where(kv => kv.Value != dpW.Spent.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Key} +{kv.Value - dpW.Spent.GetValueOrDefault(kv.Key)}").ToList();
                     var earnedW = p.DpEarned.Where(kv => kv.Value != dpW.Earned.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Key} +{kv.Value - dpW.Earned.GetValueOrDefault(kv.Key)}").ToList();
                     int frames9 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleFrame) - dpW.Spent.GetValueOrDefault(Ledger.CapsuleFrame);
                     int entries9 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) - dpW.Spent.GetValueOrDefault(Ledger.CapsuleEntry);
+                    int held9 = p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) - dpW.Spent.GetValueOrDefault(Ledger.CapsuleDeposit);
+                    int back9 = p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) - dpW.Earned.GetValueOrDefault(Ledger.CapsuleDepositBack);
+                    int paid9 = p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) - dpW.Earned.GetValueOrDefault(Ledger.CapsuleRound)
+                        + p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) - dpW.Earned.GetValueOrDefault(Ledger.CapsuleFinish);
+                    int dep1 = CapsulePlay.Deposit(fixture, 1), pay1 = CapsulePlay.SittingPay(fixture, 1, "WWWWW", false);
                     string seen9 = File.Exists(seenPath) ? File.ReadAllText(seenPath) : "(none)";
                     bool same = CapsuleRecordWords(p) == recordW && CapsuleBinderWords(p) == binderW && CapsuleFolderWords(_library.OwnFolder) == libraryW && seen9 == seenW && p.Exp == expW && p.DuelsPlayed == playedW;
-                    Report($"W9. DP since the wall: spent [{string.Join(", ", spentW)}], earned [{string.Join(", ", earnedW)}]: frames {frames9} (2 x {frame}), entries {entries9} (Tape 1: {CapsulePlay.Entry(fixture, 1)}); record, EXP, binder, seen.txt and the deck library unchanged ({same})",
-                        frames9 == 2 * frame && entries9 == CapsulePlay.Entry(fixture, 1) && spentW.All(s => s.StartsWith(Ledger.CapsuleEntry + " ") || s.StartsWith(Ledger.CapsuleFrame + " ") || s.StartsWith(Ledger.Debug + " "))
-                        && earnedW.All(s => s.StartsWith(Ledger.Debug + " ")) && same && p.Dp - Ledger.Net(p) == ledgerStart);
+                    Report($"W9. DP since the wall: spent [{string.Join(", ", spentW)}], earned [{string.Join(", ", earnedW)}]: frames {frames9} (2 x {frame}), entries {entries9} (Tape 1: {CapsulePlay.Entry(fixture, 1)}), "
+                           + $"deposit {held9} held and {back9} back (Tape 1: {dep1}), the 5-0's pay {paid9} (the table's {pay1}); record, EXP, binder, seen.txt and the deck library unchanged ({same})",
+                        frames9 == 2 * frame && entries9 == CapsulePlay.Entry(fixture, 1) && held9 == dep1 && back9 == dep1 && paid9 == pay1
+                        && spentW.All(s => new[] { Ledger.CapsuleEntry, Ledger.CapsuleDeposit, Ledger.CapsuleFrame, Ledger.Debug }.Any(k => s.StartsWith(k + " ")))
+                        && earnedW.All(s => new[] { Ledger.CapsuleRound, Ledger.CapsuleFinish, Ledger.CapsuleDepositBack, Ledger.Debug }.Any(k => s.StartsWith(k + " "))) && same && p.Dp - Ledger.Net(p) == ledgerStart);
                 }
 
                 // ---- U3 review rows (W11-W18; W10 is in W4's sitting): after W9's DP count, so their own buys and stakes don't enter it -------
@@ -1532,7 +1810,7 @@ namespace YgoCampaign.Game
                         for (int r = 0; r < real.Rules.Rounds && p.Capsule.Active != null; r++)
                         {
                             CapsulePlay.BeginDuel(p.Capsule, real);
-                            last19 = _campaign.RecordCapsule(0);
+                            last19 = _campaign.RecordCapsule(0, DuelEnd.Natural);
                         }
                         _campaign.Save();
                     }

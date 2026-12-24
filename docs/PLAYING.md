@@ -760,8 +760,10 @@ On the campaign screen, the **Back room** tab sits after the district tabs (Circ
 
 ### A capsule
 
-1. **Pay the entry.** It costs 700 DP on Tape 0, plus 200 DP for each tape up: 1,500 DP on Tape 4. If you have less
-   than 700 DP, the Tape 0 seat is free.
+1. **Pay the seat and the deposit.** The seat costs 700 DP on Tape 0, plus 200 DP for each tape up: 1,500 DP on
+   Tape 4. Gus also holds a deposit beside the seat (see [The pay](#the-pay)). Both are taken when you open the
+   capsule. The seat is kept. The deposit comes back when round 5 is done. If you have less than 1,450 DP, the Tape 0
+   seat is free (see [The free seat](#the-free-seat)).
 2. **Open the packs.** The box gives 12 packs, in a fixed order.
 3. **Build the deck.** Use **Auto-build**, or build by hand. The deck needs 40 to 60 cards in the Main Deck, at most
    15 in the Extra Deck, and no Side Deck. Use only cards from the pile, at most three copies of one card. Auto-build
@@ -772,7 +774,58 @@ On the campaign screen, the **Back room** tab sits after the district tabs (Circ
 ### Your cards
 
 Nothing from the pile is kept. The cards go back in the box when the capsule ends or you leave it. They never reach
-your binder. A capsule pays no DP and no EXP.
+your binder. A capsule pays DP, but no cards, no tokens and no EXP.
+
+### The pay
+
+Each round pays as it lands:
+
+- A win pays the tape's win pay.
+- A loss you play out pays a little.
+- A loss you concede pays nothing. So does a duel you leave, or one still open when the game closes.
+- A draw pays nothing and replays the same seat.
+
+When round 5 is done, Gus pays the rest:
+
+- **The finish bonus.** You get a fifth of it for each round you played out. A conceded round loses its fifth. Five
+  rounds played out get the whole bonus.
+- **The prize.** Four or more wins pay a prize. A 5-0 pays an extra prize on top. The prizes count only your wins, so
+  a 4-1 with a conceded loss still gets the prize.
+- **Your deposit back.**
+
+All in DP. The finish bonus shown is the whole bonus, for all five rounds played out.
+
+| Tape | Seat (kept) | Deposit (comes back) | Each win | Each loss played out | Finish bonus | 4+ wins prize | 5-0 extra |
+|---|---|---|---|---|---|---|---|
+| 0 | 700 | 750 | 600 | 50 | 400 | 900 | 2,000 |
+| 1 | 900 | 1,250 | 650 | 50 | 550 | 1,700 | 3,000 |
+| 2 | 1,100 | 2,250 | 700 | 75 | 650 | 3,000 | 4,500 |
+| 3 | 1,300 | 3,000 | 750 | 75 | 800 | 4,500 | 6,000 |
+| 4 | 1,500 | 3,500 | 800 | 100 | 900 | 6,500 | 6,700 |
+
+For example, a 3-2 on Tape 0 with every round played out pays 3 × 600 + 2 × 50 + 400 = 2,300 DP, and the 750 DP
+deposit comes back. Take away the 700 DP seat and you are 1,600 DP up. No sitting pays more than 18,100 DP, a 5-0 on
+Tape 4.
+
+The shelf shows the tape's table before you pay, under **WHAT TAPE n PAYS**. The confirm shows it again on one line.
+
+### The free seat
+
+If you have less than 1,450 DP (the Tape 0 seat plus its deposit), the Tape 0 seat is free. The label says "Free seat
+tonight: no deposit". It is not offered while a duel's stakes are on the table in the alley. At 1,450 DP or more you
+can pay for the Tape 0 seat, so there is always a capsule you can play.
+
+- The free seat holds no deposit.
+- Nothing pays as the rounds land.
+- At the finish it pays the whole table less the 700 DP seat, never below 0.
+
+With every round played out, that is:
+
+| Record | 5-0 | 4-1 | 3-2 | 2-3 | 1-4 | 0-5 |
+|---|---|---|---|---|---|---|
+| Pays at the finish | 5,600 DP | 3,050 DP | 1,600 DP | 1,050 DP | 500 DP | 0 DP |
+
+The shelf shows this under **THE FREE SEAT PAYS AT THE FINISH**.
 
 ### Tapes and wins
 
@@ -790,8 +843,22 @@ says where to find it.
 
 ### Leaving or quitting
 
-**Leave** puts the capsule back on the shelf, as it was. You get no refund, and the same capsule waits there next
-time. A duel still open when you leave, quit or the game closes counts as a loss.
+**Leave the capsule** asks twice: click it again to leave. It puts the capsule back on the shelf, as it was, and the
+same capsule waits there next time.
+
+- On a paid seat, you lose the seat and the deposit, and get no finish bonus or prize. The round pay you won is yours
+  to keep.
+- On the free seat, leaving pays nothing.
+
+A duel still open when you leave, quit or the game closes counts as a loss you conceded, so it pays nothing. If it was
+round 5, it finishes the capsule: Gus pays the finish bonus for the rounds you played out, any prize, and your
+deposit back. On the free seat he pays the table less the seat.
+
+### A table nobody can sit at
+
+Once in a while an update or a mod leaves a box with no seat to fill. The round then says "Nobody can sit at this
+table now: the box has no seat left." Leave the capsule. On a paid seat, your deposit comes back. The seat isn't
+refunded, and the round pay you won is kept.
 
 ### Controller
 

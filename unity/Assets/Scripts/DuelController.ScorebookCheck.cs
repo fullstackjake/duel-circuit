@@ -51,6 +51,8 @@ namespace YgoCampaign.Game
             }
             IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
             IEnumerator Settle() { yield return new WaitForSecondsRealtime(0.35f); }
+            // The economy page nets each capsule deposit that came back against the deposits paid (JAK-153): both totals drop by it.
+            int DepositsBack(Profile pr) => Math.Min(pr.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit), pr.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack));
             yield return new WaitForSecondsRealtime(1.0f);
 
             // Never a real save: -mods must be an empty scratch folder.
@@ -158,8 +160,8 @@ namespace YgoCampaign.Game
                 else if (key == "read.cards") want = N(p.Collection.Total);
                 else if (key == "read.distinct") want = N(p.Collection.Distinct);
                 else if (key == "read.level") want = N(p.Level);
-                else if (key == "read.dpearned") want = N(p.DpEarned.Values.Sum());
-                else if (key == "read.dpspent") want = N(p.DpSpent.Values.Sum());
+                else if (key == "read.dpearned") want = N(p.DpEarned.Values.Sum() - DepositsBack(p));
+                else if (key == "read.dpspent") want = N(p.DpSpent.Values.Sum() - DepositsBack(p));
                 else if (key == "read.tokens") want = N(p.Tokens + p.TokensSpent);
                 if (want == null) continue;
                 checkedFigures++;
@@ -651,6 +653,57 @@ namespace YgoCampaign.Game
                     _campaign.DebugSchedule("on");
                     Report($"12. the challenge groups: {string.Join("; ", notes)}", ok);
                 }
+            }
+
+            // ---- 13. The economy page nets capsule deposits (JAK-153) ------------------------------------------------------------------------
+            // Fails when: a deposit that came back counts as DP earned and spent, "Biggest source" is a deposit, the capsule's kinds show
+            // as raw ledger keys, or the held and the lost deposits are not told apart. Twelve Tape-4-sized sittings on a scratch save:
+            // ten finished (deposit back), one left (deposit lost), one open (deposit held). Raw, the deposits back (35,000) are the
+            // biggest source; netted, the check's own 30,000 is.
+            {
+                book.Close();
+                _campaign.Start(CampaignState.Starters[1]);
+                var ep = _campaign.Profile!;
+                foreach (var sc in _story.Scenes) Story.MarkSeen(ep, sc);
+                int baseEarned = ep.DpEarned.Values.Sum(), baseSpent = ep.DpSpent.Values.Sum();
+                const int seat = 1500, deposit = 3500, round = 2000, finish = 900;
+                ep.Earn(Ledger.Debug, 30_000);
+                bool paidAll = true;
+                for (int i = 0; i < 12; i++)
+                {
+                    paidAll &= ep.Spend(Ledger.CapsuleEntry, seat) && ep.Spend(Ledger.CapsuleDeposit, deposit);
+                    if (i < 10) { ep.Earn(Ledger.CapsuleRound, round); ep.Earn(Ledger.CapsuleFinish, finish); ep.Earn(Ledger.CapsuleDepositBack, deposit); }
+                }
+                var heldRun = new CapsuleRun { Box = "check", Level = 4, Deposit = deposit };
+                var wasActive = ep.Capsule.Active;
+                ep.Capsule.Active = heldRun; // in memory only: never saved
+                book.Open("career");
+                book.DebugOpenOnly("Economy");
+                yield return Settle();
+                yield return Shot("economy-deposits");
+                var eco = book.DebugFigures.ToDictionary(f => f.key, f => Strip(f.text));
+                var ecoText = book.DebugText();
+                string EcoFig(string key) => eco.TryGetValue("read." + key, out var t) ? t : "(none)";
+                var want = new (string key, int dp, string label)[]
+                {
+                    ("dpearned", baseEarned + 30_000 + 10 * (round + finish), "DP earned"),
+                    ("dpspent", baseSpent + 12 * seat + 2 * deposit, "DP spent"),
+                    ("dpbiggest", 30_000, "Biggest source: testing"),
+                    ("earned." + Ledger.CapsuleRound, 10 * round, "From capsule round pay"),
+                    ("earned." + Ledger.CapsuleFinish, 10 * finish, "From capsule finishes and prizes"),
+                    ("spent." + Ledger.CapsuleEntry, 12 * seat, "On capsule seats"),
+                    ("spent." + Ledger.CapsuleDeposit, deposit, "On capsule deposits lost or cut"),
+                    ("spent." + ScorebookScreen.CapsuleDepositHeld, deposit, "On the capsule deposit Gus holds"),
+                };
+                var notes = want.Where(w => EcoFig(w.key) != N(w.dp) || !ecoText.Contains(w.label)).Select(w => $"{w.key} shows {EcoFig(w.key)} (want {N(w.dp)}, \"{w.label}\" {ecoText.Contains(w.label)})").ToList();
+                bool noBack = !eco.ContainsKey("read.earned." + Ledger.CapsuleDepositBack) && !ecoText.Contains("deposits back") && !ecoText.Contains("capsule.");
+                var ecoOver = book.DebugOverflow();
+                Report($"13. the economy page nets capsule deposits: 12 sittings paid {paidAll}; {want.Length - notes.Count} of {want.Length} rows right{(notes.Count > 0 ? ": " + string.Join("; ", notes) : "")}; "
+                       + $"no deposits-back source and no raw kind {noBack}; earned less spent = the ledger's net ({Strip(EcoFig("dpearned"))} - {Strip(EcoFig("dpspent"))}); {ecoOver.Count} overflowing",
+                    paidAll && notes.Count == 0 && noBack && ecoOver.Count == 0
+                    && (baseEarned + 30_000 + 10 * (round + finish)) - (baseSpent + 12 * seat + 2 * deposit) == ep.DpEarned.Values.Sum() - ep.DpSpent.Values.Sum());
+                ep.Capsule.Active = wasActive;
+                book.DebugOpenGroups(true);
             }
 
             book.Close();

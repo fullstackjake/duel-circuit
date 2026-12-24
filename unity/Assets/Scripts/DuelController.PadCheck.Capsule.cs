@@ -205,8 +205,8 @@ namespace YgoCampaign.Game
                     yield return Start(() => Btn("pay"));
                     yield return Press(GamepadButton.South);
                     yield return Frames(3);
-                    report($"G3. the confirm ({panel}; on the label: {labelDiag}): the frame on \"{Short(on)}\" ({err:0.0} px off); {tourLine}; B back to the shelf, the frame on the label ({back}); A on Pay opened it ({screen.CapsulePanel}, DP {dp0} -> {p.Dp})",
-                        panel == "confirm" && on.StartsWith("Pay ") && Ok(err) && tourOk && back && p.Capsule.Active != null && screen.CapsulePanel == "packs" && p.Dp == dp0 - CapsulePlay.Entry(fixture, p.Capsule.Active.Level));
+                    report($"G3. the confirm ({panel}; on the label: {labelDiag}): the frame on \"{Short(on)}\" ({err:0.0} px off); {tourLine}; B back to the shelf, the frame on the label ({back}); A on Pay opened it ({screen.CapsulePanel}, DP {dp0} -> {p.Dp}: the seat and the deposit)",
+                        panel == "confirm" && on.StartsWith("Pay ") && Ok(err) && tourOk && back && p.Capsule.Active != null && screen.CapsulePanel == "packs" && p.Dp == dp0 - CapsulePlay.Entry(fixture, p.Capsule.Active.Level) - CapsulePlay.Deposit(fixture, p.Capsule.Active.Level));
                 }
 
                 if (Lost("G4")) yield break;
@@ -275,7 +275,7 @@ namespace YgoCampaign.Game
                 // ---- G7. A round's result (recorded through the engine): the frame on Continue; B and Y leave it up; A goes on -------------
                 {
                     CapsulePlay.BeginDuel(p.Capsule, fixture);
-                    var r = _campaign.RecordCapsule(0);
+                    var r = _campaign.RecordCapsule(0, Ygo.Engine.Campaign.DuelEnd.Natural);
                     _campaign.Save();
                     screen.OpenCapsuleResult(r!, "a test seat", () => screen.OpenCapsule());
                     yield return Start(() => Btn("continue"));
@@ -300,7 +300,7 @@ namespace YgoCampaign.Game
                     for (int i = 0; i < 8 && p.Capsule.Active != null; i++)
                     {
                         CapsulePlay.BeginDuel(p.Capsule, fixture);
-                        last = _campaign.RecordCapsule(0);
+                        last = _campaign.RecordCapsule(0, Ygo.Engine.Campaign.DuelEnd.Natural);
                     }
                     _campaign.Save();
                     screen.OpenCapsuleResult(last!, "a test seat", () => screen.OpenCapsule());

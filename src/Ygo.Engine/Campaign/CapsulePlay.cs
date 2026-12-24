@@ -19,11 +19,27 @@ namespace Ygo.Engine.Campaign
         public double Chance;
     }
 
-    /// <summary>What a capsule duel did (<see cref="CapsulePlay.RecordDuel"/>).</summary>
+    /// <summary>What a capsule duel did (<see cref="CapsulePlay.RecordDuel"/>, <see cref="CapsulePlay.SettleLive"/> and a live duel
+    /// settled by <see cref="CapsulePlay.Forfeit"/>).</summary>
     public sealed class CapsuleDuelResult
     {
         /// <summary>False: no live duel matched, nothing changed.</summary>
         public bool Recorded, Won, Draw, Over;
+        /// <summary>
+        /// The duel was played out (JAK-153): a win, or a loss that ended Natural, TurnCap or YataLock (stored as L). False for a loss
+        /// conceded or left (stored as C: no loss pay, no fifth of the finish bonus); for a draw, whether its end was a played one.
+        /// </summary>
+        public bool Played;
+        /// <summary>The sitting this result belongs to is the free seat (JAK-153; set from the run, so SettleLive's and Forfeit's results carry it too).</summary>
+        public bool Free;
+        /// <summary>
+        /// The DP this result paid (JAK-153), each 0 when nothing: RoundPay the round's own (capsule.round; never on the free seat, a
+        /// draw or a C); at the finish FinishPay the finish bonus's share and PrizePay the 4+ prize and the 5-0 extra (both under
+        /// capsule.finish), and DepositBack the deposit returned (capsule.deposit.back). On the free seat RoundPay is 0 and the finish
+        /// pays the table less the level-0 seat: PrizePay the prizes, FinishPay the rest (the seat taken from the round pay and the
+        /// bonus first). The sum never takes the sitting past the pay-max rule.
+        /// </summary>
+        public int RoundPay, FinishPay, PrizePay, DepositBack;
         /// <summary>After the result.</summary>
         public int Round, Wins, Losses;
         public bool NewBest, Pinned; public int? LevelOpened;
@@ -35,9 +51,11 @@ namespace Ygo.Engine.Campaign
 
     /// <summary>
     /// Playing Gus's Time Capsule (build spec 3.4): the shelf, paying (or the free seat), the packs, the deck, five seats, results,
-    /// forfeits, the Log, pins and frames. Drivable with no Unity and no duel (the winner is passed in). The only code that changes
-    /// <see cref="CapsuleState"/> or spends DP for the mode; it never earns DP, never touches the calendar or the Scorebook and never
-    /// adds to <see cref="Profile.Collection"/>: the count is the caller's. The caller saves.
+    /// forfeits, the Log, pins and frames. Drivable with no Unity and no duel (the winner and the end are passed in). The only code
+    /// that changes <see cref="CapsuleState"/> or moves DP for the mode: it spends the seat and the deposit in Start and the frame in
+    /// BuyFrame, and earns at exactly three sites (JAK-153, CAPSULE-PAY-PROPOSAL R2): a round's pay in RecordDuel, and in Finish the
+    /// finish bonus and prizes, then the deposit's return. It never touches the calendar or the Scorebook and never adds to
+    /// <see cref="Profile.Collection"/>: the count is the caller's. The caller saves.
     /// </summary>
     public static class CapsulePlay
     {
@@ -126,9 +144,66 @@ namespace Ygo.Engine.Campaign
         /// <summary>The entry: Entry + EntryStep × level.</summary>
         public static int Entry(Capsules data, int level) => data.Rules.Entry + data.Rules.EntryStep * Math.Max(0, level);
 
-        /// <summary>The free seat: level 0, DP under FreeBelow, no capsule active, no alley stake held.</summary>
+        /// <summary>The deposit a paid seat leaves with Gus at this level (the level line's deposit; 0 without one). The free seat holds none.</summary>
+        public static int Deposit(Capsules data, int level) => Math.Max(0, data.Level(level)?.Deposit ?? 0);
+
+        // ---- The pay (JAK-153, CAPSULE-PAY-PROPOSAL R2) --------------------------------------------------------------------
+
+        /// <summary>A loss in a sitting's record: L (played out) or C (conceded or left).</summary>
+        public static bool IsLoss(char c) => c == 'L' || c == 'C';
+
+        /// <summary>Whether a duel that ended so was played out: Natural, TurnCap or YataLock (Conceded and Left are not).</summary>
+        public static bool IsPlayedEnd(DuelEnd end) => end == DuelEnd.Natural || end == DuelEnd.TurnCap || end == DuelEnd.YataLock;
+
+        /// <summary>One round's own table pay: a win's, a played loss's, nothing for a C.</summary>
+        private static int RoundTable(CapsuleLevel? l, char c) => l == null ? 0 : c == 'W' ? Math.Max(0, l.WinPay) : c == 'L' ? Math.Max(0, l.LossPay) : 0;
+
+        /// <summary>The round pay of a record by the table, capped at pay-max (what its rounds may have paid in all).</summary>
+        private static int RoundsCapped(Capsules data, int level, string results)
+        {
+            var l = data.Level(level);
+            long sum = results.Sum(c => (long)RoundTable(l, c));
+            return (int)Math.Min(Math.Max(0, data.Rules.PayMax), sum);
+        }
+
+        /// <summary>
+        /// A finished record's finish by the table, paid seat: the finish bonus's share (one fifth, or one Rounds-th, for each W or L)
+        /// and the prizes (prize4 at Rounds - 1 wins or more, prize5 on top at Rounds), each cut so the sitting stays within pay-max.
+        /// </summary>
+        private static (int bonus, int prizes) FinishTable(Capsules data, int level, string results)
+        {
+            var l = data.Level(level);
+            if (l == null) return (0, 0);
+            int rounds = Math.Max(1, data.Rules.Rounds), wins = results.Count(c => c == 'W'), played = results.Count(c => c == 'W' || c == 'L');
+            long bonus = (long)Math.Max(0, l.FinishBonus) * Math.Min(played, rounds) / rounds;
+            long prizes = (wins >= Math.Max(1, rounds - 1) ? Math.Max(0, l.Prize4) : 0) + (wins >= rounds ? Math.Max(0, l.Prize5) : 0);
+            long room = Math.Max(0, data.Rules.PayMax) - RoundsCapped(data, level, results);
+            long b = Math.Min(bonus, room), z = Math.Min(prizes, room - b);
+            return ((int)b, (int)z);
+        }
+
+        /// <summary>
+        /// What the table pays for a finished record (R2's second table): every round's pay, the finish bonus's share and the prizes,
+        /// capped at the pay-max rule. The free seat (<paramref name="free"/>) pays that less the level-0 seat it didn't charge, never
+        /// below 0. The deposit's return is not pay and is not in it.
+        /// </summary>
+        public static int SittingPay(Capsules data, int level, string results, bool free)
+        {
+            results ??= "";
+            var (bonus, prizes) = FinishTable(data, level, results);
+            int gross = RoundsCapped(data, level, results) + bonus + prizes;
+            return free ? Math.Max(0, gross - Entry(data, 0)) : gross;
+        }
+
+        /// <summary>
+        /// The free seat's line (JAK-153): Tape 0's seat plus its deposit, what a paid Tape 0 costs to sit. Below it the free seat is
+        /// offered; at it the paid seat can be bought, so there is no DP at which no capsule can be played.
+        /// </summary>
+        public static int FreeBelow(Capsules data) => Entry(data, 0) + Deposit(data, 0);
+
+        /// <summary>The free seat: level 0, DP under <see cref="FreeBelow"/>, no capsule active, no alley stake held.</summary>
         public static bool FreeSeat(Profile p, Capsules data, int level) =>
-            level == 0 && p.Dp < data.Rules.FreeBelow && p.Capsule.Active == null && p.AnteLive == null;
+            level == 0 && p.Dp < FreeBelow(data) && p.Capsule.Active == null && p.AnteLive == null;
 
         /// <summary>Why a capsule can't be paid for now (null: it can). Mirrors RoadPlay.Blocked.</summary>
         public static string? Blocked(Profile p, Capsules data, string box, int pool, int level)
@@ -147,16 +222,20 @@ namespace Ygo.Engine.Campaign
             if (p.AnteLive != null) return "A duel's stakes are on the table in the alley.";
             if (!s.Boxes.TryGetValue(box, out var bs) || !bs.Shelf.Contains(pool)) return "That capsule isn't on the shelf.";
             if (!b.Vault.Pools.Any(x => x.Index == pool && x.Rated && !x.Disabled)) return "That capsule isn't on the shelf.";
-            if (!FreeSeat(p, data, level) && p.Dp < Entry(data, level)) return $"The seat is {Entry(data, level):N0} DP; you have {p.Dp:N0}.";
+            if (!FreeSeat(p, data, level) && p.Dp < Entry(data, level) + Deposit(data, level))
+                return Deposit(data, level) > 0
+                    ? $"The seat is {Entry(data, level):N0} DP and Gus holds a {Deposit(data, level):N0} DP deposit beside it until round 5 ({Entry(data, level) + Deposit(data, level):N0} in all); you have {p.Dp:N0}."
+                    : $"The seat is {Entry(data, level):N0} DP; you have {p.Dp:N0}.";
             return null;
         }
 
         // ---- A sitting ----------------------------------------------------------------------------------------------
 
         /// <summary>
-        /// Pays for a capsule from the shelf (<see cref="Ledger.CapsuleEntry"/>, or the free seat with no Spend call) and opens the
-        /// sitting: Counter++, the run's counter and seed, the pile as stored, its par, Gus's deck (levels with gus yes) and the box's
-        /// met-history are fixed now. Null (nothing changed) when <see cref="Blocked"/> or the payment fails. The shelf doesn't change.
+        /// Pays for a capsule from the shelf (the seat under <see cref="Ledger.CapsuleEntry"/>, then the deposit under
+        /// <see cref="Ledger.CapsuleDeposit"/>; the free seat makes no Spend call and holds no deposit) and opens the sitting: Counter++,
+        /// the run's counter and seed, the pile as stored, its par, Gus's deck (levels with gus yes) and the box's met-history are fixed
+        /// now. Null (nothing changed) when <see cref="Blocked"/> or the payment fails. The shelf doesn't change.
         /// </summary>
         public static CapsuleRun? Start(Profile p, Capsules data, string box, int pool, int level)
         {
@@ -165,12 +244,15 @@ namespace Ygo.Engine.Campaign
             var b = data.Box(box)!;
             var vp = b.Vault.Pools.First(x => x.Index == pool);
             bool free = FreeSeat(p, data, level);
+            int deposit = free ? 0 : Deposit(data, level);
+            if (!free && p.Dp < Entry(data, level) + deposit) return null;
             if (!free && !p.Spend(Ledger.CapsuleEntry, Entry(data, level))) return null;
+            if (deposit > 0 && !p.Spend(Ledger.CapsuleDeposit, deposit)) return null;   // (never: both were checked together above)
             s.Counter = Math.Min(CapsuleState.Cap, s.Counter + 1);
             var run = new CapsuleRun
             {
                 Box = box, Pool = pool, Level = level, Round = 1, Opened = 0, Replays = 0, Counter = s.Counter,
-                Seed = SeedOf(p, box, pool), Free = free, Par = vp.Elo,
+                Seed = SeedOf(p, box, pool), Free = free, Par = vp.Elo, Deposit = deposit,
                 Stamp = StampOf(b.Vault), Phase = CapsulePhase.Open,
                 Packs = vp.Packs.Select(k => new VaultPack { Set = k.Set, Pulls = k.Pulls.Select(x => new VaultPull { Code = x.Code, Rarity = x.Rarity }).ToList() }).ToList(),
                 MetAtStart = new Dictionary<int, int>(s.BoxState(box).Met),
@@ -215,13 +297,17 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// The sitting, checked against the data: one past its last round (a hand-edited save; the state alone can't see Rounds) is
-        /// broken and dropped here, nothing recorded and no event raised.
+        /// broken and dropped here, nothing recorded and no event raised. A held deposit above its tape's current one (a hand-edited
+        /// save, or an update that lowered the tape's deposit) is cut to the tape's here and the sitting goes on: only what the tape
+        /// takes now comes back, so no save pays back more than it could have spent.
         /// </summary>
         private static CapsuleRun? Run(CapsuleState s, Capsules data)
         {
             var a = s.Active;
             if (a == null) return null;
             if (a.Round > data.Rules.Rounds || a.Results.Length >= data.Rules.Rounds) { s.Active = null; s.Live = null; return null; }
+            // JAK-153 review: clamp, never drop, so an update that lowers a deposit keeps every open sitting (old saves must load).
+            if (a.Deposit > Deposit(data, a.Level)) a.Deposit = Deposit(data, a.Level);
             return a;
         }
 
@@ -317,7 +403,7 @@ namespace Ygo.Engine.Campaign
         {
             var r = data.Rules;
             int o = Math.Max(r.OffsetMin, Math.Min(r.OffsetMax, r.OffsetStart));
-            foreach (var c in run.Results)
+            foreach (var c in run.Results)   // (a C is a loss here as an L is)
                 o = Math.Max(r.OffsetMin, Math.Min(r.OffsetMax, o + (c == 'W' ? r.WinStep : r.LossStep)));
             return o + (data.Level(run.Level)?.Shift ?? 0);
         }
@@ -434,16 +520,19 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// Records the live duel (0 you, 1 them, 2 draw): the only place a capsule result lands, once. With no live duel, or a token
-        /// that isn't this round's, it returns Recorded false and changes nothing. A draw bumps Replays and keeps the seat; a win or a
-        /// loss adds the seat to SeatsMet and the letter to Results; the last round finishes the capsule.
+        /// Records the live duel (0 you, 1 them, 2 draw) and how it ended: the only place a capsule result lands, once. With no live
+        /// duel, or a token that isn't this round's, it returns Recorded false and changes nothing. A draw bumps Replays and keeps the
+        /// seat, and pays nothing; a win or a loss adds the seat to SeatsMet and the letter to Results: W, L for a loss played out
+        /// (<see cref="IsPlayedEnd"/>), C for one conceded or left. A W or an L on a paid seat pays its table pay as it lands
+        /// (<see cref="Ledger.CapsuleRound"/>, the one Earn here); a C pays nothing. The last round finishes the capsule.
         /// </summary>
-        public static CapsuleDuelResult RecordDuel(Profile p, Capsules data, int winner)
+        public static CapsuleDuelResult RecordDuel(Profile p, Capsules data, int winner, DuelEnd end)
         {
             var s = p.Capsule;
             var res = new CapsuleDuelResult();
             var a = Run(s, data);
             if (a == null || s.Live == null || s.Live != LiveToken(a) || a.Phase != CapsulePhase.Duel) return res;
+            res.Free = a.Free;
             var (seatPool, _) = SeatPool(a, data);
             if (seatPool == null) return res;   // no pool can sit: nothing lands (SettleLive or Forfeit clear the token)
             res.Recorded = true;
@@ -453,14 +542,19 @@ namespace Ygo.Engine.Campaign
             {
                 a.Replays++;
                 res.Draw = true;
+                res.Played = IsPlayedEnd(end);
             }
             else
             {
                 if (!a.SeatsMet.Contains(seatPool.Index)) a.SeatsMet.Add(seatPool.Index);
                 res.Won = winner == 0;
-                a.Results += res.Won ? "W" : "L";
+                char letter = res.Won ? 'W' : IsPlayedEnd(end) ? 'L' : 'C';
+                res.Played = letter != 'C';
+                int landed = a.Free ? 0 : RoundsCapped(data, a.Level, a.Results + letter) - RoundsCapped(data, a.Level, a.Results);
+                a.Results += letter;
                 a.Round++;
                 a.Replays = 0;
+                if (landed > 0) { res.RoundPay = landed; p.Earn(Ledger.CapsuleRound, landed); }
                 if (a.Results.Length >= data.Rules.Rounds) Finish(p, data, a, res);
             }
             res.Round = a.Round; res.Wins = a.Wins; res.Losses = a.Losses;
@@ -468,12 +562,27 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// Round 5 done: the Log, the next level on Wins >= OpenAt at the level just played, the box's pin for that level on a 5-0,
-        /// the pool retired (its slot refilled from the lap), the seats met merged into the box's history, Finished++, Active cleared.
+        /// Round 5 done: the pay (the finish bonus's share and the prizes under <see cref="Ledger.CapsuleFinish"/>, then the deposit's
+        /// return under <see cref="Ledger.CapsuleDepositBack"/>: the two Earns here; on the free seat the whole table less the level-0
+        /// seat, no deposit), the Log, the next level on Wins >= OpenAt at the level just played, the box's pin for that level on a
+        /// 5-0, the pool retired (its slot refilled from the lap), the seats met merged into the box's history, Finished++, Active cleared.
         /// </summary>
         private static void Finish(Profile p, Capsules data, CapsuleRun a, CapsuleDuelResult res)
         {
             var s = p.Capsule;
+            var (bonus, prizes) = FinishTable(data, a.Level, a.Results);
+            if (a.Free)
+            {
+                // The free seat: nothing landed as the rounds went; now the table less the seat it didn't charge, the seat taken from
+                // the round pay and the bonus first, then from the prizes.
+                int seat = Entry(data, 0), before = RoundsCapped(data, a.Level, a.Results) + bonus;
+                res.FinishPay = Math.Max(0, before - seat);
+                res.PrizePay = Math.Max(0, prizes - Math.Max(0, seat - before));
+            }
+            else { res.FinishPay = bonus; res.PrizePay = prizes; }
+            res.DepositBack = Math.Max(0, a.Deposit);
+            if (res.FinishPay + res.PrizePay > 0) p.Earn(Ledger.CapsuleFinish, res.FinishPay + res.PrizePay);
+            if (res.DepositBack > 0) p.Earn(Ledger.CapsuleDepositBack, res.DepositBack);
             bool allBefore = AllFinished(s, data);
             var b = s.BoxState(a.Box);
             int wins = a.Wins;
@@ -523,8 +632,10 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// A duel still live is a loss (a crash can't be told from a quit), recorded through <see cref="RecordDuel"/>; null when none
-        /// is (a stale token is cleared and records nothing). A second call finds nothing. At load, and before anything else starts.
+        /// A duel still live is a loss (a crash can't be told from a quit), recorded through <see cref="RecordDuel"/> as
+        /// <see cref="DuelEnd.Left"/> (a C: no loss pay, but round 5 settled this way still pays the finish, the prizes and the deposit);
+        /// null when none is (a stale token is cleared and records nothing). A second call finds nothing. At load, and before anything
+        /// else starts.
         /// </summary>
         public static CapsuleDuelResult? SettleLive(Profile p, Capsules data)
         {
@@ -537,14 +648,18 @@ namespace Ygo.Engine.Campaign
                 if (a != null && a.Phase == CapsulePhase.Duel) a.Phase = CapsulePhase.Seat;
                 return null;
             }
-            return RecordDuel(p, data, 1);
+            return RecordDuel(p, data, 1, DuelEnd.Left);
         }
 
         /// <summary>
         /// Leaves the capsule: no refund, no Log, no level, the same capsule stays on the shelf; the seats already met join the box's
-        /// met-history (so a re-paid sitting re-seats). A duel still live is settled first through <see cref="SettleLive"/> (a loss,
-        /// its seat met) and that result returned, for the caller to count as left; null when none was live. (Settling round 5 finishes
-        /// the capsule: the Log is then written as for any finished capsule.)
+        /// met-history (so a re-paid sitting re-seats). The round pay already landed is kept; the seat and the deposit are lost, and no
+        /// finish bonus or prize is paid (JAK-153 R5). A duel still live is settled first through <see cref="SettleLive"/> (a C, its seat
+        /// met) and that result returned, for the caller to count as left; null when none was live. (Settling round 5 finishes the
+        /// capsule: the Log is then written, and the finish paid, as for any finished capsule.)
+        /// <para>One exception (JAK-153 review): a paid sitting that <see cref="CannotSeat"/> (an update or a mod left its box with no
+        /// pool to seat) has no way to finish, so leaving it returns the deposit under <see cref="Ledger.CapsuleDepositBack"/>. The seat
+        /// is still kept. <see cref="StrandedDeposit"/> says beforehand what that returns.</para>
         /// </summary>
         public static CapsuleDuelResult? Forfeit(Profile p, Capsules data)
         {
@@ -552,6 +667,8 @@ namespace Ygo.Engine.Campaign
             var settled = s.Live != null ? SettleLive(p, data) : null;
             if (s.Active is CapsuleRun a)
             {
+                int back = StrandedDeposit(s, data);
+                if (back > 0) p.Earn(Ledger.CapsuleDepositBack, back);
                 var b = s.BoxState(a.Box);
                 foreach (var met in a.SeatsMet) if (met >= 0) b.Met[met] = a.Counter;
             }
@@ -559,6 +676,18 @@ namespace Ygo.Engine.Campaign
             s.Live = null;
             return settled;
         }
+
+        /// <summary>
+        /// The sitting in progress has no seat it could ever fill (JAK-153 review): its box is gone, or no usable pool is left to sit
+        /// at the next round. Only <see cref="Forfeit"/> ends it; for a paid sitting that returns the deposit.
+        /// </summary>
+        public static bool CannotSeat(CapsuleState s, Capsules data) =>
+            s.Active is CapsuleRun a && a.Results.Length < data.Rules.Rounds && (data.Box(a.Box) == null || SeatPool(a, data).pool == null);
+
+        /// <summary>The deposit <see cref="Forfeit"/> would return now: the held deposit of a paid sitting that <see cref="CannotSeat"/>
+        /// (cut to its tape's current deposit, as the rules read it); else 0.</summary>
+        public static int StrandedDeposit(CapsuleState s, Capsules data) =>
+            s.Active is CapsuleRun a && !a.Free && a.Deposit > 0 && CannotSeat(s, data) ? Math.Min(a.Deposit, Deposit(data, a.Level)) : 0;
 
         // ---- Keepsakes ----------------------------------------------------------------------------------------------
 
