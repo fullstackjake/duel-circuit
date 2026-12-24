@@ -257,15 +257,39 @@ namespace YgoCampaign.Game
                         if (!text.Contains(room.Pay[p] > 0 ? $"+{N(room.Pay[p])} DP" : "no DP")) problems.Add($"pay row {p} missing");
                     }
                     if (!text.Contains("Prize cards sell for nothing: they're for your binder and your decks.")) problems.Add("the sell sentence missing");
-                    if (!text.Contains($"Entry: {N(room.Entry)} DP (not refunded) · you have {N(profile.Dp)} DP")) problems.Add("the entry line");
+                    var entryWant = room.Finish.Length > 0 ? $"Entry: {N(room.Entry)} DP · the finish bonus pays it back" : $"Entry: {N(room.Entry)} DP (not refunded) · you have {N(profile.Dp)} DP";
+                    if (!text.Contains(entryWant) || (room.Finish.Length > 0 && text.Contains("not refunded"))) problems.Add($"the entry line (want \"{entryWant}\")");
                     var (costText, costColor) = _weekendScreen.DebugCost;
                     if (costText != "Takes 3 of today's 4" || costColor != UiTheme.Current.TextMuted) problems.Add($"cost \"{costText}\"");
                     if (_weekendScreen.DebugDeck.Length == 0) problems.Add("no deck picked");
                     if (text.Contains("Swiss") || text.Contains("OMW")) problems.Add("a word that must not show");
                     int fresh = GameObject.Find("WeekendCanvas")?.GetComponentsInChildren<RectTransform>().Count(t => t.name == "NewFace") ?? 0;
+                    // The finish row (JAK-156): "Play all three rounds" and the room's finish list, first to last, inside the screen.
+                    var finishProblems = new List<string>();
+                    var wantBack = room.Finish.Length > 0 ? $"+{N(room.Finish[0])} to +{N(room.Finish[room.Finish.Length - 1])} DP back" : "";
+                    if (room.Finish.Length != 4) finishProblems.Add($"the {room.Name}'s finish list [{string.Join(",", room.Finish)}] (want 4 numbers)");
+                    var finishRow = GameObject.Find("WeekendCanvas")?.GetComponentsInChildren<RectTransform>().FirstOrDefault(t => t.name == "FinishRow");
+                    if (finishRow == null) finishProblems.Add("no finish row");
+                    else
+                    {
+                        var words = string.Join(" / ", finishRow.GetComponentsInChildren<Text>().Select(t => t.text));
+                        if (!words.Contains("Play all three rounds") || wantBack.Length == 0 || !words.Contains(wantBack)) finishProblems.Add($"the row reads \"{words}\" (want \"Play all three rounds\" and \"{wantBack}\")");
+                        var corners = new Vector3[4];
+                        finishRow.GetWorldCorners(corners);
+                        var last = GameObject.Find("WeekendCanvas")?.GetComponentsInChildren<RectTransform>().FirstOrDefault(t => t.name == "CostLine");
+                        if (last != null)
+                        {
+                            var lc = new Vector3[4];
+                            last.GetWorldCorners(lc);
+                            if (lc[1].y > corners[0].y + 0.5f) finishProblems.Add("the cost line sits above the finish row");
+                        }
+                    }
+                    if (!text.Contains("a conceded or left round loses the finish bonus")) finishProblems.Add("the pay rule doesn't say a conceded round loses it");
                     yield return Shot($"e3-enter-{room.Id}-{w}x{h}");
                     Report($"3. {w}x{h}: Enter tab, the {room.Name} picked: {rooms3.Count} rooms, 7 CPUs ({fresh} new face(s)), deck \"{_weekendScreen.DebugDeck}\", \"{label}\", cost \"{costText}\"; problems [{string.Join("; ", problems)}]",
                         problems.Count == 0);
+                    Report($"3f. {w}x{h}: the pay rows' finish row \"Play all three rounds · {wantBack}\" (shot e3-enter-{room.Id}-{w}x{h}); problems [{string.Join("; ", finishProblems)}]",
+                        finishProblems.Count == 0);
                 }
                 yield return Size(1280, 720);
 
@@ -337,31 +361,50 @@ namespace YgoCampaign.Game
                 // ---- 7. Rounds 1-3 (win, loss, win): reordered standings with ▲▼, the situation, the cut, This week, the badge -------
                 {
                     var steps = new List<string>();
-                    bool ok7 = true;
+                    var finishSteps = new List<string>();
+                    bool ok7 = true, ok7f = true;
+                    int finish0 = profile.DpEarned.GetValueOrDefault(FinishKind);
                     int[] results = { 0, 1, 0 };
+                    // The ranks the ▲▼ compare with (the screen's rule): seed order before round 1, then the round before. A round
+                    // whose coined tables leave every rank where it was shows no mark, so marks are wanted exactly when one moved.
+                    var prevRanks = Enumerable.Range(0, _campaign.CupEntry?.Seats.Length ?? 0).ToDictionary(s => s, s => s + 1);
                     for (int r = 0; r < 3; r++)
                     {
                         var res = WeekendHookResult(results[r]);
+                        var ranksNow = _campaign.CupStandings().ToDictionary(x => x.Seat, x => x.Rank);
+                        bool moved = ranksNow.Any(kv => prevRanks.TryGetValue(kv.Key, out var was) && was != kv.Value);
+                        prevRanks = ranksNow;
                         yield return OpenCup();
                         _weekendScreen.DebugShowTree(false);
                         yield return Frames(2);
                         var text = Cup();
                         var problems = _weekendScreen.DebugProblems();
-                        bool marks = text.Contains("▲") || text.Contains("▼");
+                        var rankText = text.Replace("TOP FOUR ▲", "");
+                        bool marks = (rankText.Contains("▲") || rankText.Contains("▼")) == moved;
                         var rec = r == 0 ? "1-0" : r == 1 ? "1-1" : "2-1";
                         string want = r == 0 ? "Round 2 of 3 · your table: " : r == 1 ? "Round 3 of 3 · your table: " : "2-1: into Sunday's top four as seed ";
                         bool line = text.Contains(want) && (r != 1 || text.Contains("Win this one and you're in Sunday's top four."));
                         bool head = text.Contains(r < 2 ? $"STANDINGS · AFTER ROUND {r + 1}" : "STANDINGS · FINAL");
                         bool cut = r < 2 || text.Contains("TOP FOUR ▲") && text.Contains("This week: entry ") && text.Contains("2 Tournament Packs at the counter.");
+                        // The finish bonus (JAK-156): "so far" at 1-0 and 1-1 (every round played); at 2-1 paid, in the line and This week.
+                        int wins = r == 0 ? 1 : r == 1 ? 1 : 2;
+                        int bonus = WeekendCup.FinishFor(room, wins);
+                        bool finishOk = r < 2
+                            ? text.Contains($"Finish bonus at {rec}: +{N(bonus)} DP so far") && !text.Contains("Finish bonus lost")
+                            : text.Contains($"Finish bonus +{N(bonus)} DP (all three rounds played).") && text.Contains($"finish bonus +{N(bonus)} DP")
+                              && profile.DpEarned.GetValueOrDefault(FinishKind) - finish0 == bonus;
                         yield return Shot2($"e3-after-round-{r + 1}-{rec}");
-                        steps.Add($"round {r + 1} ({(results[r] == 0 ? "won" : "lost")}, result {res != null}): marks {marks}, line {line}, head {head}, cut {cut}, problems [{string.Join("; ", problems)}]");
+                        steps.Add($"round {r + 1} ({(results[r] == 0 ? "won" : "lost")}, result {res != null}): a rank moved {moved}, marks as wanted {marks}, line {line}, head {head}, cut {cut}, problems [{string.Join("; ", problems)}]");
+                        finishSteps.Add($"{rec}: +{N(bonus)} {(r < 2 ? "so far" : "paid")} {finishOk}");
                         ok7 &= res != null && marks && line && head && cut && problems.Count == 0;
+                        ok7f &= bonus > 0 && finishOk;
                     }
                     yield return OpenCampaign();
                     var badge = _campaignScreen.DebugCupBadge;
                     var label = _campaignScreen.DebugCupLabel;
                     yield return Shot("e3-strip-badge-2-packs");
                     Report($"7. three rounds: {string.Join("; ", steps)}; strip \"{label}\" badge \"{badge}\"", ok7 && badge == "2 PACKS" && label == "Weekend Cup · 2-1");
+                    Report($"7f. the Saturday finish line (shots e3-after-round-1..3): {string.Join("; ", finishSteps)}; {FinishKind} +{N(profile.DpEarned.GetValueOrDefault(FinishKind) - finish0)}", ok7f);
                 }
 
                 // ---- 9. The cut on Saturday: the switch, the tree with seeds and records, the final undecided -----------------------
@@ -469,9 +512,19 @@ namespace YgoCampaign.Game
                 {
                     yield return NextSaturday();
                     var entered = _campaign.EnterCup(room, Deck());
+                    int finish0 = profile.DpEarned.GetValueOrDefault(FinishKind);
                     WeekendHookResult(1);
                     WeekendHookResult(1, DuelEnd.Conceded);
-                    WeekendHookResult(0);
+                    // Round 2 conceded (JAK-156): the Saturday line says the finish bonus is lost, before round 3 is played.
+                    yield return OpenCup();
+                    _weekendScreen.DebugShowTree(false);
+                    yield return Frames(2);
+                    var mid = Cup();
+                    var midLine = GameObject.Find("FinishLine")?.GetComponent<Text>();
+                    bool lostShown = mid.Contains("Finish bonus lost: a round wasn't played out") && !mid.Contains("so far") && midLine != null && midLine.color == UiTheme.Current.Warn;
+                    var midProblems = _weekendScreen.DebugProblems();
+                    yield return Shot2("e3-finish-lost-after-concession");
+                    var last = WeekendHookResult(0);
                     yield return OpenCup();
                     _weekendScreen.DebugShowTree(false);
                     yield return Frames(2);
@@ -480,6 +533,12 @@ namespace YgoCampaign.Game
                     if (cal.Spent < 1) WeekendFixture(5, 1);
                     Report($"8b. 1-2 with a conceded round (entered {entered != null}): \"1-2: 5th-7th\" and \"needs all three rounds played\" {text.Contains("1-2: 5th-7th.") && text.Contains("The 5th-8th pack needs all three rounds played.")}",
                         entered != null && text.Contains("1-2: 5th-7th.") && text.Contains("The 5th-8th pack needs all three rounds played."));
+                    int paidFinish = profile.DpEarned.GetValueOrDefault(FinishKind) - finish0;
+                    var summary = last?.Reward.Summary ?? "";
+                    Report($"8f. the conceded round loses the finish bonus: after round 2 the lost line in Warn {lostShown} (problems [{string.Join("; ", midProblems)}], shot e3-finish-lost-after-concession); at 1-2 {FinishKind} +{N(paidFinish)}, "
+                           + $"the line \"No finish bonus: a round wasn't played out.\" {text.Contains("No finish bonus: a round wasn't played out.")}, This week \"no finish bonus\" {text.Contains("no finish bonus")}; the summary \"{summary}\"",
+                        entered != null && room.Finish.Length > 0 && lostShown && midProblems.Count == 0 && paidFinish == 0 && text.Contains("No finish bonus: a round wasn't played out.")
+                        && text.Contains("no finish bonus") && summary.Contains("No finish bonus: a round wasn't played out") && last?.Paid?.FinishMissed == true);
                     CampaignState.WeekdayOverride = 6; // (before the turn: its settle reads it)
                     _campaign.CloseUp();
                     yield return OpenCup();
@@ -487,6 +546,59 @@ namespace YgoCampaign.Game
                     yield return Shot("e3-sunday-out-of-cut");
                     Report($"11. Sunday out of the cut: tree {_weekendScreen.DebugTree}, no Duel {_weekendScreen.DebugDuelLabel.Length == 0}, \"The top four, for the board. You finished 5th-7th on Saturday.\" {sunday.Contains("The top four, for the board. You finished 5th-7th on Saturday.")}",
                         _weekendScreen.DebugTree && _weekendScreen.DebugDuelLabel.Length == 0 && sunday.Contains("The top four, for the board. You finished 5th-7th on Saturday."));
+                }
+
+                // ---- 8g. A 1-2 played out (win, loss, loss): the finish bonus at 1-2 under weekend.finish; the line and the results --
+                {
+                    yield return NextSaturday();
+                    var entered = _campaign.EnterCup(room, Deck());
+                    int finish0 = profile.DpEarned.GetValueOrDefault(FinishKind), pay0 = profile.DpEarned.GetValueOrDefault(PayKind);
+                    WeekendHookResult(0);
+                    WeekendHookResult(1);
+                    int m3 = _campaign.CupCurrentMatch;
+                    var e = _campaign.CupEntry;
+                    int you = e == null ? 0 : CampaignState.YouSeat(e);
+                    var them3 = e?.Rounds.TableOf(m3, you) is SwissTable t3 ? e.Seats[t3.Other(you)] : null;
+                    var last = WeekendHookResult(1);
+                    int bonus = WeekendCup.FinishFor(room, 1);
+                    int paidFinish = profile.DpEarned.GetValueOrDefault(FinishKind) - finish0, paidPlace = profile.DpEarned.GetValueOrDefault(PayKind) - pay0;
+                    var summary = last?.Reward.Summary ?? "";
+                    var wantPart = $"Finish bonus +{N(bonus)} DP (all three rounds played)";
+                    yield return OpenCup();
+                    _weekendScreen.DebugShowTree(false);
+                    yield return Frames(2);
+                    var text = Cup();
+                    var problems = _weekendScreen.DebugProblems();
+                    yield return Shot2("e3-1-2-played-finish-bonus");
+                    Report($"8g. 1-2 played out (entered {entered != null}): {FinishKind} +{N(paidFinish)} (want {N(bonus)}), {PayKind} +{N(paidPlace)} (want {N(room.Pay[3])}); the summary \"{summary}\"; "
+                           + $"the line has \"1-2: 5th-7th.\" and \"{wantPart}.\" {text.Contains("1-2: 5th-7th.") && text.Contains(wantPart + ".")}, This week \"finish bonus +{N(bonus)} DP\" {text.Contains($"finish bonus +{N(bonus)} DP")}; problems [{string.Join("; ", problems)}]",
+                        entered != null && last != null && bonus > 0 && paidFinish == bonus && paidPlace == room.Pay[3] && summary.Contains(wantPart) && last.Paid?.Finish == bonus
+                        && text.Contains("1-2: 5th-7th.") && text.Contains(wantPart + ".") && text.Contains($"finish bonus +{N(bonus)} DP") && problems.Count == 0);
+                    // The results screen of that round (as the real result branch shows it): the finish bonus its own earnings row.
+                    if (last != null && them3 != null && e != null)
+                    {
+                        _weekendScreen.Close();
+                        ShowCupResults(m3, CupStage(e, m3), CupCharacter(them3.Character), last, 1, "", new List<CampaignState.QueuedStory>());
+                        yield return Until(() => _scenes.IsOpen, 3);
+                        yield return new WaitForSecondsRealtime(0.4f);
+                        var shown = _scenes.LastResults;
+                        bool row = shown?.Earnings.Any(x => x.Item1 == "Finish bonus" && x.Item2 == bonus) == true;
+                        bool place = room.Pay[3] <= 0 || shown?.Earnings.Any(x => x.Item2 == room.Pay[3]) == true;
+                        bool words = shown?.Unlocks.Any(u => u.Contains(wantPart)) == true;
+                        // (At 1280x720, then 1920x1080: the results screen lays itself out; Shot2's relayout would close it.)
+                        yield return Shot("e3-1-2-played-results");
+                        yield return Size(1920, 1080);
+                        Canvas.ForceUpdateCanvases();
+                        yield return Frames(3);
+                        yield return Shot("e3-1-2-played-results-1920x1080");
+                        yield return Size(1280, 720);
+                        Report($"8h. that round's results (shot e3-1-2-played-results): earnings [{string.Join(", ", shown?.Earnings.Select(x => $"{x.Item1} {x.Item2}") ?? Array.Empty<string>())}]; the finish row {row}, the placement row {place}; the summary's words {words}",
+                            row && place && words);
+                        _scenes.Close();
+                        yield return Frames(3);
+                    }
+                    else Report($"8h. that round's results: no round 3 to show (result {last != null}, opponent {them3 != null})", false);
+                    if (cal.Spent < 1) WeekendFixture(5, 1);
                 }
 
                 // ---- 13. Close up on Saturday with the rounds unplayed: the rounds' clause first; the next note's forfeit line -------

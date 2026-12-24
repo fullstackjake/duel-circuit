@@ -721,6 +721,19 @@ namespace YgoCampaign.Game
                 recordLine.resizeTextForBestFit = true;
                 recordLine.resizeTextMinSize = UiTheme.Floor;
                 recordLine.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
+                // The Midnight Open's finish bonus (JAK-156): the offer under the record; on a running Open with a game conceded or
+                // left, the lost line in the warning colour; once paid at a played-out knockout, the paid line. Left of the button,
+                // as the record is.
+                var standing = running ? BracketScreen.FinishOf(profile.Bracket!) : BracketScreen.FinishStanding.Offer;
+                if (Brackets.FinishFor(kind) is int finish && finish > 0 && unlocked && standing != BracketScreen.FinishStanding.None)
+                {
+                    bool lost = standing == BracketScreen.FinishStanding.Lost, paid = standing == BracketScreen.FinishStanding.Paid;
+                    var finishLine = Ui.Text(Ui.Box(block, 20, compact ? 126 : 156, 530, compact ? 20 : 24),
+                        lost ? BracketScreen.FinishLostLine : paid ? BracketScreen.FinishPaidLine(finish) : BracketScreen.FinishOffer(finish), TextRole.Caption,
+                        lost ? T.Warn : paid ? T.Gold : T.GoldSoft, TextAnchor.MiddleLeft);
+                    finishLine.name = "FinishLine";
+                    Ui.OneLine(finishLine, UiTheme.Floor);
+                }
                 // The button: the running bracket, Enter (pressed short of DP it says why), or why not.
                 string label;
                 bool open;

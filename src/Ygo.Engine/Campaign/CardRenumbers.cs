@@ -220,7 +220,7 @@ namespace Ygo.Engine.Campaign
             // The story queue (its grants' texts are kept as written)
             "storyq", "storyqevent", "storyqfill",
             // Brackets and live duels
-            "brackets", "nlowed", "locals", "bracket", "bracketsize", "bracketgames", "bracketslot", "bracketresult", "liveduel",
+            "brackets", "nlowed", "locals", "bracket", "bracketforfeit", "bracketsize", "bracketgames", "bracketslot", "bracketresult", "liveduel",
             // The Back Alley
             "alley", "alleyduels", "ante", "alleytable", "alleybracket", "headliner", "binder", "antelive", "vanused",
             // The Champion's Ladder

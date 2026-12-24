@@ -20,6 +20,9 @@ namespace Ygo.Harness;
 /// <item>every loop through the engine: won cards, grading, the Sell desk, the Trader, the rail, the shelf, the used tab,
 /// and an exhaustive search over short sequences. Fails if any loop or bracket is DP-positive.</item>
 /// </list>
+/// Historical (JAK-156): its Midnight Open numbers are the 2026-11-01 model's own copy (1,500 / 1,000 / 600 / 300 / 100, no finish
+/// bonus), kept to reproduce ALLEY-ECONOMY. The game pays AlleyEconomy's (3,050 / 1,350 / 700 / 300 / 0 and 2,400 for a night played
+/// out, docs/dev/WEEKEND-MIDNIGHT-PAY-2026-12-24.md section 3.3, retuned in WEEKEND-OPEN-PAY-SPEC section 2.3), measured by `--arbitrage`'s D11 and D14 and checked by the alley test.
 /// </summary>
 public static partial class AlleyProbe
 {
@@ -63,6 +66,7 @@ public static partial class AlleyProbe
     public static readonly int[] BrawlPacks = { 2, 1, 0, 0 };
     /// <summary>The plan's prize as written (one pack to the winner), for comparison.</summary>
     public static readonly int[] BrawlPacksPlan = { 1, 0, 0, 0 };
+    /// <summary>The 2026-11-01 model's Open pay (historical: the game's is <see cref="AlleyEconomy.OpenPay"/> plus <see cref="AlleyEconomy.OpenFinish"/>, JAK-156).</summary>
     public static readonly int[] OpenPay = { 1500, 1000, 600, 300, 100 };
     public static readonly int[] OpenPacks = { 4, 2, 1, 0, 0 };
     public static readonly int[] OpenPacksPlan = { 4, 0, 0, 0, 0 };
@@ -342,7 +346,9 @@ public static partial class AlleyProbe
             BracketRow("Midnight Open (16, Bo3 final)", you, r => circuitChars.Concat(bosses).Concat(Field(2, 5, r)).ToList(), 16, OpenEntry, OpenPay, OpenPacksPlan, true);
         Console.WriteLine($"  Field: circuit decks {string.Join(" ", circuitChars.Select(x => x.ToString("0")))}; bosses {string.Join(" ", bosses.Select(x => x.ToString("0")))}; Black Market splashers {splash[2].elo.Min():0}-{splash[2].elo.Max():0}");
         Check($"Alley Brawl: the title pays {BrawlPay[0]} for a {BrawlEntry} entry ({BrawlPay[0] / 3.0:0} a duel over 3 duels, cap 300)", BrawlPay[0] < BrawlEntry && BrawlPay[0] / 3.0 <= 300);
-        Check($"Midnight Open: the title pays {OpenPay[0]} for a {OpenEntry} entry ({OpenPay[0] / 5.0:0} a duel over at least 5 duels, cap 300)", OpenPay[0] < OpenEntry && OpenPay[0] / 5.0 <= 300);
+        Check($"Midnight Open (the 2026-11-01 model, historical): the title pays {OpenPay[0]} for a {OpenEntry} entry ({OpenPay[0] / 5.0:0} a duel over at least 5 duels, cap 300)", OpenPay[0] < OpenEntry && OpenPay[0] / 5.0 <= 300);
+        Console.WriteLine($"  (historical: the game's Midnight Open now pays {string.Join(" / ", AlleyEconomy.OpenPay)} and {AlleyEconomy.OpenFinish:N0} back for a night played out, JAK-156; "
+                          + "--arbitrage --only Daytime measures it, D11 and D14)");
         Check("no bracket row is DP-positive in expectation", !bracketPositive);
 
         // ---- 9. Loops through the engine ----------------------------------------------------------------------------

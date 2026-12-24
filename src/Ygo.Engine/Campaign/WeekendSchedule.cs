@@ -17,6 +17,8 @@ namespace Ygo.Engine.Campaign
         public IReadOnlyList<string> Sources = Array.Empty<string>();
         public int Era, Entry;
         public int[] Pay = Array.Empty<int>(), Packs = Array.Empty<int>();
+        /// <summary>The finish bonus by Saturday wins (0 .. Rounds; JAK-156), paid when every Saturday round was played; empty: none.</summary>
+        public int[] Finish = Array.Empty<int>();
         /// <summary>The division's own source (its first): a band name, or "library".</summary>
         public string Own => Sources.Count > 0 ? Sources[0] : "";
         public bool IsLibrary => Own.Equals(WeekendSchedule.LibrarySource, StringComparison.OrdinalIgnoreCase);
@@ -76,13 +78,14 @@ namespace Ygo.Engine.Campaign
     /// campaign/weekend.txt (docs/dev/DAYTIME-SPEC-2026-12-02.md 7.3): the weekend events as data. <see cref="Parse"/> never throws.
     /// A problem in a block turns that block off (it is left out of <see cref="Blocks"/>) and nothing else: never the calendar
     /// (trap 2). An unknown key is a note and is skipped. A value reserved for the Regional Season (6.10) is the problem
-    /// "not built yet: &lt;key&gt; &lt;value&gt;". Every pay must be below its entry.
+    /// "not built yet: &lt;key&gt; &lt;value&gt;". Every placement pay must be below its entry; a division's finish list (JAK-156) follows
+    /// <see cref="FinishProblems"/>.
     /// </summary>
     public sealed class WeekendSchedule
     {
         public const string FileName = "weekend.txt";
         public const string LibrarySource = "library";
-        public const int NameMax = 24, DivisionNameMax = 24, MaxEntry = 20000, MaxPacks = 10, MaxTokens = 5, MaxSweep = 2;
+        public const int NameMax = 24, DivisionNameMax = 24, MaxEntry = 20000, MaxPacks = 10, MaxTokens = 5, MaxSweep = 2, MaxFinishStep = 2000;
 
         public static readonly WeekendSchedule Empty = new WeekendSchedule();
 
@@ -222,12 +225,32 @@ namespace Ygo.Engine.Campaign
                         d.Problems.Add($"{dat}: pay must not rise from one place to the next, 1st down to the last (place {pi + 1} pays {div.Pay[pi]}, above {div.Pay[pi - 1]})");
                     if (Rise(div.Packs) is int ki)
                         d.Problems.Add($"{dat}: packs must not rise from one place to the next, 1st down to the last (place {ki + 1} gives {div.Packs[ki]}, above {div.Packs[ki - 1]})");
+                    FinishProblems(d, div, b, dat);
                 }
                 b.Divisions = d.Divisions;
                 s._problems.AddRange(d.Problems);
                 if (d.Problems.Count == 0) s._blocks.Add(b);
             }
             return s;
+        }
+
+        /// <summary>
+        /// The finish list's rules (JAK-156; docs/dev/WEEKEND-OPEN-PAY-SPEC-2026-12-24.md 2.1): none is fine; else exactly rounds + 1
+        /// numbers (0 wins up to every round won), never falling with a better record, each step at most <see cref="MaxFinishStep"/>,
+        /// and the 0-wins bonus plus the last place's pay below the entry (a played 0-3 nets below 0).
+        /// </summary>
+        private static void FinishProblems(Draft d, WeekendDivision div, WeekendBlock b, string dat)
+        {
+            var f = div.Finish;
+            if (f.Length == 0) return;
+            if (f.Length != b.Rounds + 1) { d.Problems.Add($"{dat}: finish has {f.Length} numbers, not {b.Rounds + 1} (0 to {b.Rounds} wins)"); return; }
+            for (int i = 1; i < f.Length; i++)
+            {
+                if (f[i] < f[i - 1]) d.Problems.Add($"{dat}: finish must not fall with a better record ({i} wins pays {f[i]}, below {f[i - 1]})");
+                else if (f[i] - f[i - 1] > MaxFinishStep) d.Problems.Add($"{dat}: finish rises {f[i] - f[i - 1]} from {i - 1} to {i} wins (at most {MaxFinishStep})");
+            }
+            if (div.Pay.Length > 0 && f[0] + div.Pay[div.Pay.Length - 1] >= div.Entry)
+                d.Problems.Add($"{dat}: finish {f[0]} at 0 wins plus the last place's pay {div.Pay[div.Pay.Length - 1]} is not below the entry {div.Entry} (a played 0-{b.Rounds} must lose DP)");
         }
 
         /// <summary>The first place that pays more than the place above it, or null when the list never rises.</summary>
@@ -355,7 +378,7 @@ namespace Ygo.Engine.Campaign
 
         private static void ParseDivision(Draft d, string[] parts, string where)
         {
-            if (parts.Length != 7) { d.Problems.Add($"{where}: division: <id> | <name> | <sources> | <era> | entry <dp> | pay <list> | packs <list>"); return; }
+            if (parts.Length != 7 && parts.Length != 8) { d.Problems.Add($"{where}: division: <id> | <name> | <sources> | <era> | entry <dp> | pay <list> | packs <list> [| finish <list>]"); return; }
             var id = parts[0];
             if (id.Length == 0 || id.Any(char.IsWhiteSpace)) { d.Problems.Add($"{where}: the division id must be one word"); return; }
             if (parts[1].Length == 0 || parts[1].Length > DivisionNameMax) { d.Problems.Add($"{where}: the name is {parts[1].Length} characters (1 to {DivisionNameMax})"); return; }
@@ -370,7 +393,15 @@ namespace Ygo.Engine.Campaign
             var pay = List(parts[5], "pay", where, d, MaxEntry, reservedWord: "points");
             var packs = List(parts[6], "packs", where, d, MaxPacks, reservedWord: null);
             if (pay == null || packs == null) return;
-            d.Divisions.Add(new WeekendDivision { Id = id, Name = parts[1], Sources = sources, Era = era, Entry = entry, Pay = pay, Packs = packs });
+            // The finish bonus (JAK-156), optional: absent, no bonus (old mods, other events). Its rules need the block's rounds: FinishProblems.
+            var finish = Array.Empty<int>();
+            if (parts.Length == 8)
+            {
+                var f = List(parts[7], "finish", where, d, MaxEntry, reservedWord: null);
+                if (f == null) return;
+                finish = f;
+            }
+            d.Divisions.Add(new WeekendDivision { Id = id, Name = parts[1], Sources = sources, Era = era, Entry = entry, Pay = pay, Packs = packs, Finish = finish });
         }
 
         private static int[]? List(string text, string label, string where, Draft d, int max, string? reservedWord)

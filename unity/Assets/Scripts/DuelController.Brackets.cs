@@ -7,6 +7,7 @@ using Ygo.Engine.AI;
 using Ygo.Engine.Campaign;
 using Ygo.Engine.DeckBuilding;
 using Ygo.Engine.Presentation;
+using CareerDuelContext = Ygo.Engine.Campaign.DuelContext;
 
 namespace YgoCampaign.Game
 {
@@ -565,7 +566,9 @@ namespace YgoCampaign.Game
             var splash = b.Slots[themSlot].Splash;
             int reason = _runner?.Result.Reason ?? 0;
             bool loaner = _campaign.IsLoanerDeck(_pickDeck[0]);
-            var result = Brackets.RecordYours(profile, _campaign.Library, b, winner, loaner, _campaign.Matchups);
+            // The duel's end (JAK-156): a concession arrives as DuelEnd.Conceded and loses the Open's finish bonus (Bracket.Forfeited).
+            var end = CareerDuelContext.EndOf(reason);
+            var result = Brackets.RecordYours(profile, _campaign.Library, b, winner, loaner, _campaign.Matchups, end: end);
             if (result == null) return false;
             if (!alley) _campaign.EndLiveDuel(); // a Locals game's record goes with this save
             // Card unlocks as after any result (a bracket duel is a Library duel: no band).
@@ -628,6 +631,11 @@ namespace YgoCampaign.Game
             return result.Settled.Any(Upset) ? _campaign.AlleyLine("mc:upset", handle, fill) : null;
         }
 
+        /// <summary>A result summary's finish-bonus parts ("Finish bonus +2,400 DP ...", "No finish bonus: ..."), in order (JAK-156).</summary>
+        private static IEnumerable<string> FinishParts(string summary) =>
+            summary.Split(new[] { " · " }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim())
+                .Where(p => p.StartsWith("Finish bonus", StringComparison.Ordinal) || p.StartsWith("No finish bonus", StringComparison.Ordinal));
+
         /// <summary>After your bracket duel: the board for a moment, then the results and what's next (the bracket, the final's next game, or skipping to its end).</summary>
         private void ShowBracketResults(int m, Personality who, BracketResult result, int winner, string quote, string capLine, List<CampaignState.QueuedStory> story)
         {
@@ -655,6 +663,7 @@ namespace YgoCampaign.Game
                 ProgressItem = "Round", ProgressTitle = "YOUR BRACKET",
             };
             if (result.Out) r.Earnings.Add((Brackets.PlacementText(result.Placement) + (b.Loaned ? " (half: loaner deck)" : ""), result.Reward.Dp));
+            if (result.Finish > 0) r.Earnings.Add(("Finish bonus", result.Finish)); // the Midnight Open's (JAK-156), under alley.finish
             foreach (var up in result.Reward.LevelUps.Where(u => u.Dp > 0)) r.Earnings.Add(($"Level {up.Level} reward", up.Dp));
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (result.Reward.Exp, profile.Level, into, needed);
@@ -670,6 +679,8 @@ namespace YgoCampaign.Game
             else if (m == b.Final) outcome = $"{b.Name} won!{(bo3 ? $" ({mine}-{theirs})" : "")} Your prizes wait on the bracket";
             else outcome = $"Through to the {(b.RoundOf(m) + 2 == b.Rounds ? "final" : b.RoundName(b.RoundOf(m) + 1).ToLowerInvariant())}";
             r.Unlocks.Add(outcome);
+            // The finish bonus's line as the engine's summary words it (paid, or lost to a conceded or left game: JAK-156).
+            foreach (var part in FinishParts(result.Reward.Summary)) r.Unlocks.Add(part);
             if (capLine.Length > 0) r.Unlocks.Add(capLine);
             if (BracketCall(b, m, result, who.Name) is { } call) r.Unlocks.Add($"{call.speaker}: “{call.text}”");
             foreach (var up in result.Reward.LevelUps)

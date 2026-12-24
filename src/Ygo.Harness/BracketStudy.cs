@@ -342,12 +342,12 @@ public static class BracketStudy
                         {
                             bool won = Hash.Mix(b.Seed, 0x50FFu, (uint)game) / 4294967296.0 < Chance(b.Slots[b.Opponent(m)]);
                             var result = Brackets.RecordYours(scratch, library, b, won ? 0 : 1, loaner: false, matchups)!;
-                            dp += result.Reward.Dp;
+                            dp += result.Reward.Dp + result.Finish;   // JAK-156: a knockout's finish bonus (the Open's; every game played)
                         }
                         Brackets.SkipToEnd(b, matchups);
                         int pl = b.Placement();
                         place[pl]++;
-                        if (pl == 0) dp += Brackets.PlacementDp(b, 0);
+                        if (pl == 0) dp += Brackets.PlacementDp(b, 0) + Brackets.FinishFor(kind);
                         packs += Brackets.PacksFor(kind)[pl];
                     }
                 int n = fields * replays;
@@ -684,7 +684,9 @@ public static class BracketChecks
               + "with no duel live it does nothing",
             notLive == null && left != null && left.Out && left.Placement == 3 && lb.YouOut && lb.LiveMatch == -1 && lp.Losses.GetValueOrDefault(them) == losses0 + 1
             && lp.DpEarned.GetValueOrDefault(Ledger.Alley) - alley0 == AlleyEconomy.BrawlPay[3] && left.Reward.Summary.StartsWith("You left the Alley Brawl mid-duel. That counts as a loss.")
-            && lp.DuelsPlayed == played0 + 1 && Brackets.SettleAbandoned(lp, library) == null);
+            && lp.DuelsPlayed == played0 + 1 && Brackets.SettleAbandoned(lp, library) == null
+            // JAK-156: a Left end: a forfeit (the Brawl pays no finish bonus either way), no EXP for the duel.
+            && lb.Forfeited && left.Reward.Conceded && left.Reward.Exp == 0 && !left.FinishLost && left.Finish == 0 && !lp.DpEarned.ContainsKey(Ledger.AlleyFinish));
 
         // A best-of-three final's game left: that game is lost, the series goes on.
         var fp = Champ(0xB3C00030);
@@ -695,9 +697,16 @@ public static class BracketChecks
         Brackets.StartYours(fb);
         var leftGame = Brackets.SettleAbandoned(fp, library);
         bool youA = fb.Pair(fb.Final).a == fb.YourSlot;
-        Check($"leaving game 2 of the Midnight Open's final loses that game only (\"{leftGame?.Reward.Summary}\"): 1-1, game 3 next",
-            leftGame != null && leftGame.Game == 2 && leftGame.NextGame && !leftGame.Out && !fb.Done && fb.FinalGamesA == 1 && fb.FinalGamesB == 1
-            && fb.FinalLastLoser == (youA ? 0 : 1) && fb.YourMatch() == fb.Final && fb.LiveMatch == -1);
+        bool afterLeave = !fb.Done && fb.FinalGamesA == 1 && fb.FinalGamesB == 1 && fb.FinalLastLoser == (youA ? 0 : 1) && fb.YourMatch() == fb.Final && fb.LiveMatch == -1;
+        // JAK-156: and loses the finish bonus: game 3 won, the title pays its placement alone.
+        Brackets.StartYours(fb);
+        Brackets.RecordYours(fp, library, fb, 0, false);
+        bool forfeitedThen = fb.Forfeited;
+        Brackets.SkipToEnd(fb);
+        var fbEnd = Brackets.Finish(fp, library, fb, null);
+        Check($"leaving game 2 of the Midnight Open's final loses that game only (\"{leftGame?.Reward.Summary}\"): 1-1, game 3 next; won, the title loses the finish bonus (\"{fbEnd?.Summary}\")",
+            leftGame != null && leftGame.Game == 2 && leftGame.NextGame && !leftGame.Out && afterLeave && forfeitedThen && leftGame.Reward.Exp == 0
+            && fbEnd != null && fbEnd.Placement == 0 && fbEnd.FinishLost && fbEnd.Finish == 0 && !fp.DpEarned.ContainsKey(Ledger.AlleyFinish));
 
         // A save closed mid-duel: it loads with the match live and settles it as a loss (as antelive is); a Locals one replays.
         var cp = Champ(0xB3C00040);
@@ -905,9 +914,11 @@ public static class BracketChecks
         var l1 = Brackets.RecordYours(lp, library, lbk, 1, false)!;
         Brackets.StartYours(lbk);
         var l2 = Brackets.RecordYours(lp, library, lbk, 1, false)!;
-        Check($"Bo3 lost 0-2: game 1 goes on ({l1.Reward.Summary}), game 2 ends it as the finalist ({l2.Reward.Summary}), {AlleyEconomy.OpenPay[1]} DP into \"alley\" at the loss",
+        Check($"Bo3 lost 0-2: game 1 goes on ({l1.Reward.Summary}), game 2 ends it as the finalist ({l2.Reward.Summary}), {AlleyEconomy.OpenPay[1]} DP into \"alley\" at the loss "
+              + $"and the finish bonus ({AlleyEconomy.OpenFinish:N0}) into \"{Ledger.AlleyFinish}\" (every game played)",
             l1.NextGame && !l1.Out && l2.Game == 2 && l2.Out && l2.Placement == 1 && l2.Reward.Dp == AlleyEconomy.OpenPay[1] && lbk.Done && lbk.Placement() == 1
-            && lp.DpEarned.GetValueOrDefault(Ledger.Alley) - alleyBefore == AlleyEconomy.OpenPay[1] && !lp.DpEarned.ContainsKey(Ledger.Locals));
+            && lp.DpEarned.GetValueOrDefault(Ledger.Alley) - alleyBefore == AlleyEconomy.OpenPay[1] && !lp.DpEarned.ContainsKey(Ledger.Locals)
+            && l1.Finish == 0 && l2.Finish == AlleyEconomy.OpenFinish && lp.DpEarned.GetValueOrDefault(Ledger.AlleyFinish) == AlleyEconomy.OpenFinish);
 
         // A CPU final, watched or settled by its coin: you go out in the round of 16.
         var matchups = Matchups.Load(Path.Combine(root, "campaign", Matchups.FileName));

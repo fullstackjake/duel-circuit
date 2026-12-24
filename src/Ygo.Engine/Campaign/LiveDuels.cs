@@ -146,13 +146,13 @@ namespace Ygo.Engine.Campaign
                     s.Events = settled.Events.ToList();
                     break;
                 case Locals:
-                    // Your game in a Locals bracket (an alley bracket's is Brackets.SettleAbandoned's): lost, as a concession.
+                    // Your game in a Locals bracket (an alley bracket's is Brackets.SettleAbandoned's): lost, as a duel left mid-way (no EXP; JAK-156).
                     var b = profile.Bracket;
                     if (b == null || Brackets.IsAlley(b) || b.LiveMatch < 0 || b.LiveMatch != m || b.LiveMatch != b.YourMatch()) return null;
                     var them = b.Slots[b.Opponent(b.LiveMatch)].Character;
                     s.Opponent = nameOf?.Invoke(them) ?? them;
                     opponentId = them;
-                    s.Bracket = Brackets.RecordYours(profile, library, b, 1, live.Loaner, matchups);
+                    s.Bracket = Brackets.RecordYours(profile, library, b, 1, live.Loaner, matchups, DuelEnd.Left);
                     if (s.Bracket == null) return null;
                     s.Reward = s.Bracket.Reward;
                     s.Events = s.Bracket.Events.ToList();

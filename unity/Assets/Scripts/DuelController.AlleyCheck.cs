@@ -803,8 +803,15 @@ namespace YgoCampaign.Game
             Report($"12. Baz's chalkboard opens with Dumpster Row's clear: {string.Join(" · ", boardRows.Select(r => $"{r.kind} \"{r.label}\""))}",
                 _campaignScreen.DebugAlleyNodes.Any(n => n.name == "Baz's chalkboard" && n.open) && UiTheme.Current.IsAlley && boardRows.Count == 2
                 && boardRows[0] == (Brackets.BrawlKind, $"Enter · {AlleyEconomy.BrawlEntry:N0}", true) && boardRows[1] == (Brackets.MidnightKind, $"Enter · {AlleyEconomy.OpenEntry:N0}", true));
+            // JAK-156: the Midnight Open's finish bonus on the chalkboard (its row only: the Brawl's finish is 0).
+            var openOffer = BracketScreen.FinishOffer(Brackets.FinishFor(Brackets.MidnightKind));
+            var boardText = _campaignScreen.DebugPanelText;
+            int offers = System.Text.RegularExpressions.Regex.Matches(boardText, System.Text.RegularExpressions.Regex.Escape(openOffer)).Count;
+            Report($"12g. the chalkboard's Midnight Open row has \"{openOffer}\" ({offers} time(s), shot alley-12-chalkboard); the Brawl's finish {Brackets.FinishFor(Brackets.BrawlKind)}, the Open's {Brackets.FinishFor(Brackets.MidnightKind)}",
+                Brackets.FinishFor(Brackets.MidnightKind) == AlleyEconomy.OpenFinish && AlleyEconomy.OpenFinish == 2400 && Brackets.FinishFor(Brackets.BrawlKind) == 0 && offers == 1);
             int EntrySpent(Profile p) => p.DpSpent.GetValueOrDefault(Ledger.AlleyBrackets);
             int AlleyEarned(Profile p) => p.DpEarned.GetValueOrDefault(Ledger.Alley);
+            int FinishEarned(Profile p) => p.DpEarned.GetValueOrDefault(Ledger.AlleyFinish);
             int entry0 = EntrySpent(profile), earned0 = AlleyEarned(profile);
             dpBefore = profile.Dp;
             _campaignScreen.DebugChalkboardButton(Brackets.BrawlKind);
@@ -817,6 +824,7 @@ namespace YgoCampaign.Game
                 _bracketScreen.EntryOpen && _bracketScreen.DebugEntryRows == 8 && entryText.Contains("Entry: ") && entryText.Contains($"{AlleyEconomy.BrawlEntry:N0} DP")
                 && entryText.Contains("A Contraband Pack") && entryText.Contains("Grade 10") && entryText.Contains("Alley list") && _campaignScreen.IsOpen
                 && entryText.Contains("Leaving a duel counts as a loss.") && _bracketScreen.DebugEntryEnterable);
+            Report($"12f. the Brawl's entry dialog has no finish line (its finish is 0; shot alley-12-brawl-entry): {!entryText.Contains("Play every game out")}", !entryText.Contains("Play every game out"));
             _bracketScreen.DebugEnter();
             yield return Until(() => _bracketScreen.IsOpen, 3);
             yield return new WaitForSecondsRealtime(0.6f);
@@ -958,6 +966,15 @@ namespace YgoCampaign.Game
             var ilara = _campaign.Cast.TryGetValue("radiant-typhoon", out var champ) ? champ.Name : "radiant-typhoon";
             Report($"13. the Midnight Open's entry dialog: {_bracketScreen.DebugEntryRows} seeds, {preview.FirstOrDefault()} seed 1 and you seed 2, entry {AlleyEconomy.OpenEntry:N0}",
                 _bracketScreen.DebugEntryRows == 16 && preview.Count == 16 && preview[0] == ilara && preview[1] == "You" && _bracketScreen.DebugEntryText.Contains($"{AlleyEconomy.OpenEntry:N0} DP"));
+            {
+                // JAK-156 (spec §2.3): placement 3,050 / 1,350 / 700 / 300 / 0 and 2,400 back for playing every game out.
+                var openText = _bracketScreen.DebugEntryText;
+                var table = new[] { 3050, 1350, 700, 300, 0 };
+                var missing = AlleyEconomy.OpenPay.Where(dp => !openText.Contains($"+{dp:N0} DP")).Select(dp => $"+{dp:N0} DP").ToList();
+                Report($"13f. the Open's entry dialog (shot alley-13-midnight-entry): the pay table [{string.Join(", ", AlleyEconomy.OpenPay)}] (want [{string.Join(", ", table)}]), rows missing [{string.Join(", ", missing)}]; "
+                       + $"\"{openOffer}\" shown {openText.Contains(openOffer)}",
+                    AlleyEconomy.OpenPay.SequenceEqual(table) && Brackets.PayFor(Brackets.MidnightKind).SequenceEqual(table) && missing.Count == 0 && AlleyEconomy.OpenFinish == 2400 && openText.Contains(openOffer));
+            }
             _bracketScreen.DebugEnter();
             yield return Until(() => _bracketScreen.IsOpen, 3);
             yield return new WaitForSecondsRealtime(0.6f);
@@ -968,6 +985,8 @@ namespace YgoCampaign.Game
                 open != null && open.Kind == Brackets.MidnightKind && open.Size == 16 && open.FinalBestOf == 3 && bracketBoxes == 31 && bracketOverlaps.Count == 0
                 && dpBefore - profile.Dp == AlleyEconomy.OpenEntry && EntrySpent(profile) - entry0 == AlleyEconomy.OpenEntry && open.Slots[open.YourSlot].Seed == 2);
             if (open == null) { Report("13. the Midnight Open is running", false); Application.Quit(1); yield break; }
+            Report($"13g. the Open's ladder (shot alley-13-midnight): \"{openOffer}\" {_bracketScreen.DebugText.Contains(openOffer)}, not forfeited {!open.Forfeited}",
+                _bracketScreen.DebugText.Contains(openOffer) && !open.Forfeited && !_bracketScreen.DebugText.Contains(BracketScreen.FinishLostLine));
             // Through to the final (forced); game 1 won; the save read again keeps the series.
             while (open.YourMatch() >= 0 && open.YourMatch() != open.Final) Brackets.RecordYours(profile, lib, open, 0, false, _campaign.Matchups);
             var game1 = Brackets.RecordYours(profile, lib, open, 0, false, _campaign.Matchups);
@@ -1011,6 +1030,9 @@ namespace YgoCampaign.Game
             yield return Shot("13-game2-results");
             Report($"13. game 2 lost: 1-1 (\"{_scenes.LastResults?.Unlocks.FirstOrDefault()}\"), and the results lead to game 3",
                 open.FinalGamesA == 1 && open.FinalGamesB == 1 && open.FinalLastLoser == yourSide && !open.Done && _scenes.Buttons.ContainsKey("Game 3"));
+            // JAK-156: the concession came through the real result branch as DuelEnd.Conceded: the Open's finish bonus is lost.
+            Report($"13h. game 2 conceded (a real duel, shot alley-13-game2-results): the bracket forfeited {open.Forfeited}; the save's bracketforfeit line {SaveText().Split('\n').Any(l => l.TrimEnd('\r') == "bracketforfeit 1")}",
+                open.Forfeited && SaveText().Split('\n').Any(l => l.TrimEnd('\r') == "bracketforfeit 1"));
             // Game 3: you lost game 2, so you choose.
             if (_scenes.Buttons.TryGetValue("Game 3", out var game3)) game3();
             yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 5);
@@ -1025,11 +1047,24 @@ namespace YgoCampaign.Game
             // Game 3 won (forced): the title, four Contraband Packs and the first title's Card Token.
             int tokens0 = profile.Tokens;
             earned0 = AlleyEarned(profile);
+            int finishEarned0 = FinishEarned(profile);
             var game3Result = Brackets.RecordYours(profile, lib, open, 0, false, _campaign.Matchups);
             _campaign.Save();
+            // JAK-156: the crowned Open with a game conceded: the chalkboard's lost line on its row, in the warning colour.
+            _campaignScreen.OpenChalkboard();
+            yield return new WaitForSecondsRealtime(0.6f);
+            if (_storyScreen.IsOpen) { _storyScreen.DebugFinish(); yield return Until(() => _campaignScreen.IsOpen, 5); yield return new WaitForSecondsRealtime(0.4f); }
+            yield return Shot("13-chalkboard-finish-lost");
+            var lostOnBoard = _campaignScreen.DebugPanelText.Contains(BracketScreen.FinishLostLine);
+            var lostColor = GameObject.Find("FinishLine")?.GetComponent<UnityEngine.UI.Text>()?.color == UiTheme.Current.Warn;
+            Report($"13i. the chalkboard on the crowned, forfeited Open (shot alley-13-chalkboard-finish-lost): \"{BracketScreen.FinishLostLine}\" {lostOnBoard} in Warn {lostColor}, the offer gone {!_campaignScreen.DebugPanelText.Contains(openOffer)}",
+                lostOnBoard && lostColor && !_campaignScreen.DebugPanelText.Contains(openOffer));
+            _campaignScreen.Close();
             ShowBracket();
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("13-midnight-title");
+            Report($"13j. the title's ladder (shot alley-13-midnight-title): \"{BracketScreen.FinishLostLine}\" {_bracketScreen.DebugText.Contains(BracketScreen.FinishLostLine)}, the offer gone {!_bracketScreen.DebugText.Contains(openOffer)}",
+                _bracketScreen.DebugText.Contains(BracketScreen.FinishLostLine) && !_bracketScreen.DebugText.Contains(openOffer));
             _bracketScreen.DebugFinish();
             yield return new WaitForSecondsRealtime(0.8f);
             yield return _shop.DebugRevealPrize();
@@ -1043,14 +1078,21 @@ namespace YgoCampaign.Game
                 && openReward.Packs.All(PackOk) && contraband.left == AlleyEconomy.OpenPacks[0] - 1 && AlleyEarned(profile) - earned0 == AlleyEconomy.OpenPay[0]
                 && profile.Tokens - tokens0 == AlleyEconomy.OpenTokens && openReward.Tokens == AlleyEconomy.OpenTokens && profile.Seen.Contains(Brackets.OpenTokenKey)
                 && Brackets.AlleyRecord(profile, Brackets.MidnightKind).Titles == 1 && openReward.Events.Contains("bracketwin:Midnight Open") && BackAlley.Nick(profile) == BackAlley.NickLadder[4]);
+            Report($"13k. the forfeited title pays its placement only (shot alley-13-contraband-packs): alley +{AlleyEarned(profile) - earned0:N0} (want {AlleyEconomy.OpenPay[0]:N0}), {Ledger.AlleyFinish} +{FinishEarned(profile) - finishEarned0:N0}; "
+                   + $"reward Finish {openReward?.Finish}, FinishLost {openReward?.FinishLost}; the summary \"{openReward?.Summary}\"",
+                openReward != null && openReward.FinishLost && openReward.Finish == 0 && FinishEarned(profile) == finishEarned0 && AlleyEarned(profile) - earned0 == AlleyEconomy.OpenPay[0]
+                && openReward.Summary.Contains("No finish bonus: a game was conceded or left"));
             _shop.DebugFinishPrizes();
             yield return new WaitForSecondsRealtime(0.5f);
             // A CPU final, watched a game at a time: out in the round of 16, the rounds before the final settled, game 1 watched
             // (capped at turn 2 to keep it short); then Skip to end and Finish.
             _campaignScreen.Close();
             earned0 = AlleyEarned(profile);
+            int finishBefore = FinishEarned(profile);
             var watched = Brackets.EnterAlley(profile, data, Brackets.MidnightKind, ctx, profile.Deck);
+            int r16Match = watched?.YourMatch() ?? -1;
             var outR16 = watched != null ? Brackets.RecordYours(profile, lib, watched, 1, false, _campaign.Matchups) : null;
+            int r16Finish = FinishEarned(profile) - finishBefore;
             for (int r = watched?.CurrentRound() ?? 0; watched != null && r < watched.Rounds - 1; r++) Brackets.SimulateRound(watched, r, _campaign.Matchups);
             _campaign.Save();
             ShowBracket();
@@ -1059,6 +1101,54 @@ namespace YgoCampaign.Game
             Report($"13. out in the round of 16 (+{AlleyEarned(profile) - earned0:N0} DP), the final CPU against CPU: \"Watch game 1\"",
                 watched != null && outR16 != null && outR16.Placement == 4 && AlleyEarned(profile) - earned0 == AlleyEconomy.OpenPay[4]
                 && watched.Pending(watched.Final) && !watched.IsYours(watched.Final) && _bracketScreen.DebugText.Contains("Watch game 1"));
+            {
+                // JAK-156: a knockout with every game played out pays 2,400 back under alley.finish (placement 0 under alley).
+                var wantPart = $"Finish bonus +{2400:N0} DP (every game played out)";
+                var summary = outR16?.Reward.Summary ?? "";
+                Report($"13l. knocked out in the round of 16, the game played out: {Ledger.AlleyFinish} +{r16Finish:N0} (want 2,400), alley +{AlleyEarned(profile) - earned0:N0} (want 0); result Finish {outR16?.Finish}, FinishLost {outR16?.FinishLost}; the summary \"{summary}\"",
+                    outR16 != null && r16Finish == 2400 && outR16.Finish == 2400 && !outR16.FinishLost && AlleyEarned(profile) - earned0 == 0 && summary.Contains(wantPart) && !watched!.Forfeited);
+                // Its results screen, as the real result branch shows it: the finish bonus its own earnings row and its words.
+                if (watched != null && outR16 != null && r16Match >= 0)
+                {
+                    _bracketScreen.Close();
+                    ShowBracketResults(r16Match, BracketPerson(watched, watched.Opponent(r16Match)), outR16, 1, "", "", new List<CampaignState.QueuedStory>());
+                    yield return Until(() => _scenes.IsOpen, 3);
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    yield return Shot("13-r16-finish-results");
+                    var r16Shown = _scenes.LastResults;
+                    bool row = r16Shown?.Earnings.Any(x => x.Item1 == "Finish bonus" && x.Item2 == 2400) == true;
+                    bool words = r16Shown?.Unlocks.Any(u => u.Contains(wantPart)) == true;
+                    // The words are a note in place (CampaignState's NoteRx), never a NEWS unlock card behind Continue.
+                    var finishWords = r16Shown?.Unlocks.FirstOrDefault(u => u.StartsWith("Finish bonus", StringComparison.Ordinal)) ?? "";
+                    string routed = r16Shown != null && r16Shown.NewsOf.TryGetValue(finishWords, out var how) ? how : "none";
+                    bool noted = _scenes.DebugNotes.Contains(finishWords);
+                    int newsCards = r16Shown?.Cards?.Count(c => c.Kind == UnlockKind.News) ?? -1;
+                    Report($"13m. that knockout's results (shot alley-13-r16-finish-results): earnings [{string.Join(", ", r16Shown?.Earnings.Select(x => $"{x.Item1} {x.Item2}") ?? Array.Empty<string>())}]; the finish row {row}, its words {words}; "
+                           + $"\"{finishWords}\" routed {routed}, a note shown {noted}; NEWS cards {newsCards}, cards [{string.Join(", ", r16Shown?.Cards?.Select(c => c.Title) ?? Array.Empty<string>())}]",
+                        row && words && routed == "note" && noted && newsCards == 0);
+                    _scenes.Close();
+                    ShowBracket();
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    // The bonus paid at the knockout, the bracket still on the save until Finish: the ladder and the chalkboard say
+                    // it was paid, never the offer.
+                    var paidLine = BracketScreen.FinishPaidLine(Brackets.FinishFor(Brackets.MidnightKind));
+                    yield return Shot("13-r16-finish-paid");
+                    bool ladderPaid = _bracketScreen.DebugText.Contains(paidLine), ladderOffer = _bracketScreen.DebugText.Contains(openOffer);
+                    _bracketScreen.Close();
+                    _campaignScreen.OpenChalkboard();
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    if (_storyScreen.IsOpen) { _storyScreen.DebugFinish(); yield return Until(() => _campaignScreen.IsOpen, 5); yield return new WaitForSecondsRealtime(0.4f); }
+                    yield return Shot("13-chalkboard-finish-paid");
+                    bool boardPaid = _campaignScreen.DebugPanelText.Contains(paidLine), boardOffer = _campaignScreen.DebugPanelText.Contains(openOffer);
+                    var paidColor = GameObject.Find("FinishLine")?.GetComponent<UnityEngine.UI.Text>()?.color == UiTheme.Current.Gold;
+                    Report($"13n. after the played-out knockout (you out {watched.YouOut}, the bracket still running {profile.Bracket == watched}): \"{paidLine}\" on the ladder {ladderPaid} (shot alley-13-r16-finish-paid), "
+                           + $"on the chalkboard {boardPaid} in Gold {paidColor} (shot alley-13-chalkboard-finish-paid); the offer still shown: ladder {ladderOffer}, chalkboard {boardOffer}",
+                        watched.YouOut && profile.Bracket == watched && ladderPaid && !ladderOffer && boardPaid && paidColor && !boardOffer && BracketScreen.FinishOf(watched) == BracketScreen.FinishStanding.Paid);
+                    _campaignScreen.Close();
+                    ShowBracket();
+                    yield return new WaitForSecondsRealtime(0.6f);
+                }
+            }
             if (watched != null)
             {
                 _alleyTurnCapOverride = 2;

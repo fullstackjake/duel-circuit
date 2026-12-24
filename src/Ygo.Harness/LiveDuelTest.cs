@@ -115,7 +115,7 @@ public static class LiveDuelTest
         var gameLeft = LiveDuels.Settle(crashed, circuits, library, guests, unlocks, null, NameOf);
         var crashedText = AlleyTest.SaveText(crashed);
         var realGame = AlleyTest.FromText(localsText, printings, cards);
-        var realResult = Brackets.RecordYours(realGame, library, realGame.Bracket!, 1, loaner: true)!;
+        var realResult = Brackets.RecordYours(realGame, library, realGame.Bracket!, 1, loaner: true, null, DuelEnd.Left)!; // JAK-156: a game left live is a Left end
         unlocks.AfterDuel(realGame, realResult.Reward, "", null, true, tag: false);
         realGame.LiveDuel = null;
         var localsSame = crashedText == AlleyTest.SaveText(realGame);

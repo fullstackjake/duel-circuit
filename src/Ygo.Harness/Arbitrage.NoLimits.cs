@@ -238,11 +238,18 @@ public static partial class Arbitrage
             PlayAlley(p, Brackets.InvitationalKind, -1);
             TradeTokens(p);
         });
-        double all3Back = all3.spent == 0 ? 1 : (all3.spent + all3.net) / (double)all3.spent;
-        bool all3Ok = all3.spent == AlleyEconomy.BrawlEntry + AlleyEconomy.OpenEntry + AlleyEconomy.InvitationalEntry && all3.net < 0;
+        // JAK-156: the Midnight Open pays back for a night played out (its title nets exactly its table: champion + finish - entry, +2,950), so the
+        // loop holds the Brawl and the Invitational below their entries and the Open's title at its table, alone and beside them.
+        var openTitle = Measure("the Midnight Open won", p => { PlayAlley(p, Brackets.MidnightKind, -1); TradeTokens(p); });
+        int openNet = AlleyTest.OpenPlayedNet[0];
+        int others = all3.net - openNet, othersSpent = all3.spent - AlleyEconomy.OpenEntry;
+        double othersBack = othersSpent == 0 ? 1 : (othersSpent + others) / (double)othersSpent;
+        bool all3Ok = all3.spent == AlleyEconomy.BrawlEntry + AlleyEconomy.OpenEntry + AlleyEconomy.InvitationalEntry && others < 0
+                      && openTitle.spent == AlleyEconomy.OpenEntry && openTitle.net == openNet;
         if (!all3Ok) bad++;
-        ratios.Add(("8. all three alley brackets won in turn, prizes sold", all3.what, all3.spent, all3.net));
-        Console.WriteLine($"  {(all3Ok ? "ok  " : "FAIL")} 8. all three alley brackets won in turn, prizes sold: {all3Back:P1} of the {all3.spent:N0} in entries back (net {all3.net:+#,0;-#,0;0} DP; under 100%)");
+        ratios.Add(("8. the Alley Brawl and the Invitational won in turn (beside the Open's title), prizes sold", all3.what, othersSpent, others));
+        Console.WriteLine($"  {(all3Ok ? "ok  " : "FAIL")} 8. all three alley brackets won in turn, prizes sold: net {all3.net:+#,0;-#,0;0} DP on {all3.spent:N0}; less the Open's title "
+                          + $"(alone {openTitle.net:+#,0;-#,0;0}, its table {openNet:+#,0}), the Brawl and the Invitational get {othersBack:P1} of their {othersSpent:N0} back ({others:+#,0;-#,0;0}; under 100%)");
 
         // Loop 9: New Game+ after a No Limits clear: the clear token doesn't re-pay; binders and nights carry over. (The title tokens and the posters are the Invitational's.)
         int tokensAgain = -1, bindersKept = -1, nightsKept = -1, duplicateStakes = 0;

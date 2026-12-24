@@ -139,6 +139,8 @@ written beside `pay` and `packs` (§2.4):
 | Gauntlet | 3,000 | 250 | 2,950 / 3,200 / 3,450 / 3,700 | 2,700, 1,950, 1,200, 450, 0 |
 | Library | 1,000 | 700 | 950 / 1,650 / 2,350 / 3,050 | 900, 650, 400, 150, 0 |
 
+Superseded for the Master, Gauntlet and Library rooms by the W2 retune in §2.5 (W 600 / 500 / 950).
+
 **DP a weekend and an hour** (model; net of the entry; the hour at 10-minute duels, "fast" at 5):
 
 | Room | Par p 0.50: net / hour | p 0.55: net / hour | Strong p 0.75: net / hour / fast | p 0.90: net / fast | Best case (3-0, final 2-0): net / fast (30 min) |
@@ -273,6 +275,82 @@ capsule's rule.
 - The Saturday result line names the bonus.
 
 ### 2.5 Owner decisions: the Weekend Cup (recommendation first)
+
+**Decided (owner, 2026-12-24): W2 takes the second option, the end-game band (2-10k DP/h) for the Master, Gauntlet and Library rooms; the other rooms stay in the average band. Every other recommendation (W1, W3-W6) as written. The W table for those three rooms is not worked out here: it is retuned for the end-game band before building.**
+
+#### W2 retune (Economy Designer, 2026-12-24)
+
+The Master, Gauntlet and Library rooms move to the end-game band. Only their W changes. The entry less 50, the
+all-played rule, placement pay, packs and Sunday stay as in Option A. The model was rebuilt from §1 and §2.3: every
+8-seat, 3-round path at a fixed p, the cut exactly the 3-0 and the 2-1s, the semi best of one and the final best of
+three. At the old W it gives the old §2.3 DP table to the DP in all eight rooms (model).
+
+**W by room** (the five lower rooms unchanged):
+
+| Room | Entry | W | Finish bonus at 0-3 / 1-2 / 2-1 / 3-0 | Placement (unchanged) |
+|---|---|---|---|---|
+| Beginner | 300 | 900 | 250 / 1,150 / 2,050 / 2,950 | 250, 200, 100, 50, 0 |
+| Novice | 450 | 850 | 400 / 1,250 / 2,100 / 2,950 | 400, 300, 200, 50, 0 |
+| Intermediate | 600 | 800 | 550 / 1,350 / 2,150 / 2,950 | 540, 400, 250, 100, 0 |
+| Advanced | 1,000 | 700 | 950 / 1,650 / 2,350 / 3,050 | 900, 650, 400, 150, 0 |
+| Expert | 1,500 | 600 | 1,450 / 2,050 / 2,650 / 3,250 | 1,350, 1,000, 600, 200, 0 |
+| **Master** | 2,500 | **600** (was 350) | 2,450 / 3,050 / 3,650 / 4,250 | 2,250, 1,600, 1,000, 400, 0 |
+| **Gauntlet** | 3,000 | **500** (was 250) | 2,950 / 3,450 / 3,950 / 4,450 | 2,700, 1,950, 1,200, 450, 0 |
+| **Library** | 1,000 | **950** (was 700) | 950 / 1,900 / 2,850 / 3,800 | 900, 650, 400, 150, 0 |
+
+The §2.4 parser rules hold in every room: `finish[0] + pay[last]` is the entry less 50, the list rises by W, and the
+largest step is 950.
+
+**DP a weekend and an hour, the three rooms** (model; net of the entry; the hour at 10-minute duels, "fast" at 5):
+
+| Room | Par p 0.50: net / hour | p 0.55: net / hour | Strong p 0.75: net / hour / fast | p 0.90: net / fast | Best case (3-0, final 2-0): net / fast (30 min) |
+|---|---|---|---|---|---|
+| Master | 1,731 / 2,518 | 1,956 / 2,690 | 2,927 / 3,284 / 6,569 | 3,630 / 7,410 | 4,000 / 8,000 |
+| Gauntlet | 1,750 / 2,545 | 1,988 / 2,734 | 3,026 / 3,396 / 6,791 | 3,772 / 7,700 | 4,150 / 8,300 |
+| Library | 1,725 / 2,509 | 1,922 / 2,643 | 2,738 / 3,072 / 6,145 | 3,339 / 6,816 | 3,700 / 7,400 |
+
+**What each path nets** (all three rounds played; Sunday as named):
+
+| Room | 0-3 | 1-2 | 2-1, semi lost | 2-1, final lost | 2-1, title | 3-0, title |
+|---|---|---|---|---|---|---|
+| Master | -50 | +950 | +2,150 | +2,750 | +3,400 | +4,000 |
+| Gauntlet | -50 | +900 | +2,150 | +2,900 | +3,650 | +4,150 |
+
+The worst cases don't move: conceding every round is -entry, and one real win with two concessions is -2,100 (Master),
+-2,550 (Gauntlet) and -850 (Library).
+
+**Why these W:**
+- **Par is level across the three rooms:** 2,509-2,545 an hour, against 1,964-2,036 in the five average rooms. The
+  step up from the Expert room (1,991) is the band the owner chose. Inside the band, par is the same, so pushing from
+  the Master room to the Gauntlet is never a trap.
+- **A strong player earns more the harder the room:** at p 0.75, 2,552 in the Expert room, 3,284 in the Master room and
+  3,396 in the Gauntlet. The Library room's field is the Format Library's older-era decks, so it is placed below the
+  Gauntlet (guess): 3,072. The best case climbs the same way: 6,200, 8,000, 8,300 (Library 7,400).
+- **The ceiling keeps a margin:** the best case is 17-26% under 10,000 and p 0.90 tops out at 7,700. Duel length is
+  unmeasured (§4). At 4-minute duels the Gauntlet's best case would be 10,375. The most the 10,000 rule allows is
+  W 900 / 750 / 1,350 (best case 9,800). Raising W after D13 is a gift; lowering it is a takeback.
+- **W5 nearly closes:** a post-game deck in the Beginner room at p 0.97 nets 2,814 a weekend (2,819 an hour). In the
+  Gauntlet at p 0.70 it now nets 2,760 (3,240 an hour, was 2,235), and in the Master room at p 0.80 it nets 3,172. The
+  gap was 580 a week for the Beginner room. It is now 54, and the top rooms pay more an hour and better packs. W5's
+  recommendation stands, with less to accept.
+- **A week stays small:** one entry a week, so 1,725-1,750 at par and 2,738-3,026 when strong.
+
+**D13's band row for these three rooms** uses the end-game band. It notes c median below 2,000 at 10-minute duels and
+b (p 0.75) above 10,000 at 5-minute duels, not above 5,000. The best-case fail line (above 10,000) is the same in all
+eight rooms. Where §0, §2.3 and §4 give these three rooms' old numbers, this subsection supersedes them.
+
+**Expected measured D13** (model; net DP a weekend; the harness within ±60 a weekend, as in §4):
+
+| Room | c median (p 0.50) | b (p 0.75) | c median an hour, normal | b an hour, fast |
+|---|---|---|---|---|
+| Beginner | 1,400 | 2,156 | 2,036 | 4,840 |
+| Novice | 1,381 | 2,155 | 2,009 | 4,837 |
+| Intermediate | 1,368 | 2,145 | 1,989 | 4,813 |
+| Advanced | 1,350 | 2,175 | 1,964 | 4,882 |
+| Expert | 1,369 | 2,274 | 1,991 | 5,105 |
+| Master | 1,731 | 2,927 | 2,518 | 6,569 |
+| Gauntlet | 1,750 | 3,026 | 2,545 | 6,791 |
+| Library | 1,725 | 2,738 | 2,509 | 6,145 |
 
 1. **W1, the shape.**
    - **A finish bonus by Saturday record: the entry less 50 plus W a Saturday win, all three rounds played (Option A,
@@ -469,6 +547,17 @@ the Midnight Open. The Brawl's and the Invitational's finish stays 0, and placem
 - The result line names the bonus, or its loss.
 
 ### 3.5 Owner decisions: the Midnight Open (recommendation first)
+
+**Decided (owner, 2026-12-24): every recommendation below (M1-M6), as written.**
+
+**Placement retuned after D14 (lead, 2026-12-24).** D14 ran this table on the shipped field through `Brackets.Odds`
+(20,000 entries a row). The shipped field is softer than Ev9: a 1,900 deck takes the title 29.8% of the time (Ev9
+20%) and netted +1,609 an entry, against §3.3's +1,202. That is outside §4's ±150, so the placement list was scaled by
+0.76 and rounded to 50: **3,050 / 1,350 / 700 / 300 / 0**. The finish (2,400), the entry and every worst case are
+unchanged. Measured: the 1,900 deck +1,204 an entry (2,039 an hour, 4,078 fast); the 1,947 deck +1,460 (2,297 /
+4,594); the best case +2,950 in 5 duels, 7,080 an hour at 5-minute duels. Played out: +2,950 / +1,250 / +600 / +200 /
+-100; with a conceded or left game: +550 / -1,150 / -1,800 / -2,200 / -2,500. At Ev9's own odds the new table nets
++888 an entry. See [WEEKEND-OPEN-PAY-SPEC-2026-12-24.md](WEEKEND-OPEN-PAY-SPEC-2026-12-24.md) §2.3.
 
 1. **M1, the shape.**
    - **2,400 back for playing every game out, plus a placement list of 4,000 / 1,800 / 900 / 400 / 0 (Option A,

@@ -63,7 +63,15 @@ namespace Ygo.Engine.Campaign
     }
 
     /// <summary>What a settle or a result paid, for the campaign note: DP, prize packs owed at the counter, tokens, story events.</summary>
-    public sealed class WeekendNews { public string Summary = ""; public int Dp, PacksOwed, Tokens; public List<string> Events = new(); }
+    public sealed class WeekendNews
+    {
+        public string Summary = "";
+        /// <summary>Dp: all DP paid (placement and finish); Finish: of it, the finish bonus (JAK-156).</summary>
+        public int Dp, PacksOwed, Tokens, Finish;
+        /// <summary>Round 3 was decided with a round not played: the finish bonus is lost (JAK-156).</summary>
+        public bool FinishMissed;
+        public List<string> Events = new();
+    }
 
     /// <summary>
     /// What your cup duel's result did (<see cref="WeekendCup.RecordYours"/>): Reward (EXP and level-ups; Dp: the pay given now),
@@ -85,6 +93,14 @@ namespace Ygo.Engine.Campaign
         public BracketEntrant[] Seats = Array.Empty<BracketEntrant>();
         public Swiss Rounds = null!; public Bracket? Cut;
         public int PaidDp, PaidPacks, LiveMatch = -1, Attempt;
+        /// <summary>The finish bonus paid (JAK-156; the "weekendpaid" line's third number, 0 on old saves). Never part of PaidDp.</summary>
+        public int PaidFinish;
+        /// <summary>
+        /// The finish bonus is settled though <see cref="PaidFinish"/> is 0: a "weekendpaid" line whose third number is there but not a
+        /// positive count (junk, negative, too big, "0"; this build never writes one) reads as already paid, so it is never paid again.
+        /// Saved as the third number 0.
+        /// </summary>
+        public bool FinishSettled;
         /// <summary>Each cut match's games won by side A and side B, and the side (0 A, 1 B) that lost its last game (-1 none).</summary>
         public int[] CutGamesA = new int[3], CutGamesB = new int[3], CutLastLoser = { -1, -1, -1 };
         /// <summary>The "weekendcut" lines read before the cut is rebuilt (<see cref="WeekendCup"/> applies them once).</summary>
@@ -137,7 +153,10 @@ namespace Ygo.Engine.Campaign
                 }
                 else
                     foreach (var p in e.PendingCut) sb.AppendLine($"{CutLine} {string.Join(" ", p)}");
-                if (e.PaidDp > 0 || e.PaidPacks > 0) sb.AppendLine($"{PaidLine} {I(e.PaidDp)} {I(e.PaidPacks)}");
+                // The third number is the finish bonus paid (JAK-156), written only when above 0 (or 0 for a settled one read from a bad
+                // third number): a line without one reads unpaid, as old saves do.
+                if (e.PaidFinish > 0 || e.FinishSettled) sb.AppendLine($"{PaidLine} {I(e.PaidDp)} {I(e.PaidPacks)} {I(e.PaidFinish)}");
+                else if (e.PaidDp > 0 || e.PaidPacks > 0) sb.AppendLine($"{PaidLine} {I(e.PaidDp)} {I(e.PaidPacks)}");
                 if (e.LiveMatch >= 0 || e.Attempt > 0) sb.AppendLine($"{LiveLine} {I(e.LiveMatch)} {I(e.Attempt)}");
             }
             foreach (var (seed, set) in Owed) sb.AppendLine($"{OwedLine} {U(seed)} {set}");
@@ -181,6 +200,12 @@ namespace Ygo.Engine.Campaign
                 case PaidLine when parts.Length >= 2 && Entry != null && Int(parts[0], out var dp) && Int(parts[1], out var packs):
                     Entry.PaidDp = Math.Max(0, dp);
                     Entry.PaidPacks = Math.Max(0, packs);
+                    // An old two-number line: no finish bonus paid yet (the catch-up in Settle may pay it). A third number that is there but
+                    // not a positive count fails safe: settled, never paid again.
+                    int finish = 0;
+                    bool hasFinish = parts.Length >= 3, goodFinish = hasFinish && Int(parts[2], out finish) && finish > 0;
+                    Entry.PaidFinish = goodFinish ? finish : 0;
+                    Entry.FinishSettled = hasFinish && !goodFinish;
                     return true;
                 case LiveLine when parts.Length >= 2 && Entry != null && Int(parts[0], out var live) && Int(parts[1], out var attempt):
                     Entry.LiveMatch = live >= 0 ? live : -1;
@@ -229,7 +254,8 @@ namespace Ygo.Engine.Campaign
     /// <summary>
     /// Gus's Weekend Cup (docs/dev/DAYTIME-SPEC-2026-12-02.md section 6): one weekend: block's rules over the save. Saturday's rounds by
     /// record (<see cref="Swiss"/>), Sunday's top four (a <see cref="Bracket"/> of 4 of its own, never the save's running bracket), a room drawn
-    /// from decks you have beaten, pay as you go under <see cref="Ledger.Weekend"/> (always below the entry), prize packs owed at the
+    /// from decks you have beaten, pay as you go under <see cref="Ledger.Weekend"/> (always below the entry), the finish bonus under
+    /// <see cref="Ledger.WeekendFinish"/> when every Saturday round of yours was played (JAK-156), prize packs owed at the
     /// counter and opened by <see cref="Collect"/> at price 0. Your duels pay no DP; their level-ups pay tokens. Every CPU plays its
     /// own deck at full strength: nothing here touches a CPU or a deck list. Everything is read from and written to
     /// <see cref="Profile.Weekend"/>; nothing re-rolls on a reload (section 10).
@@ -741,7 +767,8 @@ namespace Ygo.Engine.Campaign
             reward.Dp = news.Dp;
             reward.Tokens += news.Tokens;
             foreach (var ev in news.Events) if (!result.Events.Contains(ev)) result.Events.Add(ev);
-            if (news.Dp > 0 || news.PacksOwed > 0 || news.Tokens > 0) result.Paid = news;
+            // A lost finish bonus (JAK-156) is news too, even when nothing was paid (a 0-3 with a round conceded).
+            if (news.Dp > 0 || news.PacksOwed > 0 || news.Tokens > 0 || news.FinishMissed) result.Paid = news;
             reward.Summary = string.Join(" · ", parts.Where(p => p.Length > 0));
             news.Summary = reward.Summary;
             return result;
@@ -821,6 +848,54 @@ namespace Ygo.Engine.Campaign
             return mine.Count == e.Rounds.Rounds && mine.All(t => t.Played);
         }
 
+        /// <summary>A division's finish bonus at this many Saturday wins (JAK-156): Finish[wins], 0 when the list is empty or short.</summary>
+        public static int FinishFor(WeekendDivision d, int wins) =>
+            d == null || wins < 0 || wins >= d.Finish.Length ? 0 : d.Finish[wins];
+
+        /// <summary>
+        /// Whether the finish bonus is still to be had or was paid (JAK-156): every decided Saturday round of yours was played
+        /// (for the screens: "still on" while the rounds run; after round 3, whether it was earned). False for null.
+        /// </summary>
+        public bool FinishAlive(WeekendEntry e)
+        {
+            if (e?.Rounds == null) return false;
+            if (e.Rounds.Done) return AllPlayed(e);
+            int you = e.YouSeatIndex;
+            return e.Rounds.Tables.Where(t => t.Has(you) && t.Decided).All(t => t.Played);
+        }
+
+        /// <summary>"all three rounds played" (the rounds in words: three for 8 seats, four for 16).</summary>
+        private string AllRoundsWords => $"all {(Block.Rounds == 3 ? "three" : Block.Rounds == 4 ? "four" : Block.Rounds.ToString(CultureInfo.InvariantCulture))} rounds played";
+
+        /// <summary>
+        /// Round 3 decided (JAK-156, spec 2.1): every round of yours played (<see cref="AllPlayed"/>) pays the room's finish bonus at your
+        /// Saturday wins under <see cref="Ledger.WeekendFinish"/>, once an entry (into <see cref="WeekendEntry.PaidFinish"/>, never PaidDp);
+        /// a round not played loses it whole (<see cref="WeekendNews.FinishMissed"/>). A room without a finish list: nothing.
+        /// </summary>
+        private void PayFinish(Profile profile, WeekendEntry e, WeekendDivision d, WeekendNews news, List<string> parts)
+        {
+            if (d.Finish.Length == 0 || !e.Rounds.Done) return;
+            if (!AllPlayed(e))
+            {
+                news.FinishMissed = true;
+                parts.Add("No finish bonus: a round wasn't played out");
+                return;
+            }
+            int dp = e.PaidFinish > 0 || e.FinishSettled ? 0 : FinishFor(d, e.Rounds.WinsOf(e.YouSeatIndex));
+            if (dp <= 0) return;
+            EarnFinish(profile, e, dp, news);
+            parts.Add($"Finish bonus +{dp.ToString("N0", CultureInfo.InvariantCulture)} DP ({AllRoundsWords})");
+        }
+
+        /// <summary>The finish bonus's one DP move (round 3 and the catch-up): Earn under weekend.finish, into PaidFinish and the news (Dp and Finish).</summary>
+        private static void EarnFinish(Profile profile, WeekendEntry e, int dp, WeekendNews news)
+        {
+            profile.Earn(Ledger.WeekendFinish, dp);
+            e.PaidFinish += dp;
+            news.Dp += dp;
+            news.Finish += dp;
+        }
+
         /// <summary>The pay index of a record below the cut: 3 for the best such record (8/3: 1-2), then one more a win fewer.</summary>
         private int PlaceBelow(int wins, int places) => Math.Max(3, Math.Min(places - 1, 3 + (Block.TopBelowCut - wins)));
 
@@ -871,10 +946,10 @@ namespace Ygo.Engine.Campaign
                 if (result != null) { result.Out = true; result.Placement = place; }
                 parts.Add($"Out at {record}");
             }
-            AddPayParts(news, parts);
+            // The placement's own parts show placement only (news.Dp - news.Finish); the finish bonus is its own part after them.
+            AddPayParts(news.Dp - news.Finish, news.PacksOwed, news.Tokens, parts);
+            PayFinish(profile, e, d, news, parts);
         }
-
-        private static void AddPayParts(WeekendNews news, List<string> parts) => AddPayParts(news.Dp, news.PacksOwed, news.Tokens, parts);
 
         private static void AddPayParts(int dp, int packs, int tokens, List<string> parts)
         {
@@ -951,6 +1026,17 @@ namespace Ygo.Engine.Campaign
                 e.Attempt = 0;
                 if (forfeits > 0) parts.Add($"{Block.Name}: {forfeits} unplayed round{(forfeits > 1 ? "s" : "")} lost");
                 AfterRounds(profile, e, null, news, parts);
+                moved = true;
+            }
+            // The catch-up (JAK-156, spec 2.1 rule 3; decision W6): an entry whose rounds were done before the finish bonus existed, all
+            // played, with nothing paid, is paid now. New entries pay at round 3, so they never get here (PaidFinish is set then). Only a
+            // save that has never earned weekend.finish can be owed one: the bonus is paid once an entry and an older build never paid it,
+            // so a ledger with any (a deleted or hand-edited "weekendpaid" line on an entry already paid) is not paid again.
+            if (e.Rounds.Done && e.PaidFinish == 0 && !e.FinishSettled && profile.DpEarned.GetValueOrDefault(Ledger.WeekendFinish) == 0 && AllPlayed(e) && Block.Division(e.Division) is WeekendDivision fd
+                && FinishFor(fd, e.Rounds.WinsOf(you)) is int owed && owed > 0)
+            {
+                EarnFinish(profile, e, owed, news);
+                parts.Add($"{Block.Name}: finish bonus +{owed.ToString("N0", CultureInfo.InvariantCulture)} DP ({AllRoundsWords})");
                 moved = true;
             }
             if (e.Rounds.Done && e.Cut != null && !e.Cut.Done)

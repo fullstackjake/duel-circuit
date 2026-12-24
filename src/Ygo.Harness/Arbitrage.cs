@@ -837,7 +837,12 @@ public static partial class Arbitrage
         // No Limits cleared, and the No Limits Pack over the decks that exist (wave 1's).
         var inv = AlleyTest.ReadyInvitational(s, cards);
         var invPacks = ContrabandPacks.NoLimits(inv.Data, inv.Ctx);
-        void PlayBracket(Profile p, string kind, int loseIn)
+        // JAK-156: the Midnight Open pays back for a night played out (WEEKEND-OPEN-PAY-SPEC 2.3: +2,950 / +1,250 / +600 / +200 / -100 by
+        // placement). Each Open a run plays adds its played placement's table here; a run counts DP-positive only above it. The Brawl and
+        // the Invitational add nothing (their every guard stands).
+        var openTable = new System.Runtime.CompilerServices.ConditionalWeakTable<Profile, System.Runtime.CompilerServices.StrongBox<int>>();
+        int TableOf(Profile p) => openTable.TryGetValue(p, out var box) ? box.Value : 0;
+        void PlayBracket(Profile p, string kind, int loseIn, bool conceded = false, bool concedeFinalGame1 = false)
         {
             if (kind == Brackets.InvitationalKind)
             {
@@ -849,37 +854,75 @@ public static partial class Arbitrage
             if (b == null) return;
             while (b.YourMatch() >= 0)
             {
+                bool lose = b.RoundOf(b.YourMatch()) == loseIn;
+                // A conceded title: the final's game 1 conceded, then the next two won (the title stands, the finish bonus is gone).
+                bool concedeNow = concedeFinalGame1 && b.YourMatch() == b.Final && b.FinalGamesA + b.FinalGamesB == 0;
                 Brackets.StartYours(b);
-                Brackets.RecordYours(p, library, b, b.RoundOf(b.YourMatch()) == loseIn ? 1 : 0, loaner: false);
+                Brackets.RecordYours(p, library, b, lose || concedeNow ? 1 : 0, loaner: false, null, (lose && conceded) || concedeNow ? DuelEnd.Conceded : DuelEnd.Natural);
             }
             Brackets.SkipToEnd(b);
             Brackets.Finish(p, library, b, null, packs);
+            if (kind == Brackets.MidnightKind && !conceded && !concedeFinalGame1) openTable.GetOrCreateValue(p).Value += AlleyTest.OpenPlayedNet[loseIn < 0 ? 0 : 4 - loseIn];
         }
+        // Measure, and the Open's table those runs earned (the net above it is what counts).
+        (string what, int spent, int net, int table) MeasureT(string what, Action<Profile> act)
+        {
+            var p = Fresh();
+            int dp0 = p.Dp + (p.AnteLive?.Held ?? 0), spent0 = p.DpSpent.Values.Sum();
+            act(p);
+            Liquidate(p);
+            return (what, p.DpSpent.Values.Sum() - spent0, p.Dp - dp0, TableOf(p));
+        }
+        IEnumerable<(string what, int spent, int net)> OverTable(IEnumerable<(string what, int spent, int net, int table)> tries) =>
+            tries.Select(t => (t.table != 0 ? $"{t.what} ({t.net:+#,0;-#,0} less the Open's {t.table:+#,0;-#,0})" : t.what, t.spent, t.net - t.table));
         void TradeTokens(Profile p) { while (p.Tokens >= CardTrader.Cost(tradeable, printings, cards) && CardTrader.Trade(tradeable, p, 2026, printings, cards)) { } }
         var bracketRuns = new List<(string name, string kind, int loseIn)>();
         foreach (var (kind, rounds) in new[] { (Brackets.BrawlKind, 3), (Brackets.MidnightKind, 4) })
             for (int loseIn = -1; loseIn < rounds; loseIn++)
                 bracketRuns.Add(($"{(kind == Brackets.BrawlKind ? "Alley Brawl" : "Midnight Open")} {Brackets.PlacementText(loseIn < 0 ? 0 : rounds - loseIn).ToLowerInvariant()}", kind, loseIn));
-        var entered = bracketRuns.Select(x => Measure(x.name, p => { PlayBracket(p, x.kind, x.loseIn); TradeTokens(p); })).ToList();
-        Verdict("enter an alley bracket, finish at each placement, open the Contraband Packs, trade the token, sell everything", entered);
-        var bestBack = entered.Where(x => x.spent > 0).OrderByDescending(x => (x.spent + x.net) / (double)x.spent).First();
-        var both = Measure("the Alley Brawl and the Midnight Open, both won", p =>
+        var entered = bracketRuns.Select(x => MeasureT(x.name, p => { PlayBracket(p, x.kind, x.loseIn); TradeTokens(p); })).ToList();
+        Verdict("enter an alley bracket, finish at each placement, open the Contraband Packs, trade the token, sell everything (the Open: above its table)", OverTable(entered));
+        // The Open's knockouts conceded (no finish bonus): the placement alone, every one below the entry.
+        var openConceded = bracketRuns.Where(x => x.kind == Brackets.MidnightKind && x.loseIn >= 0)
+            .Select(x => MeasureT(x.name + ", the knockout conceded", p => { PlayBracket(p, x.kind, x.loseIn, conceded: true); TradeTokens(p); })).ToList();
+        var brawlRuns = entered.Where(x => x.table == 0).ToList();
+        var openRuns = entered.Where(x => x.table != 0).ToList();
+        var bestBack = brawlRuns.Concat(openConceded).Where(x => x.spent > 0).OrderByDescending(x => (x.spent + x.net) / (double)x.spent).First();
+        var both = MeasureT("the Alley Brawl and the Midnight Open, both won", p =>
         {
             PlayBracket(p, Brackets.BrawlKind, -1);
             PlayBracket(p, Brackets.MidnightKind, -1);
             TradeTokens(p);
         });
-        bool under = entered.All(x => x.spent > 0 && x.net < 0) && both.net < 0;
+        // The Open won with the final's game 1 conceded: the title's placement alone (no alley.finish), below the played title.
+        int concededFinish = -1, concededAlley = -1;
+        var concededTitle = MeasureT("Midnight Open champion, the final's game 1 conceded", p =>
+        {
+            int alley0 = p.DpEarned.GetValueOrDefault(Ledger.Alley);
+            PlayBracket(p, Brackets.MidnightKind, -1, concedeFinalGame1: true);
+            concededFinish = p.DpEarned.GetValueOrDefault(Ledger.AlleyFinish);
+            concededAlley = p.DpEarned.GetValueOrDefault(Ledger.Alley) - alley0;
+            TradeTokens(p);
+        });
+        var playedTitle = openRuns.FirstOrDefault(x => x.what.EndsWith("champion"));
+        bool titleConceded = concededTitle.table == 0 && concededFinish == 0 && concededAlley == AlleyEconomy.OpenPay[0] && playedTitle.what != null
+                             && concededTitle.net < playedTitle.net;
+        if (!titleConceded) bad++;
+        Console.WriteLine($"  {(titleConceded ? "ok  " : "FAIL")} the Open won with the final's game 1 conceded: {concededAlley:N0} DP placement (the champion's {AlleyEconomy.OpenPay[0]:N0}), "
+                          + $"{concededFinish:N0} under alley.finish, net {concededTitle.net:+#,0;-#,0;0} with the prizes sold, below the played title's {playedTitle.net:+#,0;-#,0;0}");
+        bool under = brawlRuns.Count == 4 && openRuns.Count == 5 && openConceded.Count == 4 && brawlRuns.Concat(openConceded).All(x => x.spent > 0 && x.net < 0)
+                     && openRuns.All(x => x.net == x.table) && both.table == AlleyTest.OpenPlayedNet[0] && both.net - both.table < 0;
         if (!under) bad++;
-        Console.WriteLine($"  {(under ? "ok  " : "FAIL")} enter every alley bracket, sell the prizes: at best {(bestBack.spent + bestBack.net) / (double)bestBack.spent:P1} of the entry back "
-                          + $"({bestBack.what}: net {bestBack.net:+#,0;-#,0;0} on {bestBack.spent:N0}); both brackets won in turn {(both.spent + both.net) / (double)both.spent:P1} "
-                          + $"(net {both.net:+#,0;-#,0;0} on {both.spent:N0}); every placement under 100%");
-        Verdict("enter an alley bracket, finish at each placement, grade the Contraband pulls (to 10s, crack and resubmit), sell", bracketRuns.Select(x => Measure(x.name, p =>
+        Console.WriteLine($"  {(under ? "ok  " : "FAIL")} enter every alley bracket, sell the prizes: the Brawl at every placement and the Open's conceded knockouts under 100%, at best "
+                          + $"{(bestBack.spent + bestBack.net) / (double)bestBack.spent:P1} of the entry back ({bestBack.what}: net {bestBack.net:+#,0;-#,0;0} on {bestBack.spent:N0}); "
+                          + $"the Open played out pays its table exactly ({string.Join(", ", openRuns.Select(x => $"{x.net:+#,0;-#,0} of {x.table:+#,0;-#,0}"))}); both brackets won in turn "
+                          + $"net {both.net:+#,0;-#,0;0} on {both.spent:N0}, {both.net - both.table:+#,0;-#,0;0} less the Open's title (the Brawl's part, below 0)");
+        Verdict("enter an alley bracket, finish at each placement, grade the Contraband pulls (to 10s, crack and resubmit), sell (the Open: above its table)", OverTable(bracketRuns.Select(x => MeasureT(x.name, p =>
         {
             int before = p.Collection.NextId;
             PlayBracket(p, x.kind, x.loseIn);
             GradeAll(p, p.Collection.All.Where(c => c.Source == CopySource.Prize && c.Id >= before));
-        })));
+        }))));
         var bracketActions = new List<(string name, Action<Profile> act)>
         {
             ("brawl title", p => PlayBracket(p, Brackets.BrawlKind, -1)),
@@ -895,10 +938,23 @@ public static partial class Arbitrage
             ("sell best", p => { var c = p.Collection.All.Where(x => x.Paid > 0 && !x.AtDesk).OrderByDescending(x => p.Collection.SellPrice(x)).FirstOrDefault(); if (c != null) SellDesk.Sell(p, c, none); }),
         };
         var bracketSeqs = new List<(string, int, int)>();
+        var openSeqs = new List<(string what, int net, int table)>();
         foreach (var len in new[] { 1, 2, 3 })
             foreach (var seq in Sequences(bracketActions.Count, len))
-                bracketSeqs.Add(Measure(string.Join(" > ", seq.Select(i => bracketActions[i].name)), p => { foreach (var i in seq) bracketActions[i].act(p); }));
-        Verdict($"exhaustive: every sequence of 1-3 of {bracketActions.Count} bracket actions, then sell all ({bracketSeqs.Count} sequences, {bracketSeqs.Count(x => x.Item3 > 0)} DP-positive)", bracketSeqs);
+            {
+                var t = MeasureT(string.Join(" > ", seq.Select(i => bracketActions[i].name)), p => { foreach (var i in seq) bracketActions[i].act(p); });
+                if (t.table != 0) openSeqs.Add((t.what, t.net, t.table));
+                bracketSeqs.AddRange(OverTable(new[] { t }));
+            }
+        // A sequence counts DP-positive only above the Open's table (each "open title" +2,950, each "open final lost" +1,250).
+        Verdict($"exhaustive: every sequence of 1-3 of {bracketActions.Count} bracket actions, then sell all ({bracketSeqs.Count} sequences, {bracketSeqs.Count(x => x.Item3 > 0)} DP-positive above "
+                + $"the Open's table; {openSeqs.Count} play the Open)", bracketSeqs);
+        var oneOpen = openSeqs.Where(x => x.what == "open title" || x.what == "open final lost").ToList();
+        bool openExact = oneOpen.Count == 2 && oneOpen.All(x => x.net == x.table) && oneOpen.Single(x => x.what == "open title").net == AlleyTest.OpenPlayedNet[0]
+                         && oneOpen.Single(x => x.what == "open final lost").net == AlleyTest.OpenPlayedNet[1];
+        if (!openExact) bad++;
+        Console.WriteLine($"  {(openExact ? "ok  " : "FAIL")} the bracket search's \"open title\" and \"open final lost\" alone add exactly {AlleyTest.OpenPlayedNet[0]:+#,0} and {AlleyTest.OpenPlayedNet[1]:+#,0} "
+                          + $"({string.Join(", ", oneOpen.Select(x => $"{x.what} {x.net:+#,0;-#,0}"))})");
         // NO-LIMITS-ECONOMY 6.1: 11 actions over 1-3 steps are 1,463 sequences (11 + 121 + 1,331).
         bool bracketCountOk = bracketSeqs.Count == 1463 && bracketActions.Count == 11;
         if (!bracketCountOk) bad++;

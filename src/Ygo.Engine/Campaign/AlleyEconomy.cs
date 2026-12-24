@@ -8,7 +8,9 @@ namespace Ygo.Engine.Campaign
     /// docs/dev/ALLEY-ECONOMY-2026-11-01.md measured them). Every phase's knobs are here already, so later phases add none, and
     /// the harness can swap values before it measures. The owner accepted these defaults on 2026-11-02. Hard rules no knob
     /// may break: DP back for a copy is at most half of what went into it; Moth buys at the Sell desk's price; stakes are
-    /// held in the save from the duel's start; alley duels pay at most 0 DP all-in; no loop is DP-positive.
+    /// held in the save from the duel's start; alley duels pay at most 0 DP all-in; no path without a played win is DP-positive
+    /// (JAK-156: the Midnight Open pays back for a night played out, docs/dev/WEEKEND-MIDNIGHT-PAY-2026-12-24.md section 3.3; every
+    /// other loop stays below 0).
     /// </summary>
     public static class AlleyEconomy
     {
@@ -72,9 +74,18 @@ namespace Ygo.Engine.Campaign
         /// <summary>Alley Brawl: entry, placement pay and Contraband Packs (winner, finalist, semi-finals, quarter-finals).</summary>
         public static int BrawlEntry = 1000;
         public static int[] BrawlPay = { 900, 650, 400, 150 }, BrawlPacks = { 2, 1, 0, 0 };
-        /// <summary>The Midnight Open: entry, pay and packs (winner ... round of 16), and Card Tokens on the first title only.</summary>
+        /// <summary>
+        /// The Midnight Open: entry, pay and packs (winner ... round of 16), and Card Tokens on the first title only. JAK-156 (owner,
+        /// 2026-12-24, M1/M3; retuned after D14, spec section 2.3): placement 3,050 / 1,350 / 700 / 300 / 0, every DP of it earned by a won match.
+        /// </summary>
         public static int OpenEntry = 2500, OpenTokens = 1;
-        public static int[] OpenPay = { 1500, 1000, 600, 300, 100 }, OpenPacks = { 4, 2, 1, 0, 0 };
+        public static int[] OpenPay = { 3050, 1350, 700, 300, 0 }, OpenPacks = { 4, 2, 1, 0, 0 };
+        /// <summary>
+        /// The finish bonus (JAK-156), paid under alley.finish at the knockout or the title when no game was conceded or left (and no
+        /// loaner played). 0: none. Only the Open pays one: played out it nets +2,950 / +1,250 / +600 / +200 / -100 by placement,
+        /// with a conceded or left game the placement alone (+550 ... -2,500). The Brawl and the Invitational stay below their entries.
+        /// </summary>
+        public static int OpenFinish = 2400, BrawlFinish = 0, InvitationalFinish = 0;
 
         // ---- No Limits (docs/dev/NO-LIMITS-SPEC-2026-11-02.md section 13; NO-LIMITS-ECONOMY section 7: all of NL-1's and NL-2's knobs, so NL-2 adds none) ----
         /// <summary>Your DP stake at No Limits, held (back on a win, a draw or the guard; lost on a loss or a quit). No card of yours.</summary>
