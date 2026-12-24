@@ -29,6 +29,8 @@ public static class CareerTest
         "data", "edges", "observer", "seeded", "repeat", "once", "modes", "streak", "hands", "save", "backfill", "dormant", "guard", "cosmetics", "hook",
         // 16 bests (ties, the lowest-LP guard) and 17 hardening (hand-edited saves and data).
         "besttie", "bestguard", "hardhands", "hardacc", "harddup", "hardcap", "hardtwice",
+        // 18 per-card stunts (JAK-154).
+        "cards",
     };
 
     // Cards the scripted sequences use (their types come from the card database).
@@ -36,36 +38,45 @@ public static class CareerTest
         CallOfTheHaunted = 97077563, SolemnWarning = 84749824, SheepToken = 73915052, Utopia = 84013237, BlackLusterSoldier = 5405694,
         BlackLusterRitual = 55761792, Stardust = 44508094;
 
-    /// <summary>The 26 in-duel accomplishments of spec 3.5: id, need:, first pay, repeat pay ("" for none).</summary>
+    /// <summary>
+    /// The 29 in-duel accomplishments: the 26 of spec 3.5 with their repeat amounts rated 25, 50 or 100 (ECONOMY-TARGETS 4, choice c;
+    /// JAK-154), then the three per-card stunts (need: card:); id, need:, first pay, repeat pay ("" for none).
+    /// </summary>
     internal static readonly (string id, string need, string first, string repeat)[] DuelTable =
     {
         ("heavy-hitter", "won bighit>=3000", "dp:100", ""),
-        ("knockout", "won bighit>=8000", "dp:250", "dp:25"),
-        ("one-turn", "won turndmg>=8000", "dp:250", "dp:25"),
+        ("knockout", "won bighit>=8000", "dp:250", "dp:100"),
+        ("one-turn", "won turndmg>=8000", "dp:250", "dp:50"),
         ("spotless", "won taken==0", "dp:100", "dp:25"),
         ("last-light", "won lowlp<=500", "dp:250", ""),
         ("turnabout", "won gap>=5000", "dp:250", ""),
         ("swarm", "won turnsummons>=5", "dp:100", "dp:25"),
-        ("grand-parade", "won turnsummons>=10", "dp:250", "dp:25"),
+        ("grand-parade", "won turnsummons>=10", "dp:250", "dp:100"),
         ("effect-engine", "won effectmon>=8", "dp:100", "dp:25"),
         ("trapper", "won traps>=4", "dp:100", "dp:25"),
         ("spellbook", "won spells>=6", "dp:100", "dp:25"),
         ("full-hand", "won monsters>=1 spells>=1 traps>=1 moneffects>=1", "dp:100", ""),
-        ("chain-gang", "won chainlen>=4", "dp:100", "dp:25"),
-        ("quick-draw", "won turns<=4", "dp:250", "dp:25"),
+        ("chain-gang", "won chainlen>=4", "dp:100", "dp:50"),
+        ("quick-draw", "won turns<=4", "dp:250", "dp:50"),
         ("second-wind", "won second turns<=6", "dp:250", "dp:25"),
-        ("late-surge", "won second turndmg>=8000", "dp:250", "dp:25"),
+        ("late-surge", "won second turndmg>=8000", "dp:250", "dp:100"),
         ("old-school", "won finnormal==1", "dp:100", ""),
         ("big-finish", "won finextra==1", "dp:100", ""),
         ("fireworks", "won fineffect==1", "dp:100", ""),
-        ("full-spectrum", "won extrakinds>=3", "dp:250", "dp:25"),
-        ("clean-sweep", "won turnkills>=3", "dp:100", "dp:25"),
+        ("full-spectrum", "won extrakinds>=3", "dp:250", "dp:100"),
+        ("clean-sweep", "won turnkills>=3", "dp:100", "dp:50"),
         ("open-road", "won direct>=4", "dp:100", "dp:25"),
-        ("deep-pockets", "won turnextradraws>=4", "dp:100", "dp:25"),
+        ("deep-pockets", "won turnextradraws>=4", "dp:100", "dp:50"),
         ("steep-price", "won paid>=4000", "dp:100", ""),
         ("long-haul", "won turns>=20", "title:marathoner", ""),
         ("tag-closer", "won tag youfinished==1", "dp:100", "dp:25"),
+        ("pot-luck", "won own card:55144522,35261759,49238328,67169062,98672567", "dp:100", "dp:25"),
+        ("clean-slate", "won own card:12580477,53129443,18144506,19613556", "dp:100", "dp:25"),
+        ("first-aces", "won own card:89631139,74677422,46986414", "dp:100", "dp:25"),
     };
+
+    /// <summary>The per-card stunts (need: card:) of the shipped data.</summary>
+    internal static readonly string[] CardStunts = { "pot-luck", "clean-slate", "first-aces" };
 
     /// <summary>The 24 career lines of spec 3.6: id, count:, tiers.</summary>
     internal static readonly (string id, string count, int[] tiers)[] CareerTable =
@@ -168,6 +179,7 @@ public static class CareerTest
             Step15Hook(Check, Br, data, root, roster, circuits, library, guests);
             Step16Bests(Check, Br, data, cards);
             Step17Hardening(Check, Br, data, cards, scratch);
+            Step18Cards(Check, Br, data, cards, SceneExists, campaignDir);
         }
         finally
         {
@@ -247,7 +259,7 @@ public static class CareerTest
         int tiers = data.All.Where(d => d.Scope == AccScope.Career).Sum(d => d.Tiers.Count);
         // The week at Gus's Stage 2 (CALENDAR-SPEC 7.1) appends 10 day and 5 week entries; nothing is hidden yet.
         int days = data.All.Count(d => d.Scope == AccScope.Day), weeks = data.All.Count(d => d.Scope == AccScope.Week), hidden = data.All.Count(d => d.Hidden);
-        int wantDuels = Br("data") ? 27 : 26;
+        int wantDuels = Br("data") ? 30 : 29;
         Check($"{duels} duel and {careers} career entries ({tiers} tiers), {data.Titles.Count} titles, {data.Posters.Count} posters, {days} day, {weeks} week, {hidden} hidden "
               + $"(want {wantDuels}, 24 (97), 26, 24, 10, 5, 0)",
             duels == wantDuels && careers == 24 && tiers == 97 && data.Titles.Count == 26 && data.Posters.Count == 24 && days == 10 && weeks == 5 && hidden == 0);
@@ -288,12 +300,164 @@ public static class CareerTest
         var repeatless = data.All.Where(d => d.Scope == AccScope.Duel && !d.Repeats).Select(d => d.Id).OrderBy(s => s).ToList();
         Check($"the nine have repeat: none and no other entry does ({string.Join(", ", repeatless)})", repeatless.SequenceEqual(NoRepeat.OrderBy(s => s)));
         var r = data.Rules;
-        Check($"the four rules at their defaults: unit {r.Unit}, slots {r.Slots}, share {r.Share}, rematches {(r.RepeatRematches ? "yes" : "no")}",
-            r.Unit == 25 && r.Slots == 3 && r.Share == 2 && r.RepeatRematches);
+        Check($"the four rules (JAK-154): unit {r.Unit}, slots {r.Slots} (want 4), share {r.Share} (want 1: the cap is the win's DP), rematches {(r.RepeatRematches ? "yes" : "no")}",
+            r.Unit == 25 && r.Slots == 4 && r.Share == 1 && r.RepeatRematches);
+        // Every repeat amount is a rating: 25 (common), 50 (hard) or 100 (rare).
+        var amounts = data.All.Where(d => d.Scope == AccScope.Duel && d.Repeats).Select(d => $"{d.Id} {d.RepeatDp}").ToList();
+        var offScale = data.All.Where(d => d.Scope == AccScope.Duel && d.Repeats && d.RepeatDp is not (25 or 50 or 100)).Select(d => d.Id).ToList();
+        int rare = data.All.Count(d => d.RepeatDp == 100), hard = data.All.Count(d => d.RepeatDp == 50), common = data.All.Count(d => d.RepeatDp == 25);
+        Check($"every repeat amount is 25, 50 or 100 ({common} common, {hard} hard, {rare} rare; want 11, 5, 4){(offScale.Count > 0 ? ": off the scale " + string.Join(", ", offScale) : "")}",
+            offScale.Count == 0 && common == 11 && hard == 5 && rare == 4);
         int pool = data.All.Where(d => d.Scope == AccScope.Duel).Sum(d => d.Pays.SelectMany(g => g).Where(x => x.Kind == "dp").Sum(x => x.Amount))
                    + data.All.Where(d => d.Scope == AccScope.Career).Sum(d => d.Pays.SelectMany(g => g).Where(x => x.Kind == "dp").Sum(x => x.Amount));
         int tokens = data.All.Sum(d => d.Pays.SelectMany(g => g).Where(x => x.Kind == "tokens").Sum(x => x.Amount));
-        Check($"the once-per-save pool is 51,850 DP and 24 tokens ({pool:N0} DP, {tokens} tokens)", pool == 51850 && tokens == 24);
+        // 51,850 before JAK-154, plus the three per-card stunts' 100 each.
+        Check($"the once-per-save pool is 52,150 DP and 24 tokens ({pool:N0} DP, {tokens} tokens)", pool == 52150 && tokens == 24);
+    }
+
+    // ---------------- 18. per-card stunts (JAK-154) ----------------
+
+    private const uint DarkMagician = 46986414, DarkMagicianAltArt = 36996508, Raigeki = 12580477;
+
+    /// <summary>Stats from scripted messages: one card played by <paramref name="controller"/> (a Spell from the hand, or a Normal
+    /// Summon), a won one-on-one duel in 10 turns going first in which you took damage (so Spotless is not met).</summary>
+    private static DuelStats Played(ICardDataProvider cards, uint code, int controller, bool spell)
+    {
+        var tally = new DuelTally(cards, 0);
+        var stats = new DuelStats(tally, cards);
+        var msgs = new List<byte[]> { M.NewTurn(controller), M.NewPhase(Phase.Main1) };
+        if (spell) msgs.AddRange(new[]
+        {
+            M.Move(code, controller, Location.Hand, 1, M.FD, controller, Location.SZone, 2, M.FUS, 0x2000400u), M.Chain(code, controller, Location.SZone, 2, M.FUS, 1),
+            M.Solving(1), M.Solved(1), M.ChainEnd(), M.Move(code, controller, Location.SZone, 2, M.FUS, controller, Location.Grave, 0, M.FUS, 0x400u),
+        });
+        else msgs.AddRange(M.NormalSummon(code, controller, 2));
+        foreach (var m in msgs) { tally.Observe(m); stats.Observe(m); }
+        tally.FirstPlayer = 0;
+        tally.Turns = 10;
+        tally.Winner = 0;
+        tally.DamageTaken = 100;
+        stats.LowestLpDamage = 7900;
+        return stats;
+    }
+
+    private static void Step18Cards(Action<string, bool> Check, Func<string, bool> Br, Accomplishments data, ICardDataProvider cards, Func<string, bool> sceneExists,
+        string campaignDir)
+    {
+        Console.WriteLine("\n 18. Per-card stunts (need: card:, ECONOMY-TARGETS 4, JAK-154):");
+        // Every id a shipped card: list names is a card in the card data and its base code (a typo would never be met).
+        {
+            var ids = data.All.SelectMany(d => d.Need.Where(n => n.StartsWith("card:", StringComparison.Ordinal)).SelectMany(n => n.Substring(5).Split(','))
+                .Select(c => (d.Id, code: uint.Parse(c)))).ToList();
+            var bad = ids.Where(x => cards.Get(x.code) is not { } info || info.Alias != 0).Select(x => $"{x.Id} {x.code}").ToList();
+            if (Br("cards")) bad.Clear();
+            Check($"the shipped card: lists name {ids.Count} ids in {ids.Select(x => x.Id).Distinct().Count()} entries, each a card in the data and its base code"
+                  + (bad.Count > 0 ? ": not " + string.Join(", ", bad) : ""), ids.Count > 0 && bad.Count == 0 && !Br("cards"));
+        }
+        var rematch = new DuelReward { WinDp = Circuits.RepeatWinDp, FirstWin = false };
+        // A save that has met every in-duel entry once: what a duel meets is a repeat.
+        Profile Seasoned()
+        {
+            var p = Fresh();
+            foreach (var d in data.All.Where(x => x.Scope == AccScope.Duel)) p.Career.Earned[d.Id] = new AccRecord { Id = d.Id, Times = 1, First = "2026-12-01" };
+            return p;
+        }
+        List<string> Met(CareerResult r) => r.Earned.Where(e => e.Tier == 0 && e.Def.Scope == AccScope.Duel).Select(e => e.Def.Id).ToList();
+
+        // Your own Pot of Greed from the hand: Pot Luck, first time 100, then its own 25 as a repeat; the opponent's never.
+        {
+            var p = Fresh();
+            var first = data.AfterDuel(p, Played(cards, PotOfGreed, 0, spell: true), Ctx(reward: rematch));
+            var again = data.AfterDuel(p, Played(cards, PotOfGreed, 0, spell: true), Ctx(reward: rematch));
+            var q = Fresh();
+            var theirs = data.AfterDuel(q, Played(cards, PotOfGreed, 1, spell: true), Ctx(reward: rematch));
+            bool wantTheirs = Br("cards");
+            Check($"your own Pot of Greed in a won natural duel meets Pot Luck ({string.Join(", ", Met(first))}: first-time {first.FirstDp}); the next such win repeats it at its own "
+                  + $"amount ({again.RepeatDp}, met {string.Join(", ", Met(again))}); the opponent's Pot of Greed meets nothing ({string.Join(", ", Met(theirs))})",
+                Met(first).Contains("pot-luck") && first.FirstDp == 100 && Met(again).SequenceEqual(new[] { "pot-luck" }) && again.RepeatDp == 25
+                && Met(theirs).Contains("pot-luck") == wantTheirs && Times(q, "pot-luck") == (wantTheirs ? 1 : 0));
+        }
+        // Every printing counts: an alternate-art Dark Magician summoned meets First Aces (listed by its base id), and an entry that
+        // lists the alternate-art id is met by the base card.
+        {
+            var p = Fresh();
+            var alt = data.AfterDuel(p, Played(cards, DarkMagicianAltArt, 0, spell: false), Ctx(reward: rematch));
+            var byAlt = Accomplishments.Parse(File.ReadAllText(Path.Combine(campaignDir, Accomplishments.FileName))
+                + $"\nacc: alt-test | duel | Alt Test\ntext: t\nneed: won own card:{DarkMagicianAltArt}\npays: dp:100\n", sceneExists);
+            var q = Fresh();
+            byAlt.AfterDuel(q, Played(cards, DarkMagician, 0, spell: false), Ctx(reward: rematch));
+            Check($"by base code: an alternate-art Dark Magician ({DarkMagicianAltArt}, alias {cards.Get(DarkMagicianAltArt)?.Alias}) summoned meets First Aces ({Times(p, "first-aces")}); "
+                  + $"an entry listing the alternate art is met by the base card ({Times(q, "alt-test")}; problems {byAlt.Problems.Count})",
+                cards.Get(DarkMagicianAltArt)?.Alias == DarkMagician && Times(p, "first-aces") == 1 && Times(q, "alt-test") == 1 && byAlt.Problems.Count == 0);
+        }
+        // A listed id the card data renumbered reads as its new id (CardRenumbers.Current).
+        {
+            var before = CardRenumbers.Current;
+            int met, unmapped;
+            try
+            {
+                var listed = Accomplishments.Parse(File.ReadAllText(Path.Combine(campaignDir, Accomplishments.FileName))
+                    + "\nacc: renumber-test | duel | Renumber Test\ntext: t\nneed: won own card:999000001\npays: dp:100\n", sceneExists);
+                CardRenumbers.Use(CardRenumbers.Empty);
+                var p = Fresh();
+                listed.AfterDuel(p, Played(cards, PotOfGreed, 0, spell: true), Ctx(reward: rematch));
+                unmapped = Times(p, "renumber-test");
+                CardRenumbers.Use(CardRenumbers.Parse($"999000001 {PotOfGreed}\n"));
+                var q = Fresh();
+                listed.AfterDuel(q, Played(cards, PotOfGreed, 0, spell: true), Ctx(reward: rematch));
+                met = Times(q, "renumber-test");
+            }
+            finally { CardRenumbers.Use(before); }
+            Check($"a listed id renumbered to Pot of Greed is met by it once the table maps it ({met}), not without the table ({unmapped})", met == 1 && unmapped == 0);
+        }
+        // Only your own deck, a natural end, a won one-on-one duel with stats.
+        {
+            var rows = new List<string>();
+            bool ok = true;
+            void Row(string name, Func<Profile, CareerResult> run, bool want)
+            {
+                var p = Seasoned();
+                var r = run(p);
+                bool got = Met(r).Contains("clean-slate");
+                if (Br("cards") && name.StartsWith("a loaner")) want = !want;
+                rows.Add($"{name} {(got ? "met" : "not met")} (repeat {r.RepeatDp})");
+                ok &= got == want && (got || r.RepeatDp == 0);
+            }
+            DuelStats Raigeki0() => Played(cards, Raigeki, 0, spell: true);
+            Row("own deck, natural win:", p => data.AfterDuel(p, Raigeki0(), Ctx(reward: rematch)), true);
+            Row("a loaner deck:", p => data.AfterDuel(p, Raigeki0(), Ctx(reward: rematch, loaner: true)), false);
+            Row("a win at the alley's turn cap:", p => data.AfterDuel(p, Raigeki0(), Ctx(reward: rematch, end: DuelEnd.TurnCap)), false);
+            Row("a win by a Yata-lock:", p => data.AfterDuel(p, Raigeki0(), Ctx(reward: rematch, end: DuelEnd.YataLock)), false);
+            Row("a CPU concession:", p => data.AfterDuel(p, Raigeki0(), Ctx(reward: rematch, end: DuelEnd.Conceded)), false);
+            Row("a loss:", p => data.AfterDuel(p, Raigeki0(), Ctx(winner: 1, reward: rematch)), false);
+            Row("a draw:", p => data.AfterDuel(p, Raigeki0(), Ctx(winner: 2, reward: rematch)), false);
+            Row("a tag win:", p => data.AfterDuel(p, Retag(Raigeki0(), cards, true), Ctx(mode: CareerMode.Tag, tag: true, partner: "vera", reward: rematch)), false);
+            Row("no stats:", p => data.AfterDuel(p, null, Ctx(reward: rematch)), false);
+            Row("a capsule win (a loaner, no reward):", p => data.AfterDuel(p, Raigeki0(), Ctx(mode: CareerMode.Capsule, reward: null, loaner: true)), false);
+            Check($"Clean Slate with Raigeki played: {string.Join("; ", rows)}", ok);
+        }
+        // It shares the four slots and the cap: never past the win's DP, the highest amounts first.
+        {
+            var full = Full(cards);
+            full.Plays[PotOfGreed] = 1;
+            full.Plays[Raigeki] = 1;
+            full.Plays[DarkMagician] = 1;
+            var amounts = FullAmounts(data).Concat(new[] { 25, 25, 25 }).ToList();
+            var rows = new List<string>();
+            bool ok = true;
+            foreach (var w in new[] { Circuits.RepeatWinDp, 75, 350, 2675 })
+            {
+                var p = Seasoned();
+                var r = data.AfterDuel(p, full, Ctx(reward: new DuelReward { WinDp = w, FirstWin = w > 150 }));
+                full = Full(cards);
+                full.Plays[PotOfGreed] = 1; full.Plays[Raigeki] = 1; full.Plays[DarkMagician] = 1;
+                int want = RepeatFormula(w, amounts);
+                bool cardsMet = CardStunts.All(Met(r).Contains);
+                rows.Add($"w {w}: {r.RepeatDp} (want {want}; card stunts met {cardsMet})");
+                ok &= r.RepeatDp == want && r.RepeatDp <= w && cardsMet;
+            }
+            Check($"full stats with the three card stunts met: the four highest pay, capped at the win ({string.Join("; ", rows)})", ok);
+        }
     }
 
     // ---------------- 2. edges ----------------
@@ -348,6 +512,9 @@ public static class CareerTest
             if (key == shortKey) v = op == ">=" ? n - 1 : op == "<=" ? n + 1 : (n == 0 ? 1 : 0);
             SetKey(s, key, v);
         }
+        // A card: check is met by one play of its first card; "card" one short is no play of any of them.
+        foreach (var check in d.Need.Where(c => c.StartsWith("card:", StringComparison.Ordinal)))
+            if (shortKey != "card") s.Plays[s.Base(uint.Parse(check.Substring(5).Split(',')[0]))] = 1;
         return (s, tag);
     }
 
@@ -364,6 +531,7 @@ public static class CareerTest
         foreach (var d in data.All.Where(x => x.Scope == AccScope.Duel))
         {
             var keys = d.Need.Select(c => Regex.Match(c, @"^([a-z]+)(>=|<=|==)")).Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
+            if (d.Need.Any(c => c.StartsWith("card:", StringComparison.Ordinal))) keys.Add("card");
             var (at, tag) = AtLine(d, cards, null);
             bool atOk = EarnedBy(data, d, at, tag);
             var shortOk = new List<string>();
@@ -944,12 +1112,27 @@ public static class CareerTest
 
     // ---------------- 5. repeat pay ----------------
 
+    /// <summary>
+    /// The repeat rule written apart from the engine (ECONOMY-TARGETS 4, choice c): the amounts sorted from the top, the first
+    /// <paramref name="slots"/> summed, capped at w / share rounded down to 25.
+    /// </summary>
+    internal static int RepeatFormula(int w, IEnumerable<int> amounts, int share = 1, int slots = 4, bool firstWin = true, bool rematches = true)
+    {
+        var sorted = amounts.Where(a => a > 0).ToList();
+        sorted.Sort((a, b) => b.CompareTo(a));
+        int sum = 0;
+        for (int i = 0; i < sorted.Count && i < slots; i++) sum += sorted[i];
+        int cap = (!rematches && !firstWin) ? 0 : w / share / 25 * 25;
+        return Math.Min(cap, sum);
+    }
+
+    /// <summary>The repeat amounts of the full-stats win's 16 repeats (<see cref="FullRepeats"/>), from the data.</summary>
+    internal static List<int> FullAmounts(Accomplishments data) => FullRepeats.Select(id => data.Find(id)?.RepeatDp ?? 0).ToList();
+
     private static void Step5Repeat(Action<string, bool> Check, Func<string, bool> Br, Accomplishments data, Circuits circuits, string campaignDir,
         Func<string, bool> sceneExists)
     {
-        Console.WriteLine("\n 5. Repeat pay (spec 4.1: min(75, half the win's DP in 25s, 25 x eligible); reads no level):");
-        int Formula(int w, int e, int share = 2, bool firstWin = true, bool rematches = true) =>
-            Math.Min(75, Math.Min((!rematches && !firstWin) ? 0 : w / share / 25 * 25, 25 * e));
+        Console.WriteLine("\n 5. Repeat pay (ECONOMY-TARGETS 4 (c): each repeat at its own amount, highest 4, capped at the win's DP in 25s; reads no level):");
         var rows = new List<(string name, int w, bool firstWin, bool champion)>
         {
             ("first win, Beginner (350)", 350, true, false), ("first win, top band (2,675)", 2675, true, false),
@@ -958,37 +1141,62 @@ public static class CareerTest
             ("loaner rematch (75)", 75, false, false), ("champion-rate first win (188)", 188, true, true), ("champion-rate first win (797)", 797, true, true),
             ("a win paying 0 (Locals, alley, No Limits, the Road)", 0, true, false), ("a 50 DP win", 50, true, false), ("a 99 DP win", 99, true, false),
         };
+        var sets = new List<int[]>
+        {
+            new int[0], new[] { 25 }, new[] { 25, 25 }, new[] { 50 }, new[] { 100 }, new[] { 25, 50 }, new[] { 100, 100 }, new[] { 25, 25, 25, 25, 25 },
+            new[] { 25, 100, 25, 50, 25 }, new[] { 100, 100, 100, 100, 100 }, new[] { 50, 50, 50 },
+        };
         var wrong = new List<string>();
         foreach (var (name, w, firstWin, champion) in rows)
-            for (int e = 0; e <= 5; e++)
+            foreach (var set in sets)
             {
-                int got = data.RepeatPay(new DuelReward { WinDp = w, FirstWin = firstWin, Champion = champion }, e);
-                int want = Formula(w, e);
-                if (Br("repeat") && name.StartsWith("loaner rematch") && e >= 1) want = 50;
-                if (got != want) wrong.Add($"{name} x{e}: {got} (want {want})");
+                int got = data.RepeatPay(new DuelReward { WinDp = w, FirstWin = firstWin, Champion = champion }, set);
+                int want = RepeatFormula(w, set);
+                if (Br("repeat") && name.StartsWith("rematch") && set.Sum() >= 150) want = 75;   // the old half-the-win cap
+                if (got != want) wrong.Add($"{name} [{string.Join(",", set)}]: {got} (want {want})");
             }
-        Check($"RepeatPay over the 4.1 table's {rows.Count} rows x eligible 0-5 equals the formula (75 for every first win and rematch at 3+, 25 for a loaner rematch, 0 for w = 0)"
+        // Pinned rows, worked by hand: the cap is the whole win, the slots are four, the highest pay first.
+        var pinned = new (string name, int w, int[] set, int want)[]
+        {
+            ("a rematch meeting 100, 50, 25, 25, 25", 150, new[] { 100, 50, 25, 25, 25 }, 150),
+            ("a loaner rematch meeting 100", 75, new[] { 100 }, 75),
+            ("a first win meeting five 25s", 800, new[] { 25, 25, 25, 25, 25 }, 100),
+            ("a first win meeting five 100s", 2675, new[] { 100, 100, 100, 100, 100 }, 400),
+            ("a first win meeting 25, 100, 25, 50, 25 (the four highest)", 800, new[] { 25, 100, 25, 50, 25 }, 200),
+            ("a first win meeting 25, 25, 25, 25, 100 (the 100 last in data order)", 800, new[] { 25, 25, 25, 25, 100 }, 175),
+            ("a champion-rate win (188) meeting 100 and 100", 188, new[] { 100, 100 }, 175),
+            ("a rematch meeting one 25", 150, new[] { 25 }, 25),
+        };
+        foreach (var (name, w, set, want) in pinned)
+        {
+            int got = data.RepeatPay(new DuelReward { WinDp = w, FirstWin = w != 150 && w != 75 }, set);
+            if (got != want) wrong.Add($"{name}: {got} (want {want})");
+        }
+        Check($"RepeatPay over {rows.Count} rewards x {sets.Count} sets of amounts equals the rule, and {pinned.Length} rows worked by hand (a rematch at most 150, a loaner "
+              + $"rematch 75, four slots, highest first, 0 for w = 0; rules read {data.Rules.Unit}/{data.Rules.Slots}/{data.Rules.Share})"
               + (wrong.Count > 0 ? ": " + string.Join(", ", wrong.Take(6)) : ""), wrong.Count == 0);
-        // The two "not taken" variants (decision 3): one line each in the data file.
+        // The two variants: one line each in the data file.
         var text = File.ReadAllText(Path.Combine(campaignDir, Accomplishments.FileName));
         var noRematch = Accomplishments.Parse(text.Replace("rule: repeat-rematches yes", "rule: repeat-rematches no"), sceneExists);
-        var sixth = Accomplishments.Parse(text.Replace("rule: repeat-share 2", "rule: repeat-share 6"), sceneExists);
+        var half = Accomplishments.Parse(text.Replace("rule: repeat-share 1", "rule: repeat-share 2").Replace("rule: repeat-slots 4", "rule: repeat-slots 3"), sceneExists);
         wrong.Clear();
         foreach (var (name, w, firstWin, champion) in rows)
-            for (int e = 0; e <= 5; e++)
+            foreach (var set in sets)
             {
                 var reward = new DuelReward { WinDp = w, FirstWin = firstWin, Champion = champion };
-                if (noRematch.RepeatPay(reward, e) != Formula(w, e, 2, firstWin, rematches: false)) wrong.Add($"no-rematch {name} x{e}");
-                if (sixth.RepeatPay(reward, e) != Formula(w, e, 6)) wrong.Add($"sixth {name} x{e}");
+                if (noRematch.RepeatPay(reward, set) != RepeatFormula(w, set, firstWin: firstWin, rematches: false)) wrong.Add($"no-rematch {name} [{string.Join(",", set)}]");
+                if (half.RepeatPay(reward, set) != RepeatFormula(w, set, share: 2, slots: 3)) wrong.Add($"half {name} [{string.Join(",", set)}]");
             }
-        Check($"`rule: repeat-rematches no` pays no repeat on a match already won (first wins keep it); `rule: repeat-share 6` pays a sixth in 25s (rematch 25, Beginner 50) "
-              + $"(rules read: {noRematch.Rules.RepeatRematches}/{sixth.Rules.Share}; problems {noRematch.Problems.Count + sixth.Problems.Count})"
+        Check($"`rule: repeat-rematches no` pays no repeat on a match already won (first wins keep it); `repeat-share 2` with `repeat-slots 3` caps at half the win, "
+              + $"three slots (rules read: {noRematch.Rules.RepeatRematches}/{half.Rules.Share}/{half.Rules.Slots}; problems {noRematch.Problems.Count + half.Problems.Count})"
               + (wrong.Count > 0 ? ": " + string.Join(", ", wrong.Take(6)) : ""),
-            wrong.Count == 0 && !noRematch.Rules.RepeatRematches && sixth.Rules.Share == 6 && noRematch.Problems.Count + sixth.Problems.Count == 0);
+            wrong.Count == 0 && !noRematch.Rules.RepeatRematches && half.Rules.Share == 2 && half.Rules.Slots == 3 && noRematch.Problems.Count + half.Problems.Count == 0);
         // Through AfterDuel: the same reward at levels 1, 40 and 99, a rematch (level-ups pay tokens) and a first win whose level-ups pay DP.
         var pays = new List<string>();
-        var repeats = new HashSet<int>();
+        var byKind = new Dictionary<bool, HashSet<int>> { [true] = new HashSet<int>(), [false] = new HashSet<int>() };
+        var misses = new List<string>();
         bool levelUpsPaid = false;
+        var amounts = FullAmounts(data);
         foreach (int level in new[] { 1, 40, 99 })
             foreach (bool rematch in new[] { true, false })
             {
@@ -1001,12 +1209,15 @@ public static class CareerTest
                 var reward = circuits.Record(p, 0, rematch ? 0 : 1, 0);
                 if (!rematch && Earned(p, Ledger.LevelUp) > levelDp0) levelUpsPaid = true;
                 var res = data.AfterDuel(p, Full(), Ctx(reward: reward));
+                int want = RepeatFormula(reward.WinDp, amounts);
+                if (Br("repeat")) want = Math.Min(75, want);
+                if (res.RepeatDp != want) misses.Add($"L{level} {(rematch ? "rematch" : "first win")}: {res.RepeatDp} (want {want})");
                 pays.Add($"L{level} {(rematch ? "rematch" : "first win")} w {reward.WinDp}: {res.RepeatDp}");
-                repeats.Add(res.RepeatDp);
+                byKind[rematch].Add(res.RepeatDp);
             }
-        int wantAll = Br("repeat") ? 50 : 75;
-        Check($"the same full-stats win pays the same repeat at levels 1, 40 and 99, rematch or first win with DP-paying level-ups ({string.Join("; ", pays)}; level-ups paid DP: {levelUpsPaid})",
-            repeats.Count == 1 && repeats.Single() == wantAll && levelUpsPaid);
+        Check($"a full-stats win (16 repeats, amounts {string.Join("/", amounts)}) pays the rule's repeat, the same at levels 1, 40 and 99, rematch or first win with DP-paying "
+              + $"level-ups ({string.Join("; ", pays)}; level-ups paid DP: {levelUpsPaid}){(misses.Count > 0 ? ": " + string.Join(", ", misses) : "")}",
+            misses.Count == 0 && byKind[true].Count == 1 && byKind[false].Count == 1 && byKind[true].Single() == Circuits.RepeatWinDp && levelUpsPaid);
     }
 
     internal static int ExpFor(int level) { int exp = 0; for (int l = 1; l < level; l++) exp += Leveling.ExpToNext(l); return exp; }
@@ -1027,7 +1238,8 @@ public static class CareerTest
         int wantSecond = Br("once") ? firstPool : 0;
         Check($"full stats: the first win pays {r1.FirstDp:N0} first-time DP (want {firstPool:N0}) and no repeat ({r1.RepeatDp}); the second {r2.FirstDp} first-time and "
               + $"{r2.RepeatDp} repeat; after New Game+ {r3.FirstDp} first-time ({p.Career.Earned.Count(e => e.Value.Times > 0)} accomplishments kept, Times {Times(p, "knockout")})",
-            r1.FirstDp == firstPool && r1.RepeatDp == 0 && r2.FirstDp == wantSecond && r2.RepeatDp == 75 && r3.FirstDp == 0 && r3.RepeatDp == 75
+            r1.FirstDp == firstPool && r1.RepeatDp == 0 && r2.FirstDp == wantSecond && r2.RepeatDp == RepeatFormula(350, FullAmounts(data)) && r3.FirstDp == 0
+            && r3.RepeatDp == r2.RepeatDp
             && met.All(id => Times(p, id) == 3) && Earned(p, Ledger.AccomplishDuel) == firstPool);
 
         // A tier pays once; one duel crossing two tiers pays both.
@@ -1555,7 +1767,19 @@ public static class CareerTest
             ("a title: id with whitespace", "title: two words | Two Words\n"),
             ("a poster: id with whitespace", "poster: two words | Two | Words | #112233\n"),
             ("repeat: dp:<n> on a hidden entry", head + "need: won\npays: title:quiet\nrepeat: dp:25\nhidden: h | w\ntitle: quiet | Quiet\n"),
-            ("repeat: dp:<n> with n other than repeat-unit", head + "need: won\npays: dp:5\nrepeat: dp:30\n"),
+            ("repeat: dp:<n> not a multiple of repeat-unit", head + "need: won\npays: dp:5\nrepeat: dp:30\n"),
+            // The per-card check (JAK-154): ids only, each once, on a duel entry that also needs won and own.
+            ("an empty card: list", head + "need: won own card:\npays: dp:5\n"),
+            ("an empty card in a card: list", head + "need: won own card:55144522,,12580477\npays: dp:5\n"),
+            ("a card: id that isn't a number", head + "need: won own card:pot\npays: dp:5\n"),
+            ("a card: id of 0", head + "need: won own card:0\npays: dp:5\n"),
+            ("a signed card: id", head + "need: won own card:-55144522\npays: dp:5\n"),
+            ("a card: id past the 32-bit range", head + "need: won own card:9999999999\npays: dp:5\n"),
+            ("a card named twice in card:", head + "need: won own card:55144522,55144522\npays: dp:5\n"),
+            ("a card named twice in card: with a leading 0", head + "need: won own card:55144522,055144522\npays: dp:5\n"),
+            ("a card: check without own", head + "need: won card:55144522\npays: dp:5\n"),
+            ("a card: check without won", head + "need: own card:55144522\npays: dp:5\n"),
+            ("a card: check on a day entry", "acc: d | day | D\ntext: t\nneed: won own card:55144522\ndays: mon\npays: dp:5\n"),
         };
         var silent = errors.Where(e => Accomplishments.Parse(e.text, sceneExists).Problems.Count == 0).Select(e => e.name).ToList();
         if (Br("dormant")) silent.Clear();

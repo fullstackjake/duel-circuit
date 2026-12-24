@@ -1,7 +1,9 @@
 # Duel Circuit: accomplishments (docs/dev/CAREER-SPEC-2026-12-01.md). Stat keys are fixed in code
 # (DuelStats.Keys, CareerStats.Keys); everything that pays is here. Ids are permanent: saves record them. LF only.
-#   rule: <name> <value>                repeat-unit 25 | repeat-slots 3 | repeat-share 2 (half the win's DP; 6 = a
-#                                       sixth) | repeat-rematches yes (no: a match already won pays no repeat)
+#   rule: <name> <value>                repeat-unit 25 (every repeat amount is a multiple of it; the cap rounds down
+#                                       to it) | repeat-slots 4 (how many repeats one win pays, highest first) |
+#                                       repeat-share 1 (the cap: the win's DP; 2 = half) | repeat-rematches yes (no: a
+#                                       match already won pays no repeat)
 #   acc: <id> | <scope> | <name>        scope: duel | day | week | career. Name at most 32 characters
 #   text: <line>                        the one-line condition the player reads, at most 70 characters
 #   need: <check> [<check>...]          all must hold. <key><op><n> with op >= <= ==, or a flag: won | second | tag
@@ -13,12 +15,15 @@
 #                                       the calendar's buckets (week.windays, week.beaten, week.owndecks and
 #                                       week.accs count distinct weekdays won, opponents beaten, own decks won
 #                                       with and accomplishments met). Per-duel keys add extra = fusion + synchro
-#                                       + xyz + link
+#                                       + xyz + link. card:<id>[,<id>...] (duel entries only, with won and own): you
+#                                       played one of these cards this duel (summoned, set or activated; any printing),
+#                                       in a duel that ended naturally
 #   count: <value>                      career only: what the tiers read (career.<key> or best.<key>)
 #   tiers: <n>, <n>, ...                career only: thresholds, ascending
 #   pays: <reward>... [; <reward>...]   duel: the first earning; career: one group per tier, ";" between tiers.
 #                                       reward: dp:<n> | tokens:<n> | title:<id> | poster:<id> | album:<id> | scene:<id>
-#   repeat: dp:<n> | none               duel only; default none; paid under the rule: lines
+#   repeat: dp:<n> | none               duel only; default none. The entry's own repeat amount: 25 a common stunt,
+#                                       50 a hard one, 100 a rare one; paid under the rule: lines
 #   tag: yes                            counts in tag duels (default: one-on-one only)
 #   days: mon,tue,... | any             day scope only: weekdays it can be offered
 #   hidden: <hint> | <where>            a secret: not listed until found
@@ -29,9 +34,16 @@
 # hidden waits for secrets. day and week entries take no repeat:, count: or tiers:.
 
 rule: repeat-unit 25
-rule: repeat-slots 3
-rule: repeat-share 2
+rule: repeat-slots 4
+rule: repeat-share 1
 rule: repeat-rematches yes
+
+# Repeat amounts (JAK-154, ECONOMY-TARGETS 4 (c)), rated by the share of CPU wins meeting each entry in `--career-fit`
+# (420 wins, 7 pairings): 100 rare (about 1% or less: knockout, grand-parade, late-surge, full-spectrum); 50 hard (4-10%:
+# one-turn, clean-sweep, deep-pockets, chain-gang, quick-draw); 25 common (16-52%: spotless, swarm, effect-engine,
+# trapper, spellbook, second-wind, open-road; tag-closer, about every other tag win). The nine with repeat: none stay
+# so (CAREER-SPEC decision 4: a flat bonus on almost every win, a reward for losing LP on purpose, or a title only).
+# Per-card stunts repeat at 25: a deck built around its list meets one on most wins.
 
 acc: heavy-hitter | duel | Heavy Hitter
 text: Win after landing one hit of 3,000 damage or more
@@ -43,13 +55,13 @@ acc: knockout | duel | Knockout Blow
 text: Win after landing one hit of 8,000 damage or more
 need: won bighit>=8000
 pays: dp:250
-repeat: dp:25
+repeat: dp:100
 
 acc: one-turn | duel | One-Turn Wonder
 text: Win after dealing 8,000 damage in a single turn
 need: won turndmg>=8000
 pays: dp:250
-repeat: dp:25
+repeat: dp:50
 
 acc: spotless | duel | Spotless
 text: Win without taking a point of damage
@@ -79,7 +91,7 @@ acc: grand-parade | duel | Grand Parade
 text: Win after summoning 10 times in one turn
 need: won turnsummons>=10
 pays: dp:250
-repeat: dp:25
+repeat: dp:100
 
 acc: effect-engine | duel | Effect Engine
 text: Win after playing 8 Effect Monsters in one duel
@@ -109,13 +121,13 @@ acc: chain-gang | duel | Chain Gang
 text: Win a duel that built a chain 4 links long
 need: won chainlen>=4
 pays: dp:100
-repeat: dp:25
+repeat: dp:50
 
 acc: quick-draw | duel | Quick Draw
 text: Win by turn 4
 need: won turns<=4
 pays: dp:250
-repeat: dp:25
+repeat: dp:50
 
 acc: second-wind | duel | Second Wind
 text: Go second and win by turn 6
@@ -127,7 +139,7 @@ acc: late-surge | duel | Late Surge
 text: Go second, deal 8,000 damage in one turn, and win
 need: won second turndmg>=8000
 pays: dp:250
-repeat: dp:25
+repeat: dp:100
 
 acc: old-school | duel | Old School
 text: Finish the duel with a Normal Monster's attack
@@ -151,13 +163,13 @@ acc: full-spectrum | duel | Full Spectrum
 text: Win after summoning three kinds of Extra Deck monster
 need: won extrakinds>=3
 pays: dp:250
-repeat: dp:25
+repeat: dp:100
 
 acc: clean-sweep | duel | Clean Sweep
 text: Destroy 3 monsters in battle in one turn, and win
 need: won turnkills>=3
 pays: dp:100
-repeat: dp:25
+repeat: dp:50
 
 acc: open-road | duel | Open Road
 text: Win after declaring 4 direct attacks
@@ -169,7 +181,7 @@ acc: deep-pockets | duel | Deep Pockets
 text: Draw 4 extra cards in one turn, and win
 need: won turnextradraws>=4
 pays: dp:100
-repeat: dp:25
+repeat: dp:50
 
 acc: steep-price | duel | Steep Price
 text: Win after paying 4,000 LP or more in costs
@@ -189,6 +201,26 @@ need: won tag youfinished==1
 pays: dp:100
 repeat: dp:25
 tag: yes
+
+# ---- Per-card stunts (ECONOMY-TARGETS 4): a designer's themed list, card ids only, always with won and own ----
+
+acc: pot-luck | duel | Pot Luck
+text: Win with your own deck after playing a Pot Spell that draws cards
+need: won own card:55144522,35261759,49238328,67169062,98672567
+pays: dp:100
+repeat: dp:25
+
+acc: clean-slate | duel | Clean Slate
+text: Win with your own deck after playing a classic board-clearing Spell
+need: won own card:12580477,53129443,18144506,19613556
+pays: dp:100
+repeat: dp:25
+
+acc: first-aces | duel | First Aces
+text: Win with your own deck after playing a famous ace of the first sets
+need: won own card:89631139,74677422,46986414
+pays: dp:100
+repeat: dp:25
 
 acc: trapsmith | career | Trapsmith
 text: Play Trap Cards

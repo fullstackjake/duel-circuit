@@ -26,6 +26,7 @@ using Ygo.Harness;
 //       [--champions-test [--break step,...]] (the Champion's Circuit's engine, JAK-31: docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4; also in --campaign-test)
 //       [--career-probe [--games N] [--seed S]] (the message order behind the Career's observer, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 15.1)
 //       [--career-test [--break step,...]] (the Career and Accomplishments, JAK-57: docs/dev/CAREER-SPEC-2026-12-01.md 8.3; also in --campaign-test)
+//       [--career-fit [--games N] [--seed S]] (the Scorebook's fitting measure, JAK-154: docs/dev/CAREER-ECONOMY-2026-11-30.md 2.2)
 //       [--calendar-test [--break step,...] [--weekday <mon..sun>] [--tournament]] (the week at Gus's, JAK-59: docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, 9.5; Stage 2 breaks daily, minimums, cap, buckets, results; also in --campaign-test)
 //       [--calendar-probe]           (the tournament sets in the loaded card data, kept or dropped, and the set each shop year gets; read only)
 //       [--daytime-test [--break step,...] [--slot <id>]] (the day at Gus's, Stage D1: docs/dev/DAYTIME-SPEC-2026-12-02.md 12.1; also in --campaign-test)
@@ -172,6 +173,9 @@ for (int i = 0; i < args.Length; i++)
         //     expectation: CareerTest.Breaks). Also a section of --campaign-test.
         case "--career-probe": return CareerProbe.Run(FindProjectRoot(), args);
         case "--career-test": return CareerTest.Run(FindProjectRoot(), args);
+        //   --career-fit [--games N] [--seed S]: the Scorebook's fitting measure (CAREER-ECONOMY 2.2, JAK-154): seeded CPU duels in seven
+        //     pairings, each win's repeat stunts met and their pay under the shipped rules and the old ones; read only.
+        case "--career-fit": return CareerFit.Run(FindProjectRoot(), args);
         // The week at Gus's, Stage 1 (docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, JAK-59). Each reads its own flags from the whole command line:
         //   --calendar-test [--break <step,...>] [--weekday <mon..sun>] [--tournament]: its sixteen steps, each failing when its rule breaks
         //     (--break feeds a step the broken rule's expectation: CalendarTest.Breaks); --weekday sets GameCalendar.WeekdayOverride for

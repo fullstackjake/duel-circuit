@@ -10,10 +10,11 @@ namespace Ygo.Harness;
 /// The Career's loops (JAK-57, docs/dev/CAREER-SPEC-2026-12-01.md 7.3): K1-K11 and K13-K15 on the engine's own record methods and
 /// <see cref="Accomplishments.AfterDuel"/> with hand-built "full stats" (<see cref="CareerTest.Full"/>: every one-on-one in-duel
 /// accomplishment that can be met together, 16 of them repeatable). Each farm runs on twin profiles (same steps, one without
-/// AfterDuel) and enforces the bound of decision 2: a loop's DP a duel with the Career is at most the twin's + 75, the record
-/// methods pay the twin's DP exactly (circuit, tag, prizes, losses, level-ups), and on every win accomplish.repeat equals
-/// min(75, floor(w / 50) x 25, 25 x eligible). First-times and career tiers are the once-per-save pool (51,850 DP and 24
-/// tokens): each loop prints what of it a loop paid, and K6 proves none of it pays twice. Returns the loops that fail.
+/// AfterDuel) and enforces the bound of ECONOMY-TARGETS 4 (choice c, JAK-154): the Career adds at most the win's DP to a duel
+/// (with it at most twice the twin's), the record methods pay the twin's DP exactly (circuit, tag, prizes, losses, level-ups), and
+/// on every win accomplish.repeat equals the rule: the eligible repeats' own amounts, the four highest, capped at the win's DP in
+/// 25s (<see cref="CareerTest.RepeatFormula"/>). First-times and career tiers are the once-per-save pool (52,150 DP and 24 tokens):
+/// each loop prints what of it a loop paid, and K6 proves none of it pays twice. Returns the loops that fail.
 /// </summary>
 public static partial class Arbitrage
 {
@@ -25,7 +26,7 @@ public static partial class Arbitrage
             Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
             if (!ok) bad++;
         }
-        Console.WriteLine("\nThe Career (JAK-57, CAREER-SPEC 7.3): with the Career a duel pays at most the same duel without it + 75:");
+        Console.WriteLine("\nThe Career (JAK-57, CAREER-SPEC 7.3; JAK-154): with the Career a duel pays at most the same duel without it + the win's DP:");
         var campaignDir = Path.Combine(root, "campaign");
         var story = Story.Load(Path.Combine(campaignDir, "story.txt"));
         bool SceneExists(string id) => story.Scenes.Any(s => s.Id == id);
@@ -42,9 +43,12 @@ public static partial class Arbitrage
         int Base(Profile p) => p.DpEarned.Where(e => !e.Key.StartsWith("accomplish.", StringComparison.Ordinal)).Sum(e => e.Value);
         int Pool(Profile p) => Kind(p, Ledger.AccomplishDuel) + Kind(p, Ledger.AccomplishCareer) + Kind(p, Ledger.AccomplishBackfill);
         Profile Fresh(int exp) => CareerTest.Fresh(exp);
-        int Formula(DuelReward r, int eligible, Accomplishments d) =>
-            Math.Min(d.Rules.Slots * d.Rules.Unit, Math.Min((!d.Rules.RepeatRematches && !r.FirstWin) ? 0 : r.WinDp / d.Rules.Share / d.Rules.Unit * d.Rules.Unit, d.Rules.Unit * eligible));
-        int Eligible(Profile p) => CareerTest.FullRepeats.Count(id => p.Career.Earned.TryGetValue(id, out var r) && r.Times > 0);
+        int Formula(DuelReward r, IEnumerable<int> amounts, Accomplishments d) =>
+            CareerTest.RepeatFormula(r.WinDp, amounts, d.Rules.Share, d.Rules.Slots, r.FirstWin, d.Rules.RepeatRematches);
+        // The repeat amounts a full-stats duel is eligible for: the ones met before (a first-time doesn't take a slot).
+        List<int> Eligible(Accomplishments d, Profile p, IEnumerable<string> ids) =>
+            ids.Where(id => p.Career.Earned.TryGetValue(id, out var r) && r.Times > 0).Select(id => d.Find(id)?.RepeatDp ?? 0).ToList();
+        var fullAmounts = CareerTest.FullAmounts(data);
         string Mode(CareerMode m) => m.ToString().ToLowerInvariant();
 
         // One counted duel on the career profile: AfterDuel with full stats after the record; checks the repeat formula on a win.
@@ -54,7 +58,7 @@ public static partial class Arbitrage
         CareerResult Count(Accomplishments d, Profile p, DuelReward? r, CareerMode mode = CareerMode.Circuit, int winner = 0, bool loaner = false, bool tag = false,
             DuelStats? stats = null, DuelEnd end = DuelEnd.Natural)
         {
-            int eligible = tag ? tagRepeats.Count(id => p.Career.Earned.TryGetValue(id, out var t) && t.Times > 0) : Eligible(p);
+            var eligible = Eligible(d, p, tag ? tagRepeats : CareerTest.FullRepeats);
             var s = stats ?? (tag ? null : CareerTest.Full(cards));
             if (tag && stats == null)
             {
@@ -72,11 +76,12 @@ public static partial class Arbitrage
         }
 
         // ---- K1 / K1b: the rematch farm, levels 40 and 99 ----
+        var shipped = File.ReadAllText(Path.Combine(campaignDir, Accomplishments.FileName));
         foreach (var (label, d, wantDuel) in new[]
         {
-            ("K1", data, 225),
-            ("K1b repeat-rematches no", Accomplishments.Parse(File.ReadAllText(Path.Combine(campaignDir, Accomplishments.FileName)).Replace("rule: repeat-rematches yes", "rule: repeat-rematches no"), SceneExists), 150),
-            ("K1b repeat-share 6", Accomplishments.Parse(File.ReadAllText(Path.Combine(campaignDir, Accomplishments.FileName)).Replace("rule: repeat-share 2", "rule: repeat-share 6"), SceneExists), 175),
+            ("K1", data, 150 + CareerTest.RepeatFormula(150, fullAmounts)),
+            ("K1b repeat-rematches no", Accomplishments.Parse(shipped.Replace("rule: repeat-rematches yes", "rule: repeat-rematches no"), SceneExists), 150),
+            ("K1b repeat-share 2", Accomplishments.Parse(shipped.Replace("rule: repeat-share 1", "rule: repeat-share 2"), SceneExists), 150 + CareerTest.RepeatFormula(150, fullAmounts, share: 2)),
         })
             foreach (int level in new[] { 40, 99 })
             {
@@ -101,7 +106,7 @@ public static partial class Arbitrage
                         + $"(want {wantDuel} and 150); accomplish.repeat {repeat:N0} (want {wantRepeat:N0}); accomplish.duel after the clear {Kind(with, Ledger.AccomplishDuel) - duel0}; "
                         + $"tiers paid meanwhile {Pool(with) - pool0:N0} (the once-per-save pool); repeat formula missed {formulaMisses}",
                     baseWith == baseTwin && twinDuel == 150 && perDuel == wantDuel && repeat == wantRepeat && Kind(with, Ledger.AccomplishDuel) == duel0 && formulaMisses == 0
-                    && perDuel <= twinDuel + 75);
+                    && perDuel <= 2 * twinDuel);
             }
 
         // ---- K2: one first win in each band (own and loaner), a Library first win, a Ladder first climb ----
@@ -116,7 +121,7 @@ public static partial class Arbitrage
                 var r = record(p);
                 if (r == null) { rows.Add($"{name}: not recorded"); ok = false; return; }
                 var res = Count(data, p, r, mode);
-                int want = Math.Min(75, r.WinDp / 50 * 25);
+                int want = CareerTest.RepeatFormula(r.WinDp, fullAmounts);
                 rows.Add($"{name} w {r.WinDp}: {res.RepeatDp}");
                 ok &= res.RepeatDp == want && res.FirstDp == 0;
             }
@@ -136,7 +141,7 @@ public static partial class Arbitrage
             }, CareerMode.Ladder);
             var first = Fresh(Top);
             int firstPaid = Count(data, first, circuits.Record(first, 0, 0, 0)).FirstDp, firstAgain = Count(data, first, circuits.Record(first, 0, 1, 0)).FirstDp;
-            Verdict($"K2 first wins, every accomplishment met before: repeat = min(75, half) each ({string.Join("; ", rows)}); a fresh save's first-times pay once in full ({firstPaid:N0}, then {firstAgain})",
+            Verdict($"K2 first wins, every accomplishment met before: repeat = min(the win, the four highest amounts) each ({string.Join("; ", rows)}); a fresh save's first-times pay once in full ({firstPaid:N0}, then {firstAgain})",
                 ok && firstPaid > 0 && firstAgain == 0 && formulaMisses == 0);
         }
 
@@ -149,8 +154,8 @@ public static partial class Arbitrage
             for (int i = 0; i < FarmDuels; i++) { Count(data, with, circuits.Record(with, 0, 0, 0, loaner: true)); circuits.Record(twin, 0, 0, 0, loaner: true); }
             int repeat = Kind(with, Ledger.AccomplishRepeat) - rep0;
             double per = (Base(with) - b0 + repeat) / (double)FarmDuels, twinPer = (Base(twin) - t0) / (double)FarmDuels;
-            Verdict($"K3 {FarmDuels} loaner rematches: repeat {repeat / FarmDuels} each (want 25); {per:0.#} a duel (want 100), {twinPer:0.#} without",
-                repeat == 25 * FarmDuels && per == 100 && twinPer == 75);
+            Verdict($"K3 {FarmDuels} loaner rematches: repeat {repeat / FarmDuels} each (want 75: the whole win); {per:0.#} a duel (want 150), {twinPer:0.#} without",
+                repeat == 75 * FarmDuels && per == 150 && twinPer == 75);
         }
 
         // ---- K4: 200 concessions and 200 quit-settled losses with full stats passed ----
@@ -380,9 +385,11 @@ public static partial class Arbitrage
                            && CareerTest.CareerTable.All(t => data.Find(t.id) is { } d && d.Tiers.SequenceEqual(t.tiers)
                                && d.Pays.Take(4).Select(g => g.Where(r => r.Kind == "dp").Sum(r => r.Amount)).SequenceEqual(new[] { 100, 400, 0, 1500 }));
             var r = data.Rules;
+            bool repeats = CareerTest.DuelTable.All(t => data.Find(t.id) is { } d && string.Join(" ", d.Repeat.Select(x => x.ToString())) == t.repeat);
             Verdict($"K8 static data: no stat key from the spending set ({keys.Count} keys read{(spendKeys.Count > 0 ? "; spending: " + string.Join(", ", spendKeys) : "")}); no dp: on a hidden entry ({!hiddenDp}); "
-                    + $"repeat: none on the nine ({noRepeat.Count}); amounts equal 3.5-3.6 ({amounts}); rules at their defaults ({r.Unit}/{r.Slots}/{r.Share}/{r.RepeatRematches})",
-                spendKeys.Count == 0 && !hiddenDp && noRepeat.SequenceEqual(CareerTest.NoRepeat.OrderBy(s => s)) && amounts && r.Unit == 25 && r.Slots == 3 && r.Share == 2 && r.RepeatRematches);
+                    + $"repeat: none on the nine ({noRepeat.Count}); amounts equal 3.5-3.6 ({amounts}); repeat amounts rated as JAK-154 ({repeats}); rules unit 25, slots 4, share 1 "
+                    + $"({r.Unit}/{r.Slots}/{r.Share}/{r.RepeatRematches})",
+                spendKeys.Count == 0 && !hiddenDp && noRepeat.SequenceEqual(CareerTest.NoRepeat.OrderBy(s => s)) && amounts && repeats && r.Unit == 25 && r.Slots == 4 && r.Share == 1 && r.RepeatRematches);
         }
 
         // ---- K9: Many Hands ----
@@ -446,6 +453,7 @@ public static partial class Arbitrage
             int n = circuits.All[0].Matches.Count;
             for (int m = 0; m < n; m++) { Count(data, with, circuits.Record(with, 0, m, 0)); circuits.Record(twin, 0, m, 0); }
             formulaMisses = 0;
+            formulaWant = 0;
             int b0 = Base(with), t0 = Base(twin), rep0 = Kind(with, Ledger.AccomplishRepeat), pool0 = Pool(with), duel0 = Kind(with, Ledger.AccomplishDuel);
             const int Laps = 30;
             for (int lap = 0; lap < Laps; lap++)
@@ -457,9 +465,9 @@ public static partial class Arbitrage
             int duels = Laps * n, repeat = Kind(with, Ledger.AccomplishRepeat) - rep0;
             double per = (Base(with) - b0 + repeat) / (double)duels, twinPer = (Base(twin) - t0) / (double)duels;
             Verdict($"K13 early farm at level {level} (from level {level}, {Laps} laps x {n} first wins at the champion rate): {per:0.#} a duel with the Career, {twinPer:0.#} without "
-                    + $"(+{per - twinPer:0.#}); accomplish.repeat {repeat / duels} a win; first-times after the first lap {Kind(with, Ledger.AccomplishDuel) - duel0}; "
-                    + $"tiers meanwhile {Pool(with) - pool0:N0}; repeat formula missed {formulaMisses}",
-                Base(with) - b0 == Base(twin) - t0 && repeat == 75 * duels && Kind(with, Ledger.AccomplishDuel) == duel0 && per == twinPer + 75 && formulaMisses == 0);
+                    + $"(+{per - twinPer:0.#}); accomplish.repeat {repeat / (double)duels:0.#} a win (the rule: {formulaWant / (double)duels:0.#}); first-times after the first lap "
+                    + $"{Kind(with, Ledger.AccomplishDuel) - duel0}; tiers meanwhile {Pool(with) - pool0:N0}; repeat formula missed {formulaMisses}",
+                Base(with) - b0 == Base(twin) - t0 && repeat == formulaWant && repeat > 0 && Kind(with, Ledger.AccomplishDuel) == duel0 && per <= 2 * twinPer && formulaMisses == 0);
         }
 
         // ---- K14: three champion laps at levels 40 and 99 ----
@@ -504,12 +512,11 @@ public static partial class Arbitrage
                 int wins = Lap(with, true);
                 Lap(twin, false);
                 int paid = Paid(with) - pw, twinPaid = Paid(twin) - pt, repeat = Kind(with, Ledger.AccomplishRepeat) - rep0;
-                // Every win's repeat by the 4.1 formula (summed by Count), and the same from the counts: a one-on-one win meets 16
-                // repeatable accomplishments (75), a Tag Cup win only Closing Act (eligible 1: 25).
-                int fromCounts = 75 * soloWins + 25 * tagWins;
+                // Every win's repeat by the rule (summed by Count): a one-on-one win meets 16 repeatable accomplishments (the four
+                // highest amounts, capped at the win), a Tag Cup win only Closing Act. The Career never adds more than the wins paid.
                 laps.Add($"lap {lap}: circuit + tag + prizes {paid:N0} (twin {twinPaid:N0}), {wins} first wins ({soloWins} one-on-one, {tagWins} tag), repeat {repeat:N0} "
-                         + $"(formula {formulaWant:N0}, 75 x {soloWins} + 25 x {tagWins} = {fromCounts:N0}), first-times {Kind(with, Ledger.AccomplishDuel) - duel0}, tiers {Pool(with) - pool0:N0}");
-                ok &= paid == twinPaid && paid <= ChampionLapCeiling && Kind(with, Ledger.AccomplishDuel) == duel0 && repeat == formulaWant && repeat == fromCounts
+                         + $"(formula {formulaWant:N0}), first-times {Kind(with, Ledger.AccomplishDuel) - duel0}, tiers {Pool(with) - pool0:N0}");
+                ok &= paid == twinPaid && paid <= ChampionLapCeiling && Kind(with, Ledger.AccomplishDuel) == duel0 && repeat == formulaWant && repeat > 0 && repeat <= paid
                       && soloWins + tagWins == wins;
             }
             Verdict($"K14 three champion laps from level {level}: {string.Join("; ", laps)}; repeat formula missed {formulaMisses}", ok && formulaMisses == 0);
@@ -543,17 +550,17 @@ public static partial class Arbitrage
                             if (r == null) { wrong++; continue; }
                             foreach (var id in CareerTest.FullRepeats.Take(e)) p.Career.Earned[id] = new AccRecord { Id = id, Times = 1, First = "2026-12-01" };
                             var res = data.AfterDuel(p, CareerTest.Full(cards), new CareerContext { Mode = mode, Winner = 0, Reward = r, Loaner = loaner, DeckName = "sweep" });
-                            int want = Math.Min(75, Math.Min(r.WinDp / 50 * 25, 25 * e));
+                            int want = CareerTest.RepeatFormula(r.WinDp, fullAmounts.Take(e));
                             cases++;
                             if (res.RepeatDp != want) { wrong++; if (examples.Count < 4) examples.Add($"{name}{(loaner ? " loaner" : "")} L{level} x{e}: {res.RepeatDp} (want {want}, w {r.WinDp})"); }
-                            if (res.RepeatDp > 75 || res.RepeatDp > r.WinDp / 2) over++;
+                            if (res.RepeatDp > data.Rules.Slots * 100 || res.RepeatDp > r.WinDp) over++;
                             var key = (name, loaner, e);
                             if (!byLevel.TryGetValue(key, out var set)) byLevel[key] = set = new HashSet<int>();
                             set.Add(res.RepeatDp);
                         }
             int levelDiffs = byLevel.Count(kv => kv.Value.Count > 1);
-            Verdict($"K15 sweep: {kinds.Count} win kinds x own/loaner x levels 20/40/60/99 x eligible 0-5 ({cases} cases): repeat equals the 4.1 formula ({wrong} off"
-                    + $"{(examples.Count > 0 ? ": " + string.Join("; ", examples) : "")}), never above 75 or half of w ({over}), the same at every level ({levelDiffs} differ)",
+            Verdict($"K15 sweep: {kinds.Count} win kinds x own/loaner x levels 20/40/60/99 x eligible 0-5 ({cases} cases): repeat equals the rule ({wrong} off"
+                    + $"{(examples.Count > 0 ? ": " + string.Join("; ", examples) : "")}), never above 4 x 100 or the win's DP ({over}), the same at every level ({levelDiffs} differ)",
                 cases > 0 && wrong == 0 && over == 0 && levelDiffs == 0);
         }
         return bad;

@@ -68,7 +68,7 @@ public static partial class Arbitrage
         if (only.Length > 0 && "Career".Contains(only, StringComparison.OrdinalIgnoreCase))
         {
             int badCareer = CareerLoops(cards, root, roster, circuits, library);
-            Console.WriteLine(badCareer == 0 ? "\nNo Career loop pays more than its twin + 75 a duel." : $"\n{badCareer} Career loops fail.");
+            Console.WriteLine(badCareer == 0 ? "\nNo Career loop pays more than its twin + the win's DP a duel." : $"\n{badCareer} Career loops fail.");
             return badCareer == 0 ? 0 : 1;
         }
         // `--arbitrage --only Road`: only the Borrowed Road's loops (Arbitrage.Road.cs), for quick iterations.
