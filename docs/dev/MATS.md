@@ -1,7 +1,7 @@
 # Duel mats
 
 Each half of the duel field has its own mat. The rival (Vera) and every circuit's final opponent have a **signature
-mat** painted in code: their own colors and a motif, listed in [`campaign/mats.txt`](../../campaign/mats.txt). Everyone
+mat**. Its fallback colors and motif are listed in [`campaign/mats.txt`](../../campaign/mats.txt). Everyone
 else gets a plain mat in their deck's main Attribute color.
 
 A picture always wins over the painted mat. The game looks for `<character id>.png` (or `.jpg`; a deck name works too):
@@ -26,10 +26,13 @@ Shared style to start every prompt with:
 
 ## Pictures so far
 
-In `art/mats/` (AI-generated art supplied for the project): `vera`, `burning-abyss`, `altergeist`, `infernity`,
-`gouki`, `maliss`, `dragon-ruler`, `true-draco`, `unchained`, `branded-despia`. Still painted in code: `rookie-ryo`,
-`tink`, `hollis`, `yummy`, `danger-dark-world`, `tenpai-dragon`, `elfnote`, `spright`, `k9-vanquish-soul`,
-`ishizu-tearlaments`.
+All 20 signature mats in the table below ship in `art/mats/` as original AI-generated artwork. The ten PNGs for
+`rookie-ryo`, `tink`, `hollis`, `yummy`, `danger-dark-world`, `tenpai-dragon`, `elfnote`, `spright`,
+`k9-vanquish-soul` and `ishizu-tearlaments` are 2048 × 768. The other ten are JPEGs.
+
+Run `-matcheck <absolute screenshot folder>` in a fresh build with an empty mods folder. Inspect the
+`mat-<bottom>-vs-<top>.png` screenshots for legibility with cards in play. Each of the ten PNGs appears
+on both sides across these matches. The separate `mats-sheet.png` shows the code-painted designs.
 
 ## Prompts
 
@@ -60,7 +63,7 @@ Your own mat: `you.png` (or your deck's name, for one mat per deck).
 
 ## Era mats
 
-Once you clear a Library cup you can buy that format's mat for your side of the board (seat 0). Like the signature
+Once you clear a Library cup you can buy that format's mat for your side of the board (seat 0). Unlike the signature
 mats they are painted in code from [`campaign/mats.txt`](../../campaign/mats.txt) (the "Era mats" section), keyed
 `era-<cup slug>`; a picture at `art/mats/<id>.png` (or `mods/mats/`) would replace one. Each motif is drawn on its
 own, with no card art or real monsters, and stays faint in the middle band. `eclipse`, `halos` and `arrows` were

@@ -1,44 +1,28 @@
 # Duelist expressions
 
-During a duel the opponent (and a tag partner) reacts on their plate by the LP: a speech bubble with their line,
-a colored flash, and a change of face. The bubbles and flashes work for everyone already. The faces need art: three
-expressions per character, on top of the normal portrait.
+The opponent and tag partner react beside their LP with a speech bubble, a flash and a change of face.
+The 21 characters below each have three expressions in addition to their normal portrait. Others keep
+their normal portrait during reactions.
 
 | Expression | When it shows | Look for |
 |---|---|---|
-| **smug** | they bring out a big monster, or hit you hard | confident grin, raised chin, a pointing or taunting hand |
-| **hurt** | they take a big hit (1500+ damage) | wince, eyes squeezed or wide, leaning back, arm up |
-| **desperate** | their LP falls to 1000 or less (stays while they're there) | sweating, gritted teeth, intense or panicked eyes |
+| **smug** | A big summon or a hard hit on you | Confident grin or a raised eyebrow |
+| **hurt** | They take 1,500 or more damage | A wince or startled eyes |
+| **desperate** | They stay at 1,000 LP or less | Sweat, gritted teeth or an intense stare |
 
-## What to send
+## Adding expressions
 
-The easiest is **one 2x2 sheet per character**, all four in the **same pose, outfit and framing**:
+Start each expression from the current `art/portraits/<id>.png`. Keep the normal file. Edit the face alone,
+keeping the head in place and preserving the original pose, outfit, props, lighting and ink. Export three
+separate full-size transparent PNGs with exactly the original dimensions and crop. The game fits each
+file when it loads. Keep the original resolution and transparency.
 
-| top-left | top-right |
-|---|---|
-| normal | smug |
-| **bottom-left** | **bottom-right** |
-| hurt | desperate |
+Use `<id>_smug.png`, `<id>_hurt.png` and `<id>_desperate.png` in `art/portraits/` for shipped art or
+`mods/portraits/` for local overrides. Overlay each on the original to check the eyes, jaw and silhouette
+for drift. Verify the files in a fresh build with `-portraitcheck <absolute screenshot folder>`.
+The `-matcheck` duel captures include all three reactions for Tink and Hollis.
 
-Same as the portraits before: no names or text on the sheet, a plain background, and I'll cut them out and line them
-up. The sheet's normal face replaces the current portrait so all four line up exactly (the plate shows head and
-shoulders, so the head must stay in the same spot in all four).
-
-Already cut out? Name them `<id>_smug.png`, `<id>_hurt.png`, `<id>_desperate.png` (transparent PNG, the same size and
-framing as `<id>.png`) and put them in `art/portraits/` (shipped) or `mods/portraits/` (yours only).
-
-Shared prompt to start with:
-
-> Character expression sheet, 2x2 grid, the same anime-style character in all four panels with identical pose,
-> outfit, framing and lighting, waist-up, plain light background, no text: top-left neutral, top-right smug confident
-> grin, bottom-left hurt wincing, bottom-right desperate sweating with gritted teeth.
-
-Then add the character's look (below).
-
-## Who first
-
-The rival, the mentor and every circuit boss (they already have their own lines in `personalities/<id>.profile`).
-Everyone else uses lines that fit their style, and can get faces later.
+## Characters with expressions
 
 | Id | Who | Look |
 |---|---|---|
