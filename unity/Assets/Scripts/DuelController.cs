@@ -5272,11 +5272,25 @@ namespace YgoCampaign.Game
                 // Kit with a built-in deck that isn't hers: her partner line, as in the duel log (it said "<deck>? Good list.
                 // Your deck, my hands." for any deck); with her own deck, her intro.
                 int kitAt = _roster.FindIndex(p => TagPartners.IsShopRegular(p));
-                if (kitAt >= 0 && Array.IndexOf(lineup.Characters, kitAt) is int kitSeat && (kitSeat < 0 || kitSeat == 1))
+                if (kitAt >= 0)
                 {
                     var kitP = _roster[kitAt];
+                    // The lineup is random, so she may be on the other team already. Every run puts her there first, then swaps
+                    // her into the partner's seat; the dealt lineup comes back after (JAK-158).
+                    var dealt = ((int[])lineup.Characters.Clone(), (string[])lineup.Decks.Clone());
+                    void Seat(int who, int seat)
+                    {
+                        int from = Array.IndexOf(lineup.Characters, who);
+                        if (from == seat) return;
+                        if (from >= 0) (lineup.Characters[from], lineup.Decks[from]) = (lineup.Characters[seat], lineup.Decks[seat]);
+                        (lineup.Characters[seat], lineup.Decks[seat]) = (who, DeckChoices(_roster[who])[0]);
+                    }
+                    Seat(kitAt, 2);
+                    bool across = lineup.Characters[2] == kitAt && lineup.Characters.Distinct().Count() == 4;
+                    Seat(kitAt, 1);
+                    Report($"Kit moves from the other team to the partner's seat, four different seats (dealt {string.Join(", ", dealt.Item1.Skip(1).Select(c => _roster[c].Name))})",
+                        across && lineup.Characters[1] == kitAt && lineup.Characters.Distinct().Count() == 4);
                     var builtIn = _allDecks.FirstOrDefault(d => !kitP.Decks.Contains(d) && !_library.IsCampaign(d)) ?? "";
-                    lineup.Characters[1] = kitAt;
                     lineup.Decks[1] = builtIn;
                     var withBuiltIn = _tagSetup.DebugQuotes()[1];
                     // Kit's Road deck (JAK-28) on a save that hasn't cleared Rank 10 (or with no save): just a built-in deck, the partner line.
@@ -5288,11 +5302,10 @@ namespace YgoCampaign.Game
                            + $"with {TagPartners.KitOwnDeck} before Rank 10 the partner line too (\"{withRoadDeck}\")",
                         builtIn.Length > 0 && withBuiltIn == kitP.PartnerLine && withOwn == kitP.Intro && withBuiltIn == PartnerQuote(kitP, builtIn)
                         && withRoadDeck == kitP.PartnerLine && (_campaign.Profile == null || !TagPartners.HasOwnDeck(_campaign.Profile)));
-                    lineup.Characters[1] = pick;
-                    lineup.Decks[1] = DeckChoices(_roster[pick])[0];
+                    (lineup.Characters, lineup.Decks) = dealt;
                     _tagSetup.DebugQuotes();
                 }
-                else Report("Kit free for the partner seat", false);
+                else Report("Kit is in the roster", false);
             }
             // Four characters (no human seat), so the duel plays itself.
             lineup.Characters[0] = Enumerable.Range(0, _roster.Count).First(i => IsFreeCharacter(i) && Array.IndexOf(lineup.Characters, i) < 0);

@@ -18,6 +18,11 @@ namespace YgoCampaign.Game
     /// short is tidied up by the next one.
     /// </para>
     /// <para>
+    /// A run with a check's flag (<c>-...check</c>) gets <see cref="CheckSeconds"/>. On Windows a game closed soon after it
+    /// started can sit idle for several seconds before the process ends, seen while the input system is still listing the
+    /// PC's USB devices. A quick check quits that early, and the timer turned some passes into exit code 1 (JAK-158).
+    /// </para>
+    /// <para>
     /// For tests: <c>-quitwatchdogtest</c> hangs the quit on purpose (the main thread never returns from the quitting
     /// event), and <c>-quitwatchdogoff</c> leaves the timer out.
     /// </para>
@@ -26,6 +31,11 @@ namespace YgoCampaign.Game
     {
         /// <summary>How long a quit may take before the process is ended.</summary>
         public const int Seconds = 10;
+
+        /// <summary>The same on a check's run, whose exit code must be the check's own unless the quit really hangs.</summary>
+        public const int CheckSeconds = 30;
+
+        private static int _seconds = Seconds;
 
         private const uint WT_EXECUTEONLYONCE = 0x8;
 
@@ -41,6 +51,7 @@ namespace YgoCampaign.Game
 #if !UNITY_EDITOR
             if (Application.platform != RuntimePlatform.WindowsPlayer) return;
             var args = Environment.GetCommandLineArgs();
+            if (args.Any(a => a.StartsWith("-", StringComparison.Ordinal) && a.EndsWith("check", StringComparison.Ordinal))) _seconds = CheckSeconds;
             if (!args.Contains("-quitwatchdogoff")) Application.quitting += Arm;
             // After Arm, so the timer is already set when the quit hangs.
             if (args.Contains("-quitwatchdogtest"))
@@ -60,8 +71,8 @@ namespace YgoCampaign.Game
                 var kernel = GetModuleHandleW("kernel32.dll");
                 var terminate = kernel == IntPtr.Zero ? IntPtr.Zero : GetProcAddress(kernel, "TerminateProcess");
                 if (terminate == IntPtr.Zero) { Debug.LogWarning("quit watchdog: TerminateProcess not found; not set"); return; }
-                if (CreateTimerQueueTimer(out _, IntPtr.Zero, terminate, new IntPtr(-1), Seconds * 1000u, 0, WT_EXECUTEONLYONCE))
-                    Debug.Log($"quit watchdog: set ({Seconds} s)");
+                if (CreateTimerQueueTimer(out _, IntPtr.Zero, terminate, new IntPtr(-1), (uint)_seconds * 1000u, 0, WT_EXECUTEONLYONCE))
+                    Debug.Log($"quit watchdog: set ({_seconds} s)");
                 else
                     Debug.LogWarning($"quit watchdog: not set (error {Marshal.GetLastWin32Error()})");
             }
