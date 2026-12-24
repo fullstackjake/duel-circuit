@@ -101,29 +101,115 @@ gift gave the seed-1 hunter a Starlight Blue-Eyes at duel 9 for 0 DP.
 
 ## 4. How the hunt changes the campaign and the bank at the Gauntlet clear
 
-**Not measured yet: the runs were still going when this pass stopped (2026-12-24, 01:23).** Six full runs are going
-in the background from a frozen copy of the build (`build/bin/snap-final`). Their logs are in `build/hunt/`:
+Six full runs of the whole campaign, from a frozen copy of the build (`build/bin/snap-final`). Logs are in `build/hunt/`.
+Every run cleared **22 of 22 circuits with no walls**. Seeds 1 and 2; "hunt" is `YGO_SIM_HUNT=3` (the classic starter's
+three Starlights, 25% share, goal `gem10`); "order" is the same with `YGO_SIM_HUNT_GOAL=order`.
 
-| Log | Run | Where it was |
+| Run | Duels | Packs | Cards owned | DP left at the Gauntlet clear | Hunt fund still unspent |
+|---|---|---|---|---|---|
+| `base-seed1` (build before JAK-157) | 398 | 460 | 3,971 | 245 | n/a |
+| `off-seed1` (new build, hunter off) | 398 | 460 | 3,971 | 245 | n/a |
+| `on-seed1` (hunt) | 386 | 338 | 2,998 | 2,503 | 2,396 |
+| `order-seed1` (hunt, goal order) | 404 | 411 | 3,532 | 150 | 0 |
+| `off-seed2` (hunter off) | 381 | 437 | 3,747 | 329 | n/a |
+| `on-seed2` (hunt) | 379 | 335 | 3,053 | 1,260 | 943 |
+
+### What the hunter costs the deck
+
+- **Fewer packs and cards.** Seed 1: 338 packs against 460 (-27%) and 2,998 cards against 3,971 (-24%). Seed 2: 335
+  against 437 (-23%) and 3,053 against 3,747 (-19%). Collection size at the Gauntlet clear: 1,855 different cards
+  against 2,336 (seed 1); 1,921 against 2,348 (seed 2).
+- **The campaign does not stall.** Duels barely move: 386 against 398 (seed 1), 379 against 381 (seed 2). No run hit
+  a wall. The Gauntlet alone took 29 and 19 duels in the two hunt runs against 18 and 10 with the hunter off, the one
+  place the thinner decks show, and the hunt runs still finished in fewer duels overall.
+- **The hunt spends 56,250 DP net per run** (11,250 on orders and 45,000 on grading in both seeds), about a quarter of
+  the 230,000-237,000 earned. DP into the fund over the campaign: 58,646 (seed 1), 57,193 (seed 2). It is DP the shop
+  would otherwise put into packs.
+- **Whole-campaign spend by sink, seed 1 hunt run:** packs 110,200, selection packs 57,000, grading 45,000, orders
+  11,250, recipes 12,270. The seed 2 off run puts 144,950 and 77,750 into packs and selection packs and nothing into
+  grading or orders.
+
+### Where the Gauntlet bank lands
+
+| Run | DP into the Gauntlet | DP at the clear | In the hunt fund | Left for the shop |
+|---|---|---|---|---|
+| off, seed 1 | 396 | 245 | n/a | 245 |
+| hunt, seed 1 | 1,452 | 2,503 | 2,396 | 107 |
+| order, seed 1 | 396 | 150 | 0 | 150 |
+| off, seed 2 | 579 | 329 | n/a | 329 |
+| hunt, seed 2 | 2,106 | 1,260 | 943 | 317 |
+
+The hunt runs end with a higher bank, but almost all of it is the hunt's own fund (2,396 of 2,503; 943 of 1,260). The
+shop's own bank is no better than the off runs' (107 and 317 against 245 and 329). The hunter does not leave DP stuck
+anywhere the shop could have used: the fund is reserved for goals that were then too expensive.
+
+### Circuit by circuit DP (bank at the end of each circuit)
+
+The log's `DP a -> b` per circuit is the bank at the start and end of the circuit. Bank at the end, circuits 1 to 22:
+
+| Run | Bank at the end of circuits 1-22 |
+|---|---|
+| off, seed 1 (= base) | 44, 44, 22, 70, 184, 183, 33, 79, 74, 211, 23, 111, 36, 621, 542, 3,794, 259, 1,155, 28, 577, 396, 245 |
+| hunt, seed 1 | 525, 1,295, 2,089, 3,206, 797, 1,959, 3,279, 703, 91, 2,145, 1,429, 730, 305, 97, 617, 3,341, 451, 3,357, 2,925, 1,516, 1,452, 2,503 |
+| order, seed 1 | 525, 1,295, 2,089, 3,206, 797, 1,959, 3,279, 703, 103, 20, 172, 139, 64, 476, 304, 5,320, 425, 907, 222, 193, 396, 150 |
+| off, seed 2 | 48, 57, 126, 105, 3, 78, 113, 115, 33, 98, 105, 117, 142, 675, 621, 5,683, 795, 734, 128, 22, 579, 329 |
+| hunt, seed 2 | 625, 1,235, 1,987, 2,792, 170, 1,652, 2,977, 1,045, 2,545, 2,064, 1,239, 889, 589, 646, 569, 3,484, 2,092, 724, 724, 1,692, 2,106, 1,260 |
+
+The hunt banks sit in the hundreds to thousands all campaign because they include the fund, a reserve that only goals
+can spend; the shop sees less. The off runs stay under 250 until circuit 14. The order run follows the hunt run for
+eight circuits, then runs low like the off runs once its fund is gone.
+
+### The fund in the two hunt runs
+
+| Band | Seed 1: into fund / spent net / fund left | Seed 2: into fund / spent net / fund left |
 |---|---|---|
-| `base-seed1.log` | old build (before JAK-157), seed 1 | circuit 16 of 22, at a wall |
-| `off-seed1.log` | new build, hunter off, seed 1 | circuit 8 |
-| `on-seed1.log` | `YGO_SIM_HUNT=3`, seed 1 | circuit 9 |
-| `order-seed1.log` | `YGO_SIM_HUNT=3 YGO_SIM_HUNT_GOAL=order`, seed 1 | circuit 8 |
-| `off-seed2.log` / `on-seed2.log` | hunter off / on, seed 2 | circuits 13 / 9 |
+| Beginner | 3,015 / 0 / 3,015 | 2,677 / 0 / 2,677 |
+| Novice | 3,834 / 3,750 / 3,099 | 4,029 / 3,750 / 2,956 |
+| Intermediate | 5,095 / 6,250 / 1,944 | 5,092 / 6,250 / 1,798 |
+| Advanced | 5,702 / 7,500 / 146 | 5,863 / 7,500 / 161 |
+| Expert | 16,131 / 16,250 / 27 | 14,967 / 13,750 / 1,378 |
+| Master | 18,497 / 17,500 / 1,024 | 17,902 / 17,500 / 1,780 |
+| Gauntlet | 6,372 / 5,000 / 2,396 | 6,663 / 7,500 / 943 |
 
-Each run should take about 2-3 hours with all six going at once. To finish this section, compare these lines between the
-off and on runs of each seed:
-- `Summary:`: duels, walls and DP left, which is the bank at the Gauntlet clear;
-- `Rarity hunt:`: the fund left unspent, and what each favourite reached with its DP and hours;
-- the per-band `rarity hunt (<band>)` lines.
+### What the favourites reached
 
-Then check that no log prints `LEDGER MISMATCH`.
+| Run | Blue-Eyes | Mystical Space Typhoon | Dragon's Rebirth |
+|---|---|---|---|
+| hunt, seed 1 | own one at duel 9 (Old Gus's gift, 0 DP); slab 9 at duel 334 for 21,250 DP; goal Gem Mint 10 | ordered at duel 50 (3,750); slab 9 at duel 156 for 13,750; goal Gem Mint 10 | ordered at duel 75 (3,750); slab 9 spent 21,250 DP and **not reached** |
+| hunt, seed 2 | own one at duel 12 (gift, 0 DP); slab 9 spent 31,250 and **not reached** | ordered at duel 36; slab 9 spent 21,250 and **not reached** | ordered at duel 77; slab 9 not tried |
+| order, seed 1 | own one at duel 9 (gift) | ordered at duel 50 | ordered at duel 75 |
 
-Seen so far in `on-seed1.log` (classic starter, 25% share):
-- Old Gus's rival gift at duel 9 met Blue-Eyes' first goal for 0 DP.
-- MST was ordered at duel 50 and Dragon's Rebirth at duel 75.
-- The fund grows slowly early on: about 3,000-3,800 DP a band in Beginner and Novice.
+- **No run got a Gem Mint 10.** Seed 1 reached the Gem Mint 10 goal for two cards (Blue-Eyes after the duel 334 slab,
+  MST after its duel 156 slab) and bought no packs toward it ("0 packs" on every favourite). §2's odds put these
+  at 2 to 21 million DP, so a 25% share never gets there.
+- **Slab 9s are real.** Two in seed 1, none in seed 2: grading is a 10% roll per try and seed 2 spent 52,500 DP on
+  18 gradings without a hit.
+- **The order run used its whole fund:** it ends with fund 0 of the 150 DP banked. It put 8,076 DP into the fund
+  (3,015 / 3,834 / 1,227 in Beginner, Novice and Intermediate, then nothing) and spent 7,500 on two orders. Its goal
+  was met by duel 75, so the fund went back to the shop from the Advanced band on. It ended with 411 packs and 3,532
+  cards, between the off and hunt runs.
+
+### The market
+
+The used market never showed a favourite at its top rarity: **0 times in 78 refreshes (seed 1 hunt), 0 in 76 (seed 2
+hunt), 0 in 16 (order run)**, 170 refreshes in all. That matches §3's odds (a Starlight in 1 refresh in 6,000 to
+13,000 on random slots). Nothing was bought from the market and all three favourites show "0 used".
+
+### Ledger
+
+`grep -c "LEDGER MISMATCH" build/hunt/*.log` gives 0 for every log, including all six runs. The Gauntlet ledger lines
+read 100.6% (base), 100.6% (off, seed 1), 95.9% (hunt, seed 1), 101.0% (order), 101.1% (off, seed 2) and 103.2%
+(hunt, seed 2) of the earnings spent, 90.7%-99.4% of the DP on hand.
+
+### What this means
+
+- **Hunting a rarity slows deck growth by about a fifth to a quarter but does not stall the campaign.** All six runs
+  clear every circuit, with no walls and about the same number of duels.
+- **The DP the hunter takes comes straight out of packs.** An order (3,750 each) is cheap, a slab 9 costs about
+  14,000-31,000 in these runs, and a Gem Mint 10 is out of reach.
+- **The market almost never offers top rarities**, so it is not a route to a favourite (owner decision 2).
+- **Hunter off changes nothing:** `off-seed1` equals `base-seed1` on every line (diff of the two logs: only the load
+  time differs).
 
 ## 5. A broken price shows
 
@@ -147,9 +233,9 @@ this change) are unaffected. The slab values are checked against 2× and 6× the
 - `--campaign-test`: "All campaign checks passed" (`build/hunt/campaign-test.log`, from `snap-final`).
 - `--arbitrage`: "No buy -> sell loop is DP-positive", with no failed row (`build/hunt/arbitrage.log`, from `snap-final`).
 - **Hunter off = before.** `off-seed1.log` (new build) matches `base-seed1.log` (the build before JAK-157) on every
-  line so far (237 lines), timings aside.
-- `LEDGER MISMATCH`: none in any log so far. The runs haven't reached the end of the campaign, where it is checked, so
-  this is **not yet verified**.
+  line (721 lines), timings aside (`diff` shows only the card-load time).
+- `LEDGER MISMATCH`: none in any of the six full-run logs (`grep -c` gives 0 for each). All six reached the Gauntlet
+  clear, where it is checked. Verified.
 - Mutants: §5. Studies: `build/hunt/final-study-favourites.log`, `final-study-reference.log` (final build).
 - Review: an independent Code Reviewer (Opus) found 9 issues; all were fixed. The most serious were:
   - grading copies that can never slab 9;
