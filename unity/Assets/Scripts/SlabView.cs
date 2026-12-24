@@ -349,10 +349,14 @@ namespace YgoCampaign.Game
                 if (r.name == "House" && size == Size.Full)
                 {
                     var cert = Row("Cert", new Vector2(colX, y - h / 2), new Vector2(colW, h), CertNumber(copy), max, min, House, TextAnchor.MiddleRight);
-                    float both = WidthAt(t, t.text, min) + WidthAt(cert, cert.text, min) + 8;
+                    // The long number sits at its least size, and best fit sets that in whole pixels before the case's own scale,
+                    // so the fitter's least could draw a fraction under the card's floor (6.8 px at 1600x1000): its least here
+                    // is the first whose whole pixels, scaled, are the floor (JAK-160 fix round).
+                    int certMin = CertLeast(cert, Mathf.Max(r.min, CardText.LeastFor(pxPerUnit, CardText.NameFloor)), CardText.NameFloor);
+                    float both = WidthAt(t, t.text, min) + WidthAt(cert, cert.text, Mathf.Max(min, certMin)) + 8;
                     cert.gameObject.SetActive(both <= colW);
                     var certFit = CardView.CardTextFit(cert, max, cut: false);
-                    certFit.MinSize = r.min;
+                    certFit.MinSize = certMin;
                     certFit.Refit(force: true);
                 }
                 y -= h;
@@ -367,6 +371,19 @@ namespace YgoCampaign.Game
             // The sticker (in the glass, so it takes the light): printed labels at Full and Reveal only.
             if (glass != null)
                 glass.SetSticker(stage == LabelStage.Printed && l.Sticker.x > 0 ? StickerRect(slab, label, l, 1) : Vector4.zero);
+        }
+
+        /// <summary>
+        /// The least font size (layout units) at which a label text draws at <paramref name="floorPx"/> screen pixels or more:
+        /// best fit picks whole pixels at fontSize × pixelsPerUnit, then the text's scale against its canvas shrinks them.
+        /// </summary>
+        private static int CertLeast(Text t, int least, float floorPx)
+        {
+            var canvas = t.canvas != null ? t.canvas.rootCanvas : null;
+            if (canvas == null) return least;
+            float ppu = t.pixelsPerUnit, rel = canvas.transform.lossyScale.y > 0 ? t.rectTransform.lossyScale.y / canvas.transform.lossyScale.y : 1;
+            while (least < 200 && Mathf.Floor(least * ppu + 0.0001f) * rel < floorPx - 0.01f) least++;
+            return least;
         }
 
         /// <summary>A slab's label fitted again when the case's size on screen changes (a scaled detail, a reveal growing).</summary>

@@ -97,6 +97,8 @@ namespace YgoCampaign.Game
             // Cards the card data renumbered (campaign/card-renumbers.txt): the save, decks, replays, favorites and art styles read
             // an old id as its new one. Set before anything below reads a player file.
             CardRenumbers.Use(CardRenumbers.Load(Path.Combine(FindDataFolder("campaign", "campaign"), CardRenumbers.FileName)));
+            // The Grading Desk's gem tiers (JAK-160, campaign/gem-tiers.txt): a printing the file doesn't list is tier C.
+            GemTiers.Use(GemTiers.Load(Path.Combine(FindDataFolder("campaign", "campaign"), GemTiers.FileName)));
             _scripts = new FileScriptProvider(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")));
 
             // Player files live in mods/: card pictures (the game ships with none), and decks made in the editor.
@@ -958,6 +960,9 @@ namespace YgoCampaign.Game
             // `-copiescheck <folder>` (absolute; with -mods <empty folder>): keep every version, pick which copy plays, Sell spares
             // (JAK-38, DuelController.CopiesCheck).
             if (Arg("-copiescheck") is string copiesCheck) StartCoroutine(CopiesCheck(copiesCheck));
+            // `-gradecheck <folder>` (absolute; with -mods <empty folder>): the Grading Desk's odds, Odile's notebook and the
+            // 1-duel regrade (JAK-160, DuelController.GradeCheck).
+            if (Arg("-gradecheck") is string gradeCheck) StartCoroutine(GradeCheck(gradeCheck));
             // `-albumcheck <folder>` (absolute; with -mods <empty folder>): the Album (JAK-39, DuelController.AlbumCheck).
             // (Its saves open the Library with the hub's scenes all accounted for: the Road's invite is held, as for -roadsavecheck.)
             if (Arg("-albumcheck") is string albumCheck) { CampaignScreen.HoldRoadInvite = true; StartCoroutine(AlbumCheck(albumCheck)); }
@@ -1013,7 +1018,7 @@ namespace YgoCampaign.Game
             if (startupCheck != null) StartCoroutine(StartupCheck(startupCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-portraitcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck", "-revealcheck" };
+            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-portraitcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-gradecheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck", "-revealcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.

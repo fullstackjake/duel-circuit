@@ -191,6 +191,7 @@ namespace Ygo.Engine.Campaign
             ["stake"] = new[] { (3, Field.Id) },                               // stake <owner> <i> <code> <rarity> <grade> <slab> <seed> <flag> [...]
             ["antetheirs"] = new[] { (1, Field.Id) },                          // the stake fields
             ["wish"] = new[] { (1, Field.Id) },                                // wish <code> <copies wanted>
+            ["notebook"] = new[] { (1, Field.Id) },                            // notebook <code> <rarity> <nine misses> <gem misses> (JAK-160)
             ["setdone"] = new[] { (2, Field.Id) },                             // setdone <set> <code>
             ["front"] = new[] { (3, Field.Id) },                               // front <slot> <copy id> <code>
             ["shelf"] = new[] { (3, Field.Id) },

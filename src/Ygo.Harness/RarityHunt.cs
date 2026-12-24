@@ -13,11 +13,14 @@ namespace Ygo.Harness;
 /// printing through the game's own code, breadth first:
 /// 1. **order**: a Raw Near Mint copy at the top rarity (<see cref="UsedMarket.Order"/>);
 /// 2. **slab 9**: grade it at the desk (<see cref="GradingDesk.Submit"/>, standard, cracked and sent again until a 9);
-/// 3. **Gem Mint 10**: pull the top rarity from the booster with the best odds a DP until a copy reads Mint (true 9 or 10),
-///    then grade it until it slabs a 10. The used market is watched every refresh for a cheaper way in.
+/// 3. **Gem Mint 10** (JAK-160, docs/dev/RARITY-HUNT-SPEC-2026-12-24.md, the Loupe's long shot): at the desk, not from packs. A
+///    copy at the top rarity that has slabbed a 9 (a slab 9, or Raw with Floor 9) is cracked and resubmitted until it slabs a
+///    10: every try is a gem try (1 in 20 / 40 / 65 by the printing's tier, and Odile's notebook makes try 30 / 65 / 100 sure).
+///    A Mint-word copy never graded goes first (it may be a true 10). The used market is watched every refresh for a cheaper way in.
 /// Every DP moves through <see cref="Profile.Spend"/>/<see cref="Profile.Earn"/> inside those calls; the hunter keeps its own
 /// tally (net of refunds) per card and goal. `YGO_SIM_HUNT_STUDY=&lt;trials&gt;` prices the same goals on fresh profiles instead
-/// (no duels) and prints the used market's odds and the cost of cracking and regrading.
+/// (no duels) against the spec's section 6 table (OFF SPEC past it), and prints the used market's odds, the cost of cracking
+/// and regrading, and a Gem Mint 10 by pulling for comparison.
 /// </summary>
 internal sealed class RarityHunter
 {
@@ -34,11 +37,9 @@ internal sealed class RarityHunter
         public readonly Dictionary<Goal, int> Dp = new();
         /// <summary>The campaign duel each goal was reached at.</summary>
         public readonly Dictionary<Goal, int> ReachedAt = new();
-        public int Packs, Submissions, UsedBought, Orders;
-        /// <summary>Copies that read Mint (true 9 or 10) when they went in: the only ones worth grading for a 10.</summary>
+        public int Submissions, UsedBought, Orders;
+        /// <summary>Copies that read Mint (true 9 or 10) when they went in: sure to be worth grading.</summary>
         public readonly HashSet<int> MintIds = new();
-        /// <summary>Why the Gem Mint 10 can't be chased by pulling ("": it can).</summary>
-        public string NoPull = "";
     }
 
     public static readonly int Favourites = int.TryParse(Environment.GetEnvironmentVariable("YGO_SIM_HUNT"), out var n) ? Math.Max(0, n) : 0;
@@ -52,8 +53,11 @@ internal sealed class RarityHunter
         _ => Goal.Gem10,
     };
     public static readonly int StudyTrials = int.TryParse(Environment.GetEnvironmentVariable("YGO_SIM_HUNT_STUDY"), out var t) ? Math.Max(0, t) : 0;
-    /// <summary>Regrades a copy gets before the hunter stops sending it (a true 9 needs about 10 for a 10).</summary>
-    private const int MaxSubmissions = 80;
+    /// <summary>
+    /// A guard only, never reached by a chase: the notebook ends every one by try 20 for a 9 (a copy of true grade 8 or better)
+    /// plus 100 for a 10 (tier C), so no copy the hunter sends needs more than 120 tries.
+    /// </summary>
+    private const int MaxSubmissions = 400;
     /// <summary>The study's packs a trial before it gives up on a Mint-word pull.</summary>
     private const int PackCap = 300_000;
     /// <summary>The study's DP a fresh profile starts with (enough for the pack cap at 1,500 DP a pack, after refunds).</summary>
@@ -71,6 +75,31 @@ internal sealed class RarityHunter
         _ => 0,
     };
 
+    // RARITY-HUNT-SPEC-2026-12-24 section 6 (the doc's model, Shape A), written down apart from the engine (as SpecBasis is) so a
+    // broken fee, notebook, gem roll or tier shows as OFF SPEC instead of moving the target.
+    /// <summary>The desk's fee by basis (spec 2.1): under 300, 100; under 900, 300; 900 and up, 1,000.</summary>
+    private static int SpecFee(int basis) => basis < 300 ? 100 : basis < 900 ? 300 : 1000;
+    /// <summary>Owning one: a Starlight order, exactly.</summary>
+    private const int SpecStarlightOrder = 3750;
+    /// <summary>A slab 9 from a Starlight order: mean, p90, worst.</summary>
+    private static readonly (int mean, int p90, int worst) SpecSlab9 = (12_454, 23_750, 23_750);
+    /// <summary>A Gem Mint 10 from a Starlight order by the printing's tier: mean, p90, worst.</summary>
+    private static (int mean, int p90, int worst) SpecGem10(GemTier tier) => tier switch
+    {
+        GemTier.A => (28_186, 44_750, 53_750),
+        GemTier.B => (45_027, 77_750, 88_750),
+        _ => (63_732, 112_750, 123_750),
+    };
+    /// <summary>How far a mean may sit from the table's before the study says OFF SPEC.</summary>
+    private const double SpecMeanTolerance = 0.15;
+    /// <summary>The tier by DP per pull (spec 2.4): under 250,000 A, under 2,000,000 B, else (or in no booster) C.</summary>
+    private static GemTier SpecTier(double? dpPerPull) => dpPerPull is not { } d ? GemTier.C : d < 250_000 ? GemTier.A : d < 2_000_000 ? GemTier.B : GemTier.C;
+    /// <summary>
+    /// The table's figure for a printing that isn't a Starlight: the same tries at its own fee and order (the table counts a
+    /// Starlight's 3,750 order and 1,000 fee).
+    /// </summary>
+    private static int SpecScaled(int starlight, int order, int fee) => order + (int)Math.Round((starlight - SpecStarlightOrder) * fee / 1000.0);
+
     private readonly ICardDataProvider _cards;
     private readonly PrintingIndex _printings;
     private readonly PackCatalog _catalog;
@@ -81,8 +110,6 @@ internal sealed class RarityHunter
     /// <summary>Favourite listings at the top rarity the market showed (random slots and wish slots alike), and the refreshes looked at.</summary>
     private int _sightings, _refreshes;
     private readonly List<string> _log = new();
-    /// <summary>The hunt's own packs, so they draw nothing from the shop's random stream (the reserve still changes what the shop buys).</summary>
-    private readonly Random _rng;
 
     private RarityHunter(ICardDataProvider cards, PrintingIndex printings, PackCatalog catalog, IReadOnlyList<uint> pool, int seed)
     {
@@ -90,7 +117,6 @@ internal sealed class RarityHunter
         _printings = printings;
         _catalog = catalog;
         _pool = pool;
-        _rng = new Random(seed * 31337 + 157);
     }
 
     /// <summary>The hunter <c>YGO_SIM_HUNT</c> asks for, its favourites from <paramref name="mainDeck"/>; null when it's off (the default).</summary>
@@ -101,7 +127,7 @@ internal sealed class RarityHunter
         foreach (var code in PickFavourites(mainDeck, Math.Max(1, Favourites), cards, printings))
             hunter._hunts.Add(new Hunt { Code = code, Name = cards.Get(code)?.Name ?? code.ToString(), Top = TopRarity(code, printings, cards) });
         hunter._earnedSeen = Income(profile);
-        Console.WriteLine($"Rarity hunter (JAK-157): {(StudyTrials > 0 ? $"study, {StudyTrials} trials a goal" : $"{Share:P0} of every DP earned goes to the hunt, up to {Name(LastGoal)}")}; favourites "
+        Console.WriteLine($"Rarity hunter (JAK-157, JAK-160): {(StudyTrials > 0 ? $"study, {StudyTrials} trials a goal" : $"{Share:P0} of every DP earned goes to the hunt, up to {Name(LastGoal)}")}; favourites "
                           + string.Join(", ", hunter._hunts.Select(h => $"{h.Name} ({h.Code}) at {h.Top}, order {UsedMarket.OrderPrice(h.Code, h.Top, printings, cards):N0} DP")));
         return hunter;
     }
@@ -279,45 +305,59 @@ internal sealed class RarityHunter
                 return true;
             }
             case Goal.Slab9:
-            {
-                // What the player can see: a Raw copy's word (Mint = 9-10, Near Mint = 7-8) or its slab. Only copies known to
-                // reach a 9 are sent: a Mint-word copy (true 9 or 10), or one the shop sold (always Near Mint 8; a +1 comes 10%
-                // of the time). A pulled or used Near Mint copy may be a true 7, which never slabs above 8, so it isn't graded.
-                foreach (var c in mine.Where(c => !c.IsSlab && c.Shown >= 9)) hunt.MintIds.Add(c.Id);
-                var copy = mine.Where(c => c.Submissions < MaxSubmissions && (hunt.MintIds.Contains(c.Id) || c.Source == CopySource.Shop))
-                    .OrderByDescending(c => hunt.MintIds.Contains(c.Id)).ThenByDescending(c => c.IsSlab ? c.Slab : 0).ThenBy(c => c.Id).FirstOrDefault();
-                if (copy != null) return Submit(profile, hunt, copy, neededByDecks);
-                // Nothing worth grading (a worn pull or a gift met the order goal): order one now.
-                int price = UsedMarket.OrderPrice(hunt.Code, hunt.Top, _printings, _cards);
-                if (_fund < price || UsedMarket.OrderBlocked(profile, hunt.Code, hunt.Top, shopYear, _printings, _cards) != null) return false;
-                if (Book(profile, hunt, () => UsedMarket.Order(profile, hunt.Code, hunt.Top, shopYear, _printings, _cards)) == null) return false;
-                hunt.Orders++;
-                _log.Add($"    hunt: ordered {hunt.Name} {hunt.Top} Raw Near Mint for {price:N0} DP to grade (fund {_fund:N0} left)");
-                return true;
-            }
+                return StepToNine(profile, hunt, mine, shopYear, neededByDecks);
             case Goal.Gem10:
             {
-                // A Mint-word copy (true 9 or 10, whoever pulled it) is graded until it slabs a 10; without one, pull for one.
+                // JAK-160: the 10 comes from the desk, not from packs. A Mint-word copy never graded goes first (it may be a true 10:
+                // one try can slab it a 10 on its own chance); then a copy that has slabbed a 9 (a slab 9, or Raw with Floor 9), whose
+                // every try is a gem try until it slabs a 10.
                 foreach (var c in mine.Where(c => !c.IsSlab && c.Shown >= 9)) hunt.MintIds.Add(c.Id);
-                var copy = mine.Where(c => hunt.MintIds.Contains(c.Id) && c.Submissions < MaxSubmissions)
-                    .OrderByDescending(c => c.IsSlab ? c.Slab : 0).ThenBy(c => c.Id).FirstOrDefault();
+                var copy = mine.Where(c => c.Submissions < MaxSubmissions && (GradingDesk.GemTry(c) || hunt.MintIds.Contains(c.Id) && !c.IsSlab && c.Floor == 0))
+                    .OrderByDescending(c => !GradingDesk.GemTry(c)).ThenBy(c => c.Id).FirstOrDefault();
                 if (copy != null) return Submit(profile, hunt, copy, neededByDecks);
-                return Pull(profile, hunt, shopYear);
+                // No copy has slabbed a 9 (the slab 9 goal comes first, so only if that copy is gone): get one to a 9 first.
+                return StepToNine(profile, hunt, mine, shopYear, neededByDecks);
             }
         }
         return false;
     }
 
+    /// <summary>
+    /// The slab 9 goal's step: grade a copy known to reach a 9, else order one. What the player can see: a Raw copy's word (Mint =
+    /// 9-10, Near Mint = 7-8), its slab, and where it came from. Odile's notebook lifts any copy that hasn't slabbed a 9 to a 9 on try
+    /// 20, but only a true 8 or better also makes it on the way (a +1 comes 1 try in 10 for a Near Mint 8). So the copies sent are the
+    /// ones known to be 8 or better: a Mint-word copy (true 9 or 10), or one from a source whose copies are never below 8 (the shop, an
+    /// order, a reward: always Near Mint 8). A pulled or used Near Mint copy may be a true 7, which needs all 20 tries (about 14,400 DP
+    /// on average for an unknown Near Mint pull, against 12,500 for an order and its tries), so an order is placed instead.
+    /// </summary>
+    private bool StepToNine(Profile profile, Hunt hunt, List<CardCopy> mine, int shopYear, Func<uint, int> neededByDecks)
+    {
+        foreach (var c in mine.Where(c => !c.IsSlab && c.Shown >= 9)) hunt.MintIds.Add(c.Id);
+        var copy = mine.Where(c => c.Submissions < MaxSubmissions && (hunt.MintIds.Contains(c.Id) || Grades.OddsFor(c.Source).Take(3).Sum() == 1000))
+            .OrderByDescending(c => hunt.MintIds.Contains(c.Id)).ThenByDescending(c => c.IsSlab ? c.Slab : 0).ThenBy(c => c.Id).FirstOrDefault();
+        if (copy != null) return Submit(profile, hunt, copy, neededByDecks);
+        // Nothing worth grading (a worn pull or a gift met the order goal): order one now.
+        int price = UsedMarket.OrderPrice(hunt.Code, hunt.Top, _printings, _cards);
+        if (_fund < price || UsedMarket.OrderBlocked(profile, hunt.Code, hunt.Top, shopYear, _printings, _cards) != null) return false;
+        if (Book(profile, hunt, () => UsedMarket.Order(profile, hunt.Code, hunt.Top, shopYear, _printings, _cards)) == null) return false;
+        hunt.Orders++;
+        _log.Add($"    hunt: ordered {hunt.Name} {hunt.Top} Raw Near Mint for {price:N0} DP to grade (fund {_fund:N0} left)");
+        return true;
+    }
+
     private bool Submit(Profile profile, Hunt hunt, CardCopy copy, Func<uint, int> neededByDecks)
     {
-        // Standard (3 duels away) unless a saved deck needs the copy meanwhile: then express, at twice the fee.
+        // Standard (away GradingDesk.TurnaroundFor duels: 3 for a first submission, 1 for a copy that has been in a slab) unless a
+        // saved deck needs the copy meanwhile: then express, at twice the fee.
         bool express = GradingDesk.Blocked(profile, copy, false, neededByDecks) != null;
         int fee = GradingDesk.FeeFor(profile.Collection, copy, express);
         if (_fund < fee || GradingDesk.Blocked(profile, copy, express, neededByDecks) != null) return false;
-        string was = copy.IsSlab ? $"slab {copy.Slab}" : $"Raw {Grades.Word(copy.Shown)}";
+        string was = copy.IsSlab ? $"slab {copy.Slab}" : $"Raw {Grades.Word(copy.Shown)}{(copy.Floor > 0 ? $", floor {copy.Floor}" : "")}";
+        string gem = GradingDesk.GemTry(copy) ? $", gem try {GradingDesk.NextGemTry(profile, copy)} of {GradingDesk.GemOdds(copy).sureBy} (tier {GradingDesk.Tier(copy)})" : "";
         int slab = Book(profile, hunt, () => GradingDesk.Submit(profile, copy, express, neededByDecks));
         hunt.Submissions++;
-        _log.Add($"    hunt: sent {hunt.Name} {hunt.Top} ({was}) to the Grading Desk {(express ? "express" : "standard")} for {fee:N0} DP{(express ? $": slab {slab}" : "")}");
+        _log.Add($"    hunt: sent {hunt.Name} {hunt.Top} ({was}{gem}) to the Grading Desk {(express ? "express" : "standard")} for {fee:N0} DP"
+                 + (express ? $": slab {slab}" : $", back in {GradingDesk.DuelsLeft(profile, copy)} duel{(GradingDesk.DuelsLeft(profile, copy) == 1 ? "" : "s")}"));
         return true;
     }
 
@@ -329,38 +369,6 @@ internal sealed class RarityHunter
             .Select(s => (set: s, perPack: PackOdds.ForCard(s, code).Where(o => o.Rarity == top).Sum(o => o.PerPack)))
             .Where(x => x.perPack > 0).OrderBy(x => x.set.Price / x.perPack).ThenBy(x => x.set.Info.Code).ToList();
         return best.Count == 0 ? null : best[0];
-    }
-
-    /// <summary>Opens packs of the best set while the fund lasts, until a pull at the top rarity reads Mint.</summary>
-    private bool Pull(Profile profile, Hunt hunt, int shopYear)
-    {
-        if (BestSet(_catalog, hunt.Code, hunt.Top, shopYear) is not { } best)
-        {
-            if (hunt.NoPull.Length == 0) _log.Add($"    hunt: {hunt.Name} {hunt.Top} isn't in any booster the shop sells by {shopYear}: the used market only");
-            hunt.NoPull = $"not in a booster by {shopYear}";
-            return false;
-        }
-        hunt.NoPull = "";
-        var set = best.set;
-        int packs = 0, hits = 0;
-        bool mint = false;
-        while (_fund >= set.Price && !mint)
-        {
-            var opened = Book(profile, hunt, () => profile.Spend(set.Sink, set.Price) ? profile.OpenPack(set, _rng, out _) : null);
-            if (opened == null) break;
-            packs++;
-            hunt.Packs++;
-            foreach (var (pull, _, added) in opened)
-                if (pull.Code == hunt.Code && pull.Rarity == hunt.Top)
-                {
-                    hits++;
-                    if (added.Copy is { IsSlab: false } copy && copy.Shown >= 9) { hunt.MintIds.Add(copy.Id); mint = true; }
-                }
-        }
-        if (packs > 0)
-            _log.Add($"    hunt: {packs} {set.Info.Code} pack{(packs == 1 ? "" : "s")} for {hunt.Name} {hunt.Top} (1 in {1 / best.perPack:N0} at {set.Price} DP): "
-                     + $"{hits} pulled{(mint ? ", one reads Mint" : "")} (fund {_fund:N0} left)");
-        return packs > 0 && mint;
     }
 
     /// <summary>The band's line under its ledger.</summary>
@@ -383,8 +391,8 @@ internal sealed class RarityHunter
                 .Select(g => { sum += h.Dp.GetValueOrDefault(g); return $"{(g == Goal.Order ? "own one" : Name(g))} {sum:N0} DP so far = {Hours(sum)} h"
                                                                       + (h.ReachedAt.TryGetValue(g, out var d) ? $" (reached at duel {d})" : " (not reached)"); }));
             var best = TopCopies(profile, h).OrderByDescending(c => c.IsSlab ? c.Slab : 0).ThenByDescending(c => c.Shown).FirstOrDefault();
-            Console.WriteLine($"  {h.Name} {h.Top}: at {Name(h.Goal)}; {Goals()}; {h.Orders} orders, {h.Submissions} gradings, {h.Packs} packs, {h.UsedBought} used; "
-                              + $"best copy {(best == null ? "none" : best.IsSlab ? $"slab {best.Slab}" : $"Raw {Grades.Word(best.Shown)}")}{(h.NoPull.Length > 0 ? $"; {h.NoPull}" : "")}");
+            Console.WriteLine($"  {h.Name} {h.Top}: at {Name(h.Goal)}; {Goals()}; {h.Orders} orders, {h.Submissions} gradings, {h.UsedBought} used; "
+                              + $"best copy {(best == null ? "none" : best.IsSlab ? $"slab {best.Slab}" : $"Raw {Grades.Word(best.Shown)}")}");
         }
     }
 
@@ -414,50 +422,68 @@ internal sealed class RarityHunter
         }
         int Net(Profile p) => Cost(p) + Funding;
         void Wait(Profile p, int duels) { for (int d = 0; d < duels; d++) p.NoteResult("hunt-study", 0); }
-        int GradeUntil(Profile p, CardCopy copy, int target, out int tries)
+        // Standard tries until the copy slabs `target`, each waiting the copy's own turnaround (GradingDesk.DuelsLeft: 3 duels for a
+        // first submission, 1 for a regrade); `duels` counts the duels it was away.
+        int GradeUntil(Profile p, CardCopy copy, int target, out int tries, out int duels)
         {
-            tries = 0;
+            tries = duels = 0;
             while ((!copy.IsSlab || copy.Slab < target) && tries < MaxSubmissions)
             {
                 if (GradingDesk.Submit(p, copy, false, _ => 0) != 0 || !copy.AtDesk) break;
                 tries++;
-                Wait(p, GradingDesk.Turnaround);
+                int away = GradingDesk.DuelsLeft(p, copy);
+                duels += away;
+                Wait(p, away);
                 GradingDesk.Collect(p, copy);
             }
             return copy.Slab;
         }
-        Console.WriteLine($"Rarity hunt study: {trials} trials a goal, post-game shop (every booster, no era), standard grading ({GradingDesk.Turnaround} duels away); "
-                          + $"hours are DP at {string.Join(" / ", Bands.Select(b => $"{b:N0}"))} DP an hour");
+        var dpPerPull = GemTiers.DpPerPull(_catalog);
+        Console.WriteLine($"Rarity hunt study: {trials} trials a goal, post-game shop (every booster, no era), standard grading ({GradingDesk.Turnaround} duels away for a first "
+                          + $"submission, {GradingDesk.RegradeTurnaround} for a regrade); hours are DP at {string.Join(" / ", Bands.Select(b => $"{b:N0}"))} DP an hour; "
+                          + $"lines are flagged against RARITY-HUNT-SPEC section 6 (a mean {SpecMeanTolerance:P0} off, or a trial past the worst)");
         foreach (var h in _hunts)
         {
             var commonest = _printings.Commonest(h.Code, _cards.Get(h.Code)?.Alias ?? 0);
             int basis = Pricing.Basis(h.Top, commonest), spec = SpecBasis(h.Top);
-            int fee = GradingDesk.Fee(basis);
+            int fee = GradingDesk.Fee(basis), specFee = spec > 0 ? SpecFee(spec) : 0;
             Console.WriteLine();
             Console.WriteLine($"== {h.Name} ({h.Code}) at {h.Top}: basis {basis:N0} DP (section 5: {(spec > 0 ? $"{spec:N0}" : "no figure")}{(spec > 0 && spec != basis ? " -- OFF SPEC" : "")}), "
-                              + $"commonest {commonest}, grading fee {fee:N0} standard / {fee * 2:N0} express");
+                              + $"commonest {commonest}, grading fee {fee:N0} standard / {fee * 2:N0} express"
+                              + (specFee > 0 ? $" (spec 2.1: {specFee:N0}{(specFee != fee ? " -- OFF SPEC" : "")})" : ""));
 
             // 1. The order.
             var p0 = Fresh(0);
             var ordered = UsedMarket.Order(p0, h.Code, h.Top, 9999, _printings, _cards);
             int orderDp = Net(p0);
-            int specOrder = spec > 0 ? Pricing.Round5(spec * 1.5) : 0;
+            // A Starlight's order is the spec's 3,750 exactly (section 6); another rarity's is 1.5 x section 5's basis, within 10%.
+            bool starlight = h.Top == Rarity.StarlightRare;
+            int specOrder = starlight ? SpecStarlightOrder : spec > 0 ? Pricing.Round5(spec * 1.5) : 0;
+            bool orderOff = specOrder > 0 && (starlight ? orderDp != specOrder : Math.Abs(orderDp - specOrder) > specOrder / 10);
             Console.WriteLine($"  order Raw Near Mint: {orderDp:N0} DP{(ordered == null ? " (REFUSED)" : $", arrives Raw {Grades.Word(ordered.Shown)} (true {ordered.Grade})")}; "
-                              + $"section 5: {(specOrder > 0 ? $"{specOrder:N0}" : "1.5 x basis")}{(specOrder > 0 && Math.Abs(orderDp - specOrder) > specOrder / 10 ? " -- OFF SPEC" : "")}; hours {Hours(orderDp)}");
+                              + $"{(starlight ? "section 6" : "section 5")}: {(specOrder > 0 ? $"{specOrder:N0}{(starlight ? " exact" : "")}" : "1.5 x basis")}{(orderOff || ordered == null ? " -- OFF SPEC" : "")}; hours {Hours(orderDp)}");
             Console.WriteLine($"  three ordered copies for a deck: {3 * orderDp:N0} DP; hours {Hours(3 * orderDp)}");
 
-            // 2. Slab 9 from an order, and the regrade/crack costs.
+            // 2. Slab 9 from an order, then Gem Mint 10 from it (gem tries), and the regrade/crack costs, on the same trials.
             var slab9Dp = new List<int>();
             var slab9Tries = new List<int>();
-            int best = 0, reached = 0;
-            int crackDp = 0, slabValue = 0, crackedValue = 0;
+            var slab9Duels = new List<int>();
+            var gemDp = new List<int>();
+            var gemTries = new List<int>();
+            var gemDuels = new List<int>();
+            int reached = 0, gems = 0;
+            int crackDp = 0, slabValue = 0, crackedValue = 0, crackedTurnaround = 0;
             for (int i = 0; i < trials; i++)
             {
                 var p = Fresh(i);
                 var copy = UsedMarket.Order(p, h.Code, h.Top, 9999, _printings, _cards);
                 if (copy == null) continue;
-                int slab = GradeUntil(p, copy, 9, out int tries);
-                if (slab >= 9) { reached++; slab9Dp.Add(Net(p)); slab9Tries.Add(tries); }
+                int slab = GradeUntil(p, copy, 9, out int tries, out int duels);
+                if (slab < 9) continue;
+                reached++;
+                slab9Dp.Add(Net(p));
+                slab9Tries.Add(tries);
+                slab9Duels.Add(duels);
                 if (i == 0 && copy.IsSlab)
                 {
                     slabValue = p.Collection.Value(copy);
@@ -465,27 +491,59 @@ internal sealed class RarityHunter
                     GradingDesk.Crack(p, copy);
                     crackDp = Net(p) - before;
                     crackedValue = p.Collection.Value(copy);
+                    crackedTurnaround = GradingDesk.TurnaroundFor(copy);
                 }
+                // Gem tries: the slab 9 (or the Raw copy cracked out of it, Floor 9) is sent again until it slabs a 10.
+                if (GradeUntil(p, copy, 10, out int tries10, out int duels10) < 10) continue;
+                gems++;
+                gemDp.Add(Net(p));
+                gemTries.Add(tries10);
+                gemDuels.Add(duels + duels10);
             }
+            static string Line(IReadOnlyList<int> xs)
             {
-                // An ordered copy's ceiling: 200 regrades of one copy.
-                var p = Fresh(trials + 1);
-                var copy = UsedMarket.Order(p, h.Code, h.Top, 9999, _printings, _cards);
-                for (int k = 0; copy != null && k < 200; k++)
-                {
-                    GradingDesk.Submit(p, copy, true, _ => 0);
-                    best = Math.Max(best, copy.Slab);
-                }
+                if (xs.Count == 0) return "no trials";
+                var sorted = xs.OrderBy(x => x).ToList();
+                int P(double q) => sorted[Math.Min(sorted.Count - 1, (int)Math.Floor(q * sorted.Count))];
+                return $"mean {xs.Average():N0} / median {P(0.5):N0} / p90 {P(0.9):N0} / worst {sorted[^1]:N0}";
             }
-            Console.WriteLine($"  slab 9 from an order (standard): {reached}/{trials} reached; DP {Stats(slab9Dp)}{(h.Top == Rarity.StarlightRare ? "; section 5: about 29,000" + (slab9Dp.Count > 0 && Math.Abs(slab9Dp.Average() - 29000) > 29000 * 0.5 ? " -- OFF SPEC" : "") : "")}");
+            // The table's figures for this printing: a Starlight's as written, another premium rarity's scaled to its own fee and
+            // order (section 5's basis), none for a rarity section 5 doesn't price.
+            (int mean, int p90, int worst)? Expect((int mean, int p90, int worst) t) =>
+                starlight ? t : spec > 0 ? (SpecScaled(t.mean, specOrder, specFee), SpecScaled(t.p90, specOrder, specFee), SpecScaled(t.worst, specOrder, specFee)) : null;
+            string Against(IReadOnlyList<int> xs, int count, (int mean, int p90, int worst)? want)
+            {
+                if (want is not { } w) return "; section 6: no figure for this rarity";
+                var why = new List<string>();
+                if (count < trials) why.Add($"{trials - count} trials never got there");
+                if (xs.Count > 0 && Math.Abs(xs.Average() - w.mean) > w.mean * SpecMeanTolerance) why.Add($"mean {xs.Average() / w.mean - 1:+0%;-0%} off");
+                if (xs.Count > 0 && xs.Max() > w.worst) why.Add($"{xs.Count(x => x > w.worst)} trials past the worst");
+                return $"; section 6{(starlight ? "" : $" (scaled to a {specOrder:N0} order and {specFee:N0} fee)")}: mean {w.mean:N0} / p90 {w.p90:N0} / worst {w.worst:N0}"
+                       + (why.Count > 0 ? $" -- OFF SPEC ({string.Join(", ", why)})" : "");
+            }
+            Console.WriteLine($"  slab 9 from an order (standard): {reached}/{trials} reached; DP {Line(slab9Dp)}{Against(slab9Dp, reached, Expect(SpecSlab9))}");
             if (slab9Dp.Count > 0)
-                Console.WriteLine($"    tries {Stats(slab9Tries)}; hours {Hours(slab9Dp.Average())}; waiting {slab9Tries.Average() * GradingDesk.Turnaround:0} duels at the desk "
-                                  + $"({slab9Tries.Average() * GradingDesk.Turnaround / 6:0.0} h at 6 duels an hour); express instead: about {orderDp + slab9Tries.Average() * fee * 2:N0} DP, no wait");
-            Console.WriteLine($"    an ordered copy never slabs above {best} in 200 regrades (true {Grades.Fresh}: a Gem Mint 10 can't come from an order)");
+                Console.WriteLine($"    tries {Stats(slab9Tries)}; hours {Hours(slab9Dp.Average())}; waiting {slab9Duels.Average():0.0} duels at the desk "
+                                  + $"({slab9Duels.Average() / 6:0.0} h at 6 duels an hour); express instead: about {orderDp + slab9Tries.Average() * fee * 2:N0} DP, no wait");
+            // 2b. Gem Mint 10 from an order: the printing's tier (the file's, and spec 2.4's from its DP per pull), its gem odds. The
+            // target is the spec's tier's row (SpecTier, thresholds written here), so a wrong tier in gem-tiers.txt shows as OFF SPEC.
+            var probe = new CardCopy { Code = h.Code, Rarity = h.Top };
+            var tier = GemTiers.Current.Of(h.Code, h.Top);
+            double? dpp = dpPerPull.TryGetValue((h.Code, h.Top), out var d0) ? d0 : null;
+            var specTier = SpecTier(dpp);
+            var (oneIn, sureBy) = GradingDesk.GemOdds(probe);
+            Console.WriteLine($"  Gem Mint 10 from an order (standard to a 9, then gem tries to a 10): tier {tier} in {GemTiers.FileName} ({(dpp is { } dv ? $"{dv:N0} DP a pull" : "in no booster")}; "
+                              + $"spec 2.4: {specTier}{(specTier != tier ? " -- OFF SPEC (wrong tier)" : "")}), a 10 one try in {oneIn}, sure by try {sureBy}; {gems}/{trials} reached; "
+                              + $"DP {Line(gemDp)}{Against(gemDp, gems, Expect(SpecGem10(specTier)))}");
+            if (gemDp.Count > 0)
+                Console.WriteLine($"    tries for the 9 {Stats(slab9Tries)}; for the 10 {Stats(gemTries)}; duels at the desk {Stats(gemDuels)} "
+                                  + $"({GradingDesk.Turnaround} for the first submission, {GradingDesk.RegradeTurnaround} a regrade; {gemDuels.Average() / 6:0.0} h at 6 duels an hour); "
+                                  + $"hours {Hours(gemDp.Average())}");
             int SlabV(int grade) => Pricing.V(new CardCopy { Code = h.Code, Rarity = h.Top, Grade = grade, Slab = grade }, commonest);
-            Console.WriteLine($"  crack a slab: {crackDp:N0} DP; its value {slabValue:N0} -> {crackedValue:N0} Raw; each regrade costs the full fee ({fee:N0}) and {GradingDesk.Turnaround} duels; "
+            Console.WriteLine($"  crack a slab: {crackDp:N0} DP; its value {slabValue:N0} -> {crackedValue:N0} Raw; each regrade costs the full fee ({fee:N0}) and is back in "
+                              + $"{crackedTurnaround} duel{(crackedTurnaround == 1 ? "" : "s")} (a first submission {GradingDesk.Turnaround}); "
                               + $"slab 9 worth {SlabV(9):N0}, slab 10 {SlabV(10):N0} (Pricing.V; section 5: 2x and 6x basis = {2 * basis:N0} and {6 * basis:N0})"
-                              + (SlabV(9) != 2 * basis || SlabV(10) != 6 * basis ? " -- OFF SPEC" : ""));
+                              + (SlabV(9) != 2 * basis || SlabV(10) != 6 * basis || slabValue > 0 && crackedTurnaround != 1 ? " -- OFF SPEC" : ""));
 
             // 3. Gem Mint 10 by pulling, then grading.
             if (BestSet(_catalog, h.Code, h.Top, 9999) is not { } bestSet)
@@ -498,6 +556,7 @@ internal sealed class RarityHunter
                 var gradeDp = new List<int>();
                 var refunds = new List<int>();
                 var gradeTries = new List<int>();
+                var gradeDuels = new List<int>();
                 var censored = new List<int>();
                 int fails = 0;
                 // A pull at a foil rarity reads Mint (true 9 or 10) this often (Grades' foil odds).
@@ -521,12 +580,13 @@ internal sealed class RarityHunter
                     }
                     if (mint == null) { fails++; censored.Add(Net(p)); continue; }
                     int afterPacks = Net(p);
-                    int slab = GradeUntil(p, mint, 10, out int tries);
+                    int slab = GradeUntil(p, mint, 10, out int tries, out int duels);
                     if (slab < 10) { fails++; censored.Add(Net(p)); continue; }
                     total.Add(Net(p));
                     packsList.Add(packs);
                     gradeDp.Add(Net(p) - afterPacks);
                     gradeTries.Add(tries);
+                    gradeDuels.Add(duels);
                     refunds.Add(p.DpEarned.GetValueOrDefault(Ledger.PackRefund) - refund0);
                 }
                 Console.WriteLine($"  Gem Mint 10 by pulling {set.Info.Code} ({set.Info.Name}, {set.Year}, {set.Price} DP a pack; {h.Top} 1 in {1 / bestSet.perPack:N0} packs; "
@@ -543,7 +603,7 @@ internal sealed class RarityHunter
                     Console.WriteLine($"    DP net (4th-copy refunds taken off) {Stats(total)}; hours {Hours(total.Average())}");
                     Console.WriteLine($"    DP before refunds: mean {packsList.Average() * set.Price + gradeDp.Average():N0} = {Hours(packsList.Average() * set.Price + gradeDp.Average())} h (section 5 counts this){specGem}");
                     Console.WriteLine($"    packs {Stats(packsList)}; pack refunds back {Stats(refunds)}; grading {Stats(gradeDp)} DP in {Stats(gradeTries)} tries "
-                                      + $"({gradeTries.Average() * GradingDesk.Turnaround:0} duels at the desk)");
+                                      + $"({gradeDuels.Average():0} duels at the desk)");
                     double boxed = total.Average() - packsList.Average() * set.Price * ShopPrices.BoxDiscount;
                     Console.WriteLine($"    in boxes instead (only when the set is on the featured shelf; {ShopPrices.BoxDiscount:P0} off, computed): about {boxed:N0} DP; hours {Hours(boxed)}");
                 }

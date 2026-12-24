@@ -867,7 +867,8 @@ public static class CampaignTest
         int regraded = GradingDesk.Submit(grader, mine, express: true, none);
         Check($"crack (free) and resubmit express (twice the fee): back now at {regraded}, never below the cracked {floor}",
             regraded >= floor && mine.Slab == regraded && !mine.AtDesk);
-        // The odds: over many copies, the true grade 75%, one higher 10%, one lower 15%.
+        // The odds: over many copies, the true grade 75%, one higher 10%, one lower 15%. The grade roll's own odds: each copy
+        // starts a clean notebook page, so Odile's sure try for a 9 (every 20th try of one printing, JAK-160) never lifts one.
         int same = 0, higher = 0, lower = 0;
         var odds = new Profile { Dp = 10000000 };
         for (int i = 0; i < 4000; i++)
@@ -875,13 +876,14 @@ public static class CampaignTest
             var c = Copy(1, Rarity.Common, 5, paid: 10, id: i + 1);
             c.Seed = Hash.Mix(99, (uint)i);
             odds.Collection.Insert(c);
+            odds.Notebook.Set(c.Code, c.Rarity, default);
             int got = GradingDesk.Submit(odds, c, express: true, none);
             if (got == 5) same++; else if (got == 6) higher++; else if (got == 4) lower++;
         }
         Check($"grading odds over 4,000 copies: {same / 40.0:0}% true grade, {higher / 40.0:0}% one higher, {lower / 40.0:0}% one lower",
             Math.Abs(same / 4000.0 - 0.75) < 0.03 && Math.Abs(higher / 4000.0 - 0.10) < 0.02 && Math.Abs(lower / 4000.0 - 0.15) < 0.02);
-        Check("the fee goes by value, never grade: 100 / 300 / 1,000 / 2,500",
-            GradingDesk.Fee(40) == 100 && GradingDesk.Fee(400) == 300 && GradingDesk.Fee(1500) == 1000 && GradingDesk.Fee(2500) == 2500);
+        Check("the fee goes by value, never grade: 100 / 300 / 1,000 / 1,000 (a Starlight's is 1,000 since JAK-160)",
+            GradingDesk.Fee(40) == 100 && GradingDesk.Fee(400) == 300 && GradingDesk.Fee(1500) == 1000 && GradingDesk.Fee(2500) == 1000);
         var deckNeeds = Profile.New(starter, cards, printings);
         deckNeeds.Dp = 100000;
         var needed = deckNeeds.Collection.All.First();

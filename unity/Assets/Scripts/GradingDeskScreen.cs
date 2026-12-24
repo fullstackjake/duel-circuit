@@ -42,6 +42,8 @@ namespace YgoCampaign.Game
         private float _armedAt;
         private RectTransform? _overlay;
         private readonly Queue<CardCopy> _reveals = new Queue<CardCopy>();
+        /// <summary>The notebook's word on each queued reveal's try (Odile's line at the label).</summary>
+        private readonly Dictionary<CardCopy, TryNote> _revealNotes = new Dictionary<CardCopy, TryNote>();
         /// <summary>Sell spares' confirm (SellSpares.cs) and the Sell tab's "Spares only" chip (KEEP-COPIES-UI 3-4).</summary>
         private readonly SparesConfirm _sparesConfirm = new SparesConfirm();
         private bool _sparesOnly;
@@ -346,21 +348,26 @@ namespace YgoCampaign.Game
                 // A keepsake never goes to Gauge & Gilt (JAK-42): no odds, and its speed cards and buttons are greyed (JAK-43).
                 bool keepsake = copy.IsKeepsake;
                 // What comes back: the odds (a Raw copy's never show its number).
-                if (!keepsake) {
-                Ui.Text(Ui.Box(_detail, 300, 190, 600, 20), "WHAT COMES BACK", TextRole.Caption, new Color(1, 1, 1, 0.5f), TextAnchor.MiddleLeft).name = "Odds";
-                var parts = copy.IsSlab
-                    ? new[] { (100 - GradingDesk.OddsHigher, $"stays {copy.Slab}: {100 - GradingDesk.OddsHigher}%", "#C9A04A"), (GradingDesk.OddsHigher, $"{Math.Min(10, copy.Slab + 1)}: {GradingDesk.OddsHigher}%", "#7BD88F") }
-                    : new[] { (GradingDesk.OddsLower, $"one lower {GradingDesk.OddsLower}%", "#5A6478"), (GradingDesk.OddsSame, $"its true grade {GradingDesk.OddsSame}%", "#C9A04A"), (GradingDesk.OddsHigher, $"one higher {GradingDesk.OddsHigher}%", "#7BD88F") };
-                float bx = 300;
-                foreach (var (pct, label, color) in parts)
+                if (!keepsake)
                 {
-                    float w = 600 * pct / 100f;
-                    Ui.Image(Ui.Box(_detail, bx, 214, w - 2, 28), Ui.Hex(color)).raycastTarget = false;
-                    var l = Ui.Text(Ui.Box(_detail, bx, 246, Math.Max(w, 120), 20), label, TextRole.Caption, Color.white, TextAnchor.MiddleLeft);
-                    l.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    bx += w;
-                }
-                if (copy.IsSlab) Ui.Text(Ui.Box(_detail, 300, 268, 600, 20), $"never lower than {copy.Slab}", TextRole.Caption, new Color(0.8f, 0.83f, 0.9f), TextAnchor.MiddleLeft);
+                    Ui.Text(Ui.Box(_detail, 300, 190, 600, 20), "WHAT COMES BACK", TextRole.Caption, new Color(1, 1, 1, 0.5f), TextAnchor.MiddleLeft).name = "Odds";
+                    var (parts, caption) = OddsFor(copy);
+                    float bx = 300;
+                    for (int i = 0; i < parts.Length; i++)
+                    {
+                        var (pct, label, color) = parts[i];
+                        float w = 600 * pct / 100f;
+                        var seg = Ui.Box(_detail, bx, 214, w - 2, 28);
+                        seg.name = "OddsBar";
+                        Ui.Image(seg, Ui.Hex(color)).raycastTarget = false;
+                        var l = Ui.Text(Ui.Box(_detail, bx, 246, Math.Max(w, 120), 20), label, TextRole.Caption, Color.white, TextAnchor.MiddleLeft);
+                        l.horizontalOverflow = HorizontalWrapMode.Overflow;
+                        l.name = "OddsLabel";
+                        bx += w;
+                    }
+                    if (caption.Length > 0)
+                        Ui.Text(Ui.Box(_detail, 300, 268, 650, 20), caption, TextRole.Caption, new Color(0.8f, 0.83f, 0.9f), TextAnchor.MiddleLeft).name = "OddsCaption";
+                    Notebook(copy);
                 }
 
                 // Standard or express.
@@ -374,13 +381,16 @@ namespace YgoCampaign.Game
                     Ui.Image(card, lit ? Ui.Hex("#C9A04A") : Ui.Hex("#1E2535"));
                     var inner = Ui.Box(card, 2, 2, 296, 92);
                     Ui.Image(inner, lit ? Ui.Hex("#2A2418") : Ui.Hex("#1E2535"));
-                    var t = Ui.Text(inner, $"<b>{(express ? "Express" : "Standard")}</b> · {fee:N0} DP\n<size=14>{(express ? "back now" : $"back after {GradingDesk.Turnaround} duels")}</size>", TextRole.Body, keepsake ? new Color(1, 1, 1, 0.4f) : Color.white);
+                    // A first submission is away 3 duels, a regrade (a copy that has been in a slab) 1 (JAK-160). A keepsake's greyed
+                    // cards stay as they were (it never goes to the desk).
+                    int duels = keepsake ? GradingDesk.Turnaround : GradingDesk.TurnaroundFor(copy);
+                    var t = Ui.Text(inner, $"<b>{(express ? "Express" : "Standard")}</b> · {fee:N0} DP\n<size=14>{(express ? "back now" : $"back after {duels} duel{(duels == 1 ? "" : "s")}")}</size>", TextRole.Body, keepsake ? new Color(1, 1, 1, 0.4f) : Color.white);
                     t.supportRichText = true;
                     if (!keepsake) Ui.Clickable(card, () => { _express = express; Show(_tab); }, style: HoverStyle.Tile);
                 }
-                Ui.Text(Ui.Box(_detail, 30, 500, 920, 20), "Fee by value: under 300 → 100 · under 900 → 300 · under 2,000 → 1,000 · 2,000 and up → 2,500", TextRole.Caption, new Color(0.6f, 0.65f, 0.75f), TextAnchor.MiddleLeft);
+                Ui.Text(Ui.Box(_detail, 30, 500, 920, 20), "Fee by value: under 300 → 100 · under 900 → 300 · 900 and up → 1,000", TextRole.Caption, new Color(0.6f, 0.65f, 0.75f), TextAnchor.MiddleLeft);
 
-                var blocked = GradingDesk.Blocked(Profile, copy, _express, _state.NeededByDecks);
+                var blocked = DeskBlocked(copy);
                 int cost = GradingDesk.FeeFor(Collection, copy, _express);
                 var decks = _state.DecksUsing(copy.Code);
                 if (blocked == null && decks.Count > 0 && !_express)
@@ -418,6 +428,80 @@ namespace YgoCampaign.Game
             AtTheDesk();
         }
 
+        /// <summary>
+        /// WHAT COMES BACK for a copy that isn't a keepsake (RARITY-HUNT-SPEC 4): the bar's segments (per cent, label, colour)
+        /// and its caption. A Raw copy's never show its number; a gem try (a slab 9, or Raw cracked out of one) shows the gem
+        /// roll's "1 in N" (at least 8% wide), or "10: sure" when the notebook's next try is the sure one.
+        /// </summary>
+        private (( float pct, string label, string color)[] parts, string caption) OddsFor(CardCopy copy)
+        {
+            const string Grey = "#5A6478", Gold = "#C9A04A", Green = "#7BD88F";
+            if (GradingDesk.GemTry(copy))
+            {
+                var (oneIn, sureBy) = GradingDesk.GemOdds(copy);
+                if (GradingDesk.SureNext(Profile, copy))
+                    return (new[] { (100f, "10: sure", Green) }, $"Odile's notebook: try {GradingDesk.NextGemTry(Profile, copy)} is the sure one.");
+                float gem = Math.Max(8f, 100f / oneIn);
+                return (new[] { (100 - gem, "stays 9", Gold), (gem, $"10: 1 in {oneIn}", Green) },
+                    $"Gem roll, tier {GradingDesk.Tier(copy)}: 1 in {oneIn} a try on top of the card's own chance. Never lower than 9.");
+            }
+            // A slab 10 (or a cracked 10: it always comes back 10).
+            if (copy.Slab >= 10 || copy.Floor >= 10) return (new[] { (100f, "stays 10", Gold) }, "");
+            if (copy.IsSlab)
+                return (new[] { ((float)(100 - GradingDesk.OddsHigher), $"stays {copy.Slab}: {100 - GradingDesk.OddsHigher}%", Gold), ((float)GradingDesk.OddsHigher, $"{copy.Slab + 1}: {GradingDesk.OddsHigher}%", Green) },
+                    $"never lower than {copy.Slab}");
+            return (new[] { ((float)GradingDesk.OddsLower, $"one lower {GradingDesk.OddsLower}%", Grey), ((float)GradingDesk.OddsSame, $"its true grade {GradingDesk.OddsSame}%", Gold), ((float)GradingDesk.OddsHigher, $"one higher {GradingDesk.OddsHigher}%", Green) },
+                copy.Floor > 0 ? $"never lower than {copy.Floor}" : "");
+        }
+
+        /// <summary>
+        /// ODILE'S NOTEBOOK (RARITY-HUNT-SPEC 4), between the odds and the speed cards: this printing's next try for a 9 (until
+        /// the copy has slabbed a 9) and its next gem try, a thin bar under the line that applies. Its words come from the
+        /// notebook's counts and the copy's slab history only, never its true grade.
+        /// </summary>
+        private void Notebook(CardCopy copy)
+        {
+            var T = UiTheme.Current;
+            var block = Ui.Box(_detail, 300, 294, 650, 100);
+            block.name = "Notebook";
+            DebugNotebookFill = -1; // (every path: a 10 draws no bar)
+            Ui.Text(Ui.Box(block, 0, 0, 650, 20), $"ODILE'S NOTEBOOK · {Rarities.Name(copy.Rarity)}", TextRole.Caption, new Color(1, 1, 1, 0.5f), TextAnchor.MiddleLeft).name = "NotebookTitle";
+            float y = 24;
+            if (copy.Slab >= 10 || copy.Floor >= 10)
+            {
+                Ui.Text(Ui.Box(block, 0, y, 650, 20), "Gem Mint. Nothing left to chase on this copy.", TextRole.Caption, T.TextMuted, TextAnchor.MiddleLeft).name = "NotebookLine";
+                return;
+            }
+            bool gemTry = GradingDesk.GemTry(copy);
+            void Line(string words, bool bar, int next, int sureBy)
+            {
+                Ui.Text(Ui.Box(block, 0, y, 650, 20), words, TextRole.Caption, T.TextMuted, TextAnchor.MiddleLeft).name = "NotebookLine";
+                y += 22;
+                if (bar)
+                {
+                    var track = Ui.Box(block, 0, y, 600, 4);
+                    track.name = "NotebookBar";
+                    Ui.Image(track, Ui.Hex("#3A4256")).raycastTarget = false;
+                    float filled = Mathf.Clamp01((next - 1) / (float)sureBy);
+                    if (filled > 0) Ui.Image(Ui.Box(track, 0, 0, 600 * filled, 4), T.Gold).raycastTarget = false;
+                    DebugNotebookFill = filled;
+                }
+                y += bar ? 12 : 4;
+            }
+            if (Math.Max(copy.Floor, copy.Slab) < 9)
+            {
+                int next = GradingDesk.NextNineTry(Profile, copy);
+                Line($"To a 9: try {next} of {GradingDesk.NineSureBy} next · 1 in {GradingDesk.NineOneIn} a try for a Near Mint 8 · try {GradingDesk.NineSureBy} is sure",
+                    !gemTry, next, GradingDesk.NineSureBy);
+            }
+            var (oneIn, sure) = GradingDesk.GemOdds(copy);
+            int gem = GradingDesk.NextGemTry(Profile, copy);
+            Line($"To a 10: tier {GradingDesk.Tier(copy)} · try {gem} of {sure} next · 1 in {oneIn} a try once it has slabbed a 9 · try {sure} is sure", gemTry, gem, sure);
+        }
+
+        /// <summary>For checks: the notebook bar's fill (0-1) as last drawn; -1 when no bar was drawn.</summary>
+        public float DebugNotebookFill { get; private set; } = -1;
+
         private string SetCode(CardCopy copy)
         {
             // The copy's own printing when it's recorded (card versions, phase 2), else its card's first at that rarity.
@@ -437,14 +521,21 @@ namespace YgoCampaign.Game
             {
                 var copy = away[i];
                 var row = Ui.Box(_detail, 30, 676 + i * 62, 920, 56);
+                row.name = $"Desk:{copy.Id}";
                 Ui.Image(row, Ui.Hex("#1E2535"));
                 var info = _cards.Get(copy.Code);
                 Thumb(row, new Vector2(-460 + 24, 0), new Vector2(34, 50), copy, info);
                 int left = GradingDesk.DuelsLeft(Profile, copy);
                 bool ready = GradingDesk.IsReady(Profile, copy);
                 Ui.Text(Ui.Box(row, 52, 0, 520, 56), $"{info?.Name}\n<size=14>{(ready ? "Ready" : $"Standard · back in {left} duel{(left == 1 ? "" : "s")}")}</size>", TextRole.Small, Color.white, TextAnchor.MiddleLeft).supportRichText = true;
-                for (int p = 0; p < GradingDesk.Turnaround; p++)
-                    Ui.Image(Ui.Box(row, 600 + p * 20, 21, 14, 14), p < GradingDesk.Turnaround - left ? Ui.Hex("#C9A04A") : Ui.Hex("#3A4256")).raycastTarget = false;
+                // A pip a duel of its turnaround (3 a first submission, 1 a regrade; an old save's longer wait shows whole).
+                int pips = Math.Max(GradingDesk.TurnaroundFor(copy), left);
+                for (int p = 0; p < pips; p++)
+                {
+                    var pip = Ui.Image(Ui.Box(row, 600 + p * 20, 21, 14, 14), p < pips - left ? Ui.Hex("#C9A04A") : Ui.Hex("#3A4256"));
+                    pip.raycastTarget = false;
+                    pip.name = p < pips - left ? "PipDone" : "Pip";
+                }
                 if (ready) Ui.BoxButton(row, 770, 8, 140, 40, "Collect", () => Collect(copy), TextRole.Label).targetGraphic.color = Ui.Hex("#B8432F");
             }
             if (away.Count > 2) Ui.Text(Ui.Box(_detail, 30, 800, 920, 20), $"…and {away.Count - 2} more", TextRole.Caption, new Color(0.6f, 0.65f, 0.75f), TextAnchor.MiddleLeft);
@@ -459,23 +550,35 @@ namespace YgoCampaign.Game
             return false;
         }
 
+        /// <summary>
+        /// A Gem Mint 10 (a slab 10, or Raw cracked out of one) always comes back 10: its Submit is greyed with this line, so no
+        /// fee goes on a regrade that can't change it (fix round of JAK-160). Cracking it stays free.
+        /// </summary>
+        internal const string GemMintLine = "Gem Mint: it always comes back 10. Nothing left to chase.";
+
+        /// <summary>Why the selected copy can't go in: the desk's own refusal, else a Gem Mint 10's line (null: it can).</summary>
+        private string? DeskBlocked(CardCopy copy) =>
+            GradingDesk.Blocked(Profile, copy, _express, _state.NeededByDecks) ?? (copy.Slab >= 10 || copy.Floor >= 10 ? GemMintLine : null);
+
         private void Submit(CardCopy copy, string key)
         {
-            var blocked = GradingDesk.Blocked(Profile, copy, _express, _state.NeededByDecks);
+            var blocked = DeskBlocked(copy);
             if (blocked != null) { Say(blocked); Sounds.Play("error"); return; }
             if (!Arm(key)) return;
             var info = _cards.Get(copy.Code);
+            var note = _express ? NoteBefore(copy) : default;
             int slab = GradingDesk.Submit(Profile, copy, _express, _state.NeededByDecks);
             _state.Save();
             Sounds.Play("click");
             if (slab > 0)
             {
                 Say($"Express. Let's see your {info?.Name}.");
-                Reveal(copy);
+                Reveal(copy, note);
             }
             else
             {
-                Say($"Your {info?.Name} goes in the case room. Come back in {GradingDesk.Turnaround} duels.");
+                int left = GradingDesk.DuelsLeft(Profile, copy);
+                Say($"Your {info?.Name} goes in the case room. Come back in {left} duel{(left == 1 ? "" : "s")}.");
                 _selected = null;
                 Show(_tab);
             }
@@ -499,9 +602,32 @@ namespace YgoCampaign.Game
 
         private void Collect(CardCopy copy)
         {
+            var note = GradingDesk.IsReady(Profile, copy) ? NoteBefore(copy) : default;
             if (GradingDesk.Collect(Profile, copy) <= 0) return;
             _state.Save();
-            Reveal(copy);
+            Reveal(copy, note);
+        }
+
+        /// <summary>
+        /// What Odile's notebook said of a try, taken just before it is graded (an express submit, a standard collect): a gem
+        /// try or not, the notebook's sure one or not (<see cref="GradingDesk.SureNext"/>), and the gem try's number and sure-by.
+        /// Only the reveal's words use it, after the slab shows its number.
+        /// </summary>
+        private struct TryNote { public bool Taken, Gem, Sure; public int Try, SureBy; }
+
+        private TryNote NoteBefore(CardCopy copy) => new TryNote
+        {
+            Taken = true, Gem = GradingDesk.GemTry(copy), Sure = GradingDesk.SureNext(Profile, copy),
+            Try = GradingDesk.NextGemTry(Profile, copy), SureBy = GradingDesk.GemOdds(copy).sureBy,
+        };
+
+        /// <summary>Odile's word at a reveal (RARITY-HUNT-SPEC 4): the notebook's sure tries and a gem try that missed have their own.</summary>
+        private static string RevealLine(CardCopy copy, TryNote note)
+        {
+            if (note.Taken && note.Gem && note.Sure && copy.Slab >= 10) return "Gem Mint. My notebook said this one was due.";
+            if (note.Taken && !note.Gem && note.Sure && copy.Slab == 9) return "Mint. My notebook said it was time.";
+            if (note.Taken && note.Gem && copy.Slab == 9) return $"Still a 9. Try {note.Try} of {note.SureBy} in my notebook.";
+            return copy.Slab >= 10 ? "Gem Mint. I don't say that often." : copy.Slab >= 9 ? "Mint. A clean card." : copy.Slab >= 7 ? "Near Mint. Honest wear." : "It is what it is. The slab keeps it that way.";
         }
 
         /// <summary>For checks: crack clicks refused (a keepsake).</summary>
@@ -548,16 +674,57 @@ namespace YgoCampaign.Game
         public void DebugSelect(CardCopy copy) { _selected = copy; Show(_tab); }
         public void DebugSubmit(CardCopy copy) => Submit(copy, $"grade:{copy.Id}:{_express}");
         public void DebugCrack(CardCopy copy) => Crack(copy, $"crack:{copy.Id}");
+        /// <summary>For checks: picks Standard or Express (a click on its speed card).</summary>
+        public void DebugExpress(bool express) { _express = express; Show(_tab); }
+        /// <summary>For checks: the at-the-desk row's Collect button.</summary>
+        public void DebugCollect(CardCopy copy) => Collect(copy);
+
+        private static string NoTags(string s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", "<.*?>", "");
+        private IEnumerable<Text> NamedTexts(string name) => _detail.GetComponentsInChildren<Text>().Where(t => t.name == name || t.transform.parent?.name == name);
+
+        /// <summary>For checks: ODILE'S NOTEBOOK's lines, title first, joined by "\n" ("" when the block isn't shown).</summary>
+        public string DebugNotebookText =>
+            _detail.GetComponentsInChildren<RectTransform>().FirstOrDefault(r => r.name == "Notebook") is RectTransform block
+                ? string.Join("\n", block.GetComponentsInChildren<Text>().Select(t => NoTags(t.text))) : "";
+        /// <summary>For checks: the notebook bars drawn.</summary>
+        public int DebugNotebookBars => _detail.GetComponentsInChildren<RectTransform>().Count(r => r.name == "NotebookBar");
+        /// <summary>For checks: WHAT COMES BACK's segment labels (left to right) and its caption ("" when none).</summary>
+        public (List<string> labels, string caption) DebugOdds =>
+            (NamedTexts("OddsLabel").Select(t => NoTags(t.text)).ToList(), NamedTexts("OddsCaption").Select(t => NoTags(t.text)).FirstOrDefault() ?? "");
+        /// <summary>For checks: the odds bar segments' widths (px of the bar's 600), left to right.</summary>
+        public List<float> DebugOddsWidths =>
+            _detail.GetComponentsInChildren<RectTransform>().Where(r => r.name == "OddsBar").Select(r => r.rect.width + 2).ToList();
+        /// <summary>For checks: the speed cards' words (Standard, Express), one line each (no markup, the line break as " / ").</summary>
+        public (string standard, string express) DebugSpeedCards
+        {
+            get
+            {
+                string Of(string name) => _detail.GetComponentsInChildren<RectTransform>().FirstOrDefault(r => r.name == name)?.GetComponentInChildren<Text>() is Text t ? NoTags(t.text).Replace("\n", " / ") : "";
+                return (Of("Standard"), Of("Express"));
+            }
+        }
+        /// <summary>For checks: the fee caption under the speed cards.</summary>
+        public string DebugFeeCaption => _detail.GetComponentsInChildren<Text>().Select(t => t.text).FirstOrDefault(t => t.StartsWith("Fee by value")) ?? "";
+        /// <summary>For checks: a copy's row at the desk: its pips, the gold ones, and its words ("" pips -1 when it has no row).</summary>
+        public (int pips, int done, string words) DebugDeskRow(CardCopy copy)
+        {
+            var row = _detail.GetComponentsInChildren<RectTransform>().FirstOrDefault(r => r.name == $"Desk:{copy.Id}");
+            if (row == null) return (-1, 0, "");
+            var rts = row.GetComponentsInChildren<RectTransform>();
+            int done = rts.Count(r => r.name == "PipDone");
+            return (done + rts.Count(r => r.name == "Pip"), done, string.Join(" | ", row.GetComponentsInChildren<Text>().Select(t => NoTags(t.text).Replace("\n", " / ")).Where(t => t.Length > 0)));
+        }
 
         /// <summary>A slab came back (collected, or express): the Album's stamps it meets (a first slab, a Gem Mint), told after Odile's word.</summary>
         private string _stampNote = "";
 
         // ---- The reveal: a slab comes back, number first -------------------------------------------------
 
-        private void Reveal(CardCopy copy)
+        private void Reveal(CardCopy copy, TryNote note = default)
         {
             int stamps = _state.CheckStamps().Count;
             if (stamps > 0) _stampNote = CampaignState.StampClause(stamps);
+            _revealNotes[copy] = note;
             _reveals.Enqueue(copy);
             if (_overlay == null) StartCoroutine(PlayReveals());
         }
@@ -567,6 +734,8 @@ namespace YgoCampaign.Game
             while (_reveals.Count > 0)
             {
                 var copy = _reveals.Dequeue();
+                var note = _revealNotes.TryGetValue(copy, out var n) ? n : default;
+                _revealNotes.Remove(copy);
                 var info = _cards.Get(copy.Code);
                 _overlay = Ui.Stretched("Reveal", _root, Vector2.zero, Vector2.one);
                 Ui.Image(_overlay, new Color(0, 0, 0, 0.78f));
@@ -593,7 +762,7 @@ namespace YgoCampaign.Game
                     var worth = Ui.Text(Ui.Placed("Worth", overlay, new Vector2(0, -300), new Vector2(900, 30)),
                         $"Worth now <color=#FFC940>{Collection.Value(copy):N0} DP</color>", TextRole.Body, Color.white);
                     worth.supportRichText = true;
-                    Say(copy.Slab >= 10 ? "Gem Mint. I don't say that often." : copy.Slab >= 9 ? "Mint. A clean card." : copy.Slab >= 7 ? "Near Mint. Honest wear." : "It is what it is. The slab keeps it that way.");
+                    Say(RevealLine(copy, note));
                     if (_stampNote.Length > 0) { _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{_stampNote}</color>"; _stampNote = ""; }
                     Ui.BoxButton(overlay, 760, 960, 400, 60, _reveals.Count > 0 ? $"Next slab ({_reveals.Count} left)" : "To collection", () => _revealDone = true, TextRole.Label).targetGraphic.color = Ui.Hex("#B8432F");
                 });
