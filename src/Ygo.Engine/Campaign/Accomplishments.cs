@@ -69,12 +69,18 @@ namespace Ygo.Engine.Campaign
         public IReadOnlyList<string> Days = Array.Empty<string>();
         /// <summary>Whether it has a repeat reward (repeat pay counts it as eligible).</summary>
         public bool Repeats => Repeat.Count > 0;
+        /// <summary>Its own repeat amount (the <c>repeat: dp:</c> reward), 0 when it has none.</summary>
+        public int RepeatDp => Repeat.Where(r => r.Kind == "dp").Sum(r => r.Amount);
     }
 
     public sealed class TitleDef { public string Id = "", Text = ""; }
 
-    /// <summary>The repeat pay's numbers (the data's <c>rule:</c> lines).</summary>
-    public sealed class AccRules { public int Unit = 25, Slots = 3, Share = 2; public bool RepeatRematches = true; }
+    /// <summary>
+    /// The repeat pay's numbers (the data's <c>rule:</c> lines): <see cref="Unit"/> is the step every <c>repeat: dp:</c> amount is a
+    /// multiple of and the cap rounds down to; <see cref="Slots"/> how many repeats a win can pay; <see cref="Share"/> the cap as a
+    /// part of the win's DP (1: the whole win, 2: half).
+    /// </summary>
+    public sealed class AccRules { public int Unit = 25, Slots = 4, Share = 1; public bool RepeatRematches = true; }
 
     /// <summary>One thing a duel earned: a first-time (<see cref="First"/>), a repeat, or a career tier (<see cref="Tier"/> &gt; 0).</summary>
     public sealed class AccEarned
@@ -209,6 +215,12 @@ namespace Ygo.Engine.Campaign
                     if (d.Need.Count == 0) _problems.Add($"{d.Id}: need: missing");
                 }
                 if (d.Repeat.Count > 0 && d.Scope != AccScope.Duel) _problems.Add($"{d.Id}: repeat: on a {Scope(d.Scope)} entry");
+                // A card: stunt (ECONOMY-TARGETS 4): your own deck's plays in a duel you won.
+                if (d.Need.Any(IsCardCheck))
+                {
+                    if (d.Scope != AccScope.Duel) _problems.Add($"{d.Id}: card: on a {Scope(d.Scope)} entry (duel entries only)");
+                    if (!d.Need.Contains("won") || !d.Need.Contains("own")) _problems.Add($"{d.Id}: a card: entry needs won and own");
+                }
                 // A challenge pays calendar DP under the week cap: one dp: reward and nothing else.
                 if ((d.Scope == AccScope.Day || d.Scope == AccScope.Week) && d.Pays.Count == 1 && (d.Pays[0].Count != 1 || d.Pays[0][0].Kind != "dp"))
                     _problems.Add($"{d.Id}: a {Scope(d.Scope)} entry pays one dp: reward only");
@@ -297,10 +309,10 @@ namespace Ygo.Engine.Campaign
                 if (!_posters.Any(p => p.Id == id)) _problems.Add($"{def.Id}: poster:{id} has no poster: line");
             foreach (var (def, id) in titleRefs)
                 if (!_titles.Any(t => t.Id == id)) _problems.Add($"{def.Id}: title:{id} has no title: line");
-            // A repeat: amount is paid as rule: repeat-unit, so any other amount would be silently ignored: say so.
+            // Each entry repeats at its own amount, in steps of rule: repeat-unit (the cap rounds down to that step too).
             foreach (var d in _all)
                 foreach (var r in d.Repeat)
-                    if (r.Kind == "dp" && r.Amount != Rules.Unit) _problems.Add($"{d.Id}: repeat: dp:{r.Amount} isn't the repeat-unit ({Rules.Unit}): repeats pay by the rule: lines");
+                    if (r.Kind == "dp" && r.Amount % Rules.Unit != 0) _problems.Add($"{d.Id}: repeat: dp:{r.Amount} isn't a multiple of the repeat-unit ({Rules.Unit})");
             // How each poster is earned, for the Locker (read once every entry is in).
             foreach (var poster in _posters) poster.Unlock = UnlockText("poster", poster.Id);
         }
@@ -429,6 +441,14 @@ namespace Ygo.Engine.Campaign
         private static string? CheckProblem(string check)
         {
             if (Flags.Contains(check)) return null;
+            if (IsCardCheck(check))
+            {
+                var list = check.Substring(5).Split(',');
+                foreach (var c in list)
+                    if (!uint.TryParse(c, NumberStyles.None, CultureInfo.InvariantCulture, out var code) || code == 0)
+                        return c.Length == 0 ? $"an empty card in {check}" : $"{c} in {check} isn't a card id";
+                return list.Select(c => uint.Parse(c, CultureInfo.InvariantCulture)).Distinct().Count() == list.Length ? null : $"a card named twice in {check}";
+            }
             if (check.StartsWith("mode:", StringComparison.Ordinal))
             {
                 var list = check.Substring(5).Split(',');
@@ -448,6 +468,22 @@ namespace Ygo.Engine.Campaign
             if (key.StartsWith("day.", StringComparison.Ordinal)) return CareerStats.IsDayBucketKey(key.Substring(4));
             if (key.StartsWith("week.", StringComparison.Ordinal)) return CareerStats.IsWeekKey(key.Substring(5));
             return DuelStats.Keys.Contains(key);
+        }
+
+        private static bool IsCardCheck(string check) => check.StartsWith("card:", StringComparison.Ordinal);
+
+        /// <summary>
+        /// <c>card:&lt;id&gt;[,&lt;id&gt;...]</c>: you played one of the cards this duel (<see cref="DuelStats.Plays"/>: your own plays, by
+        /// base code, so every printing counts; a listed id that was renumbered reads as its new one). Only in a duel that ended
+        /// naturally, with your own deck (a loaner, lent or rental deck never meets it).
+        /// </summary>
+        private static bool PlayedAny(string check, DuelStats? s, DuelContext context)
+        {
+            if (s == null || context.End != DuelEnd.Natural || context.Loaner) return false;
+            foreach (var c in check.Substring(5).Split(','))
+                if (uint.TryParse(c, NumberStyles.None, CultureInfo.InvariantCulture, out var code) && code != 0
+                    && s.Plays.TryGetValue(s.Base(CardRenumbers.Current.Map(code)), out var n) && n > 0) return true;
+            return false;
         }
 
         /// <summary>"key&gt;=n", "key&lt;=n", "key==n".</summary>
@@ -561,15 +597,18 @@ namespace Ygo.Engine.Campaign
         public int FoundSecrets(Profile profile, AccScope scope) => _all.Count(d => d.Hidden && d.Scope == scope && IsEarned(profile, d));
 
         /// <summary>
-        /// Repeat pay (4.1) alone: min(slots x unit, half of the win's DP in units, unit x eligible). Reads no level, no
-        /// level-up and no EXP: only <see cref="DuelReward.WinDp"/> and, under <c>repeat-rematches no</c>, <see cref="DuelReward.FirstWin"/>.
+        /// Repeat pay alone (ECONOMY-TARGETS 4, choice c): the repeats met, each at its own amount, highest first, at most
+        /// <c>repeat-slots</c> of them, the total capped at the win's DP divided by <c>repeat-share</c> and rounded down to the
+        /// <c>repeat-unit</c>. Reads no level, no level-up and no EXP: only <see cref="DuelReward.WinDp"/> and, under
+        /// <c>repeat-rematches no</c>, <see cref="DuelReward.FirstWin"/>.
         /// </summary>
-        public int RepeatPay(DuelReward reward, int eligible)
+        public int RepeatPay(DuelReward reward, IEnumerable<int> amounts)
         {
             int unit = Rules.Unit, w = Math.Max(0, reward.WinDp);
-            int half = w / Rules.Share / unit * unit;
-            if (!Rules.RepeatRematches && !reward.FirstWin) half = 0;
-            return Math.Max(0, Math.Min(Rules.Slots * unit, Math.Min(half, unit * Math.Max(0, eligible))));
+            int cap = w / Rules.Share / unit * unit;
+            if (!Rules.RepeatRematches && !reward.FirstWin) cap = 0;
+            long sum = (amounts ?? Array.Empty<int>()).Where(a => a > 0).OrderByDescending(a => a).Take(Math.Max(0, Rules.Slots)).Sum(a => (long)a);
+            return (int)Math.Max(0, Math.Min(cap, sum));
         }
 
         // ---- The rules ---------------------------------------------------------------------------------
@@ -637,7 +676,7 @@ namespace Ygo.Engine.Campaign
             var metDuel = new List<string>();
             if (plays && won)
             {
-                int eligible = 0;
+                var amounts = new List<int>();
                 var repeats = new List<AccEarned>();
                 foreach (var d in _all)
                 {
@@ -657,14 +696,14 @@ namespace Ygo.Engine.Campaign
                     }
                     else
                     {
-                        if (d.Repeats) eligible++;
+                        if (d.Repeats) amounts.Add(d.RepeatDp);
                         repeats.Add(new AccEarned { Def = d, Rewards = d.Repeat.ToList() });
                     }
                 }
                 result.Earned.AddRange(repeats);
                 if (context.Reward != null)
                 {
-                    int repeat = RepeatPay(context.Reward, eligible);
+                    int repeat = RepeatPay(context.Reward, amounts);
                     profile.Earn(Ledger.AccomplishRepeat, repeat);
                     result.RepeatDp = repeat;
                 }
@@ -834,6 +873,11 @@ namespace Ygo.Engine.Campaign
                     case "newdeck": if (facts == null || !facts.NewDeck) return false; continue;
                     case "revenge": if (facts == null || !facts.Revenge) return false; continue;
                     case "bigevent": if (!context.BigEvent) return false; continue;
+                }
+                if (IsCardCheck(check))
+                {
+                    if (!PlayedAny(check, s, context)) return false;
+                    continue;
                 }
                 if (check.StartsWith("mode:", StringComparison.Ordinal))
                 {

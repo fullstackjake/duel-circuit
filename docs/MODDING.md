@@ -779,6 +779,37 @@ game's own `campaign` folder. **What is safe to change:** the entry, `pay` and `
 era, the sources, `first-title`, `sweep-pack`, the costs and weekdays, and Gus's lines. A new weekday for the rounds or the
 cut moves the whole cup, so run `--calendar-test` too.
 
+### Stunts: repeat pay and per-card stunts (data)
+
+A `duel` entry in `campaign/accomplishments.txt` pays its `pays:` the first time it is met. After that, its `repeat:
+dp:<n>` is its own repeat amount (JAK-154): 25 for a common stunt, 50 for a hard one, 100 for a rare one. `repeat: none`
+(or no `repeat:` line) means it never repeats. The `rule:` lines decide how a won duel pays its repeats:
+
+- `repeat-slots 4`: at most four repeats pay in one win, the highest amounts first.
+- `repeat-share 1`: the total is capped at the win's DP (`2` would cap it at half). The cap rounds down to `repeat-unit`.
+- `repeat-unit 25`: every repeat amount must be a multiple of it.
+
+Repeats pay only on a win that paid a win's DP (circuit, tag, guest, cup, final, Ladder). Locals, the alley, the Road and
+the Time Capsule pay none.
+
+**A per-card stunt** is a `need:` check `card:<id>[,<id>...]`: you played one of these cards this duel (summoned, set or
+activated; a monster effect from the hand alone is not a play). Any printing counts, because ids are compared by base
+card, and a renumbered id reads as its new one. Rules: a duel entry only, and its `need:` must also hold `won` and `own`;
+it counts only in a duel that ended naturally; ids are numbers, each named once. Write the list as a theme. The game
+picks no cards for the player.
+
+```
+acc: pot-luck | duel | Pot Luck
+text: Win with your own deck after playing a Pot Spell that draws cards
+need: won own card:55144522,35261759,49238328,67169062,98672567
+pays: dp:100
+repeat: dp:25
+```
+
+**After you edit.** Run `--career-test` and `--arbitrage --only Career`. The Scorebook's checks pin the shipped amounts
+(`CareerTest.DuelTable`), so changing a rating means changing the harness too. `--career-fit` measures what the
+ratings pay per won duel.
+
 ### Daily and weekly challenges (data)
 
 The challenges are `day` and `week` entries in `campaign/accomplishments.txt`, paid under three rules in `campaign/calendar.txt`.

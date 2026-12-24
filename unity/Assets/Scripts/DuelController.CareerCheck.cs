@@ -143,7 +143,7 @@ namespace YgoCampaign.Game
             var career = _campaign.Career;
             var circuits = _campaign.Circuits;
             Report($"accomplishments.txt loads: {career.All.Count} entries, {career.Titles.Count} titles, {career.Posters.Count} posters; problems: {career.Problems.Count} {string.Join("; ", career.Problems.Take(3))}",
-                career.All.Count(a => a.Scope == AccScope.Duel) == 26 && career.All.Count(a => a.Scope == AccScope.Career) == 24 && career.Problems.Count == 0);
+                career.All.Count(a => a.Scope == AccScope.Duel) == 29 && career.All.Count(a => a.Scope == AccScope.Career) == 24 && career.Problems.Count == 0);
 
             // ---- A fresh save (Profile.New: back-filled already), every scene seen, no level-ups in the way -------------------------
             _campaign.Start(CampaignState.Starters[1]);
