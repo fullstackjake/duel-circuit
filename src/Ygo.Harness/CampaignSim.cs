@@ -15,7 +15,8 @@ namespace Ygo.Harness;
 /// one, and fixes its deck when a circuit's ban list hits it. Prints every duel and a summary per circuit, so walls
 /// (matches that take many tries) and the DP economy show up. Each band ends with its DP ledger (earned by source,
 /// spent by sink, the share spent; plan step 11), and `--save &lt;mods folder&gt;` writes the champion's save at the
-/// Gauntlet clear for `--postgame-sim --load` and the app's -mods.
+/// Gauntlet clear for `--postgame-sim --load` and the app's -mods. `YGO_SIM_HUNT=&lt;n&gt;` (off by default) adds the rarity
+/// hunter (<see cref="RarityHunter"/>, JAK-157): n favourite cards chased to their top printing with a share of the DP.
 /// </summary>
 public static class CampaignSim
 {
@@ -66,6 +67,16 @@ public static class CampaignSim
         int CardsIn(IEnumerable<Grant> grants) => grants.Count(g => g.Copy != null || g.Kind == GrantKind.BountyToken);
         var style = pilot == "skilled" ? new Personality { Name = "Player", Skill = 0.9 } : new Personality { Name = "Player", Skill = 0.6 };
         Console.WriteLine($"Campaign playthrough: starter {starterName}, {pilot} pilot (skill {style.Skill}), seed {seed}");
+        // JAK-157: the rarity hunter (null unless YGO_SIM_HUNT or YGO_SIM_HUNT_STUDY is set). It watches the used market's pool
+        // as the app deals it (CampaignState.MarketPool: every Recipe Book deck's cards).
+        var hunter = RarityHunter.Favourites > 0 || RarityHunter.StudyTrials > 0
+            ? RarityHunter.FromEnvironment(cards, printings, catalog, RecipeBook.All(circuits).Select(r => r.Deck).Distinct().Where(deckFiles.ContainsKey)
+                .SelectMany(d => { var x = Deck.LoadYdk(deckFiles[d]); return x.Main.Concat(x.Extra); }).Select(c => Banlist.BaseCode(c, cards)).Distinct().OrderBy(c => c).ToList(),
+                deck, profile, seed)
+            : null;
+        if (hunter != null && RarityHunter.StudyTrials > 0) return hunter.Study(starter, seed);
+        // DP the shop leaves alone: the hunt fund (0 without the hunter, so the shopping is exactly as before).
+        int Free() => profile.Dp - (hunter?.Reserve(profile) ?? 0);
 
         int totalDuels = 0, packsSinceBuild = 0, rebuilds = 0;
         // The decks the player owns outright (a recipe finished from its collection), and the recipes already in it.
@@ -98,6 +109,7 @@ public static class CampaignSim
                 $"{u.Key.sink} {u.Value.copies} for {u.Value.dp:N0} DP ({(u.Value.copies > 0 ? $"{u.Value.dp / (double)u.Value.copies:N0} DP each" : "none useful")})"))));
             var built = builtLog.Where(b => b.band == ledgerBand).ToList();
             Console.WriteLine($"    decks finished: {(built.Count == 0 ? "(none)" : string.Join(", ", built.Select(b => $"{b.deck} at duel {b.duel}")))}");
+            hunter?.PrintBand(ledgerBand, profile);
             bandEarned = new Dictionary<string, int>(profile.DpEarned);
             bandSpent = new Dictionary<string, int>(profile.DpSpent);
             bandDpStart = profile.Dp;
@@ -198,6 +210,10 @@ public static class CampaignSim
                     if (winner == 0) wins++;
                     Console.WriteLine($"  [{circuit.Name}] match {mi + 1} vs {match.Character.Name} ({match.Deck}): "
                                       + $"{(winner == 0 ? "won" : winner == 1 ? "lost" : "draw")} (try {attempts}) · {reward.Summary} · {profile.Dp} DP");
+                    // The hunt takes its share and spends its fund before the shop sees the DP.
+                    // A deck's needs as the app counts them (CampaignState skips loaners): the main deck, the one played, the stable.
+                    hunter?.AfterDuel(profile, circuits.ShopYear(profile), code => new[] { deck }.Concat(pick.loaner ? Array.Empty<Deck>() : new[] { pick.deck }).Concat(stable)
+                        .Max(d => d.Main.Concat(d.Extra).Concat(d.Side).Count(c => Banlist.BaseCode(c, cards) == code)), totalDuels);
 
                     // Spend DP on packs, then see whether a deck rebuilt from the collection is better.
                     // Shop for a target: the strongest known deck you already own a good part of.
@@ -233,9 +249,9 @@ public static class CampaignSim
                     {
                         // Finish it outright when that's affordable, else recipe packs.
                         int packPrice = RecipeShop.PackPriceFor(target.Name, circuits);
-                        if (RecipeShop.CompletePrice(target, profile, list, shopYear, printings, cards, packPrice) is int price && price > 0 && price <= profile.Dp)
+                        if (RecipeShop.CompletePrice(target, profile, list, shopYear, printings, cards, packPrice) is int price && price > 0 && price <= Free())
                             bought += RecipeShop.Complete(target, profile, list, shopYear, printings, cards, packPrice) > 0 ? 1 : 0;
-                        while (profile.Dp >= packPrice && RecipeShop.Missing(target, profile, list, shopYear, printings, cards).Count > 0)
+                        while (Free() >= packPrice && RecipeShop.Missing(target, profile, list, shopYear, printings, cards).Count > 0)
                         {
                             RecipeShop.OpenPack(target, profile, list, shopYear, printings, cards, rng, packPrice);
                             bought++;
@@ -249,7 +265,7 @@ public static class CampaignSim
                             target.Main.Concat(target.Extra).Select(c => Banlist.BaseCode(c, cards)), profile, shopYear, printings, cards,
                             SelectionPacks.PriceFor(target.Name, circuits));
                         // Until the target's missing cards are in (CardCount is the pack's pool, which never shrinks).
-                        while (selection.CardCount > 0 && profile.Dp >= selection.Price
+                        while (selection.CardCount > 0 && Free() >= selection.Price
                                && RecipeShop.Missing(target, profile, list, shopYear, printings, cards).Count > 0)
                         {
                             profile.Spend(selection.Sink, selection.Price);
@@ -261,7 +277,7 @@ public static class CampaignSim
                     // Late on, the DP is saved for the target's own packs; boosters when the target can't be bought that way.
                     Useful(simBand, sink, spentNow() - spent0, miss0 - MissingNow());
                     miss0 = MissingNow(); spent0 = spentNow();
-                    if (!late || target == null || bought == 0) bought += Shop(catalog, shopYear, profile, rng, wanted);
+                    if (!late || target == null || bought == 0) bought += Shop(catalog, shopYear, profile, rng, wanted, hunter?.Reserve(profile) ?? 0);
                     Useful(simBand, "boosters", spentNow() - spent0, miss0 - MissingNow());
                     miss0 = MissingNow();
                     // The wishlist the bounties pay from: the target's missing cards (the game's Recipe).
@@ -335,6 +351,7 @@ public static class CampaignSim
 
         BandLedger();
         PrintLedger("Whole campaign ledger", profile.DpEarned, profile.DpSpent, Profile.StartingDp, profile.Dp);
+        hunter?.PrintSummary(profile);
         if (Ledger.Net(profile) != profile.Dp - Profile.StartingDp)
             Console.WriteLine($"LEDGER MISMATCH: net {Ledger.Net(profile)} vs Dp change {profile.Dp - Profile.StartingDp}");
         if (savePath != null)
@@ -482,9 +499,10 @@ public static class CampaignSim
 
     /// <summary>
     /// Spends DP on packs. With a wishlist, mostly from the set that gives the most wanted cards per pack (the shop's
-    /// wishlist view); otherwise the newest sets the shop has, with some variety. Returns packs bought.
+    /// wishlist view); otherwise the newest sets the shop has, with some variety. Leaves <paramref name="reserve"/> DP alone
+    /// (the rarity hunt's fund; 0 without it). Returns packs bought.
     /// </summary>
-    private static int Shop(PackCatalog catalog, int year, Profile profile, Random rng, HashSet<uint> wanted)
+    private static int Shop(PackCatalog catalog, int year, Profile profile, Random rng, HashSet<uint> wanted, int reserve = 0)
     {
         var available = catalog.Sets.Where(s => s.Info.Date.Length >= 4 && int.Parse(s.Info.Date.Substring(0, 4)) <= year).ToList();
         if (available.Count == 0) return 0;
@@ -497,13 +515,14 @@ public static class CampaignSim
             best = available.Select(s => (set: s, e: PackCatalog.Expected(s, wanted) / s.Price)).Where(x => x.e > 0)
                 .OrderByDescending(x => x.e).Select(x => x.set).FirstOrDefault();
         int cheapest = available.Min(s => s.Price);
-        while (profile.Dp >= cheapest)
+        while (profile.Dp - reserve >= cheapest)
         {
             var set = best != null && rng.NextDouble() < 0.8 ? best
                 : rng.NextDouble() < 0.75 ? recent[rng.Next(recent.Count)] : available[rng.Next(available.Count)];
             // A set it can't afford now: the cheapest of the recent ones, else stop.
-            if (set.Price > profile.Dp) set = recent.Where(s => s.Price <= profile.Dp).OrderBy(s => s.Price).FirstOrDefault() ?? set;
-            if (!profile.Spend(set.Sink, set.Price)) break;
+            if (set.Price > profile.Dp - reserve) set = recent.Where(s => s.Price <= profile.Dp - reserve).OrderBy(s => s.Price).FirstOrDefault() ?? set;
+            // (Without a reserve this is the Spend's own refusal: a set dearer than the DP on hand.)
+            if (set.Price > profile.Dp - reserve || !profile.Spend(set.Sink, set.Price)) break;
             profile.OpenPack(set, rng, out _);
             bought++;
         }
