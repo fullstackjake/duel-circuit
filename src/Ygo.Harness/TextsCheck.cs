@@ -97,7 +97,7 @@ public static class TextsCheck
         }
         Console.WriteLine(linted == 0 ? "  (no deck says #originals)" : "");
         failures += GlyphCorpus(root);
-        Console.WriteLine(failures == 0 ? "All texts checks passed." : $"{failures} texts check(s) FAILED.");
+        Console.WriteLine(failures == 0 ? "Texts and the card text timeline: all passed (shop hours next)." : $"{failures} texts check(s) FAILED (shop hours next).");
         return failures == 0 ? 0 : 1;
     }
 

@@ -425,6 +425,9 @@ if (args.Contains("--texts-check"))
 {
     int textsResult = TextsCheck.Run(cards, root, Array.IndexOf(args, "--texts") is var tx and >= 0 ? Path.GetFullPath(args[tx + 1]) : null);
     int hoursResult = CampaignTest.ShopHoursCheck(root);
+    // The verdict last, for both parts (JAK-120: it used to print before the shop-hours section).
+    Console.WriteLine(textsResult == 0 && hoursResult == 0 ? "All texts checks passed."
+        : $"texts check FAILED ({(textsResult != 0 ? "texts" : "")}{(textsResult != 0 && hoursResult != 0 ? " and " : "")}{(hoursResult != 0 ? "shop hours" : "")}).");
     return textsResult != 0 || hoursResult != 0 ? 1 : 0;
 }
 // `--pack-ev [--seed N] [--games N]`: the same seeded packs with the 4th-copy rule as it was and as it is (card versions phase 2, spec 7 loop 3).

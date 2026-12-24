@@ -71,6 +71,7 @@ public static class CapsuleTest
         "autobuild", "deckrules", "offset", "clamp", "pairing", "reload", "gus", "toss", "knobs", "characters", "levels", "record", "draw",
         "settle", "forfeit", "finish", "guard", "frame", "roundtrip2", "default", "malformed", "broken", "ngplus", "resume", "oldsave",
         "zeropay", "count", "retire", "reroll", "noseat", "rerate", "forfeitlive", "tamper", "levelline",
+        "fullstrength", "fiverounds", "reloadmet", "repile", // JAK-120
     };
 
     /// <summary>The old-save fixture (JAK-54 T4): a rich save with no capsule activity, written by Profile's save code.</summary>
@@ -338,6 +339,13 @@ public static class CapsuleTest
         // never met this capsule, never Gus's before round 5.
         int seatsChecked = 0, seatsOk = 0;
         var pairBad = new List<string>();
+        // JAK-120: the seat Next hands the duel, at every level and Gus's round too, plays at full strength (owner rule).
+        int strongSeats = 0;
+        var weakSeats = new List<string>();
+        var levelsSeen = new HashSet<int>();
+        // JAK-120: a sitting is always five rounds: still on after rounds 1-4 whatever the results, over after round 5.
+        int fiveOk = 0;
+        var fiveBad = new List<string>();
         for (int k = 0; k < 24; k++)
         {
             var p = CapsuleCheck.NewSave(Hash.Mix(0x9A1Bu, (uint)k), dp: 50000);
@@ -364,9 +372,25 @@ public static class CapsuleTest
                                    : !seat.IsGus && window.Any(x => x.Index == seat.Pool) && Met(usable.First(x => x.Index == seat.Pool)) == window.Min(Met) && seat.Pool != run.GusPool;
                 if (Br("pairing") && r == 2) ok = ok && Met(usable.First(x => x.Index == seat.Pool)) > window.Min(Met);
                 if (ok) seatsOk++; else if (pairBad.Count < 3) pairBad.Add($"save {k} round {r + 1}: pool {seat.Pool}");
-                CapsuleCheck.Play(p, data, (int)(Hash.Mix((uint)k, (uint)r, 3u) & 1));
+                var cpu = seat.Opponent;
+                bool strong = cpu.Skill == Capsules.Skill && cpu.Aggression == 0.5 && cpu.Caution == 0.5 && cpu.Patience == 0.5 && cpu.Spending == 0.5;
+                if (Br("fullstrength") && level == 0) strong = strong && cpu.Skill < Capsules.Skill;
+                if (strong) strongSeats++; else if (weakSeats.Count < 3) weakSeats.Add($"level {level} round {r + 1} {cpu.Id}: skill {cpu.Skill}, knobs {cpu.Aggression}/{cpu.Caution}/{cpu.Patience}/{cpu.Spending}");
+                levelsSeen.Add(level);
+                // Every result pattern the hash gives, all-loss and all-win included (k = 0 plays 0-5 or 5-0 by the hash).
+                CapsuleCheck.Play(p, data, k < 2 ? k : (int)(Hash.Mix((uint)k, (uint)r, 3u) & 1));
+                bool on = p.Capsule.Active != null;
+                bool want = r < 4;
+                if (Br("fiverounds") && r == 3) want = false;
+                if (on == want) fiveOk++; else if (fiveBad.Count < 3) fiveBad.Add($"save {k} after round {r + 1}: sitting {(on ? "still on" : "over")}");
             }
         }
+        Check($"every seat Next hands the duel plays at full strength: Skill {Capsules.Skill} and Aggression/Caution/Patience/Spending 0.5 "
+              + $"({strongSeats} of {seatsChecked} seats, levels {string.Join(",", levelsSeen.OrderBy(x => x))}, Gus's round included){(weakSeats.Count > 0 ? ": " + string.Join("; ", weakSeats) : "")}",
+            strongSeats == seatsChecked && seatsChecked == 120 && levelsSeen.SetEquals(new[] { 0, 1, 2, 3, 4 }));
+        Check($"a sitting is always five rounds: on after rounds 1-4 and over after round 5, all-loss and all-win included "
+              + $"({fiveOk} of {seatsChecked} rounds){(fiveBad.Count > 0 ? ": " + string.Join("; ", fiveBad) : "")}",
+            fiveOk == seatsChecked && seatsChecked == 120);
         Check($"pairing: every seat sits inside the narrowest window around the round's centre holding 3 fit pools, is the least recently met of them, never your pool, "
               + $"a seat met this capsule or Gus's deck before round 5 ({seatsOk} of {seatsChecked} seats over 24 capsules at levels 0-4){(pairBad.Count > 0 ? ": " + string.Join("; ", pairBad) : "")}",
             seatsOk == seatsChecked && seatsChecked == 120);
@@ -384,6 +408,45 @@ public static class CapsuleTest
         Check($"Next is recomputed from the save: round 2's seat is pool {seatBefore.Pool} ({seatBefore.Opponent.Id}) before and after a save and load; after a draw it is still {seatDraw.Pool}",
             seatAfter.Pool == seatBefore.Pool && seatAfter.Opponent.Id == seatBefore.Opponent.Id && seatAfter.Round == 2 && Math.Abs(seatAfter.Chance - seatBefore.Chance) < 1e-12
             && (seatDraw.Pool == seatBefore.Pool) != Br("reload") && seatDraw.Round == 2 && drawRes.Draw);
+
+        // JAK-120: the same on a box with met-history: two capsules finished, then a third reloaded before every round sits the
+        // same five seats as a copy never reloaded (the met-history the sitting started from is on the save, capsulerunmet).
+        {
+            int same = 0, rounds = 0, withHistory = 0;
+            var metBad = new List<string>();
+            for (int k = 0; k < 60; k++)
+            {
+                var p = CapsuleCheck.NewSave(Hash.Mix(0x3D0Bu, (uint)k), dp: 50000);
+                for (int c = 0; c < 2; c++)
+                {
+                    var shelf = CapsulePlay.Shelf(p, data, box, 0);
+                    CapsulePlay.Start(p, data, box, shelf[(k + c) % shelf.Count].Pool, 0);
+                    CapsuleCheck.QuickDeck(p, data);
+                    for (int r = 0; r < 5; r++) CapsuleCheck.Play(p, data, (int)(Hash.Mix((uint)k, (uint)c, (uint)r) & 1));
+                }
+                var thirdShelf = CapsulePlay.Shelf(p, data, box, 0);
+                var run3 = thirdShelf.Count == 0 ? null : CapsulePlay.Start(p, data, box, thirdShelf[k % thirdShelf.Count].Pool, 0);
+                if (run3 == null) { if (metBad.Count < 3) metBad.Add($"save {k}: no third capsule"); continue; }
+                if (run3.MetAtStart.Count > 0) withHistory++;
+                CapsuleCheck.QuickDeck(p, data);
+                var q = CapsuleCheck.Reload(p, scratch);
+                for (int r = 0; r < 5; r++)
+                {
+                    int winner = (int)(Hash.Mix((uint)k, 7u, (uint)r) & 1);
+                    var kept = CapsulePlay.Next(p.Capsule, data, roster);
+                    q = CapsuleCheck.Reload(q, scratch);
+                    var afterLoad = CapsulePlay.Next(q.Capsule, data, roster);
+                    rounds++;
+                    if (afterLoad.Pool == kept.Pool && afterLoad.Opponent.Id == kept.Opponent.Id && afterLoad.IsGus == kept.IsGus) same++;
+                    else if (metBad.Count < 3) metBad.Add($"save {k} round {r + 1}: pool {kept.Pool} ({kept.Opponent.Id}) kept, {afterLoad.Pool} ({afterLoad.Opponent.Id}) reloaded");
+                    CapsuleCheck.Play(p, data, winner);
+                    CapsuleCheck.Play(q, data, winner);
+                }
+            }
+            Check($"a third capsule of a box with met-history, reloaded before every round, sits the same seats as a copy never reloaded "
+                  + $"({same} of {rounds} rounds, {withHistory} of 60 sittings started with a met-history){(metBad.Count > 0 ? ": " + string.Join("; ", metBad) : "")}",
+                (same == rounds) != Br("reloadmet") && rounds == 300 && withHistory == 60);
+        }
 
         // Gus.
         var gusRows = new List<string>();
@@ -847,24 +910,34 @@ public static class CapsuleTest
         Console.WriteLine("\nThe review's fixes:");
         // 1. Forfeit and re-pay never rerolls: the same capsule re-paid with nothing finished between gets the same seed, characters and seats.
         {
-            int same = 0, n = 200, metKept = 0, metN = 0;
+            int same = 0, n = 200, metKept = 0, metN = 0, gone = 0;
+            var rerolled = new List<string>();
+            string PileOf(CapsuleRun r) => string.Join(";", r.Packs.Select(x => x.Set + ":" + string.Join(",", x.Pulls.Select(y => $"{y.Code}@{y.Rarity}"))));
             for (int k = 0; k < n; k++)
             {
                 bool broke = k % 10 == 0;
                 var q = broke ? Broke(699, Hash.Mix(0x4E40u, (uint)k)) : CapsuleCheck.NewSave(Hash.Mix(0x4E40u, (uint)k), dp: 5000);
                 int pool = CapsulePlay.Shelf(q, data, box, 0)[k % 3].Pool;
                 var fr1 = CapsulePlay.Start(q, data, box, pool, 0)!;
+                var pile1 = PileOf(fr1);
                 CapsuleCheck.QuickDeck(q, data);
                 var seat1 = CapsulePlay.Next(q.Capsule, data, roster);
                 var chars1 = CapsulePlay.Characters(fr1, data).ToList();
                 CapsulePlay.Forfeit(q, data);
-                var fr2 = CapsulePlay.Start(q, data, box, pool, 0)!;
+                // JAK-120: a forfeit that took the capsule off the shelf is a FAIL row, not a crash.
+                var fr2 = CapsulePlay.Start(q, data, box, pool, 0);
+                if (fr2 == null) { gone++; if (rerolled.Count < 3) rerolled.Add($"save {k}: pool {pool} can't be paid again"); continue; }
+                var pile2 = PileOf(fr2);
                 CapsuleCheck.QuickDeck(q, data);
                 var seat2 = CapsulePlay.Next(q.Capsule, data, roster);
                 bool ok = fr2.Seed == fr1.Seed && fr2.Counter == fr1.Counter + 1 && seat2.Pool == seat1.Pool && seat2.Opponent.Id == seat1.Opponent.Id
                           && CapsulePlay.Characters(fr2, data).SequenceEqual(chars1);
+                // JAK-120: the pile too (the packs and every pull), not only the seed.
+                bool samePile = pile2 == pile1 && pile1.Length > 0;
+                if (Br("repile") && k == 3) samePile = !samePile;
+                ok &= samePile;
                 if (Br("reroll") && k == 7) ok = ok && fr2.Seed != fr1.Seed;
-                if (ok) same++;
+                if (ok) same++; else if (rerolled.Count < 3) rerolled.Add($"save {k}: {(samePile ? "seed, seat or characters" : "the pile")} changed");
                 // A duel actually begun (and fSettled by the forfeit) puts its seat in the history the next payment starts from.
                 if (k % 4 == 0)
                 {
@@ -876,8 +949,9 @@ public static class CapsuleTest
                     if (fr3 != null) CapsulePlay.Forfeit(q, data);
                 }
             }
-            Check($"forfeit and pay again never rerolls: the same capsule re-paid (paid or the free seat) gets the same seed, round-1 seat and five characters ({same} of {n}); "
-                  + $"a seat actually met joins the history the next payment starts from ({metKept} of {metN})", same == n && metKept == metN);
+            Check($"forfeit and pay again never rerolls: the same capsule re-paid (paid or the free seat) gets the same seed, pile, round-1 seat and five characters ({same} of {n}"
+                  + $"{(gone > 0 ? $", {gone} could not be paid again" : "")}); a seat actually met joins the history the next payment starts from ({metKept} of {metN})"
+                  + $"{(rerolled.Count > 0 ? ": " + string.Join("; ", rerolled) : "")}", same == n && gone == 0 && metKept == metN);
         }
         // 2. A vault gone (or every pool disabled) mid-capsule: no seat, nothing live, nothing recorded; the sitting can be forfeited.
         {
