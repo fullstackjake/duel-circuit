@@ -882,12 +882,19 @@ Secret Rare in a slab (a graded card sealed in a glass case).
 In the Card Shop, open the **Grading Desk**. Odile Varga runs it.
 
 **Grade** a copy:
-1. Pick a copy and pay the fee. The fee goes by the card's value (100 to 2,500 DP).
-2. **Standard** takes 3 duels, and you can't use that copy meanwhile. **Express** costs double and is done right away.
+1. Pick a copy and pay the fee. The fee goes by the card's value in three steps: 100, 300 and 1,000 DP (a Starlight Rare is 1,000).
+2. **Standard** takes 3 duels for a first submission and 1 duel for a copy that has been in a slab, and you can't use that copy
+   meanwhile. **Express** costs double and is done right away.
 3. It comes back in a **slab** (a sealed glass case) with its grade. Most of the time that's its true grade; sometimes one higher or
    one lower. The odds are on screen.
 4. You can crack a slab open for free and send it again. It never comes back lower.
 5. A [keepsake](#guss-keepsake) can't be graded, cracked or sent again.
+
+**Gem Mint.** A copy that has slabbed a 9 (an ordered copy too) gets a **gem roll** for a 10 on every regrade: 1 in 20 a try
+for a tier A printing, 1 in 40 for B and 1 in 65 for C, and the 10 is sure by try 30, 65 and 100. A Near Mint 8 makes a 9 one
+try in 10, and try 20 is sure for any copy that hasn't slabbed one. **Odile's notebook** on the Grade tab counts the tries
+since the last 9 and the last 10 for a card at a rarity, shared by every copy of it, and resets when a 9 or 10 lands.
+[PLAYING.md](PLAYING.md#grading-and-gem-mint) has the details.
 
 **Sell** a copy for a quarter of its value (never more than half of what you paid). You can't sell gifts, copies your
 saved decks need, keepsakes, or cards you won in the Back Alley (unless you paid to grade them). The Sell and Grade lists group

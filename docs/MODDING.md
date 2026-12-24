@@ -359,6 +359,7 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/daytime.txt` | The parts of the day at Gus's: their names and start times, the map's colours, who keeps which hours, the events that start only in some parts, and Last call's and Overtime's rules and prices. The top of the file explains the format; [details below](#the-parts-of-the-day-data). A missing file or a problem in it turns only the parts of the day off; the calendar keeps running |
 | `campaign/shop-hours.txt` | The shop's lines by part of the day, and Gus's lines for Last call and Overtime: the format of `shop.txt` plus an `at:` line. [Details below](#the-parts-of-the-day-data). A missing file adds no lines |
 | `campaign/weekend.txt` | Gus's Weekend Cup: its seats, rounds and top four, the rooms with their entry, pay and packs, the first-title tokens and the sweep pack. The top of the file explains the format; [details below](#the-weekend-cup-data). A missing file or a problem in a block turns only the cup off |
+| `campaign/gem-tiers.txt` | The Grading Desk's gem tiers: which printings are tier A or B. The harness writes it; [details below](#the-grading-desks-gem-tiers-data). A missing file makes every printing tier C |
 | `campaign/road.txt` | The Borrowed Road: its deck pool, towns, house champions, posters, boons, bus stages, fares, ranks, Mabel's souvenirs, the keepsake rewards and Kit's lines. The top of the file explains the format; [details below](#the-borrowed-roads-data). A missing file shuts the mode, and nothing else changes |
 | `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |
@@ -380,6 +381,24 @@ dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --campaign-test
 ```
 
 It prints its checks and ends with `All campaign checks passed.` (or how many failed, with `FAIL` beside each).
+
+### The Grading Desk's gem tiers (data)
+
+A copy that has slabbed a 9 gets a gem roll for a 10 on every regrade. Its printing's tier sets the odds: A is 1 in 20 a try
+(sure by try 30), B is 1 in 40 (sure by 65), C is 1 in 65 (sure by 100). `campaign/gem-tiers.txt` lists the printings:
+one line each, `<card code> <rarity> <A|B> <DP per pull>`, for example `10000 StarlightRare A 73600`. A printing that isn't
+listed is tier C. The game reads the file at start, so restart after you edit it.
+
+Don't edit the lines by hand. The tiers come from the packs' prices and odds, so regenerate the file after the card or
+pack data changes (needs the harness: [BUILDING.md](BUILDING.md) steps 1-4, Mac only):
+
+```bash
+dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --gem-tiers --write
+dotnet build/bin/Ygo.Harness/Release/net7.0/Ygo.Harness.dll --gem-tiers
+```
+
+The first writes the file. The second checks it against the card data and exits with 1 if anything differs.
+Add `--show 10000,89631139` to print those cards' printings and tiers.
 
 ### The Borrowed Road's data
 

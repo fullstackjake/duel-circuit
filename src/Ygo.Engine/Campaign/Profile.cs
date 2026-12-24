@@ -957,6 +957,8 @@ namespace Ygo.Engine.Campaign
         public int DuelsPlayed;
         /// <summary>The used market's period on show and the listings sold in it (they come back when it changes).</summary>
         public int MarketEpoch = -1;
+        /// <summary>Odile's notebook (JAK-160): the Grading Desk's tries since the last 9 and the last 10, per card at each rarity.</summary>
+        public readonly GradeNotebook Notebook = new GradeNotebook();
         public HashSet<int> MarketSold { get; } = new HashSet<int>();
         public bool HasWon(int circuit, int match) => MatchWins.ContainsKey(MatchKey(circuit, match));
         public Collection Collection { get; } = new Collection();
@@ -1495,6 +1497,7 @@ namespace Ygo.Engine.Campaign
             sb.AppendLine($"copies {Collection.Salt} {Collection.NextId}");
             foreach (var c in Collection.All.OrderBy(c => c.Code).ThenBy(c => c.Id))
                 sb.AppendLine($"copy {CopyFields(c)}");
+            Notebook.Write(sb);
             sb.AppendLine($"duels {DuelsPlayed}");
             if (MarketSold.Count > 0) sb.AppendLine($"market {MarketEpoch} {string.Join(",", MarketSold.OrderBy(x => x))}");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -1559,6 +1562,7 @@ namespace Ygo.Engine.Campaign
                         if (parts.Length > 1) foreach (var slot in parts[1].Split(',')) if (int.TryParse(slot, out var k)) profile.MarketSold.Add(k);
                         break;
                     case "cycle": int.TryParse(rest, out profile.Cycle); break;
+                    case GradeNotebook.Key: profile.Notebook.Read(parts); break;
                     case "unlocks": profile.UnlocksCaughtUp = rest != "0"; break;
                     case "unlock": if (rest.Length > 0) profile.Unlocks.Add(rest); break;
                     case "setdone" when parts.Length == 2 && uint.TryParse(parts[1], out var doneCard): profile.SetsDone[parts[0]] = doneCard; break;

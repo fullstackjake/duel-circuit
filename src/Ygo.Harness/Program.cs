@@ -111,6 +111,9 @@ var deckPaths = new List<string>();
 // one, as the game does (CardRenumbers; set before any flag runs).
 try { Ygo.Engine.Campaign.CardRenumbers.Use(Ygo.Engine.Campaign.CardRenumbers.Load(Path.Combine(FindProjectRoot(), "campaign", Ygo.Engine.Campaign.CardRenumbers.FileName))); }
 catch (DirectoryNotFoundException) { }
+// The Grading Desk's gem tiers (JAK-160, campaign/gem-tiers.txt): a printing the file doesn't list is tier C.
+try { Ygo.Engine.Campaign.GemTiers.Use(Ygo.Engine.Campaign.GemTiers.Load(Path.Combine(FindProjectRoot(), "campaign", Ygo.Engine.Campaign.GemTiers.FileName))); }
+catch (DirectoryNotFoundException) { }
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -163,6 +166,11 @@ for (int i = 0; i < args.Length; i++)
         // Cards the card data renumbered (campaign/card-renumbers.txt, CardRenumbers): `--renumber-test [save file]`, its seven steps
         // (the table, its grammar, an old save, loading twice, decks and other files, no table, a copy of a real save). Must come first.
         case "--renumber-test": return RenumberTest.Run(FindProjectRoot(), args);
+        // The Grading Desk's gem tiers (JAK-160, campaign/gem-tiers.txt, GemTiers): `--gem-tiers` checks the file against the card data,
+        // `--gem-tiers --write` rewrites it, `--show code,code` prints those cards' tiers. Must come first.
+        case "--gem-tiers": return GemTierExport.Run(FindProjectRoot(), args);
+        // The Grading Desk's Shape A rules (JAK-160, GradingTest): the fee, turnarounds, the notebook, the save line, tiers. Must come first.
+        case "--grading-test": return GradingTest.Run(FindProjectRoot(), args);
         // The Champion's Circuit (docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md 6.4, JAK-31): --champions-test [--break <step,...>], its ten steps, each
         // failing when its rule breaks (--break feeds a step the broken rule's expectation: ChampionsTest.Breaks). Also a section of --campaign-test.
         case "--champions-test": return ChampionsTest.Run(FindProjectRoot(), args);

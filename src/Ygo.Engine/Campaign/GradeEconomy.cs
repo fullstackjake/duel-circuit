@@ -69,14 +69,82 @@ namespace Ygo.Engine.Campaign
     /// The Grading Desk (Gauge &amp; Gilt; Odile Varga, "the Loupe"): a copy goes in Raw (or cracked out of its slab) and
     /// comes back sealed with an exact grade: its true grade 75% of the time, one higher 10%, one lower 15%, never below
     /// a slab it was cracked out of. Each attempt's result is fixed by the copy's seed and how many times it's been
-    /// graded. Standard takes 3 duels (the copy can't be played or sold meanwhile); express is twice the fee and back now.
+    /// graded. Standard takes 3 duels for a first submission and 1 for a copy that has been in a slab (the copy can't be
+    /// played or sold meanwhile); express is twice the fee and back now.
+    /// <para>The Loupe's long shot (JAK-160, docs/dev/RARITY-HUNT-SPEC-2026-12-24.md): a copy cracked out of a slab 9 gets a
+    /// gem roll on top, a 10 at its printing's tier odds (<see cref="GemTiers"/>); and Odile's notebook
+    /// (<see cref="GradeNotebook"/>) makes the try marked "sure by" land, for a 9 (try <see cref="NineSureBy"/>) and for a 10.</para>
     /// </summary>
     public static class GradingDesk
     {
+        /// <summary>Duels a first submission (a copy never slabbed) is away.</summary>
         public const int Turnaround = 3;
+        /// <summary>Duels a regrade (a copy that has been in a slab: <see cref="CardCopy.Floor"/> above 0, or a slab about to be cracked) is away.</summary>
+        public const int RegradeTurnaround = 1;
+        /// <summary>A try for a 9 (any copy never slabbed 9 or better, whatever its true grade: <see cref="NineTry"/>): it lands about 1 in 10 for a Near Mint 8, and try 20 lifts any such copy to a 9.</summary>
+        public const int NineOneIn = 10, NineSureBy = 20;
 
-        /// <summary>The fee by the copy's basis (never its grade, so the fee gives nothing away).</summary>
-        public static int Fee(int basis) => basis < 300 ? 100 : basis < 900 ? 300 : basis < 2000 ? 1000 : 2500;
+        /// <summary>The fee by the copy's basis (never its grade, so the fee gives nothing away): 100, 300, or 1,000 from a basis of 900 (Starlight too, JAK-160).</summary>
+        public static int Fee(int basis) => basis < 300 ? 100 : basis < 900 ? 300 : 1000;
+
+        /// <summary>Duels a standard submission of this copy is away: <see cref="RegradeTurnaround"/> once it has been in a slab, else <see cref="Turnaround"/>.</summary>
+        public static int TurnaroundFor(CardCopy copy) => copy.Floor > 0 || copy.IsSlab ? RegradeTurnaround : Turnaround;
+
+        /// <summary>Whether this copy's next try is a gem try: it is (or was cracked out of) a slab 9, and not yet a 10.</summary>
+        public static bool GemTry(CardCopy copy) => !copy.IsKeepsake && (copy.IsSlab ? copy.Slab == 9 && copy.Floor <= 9 : copy.Floor == 9);
+
+        /// <summary>
+        /// Whether this copy's next try counts toward a 9: it has never slabbed 9 or better (and isn't a keepsake), whatever its
+        /// true grade, so the notebook never tells a Near Mint 7 from an 8 (review of JAK-160; spec owner decision 1). The sure
+        /// try lifts any such copy to a 9; before it, a true 8 makes 9 one try in 10 and a true 7 or worse never does.
+        /// </summary>
+        public static bool NineTry(CardCopy copy) => !copy.IsKeepsake && Math.Max(copy.Floor, copy.Slab) < 9;
+
+        /// <summary>The copy's printing's gem tier (<see cref="GemTiers.Current"/>).</summary>
+        public static GemTier Tier(CardCopy copy) => GemTiers.Current.Of(copy.Code, copy.Rarity);
+
+        /// <summary>The gem roll for this copy's printing: a 10 one try in <c>oneIn</c>, sure on try <c>sureBy</c>.</summary>
+        public static (int oneIn, int sureBy) GemOdds(CardCopy copy) => GemTiers.Odds(Tier(copy));
+
+        /// <summary>The notebook's number for this printing's next try for a 9 (1 after a 9 lands; <see cref="NineSureBy"/> is sure).</summary>
+        public static int NextNineTry(Profile profile, CardCopy copy) => profile.Notebook.Of(copy.Code, copy.Rarity).Nines + 1;
+
+        /// <summary>The notebook's number for this printing's next gem try (1 after a 10 lands; the tier's sure-by is sure).</summary>
+        public static int NextGemTry(Profile profile, CardCopy copy) => profile.Notebook.Of(copy.Code, copy.Rarity).Gems + 1;
+
+        /// <summary>
+        /// Whether this copy's next try is the notebook's sure one: a gem try at the tier's sure-by, or a try for a 9 at
+        /// <see cref="NineSureBy"/>. Not for a copy outside the desk while another copy of its printing on the same track is at
+        /// the desk on that sure try (<see cref="SureAtDesk"/>): that one is graded first, and the sure try is its.
+        /// </summary>
+        public static bool SureNext(Profile profile, CardCopy copy) =>
+            SureByNotebook(profile, copy) && (copy.AtDesk || SureAtDesk(profile, copy) == null);
+
+        private static bool SureByNotebook(Profile profile, CardCopy copy) =>
+            GemTry(copy) ? NextGemTry(profile, copy) >= GemOdds(copy).sureBy : NineTry(copy) && NextNineTry(profile, copy) >= NineSureBy;
+
+        /// <summary>
+        /// Another copy of this copy's printing at the desk, on the same notebook track (both gem tries, or both tries for a 9),
+        /// whose try is the notebook's sure one (null: none). While it is away no other copy of the printing goes in on that
+        /// track (<see cref="Blocked"/>), so the sure try it was sent on can't be taken by another copy first (fix round of
+        /// JAK-160, spec 2.3).
+        /// </summary>
+        public static CardCopy? SureAtDesk(Profile profile, CardCopy copy)
+        {
+            bool gem = GemTry(copy), nine = !gem && NineTry(copy);
+            if (!gem && !nine) return null;
+            foreach (var other in profile.Collection.All)
+            {
+                if (ReferenceEquals(other, copy) || !other.AtDesk || other.IsKeepsake || other.Code != copy.Code || other.Rarity != copy.Rarity) continue;
+                bool otherGem = GemTry(other);
+                if (gem ? !otherGem : otherGem || !NineTry(other)) continue;
+                if (SureByNotebook(profile, other)) return other;
+            }
+            return null;
+        }
+
+        /// <summary>The refusal while another copy of the printing is at the desk on the notebook's sure try (<see cref="SureAtDesk"/>).</summary>
+        public const string SureAtDeskRefusal = "Another copy of this printing is at the desk on my notebook's sure try. One at a time.";
 
         public static int FeeFor(Collection collection, CardCopy copy, bool express) => Fee(collection.Basis(copy)) * (express ? 2 : 1);
 
@@ -91,6 +159,7 @@ namespace Ygo.Engine.Campaign
         {
             if (copy.IsKeepsake) return Keepsakes.DeskRefusal(copy);
             if (copy.AtDesk) return "It's already at the desk.";
+            if (SureAtDesk(profile, copy) != null) return SureAtDeskRefusal;
             int fee = FeeFor(profile.Collection, copy, express);
             if (profile.Dp < fee) return $"Grading it costs {fee:N0} DP; you have {profile.Dp:N0}.";
             if (!express && profile.Collection.Count(copy.Code) - 1 < neededByDecks(copy.Code))
@@ -107,17 +176,40 @@ namespace Ygo.Engine.Campaign
             copy.Paid += fee;
             if (copy.IsSlab) Crack(profile, copy);
             if (express) return Grade(profile, copy);
-            copy.ReadyAt = profile.DuelsPlayed + Turnaround;
+            copy.ReadyAt = profile.DuelsPlayed + TurnaroundFor(copy);
             profile.Collection.Resort(copy.Code);
             return 0;
         }
 
+        /// <summary>The gem roll's hash salt (apart from the grade roll's, so the two never move together).</summary>
+        private const uint GemSalt = 0x6E3DA5B1u;
+
         private static int Grade(Profile profile, CardCopy copy)
         {
+            // Which notebook count this try is on (decided before the slab changes): a gem try, a try for a 9, or neither.
+            bool gemTry = GemTry(copy), nineTry = !gemTry && NineTry(copy);
             uint roll = Hash.Mix(copy.Seed, 0x9E3779B9u, (uint)copy.Submissions) % 100;
+            uint gem = Hash.Mix(copy.Seed, GemSalt, (uint)copy.Submissions);
             copy.Submissions++;
             int grade = Math.Max(1, Math.Min(10, copy.Grade + (roll < OddsHigher ? 1 : roll < OddsHigher + OddsLower ? -1 : 0)));
-            copy.Slab = Math.Max(grade, copy.Floor);
+            int slab = Math.Max(grade, copy.Floor);
+            var page = profile.Notebook.Of(copy.Code, copy.Rarity);
+            if (gemTry)
+            {
+                // The Loupe's long shot: the card's own chance stands, and a gem roll at the tier's odds comes on top; the
+                // notebook's sure try lands either way.
+                var (oneIn, sureBy) = GemTiers.Odds(Tier(copy));
+                if (slab < 10 && (gem % (uint)oneIn == 0 || page.Gems + 1 >= sureBy)) slab = 10;
+                page.Gems = slab >= 10 ? 0 : page.Gems + 1;
+                profile.Notebook.Set(copy.Code, copy.Rarity, page);
+            }
+            else if (nineTry)
+            {
+                if (slab < 9 && page.Nines + 1 >= NineSureBy) slab = 9;
+                page.Nines = slab >= 9 ? 0 : page.Nines + 1;
+                profile.Notebook.Set(copy.Code, copy.Rarity, page);
+            }
+            copy.Slab = slab;
             copy.ReadyAt = 0;
             profile.Collection.Resort(copy.Code);
             return copy.Slab;

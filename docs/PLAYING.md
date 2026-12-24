@@ -1569,6 +1569,39 @@ card doesn't wear them. The card detail uses the same short forms.
 
 In the campaign every copy you own also has a grade and wear. See [CAMPAIGN.md](CAMPAIGN.md#every-copy-is-its-own-card).
 
+### Grading and Gem Mint
+
+In the campaign, the Grading Desk in the Card Shop is where a copy gets a grade and a slab. The Gem Mint 10 is the
+rarest grade. Pack odds are unchanged: the desk is a second way to get one, and pulling a Mint copy is still the lucky
+shortcut.
+
+**Fees and turnaround.**
+- The fee goes by the card's value in three steps: 100, 300 and 1,000 DP. A Starlight Rare costs 1,000 (2,000 express).
+- A first submission takes 3 duels. A copy that has been in a slab and was cracked open is back after 1 duel.
+  Express is always back right away.
+
+**Getting a 9.** A copy that has never slabbed a 9 can still become one. A Near Mint 8 makes a 9 one try in 10. Every try
+counts toward a sure 9 by try 20, whatever the copy's grade: the sure try lifts any copy to a 9.
+
+**The gem roll.** Once a copy has slabbed a 9 (a card you ordered included), every regrade adds a **gem roll**: a chance
+at a 10 on top of the card's own. The odds depend on the printing's tier, which goes by how many DP the packs cost for
+each copy of it:
+
+| Tier | Which printings | A 10 each try | Sure by try |
+|---|---|---|---|
+| A | Cheap to pull | 1 in 20 | 30 |
+| B | Dearer to pull | 1 in 40 | 65 |
+| C | The rarest, or in no pack | 1 in 65 | 100 |
+
+The Grade tab names the tier of the copy you select. A slab 9 never comes back lower than 9.
+
+**Odile's notebook.** The notebook on the Grade tab counts the tries since the last 9 and the last 10 of a card at a
+rarity. Every copy of that card at that rarity shares the count. It resets when a 9 or a 10 lands. The try marked "sure
+by" always lands. The notebook shows the count, not the copy's true grade.
+
+**Selling.** Unchanged: a copy sells for a quarter of its value, never more than half of what you paid. A Starlight 10
+is worth 15,000 and sells for at most 3,750.
+
 ## Replays
 
 The game records every duel and keeps your **last 30**. You can watch them again, keep them, and share them.

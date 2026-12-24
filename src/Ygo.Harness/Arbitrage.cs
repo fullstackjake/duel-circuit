@@ -106,6 +106,13 @@ public static partial class Arbitrage
             Console.WriteLine(badCapsule == 0 ? "\nNo capsule loop pays beyond its table." : $"\n{badCapsule} capsule loops fail.");
             return badCapsule == 0 ? 0 : 1;
         }
+        // `--arbitrage --only Grade`: only the Grading Desk's long shot (Arbitrage.Grade.cs, JAK-160, RARITY-HUNT-SPEC 5), for quick iterations.
+        if (only.Length > 0 && "Grade".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badGrade = GradeLoops(cards, printings, catalog, seed);
+            Console.WriteLine(badGrade == 0 ? "\nNo Grading Desk loop is DP-positive." : $"\n{badGrade} Grading Desk loops fail.");
+            return badGrade == 0 ? 0 : 1;
+        }
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));
         var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
             .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
@@ -476,6 +483,8 @@ public static partial class Arbitrage
         alleyBad += WeekendLoops(cards, root, printings, roster, circuits, library);
         // Gus's Time Capsule (CAPSULE-BUILD-SPEC 5): C1-C10, JAK-54 T5.
         alleyBad += CapsuleLoops(cards, root, printings, roster, circuits, library, seed);
+        // The Grading Desk's long shot (JAK-160, RARITY-HUNT-SPEC 5): Arbitrage.Grade.cs.
+        alleyBad += GradeLoops(cards, printings, catalog, seed);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");
