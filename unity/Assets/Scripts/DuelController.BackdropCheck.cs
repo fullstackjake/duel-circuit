@@ -10,8 +10,8 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The theme check's story backdrops (<see cref="StoryBackdrops"/>): a scene from every place, shot on its first spoken
     /// line ("theme-story-&lt;place&gt;.png"), each backdrop its own and dim where the box, the name plate and the portraits
-    /// stand (the worker thread having painted them before the first story); the Every Era epilogue's two scenes
-    /// crossfading from the back room to a cold corkboard (its backdrop forgotten first, so it's painted on the click) in
+    /// stand (loaded or painted before the first story); the Every Era epilogue's two scenes
+    /// crossfading from the back room to a cold corkboard (its backdrop forgotten first, so it loads on the click) in
     /// about the fade's time, no jump (shot before, during and after); and the same two under Reduced motion, swapped at once. Played on a throwaway profile (nothing is marked
     /// seen in the save).
     /// </summary>
@@ -24,13 +24,14 @@ namespace YgoCampaign.Game
         {
             string PlaceOf(StoryScene s) => StoryPlaces.Of(s, _campaign.AlleyData, _campaign.Library);
             var reader = new Profile();
+            var partner = _roster.First(p => p.Id == "kit"); // The hall opens with a partner line.
             var reducedBefore = FxSettings.ReducedMotionOverride;
             FxSettings.ReducedMotionOverride = false;
-            // The worker paints every place at the story screen's Init; by now (the theme shots took a while) all are done.
-            for (float until = Time.realtimeSinceStartup + 10; StoryBackdrops.PaintMs.Count < StoryPlaces.Known.Count && Time.realtimeSinceStartup < until;) yield return null;
-            var warmed = StoryPlaces.Known.Where(k => StoryBackdrops.PaintMs.ContainsKey(k)).Select(k => $"{k} {StoryBackdrops.PaintMs[k]}").ToList();
-            report($"the worker thread painted the backdrops before any story played ({warmed.Count} of {StoryPlaces.Known.Count}, ms each: {string.Join(", ", warmed)})",
-                warmed.Count == StoryPlaces.Known.Count);
+            // Check the caches before Get can hide a missing warm-up by painting on demand.
+            for (float until = Time.realtimeSinceStartup + 10; !StoryPlaces.Known.All(StoryBackdrops.IsReady) && Time.realtimeSinceStartup < until;) yield return null;
+            var missing = StoryPlaces.Known.Where(k => !StoryBackdrops.IsReady(k)).ToList();
+            report($"backdrops loaded or painted before any story played ({StoryPlaces.Known.Count - missing.Count} of {StoryPlaces.Known.Count} ready, missing [{string.Join(", ", missing)}])",
+                missing.Count == 0);
 
             // A scene from every place, on its first spoken line.
             var shown = new List<string>();
@@ -41,7 +42,7 @@ namespace YgoCampaign.Game
             {
                 var scene = _story.Scenes.FirstOrDefault(s => PlaceOf(s) == place);
                 if (scene == null) { shown.Add(place + " (no scene)"); continue; }
-                _storyScreen.Play(new[] { scene }, reader, null, () => { });
+                _storyScreen.Play(new[] { scene }, reader, partner, () => { });
                 yield return null;
                 for (int i = 0; i < 12 && _storyScreen.IsOpen && _storyScreen.DebugSpeaker.Length == 0; i++)
                 {
@@ -71,6 +72,36 @@ namespace YgoCampaign.Game
             report($"story backdrops stay dim behind the box, the name plate and the portraits (mean / portraits' corner / over the box, at most "
                    + $"{BackdropMeanMax} / {BackdropFigureMax} / {BackdropPlateMax}: {string.Join(", ", readings)})", dim);
 
+            // Exercise every restoration stage in the story frame without spending DP or changing the save.
+            var busScene = _story.Scenes.FirstOrDefault(s => PlaceOf(s) == StoryPlaces.Bus);
+            var busTextures = new HashSet<Texture>();
+            var savedStage = _storyScreen.BusStage;
+            try
+            {
+                if (busScene != null)
+                    for (int stage = 0; stage <= Road.MaxBusStage; stage++)
+                    {
+                        _storyScreen.BusStage = () => stage;
+                        _storyScreen.Play(new[] { busScene }, reader, null, () => { });
+                        yield return null;
+                        for (int i = 0; i < 12 && _storyScreen.IsOpen && _storyScreen.DebugSpeaker.Length == 0; i++)
+                        {
+                            _storyScreen.DebugAdvance();
+                            yield return null;
+                        }
+                        _storyScreen.DebugAdvance();
+                        yield return new WaitForSecondsRealtime(0.3f);
+                        yield return shot($"story-bus-{stage}");
+                        if (_storyScreen.DebugBackdrop is Texture t && t == StoryBackdrops.Get(StoryPlaces.Bus, stage))
+                            busTextures.Add(t);
+                        _storyScreen.DebugFinish();
+                        yield return null;
+                    }
+            }
+            finally { _storyScreen.BusStage = savedStage; }
+            report($"Kit's bus uses a distinct backdrop at each stage ({busTextures.Count} textures)",
+                busTextures.Count == Road.MaxBusStage + 1);
+
             // The Every Era epilogue: two scenes in two rooms, a crossfade between them.
             var epilogue = _story.Scenes.Where(s => s.Trigger == "cupclear:" + _campaign.Library.Final.Name).ToList();
             IEnumerator ToNextPlace(string from)
@@ -82,8 +113,9 @@ namespace YgoCampaign.Game
                 }
             }
             int fadesBefore = _storyScreen.Crossfades;
-            // The corkboard cold: painted on the click that reaches it, a long frame the fade mustn't jump over.
+            // Load the corkboard cold on the click, whether from disk or painted in code.
             StoryBackdrops.DebugForget(StoryPlaces.Corkboard);
+            bool wasCold = !StoryBackdrops.IsReady(StoryPlaces.Corkboard);
             _storyScreen.Play(epilogue, reader, null, () => { });
             yield return new WaitForSecondsRealtime(0.3f);
             var firstPlace = _storyScreen.DebugPlace;
@@ -119,7 +151,7 @@ namespace YgoCampaign.Game
             float fadeClock = clock[0];
             int frames = (int)clock[1];
             float took = Time.realtimeSinceStartup - fadeStart;
-            long coldMs = StoryBackdrops.PaintMs.TryGetValue(StoryPlaces.Corkboard, out var ms) ? ms : -1;
+            bool loadedOnClick = wasCold && StoryBackdrops.IsReady(StoryPlaces.Corkboard);
             yield return new WaitForSecondsRealtime(0.2f);
             _storyScreen.DebugAdvance();
             yield return null;
@@ -138,10 +170,10 @@ namespace YgoCampaign.Game
             // time stay bounded above by 1.5 s.
             float floor = StoryScreen.FadeSeconds - maxStep - 0.001f;
             int fewestFrames = Mathf.CeilToInt(floor / maxStep);
-            report($"a cold place's crossfade doesn't jump: the corkboard painted on the click ({coldMs} ms), {firstStep:F3} shown after that frame, "
+            report($"a cold place's crossfade doesn't jump: the corkboard loaded on the click ({loadedOnClick}), {firstStep:F3} shown after that frame, "
                    + $"then {fadeClock:F3} s of the fade's own clock over {frames} frames (at least {floor:F3} s and {fewestFrames} frames; its time {StoryScreen.FadeSeconds} s, "
                    + $"one {maxStep:F3} s step taken on the cold frame), {took:F2} s on the wall clock (at most 1.5 s with the shots)",
-                coldMs >= 0 && firstStep <= 0.1f && fadeClock >= floor && frames >= fewestFrames && took <= 1.5f);
+                loadedOnClick && firstStep <= 0.1f && fadeClock >= floor && frames >= fewestFrames && took <= 1.5f);
 
             // Reduced motion: the same two, the backdrop swapped at once.
             FxSettings.ReducedMotionOverride = true;

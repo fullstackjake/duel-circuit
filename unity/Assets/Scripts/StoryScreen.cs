@@ -165,11 +165,10 @@ namespace YgoCampaign.Game
         /// </summary>
         private void ShowPlace(string place, bool fade)
         {
-            if (place == _place && _back.texture != null) return;
-            var texture = StoryBackdrops.Get(place);
-            var tint = StoryBackdrops.IsArt(place) ? StoryBackdrops.ArtTint : Color.white;
-            // Kit's bus (the Road's "bus" place), drawn in code at its restoration stage unless the owner's art is there (RoadArt).
-            if (place == StoryPlaces.Bus && !StoryBackdrops.IsArt(place)) texture = RoadArt.Bus(BusStage?.Invoke() ?? 0);
+            int stage = place == StoryPlaces.Bus ? BusStage?.Invoke() ?? 0 : 0;
+            var texture = StoryBackdrops.Get(place, stage);
+            if (place == _place && DebugBackdrop == texture) return;
+            var tint = StoryBackdrops.StoryTint(place, stage);
             bool alley = StoryPlaces.IsAlley(place);
             _box.color = alley ? UiTheme.BackAlley.PanelDeep : BoxMain;
             _plateColor = alley ? UiTheme.BackAlley.Button : PlateMain;
