@@ -41,6 +41,7 @@ public static partial class Arbitrage
         var overlaid = schedule.WithOverlays(daytime, null);
         // (Each loop counts its failures through Verdict.)
         MidnightOpenLoops(cards, root, printings, roster, circuits, library, schedule, overlaid, daytime, Verdict);
+        OpenBandLoops(cards, root, printings, roster, library, Verdict);
         FirstLightLoops(cards, root, circuits, library, overlaid, daytime, Verdict);
         LastCallLoops(cards, root, printings, circuits, library, overlaid, daytime, Verdict);
         return bad;
@@ -81,17 +82,21 @@ public static partial class Arbitrage
         }
         // Your matches through the engine (the event id read before RecordYours, as the app's result does), each result counted; the
         // time this entry spent, and whether the day turned at a result while you were out.
-        (int timeSpent, bool turnedWhenOut) PlayOn(Profile p, GameCalendar c, Bracket b, int loseIn)
+        // JAK-156: conceded, the losing games end Conceded (a title's twin: the final's game 1 conceded, then won 2-1).
+        (int timeSpent, bool turnedWhenOut) PlayOn(Profile p, GameCalendar c, Bracket b, int loseIn, bool conceded = false)
         {
             int time = 0;
             bool turned = false;
             while (b.YourMatch() >= 0)
             {
                 var ev = CalendarEvents.ForBracket(b);
+                int m = b.YourMatch();
+                bool lose = b.RoundOf(m) == loseIn, titleTwin = conceded && loseIn < 0 && m == b.Final && b.FinalGamesA + b.FinalGamesB == 0;
+                var end = conceded && (lose || titleTwin) ? DuelEnd.Conceded : DuelEnd.Natural;
                 Brackets.StartYours(b);
-                Brackets.RecordYours(p, library, b, b.RoundOf(b.YourMatch()) == loseIn ? 1 : 0, loaner: false);
+                Brackets.RecordYours(p, library, b, lose || titleTwin ? 1 : 0, loaner: false, null, end);
                 int spent0 = c.Spent;
-                bool counted = c.Count(DuelEnd.Natural, ev);
+                bool counted = c.Count(end, ev);
                 time += c.Spent - spent0;
                 if (counted && c.TurnIfDue()) turned = b.YourMatch() < 0;
             }
@@ -100,7 +105,7 @@ public static partial class Arbitrage
             return (time, turned);
         }
         // One entry: (net DP with the prizes sold, time spent, the day turned when out, refused).
-        (int net, int time, bool turned, string? refused, int dayAfter) Entry(bool slots, int singlesFirst, int loseIn, Profile? onto = null)
+        (int net, int time, bool turned, string? refused, int dayAfter) Entry(bool slots, int singlesFirst, int loseIn, Profile? onto = null, bool conceded = false)
         {
             var p = onto ?? Fresh();
             int dp0 = p.Dp, from = p.Collection.NextId;
@@ -109,11 +114,14 @@ public static partial class Arbitrage
             if (slots && c.SlotBlocked(id) is string why) return (p.Dp - dp0, 0, false, why, c.Day);
             var b = Brackets.EnterAlley(p, s.Data, Brackets.MidnightKind, s.Ctx);
             if (b == null) return (p.Dp - dp0, 0, false, Brackets.EnterBlocked(p, s.Data, Brackets.MidnightKind) ?? "the field can't be drawn", c.Day);
-            var (time, turned) = PlayOn(p, c, b, loseIn);
+            var (time, turned) = PlayOn(p, c, b, loseIn, conceded);
             Liquidate(p, from);
             return (p.Dp - dp0, time, turned, null, c.Day);
         }
         string Place(int loseIn) => Brackets.PlacementText(loseIn < 0 ? 0 : 4 - loseIn).ToLowerInvariant();
+        int PlaceOf(int loseIn) => loseIn < 0 ? 0 : 4 - loseIn;
+        // JAK-156: the design's table (WEEKEND-MIDNIGHT-PAY 3.3): played out, and with a conceded game (the placement alone).
+        int[] playedNet = AlleyTest.OpenPlayedNet, concededNet = AlleyTest.OpenConcededNet;
         var paths = new[] { -1, 3, 2, 1, 0 };
 
         // Today: entered in the Morning (any part of the day), cost 3. After: three singles first, entered at Late, cost 1.
@@ -123,9 +131,17 @@ public static partial class Arbitrage
             Console.WriteLine($"    {Place(r.loseIn),-29} | {r.was.net,19:+#,0;-#,0;0} | {r.now.net,7:+#,0;-#,0;0} | {r.was.time,27} | {r.now.time,5} | {r.now.turned}");
         Console.WriteLine($"    before: cost {before.EventFor(id)?.Cost} any time (no gate); after: {string.Join(",", after.EventFor(id)?.Slots ?? Array.Empty<string>())} only, cost {after.EventFor(id)?.Cost} "
                           + $"(calendar.txt's {after.EventFor(id)?.BaseCost} kept as BaseCost)");
-        Verdict($"D11 entered at Late once, at each placement ({rows.Count}): per-entry DP unchanged from today ({string.Join(", ", rows.Select(r => $"{r.now.net:+#,0;-#,0}"))}), never positive; "
+        Verdict($"D11 entered at Late once, at each placement ({rows.Count}), played out: each pays the table ({string.Join(", ", rows.Select(r => $"{r.now.net:+#,0;-#,0}"))}; want "
+                + $"{string.Join(", ", rows.Select(r => $"{playedNet[PlaceOf(r.loseIn)]:+#,0;-#,0}"))}), the same at any part of the day; a played round-of-16 exit nets {playedNet[4]:+#,0;-#,0}; "
                 + $"the Open spends 1 (was 3); the day turns at the result that puts you out (no Overtime)",
-            rows.All(r => r.was.refused == null && r.now.refused == null && r.now.net == r.was.net && r.now.net < 0 && r.was.time == 3 && r.now.time == 1 && r.now.turned && r.now.dayAfter == 2));
+            rows.All(r => r.was.refused == null && r.now.refused == null && r.now.net == r.was.net && r.now.net == playedNet[PlaceOf(r.loseIn)] && r.was.time == 3 && r.now.time == 1 && r.now.turned && r.now.dayAfter == 2));
+        // Each placement's conceded twin (the knockout conceded; the title's, the final's game 1): the placement alone, no finish bonus.
+        var twins = paths.Select(l => (loseIn: l, now: Entry(slots: true, singlesFirst: 3, l, conceded: true))).ToList();
+        Console.WriteLine($"    conceded twins (no finish bonus): {string.Join(", ", twins.Select(t => $"{Place(t.loseIn)} {t.now.net:+#,0;-#,0}"))}");
+        Verdict($"D11 each placement's conceded twin pays its placement only ({string.Join(", ", twins.Select(t => $"{t.now.net:+#,0;-#,0}"))}; want "
+                + $"{string.Join(", ", twins.Select(t => $"{concededNet[PlaceOf(t.loseIn)]:+#,0;-#,0}"))}), never more than its played twin; a conceded exit is the worst case",
+            twins.All(t => t.now.refused == null && t.now.net == concededNet[PlaceOf(t.loseIn)] && t.now.net < rows.First(r => r.loseIn == t.loseIn).now.net)
+            && twins.Min(t => t.now.net) == -AlleyEconomy.OpenEntry);
 
         // Re-entry without Overtime: out at Late, the day has turned; a new entry waits for the next Late (one a day).
         {
@@ -138,8 +154,8 @@ public static partial class Arbitrage
             var second = Entry(slots: true, singlesFirst: 3, loseIn: 0, onto: p);
             Console.WriteLine($"    re-entry: out at Late (day {first.dayAfter - 1}), the day turned; in the next Morning a new entry is refused (\"{morning ?? "nothing"}\", nothing charged); "
                               + $"after three singles it enters ({second.refused ?? "entered"}, {second.net:+#,0;-#,0} DP, the Open spent {second.time})");
-            Verdict("D11 re-entry without Overtime: refused until the next day's Late (nothing charged), then one entry at the same DP and 1 time",
-                first.refused == null && first.turned && refusedSameDay && morning == "Late only · in 3 time" && second.refused == null && second.net < 0 && second.time == 1);
+            Verdict($"D11 re-entry without Overtime: refused until the next day's Late (nothing charged), then one entry at the same DP ({first.net:+#,0;-#,0} and {second.net:+#,0;-#,0}, the table's {playedNet[4]:+#,0;-#,0}) and 1 time",
+                first.refused == null && first.turned && refusedSameDay && morning == "Late only · in 3 time" && second.refused == null && first.net == playedNet[4] && second.net == playedNet[4] && second.time == 1);
         }
 
         // Re-entry with Overtime (the marathon, economy 5.1, bought with Overtime): out at Spent 4 of 5 the day goes on; a new entry is
@@ -169,10 +185,11 @@ public static partial class Arbitrage
             int alone = rows.First(r => r.loseIn == 0).now.net;
             Console.WriteLine($"    re-entry with Overtime ({otPrice:N0} DP, {(bought ? "bought" : "NOT bought")}): {entries.Count} entries the same day ({string.Join(", ", entries.Select(x => $"{x.net:+#,0;-#,0} DP, time {x.time}, day turned {x.turned}"))})"
                               + $"{(stop != null ? $", then \"{stop}\"" : "")}; out at Spent {spentOut} of 5 on day {dayOut}; one more single turns the day ({turnsAfter})");
-            Verdict($"D11 re-entry with Overtime: out at Spent 4 of 5 the day goes on and the Open is entered again ({entries.Count} entries, the first spends 1, the rest 0); each entry's DP "
-                    + $"unchanged ({alone:+#,0;-#,0}) and negative; Overtime is {otPrice:N0} more spent, never refunded",
-                bought && dpOt - p.Dp >= otPrice && entries.Count >= 2 && entries[0].time == 1 && entries.Skip(1).All(x => x.time == 0) && entries.All(x => !x.turned && x.net == alone && x.net < 0)
-                && spentOut == 4 && dayOut == 1 && turnsAfter && !p.DpEarned.Keys.Any(k => k.Contains("overtime")));
+            int dayNet = entries.Sum(x => x.net) - otPrice;
+            Verdict($"D11 re-entry with Overtime: out at Spent 4 of 5 the day goes on and the Open is entered again ({entries.Count} entries, the first spends 1, the rest 0); each entry nets "
+                    + $"its table ({alone:+#,0;-#,0}, a played round-of-16 exit); Overtime is {otPrice:N0} more spent, never refunded: the day's thrown entries net {dayNet:+#,0;-#,0}, negative",
+                bought && dpOt - p.Dp >= otPrice && entries.Count == 3 && entries[0].time == 1 && entries.Skip(1).All(x => x.time == 0) && entries.All(x => !x.turned && x.net == alone)
+                && alone == playedNet[4] && dayNet < 0 && spentOut == 4 && dayOut == 1 && turnsAfter && !p.DpEarned.Keys.Any(k => k.Contains("overtime")));
         }
 
         // An old save's entry: entered under today's rules, one round won, saved with no calendarfl line; loaded in the Morning on a later day.
@@ -201,8 +218,8 @@ public static partial class Arbitrage
             var today = rows.First(r => r.loseIn == 2).was.net;
             Console.WriteLine($"    an old save's Open (entered under cost 3, a round won, no calendarfl line): loaded in the {slot} with the Open {(running ? "running" : "NOT running")}, "
                               + $"First Light unused ({fl}); resumed to the semi-finals: the day's first duel spends {time} (never gated: it's under way), net {net:+#,0;-#,0} (played through today: {today:+#,0;-#,0})");
-            Verdict("D11 an old save's running Open resumes in the Morning: never gated, spends 1 that day, the entry's DP unchanged",
-                slot == "morning" && running && fl == -1 && time == 1 && net == today && net < 0);
+            Verdict($"D11 an old save's running Open resumes in the Morning: never gated, spends 1 that day, the entry's DP that of one played through ({net:+#,0;-#,0}: the table's {playedNet[2]:+#,0;-#,0})",
+                slot == "morning" && running && fl == -1 && time == 1 && net == today && net == playedNet[2]);
         }
 
         // Entry refused before Late: Morning, Afternoon, Evening; nothing charged.
@@ -220,6 +237,122 @@ public static partial class Arbitrage
         // The day rows of economy 5.2, by time (DP a day = the entries' DP above; no calendar DP for an Open).
         Console.WriteLine($"    a day of 3 singles + one Open: before {3 + rows[0].was.time} time spent, after {3 + rows[0].now.time} (the day turns when you're out); "
                           + "the Open first, then re-entries: before free until its 8th duel the same day, after only with Overtime (D2)");
+        return 0;
+    }
+
+    // ---------------- D14: the Midnight Open's band row (JAK-156) ----------------
+
+    /// <summary>
+    /// The design's targets (WEEKEND-MIDNIGHT-PAY 3.3; WEEKEND-OPEN-PAY-SPEC 2.3 and 8): par, a 1,900 deck on the shipped field, nets
+    /// +1,202 an entry; the 1,947 deck +1,505; Ev9's par odds are p 0.711 a round match and q 0.537 a final game.
+    /// </summary>
+    public const double OpenParNet = 1202, Open1947Net = 1505, OpenParP = 0.711, OpenParQ = 0.537;
+
+    /// <summary>
+    /// The exact Ev9 model of the shipped table (AlleyEconomy's pay, finish and entry), every game played: three rounds at p, a best-of-three
+    /// final at q. Out in the round of 16 (1 - p), the quarter-finals p(1 - p), the semi-finals p²(1 - p); finalist p³(1 - Q), champion p³Q,
+    /// Q = q²(3 - 2q).
+    /// </summary>
+    public static double OpenModelNet(double p, double q)
+    {
+        double reach = p * p * p, title = Brackets.SeriesOdds(q, 3);
+        double[] chance = { reach * title, reach * (1 - title), p * p * (1 - p), p * (1 - p), 1 - p };
+        return Enumerable.Range(0, chance.Length).Sum(k => chance[k] * AlleyTest.OpenPlayedNet[k]);
+    }
+
+    /// <summary>
+    /// D14: <paramref name="entries"/> seeded Midnight Opens a row through the real Brackets code (EnterAlley on the shipped field, RecordYours,
+    /// Finish): your deck rated 1,900 or 1,947 (Brackets.Odds a game against each seat), or the fixed odds p a round match and q a final game.
+    /// Every game played out. Returns (entries, net DP an entry, duels an entry, titles, errors).
+    /// </summary>
+    private static (int n, double net, double duels, double titles, int errors) MeasureOpen(AlleyTest.Setup s, Library library, Profile template, string templateText,
+        ICardDataProvider cards, PrintingIndex printings, double? elo, double p, double q, int entries, uint salt)
+    {
+        var pr = AlleyTest.FromText(templateText, printings, cards);
+        pr.Exp = 50_000_000;   // past the top level: no level-ups (they pay tokens only)
+        var rng = new Random((int)Hash.Mix(0xD14u, salt));
+        long net = 0, duels = 0;
+        int n = 0, titles = 0, errors = 0;
+        for (int i = 0; i < entries; i++)
+        {
+            if (pr.Dp < 10_000) pr.Earn(Ledger.Debug, 1_000_000);
+            int dp0 = pr.Dp;
+            var b = Brackets.EnterAlley(pr, s.Data, Brackets.MidnightKind, s.Ctx);
+            if (b == null) { errors++; continue; }
+            var you = b.Slots[b.YourSlot];
+            if (elo is double e) you.Elo = e;
+            int played = 0;
+            for (int guard = 0; b.YourMatch() >= 0 && guard < 12; guard++)
+            {
+                int m = b.YourMatch();
+                var them = b.Slots[b.Opponent(m)];
+                double pw = elo != null ? Brackets.Odds(you, them) : m == b.Final ? q : p;
+                Brackets.StartYours(b);
+                if (Brackets.RecordYours(pr, library, b, rng.NextDouble() < pw ? 0 : 1, loaner: false) == null) break;
+                played++;
+            }
+            Brackets.SkipToEnd(b);
+            var end = Brackets.Finish(pr, library, b, null, null);
+            if (end == null || b.YourMatch() >= 0) { errors++; pr.Bracket = null; continue; }
+            n++;
+            duels += played;
+            net += pr.Dp - dp0;
+            if (end.Placement == 0) titles++;
+        }
+        return (n, net / (double)Math.Max(1, n), duels / (double)Math.Max(1, n), titles / (double)Math.Max(1, n), errors);
+    }
+
+    private static int OpenBandLoops(ICardDataProvider cards, string root, PrintingIndex printings, List<Personality> roster, Library library, Action<string, bool> Verdict)
+    {
+        const int Entries = 20_000;
+        Console.WriteLine($"\n D14. The Midnight Open's band row (JAK-156): {Entries:N0} seeded entries a row through the real Brackets code on the shipped field, every game played out "
+                          + "(end-game band 2,000-10,000 DP an hour; 10 minutes a duel normal, 5 the fastest):");
+        var s = AlleyTest.Load(cards, root, printings, roster, library);
+        var starter = Deck.LoadYdk(Path.Combine(root, "decks", "classic.ydk"));
+        starter.Name = "Starter";
+        var template = AlleyTest.OrvelOpen(starter, cards, printings, library, 0x0D14u, dp: 1_000_000);
+        var templateText = AlleyTest.SaveText(template);
+        double model = OpenModelNet(OpenParP, OpenParQ);
+        var rows = new (string name, double? elo, double p, double q, double want)[]
+        {
+            ("fixed odds p 0.711, q 0.537 (Ev9 model)", null, OpenParP, OpenParQ, model),
+            ("your deck at 1,900 (Brackets.Odds)", 1900, 0, 0, OpenParNet),
+            ("your deck at 1,947 (Brackets.Odds)", 1947, 0, 0, Open1947Net),
+        };
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var results = new (int n, double net, double duels, double titles, int errors)[rows.Length];
+        Parallel.For(0, rows.Length, i => results[i] = MeasureOpen(s, library, template, templateText, cards, printings, rows[i].elo, rows[i].p, rows[i].q, Entries, (uint)i + 1));
+        Console.WriteLine($"    ({rows.Length} rows, {watch.Elapsed.TotalSeconds:0} s)");
+        Console.WriteLine($"    {"",-5} {"row",-40} {"title",6} {"net an entry",12} {"want",7} {"duels",5} {"DP/h at 10 min",14} {"at 5 min",8}");
+        double PerHour(double net, double duels, double minutes) => duels <= 0 ? 0 : net / (duels * minutes / 60.0);
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var r = results[i];
+            Console.WriteLine($"    D14   {rows[i].name,-40} {r.titles,6:P1} {r.net,12:+#,0;-#,0} {rows[i].want,7:+#,0} {r.duels,5:0.00} {PerHour(r.net, r.duels, 10),14:N0} {PerHour(r.net, r.duels, 5),8:N0}");
+        }
+        int errors = results.Sum(r => r.errors);
+        var fixedRow = results[0];
+        // A code-correctness row: the engine's pay through the real Brackets code against the closed form over the same table.
+        Verdict($"D14 the fixed-odds row (p {OpenParP}, q {OpenParQ}) nets {fixedRow.net:+#,0;-#,0} an entry over {fixedRow.n:N0} entries ({fixedRow.duels:0.00} duels, a title {fixedRow.titles:P1}): "
+                + $"within 150 of the exact Ev9 model of the shipped table ({model:+#,0} at {string.Join(" / ", AlleyEconomy.OpenPay)} + {AlleyEconomy.OpenFinish:N0}) ({errors} entries not run to their end)",
+            errors == 0 && fixedRow.n == Entries && Math.Abs(fixedRow.net - model) <= 150);
+        // Par: the 1,900 deck on the shipped field must sit at the design's +1,202 (the table was retuned to put it there, spec 2.3).
+        var par = results[1];
+        Verdict($"D14 par, your deck at 1,900 on the shipped field: {par.net:+#,0;-#,0} an entry ({par.n:N0} entries, a title {par.titles:P1}; {PerHour(par.net, par.duels, 10):N0} DP an hour at 10 minutes, "
+                + $"{PerHour(par.net, par.duels, 5):N0} at 5): within 150 of the design's {OpenParNet:+#,0}",
+            par.n == Entries && Math.Abs(par.net - OpenParNet) <= 150);
+        {
+            var r = results[2];
+            bool near = Math.Abs(r.net - Open1947Net) <= 150;
+            Console.WriteLine($"    D14 note: {rows[2].name}: {r.net:+#,0;-#,0} an entry, {(near ? "within" : "NOT within")} 150 of the design's {Open1947Net:+#,0}; "
+                              + $"{PerHour(r.net, r.duels, 10):N0} DP an hour at 10 minutes{(PerHour(r.net, r.duels, 10) < 2000 ? ", below the 2,000 floor" : "")}");
+        }
+        // The best case: a title in 5 duels (four rounds, the final 2-0) at 5 minutes a duel.
+        int titleNet = AlleyTest.OpenPlayedNet[0];
+        double best = PerHour(titleNet, 5, 5);
+        if (best > 10_000) Console.WriteLine($"    D14 note: the best case is above the 10,000 end-game ceiling ({best:N0} an hour)");
+        Verdict($"D14 the best case (a title, {titleNet:+#,0} DP, in 5 duels at 5 minutes) makes {best:N0} DP an hour: at most 20,000 (the flag){(best > 10_000 ? "; above the 10,000 ceiling (noted)" : ", under the 10,000 ceiling")}",
+            best <= 20_000);
         return 0;
     }
 

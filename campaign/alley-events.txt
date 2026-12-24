@@ -23,6 +23,8 @@
 #                                  together), wave:, restored: (its own banned cards back at 3; over: holds the picks and any
 #                                  restored card above its list). A name holding a comma ("Blaster, Dragon Ruler of Infernos") is read whole.
 #   bracket: <name>                starts a bracket: kind:, size:, opens:, entry:, pay:, packs:, tokens:, final:, field:
+#                                  finish: <dp> the finish bonus for a night played out (no game conceded or left;
+#                                  absent: 0; only the Midnight Open's, AlleyEconomy.OpenFinish)
 #                                  a field line "| after: <table>" sits once that table is cleared; before, it's one more regular
 #                                  from the "splash ... cleared" line (CPUs count the same both ways)
 #   handle: <card name> | <prefix> a regular's handle prefix when that card is its best splash
@@ -375,7 +377,8 @@ size: 16
 opens: The Black Market
 entry: 2500
 final: bo3
-pay: 1500 1000 600 300 100
+pay: 3050 1350 700 300 0                                  # JAK-156: champion ... round of 16, every DP of it earned by a won match
+finish: 2400                                              # paid at the knockout or the title when no game was conceded or left
 packs: 4 2 1 0 0
 tokens: 1 first
 field: radiant-typhoon radiant-typhoon 1

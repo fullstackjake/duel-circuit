@@ -504,38 +504,68 @@ namespace YgoCampaign.Game
             OneLineTip(Ui.Text(Box("seats note 2", _view, 640, 662, 620, 26), "Round 1 is drawn when you enter; later rounds pair players on the same record.",
                 TextRole.Small, T.TextQuiet, TextAnchor.MiddleLeft), "");
 
-            // 3.4 What it pays: totals per place, every one below the entry.
+            // 3.4 What it pays: totals per place, every one below the entry; then the finish bonus (JAK-156) for playing all
+            // three rounds out (the room's finish list, 0-3 to 3-0). Rows 34 high every 36, so the finish row fits above the rules.
             Ui.Text(Box("pay caption", _view, 1300, 412, 560, 26), $"WHAT IT PAYS · ENTRY {N(d.Entry)} DP", TextRole.Small, T.Caption, TextAnchor.MiddleLeft);
             int places = Math.Min(d.Pay.Length, d.Packs.Length);
-            for (int p = 0; p < places && p < 5; p++)
+            float payY = 440;
+            for (int p = 0; p < places && p < 5; p++, payY += 36)
             {
-                var row = Box($"pay {p}", _view, 1300, 440 + p * 40, 560, 36);
+                var row = Box($"pay {p}", _view, 1300, payY, 560, 34);
                 Ui.Image(row, p == 0 ? T.GoldWash : p % 2 == 0 ? T.RowA : T.RowB);
-                Ui.Text(Box("pay place", row, 14, 0, 180, 36), p == 0 ? "♛ Champion" : _state.CupPlaceText(p), TextRole.Body, p == 0 ? T.Gold : T.Text, TextAnchor.MiddleLeft);
-                Ui.Text(Box("pay dp", row, 190, 0, 120, 36), d.Pay[p] > 0 ? $"+{N(d.Pay[p])} DP" : "no DP", TextRole.Body, d.Pay[p] > 0 ? T.Gold : T.TextDim, TextAnchor.MiddleRight);
-                Ui.Text(Box("pay packs", row, 320, 0, 226, 36), d.Packs[p] > 0 ? Packs(d.Packs[p]) : "", TextRole.Body, T.Text, TextAnchor.MiddleRight);
+                Ui.Text(Box("pay place", row, 14, 0, 180, 34), p == 0 ? "♛ Champion" : _state.CupPlaceText(p), TextRole.Body, p == 0 ? T.Gold : T.Text, TextAnchor.MiddleLeft);
+                Ui.Text(Box("pay dp", row, 190, 0, 120, 34), d.Pay[p] > 0 ? $"+{N(d.Pay[p])} DP" : "no DP", TextRole.Body, d.Pay[p] > 0 ? T.Gold : T.TextDim, TextAnchor.MiddleRight);
+                Ui.Text(Box("pay packs", row, 320, 0, 226, 34), d.Packs[p] > 0 ? Packs(d.Packs[p]) : "", TextRole.Body, T.Text, TextAnchor.MiddleRight);
             }
+            bool finish = d.Finish.Length > 0;
+            if (finish)
+            {
+                var row = Box("pay finish", _view, 1300, payY, 560, 34);
+                row.name = "FinishRow";
+                Ui.Image(row, T.Inset);
+                Ui.Image(Ui.Box(row, 0, 0, 4, 34), T.Highlight).raycastTarget = false;
+                var head = Ui.Text(Box("finish head", row, 14, 0, 250, 34), "Play all three rounds", TextRole.Body, T.Text, TextAnchor.MiddleLeft);
+                Ui.OneLine(head, UiTheme.Floor);
+                var back = Ui.Text(Box("finish dp", row, 270, 0, 276, 34), $"+{N(d.Finish[0])} to +{N(d.Finish[d.Finish.Length - 1])} DP back", TextRole.Body, T.Gold, TextAnchor.MiddleRight);
+                Ui.OneLine(back, UiTheme.Floor);
+                payY += 36;
+            }
+            float y = payY + 4;
             if (b.SweepPack > 0)
-                Ui.Text(Box("sweep", _view, 1300, 644, 560, 22), $"Win all three {GameCalendar.DayName(b.RoundsDay)} rounds: +{Packs(b.SweepPack)}", TextRole.Caption, T.GoldSoft, TextAnchor.MiddleLeft);
+            {
+                Ui.Text(Box("sweep", _view, 1300, y, 560, 22), $"Win all three {GameCalendar.DayName(b.RoundsDay)} rounds: +{Packs(b.SweepPack)}", TextRole.Caption, T.GoldSoft, TextAnchor.MiddleLeft);
+                y += 24;
+            }
             if (b.FirstTitleTokens > 0 && !profile.Seen.Contains(WeekendCup.TokenSeen(d.Id)))
-                Ui.Text(Box("first title", _view, 1300, 668, 560, 22), $"Your first title here: +{b.FirstTitleTokens} Card Token{(b.FirstTitleTokens > 1 ? "s" : "")}", TextRole.Caption, T.GoldSoft, TextAnchor.MiddleLeft);
-            var rule = Ui.Text(Box("pay rule", _view, 1300, 694, 560, 44),
-                "5th-8th get their pack only when all three rounds were played. Every place pays less DP than the entry: the packs are the prize.",
+            {
+                Ui.Text(Box("first title", _view, 1300, y, 560, 22), $"Your first title here: +{b.FirstTitleTokens} Card Token{(b.FirstTitleTokens > 1 ? "s" : "")}", TextRole.Caption, T.GoldSoft, TextAnchor.MiddleLeft);
+                y += 24;
+            }
+            y += 2;
+            var rule = Ui.Text(Box("pay rule", _view, 1300, y, 560, 44),
+                finish ? "5th-8th get their pack only when all three rounds were played. A place alone pays less DP than the entry; a conceded or left round loses the finish bonus."
+                    : "5th-8th get their pack only when all three rounds were played. Every place pays less DP than the entry: the packs are the prize.",
                 TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
             rule.resizeTextForBestFit = true;
             rule.resizeTextMinSize = UiTheme.Floor;
             rule.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
-            OneLineTip(Ui.Text(Box("sell rule", _view, 1300, 738, 560, 22), "Prize cards sell for nothing: they're for your binder and your decks.", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft), "");
+            y += 44;
+            OneLineTip(Ui.Text(Box("sell rule", _view, 1300, y, 560, 22), "Prize cards sell for nothing: they're for your binder and your decks.", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft), "");
+            y += 26;
 
             // 3.5 Entry and cost lines.
-            var entryLine = Ui.Text(Box("entry line", _view, 1300, 768, 560, 30), $"Entry: <color={T.GoldHex}>{N(d.Entry)} DP</color> (not refunded) · you have {N(profile.Dp)} DP",
+            // With a finish bonus the entry comes back to a Saturday played out (JAK-156); your DP is in the header line.
+            var entryLine = Ui.Text(Box("entry line", _view, 1300, y, 560, 30), finish
+                    ? $"Entry: <color={T.GoldHex}>{N(d.Entry)} DP</color> · the finish bonus pays it back"
+                    : $"Entry: <color={T.GoldHex}>{N(d.Entry)} DP</color> (not refunded) · you have {N(profile.Dp)} DP",
                 TextRole.Body, T.Text, TextAnchor.MiddleLeft);
             entryLine.supportRichText = true;
             Ui.OneLine(entryLine, UiTheme.Floor);
+            y += 32;
             if (!entered)
             {
                 var costText = _state.CupCostText();
-                _cost = Ui.Text(Box("cost line", _view, 1300, 800, 560, 26), costText, TextRole.Small, _state.CupCostOverflows() ? T.Warn : T.TextMuted, TextAnchor.MiddleLeft);
+                _cost = Ui.Text(Box("cost line", _view, 1300, y, 560, 26), costText, TextRole.Small, _state.CupCostOverflows() ? T.Warn : T.TextMuted, TextAnchor.MiddleLeft);
                 _cost.name = "CostLine";
                 Ui.OneLine(_cost, UiTheme.Floor);
             }
@@ -760,18 +790,57 @@ namespace YgoCampaign.Game
             rule.resizeTextMinSize = UiTheme.Floor;
             rule.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
             if (done) ThisWeekLine(e, 60, 732, 900, 26);
+            else FinishLine(e, 60, 732, 900, 26);
         }
 
-        /// <summary>"This week: entry 300 DP · paid 100 DP · 2 Tournament Packs" (from round 3 on).</summary>
+        /// <summary>"This week: entry 300 DP · paid 100 DP · finish bonus +2,050 DP · 2 Tournament Packs" (from round 3 on).</summary>
         private void ThisWeekLine(WeekendEntry e, float x, float y, float w, float h)
         {
             var T = UiTheme.Current;
             if (DivisionOf(e) is not WeekendDivision d) return;
-            var text = $"This week: entry {N(d.Entry)} DP · paid <color={T.GoldHex}>{N(e.PaidDp)} DP</color>" + (e.PaidPacks > 0 ? $" · {Packs(e.PaidPacks)}" : "");
-            var line = Ui.Text(Box("this week", _view, x, y, w, h), text, TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
+            var line = Ui.Text(Box("this week", _view, x, y, w, h), ThisWeekText(e, d), TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             line.name = "ThisWeek";
             line.supportRichText = true;
             Ui.OneLine(line, UiTheme.Floor);
+        }
+
+        /// <summary>
+        /// The This week line's words: the entry, the placement DP paid (<see cref="WeekendEntry.PaidDp"/>), the finish bonus paid
+        /// (<see cref="WeekendEntry.PaidFinish"/>, JAK-156) or "no finish bonus" once it's lost, the packs.
+        /// </summary>
+        private string ThisWeekText(WeekendEntry e, WeekendDivision d)
+        {
+            var T = UiTheme.Current;
+            var finish = e.PaidFinish > 0 ? $" · finish bonus <color={T.GoldHex}>+{N(e.PaidFinish)} DP</color>"
+                : d.Finish.Length > 0 && e.Rounds.Done && Cup?.FinishAlive(e) != true ? " · no finish bonus" : "";
+            return $"This week: entry {N(d.Entry)} DP · paid <color={T.GoldHex}>{N(e.PaidDp)} DP</color>{finish}" + (e.PaidPacks > 0 ? $" · {Packs(e.PaidPacks)}" : "");
+        }
+
+        /// <summary>
+        /// Saturday's finish-bonus line under the standings while the rounds run (JAK-156, spec 6): "Finish bonus at 1-1: +1,350 DP
+        /// so far" while every decided round of yours was played (<see cref="WeekendCup.FinishAlive"/>), else the lost line in the
+        /// warning colour. Nothing for a room with no finish list.
+        /// </summary>
+        private void FinishLine(WeekendEntry e, float x, float y, float w, float h)
+        {
+            var T = UiTheme.Current;
+            if (DivisionOf(e) is not WeekendDivision d || d.Finish.Length == 0) return;
+            int you = YouSeat(e), wins = e.Rounds.WinsOf(you);
+            bool alive = Cup?.FinishAlive(e) == true;
+            var text = alive ? $"Finish bonus at {wins}-{e.Rounds.LossesOf(you)}: <color={T.GoldHex}>+{N(WeekendCup.FinishFor(d, wins))} DP</color> so far"
+                : "Finish bonus lost: a round wasn't played out";
+            var line = Ui.Text(Box("finish line", _view, x, y, w, h), text, TextRole.Small, alive ? T.TextSoft : T.Warn, TextAnchor.MiddleLeft);
+            line.name = "FinishLine";
+            line.supportRichText = true;
+            Ui.OneLine(line, UiTheme.Floor);
+        }
+
+        /// <summary>The finish bonus's part of a Saturday situation line once round 3 is decided (the engine summary's words), or "".</summary>
+        private string FinishPart(WeekendEntry e, WeekendDivision d)
+        {
+            if (d.Finish.Length == 0 || !e.Rounds.Done) return "";
+            if (e.PaidFinish > 0) return $" Finish bonus +{N(e.PaidFinish)} DP (all three rounds played).";
+            return Cup?.FinishAlive(e) == true ? "" : " No finish bonus: a round wasn't played out.";
         }
 
         private void Tables(WeekendBlock b, WeekendEntry e)
@@ -854,7 +923,7 @@ namespace YgoCampaign.Game
             {
                 int place = PlacementOf(b, e);
                 if (Weekday != b.RoundsDay) return $"The top four, for the board. You finished {_state.CupPlaceText(place)} on Saturday.";
-                var dp = e.PaidDp > 0 ? $" +{N(e.PaidDp)} DP." : "";
+                var dp = (e.PaidDp > 0 ? $" +{N(e.PaidDp)} DP." : "") + FinishPart(e, d);
                 return e.PaidPacks > 0 ? $"{rec}: {_state.CupPlaceText(place)}.{dp} {Packs(e.PaidPacks)} at the counter. The top four plays Sunday."
                     : $"{rec}: {_state.CupPlaceText(place)}.{dp} The 5th-8th pack needs all three rounds played. The top four plays Sunday.";
             }
@@ -877,7 +946,7 @@ namespace YgoCampaign.Game
                 // In the cut, Saturday: the round-3 result (pay as you go).
                 int seed = cut.YourSlot >= 0 ? CutSeed(cut, cut.YourSlot) : 0;
                 var sweep = Swept(e) && b.SweepPack > 0 ? ", one for winning every round" : "";
-                return $"{rec}: into Sunday's top four as seed {seed}. +{N(e.PaidDp)} DP. {Packs(e.PaidPacks)} at the counter{sweep}.";
+                return $"{rec}: into Sunday's top four as seed {seed}. +{N(e.PaidDp)} DP. {Packs(e.PaidPacks)} at the counter{sweep}.{FinishPart(e, d)}";
             }
             int placeCut = cut.Placement();
             var champ = cut.Champion >= 0 ? cut.Slots[cut.Champion] : null;
@@ -1077,7 +1146,7 @@ namespace YgoCampaign.Game
                 rows.Add(p == mine ? $"<color={T.GoldHex}>▶ {row}</color>" : row);
             }
             // Then the This week line (4.2), inside the ladder's box.
-            rows.Add($"This week: entry {N(d.Entry)} DP · paid <color={T.GoldHex}>{N(e.PaidDp)} DP</color>" + (e.PaidPacks > 0 ? $" · {Packs(e.PaidPacks)}" : ""));
+            rows.Add(ThisWeekText(e, d));
             var ladder = Ui.Text(Box("ladder", _view, 720, 650, 480, 140), string.Join("\n", rows), TextRole.Small, T.TextMuted, TextAnchor.UpperCenter);
             ladder.name = "Ladder";
             ladder.supportRichText = true;

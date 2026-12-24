@@ -73,6 +73,8 @@ namespace Ygo.Engine.Campaign
         public int[] Winners;
         /// <summary>You played a round with a loaner: placement DP is halved.</summary>
         public bool Loaned;
+        /// <summary>A game of yours in this bracket was conceded or left (JAK-156): no finish bonus. Saved as "bracketforfeit 1".</summary>
+        public bool Forfeited;
         /// <summary>Your match being dueled now (saved at its start), or -1. A save loaded with it set replays it.</summary>
         public int LiveMatch = -1;
         /// <summary>Duels started at your current match (each gets its own duel seed: a draw, a reload or the next game of a final replays it fresh).</summary>
@@ -215,6 +217,9 @@ namespace Ygo.Engine.Campaign
         /// <summary>You lost: out, at <see cref="Placement"/> (1-4).</summary>
         public bool Out;
         public int Placement = -1;
+        /// <summary>The finish bonus paid now under alley.finish (JAK-156; a knockout's), else 0; FinishLost: a knockout with the bonus lost to a forfeit.</summary>
+        public int Finish;
+        public bool FinishLost;
         /// <summary>The round's other matches settled now, in order (the bracket animates them).</summary>
         public List<int> Settled = new List<int>();
         /// <summary>Story events: "level:n".</summary>
@@ -243,6 +248,9 @@ namespace Ygo.Engine.Campaign
         public int Placement;
         /// <summary>DP paid now (a title's; a loss's placement was paid when you lost).</summary>
         public int Dp;
+        /// <summary>The finish bonus paid now under alley.finish (JAK-156; a title's), else 0; FinishLost: a title with the bonus lost to a forfeit.</summary>
+        public int Finish;
+        public bool FinishLost;
         /// <summary>Prize Packs (an alley bracket's: Contraband Packs; the Invitational's: No Limits Packs) won, and each one's pulls (revealed least rare first) when they were opened.</summary>
         public int PacksWon;
         public List<List<PrizePull>> Packs = new List<List<PrizePull>>();
@@ -349,6 +357,15 @@ namespace Ygo.Engine.Campaign
         {
             MidnightKind => AlleyEconomy.OpenTokens,
             InvitationalKind => AlleyEconomy.InvitationalTokens,
+            _ => 0,
+        };
+
+        /// <summary>A kind's finish bonus (JAK-156): the Midnight Open's <see cref="AlleyEconomy.OpenFinish"/>; 0 for every other kind.</summary>
+        public static int FinishFor(string kind) => kind switch
+        {
+            MidnightKind => AlleyEconomy.OpenFinish,
+            BrawlKind => AlleyEconomy.BrawlFinish,
+            InvitationalKind => AlleyEconomy.InvitationalFinish,
             _ => 0,
         };
 
@@ -775,8 +792,16 @@ namespace Ygo.Engine.Campaign
         /// only, never as a card unlock's (no bond, gift or drop: <see cref="BackAlley.Record"/>'s rule), a named entrant's too;
         /// a Locals win is <see cref="Profile.AddWin"/>. Null when you have no match. Save after; call <see cref="Finish"/> once
         /// <see cref="Bracket.Done"/>.
+        /// <para>
+        /// The duel's <paramref name="end"/> (JAK-156): a counted end (<see cref="GameCalendar.Counts"/>: Natural, TurnCap, YataLock) is
+        /// played; a concession or a duel left mid-way (<see cref="DuelEnd.Left"/> is always a loss) sets <see cref="Bracket.Forfeited"/>
+        /// before anything is paid, and a conceded or left loss earns no EXP (<see cref="Circuits.Forfeits"/>, as the Weekend Cup). The
+        /// knockout pays the kind's finish bonus (<see cref="FinishFor"/>: the Midnight Open's, under alley.finish) beside the placement
+        /// when no game was forfeited and no loaner played (<see cref="BracketResult.Finish"/>), else marks it lost
+        /// (<see cref="BracketResult.FinishLost"/>); a title's is <see cref="Finish"/>'s.
+        /// </para>
         /// </summary>
-        public static BracketResult? RecordYours(Profile profile, Library library, Bracket b, int winner, bool loaner, Matchups? matchups = null)
+        public static BracketResult? RecordYours(Profile profile, Library library, Bracket b, int winner, bool loaner, Matchups? matchups = null, DuelEnd end = DuelEnd.Natural)
         {
             int m = b.YourMatch();
             if (m < 0) return null;
@@ -785,6 +810,11 @@ namespace Ygo.Engine.Campaign
             var them = b.Slots[b.Opponent(m)];
             b.LiveMatch = -1;
             b.Loaned |= loaner;
+            if (end == DuelEnd.Left) winner = 1;
+            bool played = GameCalendar.Counts(end);
+            // A decided game not played out (conceded or left) loses the finish bonus, before any pay below.
+            if (!played && (winner == 0 || winner == 1)) b.Forfeited = true;
+            reward.Conceded = Circuits.Forfeits(winner, !played);
             profile.NoteResult(Key(b, m), winner);
             var parts = new List<string>();
             if (winner == 0 || winner == 1)
@@ -820,6 +850,8 @@ namespace Ygo.Engine.Campaign
                         reward.Dp = PlacementDp(b, result.Placement);
                         profile.Earn(PayLedger(b.Kind), reward.Dp);
                         parts.Add($"{PlacementText(result.Placement)}{games} · +{reward.Dp} DP" + (b.Loaned ? " (half: loaner deck)" : ""));
+                        // The knockout's finish bonus (the title's is Finish's): one of its two sites.
+                        if (PayFinish(profile, b, out result.Finish, out result.FinishLost) is string said) parts.Add(said);
                     }
                     else parts.Add(m == b.Final ? $"{b.Name} won!{games}" : $"Through to the {(b.RoundOf(m) + 2 == b.Rounds ? "final" : b.RoundName(b.RoundOf(m) + 1).ToLowerInvariant() + "s")}");
                 }
@@ -829,13 +861,48 @@ namespace Ygo.Engine.Campaign
                 result.Replay = true;
                 parts.Add(m == b.Final && b.FinalBestOf > 1 ? "A draw: the game is played again" : "A draw: the match is played again");
             }
-            reward.Exp = Leveling.DuelExp(library.ExpCircuit, winner, false);
-            // Bracket duels' level-ups pay tokens, never DP: a bracket is a sink that pays in cards (PROOF-2026-11-01).
-            reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: false);
-            foreach (var up in reward.LevelUps) parts.Add(Leveling.Describe(up));
-            result.Events.AddRange(reward.LevelUps.Select(u => "level:" + u.Level));
+            if (!reward.Conceded)
+            {
+                reward.Exp = Leveling.DuelExp(library.ExpCircuit, winner, false);
+                // Bracket duels' level-ups pay tokens, never DP: a bracket is a sink that pays in cards (PROOF-2026-11-01).
+                reward.LevelUps = Leveling.AddExp(profile, reward.Exp, payDp: false);
+                foreach (var up in reward.LevelUps) parts.Add(Leveling.Describe(up));
+                result.Events.AddRange(reward.LevelUps.Select(u => "level:" + u.Level));
+            }
             reward.Summary = string.Join(" · ", parts);
             return result;
+        }
+
+        /// <summary>The finish bonus's words (JAK-156; spec section 6).</summary>
+        public static string FinishText(int finish) => $"Finish bonus +{finish:N0} DP (every game played out)";
+        public const string FinishLostText = "No finish bonus: a game was conceded or left";
+        /// <summary>A loaner's run (the alley refuses loaners; the rule holds anyway, spec decision 4): its own reason.</summary>
+        public const string FinishLoanedText = "No finish bonus: a loaned deck";
+
+        /// <summary>
+        /// A finished run's finish bonus, at one of its two sites (the knockout in <see cref="RecordYours"/>, the title in
+        /// <see cref="Finish"/>): the kind's <see cref="FinishFor"/> under alley.finish when no game was forfeited and no loaner
+        /// played, else lost. Null (nothing said) for a kind without one.
+        /// </summary>
+        private static string? PayFinish(Profile profile, Bracket b, out int paid, out bool lost)
+        {
+            paid = 0;
+            lost = false;
+            int finish = FinishFor(b.Kind);
+            if (finish <= 0) return null;
+            if (b.Loaned)
+            {
+                lost = true;
+                return FinishLoanedText;
+            }
+            if (b.Forfeited)
+            {
+                lost = true;
+                return FinishLostText;
+            }
+            profile.Earn(Ledger.AlleyFinish, finish);
+            paid = finish;
+            return FinishText(finish);
         }
 
         /// <summary>
@@ -849,7 +916,7 @@ namespace Ygo.Engine.Campaign
         {
             var b = profile.Bracket;
             if (b == null || !IsAlley(b) || b.LiveMatch < 0 || b.LiveMatch != b.YourMatch()) return null;
-            var result = RecordYours(profile, library, b, 1, loaner: false, matchups);
+            var result = RecordYours(profile, library, b, 1, loaner: false, matchups, DuelEnd.Left);
             if (result == null) return null;
             var said = result.Reward.Summary;
             result.Reward.Summary = $"You left the {b.Name} mid-duel. That counts as a loss." + (said.Length > 0 ? " " + said : "");
@@ -887,10 +954,13 @@ namespace Ygo.Engine.Campaign
             var packs = PacksFor(b.Kind);
             var reward = new BracketReward { Name = b.Name, Placement = place, PacksWon = place < packs.Length ? packs[place] : 0 };
             bool firstTitle = TitlesTotal(profile) == 0;
+            string? finishSaid = null;
             if (place == 0)
             {
                 reward.Dp = PlacementDp(b, 0);
                 profile.Earn(PayLedger(b.Kind), reward.Dp);
+                // The title's finish bonus (a knockout's was paid in RecordYours, so only the title pays here).
+                finishSaid = PayFinish(profile, b, out reward.Finish, out reward.FinishLost);
             }
             if (alley)
             {
@@ -937,6 +1007,7 @@ namespace Ygo.Engine.Campaign
             profile.Bracket = null;
             var parts = new List<string> { PlacementText(place) };
             if (reward.Dp > 0) parts.Add($"+{reward.Dp} DP" + (b.Loaned ? " (half: loaner deck)" : ""));
+            if (finishSaid != null) parts.Add(finishSaid);
             string packName = PackNameFor(b.Kind);
             if (reward.PacksWon > 0) parts.Add($"{reward.PacksWon} {packName}{(reward.PacksWon > 1 ? "s" : "")}" + (reward.PacksOwed > 0 ? " (owed: they open once the pool can fill a pack)" : ""));
             if (reward.OwedPaid > 0) parts.Add($"{reward.OwedPaid} owed {packName}{(reward.OwedPaid > 1 ? "s" : "")}");
@@ -997,7 +1068,7 @@ namespace Ygo.Engine.Campaign
         /// "bracket &lt;kind&gt; &lt;event&gt; &lt;seed&gt; &lt;loaned&gt; &lt;live&gt; &lt;attempt&gt; &lt;name&gt;", "bracketsize &lt;n&gt;" (16; absent:
         /// 8), "bracketgames &lt;a&gt; &lt;b&gt; &lt;bestOf&gt; &lt;lastLoser&gt;" (a best-of-three final), "bracketslot &lt;i&gt; &lt;char|you&gt;
         /// &lt;deck&gt; &lt;elo&gt;" × size, "bracketsplash &lt;slot&gt; &lt;table&gt; &lt;base&gt; &lt;tint&gt; &lt;added csv|-&gt; &lt;cut csv|-&gt;
-        /// &lt;handle...&gt;" (a splash regular), "bracketresult &lt;m&gt; &lt;slot&gt;", "brackets &lt;entered&gt;" and "locals &lt;cupId&gt;
+        /// &lt;handle...&gt;" (a splash regular), "bracketforfeit 1" (right after "bracket", only when <see cref="Bracket.Forfeited"/>), "bracketresult &lt;m&gt; &lt;slot&gt;", "brackets &lt;entered&gt;" and "locals &lt;cupId&gt;
         /// &lt;entries&gt; &lt;titles&gt; &lt;best&gt;", and "nlowed &lt;seed&gt;" per owed No Limits Pack (<see cref="SettleHeld"/>). The alley's
         /// records are Profile's "alleybracket" lines.
         /// </summary>
@@ -1011,6 +1082,8 @@ namespace Ygo.Engine.Campaign
             var b = profile.Bracket;
             if (b == null) return;
             sb.AppendLine($"bracket {b.Kind} {b.Event} {b.Seed} {(b.Loaned ? 1 : 0)} {b.LiveMatch} {b.Attempt} {b.Name}");
+            // JAK-156: a game conceded or left (the "bracket" line ends in a name with spaces, so it takes no new field). Absent: none.
+            if (b.Forfeited) sb.AppendLine("bracketforfeit 1");
             if (b.Size != Bracket.LocalsSize) sb.AppendLine($"bracketsize {b.Size}");
             if (b.FinalBestOf > 1) sb.AppendLine($"bracketgames {b.FinalGamesA} {b.FinalGamesB} {b.FinalBestOf} {b.FinalLastLoser}");
             for (int i = 0; i < b.Size; i++)
@@ -1059,6 +1132,9 @@ namespace Ygo.Engine.Campaign
                     b.Name = fields.Length == 7 ? fields[6].Trim() : b.Event;
                     return true;
                 }
+                case "bracketforfeit" when parts.Length == 1:
+                    B().Forfeited = parts[0] != "0";
+                    return true;
                 case "bracketsize" when parts.Length == 1 && int.TryParse(parts[0], out var size):
                     if (size == 8 || size == 16) B().Resize(size);
                     return true;

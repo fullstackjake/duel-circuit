@@ -86,6 +86,8 @@ namespace Ygo.Engine.Campaign
     {
         public string Name = "", Kind = "", Opens = "";
         public int Size, Entry, FinalBestOf = 1, Tokens;
+        /// <summary>`finish:` the finish bonus for a night played out (JAK-156: the Midnight Open's 2,400); absent, 0.</summary>
+        public int Finish;
         public int[] Pay = new int[0], Packs = new int[0];
         /// <summary>
         /// The field lines as written ("you 1", "splash 7 cleared", "mitsurugi mitsurugi", "junia nl-snake-eye-brawl 8 | after: The
@@ -311,6 +313,7 @@ namespace Ygo.Engine.Campaign
                         case "pay": bracket.Pay = Ints(value); break;
                         case "packs": bracket.Packs = Ints(value); break;
                         case "tokens": bracket.Tokens = Ints(value).FirstOrDefault(); break;
+                        case "finish": bracket.Finish = Ints(value).FirstOrDefault(); break;
                         case "final": bracket.FinalBestOf = value == "bo3" ? 3 : 1; break;
                         case "field": bracket.Field.Add(value); break;
                         default: problems.Add($"{bracket.Name}: unknown key {key}"); break;
@@ -344,7 +347,9 @@ namespace Ygo.Engine.Campaign
         /// `list:` with its `over:` cards counted, or whose pieces and stakes aren't in it; `allow:` naming a card outside <see cref="Alley.BossOnly"/>; an
         /// authored deck on a ready table (one built for the alley: a seat marked `as-built`, a rated roster deck, is exempt) running an excluded card
         /// its seat doesn't allow; an `as-built` seat whose deck isn't a rated roster deck; the handle names; the brackets (a known kind,
-        /// each once; numbers as <see cref="AlleyEconomy"/>'s for that kind, a title at most <see cref="BracketDuelCap"/> a duel; the
+        /// each once; numbers as <see cref="AlleyEconomy"/>'s for that kind, `finish:` included; a title at most <see cref="BracketDuelCap"/> a duel,
+        /// or for a kind with a finish bonus a played round-of-16 exit below the entry, no placement paying more than a better one and a
+        /// title netting at most <see cref="FinishDuelCap"/> a duel; the
         /// field, CPUs counted the same before and after every `after:` table, every entrant's deck there and rated except a field
         /// build that isn't ready, which <see cref="Campaign.Brackets.Opening"/> keeps "Coming soon"; no peak build beside its as-built
         /// base; each Brawl deck legal under the Alley list with its added cards in The Basement Game's pool and no excluded card);
@@ -525,6 +530,11 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>The most DP a bracket's title may pay a duel (ALLEY-ECONOMY E7; NO-LIMITS-ECONOMY 6.2: "at most 300 a duel").</summary>
         public const int BracketDuelCap = 300;
+        /// <summary>
+        /// A bracket with a finish bonus (JAK-156, the Midnight Open: it pays back for a night played out): its title may net at most this
+        /// a duel, the end-game flag (20,000 DP an hour, ECONOMY-TARGETS) at the fastest pace (12 duels an hour).
+        /// </summary>
+        public const int FinishDuelCap = 20000 / 12;
 
         /// <summary>The names, then the brackets (see <see cref="Problems"/>).</summary>
         private void BracketProblems(AlleyContext ctx, HashSet<uint> excluded, List<string> problems)
@@ -547,10 +557,23 @@ namespace Ygo.Engine.Campaign
                 if (known && (b.Entry != Campaign.Brackets.EntryFor(b.Kind) || !b.Pay.SequenceEqual(Campaign.Brackets.PayFor(b.Kind))
                               || !b.Packs.SequenceEqual(Campaign.Brackets.PacksFor(b.Kind)) || b.Tokens != Campaign.Brackets.TokensFor(b.Kind)))
                     problems.Add($"{b.Name}: entry, pay, packs or tokens differ from AlleyEconomy's");
-                // A duel pays at most 300 DP (E7): a title is at least one duel a round, and a best-of-three final one more.
+                if (known && b.Finish != Campaign.Brackets.FinishFor(b.Kind))
+                    problems.Add($"{b.Name}: finish {b.Finish:N0} differs from AlleyEconomy's {Campaign.Brackets.FinishFor(b.Kind):N0}");
+                // A duel pays at most 300 DP (E7): a title is at least one duel a round, and a best-of-three final one more. A kind with a
+                // finish bonus (JAK-156) pays back for a night played out instead: its worst place played out stays below the entry, a
+                // better place never pays less, and its title nets at most FinishDuelCap a duel.
                 int titleDuels = (b.Size == 16 ? 4 : 3) + (b.FinalBestOf > 1 ? 1 : 0);
-                if (known && b.Pay.Length > 0 && b.Pay[0] > BracketDuelCap * titleDuels)
+                if (known && b.Finish <= 0 && b.Pay.Length > 0 && b.Pay[0] > BracketDuelCap * titleDuels)
                     problems.Add($"{b.Name}: a title pays {b.Pay[0]:N0} DP in {titleDuels} duels, over {BracketDuelCap} a duel");
+                if (known && b.Finish > 0 && b.Pay.Length > 0)
+                {
+                    if (b.Pay[b.Pay.Length - 1] + b.Finish >= b.Entry)
+                        problems.Add($"{b.Name}: the last place played out pays {b.Pay[b.Pay.Length - 1] + b.Finish:N0} DP back, not below the {b.Entry:N0} entry");
+                    for (int k = 1; k < b.Pay.Length; k++)
+                        if (b.Pay[k] > b.Pay[k - 1]) problems.Add($"{b.Name}: placement {k} pays {b.Pay[k]:N0}, more than placement {k - 1}'s {b.Pay[k - 1]:N0}");
+                    if (b.Pay[0] + b.Finish - b.Entry > FinishDuelCap * titleDuels)
+                        problems.Add($"{b.Name}: a title nets {b.Pay[0] + b.Finish - b.Entry:N0} DP in {titleDuels} duels, over {FinishDuelCap:N0} a duel");
+                }
                 // A field build (a pilot on its own No Limits deck) that isn't ready is tolerated: Brackets.Opening keeps the
                 // bracket "Coming soon" (it can't be entered) until every one is, so its deck may not exist yet. A ready one is
                 // checked in full below (deck, rating); a not-ready one's deck is its build's own checks' (notReadyBuilds).

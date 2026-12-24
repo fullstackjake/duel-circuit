@@ -726,6 +726,8 @@ public static partial class AlleyTest
 
         // ---- Phase C: Nyx's Table and the alley's brackets ----
         PhaseCChecks(s, starter, cards, printings, library, roster, Check, events);
+        // ---- JAK-156: the Midnight Open's finish bonus ----
+        OpenFinishChecks(s, starter, cards, printings, library, root, Check);
 
         // ---- No Limits (NL-1 chunk 3): the nine check groups of docs/dev/NO-LIMITS-SPEC-2026-11-02.md section 14.3 ----
         NoLimitsChecks(s, starter, cards, printings, library, roster, root, Check, events);
@@ -1913,9 +1915,13 @@ public static partial class AlleyTest
                 var (q, b, lost, end) = Play(kind, loseIn, 0xA11E0C10 + (uint)(loseIn + 1) * 7 + (kind == Brackets.MidnightKind ? 100u : 0u));
                 int place = loseIn < 0 ? 0 : rounds - loseIn;
                 int pay = Brackets.PayFor(kind)[place], packsWon = Brackets.PacksFor(kind)[place];
+                // JAK-156: played out, the Open also pays its finish under alley.finish, once (the knockout's, or the title's); the Brawl none.
+                int finish = Brackets.FinishFor(kind);
                 var copies = end.Packs.SelectMany(x => x).Where(x => x.Copy != null).Select(x => x.Copy!).ToList();
                 bool ok = b.Placement() == place && end.Placement == place && (loseIn < 0 ? end.Dp == pay && lost == null : lost?.Reward.Dp == pay && end.Dp == 0)
                           && q.DpEarned.GetValueOrDefault(Ledger.Alley) == pay && q.DpSpent.GetValueOrDefault(Ledger.AlleyBrackets) == Brackets.EntryFor(kind)
+                          && q.DpEarned.GetValueOrDefault(Ledger.AlleyFinish) == finish && (finish > 0 || !q.DpEarned.ContainsKey(Ledger.AlleyFinish))
+                          && (loseIn < 0 ? end.Finish == finish : lost?.Finish == finish && end.Finish == 0)
                           && !q.DpEarned.ContainsKey(Ledger.Locals) && !q.DpSpent.ContainsKey(Ledger.Brackets) && Ledger.Net(q) == q.Dp - Profile.StartingDp
                           && end.PacksWon == packsWon && end.Packs.Count == packsWon && end.Packs.All(x => x.Count == ContrabandPacks.Size)
                           && copies.All(c => c.Source == CopySource.Prize && c.Paid == 0 && q.Collection.SellPrice(c) == 0 && SellDesk.Sell(q, c, none) == 0)
@@ -1923,10 +1929,10 @@ public static partial class AlleyTest
                           && q.AlleyBrackets[kind].Entries == 1 && q.AlleyBrackets[kind].Titles == (place == 0 ? 1 : 0) && q.AlleyBrackets[kind].Best == place && q.Bracket == null
                           && q.Locals.Count == 0 && Brackets.TitlesTotal(q) == 0;
                 placeOk &= ok;
-                placements.Add($"{b.Name} {place}: {pay}{(packsWon > 0 ? $"+{packsWon}p" : "")}{(ok ? "" : " (FAIL)")}");
+                placements.Add($"{b.Name} {place}: {pay}{(finish > 0 ? $"+{finish}f" : "")}{(packsWon > 0 ? $"+{packsWon}p" : "")}{(ok ? "" : " (FAIL)")}");
             }
         }
-        Check($"Finish: every placement pays its kind's knob into \"{Ledger.Alley}\" (a loss at once, a title at the end) and the entry is \"{Ledger.AlleyBrackets}\", nothing into "
+        Check($"Finish: every placement pays its kind's knob into \"{Ledger.Alley}\" (a loss at once, a title at the end), the Open's finish into \"{Ledger.AlleyFinish}\" once, and the entry is \"{Ledger.AlleyBrackets}\", nothing into "
               + $"Locals' ledger; its Contraband Packs open as Prize copies, Paid 0, that sell for 0; only a title raises bracketwin:<name> ({string.Join(", ", placements)})",
             placeOk && placements.Count == 9);
         // The Midnight Open's token: the first title only. A plain "bracketwin" never comes from the alley, even as your first title of any kind.

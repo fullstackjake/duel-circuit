@@ -858,6 +858,8 @@ namespace Ygo.Engine.Campaign
         /// displaced (the old 4th-copy rule; unreachable since JAK-38, which refuses a 4th identical copy there; kept for saves).
         /// </summary>
         public const string Alley = "alley", AlleyRefund = "refund.alley";
+        /// <summary>The Midnight Open's finish bonus (JAK-156): paid at the knockout or the title when no game of yours was conceded or left (a source).</summary>
+        public const string AlleyFinish = "alley.finish";
         /// <summary>Accomplishments (docs/dev/CAREER-SPEC-2026-12-01.md), sources only: an in-duel one's first earning, its
         /// repeat pay (4.1), a career tier crossed in play, and the tiers an old save's one-time back-fill met.</summary>
         public const string AccomplishDuel = "accomplish.duel", AccomplishRepeat = "accomplish.repeat",
@@ -879,6 +881,9 @@ namespace Ygo.Engine.Campaign
         /// <summary>The Weekend Cup (docs/dev/DAYTIME-SPEC-2026-12-02.md 6.6): its entry (a sink) and its placement pay (a source, outside
         /// the calendar's weekly cap; every placement below the entry).</summary>
         public const string WeekendEntry = "weekend.entry", Weekend = "weekend";
+        /// <summary>The Weekend Cup's finish bonus (JAK-156; docs/dev/WEEKEND-OPEN-PAY-SPEC-2026-12-24.md): the entry less 50 plus W a
+        /// Saturday win, paid once when all three Saturday rounds were played (a source).</summary>
+        public const string WeekendFinish = "weekend.finish";
         /// <summary>Recipe packs, a recipe bought outright, and Make it yours (a loaner's list bought outright).</summary>
         public const string RecipePack = "recipe.pack", RecipeOutright = "recipe.outright", MakeItYours = "makeityours";
         public const string Structure = "structure", Tokens = "tokens", Grading = "grading", Used = "used", Order = "order";
@@ -1578,7 +1583,7 @@ namespace Ygo.Engine.Campaign
                     case "seen": if (rest.Length > 0) profile.Seen.Add(rest); break;
                     case "storyq": case "storyqevent": case "storyqfill": case "storyqgrant": profile.ReadStoryQueue(key, rest, parts); break;
                     case "brackets": case "locals": case "bracket": case "bracketslot": case "bracketresult": case "bracketsize": case "bracketgames": case "bracketsplash":
-                    case "nlowed":
+                    case "nlowed": case "bracketforfeit":
                         Brackets.Read(profile, key, rest, parts);
                         break;
                     case "liveduel": profile.LiveDuel = LiveDuels.Read(parts); break;

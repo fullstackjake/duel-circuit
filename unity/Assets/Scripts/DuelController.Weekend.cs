@@ -272,7 +272,13 @@ namespace YgoCampaign.Game
                 int you = CampaignState.YouSeat(e);
                 r.Progress = Enumerable.Range(0, e.Rounds.Rounds).Select(k => e.Rounds.TableOf(k, you) is SwissTable t && t.Winner == you).ToList();
             }
-            if (result.Paid is WeekendNews paid && paid.Dp > 0) r.Earnings.Add((result.Title ? "Title" : result.Out ? cupPlace(result.Placement) : "The top four", paid.Dp));
+            // The pay this result gave: the placement's, then the finish bonus as its own row (JAK-156: news.Dp holds both).
+            if (result.Paid is WeekendNews paid)
+            {
+                int place = paid.Dp - paid.Finish;
+                if (place > 0) r.Earnings.Add((result.Title ? "Title" : result.Out ? cupPlace(result.Placement) : "The top four", place));
+                if (paid.Finish > 0) r.Earnings.Add(("Finish bonus", paid.Finish));
+            }
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (result.Reward.Exp, profile.Level, into, needed);
             int wins = profile.WinsAgainst(who.Id), losses = profile.Losses.TryGetValue(who.Id, out var l) ? l : 0;

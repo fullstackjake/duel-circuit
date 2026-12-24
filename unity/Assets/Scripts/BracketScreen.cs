@@ -609,12 +609,51 @@ namespace YgoCampaign.Game
                 rows.Add(p == place ? $"<color={T.GoldHex}>▶ {row}</color>" : row);
             }
             if (b.Loaned) rows.Add($"<color={T.WarnHex}>A loaner played: placement DP halved</color>");
+            // The Midnight Open's finish bonus (JAK-156): paid back when you're knocked out or crowned, lost to a conceded or left game.
+            if (FinishLine(b) is string finish) rows.Add(finish);
             float x = L.Columns[b.Rounds - 1];
             var ladder = Ui.Text(Ui.Box(_view, x - 30, L.PlaqueY + L.H + 14, L.W + 60, 140), string.Join("\n", rows), TextRole.Small, T.TextMuted, TextAnchor.UpperCenter);
             ladder.supportRichText = true;
             ladder.resizeTextForBestFit = true;
             ladder.resizeTextMinSize = UiTheme.Floor;
             ladder.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
+        }
+
+        /// <summary>The finish-bonus words of spec 6 (JAK-156), for a kind with a finish bonus (the Midnight Open's).</summary>
+        public static string FinishOffer(int finish) => $"Play every game out: +{finish:N0} DP back when you're done.";
+        public const string FinishLostLine = "Finish bonus lost: a game was conceded or left.";
+
+        /// <summary>"Finish bonus paid: +2,400 DP." (JAK-156): after a played-out knockout, while the bracket stays on the save until Finish.</summary>
+        public static string FinishPaidLine(int finish) => $"Finish bonus paid: +{finish:N0} DP.";
+
+        /// <summary>Where a running bracket's finish bonus stands, for its ladder and the chalkboard.</summary>
+        public enum FinishStanding { None, Offer, Lost, Paid }
+
+        /// <summary>
+        /// A bracket's finish bonus (JAK-156): None for a kind without one or while a loaner has played (it never pays one: nothing
+        /// to offer), Lost after a game conceded or left, Paid once you are out with every game played (RecordYours paid it at the
+        /// knockout), else Offer (still to play, or the title not yet finished: Finish pays it).
+        /// </summary>
+        public static FinishStanding FinishOf(Bracket b)
+        {
+            if (b == null || Brackets.FinishFor(b.Kind) <= 0 || b.Loaned) return FinishStanding.None;
+            if (b.Forfeited) return FinishStanding.Lost;
+            if (b.YouOut) return FinishStanding.Paid;
+            return FinishStanding.Offer;
+        }
+
+        /// <summary>A bracket's finish-bonus row on its ladder: the offer, the lost line (warning colour), the paid line; null for none.</summary>
+        private static string? FinishLine(Bracket b)
+        {
+            int finish = Brackets.FinishFor(b.Kind);
+            var T = UiTheme.Current;
+            return FinishOf(b) switch
+            {
+                FinishStanding.Offer => $"<color={T.GoldSoftHex}>{FinishOffer(finish)}</color>",
+                FinishStanding.Lost => $"<color={T.WarnHex}>{FinishLostLine}</color>",
+                FinishStanding.Paid => $"<color={T.GoldHex}>{FinishPaidLine(finish)}</color>",
+                _ => null,
+            };
         }
 
         // ---- The entry dialog --------------------------------------------------------------------------------------------
@@ -884,6 +923,14 @@ namespace YgoCampaign.Game
                 paid.resizeTextMaxSize = UiTheme.Size(TextRole.Body);
             }
             float y = 166 + pay.Length * prizeStep + 4;
+            // The Midnight Open's finish bonus (JAK-156): back when you're knocked out or crowned, if every game was played out.
+            if (Brackets.FinishFor(kind) is int finish && finish > 0)
+            {
+                var offer = Ui.Text(Ui.Box(panel, 730, y, 440, 22), FinishOffer(finish), TextRole.Caption, T.GoldSoft, TextAnchor.MiddleLeft);
+                offer.name = "FinishOffer";
+                Ui.OneLine(offer, UiTheme.Floor);
+                y += 24;
+            }
             if (firstTokens > 0)
             {
                 Ui.Text(Ui.Box(panel, 730, y, 440, 22), $"Your first title here: +{firstTokens} Card Token{(firstTokens > 1 ? "s" : "")}", TextRole.Caption, T.GoldSoft, TextAnchor.MiddleLeft);

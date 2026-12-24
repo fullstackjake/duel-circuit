@@ -230,7 +230,11 @@ namespace YgoCampaign.Game
             if (news == null || before.Entry is not WeekendEntry e || _cup == null) return;
             var d = _cup.Block.Division(e.Division);
             var room = d?.Name ?? e.Division;
-            int dp = news.Dp, packs = news.PacksOwed;
+            // JAK-156: news.Dp sums the placement and the finish bonus; the placement is printed alone and the bonus named apart.
+            int finish = news.Finish, dp = news.Dp - finish, packs = news.PacksOwed;
+            // The catch-up (decision W6): an old save's Saturday, done and all played, paid at this load or turn. Its own line,
+            // never counted into a Sunday figure below.
+            if (before.RoundsDone && finish > 0) AddCupNews($"Weekend Cup: finish bonus +{Dp(finish)} DP ({FinishWords}).");
             if (!before.RoundsDone && e.Rounds.Done)
             {
                 bool inCut = e.Cut != null && e.Cut.YourSlot >= 0;
@@ -242,6 +246,7 @@ namespace YgoCampaign.Game
                     int place = e.Cut != null ? PlaceOutOfCut(e) : -1;
                     line += $"{Record(e)}: {CupPlaceText(place)}{(dp > 0 ? $", +{Dp(dp)} DP" : "")}." + (packs > 0 ? $" {Packs(packs)} at the counter." : "");
                 }
+                line += FinishSentence(news);
                 AddCupNews(line);
                 // Out of the cut: the cut was coined at the same turn (6.5).
                 if (!inCut && e.Cut != null && e.Cut.Done) AddCupNews(CoinedLine(e, room));
@@ -256,6 +261,27 @@ namespace YgoCampaign.Game
                 return;
             }
             if (!before.InCut && !before.CutDone && e.Cut != null && e.Cut.Done) AddCupNews(CoinedLine(e, room));
+        }
+
+        /// <summary>The finish bonus's words, as the engine's summary has them: "all three rounds played" (four for a 16-seat block).</summary>
+        private string FinishWords
+        {
+            get
+            {
+                int r = _cup?.Block.Rounds ?? 3;
+                return $"all {(r == 3 ? "three" : r == 4 ? "four" : r.ToString(CultureInfo.InvariantCulture))} rounds played";
+            }
+        }
+
+        /// <summary>
+        /// The note's finish-bonus sentence when Saturday's rounds are decided (JAK-156): " Finish bonus +X DP (all three rounds
+        /// played)." when it was paid, " No finish bonus: a round wasn't played out." when it was lost, else "" (a room without one).
+        /// </summary>
+        private string FinishSentence(WeekendNews? paid)
+        {
+            if (paid == null) return "";
+            if (paid.Finish > 0) return $" Finish bonus +{Dp(paid.Finish)} DP ({FinishWords}).";
+            return paid.FinishMissed ? " No finish bonus: a round wasn't played out." : "";
         }
 
         private int PlaceOutOfCut(WeekendEntry e)
@@ -282,7 +308,8 @@ namespace YgoCampaign.Game
             if (Profile is not Profile p || _cup == null || p.Weekend.Entry is not WeekendEntry e || result.Replay) return;
             var d = _cup.Block.Division(e.Division);
             var room = d?.Name ?? e.Division;
-            int dp = result.Paid?.Dp ?? 0, packs = result.Paid?.PacksOwed ?? 0, tokens = result.Paid?.Tokens ?? 0;
+            // JAK-156: Paid.Dp sums the placement and the finish bonus; the placement is printed alone and the bonus named apart.
+            int dp = (result.Paid?.Dp ?? 0) - (result.Paid?.Finish ?? 0), packs = result.Paid?.PacksOwed ?? 0, tokens = result.Paid?.Tokens ?? 0;
             if (match < WeekendCup.CutMatchBase)
             {
                 if (!e.Rounds.Done)
@@ -291,10 +318,11 @@ namespace YgoCampaign.Game
                     return;
                 }
                 bool swept = result.MadeCut && e.Rounds.WinsOf(YouSeat(e)) == e.Rounds.Rounds && _cup.Block.SweepPack > 0 && packs > (d?.Packs.ElementAtOrDefault(2) ?? 0);
+                var finishPart = FinishSentence(result.Paid);
                 if (result.MadeCut)
-                    AddCupNews($"Weekend Cup: {Record(e)}. Into Sunday's top four.{(dp > 0 ? $" +{Dp(dp)} DP." : "")}{(packs > 0 ? $" {Packs(packs)} at the counter{(swept ? " (one for winning every round)" : "")}." : "")}");
+                    AddCupNews($"Weekend Cup: {Record(e)}. Into Sunday's top four.{(dp > 0 ? $" +{Dp(dp)} DP." : "")}{finishPart}{(packs > 0 ? $" {Packs(packs)} at the counter{(swept ? " (one for winning every round)" : "")}." : "")}");
                 else
-                    AddCupNews($"Weekend Cup: {Record(e)}: {CupPlaceText(result.Placement)}.{(dp > 0 ? $" +{Dp(dp)} DP." : "")}{(packs > 0 ? $" {Packs(packs)} at the counter." : "")}");
+                    AddCupNews($"Weekend Cup: {Record(e)}: {CupPlaceText(result.Placement)}.{(dp > 0 ? $" +{Dp(dp)} DP." : "")}{finishPart}{(packs > 0 ? $" {Packs(packs)} at the counter." : "")}");
                 return;
             }
             if (result.NextGame || e.Cut == null) return;

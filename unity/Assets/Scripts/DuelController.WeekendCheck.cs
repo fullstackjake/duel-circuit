@@ -37,6 +37,8 @@ namespace YgoCampaign.Game
         /// as text: the harness's source scan keeps the engine's Ledger names for them out of every Unity file (nothing here moves DP).
         /// </summary>
         private const string EntryKind = "weekend.entry", PayKind = "weekend";
+        /// <summary>The finish bonus's kind (JAK-156: paid when round 3 is decided, every round of yours played), as the save writes it.</summary>
+        private const string FinishKind = "weekend.finish";
 
         /// <summary>One row of -weekendcheck (D3's and E3's): "weekend check: ok  ..." / "weekend check: FAIL ...", counted in the final line.</summary>
         private void WeekendReport(string what, bool ok)
@@ -297,7 +299,7 @@ namespace YgoCampaign.Game
 
             // ---- 5. A draw replayed; then win, loss, win through the result's record with contexts --------------------------------
             {
-                int earned0 = profile.DpEarned.GetValueOrDefault(PayKind), spent0 = cal.Spent;
+                int earned0 = profile.DpEarned.GetValueOrDefault(PayKind), spent0 = cal.Spent, finish0 = profile.DpEarned.GetValueOrDefault(FinishKind);
                 var draw = WeekendHookResult(2);
                 var drawEvent = _lastCupResult?.dayEvent;
                 bool replay = draw != null && draw.Replay && _campaign.CupCurrentMatch == 0;
@@ -315,7 +317,10 @@ namespace YgoCampaign.Game
                 int paid = profile.DpEarned.GetValueOrDefault(PayKind) - earned0;
                 var standings = _campaign.CupStandings();
                 int rank = standings.FirstOrDefault(s => s.Seat == you)?.Rank ?? -1;
-                var wantLine = $"Weekend Cup: 2-1. Into Sunday's top four. +{N(room.Pay[2])} DP. {CampaignState.Packs(room.Packs[2])} at the counter.";
+                // The finish bonus at 2-1 (JAK-156), all three rounds played: under weekend.finish, never under weekend. The note's
+                // "+X DP" is the placement alone, and the bonus is its own sentence.
+                int finishPaid = profile.DpEarned.GetValueOrDefault(FinishKind) - finish0, finishWant = WeekendCup.FinishFor(room, 2);
+                var wantLine = $"Weekend Cup: 2-1. Into Sunday's top four. +{N(room.Pay[2])} DP. Finish bonus +{N(finishWant)} DP (all three rounds played). {CampaignState.Packs(room.Packs[2])} at the counter.";
                 Report($"5. a draw: replay {replay} (event \"{drawEvent}\", spent {spent0} -> {spentAfterDraw}); round 1 won: news \"{news1}\", standings 1-0 at rank {standings1.FirstOrDefault(s => s.Seat == you)?.Rank}; "
                        + $"round 2 lost, round 3 won: record {e.Rounds.WinsOf(you)}-{e.Rounds.LossesOf(you)}, rank {rank}, made the cut {r3?.MadeCut}, cut built {e.Cut != null} (your slot {e.Cut?.YourSlot}); "
                        + $"{PayKind} +{N(paid)} (want {N(room.Pay[2])}), owed {profile.Weekend.Owed.Count} (want {room.Packs[2]}); spent {cal.Spent} (once: {spent0 + 3}); "
@@ -327,6 +332,93 @@ namespace YgoCampaign.Game
                     && _lastCupResult?.dayEvent == block.RoundsEventId && news3.Contains(wantLine) && !cal.Holding);
                 yield return OpenScreen();
                 yield return Shot("after-round-3");
+                var summary3 = r3?.Reward.Summary ?? "";
+                var wantPart = $"Finish bonus +{N(finishWant)} DP (all three rounds played)";
+                Report($"5f. 2-1, all three rounds played: the finish bonus ({room.Name}'s list [{string.Join(",", room.Finish)}]) {FinishKind} +{N(finishPaid)} (want {N(finishWant)}), {PayKind} +{N(paid)} (placement only); "
+                       + $"the entry's PaidFinish {e.PaidFinish}, news Finish {r3?.Paid?.Finish}; the result's summary \"{summary3}\" names it {summary3.Contains(wantPart)}",
+                    room.Finish.Length == e.Rounds.Rounds + 1 && finishWant > 0 && finishPaid == finishWant && paid == room.Pay[2] && e.PaidFinish == finishWant
+                    && r3?.Paid?.Finish == finishWant && summary3.Contains(wantPart) && !summary3.Contains($"+{N(room.Pay[2] + finishWant)} DP"));
+            }
+
+            // ---- 5c. The finish bonus's catch-up (JAK-156, decision W6): an old save's Saturday, done 2-1 and all played, with a
+            // two-number "weekendpaid" line and no weekend.finish, loaded later. Sunday: paid at the load, its own note line. Monday:
+            // the same load also settles the unplayed semi, and the bonus stays out of that line. The real save is put back after.
+            {
+                var backup = Path.Combine(fixtures, "after-round-3.txt");
+                _campaign.Save();
+                File.Copy(_campaign.SavePath, backup, true);
+                int finishWant = WeekendCup.FinishFor(room, 2);
+                var catchLine = $"Weekend Cup: finish bonus +{N(finishWant)} DP (all three rounds played).";
+                string OldSave(int days, string name)
+                {
+                    // The day moved on (the chip's day seen with it, so the note is the cup's own), then the line written as before JAK-156.
+                    var st = cal.State;
+                    int day0 = st.Day, seen0 = st.SeenDay;
+                    st.Day = day0 + days;
+                    st.SeenDay = seen0 + days;
+                    _campaign.Save();
+                    st.Day = day0;
+                    st.SeenDay = seen0;
+                    var lines = File.ReadAllText(_campaign.SavePath).Replace("\r", "").Split('\n').ToList();
+                    File.Copy(backup, _campaign.SavePath, true);
+                    int finishDp = profile.DpEarned.GetValueOrDefault(FinishKind);
+                    for (int i = 0; i < lines.Count; i++)
+                    {
+                        var parts = lines[i].Split(' ');
+                        if (parts[0] == "weekendpaid" && parts.Length >= 4) lines[i] = string.Join(" ", parts.Take(3));
+                        else if (parts[0] == "dp" && parts.Length == 2 && int.TryParse(parts[1], out var dp)) lines[i] = $"dp {dp - finishDp}";
+                    }
+                    lines.RemoveAll(l => l.StartsWith($"earned {FinishKind} ", StringComparison.Ordinal));
+                    var path = Path.Combine(fixtures, name);
+                    File.WriteAllText(path, string.Join("\n", lines));
+                    return path;
+                }
+                var sunday = OldSave(1, "catch-up-sunday.txt");
+                var monday = OldSave(2, "catch-up-monday.txt");
+                var paidLine = File.ReadAllText(sunday).Split('\n').FirstOrDefault(l => l.StartsWith("weekendpaid ", StringComparison.Ordinal)) ?? "";
+
+                var old = Profile.Load(sunday);
+                _campaignScreen.Close();
+                _campaign.TakeCupNews();
+                CampaignState.WeekdayOverride = 6;
+                bool loaded = _campaign.DebugLoadSave(sunday);
+                var p1 = _campaign.Profile!;
+                var e1 = _campaign.CupEntry;
+                var note1 = _campaign.CupNews ?? "";
+                int up1 = p1.Dp - (old?.Dp ?? 0), fin1 = p1.DpEarned.GetValueOrDefault(FinishKind) - (old?.DpEarned.GetValueOrDefault(FinishKind) ?? 0);
+                int pay1 = p1.DpEarned.GetValueOrDefault(PayKind) - (old?.DpEarned.GetValueOrDefault(PayKind) ?? 0);
+                yield return OpenScreen();
+                yield return Shot("catch-up-sunday-note");
+                Report($"5c. the catch-up, an old save (\"{paidLine}\", no {FinishKind}) loaded on Sunday ({loaded}): DP +{N(up1)}, {FinishKind} +{N(fin1)}, {PayKind} +{N(pay1)} (want {N(finishWant)}, {N(finishWant)}, 0); "
+                       + $"PaidFinish {e1?.PaidFinish}, the cut still to play {e1?.Cut != null && !e1.Cut.Done}; note \"{note1}\"",
+                    loaded && old != null && old.Weekend.Entry != null && old.Weekend.Entry.PaidFinish == 0 && paidLine.Split(' ').Length == 3
+                    && finishWant > 0 && up1 == finishWant && fin1 == finishWant && pay1 == 0 && e1 != null && e1.PaidFinish == finishWant && e1.Cut != null && !e1.Cut.Done
+                    && note1.Contains(catchLine) && !note1.Contains($"+{N(room.Pay[2] + finishWant)} DP"));
+
+                var oldM = Profile.Load(monday);
+                _campaignScreen.Close();
+                _campaign.TakeCupNews();
+                CampaignState.WeekdayOverride = 0;
+                bool loadedM = _campaign.DebugLoadSave(monday);
+                var p2 = _campaign.Profile!;
+                var note2 = _campaign.CupNews ?? "";
+                int up2 = p2.Dp - (oldM?.Dp ?? 0), fin2 = p2.DpEarned.GetValueOrDefault(FinishKind) - (oldM?.DpEarned.GetValueOrDefault(FinishKind) ?? 0);
+                int pay2 = p2.DpEarned.GetValueOrDefault(PayKind) - (oldM?.DpEarned.GetValueOrDefault(PayKind) ?? 0);
+                yield return OpenScreen();
+                yield return Shot("catch-up-monday-note");
+                Report($"5d. the catch-up loaded on Monday ({loadedM}), the unplayed semi settled the same load: DP +{N(up2)}, {FinishKind} +{N(fin2)}, {PayKind} +{N(pay2)} (want {N(finishWant)}, {N(finishWant)}, 0); note \"{note2}\"",
+                    loadedM && oldM != null && up2 == finishWant && fin2 == finishWant && pay2 == 0 && note2.Contains(catchLine)
+                    && note2.Contains("Weekend Cup: you didn't play Sunday. You keep 3rd-4th.") && !note2.Contains("DP more"));
+
+                // The real save back, as row 5 left it (Saturday).
+                _campaignScreen.Close();
+                _campaign.TakeCupNews();
+                CampaignState.WeekdayOverride = 5;
+                _campaign.DebugLoadSave(backup);
+                profile = _campaign.Profile!;
+                cal = _campaign.Calendar!;
+                Report($"5e. the save after round 3 put back: day {cal.Day}, weekday {cal.Weekday}, PaidFinish {_campaign.CupEntry?.PaidFinish}, {FinishKind} {profile.DpEarned.GetValueOrDefault(FinishKind)}",
+                    cal.Weekday == 5 && _campaign.CupEntry?.PaidFinish == finishWant && profile.DpEarned.GetValueOrDefault(FinishKind) == finishWant && _campaign.CupEntry?.Cut is Bracket cut5 && !cut5.Done && cut5.YourSlot >= 0);
             }
 
             // ---- 6. Sunday: the semi won, the final lost 1-2: 2nd, the difference paid, one more pack, the board ------------------
@@ -419,6 +511,7 @@ namespace YgoCampaign.Game
                     cal.State.Spent = 1; // (a single duel earlier today: Close up is offered)
                     _campaign.Save();
                     int day0 = cal.Day, earned0 = profile.DpEarned.GetValueOrDefault(PayKind), owed0 = profile.Weekend.Owed.Count;
+                    int finish0 = profile.DpEarned.GetValueOrDefault(FinishKind);
                     yield return OpenScreen();
                     var at = _campaignScreen.DebugCloseUpOnScreen;
                     yield return Click(at);
@@ -443,6 +536,8 @@ namespace YgoCampaign.Game
                         e2 != null && at != null && asked.StartsWith(want) && armed && note0.StartsWith(want) && cal.Day == day0 + 1 && mine.Count == 3 && mine.All(t => t.Winner != you && !t.Played)
                         && profile.DpEarned.GetValueOrDefault(PayKind) == earned0 && profile.Weekend.Owed.Count == owed0 && board.placement == 4
                         && note1.Contains("Weekend Cup: your unplayed rounds were lost. 0-3: 8th."));
+                    Report($"8f. the rounds lost to Close up pay no finish bonus: {FinishKind} +{N(profile.DpEarned.GetValueOrDefault(FinishKind) - finish0)}, PaidFinish {e?.PaidFinish}, alive {(e != null && cup.FinishAlive(e))}",
+                        e != null && profile.DpEarned.GetValueOrDefault(FinishKind) == finish0 && e.PaidFinish == 0 && !cup.FinishAlive(e) && room.Finish.Length > 0);
                 }
 
                 // ---- 9. Week 3, Saturday Late: Overtime bought first, then the cup entered: it holds; Overtime gone; DayTime 5 ------

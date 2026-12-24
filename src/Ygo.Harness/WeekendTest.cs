@@ -28,7 +28,7 @@ public static class WeekendTest
         "stage2", "wiring",
     };
 
-    /// <summary>The block of spec 7.3 (B3's campaign/weekend.txt, its comments aside): the engine steps run on it.</summary>
+    /// <summary>The block of spec 7.3 (B3's campaign/weekend.txt, its comments aside) with JAK-156's finish lists (WEEKEND-OPEN-PAY-SPEC 2.1): the engine steps run on it.</summary>
     public const string SpecText = @"weekend: weekend-cup
 name: Weekend Cup
 opens: Rookie Cup
@@ -41,17 +41,17 @@ register: any
 drop: no
 first-title: tokens 1
 sweep-pack: 1
-division: beginner | Beginner room | Beginner | 2005 | entry 300 | pay 250,200,100,50,0 | packs 4,3,2,1,1
-division: novice | Novice room | Novice | 2011 | entry 450 | pay 400,300,200,50,0 | packs 4,3,2,1,1
-division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 540,400,250,100,0 | packs 4,3,2,1,1
-division: advanced | Advanced room | Advanced | 2019 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1
-division: expert | Expert room | Expert | 2023 | entry 1500 | pay 1350,1000,600,200,0 | packs 4,3,2,1,1
-division: master | Master room | Master | 2026 | entry 2500 | pay 2250,1600,1000,400,0 | packs 4,3,2,1,1
-division: gauntlet | Gauntlet room | Gauntlet,Master | 2026 | entry 3000 | pay 2700,1950,1200,450,0 | packs 4,3,2,1,1
-division: library | Library room | library | 2026 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1
+division: beginner | Beginner room | Beginner | 2005 | entry 300 | pay 250,200,100,50,0 | packs 4,3,2,1,1 | finish 250,1150,2050,2950
+division: novice | Novice room | Novice | 2011 | entry 450 | pay 400,300,200,50,0 | packs 4,3,2,1,1 | finish 400,1250,2100,2950
+division: intermediate | Intermediate room | Intermediate | 2015 | entry 600 | pay 540,400,250,100,0 | packs 4,3,2,1,1 | finish 550,1350,2150,2950
+division: advanced | Advanced room | Advanced | 2019 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1 | finish 950,1650,2350,3050
+division: expert | Expert room | Expert | 2023 | entry 1500 | pay 1350,1000,600,200,0 | packs 4,3,2,1,1 | finish 1450,2050,2650,3250
+division: master | Master room | Master | 2026 | entry 2500 | pay 2250,1600,1000,400,0 | packs 4,3,2,1,1 | finish 2450,3050,3650,4250
+division: gauntlet | Gauntlet room | Gauntlet,Master | 2026 | entry 3000 | pay 2700,1950,1200,450,0 | packs 4,3,2,1,1 | finish 2950,3450,3950,4450
+division: library | Library room | library | 2026 | entry 1000 | pay 900,650,400,150,0 | packs 4,3,2,1,1 | finish 950,1900,2850,3800
 ";
 
-    /// <summary>A 16-seat, 4-round block with best-of-three semis (a fixture: the parser allows it; spec 6.10's Season shape).</summary>
+    /// <summary>A 16-seat, 4-round block with best-of-three semis (a fixture: the parser allows it; spec 6.10's Season shape). No finish list: no bonus.</summary>
     public const string Big16Text = @"weekend: big16
 name: Big Sixteen
 opens: Rookie Cup
@@ -68,6 +68,12 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
 ";
 
     public const int Saturday = 5, Sunday = 6;
+
+    /// <summary>W, the finish bonus a Saturday win, by room (WEEKEND-MIDNIGHT-PAY 2.5, the W2 retune): finish[k] = entry - 50 + W x k.</summary>
+    internal static readonly Dictionary<string, int> FinishW = new()
+    {
+        ["beginner"] = 900, ["novice"] = 850, ["intermediate"] = 800, ["advanced"] = 700, ["expert"] = 600, ["master"] = 600, ["gauntlet"] = 500, ["library"] = 950,
+    };
 
     public static int Run(string root, string[]? args = null)
     {
@@ -301,7 +307,10 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
 
         public WeekendEntry? Entry => Cup.EntryOf(P);
         public int Day => P.Calendar.Day;
-        public int DpBack => P.DpEarned.GetValueOrDefault(Ledger.Weekend);
+        /// <summary>Every DP the cup paid back: placement (weekend) and the finish bonus (weekend.finish, JAK-156).</summary>
+        public int DpBack => PlaceBack + FinishBack;
+        public int PlaceBack => P.DpEarned.GetValueOrDefault(Ledger.Weekend);
+        public int FinishBack => P.DpEarned.GetValueOrDefault(Ledger.WeekendFinish);
         public int DpIn => P.DpSpent.GetValueOrDefault(Ledger.WeekendEntry);
         public int PacksPaid => P.Weekend.Owed.Count + Collected;
         public int Collected;
@@ -385,7 +394,11 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
     }
 
     /// <summary>One way through a weekend (a <see cref="Rig.Play"/> script from Saturday's entry), with what it must pay.</summary>
-    internal sealed record PathCase(string Name, string Script, int Place, bool AllPlayed, bool Swept, string? Twin = null, bool Abandons = false);
+    internal sealed record PathCase(string Name, string Script, int Place, bool AllPlayed, bool Swept, string? Twin = null, bool Abandons = false)
+    {
+        /// <summary>Saturday wins of a path whose rounds were all played (8 seats, 3 rounds): 3 swept, 2 in the cut, 1 at 1-2, 0 at 0-3.</summary>
+        public int Wins => Swept ? 3 : Place <= 2 ? 2 : Place == 3 ? 1 : 0;
+    }
 
     /// <summary>
     /// The paths of 8 seats, 3 rounds (spec 6.6, 6.7): placements (0 1st, 1 2nd, 2 3rd-4th, 3 1-2, 4 0-3), whether all three rounds were
@@ -420,6 +433,8 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
         new("conceded round 3 at 2-0", "WWCUU", 2, false, false, "2-1, semi lost", true),
         new("conceded round 3 at 1-1", "WLC", 3, false, false, "1-2", true),
         new("conceded every round", "CCC", 4, false, false, "0-3", true),
+        new("1 win then 2 concessions", "WCC", 3, false, false, "1-2", true),
+        new("2-0, round 3 thrown (conceded), then the title", "WWCUWWW", 0, false, false, "2-1, title 2-1", true),
         new("conceded the semi at 2-1", "WWLUC", 2, true, false, "2-1, semi lost", true),
         new("conceded a final game", "WWWUWWCL", 1, true, true, "3-0, final lost 1-2", true),
         new("quit round 2, then won (2-1)", "WQWUU", 2, false, false, "2-1, semi lost", true),
@@ -429,7 +444,11 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
     };
 
     /// <summary>What a path paid (DP in and back, prize packs owed, the cup's tokens) and where it ended (Gus's board).</summary>
-    internal sealed record PathResult(int DpIn, int DpBack, int Packs, int Tokens, int Place, string Board, string? Error, Rig Rig);
+    /// <summary>DpBack: all DP back (placement and finish); Finish: of it, the finish bonus (weekend.finish); Placement: weekend only.</summary>
+    internal sealed record PathResult(int DpIn, int DpBack, int Packs, int Tokens, int Place, string Board, string? Error, Rig Rig, int Finish = 0)
+    {
+        public int Placement => DpBack - Finish;
+    }
 
     /// <summary>
     /// Plays a path from a Saturday entry to <paramref name="division"/>, then closes up through Monday so every phase settles.
@@ -440,20 +459,26 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
         var p = start ?? env.Save();
         var rig = new Rig(env, p, block);
         if (rig.Cal.Weekday != Saturday) rig.ToDay(rig.Day + ((Saturday - rig.Cal.Weekday) % 7 + 7) % 7);
-        int in0 = rig.DpIn, back0 = rig.DpBack, owed0 = p.Weekend.Owed.Count, tokens0 = rig.CupTokens;
+        int in0 = rig.DpIn, back0 = rig.DpBack, finish0 = rig.FinishBack, owed0 = p.Weekend.Owed.Count, tokens0 = rig.CupTokens;
         var e = rig.Enter(division, deck);
-        if (e == null) return new PathResult(0, 0, 0, 0, -9, "", "entry refused: " + rig.Cup.EnterBlocked(rig.P, rig.Cal, rig.Block.Division(division)!, deck), rig);
+        if (e == null) return new PathResult(0, 0, 0, 0, -9, "", "entry refused: " + rig.Cup.EnterBlocked(rig.P, rig.Cal, rig.Block.Division(division)!, deck), rig, 0);
         int week = e.Week, day = e.Day;
         var err = rig.Play(script);
         rig.ToDay(day + 2);
         var b = rig.BoardOf(week, division);
         return new PathResult(rig.DpIn - in0, rig.DpBack - back0, rig.P.Weekend.Owed.Count - owed0, rig.CupTokens - tokens0, b?.placement ?? -1,
-            b == null ? "(no board)" : $"week {b.Value.week} {b.Value.division} {rig.Cup.PlacementText(b.Value.placement)} {b.Value.champion}", err, rig);
+            b == null ? "(no board)" : $"week {b.Value.week} {b.Value.division} {rig.Cup.PlacementText(b.Value.placement)} {b.Value.champion}", err, rig, rig.FinishBack - finish0);
     }
 
-    /// <summary>A path's expected totals (spec 6.6): the division's pay and packs at its placement, the sweep pack, the Saturday pack rule.</summary>
+    /// <summary>
+    /// A path's expected totals (spec 6.6; JAK-156 2.1): the division's pay at its placement plus, when all three Saturday rounds were
+    /// played, the finish bonus at its Saturday wins; packs at its placement, the sweep pack, the Saturday pack rule.
+    /// </summary>
     internal static (int dp, int packs) Want(WeekendBlock block, WeekendDivision d, PathCase c) =>
-        (d.Pay[c.Place], c.Place <= 2 ? d.Packs[c.Place] + (c.Swept ? block.SweepPack : 0) : c.AllPlayed ? d.Packs[c.Place] : 0);
+        (d.Pay[c.Place] + WantFinish(d, c), c.Place <= 2 ? d.Packs[c.Place] + (c.Swept ? block.SweepPack : 0) : c.AllPlayed ? d.Packs[c.Place] : 0);
+
+    /// <summary>A path's expected finish bonus (JAK-156 2.1): the room's at its Saturday wins when every Saturday round was played, else 0.</summary>
+    internal static int WantFinish(WeekendDivision d, PathCase c) => c.AllPlayed ? WeekendCup.FinishFor(d, c.Wins) : 0;
 
     /// <summary>The economy's pay (4.1): 90 / 65 / 40 / 15 / 0 % of the entry, each to the nearest 50, halves to even;
     /// 1st never above 90% of the entry (owner, 2026-12-03: Intermediate's 1st is 540 of 600, not the rounded 550).</summary>
@@ -509,6 +534,19 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
                 Console.WriteLine($"    {d.Id,-13} era {d.Era}: {(set == null ? "NO TOURNAMENT PACK" : $"{set.Info.Code} {set.Info.Name} at {set.Price:N0} DP")}");
         Check($"every room's era has a Tournament Pack on the shelf ({eras.Count(x => x.set != null)} of {eras.Count}; {env.Tournament.Sets.Count} sets kept)",
             eras.Count > 0 && eras.All(x => x.set != null));
+        // JAK-156 (WEEKEND-OPEN-PAY-SPEC 2.1): each room's finish list is the entry less 50 plus W a Saturday win (the W2 retune), the
+        // spec block's the same, and the parser's rules hold with the room's own pay (a played 0-3 nets exactly -50).
+        var finishRows = (b?.Divisions ?? Array.Empty<WeekendDivision>()).Select(d =>
+        {
+            int w = FinishW.GetValueOrDefault(d.Id, -1);
+            var want = Enumerable.Range(0, 4).Select(k => d.Entry - 50 + w * k).ToArray();
+            var spec = env.Block.Division(d.Id)?.Finish ?? Array.Empty<int>();
+            bool ok = w > 0 && d.Finish.SequenceEqual(want) && spec.SequenceEqual(d.Finish) && d.Finish[0] + d.Pay[^1] - d.Entry == -50
+                      && d.Finish.Zip(d.Finish.Skip(1), (x, y) => y - x).All(step => step >= 0 && step <= WeekendSchedule.MaxFinishStep);
+            return (d, ok, text: $"{d.Id} W {w}: {string.Join("/", d.Finish)}{(ok ? "" : $" (want {string.Join("/", want)})")}");
+        }).ToList();
+        Check($"every room's finish list is the entry less 50 plus W a Saturday win (W2 retune), the spec block's the same, a played 0-3 nets -50, each step 0-2,000 "
+              + $"({string.Join("; ", finishRows.Select(x => x.text))})", finishRows.Count == 8 && finishRows.All(x => x.ok));
     }
 
     // ---------------- 2. grammar ----------------
@@ -529,10 +567,10 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             ("pay points (reserved)", t.Replace("pay 250,200,100,50,0", "pay points"), "not built yet: pay points"),
             ("entry stage (reserved)", t.Replace("entry 300 |", "entry stage |"), "not built yet: entry stage"),
             ("a cut of 8 (reserved)", t.Replace("cut: 4 |", "cut: 8 |"), "not built yet: cut 8"),
-            ("a list of the wrong length", t.Replace("packs 4,3,2,1,1\ndivision: novice", "packs 4,3,2,1\ndivision: novice"), "packs has 4 places, not 5"),
+            ("a list of the wrong length", t.Replace("packs 4,3,2,1,1 | finish 250,", "packs 4,3,2,1 | finish 250,"), "packs has 4 places, not 5"),
             ("2nd paying above 1st", t.Replace("pay 250,200,100,50,0", "pay 200,250,100,50,0"), "pay must not rise"),
-            ("0-3 paying above 1-2", t.Replace("pay 250,200,100,50,0", "pay 250,200,100,0,50"), "pay must not rise"),
-            ("0-3 giving more packs than 1-2", t.Replace("packs 4,3,2,1,1\ndivision: novice", "packs 4,3,2,0,1\ndivision: novice"), "packs must not rise"),
+            ("0-3 paying above 1-2", t.Replace("pay 250,200,100,50,0", "pay 250,200,100,0,10"), "pay must not rise"),
+            ("0-3 giving more packs than 1-2", t.Replace("packs 4,3,2,1,1 | finish 250,", "packs 4,3,2,0,1 | finish 250,"), "packs must not rise"),
             ("semis bo2", t.Replace("semis bo1", "semis bo2"), "is not semis bo1 or bo3"),
             ("cost 5", t.Replace("cost 3 | sat", "cost 5 | sat"), "is not cost 1-4 or cost day"),
             ("an unknown weekday", t.Replace("cost 3 | sat", "cost 3 | saturdy"), "unknown weekday saturdy"),
@@ -542,6 +580,15 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             ("no opens: line", t.Replace("opens: Rookie Cup\n", ""), "no opens: line"),
             ("two divisions with one id", t.Replace("division: novice | Novice room", "division: beginner | Novice room"), "a second division with this id"),
             ("a second opens: line", t.Replace("when: weekend", "when: weekend\nopens: Rookie Cup"), "a second opens: line"),
+            // JAK-156's finish list (WEEKEND-OPEN-PAY-SPEC 2.1): one fixture a refusal.
+            ("a finish list of 3 numbers", t.Replace("finish 250,1150,2050,2950", "finish 250,1150,2050"), "finish has 3 numbers, not 4"),
+            ("a finish list of 5 numbers", t.Replace("finish 250,1150,2050,2950", "finish 250,1150,2050,2950,2950"), "finish has 5 numbers, not 4"),
+            ("a finish falling with a better record", t.Replace("finish 250,1150,2050,2950", "finish 250,1150,1100,2950"), "finish must not fall"),
+            ("a finish step above 2,000", t.Replace("finish 250,1150,2050,2950", "finish 250,1150,3200,3250"), "finish rises 2050 from 1 to 2 wins"),
+            ("a played 0-3 not below the entry", t.Replace("finish 250,1150,2050,2950", "finish 300,1150,2050,2950"), "is not below the entry 300"),
+            ("a finish above 20,000", t.Replace("finish 2950,3450,3950,4450", "finish 2950,3450,3950,20001"), "finish 20001 is not 0-20000"),
+            ("a finish without a list", t.Replace("| finish 250,1150,2050,2950", "| finish"), "finish <list>"),
+            ("a 9th part", t.Replace("finish 250,1150,2050,2950", "finish 250,1150,2050,2950 | x"), "[| finish <list>]"),
         };
         var bad = new List<string>();
         foreach (var (name, text, want) in fixtures)
@@ -552,7 +599,17 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
         }
         Check($"{fixtures.Length} broken blocks each turn the block off with exactly their one problem (pay = entry, seats 10, the reserved drop/when/field/register/byes/"
               + $"points/stage/cut 8, a list of 4, 2nd above 1st, 0-3 above 1-2 in pay and in packs, semis bo2, cost 5, a bad weekday, a long name, tokens 6, sweep 3, no opens:, two divisions with one id, "
-              + $"a doubled key){(bad.Count > 0 ? ": " + string.Join("; ", bad) : "")}", bad.Count == 0);
+              + $"a doubled key; the finish list: 3 or 5 numbers, falling, a step above 2,000, a played 0-3 at the entry, above 20,000, no list, a 9th part){(bad.Count > 0 ? ": " + string.Join("; ", bad) : "")}", bad.Count == 0);
+        {
+            // No finish part: the room has no bonus (old mods, other events), and the block stays on.
+            var none = WeekendSchedule.Parse(t.Replace(" | finish 250,1150,2050,2950", ""));
+            var d0 = none.Blocks.FirstOrDefault()?.Division("beginner");
+            var d1 = env.Block.Division("beginner");
+            Check($"a division line without its finish part parses clean with no bonus ({none.Problems.Count} problems, finish [{string.Join(",", d0?.Finish ?? Array.Empty<int>())}], "
+                  + $"FinishFor at 3 wins {(d0 == null ? -1 : WeekendCup.FinishFor(d0, 3))}); with it, FinishFor reads the list ({(d1 == null ? -1 : WeekendCup.FinishFor(d1, 3))}) and is 0 out of range",
+                none.Problems.Count == 0 && d0 != null && d0.Finish.Length == 0 && WeekendCup.FinishFor(d0, 3) == 0 && d1 != null && WeekendCup.FinishFor(d1, 3) == 2950
+                && WeekendCup.FinishFor(d1, 0) == 250 && WeekendCup.FinishFor(d1, 4) == 0 && WeekendCup.FinishFor(d1, -1) == 0);
+        }
         {
             var w = WeekendSchedule.Parse(t.Replace("rounds: 3 | cost 3 | sat", "rounds: 4 | cost 3 | sat"));
             var two = WeekendSchedule.Parse(t + "\n" + t.Replace("name: Weekend Cup", "name: Second Cup"));
@@ -1423,8 +1480,9 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
         {
             var mid = RunPath(env, "intermediate", "WWWUWU");
             var before = RunPath(env, "intermediate", "WWWUU");
-            Check($"Close up on Sunday mid-cut: semi won, final unplayed: 2nd ({Money(mid)}); before the semi: 3rd-4th ({Money(before)}); you keep what you've won",
-                mid.Place == 1 && mid.DpBack == div.Pay[1] && mid.Packs == div.Packs[1] + env.Block.SweepPack && before.Place == 2 && before.DpBack == div.Pay[2]);
+            Check($"Close up on Sunday mid-cut: semi won, final unplayed: 2nd ({Money(mid)}); before the semi: 3rd-4th ({Money(before)}); you keep what you've won (the Saturday's finish bonus too)",
+                mid.Place == 1 && mid.Placement == div.Pay[1] && mid.Finish == div.Finish[3] && mid.Packs == div.Packs[1] + env.Block.SweepPack && before.Place == 2
+                && before.Placement == div.Pay[2] && before.Finish == div.Finish[3]);
         }
         {
             var rig = new Rig(env, env.Save(salt: 0xA2));
@@ -1664,14 +1722,16 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
                 runs++;
                 var (dp, packs) = Want(env.Block, d, c);
                 int wantTokens = c.Place == 0 ? env.Block.FirstTitleTokens : 0;
-                if (r.Error != null || r.Place != c.Place || r.DpBack != dp || r.Packs != packs || r.Tokens != wantTokens || r.DpIn != d.Entry || r.DpBack >= r.DpIn
+                int wantFinish = WantFinish(d, c);
+                if (r.Error != null || r.Place != c.Place || r.DpBack != dp || r.Finish != wantFinish || r.Packs != packs || r.Tokens != wantTokens || r.DpIn != d.Entry || r.Placement >= r.DpIn
                     || r.Rig.P.Weekend.Entry != null && r.Rig.Cup.CurrentMatch(r.Rig.P) >= 0 || Ledger.Net(r.Rig.P) != r.Rig.P.Dp - Profile.StartingDp)
-                    bad.Add($"{d.Id} {c.Name}: place {r.Place} (want {c.Place}), {r.DpBack} DP (want {dp}), {r.Packs} packs (want {packs}), tokens {r.Tokens} (want {wantTokens}){(r.Error != null ? " " + r.Error : "")}");
-                if (d.Id == "master") table.AppendLine($"      {c.Name,-48} {r.Board,-36} DP in {r.DpIn,5}  back {r.DpBack,5}  packs {r.Packs}  tokens {r.Tokens}");
+                    bad.Add($"{d.Id} {c.Name}: place {r.Place} (want {c.Place}), {r.DpBack} DP (want {dp}), finish {r.Finish} (want {wantFinish}), {r.Packs} packs (want {packs}), tokens {r.Tokens} (want {wantTokens}){(r.Error != null ? " " + r.Error : "")}");
+                if (d.Id == "master") table.AppendLine($"      {c.Name,-48} {r.Board,-36} DP in {r.DpIn,5}  back {r.Placement,5} + finish {r.Finish,5}  packs {r.Packs}  tokens {r.Tokens}");
             }
         Console.Write("    the Master room:\n" + table);
         Check($"{runs} weekends ({env.Block.Divisions.Count} rooms x {Paths.Length} paths): the placement, DP and packs of 6.6 (totals = the lists, the sweep pack, the Saturday pack only "
-              + $"when all three rounds were played), the first title's token, DP back always below DP in, the ledger balanced{(bad.Count > 0 ? ": " + string.Join("; ", bad.Take(6)) : "")}",
+              + $"when all three rounds were played), the finish bonus at the Saturday record only when all three were played (JAK-156; never on a conceded, left or closed-up Saturday), "
+              + $"the first title's token, placement DP always below DP in, the ledger balanced{(bad.Count > 0 ? ": " + string.Join("; ", bad.Take(6)) : "")}",
             bad.Count == 0);
         {
             // Pay as you go: in the cut, 3rd-4th at once; the final lost adds 2nd - 3rd-4th; the title 1st - 3rd-4th.
@@ -1679,12 +1739,12 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             var rig = new Rig(env, env.Save(salt: 0xB1));
             rig.Enter("expert");
             rig.Play("WWL");
-            int atCut = rig.DpBack, packsAtCut = rig.PacksPaid;
+            int atCut = rig.PlaceBack, packsAtCut = rig.PacksPaid;
             rig.Play("UW");
             var g1 = rig.Duel(0);
-            int afterGame1 = rig.DpBack;
+            int afterGame1 = rig.PlaceBack;
             var g2 = rig.Duel(0);
-            int title = rig.DpBack;
+            int title = rig.PlaceBack;
             int wantTitle = Br("pay") ? d.Entry : d.Pay[0];
             Check($"pay as you go (Expert, 2-1): {atCut} DP and {packsAtCut} packs at round 3 (3rd-4th: {d.Pay[2]}, {d.Packs[2]}), nothing more for the semi or a final game "
                   + $"({afterGame1}), the title adds the rest: {title} (want {wantTitle}), {rig.PacksPaid} packs; its result says so (+{g2?.Paid?.Dp} DP, {g2?.Paid?.PacksOwed} packs, {g2?.Paid?.Tokens} token)",
@@ -1737,6 +1797,225 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             Check($"16 seats, 4 rounds through WeekendCup (a fixture block, 7 places): every pattern of your rounds ends 1/4/6/4/1, pays its record's place, 4-0 always in, "
                   + $"2-2 never ({inCut} of 16 in the cut, {out31} 3-1s out); the entry round-trips{(notes.Count > 0 ? ": " + string.Join("; ", notes.Take(4)) : "")}",
                 notes.Count == 0 && inCut >= 1);
+        }
+        FinishBonus(Check, Br, env);
+    }
+
+    private static string N0(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>An older build's save: every "weekendpaid" line's third number (the finish bonus paid, JAK-156) dropped.</summary>
+    internal static string OldPaidLines(string text) => Regex.Replace(text, @"(?m)^(weekendpaid -?\d+ -?\d+) -?\d+$", "$1");
+
+    /// <summary>
+    /// A save as an older build would have written it after the same Saturday: the "weekendpaid" line's two numbers (<see cref="OldPaidLines"/>),
+    /// no "earned weekend.finish" line and the DP without it (an older build never paid the bonus; the ledger still balances).
+    /// </summary>
+    internal static string OldBuildSave(string text)
+    {
+        var lines = OldPaidLines(text).Split('\n').ToList();
+        var key = $"earned {Ledger.WeekendFinish} ";
+        int finish = lines.Where(l => l.StartsWith(key, StringComparison.Ordinal)).Sum(l => int.Parse(l.Substring(key.Length).Trim(), System.Globalization.CultureInfo.InvariantCulture));
+        lines.RemoveAll(l => l.StartsWith(key, StringComparison.Ordinal));
+        for (int i = 0; i < lines.Count; i++)
+            if (lines[i].StartsWith("dp ", StringComparison.Ordinal) && int.TryParse(lines[i].Substring(3).Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var dp))
+                lines[i] = $"dp {(dp - finish).ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// JAK-156 (WEEKEND-OPEN-PAY-SPEC 2.1, 6): the finish bonus at round 3 (its own part of the result line, the news and the ledger);
+    /// lost whole to a concession or Close up (FinishMissed, its words); FinishAlive while the rounds run; the catch-up for an entry
+    /// whose Saturday finished under an older build (paid once at the next load; never for a conceded one; never twice).
+    /// </summary>
+    private static void FinishBonus(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        {
+            var d = env.Div("intermediate");
+            var rig = new Rig(env, env.Save(salt: 0xB5));
+            var e = rig.Enter("intermediate")!;
+            bool alive0 = rig.Cup.FinishAlive(e);
+            rig.Duel(0);
+            bool alive1 = rig.Cup.FinishAlive(e);
+            rig.Duel(1);
+            var r3 = rig.Duel(1);
+            bool alive3 = rig.Cup.FinishAlive(e);
+            var parts = (r3?.Reward.Summary ?? "").Split(" · ");
+            int want = d.Finish[1];
+            string words = $"Finish bonus +{N0(want)} DP (all three rounds played)";
+            bool ok = r3?.Paid != null && r3.Paid.Finish == want && r3.Paid.Dp == d.Pay[3] + want && r3.Reward.Dp == r3.Paid.Dp && !r3.Paid.FinishMissed
+                      && parts.Contains(words) && parts.Contains($"+{N0(d.Pay[3])} DP") && Array.IndexOf(parts, words) > Array.IndexOf(parts, $"+{N0(d.Pay[3])} DP")
+                      && rig.FinishBack == want && rig.PlaceBack == d.Pay[3] && e.PaidFinish == want && e.PaidDp == d.Pay[3] && alive0 && alive1 && alive3;
+            Check($"a 1-2 played out pays the finish bonus at round 3 under {Ledger.WeekendFinish} ({rig.FinishBack}, want {want}; {Ledger.Weekend} {rig.PlaceBack}, PaidDp {e.PaidDp}, PaidFinish "
+                  + $"{e.PaidFinish}); news Dp {r3?.Paid?.Dp} = placement + finish, Finish {r3?.Paid?.Finish}, the result's DP {r3?.Reward.Dp}; its own part after the placement's "
+                  + $"(\"{r3?.Reward.Summary}\"); FinishAlive at entry, 1-0 and after {alive0}/{alive1}/{alive3}", ok);
+        }
+        {
+            var d = env.Div("intermediate");
+            var rig = new Rig(env, env.Save(salt: 0xB7));
+            var e = rig.Enter("intermediate")!;
+            rig.Duel(0);
+            rig.Duel(1, DuelEnd.Conceded);
+            bool aliveAfterC = rig.Cup.FinishAlive(e);
+            var r3 = rig.Duel(0);
+            var u = new Rig(env, env.Save(salt: 0xB8));
+            var ue = u.Enter("intermediate")!;
+            u.Duel(0);
+            u.CloseUp();
+            var settled = u.News.LastOrDefault();
+            var zero = new Rig(env, env.Save(salt: 0xB9));
+            zero.Enter("intermediate");
+            var c3 = new[] { zero.Duel(1, DuelEnd.Conceded), zero.Duel(1, DuelEnd.Conceded), zero.Duel(1, DuelEnd.Conceded) }[2];
+            string lost = "No finish bonus: a round wasn't played out";
+            bool ok = r3?.Paid != null && r3.Paid.FinishMissed && r3.Paid.Finish == 0 && r3.Reward.Summary.Split(" · ").Contains(lost) && rig.FinishBack == 0 && e.PaidFinish == 0
+                      && !aliveAfterC && !rig.Cup.FinishAlive(e) && settled != null && settled.FinishMissed && settled.Summary.Contains(lost) && u.FinishBack == 0 && !u.Cup.FinishAlive(ue)
+                      && c3?.Paid != null && c3.Paid.FinishMissed && c3.Paid.Dp == 0 && zero.FinishBack == 0 && !rig.Cup.FinishAlive(null!);
+            Check($"a conceded round loses the whole bonus: 2-1 with round 2 conceded pays {rig.FinishBack} finish, FinishMissed {r3?.Paid?.FinishMissed} (\"{r3?.Reward.Summary}\"), FinishAlive "
+                  + $"false from the concession on ({aliveAfterC}); Close up at 1-0: {u.FinishBack} finish, the settle's news missed {settled?.FinishMissed} (\"{settled?.Summary}\"); "
+                  + $"three concessions: news with FinishMissed and 0 DP ({c3?.Paid?.FinishMissed}, {c3?.Paid?.Dp}); FinishAlive(null) false", ok);
+        }
+        {
+            // The catch-up: a "weekendpaid" line with two numbers is what an older build wrote; the entry's Saturday done and all played.
+            var d = env.Div("advanced");
+            var a = new Rig(env, env.Save(salt: 0xBA));
+            a.Enter("advanced");
+            a.Play("WWL");
+            var text = env.Text(a.P);
+            var oldText = OldBuildSave(text);
+            var h = env.FromText(oldText);
+            int f0 = h.DpEarned.GetValueOrDefault(Ledger.WeekendFinish), paid0 = h.Weekend.Entry?.PaidFinish ?? -1, dp0 = h.Dp;
+            var hr = new Rig(env, h);
+            var n1 = hr.Cup.SettleStale(h, hr.Cal, null);
+            int got = h.DpEarned.GetValueOrDefault(Ledger.WeekendFinish) - f0;
+            var n2 = hr.Cup.SettleStale(h, hr.Cal, null);
+            var h2 = env.Reload(h);
+            var hr2 = new Rig(env, h2);
+            var n3 = hr2.Cup.SettleStale(h2, hr2.Cal, null);
+            int want = d.Finish[2];
+            string words = $"Weekend Cup: finish bonus +{N0(want)} DP (all three rounds played)";
+            bool payOk = text != oldText && paid0 == 0 && n1 != null && n1.Finish == want && n1.Dp == want && n1.Summary.Contains(words) && got == want && h.Dp - dp0 == want
+                         && h.Weekend.Entry?.PaidFinish == want && n2 == null && n3 == null && h2.DpEarned.GetValueOrDefault(Ledger.WeekendFinish) == f0 + want
+                         && Ledger.Net(h2) == h2.Dp - Profile.StartingDp;
+            // Conceded under the old build: nothing. Mid-Saturday under the old build: round 3 pays, once.
+            var c = new Rig(env, env.Save(salt: 0xBB));
+            c.Enter("advanced");
+            c.Play("WLC");
+            var ch = env.FromText(OldBuildSave(env.Text(c.P)));
+            int cf0 = ch.DpEarned.GetValueOrDefault(Ledger.WeekendFinish);
+            var chr = new Rig(env, ch);
+            var cn = chr.Cup.SettleStale(ch, chr.Cal, null);
+            var m = new Rig(env, env.Save(salt: 0xBC));
+            m.Enter("advanced");
+            m.Play("W");
+            var mh = env.FromText(OldBuildSave(env.Text(m.P)));
+            var mr = new Rig(env, mh);
+            var mn = mr.Cup.SettleStale(mh, mr.Cal, null);
+            mr.Play("LWRUR");
+            int mf = mr.FinishBack;
+            // An old entry whose week is over (Saturday 3-0 played, loaded on Monday): the bonus, the Sunday forfeit, then dropped.
+            var w = new Rig(env, env.Save(salt: 0xBD));
+            w.Enter("advanced");
+            w.Play("WWW");
+            var wh = env.FromText(OldBuildSave(env.Text(w.P)));
+            wh.Calendar.Day = 7;
+            int wf0 = wh.DpEarned.GetValueOrDefault(Ledger.WeekendFinish);
+            var wr = new Rig(env, wh);
+            var wn = wr.Cup.SettleStale(wh, wr.Cal, null);
+            int wf = wh.DpEarned.GetValueOrDefault(Ledger.WeekendFinish) - wf0;
+            bool restOk = cn == null && ch.DpEarned.GetValueOrDefault(Ledger.WeekendFinish) == cf0 && mn == null && mf == d.Finish[2]
+                          && wn != null && wf == d.Finish[3] && wh.Weekend.Entry == null && wh.Weekend.Board.Count == 1 && wn.Summary.Split(" · ").Count(x => x.Contains("finish bonus")) == 1;
+            Check($"the catch-up (W6): an older build's entry, Saturday done and played (2-1; its paid line \"{text.Split('\n').FirstOrDefault(l => l.StartsWith("weekendpaid ", StringComparison.Ordinal))}\" "
+                  + $"saved with two numbers), is paid once at the next load (+{got} under {Ledger.WeekendFinish}, want {want}: \"{n1?.Summary}\"); again and after a reload nothing "
+                  + $"({n2?.Summary ?? "nothing"}, {n3?.Summary ?? "nothing"}); a conceded one nothing ({cn?.Summary ?? "nothing"}); one mid-Saturday pays at round 3 only ({mf}, its load "
+                  + $"{mn?.Summary ?? "nothing"}); one loaded the Monday after its 3-0: +{wf} then settled and dropped (\"{wn?.Summary}\")", payOk && restOk);
+        }
+        {
+            // Fail safe (JAK-156 fix round): an older build's save (2-1 played, nothing paid, no weekend.finish) whose "weekendpaid" line has a
+            // third number that is there but not a positive count reads as already paid: nothing at the next load, after a reload or a
+            // turn, and the line re-saves with a third number 0 (settled). The same save without the third number is paid (the control).
+            var d = env.Div("advanced");
+            var a = new Rig(env, env.Save(salt: 0xC1));
+            a.Enter("advanced");
+            a.Play("WWL");
+            var old = OldBuildSave(env.Text(a.P));
+            var oldLine = old.Split('\n').FirstOrDefault(l => l.StartsWith("weekendpaid ", StringComparison.Ordinal)) ?? "";
+            int Earned(Profile q) => q.DpEarned.GetValueOrDefault(Ledger.WeekendFinish);
+            var ctl = env.FromText(old);
+            var ctlRig = new Rig(env, ctl);
+            ctlRig.Cup.SettleStale(ctl, ctlRig.Cal, null);
+            int control = Earned(ctl);
+            var bad = new List<string>();
+            foreach (var junk in new[] { "abc", "-5", "99999999999", "1.5", "0" })
+            {
+                var h = env.FromText(old.Replace(oldLine + "\n", $"{oldLine} {junk}\n"));
+                var hr = new Rig(env, h);
+                var n1 = hr.Cup.SettleStale(h, hr.Cal, null);
+                hr.ToDay(hr.Day + 1);
+                var h2 = env.Reload(h);
+                var hr2 = new Rig(env, h2);
+                hr2.Cup.SettleStale(h2, hr2.Cal, null);
+                var line2 = env.Text(h2).Split('\n').FirstOrDefault(l => l.StartsWith("weekendpaid ", StringComparison.Ordinal)) ?? "(none)";
+                bool settled = h.Weekend.Entry == null || h.Weekend.Entry.FinishSettled;
+                if (Earned(h) != 0 || Earned(h2) != 0 || (n1?.Finish ?? 0) != 0 || !settled || Ledger.Net(h2) != h2.Dp - Profile.StartingDp
+                    || (h2.Weekend.Entry != null && (line2.Split(' ').Length != 4 || !line2.EndsWith(" 0", StringComparison.Ordinal))))
+                    bad.Add($"\"{junk}\": {Ledger.WeekendFinish} {Earned(h)} then {Earned(h2)}, settled {settled}, re-saved \"{line2}\"");
+            }
+            Check($"a \"weekendpaid\" third number that isn't a positive count (abc, -5, 99999999999, 1.5, 0) on an older build's 2-1 reads as paid: no catch-up at the load, "
+                  + $"a turn or a reload, re-saved with a third number 0 (the same save without it pays {control:N0}, want {d.Finish[2]:N0}){(bad.Count > 0 ? ": " + string.Join("; ", bad) : "")}",
+                bad.Count == 0 && oldLine.Split(' ').Length == 3 && control == d.Finish[2]);
+        }
+        {
+            // A deleted or shortened line on an entry already paid (JAK-156 fix round): a save that has earned weekend.finish is never
+            // owed a catch-up, so a 2-1 paid at round 3 whose "weekendpaid" line is deleted, or cut back to two numbers, is not paid again.
+            var a = new Rig(env, env.Save(salt: 0xC2));
+            a.Enter("advanced");
+            a.Play("WWL");
+            var text = env.Text(a.P);
+            int f0 = a.P.DpEarned.GetValueOrDefault(Ledger.WeekendFinish);
+            var rows = new List<string>();
+            bool ok = f0 == env.Div("advanced").Finish[2];
+            foreach (var (what, edit) in new (string, Func<string, string>)[]
+            {
+                ("deleted", t => string.Join("\n", t.Split('\n').Where(l => !l.StartsWith("weekendpaid ", StringComparison.Ordinal)))),
+                ("two numbers", OldPaidLines),
+            })
+            {
+                var edited = edit(text);
+                var h = env.FromText(edited);
+                var hr = new Rig(env, h);
+                var n1 = hr.Cup.SettleStale(h, hr.Cal, null);
+                hr.ToDay(hr.Day + 1);
+                int more = h.DpEarned.GetValueOrDefault(Ledger.WeekendFinish) - f0;
+                rows.Add($"{what}: +{more}");
+                ok &= edited != text && h.Weekend.Entry != null && more == 0 && (n1?.Finish ?? 0) == 0;
+            }
+            Check($"a 2-1 paid at round 3 ({f0:N0} under {Ledger.WeekendFinish}) with its \"weekendpaid\" line deleted or cut to two numbers gets no second bonus from the "
+                  + $"catch-up ({string.Join(", ", rows)}; want +0)", ok);
+        }
+        {
+            // Once an entry, at round 3 too (JAK-156 2.1): a save already marked paid mid-Saturday (a hand-edited or hostile "weekendpaid 0 0 777"
+            // after round 2) plays round 3 played out and gets no second bonus: PaidFinish stays 777, nothing under weekend.finish, no part.
+            var x = new Rig(env, env.Save(salt: 0xBE));
+            x.Enter("advanced");
+            x.Play("WW");
+            var lines = env.Text(x.P).Split('\n').ToList();
+            int at = lines.FindLastIndex(l => l.StartsWith("weekendtable ", StringComparison.Ordinal) || l.StartsWith("weekendseat ", StringComparison.Ordinal));
+            bool hadPaid = lines.Any(l => l.StartsWith("weekendpaid ", StringComparison.Ordinal));
+            if (at >= 0) lines.Insert(at + 1, "weekendpaid 0 0 777");
+            var xh = env.FromText(string.Join("\n", lines));
+            int read = xh.Weekend.Entry?.PaidFinish ?? -1, xf0 = xh.DpEarned.GetValueOrDefault(Ledger.WeekendFinish);
+            var xr = new Rig(env, xh);
+            var xn = xr.Cup.SettleStale(xh, xr.Cal, null);
+            var r3 = xr.Duel(0);
+            var r3Paid = r3?.Paid;
+            int again = xh.DpEarned.GetValueOrDefault(Ledger.WeekendFinish) - xf0;
+            xr.Reload();
+            int afterLoad = xr.P.DpEarned.GetValueOrDefault(Ledger.WeekendFinish) - xf0;
+            bool done = xr.Entry?.Rounds?.Done == true || xr.P.Weekend.Entry == null;
+            Check($"the finish bonus once an entry at round 3 too: a save marked paid mid-Saturday (\"weekendpaid 0 0 777\" after 2-0, read as {read}) plays round 3 "
+                  + $"and earns {again} more under {Ledger.WeekendFinish} (want 0; {afterLoad} after a reload), PaidFinish {xr.P.Weekend.Entry?.PaidFinish.ToString() ?? "(dropped)"}, "
+                  + $"news finish {r3Paid?.Finish ?? 0} (\"{r3Paid?.Summary ?? r3?.Reward.Summary}\")",
+                !hadPaid && at >= 0 && read == 777 && xn == null && r3 != null && done && again == 0 && afterLoad == 0 && (r3Paid?.Finish ?? 0) == 0
+                && (xr.P.Weekend.Entry == null || xr.P.Weekend.Entry.PaidFinish == 777) && !(r3?.Reward.Summary ?? "").Contains("Finish bonus"));
         }
     }
 
@@ -1888,6 +2167,20 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             same && counts.All(c => c.n > 0) && counts.First(c => c.k == "weekendseat").n == 8 && q.Weekend.Entry?.Deck == "my deck with  two spaces"
             && new WeekendCup(env.Block, env.Circuits, env.Library, env.Ratings).CurrentMatch(q) == rig.Cup.CurrentMatch(rig.P));
         {
+            // JAK-156: "weekendpaid <dp> <packs> <finish>" (the third number only when a finish bonus was paid); an older build's two-number
+            // line reads PaidFinish 0 and re-saves byte for byte as it was.
+            var e = rig.Entry!;
+            var paidLine = lines.FirstOrDefault(l => l.StartsWith("weekendpaid ", StringComparison.Ordinal)) ?? "";
+            var old = OldPaidLines(a);
+            var oq = env.FromText(old);
+            var oldLine = old.Split('\n').FirstOrDefault(l => l.StartsWith("weekendpaid ", StringComparison.Ordinal)) ?? "";
+            int wantFinish = env.Div("master").Finish[2];
+            Check($"the paid line carries the finish bonus as a third number (\"{paidLine}\", PaidFinish {e.PaidFinish}, read back {q.Weekend.Entry?.PaidFinish}); an older build's two-number line "
+                  + $"(\"{oldLine}\") loads with PaidFinish {oq.Weekend.Entry?.PaidFinish}, PaidDp {oq.Weekend.Entry?.PaidDp} kept, and re-saves byte for byte ({env.Text(oq) == old})",
+                paidLine == $"weekendpaid {e.PaidDp} {e.PaidPacks} {e.PaidFinish}" && e.PaidFinish == wantFinish && q.Weekend.Entry?.PaidFinish == wantFinish
+                && oldLine == $"weekendpaid {e.PaidDp} {e.PaidPacks}" && oq.Weekend.Entry?.PaidFinish == 0 && oq.Weekend.Entry?.PaidDp == e.PaidDp && env.Text(oq) == old);
+        }
+        {
             var blank = new Profile();
             var t1 = env.Text(blank);
             var t2 = env.Text(env.FromText(t1));
@@ -1934,10 +2227,10 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
                     hr.ToDay(h.Calendar.Day + 3);
                     env.Text(h);
                     if (Ledger.Net(h) != h.Dp - Profile.StartingDp) bad.Add($"{what}: the ledger doesn't balance");
-                    // Past the entry's week every edit is settled and gone: the cup never pays more than the room's 1st (a hand-lowered
-                    // "weekendpaid" line is paid up to the placement again: at most the list once), never takes DP or packs back, and the
-                    // next Saturday can be entered.
-                    int maxMore = env.Div("master").Pay[0];
+                    // Past the entry's week every edit is settled and gone: the cup never pays more than the room's 1st and its top finish
+                    // bonus (a hand-lowered "weekendpaid" line is paid up to the placement again, and, read as an older build's line, the
+                    // catch-up's finish bonus: at most the lists once), never takes DP or packs back, and the next Saturday can be entered.
+                    int maxMore = env.Div("master").Pay[0] + env.Div("master").Finish[^1];
                     if (h.Weekend.Entry != null) bad.Add($"{what}: the entry is still on the save past its week ({h.Weekend.Entry.Block} {h.Weekend.Entry.Division} week {h.Weekend.Entry.Week})");
                     if (h.Dp < dp0 || h.Dp - dp0 > maxMore) bad.Add($"{what}: DP {dp0} -> {h.Dp} (at most +{maxMore})");
                     if (h.Weekend.Owed.Count < owed0) bad.Add($"{what}: owed packs {owed0} -> {h.Weekend.Owed.Count}");
@@ -2064,7 +2357,7 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
     private static readonly Regex DayStartRx = new Regex(Recv + @"\s*\.\s*OnDayStarted\b", RegexOptions.Compiled);
     private static readonly Regex RecordRx = new Regex(@"\bRecordYours\b", RegexOptions.Compiled);
     private static readonly Regex StaleRx = new Regex(@"\bSettleStale\b", RegexOptions.Compiled);
-    private static readonly Regex LedgerRx = new Regex(@"\bLedger\s*\.\s*(WeekendEntry|Weekend)\b", RegexOptions.Compiled);
+    private static readonly Regex LedgerRx = new Regex(@"\bLedger\s*\.\s*(WeekendEntry|WeekendFinish|Weekend)\b", RegexOptions.Compiled);
     private static readonly Regex StateRx = new Regex(@"\.\s*Weekend\s*\.\s*Entry\s*=(?!=)|\.\s*Weekend\s*\.\s*(Owed|Board)\s*\.\s*(Add|AddRange|Insert|Remove\w*|Clear)\s*\(|\.\s*Weekend\s*=(?!=)|\bOwed\s*\.\s*(Add|AddRange|Insert)\s*\(|\bBoard\s*\.\s*Add\s*\(\s*\(",
         RegexOptions.Compiled);
     private static readonly Regex BracketRx = new Regex(@"\.\s*Bracket\b(?!\s*\()", RegexOptions.Compiled);
@@ -2230,6 +2523,7 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
         [LiveFile] = "public static LiveSettlement? Settle(Profile profile, WeekendCup? weekend = null) { var cupResult = weekend!.RecordYours(profile, library, 1, DuelEnd.Left, matchups); }\n",
         [CupFile] = "public WeekendResult? RecordYours(Profile profile, Library library, int winner, DuelEnd end, Matchups? matchups) { profile.Weekend.Entry = e; }\n"
             + "private void PayTo(Profile profile, WeekendEntry e, int dp) { profile.Earn(Ledger.Weekend, dp); profile.Weekend.Owed.Add((seed, set)); profile.Weekend.Board.Add((1, \"x\", 0, \"you\")); }\n"
+            + "private void PayFinish(Profile profile, int dp) { profile.Earn(Ledger.WeekendFinish, dp); }\n"
             + "public WeekendEntry? Enter(Profile profile) { if (!profile.Spend(Ledger.WeekendEntry, 5)) return null; var b = new Bracket(4); return null; }\n"
             + "public WeekendNews? SettleStale(Profile profile, GameCalendar? calendar, Matchups? matchups) => null;\n"
             + "public List<WeekendNews> OnDayStarted(Profile profile) { foreach (var e in _events) e.OnDayStarted(profile, calendar, 0, 1, null); return news; }\n",
@@ -2258,7 +2552,7 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
                           + $"{string.Join(", ", new[] { StateWeekend, DuelWeekend, "WeekendScreen.cs" }.Select(f => $"{f} {(ui.ContainsKey(f) ? "yes" : "no")}"))})");
         Group($"the cup's Enter and Collect only in {StateWeekend}; RecordYours only in {DuelWeekend} and the engine's {LiveFile}; SettleStale and the weekend's OnDayStarted only in "
               + $"{StateCalendar}, {StateMain}, {StateWeekend}; no using static or alias hiding them", "enter", "collect", "record", "settle", "hidden");
-        Group($"Ledger.WeekendEntry, Ledger.Weekend and every write of Profile.Weekend (Entry =, Owed/Board changes, the state replaced) only in the engine's {CupFile}; "
+        Group($"Ledger.WeekendEntry, Ledger.Weekend, Ledger.WeekendFinish and every write of Profile.Weekend (Entry =, Owed/Board changes, the state replaced) only in the engine's {CupFile}; "
               + $"{CupFile} never reads a .Bracket (trap 10)", "ledger", "state", "bracket");
         Group($"the cup's branch in {DuelWeekend} reads EventFor before RecordYours (trap 14) and passes AfterDuel a context with CareerMode.Weekend, BigEvent and dayEvent:", "branch");
         Group("the Unity side is wired (each must-exist call site is there: the files of parts D3 and E3)", "missing");
@@ -2276,6 +2570,8 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             ("the slot's OnDayStarted on a screen", (u, e) => u["CampaignScreen.cs"] = "void T() { _state.WeekendSlot!.OnDayStarted(p, c, 1, 2, null); }\n", "settle", "CampaignScreen.cs"),
             ("Ledger.Weekend in CampaignState", (u, e) => u[StateWeekend] += "void Pay() { Profile!.Earn(Ledger.Weekend, 100); }\n", "ledger", StateWeekend),
             ("Ledger.WeekendEntry in the engine's Brackets", (u, e) => e["Brackets.cs"] += "static void P(Profile p) { p.Spend(Ledger.WeekendEntry, 1); }\n", "ledger", "Brackets.cs"),
+            ("Ledger.WeekendFinish in the engine's LiveDuels (JAK-156: only the cup earns it)", (u, e) => e[LiveFile] += "static void F(Profile p) { p.Earn(Ledger.WeekendFinish, 1); }\n", "ledger", LiveFile),
+            ("Ledger.WeekendFinish on the cup's screen", (u, e) => u["WeekendScreen.cs"] += "void F() { _state.Profile!.Earn(Ledger.WeekendFinish, 50); }\n", "ledger", "WeekendScreen.cs"),
             ("an owed pack added on a screen", (u, e) => u["WeekendScreen.cs"] += "void O() { _state.Profile!.Weekend.Owed.Add((1u, \"X\")); }\n", "state", "WeekendScreen.cs"),
             ("the entry dropped in CampaignState.cs", (u, e) => u[StateMain] += "void D() { Profile!.Weekend.Entry = null; }\n", "state", StateMain),
             ("a board line added in the engine's Profile.cs", (u, e) => e["Profile.cs"] = "void B(Profile p) { p.Weekend.Board.Add((1, \"x\", 0, \"you\")); }\n", "state", "Profile.cs"),

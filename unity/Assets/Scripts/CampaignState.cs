@@ -1248,6 +1248,9 @@ namespace YgoCampaign.Game
             new System.Text.RegularExpressions.Regex(@"· \+[\d,]+ DP$"),
             new System.Text.RegularExpressions.Regex(@" won!.*Your prizes wait on the bracket"),
             new System.Text.RegularExpressions.Regex(@"^[^:“]{1,40}: “"),
+            // JAK-156: the finish bonus's words (the DP itself is the earnings panel's row).
+            new System.Text.RegularExpressions.Regex(@"^Finish bonus \+[\d,]+ DP \("),
+            new System.Text.RegularExpressions.Regex(@"^No finish bonus: "),
         };
 
         /// <summary>Lines that say what's next (the ladder's, the final's): the results' next line, never a card.</summary>

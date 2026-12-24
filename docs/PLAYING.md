@@ -1239,6 +1239,13 @@ part and nothing below happens. Point at the chip to see the four parts and who 
 - **The Midnight Open is a Late event.** Baz takes new entries only Late, and it takes **1 time** (not 3). Before then
   his chalkboard says how long you wait: "Late only · in 2 time", or "Late only · after this duel". Once you have
   entered, you finish the Open at any hour, on any day, at 1 time a day. Closing up, a new day or a reload changes nothing.
+- **The Midnight Open pays for a night played out.** The entry is 2,500 DP. Your place pays: 3,050 DP for the title,
+  1,350 for the final, 700 for the semi-finals, 300 for the quarter-finals and 0 for the round of 16. Play every game
+  out and you also get a **2,400 DP finish bonus** when you are knocked out or crowned. Conceding or leaving any game
+  loses the bonus. A conceded or left loss earns no EXP either. Once you have given up a game, it stays given up: it
+  survives saving and reloading, and the Open shows "Finish bonus lost". Played out, the night nets +2,950 for the
+  title, +1,250 for the final, +600 for the semi-finals, +200 for the quarter-finals and -100 for the round of 16. The
+  packs and the first-title Card Token are unchanged.
 
 **Last call and Overtime.** In the Late part Gus sells two things for DP. Neither is on your first day, and both need
 the parts of the day to be on. See [Last call](CAMPAIGN.md#last-call) and [Overtime](CAMPAIGN.md#overtime).
@@ -1290,9 +1297,10 @@ and it needs the calendar to be on. Never on your first day. See [The Weekend Cu
   Every round is one duel. A draw is played again. Win 2 of 3 and you are in Sunday's top four.
 - **Sunday: the top four.** Semi-finals are one duel, then a final of the best of three. Lose the semi-final and you
   finish 3rd-4th. Lose the final and you finish 2nd.
-- **What it costs and pays.** The entry fee is not refunded. Every place pays less DP than the fee. The prize is
-  **Tournament Packs** of the room's year. You win DP as you go: when round 3 is decided you are paid for your place
-  at that moment, and Sunday adds the difference.
+- **What it costs and pays.** The entry fee is not refunded, and every place alone pays less DP than the fee. The prize
+  is **Tournament Packs** of the room's year. You win DP as you go: when round 3 is decided you are paid for your place
+  at that moment, and Sunday adds the difference. Play all three Saturday rounds out and you also get the **finish
+  bonus** (below).
 
   | Room | Entry | 1st | 2nd | 3rd-4th | 5th-7th | 8th | Packs for 1st, 2nd, 3rd-4th, 5th-7th, 8th |
   |---|---|---|---|---|---|---|---|
@@ -1304,6 +1312,26 @@ and it needs the calendar to be on. Never on your first day. See [The Weekend Cu
   | Master | 2,500 | 2,250 | 1,600 | 1,000 | 400 | 0 | 4, 3, 2, 1, 1 |
   | Gauntlet | 3,000 | 2,700 | 1,950 | 1,200 | 450 | 0 | 4, 3, 2, 1, 1 |
   | Library | 1,000 | 900 | 650 | 400 | 150 | 0 | 4, 3, 2, 1, 1 |
+
+  **The finish bonus.** Play all three Saturday rounds out and, when round 3 is decided, you get the entry back less
+  50 DP, plus an amount for each Saturday win. The amount for each win depends on the room. The Enter tab shows the
+  lowest and the highest bonus.
+
+  | Room | 0 wins | 1 win | 2 wins | 3 wins | For each win |
+  |---|---|---|---|---|---|
+  | Beginner | 250 | 1,150 | 2,050 | 2,950 | 900 |
+  | Novice | 400 | 1,250 | 2,100 | 2,950 | 850 |
+  | Intermediate | 550 | 1,350 | 2,150 | 2,950 | 800 |
+  | Advanced | 950 | 1,650 | 2,350 | 3,050 | 700 |
+  | Expert | 1,450 | 2,050 | 2,650 | 3,250 | 600 |
+  | Master | 2,450 | 3,050 | 3,650 | 4,250 | 600 |
+  | Gauntlet | 2,950 | 3,450 | 3,950 | 4,450 | 500 |
+  | Library | 950 | 1,900 | 2,850 | 3,800 | 950 |
+
+  One unplayed or conceded round loses the whole bonus. That also goes for a duel you quit in the middle and a round
+  lost to Close up. The bonus is paid once, and Sunday's pay does not change it. A weekend played out earns about
+  1,350 to 1,410 DP net in the Beginner to Expert rooms and about 1,725 to 1,745 DP in the Master, Gauntlet and Library
+  rooms, for a player who wins half their duels.
 
   Win all three Saturday rounds and you get **1 more pack**. Finish 5th to 8th and you get your pack only if you played
   all three rounds. Your first title in each room pays **1 Card Token**. The Enter tab shows the room's table before
@@ -1318,7 +1346,7 @@ and it needs the calendar to be on. Never on your first day. See [The Weekend Cu
   challenge, and a title counts for Big Week.
 - **If you leave early.** Close up on Saturday with rounds unplayed asks first ("Your unplayed rounds count as
   losses."), and each unplayed round is a loss. Conceding a duel, or quitting in the middle of one, is a loss that
-  does not count as played, so it gives no Saturday pack. You keep what you have won, and nothing here pays more than
+  does not count as played, so it gives no Saturday pack and loses the finish bonus. You keep what you have won, and nothing here pays more than
   playing would. Skip Sunday and you keep 3rd-4th, as if you had lost the semi-final. A final you leave unfinished
   keeps 2nd.
 - **Your deck is locked** from entry until you are out. You can't save over it, delete it or rename it in the deck
