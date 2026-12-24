@@ -52,11 +52,11 @@ namespace YgoCampaign.Game
         /// <param name="fit">What a plain face leaves room for (the deck editor's limit badge and in-deck count).</param>
         public static CardView Create(Transform parent, Vector2 center, Vector2 size, FieldCard card, CardInfo? info,
             int owner, bool reveal, Action<CardInfo>? onHover, bool offField = false, Action? onClick = null, bool highlight = false,
-            Action? onRightClick = null, bool flip = false, bool hand = false, CardFit fit = CardFit.Normal)
+            Action? onRightClick = null, bool flip = false, bool hand = false, CardFit fit = CardFit.Normal, bool genericBack = false)
         {
             // The Large stat plate is the field's only (owner decision 8): never a hand card, a pile, a viewer or a picker.
             bool plate = BoardDisplay.LargeStats && (Mutant == "largeeverywhere" || !offField && !hand && size == FieldSize);
-            var view = Build(parent, center, size, card, info, owner, reveal, onHover, offField, onClick, highlight, onRightClick, fit, plate);
+            var view = Build(parent, center, size, card, info, owner, reveal, onHover, offField, onClick, highlight, onRightClick, fit, plate, genericBack);
             if (hand) HandStats(view, card, info, flip);
             if (!offField) StatusBadges(view, card, size, reveal || card.IsFaceUp);
             bool tag = highlight && FxSettings.PlayableTabs;
@@ -100,7 +100,7 @@ namespace YgoCampaign.Game
 
         private static CardView Build(Transform parent, Vector2 center, Vector2 size, FieldCard card, CardInfo? info,
             int owner, bool reveal, Action<CardInfo>? onHover, bool offField, Action? onClick, bool highlight, Action? onRightClick, CardFit fit,
-            bool plate)
+            bool plate, bool genericBack)
         {
             var root = Ui.Placed("Card", parent, center, size);
             var view = root.gameObject.AddComponent<CardView>();
@@ -129,7 +129,7 @@ namespace YgoCampaign.Game
             // hovering it still reads it, and a small tag names it.
             if (!card.IsFaceUp && !offField && (card.Position & 0x0f) != 0)
             {
-                DrawBack(face, owner: owner);
+                DrawBack(face, owner: genericBack ? -1 : owner, cover: card.Cover);
                 // Set card labels (JAK-96 D): made in Create, after the turn. Only where the peek tag would be (`labelleak`, a
                 // check's mutant: on cards the viewer may not see too).
                 if (BoardDisplay.SetLabels && info != null && (reveal || Mutant == "labelleak")) view._labelFor = info;
@@ -147,7 +147,7 @@ namespace YgoCampaign.Game
             bool showFace = card.IsFaceUp || reveal;
             if (!showFace)
             {
-                DrawBack(face, owner: owner);
+                DrawBack(face, owner: genericBack ? -1 : owner, cover: card.Cover);
                 view._info = null; // hovering a hidden card must not reveal it
                 return view;
             }
@@ -521,15 +521,15 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// The back of a card over a rect: the player's card back picture if they have one, else one drawn here: deep navy
-        /// with a gold border set in from the edge and a gold star in the middle. Returns the rect's own graphic.
+        /// Draw a duelist's own back, falling back to the global picture or the navy and gold design.
+        /// Calls without an owner (e.g. the shop) always use the global back.
         /// </summary>
-        public static Graphic DrawBack(RectTransform rt, bool star = true, int owner = -1)
+        public static Graphic DrawBack(RectTransform rt, bool star = true, int owner = -1, uint cover = 0)
         {
-            var picture = Art?.Back;
+            var picture = Mutant == "wrongback" ? Art?.Back : DuelBacks.Picture(owner, cover) ?? Art?.Back;
             // Your own cards in a duel wear the Road card back you equipped (RoadArt); a mods/cards/back.png still wins.
             // (An EDOPro install's cover doesn't: only your own mods/cards/back.png or .jpg.)
-            if (owner == 0 && OwnBack != null && !ModsBack) picture = OwnBack;
+            if (OwnBack != null && DuelBacks.IsHuman(owner, cover) && !ModsBack) picture = OwnBack;
             if (picture != null)
             {
                 var raw = rt.gameObject.AddComponent<RawImage>();
@@ -881,7 +881,7 @@ namespace YgoCampaign.Game
         }
 
         public static RectTransform Pile(Transform parent, string label, Vector2 center, int count, FieldCard? top, CardInfo? topInfo,
-            int owner, Action<CardInfo>? onHover, Action? onClick = null, bool highlight = false)
+            int owner, Action<CardInfo>? onHover, Action? onClick = null, bool highlight = false, uint cover = 0)
         {
             var slot = Ui.Placed(label, parent, center, FieldSize);
             Ui.Image(slot, highlight ? Actionable : new Color(1, 1, 1, 0.06f));
@@ -896,7 +896,7 @@ namespace YgoCampaign.Game
                     var back = Ui.Stretched("Back", slot, Vector2.zero, Vector2.one);
                     if (highlight) back.offsetMin = new Vector2(4, 4);
                     if (highlight) back.offsetMax = new Vector2(-4, -4);
-                    DrawBack(back, star: false, owner: owner).raycastTarget = false;
+                    DrawBack(back, star: false, owner: owner, cover: cover).raycastTarget = false;
                 }
             }
             if (count > 0)

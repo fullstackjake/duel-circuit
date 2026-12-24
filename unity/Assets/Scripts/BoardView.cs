@@ -722,6 +722,19 @@ namespace YgoCampaign.Game
         private Dictionary<(int, uint, int), RectTransform> _views = new Dictionary<(int, uint, int), RectTransform>();
         private Dictionary<(int, uint, int), Vector2> _positions = new Dictionary<(int, uint, int), Vector2>();
         private Dictionary<(int, uint, int), Vector2> _previousPositions = new Dictionary<(int, uint, int), Vector2>();
+        // An animation starts after its source card has left. Remember only its deck stamp, never the hidden face.
+        private Dictionary<(int, uint, int), uint> _covers = new Dictionary<(int, uint, int), uint>();
+        private Dictionary<(int, uint, int), uint> _previousCovers = new Dictionary<(int, uint, int), uint>();
+        internal uint PreviousCover(CardRef from) =>
+            _previousCovers.TryGetValue((from.Controller, from.Location, (int)from.Sequence), out var stamp) ? stamp : 0;
+
+        // The pile has one view, but a move can take any card in it, including a waiting partner's.
+        private void RememberPileCovers(int owner, uint location, List<FieldCard?> cards)
+        {
+            for (int i = 0; i < cards.Count; i++)
+                if (cards[i] is FieldCard card) _covers[(owner, location, i)] = card.Cover;
+        }
+
         private RectTransform _fxLayer = null!;
         private AttackArrow _arrow = null!;
         // Life points roll toward their new value instead of jumping.
@@ -2032,7 +2045,6 @@ namespace YgoCampaign.Game
                 {
                     // A card banished face-down: its back, for everyone.
                     var back = CardView.Create(content, center, size, card, null, owner, false, null, offField: true);
-                    CardView.DrawBack(Ui.Stretched("Back", back.transform, Vector2.zero, Vector2.one));
                     Typography.Italic(Ui.Text(Ui.Placed("FaceDown", back.transform, new Vector2(0, -size.y / 2 + 14), new Vector2(size.x, 22)), "face-down", TextRole.Caption,
                         new Color(1, 1, 1, 0.75f)));
                 }
@@ -2193,6 +2205,8 @@ namespace YgoCampaign.Game
                 Destroy(_cardLayer.GetChild(i).gameObject);
             (_previousPositions, _positions) = (_positions, _previousPositions);
             _positions.Clear();
+            (_previousCovers, _covers) = (_covers, _previousCovers);
+            _covers.Clear();
             _views.Clear();
             _padIds.Clear();
             _padSlotsFrame = -1;
@@ -2250,6 +2264,7 @@ namespace YgoCampaign.Game
                         lift.Layer = _cardLayer;
                     }
                     Register(p, Location.Hand, i, rt);
+                    _covers[(p, Location.Hand, i)] = h.Cover;
                 }
 
                 // Empty zones you can choose (placing a card): a glowing outline to click.
@@ -2260,6 +2275,9 @@ namespace YgoCampaign.Game
                     if (_actionable.Contains((p, Location.SZone, (uint)i)) && (i >= pb.SpellTraps.Count || pb.SpellTraps[i] == null))
                         ZoneTarget(SpellZone(p, i), p, Location.SZone, i);
 
+                RememberPileCovers(p, Location.Grave, pb.Graveyard);
+                RememberPileCovers(p, Location.Removed, pb.Banished);
+                RememberPileCovers(p, Location.Extra, pb.ExtraDeck);
                 Pile(p, "GY", Mirror(p, new Vector2(Column * 3, -Row)), pb.Graveyard, Location.Grave);
                 Pile(p, "Banished", Mirror(p, new Vector2(Column * 4, -Row)), pb.Banished, Location.Removed);
                 int pileOwner = p;
@@ -2576,15 +2594,18 @@ namespace YgoCampaign.Game
                 onRightClick: () => PinCard(readable));
             if (readable != null && _pinned != null && readable.Code == _pinned.Code) PinBadge(view.transform, CardView.FieldSize);
             Register(owner, location, sequence, (RectTransform)view.transform);
+            _covers[(owner, location, sequence)] = card.Cover;
         }
 
         private void Pile(int owner, string label, Vector2 center, List<FieldCard?> cards, uint location)
         {
             var top = cards.Count > 0 ? cards[cards.Count - 1] : null;
+            // Keep the original deck stamp when hiding the face and hover data.
+            uint cover = top?.Cover ?? 0;
             // A card banished face-down shows its back on top of the pile too (for everyone).
             if (top != null && location == Location.Removed && !top.IsFaceUp && (top.Position & 0x0f) != 0) top = null;
             Register(owner, location, -1, CardView.Pile(_cardLayer, label, center, cards.Count, top, top == null ? null : _cards.Get(top.Code), owner, ShowInfo,
-                () => PileClicked(owner, location), _actionablePiles.Contains((owner, location))));
+                () => PileClicked(owner, location), _actionablePiles.Contains((owner, location)), cover));
         }
 
         /// <summary>

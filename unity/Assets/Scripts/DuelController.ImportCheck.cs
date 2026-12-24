@@ -266,7 +266,7 @@ namespace YgoCampaign.Game
             {
                 "IMPORT CARDS", ImportScreen.Privacy, ImportScreen.Hint, "Card Images", "High Resolution Card Images", "Card Back",
                 "Pictures for the cards in duels, packs and the deck editor.", "Bigger pictures, used when a card is shown large. Optional.",
-                "The picture on the back of every card.", "No pictures yet", "The game's card back", "Import...", "Open folder", "Back",
+                "Your card back. Duelists without their own use it too.", "No pictures yet", "The game's card back", "Import...", "Open folder", "Back",
             };
             var missing = wanted.Where(w => !shown.Contains(w)).ToList();
             Report($"every line shows{(missing.Count > 0 ? ": missing " + string.Join(" | ", missing) : "")}", missing.Count == 0);

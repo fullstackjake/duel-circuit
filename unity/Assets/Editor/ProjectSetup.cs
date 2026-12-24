@@ -197,6 +197,7 @@ public static class ProjectSetup
         CopyFiles(Path.Combine(RepoRoot, "vendor", "LFLists"), Path.Combine(streaming, "lflists"), "*.conf");
         CopyFiles(Path.Combine(RepoRoot, "lflists"), Path.Combine(streaming, "lflists"), "*.conf");  // historic era lists
         CopyFiles(Path.Combine(RepoRoot, "art", "portraits"), Path.Combine(streaming, "portraits"), "*.png");  // character portraits
+        CopyFiles(Path.Combine(RepoRoot, "art", "card-backs"), Path.Combine(streaming, "card-backs"), "*.png");  // character card backs
         if (Directory.Exists(Path.Combine(RepoRoot, "art", "map")))  // circuit map regions
             foreach (var pattern in new[] { "*.png", "*.jpg" }) CopyFiles(Path.Combine(RepoRoot, "art", "map"), Path.Combine(streaming, "map"), pattern);
         if (Directory.Exists(Path.Combine(RepoRoot, "art", "mats")))  // hand-made duel mats

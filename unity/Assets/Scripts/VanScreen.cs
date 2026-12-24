@@ -252,7 +252,7 @@ namespace YgoCampaign.Game
                 Code = copy.Code, Type = info?.Type ?? 0, Level = info?.Level ?? 0, Attack = info?.Attack ?? 0, Defense = info?.Defense ?? 0,
                 Position = faceDown ? 0x2u : 0x1u, IsPublic = !faceDown,
             };
-            var view = CardView.Create(parent, center, size, card, faceDown ? null : info, 0, !faceDown, null, offField: true);
+            var view = CardView.Create(parent, center, size, card, faceDown ? null : info, 0, !faceDown, null, offField: true, genericBack: true);
             if (!faceDown) foreach (var art in view.GetComponentsInChildren<RawImage>()) CardFoil.Apply(art, info, copy.Rarity, 0.6f, copy.Look);
             foreach (var g in view.GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
             if (copy.IsSlab && !faceDown) SlabView.RimGlass(parent, center, size, view);

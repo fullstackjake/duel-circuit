@@ -35,6 +35,7 @@ namespace YgoCampaign.Game
             // The leftovers (JAK-126, JAK-127).
             ("oldbanner", "S1-4d, S2-6"), ("jumpend", "S1-4e"), ("lpdelta", "S1-2e"), ("grazebar", "S1-2f"), ("narrowwho", "S1-6c"), ("longname", "S1-6d"),
             ("latchend", "S1-4f, S1-4e, S2-4b"),
+            ("wrongback", "JAK-152"),
         };
 
         /// <summary>`-boardmutant &lt;name&gt;` (read only on a `-boardcheck` run): one stage 1 behaviour off for this run.</summary>

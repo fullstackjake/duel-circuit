@@ -1,14 +1,15 @@
 # Modding Duel Circuit
 
-You can change a lot of Duel Circuit without touching its code: add decks, ban lists, portraits, duel mats and map
-pictures through your `mods` folder, and write new characters and story scenes as plain text. This guide says where each
-thing goes and what the files look like.
+You can change a lot of Duel Circuit without touching its code. Add decks, ban lists, portraits, card backs,
+duel mats and map pictures through your `mods` folder, and write new characters and story scenes as plain text.
+This guide says where each thing goes and what the files look like.
 
 - [Rules for mods you share](#rules-for-mods-you-share)
 - [The mods folder](#the-mods-folder)
 - [Decks](#decks)
 - [Extra ban lists](#extra-ban-lists)
 - [Portraits and expressions](#portraits-and-expressions)
+- [Character card backs](#character-card-backs)
 - [Duel mats](#duel-mats)
 - [Map pictures](#map-pictures)
 - [Card pictures and art styles](#card-pictures-and-art-styles)
@@ -59,7 +60,8 @@ What goes where inside it:
 | `cards/images/` | Your card pictures | You, or **Import Cards** in the main menu |
 | `cards/hd/` | Bigger (HD) card pictures | You, or **Import Cards** |
 | `cards/styles/<style>/` | Other art styles of cards | You |
-| `cards/back.png` (or `back.jpg`) | A card back | You, or **Import Cards** |
+| `cards/back.png` (or `back.jpg`) | Your card back and the fallback for characters without one | You, or **Import Cards** |
+| `card-backs/<id>.png` | [A CPU character's card back](#character-card-backs) | You |
 | `cards/art-styles.txt` | Which style each card shows | The game |
 | `lflists/` | Extra ban lists (`.conf`) | You |
 | `portraits/` | Portraits and expressions that replace or add to the game's | You |
@@ -68,7 +70,7 @@ What goes where inside it:
 
 Make any folder that isn't there yet. Close the game before you change files, then start it again to see the change.
 
-For decks, portraits, mats and map pictures, your file wins over the game's file of the same name.
+For decks, portraits, character card backs, mats and map pictures, your file wins over the game's file of the same name.
 
 To try a mod without touching your save, start the game with a different `mods` folder. It starts with a fresh save in
 that folder.
@@ -180,6 +182,21 @@ the portrait (same size, same framing):
 | `<id>_desperate.png` | Their LP falls to 1000 or less |
 
 A character without one keeps their normal portrait. [docs/dev/EXPRESSIONS.md](dev/EXPRESSIONS.md) says what to draw.
+
+## Character card backs
+
+To change Kit's card back, put an original PNG in `mods/card-backs/kit.png` and restart the game. For another
+duelist, use their [character id](#characters) as the file name. All anonymous Back Alley regulars share
+`mods/card-backs/alley-grunt.png`. The shipped backs are 590 × 860 pixels. The game scales each back down
+as needed to fit 236 × 344 pixels in memory and leaves your file alone.
+
+You'll see the back on the CPU's hidden hand, Deck, Extra Deck and set cards. In a tag duel, the Deck changes
+when a partner takes over. A card already set keeps its owner's back. Replays use the recorded characters and
+the backs you have installed now.
+
+If the game can't read your PNG, it tries the character's built-in back, then the
+[standard back](CARD-PICTURES.md#the-card-back). Your own cards still use `mods/cards/back.png` or `back.jpg`.
+Without either file, your equipped Road back takes priority over the standard back in duels you play.
 
 ## Duel mats
 

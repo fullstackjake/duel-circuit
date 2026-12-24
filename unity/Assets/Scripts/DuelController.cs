@@ -122,6 +122,7 @@ namespace YgoCampaign.Game
             CardView.Art = new CardArt(_cardPack, modsRoot, CliArg("-pics"), hdPics.Count > 0 ? hdPics : null);
             StartupLog.Mark("card art set up");
             Portraits.Init(modsRoot);
+            CharacterBacks.Init(modsRoot);
             Playmat.InitFolders(modsRoot);
             _modsRoot = modsRoot;
             // Real-world printings and rarities (optional: without the file every card is drawn plain).
@@ -878,6 +879,7 @@ namespace YgoCampaign.Game
             // `-matcheck <folder>`: two Field Spell decks play; screenshots of the mats and of a Field Spell taking over.
             var matCheck = Arg("-matcheck");
             if (matCheck != null) StartCoroutine(MatCheck(matCheck));
+            if (Array.IndexOf(args, "-characterbackcheck") >= 0) { StartCoroutine(CharacterBackCheck()); return; }
             var boardCheck = Arg("-boardcheck");
             // `-boardmutant <name>` (only with -boardcheck): one JAK-94 stage 1 behaviour off, so its row must fail.
             if (boardCheck != null) BoardStage1Mutants(Arg("-boardmutant") ?? "");
@@ -2395,9 +2397,12 @@ namespace YgoCampaign.Game
 
             var names = _players.Select(p => p.Name).ToArray();
             _view.SetPlayers(tag != null ? new[] { TeamName(0), TeamName(1) } : names, decks.Select((d, i) => PlateTitle(d, decks[1 - i])).ToArray());
-            // Tag duels open with each team's core duelist 0 in play: your lead, and their partner (their lead swaps in for
-            // their first turn).
-            var narrator = new DuelNarrator(_cardPack!, names[0], tag != null ? _partners[1].Name : names[1]) { HiddenPlayer = humanSeat ? 1 : -1 };
+            DuelBacks.Begin(humanSeat ? 0 : -1, recipe.Settings.FirstPlayer, _players[0].Id, _players[1].Id,
+                tag != null ? _partners[0].Id : null, tag != null ? _partners[1].Id : null);
+            // Only the starting team's lead is active before the first tag swap.
+            Personality Opening(int team) => DuelBacks.PartnerActive(team) ? _partners[team] : _players[team];
+            Personality Waiting(int team) => DuelBacks.PartnerActive(team) ? _players[team] : _partners[team];
+            var narrator = new DuelNarrator(_cardPack!, Opening(0).Name, Opening(1).Name) { HiddenPlayer = humanSeat ? 1 : -1 };
             var namedDuel = _duel;
             narrator.CodeAt = place => BoardState.PublicCodeAt(namedDuel, place);
             // JAK-94 item 3: you read the log, so your own Set cards may be named to you (never the other seat's); watching names none.
@@ -2410,12 +2415,13 @@ namespace YgoCampaign.Game
             _view.Reveals = reveals;
             if (tag != null)
             {
-                _view.SetPlayerName(0, TeamName(0), DeckTitle(decks[0].Name));
-                _view.SetPlayerName(1, $"{_partners[1].Name} & {_players[1].Name}", DeckTitle(partnerDecks[1].Name));
+                for (int team = 0; team < 2; team++)
+                    _view.SetPlayerName(team, $"{Opening(team).Name} & {Waiting(team).Name}",
+                        DeckTitle((DuelBacks.PartnerActive(team) ? partnerDecks : decks)[team].Name));
             }
             narrator.Line += _view.AppendLog;
             // The history strip and drawer, and the messages for what you'd miss (told from your seat).
-            var history = new DuelHistory(_cardPack!, names[0], tag != null ? _partners[1].Name : names[1])
+            var history = new DuelHistory(_cardPack!, Opening(0).Name, Opening(1).Name)
             {
                 HiddenPlayer = humanSeat ? 1 : -1, Viewer = humanSeat ? 0 : -1, CodeAt = narrator.CodeAt,
             };
@@ -2526,15 +2532,15 @@ namespace YgoCampaign.Game
             }
             // Your own cards' Road back and your half's Road tint, in a duel you play (DuelController.Road).
             RoadLooks(humanSeat && lesson == null && _showDuel == null);
-            // Portraits by the LP: in a tag duel, whoever is in play (your lead, and their partner at first).
-            _view.SetPortrait(0, _players[0].Id);
-            _view.SetPortrait(1, tag != null ? _partners[1].Id : _players[1].Id);
+            for (int team = 0; team < 2; team++)
+            {
+                _view.SetPortrait(team, Opening(team).Id);
+                var waiting = tag != null ? Waiting(team) : null;
+                _view.SetPartner(team, waiting?.Id, waiting?.Name ?? "");
+            }
             // A nameless alley regular (table or bracket) shows its grunt's face, picked by its handle.
             if (tag == null && _players[1].Id == BackAlley.RegularId && YgoCampaign.Game.Portraits.GruntFor(_players[1].Name) is string grunt)
                 _view.SetPortrait(1, grunt);
-            // Tag duels: whoever waits sits in the panel's round chip (your partner; their lead, as their partner starts).
-            _view.SetPartner(0, tag != null ? _partners[0].Id : null, tag != null ? _partners[0].Name : "");
-            _view.SetPartner(1, tag != null ? _players[1].Id : null, tag != null ? _players[1].Name : "");
             _reactions.Reset((int)recipe.Settings.StartingLP, (int)recipe.Settings.StartingLP);
             // The headliners' show: which seats are headliners', their routes watched as their bots are made (DuelController.Show).
             ResetShow();
@@ -2589,6 +2595,7 @@ namespace YgoCampaign.Game
                     }
                     if (message[0] != Msg.TagSwap) return;
                     int team = message[1];
+                    DuelBacks.Swap(team);
                     bool partner = TagDuel.Role(_tagSeats[team]) == 1;
                     var who = partner ? _partners[team] : _players[team];
                     var other = partner ? _players[team] : _partners[team];
@@ -2928,6 +2935,8 @@ namespace YgoCampaign.Game
             _chainLesson = null;
             // A replay wears no Road back or tint (DuelController.Road).
             CardView.OwnBack = null;
+            DuelBacks.Begin(replay.HumanSeat, replay.Settings.FirstPlayer, replay.Characters[0], replay.Characters[1],
+                replay.PartnerCharacters?[0], replay.PartnerCharacters?[1]);
             _view.Mat.SetTint(0, null);
             _view.Mat.SetTint(1, null);
             _duel?.Dispose();
@@ -2955,12 +2964,23 @@ namespace YgoCampaign.Game
             var teamNames = replay.IsTag ? new[] { $"{replay.Names[0]} & {replay.PartnerNames![0]}", $"{replay.Names[1]} & {replay.PartnerNames[1]}" } : replay.Names;
             _view.SetPlayers(teamNames, replay.DeckNames.Select(DeckTitle).ToArray());
             _view.SetResultButtons(null); // the last result's buttons (a lesson's Watch again) aren't this replay's
-            _view.SetPortrait(0, replay.Characters[0]);
-            _view.SetPortrait(1, replay.IsTag ? replay.PartnerCharacters![1] : replay.Characters[1]);
+            void ShowReplaySeat(int team)
+            {
+                bool partner = DuelBacks.PartnerActive(team);
+                _view.SetPortrait(team, partner ? replay.PartnerCharacters![team] : replay.Characters[team]);
+                if (!replay.IsTag) _view.SetPartner(team, null);
+                else
+                {
+                    var active = partner ? replay.PartnerNames![team] : replay.Names[team];
+                    var waiting = partner ? replay.Names[team] : replay.PartnerNames![team];
+                    _view.SetPlayerName(team, $"{active} & {waiting}", DeckTitle(partner ? replay.PartnerDeckNames![team] : replay.DeckNames[team]));
+                    _view.SetPartner(team, partner ? replay.Characters[team] : replay.PartnerCharacters![team], waiting);
+                }
+            }
+            ShowReplaySeat(0);
+            ShowReplaySeat(1);
             if (!replay.IsTag && replay.Characters[1] == BackAlley.RegularId && YgoCampaign.Game.Portraits.GruntFor(replay.Names[1]) is string replayGrunt)
                 _view.SetPortrait(1, replayGrunt);   // an alley regular's grunt face, as in the duel
-            _view.SetPartner(0, replay.IsTag ? replay.PartnerCharacters![0] : null, replay.IsTag ? replay.PartnerNames![0] : "");
-            _view.SetPartner(1, replay.IsTag ? replay.Characters[1] : null, replay.IsTag ? replay.Names[1] : "");
             for (int seat = 0; seat < 2; seat++)
             {
                 var matDeck = replay.IsTag && seat == 1 ? replay.Partners![1] : replay.Decks[seat];
@@ -3001,6 +3021,13 @@ namespace YgoCampaign.Game
             // An alley duel's replay ends where it did: at the turn cap.
             _turnCap = replay.DeckNames.Any(Alley.IsAlleyDeck) ? TurnCap.Attach(_runner, _duel) : null;
             _view.TurnCapLast = _turnCap?.LastTurn ?? 0;
+            if (replay.IsTag)
+                _runner.MessageReceived += message =>
+                {
+                    if (message.Length < 2 || message[0] != Msg.TagSwap || message[1] > 1) return;
+                    DuelBacks.Swap(message[1]);
+                    ShowReplaySeat(message[1]);
+                };
             _runner.MessageReceived += replayReveals.Observe;
             _runner.MessageReceived += narrator.Handle;
             var replayHistory = new DuelHistory(_cardPack!, teamNames[0], teamNames[1]) { CodeAt = narrator.CodeAt };
@@ -5208,6 +5235,7 @@ namespace YgoCampaign.Game
             yield return BoardStage3aRows(folder, Report); // JAK-96 stage 3's: the setting, Settings, the chooser (.Stage3a)
             yield return BoardStage3bRows(folder, Report); // on the cards: the stat plate, set labels, action tags (.Stage3b)
             yield return BoardStage3cRows(folder, Report); // on the board: Classic unchanged, labels, the pill, gentle hits (.Stage3c)
+            yield return BoardCharacterBackCheck(folder, Report);
             Application.Quit();
         }
 
@@ -5280,7 +5308,21 @@ namespace YgoCampaign.Game
             speedIndex = Mathf.Min(Speeds.Length - 1, 3);
             UpdateControls();
             var deadline = Time.realtimeSinceStartup + 60;
+            // Use the engine seats as the reference, independent of the presentation's swap tracking.
+            string[] ActiveIds() => _tagSeats.Select(s => (TagDuel.Role(s) == 0 ? _players : _partners)[s.Team].Id).ToArray();
+            bool Matches(string[] ids) => Enumerable.Range(0, 2).All(team =>
+                _view.PortraitId(team) == ids[team] && CharacterBacks.Get(ids[team]) is Texture2D back &&
+                _view.ViewAt(team, Location.Deck, -1)?.Find("Back")?.GetComponent<UnityEngine.UI.RawImage>()?.texture == back);
+            var opening = ActiveIds();
+            while (_board.Players.Any(p => p.Hand.Count == 0) && swaps == 0 && Time.realtimeSinceStartup < deadline) yield return null;
+            Report($"JAK-152 opening portraits, decks and core hand stamps, team {_checkFirstPlayer} first ({string.Join(", ", opening)})",
+                swaps == 0 && Matches(opening) && Enumerable.Range(0, 2).All(team =>
+                    _board.Players[team].Hand.Any(c => c != null && (c.Cover & 0xffff0000u) == (CopyLooks.Tag | (uint)team << 16))));
             while (swaps < 3 && Time.realtimeSinceStartup < deadline) yield return null;
+            var swapped = ActiveIds();
+            int swappedTick = _ticks;
+            var liveLabels = _view.DebugNames;
+            Report($"JAK-152 active portraits and decks after {swaps} swaps ({string.Join(", ", swapped)})", Matches(swapped));
             yield return new WaitForSecondsRealtime(1.5f);
             yield return Shot("duel");
             // The lineup is random: a duel can be over before two swaps (a first-turn kill), and that's fine too.
@@ -5296,6 +5338,16 @@ namespace YgoCampaign.Game
             Report($"the tag duel finished (winner team {_board.Winner}, turn {_board.Turn})", _announcedResult);
             var recent = _replays.All().Where(e => e.Recent).OrderByDescending(e => e.Replay.Date).FirstOrDefault();
             Report($"its replay is saved as a tag duel: {recent?.Replay.Title}", recent != null && recent.Replay.IsTag);
+            if (recent?.Replay.IsTag == true)
+            {
+                WatchReplay(recent.Replay, swappedTick);
+                Report($"JAK-152 replay jump restores portraits, names and decks at tick {swappedTick}",
+                    _ticks == swappedTick && Matches(swapped) && _view.DebugNames.names.SequenceEqual(liveLabels.names) &&
+                    _view.DebugNames.decks.SequenceEqual(liveLabels.decks));
+                yield return Shot("replay-swapped");
+                WatchReplay(recent.Replay, 0);
+                Report("JAK-152 rewinding restores opening portraits", Enumerable.Range(0, 2).All(team => _view.PortraitId(team) == opening[team]));
+            }
             Application.Quit();
         }
 
@@ -7113,7 +7165,11 @@ namespace YgoCampaign.Game
             return false;
         }
 
-        private void OnDestroy() => _duel?.Dispose();
+        private void OnDestroy()
+        {
+            DuelBacks.Clear();
+            _duel?.Dispose();
+        }
 
         // Replay key moments (found on another thread) and the Replay Lesson being watched.
         private Replay? _momentsFor;

@@ -479,7 +479,7 @@ namespace YgoCampaign.Game
             if ((to.Location & Location.Removed) != 0)
             {
                 Started?.Invoke("banish");
-                var ghost = Ghost(e.Code, from.Controller, src, faceUp);
+                var ghost = Ghost(e.Code, from.Controller, src, faceUp, cover: _board.PreviousCover(from));
                 var group = ghost.gameObject.AddComponent<CanvasGroup>();
                 var light = Sprite("Banish", Textures.Glow, src, new Vector2(220, 260), Ui.Hex("#BFE4FF"));
                 var fade = 0.55f * Tempo;
@@ -496,7 +496,7 @@ namespace YgoCampaign.Game
             }
 
             // Into the GY, the Deck or the Extra Deck: a copy of the card arcs onto the pile, turning as it goes.
-            var flier = Ghost(e.Code, to.Controller, src, faceUp);
+            var flier = Ghost(e.Code, to.Controller, src, faceUp, cover: _board.PreviousCover(from));
             float spin = (to.Location & Location.Deck) != 0 ? 0 : 180;
             Animate(delay, duration, t =>
             {
@@ -770,7 +770,7 @@ namespace YgoCampaign.Game
             {
                 int n = i;
                 var home = homes[i];
-                var ghost = Ghost(0, cards[i].Controller, home, faceUp: false);
+                var ghost = Ghost(0, cards[i].Controller, home, faceUp: false, cover: _board.PreviousCover(cards[i]));
                 ghost.name = "Riffle";
                 ghost.localRotation = Quaternion.Euler(0, 0, 90);
                 ghost.gameObject.SetActive(delay <= 0);

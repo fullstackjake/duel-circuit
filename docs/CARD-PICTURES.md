@@ -44,7 +44,7 @@ Each picture must be named after its card number (the 8-digit passcode on the ca
    |---|---|---|
    | **Card Images** | The normal pictures for your cards | `mods/cards/images` |
    | **High Resolution Card Images** | Bigger pictures, used when a card is shown large. Optional. | `mods/cards/hd` |
-   | **Card Back** | The picture on the back of every card | `mods/cards/back.png` or `back.jpg` |
+   | **Card Back** | Your card back and the fallback for characters without one | `mods/cards/back.png` or `back.jpg` |
 
 3. Click **Import...** in that section. A file window opens in your Downloads folder.
 4. Pick a `.zip`, or one or more pictures, and confirm. (To pick several files, hold **Ctrl** on Windows or **Cmd** on
@@ -197,15 +197,21 @@ How to use them:
 
 ## The card back
 
-Face-down cards, decks and unopened packs use a card back. The game picks one in this order:
+CPU duelists use their own [character card backs](MODDING.md#character-card-backs). Importing a back changes
+the standard back used for your cards, unopened packs and characters without a back.
+
+The game picks the standard back in this order.
 
 1. Your own: `mods/cards/back.png` (or `back.jpg`).
 2. EDOPro's card back, if the game found EDOPro.
 3. The game's own back: dark blue (navy), with a gold border and a gold star.
 
+In duels you play, an equipped Road back takes precedence over steps 2 and 3 for your cards. Lessons and
+replays use the standard back for your cards.
+
 **To use your own:** choose **Import Cards**, click **Import...** in the **Card Back** section and pick one picture
 (`.jpg`, `.jpeg` or `.png`). The game shows the old back next to the new one. Click **Use this back**. The new back
-shows at once. The game keeps one back: importing a `.png` deletes an old `back.jpg`, and the other way round.
+shows at once. The game keeps one imported back. Importing a `.png` deletes an old `back.jpg`, and the other way round.
 
 **By hand:** name your picture `back.png` or `back.jpg` and put it in the `cards` folder inside `mods` (next to
 `images`).

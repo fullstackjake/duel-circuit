@@ -224,7 +224,7 @@ namespace YgoCampaign.Game
                     if (picks.defense is CardInfo d)
                         CardView.Create(middle, new Vector2(-56, 0), CardView.FieldSize, Field(d, 0x4), d, 0, true, null);
                     if (picks.trap is CardInfo t)
-                        CardView.Create(middle, new Vector2(70, 0), CardView.FieldSize, Field(t, 0x8), t, 0, true, null);
+                        CardView.Create(middle, new Vector2(70, 0), CardView.FieldSize, Field(t, 0x8), t, 0, true, null, genericBack: true);
                     if (picks.spell is CardInfo s)
                         CardView.Create(middle, new Vector2(190, 3), new Vector2(90, 126), Field(s, 0x1), s, 0, true, null,
                             offField: true, highlight: true, hand: true);

@@ -157,7 +157,7 @@ namespace YgoCampaign.Game
 
             AddSection(PictureKind.Standard, "images row", 220, "Card Images", "Pictures for the cards in duels, packs and the deck editor.");
             AddSection(PictureKind.Hd, "hd row", 388, "High Resolution Card Images", "Bigger pictures, used when a card is shown large. Optional.");
-            AddSection(PictureKind.Back, "back row", 556, "Card Back", "The picture on the back of every card.");
+            AddSection(PictureKind.Back, "back row", 556, "Card Back", "Your card back. Duelists without their own use it too.");
 
             // The activity panel: Reading... / Importing... with Cancel (and a bar while importing). Hidden while idle.
             _activity = Ui.Box(_main, 110, 730, 1700, 130);
