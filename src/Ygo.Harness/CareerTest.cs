@@ -1768,6 +1768,7 @@ public static class CareerTest
             ("a poster: id with whitespace", "poster: two words | Two | Words | #112233\n"),
             ("repeat: dp:<n> on a hidden entry", head + "need: won\npays: title:quiet\nrepeat: dp:25\nhidden: h | w\ntitle: quiet | Quiet\n"),
             ("repeat: dp:<n> not a multiple of repeat-unit", head + "need: won\npays: dp:5\nrepeat: dp:30\n"),
+            ("repeat: dp:0", head + "need: won\npays: dp:5\nrepeat: dp:0\n"),
             // The per-card check (JAK-154): ids only, each once, on a duel entry that also needs won and own.
             ("an empty card: list", head + "need: won own card:\npays: dp:5\n"),
             ("an empty card in a card: list", head + "need: won own card:55144522,,12580477\npays: dp:5\n"),

@@ -2008,7 +2008,8 @@ and for screens the `-careercheck` and `-scorebookcheck` app checks, each from a
 APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/scorebook"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -scorebookcheck "$OUT/out" -mute -logFile "$OUT/log.txt"
 ```
 
-In a champion lap the Scorebook's repeat pay is at most 6,750 DP: 83 one-on-one first wins at 75 and 21 tag wins at 25.
+In a champion lap the Scorebook's repeat pay is 28,800 DP with every stunt earned (JAK-154: each win pays its four highest
+repeat amounts, at most the win's DP; it was 6,750 before).
 Loop K14 in `--arbitrage --only Career` runs three such laps.
 
 For a change to the parts of the day (`campaign/daytime.txt`, `campaign/shop-hours.txt`, `Daytime.cs`, `DaytimeSchedule.cs`, the
