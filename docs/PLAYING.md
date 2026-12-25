@@ -1492,7 +1492,7 @@ back to Classic or Clear and return.
 | Action tags | Off / On | A word above each card you can use right now: CAN PLAY, or TARGET when you are choosing cards |
 | Turn header | Off / On | A bar at the top right that says the turn, whose turn it is and the phase |
 | Set card labels | Off / On | Your own face-down cards show their name and whether they are a Spell, a Trap or a monster. Off keeps the small name tag. Your opponent's face-down cards never show one |
-| Hit effects | Bold / Gentle | Gentle: when damage lands, the board does not shake and the screen does not flash. The damage number still shows. Reduced motion always makes hits gentle, and the row then reads "Gentle (reduced motion)" |
+| Hit effects | Bold / Gentle | Gentle: when damage lands, the board does not shake and the screen does not flash. The damage number still shows. Reduced motion always makes hits gentle, and the row then reads "Gentle (reduced motion)". When a hit takes a duelist to 0 LP, their name plate cracks, breaks and stays broken, with a DEFEATED tag: Bold plays the whole shatter, Gentle a smaller one, and Reduced motion shows the broken plate at once, with no movement |
 
 **If you had Playable card tabs on.** That row is now **Action tags**, and it shows a word instead of the ▶ tab. If you
 had the tabs on, the game starts you in **Custom** with only Action tags on, so your board looks the same as before

@@ -116,6 +116,7 @@ namespace YgoCampaign.Game
         public void SetPortrait(int player, string characterId)
         {
             var plate = _plates[player];
+            int old = plate.childCount; // (destroyed at the frame's end: the new portrait's graphics come after them)
             for (int i = plate.childCount - 1; i >= 0; i--) Destroy(plate.GetChild(i).gameObject);
             _portraitId[player] = characterId;
             _portraitBase[player] = null;
@@ -137,6 +138,14 @@ namespace YgoCampaign.Game
             // Your title: drawn when your own plate shows you, gone when it shows someone else (a tag partner).
             if (player == 0) PlateTitle(_titleRoot[0], characterId == "you" ? YourTitle?.Invoke() : null);
             _moodUntil[player] = 0;
+            // JAK-23: everything in the container greys with the plate at defeat (the driven saturation, set once: no material
+            // swaps later), the defeated face is looked up now, and a plate already defeated shows the new portrait grey at once.
+            // `fbposter`: a check's mutant greys only a character's portrait, as before.
+            _greyPortrait[player].Clear();
+            if (DebugStage1Mutant == "fbposter") { if (_portraitBase[player] is RawImage only) AddDrain(only, _greyPortrait[player]); }
+            else AddDrain(plate, old, _greyPortrait[player]);
+            PreloadDefeatFace(player, characterId);
+            ApplyDefeatLook(player);
         }
 
         /// <summary>
@@ -521,7 +530,8 @@ namespace YgoCampaign.Game
             Reacted?.Invoke(kind);
             var id = _portraitId[player];
             var face = Portraits.Get($"{id}_{Expression(kind)}");
-            if (_portraitBase[player] is RawImage portrait && portrait != null)
+            // A defeated plate keeps its defeated face through reactions (JAK-23).
+            if (_portraitBase[player] is RawImage portrait && portrait != null && !DefeatShown(player))
                 portrait.texture = face ?? Portraits.Get(id);
             _moodKind[player] = kind;
             _moodUntil[player] = Time.unscaledTime + 2.8f;
@@ -717,6 +727,8 @@ namespace YgoCampaign.Game
                     portrait.rectTransform.localScale = new Vector3(flip, 1, 1);
                 }
             }
+            // Defeated (JAK-23): the defeated face, at home, no shake or lean, until reset.
+            if (DefeatShown(player)) HoldDefeatFace(player);
         }
 
         private readonly Text[] _plateName = new Text[2], _plateDeck = new Text[2];
@@ -2112,6 +2124,9 @@ namespace YgoCampaign.Game
             _snapLifePoints = true;
             _stats.Clear();
             Fx.Clear();
+            // A new duel, rematch or replay jump: no defeat carries over (JAK-23). `fbkeep`: a check's mutant keeps it.
+            if (DebugStage1Mutant != "fbkeep") { ResetDefeat(0); ResetDefeat(1); }
+            _defeatAwaitLp[0] = _defeatAwaitLp[1] = true; // until the new duel's LP arrive (SetLifePoints)
             ClearLpNumbers(0);
             ClearLpNumbers(1);
             _chipPending[0] = _chipPending[1] = null;
@@ -3047,6 +3062,9 @@ namespace YgoCampaign.Game
 
         private void SetLifePoints(int p, int value, LpChange why = LpChange.None)
         {
+            // Back above 0 (a reset, a jump back): the defeat goes (JAK-23).
+            if (_lpTarget[p] <= 0 && value > 0 && DebugStage1Mutant != "fbnolpreset") ResetDefeat(p);
+            _defeatAwaitLp[p] = false;
             // Not when a duel starts or a replay jumps; in the duel's animated step, when its damage number lands (BoardFx.Play).
             if (!_snapLifePoints && value != _lpTarget[p])
             {
@@ -3109,6 +3127,7 @@ namespace YgoCampaign.Game
             catch (Exception e) { Debug.LogException(e); }
             UpdatePlayChrome();
             UpdatePanels();
+            UpdateDefeat(); // the final blow's transients (JAK-23)
             for (int p = 0; p < 2; p++)
             {
                 if (_plateRoot[p] == null) continue;
@@ -3124,8 +3143,8 @@ namespace YgoCampaign.Game
                 {
                     _jolt[p] = Mathf.Max(0, _jolt[p] - Time.unscaledDeltaTime * 2.2f);
                     float k = _jolt[p];
-                    // (With reduced motion the panel flashes but doesn't shake.)
-                    _plateRoot[p].anchoredPosition = PanelCalm ? _plateHome[p]
+                    // (With reduced motion the panel flashes but doesn't shake; nor, with Gentle hits, at the final blow: JAK-23.)
+                    _plateRoot[p].anchoredPosition = PanelCalm || _defeatNoJolt[p] ? _plateHome[p]
                         : _plateHome[p] + new Vector2(Mathf.Sin(Time.unscaledTime * 70) * 9 * k, Mathf.Cos(Time.unscaledTime * 55) * 5 * k);
                 }
                 else _plateRoot[p].anchoredPosition = _plateHome[p];

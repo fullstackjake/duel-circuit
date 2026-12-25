@@ -17,6 +17,10 @@ namespace YgoCampaign.Game
         /// <summary>The size the four files are made at, and the size the panels expect (they draw each at 400 x 400).</summary>
         public const int Size = 800;
         public static readonly string[] Names = { "red-rear", "red-front", "blue-rear", "blue-front" };
+        /// <summary>The final blow's broken glass (JAK-23), 800 x 800 on the frames' canvas and registration.</summary>
+        public const string GlassName = "broken-glass";
+        /// <summary>The still state's broken glass (JAK-23): same folder, loading, bleed and fallback as the frames.</summary>
+        public static Texture2D? Glass => Get(GlassName);
         private static readonly Dictionary<string, Texture2D?> Cache = new Dictionary<string, Texture2D?>();
 
         /// <summary>For checks (`-boardmutant smallframes`): load each frame at half size, as an import that shrank it would.</summary>

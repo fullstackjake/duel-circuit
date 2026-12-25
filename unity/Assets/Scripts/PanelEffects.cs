@@ -129,5 +129,60 @@ namespace YgoCampaign.Game
             Cache[key] = material;
             return material;
         }
+
+        private static Material? _driven;
+
+        /// <summary>One shared material that reads saturation and brightness per vertex (uv1), set by UiSaturationLevel (JAK-23).
+        /// At levels (1, 1) it draws as UI/Default does. Null when the shader is missing or unsupported.</summary>
+        public static Material? Driven
+        {
+            get
+            {
+                if (_driven != null) return _driven;
+                var any = For(1);   // loads the shader (and warns once when it is missing)
+                if (any == null || _shader == null) return null;
+                _driven = new Material(_shader) { name = "UI saturation (per vertex)" };
+                _driven.SetFloat("_Saturation", 1);
+                _driven.SetFloat("_VertexLevels", 1);
+                return _driven;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes a graphic's saturation and brightness into its vertices' uv1 (JAK-23), read by <see cref="UiSaturation.Driven"/>:
+    /// the defeated plate's colour drains without swapping materials (a masked graphic would get a new stencil copy each time).
+    /// Levels are quantised to 1/64, so an unchanged frame dirties nothing. No allocations per rebuild (a shared vertex list).
+    /// </summary>
+    public sealed class UiSaturationLevel : BaseMeshEffect
+    {
+        private const float Step = 1f / 64;
+        private float _saturation = 1, _brightness = 1;
+
+        /// <summary>Sets both (1, 1: as drawn). Marks the mesh dirty only when a value changes by 1/64 or more.</summary>
+        public void Set(float saturation, float brightness)
+        {
+            float s = Mathf.Round(Mathf.Clamp01(saturation) / Step) * Step;
+            float b = Mathf.Round(Mathf.Clamp01(brightness) / Step) * Step;
+            if (Mathf.Approximately(s, _saturation) && Mathf.Approximately(b, _brightness)) return;
+            _saturation = s;
+            _brightness = b;
+            if (graphic != null) graphic.SetVerticesDirty();
+        }
+
+        public (float saturation, float brightness) Levels => (_saturation, _brightness);
+
+        public override void ModifyMesh(VertexHelper vh)
+        {
+            if (!IsActive() || vh.currentVertCount == 0) return;
+            var uv = new Vector4(_saturation, _brightness, 0, 0);
+            var v = new UIVertex();
+            for (int i = 0; i < vh.currentVertCount; i++)
+            {
+                vh.PopulateUIVertex(ref v, i);
+                v.uv1 = uv;
+                vh.SetUIVertex(v, i);
+            }
+        }
     }
 }

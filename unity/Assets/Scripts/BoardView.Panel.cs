@@ -103,7 +103,6 @@ namespace YgoCampaign.Game
         private readonly RectTransform[] _partnerChip = new RectTransform[2];
         private readonly Text[] _partnerName = new Text[2];
         private readonly string[] _partnerId = { "", "" };
-        private readonly GameObject[] _crack = new GameObject[2];
         /// <summary>The foreground's bounds (the dark face the words sit on), for checks and the big hit numbers.</summary>
         private readonly RectTransform[] _pane = new RectTransform[2];
         private readonly RawImage[] _frameRear = new RawImage[2], _frameFront = new RawImage[2];
@@ -286,6 +285,7 @@ namespace YgoCampaign.Game
                 if (_frameRear[p] == null) continue;
                 ApplyFrame(_frameRear[p], missing ? null : DuelFrames.For(p, front: false));
                 ApplyFrame(_frameFront[p], missing ? null : DuelFrames.For(p, front: true));
+                _shatter[p]?.SetTexture(missing ? null : DuelFrames.Glass); // the broken glass too (JAK-23): its Fallback, never a white quad
             }
         }
 
@@ -358,10 +358,14 @@ namespace YgoCampaign.Game
                 // pointer), so the glint and the lights that change every frame rebuild this plate's batch, not the board's.
                 var plateCanvas = _plateCanvas[p] = plate.gameObject.AddComponent<Canvas>();
                 if (_field.GetComponentInParent<Canvas>() is Canvas boardCanvas) plateCanvas.additionalShaderChannels = boardCanvas.rootCanvas.additionalShaderChannels;
+                // The driven saturation (JAK-23) reads each vertex's levels from uv1.
+                plateCanvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1;
                 _plateFade[p] = plate.gameObject.AddComponent<CanvasGroup>();
                 _plateFade[p].blocksRaycasts = false;
                 _plateFade[p].interactable = false;
                 bool swap = BuildMutant == "frameorder"; // a check's mutant: the front frame drawn behind the portrait
+                // 0. The glass chips that fly behind the plate (JAK-23), first of all.
+                BuildDefeatBack(p, plate);
 
                 // 1. The rear frame: bevels, the screen behind the character, static glows (the whole 800 x 800 canvas at 400 x 400).
                 _frameRear[p] = Layer("FrameRear", plate, null, Vector2.zero, PanelSize, Color.white);
@@ -387,14 +391,7 @@ namespace YgoCampaign.Game
                 var faceMask = Ui.Image(face, new Color(0.02f, 0.04f, 0.1f, 1));
                 faceMask.sprite = HudShapes.Circle;
                 face.gameObject.AddComponent<Mask>().showMaskGraphic = true;
-                // One line, its right end at the plate's x 394, growing left over the portrait; shrunk to the floor, then cut.
-                _partnerName[p] = Ui.Text(Ui.Placed("Name", partner, new Vector2(394 - 328 - 95, 48), new Vector2(190, 26)), "", TextRole.Small, new Color(0.9f, 0.93f, 0.98f), TextAnchor.MiddleRight);
-                Typography.Strong(_partnerName[p]);
-                _partnerName[p].verticalOverflow = VerticalWrapMode.Overflow; // 24 at the floor is a taller line than 26
-                _partnerName[p].horizontalOverflow = HorizontalWrapMode.Overflow; // never wraps (FitPartnerName cuts it)
-                var partnerEdge = _partnerName[p].gameObject.AddComponent<Outline>(); // reads over the character art
-                partnerEdge.effectColor = new Color(0, 0, 0, 0.9f);
-                partnerEdge.effectDistance = new Vector2(1.5f, -1.5f);
+                // (Its name is the plate's own, over the glass: PartnerName, after the words.)
                 _partnerChip[p] = partner;
                 partner.gameObject.SetActive(false);
 
@@ -433,10 +430,16 @@ namespace YgoCampaign.Game
                 }
                 low.gameObject.SetActive(false);
 
+                // The broken glass and the shatter's layers (JAK-23), over the frames and under the words. `fbabove` and
+                // `fbinportrait`: a check's mutants build the glass after the name, or inside the portrait container.
+                if (BuildMutant == "fbinportrait") BuildDefeatFront(p, window, pal);
+                else if (BuildMutant != "fbabove") BuildDefeatFront(p, plate, pal);
+
                 // 7. The words. The name (white, leaning), on the active panel cut short of the turn badge.
                 _plateName[p] = PanelWord("Name", plate, NameAt.x, NameAt.y, NameRoomIdle, UiTheme.Size(TextRole.Title), Color.white, Face.Condensed);
                 _plateName[p].supportRichText = true;
                 _plateName[p].gameObject.AddComponent<UiSkew>().Amount = 0.06f;
+                if (BuildMutant == "fbabove") BuildDefeatFront(p, plate, pal);
                 // "YOUR TURN" / "THEIR TURN": the light badge at the right of the name row, on the active panel only.
                 var turn = Ui.Placed("TurnTag", plate, (L(204, 242) + L(360, 268)) / 2, new Vector2(156, 26));
                 var badge = Poly("Back", turn, new[] { new Vector2(-55, 13), new Vector2(78, 13), new Vector2(78, 4), new Vector2(64, -13), new Vector2(-68, -13) },
@@ -488,6 +491,18 @@ namespace YgoCampaign.Game
                 // A line of 24 is taller than the chip's 28 with the face's spacing: truncated, it would draw nothing.
                 _chipText[p].verticalOverflow = VerticalWrapMode.Overflow;
                 _chipText[p].horizontalOverflow = HorizontalWrapMode.Overflow;
+                // DEFEATED, in the chip's place at 0 LP (JAK-23).
+                BuildDefeatTag(p, plate);
+                // A tag duel's partner's name: one line, its right end at the plate's x 394, growing left over the portrait; shrunk
+                // to the floor, then cut. The plate's own (not the badge's), so it draws over the glass.
+                _partnerName[p] = Ui.Text(Ui.Placed("PartnerName", plate, PartnerNameAt, new Vector2(190, 26)), "", TextRole.Small, new Color(0.9f, 0.93f, 0.98f), TextAnchor.MiddleRight);
+                Typography.Strong(_partnerName[p]);
+                _partnerName[p].verticalOverflow = VerticalWrapMode.Overflow; // 24 at the floor is a taller line than 26
+                _partnerName[p].horizontalOverflow = HorizontalWrapMode.Overflow; // never wraps (FitPartnerName cuts it)
+                var partnerEdge = _partnerName[p].gameObject.AddComponent<Outline>(); // reads over the character art
+                partnerEdge.effectColor = new Color(0, 0, 0, 0.9f);
+                partnerEdge.effectDistance = new Vector2(1.5f, -1.5f);
+                _partnerName[p].gameObject.SetActive(false);
 
                 // The bar: eight slanted segments of 1,000 LP, each a mask over its trail (white) and its fill (a gradient).
                 _segFill[p] = new Image[Segments];
@@ -523,6 +538,8 @@ namespace YgoCampaign.Game
                     stripes.enabled = false;
                     _segStripes[p][i] = stripes;
                 }
+                // The seam over the empty bar at defeat (JAK-23).
+                BuildDefeatSeam(p, plate);
                 _plateRoot[p] = plate;
                 _plateHome[p] = plate.anchoredPosition;
                 _plateAccent[p] = accent;
@@ -534,13 +551,7 @@ namespace YgoCampaign.Game
                 // Your title (Gus's Scorebook) sits on the divider's left end, over the portrait's foot: a holder of its own, so
                 // SetPortrait's clearing of the portrait leaves it (PlateTitle fills it).
                 _titleRoot[p] = Ui.Placed("TitleRoot", plate, Vector2.zero, PanelSize);
-
-                // Defeat: a crack across the panel (plate.js's jagged line), shown at 0 LP.
-                var crack = Ui.Placed("Crack", plate, Vector2.zero, PanelSize);
-                var path = new[] { L(269, 99), L(234, 165), L(267, 152), L(217, 219), L(255, 209), L(214, 255) };
-                for (int i = 0; i + 1 < path.Length; i++) Stroke("Stroke", crack, path[i], path[i + 1], 3, new Color(0.83f, 0.96f, 1f, 0.75f));
-                _crack[p] = crack.gameObject;
-                crack.gameObject.SetActive(false);
+                // (JAK-163's defeat crack is the glass's Fallback now: under the words, shown only without broken-glass.png.)
             }
             ApplyPanelFloor();
         }
@@ -557,6 +568,7 @@ namespace YgoCampaign.Game
                 _turnText[p].fontSize = PlateSize(UiTheme.Size(TextRole.Label));
                 _turnWords[p] = null;
                 FitPartnerName(p);
+                SizeDefeatWord(p); // DEFEATED follows the floor too (JAK-23)
                 _plateNameFitted[p] = null;
                 _plateDeckFitted[p] = ("", -1);
                 if (_plateTitle != null && p == 0) PlateTitle(_titleRoot[0], _plateTitleWords);
@@ -607,14 +619,26 @@ namespace YgoCampaign.Game
             var chip = _partnerChip[player];
             if (chip == null) return;
             chip.gameObject.SetActive(!string.IsNullOrEmpty(characterId));
+            _partnerName[player].gameObject.SetActive(!string.IsNullOrEmpty(characterId));
             if (string.IsNullOrEmpty(characterId)) return;
             var face = (RectTransform)chip.Find("Face");
+            int old = face.childCount; // (destroyed at the frame's end: the new face's graphics come after them)
             for (int i = face.childCount - 1; i >= 0; i--) Destroy(face.GetChild(i).gameObject);
             if (!Portraits.PlaceHead(face, characterId!, mirror: player == 1))
                 Typography.Strong(Ui.Text(Ui.Stretched("Initial", face, Vector2.zero, Vector2.one), name.Length > 0 ? name.Substring(0, 1) : "?", TextRole.Heading, Color.white));
             _partnerFull[player] = name;
             FitPartnerName(player);
+            // The badge greys with the plate at defeat (JAK-23): its accent ring, its face's disc and the face.
+            var levels = _greyPartner[player];
+            levels.Clear();
+            if (chip.GetComponent<Graphic>() is Graphic ring) AddDrain(ring, levels);
+            if (face.GetComponent<Graphic>() is Graphic disc) AddDrain(disc, levels);
+            AddDrain(face, old, levels);
+            ApplyDefeatLook(player);
         }
+
+        /// <summary>The partner's badge, and its name's box over it (right end at the plate's x 394), in plate units.</summary>
+        private static readonly Vector2 PartnerBadgeAt = L(328, 178), PartnerNameAt = L(328, 178) + new Vector2(394 - 328 - 95, 48);
 
         /// <summary>The partner's whole name (the badge may draw it cut).</summary>
         private readonly string[] _partnerFull = { "", "" };
@@ -632,7 +656,7 @@ namespace YgoCampaign.Game
             if (DebugStage1Mutant == "partnerwrap")
             {
                 // The mutant: as it was, a 150-wide centred box that wraps a long name onto a second line.
-                t.rectTransform.anchoredPosition = new Vector2(0, 48);
+                t.rectTransform.anchoredPosition = PartnerBadgeAt + new Vector2(0, 48);
                 t.rectTransform.sizeDelta = new Vector2(150, 26);
                 t.alignment = TextAnchor.MiddleCenter;
                 t.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -644,6 +668,7 @@ namespace YgoCampaign.Game
         private void ShowChange(int p, int delta, LpChange why)
         {
             if (_chip[p] == null || delta == 0) return;
+            if (DefeatShown(p)) return; // DEFEATED is in the chip's place (JAK-23)
             var (icon, back, ink) = why switch
             {
                 LpChange.Battle => ("attack", Ui.Hex("#5A1018"), Ui.Hex("#FFD0D4")),
@@ -681,6 +706,9 @@ namespace YgoCampaign.Game
             public DuelEventKind Kind;
             public LpChange Why;
             public float Scale = 1, Slide;
+            /// <summary>The final blow's number (JAK-23): it fades where it stands instead of settling into the chip.</summary>
+            public bool Lethal;
+            public CanvasGroup? Fade;
             /// <summary>The lowest point of its glyphs below its pivot at scale 1, in plate units (negative).</summary>
             public float GlyphBottom;
             /// <summary>How far its outline and shadow draw below its glyphs at scale 1 (plate units).</summary>
@@ -700,6 +728,7 @@ namespace YgoCampaign.Game
         /// </summary>
         public void DropHitsInFlight()
         {
+            SettleDefeat(); // a shatter pending or running stops on this frame; the LP shown decides again (JAK-23)
             if (DebugStage1Mutant == "keephits") return; // a check's mutant: the old numbers land on the new board
             for (int i = _hits.Count - 1; i >= 0; i--)
                 if (_hits[i].Rt != null) Destroy(_hits[i].Rt.gameObject);
@@ -769,12 +798,17 @@ namespace YgoCampaign.Game
             return min / Mathf.Max(0.0001f, text.pixelsPerUnit);
         }
 
+        /// <summary>For checks (JAK-23's FB-11e): the next <see cref="StartHit"/> throws a NullReferenceException (as a hit
+        /// drawn on a board redrawn underneath it can), once; the switch clears itself.</summary>
+        internal static bool DebugHitThrows;
+
         /// <summary>
         /// A hit (Damage, Cost or Recover) reaches player <paramref name="p"/>'s plate: its number, big at the chip's place,
         /// holds, then shrinks onto the chip (all x <paramref name="tempo"/>); the chip shows it when it lands (<see cref="LandHit"/>).
         /// </summary>
         public void StartHit(int p, DuelEventKind kind, int amount, LpChange why, float tempo)
         {
+            if (DebugHitThrows) { DebugHitThrows = false; throw new NullReferenceException("DebugHitThrows (a check's)"); }
             if (p is not (0 or 1) || amount <= 0 || _plateRoot[p] == null) return;
             if (DebugStage1Mutant != "keepold") ClearLpNumbers(p); // the new hit is the news: the old number and chip go
             why = HitReason(p, kind, why);
@@ -898,7 +932,9 @@ namespace YgoCampaign.Game
                 if (now - hit.Start < hit.Duration) { StepHit(hit, now); continue; }
                 Destroy(hit.Rt.gameObject);
                 _hits.RemoveAt(i);
-                LandHit(hit.Player, hit.Kind, hit.Amount, hit.Why);
+                if (!hit.Lethal) LandHit(hit.Player, hit.Kind, hit.Amount, hit.Why); // the final blow's: DEFEATED takes its place
+                else ShowWaitingTag(hit.Player); // (Reduced motion: on this same frame, JAK-23)
+
             }
         }
 
@@ -911,6 +947,7 @@ namespace YgoCampaign.Game
             if (!calm)
             {
                 if (u < HitPop) scale = Mathf.LerpUnclamped(1.5f, 1f, EaseOutBack(u / HitPop));
+                else if (u > HitHold && hit.Lethal) { } // the final blow's number fades where it stands (below)
                 else if (u > HitHold)
                 {
                     float k = Mathf.Clamp01((u - HitHold) / (HitEnd - HitHold));
@@ -920,6 +957,13 @@ namespace YgoCampaign.Game
             }
             hit.Scale = scale;
             hit.Slide = slide;
+            if (hit.Lethal)
+            {
+                // 0.70 to 0.90 (the number's own clock): it fades out where it stands. Reduced motion: it holds, then goes.
+                // (A CanvasGroup's alpha: no text rebuild per frame.)
+                float a = calm ? 1 : 1 - Mathf.Clamp01((u - HitHold) / (HitEnd - HitHold));
+                if (hit.Fade != null && hit.Fade.alpha != a) hit.Fade.alpha = a;
+            }
             if (DebugStage1Mutant == "midfield")
             {
                 // As the old floater stood: mid-field on the player's side.
@@ -957,8 +1001,11 @@ namespace YgoCampaign.Game
         {
             var list = new List<(string, string, Rect, float, float)>();
             foreach (var hit in _hits)
-                if (hit.Player == p && hit.Rt != null && hit.Text.color.a > 0.01f)
-                    list.Add(("big", hit.Text.text, GlyphRect(hit.Text), hit.Text.color.a, hit.Scale));
+            {
+                float alpha = hit.Rt != null ? hit.Text.color.a * (hit.Fade != null ? hit.Fade.alpha : 1) : 0; // (the final blow's fades: JAK-23)
+                if (hit.Player == p && hit.Rt != null && alpha > 0.01f)
+                    list.Add(("big", hit.Text.text, GlyphRect(hit.Text), alpha, hit.Scale));
+            }
             for (int i = 0; i < _fxLayer.childCount; i++)
             {
                 var child = _fxLayer.GetChild(i);
@@ -1219,20 +1266,10 @@ namespace YgoCampaign.Game
             // The last change sits right after the number, centred on the LP row (where the design's decorative arrows were).
             // (Measured on the number's plain digits: a roll's colour tags would count as digits. Kept left of the right chamfer.)
             _chip[p].anchoredPosition = new Vector2(Mathf.Min(lpX + NumberWidth(_lifePoints[p]) + 6, ChipRight - _chip[p].sizeDelta.x), HitY);
-            // Defeat: the portrait turns grey (its colour drained, then dimmed) and the panel cracks. Without the saturation
-            // shader it is only tinted dark. `colourdefeat`: a check's mutant tints it as it once was (darker, still in colour).
-            bool defeated = _lpTarget[p] <= 0 && _lpShown[p] <= 0.5f;
-            _crack[p].SetActive(defeated);
-            if (_portraitBase[p] is RawImage portrait && portrait != null)
-            {
-                var grey = defeated && DebugStage1Mutant != "colourdefeat" ? UiSaturation.For(0) : null;
-                portrait.material = grey;
-                portrait.color = !defeated ? Color.white : grey != null ? new Color(DefeatDim, DefeatDim, DefeatDim, 1) : new Color(0.42f, 0.42f, 0.46f, 1);
-            }
+            // Defeat (JAK-23, BoardView.Defeat.cs): at 0 LP shown the still state (the glass, the grey plate, DEFEATED), unless a
+            // lethal hit is on its way (it starts the shatter at contact); back above 0, all off.
+            DefeatFromLp(p);
         }
-
-        /// <summary>How bright the defeated portrait's grey is drawn (a neutral tint: it stays grey).</summary>
-        private const float DefeatDim = 0.55f;
 
         private readonly string?[] _plateNameFitted = new string?[2];
         private readonly float[] _plateNameRoom = new float[2];
@@ -1335,10 +1372,12 @@ namespace YgoCampaign.Game
                 float pulse = low && !calm ? 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(now * 4.5f)) : 1;
                 foreach (var fill in _segFill[p]) { var c = fill.color; c.a = pulse; fill.color = c; }
                 bool active = _activePanel == p;
+                // A defeated plate (JAK-23): no turn badge, glint, seam line or active light; its corner flares fade with the colour.
+                bool dead = DefeatShown(p);
                 // The name's room follows the badge (refitted only when it changes).
                 if (_plateNameRoom[p] != NameRoom(p) && DebugStage1Mutant != "longname") { _plateNameFitted[p] = null; DrawLifePoints(p); }
-                _turnTag[p].SetActive(active);
-                if (active)
+                _turnTag[p].SetActive(active && !dead);
+                if (active && !dead)
                 {
                     var words = (HumanSeat < 0 ? "Turn" : p == HumanSeat ? YourSideTurn(p) : "Their turn").ToUpperInvariant();
                     if (_turnWords[p] != words || _turnText[p].fontSize < PlateFloor)
@@ -1350,11 +1389,12 @@ namespace YgoCampaign.Game
                 float target = _activePanel < 0 || active ? 1 : 0.8f;
                 _plateFade[p].alpha = calm ? target : Mathf.MoveTowards(_plateFade[p].alpha, target, Time.unscaledDeltaTime * 2);
                 // The active light behind the character breathes (held at its middle in Reduced motion).
-                float lightA = active ? (calm ? 0.18f : 0.18f + 0.055f * Mathf.Sin(now * 3)) : 0;
+                float lightA = active ? (calm ? 0.18f : 0.18f + 0.055f * Mathf.Sin(now * 3)) * _defeatDrain[p] : 0;
+                if (dead && _defeatPhase[p] == DefeatPhase.Still) lightA = 0;
                 _activeLight[p].color = new Color(pal.Hot.r, pal.Hot.g, pal.Hot.b, lightA);
                 // The glint: on the active panel only, left to right along the seam (`glintboth`, a check's mutant: on both;
                 // `glintcalm`: it runs in Reduced motion too; `glintreverse`: right to left). Off (not drawn, not moved) elsewhere.
-                bool glinting = active || DebugStage1Mutant == "glintboth";
+                bool glinting = (active || DebugStage1Mutant == "glintboth") && !dead;
                 if (_glint[p].gameObject.activeSelf != glinting) _glint[p].gameObject.SetActive(glinting);
                 if (glinting)
                 {
@@ -1363,7 +1403,7 @@ namespace YgoCampaign.Game
                     _glintFade[p].alpha = alpha;
                 }
                 else _glintFade[p].alpha = 0;
-                _seamLine[p].SetActive(active);
+                _seamLine[p].SetActive(active && !dead);
                 // The corner sparkles: larger on the active panel (set when that changes).
                 if (_flaresActive[p] != active)
                 {

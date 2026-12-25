@@ -345,7 +345,7 @@ namespace YgoCampaign.Game
                                 {
                                     // The partner's name and your title sit over the portrait by design (not on the foreground): one line
                                     // each, inside the plate.
-                                    if (t.name == "Words" || t.transform.parent?.name == "Partner")
+                                    if (t.name == "Words" || t.name == "PartnerName" || t.transform.parent?.name == "Partner")
                                     {
                                         measured++;
                                         var g = BoardView.GlyphRect(t);
@@ -370,7 +370,7 @@ namespace YgoCampaign.Game
                             if (w == 1920 && !dev && lp == 8000)
                             {
                                 // The words against the design's points (top-left plate units): baselines from the glyphs' bottoms.
-                                var plate = _view.DebugPanelWords(0).Where(t => t.transform.parent?.name != "Partner").GroupBy(t => t.name).ToDictionary(g => g.Key, g => g.First());
+                                var plate = _view.DebugPanelWords(0).Where(t => t.transform.parent?.name != "Partner" && t.name != "PartnerName").GroupBy(t => t.name).ToDictionary(g => g.Key, g => g.First());
                                 float Bottom(string n) => plate.TryGetValue(n, out var t) ? 200 - (BoardView.GlyphRect(t).yMin - _view.DebugFrameRect(0).center.y) / (_view.DebugFrameRect(0).height / 400f) : float.NaN;
                                 float Left(string n) => plate.TryGetValue(n, out var t) ? 200 + (BoardView.GlyphRect(t).xMin - _view.DebugFrameRect(0).center.x) / (_view.DebugFrameRect(0).width / 400f) : float.NaN;
                                 baselines = $"name ({Left("Name"):0}, {Bottom("Name"):0}) want (36, 263); LP ({Left("LP"):0}, {Bottom("LP"):0}) want (81, 318); LP tag ({Left("LPTag"):0}, {Bottom("LPTag"):0}) want (38, 309); deck ({Left("Deck"):0}, {Bottom("Deck"):0}) want (72, 364 less its descender)";
@@ -610,6 +610,10 @@ namespace YgoCampaign.Game
                 _view.SetPortrait(0, "infernity");
                 // The face and hair on your plate (plate.js units, top-left), left of the defeat crack (x 214 and right).
                 var stats = new Dictionary<int, (float median, float mean, int n)>();
+                var facePoints = new List<Vector2>();
+                for (float x = 135; x <= 210; x += 2.5f)
+                    for (float y = 40; y <= 140; y += 2.5f)
+                        facePoints.Add(new Vector2(x, y));
                 foreach (int lp in new[] { 8000, 0 })
                 {
                     yield return Begin(0, lp, 8000); // your plate lit (the idle one is drawn at 0.8 over the mat)
@@ -617,22 +621,8 @@ namespace YgoCampaign.Game
                     if (lp == 0) yield return Shot("frames-defeat-grey-1920x1080");
                     yield return new WaitForEndOfFrame();
                     var cap = ScreenCapture.CaptureScreenshotAsTexture();
-                    var sat = new List<float>();
-                    try
-                    {
-                        float sx = cap.width / (float)Screen.width, sy = cap.height / (float)Screen.height;
-                        for (float x = 135; x <= 210; x += 2.5f)
-                            for (float y = 40; y <= 140; y += 2.5f)
-                            {
-                                var at = _view.DebugPlatePoint(0, x, y);
-                                var c = cap.GetPixel(Mathf.Clamp((int)(at.x * sx), 0, cap.width - 1), Mathf.Clamp((int)(at.y * sy), 0, cap.height - 1));
-                                float max = Mathf.Max(c.r, Mathf.Max(c.g, c.b)), min = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
-                                if (max > 0.12f) sat.Add((max - min) / max); // HSV saturation (too dark a pixel has no reliable hue)
-                            }
-                    }
+                    try { stats[lp] = ScreenSaturation(cap, 0, facePoints); }
                     finally { Destroy(cap); }
-                    sat.Sort();
-                    stats[lp] = (sat.Count > 0 ? sat[sat.Count / 2] : 1, sat.Count > 0 ? sat.Average() : 1, sat.Count);
                 }
                 var healthy = stats[8000];
                 var defeat = stats[0];
@@ -640,6 +630,26 @@ namespace YgoCampaign.Game
                 Report($"F-9 at 0 LP the portrait is drawn grey (saturation on screen: median {defeat.median:0.000}, mean {defeat.mean:0.000} of {defeat.n} points; at 8,000 median {healthy.median:0.000}, mean {healthy.mean:0.000} of {healthy.n})", ok);
                 FxSettings.ReducedMotionOverride = false;
             }
+        }
+
+        /// <summary>
+        /// The HSV saturation read back from a screen capture at plate points of <paramref name="seat"/>'s plate (plate.js units,
+        /// top-left): the median, the mean and how many points were bright enough to have a hue (max channel above 0.12). With
+        /// none, 1 and 1 (F-9; JAK-23's FB-3, FB-8 and FB-9 reuse it).
+        /// </summary>
+        private (float median, float mean, int n) ScreenSaturation(Texture2D cap, int seat, IReadOnlyList<Vector2> platePoints)
+        {
+            var sat = new List<float>();
+            float sx = cap.width / (float)Screen.width, sy = cap.height / (float)Screen.height;
+            for (int i = 0; i < platePoints.Count; i++)
+            {
+                var at = _view.DebugPlatePoint(seat, platePoints[i].x, platePoints[i].y);
+                var c = cap.GetPixel(Mathf.Clamp((int)(at.x * sx), 0, cap.width - 1), Mathf.Clamp((int)(at.y * sy), 0, cap.height - 1));
+                float max = Mathf.Max(c.r, Mathf.Max(c.g, c.b)), min = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+                if (max > 0.12f) sat.Add((max - min) / max); // HSV saturation (too dark a pixel has no reliable hue)
+            }
+            sat.Sort();
+            return (sat.Count > 0 ? sat[sat.Count / 2] : 1, sat.Count > 0 ? sat.Average() : 1, sat.Count);
         }
 
         /// <summary>Whether <paramref name="point"/> lies inside the convex polygon <paramref name="poly"/> (either winding), within <paramref name="tol"/>.</summary>

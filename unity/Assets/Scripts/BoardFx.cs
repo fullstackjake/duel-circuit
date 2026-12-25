@@ -241,6 +241,12 @@ namespace YgoCampaign.Game
             bool sync = BoardView.DebugStage1Mutant != "nosync", freshNews = BoardView.DebugStage1Mutant != "stalecallout";
             if (lastTurnEvent < 0 && sync) { _turnApplied = ++_turnSeq; _board.SyncTurnState(); }
             bool inBattle = false; // between an attack and its end: damage now is battle damage (the chip's sword)
+            // The final blow (JAK-23): each seat's last LP event of the batch, when it is a Damage (and the board ends at 0 LP).
+            _lethal[0] = LethalIndex(events, 0);
+            _lethal[1] = LethalIndex(events, 1);
+            // `fbfirstseat`: a check's mutant handles only the first seat with a lethal hit in the batch.
+            if (BoardView.DebugStage1Mutant == "fbfirstseat" && _lethal[0] >= 0 && _lethal[1] >= 0 && _board.LifePoints(0) <= 0 && _board.LifePoints(1) <= 0)
+                _lethal[_lethal[0] < _lethal[1] ? 1 : 0] = -1;
             float at = 0;
             for (int index = 0; index < events.Count; index++)
             {
@@ -280,7 +286,7 @@ namespace YgoCampaign.Game
                     case DuelEventKind.Attack: inBattle = true; at += Attack(e, at); break;
                     case DuelEventKind.Damage:
                     case DuelEventKind.Cost:
-                    case DuelEventKind.Recover: at += LifePoints(e, at, inBattle); break;
+                    case DuelEventKind.Recover: at += LifePoints(e, at, inBattle, Lethal(e, index)); break;
                     case DuelEventKind.Negate: at += Negated(at, effectOnly: e.Reason == 1); break;
                     case DuelEventKind.Phase:
                     {
@@ -1811,14 +1817,21 @@ namespace YgoCampaign.Game
         /// A hit: its number is born big on the player's plate and settles into the plate's change chip
         /// (<see cref="BoardView.StartHit"/>, JAK-94 item 2); the shake, the red flash and the final blow as before.
         /// </summary>
-        private float LifePoints(DuelEvent e, float delay, bool inBattle = false)
+        private float LifePoints(DuelEvent e, float delay, bool inBattle = false, bool lethal = false)
         {
             if (e.Amount <= 0) return 0;
             var duration = 1.0f * Tempo;
             Started?.Invoke("damage");
             Sound(delay, e.Kind == DuelEventKind.Recover ? "recover" : e.Kind == DuelEventKind.Cost ? "cost" : e.Amount >= 2000 ? "damage_big" : "damage");
+            // The final blow (JAK-23): the plate holds its still state off until the hit lands, then breaks at contact.
+            int seat = e.Player;
+            if (lethal) _board.ArmFinalBlow(seat);
 
-            if (BoardView.DebugStage1Mutant == "twonumbers") OldFloater(e, delay, duration);
+            if (BoardView.DebugStage1Mutant == "twonumbers")
+            {
+                OldFloater(e, delay, duration);
+                if (lethal) AtTime(delay, () => { _board.FinalBlowContact(seat, Tempo); Started?.Invoke("defeat"); });
+            }
             else
             {
                 int player = e.Player, amount = e.Amount;
@@ -1826,13 +1839,73 @@ namespace YgoCampaign.Game
                 // In this batch after an attack: battle damage. Otherwise StartHit takes the reason the board gives (an attack's
                 // damage comes in the batch after its attack, the board still in the battle).
                 var why = kind == DuelEventKind.Damage && inBattle ? LpChange.Battle : LpChange.None;
-                AtTime(delay, () => _board.StartHit(player, kind, amount, why, Tempo));
+                AtTime(delay, () =>
+                {
+                    // The final blow's contact runs even if StartHit throws: else the plate would stay Pending, in colour at
+                    // 0 LP. A NullReference/MissingReference (the board redrawn underneath it) is dropped here as Run drops a
+                    // tween's, also at delay 0, where AtTime runs this inside Play, outside Run's catch; any other exception
+                    // goes on after contact. `fbnofinally`: a check's mutant keeps the old order (contact only after StartHit
+                    // returns, no catch).
+                    if (!lethal || BoardView.DebugStage1Mutant == "fbnofinally")
+                    {
+                        _board.StartHit(player, kind, amount, why, Tempo);
+                        if (!lethal) return;
+                        _board.FinalBlowContact(player, Tempo);
+                        Started?.Invoke("defeat");
+                        return;
+                    }
+                    try { _board.StartHit(player, kind, amount, why, Tempo); }
+                    catch (Exception ex) when (ex is MissingReferenceException || ex is NullReferenceException)
+                    {
+                        if (DebugBadges) Debug.Log($"lethal hit's number dropped: {ex.GetType().Name}: {ex.Message.Split('\n')[0]}\n{ex.StackTrace?.Split('\n').FirstOrDefault()}");
+                    }
+                    finally
+                    {
+                        _board.FinalBlowContact(player, Tempo);
+                        Started?.Invoke("defeat");
+                    }
+                });
             }
             // Hit effects, Gentle (JAK-96): a hit neither shakes the board nor flashes the screen. Nothing else of it changes.
             if (e.Kind == DuelEventKind.Damage && e.Amount >= 1000 && !GentleShake) Shake(delay, 0.35f * Tempo, Mathf.Min(18, e.Amount / 250f));
             if (e.Kind == DuelEventKind.Damage && (e.Player == _board.HumanSeat || e.Amount >= 2000) && !GentleFlash) Flash(delay, new Color(0.9f, 0.1f, 0.1f), 0.5f * Tempo);
-            if (e.Kind == DuelEventKind.Damage && _board.LifePoints(e.Player) <= 0) return duration * 0.55f + FinalBlow(delay + duration * 0.3f);
+            // "FINAL BLOW!" once per defeat: for the lethal hit only (owner decision 4), not every Damage of a batch ending at 0.
+            // `fbhold`: a check's mutant holds the batch for the whole shatter.
+            if (lethal)
+                return duration * 0.55f + FinalBlow(delay + duration * 0.3f)
+                       + (BoardView.DebugStage1Mutant == "fbhold" ? FinalBlowTiming.End * FinalBlowTiming.Scale(Tempo) : 0);
             return duration * 0.55f;
+        }
+
+        /// <summary>Each seat's lethal event index in the batch being played (-1 none).</summary>
+        private readonly int[] _lethal = { -1, -1 };
+
+        /// <summary>
+        /// The lethal-hit rule (JAK-23): the seat's last LP event of the batch is this Damage and the board ends at 0 LP or less.
+        /// `fbanyhit`, `fbcost` and `fbdouble`: a check's mutants (every Damage; a Cost too; every Damage at batch-end LP 0).
+        /// </summary>
+        private bool Lethal(DuelEvent e, int index)
+        {
+            if (e.Player is not (0 or 1) || e.Amount <= 0) return false;
+            var mutant = BoardView.DebugStage1Mutant;
+            if (mutant == "fbanyhit") return e.Kind == DuelEventKind.Damage;
+            if (mutant == "fbdouble") return e.Kind == DuelEventKind.Damage && _board.LifePoints(e.Player) <= 0;
+            if (e.Kind != DuelEventKind.Damage && !(mutant == "fbcost" && e.Kind == DuelEventKind.Cost)) return false;
+            return index == _lethal[e.Player] && _board.LifePoints(e.Player) <= 0;
+        }
+
+        /// <summary>FinalBlowTiming.LethalIndex, with `fbcost` (a Cost counts as a lethal hit too).</summary>
+        private static int LethalIndex(IReadOnlyList<DuelEvent> events, int seat)
+        {
+            if (BoardView.DebugStage1Mutant != "fbcost") return FinalBlowTiming.LethalIndex(events, seat);
+            for (int i = events.Count - 1; i >= 0; i--)
+            {
+                var e = events[i];
+                if (e.Player != seat || e.Amount <= 0) continue;
+                if (e.Kind is DuelEventKind.Damage or DuelEventKind.Cost) return i;
+                if (e.Kind == DuelEventKind.Recover) return -1;
+            }
+            return -1;
         }
 
         /// <summary>The mid-field floater as it was before JAK-94 (only for the check's `twonumbers` mutant).</summary>
