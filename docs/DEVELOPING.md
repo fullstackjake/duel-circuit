@@ -1571,6 +1571,12 @@ both seats and after a reset).
   when LP shown reaches 0. A second contact on a Shattering or an earlier Still plate is ignored. `ArmFinalBlow` on a
   plate that entered Still this frame with no contact goes to Pending, so the contact that follows still breaks it.
   Nothing is armed at Tempo 0.
+- **A hit that throws.** Contact does not depend on the hit's number. In the lethal hit's callback
+  (`BoardFx.LifePoints`) a NullReference or MissingReference from `StartHit` (the board redrawn underneath it) is
+  dropped, as `BoardFx.Run` drops a tween's, and logged under `DebugBadges`; contact then runs. Any other exception
+  goes on after contact. Without this the plate would stay Pending: in colour at 0 LP, with no DEFEATED. FB-11e stages
+  it both at delay 0 (the callback runs inside `Play`, outside `Run`'s catch) and through `Run`. Non-lethal hits are
+  unchanged.
 - **Resets.** `SetPlayers` (a new duel, a rematch, a replay's start or jump); `SetLifePoints` raising the target from 0
   or less to above 0; `DrawPanel` with a target above 0 on a Still plate (a safety net, skipped while a held redraw has
   the seat at 0); `Fx.Clear` through `DropHitsInFlight` and `SettleDefeat` for a Pending or Shattering plate, after
