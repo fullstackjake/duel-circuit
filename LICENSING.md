@@ -70,8 +70,8 @@ A credit line can look like this:
 > Vera's portrait from Duel Circuit by the Duel Circuit authors (github.com/fullstackjake/duel-circuit),
 > CC BY-SA 4.0.
 
-The portraits, mats and map pictures were made with AI image tools for this project. In some countries AI-made
-pictures have no copyright. Where we do hold rights, this license applies.
+The portraits, card backs, mats, duel frames, story backdrops and map pictures were made with AI image tools for this
+project. In some countries AI-made pictures have no copyright. Where we do hold rights, this license applies.
 
 ## The name and the logo
 
