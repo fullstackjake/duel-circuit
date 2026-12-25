@@ -46,7 +46,7 @@ namespace YgoCampaign.Game
             Ygo.Engine.Interactive.DuelText.DebugZoneNumbers = name == "zonenumbers";
             if (name.Length == 0) return;
             // One switch for both stages: stage 2's names (JAK-95) are DuelController.BoardCheck.Stage2's.
-            var all = BoardStage1MutantNames.Concat(BoardStage2MutantNames).Concat(BoardStage3aMutantNames).Concat(BoardStage3bMutantNames).Concat(BoardStage3cMutantNames).Concat(BoardFrameMutantNames).ToList();
+            var all = BoardStage1MutantNames.Concat(BoardStage2MutantNames).Concat(BoardStage3aMutantNames).Concat(BoardStage3bMutantNames).Concat(BoardStage3cMutantNames).Concat(BoardFrameMutantNames).Concat(BoardDefeatMutantNames).ToList();
             var known = all.FirstOrDefault(m => m.name == name);
             Debug.Log(known.name != null
                 ? $"board check: mutant {name}: row {known.rows} must fail"

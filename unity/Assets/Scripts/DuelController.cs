@@ -3308,14 +3308,17 @@ namespace YgoCampaign.Game
             float pace = _view.Fx.Tempo;
             var wanted = new HashSet<string> { "draw", "move", "summon", "spotlight", "attack", "damage", "phase", "turn", "cutin", "finalblow",
                 "turn-blue", "turn-red", "battle-blue", "battle-red", // JAK-95: the banners in the turn player's colour
-                "material", "shatter", "banish", "scene-fusion", "scene-synchro", "scene-xyz", "scene-link", "scene-ritual" };
+                "material", "shatter", "banish", "scene-fusion", "scene-synchro", "scene-xyz", "scene-link", "scene-ritual",
+                "defeat" }; // JAK-23: the final blow's plate, 0.45 design s after contact
             var pending = new Queue<(string kind, float at)>();
             _view.Fx.Started += kind =>
             {
                 if (!wanted.Remove(kind)) return;
                 var delay = kind.StartsWith("scene") ? 0.5f : kind == "material" ? 0.25f : kind == "banish" ? 0.2f : kind == "shatter" ? 0.18f
                     : kind == "spotlight" ? 0.4f : kind == "phase" || kind == "turn" || kind.StartsWith("turn-") || kind.StartsWith("battle-") || kind == "cutin" ? 0.35f : kind == "finalblow" ? 0.5f : kind == "attack" ? 0.22f : kind == "damage" ? 0.12f : 0.1f;
-                pending.Enqueue((kind, Time.unscaledTime + delay * pace));
+                // (The final blow's plate runs on its own scale, never under 0.43: FinalBlowTiming.Scale.)
+                if (kind == "defeat") pending.Enqueue((kind, Time.unscaledTime + 0.45f * FinalBlowTiming.Scale(pace)));
+                else pending.Enqueue((kind, Time.unscaledTime + delay * pace));
                 if (kind == "damage") pending.Enqueue(("damage-late", Time.unscaledTime + 0.45f * pace));
             };
             foreach (var r in new[] { "react-summon", "react-strike", "react-hit", "react-danger", "chainpanel", "floater", "negated", "set-this-turn" }) wanted.Add(r);
@@ -4977,7 +4980,14 @@ namespace YgoCampaign.Game
         private System.Collections.IEnumerator BoardCheck(string folder)
         {
             Directory.CreateDirectory(folder);
-            void Report(string what, bool ok) => Debug.Log($"board check: {(ok ? "ok  " : "FAIL")} {what}");
+            // `-boardrows <prefix>[,<prefix>...]` (DuelController.BoardCheck.Rows): only the stages that can hold a selected row.
+            var rowFilter = BoardRowFilter();
+            int selectedRan = 0;
+            void Report(string what, bool ok)
+            {
+                if (rowFilter != null && BoardRowSelected(rowFilter, what)) selectedRan++;
+                Debug.Log($"board check: {(ok ? "ok  " : "FAIL")} {what}");
+            }
             System.Collections.IEnumerator Shot(string name)
             {
                 yield return new WaitForEndOfFrame();
@@ -4999,6 +5009,19 @@ namespace YgoCampaign.Game
             _paused = false;
             speedIndex = 5; // 16 events/s: the opponent's turns fly by; your decisions wait for the check anyway
             UpdateControls();
+            if (rowFilter != null)
+            {
+                // Filtered: the opening duel's rows (no ids) are skipped; the duel plays to your first decision and pauses there,
+                // as the full check leaves it before its stages.
+                Debug.Log($"board check: rows filter \"{string.Join(",", rowFilter)}\": the opening duel's rows skipped");
+                var until = Time.realtimeSinceStartup + 60;
+                while (Time.realtimeSinceStartup < until && !(_view.Prompt.Current != null && _runner != null && _runner.IsWaiting)) yield return null;
+                bool reached = _view.Prompt.Current != null && _runner != null && _runner.IsWaiting;
+                Report($"rows filter: the duel reached your first decision within 60 s ({(reached ? "yes" : "no: the stages run on a duel that never asked you")})", reached);
+                _paused = true;
+                UpdateControls();
+                goto Stages;
+            }
             // Chain prompts: the pill cycles Auto -> On -> Off -> Auto and the human seat follows it.
             var startMode = ResponseSetting;
             var seen = new List<string>();
@@ -5257,15 +5280,24 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.4f);
             yield return Shot("detail");
             Report($"the card detail shows {monster?.Name}", monster != null && _view.Detail.Text.Length > 0);
-            // JAK-94 stage 1's rows (DuelController.BoardCheck.Stage1), on staged boards of their own.
-            yield return BoardStage1Rows(folder, Report);
-            yield return BoardStage1bRows(folder, Report); // U2's (DuelController.BoardCheck.Stage1b)
-            yield return BoardStage2Rows(folder, Report); // JAK-95 stage 2's (DuelController.BoardCheck.Stage2)
-            yield return BoardStage3aRows(folder, Report); // JAK-96 stage 3's: the setting, Settings, the chooser (.Stage3a)
-            yield return BoardStage3bRows(folder, Report); // on the cards: the stat plate, set labels, action tags (.Stage3b)
-            yield return BoardStage3cRows(folder, Report); // on the board: Classic unchanged, labels, the pill, gentle hits (.Stage3c)
-            yield return BoardFrameRows(folder, Report); // JAK-163's neon frames: layers, textures, glint, words, floor (.Frames)
-            yield return BoardCharacterBackCheck(folder, Report);
+            Stages:
+            // JAK-94 stage 1's rows (DuelController.BoardCheck.Stage1), on staged boards of their own. With -boardrows, only the
+            // stages whose row ids a prefix can select (their stems: S1, S1b, S2, S3, S3a-c, F, FB, JAK).
+            var ran = new List<string>();
+            if (BoardStageOn(rowFilter, "S1")) { ran.Add("S1"); yield return BoardStage1Rows(folder, Report); }
+            if (BoardStageOn(rowFilter, "S1", "S1b")) { ran.Add("S1b"); yield return BoardStage1bRows(folder, Report); } // U2's (DuelController.BoardCheck.Stage1b)
+            if (BoardStageOn(rowFilter, "S2")) { ran.Add("S2"); yield return BoardStage2Rows(folder, Report); } // JAK-95 stage 2's (DuelController.BoardCheck.Stage2)
+            if (BoardStageOn(rowFilter, "S3", "S3a")) { ran.Add("S3a"); yield return BoardStage3aRows(folder, Report); } // JAK-96 stage 3's: the setting, Settings, the chooser (.Stage3a)
+            if (BoardStageOn(rowFilter, "S3", "S3b")) { ran.Add("S3b"); yield return BoardStage3bRows(folder, Report); } // on the cards: the stat plate, set labels, action tags (.Stage3b)
+            if (BoardStageOn(rowFilter, "S3", "S3c")) { ran.Add("S3c"); yield return BoardStage3cRows(folder, Report); } // on the board: Classic unchanged, labels, the pill, gentle hits (.Stage3c)
+            if (BoardStageOn(rowFilter, "F")) { ran.Add("F"); yield return BoardFrameRows(folder, Report); } // JAK-163's neon frames: layers, textures, glint, words, floor (.Frames)
+            if (BoardStageOn(rowFilter, "FB")) { ran.Add("FB"); yield return BoardDefeatRows(folder, Report); } // JAK-23's final blow: the glass, the still state, resets, timing (.Defeat)
+            if (BoardStageOn(rowFilter, "JAK")) { ran.Add("JAK"); yield return BoardCharacterBackCheck(folder, Report); }
+            if (rowFilter != null)
+            {
+                int selected = selectedRan;
+                Report($"rows filter \"{string.Join(",", rowFilter)}\": {selected} selected rows ran (stages {(ran.Count > 0 ? string.Join(" ", ran) : "none")}){(selected == 0 ? ": the filter selects no row" : "")}", selected > 0);
+            }
             Application.Quit();
         }
 
