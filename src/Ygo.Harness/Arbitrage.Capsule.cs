@@ -1779,7 +1779,7 @@ public static partial class Arbitrage
             // The walk (CAPSULE-PAY-PROPOSAL R5, econ/forfeit2.py with the deposit): over the pairing's Elo model (the offsets from the rules,
             // each tape's shift, Gus in round 5 where the tape seats him), at every state after round 1 the expected rest of the sitting must be
             // worth at least a fresh sitting's net a duel times the duels left: then forfeiting and paying again never beats playing on.
-            const double SeatBias = 25, GusEdge = 123;   // the model's constants: the seat's mean Elo above the offset; Gus's edge over par
+            // The model is CapsuleWalk's (shared with C12): its constants, the seat's mean Elo above the offset and Gus's edge over par.
             var r0 = data.Rules;
             var walkRows = new List<string>();
             int badUpTo300 = 0, at400 = 0;
@@ -1789,18 +1789,7 @@ public static partial class Arbitrage
                 int deposit = Br("c11") ? 0 : lv.Deposit;   // the break: no deposit, so restarting pays (R5: "Why the deposit")
                 foreach (int gap in new[] { 0, 100, 200, 300, 400 })
                 {
-                    var memo = new Dictionary<(int, int, int), double>();
-                    double V(int r, int w, int off)
-                    {
-                        if (r > r0.Rounds)
-                            return lv.FinishBonus + deposit + (w >= r0.Rounds - 1 ? lv.Prize4 : 0) + (w >= r0.Rounds ? lv.Prize5 : 0);
-                        if (memo.TryGetValue((r, w, off), out var v)) return v;
-                        double q = lv.Gus && r == r0.Rounds ? 1 / (1 + Math.Pow(10, (GusEdge - gap) / 400.0)) : 1 / (1 + Math.Pow(10, (off + lv.Shift + SeatBias - gap) / 400.0));
-                        int up = Math.Min(r0.OffsetMax, Math.Max(r0.OffsetMin, off + r0.WinStep)), down = Math.Min(r0.OffsetMax, Math.Max(r0.OffsetMin, off + r0.LossStep));
-                        v = q * (lv.WinPay + V(r + 1, w + 1, up)) + (1 - q) * (lv.LossPay + V(r + 1, w, down));
-                        memo[(r, w, off)] = v;
-                        return v;
-                    }
+                    var V = CapsuleWalk(data, level, gap, deposit);
                     double rate = (V(1, 0, r0.OffsetStart) - ExpectEntry(data, level) - deposit) / r0.Rounds;
                     var worse = new SortedSet<string>(StringComparer.Ordinal);
                     void Walk(int r, int w, int off, string h)
@@ -1821,12 +1810,14 @@ public static partial class Arbitrage
                 Clean("C11") && concOk && cOk && zeroOk && badUpTo300 == 0);
         }
 
-        // ---- C12. The band row (ECONOMY-TARGETS 6): the most a sitting can net, at a 50-minute sitting, at most twice the end-game band ------
+        // ---- C12. The band row (ECONOMY-TARGETS 6; JAK-155's Bands table): the most a sitting can net at a 50-minute sitting (the fastest pace),
+        // failing above twice the end-game band's ceiling; par (Elo gap 0) at its best tape at a 70-minute sitting (normal pace) for the floor,
+        // over C11's Elo model of the pairing. The capsule pays no one-time DP of its own (its duels pass no reward: no first wins, no repeat pay).
         {
-            const int EndGameCeiling = 10_000, Minutes = 50;   // ECONOMY-TARGETS 1 and 6: the end-game band's ceiling; flag above twice it
+            const int FastMinutes = 50, NormalMinutes = 70;   // CAPSULE-PAY-PROPOSAL 2: the 70-minute sitting, 50 the worst case
             var d = data;
-            if (Br("c12")) { d = CapsuleCheck.FixtureData(cards, catalog, root, roster); d.Rules.PayMax = 30_000; d.Level(4)!.Prize5 += 2_000; }
-            int bestNet = int.MinValue, bestLevel = -1;
+            if (Br("c12") || BandBroken("c12")) { d = CapsuleCheck.FixtureData(cards, catalog, root, roster); d.Rules.PayMax = 30_000; d.Level(4)!.Prize5 += 2_000; }
+            int bestNet = int.MinValue, bestLevel = -1, sittings = 0;
             string bestRec = "";
             for (int level = 0; level <= 4; level++)
                 for (int code = 0; code < 243; code++)
@@ -1835,16 +1826,60 @@ public static partial class Arbitrage
                     for (int i = 0; i < 5; i++) { c[i] = "WLC"[x % 3]; x /= 3; }
                     var rec = new string(c);
                     int net = CapsulePlay.SittingPay(d, level, rec, false) - ExpectEntry(d, level);
+                    sittings++;
                     if (net > bestNet) { bestNet = net; bestLevel = level; bestRec = rec; }
                 }
-            double perHour = bestNet * 60.0 / Minutes;
-            Verdict($"C12 the band row: the most any sitting nets is {bestNet:N0} DP (tape {bestLevel}, {bestRec}, pay-max {d.Rules.PayMax:N0} less the seat), {perHour:N0} an hour at a "
-                    + $"{Minutes}-minute sitting, at or under twice the end-game band's ceiling ({2 * EndGameCeiling:N0})", perHour <= 2 * EndGameCeiling);
+            // Par: the expected net of a sitting played out at gap 0, each tape, over C11's walk (CapsuleWalk: the offset moves with each result,
+            // Gus in round 5; the whole sitting paid through CapsulePlay.SittingPay, so pay-max applies), less the seat; the deposit comes back.
+            var parRows = new List<string>();
+            double parBest = double.MinValue;
+            int parLevel = -1;
+            for (int level = 0; level <= 4; level++)
+            {
+                int deposit = d.Level(level)!.Deposit;
+                double net = CapsuleWalk(d, level, 0, deposit)(1, 0, d.Rules.OffsetStart) - ExpectEntry(d, level) - deposit;
+                parRows.Add($"tape {level} {net:+#,0;-#,0}");
+                if (net > parBest) { parBest = net; parLevel = level; }
+            }
+            double fast = Math.Max(0, bestNet) * 60.0 / FastMinutes, normal = parBest * 60.0 / NormalMinutes;
+            Console.WriteLine($"    C12 band inputs: the most any sitting nets {bestNet:N0} DP (tape {bestLevel}, {bestRec}, pay-max {d.Rules.PayMax:N0} less the seat), {fast:N0} an hour "
+                              + $"at {FastMinutes} minutes; par a sitting by tape (model): {string.Join(", ", parRows)}; the best, tape {parLevel}, {normal:N0} an hour at {NormalMinutes} minutes");
+            Band("c12", sittings, normal, fast, 0, Verdict, "none: no first wins or repeat pay in a capsule duel");
         }
 
         int decksAfter = Directory.Exists(decksDir) ? Directory.GetFiles(decksDir, "*", SearchOption.AllDirectories).Length : 0;
         Verdict($"no deck file was written ({decksBefore} files under decks/ before and {decksAfter} after) and each guarded step checked the scratch folder empty", decksAfter == decksBefore);
         Console.WriteLine($"    (the capsule's loops: {steps:N0} guarded steps, {textChecks:N0} save texts compared line by line, {timer.Elapsed.TotalSeconds:0} s)");
         return bad;
+    }
+
+    /// <summary>The capsule pairing's Elo model (CAPSULE-PAY-PROPOSAL R5; C11 and C12): the seat's mean Elo above the offset, Gus's edge over par.</summary>
+    private const double CapsuleSeatBias = 25, CapsuleGusEdge = 123;
+
+    /// <summary>
+    /// C11's walk, shared with C12: V(r, w, off) is the expected rest of a sitting played out (every round W or L) at round
+    /// <paramref name="gap"/> Elo above par, from round r with w wins so far and the pairing at offset off: the round pay still to come,
+    /// the finish and prizes, and <paramref name="deposit"/> back. The whole sitting is paid by the game's own
+    /// <see cref="CapsulePlay.SittingPay"/> (pay-max applied), less the table pay of the rounds already played.
+    /// </summary>
+    private static Func<int, int, int, double> CapsuleWalk(Capsules d, int level, int gap, int deposit)
+    {
+        var r0 = d.Rules;
+        var lv = d.Level(level)!;
+        int rounds = r0.Rounds;
+        var total = Enumerable.Range(0, rounds + 1).Select(w => CapsulePlay.SittingPay(d, level, new string('W', w) + new string('L', rounds - w), false) + (double)deposit).ToArray();
+        var memo = new Dictionary<(int, int, int), double>();
+        // E: the expected whole-sitting pay (and the deposit) from a state.
+        double E(int r, int w, int off)
+        {
+            if (r > rounds) return total[w];
+            if (memo.TryGetValue((r, w, off), out var v)) return v;
+            double q = lv.Gus && r == rounds ? 1 / (1 + Math.Pow(10, (CapsuleGusEdge - gap) / 400.0)) : 1 / (1 + Math.Pow(10, (off + lv.Shift + CapsuleSeatBias - gap) / 400.0));
+            int up = Math.Min(r0.OffsetMax, Math.Max(r0.OffsetMin, off + r0.WinStep)), down = Math.Min(r0.OffsetMax, Math.Max(r0.OffsetMin, off + r0.LossStep));
+            v = q * E(r + 1, w + 1, up) + (1 - q) * E(r + 1, w, down);
+            memo[(r, w, off)] = v;
+            return v;
+        }
+        return (r, w, off) => E(r, w, off) - (w * (double)Math.Max(0, lv.WinPay) + (r - 1 - w) * (double)Math.Max(0, lv.LossPay));
     }
 }
