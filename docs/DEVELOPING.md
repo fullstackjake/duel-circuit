@@ -1219,7 +1219,8 @@ run, so working beside it can't press anything in the check. Its window still co
 | `-replaycheck <folder>` | A duel, then its auto-saved replay played back to the same end |
 | `-tagcheck <folder> [-gosecond]` | The tag setup screen, a four-bot duel and its saved replay. Checks the opening hand stamps, portraits and Deck backs, then compares the active portraits and backs after swaps with a replay jump to the same tick. Rewinding restores the opening portraits. Add `-gosecond` to start with the other team |
 | `-characterbackcheck` | Checks the rendered backs, PNG override and fallback, 4K picker sizing, the shared alley back, changed control and both tag starting orders. Pass a fresh absolute `-mods` folder. Fixtures stay in its `characterbackcheck/` subfolder. Look for `character back check: 0 failures` |
-| `-boardcheck <folder> [-boardmutant <name>]` | You play with random clicks: zone choice, the Graveyard viewer. Then the board redesign's stage 1 rows (JAK-94, `S1-*`) and stage 2 rows (JAK-95, `S2-*`, below), on staged boards of their own with the check's duel paused: S1-2a to S1-2d one damage number per hit, born on the LP plate and settling into its chip (`DuelController.BoardCheck.Stage1.cs`); S1-4a to S1-4c the turn ring, header and lit plate changing with the new turn's banner and the BATTLE banner (S1-4a stages a new turn, then its Battle Phase; S1-4b ends on the Battle Phase's board); S1-5a to S1-5c callouts fading after a chain ends and at a new turn, never overlapping; S1-7a the header with no trailing dash; the leftovers' rows (JAK-126): S1-2e a fast-forwarded hit's chip shows the damage dealt, with its sword, S1-2f the big number stays clear of the LP bar while it pops, S1-4d no older BATTLE banner on a frame that shows a newer turn (a BATTLE banner up, then the new turn shown; then a jump with a banner up), S1-4e a jump that lands on a new turn shows no phase (the duel's own listener and `ShowJumped`), S1-4f a turn's own End Phase shows "End"; then (`.Stage1b.cs`) S1-3 no log line or choice label reading a zone by its number, S1-6 owner tags up to 8 letters in a real watched duel (Shepherd Wren against Puppetmistress Nadia), S1-7b speech bubbles between the plates, S1-7c the Field Spell backdrop (a flat white test picture the check makes, never a card picture) S1-8a, S1-8b the hint plate under the waiting line and the pile labels, and the name rows (JAK-127): S1-6c every character's tag drawn whole in a callout's Who box and a chain row's (clear of the row's owner stripe), S1-6d a 52-letter player name shrunk, then cut with "…", inside its plate and clear of the Turn tag. S1-6c and S1-6d run at 1280x800 too. Rows that measure layout run at 1280x720 and 1920x1080 (S1-7b at 1280x800 too). The rows put back the window, Reduced motion and the tempo on every exit path. Shots `board-s1-*.png`. Stage 2's rows (`DuelController.BoardCheck.Stage2.cs`, JAK-95) run after stage 1's on staged boards of their own, at Tempo 1 where a row measures time: S2-1a a scripted turn draws two banners (the turn's and the Battle Phase's) and no pulse for empty phases, 2 x 1.1 s + 0.7 s held; S2-1b each banner is drawn and held for its whole length (1.1 s, 0.7 s) at Tempo 1 and 0.5, bar and words timed, gone on the frame the batch stops holding; S2-2a the bar is blue for the near seat and red for the far one (you playing and watching), at 0.92 alpha, white words at 4.5:1 over the brightest and the darkest mat; S2-2b the words case by case ("YOUR TURN · TURN 7", "MIKA'S TURN · TURN 6", a partner, a watched duel, a replay of your own duel, the Alley's "TURN 34 / 40", "BATTLE"), a 24-letter name whole at size 34, a 60-letter name cut with "…" at 26, and the banner's turn number equal to the ring's and the header's on every frame; S2-3 the banners at rest are 56 high on the centre line in the design note's rect, inside the field, over no Monster or Spell & Trap row, hand, plate or the ring (3 window sizes, both layouts, 12 measured), and nothing is drawn outside that rect while moving; S2-4a a Move in the Standby Phase plays the ring's pulse first (0.3 s, peak 1.08, the ring's colour unwritten, the developer layout's header line pulsing too), the Move waits for it, `PhaseActivity()` pulses without holding the duel, and the play layout's ring pulses but its top bar does not; S2-4b a Standby, Main 1, Main 2, End and new turn with nothing in them pulse nothing, the ring's word still changes, and Main 2 and End are disarmed by the next message; S2-5 Reduced motion: banners fade in place for their whole length, and the pulse is on but never grows the ring; S2-6 at Tempo 0 a new turn and its Battle Phase draw no banner and the board's turn shows; `Clear` disarms a pulse and drops a banner on that frame; a Tempo 0 batch stops a pulse on screen; S2-7 the play layout's title is `#E8ECF4`, not gold, and reads over the brightest and the darkest mat (the Alley bar keeps its theme's colour). Shots `board-s2-turn-blue-*`, `board-s2-battle-blue-*`, `board-s2-turn-red-*`, `board-s2-battle-red-*`, `board-s2-pulse-*` and `board-s2-calm-turn-*` (Reduced motion), each at `1280x720` and `1920x1080` (`board-s2-<kind>-<w>x<h>.png`), over flat-colour mats the check makes. Stage 3's rows (`S3-*`, JAK-96, `DuelController.BoardCheck.Stage3a.cs`, `.Stage3b.cs`, `.Stage3c.cs`) run after stage 2's: see [Board display checks](#board-display-checks). Then the neon duelist frames' rows (`F-*`, JAK-163, `DuelController.BoardCheck.Frames.cs`, docs/dev/DUEL-FRAMES-SPEC-2026-12-24.md): F-1 the plate's layers back to front and the portrait masked, mirrored on the opponent's plate only, its aspect kept, centred at x 195 (yours) and 205 (theirs), F-2 the four `art/duel-frames` textures at 800 x 800, bilinear, mipmapped, each its seat's (red seat 1, blue seat 0), F-3a the glint along the active panel's seam only, F-3b held still in Reduced motion, F-3c every other panel motion held still in Reduced motion (active light, low glow, hit and heal flashes, LP beat, shake, mood flash and lean), F-4 every word inside the foreground's dark face (3 window sizes, both layouts, a chip, "! LOW", long names on both plates, a long deck name; the title and a long partner name on one line inside the plate; it logs the drawn baselines against plate.js's), F-5 every word at 14 or more at 1080 in the developer layout, F-6 shots `board-frames-{duel,damage,critical,defeat}-<w>x<h>.png`, each on disk and not blank, F-7 the plain dark frame drawn with the PNGs hidden (shot `board-frames-fallback-1920x1080.png`), F-8a the LP digits' gradient on in each state's colours, F-8b no plate canvas overriding sorting, F-8c the plates at 1 (play) and 0.6 (developer layout), F-9 the portrait grey at 0 LP, its saturation read from the screen (shot `board-frames-defeat-grey-1920x1080.png`); F-3a's glint must run left to right and F-4's turn badge keeps "'S TURN" whole with your partner on duty; mutants `frameorder`, `nomask`, `nomirror`, `squash`, `facecentre`, `smallframes`, `glintboth`, `glintreverse`, `glintcalm`, `calmmoves`, `textout`, `nameslope`, `partnerwrap`, `badgecut`, `devfloor`, `whiteframes`, `nogradient`, `oversort`, `devscale`, `colourdefeat`. `-boardmutant` (below) breaks one of these on purpose |
+| `-boardcheck <folder> [-boardmutant <name>]` | You play with random clicks: zone choice, the Graveyard viewer. Then the board redesign's stage 1 rows (JAK-94, `S1-*`) and stage 2 rows (JAK-95, `S2-*`, below), on staged boards of their own with the check's duel paused: S1-2a to S1-2d one damage number per hit, born on the LP plate and settling into its chip (`DuelController.BoardCheck.Stage1.cs`); S1-4a to S1-4c the turn ring, header and lit plate changing with the new turn's banner and the BATTLE banner (S1-4a stages a new turn, then its Battle Phase; S1-4b ends on the Battle Phase's board); S1-5a to S1-5c callouts fading after a chain ends and at a new turn, never overlapping; S1-7a the header with no trailing dash; the leftovers' rows (JAK-126): S1-2e a fast-forwarded hit's chip shows the damage dealt, with its sword, S1-2f the big number stays clear of the LP bar while it pops, S1-4d no older BATTLE banner on a frame that shows a newer turn (a BATTLE banner up, then the new turn shown; then a jump with a banner up), S1-4e a jump that lands on a new turn shows no phase (the duel's own listener and `ShowJumped`), S1-4f a turn's own End Phase shows "End"; then (`.Stage1b.cs`) S1-3 no log line or choice label reading a zone by its number, S1-6 owner tags up to 8 letters in a real watched duel (Shepherd Wren against Puppetmistress Nadia), S1-7b speech bubbles between the plates, S1-7c the Field Spell backdrop (a flat white test picture the check makes, never a card picture) S1-8a, S1-8b the hint plate under the waiting line and the pile labels, and the name rows (JAK-127): S1-6c every character's tag drawn whole in a callout's Who box and a chain row's (clear of the row's owner stripe), S1-6d a 52-letter player name shrunk, then cut with "…", inside its plate and clear of the Turn tag. S1-6c and S1-6d run at 1280x800 too. Rows that measure layout run at 1280x720 and 1920x1080 (S1-7b at 1280x800 too). The rows put back the window, Reduced motion and the tempo on every exit path. Shots `board-s1-*.png`. Stage 2's rows (`DuelController.BoardCheck.Stage2.cs`, JAK-95) run after stage 1's on staged boards of their own, at Tempo 1 where a row measures time: S2-1a a scripted turn draws two banners (the turn's and the Battle Phase's) and no pulse for empty phases, 2 x 1.1 s + 0.7 s held; S2-1b each banner is drawn and held for its whole length (1.1 s, 0.7 s) at Tempo 1 and 0.5, bar and words timed, gone on the frame the batch stops holding; S2-2a the bar is blue for the near seat and red for the far one (you playing and watching), at 0.92 alpha, white words at 4.5:1 over the brightest and the darkest mat; S2-2b the words case by case ("YOUR TURN · TURN 7", "MIKA'S TURN · TURN 6", a partner, a watched duel, a replay of your own duel, the Alley's "TURN 34 / 40", "BATTLE"), a 24-letter name whole at size 34, a 60-letter name cut with "…" at 26, and the banner's turn number equal to the ring's and the header's on every frame; S2-3 the banners at rest are 56 high on the centre line in the design note's rect, inside the field, over no Monster or Spell & Trap row, hand, plate or the ring (3 window sizes, both layouts, 12 measured), and nothing is drawn outside that rect while moving; S2-4a a Move in the Standby Phase plays the ring's pulse first (0.3 s, peak 1.08, the ring's colour unwritten, the developer layout's header line pulsing too), the Move waits for it, `PhaseActivity()` pulses without holding the duel, and the play layout's ring pulses but its top bar does not; S2-4b a Standby, Main 1, Main 2, End and new turn with nothing in them pulse nothing, the ring's word still changes, and Main 2 and End are disarmed by the next message; S2-5 Reduced motion: banners fade in place for their whole length, and the pulse is on but never grows the ring; S2-6 at Tempo 0 a new turn and its Battle Phase draw no banner and the board's turn shows; `Clear` disarms a pulse and drops a banner on that frame; a Tempo 0 batch stops a pulse on screen; S2-7 the play layout's title is `#E8ECF4`, not gold, and reads over the brightest and the darkest mat (the Alley bar keeps its theme's colour). Shots `board-s2-turn-blue-*`, `board-s2-battle-blue-*`, `board-s2-turn-red-*`, `board-s2-battle-red-*`, `board-s2-pulse-*` and `board-s2-calm-turn-*` (Reduced motion), each at `1280x720` and `1920x1080` (`board-s2-<kind>-<w>x<h>.png`), over flat-colour mats the check makes. Stage 3's rows (`S3-*`, JAK-96, `DuelController.BoardCheck.Stage3a.cs`, `.Stage3b.cs`, `.Stage3c.cs`) run after stage 2's: see [Board display checks](#board-display-checks). Then the neon duelist frames' rows (`F-*`, JAK-163, `DuelController.BoardCheck.Frames.cs`, docs/dev/DUEL-FRAMES-SPEC-2026-12-24.md): F-1 the plate's layers back to front and the portrait masked, mirrored on the opponent's plate only, its aspect kept, centred at x 195 (yours) and 205 (theirs), F-2 the four `art/duel-frames` textures at 800 x 800, bilinear, mipmapped, each its seat's (red seat 1, blue seat 0), F-3a the glint along the active panel's seam only, F-3b held still in Reduced motion, F-3c every other panel motion held still in Reduced motion (active light, low glow, hit and heal flashes, LP beat, shake, mood flash and lean), F-4 every word inside the foreground's dark face (3 window sizes, both layouts, a chip, "! LOW", long names on both plates, a long deck name; the title and a long partner name on one line inside the plate; it logs the drawn baselines against plate.js's), F-5 every word at 14 or more at 1080 in the developer layout, F-6 shots `board-frames-{duel,damage,critical,defeat}-<w>x<h>.png`, each on disk and not blank, F-7 the plain dark frame drawn with the PNGs hidden (shot `board-frames-fallback-1920x1080.png`), F-8a the LP digits' gradient on in each state's colours, F-8b no plate canvas overriding sorting, F-8c the plates at 1 (play) and 0.6 (developer layout), F-9 the portrait grey at 0 LP, its saturation read from the screen (shot `board-frames-defeat-grey-1920x1080.png`); F-3a's glint must run left to right and F-4's turn badge keeps "'S TURN" whole with your partner on duty; mutants `frameorder`, `nomask`, `nomirror`, `squash`, `facecentre`, `smallframes`, `glintboth`, `glintreverse`, `glintcalm`, `calmmoves`, `textout`, `nameslope`, `partnerwrap`, `badgecut`, `devfloor`, `whiteframes`, `nogradient`, `oversort`, `devscale`, `colourdefeat`. Then the final blow's rows (`FB-*`, JAK-23, `DuelController.BoardCheck.Defeat.cs`): see [Final blow checks](#final-blow-checks). `-boardmutant` (below) breaks one of these on purpose |
+| `-boardcheck <folder> -boardrows <prefix>[,<prefix>...]` | Runs only the rows whose id starts with one of the prefixes (case-sensitive: `FB-`, `F-9`, `S1-7`), and only the stages that can hold such a row (stems `S1`, `S1b`, `S2`, `S3a`, `S3b`, `S3c`, `F`, `FB`, `JAK`: `F-` runs the frames' stage, `F` runs the frames' and the final blow's, `S` every S stage). Read only on a `-boardcheck` run, by `DuelController.BoardCheck.Rows.cs`. The opening duel's own rows (they have no id) are skipped: the duel plays to your first decision (logged as `rows filter: the duel reached your first decision within 60 s`, a `FAIL` if it does not in 60 s) and pauses there, as the full check leaves it before its stages. A row's id is the first word of its log line. A stage that runs logs all its rows, selected or not (a mutant may break a neighbour). The last line is `rows filter "<prefixes>": N selected rows ran (stages ...)`: N counts the selected rows that ran, and 0 is a `FAIL` (`: the filter selects no row`). So a prefix that matches no row, or a missing or empty value, runs no stage (`stages none`) and ends in that one `FAIL`. In the builders' runs `FB-` took about 110 s and the full check about 8 minutes. Combine it with `-boardmutant` to run one mutant against its own rows only |
 | `-matcheck <folder>` | Two Field Spell decks: the mats and a Field Spell taking over |
 | `-pilecheck <folder>` | Pile menus, the picker, double-click to view, face-down banished cards, Cancel |
 | `-controlscheck <folder>` | The phase bar, the attack arrow, pinning |
@@ -1284,7 +1285,8 @@ goes back to how it was and its rows must fail. The check logs `board check: mut
 unknown name logs a `FAIL` line that lists the names. The names and their rows are `BoardStage1MutantNames` in
 `DuelController.BoardCheck.Stage1.cs` and `BoardStage2MutantNames` in `DuelController.BoardCheck.Stage2.cs`. Stage 3's
 are `BoardStage3aMutantNames`, `BoardStage3bMutantNames` and `BoardStage3cMutantNames` (`.Stage3a.cs`, `.Stage3b.cs`,
-`.Stage3c.cs`), listed in [Board display checks](#board-display-checks). The names of stages 1 and 2:
+`.Stage3c.cs`), listed in [Board display checks](#board-display-checks). The final blow's are `BoardDefeatMutantNames`
+(`.Defeat.cs`), listed in [Final blow checks](#final-blow-checks). The names of stages 1 and 2:
 
 | Mutant | What it breaks | Row that must fail |
 |---|---|---|
@@ -1461,6 +1463,156 @@ Every S3 row sets its own override and puts it back, so each runs the same on a 
 | `noredraw` | A change of the setting waits for the next render | S3-0b |
 | `ghostplate` | The summon form's ghost cards wear the plate | S3-2d |
 
+### Final blow checks
+
+The final blow (JAK-23, [FINAL-BLOW-SPEC-2026-12-25.md](dev/FINAL-BLOW-SPEC-2026-12-25.md); where the code and the spec
+differ, the code wins, and the spec's "As built" says how). When a hit takes a duelist to 0 LP, the name plate on the
+duel board cracks, glass chips fly, and the plate settles into a still "defeated" state: grey portrait and frames,
+broken glass, the hurt face, LP 0 and a DEFEATED tag. The rows are `DuelController.BoardCheck.Defeat.cs`, run after the
+F rows on staged boards of their own (the check's duel paused). They put back the window, layout, Reduced motion, the
+Board display override, the tempo, the LP roll time, names, portraits, partners, title and poster on every exit path.
+The checks run muted and read state and frames: nobody judges the look, so a person looks at the shots.
+
+The build needs `art/duel-frames/broken-glass.png` as well as the four frames. `ProjectSetup.cs` (`MissingFrames`) stops
+the build before it writes anything when one of the five PNGs is missing or empty (`Build stopped: art/duel-frames is
+missing ...`, exit code 1 in batch mode) and copies only those five.
+
+Run the rows alone with `-boardrows FB-`. Each row sets the LP roll time to `0.7 x Tempo` after it sets the Tempo, as
+the game does (`-boardcheck` itself runs at 0.151 s). A row whose name ends in a letter is a part of the spec's row.
+
+| Row | What it proves |
+|---|---|
+| FB-1 | Each plate has one each of `Glass`, `ShatterClip`, `ShatterLight`, `GlassChipsBack`, `DefeatTag` and `DefeatSeam`, in order: `GlassChipsBack` < `FrameRear`; `FrameFront` < `LowGlow` < `ShatterLight` < `Glass` < `ShatterClip` < `Name`; `Change` < `DefeatTag`; `Segment7` < `DefeatSeam` < `Deck`. The 161 light and the seam flare are in `ShatterLight`, not `ShatterClip`. No `Crack` outside `Glass`. The same `Glass` instance after `SetPortrait` twice, and none of the glass layers inside the portrait container |
+| FB-2 | The glass texture is `duel frame broken-glass`, 800 x 800, bilinear, clamped, mipmapped, with alpha; drawn 400 x 400 at (0, 0), scale 1, no raycast, `Fallback` off. With the PNG hidden (`DebugFramesMissing(true)`) `Fallback` is on and no white quad is drawn |
+| FB-3a | A Bold lethal hit on seat 0, 0.30 s after contact: transient active, phase Shattering, the glass on the `UiGlassReveal` material |
+| FB-3b | 2.5 s after contact: phase Still, plain glass, no transient, tag alpha 1, chip "", face `rookie-ryo_hurt`, the face's screen saturation median under 0.05 and the rear frame's rim under 0.08 (at least 40 rim points), one contact |
+| FB-4 | No contact and no transient without a lethal hit: a hit to 5500 leaves phase None and chip "−2500"; a Cost to 0 and an LP set to 0 (no event) reach Still only once LP shown is 0, with the tag shown |
+| FB-5 | Reduced motion, every frame to 2.5 s: never a transient, plain glass and Still from contact, LP shown 0, plate, face and number at home, the tag at alpha 0 until the damage number goes, then 1 within a frame |
+| FB-6 | Resets: (a) `SetPlayers` and a render at 8000, (b) `fx.Clear()` 0.4 s in then a render at 8000, (c) `fx.Clear()` 0.8 s in then a render at 0 (Still at once), (d) `DebugResetLp(8000, 8000)`, (e) `SetPlayers` and a layout refit before the new duel's first render. Phase None, glass, tag and seam off, every saturation level (1, 1), the normal face |
+| FB-7a | A lethal hit on seat 1 alone: FB-3's checks on seat 1, face `vera_hurt` |
+| FB-7b | Both seats to 0 in one batch: one contact each, seat 1's `0.55 x T + max(1.4 x T, 0.6)` after seat 0's (1.95 s at Tempo 1, within two frames + 0.02 s), two FINAL BLOW banners (`Started("finalblow")`) |
+| FB-7c | In that batch each seat is Shattering from its own contact until 2.05 s, Still after |
+| FB-8 | A tag partner: the badge's face and accent ring grey (median under 0.08), `PartnerName` is a child of the plate after `ShatterClip`, drawn on one line inside the plate; `SetPortrait(0, "tink")` while Still is grey at once with no transient |
+| FB-9 | (a) `adamancipator` (no `_hurt` art): Still with its base face, no error logged. The emblem and a poster the check makes (a flat colour, never a card picture): every graphic at saturation 0 and the screen under 0.08 |
+| FB-10a | The lethal batch's hold (first frame `fx.Busy` is false) is `0.55 x T + max(1.4 x T, 0.6)`, as before the ticket |
+| FB-10b | At that frame the plate is still Shattering at about 1.95 design s, under 2.05: the effect never holds the duel |
+| FB-11a | Fast-forward (Tempo 0, roll time 0): Still at the redraw, before `Play`; no contact; the chip never reads "−2400" |
+| FB-11b | Damage 500 then 1900 to 0 in one batch: one contact, at the second hit's time (0.55 s), one FINAL BLOW banner |
+| FB-11c | After `SetPlayers` (a rematch) a lethal hit makes a contact again: one contact, one hook call |
+| FB-11d | With a 0.1 s roll LP shown reaches 0 long before contact; on every frame between, phase Pending, `DebugPlateSaturation` 1, tag and glass off |
+| FB-12 | Every word over the glass inside the foreground's face; DEFEATED inside its back polygon and clear of the LP number; 3 window sizes, both layouts, long names, partners (12 tags) |
+| FB-13a | In the developer layout (1920 x 1080) DEFEATED is drawn at 14 or more |
+| FB-13b | The chips stay in the plate, by pixels: with the transient held at 0.95 design s, a 64 px band outside the plate is captured with the chips hidden, hidden, drawn, hidden. A pixel counts when the drawn frame differs from both neighbouring hidden frames by more than 30; pixels that move by more than 12 between hidden frames are masked. Passes at 60 counted pixels or fewer; fails as "nothing to compare" when over 10% of the band is masked. Saves `board-fb13b-shown.png` and `board-fb13b-hidden.png` |
+| FB-14 | No allocations from the transient after a warm-up run. With the profiler's `GC Allocated In Frame` valid (the editor, a development build): the transient's frames from 1.0 s after contact allocate at most as much as as many idle frames + 256 B. Without it (a release player): coarse, see the notes below |
+| FB-15 | The debris tables from seed 9193: the LCG's first three outputs (0.798837, 0.118280, 0.342681), 102 chips and 156 sparks, `Chips[0]`, `Chips[44]` (the first rim chip) and `Sparks[0]` at fixed values (within 0.001); the chips drawn at 0.5 s hash the same on both seats and after a reset |
+| FB-16a | Gentle (Hit effects Gentle, Reduced motion off): look Gentle, the plate never off home (no jolt), no board shake, Still after 2.05 s |
+| FB-16b | Gentle's debris: only chips 0, 4, ..., 100 (26) and at most 26 live, some live at 0.45 s, no sparks, travel and size 0.33 of Bold's, the ring reaching 132 (Bold 257) and the star radius 48 (Bold 166) |
+| shots | 22 shots `board-defeat-<look>-<moment>-<w>x<h>.png` (Bold contact, mid and still; Gentle mid and still; Reduced still, each at 1920 x 1080, 1280 x 720 and 1280 x 800; and `defeat-still-{dev,tag,nohurt,emblem}-1920x1080`), each on disk and not blank. Reported as `FB shots on disk and not blank` |
+
+The row ids are the first word of the log line, so `-boardrows FB-1` also selects FB-10a to FB-16b. The last line of the
+stage is `FB rows put the window back`, which `-boardrows FB-` counts as a selected row too.
+
+**Final blow mutants.** Each is `-boardmutant <name>` on a `-boardcheck` run; the rows are those in
+`BoardDefeatMutantNames`. Run each with `-boardrows FB-` and a fresh `-mods` folder. Other rows may fail too.
+
+| Mutant | Read | What it breaks | Rows it fails |
+|---|---|---|---|
+| `fbabove` | build | The glass layers are built after `Name`, over the words | FB-1 |
+| `fbinportrait` | build | The glass is built inside the portrait container, so `SetPortrait` destroys it | FB-1 |
+| `fbraycast` | build | The glass takes the pointer | FB-2 |
+| `fbnotag` | run | The DEFEATED tag never shows | FB-3b |
+| `fbanyhit` | run | Every Damage event counts as lethal | FB-4 |
+| `fbcost` | run | A Cost counts as a lethal hit too | FB-4 |
+| `fbcalm` | run | Reduced motion plays Bold's transient | FB-5 |
+| `fbkeep` | run | `SetPlayers` does not reset the defeat | FB-6, FB-11c |
+| `fbnosettle` | run | `Fx.Clear` leaves a Pending or Shattering plate as it is | FB-6 |
+| `fbnolpreset` | run | LP back above 0 does not reset the defeat (neither `SetLifePoints` nor `DrawPanel`'s safety net) | FB-6 |
+| `fbfirstseat` | run | Only the first lethal seat of a batch is handled | FB-7b |
+| `fbpartner` | run | The partner's badge keeps its colour | FB-8 |
+| `fbposter` | run | Only the character portrait greys: a poster and the emblem keep their colour | FB-9 |
+| `fbhold` | run | The batch holds for the whole shatter | FB-10a |
+| `fbdouble` | run | A contact for every Damage event at batch-end LP 0 (as `FinalBlow` was) | FB-11b |
+| `fbnopending` | run | `ArmFinalBlow` does nothing, so LP shown reaching 0 greys the plate before contact | FB-11d |
+| `fbtagout` | build | DEFEATED sits at the chip's place, over the "0" | FB-12 |
+| `fbfloor` | build | DEFEATED is drawn at size 18, under the plate floor | FB-13a |
+| `fbnoclip` | build | `ShatterClip` has no `RectMask2D`, so chips and sparks leave the plate | FB-13b |
+| `fballoc` | run | The chips' layers make a new vertex list each frame | FB-14 |
+| `fbrandom` | build | The debris is seeded from the clock, not 9193 | FB-15 |
+| `fbgentlebold` | run | Gentle plays Bold | FB-16b |
+| `fbgentlefar` | run | Gentle's chips travel and size as Bold's | FB-16b |
+
+**Build time or run time.** A build-time mutant changes what `BuildPanels` or the static debris tables build, which
+happens before the check sets `BoardView.DebugStage1Mutant`. It must read `BoardView.BuildMutant`
+(`BoardView.Panel.cs`), which reads `-boardmutant` from the command line itself (only with `-boardcheck`). A run-time
+mutant reads `DebugStage1Mutant`. A build-time mutant that reads `DebugStage1Mutant` is silently off: it sees an empty
+name while the plate is built, so no row fails. That happened to `fbtagout` and `fbfloor`. When you add a mutant, add it
+to `BoardDefeatMutantNames` with the row it must fail, and run it to see that row fail.
+
+**Row parts that no mutant covers.** The list has no mutant for FB-3a, FB-7a, FB-7c, FB-10b, FB-11a, FB-16a and the
+shots. Inside rows that have one, these also pass on the real code and no switch breaks them alone (from the spec's "As
+built"): FB-2's fallback when the PNG is missing (the failing build covers the build side), FB-4's "LP set to 0" part
+(`fbcost` breaks the cost part, `fbanyhit` the hit part), FB-8's partner name above the glass (`fbpartner` breaks the
+badge's grey, not the name's place), FB-9's no-hurt-art part, FB-1's check that the light and the seam flare sit in
+`ShatterLight` under the glass, the hurt-face texture in FB-3b and FB-7a (`colourdefeat` breaks only their grey parts),
+FB-5's "plate at home", "face at home and scale" and "number scale 1" parts, and FB-15's `DebugChipHash` parts (equal on
+both seats and after a reset).
+
+**Changing this code.**
+
+- **State.** Each seat has a `DefeatPhase`: None, Pending, Shattering, Still (`FinalBlowTiming.cs`,
+  `BoardView.Defeat.cs`). A lethal hit is the seat's last LP event of the batch when it is a Damage with an Amount above
+  0 (`FinalBlowTiming.LethalIndex`) and the board ends at 0 LP or less (`BoardFx.Lethal`). `BoardFx.Play` calls
+  `ArmFinalBlow` for it: None to Pending, which holds the still state off while LP shown reaches 0 before contact. At
+  contact (the callback that starts the hit's damage number) `FinalBlowContact` goes to Shattering (Bold, Gentle) or
+  straight to Still (Reduced motion, DEFEATED waiting for the number's end), and Shattering ends in Still 2.05 x scale
+  seconds later. A plate with no hit (a cost, an LP set to 0, a jump, fast-forward) goes None to Still from `DrawPanel`
+  when LP shown reaches 0. A second contact on a Shattering or an earlier Still plate is ignored. `ArmFinalBlow` on a
+  plate that entered Still this frame with no contact goes to Pending, so the contact that follows still breaks it.
+  Nothing is armed at Tempo 0.
+- **Resets.** `SetPlayers` (a new duel, a rematch, a replay's start or jump); `SetLifePoints` raising the target from 0
+  or less to above 0; `DrawPanel` with a target above 0 on a Still plate (a safety net, skipped while a held redraw has
+  the seat at 0); `Fx.Clear` through `DropHitsInFlight` and `SettleDefeat` for a Pending or Shattering plate, after
+  which LP shown decides again. From `SetPlayers` to the seat's first `SetLifePoints` a redraw does not put the new
+  duel's plate back into Still.
+- **Determinism.** The shatter is seeded and presentation only. `ShatterDebris` runs fracture.js's own generator
+  (seed 9193, `seed = 1664525 x seed + 1013904223`) once, on first use, in fracture.js's draw order, and keeps the 102
+  chips and 156 sparks. Both plates use the same tables. It must never use `UnityEngine.Random`, the duel's
+  `System.Random`, the response log or the message queue: replays and `TurnPlanner`'s lookahead depend on the duel's
+  own randomness, and FB-15 fails a clock-seeded table. The effect adds no hold.
+- **Sound hook.** `event Action<int>? FinalBlowLanded` on `BoardView` is the hook for the final blow's sound (JAK-180,
+  not built here). It is raised with the seat at contact, once per lethal hit and playthrough, in every look, and never
+  for a still state reached without a hit. It is raised inside a tween callback, so a throwing listener is caught and
+  logged and cannot stop the board's tweens. `BoardFx.Started` also raises `"defeat"` at contact and `"finalblow"` (the
+  banner) at `Play` time. FINAL BLOW now plays once per lethal hit, not per Damage event.
+- **The three looks.** `FinalBlowTiming.LookNow()`, read at contact: Reduced when `FxSettings.ReducedMotion` (the
+  Reduced motion setting, key `fxReducedMotion`, launch flag `-reducedmotion`); else Gentle when
+  `BoardDisplay.GentleHits` (Settings, Board display, Custom, Hit effects: Gentle, key `boardGentleHits`; Classic and
+  Clear leave it off; Reduced motion also turns it on); else Bold. Gentle keeps the cracks and the colour drain but
+  drops the plate's jolt, shrinks the ring and star, draws every fourth chip and no sparks. Reduced draws the whole
+  still state at once, with the damage number shown still and DEFEATED at its end. The effect's times stretch with the
+  duel's speed: `FinalBlowTiming.Scale(tempo) = max(Tempo, 0.43)`. The results screen runs on its own timer and may
+  cover the end of the shatter.
+- **FB-14 in a built player.** The profiler's `GC Allocated In Frame` is not valid in a release player, so FB-14 there
+  is coarse. After a warm-up transient and a forced collection, the managed heap's used size
+  (`Profiler.GetMonoUsedSizeLong`) may grow by at most 1.5 MB (`FB14Bound`) from the frame after contact to the end of
+  one Bold transient. A collection inside the window spoils the reading: the row measures again, and fails after three
+  spoiled tries. It catches buffer churn of roughly 6 KB a frame or more, not single small allocations. The exact
+  "idle + 256 B" comparison is judged only where the recorder is valid (the editor, a development build), because the
+  heap counter moves in 4 KB blocks and the board allocates a few KB a frame at rest.
+
+Run the rows alone, then one mutant (each run needs its own fresh `-mods` folder; read the `FAIL` lines for the mutant's
+rows):
+
+```bash
+APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/board-fb"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -boardcheck "$OUT/out" -boardrows FB- -mute -logFile "$OUT/log.txt"
+grep -c "board check: ok" "$OUT/log.txt"; grep "board check: FAIL" "$OUT/log.txt"
+```
+
+```bash
+APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/board-fb-mutant"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -boardcheck "$OUT/out" -boardrows FB- -boardmutant fbnotag -mute -logFile "$OUT/log.txt"
+grep "board check: FAIL" "$OUT/log.txt"   # row FB-3b must fail
+```
+
 ### Reveal check switches
 
 `-revealmutant <name>` is read only on a `-revealcheck` run. It sets `BoardView.DebugRevealMutant` (and, for `nodrop` and
@@ -1604,7 +1756,7 @@ Other launch options for checks and screenshots:
 | `-p0 <id\|you> -p1 <id> -deck0 <deck> -deck1 <deck>` | Start straight into that matchup (`you` plays the seat yourself) |
 | `-autoclick` | Answers your prompts at random (human play end to end) |
 | `-editor <deck> [-editor-search <query>] [-editor-test] [-editor-hand] [-editor-dragtest] [-controllertest]` | Open the deck editor on a deck, with optional search, tester, test hand, drag test or simulated controller (results in Player.log) |
-| `-fxshots <folder>` | A screenshot of each kind of animation, then quit. Kinds include `turn-blue`, `turn-red`, `battle-blue` and `battle-red` (the banners in the turn player's colour, JAK-95) |
+| `-fxshots <folder>` | A screenshot of each kind of animation, then quit. Kinds include `turn-blue`, `turn-red`, `battle-blue` and `battle-red` (the banners in the turn player's colour, JAK-95) and `defeat` (the final blow's plate, JAK-23, saved as `fx-defeat.png`) |
 | `-hdpics <folder>` / `-hdpics off`, `-pics <folder>` | HD or EDOPro picture folders for this run only |
 | `-qaplay <folder> [-qagames N]` | Plays the campaign like a player, logging every problem (seeds are fixed, so two fresh runs play the same duels) |
 
@@ -2096,6 +2248,12 @@ harness --board-words-test
 and `--texts-check`. For a change to how the duel board draws (`BoardView*.cs`, `BoardFx.cs`, `AttackArrow.cs`,
 `Playmat.cs`, `CardView.cs`'s piles), run `-boardcheck` from a fresh `-mods` folder with `-mute`, and the `-boardmutant`
 of the rows you touched once each ([Board check switches](#board-check-switches)).
+
+For a change to the final blow (JAK-23: `BoardView.Defeat.cs`, `FinalBlowTiming.cs`, `PlateShatter.cs`,
+`ShatterDebris.cs`, `UiGlassReveal.shader`, `UiSaturation.shader` and `UiSaturationLevel` in `PanelEffects.cs`, the
+lethal-hit code in `BoardFx.cs`, the defeat parts of `BoardView.Panel.cs` and `BoardView.cs`, `DuelFrames.cs`,
+`art/duel-frames/broken-glass.png`), run `-boardcheck` from a fresh `-mods` folder with `-mute`, then each FB mutant
+with `-boardrows FB-` ([Final blow checks](#final-blow-checks)).
 
 For a change to the reveal tray or the summon form (`RevealTracker.cs`, `SummonLookahead.cs`, `SummonForm.cs`,
 `HumanDuelist.cs`, `BoardView.Tray.cs`), run `--reveal-test` with each of its `--mutant` names once, then `-revealcheck`

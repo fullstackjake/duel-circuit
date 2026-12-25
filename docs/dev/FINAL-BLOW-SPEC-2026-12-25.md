@@ -709,7 +709,11 @@ Building can start on these defaults. Each changes what gets built.
   - FB-4's "an LP set to 0" part (`fbcost` breaks the cost part, `fbanyhit` the hit part).
   - FB-3a, the transient at 0.30 s (`fbinportrait` breaks it with many other rows, as a side effect).
   - FB-8's partner name above the glass (`fbpartner` breaks the badge's grey, not the name's place).
-  - FB-9a, the no-hurt-art face (`fbposter` breaks the emblem and poster parts).
+  - FB-9's no-hurt-art face (`fbposter` breaks the emblem and poster parts).
   - FB-11a, fast-forward: Still at the redraw with no contact.
   - FB-1's check that the 161 light and the seam flare sit in `ShatterLight` under the glass (review item 7).
+  - Found by the test pass (2026-12-25): FB-3b's and FB-7a's hurt-face texture (no mutant changes which face is
+    shown; `colourdefeat` breaks only their grey parts); FB-5's "plate at home", "face at home and scale" and
+    "number scale 1" (`fbcalm` fails FB-5 through its transient, glass, phase, LP and tag parts); FB-15's
+    `DebugChipHash` equal on both seats and after a reset (`fbrandom` fails only the table's values).
 - **FB-13b's clip, by pixels (C, fix round):** in the developer layout a Bold transient is held at 0.95 design s (`DebugDefeatAt` every frame) until 2.6 s after contact, when the board's flash and the FINAL BLOW banner are over. Then four frames are captured: chips hidden (`GlassChips.DebugHidden`), hidden, drawn, hidden. In a 64 px band outside the plate (3 px of the plate's edge excluded), pixels where the hidden frames differ by more than 12 are masked as moving. A pixel counts when the drawn frame differs from both neighbouring hidden frames by more than 30. The row passes at 60 or fewer counted pixels. It fails as "nothing to compare" when more than 10% of the band is masked. Without the clip (`fbnoclip`) chips 150 or more units out land in the band.
