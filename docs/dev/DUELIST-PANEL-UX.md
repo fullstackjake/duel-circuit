@@ -122,3 +122,7 @@ trail, the hit shake and the mood system. New: the segment row (eight small poly
 icon from `Icons` and a text), stripes (a small tiled texture) and the portrait grey and crack (a color multiply and
 one line). The reason for an LP change comes from the duel messages: LP costs and LP gains are messages of their own,
 and damage is battle damage when it lands during damage calculation, effect damage otherwise.
+
+**2026-12-24 (JAK-163):** the frame is now the owner's neon art (`art/duel-frames/`, four layered PNGs): the character
+in the screen above a glowing divider, the words on the solid foreground below it, a glint running along the active
+side's divider. See docs/dev/DUEL-FRAMES-SPEC-2026-12-24.md.

@@ -460,7 +460,8 @@ namespace YgoCampaign.Game
             var list = new List<(string, Rect)>();
             for (int p = 0; p < 2; p++)
             {
-                if (_plates[p] != null && _plates[p].gameObject.activeInHierarchy) list.Add(($"plate{p}", ScreenRect(_plates[p])));
+                // The whole duelist plate (JAK-163): its frame fills the 400 x 400 square, and the portrait rises to its top edge.
+                if (_plateRoot[p] != null && _plateRoot[p].gameObject.activeInHierarchy) list.Add(($"plate{p}", ScreenRect(_plateRoot[p])));
                 foreach (var (loc, name) in new[] { (Location.Deck, "Deck"), (Location.Extra, "Extra"), (Location.Grave, "GY"), (Location.Removed, "Banished") })
                     if (ViewAt(p, loc, -1) is RectTransform pile) list.Add(($"{name}{p}", ScreenRect(pile)));
                 for (int i = 0; i < 20; i++)
