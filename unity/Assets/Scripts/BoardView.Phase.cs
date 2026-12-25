@@ -380,7 +380,7 @@ namespace YgoCampaign.Game
                     list.Add(($"sz{p}:{i}", Probe(SpellZone(p, i))));
                 }
                 list.Add(($"fz{p}", Probe(SpellZone(p, 5))));
-                list.Add(($"plate{p}", DebugPlateRects(p).pane));
+                list.Add(($"plate{p}", DebugFrameRect(p))); // the whole plate: its frame and the portrait over it (JAK-163)
             }
             list.Add(("emz5", Probe(MonsterZone(0, 5))));
             list.Add(("emz6", Probe(MonsterZone(0, 6))));

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
@@ -136,6 +137,14 @@ public static class ProjectSetup
                 if (Application.isBatchMode) EditorApplication.Exit(1);
                 return null;
             }
+        // The duelist panels' four frames (JAK-163) are checked before anything is built: a failed build writes nothing at
+        // the output path (by default the owner's play copy), rather than a half-copied app.
+        if (MissingFrames() is string missing)
+        {
+            Debug.LogError($"Build stopped: {missing}");
+            if (Application.isBatchMode) EditorApplication.Exit(1);
+            return null;
+        }
         if (!File.Exists(ScenePath)) CreateMainScene();
 
         // The product name is the app's name and window title.
@@ -185,6 +194,16 @@ public static class ProjectSetup
         return output;
     }
 
+    /// <summary>What is wrong with art/duel-frames (a missing or empty PNG of the four), or null when all four are there.</summary>
+    private static string? MissingFrames()
+    {
+        var frames = Path.Combine(RepoRoot, "art", "duel-frames");
+        var missing = new[] { "red-rear", "red-front", "blue-rear", "blue-front" }
+            .Where(n => !File.Exists(Path.Combine(frames, n + ".png")) || new FileInfo(Path.Combine(frames, n + ".png")).Length == 0).ToList();
+        return missing.Count == 0 ? null
+            : $"art/duel-frames is missing {string.Join(", ", missing.Select(n => n + ".png"))} (the duel panels' frames, JAK-163)";
+    }
+
     /// <summary>Card scripts, decks, and characters ship next to the game instead of being imported as Unity assets.</summary>
     private static void CopyData(string streaming)
     {
@@ -202,6 +221,14 @@ public static class ProjectSetup
             foreach (var pattern in new[] { "*.png", "*.jpg" }) CopyFiles(Path.Combine(RepoRoot, "art", "map"), Path.Combine(streaming, "map"), pattern);
         if (Directory.Exists(Path.Combine(RepoRoot, "art", "mats")))  // hand-made duel mats
             foreach (var pattern in new[] { "*.png", "*.jpg" }) CopyFiles(Path.Combine(RepoRoot, "art", "mats"), Path.Combine(streaming, "mats"), pattern);
+        // The duelist panels' neon frames (JAK-163), at full size. All four are required (Build checks them first; checked again
+        // here in case they went while the player built): a build without them would draw the panels' plain fallback.
+        if (MissingFrames() is string missing)
+        {
+            Debug.LogError(missing);
+            throw new UnityEditor.Build.BuildFailedException(missing);
+        }
+        CopyFiles(Path.Combine(RepoRoot, "art", "duel-frames"), Path.Combine(streaming, "duel-frames"), "*.png");
         if (Directory.Exists(Path.Combine(RepoRoot, "art", "logo")))  // the game's logo (title screen and menu)
             CopyFiles(Path.Combine(RepoRoot, "art", "logo"), Path.Combine(streaming, "logo"), "*.png");
         if (Directory.Exists(Path.Combine(RepoRoot, "art", "backdrops")))  // story scenes' backdrops, one per place (else painted in code)

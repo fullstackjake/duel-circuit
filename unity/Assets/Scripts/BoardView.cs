@@ -109,7 +109,10 @@ namespace YgoCampaign.Game
         public bool DebugPortraitPlaced(int player) => _portraitBase[player] != null;
         private Text? _plateTitle;
 
-        /// <summary>Shows a duelist's portrait by their LP ("" or "you": your poster or the emblem).</summary>
+        /// <summary>
+        /// Shows a duelist's portrait by their LP ("" or "you": your poster or the emblem), in the plate's portrait container
+        /// (inside the clip that ends it at the divider; JAK-163). The frame, badge, words and title are the plate's own and stay.
+        /// </summary>
         public void SetPortrait(int player, string characterId)
         {
             var plate = _plates[player];
@@ -117,61 +120,89 @@ namespace YgoCampaign.Game
             _portraitId[player] = characterId;
             _portraitBase[player] = null;
             // The mood light sits behind the character: a glow that flashes on a hit or a big play.
-            var mood = Ui.Placed("Mood", plate, new Vector2(0, -20), new Vector2(340, 340)).gameObject.AddComponent<RawImage>();
+            var mood = Ui.Placed("Mood", plate, L(205, 153), new Vector2(340, 340)).gameObject.AddComponent<RawImage>();
             mood.texture = BoardFx.Textures.Glow;
             mood.color = new Color(0, 0, 0, 0);
             mood.raycastTarget = false;
             _mood[player] = mood;
-            // Your title is drawn again below when your own plate shows (its old one went with the plate's children).
-            if (player == 0) _plateTitle = null;
             if (characterId == "you")
             {
-                // Your poster (picked in the Locker), else the emblem.
-                // Smaller than in the Locker and raised, so its foot ends behind the name tab and the LP stays on the dark plate.
-                if (YourPoster?.Invoke() is Poster poster) PosterView.Create(plate, poster, new Vector2(14, 34), tagline: false).localScale = Vector3.one * 0.85f;
-                else Emblem(plate);
-                if (player == 0) PlateTitle(plate, YourTitle?.Invoke());
+                // Your poster (picked in the Locker), else the emblem, standing in the screen with its foot behind the divider.
+                if (YourPoster?.Invoke() is Poster poster) PosterView.Create(plate, poster, L(192, 158), tagline: false).localScale = Vector3.one * 0.85f;
+                else Emblem(plate, L(194, 150));
             }
-            else if (string.IsNullOrEmpty(characterId) || !Portraits.Place(plate, characterId, mirror: player == 1))
-                Typography.Strong(Ui.Text(Ui.Placed("You", plate, new Vector2(0, -10), new Vector2(300, 120)), "?", TextRole.Display, new Color(1, 1, 1, 0.16f)));
-            // The portrait just placed is the last child (the old one is only destroyed at the end of the frame).
-            else _portraitBase[player] = plate.GetChild(plate.childCount - 1).GetComponent<RawImage>();
+            else if (string.IsNullOrEmpty(characterId) || PlaceFace(plate, characterId, player) is not RawImage face)
+                Typography.Strong(Ui.Text(Ui.Placed("You", plate, L(192, 120), new Vector2(300, 120)), "?", TextRole.Display, new Color(1, 1, 1, 0.16f)));
+            else _portraitBase[player] = face;
+            // Your title: drawn when your own plate shows you, gone when it shows someone else (a tag partner).
+            if (player == 0) PlateTitle(_titleRoot[0], characterId == "you" ? YourTitle?.Invoke() : null);
             _moodUntil[player] = 0;
+        }
+
+        /// <summary>
+        /// A character's portrait on a plate (JAK-163): one crop for the whole roster and for every face a character makes
+        /// (the reactions swap the picture in the same rect), the picture's own shape kept: <see cref="FaceWidth"/> wide, hung
+        /// from <see cref="FaceTopFor"/>, the opponent's (seat 1) mirrored about the plate's middle. The clip ends it at the
+        /// divider. Null when there is no portrait. `nomirror` and `squash`: a check's mutants (no mirror; a square crop).
+        /// </summary>
+        private static RawImage? PlaceFace(RectTransform box, string id, int seat)
+        {
+            bool mirror = seat == 1 && DebugStage1Mutant != "nomirror";
+            var texture = Portraits.Get(id);
+            if (texture == null || texture.width <= 0) return null;
+            var rt = Ui.Rect("Portrait", box);
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 1);
+            rt.anchoredPosition = FaceTopFor(seat);
+            rt.sizeDelta = new Vector2(FaceWidth, DebugStage1Mutant == "squash" ? FaceWidth : FaceWidth * texture.height / texture.width);
+            if (mirror) rt.localScale = new Vector3(-1, 1, 1);
+            var image = rt.gameObject.AddComponent<RawImage>();
+            image.texture = texture;
+            image.raycastTarget = false;
+            return image;
         }
 
         /// <summary>
         /// Your title on your plate (CAREER-SPEC 9.6): one line in gold Caption, cut with "…" at 220, sitting on the name tab's
         /// top edge (the row under the tab is the LP's). Nothing when no title is worn.
         /// </summary>
-        private void PlateTitle(RectTransform plate, string? title)
+        private void PlateTitle(RectTransform holder, string? title)
         {
+            for (int i = holder.childCount - 1; i >= 0; i--) Destroy(holder.GetChild(i).gameObject);
             _plateTitle = null;
+            _plateTitleWords = title;
             if (string.IsNullOrEmpty(title)) return;
-            // The portrait window is centred at (-30, 50) on the panel; the tab's left edge sits at -176 and its top at -42.
-            var box = Ui.Placed("Title", plate, new Vector2(-172 + 110 + 30, -31 - 50), new Vector2(220, 22));
+            // On the divider's left end, over the portrait's foot (the name below is on the foreground).
+            int size = PlateSize(UiTheme.Size(TextRole.Caption));
+            float height = size + 8, left = L(30, 0).x, bottom = L(0, 194).y;
+            var box = Ui.Placed("Title", holder, Vector2.zero, new Vector2(220, height));
             // A dark strip behind it (sized to the words), so the gold reads over any poster.
             var back = Ui.Image(Ui.Stretched("Back", box, Vector2.zero, Vector2.one), new Color(0.03f, 0.05f, 0.1f, 0.88f));
             back.raycastTarget = false;
-            var text = Ui.Text(Ui.Placed("Words", box, Vector2.zero, new Vector2(208, 22)), title!, TextRole.Caption, UiTheme.Current.Gold, TextAnchor.MiddleLeft);
+            var text = Ui.Text(Ui.Placed("Words", box, Vector2.zero, new Vector2(208, height)), title!, size, UiTheme.Current.Gold, TextAnchor.MiddleLeft);
             Typography.Strong(text);
             text.raycastTarget = false;
-            Ui.OneLine(text, UiTheme.Floor);
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            Ui.OneLine(text, PlateFloor);
             float width = Mathf.Min(220, text.preferredWidth + 14);
-            box.sizeDelta = new Vector2(width, 22);
-            box.anchoredPosition = new Vector2(-172 + width / 2 + 30, -31 - 50);
-            text.rectTransform.sizeDelta = new Vector2(width - 12, 22);
+            box.sizeDelta = new Vector2(width, height);
+            box.anchoredPosition = new Vector2(left + width / 2, bottom + height / 2);
+            text.rectTransform.sizeDelta = new Vector2(width - 12, height);
             _plateTitle = text;
         }
+
+        /// <summary>The title last asked for (the plate's floor changing redraws it).</summary>
+        private string? _plateTitleWords;
 
         /// <summary>
         /// Your plate's crest where a duelist has a portrait: a gold ring around the card back's sparkle, on a soft glow.
         /// You're the player, so the plate doesn't pick a face for you.
         /// </summary>
-        private static void Emblem(RectTransform plate)
+        private static void Emblem(RectTransform plate, Vector2 at)
         {
             RawImage Layer(string name, Texture texture, Vector2 size, Color color)
             {
-                var image = Ui.Placed(name, plate, new Vector2(0, -6), size).gameObject.AddComponent<RawImage>();
+                var image = Ui.Placed(name, plate, at, size).gameObject.AddComponent<RawImage>();
                 image.texture = texture;
                 image.color = color;
                 image.raycastTarget = false;
@@ -653,25 +684,28 @@ namespace YgoCampaign.Game
             bool danger = _lpTarget[player] > 0 && _lpTarget[player] <= 1000;
             float left = _moodUntil[player] - Time.unscaledTime;
             var portrait = _portraitBase[player];
+            // Reduced motion: the face changes, but nothing flashes, shakes or leans (JAK-163).
+            bool calm = PanelCalm;
+            float flip = player == 1 && DebugStage1Mutant != "nomirror" ? -1 : 1;
             if (left > 0)
             {
                 float k = Mathf.Clamp01(left / 2.8f);
                 var kind = _moodKind[player];
                 var color = kind is "summon" or "strike" or "combo" ? new Color(1f, 0.82f, 0.3f) : new Color(1f, 0.15f, 0.15f);
                 float flash = kind is "hit" or "fizzle" ? k * k : 0.5f * k * (0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 8));
-                mood.color = new Color(color.r, color.g, color.b, 0.45f * flash);
+                mood.color = new Color(color.r, color.g, color.b, calm ? 0 : 0.45f * flash);
                 if (portrait != null)
                 {
                     // Hurt: the portrait shakes; smug: it leans in a little.
                     var rt = portrait.rectTransform;
-                    rt.anchoredPosition = new Vector2(kind is "hit" or "fizzle" ? Mathf.Sin(Time.unscaledTime * 60) * 6 * k * k : 0, 4);
-                    float zoom = kind is "summon" or "strike" or "combo" ? 1 + 0.06f * k : 1;
-                    rt.localScale = new Vector3(player == 1 ? -zoom : zoom, zoom, 1);
+                    rt.anchoredPosition = FaceTopFor(player) + new Vector2(kind is "hit" or "fizzle" && !calm ? Mathf.Sin(Time.unscaledTime * 60) * 6 * k * k : 0, 0);
+                    float zoom = kind is "summon" or "strike" or "combo" && !calm ? 1 + 0.06f * k : 1;
+                    rt.localScale = new Vector3(flip * zoom, zoom, 1);
                 }
             }
             else
             {
-                float beat = danger ? Mathf.Pow(Mathf.Max(0, Mathf.Sin(Time.unscaledTime * 6.5f)), 6) : 0;
+                float beat = danger && !calm ? Mathf.Pow(Mathf.Max(0, Mathf.Sin(Time.unscaledTime * 6.5f)), 6) : 0;
                 mood.color = new Color(1f, 0.1f, 0.1f, danger ? 0.12f + 0.2f * beat : 0);
                 if (portrait != null)
                 {
@@ -679,8 +713,8 @@ namespace YgoCampaign.Game
                     var id = _portraitId[player];
                     var rest = (danger ? Portraits.Get($"{id}_desperate") : null) ?? Portraits.Get(id);
                     if (portrait.texture != rest) portrait.texture = rest;
-                    portrait.rectTransform.anchoredPosition = new Vector2(0, 4);
-                    portrait.rectTransform.localScale = new Vector3(player == 1 ? -1 : 1, 1, 1);
+                    portrait.rectTransform.anchoredPosition = FaceTopFor(player);
+                    portrait.rectTransform.localScale = new Vector3(flip, 1, 1);
                 }
             }
         }
@@ -750,7 +784,6 @@ namespace YgoCampaign.Game
         private readonly Vector2[] _plateHome = new Vector2[2];
         /// <summary>A duelist panel's size, and its LP bar's width.</summary>
         private static readonly Vector2 PanelSize = new Vector2(400, 400);
-        private readonly Outline[] _plateFrame = new Outline[2];
         private readonly Color[] _plateAccent = new Color[2];
         private readonly float[] _jolt = { 0, 0 };
         private bool _snapLifePoints = true;
@@ -1464,11 +1497,12 @@ namespace YgoCampaign.Game
             for (int p = 0; p < 2; p++)
             {
                 if (_plateRoot[p] == null) continue;
-                float scale = _playLayout ? 1 : 0.6f;
+                float scale = _playLayout ? 1 : DebugStage1Mutant == "devscale" ? 0.75f : 0.6f; // (`devscale`: a check's mutant)
                 _plateRoot[p].localScale = Vector3.one * scale;
                 _plateHome[p] = _playLayout ? new Vector2(-760, p == 0 ? -295 : 295) : new Vector2(-691 + PanelSize.x * scale / 2, p == 0 ? -260 : 340);
                 _plateRoot[p].anchoredPosition = _plateHome[p];
             }
+            ApplyPanelFloor(); // the words' sizes for the plates' scale (the developer layout's floor)
             _side.anchorMin = new Vector2(_playLayout ? 1 - 310f / 1920 : 0.72f, 0);
             _side.anchorMax = new Vector2(1, _playLayout ? 0.955f : 1);
             _sideBg.color = _playLayout ? new Color(0, 0, 0, 0) : Ui.Hex("#1B1F2A");
@@ -3031,7 +3065,7 @@ namespace YgoCampaign.Game
                     _jolt[p] = Mathf.Clamp01((_lpTarget[p] - value) / 3000f) * 0.6f + 0.4f;
                     _lpTrailHold[p] = Time.unscaledTime + 0.45f;
                 }
-                else _lpTrail[p] = value;
+                else { _lpTrail[p] = value; _heal[p] = 1; }
             }
             _lpTarget[p] = value;
             if (_snapLifePoints && p == 1) _snapLifePoints = false;
@@ -3051,8 +3085,10 @@ namespace YgoCampaign.Game
             {
                 _plateDeckFitted[p] = deckKey;
                 Ui.Plain(_plateDeck[p], _deckNames[p]);
-                _plateDeck[p].fontSize = UiTheme.Size(TextRole.Label);
-                Ui.OneLine(_plateDeck[p], UiTheme.Floor);
+                _plateDeck[p].fontSize = PlateSize(UiTheme.Size(TextRole.Body));
+                Ui.OneLine(_plateDeck[p], PlateFloor);
+                // `textout`: a check's mutant drops the deck's name below the foreground.
+                SitOn(_plateDeck[p], DeckAt.x, DeckAt.y - (DebugStage1Mutant == "textout" ? 40 : 0));
             }
         }
 
@@ -3089,18 +3125,16 @@ namespace YgoCampaign.Game
                     _jolt[p] = Mathf.Max(0, _jolt[p] - Time.unscaledDeltaTime * 2.2f);
                     float k = _jolt[p];
                     // (With reduced motion the panel flashes but doesn't shake.)
-                    _plateRoot[p].anchoredPosition = FxSettings.ReducedMotion ? _plateHome[p]
+                    _plateRoot[p].anchoredPosition = PanelCalm ? _plateHome[p]
                         : _plateHome[p] + new Vector2(Mathf.Sin(Time.unscaledTime * 70) * 9 * k, Mathf.Cos(Time.unscaledTime * 55) * 5 * k);
                 }
                 else _plateRoot[p].anchoredPosition = _plateHome[p];
-                // At 1000 LP or less the plate beats like a heart: the frame glows red and the number pulses.
+                // At 1000 LP or less the number beats like a heart (the low glow pulses with it, UpdatePanels), and a hit
+                // swells it a moment. Reduced motion: it holds its size (the "! LOW" tag and the glow still show).
                 bool danger = _lpTarget[p] > 0 && _lpTarget[p] <= 1000;
-                float beat = danger ? Mathf.Pow(Mathf.Max(0, Mathf.Sin(Time.unscaledTime * 6.5f)), 6) : 0;
-                var red = new Color(1f, 0.2f, 0.2f, 1);
-                var frameColor = Color.Lerp(_plateAccent[p], red, Mathf.Max(_jolt[p], danger ? 0.5f + 0.5f * beat : 0));
-                _plateFrame[p].effectColor = new Color(frameColor.r, frameColor.g, frameColor.b, 0.85f);
-                _plateFrame[p].effectDistance = Vector2.one * (2 + 3 * Mathf.Max(beat, _jolt[p])) * new Vector2(1, -1);
-                _lifePoints[p].rectTransform.localScale = Vector3.one * (1 + 0.15f * beat + 0.2f * _jolt[p]);
+                bool still = PanelCalm;
+                float beat = danger && !still ? Mathf.Pow(Mathf.Max(0, Mathf.Sin(Time.unscaledTime * 6.5f)), 6) : 0;
+                _lifePoints[p].rectTransform.localScale = Vector3.one * (1 + 0.15f * beat + (still ? 0 : 0.2f * _jolt[p]));
                 if (Mathf.Approximately(_lpShown[p], _lpTarget[p])) continue;
                 bool falling = _lpTarget[p] < _lpShown[p];
                 _lpShown[p] = Mathf.MoveTowards(_lpShown[p], _lpTarget[p], _lpRollRate[p] * Time.unscaledDeltaTime);

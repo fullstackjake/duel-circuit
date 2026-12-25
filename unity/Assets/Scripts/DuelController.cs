@@ -5264,6 +5264,7 @@ namespace YgoCampaign.Game
             yield return BoardStage3aRows(folder, Report); // JAK-96 stage 3's: the setting, Settings, the chooser (.Stage3a)
             yield return BoardStage3bRows(folder, Report); // on the cards: the stat plate, set labels, action tags (.Stage3b)
             yield return BoardStage3cRows(folder, Report); // on the board: Classic unchanged, labels, the pill, gentle hits (.Stage3c)
+            yield return BoardFrameRows(folder, Report); // JAK-163's neon frames: layers, textures, glint, words, floor (.Frames)
             yield return BoardCharacterBackCheck(folder, Report);
             Application.Quit();
         }
@@ -6173,7 +6174,7 @@ namespace YgoCampaign.Game
             yield return Shot("panel-low");
             var (litLow, barColor) = _view.LifePointBar(0);
             Report($"at 900 LP the tag reads \"{_view.LifePointTag(0)}\", the bar is red and one segment is 0.9 lit ({string.Join(" ", litLow.Select(f => f.ToString("0.#")))})",
-                _view.LifePointTag(0) == "! Low" && barColor.r > 0.9f && barColor.g < 0.4f && Mathf.Abs(litLow[0] - 0.9f) < 0.02f && litLow.Skip(1).All(f => f == 0));
+                _view.LifePointTag(0) == "! LOW" && barColor.r > 0.9f && barColor.g < 0.4f && Mathf.Abs(litLow[0] - 0.9f) < 0.02f && litLow.Skip(1).All(f => f == 0));
             Report($"the turn player's panel is lit (panel {_view.ActivePanel}, turn player {_board.TurnPlayer})", _view.ActivePanel == _board.TurnPlayer);
             _view.DebugLifePointChange(0, realLp, Ygo.Engine.LpChange.None);
             // The chain panel (QA 2026-11-01: a two-target line ended on a comma, the second target cut off; rows showed
