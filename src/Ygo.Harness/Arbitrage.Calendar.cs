@@ -227,8 +227,11 @@ public static partial class Arbitrage
                 return p;
             }
             var shelves = ShopShelves.Build(Cleared(0x5000), circuits, catalog, featured, house, Array.Empty<PackSet>());
+            // JAK-155: the run's one-time DP (first wins, first-time Scorebook pay, tiers, backfill) apart from the rest, for the band row.
+            int onceWith = 0, winWith = 0, repeatWith = 0, calWith = 0;
             string Run(string kind, out int days, out int dpWith, out int dpWithout, out int duels, out bool listed)
             {
+                onceWith = winWith = repeatWith = calWith = 0;
                 var a = Cleared(0x5001);
                 var b = Cleared(0x5001);
                 var c = Cal(a);
@@ -243,6 +246,13 @@ public static partial class Arbitrage
                     int ci = d % circuits.All.Count, mi = d % circuits.All[ci].Matches.Count;
                     var ra = circuits.Record(a, ci, mi, 0, conceded: end == DuelEnd.Conceded);
                     var rb = circuits.Record(b, ci, mi, 0, conceded: end == DuelEnd.Conceded);
+                    // JAK-155's mutant (q5): the rematch win raised to 450 in the reward Circuits.Record hands back, the 300 extra paid through the
+                    // game's Circuits.PayDuel under the circuit's ledger kind, on both saves (so Q5's twin check still holds); the Scorebook's
+                    // repeat pay below reads the raised WinDp as the game would. (The rematch pay is a constant, Circuits.RepeatWinDp: no data
+                    // file holds it, and the Scorebook's repeat pay is capped at the win's DP, so a richer accomplishments.txt can't reach the line.)
+                    if (kind == "win" && BandBroken("q5"))
+                        foreach (var (pp, rr) in new[] { (a, ra), (b, rb) })
+                            if (rr != null && rr.Repeat && rr.Dp == Circuits.RepeatWinDp) { Circuits.PayDuel(pp, Ledger.Circuit, 0, 450 - rr.Dp); rr.Dp = rr.WinDp = 450; }
                     string? ev = kind == "event" ? CalendarEvents.Road : null;
                     if (kind == "event") a.Road.Active = new RoadProgress();
                     c.Count(end, ev);
@@ -252,6 +262,10 @@ public static partial class Arbitrage
                     // The app doesn't pass the calendar to the Scorebook in Stage 1; passed here, it must change nothing.
                     var resA = data.AfterDuel(a, stats, ctxA, c);
                     var resB = data.AfterDuel(b, CareerTest.Full(cards), ctxB);
+                    onceWith += (ra?.FirstWin == true ? ra.Dp : 0) + resA.FirstDp + resA.CareerDp + resA.BackfillDp;
+                    winWith += ra?.FirstWin == false ? ra.Dp : 0;
+                    repeatWith += resA.RepeatDp;
+                    calWith += resA.DayDp + resA.WeekDp;
                     listed &= resA.Dp == resB.Dp && string.Join(",", resA.Earned.Select(x => x.Def.Id)) == string.Join(",", resB.Earned.Select(x => x.Def.Id));
                     duels++;
                     c.TurnIfDue();
@@ -269,6 +283,14 @@ public static partial class Arbitrage
                 Run(kind, out var days, out var dpWith, out var dpWithout, out var duels, out var listed);
                 Verdict($"Q5 70 days of {what}: {days} days pass (want {wantDays}); DP a duel {dpWith / (double)duels:N1} = the twin without the calendar {dpWithout / (double)duels:N1}; "
                         + $"a duel counted with a running calendar passed to the Scorebook pays and lists the same ({listed})", days == wantDays && dpWith == dpWithout && listed);
+                // The band row (JAK-155, ECONOMY-TARGETS 6; the main circuits' repeat play is in the average band): the cleared save's rematch win,
+                // its repeat pay and the calendar, a duel, at 6 and 12 duels an hour; first wins and first-time pay apart.
+                if (kind == "win")
+                {
+                    double perDuel = (dpWith - onceWith) / (double)Math.Max(1, duels);
+                    Console.WriteLine($"    band input: {duels} duels, {dpWith:N0} DP (rematch wins {winWith:N0}, repeat pay {repeatWith:N0}, calendar {calWith:N0}), of it {onceWith:N0} one-time: {perDuel:0.0} repeatable DP a duel");
+                    Band("q5", duels, perDuel * 6, perDuel * 12, onceWith, Verdict, "first wins and first-time Scorebook pay in the 70 days");
+                }
             }
             // No Pick twice in a week over the 70 days of single wins.
             var w = Cleared(0x5100);

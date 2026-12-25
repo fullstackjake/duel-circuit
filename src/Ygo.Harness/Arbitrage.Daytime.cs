@@ -348,11 +348,28 @@ public static partial class Arbitrage
                               + $"{PerHour(r.net, r.duels, 10):N0} DP an hour at 10 minutes{(PerHour(r.net, r.duels, 10) < 2000 ? ", below the 2,000 floor" : "")}");
         }
         // The best case: a title in 5 duels (four rounds, the final 2-0) at 5 minutes a duel.
-        int titleNet = AlleyTest.OpenPlayedNet[0];
-        double best = PerHour(titleNet, 5, 5);
-        if (best > 10_000) Console.WriteLine($"    D14 note: the best case is above the 10,000 end-game ceiling ({best:N0} an hour)");
-        Verdict($"D14 the best case (a title, {titleNet:+#,0} DP, in 5 duels at 5 minutes) makes {best:N0} DP an hour: at most 20,000 (the flag){(best > 10_000 ? "; above the 10,000 ceiling (noted)" : ", under the 10,000 ceiling")}",
-            best <= 20_000);
+        // JAK-155: the band row (ECONOMY-TARGETS 6) holds the flag: twice the end-game ceiling. The best case is one Open entered and won
+        // through the game's own Brackets code (EnterAlley, RecordYours, Finish: Brackets.PayFor and Brackets.FinishFor, every game won),
+        // its net DP over its duels at 5 minutes a duel. The Open has no one-time pay (its first title's tokens are not DP).
+        // The game pays from AlleyEconomy's knobs; campaign/alley-events.txt's Midnight Open lines must say the same (BackAlley's check),
+        // so an edit to the file that the code doesn't follow fails here.
+        var spec = s.Data.Brackets.FirstOrDefault(x => x.Kind == Brackets.MidnightKind);
+        Verdict($"D14 campaign/alley-events.txt's Midnight Open pays what the code pays: entry {spec?.Entry:N0} / {Brackets.EntryFor(Brackets.MidnightKind):N0}, "
+                + $"pay {(spec == null ? "-" : string.Join(" ", spec.Pay))} / {string.Join(" ", Brackets.PayFor(Brackets.MidnightKind))}, "
+                + $"finish {spec?.Finish:N0} / {Brackets.FinishFor(Brackets.MidnightKind):N0}",
+            spec != null && spec.Entry == Brackets.EntryFor(Brackets.MidnightKind) && spec.Pay.SequenceEqual(Brackets.PayFor(Brackets.MidnightKind))
+            && spec.Finish == Brackets.FinishFor(Brackets.MidnightKind));
+        // The mutant raises the champion's pay in the game's own table (AlleyEconomy.OpenPay, what Brackets.PayFor reads) for this run only.
+        var openPay = AlleyEconomy.OpenPay;
+        if (BandBroken("d14")) AlleyEconomy.OpenPay = openPay.Select((x, i) => i == 0 ? x + 10_000 : x).ToArray();
+        (int n, double net, double duels, double titles, int errors) title;
+        try { title = MeasureOpen(s, library, template, templateText, cards, printings, null, 1.0, 1.0, 1, 0x7171u); }
+        finally { AlleyEconomy.OpenPay = openPay; }
+        double best = PerHour(title.net, title.duels, 5);
+        Console.WriteLine($"    D14 the best case through Brackets: {title.n} entry, a title {title.titles:P0}, {title.net:+#,0;-#,0} DP in {title.duels:0} duels at 5 minutes: {best:N0} DP an hour"
+                          + $" (the table's played title, OpenPlayedNet, {AlleyTest.OpenPlayedNet[0]:+#,0})");
+        Verdict($"D14 the best case ran to a title ({title.n} entry, {title.errors} errors)", title.n == 1 && title.errors == 0 && title.titles == 1);
+        Band("d14", Math.Min(par.n * par.duels, title.n * title.duels), PerHour(par.net, par.duels, 10), best, 0, Verdict, "none");
         return 0;
     }
 
@@ -409,7 +426,8 @@ public static partial class Arbitrage
                         var o = opponents[(day * 5 + i) % opponents.Count];
                         double u = (Hash.Mix(0xF1D12u, (uint)day, (uint)i) & 0xFFFFFF) / (double)0x1000000;
                         bool won = u < TossCall.P(player, o, mode, edge);
-                        var reward = won ? new DuelReward { Dp = Circuits.RepeatWinDp, WinDp = Circuits.RepeatWinDp, Repeat = true } : null;
+                        int winPay = BandBroken("d12") ? 2_000 : Circuits.RepeatWinDp;   // JAK-155's mutant: the rematch win paid over the band's fail line
+                        var reward = won ? new DuelReward { Dp = winPay, WinDp = winPay, Repeat = true } : null;
                         var ctx = CareerTest.Ctx(winner: won ? 0 : 1, mode: CareerMode.Ladder, reward: reward, deck: $"deck {day}-{i}", opponent: $"o{day}-{i}");
                         var r = d.Duel(ctx, CalendarTest.Challenges.Big(cards, won));
                         duels++;
@@ -435,6 +453,9 @@ public static partial class Arbitrage
                 fullCall.called == Days && closeCall.called == Days && fullCoin.called == 0 && closeCoin.called == 0 && closeCall.duels == Days && fullCall.duels == Days * overlaid.DayTime);
             Verdict($"D12 the close-up player's DP an hour ({PerDuel(closeCall) * DuelsAnHour:N0}, calling every duel) stays below the full-day player's ({PerDuel(fullCall) * DuelsAnHour:N0}, calling)",
                 PerDuel(closeCall) < PerDuel(fullCall));
+            // The band row (JAK-155, ECONOMY-TARGETS 6; First Light and the day's bonuses are in the average band): the floor at 6 duels an hour with
+            // the coin over full days, the ceiling at 12 with the best of the four runs; the Scorebook's one-time pay apart.
+            Band("d12", runs.Min(r => r.duels), PerDuel(fullCoin) * 6, runs.Max(r => PerDuel(r)) * DuelsAnHour, runs.Max(r => r.onceDp), Verdict, "first-time Scorebook pay and tiers, the richest run");
         }
         finally
         {

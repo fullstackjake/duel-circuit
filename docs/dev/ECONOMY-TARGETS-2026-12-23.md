@@ -175,3 +175,98 @@ The band row is a second net, not a replacement for "0 DP-positive".
 Not measured: every human Elo gap; the stunt mean under (c); sitting and duel lengths (all guesses); alley, Invitational
 and No Limits DP an hour; the Road's Miles value. What to run: the Scorebook's fitting measure (CAREER-ECONOMY §2.2) with
 (c)'s ratings, then `--arbitrage` with the band rows. Neither takes hours.
+
+## 8. As built (JAK-155, 2026-12-25)
+
+Decisions 1, 2 and 6 are in the harness. Decision 5 (rarity hunting) is JAK-160's, in `Har/Arbitrage.Grade.cs`, untouched.
+
+**The table.** `Har/Arbitrage.cs` holds the bands (`AverageFloor` 2,000, `AverageCeiling` 5,000, `EndGameFloor` 2,000,
+`EndGameCeiling` 10,000; `EconomyBand.Fail` is twice the ceiling). The one `Bands` list gives each row its band, its
+normal and fastest pace with the doc they come from, the game function that pays it, what the calendar adds, and its
+mutant. The row helper is `Band(id, normal DP/h, fastest DP/h, one-time DP, verdict)`. A row fails above twice its
+ceiling. It also fails when it measured nothing (no duel or sitting counted, a rate that is NaN or infinite, or both
+rates exactly 0), because such a row proves nothing. A negative rate is real data and only warns. Under the floor at normal pace, or above the ceiling but within twice it at the fastest pace, prints a
+`BAND warning` line and does not fail. The one-time total is printed beside the rate and never added to it. An
+`--arbitrage` run that measures a band row ends with an "Economy bands" table of the rows it ran, then each row's paces,
+pay path and calendar note. A run that measures none (`--only Road`, `Grade`, `Album` and the like) prints no table.
+In the full run the closing line names the failing band rows apart from the loops that are DP-positive. The Weekend Cup's D13 reads its floor and ceilings from the same constants. Its stricter best-case line (10,000
+an hour) stays as it was.
+
+**The rows.** The "0 DP-positive" checks and each mode's own guards are unchanged. The band rows are a second net.
+
+| Id | Row (file) | Band | Normal pace (floor) | Fastest pace (ceiling) | Pace from | Paid through | Repeatable DP/h, normal / fastest | One-time DP | Today |
+|---|---|---|---|---|---|---|---|---|---|
+| `d12` | Daytime D12, the rematch farm with First Light (`Arbitrage.Daytime.cs`) | Average | 6 duels an hour (10 min), the coin, full days | 12 an hour (5 min), the best of the four runs | this doc's header, CALENDAR-ECONOMY §3 | the win as `Circuits.RepeatWinDp` in the reward; the Scorebook and calendar by `Accomplishments.AfterDuel` with the `GameCalendar` | 1,790 / 3,632 | 13,550 (Scorebook first-time pay and tiers) | warning: under the floor |
+| `d14` | Daytime D14, the Midnight Open (`Arbitrage.Daytime.cs`; it held the 20,000 flag inline before) | End game | par, the 1,900 deck, 10 min a duel | a title in 5 duels, 5 min a duel | WEEKEND-OPEN-PAY-SPEC D14 | `Brackets.EnterAlley`, `RecordYours`, `Finish` (`Brackets.PayFor`, `FinishFor`) | 2,039 / 7,080 | 0 | ok |
+| `q5` | Calendar Q5, one counted rematch win a day on a cleared save (`Arbitrage.Calendar.cs`) | Average | 6 duels an hour (10 min) | 12 an hour (5 min) | this doc's header, CALENDAR-ECONOMY §3 | `Circuits.Record`, then `Accomplishments.AfterDuel` with the `GameCalendar` | 1,787 / 3,574 | 7,150 (first-time Scorebook pay) | warning: under the floor |
+| `ladder` | the Ladder, the best of 200 rematches and Ilse's sitting farmed, top level (`Arbitrage.Ladder.cs`) | Average | 6 duels an hour (10 min) | 12 an hour (5 min) | this doc's header, CALENDAR-ECONOMY §3 | `Ladder.Record`, then `Accomplishments.AfterDuel` with `CareerMode.Ladder`, as `DuelController.Ladder` does | 1,800 / 3,600 | 30,100 (first climbs, visitors, the prize 16,200; Scorebook first-time pay 13,900) | warning: under the floor |
+| `c12` | Capsule C12, a sitting (`Arbitrage.Capsule.cs`) | End game | par (gap 0) at its best tape, a 70-min sitting (14 min a duel) | the most any sitting nets, a 50-min sitting (10 min a duel) | CAPSULE-PAY-PROPOSAL §2 | `CapsulePlay.SittingPay` (pay-max applied) less the seat; par over C11's walk (`CapsuleWalk`, shared with C11) | 2,663 / 19,920 | 0 | warning: above the ceiling, under 20,000 |
+
+The paces differ by row: the Capsule's fastest pace is 10 minutes a duel, the other rows' 5. That is an owner question.
+The band table prints each row's pace beside its rate.
+
+Inputs, measured:
+- Q5's 70 duels pay 28,000 DP: 10,500 rematch wins, 10,350 repeat pay and 7,150 one-time. The calendar pays 0 at one
+  duel a day, because the daily needs 2.
+- The Ladder pays 300 a rematch duel: 150 ladder DP and 150 Scorebook repeat pay. Ilse's sitting pays 237.5 a duel (125 +
+  112.5).
+- Every win in Q5 and the Ladder is played with full stats (every stunt met), so the Scorebook's part is the most it pays.
+- The Capsule's par net a sitting by tape (model) is +2,415 / +2,485 / +3,107 / +3,057 / +2,928. The most a sitting can
+  net is 16,600 (Tape 4, 5-0). Pay-max never bites on the shipped table: Tape 4's 5-0 pays 5 x 800 + 900 + 6,500 + 6,700
+  = 18,100, exactly pay-max. With pay-max at 99,999 the par stays +2,928 and the best sitting 16,600. Under the c12
+  mutant, Tape 4's par reads +2,972. That rise comes from the mutant's 5-0 extra (+2,000 at about a 2.2% chance of a
+  5-0, so about +44), not from pay-max.
+- C12's fastest rate is the best sitting's net over the harness's 50-minute sitting: 16,600 x 60 / 50 = 19,920 an hour.
+  The fail line, 20,000 an hour, is a net of 16,667, so the shipped table sits 67 DP of net under it. Four things move
+  it: Tape 4's entry (the base entry plus four entry steps), its 5-0 pay (round pay, finish and prizes, together with
+  pay-max), and the 50-minute constant in `Arbitrage.Capsule.cs`.
+
+**Calendar pay.** D12 and Q5 count the calendar's challenges. D14, the Ladder and the Capsule do not: their duels can
+also meet the day's and week's challenges, at most 1,500 a week on top of any mode (`campaign/calendar.txt`).
+
+No row fails on real data. Three average-band rows sit under the 2,000 floor at normal pace: D12 (1,790), Q5 (1,787)
+and the Ladder (1,800). That matches §3's "rematches at normal pace: below the floor". The Capsule's ceiling sits at
+19,920 an hour, 80 under the fail line. Changing any of these is an owner decision. The harness changes no DP.
+
+**Mutants.** `--band-break <id,...>` (or `BAND_BREAK=<id,...>`) turns on a row's mutant. Each pays the mode over twice
+its ceiling through a game input, and fails its row. Every `--band-break` on the command line is read, and they add up
+with `BAND_BREAK`. The run fails on any of these:
+- an unknown id;
+- a flag with no value (last, or followed by another flag);
+- a value or a `BAND_BREAK` that names no id;
+- a mutant whose row did not run under that `--only`.
+
+No automated check asserts that a mutant run fails: a person runs it and reads the exit code and the FAIL line.
+- `d12`: the rematch win paid 2,000 in the reward the Scorebook reads. It also fails D12's "the close-up player's DP
+  an hour stays below the full-day player's" row. At 2,000 a win the win rate outweighs the calendar: the close-up player
+  calls every duel and wins more often, and the full-day player's extra pay is the calendar's, which no longer
+  outweighs that. No other row fails.
+- `d14`: the champion's pay 10,000 higher in `AlleyEconomy.OpenPay`, the table `Brackets.PayFor` reads, for the best-case
+  run only.
+- `q5`: the rematch win raised to 450 in the reward `Circuits.Record` hands back. The extra is paid through
+  `Circuits.PayDuel`, and the Scorebook's repeat pay reads the raised win. It applies on both saves, so Q5's twin check
+  holds.
+- `ladder`: the same at 450 on `Ladder.Record`'s reward. It reads 10,200 an hour and fails. Without the Scorebook's
+  repeat pay it would read 5,400 and only warn.
+- `c12`: pay-max 30,000 and Tape 4's 5-0 extra 2,000 higher, in a copy of the capsule data. `--capsule-break c12` (or
+  `CAPSULE_BREAK=c12`) does the same, with the same banner and `[mutant on]` tag.
+- `ladder-empty`: the Ladder's farms play no duel, as if `Ladder.Record` refused every challenge. The row measures
+  nothing and fails.
+
+D12's row places its win pay itself, from the `Circuits.RepeatWinDp` constant: no `Circuits.Record` runs in it. So its
+mutant changes the harness's own sum (and the reward the Scorebook reads), and a change to `Circuits.Record`'s logic
+would not move the row. Q5 and the Ladder do go through `Record`.
+
+The rematch pay itself is a compile-time constant (`Library.RepeatWinDp`, read by `Circuits` and `Ladder`), so no data
+file can raise it. The q5 and ladder mutants raise it in the reward the game's `Record` returns. The Scorebook's repeat
+pay is capped at the win's DP, so a richer `accomplishments.txt` alone cannot reach the line.
+
+**D14 and the alley file.** The game pays the Open from `AlleyEconomy`'s knobs (`Brackets.PayFor`, `FinishFor`). The
+`pay:`, `finish:` and `entry:` lines in `campaign/alley-events.txt` are only checked against them (`BackAlley`'s
+problems). D14 adds a row that fails when the file and the code disagree. Editing the file alone does not move the
+game's pay, so it does not move the band row either.
+
+**The old flag.** The 5,240 DP/h flag ("a repeatable farm above twice a champion lap", CALENDAR-ECONOMY §3) was never
+in code. D14's inline 20,000 and C12's local 10,000 ceiling now read the table. The docs that still quote 5,240
+(CALENDAR-ECONOMY §3, CAPSULE-PAY-PROPOSAL §3) are dated design notes and were left as written.
+`--arbitrage --only Ladder` is new: the Ladder's loops and its band row alone.

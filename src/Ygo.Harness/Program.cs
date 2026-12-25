@@ -349,6 +349,7 @@ for (int i = 0; i < args.Length; i++)
         case "--routes-ab": routesAb = (args[++i], args[++i]); break;
         case "--playbook-ab": playbookAb = (args[++i], args[++i]); break;
         case "--only": only = args[++i]; break;
+        case "--band-break": if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) i++; break; // read by --arbitrage (Arbitrage.BandBreaks, JAK-155: the band rows' mutants; a missing value fails there)
         case "--combo-goldfish": comboGoldfish = args[++i]; break;
         case "--combo-interrupt": case "--save-replay": case "--headliner-test": if (args[i] == "--combo-interrupt") i++; break; // see below (Headliners phase 3)
         case "--pool": wholePool = args[++i] == "all"; break;

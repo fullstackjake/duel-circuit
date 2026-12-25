@@ -18,7 +18,176 @@ public static partial class Arbitrage
 {
     private const int FarmDuels = 200;
 
+    // ---------------- The economy bands (JAK-155; docs/dev/ECONOMY-TARGETS-2026-12-23.md 1, 2 and 6, decided 2026-12-23) ----------------
+
+    /// <summary>The bands' DP an hour (ECONOMY-TARGETS 1): average 2,000-5,000, end game 2,000-10,000. Floors are read at normal pace, ceilings at the fastest.</summary>
+    public const int AverageFloor = 2_000, AverageCeiling = 5_000, EndGameFloor = 2_000, EndGameCeiling = 10_000;
+
+    /// <summary>A band: its floor and ceiling (DP an hour). A mode fails only above <see cref="Fail"/>, twice the ceiling (ECONOMY-TARGETS 6, the flag
+    /// that replaces CALENDAR-ECONOMY 3's 5,240 DP/h); under the floor, or between the ceiling and twice it, is a warning line.</summary>
+    public sealed record EconomyBand(string Name, int Floor, int Ceiling)
+    {
+        public int Fail => 2 * Ceiling;
+    }
+
+    public static readonly EconomyBand AverageBand = new("average", AverageFloor, AverageCeiling);
+    public static readonly EconomyBand EndGameBand = new("end game", EndGameFloor, EndGameCeiling);
+
+    /// <summary>One mode's band row: its id (also its mutant's name for `--band-break`), what it measures, its band, the paces its floor and
+    /// ceiling are read at and where those figures come from, the game function that pays it, what the calendar adds, and its mutant. Only
+    /// repeatable DP is held to the band; the one-time total is printed beside it, never added (ECONOMY-TARGETS 2).</summary>
+    public sealed record BandMode(string Id, string Mode, EconomyBand Band, string NormalPace, string FastPace, string PaceSource, string PaidBy,
+        string Calendar, string Mutant);
+
+    /// <summary>The one table of band rows (ECONOMY-TARGETS 6). Each loop that measures a mode calls <see cref="Band"/> with its id.</summary>
+    public static readonly IReadOnlyList<BandMode> Bands = new[]
+    {
+        new BandMode("d12", "Daytime D12: the rematch farm, First Light", AverageBand, "6 duels an hour (10 min), the coin", "12 duels an hour (5 min), the best run",
+            "ECONOMY-TARGETS header and CALENDAR-ECONOMY 3 (6 normal, 12 a farm)",
+            "the rematch win as Circuits.RepeatWinDp in the reward; the Scorebook and calendar through Accomplishments.AfterDuel with the GameCalendar (CalendarTest.Challenges.Duel)",
+            "counted (the day's and week's challenges)", "a rematch win paid 2,000 instead of 150 (the reward the Scorebook reads)"),
+        new BandMode("d14", "Daytime D14: the Midnight Open", EndGameBand, "par (the 1,900 deck), 10 min a duel", "a title in 5 duels, 5 min a duel",
+            "WEEKEND-OPEN-PAY-SPEC D14 (10 minutes a duel normal, 5 the fastest)",
+            "Brackets.EnterAlley, RecordYours, Finish (Brackets.PayFor, Brackets.FinishFor: AlleyEconomy)",
+            "not counted (at most 1,500 a week on top)", "the champion's pay 10,000 higher in AlleyEconomy.OpenPay"),
+        new BandMode("q5", "Calendar Q5: one counted rematch win a day", AverageBand, "6 duels an hour (10 min)", "12 duels an hour (5 min)",
+            "ECONOMY-TARGETS header and CALENDAR-ECONOMY 3",
+            "Circuits.Record (Circuits.PayDuel), then Accomplishments.AfterDuel with the GameCalendar",
+            "counted; pays 0 at one duel a day (the daily needs 2)", "the rematch win raised to 450, the extra through Circuits.PayDuel, read by the Scorebook"),
+        new BandMode("ladder", "Ladder: rematches, Ilse's sitting", AverageBand, "6 duels an hour (10 min)", "12 duels an hour (5 min)",
+            "ECONOMY-TARGETS header and CALENDAR-ECONOMY 3",
+            "Ladder.Record (Circuits.PayDuel), then Accomplishments.AfterDuel with CareerMode.Ladder (DuelController.Ladder)",
+            "not counted (at most 1,500 a week on top)", "the rematch raised to 450, the extra through Circuits.PayDuel, read by the Scorebook"),
+        new BandMode("c12", "Capsule C12: a sitting", EndGameBand, "par (Elo gap 0) at its best tape, a 70-min sitting (14 min a duel)",
+            "the most any sitting nets, a 50-min sitting (10 min a duel)", "CAPSULE-PAY-PROPOSAL 2 (70 minutes a sitting, 50 the worst case)",
+            "CapsulePlay.SittingPay (pay-max applied) less the seat, over C11's walk for par (CapsuleWalk)",
+            "not counted (at most 1,500 a week on top)", "pay-max 30,000 and Tape 4's 5-0 extra 2,000 higher in a copy of the capsule data"),
+    };
+
+    private static HashSet<string>? bandBreaks;
+    private static readonly List<string> bandBreakProblems = new();
+
+    /// <summary>Mutants beside the rows' own (<see cref="BandMode.Id"/>): ladder-empty, the Ladder's farms play no duel (every challenge
+    /// skipped), so its row must fail as a row that measured nothing.</summary>
+    private static readonly string[] ExtraBandBreaks = { "ladder-empty" };
+
+    /// <summary>The row a mutant belongs to: its id up to the first '-'.</summary>
+    private static string BandRowOf(string breakId) => breakId.Split('-')[0];
+
+    /// <summary>
+    /// The band rows broken on purpose: every `--band-break id,...` on the command line (each one read; they add up) and BAND_BREAK=id,...
+    /// (ids from <see cref="Bands"/> and <see cref="ExtraBandBreaks"/>); `--capsule-break c12` (or CAPSULE_BREAK) turns on c12 too. A flag with no
+    /// value (last, or followed by another flag) or with no id in it, and a BAND_BREAK set with no id, are problems that fail the run.
+    /// </summary>
+    private static HashSet<string> BandBreaks()
+    {
+        if (bandBreaks != null) return bandBreaks;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        IEnumerable<string> Split(string r) => r.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var argv = Environment.GetCommandLineArgs();
+        for (int i = 0; i < argv.Length; i++)
+        {
+            if (argv[i] == "--band-break")
+            {
+                if (i + 1 >= argv.Length || argv[i + 1].StartsWith("--")) { bandBreakProblems.Add("--band-break has no value (give one or more ids, comma-separated)"); continue; }
+                var got = Split(argv[i + 1]).ToList();
+                if (got.Count == 0) bandBreakProblems.Add($"--band-break \"{argv[i + 1]}\" names no id");
+                ids.UnionWith(got);
+            }
+            if (argv[i] == "--capsule-break" && i + 1 < argv.Length && Split(argv[i + 1]).Contains("c12")) ids.Add("c12");
+        }
+        if (Environment.GetEnvironmentVariable("BAND_BREAK") is string env)
+        {
+            var got = Split(env).ToList();
+            if (got.Count == 0) bandBreakProblems.Add($"BAND_BREAK=\"{env}\" names no id");
+            ids.UnionWith(got);
+        }
+        if (Environment.GetEnvironmentVariable("CAPSULE_BREAK") is string cenv && Split(cenv).Contains("c12")) ids.Add("c12");
+        return bandBreaks = ids;
+    }
+
+    /// <summary>True when this band row's mutant is on: the loop then pays the mode over twice its ceiling (<see cref="BandMode.Mutant"/>).</summary>
+    public static bool BandBroken(string id) => BandBreaks().Contains(id);
+
+    private static readonly List<(BandMode m, double normal, double fast, long once, bool ok)> bandResults = new();
+
+    /// <summary>A rate as the band lines print it: whole DP, or two decimals when rounding would hide which side of the line it is on.</summary>
+    private static string BandFmt(double x, int line) => Math.Round(x) == line && x != line ? x.ToString("N2") : x.ToString("N0");
+
+    /// <summary>
+    /// A band row (ECONOMY-TARGETS 6): FAIL when the mode's repeatable DP an hour at the fastest pace is above twice its band's ceiling; a
+    /// warning line (not a failure) when the rate at normal pace is under the floor, or the fastest is above the ceiling but within twice it.
+    /// The one-time total is printed apart and never counted. <paramref name="measured"/> is what the row measured (duels, or sittings for
+    /// the capsule): a row that measured nothing, a rate that is NaN or infinite, or both rates exactly 0 FAILs too, as a row that proves nothing
+    /// (a negative rate is real data: a mode that loses DP, under the floor).
+    /// Returns whether the row passes.
+    /// </summary>
+    public static bool Band(string id, double measured, double normalDpH, double fastDpH, long oneTime, Action<string, bool> verdict, string oneTimeWhat = "")
+    {
+        var m = Bands.Single(b => b.Id == id);
+        var b = m.Band;
+        bool Finite(double x) => !double.IsNaN(x) && !double.IsInfinity(x);
+        bool empty = !(measured > 0) || !Finite(normalDpH) || !Finite(fastDpH) || (normalDpH == 0 && fastDpH == 0);
+        bool ok = !empty && fastDpH <= b.Fail;
+        var on = BandBreaks().Where(x => BandRowOf(x) == id).Select(x => x == id ? m.Mutant : x == "ladder-empty" ? "the Ladder's farms play no duel" : x).ToList();
+        verdict($"BAND {m.Mode} ({b.Name} band {b.Floor:N0}-{b.Ceiling:N0} DP an hour, fails above {b.Fail:N0}): repeatable {BandFmt(normalDpH, b.Fail)} an hour at normal pace "
+                + $"({m.NormalPace}), {BandFmt(fastDpH, b.Fail)} at the fastest ({m.FastPace}); one-time {oneTime:N0} DP{(oneTimeWhat.Length > 0 ? $" ({oneTimeWhat})" : "")}, not counted"
+                + (empty ? $"; measured nothing ({measured:N0} measured, rates {normalDpH} and {fastDpH}): a row that measures nothing fails" : "")
+                + (on.Count > 0 ? $" [mutant on: {string.Join("; ", on)}]" : ""), ok);
+        if (normalDpH < b.Floor) Console.WriteLine($"    BAND warning: {m.Mode}: {normalDpH:N0} an hour at normal pace is under the {b.Floor:N0} floor");
+        if (fastDpH > b.Ceiling && ok) Console.WriteLine($"    BAND warning: {m.Mode}: {fastDpH:N0} an hour at the fastest pace is above the {b.Ceiling:N0} ceiling (under twice it, {b.Fail:N0})");
+        lock (bandResults) bandResults.Add((m, normalDpH, fastDpH, oneTime, ok));
+        return ok;
+    }
+
+    /// <summary>The band rows this run measured, one line each, then any row in the table it didn't reach.</summary>
+    private static void PrintBands()
+    {
+        if (bandResults.Count == 0) return;
+        Console.WriteLine($"\nEconomy bands (ECONOMY-TARGETS 6; repeatable DP an hour, fails above twice the ceiling; one-time DP apart):");
+        Console.WriteLine($"  {"",-4} {"id",-7} {"mode",-46} {"band",-9} {"normal",8} {"fastest",8} {"fails >",8} {"one-time",9}");
+        foreach (var (m, normal, fast, once, ok) in bandResults)
+        {
+            string flag = !ok ? "FAIL" : fast > m.Band.Ceiling || normal < m.Band.Floor ? "warn" : "ok";
+            Console.WriteLine($"  {flag,-4} {m.Id,-7} {m.Mode,-46} {m.Band.Name,-9} {BandFmt(normal, m.Band.Fail),8} {BandFmt(fast, m.Band.Fail),8} {m.Band.Fail,8:N0} {once,9:N0}");
+        }
+        Console.WriteLine("  Paces, pay paths and the calendar, by row:");
+        foreach (var m in bandResults.Select(r => r.m).Distinct())
+            Console.WriteLine($"    {m.Id,-7} normal: {m.NormalPace}; fastest: {m.FastPace} ({m.PaceSource}). Paid by: {m.PaidBy}. Calendar: {m.Calendar}");
+        var missing = Bands.Where(b => bandResults.All(r => r.m.Id != b.Id)).Select(b => b.Id).ToList();
+        if (missing.Count > 0) Console.WriteLine($"  (not run here: {string.Join(", ", missing)})");
+    }
+
     public static int Run(ICardDataProvider cards, string root, string? load, int seed, string only = "")
+    {
+        bandResults.Clear();
+        var unknownBreaks = BandBreaks().Where(x => Bands.All(b => b.Id != x) && !ExtraBandBreaks.Contains(x)).ToList();
+        if (unknownBreaks.Count > 0)
+        {
+            Console.WriteLine($"  FAIL unknown band break {string.Join(", ", unknownBreaks)} (known: {string.Join(", ", Bands.Select(b => b.Id).Concat(ExtraBandBreaks))})");
+            return 1;
+        }
+        if (bandBreakProblems.Count > 0)
+        {
+            foreach (var problem in bandBreakProblems) Console.WriteLine($"  FAIL {problem} (known: {string.Join(", ", Bands.Select(b => b.Id).Concat(ExtraBandBreaks))})");
+            return 1;
+        }
+        if (BandBreaks().Count > 0) Console.WriteLine($"  (band rows broken on purpose: {string.Join(", ", BandBreaks())})");
+        int rc = RunLoops(cards, root, load, seed, only);
+        PrintBands();
+        int bandFails = bandResults.Count(r => !r.ok);
+        if (bandFails > 0) Console.WriteLine($"{bandFails} band rows fail ({string.Join(", ", bandResults.Where(r => !r.ok).Select(r => r.m.Id))}: above twice the band's ceiling, or measured nothing).");
+        // A mutant whose row never ran proves nothing: the run fails.
+        var unrun = BandBreaks().Where(x => bandResults.All(r => r.m.Id != BandRowOf(x))).ToList();
+        if (unrun.Count > 0)
+        {
+            Console.WriteLine($"  FAIL band break {string.Join(", ", unrun)} asked for, but its row did not run here (--only {(only.Length > 0 ? only : "(all)")})");
+            return 1;
+        }
+        return rc;
+    }
+
+    private static int RunLoops(ICardDataProvider cards, string root, string? load, int seed, string only)
     {
         // Card versions phase 2: every collection here carries the text timeline and the printings, as the app's does, so packs and
         // listings stamp their copies and the arrival rule (Collection.Keep, JAK-38: a version is rarity, printing, text and condition word) tells them apart (VersionSetup).
@@ -112,6 +281,13 @@ public static partial class Arbitrage
             int badGrade = GradeLoops(cards, printings, catalog, seed);
             Console.WriteLine(badGrade == 0 ? "\nNo Grading Desk loop is DP-positive." : $"\n{badGrade} Grading Desk loops fail.");
             return badGrade == 0 ? 0 : 1;
+        }
+        // `--arbitrage --only Ladder`: only the Champion's Ladder's loops and its band row (Arbitrage.Ladder.cs, JAK-155), for quick iterations.
+        if (only.Length > 0 && "Ladder".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badLadder = LadderLoops(root, roster, circuits, library, Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster), load, cards);
+            if (badLadder == 0) Console.WriteLine("\nNo ladder loop is DP-positive, over the cap or over its band.");   // LadderLoops prints its own count of failures
+            return badLadder == 0 ? 0 : 1;
         }
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));
         var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
@@ -464,7 +640,7 @@ public static partial class Arbitrage
         // 13. No Limits (NO-LIMITS-ECONOMY 6.1, loops 1-10, and the 12-action search): Arbitrage.NoLimits.cs.
         alleyBad += NoLimitsLoops(cards, root, printings, roster, library, seed);
         // 14. The Champion's Ladder (CHAMPIONS-LADDER-SPEC section 9): Arbitrage.Ladder.cs.
-        alleyBad += LadderLoops(root, roster, circuits, library, Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster), load);
+        alleyBad += LadderLoops(root, roster, circuits, library, Ladder.Load(Path.Combine(root, "campaign", Ladder.FileName), roster), load, cards);
         // 15. The Album (ALBUM-NEXT-ECONOMY 8.2: covers, keepsakes, stamps): Arbitrage.Album.cs.
         alleyBad += AlbumLoops(cards, root, printings, catalog, roster, circuits, library, seed);
         // 16. The Borrowed Road (ENDGAME-ECONOMY 6, ROAD-BUILD-SPEC 2): Arbitrage.Road.cs.
@@ -496,7 +672,9 @@ public static partial class Arbitrage
             Console.WriteLine($"Level-up DP: {overCap} of {levels.Count} levels farm a cleared cup over 300 DP a duel; {positiveLocals} of {levels.Count} make a Locals title DP-positive "
                               + "(proposed fix, not applied: post-game duels earn EXP but their level-ups pay no DP, or level DP only from first wins).");
         // The duel-paid targets fail the run too (C3/E7 and "never DP-positive"), apart from the buy -> sell verdict above.
-        if (alleyBad > 0) Console.WriteLine($"{alleyBad} alley loops are DP-positive.");
+        // The band rows fail inside their loops (Ladder, Calendar, Daytime, Capsule) and are counted in alleyBad; they are named apart (Run's closing line).
+        int bandBad = bandResults.Count(r => !r.ok);
+        if (alleyBad - bandBad > 0) Console.WriteLine($"{alleyBad - bandBad} alley loops are DP-positive.");
         return bad == 0 && overCap == 0 && positiveLocals == 0 && alleyBad == 0 ? 0 : 1;
     }
 
