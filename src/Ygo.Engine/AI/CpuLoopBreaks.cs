@@ -22,7 +22,17 @@ namespace Ygo.Engine.AI
         /// <summary>"repeat": the CPU says yes to the same optional effect in the same situation every time it is asked.</summary>
         public static bool NoRepeatGuard;
 
-        public static readonly string[] Names = { "battle", "replay", "answer", "pay", "bounce", "repeat" };
+        /// <summary>"weigh" (JAK-124): the CPU without the planner pays every attack cost it can, as before JAK-124.</summary>
+        public static bool AlwaysPay;
+        /// <summary>"forced" (JAK-124): a forced attack's cost may be called off too.</summary>
+        public static bool CallOffForced;
+        /// <summary>"turnlong" (JAK-124): a cost call-off holds for the whole turn, even after another attack.</summary>
+        public static bool CostCallOffForTurn;
+
+        /// <summary>"sum" (JAK-124): a direct cost attack's lethal counts only its own ATK, not the other attackers'.</summary>
+        public static bool NoLethalSum;
+
+        public static readonly string[] Names = { "battle", "replay", "answer", "pay", "bounce", "repeat", "weigh", "forced", "turnlong", "sum" };
 
         public static void Set(string name, bool on)
         {
@@ -34,6 +44,10 @@ namespace Ygo.Engine.AI
                 case "pay": NoAttackCost = on; break;
                 case "bounce": NoBounceGuard = on; break;
                 case "repeat": NoRepeatGuard = on; break;
+                case "weigh": AlwaysPay = on; break;
+                case "forced": CallOffForced = on; break;
+                case "turnlong": CostCallOffForTurn = on; break;
+                case "sum": NoLethalSum = on; break;
             }
         }
     }

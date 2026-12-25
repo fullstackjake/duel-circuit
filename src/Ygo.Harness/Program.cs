@@ -317,6 +317,8 @@ for (int i = 0; i < args.Length; i++)
         case "--removal-timing-test": break; // see below (RemovalTimingTest)
         case "--forced-attack-test": break; // see below (ForcedAttackTest)
         case "--cpu-loop-test": break; // see below (CpuLoopTest)
+        case "--attack-cost-study": break; // see below (AttackCostStudy)
+        case "--per-pair": i++; break; // read by --attack-cost-study
         case "--shuffle-test": break; // see below (ShuffleTest)
         case "--reveal-probe": if (i + 1 < args.Length && (args[i + 1] == "--hashes" || !args[i + 1].StartsWith("--"))) i++; break; // see below (RevealProbe, JAK-119)
         case "--import-test": break; // see below (ImportTest)
@@ -495,8 +497,12 @@ if (args.Contains("--removal-timing-test")) return RemovalTimingTest.Run(cards, 
 if (args.Contains("--forced-attack-test")) return ForcedAttackTest.Run(cards, scripts);
 // `--cpu-loop-test [--break name,...]` (JAK-118): CPU answers that made no progress until the prompt cap (Hydra Viper's attack
 // cost, two Ghost Gardnas, a replay, the bounce guard, non-attack answers, a real c2008 rating duel with rollouts 8 and 1 at a
-// time): each turn ends. --break battle|replay|answer|pay|bounce|repeat turns a rule back; its cases must fail. Under a minute.
+// time) and JAK-124's attack costs: each turn ends. --break battle|replay|answer|pay|bounce|repeat|weigh|forced|turnlong|sum turns
+// a rule back (CpuLoopBreaks.Names); its cases must fail. Under a minute.
 if (args.Contains("--cpu-loop-test")) return CpuLoopTest.Run(cards, scripts, args);
+// `--attack-cost-study [--per-pair N] [--seed N]` (JAK-124): c2008's pools with an attack cost paid in cards against the rest,
+// played by the characters under skill 0.9 as the game builds them, fixed seeds; run from the builds before and after a bot change and compare the cost pools' win rate.
+if (args.Contains("--attack-cost-study")) return AttackCostStudy.Run(cards, scripts, root, args);
 if (args.Contains("--shuffle-test")) return ShuffleTest.Run(cards, scripts);
 // `--reveal-probe [code]` (JAK-119): what the core sends for Cyber Jar's reveal-and-summon (and other cards by code), message by message.
 if (args.Contains("--reveal-probe")) return RevealProbe.Run(cards, scripts, args);
