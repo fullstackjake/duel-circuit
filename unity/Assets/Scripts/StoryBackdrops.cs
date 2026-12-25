@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -11,13 +10,13 @@ namespace YgoCampaign.Game
 {
     /// <summary>
     /// The story screen's backdrops, one per place a scene plays in (<see cref="StoryPlaces"/>): the owner's
-    /// art/backdrops/&lt;place&gt;.png if it's there (the game's StreamingAssets/backdrops, copied by the build, or the repo's
+    /// art/backdrops/&lt;place&gt;.png (bus-0.png through bus-5.png for Kit) if it's there (the game's StreamingAssets/backdrops, copied by the build, or the repo's
     /// art/backdrops in the editor; fitted to 1920 × 1080 at most), else painted in code on a <see cref="BackdropCanvas"/> in the
     /// place's theme (the main street's navy and lamp gold; the Back Alley's brick, wet asphalt and neon, with
     /// <see cref="AlleyMaterials"/>' brick). Every backdrop is dim and soft (darkest where the name plate, the dialogue box and
     /// the portraits stand) so they draw over it and read; owner art is drawn at <see cref="ArtTint"/> for the same reason.
     ///
-    /// Painting a place takes a few hundred milliseconds, so <see cref="Warm"/> paints them all on a worker thread, one after
+    /// Painting a place takes a few hundred milliseconds, so <see cref="Warm"/> paints missing places on a worker thread, one after
     /// another (one canvas alive at a time), and <see cref="Pump"/> uploads one finished place a frame on the main thread. A
     /// place asked for before it's ready is painted on the spot. Uploaded textures keep no CPU copy (~2 MB of GPU each); a
     /// small brightness map per place stays for the checks (<see cref="Brightness"/>).
@@ -38,7 +37,6 @@ namespace YgoCampaign.Game
         {
             public Color32[] Pixels = Array.Empty<Color32>();
             public float[] Luma = Array.Empty<float>();
-            public long Ms;
         }
 
         private static readonly Dictionary<string, Texture2D> Painted = new Dictionary<string, Texture2D>();
@@ -51,17 +49,28 @@ namespace YgoCampaign.Game
         private static Color[]? _brick;
         private static int _brickW, _brickH;
 
-        /// <summary>How long each place took to paint (ms, wherever it was painted), for the checks' report.</summary>
-        public static readonly ConcurrentDictionary<string, long> PaintMs = new ConcurrentDictionary<string, long>();
-
         /// <summary>The theme a place draws in: the alley's places the Back Alley's, the rest the main street's.</summary>
         public static UiTheme ThemeOf(string place) => StoryPlaces.IsAlley(place) ? UiTheme.BackAlley : UiTheme.MainStreet;
 
-        /// <summary>The backdrop for a place (an unknown one: the shop floor's), the owner's art first.</summary>
-        public static Texture2D Get(string place) => ArtFor(place) ?? PaintedFor(place);
+        // Every stage has its own art, fallback and brightness map. A single bus.png must never mask the upgrades.
+        private static string Key(string place, int busStage) =>
+            place == StoryPlaces.Bus ? $"bus-{Mathf.Clamp(busStage, 0, Road.MaxBusStage)}" : place;
 
-        /// <summary>Whether a place shows the owner's art rather than the painted backdrop.</summary>
-        public static bool IsArt(string place) => ArtFor(place) != null;
+        /// <summary>Story and Road share the same texture. The Road tab always shows it at full brightness.</summary>
+        public static Texture2D Get(string place, int busStage = 0) => ArtFor(place, busStage) ?? PaintedFor(place, busStage);
+
+        // The procedural bus was painted for the bright Road tab. Keep it dim behind story dialogue.
+        private static readonly Color BusTint = new Color(0.35f, 0.35f, 0.35f, 1);
+        public static Color StoryTint(string place, int busStage) =>
+            ArtFor(place, busStage) != null ? ArtTint : place == StoryPlaces.Bus ? BusTint : Color.white;
+
+        /// <summary>Inspect the warm-up without triggering a file load or a synchronous paint.</summary>
+        internal static bool IsReady(string place)
+        {
+            var key = Key(place, 0);
+            return (Art.TryGetValue(key, out var art) && art != null)
+                || (Painted.TryGetValue(key, out var painted) && painted != null) || Ready.ContainsKey(key);
+        }
 
         /// <summary>Starts painting every place without art on a worker thread (main thread; once).</summary>
         public static void Warm()
@@ -70,13 +79,14 @@ namespace YgoCampaign.Game
             Prepare();
             var places = new List<string>();
             foreach (var place in StoryPlaces.Known)
-                if (ArtFor(place) == null && !Painted.ContainsKey(place)) places.Add(place);
+                if (ArtFor(place, 0) == null && !Painted.ContainsKey(Key(place, 0))) places.Add(place);
             _warming = Task.Run(() =>
             {
                 foreach (var place in places)
                 {
-                    if (Ready.ContainsKey(place)) continue;
-                    try { Ready[place] = PaintNow(place); }
+                    var key = Key(place, 0);
+                    if (Ready.ContainsKey(key)) continue;
+                    try { Ready[key] = PaintNow(place, 0); }
                     catch (Exception e) { UnityEngine.Debug.LogWarning($"story backdrop {place}: {e.Message}"); }
                 }
             });
@@ -95,35 +105,39 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The painted backdrop (never the art): the worker's if it's done, else painted now.</summary>
-        public static Texture2D PaintedFor(string place)
+        private static Texture2D PaintedFor(string place, int busStage)
         {
             if (!StoryPlaces.IsKnown(place)) place = StoryPlaces.ShopFloor;
-            if (Painted.TryGetValue(place, out var done)) return done;
-            if (!Ready.TryRemove(place, out var painting))
+            var key = Key(place, busStage);
+            if (Painted.TryGetValue(key, out var done)) return done;
+            if (!Ready.TryRemove(key, out var painting))
             {
                 Prepare();
-                painting = PaintNow(place);
+                painting = PaintNow(place, busStage);
             }
-            return Upload(place, painting);
+            return Upload(key, painting);
         }
 
-        /// <summary>For checks: forgets a painted place (its texture freed), so the next show paints it cold.</summary>
+        /// <summary>For checks: release either kind of backdrop so the next show loads or paints it cold.</summary>
         public static void DebugForget(string place)
         {
-            if (Painted.TryGetValue(place, out var texture)) UnityEngine.Object.Destroy(texture);
-            Painted.Remove(place);
-            Ready.TryRemove(place, out _);
-            if (!Art.TryGetValue(place, out var art) || art == null) LumaOf.Remove(place);
+            var key = Key(place, 0);
+            if (Painted.TryGetValue(key, out var texture)) UnityEngine.Object.Destroy(texture);
+            if (Art.TryGetValue(key, out var art) && art != null) UnityEngine.Object.Destroy(art);
+            Painted.Remove(key);
+            Art.Remove(key);
+            Ready.TryRemove(key, out _);
+            LumaOf.Remove(key);
         }
 
         /// <summary>
         /// The mean brightness (Rec. 709 luma, 0..1) of a place's backdrop over a box of the 1920 × 1080 layout, as drawn (owner
         /// art at <see cref="ArtTint"/>), from its brightness map.
         /// </summary>
-        public static float? Brightness(string place, float x, float y, float w, float h)
+        public static float? Brightness(string place, float x, float y, float w, float h, int busStage = 0)
         {
-            Get(place);
-            if (!LumaOf.TryGetValue(StoryPlaces.IsKnown(place) ? place : StoryPlaces.ShopFloor, out var luma)) return null;
+            Get(place, busStage);
+            if (!LumaOf.TryGetValue(StoryPlaces.IsKnown(place) ? Key(place, busStage) : StoryPlaces.ShopFloor, out var luma)) return null;
             int x0 = Mathf.Clamp(Mathf.FloorToInt(x / 1920 * LumaW), 0, LumaW - 1), x1 = Mathf.Clamp(Mathf.CeilToInt((x + w) / 1920 * LumaW), x0 + 1, LumaW);
             int y0 = Mathf.Clamp(Mathf.FloorToInt(y / 1080 * LumaH), 0, LumaH - 1), y1 = Mathf.Clamp(Mathf.CeilToInt((y + h) / 1080 * LumaH), y0 + 1, LumaH);
             double sum = 0;
@@ -144,13 +158,13 @@ namespace YgoCampaign.Game
             _ = UiTheme.NeonCyan;
         }
 
-        /// <summary>Paints a place (any thread): its pixels, its brightness map, how long it took.</summary>
-        private static Painting PaintNow(string place)
+        /// <summary>Paints a place (any thread): its pixels and brightness map.</summary>
+        private static Painting PaintNow(string place, int busStage)
         {
-            var clock = Stopwatch.StartNew();
-            var canvas = Paint(place);
-            var painting = new Painting { Pixels = canvas.ToPixels(), Luma = canvas.Luma(LumaW, LumaH), Ms = clock.ElapsedMilliseconds };
-            PaintMs[place] = painting.Ms;
+            var canvas = place == StoryPlaces.Bus ? RoadArt.Bus(busStage) : Paint(place);
+            var painting = new Painting { Pixels = canvas.ToPixels(), Luma = canvas.Luma(LumaW, LumaH) };
+            if (place == StoryPlaces.Bus)
+                for (int i = 0; i < painting.Luma.Length; i++) painting.Luma[i] *= BusTint.r;
             return painting;
         }
 
@@ -166,9 +180,10 @@ namespace YgoCampaign.Game
             return Painted[place] = texture;
         }
 
-        private static Texture2D? ArtFor(string place)
+        private static Texture2D? ArtFor(string place, int busStage)
         {
-            if (Art.TryGetValue(place, out var cached)) return cached;
+            var key = Key(place, busStage);
+            if (Art.TryGetValue(key, out var cached)) return cached;
             Texture2D? texture = null;
             foreach (var folder in new[]
                      {
@@ -176,7 +191,7 @@ namespace YgoCampaign.Game
                          Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "art", "backdrops")),
                      })
             {
-                var path = Path.Combine(folder, place + ".png");
+                var path = Path.Combine(folder, key + ".png");
                 if (!File.Exists(path)) continue;
                 byte[] bytes;
                 try { bytes = File.ReadAllBytes(path); }
@@ -184,10 +199,11 @@ namespace YgoCampaign.Game
                 catch (UnauthorizedAccessException) { continue; }
                 var loaded = new Texture2D(2, 2, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
                 if (!loaded.LoadImage(bytes)) { UnityEngine.Object.Destroy(loaded); continue; }
-                texture = FitArt(place, loaded);
+                if (place == StoryPlaces.Bus && busStage >= 2) RoadArt.PrintBusSign(loaded);
+                texture = FitArt(key, loaded);
                 break;
             }
-            return Art[place] = texture;
+            return Art[key] = texture;
         }
 
         /// <summary>

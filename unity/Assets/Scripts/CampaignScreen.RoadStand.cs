@@ -25,9 +25,9 @@ namespace YgoCampaign.Game
             var road = RoadData;
             int stage = p.Road.BusStage;
             var picture = Ui.Box(_roadBody, 40, 10, 960, 540).gameObject.AddComponent<RawImage>();
-            picture.texture = RoadArt.Bus(stage);
+            picture.texture = StoryBackdrops.Get(StoryPlaces.Bus, stage);
             picture.raycastTarget = false;
-            RoadText(_roadBody, 40, 560, 960, 36, stage == 0 ? "Kit's bus, as found: route 9, retired. The sign is stuck on 9 DEPOT."
+            RoadText(_roadBody, 40, 560, 960, 36, stage == 0 ? "Kit's retired route 9 bus. The destination sign is dark."
                 : stage >= Road.MaxBusStage ? "Kit's bus, restored. Every house champion squeezed in for the photo." : $"Kit's bus: stage {stage} of {Road.MaxBusStage}.",
                 TextRole.Body, T.TextSoft);
             RoadText(_roadBody, 1040, 10, 840, 44, "FIX UP THE BUS", TextRole.Heading, T.LibraryGold, strong: true);

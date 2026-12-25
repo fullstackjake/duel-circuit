@@ -545,8 +545,6 @@ namespace YgoCampaign.Game
 
         // ---- Kit's bus ----------------------------------------------------------------------------------------------------
 
-        private static readonly Dictionary<int, Texture2D> Buses = new Dictionary<int, Texture2D>();
-
         /// <summary>The 5×7 dots of the sign's letters.</summary>
         private static readonly Dictionary<char, string[]> Dots = new Dictionary<char, string[]>
         {
@@ -559,15 +557,39 @@ namespace YgoCampaign.Game
             [' '] = new[] { "00000", "00000", "00000", "00000", "00000", "00000", "00000" },
         };
 
+        // The six PNGs share one blank sign. Draw on the loaded copy before StoryBackdrops uploads it.
+        internal static void PrintBusSign(Texture2D picture)
+        {
+            float step = Mathf.Min(picture.width / 1920f, picture.height / 1080f) * 7;
+            float cx = picture.width * (1002f / 1920), cy = picture.height * (1 - 241f / 1080);
+            int radius = Mathf.RoundToInt(step * 0.4f);
+            var amber = Hex("#FFCA56", Color.yellow);
+            const string sign = "9 DEPOT";
+            for (int i = 0; i < sign.Length; i++)
+            {
+                var rows = Dots[sign[i]];
+                for (int r = 0; r < 7; r++)
+                    for (int k = 0; k < 5; k++)
+                    {
+                        if (rows[r][k] != '1') continue;
+                        int x = Mathf.RoundToInt(cx + (6 * i + k - 20) * step);
+                        int y = Mathf.RoundToInt(cy + (3 - r) * step);
+                        for (int dy = -radius; dy <= radius; dy++)
+                            for (int dx = -radius; dx <= radius; dx++)
+                                if (dx * dx + dy * dy <= radius * radius)
+                                    picture.SetPixel(x + dx, y + dy, amber);
+                    }
+            }
+        }
+
         /// <summary>
         /// Kit's bus at a restoration stage (0-5; 960 × 540, the story's backdrop size): a retired route bus at a dusk stop, its
         /// sign stuck on "9 DEPOT". Stage 1 puts poster frames in the windows, 2 lights the sign, 3 new tyres, 4 the Pilot's Log
         /// wall in the back windows, 5 fresh paint, bunting and the photo's flash.
         /// </summary>
-        public static Texture2D Bus(int stage)
+        internal static BackdropCanvas Bus(int stage)
         {
             stage = Mathf.Clamp(stage, 0, Road.MaxBusStage);
-            if (Buses.TryGetValue(stage, out var done) && done != null) return done;
             var c = new BackdropCanvas(StoryBackdrops.Width, StoryBackdrops.Height, Hex("#1E2538", Color.black));
             Color H(string hex) => Hex(hex, Color.magenta);
             // Dusk sky, low hills, the road.
@@ -605,7 +627,7 @@ namespace YgoCampaign.Game
             c.Line(bx + bw - 116, by + 56, bx + bw - 60, by + 136, 3, Color.white, 0.12f);
             c.Rect(bx + bw - 150, by + 14, 140, 32, H("#0B0B0E"));
             var amber = H("#FFB43A");
-            float lit = stage >= 2 ? 1f : 0.35f;
+            float lit = stage >= 2 ? 1f : 0f;
             float dx = bx + bw - 143, dy = by + 19;
             foreach (char ch in "9 DEPOT")
             {
@@ -654,11 +676,7 @@ namespace YgoCampaign.Game
             }
             c.Grain(0, 0, 960, 540, 0.03f, 2.2f, 7);
             c.Finish(0.35f, 0.92f);
-            var pixels = c.ToPixels();
-            var t = new Texture2D(c.W, c.H, TextureFormat.RGBA32, false) { name = "Kit's bus " + stage, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-            t.SetPixels32(pixels);
-            t.Apply(false, true);
-            return Buses[stage] = t;
+            return c;
         }
     }
 }

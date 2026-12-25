@@ -4933,10 +4933,18 @@ namespace YgoCampaign.Game
             // Bosses face off on their mats (pictures from art/mats where there are some).
             var pairs = new[] { ("vera", "warriors", "burning-abyss"), ("gouki", "gouki", "maliss"), ("true-draco", "true-draco", "unchained"),
                 ("dragon-ruler", "dragon-ruler", "altergeist"), ("infernity", "infernity", "branded-despia"), ("burning-abyss", "burning-abyss", "ishizu-tearlaments") };
-            foreach (var (bottom, bottomDeck, top) in pairs)
+            // Each new mat appears once in each orientation. Some characters use a differently named deck.
+            var newMats = new[] { "rookie-ryo", "tink", "hollis", "yummy", "danger-dark-world",
+                "tenpai-dragon", "elfnote", "spright", "k9-vanquish-soul", "ishizu-tearlaments" };
+            string DeckFor(string id) => id switch
+            {
+                "rookie-ryo" => "classic", "tink" => "gadgets", "hollis" => "stall-burn", _ => id
+            };
+            var rotations = newMats.Select((id, i) => (id, DeckFor(id), newMats[(i + 1) % newMats.Length]));
+            foreach (var (bottom, bottomDeck, top) in pairs.Concat(rotations))
             {
                 _pickCharacter[0] = Find(bottom); _pickDeck[0] = bottomDeck;
-                _pickCharacter[1] = Find(top); _pickDeck[1] = top;
+                _pickCharacter[1] = Find(top); _pickDeck[1] = DeckFor(top);
                 seed = 3;
                 NewDuel();
                 _paused = false;
@@ -4944,7 +4952,23 @@ namespace YgoCampaign.Game
                 yield return new WaitForSecondsRealtime(2.5f);
                 yield return new WaitForEndOfFrame();
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"mat-{bottom}-vs-{top}.png"));
-                Report($"{bottom} vs {top}: pictures {(Playmat.LoadCustom(bottom) != null ? "yes" : "no")}/{(Playmat.LoadCustom(top) != null ? "yes" : "no")}", true);
+                bool near = Playmat.LoadCustom(bottom) != null, far = Playmat.LoadCustom(top) != null;
+                Report($"{bottom} vs {top}: pictures {(near ? "yes" : "no")}/{(far ? "yes" : "no")}",
+                    near && far && _view.PortraitId(0) == bottom && _view.PortraitId(1) == top);
+                if (top == "tink" || top == "hollis")
+                {
+                    _paused = true;
+                    foreach (var kind in new[] { "summon", "hit", "danger" })
+                    {
+                        var face = BoardView.Expression(kind);
+                        _view.React(1, kind, "");
+                        yield return new WaitForSecondsRealtime(0.45f);
+                        yield return new WaitForEndOfFrame();
+                        ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"face-{top}-{face}.png"));
+                        Report($"{top} reacts to {kind} with {face}", _view.LastReaction.StartsWith($"1:{kind}:")
+                            && Portraits.Get($"{top}_{face}") != null);
+                    }
+                }
             }
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();

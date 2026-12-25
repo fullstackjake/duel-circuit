@@ -361,7 +361,8 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/weekend.txt` | Gus's Weekend Cup: its seats, rounds and top four, the rooms with their entry, pay and packs, the first-title tokens and the sweep pack. The top of the file explains the format; [details below](#the-weekend-cup-data). A missing file or a problem in a block turns only the cup off |
 | `campaign/gem-tiers.txt` | The Grading Desk's gem tiers: which printings are tier A or B. The harness writes it; [details below](#the-grading-desks-gem-tiers-data). A missing file makes every printing tier C |
 | `campaign/road.txt` | The Borrowed Road: its deck pool, towns, house champions, posters, boons, bus stages, fares, ranks, Mabel's souvenirs, the keepsake rewards and Kit's lines. The top of the file explains the format; [details below](#the-borrowed-roads-data). A missing file shuts the mode, and nothing else changes |
-| `art/backdrops/<place>.png` | A picture for a story scene's place, instead of the one painted in code (none ship yet) |
+| `art/backdrops/<place>.png` | Story backgrounds use 16:9 PNGs at 1920 × 1080 or larger. The game dims them to 62% and draws a fallback when a file is missing. |
+| `art/backdrops/bus-0.png` through `bus-5.png` | Kit’s six restoration stages appear in both story scenes and the Road. Each missing stage has its own fallback. Leave the sign blank and centred at (1002, 241) on a 1920 × 1080 canvas. From stage 2 the game draws “9 DEPOT” there. A single `bus.png` is ignored. |
 | `art/coin/you.png`, `them.png` | The coin toss's two faces |
 
 A story line is `<speaker>: <text>`, where the speaker is a character id, `partner`, or `-` for narration:
