@@ -138,8 +138,10 @@ namespace YgoCampaign.Game
         /// <summary>The newest LpHit of <paramref name="p"/> (the lethal one, just started) fades instead of landing in the chip.</summary>
         private void MarkLethalHit(int p)
         {
+            // Only a hit started on this frame (StartHit runs in the same callback, just before): if StartHit threw, there is
+            // none, and an older number of this plate lands as usual.
             for (int i = _hits.Count - 1; i >= 0; i--)
-                if (_hits[i].Player == p)
+                if (_hits[i].Player == p && _hits[i].Start == Time.unscaledTime)
                 {
                     var hit = _hits[i];
                     hit.Lethal = true;

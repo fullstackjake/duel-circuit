@@ -1841,10 +1841,29 @@ namespace YgoCampaign.Game
                 var why = kind == DuelEventKind.Damage && inBattle ? LpChange.Battle : LpChange.None;
                 AtTime(delay, () =>
                 {
-                    _board.StartHit(player, kind, amount, why, Tempo);
-                    if (!lethal) return;
-                    _board.FinalBlowContact(player, Tempo);
-                    Started?.Invoke("defeat");
+                    // The final blow's contact runs even if StartHit throws: else the plate would stay Pending, in colour at
+                    // 0 LP. A NullReference/MissingReference (the board redrawn underneath it) is dropped here as Run drops a
+                    // tween's, also at delay 0, where AtTime runs this inside Play, outside Run's catch; any other exception
+                    // goes on after contact. `fbnofinally`: a check's mutant keeps the old order (contact only after StartHit
+                    // returns, no catch).
+                    if (!lethal || BoardView.DebugStage1Mutant == "fbnofinally")
+                    {
+                        _board.StartHit(player, kind, amount, why, Tempo);
+                        if (!lethal) return;
+                        _board.FinalBlowContact(player, Tempo);
+                        Started?.Invoke("defeat");
+                        return;
+                    }
+                    try { _board.StartHit(player, kind, amount, why, Tempo); }
+                    catch (Exception ex) when (ex is MissingReferenceException || ex is NullReferenceException)
+                    {
+                        if (DebugBadges) Debug.Log($"lethal hit's number dropped: {ex.GetType().Name}: {ex.Message.Split('\n')[0]}\n{ex.StackTrace?.Split('\n').FirstOrDefault()}");
+                    }
+                    finally
+                    {
+                        _board.FinalBlowContact(player, Tempo);
+                        Started?.Invoke("defeat");
+                    }
                 });
             }
             // Hit effects, Gentle (JAK-96): a hit neither shakes the board nor flashes the screen. Nothing else of it changes.

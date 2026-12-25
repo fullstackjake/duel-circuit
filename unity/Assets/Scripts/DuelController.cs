@@ -5286,6 +5286,10 @@ namespace YgoCampaign.Game
             var ran = new List<string>();
             if (BoardStageOn(rowFilter, "S1")) { ran.Add("S1"); yield return BoardStage1Rows(folder, Report); }
             if (BoardStageOn(rowFilter, "S1", "S1b")) { ran.Add("S1b"); yield return BoardStage1bRows(folder, Report); } // U2's (DuelController.BoardCheck.Stage1b)
+            // A filtered run that skips S1b: leave the board as S1b leaves it for the stages after it, its decision list hidden
+            // (S1-8a ends on ShowChoices(null)). Else the opening duel's first decision stays up, and S3-7c reads it as the new
+            // duel's prompt ("prompt SHOWN" at 0 steps), a FAIL no full run has.
+            if (rowFilter != null && !ran.Contains("S1b")) _view.ShowChoices(null, false);
             if (BoardStageOn(rowFilter, "S2")) { ran.Add("S2"); yield return BoardStage2Rows(folder, Report); } // JAK-95 stage 2's (DuelController.BoardCheck.Stage2)
             if (BoardStageOn(rowFilter, "S3", "S3a")) { ran.Add("S3a"); yield return BoardStage3aRows(folder, Report); } // JAK-96 stage 3's: the setting, Settings, the chooser (.Stage3a)
             if (BoardStageOn(rowFilter, "S3", "S3b")) { ran.Add("S3b"); yield return BoardStage3bRows(folder, Report); } // on the cards: the stat plate, set labels, action tags (.Stage3b)

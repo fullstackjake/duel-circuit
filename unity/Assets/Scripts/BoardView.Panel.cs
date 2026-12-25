@@ -798,12 +798,17 @@ namespace YgoCampaign.Game
             return min / Mathf.Max(0.0001f, text.pixelsPerUnit);
         }
 
+        /// <summary>For checks (JAK-23's FB-11e): the next <see cref="StartHit"/> throws a NullReferenceException (as a hit
+        /// drawn on a board redrawn underneath it can), once; the switch clears itself.</summary>
+        internal static bool DebugHitThrows;
+
         /// <summary>
         /// A hit (Damage, Cost or Recover) reaches player <paramref name="p"/>'s plate: its number, big at the chip's place,
         /// holds, then shrinks onto the chip (all x <paramref name="tempo"/>); the chip shows it when it lands (<see cref="LandHit"/>).
         /// </summary>
         public void StartHit(int p, DuelEventKind kind, int amount, LpChange why, float tempo)
         {
+            if (DebugHitThrows) { DebugHitThrows = false; throw new NullReferenceException("DebugHitThrows (a check's)"); }
             if (p is not (0 or 1) || amount <= 0 || _plateRoot[p] == null) return;
             if (DebugStage1Mutant != "keepold") ClearLpNumbers(p); // the new hit is the news: the old number and chip go
             why = HitReason(p, kind, why);

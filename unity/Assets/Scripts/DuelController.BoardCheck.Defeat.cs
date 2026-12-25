@@ -35,7 +35,7 @@ namespace YgoCampaign.Game
         {
             ("fbabove", "FB-1"), ("fbinportrait", "FB-1"), ("fbraycast", "FB-2"), ("fbnotag", "FB-3b"), ("fbanyhit", "FB-4"), ("fbcost", "FB-4"),
             ("fbcalm", "FB-5"), ("fbkeep", "FB-6, FB-11c"), ("fbfirstseat", "FB-7b"), ("fbpartner", "FB-8"), ("fbposter", "FB-9"), ("fbhold", "FB-10a"),
-            ("fbdouble", "FB-11b"), ("fbnopending", "FB-11d"), ("fbtagout", "FB-12"), ("fbfloor", "FB-13a"), ("fballoc", "FB-14"),
+            ("fbdouble", "FB-11b"), ("fbnopending", "FB-11d"), ("fbnofinally", "FB-11e"), ("fbtagout", "FB-12"), ("fbfloor", "FB-13a"), ("fballoc", "FB-14"),
             ("fbrandom", "FB-15"), ("fbgentlebold", "FB-16b"),
             ("fbnoclip", "FB-13b"), ("fbgentlefar", "FB-16b"), ("fbnosettle", "FB-6"), ("fbnolpreset", "FB-6"),
         };
@@ -972,6 +972,79 @@ namespace YgoCampaign.Game
                     Report($"FB-11d a 0.1 s roll: LP shown 0 at {zeroAt:0.000} s, contact at {contact:0.000} s, {between} frames between"
                            + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""), problems.Count == 0);
                     yield return Wait(2.2f);
+                }
+                // (e) A lethal hit whose StartHit throws (BoardView.DebugHitThrows: the next StartHit throws a NullReferenceException
+                // once, then clears itself): contact still runs (it is in a finally), so the plate shatters and comes to rest, DEFEATED
+                // and LP 0, not left Pending for good. Twice: the lethal hit alone (its batch's first event: delay 0, so its callback
+                // runs inside BoardFx.Play) and as a batch's second hit (500 then 1900: delayed, so it runs in BoardFx.Run). The throw
+                // must not leave BoardFx.Play. The switch is cleared on every exit path.
+                {
+                    var problems = new List<string>();
+                    var did = new List<string>();
+                    SetTempo(1);
+                    foreach (bool delayed in new[] { false, true })
+                    {
+                        string which = delayed ? "the second hit of 500 then 1900" : "a lone hit of 2400";
+                        int n0 = st.Contacts.Count, c0 = _view.DebugDefeatContacts(0);
+                        bool fired = false, shattered = false;
+                        string? escaped = null;
+                        DefeatPhase atEnd = DefeatPhase.None, seen = DefeatPhase.None;
+                        var phases = new List<string>();
+                        try
+                        {
+                            yield return Begin(1, 2400, 8000);
+                            float start = Time.unscaledTime;
+                            try
+                            {
+                                if (delayed)
+                                {
+                                    _view.Render(StageBoard(4, 1, Battle, 0, 8000, why0: LpChange.Battle), deferTurnDisplay: true);
+                                    // the first hit's StartHit runs at once, in Play: the switch goes on just after it
+                                    fx.Play(new[] { Hit(DuelEventKind.Damage, 0, 500), Hit(DuelEventKind.Damage, 0, 1900) });
+                                    BoardView.DebugHitThrows = true;
+                                }
+                                else
+                                {
+                                    BoardView.DebugHitThrows = true;
+                                    Strike(0, 2400);
+                                }
+                            }
+                            catch (Exception ex) { escaped = $"{ex.GetType().Name} ({ex.Message})"; }
+                            for (var until = start + (delayed ? 0.55f : 0) + FinalBlowTiming.End + 0.6f; Time.unscaledTime < until;)
+                            {
+                                if (!BoardView.DebugHitThrows) fired = true;
+                                var ph = D(0).Phase;
+                                if (ph != seen) { phases.Add($"{ph} at {Time.unscaledTime - start:0.00} s"); seen = ph; }
+                                if (ph == DefeatPhase.Shattering && ContactsSince(n0, 0) > 0) shattered = true;
+                                yield return null;
+                            }
+                            if (!BoardView.DebugHitThrows) fired = true;
+                            atEnd = D(0).Phase;
+                        }
+                        finally
+                        {
+                            BoardView.DebugHitThrows = false;
+                        }
+                        int k = ContactsSince(n0, 0), hook = _view.DebugDefeatContacts(0) - c0;
+                        var e = D(0);
+                        var word = DefeatWord(0);
+                        bool defeated = e.TagAlpha > 0.99f && word != null && word.isActiveAndEnabled;
+                        int lp = ShownLp(0);
+                        string bad0 = $"{which}: ";
+                        if (escaped != null) problems.Add(bad0 + $"the throw left BoardFx.Play to its caller: {escaped}");
+                        if (!fired) problems.Add(bad0 + "the switch never fired (no StartHit ran)");
+                        if (k != 1 || hook != 1) problems.Add(bad0 + $"{k} contacts (DebugDefeatContacts +{hook}; want 1)");
+                        if (!shattered) problems.Add(bad0 + "never Shattering after contact");
+                        if (atEnd != DefeatPhase.Still) problems.Add(bad0 + $"phase {atEnd} at the transient's end (want Still)");
+                        if (!defeated) problems.Add(bad0 + $"DEFEATED not shown (tag {e.TagAlpha:0.00})");
+                        if (lp != 0) problems.Add(bad0 + $"LP shown {lp}");
+                        did.Add($"{which}: " + (atEnd == DefeatPhase.Pending ? "the plate stayed Pending (colour, no DEFEATED)" : $"the plate went {string.Join(", ", phases)}")
+                                + $", {k} contact (DebugDefeatContacts +{hook}), DEFEATED {(defeated ? "shown" : "not shown")}, LP {lp}, the switch {(fired ? "fired" : "never fired")}"
+                                + (escaped != null ? ", the throw left Play" : ""));
+                        yield return Wait(0.5f);
+                    }
+                    Report($"FB-11e a lethal hit whose StartHit throws once (DebugHitThrows; cleared after): {string.Join("; ", did)}"
+                           + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""), problems.Count == 0);
                 }
             }
 
