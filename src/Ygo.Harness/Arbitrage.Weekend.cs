@@ -44,7 +44,7 @@ public static partial class Arbitrage
     };
 
     /// <summary>D13's tolerance (a weekend), floor (DP an hour, the par player at 10-minute duels), ceilings (the strong at 5) and the best case's fail line.</summary>
-    private const int D13Tolerance = 60, D13Floor = 2000, D13Ceiling = 5000, D13EndGameCeiling = 10000, D13BestFail = 10000;
+    private const int D13Tolerance = 60, D13Floor = AverageFloor, D13Ceiling = AverageCeiling, D13EndGameCeiling = EndGameCeiling, D13BestFail = 10000;   // the bands: Arbitrage.cs (JAK-155)
     /// <summary>The end-game band's rooms (owner, 2026-12-24, W2): their strong player's ceiling is 10,000 an hour.</summary>
     private static readonly HashSet<string> D13EndGameRooms = new() { "master", "gauntlet", "library" };
 

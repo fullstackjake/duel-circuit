@@ -25,6 +25,11 @@ namespace Ygo.Harness;
 /// attack's cost. Break: answer.</item>
 /// <item>The bounce guard alone: an attack whose cost can't be paid (a test card's attack cost that never pays) is taken back
 /// each time; the CPU must stop declaring it. Break: bounce.</item>
+/// <item>JAK-124, a character without the planner (skill 0.7) weighs an attack's cost: Hydra Viper or Panther Warrior
+/// doesn't Tribute Mobius the Frost Monarch (2,400 ATK) for damage that doesn't win, but does when it wins (4,000 LP), still pays
+/// with Dupe Frog, and never pays with the attacker itself (a test card whose cost may Tribute it). At skill 1.0 with no planner
+/// the attacker still pays with itself, and the bounce guard names it (it said "with 0" before). These have no `--break`:
+/// they fail on the build before JAK-124.</item>
 /// <item>A real c2008 rating duel (pools 36 and 45, game 2, seed 43635830; it hit 6,000 prompts with the Gardnas): it ends with
 /// a winner, and the planner's rollouts one at a time and eight at a time give byte-identical answer logs.</item>
 /// </list>
@@ -33,7 +38,10 @@ namespace Ygo.Harness;
 public static class CpuLoopTest
 {
     private const uint Stone = 13039848, HydraViper = 37869028, DupeFrog = 46239604, GhostGardna = 59965151, SummonedSkull = 70781052,
-        Sakuretsu = 56120475, GeminiElf = 69140098, MetalReflectSlime = 26905245,
+        Sakuretsu = 56120475, GeminiElf = 69140098, MetalReflectSlime = 26905245, Mobius = 4929256, PantherWarrior = 42035044,
+        Colosseum = 32391631, AssaultCarrier = 56790702, Gearfried = 423705, Falcon = 82199284, Alba = 93053159, ThoughtRuler = 70780151,
+        InsectQueen = 91512835, BulletTrain = 52481437, MightyStriker = 32480825, NashKnight = 34876719 /* Aqua Xyz, 1,700 ATK */,
+        SelfTribute = 11091375 /* Luster Dragon, given an attack cost that may Tribute any monster, itself included */,
         Bouncer = 91152256 /* Celtic Guardian, given an attack cost that never pays */,
         Activator = 15025844 /* Mystical Elf, given a Battle Phase quick effect whose activation asks a select-unselect first */,
         BattleEnder = 32452818 /* Beaver Warrior, given a select-unselect at the end of its controller's Battle Phase, no chain */;
@@ -50,6 +58,22 @@ public static class CpuLoopTest
 
     private static readonly Dictionary<uint, string> TestScripts = new()
     {
+        [SelfTribute] = @"local s,id=GetID()
+function s.initial_effect(c)
+	local e1=Effect.CreateEffect(c)
+	e1:SetType(EFFECT_TYPE_SINGLE)
+	e1:SetCode(EFFECT_ATTACK_COST)
+	e1:SetCost(function(e,c,tp) return Duel.CheckReleaseGroup(tp,nil,1,nil) end)
+	e1:SetOperation(function(e,tp,eg,ep,ev,re,r,rp)
+		if Duel.IsAttackCostPaid()~=2 then
+			Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_RELEASE)
+			local tc=Duel.GetReleaseGroup(tp):SelectUnselect(Group.CreateGroup(),tp,Duel.IsAttackCostPaid()==0,Duel.IsAttackCostPaid()==0)
+			if tc then Duel.Release(tc,REASON_COST) Duel.AttackCostPaid() else Duel.AttackCostPaid(2) end
+		end
+	end)
+	c:RegisterEffect(e1)
+end
+",
         [Bouncer] = @"local s,id=GetID()
 function s.initial_effect(c)
 	local e1=Effect.CreateEffect(c)
@@ -141,11 +165,16 @@ end
         public readonly List<(uint attacker, uint target)> Attacks = new();
         public TurnPlanner? Planner;
         public Duel? Duel;
+        public DuelContext? Context;
+        /// <summary>The defender's (seat 0's) LP.</summary>
+        public int DefenderLp => Context!.Board.Players[0].LifePoints;
+        public bool OnField(uint code) => Duel!.QueryLocation(1, Location.MZone).Any(c => c?.Code == code);
         public bool Said(string text) => Log.Any(l => l.Contains(text));
     }
 
     private sealed record Case(string Name, string[] Guards, PlacedCard[] Setup, bool Planner, Func<Seen, string?> Expect,
-        Func<DuelContext, Func<Prompt, byte[]?>>? Cpu = null, Func<DuelContext, Func<Prompt, byte[]?>>? Defender = null);
+        Func<DuelContext, Func<Prompt, byte[]?>>? Cpu = null, Func<DuelContext, Func<Prompt, byte[]?>>? Defender = null,
+        double Skill = 1.0, uint Lp = 8000);
 
     public static int Run(ICardDataProvider cards, IScriptProvider scripts, string[]? args = null)
     {
@@ -263,7 +292,126 @@ end
                 new[] { new PlacedCard(1, Bouncer, Location.MZone, 2) }, false,
                 s => s.Said("doesn't declare the attack with Celtic Guardian again") ? null : "the bounce guard never spoke"),
         };
-        foreach (var c in cases) bad += SetBoard(cards, scripts, c) ? 0 : 1;
+        // JAK-124: the plain bot (skill 0.7, no planner) weighs what an attack's cost takes.
+        const double Plain = 0.7;
+        // The weigh rows: --break weigh (always pay) makes the Mobius rows fail; they also fail on the build before JAK-124.
+        var weigh = new[] { "weigh", "pay" };
+        var payOnly = new[] { "pay" };
+        var hydraMobius = new[] { new PlacedCard(1, HydraViper, Location.MZone, 2), new PlacedCard(1, Mobius, Location.MZone, 1) };
+        var pantherMobius = new[] { new PlacedCard(1, PantherWarrior, Location.MZone, 2), new PlacedCard(1, Mobius, Location.MZone, 1) };
+        string? KeepsMobius(Seen s, uint attacker, string name) =>
+            !s.Attacks.Any(a => a.attacker == Mobius) ? "Mobius never attacked"
+            : s.Attacks.Any(a => a.attacker == attacker) ? $"{name} attacked (it paid with Mobius)"
+            : !s.OnField(Mobius) ? "Mobius is gone"
+            : s.DefenderLp != 8000 - 2400 ? $"the defender has {s.DefenderLp} LP, not 5600"
+            : !s.Said($"calls off the attack with {name}: doesn't pay its cost") ? $"no \"calls off the attack with {name}: doesn't pay its cost\"" : null;
+        string? Lethal(Seen s) =>
+            !s.Attacks.Any(a => a.attacker == HydraViper) ? "Hydra Viper never attacked"
+            : s.OnField(Mobius) ? "Mobius is still on the field"
+            : !s.Said("pays the attack's cost with Mobius") ? "no \"pays the attack's cost with Mobius\""
+            : s.DefenderLp > 0 ? $"the defender still has {s.DefenderLp} LP" : null;
+        var costCases = new[]
+        {
+            new Case("(skill 0.7) doesn't Tribute Mobius for Hydra Viper's 1,800 damage (8,000 LP)", weigh, hydraMobius, false,
+                s => KeepsMobius(s, HydraViper, "Hydra Viper"), Skill: Plain),
+            new Case("(skill 0.7) doesn't Tribute Mobius for Panther Warrior's 2,000 damage (8,000 LP)", weigh, pantherMobius, false,
+                s => KeepsMobius(s, PantherWarrior, "Panther Warrior"), Skill: Plain),
+            new Case("(skill 0.7) Tributes Mobius for Hydra Viper's lethal attack (4,000 LP)", payOnly, hydraMobius, false, Lethal,
+                Skill: Plain, Lp: 4000),
+            new Case("(skill 0.7) pays Hydra Viper's attack cost (Dupe Frog) and attacks", payOnly, hydra, false, HydraPaid, Skill: Plain),
+            new Case("(skill 0.7) doesn't Tribute its attacker to its own attack cost", new[] { "JAK-124", "pay" },
+                new[] { new PlacedCard(1, SelfTribute, Location.MZone, 2) }, false,
+                s => !s.OnField(SelfTribute) ? "Luster Dragon Tributed itself"
+                    : s.Said("pays the attack's cost") ? "it paid the attack's cost"
+                    : !s.Said("calls off the attack with Luster Dragon: doesn't pay its cost (only Luster Dragon itself") ? "no \"calls off the attack with Luster Dragon ... only Luster Dragon itself\"" : null,
+                Skill: Plain),
+            new Case("(skill 1.0, no planner) names an attacker that paid with itself in the bounce guard's line", new[] { "JAK-124", "pay", "bounce" },
+                new[] { new PlacedCard(1, SelfTribute, Location.MZone, 2) }, false,
+                s => s.Said("doesn't declare the attack with 0 again") ? "the line says \"with 0\""
+                    : !s.Said("doesn't declare the attack with Luster Dragon (it has left the field) again") ? "no \"doesn't declare the attack with Luster Dragon (it has left the field) again\"" : null),
+        };
+        // JAK-124's review: the CPU declines a cost only when it is sure the trade is bad; otherwise it pays as before.
+        string? Attacked(Seen s, uint attacker, string name, int lp) =>
+            !s.Attacks.Any(a => a.attacker == attacker) ? $"{name} never attacked"
+            : s.DefenderLp != lp ? $"the defender has {s.DefenderLp} LP, not {lp}"
+            : s.Said("calls off the attack") ? "it called an attack off" : null;
+        var sure = new[] { "JAK-124 review" };
+        var reviewCases = new[]
+        {
+            new Case("(skill 0.7) pays Hydra Viper's cost under Savage Colosseum (a forced attack) and the turn ends", new[] { "forced" },
+                new[] { hydraMobius[0], hydraMobius[1], new PlacedCard(1, Colosseum, Location.SZone, 5) }, false,
+                s => !s.Attacks.Any(a => a.attacker == HydraViper) ? "Hydra Viper never attacked" : s.OnField(Mobius) ? "Mobius is still on the field" : null,
+                Skill: Plain),
+            new Case("(skill 0.7) Gearfried attacks, then Panther Warrior Tributes it for lethal (3,500 LP)", new[] { "turnlong", "weigh" },
+                new[] { new PlacedCard(1, PantherWarrior, Location.MZone, 2), new PlacedCard(1, Gearfried, Location.MZone, 1) }, false,
+                s => s.DefenderLp > 0 ? $"the defender still has {s.DefenderLp} LP" : !s.Attacks.Any(a => a.attacker == PantherWarrior) ? "Panther Warrior never attacked" : null,
+                Skill: Plain, Lp: 3500),
+            new Case("(skill 0.7) pays Hydra Viper's cost (Dupe Frog) against a face-down Gemini Elf and destroys it", sure,
+                new[] { hydra[0], hydra[1], new PlacedCard(0, GeminiElf, Location.MZone, 2, Position.FaceDownDefense) }, false,
+                s => !s.Attacks.Any(a => a.attacker == HydraViper) ? "Hydra Viper never attacked"
+                    : s.Duel!.QueryLocation(0, Location.MZone).Any(c => c?.Code == GeminiElf) ? "Gemini Elf is still there" : null,
+                Skill: Plain),
+            new Case("(skill 0.7) banishes Summoned Skull from the GY for D.D. Assault Carrier's 2,500", sure,
+                new[] { new PlacedCard(1, AssaultCarrier, Location.MZone, 2), new PlacedCard(1, SummonedSkull, Location.Grave, 0) }, false,
+                s => Attacked(s, AssaultCarrier, "D.D. Assault Carrier", 8000 - 2500), Skill: Plain),
+            new Case("(skill 0.7) returns Mobius to the hand for Mist Valley Falcon's 2,000 (the card isn't lost)", sure,
+                new[] { new PlacedCard(1, Falcon, Location.MZone, 2), new PlacedCard(1, Mobius, Location.MZone, 1) }, false,
+                s => Attacked(s, Falcon, "Mist Valley Falcon", 8000 - 2400 - 2000), Skill: Plain),
+            new Case("(skill 0.7) sends an Extra Deck monster for Alba System Dogmatikalamity's 4,500", sure,
+                new[] { new PlacedCard(1, Alba, Location.MZone, 2), new PlacedCard(1, ThoughtRuler, Location.Extra, 0) }, false,
+                s => Attacked(s, Alba, "Alba System Dogmatikalamity", 8000 - 4500), Skill: Plain),
+            new Case("(skill 0.7) Tributes a Giant Soldier of Stone for Insect Queen's attack", sure,
+                new[] { new PlacedCard(1, InsectQueen, Location.MZone, 2), new PlacedCard(1, Stone, Location.MZone, 1, Position.FaceUpDefense) }, false,
+                s => !s.Attacks.Any(a => a.attacker == InsectQueen) ? "Insect Queen never attacked" : s.OnField(Stone) ? "the Stone is still there" : null, Skill: Plain),
+            new Case("(skill 0.7) pays both cards of Super Express Bullet Train's cost and attacks", sure,
+                new[] { new PlacedCard(1, BulletTrain, Location.MZone, 2), new PlacedCard(1, Stone, Location.MZone, 1, Position.FaceUpDefense),
+                        new PlacedCard(1, Stone, Location.MZone, 3, Position.FaceUpDefense) }, false,
+                s => !s.Attacks.Any(a => a.attacker == BulletTrain) ? "Super Express Bullet Train never attacked"
+                    : s.OnField(Stone) ? "a Stone is still there" : s.DefenderLp != 8000 - 3000 ? $"the defender has {s.DefenderLp} LP" : null, Skill: Plain),
+        };
+        // JAK-124's test pass: wordings, the lethal sum, a Spell/Trap as the cost, the two-card cost at skill 1.0.
+        var hydraNash = new[]
+        {
+            new PlacedCard(1, HydraViper, Location.MZone, 2), new PlacedCard(1, NashKnight, Location.MZone, 1),
+            new PlacedCard(1, Stone, Location.MZone, 3),
+        };
+        var passCases = new[]
+        {
+            new Case("(skill 0.7) Tributes T.G. Mighty Striker for Panther Warrior (it gains from going: \"sent from your Monster Zone to the GY\")", sure,
+                new[] { new PlacedCard(1, PantherWarrior, Location.MZone, 2), new PlacedCard(1, MightyStriker, Location.MZone, 1) }, false,
+                s => !s.Attacks.Any(a => a.attacker == PantherWarrior) ? "Panther Warrior never attacked" : s.OnField(MightyStriker) ? "Mighty Striker is still there"
+                    : s.Said("calls off the attack") ? "it called an attack off" : null, Skill: Plain),
+            new Case("(skill 0.7) Hydra Viper, first to attack, Tributes N.As.H. Knight: lethal with the Stone's 1,300 (3,100 LP)", new[] { "sum" }, hydraNash, false,
+                s => s.Attacks.FirstOrDefault().attacker != HydraViper ? "Hydra Viper wasn't the first to attack"
+                    : s.DefenderLp > 0 ? $"the defender still has {s.DefenderLp} LP" : null, Skill: Plain, Lp: 3100),
+            // 1 short at its first declaration: it keeps the Knight then; once the Knight and the Stone have attacked, Hydra
+            // Viper is weighed again and Tributes the Knight for the last 101 (the call-off lasts only until another attack).
+            new Case("(skill 0.7) Hydra Viper keeps N.As.H. Knight at first when it falls 1 short with the Stone (3,101 LP)", new[] { "JAK-124" }, hydraNash, false,
+                s => s.Log.FirstOrDefault(l => l.Contains("Hydra Viper") && (l.Contains("pays the attack's cost") || l.Contains("calls off the attack"))) is not string first
+                        ? "Hydra Viper's cost was never weighed"
+                    : !first.Contains("calls off the attack with Hydra Viper") ? "its first declaration paid: " + first
+                    : s.Attacks.FirstOrDefault().attacker == HydraViper ? "Hydra Viper attacked first"
+                    : s.DefenderLp > 0 ? $"the defender still has {s.DefenderLp} LP (no lethal after the others attacked)" : null, Skill: Plain, Lp: 3101),
+            new Case("(skill 0.7) doesn't send Mobius and a set Sakuretsu Armor for Super Express Bullet Train's 3,000", new[] { "weigh" },
+                new[] { new PlacedCard(1, BulletTrain, Location.MZone, 2), new PlacedCard(1, Mobius, Location.MZone, 1),
+                        new PlacedCard(1, Sakuretsu, Location.SZone, 0, Position.FaceDownDefense) }, false,
+                s => s.Attacks.Any(a => a.attacker == BulletTrain) ? "Super Express Bullet Train attacked"
+                    : !s.OnField(Mobius) ? "Mobius is gone"
+                    : !s.Duel!.QueryLocation(1, Location.SZone).Any(c => c?.Code == Sakuretsu) ? "Sakuretsu Armor is gone"
+                    : !s.Log.Any(l => l.Contains("calls off the attack with Super Express Bullet Train") && l.Contains("Mobius the Frost Monarch") && l.Contains("Sakuretsu Armor"))
+                        ? "the call-off didn't price both cards" : null, Skill: Plain),
+            new Case("(skill 0.7) sends a Stone and a set Sakuretsu Armor for Super Express Bullet Train's 3,000", sure,
+                new[] { new PlacedCard(1, BulletTrain, Location.MZone, 2), new PlacedCard(1, Stone, Location.MZone, 1, Position.FaceUpDefense),
+                        new PlacedCard(1, Sakuretsu, Location.SZone, 0, Position.FaceDownDefense) }, false,
+                s => !s.Attacks.Any(a => a.attacker == BulletTrain) ? "Super Express Bullet Train never attacked"
+                    : s.OnField(Stone) ? "the Stone is still there"
+                    : s.Duel!.QueryLocation(1, Location.SZone).Any(c => c?.Code == Sakuretsu) ? "Sakuretsu Armor is still there" : null, Skill: Plain),
+            new Case("(skill 1.0, no planner) pins the two-card cost: both Stones go to Super Express Bullet Train first (5,000 LP)", new[] { "pay" },
+                new[] { new PlacedCard(1, BulletTrain, Location.MZone, 2), new PlacedCard(1, Stone, Location.MZone, 1), new PlacedCard(1, Stone, Location.MZone, 3) }, false,
+                s => s.Attacks.FirstOrDefault().attacker != BulletTrain ? "Super Express Bullet Train wasn't the first to attack"
+                    : s.OnField(Stone) ? "a Stone is still there" : s.DefenderLp != 8000 - 3000 ? $"the defender has {s.DefenderLp} LP, not 5000" : null),
+        };
+        foreach (var c in cases.Concat(costCases).Concat(reviewCases).Concat(passCases)) bad += SetBoard(cards, scripts, c) ? 0 : 1;
         bad += RealDuel(cards, scripts) ? 0 : 1;
         Console.WriteLine(bad == 0 ? "cpu loop test: all passed" : $"cpu loop test: {bad} failed");
         return bad == 0 ? 0 : 1;
@@ -275,15 +423,15 @@ end
         while (filler.Main.Count < 40) filler.Main.Add(Stone);
         var recipe = new DuelRecipe
         {
-            Cards = cards, Scripts = scripts, Settings = new DuelSettings { Flags = DuelFlags.ModeMR5 | AttackFirstTurn, Seed = 23, StartingHand = 0, FirstPlayer = 1 },
+            Cards = cards, Scripts = scripts, Settings = new DuelSettings { Flags = DuelFlags.ModeMR5 | AttackFirstTurn, Seed = 23, StartingHand = 0, FirstPlayer = 1, StartingLP = c.Lp },
             Deck0 = filler, Deck1 = filler.Clone(),
         };
         recipe.Setup.AddRange(c.Setup);
         using var duel = recipe.Create();
         var context = new DuelContext(duel, cards);
         var answers = new ResponseLog();
-        var seen = new Seen { Duel = duel };
-        var style = new Personality { Name = "CPU", Skill = 1.0 };
+        var seen = new Seen { Duel = duel, Context = context };
+        var style = new Personality { Name = "CPU", Skill = c.Skill };
         TurnPlanner.PeakConcurrentRollouts = 0;
         if (c.Planner) seen.Planner = new TurnPlanner(recipe, answers, style, () => null);
         IDuelist cpu = new SmartDuelist("CPU", 3, context, s => seen.Log.Add("> " + s), style, null, seen.Planner);

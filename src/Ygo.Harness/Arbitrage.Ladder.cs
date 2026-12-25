@@ -13,7 +13,7 @@ namespace Ygo.Harness;
 public static partial class Arbitrage
 {
     /// <summary>The ladder's loops; the number that fail (0: none is DP-positive or over the cap).</summary>
-    public static int LadderLoops(string root, List<Personality> roster, Circuits circuits, Library library, Ladder ladder, string? load = null)
+    public static int LadderLoops(string root, List<Personality> roster, Circuits circuits, Library library, Ladder ladder, string? load = null, Ygo.Engine.ICardDataProvider? cards = null)
     {
         int bad = 0;
         void Verdict(string what, bool ok)
@@ -99,6 +99,85 @@ public static partial class Arbitrage
             Verdict($"in all: {LadderDp(p):N0} ladder DP against the cap {onceEver:N0} + 150 x {allOthers} = {onceEver + Ladder.RepeatWinDp * allOthers:N0}; "
                     + $"nothing spent ({p.DpSpent.Values.Sum()} DP); the ledger balances",
                 LadderDp(p) <= onceEver + Ladder.RepeatWinDp * allOthers && p.DpSpent.Values.Sum() == 0 && Ledger.Net(p) == p.Dp - Profile.StartingDp);
+        }
+
+        // 1b. The band row (JAK-155, ECONOMY-TARGETS 6; the Ladder is in the average band): repeatable DP a duel at the top level (no level-ups),
+        // the best of 200 rematches and Ilse's sitting farmed (three wins and a loss, 50 times), at 6 and 12 duels an hour. Each duel is paid as
+        // the game pays it (DuelController.Ladder: Ladder.Record, then the Scorebook's Accomplishments.AfterDuel with CareerMode.Ladder and the
+        // reward), with full stats (every stunt met: the Scorebook's most a duel). The once-ever pay (first climbs, visitors, the prize) and the
+        // Scorebook's first-time pay, tiers and backfill are the one-time total; level-up DP, also one-time, is the cap rows' business below.
+        // The calendar's challenges are not counted here (at most 1,500 a week on top: the band table's note).
+        {
+            var scorebook = Accomplishments.Load(Path.Combine(root, "campaign"));
+            // The mutant: the Ladder's rematch pay raised to 450 in the reward Ladder.Record hands back, the 300 extra paid through the game's
+            // own Circuits.PayDuel under the ladder's ledger kind, and the raised WinDp read by the Scorebook's repeat pay as the game would.
+            // (The rematch pay itself is a compile-time constant, Ladder.RepeatWinDp = Library.RepeatWinDp: no data file holds it.)
+            const int MutantRematch = 450;
+            bool mutant = BandBroken("ladder");
+            // ladder-empty: every challenge skipped (as if Ladder.Record refused it), so the farms play no duel: the row must fail as measuring nothing.
+            bool empty = BandBroken("ladder-empty");
+            if (scorebook.Problems.Count > 0) Verdict($"campaign/accomplishments.txt loads for the ladder's band row ({scorebook.Problems.Count} problems)", false);
+            long onceScore = 0;
+            int duelNo = 0, recorded = 0;
+            // One ladder duel paid as the game pays it; returns the Scorebook's one-time part (it is taken off the farm's DP).
+            int Duel(Profile p, LadderState s, LadderSeat seat, int winner)
+            {
+                var r = empty ? null : ladder.Record(p, s, library, seat, winner);
+                if (r == null) return 0;
+                recorded++;
+                var reward = r.Reward;
+                if (mutant && winner == 0 && !reward.FirstWin && reward.Dp == Ladder.RepeatWinDp)
+                {
+                    Circuits.PayDuel(p, Ladder.LedgerKind, 0, MutantRematch - reward.Dp);
+                    reward.Dp = reward.WinDp = MutantRematch;
+                }
+                var ctx = CareerTest.Ctx(winner: winner, mode: CareerMode.Ladder, reward: reward, deck: "farm", opponent: seat.Character.Id);
+                ctx.When = ctx.When.AddMinutes(duelNo++);
+                var res = scorebook.AfterDuel(p, winner == 0 ? CareerTest.Full(cards) : CareerTest.Blank(cards), ctx);
+                return res.FirstDp + res.CareerDp + res.BackfillDp;
+            }
+            // A farm from a veteran save after its climb (the climb's once-ever pay is one-time, so the count starts after it): DP a duel,
+            // the ladder's own pay (ladder.* and ladder.loss) and the Scorebook's (accomplish.*), less the Scorebook's one-time part.
+            // The duels counted are the ones Ladder.Record recorded, not the ones asked for.
+            (double perDuel, double ladderPer, double scorePer, int duels) Farm(Func<Profile, LadderState, bool> stop, Func<Profile, LadderState, (int duels, int once)> play)
+            {
+                var p = Veteran(Top);
+                p.Career.BackfillDone = true;
+                var s = new LadderState();
+                for (int guard = 0; ladder.Next(p, s, library) is LadderSeat next && !stop(p, s) && guard < 200; guard++) Duel(p, s, next, 0);
+                int ladder0 = LadderDp(p) + LossDp(p), all0 = p.DpEarned.Values.Sum();
+                int recorded0 = recorded;
+                var (_, once) = play(p, s);
+                int duels = recorded - recorded0;
+                onceScore += once;
+                int ladderDp = LadderDp(p) + LossDp(p) - ladder0, all = p.DpEarned.Values.Sum() - all0;
+                double n = Math.Max(1, duels);
+                return ((all - once) / n, ladderDp / n, (all - ladderDp - once) / n, duels);
+            }
+            var seats = ladder.Rungs.Concat(ladder.Visitors).ToList();
+            var rematch = Farm((_, _) => false, (p, s) =>
+            {
+                int once = 0;
+                for (int d = 0; d < 200; d++) once += Duel(p, s, seats[d % seats.Count], 0);
+                return (200, once);
+            });
+            var sitting = Farm((p, s) => ladder.Next(p, s, library) is LadderSeat x && x.IsSitting, (p, s) =>
+            {
+                var ilse = ladder.Next(p, s, library);
+                if (ilse == null || !ilse.IsSitting) return (1, 0);
+                int n = 0, once = 0;
+                for (int k = 0; k < 50; k++)
+                {
+                    for (int w = 0; w < ilse.Decks.Count - 1; w++) { once += Duel(p, s, ilse, 0); n++; }
+                    once += Duel(p, s, ilse, 1);
+                    n++;
+                }
+                return (n, once);
+            });
+            double perDuel = Math.Max(rematch.perDuel, sitting.perDuel);
+            Console.WriteLine($"  band inputs: {rematch.duels} rematches {rematch.perDuel:0.0} DP a duel ({rematch.ladderPer:0.0} ladder + {rematch.scorePer:0.0} Scorebook repeat pay), "
+                              + $"Ilse's sitting farmed ({sitting.duels} duels) {sitting.perDuel:0.0} ({sitting.ladderPer:0.0} + {sitting.scorePer:0.0}); top level, no level-ups, full stats on every win");
+            Band("ladder", Math.Min(rematch.duels, sitting.duels), perDuel * 6, perDuel * 12, onceEver + onceScore, Verdict, $"first climbs, visitors and the prize {onceEver:N0}; the Scorebook's first-time pay {onceScore:N0}");
         }
 
         // 2. Duel-paid DP at a realistic champion level, level-ups included (cap 300 DP a duel).
