@@ -481,7 +481,7 @@ namespace YgoCampaign.Game
                 if (r.Problem.Length > 0) problems.Add(r.Problem);
                 if (r.ImpactAt < 0) problems.Add("no Started(\"impact\")");
                 if (r.FirstNumberAt < 0) problems.Add("no damage number");
-                else if (delay < 0 || delay > frame + 0.02f) problems.Add($"impact to the number {delay:0.000} s (want ≤ {frame + 0.02f:0.000})");
+                else if (delay < 0 || delay > frame + 0.02f) problems.Add($"impact to the number {delay:0.000} s (want <= {frame + 0.02f:0.000})");
                 if (r.PendingFrames == 0 || r.PendingFalse > 0) problems.Add($"StrikePending false on {r.PendingFalse} of {r.PendingFrames} frames from impact to the damage batch");
                 if (pendingNext) problems.Add("StrikePending still true a frame after the damage batch");
                 if (Mathf.Abs(hold - 0.65f) > tol) problems.Add($"the attack batch held {hold:0.000} s (want 0.65 ± {tol:0.000})");
@@ -532,7 +532,7 @@ namespace YgoCampaign.Game
                                 var big = _view.DebugLpNumbers(p).FirstOrDefault(n => n.kind == "big");
                                 if (big.text == null) { problems.Add($"{tag}: no number at 0.3 s"); continue; }
                                 float width = big.rect.width / Mathf.Max(0.0001f, unit * big.scale);
-                                if (width > 330 + 1) problems.Add($"{tag}: \"{big.text}\" {width:0} plate units wide (want ≤ 330)");
+                                if (width > 330 + 1) problems.Add($"{tag}: \"{big.text}\" {width:0} plate units wide (want <= 330)");
                                 if (a == 10000) notes.Add($"{where} plate {p}: −10000 at {size}, {width:0} units wide");
                             }
                         }
@@ -966,7 +966,7 @@ namespace YgoCampaign.Game
                             {
                                 float g = Gap(strip, plates[p]);
                                 worst = Mathf.Min(worst, g);
-                                if (g < 8 - 0.05f) problems.Add($"{where}: the {side} strip {Fmt(strip)} {g:0.0} px from plate {p} {Fmt(plates[p])} (want ≥ 8)");
+                                if (g < 8 - 0.05f) problems.Add($"{where}: the {side} strip {Fmt(strip)} {g:0.0} px from plate {p} {Fmt(plates[p])} (want >= 8)");
                             }
                             if (strip.xMin < field.xMin - 1 || strip.xMax > field.xMax + 1) problems.Add($"{where}: the {side} strip {Fmt(strip)} outside the field {Fmt(field)} in x");
                         }
@@ -1687,7 +1687,7 @@ namespace YgoCampaign.Game
                     BoardDisplay.Store = store0;
                     float bound = 2 * Frame() + 0.02f;
                     string what = $"{Speeds[speed]:0} a second";
-                    notes.Add($"{what}: impact to number {(delays.Count == 0 ? "none" : string.Join(", ", delays.Select(d => $"{d:0.000}")))} s (want ≤ {bound:0.000}), turn {_board.Turn}");
+                    notes.Add($"{what}: impact to number {(delays.Count == 0 ? "none" : string.Join(", ", delays.Select(d => $"{d:0.000}")))} s (want <= {bound:0.000}), turn {_board.Turn}");
                     if (delays.Count < 3) problems.Add($"{what}: no attacks (only {delays.Count} measured in 120 s)");
                     foreach (var d in delays) if (d > bound) { problems.Add($"{what}: {d:0.000} s from impact to the number"); break; }
                     fx.Clear();
