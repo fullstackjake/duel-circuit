@@ -1789,7 +1789,7 @@ namespace Ygo.Engine.Campaign
                     batch.Grants.Add(new Grant
                     {
                         Kind = kind, Code = code, Rarity = rarity, Owed = p[3] == "1", Character = Unesc(p[4]), Event = Unesc(p[5]),
-                        SetCode = Unesc(p[6]), CardName = Unesc(p[7]), SetName = Unesc(p[8]), Text = Unesc(p[9]),
+                        SetCode = Unesc(p[6]), CardName = Unesc(p[7]), SetName = PrintingIndex.DecodeEntities(Unesc(p[8])), Text = Unesc(p[9]), // JAK-193: an older printings.bin's "5D&apos;s"
                     });
                     break;
             }

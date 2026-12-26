@@ -3555,6 +3555,48 @@ namespace YgoCampaign.Game
             return read == head.Length ? BitConverter.ToInt32(head, 4) : -1;
         }
 
+        /// <summary>
+        /// JAK-194: <see cref="MiddleCut.Cut"/> on invented titles with a made-up measure (a string fits when it has at most N
+        /// characters): one that fits, one exactly at the limit, "", two families sharing a prefix (each title told apart, its own
+        /// last word kept, cut on whole words only), two long words (a whole word kept, not cut mid-word), and one long word (cut
+        /// mid-word, its start and end kept). `-campaignmutant endcut` must fail it.
+        /// </summary>
+        private static void MiddleCutRow(Action<string, bool> report)
+        {
+            var notes = new List<string>();
+            var bad = new List<string>();
+            Func<string, bool> Upto(int n) => s => s.Length <= n;
+            void Same(string what, string got, string want) { notes.Add($"{what} \"{got}\""); if (got != want) bad.Add($"{what}: \"{got}\", wanted \"{want}\""); }
+            Same("fits", MiddleCut.Cut("HARBOR LIGHTS", Upto(14)), "HARBOR LIGHTS");
+            Same("at the limit", MiddleCut.Cut("COPPER CUP 2", Upto(12)), "COPPER CUP 2");
+            Same("empty", MiddleCut.Cut("", Upto(12)), "");
+            foreach (var (limit, group) in new[]
+                     {
+                         (20, new[] { "ALPHA LEGENDS: SOARING VOLCANO", "ALPHA LEGENDS: STEEL STORM", "ALPHA LEGENDS: ROUND 1", "ALPHA LEGENDS: ROUND 2" }),
+                         (22, new[] { "TALES OF GLORY: BRAVE'S REVENGE", "TALES OF GLORY: DAWN'S REVENGE", "TALES OF GLORY: SILENT REVENGE", "TALES OF GLORY: VOLUME 1" }),
+                     })
+            {
+                var cuts = group.Select(t => (whole: t, cut: MiddleCut.Cut(t, Upto(limit), group))).ToList();
+                foreach (var (whole, cut) in cuts)
+                {
+                    string last = whole.Split(' ').Last();
+                    notes.Add($"\"{cut}\"");
+                    if (cut.Length > limit || !cut.Contains(MiddleCut.Mark) || MiddleCut.IsMidWord(cut) || !cut.EndsWith(last, StringComparison.Ordinal))
+                        bad.Add($"{whole} at {limit}: \"{cut}\" (wanted whole words, its last word \"{last}\" kept, at most {limit})");
+                }
+                foreach (var g in cuts.GroupBy(c => c.cut).Where(g => g.Count() > 1)) bad.Add($"{g.Count()} titles read \"{g.Key}\"");
+            }
+            string two = MiddleCut.Cut("CYBERNETIC REVOLUTION", Upto(14));
+            notes.Add($"two long words \"{two}\"");
+            if (two != $"{MiddleCut.Mark} REVOLUTION" && two != $"CYBERNETIC {MiddleCut.Mark}") bad.Add($"two long words: \"{two}\" (wanted \"… REVOLUTION\" or \"CYBERNETIC …\")");
+            const string word = "SUPERCALIFRAGILISTICEXPIALIDOCIOUSWORDINESSX"; // one invented word, 44 letters, no space to cut at
+            string wordCut = MiddleCut.Cut(word, Upto(20));
+            notes.Add($"one word \"{wordCut}\"");
+            if (wordCut.Length > 20 || wordCut.Length < 15 || !wordCut.Contains(MiddleCut.Mark) || wordCut.Contains(' ') || !wordCut.StartsWith("SUPERCAL", StringComparison.Ordinal) || !wordCut.EndsWith("SX", StringComparison.Ordinal))
+                bad.Add($"one word: \"{wordCut}\" (wanted its start and end round the mark, 15 to 20 long, no space)");
+            report($"JAK-194: the cut on invented titles: {string.Join(", ", notes)}" + (bad.Count > 0 ? ": " + string.Join("; ", bad) : ""), bad.Count == 0);
+        }
+
         private System.Collections.IEnumerator CampaignCheck(string folder)
         {
             Directory.CreateDirectory(folder);
@@ -3574,6 +3616,10 @@ namespace YgoCampaign.Game
                 string mutant = at >= 0 && at + 1 < cargs.Length ? cargs[at + 1] : "";
                 CampaignScreen.DebugOldLockerTile = mutant.Split(',').Contains("oldtile");
                 GradingDeskScreen.DebugNoNameCut = mutant.Split(',').Contains("nocut");
+                // JAK-194: `endcut` (long titles cut at the end again) fails the Locker's same-page row and the cut's own row;
+                // `lockname` ("(locked)" back in the name line, not on the status line) fails the Locker's locked-line row.
+                MiddleCut.DebugEndCut = mutant.Split(',').Contains("endcut");
+                CampaignScreen.DebugLockNameLine = mutant.Split(',').Contains("lockname");
                 if (mutant.Length > 0) Debug.Log($"campaign check: MUTANT \"{mutant}\"");
             }
             yield return new WaitForSecondsRealtime(0.5f);
@@ -4056,16 +4102,111 @@ namespace YgoCampaign.Game
                 var bandFace = Typography.Font(Typography.FaceOf(TextRole.Heading));
                 var widestTitle = every.OrderByDescending(pp => Ui.LineWidth($"<b>{pp.Title.ToUpperInvariant()}</b>", bandFace, UiTheme.Size(TextRole.Heading))).ThenBy(pp => pp.Id).First();
                 string previewTitle = "", previewDrawn = "no preview";
+                // JAK-194: what each page draws (the name line, the status line, the poster's title band), for the rows below.
+                var lockLines = new List<string>();
+                int lockedTiles = 0, lockedSaid = 0, cutNames = 0, cutTitles = 0;
+                var samePage = new List<string>();
+                var sameAll = new List<string>();
+                var cutSamples = new List<string>();
+                var midWord = new List<string>();
+                var midWordBad = new List<string>();
+                var drawnGen = new TextGenerator();
+                bool FitsDrawn(UnityEngine.UI.Text t, string s)
+                {
+                    var st = t.GetGenerationSettings(Vector2.zero);
+                    st.resizeTextForBestFit = false;
+                    st.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    st.verticalOverflow = VerticalWrapMode.Overflow;
+                    st.fontSize = t.fontSize;
+                    return drawnGen.GetPreferredWidth(s, st) / t.pixelsPerUnit <= t.rectTransform.rect.width;
+                }
+                // One Locker build's tiles against the posters it showed (their titles are the siblings): mid-word cuts (each listed;
+                // a fault when a whole-word cut that tells the title apart would have fitted) and two posters drawing alike.
+                void Inspect(string where, List<Poster> shownHere, List<(string id, string whole, bool locked, UnityEngine.UI.Text name, UnityEngine.UI.Text status, UnityEngine.UI.Text? title)> tiles, List<string> same)
+                {
+                    var bands = PosterView.BandTitles(shownHere);
+                    var names = shownHere.Select(pp => pp.Title).ToList();
+                    foreach (var tile in tiles)
+                        foreach (var (kind, text, whole, sibs) in new[] { ("title", tile.title, tile.whole.ToUpperInvariant(), bands), ("name line", (UnityEngine.UI.Text?)tile.name, tile.whole, names) })
+                        {
+                            if (text == null || !MiddleCut.IsMidWord(text.text)) continue;
+                            midWord.Add($"{where} {kind} \"{text.text}\"");
+                            var better = MiddleCut.WholeWordCuts(whole, sibs).FirstOrDefault(c => c.distinct && FitsDrawn(text, c.cut)).cut;
+                            if (better != null) midWordBad.Add($"{where} {kind} \"{text.text}\" (\"{better}\" fits and tells it apart)");
+                        }
+                    var drawnBy = tiles.Where(t => t.title != null).Select(t => ("title", t.title!.text, t.whole))
+                        .Concat(tiles.Select(t => ("name line", t.name.text, t.whole)));
+                    foreach (var g in drawnBy.GroupBy(d => (d.Item1, d.Item2)).Where(g => g.Select(d => d.whole).Distinct().Count() > 1))
+                        same.Add($"{where}: {g.Select(d => d.whole).Distinct().Count()} posters draw the {g.Key.Item1} \"{g.Key.Item2}\" ({string.Join(", ", g.Select(d => d.whole).Distinct())})");
+                }
+                // A staged page that holds titles sharing a prefix: the "Prefix: …" set family with the most titles too wide for a
+                // tile's band at its least size (each must be cut; cut at the end they all read "PREFIX: …"), so a cut that loses the
+                // end must fail the told-apart row whichever posters share the numbered pages.
+                int bandLeast = Mathf.CeilToInt(UiTheme.Floor / CampaignScreen.LockerPosterScale - 0.001f);
+                bool TooWide(Poster pp) => Ui.LineWidth($"<b>{pp.Title.ToUpperInvariant()}</b>", bandFace, bandLeast) > 210;
+                var collide = setPosters.Where(pp => pp.Title.Contains(':') && TooWide(pp)).GroupBy(pp => pp.Title.Substring(0, pp.Title.IndexOf(':')))
+                    .Where(g => g.Select(pp => pp.Title).Distinct().Count() > 1).OrderByDescending(g => Math.Min(10, g.Count())).ThenByDescending(g => g.Key.Length).ThenBy(g => g.Key, StringComparer.Ordinal)
+                    .FirstOrDefault()?.Take(10).ToList() ?? new List<Poster>();
+                var pageLists = Enumerable.Range(0, pages).Select(pg => (name: $"page {pg + 1}", shot: $"locker-every-{pg + 1:00}", shown: every.Skip(pg * 10).Take(10).ToList())).ToList();
+                pageLists.Add((name: "the prefix page", shot: "locker-prefix-page", shown: collide));
+                int collideCut = 0;
+                double bestBase = double.MaxValue, bestCut = double.MaxValue, warm = -1;
                 try
                 {
-                    for (int page = 0; page < pages; page++)
+                    foreach (var (pageName, shotName, pageShown) in pageLists)
                     {
-                        CampaignScreen.DebugLockerPosters = every.Skip(page * 10).Take(10).ToList();
+                        CampaignScreen.DebugLockerPosters = pageShown;
                         _campaignScreen.DebugOpenLocker();
                         yield return new WaitForSecondsRealtime(0.4f);
-                        taglines += ScreenRoot("CampaignCanvas")!.GetComponentsInChildren<UnityEngine.UI.Text>().Count(t => t.name == "Tagline" && t.text.Length > 0 && Showing(t.transform));
-                        yield return Shot($"locker-every-{page + 1:00}");
+                        bool prefixPage = shotName == "locker-prefix-page";
+                        if (!prefixPage) taglines += ScreenRoot("CampaignCanvas")!.GetComponentsInChildren<UnityEngine.UI.Text>().Count(t => t.name == "Tagline" && t.text.Length > 0 && Showing(t.transform));
+                        var tiles = _campaignScreen.DebugLockerTiles.ToList();
+                        foreach (var tile in tiles)
+                        {
+                            string drawnName = tile.name.text, status = System.Text.RegularExpressions.Regex.Replace(tile.status.text, "<[^>]+>", "");
+                            if (prefixPage) { if (tile.title != null && tile.title.text != tile.whole.ToUpperInvariant()) collideCut++; continue; }
+                            if (drawnName.Contains("(lock") || System.Text.RegularExpressions.Regex.IsMatch(drawnName, @"\(l[a-z]*…"))
+                                lockLines.Add($"{pageName}: name line \"{drawnName}\"");
+                            if (tile.locked)
+                            {
+                                lockedTiles++;
+                                if (status.StartsWith("Locked", StringComparison.Ordinal)) lockedSaid++;
+                                else lockLines.Add($"{pageName}: locked {tile.whole}'s status line \"{status}\"");
+                            }
+                            if (drawnName != tile.whole) { cutNames++; if (cutSamples.Count < 12) cutSamples.Add($"name \"{drawnName}\""); }
+                            if (tile.title != null && tile.title.text != tile.whole.ToUpperInvariant()) { cutTitles++; if (cutSamples.Count < 24) cutSamples.Add($"title \"{tile.title.text}\""); }
+                        }
+                        // Two different posters (different whole titles) on one page must not draw the same title or name line.
+                        Inspect(pageName, pageShown, tiles, samePage);
+                        foreach (var tile in tiles)
+                            Debug.Log($"campaign check: note   locker {pageName}: {tile.id}: title \"{tile.title?.text}\", name \"{tile.name.text}\", status \"{System.Text.RegularExpressions.Regex.Replace(tile.status.text, "<[^>]+>", "")}\"");
+                        yield return Shot(shotName);
                     }
+                    // The real Locker draws every poster in one grid with every title as a sibling: its build time without the cut
+                    // and with it (each from a cold cache, best of three), then once more warm; the last cold build's tiles are
+                    // judged against all 282 siblings.
+                    CampaignScreen.DebugLockerPosters = every;
+                    var clock = new System.Diagnostics.Stopwatch();
+                    for (int round = 0; round < 3; round++)
+                        foreach (bool noCut in new[] { true, false })
+                        {
+                            MiddleCut.DebugNoCut = noCut;
+                            MiddleCut.DebugClearCache();
+                            yield return new WaitForSecondsRealtime(0.2f);
+                            clock.Restart();
+                            _campaignScreen.DebugOpenLocker();
+                            clock.Stop();
+                            if (noCut) bestBase = Math.Min(bestBase, clock.Elapsed.TotalMilliseconds);
+                            else bestCut = Math.Min(bestCut, clock.Elapsed.TotalMilliseconds);
+                        }
+                    MiddleCut.DebugNoCut = false;
+                    Inspect("the whole Locker", every, _campaignScreen.DebugLockerTiles.ToList(), sameAll);
+                    yield return new WaitForSecondsRealtime(0.2f);
+                    clock.Restart();
+                    _campaignScreen.DebugOpenLocker();
+                    clock.Stop();
+                    warm = clock.Elapsed.TotalMilliseconds;
+                    yield return new WaitForSecondsRealtime(0.3f);
                     CampaignScreen.DebugLockerPosters = null;
                     CampaignScreen.DebugPreviewPoster = widestTitle;
                     var titleCells = _campaignScreen.DebugLockerTitles(true);
@@ -4079,6 +4220,7 @@ namespace YgoCampaign.Game
                 {
                     CampaignScreen.DebugLockerPosters = null;
                     CampaignScreen.DebugPreviewPoster = null;
+                    MiddleCut.DebugNoCut = false;
                 }
                 _campaignScreen.DebugLockerTitles(false);
                 yield return new WaitForSecondsRealtime(0.3f);
@@ -4087,6 +4229,25 @@ namespace YgoCampaign.Game
                        + $"{setPosters.Count} set posters; {pages} pages, each under the text rule) and draws each tagline ({taglines} of {withTag})", taglines == withTag);
                 Report($"JAK-191: the Titles tab's plate preview shows the widest-titled poster, {widestTitle.Title}: {previewDrawn} (the text rule on locker-preview-widest judges it)",
                     previewTitle.Length > 0);
+                Report($"JAK-194: no name line says \"(locked)\" or a cut \"(l…\", and every locked tile's status line says Locked ({lockedSaid} of {lockedTiles} locked tiles over {pages} pages)"
+                       + (lockLines.Count > 0 ? ": " + string.Join("; ", lockLines.Take(6)) + (lockLines.Count > 6 ? $"; and {lockLines.Count - 6} more" : "") : ""),
+                    lockLines.Count == 0 && lockedTiles > 0 && lockedSaid == lockedTiles);
+                Report($"JAK-194: no two different posters on a Locker page draw the same title or name line (siblings: the page's posters; {pages} pages of 10 and a prefix page of {collide.Count} "
+                       + $"\"{(collide.Count > 0 ? collide[0].Title.Substring(0, collide[0].Title.IndexOf(':')) : "none")}: …\" posters, {collideCut} of their titles cut; {cutTitles} titles and {cutNames} name lines cut on the numbered pages, e.g. {string.Join(", ", cutSamples.Take(8))})"
+                       + (samePage.Count > 0 ? ": " + string.Join("; ", samePage.Take(6)) + (samePage.Count > 6 ? $"; and {samePage.Count - 6} more" : "") : ""),
+                    samePage.Count == 0 && cutTitles > 0 && cutNames > 0 && collide.Count >= 2 && collideCut >= 2);
+                Report($"JAK-194: the whole Locker (all {every.Count} posters in one grid, every title a sibling, as in play) draws no two different posters alike"
+                       + (sameAll.Count > 0 ? ": " + string.Join("; ", sameAll.Take(6)) + (sameAll.Count > 6 ? $"; and {sameAll.Count - 6} more" : "") : ""),
+                    sameAll.Count == 0 && bestCut < double.MaxValue);
+                Report($"JAK-194: mid-word cuts only for a single word or when no whole-word cut that tells the title apart fits: {midWord.Count} mid-word line(s)"
+                       + (midWord.Count > 0 ? $" ({string.Join(", ", midWord)})" : "")
+                       + (midWordBad.Count > 0 ? ": " + string.Join("; ", midWordBad.Take(8)) + (midWordBad.Count > 8 ? $"; and {midWordBad.Count - 8} more" : "") : ""),
+                    midWordBad.Count == 0);
+                // The limit: the cut may add a quarter of the Locker's own build without it, or 30 ms (two frames) when that is larger.
+                double extra = bestCut - bestBase, allowed = Math.Max(30, 0.25 * bestBase);
+                Report($"JAK-194: the whole Locker's build ({every.Count} posters, best of three, cold cache): {bestBase:0.#} ms without the cut, {bestCut:0.#} ms with it "
+                       + $"(+{extra:0.#} ms, allowed {allowed:0.#}: a quarter of the build or 30 ms); warm (cuts kept) {warm:0.#} ms", bestCut < double.MaxValue && extra <= allowed);
+                MiddleCutRow(Report);
             }
             bool emblemPicked = _campaignScreen.DebugPickPoster(Posters.Emblem) && Posters.Current(_campaign.Circuits, profile) == null;
             bool lockedRefused = Posters.IsUnlocked(Posters.All[Posters.All.Count - 1], _campaign.Circuits, profile) || !_campaignScreen.DebugPickPoster(Posters.All[Posters.All.Count - 1].Id);

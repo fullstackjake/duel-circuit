@@ -34,7 +34,7 @@ namespace YgoCampaign.Game
         private static readonly (string name, string rows)[] BoardDefeatMutantNames =
         {
             ("fbabove", "FB-1"), ("fbinportrait", "FB-1"), ("fbraycast", "FB-2"), ("fbnotag", "FB-3b"), ("fbanyhit", "FB-4"), ("fbcost", "FB-4"),
-            ("fbcalm", "FB-5"), ("fbkeep", "FB-6, FB-11c"), ("fbfirstseat", "FB-7b"), ("fbpartner", "FB-8"), ("fbposter", "FB-9"), ("fbhold", "FB-10a"),
+            ("fbcalm", "FB-5"), ("fbkeep", "FB-6, FB-11c"), ("fbfirstseat", "FB-7b"), ("fbpartner", "FB-8"), ("fbposter", "FB-9"), ("fbtitlescale", "FB-9b"), ("fbhold", "FB-10a"),
             ("fbdouble", "FB-11b"), ("fbnopending", "FB-11d"), ("fbnofinally", "FB-11e"), ("fbtagout", "FB-12"), ("fbfloor", "FB-13a"), ("fballoc", "FB-14"),
             ("fbrandom", "FB-15"), ("fbgentlebold", "FB-16b"),
             ("fbnoclip", "FB-13b"), ("fbgentlefar", "FB-16b"), ("fbnosettle", "FB-6"), ("fbnolpreset", "FB-6"),
@@ -863,6 +863,78 @@ namespace YgoCampaign.Game
                 }
                 _view.YourPoster = null;
                 Report($"FB-9 no hurt art, the emblem and a poster grey at 0: {string.Join("; ", notes)}" + (problems.Count > 0 ? ": " + string.Join("; ", problems.Take(8)) : ""), problems.Count == 0);
+
+                // FB-9b (JAK-194): the widest-titled real set poster on your plate: its title obeys the text rule (the floor as
+                // drawn, nothing clipped), is cut in the middle (its last word kept), and its glyphs stay inside the ink band and
+                // the plate's width.
+                {
+                    var bProblems = new List<string>();
+                    var scratch = new Profile();
+                    foreach (var set in _campaign.Shop?.Sets ?? (IReadOnlyList<PackSet>)Array.Empty<PackSet>())
+                        scratch.SetsDone[set.Info.Code] = set.Pool.Values.SelectMany(c => c).FirstOrDefault();
+                    var bandFace = Typography.Font(Typography.FaceOf(TextRole.Heading));
+                    var widest = Posters.ForSets(scratch).OrderByDescending(pp => Ui.LineWidth($"<b>{pp.Title.ToUpperInvariant()}</b>", bandFace, UiTheme.Size(TextRole.Heading)))
+                        .ThenBy(pp => pp.Id, StringComparer.Ordinal).FirstOrDefault();
+                    string seen = "no set poster (no shop sets)";
+                    if (widest != null)
+                    {
+                        _view.YourPoster = () => widest;
+                        _view.SetPortrait(0, "you");
+                        yield return Begin(1, 8000, 8000);
+                        yield return Wait(0.3f);
+                        Canvas.ForceUpdateCanvases();
+                        var plate = Plate(0);
+                        var title = plate == null ? null : plate.GetComponentsInChildren<Text>().FirstOrDefault(t => t.name == "Title" && t.transform.parent != null && t.transform.parent.name == "Poster");
+                        var band = title == null ? null : title.transform.parent.Find("Band") as RectTransform;
+                        if (title == null || band == null || plate == null) bProblems.Add("no poster title on the plate");
+                        else
+                        {
+                            string whole = widest.Title.ToUpperInvariant();
+                            string last = whole.Split(' ').Last();
+                            var rule = TextProblems().problems.Where(pr => pr.Text == title).Select(pr => pr.Note).ToList();
+                            bProblems.AddRange(rule.Select(r => "text rule: " + r));
+                            if (title.text != whole && !(title.text.Contains(MiddleCut.Mark) && title.text.EndsWith(last, StringComparison.Ordinal)))
+                                bProblems.Add($"cut: \"{title.text}\" lost its last word \"{last}\"");
+                            // The glyph quads as drawn, in the band's and the plate's own space (2 units of quad padding allowed).
+                            var gen = title.cachedTextGenerator;
+                            float ppu = title.pixelsPerUnit;
+                            float bandLo = float.MaxValue, bandHi = float.MinValue, plateLo = float.MaxValue, plateHi = float.MinValue;
+                            foreach (var v in gen.verts)
+                            {
+                                var world = title.transform.TransformPoint(v.position / ppu);
+                                float bx = band.InverseTransformPoint(world).x, px = plate.InverseTransformPoint(world).x;
+                                bandLo = Mathf.Min(bandLo, bx); bandHi = Mathf.Max(bandHi, bx);
+                                plateLo = Mathf.Min(plateLo, px); plateHi = Mathf.Max(plateHi, px);
+                            }
+                            const float bandSlack = 2f, plateSlack = 2f; // (units of each; a quad's texture padding)
+                            var br = band.rect; var pr2 = plate.rect;
+                            bool inBand = gen.vertexCount > 0 && bandLo >= br.xMin - bandSlack && bandHi <= br.xMax + bandSlack;
+                            bool inPlate = gen.vertexCount > 0 && plateLo >= pr2.xMin - plateSlack && plateHi <= pr2.xMax + plateSlack;
+                            if (!inBand) bProblems.Add($"band: glyphs {bandLo:0.#}..{bandHi:0.#} outside the band {br.xMin:0.#}..{br.xMax:0.#}");
+                            if (!inPlate) bProblems.Add($"plate: glyphs {plateLo:0.#}..{plateHi:0.#} outside the plate {pr2.xMin:0.#}..{pr2.xMax:0.#}");
+                            if (gen.lineCount != 1) bProblems.Add($"one line: {gen.lineCount} lines");
+                            // JAK-191's promise: the title is drawn at the least size worked out for the plate's scale (the poster's
+                            // 0.85 times the plate's against its canvas), a long title at exactly that size, and at the floor at 1080.
+                            var posterParent = title.transform.parent.parent;
+                            var rootT = title.canvas != null ? title.canvas.rootCanvas.transform : null;
+                            float plateRel = rootT != null && rootT.lossyScale.y > 0 && posterParent != null ? posterParent.lossyScale.y / rootT.lossyScale.y : 1f;
+                            int leastRule = Mathf.CeilToInt(UiTheme.Floor / (0.85f * plateRel) - 0.001f);
+                            int drawnSize = title.resizeTextForBestFit ? Mathf.RoundToInt(gen.fontSizeUsedForBestFit / ppu) : title.fontSize;
+                            float at1080 = rootT != null && rootT.lossyScale.y > 0 ? drawnSize * title.transform.lossyScale.y / rootT.lossyScale.y : drawnSize;
+                            if (drawnSize != leastRule) bProblems.Add($"size: drawn at {drawnSize}, the least-size rule for the plate's scale {0.85f * plateRel:0.###} says {leastRule}");
+                            // (A title left to best fit may land on the rule's size by wrapping: its least size must be the rule's too.)
+                            if (title.resizeTextForBestFit && title.resizeTextMinSize != leastRule)
+                                bProblems.Add($"size: best fit left on with a least size of {title.resizeTextMinSize}, the rule for the plate's scale {0.85f * plateRel:0.###} says {leastRule}");
+                            if (at1080 < UiTheme.Floor - 0.05f) bProblems.Add($"floor: {at1080:0.#} at 1080, under {UiTheme.Floor}");
+                            seen = $"{widest.Title} drawn \"{title.text}\" at {drawnSize} (the plate's least-size rule: {leastRule}; {at1080:0.#} at 1080), "
+                                   + $"{gen.lineCount} line(s), glyphs {bandLo:0.#}..{bandHi:0.#} in the band {br.xMin:0.#}..{br.xMax:0.#}, {plateLo:0.#}..{plateHi:0.#} in the plate {pr2.xMin:0.#}..{pr2.xMax:0.#}, {rule.Count} text rule problems";
+                        }
+                        yield return Shot("fb9b-plate-widest-poster");
+                        _view.YourPoster = null;
+                    }
+                    else bProblems.Add(seen);
+                    Report($"FB-9b the widest-titled set poster on your plate: {seen}" + (bProblems.Count > 0 ? ": " + string.Join("; ", bProblems.Take(6)) : ""), bProblems.Count == 0);
+                }
                 LineUp();
                 yield return Begin(1, 8000, 8000);
             }

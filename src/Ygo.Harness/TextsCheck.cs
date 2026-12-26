@@ -55,6 +55,7 @@ public static class TextsCheck
         foreach (var problem in problems) Console.WriteLine($"  FAIL {problem}");
         failures += problems.Count;
         failures += Reprints(cards, root, texts, printings);
+        failures += PrintingEntities(printings);
 
         // Where each original plays as printed (worked as in section 5.3): the Library cups by pool month.
         var roster = Personality.LoadFolder(Path.Combine(root, "personalities"));
@@ -99,6 +100,63 @@ public static class TextsCheck
         failures += GlyphCorpus(root);
         Console.WriteLine(failures == 0 ? "Texts and the card text timeline: all passed (shop hours next)." : $"{failures} texts check(s) FAILED (shop hours next).");
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>An HTML entity: named ("&amp;apos;") or numeric ("&amp;#39;", "&amp;#x27;"). A bare "&amp;" isn't one.</summary>
+    private static readonly System.Text.RegularExpressions.Regex Entity =
+        new System.Text.RegularExpressions.Regex(@"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);");
+
+    /// <summary>
+    /// JAK-193: no player-visible string from printings.bin carries an HTML entity after loading (the source wrote "Legendary
+    /// 5D&amp;apos;s Decks"). First <see cref="PrintingIndex.DecodeEntities"/> on made-up names, then every printing's set name
+    /// and code, every set's name and code, and every dated set name of the real file; L5DD reads with a plain apostrophe and
+    /// is still dated by its name.
+    /// </summary>
+    public static int PrintingEntities(PrintingIndex printings)
+    {
+        Console.WriteLine("\nHTML entities in printings.bin (JAK-193):");
+        int failures = 0;
+        void Check(bool ok, string what)
+        {
+            Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
+            if (!ok) failures++;
+        }
+        // Made-up inputs: decoded, and decoding the result again changes nothing.
+        foreach (var (input, want) in new[]
+        {
+            ("Fixture 5D&apos;s Decks", "Fixture 5D's Decks"),
+            ("Fixture Sword &amp; Shield", "Fixture Sword & Shield"),
+            ("Fixture Quill&#39;s Pack", "Fixture Quill's Pack"),
+            ("Fixture Marrow&#x27;s Pack", "Fixture Marrow's Pack"),
+            ("Fixture &quot;Quoted&quot; Pack", "Fixture \"Quoted\" Pack"),
+            ("Rock & Roll", "Rock & Roll"),
+            ("Fixture Twice&amp;apos;s Pack", "Fixture Twice's Pack"),
+            ("Battles of Legend: Terminal Revenge", "Battles of Legend: Terminal Revenge"),
+            ("", ""),
+        })
+        {
+            var got = PrintingIndex.DecodeEntities(input);
+            Check(got == want && PrintingIndex.DecodeEntities(got) == got, $"\"{input}\" reads \"{got}\" (expected \"{want}\"; decoding it again keeps it)");
+        }
+        // The real file, as loaded.
+        var hits = new SortedSet<string>(StringComparer.Ordinal);
+        void Scan(string what, string? text) { if (text != null && Entity.IsMatch(text)) hits.Add($"{what} \"{text}\""); }
+        int strings = 0;
+        foreach (var pair in printings.All)
+            foreach (var p in pair.Value) { Scan("printing set name", p.SetName); Scan("printing set code", p.SetCode); strings += 2; }
+        foreach (var set in printings.Sets.Values) { Scan("set name", set.Name); Scan("set code", set.Code); Scan("set date", set.Date); strings += 3; }
+        foreach (var name in printings.NameDates.Keys) { Scan("dated set name", name); strings++; }
+        Check(hits.Count == 0, $"no HTML entity in {strings} loaded strings (set names and codes of printings and sets, dated set names)"
+                               + (hits.Count > 0 ? ": " + string.Join("; ", hits.Take(10)) + (hits.Count > 10 ? $" (+{hits.Count - 10} more)" : "") : ""));
+        if (printings.Sets.TryGetValue("L5DD", out var l5dd))
+        {
+            var printing = printings.All.SelectMany(x => x.Value).FirstOrDefault(p => PrintingIndex.SetPrefix(p.SetCode) == "L5DD");
+            Check(l5dd.Name == "Legendary 5D's Decks" && printing.SetName == l5dd.Name && printings.NameDates.TryGetValue(l5dd.Name, out var d) && d == l5dd.Date
+                  && printings.DateOf(printing) == l5dd.Date,
+                $"L5DD reads \"{l5dd.Name}\" (its printings \"{printing.SetName}\"), dated {printings.DateOf(printing)} by its name");
+        }
+        else Console.WriteLine("  (no L5DD set in this printings.bin)");
+        return failures;
     }
 
     /// <summary>
