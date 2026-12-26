@@ -5,10 +5,16 @@ using Ygo.Engine.Audio;
 namespace Ygo.Harness;
 
 /// <summary>
-/// `--pilot-pack [--audition &lt;dir&gt;] [--no-c]` (docs/dev/AUDIO-S3-PILOT-PLAN-2026-12-26.md 1.2, 5): the blind,
-/// level-matched listening set. Everything that holds C, or says which code is which source, is written only in the
-/// audition folder: the coded files, the sheets, the key, the extras and the check files. build/audio-pilot/ gets the
-/// named A and B1 renders, copies of the sheets (codes only) and pack-report.txt (codes, loudness, true peak, length).
+/// `--pilot-pack [--audition &lt;dir&gt;] [--no-c] [--report-dir &lt;dir&gt;] [--renders &lt;dir&gt;]`
+/// (docs/dev/AUDIO-S3-PILOT-PLAN-2026-12-26.md 1.2, 5): the blind, level-matched listening set. The whole pack is
+/// built in &lt;audition&gt;/pilot/.staging/&lt;stamp&gt;/ and every check runs there; only when all pass does the live pack
+/// move to pilot/.old/&lt;stamp&gt;/ and the new one take its place. A failing pack exits 1, the live pack untouched,
+/// and its staging folder is deleted. Everything that holds C, or says which code is which source, is written only in
+/// the audition folder: the coded files, the sheets, the key and the check files. The extras (sketches and colour
+/// appendix) are not part of the pack: `--pilot-extras --after-session-2` writes them. The report folder
+/// (build/audio-pilot/ for the default audition folder; beside a given one, or --report-dir) gets copies of the sheets
+/// (codes only) and pack-report.txt (codes, piece, length; level ranges). No named renders unless --renders names a
+/// folder outside the repository.
 /// </summary>
 public static partial class AudioPilot
 {
@@ -40,10 +46,40 @@ public static partial class AudioPilot
     {
         string root = FindRoot();
         string audition;
-        try { audition = AuditionFolder(root, Arg(args, "--audition")); }
+        string? renders = Arg(args, "--renders");
+        try
+        {
+            audition = AuditionFolder(root, Arg(args, "--audition"));
+            if (renders != null) RendersFolder(root, audition, renders);
+        }
         catch (InvalidOperationException e) { Console.WriteLine($"pilot-pack: refused: {e.Message}"); return 1; }
-        return PackInto(root, audition, Path.Combine(root, "build", "audio-pilot"), args.Contains("--no-c"), Console.Out, renders: true);
+        return PackInto(root, audition, ReportDirFor(root, Arg(args, "--audition"), Arg(args, "--report-dir")), args.Contains("--no-c"), Console.Out,
+            renders: renders == null ? null : Path.GetFullPath(renders));
     }
+
+    /// <summary>Where the report and the sheet copies go: --report-dir if given; build/audio-pilot/ for the default
+    /// audition folder; beside a given audition folder (&lt;it&gt;-report), so a test pack writes nothing in this repository.</summary>
+    internal static string ReportDirFor(string root, string? auditionGiven, string? reportDir)
+    {
+        if (reportDir != null) return Path.GetFullPath(reportDir);
+        if (auditionGiven == null) return Path.Combine(root, "build", "audio-pilot");
+        string a = Path.GetFullPath(auditionGiven).TrimEnd(Path.DirectorySeparatorChar);
+        return a + "-report";
+    }
+
+    /// <summary>The named renders (A and B1 by name, and stems) are for our own checks: a listener could compare the coded
+    /// files with them, so they go only to a folder given with --renders, never under the repository or in the
+    /// listener's pilot folder.</summary>
+    internal static string RendersFolder(string root, string audition, string dir)
+    {
+        string full = Path.GetFullPath(dir);
+        if (IsUnder(full, root) || IsUnder(full, Path.Combine(audition, "pilot")))
+            throw new InvalidOperationException($"--renders {full}: named renders identify the sources, so they never go under the repository or in the listener's pilot folder");
+        return full;
+    }
+
+    /// <summary>Set by the tests only: makes the next pack's checks fail after staging, as a level or a leak would.</summary>
+    internal static bool FailChecksForTest;
 
     private static string NewCode(HashSet<string> taken)
     {
@@ -78,7 +114,7 @@ public static partial class AudioPilot
         }
     }
 
-    internal static int PackInto(string root, string audition, string buildDir, bool noC, TextWriter log, bool renders, string? scriptPath = null)
+    internal static int PackInto(string root, string audition, string reportDir, bool noC, TextWriter log, string? renders, string? scriptPath = null)
     {
         var started = DateTime.UtcNow;
         var stamp = new DateTime(started.Year, started.Month, started.Day, started.Hour, started.Minute, started.Second, DateTimeKind.Utc);
@@ -87,10 +123,35 @@ public static partial class AudioPilot
             log.WriteLine($"pilot-pack: refused: {audition} is inside a repository");
             return 1;
         }
+        if (IsUnder(reportDir, Path.Combine(audition, "pilot")))
+        {
+            log.WriteLine($"pilot-pack: refused: the report folder {reportDir} is inside the listener's pilot folder");
+            return 1;
+        }
         string pilot = Path.Combine(audition, "pilot");
-        foreach (var d in new[] { Path.Combine(audition, "masters", "pilot-c"), Path.Combine(pilot, "check"), Path.Combine(pilot, "session-1"),
-                     Path.Combine(pilot, "session-2"), Path.Combine(pilot, "extras"), Path.Combine(audition, "work"), Path.Combine(buildDir, "sheets") })
+        // The whole new pack is built here; the live pack is touched only when every check has passed.
+        string staging = Path.Combine(pilot, ".staging", started.ToString("yyyyMMdd'T'HHmmss'Z'"));
+        for (int n = 2; Directory.Exists(staging); n++) staging = Path.Combine(pilot, ".staging", started.ToString("yyyyMMdd'T'HHmmss'Z'") + "-" + n);
+        string stagedReport = Path.Combine(staging, "report");
+        foreach (var d in new[] { Path.Combine(audition, "masters", "pilot-c"), Path.Combine(audition, "work"), Path.Combine(pilot, "session-1"), Path.Combine(pilot, "session-2"),
+                     Path.Combine(staging, "check"), Path.Combine(staging, "session-1"), Path.Combine(staging, "session-2"), Path.Combine(stagedReport, "sheets") })
             Directory.CreateDirectory(d);
+        bool promoted = false;
+        try
+        {
+            return Build();
+        }
+        finally
+        {
+            EmptyWork(audition);
+            // A failed pack leaves nothing behind: its staging folder (coded files, a key nobody needs) is deleted.
+            if (!promoted && Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            string stagingRoot = Path.Combine(pilot, ".staging");
+            if (Directory.Exists(stagingRoot) && !Directory.EnumerateFileSystemEntries(stagingRoot).Any()) Directory.Delete(stagingRoot);
+        }
+
+        int Build()
+        {
         // The mutant (--break keyloss): the old behaviour, the previous pack deleted before any input is checked.
         if (Broken("keyloss"))
         {
@@ -151,12 +212,6 @@ public static partial class AudioPilot
             for (int p = 0; p < idx.Length; p++) { files[order1[piece][p]].Positions[0] = p + 1; files[order2[piece][p]].Positions[1] = p + 1; }
         }
 
-        // ---- Every input is checked and every file built: only now does the previous pack move aside ----
-        // A rebuild makes all new codes. The previous coded files, sheets, key and c-report go to pilot/.old/<UTC stamp>/,
-        // never deleted: after session 1 that key is the only record of what was heard.
-        string? archived = Archive(pilot, started);
-        if (archived != null) log.WriteLine($"pilot-pack: the previous pack is kept in {archived}");
-
         // ---- The coded files: each session written in a fresh random order (so inode and "date added" order say
         // nothing), each file dithered from its own code (so no two share their bytes) ----
         var written = new List<string>();
@@ -166,7 +221,7 @@ public static partial class AudioPilot
             foreach (var i in order)
             {
                 var f = files[i];
-                string path = Path.Combine(pilot, $"session-{s + 1}", f.Codes[s] + ".wav");
+                string path = Path.Combine(staging, $"session-{s + 1}", f.Codes[s] + ".wav");
                 WavFile.Write(path, f.M.Audio, ditherSeed: Broken("samebytes") ? null : Seed(f.Codes[s]));
                 written.Add(path);
             }
@@ -174,7 +229,7 @@ public static partial class AudioPilot
         Parallel.ForEach(files.SelectMany(f => new[] { (f, s: 0), (f, s: 1) }), x =>
         {
             var (f, s) = x;
-            string path = Path.Combine(pilot, $"session-{s + 1}", f.Codes[s] + ".wav");
+            string path = Path.Combine(staging, $"session-{s + 1}", f.Codes[s] + ".wav");
             var back = WavFile.Read(path, out _);
             f.FinalLufs[s] = AudioMeter.Integrated(back, Rate);
             f.FinalTp[s] = AudioMeter.TruePeakDb(back, Rate);
@@ -208,15 +263,21 @@ public static partial class AudioPilot
             }
             lines.Add("");
             lines.Add("Notes (anything: speakers or headphones, what you liked, what grated): ______________________");
+            lines.Add("");
+            lines.Add("The codes hide which version is which from the eye, not from analysis: please don't compare the files with");
+            lines.Add("tools (waveforms, meters, checksums). Listen only.");
+            lines.Add(session == 1
+                ? "The sketches and the colour appendix come after session 2, not before: they would give versions away."
+                : "After this session (not before): open the key, then run `--pilot-extras --after-session-2` for the sketches and the colour appendix.");
             return string.Join("\n", lines) + "\n";
         }
         for (int s = 1; s <= 2; s++)
         {
             var text = Sheet(s);
-            var sheetPath = Path.Combine(pilot, $"session-{s}", "SHEET.txt");
+            var sheetPath = Path.Combine(staging, $"session-{s}", "SHEET.txt");
             File.WriteAllText(sheetPath, text);
             written.Add(sheetPath);
-            File.WriteAllText(Path.Combine(buildDir, "sheets", $"session-{s}.txt"), text);
+            File.WriteAllText(Path.Combine(stagedReport, "sheets", $"session-{s}.txt"), text);
         }
         var key = new List<string>
         {
@@ -226,16 +287,18 @@ public static partial class AudioPilot
         };
         foreach (var f in files.SelectMany(f => new[] { (f, s: 0), (f, s: 1) }).OrderBy(x => x.s).ThenBy(x => x.f.Entry.Piece).ThenBy(x => x.f.Positions[x.s]))
             key.Add($"{f.f.Codes[f.s]}  {f.s + 1}  {f.f.Positions[f.s]}  {f.f.Entry.Piece}  {f.f.Entry.Source,-3}  {F(f.f.M.GainDb, "+0.00;-0.00")}  {F(f.f.M.BeforeLufs, "F2")} / {F(f.f.M.BeforeTp, "F2")}  {F(f.f.FinalLufs[f.s], "F2")} / {F(f.f.FinalTp[f.s], "F2")}  {F(f.f.M.LimiterDb, "F2")}{(f.f.M.LimiterDb > 2 ? " (over 2 dB: warn)" : "")}  {f.f.M.Rounds}  {F(f.f.M.Threshold, "F3")}  {(f.f.Ffmpeg[f.s] is { } ff ? $"ffmpeg {F(ff.lufs, "F1")} / {F(ff.peakDb, "F1")}" : "ffmpeg -")}  {f.f.Entry.SourceFile}");
-        var keyPath = Path.Combine(pilot, "KEY-open-after-session-2.txt");
-        File.WriteAllText(keyPath, string.Join("\n", key) + "\n");
+        const string KeyName = "KEY-open-after-session-2.txt";
+        var keyPath = Path.Combine(pilot, KeyName);
+        File.WriteAllText(Path.Combine(staging, KeyName), string.Join("\n", key) + "\n");
 
-        // ---- Extras and the check files (no codes) ----
-        var extras = Extras();
+        // ---- The check files (no codes). The extras are not written here: they name B1 (--pilot-extras) ----
         var named = new List<(string path, Matched m)>();
-        foreach (var (name, raw, fade, folder) in extras.Concat(CheckFiles()))
+        var namedFiles = CheckFiles();
+        foreach (var (name, raw, fade, folder) in namedFiles)
         {
-            var m = name.StartsWith("pink") || name.StartsWith("channels") || name.StartsWith("loop") ? Plain(raw) : LevelMatch(raw, fade);
-            string path = Path.Combine(pilot, folder, name + ".wav");
+            var m = folder == "check" ? Plain(raw) : LevelMatch(raw, fade);
+            string path = Path.Combine(staging, folder, name + ".wav");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             WavFile.Write(path, m.Audio);
             named.Add((path, m));
         }
@@ -281,9 +344,9 @@ public static partial class AudioPilot
         report.Add($"Bytes: {all.Select(x => x.f.Sha[x.s]).Distinct().Count()} different SHA-256 over {all.Count} coded files.");
         report.Add(ffmpeg == null ? "ffmpeg: not found, not cross-checked." : ffDiffer == 0 ? "ffmpeg: every file within 0.3 LU and 0.3 dB of this tool's meter." : $"ffmpeg: warn {ffDiffer} of {all.Count} files differ from this tool's meter by over 0.3 (which ones is in the key).");
         report.Add("");
-        report.Add("Extras and check files (named, in the audition folder's pilot/extras and pilot/check; no codes):");
+        report.Add("Check files (named, in the audition folder's pilot/check; no codes). The extras come after session 2, from --pilot-extras:");
         foreach (var (path, m) in named)
-            report.Add($"  {Path.GetRelativePath(pilot, path)}: {F(m.AfterLufs, "F2")} LUFS, {F(m.AfterTp, "F2")} dBTP, {F(m.Audio.Length / (double)Rate, "F1")} s{(m.Ok ? "" : " (" + m.Why + ")")}");
+            report.Add($"  {Path.GetRelativePath(staging, path)}: {F(m.AfterLufs, "F2")} LUFS, {F(m.AfterTp, "F2")} dBTP, {F(m.Audio.Length / (double)Rate, "F1")} s{(m.Ok ? "" : " (" + m.Why + ")")}");
         report.Add("");
         report.Add("What each sequence does at each event (plan 4.3). Set A is today's behaviour read from the code (Sounds.cs,");
         report.Add("DuelController.UpdateMusic), not run in the game:");
@@ -292,13 +355,28 @@ public static partial class AudioPilot
             report.Add($"  set {set}:");
             report.AddRange(sequences[set].Trace.Select(t => "    " + t));
         }
-        var reportPath = Path.Combine(buildDir, "pack-report.txt");
-        File.WriteAllText(reportPath, string.Join("\n", report) + "\n");
+        var reportPath = Path.Combine(reportDir, "pack-report.txt");
+        File.WriteAllText(Path.Combine(stagedReport, "pack-report.txt"), string.Join("\n", report) + "\n");
 
-        // ---- Named renders of A and B1 (no C); the sequences, unlimited, peak over 0 dBFS, so they are float ----
-        if (renders)
+        // ---- The pack checks itself, in staging: levels, lengths, blindness and the report's own files ----
+        // Only the report files this pack writes are scanned (the scanall mutant: the old scan of the whole live folder).
+        var blind = Blindness(root, staging, Broken("scanall") ? reportDir : stagedReport);
+        if (FailChecksForTest) blind.Add("a failure injected by the test");
+        foreach (var f in failures) log.WriteLine($"pilot-pack: FAIL a file of piece {f.Entry.Piece} (its codes are in the key): {F(f.FinalLufs[0], "F2")} LUFS, {F(f.FinalTp[0], "F2")} dBTP{(f.M.Why.Length > 0 ? " (" + f.M.Why + ")" : "")}");
+        foreach (var p in lengthProblems) log.WriteLine($"pilot-pack: FAIL piece {p}: files of different lengths");
+        foreach (var p in blind) log.WriteLine($"pilot-pack: FAIL blindness: {p}");
+        if (ffDiffer > 0) log.WriteLine($"pilot-pack: warn {ffDiffer} files differ from ffmpeg by over 0.3 (see the key)");
+        bool ok = failures.Count == 0 && lengthProblems.Count == 0 && blind.Count == 0;
+        if (!ok && !Broken("promotefailed"))
         {
-            string a = Path.Combine(buildDir, "renders", "a"), b = Path.Combine(buildDir, "renders", "b1");
+            log.WriteLine($"pilot-pack: FAIL: the live pack in {pilot} is untouched; the failed pack's staging folder is deleted");
+            return 1;
+        }
+
+        // ---- Named renders of A and B1 (no C), only when asked, outside the repository ----
+        if (renders != null)
+        {
+            string a = Path.Combine(renders, "a"), b = Path.Combine(renders, "b1");
             WavFile.Write(Path.Combine(a, "home.wav"), HomeA());
             WavFile.Write(Path.Combine(a, "table.wav"), TableA());
             WavFile.Write(Path.Combine(a, "sequence.wav"), WithFade(Sum(sequences["A"].Music, sequences["A"].Effects), sequences["A"].FadeSeconds), bits: 32);
@@ -307,19 +385,32 @@ public static partial class AudioPilot
             WavFile.Write(Path.Combine(b, "sequence.wav"), WithFade(Sum(sequences["B1"].Music, sequences["B1"].Effects), sequences["B1"].FadeSeconds), bits: 32);
             RenderScore("home.morning", b, 0, stems: true, only: null, bars: 0);
             RenderScore("table", b, 0, stems: true, only: null, bars: 0);
+            log.WriteLine($"pilot-pack: named renders (for our own checks, not the listener) in {renders}");
         }
-        EmptyWork(audition);
 
-        // ---- The pack checks itself ----
-        var blind = Blindness(root, audition, buildDir);
-        foreach (var f in failures) log.WriteLine($"pilot-pack: FAIL a file of piece {f.Entry.Piece} (its codes are in the key): {F(f.FinalLufs[0], "F2")} LUFS, {F(f.FinalTp[0], "F2")} dBTP{(f.M.Why.Length > 0 ? " (" + f.M.Why + ")" : "")}");
-        foreach (var p in lengthProblems) log.WriteLine($"pilot-pack: FAIL piece {p}: files of different lengths");
-        foreach (var p in blind) log.WriteLine($"pilot-pack: FAIL blindness: {p}");
-        if (ffDiffer > 0) log.WriteLine($"pilot-pack: warn {ffDiffer} files differ from ffmpeg by over 0.3 (see the key)");
+        // ---- Every check passed: the live pack moves to pilot/.old/<stamp>/ (never deleted: after session 1 its key is
+        // the only record of what was heard), then the staged one moves in. The c-report stays live. ----
+        string? archived = Archive(pilot, started);
+        if (archived != null) log.WriteLine($"pilot-pack: the previous pack is kept in {archived}");
+        for (int s = 1; s <= 2; s++)
+            foreach (var f in Directory.GetFiles(Path.Combine(staging, $"session-{s}")))
+                File.Move(f, Path.Combine(pilot, $"session-{s}", Path.GetFileName(f)));
+        File.Move(Path.Combine(staging, KeyName), keyPath);
+        Directory.Move(Path.Combine(staging, "check"), Path.Combine(pilot, "check"));
+        if (Broken("packextras"))   // the old behaviour: the extras written beside the coded files at pack time
+            foreach (var (name, raw, fade, _) in Extras()) WavFile.Write(Path.Combine(pilot, "extras", name + ".wav"), LevelMatch(raw, fade).Audio);
+        Directory.CreateDirectory(Path.Combine(reportDir, "sheets"));
+        File.Copy(Path.Combine(stagedReport, "pack-report.txt"), reportPath, overwrite: true);
+        for (int s = 1; s <= 2; s++) File.Copy(Path.Combine(stagedReport, "sheets", $"session-{s}.txt"), Path.Combine(reportDir, "sheets", $"session-{s}.txt"), overwrite: true);
+        // The named renders an earlier pack left in the report folder go: nothing there to compare the coded files with.
+        string oldRenders = Path.Combine(reportDir, "renders");
+        if (Directory.Exists(oldRenders) && !Broken("keeprenders")) { Directory.Delete(oldRenders, recursive: true); log.WriteLine($"pilot-pack: removed the named renders an earlier pack left in {oldRenders}"); }
+        Directory.Delete(staging, recursive: true);
+        promoted = true;
         log.WriteLine($"pilot-pack: {files.Count} files x 2 sessions in {pilot}; key {keyPath}; report {reportPath}; {(DateTime.UtcNow - started).TotalSeconds:F0} s");
-        bool ok = failures.Count == 0 && lengthProblems.Count == 0 && blind.Count == 0;
-        log.WriteLine(ok ? "pilot-pack: ok" : "pilot-pack: FAIL");
+        log.WriteLine(ok ? "pilot-pack: ok" : "pilot-pack: FAIL (promoted anyway: the promotefailed mutant)");
         return ok ? 0 : 1;
+        }
     }
 
     /// <summary>The dither seed of a code (FNV-1a 32-bit of its text: never string.GetHashCode, which changes per process).</summary>
@@ -330,8 +421,9 @@ public static partial class AudioPilot
         return h;
     }
 
-    /// <summary>Moves the previous pack (coded files, sheets, key, c-report) to pilot/.old/&lt;UTC stamp&gt;/, keeping its
-    /// layout. Returns that folder, or null when there was nothing to move. Never deletes.</summary>
+    /// <summary>Moves the live pack (coded files, sheets, key, the check files and any extras) to pilot/.old/&lt;UTC
+    /// stamp&gt;/, keeping its layout. The c-report stays live (it describes the owner's files, not a pack). Returns that
+    /// folder, or null when there was nothing to move. Never deletes.</summary>
     internal static string? Archive(string pilot, DateTime when)
     {
         var moves = new List<(string from, string rel)>();
@@ -342,9 +434,10 @@ public static partial class AudioPilot
             foreach (var f in Directory.GetFiles(dir).Where(f => Regex.IsMatch(Path.GetFileName(f), @"^p-\d{4}\.wav$") || Path.GetFileName(f) == "SHEET.txt"))
                 moves.Add((f, Path.Combine(s, Path.GetFileName(f))));
         }
-        foreach (var name in new[] { "KEY-open-after-session-2.txt", "c-report.txt" })
+        foreach (var name in Broken("creportmove") ? new[] { "KEY-open-after-session-2.txt", "c-report.txt" } : new[] { "KEY-open-after-session-2.txt" })
             if (File.Exists(Path.Combine(pilot, name))) moves.Add((Path.Combine(pilot, name), name));
-        if (moves.Count == 0) return null;
+        var dirs = new[] { "extras", "check" }.Where(d => Directory.Exists(Path.Combine(pilot, d))).ToList();
+        if (moves.Count == 0 && dirs.Count == 0) return null;
         string target = Path.Combine(pilot, ".old", when.ToString("yyyyMMdd'T'HHmmss'Z'"));
         for (int n = 2; Directory.Exists(target); n++) target = Path.Combine(pilot, ".old", when.ToString("yyyyMMdd'T'HHmmss'Z'") + "-" + n);
         foreach (var (from, rel) in moves)
@@ -352,6 +445,11 @@ public static partial class AudioPilot
             string to = Path.Combine(target, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             File.Move(from, to);
+        }
+        foreach (var d in dirs)
+        {
+            Directory.CreateDirectory(target);
+            Directory.Move(Path.Combine(pilot, d), Path.Combine(target, d));
         }
         return target;
     }
@@ -363,8 +461,35 @@ public static partial class AudioPilot
         return new Matched(s, 0, l, tp, l, tp, 0, 0, true, "");
     }
 
+    /// <summary>`--pilot-extras --after-session-2 [--audition &lt;dir&gt;]`: the sketches and the colour appendix, into
+    /// pilot/extras/. They name B1 (any of them beside a coded file gives B1 away in every piece), so the step refuses
+    /// without the flag that says session 2 is over.</summary>
+    public static int PilotExtras(string[] args)
+    {
+        string root = FindRoot();
+        if (!args.Contains("--after-session-2"))
+        {
+            Console.WriteLine("pilot-extras: refused: the sketches and the colour appendix are heard only after session 2 (they give B1 away in every piece). When session 2 is done, run --pilot-extras --after-session-2.");
+            return 1;
+        }
+        string audition;
+        try { audition = AuditionFolder(root, Arg(args, "--audition")); }
+        catch (InvalidOperationException e) { Console.WriteLine($"pilot-extras: refused: {e.Message}"); return 1; }
+        string dir = Path.Combine(audition, "pilot", "extras");
+        Directory.CreateDirectory(dir);
+        foreach (var (name, raw, fade, _) in Extras())
+        {
+            var m = LevelMatch(raw, fade);
+            string path = Path.Combine(dir, name + ".wav");
+            WavFile.Write(path, m.Audio);
+            Console.WriteLine($"pilot-extras: {path}: {F(m.AfterLufs, "F2")} LUFS, {F(m.AfterTp, "F2")} dBTP, {F(m.Audio.Length / (double)Rate, "F1")} s{(m.Ok ? "" : " (" + m.Why + ")")}");
+        }
+        Console.WriteLine("pilot-extras: ok");
+        return 0;
+    }
+
     /// <summary>The extras (after session 2): the colour appendix and the four 16-bar sketches.</summary>
-    private static List<(string name, Stereo raw, double fade, string folder)> Extras()
+    internal static List<(string name, Stereo raw, double fade, string folder)> Extras()
     {
         var list = new List<(string, Stereo, double, string)>();
         Stereo Lead(Stereo s)
@@ -473,10 +598,9 @@ public static partial class AudioPilot
     /// folder and not under the project; nothing in the build folder with a source word (A, B1, CB1, C) beside a code,
     /// and no key there.
     /// </summary>
-    internal static List<string> Blindness(string root, string audition, string buildDir)
+    internal static List<string> Blindness(string root, string pilot, string reportDir)
     {
         var problems = new List<string>();
-        string pilot = Path.Combine(audition, "pilot");
         var seen = new HashSet<string>();
         var stamps = new HashSet<DateTime>();
         for (int s = 1; s <= 2; s++)
@@ -521,19 +645,26 @@ public static partial class AudioPilot
                 else hashes[h] = f;
             }
         string key = Path.Combine(pilot, "KEY-open-after-session-2.txt");
+        foreach (var d in new[] { "extras" })
+            if (Directory.Exists(Path.Combine(pilot, d)) && Directory.EnumerateFiles(Path.Combine(pilot, d)).Any()) problems.Add($"pilot/{d} has files: the sketches and the colour appendix name B1, and come after session 2");
         if (!File.Exists(key)) problems.Add("no key file in the audition folder");
         if (IsUnder(key, root) || IsUnder(Real(key), Real(root))) problems.Add($"the key {key} is under the project root");
-        if (Directory.Exists(buildDir))
-            foreach (var f in Directory.GetFiles(buildDir, "*", SearchOption.AllDirectories))
+        // The report folder: only what the pack itself writes there (pack-report.txt, sheets/), not our own logs beside it.
+        if (Directory.Exists(reportDir))
+        {
+            var own = Broken("scanall") ? Directory.GetFiles(reportDir, "*", SearchOption.AllDirectories)
+                : new[] { Path.Combine(reportDir, "pack-report.txt") }.Concat(Directory.Exists(Path.Combine(reportDir, "sheets")) ? Directory.GetFiles(Path.Combine(reportDir, "sheets")) : Array.Empty<string>()).Where(File.Exists).ToArray();
+            foreach (var f in own)
             {
                 string name = Path.GetFileName(f);
-                if (name.StartsWith("KEY", StringComparison.OrdinalIgnoreCase)) problems.Add($"a key file in the build folder: {f}");
-                if (Regex.IsMatch(name, @"p-\d{4}")) problems.Add($"a coded file in the build folder: {f}");
-                if (!name.EndsWith(".txt") && !name.EndsWith(".md")) continue;
+                if (name.StartsWith("KEY", StringComparison.OrdinalIgnoreCase)) problems.Add($"a key file in the report folder: {f}");
+                if (Regex.IsMatch(name, @"p-\d{4}")) problems.Add($"a coded file in the report folder: {f}");
+                if (!name.EndsWith(".txt") && !name.EndsWith(".md") && !name.EndsWith(".log")) continue;
                 foreach (var line in File.ReadAllLines(f))
                     if (Regex.IsMatch(line, @"p-\d{4}") && Regex.IsMatch(line, @"(?<![\w-])(A|B1|CB1|C)(?![\w-])"))
-                        problems.Add($"{Path.GetRelativePath(buildDir, f)}: a source word beside a code: {line.Trim()}");
+                        problems.Add($"{Path.GetRelativePath(reportDir, f)}: a source word beside a code: {line.Trim()}");
             }
+        }
         return problems;
     }
 }

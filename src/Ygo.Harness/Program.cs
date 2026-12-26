@@ -130,11 +130,12 @@ for (int i = 0; i < args.Length; i++)
         // Audio S3, the listening pilot (docs/dev/AUDIO-S3-PILOT-PLAN-2026-12-26.md section 4.1). Each reads its own flags:
         //   --audio-hash [--write [file]]: today's renders against fixtures/audio-render-hashes.txt (3.4); exit 1 on a mismatch.
         case "--audio-hash": return AudioHash.Run(args.Skip(i + 1).ToArray());
-        //   --render-music <name> [--out <dir>] [--transpose N] [--stems] [--section <name>] [--bars N]: a pilot score (B1) or a today's theme (A) as WAV.
-        //   --render-sequence [<script>] --set <A|B1|CB1|C> [--out <file>] [--audition <dir>]: the state script (fixtures/pilot-sequence.txt) for one set; CB1 and C write only outside the repository.
+        //   --render-music <name> --out <dir> [--transpose N] [--stems] [--section <name>] [--bars N]: a pilot score (B1) or a today's theme (A) as WAV.
+        //   --render-sequence [<script>] --set <A|B1|CB1|C> --out <file> [--audition <dir>]: the state script (fixtures/pilot-sequence.txt) for one set; CB1 and C write only outside the repository. --out is required: named renders stay out of build/.
         //   --pilot-measure <file> [...] [--bars-at <bpm>] [--intended <min>-<max>]: section 6's number checks on any audio file.
         //   --pilot-check-c [--audition <dir>] [file ...]: the checks on the owner's outside files (masters/pilot-c/, or any take given), into <audition>/pilot/c-report.txt.
-        //   --pilot-pack [--audition <dir>] [--no-c]: the blind, level-matched listening set in the audition folder (default <root>/../audio-audition; refused inside any repository).
+        //   --pilot-pack [--audition <dir>] [--no-c] [--report-dir <dir>] [--renders <dir>]: the blind, level-matched listening set in the audition folder (default <root>/../audio-audition; refused inside any repository), built and checked in pilot/.staging/ and swapped in only when every check passes. Report: build/audio-pilot/ for the default folder, else beside the audition folder. Named renders only with --renders (outside the repository).
+        //   --pilot-extras --after-session-2 [--audition <dir>]: the sketches and the colour appendix into pilot/extras/; refused without the flag (they name B1).
         //   --pilot-test [--break guard,seam,script,truepeak,match,list,hash,nogate]: part (b)'s self-test (AudioPilotTest).
         //   --score-test: part (a)'s self-test (ScoreTest).
         case "--render-music": return AudioPilot.RenderMusic(args.Skip(i).ToArray());
@@ -142,6 +143,7 @@ for (int i = 0; i < args.Length; i++)
         case "--pilot-measure": return AudioPilot.Measure(args.Skip(i + 1).ToArray());
         case "--pilot-check-c": return AudioPilot.CheckC(args.Skip(i + 1).ToArray());
         case "--pilot-pack": return AudioPilot.Pack(args.Skip(i + 1).ToArray());
+        case "--pilot-extras": return AudioPilot.PilotExtras(args.Skip(i + 1).ToArray());
         case "--pilot-test": return AudioPilotTest.Run(args.Skip(i + 1).ToArray());
         case "--score-test": return ScoreTest.Run();
         case "--characters": return CharacterSheet.Run(FindProjectRoot(), args[++i]);

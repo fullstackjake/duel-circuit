@@ -151,15 +151,23 @@ public static partial class AudioPilot
             if (path == null) continue;
             var (audio, _, _, why) = ReadAny(path, work, need44k: true);
             if (audio == null) throw new InvalidOperationException(why);
-            string seam = AudioMeter.Seam(audio).verdict;
             string name = Path.GetFileName(path);
+            if (!Broken("silentc") && SilentWhy(audio, Rate) is { } silent)
+                throw new InvalidOperationException($"masters/pilot-c/{name} is {silent}: the pack needs the music itself. Check the export, or move the file out.");
+            string seam = AudioMeter.Seam(audio).verdict;
             switch (slot)
             {
                 case "home-morning": c.Home = audio; c.HomeLoops = seam == "seamless"; c.HomeFile = name; break;
                 case "table": c.Table = audio; c.TableLoops = seam == "seamless"; c.TableFile = name; break;
                 default: c.Win = audio; c.WinFile = name; break;
             }
-            c.Notes.Add($"{name}: {F(audio.Length / (double)Rate, "F1")} s, seam {seam}{(slot == "table-win" ? "" : seam == "seamless" ? ", looped" : ", played once then silence")}");
+            string plays = slot switch
+            {
+                "home-morning" => seam == "seamless" ? ", looped" : ", played once then silence",
+                "table" => ", played as given",   // the Table's C is never looped (piece 2 plays the file through)
+                _ => "",
+            };
+            c.Notes.Add($"{name}: {F(audio.Length / (double)Rate, "F1")} s, seam {seam} (judged at 44.1 kHz){plays}");
         }
         return c;
     }
@@ -544,16 +552,20 @@ public static partial class AudioPilot
         catch (FormatException e) { Console.WriteLine($"render-sequence: {e.Message}"); return 1; }
         var c = new CSources();
         string? outPath = Arg(args, "--out");
+        // No default: a named render beside the pack (or in build/) is something a listener could compare against.
+        if (outPath == null) { Console.WriteLine("render-sequence: give --out <file> (outside the listener's pilot folder; for CB1 and C, outside every repository)"); return 1; }
+        outPath = Path.GetFullPath(outPath);
+        string? auditionUsed = null;
         try
         {
             if (set is "CB1" or "C")
             {
                 string audition = AuditionFolder(root, Arg(args, "--audition"));
-                c = LoadC(audition);
-                outPath ??= Path.Combine(audition, "work", $"sequence-{set.ToLowerInvariant()}.wav");
+                auditionUsed = audition;
                 GuardPrivate(root, outPath, "the output");
+                if (IsUnder(outPath, Path.Combine(audition, "work"))) throw new InvalidOperationException($"the output {outPath} is in work/, which is emptied after every run");
+                c = LoadC(audition);
             }
-            outPath ??= Path.Combine(root, "build", "audio-pilot", "renders", set.ToLowerInvariant(), "sequence.wav");
             var result = Sequences(script, set == "A" ? new[] { "A" } : new[] { "A", set }, c)[set];
             var audio = WithFade(Sum(result.Music, result.Effects), result.FadeSeconds);
             WavFile.Write(outPath, audio, bits: 32);   // unlimited: its effects peak over 0 dBFS
@@ -562,5 +574,6 @@ public static partial class AudioPilot
             return 0;
         }
         catch (InvalidOperationException e) { Console.WriteLine($"render-sequence: refused: {e.Message}"); return 1; }
+        finally { if (auditionUsed != null && !Broken("keepwork")) EmptyWork(auditionUsed); }
     }
 }

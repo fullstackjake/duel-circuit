@@ -388,7 +388,8 @@ public static partial class AudioPilot
         int bars = int.TryParse(Arg(args, "--bars"), out var b) ? b : 0;
         bool pilot = PilotScores.All.ContainsKey(name);
         if (!pilot && !Sfx.Themes.ContainsKey(name)) { Console.WriteLine($"render: no pilot score or theme named {name}"); return 1; }
-        string dir = Path.GetFullPath(Arg(args, "--out") ?? Path.Combine(root, "build", "audio-pilot", "renders", pilot ? "b1" : "a"));
+        if (Arg(args, "--out") == null) { Console.WriteLine("render: give --out <dir> (named renders stay out of build/audio-pilot/, where a listener could compare against them)"); return 1; }
+        string dir = Path.GetFullPath(Arg(args, "--out")!);
         var written = pilot ? RenderScore(name, dir, transpose, stems, section, bars) : RenderTheme(name, dir, transpose, stems);
         foreach (var (path, audio, seamOf) in written)
         {
@@ -485,8 +486,22 @@ public static partial class AudioPilot
 
     // ---- --pilot-measure and --pilot-check-c (section 6) ---------------------------------------------------------
 
-    /// <summary>The number checks of section 6 on one file, as a block of lines. Estimates say so.</summary>
-    internal static List<string> MeasureBlock(string path, Stereo s, int rate, WavFile.Format? format, double? barsAt, (double min, double max)? intended)
+    /// <summary>Why a file can't be used as music: "silent" (nothing above the -70 LUFS gate) or "nearly silent"
+    /// (integrated under -50 LUFS, or sample peak under -50 dBFS); null when it is fine.</summary>
+    internal static string? SilentWhy(Stereo s, int rate)
+    {
+        double lufs = AudioMeter.Integrated(s, rate), peak = AudioMeter.SamplePeakDb(s);
+        if (double.IsNegativeInfinity(lufs) || double.IsNaN(lufs) || double.IsNegativeInfinity(peak))
+            return "silent (nothing above the -70 LUFS gate)";
+        if (lufs < -50 || peak < -50)
+            return $"nearly silent ({F(lufs, "F1")} LUFS integrated, sample peak {F(peak, "F1")} dBFS; music for the pilot sits around -14 to -23 LUFS)";
+        return null;
+    }
+
+    /// <summary>The number checks of section 6 on one file, as a block of lines. Estimates say so. The loop seam is
+    /// judged on <paramref name="seamAudio"/> when given (the file at 44.1 kHz, as the pack plays it).</summary>
+    internal static List<string> MeasureBlock(string path, Stereo s, int rate, WavFile.Format? format, double? barsAt, (double min, double max)? intended,
+        Stereo? seamAudio = null, string seamHow = "the file as given")
     {
         var lines = new List<string> { path };
         double seconds = s.Length / (double)rate;
@@ -495,7 +510,13 @@ public static partial class AudioPilot
             : $"  format: {rate} Hz, {F(seconds, "F2")} s");
         double lufs = AudioMeter.Integrated(s, rate), tp = AudioMeter.TruePeakDb(s, rate);
         var ff = File.Exists(path) && !(format == null) ? AudioMeter.Ffmpeg(path) : null;
-        string cross = ff is { } x ? $" (ffmpeg {F(x.lufs)} LUFS, {F(x.peakDb)} dBTP{(Math.Abs(x.lufs - lufs) > 0.3 || Math.Abs(x.peakDb - tp) > 0.3 ? "; differs by over 0.3: warn" : "")})" : AudioMeter.FfmpegPath() == null ? " (no ffmpeg: not cross-checked)" : "";
+        // A mono file: this tool plays it in both ears (L = R), as the pack does, and BS.1770 sums the two channels, so it
+        // reads 3.01 LU over ffmpeg, which measures the single channel once. The cross-check allows for that.
+        bool mono = format is { Channels: 1 };
+        double expectFf = mono ? lufs - 3.01 : lufs;
+        string cross = ff is { } x
+            ? $" (ffmpeg {F(x.lufs)} LUFS, {F(x.peakDb)} dBTP{(mono ? $"; a mono file: ffmpeg measures its one channel, this tool plays it in both ears as the pack does, so reads 3.0 LU more by the BS.1770 channel sum (ffmpeg + 3.0 = {F(x.lufs + 3.01)})" : "")}{(Math.Abs(x.lufs - expectFf) > 0.3 || Math.Abs(x.peakDb - tp) > 0.3 ? "; differs by over 0.3: warn" : "")})"
+            : AudioMeter.FfmpegPath() == null ? " (no ffmpeg: not cross-checked)" : "";
         lines.Add($"  loudness: {F(lufs, "F2")} LUFS integrated, short-term max {F(AudioMeter.ShortTermMax(s, rate), "F1")}; the pack would apply {F(TargetLufs - lufs, "+0.0;-0.0")} dB{cross}");
         lines.Add($"  true peak: {F(tp, "F2")} dBTP before gain; sample peak {F(AudioMeter.SamplePeakDb(s), "F2")} dBFS");
         int clipped = 0;
@@ -508,8 +529,8 @@ public static partial class AudioPilot
         }
         dcL /= Math.Max(1, s.Length); dcR /= Math.Max(1, s.Length);
         lines.Add($"  clipping: {clipped} samples at ±0.999 or more; DC L {F(100 * dcL, "F3")}% R {F(100 * dcR, "F3")}%");
-        var (verdict, jump, typical) = AudioMeter.Seam(s, rate);
-        lines.Add($"  loop seam (the file as given, as a loop): {verdict} (jump {F(jump, "F4")}, 99.9% of steps under {F(typical, "F4")})");
+        var (verdict, jump, typical) = seamAudio != null ? AudioMeter.Seam(seamAudio, Rate) : AudioMeter.Seam(s, rate);
+        lines.Add($"  loop seam ({seamHow}, as a loop): {verdict} (jump {F(jump, "F4")}, 99.9% of steps under {F(typical, "F4")})");
         var tempo = AudioMeter.Tempo(s, rate);
         lines.Add("  tempo (estimate): " + (tempo.Count == 0 ? "too short" : string.Join(", ", tempo.Select(t => $"{F(t.bpm)} bpm ({F(t.strength, "F2")})"))));
         double? bpm = barsAt ?? (tempo.Count > 0 ? tempo[0].bpm : null);
@@ -650,9 +671,23 @@ public static partial class AudioPilot
             }
             var (audio, rate, format, why) = ReadAny(f, Path.Combine(audition, "work"));
             if (audio == null) { bad++; report.Add($"{f}\n  FAIL: {why}\n"); continue; }
-            string name = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+            if (!Broken("silentc") && SilentWhy(audio, rate) is { } silent)
+            {
+                bad++;
+                report.Add($"{f}\n  FAIL: the file is {silent}. The pack refuses it; check the export.\n");
+                continue;
+            }
             (double, double)? intended = intendedArg ?? Intended(Path.GetFileNameWithoutExtension(f));
-            report.AddRange(MeasureBlock(f, audio, rate, format, barsAt, intended));
+            // The seam is judged on the audio the pack plays: the file at 44.1 kHz (resampled through ffmpeg if not).
+            Stereo? at44 = null;
+            string seamHow = "the file as given";
+            if (rate != Rate && !Broken("seamnative"))
+            {
+                var (r44, _, _, why44) = ReadAny(f, Path.Combine(audition, "work"), need44k: true);
+                if (r44 != null) { at44 = r44; seamHow = $"judged at 44.1 kHz, as the pack plays it (resampled from {rate} Hz)"; }
+                else seamHow = $"judged at {rate} Hz: {why44}";
+            }
+            report.AddRange(MeasureBlock(f, audio, rate, format, barsAt, intended, at44, seamHow));
             report.Add("");
         }
         EmptyWork(audition);

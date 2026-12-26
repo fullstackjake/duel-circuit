@@ -23,12 +23,40 @@ public static class AudioPilotTest
 
     public static int Run() => Run(Array.Empty<string>());
 
+    /// <summary>The mutants `--break` knows; each breaks one guarded thing, and its own test lines should fail.</summary>
+    internal static readonly string[] KnownBreaks =
+    {
+        "guard", "seam", "script", "truepeak", "match", "list", "hash", "nogate", "keyloss", "order", "samebytes", "reportfigures",
+        "tpsign", "tpshift", "noabsgate", "gitwalk", "promotefailed", "silentc", "packextras", "scanall", "keeprenders", "keepwork",
+        "creportmove", "seamnative",
+    };
+
+    /// <summary>The names in a --break list that aren't mutants (an unknown name would test nothing and pass).</summary>
+    internal static List<string> UnknownBreaks(string[] args)
+    {
+        int b = Array.IndexOf(args, "--break");
+        if (b < 0) return new List<string>();
+        if (b + 1 >= args.Length) return new List<string> { "(none given)" };
+        return args[b + 1].Split(',').Select(x => x.Trim()).Where(x => !KnownBreaks.Contains(x)).ToList();
+    }
+
     public static int Run(string[] args)
     {
+        var unknown = UnknownBreaks(args);
+        if (unknown.Count > 0)
+        {
+            Console.WriteLine($"pilot test: --break {string.Join(",", unknown)}: not a mutant. Known: {string.Join(", ", KnownBreaks)}");
+            return 2;
+        }
         _fails = 0;
         AudioPilot.Breaks.Clear();
+        AudioPilot.FailChecksForTest = false;
         int b = Array.IndexOf(args, "--break");
         if (b >= 0 && b + 1 < args.Length) foreach (var name in args[b + 1].Split(',')) AudioPilot.Breaks.Add(name.Trim());
+        // Temp folders an earlier run left behind (a crash skips the cleanup): any ygo-pilot-test-* over a day old goes.
+        foreach (var stale in Directory.GetDirectories(Path.GetTempPath(), "ygo-pilot-test-*"))
+            if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(stale) > TimeSpan.FromDays(1))
+                try { Directory.Delete(stale, recursive: true); Note($"removed a stale temp folder {stale}"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         if (AudioPilot.Breaks.Count > 0) Note($"broken on purpose: {string.Join(", ", AudioPilot.Breaks)} (the lines guarding them should FAIL)");
         string root = AudioPilot.FindRoot();
         string temp = Path.Combine(Path.GetTempPath(), "ygo-pilot-test-" + Guid.NewGuid().ToString("N")[..8]);
@@ -47,12 +75,18 @@ public static class AudioPilotTest
             CheckC(root, temp);
             PackAndBlindness(root, temp);
             KeyKeeping(root, temp);
+            Steps(root, temp);
             AUnchanged(root);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException)
+        {
+            Line(false, $"the test stopped on {e.GetType().Name}: {e.Message}");
         }
         finally
         {
             try { Directory.Delete(temp, recursive: true); } catch (IOException) { }
             AudioPilot.Breaks.Clear();
+            AudioPilot.FailChecksForTest = false;
         }
         Console.WriteLine(_fails == 0 ? "pilot test: all ok" : $"pilot test: {_fails} FAIL");
         return _fails == 0 ? 0 : 1;
@@ -377,6 +411,51 @@ public static class AudioPilotTest
             "C checks: masters/pilot-c/ stand-ins (48 kHz 24-bit stereo, 44.1 kHz 16-bit mono) read with their formats and lengths; c-report.txt written in the audition folder");
         Line(one == 0 && report.Contains("table-c-20261227-02.wav") && report.Contains("float 32-bit"),
             "C checks: a take given by path (the owner's naming, float 32) is checked and reported");
+        if (AudioMeter.FfmpegPath() != null)
+        {
+            // check-c judges the seam on the audio the pack plays (44.1 kHz): the same verdict as the pack's note.
+            Console.SetOut(new StringWriter());
+            try { AudioPilot.CheckC(new[] { "--pilot-check-c", "--audition", audition }); }
+            finally { Console.SetOut(saved); }
+            report = File.ReadAllText(Path.Combine(audition, "pilot", "c-report.txt"));
+            var c = AudioPilot.LoadC(audition);
+            string? packSeam = c.Notes.Select(x => Regex.Match(x, @"^home-morning\.wav: .*? seam (\S+)")).FirstOrDefault(m => m.Success)?.Groups[1].Value;
+            var checkSeam = Regex.Match(report, @"loop seam \(judged at 44\.1 kHz, as the pack plays it \(resampled from 48000 Hz\), as a loop\): (\S+)");
+            Line(packSeam != null && checkSeam.Success && checkSeam.Groups[1].Value == packSeam,
+                $"C checks: a 48 kHz file's seam is judged at 44.1 kHz, as the pack plays it: check-c says '{(checkSeam.Success ? checkSeam.Groups[1].Value : "?")}', the pack '{packSeam}'");
+            AudioPilot.EmptyWork(audition);
+            var monoLine = report.Split('\n').SkipWhile(x => !x.EndsWith("table.wav")).Skip(1).FirstOrDefault(x => x.TrimStart().StartsWith("loudness:")) ?? "";
+            Line(monoLine.Contains("a mono file: ffmpeg measures its one channel") && !monoLine.Contains("warn"),
+                "C checks: the mono file's ffmpeg cross-check explains the 3 LU single-channel difference instead of warning");
+        }
+        else Note("C checks: ffmpeg not found, so the 44.1 kHz seam and mono cross-check lines are skipped (not a failure)");
+        // A silent take is refused with a plain message: no -inf or NaN in the report.
+        string silentTake = Path.Combine(audition, "masters", "silent-take.wav");
+        WavFile.Write(silentTake, new Stereo(70 * Rate));
+        Console.SetOut(new StringWriter());
+        int silentExit;
+        try { silentExit = AudioPilot.CheckC(new[] { "--pilot-check-c", "--audition", audition, silentTake }); }
+        finally { Console.SetOut(saved); }
+        string silentReport = File.ReadAllText(Path.Combine(audition, "pilot", "c-report.txt"));
+        Line(silentExit != 0 && silentReport.Contains("is silent") && !Regex.IsMatch(silentReport, @"inf\b|Infinity|∞|NaN"),
+            "C checks: a silent take is refused with a plain message (no inf or NaN in the report)");
+        if (AudioMeter.FfmpegPath() != null)
+        {
+            // --render-sequence --set CB1 with the 48 kHz Home: converted in work/, and work/ is empty afterwards.
+            string seqOut = Path.Combine(temp, "seq-cb1.wav");
+            Console.SetOut(new StringWriter());
+            int noOut, seq;
+            try
+            {
+                noOut = AudioPilot.RenderSequence(new[] { "--render-sequence", "--set", "CB1", "--audition", audition });
+                seq = AudioPilot.RenderSequence(new[] { "--render-sequence", "--set", "CB1", "--audition", audition, "--out", seqOut });
+            }
+            finally { Console.SetOut(saved); }
+            string work = Path.Combine(audition, "work");
+            Line(noOut != 0 && seq == 0 && File.Exists(seqOut) && (!Directory.Exists(work) || !Directory.EnumerateFileSystemEntries(work).Any()),
+                "render-sequence: --out is required; --set CB1 with a 48 kHz Home leaves work/ empty");
+            File.Delete(seqOut);
+        }
         // The meter at the file's own rate: the 48 kHz stand-in reads as the same signals made at 44.1 kHz (within 0.1 LU).
         var stand = WavFile.Read(Path.Combine(masters, "home-morning.wav"), out int rate48);
         double lufs48 = AudioMeter.Integrated(stand, rate48);
@@ -410,13 +489,18 @@ public static class AudioPilotTest
         }
         var log = new StringWriter();
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        int exit = AudioPilot.PackInto(root, AudioPilot.AuditionFolder(root, audition), build, noC: false, log, renders: false);
+        int exit = AudioPilot.PackInto(root, AudioPilot.AuditionFolder(root, audition), build, noC: false, log, renders: null);
         Note($"pack with fixtures (A, B1, a pink-noise C): exit {exit}, {timer.Elapsed.TotalSeconds:F0} s");
         foreach (var l in log.ToString().Split('\n').Where(l => l.Contains("FAIL"))) Note(l.Trim());
         if (viaFfmpeg)
             Line(log.ToString().Contains("table.wav: 73.5 s") && !Directory.EnumerateFileSystemEntries(Path.Combine(audition, "work")).Any(),
                 "pack: a 48 kHz 24-bit C file goes through ffmpeg (73.5 s at 44.1 kHz) and work/ is emptied after");
         string pilot = Path.Combine(audition, "pilot");
+        if (!File.Exists(Path.Combine(pilot, "KEY-open-after-session-2.txt")))
+        {
+            Line(false, $"pack: the fixture pack exited {exit} and was not swapped in, so its level and blindness lines can't run");
+            return;
+        }
         var coded = Directory.GetFiles(Path.Combine(pilot, "session-1"), "*.wav").Concat(Directory.GetFiles(Path.Combine(pilot, "session-2"), "*.wav")).ToList();
         var levels = coded.Select(f =>
         {
@@ -435,14 +519,14 @@ public static class AudioPilotTest
         var byPiece = reportLines.Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).GroupBy(p => p[2]).ToList();
         Line(reportLines.Count == coded.Count && byPiece.All(g => g.Select(p => string.Join(" ", p.Skip(3))).Distinct().Count() == 1),
             "blindness: pack-report.txt gives every code of a piece the same line (no figure pairs the sessions)");
-        var blind = AudioPilot.Blindness(root, audition, build);
+        var blind = AudioPilot.Blindness(root, Path.Combine(audition, "pilot"), build);
         Line(blind.Count == 0, "blindness: names p-NNNN.wav only, no code twice, one length per piece, only fmt and data chunks, one timestamp, key in the audition folder, no source beside a code in the build folder"
                               + (blind.Count > 0 ? ": " + string.Join("; ", blind.Take(4)) : ""));
         // The checker itself catches a leak: a report line naming a source beside a code, and a stray file name.
         var code = Path.GetFileNameWithoutExtension(coded.FirstOrDefault() ?? "p-0000");
         File.AppendAllText(Path.Combine(build, "pack-report.txt"), $"{code} B1\n");
         File.Copy(coded.FirstOrDefault() ?? Path.Combine(temp, "none"), Path.Combine(pilot, "session-1", "home-b1.wav"));
-        var caught = AudioPilot.Blindness(root, audition, build);
+        var caught = AudioPilot.Blindness(root, Path.Combine(audition, "pilot"), build);
         Line(caught.Any(p => p.Contains("source word")) && caught.Any(p => p.Contains("home-b1.wav")), "blindness: the checker catches a source beside a code and a telling file name");
         bool keyOk = File.Exists(Path.Combine(pilot, "KEY-open-after-session-2.txt")) && !Directory.GetFiles(build, "KEY*", SearchOption.AllDirectories).Any();
         Line(keyOk, "blindness: the key is in the audition folder only");
@@ -471,32 +555,109 @@ public static class AudioPilotTest
         return true;
     }
 
-    /// <summary>A failing input leaves the previous pack as it was; a successful rebuild keeps the old key under .old/.</summary>
+    /// <summary>A failing pack (bad input, a silent C, a check failing in staging) leaves the live pack as it was; a
+    /// successful rebuild keeps the old key, coded files and extras under .old/, keeps the c-report live, ignores our own
+    /// logs beside the report and leaves no named renders.</summary>
     private static void KeyKeeping(string root, string temp)
     {
         string audition = Path.Combine(temp, "keep-audition"), build = Path.Combine(temp, "keep-build");
         var log = new StringWriter();
-        int first = AudioPilot.PackInto(root, AudioPilot.AuditionFolder(root, audition), build, noC: true, log, renders: false);
+        int first = AudioPilot.PackInto(root, AudioPilot.AuditionFolder(root, audition), build, noC: true, log, renders: null);
         string pilot = Path.Combine(audition, "pilot"), keyPath = Path.Combine(pilot, "KEY-open-after-session-2.txt");
+        Line(first == 0 && !Directory.Exists(Path.Combine(pilot, "extras")) && !Directory.Exists(Path.Combine(build, "renders")),
+            "pack: writes no extras (pilot/extras doesn't exist) and no named renders (none in the report folder) by default");
         Dictionary<string, string> Snapshot() => Directory.GetFiles(pilot, "*", SearchOption.AllDirectories)
+            .Where(f => !Path.GetRelativePath(pilot, f).StartsWith(".old") && !Path.GetRelativePath(pilot, f).StartsWith(".staging"))
             .ToDictionary(f => Path.GetRelativePath(pilot, f), f => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))));
+        bool Same(Dictionary<string, string> x, Dictionary<string, string> y) => x.Count == y.Count && x.All(kv => y.TryGetValue(kv.Key, out var h) && h == kv.Value);
+        bool NoStaging() => !Directory.Exists(Path.Combine(pilot, ".staging"));
         var before = Snapshot();
         string oldKey = File.Exists(keyPath) ? File.ReadAllText(keyPath) : "";
         // A broken input: a "table.wav" that isn't audio.
-        string bad = Path.Combine(audition, "masters", "pilot-c", "table.wav");
+        string masters = Path.Combine(audition, "masters", "pilot-c");
+        string bad = Path.Combine(masters, "table.wav");
         File.WriteAllText(bad, "not audio");
-        int failed = AudioPilot.PackInto(root, audition, build, noC: false, new StringWriter(), renders: false);
+        int failed = AudioPilot.PackInto(root, audition, build, noC: false, new StringWriter(), renders: null);
         File.Delete(bad);
-        var after = Snapshot();
-        Line(oldKeyExists(keyPath) && failed != 0 && before.Count == after.Count && before.All(kv => after.TryGetValue(kv.Key, out var h) && h == kv.Value),
+        Line(oldKeyExists(keyPath) && failed != 0 && Same(before, Snapshot()),
             $"rebuild: a failing input (a table.wav that isn't audio) exits {failed} and leaves the previous pack's {before.Count} files untouched");
-        int again = AudioPilot.PackInto(root, audition, build, noC: true, new StringWriter(), renders: false);
+        // A silent C file: refused at input, with a plain message.
+        WavFile.Write(Path.Combine(masters, "home-morning.wav"), new Stereo(70 * Rate));
+        var silentLog = new StringWriter();
+        int silent = AudioPilot.PackInto(root, audition, build, noC: false, silentLog, renders: null);
+        File.Delete(Path.Combine(masters, "home-morning.wav"));
+        Line(silent != 0 && silentLog.ToString().Contains("home-morning.wav is silent") && Same(before, Snapshot()) && NoStaging(),
+            $"rebuild: a silent C file is refused at input (\"{silentLog.ToString().Split('\n').FirstOrDefault(l => l.Contains("silent"))?.Trim()}\"), the live pack untouched");
+        // A check failing after the whole pack is staged (as a level or a leak would): the live pack is untouched and
+        // the staging folder deleted.
+        AudioPilot.FailChecksForTest = true;
+        var lateLog = new StringWriter();
+        int late;
+        try { late = AudioPilot.PackInto(root, audition, build, noC: true, lateLog, renders: null); }
+        finally { AudioPilot.FailChecksForTest = false; }
+        Line(late != 0 && Same(before, Snapshot()) && NoStaging() && lateLog.ToString().Contains("live pack") ,
+            $"rebuild: a check failing in staging exits {late}, leaves the live pack's {before.Count} files untouched and deletes the staging folder");
+
+        // Before the good rebuild: extras an earlier version left, a fresh c-report, our own logs beside the report, old renders.
+        Directory.CreateDirectory(Path.Combine(pilot, "extras"));
+        File.WriteAllText(Path.Combine(pilot, "extras", "sketch-h1.wav"), "an earlier pack's extra");
+        var saved = Console.Out;
+        Console.SetOut(new StringWriter());
+        try { AudioPilot.CheckC(new[] { "--pilot-check-c", "--audition", audition }); }
+        finally { Console.SetOut(saved); }
+        string cReport = File.ReadAllText(Path.Combine(pilot, "c-report.txt"));
+        Directory.CreateDirectory(Path.Combine(build, "qa", "mutants"));
+        File.WriteAllText(Path.Combine(build, "qa", "mutants", "keyloss.log"), "p-1234  B1  a mutant's log line\n");
+        File.WriteAllText(Path.Combine(build, "qa", "KEY-notes.txt"), "our notes\n");
+        Directory.CreateDirectory(Path.Combine(build, "renders", "a"));
+        File.WriteAllText(Path.Combine(build, "renders", "a", "home.wav"), "an earlier pack's render");
+
+        var againLog = new StringWriter();
+        int again = AudioPilot.PackInto(root, audition, build, noC: true, againLog, renders: null);
         string oldDir = Path.Combine(pilot, ".old");
         var keptKeys = Directory.Exists(oldDir) ? Directory.GetFiles(oldDir, "KEY-open-after-session-2.txt", SearchOption.AllDirectories) : Array.Empty<string>();
         int keptWavs = Directory.Exists(oldDir) ? Directory.GetFiles(oldDir, "p-*.wav", SearchOption.AllDirectories).Length : 0;
         Line(oldKey.Length > 0 && keptKeys.Any(k => File.ReadAllText(k) == oldKey) && keptWavs == before.Keys.Count(k => k.EndsWith(".wav") && Path.GetFileName(k).StartsWith("p-"))
              && File.Exists(keyPath) && File.ReadAllText(keyPath) != oldKey,
             $"rebuild: a successful rebuild moves the previous key and its {keptWavs} coded files to pilot/.old/ and writes a new key");
+        Line(again == 0, "rebuild: our own files beside the report (qa/mutants/keyloss.log with a code beside a source, qa/KEY-notes.txt) don't fail the pack"
+                         + (again == 0 ? "" : ": " + string.Join("; ", againLog.ToString().Split('\n').Where(l => l.Contains("FAIL")).Take(2))));
+        bool extrasGone = !Directory.Exists(Path.Combine(pilot, "extras")) && Directory.Exists(oldDir)
+                          && Directory.GetFiles(oldDir, "sketch-h1.wav", SearchOption.AllDirectories).Any();
+        Line(extrasGone, "rebuild: the extras an earlier pack left in pilot/extras are moved to pilot/.old/, none in the listener's folder");
+        Line(File.Exists(Path.Combine(pilot, "c-report.txt")) && File.ReadAllText(Path.Combine(pilot, "c-report.txt")) == cReport,
+            "rebuild: the c-report written by --pilot-check-c just before stays live");
+        Line(!Directory.Exists(Path.Combine(build, "renders")) && NoStaging(),
+            "rebuild: the named renders an earlier pack left in the report folder are removed; no staging folder left");
+    }
+
+    /// <summary>The steps around the pack: --pilot-extras, --break names, the report and renders folders, --render-sequence.</summary>
+    private static void Steps(string root, string temp)
+    {
+        string audition = Path.Combine(temp, "steps-audition");
+        Directory.CreateDirectory(audition);
+        var saved = Console.Out;
+        var output = new StringWriter();
+        Console.SetOut(output);
+        int refused, wrote;
+        try
+        {
+            refused = AudioPilot.PilotExtras(new[] { "--audition", audition });
+            wrote = refused == 0 ? 0 : AudioPilot.PilotExtras(new[] { "--audition", audition, "--after-session-2" });
+        }
+        finally { Console.SetOut(saved); }
+        string extras = Path.Combine(audition, "pilot", "extras");
+        Line(refused != 0 && wrote == 0 && Directory.GetFiles(extras, "*.wav").Length == 5 && output.ToString().Contains("only after session 2"),
+            "extras: --pilot-extras refuses without --after-session-2, and with it writes the 5 extras into pilot/extras");
+        Line(UnknownBreaks(new[] { "--break", "nosuch" }).SequenceEqual(new[] { "nosuch" }) && UnknownBreaks(new[] { "--break", "guard,seam" }).Count == 0,
+            "--break: an unknown mutant name is caught (the run exits 2 with the list of names)");
+        Line(AudioPilot.ReportDirFor(root, Path.Combine(temp, "x-audition"), null) == Path.Combine(temp, "x-audition") + "-report"
+             && AudioPilot.ReportDirFor(root, null, null) == Path.Combine(root, "build", "audio-pilot"),
+            "report folder: a pack with --audition <dir> writes its report beside that folder, not in this repository's build/");
+        bool rendersRefused;
+        try { AudioPilot.RendersFolder(root, audition, Path.Combine(root, "build", "renders")); rendersRefused = false; }
+        catch (InvalidOperationException) { rendersRefused = true; }
+        Line(rendersRefused, "renders: --renders under the repository is refused (a listener could compare against named renders)");
     }
 
     private static bool oldKeyExists(string keyPath) => File.Exists(keyPath);

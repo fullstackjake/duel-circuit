@@ -363,15 +363,16 @@ in during S3; the opt-in (a theme choosing polished voices) comes with S5's scor
 --audio-hash [--write [file]]
     Today's renders against fixtures/audio-render-hashes.txt (3.4). Exit 1 on any mismatch.
 
---render-music <name> [--out <dir>] [--transpose N] [--stems] [--section <name>] [--bars N]
+--render-music <name> --out <dir> [--transpose N] [--stems] [--section <name>] [--bars N]
     <name>: a PilotScores name (home.morning, table, home.morning.h2, table.t2, colours) or any Sfx.Themes name
     (A). Writes <dir>/<name>.wav (the everyday mix: the loop once, then the intro and the other sections after a
     second of silence each) and, with --stems, one file per part (pilot scores) or per layer (Sfx themes).
-    Default dir: build/audio-pilot/renders/<b1|a>/. Prints each file's integrated LUFS, true peak and loop seam.
+    --out is required (no default under build/: a named render is something a listener could compare against).
+    Prints each file's integrated LUFS, true peak and loop seam.
 
---render-sequence <script> --set <A|B1|CB1|C> [--out <file>] [--audition <dir>]
-    Renders a state script (4.2) for one set. CB1 and C read C files from <audition>; their output goes to
-    <audition>/work/ and never under the repository (refused otherwise).
+--render-sequence <script> --set <A|B1|CB1|C> --out <file> [--audition <dir>]
+    Renders a state script (4.2) for one set. CB1 and C read C files from <audition>; their output never goes under
+    the repository or into work/ (refused otherwise), and work/ is emptied afterwards.
 
 --pilot-measure <file.wav> [...] [--bars-at <bpm>] [--intended <seconds-min>-<seconds-max>]
     The number checks of section 6 on any WAV; prints one block per file.
@@ -380,9 +381,13 @@ in during S3; the opt-in (a theme choosing polished voices) comes with S5's scor
     --pilot-measure over <audition>/masters/pilot-c/*.wav with each slot's intended length; writes
     <audition>/pilot/c-report.txt.
 
---pilot-pack [--audition <dir>] [--no-c]
-    Builds everything in 1.2: A and B1 renders, the three pieces per set, level matching, the codes, both sessions,
-    the sheets, the key, extras and check files. Refuses to run if <audition> is inside any git work tree.
+--pilot-pack [--audition <dir>] [--no-c] [--report-dir <dir>] [--renders <dir>]
+    Builds the three pieces per set, level matching, the codes, both sessions, the sheets, the key and the check
+    files, in pilot/.staging/, and swaps them in only when every check passes (section 5). Refuses to run if
+    <audition> is inside any git work tree. No extras (see --pilot-extras), no named renders unless --renders.
+
+--pilot-extras --after-session-2 [--audition <dir>]
+    The sketches and the colour appendix into pilot/extras/. Refused without the flag: they name B1.
 
 --pilot-test
     Part (b)'s self-test (8.2).
@@ -491,6 +496,8 @@ track is added, and the whole file is level-matched (4.4).
 | Nothing gives the source away | same length per piece, same 0.5 s lead-in and 3 s fade, stereo for all, 44.1 kHz 16-bit, fresh headers with no `LIST`/`bext` chunks, every file's timestamp set to the pack's start time, file names only the code |
 | Without C | `--no-c` (or no files in `masters/pilot-c/`) builds the sessions with A and B1 only and says so on the sheet. Rebuilding after C arrives makes all new codes |
 | The sheet | section 1.3, filled with the codes in play order, written to `<audition>/pilot/session-N/SHEET.txt` and copied to `build/audio-pilot/sheets/` |
+| What the codes can't hide | The codes hide the source from the eye, not from analysis: a session-1 file and its session-2 twin are the same audio, so a loudness envelope or a true-peak trace pairs them, and the tool does not try to prevent that. The sheet asks the listener not to compare the files with tools. (Added after the test pass, 2026-12-26.) |
+| Staging, extras, renders | Added after the test pass, 2026-12-26. The pack is built and checked in `<audition>/pilot/.staging/<stamp>/`. The live pack moves to `pilot/.old/<stamp>/`, and the new one takes its place, only when every check passes. A failure leaves the live pack untouched and deletes the staging folder. The sketches and the colour appendix are not in the pack: `--pilot-extras --after-session-2` writes them after session 2. Named renders are written only with `--renders <dir>`, outside the repository. `pack-report.txt` gives code, session, piece and length only |
 | Agent notes | `build/audio-pilot/agent-notes.md` (spec 8.5): owner time per C track (generating, choosing, fixing), whether a shippable source could reach the winner. Filled by the coordinating session from the owner's answers, not by the tool |
 
 ---
