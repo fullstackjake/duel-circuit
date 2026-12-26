@@ -77,6 +77,14 @@ namespace YgoCampaign.Game
                 yield break;
             }
             Debug.Log($"album check: window {Screen.width}x{Screen.height}");
+            // JAK-162: the rows that count sweeps and lusters need foils on, and the sweep is (by design) skipped with them off. The
+            // check build's saved setting is whatever a run left (a random click on the board's Foils button saves it): this run
+            // uses foils on, as a fresh install does, and leaves the saved setting alone. Rows that test foils off still set it.
+            Debug.Log($"album check: note foils on for this run (the saved setting is {(CardFoil.Override == null ? CardFoil.Mode.ToString() : "overridden")})");
+            CardFoil.Override = CardFoil.Display.On;
+            // `-albummutant nosweep` (JAK-162): the Album's reveal sweeps (Gus's keepsake, the Road's lusters) switched off in the game.
+            AlbumScreen.DebugNoSweep = AlbumMutant == "nosweep";
+            if (AlbumScreen.DebugNoSweep) Debug.Log("album check: MUTANT \"nosweep\" (no reveal sweep on Gus's keepsake, no luster on a Road pocket)");
             // The older rows' saves meet stamps (100 cards...): their landings and the session's closed cover wait for the
             // JAK-41 rows, which ask for them (the rows before test what they always tested).
             AlbumScreen.DebugSkipCoverMoment = true;
@@ -130,6 +138,7 @@ namespace YgoCampaign.Game
             // ==== JAK-43: page-turn sounds, the arrival sweep, the view kept, # tags, the shared Find in packs (own saves) =====
             yield return AlbumPolishCheck(folder, Report, keys);
             AlbumScreen.DebugNewSession();
+            CardFoil.Override = CardFoil.Display.On; // the JAK-43 rows end with the saved setting back (see the note at the start)
             // ==== JAK-45: the Road page (its own test saves) ==================================================================
             yield return AlbumRoadCheck(folder, Report, keys);
             AlbumScreen.DebugNewSession();
@@ -741,26 +750,54 @@ namespace YgoCampaign.Game
                 yield return Frames(2);
                 var sale = album.DebugFindFirstSale;
                 int dp0 = profile.Dp, earned0 = profile.DpEarned.Values.Sum(), copies0 = c.Total, builds0 = album.DebugShelvesBuilds;
-                int spent0 = sale == null ? 0 : profile.DpSpent.GetValueOrDefault(sale.Sink);
+                // Today's price and sink, as the JAK-111 rows below read them: Gus's price under packs.pick when this set is the
+                // calendar's Pick today and a Gus's-price pack is left, else the set's own under its sink. (The Pick follows the
+                // calendar, so a day whose Pick is this set charged 130 against the shelf's 150 and failed these three rows.)
+                // JAK-162: the day is staged as Gus's Pick day for this set (the check's own save; put back after the buy), so the
+                // discount path runs on every run, and on it the price must be under the shelf's and booked under packs.pick.
+                // `-albummutant oldquote` expects the shelf price under the set's sink, as these rows did before: they must fail.
+                var saleCal = _campaign.Calendar;
+                string? pickWas = null;
+                bool staged = false;
+                if (sale != null && saleCal != null && !saleCal.Schedule.IsEmpty)
+                {
+                    saleCal.State.Picks.TryGetValue(saleCal.State.Day, out pickWas);
+                    saleCal.State.Picks[saleCal.State.Day] = sale.Info.Code;
+                    saleCal.State.Bought.Remove(GusPick.Thing);
+                    staged = true;
+                }
+                Debug.Log(staged ? $"album check: the Find in packs buy: {sale!.Info.Code} staged as today's Pick (day {saleCal!.State.Day}; was {pickWas ?? "unset"})"
+                    : "album check: note the Find in packs buy could not stage a Pick day (no calendar on this save): the shelf path only");
+                var salePick = saleCal != null && _campaign.Shelves() is ShopShelves saleShelves ? GusPick.Today(saleCal, saleShelves) : null;
+                bool saleOnPick = sale != null && saleCal != null && !saleCal.Schedule.IsEmpty && salePick != null && salePick.Info.Code == sale.Info.Code
+                    && GusPick.LeftToday(saleCal) > 0;
+                int salePrice = sale == null ? 0 : _shop.PriceToday(sale);
+                string saleSink = sale == null ? "" : saleOnPick ? Ledger.PickPacks : sale.Sink;
+                // On the staged day the discount itself: Gus's price under the shelf's, booked under packs.pick.
+                bool discountOk = !staged || (saleOnPick && salePrice < sale!.Price && saleSink == Ledger.PickPacks);
+                if (AlbumMutant == "oldquote" && sale != null) { salePrice = sale.Price; saleSink = sale.Sink; } // the rows as they were
+                if (sale != null) Debug.Log($"album check: the Find in packs buy: {sale.Info.Code} at {salePrice} today (shelf {sale.Price}{(saleOnPick ? ", today's Pick" : "")}), booked under {saleSink}");
+                int spent0 = sale == null ? 0 : profile.DpSpent.GetValueOrDefault(saleSink);
                 bool asked = album.DebugFindBuy();
                 yield return Frames(3);
                 var q = Plain(_shop.DebugConfirm);
-                Report($"Buy in the Album's Find in packs: the shop asks (\"{q}\"), the Album steps aside ({!album.IsOpen}), nothing charged yet",
-                    asked && sale != null && q == $"Buy a pack of {sale.Info.Name} for {sale.Price:N0} DP?" && !album.IsOpen && album.Buying && profile.Dp == dp0);
+                Report($"Buy in the Album's Find in packs: the shop asks (\"{q}\"; {(staged ? $"Gus's Pick day staged, {salePrice} against the shelf's {sale?.Price}, under {saleSink}" : "no Pick day staged")}), the Album steps aside ({!album.IsOpen}), nothing charged yet",
+                    asked && sale != null && discountOk && q == $"Buy a pack of {sale.Info.Name} for {salePrice:N0} DP?" && !album.IsOpen && album.Buying && profile.Dp == dp0);
                 yield return Press(Key.Enter);
                 yield return Frames(3);
-                int spentNow = sale == null ? 0 : profile.DpSpent.GetValueOrDefault(sale.Sink) - spent0;
-                Report($"Enter buys: {sale?.Sink} spent grows by exactly the price ({spentNow} of {sale?.Price}); the opening shows ({_shop.DebugOpeningShown})",
-                    sale != null && spentNow == sale.Price && _shop.DebugOpeningShown);
+                int spentNow = sale == null ? 0 : profile.DpSpent.GetValueOrDefault(saleSink) - spent0;
+                Report($"Enter buys: {saleSink} spent grows by exactly today's price ({spentNow} of {salePrice}); the opening shows ({_shop.DebugOpeningShown})",
+                    sale != null && spentNow == salePrice && _shop.DebugOpeningShown);
                 yield return _shop.DebugRevealAll();
                 yield return new WaitForSecondsRealtime(1.0f);
                 yield return Shot("find-opening");
                 int refunds = profile.DpEarned.Values.Sum() - earned0;
                 yield return Press(Key.Escape);
                 yield return Frames(4);
-                Report($"Done: back to the Album with its index rebuilt ({builds0} -> {album.DebugShelvesBuilds} builds; {copies0} -> {album.DebugIndex!.Stats.Copies} copies, the collection's {c.Total}); DP {dp0} -> {profile.Dp} (= -{sale?.Price} + {refunds} sold back); the panel back up",
+                Report($"Done: back to the Album with its index rebuilt ({builds0} -> {album.DebugShelvesBuilds} builds; {copies0} -> {album.DebugIndex!.Stats.Copies} copies, the collection's {c.Total}); DP {dp0} -> {profile.Dp} (= -{salePrice} + {refunds} sold back); the panel back up",
                     sale != null && album.IsOpen && !album.Buying && album.DebugShelvesBuilds == builds0 + 1 && album.DebugIndex!.Stats.Copies == c.Total && c.Total > copies0
-                    && profile.Dp == dp0 - sale.Price + refunds && album.DebugFindOpen);
+                    && profile.Dp == dp0 - salePrice + refunds && album.DebugFindOpen);
+                if (staged) { if (pickWas == null) saleCal!.State.Picks.Remove(saleCal.State.Day); else saleCal!.State.Picks[saleCal.State.Day] = pickWas; }
                 Report($"the purchase cleared the old status line (\"{album.DebugStatus}\")", !album.DebugStatus.Contains("Sealed till"));
                 album.DebugCloseFind();
                 album.DebugCloseSet();

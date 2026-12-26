@@ -35,6 +35,20 @@ namespace YgoCampaign.Game
         private static bool _textRuleNamed;
 
         /// <summary>
+        /// `-textrulemutant &lt;name&gt;` (JAK-191) puts back one of the rule's old measures, so the cases it missed or wrongly
+        /// caught show again: "oldfit" (a scaled best-fit text's floor rounded after its scale), "oldword" (a word measured at
+        /// its size × pixels per unit rounded to whole pixels).
+        /// </summary>
+        private static readonly string TextRuleMutant = ArgAfter("-textrulemutant");
+
+        private static string ArgAfter(string flag)
+        {
+            var args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, flag);
+            return at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
+        }
+
+        /// <summary>
         /// The deck editor's floor on its shots (EDITOR-REDESIGN-SPEC 4.4, owner decision 2; row S2-5): the spec's number, not
         /// <see cref="EditorType.Floor"/>, so a build that lowers the editor's floor (`-editormutant type:floor14`) fails here.
         /// </summary>
@@ -70,6 +84,7 @@ namespace YgoCampaign.Game
             if (!_textRuleNamed)
             {
                 _textRuleNamed = true;
+                if (TextRuleMutant.Length > 0) Debug.Log($"text rule: MUTANT \"{TextRuleMutant}\"");
                 Debug.Log($"text rule: excluded: {string.Join("; ", TextRuleExclusions.Select(e => e.what))}");
                 SelfTest(report);
             }
@@ -94,6 +109,32 @@ namespace YgoCampaign.Game
                 catch (Exception e) { Debug.Log($"text rule: (the list for {shot} not written: {e.Message})"); }
             }
             if (_sidewaysChecked.Count > 0) Debug.Log($"text rule: seen   {shot}: {_sidewaysChecked.Count} one-line texts checked for a sideways spill: {string.Join(", ", _sidewaysChecked.Take(30))}");
+        }
+
+        private static readonly Dictionary<(int font, int size, int ppu), int> BestFitPxCache = new Dictionary<(int, int, int), int>();
+        private static readonly TextGenerator BestFitGen = new TextGenerator();
+
+        /// <summary>
+        /// The pixels Unity's generator draws a best-fit text at when its range is exactly <paramref name="size"/> at
+        /// <paramref name="ppu"/> pixels per unit (JAK-191: measured from the generator itself, so the rule rounds as the
+        /// drawing does; Unity truncates size × ppu).
+        /// </summary>
+        internal static int BestFitPx(Font? font, int size, float ppu)
+        {
+            if (font == null || size <= 0) return Mathf.FloorToInt(size * ppu + 0.001f);
+            var key = (font.GetInstanceID(), size, Mathf.RoundToInt(ppu * 10000));
+            if (BestFitPxCache.TryGetValue(key, out int px)) return px;
+            var settings = new TextGenerationSettings
+            {
+                font = font, fontSize = size, scaleFactor = ppu, richText = false, lineSpacing = 1, color = Color.white,
+                resizeTextForBestFit = true, resizeTextMinSize = size, resizeTextMaxSize = size,
+                horizontalOverflow = HorizontalWrapMode.Overflow, verticalOverflow = VerticalWrapMode.Overflow,
+                textAnchor = TextAnchor.UpperLeft, pivot = Vector2.zero, generationExtents = new Vector2(4000, 1000),
+            };
+            BestFitGen.Populate("A", settings);
+            px = BestFitGen.fontSizeUsedForBestFit;
+            BestFitPxCache[key] = px;
+            return px;
         }
 
         /// <summary>The second look's problems that the first look also had, on the same Text object and of the same kind.</summary>
@@ -199,8 +240,24 @@ namespace YgoCampaign.Game
                 // (On any check's shot of the editor, not only the editor's own: a Picker over the editor shows its tiles too. Only
                 // 4.7's marks, by name: the in-deck "x2" chip and anything else on a tile keeps the shot's floor.)
                 bool onTile = !onCard && canvas != null && canvas.name == "DeckEditorCanvas" && IsTileMark(text);
+                // Best fit picks whole pixels in the generator, before the text's scale (rel). JAK-191: the floor is window-
+                // independent: the least legal whole size there is ceil(floor / rel), and the text may draw at the pixels the
+                // generator gives that size at this ppu (BestFitPx: measured, not assumed; Unity truncates), no fewer. A text
+                // sitting at its own minimum is judged by that minimum in units (min × rel), which no window size changes.
+                // (The old rule rounded floor × ppu × rel, so a scaled text passed at one size and failed at another.)
+                bool fitUnder;
+                if (TextRuleMutant == "oldfit") fitUnder = px < Mathf.FloorToInt(floorHere * ppu * rel) - 0.01f;
+                else if (fit)
+                {
+                    float r = Mathf.Max(rel, 0.001f);
+                    int legal = Mathf.CeilToInt(floorHere / r - 0.01f); // (0.01: a scale of 0.9999 is 1)
+                    int used = gen.fontSizeUsedForBestFit;
+                    bool atMin = used <= BestFitPx(text.font, text.resizeTextMinSize, ppu);
+                    fitUnder = used < BestFitPx(text.font, legal, ppu) || (atMin && text.resizeTextMinSize * rel < floorHere - 0.01f);
+                }
+                else fitUnder = false;
                 bool under = onTile ? px < CardTileFloorPx - 0.01f : onCard ? px < cardText.FloorPx - 0.01f
-                    : fit ? px < Mathf.FloorToInt(floorHere * ppu * rel) - 0.01f : text.fontSize * rel < floorHere - 0.01f;
+                    : fit ? fitUnder : text.fontSize * rel < floorHere - 0.01f;
                 string where = $"{(rt.parent != null ? rt.parent.name + "/" : "")}{rt.name}: \"{Words(text.text)}\"";
                 if (under) problems.Add(new TextProblem { Text = text, Small = true, Note = onTile ? $"{where} ({px:0.#} px on screen, a card tile's floor is {CardTileFloorPx:0} px)" : onCard ? $"{where} ({px:0.#} px on screen, a card's floor is {cardText.FloorPx:0} px)"
                     : $"{where} ({at1080:0.#} at 1080, floor {floorHere}{(fit ? $", best fit {text.resizeTextMinSize}-{text.resizeTextMaxSize}" : "")})" });
@@ -322,6 +379,21 @@ namespace YgoCampaign.Game
                 var half = Ui.Box(root, 400, 300, 400, 100);
                 half.localScale = Vector3.one * 0.5f;
                 Probe("Nested", "Twenty at half scale", 20, 300, 40, parent: half);
+                // JAK-191: best fit inside a scaled panel (a Locker poster at 0.68): 14-14 draws at 9.5 at 1080, under the floor
+                // at every window size; 21-21 draws at 14.3 and passes.
+                var tilted = Ui.Box(root, 900, 150, 400, 100);
+                tilted.localScale = Vector3.one * 0.68f;
+                Probe("ScaledFit", "Small print", 14, 300, 40, fit: true, min: 14, parent: tilted);
+                Probe("ScaledFitOk", "Big print", 21, 300, 40, fit: true, min: 21, parent: tilted, y: 55);
+                // (Fix round: 20-20 at 0.68 draws at 13.6, under at every size; a 6-6 best fit at scale 2 draws at 12.)
+                Probe("ScaledTwenty", "Nearly print", 20, 300, 40, fit: true, min: 20, parent: tilted, y: 110);
+                var doubled = Ui.Box(root, 1300, 380, 150, 40);
+                doubled.localScale = Vector3.one * 2f;
+                Probe("DoubledSix", "Six", 6, 140, 20, fit: true, min: 6, parent: doubled, x: 0, y: 0);
+                // How the generator rounds a best-fit size: 14 and 21 at this ppu and at three others (logged).
+                var rounding = string.Join(", ", new[] { 0.6667f, 0.7407f, 1f, 1.2f, small.pixelsPerUnit }.Select(q =>
+                    $"{q:0.####}: 14->{BestFitPx(small.font, 14, q)} ({14 * q:0.##}), 21->{BestFitPx(small.font, 21, q)} ({21 * q:0.##})"));
+                Debug.Log($"text rule: best fit rounding (ppu: size -> generator px (size x ppu)): {rounding}");
                 var run = Probe("Run", "Fourteen <size=10>and ten</size>", 14, 400, 40, fit: true, min: 14, x: 10, y: 400);
                 run.supportRichText = true;
                 Typography.Hero(Probe("Hero", "13", 13, 100, 40, x: 10, y: 460));
@@ -342,9 +414,9 @@ namespace YgoCampaign.Game
                 var (first, _) = TextProblems();
                 _ruleDevBoard = devBefore;
                 bool Has(List<TextProblem> list, string name, bool isSmall) => list.Any(p => p.Text != null && p.Text.name == name && p.Small == isSmall);
-                bool caught = Has(first, "Small", true) && Has(first, "Shrunk", true) && Has(first, "Nested", true) && Has(first, "Run", true)
+                bool caught = Has(first, "Small", true) && Has(first, "Shrunk", true) && Has(first, "Nested", true) && Has(first, "Run", true) && Has(first, "ScaledFit", true) && Has(first, "ScaledTwenty", true) && Has(first, "DoubledSix", true)
                     && Has(first, "Cut", false) && Has(first, "Over", false) && Has(first, "Word", false) && Has(first, "Spill", false) && Has(first, "Sideways", false) && Has(first, "CardSix", true);
-                string[] spare = { "Fits", "Ellipsis", "Leading", "Hero", "Faded", "Excluded", "Neighbour", "CardSeven" };
+                string[] spare = { "Fits", "Ellipsis", "Leading", "Hero", "Faded", "Excluded", "Neighbour", "CardSeven", "ScaledFitOk" };
                 var wrongly = first.Where(p => p.Text != null && spare.Contains(p.Text.name)).Select(p => p.Note).ToList();
                 // The re-check: the same Text with other words is still the same problem.
                 small.text = "Thirteen, now other words";
@@ -361,9 +433,9 @@ namespace YgoCampaign.Game
                 bool spriteShows = underSprite.Any(p => p.Text == small);
                 string calibration = $"the shrunk probe: best fit {shrunk.cachedTextGenerator.fontSizeUsedForBestFit} px at {shrunk.pixelsPerUnit:0.###} px per unit";
                 var mine = first.Where(p => p.Text != null && p.Text.transform.IsChildOf(root)).Select(p => p.Note);
-                report("text rule: the rule catches a 13 text, best fit shrunk under 14, a 20 text at half scale, a <size=10> run in a best-fit text, a cut line, "
+                report("text rule: the rule catches a 13 text, best fit shrunk under 14, a 20 text at half scale, best fit 14-14 and 20-20 at 0.68 scale, best fit 6-6 at scale 2, a <size=10> run in a best-fit text, a cut line, "
                        + "best fit at its minimum still over, a word wider than its box, lines spilling out, a line running sideways into its neighbour, a 6 px card name; "
-                       + "spares a 14 text, a line cut with \"…\", leading-only overflow, a hero number, a faded text, an excluded area, a 7 px card name; skips text under a full-window "
+                       + "spares a 14 text, a line cut with \"…\", leading-only overflow, a hero number, a faded text, an excluded area, a 7 px card name, best fit 21-21 at 0.68 scale; skips text under a full-window "
                        + $"opaque screen but not under a sprite; keeps a problem whose words change (caught {caught}, wrongly caught {wrongly.Count}, re-check {recheck}, "
                        + $"covered {hidden}, sprite {spriteShows}; {string.Join(" / ", mine)}; {calibration})",
                     caught && wrongly.Count == 0 && recheck && hidden && spriteShows);
@@ -462,9 +534,17 @@ namespace YgoCampaign.Game
                 one.verticalOverflow = VerticalWrapMode.Overflow;
                 one.resizeTextForBestFit = false;
                 if (text.resizeTextForBestFit && text.cachedTextGenerator.fontSizeUsedForBestFit > 0)
-                    one.fontSize = text.cachedTextGenerator.fontSizeUsedForBestFit; // already in pixels: scale 1 below
-                else one.fontSize = Mathf.RoundToInt(text.fontSize * ppu);
-                one.scaleFactor = 1;
+                {
+                    one.fontSize = text.cachedTextGenerator.fontSizeUsedForBestFit; // already in pixels: scale 1
+                    one.scaleFactor = 1;
+                }
+                else if (TextRuleMutant == "oldword")
+                {
+                    one.fontSize = Mathf.RoundToInt(text.fontSize * ppu);
+                    one.scaleFactor = 1;
+                }
+                // Otherwise as drawn: the text's own size at its pixels per unit (JAK-191: rounding size × ppu to whole pixels
+                // measured a word a size bigger than the one drawn at 2304x1296, 16.8 -> 17, and called a cut name clipped).
                 var plain = System.Text.RegularExpressions.Regex.Replace(text.text, "<[^>]+>", "");
                 foreach (var word in plain.Split(new[] { ' ', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
                 {

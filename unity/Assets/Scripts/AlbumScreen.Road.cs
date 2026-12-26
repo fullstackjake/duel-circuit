@@ -407,7 +407,7 @@ namespace YgoCampaign.Game
         private void Luster(PocketView v, int rank, bool calm)
         {
             var copy = AlbumRoad.CopyOf(Profile, rank);
-            if (copy == null || CardFoil.Mode == CardFoil.Display.Off) return;
+            if (copy == null || CardFoil.Mode == CardFoil.Display.Off || DebugNoSweep) return;
             CardFoil.Prizes[v.Key] = new CardFoil.PrizeRun
             {
                 Start = Time.unscaledTime, Duration = calm ? 0.6f : 0.9f, Kind = calm ? CardFoil.PrizeKind.Glint : CardFoil.PrizeKind.Full, Calm = calm,

@@ -949,8 +949,15 @@ namespace YgoCampaign.Game
             {
                 var shaBefore = FileSha(ownerSave);
                 var originalText = File.ReadAllText(ownerSave);
+                var noticeBeforeG = _campaign.AlleyNotice;
+                _campaign.AlleyNotice = ""; // so the notice read below is this load's own (put back right after it is read)
                 bool loadedG = _campaign.DebugLoadSave(ownerSave); // copies it into this run's -mods save slot, then loads it as a launch does
                 var saveP = _campaign.Profile;
+                // JAK-190: a copy written mid-duel has a "liveduel" line; the load settles that duel as a loss by design (LiveDuels.Settle,
+                // CampaignState.AfterLiveLoad) and clears the line, with its notice. Only then may that one line go.
+                var loadNotice = _campaign.AlleyNotice;
+                _campaign.AlleyNotice = noticeBeforeG; // the later rows see the notice as it was before row G
+                if (loadNotice.Length > 0) Debug.Log($"picker check: pickersave: the load's notice: {loadNotice}");
                 if (!loadedG || saveP == null) Report($"G. the -pickersave copy loads as a save ({ownerSave})", false);
                 else
                 {
@@ -960,8 +967,18 @@ namespace YgoCampaign.Game
                     _campaign.Save();
                     var before = Lines(originalText);
                     var atLoad = Lines(File.ReadAllText(_campaign.SavePath));
-                    var gone = before.Except(atLoad).ToList();
-                    var added = atLoad.Except(before).ToList();
+                    // Line by line as multisets: a line the copy has twice and the save once is one line gone (Except would drop it).
+                    static List<string> Minus(List<string> a, List<string> b)
+                    {
+                        var left = b.GroupBy(l => l).ToDictionary(g => g.Key, g => g.Count());
+                        var rest = new List<string>();
+                        foreach (var l in a)
+                            if (left.TryGetValue(l, out int n) && n > 0) left[l] = n - 1;
+                            else rest.Add(l);
+                        return rest;
+                    }
+                    var gone = Minus(before, atLoad);
+                    var added = Minus(atLoad, before);
                     foreach (var l in gone) Debug.Log($"picker check: pickersave line only in the copy: {l}");
                     foreach (var l in added) Debug.Log($"picker check: pickersave line only in the save written at load: {l}");
                     // A real old save also runs the load path's older migrations (the Scorebook backfill, the Champion's keys, the calendar's
@@ -969,7 +986,34 @@ namespace YgoCampaign.Game
                     // line with the same key replaces it. (The exact "nothing but the new lines" rule is --campaign-test's recipe order row 2.)
                     static string KeyOf(string line) => line.Split(' ')[0];
                     var lost = gone.Where(l => !added.Any(a => KeyOf(a) == KeyOf(l))).ToList();
-                    Report($"G. loaded and saved at once, no line of the copy is lost ({gone.Count} replaced by a line of the same key, {lost.Count} lost{(lost.Count > 0 ? ": " + string.Join(" / ", lost.Take(5)) : "")}; {added.Count} added by the load path's migrations, listed above)",
+                    // The live duel's line, gone because the load settled it (one line at most: a save has one live duel). It goes only
+                    // when the save has no live duel now and the load's notice carries LiveDuels.Settle's own words for that line's match:
+                    // "You left your match against <opponent> mid-duel. That counts as a loss." (the alley's ante and bracket settles say
+                    // "You left <table>" / "You left the <bracket>", so they can't stand in). Circuit and Tag Cup lines name their
+                    // opponent from the data; for other kinds the words are required without the name (logged). Anything else lost fails.
+                    string? OpponentOf(string line)
+                    {
+                        var f = line.Split(' ');
+                        if (f.Length < 4 || !int.TryParse(f[2], out int e) || !int.TryParse(f[3], out int m)) return null;
+                        if (f[1] == LiveDuels.Circuit && e >= 0 && e < circuits.All.Count && m >= 0 && m < circuits.All[e].Matches.Count)
+                            return circuits.All[e].Matches[m].Character.Name;
+                        if (f[1] == LiveDuels.TagCup && e >= 0 && e < circuits.TagCups.Count && m >= 0 && m < circuits.TagCups[e].Matches.Count)
+                        {
+                            var (lead, partner) = circuits.TagCups[e].Matches[m];
+                            return $"{lead.Character.Name} & {partner.Character.Name}";
+                        }
+                        return null;
+                    }
+                    var settledLive = new List<string>();
+                    if (saveP.LiveDuel == null && lost.FirstOrDefault(l => KeyOf(l) == "liveduel") is string liveLine)
+                    {
+                        var opponent = OpponentOf(liveLine);
+                        if (opponent == null) Debug.Log($"picker check: pickersave: no opponent named from \"{liveLine}\" (kind not tied): the settle's words alone are required");
+                        bool said = loadNotice.Contains(opponent == null ? "You left your match against " : $"You left your match against {opponent} mid-duel. That counts as a loss.");
+                        if (said) { settledLive.Add(liveLine); lost.Remove(liveLine); }
+                    }
+                    string settledNote = settledLive.Count > 0 ? $"; the live duel's line ({settledLive[0]}) settled at load as a loss, by design, its notice naming the match" : "";
+                    Report($"G. loaded and saved at once, no line of the copy is lost ({gone.Count - lost.Count - settledLive.Count} replaced by a line of the same key, {lost.Count} lost{(lost.Count > 0 ? ": " + string.Join(" / ", lost.Take(5)) : "")}{settledNote}; {added.Count} added by the load path's migrations, listed above)",
                         lost.Count == 0);
                     var unlockedG = RecipeBook.Unlocked(circuits, saveP);
                     Debug.Log($"picker check: pickersave: loaded, {unlockedG.Count} recipes unlocked, {unlockedG.Count(r => RecipeBook.StampOf(r, saveP) > 0)} stamped");
