@@ -44,10 +44,43 @@ namespace YgoCampaign.Game
             }
         }
 
+        /// <summary>
+        /// `-pickermutant &lt;name&gt;` (JAK-195, check-side): `stuckwait` (the D row's wait for the Picker never comes: a FAIL
+        /// within its limit, the check goes on), `stall` (the main thread blocked past `-checkstall`: the stall guard's FAIL and
+        /// exit code 1), `throw` (the check's coroutine throws after the D row: the guard's progress FAIL and exit code 1),
+        /// `slowopen` / `slowopen5` (a busy-wait inside the timed sections of rows 7 and P2.E: the opens 2 / 5 times as slow),
+        /// `slowwait` (a Thread.Sleep as long as the open there: twice the wall time, no more CPU). "" without one.
+        /// </summary>
+        private static string PickerMutant
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-pickermutant");
+                return at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
+            }
+        }
+
+        /// <summary>
+        /// `slowopen` / `slowopen5`: after <paramref name="open"/>, a busy-wait so the timed section costs 2 / 5 times what it
+        /// did (row 7's 150 rows open in about 25 ms quietly, a quarter of its limit: only the 5 times slower open fails it).
+        /// </summary>
+        private static void SlowOpen(Action open)
+        {
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            open();
+            double took = w.Elapsed.TotalMilliseconds;
+            int times = PickerMutant == "slowopen" ? 2 : PickerMutant == "slowopen5" ? 5 : 1;
+            var spin = System.Diagnostics.Stopwatch.StartNew();
+            while (spin.Elapsed.TotalMilliseconds < took * (times - 1)) { }
+            if (PickerMutant == "slowwait") System.Threading.Thread.Sleep((int)Math.Ceiling(took));
+        }
+
         private IEnumerator PickerCheckWatchdog(Func<(int good, int bad)> counts, Action restore)
         {
             yield return new WaitForSecondsRealtime(PickerWatchdogSeconds);
             if (_pickerCheckDone) yield break;
+            StopCheckGuard();
             var (good, bad) = counts();
             Debug.Log($"picker check: FAIL the check was still running after {PickerWatchdogSeconds:0} s (watchdog); PlayerPrefs and the window's size put back");
             try { restore(); } catch (Exception) { /* best effort */ }
@@ -82,7 +115,12 @@ namespace YgoCampaign.Game
         {
             Directory.CreateDirectory(folder);
             int good = 0, bad = 0;
-            void Report(string what, bool ok) { if (ok) good++; else bad++; Debug.Log($"picker check: {(ok ? "ok  " : "FAIL")} {what}"); }
+            void Report(string what, bool ok)
+            {
+                if (ok) good++; else bad++;
+                Debug.Log($"picker check: {(ok ? "ok  " : "FAIL")} {what}");
+                CheckRow(what, ok);
+            }
             var ruleNotes = new List<string>();
             bool rulesOk = true;
             void Rule(string what, bool ok) { rulesOk &= ok; if (!ok) ruleNotes.Add(what); }
@@ -108,6 +146,12 @@ namespace YgoCampaign.Game
             var mode0 = Screen.fullScreenMode;
             void RestoreWindow() { if (Screen.width != width0 || Screen.height != height0) Screen.SetResolution(width0, height0, mode0); }
             StartCoroutine(PickerCheckWatchdog(() => (good, bad), () => { RestorePrefs(); RestoreWindow(); }));
+            // No frame for -checkstall seconds (the JAK-195 hang), or no new row for -checkprogress seconds (120: a check that
+            // threw or stopped): a FAIL and exit code 1 from the guard's own thread. The calibration the timings compare with.
+            CheckStep = "starting";
+            StartCheckGuard("picker check", 120f, 0f);
+            CalibrateAtStart();
+            if (PickerMutant.Length > 0) Debug.Log($"picker check: note -pickermutant {PickerMutant}");
             yield return new WaitForSecondsRealtime(1.0f);
 
             // Never a real save: -mods must be an empty scratch folder.
@@ -136,6 +180,7 @@ namespace YgoCampaign.Game
             {
                 Report($"refused: {refused}", false);
                 _pickerCheckDone = true;
+                StopCheckGuard();
                 Debug.Log($"picker check: done ({good} ok, {bad} FAIL)");
                 Application.Quit(1);
                 yield break;
@@ -493,6 +538,9 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.4f);
             _campaignScreen.DebugOpenDeckPicker();
             yield return Frames(4);
+            bool stuck = PickerMutant == "stuckwait";
+            yield return CheckUntil("D. the Ladder page's Picker to open" + (stuck ? " (-pickermutant stuckwait: never)" : ""),
+                () => !stuck && Picker.AnyOpen, 5f, Report);
             var rowsD = Picker.DebugRows().Where(r => !r.StartsWith("# ") && !r.StartsWith("- ")).ToList();
             var wrongD = new List<string>();
             int illegalD = 0, differD = 0;
@@ -511,6 +559,14 @@ namespace YgoCampaign.Game
             Report($"D. on the Ladder page ({ladderShown}) the Picker's rows read each deck's problems under the ladder's list ({rowsD.Count} rows, {illegalD} not legal there, {differD} of them legal under the circuit's rules; "
                    + $"the panel says \"{panelD}\", its row \"{currentRow}\"){(wrongD.Count > 0 ? ": " + string.Join("; ", wrongD.Take(3)) : "")}",
                 ladderShown && rowsD.Count > 0 && wrongD.Count == 0 && differD > 0 && panelAgrees);
+            if (PickerMutant == "stall")
+            {
+                // Where the JAK-195 hang stopped: the main thread blocked, so no frame comes (and no coroutine runs).
+                Debug.Log($"picker check: note -pickermutant stall: the main thread blocked for {CheckStallSeconds * 2 + 5:0} s");
+                CheckStep = "the -pickermutant stall block after the D row";
+                System.Threading.Thread.Sleep((int)((CheckStallSeconds * 2 + 5) * 1000));
+            }
+            if (PickerMutant == "throw") throw new InvalidOperationException("-pickermutant throw: the check's coroutine stops here");
             yield return Shot("ladder-picker");
             Picker.Close();
             yield return Frames(2);
@@ -734,17 +790,24 @@ namespace YgoCampaign.Game
             pad = null;
 
             // 7. A 150-row Picker opens within one frame of 100 ms.
+            // (Three opens, the best judged: a machine-load hiccup in one doesn't fail it; a slower build is slower in all three.)
             var spec150 = Synthetic(150);
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            Picker.Open(host, spec150, id => picked = id);
-            Canvas.ForceUpdateCanvases();
-            watch.Stop();
-            yield return null;
-            float frame7 = Time.unscaledDeltaTime * 1000f;
-            Report($"7. a 150-row Picker opens in {watch.Elapsed.TotalMilliseconds:0.#} ms (built and laid out; the next frame took {frame7:0} ms), {Items().Count} rows",
-                watch.Elapsed.TotalMilliseconds <= 100 && Items().Count == 150);
-            Picker.Close();
-            yield return Frames(2);
+            var runs7 = new List<CheckTime>();
+            var cal7Before = Calibrate();
+            float frame7 = 0;
+            int rows7 = 0;
+            for (int run = 0; run < 3; run++)
+            {
+                runs7.Add(TimeWork(() => SlowOpen(() => { Picker.Open(host, spec150, id => picked = id); Canvas.ForceUpdateCanvases(); })));
+                yield return null;
+                frame7 = Math.Max(frame7, Time.unscaledDeltaTime * 1000f);
+                rows7 = Items().Count;
+                Picker.Close();
+                yield return Frames(2);
+            }
+            var (time7Ok, time7) = JudgeTime(runs7, 100, cal7Before, Calibrate());
+            Report($"7. a 150-row Picker opens in {time7} (built and laid out; the slowest next frame took {frame7:0} ms), {rows7} rows",
+                time7Ok && rows7 == 150);
 
             // ---- 6. Layout at 1280x720, 1280x800 and 1920x1080 -------------------------------------------------------------
             var sizes = new List<string>();
@@ -1547,25 +1610,42 @@ namespace YgoCampaign.Game
                     _editor.DebugResetRecipes();
                     if (w == 1920)
                     {
-                        // What opening it costs on this save (the recipes worked out, every row built), once cold and once warm.
-                        var cold = System.Diagnostics.Stopwatch.StartNew();
-                        _editor.DebugOpenRecipeMenu();
-                        Canvas.ForceUpdateCanvases();
-                        cold.Stop();
-                        int rowsTimed = Items().Count;
-                        Picker.Close();
-                        yield return Frames(2);
-                        var warm = System.Diagnostics.Stopwatch.StartNew();
-                        _editor.DebugOpenRecipeMenu();
-                        Canvas.ForceUpdateCanvases();
-                        warm.Stop();
-                        yield return null;
-                        float frameMs = Time.unscaledDeltaTime * 1000f;
-                        Picker.Close();
-                        yield return Frames(2);
-                        Debug.Log($"picker check: timing the recipe Picker opened on the check's save in {cold.Elapsed.TotalMilliseconds:0.#} ms cold (its recipes worked out), {warm.Elapsed.TotalMilliseconds:0.#} ms warm, {rowsTimed} rows; a frame {frameMs:0} ms");
-                        Report($"P2.E the recipe Picker opens on the check's save ({rowsTimed} recipes): {cold.Elapsed.TotalMilliseconds:0.#} ms cold (at most 150), {warm.Elapsed.TotalMilliseconds:0.#} ms warm (at most 100)",
-                            rowsTimed > 12 && cold.Elapsed.TotalMilliseconds <= 150 && warm.Elapsed.TotalMilliseconds <= 100);
+                        // What opening it costs on this save (the recipes worked out, every row built), cold and warm.
+                        // The FIRST cold open is judged (what the player feels; the later ones only logged: they are warmer, the
+                        // JIT and the files cached); the warm opens the best of three. Over a limit, relaxed only when the
+                        // calibration timed around the section shows the machine loaded (DuelController.CheckWaits.cs).
+                        var colds = new List<CheckTime>();
+                        var warms = new List<CheckTime>();
+                        int rowsTimed = 0;
+                        float frameMs = 0;
+                        var calColdBefore = Calibrate();
+                        var calColdAfter = calColdBefore;
+                        for (int run = 0; run < 3; run++)
+                        {
+                            _editor.DebugResetRecipes();
+                            colds.Add(TimeWork(() => SlowOpen(() => { _editor.DebugOpenRecipeMenu(); Canvas.ForceUpdateCanvases(); })));
+                            if (run == 0) calColdAfter = Calibrate();
+                            rowsTimed = Items().Count;
+                            Picker.Close();
+                            yield return Frames(2);
+                        }
+                        var calWarmBefore = Calibrate();
+                        for (int run = 0; run < 3; run++)
+                        {
+                            warms.Add(TimeWork(() => SlowOpen(() => { _editor.DebugOpenRecipeMenu(); Canvas.ForceUpdateCanvases(); })));
+                            yield return null;
+                            frameMs = Math.Max(frameMs, Time.unscaledDeltaTime * 1000f);
+                            Picker.Close();
+                            yield return Frames(2);
+                        }
+                        var calWarmAfter = Calibrate();
+                        var (coldOk, coldWords) = JudgeTime(colds.Take(1).ToList(), 150, calColdBefore, calColdAfter, "the first open; ");
+                        var (warmOk, warmWords) = JudgeTime(warms, 100, calWarmBefore, calWarmAfter);
+                        Debug.Log($"picker check: timing the recipe Picker opened on the check's save in {string.Join(" / ", colds.Select(c => c.WallMs.ToString("0.#")))} ms cold (its recipes worked out; the first judged), "
+                                  + $"{string.Join(" / ", warms.Select(c => c.WallMs.ToString("0.#")))} ms warm, {rowsTimed} rows; the slowest frame after {frameMs:0} ms; "
+                                  + $"calibration wall / CPU x{calColdBefore.Waited:0.00} x{calColdAfter.Waited:0.00} x{calWarmBefore.Waited:0.00} x{calWarmAfter.Waited:0.00}");
+                        Report($"P2.E the recipe Picker opens on the check's save ({rowsTimed} recipes): cold {coldWords}; warm {warmWords}",
+                            rowsTimed > 12 && coldOk && warmOk);
                     }
                     yield return Click(_editor.DebugRecipeButtonOnScreen);
                     yield return Frames(4);
@@ -1617,6 +1697,7 @@ namespace YgoCampaign.Game
             RestorePrefs();
             RestoreWindow();
             _pickerCheckDone = true;
+            StopCheckGuard();
             Debug.Log($"picker check: done ({good} ok, {bad} FAIL)");
             Application.Quit(bad > 0 ? 1 : 0);
         }

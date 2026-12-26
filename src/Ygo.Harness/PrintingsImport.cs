@@ -45,7 +45,7 @@ public static class PrintingsImport
             if (!card.TryGetProperty("card_sets", out var sets)) continue;
             var rows = sets.EnumerateArray().Select(set => (
                 code: set.GetProperty("set_code").GetString() ?? "",
-                name: set.GetProperty("set_name").GetString() ?? "",
+                name: PrintingIndex.DecodeEntities(set.GetProperty("set_name").GetString() ?? ""), // JAK-193: "5D&apos;s" -> "5D's"
                 rarity: set.GetProperty("set_rarity").GetString() ?? "")).ToList();
             var keptRows = DropPlaceholders(rows, out var dropped);
             droppedPlaceholders += dropped;
@@ -82,7 +82,7 @@ public static class PrintingsImport
                 var info = new SetInfo
                 {
                     Code = code,
-                    Name = set.GetProperty("set_name").GetString() ?? "",
+                    Name = PrintingIndex.DecodeEntities(set.GetProperty("set_name").GetString() ?? ""),
                     Date = set.TryGetProperty("tcg_date", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() ?? "" : "",
                     CardCount = set.TryGetProperty("num_of_cards", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt32() : 0,
                 };

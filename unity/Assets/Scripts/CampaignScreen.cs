@@ -814,6 +814,12 @@ namespace YgoCampaign.Game
                 ox = 10;
                 oy = 10;
             }
+            // JAK-194: the titles shown together, so a long one cut in the middle never reads like another's.
+            // (One list each, made once per build: MiddleCut keeps its results per list.)
+            var lockerTitles = options.Where(o => o != null).Select(o => o!.Title).ToList();
+            var lockerBands = PosterView.BandTitles(options.Where(o => o != null).Select(o => o!));
+            var lockedNames = DebugLockNameLine ? lockerTitles.Select(t => $"{t} (locked)").ToList() : lockerTitles;
+            DebugLockerTiles.Clear();
             for (int i = 0; i < options.Count; i++)
             {
                 var poster = options[i];
@@ -834,16 +840,20 @@ namespace YgoCampaign.Game
                 art.localScale = Vector3.one * posterScale;
                 if (poster == null) EmblemTile(art);
                 else if (oldTile) PosterView.Create(art, poster, Vector2.zero);
-                else PosterView.Create(art, poster, Vector2.zero, tagline: false, scale: posterScale);
+                else PosterView.Create(art, poster, Vector2.zero, tagline: false, scale: posterScale, siblings: lockerBands);
                 if (!unlocked) art.gameObject.AddComponent<CanvasGroup>().alpha = 0.22f;
                 string name = poster == null ? "The emblem" : poster.Title;
+                // JAK-194: a locked poster says so on its status line (the dimmed poster shows it too), not in its name line.
+                bool lockName = DebugLockNameLine;
                 string line = chosen ? $"<color={T.GoldHex}>On your plate</color>"
-                    : !unlocked ? $"<color={T.TextDimHex}>{poster!.Unlock}</color>"
+                    : !unlocked ? $"<color={T.TextDimHex}>{(lockName ? "" : "Locked: ")}{poster!.Unlock}</color>"
                     : fresh ? $"<color={T.GoodHex}>New · click to hang it</color>"
                     : $"<color={T.TextDimHex}>Click to hang it</color>";
-                var label = Ui.Text(oldTile ? Ui.Box(tile, 8, 262, 220, 30) : Ui.Box(tile, 8, 210, 220, 30), unlocked ? name : $"{name} (locked)", TextRole.Body, T.Text);
+                var label = Ui.Text(oldTile ? Ui.Box(tile, 8, 262, 220, 30) : Ui.Box(tile, 8, 210, 220, 30), unlocked || !lockName ? name : $"{name} (locked)", TextRole.Body, T.Text);
+                label.gameObject.name = "PosterName";
                 Typography.Strong(label);
-                if (!oldTile) Ui.OneLine(label, UiTheme.Floor); // a long title with "(locked)" shrinks, then cuts with "…"
+                // A long name shrinks to the floor, then is cut in the middle (JAK-194), told apart from the names beside it.
+                if (!oldTile) MiddleCut.OneLine(label, UiTheme.Floor, lockedNames);
                 if (!oldTile && poster != null && poster.Tagline.Length > 0)
                 {
                     // Two lines at most: the longest tagline in the data takes two at 220 (the check pages through every poster).
@@ -851,7 +861,11 @@ namespace YgoCampaign.Game
                     tag.gameObject.name = "Tagline";
                     Typography.Italic(tag);
                 }
-                Ui.Text(oldTile ? Ui.Box(tile, 8, 292, 220, 36) : Ui.Box(tile, 8, 288, 220, 40), line, TextRole.Caption, T.Text).supportRichText = true;
+                var status = Ui.Text(oldTile ? Ui.Box(tile, 8, 292, 220, 36) : Ui.Box(tile, 8, 288, 220, 40), line, TextRole.Caption, T.Text);
+                status.supportRichText = true;
+                status.gameObject.name = "PosterStatus";
+                DebugLockerTiles.Add((poster?.Id ?? Posters.Emblem, name, !unlocked, label, status,
+                    art.GetComponentsInChildren<Text>().FirstOrDefault(t => t.name == "Title" && t.transform.parent != null && t.transform.parent.name == "Poster")));
                 if (unlocked)
                 {
                     var id = poster?.Id ?? Posters.Emblem;
@@ -1040,7 +1054,9 @@ namespace YgoCampaign.Game
             var art = Ui.Placed("Art", preview, new Vector2(0, 90), new Vector2(240, 320));
             art.localScale = Vector3.one * 0.8f;
             // (JAK-191: the scale passed, so the title keeps the floor as drawn and a long one is cut with "…".)
-            if ((DebugPreviewPoster ?? Posters.Current(_state.Circuits, profile)) is Poster poster) PosterView.Create(art, poster, Vector2.zero, tagline: false, scale: 0.8f);
+            // (JAK-194: told apart from the Locker's other titles, as its tile is.)
+            if ((DebugPreviewPoster ?? Posters.Current(_state.Circuits, profile)) is Poster poster)
+                PosterView.Create(art, poster, Vector2.zero, tagline: false, scale: 0.8f, siblings: PosterView.BandTitles(Posters.AllFor(profile).Where(p => Posters.Shown(p, profile))));
             else EmblemTile(art);
             var you = Ui.Text(Ui.Box(preview, 20, 400, 300, 44), "You", TextRole.Heading, T.Text, TextAnchor.MiddleCenter);
             Typography.Strong(you);
@@ -1106,6 +1122,14 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks (JAK-191 mutant "oldtile"): the Locker's tiles as before, the tagline on the paper at 0.68.</summary>
         public static bool DebugOldLockerTile;
+
+        /// <summary>For checks (JAK-194 mutant "lockname"): "(locked)" back at the end of a locked tile's name line, and not on its status line.</summary>
+        public static bool DebugLockNameLine;
+
+        /// <summary>For checks: the Posters tab's tiles as last drawn: the poster's id and whole title, whether it is locked, its
+        /// name line, status line and poster title band (null for the emblem).</summary>
+        internal readonly List<(string id, string whole, bool locked, Text name, Text status, Text? title)> DebugLockerTiles =
+            new List<(string, string, bool, Text, Text, Text?)>();
 
         /// <summary>For checks: the posters the Locker's Posters tab shows instead of the save's (null: the save's).</summary>
         public static List<Poster>? DebugLockerPosters;

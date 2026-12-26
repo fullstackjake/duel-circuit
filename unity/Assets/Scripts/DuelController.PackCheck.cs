@@ -19,16 +19,51 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class DuelController
     {
+        /// <summary>
+        /// `-packmutant &lt;name&gt;` (JAK-195, check-side), on the P3 pack (seven plain cards, then a Super Rare and an
+        /// Ultra Rare): `slowreveal` stops Reveal all once two plain cards have turned (a third plain one still to come) and
+        /// starts it again 0.4 s later, normal frames between: a reveal that really pauses, which P3 must fail. `stallshot`
+        /// sleeps the main thread 0.3 s once three plain cards have turned (a plain one still to come), marked as the check's
+        /// own: P3 excuses it and says so. `stallreveal` spends 300 ms of the main thread's own CPU at the same point,
+        /// unmarked (as if the reveal's code stalled computing): P3 must fail, quiet or loaded. `throw`: the
+        /// pack rows' coroutine throws after P1; the guard's progress FAIL ends the run. "" without one.
+        /// </summary>
+        private static string PackMutant
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-packmutant");
+                return at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
+            }
+        }
+
+        /// <summary>
+        /// The pack rows, under the guard (DuelController.CheckWaits.cs): no frame for -checkstall seconds (90), no new row
+        /// for -checkprogress seconds (120) or the rows still running after -packlimit seconds (600) ends the run, exit code 1.
+        /// </summary>
         private IEnumerator PackCheck(Action<string, bool> report, Func<string, IEnumerator> shot, Func<string, IEnumerator>? press)
+        {
+            // (Stopped only when the rows end normally: rows that threw leave the guard on, and its progress limit ends the run.)
+            CheckStep = "the pack rows starting";
+            StartCheckGuard("shop check", 120f, CheckSeconds("-packlimit", 600f), "the counts are the pack rows' (the shop check's rows before them are above)");
+            if (PackMutant.Length > 0) Debug.Log($"shop check: note -packmutant {PackMutant}");
+            yield return PackCheckRows(report, shot, press);
+            StopCheckGuard();
+        }
+
+        private IEnumerator PackCheckRows(Action<string, bool> report, Func<string, IEnumerator> shot, Func<string, IEnumerator>? press)
         {
             var profile = _campaign.Profile!;
             var catalog = _campaign.Shop;
-            void Report(string what, bool ok) => report("pack reveal: " + what, ok);
-            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
-            IEnumerator Until(Func<bool> done, float most)
+            void Report(string what, bool ok)
             {
-                for (float end = Time.unscaledTime + most; !done() && Time.unscaledTime < end;) yield return null;
+                report("pack reveal: " + what, ok);
+                CheckRow(what, ok);
             }
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            // Some of these may run out by design (a retry follows): a note in the log, not a FAIL; the rows after judge.
+            IEnumerator Until(Func<bool> done, float most) => CheckUntil("the pack's moment", done, most, null, failOnLimit: false, notePrefix: "shop check");
             string Names(IEnumerable<Rarity> rs) => string.Join(", ", rs.Select(r => Rarities.Name(r)));
             if (catalog == null) { Report("the shop has its sets", false); yield break; }
 
@@ -81,6 +116,7 @@ namespace YgoCampaign.Game
                 Report($"P1 a bought pack, 0.2 s in, shows its wrapper ({_shop.DebugWrapperShown}) with the set's name, code and odds lines ({string.Join("; ", wrapOdds)})",
                     bought && _shop.DebugWrapperShown && wrapText.Contains(set.Info.Name) && wrapText.Contains(set.Info.Code) && wrapOdds.Count > 0 && wrapOdds.All(wrapText.Contains));
                 // P13: the info panel before a turn: the pack's odds.
+                if (PackMutant == "throw") throw new InvalidOperationException("-packmutant throw: the pack rows' coroutine stops here");
                 var infoOdds = _shop.DebugOddsLines(set, all: true);
                 var info = _shop.DebugCardInfo;
                 Report($"P13 the info panel before a turn lists the pack's odds (\"{info.Split('\n').FirstOrDefault()}\", {infoOdds.Count} lines)",
@@ -99,7 +135,20 @@ namespace YgoCampaign.Game
                 var buttonsClosed = _shop.DebugOpeningButtons();
                 yield return shot("pack-closed");
 
-                // P3, P5, P8: Reveal all at normal speed, watched frame by frame.
+                // P3, P5, P8: Reveal all at normal speed, watched frame by frame (every frame's time and length logged, so
+                // a gap that one stalled frame of the whole app made can be told from the reveal's own pacing).
+                var frameLog = new FrameLog();
+                StartCoroutine(frameLog.Record());
+                bool slowReveal = PackMutant == "slowreveal", slowDone = false, blockDone = false;
+                var revealToken = typeof(ShopScreen).GetField("_revealToken", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var revealingAll = typeof(ShopScreen).GetField("_revealingAll", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (slowReveal && (revealToken?.FieldType != typeof(int) || revealingAll?.FieldType != typeof(bool)))
+                {
+                    Report($"-packmutant slowreveal: ShopScreen's _revealToken (int) and _revealingAll (bool) are not there "
+                           + $"({revealToken?.FieldType.Name ?? "missing"}, {revealingAll?.FieldType.Name ?? "missing"}): the mutant cannot run", false);
+                    slowReveal = false;
+                }
+                int PlainTurned() => _shop.DebugTurnOrder.Count(i => !hits[i]);
                 _shop.DebugStartRevealAll();
                 float started = Time.unscaledTime, spotAlpha = -1, spotScale = -1, popMax = 0;
                 (string text, string color) bigName = ("", "");
@@ -109,6 +158,17 @@ namespace YgoCampaign.Game
                 bool turningLast = false;
                 while (_shop.DebugMomentRunning && Time.unscaledTime - started < 12)
                 {
+                    if (slowReveal && !slowDone && PlainTurned() >= 2 && hits.Count(h => !h) > PlainTurned() && revealToken != null && revealingAll != null)
+                    {
+                        // -packmutant slowreveal: Reveal all stopped (its token moved on) and started again after 0.4 s, between
+                        // two plain cards (never in the beat before the first hit).
+                        slowDone = true;
+                        revealToken.SetValue(_shop, (int)(revealToken.GetValue(_shop) ?? 0) + 1);
+                        revealingAll.SetValue(_shop, false);
+                        yield return new WaitForSecondsRealtime(0.4f);
+                        _shop.DebugStartRevealAll();
+                        continue;
+                    }
                     if (!lastSeen && _shop.DebugTurnOrder.Count == PackCatalog.PackSize)
                     {
                         // The frame the last card's turn started (it's still turning): what shows.
@@ -120,7 +180,26 @@ namespace YgoCampaign.Game
                     }
                     popMax = Mathf.Max(popMax, _shop.DebugPopScales.DefaultIfEmpty(0).Max());
                     int spot = _shop.DebugSpotlight;
-                    if (!midShot && Time.unscaledTime - started > 0.3f) { midShot = true; yield return shot("pack-reveal-mid"); continue; }
+                    if (!midShot && Time.unscaledTime - started > 0.3f)
+                    {
+                        midShot = true;
+                        frameLog.Mark("screenshot (pack-reveal-mid)");
+                        yield return shot("pack-reveal-mid");
+                        continue;
+                    }
+                    if (!blockDone && (PackMutant == "stallshot" || PackMutant == "stallreveal") && PlainTurned() >= 3 && hits.Count(h => !h) > PlainTurned())
+                    {
+                        // Between two plain cards: a 0.3 s sleep marked as the check's own (stallshot), or 300 ms of the main
+                        // thread's own CPU, unmarked (stallreveal: as if the reveal's code stalled computing).
+                        blockDone = true;
+                        if (PackMutant == "stallshot") { frameLog.Mark("block (-packmutant stallshot)"); System.Threading.Thread.Sleep(300); }
+                        else
+                        {
+                            double cpu0 = ThreadCpuMs();
+                            var spin = System.Diagnostics.Stopwatch.StartNew();
+                            while (double.IsNaN(cpu0) ? spin.ElapsedMilliseconds < 300 : ThreadCpuMs() - cpu0 < 300) { }
+                        }
+                    }
                     if (spot >= 0 && !spotShot)
                     {
                         // The hold: 0.2 s lift, then 0.5 s held.
@@ -130,11 +209,15 @@ namespace YgoCampaign.Game
                         spotScale = _shop.DebugScales[spot];
                         bigName = _shop.DebugBigName;
                         spotShot = true;
+                        frameLog.Mark("screenshot (pack-spotlight)");
                         yield return shot("pack-spotlight");
                         continue;
                     }
                     yield return null;
                 }
+                frameLog.Stop = true;
+                if (_shop.DebugMomentRunning)
+                    Report($"wait: Reveal all still running {Time.unscaledTime - started:0.0} s after it started (the limit 12 s)", false);
                 var rarities = _shop.DebugRarities;
                 var order = _shop.DebugTurnOrder;
                 var inOrder = order.Select(i => rarities[i]).ToList();
@@ -144,10 +227,11 @@ namespace YgoCampaign.Game
                 int firstHit = hitAt.IndexOf(true);
                 var plainGaps = Enumerable.Range(1, Math.Max(0, (firstHit < 0 ? times.Count : firstHit) - 1)).Select(i => times[i] - times[i - 1]).ToList();
                 float beatGap = firstHit > 0 ? times[firstHit] - times[firstHit - 1] : 0;
+                var (pacedOk, pacedNote) = times.Count > 1 ? JudgeGaps(times, plainGaps, 0.15f, frameLog) : (false, "");
                 Report($"P3 Reveal all turns the cards in pack order ({string.Join(",", order)}), rarities never going down ({Names(inOrder)}), the rarest last; "
-                       + $"below a hit {string.Join("/", plainGaps.Select(g => g.ToString("0.00")))} s apart, then {beatGap:0.00} s to the first hit",
+                       + $"below a hit {string.Join("/", plainGaps.Select(g => g.ToString("0.00")))} s apart, then {beatGap:0.00} s to the first hit{pacedNote}",
                     order.SequenceEqual(Enumerable.Range(0, rarities.Count)) && inOrder.Zip(inOrder.Skip(1), (a, b) => a <= b).All(x => x) && inOrder.Last() == rarities.Max()
-                    && times.Count == order.Count && plainGaps.Count > 0 && plainGaps.All(g => g < 0.15f) && beatGap >= 0.45f);
+                    && times.Count == order.Count && plainGaps.Count > 0 && pacedOk && beatGap >= 0.45f);
                 int ultraAt = rarities.IndexOf(Rarity.UltraRare);
                 Report($"P5 an Ultra Rare turning: the other cards dimmed to {spotAlpha:0.00}, it lifted to {1 + spotScale:0.00}, the big name \"{bigName.text}\" in {bigName.color}",
                     spotShot && Mathf.Abs(spotAlpha - 0.6f) < 0.03f && spotScale > 0.15f && bigName.text == "ULTRA RARE"

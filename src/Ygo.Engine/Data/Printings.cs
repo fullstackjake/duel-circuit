@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text;
 
 namespace Ygo.Engine.Data
@@ -279,6 +280,24 @@ namespace Ygo.Engine.Data
             return Sets.TryGetValue(SetPrefix(p.SetCode), out var set) ? set.Date : "";
         }
 
+        /// <summary>
+        /// A name from the source with its HTML entities decoded (JAK-193: YGOPRODeck writes "Legendary 5D&amp;apos;s Decks"):
+        /// named and numeric ones (&amp;amp; &amp;apos; &amp;quot; &amp;#39; &amp;#x27; ...), by <see cref="WebUtility.HtmlDecode"/>.
+        /// A bare "&amp;" that starts no entity ("Rock &amp; Roll") stays. Decoded until nothing changes (at most 4 passes), so a
+        /// double-encoded "&amp;amp;apos;" also reads "'" and decoding clean text, or decoding twice, changes nothing.
+        /// </summary>
+        public static string DecodeEntities(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf('&') < 0) return text;
+            for (int pass = 0; pass < 4; pass++)
+            {
+                var next = WebUtility.HtmlDecode(text);
+                if (next == text) break;
+                text = next;
+            }
+            return text;
+        }
+
         /// <summary>"BETB-EN007" -> "BETB".</summary>
         public static string SetPrefix(string setCode)
         {
@@ -416,7 +435,8 @@ namespace Ygo.Engine.Data
             if (r.ReadUInt32() != Magic) throw new InvalidDataException("Not a printings file");
             if (r.ReadInt32() != Version) throw new InvalidDataException($"Unsupported printings version (this build reads {Version}: regenerate printings.bin with --export-printings)");
             var setNames = new string[r.ReadInt32()];
-            for (int i = 0; i < setNames.Length; i++) setNames[i] = r.ReadString();
+            // Names are decoded on read too (JAK-193), so a printings.bin built before the importer decoded them reads clean.
+            for (int i = 0; i < setNames.Length; i++) setNames[i] = DecodeEntities(r.ReadString());
             var count = r.ReadInt32();
             for (int i = 0; i < count; i++)
             {
@@ -433,11 +453,17 @@ namespace Ygo.Engine.Data
             var sets = r.ReadInt32();
             for (int i = 0; i < sets; i++)
             {
-                var set = new SetInfo { Code = r.ReadString(), Name = r.ReadString(), Date = r.ReadString(), CardCount = r.ReadInt32() };
+                var set = new SetInfo { Code = r.ReadString(), Name = DecodeEntities(r.ReadString()), Date = r.ReadString(), CardCount = r.ReadInt32() };
                 index.Sets[set.Code] = set;
             }
             var names = r.ReadInt32();
-            for (int i = 0; i < names; i++) index.NameDates[r.ReadString()] = r.ReadString();
+            for (int i = 0; i < names; i++)
+            {
+                // Keyed by the decoded name, as printings carry it; two keys that decode alike keep the earliest date (as the importer does).
+                var name = DecodeEntities(r.ReadString());
+                var date = r.ReadString();
+                if (!index.NameDates.TryGetValue(name, out var had) || string.CompareOrdinal(date, had) < 0) index.NameDates[name] = date;
+            }
             var reprints = r.ReadInt32();
             for (int i = 0; i < reprints; i++) index.ReprintDates.Add((r.ReadString(), r.ReadString()));
             return index;

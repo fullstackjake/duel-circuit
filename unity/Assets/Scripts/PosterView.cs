@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 using Ygo.Engine;
@@ -14,15 +16,22 @@ namespace YgoCampaign.Game
     {
         public static readonly Vector2 Size = new Vector2(240, 320);
 
+        /// <summary>The posters' titles as their bands draw them (upper case), for <see cref="Create"/>'s siblings.</summary>
+        public static List<string> BandTitles(IEnumerable<Poster> posters) => posters.Select(p => p.Title.ToUpperInvariant()).ToList();
+
         /// <summary>Card data for the plain cards' windows (set once at start; posters are built without it).</summary>
         public static ICardDataProvider? Cards { get; set; }
 
         /// <summary>
         /// Builds the poster at full size, centered at <paramref name="center"/>; scale the result to shrink it.
         /// <paramref name="scale"/>: the scale the caller draws it at (1: full size). Under 1 the title's least size grows to
-        /// keep it at the floor at 1080 as drawn (JAK-191), and a title too long for its band at that size is cut with "…".
+        /// keep it at the floor at 1080 as drawn (JAK-191), and a title too long for its band at that size is cut in the middle
+        /// (JAK-194: <see cref="MiddleCut"/>, "LEGENDARY DUELISTS: … VOLCANO"). <paramref name="siblings"/>: the other titles shown
+        /// beside it (the Locker's) as the band draws them (<see cref="BandTitles"/>: one list for the whole Locker), so a cut
+        /// never reads like another poster's.
         /// </summary>
-        public static RectTransform Create(Transform parent, Poster poster, Vector2 center, float tilt = -3f, bool tagline = true, float scale = 1f)
+        public static RectTransform Create(Transform parent, Poster poster, Vector2 center, float tilt = -3f, bool tagline = true, float scale = 1f,
+            IReadOnlyCollection<string>? siblings = null)
         {
             // The least size, in the poster's own units, that draws at the floor once scaled.
             int least = scale < 1f ? Mathf.CeilToInt(UiTheme.Floor / scale - 0.001f) : UiTheme.Floor;
@@ -50,7 +59,7 @@ namespace YgoCampaign.Game
             title.resizeTextMinSize = least;
             title.resizeTextMaxSize = Mathf.Max(least, UiTheme.Size(TextRole.Heading));
             title.raycastTarget = false;
-            if (scale < 1f) Ui.OneLine(title);
+            if (scale < 1f) MiddleCut.OneLine(title, null, siblings);
 
             // An ink-only poster (Card 0: the Road's Pilot's Log milestones) has no artwork: its ink band and title only, and
             // a quiet wash of its ink where a picture would be. No card face is asked for.

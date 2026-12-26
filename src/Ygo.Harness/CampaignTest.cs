@@ -1587,6 +1587,28 @@ public static class CampaignTest
                 && qBack.Collection.Owned(qGift.Code) == owned && owned == 1 && qBack.Collection.All.Count() == copies && qBack.Dp == dp
                 && CardUnlocks.For("beat:vera", qBack.StoryQueue[0].Grants)?.CardName == qGift.CardName && qGift.CardName.Length > 0 && qReward.Grants.Contains(qGift));
         }
+        // JAK-193: a queued grant's set name saved by a build whose printings.bin kept "5D&apos;s" loads with a plain apostrophe;
+        // a set name without entities (a bare "&" included) loads unchanged and saves back the same.
+        {
+            string Queued(string setName)
+            {
+                var q = Fresh(20261193);
+                q.StoryQueue.Add(new StoryBatch
+                {
+                    Events = { "setcomplete:L5DD" },
+                    Grants = { new Grant { Kind = GrantKind.SetComplete, Code = 89631139, Rarity = Rarity.Common, SetCode = "L5DD", CardName = "Fixture Card", SetName = setName, Event = "setcomplete:L5DD" } },
+                });
+                return AlleyTest.SaveText(q);
+            }
+            var oldText = Queued("Legendary 5D&apos;s Decks");
+            var oldName = AlleyTest.FromText(oldText, printings, cards).StoryQueue.FirstOrDefault()?.Grants.FirstOrDefault()?.SetName;
+            var cleanText = Queued("Fixture Rock & Roll Set");
+            var cleanBack = AlleyTest.FromText(cleanText, printings, cards);
+            var cleanName = cleanBack.StoryQueue.FirstOrDefault()?.Grants.FirstOrDefault()?.SetName;
+            Check($"a queued grant's set name saved as \"Legendary 5D&apos;s Decks\" loads as \"{oldName}\"; \"Fixture Rock & Roll Set\" loads as \"{cleanName}\" and saves back the same (JAK-193)",
+                oldText.Contains("storyqgrant ") && oldText.Contains("%26apos%3B") && oldName == "Legendary 5D's Decks"
+                && cleanName == "Fixture Rock & Roll Set" && AlleyTest.SaveText(cleanBack) == cleanText);
+        }
         // A progress-only save (the story queue, a scene seen) keeps profile.txt.bak the last real save's; a null or a lone surrogate
         // in a queued batch is written empty instead of breaking the save.
         {
