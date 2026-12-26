@@ -1,0 +1,33 @@
+# Read by --render-sequence and --pilot-pack (docs/dev/AUDIO-S3-PILOT-PLAN-2026-12-26.md 4.2, 4.3). One event a line:
+# <seconds> <event> [arguments]; '#' starts a comment. Events: place <home|map>, versus, duel, ace <on|off>,
+# low <me|them|none>, lethal <on|off>, final <hold seconds>, ending <win|lose>, results, sfx <effect name> [gain],
+# end <fade seconds>. An unknown event or effect name is an error. Each set (A, B1, CB1, C) applies its own rules.
+# The listening file has 0.5 s of silence before time 0, so it runs to end + fade + 0.5 s.
+# Duel Circuit listening pilot: the sequence (spec 8.5), about 3 minutes.
+0.0     place  home              # the shop
+26.0    versus                   # versus screen
+26.4    sfx    coin_spin
+27.7    sfx    coin_land
+34.0    duel                     # the duel starts
+36.0    sfx    draw
+40.0    sfx    summon
+48.0    sfx    attack
+48.3    sfx    impact
+49.0    sfx    damage
+64.0    ace    on                # their ace comes out
+64.0    sfx    summon_big
+72.0    sfx    attack
+72.3    sfx    damage
+96.0    low    me                # you drop to 25% of your LP
+96.0    sfx    damage_big
+112.0   sfx    activate
+128.0   lethal on                # your attack would end the duel
+128.0   sfx    attack
+134.0   final  1.4               # the last hit; the hold lasts 1.4 s
+134.0   sfx    impact
+134.0   sfx    damage_big
+135.4   ending win
+141.0   results
+142.0   sfx    dp
+150.0   place  map
+172.0   end    3.0               # fade out over 3 s; the file ends at 175 s

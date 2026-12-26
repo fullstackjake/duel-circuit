@@ -1,0 +1,17 @@
+# Settings for tools/audio-sync.sh and tools/audio-sync.ps1.
+# Copy this file to tools/audio-sync.local (git-ignored) and replace every placeholder.
+# One key=value per line; lines starting with # are comments. Never put a real address in this example file.
+
+# The NAS share as rsync sees it from the Mac: a mounted volume path, or user@host:/path over ssh.
+mac_remote=/Volumes/<share>/duel-circuit
+# The NAS share as robocopy sees it from the PC.
+win_remote=\\<nas-host>\<share>\duel-circuit
+# The folder that holds the audition folder, on the Mac and on the PC.
+mac_local_root=/Users/<you>/Games
+win_local_root=C:\Users\<you>\Games
+# The audition folder's name (local and on the NAS).
+audio_folder=audio-audition
+# The NAS folder for art drafts (each build/*-inbox folder gets a sub-folder of the same name).
+art_folder=art-drafts
+# Optional: a label written on the first line of SHA256SUMS (default: this computer). Not the host name.
+computer_label=this computer

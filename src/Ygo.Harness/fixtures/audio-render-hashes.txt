@@ -1,0 +1,76 @@
+# Render hashes of today's audio (docs/dev/AUDIO-S3-PILOT-PLAN-2026-12-26.md 3.4 and appendix A), read by --audio-hash.
+# SHA-256 over the little-endian float32 samples, first 16 lowercase hex characters. A theme is rendered at
+# transpose 0 and hashed as its layers in Sfx.LayerNames order, then Sting, Victory, Defeat (one hash); its last
+# number is the loop length in samples. Effects in Sfx.Effects order, then Sfx.Music["menu"] and Sfx.RainBed().
+# Measured on an Apple-silicon Mac with .NET 7 from audio-pilot at 6674b5c, before any S3 code. Valid on that kind of
+# machine only: elsewhere write a local fixture from the base commit (--audio-hash --write <file>).
+theme duel c90e8bf515680cb7 1435118
+theme beginner 878f8eec9b58bf7d 1209600
+theme novice cdc45e310877e179 1344000
+theme intermediate f3d64a1c77777b47 1176000
+theme advanced 360b7fb9e8492291 1411200
+theme expert 9e37b686513d05f5 1114105
+theme master cc499553313fd9ef 1693440
+theme gauntlet 8deb325781f08ac8 1058400
+theme tagcup 7f1b25d4a2c92f96 1245176
+theme ines 08f2c54b6cc554fe 1512000
+theme nocturne b93db425a6401e25 1840695
+theme ilse 22f74c63b9dab01e 1840695
+theme rhea 0501bedfdb436f9b 1128960
+theme vera eef229a26cafada9 1128960
+theme seraph 2ee67a6ac9f5f637 2016000
+theme alley 530be5a59b295e5b 1801531
+theme orvel 14b7693d785f19a1 1568000
+theme nyx c9b459f046aa8257 2171076
+theme no-limits b3f3a5dd4b9641c7 1764000
+effect draw cecc91ce49dc4136
+effect shuffle e20f9ab6e9141f60
+effect move c8bb5bce35cf97e7
+effect place 6057e9969ab14004
+effect flip d9a5410066e0a7b1
+effect summon 9da83b4e7e2bf459
+effect special 0abcfe1da49ef386
+effect summon_big 16c02f728cef1084
+effect activate 81e878d86ad5b5e6
+effect negate_effect cb2d64db67b94292
+effect negate 5bda388a7f1f1001
+effect attack 80ad89410d3455ea
+effect impact e6dcbeb4826870a7
+effect destroy 9bed9110f623882e
+effect damage d0f74a7d3d1470ec
+effect damage_big 9d4af66620a31b90
+effect recover 6d27107e876953a5
+effect cost 38c6e4063eaf315b
+effect lp_tick f99b2f033aeb0d11
+effect turn 8b058ff30750a535
+effect win 6933887ac22c62b7
+effect lose 7fb3a48da025e3bc
+effect click f84b9ccb7f56c6ba
+effect hover d1ece09dc3df4cc9
+effect error 7f6f156596cf3669
+effect pack_tear 74d1ff1294c50137
+effect rare 7625845c26e0db3c
+effect burst c316b69cc8e43185
+effect dp b7490cdbe1d5fda6
+effect level_up fa1df01ba68756f3
+effect prize_secret 34de946080b91938
+effect prize_ghost 961981e811380bbe
+effect prize_starlight 2d14211845279aad
+effect prize_ping 12b22db8b58e6997
+effect prize_glint 1f08da2e9c1ba56d
+effect token 34fe8971c22994c0
+effect coin_spin 7b6487eda8c8dd43
+effect coin_land d80fbc65e939ad05
+effect phase d37b19192c04e227
+effect set b8fbfefcbdd092ee
+effect banish 8d1db616989169cb
+effect chain_resolve 144265b05b162f8c
+effect draw_game b35b1ce6cb8807d5
+effect pageturn bf0910ce89e13208
+effect pageturn_2 95ffd58cbf6d6ec0
+effect pageturn_3 f75c96641bcd11d3
+effect pageturn_fast d560d4bdf857d64d
+effect pageturn_fast_2 cc5aa8008fad515e
+effect stamp 5f1085ee5dc37146
+music menu 8bb862d6e62372ce
+rain ff0481f3603bdd87

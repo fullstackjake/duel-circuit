@@ -1,0 +1,11 @@
+# The audio S3 pilot scores' render hashes (docs/dev/AUDIO-S3-PILOT-PLAN-2026-12-26.md section 8.1), checked by
+# --score-test and rewritten by --score-test --write-hashes. One line a score: score <name> <hash>, the hash the
+# first 16 hex characters of SHA-256 over every loop layer, then every other section's layers (by name), as
+# little-endian float32 L, R interleaved, at transpose 0. Float rendering is deterministic on one machine and
+# runtime, not across CPUs: these hold for the machine and .NET they were written on (an Apple-silicon Mac,
+# .NET 7), like audio-render-hashes.txt. Elsewhere, write a local copy first and compare against that.
+score home.morning f393e4361c203bb6
+score table 3cb3ec03ff539a22
+score home.morning.h2 8bde93cc7dda77e6
+score table.t2 bfa81b82b9a2a1cd
+score colours dfa95290fa2a6b33
