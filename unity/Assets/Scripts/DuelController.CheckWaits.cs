@@ -357,6 +357,23 @@ namespace YgoCampaign.Game
                 }
                 return worst;
             }
+            /// <summary>
+            /// The worst lateness (ms) of the wakes whose late stretch (the <c>late</c> ms before the wake) overlaps
+            /// (<paramref name="from"/>, <paramref name="to"/>] (Stopwatch ticks): a starved thread reports only when it wakes,
+            /// which can be just after the frame it was starved in.
+            /// </summary>
+            public float WorstOverlapping(long from, long to)
+            {
+                float worst = 0;
+                int n = Volatile.Read(ref _count);
+                for (int k = Math.Max(0, n - _at.Length); k < n; k++)
+                {
+                    int i = k % _at.Length;
+                    long lateStart = _at[i] - (long)(_late[i] / 1000.0 * Stopwatch.Frequency);
+                    if (_at[i] > from && lateStart < to) worst = Math.Max(worst, _late[i]);
+                }
+                return worst;
+            }
             /// <summary>The worst lateness (ms) of all the wakes logged.</summary>
             public float Worst => WorstIn(long.MinValue, long.MaxValue);
         }
@@ -389,63 +406,91 @@ namespace YgoCampaign.Game
             public void Mark(string what) => Outside[Time.unscaledTime] = what;
         }
 
-        /// <summary>The spare thread's worst lateness in a long frame at or above which the machine itself was short of cores.</summary>
+        /// <summary>The spare thread's lateness at or above which a frame's window was short of cores (quiet: at most 5 ms).</summary>
         internal const float SpareLateMs = 40f;
         /// <summary>
-        /// The most main-thread CPU a long frame may hold to count as waiting for a core: loaded frames of 160-180 ms ran 4 to
-        /// 11 ms; 300 ms of CPU spent in the reveal took 2.3 s under 60 `yes` and is no frame of waiting.
+        /// The most main-thread CPU a starved frame may hold (and at most half the frame): loaded frames of 160-200 ms ran 4 to
+        /// 11 ms; 300 ms of CPU spent in the reveal took 2.2 s under 60 `yes` and is no frame of waiting.
         /// </summary>
         internal const double MainRanMs = 50;
-        /// <summary>At most this many long gaps excused in one reveal.</summary>
-        internal const int MostExcused = 2;
+        /// <summary>
+        /// The shortest frame that can count as starved: three 60 fps frames. A pause in the reveal's own code with no CPU on
+        /// a loaded machine (`-packmutant slowreveal` under 60 `yes`: 24 frames in 0.41 s, each about 17 ms) is made of
+        /// normal frames, so it never counts; a frame the machine took from the app is long (the failing ones: 90 to 270 ms).
+        /// </summary>
+        internal const float StarvedFrameS = 0.05f;
+        /// <summary>At most this many gaps excused for machine load in one reveal (of its six plain gaps); the check's own marked work does not count.</summary>
+        internal const int MostLoadExcused = 3;
 
         /// <summary>
-        /// Gaps between turns judged against <paramref name="most"/>. A gap over it is excused only when the frame the turn
-        /// came in was long (unscaledDeltaTime at least 0.1 s, the rest of the gap within <paramref name="most"/>) and the
-        /// time went to something outside the reveal: either the frame before it is one the check marked as its own work
-        /// (its screenshot, or a block it put there), or the machine was short of cores during that long frame: the spare
-        /// thread woke at least <see cref="SpareLateMs"/> ms late in it, and the main thread itself ran at most
-        /// <see cref="MainRanMs"/> ms of it (its own CPU clock: it was waiting for a core, not working). At most <see cref="MostExcused"/> gaps are excused.
+        /// Gaps between turns judged against <paramref name="most"/>. A gap over it is excused only when the time went to
+        /// something outside the reveal, shown by evidence from that same moment:
+        /// <list type="bullet">
+        /// <item>the check's own work: the frame the turn came in was long (unscaledDeltaTime at least 0.1 s, the rest of the
+        /// gap within <paramref name="most"/>) and the frame before it is one the check marked (its screenshot, or a block it
+        /// put there). Any number of these; a quiet run is judged by this alone;</item>
+        /// <item>machine load: the frames between the two turns that were starved (at least <see cref="StarvedFrameS"/> s long,
+        /// the spare thread late by at least
+        /// <see cref="SpareLateMs"/> ms in that frame's window, and the main thread running at most <see cref="MainRanMs"/> ms
+        /// and at most half of that frame by its own CPU clock) add up to enough that the rest of the gap is within
+        /// <paramref name="most"/>. No fixed frame length: each frame counts only with its own evidence. At most
+        /// <see cref="MostLoadExcused"/> such gaps.</item>
+        /// </list>
         /// Any other long gap fails: a stall in the reveal's own code costs the main thread's CPU (and, quiet, leaves the
         /// spare thread on time). A reveal that blocks without CPU on a loaded machine cannot be told from load.
         /// </summary>
         internal static (bool ok, string note) JudgeGaps(IReadOnlyList<float> turnTimes, IReadOnlyList<float> gaps, float most, FrameLog frames)
         {
-            int excused = 0;
+            int loadExcused = 0;
             string note = "";
             bool ok = true;
             for (int i = 0; i < gaps.Count; i++)
             {
                 if (gaps[i] < most) continue;
-                float at = turnTimes[i + 1];
+                float from = turnTimes[i], at = turnTimes[i + 1];
                 bool known = frames.Delta.TryGetValue(at, out var delta);
                 int idx = frames.Times.IndexOf(at);
                 string? outside = idx > 0 && frames.Outside.TryGetValue(frames.Times[idx - 1], out var w) ? w : null;
-                float prev = idx > 0 ? frames.Times[idx - 1] : float.NaN;
-                float spare = idx > 0 && frames.Stamp.TryGetValue(prev, out var t0) && frames.Stamp.TryGetValue(at, out var t1)
-                    ? frames.Spare.WorstIn(t0, t1) : 0;
-                double ran = idx > 0 && frames.Cpu.TryGetValue(prev, out var c0) && frames.Cpu.TryGetValue(at, out var c1) ? c1 - c0 : double.NaN;
-                bool longFrame = known && delta >= 0.1f && gaps[i] - delta < most;
-                bool starved = spare >= SpareLateMs && !double.IsNaN(ran) && ran <= MainRanMs;
-                if (longFrame && excused < MostExcused && outside != null)
+                bool ownWork = known && delta >= 0.1f && gaps[i] - delta < most && outside != null;
+                if (ownWork)
                 {
-                    excused++;
                     note += $"; gap {i + 1} ({gaps[i]:0.00} s) excused: one frame of {delta:0.00} s (Time.unscaledDeltaTime) after the check's own {outside} "
                             + $"held the whole app, the reveal's own pacing {gaps[i] - delta:0.00} s";
+                    continue;
                 }
-                else if (longFrame && excused < MostExcused && starved)
+                // The frames after the earlier turn, up to and with the one this turn came in: which of them were starved.
+                float starvedS = 0, worstLate = 0;
+                double ranStarved = 0, ranAll = 0;
+                int starvedFrames = 0, framesIn = 0;
+                for (int k = Math.Max(1, frames.Times.IndexOf(from) + 1); k > 0 && k <= idx; k++)
                 {
-                    excused++;
-                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) excused: machine load (spare thread late by {spare:0} ms during that frame of {delta * 1000f:0} ms; the main thread ran {ran:0} ms of it), "
-                            + $"the reveal's own pacing {gaps[i] - delta:0.00} s";
+                    float f = frames.Times[k], p = frames.Times[k - 1];
+                    if (!frames.Stamp.TryGetValue(p, out var t0) || !frames.Stamp.TryGetValue(f, out var t1)) continue;
+                    double ran = frames.Cpu.TryGetValue(p, out var c0) && frames.Cpu.TryGetValue(f, out var c1) ? c1 - c0 : double.NaN;
+                    float d = frames.Delta.TryGetValue(f, out var dd) ? dd : 0;
+                    float late = frames.Spare.WorstOverlapping(t0, t1);
+                    framesIn++;
+                    ranAll += double.IsNaN(ran) ? 0 : ran;
+                    worstLate = Math.Max(worstLate, late);
+                    if (d >= StarvedFrameS && late >= SpareLateMs && !double.IsNaN(ran) && ran <= MainRanMs && ran <= 500 * d)
+                    {
+                        starvedS += d;
+                        starvedFrames++;
+                        ranStarved += ran;
+                    }
                 }
-                else
+                if (starvedFrames > 0 && gaps[i] - starvedS < most && loadExcused < MostLoadExcused)
                 {
-                    ok = false;
-                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) not excused (that frame {(known ? delta.ToString("0.000") : "unseen")} s, "
-                            + $"{(outside != null ? "after the check's " + outside : "not after anything the check did")}, spare thread late by {spare:0} ms, the main thread ran {(double.IsNaN(ran) ? "?" : ran.ToString("0"))} ms of it"
-                            + $"{(excused >= MostExcused ? ", already " + MostExcused + " excused" : "")})";
+                    loadExcused++;
+                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) excused: machine load (spare thread late by {worstLate:0} ms during "
+                            + $"{(starvedFrames == 1 ? "that frame" : starvedFrames + " frames")} of {starvedS * 1000:0} ms; the main thread ran {ranStarved:0} ms of it), "
+                            + $"the reveal's own pacing {gaps[i] - starvedS:0.00} s";
+                    continue;
                 }
+                ok = false;
+                note += $"; gap {i + 1} ({gaps[i]:0.00} s) not excused (its {framesIn} frames: the last {(known ? delta.ToString("0.000") : "unseen")} s, "
+                        + $"{(outside != null ? "after the check's " + outside : "not after anything the check did")}, spare thread late by {worstLate:0} ms, "
+                        + $"the main thread ran {ranAll:0} ms, starved {starvedS * 1000:0} ms{(loadExcused >= MostLoadExcused ? ", already " + MostLoadExcused + " excused for load" : "")})";
             }
             note += $" (spare thread: worst {frames.Spare.Worst:0} ms late over the reveal)";
             return (ok, note);

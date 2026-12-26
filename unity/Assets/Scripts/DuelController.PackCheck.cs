@@ -346,12 +346,27 @@ namespace YgoCampaign.Game
                     var pulls5 = five.Select((r, i) => (pool5[i], r)).ToList();
                     _shop.DebugShowcase("Pacing", pulls5);
                     yield return Until(() => !_shop.DebugDealing, 3);
+                    // (Frame by frame, as Reveal all above: the two upper bounds go through JudgeGaps, so a stall that load or
+                    // the check made is told from the reveal's own; the lower bounds can't be hurt by a slow frame.)
+                    var frameLog5 = new FrameLog();
+                    StartCoroutine(frameLog5.Record());
                     _shop.DebugStartRevealAll();
                     yield return Until(() => !_shop.DebugMomentRunning, 12);
+                    frameLog5.Stop = true;
+                    yield return null;
                     var t = _shop.DebugTurnTimes;
                     var gaps = Enumerable.Range(1, Math.Max(0, t.Count - 1)).Select(i => t[i] - t[i - 1]).ToList();
-                    Report($"P3 the hits' pacing: {string.Join(" / ", gaps.Select(g => g.ToString("0.00")))} s (commons 0.08, the beat, a Super Rare 0.35, an Ultra Rare its whole spotlight)",
-                        gaps.Count == 4 && gaps[0] < 0.15f && gaps[1] >= 0.45f && gaps[2] >= 0.33f && gaps[2] < 0.6f && gaps[3] >= 1.4f);
+                    bool upperOk = false;
+                    string upperNote = "";
+                    if (gaps.Count == 4)
+                    {
+                        var (okC, noteC) = JudgeGaps(new[] { t[0], t[1] }, new[] { gaps[0] }, 0.15f, frameLog5);
+                        var (okS, noteS) = JudgeGaps(new[] { t[2], t[3] }, new[] { gaps[2] }, 0.6f, frameLog5);
+                        upperOk = okC && okS;
+                        upperNote = (okC && gaps[0] < 0.15f ? "" : noteC.Replace("gap 1", "the commons' gap")) + (okS && gaps[2] < 0.6f ? "" : noteS.Replace("gap 1", "the Super Rare's gap"));
+                    }
+                    Report($"P3 the hits' pacing: {string.Join(" / ", gaps.Select(g => g.ToString("0.00")))} s (commons 0.08, the beat, a Super Rare 0.35, an Ultra Rare its whole spotlight){upperNote}",
+                        gaps.Count == 4 && upperOk && gaps[1] >= 0.45f && gaps[2] >= 0.33f && gaps[3] >= 1.4f);
                     _shop.DebugBackToShop();
                     yield return Frames(2);
 

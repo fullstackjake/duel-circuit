@@ -1163,13 +1163,16 @@ first one only (the later two are logged), against the quiet limits (100, 150, 1
 when a calibration workload timed right before and after it, apart from the code under test, shows the machine loaded
 (its wall / CPU at least x1.3: it waited for a core), and then only if the section's own CPU time (macOS thread clock)
 fits the quiet limit: the ok line says `relaxed because loaded` with the numbers. With no such evidence, or no thread CPU clock (not macOS), the quiet limit
-holds. P3's pacing excuses at most two long gaps, each only when its long frame's time went outside the reveal: the frame
-before it is one the check marked as its own work (its screenshot, or a block it put there), or the machine was short of cores: a
-lowest-priority spare thread that sleeps 5 ms at a time woke at least 40 ms late during that frame and the main thread
-ran at most 50 ms of it (its own CPU clock) (`excused: machine load (spare thread late by X ms ...)`). A stall in the reveal's own code costs
-main-thread CPU, so it fails, quiet or loaded; a reveal that blocks without CPU on a loaded machine would be excused. Mutants: `-pickermutant
+holds. P3's pacing (Reveal all's plain cards, and the upper bounds of the hits' pacing row) excuses a long gap only on evidence from that same moment that the time went outside the reveal: the
+check's own work (the turn's frame at least 0.1 s, the frame before it marked as the check's screenshot or a block it put
+there; any number, and on a quiet machine this is the only excuse), or machine load (at most 3 gaps per reveal): the
+frames between the two turns that were at least 50 ms long and in which a lowest-priority spare thread, sleeping 5 ms at a time, was at least 40 ms late
+and the main thread ran at most 50 ms and at most half the frame by its own CPU clock add up to enough that the rest of
+the gap is within 0.15 s (`excused: machine load (spare thread late by X ms ...)`). A stall in the reveal's own code
+costs main-thread CPU, so it fails, quiet or loaded; a pause made of normal frames (`slowreveal`) fails too; a reveal
+that blocks the main thread without CPU through a long frame on a loaded machine would be excused. Mutants: `-pickermutant
 stuckwait|stall|throw|slowopen|slowopen5|slowwait` (`stall` with `-checkstall 15`, `throw` with `-checkprogress 20`),
-`-packmutant slowreveal|stallshot|stallreveal|throw`.
+`-packmutant slowreveal|stallshot|stallreveal|throw` (`stallshot` is a control: its block is marked as the check's own, so P3 passes by design and says it excused it).
 
 Run the controller check the same way (it needs its own fresh `-mods` folder):
 
