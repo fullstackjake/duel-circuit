@@ -29,13 +29,82 @@ namespace YgoCampaign.Game
         public float Tempo { get; set; } = 1f;
 
         /// <summary>True while an animation the duel should wait for is still playing.</summary>
-        public bool Busy => Time.unscaledTime < _busyUntil || HoldWhile?.Invoke() == true;
+        public bool Busy => Time.unscaledTime < _busyUntil || HoldWhile?.Invoke() == true
+            || (_striking && Time.unscaledTime < _strikeDueAt + 0.25f); // a strike whose impact frame hasn't run yet (Tick's order)
 
         /// <summary>Holds the duel as an animation does while it says so (a press held on a card: BoardView).</summary>
         public Func<bool>? HoldWhile { get; set; }
 
         /// <summary>Raised when an effect starts ("spotlight", "summon", "damage"...), for automated screenshots.</summary>
         public event Action<string>? Started;
+
+        // ---- JAK-98's hit effects: the timeline's public face (docs/dev/HIT-EFFECTS-SPEC-2026-12-25.md, part A) ----------
+
+        /// <summary>An attack has struck and waits for its damage step (DuelController steps at once while true).</summary>
+        public bool StrikePending => _strikePending;
+        /// <summary>Every Damage at contact (sound hook).</summary>
+        public event Action<HitMoment>? HitLanded;
+        /// <summary>The lethal Damage at contact, with its times (sound hook).</summary>
+        public event Action<FinalBlowPlan>? FinalBlowPlanned;
+        /// <summary>The lethal batch's hold has ended (sound hook: the win or lose ending).</summary>
+        public event Action<int>? FinalBlowHoldEnded;
+        /// <summary>Unscaled time the latest final blow's hold ends; -1 none since the last Clear or new duel.</summary>
+        public float FinalBlowHoldEndsAt { get; private set; } = -1;
+
+        // Checks (the HE rows read these)
+        public IReadOnlyList<(float at, float seconds, int amount)> DebugHitStops => _hitStops;
+        public IReadOnlyList<(float at, float alpha, string what)> DebugFlashLog => _flashLog;
+        public IReadOnlyList<(float at, float strength, float seconds)> DebugShakeLog => _shakeLog;
+        public (Rect left, Rect right) DebugBannerRects()
+        {
+            _bannerStrips.RemoveAll(rt => rt == null);
+            if (_bannerStrips.Count < 2) return (default, default);
+            var a = BoardView.ScreenRect(_bannerStrips[0]);
+            var b = BoardView.ScreenRect(_bannerStrips[1]);
+            return a.center.x <= b.center.x ? (a, b) : (b, a);
+        }
+        public (float windUpEnd, float impact) DebugLastStrike { get; private set; }
+        public RectTransform? DebugStrikeAttacker => _strike != null && _strike.Posed && _strike.View != null ? _strike.View : null;
+        private readonly List<(float, float, int)> _hitStops = new List<(float, float, int)>();
+        private readonly List<(float, float, string)> _flashLog = new List<(float, float, string)>();
+        private readonly List<(float, float, float)> _shakeLog = new List<(float, float, float)>();
+        private readonly List<RectTransform> _bannerStrips = new List<RectTransform>();
+
+        private static void Keep<T>(List<T> log, T entry)
+        {
+            log.Add(entry);
+            if (log.Count > 64) log.RemoveAt(0);
+        }
+
+        /// <summary>A hook raised for the sound stage: a throwing listener can't stop the board's tweens. `henohooks`: never.</summary>
+        private static void Raise<T>(Action<T>? hook, T arg)
+        {
+            if (hook == null || BoardView.DebugStage1Mutant == "henohooks") return;
+            try { hook(arg); }
+            catch (Exception ex) { Debug.LogException(ex); }
+        }
+
+        /// <summary>The strike that has reached its target: kept from impact until its attacker is home (3.2).</summary>
+        private sealed class Strike
+        {
+            public int Controller, Sequence;
+            public Vector2 Start, Target;
+            public float Tilt, ImpactAt;
+            public Quaternion BaseRotation;
+            public RectTransform? View;
+            public bool Posed, Impacted;
+            /// <summary>Its Damage is in the same batch as its attack (Play): the contact, not the next batch, returns it.</summary>
+            public bool DamageInBatch;
+            public float ContactAt = -1, StopLength;
+        }
+
+        private Strike? _strike;
+        private bool _strikePending, _strikeAwaitsDamage, _striking;
+        private float _strikeDueAt;
+        /// <summary>The strike Attack just scheduled (Play reads it), and the one the next Damage of this batch belongs to.</summary>
+        private Strike? _scheduledStrike, _batchStrike;
+        /// <summary>The last strike to land with no damage yet, and the strike the next batch's first Damage belongs to (flash identity).</summary>
+        private object? _impactToken, _damageToken;
 
         public BoardFx(BoardView board, RectTransform layer, RectTransform cards, ICardDataProvider data)
         {
@@ -51,14 +120,38 @@ namespace YgoCampaign.Game
             public Action<float> Step = _ => { };
             public Action? Done;
             public bool Begun;
+            /// <summary>Held by a hit-stop until this unscaled time (JAK-98 3.1): not stepped before it.</summary>
+            public float FrozenUntil = float.NegativeInfinity;
+            /// <summary>Not held by a hit-stop: the strike still on its way to impact.</summary>
+            public bool NoFreeze;
+        }
+
+        /// <summary>
+        /// The hit-stop (JAK-98 3.1): every tween that started before <paramref name="contactAt"/> holds where it is for
+        /// <paramref name="seconds"/> from <paramref name="now"/> (its start moves later; a second stop over a first adds only
+        /// what goes past it). Tweens due at contact or later are not moved: the batch's timeline already counts the stop.
+        /// </summary>
+        private void Freeze(float contactAt, float now, float seconds)
+        {
+            if (seconds <= 0) return;
+            float until = now + seconds;
+            foreach (var tween in _tweens)
+            {
+                if (tween.NoFreeze || tween.Start >= contactAt - 0.001f) continue;
+                float shift = Mathf.Max(until, tween.FrozenUntil) - Mathf.Max(now, tween.FrozenUntil);
+                if (shift <= 0) continue;
+                tween.Start += shift;
+                tween.FrozenUntil = Mathf.Max(tween.FrozenUntil, until);
+            }
         }
 
         /// <summary>Runs <paramref name="step"/> with 0..1 over <paramref name="duration"/> seconds, after <paramref name="delay"/>.</summary>
-        private void Animate(float delay, float duration, Action<float> step, Action? done = null)
+        private Tween Animate(float delay, float duration, Action<float> step, Action? done = null)
         {
             var tween = new Tween { Start = Time.unscaledTime + delay, Duration = Mathf.Max(0.01f, duration), Step = step, Done = done };
             _tweens.Add(tween);
             if (delay <= 0) Run(tween, Time.unscaledTime);
+            return tween;
         }
 
         /// <summary>Plays a sound effect <paramref name="delay"/> seconds from now, in step with the animation.</summary>
@@ -90,6 +183,14 @@ namespace YgoCampaign.Game
             for (int i = _tweens.Count - 1; i >= 0; i--)
                 if (i < _tweens.Count && Run(_tweens[i], now)) _tweens.Remove(_tweens[i]);
             _board.TickTrays(); // the reveal trays' fan, read time, traces and fade (BoardView.Tray)
+            // A strike no batch took within 0.30 x T of impact (a prompt, a pause): its attacker returns on its own (3.2).
+            if (_strikePending && _strike != null && now >= _strike.ImpactAt + HitTiming.StrikeWait * Tempo)
+            {
+                _strikePending = false;
+                var own = _strike.View;
+                if (own != null && own == _board.ViewAt(_strike.Controller, Location.MZone, _strike.Sequence)) StrikeReturn(_strike, 0);
+                else _strike = null; // redrawn underneath it: the new view is home already
+            }
             // No chain going, the board not busy, and a chain-link number up for longer than a chain's end takes: its
             // chain's end missed it (skipped at 60/s, or its clean-up cut short), so it goes now.
             if (_board.ChainLinksShown > 0) _noChainSince = now;
@@ -114,7 +215,7 @@ namespace YgoCampaign.Game
         /// <returns>true when finished.</returns>
         private static bool Run(Tween tween, float now)
         {
-            if (now < tween.Start) return false;
+            if (now < tween.Start || now < tween.FrozenUntil) return false;
             var t = Mathf.Clamp01((now - tween.Start) / tween.Duration);
             try
             {
@@ -146,6 +247,9 @@ namespace YgoCampaign.Game
 
         public void Clear()
         {
+            EndStrike(); // no strike waits across a jump: its attacker home on this frame (3.2)
+            FinalBlowHoldEndsAt = -1;
+            _bannerStrips.Clear();
             _seen.Clear();
             _openingDue = false;
             _tweens.Clear();
@@ -203,8 +307,18 @@ namespace YgoCampaign.Game
                 _armed = 0; // no banner, no pulse, nothing armed (JAK-95)
                 if (BoardView.DebugStage1Mutant != "ffbanner") _board.StopRingPulse(); // nor one already on screen
                 // Fast forward: finish anything in flight so cards end up in place.
-                foreach (var tween in _tweens.ToArray()) { tween.Start = -100; Run(tween, Time.unscaledTime); }
+                // Callbacks run here can start new tweens (a contact's flash, an impact's glow): those finish too, pass by
+                // pass, so nothing they drew is left on screen (JAK-98).
+                // `hezerotempo`: a check's mutant runs one pass, as before.
+                for (int pass = 0, passes = BoardView.DebugStage1Mutant == "hezerotempo" ? 1 : 8; pass < passes && _tweens.Count > 0; pass++)
+                {
+                    var due = _tweens.ToArray();
+                    _tweens.Clear();
+                    foreach (var tween in due) { tween.Start = -100; tween.FrozenUntil = float.NegativeInfinity; Run(tween, Time.unscaledTime); }
+                }
+                if (_tweens.Count > 0) Debug.Log($"fast-forward: {_tweens.Count} tweens still starting tweens after 8 passes, dropped");
                 _tweens.Clear();
+                EndStrike(); // nothing pending, nothing posed (3.7)
                 _cards.anchoredPosition = Vector2.zero;
                 _board.HideAttackArrow();
                 // A chain that ends while fast-forwarding still takes its link numbers with it (no fade).
@@ -247,7 +361,9 @@ namespace YgoCampaign.Game
             // `fbfirstseat`: a check's mutant handles only the first seat with a lethal hit in the batch.
             if (BoardView.DebugStage1Mutant == "fbfirstseat" && _lethal[0] >= 0 && _lethal[1] >= 0 && _board.LifePoints(0) <= 0 && _board.LifePoints(1) <= 0)
                 _lethal[_lethal[0] < _lethal[1] ? 1 : 0] = -1;
-            float at = 0;
+            float at = TakeStrike(events);
+            Strike? batchStrike = null;
+            _batchStrike = null;
             for (int index = 0; index < events.Count; index++)
             {
                 var e = events[index];
@@ -283,7 +399,19 @@ namespace YgoCampaign.Game
                         break;
                     case DuelEventKind.Reveal: at += _board.TrayOpen(e, at, Tempo); break;
                     case DuelEventKind.ShuffleSet: at += Riffle(e, at); break;
-                    case DuelEventKind.Attack: inBattle = true; at += Attack(e, at); break;
+                    case DuelEventKind.Attack:
+                        inBattle = true;
+                        _scheduledStrike = null;
+                        at += Attack(e, at);
+                        batchStrike = _scheduledStrike;
+                        break;
+                    case DuelEventKind.Damage when e.Amount > 0 && batchStrike != null && BoardView.DebugStage1Mutant != "heonebatch": // (the mutant: as before)
+                        // An attack and its damage in one batch: the damage is that strike's, contact at its impact (3.2).
+                        batchStrike.DamageInBatch = true;
+                        _batchStrike = batchStrike;
+                        batchStrike = null;
+                        at += LifePoints(e, at, inBattle, Lethal(e, index));
+                        break;
                     case DuelEventKind.Damage:
                     case DuelEventKind.Cost:
                     case DuelEventKind.Recover: at += LifePoints(e, at, inBattle, Lethal(e, index)); break;
@@ -317,7 +445,7 @@ namespace YgoCampaign.Game
                         });
                         break;
                     }
-                    case DuelEventKind.AttackOver: inBattle = false; AtTime(at, _board.HideAttackArrow); break;
+                    case DuelEventKind.AttackOver: inBattle = false; batchStrike = null; AtTime(at, _board.HideAttackArrow); break;
                     case DuelEventKind.ChainEnd:
                         _board.TrayCloseCheck(at, Tempo); // a tray whose effect finished starts its linger as the chain ends
                         ClearChain(at);
@@ -329,6 +457,7 @@ namespace YgoCampaign.Game
                         break;
                 }
             }
+            if (_strikeAwaitsDamage && _strike != null) { _strikeAwaitsDamage = false; StrikeReturn(_strike, 0); } // (no Damage came after all)
             _board.TrayCloseCheck(at, Tempo); // a tray whose effect finished starts its linger where the batch ends
             Prize(at);
             Hold(at);
@@ -1189,7 +1318,7 @@ namespace YgoCampaign.Game
         // ---- Big moments: text, flashes, cut-ins, the final blow ------------------------------------
 
         /// <summary>Huge italic text that punches in and fades ("DIRECT ATTACK").</summary>
-        private void BigText(string text, Color color, float delay, float duration, float y)
+        private void BigText(string text, Color color, float delay, float duration, float y, bool still = false)
         {
             var rt = Ui.Placed("BigText", _layer, new Vector2(0, y), new Vector2(1400, 140));
             var t = Ui.Text(rt, text, TextRole.Display, new Color(color.r, color.g, color.b, 0));
@@ -1197,19 +1326,28 @@ namespace YgoCampaign.Game
             t.gameObject.AddComponent<Outline>().effectDistance = new Vector2(4, -4);
             Animate(delay, duration, k =>
             {
-                rt.localScale = Vector3.one * Mathf.Lerp(1.6f, 1f, EaseOutCubic(Mathf.Clamp01(k * 4)));
+                rt.localScale = Vector3.one * (still ? 1f : Mathf.Lerp(1.6f, 1f, EaseOutCubic(Mathf.Clamp01(k * 4)))); // still: Reduced motion
                 t.color = WithAlpha(color, k < 0.7f ? Mathf.Clamp01(k * 6) : (1 - k) / 0.3f);
             }, () => UnityEngine.Object.Destroy(rt.gameObject));
         }
 
-        /// <summary>A full-field color flash that fades out (taking damage, the final blow).</summary>
-        private void Flash(float delay, Color color, float duration)
+        /// <summary>
+        /// A full-field color flash that fades out from <paramref name="alpha"/> (taking damage, the final blow). It asks
+        /// <see cref="FlashLimiter.Shared"/> for a slot as it starts (3.4): a refused flash is not drawn at all.
+        /// </summary>
+        private void Flash(float delay, Color color, float duration, float alpha, string what)
         {
-            if (!FxSettings.Flashes) return;
-            DebugFlashes++;
-            var img = Ui.Image(Ui.Stretched("Flash", _layer, Vector2.zero, Vector2.one), WithAlpha(color, 0));
-            img.raycastTarget = false;
-            Animate(delay, Mathf.Max(0.05f, duration), k => img.color = WithAlpha(color, 0.45f * (1 - k)), () => UnityEngine.Object.Destroy(img.gameObject));
+            if (!FxSettings.Flashes || alpha <= 0) return;
+            AtTime(delay, () =>
+            {
+                float now = Time.unscaledTime;
+                if (!FlashLimiter.Shared.TryStart(now, FinalBlowTiming.LookNow())) return;
+                DebugFlashes++;
+                Keep(_flashLog, (now, alpha, what));
+                var img = Ui.Image(Ui.Stretched("Flash", _layer, Vector2.zero, Vector2.one), WithAlpha(color, 0));
+                img.raycastTarget = false;
+                Animate(0, Mathf.Max(0.05f, duration), k => img.color = WithAlpha(color, alpha * (1 - k)), () => UnityEngine.Object.Destroy(img.gameObject));
+            });
         }
 
         /// <summary>An ace hits the field: the screen darkens, the card's art sweeps across a band with its name.</summary>
@@ -1276,15 +1414,24 @@ namespace YgoCampaign.Game
             return duration;
         }
 
-        /// <summary>The winning hit: "FINAL BLOW!" down both sides, a white flash, a heavy shake, then FINISHED.</summary>
-        private float FinalBlow(float delay)
+        /// <summary>
+        /// The winning hit's banner: "FINAL BLOW!" down both sides for <paramref name="duration"/> (H x s, 3.6), then FINISHED.
+        /// The strips stand 12 units clear of the plates (JAK-187); under Reduced motion they fade where they stand and FINISHED
+        /// doesn't pop. The white flash and the shake come at contact (LifePoints).
+        /// </summary>
+        private float FinalBlow(float delay, float duration)
         {
-            var duration = Mathf.Max(1.4f * Tempo, 0.6f);
             Started?.Invoke("finalblow");
             Sound(delay, "damage_big");
+            AtTime(delay, () => Started?.Invoke("finalblow-banner"));
+            bool still = FinalBlowTiming.LookNow() == DefeatLook.Reduced;
+            // `hebannerover`: a check's mutant puts the strips at +-640 as before, over the plates.
+            float x = BoardView.DebugStage1Mutant == "hebannerover" ? 640 : BannerX();
+            _bannerStrips.RemoveAll(rt => rt == null);
             for (int side = -1; side <= 1; side += 2)
             {
-                var strip = Ui.Placed("FinalBlow", _layer, new Vector2(side * 640, 0), new Vector2(70, 1100));
+                var strip = Ui.Placed("FinalBlow", _layer, new Vector2(side * x, 0), new Vector2(70, 1100));
+                _bannerStrips.Add(strip);
                 var bar = Ui.Image(strip, new Color(1f, 0.85f, 0.1f, 0));
                 var label = Ui.Text(Ui.Placed("T", strip, Vector2.zero, new Vector2(1100, 70)), "FINAL BLOW!  FINAL BLOW!  FINAL BLOW!", TextRole.Title, new Color(0.8f, 0.1f, 0.1f, 0));
                 label.rectTransform.localRotation = Quaternion.Euler(0, 0, side * 90);
@@ -1295,14 +1442,50 @@ namespace YgoCampaign.Game
                     float a = k < 0.1f ? k / 0.1f : k > 0.8f ? (1 - k) / 0.2f : 1;
                     bar.color = new Color(1f, 0.85f, 0.1f, 0.9f * a);
                     label.color = new Color(0.8f, 0.1f, 0.1f, a);
-                    label.rectTransform.anchoredPosition = new Vector2(0, s * 300 * k);
+                    label.rectTransform.anchoredPosition = new Vector2(0, still ? 0 : s * 300 * k);
                 }, () => UnityEngine.Object.Destroy(strip.gameObject));
             }
-            // Hit effects, Gentle (JAK-96): the final blow neither flashes the screen nor shakes the board; its time is the same.
-            if (!GentleFlash) Flash(delay + 0.2f * duration, Color.white, 0.4f * duration);
-            if (!GentleShake) Shake(delay + 0.2f * duration, 0.5f * duration, 22);
-            BigText("FINISHED", Color.white, delay + 0.6f * duration, 0.8f * duration, 0);
+            // `heoldshake`: a check's mutant keeps the old 22 px shake at 0.2 of the banner (none in Gentle, JAK-96).
+            if (BoardView.DebugStage1Mutant == "heoldshake" && !GentleShake) Shake(delay + 0.2f * duration, 0.5f * duration, 22);
+            BigText("FINISHED", Color.white, delay + 0.6f * duration, 0.8f * duration, 0, still);
             return duration;
+        }
+
+        /// <summary>Test-only (HE-18): the strips are placed as if no plate were built.</summary>
+        internal static bool DebugNoPlateEdge;
+
+        /// <summary>The play layout's strip x: its plates' right edge at rest is -560 (centre -760, 400 wide).</summary>
+        private const float BannerXFallback = 560 - BannerClear;
+        /// <summary>35 (half a strip) + 13 units clear of the plates: the spec's 12 rounds to 8.0 px at 1280 wide, on HE-10's bound.</summary>
+        private const float BannerClear = 48;
+
+        /// <summary>
+        /// The FINAL BLOW strips' |x| in the effects layer (JAK-187): 13 units right of the plates' right edge at rest. A plate's
+        /// jolt (up to 9 units) is taken off its edge; with no plate built, the play layout's place (never across the field).
+        /// </summary>
+        private float BannerX()
+        {
+            // `hejoltstrip`: a check's mutant reads the edge as it is now, jolt and all, and 0 with no plate (as before).
+            if (BoardView.DebugStage1Mutant == "hejoltstrip") return Mathf.Abs((DebugNoPlateEdge ? 0 : _board.PlatesRightEdgeIn(_layer)) + BannerClear);
+            if (DebugNoPlateEdge || _board.PlatesRightEdgeIn(_layer) == 0) return BannerXFallback; // (0: no plate built yet)
+            float edge = float.MinValue;
+            try
+            {
+                float perUnit = Mathf.Max(0.0001f, _layer.localScale.x); // the jolt is in the field's units; the layer is the field's child
+                for (int p = 0; p < 2; p++)
+                {
+                    var r = _board.DebugFrameRect(p);
+                    float now = _layer.InverseTransformPoint(new Vector3(r.xMax, r.center.y, 0)).x;
+                    edge = Mathf.Max(edge, now - _board.DebugDefeat(p).PlateOffset.x / perUnit);
+                }
+            }
+            catch (Exception ex) when (ex is NullReferenceException || ex is MissingReferenceException)
+            {
+                return BannerXFallback;
+            }
+            float x = -(edge + BannerClear);
+            // On the plates' side, the edge is negative; anything else (no sane layout) takes the fallback.
+            return edge < 0 && x > 0 ? x : BannerXFallback;
         }
 
         // ---- Turn and Battle banners, and the ring's pulse (JAK-95) ----------------------------------------------------------
@@ -1724,7 +1907,235 @@ namespace YgoCampaign.Game
 
         // ---- Battle ----------------------------------------------------------------------------------
 
+        /// <summary>
+        /// The strike (JAK-98 3.2): the arrow, the wind-up and the lunge; the tween ends at impact and the attacker waits there
+        /// for its damage step (<see cref="StrikePending"/>), which finds it again after the redraw and returns it after the
+        /// hit-stop. Bold's predicted final blow slows the lunge by 0.40 x s (3.6).
+        /// </summary>
         private float Attack(DuelEvent e, float delay)
+        {
+            if (BoardView.DebugStage1Mutant == "helatenumber") return AttackAsBefore(e, delay);
+            if (BoardView.DebugStage1Mutant == "hedamagefirst") EndStrike(); // the mutant: the older strike ends as Play schedules this one
+            var attacker = _board.ViewAt(e.From.Controller, Location.MZone, (int)e.From.Sequence);
+            if (attacker == null) return 0;
+            var start = attacker.anchoredPosition;
+            bool direct = e.To.Location == 0;
+            var target = direct
+                ? BoardView.PlayerSide(1 - e.From.Controller)
+                : _board.PreviousPosition(e.To.Controller, e.To.Location, (int)e.To.Sequence);
+            // Heavier hitters hit harder: a bigger impact.
+            int atk = _board.LiveCard(e.From)?.Attack ?? 1500;
+            float power = Mathf.Clamp01(atk / 3000f);
+            bool slow = FinalBlowTiming.LookNow() == DefeatLook.Bold && BoardView.DebugStage1Mutant != "henoslowmo" && PredictsKill(e, atk, direct);
+            float windUp = 0.15f * Tempo, lunge = 0.15f * Tempo + (slow ? HitTiming.LungeSlow * FinalBlowTiming.Scale(Tempo) : 0);
+            float total = windUp + lunge, wound = windUp / total;
+            // The arrow first (where it's going, and the ATK comparison), then the strike. It stays until the attack is over.
+            var from = e.From;
+            var to = e.To;
+            AtTime(delay, () =>
+            {
+                EndOlderStrike(); // an older strike still waiting: its attacker goes home as this attack starts
+                _board.ShowAttackArrow(from, to);
+            });
+            float lead = 0.35f * Tempo;
+            delay += lead;
+            Started?.Invoke("attack");
+            Sound(delay, "attack");
+            // (`hecalmbanner`: a check's mutant lets it pop under Reduced motion, as before.)
+            if (direct) BigText("DIRECT ATTACK", Color.white, delay + 0.18f * Tempo, 0.7f * Tempo, 0, FinalBlowTiming.LookNow() == DefeatLook.Reduced && BoardView.DebugStage1Mutant != "hecalmbanner");
+            if (slow) AtTime(delay + windUp, () => Started?.Invoke("lunge-final"));
+            attacker.SetAsLastSibling();
+            var baseRotation = attacker.localRotation;
+            var dir = (target - start).normalized;
+            float tilt = Mathf.Clamp(-dir.x * 25, -25, 25);
+            var streak = Sprite("Streak", Textures.Glow, start, new Vector2(70, 10), Color.white);
+            var strike = new Strike { Controller = e.From.Controller, Sequence = (int)e.From.Sequence, Start = start, Target = target, Tilt = tilt, BaseRotation = baseRotation, View = attacker };
+            float windUpEnd = -1;
+            _striking = true;
+            _strikeDueAt = Time.unscaledTime + delay + total;
+            _scheduledStrike = strike;
+            var lungeTween = Animate(delay, total, t =>
+            {
+                // Wind up (pull back and lean), then strike most of the way to the target.
+                float k = t < wound ? -0.12f * EaseOutCubic(t / wound) : Mathf.Lerp(-0.12f, 0.8f, EaseInCubic((t - wound) / (1 - wound)));
+                if (t >= wound && windUpEnd < 0) windUpEnd = Time.unscaledTime;
+                attacker.anchoredPosition = Vector2.LerpUnclamped(start, target, k);
+                attacker.localScale = Vector3.one * (1 + 0.2f * Mathf.Max(0, k));
+                attacker.localRotation = baseRotation * Quaternion.Euler(0, 0, tilt * Mathf.Clamp01(t / wound));
+                // A streak of light behind the strike.
+                var mid = Vector2.Lerp(start, attacker.anchoredPosition, 0.5f);
+                streak.rectTransform.anchoredPosition = mid;
+                streak.rectTransform.sizeDelta = new Vector2(Vector2.Distance(start, attacker.anchoredPosition) + 60, 26);
+                streak.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+                streak.color = WithAlpha(Color.white, t >= wound ? 0.7f : 0);
+            }, () =>
+            {
+                // Impact: the attacker holds here until its damage step takes it (or 0.30 x T passes, Tick).
+                _striking = false;
+                float now = Time.unscaledTime;
+                strike.ImpactAt = now;
+                strike.Posed = true;
+                strike.Impacted = true;
+                _strike = strike;
+                if (!strike.DamageInBatch)
+                {
+                    _strikePending = true;
+                    _impactToken = strike;
+                }
+                else if (strike.ContactAt >= 0) StrikeReturn(strike, Mathf.Max(0, strike.ContactAt + strike.StopLength - now)); // its contact ran first this frame
+                DebugLastStrike = (windUpEnd < 0 ? now : windUpEnd, now);
+                Impact(Vector2.Lerp(start, target, 0.9f), power, strike);
+                Started?.Invoke("impact");
+                Animate(0, 0.15f * Tempo, k => streak.color = WithAlpha(Color.white, 0.7f * (1 - k)), () => UnityEngine.Object.Destroy(streak.gameObject));
+            });
+            lungeTween.NoFreeze = BoardView.DebugStage1Mutant != "heonebatch"; // a hit landing on its impact frame doesn't hold the strike short of its target
+            return lead + total;
+        }
+
+        /// <summary>The attack arrow's sums (BoardView.ShowAttackArrow): this attack takes the defender to 0 (3.6).</summary>
+        private bool PredictsKill(DuelEvent e, int atk, bool direct)
+        {
+            int lp = _board.LifePoints(1 - e.From.Controller);
+            if (direct) return HitTiming.PredictLethal(atk, true, false, 0, lp);
+            var defender = _board.LiveCard(new CardRef(e.To.Code, e.To.Controller, Location.MZone, e.To.Sequence, 0));
+            bool faceUpAttack = defender != null && defender.IsFaceUp && !defender.IsDefense;
+            return HitTiming.PredictLethal(atk, false, faceUpAttack, defender?.Attack ?? 0, lp);
+        }
+
+        /// <summary>
+        /// A batch after a strike (3.2): the attacker is found again (the redraw rebuilt it) and put in its impact pose. When
+        /// a Damage comes before any new attack, the return waits for its hit-stop (LifePoints); else it plays now and the
+        /// batch's events start after it.
+        /// </summary>
+        private float TakeStrike(IReadOnlyList<DuelEvent> events)
+        {
+            _strikeAwaitsDamage = false;
+            bool damage = false;
+            foreach (var e in events)
+            {
+                if (e.Kind == DuelEventKind.Attack) break;
+                if (e.Kind == DuelEventKind.Damage && e.Amount > 0) { damage = true; break; }
+            }
+            // The strike's damage step shares its impact glow's flash answer (a strike that landed within its wait, or still
+            // pending): an old one from earlier batches is no hit of this one's.
+            bool fresh = _impactToken is Strike landed && (_strikePending || Time.unscaledTime - landed.ImpactAt <= HitTiming.StrikeWait * Tempo + 0.1f);
+            _damageToken = damage && fresh ? _impactToken : null;
+            _impactToken = null;
+            if (!_strikePending || _strike == null) return 0;
+            _strikePending = false;
+            var strike = _strike;
+            var view = _board.ViewAt(strike.Controller, Location.MZone, strike.Sequence);
+            if (view == null) { _strike = null; return 0; } // gone (destroyed in this step): the damage keeps its stop, no pose
+            if (view != strike.View)
+            {
+                strike.View = view;
+                strike.Start = view.anchoredPosition;
+                strike.BaseRotation = view.localRotation;
+            }
+            view.SetAsLastSibling();
+            Pose(strike, 0.8f, 1);
+            if (damage) { _strikeAwaitsDamage = true; return 0; }
+            StrikeReturn(strike, 0);
+            return HitTiming.StrikeReturn * Tempo;
+        }
+
+        /// <summary>The attacker at <paramref name="k"/> of the way to its target, its lean at <paramref name="lean"/> (1 at impact).</summary>
+        private static void Pose(Strike strike, float k, float lean)
+        {
+            var view = strike.View;
+            if (view == null) return;
+            view.anchoredPosition = Vector2.LerpUnclamped(strike.Start, strike.Target, k);
+            view.localScale = Vector3.one * (1 + 0.2f * Mathf.Max(0, k));
+            view.localRotation = strike.BaseRotation * Quaternion.Euler(0, 0, strike.Tilt * lean);
+        }
+
+        /// <summary>The attacker goes home from its impact pose over 0.252 x T, starting <paramref name="delay"/> from now.</summary>
+        private void StrikeReturn(Strike strike, float delay)
+        {
+            // `hesnaphome`: a check's mutant puts the attacker home at once when the stop ends.
+            Animate(delay, BoardView.DebugStage1Mutant == "hesnaphome" ? 0.001f : HitTiming.StrikeReturn * Tempo, t =>
+            {
+                strike.Posed = false;
+                Pose(strike, Mathf.Lerp(0.8f, 0f, EaseOutCubic(t)), 1 - t);
+            }, () =>
+            {
+                Pose(strike, 0, 0);
+                if (_strike == strike) _strike = null;
+            });
+        }
+
+        /// <summary>Any strike ends now: its attacker (if still there) at home, nothing pending (Clear, Tempo 0).</summary>
+        private void EndStrike()
+        {
+            _striking = false;
+            _scheduledStrike = _batchStrike = null;
+            _impactToken = _damageToken = null;
+            EndOlderStrike();
+        }
+
+        /// <summary>The strike that has landed (if any) ends now, its attacker home; a strike still on its way is left alone.</summary>
+        private void EndOlderStrike()
+        {
+            _strikePending = false;
+            _strikeAwaitsDamage = false;
+            if (_strike != null)
+            {
+                _strike.Posed = false;
+                if (_strike.View != null) Pose(_strike, 0, 0);
+                _strike.View = null; // its return, if still in flight, moves nothing now
+            }
+            _strike = null;
+        }
+
+        /// <summary>The strike's impact glow and ray burst (one flash slot, 3.4) and its sparks. No shake: the damage decides (3.5).</summary>
+        private void Impact(Vector2 at, float power, object? hit = null)
+        {
+            Sounds.Play("impact");
+            var look = FinalBlowTiming.LookNow();
+            var mutant = BoardView.DebugStage1Mutant;
+            bool calmMutant = look == DefeatLook.Reduced && mutant == "hecalmflash"; // the mutant: Reduced keeps the 0.35 glow and the burst
+            float core = look switch
+            {
+                DefeatLook.Reduced => calmMutant ? 0.35f : 0,
+                DefeatLook.Gentle => 0.25f,
+                _ => FxSettings.Flashes ? 1 : 0.35f,
+            };
+            float burstAlpha = look == DefeatLook.Gentle ? 0.5f : look == DefeatLook.Reduced && !calmMutant ? 0 : 1;
+            float now = Time.unscaledTime;
+            bool granted = false;
+            if (core > 0 && !calmMutant) AsHit(hit ?? new object(), () => granted = FlashLimiter.Shared.TryStart(now, look));
+            if (core > 0 && (calmMutant || granted))
+            {
+                Keep(_flashLog, (now, core, "impact"));
+                var flash = Sprite("Impact", Textures.Glow, at, new Vector2(200, 200), Color.white);
+                var burst = Sprite("Burst", Textures.Rays, at, new Vector2(300, 300), Ui.Hex("#FFE27A"));
+                float size = Mathf.Lerp(1.4f, 2.4f, power);
+                Animate(0, 0.3f * Tempo, t =>
+                {
+                    flash.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.5f, size, t);
+                    flash.color = WithAlpha(Color.white, (1 - t) * core);
+                    burst.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.4f, size, EaseOutCubic(t));
+                    burst.rectTransform.localRotation = Quaternion.Euler(0, 0, 30 * t);
+                    burst.color = WithAlpha(Ui.Hex("#FFE27A"), (1 - t) * burstAlpha);
+                }, () => { UnityEngine.Object.Destroy(flash.gameObject); UnityEngine.Object.Destroy(burst.gameObject); });
+            }
+            // Sparks fly out of the hit.
+            var rng = new System.Random((int)(at.x * 13 + at.y));
+            for (int i = 0; i < (FxSettings.Particles ? 10 : 0); i++)
+            {
+                var spark = Sprite("Spark", Textures.Glow, at, new Vector2(26, 26), Ui.Hex("#FFD27A"));
+                var v = new Vector2((float)rng.NextDouble() * 2 - 1, (float)rng.NextDouble() * 2 - 1).normalized * (200 + 260 * (float)rng.NextDouble());
+                Animate(0, 0.4f * Tempo, t =>
+                {
+                    spark.rectTransform.anchoredPosition = at + v * EaseOutCubic(t);
+                    spark.color = WithAlpha(Ui.Hex("#FFD27A"), 1 - t);
+                }, () => UnityEngine.Object.Destroy(spark.gameObject));
+            }
+            if (mutant == "heoldshake") Shake(0, 0.28f * Tempo, Mathf.Lerp(5, 14, power)); // the mutant: the strike's own shake, as before
+        }
+
+        /// <summary>The strike as it was before JAK-98: it returns inside its own batch (0.95 x T). Only for `helatenumber`.</summary>
+        private float AttackAsBefore(DuelEvent e, float delay)
         {
             var attacker = _board.ViewAt(e.From.Controller, Location.MZone, (int)e.From.Sequence);
             if (attacker == null) return 0;
@@ -1745,7 +2156,7 @@ namespace YgoCampaign.Game
             delay += lead;
             Started?.Invoke("attack");
             Sound(delay, "attack");
-            if (direct) BigText("DIRECT ATTACK", Color.white, delay + duration * 0.3f, 0.7f * Tempo, 0);
+            if (direct) BigText("DIRECT ATTACK", Color.white, delay + duration * 0.3f, 0.7f * Tempo, 0, FinalBlowTiming.LookNow() == DefeatLook.Reduced && BoardView.DebugStage1Mutant != "hecalmbanner");
             attacker.SetAsLastSibling();
             var baseRotation = attacker.localRotation;
             var dir = (target - start).normalized;
@@ -1773,6 +2184,7 @@ namespace YgoCampaign.Game
                 {
                     hit = true;
                     Impact(Vector2.Lerp(start, target, 0.9f), power);
+                    Started?.Invoke("impact");
                 }
             }, () =>
             {
@@ -1782,40 +2194,12 @@ namespace YgoCampaign.Game
             return duration + lead;
         }
 
-        private void Impact(Vector2 at, float power)
-        {
-            Sounds.Play("impact");
-            var flash = Sprite("Impact", Textures.Glow, at, new Vector2(200, 200), Color.white);
-            var burst = Sprite("Burst", Textures.Rays, at, new Vector2(300, 300), Ui.Hex("#FFE27A"));
-            float size = Mathf.Lerp(1.4f, 2.4f, power);
-            Animate(0, 0.3f * Tempo, t =>
-            {
-                flash.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.5f, size, t);
-                flash.color = WithAlpha(Color.white, (1 - t) * (FxSettings.Flashes ? 1 : 0.35f));
-                burst.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.4f, size, EaseOutCubic(t));
-                burst.rectTransform.localRotation = Quaternion.Euler(0, 0, 30 * t);
-                burst.color = WithAlpha(Ui.Hex("#FFE27A"), 1 - t);
-            }, () => { UnityEngine.Object.Destroy(flash.gameObject); UnityEngine.Object.Destroy(burst.gameObject); });
-            // Sparks fly out of the hit.
-            var rng = new System.Random((int)(at.x * 13 + at.y));
-            for (int i = 0; i < (FxSettings.Particles ? 10 : 0); i++)
-            {
-                var spark = Sprite("Spark", Textures.Glow, at, new Vector2(26, 26), Ui.Hex("#FFD27A"));
-                var v = new Vector2((float)rng.NextDouble() * 2 - 1, (float)rng.NextDouble() * 2 - 1).normalized * (200 + 260 * (float)rng.NextDouble());
-                Animate(0, 0.4f * Tempo, t =>
-                {
-                    spark.rectTransform.anchoredPosition = at + v * EaseOutCubic(t);
-                    spark.color = WithAlpha(Ui.Hex("#FFD27A"), 1 - t);
-                }, () => UnityEngine.Object.Destroy(spark.gameObject));
-            }
-            Shake(0, 0.28f * Tempo, Mathf.Lerp(5, 14, power));
-        }
-
         // ---- Life points -----------------------------------------------------------------------------
 
         /// <summary>
         /// A hit: its number is born big on the player's plate and settles into the plate's change chip
-        /// (<see cref="BoardView.StartHit"/>, JAK-94 item 2); the shake, the red flash and the final blow as before.
+        /// (<see cref="BoardView.StartHit"/>, JAK-94 item 2). At contact (JAK-98) a Damage stops the board for its hit-stop, the
+        /// waiting strike returns after it, and the hit's flash and shake start; a lethal one plays the final blow (3.6).
         /// </summary>
         private float LifePoints(DuelEvent e, float delay, bool inBattle = false, bool lethal = false)
         {
@@ -1827,20 +2211,95 @@ namespace YgoCampaign.Game
             int seat = e.Player;
             if (lethal) _board.ArmFinalBlow(seat);
 
+            int player = e.Player, amount = e.Amount;
+            var kind = e.Kind;
+            bool damage = kind == DuelEventKind.Damage;
+            var look = FinalBlowTiming.LookNow();
+            float scale = FinalBlowTiming.Scale(Tempo);
+            float stop = damage ? StopSeconds(amount, lethal) : 0;
+            int turn = _board.Turn;
+            // H x s (`hefixedblow`: a check's mutant keeps the old max(1.4 x T, 0.6)).
+            float hold = !lethal ? 0
+                : BoardView.DebugStage1Mutant == "hefixedblow" ? Mathf.Max(1.4f * Tempo, 0.6f)
+                : HitTiming.FinalHold(amount, turn, look) * scale;
+            float tail = HitTiming.BannerTail * Tempo;
+            float contactAt = Time.unscaledTime + delay;
+            bool returnStrike = damage && _strikeAwaitsDamage;
+            if (returnStrike) _strikeAwaitsDamage = false;
+            // The strike this Damage belongs to when its attack is in this same batch (Play), and the hit's identity for the
+            // flash limiter: the strike whose impact glow it follows, else the event itself (3.4).
+            var batchStrike = damage ? _batchStrike : null;
+            if (damage) _batchStrike = null;
+            object hitToken = batchStrike ?? (damage ? _damageToken : null) ?? (object)e;
+            if (damage) _damageToken = null;
+            // In this batch after an attack: battle damage. Otherwise StartHit takes the reason the board gives (an attack's
+            // damage comes in the batch after its attack, the board still in the battle).
+            var why = damage && inBattle ? LpChange.Battle : LpChange.None;
+            if (lethal) FinalBlowHoldEndsAt = contactAt + stop + hold + tail;
+
+            // Contact: the stop, the strike's return after it, the hit's own flash and shake (none of them frozen).
+            void Contact()
+            {
+                if (!damage) return;
+                float now = Time.unscaledTime;
+                if (stop > 0)
+                {
+                    Freeze(contactAt, now, stop);
+                    Keep(_hitStops, (now, stop, amount));
+                }
+                if (batchStrike != null)
+                {
+                    // Its impact may run later on this same frame (Tick's order): then the impact starts the return.
+                    batchStrike.ContactAt = now;
+                    batchStrike.StopLength = stop;
+                    if (batchStrike.Impacted) StrikeReturn(batchStrike, stop);
+                }
+                else if (returnStrike && _strike != null) StrikeReturn(_strike, stop);
+                if (lethal) Flash(0, Color.white, 0.4f * hold, look == DefeatLook.Gentle ? Mathf.Min(HitTiming.FlashGentleMax, HitTiming.FinalFlash) : HitTiming.FinalFlash, "final");
+                else if (player == _board.HumanSeat || amount >= 2000)
+                    Flash(0, new Color(0.9f, 0.1f, 0.1f), 0.5f * Tempo, BoardView.DebugStage1Mutant == "heflashfixed" ? 0.45f : HitTiming.FlashAlpha(amount, look), "board");
+                HitShake(amount, lethal, look, hold, scale);
+            }
+            // The stop, flash and shake never keep the number or the final blow's contact from running (FB-11e).
+            void SafeContact()
+            {
+                try { Contact(); }
+                catch (Exception ex) { Debug.LogException(ex); }
+            }
+            // The sound stage's hooks, after the hit has landed.
+            void Hooks()
+            {
+                if (!damage) return;
+                float now = Time.unscaledTime;
+                // (After HitLanded: -fxshots reads this hit's stop from it. `hefxstale`: a check's mutant raises them first, as before.)
+                bool stale = BoardView.DebugStage1Mutant == "hefxstale";
+                if (!stale) Raise(HitLanded, new HitMoment(player, amount, lethal, why == LpChange.Battle, look, now, stop));
+                if (amount < 1000 && !lethal) Started?.Invoke("hit-small");
+                if (amount >= 2000 && !lethal) Started?.Invoke("hit-large");
+                if (stale) Raise(HitLanded, new HitMoment(player, amount, lethal, why == LpChange.Battle, look, now, stop));
+                if (!lethal) return;
+                Started?.Invoke("finalblow-stop");
+                float holdEnd = now + stop + hold + tail;
+                FinalBlowHoldEndsAt = holdEnd;
+                Raise(FinalBlowPlanned, new FinalBlowPlan(player, amount, turn, look, now, now + stop, now + stop, now + stop + hold, holdEnd));
+                AtTime(stop + hold + tail, () => Raise(FinalBlowHoldEnded, player));
+            }
+
             if (BoardView.DebugStage1Mutant == "twonumbers")
             {
                 OldFloater(e, delay, duration);
-                if (lethal) AtTime(delay, () => { _board.FinalBlowContact(seat, Tempo); Started?.Invoke("defeat"); });
+                AtTime(delay, () => AsHit(hitToken, () =>
+                {
+                    SafeContact();
+                    if (lethal) { _board.FinalBlowContact(seat, Tempo); Started?.Invoke("defeat"); }
+                    Hooks();
+                }));
             }
             else
             {
-                int player = e.Player, amount = e.Amount;
-                var kind = e.Kind;
-                // In this batch after an attack: battle damage. Otherwise StartHit takes the reason the board gives (an attack's
-                // damage comes in the batch after its attack, the board still in the battle).
-                var why = kind == DuelEventKind.Damage && inBattle ? LpChange.Battle : LpChange.None;
-                AtTime(delay, () =>
+                AtTime(delay, () => AsHit(hitToken, () =>
                 {
+                    SafeContact();
                     // The final blow's contact runs even if StartHit throws: else the plate would stay Pending, in colour at
                     // 0 LP. A NullReference/MissingReference (the board redrawn underneath it) is dropped here as Run drops a
                     // tween's, also at delay 0, where AtTime runs this inside Play, outside Run's catch; any other exception
@@ -1849,9 +2308,12 @@ namespace YgoCampaign.Game
                     if (!lethal || BoardView.DebugStage1Mutant == "fbnofinally")
                     {
                         _board.StartHit(player, kind, amount, why, Tempo);
-                        if (!lethal) return;
-                        _board.FinalBlowContact(player, Tempo);
-                        Started?.Invoke("defeat");
+                        if (lethal)
+                        {
+                            _board.FinalBlowContact(player, Tempo);
+                            Started?.Invoke("defeat");
+                        }
+                        Hooks();
                         return;
                     }
                     try { _board.StartHit(player, kind, amount, why, Tempo); }
@@ -1864,17 +2326,53 @@ namespace YgoCampaign.Game
                         _board.FinalBlowContact(player, Tempo);
                         Started?.Invoke("defeat");
                     }
-                });
+                    Hooks();
+                }));
             }
-            // Hit effects, Gentle (JAK-96): a hit neither shakes the board nor flashes the screen. Nothing else of it changes.
-            if (e.Kind == DuelEventKind.Damage && e.Amount >= 1000 && !GentleShake) Shake(delay, 0.35f * Tempo, Mathf.Min(18, e.Amount / 250f));
-            if (e.Kind == DuelEventKind.Damage && (e.Player == _board.HumanSeat || e.Amount >= 2000) && !GentleFlash) Flash(delay, new Color(0.9f, 0.1f, 0.1f), 0.5f * Tempo);
             // "FINAL BLOW!" once per defeat: for the lethal hit only (owner decision 4), not every Damage of a batch ending at 0.
+            // Its banner starts as the stop ends; the batch holds the stop, the banner and a 0.30 x T tail (3.6).
             // `fbhold`: a check's mutant holds the batch for the whole shatter.
             if (lethal)
-                return duration * 0.55f + FinalBlow(delay + duration * 0.3f)
-                       + (BoardView.DebugStage1Mutant == "fbhold" ? FinalBlowTiming.End * FinalBlowTiming.Scale(Tempo) : 0);
-            return duration * 0.55f;
+                return stop + FinalBlow(delay + stop, hold) + tail
+                       + (BoardView.DebugStage1Mutant == "fbhold" ? FinalBlowTiming.End * scale : 0);
+            return duration * 0.55f + stop;
+        }
+
+        /// <summary>Runs a hit's contact with <paramref name="token"/> as the flash limiter's hit: its flashes share one answer.</summary>
+        private static void AsHit(object token, Action act)
+        {
+            var limiter = FlashLimiter.Shared;
+            limiter.Hit = token;
+            try { act(); }
+            finally { limiter.Hit = null; }
+        }
+
+        /// <summary>The hit-stop in seconds (3.1): x T, the lethal one x s. `henostop`: none; `hestoptempo`: not scaled.</summary>
+        private float StopSeconds(int amount, bool lethal)
+        {
+            var mutant = BoardView.DebugStage1Mutant;
+            if (mutant == "henostop") return 0;
+            float design = HitTiming.Stop(amount, lethal);
+            if (mutant == "hestoptempo") return design;
+            return design * (lethal ? FinalBlowTiming.Scale(Tempo) : Tempo);
+        }
+
+        /// <summary>
+        /// The hit's board shake at contact (3.5): Bold 6 px from 2000; the final blow 12 to 22 px (Gentle 10). `heoldshake`: the
+        /// old rules (min(18, a / 250) from 1000, none in Gentle). `gentleshake`: Gentle shakes as Bold does.
+        /// </summary>
+        private void HitShake(int amount, bool lethal, DefeatLook look, float hold, float scale)
+        {
+            if (BoardView.DebugStage1Mutant == "heoldshake")
+            {
+                if (amount >= 1000 && !GentleShake) Shake(0, 0.35f * Tempo, Mathf.Min(18, amount / 250f));
+                return;
+            }
+            var shakeLook = look == DefeatLook.Gentle && BoardView.DebugStage1Mutant == "gentleshake" ? DefeatLook.Bold : look;
+            float px = HitTiming.Shake(amount, lethal, shakeLook);
+            if (px <= 0) return;
+            float seconds = !lethal ? 0.35f * Tempo : shakeLook == DefeatLook.Bold ? 0.35f * hold : 0.35f * scale;
+            Shake(0, seconds, px);
         }
 
         /// <summary>Each seat's lethal event index in the batch being played (-1 none).</summary>
@@ -1947,10 +2445,9 @@ namespace YgoCampaign.Game
 
         // ---- Helpers ---------------------------------------------------------------------------------
 
-        /// <summary>Board display's Hit effects is Gentle (or Reduced motion): a hit's shake and screen flash are left out (JAK-96).
+        /// <summary>Board display's Hit effects is Gentle (or Reduced motion), for `heoldshake`'s old rules (JAK-96: no hit shake).
         /// The check's mutant `gentleshake` keeps the shake.</summary>
         private static bool GentleShake => BoardDisplay.GentleHits && BoardView.DebugStage1Mutant != "gentleshake";
-        private static bool GentleFlash => BoardDisplay.GentleHits;
 
         /// <summary>For checks: board shakes and screen flashes started since the app began (each counted as it is set going).</summary>
         public int DebugShakes { get; private set; }
@@ -1960,6 +2457,7 @@ namespace YgoCampaign.Game
         {
             if (!FxSettings.Shake) return;
             DebugShakes++;
+            Keep(_shakeLog, (Time.unscaledTime + delay, strength, duration));
             Animate(delay, duration, t =>
             {
                 var falloff = 1 - t;
@@ -2121,6 +2619,31 @@ namespace YgoCampaign.Game
                 texture.Apply();
                 return texture;
             }
+        }
+    }
+    /// <summary>A Damage at contact (BoardFx.HitLanded).</summary>
+    public readonly struct HitMoment
+    {
+        public readonly int Seat, Amount;
+        public readonly bool Lethal, Battle;
+        public readonly DefeatLook Look;
+        public readonly float At, Stop;          // unscaled time of contact; the stop in seconds (scaled)
+        public HitMoment(int seat, int amount, bool lethal, bool battle, DefeatLook look, float at, float stop)
+        {
+            Seat = seat; Amount = amount; Lethal = lethal; Battle = battle; Look = look; At = at; Stop = stop;
+        }
+    }
+
+    /// <summary>The lethal Damage's times at contact (BoardFx.FinalBlowPlanned), all unscaled.</summary>
+    public readonly struct FinalBlowPlan
+    {
+        public readonly int Seat, Damage, Turn;
+        public readonly DefeatLook Look;
+        public readonly float Contact, StopEnd, BannerStart, BannerEnd, HoldEnd;   // unscaled times
+        public FinalBlowPlan(int seat, int damage, int turn, DefeatLook look, float contact, float stopEnd, float bannerStart, float bannerEnd, float holdEnd)
+        {
+            Seat = seat; Damage = damage; Turn = turn; Look = look;
+            Contact = contact; StopEnd = stopEnd; BannerStart = bannerStart; BannerEnd = bannerEnd; HoldEnd = holdEnd;
         }
     }
 }

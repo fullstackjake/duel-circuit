@@ -56,6 +56,17 @@ namespace YgoCampaign.Game
         private static readonly MethodInfo? PopulateMeshMethod =
             typeof(Graphic).GetMethod("OnPopulateMesh", BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(VertexHelper) }, null);
 
+        /// <summary>JAK-98's lethal batch (HIT-EFFECTS-SPEC 3.6), this file's own copy: 0.25 x s + H x s + 0.30 x T, with
+        /// H = 1.0 + (Max - 1.0) x K, K = 0.6 x W(a) + 0.4 x clamp01((turn - 2) / 18), W(a) = sqrt(clamp01((a - 100) / 3900)), Max 1.8
+        /// Bold, 1.6 Gentle and Reduced, s = max(T, 0.43).</summary>
+        private static float FbLethalBatch(int damage, int turn, bool bold, float tempo)
+        {
+            float w = Mathf.Sqrt(Mathf.Clamp01((damage - 100) / 3900f));
+            float k = 0.6f * w + 0.4f * Mathf.Clamp01((turn - 2) / 18f);
+            float h = 1 + ((bold ? 1.8f : 1.6f) - 1) * k, s = Mathf.Max(tempo, 0.43f);
+            return 0.25f * s + h * s + 0.30f * tempo;
+        }
+
         private IEnumerator BoardDefeatRows(string folder, Action<string, bool> report)
         {
             int width0 = Screen.width, height0 = Screen.height;
@@ -104,6 +115,7 @@ namespace YgoCampaign.Game
             Application.logMessageReceived -= logged;
             if (state.RecorderOn) state.Recorder.Dispose();
             foreach (var o in state.Owned) if (o != null) Destroy(o);
+            BoardView.DebugRollAtRender = false;
             _view.Fx.Clear();
             _view.Fx.Tempo = tempo0;
             _view.LifePointRollTime = roll0;
@@ -737,8 +749,9 @@ namespace YgoCampaign.Game
                 }
                 int k0 = ContactsSince(n1, 0), k1 = ContactsSince(n1, 1), banners = StartedSince(s1, "finalblow");
                 float t0 = ContactAt(n1, 0), t1 = ContactAt(n1, 1);
-                float want = 0.55f + Mathf.Max(1.4f, 0.6f), gap = t1 - t0, tol = 2 * maxDt + 0.02f;
-                Report($"FB-7b both seats to 0 in one batch: contacts {k0} on seat 0, {k1} on seat 1, seat 1's {gap:0.000} s after seat 0's (want {want:0.00} ± {tol:0.000}), "
+                // JAK-98: seat 0's lethal batch time, 0.25 x s + H(2400, turn 4, Bold) x s + 0.30 x T (1.954 s at Tempo 1).
+                float want = FbLethalBatch(2400, 4, true, 1), gap = t1 - t0, tol = 2 * maxDt + 0.02f;
+                Report($"FB-7b both seats to 0 in one batch: contacts {k0} on seat 0, {k1} on seat 1, seat 1's {gap:0.000} s after seat 0's (want {want:0.000} ± {tol:0.000}), "
                        + $"{banners} FINAL BLOW banners (want 2)",
                     k0 == 1 && k1 == 1 && Mathf.Abs(gap - want) <= tol && banners == 2);
                 // (c) The times: each seat Shattering from its contact until End (2.05 s), Still after.
@@ -866,10 +879,15 @@ namespace YgoCampaign.Game
                     maxDt = Mathf.Max(maxDt, Time.unscaledDeltaTime);
                     if (!fx.Busy) { held = Time.unscaledTime - start; at = D(0); break; }
                 }
-                float want = 0.55f + Mathf.Max(1.4f, 0.6f), tol = 2 * maxDt + 0.02f;
-                Report($"FB-10a the lethal batch holds {held:0.000} s (want {want:0.00} ± {tol:0.000}, as before this ticket)", held >= 0 && Mathf.Abs(held - want) <= tol);
-                Report($"FB-10b at the hold's end the plate is still shattering: phase {at.Phase}, {at.DesignSeconds:0.000} design s (want {want:0.00} ± 0.05, below {FinalBlowTiming.End})",
-                    at.Phase == DefeatPhase.Shattering && Mathf.Abs(at.DesignSeconds - want) <= 0.05f && at.DesignSeconds < FinalBlowTiming.End);
+                // JAK-98: 0.25 x s + H(2400, turn 4, Bold) x s + 0.30 x T (1.954 s at Tempo 1; the staged board is turn 4).
+                float want = FbLethalBatch(2400, 4, true, 1), tol = 2 * maxDt + 0.02f;
+                Report($"FB-10a the lethal batch holds {held:0.000} s (want {want:0.000} ± {tol:0.000}, JAK-98's hold)", held >= 0 && Mathf.Abs(held - want) <= tol);
+                // The effect never holds the duel: at the hold's end the plate is still Shattering when the hold is under the
+                // transient's 2.05 x s, else already Still (a long hold outlasts the shatter).
+                bool shattering = want < FinalBlowTiming.End * FinalBlowTiming.Scale(1);
+                Report($"FB-10b at the hold's end the plate is {(shattering ? "still shattering" : "still (the hold outlasts the shatter)")}: phase {at.Phase}, {at.DesignSeconds:0.000} design s (want {want:0.000} ± 0.05{(shattering ? $", below {FinalBlowTiming.End}" : "")})",
+                    shattering ? at.Phase == DefeatPhase.Shattering && Mathf.Abs(at.DesignSeconds - want) <= 0.05f && at.DesignSeconds < FinalBlowTiming.End
+                               : at.Phase == DefeatPhase.Still);
                 yield return Wait(0.4f);
             }
 
@@ -918,9 +936,11 @@ namespace YgoCampaign.Game
                         maxDt = Mathf.Max(maxDt, Time.unscaledDeltaTime);
                     }
                     int k = ContactsSince(n0, 0), banners = StartedSince(s0, "finalblow");
+                    // JAK-98: the second hit comes after the first's 0.55 x T and its stop, Stop(500) = 0.06 x T: 0.61 s.
+                    float wantAt = 0.55f + 0.06f + 0.08f * Mathf.Clamp01((500 - 500) / 2500f);
                     float at = ContactAt(n0, 0) - start, tol = 2 * maxDt + 0.02f;
-                    Report($"FB-11b 500 then 1900 to 0 in one batch: {k} contacts, at {at:0.000} s (want 0.55 ± {tol:0.000}, the second hit's), {banners} FINAL BLOW banners",
-                        k == 1 && Mathf.Abs(at - 0.55f) <= tol && banners == 1);
+                    Report($"FB-11b 500 then 1900 to 0 in one batch: {k} contacts, at {at:0.000} s (want {wantAt:0.00} ± {tol:0.000}, the second hit's), {banners} FINAL BLOW banners",
+                        k == 1 && Mathf.Abs(at - wantAt) <= tol && banners == 1);
                 }
                 // (c) SetPlayers (a rematch) and a lethal hit at once, with no render above 0 in between: the plate is Still from
                 // (b), so only SetPlayers' reset lets the new hit make contact (a still plate ignores a lethal hit).
@@ -943,9 +963,11 @@ namespace YgoCampaign.Game
                     var problems = new List<string>();
                     SetTempo(1);
                     _view.LifePointRollTime = 0.1f;
+                    // JAK-98 starts the roll at the seat's first hit; JAK-23's Pending case needs it at the redraw, as before.
+                    BoardView.DebugRollAtRender = true;
                     yield return Begin(1, 2400, 8000);
                     int n0 = st.Contacts.Count;
-                    float start = Time.unscaledTime, zeroAt = -1;
+                    float start = Time.unscaledTime, zeroAt = -1, maxDt = 0;
                     _view.Render(StageBoard(4, 1, Battle, 0, 8000, why0: LpChange.Battle), deferTurnDisplay: true);
                     fx.Play(new[] { Hit(DuelEventKind.Damage, 0, 500), Hit(DuelEventKind.Damage, 0, 1900) });
                     int between = 0;
@@ -964,12 +986,15 @@ namespace YgoCampaign.Game
                             if (d.GlassShown) Bad("glass shown");
                         }
                         yield return null;
+                        maxDt = Mathf.Max(maxDt, Time.unscaledDeltaTime);
                     }
-                    float contact = ContactAt(n0, 0) - start;
+                    BoardView.DebugRollAtRender = false;
+                    float contact = ContactAt(n0, 0) - start, wantContact = 0.61f, tol = 2 * maxDt + 0.02f;
                     foreach (var kv in counts) problems.Add($"{kv.Key} on {kv.Value} frames");
                     if (between < 5) problems.Add($"only {between} frames between LP shown 0 and contact");
+                    if (ContactAt(n0, 0) < 0 || Mathf.Abs(contact - wantContact) > tol) problems.Add($"contact at {contact:0.000} s (want {wantContact:0.00} ± {tol:0.000})");
                     _view.LifePointRollTime = 0.7f;
-                    Report($"FB-11d a 0.1 s roll: LP shown 0 at {zeroAt:0.000} s, contact at {contact:0.000} s, {between} frames between"
+                    Report($"FB-11d a 0.1 s roll (the roll at the redraw, DebugRollAtRender): LP shown 0 at {zeroAt:0.000} s, contact at {contact:0.000} s (want {wantContact:0.00}), {between} frames between"
                            + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""), problems.Count == 0);
                     yield return Wait(2.2f);
                 }
@@ -1363,11 +1388,18 @@ namespace YgoCampaign.Game
                     yield return null;
                 }
                 int shakes = fx.DebugShakes - shakes0;
+                // JAK-98: Gentle's final blow shakes the board once, 10 px, at contact (the plate's jolt stays off).
+                var shakeLog = fx.DebugShakeLog.Where(x => x.at >= contact - 0.001f).ToList();
                 if (jolted > 0) problems16a.Add($"the plate off home on {jolted} frames");
-                if (shakes > 0) problems16a.Add($"{shakes} board shakes");
+                if (shakeLog.Count != 1) problems16a.Add($"{shakeLog.Count} board shakes logged (want 1)");
+                else
+                {
+                    if (Mathf.Abs(shakeLog[0].strength - 10) > 0.05f) problems16a.Add($"a shake of {shakeLog[0].strength:0.00} px (want 10)");
+                    if (shakeLog[0].at - contact > 1 / 30f + 0.001f) problems16a.Add($"the shake {shakeLog[0].at - contact:0.000} s after contact");
+                }
                 if (endPhase != DefeatPhase.Still) problems16a.Add($"phase {endPhase} after 2.05 s");
                 if (D(0).Look != DefeatLook.Gentle) problems16a.Add($"look {D(0).Look}");
-                Report($"FB-16a Gentle: no jolt ({jolted} of {frames} frames off home), {shakes} shakes, phase {endPhase} after 2.05 s, look {D(0).Look}"
+                Report($"FB-16a Gentle: no jolt ({jolted} of {frames} frames off home), {shakes} shakes started ({string.Join(" ", shakeLog.Select(x => $"{x.strength:0.0} px at {x.at - contact:0.000} s"))}; want one of 10 px at contact), phase {endPhase} after 2.05 s, look {D(0).Look}"
                        + (problems16a.Count > 0 ? ": " + string.Join("; ", problems16a) : ""), problems16a.Count == 0);
                 if (maxChips > 26) problems16b.Add($"{maxChips} chips live at once");
                 if (chipsAt45 <= 0) problems16b.Add($"{chipsAt45} chips at 0.45 s");

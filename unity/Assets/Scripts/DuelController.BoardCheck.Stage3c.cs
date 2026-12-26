@@ -806,11 +806,15 @@ namespace YgoCampaign.Game
                        + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""), problems.Count == 0);
             }
 
-            // ==== S3-10: Gentle hits: no shake and no screen flash; the number, the chip and the hold as Bold's ===================
+            // ==== S3-10: Gentle hits (JAK-98's table): shakes, flashes and holds by look; the number and the chip the same ===========
+            // Bold 3000: 1 shake, 1 flash; Bold final blow: 1 shake, 1 flash (the white one). Gentle 3000: no shake, 1 flash of 0.25
+            // or less; Gentle final blow: 1 shake of 10 px, 1 flash of 0.25 or less. Reduced motion: neither. The 3000 hit holds the
+            // same in all three; the final blow holds the same in Gentle and Reduced, and Bold longer by (0.8 - 0.6) x K(2500, 4) x s.
+            // Counted from BoardFx's logs of drawn flashes and shakes (HIT-EFFECTS-SPEC 6.4).
             {
                 var problems = new List<string>();
                 var notes = new List<string>();
-                var results = new Dictionary<string, (int shakes, int flashes, string number, string chip, float hold, float maxDt)>();
+                var results = new Dictionary<string, (int shakes, float shake, int flashes, float flash, string number, string chip, float hold, float maxDt)>();
                 bool canBold = FxSettings.ShakeOn && FxSettings.FlashesOn;
                 _view.HiddenSeat = 1;
                 Names(You, Mika);
@@ -822,9 +826,9 @@ namespace YgoCampaign.Game
                     yield return Display(s);
                     foreach (var (hit, lpBefore, amount) in new[] { ("a 3000 direct hit", 8000, 3000), ("a final blow", 2500, 2500) })
                     {
+                        FlashLimiter.Shared.Reset();
                         yield return Begin(StageBoard(4, 1, Battle, lpBefore, 8000));
                         _view.Render(StageBoard(4, 1, Battle, lpBefore - amount, 8000, why0: LpChange.Battle), deferTurnDisplay: true);
-                        int shakes0 = fx.DebugShakes, flashes0 = fx.DebugFlashes;
                         string number = "";
                         float start = Time.unscaledTime, held = -1, maxDt = 0;
                         fx.Play(new[] { Hit(DuelEventKind.Damage, 0, amount) });
@@ -838,24 +842,59 @@ namespace YgoCampaign.Game
                             if (held >= 0 && Time.unscaledTime - start > held + 1.2f) break;
                         }
                         string chip = _view.ChangeChip(0);
-                        results[$"{mode}|{hit}"] = (fx.DebugShakes - shakes0, fx.DebugFlashes - flashes0, number, chip, held, maxDt);
-                        notes.Add($"{mode}, {hit}: shakes {fx.DebugShakes - shakes0}, flashes {fx.DebugFlashes - flashes0}, \"{number}\", chip \"{chip}\", held {held:0.000} s");
+                        var shakes = fx.DebugShakeLog.Where(x => x.at >= start - 0.001f).ToList();
+                        var flashes = fx.DebugFlashLog.Where(x => x.at >= start - 0.001f).ToList();
+                        float shake = shakes.Count > 0 ? shakes.Max(x => x.strength) : 0, flash = flashes.Count > 0 ? flashes.Max(x => x.alpha) : 0;
+                        results[$"{mode}|{hit}"] = (shakes.Count, shake, flashes.Count, flash, number, chip, held, maxDt);
+                        notes.Add($"{mode}, {hit}: shakes {shakes.Count} ({shake:0.0} px), flashes {flashes.Count} ({string.Join(" ", flashes.Select(f => $"{f.what} {f.alpha:0.00}"))}), \"{number}\", chip \"{chip}\", held {held:0.000} s");
                     }
                 }
                 FxSettings.ReducedMotionOverride = false;
+                FlashLimiter.Shared.Reset();
                 yield return Display(classic);
-                foreach (var (hit, wantShakes, wantFlashes) in new[] { ("a 3000 direct hit", 1, 1), ("a final blow", 2, 2) })
+                // (shakes, flashes, the most a flash may be, the shake's strength: 0 any) by mode and hit.
+                var want = new Dictionary<string, (int shakes, int flashes, float flashMax, float shake)>
+                {
+                    ["Bold|a 3000 direct hit"] = (1, 1, 1, 6), ["Bold|a final blow"] = (1, 1, 1, 0),
+                    ["Gentle|a 3000 direct hit"] = (0, 1, 0.25f, 0), ["Gentle|a final blow"] = (1, 1, 0.25f, 10),
+                    ["Reduced motion|a 3000 direct hit"] = (0, 0, 0, 0), ["Reduced motion|a final blow"] = (0, 0, 0, 0),
+                };
+                foreach (var kv in want)
+                {
+                    var r = results[kv.Key];
+                    var w = kv.Value;
+                    if (kv.Key.StartsWith("Bold") && !canBold) continue;
+                    if (r.shakes != w.shakes || r.flashes != w.flashes) problems.Add($"{kv.Key.Replace("|", ", ")}: {r.shakes} shakes, {r.flashes} flashes (want {w.shakes}, {w.flashes})");
+                    if (r.flashes > 0 && r.flash > w.flashMax + 0.005f) problems.Add($"{kv.Key.Replace("|", ", ")}: a flash of {r.flash:0.000} (want {w.flashMax:0.00} or less)");
+                    if (w.shake > 0 && r.shakes > 0 && Mathf.Abs(r.shake - w.shake) > 0.05f) problems.Add($"{kv.Key.Replace("|", ", ")}: a shake of {r.shake:0.00} px (want {w.shake:0} px)");
+                }
+                foreach (var hit in new[] { "a 3000 direct hit", "a final blow" })
                 {
                     var bold = results[$"Bold|{hit}"];
-                    if (canBold && (bold.shakes != wantShakes || bold.flashes != wantFlashes)) problems.Add($"Bold, {hit}: {bold.shakes} shakes, {bold.flashes} flashes (want {wantShakes}, {wantFlashes} as today)");
+                    if (bold.number.Length == 0) problems.Add($"Bold, {hit}: no damage number");
                     foreach (var mode in new[] { "Gentle", "Reduced motion" })
                     {
                         var r = results[$"{mode}|{hit}"];
-                        if (r.shakes != 0 || r.flashes != 0) problems.Add($"{mode}, {hit}: {r.shakes} shakes, {r.flashes} flashes (want none)");
                         if (r.number != bold.number || r.chip != bold.chip) problems.Add($"{mode}, {hit}: \"{r.number}\" / \"{r.chip}\" (Bold \"{bold.number}\" / \"{bold.chip}\")");
-                        if (r.hold < 0 || Mathf.Abs(r.hold - bold.hold) > 2 * Mathf.Max(r.maxDt, bold.maxDt) + 0.02f) problems.Add($"{mode}, {hit}: held {r.hold:0.000} s (Bold {bold.hold:0.000} s)");
                     }
-                    if (bold.number.Length == 0) problems.Add($"Bold, {hit}: no damage number");
+                }
+                {
+                    float Tol(params string[] keys) => 2 * keys.Max(k => results[k].maxDt) + 0.02f;
+                    var b3 = results["Bold|a 3000 direct hit"];
+                    foreach (var mode in new[] { "Gentle", "Reduced motion" })
+                    {
+                        var r = results[$"{mode}|a 3000 direct hit"];
+                        if (r.hold < 0 || Mathf.Abs(r.hold - b3.hold) > Tol("Bold|a 3000 direct hit", $"{mode}|a 3000 direct hit")) problems.Add($"{mode}, a 3000 direct hit: held {r.hold:0.000} s (Bold {b3.hold:0.000} s)");
+                    }
+                    var bf = results["Bold|a final blow"];
+                    var gf = results["Gentle|a final blow"];
+                    var rf = results["Reduced motion|a final blow"];
+                    // (0.8 - 0.6) x K(2500, turn 4) x s, from this row's own copy of the table: K = 0.6 x W(2500) + 0.4 x (4 - 2) / 18.
+                    float k = 0.6f * Mathf.Sqrt(Mathf.Clamp01((2500 - 100) / 3900f)) + 0.4f * Mathf.Clamp01((4 - 2) / 18f);
+                    float longer = (0.8f - 0.6f) * k * Mathf.Max(fx.Tempo, 0.43f);
+                    if (gf.hold < 0 || rf.hold < 0 || Mathf.Abs(gf.hold - rf.hold) > Tol("Gentle|a final blow", "Reduced motion|a final blow")) problems.Add($"a final blow: Gentle held {gf.hold:0.000} s, Reduced motion {rf.hold:0.000} s (want the same)");
+                    if (bf.hold < 0 || gf.hold < 0 || Mathf.Abs(bf.hold - gf.hold - longer) > Tol("Bold|a final blow", "Gentle|a final blow")) problems.Add($"a final blow: Bold held {bf.hold:0.000} s, Gentle {gf.hold:0.000} s (want Bold longer by {longer:0.000} s)");
+                    notes.Add($"the final blow: Bold longer than Gentle by {bf.hold - gf.hold:0.000} s (want {longer:0.000})");
                 }
                 if (!canBold) problems.Add("the saved settings have Shake or Flashes off: Bold cannot show them");
                 Report($"S3-10 Gentle hits: {string.Join("; ", notes)}" + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""), problems.Count == 0);

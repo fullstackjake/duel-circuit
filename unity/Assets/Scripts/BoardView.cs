@@ -799,6 +799,24 @@ namespace YgoCampaign.Game
         private readonly Color[] _plateAccent = new Color[2];
         private readonly float[] _jolt = { 0, 0 };
         private bool _snapLifePoints = true;
+        /// <summary>
+        /// JAK-98: an animated step's redraw lowered or raised a seat's LP; the roll, the trail's hold, the jolt and HitGlow
+        /// wait for the seat's first hit number (<see cref="StartRoll"/>), from the target before (<c>_rollFrom</c>), since
+        /// <c>_rollSince</c> (a safety net starts it once its batch is over, BoardFx no longer busy, and in any case after
+        /// <see cref="RollWaitMost"/>). A wait no batch claimed for a hit by the
+        /// next frame (<c>_rollClaimed</c>, FlushChips: a redraw with no batch after it) starts then.
+        /// </summary>
+        private readonly bool[] _rollWait = new bool[2], _rollClaimed = new bool[2];
+        private readonly int[] _rollFrame = new int[2];
+        private readonly int[] _rollFrom = new int[2];
+        private readonly float[] _rollSince = new float[2];
+        private readonly float[] _rollStartedAt = { -1, -1 };
+        /// <summary>Whether the latest jolt's red HitGlow got its flash slot (FlashLimiter): refused, it stays 0 for that hit.</summary>
+        private readonly bool[] _hitGlowOk = new bool[2];
+        /// <summary>The longest a roll waits for its hit, whatever the batch does (a hard bound: nothing waits for ever).</summary>
+        private const float RollWaitMost = 10f;
+        /// <summary>Whether the latest gain's teal glow got its flash slot (FlashLimiter), as HitGlow.</summary>
+        private readonly bool[] _healGlowOk = new bool[2];
 
         /// <summary>Duel effects (moving cards, spotlight, damage...), drawn over the cards.</summary>
         public BoardFx Fx { get; private set; } = null!;
@@ -2130,6 +2148,7 @@ namespace YgoCampaign.Game
             ClearLpNumbers(0);
             ClearLpNumbers(1);
             _chipPending[0] = _chipPending[1] = null;
+            _rollWait[0] = _rollWait[1] = false; // (the new duel's LP snap)
             _names = names;
             _deckNames = deckNames;
             DrawHands();
@@ -3073,28 +3092,79 @@ namespace YgoCampaign.Game
             }
             // The LP bar is scaled to the duel's starting LP (a lesson's 2000 fills it), learned when the duel starts.
             if (_snapLifePoints && value > 0) _lpScale[p] = value;
-            if (_snapLifePoints || LifePointRollTime <= 0) { _lpShown[p] = value; _lpTrail[p] = value; }
+            if (_snapLifePoints || LifePointRollTime <= 0) { _lpShown[p] = value; _lpTrail[p] = value; _rollWait[p] = false; }
             else if (value != _lpTarget[p])
             {
-                _lpRollRate[p] = Mathf.Max(400f, Mathf.Abs(value - _lpShown[p]) / LifePointRollTime);
-                if (value < _lpTarget[p])
+                // The duel's animated step: the roll waits for its hit's number (JAK-98; `herollrender`, a check's mutant, and
+                // DebugRollAtRender start it here, as before). Any other redraw starts it now, from where a wait began.
+                if (_deferChips && !DebugRollAtRender && DebugStage1Mutant != "herollrender")
                 {
-                    // Hit: the plate jolts (harder for bigger hits) and the trail waits before draining.
-                    _jolt[p] = Mathf.Clamp01((_lpTarget[p] - value) / 3000f) * 0.6f + 0.4f;
-                    _lpTrailHold[p] = Time.unscaledTime + 0.45f;
+                    if (!_rollWait[p]) { _rollWait[p] = true; _rollFrom[p] = _lpTarget[p]; _rollSince[p] = Time.unscaledTime; }
+                    _rollClaimed[p] = false;
+                    _rollFrame[p] = Time.frameCount;
                 }
-                else { _lpTrail[p] = value; _heal[p] = 1; }
+                else
+                {
+                    int from = _rollWait[p] ? _rollFrom[p] : _lpTarget[p];
+                    _rollWait[p] = false;
+                    BeginRoll(p, from, value, flash: _deferChips); // (only the animated step's own redraw flashes: a plain LP set doesn't)
+                }
             }
             _lpTarget[p] = value;
             if (_snapLifePoints && p == 1) _snapLifePoints = false;
             DrawLifePoints(p);
         }
 
+        /// <summary>The roll from <paramref name="from"/> (the target before) to <paramref name="to"/> starts now: a hit jolts the
+        /// plate (harder for bigger hits) and holds the trail. <paramref name="flash"/> (a hit's or gain's number, JAK-98): its
+        /// red or teal glow asks for a flash slot; otherwise (a plain LP set, a redraw with no number) no glow at all.</summary>
+        private void BeginRoll(int p, int from, int to, bool flash)
+        {
+            if (from == to) return;
+            float now = Time.unscaledTime;
+            _lpRollRate[p] = Mathf.Max(400f, Mathf.Abs(to - _lpShown[p]) / Mathf.Max(0.0001f, LifePointRollTime));
+            _rollStartedAt[p] = now;
+            if (to < from)
+            {
+                _jolt[p] = Mathf.Clamp01((from - to) / 3000f) * 0.6f + 0.4f;
+                _lpTrailHold[p] = now + 0.45f;
+                // Started in StartHit, this runs inside BoardFx's AsHit: FlashLimiter.Hit is the hit, so the glow shares its
+                // impact glow's and board flash's answer at any frame rate. (`calmmoves`: a check's mutant lets Reduced motion's
+                // flash through, with no slot.)
+                _hitGlowOk[p] = flash && !PanelCalm && (FxSettings.ReducedMotion || FlashLimiter.Shared.TryStart(now, FinalBlowTiming.LookNow()));
+            }
+            else
+            {
+                _lpTrail[p] = to;
+                _heal[p] = 1;
+                // The teal glow is a flash too: it takes a slot as HitGlow does (none under Reduced motion). `hehealglow`: a
+                // check's mutant: always drawn, no slot, as before JAK-98.
+                bool oldHeal = DebugStage1Mutant == "hehealglow";
+                _healGlowOk[p] = !PanelCalm && (oldHeal || (flash && (FxSettings.ReducedMotion || FlashLimiter.Shared.TryStart(now, FinalBlowTiming.LookNow()))));
+            }
+        }
+
+        /// <summary>
+        /// Contact (JAK-98): plate <paramref name="p"/>'s roll waiting for its hit starts (a hit's StartHit, a batch with no
+        /// number for the seat, fast-forward, a jump, a held redraw, the safety net).
+        /// </summary>
+        private void StartRoll(int p, bool flash = false)
+        {
+            if (p is not (0 or 1) || !_rollWait[p]) return;
+            _rollWait[p] = false;
+            BeginRoll(p, _rollFrom[p], _lpTarget[p], flash);
+            DrawLifePoints(p);
+        }
+
+        /// <summary>Where plate <paramref name="p"/>'s LP shown rolls now: the target, or while a roll waits for its hit, the one before.</summary>
+        private int RollGoal(int p) => _rollWait[p] ? _rollFrom[p] : _lpTarget[p];
+
         private void DrawLifePoints(int p)
         {
             var shown = Mathf.RoundToInt(_lpShown[p]);
-            var falling = shown > _lpTarget[p];
-            var rising = shown < _lpTarget[p];
+            int goal = RollGoal(p); // (a roll waiting for its hit is not falling yet)
+            var falling = shown > goal;
+            var rising = shown < goal;
             var lp = falling ? $"<color=#FF6B6B>{shown}</color>" : rising ? $"<color=#7CE38B>{shown}</color>" : shown.ToString();
             DrawPanel(p, lp);
             // A long deck name shrinks to the floor, then ends in "…": fitted once per name and width, not every frame of a roll.
@@ -3154,9 +3224,16 @@ namespace YgoCampaign.Game
                 bool still = PanelCalm;
                 float beat = danger && !still ? Mathf.Pow(Mathf.Max(0, Mathf.Sin(Time.unscaledTime * 6.5f)), 6) : 0;
                 _lifePoints[p].rectTransform.localScale = Vector3.one * (1 + 0.15f * beat + (still ? 0 : 0.2f * _jolt[p]));
-                if (Mathf.Approximately(_lpShown[p], _lpTarget[p])) continue;
-                bool falling = _lpTarget[p] < _lpShown[p];
-                _lpShown[p] = Mathf.MoveTowards(_lpShown[p], _lpTarget[p], _lpRollRate[p] * Time.unscaledDeltaTime);
+                // No batch claimed it for a hit (a redraw alone), or no hit came: the safety net.
+                // A hit's wait holds while its batch plays (a burn after a long chain lands late), not past it.
+                // (`heburnnet`: a check's mutant: the old 2 s of wall time, busy batch or not.)
+                bool claimedOver = DebugStage1Mutant == "heburnnet" ? Time.unscaledTime - _rollSince[p] > 2f : Fx != null && !Fx.Busy;
+                if (_rollWait[p] && ((!_rollClaimed[p] && Time.frameCount > _rollFrame[p]) || (_rollClaimed[p] && claimedOver)
+                                     || Time.unscaledTime - _rollSince[p] > RollWaitMost)) StartRoll(p);
+                int goal = RollGoal(p);
+                if (Mathf.Approximately(_lpShown[p], goal)) continue;
+                bool falling = goal < _lpShown[p];
+                _lpShown[p] = Mathf.MoveTowards(_lpShown[p], goal, _lpRollRate[p] * Time.unscaledDeltaTime);
                 DrawLifePoints(p);
                 // The counter ticks as it rolls (every 60 ms a plate), higher going up.
                 if (Fx != null && Fx.Tempo > 0 && Time.unscaledTime >= _lpTickNext[p])

@@ -690,9 +690,9 @@ namespace YgoCampaign.Game
         }
 
         // ---- One damage number per hit (JAK-94 item 2, design note A) ----------------------------------------------------
-        // A hit's number is born big on its plate, where the change chip sits, and settles into the chip: never two numbers
-        // for one hit, and a new hit (or a new attack arrow) clears the old one. A child of the plate, drawn over the rest of
-        // it, so it follows the plate's jolt and scale; placed each frame at the chip's x (with Reduced motion, where it began).
+        // A hit's number is born big on its plate, over the lower portrait (JAK-98), and flies into the change chip: never two
+        // numbers for one hit, and a new hit (or a new attack arrow) clears the old one. A child of the plate, drawn over the
+        // rest of it, so it follows the plate's jolt and scale.
 
         private sealed class LpHit
         {
@@ -700,19 +700,23 @@ namespace YgoCampaign.Game
             public RectTransform Rt = null!;
             public Text Text = null!;
             public float Start, Duration;
-            /// <summary>The chip's x as the hit began: with Reduced motion the number holds there (it never moves).</summary>
+            /// <summary>`helane`: the chip's x as the hit began (with Reduced motion it holds there).</summary>
             public float StillX = float.NaN;
             public int Size, Amount;
             public DuelEventKind Kind;
             public LpChange Why;
+            /// <summary>Its scale now, and how far along its flight into the chip (0 to 1).</summary>
             public float Scale = 1, Slide;
             /// <summary>The final blow's number (JAK-23): it fades where it stands instead of settling into the chip.</summary>
             public bool Lethal;
             public CanvasGroup? Fade;
-            /// <summary>The lowest point of its glyphs below its pivot at scale 1, in plate units (negative).</summary>
-            public float GlyphBottom;
-            /// <summary>How far its outline and shadow draw below its glyphs at scale 1 (plate units).</summary>
-            public float EffectBelow;
+            /// <summary>Its glyphs about its pivot at scale 1 (plate units), and what its outline and shadow add each side.</summary>
+            public Rect Glyphs;
+            public (float left, float right, float down, float up) Reach;
+            /// <summary>Where its glyphs' centre is born (plate space, centre origin): over the portrait (JAK-98).</summary>
+            public Vector2 Birth;
+            /// <summary>`helane`: a check's mutant: born at the chip's place, as the old lane.</summary>
+            public bool Lane;
         }
 
         private readonly List<LpHit> _hits = new List<LpHit>();
@@ -722,6 +726,63 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the reason plate <paramref name="p"/>'s chip shows (None when it's hidden).</summary>
         public LpChange ChangeChipReason(int p) => _chipFade[p] != null && _chipFade[p].alpha > 0.01f ? _chipWhy[p] : LpChange.None;
 
+        // ---- Hit effects (JAK-98, docs/dev/HIT-EFFECTS-SPEC-2026-12-25.md) ------------------------------------------------
+
+        /// <summary>The latest board's turn (0 before a duel).</summary>
+        public int Turn => _lastBoard?.Turn ?? 0;
+
+        /// <summary>The plates' right edge (the wider of the two) as an x in <paramref name="space"/>'s local units.</summary>
+        public float PlatesRightEdgeIn(RectTransform space)
+        {
+            float edge = float.MinValue;
+            for (int p = 0; p < 2; p++)
+            {
+                if (_plateRoot[p] == null) continue;
+                var r = ScreenRect(_plateRoot[p]);
+                edge = Mathf.Max(edge, space.InverseTransformPoint(new Vector3(r.xMax, r.center.y, 0)).x);
+            }
+            return edge == float.MinValue ? 0 : edge;
+        }
+
+        /// <summary>For checks: plate <paramref name="p"/>'s newest number as born: its size after the fit, its glyphs on
+        /// screen, the plate point (top-left plate units) of its centre.</summary>
+        public (int size, Rect glyphs, Vector2 platePoint) DebugHitBirth(int p)
+        {
+            for (int i = _hits.Count - 1; i >= 0; i--)
+            {
+                var hit = _hits[i];
+                if (hit.Player != p || hit.Rt == null) continue;
+                // At rest (scale 1) where it was born: over the portrait, or (`helane`) at the chip's place.
+                var parent = (RectTransform)hit.Rt.parent;
+                Vector2 pivot = hit.Lane ? new Vector2(float.IsNaN(hit.StillX) ? _chip[p].anchoredPosition.x : hit.StillX, HitY)
+                    : hit.Birth - hit.Glyphs.center;
+                Vector2 a = parent.TransformPoint(pivot + hit.Glyphs.min), b = parent.TransformPoint(pivot + hit.Glyphs.max);
+                var glyphs = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+                var centre = pivot + hit.Glyphs.center;
+                return (hit.Size, glyphs, new Vector2(PlateHalf + centre.x, PlateHalf - centre.y));
+            }
+            return (0, default, new Vector2(float.NaN, float.NaN));
+        }
+
+        /// <summary>For checks: Reduced motion's colour change is on (drawn) for plate <paramref name="p"/> now.</summary>
+        public bool DebugLpHitColour(int p) => p is 0 or 1 && _hitColourDrawn[p];
+
+        /// <summary>For checks: unscaled time plate <paramref name="p"/>'s latest LP roll started; -1 none.</summary>
+        public float DebugRollStartedAt(int p) => p is 0 or 1 ? _rollStartedAt[p] : -1;
+
+        /// <summary>Reduced motion: the hit whose colour the LP digits and tag take, from contact until its number's end.</summary>
+        private readonly (DuelEventKind kind, float from, float until)[] _hitColour = new (DuelEventKind, float, float)[2];
+        private readonly bool[] _hitColourDrawn = new bool[2];
+
+        private bool HitColourOn(int p)
+        {
+            float now = Time.unscaledTime;
+            return now >= _hitColour[p].from && now < _hitColour[p].until && _lpTarget[p] > 0;
+        }
+
+        /// <summary>Test-only (FB-11d keeps JAK-23's Pending case): the roll and jolt start at the redraw, as before JAK-98.</summary>
+        internal static bool DebugRollAtRender;
+
         /// <summary>
         /// The board jumps (Fx.Clear: a replay skip, a skip's end, a new duel): the numbers in flight and the chips held for
         /// them go, so nothing lands later on the new board. The chip already up stays (the jump's redraw replaces it).
@@ -729,11 +790,14 @@ namespace YgoCampaign.Game
         public void DropHitsInFlight()
         {
             SettleDefeat(); // a shatter pending or running stops on this frame; the LP shown decides again (JAK-23)
+            StartRoll(0); // a roll waiting for its hit starts now (JAK-98)
+            StartRoll(1);
             if (DebugStage1Mutant == "keephits") return; // a check's mutant: the old numbers land on the new board
             for (int i = _hits.Count - 1; i >= 0; i--)
                 if (_hits[i].Rt != null) Destroy(_hits[i].Rt.gameObject);
             _hits.Clear();
             _chipPending[0] = _chipPending[1] = null;
+            _hitColour[0].until = _hitColour[1].until = 0;
         }
         /// <summary>The step's render (deferred): each player's LP change waiting for its batch (BoardFx.Play shows it or its hit does).</summary>
         private readonly (int delta, LpChange why)?[] _chipPending = new (int, LpChange)?[2];
@@ -754,14 +818,13 @@ namespace YgoCampaign.Game
             Render(board, deferTurnDisplay: defer);
             for (int p = 0; p < 2; p++)
             {
+                StartRoll(p); // its batch already played on the press's frame (JAK-98)
                 if (_chipPending[p] is not { } held) continue;
                 _chipPending[p] = null;
                 if (_hitSerial[p] == _heldHitSerial[p]) ShowChange(p, held.delta, held.why);
             }
         }
         private const float HitHold = 0.70f, HitEnd = 0.90f, HitPop = 0.12f, HitY = -100, HitSlide = 23;
-        /// <summary>The top of the LP bar in plate units (its segments' top edge at y 326 in the design's units: -126), and the gap a number keeps above it.</summary>
-        private const float BarTop = 200 - 326, BarGap = 1;
 
         /// <summary>How far a text's Outline and Shadow effects draw past its glyphs (local units at scale 1), each side.</summary>
         internal static (float left, float right, float down, float up) EffectReach(Text text)
@@ -787,56 +850,81 @@ namespace YgoCampaign.Game
             return Rect.MinMaxRect(g.xMin - l * sx, g.yMin - d * sy, g.xMax + r * sx, g.yMax + u * sy);
         }
 
-        /// <summary>How far a text's glyphs reach below its pivot (plate units at scale 1), laid out once, as the text draws it.</summary>
-        private static float GlyphBottom(Text text)
-        {
-            var gen = new TextGenerator();
-            gen.Populate(text.text, text.GetGenerationSettings(text.rectTransform.rect.size));
-            if (gen.vertexCount == 0) return -text.fontSize * 0.5f;
-            float min = float.MaxValue;
-            foreach (var v in gen.verts) min = Mathf.Min(min, v.position.y);
-            return min / Mathf.Max(0.0001f, text.pixelsPerUnit);
-        }
-
         /// <summary>For checks (JAK-23's FB-11e): the next <see cref="StartHit"/> throws a NullReferenceException (as a hit
         /// drawn on a board redrawn underneath it can), once; the switch clears itself.</summary>
         internal static bool DebugHitThrows;
 
         /// <summary>
-        /// A hit (Damage, Cost or Recover) reaches player <paramref name="p"/>'s plate: its number, big at the chip's place,
-        /// holds, then shrinks onto the chip (all x <paramref name="tempo"/>); the chip shows it when it lands (<see cref="LandHit"/>).
+        /// A hit (Damage, Cost or Recover) reaches player <paramref name="p"/>'s plate: its number, sized by the damage, is born
+        /// over the lower portrait, holds, then flies into the chip (all x <paramref name="tempo"/>); the chip shows it when it
+        /// lands (<see cref="LandHit"/>). The seat's LP roll and jolt waiting for this moment start now (JAK-98).
         /// </summary>
         public void StartHit(int p, DuelEventKind kind, int amount, LpChange why, float tempo)
         {
+            if (p is 0 or 1 && amount > 0) StartRoll(p, flash: true); // contact: before anything here can throw
             if (DebugHitThrows) { DebugHitThrows = false; throw new NullReferenceException("DebugHitThrows (a check's)"); }
             if (p is not (0 or 1) || amount <= 0 || _plateRoot[p] == null) return;
             if (DebugStage1Mutant != "keepold") ClearLpNumbers(p); // the new hit is the news: the old number and chip go
             why = HitReason(p, kind, why);
             _hitSerial[p]++;
             var color = kind == DuelEventKind.Recover ? Ui.Hex("#7CE38B") : kind == DuelEventKind.Cost ? Ui.Hex("#FFB347") : Ui.Hex("#FF4D4D");
-            int size = kind == DuelEventKind.Damage ? Mathf.RoundToInt(Mathf.Lerp(44, 62, Mathf.Clamp01(amount / 4000f))) : 44;
+            // 44 to 110 by the damage (`hesmallnumber`: a check's mutant keeps the old 44 to 62).
+            int size = DebugStage1Mutant == "hesmallnumber"
+                ? (kind == DuelEventKind.Damage ? Mathf.RoundToInt(Mathf.Lerp(44, 62, Mathf.Clamp01(amount / 4000f))) : 44)
+                : HitTiming.NumberSize(kind, amount);
+            bool lane = DebugStage1Mutant == "helane";
             // On the plate, over everything in it (under the field's effects layer the plate's pane would dim it); the
             // `midfield` mutant puts it back where the old floater stood.
-            var rt = Ui.Placed($"LpHit{p}", DebugStage1Mutant == "midfield" ? _fxLayer : _plateRoot[p], Vector2.zero, new Vector2(260, 90));
+            var rt = Ui.Placed($"LpHit{p}", DebugStage1Mutant == "midfield" ? _fxLayer : _plateRoot[p], Vector2.zero, new Vector2(400, 140));
             rt.SetAsLastSibling();
-            rt.pivot = new Vector2(0, 0.5f);
-            var text = Ui.Text(rt, kind == DuelEventKind.Recover ? $"+{amount}" : $"−{amount}", size, color, TextAnchor.MiddleLeft);
+            rt.pivot = lane ? new Vector2(0, 0.5f) : new Vector2(0.5f, 0.5f);
+            var text = Ui.Text(rt, kind == DuelEventKind.Recover ? $"+{amount}" : $"−{amount}", size, color, lane ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
             Typography.Hero(Typography.Strong(text));
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             text.verticalOverflow = VerticalWrapMode.Overflow;
             text.raycastTarget = false;
             text.gameObject.AddComponent<Outline>().effectDistance = new Vector2(3, -3);
             text.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0, -6);
+            // The fit: a number wider than the plate's room ("−10000" at 110) steps down by 2 until it fits, never under 44.
+            var glyphs = GlyphBox(text);
+            while (glyphs.width > HitTiming.NumberWidthMax && size > HitTiming.NumberMin)
+            {
+                size = Mathf.Max(HitTiming.NumberMin, size - 2);
+                text.fontSize = size;
+                glyphs = GlyphBox(text);
+            }
+            // Laid out now, as it will draw: its glyphs measure where they are from this frame on (not its box until a rebuild).
+            text.cachedTextGenerator.Populate(text.text, text.GetGenerationSettings(text.rectTransform.rect.size));
             var hit = new LpHit
             {
                 Player = p, Rt = rt, Text = text, Start = Time.unscaledTime, Duration = HitEnd * Mathf.Max(0.05f, tempo),
-                Size = size, Amount = amount, Kind = kind, Why = why,
+                Size = size, Amount = amount, Kind = kind, Why = why, Glyphs = glyphs, Reach = EffectReach(text), Lane = lane,
+                Birth = L(HitBirth.x, HitBirth.y),
             };
-            hit.GlyphBottom = GlyphBottom(text);
-            hit.EffectBelow = EffectReach(text).down;
             _hits.Add(hit);
             _arrow.HideReadout(); // the prediction is over: the number is the news (A7)
+            // Reduced motion: the LP digits and tag take the hit's colour while its number is up (not at 0: the grey plate's).
+            if (FxSettings.ReducedMotion && DebugStage1Mutant != "henocolour")
+            {
+                _hitColour[p] = (kind, hit.Start, hit.Start + hit.Duration);
+                DrawLifePoints(p);
+            }
             StepHit(hit, Time.unscaledTime); // on screen this frame, in place
+        }
+
+        /// <summary>Where a hit's number is born (plate.js top-left units): over the portrait's lower half, clear of the divider.</summary>
+        private static readonly Vector2 HitBirth = new Vector2(196, 150);
+
+        /// <summary>A text's glyphs about its pivot at scale 1 (plate units), laid out once, as the text draws it.</summary>
+        private static Rect GlyphBox(Text text)
+        {
+            var gen = new TextGenerator();
+            gen.Populate(text.text, text.GetGenerationSettings(text.rectTransform.rect.size));
+            if (gen.vertexCount == 0) return new Rect(-text.fontSize * 0.5f, -text.fontSize * 0.5f, text.fontSize, text.fontSize);
+            float unit = 1f / Mathf.Max(0.0001f, text.pixelsPerUnit);
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+            foreach (var v in gen.verts) { min = Vector2.Min(min, v.position * unit); max = Vector2.Max(max, v.position * unit); }
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
         /// <summary>
@@ -898,23 +986,26 @@ namespace YgoCampaign.Game
                     _hits.RemoveAt(i);
                 }
             if (_chipFade[p] != null) _chipFade[p].alpha = 0;
+            _hitColour[p].until = 0; // its number is gone: so is Reduced motion's colour (UpdatePanels redraws)
         }
 
         /// <summary>
         /// The step's batch starts (BoardFx.Play): a player whose LP changed with no Damage, Cost or Recover event in it gets
-        /// the chip now, as before; the others get it when their number lands. All of them when nothing animates.
+        /// the chip and the LP roll now, as before; the others get them when their number lands. All of them when nothing animates.
         /// </summary>
         public void FlushChips(IReadOnlyList<DuelEvent>? events)
         {
             for (int p = 0; p < 2; p++)
             {
-                if (_chipPending[p] is not { } pending) continue;
-                _chipPending[p] = null;
                 bool hit = false;
                 if (events != null)
                     for (int i = 0; i < events.Count && !hit; i++)
                         hit = events[i].Player == p && events[i].Amount > 0
                               && events[i].Kind is DuelEventKind.Damage or DuelEventKind.Cost or DuelEventKind.Recover;
+                if (!hit) StartRoll(p);
+                else _rollClaimed[p] = true; // its number starts it (StartHit)
+                if (_chipPending[p] is not { } pending) continue;
+                _chipPending[p] = null;
                 if (!hit) ShowChange(p, pending.delta, pending.why);
             }
         }
@@ -938,25 +1029,28 @@ namespace YgoCampaign.Game
             }
         }
 
-        /// <summary>Places a number for time <paramref name="now"/>: 0-0.12 pop 1.5 to 1, hold, 0.70-0.90 shrink onto the chip.</summary>
+        /// <summary>
+        /// Places a number for time <paramref name="now"/> (JAK-98): 0-0.12 pop 1.2 to 1 over the portrait, hold, 0.70-0.90 fly
+        /// into the chip, shrinking to its size. Reduced motion: at rest at once, still, then gone. The final blow's fades where
+        /// it stands (JAK-23).
+        /// </summary>
         private void StepHit(LpHit hit, float now)
         {
             float u = Mathf.Clamp01((now - hit.Start) / Mathf.Max(0.0001f, hit.Duration)) * HitEnd; // the design's seconds at tempo 1
             bool calm = FxSettings.ReducedMotion && DebugStage1Mutant != "motion";
-            float scale = 1, slide = 0;
+            float scale = 1, fly = 0;
             if (!calm)
             {
-                if (u < HitPop) scale = Mathf.LerpUnclamped(1.5f, 1f, EaseOutBack(u / HitPop));
-                else if (u > HitHold && hit.Lethal) { } // the final blow's number fades where it stands (below)
-                else if (u > HitHold)
+                if (u < HitPop) scale = Mathf.LerpUnclamped(hit.Lane ? 1.5f : 1.2f, 1f, EaseOutBack(u / HitPop));
+                else if (u > HitHold && !hit.Lethal) // (the final blow's number fades where it stands, below)
                 {
                     float k = Mathf.Clamp01((u - HitHold) / (HitEnd - HitHold));
-                    scale = Mathf.Lerp(1f, 16f / hit.Size, k);
-                    slide = HitSlide * k;
+                    fly = k * k * (3 - 2 * k); // eased in and out
+                    scale = Mathf.Lerp(1f, (hit.Lane ? 16f : 24f) / hit.Size, fly);
                 }
             }
             hit.Scale = scale;
-            hit.Slide = slide;
+            hit.Slide = fly;
             if (hit.Lethal)
             {
                 // 0.70 to 0.90 (the number's own clock): it fades out where it stands. Reduced motion: it holds, then goes.
@@ -971,20 +1065,44 @@ namespace YgoCampaign.Game
                 hit.Rt.localScale = Vector3.one * scale;
                 return;
             }
-            // Its left edge at the chip's (read each frame: the LP number's width changes as it rolls), centred at y -104.
-            // With Reduced motion it stays where it began instead (no drift as the number rolls).
-            if (float.IsNaN(hit.StillX)) hit.StillX = _chip[hit.Player].anchoredPosition.x;
-            float x = calm ? hit.StillX : _chip[hit.Player].anchoredPosition.x;
-            // The pop grows it about its middle: lifted as much as it grows past the LP bar's top, so nothing it draws (glyphs,
-            // outline, shadow) touches the bar (JAK-126; at 1920x1080 the 1.5 pop grazed it). `grazebar`: a check's mutant leaves it where it was.
-            // While it pops, its outline and shadow count too. Settled (from the pop's end) only its glyphs do: at scale 1 a
-            // 62-size number with its shadow is taller than the room between the bar and the name tab, and the name tab wins.
-            // Reduced motion: no pop, so it never moves (it stays where it settles).
-            float effects = u < HitPop && !calm ? Mathf.Clamp01((HitPop - u) / (HitPop * 0.25f)) : 0;
-            float lift = DebugStage1Mutant == "grazebar" ? 0 : Mathf.Max(0, BarTop + BarGap - (HitY + scale * (hit.GlyphBottom - effects * hit.EffectBelow)));
-            hit.Rt.anchoredPosition = new Vector2(x + slide, HitY + lift); // plate space, as the chip's
+            if (hit.Lane)
+            {
+                // `helane`: its left edge at the chip's (read each frame), centred at y -100, sliding onto it as it shrinks.
+                if (float.IsNaN(hit.StillX)) hit.StillX = _chip[hit.Player].anchoredPosition.x;
+                float lx = calm ? hit.StillX : _chip[hit.Player].anchoredPosition.x;
+                hit.Rt.anchoredPosition = new Vector2(lx + HitSlide * fly, HitY);
+                hit.Rt.localScale = Vector3.one * scale;
+                return;
+            }
+            // Its glyphs' centre: born at (196, 150), then to the chip's amount (read each frame: the chip moves as the LP rolls).
+            var to = ChipAmountAt(hit.Player);
+            var at = Vector2.Lerp(hit.Birth, to, fly);
+            if (fly > 0) at.x = Mathf.Max(at.x, ClearOfLp(hit, at, scale)); // never into the rolling LP number (JAK-188)
+            hit.Rt.anchoredPosition = at - hit.Glyphs.center * scale; // plate space, as the chip's
             hit.Rt.localScale = Vector3.one * scale;
         }
+
+        /// <summary>The chip's amount's centre (plate space): where a number lands at the chip's size.</summary>
+        private Vector2 ChipAmountAt(int p) => _chip[p].anchoredPosition + new Vector2(_chip[p].sizeDelta.x * 0.5f + 12, 0);
+
+        /// <summary>
+        /// The least x for a number's glyph centre at <paramref name="at"/> and <paramref name="scale"/> that keeps what it draws
+        /// (outline and shadow too) a gap right of the LP number's glyphs where the two share a row (JAK-188).
+        /// </summary>
+        private float ClearOfLp(LpHit hit, Vector2 at, float scale)
+        {
+            var plate = _plateRoot[hit.Player];
+            var lpScreen = GlyphRect(_lifePoints[hit.Player]);
+            Vector2 a = plate.InverseTransformPoint(lpScreen.min), b = plate.InverseTransformPoint(lpScreen.max);
+            float lpTop = Mathf.Max(a.y, b.y), lpBottom = Mathf.Min(a.y, b.y), lpRight = Mathf.Max(a.x, b.x);
+            var g = hit.Glyphs;
+            float top = at.y + (g.yMax - g.center.y + hit.Reach.up) * scale, bottom = at.y + (g.yMin - g.center.y - hit.Reach.down) * scale;
+            if (bottom > lpTop + LpGap || top < lpBottom - LpGap) return float.MinValue;
+            return lpRight + LpGap + (g.center.x - g.xMin + hit.Reach.left) * scale;
+        }
+
+        /// <summary>The room a flying number keeps from the LP number's glyphs (plate units).</summary>
+        private const float LpGap = 6;
 
         private static float EaseOutBack(float t)
         {
@@ -1019,7 +1137,7 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// For checks: plate <paramref name="p"/>'s big numbers placed as at <paramref name="u"/> seconds into their hit (tempo 1;
-        /// 0: the pop's peak, scale 1.5), laid out now, with what they draw on screen (glyphs, outline, shadow) and scale. The next frame carries on from there.
+        /// 0: the pop's peak, scale 1.2), laid out now, with what they draw on screen (glyphs, outline, shadow) and scale. The next frame carries on from there.
         /// </summary>
         public List<(string text, Rect rect, float scale)> DebugHitsAt(int p, float u)
         {
@@ -1259,6 +1377,19 @@ namespace YgoCampaign.Game
             if (low) _lpShade[p].Set(Ui.Hex("#FFE6CD"), Ui.Hex("#FF5F73"));
             else if (zero) _lpShade[p].Set(Ui.Hex("#D9E0EC"), Ui.Hex("#8E9AB2"));
             else _lpShade[p].Set(pal.Lens, pal.Light);
+            // Reduced motion (JAK-98): while a hit's number is up, the digits and tag take its colour: one switch on, one off.
+            _hitColourDrawn[p] = HitColourOn(p);
+            if (_hitColourDrawn[p])
+            {
+                var (top, bottom) = _hitColour[p].kind switch
+                {
+                    DuelEventKind.Cost => (Ui.Hex("#FFF1D6"), Ui.Hex("#FFB347")),
+                    DuelEventKind.Recover => (Ui.Hex("#E6FFE9"), Ui.Hex("#7CE38B")),
+                    _ => (Ui.Hex("#FFE6CD"), Ui.Hex("#FF5F73")),
+                };
+                _lpShade[p].Set(top, bottom);
+                _lpTag[p].color = bottom;
+            }
             // After a wide "! LOW" (or a tag the floor made bigger) the number moves right to stay clear of it.
             float lpX = Mathf.Max(low ? LpLowAt.x : LpAt.x, tagAt.x + _lpTag[p].preferredWidth + 8);
             var lpRt = (RectTransform)_lifePoints[p].transform;
@@ -1418,8 +1549,17 @@ namespace YgoCampaign.Game
                 if (low) _lowGlow[p].alpha = calm ? 0.7f : 0.6f + 0.38f * Mathf.Cos(now * 4);
                 // A hit's red flash over the character follows its jolt; a heal's teal one fades in 0.36 s. None in Reduced motion.
                 _heal[p] = Mathf.Max(0, _heal[p] - Time.unscaledDeltaTime / 0.36f);
-                float hit = calm ? 0 : _jolt[p], heal = calm ? 0 : _heal[p];
-                _hitLight[p].color = heal > hit ? new Color(0.3f, 1f, 0.85f, 0.5f * heal) : new Color(1f, 0.22f, 0.22f, 0.5f * hit);
+                // JAK-98: the red one only when its flash got a slot (FlashLimiter), at most 0.25 in Gentle.
+                // The teal one likewise (a slot of its own, the same cap).
+                float hit = calm || !_hitGlowOk[p] ? 0 : _jolt[p], heal = calm || !_healGlowOk[p] ? 0 : _heal[p];
+                float hitAlpha = 0.5f * hit, healAlpha = 0.5f * heal;
+                if (FinalBlowTiming.LookNow() == DefeatLook.Gentle)
+                {
+                    hitAlpha = Mathf.Min(HitTiming.FlashGentleMax, hitAlpha);
+                    if (DebugStage1Mutant != "hehealglow") healAlpha = Mathf.Min(HitTiming.FlashGentleMax, healAlpha);
+                }
+                _hitLight[p].color = heal > hit ? new Color(0.3f, 1f, 0.85f, healAlpha) : new Color(1f, 0.22f, 0.22f, hitAlpha);
+                if (HitColourOn(p) != _hitColourDrawn[p]) DrawLifePoints(p); // Reduced motion's colour switches off with the number
             }
         }
 

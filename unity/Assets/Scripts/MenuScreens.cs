@@ -958,7 +958,7 @@ namespace YgoCampaign.Game
                 "Your own face-down cards show their name and whether they are a Spell, a Trap or a monster. Off keeps the small name tag.",
                 () => Flip(s => { s.SetLabels = !s.SetLabels; return s; }));
             subRow("Hit effects", FxSettings.ReducedMotion ? "Gentle (reduced motion)" : c.GentleHits ? "Gentle" : "Bold",
-                "Gentle: when damage lands, the board does not shake and the screen does not flash. Reduced motion always uses Gentle.",
+                "Bold: big hits shake the board and the final blow holds longest. Gentle: softer flashes, never two close together, and only the final blow shakes. Reduced motion always uses Gentle, with no flashes.",
                 () => Flip(s => { s.GentleHits = !s.GentleHits; return s; }));
             // The rule: 4 wide at x 20..24, from the first switch row's top to the last one's bottom.
             var rule = Ui.Image(Ui.Box(_rows, 20, top, 4, y() - top - 10), Ui.Hex("#6878A0"));

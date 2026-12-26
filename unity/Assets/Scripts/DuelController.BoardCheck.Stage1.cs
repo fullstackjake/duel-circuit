@@ -33,7 +33,7 @@ namespace YgoCampaign.Game
             ("oldlog", "S1-3"), ("zonenumbers", "S1-3"), ("sixletters", "S1-6, S1-6c"), ("oldbubble", "S1-7b"), ("brightfield", "S1-7c"),
             ("noplate", "S1-8a, S1-8b, S3-3a"),
             // The leftovers (JAK-126, JAK-127).
-            ("oldbanner", "S1-4d, S2-6"), ("jumpend", "S1-4e"), ("lpdelta", "S1-2e"), ("grazebar", "S1-2f"), ("narrowwho", "S1-6c"), ("longname", "S1-6d"),
+            ("oldbanner", "S1-4d, S2-6"), ("jumpend", "S1-4e"), ("lpdelta", "S1-2e"), ("narrowwho", "S1-6c"), ("longname", "S1-6d"),
             ("latchend", "S1-4f, S1-4e, S2-4b"),
             ("wrongback", "JAK-152"),
         };
@@ -46,7 +46,7 @@ namespace YgoCampaign.Game
             Ygo.Engine.Interactive.DuelText.DebugZoneNumbers = name == "zonenumbers";
             if (name.Length == 0) return;
             // One switch for both stages: stage 2's names (JAK-95) are DuelController.BoardCheck.Stage2's.
-            var all = BoardStage1MutantNames.Concat(BoardStage2MutantNames).Concat(BoardStage3aMutantNames).Concat(BoardStage3bMutantNames).Concat(BoardStage3cMutantNames).Concat(BoardFrameMutantNames).Concat(BoardDefeatMutantNames).ToList();
+            var all = BoardStage1MutantNames.Concat(BoardStage2MutantNames).Concat(BoardStage3aMutantNames).Concat(BoardStage3bMutantNames).Concat(BoardStage3cMutantNames).Concat(BoardFrameMutantNames).Concat(BoardDefeatMutantNames).Concat(BoardHitMutantNames).ToList();
             var known = all.FirstOrDefault(m => m.name == name);
             Debug.Log(known.name != null
                 ? $"board check: mutant {name}: row {known.rows} must fail"
@@ -272,14 +272,23 @@ namespace YgoCampaign.Game
                             else
                             {
                                 measured++;
+                                // JAK-98: over the portrait (born at plate (196, 150)): inside the plate and above the divider (plate
+                                // y 231), clear of the LP number, the name tab and the turn tag; "−10000" at its fitted size (at most 110,
+                                // its glyphs at most 330 plate units wide at rest).
                                 var r = big[0].rect;
                                 var screen = new Rect(0, 0, Screen.width, Screen.height);
-                                bool inPane = pane.Contains(r.min) && pane.Contains(r.max);
+                                var plate = _view.DebugFrameRect(p);
+                                float y231 = _view.DebugPlatePoint(p, 0, 231).y;
+                                float unit = (_view.DebugPlatePoint(p, 1, 0) - _view.DebugPlatePoint(p, 0, 0)).magnitude;
+                                float width = r.width / Mathf.Max(0.0001f, unit * big[0].scale);
+                                int fitted = _view.DebugHitBirth(p).size;
+                                bool inPlate = r.xMin >= plate.xMin - 0.5f && r.xMax <= plate.xMax + 0.5f && r.yMin >= plate.yMin - 0.5f && r.yMax <= plate.yMax + 0.5f && r.yMin >= y231 - 0.5f;
                                 bool onScreen = screen.Contains(r.min) && screen.Contains(r.max);
-                                if (!inPane || r.Overlaps(lp) || r.Overlaps(tab) || r.Overlaps(turnTag) || !onScreen || big[0].text != "−10000")
-                                    problems.Add($"{where}: \"{big[0].text}\" at {Fmt(r)}: pane {Fmt(pane)} {(inPane ? "in" : "OUT")}, LP {Fmt(lp)}{(r.Overlaps(lp) ? " OVER" : "")}, "
-                                                 + $"name tab {Fmt(tab)}{(r.Overlaps(tab) ? " OVER" : "")}, turn tag {Fmt(turnTag)}{(r.Overlaps(turnTag) ? " OVER" : "")}{(onScreen ? "" : ", OFF SCREEN")}");
-                                else Debug.Log($"board check: note S1-2b {where}: \"{big[0].text}\" at {Fmt(r)} in pane {Fmt(pane)}, LP {Fmt(lp)}, tab {Fmt(tab)}, turn tag {Fmt(turnTag)}");
+                                bool fits = fitted >= 44 && fitted <= 110 && width <= 331;
+                                if (!inPlate || r.Overlaps(lp) || r.Overlaps(tab) || r.Overlaps(turnTag) || !onScreen || !fits || big[0].text != "−10000")
+                                    problems.Add($"{where}: \"{big[0].text}\" at {Fmt(r)} (size {fitted}, {width:0} units wide): plate {Fmt(plate)} above y {y231:0} {(inPlate ? "in" : "OUT")}, LP {Fmt(lp)}{(r.Overlaps(lp) ? " OVER" : "")}, "
+                                                 + $"name tab {Fmt(tab)}{(r.Overlaps(tab) ? " OVER" : "")}, turn tag {Fmt(turnTag)}{(r.Overlaps(turnTag) ? " OVER" : "")}{(onScreen ? "" : ", OFF SCREEN")}{(fits ? "" : ", NOT FITTED")}");
+                                else Debug.Log($"board check: note S1-2b {where}: \"{big[0].text}\" at {Fmt(r)} (size {fitted}, {width:0} units wide) in plate {Fmt(plate)}, pane {Fmt(pane)}, LP {Fmt(lp)}, tab {Fmt(tab)}, turn tag {Fmt(turnTag)}");
                             }
                             if (!dev && p == 0) yield return Shot($"s1-hit-{w}x{h}");
                             var until = start + 1.6f;
@@ -293,7 +302,7 @@ namespace YgoCampaign.Game
                         }
                     }
                 }
-                Report($"S1-2b the big number sits inside its plate's pane, clear of the LP number, the name tab and the turn tag, on screen "
+                Report($"S1-2b the big number sits inside its plate above the divider (y 231) at its fitted size, clear of the LP number, the name tab and the turn tag, on screen "
                        + $"({measured} of 8 measured){(problems.Count > 0 ? ": " + string.Join("; ", problems) : "")}", problems.Count == 0 && measured == 8);
             }
             _view.DevPanel = true;
@@ -406,7 +415,7 @@ namespace YgoCampaign.Game
                     && inFlight && stayChip == "−1200" && stayNums.Count == 1 && stayNums[0].kind == "chip");
             }
 
-            // ==== S1-2f: the big number at its pop's peak (scale 1.5) clears the LP bar, at three sizes, both layouts (JAK-126) ====
+            // ==== S1-2f: the big number over its pop (peak 1.2) and its flight to the chip clears the LP bar, three sizes, both layouts (JAK-126, JAK-98) ====
             {
                 var problems = new List<string>();
                 var notes = new List<string>();
@@ -420,11 +429,11 @@ namespace YgoCampaign.Game
                         yield return Begin(StageBoard(4, 0, Main1, 8000, 8000));
                         for (int p = 0; p < 2; p++)
                         {
-                            fx.Play(new[] { Hit(DuelEventKind.Damage, p, 10000) }); // the biggest number: 62 at 1.5
+                            fx.Play(new[] { Hit(DuelEventKind.Damage, p, 10000) }); // the biggest number: 110 (fitted) at 1.2
                             yield return null;
                             var where = $"{w}x{h} {(dev ? "developer" : "play")} layout, plate {p}";
                             var bar = _view.DebugLpBarRect(p);
-                            foreach (float u in new[] { 0f, 0.04f, 0.08f }) // the peak, and on down the pop
+                            foreach (float u in new[] { 0f, 0.04f, 0.08f, 0.70f, 0.75f, 0.80f, 0.85f, 0.89f }) // the peak, on down the pop, and the flight to the chip
                             {
                                 var big = _view.DebugHitsAt(p, u);
                                 if (big.Count != 1) { problems.Add($"{where} at {u:0.00} s: {big.Count} big numbers"); continue; }
@@ -432,7 +441,7 @@ namespace YgoCampaign.Game
                                 if (u == 0)
                                 {
                                     measured++;
-                                    if (Mathf.Abs(scale - 1.5f) > 0.01f) problems.Add($"{where}: scale {scale:0.00} at the peak (want 1.50)");
+                                    if (Mathf.Abs(scale - 1.2f) > 0.01f) problems.Add($"{where}: scale {scale:0.00} at the peak (want 1.20)");
                                     notes.Add($"{where} {r.yMin - bar.yMax:0.0}");
                                 }
                                 if (r.Overlaps(bar)) problems.Add($"{where} at {u:0.00} s (scale {scale:0.00}): \"{text}\" {Fmt(r)} OVER the LP bar {Fmt(bar)}");
@@ -442,7 +451,7 @@ namespace YgoCampaign.Game
                         }
                     }
                 }
-                Report($"S1-2f the big number as drawn (glyphs, outline and shadow) at its pop's peak (1.5) and on down clear the LP bar at 1280x720, 1280x800 and 1920x1080, both layouts "
+                Report($"S1-2f the big number as drawn (glyphs, outline and shadow) at its pop's peak (1.2), on down and over its flight to the chip clear the LP bar at 1280x720, 1280x800 and 1920x1080, both layouts "
                        + $"({measured} of 12 measured; gap above the bar at the peak, px: {string.Join(", ", notes)}){(problems.Count > 0 ? ": " + string.Join("; ", problems.Take(6)) : "")}",
                     problems.Count == 0 && measured == 12);
             }

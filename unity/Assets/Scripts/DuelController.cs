@@ -852,6 +852,13 @@ namespace YgoCampaign.Game
             if (Array.IndexOf(args, "-noplaytabs") >= 0) FxSettings.PlayableTabsOverride = false;
             // `-boarddisplay classic|clear|custom:<letters>`: the Board display setting for this run only (JAK-96).
             if (Arg("-boarddisplay") is string boardDisplay && BoardDisplay.Parse(boardDisplay) is BoardDisplay.Switches boardSwitches) BoardDisplay.Override = boardSwitches;
+            // `-hiteffects bold|gentle`: Hit effects for this run only (JAK-98's checks and shots), the other switches as they are. Never saved.
+            if (Arg("-hiteffects") is string hitEffects)
+            {
+                var withHits = BoardDisplay.Override ?? BoardDisplay.Saved;
+                withHits.GentleHits = hitEffects.Trim().Equals("gentle", StringComparison.OrdinalIgnoreCase);
+                BoardDisplay.Override = withHits;
+            }
             // `-chooser [folder]`: the first-run Board display chooser may show on this check run (it never does otherwise). Its
             // answer goes to a copy of the settings in memory, never to the saved ones. With a folder, the chooser's first
             // opening is shot there and answered by a keyboard Right then Enter (a real launch's proof: DuelController.BoardChooserHook).
@@ -3265,7 +3272,9 @@ namespace YgoCampaign.Game
             {
                 if (_paused && !_stepRequested) return;
                 _timer += Time.deltaTime;
-                if (!_stepRequested && _timer < 1f / Speeds[PlaySpeed]) return;
+                // A strike waits for its damage (JAK-98 3.2): the next step runs at once, not on the speed's timer.
+                // `hestrikewait`: a check's mutant waits for the timer as before.
+                if (!_stepRequested && _timer < 1f / Speeds[PlaySpeed] && (!_view.Fx.StrikePending || BoardView.DebugStage1Mutant == "hestrikewait")) return;
             }
             // Let the last thing that happened finish animating before the next (and a combo's payoff beat, DuelController.Show).
             if (_view.Fx.Busy || ShowHolding) return;
@@ -3309,7 +3318,10 @@ namespace YgoCampaign.Game
             var wanted = new HashSet<string> { "draw", "move", "summon", "spotlight", "attack", "damage", "phase", "turn", "cutin", "finalblow",
                 "turn-blue", "turn-red", "battle-blue", "battle-red", // JAK-95: the banners in the turn player's colour
                 "material", "shatter", "banish", "scene-fusion", "scene-synchro", "scene-xyz", "scene-link", "scene-ritual",
-                "defeat" }; // JAK-23: the final blow's plate, 0.45 design s after contact
+                "defeat", // JAK-23: the final blow's plate, 0.45 design s after contact
+                "hit-small", "hit-large", "finalblow-stop" }; // JAK-98: mid-stop of a small and a large hit; the final blow 0.12 x s after contact
+            float lastStop = 0;
+            _view.Fx.HitLanded += hit => lastStop = hit.Stop; // raised just before "hit-small" and "hit-large"
             var pending = new Queue<(string kind, float at)>();
             _view.Fx.Started += kind =>
             {
@@ -3318,6 +3330,8 @@ namespace YgoCampaign.Game
                     : kind == "spotlight" ? 0.4f : kind == "phase" || kind == "turn" || kind.StartsWith("turn-") || kind.StartsWith("battle-") || kind == "cutin" ? 0.35f : kind == "finalblow" ? 0.5f : kind == "attack" ? 0.22f : kind == "damage" ? 0.12f : 0.1f;
                 // (The final blow's plate runs on its own scale, never under 0.43: FinalBlowTiming.Scale.)
                 if (kind == "defeat") pending.Enqueue((kind, Time.unscaledTime + 0.45f * FinalBlowTiming.Scale(pace)));
+                else if (kind == "hit-small" || kind == "hit-large") pending.Enqueue((kind, Time.unscaledTime + 0.5f * lastStop));
+                else if (kind == "finalblow-stop") pending.Enqueue((kind, Time.unscaledTime + 0.12f * FinalBlowTiming.Scale(pace)));
                 else pending.Enqueue((kind, Time.unscaledTime + delay * pace));
                 if (kind == "damage") pending.Enqueue(("damage-late", Time.unscaledTime + 0.45f * pace));
             };
@@ -5282,7 +5296,7 @@ namespace YgoCampaign.Game
             Report($"the card detail shows {monster?.Name}", monster != null && _view.Detail.Text.Length > 0);
             Stages:
             // JAK-94 stage 1's rows (DuelController.BoardCheck.Stage1), on staged boards of their own. With -boardrows, only the
-            // stages whose row ids a prefix can select (their stems: S1, S1b, S2, S3, S3a-c, F, FB, JAK).
+            // stages whose row ids a prefix can select (their stems: S1, S1b, S2, S3, S3a-c, F, FB, HE, JAK).
             var ran = new List<string>();
             if (BoardStageOn(rowFilter, "S1")) { ran.Add("S1"); yield return BoardStage1Rows(folder, Report); }
             if (BoardStageOn(rowFilter, "S1", "S1b")) { ran.Add("S1b"); yield return BoardStage1bRows(folder, Report); } // U2's (DuelController.BoardCheck.Stage1b)
@@ -5296,6 +5310,7 @@ namespace YgoCampaign.Game
             if (BoardStageOn(rowFilter, "S3", "S3c")) { ran.Add("S3c"); yield return BoardStage3cRows(folder, Report); } // on the board: Classic unchanged, labels, the pill, gentle hits (.Stage3c)
             if (BoardStageOn(rowFilter, "F")) { ran.Add("F"); yield return BoardFrameRows(folder, Report); } // JAK-163's neon frames: layers, textures, glint, words, floor (.Frames)
             if (BoardStageOn(rowFilter, "FB")) { ran.Add("FB"); yield return BoardDefeatRows(folder, Report); } // JAK-23's final blow: the glass, the still state, resets, timing (.Defeat)
+            if (BoardStageOn(rowFilter, "HE")) { ran.Add("HE"); yield return BoardHitRows(folder, Report); } // JAK-98's hit effects: the stop, the number, flashes, shakes, the final blow's hold (.Hits)
             if (BoardStageOn(rowFilter, "JAK")) { ran.Add("JAK"); yield return BoardCharacterBackCheck(folder, Report); }
             if (rowFilter != null)
             {
