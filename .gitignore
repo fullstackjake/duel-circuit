@@ -23,3 +23,9 @@ unity/Assets/StreamingAssets/printings.bin*
 
 # Python caches (written when a tools/*.py script runs)
 __pycache__/
+
+# Audio pilot (docs/dev/AUDIO-S3-PILOT-PLAN-2026-12-26.md section 7): the sync settings (a NAS address), and the
+# audition and art folders in case one is ever made inside the repository by mistake.
+/tools/audio-sync.local
+/audio-audition/
+/art-drafts/

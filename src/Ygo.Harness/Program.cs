@@ -127,6 +127,23 @@ for (int i = 0; i < args.Length; i++)
         case "--sound-export": return SoundExport.Run(args[++i]);
         case "--boss-music": return SoundExport.Bosses(FindProjectRoot());
         case "--audio-check": return AudioCheck.Run(args.Skip(i + 1).ToArray());
+        // Audio S3, the listening pilot (docs/dev/AUDIO-S3-PILOT-PLAN-2026-12-26.md section 4.1). Each reads its own flags:
+        //   --audio-hash [--write [file]]: today's renders against fixtures/audio-render-hashes.txt (3.4); exit 1 on a mismatch.
+        case "--audio-hash": return AudioHash.Run(args.Skip(i + 1).ToArray());
+        //   --render-music <name> [--out <dir>] [--transpose N] [--stems] [--section <name>] [--bars N]: a pilot score (B1) or a today's theme (A) as WAV.
+        //   --render-sequence [<script>] --set <A|B1|CB1|C> [--out <file>] [--audition <dir>]: the state script (fixtures/pilot-sequence.txt) for one set; CB1 and C write only outside the repository.
+        //   --pilot-measure <file> [...] [--bars-at <bpm>] [--intended <min>-<max>]: section 6's number checks on any audio file.
+        //   --pilot-check-c [--audition <dir>] [file ...]: the checks on the owner's outside files (masters/pilot-c/, or any take given), into <audition>/pilot/c-report.txt.
+        //   --pilot-pack [--audition <dir>] [--no-c]: the blind, level-matched listening set in the audition folder (default <root>/../audio-audition; refused inside any repository).
+        //   --pilot-test [--break guard,seam,script,truepeak,match,list,hash,nogate]: part (b)'s self-test (AudioPilotTest).
+        //   --score-test: part (a)'s self-test (ScoreTest).
+        case "--render-music": return AudioPilot.RenderMusic(args.Skip(i).ToArray());
+        case "--render-sequence": return AudioPilot.RenderSequence(args.Skip(i).ToArray());
+        case "--pilot-measure": return AudioPilot.Measure(args.Skip(i + 1).ToArray());
+        case "--pilot-check-c": return AudioPilot.CheckC(args.Skip(i + 1).ToArray());
+        case "--pilot-pack": return AudioPilot.Pack(args.Skip(i + 1).ToArray());
+        case "--pilot-test": return AudioPilotTest.Run(args.Skip(i + 1).ToArray());
+        case "--score-test": return ScoreTest.Run();
         case "--characters": return CharacterSheet.Run(FindProjectRoot(), args[++i]);
         case "--ladder-test": return LadderTest.Run(FindProjectRoot()); // the Champion's Ladder (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 9)
         // The Borrowed Road (docs/dev/ROAD-BUILD-SPEC-2026-11-30.md section 3, part C). Each reads its own flags from the whole command line:
