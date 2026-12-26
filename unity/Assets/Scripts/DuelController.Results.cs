@@ -34,13 +34,27 @@ namespace YgoCampaign.Game
         {
             // The Album's stamp row is a results line only: never a story batch, never in the saved queue.
             _campaign.QueueAlleyStory(events, fill ?? NoFill, CampaignState.WithoutStampRow(grants), partner);
+            float announcedAt = Time.unscaledTime;
             StartCoroutine(After(_duelSerial));
             System.Collections.IEnumerator After(int serial)
             {
                 yield return new WaitForSecondsRealtime(2f);
+                // Then the final blow's hold, plus 0.3 s, never past 4.6 s from the end (JAK-98 3.6).
+                while (ResultsDueIn(announcedAt) > 0) yield return null;
                 if (!ResultsDue(serial)) yield break;
                 show(_campaign.TakeQueuedStory());
             }
+        }
+
+        /// <summary>Checks (HE-12): the seconds from now the results of a duel announced at <paramref name="announcedAt"/> (unscaled) would show.</summary>
+        internal float ResultsDueIn(float announcedAt)
+        {
+            float due = announcedAt + 2f;
+            float holdEnd = _view.Fx.FinalBlowHoldEndsAt;
+            // `heresults`: a check's mutant shows the results at 2 s, as before.
+            if (holdEnd >= 0 && BoardView.DebugStage1Mutant != "heresults")
+                due = Mathf.Max(due, Mathf.Min(holdEnd + HitTiming.ResultsAfterHold, announcedAt + HitTiming.ResultsLongest));
+            return due - Time.unscaledTime;
         }
 
         /// <summary>Whether the results of the duel that ended at <paramref name="serial"/> can show now.</summary>

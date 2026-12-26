@@ -169,6 +169,7 @@ From there: **Continue**, **Rematch**, or go to the **Card Shop**. Anything that
 
 ### The results screen
 
+It shows 2 seconds after the duel ends, or when the final blow's hold is over if that is later (never later than 4.6 seconds).
 The numbers count up. The DP rows count one by one, then your total, then the EXP bar fills. A level-up wraps the bar and
 flashes "LEVEL UP!". A plain win takes about 3 seconds. Nothing takes longer than 4.5.
 

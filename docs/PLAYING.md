@@ -1492,7 +1492,7 @@ back to Classic or Clear and return.
 | Action tags | Off / On | A word above each card you can use right now: CAN PLAY, or TARGET when you are choosing cards |
 | Turn header | Off / On | A bar at the top right that says the turn, whose turn it is and the phase |
 | Set card labels | Off / On | Your own face-down cards show their name and whether they are a Spell, a Trap or a monster. Off keeps the small name tag. Your opponent's face-down cards never show one |
-| Hit effects | Bold / Gentle | Gentle: when damage lands, the board does not shake and the screen does not flash. The damage number still shows. Reduced motion always makes hits gentle, and the row then reads "Gentle (reduced motion)". When a hit takes a duelist to 0 LP, their name plate cracks, breaks and stays broken, with a DEFEATED tag: Bold plays the whole shatter, Gentle a smaller one, and Reduced motion shows the broken plate at once, with no movement |
+| Hit effects | Bold / Gentle | Bold: big hits shake the board and the final blow holds longest. Gentle: softer flashes, never two close together, and only the final blow shakes. The damage number still shows. Reduced motion always makes hits gentle, with no flashes and no movement, and the row then reads "Gentle (reduced motion)". When a hit takes a duelist to 0 LP, their name plate cracks, breaks and stays broken, with a DEFEATED tag: Bold plays the whole shatter, Gentle a smaller one, and Reduced motion shows the broken plate at once, with no movement |
 
 **If you had Playable card tabs on.** That row is now **Action tags**, and it shows a word instead of the ▶ tab. If you
 had the tabs on, the game starts you in **Custom** with only Action tags on, so your board looks the same as before
@@ -1536,6 +1536,11 @@ Everything that happens in a duel is animated before the duel moves on:
 - Big summons burst onto the field. Extra Deck and Ritual Summons get their own scene: a Fusion vortex, Synchro rings,
   an Xyz galaxy, Link Arrows lighting up, a Ritual circle.
 - Attackers lunge at their target. Destroyed cards shatter; banished cards fade away in pale light.
+- A hit lands when the attacker reaches its target. The attacker freezes for a moment, longer for a bigger hit. The
+  damage number appears at that moment over the lower part of the duelist's plate, bigger for a bigger hit, then flies
+  into the LP. The LP count and the plate's jolt start with it.
+- Flashes are limited, so they cannot strobe: Gentle caps them low, and Reduced motion shows none.
+- The final blow holds longer for big damage and long duels. The results screen waits for it.
 - Direct attacks get a big "DIRECT ATTACK". The winning hit gets "FINAL BLOW!".
 - Duelists react with a speech bubble when something big happens. Both bubbles sit between the two panels, each
   pointing at its own duelist, so they cover no pile.

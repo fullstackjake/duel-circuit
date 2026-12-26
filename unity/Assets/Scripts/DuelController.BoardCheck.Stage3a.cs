@@ -929,7 +929,7 @@ namespace YgoCampaign.Game
                     _paused = false;
                     speedIndex = 5;
                     UpdateControls();
-                    int lastTick = _ticks, steps = 0, still = 0;
+                    int lastTick = _ticks, steps = 0, still = 0, lethalSkipped = 0;
                     float batches = 0;
                     var rng = new System.Random(seed);
                     object? answered = null;
@@ -937,7 +937,17 @@ namespace YgoCampaign.Game
                     while (Time.realtimeSinceStartup < deadline && _board.Turn < toTurn && _board.Winner < 0 && !_announcedResult)
                     {
                         yield return null;
-                        if (_ticks != lastTick) { lastTick = _ticks; steps++; float len = Stage3aBatchLength(); if (len > 0) batches += len; }
+                        if (_ticks != lastTick)
+                        {
+                            lastTick = _ticks;
+                            steps++;
+                            float len = Stage3aBatchLength();
+                            // JAK-98: a batch with a lethal hit is left out (Bold and Gentle final blows hold differently by
+                            // design, HIT-EFFECTS-SPEC 6.4); its step leaves a seat at 0 LP or less.
+                            bool lethal = _board.Players[0].LifePoints <= 0 || _board.Players[1].LifePoints <= 0;
+                            if (len > 0 && !lethal) batches += len;
+                            else if (len > 0) lethalSkipped++;
+                        }
                         if (!human) continue;
                         var set = _view.Prompt.Current;
                         if (set == null || _runner == null || !_runner.IsWaiting) { still = 0; continue; }
@@ -965,6 +975,7 @@ namespace YgoCampaign.Game
                     _stage3aWatch = false;
                     _paused = true;
                     UpdateControls();
+                    if (lethalSkipped > 0) Debug.Log($"board check: note S3-9 {name}: {lethalSkipped} batches with a lethal hit left out of the holds");
                     var answers = string.Join(",", (_recording?.Responses ?? new List<byte[]>()).Select(r => BitConverter.ToString(r)));
                     results.Add((name, answers, _board.Turn, _board.Winner, $"{_board.Players[0].LifePoints}/{_board.Players[1].LifePoints}",
                         _view.Fx.BannerHeld - held0, batches, steps, _stage3aHitBatches));
