@@ -3566,6 +3566,16 @@ namespace YgoCampaign.Game
                 yield return null;
             }
             void Report(string what, bool ok) => Debug.Log($"campaign check: {(ok ? "ok  " : "FAIL")} {what}");
+            // JAK-191: `-campaignmutant oldtile` (the Locker's tiles as before: the tagline on the paper at 0.68) and/or `nocut` (the
+            // used market's names not cut to one line; both: "oldtile,nocut") must fail the text rule on the Locker's and the market's shots.
+            {
+                var cargs = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(cargs, "-campaignmutant");
+                string mutant = at >= 0 && at + 1 < cargs.Length ? cargs[at + 1] : "";
+                CampaignScreen.DebugOldLockerTile = mutant.Split(',').Contains("oldtile");
+                GradingDeskScreen.DebugNoNameCut = mutant.Split(',').Contains("nocut");
+                if (mutant.Length > 0) Debug.Log($"campaign check: MUTANT \"{mutant}\"");
+            }
             yield return new WaitForSecondsRealtime(0.5f);
 
             // A fresh save: the starter choice first.
@@ -3626,10 +3636,68 @@ namespace YgoCampaign.Game
             _gradingDesk.DebugPickSale();
             yield return new WaitForSecondsRealtime(0.5f);
             yield return Shot("sell-desk");
+            // JAK-191: the widest name the market can offer, staged through the wishlist (its first slots list wanted cards), so
+            // the name line's cut is checked on every run, not only when the save's salt lists a long name.
+            var wishBefore = profile.Wishlist.ToList();
+            var capFace = Typography.Font(Typography.FaceOf(TextRole.Caption));
+            int capSize = UiTheme.Size(TextRole.Caption);
+            // Two cases: the widest whole name, and the widest single word (a name with no space to wrap at, cut mid-word).
+            uint Stage(Func<string, float> width, uint besides)
+            {
+                foreach (var code in _campaign.MarketPool.Distinct().Where(c => c != besides && !string.IsNullOrEmpty(_cardPack!.Get(c)?.Name))
+                             .OrderByDescending(c => width(_cardPack!.Get(c)!.Name)).ThenBy(c => c).Take(200))
+                {
+                    bool had = profile.Wishlist.TryGetValue(code, out int wasWant);
+                    profile.Wishlist[code] = profile.Collection.Count(code) + 1;
+                    if (_campaign.MarketListings().Any(l => l.Wanted && l.Copy.Code == code)) return code;
+                    if (had) profile.Wishlist[code] = wasWant; else profile.Wishlist.Remove(code);
+                }
+                return 0;
+            }
+            uint longCode = Stage(n => Ui.LineWidth(n, capFace, capSize), 0);
+            uint wordCode = Stage(n => n.Split(' ').Max(w => Ui.LineWidth(w, capFace, capSize)), longCode);
+            // (Staging the second can push the first out of its wanted slot: both must still be listed.)
+            var stagedNow = _campaign.MarketListings();
+            bool longListed = stagedNow.Any(l => l.Wanted && l.Copy.Code == longCode), wordListed = stagedNow.Any(l => l.Wanted && l.Copy.Code == wordCode);
             _gradingDesk.DebugShow(2);
             _gradingDesk.DebugPickListing();
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("used-market");
+            Report($"JAK-191: both staged names are listed after staging: the widest name {(longListed ? "yes" : "NO")}, the widest single word {(wordListed ? "yes" : "NO")}",
+                longCode != 0 && wordCode != 0 && longListed && wordListed);
+            foreach (var (staged, what) in new[] { (longCode, "the widest name"), (wordCode, "the widest single word") })
+            {
+                string longName = staged == 0 ? "" : _cardPack!.Get(staged)!.Name;
+                var longListing = _campaign.MarketListings().FirstOrDefault(l => l.Wanted && l.Copy.Code == staged);
+                var nameLine = longListing == null ? null : _gradingDesk.DebugListingName(longListing.Slot);
+                string seen = "no name line";
+                bool fits = false;
+                if (nameLine != null)
+                {
+                    float ppu = nameLine.pixelsPerUnit;
+                    var gen = nameLine.cachedTextGenerator;
+                    float lo = float.MaxValue, hi = float.MinValue;
+                    foreach (var v in gen.verts) { lo = Mathf.Min(lo, v.position.x); hi = Mathf.Max(hi, v.position.x); }
+                    float drawn = gen.vertexCount > 0 ? (hi - lo) / ppu : 0;
+                    float box = nameLine.rectTransform.rect.width;
+                    var st = nameLine.GetGenerationSettings(Vector2.zero);
+                    st.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    st.verticalOverflow = VerticalWrapMode.Overflow;
+                    st.resizeTextForBestFit = false;
+                    float asDrawn = OpenGen.GetPreferredWidth(nameLine.text, st) / ppu;
+                    st.fontSize = Mathf.RoundToInt(nameLine.fontSize * ppu);
+                    st.scaleFactor = 1;
+                    float rounded = OpenGen.GetPreferredWidth(nameLine.text, st) / ppu;
+                    string? clipNote = Clip(nameLine);
+                    // The glyph quads as drawn decide. A quad runs about 2 screen px past its glyph's advance (its texture padding:
+                    // 121.5 for 118.5 units at 0.667 px per unit, 122.5 for 120.8 at 1.2 in the first runs), so the quads may pass
+                    // the box by 2 px on screen and no more; real ink stays inside that.
+                    float inkSlack = 2f / ppu;
+                    fits = clipNote == null && gen.lineCount == 1 && drawn <= box + inkSlack && (nameLine.text == longName || nameLine.text.EndsWith("…"));
+                    seen = $"\"{nameLine.text}\" at {nameLine.fontSize}, {gen.lineCount} line(s), glyph ink {drawn:0.#} of {box:0} wide (allowed {box + inkSlack:0.#}, 2 px of quad padding) (measured as drawn {asDrawn:0.#}, at whole pixels {rounded:0.#}, {ppu:0.###} px per unit){(clipNote != null ? $": {clipNote}" : "")}";
+                }
+                Report($"JAK-191: the used market lists {what} it can offer, {longName} ({staged}), in slot {longListing?.Slot}: {seen}", staged != 0 && fits);
+            }
             Report($"the Sell desk offers a copy ({pays} DP) and the used market lists {_campaign.MarketListings().Count} copies",
                 _campaign.MarketListings().Count == UsedMarket.Size);
             // Card versions (phase 2): each listing printing an original text is tagged "ORIGINAL TEXT · <year>".
@@ -3664,6 +3732,8 @@ namespace YgoCampaign.Game
                 profile.MarketSold.Clear();
                 foreach (var slot in soldBefore) profile.MarketSold.Add(slot);
             }
+            profile.Wishlist.Clear();
+            foreach (var pair in wishBefore) profile.Wishlist[pair.Key] = pair.Value;
             _gradingDesk.Close();
             _shop.Close();
             _campaignScreen.Close();
@@ -3972,6 +4042,52 @@ namespace YgoCampaign.Game
             yield return Shot("locker");
             yield return FaceAudit(Report, "the locker's posters", ScreenRoot("CampaignCanvas"), 1,
                 expectedOf: () => ScreenRoot("CampaignCanvas")!.GetComponentsInChildren<RectTransform>().Count(t => t.name == "Poster" && Showing(t)));
+            // JAK-191: every poster the Locker can show, ten to a page, each page under the text rule: the code's posters, the
+            // Scorebook's trophies and a set poster for every shop set (titled with the set's name).
+            {
+                var every = Posters.All.Concat(Posters.CareerPosters?.Invoke(profile) ?? Enumerable.Empty<Poster>()).ToList();
+                var setsScratch = new Profile();
+                foreach (var set in _campaign.Shop?.Sets ?? (IReadOnlyList<PackSet>)Array.Empty<PackSet>())
+                    setsScratch.SetsDone[set.Info.Code] = set.Pool.Values.SelectMany(c => c).FirstOrDefault();
+                var setPosters = Posters.ForSets(setsScratch);
+                every.AddRange(setPosters);
+                int pages = (every.Count + 9) / 10, taglines = 0;
+                // The Titles tab's plate preview (scale 0.8) with the poster whose title is widest at the band's size.
+                var bandFace = Typography.Font(Typography.FaceOf(TextRole.Heading));
+                var widestTitle = every.OrderByDescending(pp => Ui.LineWidth($"<b>{pp.Title.ToUpperInvariant()}</b>", bandFace, UiTheme.Size(TextRole.Heading))).ThenBy(pp => pp.Id).First();
+                string previewTitle = "", previewDrawn = "no preview";
+                try
+                {
+                    for (int page = 0; page < pages; page++)
+                    {
+                        CampaignScreen.DebugLockerPosters = every.Skip(page * 10).Take(10).ToList();
+                        _campaignScreen.DebugOpenLocker();
+                        yield return new WaitForSecondsRealtime(0.4f);
+                        taglines += ScreenRoot("CampaignCanvas")!.GetComponentsInChildren<UnityEngine.UI.Text>().Count(t => t.name == "Tagline" && t.text.Length > 0 && Showing(t.transform));
+                        yield return Shot($"locker-every-{page + 1:00}");
+                    }
+                    CampaignScreen.DebugLockerPosters = null;
+                    CampaignScreen.DebugPreviewPoster = widestTitle;
+                    var titleCells = _campaignScreen.DebugLockerTitles(true);
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    var previewBand = ScreenRoot("CampaignCanvas")!.GetComponentsInChildren<UnityEngine.UI.Text>().FirstOrDefault(t => t.name == "Title" && t.transform.parent != null && t.transform.parent.name == "Poster" && Showing(t.transform));
+                    previewTitle = previewBand?.text ?? "";
+                    previewDrawn = previewBand == null ? $"no poster title drawn ({titleCells.Count} title cells)" : $"\"{previewTitle}\" at {previewBand.fontSize}";
+                    yield return Shot("locker-preview-widest");
+                }
+                finally
+                {
+                    CampaignScreen.DebugLockerPosters = null;
+                    CampaignScreen.DebugPreviewPoster = null;
+                }
+                _campaignScreen.DebugLockerTitles(false);
+                yield return new WaitForSecondsRealtime(0.3f);
+                int withTag = every.Count(pp => pp.Tagline.Length > 0);
+                Report($"JAK-191: the Locker pages through every poster it can show ({every.Count}: {Posters.All.Count} in code, {every.Count - Posters.All.Count - setPosters.Count} trophies, "
+                       + $"{setPosters.Count} set posters; {pages} pages, each under the text rule) and draws each tagline ({taglines} of {withTag})", taglines == withTag);
+                Report($"JAK-191: the Titles tab's plate preview shows the widest-titled poster, {widestTitle.Title}: {previewDrawn} (the text rule on locker-preview-widest judges it)",
+                    previewTitle.Length > 0);
+            }
             bool emblemPicked = _campaignScreen.DebugPickPoster(Posters.Emblem) && Posters.Current(_campaign.Circuits, profile) == null;
             bool lockedRefused = Posters.IsUnlocked(Posters.All[Posters.All.Count - 1], _campaign.Circuits, profile) || !_campaignScreen.DebugPickPoster(Posters.All[Posters.All.Count - 1].Id);
             _campaignScreen.DebugPickPoster(Posters.All[0].Id);

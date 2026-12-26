@@ -787,7 +787,9 @@ namespace YgoCampaign.Game
             var current = Posters.Current(_state.Circuits, profile);
             var options = new List<Poster?> { null };
             // The posters (No Limits' only once the wall has opened: Posters.Shown), then a poster for each shop set you've completed.
-            options.AddRange(Posters.AllFor(profile).Where(p => Posters.Shown(p, profile)));
+            // (A check may stage the posters shown instead: DebugLockerPosters.)
+            if (DebugLockerPosters != null) options = DebugLockerPosters.Select(p => (Poster?)p).ToList();
+            else options.AddRange(Posters.AllFor(profile).Where(p => Posters.Shown(p, profile)));
             _lockerIds.Clear();
             _lockerIds.AddRange(options.Select(o => o?.Id ?? Posters.Emblem));
             // Two rows fit the panel (the emblem and nine posters); more scroll.
@@ -824,19 +826,32 @@ namespace YgoCampaign.Game
                 var tile = Ui.Box(grid, tx, ty, 236, 336);
                 Ui.Image(tile, chosen ? T.GoldWash : T.Inset);
                 if (chosen) _lockerChosen = tile; // (the Highlight style's start: what's on your plate)
-                var art = Ui.Placed("Art", tile, new Vector2(0, 30), new Vector2(240, 320));
-                art.localScale = Vector3.one * 0.68f;
+                // JAK-191: the poster a little smaller (0.6, was 0.68) with its tagline under it on the tile at the floor, not on the
+                // paper, where it drew at 9 at 1080; the title band keeps the floor as drawn (PosterView's scale).
+                bool oldTile = DebugOldLockerTile;
+                float posterScale = oldTile ? 0.68f : LockerPosterScale;
+                var art = Ui.Placed("Art", tile, new Vector2(0, oldTile ? 30 : 60), new Vector2(240, 320));
+                art.localScale = Vector3.one * posterScale;
                 if (poster == null) EmblemTile(art);
-                else PosterView.Create(art, poster, Vector2.zero);
+                else if (oldTile) PosterView.Create(art, poster, Vector2.zero);
+                else PosterView.Create(art, poster, Vector2.zero, tagline: false, scale: posterScale);
                 if (!unlocked) art.gameObject.AddComponent<CanvasGroup>().alpha = 0.22f;
                 string name = poster == null ? "The emblem" : poster.Title;
                 string line = chosen ? $"<color={T.GoldHex}>On your plate</color>"
                     : !unlocked ? $"<color={T.TextDimHex}>{poster!.Unlock}</color>"
                     : fresh ? $"<color={T.GoodHex}>New · click to hang it</color>"
                     : $"<color={T.TextDimHex}>Click to hang it</color>";
-                var label = Ui.Text(Ui.Box(tile, 8, 262, 220, 30), unlocked ? name : $"{name} (locked)", TextRole.Body, T.Text);
+                var label = Ui.Text(oldTile ? Ui.Box(tile, 8, 262, 220, 30) : Ui.Box(tile, 8, 210, 220, 30), unlocked ? name : $"{name} (locked)", TextRole.Body, T.Text);
                 Typography.Strong(label);
-                Ui.Text(Ui.Box(tile, 8, 292, 220, 36), line, TextRole.Caption, T.Text).supportRichText = true;
+                if (!oldTile) Ui.OneLine(label, UiTheme.Floor); // a long title with "(locked)" shrinks, then cuts with "…"
+                if (!oldTile && poster != null && poster.Tagline.Length > 0)
+                {
+                    // Two lines at most: the longest tagline in the data takes two at 220 (the check pages through every poster).
+                    var tag = Ui.Text(Ui.Box(tile, 8, 240, 220, 44), poster.Tagline, TextRole.Caption, T.TextSoft);
+                    tag.gameObject.name = "Tagline";
+                    Typography.Italic(tag);
+                }
+                Ui.Text(oldTile ? Ui.Box(tile, 8, 292, 220, 36) : Ui.Box(tile, 8, 288, 220, 40), line, TextRole.Caption, T.Text).supportRichText = true;
                 if (unlocked)
                 {
                     var id = poster?.Id ?? Posters.Emblem;
@@ -1024,7 +1039,8 @@ namespace YgoCampaign.Game
             Ui.Image(preview, T.PanelDeep).raycastTarget = false;
             var art = Ui.Placed("Art", preview, new Vector2(0, 90), new Vector2(240, 320));
             art.localScale = Vector3.one * 0.8f;
-            if (Posters.Current(_state.Circuits, profile) is Poster poster) PosterView.Create(art, poster, Vector2.zero, tagline: false);
+            // (JAK-191: the scale passed, so the title keeps the floor as drawn and a long one is cut with "…".)
+            if ((DebugPreviewPoster ?? Posters.Current(_state.Circuits, profile)) is Poster poster) PosterView.Create(art, poster, Vector2.zero, tagline: false, scale: 0.8f);
             else EmblemTile(art);
             var you = Ui.Text(Ui.Box(preview, 20, 400, 300, 44), "You", TextRole.Heading, T.Text, TextAnchor.MiddleCenter);
             Typography.Strong(you);
@@ -1084,6 +1100,18 @@ namespace YgoCampaign.Game
             ShowLocker();
             return Posters.Unlocked(_state.Circuits, _state.Profile!).Count;
         }
+
+        /// <summary>The scale of a poster on a Locker tile (JAK-191; its tagline sits on the tile, under it).</summary>
+        internal const float LockerPosterScale = 0.6f;
+
+        /// <summary>For checks (JAK-191 mutant "oldtile"): the Locker's tiles as before, the tagline on the paper at 0.68.</summary>
+        public static bool DebugOldLockerTile;
+
+        /// <summary>For checks: the posters the Locker's Posters tab shows instead of the save's (null: the save's).</summary>
+        public static List<Poster>? DebugLockerPosters;
+
+        /// <summary>For checks: the poster the Titles tab's plate preview shows instead of the one on your plate (null: yours).</summary>
+        public static Poster? DebugPreviewPoster;
 
         /// <summary>For automated checks: the Locker on its Mats tab (false: its Posters tab).</summary>
         public void DebugLockerMats(bool on)

@@ -108,13 +108,33 @@ namespace YgoCampaign.Game
         {
             var inPack = faces.Where(InPackSlot).ToList();
             if (inPack.Count < PackCatalog.PackSize) return $"{inPack.Count} faces in the pack's slots";
+            // `-facemutant wrongmark` (JAK-189): the first mark on screen made wrong ("R" shown as "UR", any other as "R"), so the
+            // row must fail; `-facemutant nomark`: the first mark hidden.
+            if (FaceMutant is "wrongmark" or "nomark"
+                && inPack.Select(f => f.transform.Find("RarityMark")).FirstOrDefault(m => m != null && m.gameObject.activeInHierarchy) is Transform first)
+            {
+                if (FaceMutant == "nomark") first.gameObject.SetActive(false);
+                else if (first.GetComponentInChildren<Text>() is Text t) t.text = t.text == "R" ? "UR" : "R";
+                Debug.Log($"face audit: MUTANT \"{FaceMutant}\" applied to the pack's first rarity mark");
+            }
             var marks = RarityMarks(inPack);
             return ok(marks) ? null : $"rarity marks \"{string.Join(" ", marks)}\", wanted {wanted}";
         }
 
+        /// <summary>`-facemutant &lt;name&gt;`'s name ("" without one): wrongmark, nomark (<see cref="PackMarks"/>).</summary>
+        private static string FaceMutant
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-facemutant");
+                return at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
+            }
+        }
+
         /// <summary>
-        /// For an opened pack: the marks its Rare-and-up cards should wear, read from each slot's rarity caption (the shop's
-        /// "Rarity" line under the card), sorted.
+        /// For an opened pack: the marks its Rare-and-up cards should wear, read from each slot's rarity pill (the shop's
+        /// "Pill" under a Rare or better since the pack reveal's redesign, be033e5; it was a "Rarity" caption before), sorted.
         /// </summary>
         private static List<string> CaptionMarks(List<FaceTag> faces)
         {
@@ -123,7 +143,7 @@ namespace YgoCampaign.Game
             {
                 var slot = face.transform.parent;
                 while (slot != null && slot.name != "Slot") slot = slot.parent;
-                var caption = slot?.Find("Rarity")?.GetComponent<Text>();
+                var caption = (slot?.Find("Pill") ?? slot?.Find("Rarity"))?.GetComponentInChildren<Text>();
                 var said = caption == null ? "" : System.Text.RegularExpressions.Regex.Replace(caption.text, "<[^>]+>", "").Trim();
                 foreach (Ygo.Engine.Data.Rarity r in Enum.GetValues(typeof(Ygo.Engine.Data.Rarity)))
                     if (Ygo.Engine.Data.Rarities.Name(r) == said && r >= Ygo.Engine.Data.Rarity.Rare) marks.Add(CardFace.RarityShort(r));

@@ -1228,6 +1228,8 @@ namespace YgoCampaign.Game
         public int DebugReveals { get; private set; }
         /// <summary>For checks: the reveal's sweeps started (one per reveal, with motion and foils on).</summary>
         public int DebugGusSweeps { get; private set; }
+        /// <summary>For `-albummutant nosweep` (JAK-162): no reveal sweep on Gus's keepsake and no luster on a Road pocket.</summary>
+        internal static bool DebugNoSweep;
         /// <summary>The cover key of Gus's keepsake slab (in the Album's reserved range).</summary>
         private const uint GusSweepKey = CardFoil.AlbumKeys | 0xFF00;
         public bool DebugRevealing => _revealAt >= 0;
@@ -1292,7 +1294,7 @@ namespace YgoCampaign.Game
                 BindGusPart(g);
                 // The keepsake's arrival: the Album's sweep over the slab's card (not with foils off or reduced motion).
                 var keep = GusKeepsake;
-                if (keep != null && CardFoil.Mode != CardFoil.Display.Off && !FxSettings.ReducedMotion)
+                if (keep != null && CardFoil.Mode != CardFoil.Display.Off && !FxSettings.ReducedMotion && !DebugNoSweep)
                 {
                     var color = CardFoil.PrizeColor(keep.Rarity);
                     color.a = Mathf.Max(0.18f, CardFoil.SweepStrength(keep.Rarity));

@@ -895,7 +895,9 @@ namespace YgoCampaign.Game
                 chip.supportRichText = true;
                 if (l.Copy.IsSlab) Ui.Image(Ui.Box(tile, 24, 104, 82, 18), Ui.Hex("#EFE6D2")).transform.SetSiblingIndex(chip.transform.GetSiblingIndex());
                 // One line at the floor, cut with "…" (two don't fit over the price at 14; the tile shows the card).
-                Ui.OneLine(Ui.Text(Ui.Box(tile, 4, 123, 122, 26), info?.Name ?? "", TextRole.Caption, Color.white));
+                var nameText = Ui.Text(Ui.Box(tile, 4, 123, 122, 26), info?.Name ?? "", TextRole.Caption, Color.white);
+                nameText.gameObject.name = "ListingName";
+                if (!DebugNoNameCut) Ui.OneLine(nameText);
                 Typography.Strong(Ui.Text(Ui.Box(tile, 4, 150, 122, 18), l.Sold ? "SOLD" : $"{l.Price:N0} DP", TextRole.Caption, l.Sold ? Ui.Hex("#8A8F9A") : Ui.Hex("#FFC940")));
                 if (l.Sold) tile.gameObject.AddComponent<CanvasGroup>().alpha = 0.4f;
                 var pick = l;
@@ -1154,6 +1156,21 @@ namespace YgoCampaign.Game
         {
             _listing = _state.MarketListings().FirstOrDefault(l => UsedMarket.Blocked(Profile, l) == null);
             Show(Tab.Used);
+        }
+
+        /// <summary>
+        /// For checks (JAK-191 mutant "nocut"): the listings' names are not cut to one line, so a long name wraps inside its
+        /// box and loses characters; the campaign check's staged longest name must then fail the text rule.
+        /// </summary>
+        public static bool DebugNoNameCut;
+
+        /// <summary>For checks: the name line on the listing in <paramref name="slot"/>'s tile (null: none drawn).</summary>
+        public Text? DebugListingName(int slot)
+        {
+            var listings = _state.MarketListings();
+            int at = listings.FindIndex(l => l.Slot == slot);
+            var names = _list.GetComponentsInChildren<Text>().Where(t => t.gameObject.name == "ListingName").ToList();
+            return at >= 0 && at < names.Count ? names[at] : null;
         }
 
         /// <summary>For checks: selects a listing by its slot.</summary>

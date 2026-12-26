@@ -17,9 +17,15 @@ namespace YgoCampaign.Game
         /// <summary>Card data for the plain cards' windows (set once at start; posters are built without it).</summary>
         public static ICardDataProvider? Cards { get; set; }
 
-        /// <summary>Builds the poster at full size, centered at <paramref name="center"/>; scale the result to shrink it.</summary>
-        public static RectTransform Create(Transform parent, Poster poster, Vector2 center, float tilt = -3f, bool tagline = true)
+        /// <summary>
+        /// Builds the poster at full size, centered at <paramref name="center"/>; scale the result to shrink it.
+        /// <paramref name="scale"/>: the scale the caller draws it at (1: full size). Under 1 the title's least size grows to
+        /// keep it at the floor at 1080 as drawn (JAK-191), and a title too long for its band at that size is cut with "…".
+        /// </summary>
+        public static RectTransform Create(Transform parent, Poster poster, Vector2 center, float tilt = -3f, bool tagline = true, float scale = 1f)
         {
+            // The least size, in the poster's own units, that draws at the floor once scaled.
+            int least = scale < 1f ? Mathf.CeilToInt(UiTheme.Floor / scale - 0.001f) : UiTheme.Floor;
             var root = Ui.Placed("Poster", parent, center, Size);
             root.localRotation = Quaternion.Euler(0, 0, tilt);
             var ink = Ui.Hex(poster.Ink);
@@ -41,9 +47,10 @@ namespace YgoCampaign.Game
             var title = Ui.Text(Ui.Placed("Title", root, new Vector2(0, 128), new Vector2(210, 42)), poster.Title.ToUpperInvariant(), TextRole.Heading, Ui.Hex("#FBF6EA"));
             Typography.Strong(title);
             title.resizeTextForBestFit = true;
-            title.resizeTextMinSize = UiTheme.Floor;
-            title.resizeTextMaxSize = UiTheme.Size(TextRole.Heading);
+            title.resizeTextMinSize = least;
+            title.resizeTextMaxSize = Mathf.Max(least, UiTheme.Size(TextRole.Heading));
             title.raycastTarget = false;
+            if (scale < 1f) Ui.OneLine(title);
 
             // An ink-only poster (Card 0: the Road's Pilot's Log milestones) has no artwork: its ink band and title only, and
             // a quiet wash of its ink where a picture would be. No card face is asked for.
@@ -78,8 +85,8 @@ namespace YgoCampaign.Game
                 var line = Ui.Text(Ui.Placed("Tagline", root, new Vector2(0, -142), new Vector2(222, 36)), poster.Tagline, TextRole.Caption, Ui.Hex("#4A4034"));
                 Typography.Italic(line);
                 line.resizeTextForBestFit = true;
-                line.resizeTextMinSize = UiTheme.Floor;
-                line.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
+                line.resizeTextMinSize = least;
+                line.resizeTextMaxSize = Mathf.Max(least, UiTheme.Size(TextRole.Caption));
                 line.raycastTarget = false;
             }
 

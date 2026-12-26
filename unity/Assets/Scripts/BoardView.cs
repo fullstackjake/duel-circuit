@@ -129,7 +129,13 @@ namespace YgoCampaign.Game
             if (characterId == "you")
             {
                 // Your poster (picked in the Locker), else the emblem, standing in the screen with its foot behind the divider.
-                if (YourPoster?.Invoke() is Poster poster) PosterView.Create(plate, poster, L(192, 158), tagline: false).localScale = Vector3.one * 0.85f;
+                // (JAK-191: the scale it draws at, its own 0.85 times the plate's against its canvas, so the title keeps the floor.)
+                if (YourPoster?.Invoke() is Poster poster)
+                {
+                    var plateRoot = plate.GetComponentInParent<Canvas>() is Canvas plateCanvas && plateCanvas.rootCanvas.transform.lossyScale.y > 0 ? plateCanvas.rootCanvas.transform : null;
+                    float plateRel = plateRoot != null ? plate.lossyScale.y / plateRoot.lossyScale.y : 1f;
+                    PosterView.Create(plate, poster, L(192, 158), tagline: false, scale: 0.85f * plateRel).localScale = Vector3.one * 0.85f;
+                }
                 else Emblem(plate, L(194, 150));
             }
             else if (string.IsNullOrEmpty(characterId) || PlaceFace(plate, characterId, player) is not RawImage face)
