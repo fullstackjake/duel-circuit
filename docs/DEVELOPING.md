@@ -1169,8 +1169,11 @@ time shown to be lost after the turn was due, inside the frame the turn came in.
 `Time.unscaledTime` and turns in the first frame that starts once its pause is over, so the credit counts only from
 when the turn was due to the end of that frame, never more than that stretch: an honest gap's remaining pacing then reads
 about its nominal, never 0. Frames are stamped at their start by a player-loop step right after
-`TimeUpdate.WaitForLastPresentationAndUpdateTime` (where Unity sets the frame's time); the first frame of a log is not
-(the log starts mid-frame), so a gap ending in it is judged a little harder. What counts, after the turn was due: the
+`TimeUpdate.WaitForLastPresentationAndUpdateTime` (where Unity sets the frame's time); a log's first frame began before it
+did, so the check records one frame before starting the reveal, and every frame a turn comes in has a start stamp (a gap
+whose frame has none says so in its line: its credit may be short). The line also gives the reveal's clock against the
+stamps: `Time.unscaledTime` is not the wall clock frame by frame (under load, frames apart by up to about 90 ms), which
+is why the credit is capped by both. What counts, after the turn was due: the
 check's own work in that frame, timed (every step of its screenshot coroutine, and Unity's capture via two player-loop
 steps around `PostLateUpdate.UpdateCaptureScreenshot`; or a mutant's block), at most 2 gaps; and machine load, at most
 3 gaps: the time a lowest-priority spare thread, sleeping 5 ms at a time, was kept waiting for a core (its wakes over

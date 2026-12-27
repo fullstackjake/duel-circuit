@@ -152,6 +152,9 @@ namespace YgoCampaign.Game
                     slowReveal = false;
                 }
                 int PlainTurned() => _shop.DebugTurnOrder.Count(i => !hits[i]);
+                // (One frame of recording first: the log's first frame began before it, so it has no start stamp; every frame
+                // a turn comes in from here on has one.)
+                yield return null;
                 _shop.DebugStartRevealAll();
                 float started = Time.unscaledTime, spotAlpha = -1, spotScale = -1, popMax = 0;
                 (string text, string color) bigName = ("", "");
@@ -360,6 +363,7 @@ namespace YgoCampaign.Game
                     // the check made is told from the reveal's own; the lower bounds can't be hurt by a slow frame.)
                     var frameLog5 = new FrameLog();
                     StartCoroutine(frameLog5.Record());
+                    yield return null; // (as above: the reveal starts in a frame stamped at its start)
                     _shop.DebugStartRevealAll();
                     yield return Until(() => !_shop.DebugMomentRunning, 12);
                     frameLog5.Stop = true;

@@ -430,6 +430,7 @@ namespace YgoCampaign.Game
             public bool Stop;
             /// <summary>Frames logged without a stamp from their start (the first one, where the log began mid-frame).</summary>
             public int Unstamped;
+            public readonly HashSet<float> UnstampedAt = new HashSet<float>();
             public FrameLog() => CaptureClock.Install();
             public IEnumerator Record()
             {
@@ -442,7 +443,7 @@ namespace YgoCampaign.Game
                         // (The frame's start, from the player-loop step right after Unity sets the frame's time, when there is
                         // one: a frame's time is its start, and a turn can only be late by what happened since the last one.)
                         bool started = CaptureClock.StartedAt == Time.frameCount;
-                        if (!started) Unstamped++;
+                        if (!started) { Unstamped++; UnstampedAt.Add(Time.unscaledTime); }
                         Stamp[Time.unscaledTime] = started ? CaptureClock.StartStamp : Stopwatch.GetTimestamp();
                         Cpu[Time.unscaledTime] = started ? CaptureClock.StartCpu : ThreadCpuMs();
                     }
@@ -633,7 +634,10 @@ namespace YgoCampaign.Game
                 else if (canOwn && gaps[i] - Math.Min(cap, ownS) < most) useOwn = true;
                 else if (canLoad && canOwn && gaps[i] - Math.Min(cap, loadS + ownS) < most) useLoad = useOwn = true;
                 double credit = Math.Min(cap, (useLoad ? loadS : 0) + (useOwn ? ownS : 0));
-                string seen = $"the frame it came in {frame * 1000:0} ms ({d * 1000:0} ms stamped), the turn due {intoFrame * 1000:0} ms into it"
+                bool noStart = frames.UnstampedAt.Contains(prev) || frames.UnstampedAt.Contains(at);
+                string byStamps = frames.Stamp.TryGetValue(from, out var tf) ? $", {(t1 - tf) * 1000 / f:0} ms by the stamps" : "";
+                string seen = $"{(noStart ? "its frame has no start stamp, so the credit may be short; " : "")}"
+                              + $"the frame it came in {frame * 1000:0} ms ({d * 1000:0} ms stamped), the turn due {intoFrame * 1000:0} ms into it"
                               + $"{(what != null ? $", after the check's own {what} timed at {ownAll * 1000:0} ms ({ownS * 1000:0} ms after the turn was due)" : "")}, "
                               + $"spare thread late by {worst:0} ms (kept waiting {lost * 1000:0} ms after the turn was due), the main thread ran {(double.IsNaN(ran) ? "?" : ran.ToString("0"))} ms";
                 if (useLoad || useOwn)
@@ -646,11 +650,22 @@ namespace YgoCampaign.Game
                     continue;
                 }
                 ok = false;
-                note += $"; gap {i + 1} ({gaps[i]:0.00} s) not excused ({seen}; at most {Math.Min(cap, (canLoad ? loadS : 0) + (canOwn ? ownS : 0)) * 1000:0} ms creditable"
+                note += $"; gap {i + 1} ({gaps[i]:0.00} s{byStamps}) not excused ({seen}; at most {Math.Min(cap, (canLoad ? loadS : 0) + (canOwn ? ownS : 0)) * 1000:0} ms creditable"
                         + $"{(ownS > 0 && !canOwn ? ", already " + MostOwnExcused + " excused for the check's work" : "")}"
                         + $"{(loadS > 0 && !canLoad ? ", already " + MostLoadExcused + " excused for load" : "")})";
             }
-            note += $" (spare thread: worst {frames.Spare.Worst:0} ms late{(CaptureClock.Installed ? "" : "; the screen capture not timed")}{(!CaptureClock.StartsStamped ? "; frame starts not stamped" : frames.Unstamped > 1 ? $"; {frames.Unstamped} frames not stamped at their start" : "")})";
+            // The reveal's clock (Time.unscaledTime) against the Stopwatch stamps, over the frames stamped at their start.
+            var st = frames.Times.Where(x => !frames.UnstampedAt.Contains(x) && frames.Stamp.ContainsKey(x)).ToList();
+            double clockS = 0, stampS = 0, off = 0;
+            for (int k = 1; k < st.Count; k++)
+            {
+                double c = st[k] - st[k - 1], w = (frames.Stamp[st[k]] - frames.Stamp[st[k - 1]]) / f;
+                clockS += c;
+                stampS += w;
+                off = Math.Max(off, Math.Abs(c - w));
+            }
+            note += $" (the reveal's clock {clockS:0.00} s against {stampS:0.00} s stamped, frames apart by up to {off * 1000:0} ms;";
+            note += $" spare thread: worst {frames.Spare.Worst:0} ms late{(CaptureClock.Installed ? "" : "; the screen capture not timed")}{(!CaptureClock.StartsStamped ? "; frame starts not stamped" : frames.Unstamped > 1 ? $"; {frames.Unstamped} frames not stamped at their start" : "")})";
             return (ok, note);
         }
     }
