@@ -525,6 +525,7 @@ namespace YgoCampaign.Game
         private void Update()
         {
             if (DuelController.HoldUntilLaunched("PadFocus.Update")) return; // JAK-197: not while DuelController.Start is still building the game
+            if (!DuelController.InputReady) return; // nor while the loading screen fades, nor before every button was let go once
             Cost.Restart();
             UpdateFocus();
             double ms = Cost.Elapsed.TotalMilliseconds;

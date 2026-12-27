@@ -13,8 +13,13 @@ namespace YgoCampaign.Game
     /// <para>DuelController.Start (a coroutine) shows it first, moves the bar after each step of launch and finishes it when the
     /// game is built. Needs no card data and no card pictures: the logo (GameLogo, as the title draws it) and the UI's fonts
     /// only. Unscaled time throughout: checks run the game at high speed. A full-window image under everything blocks the
-    /// pointer while it is up. Keys: the screens under it are all closed during launch; BoardView, PadFocus and ControllerSupport
-    /// (the components that read keys or the pad with nothing open) hold their Updates until DuelController.Launched.</para>
+    /// pointer while it is up, through the fade too. Keys: the screens under it are all closed during launch; BoardView, PadFocus
+    /// and ControllerSupport (the components that read keys or the pad with nothing open) hold their Updates until
+    /// DuelController.Launched, and the title and PadFocus act on nothing until <see cref="DuelController.InputReady"/> (this
+    /// screen gone and every key and button let go once).</para>
+    /// <para>On top every frame: Unity can draw a screen-space canvas made during a frame after this one for that frame (the
+    /// board's canvas, made in "board built", was drawn over it: Canvas.renderOrder 1 against this one's 0). LateUpdate sets
+    /// its sortingOrder again, which makes Unity sort the canvases before it draws.</para>
     /// <para>If a step of launch throws, <see cref="Fail"/> keeps it up with one line saying the game could not start and where
     /// the log is; Esc (or the window's close button) quits.</para>
     /// </summary>
@@ -36,10 +41,21 @@ namespace YgoCampaign.Game
         private readonly List<string> _steps = new List<string>();
 
         // ---- For -startupcheck (static: the screen is gone by the time the check reads them) ----
-        /// <summary>"noload" (-startupmutant): the screen is built but never drawn.</summary>
+        /// <summary>"noload" (-startupmutant): the screen is built but not drawn until the first step of launch is done (the
+        /// "on screen before the first step" row must fail; the rows after it still see a screen).</summary>
         private static readonly bool NoLoadMutant = StartupLog.HasMutant("noload");
         /// <summary>"nofill" (-startupmutant): Finish doesn't draw the full bar (the "full at Finish" row must fail).</summary>
         private static readonly bool NoFillMutant = StartupLog.HasMutant("nofill");
+        /// <summary>"peek" (-startupmutant): for the one frame "board built" is drawn in, the screen is sorted under the board,
+        /// Visible staying true (the pixels row must fail).</summary>
+        private static readonly bool PeekMutant = StartupLog.HasMutant("peek");
+        /// <summary>"earlyclicks" (-startupmutant): Finish lets the pointer through at once, as before (the fade row must fail).</summary>
+        private static readonly bool EarlyClicksMutant = StartupLog.HasMutant("earlyclicks");
+        /// <summary>-startupcheck: each drawn frame's pixels are read (<see cref="DebugPixels"/>); never in a player's launch.</summary>
+        private static readonly bool ReadPixelsOn = ArgAfter("-startupcheck") != null;
+        /// <summary>Per drawn frame read (each new fill, the first included): its fill and what was wrong ("" if it was the
+        /// loading screen: the corners and a strip above the logo in the background colour).</summary>
+        internal static readonly List<(float fill, string wrong)> DebugPixels = new List<(float, string)>();
         /// <summary>The fill the bar was drawn at (its rect) on the first frame to end after Finish; -1 before.</summary>
         internal static float DebugFillDrawnAtFinish { get; private set; } = -1;
         /// <summary>A failed launch: the line shown in place of "Loading" (null while launch hasn't failed).</summary>
@@ -53,9 +69,9 @@ namespace YgoCampaign.Game
         internal static int DebugBackward { get; private set; }
         /// <summary>Every progress Set was asked for, in order.</summary>
         internal static readonly List<float> DebugRequested = new List<float>();
-        /// <summary>The bar's fill when Finish was called (-1 before); the different fills drawn at a frame's end.</summary>
+        /// <summary>The bar's fill when Finish was called (-1 before); the different fills drawn at a frame's end, in order.</summary>
         internal static float DebugFillAtFinish { get; private set; } = -1;
-        internal static readonly HashSet<float> DebugDrawnFills = new HashSet<float>();
+        internal static readonly List<float> DebugDrawnFills = new List<float>();
         /// <summary>Time.realtimeSinceStartup when the screen went (faded out, or taken away by Remove); -1 while it is up.</summary>
         internal static float DebugGoneRealtime { get; private set; } = -1;
         /// <summary>The steps of the last screen, kept after it is gone.</summary>
@@ -82,6 +98,7 @@ namespace YgoCampaign.Game
             DebugMoves = DebugBackward = 0;
             DebugRequested.Clear();
             DebugDrawnFills.Clear();
+            DebugPixels.Clear();
             DebugFillAtFinish = DebugGoneRealtime = DebugFillDrawnAtFinish = -1;
             DebugFailedLine = null;
             screen.StartCoroutine(screen.WatchFrames());
@@ -98,6 +115,7 @@ namespace YgoCampaign.Game
             if (progress > _fill) DebugMoves++;
             _fill = progress;
             Draw();
+            if (NoLoadMutant && !_failed) _canvas.enabled = true;
         }
 
         /// <summary>Fills the bar, fades out over <paramref name="seconds"/> (unscaled time) and destroys itself.</summary>
@@ -108,9 +126,12 @@ namespace YgoCampaign.Game
             _fill = 1;
             if (!NoFillMutant) Draw();
             DebugFillAtFinish = _fill;
-            // What is under it takes the pointer at once: a check's first click must not land on a fading screen.
-            foreach (var g in GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
-            _group.blocksRaycasts = false;
+            // The pointer stays blocked through the fade: a click made while it shows mustn't land on the title under it.
+            if (EarlyClicksMutant)
+            {
+                foreach (var g in GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
+                _group.blocksRaycasts = false;
+            }
             _fadeSeconds = Mathf.Max(0, seconds);
             if (_fadeSeconds > 0) return; // (the fade starts with the next frame: this one may have been long, see Update)
             DebugGoneRealtime = Time.realtimeSinceStartup;
@@ -177,6 +198,18 @@ namespace YgoCampaign.Game
             Destroy(gameObject);
         }
 
+        private int _peekFrame = -1;
+
+        /// <summary>Sorted on top again each frame it shows (see the class notes): after this frame's steps, before it is drawn.</summary>
+        private void LateUpdate()
+        {
+            if (_canvas == null || !_canvas.enabled) return;
+            if (PeekMutant && _peekFrame < 0 && _steps.Contains("board built")) _peekFrame = Time.frameCount;
+            if (_peekFrame == Time.frameCount) { _canvas.sortingOrder = -1; return; }
+            _canvas.sortingOrder = SortOrder - 1;
+            _canvas.sortingOrder = SortOrder;
+        }
+
         private void OnDestroy()
         {
             if (DebugGoneRealtime < 0) DebugGoneRealtime = Time.realtimeSinceStartup;
@@ -196,7 +229,12 @@ namespace YgoCampaign.Game
                 if (_finishing && DebugFillDrawnAtFinish < 0) DebugFillDrawnAtFinish = drawn;
                 if (!Visible || _current != this) continue;
                 if (DebugFirstDrawnMarks < 0) DebugFirstDrawnMarks = StartupLog.Marks.Count;
-                if (DebugDrawnFills.Add(drawn) && ShotFolder != null) SaveShot(drawn);
+                if (!DebugDrawnFills.Contains(drawn))
+                {
+                    DebugDrawnFills.Add(drawn);
+                    if (ReadPixelsOn) DebugPixels.Add((drawn, WrongPixels()));
+                    if (ShotFolder != null) SaveShot(drawn);
+                }
                 if (_failed && !_failShot && ShotFolder != null) { _failShot = true; SaveShot(-1); } // (the failed launch's line, once)
             }
         }
@@ -213,6 +251,44 @@ namespace YgoCampaign.Game
             var args = System.Environment.GetCommandLineArgs();
             int at = System.Array.IndexOf(args, flag);
             return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        }
+
+        private static Texture2D? _probe;
+
+        /// <summary>
+        /// The frame as drawn (at its end, before it is shown): "" if the four corners and a strip above the logo are the
+        /// background colour (each channel within 6 of #1F1F20), else what wasn't. 16x16 at each corner (2% in) and 160x8 at
+        /// 8% from the top.
+        /// </summary>
+        private static string WrongPixels()
+        {
+            int w = Screen.width, h = Screen.height;
+            if (w < 64 || h < 64) return $"window too small to read ({w}x{h})";
+            _probe ??= new Texture2D(160, 16, TextureFormat.RGB24, false);
+            var wrong = new List<string>();
+            int inX = w / 50, inY = h / 50;
+            void Region(string name, int x, int y, int rw, int rh)
+            {
+                _probe.ReadPixels(new Rect(x, y, rw, rh), 0, 0, false); // (screen space: from the bottom left)
+                var px = _probe.GetPixels32();
+                Color32 bg = Background;
+                for (int j = 0; j < rh; j++)
+                    for (int i = 0; i < rw; i++)
+                    {
+                        var c = px[j * _probe.width + i];
+                        if (Mathf.Abs(c.r - bg.r) > 6 || Mathf.Abs(c.g - bg.g) > 6 || Mathf.Abs(c.b - bg.b) > 6)
+                        {
+                            wrong.Add($"{name} ({c.r}, {c.g}, {c.b})");
+                            return;
+                        }
+                    }
+            }
+            Region("bottom left", inX, inY, 16, 16);
+            Region("bottom right", w - inX - 16, inY, 16, 16);
+            Region("top left", inX, h - inY - 16, 16, 16);
+            Region("top right", w - inX - 16, h - inY - 16, 16, 16);
+            Region("above the logo", w / 2 - 80, h - h * 8 / 100 - 8, 160, 8);
+            return string.Join(", ", wrong);
         }
 
         private static void SaveShot(float fill)
@@ -286,7 +362,7 @@ namespace YgoCampaign.Game
             _word = Ui.Text(Ui.Placed("Word", root, new Vector2(0, barY - 54), new Vector2(1600, 60)), "Loading", TextRole.Body, new Color(1, 1, 1, 0.6f));
             _word.alignment = TextAnchor.UpperCenter;
 
-            if (NoLoadMutant) _canvas.enabled = false; // (the check's mutant: never drawn)
+            if (NoLoadMutant) _canvas.enabled = false; // (the check's mutant: drawn only from the first Set)
         }
     }
 }

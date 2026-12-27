@@ -100,6 +100,14 @@ namespace YgoCampaign.Game
         /// hold their Updates until it is true, through <see cref="HoldUntilLaunched"/>; they ran none during Start before JAK-197).
         /// </summary>
         public static bool Launched { get; private set; }
+        /// <summary>
+        /// Input may act (JAK-197): launch is done, the loading screen is gone (faded out) and every key, mouse button and
+        /// controller button was let go once since. Until then the title and PadFocus act on nothing, so a key pressed or held
+        /// while loading can't choose a title item. Set once per launch, in Update.
+        /// </summary>
+        public static bool InputReady { get; private set; }
+        /// <summary>`-startupmutant earlykeys`: InputReady is true as soon as launch is done (the check's keys row must fail).</summary>
+        private static readonly bool EarlyKeysMutant = StartupLog.HasMutant("earlykeys");
         /// <summary>`-startupmutant noguard`: every guard lets its Update run before the game is built (the check's row must fail).</summary>
         private static readonly bool NoGuardMutant = StartupLog.HasMutant("noguard");
         /// <summary>`-startupmutant backward`: one step's Set goes backward (the check's row must fail).</summary>
@@ -127,7 +135,10 @@ namespace YgoCampaign.Game
             StartupLog.Mark("DuelController.Start"); // JAK-108: where launch time goes (StartupLog)
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // keep the duel going while another window has focus
-            _started = Launched = false;
+            _started = Launched = InputReady = false;
+#if ENABLE_INPUT_SYSTEM
+            if (StartupKeysProbeWanted()) StartCoroutine(StartupKeysProbe()); // (-startupcheck: keys pressed while loading)
+#endif
             LoadingCall("Show", () => _loading = LoadingScreen.Show());
             // The steps of launch, one frame between some of them (the loading screen drawn before the first heavy step). Unity's
             // API runs on this thread only, so the work can't move to a worker; what we can do is draw between steps. A step that
@@ -201,6 +212,25 @@ namespace YgoCampaign.Game
         {
             LoadingCall("Finish", () => _loading!.Finish());
             _started = Launched = true;
+        }
+
+        /// <summary>No key, mouse button or controller button is down (on any enabled device).</summary>
+        private static bool NothingHeld()
+        {
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+            {
+                if (!device.enabled) continue;
+                if (device is UnityEngine.InputSystem.Keyboard k && k.anyKey.isPressed) return false;
+                if (device is UnityEngine.InputSystem.Mouse m && (m.leftButton.isPressed || m.rightButton.isPressed || m.middleButton.isPressed)) return false;
+                if (device is UnityEngine.InputSystem.Gamepad g)
+                    foreach (var control in g.allControls)
+                        if (control is UnityEngine.InputSystem.Controls.ButtonControl b && !b.synthetic && b.isPressed) return false;
+            }
+            return true;
+#else
+            return !Input.anyKey;
+#endif
         }
 
         /// <summary>DuelController.Start's steps (JAK-197: one frame yielded where the bar moves by a visible step; Start drives them).</summary>
@@ -3361,6 +3391,10 @@ namespace YgoCampaign.Game
         {
             // JAK-197: nothing here while Start is still building the game (it yields frames for the loading screen).
             if (HoldUntilLaunched("DuelController.Update")) return;
+            // (A stuck key or a worn controller mustn't keep the title shut: 2 s after the screen went, input acts anyway; the
+            // title only acts on a fresh press, never on a key still held.)
+            if (!InputReady) InputReady = EarlyKeysMutant || (!LoadingScreen.Visible && (NothingHeld()
+                || (LoadingScreen.DebugGoneRealtime >= 0 && Time.realtimeSinceStartup - LoadingScreen.DebugGoneRealtime > 2)));
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Keyboard.current?.f12Key.wasPressedThisFrame == true) ToggleDevPanel();
 #else

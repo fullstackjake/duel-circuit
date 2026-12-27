@@ -25,9 +25,13 @@ namespace YgoCampaign.Game
     /// three-listing way except where it differs on purpose (each difference is named; mutant "triplelist").</item>
     /// <item>A missing folder, and on a Mac an unreadable one, lists as empty without throwing (mutant "nocatch"); the
     /// unreadable row is skipped, not failed, when chmod can't run.</item>
-    /// <item>JAK-197's loading screen: drawn while only the first mark was logged (mutant "noload"); the bar moved at least 8
-    /// times, each by at least 1%, and never backward (mutant "backward"); drawn full after Finish, read off its fill rect
-    /// (mutant "nofill"); gone within 1 s of "Start done"; every guarded Unity message (DuelController.Update, BoardView's
+    /// <item>JAK-197's loading screen: drawn while only the first mark was logged (mutant "noload": not drawn until the first step is done); the bar at least 8
+    /// new fills as drawn (its fill rect at each frame's end), each at least 1% on, and never backward (mutant "backward");
+    /// every drawn loading frame is the loading screen by its pixels, read back at the frame's end (mutant "peek": sorted under
+    /// the board for one frame, Visible still true); drawn full after Finish, read off its fill rect (mutant "nofill"); gone
+    /// within 1 s of "Start done"; keys pressed on a test keyboard while loading, on its last frame and held across its end
+    /// don't skip the title, and a fresh press once input is ready does (mutant "earlykeys"); the pointer is still blocked on
+    /// the frame after launch (mutant "earlyclicks"); every guarded Unity message (DuelController.Update, BoardView's
     /// Update and LateUpdate, PadFocus's Update and LateUpdate, ControllerSupport.Update) held at least once and never run
     /// early (mutant "noguard": every guard lets its body run). The marks-keep-real-time row compares every mark (mutant
     /// "scaledclock").</item>
@@ -129,24 +133,40 @@ namespace YgoCampaign.Game
             // (Counted in marks, not by a mark's name: the first heavy step's mark may be the one -startupmutant dropmark drops.)
             Report($"the loading screen was on screen before the first step of launch (first drawn with {drawnMarks} mark{(drawnMarks == 1 ? "" : "s")} logged: only \"{steps.FirstOrDefault()}\")",
                 drawnMarks == 1 && steps.FirstOrDefault() == "DuelController.Start");
+            // (The bar as drawn, its fill rect read at each frame's end, not only what was asked: the full bar of Finish aside.)
             var asked = LoadingScreen.DebugRequested;
+            var drawnFills = LoadingScreen.DebugDrawnFills.Where(f => f < 1).ToList();
             int backward = 0, moves = 0, small = 0;
             float shown = 0;
-            foreach (var a in asked)
+            foreach (var d in drawnFills)
             {
-                if (a < shown) { backward++; continue; }
-                if (a > shown) { moves++; if (a - shown < 0.01f - 1e-5f) small++; }
-                shown = a;
+                if (d < shown) { backward++; continue; }
+                if (d > shown) { moves++; if (d - shown < 0.01f - 1e-5f) small++; }
+                shown = d;
             }
-            Report($"the bar moved {moves} times (at least 8), each by at least 1% ({small} smaller), never backward ({backward} backward Sets), never full before Finish; "
-                   + $"asked: {string.Join(" ", asked.Select(a => a.ToString("0.###")))}",
+            Report($"the bar was drawn at {moves} new fills (at least 8), each at least 1% on ({small} smaller), never backward ({backward} drawn, "
+                   + $"{LoadingScreen.DebugBackward} backward Sets), never full before Finish; drawn: {string.Join(" ", drawnFills.Select(a => a.ToString("0.###")))}",
                 moves >= 8 && small == 0 && backward == 0 && LoadingScreen.DebugBackward == 0 && asked.All(a => a < 1));
+            // (Pixels, not flags: each drawn frame read back at its end. -startupmutant peek sorts it under the board for a frame.)
+            var pixels = LoadingScreen.DebugPixels;
+            var wrongFrames = pixels.Where(p => p.wrong != "").ToList();
+            Report($"every drawn loading frame is the loading screen by its pixels ({pixels.Count} frames read, at least 9: corners and a strip above the logo "
+                   + "#1F1F20 within 6" + (wrongFrames.Count == 0 ? ")" : $"; wrong: {string.Join("; ", wrongFrames.Select(p => $"fill {p.fill:0.##}: {p.wrong}"))})"),
+                pixels.Count >= 9 && wrongFrames.Count == 0);
             // (Read off the bar as drawn, its fill rect at the first frame's end after Finish: -startupmutant nofill leaves it short.)
             Report($"the bar was drawn full after Finish ({LoadingScreen.DebugFillDrawnAtFinish:0.###})", Mathf.Approximately(LoadingScreen.DebugFillDrawnAtFinish, 1));
             double goneAfter = doneAt >= 0 && LoadingScreen.DebugGoneRealtime >= 0 && real.Count == marks.Count
                 ? LoadingScreen.DebugGoneRealtime - real[doneAt] : -1;
             Report($"the loading screen was gone {goneAfter * 1000:0} ms after \"Start done\" (within 1 s), and isn't on screen now",
                 goneAfter >= 0 && goneAfter <= 1 && !LoadingScreen.Visible);
+#if ENABLE_INPUT_SYSTEM
+            for (float until = Time.realtimeSinceStartup + 10; _keysProbe == null && Time.realtimeSinceStartup < until;) yield return null;
+            var probe = _keysProbe ?? (-1, -1, false, "the probe didn't finish");
+            // (-startupmutant earlykeys: input acts as soon as launch is done; earlyclicks: Finish lets the pointer through at once.)
+            Report($"keys pressed while loading, on its last frame and held across its end don't act on the title ({probe.early} acted), "
+                   + $"and a fresh press once input is ready does ({probe.after})", probe.early == 0 && probe.after >= 1);
+            Report($"on the frame after launch the pointer still lands on the fading loading screen (under the window's middle: {probe.under})", probe.blocked);
+#endif
             var guarded = new List<string> { "DuelController.Update", "BoardView.Update", "BoardView.LateUpdate", "PadFocus.Update", "PadFocus.LateUpdate" };
 #if ENABLE_INPUT_SYSTEM
             guarded.Add("ControllerSupport.Update");
@@ -237,6 +257,74 @@ namespace YgoCampaign.Game
             yield return null;
             Application.Quit(bad == 0 ? 0 : 1);
         }
+
+#if ENABLE_INPUT_SYSTEM
+        /// <summary>The keys probe's results (null until it is done): the title's presses acted on before input was ready, after
+        /// it (a fresh press), whether the pointer was still blocked by the fading loading screen, and what was under it.</summary>
+        private static (int early, int after, bool blocked, string under)? _keysProbe;
+
+        private static bool StartupKeysProbeWanted() =>
+            Array.IndexOf(Environment.GetCommandLineArgs(), "-startupcheck") >= 0 && !StartupLog.HasMutant("throwstep");
+
+        /// <summary>
+        /// -startupcheck (JAK-197): keys pressed on a test keyboard while the loading screen shows. Down goes down and up on
+        /// alternate frames through launch; Space goes down at the end of the frame launch finished in (so the title, opened in
+        /// that frame, sees a fresh press on the next; a frame later when Down was still held, any-key needing all keys up first) and stays held until the screen has faded, then is let go. None of it may
+        /// skip the title; a fresh press once <see cref="InputReady"/> must (the keyboard reaches the title). On the frame after
+        /// launch the pointer at the window's middle must still land on the loading screen.
+        /// </summary>
+        private IEnumerator StartupKeysProbe()
+        {
+            _keysProbe = null;
+            TitleScreen.DebugPresses = 0;
+            var kb = InputSystem.AddDevice<Keyboard>("StartupProbeKeyboard");
+            var endOfFrame = new WaitForEndOfFrame();
+            bool down = false;
+            for (float until = Time.realtimeSinceStartup + 60; !Launched && Time.realtimeSinceStartup < until;)
+            {
+                yield return endOfFrame;
+                if (Launched) break;
+                down = !down;
+                InputSystem.QueueStateEvent(kb, down ? new KeyboardState(Key.DownArrow) : new KeyboardState());
+            }
+            // (A fresh press needs every key up on the frame before it, for the title's any-key: if Down is held, let it go and
+            // press a frame later, still while the screen fades.)
+            if (down)
+            {
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return null;
+                yield return endOfFrame;
+            }
+            InputSystem.QueueStateEvent(kb, new KeyboardState(Key.Space)); // (lands in the next frame: a fresh press)
+            yield return null;
+            yield return endOfFrame;
+            bool blocked = false;
+            string under = "nothing";
+            if (UnityEngine.EventSystems.EventSystem.current is UnityEngine.EventSystems.EventSystem es)
+            {
+                var hits = new List<UnityEngine.EventSystems.RaycastResult>();
+                es.RaycastAll(new UnityEngine.EventSystems.PointerEventData(es) { position = new Vector2(Screen.width / 2f, Screen.height / 2f) }, hits);
+                if (hits.Count > 0)
+                {
+                    under = hits[0].gameObject.name;
+                    blocked = hits[0].gameObject.GetComponentInParent<LoadingScreen>() != null && LoadingScreen.Visible;
+                }
+            }
+            for (float until = Time.realtimeSinceStartup + 3; LoadingScreen.Visible && Time.realtimeSinceStartup < until;) yield return null;
+            for (int i = 0; i < 5; i++) yield return null; // (held across the end)
+            InputSystem.QueueStateEvent(kb, new KeyboardState());
+            for (float until = Time.realtimeSinceStartup + 3; !InputReady && Time.realtimeSinceStartup < until;) yield return null;
+            for (int i = 0; i < 3; i++) yield return null;
+            int early = TitleScreen.DebugPresses;
+            InputSystem.QueueStateEvent(kb, new KeyboardState(Key.Space));
+            for (int i = 0; i < 3; i++) yield return null;
+            InputSystem.QueueStateEvent(kb, new KeyboardState());
+            yield return null;
+            int after = TitleScreen.DebugPresses - early;
+            InputSystem.RemoveDevice(kb);
+            _keysProbe = (early, after, blocked, under);
+        }
+#endif
 
         /// <summary>
         /// `-startupcheck &lt;folder&gt; -startupmutant throwstep` (JAK-197): a step of launch threw. The loading screen stays up with

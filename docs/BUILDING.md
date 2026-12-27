@@ -337,7 +337,8 @@ startup: done in 3572 ms; slowest: board built 1452 ms, sounds created 803 ms, c
 **Compare the second launch.** The first launch after an install or an update is often slower than the second: the
 disk is cold and Proton sets itself up. Launch twice and read the log of the second.
 
-On the Mac used for development a launch reads about 4.4 s in `Start` after about 0.1 s of engine start, with
+On the Mac used for development a launch reads about 4.4 s in `Start` with an empty save and about 5.6-6.2 s with a
+long-running campaign save and its settings, after about 0.1 s of engine start, with
 `board built` and `sounds created` the largest steps. That is one machine, not a target. (The example above is from
 before JAK-197: then the Unity splash held the engine start at about 2.1 s. The splash is off now, and the loading
 screen draws from the first frame; a `yields:` line says how long launch waited for those frames.)
