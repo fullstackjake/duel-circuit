@@ -1163,16 +1163,25 @@ first one only (the later two are logged), against the quiet limits (100, 150, 1
 when a calibration workload timed right before and after it, apart from the code under test, shows the machine loaded
 (its wall / CPU at least x1.3: it waited for a core), and then only if the section's own CPU time (macOS thread clock)
 fits the quiet limit: the ok line says `relaxed because loaded` with the numbers. With no such evidence, or no thread CPU clock (not macOS), the quiet limit
-holds. P3's pacing (Reveal all's plain cards, and the upper bounds of the hits' pacing row) excuses a long gap only on evidence from that same moment that the time went outside the reveal: the
-check's own work (the turn's frame at least 0.1 s, the frame before it marked as the check's screenshot or a block it put
-there; any number, and on a quiet machine this is the only excuse), or machine load (at most 3 gaps per reveal): the
-frames between the two turns that were at least 50 ms long and in which a lowest-priority spare thread, sleeping 5 ms at a time, was at least 40 ms late
-and the main thread ran at most 50 ms and at most half the frame by its own CPU clock add up to enough that the rest of
-the gap is within 0.15 s (`excused: machine load (spare thread late by X ms ...)`). A stall in the reveal's own code
-costs main-thread CPU, so it fails, quiet or loaded; a pause made of normal frames (`slowreveal`) fails too; a reveal
-that blocks the main thread without CPU through a long frame on a loaded machine would be excused. Mutants: `-pickermutant
+holds. P3's pacing (Reveal all's plain cards; and the hits' pacing row's commons and Super Rare gaps, each judged on
+its own call with its own limits) excuses a long gap only by time shown to be lost in the one frame the turn came in:
+the reveal keeps time by the wall clock, so no earlier frame can make a turn late. The frame runs from the previous
+frame's start to its own, both stamped by a player-loop step right after `TimeUpdate.WaitForLastPresentationAndUpdateTime`
+(where Unity sets the frame's time). What counts: the check's own work in
+that frame, timed (every step of its screenshot coroutine, and Unity's capture via two player-loop steps around
+`PostLateUpdate.UpdateCaptureScreenshot`; or a mutant's block), at most 2 gaps; and machine load, at most 3 gaps: the time
+a lowest-priority spare thread, sleeping 5 ms at a time, was kept waiting for a core inside that frame (its wakes over 2 ms late, outside the
+check's own work), when it was at least 40 ms late there and the main thread's other CPU in the frame was at most 50 ms
+and at most half of it, never more than the frame less those two. All of it together is never more than the frame's
+length by the reveal's own clock (Time.unscaledTime). The gap less what was credited must be within 0.15 s;
+the ok line names each excuse with its numbers. On a quiet machine the check's own work is in practice the only excuse:
+by measurement, not by code (it holds while the spare thread is never 40 ms late; quiet runs show at most 5 ms). The load
+excuse needs the macOS thread CPU clock: elsewhere (Windows) a loaded P3 still fails as before. A stall in the reveal's
+own code costs main-thread CPU, so it fails, quiet or loaded, also in the frame of the check's own shot; a pause made of
+more than one frame (`slowreveal`) is not credited. Still blind: a reveal that blocks the main thread without CPU through
+one long frame on a loaded machine. Mutants: `-pickermutant
 stuckwait|stall|throw|slowopen|slowopen5|slowwait` (`stall` with `-checkstall 15`, `throw` with `-checkprogress 20`),
-`-packmutant slowreveal|stallshot|stallreveal|throw` (`stallshot` is a control: its block is marked as the check's own, so P3 passes by design and says it excused it).
+`-packmutant slowreveal|stallshot|stallreveal|shotstall|throw` (`stallshot` is a control: its timed block is the check's own, so P3 passes by design and says it excused it; `shotstall` puts 300 ms of reveal CPU in the frame of the check's mid shot and must fail).
 
 Run the controller check the same way (it needs its own fresh `-mods` folder):
 

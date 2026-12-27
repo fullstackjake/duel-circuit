@@ -25,7 +25,9 @@ namespace YgoCampaign.Game
         /// starts it again 0.4 s later, normal frames between: a reveal that really pauses, which P3 must fail. `stallshot`
         /// sleeps the main thread 0.3 s once three plain cards have turned (a plain one still to come), marked as the check's
         /// own: P3 excuses it and says so. `stallreveal` spends 300 ms of the main thread's own CPU at the same point,
-        /// unmarked (as if the reveal's code stalled computing): P3 must fail, quiet or loaded. `throw`: the
+        /// unmarked (as if the reveal's code stalled computing): P3 must fail, quiet or loaded. `shotstall` spends the same
+        /// 300 ms in the frame of the check's own mid shot (taken between plain cards): only the shot's timed work may be
+        /// excused, so P3 must fail. `throw`: the
         /// pack rows' coroutine throws after P1; the guard's progress FAIL ends the run. "" without one.
         /// </summary>
         private static string PackMutant
@@ -180,11 +182,19 @@ namespace YgoCampaign.Game
                     }
                     popMax = Mathf.Max(popMax, _shop.DebugPopScales.DefaultIfEmpty(0).Max());
                     int spot = _shop.DebugSpotlight;
-                    if (!midShot && Time.unscaledTime - started > 0.3f)
+                    bool shotStall = PackMutant == "shotstall";
+                    if (!midShot && (shotStall ? PlainTurned() >= 3 && hits.Count(h => !h) > PlainTurned() : Time.unscaledTime - started > 0.3f))
                     {
                         midShot = true;
-                        frameLog.Mark("screenshot (pack-reveal-mid)");
-                        yield return shot("pack-reveal-mid");
+                        if (shotStall)
+                        {
+                            // -packmutant shotstall: the reveal stalls 300 ms of main-thread CPU in the frame of the check's own mid
+                            // shot (between two plain cards), unmarked: only the shot's own timed work may be excused.
+                            double cpu0 = ThreadCpuMs();
+                            var spin = System.Diagnostics.Stopwatch.StartNew();
+                            while (double.IsNaN(cpu0) ? spin.ElapsedMilliseconds < 300 : ThreadCpuMs() - cpu0 < 300) { }
+                        }
+                        yield return frameLog.Timed("screenshot (pack-reveal-mid)", shot("pack-reveal-mid"), capture: true);
                         continue;
                     }
                     if (!blockDone && (PackMutant == "stallshot" || PackMutant == "stallreveal") && PlainTurned() >= 3 && hits.Count(h => !h) > PlainTurned())
@@ -192,7 +202,7 @@ namespace YgoCampaign.Game
                         // Between two plain cards: a 0.3 s sleep marked as the check's own (stallshot), or 300 ms of the main
                         // thread's own CPU, unmarked (stallreveal: as if the reveal's code stalled computing).
                         blockDone = true;
-                        if (PackMutant == "stallshot") { frameLog.Mark("block (-packmutant stallshot)"); System.Threading.Thread.Sleep(300); }
+                        if (PackMutant == "stallshot") frameLog.Block("block (-packmutant stallshot)", () => System.Threading.Thread.Sleep(300));
                         else
                         {
                             double cpu0 = ThreadCpuMs();
@@ -209,8 +219,7 @@ namespace YgoCampaign.Game
                         spotScale = _shop.DebugScales[spot];
                         bigName = _shop.DebugBigName;
                         spotShot = true;
-                        frameLog.Mark("screenshot (pack-spotlight)");
-                        yield return shot("pack-spotlight");
+                        yield return frameLog.Timed("screenshot (pack-spotlight)", shot("pack-spotlight"), capture: true);
                         continue;
                     }
                     yield return null;
