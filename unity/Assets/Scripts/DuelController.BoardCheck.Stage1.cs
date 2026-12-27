@@ -272,9 +272,9 @@ namespace YgoCampaign.Game
                             else
                             {
                                 measured++;
-                                // JAK-98: over the portrait (born at plate (196, 150)): inside the plate and above the divider (plate
-                                // y 231), clear of the LP number, the name tab and the turn tag; "−10000" at its fitted size (at most 110,
-                                // its glyphs at most 330 plate units wide at rest).
+                                // JAK-98, JAK-192: low on the portrait (born at plate (196, 180)): inside the plate and above the divider
+                                // (plate y 231), clear of the LP number, the name tab and the turn tag; "−10000" at its fitted size (at most
+                                // 84, its glyphs at most 330 plate units wide at rest).
                                 var r = big[0].rect;
                                 var screen = new Rect(0, 0, Screen.width, Screen.height);
                                 var plate = _view.DebugFrameRect(p);
@@ -284,7 +284,7 @@ namespace YgoCampaign.Game
                                 int fitted = _view.DebugHitBirth(p).size;
                                 bool inPlate = r.xMin >= plate.xMin - 0.5f && r.xMax <= plate.xMax + 0.5f && r.yMin >= plate.yMin - 0.5f && r.yMax <= plate.yMax + 0.5f && r.yMin >= y231 - 0.5f;
                                 bool onScreen = screen.Contains(r.min) && screen.Contains(r.max);
-                                bool fits = fitted >= 44 && fitted <= 110 && width <= 331;
+                                bool fits = fitted >= 44 && fitted <= 84 && width <= 331;
                                 if (!inPlate || r.Overlaps(lp) || r.Overlaps(tab) || r.Overlaps(turnTag) || !onScreen || !fits || big[0].text != "−10000")
                                     problems.Add($"{where}: \"{big[0].text}\" at {Fmt(r)} (size {fitted}, {width:0} units wide): plate {Fmt(plate)} above y {y231:0} {(inPlate ? "in" : "OUT")}, LP {Fmt(lp)}{(r.Overlaps(lp) ? " OVER" : "")}, "
                                                  + $"name tab {Fmt(tab)}{(r.Overlaps(tab) ? " OVER" : "")}, turn tag {Fmt(turnTag)}{(r.Overlaps(turnTag) ? " OVER" : "")}{(onScreen ? "" : ", OFF SCREEN")}{(fits ? "" : ", NOT FITTED")}");
@@ -429,7 +429,7 @@ namespace YgoCampaign.Game
                         yield return Begin(StageBoard(4, 0, Main1, 8000, 8000));
                         for (int p = 0; p < 2; p++)
                         {
-                            fx.Play(new[] { Hit(DuelEventKind.Damage, p, 10000) }); // the biggest number: 110 (fitted) at 1.2
+                            fx.Play(new[] { Hit(DuelEventKind.Damage, p, 10000) }); // the biggest number: 84 (JAK-192) at 1.2
                             yield return null;
                             var where = $"{w}x{h} {(dev ? "developer" : "play")} layout, plate {p}";
                             var bar = _view.DebugLpBarRect(p);

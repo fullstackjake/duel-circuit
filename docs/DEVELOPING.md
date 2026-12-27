@@ -1678,22 +1678,22 @@ runs HE-9a and HE-9b, and `HE-1` runs HE-1 and HE-10 to HE-19.
 |---|---|
 | HE-1 | The hit-stop grows with the damage; the attacker holds its impact pose, then goes home |
 | HE-2a, HE-2b | The number appears with the strike, on a staged board (2a) and in a real duel of two bots (2b) |
-| HE-3 | The number's size and place, at three sizes in both layouts; the LP roll, every frame |
+| HE-3 | The number's size (44 to 84) and place (born at plate (196, 180)), at three sizes in both layouts; its drawn box out of the face zone (plate x 20-380, y 4-135) at the pop's peak and at rest (JAK-192); the LP roll, every frame |
 | HE-4 | The red flash's alpha in Bold and Gentle; the impact glow; the final blow's white flash |
 | HE-5 | The flash limiter at 16 events a second: at most 3 a second, and in Gentle none within 0.4 s |
 | HE-6 | The shakes by damage and look; the strike's own shake gone; one shake for a final blow |
 | HE-7 | The final blow's hold by damage and turn, Bold and Gentle, at Tempo 1 and 0.5 |
 | HE-8 | The slowed last lunge: Bold and a predicted final blow only |
 | HE-9a, HE-9b | Reduced motion, every frame of a 3000 battle hit and a lethal 2400 one (9a); the LP colour change on the 3000 hit (9b) |
-| HE-10 | The FINAL BLOW strips stay clear of both plates (JAK-187): 3 sizes, both layouts, a defeated plate |
+| HE-10 | The FINAL BLOW banner (one horizontal band, JAK-192), every frame it is up, at least 8 px clear of both plates (JAK-187), both Banished piles, the turn ring and, in the developer layout, Deck, GY and Extra, and inside the field: 3 sizes, both layouts, a defeated plate and the other plate jolting |
 | HE-11 | Tempo: the stops at 0.5 and 16 events a second; Tempo 0; `Fx.Clear` with a strike pending |
 | HE-12 | The hooks at contact and at the hold's end (`HitLanded`, `FinalBlowHoldEnded`); the results screen waits for the hold |
 | HE-13 | The LP roll and the plate's jolt start at contact |
 | HE-14 | The shots `board-hit-*.png` are on disk and not blank |
-| HE-15 | What `-fxshots` reads: `HitLanded` comes before `Started("hit-small")` or `("hit-large")` and carries that hit's stop |
+| HE-15 | What `-fxshots` reads: `HitLanded` comes before `Started("hit-small")` or `("hit-large")` and carries that hit's stop; a lethal hit raises `finalblow-stop` before `defeat` (JAK-192) |
 | HE-16 | An attack and its damage in one batch: the impact is never after the number |
 | HE-17 | `Play` at Tempo 0 with an impact or a contact due leaves nothing of theirs drawn |
-| HE-18 | The FINAL BLOW strips stay 13 plate units clear of a jolted plate |
+| HE-18 | The "-600 ATK" label never over the attacker's card name (the top quarter of its card, as drawn) through its lethal lunge, stop and return: Bold, Gentle, Reduced at 1920x1080 and 1280x720 (JAK-192). The old HE-18 (the strips and a jolted plate) is part of HE-10 now |
 | HE-19 | A batch of a Damage then an Attack: the first strike's damage first, then the next attack |
 | HE-20 | Gentle at a low frame rate (frames of about 0.08 s): the contact flash and the plate's glow ride on the impact glow's limiter slot and are not refused |
 | HE-21 | A heal's glow: Bold over 0.25; Gentle 0.25 or less, and it takes a limiter slot; none in Reduced motion |
@@ -1716,7 +1716,7 @@ runs HE-9a and HE-9b, and `HE-1` runs HE-1 and HE-10 to HE-19.
 | `henoslowmo` | No slowed last lunge before a predicted final blow | HE-8 |
 | `hecalmflash` | Reduced motion keeps the 0.35 impact glow and the burst | HE-9a |
 | `henocolour` | Reduced motion shows no LP colour change | HE-9b |
-| `hebannerover` | The FINAL BLOW strips sit at x 640, over the plates | HE-10 |
+| `hebannerover` | The banner is JAK-187's left strip again (70 x 1100, 13 units right of the plates), over the top Banished pile | HE-10 |
 | `hestoptempo` | The hit-stop ignores Tempo | HE-11 |
 | `henohooks` | The hooks are never raised | HE-12 |
 | `heresults` | The results screen shows at 2 s, as before | HE-12 |
@@ -1726,11 +1726,12 @@ runs HE-9a and HE-9b, and `HE-1` runs HE-1 and HE-10 to HE-19.
 | `heonebatch` | An attack and its Damage in one batch are not joined: the lunge can freeze short of its target | HE-16 |
 | `hezerotempo` | A Tempo 0 batch settles in one pass, leaving an impact or contact drawn | HE-17 |
 | `hecalmbanner` | The DIRECT ATTACK banner moves in Reduced motion | HE-9a |
-| `hejoltstrip` | The strips ignore the plate's jolt when they clear it | HE-18 |
 | `hedamagefirst` | The older strike ends as the next attack is scheduled, so a Damage then an Attack plays out of order | HE-19 |
 | `heslowgentle` | The flash limiter has no hit identity (the 0.05 s window only), so a Gentle hit at a low frame rate is limited per flash | HE-20 |
 | `hehealglow` | A heal's glow in Gentle is not capped at 0.25 | HE-21 |
 | `heburnnet` | The LP roll's 2 s safety net starts the roll of a late burn before its contact | HE-22 |
+| `heface` | The number is born at JAK-98's plate y 150, over the face | HE-3 |
+| `heatkname` | The stat label is drawn where it was: over the card's top (its name), left at the card's home while the card attacks | HE-18 |
 
 The mutants from `hesnaphome` on are the fix round's: each puts one fix's old behaviour back.
 
@@ -1882,7 +1883,7 @@ Other launch options for checks and screenshots:
 | `-p0 <id\|you> -p1 <id> -deck0 <deck> -deck1 <deck>` | Start straight into that matchup (`you` plays the seat yourself) |
 | `-autoclick` | Answers your prompts at random (human play end to end) |
 | `-editor <deck> [-editor-search <query>] [-editor-test] [-editor-hand] [-editor-dragtest] [-controllertest]` | Open the deck editor on a deck, with optional search, tester, test hand, drag test or simulated controller (results in Player.log) |
-| `-fxshots <folder>` | A screenshot of each kind of animation, then quit. Kinds include `turn-blue`, `turn-red`, `battle-blue` and `battle-red` (the banners in the turn player's colour, JAK-95) and `defeat` (the final blow's plate, JAK-23, saved as `fx-defeat.png`). JAK-98 adds `hit-small` and `hit-large` (half way through the hit's freeze) and `finalblow-stop` (0.12 x the final blow's scale after contact), saved as `fx-hit-small.png`, `fx-hit-large.png` and `fx-finalblow-stop.png`. Add `-hiteffects bold\|gentle` to choose the look |
+| `-fxshots <folder>` | A screenshot of each kind of animation, then quit. Kinds include `turn-blue`, `turn-red`, `battle-blue` and `battle-red` (the banners in the turn player's colour, JAK-95) and `defeat` (the final blow's plate, JAK-23, saved as `fx-defeat.png`). JAK-98 adds `hit-small` and `hit-large` (half way through the hit's freeze) and `finalblow-stop` (0.12 x the final blow's scale after contact), saved as `fx-hit-small.png`, `fx-hit-large.png` and `fx-finalblow-stop.png`. The game raises `finalblow-stop` before `defeat` (JAK-192), so the shots' queue takes `fx-finalblow-stop.png` on time, before `fx-defeat.png`. Add `-hiteffects bold\|gentle` to choose the look |
 | `-hdpics <folder>` / `-hdpics off`, `-pics <folder>` | HD or EDOPro picture folders for this run only |
 | `-qaplay <folder> [-qagames N]` | Plays the campaign like a player, logging every problem (seeds are fixed, so two fresh runs play the same duels) |
 

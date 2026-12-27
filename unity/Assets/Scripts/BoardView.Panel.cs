@@ -868,7 +868,7 @@ namespace YgoCampaign.Game
             why = HitReason(p, kind, why);
             _hitSerial[p]++;
             var color = kind == DuelEventKind.Recover ? Ui.Hex("#7CE38B") : kind == DuelEventKind.Cost ? Ui.Hex("#FFB347") : Ui.Hex("#FF4D4D");
-            // 44 to 110 by the damage (`hesmallnumber`: a check's mutant keeps the old 44 to 62).
+            // 44 to 84 by the damage (`hesmallnumber`: a check's mutant keeps the old 44 to 62).
             int size = DebugStage1Mutant == "hesmallnumber"
                 ? (kind == DuelEventKind.Damage ? Mathf.RoundToInt(Mathf.Lerp(44, 62, Mathf.Clamp01(amount / 4000f))) : 44)
                 : HitTiming.NumberSize(kind, amount);
@@ -899,7 +899,7 @@ namespace YgoCampaign.Game
             {
                 Player = p, Rt = rt, Text = text, Start = Time.unscaledTime, Duration = HitEnd * Mathf.Max(0.05f, tempo),
                 Size = size, Amount = amount, Kind = kind, Why = why, Glyphs = glyphs, Reach = EffectReach(text), Lane = lane,
-                Birth = L(HitBirth.x, HitBirth.y),
+                Birth = DebugStage1Mutant == "heface" ? L(HitBirth.x, 150) : L(HitBirth.x, HitBirth.y), // (`heface`: a check's mutant, born at JAK-98's y 150, over the face)
             };
             _hits.Add(hit);
             _arrow.HideReadout(); // the prediction is over: the number is the news (A7)
@@ -912,8 +912,9 @@ namespace YgoCampaign.Game
             StepHit(hit, Time.unscaledTime); // on screen this frame, in place
         }
 
-        /// <summary>Where a hit's number is born (plate.js top-left units): over the portrait's lower half, clear of the divider.</summary>
-        private static readonly Vector2 HitBirth = new Vector2(196, 150);
+        /// <summary>Where a hit's number is born (plate.js top-left units): low on the portrait, under the face and clear of the
+        /// divider (JAK-192: y 180, was 150; HE-3 keeps its drawn box below the face zone, plate y 135).</summary>
+        private static readonly Vector2 HitBirth = new Vector2(196, 180);
 
         /// <summary>A text's glyphs about its pivot at scale 1 (plate units), laid out once, as the text draws it.</summary>
         private static Rect GlyphBox(Text text)
@@ -1074,7 +1075,7 @@ namespace YgoCampaign.Game
                 hit.Rt.localScale = Vector3.one * scale;
                 return;
             }
-            // Its glyphs' centre: born at (196, 150), then to the chip's amount (read each frame: the chip moves as the LP rolls).
+            // Its glyphs' centre: born at (196, 180), then to the chip's amount (read each frame: the chip moves as the LP rolls).
             var to = ChipAmountAt(hit.Player);
             var at = Vector2.Lerp(hit.Birth, to, fly);
             if (fly > 0) at.x = Mathf.Max(at.x, ClearOfLp(hit, at, scale)); // never into the rolling LP number (JAK-188)

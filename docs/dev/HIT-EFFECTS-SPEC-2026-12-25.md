@@ -164,19 +164,23 @@ With this, a battle with damage takes `0.65 x T + Stop + 0.55 x T` (1.26 to 1.34
 
 ### 3.3 The damage number
 
-**Size** (plate units) at rest, for Damage: `N(a) = round(44 + 66 x W(a))`. Cost and Recover: 44.
+**Size** (plate units) at rest, for Damage: `N(a) = round(44 + 40 x W(a))` (JAK-192, owner 2026-12-27: capped at 84 so
+the face stays readable; JAK-98 shipped `44 + 66 x W`, to 110). Cost and Recover: 44.
 
 | Damage | 100 | 300 | 500 | 1000 | 1500 | 2000 | 2500 | 3000 | 4000 or more |
 |---|---|---|---|---|---|---|---|---|---|
-| Size | 44 | 59 | 65 | 76 | 84 | 90 | 96 | 101 | 110 |
+| Size | 44 | 53 | 57 | 63 | 68 | 72 | 75 | 78 | 84 |
+| JAK-98's size (until JAK-192) | 44 | 59 | 65 | 76 | 84 | 90 | 96 | 101 | 110 |
 
 The curve is a square root so that mid hits (1000 to 2500) already read big. The ticket gave only the ends.
 
-**Fit.** The drawn glyphs are at most 330 plate units wide. A wider number ("−10000" at 110) steps its size down by 2
-until it fits, never under 44.
+**Fit.** The drawn glyphs are at most 330 plate units wide. A wider number steps its size down by 2
+until it fits, never under 44 (at 84 "−10000" fits, so the fit no longer acts).
 
-**Place and path** (owner decision 1). Born centred at plate (196, 150), over the lower half of the portrait, clear
-of the divider (y 207-231), the name (y 263) and the turn badge (y 242-268). From contact:
+**Place and path** (owner decision 1; JAK-192). Born centred at plate (196, 180) (JAK-98: y 150), low on the portrait,
+under the face and clear of the divider (y 207-231), the name (y 263) and the turn badge (y 242-268). The face zone is
+plate x 20-380, y 4-135 (the portrait hangs at y 4; over the portraits the face, brow to chin, sits in it): the
+number's drawn box (glyphs, outline, shadow) stays out of it at the pop's peak and at rest. From contact:
 
 | Design s (x T, the number's clock as today: `HitEnd x max(0.05, T)`) | Bold and Gentle | Reduced |
 |---|---|---|
@@ -387,7 +391,7 @@ namespace YgoCampaign.Game
     {
         public const float StopSmall = 0.06f, StopLarge = 0.14f, StopFinal = 0.25f;
         public const int StopSmallAt = 500, StopLargeAt = 3000;
-        public const int NumberMin = 44, NumberMax = 110;
+        public const int NumberMin = 44, NumberMax = 84; // JAK-192 (was 110)
         public const float NumberWidthMax = 330f;
         public const float FlashMin = 0.15f, FlashMax = 0.45f, FlashGentleMax = 0.25f, FinalFlash = 0.45f;
         public const float FlashWindow = 1.0f, FlashGentleGap = 0.4f, FlashSlot = 0.05f;
@@ -585,7 +589,7 @@ turn 4. "Frame" means the largest `unscaledDeltaTime` seen in the row; "tol" is 
 | HE-1 | Hit-stop by damage: battle hits of 300, 1000, 2000, 3000, 5000 and a lethal 2400. The stop's length (`DebugHitStops`) and the attacker view's position from contact to stop end, then moving | stop = 3.1's table ± 1 frame; attacker within 0.5 units of its impact pose on every frame of the stop, home within 0.252 s + tol after it |
 | HE-2a | The number's delay, staged: Started("impact") to the number's first frame (`DebugLpNumbers` "big"), with the redraw and damage batch on the frame `fx.Busy` goes false | ≤ 1 frame + 0.02 s; `StrikePending` true from impact until the damage batch; the attack batch's hold 0.65 x T ± tol |
 | HE-2b | The number's delay in the real duel loop: two bots who don't plan ahead (S3-9's pick, seed 21) at 1 and 4 events a second; the first 3 attacks followed by a Damage step | impact to number ≤ 2 frames + 0.02 s each (today 0.35 s and 0.30 s); at least 3 measured within 120 s, else FAIL "no attacks" |
-| HE-3 | The number's size and place for 100, 500, 1000, 2000, 3000, 4000 and 10000, at 1920 x 1080, 1280 x 720, 1280 x 800, both layouts; then a 2400 hit on 4457 LP with a 0.7 s roll: every frame from contact to landing | size = 3.3's table (10000: the fit, ≤ 330 units wide, ≥ 44); born centred at (196, 150) ± 2 units; glyphs inside the plate and above y 231; on every frame the number's drawn rect never overlaps the LP number's glyphs (JAK-188) nor the name or turn badge while big |
+| HE-3 | The number's size and place for 100, 500, 1000, 2000, 3000, 4000 and 10000, at 1920 x 1080, 1280 x 720, 1280 x 800, both layouts; then a 2400 hit on 4457 LP with a 0.7 s roll: every frame from contact to landing | size = 3.3's table (44 to 84; 10000: the fit, ≤ 330 units wide, 44 to 84); born centred at (196, 180) ± 2 units; glyphs inside the plate and above y 231; the drawn box at the pop's peak (1.2) and at rest out of the face zone (plate x 20-380, y 4-135; JAK-192); on every frame the number's drawn rect never overlaps the LP number's glyphs (JAK-188) nor the name or turn badge while big |
 | HE-4 | Flash alphas: Damage on you of 500, 1000, 2000, 3000, 4000 in Bold and Gentle; the impact glow; the lethal white flash | `DebugFlashLog` alpha = 3.4's table ± 0.005; Gentle ≤ 0.25 every time; the lethal hit logs one "final" and no "board" |
 | HE-5 | The limiter at 16 events a second (T 0.216): (a) one batch of 8 Damage events of 2500 on you; (b) 8 battle hits, each its own attack and damage batch back to back; Bold then Gentle | in any 1.0 s window ≤ 3 slots (`DebugSlots`) and every drawn flash (`DebugFlashLog`) within 0.05 s of a slot; Gentle: slots ≥ 0.4 s apart; at least 3 refused in (a) (`DebugRefused`), so the row cannot pass by flashing nothing |
 | HE-6 | Shakes (`DebugShakeLog`): Bold 1999, 2000, lethal 200, lethal 4000, an attack into defence with no damage; Gentle 2000 and lethal 2400; Reduced lethal 2400 | Bold: none, 6, 12.0 + 10 x W(200) = 13.6, 22, none; Gentle: none, 10; Reduced: none. Never two shakes for one lethal hit |
@@ -593,11 +597,12 @@ turn 4. "Frame" means the largest `unscaledDeltaTime` seen in the row; "tol" is 
 | HE-8 | The slowed lunge: Bold direct attack of 2500 into 2400 LP (predicted); Gentle the same; Bold 2500 into 8000 LP | Bold: wind-up end to impact `0.15 + 0.40` ± tol; Gentle and the non-lethal: 0.15 ± tol |
 | HE-9a | Reduced motion, every frame of a 3000 battle hit and a lethal 2400 battle hit | no `DebugFlashLog` entry, no shake, no impact glow or burst object alive, HitGlow 0, number scale 1 and its rect still, the strips' x constant, FINISHED's scale 1; the stop present (3.1's table) |
 | HE-9b | Reduced's colour change on that 3000 hit | `DebugLpHitColour(1)` true from contact to the number's end ± 1 frame, false before and after; the LP digits' gradient top `#FFE6CD` |
-| HE-10 | JAK-187: the strips (`DebugBannerRects`) at 0.5 x H into the banner, 3 sizes, both layouts, with a defeated plate | both strips ≥ 8 px clear of both plates' rects (`DebugFrameRect`) and inside the field |
+| HE-10 | JAK-187 and JAK-192: the one horizontal banner (`DebugFinalBanner`: its bar and its words as clipped, on screen) on every frame it is up, 3 sizes, both layouts, with a defeated plate and the other plate jolting from a 3000 hit just before | ≥ 8 px clear of both plates (`DebugFrameRect`), both Banished piles, the turn ring and, in the developer layout, Deck, GY and Extra (`DebugTrayObstacles`, as drawn that frame); inside the field |
 | HE-11 | Tempo: HE-1's 3000 and lethal at T 0.5 and 0.216; T 0 with an attack and a Damage; a `fx.Clear()` while `StrikePending` | stops `Stop x T` and `0.25 x s` ± tol; T 0: no stop, `StrikePending` false, no flash; after Clear: `StrikePending` false and the attacker at home on that frame |
 | HE-12 | Hooks: a 1000 battle hit and a lethal 2400 | one `HitLanded` per Damage at contact ± 1 frame with the right `Stop`; one `FinalBlowPlanned` whose `BannerStart`, `BannerEnd`, `HoldEnd` match the observed ± tol; one `FinalBlowHoldEnded` at `HoldEnd` ± tol; `ResultsDueIn` = `max(2.0, HoldEnd - now + 0.3)` ± 0.02 |
 | HE-13 | The roll at contact: a batch of a 0.6 s spotlight then a 2000 Damage on seat 1 | `_lpShown` unchanged and the jolt 0 until contact; `DebugRollStartedAt(1)` = contact ± 1 frame |
 | HE-14 | Shots on disk and not blank (section 6.3) | each file exists, over 10 KB, not one colour |
+| HE-18 | JAK-192: your attacker drawn at 3000 then 2400 ATK (its "-600 ATK" label up), then its lethal 2400 direct attack, Bold, Gentle and Reduced at 1920 x 1080 and 1280 x 720, every frame of the label (`DebugFloaters`) | the label's drawn box never overlaps the attacker card's name band (the top quarter of its card as drawn that frame); the label seen on at least 3 frames. (JAK-98's fix-round HE-18, the strips and a jolted plate, is in HE-10 now) |
 
 ### 6.2 Mutants (each must make its row fail; run each with `-boardrows HE-` and a fresh `-mods`)
 
@@ -608,6 +613,7 @@ turn 4. "Frame" means the largest `unscaledDeltaTime` seen in the row; "tol" is 
 | `hestrikewait` | `DuelController.cs` | The loop waits for the speed's timer after a strike | HE-2b |
 | `helane` | `BoardView.Panel.cs` | The number is born at the chip's place, at its new size | HE-3 |
 | `hesmallnumber` | `BoardView.Panel.cs` | Sizes 44 to 62 | HE-3 |
+| `heface` | `BoardView.Panel.cs` | Born at y 150 (JAK-98's), over the face (JAK-192) | HE-3 |
 | `heflashfixed` | `BoardFx.cs` | Every board flash at 0.45 | HE-4 |
 | `henolimit` | `HitTiming.cs` | The limiter grants every flash | HE-5 |
 | `heoldshake` | `BoardFx.cs` | Today's shakes (strike shake, `a / 250`, 22 at the final blow) | HE-6 |
@@ -615,7 +621,8 @@ turn 4. "Frame" means the largest `unscaledDeltaTime` seen in the row; "tol" is 
 | `henoslowmo` | `BoardFx.cs` | No slowed lunge | HE-8 |
 | `hecalmflash` | `BoardFx.cs` | Reduced keeps the 0.35 glow and the burst | HE-9a |
 | `henocolour` | `BoardView.Panel.cs` | No colour change under Reduced | HE-9b |
-| `hebannerover` | `BoardFx.cs` | Strips at ±640 | HE-10 |
+| `hebannerover` | `BoardFx.cs` | JAK-187's left strip again (70 x 1100, 13 units right of the plates), over the top Banished pile (JAK-192; JAK-98's: strips at ±640) | HE-10 |
+| `heatkname` | `BoardFx.cs` | The stat label where it was (over the card's top, left at home while the card attacks) (JAK-192) | HE-18 |
 | `hestoptempo` | `BoardFx.cs` | The stop not scaled by Tempo | HE-11 |
 | `henohooks` | `BoardFx.cs` | The hooks are never raised | HE-12 |
 | `heresults` | `DuelController.Results.cs` | The results never wait for the hold | HE-12 |
@@ -643,7 +650,7 @@ today; the 150 s deadline may not see a final blow every run, so a missing `fina
 
 | Row | Change |
 |---|---|
-| S1-2b | "Inside its plate's pane" (the foreground) becomes: inside the plate and the portrait window above y 231 at 0.56 s (mid-hold), clear of the LP number, the name tab and the turn tag. "−10000" at its fitted size |
+| S1-2b | "Inside its plate's pane" (the foreground) becomes: inside the plate and the portrait window above y 231 at 0.56 s (mid-hold), clear of the LP number, the name tab and the turn tag. "−10000" at its fitted size (at most 84 since JAK-192) |
 | S1-2f | Its mutant `grazebar` goes (the lift is gone with the old lane). The row keeps its check (no frame of the number touches the LP bar, now over the pop and the flight) and gets `helane` as its mutant |
 | S3-9 | Its "holds" comparison skips a batch with a lethal hit (Bold and Gentle final blows hold differently by design). With seed 21 to turn 7 there has been none; the rule keeps the row true if a future seed has one |
 | S3-10 | Bold 3000: 1 shake, 1 flash (as today). Bold final blow: 1 shake, 1 flash (today 2, 2). Gentle 3000: 0 shakes, 1 flash of ≤ 0.25 (today 0, 0). Gentle final blow: 1 shake of 10 px, 1 flash ≤ 0.25. Reduced: 0, 0. The same number and chip in all three. Holds equal in all three for the 3000 hit; for the final blow Gentle equals Reduced and Bold is longer by `(0.8 - 0.6) x K(2500, 4) x s` = 0.103 s ± tol. `gentleshake` still fails it |
