@@ -573,10 +573,11 @@ namespace YgoCampaign.Game
         internal const int MostOwnExcused = 2;
 
         /// <summary>
-        /// Gaps between turns judged against <paramref name="most"/>. The reveal keeps time by the wall clock
-        /// (Time.unscaledTime): a turn comes in the first frame after its pause is over, so nothing before the frame the turn
-        /// came in can make it late, and at most that frame's length. A gap over <paramref name="most"/> is excused only by
-        /// what is shown to have been lost in that one frame:
+        /// Gaps between turns judged against <paramref name="most"/>, each turn due <paramref name="nominal"/> after the last.
+        /// The reveal keeps time by Time.unscaledTime and turns in the first frame that starts once its pause is over, so the
+        /// credit only counts the frame the turn came in, from when the turn was due (from + nominal) to that frame's end, and
+        /// never more than that stretch. A gap over <paramref name="most"/> is excused only by what is shown to have been lost
+        /// in that stretch:
         /// <list type="bullet">
         /// <item>the check's own work in it (its screenshot: every step of the shot's coroutine in that frame, and Unity's
         /// capture, timed; or a block it put there, timed), at most <see cref="MostOwnExcused"/> gaps;</item>
@@ -590,7 +591,7 @@ namespace YgoCampaign.Game
         /// reveal's own code costs main-thread CPU, and a pause made of more than one frame is not credited. Still blind: a
         /// reveal that blocks the main thread without CPU for one long frame on a loaded machine.
         /// </summary>
-        internal static (bool ok, string note) JudgeGaps(IReadOnlyList<float> turnTimes, IReadOnlyList<float> gaps, float most, FrameLog frames)
+        internal static (bool ok, string note) JudgeGaps(IReadOnlyList<float> turnTimes, IReadOnlyList<float> gaps, float most, float nominal, FrameLog frames)
         {
             int loadExcused = 0, ownExcused = 0;
             string note = "";
@@ -599,7 +600,7 @@ namespace YgoCampaign.Game
             for (int i = 0; i < gaps.Count; i++)
             {
                 if (gaps[i] < most) continue;
-                float at = turnTimes[i + 1];
+                float from = turnTimes[i], at = turnTimes[i + 1];
                 int idx = frames.Times.IndexOf(at);
                 if (idx <= 0 || !frames.Stamp.TryGetValue(frames.Times[idx - 1], out var t0) || !frames.Stamp.TryGetValue(at, out var t1))
                 {
@@ -608,38 +609,46 @@ namespace YgoCampaign.Game
                     continue;
                 }
                 float prev = frames.Times[idx - 1];
-                double d = (t1 - t0) / f;
+                double d = (t1 - t0) / f, frame = at - prev;
+                // Only what was lost after the turn was due (from + nominal, by the reveal's own clock) can make it late: the
+                // credit counts from there to the frame's end, and is never more than that stretch.
+                double due = from + nominal, intoFrame = Math.Max(0, due - prev);
+                long tDue = Math.Min(t1, t0 + (long)(intoFrame * f));
+                double cap = Math.Max(0, Math.Min(at - Math.Max(prev, due), (t1 - tDue) / f));
                 var spans = frames.Own.TryGetValue(prev, out var l) ? l : new List<FrameLog.OwnSpan>();
                 string? what = frames.Outside.TryGetValue(prev, out var w) ? w : null;
-                double ownS = spans.Sum(x => x.Ms) / 1000, ownCpu = spans.Sum(x => x.CpuMs);
+                double ownAll = spans.Sum(x => x.Ms) / 1000, ownCpu = spans.Sum(x => x.CpuMs);
+                double ownS = spans.Sum(x => Math.Max(0, x.To - Math.Max(x.From, tDue))) / f;
                 double ran = frames.Cpu.TryGetValue(prev, out var c0) && frames.Cpu.TryGetValue(at, out var c1) ? c1 - c0 : double.NaN;
                 double rest = double.IsNaN(ran) ? double.NaN : Math.Max(0, ran - ownCpu);
                 float worst = frames.Spare.WorstOverlapping(t0, t1);
-                double lost = frames.Spare.LostIn(t0, t1, spans.Select(x => (x.From, x.To)).ToList()) / 1000;
-                bool starved = worst >= SpareLateMs && !double.IsNaN(rest) && rest <= MainRanMs && rest <= 500 * Math.Max(0, d - ownS);
-                double loadS = starved ? Math.Min(lost, Math.Max(0, d - ownS - rest / 1000)) : 0;
-                bool ownHelps = ownS > 0 && ownExcused < MostOwnExcused;
-                double ownUsed = ownHelps ? Math.Min(ownS, d) : 0;
-                bool needLoad = gaps[i] - ownUsed >= most;
-                bool loadHelps = needLoad && loadS > 0 && loadExcused < MostLoadExcused;
-                // (Never more than the frame by the reveal's own clock: a turn can't be made later than that.)
-                double frame = at - prev;
-                double credit = Math.Min(Math.Min(d, frame), ownUsed + (loadHelps ? loadS : 0));
-                string seen = $"the frame it came in {frame * 1000:0} ms ({d * 1000:0} ms stamped){(what != null ? $", after the check's own {what} timed at {ownS * 1000:0} ms" : "")}, "
-                              + $"spare thread late by {worst:0} ms (kept waiting {lost * 1000:0} ms), the main thread ran {(double.IsNaN(ran) ? "?" : ran.ToString("0"))} ms";
-                if ((ownUsed > 0 || loadHelps) && gaps[i] - credit < most)
+                double lost = frames.Spare.LostIn(tDue, t1, spans.Select(x => (x.From, x.To)).ToList()) / 1000;
+                bool starved = worst >= SpareLateMs && !double.IsNaN(rest) && rest <= MainRanMs && rest <= 500 * Math.Max(0, d - ownAll);
+                double loadS = starved ? Math.Min(lost, Math.Max(0, (t1 - tDue) / f - ownS - rest / 1000)) : 0;
+                bool canLoad = loadS > 0 && loadExcused < MostLoadExcused, canOwn = ownS > 0 && ownExcused < MostOwnExcused;
+                // The fewest excuses that do it: load alone, else the check's work alone, else both (a gap load explains
+                // uses no slot of the check's work).
+                bool useLoad = false, useOwn = false;
+                if (canLoad && gaps[i] - Math.Min(cap, loadS) < most) useLoad = true;
+                else if (canOwn && gaps[i] - Math.Min(cap, ownS) < most) useOwn = true;
+                else if (canLoad && canOwn && gaps[i] - Math.Min(cap, loadS + ownS) < most) useLoad = useOwn = true;
+                double credit = Math.Min(cap, (useLoad ? loadS : 0) + (useOwn ? ownS : 0));
+                string seen = $"the frame it came in {frame * 1000:0} ms ({d * 1000:0} ms stamped), the turn due {intoFrame * 1000:0} ms into it"
+                              + $"{(what != null ? $", after the check's own {what} timed at {ownAll * 1000:0} ms ({ownS * 1000:0} ms after the turn was due)" : "")}, "
+                              + $"spare thread late by {worst:0} ms (kept waiting {lost * 1000:0} ms after the turn was due), the main thread ran {(double.IsNaN(ran) ? "?" : ran.ToString("0"))} ms";
+                if (useLoad || useOwn)
                 {
-                    if (ownUsed > 0) ownExcused++;
-                    if (loadHelps) loadExcused++;
-                    string why = ownUsed > 0 && loadHelps ? $"the check's own {what} ({ownUsed * 1000:0} ms) and machine load ({loadS * 1000:0} ms)"
-                        : ownUsed > 0 ? $"the check's own {what} ({ownUsed * 1000:0} ms)" : $"machine load ({loadS * 1000:0} ms)";
-                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) excused: {why} ({seen}), the reveal's own pacing {gaps[i] - credit:0.00} s";
+                    if (useOwn) ownExcused++;
+                    if (useLoad) loadExcused++;
+                    string why = useOwn && useLoad ? $"the check's own {what} ({ownS * 1000:0} ms) and machine load ({loadS * 1000:0} ms)"
+                        : useOwn ? $"the check's own {what} ({ownS * 1000:0} ms)" : $"machine load ({loadS * 1000:0} ms)";
+                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) excused: {why}, credited {credit * 1000:0} ms ({seen}), the reveal's own pacing {gaps[i] - credit:0.00} s";
                     continue;
                 }
                 ok = false;
-                note += $"; gap {i + 1} ({gaps[i]:0.00} s) not excused ({seen}; credited {credit * 1000:0} ms"
-                        + $"{(ownS > 0 && !ownHelps ? ", already " + MostOwnExcused + " excused for the check's work" : "")}"
-                        + $"{(needLoad && loadS > 0 && loadExcused >= MostLoadExcused ? ", already " + MostLoadExcused + " excused for load" : "")})";
+                note += $"; gap {i + 1} ({gaps[i]:0.00} s) not excused ({seen}; at most {Math.Min(cap, (canLoad ? loadS : 0) + (canOwn ? ownS : 0)) * 1000:0} ms creditable"
+                        + $"{(ownS > 0 && !canOwn ? ", already " + MostOwnExcused + " excused for the check's work" : "")}"
+                        + $"{(loadS > 0 && !canLoad ? ", already " + MostLoadExcused + " excused for load" : "")})";
             }
             note += $" (spare thread: worst {frames.Spare.Worst:0} ms late{(CaptureClock.Installed ? "" : "; the screen capture not timed")}{(!CaptureClock.StartsStamped ? "; frame starts not stamped" : frames.Unstamped > 1 ? $"; {frames.Unstamped} frames not stamped at their start" : "")})";
             return (ok, note);

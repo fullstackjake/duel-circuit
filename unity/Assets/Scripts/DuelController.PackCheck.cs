@@ -22,7 +22,8 @@ namespace YgoCampaign.Game
         /// <summary>
         /// `-packmutant &lt;name&gt;` (JAK-195, check-side), on the P3 pack (seven plain cards, then a Super Rare and an
         /// Ultra Rare): `slowreveal` stops Reveal all once two plain cards have turned (a third plain one still to come) and
-        /// starts it again 0.4 s later, normal frames between: a reveal that really pauses, which P3 must fail. `stallshot`
+        /// starts it again 0.4 s later, normal frames between: a reveal that really pauses, which P3 must fail; `slowgap` is
+        /// the same with 0.25 s (one plain gap paced at about 0.25 s by a timer, not CPU or a block). `stallshot`
         /// sleeps the main thread 0.3 s once three plain cards have turned (a plain one still to come), marked as the check's
         /// own: P3 excuses it and says so. `stallreveal` spends 300 ms of the main thread's own CPU at the same point,
         /// unmarked (as if the reveal's code stalled computing): P3 must fail, quiet or loaded. `shotstall` spends the same
@@ -141,7 +142,7 @@ namespace YgoCampaign.Game
                 // a gap that one stalled frame of the whole app made can be told from the reveal's own pacing).
                 var frameLog = new FrameLog();
                 StartCoroutine(frameLog.Record());
-                bool slowReveal = PackMutant == "slowreveal", slowDone = false, blockDone = false;
+                bool slowReveal = PackMutant == "slowreveal" || PackMutant == "slowgap", slowDone = false, blockDone = false;
                 var revealToken = typeof(ShopScreen).GetField("_revealToken", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                 var revealingAll = typeof(ShopScreen).GetField("_revealingAll", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                 if (slowReveal && (revealToken?.FieldType != typeof(int) || revealingAll?.FieldType != typeof(bool)))
@@ -167,7 +168,7 @@ namespace YgoCampaign.Game
                         slowDone = true;
                         revealToken.SetValue(_shop, (int)(revealToken.GetValue(_shop) ?? 0) + 1);
                         revealingAll.SetValue(_shop, false);
-                        yield return new WaitForSecondsRealtime(0.4f);
+                        yield return new WaitForSecondsRealtime(PackMutant == "slowgap" ? 0.25f : 0.4f);
                         _shop.DebugStartRevealAll();
                         continue;
                     }
@@ -236,7 +237,7 @@ namespace YgoCampaign.Game
                 int firstHit = hitAt.IndexOf(true);
                 var plainGaps = Enumerable.Range(1, Math.Max(0, (firstHit < 0 ? times.Count : firstHit) - 1)).Select(i => times[i] - times[i - 1]).ToList();
                 float beatGap = firstHit > 0 ? times[firstHit] - times[firstHit - 1] : 0;
-                var (pacedOk, pacedNote) = times.Count > 1 ? JudgeGaps(times, plainGaps, 0.15f, frameLog) : (false, "");
+                var (pacedOk, pacedNote) = times.Count > 1 ? JudgeGaps(times, plainGaps, 0.15f, 0.08f, frameLog) : (false, "");
                 Report($"P3 Reveal all turns the cards in pack order ({string.Join(",", order)}), rarities never going down ({Names(inOrder)}), the rarest last; "
                        + $"below a hit {string.Join("/", plainGaps.Select(g => g.ToString("0.00")))} s apart, then {beatGap:0.00} s to the first hit{pacedNote}",
                     order.SequenceEqual(Enumerable.Range(0, rarities.Count)) && inOrder.Zip(inOrder.Skip(1), (a, b) => a <= b).All(x => x) && inOrder.Last() == rarities.Max()
@@ -369,8 +370,8 @@ namespace YgoCampaign.Game
                     string upperNote = "";
                     if (gaps.Count == 4)
                     {
-                        var (okC, noteC) = JudgeGaps(new[] { t[0], t[1] }, new[] { gaps[0] }, 0.15f, frameLog5);
-                        var (okS, noteS) = JudgeGaps(new[] { t[2], t[3] }, new[] { gaps[2] }, 0.6f, frameLog5);
+                        var (okC, noteC) = JudgeGaps(new[] { t[0], t[1] }, new[] { gaps[0] }, 0.15f, 0.08f, frameLog5);
+                        var (okS, noteS) = JudgeGaps(new[] { t[2], t[3] }, new[] { gaps[2] }, 0.6f, 0.35f, frameLog5);
                         upperOk = okC && okS;
                         upperNote = (okC && gaps[0] < 0.15f ? "" : noteC.Replace("gap 1", "the commons' gap")) + (okS && gaps[2] < 0.6f ? "" : noteS.Replace("gap 1", "the Super Rare's gap"));
                     }
