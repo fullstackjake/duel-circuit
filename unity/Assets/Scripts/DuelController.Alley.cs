@@ -71,6 +71,7 @@ namespace YgoCampaign.Game
             };
             _campaignScreen.VanClicked += OpenVan;
             InitShow();
+            StartupLog.Split("road: alley (van screen, show)"); // JAK-198
         }
 
         /// <summary>The van from the alley map: Moth's sold anything off the rail first; its first visit plays "fence" before it opens.</summary>

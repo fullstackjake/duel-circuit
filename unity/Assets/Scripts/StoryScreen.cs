@@ -115,6 +115,10 @@ namespace YgoCampaign.Game
             _index = -1;
             _currentScene = null;
             if (_queue.Count == 0) { done(); return; }
+            // Every place this queue plays in, loaded now with its brightness map (JAK-198: never at launch), so no scene's first
+            // frame waits on a file or reads its text contrast early.
+            StoryBackdrops.AnyStoryPlayed = true;
+            StoryBackdrops.Preload(_queue.Select(q => q.scene).Distinct().Select(PlaceAndStage).Distinct().ToList());
             _root.gameObject.SetActive(true);
             _root.SetAsLastSibling();
             Next();
@@ -163,6 +167,13 @@ namespace YgoCampaign.Game
         /// Shows a place's backdrop: at once (the first scene, or under Reduced motion), else fading in over the one shown. The
         /// dialogue box and name plate take its theme (the Back Alley's dark iron in the alley's places).
         /// </summary>
+        /// <summary>The place a scene plays in, and the bus's stage when it's the bus (as ShowPlace reads them).</summary>
+        private (string place, int stage) PlaceAndStage(StoryScene scene)
+        {
+            var place = PlaceOf?.Invoke(scene) ?? StoryPlaces.Of(scene);
+            return (place, place == StoryPlaces.Bus ? BusStage?.Invoke() ?? 0 : 0);
+        }
+
         private void ShowPlace(string place, bool fade)
         {
             int stage = place == StoryPlaces.Bus ? BusStage?.Invoke() ?? 0 : 0;

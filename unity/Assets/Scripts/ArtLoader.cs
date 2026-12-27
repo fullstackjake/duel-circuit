@@ -147,6 +147,16 @@ namespace YgoCampaign.Game
             return MarkBoxed(texture, path);
         }
 
+        /// <summary>
+        /// The everyday texture for a picture file only if the disk cache has it (never decodes; null otherwise): the title wall
+        /// draws these at once and decodes the rest a few a frame (JAK-198).
+        /// </summary>
+        public static Texture2D? LoadIfCached(string path, string name)
+        {
+            var cached = ReadCache(path, name, Everyday);
+            return cached != null ? MarkBoxed(cached, path) : null;
+        }
+
         /// <summary>The end of a letterboxed picture's texture name (the mark goes with the texture, so nothing is kept for it).</summary>
         private const string BoxedTag = " (letterboxed)";
 

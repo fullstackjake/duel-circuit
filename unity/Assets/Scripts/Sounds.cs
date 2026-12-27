@@ -38,7 +38,7 @@ namespace YgoCampaign.Game
                 Time, Name, Group, Volume, Pitch, Played ? "played" : "not played: " + Why);
     }
 
-    public sealed class Sounds : MonoBehaviour
+    public sealed partial class Sounds : MonoBehaviour
     {
         private static Sounds? _instance;
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
@@ -204,8 +204,9 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
-            foreach (var pair in Sfx.Effects) _clips[pair.Key] = Clip(pair.Key, pair.Value());
-            foreach (var pair in Sfx.Music) _clips["music:" + pair.Key] = Clip(pair.Key, pair.Value());
+            // The clips themselves come from the samples worker (Sounds.Launch): made here if it's done, else by Update when it
+            // is, or by the first reader (PrepareNow), whichever comes first.
+            PollClips();
             _voices = new AudioSource[VoiceCount];
             _voiceStarted = new double[VoiceCount];
             _voicePrize = new bool[VoiceCount];
@@ -264,12 +265,14 @@ namespace YgoCampaign.Game
         public static void AddEffect(string name, System.Func<float[]> build)
         {
             var s = _instance;
-            if (s == null || s._clips.ContainsKey(name)) return;
+            if (s == null) return;
+            s.EnsureClips();
+            if (s._clips.ContainsKey(name)) return;
             s._clips[name] = Clip(name, build());
         }
 
         /// <summary>Whether an effect by this name can play (built in, or added).</summary>
-        public static bool HasEffect(string name) => _instance != null && _instance._clips.ContainsKey(name);
+        public static bool HasEffect(string name) => _instance != null && _instance.EnsureClips() && _instance._clips.ContainsKey(name);
 
         /// <summary>
         /// Plays an effect by name (see <see cref="Sfx.Effects"/>). Tonal effects (<see cref="Sfx.TunedRoots"/>) are moved to the
@@ -297,7 +300,10 @@ namespace YgoCampaign.Game
         {
             var group = ui || UiSounds.Contains(name) ? SoundGroup.Interface : SoundGroup.Effects;
             var now = Time.unscaledTime;
-            if (!_clips.TryGetValue(name, out var clip)) { Note(now, name, group, volume, pitch, false, "unknown"); return; }
+            EnsureClips();
+            bool found = _clips.TryGetValue(name, out var clip);
+            DebugLastLookup = (name, found);
+            if (!found) { Note(now, name, group, volume, pitch, false, "unknown"); return; }
             float groupVolume = (group == SoundGroup.Interface ? UiVolume : EffectsVolume) * MasterVolume;
             if (groupVolume <= 0) { Note(now, name, group, 0, pitch, false, "group off"); return; }
             if (_lastPlayed.TryGetValue(name, out var last) && now - last < 0.05f) { Note(now, name, group, volume * groupVolume, pitch, false, "within 50 ms"); return; }
@@ -468,7 +474,7 @@ namespace YgoCampaign.Game
             foreach (var t in _tracks) t.Target = 0;
             _current = _tracks.Find(t => t.Name == name);
             if (_current != null) { _current.Target = 1; return; }
-            if (name == "menu" && _clips.TryGetValue("music:menu", out var menu)) _current = NewTrack(name, new[] { menu });
+            if (name == "menu" && EnsureClips() && _clips.TryGetValue("music:menu", out var menu)) _current = NewTrack(name, new[] { menu });
             else if (name.StartsWith("theme:") && _themes.TryGetValue(name.Substring(6), out var theme))
                 _current = NewTrack(name, Sfx.LayerNames.Select(l => theme.Layers[l]).ToArray());
             if (_current != null) _current.Gains = LayerTargets(_current);
@@ -605,6 +611,7 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
+            PollClips();
             float now = Time.unscaledTime, dt = Time.unscaledDeltaTime;
             // Sounds asked for later (unscaled time: a pause doesn't hold them).
             for (int i = 0; i < _later.Count; i++)
@@ -760,9 +767,18 @@ namespace YgoCampaign.Game
         /// <summary>For automated checks: how often each effect has played.</summary>
         public static readonly Dictionary<string, int> Played = new Dictionary<string, int>();
 
+        /// <summary>For checks (JAK-198): a clip's sample count and hash, read back from the clip ("none" when there's no clip).</summary>
+        internal static string DebugClipHash(string key)
+        {
+            if (_instance == null || !_instance.EnsureClips() || !_instance._clips.TryGetValue(key, out var clip) || clip == null) return "none";
+            var data = new float[clip.samples * clip.channels];
+            clip.GetData(data, 0);
+            return $"{data.Length} {LaunchHashes.OfSamples(data):x16}";
+        }
+
         /// <summary>For automated checks: clips built, and the music playing.</summary>
         public static (int clips, string music, bool playing, bool listening) DebugState() =>
-            _instance == null ? (0, "", false, false)
+            _instance == null || !_instance.EnsureClips() ? (0, "", false, false)
                 : (_instance._clips.Count, _instance._current?.Name ?? "", _instance._current?.Sources.All(s => s.isPlaying) == true,
                    FindAnyObjectByType<AudioListener>() is AudioListener l && l.isActiveAndEnabled && !OutputMuted);
 

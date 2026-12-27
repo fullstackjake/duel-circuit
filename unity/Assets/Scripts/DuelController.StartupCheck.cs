@@ -259,6 +259,9 @@ namespace YgoCampaign.Game
                 }
             }
 
+            // ---- 6. JAK-198: what launch makes on workers, and what it no longer does at launch ----
+            yield return LaunchSpeedRows(folder, Report, Note);
+
             Debug.Log($"startup check: done ({bad} failed)");
             yield return null;
             Application.Quit(bad == 0 ? 0 : 1);

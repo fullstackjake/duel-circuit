@@ -183,10 +183,12 @@ namespace YgoCampaign.Game
             _banlists.AddRange(banlists.Where(b => !b.Name.Contains("Rush") && !b.Name.Contains("Speed")));
             _roster = roster;
             _search = new CardSearch(cards);
+            StartupLog.Split("editor: CardSearch index"); // JAK-198
             _versions = new CardVersions(cards);
             LoadFavorites();
             _seenLog = SeenLog.Read(SeenPath);
             Build();
+            StartupLog.Split("editor: versions, favorites, Build (UI)"); // JAK-198
             PadInit(); // the controller's Highlight style: the editor's zones and its own moves and buttons (DeckEditor.Pad)
             _root.gameObject.SetActive(false);
         }

@@ -31,7 +31,7 @@ namespace YgoCampaign.Game
         private static readonly List<float> MarkReal = new List<float>();
         private static readonly List<(string what, long ms)> PartList = new List<(string, long)>();
         private static readonly Dictionary<string, (double ms, int count)> Sums = new Dictionary<string, (double, int)>();
-        private static long _last, _scaledOrigin;
+        private static long _last, _scaledOrigin, _lastSplit;
         private static int _yields;
         private static double _yieldMs;
         private static bool _startDone, _firstFrame, _fallbackProbed;
@@ -87,6 +87,7 @@ namespace YgoCampaign.Game
             else if (!Active) return;
             long now = Now, delta = now - _last;
             _last = now;
+            _lastSplit = Watch.ElapsedMilliseconds;
             MarkList.Add((step, delta, now));
             MarkReal.Add(Time.realtimeSinceStartup);
             Log($"{step} +{delta} ms ({now} ms)");
@@ -108,6 +109,26 @@ namespace YgoCampaign.Game
             if (!Active) return;
             PartList.Add((what, ms));
             Log($"{what} +{ms} ms");
+        }
+
+        /// <summary>
+        /// JAK-198: a piece of the current step, timed from the last mark or split (Stopwatch, real time), on its own line
+        /// ("  &lt;step&gt;: &lt;piece&gt; +&lt;ms&gt; ms"). Not a mark (the marks the check expects stay as they are) and not in the
+        /// summary's slowest (its step is). Several splits of one step add up to that step's time, less what comes after the
+        /// last one.
+        /// </summary>
+        public static void Split(string what)
+        {
+            if (!Active) return;
+            long now = Watch.ElapsedMilliseconds;
+            Log($"  {what} +{now - _lastSplit} ms");
+            _lastSplit = now;
+        }
+
+        /// <summary>JAK-198: a line of detail under a split (no time of its own): "    &lt;what&gt;".</summary>
+        public static void Detail(string what)
+        {
+            if (Active) Log($"    {what}");
         }
 
         /// <summary>Adds to a cost spread over several steps (only once the clock runs); logged once with the summary.</summary>
