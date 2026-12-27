@@ -86,14 +86,78 @@ namespace YgoCampaign.Game
         private bool _answerReady;
         private readonly string[] _pickDeck = { "", "" };
 
-        private void Start()
+        // ---- Launch (JAK-197): Start is a coroutine that draws the loading screen between its steps ----
+
+        /// <summary>The loading screen of this launch (gone once it is over).</summary>
+        private LoadingScreen _loading = null!;
+        /// <summary>
+        /// Start is done: the game is fully built. Until then every Unity message here (Update, in any partial file) returns at
+        /// once, while the frames that draw the loading screen pass.
+        /// </summary>
+        private bool _started;
+        /// <summary>For -startupcheck: Updates that returned at once before <see cref="_started"/>; Update bodies run before it.</summary>
+        private int _updatesHeld, _updateBodiesEarly;
+        /// <summary>
+        /// The game is built (<see cref="_started"/>, for the components Start creates: BoardView, PadFocus, ControllerSupport
+        /// hold their Updates until it is true; they ran none during Start before JAK-197).
+        /// </summary>
+        public static bool Launched { get; private set; }
+        /// <summary>`-startupmutant noguard`: Update runs its body before the game is built (the check's row must fail).</summary>
+        private static readonly bool NoGuardMutant = StartupLog.HasMutant("noguard");
+        /// <summary>`-startupmutant backward`: one step's Set goes backward (the check's row must fail).</summary>
+        private static readonly bool BackwardMutant = StartupLog.HasMutant("backward");
+
+        private System.Collections.IEnumerator Start()
         {
             StartupLog.Mark("DuelController.Start"); // JAK-108: where launch time goes (StartupLog)
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // keep the duel going while another window has focus
+            _started = Launched = false;
+            _loading = LoadingScreen.Show();
+            // The steps of launch, one frame between each (the loading screen drawn before the first heavy step). Unity's API
+            // runs on this thread only, so the work can't move to a worker; what we can do is draw between steps. A step that
+            // throws takes the loading screen down with it (never left over a dead game) and the exception goes to Unity's
+            // log as before. (C# allows no yield inside a try with a catch: the steps are their own iterator, Launch.)
+            var steps = Launch();
+            var wait = new System.Diagnostics.Stopwatch();
+            while (true)
+            {
+                wait.Restart();
+                yield return null;
+                StartupLog.FrameWaited(wait.Elapsed.TotalMilliseconds);
+                bool more;
+                try { more = steps.MoveNext(); }
+                catch (Exception)
+                {
+                    if (_loading != null) _loading.Abort();
+                    throw;
+                }
+                if (!more) yield break;
+            }
+        }
+
+        /// <summary>The loading screen's bar after a step: the share of launch done (weights measured, JAK-197 spec).</summary>
+        private void Loaded(float progress, string step)
+        {
+            if (BackwardMutant && step == "campaign and save loaded") progress = 0.2f; // (the mutant: one Set goes backward)
+            _loading.Set(progress, step);
+        }
+
+        /// <summary>The game is built: the loading screen fades into what's under it and the Unity messages run.</summary>
+        private void EndLaunch()
+        {
+            _loading.Finish();
+            _started = Launched = true;
+        }
+
+        /// <summary>DuelController.Start's steps (JAK-197: one frame yielded after each, Start drives them).</summary>
+        private System.Collections.IEnumerator Launch()
+        {
             _cardPack ??= CardPack.Load(Path.Combine(Application.streamingAssetsPath, "cards.bin"));
             BoardChooser.Cards = _cardPack; // the Board display chooser's little boards (JAK-96)
             StartupLog.Mark("cards loaded");
+            Loaded(0.01f, "cards loaded");
+            yield return null;
             // Cards the card data renumbered (campaign/card-renumbers.txt): the save, decks, replays, favorites and art styles read
             // an old id as its new one. Set before anything below reads a player file.
             CardRenumbers.Use(CardRenumbers.Load(Path.Combine(FindDataFolder("campaign", "campaign"), CardRenumbers.FileName)));
@@ -123,6 +187,8 @@ namespace YgoCampaign.Game
                 if (cli[i] == "-hdpics") hdPics.Add(cli[i + 1]);
             CardView.Art = new CardArt(_cardPack, modsRoot, CliArg("-pics"), hdPics.Count > 0 ? hdPics : null);
             StartupLog.Mark("card art set up");
+            Loaded(0.02f, "card art set up");
+            yield return null;
             Portraits.Init(modsRoot);
             CharacterBacks.Init(modsRoot);
             Playmat.InitFolders(modsRoot);
@@ -137,11 +203,15 @@ namespace YgoCampaign.Game
             _roster = cast.Where(p => p.Decks.Any(_library.Contains)).ToList();
             if (_roster.Count < 2) _roster = new List<Personality> { Personality.Balanced, Personality.Balanced };
             StartupLog.Mark("decks and characters loaded");
+            Loaded(0.03f, "decks and characters loaded");
+            yield return null;
 
             CardWear.Prepare(); // the wear atlas, made off the main thread
             _view = gameObject.AddComponent<BoardView>();
             _view.Build(_cardPack);
             StartupLog.Mark("board built");
+            Loaded(0.34f, "board built");
+            yield return null;
             _view.YourPoster = () => _campaign?.Profile is Profile p ? Posters.Current(_campaign.Circuits, p) : null;
             // The developer panel (the old side panel: matchup picker, decision list, log, test buttons): developer mode
             // only (-dev, the editor, a development build, the checks: DuelController.DevMode). F12 or -devpanel shows it;
@@ -276,6 +346,8 @@ namespace YgoCampaign.Game
             _editor = gameObject.AddComponent<DeckEditor>();
             _editor.Init(_cardPack, _scripts, _library, banlists, _roster);
             StartupLog.Mark("deck editor built");
+            Loaded(0.38f, "deck editor built");
+            yield return null;
             var archetypes = Archetypes.Load(Path.Combine(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")), "archetype_setcode_constants.lua"));
             _editor.SetAnalysisData(archetypes);
             _editor.WishlistChanged += (deck, wants) =>
@@ -320,9 +392,13 @@ namespace YgoCampaign.Game
             // Campaign: circuits, DP, the card shop, and your collection (mods/save/profile.txt).
             Sounds.Create(gameObject);
             StartupLog.Mark("sounds created");
+            Loaded(0.52f, "sounds created");
+            yield return null;
             _campaign = new CampaignState(modsRoot, Path.Combine(FindDataFolder("campaign", "campaign"), "circuits.txt"),
                 _cardPack, CardFoil.Printings, _library, _roster, banlists);
             StartupLog.Mark("campaign and save loaded");
+            Loaded(0.59f, "campaign and save loaded");
+            yield return null;
             _campaign.Cast = cast.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First());
             // The editor tells texts apart by entry and says where each original plays (campaign/texts.txt).
             _editor.SetTexts(_campaign.Texts);
@@ -400,6 +476,8 @@ namespace YgoCampaign.Game
             _album = gameObject.AddComponent<AlbumScreen>();
             _album.Init(_campaign, _cardPack);
             StartupLog.Mark("album built");
+            Loaded(0.63f, "album built");
+            yield return null;
             _album.Archetypes = archetypes;
             _album.BuildIndex = () => _campaign.BuildAlbum(archetypes, _editor.DebugCardSearch);
             // The Album steps aside while the shop asks and opens the pack (it's drawn above the shop): the shop keeps its own
@@ -522,6 +600,8 @@ namespace YgoCampaign.Game
             // Gus's Time Capsule: the back room's screen to its duels and scenes (DuelController.Capsule).
             InitCapsule();
             StartupLog.Mark("road set up");
+            Loaded(0.72f, "road set up");
+            yield return null;
             _campaignScreen.TagDuel += (cup, match, partner) =>
                 PlayStory(new[] { "partner", "partner:" + partner }, partner, () => ShowTagVersus(cup, match, partner));
             _campaignScreen.CampaignStarted += () => { _campaignScreen.Close(); PlayStory(new[] { "start" }, "", OfferFirstDuel); };
@@ -583,6 +663,8 @@ namespace YgoCampaign.Game
             _title = gameObject.AddComponent<TitleScreen>();
             _title.Init(_cardPack);
             StartupLog.Mark("title screen built");
+            Loaded(0.726f, "title screen built");
+            yield return null;
             _menu = gameObject.AddComponent<MainMenu>();
             _menu.Init();
             _settings = gameObject.AddComponent<SettingsScreen>();
@@ -643,6 +725,8 @@ namespace YgoCampaign.Game
             // Gus's Scorebook (DuelController.Career): its screen, the wallet line's door, the Menu's item, the results' hook.
             InitCareer();
             StartupLog.Mark("scorebook set up");
+            Loaded(0.732f, "scorebook set up");
+            yield return null;
             _view.ResponsesClicked += () => { if (!BoardChooser.Blocking) CycleResponses(); };
             _view.HoldingAsk = HoldingAsk;
             _menu.FindInfo = code => _cardPack.Get(code);
@@ -741,6 +825,8 @@ namespace YgoCampaign.Game
             _controller = gameObject.AddComponent<ControllerSupport>();
             InitPad(); // the Highlight style's focus (DuelController.Pad)
             StartupLog.Mark("controller set up");
+            Loaded(0.738f, "controller set up");
+            yield return null;
             _controller.Back += ControllerBack;
             // (An open Picker takes B, LB/RB, Y, Start and View itself: nothing under it acts. Picker.AnyOpen.)
             _controller.Page += delta => { if (Picker.AnyOpen || BoardChooser.Blocking) return; _padActs++; if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
@@ -782,12 +868,16 @@ namespace YgoCampaign.Game
                 : $"No card art installed (text cards). Add <card id>.jpg files to {art.Folders[0]}");
             if (art.Styles.Count > 0) _view.AppendLog($"Art styles: {string.Join(", ", art.Styles)} (in {art.StylesRoot}).");
             StartupLog.Mark("card art counted");
+            Loaded(0.744f, "card art counted");
+            yield return null;
 
             // `-p0 vera -p1 hollis -deck0 warriors -deck1 stall-burn` sets the first matchup; otherwise it's random.
             PickRandom();
             ApplyCommandLinePicks();
             NewDuel();
             StartupLog.Mark("first duel set up");
+            Loaded(0.75f, "first duel set up");
+            yield return null;
             // A scratch lane that failed and sent a decision back to the replay path says so once per kind (JAK-122).
             Ygo.Engine.Scratch.ScratchPool.Warning += message => Debug.LogWarning($"lookahead: {message}");
 
@@ -888,7 +978,7 @@ namespace YgoCampaign.Game
             // `-matcheck <folder>`: two Field Spell decks play; screenshots of the mats and of a Field Spell taking over.
             var matCheck = Arg("-matcheck");
             if (matCheck != null) StartCoroutine(MatCheck(matCheck));
-            if (Array.IndexOf(args, "-characterbackcheck") >= 0) { StartCoroutine(CharacterBackCheck()); return; }
+            if (Array.IndexOf(args, "-characterbackcheck") >= 0) { StartCoroutine(CharacterBackCheck()); EndLaunch(); yield break; } // (no "Start done", as before)
             var boardCheck = Arg("-boardcheck");
             // `-boardmutant <name>` (only with -boardcheck): one JAK-94 stage 1 behaviour off, so its row must fail.
             if (boardCheck != null) BoardStage1Mutants(Arg("-boardmutant") ?? "");
@@ -1048,6 +1138,7 @@ namespace YgoCampaign.Game
                 UpdateControls();
                 _title.Open();
             }
+            EndLaunch(); // the loading screen fades into the title (or what a check opened); Update runs from here
             StartupLog.Mark("Start done"); // (StartupLog's own driver then marks the first frame and writes the summary)
         }
 
@@ -3226,6 +3317,9 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
+            // JAK-197: nothing here while Start is still building the game (it yields frames for the loading screen).
+            if (!_started && !NoGuardMutant) { _updatesHeld++; return; }
+            if (!_started) _updateBodiesEarly++;
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Keyboard.current?.f12Key.wasPressedThisFrame == true) ToggleDevPanel();
 #else

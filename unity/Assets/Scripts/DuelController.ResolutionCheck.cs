@@ -47,7 +47,8 @@ namespace YgoCampaign.Game
             private IEnumerator Start()
             {
                 DuelController? dc = null;
-                while (dc == null) { dc = FindFirstObjectByType<DuelController>(); yield return null; }
+                // (JAK-197: and built; Start yields frames for the loading screen while it builds the game.)
+                while (dc == null || !dc._started) { dc ??= FindFirstObjectByType<DuelController>(); yield return null; }
                 yield return dc.ResolutionCheck(Folder);
             }
         }

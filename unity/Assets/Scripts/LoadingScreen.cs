@@ -1,0 +1,202 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace YgoCampaign.Game
+{
+    /// <summary>
+    /// The launch's loading screen (JAK-197): logo, a progress bar, "Loading". Its own Canvas above all others.
+    /// <para>DuelController.Start (a coroutine) shows it first, moves the bar after each step of launch and finishes it when the
+    /// game is built. Needs no card data and no card pictures: the logo (GameLogo, as the title draws it) and the UI's fonts
+    /// only. Unscaled time throughout: checks run the game at high speed. A full-window image under everything blocks the
+    /// pointer while it is up; the screens' keys wait on DuelController.Launched.</para>
+    /// </summary>
+    public sealed class LoadingScreen : MonoBehaviour
+    {
+        /// <summary>Above every other Canvas (the highest elsewhere is the controller's cursor at 100; a short's maximum is 32767).</summary>
+        public const int SortOrder = 32000;
+        /// <summary>The splash's background (ProjectSettings m_SplashScreenBackgroundColor): the cut from the splash doesn't flash.</summary>
+        private static readonly Color Background = new Color(0.12156863f, 0.12156863f, 0.1254902f, 1);
+
+        private static LoadingScreen? _current;
+        private Canvas _canvas = null!;
+        private CanvasGroup _group = null!;
+        private RectTransform _fillRect = null!;
+        private float _fill, _fadeFrom = -1, _fadeSeconds;
+        private bool _finishing;
+        private readonly List<string> _steps = new List<string>();
+
+        // ---- For -startupcheck (static: the screen is gone by the time the check reads them) ----
+        /// <summary>"noload" (-startupmutant): the screen is built but never drawn.</summary>
+        private static readonly bool NoLoadMutant = StartupLog.HasMutant("noload");
+        /// <summary>How many startup marks were logged when the screen was first drawn (at a frame's end); -1 if never drawn.</summary>
+        internal static int DebugFirstDrawnMarks { get; private set; } = -1;
+        /// <summary>How many times Set moved the bar forward; how many Sets asked for less than the bar already showed.</summary>
+        internal static int DebugMoves { get; private set; }
+        internal static int DebugBackward { get; private set; }
+        /// <summary>Every progress Set was asked for, in order.</summary>
+        internal static readonly List<float> DebugRequested = new List<float>();
+        /// <summary>The bar's fill when Finish was called (-1 before); the different fills drawn at a frame's end.</summary>
+        internal static float DebugFillAtFinish { get; private set; } = -1;
+        internal static readonly HashSet<float> DebugDrawnFills = new HashSet<float>();
+        /// <summary>Time.realtimeSinceStartup when the screen went (destroyed, or hidden by Abort); -1 while it is up.</summary>
+        internal static float DebugGoneRealtime { get; private set; } = -1;
+        /// <summary>The steps of the last screen, kept after it is gone.</summary>
+        internal static IReadOnlyList<string> DebugSteps => _lastSteps;
+        private static IReadOnlyList<string> _lastSteps = new List<string>();
+
+        /// <summary>For checks: is it on screen.</summary>
+        public static bool Visible => _current != null && _current._canvas != null && _current._canvas.enabled && _current._group.alpha > 0;
+        /// <summary>The bar's fill, 0..1.</summary>
+        public float Fill => _fill;
+        /// <summary>The steps Set was given, in order.</summary>
+        public IReadOnlyList<string> Steps => _steps;
+
+        /// <summary>Builds it and shows it at 0. Needs no card data, fonts loaded by GameFonts are optional.</summary>
+        public static LoadingScreen Show()
+        {
+            if (_current != null) Destroy(_current.gameObject);
+            var go = new GameObject("LoadingScreen");
+            var screen = go.AddComponent<LoadingScreen>();
+            screen.Build();
+            _current = screen;
+            _lastSteps = screen._steps;
+            DebugFirstDrawnMarks = -1;
+            DebugMoves = DebugBackward = 0;
+            DebugRequested.Clear();
+            DebugDrawnFills.Clear();
+            DebugFillAtFinish = DebugGoneRealtime = -1;
+            screen.StartCoroutine(screen.WatchFrames());
+            return screen;
+        }
+
+        /// <summary>Progress 0..1; never moves backward. <paramref name="step"/> is for the log and the check, not shown.</summary>
+        public void Set(float progress, string step)
+        {
+            progress = Mathf.Clamp01(progress);
+            _steps.Add(step);
+            DebugRequested.Add(progress);
+            if (progress < _fill) { DebugBackward++; return; }
+            if (progress > _fill) DebugMoves++;
+            _fill = progress;
+            Draw();
+        }
+
+        /// <summary>Fills the bar, fades out over <paramref name="seconds"/> (unscaled time) and destroys itself.</summary>
+        public void Finish(float seconds = 0.2f)
+        {
+            if (_finishing) return;
+            _finishing = true;
+            _fill = 1;
+            Draw();
+            DebugFillAtFinish = _fill;
+            // What is under it takes the pointer at once: a check's first click must not land on a fading screen.
+            foreach (var g in GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
+            _group.blocksRaycasts = false;
+            _fadeSeconds = Mathf.Max(0, seconds);
+            if (_fadeSeconds > 0) return; // (the fade starts with the next frame: this one may have been long, see Update)
+            DebugGoneRealtime = Time.realtimeSinceStartup;
+            Destroy(gameObject);
+        }
+
+        /// <summary>Launch stopped on an exception: the screen goes at once, so it never stays over a dead game.</summary>
+        internal void Abort()
+        {
+            if (_canvas != null) _canvas.enabled = false;
+            if (DebugGoneRealtime < 0) DebugGoneRealtime = Time.realtimeSinceStartup;
+            Destroy(gameObject);
+        }
+
+        private void Update()
+        {
+            if (!_finishing) return;
+            // Real time, unscaled (checks run fast): Time.unscaledTime is the frame's start, and the frame Finish ran in held the
+            // last steps of launch, so the fade is timed from its first frame after Finish.
+            float now = Time.realtimeSinceStartup;
+            if (_fadeFrom < 0) _fadeFrom = now;
+            float t = (now - _fadeFrom) / _fadeSeconds;
+            _group.alpha = 1 - Mathf.Clamp01(t);
+            if (t < 1) return;
+            DebugGoneRealtime = Time.realtimeSinceStartup; // (no longer drawn from here)
+            Destroy(gameObject);
+        }
+
+        private void OnDestroy()
+        {
+            if (DebugGoneRealtime < 0) DebugGoneRealtime = Time.realtimeSinceStartup;
+            if (_current == this) _current = null;
+        }
+
+        /// <summary>At each frame's end while it shows: the first frame drawn (and with how many marks), and the fills drawn.</summary>
+        private IEnumerator WatchFrames()
+        {
+            var endOfFrame = new WaitForEndOfFrame();
+            while (true)
+            {
+                yield return endOfFrame;
+                if (!Visible || _current != this) continue;
+                if (DebugFirstDrawnMarks < 0) DebugFirstDrawnMarks = StartupLog.Marks.Count;
+                DebugDrawnFills.Add(_fill);
+            }
+        }
+
+        private void Draw()
+        {
+            if (_fillRect != null) _fillRect.anchorMax = new Vector2(_fill, 1);
+        }
+
+        /// <summary>A screen-space canvas scaled from a 1920x1080 layout (as Ui.Overlay; the background covers the whole window).</summary>
+        private void Build()
+        {
+            var canvasGo = new GameObject("LoadingCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster), typeof(CanvasGroup));
+            canvasGo.transform.SetParent(transform, false);
+            _canvas = canvasGo.GetComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.sortingOrder = SortOrder;
+            var scaler = canvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand; // the 1920x1080 layout stays whole at any aspect ratio
+            _group = canvasGo.GetComponent<CanvasGroup>();
+            _group.blocksRaycasts = true;
+
+            // The ground: the whole window, and it takes every click.
+            var ground = Ui.Image(Ui.Stretched("Ground", canvasGo.transform, Vector2.zero, Vector2.one), Background);
+            ground.raycastTarget = true;
+            var root = Ui.Stretched("Loading", canvasGo.transform, Vector2.zero, Vector2.one);
+
+            // The logo, a little above the middle: 640 of the layout's 1920 (a third of the width; never past 40%).
+            const float logoWidth = 640, logoY = 70;
+            float logoHeight;
+            if (GameLogo.Texture is Texture2D logo && logo.height > 0)
+            {
+                logoHeight = logoWidth * logo.height / logo.width;
+                var art = Ui.Placed("Logo", root, new Vector2(0, logoY), new Vector2(logoWidth, logoHeight)).gameObject.AddComponent<RawImage>();
+                art.texture = logo;
+                art.raycastTarget = false;
+            }
+            else
+            {
+                logoHeight = 120;
+                var title = Ui.Text(Ui.Placed("Title", root, new Vector2(0, logoY), new Vector2(1200, logoHeight)), GameInfo.Title, TextRole.Display, Color.white);
+                title.horizontalOverflow = HorizontalWrapMode.Overflow;
+            }
+
+            // The bar: 320 x 6 under the logo, the track at 15% white, the fill in the UI's gold.
+            float barY = logoY - logoHeight / 2 - 36;
+            var track = Ui.Placed("Track", root, new Vector2(0, barY), new Vector2(320, 6));
+            Ui.Image(track, new Color(1, 1, 1, 0.15f)).raycastTarget = false;
+            _fillRect = Ui.Rect("Fill", track);
+            _fillRect.anchorMin = Vector2.zero;
+            _fillRect.anchorMax = new Vector2(0, 1);
+            _fillRect.offsetMin = _fillRect.offsetMax = Vector2.zero;
+            Ui.Image(_fillRect, UiTheme.Current.Gold).raycastTarget = false;
+
+            // "Loading" under the bar, in the UI font at Body (18 at 1080: over the text rule's floor of 14), 60% white.
+            Ui.Text(Ui.Placed("Word", root, new Vector2(0, barY - 34), new Vector2(400, 32)), "Loading", TextRole.Body, new Color(1, 1, 1, 0.6f));
+
+            if (NoLoadMutant) _canvas.enabled = false; // (the check's mutant: never drawn)
+        }
+    }
+}

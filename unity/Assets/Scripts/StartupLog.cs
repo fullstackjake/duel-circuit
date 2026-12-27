@@ -17,8 +17,10 @@ namespace YgoCampaign.Game
     /// <para>The end of launch is this class's own driver (a hidden object made at load, so it runs even if DuelController.Start
     /// threw part-way): "first frame" at the end of the frame in which "Start done" was marked, then the summary on the next
     /// Update (or, the title not shown yet, up to 5 Updates later); without a rendered frame, 60 Updates or 5 s of real time
-    /// after "Start done"; without "Start done", <see cref="CutOffMs"/> after the first mark. The summary is written once;
-    /// after it, and after the cut-off, every call here does nothing, so nothing logs during play. Main thread only.</para>
+    /// after "Start done"; without "Start done", <see cref="CutOffMs"/> after the first mark. Since JAK-197 DuelController.Start
+    /// is a coroutine and frames are drawn during launch (the loading screen): "first frame" is the first frame to end after
+    /// "Start done", not the first frame drawn. The summary is written once; after it, and after the cut-off, every call here
+    /// does nothing, so nothing logs during play. Main thread only.</para>
     /// </summary>
     public static class StartupLog
     {
@@ -30,6 +32,8 @@ namespace YgoCampaign.Game
         private static readonly List<(string what, long ms)> PartList = new List<(string, long)>();
         private static readonly Dictionary<string, (double ms, int count)> Sums = new Dictionary<string, (double, int)>();
         private static long _last, _scaledOrigin;
+        private static int _yields;
+        private static double _yieldMs;
         private static bool _startDone, _firstFrame, _fallbackProbed;
 
         /// <summary>Every mark so far, in order: its step, ms since the previous mark, ms since the first.</summary>
@@ -115,6 +119,20 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
+        /// JAK-197: DuelController.Start yielded a frame (the loading screen drawn between steps) and waited <paramref name="ms"/>
+        /// for it to come back. Not a mark; summed into one line with the summary ("yields: N frames, M ms waiting for frames").
+        /// </summary>
+        public static void FrameWaited(double ms)
+        {
+            if (!Active) return;
+            _yields++;
+            _yieldMs += ms;
+        }
+
+        /// <summary>The yields so far and the ms spent waiting for them (for the check).</summary>
+        internal static (int frames, double ms) Yields => (_yields, _yieldMs);
+
+        /// <summary>
         /// A face's first glyphs, timed (Typography.Font, the first load of each face, while DuelController.Start runs: not inside
         /// a canvas rebuild). Loading the asset is cheap; opening the font file and rasterising is not, and the first character
         /// none of the game's fonts has sends the font to the system's fonts (the fallback names in its import settings). So:
@@ -144,6 +162,7 @@ namespace YgoCampaign.Game
             if (why != null) Log(why);
             foreach (var kv in Sums)
                 Log($"{kv.Key}: {kv.Value.count} in {kv.Value.ms:0} ms (inside the steps above)");
+            Log($"yields: {_yields} frames, {_yieldMs:0} ms waiting for frames");
             if (AlbumMaterials.DebugPaintMs > 0) Log($"album cover tiles painted on a worker in {AlbumMaterials.DebugPaintMs:0} ms");
             else Log("album cover tiles still painting on a worker");
             long total = MarkList.Count > 0 ? MarkList[MarkList.Count - 1].total : 0;

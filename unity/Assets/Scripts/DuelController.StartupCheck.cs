@@ -21,6 +21,9 @@ namespace YgoCampaign.Game
     /// three-listing way except where it differs on purpose (each difference is named; mutant "triplelist").</item>
     /// <item>A missing folder, and on a Mac an unreadable one, lists as empty without throwing (mutant "nocatch"); the
     /// unreadable row is skipped, not failed, when chmod can't run.</item>
+    /// <item>JAK-197's loading screen: drawn before "cards loaded" (mutant "noload"); the bar moved at least 12 times and never
+    /// backward (mutant "backward"); full at Finish; gone within 1 s of "Start done"; DuelController's Update held (and counted)
+    /// until Start was done, at least once (mutant "noguard": its body runs early).</item>
     /// </list>
     /// The check opens the title, as a player's launch does; it writes nothing outside its folder.
     /// </summary>
@@ -95,6 +98,30 @@ namespace YgoCampaign.Game
             }
             Report($"the summary was written once ({StartupLog.Summaries}) and names real steps: \"{summary}\"",
                 StartupLog.Summaries == 1 && namesReal && slowCount == Math.Min(3, times.Count));
+
+            // ---- 2b. The loading screen and the held Unity messages (JAK-197) ----
+            // (The screen fades for 0.2 s after "Start done": wait for it to go, up to 2 s of real time.)
+            for (float until = Time.realtimeSinceStartup + 2; (LoadingScreen.Visible || LoadingScreen.DebugGoneRealtime < 0) && Time.realtimeSinceStartup < until;) yield return null;
+            int cardsAt = steps.IndexOf("cards loaded"), doneAt = steps.IndexOf("Start done");
+            int drawnMarks = LoadingScreen.DebugFirstDrawnMarks;
+            Report($"the loading screen was on screen before \"cards loaded\" (first drawn with {drawnMarks} mark{(drawnMarks == 1 ? "" : "s")} logged; \"cards loaded\" is mark {cardsAt + 1})",
+                drawnMarks >= 1 && cardsAt >= 0 && drawnMarks <= cardsAt);
+            var asked = LoadingScreen.DebugRequested;
+            int backward = 0;
+            for (int i = 1; i < asked.Count; i++) if (asked[i] < asked[i - 1]) backward++;
+            Report($"the bar moved {LoadingScreen.DebugMoves} times (at least 12) and never backward ({backward} backward Sets; "
+                   + $"asked: {string.Join(" ", asked.Select(a => a.ToString("0.###")))})",
+                LoadingScreen.DebugMoves >= 12 && LoadingScreen.DebugBackward == 0 && backward == 0 && asked.All(a => a < 1));
+            Report($"the bar was full at Finish ({LoadingScreen.DebugFillAtFinish:0.###})", Mathf.Approximately(LoadingScreen.DebugFillAtFinish, 1));
+            double goneAfter = doneAt >= 0 && LoadingScreen.DebugGoneRealtime >= 0 && real.Count == marks.Count
+                ? LoadingScreen.DebugGoneRealtime - real[doneAt] : -1;
+            Report($"the loading screen was gone {goneAfter * 1000:0} ms after \"Start done\" (within 1 s), and isn't on screen now",
+                goneAfter >= 0 && goneAfter <= 1 && !LoadingScreen.Visible);
+            Report($"no Unity message on DuelController ran its body before Start was done ({_updatesHeld} Updates held, at least 1; {_updateBodiesEarly} run early)",
+                _updatesHeld >= 1 && _updateBodiesEarly == 0);
+            var (yieldFrames, yieldMs) = StartupLog.Yields;
+            Note($"loading screen: steps {string.Join(", ", LoadingScreen.DebugSteps)}; drawn at {LoadingScreen.DebugDrawnFills.Count} different fills; "
+                 + $"yields: {yieldFrames} frames, {yieldMs:0} ms waiting for frames");
 
             // ---- 3. The picture folders at launch ----
             var art = CardView.Art!;
