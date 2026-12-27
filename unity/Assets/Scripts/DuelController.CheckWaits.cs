@@ -6,6 +6,8 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using UnityEngine;
+using UnityEngine.LowLevel;
+using UnityEngine.PlayerLoop;
 using Debug = UnityEngine.Debug;
 
 namespace YgoCampaign.Game
@@ -357,97 +359,313 @@ namespace YgoCampaign.Game
                 }
                 return worst;
             }
+            /// <summary>
+            /// The worst lateness (ms) of the wakes whose late stretch (the <c>late</c> ms before the wake) overlaps
+            /// (<paramref name="from"/>, <paramref name="to"/>] (Stopwatch ticks): a starved thread reports only when it wakes,
+            /// which can be just after the frame it was starved in.
+            /// </summary>
+            public float WorstOverlapping(long from, long to)
+            {
+                float worst = 0;
+                int n = Volatile.Read(ref _count);
+                for (int k = Math.Max(0, n - _at.Length); k < n; k++)
+                {
+                    int i = k % _at.Length;
+                    long lateStart = _at[i] - (long)(_late[i] / 1000.0 * Stopwatch.Frequency);
+                    if (_at[i] > from && lateStart < to) worst = Math.Max(worst, _late[i]);
+                }
+                return worst;
+            }
+            /// <summary>A wake this late or less is a sleep's ordinary jitter, not a wait for a core (quiet wakes: under 1 ms each).</summary>
+            public const float JitterMs = 2f;
+            /// <summary>
+            /// How long (ms) the spare thread was kept waiting for a core (wakes over <see cref="JitterMs"/> late) inside (<paramref name="from"/>, <paramref name="to"/>]:
+            /// each wake's late stretch (the <c>late</c> ms before it) clipped to the window, less any part inside
+            /// <paramref name="skip"/> (the check's own work, timed on its own).
+            /// </summary>
+            public double LostIn(long from, long to, IReadOnlyList<(long from, long to)> skip)
+            {
+                double lost = 0;
+                int n = Volatile.Read(ref _count);
+                for (int k = Math.Max(0, n - _at.Length); k < n; k++)
+                {
+                    int i = k % _at.Length;
+                    if (_late[i] < JitterMs) continue;
+                    long a = Math.Max(from, _at[i] - (long)(_late[i] / 1000.0 * Stopwatch.Frequency)), b = Math.Min(to, _at[i]);
+                    if (b <= a) continue;
+                    long span = b - a;
+                    foreach (var (sa, sb) in skip) span -= Math.Max(0, Math.Min(b, sb) - Math.Max(a, sa));
+                    lost += Math.Max(0, span) * 1000.0 / Stopwatch.Frequency;
+                }
+                return lost;
+            }
             /// <summary>The worst lateness (ms) of all the wakes logged.</summary>
             public float Worst => WorstIn(long.MinValue, long.MaxValue);
         }
 
         /// <summary>
-        /// Every frame's Time.unscaledTime, unscaledDeltaTime and Stopwatch stamp while it runs; the frames in which the check
-        /// itself did something heavy outside the moment under test (its own screenshot, or a block it put there); and a
-        /// <see cref="SpareThread"/> for the same time.
+        /// Every frame's Time.unscaledTime, unscaledDeltaTime, Stopwatch stamp and main-thread CPU while it runs; the check's
+        /// own work in those frames (its screenshots, a block it put there), each piece timed; and a <see cref="SpareThread"/>
+        /// for the same time.
         /// </summary>
         internal sealed class FrameLog
         {
+            /// <summary>One timed piece of the check's own work: Stopwatch ticks and the main thread's CPU ms it took.</summary>
+            public readonly struct OwnSpan
+            {
+                public readonly long From, To;
+                public readonly double CpuMs;
+                public OwnSpan(long from, long to, double cpuMs) { From = from; To = to; CpuMs = double.IsNaN(cpuMs) ? 0 : cpuMs; }
+                public double Ms => (To - From) * 1000.0 / Stopwatch.Frequency;
+            }
             public readonly List<float> Times = new List<float>();
             public readonly Dictionary<float, float> Delta = new Dictionary<float, float>();
             public readonly Dictionary<float, long> Stamp = new Dictionary<float, long>();
             public readonly Dictionary<float, double> Cpu = new Dictionary<float, double>();
+            /// <summary>The frames the check did its own work in: what, and each timed piece of it.</summary>
             public readonly Dictionary<float, string> Outside = new Dictionary<float, string>();
+            public readonly Dictionary<float, List<OwnSpan>> Own = new Dictionary<float, List<OwnSpan>>();
+            internal readonly HashSet<float> CaptureIn = new HashSet<float>();
             public readonly SpareThread Spare = new SpareThread();
             public bool Stop;
+            /// <summary>Frames logged without a stamp from their start (the first one, where the log began mid-frame).</summary>
+            public int Unstamped;
+            public readonly HashSet<float> UnstampedAt = new HashSet<float>();
+            public FrameLog() => CaptureClock.Install();
             public IEnumerator Record()
             {
+                CaptureClock.Log = this;
                 while (!Stop)
                 {
-                    if (!Delta.ContainsKey(Time.unscaledTime)) { Times.Add(Time.unscaledTime); Stamp[Time.unscaledTime] = Stopwatch.GetTimestamp(); Cpu[Time.unscaledTime] = ThreadCpuMs(); }
+                    if (!Delta.ContainsKey(Time.unscaledTime))
+                    {
+                        Times.Add(Time.unscaledTime);
+                        // (The frame's start, from the player-loop step right after Unity sets the frame's time, when there is
+                        // one: a frame's time is its start, and a turn can only be late by what happened since the last one.)
+                        bool started = CaptureClock.StartedAt == Time.frameCount;
+                        if (!started) { Unstamped++; UnstampedAt.Add(Time.unscaledTime); }
+                        Stamp[Time.unscaledTime] = started ? CaptureClock.StartStamp : Stopwatch.GetTimestamp();
+                        Cpu[Time.unscaledTime] = started ? CaptureClock.StartCpu : ThreadCpuMs();
+                    }
                     Delta[Time.unscaledTime] = Time.unscaledDeltaTime;
                     yield return null;
                 }
+                if (CaptureClock.Log == this) CaptureClock.Log = null;
                 Spare.Stop();
             }
-            /// <summary>Marks this frame as one the check did <paramref name="what"/> in (a shot, a block).</summary>
-            public void Mark(string what) => Outside[Time.unscaledTime] = what;
+            internal void AddOwn(float frame, OwnSpan span)
+            {
+                if (!Own.TryGetValue(frame, out var list)) Own[frame] = list = new List<OwnSpan>();
+                list.Add(span);
+            }
+            /// <summary>A block of the check's own in this frame (a mutant's), timed.</summary>
+            public void Block(string what, Action work)
+            {
+                Outside[Time.unscaledTime] = what;
+                long a = Stopwatch.GetTimestamp();
+                double c = ThreadCpuMs();
+                work();
+                AddOwn(Time.unscaledTime, new OwnSpan(a, Stopwatch.GetTimestamp(), ThreadCpuMs() - c));
+            }
+            /// <summary>
+            /// Runs <paramref name="work"/> (a screenshot coroutine) by hand, nested coroutines included, timing every step it
+            /// takes in this frame, and the frame's screen capture (<see cref="CaptureClock"/>) when <paramref name="capture"/>.
+            /// </summary>
+            public IEnumerator Timed(string what, IEnumerator work, bool capture)
+            {
+                float frame = Time.unscaledTime;
+                Outside[frame] = what;
+                if (capture) CaptureIn.Add(frame);
+                var stack = new Stack<IEnumerator>();
+                stack.Push(work);
+                while (stack.Count > 0)
+                {
+                    long a = Stopwatch.GetTimestamp();
+                    double c = ThreadCpuMs();
+                    bool more = stack.Peek().MoveNext();
+                    if (Time.unscaledTime == frame) AddOwn(frame, new OwnSpan(a, Stopwatch.GetTimestamp(), ThreadCpuMs() - c));
+                    if (!more) { stack.Pop(); continue; }
+                    var current = stack.Peek().Current;
+                    if (current is IEnumerator nested && !(current is CustomYieldInstruction)) { stack.Push(nested); continue; }
+                    yield return current;
+                }
+            }
         }
 
-        /// <summary>The spare thread's worst lateness in a long frame at or above which the machine itself was short of cores.</summary>
+        /// <summary>
+        /// Steps put in the player loop for the <see cref="FrameLog"/> recording: one right after
+        /// TimeUpdate.WaitForLastPresentationAndUpdateTime stamps each frame's start (Stopwatch and main-thread CPU), and two
+        /// around PostLateUpdate.UpdateCaptureScreenshot time Unity's screen capture in the frames the check took a shot in.
+        /// </summary>
+        internal static class CaptureClock
+        {
+            private struct Before { }
+            private struct After { }
+            private struct Start { }
+            private static bool _tried;
+            private static long _t0;
+            private static double _c0;
+            public static bool Installed { get; private set; }
+            public static bool StartsStamped { get; private set; }
+            public static FrameLog? Log;
+            public static void Install()
+            {
+                if (_tried) return;
+                _tried = true;
+                var loop = PlayerLoop.GetCurrentPlayerLoop();
+                var subs = loop.subSystemList;
+                for (int i = 0; subs != null && i < subs.Length; i++)
+                {
+                    if (subs[i].subSystemList == null) continue;
+                    var list = subs[i].subSystemList.ToList();
+                    if (subs[i].type == typeof(PostLateUpdate))
+                    {
+                        int at = list.FindIndex(x => x.type == typeof(PostLateUpdate.UpdateCaptureScreenshot));
+                        if (at < 0) continue;
+                        list.Insert(at + 1, new PlayerLoopSystem { type = typeof(After), updateDelegate = AfterCapture });
+                        list.Insert(at, new PlayerLoopSystem { type = typeof(Before), updateDelegate = BeforeCapture });
+                        Installed = true;
+                    }
+                    else if (subs[i].type == typeof(TimeUpdate))
+                    {
+                        int at = list.FindIndex(x => x.type == typeof(TimeUpdate.WaitForLastPresentationAndUpdateTime));
+                        if (at < 0) continue;
+                        list.Insert(at + 1, new PlayerLoopSystem { type = typeof(Start), updateDelegate = FrameStart });
+                        StartsStamped = true;
+                    }
+                    else continue;
+                    var sub = subs[i];
+                    sub.subSystemList = list.ToArray();
+                    subs[i] = sub;
+                }
+                if (!Installed && !StartsStamped) return;
+                loop.subSystemList = subs;
+                PlayerLoop.SetPlayerLoop(loop);
+            }
+            /// <summary>This frame's start (Stopwatch, main-thread CPU ms), stamped in the frame <see cref="StartedAt"/> (Time.frameCount).</summary>
+            public static long StartStamp;
+            public static double StartCpu;
+            public static int StartedAt = -1;
+            private static void FrameStart()
+            {
+                StartStamp = Stopwatch.GetTimestamp();
+                StartCpu = ThreadCpuMs();
+                StartedAt = Time.frameCount;
+            }
+            private static void BeforeCapture() { _t0 = Stopwatch.GetTimestamp(); _c0 = ThreadCpuMs(); }
+            private static void AfterCapture()
+            {
+                var log = Log;
+                if (log != null && log.CaptureIn.Contains(Time.unscaledTime))
+                    log.AddOwn(Time.unscaledTime, new FrameLog.OwnSpan(_t0, Stopwatch.GetTimestamp(), ThreadCpuMs() - _c0));
+            }
+        }
+
+        /// <summary>The spare thread's lateness at or above which a frame was short of cores (quiet: at most 5 ms).</summary>
         internal const float SpareLateMs = 40f;
         /// <summary>
-        /// The most main-thread CPU a long frame may hold to count as waiting for a core: loaded frames of 160-180 ms ran 4 to
-        /// 11 ms; 300 ms of CPU spent in the reveal took 2.3 s under 60 `yes` and is no frame of waiting.
+        /// The most main-thread CPU (besides the check's own work) a frame may hold to count as waiting for a core, and at most
+        /// half of it: loaded frames of 90-270 ms ran 4 to 11 ms; 300 ms of CPU spent in the reveal is no frame of waiting.
         /// </summary>
         internal const double MainRanMs = 50;
-        /// <summary>At most this many long gaps excused in one reveal.</summary>
-        internal const int MostExcused = 2;
+        /// <summary>At most this many gaps excused for machine load in one judging (P3 has six plain gaps).</summary>
+        internal const int MostLoadExcused = 3;
+        /// <summary>At most this many gaps excused for the check's own work in one judging: the mid shot and a mutant's block.</summary>
+        internal const int MostOwnExcused = 2;
 
         /// <summary>
-        /// Gaps between turns judged against <paramref name="most"/>. A gap over it is excused only when the frame the turn
-        /// came in was long (unscaledDeltaTime at least 0.1 s, the rest of the gap within <paramref name="most"/>) and the
-        /// time went to something outside the reveal: either the frame before it is one the check marked as its own work
-        /// (its screenshot, or a block it put there), or the machine was short of cores during that long frame: the spare
-        /// thread woke at least <see cref="SpareLateMs"/> ms late in it, and the main thread itself ran at most
-        /// <see cref="MainRanMs"/> ms of it (its own CPU clock: it was waiting for a core, not working). At most <see cref="MostExcused"/> gaps are excused.
-        /// Any other long gap fails: a stall in the reveal's own code costs the main thread's CPU (and, quiet, leaves the
-        /// spare thread on time). A reveal that blocks without CPU on a loaded machine cannot be told from load.
+        /// Gaps between turns judged against <paramref name="most"/>, each turn due <paramref name="nominal"/> after the last.
+        /// The reveal keeps time by Time.unscaledTime and turns in the first frame that starts once its pause is over, so the
+        /// credit only counts the frame the turn came in, from when the turn was due (from + nominal) to that frame's end, and
+        /// never more than that stretch. A gap over <paramref name="most"/> is excused only by what is shown to have been lost
+        /// in that stretch:
+        /// <list type="bullet">
+        /// <item>the check's own work in it (its screenshot: every step of the shot's coroutine in that frame, and Unity's
+        /// capture, timed; or a block it put there, timed), at most <see cref="MostOwnExcused"/> gaps;</item>
+        /// <item>machine load: the time the lowest-priority spare thread was kept waiting for a core inside that frame
+        /// (outside the check's own work), when it was late at least <see cref="SpareLateMs"/> ms there and the main thread's
+        /// other CPU in the frame was at most <see cref="MainRanMs"/> ms and at most half of it; never more than the frame
+        /// less the check's work and that CPU. At most <see cref="MostLoadExcused"/> gaps. Needs the thread CPU clock
+        /// (macOS).</item>
+        /// </list>
+        /// The gap less what was lost must be within <paramref name="most"/>. Any other long gap fails: a stall in the
+        /// reveal's own code costs main-thread CPU, and a pause made of more than one frame is not credited. Still blind: a
+        /// reveal that blocks the main thread without CPU for one long frame on a loaded machine.
         /// </summary>
-        internal static (bool ok, string note) JudgeGaps(IReadOnlyList<float> turnTimes, IReadOnlyList<float> gaps, float most, FrameLog frames)
+        internal static (bool ok, string note) JudgeGaps(IReadOnlyList<float> turnTimes, IReadOnlyList<float> gaps, float most, float nominal, FrameLog frames)
         {
-            int excused = 0;
+            int loadExcused = 0, ownExcused = 0;
             string note = "";
             bool ok = true;
+            double f = Stopwatch.Frequency;
             for (int i = 0; i < gaps.Count; i++)
             {
                 if (gaps[i] < most) continue;
-                float at = turnTimes[i + 1];
-                bool known = frames.Delta.TryGetValue(at, out var delta);
+                float from = turnTimes[i], at = turnTimes[i + 1];
                 int idx = frames.Times.IndexOf(at);
-                string? outside = idx > 0 && frames.Outside.TryGetValue(frames.Times[idx - 1], out var w) ? w : null;
-                float prev = idx > 0 ? frames.Times[idx - 1] : float.NaN;
-                float spare = idx > 0 && frames.Stamp.TryGetValue(prev, out var t0) && frames.Stamp.TryGetValue(at, out var t1)
-                    ? frames.Spare.WorstIn(t0, t1) : 0;
-                double ran = idx > 0 && frames.Cpu.TryGetValue(prev, out var c0) && frames.Cpu.TryGetValue(at, out var c1) ? c1 - c0 : double.NaN;
-                bool longFrame = known && delta >= 0.1f && gaps[i] - delta < most;
-                bool starved = spare >= SpareLateMs && !double.IsNaN(ran) && ran <= MainRanMs;
-                if (longFrame && excused < MostExcused && outside != null)
-                {
-                    excused++;
-                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) excused: one frame of {delta:0.00} s (Time.unscaledDeltaTime) after the check's own {outside} "
-                            + $"held the whole app, the reveal's own pacing {gaps[i] - delta:0.00} s";
-                }
-                else if (longFrame && excused < MostExcused && starved)
-                {
-                    excused++;
-                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) excused: machine load (spare thread late by {spare:0} ms during that frame of {delta * 1000f:0} ms; the main thread ran {ran:0} ms of it), "
-                            + $"the reveal's own pacing {gaps[i] - delta:0.00} s";
-                }
-                else
+                if (idx <= 0 || !frames.Stamp.TryGetValue(frames.Times[idx - 1], out var t0) || !frames.Stamp.TryGetValue(at, out var t1))
                 {
                     ok = false;
-                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) not excused (that frame {(known ? delta.ToString("0.000") : "unseen")} s, "
-                            + $"{(outside != null ? "after the check's " + outside : "not after anything the check did")}, spare thread late by {spare:0} ms, the main thread ran {(double.IsNaN(ran) ? "?" : ran.ToString("0"))} ms of it"
-                            + $"{(excused >= MostExcused ? ", already " + MostExcused + " excused" : "")})";
+                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) not excused (the frame it came in was not logged)";
+                    continue;
                 }
+                float prev = frames.Times[idx - 1];
+                double d = (t1 - t0) / f, frame = at - prev;
+                // Only what was lost after the turn was due (from + nominal, by the reveal's own clock) can make it late: the
+                // credit counts from there to the frame's end, and is never more than that stretch.
+                double due = from + nominal, intoFrame = Math.Max(0, due - prev);
+                long tDue = Math.Min(t1, t0 + (long)(intoFrame * f));
+                double cap = Math.Max(0, Math.Min(at - Math.Max(prev, due), (t1 - tDue) / f));
+                var spans = frames.Own.TryGetValue(prev, out var l) ? l : new List<FrameLog.OwnSpan>();
+                string? what = frames.Outside.TryGetValue(prev, out var w) ? w : null;
+                double ownAll = spans.Sum(x => x.Ms) / 1000, ownCpu = spans.Sum(x => x.CpuMs);
+                double ownS = spans.Sum(x => Math.Max(0, x.To - Math.Max(x.From, tDue))) / f;
+                double ran = frames.Cpu.TryGetValue(prev, out var c0) && frames.Cpu.TryGetValue(at, out var c1) ? c1 - c0 : double.NaN;
+                double rest = double.IsNaN(ran) ? double.NaN : Math.Max(0, ran - ownCpu);
+                float worst = frames.Spare.WorstOverlapping(t0, t1);
+                double lost = frames.Spare.LostIn(tDue, t1, spans.Select(x => (x.From, x.To)).ToList()) / 1000;
+                bool starved = worst >= SpareLateMs && !double.IsNaN(rest) && rest <= MainRanMs && rest <= 500 * Math.Max(0, d - ownAll);
+                double loadS = starved ? Math.Min(lost, Math.Max(0, (t1 - tDue) / f - ownS - rest / 1000)) : 0;
+                bool canLoad = loadS > 0 && loadExcused < MostLoadExcused, canOwn = ownS > 0 && ownExcused < MostOwnExcused;
+                // The fewest excuses that do it: load alone, else the check's work alone, else both (a gap load explains
+                // uses no slot of the check's work).
+                bool useLoad = false, useOwn = false;
+                if (canLoad && gaps[i] - Math.Min(cap, loadS) < most) useLoad = true;
+                else if (canOwn && gaps[i] - Math.Min(cap, ownS) < most) useOwn = true;
+                else if (canLoad && canOwn && gaps[i] - Math.Min(cap, loadS + ownS) < most) useLoad = useOwn = true;
+                double credit = Math.Min(cap, (useLoad ? loadS : 0) + (useOwn ? ownS : 0));
+                bool noStart = frames.UnstampedAt.Contains(prev) || frames.UnstampedAt.Contains(at);
+                string byStamps = frames.Stamp.TryGetValue(from, out var tf) ? $", {(t1 - tf) * 1000 / f:0} ms by the stamps" : "";
+                string seen = $"{(noStart ? "its frame has no start stamp, so the credit may be short; " : "")}"
+                              + $"the frame it came in {frame * 1000:0} ms ({d * 1000:0} ms stamped), the turn due {intoFrame * 1000:0} ms into it"
+                              + $"{(what != null ? $", after the check's own {what} timed at {ownAll * 1000:0} ms ({ownS * 1000:0} ms after the turn was due)" : "")}, "
+                              + $"spare thread late by {worst:0} ms (kept waiting {lost * 1000:0} ms after the turn was due), the main thread ran {(double.IsNaN(ran) ? "?" : ran.ToString("0"))} ms";
+                if (useLoad || useOwn)
+                {
+                    if (useOwn) ownExcused++;
+                    if (useLoad) loadExcused++;
+                    string why = useOwn && useLoad ? $"the check's own {what} ({ownS * 1000:0} ms) and machine load ({loadS * 1000:0} ms)"
+                        : useOwn ? $"the check's own {what} ({ownS * 1000:0} ms)" : $"machine load ({loadS * 1000:0} ms)";
+                    note += $"; gap {i + 1} ({gaps[i]:0.00} s) excused: {why}, credited {credit * 1000:0} ms ({seen}), the reveal's own pacing {gaps[i] - credit:0.00} s";
+                    continue;
+                }
+                ok = false;
+                note += $"; gap {i + 1} ({gaps[i]:0.00} s{byStamps}) not excused ({seen}; at most {Math.Min(cap, (canLoad ? loadS : 0) + (canOwn ? ownS : 0)) * 1000:0} ms creditable"
+                        + $"{(ownS > 0 && !canOwn ? ", already " + MostOwnExcused + " excused for the check's work" : "")}"
+                        + $"{(loadS > 0 && !canLoad ? ", already " + MostLoadExcused + " excused for load" : "")})";
             }
-            note += $" (spare thread: worst {frames.Spare.Worst:0} ms late over the reveal)";
+            // The reveal's clock (Time.unscaledTime) against the Stopwatch stamps, over the frames stamped at their start.
+            var st = frames.Times.Where(x => !frames.UnstampedAt.Contains(x) && frames.Stamp.ContainsKey(x)).ToList();
+            double clockS = 0, stampS = 0, off = 0;
+            for (int k = 1; k < st.Count; k++)
+            {
+                double c = st[k] - st[k - 1], w = (frames.Stamp[st[k]] - frames.Stamp[st[k - 1]]) / f;
+                clockS += c;
+                stampS += w;
+                off = Math.Max(off, Math.Abs(c - w));
+            }
+            note += $" (the reveal's clock {clockS:0.00} s against {stampS:0.00} s stamped, frames apart by up to {off * 1000:0} ms;";
+            note += $" spare thread: worst {frames.Spare.Worst:0} ms late{(CaptureClock.Installed ? "" : "; the screen capture not timed")}{(!CaptureClock.StartsStamped ? "; frame starts not stamped" : frames.Unstamped > 1 ? $"; {frames.Unstamped} frames not stamped at their start" : "")})";
             return (ok, note);
         }
     }

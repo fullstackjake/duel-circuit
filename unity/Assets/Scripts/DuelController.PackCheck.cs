@@ -22,10 +22,13 @@ namespace YgoCampaign.Game
         /// <summary>
         /// `-packmutant &lt;name&gt;` (JAK-195, check-side), on the P3 pack (seven plain cards, then a Super Rare and an
         /// Ultra Rare): `slowreveal` stops Reveal all once two plain cards have turned (a third plain one still to come) and
-        /// starts it again 0.4 s later, normal frames between: a reveal that really pauses, which P3 must fail. `stallshot`
+        /// starts it again 0.4 s later, normal frames between: a reveal that really pauses, which P3 must fail; `slowgap` is
+        /// the same with 0.25 s (one plain gap paced at about 0.25 s by a timer, not CPU or a block). `stallshot`
         /// sleeps the main thread 0.3 s once three plain cards have turned (a plain one still to come), marked as the check's
         /// own: P3 excuses it and says so. `stallreveal` spends 300 ms of the main thread's own CPU at the same point,
-        /// unmarked (as if the reveal's code stalled computing): P3 must fail, quiet or loaded. `throw`: the
+        /// unmarked (as if the reveal's code stalled computing): P3 must fail, quiet or loaded. `shotstall` spends the same
+        /// 300 ms in the frame of the check's own mid shot (taken between plain cards): only the shot's timed work may be
+        /// excused, so P3 must fail. `throw`: the
         /// pack rows' coroutine throws after P1; the guard's progress FAIL ends the run. "" without one.
         /// </summary>
         private static string PackMutant
@@ -139,7 +142,7 @@ namespace YgoCampaign.Game
                 // a gap that one stalled frame of the whole app made can be told from the reveal's own pacing).
                 var frameLog = new FrameLog();
                 StartCoroutine(frameLog.Record());
-                bool slowReveal = PackMutant == "slowreveal", slowDone = false, blockDone = false;
+                bool slowReveal = PackMutant == "slowreveal" || PackMutant == "slowgap", slowDone = false, blockDone = false;
                 var revealToken = typeof(ShopScreen).GetField("_revealToken", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                 var revealingAll = typeof(ShopScreen).GetField("_revealingAll", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                 if (slowReveal && (revealToken?.FieldType != typeof(int) || revealingAll?.FieldType != typeof(bool)))
@@ -149,6 +152,9 @@ namespace YgoCampaign.Game
                     slowReveal = false;
                 }
                 int PlainTurned() => _shop.DebugTurnOrder.Count(i => !hits[i]);
+                // (One frame of recording first: the log's first frame began before it, so it has no start stamp; every frame
+                // a turn comes in from here on has one.)
+                yield return null;
                 _shop.DebugStartRevealAll();
                 float started = Time.unscaledTime, spotAlpha = -1, spotScale = -1, popMax = 0;
                 (string text, string color) bigName = ("", "");
@@ -165,7 +171,7 @@ namespace YgoCampaign.Game
                         slowDone = true;
                         revealToken.SetValue(_shop, (int)(revealToken.GetValue(_shop) ?? 0) + 1);
                         revealingAll.SetValue(_shop, false);
-                        yield return new WaitForSecondsRealtime(0.4f);
+                        yield return new WaitForSecondsRealtime(PackMutant == "slowgap" ? 0.25f : 0.4f);
                         _shop.DebugStartRevealAll();
                         continue;
                     }
@@ -180,11 +186,19 @@ namespace YgoCampaign.Game
                     }
                     popMax = Mathf.Max(popMax, _shop.DebugPopScales.DefaultIfEmpty(0).Max());
                     int spot = _shop.DebugSpotlight;
-                    if (!midShot && Time.unscaledTime - started > 0.3f)
+                    bool shotStall = PackMutant == "shotstall";
+                    if (!midShot && (shotStall ? PlainTurned() >= 3 && hits.Count(h => !h) > PlainTurned() : Time.unscaledTime - started > 0.3f))
                     {
                         midShot = true;
-                        frameLog.Mark("screenshot (pack-reveal-mid)");
-                        yield return shot("pack-reveal-mid");
+                        if (shotStall)
+                        {
+                            // -packmutant shotstall: the reveal stalls 300 ms of main-thread CPU in the frame of the check's own mid
+                            // shot (between two plain cards), unmarked: only the shot's own timed work may be excused.
+                            double cpu0 = ThreadCpuMs();
+                            var spin = System.Diagnostics.Stopwatch.StartNew();
+                            while (double.IsNaN(cpu0) ? spin.ElapsedMilliseconds < 300 : ThreadCpuMs() - cpu0 < 300) { }
+                        }
+                        yield return frameLog.Timed("screenshot (pack-reveal-mid)", shot("pack-reveal-mid"), capture: true);
                         continue;
                     }
                     if (!blockDone && (PackMutant == "stallshot" || PackMutant == "stallreveal") && PlainTurned() >= 3 && hits.Count(h => !h) > PlainTurned())
@@ -192,7 +206,7 @@ namespace YgoCampaign.Game
                         // Between two plain cards: a 0.3 s sleep marked as the check's own (stallshot), or 300 ms of the main
                         // thread's own CPU, unmarked (stallreveal: as if the reveal's code stalled computing).
                         blockDone = true;
-                        if (PackMutant == "stallshot") { frameLog.Mark("block (-packmutant stallshot)"); System.Threading.Thread.Sleep(300); }
+                        if (PackMutant == "stallshot") frameLog.Block("block (-packmutant stallshot)", () => System.Threading.Thread.Sleep(300));
                         else
                         {
                             double cpu0 = ThreadCpuMs();
@@ -209,8 +223,7 @@ namespace YgoCampaign.Game
                         spotScale = _shop.DebugScales[spot];
                         bigName = _shop.DebugBigName;
                         spotShot = true;
-                        frameLog.Mark("screenshot (pack-spotlight)");
-                        yield return shot("pack-spotlight");
+                        yield return frameLog.Timed("screenshot (pack-spotlight)", shot("pack-spotlight"), capture: true);
                         continue;
                     }
                     yield return null;
@@ -227,7 +240,7 @@ namespace YgoCampaign.Game
                 int firstHit = hitAt.IndexOf(true);
                 var plainGaps = Enumerable.Range(1, Math.Max(0, (firstHit < 0 ? times.Count : firstHit) - 1)).Select(i => times[i] - times[i - 1]).ToList();
                 float beatGap = firstHit > 0 ? times[firstHit] - times[firstHit - 1] : 0;
-                var (pacedOk, pacedNote) = times.Count > 1 ? JudgeGaps(times, plainGaps, 0.15f, frameLog) : (false, "");
+                var (pacedOk, pacedNote) = times.Count > 1 ? JudgeGaps(times, plainGaps, 0.15f, 0.08f, frameLog) : (false, "");
                 Report($"P3 Reveal all turns the cards in pack order ({string.Join(",", order)}), rarities never going down ({Names(inOrder)}), the rarest last; "
                        + $"below a hit {string.Join("/", plainGaps.Select(g => g.ToString("0.00")))} s apart, then {beatGap:0.00} s to the first hit{pacedNote}",
                     order.SequenceEqual(Enumerable.Range(0, rarities.Count)) && inOrder.Zip(inOrder.Skip(1), (a, b) => a <= b).All(x => x) && inOrder.Last() == rarities.Max()
@@ -346,12 +359,28 @@ namespace YgoCampaign.Game
                     var pulls5 = five.Select((r, i) => (pool5[i], r)).ToList();
                     _shop.DebugShowcase("Pacing", pulls5);
                     yield return Until(() => !_shop.DebugDealing, 3);
+                    // (Frame by frame, as Reveal all above: the two upper bounds go through JudgeGaps, so a stall that load or
+                    // the check made is told from the reveal's own; the lower bounds can't be hurt by a slow frame.)
+                    var frameLog5 = new FrameLog();
+                    StartCoroutine(frameLog5.Record());
+                    yield return null; // (as above: the reveal starts in a frame stamped at its start)
                     _shop.DebugStartRevealAll();
                     yield return Until(() => !_shop.DebugMomentRunning, 12);
+                    frameLog5.Stop = true;
+                    yield return null;
                     var t = _shop.DebugTurnTimes;
                     var gaps = Enumerable.Range(1, Math.Max(0, t.Count - 1)).Select(i => t[i] - t[i - 1]).ToList();
-                    Report($"P3 the hits' pacing: {string.Join(" / ", gaps.Select(g => g.ToString("0.00")))} s (commons 0.08, the beat, a Super Rare 0.35, an Ultra Rare its whole spotlight)",
-                        gaps.Count == 4 && gaps[0] < 0.15f && gaps[1] >= 0.45f && gaps[2] >= 0.33f && gaps[2] < 0.6f && gaps[3] >= 1.4f);
+                    bool upperOk = false;
+                    string upperNote = "";
+                    if (gaps.Count == 4)
+                    {
+                        var (okC, noteC) = JudgeGaps(new[] { t[0], t[1] }, new[] { gaps[0] }, 0.15f, 0.08f, frameLog5);
+                        var (okS, noteS) = JudgeGaps(new[] { t[2], t[3] }, new[] { gaps[2] }, 0.6f, 0.35f, frameLog5);
+                        upperOk = okC && okS;
+                        upperNote = (okC && gaps[0] < 0.15f ? "" : noteC.Replace("gap 1", "the commons' gap")) + (okS && gaps[2] < 0.6f ? "" : noteS.Replace("gap 1", "the Super Rare's gap"));
+                    }
+                    Report($"P3 the hits' pacing: {string.Join(" / ", gaps.Select(g => g.ToString("0.00")))} s (commons 0.08, the beat, a Super Rare 0.35, an Ultra Rare its whole spotlight){upperNote}",
+                        gaps.Count == 4 && upperOk && gaps[1] >= 0.45f && gaps[2] >= 0.33f && gaps[3] >= 1.4f);
                     _shop.DebugBackToShop();
                     yield return Frames(2);
 

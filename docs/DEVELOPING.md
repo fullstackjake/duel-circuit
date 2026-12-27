@@ -1163,13 +1163,34 @@ first one only (the later two are logged), against the quiet limits (100, 150, 1
 when a calibration workload timed right before and after it, apart from the code under test, shows the machine loaded
 (its wall / CPU at least x1.3: it waited for a core), and then only if the section's own CPU time (macOS thread clock)
 fits the quiet limit: the ok line says `relaxed because loaded` with the numbers. With no such evidence, or no thread CPU clock (not macOS), the quiet limit
-holds. P3's pacing excuses at most two long gaps, each only when its long frame's time went outside the reveal: the frame
-before it is one the check marked as its own work (its screenshot, or a block it put there), or the machine was short of cores: a
-lowest-priority spare thread that sleeps 5 ms at a time woke at least 40 ms late during that frame and the main thread
-ran at most 50 ms of it (its own CPU clock) (`excused: machine load (spare thread late by X ms ...)`). A stall in the reveal's own code costs
-main-thread CPU, so it fails, quiet or loaded; a reveal that blocks without CPU on a loaded machine would be excused. Mutants: `-pickermutant
+holds. P3's pacing (Reveal all's plain cards, each due 0.08 s after the last; and the hits' pacing row's commons gap,
+due 0.08 s, and Super Rare gap, due 0.35 s, each judged on its own call with its own limits) excuses a long gap only by
+time shown to be lost after the turn was due, inside the frame the turn came in. The reveal keeps time by
+`Time.unscaledTime` and turns in the first frame that starts once its pause is over, so the credit counts only from
+when the turn was due to the end of that frame, never more than that stretch: an honest gap's remaining pacing then reads
+about its nominal, never 0. Frames are stamped at their start by a player-loop step right after
+`TimeUpdate.WaitForLastPresentationAndUpdateTime` (where Unity sets the frame's time); a log's first frame began before it
+did, so the check records one frame before starting the reveal, and every frame a turn comes in has a start stamp (a gap
+whose frame has none says so in its line: its credit may be short). The line also gives the reveal's clock against the
+stamps: `Time.unscaledTime` is not the wall clock frame by frame (under load, frames apart by up to about 90 ms), which
+is why the credit is capped by both. What counts, after the turn was due: the
+check's own work in that frame, timed (every step of its screenshot coroutine, and Unity's capture via two player-loop
+steps around `PostLateUpdate.UpdateCaptureScreenshot`; or a mutant's block), at most 2 gaps; and machine load, at most
+3 gaps: the time a lowest-priority spare thread, sleeping 5 ms at a time, was kept waiting for a core (its wakes over
+2 ms late, outside the check's own work), when it was at least 40 ms late in that frame and the main thread's other CPU
+there was at most 50 ms and at most half of it. A gap uses the fewest excuses that do it: load alone, else the check's
+work alone, else both, so a gap that load explains uses no slot of the check's work. The gap less what was credited
+must be within 0.15 s (the Super Rare's 0.6 s); the ok line names each excuse with its numbers. On a quiet machine the
+check's own work is in practice the only excuse: by measurement, not by code (it holds while the spare thread is never
+40 ms late; quiet runs show at most 6 ms). The load excuse needs the macOS thread CPU clock: elsewhere (Windows) a
+loaded P3 still fails as before. A stall in the reveal's own code costs main-thread CPU, so it fails, quiet or loaded,
+also in the frame of the check's own shot; a pause made of more than one frame (`slowreveal`, `slowgap`) is credited
+only for its last frame. Still blind: a reveal that blocks the main thread without CPU through one long frame on a
+loaded machine; a reveal pacing fault whose end falls in one long starved frame that began before the turn was due;
+and the load evidence cannot tell outside load from the app's own job and render threads keeping the spare thread off a
+core. Mutants: `-pickermutant
 stuckwait|stall|throw|slowopen|slowopen5|slowwait` (`stall` with `-checkstall 15`, `throw` with `-checkprogress 20`),
-`-packmutant slowreveal|stallshot|stallreveal|throw`.
+`-packmutant slowreveal|slowgap|stallshot|stallreveal|shotstall|throw` (`slowgap`: one plain gap held about 0.25 s by a timer, must fail) (`stallshot` is a control: its timed block is the check's own, so P3 passes by design and says it excused it; `shotstall` puts 300 ms of reveal CPU in the frame of the check's mid shot and must fail).
 
 Run the controller check the same way (it needs its own fresh `-mods` folder):
 
