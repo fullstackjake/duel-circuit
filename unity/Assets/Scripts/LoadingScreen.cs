@@ -2,6 +2,9 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace YgoCampaign.Game
 {
@@ -10,7 +13,10 @@ namespace YgoCampaign.Game
     /// <para>DuelController.Start (a coroutine) shows it first, moves the bar after each step of launch and finishes it when the
     /// game is built. Needs no card data and no card pictures: the logo (GameLogo, as the title draws it) and the UI's fonts
     /// only. Unscaled time throughout: checks run the game at high speed. A full-window image under everything blocks the
-    /// pointer while it is up; the screens' keys wait on DuelController.Launched.</para>
+    /// pointer while it is up. Keys: the screens under it are all closed during launch; BoardView, PadFocus and ControllerSupport
+    /// (the components that read keys or the pad with nothing open) hold their Updates until DuelController.Launched.</para>
+    /// <para>If a step of launch throws, <see cref="Fail"/> keeps it up with one line saying the game could not start and where
+    /// the log is; Esc (or the window's close button) quits.</para>
     /// </summary>
     public sealed class LoadingScreen : MonoBehaviour
     {
@@ -24,12 +30,22 @@ namespace YgoCampaign.Game
         private CanvasGroup _group = null!;
         private RectTransform _fillRect = null!;
         private float _fill, _fadeFrom = -1, _fadeSeconds;
-        private bool _finishing;
+        private bool _finishing, _failed, _failShot;
+        private Text _word = null!;
+        private GameObject _track = null!;
         private readonly List<string> _steps = new List<string>();
 
         // ---- For -startupcheck (static: the screen is gone by the time the check reads them) ----
         /// <summary>"noload" (-startupmutant): the screen is built but never drawn.</summary>
         private static readonly bool NoLoadMutant = StartupLog.HasMutant("noload");
+        /// <summary>"nofill" (-startupmutant): Finish doesn't draw the full bar (the "full at Finish" row must fail).</summary>
+        private static readonly bool NoFillMutant = StartupLog.HasMutant("nofill");
+        /// <summary>The fill the bar was drawn at (its rect) on the first frame to end after Finish; -1 before.</summary>
+        internal static float DebugFillDrawnAtFinish { get; private set; } = -1;
+        /// <summary>A failed launch: the line shown in place of "Loading" (null while launch hasn't failed).</summary>
+        internal static string? DebugFailedLine { get; private set; }
+        /// <summary>The text under the bar as it stands now ("Loading", or a failed launch's line); null with no screen up.</summary>
+        internal static string? DebugShownWord => _current != null && _current._word != null ? _current._word.text : null;
         /// <summary>How many startup marks were logged when the screen was first drawn (at a frame's end); -1 if never drawn.</summary>
         internal static int DebugFirstDrawnMarks { get; private set; } = -1;
         /// <summary>How many times Set moved the bar forward; how many Sets asked for less than the bar already showed.</summary>
@@ -40,7 +56,7 @@ namespace YgoCampaign.Game
         /// <summary>The bar's fill when Finish was called (-1 before); the different fills drawn at a frame's end.</summary>
         internal static float DebugFillAtFinish { get; private set; } = -1;
         internal static readonly HashSet<float> DebugDrawnFills = new HashSet<float>();
-        /// <summary>Time.realtimeSinceStartup when the screen went (destroyed, or hidden by Abort); -1 while it is up.</summary>
+        /// <summary>Time.realtimeSinceStartup when the screen went (faded out, or taken away by Remove); -1 while it is up.</summary>
         internal static float DebugGoneRealtime { get; private set; } = -1;
         /// <summary>The steps of the last screen, kept after it is gone.</summary>
         internal static IReadOnlyList<string> DebugSteps => _lastSteps;
@@ -66,7 +82,8 @@ namespace YgoCampaign.Game
             DebugMoves = DebugBackward = 0;
             DebugRequested.Clear();
             DebugDrawnFills.Clear();
-            DebugFillAtFinish = DebugGoneRealtime = -1;
+            DebugFillAtFinish = DebugGoneRealtime = DebugFillDrawnAtFinish = -1;
+            DebugFailedLine = null;
             screen.StartCoroutine(screen.WatchFrames());
             return screen;
         }
@@ -89,7 +106,7 @@ namespace YgoCampaign.Game
             if (_finishing) return;
             _finishing = true;
             _fill = 1;
-            Draw();
+            if (!NoFillMutant) Draw();
             DebugFillAtFinish = _fill;
             // What is under it takes the pointer at once: a check's first click must not land on a fading screen.
             foreach (var g in GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
@@ -100,16 +117,54 @@ namespace YgoCampaign.Game
             Destroy(gameObject);
         }
 
-        /// <summary>Launch stopped on an exception: the screen goes at once, so it never stays over a dead game.</summary>
-        internal void Abort()
+        /// <summary>
+        /// A step of launch threw: the screen stays (never a blank window over a dead game), the bar goes, and
+        /// <paramref name="line"/> replaces "Loading". Esc quits from here (the window's close button quits as always).
+        /// </summary>
+        internal void Fail(string line)
+        {
+            _failed = true;
+            _finishing = false;
+            if (_track != null) _track.SetActive(false);
+            if (_word != null)
+            {
+                _word.text = line;
+                _word.color = new Color(1, 1, 1, 0.85f);
+            }
+            if (_canvas != null) _canvas.enabled = true;
+            if (_group != null) _group.alpha = 1;
+            DebugFailedLine = line;
+        }
+
+        /// <summary>The screen leaves at once (the overlay itself failed: launch goes on without it).</summary>
+        internal void Remove()
         {
             if (_canvas != null) _canvas.enabled = false;
             if (DebugGoneRealtime < 0) DebugGoneRealtime = Time.realtimeSinceStartup;
             Destroy(gameObject);
         }
 
+        /// <summary>Esc this frame, on any enabled keyboard (a check's test keyboard too).</summary>
+        private static bool EscapePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in InputSystem.devices)
+                if (device is Keyboard k && k.enabled && k.escapeKey.wasPressedThisFrame) return true;
+            return false;
+#else
+            return Input.GetKeyDown(KeyCode.Escape);
+#endif
+        }
+
         private void Update()
         {
+            if (_failed)
+            {
+                if (!EscapePressed()) return;
+                Debug.Log("loading: Esc after a failed launch, quitting");
+                Application.Quit(1);
+                return;
+            }
             if (!_finishing) return;
             // Real time, unscaled (checks run fast): Time.unscaledTime is the frame's start, and the frame Finish ran in held the
             // last steps of launch, so the fade is timed from its first frame after Finish.
@@ -135,10 +190,42 @@ namespace YgoCampaign.Game
             while (true)
             {
                 yield return endOfFrame;
+                float drawn = _fillRect != null ? _fillRect.anchorMax.x : -1; // what the bar shows, not what was asked
+                // (The bar's state after Finish, whether or not the screen is drawn: "full at Finish" is its own row, apart from
+                // "on screen", which -startupmutant noload breaks.)
+                if (_finishing && DebugFillDrawnAtFinish < 0) DebugFillDrawnAtFinish = drawn;
                 if (!Visible || _current != this) continue;
                 if (DebugFirstDrawnMarks < 0) DebugFirstDrawnMarks = StartupLog.Marks.Count;
-                DebugDrawnFills.Add(_fill);
+                if (DebugDrawnFills.Add(drawn) && ShotFolder != null) SaveShot(drawn);
+                if (_failed && !_failShot && ShotFolder != null) { _failShot = true; SaveShot(-1); } // (the failed launch's line, once)
             }
+        }
+
+        /// <summary>
+        /// `-loadingshots &lt;folder&gt;` (absolute; for looking at it): the frame as drawn, saved at each new fill (the first frame
+        /// included; a failed launch's line once, as fill -1), as "loading-&lt;n&gt;-fill&lt;fill&gt;-at&lt;ms since the engine started&gt;ms.png".
+        /// </summary>
+        private static readonly string? ShotFolder = ArgAfter("-loadingshots");
+        private static int _shots;
+
+        private static string? ArgAfter(string flag)
+        {
+            var args = System.Environment.GetCommandLineArgs();
+            int at = System.Array.IndexOf(args, flag);
+            return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        }
+
+        private static void SaveShot(float fill)
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(ShotFolder!);
+                var shot = ScreenCapture.CaptureScreenshotAsTexture();
+                var name = $"loading-{++_shots:00}-fill{fill:0.00}-at{Time.realtimeSinceStartup * 1000:0}ms.png";
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(ShotFolder!, name), shot.EncodeToPNG());
+                Destroy(shot);
+            }
+            catch (System.Exception e) { Debug.LogWarning($"loading: shot not saved: {e.Message}"); }
         }
 
         private void Draw()
@@ -186,6 +273,7 @@ namespace YgoCampaign.Game
             // The bar: 320 x 6 under the logo, the track at 15% white, the fill in the UI's gold.
             float barY = logoY - logoHeight / 2 - 36;
             var track = Ui.Placed("Track", root, new Vector2(0, barY), new Vector2(320, 6));
+            _track = track.gameObject;
             Ui.Image(track, new Color(1, 1, 1, 0.15f)).raycastTarget = false;
             _fillRect = Ui.Rect("Fill", track);
             _fillRect.anchorMin = Vector2.zero;
@@ -194,7 +282,9 @@ namespace YgoCampaign.Game
             Ui.Image(_fillRect, UiTheme.Current.Gold).raycastTarget = false;
 
             // "Loading" under the bar, in the UI font at Body (18 at 1080: over the text rule's floor of 14), 60% white.
-            Ui.Text(Ui.Placed("Word", root, new Vector2(0, barY - 34), new Vector2(400, 32)), "Loading", TextRole.Body, new Color(1, 1, 1, 0.6f));
+            // (A failed launch's line takes its place: two lines at most, so the box is wide and tall enough for a log path.)
+            _word = Ui.Text(Ui.Placed("Word", root, new Vector2(0, barY - 54), new Vector2(1600, 60)), "Loading", TextRole.Body, new Color(1, 1, 1, 0.6f));
+            _word.alignment = TextAnchor.UpperCenter;
 
             if (NoLoadMutant) _canvas.enabled = false; // (the check's mutant: never drawn)
         }

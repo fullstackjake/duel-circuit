@@ -4,6 +4,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+#endif
 
 namespace YgoCampaign.Game
 {
@@ -21,9 +25,14 @@ namespace YgoCampaign.Game
     /// three-listing way except where it differs on purpose (each difference is named; mutant "triplelist").</item>
     /// <item>A missing folder, and on a Mac an unreadable one, lists as empty without throwing (mutant "nocatch"); the
     /// unreadable row is skipped, not failed, when chmod can't run.</item>
-    /// <item>JAK-197's loading screen: drawn before "cards loaded" (mutant "noload"); the bar moved at least 12 times and never
-    /// backward (mutant "backward"); full at Finish; gone within 1 s of "Start done"; DuelController's Update held (and counted)
-    /// until Start was done, at least once (mutant "noguard": its body runs early).</item>
+    /// <item>JAK-197's loading screen: drawn while only the first mark was logged (mutant "noload"); the bar moved at least 8
+    /// times, each by at least 1%, and never backward (mutant "backward"); drawn full after Finish, read off its fill rect
+    /// (mutant "nofill"); gone within 1 s of "Start done"; every guarded Unity message (DuelController.Update, BoardView's
+    /// Update and LateUpdate, PadFocus's Update and LateUpdate, ControllerSupport.Update) held at least once and never run
+    /// early (mutant "noguard": every guard lets its body run). The marks-keep-real-time row compares every mark (mutant
+    /// "scaledclock").</item>
+    /// <item>With mutant "throwstep" (a step throws) the check runs <see cref="StartupFailCheck"/> instead: the failed launch's
+    /// line, the exception logged once, the game held, and Esc quitting.</item>
     /// </list>
     /// The check opens the title, as a player's launch does; it writes nothing outside its folder.
     /// </summary>
@@ -66,16 +75,29 @@ namespace YgoCampaign.Game
                    + (extra.Count > 0 ? $"; unexpected: {string.Join(", ", extra)}" : "")
                    + (twice.Count > 0 ? $"; twice: {string.Join(", ", twice)}" : "") + ")",
                 steps.SequenceEqual(ExpectedStartupMarks));
-            // The marks' clock against an independent real-time clock read at the same marks (the first, and "first frame"): a
-            // clock on scaled game time (checks run fast; Time.time stands still through Start) would not match.
+            // The marks' clock against an independent real-time clock read at every mark. A clock on game time can't keep up, by
+            // construction: Time.time stands still within a frame and moves at most Time.maximumDeltaTime (a third of a second)
+            // from one frame to the next, while launch has steps of over a second inside one frame (board built) and several
+            // marks in its last frame (title shown, Start done). JAK-197 made Start draw frames, so the first-to-last span alone
+            // no longer tells the clocks apart: each mark is compared.
             var real = StartupLog.MarksRealtime;
             int ff = steps.IndexOf("first frame");
             long byMarks = ff > 0 ? marks[ff].total - marks[0].total : -1;
             double byReal = ff > 0 && real.Count == marks.Count ? (real[ff] - real[0]) * 1000.0 : -1;
-            double tolerance = Math.Max(50, byReal * 0.05);
-            Report($"the marks keep real time: first mark to first frame {byMarks} ms by the marks, {byReal:0} ms by Time.realtimeSinceStartup (within {tolerance:0} ms)"
+            // Each mark's distance from real time past its tolerance (50 ms or 5%): all must be 0 or less.
+            var offs = real.Count == marks.Count
+                ? Enumerable.Range(1, Math.Max(0, marks.Count - 1)).Select(i =>
+                {
+                    double r = (real[i] - real[0]) * 1000.0, byMark = marks[i].total - marks[0].total;
+                    return (off: Math.Abs(byMark - r) - Math.Max(50, r * 0.05), text: $"{marks[i].step} {byMark:0} ms by the marks, {r:0} ms real");
+                }).ToList()
+                : new List<(double off, string text)>();
+            var worstMark = offs.Count > 0 ? offs.OrderByDescending(o => o.off).First() : (off: double.MaxValue, text: "no marks to compare");
+            double worst = worstMark.off;
+            string worstAt = worstMark.text;
+            Report($"the marks keep real time at every mark (each within 50 ms or 5%; the worst: {worstAt}); first mark to first frame {byMarks} ms by the marks, {byReal:0} ms real"
                    + $"; no negative step, totals the running sum",
-                byMarks >= 0 && byReal > 0 && Math.Abs(byMarks - byReal) <= tolerance && timesOk && total == running);
+                byMarks >= 0 && byReal > 0 && worst <= 0 && timesOk && total == running);
 
             // ---- 2. The summary ----
             var summary = StartupLog.Summary ?? "";
@@ -102,23 +124,38 @@ namespace YgoCampaign.Game
             // ---- 2b. The loading screen and the held Unity messages (JAK-197) ----
             // (The screen fades for 0.2 s after "Start done": wait for it to go, up to 2 s of real time.)
             for (float until = Time.realtimeSinceStartup + 2; (LoadingScreen.Visible || LoadingScreen.DebugGoneRealtime < 0) && Time.realtimeSinceStartup < until;) yield return null;
-            int cardsAt = steps.IndexOf("cards loaded"), doneAt = steps.IndexOf("Start done");
+            int doneAt = steps.IndexOf("Start done");
             int drawnMarks = LoadingScreen.DebugFirstDrawnMarks;
-            Report($"the loading screen was on screen before \"cards loaded\" (first drawn with {drawnMarks} mark{(drawnMarks == 1 ? "" : "s")} logged; \"cards loaded\" is mark {cardsAt + 1})",
-                drawnMarks >= 1 && cardsAt >= 0 && drawnMarks <= cardsAt);
+            // (Counted in marks, not by a mark's name: the first heavy step's mark may be the one -startupmutant dropmark drops.)
+            Report($"the loading screen was on screen before the first step of launch (first drawn with {drawnMarks} mark{(drawnMarks == 1 ? "" : "s")} logged: only \"{steps.FirstOrDefault()}\")",
+                drawnMarks == 1 && steps.FirstOrDefault() == "DuelController.Start");
             var asked = LoadingScreen.DebugRequested;
-            int backward = 0;
-            for (int i = 1; i < asked.Count; i++) if (asked[i] < asked[i - 1]) backward++;
-            Report($"the bar moved {LoadingScreen.DebugMoves} times (at least 12) and never backward ({backward} backward Sets; "
-                   + $"asked: {string.Join(" ", asked.Select(a => a.ToString("0.###")))})",
-                LoadingScreen.DebugMoves >= 12 && LoadingScreen.DebugBackward == 0 && backward == 0 && asked.All(a => a < 1));
-            Report($"the bar was full at Finish ({LoadingScreen.DebugFillAtFinish:0.###})", Mathf.Approximately(LoadingScreen.DebugFillAtFinish, 1));
+            int backward = 0, moves = 0, small = 0;
+            float shown = 0;
+            foreach (var a in asked)
+            {
+                if (a < shown) { backward++; continue; }
+                if (a > shown) { moves++; if (a - shown < 0.01f - 1e-5f) small++; }
+                shown = a;
+            }
+            Report($"the bar moved {moves} times (at least 8), each by at least 1% ({small} smaller), never backward ({backward} backward Sets), never full before Finish; "
+                   + $"asked: {string.Join(" ", asked.Select(a => a.ToString("0.###")))}",
+                moves >= 8 && small == 0 && backward == 0 && LoadingScreen.DebugBackward == 0 && asked.All(a => a < 1));
+            // (Read off the bar as drawn, its fill rect at the first frame's end after Finish: -startupmutant nofill leaves it short.)
+            Report($"the bar was drawn full after Finish ({LoadingScreen.DebugFillDrawnAtFinish:0.###})", Mathf.Approximately(LoadingScreen.DebugFillDrawnAtFinish, 1));
             double goneAfter = doneAt >= 0 && LoadingScreen.DebugGoneRealtime >= 0 && real.Count == marks.Count
                 ? LoadingScreen.DebugGoneRealtime - real[doneAt] : -1;
             Report($"the loading screen was gone {goneAfter * 1000:0} ms after \"Start done\" (within 1 s), and isn't on screen now",
                 goneAfter >= 0 && goneAfter <= 1 && !LoadingScreen.Visible);
-            Report($"no Unity message on DuelController ran its body before Start was done ({_updatesHeld} Updates held, at least 1; {_updateBodiesEarly} run early)",
-                _updatesHeld >= 1 && _updateBodiesEarly == 0);
+            var guarded = new List<string> { "DuelController.Update", "BoardView.Update", "BoardView.LateUpdate", "PadFocus.Update", "PadFocus.LateUpdate" };
+#if ENABLE_INPUT_SYSTEM
+            guarded.Add("ControllerSupport.Update");
+#endif
+            int Held(string who) => LaunchHeld.TryGetValue(who, out var n) ? n : 0;
+            int Early(string who) => LaunchEarly.TryGetValue(who, out var n) ? n : 0;
+            Report($"no guarded Unity message ran its body before Start was done (each held at least once, none run early: "
+                   + string.Join(", ", guarded.Select(g => $"{g} {Held(g)} held/{Early(g)} early")) + ")",
+                guarded.All(g => Held(g) >= 1 && Early(g) == 0));
             var (yieldFrames, yieldMs) = StartupLog.Yields;
             Note($"loading screen: steps {string.Join(", ", LoadingScreen.DebugSteps)}; drawn at {LoadingScreen.DebugDrawnFills.Count} different fills; "
                  + $"yields: {yieldFrames} frames, {yieldMs:0} ms waiting for frames");
@@ -199,6 +236,47 @@ namespace YgoCampaign.Game
             Debug.Log($"startup check: done ({bad} failed)");
             yield return null;
             Application.Quit(bad == 0 ? 0 : 1);
+        }
+
+        /// <summary>
+        /// `-startupcheck &lt;folder&gt; -startupmutant throwstep` (JAK-197): a step of launch threw. The loading screen stays up with
+        /// a line saying the game couldn't start and where the log is; the exception is logged once, with its stack; the game
+        /// stays held; then Esc, pressed on a test keyboard, quits (exit code 1, after "loading: Esc after a failed launch").
+        /// Started from DuelController.LaunchFailed, before the exception reaches Unity's log.
+        /// </summary>
+        private IEnumerator StartupFailCheck(string folder, string message)
+        {
+            Directory.CreateDirectory(folder);
+            int bad = 0, logged = 0, withStack = 0;
+            void Report(string what, bool ok) { if (!ok) bad++; Debug.Log($"startup check: {(ok ? "ok  " : "FAIL")} {what}"); }
+            void Count(string text, string stack, LogType type)
+            {
+                if (type != LogType.Exception || !text.Contains(message)) return;
+                logged++;
+                if (!string.IsNullOrWhiteSpace(stack)) withStack++;
+            }
+            Application.logMessageReceived += Count;
+            for (float until = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < until;) yield return null;
+            Application.logMessageReceived -= Count;
+            var log = Application.consoleLogPath;
+            var shown = LoadingScreen.DebugShownWord ?? "";
+            Report("after a failed step the loading screen is still on screen (not a blank window over a dead game)", LoadingScreen.Visible);
+            Report($"it says the game couldn't start and where the log is: \"{shown}\" (the log: {log})",
+                shown.Contains("couldn't start") && !string.IsNullOrEmpty(log) && shown.Contains(log));
+            Report($"the exception was logged once, with its stack ({logged} logged, {withStack} with a stack)", logged == 1 && withStack == 1);
+            Report($"the game stays held: launch isn't done (Launched {Launched}), DuelController.Update held {(LaunchHeld.TryGetValue("DuelController.Update", out var h) ? h : 0)} times",
+                !Launched && h >= 1);
+            Debug.Log($"startup check: done ({bad} failed); pressing Esc on a test keyboard: the app must quit now, exit code 1");
+#if ENABLE_INPUT_SYSTEM
+            var keys = InputSystem.AddDevice<Keyboard>("StartupFailKeys");
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Escape));
+            yield return null;
+            yield return null;
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+#endif
+            for (float until = Time.realtimeSinceStartup + 5f; Time.realtimeSinceStartup < until;) yield return null;
+            Debug.Log("startup check: FAIL Esc after a failed launch didn't quit within 5 s");
+            Application.Quit(2);
         }
 
         /// <summary>The listing before JAK-108, for comparison: one Directory.GetFiles per extension.</summary>

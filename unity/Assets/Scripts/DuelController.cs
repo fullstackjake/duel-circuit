@@ -88,24 +88,39 @@ namespace YgoCampaign.Game
 
         // ---- Launch (JAK-197): Start is a coroutine that draws the loading screen between its steps ----
 
-        /// <summary>The loading screen of this launch (gone once it is over).</summary>
-        private LoadingScreen _loading = null!;
+        /// <summary>The loading screen of this launch (gone once it is over; null if the overlay itself failed).</summary>
+        private LoadingScreen? _loading;
         /// <summary>
         /// Start is done: the game is fully built. Until then every Unity message here (Update, in any partial file) returns at
         /// once, while the frames that draw the loading screen pass.
         /// </summary>
         private bool _started;
-        /// <summary>For -startupcheck: Updates that returned at once before <see cref="_started"/>; Update bodies run before it.</summary>
-        private int _updatesHeld, _updateBodiesEarly;
         /// <summary>
-        /// The game is built (<see cref="_started"/>, for the components Start creates: BoardView, PadFocus, ControllerSupport
-        /// hold their Updates until it is true; they ran none during Start before JAK-197).
+        /// The game is built (<see cref="_started"/>, for the components Start creates: BoardView, PadFocus and ControllerSupport
+        /// hold their Updates until it is true, through <see cref="HoldUntilLaunched"/>; they ran none during Start before JAK-197).
         /// </summary>
         public static bool Launched { get; private set; }
-        /// <summary>`-startupmutant noguard`: Update runs its body before the game is built (the check's row must fail).</summary>
+        /// <summary>`-startupmutant noguard`: every guard lets its Update run before the game is built (the check's row must fail).</summary>
         private static readonly bool NoGuardMutant = StartupLog.HasMutant("noguard");
         /// <summary>`-startupmutant backward`: one step's Set goes backward (the check's row must fail).</summary>
         private static readonly bool BackwardMutant = StartupLog.HasMutant("backward");
+        /// <summary>`-startupmutant throwstep`: the step after "sounds created" throws (the failed-launch rows, DuelController.StartupCheck).</summary>
+        private static readonly bool ThrowStepMutant = StartupLog.HasMutant("throwstep");
+        /// <summary>The guarded Unity messages, by name: calls held before launch was done, and bodies run before it (noguard).</summary>
+        internal static readonly Dictionary<string, int> LaunchHeld = new Dictionary<string, int>(), LaunchEarly = new Dictionary<string, int>();
+
+        /// <summary>
+        /// The guard on a Unity message of a component Start creates (and on Update here): true while the game isn't built yet
+        /// (return at once), counted by <paramref name="who"/> for -startupcheck's row.
+        /// </summary>
+        internal static bool HoldUntilLaunched(string who)
+        {
+            if (Launched) return false;
+            var counts = NoGuardMutant ? LaunchEarly : LaunchHeld;
+            counts.TryGetValue(who, out int n);
+            counts[who] = n + 1;
+            return !NoGuardMutant;
+        }
 
         private System.Collections.IEnumerator Start()
         {
@@ -113,11 +128,12 @@ namespace YgoCampaign.Game
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // keep the duel going while another window has focus
             _started = Launched = false;
-            _loading = LoadingScreen.Show();
-            // The steps of launch, one frame between each (the loading screen drawn before the first heavy step). Unity's API
-            // runs on this thread only, so the work can't move to a worker; what we can do is draw between steps. A step that
-            // throws takes the loading screen down with it (never left over a dead game) and the exception goes to Unity's
-            // log as before. (C# allows no yield inside a try with a catch: the steps are their own iterator, Launch.)
+            LoadingCall("Show", () => _loading = LoadingScreen.Show());
+            // The steps of launch, one frame between some of them (the loading screen drawn before the first heavy step). Unity's
+            // API runs on this thread only, so the work can't move to a worker; what we can do is draw between steps. A step that
+            // throws leaves the loading screen up with a line saying the game couldn't start (LaunchFailed), and the exception
+            // goes to Unity's log once, with its stack, as before. (C# allows no yield inside a try with a catch: the steps are
+            // their own iterator, Launch.)
             var steps = Launch();
             var wait = new System.Diagnostics.Stopwatch();
             while (true)
@@ -127,37 +143,72 @@ namespace YgoCampaign.Game
                 StartupLog.FrameWaited(wait.Elapsed.TotalMilliseconds);
                 bool more;
                 try { more = steps.MoveNext(); }
-                catch (Exception)
+                catch (Exception e)
                 {
-                    if (_loading != null) _loading.Abort();
+                    LaunchFailed(e);
                     throw;
                 }
                 if (!more) yield break;
             }
         }
 
+        /// <summary>
+        /// A call on the loading screen. The overlay may never stop launch: if it throws, that is logged once and launch goes
+        /// on without it.
+        /// </summary>
+        private void LoadingCall(string what, Action call)
+        {
+            if (what != "Show" && _loading == null) return;
+            try { call(); }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"loading screen: {what} threw; launch goes on without it");
+                Debug.LogException(e);
+                try { if (_loading != null) _loading.Remove(); } catch (Exception) { /* already broken: nothing more to do */ }
+                _loading = null;
+            }
+        }
+
+        /// <summary>
+        /// A step of launch threw: the loading screen stays up (shown anew if the overlay had gone) with one line saying the game
+        /// couldn't start and where the log is; Esc or the window's close button quits. The game stays held (it isn't built).
+        /// </summary>
+        private void LaunchFailed(Exception e)
+        {
+            var log = string.IsNullOrEmpty(Application.consoleLogPath) ? "the player log" : Application.consoleLogPath;
+            var line = $"Duel Circuit couldn't start. The log is at {log}. Press Esc to quit.";
+            try
+            {
+                if (_loading == null) _loading = LoadingScreen.Show();
+                _loading.Fail(line);
+            }
+            catch (Exception shown) { Debug.LogWarning($"loading screen: couldn't show the failed launch: {shown.Message}"); }
+            // -startupcheck with `-startupmutant throwstep`: the failed-launch rows (DuelController.StartupCheck).
+            var args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-startupcheck");
+            if (at >= 0 && at + 1 < args.Length) StartCoroutine(StartupFailCheck(args[at + 1], e.Message));
+        }
+
         /// <summary>The loading screen's bar after a step: the share of launch done (weights measured, JAK-197 spec).</summary>
         private void Loaded(float progress, string step)
         {
             if (BackwardMutant && step == "campaign and save loaded") progress = 0.2f; // (the mutant: one Set goes backward)
-            _loading.Set(progress, step);
+            LoadingCall("Set", () => _loading!.Set(progress, step));
         }
 
         /// <summary>The game is built: the loading screen fades into what's under it and the Unity messages run.</summary>
         private void EndLaunch()
         {
-            _loading.Finish();
+            LoadingCall("Finish", () => _loading!.Finish());
             _started = Launched = true;
         }
 
-        /// <summary>DuelController.Start's steps (JAK-197: one frame yielded after each, Start drives them).</summary>
+        /// <summary>DuelController.Start's steps (JAK-197: one frame yielded where the bar moves by a visible step; Start drives them).</summary>
         private System.Collections.IEnumerator Launch()
         {
             _cardPack ??= CardPack.Load(Path.Combine(Application.streamingAssetsPath, "cards.bin"));
             BoardChooser.Cards = _cardPack; // the Board display chooser's little boards (JAK-96)
             StartupLog.Mark("cards loaded");
-            Loaded(0.01f, "cards loaded");
-            yield return null;
             // Cards the card data renumbered (campaign/card-renumbers.txt): the save, decks, replays, favorites and art styles read
             // an old id as its new one. Set before anything below reads a player file.
             CardRenumbers.Use(CardRenumbers.Load(Path.Combine(FindDataFolder("campaign", "campaign"), CardRenumbers.FileName)));
@@ -187,8 +238,6 @@ namespace YgoCampaign.Game
                 if (cli[i] == "-hdpics") hdPics.Add(cli[i + 1]);
             CardView.Art = new CardArt(_cardPack, modsRoot, CliArg("-pics"), hdPics.Count > 0 ? hdPics : null);
             StartupLog.Mark("card art set up");
-            Loaded(0.02f, "card art set up");
-            yield return null;
             Portraits.Init(modsRoot);
             CharacterBacks.Init(modsRoot);
             Playmat.InitFolders(modsRoot);
@@ -394,6 +443,7 @@ namespace YgoCampaign.Game
             StartupLog.Mark("sounds created");
             Loaded(0.52f, "sounds created");
             yield return null;
+            if (ThrowStepMutant) throw new InvalidOperationException("-startupmutant throwstep: a launch step threw on purpose");
             _campaign = new CampaignState(modsRoot, Path.Combine(FindDataFolder("campaign", "campaign"), "circuits.txt"),
                 _cardPack, CardFoil.Printings, _library, _roster, banlists);
             StartupLog.Mark("campaign and save loaded");
@@ -663,8 +713,6 @@ namespace YgoCampaign.Game
             _title = gameObject.AddComponent<TitleScreen>();
             _title.Init(_cardPack);
             StartupLog.Mark("title screen built");
-            Loaded(0.726f, "title screen built");
-            yield return null;
             _menu = gameObject.AddComponent<MainMenu>();
             _menu.Init();
             _settings = gameObject.AddComponent<SettingsScreen>();
@@ -725,8 +773,6 @@ namespace YgoCampaign.Game
             // Gus's Scorebook (DuelController.Career): its screen, the wallet line's door, the Menu's item, the results' hook.
             InitCareer();
             StartupLog.Mark("scorebook set up");
-            Loaded(0.732f, "scorebook set up");
-            yield return null;
             _view.ResponsesClicked += () => { if (!BoardChooser.Blocking) CycleResponses(); };
             _view.HoldingAsk = HoldingAsk;
             _menu.FindInfo = code => _cardPack.Get(code);
@@ -825,8 +871,6 @@ namespace YgoCampaign.Game
             _controller = gameObject.AddComponent<ControllerSupport>();
             InitPad(); // the Highlight style's focus (DuelController.Pad)
             StartupLog.Mark("controller set up");
-            Loaded(0.738f, "controller set up");
-            yield return null;
             _controller.Back += ControllerBack;
             // (An open Picker takes B, LB/RB, Y, Start and View itself: nothing under it acts. Picker.AnyOpen.)
             _controller.Page += delta => { if (Picker.AnyOpen || BoardChooser.Blocking) return; _padActs++; if (_album.IsOpen) _album.ControllerPage(delta); else if (_about.IsOpen) _about.Page(delta); else if (_editor.IsOpen) _editor.ControllerPage(delta); else _view.Prompt.PageBy(delta); };
@@ -868,8 +912,6 @@ namespace YgoCampaign.Game
                 : $"No card art installed (text cards). Add <card id>.jpg files to {art.Folders[0]}");
             if (art.Styles.Count > 0) _view.AppendLog($"Art styles: {string.Join(", ", art.Styles)} (in {art.StylesRoot}).");
             StartupLog.Mark("card art counted");
-            Loaded(0.744f, "card art counted");
-            yield return null;
 
             // `-p0 vera -p1 hollis -deck0 warriors -deck1 stall-burn` sets the first matchup; otherwise it's random.
             PickRandom();
@@ -3318,8 +3360,7 @@ namespace YgoCampaign.Game
         private void Update()
         {
             // JAK-197: nothing here while Start is still building the game (it yields frames for the loading screen).
-            if (!_started && !NoGuardMutant) { _updatesHeld++; return; }
-            if (!_started) _updateBodiesEarly++;
+            if (HoldUntilLaunched("DuelController.Update")) return;
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Keyboard.current?.f12Key.wasPressedThisFrame == true) ToggleDevPanel();
 #else

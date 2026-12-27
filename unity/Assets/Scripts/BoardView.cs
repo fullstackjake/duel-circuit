@@ -3195,7 +3195,7 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
-            if (!DuelController.Launched) return; // JAK-197: not while DuelController.Start is still building the game
+            if (DuelController.HoldUntilLaunched("BoardView.Update")) return; // JAK-197: not while DuelController.Start is still building the game
             try { UpdateClicks(); }
             catch (Exception e) { Debug.LogException(e); }
             // The animation clock runs whatever else goes wrong this frame: if it stops, the board stops changing.

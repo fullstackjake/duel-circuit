@@ -17,7 +17,9 @@ Unity's API has to run on the main thread, so the work can't move to a worker. W
 
 - Within one frame of the splash ending: a dark screen with the Duel Circuit logo, a thin progress bar and the word
   "Loading". No card pictures, no character art, nothing that needs the card data.
-- The bar moves forward as launch goes on: at least 12 visible steps, never backward, never past full before the title.
+- The bar moves forward as launch goes on: at least 8 moves, each at least 1% of the bar, never backward, never past
+  full before the title. (Changed after review, 2026-12-27: 12 steps were only reached with moves under 2 px.)
+- If a launch step fails, the loading screen stays and says the game could not start and where the log is; Esc quits.
 - When launch is done the loading screen fades into the title in about 0.2 s. The title's attract duel and music start
   as they do today.
 - Launch is not slower than today by more than 0.3 s (measured: `startup: done` total).
@@ -89,8 +91,8 @@ Weights (share of the 5.6 s, from four launches): cards, art, decks 0.03; board 
 
 - `StartupLog` keeps its marks and adds none for the yields. Add one summary figure: `yields: N frames, M ms waiting
   for frames` so the cost of drawing is visible in every log.
-- `-startupcheck` gets rows: the loading screen was visible before "cards loaded"; `Set` moved the bar at least 12
-  times and never backward; fill was 1 at `Finish`; it is gone within 1 s of "Start done"; no Unity message on
+- `-startupcheck` gets rows: the loading screen was visible before the first heavy step; `Set` moved the bar at least 8
+  times, each by at least 1%, and never backward; fill was 1 at `Finish`; it is gone within 1 s of "Start done"; no Unity message on
   `DuelController` ran its body before `_started` (count calls that returned early, and assert at least one did, so
   the guard is proven live).
 - Mutants (`-startupmutant`): `noload` (the loading screen never shows), `backward` (one `Set` goes backward),
@@ -131,3 +133,6 @@ One agent builds all three: B touches the file the others hang from, so splittin
    translate and maintain for a 5-second screen.
 4. **Making launch shorter** (lazy sounds, lazy Road, a lighter title) is a separate ticket; this one only makes the
    wait visible.
+- **Unity splash: Decided (owner, 2026-12-27): turn it off in this change.** Checked on this machine: Unity Personal on
+  6000.3.27f1 accepts the setting and a built app honours it (an empty app's scene loads at 0.01 s instead of 2.01 s).
+  The loading screen is then the first thing shown.
