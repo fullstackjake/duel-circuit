@@ -15,7 +15,7 @@ namespace YgoCampaign.Game
     /// &lt;deck&gt;.png, or art/mats/ shipped with the game) replaces the painted mat.
     /// While a Field Spell is face-up on a side, its artwork fades in over that half.
     /// </summary>
-    public sealed class Playmat : MonoBehaviour
+    public sealed partial class Playmat : MonoBehaviour
     {
         /// <summary>Colors of one mat: deep, mid and accent (zone frames, motes).</summary>
         public readonly struct Theme
@@ -139,8 +139,8 @@ namespace YgoCampaign.Game
             var seam = Ui.Stretched("Seam", root, new Vector2(0, 0.5f), new Vector2(1, 0.5f));
             seam.sizeDelta = new Vector2(0, 3);
             mat._frames.Add(Ui.Image(seam, SeamColor));
-            mat.SetTheme(0, SpaceYou, null, "space");
-            mat.SetTheme(1, SpaceThem, null, "space");
+            mat.SetTheme(0, SpaceYou, null, "space", wait: false);
+            mat.SetTheme(1, SpaceThem, null, "space", wait: false);
             // Motes of light drifting over each half.
             var rng = new System.Random(5);
             for (int i = 0; i < 26; i++)
@@ -172,10 +172,18 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the theme a side's mat was last set to.</summary>
         public Theme ThemeOf(int side) => _themes[side];
 
-        public void SetTheme(int side, Theme theme, Texture2D? picture, string motif = "")
+        public void SetTheme(int side, Theme theme, Texture2D? picture, string motif = "") => SetTheme(side, theme, picture, motif, wait: true);
+
+        /// <summary>
+        /// As <see cref="SetTheme(int, Theme, Texture2D?, string)"/>; with <paramref name="wait"/> false (the board built at launch,
+        /// hidden under the loading screen and the title) a launch space mat the worker hasn't finished is set black for now and
+        /// filled in by <see cref="Update"/> when it is (JAK-198). Any later SetTheme of the side replaces it.
+        /// </summary>
+        private void SetTheme(int side, Theme theme, Texture2D? picture, string motif, bool wait)
         {
             _themes[side] = theme;
-            _base[side].texture = picture ?? Painted(theme, side, motif);
+            _pendingSpace[side] = picture == null && !wait && motif == "space" && !LaunchSpaceReady(theme, side);
+            _base[side].texture = picture ?? (_pendingSpace[side] ? Texture2D.blackTexture : Painted(theme, side, motif));
             _base[side].color = picture != null ? new Color(0.75f, 0.75f, 0.75f, 1) : Color.white;
             // A picture is drawn as its owner sees it: the opponent's is turned around, like their cards.
             _base[side].uvRect = picture != null && side == 1 ? new Rect(1, 1, -1, -1) : new Rect(0, 0, 1, 1);
@@ -281,6 +289,7 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
+            PollSpace();
             var t = Time.unscaledTime;
             for (int p = 0; p < 2; p++)
             {
@@ -311,6 +320,9 @@ namespace YgoCampaign.Game
         public static Texture2D Painted(Theme theme, int side, string motif = "")
         {
             if (Painted_.TryGetValue((theme, side, motif), out var cached)) return cached;
+            if (motif == "space" && SkipWait(theme, side)) return Texture2D.blackTexture; // (-startupmutant skipmatwait only)
+            // The launch's two space mats come from the worker (Playmat.Launch: waited for here if it isn't done yet).
+            if (motif == "space" && LaunchSpace(theme, side) is Texture2D launched) return Painted_[(theme, side, motif)] = launched;
             if (motif == "space") return Painted_[(theme, side, motif)] = PaintedSpace(theme, side);
             const int w = 512, h = 192;
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
@@ -352,10 +364,27 @@ namespace YgoCampaign.Game
         /// </summary>
         private static Texture2D PaintedSpace(Theme theme, int side)
         {
-            const int w = 1024, h = 384;
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            if (StartupLog.Active) SpacePaintedOnMainAtLaunch++;
+            return SpaceTexture(SpacePixels(theme, side));
+        }
+
+        private const int SpaceW = 1024, SpaceH = 384;
+
+        /// <summary>The space mat's texture from its pixels (main thread).</summary>
+        private static Texture2D SpaceTexture(Color[] pixels)
+        {
+            var tex = new Texture2D(SpaceW, SpaceH, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        /// <summary>The space mat's pixels: plain arithmetic and Mathf.PerlinNoise, so any thread may paint them (JAK-198).</summary>
+        private static Color[] SpacePixels(Theme theme, int side)
+        {
+            const int w = SpaceW, h = SpaceH;
             var pixels = new Color[w * h];
-            float seed = side * 53.1f + 7;
+            float seed = side * 53.1f + (ConstMutant ? 8 : 7);
             // A second hue for the nebula: violet in the blue, ember orange in the gold.
             var tint = side == 0 ? new Color(1f, 0.45f, 0.15f) : new Color(0.55f, 0.35f, 1f);
             var twinkles = new List<(float x, float y, float size)>();
@@ -391,9 +420,7 @@ namespace YgoCampaign.Game
                     pixels[y * w + x] = c;
                 }
             }
-            tex.SetPixels(pixels);
-            tex.Apply();
-            return tex;
+            return pixels;
         }
 
         private static float Hash(float x, float y) { var n = Mathf.Sin(x * 127.1f + y * 311.7f) * 43758.5453f; return n - Mathf.Floor(n); }

@@ -70,7 +70,7 @@ namespace YgoCampaign.Game
 
         private void InitShow()
         {
-            ShowSounds.Register();
+            // (The headliners' sting and crowd are made with the other sounds, on the samples worker: Sounds.Launch, JAK-198.)
             _campaignScreen.ExhibitionClicked += (left, right) => StartExhibition(left, right);
             _campaignScreen.WatchComboClicked += WatchCombo;
         }

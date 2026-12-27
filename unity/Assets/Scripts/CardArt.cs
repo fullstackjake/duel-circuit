@@ -31,7 +31,7 @@ namespace YgoCampaign.Game
     /// use styles saved under their own id.
     /// </para>
     /// </summary>
-    public sealed class CardArt
+    public sealed partial class CardArt
     {
         private const int MaxCached = 300;
         /// <summary>Whole-size pictures kept for the big views (a reader or a full-size slab shows one at a time).</summary>

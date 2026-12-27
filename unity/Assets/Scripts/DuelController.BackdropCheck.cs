@@ -10,7 +10,7 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The theme check's story backdrops (<see cref="StoryBackdrops"/>): a scene from every place, shot on its first spoken
     /// line ("theme-story-&lt;place&gt;.png"), each backdrop its own and dim where the box, the name plate and the portraits
-    /// stand (loaded or painted before the first story); the Every Era epilogue's two scenes
+    /// stand (before the first story: every place without art painted ahead, no art loaded yet, and every art file loading with its brightness map when asked, JAK-198); the Every Era epilogue's two scenes
     /// crossfading from the back room to a cold corkboard (its backdrop forgotten first, so it loads on the click) in
     /// about the fade's time, no jump (shot before, during and after); and the same two under Reduced motion, swapped at once. Played on a throwaway profile (nothing is marked
     /// seen in the save).
@@ -27,11 +27,22 @@ namespace YgoCampaign.Game
             var partner = _roster.First(p => p.Id == "kit"); // The hall opens with a partner line.
             var reducedBefore = FxSettings.ReducedMotionOverride;
             FxSettings.ReducedMotionOverride = false;
-            // Check the caches before Get can hide a missing warm-up by painting on demand.
-            for (float until = Time.realtimeSinceStartup + 10; !StoryPlaces.Known.All(StoryBackdrops.IsReady) && Time.realtimeSinceStartup < until;) yield return null;
-            var missing = StoryPlaces.Known.Where(k => !StoryBackdrops.IsReady(k)).ToList();
-            report($"backdrops loaded or painted before any story played ({StoryPlaces.Known.Count - missing.Count} of {StoryPlaces.Known.Count} ready, missing [{string.Join(", ", missing)}])",
-                missing.Count == 0);
+            // JAK-198: a place with an art file loads it the first time a scene needs it, not at launch; a place without one is
+            // painted ahead on a worker. Read before any story: nothing with an art file loaded yet; every place without one has
+            // its painted backdrop ready (waited for, never painted here, so a missing warm-up shows); then every art file loads
+            // when asked, with its brightness map. A place whose art won't load must have its painting ready instead.
+            var withArt = StoryPlaces.Known.Where(StoryBackdrops.DebugHasArt).ToList();
+            // (A story the check's own screens played before this, the Road's result story, may load its places: those count.)
+            var early = StoryBackdrops.DebugLoadedBeforeStory.Distinct().ToList();
+            var noArt = StoryPlaces.Known.Except(withArt).ToList();
+            for (float until = Time.realtimeSinceStartup + 10; !noArt.All(StoryBackdrops.DebugPaintedReady) && Time.realtimeSinceStartup < until;) yield return null;
+            var missing = noArt.Where(k => !StoryBackdrops.DebugPaintedReady(k)).ToList();
+            foreach (var place in withArt)
+                if (!StoryBackdrops.DebugLoadArt(place) && !StoryBackdrops.DebugPaintedReady(place)) missing.Add(place + " (its art didn't load)");
+            report($"every place has something to show before any story played ({withArt.Count} with art, loaded when asked, art and brightness map; "
+                   + $"{noArt.Count} painted ahead; nothing to show: [{string.Join(", ", missing)}]), and no art loaded before the first story "
+                   + $"(loaded early: [{string.Join(", ", early)}])",
+                missing.Count == 0 && early.Count == 0);
 
             // A scene from every place, on its first spoken line.
             var shown = new List<string>();

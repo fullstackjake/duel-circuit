@@ -59,35 +59,125 @@ namespace YgoCampaign.Game
 
         private void DrawWall()
         {
-            foreach (var (image, code, info, rarity) in _wall)
+            _wallPending.Clear();
+            var art = CardView.Art;
+            for (int i = 0; i < _wall.Count; i++)
             {
-                // A picture where there is one, else the plain card at most CardFace.WallWidth wide (dimmed behind the logo, it
-                // needn't be sharper); faces past a frame's budget fill in over the next frames.
-                image.texture = CardFace.WallFace(code, info, image.rectTransform.sizeDelta);
-                if (CardFace.IsPlain(image.texture)) image.uvRect = new Rect(0, 0, 1, 1);
-                CardFace.Tag(image, code, image.rectTransform.sizeDelta, CardFit.Normal, info);
-                CardFoil.Apply(image, info, rarity, 0.8f); // about a third foiled; the rest for their rounded corners
+                var code = _wall[i].code;
+                // A picture in memory or the disk cache at once (never an HD file: the faces are small and dimmed, JAK-198);
+                // the rest show the plain card at most CardFace.WallWidth wide (the game's face for a card without a picture)
+                // and fill in a few a frame after the title is up (FillWall). Faces past the plain cards' frame budget fill in
+                // over the next frames.
+                bool pending = false;
+                var picture = art != null ? art.WallPicture(code, decode: false, out pending) : null;
+                if (pending) _wallPending.Add(i);
+                ShowFace(i, picture);
             }
+            _wallFilledAt = _wallPending.Count == 0 ? 0 : -1;
+        }
+
+        /// <summary>Draws one wall face: its picture, else the plain card.</summary>
+        private void ShowFace(int i, Texture? picture)
+        {
+            var (image, code, info, rarity) = _wall[i];
+            if (image == null) return;
+            image.texture = picture != null ? picture : CardFace.WallPlain(code, info, image.rectTransform.sizeDelta);
+            if (CardFace.IsPlain(image.texture)) image.uvRect = new Rect(0, 0, 1, 1);
+            CardFace.Tag(image, code, image.rectTransform.sizeDelta, CardFit.Normal, info);
+            CardFoil.Apply(image, info, rarity, 0.8f); // about a third foiled; the rest for their rounded corners
+        }
+
+        /// <summary>The wall faces whose pictures are still to be decoded (indices into the wall).</summary>
+        private readonly List<int> _wallPending = new List<int>();
+        private Coroutine? _filling;
+        private float _wallOpenedAt;
+        private static bool _fillLogged;
+        private int _fillDecoded, _fillFrames;
+        /// <summary>For checks: seconds from the title opening to its last face filled (0: none was left; -1: not yet).</summary>
+        internal float DebugWallFilledAfter => _wallFilledAt;
+        private float _wallFilledAt = -1;
+        /// <summary>For checks: a fill was stopped with faces left (the title closed, or a duel started).</summary>
+        internal bool DebugWallStopped;
+        /// <summary>For checks: faces still waiting for their picture.</summary>
+        internal int DebugWallPending => _wallPending.Count;
+        /// <summary>For checks: the wall's faces, and how many show a picture (not the plain card).</summary>
+        internal (int faces, int pictures) DebugWallPictures =>
+            (_wall.Count, _wall.Count(w => w.image != null && w.image.texture != null && !CardFace.IsPlain(w.image.texture)));
+        /// <summary>"nowallfill" (-startupmutant): the wall's faces are never filled in (the fill row must fail).</summary>
+        private static readonly bool NoFillMutant = StartupLog.HasMutant("nowallfill");
+        /// <summary>About this much of each frame decodes wall pictures.</summary>
+        private const double FillBudgetMs = 4;
+
+        /// <summary>Fills the faces left plain, a few a frame, while the title is open (stopped by Close and by a duel starting).</summary>
+        private System.Collections.IEnumerator FillWall()
+        {
+            var frame = new System.Diagnostics.Stopwatch();
+            while (_wallPending.Count > 0 && IsOpen)
+            {
+                yield return null;
+                _fillFrames++;
+                frame.Restart();
+                while (_wallPending.Count > 0 && frame.Elapsed.TotalMilliseconds < FillBudgetMs && IsOpen)
+                {
+                    int i = _wallPending[0];
+                    _wallPending.RemoveAt(0);
+                    var art = CardView.Art;
+                    if (art == null || i >= _wall.Count || _wall[i].image == null) continue;
+                    var picture = art.WallPicture(_wall[i].code, decode: true, out _);
+                    _fillDecoded++;
+                    if (picture != null) ShowFace(i, picture);
+                }
+            }
+            if (_wallPending.Count == 0 && _wallFilledAt < 0)
+            {
+                _wallFilledAt = Time.realtimeSinceStartup - _wallOpenedAt;
+                // (Once a session: the launch's fill, after the startup summary.)
+                if (!_fillLogged) Debug.Log($"startup: title wall filled in {_wallFilledAt * 1000:0} ms after the title opened ({_fillDecoded} decoded, {_fillFrames} frames)");
+                _fillLogged = true;
+            }
+            _filling = null;
+        }
+
+        /// <summary>Stops filling the wall (a duel is starting: its frames are its own). The faces left stay plain until the next opening.</summary>
+        public void StopWallFill()
+        {
+            if (_wallPending.Count > 0) DebugWallStopped = true;
+            if (_filling != null) StopCoroutine(_filling);
+            _filling = null;
+            _wallPending.Clear();
         }
 
         /// <summary>Lets go of the wall's faces (a hidden title holds no cache memory).</summary>
         private void ReleaseWall()
         {
+            StopWallFill();
             foreach (var (image, code, _, _) in _wall)
             {
+                if (image == null) continue;
                 image.texture = null;
                 CardFace.Tag(image, code, image.rectTransform.sizeDelta, CardFit.Normal); // (no texture: the tag goes)
             }
+            CardView.Art?.ReleaseWall();
         }
 
         public void Open()
         {
+            int decoded = ArtLoader.Decoded, cached = ArtLoader.CacheHits;
             DrawWall();
+            if (StartupLog.Active)
+            {
+                int pictures = _wall.Count(w => w.image.texture != null && !CardFace.IsPlain(w.image.texture));
+                StartupLog.Split($"title: wall drawn ({_wall.Count} faces, {pictures} pictures at once, {ArtLoader.CacheHits - cached} from the disk cache, "
+                    + $"{ArtLoader.Decoded - decoded} decoded; {_wallPending.Count} to fill in after)");
+            }
             _root.gameObject.SetActive(true);
             StartupLog.Title(); // JAK-108: the title's first opening at launch is a startup mark
             _shown = Time.unscaledTime;
+            _wallOpenedAt = Time.realtimeSinceStartup;
             SetAttract(false);
             _attractBlend = 0;
+            if (_filling != null) StopCoroutine(_filling);
+            _filling = _wallPending.Count > 0 && !NoFillMutant ? StartCoroutine(FillWall()) : null;
         }
 
         public void Close()
@@ -95,6 +185,20 @@ namespace YgoCampaign.Game
             SetAttract(false);
             _root.gameObject.SetActive(false);
             ReleaseWall();
+        }
+
+        /// <summary>
+        /// For checks (JAK-198): the wall drawn again from these cards (closed, re-picked in order, opened), as a launch draws it.
+        /// </summary>
+        internal void DebugRedrawWall(IReadOnlyList<uint> codes)
+        {
+            Close();
+            for (int i = 0; i < _wall.Count && codes.Count > 0; i++)
+            {
+                var code = codes[i % codes.Count];
+                _wall[i] = (_wall[i].image, code, _data.Get(code), _wall[i].rarity);
+            }
+            Open();
         }
 
         private void Build()

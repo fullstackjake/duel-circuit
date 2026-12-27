@@ -14,7 +14,16 @@ namespace YgoCampaign.Game
         /// <summary>How many effects <see cref="Register"/> adds (the menu check counts every clip built).</summary>
         public const int Count = 3;
 
-        /// <summary>Adds the three to <see cref="Sounds"/> (once; later calls do nothing).</summary>
+        /// <summary>The three by name, with how each is made (pure C#, any thread).</summary>
+        internal static readonly (string name, Func<float[]> build)[] Builders =
+        {
+            (Sting, BuildSting), (Roar, () => Crowd(up: true)), (Groan, () => Crowd(up: false)),
+        };
+
+        /// <summary>
+        /// Adds the three to <see cref="Sounds"/> (once; later calls do nothing). Launch no longer calls it: the samples worker
+        /// makes them with the other sounds (<see cref="Sounds.SampleJobs"/>, JAK-198).
+        /// </summary>
         public static void Register()
         {
             Sounds.AddEffect(Sting, BuildSting);

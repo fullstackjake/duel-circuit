@@ -64,6 +64,69 @@ namespace YgoCampaign.Game
         public static Color StoryTint(string place, int busStage) =>
             ArtFor(place, busStage) != null ? ArtTint : place == StoryPlaces.Bus ? BusTint : Color.white;
 
+        /// <summary>Where owner art is looked for: the game's StreamingAssets/backdrops, then the repo's art/backdrops (the editor).</summary>
+        private static string[] ArtFolders => new[]
+        {
+            Path.Combine(Application.streamingAssetsPath, "backdrops"),
+            Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "art", "backdrops")),
+        };
+
+        private static bool HasArtFile(string key)
+        {
+            foreach (var folder in ArtFolders) if (File.Exists(Path.Combine(folder, key + ".png"))) return true;
+            return false;
+        }
+
+        /// <summary>For checks (JAK-198): owner art files loaded, in all and while launch ran (0: none at launch).</summary>
+        internal static int DebugLoads, DebugLoadsAtLaunch;
+        /// <summary>"warmbackdrops" (-startupmutant): every place's art loaded at launch, as before JAK-198 (the row must fail).</summary>
+        private static readonly bool WarmMutant = StartupLog.HasMutant("warmbackdrops");
+        /// <summary>"skipbackdrops" (-startupmutant): a scene queue's places aren't loaded up front (the row must fail).</summary>
+        internal static readonly bool SkipPreloadMutant = StartupLog.HasMutant("skipbackdrops");
+        /// <summary>"brokenart" (-startupmutant, for -themecheck): every art file reads as broken, so those places have nothing ready (the theme check's backdrop row must fail).</summary>
+        private static readonly bool BrokenArtMutant = StartupLog.HasMutant("brokenart");
+        /// <summary>Set by <see cref="StoryScreen.Play"/> before its first load: a story has played this session.</summary>
+        internal static bool AnyStoryPlayed;
+        /// <summary>For checks: art files loaded before any story played (JAK-198: none, unless the warmbackdrops mutant).</summary>
+        internal static readonly List<string> DebugLoadedBeforeStory = new List<string>();
+
+        /// <summary>
+        /// Loads these places' backdrops and brightness maps now (main thread), so a scene queue's first frame of each place has
+        /// them, the text-contrast read included (JAK-198: a place is loaded the first time a scene needs it, not at launch).
+        /// </summary>
+        public static void Preload(IEnumerable<(string place, int busStage)> places)
+        {
+            if (SkipPreloadMutant) return;
+            foreach (var (place, stage) in places) Get(place, stage);
+        }
+
+        /// <summary>For checks: whether a place (stage 0) has an owner art file.</summary>
+        internal static bool DebugHasArt(string place) => HasArtFile(Key(place, 0));
+
+        /// <summary>For checks: whether a load of a place's art (stage 0) was tried yet (never loads).</summary>
+        internal static bool DebugArtTried(string place) => Art.ContainsKey(Key(place, 0));
+
+        /// <summary>For checks: loads a place's art now (stage 0) and says whether the art and its brightness map are there.</summary>
+        internal static bool DebugLoadArt(string place)
+        {
+            var key = Key(place, 0);
+            return ArtFor(place, 0) != null && LumaOf.ContainsKey(key);
+        }
+
+        /// <summary>For checks: whether a place's painted backdrop is ready, uploaded or done on the worker (never paints).</summary>
+        internal static bool DebugPaintedReady(string place)
+        {
+            var key = Key(place, 0);
+            return Painted.ContainsKey(key) || Ready.ContainsKey(key);
+        }
+
+        /// <summary>For checks: whether a place's backdrop and its brightness map are in memory now (never loads).</summary>
+        internal static bool DebugLoaded(string place, int busStage = 0)
+        {
+            var key = StoryPlaces.IsKnown(place) ? Key(place, busStage) : StoryPlaces.ShopFloor;
+            return ((Art.TryGetValue(key, out var art) && art != null) || Painted.ContainsKey(key)) && LumaOf.ContainsKey(key);
+        }
+
         /// <summary>Inspect the warm-up without triggering a file load or a synchronous paint.</summary>
         internal static bool IsReady(string place)
         {
@@ -78,8 +141,10 @@ namespace YgoCampaign.Game
             if (_warming != null) return;
             Prepare();
             var places = new List<string>();
+            // (JAK-198: whether a place has art is a file check; the art itself loads when a scene first needs it, Preload. The
+            // -startupmutant warmbackdrops loads every place's art here, as before.)
             foreach (var place in StoryPlaces.Known)
-                if (ArtFor(place, 0) == null && !Painted.ContainsKey(Key(place, 0))) places.Add(place);
+                if ((WarmMutant ? ArtFor(place, 0) == null : !HasArtFile(Key(place, 0))) && !Painted.ContainsKey(Key(place, 0))) places.Add(place);
             _warming = Task.Run(() =>
             {
                 foreach (var place in places)
@@ -185,14 +250,14 @@ namespace YgoCampaign.Game
             var key = Key(place, busStage);
             if (Art.TryGetValue(key, out var cached)) return cached;
             Texture2D? texture = null;
-            foreach (var folder in new[]
-                     {
-                         Path.Combine(Application.streamingAssetsPath, "backdrops"),
-                         Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "art", "backdrops")),
-                     })
+            foreach (var folder in ArtFolders)
             {
                 var path = Path.Combine(folder, key + ".png");
                 if (!File.Exists(path)) continue;
+                if (BrokenArtMutant) continue;
+                if (StartupLog.Active) DebugLoadsAtLaunch++;
+                DebugLoads++;
+                if (!AnyStoryPlayed) DebugLoadedBeforeStory.Add(key);
                 byte[] bytes;
                 try { bytes = File.ReadAllBytes(path); }
                 catch (IOException) { continue; }                 // locked or unreadable: the painted one stands in

@@ -145,6 +145,10 @@ namespace YgoCampaign.Game
             if (StartupKeysProbeWanted()) StartCoroutine(StartupKeysProbe()); // (-startupcheck: keys pressed while loading)
 #endif
             LoadingCall("Show", () => _loading = LoadingScreen.Show());
+            // JAK-198: what launch makes but doesn't show, on workers from here: the two space mats and every sound's samples.
+            // Their readers wait for them (Playmat.Launch, Sounds.Launch), so nothing is missing or different.
+            Playmat.PrepareSpace();
+            Sounds.PrepareSamples();
             // The steps of launch, one frame between some of them (the loading screen drawn before the first heavy step). Unity's
             // API runs on this thread only, so the work can't move to a worker; what we can do is draw between steps. A step that
             // throws leaves the loading screen up with a line saying the game couldn't start (LaunchFailed), and the exception
@@ -246,7 +250,9 @@ namespace YgoCampaign.Game
         /// <summary>DuelController.Start's steps (JAK-197: one frame yielded where the bar moves by a visible step; Start drives them).</summary>
         private System.Collections.IEnumerator Launch()
         {
+            StartupLog.Split("cards: before CardPack.Load"); // JAK-198
             _cardPack ??= CardPack.Load(Path.Combine(Application.streamingAssetsPath, "cards.bin"));
+            StartupLog.Split($"cards: CardPack.Load ({_cardPack.Count} cards)"); // JAK-198
             BoardChooser.Cards = _cardPack; // the Board display chooser's little boards (JAK-96)
             StartupLog.Mark("cards loaded");
             // Cards the card data renumbered (campaign/card-renumbers.txt): the save, decks, replays, favorites and art styles read
@@ -292,14 +298,14 @@ namespace YgoCampaign.Game
             _roster = cast.Where(p => p.Decks.Any(_library.Contains)).ToList();
             if (_roster.Count < 2) _roster = new List<Personality> { Personality.Balanced, Personality.Balanced };
             StartupLog.Mark("decks and characters loaded");
-            Loaded(0.03f, "decks and characters loaded");
+            Loaded(0.15f, "decks and characters loaded");
             yield return null;
 
             CardWear.Prepare(); // the wear atlas, made off the main thread
             _view = gameObject.AddComponent<BoardView>();
             _view.Build(_cardPack);
             StartupLog.Mark("board built");
-            Loaded(0.34f, "board built");
+            Loaded(0.29f, "board built");
             yield return null;
             if (LoadingScreen.PeekRepeatMutant) yield return null; // (the check's mutant: one more frame at the same fill)
             _view.YourPoster = () => _campaign?.Profile is Profile p ? Posters.Current(_campaign.Circuits, p) : null;
@@ -412,6 +418,7 @@ namespace YgoCampaign.Game
             var banlists = Banlist.LoadFolders(lists.StartsWith(Application.streamingAssetsPath)
                 ? new[] { lists, Path.Combine(modsRoot, "lflists") }
                 : new[] { lists, historic, Path.Combine(modsRoot, "lflists") });
+                StartupLog.Split("editor: board wiring, banlists"); // JAK-198
             // `-editormutant <name>` (with -editorcheck, -focuscheck or -searchcheck; also -copiescheck, -layoutcheck and -plaincheck,
             // whose editor rows stage 2 touches; EDITOR-REDESIGN-SPEC 7): one editor behaviour off (DeckEditor.DebugMutant) to show
             // the rows that must fail do. Set before the editor is built: the bar's switches, and stage 2's grid, type, colours,
@@ -436,7 +443,7 @@ namespace YgoCampaign.Game
             _editor = gameObject.AddComponent<DeckEditor>();
             _editor.Init(_cardPack, _scripts, _library, banlists, _roster);
             StartupLog.Mark("deck editor built");
-            Loaded(0.38f, "deck editor built");
+            Loaded(0.42f, "deck editor built");
             yield return null;
             var archetypes = Archetypes.Load(Path.Combine(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")), "archetype_setcode_constants.lua"));
             _editor.SetAnalysisData(archetypes);
@@ -482,13 +489,13 @@ namespace YgoCampaign.Game
             // Campaign: circuits, DP, the card shop, and your collection (mods/save/profile.txt).
             Sounds.Create(gameObject);
             StartupLog.Mark("sounds created");
-            Loaded(0.52f, "sounds created");
+            Loaded(0.44f, "sounds created");
             yield return null;
             if (ThrowStepMutant) throw new InvalidOperationException("-startupmutant throwstep: a launch step threw on purpose");
             _campaign = new CampaignState(modsRoot, Path.Combine(FindDataFolder("campaign", "campaign"), "circuits.txt"),
                 _cardPack, CardFoil.Printings, _library, _roster, banlists);
             StartupLog.Mark("campaign and save loaded");
-            Loaded(0.59f, "campaign and save loaded");
+            Loaded(0.67f, "campaign and save loaded");
             yield return null;
             _campaign.Cast = cast.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First());
             // The editor tells texts apart by entry and says where each original plays (campaign/texts.txt).
@@ -567,7 +574,7 @@ namespace YgoCampaign.Game
             _album = gameObject.AddComponent<AlbumScreen>();
             _album.Init(_campaign, _cardPack);
             StartupLog.Mark("album built");
-            Loaded(0.63f, "album built");
+            Loaded(0.79f, "album built");
             yield return null;
             _album.Archetypes = archetypes;
             _album.BuildIndex = () => _campaign.BuildAlbum(archetypes, _editor.DebugCardSearch);
@@ -684,6 +691,7 @@ namespace YgoCampaign.Game
             Playmat.LoadSignatures(Path.Combine(FindDataFolder("campaign", "campaign"), "mats.txt"));
             _storyScreen = gameObject.AddComponent<StoryScreen>();
             _storyScreen.Init(_cardPack, _library, _roster.Concat(cast.Where(p => _roster.All(r => r.Id != p.Id))));
+            StartupLog.Split("road: story screen (backdrops checked, none loaded)"); // JAK-198
             _storyScreen.PartnerDeckName = p => _campaign.SpokenTitle(_campaign.PartnerDeck(p));
             _storyScreen.PlaceOf = scene => StoryPlaces.Of(scene, _campaign.AlleyData, _campaign.Library);
             // The Borrowed Road: Kit's bus's screen to its duels, scenes and scout view (DuelController.Road).
@@ -691,7 +699,7 @@ namespace YgoCampaign.Game
             // Gus's Time Capsule: the back room's screen to its duels and scenes (DuelController.Capsule).
             InitCapsule();
             StartupLog.Mark("road set up");
-            Loaded(0.72f, "road set up");
+            Loaded(0.83f, "road set up");
             yield return null;
             _campaignScreen.TagDuel += (cup, match, partner) =>
                 PlayStory(new[] { "partner", "partner:" + partner }, partner, () => ShowTagVersus(cup, match, partner));
@@ -957,9 +965,11 @@ namespace YgoCampaign.Game
             // `-p0 vera -p1 hollis -deck0 warriors -deck1 stall-burn` sets the first matchup; otherwise it's random.
             PickRandom();
             ApplyCommandLinePicks();
+            StartupLog.Split("first duel: picks"); // JAK-198
             NewDuel();
+            StartupLog.Split("first duel: NewDuel"); // JAK-198
             StartupLog.Mark("first duel set up");
-            Loaded(0.75f, "first duel set up");
+            Loaded(0.95f, "first duel set up");
             yield return null;
             // A scratch lane that failed and sent a decision back to the replay path says so once per kind (JAK-122).
             Ygo.Engine.Scratch.ScratchPool.Warning += message => Debug.LogWarning($"lookahead: {message}");
@@ -2344,6 +2354,8 @@ namespace YgoCampaign.Game
             int? chainLesson = null, (Guest guest, bool tag, string partner)? guestDuel = null, (int cup, int match)? campaignCup = null, int? campaignRound = null,
             int? bracketMatch = null, bool bracketWatch = false, int? alleyTable = null, LadderSeat? ladderSeat = null, int? cupMatch = null)
         {
+            // A duel starting: the title wall stops filling in (JAK-198; its faces left stay plain until the title opens again).
+            if (_title != null) _title.StopWallFill();
             // The last duel's results, still waiting their 2 s, aren't this one's: they stay away (DuelController.Results).
             _duelSerial++;
             // A road duel's setup, when Duel! on the road's versus started this one (DuelController.Road).

@@ -274,6 +274,7 @@ namespace YgoCampaign.Game
             // Card unlocks (rivals' gifts, bonds, Gus's bounties, set completion); this also names the set posters.
             Unlocks = new CardUnlocks(cards, printings, Circuits, roster, NoPass, name => _library.Contains(name) ? _library.Load(name) : null, Shop,
                 BountyBoard.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", BountyBoard.FileName)), Guests, Library);
+                StartupLog.Split("campaign: data files"); // JAK-198
             _dataFolder = Path.GetDirectoryName(circuitsFile) ?? "";
             LoadSave();
         }
@@ -290,6 +291,7 @@ namespace YgoCampaign.Game
         private void LoadSave()
         {
             Profile = Profile.Load(SavePath);
+            StartupLog.Split("campaign: save read (Profile.Load)"); // JAK-198
             WireCollection(Profile);
             // Saves count circuits by position: move their wins if circuits were added in between since.
             if (Profile != null) Circuits.Migrate(Profile);
