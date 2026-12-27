@@ -599,7 +599,10 @@ namespace YgoCampaign.Game
         private void Update()
         {
             TraceFrame("Update");
-            if (_step != Step.Done && RealLaunch) LaunchStep();
+            // JAK-197: DuelController.Start draws frames while it builds the game (the loading screen); the launch guard waits for
+            // it to finish, as it did when Start ran in one call, and its timers start from there.
+            if (_step != Step.Done && RealLaunch && !DuelController.Launched) { _startReal = _seenSince = Time.realtimeSinceStartup; _seenFrames = 0; }
+            else if (_step != Step.Done && RealLaunch) LaunchStep();
             bool full = Screen.fullScreen;
             if (full != _wasFull) { _wasFull = full; _minSet = false; } // the window is rebuilt across a mode change
             if (full || !RealLaunch) return; // (a check run's window sizes are its own, never kept)

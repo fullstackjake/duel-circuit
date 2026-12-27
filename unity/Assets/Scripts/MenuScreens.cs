@@ -225,8 +225,14 @@ namespace YgoCampaign.Game
             _logo.anchoredPosition = new Vector2(0, Mathf.Lerp(110, 330, _attractBlend));
             _logo.localScale *= Mathf.Lerp(1f, 0.6f, _attractBlend);
 
-            if (AnyButton()) Continue?.Invoke();
+            // Not before input is ready (JAK-197): a key or click made while the loading screen showed mustn't skip the title.
+            if (!DuelController.InputOpen || !AnyButton()) return;
+            DebugPresses++;
+            Continue?.Invoke();
         }
+
+        /// <summary>For -startupcheck: presses the title acted on (JAK-197's keys row).</summary>
+        internal static int DebugPresses;
 
         /// <summary>For automated checks: go into attract mode now.</summary>
         public void DebugAttract() => SetAttract(true);
@@ -592,7 +598,8 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
             var k = UnityEngine.InputSystem.Keyboard.current;
             // Not on the frame it opened: the Esc or Enter that closed the screen over it (About, Settings) isn't read twice.
-            if (k == null || Time.frameCount == _openedFrame) return;
+            // Not before input is ready (JAK-197): a key pressed while the loading screen showed mustn't choose here.
+            if (k == null || Time.frameCount == _openedFrame || !DuelController.InputOpen) return;
             if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) Focus(_keyFocus = Step(_focus, 1));
             if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) Focus(_keyFocus = Step(_focus, -1));
             // On the Campaign item: Right to New game, Left back (the d-pad too: ControllerSupport snaps the cursor to it).

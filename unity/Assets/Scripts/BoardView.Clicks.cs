@@ -98,6 +98,7 @@ namespace YgoCampaign.Game
 
         private void LateUpdate()
         {
+            if (DuelController.HoldUntilLaunched("BoardView.LateUpdate")) return; // JAK-197: not while DuelController.Start is still building the game
             // The UI has handled this frame's release (EventSystem runs in Update): the held redraw can happen now.
             CardPressHeld();
             _releasePending = false;

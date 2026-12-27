@@ -274,6 +274,7 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
+            if (DuelController.HoldUntilLaunched("ControllerSupport.Update")) return; // JAK-197: not while DuelController.Start is still building the game
             if (_message != null && _message.activeSelf && Time.unscaledTime > _messageUntil) _message.SetActive(false);
             if (_virtualMouse == null) return;
             var pad = Gamepad.current;

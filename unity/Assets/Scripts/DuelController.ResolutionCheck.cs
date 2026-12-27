@@ -47,7 +47,8 @@ namespace YgoCampaign.Game
             private IEnumerator Start()
             {
                 DuelController? dc = null;
-                while (dc == null) { dc = FindFirstObjectByType<DuelController>(); yield return null; }
+                // (JAK-197: and built; Start yields frames for the loading screen while it builds the game.)
+                while (dc == null || !dc._started) { dc ??= FindFirstObjectByType<DuelController>(); yield return null; }
                 yield return dc.ResolutionCheck(Folder);
             }
         }
@@ -70,6 +71,8 @@ namespace YgoCampaign.Game
             private IEnumerator Start()
             {
                 Directory.CreateDirectory(Folder);
+                // (JAK-197: launch draws frames while it builds the game; the guard and this check wait for it to be done.)
+                for (float until = Time.realtimeSinceStartup + 60f; !Launched && Time.realtimeSinceStartup < until;) yield return null;
                 float t0 = Time.realtimeSinceStartup;
                 while (!WindowSize.LaunchSettled && Time.realtimeSinceStartup - t0 < 15f) yield return null;
                 yield return new WaitForSecondsRealtime(1.5f); // (a size that settles is kept after 0.5 s)

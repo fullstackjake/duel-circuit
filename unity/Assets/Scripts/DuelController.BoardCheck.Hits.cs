@@ -1455,10 +1455,19 @@ namespace YgoCampaign.Game
                         if (!fx.Busy) break;
                     }
                     // A big frame more before the damage batch (the strike waits for it), so its contact comes 0.1 s or more
-                    // after the impact's slot.
+                    // after the impact's slot. By the game's clock: Unity's frame time (Time.unscaledTime, on vsync) can stamp
+                    // the frame after a long one only a refresh later (seen with the Unity splash off, JAK-197: 0.008 s on the
+                    // clock for 0.11 s of real time), and the limiter and this row read that clock; so more low-rate frames
+                    // until it has moved on 0.1 s (at most 1 s).
                     System.Threading.Thread.Sleep(100);
                     yield return null;
                     if (impactAt < 0) impactAt = StartedAt(s0, "impact");
+                    for (var until = Time.realtimeSinceStartup + 1; impactAt >= 0 && Now() - impactAt < 0.1f && Time.realtimeSinceStartup < until;)
+                    {
+                        System.Threading.Thread.Sleep(80);
+                        yield return null;
+                        biggest = Mathf.Max(biggest, Time.unscaledDeltaTime);
+                    }
                     _view.Render(StageBoard(4, 1, Battle, 7000, 8000, why0: LpChange.Battle, monsters: mons), deferTurnDisplay: true);
                     contactAt = Now();
                     fx.Play(new[] { Hit(DuelEventKind.Damage, 0, 1000) });

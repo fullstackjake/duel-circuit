@@ -86,11 +86,166 @@ namespace YgoCampaign.Game
         private bool _answerReady;
         private readonly string[] _pickDeck = { "", "" };
 
-        private void Start()
+        // ---- Launch (JAK-197): Start is a coroutine that draws the loading screen between its steps ----
+
+        /// <summary>The loading screen of this launch (gone once it is over; null if the overlay itself failed).</summary>
+        private LoadingScreen? _loading;
+        /// <summary>
+        /// Start is done: the game is fully built. Until then every Unity message here (Update, in any partial file) returns at
+        /// once, while the frames that draw the loading screen pass.
+        /// </summary>
+        private bool _started;
+        /// <summary>
+        /// The game is built (<see cref="_started"/>, for the components Start creates: BoardView, PadFocus and ControllerSupport
+        /// hold their Updates until it is true, through <see cref="HoldUntilLaunched"/>; they ran none during Start before JAK-197).
+        /// </summary>
+        public static bool Launched { get; private set; }
+        /// <summary>
+        /// Input may act (JAK-197): launch is done, the loading screen is gone (faded out) and every key, mouse button and
+        /// controller button was let go once since. Until then the title and PadFocus act on nothing, so a key pressed or held
+        /// while loading can't choose a title item. Set once per launch, in Update.
+        /// </summary>
+        public static bool InputReady { get; private set; }
+        /// <summary>`-startupmutant earlykeys`: the title, the menu and PadFocus act as soon as launch is done, not waiting for
+        /// InputReady (the check's keys row must fail).</summary>
+        private static readonly bool EarlyKeysMutant = StartupLog.HasMutant("earlykeys");
+        /// <summary>`-startupmutant capsheld`: Caps Lock and the other lock keys count as held (the check's held-key row must fail).</summary>
+        private static readonly bool CapsHeldMutant = StartupLog.HasMutant("capsheld");
+        /// <summary>The title, the main menu and PadFocus may act on input (<see cref="InputReady"/>).</summary>
+        public static bool InputOpen => InputReady || (EarlyKeysMutant && Launched);
+        /// <summary>`-startupmutant noguard`: every guard lets its Update run before the game is built (the check's row must fail).</summary>
+        private static readonly bool NoGuardMutant = StartupLog.HasMutant("noguard");
+        /// <summary>`-startupmutant backward`: one step's Set goes backward (the check's row must fail).</summary>
+        private static readonly bool BackwardMutant = StartupLog.HasMutant("backward");
+        /// <summary>`-startupmutant throwstep`: the step after "sounds created" throws (the failed-launch rows, DuelController.StartupCheck).</summary>
+        private static readonly bool ThrowStepMutant = StartupLog.HasMutant("throwstep");
+        /// <summary>The guarded Unity messages, by name: calls held before launch was done, and bodies run before it (noguard).</summary>
+        internal static readonly Dictionary<string, int> LaunchHeld = new Dictionary<string, int>(), LaunchEarly = new Dictionary<string, int>();
+
+        /// <summary>
+        /// The guard on a Unity message of a component Start creates (and on Update here): true while the game isn't built yet
+        /// (return at once), counted by <paramref name="who"/> for -startupcheck's row.
+        /// </summary>
+        internal static bool HoldUntilLaunched(string who)
+        {
+            if (Launched) return false;
+            var counts = NoGuardMutant ? LaunchEarly : LaunchHeld;
+            counts.TryGetValue(who, out int n);
+            counts[who] = n + 1;
+            return !NoGuardMutant;
+        }
+
+        private System.Collections.IEnumerator Start()
         {
             StartupLog.Mark("DuelController.Start"); // JAK-108: where launch time goes (StartupLog)
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // keep the duel going while another window has focus
+            _started = Launched = InputReady = false;
+#if ENABLE_INPUT_SYSTEM
+            if (StartupKeysProbeWanted()) StartCoroutine(StartupKeysProbe()); // (-startupcheck: keys pressed while loading)
+#endif
+            LoadingCall("Show", () => _loading = LoadingScreen.Show());
+            // The steps of launch, one frame between some of them (the loading screen drawn before the first heavy step). Unity's
+            // API runs on this thread only, so the work can't move to a worker; what we can do is draw between steps. A step that
+            // throws leaves the loading screen up with a line saying the game couldn't start (LaunchFailed), and the exception
+            // goes to Unity's log once, with its stack, as before. (C# allows no yield inside a try with a catch: the steps are
+            // their own iterator, Launch.)
+            var steps = Launch();
+            var wait = new System.Diagnostics.Stopwatch();
+            while (true)
+            {
+                wait.Restart();
+                yield return null;
+                StartupLog.FrameWaited(wait.Elapsed.TotalMilliseconds);
+                bool more;
+                try { more = steps.MoveNext(); }
+                catch (Exception e)
+                {
+                    LaunchFailed(e);
+                    throw;
+                }
+                if (!more) yield break;
+            }
+        }
+
+        /// <summary>
+        /// A call on the loading screen. The overlay may never stop launch: if it throws, that is logged once and launch goes
+        /// on without it.
+        /// </summary>
+        private void LoadingCall(string what, Action call)
+        {
+            if (what != "Show" && _loading == null) return;
+            try { call(); }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"loading screen: {what} threw; launch goes on without it");
+                Debug.LogException(e);
+                try { if (_loading != null) _loading.Remove(); } catch (Exception) { /* already broken: nothing more to do */ }
+                _loading = null;
+            }
+        }
+
+        /// <summary>
+        /// A step of launch threw: the loading screen stays up (shown anew if the overlay had gone) with one line saying the game
+        /// couldn't start and where the log is; Esc or the window's close button quits. The game stays held (it isn't built).
+        /// </summary>
+        private void LaunchFailed(Exception e)
+        {
+            var log = string.IsNullOrEmpty(Application.consoleLogPath) ? "the player log" : Application.consoleLogPath;
+            var line = $"Duel Circuit couldn't start. The log is at {log}. Press Esc to quit.";
+            try
+            {
+                if (_loading == null) _loading = LoadingScreen.Show();
+                _loading.Fail(line);
+            }
+            catch (Exception shown) { Debug.LogWarning($"loading screen: couldn't show the failed launch: {shown.Message}"); }
+            // -startupcheck with `-startupmutant throwstep`: the failed-launch rows (DuelController.StartupCheck).
+            var args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-startupcheck");
+            if (at >= 0 && at + 1 < args.Length) StartCoroutine(StartupFailCheck(args[at + 1], e.Message));
+        }
+
+        /// <summary>The loading screen's bar after a step: the share of launch done (weights measured, JAK-197 spec).</summary>
+        private void Loaded(float progress, string step)
+        {
+            if (BackwardMutant && step == "campaign and save loaded") progress = 0.2f; // (the mutant: one Set goes backward)
+            LoadingCall("Set", () => _loading!.Set(progress, step));
+        }
+
+        /// <summary>The game is built: the loading screen fades into what's under it and the Unity messages run.</summary>
+        private void EndLaunch()
+        {
+            LoadingCall("Finish", () => _loading!.Finish());
+            _started = Launched = true;
+        }
+
+        /// <summary>No key, mouse button or controller button is down (on any enabled device). Caps Lock, Num Lock and
+        /// Scroll Lock don't count: a lock key can read as down for as long as it is on (unverified on a real keyboard).</summary>
+        internal static bool NothingHeld()
+        {
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+            {
+                if (!device.enabled) continue;
+                if (device is UnityEngine.InputSystem.Keyboard k && k.anyKey.isPressed)
+                    foreach (var key in k.allKeys)
+                        if (key != null && key.isPressed && (CapsHeldMutant || (key.keyCode != UnityEngine.InputSystem.Key.CapsLock
+                            && key.keyCode != UnityEngine.InputSystem.Key.NumLock && key.keyCode != UnityEngine.InputSystem.Key.ScrollLock)))
+                            return false;
+                if (device is UnityEngine.InputSystem.Mouse m && (m.leftButton.isPressed || m.rightButton.isPressed || m.middleButton.isPressed)) return false;
+                if (device is UnityEngine.InputSystem.Gamepad g)
+                    foreach (var control in g.allControls)
+                        if (control is UnityEngine.InputSystem.Controls.ButtonControl b && !b.synthetic && b.isPressed) return false;
+            }
+            return true;
+#else
+            return !Input.anyKey;
+#endif
+        }
+
+        /// <summary>DuelController.Start's steps (JAK-197: one frame yielded where the bar moves by a visible step; Start drives them).</summary>
+        private System.Collections.IEnumerator Launch()
+        {
             _cardPack ??= CardPack.Load(Path.Combine(Application.streamingAssetsPath, "cards.bin"));
             BoardChooser.Cards = _cardPack; // the Board display chooser's little boards (JAK-96)
             StartupLog.Mark("cards loaded");
@@ -137,11 +292,16 @@ namespace YgoCampaign.Game
             _roster = cast.Where(p => p.Decks.Any(_library.Contains)).ToList();
             if (_roster.Count < 2) _roster = new List<Personality> { Personality.Balanced, Personality.Balanced };
             StartupLog.Mark("decks and characters loaded");
+            Loaded(0.03f, "decks and characters loaded");
+            yield return null;
 
             CardWear.Prepare(); // the wear atlas, made off the main thread
             _view = gameObject.AddComponent<BoardView>();
             _view.Build(_cardPack);
             StartupLog.Mark("board built");
+            Loaded(0.34f, "board built");
+            yield return null;
+            if (LoadingScreen.PeekRepeatMutant) yield return null; // (the check's mutant: one more frame at the same fill)
             _view.YourPoster = () => _campaign?.Profile is Profile p ? Posters.Current(_campaign.Circuits, p) : null;
             // The developer panel (the old side panel: matchup picker, decision list, log, test buttons): developer mode
             // only (-dev, the editor, a development build, the checks: DuelController.DevMode). F12 or -devpanel shows it;
@@ -276,6 +436,8 @@ namespace YgoCampaign.Game
             _editor = gameObject.AddComponent<DeckEditor>();
             _editor.Init(_cardPack, _scripts, _library, banlists, _roster);
             StartupLog.Mark("deck editor built");
+            Loaded(0.38f, "deck editor built");
+            yield return null;
             var archetypes = Archetypes.Load(Path.Combine(FindDataFolder("CardScripts", Path.Combine("vendor", "CardScripts")), "archetype_setcode_constants.lua"));
             _editor.SetAnalysisData(archetypes);
             _editor.WishlistChanged += (deck, wants) =>
@@ -320,9 +482,14 @@ namespace YgoCampaign.Game
             // Campaign: circuits, DP, the card shop, and your collection (mods/save/profile.txt).
             Sounds.Create(gameObject);
             StartupLog.Mark("sounds created");
+            Loaded(0.52f, "sounds created");
+            yield return null;
+            if (ThrowStepMutant) throw new InvalidOperationException("-startupmutant throwstep: a launch step threw on purpose");
             _campaign = new CampaignState(modsRoot, Path.Combine(FindDataFolder("campaign", "campaign"), "circuits.txt"),
                 _cardPack, CardFoil.Printings, _library, _roster, banlists);
             StartupLog.Mark("campaign and save loaded");
+            Loaded(0.59f, "campaign and save loaded");
+            yield return null;
             _campaign.Cast = cast.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First());
             // The editor tells texts apart by entry and says where each original plays (campaign/texts.txt).
             _editor.SetTexts(_campaign.Texts);
@@ -400,6 +567,8 @@ namespace YgoCampaign.Game
             _album = gameObject.AddComponent<AlbumScreen>();
             _album.Init(_campaign, _cardPack);
             StartupLog.Mark("album built");
+            Loaded(0.63f, "album built");
+            yield return null;
             _album.Archetypes = archetypes;
             _album.BuildIndex = () => _campaign.BuildAlbum(archetypes, _editor.DebugCardSearch);
             // The Album steps aside while the shop asks and opens the pack (it's drawn above the shop): the shop keeps its own
@@ -522,6 +691,8 @@ namespace YgoCampaign.Game
             // Gus's Time Capsule: the back room's screen to its duels and scenes (DuelController.Capsule).
             InitCapsule();
             StartupLog.Mark("road set up");
+            Loaded(0.72f, "road set up");
+            yield return null;
             _campaignScreen.TagDuel += (cup, match, partner) =>
                 PlayStory(new[] { "partner", "partner:" + partner }, partner, () => ShowTagVersus(cup, match, partner));
             _campaignScreen.CampaignStarted += () => { _campaignScreen.Close(); PlayStory(new[] { "start" }, "", OfferFirstDuel); };
@@ -788,6 +959,8 @@ namespace YgoCampaign.Game
             ApplyCommandLinePicks();
             NewDuel();
             StartupLog.Mark("first duel set up");
+            Loaded(0.75f, "first duel set up");
+            yield return null;
             // A scratch lane that failed and sent a decision back to the replay path says so once per kind (JAK-122).
             Ygo.Engine.Scratch.ScratchPool.Warning += message => Debug.LogWarning($"lookahead: {message}");
 
@@ -888,7 +1061,7 @@ namespace YgoCampaign.Game
             // `-matcheck <folder>`: two Field Spell decks play; screenshots of the mats and of a Field Spell taking over.
             var matCheck = Arg("-matcheck");
             if (matCheck != null) StartCoroutine(MatCheck(matCheck));
-            if (Array.IndexOf(args, "-characterbackcheck") >= 0) { StartCoroutine(CharacterBackCheck()); return; }
+            if (Array.IndexOf(args, "-characterbackcheck") >= 0) { StartCoroutine(CharacterBackCheck()); EndLaunch(); yield break; } // (no "Start done", as before)
             var boardCheck = Arg("-boardcheck");
             // `-boardmutant <name>` (only with -boardcheck): one JAK-94 stage 1 behaviour off, so its row must fail.
             if (boardCheck != null) BoardStage1Mutants(Arg("-boardmutant") ?? "");
@@ -1048,6 +1221,7 @@ namespace YgoCampaign.Game
                 UpdateControls();
                 _title.Open();
             }
+            EndLaunch(); // the loading screen fades into the title (or what a check opened); Update runs from here
             StartupLog.Mark("Start done"); // (StartupLog's own driver then marks the first frame and writes the summary)
         }
 
@@ -3226,6 +3400,12 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
+            // JAK-197: nothing here while Start is still building the game (it yields frames for the loading screen).
+            if (HoldUntilLaunched("DuelController.Update")) return;
+            // (A stuck key or a worn controller mustn't keep the title shut: 2 s after the screen went, input acts anyway; the
+            // title only acts on a fresh press, never on a key still held.)
+            if (!InputReady) InputReady = !LoadingScreen.Visible && (NothingHeld()
+                || (LoadingScreen.DebugGoneRealtime >= 0 && Time.realtimeSinceStartup - LoadingScreen.DebugGoneRealtime > 2));
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Keyboard.current?.f12Key.wasPressedThisFrame == true) ToggleDevPanel();
 #else

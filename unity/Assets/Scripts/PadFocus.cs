@@ -524,6 +524,8 @@ namespace YgoCampaign.Game
 
         private void Update()
         {
+            if (DuelController.HoldUntilLaunched("PadFocus.Update")) return; // JAK-197: not while DuelController.Start is still building the game
+            if (!DuelController.InputOpen) return; // nor while the loading screen fades, nor before every button was let go once
             Cost.Restart();
             UpdateFocus();
             double ms = Cost.Elapsed.TotalMilliseconds;
@@ -746,7 +748,11 @@ namespace YgoCampaign.Game
             PadAction.Ask, PadAction.CheckField, PadAction.Reader,
         };
 
-        private void LateUpdate() => Draw();
+        private void LateUpdate()
+        {
+            if (DuelController.HoldUntilLaunched("PadFocus.LateUpdate")) return; // JAK-197: not while DuelController.Start is still building the game
+            Draw();
+        }
 
         private void EnterScreen(PadScreen screen)
         {
