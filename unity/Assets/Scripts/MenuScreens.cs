@@ -226,7 +226,7 @@ namespace YgoCampaign.Game
             _logo.localScale *= Mathf.Lerp(1f, 0.6f, _attractBlend);
 
             // Not before input is ready (JAK-197): a key or click made while the loading screen showed mustn't skip the title.
-            if (!DuelController.InputReady || !AnyButton()) return;
+            if (!DuelController.InputOpen || !AnyButton()) return;
             DebugPresses++;
             Continue?.Invoke();
         }
@@ -599,7 +599,7 @@ namespace YgoCampaign.Game
             var k = UnityEngine.InputSystem.Keyboard.current;
             // Not on the frame it opened: the Esc or Enter that closed the screen over it (About, Settings) isn't read twice.
             // Not before input is ready (JAK-197): a key pressed while the loading screen showed mustn't choose here.
-            if (k == null || Time.frameCount == _openedFrame || !DuelController.InputReady) return;
+            if (k == null || Time.frameCount == _openedFrame || !DuelController.InputOpen) return;
             if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) Focus(_keyFocus = Step(_focus, 1));
             if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) Focus(_keyFocus = Step(_focus, -1));
             // On the Campaign item: Right to New game, Left back (the d-pad too: ControllerSupport snaps the cursor to it).

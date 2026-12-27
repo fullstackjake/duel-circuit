@@ -106,8 +106,13 @@ namespace YgoCampaign.Game
         /// while loading can't choose a title item. Set once per launch, in Update.
         /// </summary>
         public static bool InputReady { get; private set; }
-        /// <summary>`-startupmutant earlykeys`: InputReady is true as soon as launch is done (the check's keys row must fail).</summary>
+        /// <summary>`-startupmutant earlykeys`: the title, the menu and PadFocus act as soon as launch is done, not waiting for
+        /// InputReady (the check's keys row must fail).</summary>
         private static readonly bool EarlyKeysMutant = StartupLog.HasMutant("earlykeys");
+        /// <summary>`-startupmutant capsheld`: Caps Lock and the other lock keys count as held (the check's held-key row must fail).</summary>
+        private static readonly bool CapsHeldMutant = StartupLog.HasMutant("capsheld");
+        /// <summary>The title, the main menu and PadFocus may act on input (<see cref="InputReady"/>).</summary>
+        public static bool InputOpen => InputReady || (EarlyKeysMutant && Launched);
         /// <summary>`-startupmutant noguard`: every guard lets its Update run before the game is built (the check's row must fail).</summary>
         private static readonly bool NoGuardMutant = StartupLog.HasMutant("noguard");
         /// <summary>`-startupmutant backward`: one step's Set goes backward (the check's row must fail).</summary>
@@ -214,14 +219,19 @@ namespace YgoCampaign.Game
             _started = Launched = true;
         }
 
-        /// <summary>No key, mouse button or controller button is down (on any enabled device).</summary>
-        private static bool NothingHeld()
+        /// <summary>No key, mouse button or controller button is down (on any enabled device). Caps Lock, Num Lock and
+        /// Scroll Lock don't count: a lock key can read as down for as long as it is on (unverified on a real keyboard).</summary>
+        internal static bool NothingHeld()
         {
 #if ENABLE_INPUT_SYSTEM
             foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
             {
                 if (!device.enabled) continue;
-                if (device is UnityEngine.InputSystem.Keyboard k && k.anyKey.isPressed) return false;
+                if (device is UnityEngine.InputSystem.Keyboard k && k.anyKey.isPressed)
+                    foreach (var key in k.allKeys)
+                        if (key != null && key.isPressed && (CapsHeldMutant || (key.keyCode != UnityEngine.InputSystem.Key.CapsLock
+                            && key.keyCode != UnityEngine.InputSystem.Key.NumLock && key.keyCode != UnityEngine.InputSystem.Key.ScrollLock)))
+                            return false;
                 if (device is UnityEngine.InputSystem.Mouse m && (m.leftButton.isPressed || m.rightButton.isPressed || m.middleButton.isPressed)) return false;
                 if (device is UnityEngine.InputSystem.Gamepad g)
                     foreach (var control in g.allControls)
@@ -291,6 +301,7 @@ namespace YgoCampaign.Game
             StartupLog.Mark("board built");
             Loaded(0.34f, "board built");
             yield return null;
+            if (LoadingScreen.PeekRepeatMutant) yield return null; // (the check's mutant: one more frame at the same fill)
             _view.YourPoster = () => _campaign?.Profile is Profile p ? Posters.Current(_campaign.Circuits, p) : null;
             // The developer panel (the old side panel: matchup picker, decision list, log, test buttons): developer mode
             // only (-dev, the editor, a development build, the checks: DuelController.DevMode). F12 or -devpanel shows it;
@@ -3393,8 +3404,8 @@ namespace YgoCampaign.Game
             if (HoldUntilLaunched("DuelController.Update")) return;
             // (A stuck key or a worn controller mustn't keep the title shut: 2 s after the screen went, input acts anyway; the
             // title only acts on a fresh press, never on a key still held.)
-            if (!InputReady) InputReady = EarlyKeysMutant || (!LoadingScreen.Visible && (NothingHeld()
-                || (LoadingScreen.DebugGoneRealtime >= 0 && Time.realtimeSinceStartup - LoadingScreen.DebugGoneRealtime > 2)));
+            if (!InputReady) InputReady = !LoadingScreen.Visible && (NothingHeld()
+                || (LoadingScreen.DebugGoneRealtime >= 0 && Time.realtimeSinceStartup - LoadingScreen.DebugGoneRealtime > 2));
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Keyboard.current?.f12Key.wasPressedThisFrame == true) ToggleDevPanel();
 #else

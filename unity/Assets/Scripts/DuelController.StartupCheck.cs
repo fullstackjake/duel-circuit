@@ -31,7 +31,9 @@ namespace YgoCampaign.Game
     /// the board for one frame, Visible still true); drawn full after Finish, read off its fill rect (mutant "nofill"); gone
     /// within 1 s of "Start done"; keys pressed on a test keyboard while loading, on its last frame and held across its end
     /// don't skip the title, and a fresh press once input is ready does (mutant "earlykeys"); the pointer is still blocked on
-    /// the frame after launch (mutant "earlyclicks"); every guarded Unity message (DuelController.Update, BoardView's
+    /// the frame after launch (mutant "earlyclicks"); a key held from loading's last frame keeps input shut until the 2 s
+    /// fallback, and Caps Lock on doesn't count as held (mutant "capsheld"); every drawn frame up to Finish's is read for its
+    /// pixels, a repeated fill too (mutant "peekrepeat": one more frame at "board built"'s fill, sorted under the board); every guarded Unity message (DuelController.Update, BoardView's
     /// Update and LateUpdate, PadFocus's Update and LateUpdate, ControllerSupport.Update) held at least once and never run
     /// early (mutant "noguard": every guard lets its body run). The marks-keep-real-time row compares every mark (mutant
     /// "scaledclock").</item>
@@ -161,11 +163,15 @@ namespace YgoCampaign.Game
                 goneAfter >= 0 && goneAfter <= 1 && !LoadingScreen.Visible);
 #if ENABLE_INPUT_SYSTEM
             for (float until = Time.realtimeSinceStartup + 10; _keysProbe == null && Time.realtimeSinceStartup < until;) yield return null;
-            var probe = _keysProbe ?? (-1, -1, false, "the probe didn't finish");
+            var probe = _keysProbe ?? (-1, -1, false, "the probe didn't finish", -1f, false, false);
             // (-startupmutant earlykeys: input acts as soon as launch is done; earlyclicks: Finish lets the pointer through at once.)
             Report($"keys pressed while loading, on its last frame and held across its end don't act on the title ({probe.early} acted), "
                    + $"and a fresh press once input is ready does ({probe.after})", probe.early == 0 && probe.after >= 1);
             Report($"on the frame after launch the pointer still lands on the fading loading screen (under the window's middle: {probe.under})", probe.blocked);
+            // (Mutant capsheld: the lock keys count as held.)
+            Report($"a key held from the last frame of loading keeps input shut until the 2 s fallback (ready {probe.readyAfterGone:0.00} s after the screen went, "
+                   + $"want 1.9-3.5); Caps Lock on doesn't count as held ({probe.capsNotHeld}), J does ({probe.jHeld})",
+                probe.readyAfterGone >= 1.9f && probe.readyAfterGone <= 3.5f && probe.capsNotHeld && probe.jHeld);
 #endif
             var guarded = new List<string> { "DuelController.Update", "BoardView.Update", "BoardView.LateUpdate", "PadFocus.Update", "PadFocus.LateUpdate" };
 #if ENABLE_INPUT_SYSTEM
@@ -261,7 +267,7 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
         /// <summary>The keys probe's results (null until it is done): the title's presses acted on before input was ready, after
         /// it (a fresh press), whether the pointer was still blocked by the fading loading screen, and what was under it.</summary>
-        private static (int early, int after, bool blocked, string under)? _keysProbe;
+        private static (int early, int after, bool blocked, string under, float readyAfterGone, bool capsNotHeld, bool jHeld)? _keysProbe;
 
         private static bool StartupKeysProbeWanted() =>
             Array.IndexOf(Environment.GetCommandLineArgs(), "-startupcheck") >= 0 && !StartupLog.HasMutant("throwstep");
@@ -269,9 +275,12 @@ namespace YgoCampaign.Game
         /// <summary>
         /// -startupcheck (JAK-197): keys pressed on a test keyboard while the loading screen shows. Down goes down and up on
         /// alternate frames through launch; Space goes down at the end of the frame launch finished in (so the title, opened in
-        /// that frame, sees a fresh press on the next; a frame later when Down was still held, any-key needing all keys up first) and stays held until the screen has faded, then is let go. None of it may
-        /// skip the title; a fresh press once <see cref="InputReady"/> must (the keyboard reaches the title). On the frame after
-        /// launch the pointer at the window's middle must still land on the loading screen.
+        /// that frame, sees a fresh press on the next; a frame later when Down was still held, any-key needing all keys up first)
+        /// and stays held until input opens by the 2 s fallback, then is let go. None of it may skip the title; a fresh press
+        /// once <see cref="InputReady"/> must (the keyboard reaches the title). On the frame after launch the pointer at the
+        /// window's middle must still land on the loading screen. Then <see cref="NothingHeld"/> with Caps Lock on (true) and
+        /// with J down (false). (The main menu and PadFocus aren't on screen at launch, the title is: their gates are the
+        /// same <see cref="InputOpen"/>, not driven here.)
         /// </summary>
         private IEnumerator StartupKeysProbe()
         {
@@ -310,10 +319,11 @@ namespace YgoCampaign.Game
                     blocked = hits[0].gameObject.GetComponentInParent<LoadingScreen>() != null && LoadingScreen.Visible;
                 }
             }
-            for (float until = Time.realtimeSinceStartup + 3; LoadingScreen.Visible && Time.realtimeSinceStartup < until;) yield return null;
-            for (int i = 0; i < 5; i++) yield return null; // (held across the end)
+            // Held across the end: input opens only by the fallback, 2 s after the screen went (it is let go after).
+            for (float until = Time.realtimeSinceStartup + 6; !InputReady && Time.realtimeSinceStartup < until;) yield return null;
+            float readyAfterGone = InputReady && LoadingScreen.DebugGoneRealtime >= 0 ? Time.realtimeSinceStartup - LoadingScreen.DebugGoneRealtime : -1;
+            for (int i = 0; i < 3; i++) yield return null;
             InputSystem.QueueStateEvent(kb, new KeyboardState());
-            for (float until = Time.realtimeSinceStartup + 3; !InputReady && Time.realtimeSinceStartup < until;) yield return null;
             for (int i = 0; i < 3; i++) yield return null;
             int early = TitleScreen.DebugPresses;
             InputSystem.QueueStateEvent(kb, new KeyboardState(Key.Space));
@@ -321,8 +331,19 @@ namespace YgoCampaign.Game
             InputSystem.QueueStateEvent(kb, new KeyboardState());
             yield return null;
             int after = TitleScreen.DebugPresses - early;
+            // What counts as held: Caps Lock on (it may read as down while it is on) doesn't; J does (keys the menu, open by now, doesn't read).
+            InputSystem.QueueStateEvent(kb, new KeyboardState(Key.CapsLock));
+            yield return null;
+            yield return null;
+            bool capsNotHeld = NothingHeld();
+            InputSystem.QueueStateEvent(kb, new KeyboardState(Key.J));
+            yield return null;
+            yield return null;
+            bool jHeld = !NothingHeld();
+            InputSystem.QueueStateEvent(kb, new KeyboardState());
+            for (int i = 0; i < 3; i++) yield return null;
             InputSystem.RemoveDevice(kb);
-            _keysProbe = (early, after, blocked, under);
+            _keysProbe = (early, after, blocked, under, readyAfterGone, capsNotHeld, jHeld);
         }
 #endif
 

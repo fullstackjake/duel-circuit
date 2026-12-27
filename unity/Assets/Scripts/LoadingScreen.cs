@@ -49,12 +49,16 @@ namespace YgoCampaign.Game
         /// <summary>"peek" (-startupmutant): for the one frame "board built" is drawn in, the screen is sorted under the board,
         /// Visible staying true (the pixels row must fail).</summary>
         private static readonly bool PeekMutant = StartupLog.HasMutant("peek");
+        /// <summary>"peekrepeat" (-startupmutant): launch draws one more frame after "board built" at the same fill, and that
+        /// frame has the screen sorted under the board (the pixels row must fail on a frame that isn't a new fill).</summary>
+        internal static readonly bool PeekRepeatMutant = StartupLog.HasMutant("peekrepeat");
         /// <summary>"earlyclicks" (-startupmutant): Finish lets the pointer through at once, as before (the fade row must fail).</summary>
         private static readonly bool EarlyClicksMutant = StartupLog.HasMutant("earlyclicks");
         /// <summary>-startupcheck: each drawn frame's pixels are read (<see cref="DebugPixels"/>); never in a player's launch.</summary>
         private static readonly bool ReadPixelsOn = ArgAfter("-startupcheck") != null;
-        /// <summary>Per drawn frame read (each new fill, the first included): its fill and what was wrong ("" if it was the
-        /// loading screen: the corners and a strip above the logo in the background colour).</summary>
+        /// <summary>Per frame drawn while it shows at full strength (every frame up to Finish's, a repeated fill too): its fill
+        /// and what was wrong ("" if it was the loading screen: the corners and a strip above the logo in the background
+        /// colour). The fade's frames aren't read (the title shows through by design).</summary>
         internal static readonly List<(float fill, string wrong)> DebugPixels = new List<(float, string)>();
         /// <summary>The fill the bar was drawn at (its rect) on the first frame to end after Finish; -1 before.</summary>
         internal static float DebugFillDrawnAtFinish { get; private set; } = -1;
@@ -198,13 +202,15 @@ namespace YgoCampaign.Game
             Destroy(gameObject);
         }
 
-        private int _peekFrame = -1;
+        private int _peekFrame = -1, _boardFrame = -1;
 
         /// <summary>Sorted on top again each frame it shows (see the class notes): after this frame's steps, before it is drawn.</summary>
         private void LateUpdate()
         {
             if (_canvas == null || !_canvas.enabled) return;
             if (PeekMutant && _peekFrame < 0 && _steps.Contains("board built")) _peekFrame = Time.frameCount;
+            if (PeekRepeatMutant && _boardFrame < 0 && _steps.Contains("board built")) _boardFrame = Time.frameCount;
+            if (PeekRepeatMutant && _peekFrame < 0 && _boardFrame >= 0 && Time.frameCount == _boardFrame + 1) _peekFrame = Time.frameCount;
             if (_peekFrame == Time.frameCount) { _canvas.sortingOrder = -1; return; }
             _canvas.sortingOrder = SortOrder - 1;
             _canvas.sortingOrder = SortOrder;
@@ -229,10 +235,10 @@ namespace YgoCampaign.Game
                 if (_finishing && DebugFillDrawnAtFinish < 0) DebugFillDrawnAtFinish = drawn;
                 if (!Visible || _current != this) continue;
                 if (DebugFirstDrawnMarks < 0) DebugFirstDrawnMarks = StartupLog.Marks.Count;
+                if (ReadPixelsOn && _group.alpha >= 1 && !_failed) DebugPixels.Add((drawn, WrongPixels()));
                 if (!DebugDrawnFills.Contains(drawn))
                 {
                     DebugDrawnFills.Add(drawn);
-                    if (ReadPixelsOn) DebugPixels.Add((drawn, WrongPixels()));
                     if (ShotFolder != null) SaveShot(drawn);
                 }
                 if (_failed && !_failShot && ShotFolder != null) { _failShot = true; SaveShot(-1); } // (the failed launch's line, once)
