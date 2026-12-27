@@ -8,7 +8,7 @@ namespace Ygo.Engine.Campaign
     /// <summary>
     /// Tag Cup partners. Anyone you've beaten can partner you with the deck you first met them with; the bond grows
     /// with every win against them: at <see cref="DeckBond"/> wins they'll bring any deck you've beaten them with, at
-    /// <see cref="SharpBond"/> they play their sharpest. Kit, the shop regular, partners you from the start with one of
+    /// <see cref="SharpBond"/> their signature card (CardUnlocks). Every partner plays at full strength (<see cref="Playing"/>). Kit, the shop regular, partners you from the start with one of
     /// your other campaign decks or a recipe you can borrow (a loaner), or Kit's own while there's neither. Once you've cleared
     /// Road Rank <see cref="OwnDeckRank"/> (JAK-28, docs/dev/KIT-DECK-SPEC-2026-11-30.md), Kit has built a deck of their own,
     /// <see cref="KitOwnDeck"/>: always one of Kit's choices, and Kit's fallback ahead of the Synchrons.
@@ -17,7 +17,10 @@ namespace Ygo.Engine.Campaign
     {
         public const string ShopRegularId = "kit";
         public const int DeckBond = 3, SharpBond = 5;
-        /// <summary>How well a partner plays at <see cref="SharpBond"/>: a skilled player's level, planning ahead.</summary>
+        /// <summary>
+        /// How well a partner played at <see cref="SharpBond"/> before every CPU seat played at full strength (JAK-186): read only
+        /// under the harness's --profile-skill (<see cref="Personality.EnforceFullStrength"/> off), to measure the old game.
+        /// </summary>
         public const double SharpSkill = 0.95;
 
         public static bool IsShopRegular(Personality p) => p.Id == ShopRegularId;
@@ -126,13 +129,16 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// How the partner plays: at <see cref="SharpBond"/> wins (or the shop regular) at least <see cref="SharpSkill"/>; in a champion
-        /// lap anyone but the shop regular at <see cref="Circuits.ChampionSkill"/> (<see cref="Circuits.ChampionStyle"/>), except a
-        /// guest-only partner, who has no champion deck (<see cref="Circuits.HasChampionDeck"/>) and plays as in the first lap.
+        /// How the partner plays: at full strength (<see cref="Personality.AtFullStrength"/>: itself when already at full skill,
+        /// else a copy), whatever the bond; in a champion lap anyone but the shop regular as <see cref="Circuits.ChampionStyle"/>
+        /// (a copy, always), except a guest-only partner, who has no champion deck (<see cref="Circuits.HasChampionDeck"/>) and
+        /// plays as in the first lap. Under the harness's --profile-skill the old rule: the roster's skill, raised to
+        /// <see cref="SharpSkill"/> at <see cref="SharpBond"/> wins (the shop regular always).
         /// </summary>
         public static Personality Playing(Personality p, Profile profile)
         {
             if (!IsShopRegular(p) && Circuits.IsChampionLap(profile) && Circuits.HasChampionDeck(p)) return Circuits.ChampionStyle(p);
+            if (Personality.EnforceFullStrength) return p.AtFullStrength();
             if ((!IsShopRegular(p) && profile.WinsAgainst(p.Id) < SharpBond) || p.Skill >= SharpSkill) return p;
             var sharp = p.Copy();
             sharp.Skill = SharpSkill;
@@ -157,8 +163,7 @@ namespace Ygo.Engine.Campaign
                 if (wins >= DeckBond) return $"beaten {wins}x · {champion} · bond: any deck you've beaten them with{cards}";
                 return $"beaten {wins}x · {champion} · {DeckBond - wins} more win{(DeckBond - wins == 1 ? "" : "s")}: pick their deck{cards}";
             }
-            if (wins >= SharpBond) return $"beaten {wins}x · bond: any deck you've beaten them with, their sharpest play";
-            if (wins >= DeckBond) return $"beaten {wins}x · bond: any deck you've beaten them with · {SharpBond - wins} more win{(SharpBond - wins == 1 ? "" : "s")}: sharper play{cards}";
+            if (wins >= DeckBond) return $"beaten {wins}x · bond: any deck you've beaten them with{cards}";
             return $"beaten {wins}x · {DeckBond - wins} more win{(DeckBond - wins == 1 ? "" : "s")}: pick their deck{cards}";
         }
     }

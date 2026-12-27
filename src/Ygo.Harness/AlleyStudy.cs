@@ -489,7 +489,8 @@ public static partial class AlleyStudy
             yours.Add((label, legal));
         }
         if (!nlOnly) Console.WriteLine($"Alley study: you play as {you.Name} (skill {you.Skill:0.00}, planner on), {games} duel(s) a regular over 20 nights, {10 * games} a closer or headliner, "
-            + $"turn cap {AlleyEconomy.AlleyTurns}, seed {seed}");
+            + $"turn cap {AlleyEconomy.AlleyTurns}, seed {seed}"
+            + (Personality.EnforceFullStrength ? ", the CPUs at full strength" : ", the CPUs at the tables' skills (--profile-skill)"));
 
         foreach (var ti in Enumerable.Range(0, data.Tables.Count))
         {
@@ -603,6 +604,8 @@ public static partial class AlleyStudy
     private static (int winner, int turns, bool capped) StudyDuel(ICardDataProvider cards, IScriptProvider scripts, int gameSeed, int first, Personality you, Deck mine,
         Personality them, Deck theirs)
     {
+        // The CPU as the game seats it (BackAlley.PersonalityOf is at full strength already; under --profile-skill, the table's skill).
+        them = them.AtFullStrength();
         var recipe = new DuelRecipe
         {
             Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)gameSeed, FirstPlayer = first }, Deck0 = mine.Clone(), Deck1 = theirs.Clone(),

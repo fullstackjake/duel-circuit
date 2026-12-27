@@ -135,7 +135,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>Card Tokens with the top's prize.</summary>
         public const int TopTokens = 3;
         /// <summary>The CPU's skill on every seat: full strength, whatever the profile says.</summary>
-        public const double Skill = 1.0;
+        public const double Skill = Personality.FullSkill;
 
         // ---- Story ----
         /// <summary>The trigger the first campaign-screen Open with the ladder open raises (<see cref="OpenDue"/>), and its scene.</summary>

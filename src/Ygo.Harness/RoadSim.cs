@@ -288,6 +288,7 @@ public static class RoadSim
     /// <summary>One road duel: the pilot (seat 0, a skill-1.0 bot with the rental's playbook and the planner) against the CPU as the game makes it.</summary>
     private static (int winner, int turns, bool unfinished) Duel(ICardDataProvider cards, IScriptProvider scripts, int gameSeed, int first, Deck mine, Personality them, Deck theirs)
     {
+        them = them.AtFullStrength(); // RoadPlay's copy is at Road.Skill (full strength) already: the one seating rule, as everywhere
         try
         {
             var recipe = new DuelRecipe

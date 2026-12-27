@@ -16,6 +16,8 @@ namespace YgoCampaign.Game
     /// scratch saves: a first lap (the panel, a row and the versus as before), a champion lap (the chip, the caption, the champion
     /// decks, the champion's bonus, the scene), a real duel won through its result (188 DP, no prize) with the CPU at skill 1.0,
     /// era-limited play under the Gauntlet's list, the New game help, a Tag Cup with a champion partner, and the No Limits gate.
+    /// Row 1b (JAK-186): an ordinary first-circuit duel against Rookie Ryo seats him at full strength (skill 1.00) while the roster
+    /// keeps his profile's skill; `-championsmutant rawseat` seats the raw profile (as before JAK-186), so row 1b alone must fail.
     /// Each -championssave file (a copy of a real save) is loaded through the app's load path from a copy: it gains the keys, the
     /// Recipe Book stays open, and the file itself is read only (its SHA-256 before and after). Result lines: "champions check: ok/FAIL".
     /// </summary>
@@ -138,6 +140,12 @@ namespace YgoCampaign.Game
                 Application.Quit(1);
                 yield break;
             }
+            // `-championsmutant rawseat`: the duel's seats get the raw profile (DuelController.Character), so row 1b must fail.
+            var mutantArgs = Environment.GetCommandLineArgs();
+            int mutantAt = Array.IndexOf(mutantArgs, "-championsmutant");
+            string mutant = mutantAt >= 0 && mutantAt + 1 < mutantArgs.Length ? mutantArgs[mutantAt + 1] : "";
+            DebugRawSeat = mutant == "rawseat";
+            if (mutant.Length > 0) Debug.Log($"champions check: MUTANT {mutant}");
             CampaignScreen.HoldRoadInvite = true; // the Road's invite stays out of the screens under test
             speedIndex = Speeds.Length - 1; // 60 events/s: no animations to photograph, the duels only run to your first decision
             var circuits = _campaign.Circuits;
@@ -184,6 +192,30 @@ namespace YgoCampaign.Game
                     && chip.StartsWith($"Level {profile.Level}   ") && !chip.Contains("NG+") && !chip.Contains("Champion")
                     && sub1 == "Match 1 of 3" && subFinal == "Circuit final · Match 3 of 3" && them1?.Deck == DeckTitle(raw.Deck)
                     && quoteFinal == circuits.All[0].FinalLine && circuits.ChampionLine(profile, 0, 0) == "");
+            }
+
+            // 1b (JAK-186). An ordinary first-circuit duel: Rookie Ryo, whose profile says skill 0.3, sits at the live seat at full
+            // strength (a copy at 1.00 that plans ahead and knows its deck); the roster's Ryo keeps his own skill. Won through its end
+            // (Ryo concedes), which changes nothing the later rows read: they mark the whole lap won before New Game+.
+            {
+                var raw = circuits.All[0].Matches[0];
+                var rosterRyo = _roster.First(p => p.Id == raw.Character.Id);
+                double rosterSkill0 = rosterRyo.Skill;
+                _campaignScreen.Open();
+                yield return new WaitForSecondsRealtime(0.3f);
+                _campaignScreen.DebugTryDuel(0, 0);
+                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 5);
+                yield return DuelFromVersus();
+                yield return Shot("lap1-duel");
+                var live = _seatedStyles[1];
+                bool dueling = YourTurnWaits() && _campaignMatch is { circuit: 0, match: 0 };
+                Report($"1b. an ordinary first-circuit duel: the live seat is {live?.Name} ({live?.Id}) at skill {live?.Skill:0.00}, planning ahead {live?.PlansAhead}, "
+                       + $"knowing its deck {live?.KnowsDeck}; the roster's {rosterRyo.Name} still at {rosterRyo.Skill:0.00} (the seat a copy: {live != null && !ReferenceEquals(live, rosterRyo)})",
+                    dueling && live != null && live.Id == raw.Character.Id && live.Id == "rookie-ryo" && Math.Abs(live.Skill - 1.0) < 1e-9 && live.Skill == Personality.FullSkill
+                    && live.PlansAhead && live.KnowsDeck && rosterRyo.Skill == rosterSkill0 && _players.ElementAtOrDefault(1)?.Id == rosterRyo.Id
+                    && (rosterRyo.Skill == Personality.FullSkill || !ReferenceEquals(live, rosterRyo)));
+                yield return WinByConcede();
+                yield return ContinueResults();
             }
 
             // 6 (a cycle-0 save that never cleared the Gauntlet). The New game confirm: today's help and how to make it the Champion's Circuit.
@@ -304,13 +336,14 @@ namespace YgoCampaign.Game
                 int dp0 = profile.Dp;
                 yield return DuelFromVersus();
                 yield return Shot("champion-duel");
-                var seat = _players.ElementAtOrDefault(1);
+                // The live seat (what the duel's CPU was given), at full strength as every seat is (JAK-186); the roster untouched.
+                var seat = _seatedStyles[1];
                 var rosterSkill = _roster.First(p => p.Id == raw.Character.Id).Skill;
                 var seatDeck = _pickDeck[1];
                 bool dueling = YourTurnWaits() && _campaignMatch is { circuit: 0, match: 0 };
                 Report($"4. the CPU seat: {seat?.Name} at skill {seat?.Skill:0.00} with {seatDeck}, the roster's {raw.Character.Name} still at {rosterSkill:0.00}",
                     dueling && seat != null && seat.Id == raw.Character.Id && seat.Skill == Circuits.ChampionSkill && rosterSkill == raw.Character.Skill
-                    && rosterSkill < Circuits.ChampionSkill && seatDeck == raw.NgPlusDeck && !ReferenceEquals(seat, _roster.First(p => p.Id == raw.Character.Id)));
+                    && seatDeck == raw.NgPlusDeck && !ReferenceEquals(seat, _roster.First(p => p.Id == raw.Character.Id)));
                 yield return WinByConcede();
                 yield return Shot("champion-results");
                 var results = _scenes.LastResults;
@@ -439,14 +472,17 @@ namespace YgoCampaign.Game
                 var tagSub = LastVersusSubtitle;
                 yield return DuelFromVersus();
                 yield return Shot("champion-tag-duel");
-                var partnerSeat = _partners.ElementAtOrDefault(0);
+                // The live seats (what the duel's CPUs were given: 2 your partner, 1 and 3 their team).
+                var partnerSeat = _seatedStyles[2];
+                var theirLead = _seatedStyles[1];
+                var theirPartner = _seatedStyles[3];
                 var lineup = _tag;
                 Report($"8. the tag duel (\"{tagSub}\"): Brask seats with {lineup?.Decks[1]} at skill {partnerSeat?.Skill:0.00} (roster {brask.Skill:0.00}); "
-                       + $"their team {_players.ElementAtOrDefault(1)?.Name} {lineup?.Decks[2]} at {_players.ElementAtOrDefault(1)?.Skill:0.00}, {_partners.ElementAtOrDefault(1)?.Name} {lineup?.Decks[3]} at {_partners.ElementAtOrDefault(1)?.Skill:0.00}",
+                       + $"their team {theirLead?.Name} {lineup?.Decks[2]} at {theirLead?.Skill:0.00}, {theirPartner?.Name} {lineup?.Decks[3]} at {theirPartner?.Skill:0.00}",
                     YourTurnWaits() && _campaignTag is { cup: 0, match: 1 } && tagSub == "Champion's Circuit · Tag match 2 of 3"
-                    && lineup != null && lineup.Decks[1] == champDeck && partnerSeat?.Id == "brask" && partnerSeat.Skill == Circuits.ChampionSkill && brask.Skill < Circuits.ChampionSkill
-                    && lineup.Decks[2] == ngLead.Deck && lineup.Decks[3] == ngPartner.Deck
-                    && _players.ElementAtOrDefault(1)?.Skill == Circuits.ChampionSkill && _partners.ElementAtOrDefault(1)?.Skill == Circuits.ChampionSkill);
+                    && lineup != null && lineup.Decks[1] == champDeck && partnerSeat?.Id == "brask" && partnerSeat.Skill == Circuits.ChampionSkill
+                    && !ReferenceEquals(partnerSeat, brask) && lineup.Decks[2] == ngLead.Deck && lineup.Decks[3] == ngPartner.Deck
+                    && theirLead?.Skill == Circuits.ChampionSkill && theirPartner?.Skill == Circuits.ChampionSkill);
                 yield return WinByConcede();
                 yield return Shot("champion-tag-results");
                 var tagResults = _scenes.LastResults;
@@ -597,6 +633,7 @@ namespace YgoCampaign.Game
                 }
             }
 
+            DebugRawSeat = false;
             Debug.Log($"champions check: done ({bad} failed)");
             Application.Quit();
         }

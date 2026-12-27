@@ -61,7 +61,8 @@ public static class CircuitStudy
         }
         Console.WriteLine($"Circuit study: {deckName}, {games} duels per match, you play as {you.Name} (skill {you.Skill:0.00}), seed {seed}"
             + (autoChain ? ", chain prompts as Chain: Auto asks" : "") + (appSeat ? ", seated as the app's QA play" : "")
-            + (ngPlus ? $", champion lap (the ngplus: decks at skill {Circuits.ChampionSkill:0.0}{(noLimits ? ", No Limits builds beaten: the gated rows' No Limits decks" : "")})" : ""));
+            + (ngPlus ? $", champion lap (the ngplus: decks at skill {Circuits.ChampionSkill:0.0}{(noLimits ? ", No Limits builds beaten: the gated rows' No Limits decks" : "")})" : "")
+            + (Personality.EnforceFullStrength ? ", the CPUs at full strength" : ", the CPUs at their profiles' skills (--profile-skill)"));
 
         var advice = write.Length > 0 ? WallAdvice.Load(write) : WallAdvice.Empty;
         foreach (var circuit in circuits.All.Where(c => c.Name.Contains(only, StringComparison.OrdinalIgnoreCase)))
@@ -99,7 +100,7 @@ public static class CircuitStudy
                 int Played(int parity) => Enumerable.Range(0, games).Count(g => StartedBy(g) == parity);
                 string Pct(int a, int b) => b == 0 ? "-" : $"{a * 100 / b}%";
                 int w = Won(0) + Won(1);
-                Console.WriteLine($"  match {m + 1}: {$"{match.Character.Name}, {match.Deck}",-44} won {Pct(w, games),4}  first {Pct(Won(0), Played(0)),4}  second {Pct(Won(1), Played(1)),4}  {new string(results)}"
+                Console.WriteLine($"  match {m + 1}: {$"{match.Character.Name}, {match.Deck}",-44} skill {match.Character.AtFullStrength().Skill:0.00} won {Pct(w, games),4}  first {Pct(Won(0), Played(0)),4}  second {Pct(Won(1), Played(1)),4}  {new string(results)}"
                     + $"  (your planner: {_diverged} of {_rollouts} rollouts diverged)");
                 if (seeds != null) foreach (var line in endings) Console.WriteLine(line);
                 if (write.Length > 0)
@@ -131,6 +132,8 @@ public static class CircuitStudy
     private static (bool won, string ending) PlayOne(ICardDataProvider cards, IScriptProvider scripts, int gameSeed, int first, Personality you, Deck mine,
         Personality them, Deck theirs, bool autoChain, bool appSeat)
     {
+        // The CPU as the game seats it: full strength (JAK-186), or the profile's own skill under --profile-skill.
+        them = them.AtFullStrength();
         var recipe = new DuelRecipe
         {
             Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)gameSeed, FirstPlayer = first },

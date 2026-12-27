@@ -36,6 +36,9 @@ using Ygo.Harness;
 //       [--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault] [--verbose]] (JAK-122/JAK-131: duel snapshots, rows 1-16; must come first)
 //       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R10; must come first)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
+//       [--full-strength-test]       (every CPU seat at full strength, the --profile-skill switch, the Unity source guard: JAK-186; also in --campaign-test)
+//       [--profile-skill]            (with any study: CPU seats at the profiles' and the alley tables' own skill: lines, the game before
+//                                     JAK-186; without it every CPU seat plays at full strength, as the game does: Personality.AtFullStrength)
 //       [--matrix] [--styles] [--decks] [--phases] [--export-cards out.bin] [deck0.ydk deck1.ydk]
 //       [--export-printings data/ygoprodeck/cardinfo.json out.bin]
 //       [--download-pictures data/ygoprodeck/cardinfo.json mods/cards/images [--limit N]]
@@ -120,6 +123,12 @@ for (int i = 0; i < args.Length; i++)
     {
         case "--seed": seed = int.Parse(args[++i]); break;
         case "--games": games = int.Parse(args[++i]); break;
+        // The "before" side of JAK-186: every CPU seat plays its profile's (or table's) old skill instead of full strength
+        // (Personality.EnforceFullStrength off), so a study run twice on the same seeds measures what full strength changed.
+        case "--profile-skill":
+            Personality.EnforceFullStrength = false;
+            Console.WriteLine("--profile-skill: CPU seats play the profiles' and tables' own skills, not full strength (the game never does)");
+            break;
         case "--phases": showPhases = true; break;
         case "--export-cards": exportPath = args[++i]; break;
         case "--export-printings": return PrintingsImport.Run(args[++i], args[++i]);
@@ -392,6 +401,8 @@ for (int i = 0; i < args.Length; i++)
         // --only "" (or none) means every circuit; --match N one match of it.
         case "--ngplus": studyAs.NgPlus = true; break;
         case "--nolimits": studyAs.NoLimits = true; break;
+        case "--every-wall": studyAs.EveryWall = true; break; // --wall-study: every first-lap Tag Cup and guest (JAK-186's measurements)
+        case "--you-deck": studyAs.YouDeck = args[++i]; break; // --wall-study: your deck in place of the Mekk-Knight starter
         case "--deck-variants": deckVariants = (args[++i], args[++i]); break;
         case "--audit-replays": auditReplays = args[++i]; break;
         case "--human-turn-test": humanTurnTest = true; break;
@@ -416,6 +427,7 @@ for (int i = 0; i < args.Length; i++)
         // The shop's prices for this run (docs/dev/SHOP-PRICES-2026-11-01.md; ShopProbe.Apply): base, sel, novice, year, foil2, all.
         case "--prices": Console.WriteLine($"Prices: {ShopProbe.Apply(args[++i])}"); break;
         case "--shop-probe": case "--a0": break; // see below
+        case "--full-strength-test": break; // see below
         default: deckPaths.Add(args[i]); break;
     }
 }
@@ -492,6 +504,8 @@ if (comboGoldfish != null) return ComboGoldfish.Run(cards, scripts, root, comboG
 // `--combo-interrupt <deck> [--games N]`: the goldfish against a stand-in holding one era-fair answer; `--headliner-test`: HeadlinerTest alone.
 if (Array.IndexOf(args, "--combo-interrupt") is var ci and >= 0) return ComboInterrupt.Run(cards, scripts, root, args[ci + 1], games > 1 ? games : 200, seed);
 if (args.Contains("--headliner-test")) return HeadlinerTest.Run(cards, scripts, root);
+// `--full-strength-test`: every CPU seat at full strength (JAK-186; also in --campaign-test).
+if (args.Contains("--full-strength-test")) return FullStrengthTest.RunAlone(cards, root);
 if (alleyMode == "gen") return AlleyStudy.Gen(cards, root, only, seed, splashCount);
 // `--brawl-gen <base>[,...] [--seed N]`: the out-of-towners' Brawl decks as the splash builder makes them (No Limits section 8), to freeze into the recipes.
 if (alleyMode != null && alleyMode.StartsWith("brawl:")) return BrawlGen.Run(cards, root, alleyMode.Substring(6), seed);

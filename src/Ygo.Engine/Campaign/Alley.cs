@@ -18,6 +18,8 @@ namespace Ygo.Engine.Campaign
         public int Splash;
         /// <summary>Extra Deck contraband allowed (-1: any).</summary>
         public int MaxExtra = -1;
+        /// <summary>The event's old table skill (0.7, 0.85, 0.95): ignored by the game, which seats every CPU at full strength
+        /// (JAK-186, BackAlley's Seated); kept for the harness's --profile-skill and the studies that print it.</summary>
         public double Skill;
     }
 

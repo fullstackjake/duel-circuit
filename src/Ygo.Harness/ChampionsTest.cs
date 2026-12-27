@@ -194,7 +194,7 @@ public static class ChampionsTest
             bool rosterKept = roster.All(p => p.Skill == skills[p.Id]) && circuits.All[0].Matches[0].Character.Skill == skills[circuits.All[0].Matches[0].Character.Id];
             Check($"in a champion lap they return a copy with the ngplus: deck at skill {Circuits.ChampionSkill:0.0} (0.0: {ryo.Character.Name} {ryo.Deck} at {ryo.Character.Skill:0.00}; "
                   + $"the roster's {circuits.All[0].Matches[0].Character.Name} still {circuits.All[0].Matches[0].Character.Skill:0.00}){(wrongCopy.Count > 0 ? ": wrong " + string.Join(", ", wrongCopy.Take(6)) : "")}",
-                wrongCopy.Count == 0 && rosterKept && skills[circuits.All[0].Matches[0].Character.Id] < Circuits.ChampionSkill);
+                wrongCopy.Count == 0 && rosterKept);
 
             // ---- 3. Pay: a first lap at today's rates, then a champion lap ------------------------------------------------------
             Console.WriteLine("\n 3. Pay (FirstWinDp, ChampionWinDp, the prize keys):");
@@ -665,8 +665,8 @@ public static class ChampionsTest
             Check($"Brask beaten once: a champion lap offers [{string.Join(", ", champChoices)}] (his first match's champion deck, ChampionDeckOf {circuits.ChampionDeckOf(champOne, brask)}) "
                   + $"at skill {champSkill:0.00} (the roster's {brask.Skill:0.00}); cycle 0 [{string.Join(", ", firstChoices)}] at {firstSkill:0.00}",
                 champChoices.SequenceEqual(wantChamp) && braskChampion.Length > 0 && circuits.ChampionDeckOf(champOne, brask) == braskChampion
-                && Math.Abs(champSkill - Circuits.ChampionSkill) < 1e-9 && brask.Skill < Circuits.ChampionSkill && brask.Skill == skills["brask"]
-                && firstChoices.SequenceEqual(new[] { brask.Decks[0] }) && firstSkill == brask.Skill);
+                && Math.Abs(champSkill - Circuits.ChampionSkill) < 1e-9 && brask.Skill == skills["brask"]
+                && firstChoices.SequenceEqual(new[] { brask.Decks[0] }) && firstSkill == Personality.FullSkill);
             var keptKey = "recipekept:" + RecipeBook.Key("brask", "gadgets");
             var bondChamp = Partnered(1, true, 3); bondChamp.Unlocks.Add(keptKey);
             var bondFirst = Partnered(0, false, 3); bondFirst.Unlocks.Add(keptKey);
@@ -719,8 +719,8 @@ public static class ChampionsTest
             var ilseFirst = Fresh(0); ilseFirst.Wins["ilse"] = 1;
             string ilseBond = TagPartners.Bond(ilseP, ilseChamp);
             double ilseSkill = TagPartners.Playing(ilseP, ilseChamp).Skill;
-            Check($"a guest-only partner (Ilse, in no match: {guestOnly}) on a champion save gets the first-lap Bond line (\"{ilseBond}\") and skill {ilseSkill:0.00} (the roster's {ilseP.Skill:0.00})",
-                guestOnly && ilseBond == TagPartners.Bond(ilseP, ilseFirst) && ilseBond.Contains("champion's deck") == Br("guestpartner") && ilseSkill == ilseP.Skill
+            Check($"a guest-only partner (Ilse, in no match: {guestOnly}) on a champion save gets the first-lap Bond line (\"{ilseBond}\") and the first lap's full strength, skill {ilseSkill:0.00} (the roster's {ilseP.Skill:0.00})",
+                guestOnly && ilseBond == TagPartners.Bond(ilseP, ilseFirst) && ilseBond.Contains("champion's deck") == Br("guestpartner") && ilseSkill == TagPartners.Playing(ilseP, ilseFirst).Skill && ilseSkill == Personality.FullSkill
                 && TagPartners.DeckChoices(ilseP, circuits, ilseChamp, yourDecks).SequenceEqual(TagPartners.DeckChoices(ilseP, circuits, ilseFirst, yourDecks)));
         }
         finally

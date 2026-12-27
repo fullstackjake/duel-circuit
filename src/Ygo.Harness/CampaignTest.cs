@@ -494,15 +494,15 @@ public static class CampaignTest
         var half = circuits.RecordTag(tagger, 0, 0, 0, loaner: true);
         Check($"a tag win with a loaner pays half ({half.Summary} against {full.Summary})",
             half.Dp == (int)Math.Round(full.Dp * Loaners.DpShare) && half.Summary.Contains("loaner"));
-        // Partner bonds: more wins against someone, more decks to bring and sharper play.
+        // Partner bonds: more wins against someone, more decks to bring; full strength whatever the bond (JAK-186).
         var brask = roster.First(p => p.Id == "brask");
         var fresh = Profile.New(starter, cards, printings);
         fresh.Wins["brask"] = 1;
         var bonded = TagPartners.DeckChoices(brask, circuits, tagger, Array.Empty<string>());
         Check($"a partner beaten once brings their first deck ({string.Join(", ", TagPartners.DeckChoices(brask, circuits, fresh, Array.Empty<string>()))}); "
-              + $"beaten {tagger.WinsAgainst("brask")}x, any deck you beat them with ({string.Join(", ", bonded)}) and plays sharper",
+              + $"beaten {tagger.WinsAgainst("brask")}x, any deck you beat them with ({string.Join(", ", bonded)}); full strength both times",
             TagPartners.DeckChoices(brask, circuits, fresh, Array.Empty<string>()).SequenceEqual(new[] { brask.Decks[0] })
-            && bonded.Count >= 2 && TagPartners.Playing(brask, tagger).Skill >= TagPartners.SharpSkill && TagPartners.Playing(brask, fresh) == brask);
+            && bonded.Count >= 2 && TagPartners.Playing(brask, tagger).Skill == Personality.FullSkill && TagPartners.Playing(brask, fresh).Skill == Personality.FullSkill);
         var kit = roster.FirstOrDefault(p => p.Id == TagPartners.ShopRegularId);
         var kitLent = kit == null ? new List<string>() : TagPartners.DeckChoices(kit, circuits, fresh, new[] { fresh.Deck, "my other deck" });
         var kitOwn = kit == null ? new List<string>() : TagPartners.DeckChoices(kit, circuits, fresh, new[] { fresh.Deck });
@@ -1011,6 +1011,8 @@ public static class CampaignTest
         // The concede loop (JAK-56, docs/dev/CONCEDE-FIX-SPEC-2026-12-01.md): a conceded loss pays no DP and no EXP in every mode.
         failures += ConcedeTest.Run(cards, root, printings, roster, circuits, library, guests, starter);
         failures += StoryPlacesTest.Run(cards, root, library);
+        // Full strength everywhere (JAK-186, docs/dev/FULL-STRENGTH-SPEC-2026-12-27.md stage 1): every CPU seat at skill 1.0.
+        failures += FullStrengthTest.Run(cards, root, printings, roster, circuits, library, guests, starter);
         // Find in packs (docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md, Part E): one card's odds in a pack, and the packs that hold it.
         failures += FindInPacksChecks(cards, root, printings, catalog, circuits, starter);
         // The climb (docs/dev/THE-CLIMB-SPEC-2026-11-20.md, Part E): repeat pay, billed finals, former recipes, deck stars.

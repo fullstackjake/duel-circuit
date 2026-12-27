@@ -57,7 +57,8 @@ namespace Ygo.Engine.DeckBuilding
                     duel.AddDeck(1, mySeat == 0 ? theirs : mine);
                     var context = new DuelContext(duel, cards);
                     var me = new SmartDuelist("you", seed + g * 2, context);
-                    var them = new SmartDuelist(opponent.Name, seed + g * 2 + 1, context, personality: opponent);
+                    // The opponent at full strength, as every CPU seat in the game (JAK-186: Personality.AtFullStrength).
+                    var them = new SmartDuelist(opponent.Name, seed + g * 2 + 1, context, personality: opponent.AtFullStrength());
                     var runner = mySeat == 0 ? new DuelRunner(duel, me, them) : new DuelRunner(duel, them, me);
                     runner.MessageReceived += context.Observe;
                     var result = runner.Run(20000);

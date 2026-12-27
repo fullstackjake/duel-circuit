@@ -2126,8 +2126,8 @@ namespace Ygo.Engine.Campaign
 
         // ---- The Champion's Circuit (JAK-31; docs/dev/CHAMPIONS-CIRCUIT-SPEC-2026-11-30.md) ----
 
-        /// <summary>How every duelist plays in a champion lap (<see cref="ChampionStyle"/>).</summary>
-        public const double ChampionSkill = 1.0;
+        /// <summary>How every duelist plays in a champion lap (<see cref="ChampionStyle"/>): full strength, as every CPU seat does.</summary>
+        public const double ChampionSkill = Personality.FullSkill;
         /// <summary>The share of WinDp a champion-lap first win adds to RepeatWinDp.</summary>
         public const double ChampionShare = 0.25;
         /// <summary>The <see cref="Profile.Unlocks"/> mark of a save that has cleared the last circuit (the Tier 0 Gauntlet) once.</summary>
