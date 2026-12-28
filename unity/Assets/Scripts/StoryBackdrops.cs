@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
 using Ygo.Engine.Campaign;
@@ -23,12 +24,41 @@ namespace YgoCampaign.Game
     /// </summary>
     public static partial class StoryBackdrops
     {
-        /// <summary>The painted backdrops' size: half the 1920 × 1080 layout, stretched over the screen (soft by design).</summary>
+        /// <summary>
+        /// The painters' frame: half the 1920 × 1080 layout. Every painter draws in these units; the canvas is
+        /// <see cref="PaintScale"/> pixels per unit (JAK-212: 960 × 540 at 1080p as before, 1920 × 1080 on a 4K display).
+        /// </summary>
         public const int Width = 960, Height = 540;
-        /// <summary>The brightness maps' size (one cell per 4 × 4 canvas pixels, 8 × 8 of the layout's).</summary>
+        /// <summary>The brightness maps' size (one cell per 8 × 8 of the layout's units, whatever the canvas's size).</summary>
         private const int LumaW = 240, LumaH = 135;
-        /// <summary>Owner art is fitted inside this (larger art is scaled down once, at load).</summary>
-        public const int ArtMaxW = 1920, ArtMaxH = 1080;
+
+        /// <summary>
+        /// Canvas pixels per painter unit (JAK-212): <see cref="DisplayScale.Pixels"/> of the 960-unit frame (at most 2x, a
+        /// multiple of 240 pixels wide, so it is a multiple of 0.25 and the canvas splits into whole brightness-map cells).
+        /// 1 on a display at or under 1920 × 1080.
+        /// </summary>
+        internal static float PaintScale => (OldBackdropMutant ? Width : DisplayScale.Pixels(Width, 2f, LumaW)) / (float)Width;
+
+        /// <summary>
+        /// Owner art is fitted inside this (larger art is scaled down once, at load): the largest display's size in the layout's
+        /// 16:9 box, never below 1920 × 1080 (JAK-212; 1920 × 1080 before it, and with -texelmutant artcap).
+        /// </summary>
+        public static (int w, int h) ArtMax => ArtCapMutant
+            ? (1920, 1080)
+            : (Mathf.Max(1920, Mathf.CeilToInt(1920 * DisplayScale.Largest - 0.01f)), Mathf.Max(1080, Mathf.CeilToInt(1080 * DisplayScale.Largest - 0.01f)));
+
+        /// <summary>-texelmutant oldbackdrop (the texel check's row must fail): painted backdrops 960 × 540 again, whatever the display.</summary>
+        private static readonly bool OldBackdropMutant = TexelMutant("oldbackdrop");
+        /// <summary>-texelmutant artcap: owner art capped at 1920 × 1080 again.</summary>
+        private static readonly bool ArtCapMutant = TexelMutant("artcap");
+
+        internal static bool TexelMutant(string name)
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (args[i] == "-texelmutant" && args[i + 1] == name) return true;
+            return false;
+        }
 
         /// <summary>Owner art's tint (it may be brighter than the painted backdrops; the story keeps it dim).</summary>
         public static readonly Color ArtTint = new Color(0.62f, 0.62f, 0.62f, 1);
@@ -37,6 +67,7 @@ namespace YgoCampaign.Game
         {
             public Color32[] Pixels = Array.Empty<Color32>();
             public float[] Luma = Array.Empty<float>();
+            public int W, H;
         }
 
         private static readonly Dictionary<string, Texture2D> Painted = new Dictionary<string, Texture2D>();
@@ -73,6 +104,7 @@ namespace YgoCampaign.Game
 
         private static bool HasArtFile(string key)
         {
+            if (DebugPaintedOnly.Contains(key)) return false;
             foreach (var folder in ArtFolders) if (File.Exists(Path.Combine(folder, key + ".png"))) return true;
             return false;
         }
@@ -145,13 +177,14 @@ namespace YgoCampaign.Game
             // -startupmutant warmbackdrops loads every place's art here, as before.)
             foreach (var place in StoryPlaces.Known)
                 if ((WarmMutant ? ArtFor(place, 0) == null : !HasArtFile(Key(place, 0))) && !Painted.ContainsKey(Key(place, 0))) places.Add(place);
+            float k = PaintScale; // (read here: DisplayScale reads Unity's screen, main thread only)
             _warming = Task.Run(() =>
             {
                 foreach (var place in places)
                 {
                     var key = Key(place, 0);
                     if (Ready.ContainsKey(key)) continue;
-                    try { Ready[key] = PaintNow(place, 0); }
+                    try { Ready[key] = PaintNow(place, 0, k); }
                     catch (Exception e) { UnityEngine.Debug.LogWarning($"story backdrop {place}: {e.Message}"); }
                 }
             });
@@ -164,7 +197,7 @@ namespace YgoCampaign.Game
             foreach (var place in Ready.Keys)
             {
                 if (!Ready.TryRemove(place, out var painting)) continue;
-                if (!Painted.ContainsKey(place)) Upload(place, painting);
+                if (!Painted.ContainsKey(place) && painting.W >= WantWidth(place)) Upload(place, painting);
                 return;
             }
         }
@@ -174,14 +207,20 @@ namespace YgoCampaign.Game
         {
             if (!StoryPlaces.IsKnown(place)) place = StoryPlaces.ShopFloor;
             var key = Key(place, busStage);
-            if (Painted.TryGetValue(key, out var done)) return done;
-            if (!Ready.TryRemove(key, out var painting))
+            int want = WantWidth(key);
+            // (JAK-212: kept while it is as wide as the largest display asks for; painted again, sharper, when a bigger display joins.
+            // The smaller one is left to the screens still showing it.)
+            if (Painted.TryGetValue(key, out var done) && done != null && done.width >= want) return done;
+            if (!Ready.TryRemove(key, out var painting) || painting.W < want)
             {
                 Prepare();
-                painting = PaintNow(place, busStage);
+                painting = PaintNow(place, busStage, PaintScale);
             }
             return Upload(key, painting);
         }
+
+        /// <summary>The canvas width a place's painting should have now (the bus is painted by RoadArt, at 960 always).</summary>
+        private static int WantWidth(string key) => key.StartsWith(StoryPlaces.Bus + "-", StringComparison.Ordinal) ? Width : Mathf.RoundToInt(Width * PaintScale);
 
         /// <summary>For checks: release either kind of backdrop so the next show loads or paints it cold.</summary>
         public static void DebugForget(string place)
@@ -223,11 +262,19 @@ namespace YgoCampaign.Game
             _ = UiTheme.NeonCyan;
         }
 
-        /// <summary>Paints a place (any thread): its pixels and brightness map.</summary>
-        private static Painting PaintNow(string place, int busStage)
+        /// <summary>For checks: how long the last paint took (ms), and its canvas size.</summary>
+        internal static double DebugLastPaintMs;
+        internal static (int w, int h) DebugLastPaintSize;
+
+        /// <summary>Paints a place (any thread) at <paramref name="k"/> canvas pixels per unit: its pixels and brightness map.</summary>
+        private static Painting PaintNow(string place, int busStage, float k)
         {
-            var canvas = place == StoryPlaces.Bus ? RoadArt.Bus(busStage) : Paint(place);
-            var painting = new Painting { Pixels = canvas.ToPixels(), Luma = canvas.Luma(LumaW, LumaH) };
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            // (Kit's bus is RoadArt's, on its own 960 × 540 canvas.)
+            var canvas = place == StoryPlaces.Bus ? RoadArt.Bus(busStage) : Paint(place, k).Px;
+            var painting = new Painting { Pixels = canvas.ToPixels(), Luma = canvas.Luma(LumaW, LumaH), W = canvas.W, H = canvas.H };
+            DebugLastPaintMs = watch.Elapsed.TotalMilliseconds;
+            DebugLastPaintSize = (canvas.W, canvas.H);
             if (place == StoryPlaces.Bus)
                 for (int i = 0; i < painting.Luma.Length; i++) painting.Luma[i] *= BusTint.r;
             return painting;
@@ -235,7 +282,7 @@ namespace YgoCampaign.Game
 
         private static Texture2D Upload(string place, Painting painting)
         {
-            var texture = new Texture2D(Width, Height, TextureFormat.RGBA32, false)
+            var texture = new Texture2D(painting.W, painting.H, TextureFormat.RGBA32, false)
             {
                 wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "Backdrop " + place,
             };
@@ -250,7 +297,8 @@ namespace YgoCampaign.Game
             var key = Key(place, busStage);
             if (Art.TryGetValue(key, out var cached)) return cached;
             Texture2D? texture = null;
-            foreach (var folder in ArtFolders)
+            if (DebugPaintedOnly.Contains(key)) return Art[key] = null;
+            foreach (var folder in DebugArtFolder != null ? ArtFolders.Prepend(DebugArtFolder) : ArtFolders)
             {
                 var path = Path.Combine(folder, key + ".png");
                 if (!File.Exists(path)) continue;
@@ -285,12 +333,14 @@ namespace YgoCampaign.Game
                     luma[cy * LumaW + cx] = (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) * ArtTint.r;
                 }
             LumaOf[place] = luma;
-            if (loaded.width <= ArtMaxW && loaded.height <= ArtMaxH)
+            var (maxW, maxH) = ArtMax;
+            if (loaded.width <= maxW && loaded.height <= maxH)
             {
+                loaded.name = "Backdrop art " + place;
                 loaded.Apply(false, true);
                 return loaded;
             }
-            float scale = Mathf.Min((float)ArtMaxW / loaded.width, (float)ArtMaxH / loaded.height);
+            float scale = Mathf.Min((float)maxW / loaded.width, (float)maxH / loaded.height);
             int w = Mathf.Max(1, Mathf.RoundToInt(loaded.width * scale)), h = Mathf.Max(1, Mathf.RoundToInt(loaded.height * scale));
             var pixels = new Color32[w * h];
             for (int y = 0; y < h; y++)
@@ -298,27 +348,115 @@ namespace YgoCampaign.Game
             var fitted = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "Backdrop art " + place };
             fitted.SetPixels32(pixels);
             fitted.Apply(false, true);
+            Shrunk.Add(fitted.GetInstanceID());
             UnityEngine.Object.Destroy(loaded);
             return fitted;
         }
 
-        private static BackdropCanvas Paint(string place)
+        /// <summary>The painter's scale for this paint (each painter makes its canvas through <see cref="NewCanvas"/>).</summary>
+        [ThreadStatic] private static float _k;
+
+        private static Sketch NewCanvas(Color fill) => new Sketch(_k > 0 ? _k : 1, fill);
+
+        private static Sketch Paint(string place, float k)
         {
-            switch (place)
+            _k = k;
+            try
             {
-                case StoryPlaces.ShopNight: return ShopNight();
-                case StoryPlaces.Corkboard: return Corkboard();
-                case StoryPlaces.CorkboardTop: return Corkboard(swapped: true);
-                case StoryPlaces.BackRoom: return BackRoom();
-                case StoryPlaces.Library: return LibraryShelves();
-                case StoryPlaces.EveryEra: return EveryEraStage();
-                case StoryPlaces.Hall: return Hall();
-                case StoryPlaces.Alley: return AlleyWall();
-                case StoryPlaces.Basement: return Basement();
-                case StoryPlaces.Van: return Van();
-                case StoryPlaces.Depot: return Depot();
-                default: return ShopFloor();
+                switch (place)
+                {
+                    case StoryPlaces.ShopNight: return ShopNight();
+                    case StoryPlaces.Corkboard: return Corkboard();
+                    case StoryPlaces.CorkboardTop: return Corkboard(swapped: true);
+                    case StoryPlaces.BackRoom: return BackRoom();
+                    case StoryPlaces.Library: return LibraryShelves();
+                    case StoryPlaces.EveryEra: return EveryEraStage();
+                    case StoryPlaces.Hall: return Hall();
+                    case StoryPlaces.Alley: return AlleyWall();
+                    case StoryPlaces.Basement: return Basement();
+                    case StoryPlaces.Van: return Van();
+                    case StoryPlaces.Depot: return Depot();
+                    default: return ShopFloor();
+                }
             }
+            finally { _k = 0; }
+        }
+
+        /// <summary>For checks: a place painted now at <paramref name="k"/> pixels per unit (rows bottom-up, as Unity has them), never cached.</summary>
+        internal static (Color32[] pixels, int w, int h) DebugPaint(string place, float k)
+        {
+            Prepare();
+            var p = PaintNow(place, 0, k);
+            return (p.Pixels, p.W, p.H);
+        }
+
+        /// <summary>For checks: whether a texture is a place's owner art as loaded (art files are allowed soft: new art is deferred).</summary>
+        internal static bool DebugIsArt(Texture texture)
+        {
+            foreach (var art in Art.Values) if (art != null && art == texture) return true;
+            return false;
+        }
+
+        /// <summary>For checks: whether a texture is owner art that was shrunk at load (then it is not allowed soft).</summary>
+        internal static bool DebugArtShrunk(Texture texture) => texture != null && Shrunk.Contains(texture.GetInstanceID());
+        private static readonly HashSet<int> Shrunk = new HashSet<int>();
+
+        /// <summary>For checks: whether a texture is a painted backdrop this session made.</summary>
+        internal static bool DebugIsPainted(Texture texture)
+        {
+            foreach (var t in Painted.Values) if (t != null && t == texture) return true;
+            return false;
+        }
+
+        /// <summary>For checks: a folder searched for art before the game's own (the texel check's big filler file), or null.</summary>
+        internal static string? DebugArtFolder;
+        /// <summary>For checks: places whose art files are passed over, so their painted backdrop shows.</summary>
+        internal static readonly HashSet<string> DebugPaintedOnly = new HashSet<string>();
+
+        /// <summary>
+        /// A backdrop canvas in the painters' units (960 × 540): every position and length times <see cref="K"/>, so a painting
+        /// at 2x is the 1x picture with twice the pixels (the edges' one-pixel softening, the noise's pixel grain and the
+        /// finish's 3 × 3 blur stay a pixel wide, so it is sharper, not different). At K 1 every call is the canvas's own.
+        /// </summary>
+        private sealed class Sketch
+        {
+            public readonly BackdropCanvas Px;
+            public readonly float K;
+
+            public Sketch(float k, Color fill)
+            {
+                K = k;
+                Px = new BackdropCanvas(Mathf.RoundToInt(Width * k), Mathf.RoundToInt(Height * k), fill);
+            }
+
+            private Vector2[] S(Vector2[] pts)
+            {
+                if (K == 1) return pts;
+                var o = new Vector2[pts.Length];
+                for (int i = 0; i < pts.Length; i++) o[i] = pts[i] * K;
+                return o;
+            }
+
+            public void Band(float y0, float y1, Color top, Color bottom) => Px.Band(y0 * K, y1 * K, top, bottom);
+            public void Rect(float x, float y, float w, float h, Color top, Color bottom, float alpha = 1) => Px.Rect(x * K, y * K, w * K, h * K, top, bottom, alpha);
+            public void Rect(float x, float y, float w, float h, Color c, float alpha = 1) => Px.Rect(x * K, y * K, w * K, h * K, c, c, alpha);
+            public void Poly(Color c, float alpha, bool light, params Vector2[] pts) => Px.Poly(c, alpha, light, S(pts));
+            public void Poly(Color c, float alpha, params Vector2[] pts) => Px.Poly(c, alpha, false, S(pts));
+            public void Turned(float cx, float cy, float w, float h, float degrees, Color c, float alpha = 1) => Px.Turned(cx * K, cy * K, w * K, h * K, degrees, c, alpha);
+            public void Disc(float cx, float cy, float r, Color c, float alpha = 1) => Px.Disc(cx * K, cy * K, r * K, c, alpha);
+            public void Ring(float cx, float cy, float r, float width, Color c, float alpha = 1) => Px.Ring(cx * K, cy * K, r * K, width * K, c, alpha);
+            public void Line(float x0, float y0, float x1, float y1, float width, Color c, float alpha = 1, bool light = false) =>
+                Px.Line(x0 * K, y0 * K, x1 * K, y1 * K, width * K, c, alpha, light);
+            public void Glow(float cx, float cy, float r, Color c, float strength) => Px.Glow(cx * K, cy * K, r * K, c, strength);
+            public void Beam(float x, float y0, float topHalf, float y1, float bottomHalf, Color c, float strength) =>
+                Px.Beam(x * K, y0 * K, topHalf * K, y1 * K, bottomHalf * K, c, strength);
+            public void Tile(Color[] texture, int texW, int texH, float x, float y, float w, float h, float tileW, float tileH, Color tint, float alpha = 1) =>
+                Px.Tile(texture, texW, texH, x * K, y * K, w * K, h * K, tileW * K, tileH * K, tint, alpha);
+            // (The noise is sampled at the same layout places: its scale in pixels grows with K.)
+            public void Grain(float x, float y, float w, float h, float amount, float scale, float seed) => Px.Grain(x * K, y * K, w * K, h * K, amount, scale * K, seed);
+            public void Shade(float y0, float y1, float from, float to) => Px.Shade(y0 * K, y1 * K, from, to);
+            public void Shadow(float cx, float cy, float rx, float ry, float strength) => Px.Shadow(cx * K, cy * K, rx * K, ry * K, strength);
+            public void Finish(float vignette, float brightness) => Px.Finish(vignette, brightness);
         }
 
         // ---- Shared pieces -------------------------------------------------------------------------------------------
@@ -336,7 +474,7 @@ namespace YgoCampaign.Game
         /// Library's covers: around the wheel), some with a brass label; a gap of one spine wide at <paramref name="gapAt"/>
         /// (x; -1 for none).
         /// </summary>
-        private static void Binders(BackdropCanvas c, float x0, float x1, float baseY, float tall, int seed, float sat, float val, float gapAt = -1)
+        private static void Binders(Sketch c, float x0, float x1, float baseY, float tall, int seed, float sat, float val, float gapAt = -1)
         {
             var rng = new System.Random(seed);
             float x = x0;
@@ -356,7 +494,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A plank: the shelf's top, its lit edge, its shadow under.</summary>
-        private static void Plank(BackdropCanvas c, float x0, float x1, float y, Color wood)
+        private static void Plank(Sketch c, float x0, float x1, float y, Color wood)
         {
             c.Rect(x0, y, x1 - x0, 9, wood, Dim(wood, 0.7f));
             c.Rect(x0, y, x1 - x0, 1.5f, Dim(wood, 1.5f), 0.6f);
@@ -364,7 +502,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A lamp hanging on a cord from the ceiling: its shade, the bulb's glow and the light falling under it.</summary>
-        private static void Pendant(BackdropCanvas c, float x, float y, Color shade, Color light, float strength, float fall)
+        private static void Pendant(Sketch c, float x, float y, Color shade, Color light, float strength, float fall)
         {
             c.Line(x, 0, x, y - 8, 1.5f, H("#05070B"), 0.9f);
             c.Poly(shade, 1, new Vector2(x - 8, y - 9), new Vector2(x + 8, y - 9), new Vector2(x + 22, y + 6), new Vector2(x - 22, y + 6));
@@ -374,7 +512,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>Tiny dot-matrix digits and capitals (3 × 5) for boards and signs: each lit dot a square <paramref name="dot"/> wide.</summary>
-        private static void Dots(BackdropCanvas c, float x, float y, string text, float dot, Color on, float strength)
+        private static void Dots(Sketch c, float x, float y, string text, float dot, Color on, float strength)
         {
             foreach (char ch in text.ToUpperInvariant())
             {

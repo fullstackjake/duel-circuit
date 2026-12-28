@@ -215,8 +215,26 @@ namespace YgoCampaign.Game
                     var path = Path.Combine(folder, name + ext);
                     if (!File.Exists(path)) continue;
                     var tex = new Texture2D(2, 2);
-                    if (tex.LoadImage(File.ReadAllBytes(path))) return tex;
+                    if (tex.LoadImage(File.ReadAllBytes(path)))
+                    {
+                        Pictures.Add(tex.GetInstanceID());
+                        return tex;
+                    }
                 }
+            return null;
+        }
+
+        /// <summary>Every picture mat loaded (instance ids), so a check can tell one by where it came from.</summary>
+        private static readonly HashSet<int> Pictures = new HashSet<int>();
+        /// <summary>For checks: whether a texture is a mat picture from <see cref="LoadCustom"/> (art: allowed soft, new art deferred).</summary>
+        internal static bool DebugIsPicture(Texture texture) => texture != null && Pictures.Contains(texture.GetInstanceID());
+        /// <summary>For checks: whether a texture is a painted mat (either kind) this session made.</summary>
+        internal static bool DebugIsPainted(Texture texture) => texture is Texture2D t && t != null && Painted_.ContainsValue(t);
+
+        /// <summary>The motif a painted mat texture was painted for ("space", a signature's, or "" for an attribute mat); null: not a painted mat (the texel check).</summary>
+        internal static string? DebugPaintedMotif(Texture texture)
+        {
+            foreach (var kv in Painted_) if (kv.Value != null && kv.Value == texture) return kv.Key.Item3;
             return null;
         }
 
@@ -319,13 +337,29 @@ namespace YgoCampaign.Game
         /// </summary>
         public static Texture2D Painted(Theme theme, int side, string motif = "")
         {
-            if (Painted_.TryGetValue((theme, side, motif), out var cached)) return cached;
+            // (JAK-212: kept while it is as wide as the largest display asks for; painted again, sharper, when a bigger display
+            // joins. The smaller one is left to the boards still showing it.)
+            int wantW = motif == "space" ? SpaceSize.w : MatSize.w;
+            if (Painted_.TryGetValue((theme, side, motif), out var cached) && cached != null && cached.width >= wantW) return cached;
             if (motif == "space" && SkipWait(theme, side)) return Texture2D.blackTexture; // (-startupmutant skipmatwait only)
             // The launch's two space mats come from the worker (Playmat.Launch: waited for here if it isn't done yet).
-            if (motif == "space" && LaunchSpace(theme, side) is Texture2D launched) return Painted_[(theme, side, motif)] = launched;
+            if (motif == "space" && LaunchSpace(theme, side) is Texture2D launched && launched.width >= wantW) return Painted_[(theme, side, motif)] = launched;
             if (motif == "space") return Painted_[(theme, side, motif)] = PaintedSpace(theme, side);
-            const int w = 512, h = 192;
+            var (w, h) = MatSize;
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            tex.SetPixels(MatPixels(theme, side, motif, w, h));
+            tex.Apply();
+            Painted_[(theme, side, motif)] = tex;
+            return tex;
+        }
+
+        /// <summary>For checks: a mat's pixels painted now at <paramref name="w"/> pixels wide (3/8 of it tall), never cached.</summary>
+        internal static Color[] DebugPixels(Theme theme, int side, string motif, int w) =>
+            motif == "space" ? SpacePixels(theme, side, w, w * 3 / 8) : MatPixels(theme, side, motif, w, w * 3 / 8);
+
+        /// <summary>A painted half's pixels at any size: everything in the half's own 0..1 coordinates.</summary>
+        private static Color[] MatPixels(Theme theme, int side, string motif, int w, int h)
+        {
             var pixels = new Color[w * h];
             float seed = side * 37.3f + theme.Mid.r * 11;
             for (int y = 0; y < h; y++)
@@ -338,7 +372,7 @@ namespace YgoCampaign.Game
                     float clouds = Mathf.PerlinNoise(u * 4 + seed, v * 2.2f + seed) * 0.6f + Mathf.PerlinNoise(u * 11 + seed, v * 6 + seed) * 0.4f;
                     var c = Color.Lerp(theme.Deep, theme.Mid, Mathf.Clamp01(clouds * 0.9f * (0.45f + 0.55f * towardSeam)));
                     // A faint magic circle in the middle of the half.
-                    float dx = (u - 0.5f) * (w / (float)h), dy = v - 0.5f;
+                    float dx = (u - 0.5f) * (512 / 192f), dy = v - 0.5f; // (the half's shape, whatever its pixel size)
                     float r = Mathf.Sqrt(dx * dx + dy * dy);
                     float ring = Mathf.Max(0, 1 - Mathf.Abs(r - 0.36f) * 60) + Mathf.Max(0, 1 - Mathf.Abs(r - 0.42f) * 90) * 0.7f;
                     float spokes = Mathf.Max(0, Mathf.Cos(Mathf.Atan2(dy, dx) * 12)) * Mathf.Max(0, 1 - Mathf.Abs(r - 0.39f) * 30);
@@ -352,10 +386,7 @@ namespace YgoCampaign.Game
                     pixels[y * w + x] = c;
                 }
             }
-            tex.SetPixels(pixels);
-            tex.Apply();
-            Painted_[(theme, side, motif)] = tex;
-            return tex;
+            return pixels;
         }
 
         /// <summary>
@@ -368,12 +399,25 @@ namespace YgoCampaign.Game
             return SpaceTexture(SpacePixels(theme, side));
         }
 
-        private const int SpaceW = 1024, SpaceH = 384;
+        /// <summary>
+        /// The painted mats' sizes (JAK-212): 512 × 192 a half and 1024 × 384 for the space mat at 1080p, as before; up to 2x that
+        /// on a bigger display (<see cref="DisplayScale.Pixels"/>, a multiple of 32 wide so the height is exactly 3/8 of it).
+        /// -texelmutant oldmat: the 1080p sizes whatever the display (the texel check's mat rows must fail).
+        /// </summary>
+        internal static (int w, int h) MatSize => Sized(512);
+        internal static (int w, int h) SpaceSize => Sized(1024);
+        private static readonly bool OldMatMutant = StoryBackdrops.TexelMutant("oldmat");
+        private static (int w, int h) Sized(int units)
+        {
+            int w = OldMatMutant ? units : DisplayScale.Pixels(units, 2f, 32);
+            return (w, w * 3 / 8);
+        }
 
-        /// <summary>The space mat's texture from its pixels (main thread).</summary>
+        /// <summary>The space mat's texture from its pixels (main thread): its size from their count (8:3, a multiple of 32 wide).</summary>
         private static Texture2D SpaceTexture(Color[] pixels)
         {
-            var tex = new Texture2D(SpaceW, SpaceH, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            int a = Mathf.RoundToInt(Mathf.Sqrt(pixels.Length / 384f)), w = 32 * a, h = 12 * a;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             tex.SetPixels(pixels);
             tex.Apply();
             return tex;
@@ -382,7 +426,14 @@ namespace YgoCampaign.Game
         /// <summary>The space mat's pixels: plain arithmetic and Mathf.PerlinNoise, so any thread may paint them (JAK-198).</summary>
         private static Color[] SpacePixels(Theme theme, int side)
         {
-            const int w = SpaceW, h = SpaceH;
+            var (w, h) = SpaceSize;
+            return SpacePixels(theme, side, w, h);
+        }
+
+        private static Color[] SpacePixels(Theme theme, int side, int w, int h)
+        {
+            // Pixels per 1080p pixel: the stars stay on that grid (one star a 1080p pixel's square), not twice as many and half as big.
+            float k = w / 1024f;
             var pixels = new Color[w * h];
             float seed = side * 53.1f + (ConstMutant ? 8 : 7);
             // A second hue for the nebula: violet in the blue, ember orange in the gold.
@@ -404,12 +455,12 @@ namespace YgoCampaign.Game
                     // A glow along the seam.
                     c = Color.Lerp(c, theme.Accent, Mathf.Pow(towardSeam, 6) * 0.22f);
                     // Stars: rare bright pixels, a little bigger now and then.
-                    float star = Hash(x, y + seed);
+                    float star = Hash(Mathf.Floor(x / k), Mathf.Floor(y / k) + seed);
                     if (star > 0.9965f) c = Color.Lerp(c, Color.Lerp(Color.white, theme.Accent, 0.3f), (star - 0.9965f) / 0.0035f * 0.9f);
                     // Twinkles: a soft four-pointed light.
                     foreach (var (tx, ty, size) in twinkles)
                     {
-                        float dx = Mathf.Abs(u - tx) * w / h, dy = Mathf.Abs(v - ty);
+                        float dx = Mathf.Abs(u - tx) * 1024 / 384f, dy = Mathf.Abs(v - ty);
                         float cross = Mathf.Exp(-dx / size * 0.15f) * Mathf.Exp(-dy / size * 6) + Mathf.Exp(-dy / size * 0.15f) * Mathf.Exp(-dx / size * 6);
                         float core = Mathf.Exp(-(dx * dx + dy * dy) / (size * size * 4));
                         c = Color.Lerp(c, Color.Lerp(Color.white, theme.Accent, 0.4f), Mathf.Clamp01(cross * 0.35f + core * 0.8f));

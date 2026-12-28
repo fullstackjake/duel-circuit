@@ -441,7 +441,7 @@ namespace YgoCampaign.Game
         {
             // The canvases' scale (CanvasScaler, 1920x1080 reference, Expand): pixels, so Retina screens get sharper faces.
             // The width on screen (PlainOnly snaps it to a texture width, and picks the variant and floors from it).
-            float scale = DebugScale ?? Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
+            float scale = DebugScale ?? DisplayScale.Current; // (JAK-212: the window's scale, or -displaypx's)
             return Mathf.CeilToInt(layoutWidth * scale - 0.01f);
         }
 

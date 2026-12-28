@@ -12,7 +12,7 @@ namespace YgoCampaign.Game
         private static readonly Color Lamp = H("#FFC940"), LampSoft = H("#FFD9A0"), Night = H("#6F86B0");
 
         /// <summary>The finish: the portraits' corner in shade, the floor darker toward the bottom, the vignette and blur.</summary>
-        private static BackdropCanvas Done(BackdropCanvas c, float floorY = 300, float brightness = 0.9f)
+        private static Sketch Done(Sketch c, float floorY = 300, float brightness = 0.9f)
         {
             c.Shadow(185, 235, 200, 190, 0.5f);
             c.Shade(floorY, Height, 1, 0.45f);
@@ -21,9 +21,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The shop: binders shelved along the back wall, the counter with the glass case and the register, two lamps.</summary>
-        private static BackdropCanvas ShopFloor()
+        private static Sketch ShopFloor()
         {
-            var c = new BackdropCanvas(Width, Height, H("#0D1017"));
+            var c = NewCanvas(H("#0D1017"));
             c.Band(0, 300, H("#1B2231"), H("#151B27"));
             c.Grain(0, 0, Width, 300, 0.07f, 40, 3);
             c.Band(300, Height, H("#121722"), H("#0B0E14"));
@@ -72,7 +72,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A shelf of booster boxes standing on a plank: each a box of art in a bright color, its lid's lit edge.</summary>
-        private static void PackBoxes(BackdropCanvas c, float x0, float x1, float baseY, float tall, int seed)
+        private static void PackBoxes(Sketch c, float x0, float x1, float baseY, float tall, int seed)
         {
             var rng = new System.Random(seed);
             for (float x = x0; x < x1 - 40; x += 46)
@@ -87,9 +87,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The shop after closing: dark shelves, the front door with its bell, the street lamp through the glass.</summary>
-        private static BackdropCanvas ShopNight()
+        private static Sketch ShopNight()
         {
-            var c = new BackdropCanvas(Width, Height, H("#07090E"));
+            var c = NewCanvas(H("#07090E"));
             c.Band(0, 330, H("#0E131D"), H("#0B0F17"));
             c.Grain(0, 0, Width, 330, 0.06f, 50, 7);
             c.Band(330, Height, H("#0A0D13"), H("#06080C"));
@@ -132,9 +132,9 @@ namespace YgoCampaign.Game
         /// <paramref name="swapped"/> (corkboard-top, after the Every Era final): the plain card moved up top, the gold-signed one
         /// (with its gold strokes) in the lower slot.
         /// </summary>
-        private static BackdropCanvas Corkboard(bool swapped = false)
+        private static Sketch Corkboard(bool swapped = false)
         {
-            var c = new BackdropCanvas(Width, Height, H("#0D1017"));
+            var c = NewCanvas(H("#0D1017"));
             c.Band(0, 300, H("#18202D"), H("#131925"));
             c.Grain(0, 0, Width, 300, 0.07f, 40, 5);
             c.Band(300, Height, H("#11161F"), H("#0A0D13"));
@@ -178,7 +178,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A pinned sheet, turned slightly: a bracket drawn on it, or lines of writing.</summary>
-        private static void Sheet(BackdropCanvas c, float cx, float cy, float w, float h, float degrees, Color paper, bool bracket)
+        private static void Sheet(Sketch c, float cx, float cy, float w, float h, float degrees, Color paper, bool bracket)
         {
             c.Turned(cx + 3, cy + 4, w, h, degrees, Color.black, 0.3f);
             c.Turned(cx, cy, w, h, degrees, paper, 0.92f);
@@ -204,9 +204,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The back room's working side: one bare bulb, boxes, the stockroom door (chalk on it), the shelf with an empty slot.</summary>
-        private static BackdropCanvas BackRoom()
+        private static Sketch BackRoom()
         {
-            var c = new BackdropCanvas(Width, Height, H("#0A0C10"));
+            var c = NewCanvas(H("#0A0C10"));
             c.Band(0, 320, H("#161A22"), H("#11141B"));
             c.Grain(0, 0, Width, 320, 0.09f, 30, 13);
             c.Band(320, Height, H("#0F1117"), H("#08090D"));
@@ -240,9 +240,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The Format Library: a bookcase of year binders with brass plates, a high window's morning light, Hollis's lamp.</summary>
-        private static BackdropCanvas LibraryShelves()
+        private static Sketch LibraryShelves()
         {
-            var c = new BackdropCanvas(Width, Height, H("#0E0B08"));
+            var c = NewCanvas(H("#0E0B08"));
             c.Band(0, 320, H("#1C160F"), H("#17120C"));
             c.Grain(0, 0, Width, 320, 0.08f, 30, 17);
             c.Band(320, Height, H("#120E0A"), H("#0A0806"));
@@ -274,9 +274,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The Every Era final's stage: the long table under one lamp, six binders down it, the chair at the far end.</summary>
-        private static BackdropCanvas EveryEraStage()
+        private static Sketch EveryEraStage()
         {
-            var c = new BackdropCanvas(Width, Height, H("#07080C"));
+            var c = NewCanvas(H("#07080C"));
             c.Band(0, 190, H("#0F121A"), H("#0B0D13"));
             c.Band(190, Height, H("#0C0E14"), H("#07080B"));
             // The shelves behind, in the dark.
@@ -308,9 +308,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A tournament hall: banners on the far wall, rows of hanging lights and of tables going back.</summary>
-        private static BackdropCanvas Hall()
+        private static Sketch Hall()
         {
-            var c = new BackdropCanvas(Width, Height, H("#0A0D14"));
+            var c = NewCanvas(H("#0A0D14"));
             c.Band(0, 130, H("#0A0D14"), H("#0E121B"));
             c.Band(130, 214, H("#161C29"), H("#131824"));
             c.Band(214, Height, H("#11151E"), H("#0A0C12"));

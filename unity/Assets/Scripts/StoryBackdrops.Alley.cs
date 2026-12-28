@@ -12,14 +12,14 @@ namespace YgoCampaign.Game
         private static readonly Color Bulb = H("#FFB960"), BulbCore = H("#FFE2A8"), Pink = H("#FF4FA3");
 
         /// <summary>The alley's brick over rows <paramref name="y0"/>-<paramref name="y1"/> at a brightness, darker going up into the night.</summary>
-        private static void Brick(BackdropCanvas c, float y0, float y1, float brightness)
+        private static void Brick(Sketch c, float y0, float y1, float brightness)
         {
             c.Tile(_brick!, _brickW, _brickH, 0, y0, Width, y1 - y0, 128, 64, new Color(brightness, brightness * 0.97f, brightness * 0.97f, 1));
             c.Shade(y0, y0 + (y1 - y0) * 0.55f, 0.4f, 1);
         }
 
         /// <summary>The wet ground: asphalt, and the lights above smeared down it.</summary>
-        private static void WetGround(BackdropCanvas c, float y, params (float x, Color color)[] lights)
+        private static void WetGround(Sketch c, float y, params (float x, Color color)[] lights)
         {
             c.Band(y, Height, UiTheme.BackAlley.Panel, UiTheme.BackAlley.Deep);
             c.Grain(0, y, Width, Height - y, 0.2f, 3, 23);
@@ -30,7 +30,7 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>A string of bulbs sagging from one point to another.</summary>
-        private static void StringLights(BackdropCanvas c, Vector2 a, Vector2 b, float sag, int bulbs)
+        private static void StringLights(Sketch c, Vector2 a, Vector2 b, float sag, int bulbs)
         {
             Vector2 At(float t) => Vector2.Lerp(a, b, t) + new Vector2(0, sag * 4 * t * (1 - t));
             var wire = H("#050404");
@@ -44,9 +44,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The Back Alley: brick, string lights between the fire escapes, a neon sign, crates by the bins, wet ground.</summary>
-        private static BackdropCanvas AlleyWall()
+        private static Sketch AlleyWall()
         {
-            var c = new BackdropCanvas(Width, Height, UiTheme.BackAlley.Base);
+            var c = NewCanvas(UiTheme.BackAlley.Base);
             Brick(c, 0, 330, 0.55f);
             // The fire escape on the right: two landings, the stair between, its rails.
             var iron = H("#040303");
@@ -85,9 +85,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>The Basement Game: concrete, the stairs down from the street, pipes, one caged bulb over a card table.</summary>
-        private static BackdropCanvas Basement()
+        private static Sketch Basement()
         {
-            var c = new BackdropCanvas(Width, Height, H("#0A0908"));
+            var c = NewCanvas(H("#0A0908"));
             c.Band(0, 320, H("#1E1B18"), H("#161411"));
             c.Grain(0, 0, Width, 320, 0.18f, 5, 29);
             c.Grain(0, 0, Width, 320, 0.08f, 60, 31);
@@ -123,9 +123,9 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>Moth's van: its side by the brick, the hatch propped open, the rail of toploaders, the lit glass shelf, AS-IS in cyan.</summary>
-        private static BackdropCanvas Van()
+        private static Sketch Van()
         {
-            var c = new BackdropCanvas(Width, Height, UiTheme.BackAlley.Base);
+            var c = NewCanvas(UiTheme.BackAlley.Base);
             Brick(c, 0, 330, 0.32f);
             // The van's side, cream gone grey in the dark.
             var paint = H("#4A453D");
@@ -173,9 +173,9 @@ namespace YgoCampaign.Game
         /// No Limits' bus depot (NO-LIMITS-STORY's brief): the long shed in perspective, its strip lights going back, the route
         /// board on the left wall, the boarded pits, the long table down the middle and one warm bulb over the end chair.
         /// </summary>
-        private static BackdropCanvas Depot()
+        private static Sketch Depot()
         {
-            var c = new BackdropCanvas(Width, Height, H("#070807"));
+            var c = NewCanvas(H("#070807"));
             var vp = new Vector2(600, 190);
             float fw = 92, fh = 44;
             var farTL = new Vector2(vp.x - fw, vp.y - fh); var farTR = new Vector2(vp.x + fw, vp.y - fh);

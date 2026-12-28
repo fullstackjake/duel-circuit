@@ -146,10 +146,12 @@ namespace YgoCampaign.Game
             // ---- The mats ----
             var hashes = new[] { (Playmat.SpaceYou, 0), (Playmat.SpaceThem, 1) }
                 .Select(m => LaunchHashes.OfTexture(Playmat.Painted(m.Item1, m.Item2, "space"))).ToArray();
-            bool recorded = SpaceMatHashes.TryGetValue(HashPlatform, out var wantMats);
+            // (JAK-212: the record is of the 1080p mats, 1024 x 384; on a bigger display they are painted bigger, so the row compares
+            // with a main-thread paint of that size. -displaypx 1920x1080 pins the record's size.)
+            bool recorded = Playmat.SpaceSize == (1024, 384) & SpaceMatHashes.TryGetValue(HashPlatform, out var wantMats);
             if (!recorded) wantMats = new[] { Playmat.DebugMainThreadHash(0), Playmat.DebugMainThreadHash(1) };
-            if (!recorded) Note($"space mat hashes for {HashPlatform} (none recorded; add to SpaceMatHashes): yours {wantMats![0]:x16}, theirs {wantMats[1]:x16}");
-            Report($"the launch's space mats have the main thread's pixels ({(recorded ? $"recorded for {HashPlatform}" : $"no record for {HashPlatform}: a main-thread paint now")}; "
+            if (!recorded && Playmat.SpaceSize == (1024, 384)) Note($"space mat hashes for {HashPlatform} (none recorded; add to SpaceMatHashes): yours {wantMats![0]:x16}, theirs {wantMats[1]:x16}");
+            Report($"the launch's space mats have the main thread's pixels ({(recorded ? $"recorded for {HashPlatform}" : $"no record for {HashPlatform} at {Playmat.SpaceSize.w}x{Playmat.SpaceSize.h}: a main-thread paint now")}; "
                    + $"yours {hashes[0]:x16}, want {wantMats![0]:x16}; theirs {hashes[1]:x16}, want {wantMats[1]:x16})", hashes.SequenceEqual(wantMats));
             Report($"the space mats were painted on workers (yours {(Playmat.SpaceOnWorker[0] ? "on a worker" : "on the main thread")}, "
                    + $"theirs {(Playmat.SpaceOnWorker[1] ? "on a worker" : "on the main thread")}; {Playmat.SpacePaintedOnMainAtLaunch} painted on the main thread during launch)",
