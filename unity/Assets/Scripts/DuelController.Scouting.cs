@@ -217,7 +217,7 @@ namespace YgoCampaign.Game
                 {
                     var kitDeck = _campaign.LoanerDecks().OrderByDescending(_campaign.Rating).FirstOrDefault();
                     if (kitDeck != null)
-                        tips.Add($"Pick Kit, the shop regular, as your partner {pickWhere} and give Kit a strong recipe like {DeckTitle(Loaners.RecipeOf(kitDeck))}. Kit plays it at full strength.{pickNote}");
+                        tips.Add($"Pick Kit, the shop regular, as your partner {pickWhere} and give Kit a strong recipe like {DeckTitle(Loaners.RecipeOf(kitDeck))}.{pickNote}");
                     var partners = _campaign.TagPartnerChoices().Where(p => !TagPartners.IsShopRegular(p) && !theirIds.Contains(p.Id))
                         .Select(p => (p, deck: _campaign.PartnerDeck(p))).Where(x => x.deck.Length > 0)
                         .OrderByDescending(x => _campaign.Rating(x.deck)).Take(2).ToList();

@@ -760,7 +760,7 @@ namespace YgoCampaign.Game
             RoadArt.Pin(right, 30, 110, 96, theirs, false);
             RoadText(right, 140, 112, 540, 36, DeckName(deck), TextRole.Heading, T.Text, strong: true);
             if (theirs != null) RoadText(right, 140, 150, 540, 30, DeckFacts(theirs) + "   " + StarLine(theirs), TextRole.Small, T.TextSoft);
-            RoadText(right, 30, 220, 800, 30, (seat.Kind == RoadSeatKind.Kit && who.Id != opponent.Id ? $"Flying it the way {opponent.Name} does: " : "") + opponent.StyleSummary + " · full strength", TextRole.Small, T.TextMuted);
+            RoadText(right, 30, 220, 800, 30, (seat.Kind == RoadSeatKind.Kit && who.Id != opponent.Id ? $"Flying it the way {opponent.Name} does: " : "") + opponent.StyleSummary, TextRole.Small, T.TextMuted);
             if (seat.Kind == RoadSeatKind.Kit && seat.Deck2 != null)
                 RoadText(right, 30, 254, 800, 30, $"One sitting: {DeckName(seat.Deck)}, then {DeckName(seat.Deck2)} ({(a.KitIndex == 0 ? "first" : "second")} now)", TextRole.Small, T.Warn);
             var line = seat.Kind == RoadSeatKind.Kit ? RoadPlay.KitLine(s, road) : "";

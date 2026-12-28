@@ -138,7 +138,9 @@ Gauntlet at the top.
   (cleared). Click a node to see its matches.
 - Tag Cups branch off the circuit that opens them.
 - Each band opens newer sets in the Card Shop.
-- The duelists get stronger band by band. The bands follow how strong the decks are, not the year they're from.
+- The decks get stronger band by band. The bands follow how strong the decks are, not the year they're from.
+- Every duelist, partner and table plays at full strength, everywhere in the game. An easy match is easy because of the
+  deck the duelist brings, never because the duelist plays badly.
 
 **DP for each duel:**
 - A win pays DP. Later circuits pay more.
@@ -446,7 +448,7 @@ calendar on, and it is never on your first day.
 - **The other seven seats are decks you have already beaten there.** Two come from the stronger half of the room's own
   beaten decks, and the rest from any beaten deck of the room. A deck you have not beaten yet takes a seat only when
   there are too few beaten ones: the Enter tab tags it `new face`. A character can sit twice with two decks, never with
-  the same deck twice. Every CPU plays its deck at full strength. The draw is fixed for the week, and the Enter tab shows
+  the same deck twice. The draw is fixed for the week, and the Enter tab shows
   the seven you will meet.
 - **Your deck** is one of your own saved decks, legal under the room's rules (its ban list, card pool and your Ban Passes,
   and your own collection). No loaners, no rentals, and not your edit of a partner's deck.
@@ -1538,12 +1540,11 @@ In a champion lap:
 - The header reads "Level N · Champion's Circuit 1" (the number is the cycle).
 - Each circuit shows a gold line under its name, and the versus screen reads "Champion's Circuit · Match 2 of 3".
 
-**Stronger decks, at full strength.**
+**Stronger decks.**
 - Every circuit match and every Tag Cup match plays one of **18 stronger decks**, from the top of the game's deck ratings.
   The same duelist sits in the same place with the same boss music; only the deck changes. A few duelists already played
   one of these decks and keep it.
-- **Every duelist plays at full strength**, the Beginner circuits' too. The duelist's profile doesn't change: the Library,
-  guests and the Ladder are as before.
+- The duelist's profile doesn't change: the Library, guests and the Ladder are as before.
 - The lap climbs again. The Beginner circuits bring the softest of the 18 decks, the Gauntlet the hardest.
 - The versus screen and the **Scout** button show the deck you'll actually face, and so do the stars on its row. Each
   circuit's final has its own champion line; the other duelists use a line for their band.
@@ -1572,9 +1573,9 @@ only counts toward a recipe when the match plays that recipe's deck on your save
 first-lap recipe.
 
 **Tag partners bring their champion deck.** In a champion lap, a partner you've beaten brings the deck they play in
-their first match, at full strength. At bond 3 you can also pick any deck you've beaten them with this lap, their own
+their first match. At bond 3 you can also pick any deck you've beaten them with this lap, their own
 first deck, and any deck of theirs whose recipe you kept from an earlier lap. The Tag Cup screen's bond line says
-"champion's deck, full strength". **Kit** is unchanged: your decks, a loaner, or Kit's own deck after the Borrowed Road.
+"champion's deck". **Kit** is unchanged: your decks, a loaner, or Kit's own deck after the Borrowed Road.
 A guest who has no circuit or Tag Cup match has no champion deck and partners you as in the first lap.
 
 **The No Limits upgrades.** Three duelists carry a second, stronger deck, a build from the No Limits table:
@@ -1593,7 +1594,7 @@ Album, the guests' decks and unlocks, bounties, bond gifts and trades (once per 
 
 **For designers: `campaign/circuits.txt`.** The file's header lists these lines:
 - `ngplus: <N> <deck>` under a circuit sets the deck for match N (counting from 1). Under a Tag Cup it is
-  `ngplus: <N> <lead deck> + <partner deck>`. A match with no `ngplus:` line plays its own deck at full strength.
+  `ngplus: <N> <lead deck> + <partner deck>`. A match with no `ngplus:` line plays its own deck.
 - `| nolimits <deck> <pilot>` after a deck adds the gated No Limits upgrade, played once the pilot's build is beaten.
 - `ngfinalline: <text>` under a circuit is its final's champion line (100 characters at most).
 - `ngline: <band> | <text>` is a line any duelist in that band can say in a champion lap. Put them at the top of the
@@ -1729,7 +1730,6 @@ duel against Duchess Ilse.
 - 10 steps to the top. The game calls them rungs. Each is held by a strong duelist. Beat the one above you to take
   their rung.
 - Lose and you keep your rung. You never fall.
-- Every holder plays at full strength.
 - Rules: the Tier 0 Gauntlet's ban list. Your own decks only, no loaners.
 - On the 9th rung, Duchess Ilse plays all four of her decks in one sitting. Lose or draw and you start her rung again.
 - Someone waits at the top. You'll see who when you get there.
@@ -1754,8 +1754,8 @@ tab. Before the Gauntlet is cleared, nothing on the screen changes.
    strike ends the run. You can forfeit, with no refund.
 6. The sixth stop is Kit, who plays the best deck you passed up. Beat Kit and the run is cleared.
 
-Rented decks are played as built. They never enter your collection, and no ban list applies. Every opponent plays at
-full strength. Each run's route is made from your save and saved with it, so a reload shows the same route.
+Rented decks are played as built. They never enter your collection, and no ban list applies. Each run's
+route is made from your save and saved with it, so a reload shows the same route.
 
 **Road Ranks.** There are 11 ranks, 0 to 10. Clear a rank to open the next. Each one changes the rules, never the CPUs.
 Ranks you have opened stay open. The rules add up as you climb:

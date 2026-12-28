@@ -25,8 +25,29 @@ namespace Ygo.Engine.AI
         public double Patience = 0.5;
         /// <summary>Willingness to spend board wipes, removal, and Extra Deck summons.</summary>
         public double Spending = 0.5;
-        /// <summary>1 = always plays its best line; lower values make deliberate random choices.</summary>
+        /// <summary>
+        /// 1 = always plays its best line; lower values make deliberate random choices. A profile's own `skill:` line: the game
+        /// ignores it for every CPU seat (<see cref="AtFullStrength"/>); it stays for mods, tests and the harness's studies.
+        /// </summary>
         public double Skill = 1.0;
+
+        /// <summary>Full strength: the skill every CPU seat in the game plays at (owner rule, JAK-186).</summary>
+        public const double FullSkill = 1.0;
+        /// <summary>False only inside a harness study that asks for the profiles' own skills (--profile-skill).</summary>
+        public static bool EnforceFullStrength = true;
+
+        /// <summary>
+        /// This character as a CPU seat in the game plays them: itself when already at <see cref="FullSkill"/> (or when
+        /// <see cref="EnforceFullStrength"/> is off), else a copy at FullSkill. The profile's own skill: line is untouched, for
+        /// mods, tests and the harness's studies; the copy shares the lists (<see cref="Copy"/>), which nothing seated changes.
+        /// </summary>
+        public Personality AtFullStrength()
+        {
+            if (!EnforceFullStrength || Skill == FullSkill) return this;
+            var seated = Copy();
+            seated.Skill = FullSkill;
+            return seated;
+        }
 
         public List<string> Decks = new List<string>();
         public string Intro = "";

@@ -5,7 +5,7 @@ aggression: 0.7
 caution: 0.35
 patience: 0.4
 spending: 0.7
-skill: 0.92
+skill: 1.0
 decks: wind-up
 intro: Tick, tock. Your hand is next.
 win: Not a card left in your hand. Wind-up complete.

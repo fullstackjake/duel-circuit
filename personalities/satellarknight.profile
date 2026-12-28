@@ -5,9 +5,9 @@ aggression: 0.5
 caution: 0.5
 patience: 0.55
 spending: 0.5
-skill: 0.82
-decks: satellarknight
-intro: Deneb, Altair, Triverr. The constellations are with me.
+skill: 1.0
+decks: satellarknight, lost-sanctuary
+intro: Star by star, the constellations are with me.
 win: The stars aligned, as they always do.
 lose: A cloudy night for the knights.
 partner: The stars fight for two tonight. Ride with me.

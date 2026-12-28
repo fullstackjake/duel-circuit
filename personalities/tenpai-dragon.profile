@@ -5,7 +5,7 @@ aggression: 0.7
 caution: 0.35
 patience: 0.4
 spending: 0.7
-skill: 0.92
+skill: 1.0
 decks: tenpai-dragon
 intro: I go second and break everything you built. One turn.
 win: Tenpai! Your Life Points hit zero mid-Battle Phase.

@@ -6,7 +6,7 @@ aggression: 0.5
 caution: 0.5
 patience: 0.5
 spending: 0.5
-skill: 0.7
+skill: 1.0
 intro: Spares! Name? No, don't tell me. I'll only get it wrong on purpose.
 win: Chalk it!
 lose: Ring it! Somebody ring it!

@@ -132,8 +132,8 @@ Clear the Tier 0 Gauntlet and you're champion. That's when the map gets bigger.
 
 - **They play fair.** They read card text and use only what a real player could see. The strongest try their options
   on a copy of the duel before they commit.
-- **Rookies play like rookies.** Early rivals make mistakes. On the Ladder, on the Road, in the Time Capsule and in the
-  Champion's Circuit, everyone plays at full strength.
+- **Everyone plays at full strength.** Early rivals bring older, simpler decks; nobody is made to play badly. The
+  difficulty comes from the deck each duelist brings.
 - **50 decks have their own playbook**, so a combo deck plays its combo.
 
 ### The duel

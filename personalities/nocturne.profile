@@ -5,7 +5,7 @@ aggression: 0.4
 caution: 0.65
 patience: 0.7
 spending: 0.45
-skill: 0.9
+skill: 1.0
 decks: hat
 intro: You've been climbing. I've been watching. Shall we?
 win: The mask stays on.

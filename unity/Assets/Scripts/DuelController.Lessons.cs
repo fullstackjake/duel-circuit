@@ -234,7 +234,7 @@ namespace YgoCampaign.Game
             _momentsFor = null;
             _moments = null;
             _narrator = null;
-            _duel?.Dispose();
+            DropDuel();
             _duel = null;
             _runner = null;
             UpdateControls();

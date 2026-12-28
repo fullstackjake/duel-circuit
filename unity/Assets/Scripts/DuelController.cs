@@ -84,6 +84,10 @@ namespace YgoCampaign.Game
         private readonly int[] _pickCharacter = new int[2];
         private HumanDuelist? _human;
         private bool _answerReady;
+        /// <summary>The answers of the live duel on the board, which its scratch lanes are kept by; null for a replay (<see cref="DropDuel"/>).</summary>
+        private ResponseLog? _duelLog;
+        /// <summary>`-replaymutant keeplanes`: a duel left mid-way keeps its lanes, as before JAK-133 (-replaycheck only).</summary>
+        private bool _keepLanes;
         private readonly string[] _pickDeck = { "", "" };
 
         // ---- Launch (JAK-197): Start is a coroutine that draws the loading screen between its steps ----
@@ -1062,6 +1066,7 @@ namespace YgoCampaign.Game
             if (fxShots != null) StartCoroutine(FxShots(fxShots));
             // `-replaycheck <folder>`: plays a duel, then checks its auto-saved replay plays back to the same end (screenshots too).
             var replayCheck = Arg("-replaycheck");
+            _keepLanes = replayCheck != null && Arg("-replaymutant") == "keeplanes";
             if (replayCheck != null) StartCoroutine(ReplayCheck(replayCheck));
             // `-campaigncheck <folder>`: screenshots of the campaign, shop, a pack opening and collection deck building, then a
             // campaign duel (random clicks) to check it pays out and saves. Use with -mods <empty folder> for a fresh save.
@@ -1836,7 +1841,7 @@ namespace YgoCampaign.Game
             if (_campaign.TagStartBlocked(cup, match) is string blocked) { _campaignScreen.Open(TagGateMessage(cup, blocked)); return; }
             var (lead, second) = _campaign.Circuits.TagOpponents(_campaign.Profile!, cup, match);
             var partner = _roster.FindIndex(p => p.Id == partnerId);
-            // The deck they bring and how sharply they play follow your bond with them (TagPartners).
+            // The deck they bring follows your bond with them (TagPartners); every partner plays at full strength, as every CPU.
             var partnerDeck = _campaign.PartnerDeck(_roster[partner]);
             _loanerCircuit = _campaign.Circuits.TagCups[cup].After;
             var lineup = new TagLineup
@@ -2342,6 +2347,14 @@ namespace YgoCampaign.Game
         private TagSetupScreen _tagSetup = null!;
         /// <summary>Tag duels: each team's partner (by team).</summary>
         private Personality[] _partners = Array.Empty<Personality>();
+        /// <summary>
+        /// The personality each CPU seat of the duel running was given (by its salt: 0 and 1 the seats, 2 and 3 the tag partners;
+        /// null for a seat a person, a lesson or a show plays): <see cref="Personality.AtFullStrength"/>'s copy, not the roster's.
+        /// For the checks (-championscheck row 1b).
+        /// </summary>
+        private readonly Personality?[] _seatedStyles = new Personality?[4];
+        /// <summary>For -championscheck's mutant (`-championsmutant rawseat`): the seats get the raw profile, as before JAK-186.</summary>
+        internal static bool DebugRawSeat;
         private TagSeat[] _tagSeats = Array.Empty<TagSeat>();
 
         /// <summary>A team's name: the duelist, or "lead & partner" in a tag duel.</summary>
@@ -2408,7 +2421,7 @@ namespace YgoCampaign.Game
             _tag = tag;
             _watching = null;
             _view.SetReplayMode(false);
-            _duel?.Dispose();
+            DropDuel();
             _board = new BoardState();
             // What happened in the duel, for Gus's bounty board (it listens beside the board; replays keep none).
             _tally = _showDuel == null ? new DuelTally(_cardPack) : null; // a show duel pays no bounties
@@ -2587,6 +2600,7 @@ namespace YgoCampaign.Game
             if (_showDuel != null) _recording = null;
             _ticks = 0;
             _duel = recipe.Create();
+            _duelLog = answers;
             CardFoil.DuelLooks = _duel.Looks;
             _view.ResetPrizes();
             _duel.Log += (text, type) => { if (type == 0) _view.AppendLog($"[script error] {text}"); };
@@ -2742,17 +2756,23 @@ namespace YgoCampaign.Game
             _reactions.Reset((int)recipe.Settings.StartingLP, (int)recipe.Settings.StartingLP);
             // The headliners' show: which seats are headliners', their routes watched as their bots are made (DuelController.Show).
             ResetShow();
+            Array.Clear(_seatedStyles, 0, _seatedStyles.Length); // this duel's seats (Character) fill it again
             // The deck a bot plays by: a loaner, a custom loaner or a deck built from a recipe by its recipe (its playbook).
             static string PlaysAs(Deck d) => Playbooks.RecipeOf(d);
+            // Every CPU seat, in every mode, plays at full strength (owner rule, JAK-186): the seat gets
+            // style.AtFullStrength() (a copy at skill 1.0, the roster's profile untouched), and PlansAhead and KnowsDeck are
+            // read from it. (-championsmutant rawseat seats the raw profile, for -championscheck's row 1b only.)
             IDuelist Character(Personality style, string deckName, int salt)
             {
-                var book = style.PlansAhead || style.KnowsDeck ? Playbooks.ForDeck(deckName) : null;
+                var seated = DebugRawSeat ? style : style.AtFullStrength();
+                if (salt >= 0 && salt < _seatedStyles.Length) _seatedStyles[salt] = seated;
+                var book = seated.PlansAhead || seated.KnowsDeck ? Playbooks.ForDeck(deckName) : null;
                 WatchRoutes(salt, book, context); // a headliner's route signals, for the show
-                if (!style.PlansAhead)
-                    return new SmartDuelist(style.Name, seed * 4 + salt, context, personality: style, playbook: book);
-                return new SmartDuelist(style.Name, seed * 4 + salt, context, personality: style,
+                if (!seated.PlansAhead)
+                    return new SmartDuelist(seated.Name, seed * 4 + salt, context, personality: seated, playbook: book);
+                return new SmartDuelist(seated.Name, seed * 4 + salt, context, personality: seated,
                     playbook: book,
-                    planner: new TurnPlanner(recipe, answers, style, () => Playbooks.ForDeck(deckName)));
+                    planner: new TurnPlanner(recipe, answers, seated, () => Playbooks.ForDeck(deckName)));
             }
             IDuelist Bot(int seat) => _showDuel?.Bot?.Invoke(seat, context)
                                       ?? (lesson != null && seat == 1 ? lesson.Gus(_cardPack!) : Character(_players[seat], PlaysAs(decks[seat]), seat));
@@ -2761,12 +2781,12 @@ namespace YgoCampaign.Game
             _qaAdvisor = null;
             if (_qaPlaying && _human != null)
             {
-                var style = QaStyle();
+                var qaStyle = QaStyle().AtFullStrength(); // the best planner on the roster, at full strength as every CPU seat
                 var yourDeck = PlaysAs(decks[0]);
                 // It looks ahead in tag duels too, as the tag CPUs and the wall study's stand-in do (the planner replays the
                 // tag recipe); without it the stand-in won 52% where the study measured 70% (Expert Tag Cup 1).
-                _qaAdvisor = new SmartDuelist("You", seed * 4 + 5, context, personality: style, playbook: Playbooks.ForDeck(yourDeck),
-                    planner: new TurnPlanner(recipe, answers, style, () => Playbooks.ForDeck(yourDeck)));
+                _qaAdvisor = new SmartDuelist("You", seed * 4 + 5, context, personality: qaStyle, playbook: Playbooks.ForDeck(yourDeck),
+                    planner: new TurnPlanner(recipe, answers, qaStyle, () => Playbooks.ForDeck(yourDeck)));
             }
             if (tag != null)
             {
@@ -3137,7 +3157,7 @@ namespace YgoCampaign.Game
                 replay.PartnerCharacters?[0], replay.PartnerCharacters?[1]);
             _view.Mat.SetTint(0, null);
             _view.Mat.SetTint(1, null);
-            _duel?.Dispose();
+            DropDuel();
             _board = new BoardState();
             _tally = null; // a replay pays no bounties
             _stats = null; // nor counts in the Scorebook
@@ -3726,6 +3746,34 @@ namespace YgoCampaign.Game
                     && first.Length > 0 && first == second && firstTicks == secondTicks);
             }
             else Report("the replay reads back for the unflagged step", false);
+
+            // 9. A duel left mid-way gives its scratch lanes back at once (JAK-133), for a new duel and for a replay. Two bots that
+            // look ahead play until their planners have made lanes. `-replaymutant keeplanes` must fail both rows.
+            var planners = Enumerable.Range(0, _roster.Count).Where(i => _roster[i].PlansAhead && _roster[i].Decks.Count > 0).Take(2).ToList();
+            foreach (var leave in new[] { "a new duel", "a replay" })
+            {
+                ResponseLog? left = null;
+                int warm = 0;
+                if (planners.Count == 2)
+                {
+                    for (int seat = 0; seat < 2; seat++) { _pickCharacter[seat] = planners[seat]; _pickDeck[seat] = _roster[planners[seat]].Decks[0]; }
+                    NewDuel();
+                    left = _duelLog;
+                    speedIndex = Speeds.Length - 1;
+                    _paused = false;
+                    UpdateControls();
+                    deadline = Time.realtimeSinceStartup + 60;
+                    while (left != null && warm == 0 && _runner is { IsFinished: false } && Time.realtimeSinceStartup < deadline)
+                    {
+                        yield return null;
+                        warm = Ygo.Engine.Scratch.ScratchPool.LanesOf(left);
+                    }
+                }
+                bool midWay = _runner is { IsFinished: false };
+                if (leave == "a replay") WatchReplay(replay, 0); else NewDuel();
+                int after = left == null ? -1 : Ygo.Engine.Scratch.ScratchPool.LanesOf(left);
+                Report($"a duel left mid-way for {leave} gives its scratch lanes back ({warm} warm, {after} after; still going when left: {midWay})", warm > 0 && midWay && after == 0);
+            }
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();
         }
@@ -3828,6 +3876,11 @@ namespace YgoCampaign.Game
             yield return Shot("starters-option");
             _campaign.Start(CampaignState.Starters[1]); // Warrior's Charge: Reinforcement of the Army is limited by 2011
             var profile = _campaign.Profile!;
+            // Gus's Scorebook scenes are the career check's, as in the alley check: "scorebook" comes with the save's first
+            // accomplishment or its third counted duel. With Ryo at full strength (JAK-186) the scripted duel against him is a loss,
+            // so it came with the Tag Cup's duel and stayed open over the board, keeping the guest results away. Marked seen.
+            foreach (var bookScene in _story.Scenes.Where(bs => bs.Trigger == "scorebook" || bs.Trigger == "careertrophy" || bs.Trigger == "careerbackfill"))
+                Story.MarkSeen(profile, bookScene);
             Report($"starter deck {profile.Deck} is a legal campaign deck ({profile.Collection.Total} cards, {profile.Dp} DP)",
                 _library.IsCampaign(profile.Deck) && _campaign.Problems(_library.Load(profile.Deck)).Count == 0);
             Report("every card in the starter collection is at most 3 copies", profile.Collection.Codes.All(c => profile.Collection.Count(c) <= 3));
@@ -7731,7 +7784,19 @@ namespace YgoCampaign.Game
         private void OnDestroy()
         {
             DuelBacks.Clear();
+            DropDuel();
+        }
+
+        /// <summary>
+        /// The duel on the board goes, and the scratch lanes its planners and summon preview kept warm with it (JAK-133). A duel
+        /// that ends lets them go itself (DuelRunner); one left mid-way held up to 8 of them until its log was collected.
+        /// Nothing is renting one here: rollouts and probes run inside a step of the duel, on this thread.
+        /// </summary>
+        private void DropDuel()
+        {
             _duel?.Dispose();
+            if (_duelLog != null && !_keepLanes) Ygo.Engine.Scratch.ScratchPool.Release(_duelLog);
+            _duelLog = null;
         }
 
         // Replay key moments (found on another thread) and the Replay Lesson being watched.

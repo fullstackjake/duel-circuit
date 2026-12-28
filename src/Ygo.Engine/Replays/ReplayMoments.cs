@@ -187,12 +187,13 @@ namespace Ygo.Engine.Replays
                 using (var duel = recipe.Create())
                 {
                     var context = new DuelContext(duel, cards);
-                    // The lesson's deck is played at its best (planning, its playbook); the rival plays fairly.
+                    // The lesson's deck is played at its best (planning, its playbook); the rival plays fairly, at full strength as
+                    // every CPU seat does (JAK-186: Personality.AtFullStrength).
                     var expert = new Personality { Id = owner.Id, Name = owner.Name, Skill = 1.0, Aggression = owner.Aggression, Caution = owner.Caution,
                         Patience = owner.Patience, Spending = owner.Spending };
                     var seat0 = new SmartDuelist(owner.Name, s * 2, context, personality: expert, playbook: Playbooks.ForDeck(deckName),
                         planner: new TurnPlanner(recipe, answers, expert, () => Playbooks.ForDeck(deckName)));
-                    var seat1 = new SmartDuelist(rival.Name, s * 2 + 1, context, personality: rival, playbook: Playbooks.ForDeck(rivalDeckName));
+                    var seat1 = new SmartDuelist(rival.Name, s * 2 + 1, context, personality: rival.AtFullStrength(), playbook: Playbooks.ForDeck(rivalDeckName));
                     var runner = new DuelRunner(duel, seat0, seat1, answers);
                     runner.MessageReceived += context.Observe;
                     int turn = 0, turnPlayer = 0;

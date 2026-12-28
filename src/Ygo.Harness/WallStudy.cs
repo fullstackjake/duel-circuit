@@ -31,7 +31,9 @@ namespace Ygo.Harness;
 /// strength), and one more partner option per wall: the champion partner the save would most likely bring (the beaten
 /// duelist whose <see cref="Circuits.ChampionDeckOf"/> rates highest, with that deck); --write keys go through
 /// <see cref="Circuits.AdviceKey"/> ("ng:tag2.0"). `--nolimits` (with --ngplus) counts the No Limits pilots' builds as beaten
-/// (the gated seats play their No Limits decks) and never writes.
+/// (the gated seats play their No Limits decks) and never writes. `--every-wall` plays every first-lap Tag Cup and every guest
+/// (JAK-186's before/after measurements, with --profile-skill for "before"); `--you-deck name` brings that deck in place of the
+/// Mekk-Knight starter (a gate starter: warriors, zombies), and never writes.
 /// </summary>
 public static class WallStudy
 {
@@ -52,6 +54,14 @@ public static class WallStudy
         public bool Remeasure;
         /// <summary>`--ngplus`: the champion lap (a scratch save at Cycle 1 with the champion mark); `--nolimits`: its gated decks too.</summary>
         public bool NgPlus, NoLimits;
+        /// <summary>
+        /// `--every-wall` (JAK-186's measurements): the first lap's every Tag Cup and every guest (one on one, and in tag when they
+        /// bring a partner), not only the Expert and Master Tag Cups and Seraph. A guest plays under the rules of the last circuit
+        /// its unlock: needs cleared (lessons: the first; band: that band's last; tagwins: the first Tag Cup's; final: the last).
+        /// </summary>
+        public bool EveryWall;
+        /// <summary>`--you-deck name`: your deck in place of the Mekk-Knight starter (labelled "deck name"), e.g. a gate starter. No --write.</summary>
+        public string YouDeck = "";
         public override string ToString() => $"{(Plans ? "with" : "without")} the planner, chain prompts {(ChainAuto ? "as Chain: Auto asks" : "always")}"
             + (EraLimited ? ", era-limited (your team follows the ban lists)" : "");
     }
@@ -84,6 +94,13 @@ public static class WallStudy
                 : "--nolimits doesn't write: the Stuck? advice stays the ungated decks' (drop --write, or --nolimits).");
             return 1;
         }
+        if (youAs.YouDeck.Length > 0 && write.Length > 0)
+        {
+            Console.Error.WriteLine("--you-deck doesn't write: the advice file's deck=yours is the Mekk-Knight starter (drop --write, or --you-deck).");
+            return 1;
+        }
+        string starter = youAs.YouDeck.Length > 0 ? youAs.YouDeck : Starter;
+        string starterLabel = youAs.YouDeck.Length > 0 ? $"deck {youAs.YouDeck}" : "Mekk-Knight Evolved";
         var timer = Stopwatch.StartNew();
         var roster = Personality.LoadFolder(Path.Combine(root, "personalities"));
         var circuits = Circuits.Load(StudyFiles.CircuitsPath(root), roster);
@@ -110,9 +127,11 @@ public static class WallStudy
                              .Select(x => x.NgPlusNoLimitsPilot).Where(p => p.Length > 0).Distinct())
                     champ.Headliners[pilot] = new HeadlinerState { Beaten = 1 };
         }
-        // How a partner you pick plays: as the roster has them (first lap); in the champion lap as the game seats them.
-        Personality Seated(Personality p) => ngPlus ? TagPartners.Playing(p, champ) : p;
+        // How a partner you pick plays: at full strength (first lap; the roster's skill under --profile-skill); in the champion
+        // lap as the game seats them.
+        Personality Seated(Personality p) => ngPlus ? TagPartners.Playing(p, champ) : p.AtFullStrength();
         Console.WriteLine($"Wall study: {games} duels per option, you play as {you.Name} (skill {you.Skill:0.00}) {youAs}, seed {seed}"
+            + (Personality.EnforceFullStrength ? ", the CPUs at full strength" : ", the CPUs at their profiles' skills (--profile-skill)")
             + (ngPlus ? $", champion lap (the ngplus: decks at skill {Circuits.ChampionSkill:0.0}; partners as TagPartners seats them there{(youAs.NoLimits ? "; No Limits builds beaten" : "")})" : ""));
 
         // What the player has by a wall: the recipes (loaners) and partners from every circuit up to `after`, and from the
@@ -121,8 +140,8 @@ public static class WallStudy
         List<Option> Options(int after, bool tag, params string[] exclude)
         {
             var list = after >= 0 && circuits.All[after].Banlist.Length > 0 ? lists.FirstOrDefault(l => l.Name == circuits.All[after].Banlist) : null;
-            var loaners = RecipesBy(after).Select(r => r.Deck).Distinct().Where(d => d != Starter).OrderByDescending(Elo).Take(Math.Max(deckCount, kitCount + 1)).ToList();
-            var decks = new List<(string label, string deck)> { ("Mekk-Knight Evolved", Starter) };
+            var loaners = RecipesBy(after).Select(r => r.Deck).Distinct().Where(d => d != starter).OrderByDescending(Elo).Take(Math.Max(deckCount, kitCount + 1)).ToList();
+            var decks = new List<(string label, string deck)> { (starterLabel, starter) };
             decks.AddRange(loaners.Take(deckCount).Select(d => ($"loaner {d}", d)));
             if (!tag) return decks.Select(d => new Option(d.label, d.deck, null, "")).ToList();
             // Partners: anyone beaten by then, with the deck you first met them with (their first deck); the two strongest.
@@ -145,7 +164,7 @@ public static class WallStudy
             {
                 foreach (var (plabel, who, pdeck) in partners)
                     options.Add(new Option($"{label} | {plabel}", deck, who, pdeck));
-                // Kit with the strongest loaners that aren't yours (Kit plays sharp: TagPartners.SharpSkill).
+                // Kit with the strongest loaners that aren't yours (Kit as TagPartners.Playing seats them: full strength).
                 foreach (var kitDeck in loaners.Where(d => d != deck).Take(kitCount))
                     options.Add(new Option($"{label} | Kit+{kitDeck}", deck, TagPartners.Playing(kit, new Profile()), kitDeck));
             }
@@ -167,8 +186,8 @@ public static class WallStudy
         for (int t = 0; t < circuits.TagCups.Count; t++)
         {
             var cup = circuits.TagCups[t];
-            // The champion lap measures every Tag Cup (its rows are all new); the first lap its last walls.
-            if (!ngPlus && !cup.Name.StartsWith("Expert") && !cup.Name.StartsWith("Master")) continue;
+            // The champion lap measures every Tag Cup (its rows are all new); the first lap its last walls (all with --every-wall).
+            if (!ngPlus && !youAs.EveryWall && !cup.Name.StartsWith("Expert") && !cup.Name.StartsWith("Master")) continue;
             for (int m = 0; m < cup.Matches.Count; m++)
             {
                 var (lead, partner) = ngPlus ? circuits.TagOpponents(champ, t, m) : cup.Matches[m];
@@ -176,8 +195,20 @@ public static class WallStudy
                 walls.Add(($"{cup.Name} {m + 1}: {lead.Deck} + {partner.Deck}", key, cup.After, lead.Character, lead.Deck, partner.Character, partner.Deck));
             }
         }
-        // The guests don't change in a champion lap: Seraph's walls are the first lap's only.
-        if (!ngPlus)
+        // The guests don't change in a champion lap: Seraph's walls are the first lap's only (every guest's with --every-wall).
+        if (!ngPlus && youAs.EveryWall)
+        {
+            int LastOf(string band) => Enumerable.Range(0, circuits.All.Count).LastOrDefault(i => circuits.All[i].Band == band);
+            int After(Guest g) => g.Unlock.StartsWith("band:") ? LastOf(g.Unlock.Substring(5).Trim())
+                : g.Unlock.StartsWith("tagwins:") ? circuits.TagCups[0].After : g.Unlock == "final" ? circuits.All.Count - 1 : 0;
+            foreach (var g in guests.All)
+            {
+                walls.Add(($"{g.Character.Name}: {g.Deck}", GuestList.Key(g, false), After(g), g.Character, g.Deck, null, ""));
+                if (g.HasTag)
+                    walls.Add(($"{g.Character.Name} tag: {g.Deck} + {g.PartnerDeck}", GuestList.Key(g, true), After(g), g.Character, g.Deck, g.Partner, g.PartnerDeck));
+            }
+        }
+        else if (!ngPlus)
         {
             var seraph = guests.All.First(g => g.Character.Id == "seraph");
             int lastAdvanced = Enumerable.Range(0, circuits.All.Count).Last(i => circuits.All[i].Band == "Advanced");
@@ -200,7 +231,7 @@ public static class WallStudy
             // Your team's decks as the game hands them over: in era-limited play a loaner made legal for the ban list, else
             // as built; a partner's own recipe and the CPUs' recipes always as they are (CampaignState.PartnerPlays).
             if (!youAs.EraLimited) list = Banlist.None;
-            Deck Yours(string name) => name == Starter ? Load(name) : Loaners.Build(Load(name), list, cards);
+            Deck Yours(string name) => name == starter ? Load(name) : Loaners.Build(Load(name), list, cards);
             Deck Partners(string name) => Load(name);
             var wins = new int[options.Count, 2];
             var plays = new int[options.Count, 2];
@@ -228,8 +259,8 @@ public static class WallStudy
                     Console.WriteLine($"    {o.Label} seed {gameSeed}: {ex.Message}");
                 }
             });
-            Console.WriteLine($"\n{wall.name}  (rules of {circuits.All[wall.after].Name}; them: {wall.them.Name} skill {wall.them.Skill:0.00}"
-                              + (tag ? $", {wall.theirPartner!.Name} skill {wall.theirPartner.Skill:0.00})" : ")"));
+            Console.WriteLine($"\n{wall.name}  (rules of {circuits.All[wall.after].Name}; them: {wall.them.Name} skill {wall.them.AtFullStrength().Skill:0.00}"
+                              + (tag ? $", {wall.theirPartner!.Name} skill {wall.theirPartner.AtFullStrength().Skill:0.00})" : ")"));
             Console.WriteLine($"  {"option",-62} {"won",6} {"you first",10} {"you second",11}");
             var order = Enumerable.Range(0, options.Count).OrderByDescending(i => wins[i, 0] + wins[i, 1]).ToList();
             foreach (var i in order)
@@ -278,6 +309,8 @@ public static class WallStudy
     private static bool PlayOne(ICardDataProvider cards, IScriptProvider scripts, int gameSeed, int first, Personality you, Deck mine,
         Personality them, Deck theirs)
     {
+        // The CPU as the game seats it: full strength (JAK-186), or the profile's own skill under --profile-skill.
+        them = them.AtFullStrength();
         var recipe = new DuelRecipe
         {
             Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)gameSeed, FirstPlayer = first },
@@ -302,6 +335,11 @@ public static class WallStudy
     private static bool PlayTag(ICardDataProvider cards, IScriptProvider scripts, int gameSeed, int first, Personality you, YouAs youAs, Deck mine,
         Personality partner, Deck partnerDeck, Personality them, Deck theirs, Personality theirPartner, Deck theirPartnerDeck)
     {
+        // The three CPU seats as the game seats them: full strength (JAK-186), or the profiles' own skills under --profile-skill.
+        // (Your partner came through Seated or TagPartners.Playing already; again is a no-op.)
+        partner = partner.AtFullStrength();
+        them = them.AtFullStrength();
+        theirPartner = theirPartner.AtFullStrength();
         var settings = new DuelSettings { Seed = (ulong)gameSeed, FirstPlayer = first };
         var recipe = TagDuel.Recipe(cards, scripts, settings, mine.Clone(), partnerDeck.Clone(), theirs.Clone(), theirPartnerDeck.Clone());
         using var duel = recipe.Create();

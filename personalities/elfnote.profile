@@ -5,7 +5,7 @@ aggression: 0.7
 caution: 0.35
 patience: 0.4
 spending: 0.7
-skill: 0.92
+skill: 1.0
 decks: elfnote
 intro: A few small notes, and a whole Synchro symphony.
 win: Symphony complete. Take a bow.

@@ -21,6 +21,12 @@ namespace Ygo.Harness;
 /// </summary>
 public static partial class ReplayAnalyzer
 {
+    /// <summary>
+    /// The day the game began seating every CPU at full strength (JAK-186, stage 1): an app replay dated from then on is
+    /// analysed with its CPU seats at 1.0, an older one at its profile's skill (see the seat rebuild in Playback).
+    /// </summary>
+    public static readonly DateTime FullStrengthSince = new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Local);
+
     public sealed class Options
     {
         public string Side = "cpu";
@@ -669,6 +675,11 @@ public static partial class ReplayAnalyzer
                 info.Opinion = $"off (character '{info.Character}' isn't in personalities/; --stand-in uses the balanced personality)";
                 return seat;
             }
+            // A CPU seat rebuilt from the roster for an app replay (no sidecar): since JAK-186 the game seats every CPU at full
+            // strength (Personality.AtFullStrength), so a replay recorded from then on is analysed as played at 1.0. The file
+            // carries no game version, only its date: a replay dated before FullStrengthSince keeps the profile's skill (the
+            // CPU really played at it then). A replay from a build of that day without the change would be misread; none shipped.
+            if (spec == null && !info.Human && r.Date >= FullStrengthSince) style = style.AtFullStrength();
             info.Skill = style.Skill;
             if (!O.AsPlayed) style.Skill = 1.0;
             // The sidecar's playbook as recorded ("" when the run's bot had none); otherwise found from the deck.

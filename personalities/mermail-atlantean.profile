@@ -5,7 +5,7 @@ aggression: 0.55
 caution: 0.5
 patience: 0.5
 spending: 0.5
-skill: 0.92
+skill: 1.0
 decks: mermail-atlantean
 intro: The tide comes in whether you're ready or not.
 win: Sunk without a trace.

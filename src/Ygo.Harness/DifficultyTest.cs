@@ -52,10 +52,10 @@ public static class DifficultyTest
                     bool sense = k % 2 == 1;
                     int gameSeed = seed * 100000 + ci * 1000 + mi * 50 + g;
                     var mine = pool[g % pool.Count];
-                    if (PlayerWins(cards, scripts, mine, theirs, player, match.Character, sense, gameSeed)) Interlocked.Increment(ref wins[sense ? 1 : 0]);
+                    if (PlayerWins(cards, scripts, mine, theirs, player, match.Character.AtFullStrength(), sense, gameSeed)) Interlocked.Increment(ref wins[sense ? 1 : 0]);
                 });
                 double before = wins[0] / (double)games, after = wins[1] / (double)games;
-                rows.Add((ci, $"{circuit.Name} match {mi + 1} ({match.Character.Name}, {match.Deck}, skill {match.Character.Skill})", before, after));
+                rows.Add((ci, $"{circuit.Name} match {mi + 1} ({match.Character.Name}, {match.Deck}, skill {match.Character.AtFullStrength().Skill})", before, after));
                 totalBefore += before;
                 totalAfter += after;
                 counted++;
@@ -116,7 +116,7 @@ public static class DifficultyTest
             {
                 if (!deckFiles.ContainsKey(match.Deck)) continue;
                 var theirs = Load(match.Deck);
-                var line = $"   {match.Character.Name} ({match.Deck} {elo.GetValueOrDefault(match.Deck):0}, skill {match.Character.Skill}):";
+                var line = $"   {match.Character.Name} ({match.Deck} {elo.GetValueOrDefault(match.Deck):0}, skill {match.Character.AtFullStrength().Skill}):";
                 for (int s = 0; s < 3; s++)
                 {
                     var pilot = s == 0 ? casual : skilled;
@@ -126,7 +126,7 @@ public static class DifficultyTest
                     {
                         int di = k / games, g = k % games;
                         int gameSeed = seed * 100000 + ci * 1000 + mi * 50 + g;
-                        if (PlayerWins(cards, scripts, pool[di], theirs, pilot, match.Character, true, gameSeed, playerKnowsDeck: s > 0))
+                        if (PlayerWins(cards, scripts, pool[di], theirs, pilot, match.Character.AtFullStrength(), true, gameSeed, playerKnowsDeck: s > 0))
                             Interlocked.Increment(ref wins[di]);
                     });
                     int best = Enumerable.Range(0, pool.Count).OrderByDescending(i => wins[i]).First();
@@ -184,7 +184,7 @@ public static class DifficultyTest
                     int g = k / 2;
                     bool on = k % 2 == 1;
                     int gameSeed = seed * 100000 + ci * 1000 + mi * 50 + g;
-                    if (!PlayerWins(cards, scripts, pool[g % pool.Count], theirs, player, match.Character, true, gameSeed,
+                    if (!PlayerWins(cards, scripts, pool[g % pool.Count], theirs, player, match.Character.AtFullStrength(), true, gameSeed,
                             playerKnowsDeck: skilled, opponentPlaybook: on))
                         Interlocked.Increment(ref wins[on ? 1 : 0]);
                 });

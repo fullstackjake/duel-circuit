@@ -281,8 +281,8 @@ aggression: 0.95
 caution: 0.05
 patience: 0.3
 spending: 0.75
-skill: 0.85
-decks: warriors, classic
+skill: 1.0
+decks: warriors, classic, dinosaurs-rage
 intro: I run traps. I just never wait for them. Hit me if you can.
 rematch: Round two. Same plan: hit you until you fall.
 win: Pressure wins duels. Remember that.
@@ -312,9 +312,10 @@ are skipped.
 | `look` | What they look like (for the character list and portrait artists) |
 | `ladder` | Their place in the campaign order. Leave it out (or 0) for a character outside the campaign: they're open in Free Duel from the start |
 | `signature` | Their signature card's name: your gift the first time you beat them |
-| `aggression`, `caution`, `patience`, `spending`, `skill` | How they play: numbers from 0 to 1 (below) |
+| `aggression`, `caution`, `patience`, `spending` | How they play: numbers from 0 to 1 (below) |
+| `skill` | Kept for mods and the harness's `--profile-skill` studies: the game doesn't read it (below). Every shipped profile says `1.0` |
 
-How the five numbers change their play:
+How the four numbers change their play:
 
 | Number | Low | High |
 |---|---|---|
@@ -322,10 +323,12 @@ How the five numbers change their play:
 | `caution` | Ignores your set Spell/Traps | Plays around them, sets monsters |
 | `patience` | Uses disruption on your first play | Saves it for your strongest play |
 | `spending` | Hoards removal and Extra Deck plays | Spends them freely |
-| `skill` | Often makes random choices | Always plays its best line |
 
-Personality changes *how* a character plays; `skill` changes *how well*. At `skill` 0.5 or more they use their deck's
-playbook (its combo knowledge, where it has one); at 0.9 or more they also plan their turns ahead.
+Personality changes *how* a character plays, never *how well*: every CPU seat in the game plays at full strength (skill
+1.0: its deck's playbook and turn planner always on), whatever the profile's `skill:` line says. The line stays readable so
+old profiles and mods load, and the harness's `--profile-skill` studies play it (below 0.5 a character makes random
+choices, at 0.5 or more it uses its deck's playbook, at 0.9 or more it also plans its turns ahead). To make a character
+easier, give them a weaker deck.
 
 A new character with a deck and no `ladder` line shows up in Free Duel. Putting them into the campaign means editing
 `campaign/circuits.txt` too. The top of that file explains its format.

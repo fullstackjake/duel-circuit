@@ -5,8 +5,8 @@ aggression: 0.15
 caution: 0.95
 patience: 0.5
 spending: 0.15
-skill: 0.8
-decks: stall-burn, classic
+skill: 1.0
+decks: stall-burn, classic, classic-2011
 intro: Back in my day we didn't attack. We waited.
 win: Spent next to nothing, kid. Good duel, though.
 lose: Heh. Beat the old man fair and square. Don't tell Ines.

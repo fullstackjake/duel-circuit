@@ -142,6 +142,25 @@ build. Drop the rest. Add one line per worker: when it started, when it finished
 - The recorded mat hashes are per platform. Where none is recorded the row compares the worker's pixels with a
   main-thread paint and logs the hashes.
 
+JAK-199 (2026-12-27), three leftovers:
+
+- An HD-only wall picture no longer holds a frame. It is made in steps: the file read on a worker, `LoadImage` on the main
+  thread (at most one a frame), shrunk, mipmapped and sharpened on a worker, uploaded on the main thread; at most 4 at once. A
+  worker's failure is logged once and that picture made on the main thread. Measured on an M4 Mac mini, wall of 54 HD-only cards
+  (813x1185 JPEGs): the longest main-thread wall work in a frame went from 26 ms (`wallsync`) to 9-13 ms, the longest whole
+  frame from 43 to about 18 ms, the time to full from 1.8-2.1 to 0.94 s. With real HD pictures, 15 launches: full in
+  0.90-1.01 s (before, 1.44-1.84 s), wall work 6-14 ms, longest whole frame 22-34 ms. One launch of an earlier build had a
+  single 908 ms frame (its wall work peaked at 13.5 ms); not explained, and not seen again.
+- What it costs: these pictures are not put in the disk cache (compressing is main-thread work), so an HD-only face starts plain
+  at each launch unless another view cached it. They are uncompressed while the title is open (54 of them: about 29 MB at
+  1080p, 115 MB at 4K, by arithmetic; before, about 14 MB). They are made for the size the face is drawn at: a window enlarged
+  on the title draws them softer until the title is next opened. `LoadImage` can't be split: a file far bigger than 813x1185
+  can still pass 20 ms (a 4000x5800 one took about 165 ms).
+- `-startupcheck` has a row for it (mutants `wallsync`, `wallworkerthrow`). It judges the time spent on wall pictures, not the
+  whole frame, so owner decision 4 (no timing row) holds for launch times but not for this one: JAK-199 asked for it.
+- `nowallfill` now fails the launch half of its row too: the check reads the launch's fill before its key press closes the
+  title, and a fresh `-mods` gets flat-colour filler pictures (deleted when the game quits) so there is something to fill.
+
 ## Owner decisions
 
 Chosen defaults; work has started on them.

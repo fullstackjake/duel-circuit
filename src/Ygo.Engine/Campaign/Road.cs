@@ -82,7 +82,7 @@ namespace Ygo.Engine.Campaign
     public sealed class Road
     {
         public const string FileName = "road.txt", OpenEvent = "road", InviteScene = AlbumRoad.InviteScene;
-        public const double Skill = 1.0; public const int Ranks = 11, Stops = 6, MaxBusStage = 5;
+        public const double Skill = Personality.FullSkill; public const int Ranks = 11, Stops = 6, MaxBusStage = 5;
         public const uint Salt = 0x0B05u;
         public const string ClearPrefix = "roadclear:", ChampPrefix = "roadchamp:", ChampBeatPrefix = "roadchampbeat:", BusPrefix = "bus:";
         /// <summary>Kit's stop's town words.</summary>

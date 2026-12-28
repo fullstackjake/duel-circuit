@@ -281,13 +281,22 @@ namespace YgoCampaign.Game
                 picked && BookOnRecipe() && _watching == null && _runner == null);
 
             // ---- (f) Esc while preparing cancels ----------------------------------------------------------------------------
+            // The lesson made afresh (its cached file removed), so the Esc lands while it is still being prepared: a cached lesson
+            // with an early key turn (JAK-186's Tink on stall-burn opens at turn 3) loads and jumps within the Esc's own frames,
+            // and then the Esc is the book's, not the overlay's. "Nothing starts later" waits for the making to finish.
+            var fFile = System.IO.Path.Combine(LessonFolder, $"{recipe.Owner.Id}-{recipe.Deck}.txt");
+            if (System.IO.File.Exists(fFile)) System.IO.File.Delete(fFile);
             _recipeBook.DebugWatch(recipe.Deck);
             bool preparing = LessonPreparing && DebugLessonPrep.shown;
             yield return Esc();
             bool cancelled = !LessonPreparing && !DebugLessonPrep.shown && BookOnRecipe() && !LessonShowing;
-            yield return new WaitForSecondsRealtime(2f);
-            Report($"(f) Esc while preparing (it was {preparing}) cancels: the overlay goes, the book stays on the recipe ({cancelled}), and nothing starts later (watching {_watching != null})",
-                preparing && cancelled && !LessonShowing && _watching == null && BookOnRecipe());
+            float fUntil = Time.realtimeSinceStartup + 60;
+            bool Running() { lock (_pendingLock) return _lessonRunning.Contains(fFile); }
+            while (Running() && Time.realtimeSinceStartup < fUntil) yield return null;
+            bool made = !Running();
+            yield return new WaitForSecondsRealtime(1f);
+            Report($"(f) Esc while preparing (it was {preparing}) cancels: the overlay goes, the book stays on the recipe ({cancelled}), and nothing starts later, once the making ended ({made}) (watching {_watching != null})",
+                preparing && cancelled && made && !LessonShowing && _watching == null && BookOnRecipe());
 
             // ---- (g) At the replay's end: Back to Recipe Book and Watch again ------------------------------------------------
             var again = new LessonTiming();

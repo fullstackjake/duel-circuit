@@ -5,7 +5,7 @@ aggression: 0.45
 caution: 0.55
 patience: 0.6
 spending: 0.45
-skill: 0.92
+skill: 1.0
 decks: artmage
 intro: Every duel is a canvas. Yours is about to be painted over.
 win: A masterpiece. I'll sign it in the corner.

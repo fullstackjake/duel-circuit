@@ -5,7 +5,7 @@ aggression: 0.25
 caution: 0.85
 patience: 0.9
 spending: 0.3
-skill: 0.95
+skill: 1.0
 decks: stall-burn, modern
 intro: Take your time. I certainly will.
 win: Class dismissed. Do read the chapter before next time.

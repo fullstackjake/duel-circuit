@@ -194,7 +194,7 @@ public static class ChampionsTest
             bool rosterKept = roster.All(p => p.Skill == skills[p.Id]) && circuits.All[0].Matches[0].Character.Skill == skills[circuits.All[0].Matches[0].Character.Id];
             Check($"in a champion lap they return a copy with the ngplus: deck at skill {Circuits.ChampionSkill:0.0} (0.0: {ryo.Character.Name} {ryo.Deck} at {ryo.Character.Skill:0.00}; "
                   + $"the roster's {circuits.All[0].Matches[0].Character.Name} still {circuits.All[0].Matches[0].Character.Skill:0.00}){(wrongCopy.Count > 0 ? ": wrong " + string.Join(", ", wrongCopy.Take(6)) : "")}",
-                wrongCopy.Count == 0 && rosterKept && skills[circuits.All[0].Matches[0].Character.Id] < Circuits.ChampionSkill);
+                wrongCopy.Count == 0 && rosterKept);
 
             // ---- 3. Pay: a first lap at today's rates, then a champion lap ------------------------------------------------------
             Console.WriteLine("\n 3. Pay (FirstWinDp, ChampionWinDp, the prize keys):");
@@ -444,15 +444,16 @@ public static class ChampionsTest
                 p.MatchWins[Profile.MatchKey(0, 0)] = 1; p.Wins["brask"] = 2;
                 return p;
             }, p => PrizesTo(circuits.All.Count - 1).Append(Circuits.ChampionKey).Append(Circuits.TagPrizeKey(circuits.TagCups[0]))
-                // 0.0 won (Ryo's classic), Brask beaten (his warriors and gadgets: every pairing of his), Vera's warriors page seen.
-                .Concat(new[] { "rookie-ryo|classic", "brask|warriors", "brask|gadgets", "vera|warriors" }.Select(k => RecipeBook.KeptPrefix + k)).ToHashSet()));
+                // 0.0 won (Ryo's classic), Brask beaten (his fury-from-the-deep, and through the swaps his warriors and gadgets: every
+                // pairing of his), Vera's warriors page seen.
+                .Concat(new[] { "rookie-ryo|classic", "brask|fury-from-the-deep", "brask|warriors", "brask|gadgets", "vera|warriors" }.Select(k => RecipeBook.KeptPrefix + k)).ToHashSet()));
             cases.Add(("cycle 1 that stopped at circuit 3 (Seen: beginner-clear, rookie-cup-clear, novice; Ryo beaten)", () =>
             {
                 var p = Fresh(1);
                 p.Seen.Add("beginner-clear"); p.Seen.Add("rookie-cup-clear"); p.Seen.Add("novice");
                 p.Wins["rookie-ryo"] = 1;
                 return p;
-            }, p => PrizesTo(3).Concat(new[] { "rookie-ryo|classic", "rookie-ryo|warriors" }.Select(k => RecipeBook.KeptPrefix + k)).ToHashSet())); // Ryo's two pairings
+            }, p => PrizesTo(3).Concat(new[] { "rookie-ryo|classic", "rookie-ryo|classic-2011", "rookie-ryo|warriors" }.Select(k => RecipeBook.KeptPrefix + k)).ToHashSet())); // Ryo's pairings (warriors through its was: line)
             // An old cycle-0 save that cleared the Gauntlet before Fall Format and October 2026 were inserted: their clear scenes unseen.
             var inserted = new[] { "Expert Series: Fall Format", "Master League: October 2026" };
             Profile OldGauntlet(int cycle)
@@ -502,7 +503,9 @@ public static class ChampionsTest
                 circuits.Migrate(back);
                 back.Save(path, backup: false);
                 bool same = bytes.SequenceEqual(File.ReadAllBytes(path));
-                bool agrees = qGained.SetEquals(gained.Where(k => !fromSwaps.Contains(k)));
+                // MigrateChampion alone gives every key but the swap-restored ones; a former recipe that is also met elsewhere (Vera's
+                // warriors: a was: line and a Tag Night pairing, JAK-186) comes from both, so it may be in qGained too.
+                bool agrees = qGained.IsSubsetOf(gained) && gained.Except(qGained).All(fromSwaps.Contains);
                 var extra = gained.Except(want).ToList();
                 var lacking = want.Except(gained).ToList();
                 Check($"migration, {name}: exactly the listed keys ({gained.Count}: {string.Join(", ", gained.Where(k => !k.StartsWith("recipekept:")).OrderBy(k => k).Take(6))}"
@@ -665,8 +668,8 @@ public static class ChampionsTest
             Check($"Brask beaten once: a champion lap offers [{string.Join(", ", champChoices)}] (his first match's champion deck, ChampionDeckOf {circuits.ChampionDeckOf(champOne, brask)}) "
                   + $"at skill {champSkill:0.00} (the roster's {brask.Skill:0.00}); cycle 0 [{string.Join(", ", firstChoices)}] at {firstSkill:0.00}",
                 champChoices.SequenceEqual(wantChamp) && braskChampion.Length > 0 && circuits.ChampionDeckOf(champOne, brask) == braskChampion
-                && Math.Abs(champSkill - Circuits.ChampionSkill) < 1e-9 && brask.Skill < Circuits.ChampionSkill && brask.Skill == skills["brask"]
-                && firstChoices.SequenceEqual(new[] { brask.Decks[0] }) && firstSkill == brask.Skill);
+                && Math.Abs(champSkill - Circuits.ChampionSkill) < 1e-9 && brask.Skill == skills["brask"]
+                && firstChoices.SequenceEqual(new[] { brask.Decks[0] }) && firstSkill == Personality.FullSkill);
             var keptKey = "recipekept:" + RecipeBook.Key("brask", "gadgets");
             var bondChamp = Partnered(1, true, 3); bondChamp.Unlocks.Add(keptKey);
             var bondFirst = Partnered(0, false, 3); bondFirst.Unlocks.Add(keptKey);
@@ -701,10 +704,10 @@ public static class ChampionsTest
             string gift = brask.Signature.Length > 0 ? $"bond {TagPartners.SharpBond}: their {brask.Signature}" : "";
             var bondLines = new List<(int wins, string want)>
             {
-                (1, $"beaten 1x · champion's deck, full strength · 2 more wins: pick their deck · bond {TagPartners.DeckBond}: one trade{(gift.Length > 0 ? " · " + gift : "")}"),
-                (2, $"beaten 2x · champion's deck, full strength · 1 more win: pick their deck · bond {TagPartners.DeckBond}: one trade{(gift.Length > 0 ? " · " + gift : "")}"),
-                (3, $"beaten 3x · champion's deck, full strength · bond: any deck you've beaten them with{(gift.Length > 0 ? " · " + gift : "")}"),
-                (5, "beaten 5x · champion's deck, full strength · bond: any deck you've beaten them with"),
+                (1, $"beaten 1x · champion's deck · 2 more wins: pick their deck · bond {TagPartners.DeckBond}: one trade{(gift.Length > 0 ? " · " + gift : "")}"),
+                (2, $"beaten 2x · champion's deck · 1 more win: pick their deck · bond {TagPartners.DeckBond}: one trade{(gift.Length > 0 ? " · " + gift : "")}"),
+                (3, $"beaten 3x · champion's deck · bond: any deck you've beaten them with{(gift.Length > 0 ? " · " + gift : "")}"),
+                (5, "beaten 5x · champion's deck · bond: any deck you've beaten them with"),
             };
             var badBonds = bondLines.Where(x => TagPartners.Bond(brask, Partnered(1, true, x.wins)) != x.want)
                 .Select(x => $"{x.wins}: \"{TagPartners.Bond(brask, Partnered(1, true, x.wins))}\"").ToList();
@@ -719,8 +722,8 @@ public static class ChampionsTest
             var ilseFirst = Fresh(0); ilseFirst.Wins["ilse"] = 1;
             string ilseBond = TagPartners.Bond(ilseP, ilseChamp);
             double ilseSkill = TagPartners.Playing(ilseP, ilseChamp).Skill;
-            Check($"a guest-only partner (Ilse, in no match: {guestOnly}) on a champion save gets the first-lap Bond line (\"{ilseBond}\") and skill {ilseSkill:0.00} (the roster's {ilseP.Skill:0.00})",
-                guestOnly && ilseBond == TagPartners.Bond(ilseP, ilseFirst) && ilseBond.Contains("champion's deck") == Br("guestpartner") && ilseSkill == ilseP.Skill
+            Check($"a guest-only partner (Ilse, in no match: {guestOnly}) on a champion save gets the first-lap Bond line (\"{ilseBond}\") and the first lap's full strength, skill {ilseSkill:0.00} (the roster's {ilseP.Skill:0.00})",
+                guestOnly && ilseBond == TagPartners.Bond(ilseP, ilseFirst) && ilseBond.Contains("champion's deck") == Br("guestpartner") && ilseSkill == TagPartners.Playing(ilseP, ilseFirst).Skill && ilseSkill == Personality.FullSkill
                 && TagPartners.DeckChoices(ilseP, circuits, ilseChamp, yourDecks).SequenceEqual(TagPartners.DeckChoices(ilseP, circuits, ilseFirst, yourDecks)));
         }
         finally

@@ -5,8 +5,8 @@ aggression: 0.7
 caution: 0.35
 patience: 0.4
 spending: 0.7
-skill: 0.82
-decks: unchained
+skill: 1.0
+decks: unchained, salamangreat
 intro: I break my own cards to break yours.
 win: Unchained, unstoppable.
 lose: Shackled again. Well played.
