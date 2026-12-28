@@ -5,7 +5,7 @@ aggression: 0.7
 caution: 0.35
 patience: 0.4
 spending: 0.7
-skill: 0.92
+skill: 1.0
 decks: drytron
 intro: ATK-based Rituals. Levels are a suggestion.
 win: Herald of Ultimateness negates your last hope.

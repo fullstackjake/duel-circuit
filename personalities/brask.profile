@@ -5,8 +5,8 @@ aggression: 0.8
 caution: 0.3
 patience: 0.2
 spending: 0.6
-skill: 0.4
-decks: warriors, gadgets
+skill: 1.0
+decks: warriors, gadgets, fury-from-the-deep
 intro: Line up, soldier! We charge on my signal!
 win: That's how a frontline does it!
 lose: Retreat and regroup... you've earned my respect.

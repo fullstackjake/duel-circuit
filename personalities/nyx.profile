@@ -5,7 +5,7 @@ aggression: 0.45
 caution: 0.5
 patience: 0.75
 spending: 0.55
-skill: 0.92
+skill: 1.0
 decks: zombies
 intro: Everything you destroy comes back to me eventually.
 win: Rest now. I'll keep your cards company.

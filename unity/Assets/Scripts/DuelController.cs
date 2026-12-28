@@ -1841,7 +1841,7 @@ namespace YgoCampaign.Game
             if (_campaign.TagStartBlocked(cup, match) is string blocked) { _campaignScreen.Open(TagGateMessage(cup, blocked)); return; }
             var (lead, second) = _campaign.Circuits.TagOpponents(_campaign.Profile!, cup, match);
             var partner = _roster.FindIndex(p => p.Id == partnerId);
-            // The deck they bring and how sharply they play follow your bond with them (TagPartners).
+            // The deck they bring follows your bond with them (TagPartners); every partner plays at full strength, as every CPU.
             var partnerDeck = _campaign.PartnerDeck(_roster[partner]);
             _loanerCircuit = _campaign.Circuits.TagCups[cup].After;
             var lineup = new TagLineup
@@ -2347,6 +2347,14 @@ namespace YgoCampaign.Game
         private TagSetupScreen _tagSetup = null!;
         /// <summary>Tag duels: each team's partner (by team).</summary>
         private Personality[] _partners = Array.Empty<Personality>();
+        /// <summary>
+        /// The personality each CPU seat of the duel running was given (by its salt: 0 and 1 the seats, 2 and 3 the tag partners;
+        /// null for a seat a person, a lesson or a show plays): <see cref="Personality.AtFullStrength"/>'s copy, not the roster's.
+        /// For the checks (-championscheck row 1b).
+        /// </summary>
+        private readonly Personality?[] _seatedStyles = new Personality?[4];
+        /// <summary>For -championscheck's mutant (`-championsmutant rawseat`): the seats get the raw profile, as before JAK-186.</summary>
+        internal static bool DebugRawSeat;
         private TagSeat[] _tagSeats = Array.Empty<TagSeat>();
 
         /// <summary>A team's name: the duelist, or "lead & partner" in a tag duel.</summary>
@@ -2748,17 +2756,23 @@ namespace YgoCampaign.Game
             _reactions.Reset((int)recipe.Settings.StartingLP, (int)recipe.Settings.StartingLP);
             // The headliners' show: which seats are headliners', their routes watched as their bots are made (DuelController.Show).
             ResetShow();
+            Array.Clear(_seatedStyles, 0, _seatedStyles.Length); // this duel's seats (Character) fill it again
             // The deck a bot plays by: a loaner, a custom loaner or a deck built from a recipe by its recipe (its playbook).
             static string PlaysAs(Deck d) => Playbooks.RecipeOf(d);
+            // Every CPU seat, in every mode, plays at full strength (owner rule, JAK-186): the seat gets
+            // style.AtFullStrength() (a copy at skill 1.0, the roster's profile untouched), and PlansAhead and KnowsDeck are
+            // read from it. (-championsmutant rawseat seats the raw profile, for -championscheck's row 1b only.)
             IDuelist Character(Personality style, string deckName, int salt)
             {
-                var book = style.PlansAhead || style.KnowsDeck ? Playbooks.ForDeck(deckName) : null;
+                var seated = DebugRawSeat ? style : style.AtFullStrength();
+                if (salt >= 0 && salt < _seatedStyles.Length) _seatedStyles[salt] = seated;
+                var book = seated.PlansAhead || seated.KnowsDeck ? Playbooks.ForDeck(deckName) : null;
                 WatchRoutes(salt, book, context); // a headliner's route signals, for the show
-                if (!style.PlansAhead)
-                    return new SmartDuelist(style.Name, seed * 4 + salt, context, personality: style, playbook: book);
-                return new SmartDuelist(style.Name, seed * 4 + salt, context, personality: style,
+                if (!seated.PlansAhead)
+                    return new SmartDuelist(seated.Name, seed * 4 + salt, context, personality: seated, playbook: book);
+                return new SmartDuelist(seated.Name, seed * 4 + salt, context, personality: seated,
                     playbook: book,
-                    planner: new TurnPlanner(recipe, answers, style, () => Playbooks.ForDeck(deckName)));
+                    planner: new TurnPlanner(recipe, answers, seated, () => Playbooks.ForDeck(deckName)));
             }
             IDuelist Bot(int seat) => _showDuel?.Bot?.Invoke(seat, context)
                                       ?? (lesson != null && seat == 1 ? lesson.Gus(_cardPack!) : Character(_players[seat], PlaysAs(decks[seat]), seat));
@@ -2767,12 +2781,12 @@ namespace YgoCampaign.Game
             _qaAdvisor = null;
             if (_qaPlaying && _human != null)
             {
-                var style = QaStyle();
+                var qaStyle = QaStyle().AtFullStrength(); // the best planner on the roster, at full strength as every CPU seat
                 var yourDeck = PlaysAs(decks[0]);
                 // It looks ahead in tag duels too, as the tag CPUs and the wall study's stand-in do (the planner replays the
                 // tag recipe); without it the stand-in won 52% where the study measured 70% (Expert Tag Cup 1).
-                _qaAdvisor = new SmartDuelist("You", seed * 4 + 5, context, personality: style, playbook: Playbooks.ForDeck(yourDeck),
-                    planner: new TurnPlanner(recipe, answers, style, () => Playbooks.ForDeck(yourDeck)));
+                _qaAdvisor = new SmartDuelist("You", seed * 4 + 5, context, personality: qaStyle, playbook: Playbooks.ForDeck(yourDeck),
+                    planner: new TurnPlanner(recipe, answers, qaStyle, () => Playbooks.ForDeck(yourDeck)));
             }
             if (tag != null)
             {
@@ -3862,6 +3876,11 @@ namespace YgoCampaign.Game
             yield return Shot("starters-option");
             _campaign.Start(CampaignState.Starters[1]); // Warrior's Charge: Reinforcement of the Army is limited by 2011
             var profile = _campaign.Profile!;
+            // Gus's Scorebook scenes are the career check's, as in the alley check: "scorebook" comes with the save's first
+            // accomplishment or its third counted duel. With Ryo at full strength (JAK-186) the scripted duel against him is a loss,
+            // so it came with the Tag Cup's duel and stayed open over the board, keeping the guest results away. Marked seen.
+            foreach (var bookScene in _story.Scenes.Where(bs => bs.Trigger == "scorebook" || bs.Trigger == "careertrophy" || bs.Trigger == "careerbackfill"))
+                Story.MarkSeen(profile, bookScene);
             Report($"starter deck {profile.Deck} is a legal campaign deck ({profile.Collection.Total} cards, {profile.Dp} DP)",
                 _library.IsCampaign(profile.Deck) && _campaign.Problems(_library.Load(profile.Deck)).Count == 0);
             Report("every card in the starter collection is at most 3 copies", profile.Collection.Codes.All(c => profile.Collection.Count(c) <= 3));

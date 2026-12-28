@@ -5,7 +5,7 @@ aggression: 0.75
 caution: 0.35
 patience: 0.35
 spending: 0.7
-skill: 0.9
+skill: 1.0
 decks: radiant-typhoon
 intro: Set all the backrow you like. The typhoon takes it all.
 win: Swept clean. The storm moves on.

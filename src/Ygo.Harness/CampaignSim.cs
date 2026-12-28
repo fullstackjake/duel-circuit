@@ -440,6 +440,8 @@ public static class CampaignSim
     private static int Play(ICardDataProvider cards, IScriptProvider scripts, Deck mine, Deck theirs, Personality pilot, Personality opponent, int gameSeed,
         List<DuelTally>? tallies = null)
     {
+        // The CPU as the game seats it: full strength (JAK-186), or the profile's own skill under --profile-skill.
+        opponent = opponent.AtFullStrength();
         bool meFirst = (gameSeed & 1) == 0;
         var decks = meFirst ? new[] { mine, theirs } : new[] { theirs, mine };
         var recipe = new DuelRecipe { Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)gameSeed }, Deck0 = decks[0], Deck1 = decks[1] };

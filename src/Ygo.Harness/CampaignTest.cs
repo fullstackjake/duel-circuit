@@ -67,6 +67,13 @@ public static class CampaignTest
         Check($"card shop eras never go backwards ({string.Join(", ", shopYears.Distinct())})", shopYears.Zip(shopYears.Skip(1), (a, b) => b >= a).All(x => x));
         var deckNames = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories).Select(Path.GetFileNameWithoutExtension).ToHashSet();
         Check("every match's deck exists", circuits.All.All(c => c.Matches.All(m => deckNames.Contains(m.Deck))));
+        // A `was:` line records a swap: it must name a match that exists and a pairing that match no longer plays (JAK-186: a
+        // match put back to its old deck while its was: line stays would keep a "former" recipe the match still unlocks).
+        var badWas = circuits.All.SelectMany(c => c.Former.Where(f => f.Match < 0 || f.Match >= c.Matches.Count
+                || (c.Matches[f.Match].Character.Id == f.Was.Character.Id && c.Matches[f.Match].Deck == f.Was.Deck))
+            .Select(f => $"{c.Name} {f.Match + 1}: {f.Was.Character.Id} {f.Was.Deck}")).ToList();
+        Check($"every was: line names a match and a pairing it no longer plays ({circuits.All.Sum(c => c.Former.Count)} lines; bad: {(badWas.Count == 0 ? "none" : string.Join(", ", badWas))})",
+            badWas.Count == 0);
         Check($"{circuits.TagCups.Count} Tag Cups, each with 3 tag matches, opening after a circuit, decks that exist",
             circuits.TagCups.Count == 7 && circuits.TagCups.All(t => t.Matches.Count == 3 && t.After >= 0
                 && t.Matches.All(m => deckNames.Contains(m.lead.Deck) && deckNames.Contains(m.partner.Deck))));
@@ -494,15 +501,15 @@ public static class CampaignTest
         var half = circuits.RecordTag(tagger, 0, 0, 0, loaner: true);
         Check($"a tag win with a loaner pays half ({half.Summary} against {full.Summary})",
             half.Dp == (int)Math.Round(full.Dp * Loaners.DpShare) && half.Summary.Contains("loaner"));
-        // Partner bonds: more wins against someone, more decks to bring and sharper play.
+        // Partner bonds: more wins against someone, more decks to bring; full strength whatever the bond (JAK-186).
         var brask = roster.First(p => p.Id == "brask");
         var fresh = Profile.New(starter, cards, printings);
         fresh.Wins["brask"] = 1;
         var bonded = TagPartners.DeckChoices(brask, circuits, tagger, Array.Empty<string>());
         Check($"a partner beaten once brings their first deck ({string.Join(", ", TagPartners.DeckChoices(brask, circuits, fresh, Array.Empty<string>()))}); "
-              + $"beaten {tagger.WinsAgainst("brask")}x, any deck you beat them with ({string.Join(", ", bonded)}) and plays sharper",
+              + $"beaten {tagger.WinsAgainst("brask")}x, any deck you beat them with ({string.Join(", ", bonded)}); full strength both times",
             TagPartners.DeckChoices(brask, circuits, fresh, Array.Empty<string>()).SequenceEqual(new[] { brask.Decks[0] })
-            && bonded.Count >= 2 && TagPartners.Playing(brask, tagger).Skill >= TagPartners.SharpSkill && TagPartners.Playing(brask, fresh) == brask);
+            && bonded.Count >= 2 && TagPartners.Playing(brask, tagger).Skill == Personality.FullSkill && TagPartners.Playing(brask, fresh).Skill == Personality.FullSkill);
         var kit = roster.FirstOrDefault(p => p.Id == TagPartners.ShopRegularId);
         var kitLent = kit == null ? new List<string>() : TagPartners.DeckChoices(kit, circuits, fresh, new[] { fresh.Deck, "my other deck" });
         var kitOwn = kit == null ? new List<string>() : TagPartners.DeckChoices(kit, circuits, fresh, new[] { fresh.Deck });
@@ -545,10 +552,11 @@ public static class CampaignTest
             scoutProblems.AddRange(report.Build.Where(b => !cardNames.Contains(b)).Select(b => $"{report.Deck}: no card named {b}"));
             if (report.Turn is not ("" or "first" or "second")) scoutProblems.Add($"{report.Deck}: turn '{report.Turn}'");
         }
+        // Exempt: the early guests' decks (Ines's stall-burn and Gus's classic beside her since JAK-186; Nocturne's).
         var wallDecks = circuits.TagCups.Where(c => c.Name.StartsWith("Expert") || c.Name.StartsWith("Master"))
             .SelectMany(c => c.Matches.SelectMany(m => new[] { m.lead.Deck, m.partner.Deck }))
             .Concat(guests.All.SelectMany(g => g.HasTag ? g.Decks.Append(g.PartnerDeck) : g.Decks)).Distinct()
-            .Where(d => scouting.Written.All(r => r.Deck != d) && d != "goat-control" && d != "stall-burn" && d != "hat" && d != "altergeist").ToList();
+            .Where(d => scouting.Written.All(r => r.Deck != d) && d != "goat-control" && d != "stall-burn" && d != "classic" && d != "hat" && d != "altergeist").ToList();
         Check($"{scouting.Written.Count} scouting reports, each card to watch is in its deck and each card to build with exists ({string.Join("; ", scoutProblems.Take(6))})", scoutProblems.Count == 0);
         Check($"every deck at the late walls has a written report (missing: {string.Join(", ", wallDecks)})", wallDecks.Count == 0);
         // A written report is late-era advice: none reaches a deck an early (Beginner or Novice) match plays unless it was
@@ -1011,6 +1019,8 @@ public static class CampaignTest
         // The concede loop (JAK-56, docs/dev/CONCEDE-FIX-SPEC-2026-12-01.md): a conceded loss pays no DP and no EXP in every mode.
         failures += ConcedeTest.Run(cards, root, printings, roster, circuits, library, guests, starter);
         failures += StoryPlacesTest.Run(cards, root, library);
+        // Full strength everywhere (JAK-186, docs/dev/FULL-STRENGTH-SPEC-2026-12-27.md stage 1): every CPU seat at skill 1.0.
+        failures += FullStrengthTest.Run(cards, root, printings, roster, circuits, library, guests, starter);
         // Find in packs (docs/dev/EDITOR-BUNDLE-SPEC-2026-11-28.md, Part E): one card's odds in a pack, and the packs that hold it.
         failures += FindInPacksChecks(cards, root, printings, catalog, circuits, starter);
         // The climb (docs/dev/THE-CLIMB-SPEC-2026-11-20.md, Part E): repeat pay, billed finals, former recipes, deck stars.
@@ -2098,8 +2108,10 @@ public static class CampaignTest
         var ilse = guests.All.FirstOrDefault(g => g.Character.Id == "ilse");
         if (vera == null || ilse == null) { Check("Vera (and Ilse) are special guests", false); return; }
         // 1. Her entry: her circuit deck, one on one, after the final, the same prize as Ilse (the same milestone), the sixth row.
-        var circuitDecks = circuits.All.SelectMany(c => c.Matches).Where(m => m.Character.Id == "vera").Select(m => m.Deck).Distinct().ToList();
-        Check($"Vera parses: plays {string.Join(", ", vera.Decks)} (her circuit decks: {string.Join(", ", circuitDecks)}), {(vera.HasTag ? "a partner" : "no partner")}, unlock \"{vera.Unlock}\", "
+        // Her circuit decks, with the ones a deck swap (was:) took out of the circuits (JAK-186: warriors became classic and
+        // dinosaurs-rage; her guest keeps the warriors deck a save met her with).
+        var circuitDecks = circuits.All.SelectMany(c => c.Matches.Concat(c.Former.Select(f => f.Was))).Where(m => m.Character.Id == "vera").Select(m => m.Deck).Distinct().ToList();
+        Check($"Vera parses: plays {string.Join(", ", vera.Decks)} (her circuit decks, before and after a swap: {string.Join(", ", circuitDecks)}), {(vera.HasTag ? "a partner" : "no partner")}, unlock \"{vera.Unlock}\", "
               + $"prize {vera.Prize:N0} (Ilse's {ilse.Prize:N0}); guest {guests.All.ToList().IndexOf(vera) + 1} of {guests.All.Count}",
             vera.Decks.SequenceEqual(new[] { "warriors" }) && circuitDecks.Contains("warriors") && !vera.HasTag && vera.Unlock == "final" && vera.Prize == ilse.Prize
             && guests.All.Count == 6 && guests.All.Last() == vera);

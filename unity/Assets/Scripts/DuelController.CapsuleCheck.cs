@@ -423,8 +423,11 @@ namespace YgoCampaign.Game
             var live10 = Saved()?.Capsule.Live;
             bool quitWarns = _menu.QuitLoses();
             bool dueling = _capsuleDuel != null && _runner != null && !screen.CapsuleShown && Saved()?.LiveDuel == null && CampaignDuelLive;
-            bool versus = _players.Length > 1 && _players[1].Id == seat10.Opponent.Id && Math.Abs(_players[1].Skill - Capsules.Skill) < 1e-9;
-            Report($"10. Duel!: a real capsule duel against {seat10.Opponent.Name} (skill {(_players.Length > 1 ? _players[1].Skill : -1)}), live in the save as capsulelive {live10}, never as Profile.LiveDuel ({dueling}); the menu's Quit warns the round is lost ({quitWarns})",
+            // The live seat (what the duel's CPU was given, DuelController.Character) at Capsules.Skill, full strength.
+            var seated10 = _seatedStyles[1];
+            bool versus = _players.Length > 1 && _players[1].Id == seat10.Opponent.Id && Math.Abs(_players[1].Skill - Capsules.Skill) < 1e-9
+                          && seated10 != null && seated10.Id == seat10.Opponent.Id && seated10.Skill == Capsules.Skill && Capsules.Skill == Ygo.Engine.AI.Personality.FullSkill;
+            Report($"10. Duel!: a real capsule duel against {seat10.Opponent.Name} (skill {(_players.Length > 1 ? _players[1].Skill : -1)}, the live seat {seated10?.Skill ?? -1:0.00}), live in the save as capsulelive {live10}, never as Profile.LiveDuel ({dueling}); the menu's Quit warns the round is lost ({quitWarns})",
                 live10 != null && dueling && versus && quitWarns);
             _lastCapsuleResult = null;
             ConcedeDuel();

@@ -1130,7 +1130,7 @@ public static class RoadTest
                 var bondBefore = TagPartners.Bond(kit, p);
                 Check($"before Rank 10 (ranks 0-9 cleared) Kit's choices are as they were: lent [{lentBefore}], with no other deck [{noneBefore}], bond \"{bondBefore}\"",
                     !TagPartners.HasOwnDeck(p) && lentBefore == "my other deck" && noneBefore == synchron && TagPartners.DeckFor(kit, circuits, p, none) == synchron
-                    && bondBefore == "plays at full strength: one of your other decks, or any recipe you've unlocked");
+                    && bondBefore == "plays one of your other decks, or any recipe you've unlocked");
 
                 // Clearing Rank 10 for real (RoadPlay.RecordDuel with CardUnlocks) gives Kit the deck, and moves no DP.
                 var q = Vet();

@@ -5,7 +5,7 @@ aggression: 0.35
 caution: 0.65
 patience: 0.7
 spending: 0.35
-skill: 0.9
+skill: 1.0
 decks: power-patron
 intro: Every patron has a price. Mine is your whole board.
 win: A good investment, as always.

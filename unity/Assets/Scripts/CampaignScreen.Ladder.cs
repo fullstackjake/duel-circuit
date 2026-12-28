@@ -81,7 +81,7 @@ namespace YgoCampaign.Game
                 Sounds.Play("click");
                 _selectedLibrary = LadderShelf;
                 _status.text = open
-                    ? "<b>The Champion's Ladder</b>: one duel a rung, every holder at full strength. Beat the holder above you to take their rung."
+                    ? "<b>The Champion's Ladder</b>: one duel a rung, each holder on their own deck. Beat the holder above you to take their rung."
                     : $"<b>The Champion's Ladder</b>: locked. {ladder.LockReason(profile, _state.Library)}.";
                 Refresh();
             }, style: HoverStyle.Tile);
@@ -109,7 +109,7 @@ namespace YgoCampaign.Game
 
             var title = Ui.Text(Ui.Box(_detail, 30, 12, 700, 46), "THE CHAMPION'S LADDER", TextRole.Title, T.LibraryGold, TextAnchor.MiddleLeft);
             Typography.Strong(title);
-            Ui.Text(Ui.Box(_detail, 30, 56, 940, 24), "Past the binders. One duel a rung: beat the holder above you to take theirs. Every holder plays at full strength.",
+            Ui.Text(Ui.Box(_detail, 30, 56, 940, 24), "Past the binders. One duel a rung: beat the holder above you to take theirs. Every holder plays their own deck.",
                 TextRole.Caption, T.TextMuted, TextAnchor.MiddleLeft);
             var standing = !open ? $"<color={T.WarnHex}>Locked: {ladder.LockReason(profile, library)}.</color>"
                 : top ? $"<color={T.GoldHex}>Top: You.</color> Challenge any rung again: +{Ladder.RepeatWinDp} DP a win."

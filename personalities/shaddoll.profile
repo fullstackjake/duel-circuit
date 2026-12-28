@@ -5,7 +5,7 @@ aggression: 0.5
 caution: 0.5
 patience: 0.55
 spending: 0.5
-skill: 0.92
+skill: 1.0
 decks: shaddoll
 intro: Summon from your Extra Deck. Please. I'm begging you.
 win: Construct and Winda send their regards.

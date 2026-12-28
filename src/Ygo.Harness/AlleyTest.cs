@@ -1456,7 +1456,7 @@ public static partial class AlleyTest
                 var penny = BackAlley.Lineup(p, data, dumpster, ctx)[0];
                 var who = BackAlley.PersonalityOf(penny, ctx);
                 seatOk = penny.Character == BackAlley.PennyId && penny.Kind == "regular" && penny.Binder == BackAlley.PennyId && penny.Handle == "Penny" && penny.Base == pennyDeck
-                         && penny.Added.Count == Alley.SplashSize(e, pennyDeck, curation) && Math.Abs(penny.Skill - e.Skill) < 1e-9 && who.Name == "Penny" && who.Id == BackAlley.PennyId
+                         && penny.Added.Count == Alley.SplashSize(e, pennyDeck, curation) && penny.Skill == Personality.FullSkill && who.Skill == Personality.FullSkill && who.Name == "Penny" && who.Id == BackAlley.PennyId
                          && DeckRules.Validate(BackAlley.DeckOf(penny, ctx), s.List, cards).Count == 0;
                 var kuriboh = Ante.Next(p, BackAlley.PennyId, ctx);
                 stakeOk = kuriboh != null && kuriboh.Code == Ante.PennyCard && kuriboh.Flag == Ante.PennyFlag && kuriboh.Rarity == Rarity.Common && kuriboh.Grade == 4 && kuriboh.Slab == 0
@@ -1509,7 +1509,7 @@ public static partial class AlleyTest
             // when the table has a second unbeaten ready headliner to seat (Dumpster Row: Yata Mags and Return Rook).
             bool hasWildcard = data.Tables[dumpster].Headliners.Count(id => data.FindHeadliner(id) is { Ready: true }) >= 2;
             double pennyTarget = AlleyEconomy.PennyChance * (1 - (hasWildcard ? AlleyEconomy.WildcardChance / 3 : 0));
-            Check($"Penny: seat 1 (her warriors, a full Dumpster Row splash, skill {e.Skill}, her own name), her binder one {stakeSays} (under the {AlleyEconomy.StreetStake} stake: "
+            Check($"Penny: seat 1 (her warriors, a full Dumpster Row splash, full strength (the event's old skill {e.Skill} ignored), her own name), her binder one {stakeSays} (under the {AlleyEconomy.StreetStake} stake: "
                   + $"nothing of yours held, a loss costs nothing and raises no antelose or firstturn); beating her wins it (Paid 0) and raises pennywin once; the next night, a fresh "
                   + $"one; she sits {share:P1} of {Nights} nights (target {pennyTarget:P1} ± 2%: {AlleyEconomy.PennyChance:P0}{(hasWildcard ? $", less the wildcard's seat-1 nights" : "")}), "
                   + $"always at seat 1 ({notSeat1} not) [{string.Join("", new[] { seatOk, stakeOk, lossOk, winOk, nextOk }.Select(b => b ? "y" : "n"))}]",

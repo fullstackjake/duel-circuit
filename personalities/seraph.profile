@@ -5,7 +5,7 @@ aggression: 0.6
 caution: 0.5
 patience: 0.5
 spending: 0.6
-skill: 0.95
+skill: 1.0
 decks: light-and-darkness
 intro: I only stop for duelists people talk about. Lately, they talk about you.
 win: Light and dark. Balance.

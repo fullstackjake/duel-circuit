@@ -16,6 +16,9 @@ namespace YgoCampaign.Game
     /// scratch saves: a first lap (the panel, a row and the versus as before), a champion lap (the chip, the caption, the champion
     /// decks, the champion's bonus, the scene), a real duel won through its result (188 DP, no prize) with the CPU at skill 1.0,
     /// era-limited play under the Gauntlet's list, the New game help, a Tag Cup with a champion partner, and the No Limits gate.
+    /// Row 1b (JAK-186): an ordinary first-circuit duel seats Rookie Ryo at full strength (a copy at 1.00), on a check-made copy
+    /// of his profile at skill 0.3 (so it holds when every profile says 1.0); `-championsmutant rawseat` seats the raw profile, so
+    /// row 1b alone must fail.
     /// Each -championssave file (a copy of a real save) is loaded through the app's load path from a copy: it gains the keys, the
     /// Recipe Book stays open, and the file itself is read only (its SHA-256 before and after). Result lines: "champions check: ok/FAIL".
     /// </summary>
@@ -138,6 +141,12 @@ namespace YgoCampaign.Game
                 Application.Quit(1);
                 yield break;
             }
+            // `-championsmutant rawseat`: the duel's seats get the raw profile (DuelController.Character), so row 1b must fail.
+            var mutantArgs = Environment.GetCommandLineArgs();
+            int mutantAt = Array.IndexOf(mutantArgs, "-championsmutant");
+            string mutant = mutantAt >= 0 && mutantAt + 1 < mutantArgs.Length ? mutantArgs[mutantAt + 1] : "";
+            DebugRawSeat = mutant == "rawseat";
+            if (mutant.Length > 0) Debug.Log($"champions check: MUTANT {mutant}");
             CampaignScreen.HoldRoadInvite = true; // the Road's invite stays out of the screens under test
             speedIndex = Speeds.Length - 1; // 60 events/s: no animations to photograph, the duels only run to your first decision
             var circuits = _campaign.Circuits;
@@ -186,12 +195,48 @@ namespace YgoCampaign.Game
                     && quoteFinal == circuits.All[0].FinalLine && circuits.ChampionLine(profile, 0, 0) == "");
             }
 
+            // 1b (JAK-186). An ordinary first-circuit duel: the live seat plays at full strength (a copy at 1.00 that plans ahead and
+            // knows its deck) whatever the profile says. So that the row means something when every profile says 1.0, Ryo's slot in
+            // the app's roster list holds, for this duel only, a check-made copy of him at skill 0.3 (the slot is put back after;
+            // the profile object is never touched): the seat must be a copy at 1.00, and -championsmutant rawseat (the raw profile
+            // seated) fails it. Won through its end (Ryo concedes), which changes nothing the later rows read: they mark the whole
+            // lap won before New Game+.
+            {
+                var raw = circuits.All[0].Matches[0];
+                int slot = _roster.FindIndex(p => p.Id == raw.Character.Id);
+                var rosterRyo = _roster[slot];
+                double rosterSkill0 = rosterRyo.Skill;
+                var low = rosterRyo.Copy();
+                low.Skill = 0.3;
+                _roster[slot] = low;
+                try
+                {
+                    _campaignScreen.Open();
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    _campaignScreen.DebugTryDuel(0, 0);
+                    yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 5);
+                    yield return DuelFromVersus();
+                    yield return Shot("lap1-duel");
+                    var live = _seatedStyles[1];
+                    var given = _players.ElementAtOrDefault(1);
+                    bool dueling = YourTurnWaits() && _campaignMatch is { circuit: 0, match: 0 };
+                    Report($"1b. an ordinary first-circuit duel: the match hands the seat {given?.Name} at {given?.Skill:0.00} (a check-made copy: {ReferenceEquals(given, low)}); "
+                           + $"the live seat is {live?.Name} ({live?.Id}) at skill {live?.Skill:0.00}, planning ahead {live?.PlansAhead}, knowing its deck {live?.KnowsDeck}, "
+                           + $"a copy {live != null && !ReferenceEquals(live, given)}; the roster's {rosterRyo.Name} still at {rosterRyo.Skill:0.00}",
+                        dueling && ReferenceEquals(given, low) && live != null && live.Id == "rookie-ryo" && live.Skill == Personality.FullSkill
+                        && live.PlansAhead && live.KnowsDeck && !ReferenceEquals(live, low) && low.Skill == 0.3 && rosterRyo.Skill == rosterSkill0);
+                    yield return WinByConcede();
+                    yield return ContinueResults();
+                }
+                finally { _roster[slot] = rosterRyo; }
+            }
+
             // 6 (a cycle-0 save that never cleared the Gauntlet). The New game confirm: today's help and how to make it the Champion's Circuit.
             const string gateHelp = "<b>New Game+.</b> The circuits start over from the first one (and the shop's era with them), but you keep everything "
                                     + "you've earned: every card, your decks, DP, level and Card Tokens. Each cycle is counted (NG+1, NG+2...). "
                                     + "Clear the Tier 0 Gauntlet first to make it the Champion's Circuit.";
             const string championHelp = "<b>The Champion's Circuit.</b> The circuits start over, and every duelist brings one of the strongest decks in "
-                                        + "the game, at full strength. You keep every card, deck, DP, level and token. Prizes you've won don't pay again; "
+                                        + "the game. You keep every card, deck, DP, level and token. Prizes you've won don't pay again; "
                                         + "first wins pay a champion's bonus.";
             _campaignScreen.Open();
             _campaignScreen.OpenNewGame();
@@ -254,7 +299,7 @@ namespace YgoCampaign.Game
                 Report($"2. the panel: chip \"{chip}\", caption \"{_campaignScreen.DebugCaption}\", row 1 \"{row?.DeckLine}\" ({row?.Stars} stars), pay \"{row?.Pay}\", "
                        + $"quote \"{row?.Quote}\", prize \"{_campaignScreen.DebugPrizeLine}\"",
                     chip.StartsWith($"Level {profile.Level} · Champion's Circuit 1   ")
-                    && _campaignScreen.DebugCaption == "Champion's Circuit: every duelist brings a stronger deck, at full strength."
+                    && _campaignScreen.DebugCaption == "Champion's Circuit: every duelist brings a stronger deck."
                     && ng.Length > 0 && ng != raw.Deck && row != null && row.Deck == ng && row.DeckLine.StartsWith($"Deck: {_campaign.DeckTitle(ng)} · ")
                     && row.DeckLine.EndsWith(op.Character.StyleSummary) && op.Character.Skill == Circuits.ChampionSkill
                     && row.Stars == DeckStrength.StarsFor(_campaign.Ratings, ng) && row.Stars != DeckStrength.StarsFor(_campaign.Ratings, raw.Deck)
@@ -304,13 +349,14 @@ namespace YgoCampaign.Game
                 int dp0 = profile.Dp;
                 yield return DuelFromVersus();
                 yield return Shot("champion-duel");
-                var seat = _players.ElementAtOrDefault(1);
+                // The live seat (what the duel's CPU was given), at full strength as every seat is (JAK-186); the roster untouched.
+                var seat = _seatedStyles[1];
                 var rosterSkill = _roster.First(p => p.Id == raw.Character.Id).Skill;
                 var seatDeck = _pickDeck[1];
                 bool dueling = YourTurnWaits() && _campaignMatch is { circuit: 0, match: 0 };
                 Report($"4. the CPU seat: {seat?.Name} at skill {seat?.Skill:0.00} with {seatDeck}, the roster's {raw.Character.Name} still at {rosterSkill:0.00}",
                     dueling && seat != null && seat.Id == raw.Character.Id && seat.Skill == Circuits.ChampionSkill && rosterSkill == raw.Character.Skill
-                    && rosterSkill < Circuits.ChampionSkill && seatDeck == raw.NgPlusDeck && !ReferenceEquals(seat, _roster.First(p => p.Id == raw.Character.Id)));
+                    && seatDeck == raw.NgPlusDeck && !ReferenceEquals(seat, _roster.First(p => p.Id == raw.Character.Id)));
                 yield return WinByConcede();
                 yield return Shot("champion-results");
                 var results = _scenes.LastResults;
@@ -423,7 +469,7 @@ namespace YgoCampaign.Game
                 Report($"8. the Tag Cup panel: Brask \"{bond}\", their deck {shownDeck} (choices {string.Join(", ", choices)}; first lap {string.Join(", ", lapOneChoices)}); "
                        + $"Kit's {kitChoices.Count} choices (first {kitChoices.FirstOrDefault()}) at {kitSkill:0.00} as on a first lap; row 2 \"{tagRow?.DeckLine}\" \"{tagRow?.Pay}\"; prize \"{_campaignScreen.DebugPrizeLine}\"",
                     champDeck == circuits.All[0].Matches[1].NgPlusDeck && champDeck.Length > 0 && choices.FirstOrDefault() == champDeck && shownDeck == champDeck
-                    && lapOneChoices.FirstOrDefault() == brask.Decks[0] && bond.Contains("champion's deck, full strength")
+                    && lapOneChoices.FirstOrDefault() == brask.Decks[0] && bond.Contains("champion's deck") && !bond.Contains("full strength")
                     && kitChoices.SequenceEqual(kitChoices0) && kitSkill == kitSkill0 && kitBond == kitBond0
                     && tagRow != null && tagRow.Deck == ngLead.Deck + "+" + ngPartner.Deck && ngLead.Deck == circuits.TagCups[0].Matches[1].lead.NgPlusDeck
                     && tagRow.Pay == $"First win: +{circuits.ChampionWinDp(circuits.TagCups[0].After)} DP (champion's bonus)"
@@ -439,14 +485,17 @@ namespace YgoCampaign.Game
                 var tagSub = LastVersusSubtitle;
                 yield return DuelFromVersus();
                 yield return Shot("champion-tag-duel");
-                var partnerSeat = _partners.ElementAtOrDefault(0);
+                // The live seats (what the duel's CPUs were given: 2 your partner, 1 and 3 their team).
+                var partnerSeat = _seatedStyles[2];
+                var theirLead = _seatedStyles[1];
+                var theirPartner = _seatedStyles[3];
                 var lineup = _tag;
                 Report($"8. the tag duel (\"{tagSub}\"): Brask seats with {lineup?.Decks[1]} at skill {partnerSeat?.Skill:0.00} (roster {brask.Skill:0.00}); "
-                       + $"their team {_players.ElementAtOrDefault(1)?.Name} {lineup?.Decks[2]} at {_players.ElementAtOrDefault(1)?.Skill:0.00}, {_partners.ElementAtOrDefault(1)?.Name} {lineup?.Decks[3]} at {_partners.ElementAtOrDefault(1)?.Skill:0.00}",
+                       + $"their team {theirLead?.Name} {lineup?.Decks[2]} at {theirLead?.Skill:0.00}, {theirPartner?.Name} {lineup?.Decks[3]} at {theirPartner?.Skill:0.00}",
                     YourTurnWaits() && _campaignTag is { cup: 0, match: 1 } && tagSub == "Champion's Circuit · Tag match 2 of 3"
-                    && lineup != null && lineup.Decks[1] == champDeck && partnerSeat?.Id == "brask" && partnerSeat.Skill == Circuits.ChampionSkill && brask.Skill < Circuits.ChampionSkill
-                    && lineup.Decks[2] == ngLead.Deck && lineup.Decks[3] == ngPartner.Deck
-                    && _players.ElementAtOrDefault(1)?.Skill == Circuits.ChampionSkill && _partners.ElementAtOrDefault(1)?.Skill == Circuits.ChampionSkill);
+                    && lineup != null && lineup.Decks[1] == champDeck && partnerSeat?.Id == "brask" && partnerSeat.Skill == Circuits.ChampionSkill
+                    && !ReferenceEquals(partnerSeat, brask) && lineup.Decks[2] == ngLead.Deck && lineup.Decks[3] == ngPartner.Deck
+                    && theirLead?.Skill == Circuits.ChampionSkill && theirPartner?.Skill == Circuits.ChampionSkill);
                 yield return WinByConcede();
                 yield return Shot("champion-tag-results");
                 var tagResults = _scenes.LastResults;
@@ -577,11 +626,18 @@ namespace YgoCampaign.Game
                     var lost = openBefore.Where(k => !openAfter.Contains(k)).ToList();
                     var notBack = owed.Where(k => !openAfter.Contains(k)).ToList();
                     int keptKeys = loaded.Unlocks.Count(u => u.StartsWith(RecipeBook.KeptPrefix));
+                    // Every recipe open before carries a kept key, except a swapped match's new deck ("was:" line) the save won: that
+                    // one opens by the match's win (THE-CLIMB-SPEC, "the new recipe") and arrived after the keys were written.
+                    var swappedWon = new HashSet<string>(Enumerable.Range(0, circuits.All.Count).SelectMany(c => circuits.All[c].Former
+                        .Where(f => loaded.MatchWins.ContainsKey(Profile.MatchKey(c, f.Match)))
+                        .Select(f => circuits.Opponent(loaded, c, f.Match)).Select(o => RecipeBook.Key(o.Character.Id, o.Deck))));
+                    var unkept = openBefore.Where(k => !loaded.Unlocks.Contains(RecipeBook.KeptPrefix + k)).ToList();
+                    var unkeptBad = unkept.Where(k => !swappedWon.Contains(k)).ToList();
                     var clearedNoKey = Enumerable.Range(0, circuits.All.Count).Where(c => circuits.IsCleared(c, loaded) && !loaded.Unlocks.Contains(Circuits.PrizeKey(circuits.All[c]))).ToList();
                     bool gauntletSeen = loaded.Seen.Contains("gauntlet") || loaded.Seen.Contains("champion");
                     bool keys = loaded.Unlocks.Contains(Circuits.PrizesMigrated) && clearedNoKey.Count == 0
                                 && (!gauntletSeen || (loaded.Unlocks.Contains(Circuits.ChampionKey) && circuits.All.All(c => loaded.Unlocks.Contains(Circuits.PrizeKey(c)))));
-                    bool recipes = lost.Count == 0 && notBack.Count == 0 && keptKeys >= openBefore.Count
+                    bool recipes = lost.Count == 0 && notBack.Count == 0 && unkeptBad.Count == 0
                                    && (untouched.Cycle == 0 || (owed.Count > 0 && keptKeys > 0 && openAfter.Count > openBefore.Count));
                     int unlockCount = loaded.Unlocks.Count;
                     _campaign.Save();
@@ -591,12 +647,13 @@ namespace YgoCampaign.Game
                     var after = Hash();
                     Report($"7. {name} (cycle {loaded.Cycle}): prizes migrated {loaded.Unlocks.Contains(Circuits.PrizesMigrated)}, {loaded.Unlocks.Count(u => u.StartsWith("prize:"))} prize keys, "
                            + $"champion {loaded.Unlocks.Contains(Circuits.ChampionKey)} (champion lap {Circuits.IsChampionLap(loaded)}); Recipe Book {openBefore.Count} -> {openAfter.Count}, "
-                           + $"{keptKeys} kept, owed back {owed.Count} (missing {notBack.Count}: {string.Join(", ", notBack.Take(3))}), lost {lost.Count}; "
+                           + $"{keptKeys} kept ({unkept.Count - unkeptBad.Count} open by a swapped match's win, {unkeptBad.Count} unkept otherwise: {string.Join(", ", unkeptBad.Take(3))}), owed back {owed.Count} (missing {notBack.Count}: {string.Join(", ", notBack.Take(3))}), lost {lost.Count}; "
                            + $"a second load adds nothing {stable}; the source file unchanged {before == after} ({after.Substring(0, 12)})",
                         keys && recipes && stable && before == after);
                 }
             }
 
+            DebugRawSeat = false;
             Debug.Log($"champions check: done ({bad} failed)");
             Application.Quit();
         }

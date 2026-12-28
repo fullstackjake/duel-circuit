@@ -6,7 +6,7 @@ aggression: 0.4
 caution: 0.6
 patience: 0.7
 spending: 0.5
-skill: 0.6
+skill: 1.0
 intro: To your left, a duelist. To your right, a duelist. Mind the step, dear.
 win: Thirty years of tours, dear. I know how every story ends.
 lose: Well! That is going in the guidebook.

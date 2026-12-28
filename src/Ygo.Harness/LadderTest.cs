@@ -169,8 +169,14 @@ public static class LadderTest
         var opponents = allSeats.Select(Ladder.Opponent).ToList();
         Check($"every seat's opponent plays at skill 1.0 ({string.Join(", ", allSeats.Select(s => $"{s.Character.Id} {skillsBefore[s.Character.Id].Skill}"))} in their profiles)",
             opponents.All(o => o.Skill == 1.0));
+        // Every profile says skill: 1.0 since JAK-186 stage 3, so a seat below 1.0 is made here: a copy of Rhea at 0.5.
+        var probe = roster.First(p => p.Id == "rhea").Copy();
+        probe.Skill = 0.5;
+        var probeOpponent = Ladder.Opponent(new LadderSeat { Character = probe, Decks = { "thunder-dragon" }, Rung = 1 });
+        Check($"a seat whose character is at 0.5 still plays at 1.0 ({probeOpponent.Skill}), and its character is left at 0.5 ({probe.Skill})",
+            probeOpponent.Skill == 1.0 && probe.Skill == 0.5);
         Check("the roster's personalities are unchanged",
-            roster.All(p => skillsBefore[p.Id] == (p.Skill, p.Aggression, p.Caution, p.Patience, p.Spending)) && roster.First(p => p.Id == "rhea").Skill < 1.0);
+            roster.All(p => skillsBefore[p.Id] == (p.Skill, p.Aggression, p.Caution, p.Patience, p.Spending)));
 
         // ---- 6. Pay ----
         Console.WriteLine("\nPay:");

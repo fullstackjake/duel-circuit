@@ -567,7 +567,8 @@ public static class CapsuleSim
             int pilotSeat = pilotFirst ? 0 : 1;
             IDuelist Bot(int seat)
             {
-                var style = seat == pilotSeat ? new Personality { Id = "pilot", Name = "pilot", Skill = 1.0 } : cpu;
+                // The seat's CPU through the one seating rule (CapsulePlay.Opponent is at full strength already).
+                var style = seat == pilotSeat ? new Personality { Id = "pilot", Name = "pilot", Skill = 1.0 } : cpu.AtFullStrength();
                 var planner = new TurnPlanner(recipe, answers, style, () => null);
                 return new SmartDuelist(style.Name, seed * 2 + seat, context, null, style, null, planner);
             }

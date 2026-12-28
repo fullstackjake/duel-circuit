@@ -5,7 +5,7 @@ aggression: 0.75
 caution: 0.35
 patience: 0.35
 spending: 0.7
-skill: 0.92
+skill: 1.0
 decks: thunder-dragon
 intro: Twelve tag wins? Then you know how to share a field. Let's find out if you can hold one.
 win: That's how champions close.

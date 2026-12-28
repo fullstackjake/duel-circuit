@@ -285,8 +285,13 @@ namespace YgoCampaign.Game
             _scenes.Close();
 
 
-            // Q5: the final's first win (Ryo's Warriors, the starter's own deck): you own every card, so it isn't NEW.
+            // Q5: the final's first win with every card of its recipe owned: it isn't NEW. The final's deck was the starter's
+            // own (Ryo's Warriors) until JAK-186; now it's classic-2011, so the fixture hands the player its missing copies first.
             var finalRecipe = RecipeBook.All(circuits).First(r => r.Key == RecipeBook.Key(finalist.Id, c0.Matches[last].Deck));
+            if (_library.Load(finalRecipe.Deck) is Ygo.Engine.Deck finalDeck)
+                foreach (var w in AutoDeck.Wants(finalDeck, Ygo.Engine.DeckBuilding.Banlist.None, _cardPack!))
+                    if (profile.Collection.Owned(w.Key) < w.Value)
+                        profile.Collection.Add(w.Key, Ygo.Engine.Data.Rarity.Common, w.Value - profile.Collection.Owned(w.Key), CopySource.Shop, 0);
             bool finalOwned = _campaign.Printings is Ygo.Engine.Data.PrintingIndex px1 && RecipeBook.OwnsAll(_library.Load(finalRecipe.Deck), profile, px1, _cardPack!);
             var finalWin = circuits.Record(profile, 0, last, 0);
             ShowCampaignResults(0, last, finalWin, circuits.ShopYear(profile), 0, false, none);

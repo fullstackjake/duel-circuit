@@ -20,6 +20,8 @@ namespace Ygo.Engine.Campaign
         public int Seat;
         /// <summary>regular | headliner | authored | pool | champion (the last two: No Limits, a build drawn from the table's `pool:`, and its end chair).</summary>
         public string Kind = "", Character = "", Deck = "", Event = "";
+        /// <summary>The seat's `skill x` part: still read, so old data and mods load, but the game seats every CPU at full strength
+        /// (JAK-186: <see cref="Personality.EnforceFullStrength"/>); only the harness's --profile-skill plays it.</summary>
         public double Skill;
         /// <summary>The <see cref="Alley.BossOnly"/> cards this seat's authored deck may run (base codes).</summary>
         public HashSet<uint> Allow = new HashSet<uint>();
@@ -1237,7 +1239,13 @@ namespace Ygo.Engine.Campaign
             return (B(r) << 16) | (B(g) << 8) | B(b);
         }
 
-        /// <summary>Fills what isn't saved: skill, Elo and the binder key.</summary>
+        /// <summary>
+        /// A seat's skill as the game plays it: full strength (JAK-186), whatever the table, the seat line or the event says; the old
+        /// number (<paramref name="authored"/>) only under the harness's --profile-skill (<see cref="Personality.EnforceFullStrength"/> off).
+        /// </summary>
+        private static double Seated(double authored) => Personality.EnforceFullStrength ? Personality.FullSkill : authored;
+
+        /// <summary>Fills what isn't saved: skill (<see cref="Seated"/>), Elo and the binder key.</summary>
         private static void Complete(AlleyOpponent o, AlleyData data, AlleyContext ctx)
         {
             bool bracket = o.Table == BracketTable;
@@ -1254,7 +1262,7 @@ namespace Ygo.Engine.Campaign
                     bool closer = !bracket && spec == null && o.Seat == Matches;
                     // A headliner seat's stand-in ("else regular 0.97") plays at its own skill.
                     double standIn = spec != null && spec.Kind == "headliner" ? ElseSkill(spec) : 0;
-                    o.Skill = spec != null && spec.Skill > 0 ? spec.Skill : standIn > 0 ? standIn : closer ? 1.0 : e?.Skill ?? 0.7;
+                    o.Skill = Seated(spec != null && spec.Skill > 0 ? spec.Skill : standIn > 0 ? standIn : closer ? 1.0 : e?.Skill ?? 0.7);
                     o.Elo = Rating(o.Base) + (source?.SplashElo ?? 0);
                     // Penny keeps one binder across nights (her one Common); every other regular's goes with its night. A bracket has no ante.
                     o.Binder = bracket ? "" : o.Character == PennyId ? PennyId : $"regular:{o.Table}.{o.Seat}.{o.Night}";
@@ -1262,7 +1270,7 @@ namespace Ygo.Engine.Campaign
                 }
                 case "authored":
                 {
-                    o.Skill = spec?.Skill > 0 ? spec.Skill : 1.0;
+                    o.Skill = Seated(spec?.Skill > 0 ? spec.Skill : 1.0);
                     // A deck built for the alley shows its recipe's rating plus the splash gain of the table it opens from (rated
                     // or not); a roster deck seated as built (`as-built`) its own rating.
                     var deck = spec?.AsBuilt == true ? null : ctx.LoadDeck(o.Base);
@@ -1276,7 +1284,7 @@ namespace Ygo.Engine.Campaign
                     var h = data.FindHeadliner(o.Character);
                     var who = ctx.Roster.FirstOrDefault(p => p.Id == o.Character);
                     o.IsBuild = h?.IsBuild == true;
-                    o.Skill = who?.Skill ?? 1.0;
+                    o.Skill = Seated(who?.Skill ?? 1.0);
                     var deck = h != null ? ctx.LoadDeck(h.Deck) : null;
                     // A headliner playing its own route ("#recipe <id>") shows the rated deck its "#rating" names; a build its
                     // own anchored rating (peak-ratings.txt, merged into the ratings).
@@ -1499,7 +1507,9 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// Who they are: a regular is a copy of its base deck's owner (the roster character whose decks: lists it first;
         /// Balanced if none) as "alley-regular", named by the handle, titled by the table, at the seat's skill, with no lines
-        /// of its own (the alley-voice pools speak for it); a headliner or authored seat is its own character.
+        /// of its own (the alley-voice pools speak for it); a headliner or authored seat is its own character. Always at full
+        /// strength (<see cref="Personality.AtFullStrength"/>, JAK-186): the seat's skill is <see cref="Seated"/>'s, and a seat
+        /// loaded without its data is raised too.
         /// </summary>
         public static Personality PersonalityOf(AlleyOpponent o, AlleyContext ctx)
         {
@@ -1513,7 +1523,7 @@ namespace Ygo.Engine.Campaign
                 var her = penny.Copy();
                 if (o.Skill > 0) her.Skill = o.Skill;
                 her.Decks = new List<string> { o.Base };
-                return her;
+                return her.AtFullStrength();
             }
             if (o.Kind == "regular")
             {
@@ -1527,11 +1537,11 @@ namespace Ygo.Engine.Campaign
                 p.Lines = new Dictionary<string, List<string>>();
                 p.Decks = new List<string> { o.Base };
                 p.Ladder = 0;
-                return p;
+                return p.AtFullStrength();
             }
             var who = ctx.Roster.FirstOrDefault(p => p.Id == o.Character)?.Copy() ?? new Personality { Id = o.Character, Name = o.Handle, Skill = o.Skill };
             if (o.Skill > 0) who.Skill = o.Skill;
-            return who;
+            return who.AtFullStrength();
         }
 
         /// <summary>

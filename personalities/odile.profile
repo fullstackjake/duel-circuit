@@ -6,7 +6,7 @@ aggression: 0.5
 caution: 0.5
 patience: 0.5
 spending: 0.5
-skill: 0.7
+skill: 1.0
 intro: I'm only here for the slabs.
 win: Honest wear.
 lose: Honest wear.
