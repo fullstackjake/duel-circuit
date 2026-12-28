@@ -70,6 +70,9 @@ namespace YgoCampaign.Game
                 // `-albummutant ruledfit` (JAK-114): a tile name's words must also fit at whole pixels, so names shrink too early.
                 AlbumScreen.DebugRuledFit = AlbumMutant == "ruledfit";
                 if (AlbumScreen.DebugRuledFit) Debug.Log("album check: MUTANT \"ruledfit\" (a tile name's words must also fit at whole pixels)");
+                // `-albummutant widthonly` (JAK-210): a slab's label rows fitted by their width alone, so a line too tall is dropped.
+                CardText.DebugWidthOnly = AlbumMutant == "widthonly";
+                if (CardText.DebugWidthOnly) Debug.Log("album check: MUTANT \"widthonly\" (a slab's label rows fitted by width alone)");
                 if (AlbumMutant == "oldquote") Debug.Log("album check: MUTANT \"oldquote\" (the Find in packs rows expect the shelf price under the set's sink)");
             }
             yield return new WaitForSecondsRealtime(1.5f);
@@ -112,6 +115,15 @@ namespace YgoCampaign.Game
                 Application.Quit();
                 yield break;
             }
+            // `-slablabelsonly`: only JAK-210's slab label rows, then quit.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-slablabelsonly") >= 0)
+            {
+                yield return AlbumSlabLabelCheck(Report);
+                Debug.Log($"album check: done, {bad} failed");
+                yield return new WaitForSecondsRealtime(0.5f);
+                Application.Quit();
+                yield break;
+            }
             var keys = InputSystem.AddDevice<Keyboard>("AlbumCheckKeys");
             IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
             IEnumerator Press(params Key[] held)
@@ -137,6 +149,7 @@ namespace YgoCampaign.Game
             AlbumScreen.DebugNewSession();
             // ==== JAK-110 + JAK-53: grid tiles named with long single words (its own test save) ================================
             yield return AlbumLongNamesCheck(folder, Report);
+            yield return AlbumSlabLabelCheck(Report);
             AlbumScreen.DebugNewSession();
             // ==== JAK-43: page-turn sounds, the arrival sweep, the view kept, # tags, the shared Find in packs (own saves) =====
             yield return AlbumPolishCheck(folder, Report, keys);
@@ -960,6 +973,56 @@ namespace YgoCampaign.Game
             Debug.Log($"album check: done, {bad} failed");
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();
+        }
+
+        /// <summary>
+        /// JAK-210: a slab's label prints every row it keeps, whatever the window's size. A slab of each kind the game draws (the
+        /// Album's hero, the desk's and the van's detail, the reveal's, the small one) on a canvas of its own, its label laid out
+        /// again at each canvas scale from 0.5 to 2 and at the common windows' own, for two grades: no row loses a character
+        /// under the text rule's own clip test, and the grade is printed at every one of those windows.
+        /// `-albummutant widthonly` (rows fitted by their width alone) must fail it at any window size.
+        /// </summary>
+        private IEnumerator AlbumSlabLabelCheck(Action<string, bool> report)
+        {
+            var info = _cardPack!.Get(89631139);
+            var go = new GameObject("SlabLabelCheckCanvas", typeof(Canvas));
+            var canvas = go.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = -1000;
+            // (The canvases scale by the smaller of width / 1920 and height / 1080: Ui's canvas, Expand.)
+            var windows = new[] { (1152, 648), (1280, 720), (1280, 800), (1366, 768), (1440, 900), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160) }
+                .Select(w => (name: $"{w.Item1}x{w.Item2}", scale: Mathf.Min(w.Item1 / 1920f, w.Item2 / 1080f))).ToList();
+            var scales = Enumerable.Range(0, 76).Select(i => (name: "", scale: 0.5f + 0.02f * i)).Concat(windows).ToList();
+            foreach (var (what, size, scale) in new[] { ("the Album's hero", SlabView.Size.Full, 0.64f), ("the desk's and van's detail", SlabView.Size.Full, 0.62f),
+                         ("the reveal", SlabView.Size.Full, 1f), ("the small slab", SlabView.Size.Reveal, 1f) })
+            {
+                int looks = 0;
+                var lost = new List<string>();
+                var bare = new List<string>();
+                foreach (int grade in new[] { 10, 8 })
+                {
+                    var copy = new CardCopy { Code = 89631139, Rarity = Rarity.UltraRare, Grade = 7, Slab = grade, Seed = 7, Set = "LOB-EN001", Printed = "2002-03" };
+                    canvas.scaleFactor = 1;
+                    var slab = SlabView.Create(go.transform, Vector2.zero, size, copy, info, copy.Set, scale: scale);
+                    yield return null;
+                    foreach (var (window, at) in scales)
+                    {
+                        canvas.scaleFactor = at;
+                        SlabView.SetLabel(slab, copy, info, copy.Set, SlabView.LabelStage.Printed);
+                        var texts = slab.Find("Label").GetComponentsInChildren<Text>().Where(t => t.enabled && t.text.Length > 0).ToList();
+                        looks++;
+                        foreach (var t in texts)
+                            if (Clip(t) is string why) lost.Add($"{t.name} \"{t.text}\" at scale {at:0.###}{(window.Length > 0 ? $" ({window})" : "")}, size {t.fontSize}: {why}");
+                        if (window.Length > 0 && !texts.Any(t => t.name == "Grade" && t.text.StartsWith(Grades.Word(grade).ToUpperInvariant()))) bare.Add($"{window} grade {grade}");
+                    }
+                    Destroy(slab.gameObject);
+                }
+                report($"JAK-210: {what}: every label row is drawn whole at {looks} looks (canvas scales 0.5 to 2, grades 10 and 8): {lost.Count} lost{(lost.Count > 0 ? ": " + string.Join("; ", lost.Take(3)) : "")}; "
+                       + $"the grade is printed at {string.Join(", ", windows.Select(w => w.name))} (missing: {(bare.Count > 0 ? string.Join(", ", bare) : "none")})",
+                    looks == 2 * scales.Count && lost.Count == 0 && bare.Count == 0);
+            }
+            Destroy(go);
+            yield return null;
         }
 
         /// <summary>
