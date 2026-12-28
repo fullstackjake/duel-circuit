@@ -364,6 +364,9 @@ namespace YgoCampaign.Game
         private int _fitFrames;
         private bool _offByUs;
 
+        /// <summary>For checks (`-clickmutant stalefit`): the content isn't laid out again when its list goes off (JAK-196).</summary>
+        internal static bool DebugStaleFit;
+
         /// <summary>For checks: whether this list is switched off as fitting.</summary>
         public bool Off => _offByUs;
 
@@ -392,6 +395,11 @@ namespace YgoCampaign.Game
             {
                 _scroll.enabled = false;
                 _offByUs = true;
+                // JAK-196: rows that changed earlier in this very frame queued their layout under the ScrollRect (the layout
+                // root while it's on). Unity skips a root whose controllers are off, so the content would keep its old size:
+                // too short for its text, and a text taller than the view could never be scrolled to. Queued again, now
+                // from the content itself.
+                if (!DebugStaleFit) LayoutRebuilder.MarkLayoutForRebuild(_scroll.content);
             }
         }
 
@@ -418,6 +426,12 @@ namespace YgoCampaign.Game
 
         public const float Window = 0.25f;
 
+        /// <summary>For checks: the time in seconds, in place of the real clock (null: the real clock). JAK-81.</summary>
+        internal static System.Func<float>? DebugClock;
+
+        /// <summary>For checks: no click taken yet (after <see cref="DebugClock"/>, whose times mean nothing to the real clock).</summary>
+        internal static void Forget() { _key = null; _at = -10f; }
+
         /// <summary>True when choice <paramref name="index"/> of <paramref name="set"/> is the pick just taken, again within <see cref="Window"/> s.</summary>
         public static bool Repeat(Ygo.Engine.Interactive.ChoiceSet set, int index)
         {
@@ -425,7 +439,7 @@ namespace YgoCampaign.Game
             var choice = set.Choices[index];
             string kind = set.Prompt?.GetType().Name ?? "?";
             string key = choice.Card is { } c ? $"{kind}|{c.Controller}|{c.Location & 0x7f}|{c.Sequence}|{c.Code}" : $"{kind}|{choice.Label}";
-            float now = Time.realtimeSinceStartup;
+            float now = DebugClock?.Invoke() ?? Time.realtimeSinceStartup;
             if (key == _key && now - _at < Window) return true; // dropped: the window stays where it was
             _key = key;
             _at = now;

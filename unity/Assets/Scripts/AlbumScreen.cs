@@ -561,6 +561,8 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks (`-albummutant oldfit`): a tile name's words measured at scale 1, as first built (JAK-110).</summary>
         internal static bool DebugOldFit;
+        /// <summary>For checks (`-albummutant ruledfit`): a word must also fit as the text rule measured it before JAK-191 (JAK-114).</summary>
+        internal static bool DebugRuledFit;
 
         /// <summary>See <see cref="Lines"/>: shrinks to the floor, then cuts.</summary>
         private static void FitLines(Text t)
@@ -584,16 +586,14 @@ namespace YgoCampaign.Game
             one.horizontalOverflow = HorizontalWrapMode.Overflow;
             one.verticalOverflow = VerticalWrapMode.Overflow;
             one.richText = false;
-            // The text rule (DuelController.TextRule.cs, Clip) measures a word at round(size x ppu) whole pixels at scale 1.
-            // Where size x ppu has a fraction of .5 or more (15 at 1366x768, 0.711 px a unit: 10.67; 14 at 1600x900: 11.67) it
-            // reads up to 15% wider than the text's own settings lay the word out (and the screenshots match the latter).
-            // Until the rule measures as the screen draws, a word must fit by both.
-            var ruled = one;
-            ruled.scaleFactor = 1;
+            // (The text rule, DuelController.TextRule.cs's Clip, measures the same way since JAK-191.)
             float Drawn(string w, int fs)
             {
                 one.fontSize = fs;
                 float drawn = FitGen.GetPreferredWidth(w, one) / ppu;
+                if (!DebugRuledFit) return drawn;
+                var ruled = one;
+                ruled.scaleFactor = 1;
                 ruled.fontSize = Mathf.RoundToInt(fs * ppu);
                 return Mathf.Max(drawn, FitGen.GetPreferredWidth(w, ruled) / ppu);
             }

@@ -45,6 +45,17 @@ namespace YgoCampaign.Game
             Application.Quit();
         }
 
+        /// <summary>`-roadmutant &lt;name&gt;` ("halo", "mark"): a difference put on the hub, so row 1 must fail (JAK-117).</summary>
+        private static string RoadMutant
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-roadmutant");
+                return at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
+            }
+        }
+
         private IEnumerator RoadCheckRows(string folder, Keyboard keys)
         {
             Directory.CreateDirectory(folder);
@@ -129,10 +140,26 @@ namespace YgoCampaign.Game
                 return (d.tabs, screen.DebugNavLabels, screen.DebugMapTitle, screen.StatusText, d.bus);
             }
             Texture2D Grab() => ScreenCapture.CaptureScreenshotAsTexture();
+            // The next circuit's halo breathes on the clock (CampaignScreen's MapPulse), so two captures caught it at two points of
+            // its breath: about 10,500 pixels, now and then (JAK-117). Held at one point in every capture; if none is found to
+            // hold (renamed, moved), the row says so and fails.
+            int Hold(float alpha, float scale)
+            {
+                int held = 0;
+                foreach (var pulse in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None).Where(m => m.GetType().Name == "MapPulse"))
+                {
+                    pulse.enabled = false;
+                    if (pulse.TryGetComponent<UnityEngine.UI.RawImage>(out var halo)) { var c = halo.color; c.a = alpha; halo.color = c; }
+                    pulse.transform.localScale = Vector3.one * scale;
+                    held++;
+                }
+                return held;
+            }
+            int held1 = Hold(0.6f, 1);
             yield return new WaitForEndOfFrame();
             var withRoad = Listing();
             var px1 = Grab();
-            // The hub's own motion (the map's lights) between two frames with the same data: the noise floor for the comparison.
+            // The hub's own motion between two frames with the same data: none, with the halo held.
             yield return new WaitForSecondsRealtime(0.3f);
             yield return new WaitForEndOfFrame();
             var px0 = Grab();
@@ -144,18 +171,37 @@ namespace YgoCampaign.Game
             screen.Open();
             yield return Frames(4);
             yield return new WaitForSecondsRealtime(0.3f);
+            // `-roadmutant halo`: the halo at another point of its breath, as the flaky runs had it. `-roadmutant mark`: a small
+            // mark on the hub, as leaked Road data might draw. The pixels must fail the row on both.
+            int held2 = RoadMutant == "halo" ? Hold(0.95f, 1.06f) : Hold(0.6f, 1);
+            GameObject? mark = null;
+            if (RoadMutant == "mark")
+            {
+                var over = Ui.Overlay(null!, "RoadCheckMark", 95);
+                mark = over.parent.gameObject;
+                Ui.Image(Ui.Box(over, 900, 500, 30, 20), new Color(0.9f, 0.7f, 0.2f, 1));
+            }
+            if (RoadMutant.Length > 0) Debug.Log($"road check: MUTANT \"{RoadMutant}\"");
             yield return new WaitForEndOfFrame();
             var noRoad = Listing();
             var px2 = Grab();
+            if (mark != null) DestroyImmediate(mark);
             screen.Close();
             _campaign.DebugSwapRoad(real);
-            int diff = 0;
+            int diff = 0, wide = px1.width, left = int.MaxValue, right = -1, low = int.MaxValue, high = -1;
             var a1 = px1.GetPixels32(); var a2 = px2.GetPixels32();
-            for (int i = 0; i < Math.Min(a1.Length, a2.Length); i++) if (a1[i].r != a2[i].r || a1[i].g != a2[i].g || a1[i].b != a2[i].b) diff++;
+            for (int i = 0; i < Math.Min(a1.Length, a2.Length); i++)
+                if (a1[i].r != a2[i].r || a1[i].g != a2[i].g || a1[i].b != a2[i].b)
+                {
+                    diff++;
+                    left = Math.Min(left, i % wide); right = Math.Max(right, i % wide);
+                    low = Math.Min(low, i / wide); high = Math.Max(high, i / wide);
+                }
+            string where = diff == 0 ? "" : $", inside x {left}-{right}, y {low}-{high} from the bottom";
             Destroy(px1); Destroy(px2);
             bool same = withRoad.Item1.SequenceEqual(noRoad.Item1) && withRoad.Item2.SequenceEqual(noRoad.Item2) && withRoad.Item3 == noRoad.Item3 && withRoad.Item4 == noRoad.Item4;
-            Report($"1. before the Gauntlet's clear the hub has no bus (tab shown {withRoad.Item5}, invite due {_campaign.RoadDue}) and lists the same as with no Road data: tabs [{string.Join(", ", withRoad.Item1)}], buttons [{string.Join(", ", withRoad.Item2)}], title \"{withRoad.Item3}\"; {diff} of {a1.Length} pixels differ (two frames of the same hub differ by {noise}: its own motion)",
-                !withRoad.Item5 && !_campaign.RoadDue && !road.IsOpen(p) && same && diff <= noise * 2 + a1.Length / 500 && a1.Length == a2.Length);
+            Report($"1. before the Gauntlet's clear the hub has no bus (tab shown {withRoad.Item5}, invite due {_campaign.RoadDue}) and lists the same as with no Road data: tabs [{string.Join(", ", withRoad.Item1)}], buttons [{string.Join(", ", withRoad.Item2)}], title \"{withRoad.Item3}\"; {diff} of {a1.Length} pixels differ{where} (two frames of the same hub differ by {noise}; the map's halo held still: {held1} and {held2})",
+                !withRoad.Item5 && !_campaign.RoadDue && !road.IsOpen(p) && same && held1 > 0 && held2 == held1 && noise == 0 && diff == 0 && a1.Length == a2.Length);
 
             // ---- 2. The Gauntlet cleared: the invite plays once, the bus's tab is there ------------------------------------------
             p.LibraryOpen = true;

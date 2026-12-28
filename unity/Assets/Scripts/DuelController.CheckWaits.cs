@@ -67,6 +67,48 @@ namespace YgoCampaign.Game
             came?.Invoke(true);
         }
 
+        // ---- The Mac's lock screen --------------------------------------------------------------------------------------
+
+        [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+        private static extern IntPtr CGSessionCopyCurrentDictionary();
+        private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+        [DllImport(CoreFoundation)]
+        private static extern IntPtr CFStringCreateWithCString(IntPtr allocator, string text, uint encoding);
+        [DllImport(CoreFoundation)]
+        private static extern IntPtr CFDictionaryGetValue(IntPtr dictionary, IntPtr key);
+        [DllImport(CoreFoundation)]
+        private static extern byte CFBooleanGetValue(IntPtr value);
+        [DllImport(CoreFoundation)]
+        private static extern void CFRelease(IntPtr value);
+
+        /// <summary>Whether the Mac's screen is locked, in words ("locked", "not locked", "unknown: ...").</summary>
+        private static string ScreenLock()
+        {
+            IntPtr session = IntPtr.Zero, key = IntPtr.Zero;
+            try
+            {
+                session = CGSessionCopyCurrentDictionary();
+                if (session == IntPtr.Zero) return "unknown: no window session";
+                key = CFStringCreateWithCString(IntPtr.Zero, "CGSSessionScreenIsLocked", 0x08000100); // UTF-8
+                var value = CFDictionaryGetValue(session, key); // a boolean, there only while locked
+                return value != IntPtr.Zero && CFBooleanGetValue(value) != 0 ? "locked" : "not locked";
+            }
+            catch (Exception e) { return "unknown: " + e.Message; }
+            finally
+            {
+                if (key != IntPtr.Zero) CFRelease(key);
+                if (session != IntPtr.Zero) CFRelease(session);
+            }
+        }
+
+        /// <summary>Every check run's log says at its top whether the Mac's screen was locked (JAK-81: frames may come slower then).</summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void LogScreenLock()
+        {
+            if (Application.platform != RuntimePlatform.OSXPlayer) return;
+            if (Environment.GetCommandLineArgs().Any(a => a.StartsWith("-") && a.EndsWith("check"))) Debug.Log($"check run: the Mac's screen is {ScreenLock()}");
+        }
+
         // ---- The guard: frames, progress, total time --------------------------------------------------------------------
 
         private static int _checkBeat, _checkOk, _checkBad;
