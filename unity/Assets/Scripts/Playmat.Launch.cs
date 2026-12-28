@@ -37,6 +37,23 @@ namespace YgoCampaign.Game
         private static readonly bool SyncMutant = StartupLog.HasMutant("syncmats");
         /// <summary>"skipmatwait": a reader takes the black stand-in instead of waiting (the early-duel row must fail).</summary>
         private static readonly bool SkipWaitMutant = StartupLog.HasMutant("skipmatwait");
+        /// <summary>"bigmats" (JAK-212): the launch's workers paint the mats at the display's size, as the first JAK-212 build did, so the
+        /// launch waits for them on a big display (the mat-wait row must fail; on a display at or under 1080p nothing changes).</summary>
+        private static readonly bool BigMatsMutant = StartupLog.HasMutant("bigmats");
+
+        /// <summary>
+        /// The launch mats' pixels: main's 1024 x 384 (JAK-212: on a bigger display the mat is grown on a worker after launch,
+        /// <see cref="StartGrow"/>, so the launch's workers take as long as on main and nothing waits for them).
+        /// </summary>
+        private static Color[] LaunchPixels(Theme theme, int side) => BigMatsMutant ? SpacePixels(theme, side) : SpacePixels(theme, side, 1024, 384);
+
+        /// <summary>For checks: the launch mats' hashes when their textures were made (check runs only), and how long launch waited.</summary>
+        internal static readonly ulong[] DebugLaunchHashes = new ulong[2];
+        internal static double DebugSpaceWaitedMs => _spaceWaitedMs;
+        internal static double[] DebugSpaceFinishedAt => SpaceFinishedAt;
+        /// <summary>For checks: the launch mats' width as made (1024, or the display's with -startupmutant bigmats).</summary>
+        internal static int DebugLaunchWidth => _launchWidth;
+        private static int _launchWidth = 1024;
 
         /// <summary>Starts painting both launch space mats on workers (main thread, at the top of launch; once).</summary>
         public static void PrepareSpace() => PrepareSpace(SyncMutant);
@@ -53,7 +70,7 @@ namespace YgoCampaign.Game
                 SpaceStartedAt[s] = SpaceClock.Elapsed.TotalMilliseconds;
                 if (sync)
                 {
-                    var pixels = SpacePixels(theme, s);
+                    var pixels = LaunchPixels(theme, s);
                     SpaceOnWorker[s] = false;
                     SpaceFinishedAt[s] = SpaceClock.Elapsed.TotalMilliseconds;
                     SpaceJobs[s] = Task.FromResult(pixels);
@@ -65,7 +82,7 @@ namespace YgoCampaign.Game
                 SpaceJobs[s] = LaunchWorker.Start($"space mat {s}", () =>
                 {
                     hold?.Wait(10000);
-                    var pixels = SpacePixels(theme, s);
+                    var pixels = LaunchPixels(theme, s);
                     SpaceOnWorker[s] = Thread.CurrentThread.ManagedThreadId != _mainThread;
                     SpaceFinishedAt[s] = SpaceClock.Elapsed.TotalMilliseconds;
                     return pixels;
@@ -97,7 +114,9 @@ namespace YgoCampaign.Game
             catch (Exception e) { UnityEngine.Debug.LogWarning($"playmat: the space mat worker for side {side} failed ({e.GetBaseException().Message}); painted on the main thread"); }
             if (!job.IsCompleted || waited.Elapsed.TotalMilliseconds > 0.5) _spaceWaitedMs += waited.Elapsed.TotalMilliseconds;
             SpaceJobs[side] = null;
-            SpaceDone[side] = pixels != null ? SpaceTexture(pixels) : SpaceTexture(SpacePixels(theme, side));
+            SpaceDone[side] = pixels != null ? SpaceTexture(pixels) : SpaceTexture(LaunchPixels(theme, side));
+            _launchWidth = SpaceDone[side]!.width;
+            if (DuelController.IsCheckRun) DebugLaunchHashes[side] = LaunchHashes.OfTexture(SpaceDone[side]!);
             // (A check's repaint: the texture it replaces goes now; DebugRepaintHeld moved every board off it.)
             if (Replaced[side] != null) { UnityEngine.Object.Destroy(Replaced[side]); Replaced[side] = null; }
             LogSpace();

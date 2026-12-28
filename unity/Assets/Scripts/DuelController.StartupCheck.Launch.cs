@@ -14,6 +14,7 @@ namespace YgoCampaign.Game
     /// <list type="number">
     /// <item>The launch's space mats have the pixels the main thread painted before JAK-198, both sides (hashes recorded per platform, else a main-thread paint; mutant "matconst").</item>
     /// <item>They were painted on workers, none on the main thread while launch ran (mutant "syncmats").</item>
+    /// <item>The launch didn't wait for them: at most 20 ms, main's 0 (JAK-212: they are made at main's 1024 x 384 and grown on a worker afterwards; mutant "bigmats").</item>
     /// <item>A duel set up before the mat workers finish still gets the finished mats (held workers; mutant "skipmatwait").</item>
     /// <item>Every effect and music clip exists after PrepareNow, with the sample count and hash the main thread synthesises (mutant "dropclip").</item>
     /// <item>A Sounds.Play before the samples worker finishes finds its clip, whatever the volumes (held worker; mutant "skipsoundwait").</item>
@@ -144,21 +145,29 @@ namespace YgoCampaign.Game
             _title.Open();
 
             // ---- The mats ----
-            var hashes = new[] { (Playmat.SpaceYou, 0), (Playmat.SpaceThem, 1) }
-                .Select(m => LaunchHashes.OfTexture(Playmat.Painted(m.Item1, m.Item2, "space"))).ToArray();
-            // (JAK-212: the launch's mats are painted at the display's size, so they are compared with a main-thread paint of that
-            // size (the worker's work), and, on every display, a 1024 x 384 paint is compared with the record (the painter's
-            // pixels, as main's). At 1024 x 384 the first is the record itself.)
-            var mainThread = new[] { Playmat.DebugMainThreadHash(0), Playmat.DebugMainThreadHash(1) };
+            // (JAK-212: the launch's workers paint main's 1024 x 384 mats; on a bigger display each is grown on a worker after
+            // launch. Three comparisons: the launch's mats, as made, with a main-thread paint of their size; a 1024 x 384 paint
+            // with the record (main's pixels, on every display); the grown mat with a main-thread paint of the display's size.)
+            double launchWaited = Playmat.DebugSpaceWaitedMs;
+            for (float until = Time.realtimeSinceStartup + 10; Playmat.DebugGrowing > 0 && Time.realtimeSinceStartup < until;) yield return null;
+            var hashes = Playmat.DebugLaunchHashes.ToArray();
+            int launchW = Playmat.DebugLaunchWidth;
+            var launchMain = new[] { Playmat.DebugMainThreadHashAt(0, launchW), Playmat.DebugMainThreadHashAt(1, launchW) };
             var atRecord = new[] { Playmat.DebugRecordSizeHash(0), Playmat.DebugRecordSizeHash(1) };
+            var grown = new[] { (Playmat.SpaceYou, 0), (Playmat.SpaceThem, 1) }.Select(m => Playmat.Painted(m.Item1, m.Item2, "space")).ToArray();
+            var grownHashes = grown.Select(t => LaunchHashes.OfTexture(t)).ToArray();
+            var grownMain = new[] { Playmat.DebugMainThreadHash(0), Playmat.DebugMainThreadHash(1) };
             bool recorded = SpaceMatHashes.TryGetValue(HashPlatform, out var wantMats);
             if (!recorded) Note($"space mat hashes for {HashPlatform} (none recorded; add to SpaceMatHashes): yours {atRecord[0]:x16}, theirs {atRecord[1]:x16}");
-            bool sameAsMain = hashes.SequenceEqual(mainThread), sameAsRecord = !recorded || atRecord.SequenceEqual(wantMats!);
-            Report($"the launch's space mats have the main thread's pixels (at {Playmat.SpaceSize.w}x{Playmat.SpaceSize.h}: yours {hashes[0]:x16}, main thread {mainThread[0]:x16}; "
-                   + $"theirs {hashes[1]:x16}, main thread {mainThread[1]:x16}; at 1024x384 "
-                   + (recorded ? $"recorded for {HashPlatform}: yours {atRecord[0]:x16}, want {wantMats![0]:x16}; theirs {atRecord[1]:x16}, want {wantMats[1]:x16})"
-                               : $"no record for {HashPlatform}: not compared)"),
-                sameAsMain && sameAsRecord);
+            bool sameAsMain = hashes.SequenceEqual(launchMain), sameAsRecord = !recorded || atRecord.SequenceEqual(wantMats!), grownSame = grownHashes.SequenceEqual(grownMain);
+            Report($"the launch's space mats have the main thread's pixels (made at {launchW} wide: yours {hashes[0]:x16}, main thread {launchMain[0]:x16}; theirs {hashes[1]:x16}, main thread {launchMain[1]:x16}; "
+                   + "at 1024x384 " + (recorded ? $"recorded for {HashPlatform}: yours {atRecord[0]:x16}, want {wantMats![0]:x16}; theirs {atRecord[1]:x16}, want {wantMats[1]:x16}" : $"no record for {HashPlatform}: not compared")
+                   + $"; grown to {grown[0].width}x{grown[0].height}: yours {grownHashes[0]:x16}, main thread {grownMain[0]:x16}; theirs {grownHashes[1]:x16}, main thread {grownMain[1]:x16})",
+                sameAsMain && sameAsRecord && grownSame);
+            // (JAK-212: main's launch never waits for its mat workers; this branch's first build did, 900 ms, on a big display.)
+            Report($"the launch didn't wait for the mat workers (waited {launchWaited:0} ms, at most 20; main 0 ms; workers finished at {Playmat.DebugSpaceFinishedAt[0]:0}/{Playmat.DebugSpaceFinishedAt[1]:0} ms "
+                   + $"from the top of launch; mats made at {launchW} wide, grown afterwards to {Playmat.SpaceSize.w} on a worker; mutant \"bigmats\")",
+                launchWaited <= 20);
             Report($"the space mats were painted on workers (yours {(Playmat.SpaceOnWorker[0] ? "on a worker" : "on the main thread")}, "
                    + $"theirs {(Playmat.SpaceOnWorker[1] ? "on a worker" : "on the main thread")}; {Playmat.SpacePaintedOnMainAtLaunch} painted on the main thread during launch)",
                 Playmat.SpaceOnWorker[0] && Playmat.SpaceOnWorker[1] && Playmat.SpacePaintedOnMainAtLaunch == 0);
@@ -257,7 +266,7 @@ namespace YgoCampaign.Game
                    + $"{(a >= 0 && b >= 0 ? $"{_roster[a].Name} v {_roster[b].Name}, space mats {spaceBoth}" : "no two plain bots")}; yours {duelHashes[0]:x16}, theirs {duelHashes[1]:x16}, "
                    + "as the launch's)",
                 matPending && spaceBoth && duelHashes.SequenceEqual(hashes));
-            Note($"JAK-198 mutants: matconst, syncmats, skipmatwait, dropclip, skipsoundwait, rethrowclip, wallhd, nowallfill, wallsync, wallworkerthrow (JAK-199), warmbackdrops, skipbackdrops");
+            Note($"JAK-198 mutants: matconst, syncmats, bigmats (JAK-212), skipmatwait, dropclip, skipsoundwait, rethrowclip, wallhd, nowallfill, wallsync, wallworkerthrow (JAK-199), warmbackdrops, skipbackdrops");
         }
     }
 }

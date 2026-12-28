@@ -193,11 +193,22 @@ namespace YgoCampaign.Game
                 {
                     var key = Key(place, 0);
                     if (Ready.ContainsKey(key)) continue;
-                    try { Ready[key] = PaintNow(place, 0, k); }
+                    try { Offer(key, PaintNow(place, 0, k)); }
                     catch (Exception e) { UnityEngine.Debug.LogWarning($"story backdrop {place}: {e.Message}"); }
                 }
             });
         }
+
+        /// <summary>
+        /// A worker's painting for <see cref="Pump"/>: kept unless a wider one is already waiting (JAK-212: Warm, still painting
+        /// places at the old size, must not replace a regrow's bigger painting, which would be thrown away and painted again).
+        /// </summary>
+        private static void Offer(string key, Painting painting)
+        {
+            Ready.AddOrUpdate(key, painting, (_, waiting) => waiting.W > painting.W ? waiting : painting);
+        }
+
+
 
         /// <summary>Uploads one place the worker finished (main thread, each frame; a few milliseconds when there's one).</summary>
         public static void Pump()
@@ -245,6 +256,9 @@ namespace YgoCampaign.Game
         internal static int DebugRetiredWaiting => Retired.Count;
         internal static int DebugRetiredDestroyed;
         /// <summary>For checks: whether a place is being repainted bigger on a worker.</summary>
+        /// <summary>For checks: the last regrow's start and end, in ms after it was asked for (its worker's own clock).</summary>
+        internal static double DebugRegrowStartedMs, DebugRegrowDoneMs;
+
         internal static bool DebugRegrowing(string place) => Regrowing.ContainsKey(Key(place, 0));
 
         /// <summary>The painted backdrop (never the art): the worker's if it's done, else painted now.</summary>
@@ -263,11 +277,16 @@ namespace YgoCampaign.Game
                 {
                     Prepare();
                     float k = PaintScale; // (main thread)
-                    Task.Run(() =>
+                    // (JAK-212: on a thread of its own, not the pool, so busy pool threads (card-picture loads) can never hold it
+                    // back. The check's 8 to 10 s readings were its own clock, not this: see the growth row.)
+                    var asked = System.Diagnostics.Stopwatch.StartNew();
+                    LaunchWorker.Start($"backdrop regrow {place}", () =>
                     {
-                        try { Ready[key] = PaintNow(place, busStage, k); }
+                        DebugRegrowStartedMs = asked.Elapsed.TotalMilliseconds;
+                        try { Offer(key, PaintNow(place, busStage, k)); }
                         catch (Exception e) { UnityEngine.Debug.LogWarning($"story backdrop {place}: {e.Message}"); }
-                        finally { Regrowing.TryRemove(key, out _); }
+                        finally { DebugRegrowDoneMs = asked.Elapsed.TotalMilliseconds; Regrowing.TryRemove(key, out _); }
+                        return true;
                     });
                 }
                 return done;

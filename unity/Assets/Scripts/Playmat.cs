@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 using Ygo.Engine;
@@ -308,6 +309,7 @@ namespace YgoCampaign.Game
         private void Update()
         {
             PollSpace();
+            PumpGrowth();
             var t = Time.unscaledTime;
             for (int p = 0; p < 2; p++)
             {
@@ -337,43 +339,87 @@ namespace YgoCampaign.Game
         /// </summary>
         public static Texture2D Painted(Theme theme, int side, string motif = "")
         {
-            // (JAK-212: kept while it is as wide as the largest display asks for. When a bigger display joins it is painted again,
-            // sharper, into the same texture (Reinitialize: every board showing it gets the new pixels, nothing is left behind).
-            // That repaint runs here, on the main thread, at the next duel's set-up.)
+            // (JAK-212: a mat is first painted at main's 1080p size, as main does, wherever it is asked for (launch, a duel's set-up),
+            // and grown to the size the largest display asks for on a worker of its own afterwards, into the same texture
+            // (PumpGrowth: every board showing it gets the new pixels, nothing is left behind). Nothing waits for the bigger one.)
             int wantW = motif == "space" ? SpaceSize.w : MatSize.w;
             if (Painted_.TryGetValue((theme, side, motif), out var cached) && cached != null)
             {
-                if (cached.width >= wantW) return cached;
-                var (gw, gh) = motif == "space" ? SpaceSize : MatSize;
-                var grown = motif == "space" ? SpacePixels(theme, side, gw, gh) : MatPixels(theme, side, motif, gw, gh);
-                cached.Reinitialize(gw, gh);
-                cached.SetPixels(grown);
-                cached.Apply();
-                DebugRegrown++;
+                if (cached.width < wantW) StartGrow(theme, side, motif, cached);
                 return cached;
             }
             if (motif == "space" && SkipWait(theme, side)) return Texture2D.blackTexture; // (-startupmutant skipmatwait only)
             // The launch's two space mats come from the worker (Playmat.Launch: waited for here if it isn't done yet).
-            if (motif == "space" && LaunchSpace(theme, side) is Texture2D launched && launched.width >= wantW) return Painted_[(theme, side, motif)] = launched;
-            if (motif == "space") return Painted_[(theme, side, motif)] = PaintedSpace(theme, side);
-            var (w, h) = MatSize;
+            if (motif == "space" && LaunchSpace(theme, side) is Texture2D launched)
+            {
+                Painted_[(theme, side, motif)] = launched;
+                if (launched.width < wantW) StartGrow(theme, side, motif, launched);
+                return launched;
+            }
+            if (motif == "space")
+            {
+                var space = Painted_[(theme, side, motif)] = PaintedSpace(theme, side);
+                if (space.width < wantW) StartGrow(theme, side, motif, space);
+                return space;
+            }
+            var (w, h) = MatSize1080;
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             tex.SetPixels(MatPixels(theme, side, motif, w, h));
             tex.Apply();
             Painted_[(theme, side, motif)] = tex;
+            if (w < wantW) StartGrow(theme, side, motif, tex);
             return tex;
         }
 
-        /// <summary>For checks: mats painted again into their own texture because a bigger display joined.</summary>
+        /// <summary>The first paint's size, main's: 512 x 192 a half (the space mat: 1024 x 384), grown afterwards on a bigger display.</summary>
+        private static (int w, int h) MatSize1080 => (512, 192);
+
+        /// <summary>Mats being grown on a worker (their texture, the size, the pixels when done).</summary>
+        private static readonly Dictionary<Texture2D, (int w, int h, Task<Color[]> job)> Growing = new Dictionary<Texture2D, (int w, int h, Task<Color[]> job)>();
+
+        /// <summary>
+        /// Paints a mat at the size the largest display asks for on its own thread (LaunchWorker: a busy thread pool can't hold it
+        /// back); <see cref="PumpGrowth"/> puts the pixels into the same texture on the main thread.
+        /// </summary>
+        private static void StartGrow(Theme theme, int side, string motif, Texture2D texture)
+        {
+            if (Growing.ContainsKey(texture)) return;
+            var (w, h) = motif == "space" ? SpaceSize : MatSize;
+            Growing[texture] = (w, h, LaunchWorker.Start($"mat grow {side}", () => motif == "space" ? SpacePixels(theme, side, w, h) : MatPixels(theme, side, motif, w, h)));
+        }
+
+        /// <summary>Each frame (main thread): a grown mat's pixels into its texture (a few ms when one is done; nothing otherwise).</summary>
+        private static void PumpGrowth()
+        {
+            if (Growing.Count == 0) return;
+            Texture2D? done = null;
+            foreach (var kv in Growing) if (kv.Value.job.IsCompleted) { done = kv.Key; break; }
+            if (done is null) return;
+            var (w, h, job) = Growing[done];
+            Growing.Remove(done);
+            if (done == null || job.IsFaulted || done.width >= w) return;
+            done.Reinitialize(w, h);
+            done.SetPixels(job.Result);
+            done.Apply();
+            DebugRegrown++;
+        }
+
+        /// <summary>For checks: mats a worker is still growing.</summary>
+        internal static int DebugGrowing => Growing.Count;
+
+        /// <summary>For checks: mats grown into their own texture (a bigger display, or the first paint at main's size).</summary>
         internal static int DebugRegrown;
 
         /// <summary>
         /// For checks: the hash of a space mat painted now at the 1080p size, 1024 × 384, whatever the display (the startup check
         /// compares it with its record on every display, so a changed painter fails there too; the texture made and let go).
         /// </summary>
-        internal static ulong DebugRecordSizeHash(int side)
+        internal static ulong DebugRecordSizeHash(int side) => DebugMainThreadHashAt(side, 1024);
+
+        /// <summary>For checks: the hash of a launch space mat painted now on the main thread at <paramref name="w"/> wide (3/8 of it tall).</summary>
+        internal static ulong DebugMainThreadHashAt(int side, int w)
         {
-            var texture = SpaceTexture(SpacePixels(Space(side), side, 1024, 384));
+            var texture = SpaceTexture(SpacePixels(Space(side), side, w, w * 3 / 8));
             var hash = LaunchHashes.OfTexture(texture);
             UnityEngine.Object.Destroy(texture);
             return hash;
@@ -422,7 +468,7 @@ namespace YgoCampaign.Game
         private static Texture2D PaintedSpace(Theme theme, int side)
         {
             if (StartupLog.Active) SpacePaintedOnMainAtLaunch++;
-            return SpaceTexture(SpacePixels(theme, side));
+            return SpaceTexture(SpacePixels(theme, side, 1024, 384)); // (main's size; grown afterwards on a worker)
         }
 
         /// <summary>

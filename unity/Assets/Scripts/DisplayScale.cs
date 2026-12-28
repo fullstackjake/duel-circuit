@@ -105,7 +105,12 @@ namespace YgoCampaign.Game
         {
             var args = Environment.GetCommandLineArgs();
             int at = Array.IndexOf(args, "-displaypx");
-            if (at < 0 || at + 1 >= args.Length) return null;
+            if (at < 0) return null;
+            if (at + 1 >= args.Length)
+            {
+                UnityEngine.Debug.LogWarning("-displaypx: can't read \"\" (no size after it; want WxH, e.g. 3840x2160); ignored");
+                return null;
+            }
             var parts = args[at + 1].ToLowerInvariant().Split('x');
             if (parts.Length != 2 || !int.TryParse(parts[0], out int w) || !int.TryParse(parts[1], out int h) || w < 320 || h < 180 || w > 16384 || h > 16384)
             {

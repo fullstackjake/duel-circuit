@@ -130,12 +130,31 @@ the parts above differ.
 - **`Sweep`.** It runs from `Pump`, at most once a second and only while the list isn't empty. It destroys a retired
   texture once no RawImage, shown or hidden, refers to it. The cache no longer hands it out, so nothing can draw it again
   and nothing is destroyed while drawn.
-- **Mats** are painted again into their own texture (`Texture2D.Reinitialize`), so every board showing one gets the new
-  pixels and nothing is left behind. That repaint runs on the main thread at the next duel's set-up: 132 ms for a 1024x384
-  half. It is left there: the boards set their mats synchronously.
+- **Mats** are first painted at main's 1080p size wherever they are asked for (launch, a duel's set-up), then grown to
+  the size `Largest` asks for on a thread of their own (`Playmat.StartGrow`). The grown pixels go into the same texture
+  (`Texture2D.Reinitialize`) from `Update` (`PumpGrowth`), so every board showing the mat gets them and nothing is left
+  behind. Nothing waits for the bigger paint: a board shows the 1080p mat for a moment first.
+- **Backdrop regrows** run on a thread of their own (`LaunchWorker.Start`), not the thread pool, so busy pool threads
+  can't hold them back. Warm, still painting places at the old size, can no longer replace a regrow's bigger painting in
+  the waiting list (`Offer` keeps the wider one).
+- **The 8 to 10 s regrows were the check's clock.** A trace showed the worker done and the new backdrop uploaded about
+  0.95 s after the ask every time. The growth row added up `Time.unscaledDeltaTime`, which here arrives a frame late, so
+  the previous row's single long frame (its 2x test paints, about 7 s in a big window) was counted as waiting. The row now
+  times with a stopwatch from the ask and allows 4 s.
 - **At launch on a 4K machine, before Warm finishes,** a scene asking for a place the worker hasn't painted yet paints it
   on the spot: 770 ms on the main thread at 1920x1080, against 205 ms at 960x540 on main. JAK-198's scene queues preload
   their places, and the startup check's two-place queue still has both before its first frame.
+
+**Launch cost (found by the independent tester, fixed after the fix round).** The first two rounds painted the launch's
+two space mats at the display's size: 1856x696 on this Mac. The workers then finished at about 2460 ms instead of about
+750 ms, and the first duel's set-up waited for them: launch took about 2700 ms against main's 1810 to 1850 ms ("launch
+waited 934 ms"). With `-displaypx 1920x1080` it was back to 1822 ms. Now the launch workers paint main's 1024x384, the
+board shows those, and the bigger mat is grown on a worker afterwards (above). A new startup row fails if the launch
+waited more than 20 ms for the mat workers (main: 0 ms); `-startupmutant bigmats` (the launch paints the display's size
+again) fails it. Launch-path numbers before and after are in the report of that round.
+
+**Not claimed for mats.** At 4K painted attribute mats are still drawn at 3.75x and the space mat at 1.88x. That is
+allowed (as soft as main is at 1080p), but "nothing the game paints is blurred" is not claimed for mats.
 
 **Part 2.** `DuelController.TexelCheck.cs`, `-texelcheck <folder>`: 18 rows, or 19 with the 1080p row.
 - **Drawn size** is the rect's edges in the root canvas's own layout units, times `Current`. Nothing goes through screen
@@ -166,7 +185,8 @@ the parts above differ.
 - **Mutants:** `oldbackdrop`, `oldmat`, `artcap`, `oldshapes`, `pixels1x`.
 - **Last row, a bigger display joining.** `-displaypx` switches from 1920x1080 to 3840x2160 and the row checks:
   - the backdrop is regrown on a worker, the old one shown meanwhile, kept while drawn and destroyed after;
-  - a mat grows in its own texture.
+  - the backdrop's new painting arrives within 4 s (it was a 15 s wait before);
+  - a mat asked for gives its old texture at once and grows in that texture on a worker.
 - **The 1080p hashes** (`MainPaintHashes`, 15):
   - the space mats are the startup check's Mac record;
   - backdrops and HudShapes were checked once against main's own painter code, compiled beside them: the same hashes;

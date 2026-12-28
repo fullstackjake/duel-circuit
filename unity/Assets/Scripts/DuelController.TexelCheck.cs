@@ -163,6 +163,8 @@ namespace YgoCampaign.Game
             // ---- One screen's measure ----------------------------------------------------------------------------------------
             IEnumerator Measure(string screen, Func<List<TexelSeen>, (bool ok, string why)>? expect = null)
             {
+                // (JAK-212: a mat is painted at main's size first and grown on a worker: measured once grown, as a player sees it a moment later.)
+                for (float until = Time.realtimeSinceStartup + 10; Playmat.DebugGrowing > 0 && Time.realtimeSinceStartup < until;) yield return null;
                 yield return new WaitForEndOfFrame();
                 var seen = new List<TexelSeen>();
                 var seenTextures = new HashSet<Texture>();
@@ -462,12 +464,17 @@ namespace YgoCampaign.Game
                 var during = StoryBackdrops.Get(place);
                 double askMs = watch.Elapsed.TotalMilliseconds;
                 bool keptOld = during == small, onWorker = StoryBackdrops.DebugRegrowing(place);
+                // (Timed with a stopwatch from the ask: Time.unscaledDeltaTime comes a frame late here, so the previous row's
+                // long frame (its 2x paints, several seconds) was counted as waiting: 8 to 10 s reported for a 0.95 s regrow.)
+                var waitClock = System.Diagnostics.Stopwatch.StartNew();
                 float waited = 0;
+                int frames = 0;
                 Texture2D big = small;
                 while (waited < 15f)
                 {
                     yield return null; // (StoryScreen's Update pumps the finished paint in)
-                    waited += Time.unscaledDeltaTime;
+                    waited = (float)waitClock.Elapsed.TotalSeconds;
+                    frames++;
                     big = StoryBackdrops.Get(place);
                     if (big != small) break;
                 }
@@ -479,12 +486,16 @@ namespace YgoCampaign.Game
                 watch.Restart();
                 var mat2 = Playmat.Painted(matTheme, 1);
                 double matMs = watch.Elapsed.TotalMilliseconds;
-                bool matInPlace = mat2 == mat1 && mat1W == 512 && mat2.width == 1024;
+                bool matAskedSmall = mat2 == mat1 && mat2.width == 512; // (asking gives the 512 one at once; a worker grows it)
+                var matWatch = System.Diagnostics.Stopwatch.StartNew();
+                while (mat2.width < 1024 && matWatch.Elapsed.TotalSeconds < 10) yield return null;
+                double matGrowS = matWatch.Elapsed.TotalSeconds;
+                bool matInPlace = matAskedSmall && Playmat.Painted(matTheme, 1) == mat1 && mat1W == 512 && mat2.width == 1024;
                 Report($"a bigger display joins: the backdrop is repainted on a worker, the old one shown meanwhile, then freed; mats grow in place "
                        + $"(backdrop {smallW} -> {(big != null ? big.width : 0)} wide; asking took {askMs:0.0} ms and gave the old one: {keptOld}, on a worker: {onWorker}, "
-                       + $"new one in {waited:0.00} s; old kept while drawn: {heldAlive}, destroyed after: {freed}; mat {mat1W} -> {mat2.width} in the same texture: {mat2 == mat1}, "
-                       + $"repainted in {matMs:0} ms on the main thread)",
-                    keptOld && onWorker && big != null && big != small && big.width == 2 * smallW && heldAlive && freed && matInPlace);
+                       + $"new one in {waited:0.00} s, at most 4 over {frames} frames (its worker started {StoryBackdrops.DebugRegrowStartedMs:0} ms after the ask and finished at {StoryBackdrops.DebugRegrowDoneMs:0} ms); old kept while drawn: {heldAlive}, destroyed after: {freed}; mat {mat1W} -> {mat2.width} in the same texture: {mat2 == mat1}, "
+                       + $"asking took {matMs:0.0} ms and gave the 512 one: {matAskedSmall}, grown on a worker in {matGrowS:0.00} s)",
+                    keptOld && onWorker && waited <= 4f && big != null && big != small && big.width == 2 * smallW && heldAlive && freed && matInPlace);
                 Destroy(holder.parent.gameObject);
                 StoryBackdrops.DebugPaintedOnly.Remove(place);
                 StoryBackdrops.DebugForget(place);
