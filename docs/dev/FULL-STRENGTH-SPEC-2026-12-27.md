@@ -185,6 +185,16 @@ recommended, 3-5 at their defaults) applied to the data, except Dumpster Row (be
   strength; without shaddoll and six-samurai 35.6 / 20.5; the four weakest bases only (inzektor, plant-synchro, warriors,
   blackwing) 37.2 / 20.1. No bases change comes near, so the table is unchanged. The Black Market 19.1 / 9.1 before, 16.9 /
   7.4 after: within noise, no change.
+- **Splash size, tried (follow-up, data only: `size: <base> n` for every base of the table in `campaign/alley.txt`, same
+  command and seeds).** Dumpster Row (splash 3): 2 cards 49.6 / 21.4, 1 card 52.4 / 22.3, 0 cards 57.7 / 22.6. The
+  Basement (splash 4): 3 cards 35.1 / 17.7, 2 cards 34.2 / 14.4, 0 cards 36.8 / 16.5, 2 cards on the four weakest bases
+  45.1 / 19.6. The best deck gains a little, the starter does not move: against the regulars it is about 15-20 under
+  before at every size, so the splash is not what makes these tables hard (their bases at full strength are). Closer and
+  headliner rows stayed within noise (closer six-samurai 40.0-45.0, Dumpster Row's warriors 58.8-63.8). A smaller splash
+  would also change the prize: a regular's stake binder is drawn from the deck it plays, its splash cards weighted 3× as
+  contraband (`Ante.Binder`, `Candidates`), and they are its showcase and Unlisted page. Not applied. What is left is
+  code or an owner call: a weaker base in the window that passes `Alley.FromEra` (new deck data), a later era cap in
+  `Alley.Events`, or accepting these two tables as the post-game's harder start.
 - **Walls** (`--wall-study --every-wall --only <wall> [--you-deck warriors|zombies]`, seeds 1-2, mean over the options
   shared with the stage-2 "before" run, Mekk / Warrior's Charge): Card Shop Tag Night 1 80.6, 75.4 before against 67.6,
   76.9 after (Mekk) and 70.4, 67.0 against 59.4, 64.6 (warriors): about 6 under on average, seed 1 the worse; Tag Night 2
