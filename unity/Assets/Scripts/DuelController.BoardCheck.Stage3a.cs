@@ -904,15 +904,19 @@ namespace YgoCampaign.Game
             // ==== S3-9: drawing only: one duel in Classic, Clear and Gentle plays the same, with the same holds =============
             // Two passes, each on one seed: two bots who don't plan ahead (TurnPlanner times itself, so a planner isn't
             // repeatable), in Classic, Clear and Gentle hits; then you at seat 0, answered by the check (AutoClick's rule:
-            // a seeded random pick per decision), against a bot, in Classic and Clear.
+            // a seeded random pick per decision), against a bot, in Classic and Clear. The two bots are made by the check
+            // (CheckNonPlanners: since JAK-186 no character is below full strength).
             {
-                int a = _roster.FindIndex(p => p.Skill < 0.9);
-                int b = _roster.FindIndex(p => p.Skill < 0.9 && _roster.IndexOf(p) != a);
-                if (a < 0 || b < 0) { Report($"S3-9 needs two characters who don't plan ahead (found {a}, {b})", false); yield break; }
+                var (a, b, restore) = CheckNonPlanners();
+                try
+                {
+                if (a < 0 || b < 0) { Report($"S3-9 needs two characters with a deck in the library (found {a}, {b})", false); yield break; }
                 string DeckOf(int i) => _roster[i].Decks.FirstOrDefault(_library.Contains) ?? _roster[i].Decks[0];
                 Fresh();
                 FxSettings.ReducedMotionOverride = false; // (Reduced motion would make every run's hits gentle: S3-7c turned it on)
                 var results = new List<(string mode, string answers, int turn, int winner, string lp, float held, float batches, int steps, int hits)>();
+                var planning = new List<string>();
+                bool planned = false;
                 IEnumerator Play(string name, BoardDisplay.Switches sw, bool human, int toTurn)
                 {
                     BoardDisplay.Override = sw;
@@ -922,6 +926,8 @@ namespace YgoCampaign.Game
                     seed = 21;
                     _nextFirstPlayer = 0;
                     NewDuel();
+                    planning.Add($"{name}{(human ? " (you)" : "")}: {SeatsPlanning()}");
+                    for (int i = human ? 1 : 0; i < 2; i++) if (_seatedStyles[i] == null || _seatedStyles[i]!.PlansAhead) planned = true;
                     _view.Fx.Clear();
                     _stage3aHitBatches = 0;
                     _stage3aWatch = true;
@@ -987,19 +993,23 @@ namespace YgoCampaign.Game
                     float frame = 1f / 60f;
                     bool same = results.All(r => r.answers == r0.answers && r.turn == r0.turn && r.winner == r0.winner && r.lp == r0.lp && r.steps == r0.steps && r.hits == r0.hits);
                     bool holds = results.All(r => Mathf.Abs(r.held - r0.held) <= frame && Mathf.Abs(r.batches - r0.batches) <= frame);
-                    Report($"S3-9 drawing only ({what}, seed 21, to turn {toTurn}): "
+                    Report($"S3-9 drawing only ({what}, seed 21, to turn {toTurn}; seats {string.Join("; ", planning)}{(planned ? "; a seat PLANS AHEAD (want none)" : "")}): "
                            + string.Join("; ", results.Select(r => $"{r.mode}: {r.answers.Split(',').Length} answers (#{r.answers.GetHashCode() & 0xffff:x4}), turn {r.turn}, winner {r.winner}, LP {r.lp}, {r.steps} steps, {r.hits} batches with a hit, banners held {r.held:0.000} s, batches {r.batches:0.000} s")),
-                        same && holds && r0.answers.Length > 0 && r0.steps > 20 && (!needHits || r0.hits > 0));
+                        same && holds && r0.answers.Length > 0 && r0.steps > 20 && (!needHits || r0.hits > 0) && !planned);
                 }
                 yield return Play("Classic", BoardDisplay.Switches.Classic, false, 7);
                 yield return Play("Clear", BoardDisplay.Switches.Clear, false, 7);
                 yield return Play("Gentle", new BoardDisplay.Switches { GentleHits = true }, false, 7);
                 Judge($"{_roster[a].Name} vs {_roster[b].Name}", 7, true);
                 results.Clear();
+                planning.Clear();
+                planned = false;
                 yield return Play("Classic", BoardDisplay.Switches.Classic, true, 5);
                 yield return Play("Clear", BoardDisplay.Switches.Clear, true, 5);
                 Judge($"you, answered by the check, vs {_roster[b].Name}", 5, false);
                 BoardDisplay.Override = null;
+                }
+                finally { restore(); }
             }
         }
 

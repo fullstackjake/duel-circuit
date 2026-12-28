@@ -154,6 +154,43 @@ namespace YgoCampaign.Game
             return $"judge self-test: a made-up 0.252 s return {(pg.Count == 0 ? "passes" : "FAILS (" + string.Join("; ", pg) + ")")}, a made-up snap home {(ps.Count > 0 ? "fails (" + string.Join("; ", ps) + ")" : "PASSES")}";
         }
 
+        /// <summary>
+        /// For the board check's duels of two bots whose turns must be repeatable (HE-2b, S3-9): TurnPlanner times itself, so
+        /// both seats must not plan ahead. Since JAK-186 every profile says skill 1.0 and every CPU seat is seated at full
+        /// strength, so no character is found below it any more. The check makes its own: the first two roster characters with
+        /// a deck in the library get, for the row only, a check-made copy at <see cref="CheckNonPlannerSkill"/> in their roster
+        /// slot (the profile objects are never touched), and <see cref="DebugRawSeat"/> (the check-only hook -championscheck's
+        /// row 1b uses) seats them as they are. <c>restore</c> puts both slots and the hook back; call it in a finally.
+        /// Nothing in the game itself changes: no profile, campaign data or seat outside these rows.
+        /// </summary>
+        private (int a, int b, Action restore) CheckNonPlanners()
+        {
+            var slots = Enumerable.Range(0, _roster.Count).Where(i => _roster[i].Decks.Any(_library.Contains)).Take(2).ToArray();
+            if (slots.Length < 2) return (-1, -1, () => { });
+            var kept = slots.Select(i => _roster[i]).ToArray();
+            bool raw0 = DebugRawSeat;
+            for (int k = 0; k < 2; k++)
+            {
+                var low = kept[k].Copy();
+                low.Skill = CheckNonPlannerSkill;
+                _roster[slots[k]] = low;
+            }
+            DebugRawSeat = true;
+            return (slots[0], slots[1], () =>
+            {
+                for (int k = 0; k < 2; k++) if (slots[k] < _roster.Count) _roster[slots[k]] = kept[k];
+                DebugRawSeat = raw0;
+            });
+        }
+
+        /// <summary>The check-made non-planners' skill (below <see cref="Personality.PlansAhead"/>'s 0.9, past a rookie's 0.5, so
+        /// they know their deck: the old Intermediate characters' 0.82).</summary>
+        private const double CheckNonPlannerSkill = 0.82;
+
+        /// <summary>Whether this duel's two CPU seats are seated without planning ahead (read after NewDuel).</summary>
+        private string SeatsPlanning() => string.Join(", ", Enumerable.Range(0, 2).Select(i =>
+            _seatedStyles[i] is { } p ? $"{p.Name} at {p.Skill:0.00}{(p.PlansAhead ? " PLANS AHEAD" : ", no planner")}" : $"seat {i} not a CPU"));
+
         private IEnumerator BoardHitRows(string folder, Action<string, bool> report)
         {
             int width0 = Screen.width, height0 = Screen.height;
@@ -2029,9 +2066,10 @@ namespace YgoCampaign.Game
             // (Last: it replaces the check's duel, which the stage puts back on its way out.)
             if (On("HE-2b"))
             {
-                int a = _roster.FindIndex(p => p.Skill < 0.9);
-                int b = _roster.FindIndex(p => p.Skill < 0.9 && _roster.IndexOf(p) != a);
-                if (a < 0 || b < 0) { Report($"HE-2b needs two characters who don't plan ahead (found {a}, {b})", false); yield break; }
+                var (a, b, restore) = CheckNonPlanners(); // two seats without TurnPlanner, made by the check (JAK-186)
+                try
+                {
+                if (a < 0 || b < 0) { Report($"HE-2b needs two characters with a deck in the library (found {a}, {b})", false); yield break; }
                 string DeckOf(int i) => _roster[i].Decks.FirstOrDefault(_library.Contains) ?? _roster[i].Decks[0];
                 var problems = new List<string>();
                 var notes = new List<string>();
@@ -2047,6 +2085,8 @@ namespace YgoCampaign.Game
                     NewDuel();
                     st.DuelReplaced = true;
                     fx.Clear();
+                    if (_seatedStyles.Take(2).Any(p => p == null || p.PlansAhead)) problems.Add($"{Speeds[speed]:0} a second: the seats are {SeatsPlanning()} (want two CPUs, no planner)");
+                    if (speed == 1) notes.Add($"seats {SeatsPlanning()}");
                     // Fast-forward turn 1 (no attack can come in it), then the speed measured.
                     _paused = false;
                     speedIndex = Speeds.Length - 1;
@@ -2104,6 +2144,8 @@ namespace YgoCampaign.Game
                 }
                 Report($"HE-2b the number lands with the strike in the duel loop ({_roster[a].Name} vs {_roster[b].Name}, seed 21): {string.Join("; ", notes)}"
                        + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""), problems.Count == 0);
+                }
+                finally { restore(); }
             }
         }
     }
