@@ -146,13 +146,19 @@ namespace YgoCampaign.Game
             // ---- The mats ----
             var hashes = new[] { (Playmat.SpaceYou, 0), (Playmat.SpaceThem, 1) }
                 .Select(m => LaunchHashes.OfTexture(Playmat.Painted(m.Item1, m.Item2, "space"))).ToArray();
-            // (JAK-212: the record is of the 1080p mats, 1024 x 384; on a bigger display they are painted bigger, so the row compares
-            // with a main-thread paint of that size. -displaypx 1920x1080 pins the record's size.)
-            bool recorded = Playmat.SpaceSize == (1024, 384) & SpaceMatHashes.TryGetValue(HashPlatform, out var wantMats);
-            if (!recorded) wantMats = new[] { Playmat.DebugMainThreadHash(0), Playmat.DebugMainThreadHash(1) };
-            if (!recorded && Playmat.SpaceSize == (1024, 384)) Note($"space mat hashes for {HashPlatform} (none recorded; add to SpaceMatHashes): yours {wantMats![0]:x16}, theirs {wantMats[1]:x16}");
-            Report($"the launch's space mats have the main thread's pixels ({(recorded ? $"recorded for {HashPlatform}" : $"no record for {HashPlatform} at {Playmat.SpaceSize.w}x{Playmat.SpaceSize.h}: a main-thread paint now")}; "
-                   + $"yours {hashes[0]:x16}, want {wantMats![0]:x16}; theirs {hashes[1]:x16}, want {wantMats[1]:x16})", hashes.SequenceEqual(wantMats));
+            // (JAK-212: the launch's mats are painted at the display's size, so they are compared with a main-thread paint of that
+            // size (the worker's work), and, on every display, a 1024 x 384 paint is compared with the record (the painter's
+            // pixels, as main's). At 1024 x 384 the first is the record itself.)
+            var mainThread = new[] { Playmat.DebugMainThreadHash(0), Playmat.DebugMainThreadHash(1) };
+            var atRecord = new[] { Playmat.DebugRecordSizeHash(0), Playmat.DebugRecordSizeHash(1) };
+            bool recorded = SpaceMatHashes.TryGetValue(HashPlatform, out var wantMats);
+            if (!recorded) Note($"space mat hashes for {HashPlatform} (none recorded; add to SpaceMatHashes): yours {atRecord[0]:x16}, theirs {atRecord[1]:x16}");
+            bool sameAsMain = hashes.SequenceEqual(mainThread), sameAsRecord = !recorded || atRecord.SequenceEqual(wantMats!);
+            Report($"the launch's space mats have the main thread's pixels (at {Playmat.SpaceSize.w}x{Playmat.SpaceSize.h}: yours {hashes[0]:x16}, main thread {mainThread[0]:x16}; "
+                   + $"theirs {hashes[1]:x16}, main thread {mainThread[1]:x16}; at 1024x384 "
+                   + (recorded ? $"recorded for {HashPlatform}: yours {atRecord[0]:x16}, want {wantMats![0]:x16}; theirs {atRecord[1]:x16}, want {wantMats[1]:x16})"
+                               : $"no record for {HashPlatform}: not compared)"),
+                sameAsMain && sameAsRecord);
             Report($"the space mats were painted on workers (yours {(Playmat.SpaceOnWorker[0] ? "on a worker" : "on the main thread")}, "
                    + $"theirs {(Playmat.SpaceOnWorker[1] ? "on a worker" : "on the main thread")}; {Playmat.SpacePaintedOnMainAtLaunch} painted on the main thread during launch)",
                 Playmat.SpaceOnWorker[0] && Playmat.SpaceOnWorker[1] && Playmat.SpacePaintedOnMainAtLaunch == 0);

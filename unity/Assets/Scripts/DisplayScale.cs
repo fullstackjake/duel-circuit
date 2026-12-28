@@ -80,10 +80,21 @@ namespace YgoCampaign.Game
         /// </summary>
         public static int Pixels(float units, float cap = 2f, int step = 4)
         {
-            float scale = Mathf.Clamp(Largest, 1f, Mathf.Max(1f, cap));
+            float scale = PixelsMutant ? 1f : Mathf.Clamp(Largest, 1f, Mathf.Max(1f, cap));
             int px = Mathf.CeilToInt(units * scale - 0.001f);
             step = Math.Max(1, step);
             return (px + step - 1) / step * step;
+        }
+
+        /// <summary>-texelmutant pixels1x: <see cref="Pixels"/> gives the 1x size on every display (the texel check's painted rows must fail).</summary>
+        private static readonly bool PixelsMutant = HasTexelMutant("pixels1x");
+
+        private static bool HasTexelMutant(string name)
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (args[i] == "-texelmutant" && args[i + 1] == name) return true;
+            return false;
         }
 
         /// <summary>The whole factor for small shapes made at a multiple of their size: ceil(min(Largest, cap)), at least 1.</summary>

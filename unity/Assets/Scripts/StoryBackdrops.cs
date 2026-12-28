@@ -12,15 +12,17 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The story screen's backdrops, one per place a scene plays in (<see cref="StoryPlaces"/>): the owner's
     /// art/backdrops/&lt;place&gt;.png (bus-0.png through bus-5.png for Kit) if it's there (the game's StreamingAssets/backdrops, copied by the build, or the repo's
-    /// art/backdrops in the editor; fitted to 1920 × 1080 at most), else painted in code on a <see cref="BackdropCanvas"/> in the
+    /// art/backdrops in the editor; fitted inside <see cref="ArtMax"/>, the largest display's size up to 3840 × 2160), else painted in code on a <see cref="BackdropCanvas"/> in the
     /// place's theme (the main street's navy and lamp gold; the Back Alley's brick, wet asphalt and neon, with
     /// <see cref="AlleyMaterials"/>' brick). Every backdrop is dim and soft (darkest where the name plate, the dialogue box and
     /// the portraits stand) so they draw over it and read; owner art is drawn at <see cref="ArtTint"/> for the same reason.
     ///
     /// Painting a place takes a few hundred milliseconds, so <see cref="Warm"/> paints missing places on a worker thread, one after
     /// another (one canvas alive at a time), and <see cref="Pump"/> uploads one finished place a frame on the main thread. A
-    /// place asked for before it's ready is painted on the spot. Uploaded textures keep no CPU copy (~2 MB of GPU each); a
-    /// small brightness map per place stays for the checks (<see cref="Brightness"/>).
+    /// place asked for before it's ready is painted on the spot. Uploaded textures keep no CPU copy (about 2 MB of GPU each at
+    /// 960 × 540, 8 MB at 1920 × 1080 on a 4K display; JAK-212); a small brightness map per place stays for the checks
+    /// (<see cref="Brightness"/>). When a bigger display joins, a place already painted keeps its texture until a worker
+    /// repaints it bigger (<see cref="PaintedFor"/>); the smaller one is destroyed once nothing draws it (<see cref="Sweep"/>).
     /// </summary>
     public static partial class StoryBackdrops
     {
@@ -41,11 +43,18 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// Owner art is fitted inside this (larger art is scaled down once, at load): the largest display's size in the layout's
-        /// 16:9 box, never below 1920 × 1080 (JAK-212; 1920 × 1080 before it, and with -texelmutant artcap).
+        /// 16:9 box, between 1920 × 1080 and 3840 × 2160 (JAK-212, the 2x cap of owner decision 1: a 6K display gets 4K-size art,
+        /// 33 MB a place, not 75; 1920 × 1080 before it, and with -texelmutant artcap).
         /// </summary>
-        public static (int w, int h) ArtMax => ArtCapMutant
-            ? (1920, 1080)
-            : (Mathf.Max(1920, Mathf.CeilToInt(1920 * DisplayScale.Largest - 0.01f)), Mathf.Max(1080, Mathf.CeilToInt(1080 * DisplayScale.Largest - 0.01f)));
+        public static (int w, int h) ArtMax
+        {
+            get
+            {
+                if (ArtCapMutant) return (1920, 1080);
+                float k = Mathf.Clamp(DisplayScale.Largest, 1f, 2f);
+                return (Mathf.CeilToInt(1920 * k - 0.01f), Mathf.CeilToInt(1080 * k - 0.01f));
+            }
+        }
 
         /// <summary>-texelmutant oldbackdrop (the texel check's row must fail): painted backdrops 960 × 540 again, whatever the display.</summary>
         private static readonly bool OldBackdropMutant = TexelMutant("oldbackdrop");
@@ -193,14 +202,50 @@ namespace YgoCampaign.Game
         /// <summary>Uploads one place the worker finished (main thread, each frame; a few milliseconds when there's one).</summary>
         public static void Pump()
         {
+            Sweep();
             if (Ready.IsEmpty) return;
             foreach (var place in Ready.Keys)
             {
                 if (!Ready.TryRemove(place, out var painting)) continue;
-                if (!Painted.ContainsKey(place) && painting.W >= WantWidth(place)) Upload(place, painting);
+                bool smaller = !Painted.TryGetValue(place, out var current) || current == null || current.width < painting.W;
+                if (smaller && painting.W >= WantWidth(place)) Upload(place, painting);
                 return;
             }
         }
+
+        /// <summary>Places a worker is repainting bigger (a bigger display joined); the old texture is shown meanwhile.</summary>
+        private static readonly ConcurrentDictionary<string, bool> Regrowing = new ConcurrentDictionary<string, bool>();
+        /// <summary>Textures a bigger repaint replaced, destroyed by <see cref="Sweep"/> once no RawImage holds them.</summary>
+        private static readonly List<Texture2D> Retired = new List<Texture2D>();
+        private static float _nextSweep;
+
+        /// <summary>
+        /// Destroys replaced backdrops that nothing draws any more (main thread, from <see cref="Pump"/>; at most once a second,
+        /// and only while one is waiting). Safe: a texture is destroyed only when no RawImage, shown or hidden, refers to it,
+        /// and the cache no longer hands it out, so nothing can draw it again.
+        /// </summary>
+        private static void Sweep()
+        {
+            if (Retired.Count == 0 || Time.unscaledTime < _nextSweep) return;
+            _nextSweep = Time.unscaledTime + 1;
+            var held = new HashSet<Texture>();
+            foreach (var r in UnityEngine.Object.FindObjectsByType<UnityEngine.UI.RawImage>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (r.texture != null) held.Add(r.texture);
+            for (int i = Retired.Count - 1; i >= 0; i--)
+            {
+                var t = Retired[i];
+                if (t != null && held.Contains(t)) continue;
+                if (t != null) UnityEngine.Object.Destroy(t);
+                Retired.RemoveAt(i);
+                DebugRetiredDestroyed++;
+            }
+        }
+
+        /// <summary>For checks: replaced backdrops waiting for <see cref="Sweep"/>, and how many it has destroyed.</summary>
+        internal static int DebugRetiredWaiting => Retired.Count;
+        internal static int DebugRetiredDestroyed;
+        /// <summary>For checks: whether a place is being repainted bigger on a worker.</summary>
+        internal static bool DebugRegrowing(string place) => Regrowing.ContainsKey(Key(place, 0));
 
         /// <summary>The painted backdrop (never the art): the worker's if it's done, else painted now.</summary>
         private static Texture2D PaintedFor(string place, int busStage)
@@ -208,9 +253,25 @@ namespace YgoCampaign.Game
             if (!StoryPlaces.IsKnown(place)) place = StoryPlaces.ShopFloor;
             var key = Key(place, busStage);
             int want = WantWidth(key);
-            // (JAK-212: kept while it is as wide as the largest display asks for; painted again, sharper, when a bigger display joins.
-            // The smaller one is left to the screens still showing it.)
-            if (Painted.TryGetValue(key, out var done) && done != null && done.width >= want) return done;
+            // (JAK-212: kept while it is as wide as the largest display asks for. When a bigger display joins, the place is
+            // repainted bigger on a worker and the old one shown meanwhile; Pump swaps the new one in, Sweep frees the old.)
+            if (Painted.TryGetValue(key, out var done) && done != null)
+            {
+                if (done.width >= want) return done;
+                if (Ready.TryRemove(key, out var bigger) && bigger.W >= want) return Upload(key, bigger);
+                if (Regrowing.TryAdd(key, true))
+                {
+                    Prepare();
+                    float k = PaintScale; // (main thread)
+                    Task.Run(() =>
+                    {
+                        try { Ready[key] = PaintNow(place, busStage, k); }
+                        catch (Exception e) { UnityEngine.Debug.LogWarning($"story backdrop {place}: {e.Message}"); }
+                        finally { Regrowing.TryRemove(key, out _); }
+                    });
+                }
+                return done;
+            }
             if (!Ready.TryRemove(key, out var painting) || painting.W < want)
             {
                 Prepare();
@@ -262,9 +323,10 @@ namespace YgoCampaign.Game
             _ = UiTheme.NeonCyan;
         }
 
-        /// <summary>For checks: how long the last paint took (ms), and its canvas size.</summary>
-        internal static double DebugLastPaintMs;
-        internal static (int w, int h) DebugLastPaintSize;
+        /// <summary>For checks: how long this thread's last paint took (ms), and its canvas size (per thread: a worker's paint never
+        /// overwrites the main thread's).</summary>
+        [ThreadStatic] internal static double DebugLastPaintMs;
+        [ThreadStatic] internal static (int w, int h) DebugLastPaintSize;
 
         /// <summary>Paints a place (any thread) at <paramref name="k"/> canvas pixels per unit: its pixels and brightness map.</summary>
         private static Painting PaintNow(string place, int busStage, float k)
@@ -289,6 +351,7 @@ namespace YgoCampaign.Game
             texture.SetPixels32(painting.Pixels);
             texture.Apply(false, true); // no CPU copy kept
             LumaOf[place] = painting.Luma;
+            if (Painted.TryGetValue(place, out var old) && old != null && old != texture) Retired.Add(old); // (a smaller one: Sweep frees it)
             return Painted[place] = texture;
         }
 
@@ -320,8 +383,8 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// Owner art, kept lean: its brightness map read (at <see cref="ArtTint"/>), scaled down inside 1920 × 1080 if it's larger
-        /// (a new texture; the big one freed), and its CPU copy dropped.
+        /// Owner art, kept lean: its brightness map read (at <see cref="ArtTint"/>), scaled down inside <see cref="ArtMax"/> if it's
+        /// larger (a new texture; the big one freed; smaller art is never scaled up), and its CPU copy dropped.
         /// </summary>
         private static Texture2D FitArt(string place, Texture2D loaded)
         {

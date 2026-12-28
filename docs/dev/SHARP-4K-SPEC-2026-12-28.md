@@ -106,78 +106,103 @@ Not covered: a real 3840x2160 screen, Windows, any display above 4K (the cap is 
    new art for every picture mat.
 3. **Layers are reported, not enforced**, until the numbers are known. Then a limit goes in (the design proposed 6).
 
-## As built (2026-12-28)
+## As built (2026-12-28, after the review's fix round)
 
-Built on branch `sharp-4k` from main `aab742d`. The code wins where this section and the parts above differ.
+Built on branch `sharp-4k` from main `aab742d` (first round committed as `ddc7e85`). The code wins where this section and
+the parts above differ.
 
 **Part 1.** `DisplayScale.cs` has the spec's interface, plus `Whole(cap)`: the whole-number scale for small textures.
-- `Pixels` never goes below 1x. A display smaller than 1920x1080 keeps main's sizes.
-- The main thread caches `Current` and `Largest`. Workers read the cached values, because Unity's Screen API works on the
-  main thread only.
-- `-displaypx` is read on first use. It is honoured in the editor, a dev build, with `-dev` or with any `-...check` flag.
-  It logs `display scale: -displaypx WxH (scale X)`.
-- Repaint policy: textures are sized from `Largest`. A cached backdrop or mat narrower than what the largest display asks
-  for now is painted again on its next use. The old texture is not destroyed.
-- This Mac's built-in screen is 3456x2234, so `Largest` is 1.8 here. With no `-displaypx`, normal play on it now paints
-  1920x1080 backdrops, 928x348 mats, a 1856x696 space mat and 2x HUD shapes, and the art cap is 3456x1944.
+- `Pixels` never goes below 1x, so a display at or under 1920x1080 keeps main's sizes.
+- The main thread caches `Current` and `Largest`. Workers read the cached values, because Unity's screen can only be asked
+  on the main thread.
+- `-displaypx` is honoured in the editor, a dev build, with `-dev` or with any `-...check` flag.
+- `-texelmutant pixels1x` makes `Pixels` give the 1x size on every display.
+- This Mac's screen is 3456x2234, so `Largest` is 1.8 here. Normal play on it paints:
+  - 1920x1080 backdrops;
+  - 928x348 mats and an 1856x696 space mat;
+  - HUD shapes at 2x.
+  - The art cap is 3456x1944.
 
-**Part 2.** `DuelController.TexelCheck.cs`, `-texelcheck <folder>`: 17 rows, plus an 18th (the 1080p row) on a display of
-at most 1920x1080. Changes from the spec:
-- **Painters sized for the display are allowed**, with the reason shown in the log. The spec's own sizes cannot pass a
-  flat 1.5x limit: painted backdrops are 2x on screen at both 1080p and 4K, painted mats 3.75x and the space mat 1.88x at
-  1080p. So a painted mat or backdrop is allowed when it is `Pixels(its 1080p width)` wide, which is exactly as soft as
-  main's at 1080p. At main's size it is not allowed, so the mutants fail.
-- **Linear ramps** count as constant along their axis: second differences within 2/255, because bilinear filtering
-  magnifies a ramp exactly. This is what clears Settings' 1x16 fade.
-- **The slab glass** is measured over its `_StickerRect`, not the whole glass quad. The shader samples the sticker only
-  there.
-- **Card pictures** also match by the loader's name `art <code>[ <style>]`, which only `CardArt.Files` gives. The title
-  drift and the wall keep their pictures in `CardArt`'s private `_wall`, and the only lookup there has side effects.
-  This is a name match, not a source match, so it falls short of the spec's rule.
-- **Soft textures painted outside this ticket's files** (`BoardFx.Textures.Glow`/`Ring`/`Rays`/`Spiral`/`Arrow`,
-  `Icons.Round`) are listed per screen in a note, "soft, painted outside JAK-212's files". They fail only with
-  `-texelstrict`.
-- **An extra mutant, `oldshapes`** (HudShapes at 1x), so that Part 3.4 has a mutant too.
-- **The 1080p hashes** (`MainPaintHashes`, 15 of them):
-  - the space mats are the startup check's Mac record from main;
-  - the rest were recorded from this branch at k = 1, then checked against main;
-  - backdrops and HudShapes: main's own painter code, compiled beside them for one run, gave the same 8 hashes;
-  - signature mats: `-matcheck`'s `mats-sheet.png` from main's build and from this one at `-displaypx 1920x1080` are byte
-    for byte the same.
-- `DuelController.StartupCheck.Launch.cs` compares with the recorded space-mat hashes only at 1024x384. At other sizes it
-  compares with a main-thread paint. So on a Retina Mac without `-displaypx 1920x1080`, the `matconst` mutant can't fail.
-  With `-displaypx 1920x1080` it fails as before.
-- `-matcheck`'s mats sheet assumes 512x192. Run it with `-displaypx 1920x1080` on a big display.
+**Bigger display joins (repaint policy).** Sizes follow `Largest`.
+- **Backdrop.** A painted backdrop narrower than the display now wants is repainted bigger on a worker, and the old one is
+  shown meanwhile: asking for it takes 0.4 ms instead of a 770 ms main-thread paint. `Pump` swaps the new one in. The old
+  texture goes on a retired list.
+- **`Sweep`.** It runs from `Pump`, at most once a second and only while the list isn't empty. It destroys a retired
+  texture once no RawImage, shown or hidden, refers to it. The cache no longer hands it out, so nothing can draw it again
+  and nothing is destroyed while drawn.
+- **Mats** are painted again into their own texture (`Texture2D.Reinitialize`), so every board showing one gets the new
+  pixels and nothing is left behind. That repaint runs on the main thread at the next duel's set-up: 132 ms for a 1024x384
+  half. It is left there: the boards set their mats synchronously.
+- **At launch on a 4K machine, before Warm finishes,** a scene asking for a place the worker hasn't painted yet paints it
+  on the spot: 770 ms on the main thread at 1920x1080, against 205 ms at 960x540 on main. JAK-198's scene queues preload
+  their places, and the startup check's two-place queue still has both before its first frame.
+
+**Part 2.** `DuelController.TexelCheck.cs`, `-texelcheck <folder>`: 18 rows, or 19 with the 1080p row.
+- **Drawn size** is the rect's edges in the root canvas's own layout units, times `Current`. Nothing goes through screen
+  pixels.
+- **The limit** is 1.5x with 0.2% slack, so exactly 1.50x passes on every window shape. Full screen at 3456x2234 with
+  `-displaypx 3840x2160` passes, where it failed "1 over" before.
+- **Without `-displaypx`** the window must draw at the painters' scale: the largest display's, capped at 2x, within 1%.
+  Any other window gets one FAIL row ("this run can measure the display: NO ...") and the run ends. Full screen on the
+  largest display passes this rule.
+- **Required pair:** `-displaypx 3840x2160` in any window, and `-displaypx 1920x1080` in a 1920x1080 window. The done line
+  ends "the 1080p row ran" or "the 1080p row was skipped: run again ...".
+- **Painted mats and backdrops are allowed soft** under arithmetic the check does itself, not through `DisplayScale.Pixels`:
+  - the texture must be at least its 1080p width times the display's scale (capped at 2x);
+  - its ratio must be at most that rect's 1080p ratio times 1.05 (times s/2 above the cap).
+  - The spec's own sizes can't meet a flat 1.5x: painted backdrops are 2x on screen at both 1080p and 4K, mats 3.75x and
+    the space mat 1.88x at 1080p.
+- **Linear ramps.** An axis counts as constant only for a true straight-line ramp over the whole axis: every texel within
+  2.5/255 of the line between its row's or column's ends. Against the earlier rule (small second differences), only one
+  texture is now measured that wasn't: `SlabTextures`' shadow, at 1.50x. It is within the limit, so it is unchanged. No new
+  soft texture from other files appeared.
+- **The slab glass** is measured over its `_StickerRect`.
+- **Card pictures on the wall and the title drift** still match by the loader's name `art <code>[ <style>]`, which only
+  `CardArt.Files` gives. This is a name match, not the source match the spec asks for. It was left as it is: the only
+  lookup in `CardArt.Wall` has side effects.
+- **Painted outside this ticket's files.** `BoardFx.Textures` (`Glow`/`Ring`/`Rays`/`Spiral`/`Arrow`) and `Icons.Round`
+  are listed per screen in a note, and fail only with `-texelstrict`. At 4K: logo glow 23.7x, ActiveGlow 4.72x,
+  phase-button halo 2.97x and ring 2.13x, circuit rim 2.17x.
+- **Mutants:** `oldbackdrop`, `oldmat`, `artcap`, `oldshapes`, `pixels1x`.
+- **Last row, a bigger display joining.** `-displaypx` switches from 1920x1080 to 3840x2160 and the row checks:
+  - the backdrop is regrown on a worker, the old one shown meanwhile, kept while drawn and destroyed after;
+  - a mat grows in its own texture.
+- **The 1080p hashes** (`MainPaintHashes`, 15):
+  - the space mats are the startup check's Mac record;
+  - backdrops and HudShapes were checked once against main's own painter code, compiled beside them: the same hashes;
+  - signature mats: `-matcheck`'s `mats-sheet.png` is byte for byte main's, checked again after this round.
+- **The backdrop paint time** the check reports is its own paint, timed on the main thread. `DebugLastPaintMs` is now
+  per thread.
+- **`DuelController.StartupCheck.Launch.cs`:**
+  - the launch mats are compared with a main-thread paint at their size;
+  - on every display, a 1024x384 paint is also compared with `SpaceMatHashes`;
+  - so `-startupmutant matconst` fails on this Mac with no `-displaypx`.
+- `-matcheck`'s sheet assumes 512x192: run it with `-displaypx 1920x1080` on a big display.
 
 **Part 3.**
 1. **Backdrops.**
-   - The painters draw through a `Sketch` that scales every coordinate by k. The width is `Pixels(960, 2, 240)`, so k is
-     a multiple of 0.25 and the 240x135 brightness map keeps whole cells.
-   - The 3x3 `Finish` blur stays in texels, so a 2x painting is the 1x one, sharpened. Shrunk 2x2, it differs from 1x by
-     a mean of 0.50 (shop floor), 0.31 (alley) and 0.70 (library) per channel, out of 255.
-   - The bus stays 960x540: it comes from `RoadArt.Bus`, and `RoadArt.cs` isn't in this ticket.
-2. **Mats.** `MatSize`/`SpaceSize` are `Pixels(512 / 1024, 2, 32)` wide, at 8:3. Stars stay on the 1080p grid. At 1080p
-   every mat is byte-identical to main's, and the launch hashes are unchanged.
-3. **Owner art cap.** The cap is the largest display, never below 1920x1080. It is not capped at 2x (owner decision 1
-   covers painted textures). Art smaller than the cap is never scaled up.
-4. **HudShapes.** Made at `Whole(2)` times their size. The sprite's pixels-per-unit is scaled too, not the Image's
-   `pixelsPerUnitMultiplier`, because the Images are in `BoardView*.cs`. The drawn size is the same. `SlabTextures` was
-   left as it is: at 4K its worst is 1.50x, within the limit.
-5. **Hidden layers.** The check counts 0.00 hidden full-screen layers on every screen, before and after. Nothing was
-   disabled, and the field art and shade were left alone.
+   - The painters draw through a `Sketch` that scales every coordinate by k, with k a multiple of 0.25 (width
+     `Pixels(960, 2, 240)`), so the 240x135 brightness map keeps whole cells.
+   - A 2x painting shrunk 2x2 differs from 1x by a mean of 0.31 to 0.70 per channel, out of 255.
+   - The bus stays 960x540: it comes from `RoadArt.Bus`, outside this ticket.
+2. **Mats.**
+   - `Pixels(512 / 1024, 2, 32)` wide, at 8:3.
+   - Each star is a whole `round(k)` pixel square from its 1080p cell's rounded start, so at k = 1.8125 the stars are even
+     2x2 squares, where they were a mix of 1x2 and 2x1. At k = 1 and k = 2 they are byte-identical to before.
+   - At 1080p every mat is main's, byte for byte.
+3. **Owner art cap.** The largest display's size, clamped to between 1920x1080 and 3840x2160 (the 2x cap). A 6K display
+   gets 4K-size art, about 33 MB a place. Art is never scaled up.
+4. **HudShapes.** Made at `Whole(2)` times their size, with the sprite's pixels-per-unit scaled. The Images live in
+   `BoardView*.cs`, so their `pixelsPerUnitMultiplier` couldn't be used. `SlabTextures` is unchanged: its worst is 1.50x.
+5. **Hidden layers.** The check counts 0.00 on every screen, so nothing was disabled.
 
-**Numbers** (check Mac, 1280x720 window):
-
-| | Texture2D at start | at end | shown by the 16 screens | backdrop paint (main thread) |
-|---|---|---|---|---|
-| 4K, before (all four mutants) | 46.6 MB | 827.4 MB | 169.7 MB | 960x540, 204 ms |
-| 4K, after | 55.8 MB | 847.6 MB | 209.9 MB | 1920x1080, 766 ms |
-| 1440p, after | 43.1 MB | 494.8 MB | 139.2 MB | 1440x810, 441 ms |
-| 1080p, after (`-displaypx 1920x1080`, 1920x1080 window) | 36.8 MB | 355.7 MB | 108.0 MB | 960x540, 205 ms |
-
-- At 1080p the painted sizes and pixels are main's (the 1080p row), so painted memory is unchanged there.
-- 2x paints off the main thread: 750 to 935 ms per backdrop.
-- `-startupcheck` passes on this Mac without `-displaypx`, painting 1920x1080 backdrops at launch. Its two-place scene
-  queue still has both backdrops before its first frame, and no limit was changed.
+**Numbers** (check Mac):
+- **Memory, first round** (Texture2D at start / end / shown by the screens):
+  - 4K before, all mutants: 46.6 / 827.4 / 169.7 MB;
+  - 4K after: 55.8 / 847.6 / 209.9 MB;
+  - 1440p: 43.1 / 494.8 / 139.2 MB;
+  - 1080p: 36.8 / 355.7 / 108.0 MB.
+  - At 1080p the painted pixels are main's.
+- **Backdrop paint on the main thread:** 205 ms at 960x540 and 772 ms at 1920x1080. A 2x paint takes 750 to 935 ms.
 
 Owner decisions above are unchanged: cap 2x, limit 1.5x, layers reported only.

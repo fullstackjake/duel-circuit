@@ -15,8 +15,11 @@ namespace YgoCampaign.Game
     /// <summary>
     /// `-texelcheck &lt;folder&gt;` (absolute; with -mods &lt;empty folder&gt;; JAK-212 "Sharp at 4K"): every texture the game draws,
     /// measured against the display it is drawn for. Run in an ordinary window with `-displaypx 3840x2160`: each screen is
-    /// measured as a 4K screen would draw it (a rect's size in layout units x <see cref="DisplayScale.Current"/>, against its
-    /// source texels).
+    /// measured as a 4K screen would draw it (a rect's size in the root canvas's layout units x <see cref="DisplayScale.Current"/>,
+    /// against its source texels; over 1.5x with 0.2% slack fails). Without -displaypx the window must draw at the painters' scale
+    /// (the largest display's, capped at 2x, within 1%: full screen on the largest display); else one FAIL row and the run ends.
+    /// The required pair: `-displaypx 3840x2160` (any window) and `-displaypx 1920x1080` in a 1920x1080 window (the 1080p row);
+    /// the done line says when the 1080p row was skipped.
     /// <list type="bullet">
     /// <item>It visits the title, Settings, the campaign map, the Recipe Book, the shop, the deck editor, a story scene on a painted
     /// backdrop, on a big backdrop file (the check's own 3840 x 2160 gradient filler) and on an owner backdrop file, a duel on a
@@ -24,15 +27,17 @@ namespace YgoCampaign.Game
     /// texture above 1.5x", with the worst five (name, drawn size, source size, ratio). A screen that must show a particular
     /// texture (a painted backdrop, a mat) fails when it isn't among those measured.</item>
     /// <item>Skipped: 1 x 1 and solid-colour textures, Texture2D.whiteTexture, the stretched axis of a texture that is constant
-    /// or a linear ramp along it (decided by reading back textures up to 1024 on a side: every row, or every column, the same
-    /// within 2/255, or second differences within 2/255: bilinear filtering magnifies a ramp exactly), the
+    /// or a straight linear ramp along it (decided by reading back textures up to 1024 on a side: every row, or every column, the
+    /// same within 2/255, or every texel within 2.5/255 of the line between its row's or column's ends: bilinear filtering
+    /// magnifies such a ramp exactly), the
     /// stretched centre and edges of a 9-slice (only its corners are measured), and render textures the size of the screen.</item>
     /// <item>Allowed soft, by where they come from (art, new art deferred): mat pictures (<see cref="Playmat.LoadCustom"/>), owner
     /// backdrop files as loaded at their own size (<see cref="StoryBackdrops"/>' art; one shrunk at load is not allowed), and
     /// player card pictures (<see cref="CardView.Art"/>'s own textures, or a texture with the card loader's name "art &lt;code&gt;").
-    /// Also allowed: a painted mat or backdrop made at this display's size (<see cref="DisplayScale.Pixels"/> of its 1080p width),
-    /// which is exactly as soft as main's at 1080p (mats 3.75x, the space mat 1.88x, backdrops 2x, by design); at main's size it is
-    /// not allowed, so the mutants fail. The slab glass is measured over its sticker rect (`_StickerRect`).</item>
+    /// Also allowed: a painted mat or backdrop at least its 1080p width x the display's scale (capped at 2x; worked out here, not
+    /// with DisplayScale.Pixels) and drawn no softer than main's at 1080p (that rect's 1080p ratio x 1.05: mats 3.75x, the space
+    /// mat 1.88x, backdrops 2x, by design); at main's size it is not allowed, so the mutants fail. The slab glass is measured over
+    /// its sticker rect (`_StickerRect`).</item>
     /// <item>Soft but painted outside JAK-212's files (<see cref="BoardFx.Textures"/>, <see cref="Icons.Round"/>): a note per
     /// screen, a FAIL only with `-texelstrict`.</item>
     /// <item>Reported only: the memory of what each screen showed, and its full-screen-equivalent layers (the drawn area of enabled
@@ -41,13 +46,20 @@ namespace YgoCampaign.Game
     /// main makes (hashes recorded from main's painters). And the 2x paintings are the 1x pictures, sharper: a 2x painting shrunk
     /// 2 x 2 to 1x against the 1x one, mean difference per channel.</item>
     /// <item>Mutants (`-texelmutant &lt;name&gt;`): oldbackdrop (painted backdrops 960 x 540 again), oldmat (painted mats 512 x 192 and
-    /// the space mat 1024 x 384 again), artcap (owner art capped at 1920 x 1080 again), oldshapes (HudShapes at 1x again).</item>
+    /// the space mat 1024 x 384 again), artcap (owner art capped at 1920 x 1080 again), oldshapes (HudShapes at 1x again), pixels1x
+    /// (<see cref="DisplayScale.Pixels"/> itself gives the 1x size).</item>
+    /// <item>Last row: a bigger display joining (-displaypx switched from 1920x1080 to 3840x2160): a painted backdrop asked for
+    /// again comes back at once as the old one while a worker repaints it, the new one swaps in, the old one is kept while a
+    /// RawImage draws it and destroyed after; a painted mat grows in its own texture.</item>
     /// </list>
     /// </summary>
     public sealed partial class DuelController
     {
         /// <summary>The most a texture may be magnified before the check fails (Owner decision 2).</summary>
         private const float TexelLimit = 1.5f;
+        /// <summary>The limit's slack: a texture drawn at exactly 1.5x passes on every window shape (float error in the transforms).</summary>
+        private const float TexelSlack = 1.002f;
+        private static bool Over(float ratio) => ratio > TexelLimit * TexelSlack;
 
         /// <summary>
         /// The painted textures at 1080p (FNV-1a of their Color32s), recorded on a Mac (Apple silicon): what main paints (see each
@@ -120,7 +132,7 @@ namespace YgoCampaign.Game
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"texel-{name}.png"));
                 yield return null;
             }
-            var mutants = new[] { "oldbackdrop", "oldmat", "artcap", "oldshapes" }.Where(StoryBackdrops.TexelMutant).ToList();
+            var mutants = new[] { "oldbackdrop", "oldmat", "artcap", "oldshapes", "pixels1x" }.Where(StoryBackdrops.TexelMutant).ToList();
             float scale = DisplayScale.Current;
             Debug.Log($"texel check: window {Screen.width}x{Screen.height}; -displaypx {(DisplayScale.Debug is (int w, int h) ? $"{w}x{h}" : "unset")}; "
                       + $"scale {scale:0.###} (largest display {DisplayScale.Largest:0.###}); mutants [{string.Join(", ", mutants)}]");
@@ -128,6 +140,20 @@ namespace YgoCampaign.Game
                  + $"mats {Playmat.MatSize.w}x{Playmat.MatSize.h}, space {Playmat.SpaceSize.w}x{Playmat.SpaceSize.h}, HudShapes {HudShapes.RoundedFill.texture.width}/{HudShapes.RoundedGlow.texture.width} px, "
                  + $"art cap {StoryBackdrops.ArtMax.w}x{StoryBackdrops.ArtMax.h}");
             Note($"Texture2D memory at the start: {MemoryOfAll():0.0} MB");
+            // What the run can measure: a pretend display (-displaypx: the window draws at its scale), or a window that draws at
+            // the scale the painters size for (the largest display's, capped at 2x, within 1%: full screen on the largest
+            // display). Anything else (a small window on a big display) would measure textures made for one scale drawn at
+            // another, and pass whatever the painters do.
+            float paintersScale = Mathf.Min(Mathf.Max(DisplayScale.Largest, 1f), 2f);
+            if (DisplayScale.Debug == null && scale < paintersScale * 0.99f)
+            {
+                Report($"this run can measure the display: NO. The window draws at {scale:0.###}x but the painters size for the largest display's "
+                       + $"{paintersScale:0.###}x, so nothing would be measured. Run with -displaypx WxH (e.g. 3840x2160) or full screen on the largest display", false);
+                Debug.Log($"texel check: done, ok {ok}, FAIL {bad}");
+                yield return new WaitForSecondsRealtime(0.5f);
+                Application.Quit(1);
+                yield break;
+            }
             yield return new WaitForSecondsRealtime(1f);
 
             var analysed = new Dictionary<int, (bool solid, bool constX, bool constY)>();
@@ -163,9 +189,11 @@ namespace YgoCampaign.Game
                     }
                     if (alpha <= 0) continue; // (invisible: measured as a layer only)
                     if (g is not RawImage && g is not Image) continue;
-                    float sf = root.scaleFactor > 0 ? root.scaleFactor : 1;
-                    // Drawn size at the pretend display: layout units (screen pixels over the canvas's scale) x the display's scale.
-                    var drawn = new Vector2((p[3] - p[0]).magnitude, (p[1] - p[0]).magnitude) / sf * scale;
+                    // Drawn size at the pretend display: the rect's edges in the root canvas's own units (the layout's, whatever the
+                    // window's shape; no trip through screen pixels) x the display's scale.
+                    var rootTf = root.transform;
+                    var l = corners.Select(c => (Vector2)rootTf.InverseTransformPoint(c)).ToArray();
+                    var drawn = new Vector2((l[3] - l[0]).magnitude, (l[1] - l[0]).magnitude) * scale;
                     var m = MeasureOne(g, drawn, analysed);
                     if (m == null) continue;
                     seen.Add(m);
@@ -174,8 +202,8 @@ namespace YgoCampaign.Game
                 long bytes = seenTextures.Sum(t => TextureBytes(t));
                 foreach (var t in seenTextures) if (!memoryOfScreens.ContainsKey(t.GetInstanceID())) { memoryOfScreens[t.GetInstanceID()] = TextureBytes(t); screensBytes += TextureBytes(t); }
                 bool strict = TexelStrict;
-                var elsewhere = seen.Where(s => s.Allowed == null && s.Elsewhere != null && s.Ratio > TexelLimit).ToList();
-                var over = seen.Where(s => s.Allowed == null && (strict || s.Elsewhere == null) && s.Ratio > TexelLimit).ToList();
+                var elsewhere = seen.Where(s => s.Allowed == null && s.Elsewhere != null && Over(s.Ratio)).ToList();
+                var over = seen.Where(s => s.Allowed == null && (strict || s.Elsewhere == null) && Over(s.Ratio)).ToList();
                 var worst = seen.Where(s => s.Allowed == null && (strict || s.Elsewhere == null)).GroupBy(s => s.Texture).Select(x => x.OrderByDescending(s => s.Ratio).First())
                     .OrderByDescending(s => s.Ratio).Take(5).ToList();
                 var allowed = seen.Where(s => s.Allowed != null).GroupBy(s => s.Texture).Select(x => x.OrderByDescending(s => s.Ratio).First())
@@ -186,6 +214,9 @@ namespace YgoCampaign.Game
                        + (over.Count > 0 ? $"; {over.Select(s => s.Texture).Distinct().Count()} over" : "")
                        + (why.Length > 0 ? $"; {why}" : ""),
                     over.Count == 0 && expectOk);
+                var rampNow = seen.Where(x => OldRampOnly.Contains(x.Texture.GetInstanceID())).GroupBy(x => x.Texture).Select(x => x.OrderByDescending(q => q.Ratio).First()).ToList();
+                if (rampNow.Count > 0)
+                    Note($"{screen}: measured now, dropped by the old ramp rule: {string.Join("; ", rampNow.OrderByDescending(x => x.Ratio).Select(x => $"{Line(x)}{(x.Allowed != null ? $" (allowed: {x.Allowed})" : x.Elsewhere != null ? $" ({x.Elsewhere})" : "")}"))}");
                 if (elsewhere.Count > 0)
                     Note($"{screen}: soft, painted outside JAK-212's files{(strict ? " (failing: -texelstrict)" : "")}: "
                          + string.Join("; ", elsewhere.GroupBy(s => s.Texture).Select(x => x.OrderByDescending(s => s.Ratio).First()).OrderByDescending(s => s.Ratio)
@@ -249,11 +280,15 @@ namespace YgoCampaign.Game
             }
             const string paintedPlace = StoryPlaces.ShopFloor, fillerPlace = StoryPlaces.Hall, artPlace = StoryPlaces.BackRoom;
             StoryBackdrops.DebugPaintedOnly.Add(paintedPlace);
+            {
+                // (The check's own paint, timed here on the main thread: what a scene asked for before the worker is done costs.)
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var own = StoryBackdrops.DebugPaint(paintedPlace, StoryBackdrops.PaintScale);
+                Note($"painted backdrop {paintedPlace}: {own.w}x{own.h} painted in {watch.Elapsed.TotalMilliseconds:0} ms on the main thread (the check's own paint)");
+            }
             StoryBackdrops.DebugForget(paintedPlace);
             yield return PlayStory(paintedPlace);
             var paintedBackdrop = _storyScreen.DebugBackdrop;
-            Note($"painted backdrop {paintedPlace}: {paintedBackdrop?.width}x{paintedBackdrop?.height} painted in {StoryBackdrops.DebugLastPaintMs:0} ms on the main thread "
-                 + $"({StoryBackdrops.DebugLastPaintSize.w}x{StoryBackdrops.DebugLastPaintSize.h})");
             yield return Measure("story on a painted backdrop", s => (paintedBackdrop != null && StoryBackdrops.DebugIsPainted(paintedBackdrop) && s.Any(x => x.Texture == paintedBackdrop),
                 $"the painted backdrop {(paintedBackdrop != null ? $"{paintedBackdrop.width}x{paintedBackdrop.height}" : "missing")} measured: {s.Any(x => x.Texture == paintedBackdrop)}"));
             _storyScreen.DebugFinish();
@@ -347,6 +382,7 @@ namespace YgoCampaign.Game
             }
 
             // ---- 1080p: main's sizes and pixels --------------------------------------------------------------------------------
+            bool skipped1080 = false;
             if (DisplayScale.Largest <= 1)
             {
                 var got = PaintHashes();
@@ -362,7 +398,11 @@ namespace YgoCampaign.Game
                        + (differ.Count > 0 ? $"; different: {string.Join(", ", differ)}" : "") + (unrecorded.Count > 0 ? $"; not recorded: {string.Join(", ", unrecorded)}" : "") + ")",
                     sized && differ.Count == 0 && unrecorded.Count == 0);
             }
-            else Note($"the 1080p row needs a display of at most 1920x1080 (-displaypx 1920x1080 on a Retina Mac): scale {DisplayScale.Largest:0.###} here, skipped");
+            else
+            {
+                skipped1080 = true;
+                Note($"the 1080p row needs a display of at most 1920x1080 (-displaypx 1920x1080 on a Retina Mac): scale {DisplayScale.Largest:0.###} here, skipped");
+            }
 
             // ---- 2x is 1x, sharper ---------------------------------------------------------------------------------------------
             // (The shop floor's and the signature mat's 1x and 2x paintings are saved as paint-*.png: painted in code, no pictures.)
@@ -401,8 +441,58 @@ namespace YgoCampaign.Game
                 Report($"a 2x painting shrunk to 1x is the 1x picture (mean difference per channel, 0-255, at most 3: {string.Join(", ", lines)})", same);
             }
 
+            // ---- A bigger display joins: backdrops repainted on a worker (the old one shown meanwhile, then freed), mats in place ----
+            {
+                var saved = DisplayScale.Debug;
+                const string place = StoryPlaces.Library;
+                DisplayScale.Debug = (1920, 1080);
+                StoryBackdrops.DebugPaintedOnly.Add(place);
+                StoryBackdrops.DebugForget(place);
+                var small = StoryBackdrops.Get(place);
+                int smallW = small.width;
+                var holder = Ui.Overlay(transform, "TexelRegrow", 31999);
+                var raw = Ui.Stretched("Held", holder, Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
+                raw.texture = small;
+                var matTheme = new Playmat.Theme("#101418", "#283038", "#8090A0"); // (the check's own colours: a mat no screen has painted)
+                var mat1 = Playmat.Painted(matTheme, 1);
+                int mat1W = mat1.width;
+                yield return null;
+                DisplayScale.Debug = (3840, 2160);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var during = StoryBackdrops.Get(place);
+                double askMs = watch.Elapsed.TotalMilliseconds;
+                bool keptOld = during == small, onWorker = StoryBackdrops.DebugRegrowing(place);
+                float waited = 0;
+                Texture2D big = small;
+                while (waited < 15f)
+                {
+                    yield return null; // (StoryScreen's Update pumps the finished paint in)
+                    waited += Time.unscaledDeltaTime;
+                    big = StoryBackdrops.Get(place);
+                    if (big != small) break;
+                }
+                yield return new WaitForSecondsRealtime(1.5f);
+                bool heldAlive = small != null; // (the holder still draws it)
+                raw.texture = big;
+                yield return new WaitForSecondsRealtime(2.2f);
+                bool freed = small == null;
+                watch.Restart();
+                var mat2 = Playmat.Painted(matTheme, 1);
+                double matMs = watch.Elapsed.TotalMilliseconds;
+                bool matInPlace = mat2 == mat1 && mat1W == 512 && mat2.width == 1024;
+                Report($"a bigger display joins: the backdrop is repainted on a worker, the old one shown meanwhile, then freed; mats grow in place "
+                       + $"(backdrop {smallW} -> {(big != null ? big.width : 0)} wide; asking took {askMs:0.0} ms and gave the old one: {keptOld}, on a worker: {onWorker}, "
+                       + $"new one in {waited:0.00} s; old kept while drawn: {heldAlive}, destroyed after: {freed}; mat {mat1W} -> {mat2.width} in the same texture: {mat2 == mat1}, "
+                       + $"repainted in {matMs:0} ms on the main thread)",
+                    keptOld && onWorker && big != null && big != small && big.width == 2 * smallW && heldAlive && freed && matInPlace);
+                Destroy(holder.parent.gameObject);
+                StoryBackdrops.DebugPaintedOnly.Remove(place);
+                StoryBackdrops.DebugForget(place);
+                DisplayScale.Debug = saved;
+            }
+
             Note($"Texture2D memory at the end: {MemoryOfAll():0.0} MB; the textures the screens showed: {screensBytes / 1048576.0:0.0} MB in all");
-            Debug.Log($"texel check: done, ok {ok}, FAIL {bad}");
+            Debug.Log($"texel check: done, ok {ok}, FAIL {bad}" + (skipped1080 ? "; the 1080p row was skipped: run again with -displaypx 1920x1080 in a 1920x1080 window (the required pair)" : "; the 1080p row ran"));
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit(bad > 0 ? 1 : 0);
         }
@@ -473,25 +563,27 @@ namespace YgoCampaign.Game
             return new TexelSeen
             {
                 Name = $"{(texture.name.Length > 0 ? texture.name : "(unnamed)")} [{PathOf(g.transform)}]",
-                Texture = texture, Drawn = drawn, Source = source, Ratio = r, Allowed = AllowedSoft(texture), Elsewhere = ElsewhereOf(texture),
+                Texture = texture, Drawn = drawn, Source = source, Ratio = r, Allowed = AllowedSoft(texture, r, drawn), Elsewhere = ElsewhereOf(texture),
             };
         }
 
         /// <summary>Why a texture may be drawn soft (art: new art is deferred), by where it comes from; null: it may not.</summary>
-        private static string? AllowedSoft(Texture texture)
+        private static string? AllowedSoft(Texture texture, float ratio, Vector2 drawn)
         {
             if (Playmat.DebugIsPicture(texture)) return "a mat picture";
-            // Painted for this display: a painter sized by DisplayScale.Pixels draws as soft as it does at 1080p, by design (the
-            // painted mats are 3.75x and the space mat 1.88x at 1080p; backdrops 2x), and no softer. At main's size it isn't allowed.
-            if (Playmat.DebugPaintedMotif(texture) is string motif)
+            // Painted for this display: drawn as soft as main's painting at 1080p, by design (painted mats 3.75x, the space mat 1.88x,
+            // backdrops 2x there), and no softer. Worked out here, not with DisplayScale.Pixels (the function under test): the
+            // display's scale s (capped at the painters' 2x), the 1080p width w1, so the texture must be at least w1 x s wide, and
+            // its ratio at most this rect's 1080p ratio (drawn layout units over w1) x 1.05, times s / 2 above the cap.
+            int units = Playmat.DebugPaintedMotif(texture) is string motif ? (motif == "space" ? 1024 : 512) : StoryBackdrops.DebugIsPainted(texture) ? StoryBackdrops.Width : 0;
+            if (units > 0)
             {
-                int want = DisplayScale.Pixels(motif == "space" ? 1024 : 512, 2f, 32);
-                if (texture.width >= want) return $"a painted mat at this display's size ({want} wide; as soft as main's at 1080p)";
-            }
-            if (StoryBackdrops.DebugIsPainted(texture))
-            {
-                int want = DisplayScale.Pixels(StoryBackdrops.Width, 2f, 240);
-                if (texture.width >= want) return $"a painted backdrop at this display's size ({want} wide; as soft as main's at 1080p)";
+                float s = DisplayScale.Current, sCapped = Mathf.Clamp(s, 1f, 2f);
+                float wantW = units * sCapped, ratio1080 = drawn.x / s / units, bound = ratio1080 * 1.05f * Mathf.Max(1f, s / 2f);
+                string kind = units == StoryBackdrops.Width && StoryBackdrops.DebugIsPainted(texture) ? "a painted backdrop" : "a painted mat";
+                if (texture.width >= wantW - 0.5f && ratio <= bound)
+                    return $"{kind} at this display's size (at least {wantW:0} wide; {ratio:0.00}x within main's 1080p {ratio1080:0.00}x x 1.05)";
+                return null;
             }
             if (StoryBackdrops.DebugIsArt(texture) && !StoryBackdrops.DebugArtShrunk(texture)) return "a backdrop file at its own size";
             if (CardView.Art != null && texture.name.StartsWith("art ", StringComparison.Ordinal))
@@ -506,6 +598,9 @@ namespace YgoCampaign.Game
             }
             return null;
         }
+
+        /// <summary>Textures the old ramp rule (small second differences) dropped along an axis and the straight-line rule doesn't.</summary>
+        private static readonly HashSet<int> OldRampOnly = new HashSet<int>();
 
         /// <summary>Whether a texture is one colour, or constant along x (every row the same) or y, within 2/255 (read back when at most 1024 a side).</summary>
         private static (bool solid, bool constX, bool constY) Analyse(Texture t, Dictionary<int, (bool, bool, bool)> cache)
@@ -532,15 +627,26 @@ namespace YgoCampaign.Game
                     for (int x = 1; x < w; x++) if (!Near(px[y * w + x], px[y * w])) { constX = false; break; }
                 for (int x = 0; x < w && constY; x++)
                     for (int y = 1; y < h; y++) if (!Near(px[y * w + x], px[x])) { constY = false; break; }
-                // A linear ramp along an axis (second differences within 2/255) magnifies exactly under bilinear filtering: a
-                // bigger texture would draw the same pixels, so that axis counts as constant.
-                bool Flat(Color32 a, Color32 b, Color32 c) => Math.Abs(a.r - 2 * b.r + c.r) <= 2 && Math.Abs(a.g - 2 * b.g + c.g) <= 2
-                                                             && Math.Abs(a.b - 2 * b.b + c.b) <= 2 && Math.Abs(a.a - 2 * b.a + c.a) <= 2;
+                // A linear ramp along an axis magnifies exactly under bilinear filtering (a bigger texture would draw the same
+                // pixels), so that axis counts as constant. Linear means a true straight line over the whole axis: every texel within
+                // 2/255 of the line between that row's (or column's) two end texels, per channel. (Small second differences alone
+                // would also pass slow curves: wide glows, soft shadows.)
+                bool Near3(Color32 p, Color32 a, Color32 b, float t) => Math.Abs(p.r - (a.r + (b.r - a.r) * t)) <= 2.5f && Math.Abs(p.g - (a.g + (b.g - a.g) * t)) <= 2.5f
+                                                                     && Math.Abs(p.b - (a.b + (b.b - a.b) * t)) <= 2.5f && Math.Abs(p.a - (a.a + (b.a - a.a) * t)) <= 2.5f;
                 bool linX = !constX && w >= 3, linY = !constY && h >= 3;
                 for (int y = 0; y < h && linX; y++)
-                    for (int x = 1; x + 1 < w; x++) if (!Flat(px[y * w + x - 1], px[y * w + x], px[y * w + x + 1])) { linX = false; break; }
+                    for (int x = 1; x + 1 < w; x++) if (!Near3(px[y * w + x], px[y * w], px[y * w + w - 1], x / (float)(w - 1))) { linX = false; break; }
                 for (int x = 0; x < w && linY; x++)
-                    for (int y = 1; y + 1 < h; y++) if (!Flat(px[(y - 1) * w + x], px[y * w + x], px[(y + 1) * w + x])) { linY = false; break; }
+                    for (int y = 1; y + 1 < h; y++) if (!Near3(px[y * w + x], px[x], px[(h - 1) * w + x], y / (float)(h - 1))) { linY = false; break; }
+                // (The rule before this round, kept only to list what it dropped and this one doesn't: second differences within 2/255.)
+                bool Flat(Color32 a, Color32 b, Color32 c) => Math.Abs(a.r - 2 * b.r + c.r) <= 2 && Math.Abs(a.g - 2 * b.g + c.g) <= 2
+                                                             && Math.Abs(a.b - 2 * b.b + c.b) <= 2 && Math.Abs(a.a - 2 * b.a + c.a) <= 2;
+                bool oldX = !constX && w >= 3, oldY = !constY && h >= 3;
+                for (int y = 0; y < h && oldX; y++)
+                    for (int x = 1; x + 1 < w; x++) if (!Flat(px[y * w + x - 1], px[y * w + x], px[y * w + x + 1])) { oldX = false; break; }
+                for (int x = 0; x < w && oldY; x++)
+                    for (int y = 1; y + 1 < h; y++) if (!Flat(px[(y - 1) * w + x], px[y * w + x], px[(y + 1) * w + x])) { oldY = false; break; }
+                if ((oldX && !linX) || (oldY && !linY)) OldRampOnly.Add(t.GetInstanceID());
                 bool solid = constX && constY;
                 result = (solid, constX || linX, constY || linY);
             }
