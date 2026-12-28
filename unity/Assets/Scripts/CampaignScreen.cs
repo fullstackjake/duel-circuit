@@ -469,7 +469,7 @@ namespace YgoCampaign.Game
         // ---- The Champion's Circuit (JAK-31): its caption, and what -championscheck reads ----------------------------
 
         /// <summary>The gold caption under a circuit's name in a champion lap.</summary>
-        private const string ChampionsCaption = "Champion's Circuit: every duelist brings a stronger deck, at full strength.";
+        private const string ChampionsCaption = "Champion's Circuit: every duelist brings a stronger deck.";
 
         /// <summary>For checks: a circuit or Tag Cup row as last drawn (tags out of the pay line).</summary>
         public sealed class DebugRow
@@ -518,8 +518,8 @@ namespace YgoCampaign.Game
         private const string NewGamePlusGateHelp = " Clear the Tier 0 Gauntlet first to make it the Champion's Circuit.";
         /// <summary>With the champion mark (the Gauntlet cleared once in this save): the Champion's Circuit (JAK-31).</summary>
         private const string ChampionsCircuitHelp =
-            "<b>The Champion's Circuit.</b> The circuits start over, and every duelist brings one of the strongest decks in the game, at "
-            + "full strength. You keep every card, deck, DP, level and token. Prizes you've won don't pay again; first wins pay a champion's bonus.";
+            "<b>The Champion's Circuit.</b> The circuits start over, and every duelist brings one of the strongest decks in the game. "
+            + "You keep every card, deck, DP, level and token. Prizes you've won don't pay again; first wins pay a champion's bonus.";
 
         /// <summary>New Game+'s help on the New game confirm: the Champion's Circuit once the save holds the champion mark.</summary>
         private string NewGamePlusHelpText() =>
@@ -2898,7 +2898,7 @@ namespace YgoCampaign.Game
                 return new PickerItem
                 {
                     Id = p.Id, Title = p.Name, Second = deck.Length > 0 ? _state.DeckTitle(deck) : "(no deck)", Group = "AVAILABLE", SearchWords = p.Title,
-                    Right = TagPartners.IsShopRegular(p) ? "full strength" : bond.Split(new[] { " · " }, StringSplitOptions.None)[0], Tone = PickerTone.Muted,
+                    Right = TagPartners.IsShopRegular(p) ? "your pick" : bond.Split(new[] { " · " }, StringSplitOptions.None)[0], Tone = PickerTone.Muted,
                     Preview = () => PartnerPreview(partner, deck, bond),
                 };
             }).ToList();
@@ -2998,7 +2998,7 @@ namespace YgoCampaign.Game
         {
             bond = System.Text.RegularExpressions.Regex.Replace(bond, @"^beaten (\d+)x",
                 m => m.Groups[1].Value == "1" ? "beaten once" : $"beaten {m.Groups[1].Value} times");
-            return bond.Replace(": pick their deck", " to pick their deck").Replace(": sharper play", " for sharper play");
+            return bond.Replace(": pick their deck", " to pick their deck");
         }
 
         // ---- The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md 3.5-3.7, section 10; part D) -----------------------

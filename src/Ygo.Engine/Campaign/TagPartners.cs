@@ -149,8 +149,8 @@ namespace Ygo.Engine.Campaign
         public static string Bond(Personality p, Profile profile)
         {
             if (IsShopRegular(p))
-                return HasOwnDeck(profile) ? "plays at full strength: their own deck, one of your other decks, or a recipe"
-                    : "plays at full strength: one of your other decks, or any recipe you've unlocked";
+                return HasOwnDeck(profile) ? "plays their own deck, one of your other decks, or a recipe"
+                    : "plays one of your other decks, or any recipe you've unlocked";
             int wins = profile.WinsAgainst(p.Id);
             // The card unlocks at each bond (CardUnlocks): bond 3, one trade; bond 5, their signature.
             var gift = p.Signature.Length > 0 ? $"bond {SharpBond}: their {p.Signature}" : "";
@@ -158,7 +158,7 @@ namespace Ygo.Engine.Campaign
                 : $" · bond {DeckBond}: one trade" + (gift.Length > 0 ? " · " + gift : "");
             if (Circuits.IsChampionLap(profile) && Circuits.HasChampionDeck(p))
             {
-                const string champion = "champion's deck, full strength";
+                const string champion = "champion's deck";
                 if (wins >= SharpBond) return $"beaten {wins}x · {champion} · bond: any deck you've beaten them with";
                 if (wins >= DeckBond) return $"beaten {wins}x · {champion} · bond: any deck you've beaten them with{cards}";
                 return $"beaten {wins}x · {champion} · {DeckBond - wins} more win{(DeckBond - wins == 1 ? "" : "s")}: pick their deck{cards}";

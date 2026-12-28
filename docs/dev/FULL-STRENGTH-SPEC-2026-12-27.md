@@ -133,3 +133,20 @@ New, with the default taken:
 - App checks: `-championscheck` row 1b (a Rookie Ryo duel on a first lap: the live seat at 1.00, the roster's Ryo at
   0.30) with `-championsmutant rawseat`; rows 4 and 8 read the live seats; `-capsulecheck` row 10 reads the live seat
   too. `-laddercheck` needed no change (it reads `Ladder.Opponent`, already 1.0).
+- Fix round (review, 2026-12-27):
+  - What the harness does not test: the app's wiring. `--full-strength-test` (a) seats each personality through
+    `AtFullStrength()` itself, as `DuelController.Character` does, so it would still pass if `Character` seated the raw
+    profile. The wiring is covered by the source guard (d) and by `-championscheck` row 1b (the live seat of a real duel;
+    `-championsmutant rawseat` fails it).
+  - (b) and (c) run on personalities the test makes (a parsed 0.3 profile, a made-up partner at 0.5), and (a) no longer
+    needs a profile below 1.0, so all of it holds once stage 3 sets every `skill:` to 1.0. Row 1b seats a check-made copy
+    of Ryo at 0.3 for its one duel (Ryo's slot in the app's roster list, put back after; his profile is never touched).
+  - The source guard (d) scans `unity/Assets/Scripts` and `src/Ygo.Engine` with comments and strings blanked. A
+    personality argument passes when it is `receiver.AtFullStrength()` (one member/call chain or one parenthesised
+    expression, never a ternary or `??` seating one side), `null`, absent, `Personality.Balanced`, or a local whose every
+    assignment in the method (local function or lambda) around the site is such an expression. An allow-list by file and
+    text names the rest: `DuelController.Character`'s `DebugRawSeat` ternary (the mutant), the Replay Lesson's stand-in for
+    you, and `TurnPlanner`'s rollouts of its own `_style`. It also checks that it sees the known sites in each file.
+  - `--analyze-replay --as-played`: an app replay (no sidecar) dated from `ReplayAnalyzer.FullStrengthSince` (2026-12-27)
+    rebuilds its CPU seats at full strength; an older one keeps the profile's skill. The replay file carries a date but no
+    game version, so a replay from a build of that day without the change would be misread.

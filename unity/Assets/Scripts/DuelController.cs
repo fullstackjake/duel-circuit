@@ -1836,7 +1836,7 @@ namespace YgoCampaign.Game
             if (_campaign.TagStartBlocked(cup, match) is string blocked) { _campaignScreen.Open(TagGateMessage(cup, blocked)); return; }
             var (lead, second) = _campaign.Circuits.TagOpponents(_campaign.Profile!, cup, match);
             var partner = _roster.FindIndex(p => p.Id == partnerId);
-            // The deck they bring and how sharply they play follow your bond with them (TagPartners).
+            // The deck they bring follows your bond with them (TagPartners); every partner plays at full strength, as every CPU.
             var partnerDeck = _campaign.PartnerDeck(_roster[partner]);
             _loanerCircuit = _campaign.Circuits.TagCups[cup].After;
             var lineup = new TagLineup

@@ -14,9 +14,14 @@ namespace Ygo.Harness;
 /// at every bond, Kit) seats at <see cref="Personality.FullSkill"/>, planning ahead and knowing its deck; (b)
 /// <see cref="Personality.AtFullStrength"/> leaves the roster's object untouched; (c) with
 /// <see cref="Personality.EnforceFullStrength"/> off (the harness's --profile-skill) a 0.3 profile, an alley table and a bonded
-/// partner seat at their old skills, and the flag is put back; (d) a source guard: no file under unity/Assets/Scripts (outside
-/// the app checks and Qa) builds a <see cref="SmartDuelist"/> or <see cref="TurnPlanner"/> on a personality that didn't come
-/// through AtFullStrength; (e) the bond line no longer promises sharper play.
+/// partner seat at their old skills, and the flag is put back; (d) a source guard: no file under unity/Assets/Scripts or
+/// src/Ygo.Engine (outside the app checks and Qa) builds a <see cref="SmartDuelist"/> or <see cref="TurnPlanner"/> on a
+/// personality that didn't come through AtFullStrength (<see cref="Allowed"/> aside); (e) the bond line no longer promises
+/// sharper play. (b) and (c) run on personalities made here (a parsed 0.3 profile, a made-up partner at 0.5), so they hold
+/// when every profile says 1.0.
+/// What this does not test: the app's wiring. (a) seats each personality through AtFullStrength() itself, as
+/// DuelController.Character does; it would still pass if Character seated the raw profile. The wiring is covered by the
+/// source guard (d) and by -championscheck's row 1b (the live seat of a real duel, with -championsmutant rawseat failing it).
 /// </summary>
 public static class FullStrengthTest
 {
@@ -50,6 +55,12 @@ public static class FullStrengthTest
         {
             var skills = roster.ToDictionary(p => p.Id, p => p.Skill);
             var below = roster.Where(p => p.Skill < Personality.FullSkill).ToList();
+            // Personalities this test makes itself, so (a)-(c) keep meaning something once every profile says 1.0 (stage 3):
+            // a 0.3 profile parsed from text (Ryo's old knobs and skill), and a partner below the old sharp level.
+            var low = Personality.Parse("name: Test Low\nskill: 0.3\naggression: 0.9\ncaution: 0.1\npatience: 0.2\nspending: 0.8\ndecks: classic, warriors\n",
+                "jak186-test-low");
+            var lowPartner = Personality.Parse("name: Test Partner\nskill: 0.5\ndecks: warriors\n", "jak186-test-partner");
+            var made = new[] { low, lowPartner };
 
             // ---- (a) every seat the data can fill ----------------------------------------------------------------------------
             var seats = new List<(string where, Personality seated)>();
@@ -81,7 +92,7 @@ public static class FullStrengthTest
                 foreach (var e in Brackets.LocalsField(library, c, new Dictionary<string, double>()))
                     if (roster.FirstOrDefault(p => p.Id == e.Character) is Personality local) Seat($"locals {c} {local.Id}", local);
             // Tag partners, as TagPartners.Playing seats them (no AtFullStrength on top: Playing itself must give full strength).
-            foreach (var p in roster)
+            foreach (var p in roster.Concat(made)) // the made-up ones too: a partner below 1.0 whatever the profiles say
                 foreach (int wins in new[] { 0, 1, TagPartners.DeckBond, TagPartners.SharpBond })
                 {
                     var save = Profile.New(starter, cards, printings);
@@ -148,7 +159,7 @@ public static class FullStrengthTest
             for (int c = 0; c < circuits.All.Count; c++)
                 for (int m = 0; m < circuits.All[c].Matches.Count; m++)
                     seats.Add(($"champion lap {c}.{m}", circuits.Opponent(champ, c, m).Character));
-            foreach (var p in below.Take(3))
+            foreach (var p in below.Take(3).Concat(made))
             {
                 seats.Add(($"ladder holder {p.Id}", Ladder.Opponent(new LadderSeat { Character = p })));
                 seats.Add(($"capsule seat {p.Id}", CapsulePlay.Opponent(p, p.Id)));
@@ -156,11 +167,11 @@ public static class FullStrengthTest
             var wrong = seats.Where(s => s.seated.Skill != Personality.FullSkill || !s.seated.PlansAhead || !s.seated.KnowsDeck)
                 .Select(s => $"{s.where} at {s.seated.Skill:0.00}").Concat(alleyRecords).ToList();
             Check($"(a) all {seats.Count} seats the data can fill ({alleySeats} of them the alley's) play at skill {Personality.FullSkill:0.0}, plan ahead and know their deck "
-                  + $"({below.Count} of {roster.Count} profiles say less){(wrong.Count > 0 ? ": wrong " + string.Join("; ", wrong.Take(8)) + (wrong.Count > 8 ? $" (+{wrong.Count - 8})" : "") : "")}",
-                wrong.Count == 0 && seats.Count > 300 && alleySeats > 0 && below.Count > 0);
+                  + $"({below.Count} of {roster.Count} profiles say less, and 2 made-up ones as partners, Ladder holders and Capsule seats){(wrong.Count > 0 ? ": wrong " + string.Join("; ", wrong.Take(8)) + (wrong.Count > 8 ? $" (+{wrong.Count - 8})" : "") : "")}",
+                wrong.Count == 0 && seats.Count > 300 && alleySeats > 0);
 
             // ---- (b) the roster is untouched ---------------------------------------------------------------------------------
-            var ryo = roster.FirstOrDefault(p => p.Id == "rookie-ryo") ?? new Personality { Id = "rookie-ryo", Name = "Ryo", Skill = 0.3 };
+            var ryo = low; // made here (above), not the roster's: Ryo's profile may say 1.0 (stage 3)
             var ryoSeat = ryo.AtFullStrength();
             var full = roster.FirstOrDefault(p => p.Skill == Personality.FullSkill) ?? Personality.Balanced;
             bool untouched = roster.All(p => p.Skill == skills[p.Id]) && ryo.Skill < Personality.FullSkill && !ReferenceEquals(ryoSeat, ryo)
@@ -174,7 +185,7 @@ public static class FullStrengthTest
             Personality.EnforceFullStrength = false;
             var old = ryo.AtFullStrength();
             var bonded = Profile.New(starter, cards, printings);
-            var partner = below.FirstOrDefault(p => !TagPartners.IsShopRegular(p) && p.Skill < TagPartners.SharpSkill);
+            var partner = lowPartner; // made here: no roster partner need be below the sharp level
             if (partner != null) bonded.Wins[partner.Id] = TagPartners.SharpBond;
             var oldPartner = partner != null ? TagPartners.Playing(partner, bonded).Skill : -1;
             double oldTable = -1;
@@ -199,18 +210,29 @@ public static class FullStrengthTest
                 && oldTable > 0 && oldTable < Personality.FullSkill && restored);
 
             // ---- (d) the source guard ----------------------------------------------------------------------------------------
-            var scripts = Path.Combine(root, "unity", "Assets", "Scripts");
             var unseated = new List<string>();
-            int sites = 0;
-            if (Directory.Exists(scripts))
-                foreach (var file in Directory.GetFiles(scripts, "*.cs", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+            int sites = 0, files = 0;
+            var perFile = new Dictionary<string, int>();
+            var guarded = new[] { Path.Combine(root, "unity", "Assets", "Scripts"), Path.Combine(root, "src", "Ygo.Engine") };
+            foreach (var folder in guarded.Where(Directory.Exists))
+                foreach (var file in Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
                 {
                     if (IsCheckOrQa(Path.GetFileName(file))) continue;
-                    foreach (var problem in Unseated(File.ReadAllText(file), Path.GetRelativePath(root, file), ref sites)) unseated.Add(problem);
+                    files++;
+                    var rel = Path.GetRelativePath(root, file).Replace('\\', '/');
+                    int before = sites;
+                    foreach (var problem in Unseated(File.ReadAllText(file), rel, ref sites)) unseated.Add(problem);
+                    perFile[rel] = sites - before;
                 }
-            Check($"(d) the source guard: {sites} SmartDuelist and TurnPlanner sites under unity/Assets/Scripts (the app checks and Qa aside) seat a personality "
-                  + $"through AtFullStrength or none (Balanced, skill {Personality.Balanced.Skill:0.0}){(unseated.Count > 0 ? ": not " + string.Join("; ", unseated) : "")}",
-                Directory.Exists(scripts) && sites >= 3 && unseated.Count == 0 && Personality.Balanced.Skill == Personality.FullSkill);
+            // The scan must see the seats it knows (a literal it misreads would blank the rest of a file and hide them).
+            var known = new Dictionary<string, int> { ["unity/Assets/Scripts/DuelController.cs"] = 5, ["src/Ygo.Engine/DeckBuilding/DeckTester.cs"] = 2,
+                ["src/Ygo.Engine/Replays/ReplayMoments.cs"] = 3, ["src/Ygo.Engine/AI/TurnPlanner.cs"] = 2 };
+            var unseen = known.Where(k => perFile.GetValueOrDefault(k.Key) < k.Value).Select(k => $"{k.Key} shows {perFile.GetValueOrDefault(k.Key)} of {k.Value} sites").ToList();
+            unseated.AddRange(unseen);
+            Check($"(d) the source guard: {sites} SmartDuelist and TurnPlanner sites in {files} files under unity/Assets/Scripts and src/Ygo.Engine (the app checks "
+                  + $"and Qa aside) seat a personality that is X.AtFullStrength() or a local only ever assigned one in its method, or none (Balanced, skill "
+                  + $"{Personality.Balanced.Skill:0.0}), {Allowed.Length} allowed by name{(unseated.Count > 0 ? ": not " + string.Join("; ", unseated) : "")}",
+                guarded.All(Directory.Exists) && sites >= 8 && unseated.Count == 0 && Personality.Balanced.Skill == Personality.FullSkill);
 
             // ---- (e) the bond's words --------------------------------------------------------------------------------------------
             var brask = roster.FirstOrDefault(p => p.Id == "brask");
@@ -237,38 +259,177 @@ public static class FullStrengthTest
         Regex.IsMatch(name, @"Check(\.[A-Za-z0-9]+)?\.cs$") || name.Contains(".Qa.") || name.EndsWith("Qa.cs", StringComparison.Ordinal);
 
     /// <summary>
-    /// Each `new SmartDuelist(` / `new TurnPlanner(` in <paramref name="text"/> whose personality (SmartDuelist: the `personality:`
-    /// argument or the fifth; TurnPlanner: the third) isn't null, isn't absent, isn't `x.AtFullStrength()` and isn't a variable
-    /// assigned from an expression ending in `.AtFullStrength()` in the same file: "file:line: the call".
+    /// The guard's allow-list, by file and exact text: a personality argument (`arg`) or a local's assignment (`assign`, the
+    /// text from the name to the ';') that need not end in AtFullStrength. Each says why.
     /// </summary>
-    internal static IEnumerable<string> Unseated(string text, string file, ref int sites)
+    internal static readonly (string file, string kind, string text, string why)[] Allowed =
+    {
+        ("unity/Assets/Scripts/DuelController.cs", "assign", "seated = DebugRawSeat ? style : style.AtFullStrength()",
+            "-championsmutant rawseat only (row 1b must fail): DebugRawSeat is set by no other path"),
+        ("src/Ygo.Engine/Replays/ReplayMoments.cs", "assign", "expert = new Personality { Id = owner.Id, Name = owner.Name, Skill = 1.0,",
+            "the Replay Lesson's stand-in for you (not a CPU seat), built at skill 1.0"),
+        ("src/Ygo.Engine/AI/TurnPlanner.cs", "arg", "_style", "the planner's rollout of its own seat: _style is the TurnPlanner's argument, guarded where it is built"),
+        ("src/Ygo.Engine/AI/TurnPlanner.Combo.cs", "arg", "_style", "the same, in the combo search"),
+    };
+
+    /// <summary>
+    /// Each `new SmartDuelist(` / `new TurnPlanner(` in <paramref name="text"/> (comments and strings blanked first) whose
+    /// personality (SmartDuelist: the `personality:` argument or the fifth; TurnPlanner: the third) is not absent, null,
+    /// `Personality.Balanced`, a seated expression (`receiver.AtFullStrength()`, the receiver one plain member/call chain or one
+    /// parenthesised expression: never a ternary or `??` that only seats one side), or a local whose every assignment in the
+    /// method (or local function or lambda) around the site is a seated expression; <see cref="Allowed"/> aside:
+    /// "file:line: the call".
+    /// </summary>
+    internal static IEnumerable<string> Unseated(string raw, string file, ref int sites)
     {
         var found = new List<string>();
+        var text = Blank(raw);
+        bool AllowedAs(string kind, string what) => Allowed.Any(a => a.file == file && a.kind == kind
+            && (kind == "arg" ? what == a.text : Squash(what).StartsWith(Squash(a.text), StringComparison.Ordinal)));
         foreach (var (kind, position) in new[] { ("SmartDuelist", 4), ("TurnPlanner", 2) })
         {
             int at = 0;
             string open = $"new {kind}(";
             while ((at = text.IndexOf(open, at, StringComparison.Ordinal)) >= 0)
             {
-                int start = at + open.Length;
+                int site = at, start = at + open.Length;
                 var args = Arguments(text, start);
-                int line = text.Take(at).Count(ch => ch == '\n') + 1;
+                int line = text.Take(site).Count(ch => ch == '\n') + 1;
                 at = start;
-                // Not a call site: a comment or a doc mention (the line starts with //).
-                var lineStart = text.LastIndexOf('\n', Math.Max(0, at - 1)) + 1;
-                if (text.Substring(lineStart, at - lineStart).TrimStart().StartsWith("//")) continue;
                 sites++;
                 string? style = kind == "SmartDuelist"
                     ? args.FirstOrDefault(a => a.StartsWith("personality:"))?.Substring("personality:".Length).Trim()
                       ?? (args.Count > position && !args[position].Contains(':') ? args[position] : null)
                     : args.Count > position ? args[position] : null;
-                if (style == null || style == "null" || style.EndsWith(".AtFullStrength()", StringComparison.Ordinal)) continue;
-                bool seated = Regex.IsMatch(style, @"^[A-Za-z_][A-Za-z0-9_]*$")
-                    && Regex.IsMatch(text, $@"\b{style}\s*=[^;=][^;]*\.AtFullStrength\(\)\s*;");
-                if (!seated) found.Add($"{file}:{line}: {kind} on {style}");
+                if (style == null || style == "null" || style == "Personality.Balanced" || IsSeated(style) || AllowedAs("arg", style)) continue;
+                if (!Regex.IsMatch(style, @"^[A-Za-z_][A-Za-z0-9_]*$")) { found.Add($"{file}:{line}: {kind} on {Squash(style)}"); continue; }
+                // A local: every assignment to it in the method around the site must seat it (and there must be one).
+                var (from, to) = EnclosingMethod(text, site);
+                var body = text.Substring(from, to - from);
+                var assigns = Regex.Matches(body, $@"(?<![\w.]){Regex.Escape(style)}\s*=(?![=>])([^;]*);").Cast<Match>().ToList();
+                var bad = assigns.Where(m => !IsSeated(m.Groups[1].Value.Trim()) && !AllowedAs("assign", m.Value)).ToList();
+                if (assigns.Count == 0) found.Add($"{file}:{line}: {kind} on {style} (never assigned in its method: a parameter or a field)");
+                foreach (var m in bad)
+                    found.Add($"{file}:{line}: {kind} on {style}, assigned \"{Squash(m.Value)}\" at line {text.Take(from + m.Index).Count(ch => ch == '\n') + 1}");
             }
         }
-        return found;
+        return found.Distinct();
+    }
+
+    /// <summary>`receiver.AtFullStrength()` where the receiver is one member/call chain (`a.b`, `F()`, `a?.b`) or one parenthesised expression.</summary>
+    private static bool IsSeated(string expression)
+    {
+        const string tail = ".AtFullStrength()";
+        var e = expression.Trim();
+        if (!e.EndsWith(tail, StringComparison.Ordinal)) return false;
+        var receiver = e.Substring(0, e.Length - tail.Length).Trim();
+        if (receiver.StartsWith("(") && Arguments(receiver, 1) is { Count: 1 } && ClosesAtEnd(receiver)) return true;
+        return Regex.IsMatch(receiver, @"^[A-Za-z_][A-Za-z0-9_]*(\(\))?(\??\.[A-Za-z_][A-Za-z0-9_]*(\(\))?)*$");
+    }
+
+    /// <summary>Whether the '(' at 0 closes at the string's last character.</summary>
+    private static bool ClosesAtEnd(string s)
+    {
+        int depth = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (s[i] == '(') depth++;
+            else if (s[i] == ')' && --depth == 0) return i == s.Length - 1;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The body (from its '{' to its '}') of the innermost method, local function or lambda around <paramref name="at"/>: the
+    /// innermost enclosing block whose header ends in ')' (not if/for/foreach/while/switch/using/lock/catch/fixed) or in '=>'.
+    /// The whole text when there is none.
+    /// </summary>
+    private static (int from, int to) EnclosingMethod(string text, int at)
+    {
+        int depth = 0;
+        for (int i = at - 1; i >= 0; i--)
+        {
+            if (text[i] == '}') depth++;
+            else if (text[i] == '{')
+            {
+                if (depth > 0) { depth--; continue; }
+                int h = i - 1;
+                while (h >= 0 && text[h] != ';' && text[h] != '{' && text[h] != '}') h--;
+                var header = text.Substring(h + 1, i - h - 1).Trim();
+                var first = Regex.Match(header, @"^[A-Za-z_]+").Value;
+                bool block = new[] { "if", "else", "for", "foreach", "while", "switch", "using", "lock", "catch", "fixed", "do", "try", "finally" }.Contains(first);
+                if ((!block && header.EndsWith(")")) || header.EndsWith("=>")) return (i, Close(text, i));
+            }
+        }
+        return (0, text.Length);
+    }
+
+    private static int Close(string text, int open)
+    {
+        int depth = 0;
+        for (int i = open; i < text.Length; i++)
+        {
+            if (text[i] == '{') depth++;
+            else if (text[i] == '}' && --depth == 0) return i + 1;
+        }
+        return text.Length;
+    }
+
+    private static string Squash(string s) => Regex.Replace(s, @"\s+", " ").Trim();
+
+    /// <summary>
+    /// The index of the '"' that ends the string literal starting at <paramref name="quote"/> (its @ and $ prefixes are read
+    /// before it). An interpolated string's holes are code: their own strings, chars and braces are skipped as such.
+    /// </summary>
+    private static int EndOfString(string text, int quote)
+    {
+        int p = quote - 1; bool verbatim = false, interpolated = false;
+        while (p >= 0 && (text[p] == '@' || text[p] == '$')) { verbatim |= text[p] == '@'; interpolated |= text[p] == '$'; p--; }
+        int e = quote + 1;
+        while (e < text.Length)
+        {
+            char c = text[e];
+            if (!verbatim && c == '\\') { e += 2; continue; }
+            if (c == '"') { if (verbatim && e + 1 < text.Length && text[e + 1] == '"') { e += 2; continue; } return e; }
+            if (interpolated && c == '{')
+            {
+                if (e + 1 < text.Length && text[e + 1] == '{') { e += 2; continue; }
+                int depth = 1; e++;
+                while (e < text.Length && depth > 0)
+                {
+                    char h = text[e];
+                    if (h == '"') { e = EndOfString(text, e) + 1; continue; }
+                    if (h == '\'') { e++; while (e < text.Length && text[e] != '\'') e += text[e] == '\\' ? 2 : 1; e++; continue; }
+                    if (h == '{') depth++;
+                    else if (h == '}') depth--;
+                    e++;
+                }
+                continue;
+            }
+            e++;
+        }
+        return text.Length - 1;
+    }
+
+    /// <summary>The text with comments, strings and char literals blanked (same length, line breaks kept), so braces and names in them don't count.</summary>
+    private static string Blank(string text)
+    {
+        var b = text.ToCharArray();
+        void Clear(int from, int to) { for (int k = from; k < to && k < b.Length; k++) if (b[k] != '\n') b[k] = ' '; }
+        for (int i = 0; i < text.Length; i++)
+        {
+            char ch = text[i];
+            if (ch == '/' && i + 1 < text.Length && text[i + 1] == '/') { int e = text.IndexOf('\n', i); e = e < 0 ? text.Length : e; Clear(i, e); i = e; }
+            else if (ch == '/' && i + 1 < text.Length && text[i + 1] == '*') { int e = text.IndexOf("*/", i + 2, StringComparison.Ordinal); e = e < 0 ? text.Length : e + 2; Clear(i, e); i = e - 1; }
+            else if (ch == '\'')
+            {
+                int e = i + 1;
+                while (e < text.Length && text[e] != '\'') e += text[e] == '\\' ? 2 : 1;
+                Clear(i, e + 1); i = e;
+            }
+            else if (ch == '"') { int e = EndOfString(text, i); Clear(i, e + 1); i = e; }
+        }
+        return new string(b);
     }
 
     /// <summary>The top-level arguments of a call whose '(' ends just before <paramref name="start"/>, trimmed.</summary>
@@ -288,7 +449,8 @@ public static class FullStrengthTest
             }
             else if (ch == ',' && depth == 0) { args.Add(text.Substring(from, i - from).Trim()); from = i + 1; }
         }
-        return args.Where(a => a.Length > 0).ToList();
+        // Blanked strings leave empty arguments: kept, so positions hold ("()" alone is no argument).
+        return args.Count == 1 && args[0].Length == 0 ? new List<string>() : args;
     }
 
     private static int SkipString(string text, int quote)

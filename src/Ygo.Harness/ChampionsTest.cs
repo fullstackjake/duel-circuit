@@ -701,10 +701,10 @@ public static class ChampionsTest
             string gift = brask.Signature.Length > 0 ? $"bond {TagPartners.SharpBond}: their {brask.Signature}" : "";
             var bondLines = new List<(int wins, string want)>
             {
-                (1, $"beaten 1x · champion's deck, full strength · 2 more wins: pick their deck · bond {TagPartners.DeckBond}: one trade{(gift.Length > 0 ? " · " + gift : "")}"),
-                (2, $"beaten 2x · champion's deck, full strength · 1 more win: pick their deck · bond {TagPartners.DeckBond}: one trade{(gift.Length > 0 ? " · " + gift : "")}"),
-                (3, $"beaten 3x · champion's deck, full strength · bond: any deck you've beaten them with{(gift.Length > 0 ? " · " + gift : "")}"),
-                (5, "beaten 5x · champion's deck, full strength · bond: any deck you've beaten them with"),
+                (1, $"beaten 1x · champion's deck · 2 more wins: pick their deck · bond {TagPartners.DeckBond}: one trade{(gift.Length > 0 ? " · " + gift : "")}"),
+                (2, $"beaten 2x · champion's deck · 1 more win: pick their deck · bond {TagPartners.DeckBond}: one trade{(gift.Length > 0 ? " · " + gift : "")}"),
+                (3, $"beaten 3x · champion's deck · bond: any deck you've beaten them with{(gift.Length > 0 ? " · " + gift : "")}"),
+                (5, "beaten 5x · champion's deck · bond: any deck you've beaten them with"),
             };
             var badBonds = bondLines.Where(x => TagPartners.Bond(brask, Partnered(1, true, x.wins)) != x.want)
                 .Select(x => $"{x.wins}: \"{TagPartners.Bond(brask, Partnered(1, true, x.wins))}\"").ToList();

@@ -10,6 +10,7 @@ namespace Ygo.Harness;
 /// character with every deck it plays (not just its first: Ilse's four, Rue's Brawl deck), for the misplay hunt
 /// (docs/dev/MISPLAY-HUNT-2026-11-06.md). Each game draws two random (character, deck) entries; `--only` limits one seat to
 /// the named decks (the post-game decks), the other seat drawing from everyone. The kept replays feed `--analyze-replay`.
+/// It plays the profiles' own skills (not full strength as the game seats them, JAK-186): it hunts the bots' misplays at each skill.
 /// </summary>
 public static class MisplayHunt
 {
