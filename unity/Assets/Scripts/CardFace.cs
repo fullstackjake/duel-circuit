@@ -463,7 +463,6 @@ namespace YgoCampaign.Game
         /// <summary>The title wall's faces: never wider than this (it sits dimmed behind the logo), whatever the screen.</summary>
         public const int WallWidth = 288;
 
-        /// <summary>A title-wall face: the picture, else the plain Standard card at most <see cref="WallWidth"/> wide.</summary>
         /// <summary>A title-wall face's plain card (never a picture): at most <see cref="WallWidth"/> wide.</summary>
         public static Texture WallPlain(uint code, CardInfo? info, Vector2 layoutSize)
         {
@@ -471,6 +470,7 @@ namespace YgoCampaign.Game
             return PlainOnly(code, info, layout, Mathf.Min(WallWidth, PixelWidth(layout, layoutSize.x)));
         }
 
+        /// <summary>A title-wall face: the picture, else the plain Standard card at most <see cref="WallWidth"/> wide.</summary>
         public static Texture? WallFace(uint code, CardInfo? info, Vector2 layoutSize)
         {
             if (code == 0) return null;

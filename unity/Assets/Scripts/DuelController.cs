@@ -84,6 +84,10 @@ namespace YgoCampaign.Game
         private readonly int[] _pickCharacter = new int[2];
         private HumanDuelist? _human;
         private bool _answerReady;
+        /// <summary>The answers of the live duel on the board, which its scratch lanes are kept by; null for a replay (<see cref="DropDuel"/>).</summary>
+        private ResponseLog? _duelLog;
+        /// <summary>`-replaymutant keeplanes`: a duel left mid-way keeps its lanes, as before JAK-133 (-replaycheck only).</summary>
+        private bool _keepLanes;
         private readonly string[] _pickDeck = { "", "" };
 
         // ---- Launch (JAK-197): Start is a coroutine that draws the loading screen between its steps ----
@@ -1062,6 +1066,7 @@ namespace YgoCampaign.Game
             if (fxShots != null) StartCoroutine(FxShots(fxShots));
             // `-replaycheck <folder>`: plays a duel, then checks its auto-saved replay plays back to the same end (screenshots too).
             var replayCheck = Arg("-replaycheck");
+            _keepLanes = replayCheck != null && Arg("-replaymutant") == "keeplanes";
             if (replayCheck != null) StartCoroutine(ReplayCheck(replayCheck));
             // `-campaigncheck <folder>`: screenshots of the campaign, shop, a pack opening and collection deck building, then a
             // campaign duel (random clicks) to check it pays out and saves. Use with -mods <empty folder> for a fresh save.
@@ -2416,7 +2421,7 @@ namespace YgoCampaign.Game
             _tag = tag;
             _watching = null;
             _view.SetReplayMode(false);
-            _duel?.Dispose();
+            DropDuel();
             _board = new BoardState();
             // What happened in the duel, for Gus's bounty board (it listens beside the board; replays keep none).
             _tally = _showDuel == null ? new DuelTally(_cardPack) : null; // a show duel pays no bounties
@@ -2595,6 +2600,7 @@ namespace YgoCampaign.Game
             if (_showDuel != null) _recording = null;
             _ticks = 0;
             _duel = recipe.Create();
+            _duelLog = answers;
             CardFoil.DuelLooks = _duel.Looks;
             _view.ResetPrizes();
             _duel.Log += (text, type) => { if (type == 0) _view.AppendLog($"[script error] {text}"); };
@@ -3151,7 +3157,7 @@ namespace YgoCampaign.Game
                 replay.PartnerCharacters?[0], replay.PartnerCharacters?[1]);
             _view.Mat.SetTint(0, null);
             _view.Mat.SetTint(1, null);
-            _duel?.Dispose();
+            DropDuel();
             _board = new BoardState();
             _tally = null; // a replay pays no bounties
             _stats = null; // nor counts in the Scorebook
@@ -3740,6 +3746,34 @@ namespace YgoCampaign.Game
                     && first.Length > 0 && first == second && firstTicks == secondTicks);
             }
             else Report("the replay reads back for the unflagged step", false);
+
+            // 9. A duel left mid-way gives its scratch lanes back at once (JAK-133), for a new duel and for a replay. Two bots that
+            // look ahead play until their planners have made lanes. `-replaymutant keeplanes` must fail both rows.
+            var planners = Enumerable.Range(0, _roster.Count).Where(i => _roster[i].PlansAhead && _roster[i].Decks.Count > 0).Take(2).ToList();
+            foreach (var leave in new[] { "a new duel", "a replay" })
+            {
+                ResponseLog? left = null;
+                int warm = 0;
+                if (planners.Count == 2)
+                {
+                    for (int seat = 0; seat < 2; seat++) { _pickCharacter[seat] = planners[seat]; _pickDeck[seat] = _roster[planners[seat]].Decks[0]; }
+                    NewDuel();
+                    left = _duelLog;
+                    speedIndex = Speeds.Length - 1;
+                    _paused = false;
+                    UpdateControls();
+                    deadline = Time.realtimeSinceStartup + 60;
+                    while (left != null && warm == 0 && _runner is { IsFinished: false } && Time.realtimeSinceStartup < deadline)
+                    {
+                        yield return null;
+                        warm = Ygo.Engine.Scratch.ScratchPool.LanesOf(left);
+                    }
+                }
+                bool midWay = _runner is { IsFinished: false };
+                if (leave == "a replay") WatchReplay(replay, 0); else NewDuel();
+                int after = left == null ? -1 : Ygo.Engine.Scratch.ScratchPool.LanesOf(left);
+                Report($"a duel left mid-way for {leave} gives its scratch lanes back ({warm} warm, {after} after; still going when left: {midWay})", warm > 0 && midWay && after == 0);
+            }
             yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();
         }
@@ -7750,7 +7784,19 @@ namespace YgoCampaign.Game
         private void OnDestroy()
         {
             DuelBacks.Clear();
+            DropDuel();
+        }
+
+        /// <summary>
+        /// The duel on the board goes, and the scratch lanes its planners and summon preview kept warm with it (JAK-133). A duel
+        /// that ends lets them go itself (DuelRunner); one left mid-way held up to 8 of them until its log was collected.
+        /// Nothing is renting one here: rollouts and probes run inside a step of the duel, on this thread.
+        /// </summary>
+        private void DropDuel()
+        {
             _duel?.Dispose();
+            if (_duelLog != null && !_keepLanes) Ygo.Engine.Scratch.ScratchPool.Release(_duelLog);
+            _duelLog = null;
         }
 
         // Replay key moments (found on another thread) and the Replay Lesson being watched.

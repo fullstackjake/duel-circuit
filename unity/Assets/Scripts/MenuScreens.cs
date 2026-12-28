@@ -73,6 +73,7 @@ namespace YgoCampaign.Game
                 if (pending) _wallPending.Add(i);
                 ShowFace(i, picture);
             }
+            DebugWallPendingAtOpen = _wallPending.Count;
             _wallFilledAt = _wallPending.Count == 0 ? 0 : -1;
         }
 
@@ -100,6 +101,15 @@ namespace YgoCampaign.Game
         internal bool DebugWallStopped;
         /// <summary>For checks: faces still waiting for their picture.</summary>
         internal int DebugWallPending => _wallPending.Count;
+        /// <summary>For checks: faces that waited for their picture when the title opened, and when that was (Time.realtimeSinceStartup).</summary>
+        internal int DebugWallPendingAtOpen { get; private set; }
+        internal float DebugWallOpenedAt => _wallOpenedAt;
+        /// <summary>
+        /// For checks (JAK-199), of the last fill: the longest main-thread wall work in one frame (ms), the longest whole frame
+        /// (ms, real time), the frames, and the faces done.
+        /// </summary>
+        internal (double work, double frame, int frames, int decoded) DebugWallFrames => (_fillWorstWork, _fillWorstFrame, _fillFrames, _fillDecoded);
+        private double _fillWorstWork, _fillWorstFrame;
         /// <summary>For checks: the wall's faces, and how many show a picture (not the plain card).</summary>
         internal (int faces, int pictures) DebugWallPictures =>
             (_wall.Count, _wall.Count(w => w.image != null && w.image.texture != null && !CardFace.IsPlain(w.image.texture)));
@@ -108,35 +118,55 @@ namespace YgoCampaign.Game
         /// <summary>About this much of each frame decodes wall pictures.</summary>
         private const double FillBudgetMs = 4;
 
-        /// <summary>Fills the faces left plain, a few a frame, while the title is open (stopped by Close and by a duel starting).</summary>
+        /// <summary>The pictures the fill's work in flight belongs to (dropped there when the fill stops).</summary>
+        private CardArt? _fillArt;
+
+        /// <summary>
+        /// Fills the faces left plain, a few a frame, while the title is open (stopped by Close and by a duel starting). HD
+        /// pictures come from workers (JAK-199): a face waiting for one is asked again next frame, and one HD file a frame is decoded.
+        /// </summary>
         private System.Collections.IEnumerator FillWall()
         {
-            var frame = new System.Diagnostics.Stopwatch();
+            var work = new System.Diagnostics.Stopwatch();
+            var whole = new System.Diagnostics.Stopwatch();
             while (_wallPending.Count > 0 && IsOpen)
             {
                 yield return null;
+                if (whole.IsRunning) _fillWorstFrame = Math.Max(_fillWorstFrame, whole.Elapsed.TotalMilliseconds);
+                whole.Restart();
                 _fillFrames++;
-                frame.Restart();
-                while (_wallPending.Count > 0 && frame.Elapsed.TotalMilliseconds < FillBudgetMs && IsOpen)
+                work.Restart();
+                var art = CardView.Art;
+                if (art != _fillArt) _fillArt?.DropWallWork();
+                _fillArt = art;
+                for (int at = 0; at < _wallPending.Count && work.Elapsed.TotalMilliseconds < FillBudgetMs && IsOpen;)
                 {
-                    int i = _wallPending[0];
-                    _wallPending.RemoveAt(0);
-                    var art = CardView.Art;
-                    if (art == null || i >= _wall.Count || _wall[i].image == null) continue;
-                    var picture = art.WallPicture(_wall[i].code, decode: true, out _);
+                    int i = _wallPending[at];
+                    if (art == null || i >= _wall.Count || _wall[i].image == null) { _wallPending.RemoveAt(at); continue; }
+                    // The size it is drawn at, in pixels (a Retina or 4K screen's too).
+                    if (!art.TryWallPicture(_wall[i].code, ShownHeight(i), out var picture)) { at++; continue; }
+                    _wallPending.RemoveAt(at);
                     _fillDecoded++;
                     if (picture != null) ShowFace(i, picture);
                 }
+                if (_wallPending.Count > 0 && work.Elapsed.TotalMilliseconds < FillBudgetMs) art?.DecodeNextWall(ShownHeight(_wallPending[0]));
+                _fillWorstWork = Math.Max(_fillWorstWork, work.Elapsed.TotalMilliseconds);
             }
             if (_wallPending.Count == 0 && _wallFilledAt < 0)
             {
                 _wallFilledAt = Time.realtimeSinceStartup - _wallOpenedAt;
                 // (Once a session: the launch's fill, after the startup summary.)
-                if (!_fillLogged) Debug.Log($"startup: title wall filled in {_wallFilledAt * 1000:0} ms after the title opened ({_fillDecoded} decoded, {_fillFrames} frames)");
+                if (!_fillLogged) Debug.Log($"startup: title wall filled in {_wallFilledAt * 1000:0} ms after the title opened ({_fillDecoded} decoded, {_fillFrames} frames; "
+                    + $"longest wall work in a frame {_fillWorstWork:0.0} ms, longest frame {_fillWorstFrame:0.0} ms)");
                 _fillLogged = true;
+                yield return null; // (the last frame's length, for the checks)
+                _fillWorstFrame = Math.Max(_fillWorstFrame, whole.Elapsed.TotalMilliseconds);
             }
             _filling = null;
         }
+
+        /// <summary>A wall face's height on screen in pixels.</summary>
+        private int ShownHeight(int i) => CardFace.PixelWidth(CardLayout.Standard, _wall[i].image.rectTransform.sizeDelta.y);
 
         /// <summary>Stops filling the wall (a duel is starting: its frames are its own). The faces left stay plain until the next opening.</summary>
         public void StopWallFill()
@@ -145,6 +175,8 @@ namespace YgoCampaign.Game
             if (_filling != null) StopCoroutine(_filling);
             _filling = null;
             _wallPending.Clear();
+            _fillArt?.DropWallWork();
+            _fillArt = null;
         }
 
         /// <summary>Lets go of the wall's faces (a hidden title holds no cache memory).</summary>
@@ -177,6 +209,8 @@ namespace YgoCampaign.Game
             SetAttract(false);
             _attractBlend = 0;
             if (_filling != null) StopCoroutine(_filling);
+            DebugWallStopped = false;
+            (_fillWorstWork, _fillWorstFrame, _fillFrames, _fillDecoded) = (0, 0, 0, 0);
             _filling = _wallPending.Count > 0 && !NoFillMutant ? StartCoroutine(FillWall()) : null;
         }
 
