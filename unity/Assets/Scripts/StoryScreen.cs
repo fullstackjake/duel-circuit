@@ -163,10 +163,6 @@ namespace YgoCampaign.Game
             return image;
         }
 
-        /// <summary>
-        /// Shows a place's backdrop: at once (the first scene, or under Reduced motion), else fading in over the one shown. The
-        /// dialogue box and name plate take its theme (the Back Alley's dark iron in the alley's places).
-        /// </summary>
         /// <summary>The place a scene plays in, and the bus's stage when it's the bus (as ShowPlace reads them).</summary>
         private (string place, int stage) PlaceAndStage(StoryScene scene)
         {
@@ -174,6 +170,10 @@ namespace YgoCampaign.Game
             return (place, place == StoryPlaces.Bus ? BusStage?.Invoke() ?? 0 : 0);
         }
 
+        /// <summary>
+        /// Shows a place's backdrop: at once (the first scene, or under Reduced motion), else fading in over the one shown. The
+        /// dialogue box and name plate take its theme (the Back Alley's dark iron in the alley's places).
+        /// </summary>
         private void ShowPlace(string place, bool fade)
         {
             int stage = place == StoryPlaces.Bus ? BusStage?.Invoke() ?? 0 : 0;

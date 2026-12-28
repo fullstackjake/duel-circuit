@@ -20,7 +20,11 @@ namespace YgoCampaign.Game
     /// <item>A sound whose samples can't be made fails once: logged once, left out, not tried again (mutant "rethrowclip").</item>
     /// <item>The title wall decodes no HD file for a card with an ordinary picture and shows an HD-only card's HD one (the check's
     /// own flat-colour pictures, for cards no launch folder has; mutant "wallhd").</item>
-    /// <item>Every wall face is filled within 3 s, at launch and on the HD test wall (mutant "nowallfill").</item>
+    /// <item>Every wall face is filled within 3 s, at launch and on the HD test wall (mutant "nowallfill"). The launch's wall is
+    /// read before a key closes the title. With this run's fillers (<see cref="WriteStartupFillers"/>) it must have had pictures
+    /// to fill in; without them (-pics, a used -mods) it may have none, and the row says the launch half tested nothing.</item>
+    /// <item>On a wall of 54 cards with only an HD picture, no frame's main-thread wall work is over 20 ms and no picture is made
+    /// wholly on the main thread (JAK-199; mutants "wallsync", "wallworkerthrow").</item>
     /// <item>No story backdrop is loaded at launch, and a scene queue has every place's backdrop and brightness map before its
     /// first frame (mutants "warmbackdrops", "skipbackdrops").</item>
     /// </list>
@@ -45,12 +49,11 @@ namespace YgoCampaign.Game
         private IEnumerator LaunchSpeedRows(string folder, Action<string, bool> Report, Action<string> Note)
         {
             // ---- The wall at launch: filled within 3 s of the title opening ----
-            for (float until = Time.realtimeSinceStartup + 3.5f; _title.DebugWallFilledAfter < 0 && Time.realtimeSinceStartup < until;) yield return null;
-            float launchFill = _title.DebugWallFilledAfter;
-            int launchLeft = _title.DebugWallPending;
-            // (The title closed before its wall was filled, by a key the earlykeys mutant let through: its fill stopped, as it
-            // must; then only the test wall below counts.)
-            bool launchStopped = _title.DebugWallStopped && launchFill < 0;
+            // (Recorded by the keys probe before its fresh press; here where there is no probe.)
+            yield return RecordLaunchFill();
+            var (launchWaiting, launchFill, launchLeft, launchStopped) = _launchFill!.Value;
+            // (Nothing waiting is right when every picture was in memory or the disk cache, or there was none; never with fillers.)
+            bool launchUntested = launchWaiting == 0 && StartupFillers.Count == 0;
 
             // ---- The wall with an HD folder: the check's own flat-colour pictures (never -pics or the player's), for cards it picks
             // that no launch folder has a picture of. Ordinary ones 177 x 254 (under ArtLoader.CompressFrom: never in the disk
@@ -71,23 +74,12 @@ namespace YgoCampaign.Game
             var codes = both.Concat(hdOnly).ToList();
             int writtenOrdinary = 0, writtenHd = 0;
             var hdFiles = new List<string>();
-            void Write(string path, int w, int h, uint code, int shade)
-            {
-                var flat = new Texture2D(w, h, TextureFormat.RGB24, false);
-                var c = new Color32((byte)(40 + (code + shade) % 160), (byte)(60 + code / 7 % 150), (byte)(90 + code / 13 % 120), 255);
-                var fill = new Color32[w * h];
-                for (int i = 0; i < fill.Length; i++) fill[i] = c;
-                flat.SetPixels32(fill);
-                flat.Apply();
-                File.WriteAllBytes(path, flat.EncodeToJPG(80));
-                Destroy(flat);
-            }
-            foreach (var code in both) { Write(Path.Combine(ordinaryFolder, code + ".jpg"), 177, 254, code, 0); writtenOrdinary++; }
+            foreach (var code in both) { WriteFlatPicture(Path.Combine(ordinaryFolder, code + ".jpg"), 177, 254, code, 0); writtenOrdinary++; }
             foreach (var code in codes)
             {
                 var path = Path.Combine(hdFolder, code + ".jpg");
                 ArtLoader.Uncache(path);
-                Write(path, 600, 875, code, 40);
+                WriteFlatPicture(path, 600, 875, code, 40);
                 hdFiles.Add(path);
                 writtenHd++;
             }
@@ -95,7 +87,9 @@ namespace YgoCampaign.Game
             CardView.Art = test;
             _title.DebugRedrawWall(codes);
             for (float until = Time.realtimeSinceStartup + 3.5f; _title.DebugWallFilledAfter < 0 && Time.realtimeSinceStartup < until;) yield return null;
+            for (int f = 0; f < 2; f++) yield return null; // (the fill's last frame measured)
             float hdFill = _title.DebugWallFilledAfter;
+            var mixedFrames = WallFrames($"{both.Count} ordinary + {hdOnly.Count} HD-only");
             int hdLeft = _title.DebugWallPending;
             var (faces, pictures) = _title.DebugWallPictures;
             // Every test card's wall picture, decoded here if the fill left it (so this row reads which file the wall takes, and
@@ -107,11 +101,45 @@ namespace YgoCampaign.Game
                    + $"{pictures} of {faces} faces showing one)",
                 writtenOrdinary == both.Count && test.WallDecodes >= both.Count && test.WallHdDecodes == 0
                 && test.WallHdOnlyDecodes == hdOnly.Count && found == codes.Count);
-            Report($"every wall face is filled within 3 s of the title opening (at launch: {(launchStopped ? "the title closed first, its fill stopped" : launchFill < 0 ? "not yet" : $"{launchFill:0.00} s")}, {launchLeft} left; "
+            Report($"every wall face is filled within 3 s of the title opening ({(launchUntested ? "nothing to fill at launch: not tested" : $"at launch: {launchWaiting} waiting when it opened, {(launchStopped ? "a key closed the title first, its fill stopped (the keys row's failure)" : launchFill < 0 ? "not yet" : $"{launchFill:0.00} s")}, {launchLeft} left")}; "
                    + $"with the HD folder: {(hdFill < 0 ? "not yet" : $"{hdFill:0.00} s")}, {hdLeft} left)",
-                (launchStopped || (launchFill >= 0 && launchFill <= 3 && launchLeft == 0)) && hdFill >= 0 && hdFill <= 3 && hdLeft == 0);
+                (launchUntested || (launchWaiting > 0 && (launchStopped || (launchFill >= 0 && launchFill <= 3 && launchLeft == 0)))) && hdFill >= 0 && hdFill <= 3 && hdLeft == 0);
+
+            // ---- A wall of HD-only cards (JAK-199): real HD pictures' size, and noisy, so each costs what a real one does ----
+            var onlyFolder = Path.Combine(testRoot, "hd-only");
+            var emptyFolder = Path.Combine(testRoot, "no-pics");
+            Directory.CreateDirectory(onlyFolder);
+            Directory.CreateDirectory(emptyFolder);
+            var noisy = WriteNoisyPictures(onlyFolder, codes);
+            var allHd = new CardArt(_cardPack, _modsRoot, emptyFolder, new List<string> { onlyFolder });
+            _title.Close(); // (lets go of the last wall's pictures)
+            CardView.Art = allHd;
+            for (int f = 0; f < 5; f++) yield return null; // (writing the files took a while: not in the fill's frames)
+            _title.DebugRedrawWall(codes);
+            for (float until = Time.realtimeSinceStartup + 5; _title.DebugWallFilledAfter < 0 && Time.realtimeSinceStartup < until;) yield return null;
+            for (int f = 0; f < 2; f++) yield return null;
+            var worst = _title.DebugWallFrames;
+            // (A fill that never began though every face waited for one, nowallfill, is the row above's failure. Any other must have
+            // shown every card's picture here: a wall with nothing waiting would test nothing.)
+            int waitingHd = _title.DebugWallPendingAtOpen, shownHd = _title.DebugWallPictures.pictures;
+            bool neverBegan = worst.frames == 0 && waitingHd == codes.Count;
+            var wrongHd = new List<string>();
+            if (worst.work > 20) wrongHd.Add($"over the limit ({worst.work:0.0} ms)");
+            if (allHd.WallHdOnlyOnMain > 0) wrongHd.Add($"{allHd.WallHdOnlyOnMain} made on the main thread");
+            if (!neverBegan)
+            {
+                if (waitingHd != codes.Count) wrongHd.Add($"only {waitingHd} of {codes.Count} faces waiting when it opened");
+                if (_title.DebugWallFilledAfter < 0 || shownHd != codes.Count || allHd.WallHdOnlyDecodes != codes.Count)
+                    wrongHd.Add($"not all shown ({shownHd} of {codes.Count}, {allHd.WallHdOnlyDecodes} decoded)");
+            }
+            Report($"no frame spends over 20 ms on the title wall's pictures, and no HD-only one is made wholly on the main thread ({(wrongHd.Count == 0 ? "" : $"FAILED: {string.Join("; ", wrongHd)}; ")}{allHd.WallHdOnlyOnMain} of "
+                   + $"{allHd.WallHdOnlyDecodes} were; {shownHd} of {codes.Count} shown{(neverBegan ? $", {waitingHd} waiting but the fill never began: the row above" : "")}). "
+                   + $"{WallFrames($"{codes.Count} HD-only")}. {mixedFrames}",
+                wrongHd.Count == 0);
             _title.Close();
             CardView.Art = saved;
+            foreach (var path in noisy) ArtLoader.Uncache(path);
+            Directory.Delete(onlyFolder, true);
             foreach (var path in hdFiles) ArtLoader.Uncache(path); // (the disk cache keeps none of the check's files)
             _title.Open();
 
@@ -221,7 +249,7 @@ namespace YgoCampaign.Game
                    + $"{(a >= 0 && b >= 0 ? $"{_roster[a].Name} v {_roster[b].Name}, space mats {spaceBoth}" : "no two plain bots")}; yours {duelHashes[0]:x16}, theirs {duelHashes[1]:x16}, "
                    + "as the launch's)",
                 matPending && spaceBoth && duelHashes.SequenceEqual(hashes));
-            Note($"JAK-198 mutants: matconst, syncmats, skipmatwait, dropclip, skipsoundwait, rethrowclip, wallhd, nowallfill, warmbackdrops, skipbackdrops");
+            Note($"JAK-198 mutants: matconst, syncmats, skipmatwait, dropclip, skipsoundwait, rethrowclip, wallhd, nowallfill, wallsync, wallworkerthrow (JAK-199), warmbackdrops, skipbackdrops");
         }
     }
 }
