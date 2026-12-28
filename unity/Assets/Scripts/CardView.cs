@@ -34,6 +34,10 @@ namespace YgoCampaign.Game
         private Action<CardInfo>? _onHover;
         private Action? _onClick;
 
+        /// <summary>The card this view draws (its code; 0 for a hidden one): a stat label stays with the card it was born on.</summary>
+        public uint CardCode => _code;
+        private uint _code;
+
         /// <summary>Whether this view shows a card you may read (not a back or a hidden card).</summary>
         public bool ShowsFace => _info != null;
 
@@ -106,6 +110,7 @@ namespace YgoCampaign.Game
             var root = Ui.Placed("Card", parent, center, size);
             var view = root.gameObject.AddComponent<CardView>();
             view._info = info;
+            view._code = card.Code;
             view._onHover = onHover;
             view._onClick = onClick;
             view._onRightClick = onRightClick;

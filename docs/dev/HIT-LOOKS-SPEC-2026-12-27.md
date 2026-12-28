@@ -68,19 +68,33 @@ All three are decided (above). Default taken without asking: the number's smalle
    0.6, so the two never show together. HE-10 measures this on every frame, in Bold, Gentle and Reduced: the bar is
    last seen about 25 ms before FINISHED is first drawn. The banner's time (H x s) still ends at 1.0; HE-7 and HE-12
    time that.
+   - On a lethal direct attack, the band's first frame removes a DIRECT ATTACK still showing (second fix round). In
+     Bold it has already faded by then; in Gentle and Reduced its fade used to run under the yellow band, readable
+     through it. HE-10 measures every frame in all three looks: DIRECT ATTACK is last drawn one frame (8 to 17 ms)
+     before the bar.
 3. **The stat label** ("-600 ATK") sits on its card's picture: between the name bar and the stat line (the Large plate
    over the face's text box), at the picture's centre.
    - It is placed on every frame just before the canvases draw, so it rides the card through its lunge, stop and
      return.
-   - It turns with an attacker's lean, reduced to within 45 degrees of upright, so it reads upright on the opponent's
-     cards and on sideways ones. It is shrunk only where the picture is too small for it: a sideways card's width, or
-     ATK over DEF when both change, in two rows.
+   - It turns with the card's face, half-turned where it would read upside down: upright on the opponent's cards,
+     along the long side on a sideways card (as its name reads), leaning with an attacker.
+   - It fits inside the picture: shrunk to the picture's width and to its row's height (ATK over DEF when both change,
+     in two rows), never below 9 px on screen (`BoardFx.LabelFloorPx`). It uses the condensed bold face. At 1280x720
+     the smallest measured are 11.1 px (two rows) and 11.5 px ("+2500 ATK", developer layout): the floor is not
+     reached and nothing spills. A value long enough to hit the floor (5 digits) would spill past the picture's
+     sides; HE-18 reports it.
+   - Its edge is a near-opaque dark outline, so it reads over the impact's white glow and the final blow's flash
+     (Bold: about 400 ms of white behind it on a lethal direct attack, so a fix, not a 1 or 2 frame wash).
    - It is drawn on the effects' own top layer, so DIRECT ATTACK, the banner and FINISHED never cover it. On the
      centre line (an Extra Monster Zone card under the banner), no position alone could keep it clear.
-   - If its card's view goes away, it stays where it was last drawn.
+   - If its card's view goes away, or another card is summoned into its zone (a different card code), it stays where
+     it was last drawn.
    - Why there: the picture is the only part of the card that is neither its name nor its stats. A place above the
      card meets DIRECT ATTACK and the banner on the centre line and the opponent's row above it.
 4. **The shots' order.** The game raises `finalblow-stop` before `defeat`, and `-fxshots` takes them in that order.
+
+Second fix round's mutants: `hedirectover` (HE-10's DIRECT ATTACK line), `helabelhome` and `helabelunder` (HE-18's
+riding and draw-order lines).
 
 New mutants: `hepeak` (HE-3's face-zone line), `hefinishedover` (HE-10's hand-over), `hestoplate` (HE-15's order),
 besides `heface`, `hebannerover` and `heatkname`. `heface` is kept: it guards the birth point. HE-3's birth-point line
