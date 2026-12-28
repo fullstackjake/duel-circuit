@@ -111,7 +111,12 @@ namespace YgoCampaign.Game
             yield return Shot("1-fresh");
             yield return FaceAudit(Report, "the shop's shelf", ScreenRoot("ShopCanvas"), 5);
             Report($"the plate reads {_shop.DebugPlate}", _shop.DebugPlate == plate);
-            Report($"the default pick is {_shop.DebugSelected?.Info.Code}", _shop.DebugSelected?.Info.Code == "DB2");
+            // What campaign/featured.txt puts on the first circuit's shelf (JAK-216: read from it, so a new shelf needs no change here).
+            var shelfFile = _campaign.Featured.For(circuits.All[0].Name);
+            var liveFile = shelfFile.Where(p => !p.Soon).Select(p => p.Code).ToList();
+            var soonFile = shelfFile.Where(p => p.Soon).Select(p => p.Code).ToList();
+            Report($"the default pick is {_shop.DebugSelected?.Info.Code} (featured.txt's first: {liveFile.FirstOrDefault()})",
+                liveFile.Count > 0 && _shop.DebugSelected?.Info.Code == liveFile[0]);
             var rows = _shop.DebugRows;
             var featured = Section(ShelfSection.Featured);
             var live = featured.Where(r => !r.Locked).Select(r => r.Set!.Info.Code).ToList();
@@ -119,8 +124,8 @@ namespace YgoCampaign.Game
             // With the calendar on, TODAY AT GUS'S comes first (the Pick), then the featured shelf.
             var headers = rows.Where(r => r.Kind == ShelfRowKind.Header).Select(r => r.Header).ToList();
             var featuredHeader = calendar == null ? headers.FirstOrDefault() : headers.ElementAtOrDefault(1);
-            Report($"{string.Join(", then ", headers.Take(calendar == null ? 1 : 2))}: {string.Join(", ", live)}, then {string.Join(", ", soon.Select(r => $"{r.Set!.Info.Code} (soon, level {r.OpensAtLevel})"))}",
-                (calendar == null || headers.FirstOrDefault() == ShopShelves.TodayHeader) && featuredHeader == "FOR THE BEGINNER CIRCUIT" && live.SequenceEqual(new[] { "DB2", "DB1", "DR1", "FET" })
+            Report($"{string.Join(", then ", headers.Take(calendar == null ? 1 : 2))}: {string.Join(", ", live)}, then {string.Join(", ", soon.Select(r => $"{r.Set!.Info.Code} (soon, level {r.OpensAtLevel})"))} (featured.txt: {string.Join(", ", liveFile)}, then {string.Join(", ", soonFile)})",
+                (calendar == null || headers.FirstOrDefault() == ShopShelves.TodayHeader) && featuredHeader == "FOR THE BEGINNER CIRCUIT" && liveFile.Count >= 3 && live.SequenceEqual(liveFile) && soon.Select(r => r.Set!.Info.Code).SequenceEqual(soonFile)
                 && soon.Count >= 1 && featured.SkipWhile(r => !r.Locked).All(r => r.Locked) && soon.All(r => r.OpensAtLevel > profile.Level));
             Report($"the back shelves are one collapsed row ({rows.FirstOrDefault(r => r.Kind == ShelfRowKind.BackToggle)?.Header})",
                 rows.Count(r => r.Kind == ShelfRowKind.BackToggle) == 1 && !rows.Any(r => r.Section == ShelfSection.BackCatalog && r.Kind == ShelfRowKind.Set));

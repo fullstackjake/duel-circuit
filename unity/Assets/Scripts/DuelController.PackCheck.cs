@@ -516,23 +516,30 @@ namespace YgoCampaign.Game
                 if (_shop.IsOpen) _shop.Close();
                 _campaignScreen.Close();
 
-                // Done by Esc, the book opened from the campaign: a recipe that still wants cards (the first match's).
-                var match = circuits.All[0].Matches[0];
-                var key = Profile.MatchKey(0, 0);
-                bool had = profile.MatchWins.ContainsKey(key);
-                if (!had) profile.MatchWins[key] = 1;
+                // Done by Esc, the book opened from the campaign: a recipe that still wants cards after one more pack (JAK-216: a
+                // pack deals the missing copies first, so one wanting PackSize or fewer is completed by it and sells no Another).
+                // The first match's when it wants that many, else the first in the book that does.
+                var firstDeck = circuits.All[0].Matches[0].Deck;
+                int Wanted(Recipe r) => printings == null || !_library.Contains(r.Deck) ? 0
+                    : RecipeShop.Missing(_library.Load(r.Deck), profile, _campaign.ListFor(r.Circuit) ?? Banlist.None, _campaign.ShopYear, printings, _cardPack!).Values.Sum();
+                var recipe2 = RecipeBook.All(circuits).Where(r => !r.Former).OrderBy(r => r.Deck == firstDeck ? 0 : 1).FirstOrDefault(r => Wanted(r) > PackCatalog.PackSize)
+                    ?? RecipeBook.All(circuits)[0]; // (none does: the two rows below fail, with the copies missing in the first)
+                var key = RecipeBook.FormerKey(recipe2);
+                bool had = profile.Unlocks.Contains(key);
+                if (!had) profile.Unlocks.Add(key);
                 _campaign.Save();
                 _recipeBook.Open();
                 yield return new WaitForSecondsRealtime(0.3f);
-                _recipeBook.DebugSelect(match.Deck);
+                bool picked2 = _recipeBook.DebugSelectKey(recipe2.Key);
+                int wanted2 = Wanted(recipe2);
                 int cost2 = _recipeBook.DebugRecipePack();
                 yield return Until(() => !_shop.DebugDealing, 3);
                 bool opened2 = _shop.DebugOverRecipe;
                 var buttons2 = _shop.DebugOpeningButtons();
                 if (press != null) yield return press("Escape");
                 yield return Frames(3);
-                Report($"P10 a recipe pack from the campaign's book ({match.Deck}, {cost2} DP; buttons [{string.Join(", ", buttons2)}]): Esc is Done, back to the book (open {_recipeBook.IsOpen}, the opening {_shop.DebugOpeningShown}, shop {_shop.IsOpen}), its status \"{StripTags(_recipeBook.DebugStatus)}\"",
-                    press != null && cost2 > 0 && opened2 && buttons2.Count == 3 && buttons2[1].StartsWith("Another · ") && buttons2[2] == "Done"
+                Report($"P10 a recipe pack from the campaign's book ({recipe2.Deck}, picked {picked2}, {cost2} DP, copies missing {wanted2} -> {Wanted(recipe2)}; buttons [{string.Join(", ", buttons2)}]): Esc is Done, back to the book (open {_recipeBook.IsOpen}, the opening {_shop.DebugOpeningShown}, shop {_shop.IsOpen}), its status \"{StripTags(_recipeBook.DebugStatus)}\"",
+                    press != null && picked2 && cost2 > 0 && opened2 && buttons2.Count == 3 && buttons2[1].StartsWith("Another · ") && buttons2[2] == "Done"
                     && _recipeBook.IsOpen && !_recipeBook.DebugPackOpen && !_shop.DebugOpeningShown && !_shop.IsOpen && StripTags(_recipeBook.DebugStatus).StartsWith("Recipe pack ("));
                 // The book closing with its pack open closes the pack screen too.
                 _recipeBook.DebugRecipePack();
@@ -543,7 +550,7 @@ namespace YgoCampaign.Game
                 Report($"the book closing with its pack open ({openedAgain}) closes the pack screen too ({!_shop.DebugOpeningShown}; the book open {_recipeBook.IsOpen})", openedAgain && !_shop.DebugOpeningShown && !_recipeBook.IsOpen && !_recipeBook.DebugPackOpen);
                 if (_shop.IsOpen) _shop.Close();
                 _campaignScreen.Close();
-                if (!had) profile.MatchWins.Remove(key);
+                if (!had) profile.Unlocks.Remove(key);
                 _campaign.Save();
                 // The kept/sold rule a recipe pack's pulls are shown by: the first n pulls of a card whose count grew by n were kept.
                 var kept = RecipeBookScreen.KeptPulls(new List<uint> { 1, 1, 2, 3, 3 }, new Dictionary<uint, int> { [1] = 1, [2] = 0, [3] = 2 });
