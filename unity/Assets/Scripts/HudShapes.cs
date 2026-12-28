@@ -85,10 +85,17 @@ namespace YgoCampaign.Game
         }
     }
 
-    /// <summary>Rounded-rectangle sprites drawn in code, nine-sliced so one texture fits any size (the glass zones).</summary>
+    /// <summary>
+    /// Rounded-rectangle sprites drawn in code, nine-sliced so one texture fits any size (the glass zones). JAK-212: made at
+    /// <see cref="DisplayScale.Whole"/> times their size (2 on a display past 1080p, else 1, as before) with as many pixels per
+    /// unit, so they draw the same size and stay crisp on a 4K screen. Made once, at the largest display's scale.
+    /// </summary>
     public static class HudShapes
     {
         private static Sprite? _fill, _edge, _soft, _circle;
+        /// <summary>-texelmutant oldshapes: made at 1x again whatever the display (the texel check's duel rows must fail).</summary>
+        private static readonly bool OldShapesMutant = StoryBackdrops.TexelMutant("oldshapes");
+        private static int Scale => OldShapesMutant ? 1 : DisplayScale.Whole(2f);
 
         /// <summary>A filled circle (round masks: the tag partner's portrait chip).</summary>
         public static Sprite Circle => _circle ??= Rounded(24, 0, sliced: false);
@@ -102,7 +109,9 @@ namespace YgoCampaign.Game
 
         private static Sprite Rounded(float radius, float edge, bool sliced = true)
         {
-            const int size = 48;
+            int k = Scale, size = 48 * k;
+            radius *= k;
+            edge *= k;
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             var px = new Color[size * size];
             for (int y = 0; y < size; y++)
@@ -116,13 +125,15 @@ namespace YgoCampaign.Game
             }
             tex.SetPixels(px);
             tex.Apply();
-            float border = sliced ? radius + 4 : 0;
-            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+            float border = sliced ? radius + 4 * k : 0;
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100 * k, 0, SpriteMeshType.FullRect, new Vector4(border, border, border, border));
         }
 
         private static Sprite Glow(float radius, float spread)
         {
-            const int size = 64;
+            int k = Scale, size = 64 * k;
+            radius *= k;
+            spread *= k;
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             var px = new Color[size * size];
             float inset = spread;
@@ -136,8 +147,8 @@ namespace YgoCampaign.Game
             }
             tex.SetPixels(px);
             tex.Apply();
-            float border = inset + radius + 2;
-            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+            float border = inset + radius + 2 * k;
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100 * k, 0, SpriteMeshType.FullRect, new Vector4(border, border, border, border));
         }
 
         /// <summary>Signed distance from a point to a size x size rounded rectangle's outline (negative inside).</summary>

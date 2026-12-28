@@ -89,17 +89,8 @@ namespace YgoCampaign.Game
         /// The longest side in pixels a portrait can be drawn at on this machine: <see cref="MaxLayoutSide"/> at the layout's
         /// scale (Expand: min(w / 1920, h / 1080)) on the largest display, since the window can grow to fill it.
         /// </summary>
-        public static int MaxPixels()
-        {
-            int w = Mathf.Max(Screen.currentResolution.width, Screen.width), h = Mathf.Max(Screen.currentResolution.height, Screen.height);
-            foreach (var d in Display.displays)
-            {
-                w = Mathf.Max(w, d.systemWidth);
-                h = Mathf.Max(h, d.systemHeight);
-            }
-            float scale = Mathf.Min(w / 1920f, h / 1080f);
-            return Mathf.Max(64, Mathf.CeilToInt(MaxLayoutSide * scale));
-        }
+        public static int MaxPixels() =>
+            Mathf.Max(64, Mathf.CeilToInt(MaxLayoutSide * DisplayScale.Largest)); // (JAK-212: the same reading, in DisplayScale; -displaypx pretends)
 
         /// <summary>
         /// One portrait, GPU only (no readable CPU copy), mipmapped and trilinear. Bigger than <see cref="MaxPixels"/>: shrunk

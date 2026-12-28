@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 using Ygo.Engine;
@@ -215,8 +216,26 @@ namespace YgoCampaign.Game
                     var path = Path.Combine(folder, name + ext);
                     if (!File.Exists(path)) continue;
                     var tex = new Texture2D(2, 2);
-                    if (tex.LoadImage(File.ReadAllBytes(path))) return tex;
+                    if (tex.LoadImage(File.ReadAllBytes(path)))
+                    {
+                        Pictures.Add(tex.GetInstanceID());
+                        return tex;
+                    }
                 }
+            return null;
+        }
+
+        /// <summary>Every picture mat loaded (instance ids), so a check can tell one by where it came from.</summary>
+        private static readonly HashSet<int> Pictures = new HashSet<int>();
+        /// <summary>For checks: whether a texture is a mat picture from <see cref="LoadCustom"/> (art: allowed soft, new art deferred).</summary>
+        internal static bool DebugIsPicture(Texture texture) => texture != null && Pictures.Contains(texture.GetInstanceID());
+        /// <summary>For checks: whether a texture is a painted mat (either kind) this session made.</summary>
+        internal static bool DebugIsPainted(Texture texture) => texture is Texture2D t && t != null && Painted_.ContainsValue(t);
+
+        /// <summary>The motif a painted mat texture was painted for ("space", a signature's, or "" for an attribute mat); null: not a painted mat (the texel check).</summary>
+        internal static string? DebugPaintedMotif(Texture texture)
+        {
+            foreach (var kv in Painted_) if (kv.Value != null && kv.Value == texture) return kv.Key.Item3;
             return null;
         }
 
@@ -290,6 +309,7 @@ namespace YgoCampaign.Game
         private void Update()
         {
             PollSpace();
+            PumpGrowth();
             var t = Time.unscaledTime;
             for (int p = 0; p < 2; p++)
             {
@@ -319,13 +339,99 @@ namespace YgoCampaign.Game
         /// </summary>
         public static Texture2D Painted(Theme theme, int side, string motif = "")
         {
-            if (Painted_.TryGetValue((theme, side, motif), out var cached)) return cached;
+            // (JAK-212: a mat is first painted at main's 1080p size, as main does, wherever it is asked for (launch, a duel's set-up),
+            // and grown to the size the largest display asks for on a worker of its own afterwards, into the same texture
+            // (PumpGrowth: every board showing it gets the new pixels, nothing is left behind). Nothing waits for the bigger one.)
+            int wantW = motif == "space" ? SpaceSize.w : MatSize.w;
+            if (Painted_.TryGetValue((theme, side, motif), out var cached) && cached != null)
+            {
+                if (cached.width < wantW) StartGrow(theme, side, motif, cached);
+                return cached;
+            }
             if (motif == "space" && SkipWait(theme, side)) return Texture2D.blackTexture; // (-startupmutant skipmatwait only)
             // The launch's two space mats come from the worker (Playmat.Launch: waited for here if it isn't done yet).
-            if (motif == "space" && LaunchSpace(theme, side) is Texture2D launched) return Painted_[(theme, side, motif)] = launched;
-            if (motif == "space") return Painted_[(theme, side, motif)] = PaintedSpace(theme, side);
-            const int w = 512, h = 192;
+            if (motif == "space" && LaunchSpace(theme, side) is Texture2D launched)
+            {
+                Painted_[(theme, side, motif)] = launched;
+                if (launched.width < wantW) StartGrow(theme, side, motif, launched);
+                return launched;
+            }
+            if (motif == "space")
+            {
+                var space = Painted_[(theme, side, motif)] = PaintedSpace(theme, side);
+                if (space.width < wantW) StartGrow(theme, side, motif, space);
+                return space;
+            }
+            var (w, h) = MatSize1080;
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            tex.SetPixels(MatPixels(theme, side, motif, w, h));
+            tex.Apply();
+            Painted_[(theme, side, motif)] = tex;
+            if (w < wantW) StartGrow(theme, side, motif, tex);
+            return tex;
+        }
+
+        /// <summary>The first paint's size, main's: 512 x 192 a half (the space mat: 1024 x 384), grown afterwards on a bigger display.</summary>
+        private static (int w, int h) MatSize1080 => (512, 192);
+
+        /// <summary>Mats being grown on a worker (their texture, the size, the pixels when done).</summary>
+        private static readonly Dictionary<Texture2D, (int w, int h, Task<Color[]> job)> Growing = new Dictionary<Texture2D, (int w, int h, Task<Color[]> job)>();
+
+        /// <summary>
+        /// Paints a mat at the size the largest display asks for on its own thread (LaunchWorker: a busy thread pool can't hold it
+        /// back); <see cref="PumpGrowth"/> puts the pixels into the same texture on the main thread.
+        /// </summary>
+        private static void StartGrow(Theme theme, int side, string motif, Texture2D texture)
+        {
+            if (Growing.ContainsKey(texture)) return;
+            var (w, h) = motif == "space" ? SpaceSize : MatSize;
+            Growing[texture] = (w, h, LaunchWorker.Start($"mat grow {side}", () => motif == "space" ? SpacePixels(theme, side, w, h) : MatPixels(theme, side, motif, w, h)));
+        }
+
+        /// <summary>Each frame (main thread): a grown mat's pixels into its texture (a few ms when one is done; nothing otherwise).</summary>
+        private static void PumpGrowth()
+        {
+            if (Growing.Count == 0) return;
+            Texture2D? done = null;
+            foreach (var kv in Growing) if (kv.Value.job.IsCompleted) { done = kv.Key; break; }
+            if (done is null) return;
+            var (w, h, job) = Growing[done];
+            Growing.Remove(done);
+            if (done == null || job.IsFaulted || done.width >= w) return;
+            done.Reinitialize(w, h);
+            done.SetPixels(job.Result);
+            done.Apply();
+            DebugRegrown++;
+        }
+
+        /// <summary>For checks: mats a worker is still growing.</summary>
+        internal static int DebugGrowing => Growing.Count;
+
+        /// <summary>For checks: mats grown into their own texture (a bigger display, or the first paint at main's size).</summary>
+        internal static int DebugRegrown;
+
+        /// <summary>
+        /// For checks: the hash of a space mat painted now at the 1080p size, 1024 × 384, whatever the display (the startup check
+        /// compares it with its record on every display, so a changed painter fails there too; the texture made and let go).
+        /// </summary>
+        internal static ulong DebugRecordSizeHash(int side) => DebugMainThreadHashAt(side, 1024);
+
+        /// <summary>For checks: the hash of a launch space mat painted now on the main thread at <paramref name="w"/> wide (3/8 of it tall).</summary>
+        internal static ulong DebugMainThreadHashAt(int side, int w)
+        {
+            var texture = SpaceTexture(SpacePixels(Space(side), side, w, w * 3 / 8));
+            var hash = LaunchHashes.OfTexture(texture);
+            UnityEngine.Object.Destroy(texture);
+            return hash;
+        }
+
+        /// <summary>For checks: a mat's pixels painted now at <paramref name="w"/> pixels wide (3/8 of it tall), never cached.</summary>
+        internal static Color[] DebugPixels(Theme theme, int side, string motif, int w) =>
+            motif == "space" ? SpacePixels(theme, side, w, w * 3 / 8) : MatPixels(theme, side, motif, w, w * 3 / 8);
+
+        /// <summary>A painted half's pixels at any size: everything in the half's own 0..1 coordinates.</summary>
+        private static Color[] MatPixels(Theme theme, int side, string motif, int w, int h)
+        {
             var pixels = new Color[w * h];
             float seed = side * 37.3f + theme.Mid.r * 11;
             for (int y = 0; y < h; y++)
@@ -338,7 +444,7 @@ namespace YgoCampaign.Game
                     float clouds = Mathf.PerlinNoise(u * 4 + seed, v * 2.2f + seed) * 0.6f + Mathf.PerlinNoise(u * 11 + seed, v * 6 + seed) * 0.4f;
                     var c = Color.Lerp(theme.Deep, theme.Mid, Mathf.Clamp01(clouds * 0.9f * (0.45f + 0.55f * towardSeam)));
                     // A faint magic circle in the middle of the half.
-                    float dx = (u - 0.5f) * (w / (float)h), dy = v - 0.5f;
+                    float dx = (u - 0.5f) * (512 / 192f), dy = v - 0.5f; // (the half's shape, whatever its pixel size)
                     float r = Mathf.Sqrt(dx * dx + dy * dy);
                     float ring = Mathf.Max(0, 1 - Mathf.Abs(r - 0.36f) * 60) + Mathf.Max(0, 1 - Mathf.Abs(r - 0.42f) * 90) * 0.7f;
                     float spokes = Mathf.Max(0, Mathf.Cos(Mathf.Atan2(dy, dx) * 12)) * Mathf.Max(0, 1 - Mathf.Abs(r - 0.39f) * 30);
@@ -352,10 +458,7 @@ namespace YgoCampaign.Game
                     pixels[y * w + x] = c;
                 }
             }
-            tex.SetPixels(pixels);
-            tex.Apply();
-            Painted_[(theme, side, motif)] = tex;
-            return tex;
+            return pixels;
         }
 
         /// <summary>
@@ -365,15 +468,28 @@ namespace YgoCampaign.Game
         private static Texture2D PaintedSpace(Theme theme, int side)
         {
             if (StartupLog.Active) SpacePaintedOnMainAtLaunch++;
-            return SpaceTexture(SpacePixels(theme, side));
+            return SpaceTexture(SpacePixels(theme, side, 1024, 384)); // (main's size; grown afterwards on a worker)
         }
 
-        private const int SpaceW = 1024, SpaceH = 384;
+        /// <summary>
+        /// The painted mats' sizes (JAK-212): 512 × 192 a half and 1024 × 384 for the space mat at 1080p, as before; up to 2x that
+        /// on a bigger display (<see cref="DisplayScale.Pixels"/>, a multiple of 32 wide so the height is exactly 3/8 of it).
+        /// -texelmutant oldmat: the 1080p sizes whatever the display (the texel check's mat rows must fail).
+        /// </summary>
+        internal static (int w, int h) MatSize => Sized(512);
+        internal static (int w, int h) SpaceSize => Sized(1024);
+        private static readonly bool OldMatMutant = StoryBackdrops.TexelMutant("oldmat");
+        private static (int w, int h) Sized(int units)
+        {
+            int w = OldMatMutant ? units : DisplayScale.Pixels(units, 2f, 32);
+            return (w, w * 3 / 8);
+        }
 
-        /// <summary>The space mat's texture from its pixels (main thread).</summary>
+        /// <summary>The space mat's texture from its pixels (main thread): its size from their count (8:3, a multiple of 32 wide).</summary>
         private static Texture2D SpaceTexture(Color[] pixels)
         {
-            var tex = new Texture2D(SpaceW, SpaceH, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            int a = Mathf.RoundToInt(Mathf.Sqrt(pixels.Length / 384f)), w = 32 * a, h = 12 * a;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             tex.SetPixels(pixels);
             tex.Apply();
             return tex;
@@ -382,7 +498,20 @@ namespace YgoCampaign.Game
         /// <summary>The space mat's pixels: plain arithmetic and Mathf.PerlinNoise, so any thread may paint them (JAK-198).</summary>
         private static Color[] SpacePixels(Theme theme, int side)
         {
-            const int w = SpaceW, h = SpaceH;
+            var (w, h) = SpaceSize;
+            return SpacePixels(theme, side, w, h);
+        }
+
+        private static Color[] SpacePixels(Theme theme, int side, int w, int h)
+        {
+            // Pixels per 1080p pixel: the stars stay on that grid (one star a 1080p pixel's cell), not twice as many and half as big.
+            // Each star is drawn as a whole square of round(k) pixels from its cell's rounded start, so a k like 1.8125 gives even
+            // 2 x 2 stars, not a mix of 1 x 2 and 2 x 1 (at k = 1: one pixel, cell x, exactly as before).
+            float k = w / 1024f;
+            int dot = Mathf.Max(1, Mathf.RoundToInt(k));
+            // (For each pixel column and row: the cells whose star covers it, at most two.)
+            var cellsX = StarCells(w, k, dot);
+            var cellsY = StarCells(h, k, dot);
             var pixels = new Color[w * h];
             float seed = side * 53.1f + (ConstMutant ? 8 : 7);
             // A second hue for the nebula: violet in the blue, ember orange in the gold.
@@ -404,12 +533,15 @@ namespace YgoCampaign.Game
                     // A glow along the seam.
                     c = Color.Lerp(c, theme.Accent, Mathf.Pow(towardSeam, 6) * 0.22f);
                     // Stars: rare bright pixels, a little bigger now and then.
-                    float star = Hash(x, y + seed);
+                    float star = 0;
+                    foreach (var cx in cellsX[x])
+                        foreach (var cy in cellsY[y])
+                            star = Mathf.Max(star, Hash(cx, cy + seed));
                     if (star > 0.9965f) c = Color.Lerp(c, Color.Lerp(Color.white, theme.Accent, 0.3f), (star - 0.9965f) / 0.0035f * 0.9f);
                     // Twinkles: a soft four-pointed light.
                     foreach (var (tx, ty, size) in twinkles)
                     {
-                        float dx = Mathf.Abs(u - tx) * w / h, dy = Mathf.Abs(v - ty);
+                        float dx = Mathf.Abs(u - tx) * 1024 / 384f, dy = Mathf.Abs(v - ty);
                         float cross = Mathf.Exp(-dx / size * 0.15f) * Mathf.Exp(-dy / size * 6) + Mathf.Exp(-dy / size * 0.15f) * Mathf.Exp(-dx / size * 6);
                         float core = Mathf.Exp(-(dx * dx + dy * dy) / (size * size * 4));
                         c = Color.Lerp(c, Color.Lerp(Color.white, theme.Accent, 0.4f), Mathf.Clamp01(cross * 0.35f + core * 0.8f));
@@ -421,6 +553,22 @@ namespace YgoCampaign.Game
                 }
             }
             return pixels;
+        }
+
+        /// <summary>For each pixel 0..n-1: the star cells (at k pixels a cell) whose round(k)-pixel square, from the cell's rounded start, covers it.</summary>
+        private static int[][] StarCells(int n, float k, int dot)
+        {
+            var cells = new List<int>[n];
+            for (int i = 0; i < n; i++) cells[i] = new List<int>(2);
+            int count = Mathf.CeilToInt(n / k);
+            for (int c = 0; c < count; c++)
+            {
+                int start = Mathf.RoundToInt(c * k);
+                for (int p = start; p < start + dot && p < n; p++) cells[p].Add(c);
+            }
+            var result = new int[n][];
+            for (int i = 0; i < n; i++) result[i] = cells[i].ToArray();
+            return result;
         }
 
         private static float Hash(float x, float y) { var n = Mathf.Sin(x * 127.1f + y * 311.7f) * 43758.5453f; return n - Mathf.Floor(n); }
