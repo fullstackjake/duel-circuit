@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -32,6 +33,10 @@ namespace YgoCampaign.Game
         private bool _highlighted;
         private Action<CardInfo>? _onHover;
         private Action? _onClick;
+
+        /// <summary>The card this view draws (its code; 0 for a hidden one): a stat label stays with the card it was born on.</summary>
+        public uint CardCode => _code;
+        private uint _code;
 
         /// <summary>Whether this view shows a card you may read (not a back or a hidden card).</summary>
         public bool ShowsFace => _info != null;
@@ -105,6 +110,7 @@ namespace YgoCampaign.Game
             var root = Ui.Placed("Card", parent, center, size);
             var view = root.gameObject.AddComponent<CardView>();
             view._info = info;
+            view._code = card.Code;
             view._onHover = onHover;
             view._onClick = onClick;
             view._onRightClick = onRightClick;
@@ -867,6 +873,50 @@ namespace YgoCampaign.Game
         /// <summary>For checks: your own set card's label (null: none): its kind and name as drawn ("kind\nname"), its screen rect and the name's size.</summary>
         public (string text, Rect screen, int fontSize)? DebugSetLabel => _label == null || _labelKind == null || _labelName == null ? null
             : ((string text, Rect screen, int fontSize)?)(_labelKind.text + "\n" + _labelName.text, ScreenBox(_label, _label.rect), _labelName.fontSize);
+
+        /// <summary>
+        /// The face's picture, between its name and its text box (which the Large plate covers), in world space: its centre and
+        /// its half-extents along the face's own x and y (they turn with the card); null without a face. JAK-192: a stat change's
+        /// label sits there, clear of the card's name and stat line (HE-18).
+        /// </summary>
+        public (Vector3 centre, Vector3 right, Vector3 up)? PictureFrame()
+        {
+            if (_face == null) return null;
+            var art = _face.rectTransform;
+            var r = art.rect;
+            var f = PictureFrac;
+            Vector3 P(float fx, float fy) => art.TransformPoint(new Vector3(r.x + fx * r.width, r.y + fy * r.height));
+            var c = P(f.center.x, f.center.y);
+            return (c, P(f.xMax, f.center.y) - c, P(f.center.x, f.yMax) - c);
+        }
+
+        /// <summary>The face's picture as fractions of the face (the plain face's and the card picture's art box).</summary>
+        private Rect PictureFrac => _plainFace ? Rect.MinMaxRect(0.06f, 0.20f, 0.94f, 0.54f) : Rect.MinMaxRect(0.12f, 0.285f, 0.885f, 0.82f);
+
+
+        /// <summary>
+        /// For checks (HE-18): the face's name bar, picture and text box, and the Large plate, as the quads drawn on screen
+        /// (turned with the card; corners in order); the plate's empty when none; null without a face.
+        /// </summary>
+        public (Vector2[] nameBar, Vector2[] picture, Vector2[] textBox, Vector2[] plate)? DebugFaceQuads
+        {
+            get
+            {
+                if (_face == null) return null;
+                var art = _face.rectTransform;
+                var r = art.rect;
+                float border = _highlighted ? 5 : 3;
+                Vector2[] Quad(RectTransform rt, Rect l) => new[] { new Vector3(l.xMin, l.yMin), new Vector3(l.xMax, l.yMin), new Vector3(l.xMax, l.yMax), new Vector3(l.xMin, l.yMax) }
+                    .Select(v => (Vector2)rt.TransformPoint(v)).ToArray();
+                Vector2[] Frac(float x0, float x1, float y0, float y1) => Quad(art, new Rect(r.x + x0 * r.width, r.y + y0 * r.height, (x1 - x0) * r.width, (y1 - y0) * r.height));
+                var pf = PictureFrac;
+                var picture = Frac(pf.xMin, pf.xMax, pf.yMin, pf.yMax);
+                var name = _plainFace ? Frac(0.06f, 0.94f, 0.56f, 0.95f) : Frac(0.06f, 0.945f, 0.885f, 0.96f);
+                var text = Quad(art, Rect.MinMaxRect(r.xMin - border, r.yMin - border, r.xMax + border, r.yMin + (_plainFace ? 0.18f : 0.262f) * r.height));
+                var plate = _plate != null ? Quad(_plate, _plate.rect) : new Vector2[0];
+                return (name, picture, text, plate);
+            }
+        }
 
         /// <summary>A rect in <paramref name="rt"/>'s own space as a box on screen (the board's canvas is an overlay).</summary>
         private static Rect ScreenBox(RectTransform rt, Rect local)

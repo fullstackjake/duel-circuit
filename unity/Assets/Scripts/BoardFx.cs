@@ -55,13 +55,61 @@ namespace YgoCampaign.Game
         public IReadOnlyList<(float at, float seconds, int amount)> DebugHitStops => _hitStops;
         public IReadOnlyList<(float at, float alpha, string what)> DebugFlashLog => _flashLog;
         public IReadOnlyList<(float at, float strength, float seconds)> DebugShakeLog => _shakeLog;
-        public (Rect left, Rect right) DebugBannerRects()
+        /// <summary>For checks (HE-7, HE-12): true while a final blow's band runs its time (H x s from its start; it is drawn
+        /// only to 0.6 of it, FINISHED from there).</summary>
+        public bool DebugFinalBannerUp
+        {
+            get
+            {
+                _bannerStrips.RemoveAll(rt => rt == null);
+                return _bannerStrips.Count > 0;
+            }
+        }
+
+        /// <summary>
+        /// For checks (JAK-192): the FINAL BLOW banner as drawn now, on screen: <c>drawn</c> is everything it draws (its bar, and
+        /// its words' glyphs as its mask clips them; unclipped when nothing masks them), <c>words</c> the words' glyphs before the
+        /// clip (they slide under Bold and Gentle, stand still under Reduced motion). Both empty when no banner is up.
+        /// </summary>
+        public (Rect drawn, Rect words) DebugFinalBanner()
         {
             _bannerStrips.RemoveAll(rt => rt == null);
-            if (_bannerStrips.Count < 2) return (default, default);
-            var a = BoardView.ScreenRect(_bannerStrips[0]);
-            var b = BoardView.ScreenRect(_bannerStrips[1]);
-            return a.center.x <= b.center.x ? (a, b) : (b, a);
+            Rect drawn = default, words = default;
+            static Rect Union(Rect a, Rect b) => a.width <= 0 && a.height <= 0 ? b
+                : Rect.MinMaxRect(Mathf.Min(a.xMin, b.xMin), Mathf.Min(a.yMin, b.yMin), Mathf.Max(a.xMax, b.xMax), Mathf.Max(a.yMax, b.yMax));
+            foreach (var band in _bannerStrips)
+            {
+                if (!band.gameObject.activeInHierarchy) continue;
+                var box = BoardView.ScreenRect(band);
+                // What shows: the bar once it has faded in (it is the band's own graphic), the words while not see-through.
+                // One threshold for the whole band: its bar is 0.9 of the words' alpha, so on a fade's edge the words alone could
+                // count and move the box (HE-9a's one-frame "move"). The band counts while its bar is seen; its words with it.
+                if (band.GetComponent<Image>() is not Image bar || bar.color.a <= 0.01f) continue;
+                drawn = Union(drawn, box);
+                var mask = band.GetComponent<RectMask2D>();
+                foreach (var t in band.GetComponentsInChildren<Text>())
+                {
+                    if (t.color.a <= 0.01f || t.cachedTextGenerator.verts.Count == 0) continue; // (not drawn yet: no glyphs to measure)
+                    var g = BoardView.GlyphRect(t);
+                    words = Union(words, g);
+                    if (mask != null && mask.enabled)
+                    {
+                        if (!g.Overlaps(box)) continue;
+                        g = Rect.MinMaxRect(Mathf.Max(g.xMin, box.xMin), Mathf.Max(g.yMin, box.yMin), Mathf.Min(g.xMax, box.xMax), Mathf.Min(g.yMax, box.yMax));
+                    }
+                    drawn = Union(drawn, g);
+                }
+            }
+            return (drawn, words);
+        }
+
+        /// <summary>For checks: the FINAL BLOW banner's parts now (each band's box, mask, and its texts' glyphs), for a row's notes.</summary>
+        public string DebugFinalBannerParts()
+        {
+            _bannerStrips.RemoveAll(rt => rt == null);
+            static string F(Rect r) => $"({r.xMin:0},{r.yMin:0})-({r.xMax:0},{r.yMax:0})";
+            return string.Join(" | ", _bannerStrips.Select(b => $"{b.name} {F(BoardView.ScreenRect(b))} mask {(b.GetComponent<RectMask2D>() is RectMask2D m ? (m.enabled ? "on" : "off") : "none")} drawn {F(DebugFinalBanner().drawn)} texts "
+                + string.Join(" ", b.GetComponentsInChildren<Text>().Select(t => $"{t.name}:{F(BoardView.GlyphRect(t))}"))));
         }
         public (float windUpEnd, float impact) DebugLastStrike { get; private set; }
         public RectTransform? DebugStrikeAttacker => _strike != null && _strike.Posed && _strike.View != null ? _strike.View : null;
@@ -266,6 +314,8 @@ namespace YgoCampaign.Game
             }
             BannerHeld = 0;
             _turnBanners = _battleBanners = _pulses = 0;
+            _labels = null; // (destroyed with the rest below)
+            _directWords.Clear();
             for (int i = _layer.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_layer.GetChild(i).gameObject);
             _cards.anchoredPosition = Vector2.zero;
         }
@@ -1317,8 +1367,9 @@ namespace YgoCampaign.Game
 
         // ---- Big moments: text, flashes, cut-ins, the final blow ------------------------------------
 
-        /// <summary>Huge italic text that punches in and fades ("DIRECT ATTACK").</summary>
-        private void BigText(string text, Color color, float delay, float duration, float y, bool still = false)
+        /// <summary>Huge italic text that punches in and fades ("DIRECT ATTACK"). Returns its box (a final blow's banner cuts a
+        /// DIRECT ATTACK still showing, <see cref="CutDirectAttack"/>).</summary>
+        private RectTransform BigText(string text, Color color, float delay, float duration, float y, bool still = false)
         {
             var rt = Ui.Placed("BigText", _layer, new Vector2(0, y), new Vector2(1400, 140));
             var t = Ui.Text(rt, text, TextRole.Display, new Color(color.r, color.g, color.b, 0));
@@ -1326,9 +1377,30 @@ namespace YgoCampaign.Game
             t.gameObject.AddComponent<Outline>().effectDistance = new Vector2(4, -4);
             Animate(delay, duration, k =>
             {
+                if (rt == null) return; // (cut)
                 rt.localScale = Vector3.one * (still ? 1f : Mathf.Lerp(1.6f, 1f, EaseOutCubic(Mathf.Clamp01(k * 4)))); // still: Reduced motion
                 t.color = WithAlpha(color, k < 0.7f ? Mathf.Clamp01(k * 6) : (1 - k) / 0.3f);
-            }, () => UnityEngine.Object.Destroy(rt.gameObject));
+            }, () => { if (rt != null) UnityEngine.Object.Destroy(rt.gameObject); });
+            return rt;
+        }
+
+        /// <summary>The DIRECT ATTACK words up or due (cut when a final blow's banner starts).</summary>
+        private readonly List<RectTransform> _directWords = new List<RectTransform>();
+
+        /// <summary>
+        /// A final blow's banner starts (JAK-192): a DIRECT ATTACK still showing goes now, so the two never show together (in
+        /// Gentle and Reduced its fade ran under the band; in Bold it is gone by then). `hedirectover`: a check's mutant leaves it.
+        /// </summary>
+        private void CutDirectAttack()
+        {
+            _directWords.RemoveAll(rt => rt == null);
+            if (BoardView.DebugStage1Mutant == "hedirectover") return;
+            foreach (var rt in _directWords)
+            {
+                rt.gameObject.SetActive(false); // not drawn from this frame (Destroy acts at the frame's end)
+                UnityEngine.Object.Destroy(rt.gameObject);
+            }
+            _directWords.Clear();
         }
 
         /// <summary>
@@ -1415,9 +1487,12 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// The winning hit's banner: "FINAL BLOW!" down both sides for <paramref name="duration"/> (H x s, 3.6), then FINISHED.
-        /// The strips stand 12 units clear of the plates (JAK-187); under Reduced motion they fade where they stand and FINISHED
-        /// doesn't pop. The white flash and the shake come at contact (LifePoints).
+        /// The winning hit's banner: one horizontal "FINAL BLOW!" band across the field's centre line for
+        /// <paramref name="duration"/> (H x s, 3.6), then FINISHED. JAK-192: it replaces JAK-187's two side strips, in their colours
+        /// and timing, and stands clear of both plates, both Banished piles, the turn ring and (developer layout) Deck, GY and
+        /// Extra (HE-10). Its words slide 300 units along it, clipped to the band; under Reduced motion they fade where they stand
+        /// and FINISHED doesn't pop. It fades in over 0.1 and out over 0.5 to 0.6 of its time, so it is gone as FINISHED shows
+        /// (at 0.6). The white flash and the shake come at contact (LifePoints).
         /// </summary>
         private float FinalBlow(float delay, float duration)
         {
@@ -1425,67 +1500,58 @@ namespace YgoCampaign.Game
             Sound(delay, "damage_big");
             AtTime(delay, () => Started?.Invoke("finalblow-banner"));
             bool still = FinalBlowTiming.LookNow() == DefeatLook.Reduced;
-            // `hebannerover`: a check's mutant puts the strips at +-640 as before, over the plates.
-            float x = BoardView.DebugStage1Mutant == "hebannerover" ? 640 : BannerX();
+            // `hebannerover`: a check's mutant puts back JAK-187's left strip (70 x 1100, 13 units right of the plates as they
+            // stand), which lies over the top Banished pile.
+            bool strip = BoardView.DebugStage1Mutant == "hebannerover";
             _bannerStrips.RemoveAll(rt => rt == null);
-            for (int side = -1; side <= 1; side += 2)
+            var band = strip
+                ? Ui.Placed("FinalBlow", _layer, new Vector2(OldStripX(), 0), new Vector2(FinalBannerSize.y, 1100))
+                : Ui.Placed("FinalBlow", _layer, FinalBannerAt, FinalBannerSize);
+            _bannerStrips.Add(band);
+            var bar = Ui.Image(band, new Color(1f, 0.85f, 0.1f, 0));
+            bar.raycastTarget = false;
+            if (!strip) band.gameObject.AddComponent<RectMask2D>(); // the sliding words never draw past the band
+            var label = Ui.Text(Ui.Placed("T", band, Vector2.zero, new Vector2(strip ? 1100 : 2000, FinalBannerSize.y)),
+                strip ? "FINAL BLOW!  FINAL BLOW!  FINAL BLOW!" : string.Join("  ", Enumerable.Repeat("FINAL BLOW!", 10)),
+                TextRole.Title, new Color(0.8f, 0.1f, 0.1f, 0));
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.raycastTarget = false;
+            if (strip) label.rectTransform.localRotation = Quaternion.Euler(0, 0, -90);
+            Typography.Strong(label);
+            bool cut = false;
+            Animate(delay, duration, k =>
             {
-                var strip = Ui.Placed("FinalBlow", _layer, new Vector2(side * x, 0), new Vector2(70, 1100));
-                _bannerStrips.Add(strip);
-                var bar = Ui.Image(strip, new Color(1f, 0.85f, 0.1f, 0));
-                var label = Ui.Text(Ui.Placed("T", strip, Vector2.zero, new Vector2(1100, 70)), "FINAL BLOW!  FINAL BLOW!  FINAL BLOW!", TextRole.Title, new Color(0.8f, 0.1f, 0.1f, 0));
-                label.rectTransform.localRotation = Quaternion.Euler(0, 0, side * 90);
-                Typography.Strong(label);
-                int s = side;
-                Animate(delay, duration, k =>
-                {
-                    float a = k < 0.1f ? k / 0.1f : k > 0.8f ? (1 - k) / 0.2f : 1;
-                    bar.color = new Color(1f, 0.85f, 0.1f, 0.9f * a);
-                    label.color = new Color(0.8f, 0.1f, 0.1f, a);
-                    label.rectTransform.anchoredPosition = new Vector2(0, still ? 0 : s * 300 * k);
-                }, () => UnityEngine.Object.Destroy(strip.gameObject));
-            }
+                // On the band's first frame (its bar's first alpha): a DIRECT ATTACK still showing goes (JAK-192).
+                if (!cut) { cut = true; CutDirectAttack(); }
+                // Gone before FINISHED shows (at 0.6): out over 0.5 to 0.6 (JAK-192). `hefinishedover`: a check's mutant keeps the
+                // strips' old fade (out over 0.8 to 1.0), under FINISHED.
+                float a = k < 0.1f ? k / 0.1f
+                    : BoardView.DebugStage1Mutant == "hefinishedover" ? (k > 0.8f ? (1 - k) / 0.2f : 1)
+                    : k > 0.5f ? Mathf.Clamp01((0.6f - k) / 0.1f) : 1;
+                bar.color = new Color(1f, 0.85f, 0.1f, 0.9f * a);
+                label.color = new Color(0.8f, 0.1f, 0.1f, a);
+                // The strips' 300-unit slide, along the band (centred on it, so the words always fill it).
+                label.rectTransform.anchoredPosition = still ? Vector2.zero : strip ? new Vector2(0, -300 * k) : new Vector2(-150 + 300 * k, 0);
+            }, () => UnityEngine.Object.Destroy(band.gameObject));
             // `heoldshake`: a check's mutant keeps the old 22 px shake at 0.2 of the banner (none in Gentle, JAK-96).
             if (BoardView.DebugStage1Mutant == "heoldshake" && !GentleShake) Shake(delay + 0.2f * duration, 0.5f * duration, 22);
             BigText("FINISHED", Color.white, delay + 0.6f * duration, 0.8f * duration, 0, still);
             return duration;
         }
 
-        /// <summary>Test-only (HE-18): the strips are placed as if no plate were built.</summary>
-        internal static bool DebugNoPlateEdge;
-
-        /// <summary>The play layout's strip x: its plates' right edge at rest is -560 (centre -760, 400 wide).</summary>
-        private const float BannerXFallback = 560 - BannerClear;
-        /// <summary>35 (half a strip) + 13 units clear of the plates: the spec's 12 rounds to 8.0 px at 1280 wide, on HE-10's bound.</summary>
-        private const float BannerClear = 48;
-
         /// <summary>
-        /// The FINAL BLOW strips' |x| in the effects layer (JAK-187): 13 units right of the plates' right edge at rest. A plate's
-        /// jolt (up to 9 units) is taken off its edge; with no plate built, the play layout's place (never across the field).
+        /// The FINAL BLOW band in the effects layer (JAK-192): centred on the field's centre line, 900 x 70. Measured from the
+        /// board (field units): the Banished piles stand 80 above and below the line (45 clear), the turn ring's left edge is at
+        /// x 502 (52 clear), the plates leave y -95 to 95 free in the play layout and -140 to 220 in the developer layout, and
+        /// the developer layout's Deck, GY and Extra are 80 or more off the line. HE-10 measures it on screen.
         /// </summary>
-        private float BannerX()
+        internal static readonly Vector2 FinalBannerAt = Vector2.zero, FinalBannerSize = new Vector2(900, 70);
+
+        /// <summary>`hebannerover`'s strip x: 48 units (half a strip and 13) right of the plates' right edge as they stand.</summary>
+        private float OldStripX()
         {
-            // `hejoltstrip`: a check's mutant reads the edge as it is now, jolt and all, and 0 with no plate (as before).
-            if (BoardView.DebugStage1Mutant == "hejoltstrip") return Mathf.Abs((DebugNoPlateEdge ? 0 : _board.PlatesRightEdgeIn(_layer)) + BannerClear);
-            if (DebugNoPlateEdge || _board.PlatesRightEdgeIn(_layer) == 0) return BannerXFallback; // (0: no plate built yet)
-            float edge = float.MinValue;
-            try
-            {
-                float perUnit = Mathf.Max(0.0001f, _layer.localScale.x); // the jolt is in the field's units; the layer is the field's child
-                for (int p = 0; p < 2; p++)
-                {
-                    var r = _board.DebugFrameRect(p);
-                    float now = _layer.InverseTransformPoint(new Vector3(r.xMax, r.center.y, 0)).x;
-                    edge = Mathf.Max(edge, now - _board.DebugDefeat(p).PlateOffset.x / perUnit);
-                }
-            }
-            catch (Exception ex) when (ex is NullReferenceException || ex is MissingReferenceException)
-            {
-                return BannerXFallback;
-            }
-            float x = -(edge + BannerClear);
-            // On the plates' side, the edge is negative; anything else (no sane layout) takes the fallback.
-            return edge < 0 && x > 0 ? x : BannerXFallback;
+            float edge = _board.PlatesRightEdgeIn(_layer);
+            return edge == 0 ? -(560 - 48) : edge + 48;
         }
 
         // ---- Turn and Battle banners, and the ring's pulse (JAK-95) ----------------------------------------------------------
@@ -1942,7 +2008,7 @@ namespace YgoCampaign.Game
             Started?.Invoke("attack");
             Sound(delay, "attack");
             // (`hecalmbanner`: a check's mutant lets it pop under Reduced motion, as before.)
-            if (direct) BigText("DIRECT ATTACK", Color.white, delay + 0.18f * Tempo, 0.7f * Tempo, 0, FinalBlowTiming.LookNow() == DefeatLook.Reduced && BoardView.DebugStage1Mutant != "hecalmbanner");
+            if (direct) _directWords.Add(BigText("DIRECT ATTACK", Color.white, delay + 0.18f * Tempo, 0.7f * Tempo, 0, FinalBlowTiming.LookNow() == DefeatLook.Reduced && BoardView.DebugStage1Mutant != "hecalmbanner"));
             if (slow) AtTime(delay + windUp, () => Started?.Invoke("lunge-final"));
             attacker.SetAsLastSibling();
             var baseRotation = attacker.localRotation;
@@ -2156,7 +2222,7 @@ namespace YgoCampaign.Game
             delay += lead;
             Started?.Invoke("attack");
             Sound(delay, "attack");
-            if (direct) BigText("DIRECT ATTACK", Color.white, delay + duration * 0.3f, 0.7f * Tempo, 0, FinalBlowTiming.LookNow() == DefeatLook.Reduced && BoardView.DebugStage1Mutant != "hecalmbanner");
+            if (direct) _directWords.Add(BigText("DIRECT ATTACK", Color.white, delay + duration * 0.3f, 0.7f * Tempo, 0, FinalBlowTiming.LookNow() == DefeatLook.Reduced && BoardView.DebugStage1Mutant != "hecalmbanner"));
             attacker.SetAsLastSibling();
             var baseRotation = attacker.localRotation;
             var dir = (target - start).normalized;
@@ -2278,11 +2344,21 @@ namespace YgoCampaign.Game
                 if (amount >= 2000 && !lethal) Started?.Invoke("hit-large");
                 if (stale) Raise(HitLanded, new HitMoment(player, amount, lethal, why == LpChange.Battle, look, now, stop));
                 if (!lethal) return;
-                Started?.Invoke("finalblow-stop");
                 float holdEnd = now + stop + hold + tail;
                 FinalBlowHoldEndsAt = holdEnd;
                 Raise(FinalBlowPlanned, new FinalBlowPlan(player, amount, turn, look, now, now + stop, now + stop, now + stop + hold, holdEnd));
                 AtTime(stop + hold + tail, () => Raise(FinalBlowHoldEnded, player));
+            }
+
+            // The final blow's contact: "finalblow-stop" (its moment, 0.12 x s on) before "defeat" (0.45 x s on), so a listener
+            // that queues its moments in the order heard (-fxshots) takes them in time order (JAK-192).
+            void DefeatStarted()
+            {
+                // `hestoplate`: a check's mutant raises them in the old order, "defeat" first.
+                bool late = BoardView.DebugStage1Mutant == "hestoplate";
+                if (late) Started?.Invoke("defeat");
+                Started?.Invoke("finalblow-stop");
+                if (!late) Started?.Invoke("defeat");
             }
 
             if (BoardView.DebugStage1Mutant == "twonumbers")
@@ -2291,7 +2367,7 @@ namespace YgoCampaign.Game
                 AtTime(delay, () => AsHit(hitToken, () =>
                 {
                     SafeContact();
-                    if (lethal) { _board.FinalBlowContact(seat, Tempo); Started?.Invoke("defeat"); }
+                    if (lethal) { _board.FinalBlowContact(seat, Tempo); DefeatStarted(); }
                     Hooks();
                 }));
             }
@@ -2311,7 +2387,7 @@ namespace YgoCampaign.Game
                         if (lethal)
                         {
                             _board.FinalBlowContact(player, Tempo);
-                            Started?.Invoke("defeat");
+                            DefeatStarted();
                         }
                         Hooks();
                         return;
@@ -2324,7 +2400,7 @@ namespace YgoCampaign.Game
                     finally
                     {
                         _board.FinalBlowContact(player, Tempo);
-                        Started?.Invoke("defeat");
+                        DefeatStarted();
                     }
                     Hooks();
                 }));
@@ -2426,21 +2502,245 @@ namespace YgoCampaign.Game
             }, () => UnityEngine.Object.Destroy(holder.gameObject));
         }
 
-        /// <summary>A short label that rises from a point and fades ("-800 ATK").</summary>
-        public void Floater(Vector2 at, string text, Color color)
+        /// <summary>
+        /// A stat change's label ("-800 ATK"). With a monster's place (<paramref name="owner"/>, Monster Zone
+        /// <paramref name="zone"/>), it sits on that card's picture as drawn on each frame (JAK-192): between the card's name and
+        /// its stat line, row <paramref name="stack"/> of <paramref name="rows"/> (counted up from the bottom: ATK over DEF), never
+        /// over either, also while the card lunges, holds its hit-stop and comes home; shrunk only where the picture is too
+        /// small for it (a sideways card's). It is drawn on the effects' own top layer, so DIRECT ATTACK, the final blow's banner
+        /// and FINISHED never cover it. If the card's view goes away while it shows, it stays where it was last drawn and
+        /// finishes there. Without a place (a lesson's pointer moved it), it rises from <paramref name="at"/> as before. Every
+        /// label drawn is listed for checks (<see cref="DebugFloaters"/>).
+        /// </summary>
+        public void Floater(Vector2 at, string text, Color color, int owner = -1, int zone = -1, int stack = 0, int rows = 1)
         {
             if (Tempo <= 0) return;
             Started?.Invoke("floater");
-            var rt = Ui.Placed("Floater", _layer, at, new Vector2(200, 34));
+            // `heatkname`: a check's mutant puts the label back where it was, over the card's top (its name), left behind at the
+            // card's home while the card moves, and under the effects drawn after it.
+            bool ride = owner >= 0 && BoardView.DebugStage1Mutant != "heatkname";
+            var rt = Ui.Placed("Floater", ride ? Labels() : _layer, at, new Vector2(200, 34));
             var label = Ui.Text(rt, text, TextRole.Subhead, color);
             Typography.Strong(label);
             label.raycastTarget = false;
-            label.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var outline = label.gameObject.AddComponent<Outline>();
+            outline.effectDistance = new Vector2(2, -2);
+            if (ride)
+            {
+                // On a card's picture (JAK-192): the narrow face, and a near-opaque dark edge so it reads over the impact's
+                // white glow and the final blow's flash.
+                label.font = Typography.Font(Face.CondensedBold);
+                outline.effectColor = new Color(0.02f, 0.03f, 0.06f, 0.95f);
+            }
+            _floaters.RemoveAll(f => f.label == null);
+            if (ride) owner = owner == 1 ? 1 : 0;
+            rows = Mathf.Max(1, rows);
+            stack = Mathf.Clamp(stack, 0, rows - 1);
+            _floaters.Add((label, ride ? owner : -1, zone));
+            var corners = new Vector3[4];
+            Vector2 last = at;
+            float lastScale = 1, lastAngle = 0;
+            uint bornOn = 0; // the card it was born on (its code): another card summoned there is not its card
+            bool placed = false;
+            string mutant = BoardView.DebugStage1Mutant;
+            // On the card's picture as drawn now, in the labels layer's units, along the card's face (an attacker leans toward
+            // its target; a sideways card's reads along its long side) and never upside down; sized to fit inside the picture (never wider, never taller than its row); where it was last
+            // drawn when its card's view is gone or another card stands there.
+            void Place()
+            {
+                if (mutant != "helabelunder" && _labels != null && _labels.GetSiblingIndex() != _layer.childCount - 1) _labels.SetAsLastSibling();
+                if (mutant == "helabelhome" && placed) return; // `helabelhome`: a check's mutant leaves it where it was born
+                var space = rt.parent as RectTransform ?? _layer;
+                var view = _board.ViewAt(owner, Location.MZone, zone);
+                var card = view != null ? view.GetComponent<CardView>() : null;
+                if (card != null && bornOn == 0 && !placed) bornOn = card.CardCode;
+                if (card != null && bornOn != 0 && card.CardCode != bornOn) { view = null; card = null; } // not its card
+                if (view != null && card != null && card.PictureFrame() is { } pic)
+                {
+                    // Along the face (its own up, from screen up), turned half a turn when that reads upside down: upright on
+                    // the opponent's cards, along the card's long side on a sideways one (as its name reads), leaning with an
+                    // attacker.
+                    float angle = Mathf.Atan2(-pic.up.x, pic.up.y) * Mathf.Rad2Deg;
+                    float tilt = angle - 180f * Mathf.Round(angle / 180f);
+                    // The picture's room along the label's own up and across it (layer units).
+                    var halfUp = space.InverseTransformVector(pic.up);
+                    var halfAcross = space.InverseTransformVector(pic.right);
+                    float roomUp = 2 * halfUp.magnitude, roomAcross = 2 * halfAcross.magnitude, rowH = roomUp / rows;
+                    var labelUp = (Vector2)(Quaternion.Euler(0, 0, tilt) * Vector3.up);
+                    var centre = (Vector2)space.InverseTransformPoint(pic.centre);
+                    last = centre + labelUp * (rowH * (stack + 0.5f) - roomUp / 2);
+                    // What the words draw (glyphs and edge, 1 unit spare each side) against the room: the row's height and the
+                    // picture's width; never under LabelFloorPx on screen (a long value then spills, HE-18 reports it).
+                    var g = GlyphSize(label);
+                    float w = g.x + 2 * (2 + 1), h = g.y + 2 * (2 + 1);
+                    float fit = Mathf.Min(1, rowH / h, roomAcross / w);
+                    float px = label.fontSize * Mathf.Abs(space.lossyScale.y); // the label's size on screen at scale 1
+                    float floor = px > 0 ? Mathf.Min(1, LabelFloorPx / px) : 0;
+                    lastScale = Mathf.Max(fit, floor);
+                    lastAngle = tilt;
+                    DebugLabelHow = "on the picture";
+                }
+                else if (view != null)
+                {
+                    // A card without a face (face-down): its centre.
+                    view.GetWorldCorners(corners);
+                    var c = (space.InverseTransformPoint(corners[0]) + space.InverseTransformPoint(corners[2])) / 2;
+                    last = new Vector2(c.x, c.y);
+                    DebugLabelHow = "on a card without a face";
+                }
+                else DebugLabelHow = "kept where it was (no view, or not its card)";
+                placed = true;
+                rt.anchoredPosition = last;
+                rt.localScale = Vector3.one * lastScale;
+                rt.localRotation = Quaternion.Euler(0, 0, lastAngle);
+            }
+            if (ride)
+            {
+                Place();
+                Ride(rt, Place);
+            }
             Animate(0, 1.3f * Tempo, t =>
             {
-                rt.anchoredPosition = at + new Vector2(0, 30 + 40 * EaseOutCubic(t));
+                if (ride) Place();
+                else rt.anchoredPosition = at + new Vector2(0, 30 + 40 * EaseOutCubic(t));
                 label.color = WithAlpha(color, t < 0.7f ? 1 : (1 - t) / 0.3f);
             }, () => UnityEngine.Object.Destroy(rt.gameObject));
+        }
+
+        /// <summary>
+        /// Riding labels are placed again just before the canvases draw (<see cref="Canvas.willRenderCanvases"/>), after every
+        /// tween, the board's redraw and the check's own moves this frame: the card's pose as drawn, not as it stood when the
+        /// label's tween ran (an attacker's return moved it after that, and the label lagged it by a frame's step).
+        /// </summary>
+        /// <summary>A stat label's smallest size on screen, in pixels (JAK-192): it shrinks to fit its card's picture, not below.</summary>
+        internal const float LabelFloorPx = 9f;
+
+        /// <summary>A text's glyphs' size in its own units (from the drawn glyphs; its preferred width and 0.8 of its font size
+        /// before they are made).</summary>
+        private static Vector2 GlyphSize(Text t)
+        {
+            var verts = t.cachedTextGenerator.verts;
+            if (verts.Count == 0) return new Vector2(t.preferredWidth, 0.8f * t.fontSize);
+            float unit = 1f / Mathf.Max(0.0001f, t.pixelsPerUnit);
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+            foreach (var v in verts)
+            {
+                Vector2 p = v.position * unit;
+                min = Vector2.Min(min, p);
+                max = Vector2.Max(max, p);
+            }
+            return max - min;
+        }
+
+        /// <summary>For checks: how the latest riding label was placed (diagnostic).</summary>
+        public string DebugLabelHow = "";
+        private readonly List<(RectTransform rt, Action place)> _riders = new List<(RectTransform, Action)>();
+        private bool _ridersHooked;
+        private void Ride(RectTransform rt, Action place)
+        {
+            _riders.Add((rt, place));
+            if (_ridersHooked) return;
+            _ridersHooked = true;
+            Canvas.willRenderCanvases += PlaceRiders;
+        }
+        private void PlaceRiders()
+        {
+            _riders.RemoveAll(r => r.rt == null);
+            if (_riders.Count == 0 || _layer == null)
+            {
+                _riders.Clear();
+                Canvas.willRenderCanvases -= PlaceRiders;
+                _ridersHooked = false;
+                return;
+            }
+            foreach (var r in _riders.ToArray()) r.place();
+        }
+
+        /// <summary>The stat labels' layer: the effects layer's last child, kept last while a label shows (drawn over every effect).</summary>
+        private RectTransform? _labels;
+        private RectTransform Labels()
+        {
+            if (_labels == null) _labels = Ui.Stretched("Labels", _layer, Vector2.zero, Vector2.one);
+            _labels.SetAsLastSibling();
+            return _labels;
+        }
+
+        private readonly List<(Text label, int owner, int zone)> _floaters = new List<(Text, int, int)>();
+
+        /// <summary>
+        /// For checks (HE-18): the stat labels drawn now: their words, glyphs on screen (outline included), alpha, the monster
+        /// place they ride (-1 when none), their centre in the effects layer's units, and which of DIRECT ATTACK, the final
+        /// blow's banner and FINISHED is drawn over them now (overlapping their glyphs, seen, and later in draw order; "" none),
+        /// and what they draw as the quad it is on screen (they turn with a leaning card).
+        /// </summary>
+        public List<(string text, Rect drawn, float alpha, int owner, int zone, Vector2 at, string under, Vector2[] quad, float px)> DebugFloaters()
+        {
+            _floaters.RemoveAll(f => f.label == null);
+            var centre = DebugCentreWords();
+            return _floaters.Select(f =>
+            {
+                var drawn = BoardView.DrawnRect(f.label);
+                var at = (Vector2)_layer.InverseTransformPoint(f.label.rectTransform.TransformPoint(f.label.rectTransform.rect.center));
+                var under = string.Join(", ", centre.Where(c => c.drawn.Overlaps(drawn) && DrawnAfter(c.item, f.label.transform)).Select(c => c.what).Distinct());
+                float px = f.label.fontSize * Mathf.Abs(f.label.rectTransform.lossyScale.y); // its size on screen
+                return (f.label.text, drawn, f.label.color.a, f.owner, f.zone, at, under, BoardView.DrawnQuad(f.label), px);
+            }).ToList();
+        }
+
+        /// <summary>For checks: the centre's big words and bands drawn now (seen: alpha over 0.05): DIRECT ATTACK, FINISHED and the
+        /// final blow's bar and words, with what each draws on screen.</summary>
+        public List<(string what, Transform item, Rect drawn)> DebugCentreWords()
+        {
+            var list = new List<(string, Transform, Rect)>();
+            foreach (var t in _layer.GetComponentsInChildren<Text>(false))
+            {
+                if (t.color.a <= 0.05f || t.cachedTextGenerator.verts.Count == 0) continue;
+                if (t.text == "DIRECT ATTACK" || t.text == "FINISHED") list.Add((t.text, t.transform, BoardView.DrawnRect(t)));
+            }
+            _bannerStrips.RemoveAll(rt => rt == null);
+            foreach (var band in _bannerStrips)
+            {
+                if (!band.gameObject.activeInHierarchy || band.GetComponent<Image>() is not Image bar || bar.color.a <= 0.05f) continue;
+                list.Add(("the banner", band, BoardView.ScreenRect(band)));
+            }
+            return list;
+        }
+
+        /// <summary>For checks (HE-10): the final blow's bar alpha (the highest of its bands drawn now; 0 none), FINISHED's alpha
+        /// and drawn glyphs (0 and empty when not drawn), and DIRECT ATTACK's alpha (0 when not drawn).</summary>
+        public (float bar, float finished, Rect finishedDrawn, float direct) DebugBannerHandOver()
+        {
+            _bannerStrips.RemoveAll(rt => rt == null);
+            float bar = 0;
+            foreach (var band in _bannerStrips)
+                if (band.gameObject.activeInHierarchy && band.GetComponent<Image>() is Image img) bar = Mathf.Max(bar, img.color.a);
+            float finished = 0, direct = 0;
+            Rect drawn = default;
+            foreach (var t in _layer.GetComponentsInChildren<Text>(false))
+            {
+                if (t.cachedTextGenerator.verts.Count == 0) continue;
+                if (t.text == "DIRECT ATTACK") direct = Mathf.Max(direct, t.color.a);
+                if (t.text != "FINISHED" || t.color.a <= finished) continue;
+                finished = t.color.a;
+                drawn = BoardView.DrawnRect(t);
+            }
+            return (bar, finished, drawn, direct);
+        }
+
+        /// <summary>True when <paramref name="a"/> is drawn after (over) <paramref name="b"/> on their canvas: hierarchy order.</summary>
+        private static bool DrawnAfter(Transform a, Transform b)
+        {
+            static List<int> Path(Transform t)
+            {
+                var path = new List<int>();
+                for (; t != null; t = t.parent) path.Insert(0, t.GetSiblingIndex());
+                return path;
+            }
+            var pa = Path(a);
+            var pb = Path(b);
+            for (int i = 0; i < Mathf.Min(pa.Count, pb.Count); i++) if (pa[i] != pb[i]) return pa[i] > pb[i];
+            return pa.Count > pb.Count;
         }
 
         // ---- Helpers ---------------------------------------------------------------------------------
