@@ -55,6 +55,17 @@ namespace YgoCampaign.Game
         public IReadOnlyList<(float at, float seconds, int amount)> DebugHitStops => _hitStops;
         public IReadOnlyList<(float at, float alpha, string what)> DebugFlashLog => _flashLog;
         public IReadOnlyList<(float at, float strength, float seconds)> DebugShakeLog => _shakeLog;
+        /// <summary>For checks (HE-7, HE-12): true while a final blow's band runs its time (H x s from its start; it is drawn
+        /// only to 0.6 of it, FINISHED from there).</summary>
+        public bool DebugFinalBannerUp
+        {
+            get
+            {
+                _bannerStrips.RemoveAll(rt => rt == null);
+                return _bannerStrips.Count > 0;
+            }
+        }
+
         /// <summary>
         /// For checks (JAK-192): the FINAL BLOW banner as drawn now, on screen: <c>drawn</c> is everything it draws (its bar, and
         /// its words' glyphs as its mask clips them; unclipped when nothing masks them), <c>words</c> the words' glyphs before the
@@ -71,7 +82,10 @@ namespace YgoCampaign.Game
                 if (!band.gameObject.activeInHierarchy) continue;
                 var box = BoardView.ScreenRect(band);
                 // What shows: the bar once it has faded in (it is the band's own graphic), the words while not see-through.
-                if (band.GetComponent<Image>() is Image bar && bar.color.a > 0.01f) drawn = Union(drawn, box);
+                // One threshold for the whole band: its bar is 0.9 of the words' alpha, so on a fade's edge the words alone could
+                // count and move the box (HE-9a's one-frame "move"). The band counts while its bar is seen; its words with it.
+                if (band.GetComponent<Image>() is not Image bar || bar.color.a <= 0.01f) continue;
+                drawn = Union(drawn, box);
                 var mask = band.GetComponent<RectMask2D>();
                 foreach (var t in band.GetComponentsInChildren<Text>())
                 {
@@ -300,6 +314,7 @@ namespace YgoCampaign.Game
             }
             BannerHeld = 0;
             _turnBanners = _battleBanners = _pulses = 0;
+            _labels = null; // (destroyed with the rest below)
             for (int i = _layer.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_layer.GetChild(i).gameObject);
             _cards.anchoredPosition = Vector2.zero;
         }
@@ -1453,7 +1468,8 @@ namespace YgoCampaign.Game
         /// <paramref name="duration"/> (H x s, 3.6), then FINISHED. JAK-192: it replaces JAK-187's two side strips, in their colours
         /// and timing, and stands clear of both plates, both Banished piles, the turn ring and (developer layout) Deck, GY and
         /// Extra (HE-10). Its words slide 300 units along it, clipped to the band; under Reduced motion they fade where they stand
-        /// and FINISHED doesn't pop. The white flash and the shake come at contact (LifePoints).
+        /// and FINISHED doesn't pop. It fades in over 0.1 and out over 0.5 to 0.6 of its time, so it is gone as FINISHED shows
+        /// (at 0.6). The white flash and the shake come at contact (LifePoints).
         /// </summary>
         private float FinalBlow(float delay, float duration)
         {
@@ -1481,7 +1497,11 @@ namespace YgoCampaign.Game
             Typography.Strong(label);
             Animate(delay, duration, k =>
             {
-                float a = k < 0.1f ? k / 0.1f : k > 0.8f ? (1 - k) / 0.2f : 1;
+                // Gone before FINISHED shows (at 0.6): out over 0.5 to 0.6 (JAK-192). `hefinishedover`: a check's mutant keeps the
+                // strips' old fade (out over 0.8 to 1.0), under FINISHED.
+                float a = k < 0.1f ? k / 0.1f
+                    : BoardView.DebugStage1Mutant == "hefinishedover" ? (k > 0.8f ? (1 - k) / 0.2f : 1)
+                    : k > 0.5f ? Mathf.Clamp01((0.6f - k) / 0.1f) : 1;
                 bar.color = new Color(1f, 0.85f, 0.1f, 0.9f * a);
                 label.color = new Color(0.8f, 0.1f, 0.1f, a);
                 // The strips' 300-unit slide, along the band (centred on it, so the words always fill it).
@@ -2308,8 +2328,11 @@ namespace YgoCampaign.Game
             // that queues its moments in the order heard (-fxshots) takes them in time order (JAK-192).
             void DefeatStarted()
             {
+                // `hestoplate`: a check's mutant raises them in the old order, "defeat" first.
+                bool late = BoardView.DebugStage1Mutant == "hestoplate";
+                if (late) Started?.Invoke("defeat");
                 Started?.Invoke("finalblow-stop");
-                Started?.Invoke("defeat");
+                if (!late) Started?.Invoke("defeat");
             }
 
             if (BoardView.DebugStage1Mutant == "twonumbers")
@@ -2454,59 +2477,200 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// A short label that rises and fades ("-800 ATK"). With a monster's place (<paramref name="owner"/>, Main Monster Zone
-        /// <paramref name="zone"/>), it rides above that card as drawn on each frame (JAK-192): born 2 units above the card's top
-        /// edge (<paramref name="stack"/> labels higher still, 30 units each), it never sits over the card's name, also while
-        /// the card lunges, holds its hit-stop and comes home. Without one (a lesson's pointer moved it), from
-        /// <paramref name="at"/> as before. Every label drawn is listed for checks (<see cref="DebugFloaters"/>).
+        /// A stat change's label ("-800 ATK"). With a monster's place (<paramref name="owner"/>, Monster Zone
+        /// <paramref name="zone"/>), it sits on that card's picture as drawn on each frame (JAK-192): between the card's name and
+        /// its stat line, row <paramref name="stack"/> of <paramref name="rows"/> (counted up from the bottom: ATK over DEF), never
+        /// over either, also while the card lunges, holds its hit-stop and comes home; shrunk only where the picture is too
+        /// small for it (a sideways card's). It is drawn on the effects' own top layer, so DIRECT ATTACK, the final blow's banner
+        /// and FINISHED never cover it. If the card's view goes away while it shows, it stays where it was last drawn and
+        /// finishes there. Without a place (a lesson's pointer moved it), it rises from <paramref name="at"/> as before. Every
+        /// label drawn is listed for checks (<see cref="DebugFloaters"/>).
         /// </summary>
-        public void Floater(Vector2 at, string text, Color color, int owner = -1, int zone = -1, int stack = 0)
+        public void Floater(Vector2 at, string text, Color color, int owner = -1, int zone = -1, int stack = 0, int rows = 1)
         {
             if (Tempo <= 0) return;
             Started?.Invoke("floater");
-            var rt = Ui.Placed("Floater", _layer, at, new Vector2(200, 34));
+            // `heatkname`: a check's mutant puts the label back where it was, over the card's top (its name), left behind at the
+            // card's home while the card moves, and under the effects drawn after it.
+            bool ride = owner >= 0 && BoardView.DebugStage1Mutant != "heatkname";
+            var rt = Ui.Placed("Floater", ride ? Labels() : _layer, at, new Vector2(200, 34));
             var label = Ui.Text(rt, text, TextRole.Subhead, color);
             Typography.Strong(label);
             label.raycastTarget = false;
             label.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
             _floaters.RemoveAll(f => f.label == null);
-            // `heatkname`: a check's mutant puts the label back where it was, over the card's top (its name) and left behind
-            // at the card's home while the card moves.
-            bool ride = owner >= 0 && BoardView.DebugStage1Mutant != "heatkname";
             if (ride) owner = owner == 1 ? 1 : 0;
+            rows = Mathf.Max(1, rows);
+            stack = Mathf.Clamp(stack, 0, rows - 1);
             _floaters.Add((label, ride ? owner : -1, zone));
             var corners = new Vector3[4];
-            // The card's top edge, centred over it (effects-layer units); its home's when its view is not built.
-            Vector2 Above()
+            Vector2 last = at;
+            float lastScale = 1, lastAngle = 0;
+            // On the card's picture as drawn now, in the labels layer's units, turned with the card's tilt (an attacker leans
+            // toward its target) reduced to within 45 degrees of upright, so it reads upright on the opponent's cards and on
+            // sideways ones; where it was last drawn when its view is gone.
+            void Place()
             {
+                if (_labels != null && _labels.GetSiblingIndex() != _layer.childCount - 1) _labels.SetAsLastSibling();
+                var space = rt.parent as RectTransform ?? _layer;
                 var view = _board.ViewAt(owner, Location.MZone, zone);
-                if (view == null) return new Vector2(at.x, at.y + CardView.FieldSize.y / 2);
-                view.GetWorldCorners(corners);
-                float top = float.MinValue, x = 0;
-                for (int i = 0; i < 4; i++)
+                var card = view != null ? view.GetComponent<CardView>() : null;
+                if (view != null && card != null && card.PictureFrame() is { } pic)
                 {
-                    var local = _layer.InverseTransformPoint(corners[i]);
-                    top = Mathf.Max(top, local.y);
-                    x += local.x / 4;
+                    float angle = Mathf.Atan2(-pic.up.x, pic.up.y) * Mathf.Rad2Deg; // the face's own up, from screen up
+                    int quarter = Mathf.RoundToInt(angle / 90f);
+                    float tilt = angle - 90f * quarter;
+                    bool sideways = (quarter & 1) != 0;
+                    // The picture's room along the label's own up and across it (layer units).
+                    var halfUp = space.InverseTransformVector(sideways ? pic.right : pic.up);
+                    var halfAcross = space.InverseTransformVector(sideways ? pic.up : pic.right);
+                    float roomUp = 2 * halfUp.magnitude, roomAcross = 2 * halfAcross.magnitude, rowH = roomUp / rows;
+                    var labelUp = (Vector2)(Quaternion.Euler(0, 0, tilt) * Vector3.up);
+                    var centre = (Vector2)space.InverseTransformPoint(pic.centre);
+                    last = centre + labelUp * (rowH * (stack + 0.5f) - roomUp / 2);
+                    // The words' own size (outline included) against the room: the row's height always; the picture's width
+                    // too when the card lies sideways (its name and plate then flank the picture left and right).
+                    float w = label.preferredWidth + 4, h = label.fontSize + 4;
+                    lastScale = Mathf.Min(1, rowH / h, sideways ? roomAcross / w : 1);
+                    lastAngle = tilt;
+                    DebugLabelHow = "on the picture";
                 }
-                return new Vector2(x, top);
+                else if (view != null)
+                {
+                    // A card without a face (face-down): its centre.
+                    view.GetWorldCorners(corners);
+                    var c = (space.InverseTransformPoint(corners[0]) + space.InverseTransformPoint(corners[2])) / 2;
+                    last = new Vector2(c.x, c.y);
+                    DebugLabelHow = "on a card without a face";
+                }
+                else DebugLabelHow = "kept where it was (no view)";
+                rt.anchoredPosition = last;
+                rt.localScale = Vector3.one * lastScale;
+                rt.localRotation = Quaternion.Euler(0, 0, lastAngle);
+            }
+            if (ride)
+            {
+                Place();
+                Ride(rt, Place);
             }
             Animate(0, 1.3f * Tempo, t =>
             {
-                float rise = 40 * EaseOutCubic(t);
-                rt.anchoredPosition = ride ? Above() + new Vector2(0, 17 + 2 + 30 * stack + rise) : at + new Vector2(0, 30 + rise);
+                if (ride) Place();
+                else rt.anchoredPosition = at + new Vector2(0, 30 + 40 * EaseOutCubic(t));
                 label.color = WithAlpha(color, t < 0.7f ? 1 : (1 - t) / 0.3f);
             }, () => UnityEngine.Object.Destroy(rt.gameObject));
         }
 
+        /// <summary>
+        /// Riding labels are placed again just before the canvases draw (<see cref="Canvas.willRenderCanvases"/>), after every
+        /// tween, the board's redraw and the check's own moves this frame: the card's pose as drawn, not as it stood when the
+        /// label's tween ran (an attacker's return moved it after that, and the label lagged it by a frame's step).
+        /// </summary>
+        /// <summary>For checks: how the latest riding label was placed (diagnostic).</summary>
+        public string DebugLabelHow = "";
+        private readonly List<(RectTransform rt, Action place)> _riders = new List<(RectTransform, Action)>();
+        private bool _ridersHooked;
+        private void Ride(RectTransform rt, Action place)
+        {
+            _riders.Add((rt, place));
+            if (_ridersHooked) return;
+            _ridersHooked = true;
+            Canvas.willRenderCanvases += PlaceRiders;
+        }
+        private void PlaceRiders()
+        {
+            _riders.RemoveAll(r => r.rt == null);
+            if (_riders.Count == 0 || _layer == null)
+            {
+                _riders.Clear();
+                Canvas.willRenderCanvases -= PlaceRiders;
+                _ridersHooked = false;
+                return;
+            }
+            foreach (var r in _riders.ToArray()) r.place();
+        }
+
+        /// <summary>The stat labels' layer: the effects layer's last child, kept last while a label shows (drawn over every effect).</summary>
+        private RectTransform? _labels;
+        private RectTransform Labels()
+        {
+            if (_labels == null) _labels = Ui.Stretched("Labels", _layer, Vector2.zero, Vector2.one);
+            _labels.SetAsLastSibling();
+            return _labels;
+        }
+
         private readonly List<(Text label, int owner, int zone)> _floaters = new List<(Text, int, int)>();
 
-        /// <summary>For checks (HE-18): the stat labels drawn now: their words, glyphs on screen (outline included), alpha, and the
-        /// monster place they ride (-1 when none).</summary>
-        public List<(string text, Rect drawn, float alpha, int owner, int zone)> DebugFloaters()
+        /// <summary>
+        /// For checks (HE-18): the stat labels drawn now: their words, glyphs on screen (outline included), alpha, the monster
+        /// place they ride (-1 when none), their centre in the effects layer's units, and which of DIRECT ATTACK, the final
+        /// blow's banner and FINISHED is drawn over them now (overlapping their glyphs, seen, and later in draw order; "" none),
+        /// and what they draw as the quad it is on screen (they turn with a leaning card).
+        /// </summary>
+        public List<(string text, Rect drawn, float alpha, int owner, int zone, Vector2 at, string under, Vector2[] quad)> DebugFloaters()
         {
             _floaters.RemoveAll(f => f.label == null);
-            return _floaters.Select(f => (f.label.text, BoardView.DrawnRect(f.label), f.label.color.a, f.owner, f.zone)).ToList();
+            var centre = DebugCentreWords();
+            return _floaters.Select(f =>
+            {
+                var drawn = BoardView.DrawnRect(f.label);
+                var at = (Vector2)_layer.InverseTransformPoint(f.label.rectTransform.TransformPoint(f.label.rectTransform.rect.center));
+                var under = string.Join(", ", centre.Where(c => c.drawn.Overlaps(drawn) && DrawnAfter(c.item, f.label.transform)).Select(c => c.what).Distinct());
+                return (f.label.text, drawn, f.label.color.a, f.owner, f.zone, at, under, BoardView.DrawnQuad(f.label));
+            }).ToList();
+        }
+
+        /// <summary>For checks: the centre's big words and bands drawn now (seen: alpha over 0.05): DIRECT ATTACK, FINISHED and the
+        /// final blow's bar and words, with what each draws on screen.</summary>
+        public List<(string what, Transform item, Rect drawn)> DebugCentreWords()
+        {
+            var list = new List<(string, Transform, Rect)>();
+            foreach (var t in _layer.GetComponentsInChildren<Text>(false))
+            {
+                if (t.color.a <= 0.05f || t.cachedTextGenerator.verts.Count == 0) continue;
+                if (t.text == "DIRECT ATTACK" || t.text == "FINISHED") list.Add((t.text, t.transform, BoardView.DrawnRect(t)));
+            }
+            _bannerStrips.RemoveAll(rt => rt == null);
+            foreach (var band in _bannerStrips)
+            {
+                if (!band.gameObject.activeInHierarchy || band.GetComponent<Image>() is not Image bar || bar.color.a <= 0.05f) continue;
+                list.Add(("the banner", band, BoardView.ScreenRect(band)));
+            }
+            return list;
+        }
+
+        /// <summary>For checks (HE-10): the final blow's bar alpha (the highest of its bands drawn now; 0 none) and FINISHED's
+        /// alpha and drawn glyphs (0 and empty when not drawn).</summary>
+        public (float bar, float finished, Rect finishedDrawn) DebugBannerHandOver()
+        {
+            _bannerStrips.RemoveAll(rt => rt == null);
+            float bar = 0;
+            foreach (var band in _bannerStrips)
+                if (band.gameObject.activeInHierarchy && band.GetComponent<Image>() is Image img) bar = Mathf.Max(bar, img.color.a);
+            float finished = 0;
+            Rect drawn = default;
+            foreach (var t in _layer.GetComponentsInChildren<Text>(false))
+            {
+                if (t.text != "FINISHED" || t.cachedTextGenerator.verts.Count == 0 || t.color.a <= finished) continue;
+                finished = t.color.a;
+                drawn = BoardView.DrawnRect(t);
+            }
+            return (bar, finished, drawn);
+        }
+
+        /// <summary>True when <paramref name="a"/> is drawn after (over) <paramref name="b"/> on their canvas: hierarchy order.</summary>
+        private static bool DrawnAfter(Transform a, Transform b)
+        {
+            static List<int> Path(Transform t)
+            {
+                var path = new List<int>();
+                for (; t != null; t = t.parent) path.Insert(0, t.GetSiblingIndex());
+                return path;
+            }
+            var pa = Path(a);
+            var pb = Path(b);
+            for (int i = 0; i < Mathf.Min(pa.Count, pb.Count); i++) if (pa[i] != pb[i]) return pa[i] > pb[i];
+            return pa.Count > pb.Count;
         }
 
         // ---- Helpers ---------------------------------------------------------------------------------

@@ -841,6 +841,49 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>What a text draws on screen: its glyphs grown by its Outline and Shadow (scaled as it is).</summary>
+        /// <summary>For checks: what a text draws (glyphs, outline, shadow) as the quad it is on screen, turned with it (corners in
+        /// order); its rect's when it has no glyphs yet.</summary>
+        internal static Vector2[] DrawnQuad(Text text)
+        {
+            var t = text.rectTransform;
+            var verts = text.cachedTextGenerator.verts;
+            Rect local;
+            if (verts.Count == 0) local = t.rect;
+            else
+            {
+                float unit = 1f / Mathf.Max(0.0001f, text.pixelsPerUnit);
+                Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+                foreach (var v in verts)
+                {
+                    Vector2 p = v.position * unit;
+                    min = Vector2.Min(min, p);
+                    max = Vector2.Max(max, p);
+                }
+                var (l, r, d, u) = EffectReach(text);
+                local = Rect.MinMaxRect(min.x - l, min.y - d, max.x + r, max.y + u);
+            }
+            var quad = new[] { new Vector2(local.xMin, local.yMin), new Vector2(local.xMax, local.yMin), new Vector2(local.xMax, local.yMax), new Vector2(local.xMin, local.yMax) };
+            for (int i = 0; i < 4; i++) quad[i] = t.TransformPoint(quad[i]);
+            return quad;
+        }
+
+        /// <summary>For checks: true when two convex quads on screen (corners in order) overlap (separating axes).</summary>
+        internal static bool QuadsOverlap(Vector2[] a, Vector2[] b)
+        {
+            if (a.Length < 3 || b.Length < 3) return false;
+            foreach (var poly in new[] { a, b })
+                for (int i = 0; i < poly.Length; i++)
+                {
+                    var e = poly[(i + 1) % poly.Length] - poly[i];
+                    var axis = new Vector2(-e.y, e.x);
+                    float aMin = float.MaxValue, aMax = float.MinValue, bMin = float.MaxValue, bMax = float.MinValue;
+                    foreach (var p in a) { float d = Vector2.Dot(p, axis); aMin = Mathf.Min(aMin, d); aMax = Mathf.Max(aMax, d); }
+                    foreach (var p in b) { float d = Vector2.Dot(p, axis); bMin = Mathf.Min(bMin, d); bMax = Mathf.Max(bMax, d); }
+                    if (aMax <= bMin || bMax <= aMin) return false;
+                }
+            return true;
+        }
+
         internal static Rect DrawnRect(Text text)
         {
             var g = GlyphRect(text);
@@ -1042,7 +1085,8 @@ namespace YgoCampaign.Game
             float scale = 1, fly = 0;
             if (!calm)
             {
-                if (u < HitPop) scale = Mathf.LerpUnclamped(hit.Lane ? 1.5f : 1.2f, 1f, EaseOutBack(u / HitPop));
+                // `hepeak`: a check's mutant pops the plate's number from 1.5 (born at its place, its peak into the face zone).
+                if (u < HitPop) scale = Mathf.LerpUnclamped(hit.Lane || DebugStage1Mutant == "hepeak" ? 1.5f : 1.2f, 1f, EaseOutBack(u / HitPop));
                 else if (u > HitHold && !hit.Lethal) // (the final blow's number fades where it stands, below)
                 {
                     float k = Mathf.Clamp01((u - HitHold) / (HitEnd - HitHold));

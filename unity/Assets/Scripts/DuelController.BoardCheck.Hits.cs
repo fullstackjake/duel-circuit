@@ -38,6 +38,8 @@ namespace YgoCampaign.Game
             ("hedamagefirst", "HE-19"), ("heslowgentle", "HE-20"), ("hehealglow", "HE-21"), ("heburnnet", "HE-22"),
             // JAK-192's (docs/dev/HIT-LOOKS-SPEC-2026-12-27.md): each puts one look back as it was.
             ("heface", "HE-3"), ("heatkname", "HE-18"),
+            // Its fix round's: the face zone's own line, the banner under FINISHED, the stop's hook after "defeat".
+            ("hepeak", "HE-3, S1-2f"), ("hefinishedover", "HE-10"), ("hestoplate", "HE-15"),
         };
 
         // ---- The spec's tables, this file's own copy (section 3) ------------------------------------------------------------
@@ -347,9 +349,8 @@ namespace YgoCampaign.Game
                 var t = _view.DebugPanelWords(p).FirstOrDefault(x => x.name == "LP");
                 return t != null && int.TryParse(Regex.Replace(t.text, "<[^>]+>", "").Trim(), out var v) ? v : -1;
             }
-            // One plate unit on screen (the plate's own scale and the canvas's), and plate y on screen.
+            // One plate unit on screen (the plate's own scale and the canvas's).
             float Unit(int p) => (_view.DebugPlatePoint(p, 1, 0) - _view.DebugPlatePoint(p, 0, 0)).magnitude;
-            float PlateY(int p, float y) => _view.DebugPlatePoint(p, 0, y).y;
             static float Gap(Rect a, Rect b) => Mathf.Max(Mathf.Max(a.xMin - b.xMax, b.xMin - a.xMax), Mathf.Max(a.yMin - b.yMax, b.yMin - a.yMax));
             static bool Inside(Rect outer, Rect r, float tol) => r.xMin >= outer.xMin - tol && r.xMax <= outer.xMax + tol && r.yMin >= outer.yMin - tol && r.yMax <= outer.yMax + tol;
             List<(float at, float alpha, string what)> FlashesSince(float t) => fx.DebugFlashLog.Where(f => f.at >= t - 0.001f).ToList();
@@ -361,27 +362,28 @@ namespace YgoCampaign.Game
             int ImpactObjects() => root.GetComponentsInChildren<RawImage>(false).Count(g => g.name is "Impact" or "Burst" or "Spark" && g.color.a > 0.001f);
 
             // ---- A battle as play has it: Play([Attack]), wait until !fx.Busy, redraw and Play([Damage]) on that frame -------
-            // The attacker at seat `atk`'s zone 2, the defender at `lpBefore`; `damage` 0 plays the attack's end instead.
-            DuelEvent AttackOf(int seat, CardRef to) =>
-                new DuelEvent { Kind = DuelEventKind.Attack, Code = atkCode, Player = seat, From = new CardRef(atkCode, (byte)seat, Location.MZone, 2), To = to };
+            // The attacker at seat `atk`'s zone `atkZone` (2 unless said), the defender at `lpBefore`; `damage` 0 plays the attack's
+            // end instead.
+            DuelEvent AttackOf(int seat, CardRef to, int zone = 2) =>
+                new DuelEvent { Kind = DuelEventKind.Attack, Code = atkCode, Player = seat, From = new CardRef(atkCode, (byte)seat, Location.MZone, (uint)zone), To = to };
             IEnumerator Strike(HitStrike r, int atkSeat, int atk, int lpBefore, int damage, int turn = 4, bool direct = true, int defAtk = 0,
-                uint defPosition = 0x1, bool stopAtImpact = false, int otherLp = 8000)
+                uint defPosition = 0x1, bool stopAtImpact = false, int otherLp = 8000, int atkZone = 2)
             {
                 int def = 1 - atkSeat;
                 r.Attacker = atkSeat;
                 r.Defender = def;
                 r.Damage = damage;
-                var mons = direct ? new[] { (atkSeat, 2, Mon(atkCode, atk)) } : new[] { (atkSeat, 2, Mon(atkCode, atk)), (def, 2, Mon(defCode, defAtk, defPosition)) };
+                var mons = direct ? new[] { (atkSeat, atkZone, Mon(atkCode, atk)) } : new[] { (atkSeat, atkZone, Mon(atkCode, atk)), (def, 2, Mon(defCode, defAtk, defPosition)) };
                 int after = Mathf.Max(0, lpBefore - damage);
                 _view.Render(StageBoard(turn, atkSeat, Battle, def == 0 ? lpBefore : otherLp, def == 1 ? lpBefore : otherLp, monsters: mons), deferTurnDisplay: true);
-                var view = _view.ViewAt(atkSeat, Location.MZone, 2);
+                var view = _view.ViewAt(atkSeat, Location.MZone, atkZone);
                 if (view == null) { r.Problem = "no attacker on the board"; yield break; }
                 r.Home = view.anchoredPosition;
                 var target = direct ? BoardView.PlayerSide(def) : _view.PreviousPosition(def, Location.MZone, 2);
                 r.Pose = Vector2.LerpUnclamped(r.Home, target, 0.8f);
                 r.StartedFrom = st.Started.Count;
                 r.PlayAt = Now();
-                fx.Play(new[] { AttackOf(atkSeat, direct ? Direct((byte)def) : new CardRef(defCode, (byte)def, Location.MZone, 2)) });
+                fx.Play(new[] { AttackOf(atkSeat, direct ? Direct((byte)def) : new CardRef(defCode, (byte)def, Location.MZone, 2), atkZone) });
                 var until = Now() + 5;
                 while (Now() < until)
                 {
@@ -402,7 +404,7 @@ namespace YgoCampaign.Game
                     why0: def == 0 && damage > 0 ? LpChange.Battle : LpChange.None, why1: def == 1 && damage > 0 ? LpChange.Battle : LpChange.None, monsters: mons), deferTurnDisplay: true);
                 r.ContactAt = Now();
                 fx.Play(damage > 0 ? new[] { Hit(DuelEventKind.Damage, def, damage) } : new[] { new DuelEvent { Kind = DuelEventKind.AttackOver } });
-                r.View = fx.DebugStrikeAttacker ?? _view.ViewAt(atkSeat, Location.MZone, 2);
+                r.View = fx.DebugStrikeAttacker ?? _view.ViewAt(atkSeat, Location.MZone, atkZone);
                 if (r.View != null) r.Path.Add((Now(), r.View.anchoredPosition));
                 if (damage > 0 && BigUp(def)) r.FirstNumberAt = Now();
             }
@@ -506,8 +508,25 @@ namespace YgoCampaign.Game
                 Row();
                 var problems = new List<string>();
                 var notes = new List<string>();
-                int measured = 0, framesWatched = 0;
+                int measured = 0, framesWatched = 0, faceIn = 0, dividerIn = 0;
                 var amounts = new[] { 100, 500, 1000, 2000, 3000, 4000, 10000 };
+                // Plate units between a drawn box's foot and the portrait's slanted divider (PortraitClip: (16, 207) to (345, 231)),
+                // where the line is highest over the box's span (negative: the box crosses it).
+                float DividerClear(int p, Rect r)
+                {
+                    Vector2 a = _view.DebugPlatePoint(p, 16, 207), b = _view.DebugPlatePoint(p, 345, 231);
+                    float LineY(float x) => Mathf.Lerp(a.y, b.y, Mathf.Clamp01((x - a.x) / (b.x - a.x)));
+                    float lo = Mathf.Max(r.xMin, Mathf.Min(a.x, b.x)), hi = Mathf.Min(r.xMax, Mathf.Max(a.x, b.x));
+                    float top = Mathf.Max(LineY(lo), LineY(hi));
+                    return (r.yMin - top) / Unit(p);
+                }
+                var dividerWorst = new Dictionary<string, float>();
+                void Divider(string key, string tag, int p, Rect r)
+                {
+                    float c = DividerClear(p, r);
+                    if (!dividerWorst.TryGetValue(key, out var least) || c < least) dividerWorst[key] = c;
+                    if (c < 0) dividerIn++; // measured and reported, not enforced: no place and size fits (see the spec, 3.3)
+                }
                 foreach (var (w, h) in new[] { (1920, 1080), (1280, 720), (1280, 800) })
                 {
                     yield return Resize(w, h);
@@ -528,7 +547,7 @@ namespace YgoCampaign.Game
                                 Canvas.ForceUpdateCanvases();
                                 var (size, glyphs, at) = _view.DebugHitBirth(p);
                                 var plate = _view.DebugFrameRect(p);
-                                float unit = Unit(p), y231 = PlateY(p, 231);
+                                float unit = Unit(p);
                                 string tag = $"{where} plate {p} {a}";
                                 measured++;
                                 if (p == 1) sizes.Add($"{a}:{size}");
@@ -536,7 +555,8 @@ namespace YgoCampaign.Game
                                 if (a > 4000 && (size < 44 || size > 84)) problems.Add($"{tag}: size {size} (want 44 to 84)");
                                 if ((at - HeBirth).magnitude > 2) problems.Add($"{tag}: born at ({at.x:0.0}, {at.y:0.0}) (want ({HeBirth.x:0}, {HeBirth.y:0}) ± 2)");
                                 if (glyphs.width <= 0 || !Inside(plate, glyphs, 0.5f)) problems.Add($"{tag}: glyphs {Fmt(glyphs)} not inside the plate {Fmt(plate)}");
-                                if (glyphs.yMin < y231 - 0.5f) problems.Add($"{tag}: glyphs {Fmt(glyphs)} reach below plate y 231 (screen y {y231:0})");
+                                if (glyphs.yMin < _view.DebugPlatePoint(p, 0, 231).y - 0.5f) problems.Add($"{tag}: glyphs {Fmt(glyphs)} reach below plate y 231");
+                                Divider($"{w}x{h} birth", tag + " at birth", p, glyphs);
                                 // At rest (mid-hold): the fit's width.
                                 yield return Wait(0.3f);
                                 var big = _view.DebugLpNumbers(p).FirstOrDefault(n => n.kind == "big");
@@ -555,7 +575,8 @@ namespace YgoCampaign.Game
                                     var r = drawn[drawn.Count - 1].rect;
                                     float clear = (face.yMin - r.yMax) / unit; // plate units between the face zone's foot and the number's top
                                     if (a == 3000) notes.Add($"{where} plate {p}: −3000 at its {moment} {clear:0.0} units under the face zone");
-                                    if (r.Overlaps(face)) problems.Add($"{tag}: at its {moment} {Fmt(r)} over the face zone {Fmt(face)} ({-clear:0.0} units in)");
+                                    if (r.Overlaps(face) && faceIn++ < 3) problems.Add($"{tag}: at its {moment} {Fmt(r)} over the face zone {Fmt(face)} ({-clear:0.0} units in)");
+                                    Divider($"{w}x{h} {moment}", $"{tag} at its {moment}", p, r);
                                 }
                             }
                         }
@@ -591,11 +612,65 @@ namespace YgoCampaign.Game
                         }
                     }
                 }
+                notes.Add("least clearance over the slanted divider, units: " + string.Join(" ", dividerWorst.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value:0.0}")));
+                // A worn title (your plate): the number is born on its strip (plate x 30 to 250, y about 166 to 194) and covers it while
+                // big, by design. Measured, at 3000 and above, at its peak and at rest: the overlap with the strip, in plate units.
+                var title0 = _view.YourTitle;
+                string portrait0 = _view.PortraitId(0);
+                int titled = 0;
+                foreach (var (w, h) in new[] { (1920, 1080), (1280, 720) })
+                {
+                    yield return Resize(w, h);
+                    foreach (bool dev in new[] { false, true })
+                    {
+                        yield return UseLayout(dev);
+                        string where = $"{w}x{h} {(dev ? "dev" : "play")} titled";
+                        _view.YourTitle = () => "Champion of the Long Road";
+                        _view.SetPortrait(0, "you");
+                        yield return Begin(4, 0, Main1, 8000, 8000);
+                        foreach (int a in new[] { 3000, 4000, 10000 })
+                        {
+                            fx.Play(new[] { Hit(DuelEventKind.Damage, 0, a) });
+                            yield return null;
+                            Note();
+                            Canvas.ForceUpdateCanvases();
+                            var strip = _view.DebugPlateTitleRect;
+                            float unit = Unit(0);
+                            string tag = $"{where} {a}";
+                            if (strip.width <= 0) { problems.Add($"{tag}: no title strip on the plate"); yield return Wait(1.2f); continue; }
+                            titled++;
+                            var parts = new List<string>();
+                            foreach (var (u, moment) in new[] { (0f, "peak"), (0.4f, "rest") })
+                            {
+                                var drawn = _view.DebugHitsAt(0, u);
+                                if (drawn.Count == 0) { problems.Add($"{tag}: no number to measure at its {moment}"); continue; }
+                                var r = drawn[drawn.Count - 1].rect;
+                                float ow = Mathf.Max(0, Mathf.Min(r.xMax, strip.xMax) - Mathf.Max(r.xMin, strip.xMin)) / unit;
+                                float oh = Mathf.Max(0, Mathf.Min(r.yMax, strip.yMax) - Mathf.Max(r.yMin, strip.yMin)) / unit;
+                                float div = DividerClear(0, r);
+                                parts.Add($"{moment} over the title {ow:0} x {oh:0} (strip {strip.width / unit:0} x {strip.height / unit:0}), divider {div:0.0}");
+                            }
+                            notes.Add($"{tag}: {string.Join(", ", parts)}");
+                            // At rest, after the pop: a 3000 hit on the titled plate (play layout).
+                            if (a == 3000 && !dev)
+                            {
+                                yield return Wait(0.1f);
+                                yield return Shot($"hit-title-3000-{w}x{h}");
+                            }
+                            yield return Wait(1.2f);
+                        }
+                    }
+                }
+                _view.YourTitle = title0;
+                _view.SetPortrait(0, portrait0);
                 yield return UseLayout(false);
                 yield return Resize(1920, 1080);
-                Report($"HE-3 the number's size and place ({measured} numbers, {framesWatched} frames of the 2400 on 4457): {string.Join("; ", notes)}"
-                       + (problems.Count > 0 ? ": " + string.Join("; ", problems.Take(10)) + (problems.Count > 10 ? $"; and {problems.Count - 10} more" : "") : ""),
-                    problems.Count == 0 && measured == 84);
+                yield return Begin(4, 0, Main1, 8000, 8000);
+                if (faceIn > 0) notes.Insert(0, $"the face zone entered by {faceIn} numbers");
+                if (dividerIn > 0) notes.Insert(0, $"the slanted divider crossed {dividerIn} times (measured, not enforced)");
+                Report($"HE-3 the number's size and place ({measured} numbers, {framesWatched} frames of the 2400 on 4457, {titled} on a titled plate): {string.Join("; ", notes)}"
+                       + (problems.Count > 0 ? ": " + string.Join("; ", problems.Take(12)) + (problems.Count > 12 ? $"; and {problems.Count - 12} more" : "") : ""),
+                    problems.Count == 0 && measured == 84 && titled == 12);
             }
 
             // ==== HE-4: flash alphas: Damage on you in Bold and Gentle; the impact glow; the lethal white flash ======================
@@ -779,7 +854,7 @@ namespace YgoCampaign.Game
                                 float bs = StartedAt(s0, "finalblow-banner");
                                 if (bs >= 0 && bannerEnd < 0 && Now() > bs + 0.05f)
                                 {
-                                    if (fx.DebugFinalBanner().drawn.width <= 0) bannerEnd = Now();
+                                    if (!fx.DebugFinalBannerUp) bannerEnd = Now(); // (its time: drawn to 0.6 of it, JAK-192)
                                 }
                             }
                             float start = StartedAt(s0, "finalblow-banner"), banner = start >= 0 && bannerEnd >= 0 ? bannerEnd - start : -1;
@@ -834,6 +909,7 @@ namespace YgoCampaign.Game
                     var r = new HitStrike();
                     int lp = lethal ? amount : 8000;
                     yield return Begin(4, 0, Battle, 8000, lp, (0, 2, Mon(atkCode, amount)));
+                    string movedParts = "";
                     int glowFrames = 0, hitGlow = 0, scaled = 0, moved = 0, stripsMoved = 0, finishedScaled = 0, frames = 0, directSeen = 0, directScaled = 0;
                     float directMost = 1;
                     Vector2? numberAt = null;
@@ -857,8 +933,15 @@ namespace YgoCampaign.Game
                         }
                         var (band, words) = fx.DebugFinalBanner();
                         // Where it stands: no slide (the band's and its words' centres, x and y, constant on every frame it is up; JAK-192).
-                        if (band.width > 0) { if (leftX is Vector2 x0 && (band.center - x0).magnitude > 0.5f) stripsMoved++; leftX ??= band.center; }
-                        if (words.width > 0) { if (rightX is Vector2 x1 && (words.center - x1).magnitude > 0.5f) stripsMoved++; rightX ??= words.center; }
+                        bool bandMoved = band.width > 0 && leftX is Vector2 x0 && (band.center - x0).magnitude > 0.5f;
+                        bool wordsMoved = words.width > 0 && rightX is Vector2 x1 && (words.center - x1).magnitude > 0.5f;
+                        if (band.width > 0) leftX ??= band.center;
+                        if (words.width > 0) rightX ??= words.center;
+                        if (bandMoved || wordsMoved)
+                        {
+                            stripsMoved++;
+                            if (movedParts.Length == 0) movedParts = $" (band {Fmt(band)} from centre {leftX}, words {Fmt(words)} from {rightX}: {fx.DebugFinalBannerParts()})";
+                        }
                         // "DIRECT ATTACK" (JAK-98 fix round): drawn at scale 1, no punch-in, under Reduced motion.
                         foreach (var t in root.GetComponentsInChildren<Text>(false))
                             if (t.text == "DIRECT ATTACK" && t.color.a > 0.01f)
@@ -931,7 +1014,7 @@ namespace YgoCampaign.Game
                     if (hitGlow > 0) problems.Add($"{what}: HitGlow on {hitGlow} frames");
                     if (scaled > 0 || moved > 0) problems.Add($"{what}: the number scaled on {scaled}, moved on {moved} frames");
                     if (numberAt == null) problems.Add($"{what}: no number");
-                    if (stripsMoved > 0) problems.Add($"{what}: the banner moved on {stripsMoved} frames");
+                    if (stripsMoved > 0) problems.Add($"{what}: the banner moved on {stripsMoved} frames{movedParts}");
                     if (lethal && leftX == null && rightX == null) problems.Add($"{what}: no banner seen");
                     if (finishedScaled > 0) problems.Add($"{what}: FINISHED scaled on {finishedScaled} frames");
                     if (!lethal)
@@ -1031,9 +1114,66 @@ namespace YgoCampaign.Game
                     }
                 }
                 yield return UseLayout(false);
+                // The hand-over (JAK-192): the banner is gone before FINISHED shows. Every frame from the banner's start to FINISHED's
+                // end, Bold, Gentle and Reduced at 1920x1080 and 1280x720: never the bar (its drawn alpha) and FINISHED's glyphs
+                // both above 0.05. Shots (Bold): the first frame FINISHED is drawn, and FINISHED fully up (alpha 1, its pop done).
+                int handed = 0;
+                foreach (var (w, h) in new[] { (1920, 1080), (1280, 720) })
+                {
+                    yield return Resize(w, h);
+                    foreach (var look in new[] { DefeatLook.Bold, DefeatLook.Gentle, DefeatLook.Reduced })
+                    {
+                        Row(look);
+                        string where = $"{w}x{h} {look}";
+                        yield return Begin(4, 1, Main1, 2400, 8000);
+                        _view.Render(StageBoard(4, 1, Main1, 0, 8000, why0: LpChange.Effect), deferTurnDisplay: true);
+                        int s0 = st.Started.Count;
+                        float t0 = Now();
+                        fx.Play(new[] { Hit(DuelEventKind.Damage, 0, 2400) });
+                        yield return Until(() => StartedAt(s0, "finalblow-banner") >= 0, 2);
+                        float bs = StartedAt(s0, "finalblow-banner");
+                        if (bs < 0) { problems.Add($"{where}: no Started(\"finalblow-banner\")"); yield return Wait(2.2f); continue; }
+                        int both = 0, barFrames = 0, finFrames = 0;
+                        float lastBar = -1, firstFin = -1, fullAt = -1;
+                        string firstBoth = "";
+                        bool shotHand = look != DefeatLook.Bold, shotFull = look != DefeatLook.Bold;
+                        for (var until = bs + 4f; Now() < until;)
+                        {
+                            Canvas.ForceUpdateCanvases();
+                            var (bar, fin, finDrawn) = fx.DebugBannerHandOver();
+                            if (bar > 0.05f) { barFrames++; lastBar = Now(); }
+                            if (fin > 0.05f) { finFrames++; if (firstFin < 0) firstFin = Now(); }
+                            if (bar > 0.05f && fin > 0.05f && both++ == 0) firstBoth = $"bar {bar:0.00} and FINISHED {fin:0.00} {Fmt(finDrawn)} at {Now() - bs:0.000} s";
+                            if (firstFin >= 0 && fin <= 0.05f && finFrames > 0 && Now() > firstFin + 0.3f) break; // FINISHED is over
+                            if (!shotHand && fin > 0.05f)
+                            {
+                                shotHand = true;
+                                yield return Shot($"hit-handover-{w}x{h}");
+                                continue;
+                            }
+                            if (fin >= 0.99f && fullAt < 0) fullAt = Now();
+                            // Its pop (1.6 to 1) ends at a quarter of its time: 0.2 of the banner's, about a third of the banner's start to here.
+                            if (!shotFull && fullAt >= 0 && Now() >= firstFin + 0.35f * (firstFin - bs))
+                            {
+                                shotFull = true;
+                                yield return Shot($"hit-finished-{w}x{h}");
+                                continue;
+                            }
+                            yield return null;
+                            Note();
+                        }
+                        handed++;
+                        notes.Add($"hand-over {where}: bar seen to {lastBar - bs:0.000} s, FINISHED from {firstFin - bs:0.000} s ({(firstFin - lastBar) * 1000:0} ms between), both on {both} frames");
+                        if (barFrames == 0 || finFrames == 0) problems.Add($"hand-over {where}: bar on {barFrames} frames, FINISHED on {finFrames}: nothing to measure");
+                        if (both > 0) problems.Add($"hand-over {where}: the banner and FINISHED both drawn on {both} frames ({firstBoth})");
+                        if (!shotFull && look == DefeatLook.Bold) problems.Add($"hand-over {where}: FINISHED never fully up");
+                        yield return Wait(Mathf.Max(0.3f, 2.4f - (Now() - t0)));
+                    }
+                }
+                Row();
                 yield return Resize(1920, 1080);
-                Report($"HE-10 the FINAL BLOW banner clear of the plates, Banished piles, turn ring (and dev Deck, GY, Extra), every frame it is up, in px: {string.Join("; ", notes)}"
-                       + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""), problems.Count == 0 && measured == 6);
+                Report($"HE-10 the FINAL BLOW banner clear of the plates, Banished piles, turn ring (and dev Deck, GY, Extra), every frame it is up, in px, and gone before FINISHED: {string.Join("; ", notes)}"
+                       + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""), problems.Count == 0 && measured == 6 && handed == 6);
             }
 
             // ==== HE-11: Tempo: the stops at 0.5 and 16 events a second; Tempo 0; Fx.Clear while a strike is pending ==================
@@ -1138,7 +1278,7 @@ namespace YgoCampaign.Game
                         float bs = StartedAt(r.StartedFrom, "finalblow-banner");
                         if (bs >= 0 && bannerEnd < 0 && Now() > bs + 0.05f)
                         {
-                            if (fx.DebugFinalBanner().drawn.width <= 0) bannerEnd = Now();
+                            if (!fx.DebugFinalBannerUp) bannerEnd = Now(); // (its time: drawn to 0.6 of it, JAK-192)
                         }
                         if (busyOff >= 0 && bannerEnd >= 0 && st.HoldEnded.Count > e0) break;
                     }
@@ -1376,62 +1516,110 @@ namespace YgoCampaign.Game
                 yield return Wait(0.5f);
             }
 
-            // ==== HE-18: the "-600 ATK" label never over the attacker's card name (JAK-192), Bold, Gentle and Reduced ===============
-            // As the JAK-98 shots met it: your attacker drawn at 3000 ATK, then at 2400 (its label "-600 ATK" rises), then its lethal
-            // 2400 direct attack. Every frame from the label's birth to its end, through the lunge, the stop and the return home,
-            // what the label draws (glyphs and outline, on screen) against the attacker's name band as drawn that frame: the top
-            // quarter of its card, where both the card picture's name and the plain face's sit. 1920x1080 and 1280x720.
+            // ==== HE-18: a stat change's label on its card's picture (JAK-192), Bold, Gentle and Reduced =============================
+            // As the JAK-98 shots met it: an attacker drawn at 3000 ATK, then at 2400 (its label "-600 ATK" shows), then its attack.
+            // Four cards: your Main Monster Zone 2 attacking directly (lethal: DIRECT ATTACK, the banner, FINISHED), your Extra
+            // Monster Zone card into a monster, the opponent's zone 2 directly (lethal), the opponent's Extra Monster Zone card into a
+            // monster. Every frame from the label's birth (the "floater" hook, as the redraw makes it) to its end, through the lunge,
+            // the stop and the return home, what the label draws (glyphs and outline, on screen) against the card's name bar, its
+            // stat line (the Large plate and the face's text box) as drawn that frame, and against DIRECT ATTACK, the banner and
+            // FINISHED (none of them drawn over it); its glyphs at least 12 px tall. 1920x1080 and 1280x720. Then (Bold, both
+            // sizes) the card's view goes away mid-label: the label's centre moves under 2 units on that frame and the next ones.
             if (On("HE-18"))
             {
                 var problems = new List<string>();
                 var notes = new List<string>();
-                int cases = 0;
+                int cases = 0, gone = 0;
+                var kinds = new[] { (seat: 0, zone: 2, direct: true), (seat: 0, zone: 5, direct: false), (seat: 1, zone: 2, direct: true), (seat: 1, zone: 5, direct: false) };
                 foreach (var (w, h) in new[] { (1920, 1080), (1280, 720) })
                 {
                     yield return Resize(w, h);
-                    foreach (var look in new[] { DefeatLook.Bold, DefeatLook.Gentle, DefeatLook.Reduced })
-                    {
-                        Row(look);
-                        string what = $"{w}x{h} {look}";
-                        yield return Begin(4, 0, Battle, 8000, 2400, (0, 2, Mon(atkCode, 3000)));
-                        yield return Begin(4, 0, Battle, 8000, 2400, (0, 2, Mon(atkCode, 2400)));
-                        int seen = 0, over = 0;
-                        string first = "", text = "";
-                        float bornAt = Now(), lastSeen = -1;
-                        void Sample()
+                    foreach (var (seat, zone, direct) in kinds)
+                        foreach (var look in new[] { DefeatLook.Bold, DefeatLook.Gentle, DefeatLook.Reduced })
                         {
-                            Canvas.ForceUpdateCanvases();
-                            var card = _view.ViewAt(0, Location.MZone, 2);
-                            if (card == null) return;
-                            var c = BoardView.ScreenRect(card);
-                            var name = Rect.MinMaxRect(c.xMin, c.yMax - 0.25f * c.height, c.xMax, c.yMax);
-                            foreach (var f in fx.DebugFloaters())
+                            Row(look);
+                            string what = $"{w}x{h} {look} seat {seat} {(zone >= 5 ? "EMZ" : $"zone {zone}")} {(direct ? "direct" : "into a monster")}";
+                            int def = 1 - seat, lpDef = direct ? 2400 : 8000;
+                            int lp0 = def == 0 ? lpDef : 8000, lp1 = def == 1 ? lpDef : 8000;
+                            yield return Begin(4, seat, Battle, lp0, lp1, (seat, zone, Mon(atkCode, 3000)));
+                            int s0 = st.Started.Count;
+                            yield return Begin(4, seat, Battle, lp0, lp1, (seat, zone, Mon(atkCode, 2400)));
+                            float bornAt = StartedAt(s0, "floater"), lastSeen = -1, minH = float.MaxValue;
+                            int seen = 0, overName = 0, overStat = 0, under = 0, withCentre = 0;
+                            string first = "";
+                            var centreSeen = new HashSet<string>();
+                            void Sample()
                             {
-                                if (f.alpha <= 0.05f || !f.text.Contains("ATK")) continue;
-                                if (f.text != "-600 ATK") continue; // (a label of an earlier case's change is no measure of this one)
-                                seen++;
-                                text = f.text;
-                                lastSeen = Now();
-                                if (f.drawn.Overlaps(name) && over++ == 0)
-                                    first = $"\"{f.text}\" {Fmt(f.drawn)} over the name band {Fmt(name)} at {Now() - bornAt:0.000} s";
+                                Canvas.ForceUpdateCanvases();
+                                var card = _view.ViewAt(seat, Location.MZone, zone) is RectTransform v ? v.GetComponent<CardView>() : null;
+                                var bands = card != null ? card.DebugFaceQuads : null;
+                                var centre = fx.DebugCentreWords();
+                                foreach (var f in fx.DebugFloaters())
+                                {
+                                    if (f.alpha <= 0.05f || f.text != "-600 ATK") continue; // (a label of an earlier case's change is no measure of this one)
+                                    seen++;
+                                    lastSeen = Now();
+                                    // Its glyphs' height along their own up (they turn with a leaning card).
+                                    minH = Mathf.Min(minH, (f.quad[3] - f.quad[0]).magnitude);
+                                    foreach (var c in centre) if (c.drawn.Overlaps(f.drawn)) { centreSeen.Add(c.what); withCentre++; }
+                                    if (bands is not { } b) continue;
+                                    float t = Now() - bornAt;
+                                    string Q(Vector2[] q) => string.Join(" ", q.Select(pt => $"({pt.x:0},{pt.y:0})"));
+                                    if (BoardView.QuadsOverlap(f.quad, b.nameBar) && overName++ == 0 && first.Length == 0) first = $"{Q(f.quad)} over the name bar {Q(b.nameBar)} at {t:0.000} s";
+                                    bool stat = BoardView.QuadsOverlap(f.quad, b.plate) || BoardView.QuadsOverlap(f.quad, b.textBox);
+                                    if (stat && overStat++ == 0 && first.Length == 0) first = $"{Q(f.quad)} over the stat line {Q(b.plate)} / {Q(b.textBox)} at {t:0.000} s ({fx.DebugLabelHow})";
+                                    if (f.under.Length > 0 && under++ == 0 && first.Length == 0) first = $"{Fmt(f.drawn)} under {f.under} at {t:0.000} s";
+                                }
                             }
+                            Sample();
+                            var r = new HitStrike();
+                            var strike = direct ? Strike(r, seat, 2400, 2400, 2400, atkZone: zone)
+                                : Strike(r, seat, 2400, 8000, 1400, direct: false, defAtk: 1000, atkZone: zone);
+                            while (strike.MoveNext()) { yield return strike.Current; Sample(); }
+                            for (var until = Now() + 2.2f; Now() < until;) { yield return null; Note(); Sample(); }
+                            cases++;
+                            notes.Add($"{what}: on {seen} frames to {lastSeen - bornAt:0.00} s, glyphs {minH:0} px tall at least, with {string.Join("/", centreSeen.DefaultIfEmpty("nothing"))} over its place on {withCentre}; over the name {overName}, the stat line {overStat}, under {under}");
+                            if (r.Problem.Length > 0) problems.Add($"{what}: {r.Problem}");
+                            if (bornAt < 0) problems.Add($"{what}: no Started(\"floater\") for the change");
+                            if (seen < 3) problems.Add($"{what}: the label \"-600 ATK\" seen on {seen} frames: nothing to measure");
+                            if (overName + overStat + under > 0) problems.Add($"{what}: over the name on {overName} frames, the stat line on {overStat}, under the centre's words on {under} ({first})");
+                            if (seen > 0 && minH < 12) problems.Add($"{what}: glyphs {minH:0.0} px tall (want >= 12)");
+                            if (direct && look == DefeatLook.Bold && withCentre == 0 && seat == 0) problems.Add($"{what}: DIRECT ATTACK, the banner and FINISHED never met the label: the draw order is not measured");
                         }
-                        Sample();
-                        var r = new HitStrike();
-                        var strike = Strike(r, 0, 2400, 2400, 2400);
-                        while (strike.MoveNext()) { yield return strike.Current; Sample(); }
-                        for (var until = Now() + 2.2f; Now() < until;) { yield return null; Note(); Sample(); }
-                        cases++;
-                        notes.Add($"{what}: \"{text}\" on {seen} frames to {lastSeen - bornAt:0.00} s, over the name on {over}");
-                        if (r.Problem.Length > 0) problems.Add($"{what}: {r.Problem}");
-                        if (seen < 3 || text != "-600 ATK") problems.Add($"{what}: the label \"-600 ATK\" seen on {seen} frames (\"{text}\"): nothing to measure");
-                        if (over > 0) problems.Add($"{what}: over the name on {over} frames ({first})");
+                    // The card's view goes away while its label shows: the label stays where it was last drawn.
+                    {
+                        Row();
+                        string what = $"{w}x{h} the card gone";
+                        yield return Begin(4, 0, Main1, 8000, 8000, (0, 2, Mon(atkCode, 3000)));
+                        yield return Begin(4, 0, Main1, 8000, 8000, (0, 2, Mon(atkCode, 2400)));
+                        yield return Wait(0.2f);
+                        Vector2? before = fx.DebugFloaters().Where(f => f.text == "-600 ATK").Select(f => (Vector2?)f.at).FirstOrDefault();
+                        _view.Render(StageBoard(4, 0, Main1, 8000, 8000));
+                        float moved = 0;
+                        int frames = 0;
+                        for (int k = 0; k < 6; k++)
+                        {
+                            yield return null;
+                            Note();
+                            Canvas.ForceUpdateCanvases();
+                            var now = fx.DebugFloaters().Where(f => f.text == "-600 ATK").Select(f => (Vector2?)f.at).FirstOrDefault();
+                            if (before == null || now == null) continue;
+                            frames++;
+                            moved = Mathf.Max(moved, (now.Value - before.Value).magnitude);
+                        }
+                        gone++;
+                        bool cardGone = _view.ViewAt(0, Location.MZone, 2) == null;
+                        notes.Add($"{what}: the label's centre moved {moved:0.00} units over {frames} frames after (card view gone {cardGone})");
+                        if (before == null || frames < 3) problems.Add($"{what}: the label seen on {frames} frames after the card went: nothing to measure");
+                        else if (moved >= 2) problems.Add($"{what}: the label's centre moved {moved:0.00} units (want < 2)");
+                        if (!cardGone) problems.Add($"{what}: the card's view is still there");
+                        yield return Wait(1.3f);
                     }
                 }
                 yield return Resize(1920, 1080);
                 Row();
-                Report($"HE-18 the ATK label clear of the attacker's card name: {string.Join("; ", notes)}" + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""),
-                    problems.Count == 0 && cases == 6);
+                Report($"HE-18 the stat label on its card's picture, clear of its name and stat line, never under the centre's words: {string.Join("; ", notes)}" + (problems.Count > 0 ? ": " + string.Join("; ", problems) : ""),
+                    problems.Count == 0 && cases == 24 && gone == 2);
             }
 
             // ==== HE-19: [Damage, ..., Attack] (A's fix 7): the first strike's damage and the next attack in one batch; the first ====

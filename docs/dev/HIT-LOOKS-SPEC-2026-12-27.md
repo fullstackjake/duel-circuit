@@ -44,3 +44,44 @@ being edited by another agent on another branch: do not touch it.
 ## Owner decisions
 
 All three are decided (above). Default taken without asking: the number's smallest size stays 44.
+
+## As built (JAK-192 and its fix round)
+
+1. **The number.** Born centred at plate (196, 180); sizes `round(44 + 40 x W)`, 44 to 84 (3000: 78). The rule HE-3
+   measures: the number's drawn box (glyphs, outline, shadow) stays out of the face zone, plate x 20-380, y 4-135, at
+   the pop's peak (1.2) and at rest, at 1920x1080, 1280x720 and 1280x800 in both layouts. A 3000 number clears it by
+   5.4-6.0 units at its peak and 12.0-12.5 at rest.
+   - With a title worn, the number is born on the title's strip and covers most of it while big. By decision it is
+     not moved for the title. HE-3 measures the overlap; the hit-effects spec, 3.3, has the numbers.
+   - The number's foot crosses the portrait's slanted divider (plate (16, 207) to (345, 231)): at 3000 by about 2
+     units at rest and 10-11 at the peak, at 4000 and above by up to 6 at rest and 15 at the peak. The allowed fixes
+     (a slightly smaller peak, a move of 2-4) cannot clear both the divider and the face zone. HE-3 reports it without
+     failing; it is open for the owner (hit-effects spec, owner decision 13).
+2. **The banner.** One horizontal band, 900 x 70, centred on the field's centre line. Its clearance in px:
+
+   | Window | Banished piles | Turn ring | Plates (play) | Developer layout: GY | Developer layout: Deck, Extra |
+   |---|---|---|---|---|---|
+   | 1920x1080 | 42-43 | 52 | 108 | 42-43 | 182-183 |
+   | 1280x720 | 28-29 | 35 | 69-72 | 28-29 | 121-122 |
+
+   It fades in over the first 0.1 of its time, holds, and fades out over 0.5 to 0.6. FINISHED (unchanged) starts at
+   0.6, so the two never show together. HE-10 measures this on every frame, in Bold, Gentle and Reduced: the bar is
+   last seen about 25 ms before FINISHED is first drawn. The banner's time (H x s) still ends at 1.0; HE-7 and HE-12
+   time that.
+3. **The stat label** ("-600 ATK") sits on its card's picture: between the name bar and the stat line (the Large plate
+   over the face's text box), at the picture's centre.
+   - It is placed on every frame just before the canvases draw, so it rides the card through its lunge, stop and
+     return.
+   - It turns with an attacker's lean, reduced to within 45 degrees of upright, so it reads upright on the opponent's
+     cards and on sideways ones. It is shrunk only where the picture is too small for it: a sideways card's width, or
+     ATK over DEF when both change, in two rows.
+   - It is drawn on the effects' own top layer, so DIRECT ATTACK, the banner and FINISHED never cover it. On the
+     centre line (an Extra Monster Zone card under the banner), no position alone could keep it clear.
+   - If its card's view goes away, it stays where it was last drawn.
+   - Why there: the picture is the only part of the card that is neither its name nor its stats. A place above the
+     card meets DIRECT ATTACK and the banner on the centre line and the opponent's row above it.
+4. **The shots' order.** The game raises `finalblow-stop` before `defeat`, and `-fxshots` takes them in that order.
+
+New mutants: `hepeak` (HE-3's face-zone line), `hefinishedover` (HE-10's hand-over), `hestoplate` (HE-15's order),
+besides `heface`, `hebannerover` and `heatkname`. `heface` is kept: it guards the birth point. HE-3's birth-point line
+catches it before the face-zone line.

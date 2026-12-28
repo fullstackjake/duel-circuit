@@ -1678,14 +1678,14 @@ runs HE-9a and HE-9b, and `HE-1` runs HE-1 and HE-10 to HE-19.
 |---|---|
 | HE-1 | The hit-stop grows with the damage; the attacker holds its impact pose, then goes home |
 | HE-2a, HE-2b | The number appears with the strike, on a staged board (2a) and in a real duel of two bots (2b) |
-| HE-3 | The number's size (44 to 84) and place (born at plate (196, 180)), at three sizes in both layouts; its drawn box out of the face zone (plate x 20-380, y 4-135) at the pop's peak and at rest (JAK-192); the LP roll, every frame |
+| HE-3 | The number's size (44 to 84) and place (born at plate (196, 180)), at three sizes in both layouts; its glyphs above plate y 231; its drawn box out of the face zone (plate x 20-380, y 4-135) at the pop's peak and at rest (JAK-192); its clearance over the portrait's slanted divider (plate (16, 207) to (345, 231)) at birth, peak and rest, measured and reported but not enforced (big numbers cross it; an open owner decision in the hit-effects spec); with your title worn (1920x1080 and 1280x720, both layouts), its overlap with the title strip at 3000, 4000 and 10000, measured in plate units and shot (`hit-title-3000-*`); the LP roll, every frame |
 | HE-4 | The red flash's alpha in Bold and Gentle; the impact glow; the final blow's white flash |
 | HE-5 | The flash limiter at 16 events a second: at most 3 a second, and in Gentle none within 0.4 s |
 | HE-6 | The shakes by damage and look; the strike's own shake gone; one shake for a final blow |
 | HE-7 | The final blow's hold by damage and turn, Bold and Gentle, at Tempo 1 and 0.5 |
 | HE-8 | The slowed last lunge: Bold and a predicted final blow only |
 | HE-9a, HE-9b | Reduced motion, every frame of a 3000 battle hit and a lethal 2400 one (9a); the LP colour change on the 3000 hit (9b) |
-| HE-10 | The FINAL BLOW banner (one horizontal band, JAK-192), every frame it is up, at least 8 px clear of both plates (JAK-187), both Banished piles, the turn ring and, in the developer layout, Deck, GY and Extra, and inside the field: 3 sizes, both layouts, a defeated plate and the other plate jolting |
+| HE-10 | The FINAL BLOW banner (one horizontal band, JAK-192), every frame it is up, at least 8 px clear of both plates (JAK-187), both Banished piles, the turn ring and, in the developer layout, Deck, GY and Extra, and inside the field: 3 sizes, both layouts, a defeated plate and the other plate jolting. Then the hand-over: on no frame are the banner's bar and FINISHED both drawn above alpha 0.05 (Bold, Gentle, Reduced at 1920x1080 and 1280x720; shots `hit-handover-*` and `hit-finished-*`) |
 | HE-11 | Tempo: the stops at 0.5 and 16 events a second; Tempo 0; `Fx.Clear` with a strike pending |
 | HE-12 | The hooks at contact and at the hold's end (`HitLanded`, `FinalBlowHoldEnded`); the results screen waits for the hold |
 | HE-13 | The LP roll and the plate's jolt start at contact |
@@ -1693,7 +1693,7 @@ runs HE-9a and HE-9b, and `HE-1` runs HE-1 and HE-10 to HE-19.
 | HE-15 | What `-fxshots` reads: `HitLanded` comes before `Started("hit-small")` or `("hit-large")` and carries that hit's stop; a lethal hit raises `finalblow-stop` before `defeat` (JAK-192) |
 | HE-16 | An attack and its damage in one batch: the impact is never after the number |
 | HE-17 | `Play` at Tempo 0 with an impact or a contact due leaves nothing of theirs drawn |
-| HE-18 | The "-600 ATK" label never over the attacker's card name (the top quarter of its card, as drawn) through its lethal lunge, stop and return: Bold, Gentle, Reduced at 1920x1080 and 1280x720 (JAK-192). The old HE-18 (the strips and a jolted plate) is part of HE-10 now |
+| HE-18 | The "-600 ATK" label sits on its card's picture, turning with a leaning attacker (JAK-192): every frame from its birth to its end, through the attack's lunge, stop and return, what it draws never over the card's name bar or its stat line (the Large plate and the face's text box), all as the quads drawn on screen, never under DIRECT ATTACK, the banner or FINISHED (draw order where they meet), glyphs at least 12 px tall. Your zone 2 and the opponent's zone 2 attacking directly (lethal), your and their Extra Monster Zone card attacking a monster; Bold, Gentle, Reduced at 1920x1080 and 1280x720. Then the card's view goes away mid-label: the label's centre moves under 2 units. The old HE-18 (the strips and a jolted plate) is part of HE-10 now |
 | HE-19 | A batch of a Damage then an Attack: the first strike's damage first, then the next attack |
 | HE-20 | Gentle at a low frame rate (frames of about 0.08 s): the contact flash and the plate's glow ride on the impact glow's limiter slot and are not refused |
 | HE-21 | A heal's glow: Bold over 0.25; Gentle 0.25 or less, and it takes a limiter slot; none in Reduced motion |
@@ -1730,8 +1730,11 @@ runs HE-9a and HE-9b, and `HE-1` runs HE-1 and HE-10 to HE-19.
 | `heslowgentle` | The flash limiter has no hit identity (the 0.05 s window only), so a Gentle hit at a low frame rate is limited per flash | HE-20 |
 | `hehealglow` | A heal's glow in Gentle is not capped at 0.25 | HE-21 |
 | `heburnnet` | The LP roll's 2 s safety net starts the roll of a late burn before its contact | HE-22 |
-| `heface` | The number is born at JAK-98's plate y 150, over the face | HE-3 |
-| `heatkname` | The stat label is drawn where it was: over the card's top (its name), left at the card's home while the card attacks | HE-18 |
+| `heface` | The number is born at JAK-98's plate y 150, over the face (HE-3's birth-point line catches it first) | HE-3 |
+| `heatkname` | The stat label is drawn where it was: over the card's top (its name), left at the card's home while the card attacks, under the effects drawn after it | HE-18 |
+| `hepeak` | The number is born at its place (196, 180) but pops from 1.5: its peak enters the face zone (HE-3's face-zone line) and comes nearer the LP bar | HE-3, S1-2f |
+| `hefinishedover` | The banner keeps the old strips' fade (out over 0.8 to 1.0 of its time), under FINISHED | HE-10 |
+| `hestoplate` | `finalblow-stop` is raised after `defeat` again | HE-15 |
 
 The mutants from `hesnaphome` on are the fix round's: each puts one fix's old behaviour back.
 
