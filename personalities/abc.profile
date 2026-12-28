@@ -8,7 +8,7 @@ spending: 0.5
 skill: 1.0
 decks: abc, geargia
 intro: Gear by gear. Easy as that.
-win: Assembled, banished, done.
+win: Every gear in place. Done.
 lose: You took my pieces apart. Good work.
 partner: Two crews, one hangar. You fly, I'll keep the parts coming.
 look: Stocky hangar mechanic in grease-stained orange overalls, welding goggles pushed up on a bandana, a wrench holstered like a sword.

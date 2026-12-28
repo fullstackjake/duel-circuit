@@ -1291,7 +1291,7 @@ and it needs the calendar to be on. Never on your first day. See [The Weekend Cu
   tells you about it once. On a Friday the chip's tooltip says "Tomorrow: the Weekend Cup at Gus's."
 - **Pick a room and a deck.** You can enter any room you have cleared, in any lap: the Beginner room once the cup is
   open, then one more for each band you clear, and the Library room once the Library is open. The other seven seats are
-  decks you have already beaten there, every one at full strength. A deck you have not beaten yet sits in only when
+  decks you have already beaten there. A deck you have not beaten yet sits in only when
   there are too few beaten ones, and the seat says `new face`. The Enter tab shows the same seven you will meet. The
   deck is one of your own saved decks, legal under that room's rules. No loaners and no rentals.
 - **Saturday: three rounds.** Each round pairs you with a player on your record, and nobody meets the same player twice.

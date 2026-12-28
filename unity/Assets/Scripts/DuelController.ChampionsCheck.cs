@@ -626,11 +626,18 @@ namespace YgoCampaign.Game
                     var lost = openBefore.Where(k => !openAfter.Contains(k)).ToList();
                     var notBack = owed.Where(k => !openAfter.Contains(k)).ToList();
                     int keptKeys = loaded.Unlocks.Count(u => u.StartsWith(RecipeBook.KeptPrefix));
+                    // Every recipe open before carries a kept key, except a swapped match's new deck ("was:" line) the save won: that
+                    // one opens by the match's win (THE-CLIMB-SPEC, "the new recipe") and arrived after the keys were written.
+                    var swappedWon = new HashSet<string>(Enumerable.Range(0, circuits.All.Count).SelectMany(c => circuits.All[c].Former
+                        .Where(f => loaded.MatchWins.ContainsKey(Profile.MatchKey(c, f.Match)))
+                        .Select(f => circuits.Opponent(loaded, c, f.Match)).Select(o => RecipeBook.Key(o.Character.Id, o.Deck))));
+                    var unkept = openBefore.Where(k => !loaded.Unlocks.Contains(RecipeBook.KeptPrefix + k)).ToList();
+                    var unkeptBad = unkept.Where(k => !swappedWon.Contains(k)).ToList();
                     var clearedNoKey = Enumerable.Range(0, circuits.All.Count).Where(c => circuits.IsCleared(c, loaded) && !loaded.Unlocks.Contains(Circuits.PrizeKey(circuits.All[c]))).ToList();
                     bool gauntletSeen = loaded.Seen.Contains("gauntlet") || loaded.Seen.Contains("champion");
                     bool keys = loaded.Unlocks.Contains(Circuits.PrizesMigrated) && clearedNoKey.Count == 0
                                 && (!gauntletSeen || (loaded.Unlocks.Contains(Circuits.ChampionKey) && circuits.All.All(c => loaded.Unlocks.Contains(Circuits.PrizeKey(c)))));
-                    bool recipes = lost.Count == 0 && notBack.Count == 0 && keptKeys >= openBefore.Count
+                    bool recipes = lost.Count == 0 && notBack.Count == 0 && unkeptBad.Count == 0
                                    && (untouched.Cycle == 0 || (owed.Count > 0 && keptKeys > 0 && openAfter.Count > openBefore.Count));
                     int unlockCount = loaded.Unlocks.Count;
                     _campaign.Save();
@@ -640,7 +647,7 @@ namespace YgoCampaign.Game
                     var after = Hash();
                     Report($"7. {name} (cycle {loaded.Cycle}): prizes migrated {loaded.Unlocks.Contains(Circuits.PrizesMigrated)}, {loaded.Unlocks.Count(u => u.StartsWith("prize:"))} prize keys, "
                            + $"champion {loaded.Unlocks.Contains(Circuits.ChampionKey)} (champion lap {Circuits.IsChampionLap(loaded)}); Recipe Book {openBefore.Count} -> {openAfter.Count}, "
-                           + $"{keptKeys} kept, owed back {owed.Count} (missing {notBack.Count}: {string.Join(", ", notBack.Take(3))}), lost {lost.Count}; "
+                           + $"{keptKeys} kept ({unkept.Count - unkeptBad.Count} open by a swapped match's win, {unkeptBad.Count} unkept otherwise: {string.Join(", ", unkeptBad.Take(3))}), owed back {owed.Count} (missing {notBack.Count}: {string.Join(", ", notBack.Take(3))}), lost {lost.Count}; "
                            + $"a second load adds nothing {stable}; the source file unchanged {before == after} ({after.Substring(0, 12)})",
                         keys && recipes && stable && before == after);
                 }

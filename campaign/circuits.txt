@@ -216,7 +216,7 @@ circuit: Golden Age Championship
 band: Advanced
 era: 2019
 banlist: TCG October 2019
-blurb: Blue-Eyes, a stall wall, Junk Synchrons and Blue-Eyes reborn: decks from 2005 to 2015.
+blurb: Blue-Eyes twice, a stall wall and Junk Synchrons: decks from 2005 to 2015.
 prize: 2600
 finalline: Golden Age, last match. I've won it with every dragon I own. Pick one to lose to.
 match: chaos-yata classic

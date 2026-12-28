@@ -3842,6 +3842,11 @@ namespace YgoCampaign.Game
             yield return Shot("starters-option");
             _campaign.Start(CampaignState.Starters[1]); // Warrior's Charge: Reinforcement of the Army is limited by 2011
             var profile = _campaign.Profile!;
+            // Gus's Scorebook scenes are the career check's, as in the alley check: "scorebook" comes with the save's first
+            // accomplishment or its third counted duel. With Ryo at full strength (JAK-186) the scripted duel against him is a loss,
+            // so it came with the Tag Cup's duel and stayed open over the board, keeping the guest results away. Marked seen.
+            foreach (var bookScene in _story.Scenes.Where(bs => bs.Trigger == "scorebook" || bs.Trigger == "careertrophy" || bs.Trigger == "careerbackfill"))
+                Story.MarkSeen(profile, bookScene);
             Report($"starter deck {profile.Deck} is a legal campaign deck ({profile.Collection.Total} cards, {profile.Dp} DP)",
                 _library.IsCampaign(profile.Deck) && _campaign.Problems(_library.Load(profile.Deck)).Count == 0);
             Report("every card in the starter collection is at most 3 copies", profile.Collection.Codes.All(c => profile.Collection.Count(c) <= 3));

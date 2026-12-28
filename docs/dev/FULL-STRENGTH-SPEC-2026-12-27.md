@@ -170,8 +170,11 @@ recommended, 3-5 at their defaults) applied to the data, except Dumpster Row (be
   fails it (and Vera's guest row).
 - **Measured** (same seeds and commands as stage 2, `DOTNET_PROCESSOR_COUNT=2`, a scratch root made like
   `full-strength-measure.sh setup`): all seven circuits reproduce the plan's numbers duel for duel (gate: Beginner
-  Circuit 78.5, Rookie Cup 75.0, Town Tournament 75.0, Regional Qualifier 69.8, Golden Age 73.7, Control Kings 60.9,
+  Circuit 78.5 on the plan's seeds, but 76.0 over seeds 1-5 together, seed 3 alone 68.1, per the independent test pass; Rookie Cup 75.0, Town Tournament 75.0, Regional Qualifier 69.8, Golden Age 73.7, Control Kings 60.9,
   Hybrid Engines 52.1), and so do Ryo's first duels (warriors 72.9, zombies 85.4, classic 54.2, Mekk 95.8).
+- **Late walls** (the independent test pass: measured before/after at full strength on the pre-swap decks, best option,
+  end-game deck): Expert Tag Cups 76 > 64, 81 > 79, 58 > 50; Fall Format 74 > 72, 83 > 75, 70 > 68; Master 89 > 89,
+  64 > 68, 72 > 72; Seraph's tag 62 > 50. No deck change planned for them.
 - **Dumpster Row: not changed.** The plan's `bases: classic, zombies` (and its alternatives X1, X2, which hold classic)
   fail the table's own data check, `Alley.FromEra` (90% of a base's cards printed by the era cap, 2006): classic and
   zombies carry later cards (Silver's Cry, Trade-In, Mezuki...). Dropping warriors also removes Penny's cameo
@@ -204,14 +207,24 @@ recommended, 3-5 at their defaults) applied to the data, except Dumpster Row (be
   71.7 on 3 options; Warrior's Charge 39.5 against 58.0); her tag within noise (59.3, 73.6 against 63.1, 69.3). The one
   correction tried, Ines on zombies (the next deck above stall-burn by rating that fits her), measured too hard on seed 1
   (Mekk 44.0, warriors 22.5, zombies 30.0 against before 58.0, 39.5, 49.7), so she keeps the plan's stall-burn.
+- **Recipes at a swapped match (fix round).** A save that won a swapped match before the swap keeps the old recipe
+  (`formerrecipe:`) and also has the match's new deck open, by its win (THE-CLIMB-SPEC, "the new recipe", owner decision
+  7): intended. `-championscheck` row 7 required a `recipekept:` key for every recipe open before, which the new decks
+  can't have (the owner's save: 49 open, 41 kept, 8 by a swapped match's win). Its rule is now: nothing lost, and every
+  open recipe without a kept key is the current deck of a swapped match the save won; any other unkept recipe fails it.
+- **App check fixtures (fix round).** `-campaigncheck` Q5 hands the player the final's missing cards first (the final is
+  Ryo's classic-2011 now, not the starter's warriors), so it still tests a recipe you own. Its guest rows failed because Gus's
+  Scorebook scene was still open over the board: Ryo at full strength wins the scripted duel against him (on main the
+  player won it), so no accomplishment comes early and the scene comes with the third counted duel (the Tag Cup's), left
+  open by the steps after it, so the guest results never showed. The game is right; the check marks the Scorebook's
+  scenes seen at its start, as the alley check does (they are the career check's).
 - **Tests changed** for the new data: Vera's guest row reads her circuit decks with the `was:` pairings; the late-walls
   scouting exemption gains classic (Gus beside Ines); the Ladder's "below 1.0" probe is a check-made copy of Rhea at 0.5;
   the climb 9 "Best after" probe is 1300 (the Beginner band's mean is now 1299, so 1401 is best after Intermediate); two
   Champion's Circuit migration rows name the new pairings, and their MigrateChampion agreement allows a former recipe that
   is also met elsewhere (Vera's warriors at Card Shop Tag Night).
 - **Not done:** the app check rows S3-9, HE-2b and the watched-duel step pick a character with `Skill < 0.9` and find
-  none now (fixed in files this stage doesn't own); new weaker "first night" decks (decision 1, its own ticket); the
-  Expert, Fall Format and Master Tag Cups and Seraph's tag beyond stage 2's seed 1.
+  none now (fixed in files this stage doesn't own); new weaker "first night" decks (decision 1, its own ticket).
 
 **Decided (owner, 2026-12-28): the Back Alley.** Dumpster Row and the Basement Game stay as they measure at full
 strength (best deck / starter against the regulars: 47 / 22 and 36 / 17, from 66 / 37 and 56 / 36). Accepted as is; no

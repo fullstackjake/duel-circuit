@@ -67,6 +67,13 @@ public static class CampaignTest
         Check($"card shop eras never go backwards ({string.Join(", ", shopYears.Distinct())})", shopYears.Zip(shopYears.Skip(1), (a, b) => b >= a).All(x => x));
         var deckNames = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories).Select(Path.GetFileNameWithoutExtension).ToHashSet();
         Check("every match's deck exists", circuits.All.All(c => c.Matches.All(m => deckNames.Contains(m.Deck))));
+        // A `was:` line records a swap: it must name a match that exists and a pairing that match no longer plays (JAK-186: a
+        // match put back to its old deck while its was: line stays would keep a "former" recipe the match still unlocks).
+        var badWas = circuits.All.SelectMany(c => c.Former.Where(f => f.Match < 0 || f.Match >= c.Matches.Count
+                || (c.Matches[f.Match].Character.Id == f.Was.Character.Id && c.Matches[f.Match].Deck == f.Was.Deck))
+            .Select(f => $"{c.Name} {f.Match + 1}: {f.Was.Character.Id} {f.Was.Deck}")).ToList();
+        Check($"every was: line names a match and a pairing it no longer plays ({circuits.All.Sum(c => c.Former.Count)} lines; bad: {(badWas.Count == 0 ? "none" : string.Join(", ", badWas))})",
+            badWas.Count == 0);
         Check($"{circuits.TagCups.Count} Tag Cups, each with 3 tag matches, opening after a circuit, decks that exist",
             circuits.TagCups.Count == 7 && circuits.TagCups.All(t => t.Matches.Count == 3 && t.After >= 0
                 && t.Matches.All(m => deckNames.Contains(m.lead.Deck) && deckNames.Contains(m.partner.Deck))));
