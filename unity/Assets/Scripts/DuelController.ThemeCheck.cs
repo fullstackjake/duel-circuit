@@ -13,7 +13,7 @@ namespace YgoCampaign.Game
     /// screen; and the Back Alley's (ALLEY-SPEC section 13): Dumpster Row's panel, Moth's van's three tabs, Baz's chalkboard,
     /// Nyx's Table and a Midnight Open bracket of 16 with its final's pips (drawn, never entered); the headliners' show
     /// over the board (the banner, the meter with the payoff stamp, the fizzle: DuelController.ShowCheck). Checks that
-    /// switching the theme raises <see cref="UiTheme.Changed"/> and that each screen takes it. Then the story screen's backdrops,
+    /// switching the theme raises <see cref="UiTheme.Changed"/> and that each screen takes it, and that no story scene covers one. Then the story screen's backdrops,
     /// a place at a time (DuelController.BackdropCheck).
     /// </summary>
     public sealed partial class DuelController
@@ -22,8 +22,11 @@ namespace YgoCampaign.Game
         {
             Directory.CreateDirectory(folder);
             void Report(string what, bool ok) => Debug.Log($"theme check: {(ok ? "ok  " : "FAIL")} {what}");
+            // The shots a story scene was open over (none may be, before the backdrops' own shots): it hides the screen under test.
+            var covered = new List<string>();
             System.Collections.IEnumerator Shot(string name)
             {
+                if (_storyScreen.IsOpen) covered.Add(name);
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"theme-{name}.png"));
                 yield return TextRule($"theme-{name}", Report);
                 yield return null;
@@ -32,6 +35,8 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.5f);
             _campaign.Start(CampaignState.Starters[1]);
             var profile = _campaign.Profile!;
+            // (The Library open opens the Borrowed Road: its invite would stay over the first six Main Street shots, JAK-201.)
+            CampaignScreen.HoldRoadInvite = true;
             profile.LibraryOpen = true;
             DebugSetDp(profile, 50_000);
             profile.Tokens = 3;
@@ -197,6 +202,7 @@ namespace YgoCampaign.Game
                 _campaign.Save();
                 Report($"the {name} theme draws Baz's chalkboard, Nyx's Table and a Midnight Open bracket of 16 with its pips", chalkboard && nyx && sixteen);
             }
+            Report($"no story scene was open over a screen under test ({(covered.Count == 0 ? "none" : string.Join(", ", covered))})", covered.Count == 0);
             // The story's backdrops: one per place, the epilogue's crossfade, Reduced motion's swap (DuelController.BackdropCheck).
             _campaignScreen.Close();
             yield return StoryBackdropShots(Shot, Report);
