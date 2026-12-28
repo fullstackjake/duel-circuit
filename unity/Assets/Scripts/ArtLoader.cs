@@ -15,7 +15,8 @@ namespace YgoCampaign.Game
     /// sharp from the board to the detail panel on a Retina screen without aliasing when small. Big pictures (HD ones,
     /// from 400 pixels tall) are also compressed (DXT1, a sixth of the memory) and kept in a disk cache of those
     /// compressed bytes, so each file is decoded only once ever: an 813x1185 JPEG costs tens of milliseconds to decode,
-    /// shrink and compress, a cached one well under one. Small pictures (EDOPro's 177x254) stay uncompressed at their size.
+    /// shrink and compress, a cached one well under one. (Not so the title wall's pictures of HD-only cards: those are neither
+    /// compressed nor put in the cache, <see cref="MakeLevels"/>.) Small pictures (EDOPro's 177x254) stay uncompressed at their size.
     /// </para>
     /// <para>
     /// <see cref="LoadFull"/> keeps the whole picture (mipmapped, uncompressed) for the few big views where it shows: the
@@ -135,8 +136,7 @@ namespace YgoCampaign.Game
             }
             else
             {
-                int h = Math.Min(Cap, source.height) & ~3;
-                int w = source.height <= Cap ? source.width & ~3 : Math.Max(4, (int)Math.Round(source.width * (double)h / source.height / 4) * 4);
+                var (w, h) = EverydaySize(source.width, source.height);
                 texture = WithMips(source, w, h, name, compress: SystemInfo.SupportsTextureFormat(TextureFormat.DXT1));
                 if (texture.format == TextureFormat.DXT1 || texture.format == TextureFormat.DXT5) WriteCache(path, texture, Everyday);
                 if (texture.isReadable) texture.Apply(false, makeNoLongerReadable: true);
@@ -145,6 +145,14 @@ namespace YgoCampaign.Game
             Decoded++;
             DecodeMs += watch.Elapsed.TotalMilliseconds;
             return MarkBoxed(texture, path);
+        }
+
+        /// <summary>An everyday picture's size: a small one's own, else at most <see cref="Cap"/> tall, both sides multiples of 4.</summary>
+        private static (int w, int h) EverydaySize(int width, int height)
+        {
+            if (height < CompressFrom) return (width, height);
+            int h = Math.Min(Cap, height) & ~3;
+            return (height <= Cap ? width & ~3 : Math.Max(4, (int)Math.Round(width * (double)h / height / 4) * 4), h);
         }
 
         /// <summary>
@@ -173,9 +181,15 @@ namespace YgoCampaign.Game
         /// <summary>Marks the texture as letterboxed when its file isn't card-shaped (the same test <see cref="Decode"/> uses).</summary>
         private static Texture2D MarkBoxed(Texture2D texture, string path)
         {
-            var (w, h) = ImageSize(path);
-            if (w > 0 && h > 0 && Mathf.Abs((float)w / h / CardArt.CardAspect - 1) > 0.06f && !IsLetterboxed(texture)) texture.name += BoxedTag;
+            if (IsBoxedFile(path) && !IsLetterboxed(texture)) texture.name += BoxedTag;
             return texture;
+        }
+
+        /// <summary>Whether a file's picture isn't card-shaped, by its header (any thread).</summary>
+        private static bool IsBoxedFile(string path)
+        {
+            var (w, h) = ImageSize(path);
+            return w > 0 && h > 0 && Mathf.Abs((float)w / h / CardArt.CardAspect - 1) > 0.06f;
         }
 
         /// <summary>The whole picture, mipmapped and uncompressed (letterboxed when it isn't card-shaped), for the big views.</summary>
@@ -218,16 +232,13 @@ namespace YgoCampaign.Game
                 return null;
             }
             Lap(0);
-            float aspect = (float)texture.width / texture.height;
-            if (Mathf.Abs(aspect / CardArt.CardAspect - 1) <= 0.06f) return texture;
-            // Not card-shaped (a manga panel, a wide scan): letterboxed onto a card-shaped picture so it isn't stretched.
             int w = texture.width, h = texture.height;
-            int outW = aspect > CardArt.CardAspect ? w : Mathf.RoundToInt(h * CardArt.CardAspect);
-            int outH = aspect > CardArt.CardAspect ? Mathf.RoundToInt(w / CardArt.CardAspect) : h;
+            var (outW, outH) = BoxedSize(w, h);
+            if (outW == w && outH == h) return texture;
+            // Not card-shaped (a manga panel, a wide scan): letterboxed onto a card-shaped picture so it isn't stretched.
             var boxed = new Texture2D(outW, outH, TextureFormat.RGB24, false);
             var fill = new Color32[outW * outH];
-            var edge = new Color32(14, 15, 20, 255);
-            for (int i = 0; i < fill.Length; i++) fill[i] = edge;
+            for (int i = 0; i < fill.Length; i++) fill[i] = BoxEdge;
             boxed.SetPixels32(fill);
             boxed.SetPixels32((outW - w) / 2, (outH - h) / 2, w, h, texture.GetPixels32());
             boxed.Apply(false);
@@ -251,30 +262,11 @@ namespace YgoCampaign.Game
             if (!from.IsCreated)
             {
                 // A PNG decoded as some other format: go through Color32.
-                var px = source.GetPixels32();
-                converted = new byte[px.Length * 4];
-                for (int i = 0; i < px.Length; i++) { converted[i * 4] = px[i].r; converted[i * 4 + 1] = px[i].g; converted[i * 4 + 2] = px[i].b; converted[i * 4 + 3] = px[i].a; }
+                converted = Bytes(source.GetPixels32());
             }
-            int sw = source.width, sh = source.height;
-            byte[] pixels;
-            if (w == sw && h == sh) pixels = converted ?? from.ToArray();
-            else if (h >= sh - 3 && w >= sw - 3) pixels = Trim(converted ?? from.ToArray(), sw, sh, w, h, channels);
-            else pixels = Shrink(converted ?? from.ToArray(), sw, sh, w, h, channels);
+            var pixels = Resize(converted ?? from.ToArray(), source.width, source.height, w, h, channels, alone: null);
             Lap(1);
-            texture.SetPixelData(pixels, 0);
-            // Each smaller level averaged from the one above (unsharpened), then sharpened: blending two levels
-            // (trilinear) softens a picture, and this gives the sharpness back.
-            int pw = w, ph = h;
-            var above = pixels;
-            for (int level = 1; level < texture.mipmapCount; level++)
-            {
-                int lw = Math.Max(1, w >> level), lh = Math.Max(1, h >> level);
-                above = Shrink(above, pw, ph, lw, lh, channels);
-                (pw, ph) = (lw, lh);
-                var mip = (byte[])above.Clone();
-                Sharpen(mip, lw, lh, channels, MipSharpen);
-                texture.SetPixelData(mip, level);
-            }
+            foreach (var (level, mip) in Levels(pixels, w, h, channels, first: 0, alone: null)) texture.SetPixelData(mip, level);
             texture.Apply(updateMipmaps: false, makeNoLongerReadable: !compress && !keepReadable);
             Lap(2);
             if (compress) texture.Compress(HighQuality);
@@ -282,14 +274,204 @@ namespace YgoCampaign.Game
             return texture;
         }
 
+        /// <summary>A picture's pixels at another size: as they are, trimmed by up to 3 pixels a side, or shrunk (any thread).</summary>
+        private static byte[] Resize(byte[] pixels, int sw, int sh, int w, int h, int channels, WorkerScratch? alone, byte[]? into = null)
+        {
+            if (w == sw && h == sh) return pixels;
+            return h >= sh - 3 && w >= sw - 3 ? Trim(pixels, sw, sh, w, h, channels) : Shrink(pixels, sw, sh, w, h, channels, alone, into);
+        }
+
+        /// <summary>
+        /// A picture's mipmap levels from <paramref name="first"/> down to 1x1 (any thread). Each smaller level averaged from the
+        /// one above (unsharpened), then sharpened: blending two levels (trilinear) softens a picture, and this gives the
+        /// sharpness back.
+        /// </summary>
+        private static IEnumerable<(int level, byte[] pixels)> Levels(byte[] pixels, int w, int h, int channels, int first, WorkerScratch? alone)
+        {
+            if (first == 0) yield return (0, pixels);
+            int pw = w, ph = h;
+            var above = pixels;
+            for (int level = 1; Math.Max(w, h) >> level > 0; level++)
+            {
+                int lw = Math.Max(1, w >> level), lh = Math.Max(1, h >> level);
+                above = Shrink(above, pw, ph, lw, lh, channels, alone);
+                (pw, ph) = (lw, lh);
+                if (level < first) continue;
+                var mip = (byte[])above.Clone();
+                Sharpen(mip, lw, lh, channels, MipSharpen, alone);
+                yield return (level, mip);
+            }
+        }
+
+        // ---- Pictures made mostly off the main thread (JAK-199: the title wall's HD-only cards) -------------
+        // Read (worker), DecodeRaw (main thread: LoadImage runs nowhere else), MakeLevels (worker), Upload (main thread).
+
+        /// <summary>A picture file's bytes, and whether it isn't card-shaped by its header. Plain data.</summary>
+        internal sealed class FileBytes
+        {
+            public byte[] Bytes = Array.Empty<byte>();
+            public bool Boxed;
+        }
+
+        /// <summary>A decoded picture's pixels, rows bottom to top: 3 bytes a pixel (RGB) or 4 (RGBA, or ARGB). Plain data.</summary>
+        internal sealed class RawPicture
+        {
+            public byte[] Pixels = Array.Empty<byte>();
+            public int Width, Height, Channels;
+            public bool AlphaFirst;
+        }
+
+        /// <summary>
+        /// One worker's big buffers, used again for the next picture: without them a wall of HD pictures makes some 15 MB of
+        /// garbage each, and the collections stop the main thread too. Whoever holds it is the only one using it; giving it to
+        /// a step also means that step runs on its caller's thread alone, not over the cores.
+        /// </summary>
+        internal sealed class WorkerScratch
+        {
+            private int[] _ints = Array.Empty<int>();
+            private byte[] _pixels = Array.Empty<byte>(), _shrunk = Array.Empty<byte>(), _copy = Array.Empty<byte>();
+            /// <summary>At least this many ints, their values left over from before.</summary>
+            public int[] Ints(int count) => _ints.Length >= count ? _ints : _ints = new int[count];
+            /// <summary>Exactly this many bytes, their values left over from before.</summary>
+            public byte[] Pixels(int count) => _pixels.Length == count ? _pixels : _pixels = new byte[count];
+            /// <summary>Exactly this many bytes for the everyday size, when no level is made of them.</summary>
+            public byte[] Shrunk(int count) => _shrunk.Length == count ? _shrunk : _shrunk = new byte[count];
+            /// <summary>A copy of these bytes, at the start of a buffer that may be longer.</summary>
+            public byte[] Copy(byte[] bytes)
+            {
+                if (_copy.Length < bytes.Length) _copy = new byte[bytes.Length];
+                Buffer.BlockCopy(bytes, 0, _copy, 0, bytes.Length);
+                return _copy;
+            }
+        }
+
+        /// <summary>A texture's mipmap levels, the biggest first. Plain data.</summary>
+        internal sealed class PictureLevels
+        {
+            public readonly List<byte[]> Levels = new List<byte[]>();
+            public int Width, Height, Channels;
+        }
+
+        /// <summary>Reads a picture file (any thread); null when it can't be read, as <see cref="Decode"/> has it.</summary>
+        internal static FileBytes? Read(string path)
+        {
+            try { return new FileBytes { Bytes = File.ReadAllBytes(path), Boxed = IsBoxedFile(path) }; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return null; }
+        }
+
+        /// <summary>Decodes a file's bytes into plain pixels (main thread; the texture it decodes into is destroyed at the frame's end), in
+        /// <paramref name="scratch"/>'s buffer; null when they aren't a picture.</summary>
+        internal static RawPicture? DecodeRaw(byte[] bytes, WorkerScratch scratch)
+        {
+            var texture = new Texture2D(2, 2, TextureFormat.RGB24, false);
+            try
+            {
+                if (!texture.LoadImage(bytes, markNonReadable: false)) return null;
+                var raw = new RawPicture { Width = texture.width, Height = texture.height, Channels = 4 };
+                if (texture.format == TextureFormat.RGB24) raw.Channels = 3;
+                raw.AlphaFirst = texture.format == TextureFormat.ARGB32;
+                if (raw.Channels == 3 || raw.AlphaFirst || texture.format == TextureFormat.RGBA32)
+                {
+                    var from = texture.GetPixelData<byte>(0);
+                    raw.Pixels = scratch.Pixels(from.Length);
+                    from.CopyTo(raw.Pixels);
+                }
+                else raw.Pixels = Bytes(texture.GetPixels32());
+                return raw;
+            }
+            finally { UnityEngine.Object.Destroy(texture); }
+        }
+
+        /// <summary>
+        /// The everyday picture's mipmap levels, as <see cref="Load"/> makes them (letterboxed when it isn't card-shaped), but
+        /// starting at the smallest one at least <paramref name="shown"/> pixels tall: what a view that tall draws is the same,
+        /// and nothing bigger is uploaded. On the calling thread alone, with
+        /// <paramref name="scratch"/>'s buffers (<paramref name="raw"/>'s pixels are in them: the levels never are). Null when <paramref name="dropped"/> says nobody
+        /// wants it any more.
+        /// </summary>
+        internal static PictureLevels? MakeLevels(RawPicture raw, int shown, WorkerScratch scratch, Func<bool> dropped)
+        {
+            var (pixels, sw, sh, c) = (raw.Pixels, raw.Width, raw.Height, raw.Channels);
+            if (raw.AlphaFirst)
+                for (int i = 0; i + 3 < pixels.Length; i += 4)
+                    (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (pixels[i + 1], pixels[i + 2], pixels[i + 3], pixels[i]);
+            var (outW, outH) = BoxedSize(sw, sh);
+            if (outW != sw || outH != sh)
+            {
+                pixels = Boxed(pixels, sw, sh, c, outW, outH);
+                (sw, sh, c) = (outW, outH, 3);
+            }
+            if (dropped()) return null;
+            var (w, h) = EverydaySize(sw, sh);
+            int first = 0;
+            while (h >> (first + 1) >= Math.Max(1, shown)) first++;
+            pixels = Resize(pixels, sw, sh, w, h, c, alone: scratch, into: first > 0 ? scratch.Shrunk(w * h * c) : null);
+            var made = new PictureLevels { Width = Math.Max(1, w >> first), Height = Math.Max(1, h >> first), Channels = c };
+            if (first == 0 && pixels == raw.Pixels) pixels = (byte[])pixels.Clone(); // (the top level as it was decoded: out of the buffer)
+            foreach (var (_, mip) in Levels(pixels, w, h, c, first, alone: scratch))
+            {
+                if (dropped()) return null;
+                made.Levels.Add(mip);
+            }
+            return made;
+        }
+
+        /// <summary>The texture of <see cref="MakeLevels"/>'s levels (main thread): uncompressed, not kept on disk, marked when letterboxed.</summary>
+        internal static Texture2D Upload(PictureLevels made, string name, bool boxed)
+        {
+            var texture = new Texture2D(made.Width, made.Height, made.Channels == 3 ? TextureFormat.RGB24 : TextureFormat.RGBA32, true)
+                { name = boxed ? name + BoxedTag : name, filterMode = FilterMode.Trilinear };
+            for (int level = 0; level < made.Levels.Count; level++) texture.SetPixelData(made.Levels[level], level);
+            texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+            return texture;
+        }
+
+        /// <summary>The size of the card-shaped picture a picture is letterboxed onto (its own when it is card-shaped).</summary>
+        private static (int w, int h) BoxedSize(int w, int h)
+        {
+            float aspect = (float)w / h;
+            if (Mathf.Abs(aspect / CardArt.CardAspect - 1) <= 0.06f) return (w, h);
+            return aspect > CardArt.CardAspect ? (w, Mathf.RoundToInt(w / CardArt.CardAspect)) : (Mathf.RoundToInt(h * CardArt.CardAspect), h);
+        }
+
+        /// <summary>What shows beside a letterboxed picture.</summary>
+        private static readonly Color32 BoxEdge = new Color32(14, 15, 20, 255);
+
+        /// <summary>A picture in the middle of a card-shaped one, as <see cref="Decode"/> letterboxes it, in RGB.</summary>
+        private static byte[] Boxed(byte[] pixels, int w, int h, int c, int outW, int outH)
+        {
+            var boxed = new byte[outW * outH * 3];
+            for (int i = 0; i < boxed.Length; i += 3) (boxed[i], boxed[i + 1], boxed[i + 2]) = (BoxEdge.r, BoxEdge.g, BoxEdge.b);
+            int x0 = (outW - w) / 2, y0 = (outH - h) / 2;
+            for (int y = 0; y < h; y++)
+                for (int x = 0, from = y * w * c, to = ((y + y0) * outW + x0) * 3; x < w; x++, from += c, to += 3)
+                    (boxed[to], boxed[to + 1], boxed[to + 2]) = (pixels[from], pixels[from + 1], pixels[from + 2]);
+            return boxed;
+        }
+
+        /// <summary>Pixels as RGBA bytes.</summary>
+        private static byte[] Bytes(Color32[] px)
+        {
+            var bytes = new byte[px.Length * 4];
+            for (int i = 0; i < px.Length; i++) (bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]) = (px[i].r, px[i].g, px[i].b, px[i].a);
+            return bytes;
+        }
+
+        /// <summary>Runs a row's work for every row: over the cores, or (off the main thread) on this thread alone.</summary>
+        private static void Rows(int count, WorkerScratch? alone, Action<int> row)
+        {
+            if (alone == null) Parallel.For(0, count, row);
+            else for (int y = 0; y < count; y++) row(y);
+        }
+
         /// <summary>Unsharp mask: each value plus <paramref name="amount"/> times its difference from its 3x3 neighbourhood's mean.</summary>
-        private static void Sharpen(byte[] px, int w, int h, int c, float amount)
+        private static void Sharpen(byte[] px, int w, int h, int c, float amount, WorkerScratch? alone)
         {
             if (w < 3 || h < 3) return;
             int stride = w * c, k = (int)Math.Round(amount * 256);
             // Sums of each value and its neighbours across, then down (a value's neighbourhood is cut off at the edges).
-            var across = new int[px.Length];
-            Parallel.For(0, h, y =>
+            var across = alone?.Ints(px.Length) ?? new int[px.Length];
+            Rows(h, alone, y =>
             {
                 int row = y * stride;
                 for (int i = 0; i < stride; i++)
@@ -300,8 +482,8 @@ namespace YgoCampaign.Game
                     across[row + i] = sum;
                 }
             });
-            var src = (byte[])px.Clone();
-            Parallel.For(0, h, y =>
+            var src = alone?.Copy(px) ?? (byte[])px.Clone();
+            Rows(h, alone, y =>
             {
                 int row = y * stride, ny = (y > 0 ? 1 : 0) + 1 + (y < h - 1 ? 1 : 0);
                 for (int i = 0; i < stride; i++)
@@ -327,16 +509,17 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
-        /// Shrinks a picture by averaging the source area under each new pixel (one pass across, one down), rows spread over
-        /// the cores (each row on its own, so the result never depends on the threads).
+        /// Shrinks a picture by averaging the source area under each new pixel (one pass across, one down; into
+        /// <paramref name="into"/> if given), rows spread over
+        /// the cores, or on one thread (each row on its own, so the result never depends on the threads).
         /// </summary>
-        private static byte[] Shrink(byte[] src, int sw, int sh, int w, int h, int c)
+        private static byte[] Shrink(byte[] src, int sw, int sh, int w, int h, int c, WorkerScratch? alone, byte[]? into = null)
         {
             var (xStart, xWeights) = Taps(sw, w);
             var (yStart, yWeights) = Taps(sh, h);
             // Across: sw x sh -> w x sh, in 16.16 fixed point.
-            var mid = new int[w * sh * c];
-            Parallel.For(0, sh, y =>
+            var mid = alone?.Ints(w * sh * c) ?? new int[w * sh * c];
+            Rows(sh, alone, y =>
             {
                 int row = y * sw * c, outRow = y * w * c;
                 for (int x = 0; x < w; x++)
@@ -352,9 +535,9 @@ namespace YgoCampaign.Game
                 }
             });
             // Down: w x sh -> w x h.
-            var dst = new byte[w * h * c];
+            var dst = into ?? new byte[w * h * c];
             int stride = w * c;
-            Parallel.For(0, h, y =>
+            Rows(h, alone, y =>
             {
                 var weights = yWeights[y];
                 int s0 = yStart[y] * stride, o = y * stride;

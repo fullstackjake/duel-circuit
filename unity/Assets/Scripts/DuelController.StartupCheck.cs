@@ -40,7 +40,8 @@ namespace YgoCampaign.Game
     /// <item>With mutant "throwstep" (a step throws) the check runs <see cref="StartupFailCheck"/> instead: the failed launch's
     /// line, the exception logged once, the game held, and Esc quitting.</item>
     /// </list>
-    /// The check opens the title, as a player's launch does; it writes nothing outside its folder.
+    /// The check opens the title, as a player's launch does; it writes nothing outside its folder, but for filler pictures in a
+    /// fresh -mods folder, deleted again when the app quits (<see cref="WriteStartupFillers"/>).
     /// </summary>
     public sealed partial class DuelController
     {
@@ -280,7 +281,7 @@ namespace YgoCampaign.Game
         /// alternate frames through launch; Space goes down at the end of the frame launch finished in (so the title, opened in
         /// that frame, sees a fresh press on the next; a frame later when Down was still held, any-key needing all keys up first)
         /// and stays held until input opens by the 2 s fallback, then is let go. None of it may skip the title; a fresh press
-        /// once <see cref="InputReady"/> must (the keyboard reaches the title). On the frame after launch the pointer at the
+        /// once <see cref="InputReady"/>, and the launch wall's fill is recorded, must (the keyboard reaches the title). On the frame after launch the pointer at the
         /// window's middle must still land on the loading screen. Then <see cref="NothingHeld"/> with Caps Lock on (true) and
         /// with J down (false). (The main menu and PadFocus aren't on screen at launch, the title is: their gates are the
         /// same <see cref="InputOpen"/>, not driven here.)
@@ -329,6 +330,8 @@ namespace YgoCampaign.Game
             InputSystem.QueueStateEvent(kb, new KeyboardState());
             for (int i = 0; i < 3; i++) yield return null;
             int early = TitleScreen.DebugPresses;
+            // (The fresh press closes the title and stops its wall's fill: that fill is read first, JAK-199.)
+            yield return RecordLaunchFill();
             InputSystem.QueueStateEvent(kb, new KeyboardState(Key.Space));
             for (int i = 0; i < 3; i++) yield return null;
             InputSystem.QueueStateEvent(kb, new KeyboardState());
