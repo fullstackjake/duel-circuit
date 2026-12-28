@@ -67,6 +67,9 @@ namespace YgoCampaign.Game
                 // `-albummutant oldfit` (JAK-110): a tile name's words measured at scale 1, not at the size the screen draws them.
                 AlbumScreen.DebugOldFit = AlbumMutant == "oldfit";
                 if (AlbumScreen.DebugOldFit) Debug.Log("album check: MUTANT \"oldfit\" (a tile name's words measured at scale 1)");
+                // `-albummutant ruledfit` (JAK-114): a tile name's words must also fit at whole pixels, so names shrink too early.
+                AlbumScreen.DebugRuledFit = AlbumMutant == "ruledfit";
+                if (AlbumScreen.DebugRuledFit) Debug.Log("album check: MUTANT \"ruledfit\" (a tile name's words must also fit at whole pixels)");
                 if (AlbumMutant == "oldquote") Debug.Log("album check: MUTANT \"oldquote\" (the Find in packs rows expect the shelf price under the set's sink)");
             }
             yield return new WaitForSecondsRealtime(1.5f);
@@ -965,7 +968,8 @@ namespace YgoCampaign.Game
         /// longest word comes closest to the box's edge at the size the tile would draw it (measured at scale 1, so the same
         /// cards at every window size), 25 in all (one grid page, sorted by name). Rows: the text rule on the shot, and each
         /// tile's name under the text rule's own clip test. `-albummutant oldfit` (words measured at scale 1) must fail one
-        /// of them at 1280x800 and 1920x1080 and at 3456x2168.
+        /// of them at 1440x900; and JAK-114's row (no name smaller than it has to be), which `-albummutant ruledfit` must fail at
+        /// 1366x768.
         /// </summary>
         private IEnumerator AlbumLongNamesCheck(string folder, Action<string, bool> report)
         {
@@ -1016,8 +1020,9 @@ namespace YgoCampaign.Game
             ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-grid-long-names.png"));
             yield return TextRule("album-grid-long-names", Report);
             var names = album.DebugTileNameTexts;
-            // How the fit's measure (the text's own settings, scaleFactor = pixels per unit) and the text rule's (scale 1 at
-            // round(size x pixels per unit)) compare on these words: logged, so a size where they part is seen.
+            // How the words' widths as drawn (the text's own settings, which the fit and the text rule both measure with since
+            // JAK-114) compare with whole pixels at scale 1 (what the rule used to measure): logged, so a size where they part
+            // is seen, and a run there proves something.
             {
                 var gen = new TextGenerator();
                 float most = 0;
@@ -1033,16 +1038,37 @@ namespace YgoCampaign.Game
                     foreach (var word in System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
                     {
                         float a = gen.GetPreferredWidth(word, own) / ppu, b = gen.GetPreferredWidth(word, rule) / ppu;
-                        if (Mathf.Abs(a - b) > Mathf.Abs(most)) { most = a - b; mostAt = $"\"{word}\" at {t.fontSize}: {a:0.##} by the fit, {b:0.##} by the rule"; }
+                        if (Mathf.Abs(a - b) > Mathf.Abs(most)) { most = a - b; mostAt = $"\"{word}\" at {t.fontSize}: {a:0.##} as drawn, {b:0.##} at whole pixels"; }
                     }
                 }
-                Debug.Log($"album check: JAK-110 measures at {Screen.width}x{Screen.height} ({(names.Count > 0 ? names[0].pixelsPerUnit : 0):0.###} px a unit): the widest gap between the fit's and the rule's word widths {most:0.##}{(mostAt.Length > 0 ? " (" + mostAt + ")" : "")}");
+                Debug.Log($"album check: JAK-110 measures at {Screen.width}x{Screen.height} ({(names.Count > 0 ? names[0].pixelsPerUnit : 0):0.###} px a unit): the widest gap between the words' widths as drawn and at whole pixels {most:0.##}{(mostAt.Length > 0 ? " (" + mostAt + ")" : "")}");
             }
             var clipped = names.Select(t => (t, why: Clip(t))).Where(x => x.why != null).Select(x => $"\"{x.t.text}\" at {x.t.fontSize}: {x.why}").ToList();
             bool hasNamed = named.Count == 2 && named.All(k => names.Any(t => t.text.StartsWith(k.Name.Substring(0, 6))));
             Report($"{names.Count} grid tiles named with long single words ({set.Count} cards, Polymerization and Two-Pronged Attack among them: {hasNamed}; window {Screen.width}x{Screen.height}, "
                    + $"{(names.Count > 0 ? names[0].pixelsPerUnit : 0):0.###} px a unit): {clipped.Count} names clipped{(clipped.Count > 0 ? ": " + string.Join("; ", clipped.Take(4)) : "")}",
                 names.Count == set.Count && set.Count >= 20 && hasNamed && clipped.Count == 0);
+            // JAK-114: and no name is smaller than it has to be: one size up, a word or the wrapped lines no longer fit as drawn.
+            // (A name cut with "…" is at the floor because it fits at no size.)
+            {
+                var gen = new TextGenerator();
+                bool Fits(Text t, int fs)
+                {
+                    float ppu = t.pixelsPerUnit;
+                    var box = t.rectTransform.rect.size;
+                    var s = t.GetGenerationSettings(new Vector2(box.x, 0));
+                    s.resizeTextForBestFit = false; s.fontSize = fs; s.horizontalOverflow = HorizontalWrapMode.Wrap; s.verticalOverflow = VerticalWrapMode.Overflow;
+                    if (gen.GetPreferredHeight(t.text, s) / ppu > box.y + 1) return false;
+                    s = t.GetGenerationSettings(Vector2.zero);
+                    s.resizeTextForBestFit = false; s.fontSize = fs; s.horizontalOverflow = HorizontalWrapMode.Overflow; s.verticalOverflow = VerticalWrapMode.Overflow; s.richText = false;
+                    return System.Text.RegularExpressions.Regex.Replace(t.text, "<.*?>", "").Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                        .All(w => gen.GetPreferredWidth(w, s) / ppu <= box.x);
+                }
+                var shrunk = names.Where(t => t.fontSize < top && !t.text.Contains("…")).ToList();
+                var early = shrunk.Where(t => Fits(t, t.fontSize + 1)).Select(t => $"\"{t.text}\" at {t.fontSize}, fits at {t.fontSize + 1}").ToList();
+                Report($"JAK-114: no tile name is smaller than it has to be at {Screen.width}x{Screen.height} ({shrunk.Count} of {names.Count} shrunk and not cut): {early.Count} too small{(early.Count > 0 ? ": " + string.Join("; ", early.Take(4)) : "")}",
+                    names.Count == set.Count && early.Count == 0);
+            }
             album.DebugToggleGrid();
             yield return Frames(2);
             album.Close();

@@ -29,6 +29,17 @@ namespace YgoCampaign.Game
     {
         private const uint blueEyesCode = 89631139;
 
+        /// <summary>`-clickmutant &lt;name&gt;`: a fault put back so its row must fail ("stalefit": JAK-196).</summary>
+        private static string ClickMutant
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-clickmutant");
+                return at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
+            }
+        }
+
         private IEnumerator ClickCheck(string folder)
         {
             Directory.CreateDirectory(folder);
@@ -153,6 +164,51 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.8f); // the lists are found and settle
             Report("a list whose rows fit doesn't scroll (so it can't turn a press into a drag)", fitScroll.GetComponent<ScrollFit>()?.Off == true && !fitScroll.enabled);
             Report("a list that's longer than its view still scrolls", longScroll.enabled);
+            yield return FitLayoutRows();
+
+            // JAK-196: a text that changes in the very frame its list goes off as fitting is still laid out (the shop's card
+            // panel kept the last card's height), and one that outgrows the view then scrolls. The list goes off a few frames
+            // after its size last changed, so the change is tried after each of the first eight frames: one of them is that frame.
+            IEnumerator FitLayoutRows()
+            {
+                ScrollFit.DebugStaleFit = ClickMutant == "stalefit";
+                if (ClickMutant.Length > 0) Debug.Log($"click check: MUTANT \"{ClickMutant}\"");
+                var (content, scroll) = List("a text", new Vector2(520, -350), 0);
+                var text = Ui.Text(Ui.Rect("Words", content), "", 20, Color.white);
+                Destroy(text.gameObject); // (the text is the content itself, as in the shop's panel)
+                var words = content.gameObject.AddComponent<Text>();
+                words.font = text.font;
+                words.fontSize = 20;
+                words.verticalOverflow = VerticalWrapMode.Overflow;
+                content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                string Lines(int n) => string.Join("\n", Enumerable.Range(1, n).Select(i => "line " + i));
+                words.text = Lines(2);
+                yield return new WaitForSecondsRealtime(0.8f); // ScrollFit is added
+                var fit = scroll.GetComponent<ScrollFit>();
+                var stale = new List<string>();
+                int offAtChange = 0;
+                foreach (var (lines, what) in new[] { (7, "7 lines, fitting"), (40, "40 lines, longer than the view") })
+                    for (int wait = 1; wait <= 8; wait++)
+                    {
+                        words.text = Lines(3);
+                        yield return Frames(8);
+                        words.text = Lines(4); // a new size: the list is on again, and counts its frames to off
+                        yield return Frames(wait);
+                        bool onBefore = scroll.enabled;
+                        words.text = Lines(lines);
+                        yield return new WaitForEndOfFrame();
+                        if (onBefore && !scroll.enabled) offAtChange++;
+                        yield return Frames(8);
+                        float have = content.rect.height, want = words.preferredHeight;
+                        bool scrolls = lines < 40 || scroll.enabled;
+                        if (Mathf.Abs(have - want) > 1 || !scrolls) stale.Add($"{what}, changed {wait} frames after the last: {have:0} high for {want:0}{(scrolls ? "" : ", and it can't scroll")}");
+                    }
+                Report($"a text changed in the frame its list goes off is laid out again, and scrolls if it's longer than the view ({offAtChange} of 16 changes met that frame; wrong: {(stale.Count == 0 ? "none" : string.Join("; ", stale))})",
+                    fit != null && offAtChange >= 2 && stale.Count == 0);
+                ScrollFit.DebugStaleFit = false;
+                Destroy(scroll.gameObject);
+                yield return null;
+            }
 
             // 0, 4 and 7 points: 0, 8 and 14 pixels on Retina.
             var moves = new[] { 0, Mathf.RoundToInt(4 * ppp), Mathf.RoundToInt(7 * ppp) };
@@ -197,13 +253,20 @@ namespace YgoCampaign.Game
                 var card = new Ygo.Engine.Protocol.CardRef(blueEyesCode, 0, Location.MZone, 1);
                 ChoiceSet Set() => new ChoiceSet { Mode = ChoiceMode.Incremental, Prompt = null!, Choices = { new Choice { Label = "A", Card = card } } };
                 var one = Set();
+                // On a clock of the check's own (JAK-81): on the real one, a frame over 100 ms failed the row, not the guard.
+                float now = Time.realtimeSinceStartup + 10; // past any click before
+                ClickGuard.DebugClock = () => now;
                 bool taken = !ClickGuard.Repeat(one, 0), again = ClickGuard.Repeat(Set(), 0);
-                yield return new WaitForSecondsRealtime(0.15f);
+                now += 0.15f;
                 bool stillAgain = ClickGuard.Repeat(Set(), 0); // 150 ms after the taken click: dropped, and the window not stretched
-                yield return new WaitForSecondsRealtime(0.15f);
-                bool later = !ClickGuard.Repeat(Set(), 0); // 300 ms after the taken click: a new click
-                Report("the same card picked again in a new decision within 250 ms is dropped; the dropped repeats don't stretch the window",
-                    taken && again && stillAgain && later);
+                now += 0.09f;
+                bool lastMoment = ClickGuard.Repeat(Set(), 0); // 240 ms: still dropped
+                now += 0.02f;
+                bool later = !ClickGuard.Repeat(Set(), 0); // 260 ms after the taken click: a new click
+                ClickGuard.DebugClock = null;
+                ClickGuard.Forget();
+                Report($"the same card picked again in a new decision within 250 ms is dropped; the dropped repeats don't stretch the window (0 ms taken {taken}, 0 ms dropped {again}, 150 ms dropped {stillAgain}, 240 ms dropped {lastMoment}, 260 ms taken {later})",
+                    taken && again && stillAgain && lastMoment && later);
             }
 
             // ---- 2. A duel: hand cards, a press across a redraw, the cover watch ------------------------------------------
