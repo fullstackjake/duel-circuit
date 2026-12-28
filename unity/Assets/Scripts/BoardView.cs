@@ -105,6 +105,8 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the title drawn on your plate now ("" none).</summary>
         public string DebugPlateTitle => _plateTitle != null ? _plateTitle.text : "";
+        /// <summary>For checks: your title's strip (its dark back) on screen; zero size when none is worn.</summary>
+        public Rect DebugPlateTitleRect => _plateTitle != null && _plateTitle.transform.parent is RectTransform box ? ScreenRect(box) : default;
         /// <summary>For checks: whether a seat's plate has a character's portrait placed (its base image, as the mood light uses).</summary>
         public bool DebugPortraitPlaced(int player) => _portraitBase[player] != null;
         private Text? _plateTitle;
@@ -245,11 +247,14 @@ namespace YgoCampaign.Game
                     {
                         var at = MonsterZone(p, z);
                         // A lesson's pointer framing this card would hide the numbers (it's drawn over effects): beside it.
-                        if (_pointer != null && _pointer.gameObject.activeInHierarchy && Vector2.Distance(_pointer.anchoredPosition, at) < 30)
-                            at += new Vector2(CardView.FieldSize.x / 2 + 82, -30);
+                        bool beside = _pointer != null && _pointer.gameObject.activeInHierarchy && Vector2.Distance(_pointer.anchoredPosition, at) < 30;
+                        if (beside) at += new Vector2(CardView.FieldSize.x / 2 + 82, -30);
                         int da = m.Attack - was.atk, dd = m.Defense - was.def;
-                        if (da != 0) Fx.Floater(at + new Vector2(0, 8), $"{(da > 0 ? "+" : "")}{da} ATK", da > 0 ? Ui.Hex("#6FC3FF") : Ui.Hex("#FF7070"));
-                        if (dd != 0 && (m.Type & CardType.Link) == 0) Fx.Floater(at - new Vector2(0, 22), $"{(dd > 0 ? "+" : "")}{dd} DEF", dd > 0 ? Ui.Hex("#6FC3FF") : Ui.Hex("#FF7070"));
+                        bool def = dd != 0 && (m.Type & CardType.Link) == 0;
+                        // On the card's picture as it is drawn, riding it while it attacks (JAK-192): ATK over DEF when both change.
+                        int owner = beside ? -1 : p;
+                        if (da != 0) Fx.Floater(at + new Vector2(0, 8), $"{(da > 0 ? "+" : "")}{da} ATK", da > 0 ? Ui.Hex("#6FC3FF") : Ui.Hex("#FF7070"), owner, z, def ? 1 : 0, def ? 2 : 1);
+                        if (def) Fx.Floater(at - new Vector2(0, 22), $"{(dd > 0 ? "+" : "")}{dd} DEF", dd > 0 ? Ui.Hex("#6FC3FF") : Ui.Hex("#FF7070"), owner, z, 0, da != 0 ? 2 : 1);
                     }
                     _stats[key] = (m.Code, m.Attack, m.Defense);
                 }

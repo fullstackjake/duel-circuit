@@ -841,6 +841,49 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>What a text draws on screen: its glyphs grown by its Outline and Shadow (scaled as it is).</summary>
+        /// <summary>For checks: what a text draws (glyphs, outline, shadow) as the quad it is on screen, turned with it (corners in
+        /// order); its rect's when it has no glyphs yet.</summary>
+        internal static Vector2[] DrawnQuad(Text text)
+        {
+            var t = text.rectTransform;
+            var verts = text.cachedTextGenerator.verts;
+            Rect local;
+            if (verts.Count == 0) local = t.rect;
+            else
+            {
+                float unit = 1f / Mathf.Max(0.0001f, text.pixelsPerUnit);
+                Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+                foreach (var v in verts)
+                {
+                    Vector2 p = v.position * unit;
+                    min = Vector2.Min(min, p);
+                    max = Vector2.Max(max, p);
+                }
+                var (l, r, d, u) = EffectReach(text);
+                local = Rect.MinMaxRect(min.x - l, min.y - d, max.x + r, max.y + u);
+            }
+            var quad = new[] { new Vector2(local.xMin, local.yMin), new Vector2(local.xMax, local.yMin), new Vector2(local.xMax, local.yMax), new Vector2(local.xMin, local.yMax) };
+            for (int i = 0; i < 4; i++) quad[i] = t.TransformPoint(quad[i]);
+            return quad;
+        }
+
+        /// <summary>For checks: true when two convex quads on screen (corners in order) overlap (separating axes).</summary>
+        internal static bool QuadsOverlap(Vector2[] a, Vector2[] b)
+        {
+            if (a.Length < 3 || b.Length < 3) return false;
+            foreach (var poly in new[] { a, b })
+                for (int i = 0; i < poly.Length; i++)
+                {
+                    var e = poly[(i + 1) % poly.Length] - poly[i];
+                    var axis = new Vector2(-e.y, e.x);
+                    float aMin = float.MaxValue, aMax = float.MinValue, bMin = float.MaxValue, bMax = float.MinValue;
+                    foreach (var p in a) { float d = Vector2.Dot(p, axis); aMin = Mathf.Min(aMin, d); aMax = Mathf.Max(aMax, d); }
+                    foreach (var p in b) { float d = Vector2.Dot(p, axis); bMin = Mathf.Min(bMin, d); bMax = Mathf.Max(bMax, d); }
+                    if (aMax <= bMin || bMax <= aMin) return false;
+                }
+            return true;
+        }
+
         internal static Rect DrawnRect(Text text)
         {
             var g = GlyphRect(text);
@@ -868,7 +911,7 @@ namespace YgoCampaign.Game
             why = HitReason(p, kind, why);
             _hitSerial[p]++;
             var color = kind == DuelEventKind.Recover ? Ui.Hex("#7CE38B") : kind == DuelEventKind.Cost ? Ui.Hex("#FFB347") : Ui.Hex("#FF4D4D");
-            // 44 to 110 by the damage (`hesmallnumber`: a check's mutant keeps the old 44 to 62).
+            // 44 to 84 by the damage (`hesmallnumber`: a check's mutant keeps the old 44 to 62).
             int size = DebugStage1Mutant == "hesmallnumber"
                 ? (kind == DuelEventKind.Damage ? Mathf.RoundToInt(Mathf.Lerp(44, 62, Mathf.Clamp01(amount / 4000f))) : 44)
                 : HitTiming.NumberSize(kind, amount);
@@ -899,7 +942,7 @@ namespace YgoCampaign.Game
             {
                 Player = p, Rt = rt, Text = text, Start = Time.unscaledTime, Duration = HitEnd * Mathf.Max(0.05f, tempo),
                 Size = size, Amount = amount, Kind = kind, Why = why, Glyphs = glyphs, Reach = EffectReach(text), Lane = lane,
-                Birth = L(HitBirth.x, HitBirth.y),
+                Birth = DebugStage1Mutant == "heface" ? L(HitBirth.x, 150) : L(HitBirth.x, HitBirth.y), // (`heface`: a check's mutant, born at JAK-98's y 150, over the face)
             };
             _hits.Add(hit);
             _arrow.HideReadout(); // the prediction is over: the number is the news (A7)
@@ -912,8 +955,9 @@ namespace YgoCampaign.Game
             StepHit(hit, Time.unscaledTime); // on screen this frame, in place
         }
 
-        /// <summary>Where a hit's number is born (plate.js top-left units): over the portrait's lower half, clear of the divider.</summary>
-        private static readonly Vector2 HitBirth = new Vector2(196, 150);
+        /// <summary>Where a hit's number is born (plate.js top-left units): low on the portrait, under the face and clear of the
+        /// divider (JAK-192: y 180, was 150; HE-3 keeps its drawn box below the face zone, plate y 135).</summary>
+        private static readonly Vector2 HitBirth = new Vector2(196, 180);
 
         /// <summary>A text's glyphs about its pivot at scale 1 (plate units), laid out once, as the text draws it.</summary>
         private static Rect GlyphBox(Text text)
@@ -1041,7 +1085,8 @@ namespace YgoCampaign.Game
             float scale = 1, fly = 0;
             if (!calm)
             {
-                if (u < HitPop) scale = Mathf.LerpUnclamped(hit.Lane ? 1.5f : 1.2f, 1f, EaseOutBack(u / HitPop));
+                // `hepeak`: a check's mutant pops the plate's number from 1.5 (born at its place, its peak into the face zone).
+                if (u < HitPop) scale = Mathf.LerpUnclamped(hit.Lane || DebugStage1Mutant == "hepeak" ? 1.5f : 1.2f, 1f, EaseOutBack(u / HitPop));
                 else if (u > HitHold && !hit.Lethal) // (the final blow's number fades where it stands, below)
                 {
                     float k = Mathf.Clamp01((u - HitHold) / (HitEnd - HitHold));
@@ -1074,7 +1119,7 @@ namespace YgoCampaign.Game
                 hit.Rt.localScale = Vector3.one * scale;
                 return;
             }
-            // Its glyphs' centre: born at (196, 150), then to the chip's amount (read each frame: the chip moves as the LP rolls).
+            // Its glyphs' centre: born at (196, 180), then to the chip's amount (read each frame: the chip moves as the LP rolls).
             var to = ChipAmountAt(hit.Player);
             var at = Vector2.Lerp(hit.Birth, to, fly);
             if (fly > 0) at.x = Mathf.Max(at.x, ClearOfLp(hit, at, scale)); // never into the rolling LP number (JAK-188)

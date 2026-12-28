@@ -9,7 +9,7 @@ namespace YgoCampaign.Game
     {
         public const float StopSmall = 0.06f, StopLarge = 0.14f, StopFinal = 0.25f;
         public const int StopSmallAt = 500, StopLargeAt = 3000;
-        public const int NumberMin = 44, NumberMax = 110;
+        public const int NumberMin = 44, NumberMax = 84; // JAK-192: capped at 84 (was 110), so the face stays readable
         public const float NumberWidthMax = 330f;
         public const float FlashMin = 0.15f, FlashMax = 0.45f, FlashGentleMax = 0.25f, FinalFlash = 0.45f;
         public const float FlashWindow = 1.0f, FlashGentleGap = 0.4f, FlashSlot = 0.05f;
@@ -30,7 +30,7 @@ namespace YgoCampaign.Game
         public static float Stop(int damage, bool lethal) =>
             lethal ? StopFinal : StopSmall + (StopLarge - StopSmall) * Mathf.Clamp01((damage - StopSmallAt) / (float)(StopLargeAt - StopSmallAt));
 
-        /// <summary>Section 3.3: round(44 + 66 x Weight) for Damage; 44 for Cost and Recover.</summary>
+        /// <summary>Section 3.3 (JAK-192): round(44 + 40 x Weight) for Damage; 44 for Cost and Recover.</summary>
         public static int NumberSize(DuelEventKind kind, int amount) =>
             kind == DuelEventKind.Damage ? Mathf.RoundToInt(NumberMin + (NumberMax - NumberMin) * Weight(amount)) : NumberMin;
 
