@@ -331,7 +331,19 @@ namespace Ygo.Engine.Scratch
             return true;
         }
 
-        /// <summary>DuelRunner calls it when its duel finishes: the duel's lanes go (rented ones as they come back).</summary>
+        /// <summary>How many lanes a duel holds now; 0 when it never had a pool. Makes none (for checks).</summary>
+        public static int LanesOf(ResponseLog log)
+        {
+            ScratchPool? pool;
+            lock (Global)
+                if (!Pools.TryGetValue(log, out pool)) return 0;
+            return pool!.Lanes;
+        }
+
+        /// <summary>
+        /// The duel's lanes go (rented ones as they come back). DuelRunner calls it when its duel finishes; whoever drops a duel
+        /// before its end calls it too (the app's DuelController.DropDuel).
+        /// </summary>
         public static void Release(ResponseLog log)
         {
             ScratchPool? pool;
