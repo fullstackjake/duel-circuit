@@ -1177,6 +1177,7 @@ namespace YgoCampaign.Game
             var key = new Vector4(Mathf.Round(p * 1000) / 1000, size.x, size.y, t.text.Length > 0 ? 1 : 0);
             if (!force && key == _key) return;
             _key = key;
+            if (_opened) { t.verticalOverflow = VerticalWrapMode.Truncate; _opened = false; }
             // Best fit sets text in whole pixels: the least size whose whole pixels are still the floor.
             int least = Mathf.Max(LeastFor(p, FloorPx), MinSize);
             Least = least;
@@ -1201,8 +1202,49 @@ namespace YgoCampaign.Game
             t.resizeTextMinSize = least;
             t.resizeTextMaxSize = Mathf.Max(Max, least);
             t.fontSize = Mathf.Max(Max, least);
-            if (Cut) Ui.OneLine(t, least);
+            if (Cut)
+            {
+                Ui.OneLine(t, least);
+                if (!DebugWidthOnly && !FitHeight(t, least) && tall) { t.verticalOverflow = VerticalWrapMode.Overflow; _opened = true; }
+            }
             _shown = t.text;
+        }
+
+        /// <summary>For checks (`-albummutant widthonly`): a cut text fitted by its width alone, as before JAK-210.</summary>
+        internal static bool DebugWidthOnly;
+
+        /// <summary>The box was within the half unit <see cref="Refit"/> allows but still dropped the line at its least size: drawn over it.</summary>
+        private bool _opened;
+
+        private static readonly TextGenerator BoxGen = new TextGenerator(), OpenGen = new TextGenerator();
+
+        /// <summary>
+        /// Shrinks a one-line text, down to <paramref name="least"/>, until its box drops none of it (JAK-210): Ui.OneLine fits the
+        /// width only, and a line a fraction taller than its box is dropped whole (a slab's "GEM MINT" at 1440x900). Judged with
+        /// the text's own settings, as the screen draws it. False when its box still drops some of it at <paramref name="least"/>.
+        /// </summary>
+        private static bool FitHeight(Text t, int least)
+        {
+            if (t.verticalOverflow != VerticalWrapMode.Truncate) return true;
+            var size = t.rectTransform.rect.size;
+            if (size.x <= 0 || size.y <= 0) return true;
+            for (; ; t.fontSize--)
+            {
+                var settings = t.GetGenerationSettings(size);
+                BoxGen.Populate(t.text, settings);
+                settings.verticalOverflow = VerticalWrapMode.Overflow;
+                OpenGen.Populate(t.text, settings);
+                if (Drawn(BoxGen) >= Drawn(OpenGen)) return true;
+                if (t.fontSize <= least) return false;
+            }
+        }
+
+        private static int Drawn(TextGenerator gen)
+        {
+            int n = 0;
+            var chars = gen.characters;
+            for (int i = 0; i < chars.Count; i++) if (chars[i].charWidth > 0) n++;
+            return n;
         }
     }
 }
