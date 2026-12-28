@@ -212,3 +212,7 @@ recommended, 3-5 at their defaults) applied to the data, except Dumpster Row (be
 - **Not done:** the app check rows S3-9, HE-2b and the watched-duel step pick a character with `Skill < 0.9` and find
   none now (fixed in files this stage doesn't own); new weaker "first night" decks (decision 1, its own ticket); the
   Expert, Fall Format and Master Tag Cups and Seraph's tag beyond stage 2's seed 1.
+
+**Decided (owner, 2026-12-28): the Back Alley.** Dumpster Row and the Basement Game stay as they measure at full
+strength (best deck / starter against the regulars: 47 / 22 and 36 / 17, from 66 / 37 and 56 / 36). Accepted as is; no
+follow-up ticket. The Black Market is unchanged within noise.
