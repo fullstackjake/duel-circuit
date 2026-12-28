@@ -5,9 +5,9 @@ aggression: 0.3
 caution: 0.7
 patience: 0.75
 spending: 0.4
-skill: 0.82
-decks: goat-control
-intro: Four little goats, one long game. Get comfortable.
+skill: 1.0
+decks: goat-control, stall-burn
+intro: One quiet flock, one long game. Get comfortable.
 win: Every resource you had, I had one more.
 lose: A cleaner game than mine. I respect it.
 partner: Partners, then. Pour the tea. We'll be here a while, and that's how we win.

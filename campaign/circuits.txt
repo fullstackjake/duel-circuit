@@ -13,7 +13,7 @@
 #   finalline: <text>          the last match's character says it before the circuit's deciding duel (100 characters at
 #                              most, no #); without one the row and the versus show the intro
 #   ngplus: <N> <deck>         the Champion's Circuit (a New Game+ lap after the Gauntlet): match N (1-based) plays this
-#                              deck at full strength instead of its own. Tag Cups: ngplus: <N> <lead deck> + <partner deck>.
+#                              deck instead of its own. Tag Cups: ngplus: <N> <lead deck> + <partner deck>.
 #                              A deck may be followed by | nolimits <deck> <pilot>: that No Limits deck instead, once you've
 #                              beaten the pilot's build at the No Limits table
 #   ngfinalline: <text>        the last match's character says it in a champion lap, in place of finalline: (100 characters
@@ -21,8 +21,10 @@
 #   ngline: <band> | <text>    a line any character in that band can say in a champion lap (two per band, at most 100
 #                              characters, no #); put them at the top, before the first circuit
 # Bands follow measured deck strength (campaign/deck-ratings.txt: bot vs bot Elo), not release year; each circuit
-# groups decks from nearby years. The opponents' skill also rises band by band. The late bands (Expert, Master,
-# Gauntlet) pay more per win and bigger prizes, plus Card Tokens per clear: by then a player needs several top decks.
+# groups decks from nearby years. Every CPU plays at full strength (a profile's skill: line is not read here): a match
+# is as hard as its deck, so a match is made easier by a swap to a weaker deck, with its was: line. The late bands
+# (Expert, Master, Gauntlet) pay more per win and bigger prizes, plus Card Tokens per clear: by then a player needs
+# several top decks.
 # The Gauntlet brings back four of the strongest decks (not the Houston bosses just beaten) so the finale is hardest.
 
 ngline: Beginner | I heard the champion signs up here. I built something just for you.
@@ -47,12 +49,14 @@ blurb: Friendly duels at the local card shop. Everyone starts here.
 prize: 600
 finalline: Okay. Last match of the circuit. I already wrote WIN on the next page. In pen.
 match: rookie-ryo classic
-match: brask warriors
-match: rookie-ryo warriors
+match: brask fury-from-the-deep
+match: rookie-ryo classic-2011
+was: 2 brask warriors
+was: 3 rookie-ryo warriors
 ngplus: 1 radiant-typhoon
 ngplus: 2 k9-vanquish-soul
 ngplus: 3 thunder-dragon
-ngfinalline: I rebuilt my whole deck, champion! Dragons, this time. The notebook has a brand-new chapter on you.
+ngfinalline: I rebuilt my whole deck, champion! Thunder, this time. The notebook has a brand-new chapter on you.
 
 circuit: Rookie Cup
 band: Beginner
@@ -60,9 +64,11 @@ era: 2005
 blurb: The shop's weekly tournament. Some regulars take it seriously.
 prize: 800
 finalline: I saved my best parts for the last machine of the night. Wind it up!
-match: brask gadgets
+match: brask fury-from-the-deep
 match: old-gus classic
-match: tink gadgets
+match: tink synchron-extreme
+was: 1 brask gadgets
+was: 3 tink gadgets
 ngplus: 1 radiant-typhoon
 ngplus: 2 thunder-dragon
 ngplus: 3 spright
@@ -74,9 +80,11 @@ era: 2005
 blurb: Duelists from the whole town, and a few from out of it.
 prize: 1000
 finalline: I hate waiting. I've been waiting for this one since your first night.
-match: old-gus zombies
+match: old-gus classic-2011
 match: tink stall-burn
-match: vera warriors
+match: vera classic
+was: 1 old-gus zombies
+was: 3 vera warriors
 ngplus: 1 spright
 ngplus: 2 radiant-typhoon
 ngplus: 3 mitsurugi
@@ -88,9 +96,11 @@ era: 2005
 blurb: Win here and the regional circuit opens up.
 prize: 1200
 finalline: One more lecture between you and the regional circuit. I'm told I run long.
-match: vera zombies
-match: tink gadgets
+match: vera dinosaurs-rage
+match: tink synchron-extreme
 match: hollis stall-burn
+was: 1 vera zombies
+was: 2 tink gadgets
 ngplus: 1 k9-vanquish-soul
 ngplus: 2 thunder-dragon
 ngplus: 3 light-and-darkness
@@ -206,30 +216,38 @@ circuit: Golden Age Championship
 band: Advanced
 era: 2019
 banlist: TCG October 2019
-blurb: Yata-Lock, Goat Control, Plant Synchro and the Dragon Rulers: decks from 2004 to 2013.
+blurb: Blue-Eyes, a stall wall, Junk Synchrons and Blue-Eyes reborn: decks from 2005 to 2015.
 prize: 2600
-finalline: Golden Age, last match. I've won it in four elements. Pick the one you'd like to lose to.
-match: chaos-yata chaos-yata
-match: goat-control goat-control
-match: plant-synchro plant-synchro
-match: dragon-ruler dragon-ruler
+finalline: Golden Age, last match. I've won it with every dragon I own. Pick one to lose to.
+match: chaos-yata classic
+match: goat-control stall-burn
+match: plant-synchro synchron-extreme
+match: dragon-ruler classic-2011
+was: 1 chaos-yata chaos-yata
+was: 2 goat-control goat-control
+was: 3 plant-synchro plant-synchro
+was: 4 dragon-ruler dragon-ruler
 ngplus: 1 dark-magician-chaos-ritual
 ngplus: 2 light-and-darkness
 ngplus: 3 mitsurugi
 ngplus: 4 branded-despia
-ngfinalline: You beat the Rulers once. I came back with fire you've never met. Pick your element, champion.
+ngfinalline: You beat my dragons once. I came back with fire you've never met. Pick your poison, champion.
 
 circuit: Control Kings Cup
 band: Advanced
 era: 2019
 banlist: TCG October 2019
-blurb: HAT, Satellarknight, ABC and True Draco: decks from 2014 to 2017.
+blurb: Altergeist, the Sanctuary in the Sky, Geargia and the Undead Legion: decks from 2005 to 2018.
 prize: 2800
 finalline: Three kings fell to reach me. I won't even stand up.
-match: hat hat
-match: satellarknight satellarknight
-match: abc abc
-match: true-draco true-draco
+match: hat altergeist
+match: satellarknight lost-sanctuary
+match: abc geargia
+match: true-draco zombies
+was: 1 hat hat
+was: 2 satellarknight satellarknight
+was: 3 abc abc
+was: 4 true-draco true-draco
 ngplus: 1 mitsurugi
 ngplus: 2 light-and-darkness
 ngplus: 3 dark-magician-chaos-ritual
@@ -240,13 +258,17 @@ circuit: Hybrid Engines Invitational
 band: Advanced
 era: 2019
 banlist: TCG October 2019
-blurb: Orcust, Tri-Brigade, Exosister and Unchained: decks from 2019 to 2023.
+blurb: Spellcasters, Dinosaurs, Lightsworn and Salamangreat: decks from 2005 to 2019.
 prize: 3000
 finalline: Everything I had, I broke to get here. One thing left to break. Guess what it is.
-match: orcust orcust
-match: tri-brigade tri-brigade
-match: exosister exosister
-match: unchained unchained
+match: orcust spellcasters-command
+match: tri-brigade dinosaurs-rage
+match: exosister lightsworn
+match: unchained salamangreat
+was: 1 orcust orcust
+was: 2 tri-brigade tri-brigade
+was: 3 exosister exosister
+was: 4 unchained unchained
 ngplus: 1 dark-magician-chaos-ritual
 ngplus: 2 kashtira
 ngplus: 3 mitsurugi
@@ -413,8 +435,8 @@ tagcup: Card Shop Tag Night
 after: Rookie Cup
 blurb: Friday nights at the shop are for tag duels. Bring a friend.
 prize: 900
-tag: brask warriors + tink gadgets
-tag: old-gus classic + rookie-ryo warriors
+tag: brask fury-from-the-deep + tink synchron-extreme
+tag: old-gus classic + rookie-ryo classic-2011
 tag: vera warriors + hollis stall-burn
 ngplus: 1 k9-vanquish-soul + spright
 ngplus: 2 thunder-dragon + bystial-dragon-link
@@ -446,9 +468,9 @@ tagcup: Advanced Tag Cup
 after: Golden Age Championship
 blurb: Champions of their eras, teamed up across the years.
 prize: 3800
-tag: goat-control goat-control + dragon-ruler dragon-ruler
-tag: hat hat + true-draco true-draco
-tag: orcust orcust + tri-brigade tri-brigade
+tag: goat-control goat-control + dragon-ruler classic-2011
+tag: satellarknight satellarknight + true-draco true-draco
+tag: orcust spellcasters-command + tri-brigade tri-brigade
 ngplus: 1 light-and-darkness + branded-despia
 ngplus: 2 kashtira + mitsurugi
 ngplus: 3 dark-magician-chaos-ritual + k9-vanquish-soul

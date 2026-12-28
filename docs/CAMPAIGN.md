@@ -138,7 +138,9 @@ Gauntlet at the top.
   (cleared). Click a node to see its matches.
 - Tag Cups branch off the circuit that opens them.
 - Each band opens newer sets in the Card Shop.
-- The duelists get stronger band by band. The bands follow how strong the decks are, not the year they're from.
+- The decks get stronger band by band. The bands follow how strong the decks are, not the year they're from.
+- Every duelist, partner and table plays at full strength, everywhere in the game. An easy match is easy because of the
+  deck the duelist brings, never because the duelist plays badly.
 
 **DP for each duel:**
 - A win pays DP. Later circuits pay more.
@@ -1542,7 +1544,7 @@ In a champion lap:
 - Every circuit match and every Tag Cup match plays one of **18 stronger decks**, from the top of the game's deck ratings.
   The same duelist sits in the same place with the same boss music; only the deck changes. A few duelists already played
   one of these decks and keep it.
-- **Every duelist plays at full strength**, the Beginner circuits' too. The duelist's profile doesn't change: the Library,
+- **Every duelist plays at full strength**, as on the first lap. The duelist's profile doesn't change: the Library,
   guests and the Ladder are as before.
 - The lap climbs again. The Beginner circuits bring the softest of the 18 decks, the Gauntlet the hardest.
 - The versus screen and the **Scout** button show the deck you'll actually face, and so do the stars on its row. Each

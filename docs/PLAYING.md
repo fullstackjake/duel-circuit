@@ -42,7 +42,8 @@ no picture; see [CARD-PICTURES.md](CARD-PICTURES.md)). The big card on the right
 have a campaign. Before that it is one of the starter decks' cards: a card with a picture if you have one, else a plain
 card. It tilts as you move the mouse.
 
-In this guide, **CPU duelists** are the computer players.
+In this guide, **CPU duelists** are the computer players. Every CPU duelist, partner included, plays at full strength:
+an early opponent is easy because of the deck they bring, not because they play badly.
 
 ## Playing a duel
 
@@ -1701,7 +1702,8 @@ ones most likely to affect you.
 
 - **No Limits** in the Back Alley is locked ("Coming soon").
 - Two Back Alley opponents aren't in the game yet.
-- Difficulty isn't tuned yet. The early circuits are easy.
+- Difficulty is tuned by deck, and only roughly. The early circuits are easy; the Beginner Circuit and the Rookie Cup are
+  a little harder than before, now that every CPU plays at full strength.
 - Every duel uses today's game rules (Master Rule 5). Historic formats use their old ban list, but not their old game
   rules.
 - Don't open your save in an older version of the game: it can lose the parts it doesn't know. Copy your `mods` folder

@@ -5,7 +5,7 @@ aggression: 0.65
 caution: 0.4
 patience: 0.45
 spending: 0.6
-skill: 0.92
+skill: 1.0
 decks: dracotail
 intro: My dragons fuse faster than you can blink. Even on your turn.
 win: Good dragons. Who's hungry?

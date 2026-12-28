@@ -5,8 +5,8 @@ aggression: 0.95
 caution: 0.05
 patience: 0.3
 spending: 0.75
-skill: 0.85
-decks: warriors, classic
+skill: 1.0
+decks: warriors, classic, dinosaurs-rage
 intro: I run traps. I just never wait for them. Hit me if you can.
 rematch: Round two. Same plan: hit you until you fall.
 win: Pressure wins duels. Remember that.

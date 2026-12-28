@@ -5,8 +5,8 @@ aggression: 0.8
 caution: 0.15
 patience: 0.1
 spending: 0.9
-skill: 0.3
-decks: classic, warriors
+skill: 1.0
+decks: classic, warriors, classic-2011
 intro: My first real duel! I've been practicing all week!
 rematch: Round two! New deck, same me!
 win: I did it! Wait till everyone hears about this!

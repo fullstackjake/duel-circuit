@@ -12,9 +12,9 @@
 #                              beaten in an earlier cycle pays the rematch rate. "once" stays allowed and changes nothing now.
 #                              Paid is kept as guestprize:<character> (tag: guestprizetag:<character>) in the save's unlocks.
 
-guest: ines goat-control + old-gus stall-burn
+guest: ines stall-burn + old-gus classic
 unlock: lessons
-# One on one right after the lessons; the tag duel (her and Gus, goat control and stall burn) waits for Tag Night.
+# One on one right after the lessons; the tag duel (her and Gus, stall burn and Gus's dragons) waits for Tag Night.
 tagunlock: cup:Card Shop Tag Night
 blurb: Gus's old rival from the shop's first tournaments. She heard he's teaching again.
 prize: 1500

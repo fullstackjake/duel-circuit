@@ -326,6 +326,7 @@ public static class ClimbTest
         }
 
         // 9. Deck strength: the fixed lines, unrated decks, mean and strongest, and "Best after".
+        // (1300, not 1401: since JAK-186 the Beginner band plays older decks, its mean is 1299, so 1401 is best after Intermediate.)
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName), Path.Combine(root, "campaign", DeckRatings.PeakFileName));
         var lines = new (double elo, int stars)[] { (1349.9, 1), (1350, 2), (1499, 2), (1500, 3), (1649, 3), (1650, 4), (1799, 4), (1800, 5), (900, 1), (2400, 5) };
         var bands = circuits.All.Select(c => c.Band).Distinct().ToList();
@@ -335,13 +336,13 @@ public static class ClimbTest
         Check($"9. stars: {string.Join(", ", lines.Select(l => $"{l.elo} -> {DeckStrength.Stars(l.elo)}"))}; unrated -> {DeckStrength.StarsFor(ratings, fake)}; "
               + $"warriors {DeckStrength.StarsFor(ratings, "warriors")}, warriors+synchron mean {DeckStrength.Elo(ratings, pair, false):0} -> {DeckStrength.StarsFor(ratings, pair)}; "
               + $"band means {string.Join(", ", bands.Select(b => $"{b} {DeckStrength.BandMean(circuits, ratings, b):0}"))}; best after: 1768 {DeckStrength.BestAfterBand(circuits, ratings, 1768)}, "
-              + $"1401 {DeckStrength.BestAfterBand(circuits, ratings, 1401)}, 2100 {DeckStrength.BestAfterBand(circuits, ratings, 2100)}; guests "
+              + $"1300 {DeckStrength.BestAfterBand(circuits, ratings, 1300)}, 2100 {DeckStrength.BestAfterBand(circuits, ratings, 2100)}; guests "
               + string.Join(", ", guestBest.Select(x => $"{x.g.Character.Name} {x.elo:0} {DeckStrength.Stars(x.elo)}* -> {DeckStrength.BestAfterBand(circuits, ratings, x.elo)}")),
             lines.All(l => DeckStrength.Stars(l.elo) == l.stars) && DeckStrength.StarsFor(ratings, fake) == 0 && DeckStrength.StarsFor(ratings, new[] { fake }) == 0
             && DeckStrength.Elo(ratings, new[] { fake }, true) == 0 && DeckStrength.MaxStars == 5 && DeckStrength.Lines.SequenceEqual(new double[] { 1350, 1500, 1650, 1800 })
             && Math.Abs(DeckStrength.Elo(ratings, pair, false) - (ratings["warriors"] + ratings["synchron"]) / 2) < 1e-9
             && DeckStrength.Elo(ratings, pair, true) == Math.Max(ratings["warriors"], ratings["synchron"])
-            && DeckStrength.BestAfterBand(circuits, ratings, 1768) == "Master" && DeckStrength.BestAfterBand(circuits, ratings, 1401) == "Beginner"
+            && DeckStrength.BestAfterBand(circuits, ratings, 1768) == "Master" && DeckStrength.BestAfterBand(circuits, ratings, 1300) == "Beginner"
             && DeckStrength.BestAfterBand(circuits, ratings, 2100) == "Tier 0 Gauntlet");
 
         // 10. The style summary has no skill number, for every character.
@@ -384,6 +385,41 @@ public static class ClimbTest
         Check($"12. every was: line ({formers.Count}: {string.Join(", ", formers.Select(f => $"{f.c.Name} {f.Match + 1} {f.Was.Character.Id} {f.Was.Deck}"))}) names a deck with a reachable recipe "
               + $"({string.Join("; ", unreachable)}); {circuits.All.Count - noLine.Count} final lines, none over 100 characters ({longLine.Count})",
             unreachable.Count == 0);
+
+        // 13. The JAK-186 swaps (2026-12-27), named here and not read from the data: a save that won one of these matches before
+        // the swap keeps that pairing's recipe through its was: line. Removing any of the 20 lines fails this row.
+        var jak186 = new (string circuit, int match, string owner, string deck)[]
+        {
+            ("Beginner Circuit", 2, "brask", "warriors"), ("Beginner Circuit", 3, "rookie-ryo", "warriors"),
+            ("Rookie Cup", 1, "brask", "gadgets"), ("Rookie Cup", 3, "tink", "gadgets"),
+            ("Town Tournament", 1, "old-gus", "zombies"), ("Town Tournament", 3, "vera", "warriors"),
+            ("Regional Qualifier", 1, "vera", "zombies"), ("Regional Qualifier", 2, "tink", "gadgets"),
+            ("Golden Age Championship", 1, "chaos-yata", "chaos-yata"), ("Golden Age Championship", 2, "goat-control", "goat-control"),
+            ("Golden Age Championship", 3, "plant-synchro", "plant-synchro"), ("Golden Age Championship", 4, "dragon-ruler", "dragon-ruler"),
+            ("Control Kings Cup", 1, "hat", "hat"), ("Control Kings Cup", 2, "satellarknight", "satellarknight"),
+            ("Control Kings Cup", 3, "abc", "abc"), ("Control Kings Cup", 4, "true-draco", "true-draco"),
+            ("Hybrid Engines Invitational", 1, "orcust", "orcust"), ("Hybrid Engines Invitational", 2, "tri-brigade", "tri-brigade"),
+            ("Hybrid Engines Invitational", 3, "exosister", "exosister"), ("Hybrid Engines Invitational", 4, "unchained", "unchained"),
+        };
+        var keptOld = new List<string>();
+        foreach (var (circuitName, match, owner, deck) in jak186)
+        {
+            int ci = circuits.All.ToList().FindIndex(c => c.Name == circuitName);
+            var old = RecipeOf(all, owner, deck);
+            var winner = Fresh();
+            liveStripped.Migrate(winner); // the layout only
+            if (ci >= 0) winner.MatchWins[Profile.MatchKey(ci, match - 1)] = 1;
+            circuits.Migrate(winner);
+            var other = Fresh();
+            liveStripped.Migrate(other);
+            circuits.Migrate(other);
+            // (Not old.Former: a pairing still met elsewhere, such as Vera's warriors at Card Shop Tag Night, is a current recipe too.)
+            bool ok = ci >= 0 && old != null && winner.Unlocks.Contains(RecipeBook.FormerKey(old)) && RecipeBook.IsUnlocked(old, circuits, winner)
+                      && !RecipeBook.IsUnlocked(old, circuits, other);
+            if (!ok) keptOld.Add($"{circuitName} {match} {owner} {deck}");
+        }
+        Check($"13. a save that won each of the {jak186.Length} JAK-186 swapped matches before the swap keeps its old recipe, a save that didn't has none "
+              + $"(missing: {(keptOld.Count == 0 ? "none" : string.Join("; ", keptOld))})", keptOld.Count == 0);
 
         return failures;
     }

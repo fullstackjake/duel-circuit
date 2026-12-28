@@ -5,7 +5,7 @@ aggression: 0.3
 caution: 0.7
 patience: 0.75
 spending: 0.4
-skill: 0.92
+skill: 1.0
 decks: angelechy
 intro: Opening to e4. Every move I make is book.
 win: Checkmate. That's the endgame problem.

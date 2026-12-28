@@ -5,7 +5,7 @@ aggression: 0.7
 caution: 0.35
 patience: 0.4
 spending: 0.7
-skill: 0.92
+skill: 1.0
 decks: ryzeal
 intro: Level 4s, Rank 4s, and a few Rituals on the side.
 win: Overlayed and overwhelmed.

@@ -6,7 +6,7 @@ aggression: 0.5
 caution: 0.5
 patience: 0.5
 spending: 0.5
-skill: 0.7
+skill: 1.0
 intro: Hatch is open. Browse with your eyes first.
 win: As-is.
 lose: As-is.

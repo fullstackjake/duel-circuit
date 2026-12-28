@@ -545,10 +545,11 @@ public static class CampaignTest
             scoutProblems.AddRange(report.Build.Where(b => !cardNames.Contains(b)).Select(b => $"{report.Deck}: no card named {b}"));
             if (report.Turn is not ("" or "first" or "second")) scoutProblems.Add($"{report.Deck}: turn '{report.Turn}'");
         }
+        // Exempt: the early guests' decks (Ines's stall-burn and Gus's classic beside her since JAK-186; Nocturne's).
         var wallDecks = circuits.TagCups.Where(c => c.Name.StartsWith("Expert") || c.Name.StartsWith("Master"))
             .SelectMany(c => c.Matches.SelectMany(m => new[] { m.lead.Deck, m.partner.Deck }))
             .Concat(guests.All.SelectMany(g => g.HasTag ? g.Decks.Append(g.PartnerDeck) : g.Decks)).Distinct()
-            .Where(d => scouting.Written.All(r => r.Deck != d) && d != "goat-control" && d != "stall-burn" && d != "hat" && d != "altergeist").ToList();
+            .Where(d => scouting.Written.All(r => r.Deck != d) && d != "goat-control" && d != "stall-burn" && d != "classic" && d != "hat" && d != "altergeist").ToList();
         Check($"{scouting.Written.Count} scouting reports, each card to watch is in its deck and each card to build with exists ({string.Join("; ", scoutProblems.Take(6))})", scoutProblems.Count == 0);
         Check($"every deck at the late walls has a written report (missing: {string.Join(", ", wallDecks)})", wallDecks.Count == 0);
         // A written report is late-era advice: none reaches a deck an early (Beginner or Novice) match plays unless it was
@@ -2100,8 +2101,10 @@ public static class CampaignTest
         var ilse = guests.All.FirstOrDefault(g => g.Character.Id == "ilse");
         if (vera == null || ilse == null) { Check("Vera (and Ilse) are special guests", false); return; }
         // 1. Her entry: her circuit deck, one on one, after the final, the same prize as Ilse (the same milestone), the sixth row.
-        var circuitDecks = circuits.All.SelectMany(c => c.Matches).Where(m => m.Character.Id == "vera").Select(m => m.Deck).Distinct().ToList();
-        Check($"Vera parses: plays {string.Join(", ", vera.Decks)} (her circuit decks: {string.Join(", ", circuitDecks)}), {(vera.HasTag ? "a partner" : "no partner")}, unlock \"{vera.Unlock}\", "
+        // Her circuit decks, with the ones a deck swap (was:) took out of the circuits (JAK-186: warriors became classic and
+        // dinosaurs-rage; her guest keeps the warriors deck a save met her with).
+        var circuitDecks = circuits.All.SelectMany(c => c.Matches.Concat(c.Former.Select(f => f.Was))).Where(m => m.Character.Id == "vera").Select(m => m.Deck).Distinct().ToList();
+        Check($"Vera parses: plays {string.Join(", ", vera.Decks)} (her circuit decks, before and after a swap: {string.Join(", ", circuitDecks)}), {(vera.HasTag ? "a partner" : "no partner")}, unlock \"{vera.Unlock}\", "
               + $"prize {vera.Prize:N0} (Ilse's {ilse.Prize:N0}); guest {guests.All.ToList().IndexOf(vera) + 1} of {guests.All.Count}",
             vera.Decks.SequenceEqual(new[] { "warriors" }) && circuitDecks.Contains("warriors") && !vera.HasTag && vera.Unlock == "final" && vera.Prize == ilse.Prize
             && guests.All.Count == 6 && guests.All.Last() == vera);

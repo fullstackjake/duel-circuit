@@ -2,7 +2,8 @@
 #   table: <name>                  starts a table
 #   id: <slug>                     saves and keys
 #   tier: street | den | orvel | nyx | nolimits
-#   event: <Alley.Events name>     the splash knobs: era cap, splash size, skill, Elo range
+#   event: <Alley.Events name>     the splash knobs: era cap, splash size, Elo range (its skill is read only by --profile-skill:
+#                                  every seat plays at full strength)
 #   opens: alley | <table name>    with the alley, or once that table is cleared
 #   gate: <key>                    a profile.Seen key the table also needs (No Limits: "nolimits", the wall)
 #   bases: <deck>, <deck>, ...     the base decks regulars are built from (fixed; the harness checks them)

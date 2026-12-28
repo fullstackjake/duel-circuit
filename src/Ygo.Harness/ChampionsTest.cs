@@ -444,15 +444,16 @@ public static class ChampionsTest
                 p.MatchWins[Profile.MatchKey(0, 0)] = 1; p.Wins["brask"] = 2;
                 return p;
             }, p => PrizesTo(circuits.All.Count - 1).Append(Circuits.ChampionKey).Append(Circuits.TagPrizeKey(circuits.TagCups[0]))
-                // 0.0 won (Ryo's classic), Brask beaten (his warriors and gadgets: every pairing of his), Vera's warriors page seen.
-                .Concat(new[] { "rookie-ryo|classic", "brask|warriors", "brask|gadgets", "vera|warriors" }.Select(k => RecipeBook.KeptPrefix + k)).ToHashSet()));
+                // 0.0 won (Ryo's classic), Brask beaten (his fury-from-the-deep, and through the swaps his warriors and gadgets: every
+                // pairing of his), Vera's warriors page seen.
+                .Concat(new[] { "rookie-ryo|classic", "brask|fury-from-the-deep", "brask|warriors", "brask|gadgets", "vera|warriors" }.Select(k => RecipeBook.KeptPrefix + k)).ToHashSet()));
             cases.Add(("cycle 1 that stopped at circuit 3 (Seen: beginner-clear, rookie-cup-clear, novice; Ryo beaten)", () =>
             {
                 var p = Fresh(1);
                 p.Seen.Add("beginner-clear"); p.Seen.Add("rookie-cup-clear"); p.Seen.Add("novice");
                 p.Wins["rookie-ryo"] = 1;
                 return p;
-            }, p => PrizesTo(3).Concat(new[] { "rookie-ryo|classic", "rookie-ryo|warriors" }.Select(k => RecipeBook.KeptPrefix + k)).ToHashSet())); // Ryo's two pairings
+            }, p => PrizesTo(3).Concat(new[] { "rookie-ryo|classic", "rookie-ryo|classic-2011", "rookie-ryo|warriors" }.Select(k => RecipeBook.KeptPrefix + k)).ToHashSet())); // Ryo's pairings (warriors through its was: line)
             // An old cycle-0 save that cleared the Gauntlet before Fall Format and October 2026 were inserted: their clear scenes unseen.
             var inserted = new[] { "Expert Series: Fall Format", "Master League: October 2026" };
             Profile OldGauntlet(int cycle)
@@ -502,7 +503,9 @@ public static class ChampionsTest
                 circuits.Migrate(back);
                 back.Save(path, backup: false);
                 bool same = bytes.SequenceEqual(File.ReadAllBytes(path));
-                bool agrees = qGained.SetEquals(gained.Where(k => !fromSwaps.Contains(k)));
+                // MigrateChampion alone gives every key but the swap-restored ones; a former recipe that is also met elsewhere (Vera's
+                // warriors: a was: line and a Tag Night pairing, JAK-186) comes from both, so it may be in qGained too.
+                bool agrees = qGained.IsSubsetOf(gained) && gained.Except(qGained).All(fromSwaps.Contains);
                 var extra = gained.Except(want).ToList();
                 var lacking = want.Except(gained).ToList();
                 Check($"migration, {name}: exactly the listed keys ({gained.Count}: {string.Join(", ", gained.Where(k => !k.StartsWith("recipekept:")).OrderBy(k => k).Take(6))}"

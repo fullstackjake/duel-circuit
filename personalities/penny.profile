@@ -1,12 +1,12 @@
 # Penny, "Lucky" (docs/dev/ALLEY-STORY-2026-11-01.md): a Dumpster Row regular who antes the same Common Kuriboh every night
-# and hasn't lost it in eleven years. Her cameo seat (Phase B): warriors plus a full splash, skill 0.7.
+# and hasn't lost it in eleven years. Her cameo seat (Phase B): warriors plus a full splash, at full strength.
 name: Penny
 title: the Regular with the Common
 aggression: 0.5
 caution: 0.5
 patience: 0.5
 spending: 0.45
-skill: 0.7
+skill: 1.0
 decks: warriors
 intro: Same card. Same crate. Same luck.
 win: Still mine. Same time tomorrow?

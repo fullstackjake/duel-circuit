@@ -5,7 +5,7 @@ aggression: 0.7
 caution: 0.35
 patience: 0.4
 spending: 0.7
-skill: 0.92
+skill: 1.0
 decks: danger-dark-world
 intro: Reveal a card. Any card. Danger!
 win: Every discard was a summon and a draw.

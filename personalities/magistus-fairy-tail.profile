@@ -5,7 +5,7 @@ aggression: 0.4
 caution: 0.6
 patience: 0.6
 spending: 0.45
-skill: 0.9
+skill: 1.0
 decks: magistus-fairy-tail
 intro: Once upon a time, someone thought they could beat me. Shall I tell you how it ends?
 win: And they lived happily... well, I did.

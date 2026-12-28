@@ -5,8 +5,8 @@ aggression: 0.3
 caution: 0.7
 patience: 0.75
 spending: 0.4
-skill: 0.82
-decks: hat
+skill: 1.0
+decks: hat, altergeist
 intro: Destroy something. Go on. I'll wait.
 win: Every attack hit a trap. Every trap hit you.
 lose: You found the one path without a hole.

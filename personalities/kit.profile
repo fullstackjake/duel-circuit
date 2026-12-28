@@ -6,7 +6,7 @@ aggression: 0.5
 caution: 0.45
 patience: 0.5
 spending: 0.55
-skill: 0.85
+skill: 1.0
 decks: synchron
 intro: Lend me a deck and I'll pilot it. No spare? I brought my Synchrons.
 win: Team effort! That one goes on the corkboard, partner.

@@ -5,7 +5,7 @@ aggression: 0.6
 caution: 0.4
 patience: 0.6
 spending: 0.65
-skill: 0.95
+skill: 1.0
 decks: synchron, modern
 intro: Hope you brought your side deck.
 win: GG. Check the top decks list before next time.

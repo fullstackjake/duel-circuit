@@ -150,3 +150,55 @@ New, with the default taken:
   - `--analyze-replay --as-played`: an app replay (no sidecar) dated from `ReplayAnalyzer.FullStrengthSince` (2026-12-27)
     rebuilds its CPU seats at full strength; an older one keeps the profile's skill. The replay file carries a date but no
     game version, so a replay from a build of that day without the change would be misread.
+
+## As built (stage 3, 2026-12-27)
+
+The deck plan ([FULL-STRENGTH-DECK-PLAN-2026-12-27.md](FULL-STRENGTH-DECK-PLAN-2026-12-27.md), owner decisions 1 and 2 as
+recommended, 3-5 at their defaults) applied to the data, except Dumpster Row (below).
+
+- **Data.** `campaign/circuits.txt`: swaps #1-#20, each with its `was:` line (20), and the Tag Cup swaps #21-#25 (a `tag:`
+  line has no `was:` form: the parser reads `was:` only under a circuit, and a Tag Cup win unlocks no recipe through a
+  swap); the three Advanced blurbs, with the year spans checked against the decks' `#era` and `road.txt`'s `era:` lines
+  (Golden Age 2005-2015 and Control Kings 2005-2018, not the plan's 2004-2011 and 2004-2018: synchron-extreme is 2015,
+  classic and zombies 2005); Ignatia's `finalline:`/`ngfinalline:`; the header's words on skill. `campaign/guests.txt`:
+  Ines `stall-burn + old-gus classic` and its comment. `personalities/`: every `skill:` line reads `1.0` (113), each
+  swapped character's `decks:` gains its new deck (18 profiles, Ines included), the 25 profile lines of plan 2.4 (the
+  other two are the circuit lines above). `campaign/featured.txt`: the seven changed shelves rewritten so every match
+  deck is served (`--campaign-test`'s shelf check: 0 problems).
+- **Old saves.** `--campaign-test` row climb 13 names the 20 swaps itself (not read from the data): a save that won the
+  old pairing keeps its recipe through `formerrecipe:`, a save that didn't has none. Removing `was: 3 vera warriors`
+  fails it (and Vera's guest row).
+- **Measured** (same seeds and commands as stage 2, `DOTNET_PROCESSOR_COUNT=2`, a scratch root made like
+  `full-strength-measure.sh setup`): all seven circuits reproduce the plan's numbers duel for duel (gate: Beginner
+  Circuit 78.5, Rookie Cup 75.0, Town Tournament 75.0, Regional Qualifier 69.8, Golden Age 73.7, Control Kings 60.9,
+  Hybrid Engines 52.1), and so do Ryo's first duels (warriors 72.9, zombies 85.4, classic 54.2, Mekk 95.8).
+- **Dumpster Row: not changed.** The plan's `bases: classic, zombies` (and its alternatives X1, X2, which hold classic)
+  fail the table's own data check, `Alley.FromEra` (90% of a base's cards printed by the era cap, 2006): classic and
+  zombies carry later cards (Silver's Cry, Trade-In, Mezuki...). Dropping warriors also removes Penny's cameo
+  (`BackAlley.PennyBase` needs her warriors among the bases). The other eligible bases in the window are the table's own
+  three (stall-burn is `skip:`ped there, structure decks don't load as bases). Correction round, measured: `warriors,
+  chaos-yata` best 54.7 / starter 24.8, `warriors` alone 61.0 / 23.9, against before 66.5 / 37.2 and today 46.6 / 21.9:
+  neither is within noise, so the table stays as it was. The levers left are code (`Alley.Events`: the era cap or the
+  splash size) and an owner question.
+- **The Basement Game and the Black Market** (measured here for the first time; `--alley-study --games 4`, seeds 1-2,
+  424 and 420 duels a row, best deck / starter against the regulars): the Basement 56.4 / 36.1 before, 35.6 / 17.0 at full
+  strength; without shaddoll and six-samurai 35.6 / 20.5; the four weakest bases only (inzektor, plant-synchro, warriors,
+  blackwing) 37.2 / 20.1. No bases change comes near, so the table is unchanged. The Black Market 19.1 / 9.1 before, 16.9 /
+  7.4 after: within noise, no change.
+- **Walls** (`--wall-study --every-wall --only <wall> [--you-deck warriors|zombies]`, seeds 1-2, mean over the options
+  shared with the stage-2 "before" run, Mekk / Warrior's Charge): Card Shop Tag Night 1 80.6, 75.4 before against 67.6,
+  76.9 after (Mekk) and 70.4, 67.0 against 59.4, 64.6 (warriors): about 6 under on average, seed 1 the worse; Tag Night 2
+  about 5-10 under (87.2, 90.1 against 85.5, 82.1); Tag Night 3 unchanged (it had no swap); Advanced Tag Cup 1 and 2
+  within noise (81.8, 79.1 against 76.5, 79.8; 77.0, 73.9 against 75.6, 74.0); Advanced Tag Cup 3 still 17-22 under
+  (decision 5: tri-brigade stays). Ines one on one is about 7-18 points easier than before (Mekk 58.0, 65.0 against 72.0,
+  71.7 on 3 options; Warrior's Charge 39.5 against 58.0); her tag within noise (59.3, 73.6 against 63.1, 69.3). The one
+  correction tried, Ines on zombies (the next deck above stall-burn by rating that fits her), measured too hard on seed 1
+  (Mekk 44.0, warriors 22.5, zombies 30.0 against before 58.0, 39.5, 49.7), so she keeps the plan's stall-burn.
+- **Tests changed** for the new data: Vera's guest row reads her circuit decks with the `was:` pairings; the late-walls
+  scouting exemption gains classic (Gus beside Ines); the Ladder's "below 1.0" probe is a check-made copy of Rhea at 0.5;
+  the climb 9 "Best after" probe is 1300 (the Beginner band's mean is now 1299, so 1401 is best after Intermediate); two
+  Champion's Circuit migration rows name the new pairings, and their MigrateChampion agreement allows a former recipe that
+  is also met elsewhere (Vera's warriors at Card Shop Tag Night).
+- **Not done:** the app check rows S3-9, HE-2b and the watched-duel step pick a character with `Skill < 0.9` and find
+  none now (fixed in files this stage doesn't own); new weaker "first night" decks (decision 1, its own ticket); the
+  Expert, Fall Format and Master Tag Cups and Seraph's tag beyond stage 2's seed 1.

@@ -13,33 +13,34 @@
 # ---- Beginner (era 2005) ----
 
 shelf: Beginner Circuit
-set: DB2 | warriors, classic | Marauding Captain, Command Knight, Blade Knight, Stamping Destruction
-set: DB1 | classic, warriors | Blue-Eyes White Dragon, Gearfried the Iron Knight, Goblin Attack Force
-set: DR1 | classic, warriors | Luster Dragon, D.D. Warrior Lady
-set: FET | warriors, classic | Gearfried the Swordmaster, Release Restraint, King Dragun
-soon: DR3 | warriors | Gearfried the Swordmaster
-soon: DLG1 | classic | Lord of D., Kaibaman
+set: DB1 | classic, classic-2011, fury-from-the-deep | Blue-Eyes White Dragon, Dragon Capture Jar, Mother Grizzly, Torrential Tribute
+set: DB2 | classic, classic-2011, fury-from-the-deep | Troop Dragon, Burst Breath, Penguin Soldier, A Legendary Ocean
+set: DR1 | classic, classic-2011 | Luster Dragon, Different Dimension Dragon
+set: DR2 | fury-from-the-deep | Levia-Dragon - Daedalus, Mermaid Knight, Terrorking Salmon
+soon: DLG1 | classic, classic-2011 | Lord of D., Kaibaman
+soon: DR3 | fury-from-the-deep | Big Wave Small Wave, Unshaven Angler
 
 shelf: Rookie Cup
-set: CRV | gadgets | Cyber Dragon
-set: DB1 | classic, gadgets | Blue-Eyes White Dragon, Upstart Goblin, Mystical Space Typhoon
-set: DB2 | gadgets, classic | Exiled Force, Book of Moon, Stamping Destruction
-set: DR1 | classic, gadgets | Luster Dragon, Sakuretsu Armor
-soon: DPYG | gadgets | Red, Green and Yellow Gadget
+set: DB1 | classic, fury-from-the-deep, synchron-extreme | Blue-Eyes White Dragon, Mother Grizzly, Monster Reborn
+set: DB2 | fury-from-the-deep, synchron-extreme, classic | Penguin Soldier, Book of Moon, Mirror Force, Stamping Destruction
+set: DR1 | classic, fury-from-the-deep | Luster Dragon, Sakuretsu Armor, Tribe-Infecting Virus
+set: DR2 | fury-from-the-deep | Levia-Dragon - Daedalus, Mermaid Knight
+soon: DP08 | synchron-extreme | Junk Synchron, Junk Warrior, Speed Warrior
 
 shelf: Town Tournament
-set: PGD | zombies, stall-burn | Pyramid Turtle, Book of Life, Spirit Reaper
-set: DB1 | stall-burn, warriors | Big Shield Gardna, Giant Soldier of Stone, Gearfried the Iron Knight
-set: DB2 | zombies, warriors | Vampire Lord, Call of the Mummy, Marauding Captain
-set: DR1 | stall-burn, zombies | Des Koala, Wave-Motion Cannon, Despair from the Dark
-soon: GLD3 | zombies | Goblin Zombie, Mezuki, Plaguespreader Zombie
+set: DB1 | stall-burn, classic-2011, classic | Big Shield Gardna, Giant Soldier of Stone, Blue-Eyes White Dragon
+set: DB2 | classic-2011, classic, stall-burn | Troop Dragon, Burst Breath, Morphing Jar
+set: DR1 | stall-burn, classic-2011 | Des Koala, Wave-Motion Cannon, Luster Dragon
+set: FET | classic-2011, classic, stall-burn | King Dragun, Threatening Roar
+soon: DR04 | classic-2011 | Dragon's Mirror, Kaibaman
 
 shelf: Regional Qualifier
-set: DR1 | stall-burn, zombies | Wave-Motion Cannon, Des Koala, Spirit Reaper
-set: PGD | zombies, gadgets | Pyramid Turtle, Book of Life, Call of the Mummy, Book of Moon
-set: DB1 | stall-burn, gadgets, zombies | Big Shield Gardna, Messenger of Peace
-set: CRV | gadgets | Cyber Dragon
-soon: DPYG | gadgets, stall-burn | Red, Green and Yellow Gadget, Marshmallon
+set: DR1 | stall-burn, dinosaurs-rage | Wave-Motion Cannon, Des Koala, Spirit Reaper, Kabazauls
+set: DB1 | stall-burn, dinosaurs-rage, synchron-extreme | Big Shield Gardna, Messenger of Peace, Call of the Haunted
+set: DB2 | dinosaurs-rage, synchron-extreme, stall-burn | Gilasaurus, Book of Moon, Bottomless Trap Hole, Morphing Jar
+set: DR2 | dinosaurs-rage, stall-burn | Black Tyranno, Hyper Hammerhead, Stealth Bird
+soon: POTD | dinosaurs-rage | Ultimate Tyranno, Black Stego, Miracle Jurassic Egg
+soon: DP08 | synchron-extreme | Junk Synchron, Junk Warrior
 
 # ---- Novice (era 2011) ----
 
@@ -91,26 +92,25 @@ soon: PEVO | pendulum-magician | Chronograph Sorcerer
 # ---- Advanced (era 2019) ----
 
 shelf: Golden Age Championship
-set: BP01 | goat-control, chaos-yata, plant-synchro | Airknight Parshath, Scapegoat, Creature Swap, Caius the Shadow Monarch
-set: DB1 | goat-control, chaos-yata | Thousand-Eyes Restrict, Magician of Faith, Jinzo, Cyber Jar
-set: LTGY | dragon-ruler | Tempest, Redox, Blaster and Tidal: the Dragon Rulers
-set: PGL2 | plant-synchro | Debris Dragon, Formula Synchron, Glow-Up Bulb
-soon: MAMA | chaos-yata | Yata-Garasu
+set: LDK2 | classic, classic-2011, stall-burn | Blue-Eyes White Dragon, Kaibaman, Ancient Rules, Marshmallon
+set: DB1 | stall-burn, classic, classic-2011 | Big Shield Gardna, Giant Soldier of Stone, Blue-Eyes White Dragon
+set: DP08 | synchron-extreme | Junk Synchron, Junk Warrior, Speed Warrior, Stardust Dragon
+set: BP01 | stall-burn, synchron-extreme, classic-2011 | Morphing Jar, Level Eater, Luster Dragon, Magic Cylinder
+soon: MAGO | classic-2011, classic | Dragon's Mirror, Trade-In
 
 shelf: Control Kings Cup
-set: PRIO | hat, abc, true-draco | Artifact Moralltach, Artifact Sanctum, Artifact Ignition
-set: DUEA | satellarknight | Satellarknight Deneb, Satellarknight Altair, Satellarknight Vega
-set: MACR | true-draco | Dinomight Knight, the True Dracofighter; True Draco Heritage
-set: BLRR | abc, true-draco | Brilliant Fusion, Union Hangar, Dragonic Diagram
-soon: DLCS | hat | Fire Hand, Ice Hand
+set: SP18 | altergeist | Altergeist Marionetter, Altergeist Silquitous, Altergeist Protocol
+set: BP03 | lost-sanctuary, geargia, zombies | Herald of Green Light, Valhalla, Hall of the Fallen, Daigusto Emeral, Mezuki
+set: GLD5 | zombies, lost-sanctuary | Goblin Zombie, Pyramid Turtle, Book of Life, Solemn Judgment
+set: BLRR | altergeist, lost-sanctuary | Altergeist Hexstia, Solemn Strike, Solemn Judgment
+soon: MGED | altergeist | Altergeist Kunquery, Altergeist Meluseek, Altergeist Multifaker
 
 shelf: Hybrid Engines Invitational
-set: SOFU | orcust | Orcust Harp Horror, Orcustrated Return, Galatea, the Orcust Automaton
-set: CHIM | unchained | Unchained Twins - Aruha, Abomination's Prison, Escape of the Unchained
-set: HSRD | tri-brigade | PSY-Framegear Gamma, PSY-Frame Driver
-set: PGD | exosister | Necrovalley
-soon: GRCR | exosister | Exosister Elis, Exosister Stella, Exosister Pax
-soon: DUNE | unchained | Unchained Soul of Sharvara, Unchained Soul Lord of Yama
+set: YGLD | spellcasters-command | Dark Magician, Dark Magician Girl, Dark Magic Curtain, Magical Dimension
+set: PGLD | lightsworn | Judgment Dragon, Celestia, Lightsworn Angel, Honest, Necro Gardna
+set: BP02 | dinosaurs-rage, lightsworn | Ultimate Tyranno, Gilasaurus, Hyper Hammerhead, Necro Gardna
+set: BLHR | salamangreat | Salamangreat Sanctuary, Will of the Salamangreat
+soon: LD10 | salamangreat | Salamangreat Gazelle, Salamangreat Foxy, Salamangreat Circle
 
 # ---- Expert (era 2023) ----
 
