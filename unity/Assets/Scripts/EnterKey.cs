@@ -75,8 +75,12 @@ namespace YgoCampaign.Game
         /// <summary>Alt+Enter (Option+Return) went down this frame.</summary>
         public static bool AltEnterDown() => RawDown() && AltHeld();
 
-        /// <summary>A text box's Return with Alt held (its own event carries the modifier).</summary>
-        internal static bool IsAltEnter(Event e) => !IgnoresAlt && e.alt && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter);
+        /// <summary>
+        /// A text box's Return with Alt held (its own event carries the modifier). A key sends two events, one with its code and
+        /// one with its character (a line break; the keypad's Enter on a Mac: U+0003): both are it.
+        /// </summary>
+        internal static bool IsAltEnter(Event e) => !IgnoresAlt && e.alt
+            && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.character == '\n' || e.character == '\r' || e.character == '\u0003');
 
         /// <summary>
         /// The window came back from another one, however briefly. The Input System keeps the keys as they were (ClickSupport's

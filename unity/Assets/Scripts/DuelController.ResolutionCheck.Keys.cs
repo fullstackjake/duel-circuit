@@ -252,6 +252,24 @@ namespace YgoCampaign.Game
             yield return Place($"a text box (its submit; Alt+Enter leaves it typing; {(real ? "macOS key events through the app's own queue" : "events HANDED to the box, not through its queue")})", () => Then(() => { Select(field.gameObject); field.ActivateInputField(); }),
                 () => $"{entered()} {field.isFocused}", () => { field.DeactivateInputField(); Select(null!); }, box: true);
 
+            // The keypad's Enter with Alt: its second event has no key code, only the character.
+            field.SetTextWithoutNotify("abc");
+            Select(field.gameObject);
+            field.ActivateInputField();
+            yield return Frames(4);
+            int before = entered();
+            if (real) WindowSize.DebugPostKey("\u0003", 76, true);
+            else ((GameField)field).TakeAll(new Event { type = EventType.KeyDown, keyCode = KeyCode.KeypadEnter, modifiers = EventModifiers.Alt },
+                new Event { type = EventType.KeyDown, character = '\u0003', modifiers = EventModifiers.Alt });
+            yield return Frames(8);
+            bool pad = field.text == "abc" && field.isFocused && entered() == before;
+            all &= pad;
+            notes.Add($"a text box, Alt+keypad Enter: {(pad ? "nothing" : $"TAKEN (text {field.text.Length} long, typing {field.isFocused}, submits {entered() - before})")}");
+            field.DeactivateInputField();
+            Select(null!);
+            field.SetTextWithoutNotify("");
+            yield return Frames(3);
+
             IEnumerator OpenAbout()
             {
                 _about.Open();
@@ -375,7 +393,7 @@ namespace YgoCampaign.Game
             WindowSize.DebugIgnoreSets = 0;
             WindowSize.DebugClearPending();
 
-            report($"6. Alt+Enter is not Enter, in {notes.Count} places: {string.Join("; ", notes)}; and back from another window: {string.Join("; ", backs)}", all && never && notes.Count == 13 && backs.Count == 8);
+            report($"6. Alt+Enter is not Enter, in {notes.Count} places: {string.Join("; ", notes)}; and back from another window: {string.Join("; ", backs)}", all && never && notes.Count == 14 && backs.Count == 8);
             report($"6. back from another window the keys work at once: {string.Join("; ", lives)}", alive && lives.Count == 8);
         }
 
