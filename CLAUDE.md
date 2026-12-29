@@ -71,6 +71,7 @@ Before finishing a change, run the checks that cover it (none may report a failu
 - `--renumber-test` for card renumbers (`campaign/card-renumbers.txt`, `CardRenumbers.cs`) and any new save line (it must go in `IdFields` or `KeysWithoutIds`)
 - `--board-words-test` for the duel log's words and owner tags (`DuelNarrator.cs`, `DuelText.cs`, `PromptPresenter.cs` labels, `OwnerTags.cs`); `-boardcheck` plus each `-boardmutant` of the rows touched for the duel board (`BoardView*.cs`, `BoardFx.cs`, `AttackArrow.cs`, `Playmat.cs`)
 - `python3 tools/check_history_decks.py` for deck/ban-list changes
+- `python3 tools/check_color_literals.py` for any `unity/Assets/Scripts` change: no file may gain colour literals over `tools/color_literals_baseline.txt` (new colours go in `UiTheme.cs` or `BoardTheme.cs`; lower the baseline with `--write`)
 - Bot changes: compare before/after with `--matrix`, `--rate-decks` or the fitting study, same seeds
 - Screen changes: the matching app checks (docs/DEVELOPING.md#app-checks)
 
