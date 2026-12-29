@@ -376,7 +376,34 @@ namespace YgoCampaign.Game
                     var zChips = _editor.DebugPickChips().Where(kv => kv.Key < zDeck.Count && Base(zDeck[kv.Key]) == z).ToDictionary(kv => kv.Key, kv => kv.Value);
                     bool curOut = _editor.DebugPicks(z).SequenceEqual(new[] { orig.Id, cur.Id }) && !_editor.DebugAssigned.Any(p => p != null && p.Id == cur.Id);
                     Report($"a pick that fits no slot's text: \"{zDetail.Split('\n').FirstOrDefault(l => l.Contains("Picked"))}\", ✓ and ! chips ({string.Join(",", zChips.Values)}), it doesn't play ({curOut})",
-                        zDetail.Contains("Picked copy doesn't fit this deck's text: playing your best.") && zChips.Values.Count(v => v == "!") == 1 && zChips.Values.Count(v => v == "✓") == 1 && curOut);
+                        zDetail.Contains("Picked copy doesn't fit: playing your best.") && zChips.Values.Count(v => v == "!") == 1 && zChips.Values.Count(v => v == "✓") == 1 && curOut);
+                    // JAK-219: the whole warning at every common window size, whatever size the check runs at (`-editormutant left:longpick`).
+                    int ownW = Screen.width, ownH = Screen.height;
+                    var cutAt = new List<string>();
+                    var sizes = new[] { (1280, 720), (1280, 800), (1366, 768), (1440, 900), (1600, 900) };
+                    foreach (var (w, h) in sizes.Append((ownW, ownH)))
+                    {
+                        Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                        float until = Time.realtimeSinceStartup + 3;
+                        while (Time.realtimeSinceStartup < until && (Screen.width != w || Screen.height != h)) yield return null;
+                        yield return new WaitForSecondsRealtime(0.3f);
+                        _editor.DebugDetail(zInfo);
+                        yield return Frames(2);
+                        var line = _editor.DebugDetailText.Split('\n').FirstOrDefault(l => l.Contains("Picked")) ?? "no line";
+                        if (Screen.width != w || Screen.height != h) cutAt.Add($"{w}x{h}: the window is {Screen.width}x{Screen.height}");
+                        else if (!line.EndsWith("playing your best.")) cutAt.Add($"{w}x{h}: \"{line}\"");
+                        if ((w, h) != (1440, 900)) continue;
+                        yield return new WaitForEndOfFrame();
+                        ScreenCapture.CaptureScreenshot(Path.Combine(folder, "copies-unfit-detail-1440x900.png"));
+                        yield return Frames(2);
+                    }
+                    Report($"JAK-219: that line shows whole at {string.Join(", ", sizes.Select(s => $"{s.Item1}x{s.Item2}"))} and back at {ownW}x{ownH} ({(cutAt.Count == 0 ? "all" : string.Join("; ", cutAt))})", cutAt.Count == 0);
+                    _editor.Close(); // (laid out for the window it opened in: opened again for the rows below)
+                    yield return Frames(2);
+                    _editor.Open(deckName, EditorCollection(deckName), (string?)null);
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    _editor.DebugDetail(zInfo);
+                    yield return Frames(2);
                     _editor.DebugOpenCopies();
                     yield return Frames(2);
                     var unfitRows = _editor.DebugCopiesRows();

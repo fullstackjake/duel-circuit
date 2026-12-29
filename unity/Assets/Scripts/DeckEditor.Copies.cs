@@ -258,7 +258,12 @@ namespace YgoCampaign.Game
             int a = states.Count(s => s.state == PickState.Away), g = states.Count(s => s.state == PickState.Gone), u = states.Count(s => s.state == PickState.Unplaced);
             if (a == 0 && g == 0 && u == 0) return "";
             if (u > 0 && a == 0 && g == 0)
-                return u == 1 ? "Picked copy doesn't fit this deck's text: playing your best." : $"{u} picked copies don't fit this deck's text: playing your best.";
+            {
+                // One line of the detail block, like the others here: two lines lost their end at 1440x900, where the line above
+                // wraps (JAK-219). The Copies tab's note row says what it doesn't fit.
+                string what = Mutant("left:longpick") ? " this deck's text" : "";
+                return u == 1 ? $"Picked copy doesn't fit{what}: playing your best." : $"{u} picked copies don't fit{what}: playing your best.";
+            }
             if (u > 0)
                 return string.Join(", ", new[] { a > 0 ? $"{a} picked away" : "", g > 0 ? $"{g} gone" : "", $"{u} don't fit" }.Where(x => x.Length > 0)) + ": playing your next best.";
             if (a > 0 && g > 0) return $"{a} picked away, {g} gone: playing your next best.";
