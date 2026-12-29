@@ -26,7 +26,8 @@ namespace YgoCampaign.Game
         /// <summary>The board's colours now (<see cref="BoardTheme"/>).</summary>
         private static BoardTheme B => BoardTheme.Current;
 
-        private static Color Panel => B.Compare.WithAlpha(0.96f);
+        /// <summary>A dialog's pane: a little see-through in Classic, opaque in Ink black (else its bright outline shows through it).</summary>
+        private static Color Panel => B.Compare.WithAlpha(B.DialogAlpha);
         private static Color Header => B.Disc;
         private static readonly Color ChainHeader = Ui.Hex("#1B4A8C");
         private static readonly Color Gold = Ui.Hex("#FFC940");
@@ -309,7 +310,7 @@ namespace YgoCampaign.Game
             // Left of center, so the effect text at the top right (what is resolving) stays readable.
             var banner = Ui.Placed("Banner", _root!, new Vector2(-150, 440), new Vector2(800, 120));
             _banner = banner;
-            Ui.Image(banner, Panel).Paint(t => t.Compare).Edge(t => t.PaneEdge);
+            Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
             var edge = Ui.Placed("Edge", banner, new Vector2(0, -58), new Vector2(800, 4));
             Ui.Image(edge, Gold);
             var title = Ui.Text(Ui.Placed("Title", banner, new Vector2(-24, 26), new Vector2(700, 44)), Highlight(set.Title), TextRole.Heading, B.Text).Paint(t => t.Text);
@@ -346,7 +347,7 @@ namespace YgoCampaign.Game
             var (titleText, statusText) = FormWords?.Invoke() ?? ("", "");
             var banner = Ui.Placed("Banner", _root!, new Vector2(-150, 440), new Vector2(800, 120));
             _banner = banner;
-            Ui.Image(banner, Panel).Paint(t => t.Compare).Edge(t => t.PaneEdge);
+            Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
             Ui.Image(Ui.Placed("Edge", banner, new Vector2(0, -58), new Vector2(800, 4)), Gold);
             var title = Ui.Text(Ui.Placed("Title", banner, new Vector2(-24, 26), new Vector2(700, 44)), titleText, TextRole.Heading, B.Text).Paint(t => t.Text);
             title.resizeTextForBestFit = true;
@@ -369,7 +370,7 @@ namespace YgoCampaign.Game
             var banner = Ui.Placed("ZoneBanner", _field, new Vector2(-150, 440), new Vector2(800, 70));
             _zoneBanner = banner;
             ZoneBannerGroup = banner.gameObject.AddComponent<CanvasGroup>(); // hidden with Check Field (BoardView.TickTrays)
-            var fill = Ui.Image(banner, Panel).Paint(t => t.Compare).Edge(t => t.PaneEdge);
+            var fill = Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
             fill.raycastTarget = false;
             var title = Ui.Text(Ui.Placed("Title", banner, Vector2.zero, new Vector2(780, 60)), Highlight(set.Title), TextRole.Subhead, B.Text).Paint(t => t.Text);
             title.supportRichText = true;
@@ -384,7 +385,7 @@ namespace YgoCampaign.Game
         {
             var banner = Ui.Placed("Banner", _root!, new Vector2(-150, 440), new Vector2(800, 70));
             _banner = banner;
-            Ui.Image(banner, Panel).Paint(t => t.Compare).Edge(t => t.PaneEdge);
+            Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
             Ui.Text(banner, Highlight(set.Title), TextRole.Subhead, B.Text).Paint(t => t.Text).supportRichText = true;
             if (set.Prompt is PositionPrompt pp && _cards.Get(pp.Code) is { } info)
             {
@@ -569,7 +570,7 @@ namespace YgoCampaign.Game
         private RectTransform Frame(float width, float height, string title, Color header)
         {
             var box = Ui.Placed("Box", _root!, new Vector2(0, 20), new Vector2(width, height));
-            Ui.Image(box, Panel).Paint(t => t.Compare);
+            Ui.Image(box, Panel).Paint(t => t.Compare, t => t.DialogAlpha);
             var outline = box.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0.35f, 0.6f, 1f, 0.7f);
             outline.effectDistance = new Vector2(2, -2);

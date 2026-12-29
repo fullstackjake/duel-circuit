@@ -71,7 +71,6 @@ DuelController.ClickCheck.cs	2
 DuelController.DaytimeCheck.cs	5
 DuelController.EditorCheck.Bar.cs	11
 DuelController.EditorCheck.Layout.cs	45
-DuelController.Guests.cs	5
 DuelController.HoverCheck.cs	1
 DuelController.ImportCheck.cs	6
 DuelController.Ladder.cs	4

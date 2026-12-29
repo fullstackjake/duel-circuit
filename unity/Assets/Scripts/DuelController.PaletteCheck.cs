@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -64,8 +65,9 @@ namespace YgoCampaign.Game
 
         private IEnumerator PaletteRows(string folder, Func<string, IEnumerator> shot, Action<string, bool> report)
         {
-            if (PaletteMutant.Name != "" && !PaletteMutant.All.Contains(PaletteMutant.Name)) report($"-palettemutant {PaletteMutant.Name} is no mutant ({string.Join(", ", PaletteMutant.All)})", false);
+            if (PaletteMutant.Name != "" && !PaletteMutant.All.Contains(PaletteMutant.Name) && !HeldSites.Any(h => PaletteMutant.Name == "hold:" + h)) report($"-palettemutant {PaletteMutant.Name} is no mutant ({string.Join(", ", PaletteMutant.All)})", false);
             var start = ColorSettings.Palette;
+            string savedBefore = PlayerPrefs.GetString(ColorSettings.SavedKey, "(none)");
 
             // 1. The contrast table: Ink black meets it whole; Classic misses exactly the pairs it always has.
             foreach (var (name, palette, place) in PaletteLooks)
@@ -92,6 +94,10 @@ namespace YgoCampaign.Game
             // 2. The saved word.
             var words = new (string? saved, Palette want)[] { (null, Palette.Classic), ("", Palette.Classic), ("sepia", Palette.Classic), ("classic", Palette.Classic), ("ink", Palette.InkBlack) };
             report($"the saved palette: {string.Join(", ", words.Select(w => $"\"{w.saved ?? "none"}\" is {ColorSettings.Parse(w.saved)}"))}", words.All(w => ColorSettings.Parse(w.saved) == w.want));
+            var (saves, savesRight) = SavedForReal();
+            report($"the Colors setting is saved and loaded: {saves}", savesRight);
+            var players = _startFlags.Where(f => !IsCheckFlag(f)).ToList();
+            report($"every automated launch starts on Classic ({_startFlags.Length} flags{(players.Count > 0 ? $"; on the player's: {string.Join(", ", players)}" : "")})", _startFlags.Length > 50 && players.Count == 0);
 
             // 3. The Colors row, with Settings open: a press changes the screen under it at once, and the next one back.
             TakeLook(Palette.Classic, Place.MainStreet);
@@ -123,39 +129,11 @@ namespace YgoCampaign.Game
                 && _settings.DebugRowValue("Colors") == "Classic" && SettingsGround() == classicGround && UiTheme.Palette == Palette.Classic);
             _settings.Close();
 
-            // 4. The screens that stay navy: every graphic's color the same in both palettes.
-            var navy = new (string name, string canvas, Action open, Action close)[]
-            {
-                ("the Recipe Book", "RecipeBookCanvas", () => _recipeBook.Open(), () => _recipeBook.Close()),
-                ("the Grading Desk", "GradingDeskCanvas", () => _gradingDesk.Open(), () => _gradingDesk.Close()),
-                ("structure decks", "StructureCanvas", () => _structures.Open(), () => _structures.Close()),
-                ("Replays", "ReplayCanvas", () => _browser.Open(), () => _browser.Close()),
-            };
-            foreach (var (name, canvas, open, close) in navy)
-            {
-                var seen = new List<string>[2];
-                int edges = 0;
-                for (int i = 0; i < 2; i++)
-                {
-                    TakeLook(i == 0 ? Palette.Classic : Palette.InkBlack, Place.MainStreet);
-                    open();
-                    yield return new WaitForSecondsRealtime(0.4f);
-                    seen[i] = ColorsUnder(ScreenRoot(canvas));
-                    edges += (ScreenRoot(canvas)?.GetComponentsInChildren<PaletteEdge>().Length ?? 0);
-                    if (i == 1) yield return shot($"ink-stays-{name.Replace("the ", "").Replace(' ', '-').ToLowerInvariant()}");
-                    close();
-                    _campaignScreen.Close();
-                    yield return null;
-                }
-                var odd = seen[1].Except(seen[0]).Take(4).ToList();
-                report($"{name} keeps Classic in Ink black ({seen[0].Count} graphics, {edges} edges{(odd.Count > 0 ? $"; differs: {string.Join("; ", odd)}" : "")})",
-                    seen[0].Count > 5 && seen[0].SequenceEqual(seen[1]) && edges == 0);
-            }
+            // 4. The screens that stay navy, every one, built in each palette (DuelController.PaletteCheck.Held).
+            yield return HeldRows(shot, report);
 
             // 5. The screens built once, opened after a change: built again in the palette picked, and back.
-            _shop.Close();
-            _trader.Close();
-            _campaignScreen.Close();
+            yield return KeptRows(report);
             var once = new (string name, string canvas, Action open, Action close)[]
             {
                 ("the shop", "ShopCanvas", () => _shop.Open(visit: false), () => _shop.Close()),
@@ -174,7 +152,7 @@ namespace YgoCampaign.Game
                     yield return new WaitForSecondsRealtime(0.4f);
                     var root = ScreenRoot(canvas);
                     var ground = root != null && root.childCount > 0 && root.GetChild(0).TryGetComponent<Image>(out var image) ? image.color : Color.clear;
-                    int edges = root == null ? 0 : root.GetComponentsInChildren<PaletteEdge>().Length;
+                    int edges = EdgesUnder(root);
                     read.Add($"{HexOf(ground)} with {edges} edges");
                     right &= ground == theme.Base && (PaletteMutant.Is("edge") || edges > 0 == (palette == Palette.InkBlack));
                     if (name == "the Album" && read.Count == 2) yield return shot("ink-album");
@@ -194,14 +172,137 @@ namespace YgoCampaign.Game
                 yield return new WaitForSecondsRealtime(0.4f);
                 var drawn = _campaignScreen.GetComponentsInChildren<PaletteEdge>().Where(e => e.GetComponentInParent<Canvas>()?.name == "CampaignCanvas").ToList();
                 int panes = drawn.Count(e => e.Kind == EdgeKind.Pane && e.DebugColor.a > 0), controls = drawn.Count(e => e.Kind == EdgeKind.Control && e.DebugColor.a > 0);
-                report($"{ColorSettings.Label(palette)}'s edges on Campaign: {panes} panes, {controls} controls", palette == Palette.Classic ? drawn.Count == 0 : panes > 0 && controls > 0);
+                report($"{ColorSettings.Label(palette)}'s edges on Campaign: {panes} panes, {controls} controls", palette == Palette.Classic ? panes + controls == 0 : panes > 0 && controls > 0);
                 _campaignScreen.Close();
             }
+            yield return EdgeAndPrepRows(shot, report);
             TakeLook(start, Place.MainStreet);
+            string savedAfter = PlayerPrefs.GetString(ColorSettings.SavedKey, "(none)");
+            report($"this run left the player's saved palette alone ({savedBefore}, {savedAfter})", savedBefore == savedAfter);
         }
 
-        /// <summary>Every graphic drawn on a screen: its place in the tree and its color.</summary>
-        private static List<string> ColorsUnder(Transform? root) => root == null ? new List<string>()
-            : root.GetComponentsInChildren<Graphic>().Select(g => $"{g.transform.parent?.name}/{g.name}[{g.transform.GetSiblingIndex()}] #{ColorUtility.ToHtmlStringRGBA(g.color)}").ToList();
+        /// <summary>The setting through its own save and load, under a scratch key: what a launch would find after each choice.</summary>
+        private static (string words, bool right) SavedForReal()
+        {
+            const string scratch = "colors.palette.check";
+            var (kept, palette) = (ColorSettings.DebugOverride, UiTheme.Palette);
+            PlayerPrefs.DeleteKey(scratch);
+            try
+            {
+                (ColorSettings.DebugOverride, ColorSettings.DebugKey) = (null, scratch);
+                // What the next launch starts in: Apply, from a game that knows nothing yet.
+                Palette Launch() { UiTheme.Palette = Palette.Classic; ColorSettings.Apply(); return UiTheme.Palette; }
+                var none = Launch();
+                ColorSettings.Palette = Palette.InkBlack;
+                var (inkWord, ink) = (PlayerPrefs.GetString(scratch, "(none)"), Launch());
+                ColorSettings.Palette = Palette.Classic;
+                var (classicWord, classic) = (PlayerPrefs.GetString(scratch, "(none)"), Launch());
+                PlayerPrefs.SetString(scratch, "sepia");
+                var unknown = Launch();
+                return ($"nothing saved starts {none}; Ink black saves \"{inkWord}\", starts {ink}; Classic saves \"{classicWord}\", starts {classic}; an unknown word starts {unknown}",
+                    none == Palette.Classic && inkWord == "ink" && ink == Palette.InkBlack && classicWord == "classic" && classic == Palette.Classic && unknown == Palette.Classic);
+            }
+            finally
+            {
+                PlayerPrefs.DeleteKey(scratch);
+                (ColorSettings.DebugOverride, ColorSettings.DebugKey) = (kept, null);
+                UiTheme.Palette = palette;
+                ColorSettings.Apply();
+            }
+        }
+
+        /// <summary>
+        /// What the kept screens carry through being built again: the words in each search box (the list stays filtered by
+        /// them), the editor's bot test block, the Album's worn cover on the open book.
+        /// </summary>
+        private IEnumerator KeptRows(Action<string, bool> report)
+        {
+            _shop.Close();
+            _trader.Close();
+            _campaignScreen.Close();
+            var boxes = new (string name, string words, Action open, Action close, Func<InputField> box)[]
+            {
+                ("the shop", "legend", () => _shop.Open(visit: false), () => _shop.Close(), () => _shop.DebugSearchField),
+                ("the Card Trader", "dragon", () => _trader.Open(), () => _trader.Close(), () => _trader.DebugSearchField),
+                ("the deck editor", "dragon", () => _editor.Open(_campaign.Profile!.Deck, _campaign.Profile.Collection), () => _editor.Close(), () => _editor.DebugSearchField),
+            };
+            foreach (var (name, words, open, close, box) in boxes)
+            {
+                TakeLook(Palette.Classic, Place.MainStreet);
+                open();
+                yield return null;
+                var before = box();
+                before.text = words;
+                yield return null;
+                string tested = name == "the deck editor" ? _editor.DebugTestResult : "-";
+                close();
+                _campaignScreen.Close();
+                TakeLook(Palette.InkBlack, Place.MainStreet);
+                open();
+                yield return null;
+                var after = box();
+                report($"{name}'s search box keeps its words through a change of palette (\"{words}\", built again: \"{after.text}\")", after.text == words && after != before);
+                if (name == "the deck editor") report($"its bot test block keeps its words (\"{tested}\", then \"{_editor.DebugTestResult}\")", tested.Length > 1 && _editor.DebugTestResult == tested);
+                after.text = "";
+                yield return null;
+                close();
+                _campaignScreen.Close();
+                yield return null;
+            }
+            var parts = new List<int>();
+            foreach (var palette in new[] { Palette.Classic, Palette.InkBlack })
+            {
+                TakeLook(palette, Place.MainStreet);
+                _album.Open();
+                yield return null;
+                parts.Add(_album.DebugFrameParts);
+                _album.Close();
+                _campaignScreen.Close();
+                yield return null;
+            }
+            report($"the Album's open book wears its cover after a change of palette ({string.Join(", then ", parts)} parts)", parts[0] > 0 && parts[1] == parts[0]);
+        }
+
+        /// <summary>An edge taken away and set again before the frame ends; the lesson's prep card, built once, in each palette.</summary>
+        private IEnumerator EdgeAndPrepRows(Func<string, IEnumerator> shot, Action<string, bool> report)
+        {
+            var root = Ui.Overlay(transform, "EdgeCheck", 95);
+            var ink = UiTheme.Resolve(Palette.InkBlack, Place.MainStreet);
+            var classic = UiTheme.Resolve(Palette.Classic, Place.MainStreet);
+            var pane = Ui.Image(Ui.Box(root, 760, 300, 400, 64), ink.Panel);
+            bool Edged() => pane.TryGetComponent<PaletteEdge>(out var edge) && edge.DebugColor.a > 0;
+            PaletteEdge.Set(pane, EdgeKind.Pane, ink);
+            yield return null;
+            PaletteEdge.Set(pane, EdgeKind.Pane, classic);
+            PaletteEdge.Set(pane, EdgeKind.Pane, ink);
+            yield return null;
+            yield return null;
+            bool again = Edged();
+            PaletteEdge.Set(pane, EdgeKind.Pane, classic);
+            yield return null;
+            report($"an edge taken away and set again in one frame is there after it ({again}); Classic then has none ({!Edged()})", (again || PaletteMutant.Is("edge")) && !Edged());
+            Destroy(root.GetComponentInParent<Canvas>().gameObject);
+
+            var cards = new List<string>();
+            foreach (var palette in new[] { Palette.Classic, Palette.InkBlack, Palette.Classic })
+            {
+                TakeLook(palette, Place.MainStreet);
+                ShowLessonPrep("Check", 0.5f);
+                yield return null;
+                yield return null;
+                cards.Add($"{HexOf(_prepRoot!.GetComponent<Image>().color)} panel {HexOf(_prepRoot.Find("Panel").GetComponent<Image>().color)} words {HexOf(_prepLine.color)}");
+                if (palette == Palette.InkBlack) yield return shot("ink-lesson-prep");
+                HideLessonPrep();
+            }
+            report($"the lesson's prep card is built again after a change of palette: {string.Join(", ", cards)}",
+                cards[1] == $"{HexOf(ink.Scrim)} panel {HexOf(ink.Panel)} words {HexOf(ink.Text)}" && cards[0] != cards[1] && cards[2] == cards[0] && cards[0].Contains("panel #161B27"));
+        }
+
+        /// <summary>The edges drawn on a screen (one switched off is not).</summary>
+        private static int EdgesUnder(Transform? root) => root == null ? 0 : root.GetComponentsInChildren<PaletteEdge>(true).Count(e => e.enabled);
+
+        /// <summary>Every graphic on a screen (<paramref name="hidden"/>: also what isn't shown): its place in the tree, its color, and the colors tagged in its words.</summary>
+        private static List<string> ColorsUnder(Transform? root, bool hidden = false) => root == null ? new List<string>()
+            : root.GetComponentsInChildren<Graphic>(hidden).Select(g => $"{g.transform.parent?.name}/{g.name}[{g.transform.GetSiblingIndex()}] #{ColorUtility.ToHtmlStringRGBA(g.color)}{(g is Text words ? string.Concat(Regex.Matches(words.text ?? "", "<color=[^>]*>").Cast<Match>().Select(m => " " + m.Value)) : "")}").ToList();
     }
 }

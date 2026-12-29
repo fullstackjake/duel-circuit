@@ -332,24 +332,27 @@ namespace YgoCampaign.Game
         /// <summary>The overlay over everything (the book, the board): a line and a bar (<paramref name="progress"/> 0-1, or -1 to sweep).</summary>
         private void ShowLessonPrep(string line, float progress)
         {
+            var T = UiTheme.Current;
+            if (_prepRoot != null && _prepIn != T.Of && !PaletteMutant.Is("prep")) DropLessonPrep();
             if (_prepRoot == null)
             {
+                _prepIn = T.Of;
                 _prepRoot = Ui.Overlay(transform, "LessonPrep", 45);
                 _prepCanvas = _prepRoot.GetComponentInParent<Canvas>().gameObject;
-                var dim = Ui.Image(_prepRoot, new Color(0.04f, 0.05f, 0.08f, 0.9f));
+                var dim = Ui.Image(_prepRoot, T.Pick(new Color(0.04f, 0.05f, 0.08f, 0.9f), T.Scrim.WithAlpha(0.9f)));
                 dim.raycastTarget = true; // the book and the board under it take no clicks meanwhile
                 var panel = Ui.Placed("Panel", _prepRoot, Vector2.zero, new Vector2(760, 230));
-                Ui.Image(panel, Ui.Hex("#161B27")).gameObject.AddComponent<Outline>().effectColor = new Color(1, 0.79f, 0.25f, 0.5f);
-                Typography.Strong(Ui.Text(Ui.Placed("Title", panel, new Vector2(0, 70), new Vector2(700, 50)), "Preparing the lesson…", TextRole.Heading, Ui.Hex("#FFC940")));
-                _prepLine = Ui.Text(Ui.Placed("Line", panel, new Vector2(0, 18), new Vector2(700, 40)), "", TextRole.Label, new Color(0.86f, 0.9f, 0.96f));
+                Ui.Image(panel, T.Pick(Ui.Hex("#161B27"), T.Panel)).gameObject.AddComponent<Outline>().effectColor = new Color(1, 0.79f, 0.25f, 0.5f);
+                Typography.Strong(Ui.Text(Ui.Placed("Title", panel, new Vector2(0, 70), new Vector2(700, 50)), "Preparing the lesson…", TextRole.Heading, T.Pick(Ui.Hex("#FFC940"), T.Gold)));
+                _prepLine = Ui.Text(Ui.Placed("Line", panel, new Vector2(0, 18), new Vector2(700, 40)), "", TextRole.Label, T.Pick(new Color(0.86f, 0.9f, 0.96f), T.Text));
                 _prepBar = Ui.Placed("Bar", panel, new Vector2(0, -32), new Vector2(620, 14));
                 Ui.Image(_prepBar, new Color(1, 1, 1, 0.12f));
                 _prepFill = Ui.Rect("Fill", _prepBar);
                 _prepFill.anchorMin = new Vector2(0, 0);
                 _prepFill.anchorMax = new Vector2(0, 1);
                 _prepFill.pivot = new Vector2(0, 0.5f);
-                Ui.Image(_prepFill, Ui.Hex("#FFC940"));
-                Ui.Text(Ui.Placed("Esc", panel, new Vector2(0, -80), new Vector2(700, 30)), "Esc to cancel", TextRole.Small, new Color(1, 1, 1, 0.5f));
+                Ui.Image(_prepFill, T.Pick(Ui.Hex("#FFC940"), T.Gold));
+                Ui.Text(Ui.Placed("Esc", panel, new Vector2(0, -80), new Vector2(700, 30)), "Esc to cancel", TextRole.Small, T.Pick(new Color(1, 1, 1, 0.5f), T.TextDim));
 #if ENABLE_INPUT_SYSTEM
                 // The controller's Highlight style: the overlay names itself (an Own screen with nothing to frame); B cancels.
                 _padPrep = new PadLessonPrep(this, _prepRoot);
@@ -365,6 +368,18 @@ namespace YgoCampaign.Game
         }
 
         private bool _prepSweep;
+        /// <summary>The palette the overlay was built in: it is kept, so another one builds it again.</summary>
+        private Palette _prepIn;
+
+        private void DropLessonPrep()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (_padPrep != null) { PadFocus.RemoveSource(_padPrep); PadFocus.Unregister(_padPrep); }
+            _padPrep = null;
+#endif
+            Destroy(_prepCanvas!);
+            _prepRoot = null;
+        }
 
         private void SetPrepFill(float from, float to)
         {

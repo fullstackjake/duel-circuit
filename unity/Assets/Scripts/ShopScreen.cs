@@ -295,6 +295,7 @@ namespace YgoCampaign.Game
             Ui.BoxButton(_root, 1740, 22, 140, 46, "Back", Close, TextRole.Label);
 
             _search = Ui.Input(Ui.Box(_root, 40, 110, 630, 44), "Search sets: name or code (e.g. \"legend\", \"RA01\", \"2005\")", UiTheme.Size(TextRole.Small), v => Filter(v));
+            if (!PaletteMutant.Is("typed")) _search.SetTextWithoutNotify(_filter); // (built again: the list is still filtered by it)
             var wish = Ui.BoxButton(_root, 680, 110, 180, 44, "", ToggleWishlist, TextRole.Label);
             _wishLabel = wish.GetComponentInChildren<Text>();
             _list = Ui.Box(_root, 40, 166, 820, PerPage * 70);
@@ -3480,6 +3481,9 @@ namespace YgoCampaign.Game
             var read = c.Added.Copy is CardCopy own && CardDetail.OriginalRow(own) is TextRow row ? _cards.Get(row.Code) : null;
             return (read ?? _cards.Get(c.Pull.Code))?.Name ?? "";
         }
+
+        /// <summary>For checks: the search box.</summary>
+        internal InputField DebugSearchField => _search;
 
         /// <summary>For checks: puts the keyboard in the search field (or takes it out).</summary>
         public void DebugTypeInSearch(bool on)

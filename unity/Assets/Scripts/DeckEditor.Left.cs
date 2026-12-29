@@ -174,6 +174,7 @@ namespace YgoCampaign.Game
             _leftCancel = Named(Button(266, 968, 114, 36, "Cancel", () => { _tester.Cancel(); ShowTestProgress(); }), "cancel");
             _testResult = Label(20, 1008, 360, 66, "", 14, TextAnchor.UpperLeft);
             _testResult.supportRichText = true;
+            if (!PaletteMutant.Is("stale")) _resultShown = ""; // (a new, empty label: the editor built again after a change of palette)
             ShowTestProgress();
         }
 
@@ -314,6 +315,9 @@ namespace YgoCampaign.Game
             else _odds.text = "";
             LayoutLeft();
         }
+
+        /// <summary>For checks: the bot test block's words as drawn.</summary>
+        internal string DebugTestResult => _testResult.text;
 
         private const string IdleTestText = "Your deck plays quick games against the bot, alternating who goes first.";
 

@@ -64,7 +64,7 @@ namespace YgoCampaign.Game
 
         public void Init(ICardDataProvider cards, DeckLibrary library, IEnumerable<Personality> roster)
         {
-            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
+            using var navy = UiTheme.Hold(Palette.Classic, "story"); // this screen stays navy in every palette for now (JAK-214)
             _cards = cards;
             _library = library;
             _cast = roster.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First());

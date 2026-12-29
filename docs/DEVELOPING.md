@@ -1781,23 +1781,27 @@ grep "board check: FAIL" "$OUT/log.txt"   # row HE-3 must fail
 ### Board palette checks
 
 JAK-214: the duel board in Ink black. `BoardTheme.cs` holds the board's colour roles for each palette, and repaints a board
-that is up when the palette changes. The rows are `DuelController.BoardCheck.Ink.cs`. They run after the hit effects' rows
-(or alone with `-boardrows INK-`), set the palette themselves, read colours from the graphics and the screen, and put the
-palette and the window back. The other stages run on Classic, whatever the player's setting is. Add `-palette ink` to run
-the whole check in Ink black and look at its shots: rows that compare a colour with Classic's value fail there by design.
+that is up when the palette changes. The rows are `DuelController.BoardCheck.Ink.cs`, a stage of their own (stem `INK`; alone:
+`-boardrows INK-`). They set the palette themselves, read colours from the graphics and the screen, and put the palette
+and the window back. The other stages run on Classic, whatever the player's setting is. `-palette ink` runs the whole
+check in Ink black; it must end with 0 FAIL too. A row that knows a colour (S1-8a, S2-7, `-revealcheck` T3) wants Classic's
+literal on Classic and the palette's role on Ink black.
 
-| Row | What it checks in Ink black | Mutant that fails it |
+| Row | What it checks in Ink black | Mutants that fail it |
 |---|---|---|
 | INK-1 | Developer layout: an empty spot of the top bar is 0,0,0 on the screen, the canvas is #000000, the side and log panes are at most 0x18 | `inkground` (the ground and top bar are Classic's) |
 | INK-2 | The log's words are 4.5:1 to 16:1 on their pane | `inklog` (dim log words) |
 | INK-3 | The waiting line is 4.5:1 to 16:1 on its plate, over black and over the brightest mat | `inkwaiting` (a dim waiting line) |
-| INK-4 | The damage flash's red share is under 0.8 in linear light at 0.45 over black; so are the plate's three red lights | `inkflash` (Classic's red) |
-| INK-5 | Four decision dialogs: the pane's fill is at most 0x18 (on the screen, plus what shows through its alpha), the header and tabs at most 0x1C, the words 4.5:1 | `inkdialog` (the dialogs' Classic panes) |
-| INK-6 | The open log's edge is drawn in #2A2E37 | `inkedge` (no pane edges) |
-| INK-7 | Classic, Ink black, Classic with a decision and the gear menu up: everything repaints at once, goes back to its exact colour, and the decision is not rebuilt; no edges in Classic. Then the same some frames apart: every pane edge comes back | `inklive` (going back to Classic repaints nothing) |
+| INK-4 | A hit, then low LP: the field's flash and the plate's three red lights, as drawn, are under 0.8 red in linear light over black | `inkflash`, `inkhitlight`, `inkhurt`, `inkdanger` (Classic's red at one of the four) |
+| INK-5 | Four decision dialogs: the pane is at most 0x18 on the screen, the header and tabs at most 0x1C, the words 4.5:1 | `inkdialog` (the dialogs' Classic panes), `inkglass` (Classic's see-through pane: the outline shows through) |
+| INK-6 | The open log's edge is drawn in #2A2E37; the winner's band and its buttons have one edge round them | `inkedge` (no pane edges) |
+| INK-7 | A decision and the gear menu, built in each palette and repainted to the other: every graphic ends as that palette builds it; the decision is not rebuilt; no edges in Classic; some frames apart, every edge comes back | `inklive` (going back to Classic repaints nothing), `inkwrong` (a dialog goes back to a wrong Classic colour), `inkunpainted` (a dialog's pane is not registered) |
+| INK-8 | Controls pressed as the palette changes: each rests in its own palette's colour, and an edge added then follows the pressed control | `inkpress` (the edge goes by the rect), `inkheld` (a pressed fill is not repainted) |
 
-In play the mat covers the whole canvas, also behind the clear top bar. So the black spot is read in the developer layout.
-After INK-7 the log has an `INK note` line: the dark blue fills still on the board. It is for a reader, not a row.
+INK-7 runs first, before the stage changes the palette, so the run's own palette is compared as it was built. It leaves out
+what moves by itself, and the plates' hit and mood lights (INK-4 reads those). In play the mat covers the whole canvas,
+also behind the clear top bar, so INK-1's black spot is in the developer layout. The `INK note` line lists the dark blue
+fills still on the board: it is for a reader, not a row.
 
 ```bash
 APP="$PWD/build/qa/Duel Circuit.app/Contents/MacOS/Duel Circuit"; OUT="$PWD/build/qa/checks/board-ink"; rm -rf "$OUT"; mkdir -p "$OUT/mods" "$OUT/out" && "$APP" -mods "$OUT/mods" -boardcheck "$OUT/out" -boardrows INK- -mute -logFile "$OUT/log.txt"
@@ -2070,15 +2074,28 @@ Each row has a mutant, `-palettemutant <name>` (read only on a check run):
 | Declared spots of empty ground are #000000 on the screen as drawn | `ground` |
 | Declared spots of panel fill are above 0 and at most 0x18 | `panel` |
 | Ink black draws its edges on Campaign, and Classic has none | `edge` |
-| The Recipe Book, Grading Desk, structure decks and Replays keep every color in Ink black | `hold` |
+| An edge taken away and set again in one frame is there after it | `doomed` |
+| Each of the ten screens that stay navy, made anew in both palettes, keeps every color and has no edge | `hold` (every one), `hold:<site>` (one), `hold-each` (one at a time, a failed row for each) |
 | The shop, Card Trader, Album and deck editor are built again after a change of palette | `rebuild` |
+| The search boxes of the shop, trader and editor keep their words when built again | `typed` |
+| The editor's bot test words and the Album's worn cover are drawn again when built again | `stale` |
+| The lesson's prep card is built again after a change of palette | `prep` |
 | Settings' Colors row changes the open screen at once, and back | `settings` |
 | A missing or unknown saved palette is Classic | `pref` |
+| The setting is saved and loaded through `ColorSettings`, under a scratch key; the player's own is left alone | `unsaved` |
+| Every flag that starts an automated run counts as a check run (`CheckRunFlags`), so it starts on Classic | `flag` |
 | (`-hovercheck`) A button at rest takes the new palette and comes back; one on a navy screen doesn't move | `repaint` |
+| (`-hovercheck`) A hint plate takes the new palette and comes back; one on a navy screen doesn't move | `plate` |
 
 Some mutants show in more than one row. `ground` and `panel` fail that row on every Ink black screen it is read on.
 `rebuild` and `settings` leave a screen navy, so its black-ground row fails too (and, for `rebuild`, its panel row).
-`hold` also fails `-hovercheck`'s navy button row.
+`hold` also fails `-hovercheck`'s navy button and plate rows.
+
+A screen that stays navy names each of its holds: `UiTheme.Hold(Palette.Classic, "recipe-list")`. List the name with its
+screen in `DuelController.PaletteCheck.Held.cs`. The row fails when a listed hold isn't met or a met one isn't listed.
+
+A screen in `PaletteRebuild` that skips work when nothing changed ("same key, return") must clear that key where it makes
+the label or holder the key is about. `Forget` empties only what pointed into the old canvas; a string or a number stays.
 
 `-palettefresh` on any check run builds the shop, Card Trader, Album and deck editor again at their first opening
 (`PaletteRebuild`), with the palette as it is. Run `-shopcheck`, `-albumcheck` and `-editorcheck` with it after changing how

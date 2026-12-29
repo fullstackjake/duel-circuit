@@ -29,6 +29,7 @@ namespace YgoCampaign.Game
         private List<CardInfo> _shown = new List<CardInfo>();
         private CardInfo? _selected;
         private string _query = "";
+        private InputField _searchField = null!;
         private int _page;
         // OCG-only: just the cards the TCG never printed (the shop's import shelf's cards); not offered in era-limited play.
         private bool _ocgOnly;
@@ -86,7 +87,8 @@ namespace YgoCampaign.Game
             _buyToken = Ui.BoxButton(_root, 1450, 22, 260, 46, "", BuyToken, TextRole.Label);
             Ui.BoxButton(_root, 1720, 22, 160, 46, "Back", Close, TextRole.Label);
 
-            Ui.Input(Ui.Box(_root, 40, 110, 640, 44), "Search any card: name, text, lv8, atk>2000, dragon, \"destroy all\"...", UiTheme.Size(TextRole.Small), v => { _query = v.Trim(); _page = 0; Find(); });
+            _searchField = Ui.Input(Ui.Box(_root, 40, 110, 640, 44), "Search any card: name, text, lv8, atk>2000, dragon, \"destroy all\"...", UiTheme.Size(TextRole.Small), v => { _query = v.Trim(); _page = 0; Find(); });
+            if (!PaletteMutant.Is("typed")) _searchField.SetTextWithoutNotify(_query); // (built again: the list is still filtered by it)
             _ocgToggle = Ui.BoxButton(_root, 690, 110, 170, 44, "", () => { _ocgOnly = !_ocgOnly; _page = 0; Find(); }, TextRole.Label);
             _list = Ui.Box(_root, 40, 166, 820, PerPage * 62);
             Ui.BoxButton(_root, 40, 950, 140, 40, "< Prev", () => { _page--; ShowList(); }, TextRole.Label);
@@ -441,6 +443,9 @@ namespace YgoCampaign.Game
                 return (Words(_detail), Words(_list));
             }
         }
+
+        /// <summary>For checks: the search box.</summary>
+        internal InputField DebugSearchField => _searchField;
 
         /// <summary>For automated checks: searches the trader.</summary>
         public List<CardInfo> DebugSearch(string query)

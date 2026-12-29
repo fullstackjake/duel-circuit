@@ -413,6 +413,7 @@ namespace YgoCampaign.Game
             follower = t.gameObject.AddComponent<HintPlateFollower>();
             follower.Text = t;
             follower.Plate = image;
+            follower.Follow();
             follower.Fit();
             return image;
         }
@@ -434,13 +435,21 @@ namespace YgoCampaign.Game
 
         private static readonly TextGenerator Gen = new TextGenerator();
 
-        private void Awake() => UiTheme.Changed += Repaint;
+        private Palette? _held;
+
+        /// <summary>As the plate is made: it follows the palette from here, or keeps the one it was built in (a Hold, as <see cref="UiHover"/>).</summary>
+        internal void Follow()
+        {
+            _held = UiTheme.Held;
+            UiTheme.Changed += Repaint;
+        }
 
         /// <summary>The board is kept through a palette change (Settings from the duel's menu): its plates follow.</summary>
         private void Repaint()
         {
             if (this == null) { UiTheme.Changed -= Repaint; return; }
-            if (Plate != null) Plate.color = UiTheme.Resolve(UiTheme.Palette, UiTheme.Place).HintPlate;
+            var palette = PaletteMutant.Is("plate") ? UiTheme.Palette : _held ?? UiTheme.Palette;
+            if (Plate != null) Plate.color = UiTheme.Resolve(palette, UiTheme.Place).HintPlate;
         }
 
         /// <summary>

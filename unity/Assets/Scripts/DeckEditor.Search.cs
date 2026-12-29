@@ -59,6 +59,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             _searchField = Ui.Input(Box(_root, 1410, 10, 406, 40), "search: name, text, lv8, atk>2000, @archetype...", EditorType.Size(TextRole.Body),
                 v => { _query = v; RunSearch(); });
+            if (!PaletteMutant.Is("typed")) _searchField.SetTextWithoutNotify(_query); // (built again: the list is still filtered by it)
             _searchField.onSubmit.AddListener(_ => SearchEntered());
             // Where the box's plain words look: Name + text, Name, Text (click: the next, right-click: the previous).
             var mode = Box(_root, 1820, 10, 90, 40);

@@ -197,7 +197,7 @@ and Classic's exemptions), `PaletteEdge.cs` (the 1 px edges), `PaletteRebuild.cs
 **Different from the spec or the design:**
 
 - **Edges are drawn into the pane's own mesh** (a `BaseMeshEffect`), not as child objects: a pane whose children are
-  cleared keeps its edge, and no sibling moves. The component exists only when the role isn't clear.
+  cleared keeps its edge, and no sibling moves. Classic never makes the component. A change back to Classic switches it off.
 - **`Ui.Pane`, `Ui.Well`, `Ui.TopBar`.** The shell screens' panes, wells and top bars now go through these (134 one-word
   changes over 42 files). In Ink black the ground, a well and a bar are all #000000, so the helper can't tell them apart by
   color.
@@ -211,9 +211,21 @@ and Classic's exemptions), `PaletteEdge.cs` (the 1 px edges), `PaletteRebuild.cs
 - **`-hovercheck`** is new: those rows ran only at the end of `-layoutcheck`.
 - `-soundcheck` lists the Settings rows in order, so it now expects "Colors" before "Window".
 
-**Neither covered nor on the stay-navy list:** the lesson's prep card over the board (`DuelController.Lessons.cs`) and a few
-literals in `DuelController.Guests.cs`. Windows that open over a navy screen (the picker, Sell spares, the key confirm) follow
-the palette, over their dim.
+**After the review:**
+
+- **The lesson's prep card** follows the palette. It lies over the board, which does. It is built once, so it is built again
+  after a change.
+- **`DuelController.Guests.cs`** had five colors, all in status words. They are now the `Warn` and `Bad` roles, which have
+  the same values in all four themes. Nothing looks different.
+- **What a rebuilt screen carried wrongly:** the editor's bot test words and the Album's worn cover went blank, and three
+  search boxes were empty over a filtered list. The first two kept a "same as last time" key past the rebuild.
+- **Every hold has a name**, and `-themecheck` makes all ten navy screens anew in both palettes. Before, it opened four of
+  them, and they had been built in Classic at start-up.
+- **`-roadsaveclear`** took the player's palette. It now counts as a check run.
+- **`-campaigncheck` and `-alleycheck` with `-palette ink`** failed on six rows that compared a screen with Classic's own
+  values, or a navy screen with Ink black's. The screens were right. The rows now ask for the palette the screen is in.
+
+Windows that open over a navy screen (the picker, Sell spares, the key confirm) follow the palette, over their dim.
 
 ## As built (part B): the duel board
 
@@ -228,10 +240,9 @@ the palette, over their dim.
 - **`Playmat.cs` is unchanged**: the map has no row for it.
 - **The black spot is in the developer layout only.** The design says `Ground` shows in the top 4.5% in play. It does not:
   the mat is grown past the field at both ends and shows behind the clear top bar.
-- **A dialog's pane is `#0F1219` on the screen, not at most 0x18.** Its fill is the design's `#0C0D10` at 0.96, and its own
-  blue outline shows through the rest. The row checks the fill at 0x18 and the screen at what that alpha allows.
-- **The rows share the hit effects' stage** in `-boardcheck`: the stage list is in `DuelController.cs`, which part B does
-  not own. `-boardrows INK-` runs them alone.
-- **Rows that expect Classic's value fail with `-palette ink`** (S1-8a and S2-7 in `-boardcheck`,
-  T3 in `-revealcheck`). They are right on
-  Classic, which every check starts on.
+- **A dialog's pane is opaque in Ink black.** At Classic's 0.96 its own blue outline showed through and lifted it to
+  `#0F1219`, over the 0x18 ceiling. `BoardTheme.DialogAlpha` is the one alpha a palette holds: 0.96 and 1.
+- **The winner's band has a pane edge in Ink black**, one line round the band and its buttons.
+- **A pressed or hovered control** is put to rest before it is repainted, and its edge is drawn from the fill's mesh, so it
+  follows a control drawn smaller while pressed.
+- **The rows are a stage of their own** (`INK`), and the whole `-boardcheck` and `-revealcheck` also pass with `-palette ink`.

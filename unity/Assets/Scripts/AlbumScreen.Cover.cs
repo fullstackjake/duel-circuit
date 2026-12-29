@@ -60,6 +60,7 @@ namespace YgoCampaign.Game
         {
             _coverBack = Ui.Box(_book, 0, 0, 1044, 736);
             _coverBack.name = "CoverBack";
+            if (!PaletteMutant.Is("stale")) _frameCover = ""; // (nothing on it yet: the book built again after a change of palette)
         }
 
         /// <summary>Over the pages (BuildBook, after them, under the leaf): corners, page edges, ribbon, foot mark; the pips.</summary>
@@ -659,6 +660,8 @@ namespace YgoCampaign.Game
         public bool DebugDrawerOpen => DrawerOpen;
         public int DebugDrawerElements { get; private set; }
         public int DebugFrameElements { get; private set; }
+        /// <summary>For checks: what the open frame's two holders hold now.</summary>
+        internal int DebugFrameParts => _coverBack.childCount + _coverTop.childCount;
 
         /// <summary>The drawer replaces the book (the Sets shelf's way), in the book's box; the panel shows the selected cover.</summary>
         private void OpenDrawer()

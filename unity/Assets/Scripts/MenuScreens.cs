@@ -237,7 +237,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
-            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
+            using var navy = UiTheme.Hold(Palette.Classic, "title"); // this screen stays navy in every palette for now (JAK-214)
             _root = Ui.Overlay(transform, "Title", 40);
             _shade = Ui.Image(_root, Ui.Hex("#07090E"));
 
@@ -607,7 +607,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
-            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
+            using var navy = UiTheme.Hold(Palette.Classic, "menu"); // this screen stays navy in every palette for now (JAK-214)
             _root = Ui.Overlay(transform, "Menu", 35);
             Ui.Image(_root, Ui.Hex("#0B0E15"));
             var glow = Ui.Placed("Glow", _root, new Vector2(520, 40), new Vector2(1300, 1300)).gameObject.AddComponent<RawImage>();

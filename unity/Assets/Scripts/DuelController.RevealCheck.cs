@@ -791,10 +791,12 @@ namespace YgoCampaign.Game
                 if (jumps > 0) problems.Add($"{jumps} frame(s) where two cards left at once");
                 if (p == 0 && atForm != null)
                 {
+                    // Classic: the literal, to the value. Ink black: its role.
+                    var hollow = UiTheme.Palette == Palette.Classic ? new Color(0x12 / 255f, 0x16 / 255f, 0x20 / 255f, 0.95f) : BoardTheme.InkBlack.TrayTag.WithAlpha(0.95f);
                     foreach (int i in new[] { 1, 3 })
                     {
                         var x = atForm.Cards.ElementAtOrDefault(i);
-                        if (x == null || x.Tag != "To hand" || !x.Predicted || !Near(x.TagFill, new Color(0x12 / 255f, 0x16 / 255f, 0x20 / 255f, 0.95f)) || !Near(x.TagInk, Ui.Hex("#7FB2FF")))
+                        if (x == null || x.Tag != "To hand" || !x.Predicted || !Near(x.TagFill, hollow) || !Near(x.TagInk, Ui.Hex("#7FB2FF")))
                             problems.Add($"at the form card {i + 1}'s tag \"{x?.Tag}\" predicted {x?.Predicted}");
                     }
                 }

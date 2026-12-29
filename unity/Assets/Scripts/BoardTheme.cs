@@ -123,6 +123,8 @@ namespace YgoCampaign.Game
         public Color DialogTab { get; private set; }
         /// <summary>"Use which effect?": the effect text's ground.</summary>
         public Color DialogBody { get; private set; }
+        /// <summary>How opaque a decision dialog's pane is (the one alpha held here: the palettes differ in it).</summary>
+        public float DialogAlpha { get; private set; }
 
         /// <summary><see cref="Text"/> as a rich-text colour ("#RRGGBB").</summary>
         public string TextTag => "#" + ColorUtility.ToHtmlStringRGB(Text);
@@ -182,6 +184,7 @@ namespace YgoCampaign.Game
             DialogSmall = Ui.Hex("#22324A"),
             DialogTab = Ui.Hex("#13304F"),
             DialogBody = Ui.Hex("#0F2236"),
+            DialogAlpha = 0.96f,
         };
 
         public static readonly BoardTheme InkBlack = new BoardTheme
@@ -239,6 +242,7 @@ namespace YgoCampaign.Game
             DialogSmall = Ui.Hex("#1C1F26"),
             DialogTab = Ui.Hex("#15171C"),
             DialogBody = Ui.Hex("#08090B"),
+            DialogAlpha = 1,
         };
 
         /// <summary>The board's colours now: by <see cref="UiTheme.Palette"/>.</summary>
@@ -264,6 +268,7 @@ namespace YgoCampaign.Game
                 case "inkwaiting": t.TextWaiting = Hex("#4A4E57"); break;
                 case "inkflash": t.DamageFlash = Classic.DamageFlash; break;
                 case "inkdialog": t.Compare = Classic.Compare; t.Disc = Classic.Disc; t.DialogBody = Classic.DialogBody; break;
+                case "inkglass": t.DialogAlpha = Classic.DialogAlpha; break;
                 case "inkedge": t.PaneEdge = Color.clear; break;
                 default: _brokenInk = null; return;
             }
@@ -291,6 +296,8 @@ namespace YgoCampaign.Game
         {
             public UnityEngine.Object Target; // a Graphic, or an Outline (Shadow)
             public Func<BoardTheme, Color> Role;
+            /// <summary>Its alpha, when the palettes differ in it too (null: the alpha is the site's and stays).</summary>
+            public Func<BoardTheme, float>? Alpha;
             /// <summary>Not a fill: the edge drawn on it.</summary>
             public bool Edge;
             public EdgeSides Sides;
@@ -304,9 +311,10 @@ namespace YgoCampaign.Game
         static BoardPaint() => UiTheme.Changed += Repaint;
 
         /// <summary>Follows <paramref name="role"/> from now on. The graphic already has its colour; this sets nothing.</summary>
-        public static T Paint<T>(this T graphic, Func<BoardTheme, Color> role) where T : Graphic
+        public static T Paint<T>(this T graphic, Func<BoardTheme, Color> role, Func<BoardTheme, float>? alpha = null) where T : Graphic
         {
-            Add(new Entry { Target = graphic, Role = role });
+            if (BoardView.DebugStage1Mutant == "inkunpainted" && graphic.name == "Box") return graphic; // (a check's mutant: a dialog's pane not registered)
+            Add(new Entry { Target = graphic, Role = role, Alpha = alpha });
             return graphic;
         }
 
@@ -327,6 +335,17 @@ namespace YgoCampaign.Game
             Add(e);
             DrawEdge(e, BoardTheme.Current);
             return graphic;
+        }
+
+        /// <summary>The sides an edge is drawn on, changed after <see cref="Edge{T}"/>.</summary>
+        public static void EdgeOn(this Graphic graphic, EdgeSides sides)
+        {
+            int i = Entries.FindIndex(x => x.Edge && ReferenceEquals(x.Target, graphic));
+            if (i < 0 || Entries[i].Sides == sides) return;
+            var e = Entries[i];
+            e.Sides = sides;
+            Entries[i] = e;
+            DrawEdge(e, BoardTheme.Current);
         }
 
         private static void Add(Entry e)
@@ -370,7 +389,20 @@ namespace YgoCampaign.Game
             {
                 if (e.Edge) { DrawEdge(e, to); continue; }
                 Color was = e.Role(from), now = e.Role(to);
-                if (e.Target is Graphic g) { if (Same(g.color, was)) g.color = Keep(now, g.color.a); }
+                if (e.Target is Graphic g)
+                {
+                    // Hovered or pressed: its fill is a mix, and the hover would put the old palette's colour back. To rest first.
+                    if (!Same(g.color, was) && g.TryGetComponent<UiHover>(out var hover) && hover.enabled && BoardView.DebugStage1Mutant != "inkheld")
+                    {
+                        hover.enabled = false;
+                        hover.enabled = true;
+                    }
+                    if (BoardView.DebugStage1Mutant == "inkwrong" && g.name == "Box" && ReferenceEquals(to, BoardTheme.Classic)) now = to.Pane; // (a check's mutant)
+                    if (!Same(g.color, was)) continue;
+                    float a = g.color.a;
+                    if (e.Alpha != null && Mathf.Abs(a - e.Alpha(from)) < 0.0005f) a = e.Alpha(to);
+                    g.color = Keep(now, a);
+                }
                 else if (e.Target is Shadow s && Same(s.effectColor, was)) s.effectColor = Keep(now, s.effectColor.a);
             }
         }
@@ -394,7 +426,8 @@ namespace YgoCampaign.Game
     }
 
     /// <summary>
-    /// A thin edge drawn over a graphic's own fill, inside its rect (no object of its own, so nothing that walks a pane's
+    /// A thin edge drawn over a graphic's own fill, just inside it as drawn: a pressed button is drawn smaller (HoverMesh), and
+    /// the edge may be added after that effect (a palette change), so it goes by the mesh and not the rect (no object of its own, so nothing that walks a pane's
     /// children sees it). As see-through as the fill: a pane whose backing is off shows no edge.
     /// </summary>
     public sealed class PaneEdgeMesh : BaseMeshEffect
@@ -406,7 +439,21 @@ namespace YgoCampaign.Game
         public override void ModifyMesh(VertexHelper vh)
         {
             if (!IsActive() || graphic == null || graphic.color.a <= 0) return;
+            if (vh.currentVertCount == 0) return;
             var r = graphic.rectTransform.rect;
+            if (BoardView.DebugStage1Mutant != "inkpress") // (a check's mutant: by the rect)
+            {
+                var v = new UIVertex();
+                vh.PopulateUIVertex(ref v, 0);
+                Vector2 min = v.position, max = v.position;
+                for (int i = 1; i < vh.currentVertCount; i++)
+                {
+                    vh.PopulateUIVertex(ref v, i);
+                    min = Vector2.Min(min, v.position);
+                    max = Vector2.Max(max, v.position);
+                }
+                r = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            }
             // Never thinner than a screen pixel (a 1 px line is 2/3 of one in a 1280x720 window, and a side can drop out).
             float scale = graphic.canvas != null && graphic.canvas.scaleFactor > 0 ? graphic.canvas.scaleFactor : 1;
             float w = Mathf.Min(Mathf.Max(Width, 1 / scale), r.width / 2, r.height / 2);

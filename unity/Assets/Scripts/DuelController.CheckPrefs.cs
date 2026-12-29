@@ -29,12 +29,18 @@ namespace YgoCampaign.Game
         {
             "-qaplay", "-qareplay", "-watchshots", "-autoshot", "-autoshot-end", "-fxshots", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-autoclick",
             "-controllertest", "-editor-test", "-editor-dragtest", "-editor-hand",
+            "-roadsaveclear", // (every flag of DuelController.Start's own list is one of these or a -*check: -themecheck has a row)
             "-editor", "-p0", "-p1", // DuelController.Start's automated launches (they skip the title screen)
         };
 
         /// <summary>Whether this launch is an automated check run.</summary>
-        public static bool IsCheckRun => Environment.GetCommandLineArgs().Any(a =>
-            a.StartsWith("-") && (a.EndsWith("check", StringComparison.Ordinal) || CheckRunFlags.Contains(a)));
+        public static bool IsCheckRun => Environment.GetCommandLineArgs().Any(IsCheckFlag);
+
+        private static bool IsCheckFlag(string a) => a.StartsWith("-") && (a.EndsWith("check", StringComparison.Ordinal) || CheckRunFlags.Contains(a))
+            && !(a == "-roadsaveclear" && PaletteMutant.Is("flag"));
+
+        /// <summary>For checks: the flags DuelController.Start takes for automated runs.</summary>
+        private static string[] _startFlags = Array.Empty<string>();
 
         private const string PlayerBundleId = "com.ygocampaign.game";
         private static bool _prefsJoined;

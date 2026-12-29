@@ -189,7 +189,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
-            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
+            using var navy = UiTheme.Hold(Palette.Classic, "replays"); // this screen stays navy in every palette for now (JAK-214)
             var canvasGo = new GameObject("ReplayCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.GetComponent<Canvas>();
@@ -236,7 +236,7 @@ namespace YgoCampaign.Game
 
         private void ShowPage()
         {
-            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
+            using var navy = UiTheme.Hold(Palette.Classic, "replay-list"); // this screen stays navy in every palette for now (JAK-214)
             for (int i = _list.childCount - 1; i >= 0; i--) Destroy(_list.GetChild(i).gameObject);
             _firstWatch = null;
             int pages = Math.Max(1, (_entries.Count + PerPage - 1) / PerPage);

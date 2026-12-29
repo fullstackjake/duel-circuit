@@ -65,6 +65,11 @@ namespace YgoCampaign.Game
         internal Text DebugWaitingText => _waiting;
         internal Image DebugHeaderBand => _headerRt.GetComponent<Image>();
         internal Image DebugSidePane => _sideBg;
+        /// <summary>For checks: a plate's hit light and its mood light (the hurt glow, or the low LP pulse), as drawn now.</summary>
+        internal (Color hit, Color mood) DebugPlateLights(int player) => (_hitLight[player].color, _mood[player] != null ? _mood[player]!.color : Color.clear);
+        /// <summary>For checks: the winner's band, and the buttons' row under it (null: none).</summary>
+        internal RectTransform DebugBand => _bannerRoot;
+        internal RectTransform? DebugBandRow => _resultButtons;
         internal Image DebugGround => _canvas.Find("Background").GetComponent<Image>();
     }
 }

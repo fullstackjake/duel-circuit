@@ -27,7 +27,7 @@ namespace YgoCampaign.Game
 
         public void Init(CampaignState state, DeckLibrary library, ICardDataProvider cards)
         {
-            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
+            using var navy = UiTheme.Hold(Palette.Classic, "structures"); // this screen stays navy in every palette for now (JAK-214)
             _state = state;
             _library = library;
             _cards = cards;
@@ -67,7 +67,7 @@ namespace YgoCampaign.Game
 
         private void Show()
         {
-            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
+            using var navy = UiTheme.Hold(Palette.Classic, "structure-list"); // this screen stays navy in every palette for now (JAK-214)
             for (int i = _list.childCount - 1; i >= 0; i--) Destroy(_list.GetChild(i).gameObject);
             var profile = _state.Profile!;
             _header.text = $"{profile.Dp:N0} DP";

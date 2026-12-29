@@ -182,6 +182,19 @@ namespace YgoCampaign.Game
             report($"a palette change repaints a button at rest: box {before[0]} -> {during[0]}, plain {before[1]} -> {during[1]}; and back ({after[0]}, {after[1]})",
                 during[0] == Want(ink.Button) && during[1] == Want(ink.ButtonPlain) && after[0] == before[0] && after[1] == before[1] && !before[0].EndsWith("edged"));
             report($"a button of a screen that stays navy doesn't move: {before[2]} -> {during[2]} -> {after[2]}", during[2] == before[2] && after[2] == before[2]);
+            // The hint plates under words, one of them built inside a Hold.
+            var words = Ui.Text(Ui.Box(root, 760, 700, 400, 40), "Hint", TextRole.Body, Color.white);
+            var kept = Ui.Text(Ui.Box(root, 760, 760, 400, 40), "Hint", TextRole.Body, Color.white);
+            var plate = Ui.HintPlate(words)!;
+            Image keptPlate;
+            using (UiTheme.Hold(Palette.Classic)) keptPlate = Ui.HintPlate(kept)!;
+            var classicPlate = (plate.color, keptPlate.color);
+            TakeLook(Palette.InkBlack, Place.MainStreet);
+            var inkPlate = (plate.color, keptPlate.color);
+            TakeLook(Palette.Classic, Place.MainStreet);
+            report($"a hint plate takes the new palette ({HexOf(classicPlate.Item1)} -> {HexOf(inkPlate.Item1)} -> {HexOf(plate.color)}), one of a screen that stays navy doesn't ({HexOf(classicPlate.Item2)} -> {HexOf(inkPlate.Item2)})",
+                inkPlate.Item1 == ink.HintPlate && plate.color == classicPlate.Item1 && classicPlate.Item1 == classicPlate.Item2
+                && inkPlate.Item2 == classicPlate.Item2 && inkPlate.Item1 != inkPlate.Item2);
             Destroy(root.GetComponentInParent<Canvas>().gameObject);
             yield return null;
         }

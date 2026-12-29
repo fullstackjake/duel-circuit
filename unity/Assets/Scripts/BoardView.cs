@@ -714,7 +714,7 @@ namespace YgoCampaign.Game
             {
                 float k = Mathf.Clamp01(left / 2.8f);
                 var kind = _moodKind[player];
-                var color = kind is "summon" or "strike" or "combo" ? new Color(1f, 0.82f, 0.3f) : B.PlateHurtGlow;
+                var color = kind is "summon" or "strike" or "combo" ? new Color(1f, 0.82f, 0.3f) : (DebugStage1Mutant == "inkhurt" ? BoardTheme.Classic : B).PlateHurtGlow;
                 float flash = kind is "hit" or "fizzle" ? k * k : 0.5f * k * (0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 8));
                 mood.color = new Color(color.r, color.g, color.b, calm ? 0 : 0.45f * flash);
                 if (portrait != null)
@@ -729,7 +729,7 @@ namespace YgoCampaign.Game
             else
             {
                 float beat = danger && !calm ? Mathf.Pow(Mathf.Max(0, Mathf.Sin(Time.unscaledTime * 6.5f)), 6) : 0;
-                mood.color = B.PlateDangerPulse.WithAlpha(danger ? 0.12f + 0.2f * beat : 0);
+                mood.color = (DebugStage1Mutant == "inkdanger" ? BoardTheme.Classic : B).PlateDangerPulse.WithAlpha(danger ? 0.12f + 0.2f * beat : 0);
                 if (portrait != null)
                 {
                     // Back to their resting face: desperate while in danger (if there's art for it), else normal.
@@ -1272,7 +1272,7 @@ namespace YgoCampaign.Game
             _logBg.SetAsLastSibling();
 
             var bannerRt = Ui.Placed("Banner", _field, Vector2.zero, new Vector2(900, 170));
-            Ui.Image(bannerRt, B.Scrim.WithAlpha(0.8f)).Paint(t => t.Scrim).raycastTarget = false; // an announcement: clicks go through to the cards
+            Ui.Image(bannerRt, B.Scrim.WithAlpha(0.8f)).Paint(t => t.Scrim).Edge(t => t.PaneEdge).raycastTarget = false; // an announcement: clicks go through to the cards
             // The headline sits on the middle line and the quote just under it (one block, not two far apart).
             _banner = Ui.Text(Ui.Stretched("Text", bannerRt, new Vector2(0, 0.48f), new Vector2(1, 0.96f)), "", TextRole.Title, B.Text, TextAnchor.LowerCenter).Paint(t => t.Text);
             _bannerQuote = Ui.Text(Ui.Stretched("Quote", bannerRt, new Vector2(0, 0.04f), new Vector2(1, 0.46f)), "", TextRole.Label, new Color(0.85f, 0.87f, 0.9f), TextAnchor.UpperCenter);

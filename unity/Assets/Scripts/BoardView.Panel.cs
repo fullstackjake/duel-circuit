@@ -1603,7 +1603,7 @@ namespace YgoCampaign.Game
                     hitAlpha = Mathf.Min(HitTiming.FlashGentleMax, hitAlpha);
                     if (DebugStage1Mutant != "hehealglow") healAlpha = Mathf.Min(HitTiming.FlashGentleMax, healAlpha);
                 }
-                _hitLight[p].color = heal > hit ? B.HealFlash.WithAlpha(healAlpha) : B.PlateHitFlash.WithAlpha(hitAlpha);
+                _hitLight[p].color = heal > hit ? B.HealFlash.WithAlpha(healAlpha) : (DebugStage1Mutant == "inkhitlight" ? BoardTheme.Classic : B).PlateHitFlash.WithAlpha(hitAlpha); // (`inkhitlight`, `inkhurt`, `inkdanger`: a check's mutants, the old red)
                 if (HitColourOn(p) != _hitColourDrawn[p]) DrawLifePoints(p); // Reduced motion's colour switches off with the number
             }
         }

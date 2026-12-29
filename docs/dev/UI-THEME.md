@@ -147,7 +147,7 @@ A clear edge role makes no component at all (`PaletteEdge.Set`), so Classic's sc
 10. **Panes, wells and bars go through `Ui.Pane`, `Ui.Well` and `Ui.TopBar`,** not `Ui.Image`: in Ink black the
     ground, a well and a top bar are all #000000, and only the edge says where one ends.
 11. **A literal no role matches** keeps its value in Classic: `T.Pick(Ui.Hex("#1A2030"), T.Panel)`.
-12. **A screen that isn't converted stays navy:** `using var navy = UiTheme.Hold(Palette.Classic);` at the top of every
+12. **A screen that isn't converted stays navy:** `using var navy = UiTheme.Hold(Palette.Classic, "its name");` at the top of every
     method that builds part of it. Its shared buttons then keep Classic too, also when the palette changes later. Never
     hold across a `yield`. Today: the title, the main menu, story scenes, the loading screen, the Grading Desk,
     Replays, Tag Duel setup, the Recipe Book, structure decks and Free Duel's board chooser.

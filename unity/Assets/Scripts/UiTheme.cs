@@ -628,13 +628,19 @@ namespace YgoCampaign.Game
         /// nest. For the screens that stay navy in every palette: their own navy literals and the shared buttons then agree.
         /// <c>using var navy = UiTheme.Hold(Palette.Classic);</c> at the top of a method that builds. Never across a
         /// <c>yield</c> (everything else would build in it too). <see cref="Palette"/> still answers the player's choice.
+        /// <paramref name="site"/>: its name in the checks' list (DuelController.PaletteCheck.Held), which must meet each one.
         /// </summary>
-        public static IDisposable Hold(Palette palette)
+        public static IDisposable Hold(Palette palette, string site = "")
         {
             var scope = new HoldScope(palette);
-            if (!PaletteMutant.Is("hold")) Holds.Add(scope);
+            if (PaletteMutant.NoHold(site)) return scope;
+            Holds.Add(scope);
+            DebugHeld?.Add(site);
             return scope;
         }
+
+        /// <summary>For checks: the sites that held since it was set (null: not recorded).</summary>
+        internal static System.Collections.Generic.HashSet<string>? DebugHeld;
 
         private sealed class HoldScope : IDisposable
         {

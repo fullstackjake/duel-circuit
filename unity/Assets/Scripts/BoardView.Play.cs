@@ -735,10 +735,13 @@ namespace YgoCampaign.Game
         {
             if (_resultButtons != null) Destroy(_resultButtons.gameObject);
             _resultButtons = null;
-            if (buttons == null || buttons.Count == 0) return;
+            // One edge round the banner and its buttons (Ink black): the line between them only when there are none.
+            bool any = buttons is { Count: > 0 };
+            _bannerRoot.GetComponent<Image>().EdgeOn(any ? EdgeSides.All & ~EdgeSides.Bottom : EdgeSides.All);
+            if (buttons == null || !any) return;
             // On the banner's dark backing, carried on down under the buttons (they never float over the cards).
             var row = Ui.Placed("Actions", _bannerRoot, new Vector2(0, -_bannerRoot.sizeDelta.y / 2 - 40), new Vector2(_bannerRoot.sizeDelta.x, 80));
-            Ui.Image(row, B.Scrim.WithAlpha(0.8f)).Paint(t => t.Scrim);
+            Ui.Image(row, B.Scrim.WithAlpha(0.8f)).Paint(t => t.Scrim).Edge(t => t.PaneEdge, EdgeSides.All & ~EdgeSides.Top);
             for (int i = 0; i < buttons.Count; i++)
             {
                 var (label, click) = buttons[i];

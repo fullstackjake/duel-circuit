@@ -17,7 +17,8 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The 1 px edge a palette needs where its surfaces are nearly the same black (Ink black; docs/dev/PALETTES-DESIGN-2026-12-29.md,
     /// section 1). It adds its quads to the Image's own mesh, so it is no object of its own: clearing a pane's children leaves
-    /// it, and it moves no sibling. A palette without edges (Classic: the roles are clear) never gets the component.
+    /// it, and it moves no sibling. A palette without edges (Classic: the roles are clear) never makes one; one made in another
+    /// palette is switched off, not destroyed: Destroy waits for the frame's end, and would take an edge set again before it.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class PaletteEdge : BaseMeshEffect
@@ -26,18 +27,19 @@ namespace YgoCampaign.Game
         private EdgeKind _kind;
 
         /// <summary>For checks: the edge's color as drawn now (clear: not drawn).</summary>
-        public Color DebugColor => Shown() ? Role(_theme, _kind) : Color.clear;
+        public Color DebugColor => enabled && Shown() ? Role(_theme, _kind) : Color.clear;
         public EdgeKind Kind => _kind;
 
         private static Color Role(UiTheme theme, EdgeKind kind) => kind == EdgeKind.Control ? theme.ControlEdge : theme.PanelEdge;
 
-        /// <summary>The edge of <paramref name="theme"/> on a graphic: made, moved to that theme, or (a theme with none) taken away.</summary>
+        /// <summary>The edge of <paramref name="theme"/> on a graphic: made, moved to that theme, or (a theme with none) switched off.</summary>
         public static void Set(Graphic graphic, EdgeKind kind, UiTheme theme)
         {
             bool has = graphic.TryGetComponent<PaletteEdge>(out var edge);
             if (Role(theme, kind).a <= 0 || PaletteMutant.Is("edge"))
             {
-                if (has) { edge.enabled = false; Destroy(edge); }
+                if (has) edge.enabled = false; // (it redraws its graphic without it)
+                if (has && PaletteMutant.Is("doomed")) Destroy(edge);
                 return;
             }
             if (!has) edge = graphic.gameObject.AddComponent<PaletteEdge>();

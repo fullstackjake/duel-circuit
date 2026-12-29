@@ -94,7 +94,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
-            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
+            using var navy = UiTheme.Hold(Palette.Classic, "board-chooser"); // this screen stays navy in every palette for now (JAK-214)
             _openFrame = Time.frameCount;
             _openedAt = Time.unscaledTime;
             _root = Ui.Stretched("BoardChooser", transform, Vector2.zero, Vector2.one);

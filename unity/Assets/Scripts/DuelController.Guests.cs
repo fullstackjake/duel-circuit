@@ -39,7 +39,7 @@ namespace YgoCampaign.Game
                 bool prizeLeft = GuestList.PrizeDue(g, profile);
                 // The tag duel waits for the first Tag Cup (where tag duels are taught and you pick your partner).
                 var tagLock = open && !tagOpen
-                    ? (i == tagLockedFor ? $" · <color=#E3A21A>Tag duel locked: {GuestList.TagUnlockText(g, _campaign.Circuits, profile)}</color>"
+                    ? (i == tagLockedFor ? $" · <color={UiTheme.Current.WarnHex}>Tag duel locked: {GuestList.TagUnlockText(g, _campaign.Circuits, profile)}</color>"
                         : $" · Tag duel: {GuestList.TagUnlockText(g, _campaign.Circuits, profile)}")
                     : "";
                 // Several decks, one a duel: the next one (moved on by each win) and where it sits in the turn.
@@ -137,11 +137,11 @@ namespace YgoCampaign.Game
                 var loaner = choices.FirstOrDefault(_campaign.IsLoanerDeck);
                 if (loaner == null)
                 {
-                    _campaignScreen.Open($"<color=#FF8A8A>Your deck isn't ready for a guest duel</color> (they follow {_campaign.Circuits.All[cleared].Name}'s rules{(current != cleared ? $", or {_campaign.Circuits.All[current].Name}'s" : "")}): {problems[0].Message}");
+                    _campaignScreen.Open($"<color={UiTheme.Current.BadHex}>Your deck isn't ready for a guest duel</color> (they follow {_campaign.Circuits.All[cleared].Name}'s rules{(current != cleared ? $", or {_campaign.Circuits.All[current].Name}'s" : "")}): {problems[0].Message}");
                     return;
                 }
-                notReady = $"\n<color=#E3A21A>{DeckTitle(_versusDeck!)} isn't ready for these rules: {problems[0].Message}</color>";
-                if (!cycled) { _versusDeck = loaner; notReady = $"\n<color=#E3A21A>Your deck isn't ready for these rules ({problems[0].Message}): borrowing one.</color>"; }
+                notReady = $"\n<color={UiTheme.Current.WarnHex}>{DeckTitle(_versusDeck!)} isn't ready for these rules: {problems[0].Message}</color>";
+                if (!cycled) { _versusDeck = loaner; notReady = $"\n<color={UiTheme.Current.WarnHex}>Your deck isn't ready for these rules ({problems[0].Message}): borrowing one.</color>"; }
             }
             int circuit = RulesFor(_versusDeck!);
             bool ready = _campaign.IsLoanerDeck(_versusDeck!) || Problems(_versusDeck!, circuit).Count == 0;
@@ -190,7 +190,7 @@ namespace YgoCampaign.Game
             // Your partner: the one you picked last on a Tag Cup's screen (anyone you've beaten, or Kit).
             var partners = _campaign.TagPartnerChoices().Where(p => p.Id != g.Character.Id && p.Id != g.Partner.Id).ToList();
             var partner = partners.FirstOrDefault(p => p.Id == profile.TagPartner) ?? partners.FirstOrDefault();
-            if (partner == null) { _campaignScreen.Open("<color=#FF8A8A>You need a partner:</color> beat a duelist in the circuits first."); return; }
+            if (partner == null) { _campaignScreen.Open($"<color={UiTheme.Current.BadHex}>You need a partner:</color> beat a duelist in the circuits first."); return; }
             var partnerDeck = _campaign.PartnerDeck(partner);
             var team = new CampaignScenes.Side
             {

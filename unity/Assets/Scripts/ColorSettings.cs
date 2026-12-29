@@ -8,7 +8,12 @@ namespace YgoCampaign.Game
     /// </summary>
     public static class ColorSettings
     {
-        private const string Key = "colors.palette", ClassicValue = "classic", InkValue = "ink";
+        private const string ClassicValue = "classic", InkValue = "ink";
+        /// <summary>The preference the player's choice is kept under.</summary>
+        internal const string SavedKey = "colors.palette";
+        /// <summary>For checks: a scratch key in its place, so saving and loading run for real and the player's choice is never touched.</summary>
+        internal static string? DebugKey;
+        private static string Key => DebugKey ?? SavedKey;
 
         /// <summary>The saved palette (a missing or unknown value is Classic). Setting it saves it and applies it.</summary>
         public static Palette Palette
@@ -18,7 +23,7 @@ namespace YgoCampaign.Game
             {
                 // A check run keeps its own: the player's saved choice is never written by one.
                 if (DebugOverride != null) DebugOverride = value;
-                else
+                else if (!PaletteMutant.Is("unsaved"))
                 {
                     PlayerPrefs.SetString(Key, value == Palette.InkBlack ? InkValue : ClassicValue);
                     PlayerPrefs.Save();

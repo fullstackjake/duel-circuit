@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Ygo.Engine;
 using Ygo.Engine.Interactive;
@@ -14,7 +15,7 @@ namespace YgoCampaign.Game
 {
     /// <summary>
     /// `-boardcheck`'s JAK-214 rows (docs/dev/PALETTES-SPEC-2026-12-29.md, part B): the board in Ink black. They set the palette
-    /// themselves (never the saved setting), run on staged boards after the hit effects' rows, and put the palette, the window,
+    /// themselves (never the saved setting), run on staged boards in a stage of their own (INK), and put the palette, the window,
     /// the layout, the tempo, Hit effects, Reduced motion and the check's decision back on every exit path. Colours are read
     /// from what is drawn (the graphics, and screen pixels where a row says so), not from <see cref="BoardTheme"/>.
     /// </summary>
@@ -23,8 +24,9 @@ namespace YgoCampaign.Game
         /// <summary>The palette's `-boardmutant` names and the row each must fail.</summary>
         private static readonly (string name, string rows)[] BoardInkMutantNames =
         {
-            ("inkground", "INK-1"), ("inklog", "INK-2"), ("inkwaiting", "INK-3"), ("inkflash", "INK-4"), ("inkdialog", "INK-5"),
-            ("inkedge", "INK-6"), ("inklive", "INK-7"),
+            ("inkground", "INK-1"), ("inklog", "INK-2"), ("inkwaiting", "INK-3"), ("inkflash", "INK-4"), ("inkhitlight", "INK-4"),
+            ("inkhurt", "INK-4"), ("inkdanger", "INK-4"), ("inkdialog", "INK-5"), ("inkglass", "INK-5"), ("inkedge", "INK-6"),
+            ("inklive", "INK-7"), ("inkwrong", "INK-7"), ("inkunpainted", "INK-7"), ("inkpress", "INK-8"), ("inkheld", "INK-8"),
         };
 
         // ---- Contrast (WCAG 2.x), for these rows only ------------------------------------------------------------------------
@@ -61,7 +63,7 @@ namespace YgoCampaign.Game
             var pending = _view.Prompt.Current;
             _paused = true; // the check's duel holds still under the staged boards
             BoardView.DebugIgnorePointer = true;
-            string mutant = BoardView.DebugStage1Mutant;
+            string mutant = BoardView.DebugStage1Mutant; // (put back at the end: `inklive` is let go after its row)
             BoardTheme.DebugBreakInk(mutant);
             if (mutant.Length > 0) Debug.Log($"board check: INK rows run with mutant \"{mutant}\"");
             var rows = Stage1Flat(BoardInkBody(folder, report));
@@ -85,6 +87,7 @@ namespace YgoCampaign.Game
             FlashLimiter.Shared.Reset();
             UiTheme.Palette = palette0;
             BoardTheme.DebugBreakInk("");
+            BoardView.DebugStage1Mutant = mutant;
             _view.Fx.Tempo = tempo0;
             _view.LifePointRollTime = roll0;
             FxSettings.ReducedMotionOverride = reduced0;
@@ -162,6 +165,211 @@ namespace YgoCampaign.Game
             _view.ApplyBoardDisplay();
             _view.Fx.Clear();
             _view.ShowChoices(null, false);
+
+            // ==== INK-7: a palette change with a board up repaints it at once, to what each palette builds ========================
+            // First of all, before this stage changes the palette: the board and what is opened here are still as the run's own
+            // palette built them, so "back again" is compared with that and not with an earlier repaint.
+            {
+                var home = UiTheme.Palette;
+                var away = home == Palette.Classic ? Palette.InkBlack : Palette.Classic;
+                var two = new ChoiceSet { Title = "Choose an effect", Prompt = new OptionPrompt() };
+                two.Choices.Add(new Choice { Label = "One." });
+                two.Choices.Add(new Choice { Label = "Two." });
+                var moving = new HashSet<string>(); // what changes colour by itself (a pulse, a glint): not compared across time
+                static string PathOf(Transform t) => t.parent == null || t.GetComponent<Canvas>() is { isRootCanvas: true } ? t.name : PathOf(t.parent) + "/" + t.name;
+                Dictionary<string, Color> Colours()
+                {
+                    var map = new Dictionary<string, Color>();
+                    var seen = new Dictionary<string, int>();
+                    foreach (var (graphic, color) in _view.DebugColors())
+                    {
+                        // (The plate's hit and mood lights take their colour from the palette every frame, dark or lit: INK-4 reads those.)
+                        if (graphic.name is "Mood" or "HitGlow") continue;
+                        var path = PathOf(graphic.transform);
+                        seen[path] = seen.TryGetValue(path, out int n) ? n + 1 : 1;
+                        map[$"{path}#{seen[path]}"] = color;
+                    }
+                    return map;
+                }
+                static bool SameColour(Color a, Color b) => BoardPaint.Same(a, b) && Mathf.Abs(a.a - b.a) < 0.003f;
+                IEnumerator Open()
+                {
+                    _view.ShowChoices(two, false);
+                    _view.Dialogs.SetHidden(false);
+                    if (_view.GearRows().Count == 0) _view.ToggleGear();
+                    yield return Wait(0.4f);
+                    var last = Colours();
+                    for (int i = 0; i < 6; i++)
+                    {
+                        yield return Wait(0.13f);
+                        var now = Colours();
+                        foreach (var kv in now) if (!last.TryGetValue(kv.Key, out var was) || !SameColour(was, kv.Value)) moving.Add(kv.Key);
+                        last = now;
+                    }
+                }
+                IEnumerator Close()
+                {
+                    if (_view.GearRows().Count > 0) _view.ToggleGear();
+                    _view.ShowChoices(null, false);
+                    yield return null;
+                    yield return null;
+                }
+                int Edges() => _view.GetComponentsInChildren<PaneEdgeMesh>(true).Count(m => m.enabled);
+                // The differences between two readings (outside what moves), and how many were compared.
+                (int wrong, int compared, string first) Differ(Dictionary<string, Color> want, Dictionary<string, Color> got)
+                {
+                    int wrong = 0, compared = 0;
+                    string first = "";
+                    foreach (var key in want.Keys.Union(got.Keys))
+                    {
+                        if (moving.Contains(key)) continue;
+                        compared++;
+                        bool a = want.TryGetValue(key, out var w), b = got.TryGetValue(key, out var g);
+                        if (a && b && SameColour(w, g)) continue;
+                        wrong++;
+                        if (first.Length == 0) first = $" ({key}: want {(a ? $"{InkHex(w)} at {w.a:0.00}" : "none")}, is {(b ? $"{InkHex(g)} at {g.a:0.00}" : "none")})";
+                    }
+                    return (wrong, compared, first);
+                }
+
+                _view.DevPanel = false;
+                _view.Render(StageBoard(4, 0, Ygo.Engine.Phase.Main1, 8000, 8000));
+                _view.DebugResetLp(8000, 8000);
+                // A speech bubble of the stage before goes first: it would be in one reading and not in the next.
+                var quiet = Time.unscaledTime + 15;
+                while (Time.unscaledTime < quiet && _view.DebugColors().Any(c => c.graphic.name == "Bubble")) yield return null;
+                yield return Open();
+                var asked = _view.Prompt.Current;
+                var root = _view.Dialogs.Root;
+                // There and back in one frame, so nothing animated moves between the readings.
+                var homeBuilt = Colours();
+                int homeEdges = Edges();
+                UiTheme.Palette = away;
+                var awayLive = Colours();
+                int awayEdges = Edges();
+                var staleAway = BoardPaint.DebugStale(home == Palette.Classic ? BoardTheme.Classic : BoardTheme.InkBlack);
+                UiTheme.Palette = home;
+                var homeBack = Colours();
+                var staleHome = BoardPaint.DebugStale(home == Palette.Classic ? BoardTheme.InkBlack : BoardTheme.Classic);
+                bool kept = _view.Prompt.Current == asked && _view.Dialogs.Root == root;
+                int changed = homeBuilt.Count(kv => awayLive.TryGetValue(kv.Key, out var c) && !SameColour(kv.Value, c));
+                // The same things built in the other palette, then taken home.
+                yield return Close();
+                UiTheme.Palette = away;
+                yield return Wait(0.2f);
+                yield return Open();
+                var awayBuilt = Colours();
+                int awayBuiltEdges = Edges();
+                UiTheme.Palette = home;
+                var homeLive = Colours();
+                var back = Differ(homeBuilt, homeBack);
+                var live = Differ(awayBuilt, awayLive);
+                var taken = Differ(homeBuilt, homeLive);
+                int classicEdges = home == Palette.Classic ? homeEdges : awayEdges;
+                Report($"INK-7 a decision and the gear menu up, built in {home}: to {away} {changed} of {homeBuilt.Count} graphics repaint (want 40 or more); back in {home} {back.wrong} differ from how it was built{back.first}; "
+                       + $"repainted to {away} {live.wrong} differ from the same built in {away}{live.first}; built in {away} and repainted to {home} {taken.wrong} differ from the same built in {home}{taken.first} "
+                       + $"({live.compared} compared, {moving.Count} that move left out); registered but left behind {staleAway.Count + staleHome.Count}{(staleAway.Concat(staleHome).FirstOrDefault() is { } s0 ? $" ({s0})" : "")}; "
+                       + $"edges: {classicEdges} in Classic (want 0), {awayEdges} repainted and {awayBuiltEdges} built in {away}; the decision {(kept ? "untouched" : "REBUILT")}",
+                    changed >= 40 && back.wrong == 0 && live.wrong == 0 && taken.wrong == 0 && live.compared > 300 && staleAway.Count == 0 && staleHome.Count == 0
+                    && classicEdges == 0 && awayEdges == awayBuiltEdges && kept);
+                // And as a player does it, some frames apart: every pane has its edge again.
+                UiTheme.Palette = Palette.InkBlack;
+                yield return Wait(0.2f);
+                int inkEdges = Edges();
+                UiTheme.Palette = Palette.Classic;
+                yield return Wait(0.2f);
+                yield return Shot("ink-back-to-classic");
+                UiTheme.Palette = Palette.InkBlack;
+                yield return Wait(0.2f);
+                int again = Edges();
+                Report($"INK-7 Ink black, Classic, Ink black some frames apart: {again} pane edges (want the {inkEdges} from before)", again == inkEdges && again > 0);
+                yield return Shot("ink-gear");
+                // What is still navy in Ink black, for a reader (not a row: some of it is art or a gameplay colour).
+                var navy = _view.DebugColors().Select(c => c.graphic).OfType<Image>()
+                    .Where(g => g.sprite == null && g.color.a > 0.5f && g.color.b - g.color.r > 0x10 / 255f && g.color.b < 0x60 / 255f)
+                    .Select(g => $"{(g.transform.parent != null ? g.transform.parent.name + "/" : "")}{g.name} {InkHex(g.color)}").Distinct().ToList();
+                Debug.Log($"board check: INK note, dark blue fills left in Ink black: {(navy.Count > 0 ? string.Join(", ", navy) : "none")}");
+                yield return Close();
+            }
+
+            // ==== INK-8: a control pressed when the palette changes, and an edge that follows a pressed control ===================
+            // The edged controls that move (drawn at 0.97 while pressed): the decision list's rows and small buttons, and the
+            // summon form's position and zone chips. Pin and Details have an edge and no hover, so they never move. The list's are
+            // built once and kept, so an edge can come to them after their hover's effect.
+            {
+                // (`inklive` is INK-7's: the board follows the palette again from here, else no later row could start in Classic.)
+                if (BoardView.DebugStage1Mutant == "inklive") BoardView.DebugStage1Mutant = "";
+                UiTheme.Palette = Palette.Classic;
+                _view.DevPanel = true;
+                var list = new ChoiceSet { Title = "Choose an effect", Mode = ChoiceMode.Multi, Min = 1, Max = 2, Prompt = new OptionPrompt() };
+                for (int i = 0; i < 3; i++) list.Choices.Add(new Choice { Label = $"Effect {i + 1}." });
+                _view.ShowChoices(list, false);
+                _view.Dialogs.SetHidden(true);
+                yield return Wait(0.3f);
+                var press = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+                var hovers = _view.GetComponentsInChildren<UiHover>().Where(h => h.isActiveAndEnabled && h.Moves && h.Style == HoverStyle.Button
+                    && h.Fill is Image && (h.Gate == null || h.Gate.IsInteractable())).ToList();
+                // As on a board that was never in Ink black: no edge there yet, so the hover's effect comes first and the edge after
+                // it. (INK-7 has just been in Ink black, and an edge once made is kept, switched off.)
+                foreach (var h in hovers) if (h.Fill!.TryGetComponent<PaneEdgeMesh>(out var made)) DestroyImmediate(made);
+                var rest = hovers.Select(h => h.Fill!.color).ToList();
+                foreach (var h in hovers) h.OnPointerDown(press);
+                yield return Wait(0.1f);
+                // Pressed as the palette changes there and back: each ends at rest in its own colour.
+                UiTheme.Palette = Palette.InkBlack;
+                yield return null;
+                var edged = hovers.Where(h => h.Fill!.TryGetComponent<PaneEdgeMesh>(out var m) && m.enabled).ToList();
+                int after = edged.Count(h => { var effects = h.Fill!.GetComponents<BaseMeshEffect>().ToList(); return effects.FindIndex(e => e is PaneEdgeMesh) > effects.FindIndex(e => e is HoverMesh); });
+                foreach (var h in hovers) h.OnPointerDown(press);
+                // The mesh as the graphic makes it: its fill, then its effects in their order.
+                static (Rect fill, Rect edge) Drawn(Graphic g)
+                {
+                    using var vh = new VertexHelper();
+                    var r = g.rectTransform.rect;
+                    foreach (var p in new[] { new Vector2(r.xMin, r.yMin), new Vector2(r.xMin, r.yMax), new Vector2(r.xMax, r.yMax), new Vector2(r.xMax, r.yMin) })
+                        vh.AddVert(p, g.color, Vector2.zero);
+                    vh.AddTriangle(0, 1, 2);
+                    vh.AddTriangle(2, 3, 0);
+                    foreach (var effect in g.GetComponents<IMeshModifier>()) effect.ModifyMesh(vh);
+                    Rect Bounds(int from, int to)
+                    {
+                        var v = new UIVertex();
+                        Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
+                        for (int i = from; i < to; i++) { vh.PopulateUIVertex(ref v, i); min = Vector2.Min(min, v.position); max = Vector2.Max(max, v.position); }
+                        return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+                    }
+                    return (Bounds(0, 4), vh.currentVertCount > 4 ? Bounds(4, vh.currentVertCount) : default);
+                }
+                int off = 0, pressed = 0;
+                string firstOff = "";
+                foreach (var h in edged)
+                {
+                    var (fill, edge) = Drawn(h.Fill!);
+                    if (fill.width < h.Fill!.rectTransform.rect.width * 0.99f) pressed++;
+                    if (Mathf.Abs(fill.xMin - edge.xMin) < 0.05f && Mathf.Abs(fill.xMax - edge.xMax) < 0.05f && Mathf.Abs(fill.yMin - edge.yMin) < 0.05f && Mathf.Abs(fill.yMax - edge.yMax) < 0.05f) continue;
+                    off++;
+                    if (firstOff.Length == 0) firstOff = $" ({h.name}: fill {fill.width:0.0} wide, edge {edge.width:0.0})";
+                }
+                yield return Shot("ink-pressed-list");
+                foreach (var h in hovers) h.OnPointerUp(press);
+                yield return Wait(0.4f);
+                var left = BoardPaint.DebugStale(BoardTheme.Classic); // let go in Ink black: none may rest in Classic's colour
+                UiTheme.Palette = Palette.Classic;
+                yield return Wait(0.4f);
+                int stuck = 0;
+                string firstStuck = "";
+                for (int i = 0; i < hovers.Count; i++)
+                {
+                    if (hovers[i] == null || BoardPaint.Same(hovers[i].Fill!.color, rest[i])) continue;
+                    stuck++;
+                    if (firstStuck.Length == 0) firstStuck = $" ({hovers[i].name}: {InkHex(rest[i])} -> {InkHex(hovers[i].Fill!.color)})";
+                }
+                Report($"INK-8 {hovers.Count} controls pressed in Classic as the palette changes: {edged.Count} get an edge (want 3 or more), {after} of them after the hover's effect (want all), {pressed} of them are drawn smaller when pressed again, "
+                       + $"{off} edges off their fill{firstOff}; let go in Ink black {left.Count} keep Classic's colour{(left.Count > 0 ? $" ({left[0]})" : "")}; back in Classic {stuck} not in their own colour{firstStuck}", edged.Count >= 3 && after == edged.Count && pressed == edged.Count && off == 0 && left.Count == 0 && stuck == 0);
+                _view.ShowChoices(null, false);
+                yield return null;
+            }
+
             UiTheme.Palette = Palette.InkBlack;
             _view.DevPanel = true;
             _view.Render(StageBoard(4, 0, Ygo.Engine.Phase.Main1, 8000, 8000));
@@ -217,24 +425,32 @@ namespace YgoCampaign.Game
                 FlashLimiter.Shared.Reset();
                 _view.Render(StageBoard(5, 1, Ygo.Engine.Phase.BattleStart, 3000, 8000, why0: LpChange.Battle), deferTurnDisplay: true);
                 fx.Play(new[] { Hit(DuelEventKind.Damage, 0, 5000) });
-                Color peak = Color.clear;
+                _view.React(0, "hit", "");
+                Color peak = Color.clear, hit = Color.clear, hurt = Color.clear, danger = Color.clear;
+                static Color Stronger(Color a, Color b) => b.a > a.a ? b : a;
                 bool shot = false;
                 var until = Time.unscaledTime + 1.5f;
                 while (Time.unscaledTime < until)
                 {
                     var flash = _view.GetComponentsInChildren<Image>().FirstOrDefault(g => g.name == "Flash");
-                    if (flash != null && flash.color.a > peak.a) peak = flash.color;
+                    if (flash != null) peak = Stronger(peak, flash.color);
+                    var lights = _view.DebugPlateLights(0);
+                    hit = Stronger(hit, lights.hit);
+                    hurt = Stronger(hurt, lights.mood);
                     if (!shot && flash != null && flash.color.a > 0.2f) { shot = true; yield return Shot("ink-flash"); }
                     else yield return null;
                 }
-                var B = BoardTheme.Current;
-                // Counted at 0.45, the strongest the flash is ever drawn (section 6), whatever this hit's own was.
-                float share = InkRedShare(BoardPaint.Keep(peak, 0.45f));
-                var plates = new[] { ("hit", B.PlateHitFlash, 0.5f), ("hurt", B.PlateHurtGlow, 0.45f), ("danger", B.PlateDangerPulse, 0.32f) }
-                    .Select(p => (p.Item1, share: InkRedShare(BoardPaint.Keep(p.Item2, p.Item3)))).ToList();
-                Report($"INK-4 Ink black: a hit of 5000 on you flashes the field {InkHex(peak)} at up to {peak.a:0.00}; at 0.45 over black red is {share:0.000} of its linear light "
-                       + $"(want under 0.8); the plate's lights {string.Join(", ", plates.Select(p => $"{p.Item1} {p.share:0.000}"))} (want under 0.8)",
-                    peak.a > 0.2f && share < 0.8f && plates.All(p => p.share < 0.8f));
+                // Low LP, once the hit's own light is over: the danger pulse.
+                _view.Render(StageBoard(5, 1, Ygo.Engine.Phase.BattleStart, 800, 8000), deferTurnDisplay: true);
+                _view.DebugResetLp(800, 8000);
+                yield return Wait(2.2f);
+                until = Time.unscaledTime + 1.2f;
+                while (Time.unscaledTime < until) { danger = Stronger(danger, _view.DebugPlateLights(0).mood); yield return null; }
+                // The colours as drawn, each counted at the strongest it is ever drawn (section 6), whatever this one's own was.
+                var lit = new[] { ("the field's flash", peak, 0.45f), ("the plate's hit light", hit, 0.5f), ("its hurt glow", hurt, 0.45f), ("its low LP pulse", danger, 0.32f) }
+                    .Select(p => (name: p.Item1, color: p.Item2, share: InkRedShare(BoardPaint.Keep(p.Item2, p.Item3)))).ToList();
+                Report($"INK-4 Ink black, a hit of 5000 on you, then 800 LP, as drawn: {string.Join(", ", lit.Select(p => $"{p.name} {InkHex(p.color)} up to {p.color.a:0.00}, red {p.share:0.000}"))} "
+                       + "of its linear light over black (want each seen, red under 0.8)", peak.a > 0.2f && lit.All(p => p.color.a > 0.05f && p.share < 0.8f));
                 fx.Clear();
                 _view.Render(StageBoard(5, 1, Ygo.Engine.Phase.Main1, 8000, 8000));
                 _view.DebugResetLp(8000, 8000);
@@ -275,12 +491,8 @@ namespace YgoCampaign.Game
                     yield return new WaitForEndOfFrame();
                     var r = ScreenRect(box);
                     var spot = Brightest(Block((int)r.xMin + 5, (int)r.yMin + 5, 6, 6));
-                    // The fill is at most 0x18. It is a little see-through (the site's alpha, kept by the design) over the
-                    // dialog's own bright outline, so on the screen it may be brighter by that much and no more.
                     var pane = box.GetComponent<Image>().color;
-                    float most = InkMax(pane) * pane.a + (1 - pane.a) + 0.5f / 255f;
-                    if (InkMax(pane) > PanelMax) bad.Add($"{name}: its pane's fill is {InkHex(pane)}");
-                    if (InkMax(spot) > most) bad.Add($"{name}: its pane is {InkHex(spot)} on the screen (at most 0x{Mathf.RoundToInt(most * 255):X2})");
+                    if (InkMax(spot) > PanelMax) bad.Add($"{name}: its pane is {InkHex(spot)} on the screen");
                     // Its other panes (the header, the tab not picked, the text's ground) and its plain buttons.
                     foreach (var part in new[] { ("Header", 0x1C), ("Tab1", 0x1C), ("Body", 0x18) })
                         if (box.Find(part.Item1) is Transform t && t.GetComponent<Image>() is Image img && !(part.Item1 == "Header" && name == "chain") // (a chain's header is blue on purpose)
@@ -298,7 +510,7 @@ namespace YgoCampaign.Game
                     notes.Add($"{name} fill {InkHex(pane)} at {pane.a:0.00}, {InkHex(spot)} on the screen, least contrast {least:0.0}:1");
                     yield return Shot($"ink-dialog-{name}");
                 }
-                Report($"INK-5 Ink black: decision dialogs, pane on the screen and words: {string.Join("; ", notes)} (want fills at most 0x18, headers 0x1C, words 4.5:1)"
+                Report($"INK-5 Ink black: decision dialogs, pane on the screen and words: {string.Join("; ", notes)} (want at most 0x18 on the screen, headers 0x1C, words 4.5:1)"
                        + (bad.Count > 0 ? $"; WRONG: {string.Join("; ", bad)}" : ""), bad.Count == 0);
             }
 
@@ -318,61 +530,44 @@ namespace YgoCampaign.Game
                 Report($"INK-6 Ink black: the open log's left edge is drawn in {InkHex(want)} ({(seen ? "seen" : $"NOT seen, brightest there {InkHex(edge)}")}); {edges} edges on the board", seen);
                 yield return Shot("ink-play-log");
                 _view.ToggleLog();
-            }
-
-            // ==== INK-7: a palette change with a board up repaints it at once, and back again to exactly what it was ==============
-            {
-                var options = new ChoiceSet { Title = "Choose an effect", Prompt = new OptionPrompt() };
-                options.Choices.Add(new Choice { Label = "One." });
-                options.Choices.Add(new Choice { Label = "Two." });
-                _view.ShowChoices(options, false);
-                _view.ToggleGear();
-                yield return Wait(0.3f);
-                var asked = _view.Prompt.Current;
-                var root = _view.Dialogs.Root;
-                // Three changes in one frame, so nothing animated moves between the readings.
-                UiTheme.Palette = Palette.Classic;
-                var staleClassic = BoardPaint.DebugStale(BoardTheme.InkBlack);
-                int classicEdges = _view.GetComponentsInChildren<PaneEdgeMesh>(true).Count(m => m.enabled);
-                var before = _view.DebugColors();
-                UiTheme.Palette = Palette.InkBlack;
-                var staleInk = BoardPaint.DebugStale(BoardTheme.Classic);
-                var ink = _view.DebugColors();
-                UiTheme.Palette = Palette.Classic;
-                var after = _view.DebugColors();
-                UiTheme.Palette = Palette.InkBlack;
-                int changed = 0, wrong = 0;
-                string first = "";
-                bool same = before.Count == after.Count && before.Count == ink.Count;
-                for (int i = 0; same && i < before.Count; i++)
+                // The winner's band and the buttons under it: one edge round both. It is as see-through as the band (0.8).
+                var won = StageBoard(6, 0, Ygo.Engine.Phase.Main1, 8000, 8000);
+                won.Winner = 0;
+                _view.Render(won);
+                _view.SetResultButtons(new List<(string, Action)> { ("Rematch", () => { }), ("New matchup", () => { }), ("Menu", () => { }) });
+                yield return Wait(0.4f);
+                yield return new WaitForEndOfFrame();
+                // A line from the inside (first) to the outside (last): one pixel, or shared by two when it falls between them.
+                // Worked out from what is measured inside and outside it, so no mat can pass for it.
+                bool Lined(IReadOnlyList<Color> px)
                 {
-                    if (before[i].color != ink[i].color) changed++;
-                    if (before[i].graphic == after[i].graphic && before[i].color == after[i].color) continue;
-                    wrong++;
-                    if (first.Length == 0) first = $"{before[i].graphic.name} {InkHex(before[i].color)} -> {InkHex(after[i].color)}";
+                    static bool Close(Color a, Color b) => Mathf.Abs(a.r - b.r) < 0.025f && Mathf.Abs(a.g - b.g) < 0.025f && Mathf.Abs(a.b - b.b) < 0.025f;
+                    var inside = px[0];
+                    var line = Color.Lerp(inside, want, 0.8f);
+                    for (int k = 1; k + 2 < px.Count; k++)
+                    {
+                        float c = Mathf.Clamp01((px[k].b - inside.b) / Mathf.Max(0.01f, line.b - inside.b));
+                        if (Close(px[k], Color.Lerp(inside, line, c)) && Close(px[k + 1], Color.Lerp(line, px[k + 2], c))) return true;
+                    }
+                    return false;
                 }
-                bool kept = _view.Prompt.Current == asked && _view.Dialogs.Root == root;
-                Report($"INK-7 Classic, Ink black, Classic with a decision and the gear menu up: {changed} of {before.Count} graphics repainted (want 40 or more), "
-                       + $"{wrong} not back to their colour{(first.Length > 0 ? $" ({first})" : "")}; still Classic in Ink black: {staleInk.Count}{(staleInk.Count > 0 ? $" ({staleInk[0]})" : "")}; "
-                       + $"still Ink black in Classic: {staleClassic.Count}{(staleClassic.Count > 0 ? $" ({staleClassic[0]})" : "")}; edges in Classic {classicEdges} (want 0); the decision {(kept ? "untouched" : "REBUILT")}",
-                    same && changed >= 40 && wrong == 0 && staleInk.Count == 0 && staleClassic.Count == 0 && classicEdges == 0 && kept);
-                // And as a player does it, some frames apart: every pane has its edge again.
-                int inkEdges = _view.GetComponentsInChildren<PaneEdgeMesh>(true).Count(m => m.enabled);
-                UiTheme.Palette = Palette.Classic;
-                yield return Wait(0.2f);
-                yield return Shot("ink-back-to-classic");
-                UiTheme.Palette = Palette.InkBlack;
-                yield return Wait(0.2f);
-                int again = _view.GetComponentsInChildren<PaneEdgeMesh>(true).Count(m => m.enabled);
-                Report($"INK-7 Ink black, Classic, Ink black some frames apart: {again} pane edges (want the {inkEdges} from before)", again == inkEdges && again > 0);
-                yield return Shot("ink-gear");
-                // What is still navy in Ink black, for a reader (not a row: some of it is art or a gameplay colour).
-                var navy = _view.DebugColors().Select(c => c.graphic).OfType<Image>()
-                    .Where(g => g.sprite == null && g.color.a > 0.5f && g.color.b - g.color.r > 0x10 / 255f && g.color.b < 0x60 / 255f)
-                    .Select(g => $"{(g.transform.parent != null ? g.transform.parent.name + "/" : "")}{g.name} {InkHex(g.color)}").Distinct().ToList();
-                Debug.Log($"board check: INK note, dark blue fills left in Ink black: {(navy.Count > 0 ? string.Join(", ", navy) : "none")}");
-                if (_view.GearRows().Count > 0) _view.ToggleGear();
-                _view.ShowChoices(null, false);
+                bool Across(int x, int y, bool inwardUp) { var p = Block(x, y - 4, 1, 9); return Lined(inwardUp ? p.Reverse().ToList() : p.ToList()); }
+                bool Along(int x, int y, bool inwardRight) { var p = Block(x - 4, y, 9, 1); return Lined(inwardRight ? p.Reverse().ToList() : p.ToList()); }
+                var band = ScreenRect(_view.DebugBand);
+                var row = _view.DebugBandRow != null ? ScreenRect(_view.DebugBandRow) : default;
+                var sides = new[]
+                {
+                    ("left", Along(Mathf.RoundToInt(band.xMin), (int)band.center.y, true)), ("right", Along(Mathf.RoundToInt(band.xMax), (int)band.center.y, false)),
+                    ("top", Across((int)Mathf.Lerp(band.xMin, band.xMax, 0.1f), Mathf.RoundToInt(band.yMax), false)),
+                    ("left of the buttons", Along(Mathf.RoundToInt(row.xMin), (int)row.center.y, true)),
+                    ("right of the buttons", Along(Mathf.RoundToInt(row.xMax), (int)row.center.y, false)),
+                    ("bottom of the buttons", Across((int)Mathf.Lerp(row.xMin, row.xMax, 0.1f), Mathf.RoundToInt(row.yMin), true)),
+                };
+                var missing = sides.Where(e => !e.Item2).Select(e => e.Item1).ToList();
+                Report($"INK-6 Ink black: the winner's band and its buttons have one edge round them ({(missing.Count == 0 ? "all sides seen" : "NOT seen: " + string.Join(", ", missing))})", missing.Count == 0);
+                yield return Shot("ink-winner");
+                _view.SetResultButtons(null);
+                _view.Render(StageBoard(6, 0, Ygo.Engine.Phase.Main1, 8000, 8000));
             }
             Destroy(read);
         }
