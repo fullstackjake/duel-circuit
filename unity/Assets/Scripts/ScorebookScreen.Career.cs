@@ -130,7 +130,7 @@ namespace YgoCampaign.Game
             if (played == 0)
             {
                 Wrap(page, 40, 216, 820, 58, EmptyPlayStyle, TextRole.Subhead, T.TextSoft, min: TextRole.Small);
-                Ui.Image(Ui.Box(page, 40, 278, 820, 18), T.Well).raycastTarget = false;
+                Ui.Well(Ui.Box(page, 40, 278, 820, 18), T.Well).raycastTarget = false;
                 Line(page, 40, 302, 820, 26, EmptyPlayStyleDetail, TextRole.Small, T.TextDim);
             }
             else

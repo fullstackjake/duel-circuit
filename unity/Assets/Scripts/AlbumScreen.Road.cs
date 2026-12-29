@@ -158,7 +158,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var face = Ui.Box(_panel, 20, top + 20, 260, 379);
-            Ui.Image(face, T.Well).raycastTarget = false;
+            Ui.Well(face, T.Well).raycastTarget = false;
             Stitch(face, 260, 379, T.TextDim.WithAlpha(0.35f), 0);
             Lines(_panel, 300, top + 20, 460, 60, p.Sp!.Text, TextRole.Subhead, T.TextMuted);
         }

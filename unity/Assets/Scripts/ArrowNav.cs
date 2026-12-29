@@ -460,7 +460,7 @@ namespace YgoCampaign.Game
             _root.SetAsLastSibling();
             Ui.Image(_root, new Color(0, 0, 0, 0.55f)); // blocks clicks to the screen under it
             var panel = Ui.Placed("Panel", _root, Vector2.zero, new Vector2(760, 240));
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Ui.Image(Ui.Placed("Edge", panel, new Vector2(0, 118), new Vector2(760, 4)), T.Gold).raycastTarget = false;
             _question = Ui.Text(Ui.Placed("Question", panel, new Vector2(0, 40), new Vector2(700, 110)), question, TextRole.Heading, T.Text);
             _question.supportRichText = true;

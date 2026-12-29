@@ -318,6 +318,7 @@ namespace YgoCampaign.Game
         /// <summary>A screen-space canvas scaled from a 1920x1080 layout (as Ui.Overlay; the background covers the whole window).</summary>
         private void Build()
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "loading"); // this screen stays navy in every palette for now (JAK-214)
             var canvasGo = new GameObject("LoadingCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster), typeof(CanvasGroup));
             canvasGo.transform.SetParent(transform, false);
             _canvas = canvasGo.GetComponent<Canvas>();

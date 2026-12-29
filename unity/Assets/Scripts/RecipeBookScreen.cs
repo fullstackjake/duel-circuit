@@ -55,6 +55,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "recipes"); // this screen stays navy in every palette for now (JAK-214)
             // Over the shop (14), like the shop's other screens (the Trader, the Grading Desk, the Structure Decks): at the
             // shop's own 14 the shop drew over it, so the shop's Recipe Book button opened it out of sight.
             _root = Ui.Overlay(transform, "RecipeBook", 15);
@@ -212,6 +213,7 @@ namespace YgoCampaign.Game
         /// <summary>The segmented switch over the list (x40 y110 w640 h44): a click picks an order; O or F2, the pad's View, step it.</summary>
         private void BuildOrderSwitch()
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "recipe-order"); // this screen stays navy in every palette for now (JAK-214)
             var T = UiTheme.Current;
             var bar = Ui.Box(_root, 40, 110, 640, 44);
             bar.name = "RecipeOrder";
@@ -276,6 +278,7 @@ namespace YgoCampaign.Game
 
         private void Refresh()
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "recipe-list"); // this screen stays navy in every palette for now (JAK-214)
             var unlocked = _recipes.Count(Unlocked);
             int fresh = _recipes.Count(r => Unlocked(r) && !Profile.Seen.Contains(RecipeBook.SeenKey(r)));
             var mine = _state.MyRecipes.Names;
@@ -496,6 +499,7 @@ namespace YgoCampaign.Game
 
         private void ShowDetail()
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "recipe-detail"); // this screen stays navy in every palette for now (JAK-214)
             for (int i = _detail.childCount - 1; i >= 0; i--) Destroy(_detail.GetChild(i).gameObject);
             if (_mine != null) { ShowMine(_mine); return; }
             if (_recipes.Count == 0) return;

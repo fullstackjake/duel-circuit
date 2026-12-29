@@ -55,7 +55,7 @@ namespace YgoCampaign.Game
             int? weekday0 = CampaignState.WeekdayOverride;
 
             yield return new WaitForSecondsRealtime(0.5f);
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             _campaign.Start(CampaignState.Starters[1]);
             var profile = _campaign.Profile!;
             var cal = _campaign.Calendar;

@@ -42,7 +42,7 @@ namespace YgoCampaign.Game
             _question = root;
             Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, () => AnswerQuestion("Cancel"));
             var panel = Box(root, (1920 - 560) / 2f, (1080 - 220) / 2f, 560, 220);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             PanelTakesClicks(panel); // a click on the panel is no Cancel (only the scrim around it is)
             var titleText = Ui.Text(Box(panel, 28, 26, 504, 34), title, TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
             titleText.supportRichText = false; // a deck name shows as typed

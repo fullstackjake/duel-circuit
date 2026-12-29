@@ -37,6 +37,7 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
 
         private EditorPad? _pad;
+        private FindPad? _padFind;
         private PadZone _zModal = null!, _zResults = null!, _zDeck = null!;
         private static readonly List<(string key, RectTransform rt)> PadNone = new List<(string, RectTransform)>();
         private readonly List<(string key, RectTransform rt)> _padResults = new List<(string, RectTransform)>(), _padDeck = new List<(string, RectTransform)>(),
@@ -76,8 +77,8 @@ namespace YgoCampaign.Game
                 new PadZone { Id = "middle", Area = _root, Items = () => PadPartItems(PadPart.Middle), CoverLayer = _root, Marker = false, CanFocus = PadBaseFree });
             _pad = new EditorPad(this, _root);
             PadFocus.Register(_pad);
-            PadFocus.Register(new FindPad(this)); // Find in packs (C4c, editor.find): its B
-            _padSpanFn = () => PadSpan() ?? _padSpanPrev?.Invoke();
+            PadFocus.Register(_padFind = new FindPad(this)); // Find in packs (C4c, editor.find): its B
+            _padSpanFn ??= () => PadSpan() ?? _padSpanPrev?.Invoke();
             PadFocus.KeepFrameWhileTyping(_root); // typing into a field the frame gave the keyboard keeps the frame (only here)
             PadFocus.StickScrollsOwn(_root); // the right stick scrolls the card text (DeckEditor.Focus Wheel), not the framed item's view too
         }

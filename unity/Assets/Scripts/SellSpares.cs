@@ -70,7 +70,7 @@ namespace YgoCampaign.Game
             _root.SetAsLastSibling();
             Ui.Clickable((RectTransform)Ui.Image(_root, T.Scrim.WithAlpha(0.7f)).transform, Close);
             var panel = Ui.Box(_root, 360, 120, 1200, 840);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Ui.Image(Ui.Box(panel, 0, 0, 1200, 4), T.Gold).raycastTarget = false;
             Ui.Text(Ui.Box(panel, 40, 24, 600, 20), "SELL SPARES", TextRole.Caption, T.Caption, TextAnchor.MiddleLeft);
             _question = Ui.Text(Ui.Box(panel, 40, 46, 1120, 40), n == 1 ? $"Sell 1 spare copy for {total:N0} DP?" : $"Sell {n} spare copies for {total:N0} DP?",
@@ -142,7 +142,7 @@ namespace YgoCampaign.Game
             Ui.Text(Ui.Box(panel, 40, 766, 620, 24), $"DP after: {dp + total:N0}", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             var sell = Ui.BoxButton(panel, 680, 728, 240, 60, $"Sell {n}  (Enter)", Confirm, TextRole.Label);
             sell.targetGraphic.color = T.Primary;
-            sell.GetComponentInChildren<Text>().color = T.OnAccent;
+            sell.GetComponentInChildren<Text>().color = T.OnPrimary;
             sell.name = "SparesSell";
             var cancel = Ui.BoxButton(panel, 930, 728, 230, 60, "Cancel  (Esc)", Close, TextRole.Label);
             cancel.targetGraphic.color = T.Button;

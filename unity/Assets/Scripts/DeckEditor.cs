@@ -335,6 +335,7 @@ namespace YgoCampaign.Game
             CloseLeaveDialog(); // a question left open last time (Close from outside)
             CloseBundleOverlays(); // the ban list menu, the name menu and dialog, Find in packs, Save's bar (DeckEditor.BanMenu)
             CloseReading(); // a reading view left open when the editor was closed from outside (its copy picker read the old deck)
+            Fresh();
             // Free play and the campaign keep the list each showed last apart: free play's default (the newest TCG list)
             // never reaches the campaign editor, which stays as it was (spec part B).
             if (OwnedCards == null && _format == null) _freeBanIndex = _banIndex;
@@ -719,6 +720,22 @@ namespace YgoCampaign.Game
 
         // ------------------------------------------------------------------ Layout
 
+        private readonly PaletteRebuild _palette = new PaletteRebuild();
+
+        /// <summary>Before an opening: built again when the player picked another palette since (<see cref="PaletteRebuild"/>).</summary>
+        private void Fresh()
+        {
+            if (_root.gameObject.activeSelf || !_palette.Stale()) return;
+#if ENABLE_INPUT_SYSTEM
+            if (_pad != null) PadFocus.Unregister(_pad);
+            if (_padFind != null) PadFocus.Unregister(_padFind);
+#endif
+            PaletteRebuild.Forget(this, _root);
+            Build();
+            PadInit();
+            _root.gameObject.SetActive(false);
+        }
+
         private void Build()
         {
             var T = UiTheme.Current;
@@ -736,8 +753,8 @@ namespace YgoCampaign.Game
             Letterbox.Attach(_root); // in a window taller than 16:9, the layout in the middle with bars above and below
             Ui.Image(_root, T.Base);
             // The side panels run the root's full height; in a window taller than 16:9 Letterbox carries them into the bars.
-            Ui.Image(FullHeight(Box(_root, 0, 0, 400, 1080)), T.Panel);
-            Ui.Image(FullHeight(Box(_root, 1400, 0, 520, 1080)), T.Panel);
+            Ui.Pane(FullHeight(Box(_root, 0, 0, 400, 1080)), T.Panel);
+            Ui.Pane(FullHeight(Box(_root, 1400, 0, 520, 1080)), T.Panel);
 
             BuildDetail();
             BuildToolbar();
@@ -819,7 +836,7 @@ namespace YgoCampaign.Game
             Ui.Clickable((RectTransform)dim.transform, CloseReading);
             var panel = Box(root, 330, 140, 1260, 800);
             panel.name = "Panel";
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             var artBox = Box(panel, 30, 30, 360, 525);
             {
@@ -1370,7 +1387,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             _handOverlay = Box(_root, 410, 150, 980, 420);
-            Ui.Image(_handOverlay, T.GlassSoft.WithAlpha(0.97f));
+            Ui.Pane(_handOverlay, T.GlassSoft.WithAlpha(0.97f));
             _handLabel = Label(20, 12, 600, 30, "", 18, TextAnchor.MiddleLeft, _handOverlay);
             _handCards = Box(_handOverlay, 0, 50, 980, 280);
             Button(20, 360, 160, 40, "Draw again", () => ShowTestHand(false), _handOverlay);
@@ -2608,7 +2625,7 @@ namespace YgoCampaign.Game
             // Sized to the list once it's built (centered, Close at the bottom), up to the screen's height.
             const float MaxHeight = 1040;
             var panel = Box(root, 460, 20, 1000, MaxHeight);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             Typography.Strong(Label(24, 14, 600, 40, OwnedCards != null ? "YOUR CAMPAIGN DECKS" : "DECKS", 24, parent: panel));
             var viewport = Box(panel, 20, 64, 960, MaxHeight - 64 - 90);
             Ui.Image(viewport, new Color(0, 0, 0, 0.001f)); // theme: kept, an invisible raycast catcher for scrolling

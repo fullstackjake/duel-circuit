@@ -77,7 +77,7 @@ namespace YgoCampaign.Game
         }
 
         private bool _pausedBeforeMenu;
-        private UiTheme? _themeBeforeMenu;
+        private Place? _placeBeforeMenu; // (the place, not the theme: the palette may change in the menu's Settings)
 
         /// <summary>The duel's Menu button: an alley duel left is settled as a loss; any other campaign duel waits behind the menu.</summary>
         private void OpenMenuFromDuel()
@@ -88,7 +88,7 @@ namespace YgoCampaign.Game
             AbandonAlleyDuel();
             AbandonAlleyBracketDuel();
             _pausedBeforeMenu = _paused;
-            _themeBeforeMenu = UiTheme.Current;
+            _placeBeforeMenu = UiTheme.Place;
             MainStreetTheme();
             _paused = true;
             UpdateControls();
@@ -99,8 +99,8 @@ namespace YgoCampaign.Game
         private void ResumeFromMenu()
         {
             _menu.Close();
-            if (_themeBeforeMenu != null && UiTheme.Current != _themeBeforeMenu) UiTheme.Current = _themeBeforeMenu;
-            _themeBeforeMenu = null;
+            if (_placeBeforeMenu is Place before) UiTheme.Place = before;
+            _placeBeforeMenu = null;
             _paused = _pausedBeforeMenu;
             UpdateControls();
             if (_board != null) _view.Render(_board);

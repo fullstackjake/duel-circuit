@@ -16,7 +16,10 @@ namespace YgoCampaign.Game
         private const int PerPage = 6;
         private const float ButtonHeight = 30f;
 
-        private static readonly Color Idle = Ui.Hex("#2A3140");
+        /// <summary>The board's colours now (<see cref="BoardTheme"/>).</summary>
+        private static BoardTheme B => BoardTheme.Current;
+
+        private static Color Idle => B.DialogButton;
         private static readonly Color Toggled = Ui.Hex("#3D6FB5");
         private static readonly Color Picked = Ui.Hex("#3B4A33");
 
@@ -63,9 +66,9 @@ namespace YgoCampaign.Game
         public PromptPanel(RectTransform root)
         {
             _root = root;
-            Ui.Image(root, Ui.Hex("#161A23"));
+            Ui.Image(root, B.TitleStrip).Paint(t => t.TitleStrip).Edge(t => t.PaneEdge);
 
-            _title = Ui.Text(Row("Title", 6, 40), "", TextRole.Small, Color.white, TextAnchor.UpperLeft);
+            _title = Ui.Text(Row("Title", 6, 40), "", TextRole.Small, B.Text, TextAnchor.UpperLeft).Paint(t => t.Text);
             Typography.Strong(_title);
             _title.supportRichText = true;
             _detail = Ui.Text(Row("Detail", 46, 18), "", TextRole.Caption, new Color(0.78f, 0.8f, 0.86f), TextAnchor.UpperLeft);
@@ -74,13 +77,13 @@ namespace YgoCampaign.Game
             for (int i = 0; i < PerPage; i++)
             {
                 var rt = Row($"Choice{i}", 84 + i * (ButtonHeight + 4), ButtonHeight);
-                var image = Ui.Image(rt, Idle);
+                var image = Ui.Image(rt, Idle).Paint(t => t.DialogButton).Edge(t => t.ControlEdge);
                 var button = rt.gameObject.AddComponent<Button>();
                 button.targetGraphic = image;
                 int slot = i;
                 button.onClick.AddListener(() => ClickSlot(slot));
                 UiHover.Attach(button);
-                var label = Ui.Text(rt, "", TextRole.Caption, Color.white, TextAnchor.MiddleLeft);
+                var label = Ui.Text(rt, "", TextRole.Caption, B.Text, TextAnchor.MiddleLeft).Paint(t => t.Text);
                 label.rectTransform.offsetMin = new Vector2(10, 0);
                 label.rectTransform.offsetMax = new Vector2(-6, 0);
                 label.horizontalOverflow = HorizontalWrapMode.Wrap; // a long label wraps and its row grows (Refresh)
@@ -519,11 +522,11 @@ namespace YgoCampaign.Game
         private Button SmallButton(string label, Vector2 xMin, Vector2 xMax, float top, Action onClick)
         {
             var rt = Row(label, top, 28, xMin.x, xMax.x);
-            var image = Ui.Image(rt, Ui.Hex("#22324A"));
+            var image = Ui.Image(rt, B.DialogSmall).Paint(t => t.DialogSmall).Edge(t => t.ControlEdge);
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             button.onClick.AddListener(() => { Sounds.Play("click"); onClick(); });
-            Ui.Text(rt, label, TextRole.Caption, Color.white);
+            Ui.Text(rt, label, TextRole.Caption, B.Text).Paint(t => t.Text);
             UiHover.Attach(button);
             return button;
         }

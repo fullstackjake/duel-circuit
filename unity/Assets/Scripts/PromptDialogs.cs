@@ -23,8 +23,12 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed class PromptDialogs
     {
-        private static readonly Color Panel = new Color(0.05f, 0.07f, 0.12f, 0.96f);
-        private static readonly Color Header = Ui.Hex("#13203A");
+        /// <summary>The board's colours now (<see cref="BoardTheme"/>).</summary>
+        private static BoardTheme B => BoardTheme.Current;
+
+        /// <summary>A dialog's pane: a little see-through in Classic, opaque in Ink black (else its bright outline shows through it).</summary>
+        private static Color Panel => B.Compare.WithAlpha(B.DialogAlpha);
+        private static Color Header => B.Disc;
         private static readonly Color ChainHeader = Ui.Hex("#1B4A8C");
         private static readonly Color Gold = Ui.Hex("#FFC940");
         private static readonly Vector2 CardSize = new Vector2(118, 172);
@@ -195,12 +199,12 @@ namespace YgoCampaign.Game
                 _banner = pill;
                 Ui.Image(pill, ChainHeader);
                 var pillTitle = Kind == "form" && FormWords != null ? FormWords().title : _set.Title;
-                Ui.Text(pill, $"{Highlight(Short(pillTitle))}   ▲ Show", TextRole.Body, Color.white).supportRichText = true;
+                Ui.Text(pill, $"{Highlight(Short(pillTitle))}   ▲ Show", TextRole.Body, B.Text).Paint(t => t.Text).supportRichText = true;
                 Ui.Clickable(pill, () => SetHidden(false), style: HoverStyle.Button);
                 return;
             }
             // Dialogs dim the board a little; field picks and positions leave it clear (and clickable).
-            if (Kind != "field" && Kind != "position" && Kind != "form") Ui.Image(_root, new Color(0, 0, 0, 0.35f));
+            if (Kind != "field" && Kind != "position" && Kind != "form") Ui.Image(_root, B.Scrim.WithAlpha(0.35f));
             switch (Kind)
             {
                 case "field": DrawFieldPick(_set); break;
@@ -241,7 +245,7 @@ namespace YgoCampaign.Game
             {
                 var tab = Ui.Placed("Tab", content, new Vector2(x + 70, 106), new Vector2(160, 26));
                 Ui.Image(tab, ChainHeader);
-                Typography.Strong(Ui.Text(tab, g.Key.name, TextRole.Caption, Color.white));
+                Typography.Strong(Ui.Text(tab, g.Key.name, TextRole.Caption, B.Text).Paint(t => t.Text));
                 foreach (var i in g)
                 {
                     var center = new Vector2(x + CardSize.x / 2, -12);
@@ -263,7 +267,7 @@ namespace YgoCampaign.Game
                 Ui.Button(box, ">", new Vector2(575, 10), new Vector2(36, 80), () => scroll.horizontalNormalizedPosition = Mathf.Clamp01(scroll.horizontalNormalizedPosition + 0.3f));
             }
 
-            var status = Ui.Text(Ui.Placed("Status", box, new Vector2(0, -150), new Vector2(1000, 34)), Status(set), TextRole.Body, Color.white);
+            var status = Ui.Text(Ui.Placed("Status", box, new Vector2(0, -150), new Vector2(1000, 34)), Status(set), TextRole.Body, B.Text).Paint(t => t.Text);
             status.supportRichText = true;
             Buttons(box, Actions(set), -200);
         }
@@ -306,16 +310,16 @@ namespace YgoCampaign.Game
             // Left of center, so the effect text at the top right (what is resolving) stays readable.
             var banner = Ui.Placed("Banner", _root!, new Vector2(-150, 440), new Vector2(800, 120));
             _banner = banner;
-            Ui.Image(banner, Panel);
+            Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
             var edge = Ui.Placed("Edge", banner, new Vector2(0, -58), new Vector2(800, 4));
             Ui.Image(edge, Gold);
-            var title = Ui.Text(Ui.Placed("Title", banner, new Vector2(-24, 26), new Vector2(700, 44)), Highlight(set.Title), TextRole.Heading, Color.white);
+            var title = Ui.Text(Ui.Placed("Title", banner, new Vector2(-24, 26), new Vector2(700, 44)), Highlight(set.Title), TextRole.Heading, B.Text).Paint(t => t.Text);
             title.supportRichText = true;
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 14;
             title.resizeTextMaxSize = UiTheme.Size(TextRole.Heading);
             var status = Ui.Text(Ui.Placed("Status", banner, new Vector2(0, -24), new Vector2(760, 36)),
-                $"{Status(set)}   <color=#9AA4B8>Click a glowing card.</color>", TextRole.Body, Color.white);
+                $"{Status(set)}   <color=#9AA4B8>Click a glowing card.</color>", TextRole.Body, B.Text).Paint(t => t.Text);
             status.supportRichText = true;
             if (CheckField != null)
             {
@@ -343,13 +347,13 @@ namespace YgoCampaign.Game
             var (titleText, statusText) = FormWords?.Invoke() ?? ("", "");
             var banner = Ui.Placed("Banner", _root!, new Vector2(-150, 440), new Vector2(800, 120));
             _banner = banner;
-            Ui.Image(banner, Panel);
+            Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
             Ui.Image(Ui.Placed("Edge", banner, new Vector2(0, -58), new Vector2(800, 4)), Gold);
-            var title = Ui.Text(Ui.Placed("Title", banner, new Vector2(-24, 26), new Vector2(700, 44)), titleText, TextRole.Heading, Color.white);
+            var title = Ui.Text(Ui.Placed("Title", banner, new Vector2(-24, 26), new Vector2(700, 44)), titleText, TextRole.Heading, B.Text).Paint(t => t.Text);
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 14;
             title.resizeTextMaxSize = UiTheme.Size(TextRole.Heading);
-            var status = Ui.Text(Ui.Placed("Status", banner, new Vector2(0, -24), new Vector2(760, 36)), statusText, TextRole.Body, Color.white);
+            var status = Ui.Text(Ui.Placed("Status", banner, new Vector2(0, -24), new Vector2(760, 36)), statusText, TextRole.Body, B.Text).Paint(t => t.Text);
             status.supportRichText = true;
             if (CheckField != null)
             {
@@ -366,9 +370,9 @@ namespace YgoCampaign.Game
             var banner = Ui.Placed("ZoneBanner", _field, new Vector2(-150, 440), new Vector2(800, 70));
             _zoneBanner = banner;
             ZoneBannerGroup = banner.gameObject.AddComponent<CanvasGroup>(); // hidden with Check Field (BoardView.TickTrays)
-            var fill = Ui.Image(banner, Panel);
+            var fill = Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
             fill.raycastTarget = false;
-            var title = Ui.Text(Ui.Placed("Title", banner, Vector2.zero, new Vector2(780, 60)), Highlight(set.Title), TextRole.Subhead, Color.white);
+            var title = Ui.Text(Ui.Placed("Title", banner, Vector2.zero, new Vector2(780, 60)), Highlight(set.Title), TextRole.Subhead, B.Text).Paint(t => t.Text);
             title.supportRichText = true;
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 14;
@@ -381,8 +385,8 @@ namespace YgoCampaign.Game
         {
             var banner = Ui.Placed("Banner", _root!, new Vector2(-150, 440), new Vector2(800, 70));
             _banner = banner;
-            Ui.Image(banner, Panel);
-            Ui.Text(banner, Highlight(set.Title), TextRole.Subhead, Color.white).supportRichText = true;
+            Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
+            Ui.Text(banner, Highlight(set.Title), TextRole.Subhead, B.Text).Paint(t => t.Text).supportRichText = true;
             if (set.Prompt is PositionPrompt pp && _cards.Get(pp.Code) is { } info)
             {
                 var card = new FieldCard { Code = info.Code, Position = 0x1, Type = info.Type, Level = info.Level & 0xff, Attack = info.Attack, Defense = info.Defense };
@@ -476,7 +480,7 @@ namespace YgoCampaign.Game
             }
             int placed = Enumerable.Range(0, count).Count(i => _prompt.OrderOf(i) >= 0);
             var status = Ui.Text(Ui.Placed("Status", box, new Vector2(0, -120), new Vector2(1060, 46)),
-                placed < count ? $"<color=#FFC940>{placed}</color> of {count} placed.  {set.Detail}" : "All placed. Confirm, or click one to take it back out.", TextRole.Small, Color.white);
+                placed < count ? $"<color=#FFC940>{placed}</color> of {count} placed.  {set.Detail}" : "All placed. Confirm, or click one to take it back out.", TextRole.Small, B.Text).Paint(t => t.Text);
             status.supportRichText = true;
             var buttons = new List<(string, Action, bool, bool)>
             {
@@ -528,22 +532,22 @@ namespace YgoCampaign.Game
                 int index = i;
                 bool on = i == _optionTab;
                 var tab = Ui.Placed($"Tab{i}", box, new Vector2(x0 + i * tabW, 110), new Vector2(tabW - 10, 50));
-                Ui.Image(tab, on ? Ui.Hex("#9BD12E") : Ui.Hex("#13304F"));
+                Ui.Image(tab, on ? Ui.Hex("#9BD12E") : B.DialogTab).Paint(t => t.DialogTab);
                 var underline = Ui.Placed("Line", tab, new Vector2(0, -24), new Vector2(tabW - 10, 3));
                 Ui.Image(underline, Ui.Hex("#9BD12E")).raycastTarget = false;
-                var number = Ui.Text(tab, (i + 1).ToString(), TextRole.Heading, on ? Ui.Hex("#0B1A10") : Color.white);
+                var number = Ui.Text(tab, (i + 1).ToString(), TextRole.Heading, on ? Ui.Hex("#0B1A10") : B.Text).Paint(t => t.Text);
                 Typography.Strong(number);
                 Ui.Clickable(tab, () => SelectTab(index), style: on ? HoverStyle.None : HoverStyle.Button); // the open tab doesn't light up
             }
             var body = Ui.Placed("Body", box, new Vector2(0, -25), new Vector2(840, 190));
-            Ui.Image(body, Ui.Hex("#0F2236"));
+            Ui.Image(body, B.DialogBody).Paint(t => t.DialogBody);
             var area = Ui.Stretched("Area", body, Vector2.zero, Vector2.one);
             area.offsetMin = new Vector2(24, 16);
             area.offsetMax = new Vector2(-24, -20);
             // Card text in the body face, at Heading's size grown by Settings > Card text size as before the type scale
             // (24/29/34 then, 26/31/36 now); shrinks to the floor, then scrolls: never cut.
             DebugText = Ui.FitOrScroll(area, Highlight(set.Choices[_optionTab].Label), FxSettings.Scaled(UiTheme.Size(TextRole.Heading)), UiTheme.Floor,
-                Color.white, TextAnchor.UpperLeft);
+                B.Text, TextAnchor.UpperLeft).Paint(t => t.Text);
             int chosen = _optionTab;
             Buttons(box, new List<(string, Action, bool, bool)> { ("OK", () => _prompt.ClickChoice(chosen), true, true) }, -170);
         }
@@ -566,13 +570,13 @@ namespace YgoCampaign.Game
         private RectTransform Frame(float width, float height, string title, Color header)
         {
             var box = Ui.Placed("Box", _root!, new Vector2(0, 20), new Vector2(width, height));
-            Ui.Image(box, Panel);
+            Ui.Image(box, Panel).Paint(t => t.Compare, t => t.DialogAlpha);
             var outline = box.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0.35f, 0.6f, 1f, 0.7f);
             outline.effectDistance = new Vector2(2, -2);
             var head = Ui.Placed("Header", box, new Vector2(0, height / 2 - 40), new Vector2(width, 80));
-            Ui.Image(head, header);
-            var text = Ui.Text(head, Highlight(title), TextRole.Subhead, Color.white);
+            Ui.Image(head, header).Paint(t => t.Disc);
+            var text = Ui.Text(head, Highlight(title), TextRole.Subhead, B.Text).Paint(t => t.Text);
             text.supportRichText = true;
             text.resizeTextForBestFit = true;
             text.resizeTextMinSize = 14;
@@ -609,7 +613,7 @@ namespace YgoCampaign.Game
             {
                 var check = Ui.Placed("Check", parent, center + new Vector2(CardSize.x / 2 - 14, CardSize.y / 2 - 14), new Vector2(36, 36));
                 check.localRotation = Quaternion.Euler(0, 0, 45);
-                Ui.Image(check, Ui.Hex("#13203A")).raycastTarget = false;
+                Ui.Image(check, B.Disc).Paint(t => t.Disc).raycastTarget = false;
                 var mark = Ui.Text(Ui.Placed("Mark", parent, check.anchoredPosition, new Vector2(36, 36)), "✓", TextRole.Heading, Gold);
                 mark.raycastTarget = false;
             }
@@ -624,10 +628,10 @@ namespace YgoCampaign.Game
                 var (label, act, primary, enabled) = buttons[i];
                 var b = Ui.Button(box, label, new Vector2(x0 + i * (w + gap), y), new Vector2(w, 54), () => { Sounds.Play("click"); act(); });
                 if (i == 0 && _padStart == null && (Kind == "yesno" || Kind == "options")) _padStart = (RectTransform)b.transform;
-                b.targetGraphic.color = primary ? Ui.Hex("#2F6B2A") : Ui.Hex("#2A3140");
+                b.targetGraphic.Paint(t => t.DialogButton).color = primary ? Ui.Hex("#2F6B2A") : B.DialogButton;
                 var text = b.GetComponentInChildren<Text>();
                 text.fontSize = UiTheme.Size(TextRole.Label);
-                text.color = primary ? Ui.Hex("#E8FF8A") : Color.white;
+                text.Paint(t => t.Text).color = primary ? Ui.Hex("#E8FF8A") : B.Text;
                 b.interactable = enabled;
             }
         }

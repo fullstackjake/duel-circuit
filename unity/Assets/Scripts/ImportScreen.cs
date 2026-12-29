@@ -161,12 +161,12 @@ namespace YgoCampaign.Game
 
             // The activity panel: Reading... / Importing... with Cancel (and a bar while importing). Hidden while idle.
             _activity = Ui.Box(_main, 110, 730, 1700, 130);
-            Ui.Image(_activity, T.PanelDeep);
+            Ui.Pane(_activity, T.PanelDeep);
             _layout.Add(("activity", "page", _activity));
             _activityLine = Label(_activity, "activity", "line", 30, 16, 1380, 32, "", 22, T.Text, bold: true);
             _activityNote = Label(_activity, "activity", "note", 30, 56, 1380, 26, "A big zip can take a moment.", 18, T.TextSoft);
             _barTrack = Ui.Box(_activity, 30, 58, 1380, 22);
-            Ui.Image(_barTrack, T.Well);
+            Ui.Well(_barTrack, T.Well);
             _layout.Add(("bar track", "activity", _barTrack));
             _barFill = Ui.Stretched("Fill", _barTrack, Vector2.zero, new Vector2(0, 1));
             Ui.Image(_barFill, T.Meter).raycastTarget = false;
@@ -191,7 +191,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var row = Ui.Box(_main, 110, y, 1700, 148);
-            Ui.Image(row, T.Panel);
+            Ui.Pane(row, T.Panel);
             _layout.Add((group, "page", row));
             var s = new Section { Kind = kind, Heading = heading, Purpose = purpose, Group = group };
             Label(row, group, "heading", 30, 14, 1060, 32, heading, 24, T.Gold, bold: true);
@@ -201,7 +201,7 @@ namespace YgoCampaign.Game
             if (kind == PictureKind.Back)
             {
                 // A 1 px well round the preview, so a dark back still shows its edge.
-                Ui.Image(Ui.Box(row, 1119, 13, 85, 122), T.Well).raycastTarget = false;
+                Ui.Well(Ui.Box(row, 1119, 13, 85, 122), T.Well).raycastTarget = false;
                 s.Preview = Ui.Box(row, 1120, 14, 83, 120);
                 _layout.Add(("preview", group, s.Preview));
             }
@@ -602,7 +602,7 @@ namespace YgoCampaign.Game
             _modal.SetAsLastSibling();
             Ui.Image(_modal, T.Scrim.WithAlpha(0.75f)); // covers the page and its clicks; clicking it does nothing
             var panel = Ui.Box(_modal, x, y, w, h);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             _layout.Add(("panel", "modal", panel));
             _openedFrame = Time.frameCount;
             return _modal;

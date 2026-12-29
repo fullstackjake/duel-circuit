@@ -278,7 +278,7 @@ namespace YgoCampaign.Game
             if (_tab == (int)Tab.Rounds && e == null) _tab = (int)Tab.Enter;
 
             Ui.Image(Ui.Stretched("Background", _view, Vector2.zero, Vector2.one), T.Base);
-            Ui.Image(Ui.Box(_view, 0, 0, 1920, 90), T.Deep);
+            Ui.TopBar(Ui.Box(_view, 0, 0, 1920, 90), T.Deep);
             var title = Ui.Text(Box("title", _view, 40, 0, 900, 90), $"WEEKEND CUP · {GameCalendar.DayName(Weekday).ToUpperInvariant()}", TextRole.Title, T.Sign, TextAnchor.MiddleLeft);
             Typography.Strong(title);
             T.Title(title);
@@ -447,7 +447,7 @@ namespace YgoCampaign.Game
             if (emptyReason.Length > 0)
             {
                 var well = Box("deck empty", _view, 1300, 200, 560, 76);
-                Ui.Image(well, T.Well);
+                Ui.Well(well, T.Well);
                 var words = decks.Count == 0 ? "The Weekend Cup takes your own saved decks only. Build one in the deck editor."
                     : $"None of your decks is legal in the {d.Name}. Fix one in the deck editor, or pick another room.";
                 var text = Ui.Text(Ui.Box(well, 16, 0, 528, 76), words, TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
@@ -1061,7 +1061,7 @@ namespace YgoCampaign.Game
             var box = Box($"slot {slot} at match {match}", _view, x, y, L.W, L.H);
             if (slot < 0)
             {
-                Ui.Image(box, T.Well);
+                Ui.Well(box, T.Well);
                 Ui.Text(Ui.Box(box, 12, 0, L.W - 24, L.H - 24), undecided, TextRole.Small, T.TextQuiet);
                 SlotChip(box, "—", T.Inset, T.TextDim);
                 return;

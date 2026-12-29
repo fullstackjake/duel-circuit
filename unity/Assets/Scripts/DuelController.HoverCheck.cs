@@ -12,8 +12,8 @@ using UnityEngine.UI;
 namespace YgoCampaign.Game
 {
     /// <summary>
-    /// Hover in the checks (docs/dev/HOVER-DESIGN-2026-11-07.md). `-layoutcheck` ends with <see cref="HoverCheck"/>: in both
-    /// themes a test Mouse hovers a built button (its fill goes to the hover token, the hit area and layout unchanged, a
+    /// Hover in the checks (docs/dev/HOVER-DESIGN-2026-11-07.md). `-hovercheck` is <see cref="HoverCheck"/> alone, and `-layoutcheck` ends with it: in every
+    /// palette and place a test Mouse hovers a built button (its fill goes to the hover token, the hit area and layout unchanged, a
     /// press darkens it and draws it at 0.97 without moving its rect), a disabled button (no change), Reduced motion
     /// (colour only), and the keyboard's white double frame (hidden when the mouse moves, back on an arrow key). `-themecheck`
     /// shoots a hovered button, a row, a map node and a van slab in each theme (<see cref="HoverThemeShots"/>).
@@ -36,19 +36,28 @@ namespace YgoCampaign.Game
 
         private static string HexOf(Color c) => "#" + ColorUtility.ToHtmlStringRGB(c);
 
+        /// <summary>`-hovercheck &lt;folder&gt;`: <see cref="HoverCheck"/> without the rest of the layout check.</summary>
+        private IEnumerator HoverCheckAlone(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return HoverCheck(folder, (what, ok) => Debug.Log($"hover check: {(ok ? "ok  " : "FAIL")} {what}"));
+            Debug.Log("hover check: done");
+            Application.Quit();
+        }
+
         private IEnumerator HoverCheck(string folder, Action<string, bool> report)
         {
             var mouse = InputSystem.AddDevice<Mouse>("HoverCheckMouse");
             var keys = InputSystem.AddDevice<Keyboard>("HoverCheckKeys");
             var reduced0 = FxSettings.ReducedMotionOverride;
-            var theme0 = UiTheme.Current;
+            var (palette0, place0) = (UiTheme.Palette, UiTheme.Place);
             try
             {
                 yield return MouseTo(mouse, new Vector2(4, 4));
-                foreach (var (name, theme) in new[] { ("main-street", UiTheme.MainStreet), ("back-alley", UiTheme.BackAlley) })
+                foreach (var (name, palette, place) in PaletteLooks)
                 {
-                    UiTheme.Current = theme;
-                    var T = theme;
+                    var T = TakeLook(palette, place);
                     FxSettings.ReducedMotionOverride = false;
                     var root = Ui.Overlay(transform, "HoverCheck", 95);
                     Ui.Image(root, T.Base);
@@ -133,15 +142,61 @@ namespace YgoCampaign.Game
                     Destroy(root.GetComponentInParent<Canvas>().gameObject);
                     yield return null;
                 }
+                yield return RepaintRows(report);
             }
             finally
             {
                 FxSettings.ReducedMotionOverride = reduced0;
-                UiTheme.Current = theme0;
+                TakeLook(palette0, place0);
                 InputSystem.RemoveDevice(mouse);
                 InputSystem.RemoveDevice(keys);
                 InputMode.DebugReset();
             }
+        }
+
+        /// <summary>
+        /// Buttons on screen while the palette changes (Settings' Back, the board's under it): at rest each takes the new
+        /// palette's fill, words and edge, and comes back exactly; one built inside a Hold (a screen that stays navy) never moves.
+        /// </summary>
+        private IEnumerator RepaintRows(Action<string, bool> report)
+        {
+            TakeLook(Palette.Classic, Place.MainStreet);
+            var root = Ui.Overlay(transform, "HoverCheckPalette", 95);
+            var box = Ui.BoxButton(root, 760, 300, 400, 64, "Box", () => { }, 20);
+            var plain = Ui.Button(root, "Plain", new Vector2(0, -200), new Vector2(400, 64), () => { });
+            Button held;
+            using (UiTheme.Hold(Palette.Classic)) held = Ui.BoxButton(root, 760, 540, 400, 64, "Held", () => { }, 20);
+            yield return null;
+            var buttons = new[] { box, plain, held };
+            string Look(Button b) => $"{HexOf(b.targetGraphic.color)} words {HexOf(b.GetComponentInChildren<Text>().color)}{(b.GetComponent<PaletteEdge>() is PaletteEdge e && e != null && e.enabled ? " edged" : "")}";
+            var before = buttons.Select(Look).ToList();
+            var ink = TakeLook(Palette.InkBlack, Place.MainStreet);
+            yield return null;
+            yield return null;
+            var during = buttons.Select(Look).ToList();
+            TakeLook(Palette.Classic, Place.MainStreet);
+            yield return null;
+            yield return null;
+            var after = buttons.Select(Look).ToList();
+            string Want(Color fill) => $"{HexOf(fill)} words {HexOf(ink.Text)} edged";
+            report($"a palette change repaints a button at rest: box {before[0]} -> {during[0]}, plain {before[1]} -> {during[1]}; and back ({after[0]}, {after[1]})",
+                during[0] == Want(ink.Button) && during[1] == Want(ink.ButtonPlain) && after[0] == before[0] && after[1] == before[1] && !before[0].EndsWith("edged"));
+            report($"a button of a screen that stays navy doesn't move: {before[2]} -> {during[2]} -> {after[2]}", during[2] == before[2] && after[2] == before[2]);
+            // The hint plates under words, one of them built inside a Hold.
+            var words = Ui.Text(Ui.Box(root, 760, 700, 400, 40), "Hint", TextRole.Body, Color.white);
+            var kept = Ui.Text(Ui.Box(root, 760, 760, 400, 40), "Hint", TextRole.Body, Color.white);
+            var plate = Ui.HintPlate(words)!;
+            Image keptPlate;
+            using (UiTheme.Hold(Palette.Classic)) keptPlate = Ui.HintPlate(kept)!;
+            var classicPlate = (plate.color, keptPlate.color);
+            TakeLook(Palette.InkBlack, Place.MainStreet);
+            var inkPlate = (plate.color, keptPlate.color);
+            TakeLook(Palette.Classic, Place.MainStreet);
+            report($"a hint plate takes the new palette ({HexOf(classicPlate.Item1)} -> {HexOf(inkPlate.Item1)} -> {HexOf(plate.color)}), one of a screen that stays navy doesn't ({HexOf(classicPlate.Item2)} -> {HexOf(inkPlate.Item2)})",
+                inkPlate.Item1 == ink.HintPlate && plate.color == classicPlate.Item1 && classicPlate.Item1 == classicPlate.Item2
+                && inkPlate.Item2 == classicPlate.Item2 && inkPlate.Item1 != inkPlate.Item2);
+            Destroy(root.GetComponentInParent<Canvas>().gameObject);
+            yield return null;
         }
 
         private static IEnumerator HoverShot(string folder, string name)

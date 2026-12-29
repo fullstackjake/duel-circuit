@@ -514,7 +514,7 @@ namespace YgoCampaign.Game
             // Sized to its content once the text is in (centered, Close at the bottom), up to the screen's height.
             const float MaxHeight = 1040;
             var panel = Ui.Box(overlay, 200, 20, 1520, MaxHeight);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             float top = 24;
             if (stuck.Count > 0)
             {
@@ -881,7 +881,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var panel = Ui.Box(_root, x, 160, 780, 740);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             Ui.Image(Ui.Box(panel, 0, 0, 780, 6), accent);
             var name = Ui.Text(Ui.Box(panel, 30, 26, 720, 54), side.Name, TextRole.Title, T.Text, TextAnchor.MiddleLeft);
             Typography.Strong(name);
@@ -918,7 +918,7 @@ namespace YgoCampaign.Game
                     over.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
                 }
                 var slot = Ui.Box(panel, cardX + i * gap, cardY, cardW, cardH);
-                Ui.Image(slot, T.Well);
+                Ui.Well(slot, T.Well);
                 // The picture, or the plain card (foiled as a picture is).
                 var image = Ui.Stretched("Art", slot, Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
                 image.raycastTarget = false;
@@ -972,7 +972,7 @@ namespace YgoCampaign.Game
             {
                 // The stake chip along the bottom of the side: a well with a gold edge.
                 var chip = Ui.Box(panel, 30, 684, 720, 42);
-                Ui.Image(chip, T.Well);
+                Ui.Well(chip, T.Well);
                 Ui.Image(Ui.Box(chip, 0, 0, 4, 42), T.Highlight).raycastTarget = false;
                 var text = Ui.Text(Ui.Box(chip, 16, 8, 696, 26), side.Chip, TextRole.Body, T.Text, TextAnchor.MiddleLeft); // one line: it shrinks rather than wraps
                 text.supportRichText = true;
@@ -1028,10 +1028,10 @@ namespace YgoCampaign.Game
                 float top = first + i * step;
                 _guestRowBoxes.Add((top, top + height));
                 var panel = Ui.Box(root, 120, top, 1680, height);
-                Ui.Image(panel, T.PanelDeep);
+                Ui.Pane(panel, T.PanelDeep);
                 Ui.Image(Ui.Box(panel, 0, 0, 8, height), g.Unlocked ? T.Brass : T.Locked);
                 var face = Ui.Box(panel, 24, dense ? 8 : 10, faceW, height - (dense ? 16 : 20));
-                Ui.Image(face, T.Well);
+                Ui.Well(face, T.Well);
                 if (!g.Unlocked) Ui.Text(face, "?", TextRole.Display, T.Text.WithAlpha(0.35f));
                 else if (!YgoCampaign.Game.Portraits.Place(face, g.Id))
                 {
@@ -1099,10 +1099,10 @@ namespace YgoCampaign.Game
                 if (!first) numbered++;
                 bool done = passed(lesson);
                 var panel = Ui.Box(root, 640, top + i * step, 1200, height);
-                Ui.Image(panel, T.PanelDeep);
+                Ui.Pane(panel, T.PanelDeep);
                 Ui.Image(Ui.Box(panel, 0, 0, 8, height), done ? T.GoodStripe : T.Brass);
                 var slot = Ui.Box(panel, 30, 14, 106, 154);
-                Ui.Image(slot, T.Well);
+                Ui.Well(slot, T.Well);
                 if (lesson.Showcase != 0)
                 {
                     // The picture, or the plain card.
@@ -1541,7 +1541,7 @@ namespace YgoCampaign.Game
             if (!DebugPortraitDrawn)
             {
                 var plate = Ui.Box(portrait, 0, 0, 340, 560);
-                Ui.Image(plate, T.PanelDeep).raycastTarget = false;
+                Ui.Pane(plate, T.PanelDeep).raycastTarget = false;
                 var name = Ui.Text(Ui.Box(plate, 20, 0, 300, 560), r.Speaker, TextRole.Title, T.TextMuted);
                 Typography.Strong(name);
             }
@@ -1562,7 +1562,7 @@ namespace YgoCampaign.Game
             count.Panels.blocksRaycasts = false;
             var earned = LaidOut("dp panel", root, 460, 300, 660, 400);
             earned.SetParent(panels, false);
-            Ui.Image(earned, T.PanelDeep).raycastTarget = false;
+            Ui.Pane(earned, T.PanelDeep).raycastTarget = false;
             Ui.Text(Ui.Box(earned, 30, 20, 600, 30), r.Stakes.Count > 0 ? "STAKES" : "DUEL POINTS", TextRole.Small, T.Caption, TextAnchor.MiddleLeft);
             for (int i = 0; i < r.Stakes.Count; i++)
             {
@@ -1591,7 +1591,7 @@ namespace YgoCampaign.Game
 
             var progress = LaidOut("progress panel", root, 1180, 300, 660, 400);
             progress.SetParent(panels, false);
-            Ui.Image(progress, T.PanelDeep).raycastTarget = false;
+            Ui.Pane(progress, T.PanelDeep).raycastTarget = false;
             bool chips = r.Progress.Count > 0;
             Ui.Text(Ui.Box(progress, 30, 20, 600, 30), chips ? r.ProgressTitle : "RECORD", TextRole.Small, T.Caption, TextAnchor.MiddleLeft);
             float chipStep = Math.Min(150, 616f / Math.Max(1, r.Progress.Count));
@@ -1612,7 +1612,7 @@ namespace YgoCampaign.Game
             count.Level = Typography.Counter(Ui.Text(Ui.Box(progress, 30, 270, 600, 30), "", TextRole.Body, T.Text, TextAnchor.MiddleLeft));
             count.Level.supportRichText = true;
             var bar = Ui.Box(progress, 30, 306, 600, 22);
-            Ui.Image(bar, T.Well).raycastTarget = false;
+            Ui.Well(bar, T.Well).raycastTarget = false;
             count.Maxed = r.Exp.level >= Leveling.MaxLevel;
             var fillBox = Ui.Box(bar, 0, 0, 600, 22);
             count.Bar = Ui.Image(fillBox, T.Meter);
@@ -2354,7 +2354,7 @@ namespace YgoCampaign.Game
             _cardGroup = frame.gameObject.AddComponent<CanvasGroup>();
             Ui.Image(frame, KindColor(card)); // the 2 px border in the kind's colour
             var panel = Ui.Box(frame, 2, 2, 800, 680);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             float chipW = Ui.LineWidth(card.Chip, Typography.Font(Typography.FaceOf(TextRole.Caption)), UiTheme.Size(TextRole.Caption)) + 24;
             var chip = Ui.Box(panel, 40, 24, chipW, 32);
             Ui.Image(chip, KindColor(card)).raycastTarget = false;
@@ -2486,12 +2486,12 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var slot = Ui.Box(parent, x, y, w, h);
-            Ui.Image(slot, T.Well).raycastTarget = false;
+            Ui.Well(slot, T.Well).raycastTarget = false;
             if (ribbon.Length > 0 || code == 0)
             {
                 // A card back: a framed plate (the card isn't yours yet), with its gold ribbon.
                 Ui.Image(Ui.Box(slot, 6, 6, w - 12, h - 12), T.Brass).raycastTarget = false;
-                Ui.Image(Ui.Box(slot, 12, 12, w - 24, h - 24), T.PanelDeep).raycastTarget = false;
+                Ui.Pane(Ui.Box(slot, 12, 12, w - 24, h - 24), T.PanelDeep).raycastTarget = false;
                 if (ribbon.Length > 0)
                 {
                     var band = Ui.Box(slot, 0, h / 2 - 20, w, 40);
@@ -2514,7 +2514,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var plate = Ui.Box(parent, x, y, w, h);
-            Ui.Image(plate, T.PanelDeep).raycastTarget = false;
+            Ui.Pane(plate, T.PanelDeep).raycastTarget = false;
             Ui.Image(Ui.Box(plate, 0, 0, w, 4), T.Brass).raycastTarget = false;
             var text = Ui.Text(Ui.Box(plate, 16, under.Length > 0 ? 20 : 0, w - 32, under.Length > 0 ? 70 : h), words, TextRole.Title, T.Text);
             Typography.Strong(text);
@@ -2629,7 +2629,7 @@ namespace YgoCampaign.Game
             var face = Centered(Face(box, x, y, 196, 286, card.Code, card.Rarity, card.Copy));
             var back = Centered(Ui.Box(box, x, y, 196, 286));
             Ui.Image(back, T.Brass).raycastTarget = false;
-            Ui.Image(Ui.Box(back, 8, 8, 180, 270), T.PanelDeep).raycastTarget = false;
+            Ui.Pane(Ui.Box(back, 8, 8, 180, 270), T.PanelDeep).raycastTarget = false;
             Disc(back, 58, 103, 80, T.Brass);
             _turnFace = face;
             _turnBack = back;

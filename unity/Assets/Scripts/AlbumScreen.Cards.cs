@@ -499,7 +499,7 @@ namespace YgoCampaign.Game
             if (cards)
             {
                 var select = Ui.Box(d, 452, 0, 250, 44);
-                Ui.Image(select, T.Well);
+                Ui.Well(select, T.Well);
                 select.name = "SortSelect";
                 Line(select, 10, 0, 210, 44, $"Sort: {SortName}", TextRole.Small, T.TextBody);
                 Line(select, 224, 0, 22, 44, _sortMenu != null ? "▲" : "▼", TextRole.Caption, T.TextSoft);
@@ -523,7 +523,7 @@ namespace YgoCampaign.Game
                 if (_spreadsShelf) return;
                 ((Text)_shelfSearch.placeholder).text = _themesShelf ? "Search themes" : "Search sets: name, code or year";
                 var select = Ui.Box(d, 782, 0, 250, 44);
-                Ui.Image(select, T.Well);
+                Ui.Well(select, T.Well);
                 Line(select, 10, 0, 210, 44, $"Sort: {ShelfSortName}", TextRole.Small, T.TextBody);
                 Line(select, 224, 0, 22, 44, "▼", TextRole.Caption, T.TextSoft);
                 Ui.Clickable(select, () => NextShelfSort(1), style: HoverStyle.Button);
@@ -622,7 +622,7 @@ namespace YgoCampaign.Game
             CloseMenus();
             Catcher();
             _sortMenu = Ui.Box(_root, 452, 212, 360, 44 + SortWords.Length * 44 + 8);
-            Ui.Image(_sortMenu, T.PanelDeep);
+            Ui.Pane(_sortMenu, T.PanelDeep);
             _sortMenu.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             Line(_sortMenu, 16, 10, 200, 22, "SORT BY", TextRole.Caption, T.Caption);
             Line(_sortMenu, 216, 10, 128, 22, "Enter pick · Esc close", TextRole.Caption, T.TextDim, TextAnchor.MiddleRight);
@@ -672,7 +672,7 @@ namespace YgoCampaign.Game
             Catcher();
             float left = viewPanel ? 470 : 870;
             _filters = Ui.Box(_root, left, 212, viewPanel ? 1000 : 600, 760);
-            Ui.Image(_filters, T.PanelDeep);
+            Ui.Pane(_filters, T.PanelDeep);
             _filters.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             var f = _filters;
             Line(f, 16, 10, 300, 22, viewPanel ? "SORT AND FILTERS" : "FILTERS", TextRole.Caption, T.Caption);

@@ -77,7 +77,7 @@ namespace YgoCampaign.Game
         public void Open(bool visit = true)
         {
             if (_state.Profile == null) return;
-            UiTheme.Current = ThemeOverride ?? UiTheme.BackAlley;
+            UiTheme.Place = ThemeOverride?.IsAlley ?? true ? Place.BackAlley : Place.MainStreet;
             if (_builtTheme != UiTheme.Current) Build();
             _root.gameObject.SetActive(true);
             _nowStale = true;
@@ -142,10 +142,10 @@ namespace YgoCampaign.Game
             // The van's frame: brick showing around the edges, the screen's ground inside.
             var inner = AlleyMaterials.Frame(_root, 0, 0, 1920, 1080, 12, T.Base);
             inner.gameObject.name = "Inside";
-            Ui.Image(Ui.Box(_root, 12, 12, 1896, 92), T.Deep).raycastTarget = false;
+            Ui.TopBar(Ui.Box(_root, 12, 12, 1896, 92), T.Deep).raycastTarget = false;
             // Moth's portrait slot: his portrait once there is one, the hooded figure until then.
             var face = Ui.Box(_root, 28, 18, 80, 80);
-            Ui.Image(face, T.Well);
+            Ui.Well(face, T.Well);
             if (!Portraits.Place(face, "moth")) AlleyMaterials.Silhouette(face, T.TextDim);
             // The van's sign (neon is for signs), and the plate under it.
             _sign = Ui.Text(Ui.Box(_root, 126, 16, 600, 28), "MOTH'S VAN", TextRole.Body, UiTheme.NeonCyan, TextAnchor.MiddleLeft);
@@ -164,7 +164,7 @@ namespace YgoCampaign.Game
             _pageLabel = Ui.Text(Ui.Box(_root, 190, 950, 480, 40), "", TextRole.Small, T.TextMuted);
             _next = Ui.BoxButton(_root, 720, 950, 140, 40, "Next >", () => { _page++; Show(_tab); }, TextRole.Label).gameObject;
             _detail = Ui.Box(_root, 900, 180, 980, 810);
-            Ui.Image(_detail, T.Panel);
+            Ui.Pane(_detail, T.Panel);
             _status = Ui.Text(Ui.Box(_root, 40, 1004, 1840, 54), "", TextRole.Body, T.TextSoft, TextAnchor.MiddleLeft);
             _status.supportRichText = true;
             _root.gameObject.SetActive(open);
@@ -521,7 +521,7 @@ namespace YgoCampaign.Game
                 // Ines's card at the end of the rail: face down, no price, not for sale; Moth won't talk about it.
                 y += 24;
                 var row = Ui.Box(content, 0, y, 820, railRow - 6);
-                Ui.Image(row, T.Well);
+                Ui.Well(row, T.Well);
                 Ui.Image(Ui.Box(row, 0, 0, 4, railRow - 6), T.Locked).raycastTarget = false;
                 Thumb(row, new Vector2(-410 + 34, 0), new Vector2(38, 56), new CardCopy { Code = MothsVan.HeldCode, Grade = MothsVan.HeldGrade }, faceDown: true);
                 Typography.Strong(Ui.Text(Ui.Box(row, 66, 0, 740, railRow - 6), HeldRowLabel, TextRole.Body, T.TextDim, TextAnchor.MiddleLeft));
@@ -625,7 +625,7 @@ namespace YgoCampaign.Game
                 var row = Ui.Box(_list, 0, i * 70, 820, 64);
                 Ui.Image(row, picked ? T.RowSelected : i % 2 == 0 ? T.RowA : T.RowB);
                 var box = Ui.Box(row, 8, 18, 28, 28);
-                Ui.Image(box, T.Well);
+                Ui.Well(box, T.Well);
                 Ui.Text(box, picked ? "✓" : "", TextRole.Label, T.Gold);
                 Thumb(row, new Vector2(44 + 20 - 410, 0), new Vector2(40, 58), copy);
                 GradingDeskScreen.GroupName(row, 96, info?.Name ?? copy.Code.ToString(), first, i == 0, copies.Count(c => c.Code == copy.Code), T.Text);

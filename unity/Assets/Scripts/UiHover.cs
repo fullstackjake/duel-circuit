@@ -21,6 +21,17 @@ namespace YgoCampaign.Game
         Node,
     }
 
+    /// <summary>The role a button's fill was built with (<see cref="UiHover.Attach"/>).</summary>
+    public enum ButtonFill
+    {
+        /// <summary>The caller's own color: a palette change leaves it alone.</summary>
+        Own,
+        /// <summary><see cref="UiTheme.Button"/>, label in <see cref="UiTheme.Text"/> (Ui.BoxButton).</summary>
+        Button,
+        /// <summary><see cref="UiTheme.ButtonPlain"/> (Ui.Button).</summary>
+        Plain,
+    }
+
     /// <summary>
     /// The shared hover, press and disabled look: one per button (Ui.Button, Ui.BoxButton, PromptPanel's, DeckEditor's) and
     /// on the rows, tiles and map nodes that opt in through <see cref="Ui.Clickable"/>. It works on the fill's colour as it
@@ -65,6 +76,7 @@ namespace YgoCampaign.Game
             // TryGetComponent, not ?? (Unity's fake null in the Editor defeats it).
             if (!rt.TryGetComponent<UiHover>(out var h)) h = rt.gameObject.AddComponent<UiHover>();
             h._theme = UiTheme.Current; // the theme the screen draws with (screens set it as they open, and rebuild on a change)
+            h._held = UiTheme.Held; // built in a Hold scope (a screen that stays navy): that palette, whatever the player picks
             h.Style = style;
             h.Fill = fill != null ? fill : rt.GetComponent<Graphic>();
             h.Visual = visual;
@@ -74,9 +86,10 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// A built button: Unity's own tint does only the disabled look (the theme's <see cref="UiTheme.Disabled"/>), and
-        /// this component draws hover and press.
+        /// this component draws hover and press. <paramref name="fill"/>: the role its fill was built with, so a button kept
+        /// through a palette change takes the new palette's (a screen's own recolour is left alone).
         /// </summary>
-        public static UiHover Attach(Button button)
+        public static UiHover Attach(Button button, ButtonFill fill = ButtonFill.Own)
         {
             button.transition = Selectable.Transition.ColorTint;
             var colors = ColorBlock.defaultColorBlock;
@@ -85,6 +98,9 @@ namespace YgoCampaign.Game
             colors.fadeDuration = 0.08f;
             button.colors = colors;
             var h = Add((RectTransform)button.transform, HoverStyle.Button, button.targetGraphic, gate: button);
+            h._role = fill;
+            h._rolePlace = UiTheme.Place;
+            if (h.Fill != null && (fill != ButtonFill.Own || h.Fill.color == h._theme.Button)) PaletteEdge.Set(h.Fill, EdgeKind.Control, h._theme);
             // A button built once and kept (the duel board's header) follows a theme switch: its disabled tint and tokens.
             if (!h._followsTheme)
             {
@@ -96,17 +112,44 @@ namespace YgoCampaign.Game
 
         private UiTheme _theme = UiTheme.MainStreet;
         private bool _followsTheme;
+        private Palette? _held;
+        private ButtonFill _role;
+        private Place _rolePlace;
 
         private void OnThemeChanged()
         {
             if (this == null) { UiTheme.Changed -= OnThemeChanged; return; } // destroyed without ever waking
-            _theme = UiTheme.Current;
+            var was = _theme;
+            _theme = UiTheme.Resolve(_held ?? UiTheme.Palette, UiTheme.Place);
+            if (_theme.Of != was.Of && !PaletteMutant.Is("repaint")) Repaint(was.Of);
             if (Gate is Button b)
             {
                 var colors = b.colors;
                 colors.disabledColor = _theme.Disabled;
                 b.colors = colors;
             }
+        }
+
+        /// <summary>
+        /// The palette changed under a button that is kept (the duel board's): its fill, label and edge go to the same roles in
+        /// the new palette. A fill or label someone recoloured since is theirs. (A change of place never repaints: screens do.)
+        /// </summary>
+        private void Repaint(Palette from)
+        {
+            if (Fill == null) return;
+            var old = UiTheme.Resolve(from, _rolePlace);
+            var now = UiTheme.Resolve(_theme.Of, _rolePlace);
+            if (_role != ButtonFill.Own)
+            {
+                if (_tracking) Rest(); // mid-hover: back to its own fill first (the pointer's next move lights it again)
+                bool plain = _role == ButtonFill.Plain;
+                if (Fill.color == (plain ? old.ButtonPlain : old.Button)) Fill.color = plain ? now.ButtonPlain : now.Button;
+                Color label = plain ? old.Pick(Color.white, old.Text) : old.Text, newLabel = plain ? now.Pick(Color.white, now.Text) : now.Text;
+                foreach (Transform child in Fill.transform)
+                    if (child.TryGetComponent<Text>(out var text) && text.color == label) text.color = newLabel;
+                PaletteEdge.Set(Fill, EdgeKind.Control, now);
+            }
+            else if (Fill.TryGetComponent<PaletteEdge>(out _)) PaletteEdge.Set(Fill, EdgeKind.Control, now);
         }
 
         /// <summary>For checks: whether the hover is drawn fully in (1), fading, or out (0).</summary>
@@ -264,7 +307,7 @@ namespace YgoCampaign.Game
         };
 
         /// <summary>A saturated, bright fill (Primary red, a chip): its white label needs a gentler hover.</summary>
-        private static bool IsAccent(Color c)
+        internal static bool IsAccent(Color c)
         {
             Color.RGBToHSV(c, out _, out float s, out float v);
             return s > 0.5f && v > 0.45f;

@@ -108,9 +108,9 @@ namespace YgoCampaign.Game
             yield return null;
             var rows = SettingsSound.DebugRowNames();
             int at = rows.IndexOf("Master volume");
-            var block = at >= 0 ? rows.Skip(at).Take(7).ToList() : new List<string>();
-            Report($"the sound rows in order, then Window ({string.Join(", ", block)})",
-                block.SequenceEqual(new[] { "Master volume", "Sound effects", "Music", "Reactive music", "Interface sounds", "Mute in the background", "Window" }));
+            var block = at >= 0 ? rows.Skip(at).Take(8).ToList() : new List<string>();
+            Report($"the sound rows in order, then Colors and Window ({string.Join(", ", block)})",
+                block.SequenceEqual(new[] { "Master volume", "Sound effects", "Music", "Reactive music", "Interface sounds", "Mute in the background", "Colors", "Window" }));
             _settings.DebugShowRow("Master volume");
             yield return Wait(0.3f);
             yield return Shot("settings");

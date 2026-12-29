@@ -125,7 +125,7 @@ namespace YgoCampaign.Game
             Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.001f)).transform, CloseNameMenu);
             var content = NameMenuContent();
             var panel = Box(root, 410, 52, 330, 8 + 40 * content.Count);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             for (int i = 0; i < content.Count; i++)
             {
@@ -259,7 +259,7 @@ namespace YgoCampaign.Game
             _nameDialog = root;
             Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, CancelNameDialog);
             var panel = Box(root, (1920 - 560) / 2f, (1080 - 260) / 2f, 560, 260);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             PanelTakesClicks(panel); // a click on the panel is no Cancel (only the scrim around it is; DeckEditor.Question)
             bool saved = _savedName != null && _library.Contains(_savedName);
             var name = _savedName ?? ShownName;
@@ -506,7 +506,7 @@ namespace YgoCampaign.Game
             _labelDialog = root;
             Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, CloseLabelDialog);
             var panel = Box(root, (1920 - 560) / 2f, (1080 - 220) / 2f, 560, 220);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             PanelTakesClicks(panel); // a click on the panel is no Cancel (only the scrim around it is; DeckEditor.Question)
             var title = Ui.Text(Box(panel, 28, 18, 504, 34), $"Label / folder for {ShownName}", TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
             title.supportRichText = false; // a deck name shows as typed

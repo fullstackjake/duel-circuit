@@ -27,6 +27,10 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class DuelController
     {
+        /// <summary>The two places in this run's palette (Classic, or <c>-palette ink</c>).</summary>
+        private static UiTheme AlleyLook => UiTheme.Resolve(UiTheme.Palette, Place.BackAlley);
+        private static UiTheme StreetLook => UiTheme.Resolve(UiTheme.Palette, Place.MainStreet);
+
         private System.Collections.IEnumerator AlleyCheck(string folder)
         {
             Directory.CreateDirectory(folder);
@@ -144,7 +148,7 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.7f);
             yield return Shot("3-alley");
             Report($"3. the Back Alley tab draws the whole screen in the BackAlley theme (base {ColorUtility.ToHtmlStringRGB(_campaignScreen.DebugBase)})",
-                UiTheme.Current.IsAlley && _campaignScreen.IsOpen && _campaignScreen.InAlley && _campaignScreen.DebugBase == UiTheme.BackAlley.Base
+                UiTheme.Current.IsAlley && _campaignScreen.IsOpen && _campaignScreen.InAlley && _campaignScreen.DebugBase == AlleyLook.Base
                 && !_campaignScreen.DebugAlleyTab().label.Contains("(new)"));
             var nodes = _campaignScreen.DebugAlleyNodes;
             // Moth's van opens with the alley (Phase B); every other table and Baz's chalkboard wait.
@@ -736,7 +740,7 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.3f);
             // An alley duel's top bar and music (seen in step 7).
             Report($"11. an alley duel's top bar reads the alley's theme (title {ColorUtility.ToHtmlStringRGB(bar7.title)}) and plays {music7} (ForAlley: {music7Wanted.theme}:{music7Wanted.transpose})",
-                bar7.title == UiTheme.BackAlley.Text && bar7.band.a > 0.5f && music7 == $"{music7Wanted.theme}:{music7Wanted.transpose}");
+                bar7.title == AlleyLook.Text && bar7.band.a > 0.5f && music7 == $"{music7Wanted.theme}:{music7Wanted.transpose}");
             // The Unlisted binder on the Library's shelf, its page, and "Open as a new deck".
             int pageCount = profile.UnlistedPages.Count;
             // (The Library's own scenes are the campaign check's: seen here, so they don't close the screen under test.)
@@ -876,7 +880,7 @@ namespace YgoCampaign.Game
             var brawlBar = _view.DebugBar;
             var brawlMusic = Sounds.DebugMusic().duelTheme;
             Report($"12. it's a real duel against {_players[1].Name} under the turn cap ({_turnCap?.LastTurn}), the alley's top bar and music ({brawlMusic}), the splash regular's deck",
-                _bracketMatch == brawlMatch && _turnCap != null && _players[1].Name == brawlHandle && brawlBar.title == UiTheme.BackAlley.Text && brawlMusic == $"{BossMusic.Alley}:0"
+                _bracketMatch == brawlMatch && _turnCap != null && _players[1].Name == brawlHandle && brawlBar.title == AlleyLook.Text && brawlMusic == $"{BossMusic.Alley}:0"
                 && _recording?.DeckNames.ElementAtOrDefault(1) == brawl.Slots[brawlThem].Deck);
             ConcedeDuel();
             yield return Until(() => _announcedResult, 20);
@@ -1022,7 +1026,7 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("13-game2-duel");
             Report($"13. game 2 has no toss: {_players[1].Name} lost game 1 and chooses; it's a real duel under the turn cap",
-                theyChoose && _bracketMatch == open.Final && _turnCap != null && _view.DebugBar.title == UiTheme.BackAlley.Text);
+                theyChoose && _bracketMatch == open.Final && _turnCap != null && _view.DebugBar.title == AlleyLook.Text);
             ConcedeDuel();
             yield return Until(() => _announcedResult, 20);
             yield return Until(() => _scenes.IsOpen, 6);
@@ -1250,7 +1254,7 @@ namespace YgoCampaign.Game
             yield return Shot("14-circuits");
             yield return null;
             Report($"14. Circuits again: main street's theme, the whole screen (base {ColorUtility.ToHtmlStringRGB(_campaignScreen.DebugBase)}), the rain bed off",
-                UiTheme.Current == UiTheme.MainStreet && !_campaignScreen.InAlley && _campaignScreen.DebugBase == UiTheme.MainStreet.Base && !Sounds.DebugBed().wanted);
+                UiTheme.Current == StreetLook && !_campaignScreen.InAlley && _campaignScreen.DebugBase == StreetLook.Base && !Sounds.DebugBed().wanted);
             _campaignScreen.Close();
 
             // ---- 15. The ledger and the save ----

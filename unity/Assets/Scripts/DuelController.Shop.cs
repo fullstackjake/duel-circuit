@@ -78,7 +78,7 @@ namespace YgoCampaign.Game
             // Recipe Book pack) heard nothing. A player clicks through the invite first; it's held here, as in the other checks.
             CampaignScreen.HoldRoadInvite = true;
             yield return new WaitForSecondsRealtime(0.5f);
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             _campaign.Start(CampaignState.Starters[1]);
             var profile = _campaign.Profile!;
             var circuits = _campaign.Circuits;
@@ -816,7 +816,7 @@ namespace YgoCampaign.Game
                 _van.Close();
                 yield return Frames(2);
                 _campaignScreen.Close();
-                UiTheme.Current = UiTheme.MainStreet;
+                UiTheme.Place = Place.MainStreet;
             }
 #endif
 

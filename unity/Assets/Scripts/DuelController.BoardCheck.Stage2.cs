@@ -768,7 +768,11 @@ namespace YgoCampaign.Game
                 _view.DevPanel = false; // the play layout (its title shows)
                 yield return null;
                 var title = _view.DebugBar.title;
-                var want = Ui.Hex("#E8ECF4");
+                // Classic: the literal, to the value. Ink black: its role, a softer white on purpose, so 11:1 and not 12:1.
+                bool classic = UiTheme.Palette == Palette.Classic;
+                var want = classic ? Ui.Hex("#E8ECF4") : BoardTheme.InkBlack.TextTitle;
+                float least = classic ? 12f : 11f;
+                var alleyWant = UiTheme.Resolve(UiTheme.Palette, Place.BackAlley).Text;
                 var black = Color.black;
                 float edgeBright = Contrast(title, Over(black, 0.8f, bright)), edgeDark = Contrast(title, Over(black, 0.8f, dark)), direct = Contrast(title, bright);
                 _view.AlleyBar = true;
@@ -777,9 +781,9 @@ namespace YgoCampaign.Game
                 var alleyTitle = _view.DebugBar.title;
                 _view.AlleyBar = false;
                 _view.DevPanel = true;
-                bool ok = Near(title, want) && title.a > 0.99f && edgeBright >= 12f && edgeDark >= 12f && direct > 1.39f && alleyTitle == UiTheme.BackAlley.Text;
-                Report($"S2-7 the play layout's title {Hex(title)} (want #E8ECF4, not #FFC940): against its edge over #BDB190 {edgeBright:0.00}, over #61130E {edgeDark:0.00} "
-                       + $"(want 12 or more), direct over #BDB190 {direct:0.00} (want more than 1.39); the alley bar's title {Hex(alleyTitle)} (want its theme's {Hex(UiTheme.BackAlley.Text)})", ok);
+                bool ok = Near(title, want) && title.a > 0.99f && edgeBright >= least && edgeDark >= least && direct > 1.39f && alleyTitle == alleyWant && (!classic || alleyTitle == UiTheme.BackAlley.Text);
+                Report($"S2-7 the play layout's title {Hex(title)} (want {InkHex(want)}, not #FFC940): against its edge over #BDB190 {edgeBright:0.00}, over #61130E {edgeDark:0.00} "
+                       + $"(want {least:0} or more), direct over #BDB190 {direct:0.00} (want more than 1.39); the alley bar's title {Hex(alleyTitle)} (want its theme's {Hex(alleyWant)})", ok);
             }
 
             // ==== Shots: each banner at rest on a bright mat and a dark one, the pulse, a calm turn; 1280x720 and 1920x1080 ======

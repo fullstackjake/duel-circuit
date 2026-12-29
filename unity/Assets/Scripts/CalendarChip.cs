@@ -75,7 +75,7 @@ namespace YgoCampaign.Game
             box.name = "DayChip";
             var chip = box.gameObject.AddComponent<CalendarChip>();
             chip._box = box;
-            Ui.Image(box, T.Panel);
+            Ui.Pane(box, T.Panel);
             // The ring: four 3 px gold edges just outside the chip, faded in and out by the turn.
             chip._ring = Ui.Box(box, -5, -5, Width + 10, Height + 10);
             chip._ring.name = "Ring";

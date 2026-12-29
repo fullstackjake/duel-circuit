@@ -100,7 +100,7 @@ namespace YgoCampaign.Game
             // Asked on every open, so a closing scene seen on main street still counts as that night's.
             if (_state.OpenWall(show: _alleyView)) { _wallJustOpened = true; _state.Save(); }
             // Main street everywhere else (the starter picker after "Start over" from the alley tab too).
-            UiTheme.Current = ThemeOverride ?? (_alleyView ? UiTheme.BackAlley : UiTheme.MainStreet);
+            UiTheme.Place = ThemeOverride?.IsAlley ?? _alleyView ? Place.BackAlley : Place.MainStreet;
             if (_builtTheme != UiTheme.Current) Rebuild();
             var T = UiTheme.Current;
             _root.gameObject.SetActive(true);
@@ -308,7 +308,7 @@ namespace YgoCampaign.Game
             _root = Ui.Overlay(transform, "Campaign", 12);
             Ui.Image(_root, T.Base);
             _headerBar = Ui.Box(_root, 0, 0, 1920, 90); // (the header's zone's area: CampaignScreen.Pad)
-            Ui.Image(_headerBar, T.Deep);
+            Ui.TopBar(_headerBar, T.Deep);
             Typography.Strong(Ui.Text(Ui.Box(_root, 40, 0, 400, 90), "CAMPAIGN", TextRole.Title, T.Sign, TextAnchor.MiddleLeft));
             _dp = Ui.Text(Ui.Box(_root, 280, 0, 484, 90), "", TextRole.Heading, T.Gold, TextAnchor.MiddleLeft);
             _dp.supportRichText = true;
@@ -395,9 +395,17 @@ namespace YgoCampaign.Game
             _scroll.vertical = true;
             _scroll.movementType = ScrollRect.MovementType.Clamped;
             _scroll.scrollSensitivity = 40;
+            // The painted map keeps its own navy: on black, a line round it makes it read as a picture in a frame.
+            if (T.PanelEdge.a > 0)
+            {
+                var frame = Ui.Box(_main, 39, 137, 802, 870).gameObject.AddComponent<FrameGraphic>();
+                frame.name = "MapFrame";
+                frame.color = T.PanelEdge;
+                frame.raycastTarget = false;
+            }
 
             _detail = Ui.Box(_main, 880, 104, 1000, 902);
-            Ui.Image(_detail, T.Panel);
+            Ui.Pane(_detail, T.Panel);
             PadZones(); // the controller's Highlight style (CampaignScreen.Pad)
 
             BuildStarters();
@@ -664,7 +672,7 @@ namespace YgoCampaign.Game
             _newGame = Ui.Stretched("NewGame", _root, Vector2.zero, Vector2.one);
             Ui.Image(_newGame, T.Scrim.WithAlpha(0.75f));
             var panel = Ui.Box(_newGame, 560, 300, 800, 480);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Typography.Strong(Ui.Text(Ui.Box(panel, 0, 20, 800, 50), "New game", TextRole.Title, T.Text));
             var help = Ui.Text(Ui.Box(panel, 40, 300, 720, 110), "Highlight an option to see what it does.", TextRole.Small, T.TextSoft, TextAnchor.UpperLeft);
             help.supportRichText = true;
@@ -747,7 +755,7 @@ namespace YgoCampaign.Game
             _locker = Ui.Stretched("Locker", _root, Vector2.zero, Vector2.one);
             Ui.Image(_locker, T.Scrim.WithAlpha(0.88f));
             var panel = Ui.Box(_locker, 300, 130, 1320, 820);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Typography.Strong(Ui.Text(Ui.Box(panel, 40, 18, 600, 50), "Locker", TextRole.Title, T.Text, TextAnchor.MiddleLeft));
             // A title owned (Gus's Scorebook) adds a Titles tab after Mats (CAREER-SPEC 9.5).
             bool hasTitles = _state.Career.TitlesOwned(profile).Count > 0;
@@ -1050,7 +1058,7 @@ namespace YgoCampaign.Game
             }
             // The plate as it'll look: your poster (or the emblem), "You", the title under it.
             var preview = Ui.Box(panel, 940, 110, 340, 560);
-            Ui.Image(preview, T.PanelDeep).raycastTarget = false;
+            Ui.Pane(preview, T.PanelDeep).raycastTarget = false;
             var art = Ui.Placed("Art", preview, new Vector2(0, 90), new Vector2(240, 320));
             art.localScale = Vector3.one * 0.8f;
             // (JAK-191: the scale passed, so the title keeps the floor as drawn and a long one is cut with "…".)
@@ -1197,7 +1205,7 @@ namespace YgoCampaign.Game
             _bounties = Ui.Stretched("Bounties", _root, Vector2.zero, Vector2.one);
             Ui.Image(_bounties, T.Scrim.WithAlpha(0.88f));
             var panel = Ui.Box(_bounties, 360, 210, 1200, 640);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Typography.Strong(Ui.Text(Ui.Box(panel, 40, 18, 900, 50), "Gus's bounty board", TextRole.Title, T.Text, TextAnchor.MiddleLeft));
             Ui.BoxButton(panel, 1040, 24, 120, 44, "Close", () => CloseBounties(), TextRole.Label);
             var band = _state.Unlocks.BoardBand(profile);
@@ -1273,7 +1281,7 @@ namespace YgoCampaign.Game
         private static RectTransform ScrollList(RectTransform parent, float x, float y, float w, float h, float height)
         {
             var viewport = Ui.Box(parent, x, y, w, h);
-            Ui.Image(viewport, UiTheme.Current.Well);
+            Ui.Well(viewport, UiTheme.Current.Well);
             viewport.gameObject.AddComponent<RectMask2D>();
             var content = Ui.Rect("Rows", viewport);
             content.anchorMin = new Vector2(0, 1);
@@ -1303,7 +1311,7 @@ namespace YgoCampaign.Game
             _trade = Ui.Stretched("BondTrade", _root, Vector2.zero, Vector2.one);
             Ui.Image(_trade, T.Scrim.WithAlpha(0.88f));
             var panel = Ui.Box(_trade, 300, 130, 1320, 820);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Typography.Strong(Ui.Text(Ui.Box(panel, 40, 18, 1000, 50), $"A trade with {partner.Name}", TextRole.Title, T.Text, TextAnchor.MiddleLeft));
             Ui.BoxButton(panel, 1160, 24, 120, 44, "Close", CloseTrade, TextRole.Label);
             Ui.Text(Ui.Box(panel, 40, 66, 1240, 30),
@@ -3177,7 +3185,7 @@ namespace YgoCampaign.Game
             // included, as it always did; its own Highlight zone keeps the header's moves from jumping down to it.)
             _dayNote = Ui.Box(_root, 40, 1014, width, 58);
             _dayNote.name = "DayNote";
-            Ui.Image(_dayNote, T.Panel);
+            Ui.Pane(_dayNote, T.Panel);
             Ui.Image(Ui.Box(_dayNote, 0, 0, 4, 58), T.Gold).raycastTarget = false;
             _dayNoteTextBox = Ui.Box(_dayNote, 16, 2, width - 16 - 74, 54);
             _dayNoteText = Ui.Text(_dayNoteTextBox, "", TextRole.Small, T.Text, TextAnchor.MiddleLeft);

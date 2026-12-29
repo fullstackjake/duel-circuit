@@ -11,6 +11,9 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed class AttackArrow : MonoBehaviour
     {
+        /// <summary>The board's colours now (<see cref="BoardTheme"/>).</summary>
+        private static BoardTheme B => BoardTheme.Current;
+
         private const float Spacing = 44, StartGap = 70, EndGap = 78;
         private RectTransform? _root;
         private readonly List<RectTransform> _chevrons = new List<RectTransform>();
@@ -82,7 +85,7 @@ namespace YgoCampaign.Game
                 // Beside the target, on the side away from the field's middle.
                 var at = to + new Vector2(to.x > 0 ? -150 : 150, 0);
                 var plate = Ui.Placed("Readout", layer, at, new Vector2(170, 40));
-                Ui.Image(plate, new Color(0.04f, 0.06f, 0.1f, 0.92f)).raycastTarget = false;
+                Ui.Image(plate, B.Callout.WithAlpha(0.92f)).Paint(t => t.Callout).raycastTarget = false;
                 var edge = plate.gameObject.AddComponent<Outline>();
                 edge.effectColor = new Color(_color.r, _color.g, _color.b, 0.8f);
                 edge.effectDistance = new Vector2(1.5f, -1.5f);

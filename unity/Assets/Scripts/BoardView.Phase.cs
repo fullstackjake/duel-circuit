@@ -43,14 +43,14 @@ namespace YgoCampaign.Game
             CloseActionMenu();
             var root = Ui.Stretched("PhasePicker", _field, Vector2.zero, Vector2.one);
             _phasePicker = root;
-            var dim = Ui.Image(root, new Color(0, 0, 0, 0.45f));
+            var dim = Ui.Image(root, B.Scrim.WithAlpha(0.45f)).Paint(t => t.Scrim);
             Ui.Clickable((RectTransform)dim.transform, ClosePhasePicker);
             var panel = Ui.Placed("Panel", root, new Vector2(0, -60), new Vector2(1240, 330));
-            Ui.Image(panel, new Color(0.05f, 0.09f, 0.16f, 0.96f));
+            Ui.Image(panel, B.PhasePanel.WithAlpha(0.96f)).Paint(t => t.PhasePanel);
             var edge = panel.gameObject.AddComponent<Outline>();
             edge.effectColor = new Color(0.45f, 0.7f, 1f, 0.5f);
             edge.effectDistance = new Vector2(2, -2);
-            Typography.Strong(Ui.Text(Ui.Placed("Title", panel, new Vector2(0, 130), new Vector2(1000, 40)), "Change phase", TextRole.Heading, Color.white));
+            Typography.Strong(Ui.Text(Ui.Placed("Title", panel, new Vector2(0, 130), new Vector2(1000, 40)), "Change phase", TextRole.Heading, B.Text).Paint(t => t.Text));
 
             ushort now = _lastBoard?.Phase ?? 0;
             int current = now switch
@@ -80,7 +80,7 @@ namespace YgoCampaign.Game
                 if (reachable) _phaseLit.Add(label);
                 if (i == current) _phaseHere = disc.Find("Fill") as RectTransform ?? disc;
                 if (i == current)
-                    Ui.Text(Ui.Placed("Here", panel, new Vector2(x, 92), new Vector2(60, 30)), "▼", TextRole.Heading, Color.white).raycastTarget = false;
+                    Ui.Text(Ui.Placed("Here", panel, new Vector2(x, 92), new Vector2(60, 30)), "▼", TextRole.Heading, B.Text).Paint(t => t.Text).raycastTarget = false;
             }
             SizedLabel(Ui.Text(Ui.Placed("Keys", panel, new Vector2(0, -98), new Vector2(1000, 24)), "B: Battle Phase  ·  M: Main Phase 2  ·  E: end your turn  ·  Esc: cancel", TextRole.Caption,
                 new Color(1, 1, 1, 0.5f)), TextRole.Caption, "Keys").raycastTarget = false;

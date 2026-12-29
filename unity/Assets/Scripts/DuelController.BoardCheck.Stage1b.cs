@@ -664,7 +664,8 @@ namespace YgoCampaign.Game
                     if (plate == null || !plate.gameObject.activeInHierarchy) { problems.Add($"{what} \"{t.text}\": no plate"); return false; }
                     var c = plate.color;
                     plateColor = c;
-                    var want = Ui.Hex("#0A0E16");
+                    // Classic: the literal, to the value. Ink black: its role.
+                    var want = UiTheme.Palette == Palette.Classic ? Ui.Hex("#0A0E16") : Ui.HintPlateColor;
                     if (Mathf.Abs(c.r - want.r) > 0.01f || Mathf.Abs(c.g - want.g) > 0.01f || Mathf.Abs(c.b - want.b) > 0.01f || Mathf.Abs(c.a - 0.85f) > 0.01f)
                         problems.Add($"{what}: plate colour {c}");
                     // In the parent's space: the words' rect grown by (8, 3) inside the plate's; on screen: the drawn glyphs inside the plate.
@@ -731,7 +732,7 @@ namespace YgoCampaign.Game
                 UnityEngine.Object.Destroy(scratchRt.gameObject);
                 if (!waitingHidden) problems.Add($"with a decision up the waiting line \"{waiting.text}\" keeps a plate");
                 if (!emptyHidden || !spacesHidden || !shownAgain) problems.Add($"a hint set to \"\" {(emptyHidden ? "hides" : "KEEPS")} its plate, to spaces {(spacesHidden ? "hides" : "KEEPS")} it, to \"GY\" {(shownAgain ? "shows" : "DOES NOT show")} it");
-                Report($"S1-8a the waiting line and every pile label sit on the hint plate (#0A0E16 at 0.85, holding the words grown by 8 and 3, behind them, no clicks) "
+                Report($"S1-8a the waiting line and every pile label sit on the hint plate ({(UiTheme.Palette == Palette.Classic ? "#0A0E16" : InkHex(Ui.HintPlateColor))} at 0.85, holding the words grown by 8 and 3, behind them, no clicks) "
                        + $"on vera and infernity at 1280x720 and 1920x1080 ({checkedPlates} plates checked); no plate for empty words"
                        + (problems.Count > 0 ? "; " + string.Join("; ", problems.Distinct().Take(6)) : ""), problems.Count == 0 && checkedPlates == 36);
 

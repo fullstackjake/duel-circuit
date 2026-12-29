@@ -41,11 +41,11 @@ namespace YgoCampaign.Game
             if (show && _skipButton == null)
             {
                 _skipButton = Ui.Placed("SkipTurn", _field, new Vector2(Column * 4 + 6, -2 * Row - 84), new Vector2(150, 36));
-                var image = Ui.Image(_skipButton, new Color(0.12f, 0.2f, 0.34f, 0.95f));
+                var image = Ui.Image(_skipButton, B.SkipFill.WithAlpha(0.95f)).Paint(t => t.SkipFill);
                 var edge = _skipButton.gameObject.AddComponent<Outline>();
                 edge.effectColor = new Color(0.5f, 0.75f, 1f, 0.7f);
                 edge.effectDistance = new Vector2(1, -1);
-                Ui.Text(_skipButton, "Skip to my turn  »", TextRole.Caption, Color.white).raycastTarget = false;
+                Ui.Text(_skipButton, "Skip to my turn  »", TextRole.Caption, B.Text).Paint(t => t.Text).raycastTarget = false;
                 image.raycastTarget = true;
                 Ui.Clickable(_skipButton, () => { Sounds.Play("click"); RequestSkip(); });
                 var tip = _skipButton.gameObject.AddComponent<TipOnHover>();
@@ -72,7 +72,7 @@ namespace YgoCampaign.Game
             float height = 66 + 24 * Math.Max(1, shown.Count) + (lines.Count > MaxLines ? 22 : 0);
             var panel = Ui.Placed("SkipRecap", _field, new Vector2(-150, 470 - height / 2), new Vector2(780, height));
             _skipRecap = panel;
-            Ui.Image(panel, new Color(0.04f, 0.07f, 0.12f, 0.95f));
+            Ui.Image(panel, B.Recap.WithAlpha(0.95f)).Paint(t => t.Recap);
             var edge = panel.gameObject.AddComponent<Outline>();
             edge.effectColor = new Color(0.5f, 0.75f, 1f, 0.6f);
             edge.effectDistance = new Vector2(1.5f, -1.5f);
@@ -87,7 +87,7 @@ namespace YgoCampaign.Game
             }
             foreach (var line in shown)
             {
-                Ui.Text(Ui.Placed("Line", panel, new Vector2(-10, y), new Vector2(720, 22)), "•  " + line, TextRole.Small, new Color(0.9f, 0.92f, 0.96f), TextAnchor.MiddleLeft)
+                Ui.Text(Ui.Placed("Line", panel, new Vector2(-10, y), new Vector2(720, 22)), "•  " + line, TextRole.Small, B.TextRecap, TextAnchor.MiddleLeft).Paint(t => t.TextRecap)
                     .raycastTarget = false;
                 y -= 24;
             }
@@ -122,11 +122,11 @@ namespace YgoCampaign.Game
                 panel.pivot = new Vector2(0.5f, 0);
                 panel.anchoredPosition = new Vector2(0, 40);
                 panel.sizeDelta = new Vector2(420, 72);
-                Ui.Image(panel, new Color(0.04f, 0.07f, 0.12f, 0.94f)).raycastTarget = false;
+                Ui.Image(panel, B.Recap.WithAlpha(0.94f)).Paint(t => t.Recap).raycastTarget = false;
                 var edge = panel.gameObject.AddComponent<Outline>();
                 edge.effectColor = new Color(0.5f, 0.75f, 1f, 0.7f);
                 edge.effectDistance = new Vector2(1.5f, -1.5f);
-                _holdSkipText = Ui.Text(Ui.Placed("Text", panel, new Vector2(0, 12), new Vector2(400, 32)), "", TextRole.Label, Color.white);
+                _holdSkipText = Ui.Text(Ui.Placed("Text", panel, new Vector2(0, 12), new Vector2(400, 32)), "", TextRole.Label, B.Text).Paint(t => t.Text);
                 _holdSkipText.raycastTarget = false;
                 var track = Ui.Placed("Track", panel, new Vector2(0, -20), new Vector2(360, 10));
                 Ui.Image(track, new Color(1, 1, 1, 0.16f)).raycastTarget = false;

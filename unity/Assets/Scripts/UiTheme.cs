@@ -6,10 +6,17 @@ namespace YgoCampaign.Game
     /// <summary>The type scale's roles (docs/dev/TYPE-AND-FONTS-SPEC-2026-11-21.md, section 1): one scale for both themes.</summary>
     public enum TextRole { Caption, Small, Body, Label, Subhead, Heading, Title, Display }
 
+    /// <summary>The player's choice of colors (docs/dev/PALETTES-SPEC-2026-12-29.md): each palette has a theme for each <see cref="Place"/>.</summary>
+    public enum Palette { Classic, InkBlack }
+
+    /// <summary>Where the story is; it picks which of a palette's themes the screens use.</summary>
+    public enum Place { MainStreet, BackAlley }
+
     /// <summary>
     /// Every color role the shell screens use (Campaign, Shop, Trader, Results, Versus and the deck editor's frame),
-    /// in two themes: <see cref="MainStreet"/> (today's colors, unchanged) and <see cref="BackAlley"/> (wet asphalt,
-    /// warm paper text, neon on signs and dividers only).
+    /// in two places: <see cref="MainStreet"/> (today's colors, unchanged) and <see cref="BackAlley"/> (wet asphalt,
+    /// warm paper text, neon on signs and dividers only), each again in Ink black (<see cref="InkMainStreet"/>,
+    /// <see cref="InkBackAlley"/>). The player picks the <see cref="Palette"/>, the story the <see cref="Place"/>.
     ///
     /// Not part of the theme: the duel board's gameplay colors (blue you, red them, gold can act, so also the
     /// Versus side colors #4C8DFF / #FF5A5A), card faces, rarity / grade / foil colors, limit and ban-pass badges
@@ -132,6 +139,21 @@ namespace YgoCampaign.Game
         /// <summary>Placeholder portrait tile (a guest's initial). Was #13203A.</summary>
         public Color Placeholder { get; private set; }
 
+        // ---------- Edges, and roles that were literals ----------
+
+        /// <summary>The 1 px edge inside <see cref="Panel"/> and <see cref="PanelDeep"/> panes and under a top bar (<see cref="Ui.Pane"/>, <see cref="Ui.TopBar"/>). Clear in Classic: no edge is made.</summary>
+        public Color PanelEdge { get; private set; }
+        /// <summary>The 1 px edge inside buttons, input wells, slider tracks and tabs not picked (<see cref="Ui.Well"/>). Clear in Classic: no edge is made.</summary>
+        public Color ControlEdge { get; private set; }
+        /// <summary><see cref="Ui.Button"/>'s fill (the duel board's buttons, dialogs, Replays). Was rgb(0.22, 0.25, 0.32), in both places.</summary>
+        public Color ButtonPlain { get; private set; }
+        /// <summary>The plate under a hint on the mat (<see cref="Ui.HintPlate"/>); alpha is part of the role. Was #0A0E16 at 0.85.</summary>
+        public Color HintPlate { get; private set; }
+        /// <summary>The card-text panel's backing (CardDetail); alpha is part of the role. Was rgba(0.07, 0.08, 0.12, 0.97).</summary>
+        public Color CardBacking { get; private set; }
+        /// <summary>What the camera clears to, seen only where no screen draws. Was rgb(0.08, 0.09, 0.12).</summary>
+        public Color CameraClear { get; private set; }
+
         // ---------- Text ----------
 
         /// <summary>Primary text and button labels. Was Color.white.</summary>
@@ -154,6 +176,11 @@ namespace YgoCampaign.Game
         public Color Caption { get; private set; }
         /// <summary>Dark text on a gold fill (starter ribbon, armed button label). Was #161B27.</summary>
         public Color OnAccent { get; private set; }
+        /// <summary>
+        /// The words on a <see cref="Primary"/> button that is lit by the cursor (Find in packs, Sell spares). Classic's are
+        /// <see cref="OnAccent"/>, as they always were (under 4.5:1); in Ink black the red is darker, so they are <see cref="Text"/>.
+        /// </summary>
+        public Color OnPrimary => Of == Palette.Classic || PaletteMutant.Is("contrast") ? OnAccent : Text;
         /// <summary>Spoken quotes (Versus, Results, lessons). Was #F2E6B8.</summary>
         public Color Quote { get; private set; }
         /// <summary>Italic opponent intros on match rows. Was rgb(0.85, 0.85, 0.7).</summary>
@@ -292,11 +319,19 @@ namespace YgoCampaign.Game
             Violet = H("#B98CFF"),
             VioletSoft = H("#D7A6FF"),
             Import = H("#FF9E6B"),
+
+            PanelEdge = Color.clear,
+            ControlEdge = Color.clear,
+            ButtonPlain = new Color(0.22f, 0.25f, 0.32f),
+            HintPlate = new Color(10 / 255f, 14 / 255f, 22 / 255f, 0.85f), // #0A0E16
+            CardBacking = new Color(0.07f, 0.08f, 0.12f, 0.97f),
+            CameraClear = new Color(0.08f, 0.09f, 0.12f),
         };
 
         public static readonly UiTheme BackAlley = new UiTheme
         {
             Name = "BackAlley",
+            IsAlley = true,
             Base = H("#0D0B0A"),        // wet asphalt
             Deep = H("#080706"),
             Panel = H("#1A1614"),
@@ -371,28 +406,265 @@ namespace YgoCampaign.Game
             Violet = H("#B98CFF"),
             VioletSoft = H("#D7A6FF"),
             Import = H("#FF9E6B"),
+
+            PanelEdge = Color.clear,
+            ControlEdge = Color.clear,
+            ButtonPlain = new Color(0.22f, 0.25f, 0.32f),
+            HintPlate = new Color(10 / 255f, 14 / 255f, 22 / 255f, 0.85f), // #0A0E16
+            CardBacking = new Color(0.07f, 0.08f, 0.12f, 0.97f),
+            CameraClear = new Color(0.08f, 0.09f, 0.12f),
+        };
+
+        /// <summary>Ink black on Main Street (PALETTES-DESIGN section 1): black ground, near-black panels, softer white text.</summary>
+        public static readonly UiTheme InkMainStreet = new UiTheme
+        {
+            Name = "InkMainStreet",
+            Of = Palette.InkBlack,
+            IsAlley = false,
+            Base = PaletteMutant.Is("ground") ? H("#05070C") : Color.black,
+            Deep = Color.black,
+            Panel = PaletteMutant.Is("panel") ? H("#1B1C1F") : H("#0C0D10"),
+            PanelDeep = H("#08090B"),
+            Well = Color.black,
+            Inset = H("#15171C"),
+            RowA = H("#0F1014"),
+            RowB = H("#0A0B0E"),
+            RowSelected = H("#1E2633"),
+            RowWon = H("#10180E"),
+            RowChampion = H("#19141F"),
+            RowPlayable = H("#1C180C"),
+            GoldWash = H("#2A2211"),
+            Unlock = H("#241C08"),
+            Button = H("#1C1F26"),
+            ButtonOff = H("#121419"),
+            TabOn = H("#2C3648"),
+            ButtonDone = H("#14281A"),
+            Primary = H("#A23A2A"),
+            Chip = H("#2F5C9C"),
+            ImportChip = H("#944620"),
+            Highlight = H("#FFC940"),
+            Focus = WithAlphaOf(H("#5999FF"), 0.60f),
+            CardFocus = H("#E0E0E0"),
+            HoverEdge = WithAlphaOf(H("#E0E0E0"), 0.30f),
+            Disabled = H("#A6A5A8"),
+            Scrim = Color.black,
+            Glass = Color.black,
+            GlassSoft = H("#0C0D10"),
+            Divider = H("#2A2E37"),
+            NoticeBar = H("#241A36"),
+            WarnBar = H("#2E260F"),
+            Brass = H("#B8862B"),
+            Locked = H("#262930"),
+            GoodStripe = H("#3FA56B"),
+            PipOn = H("#1F4527"),
+            Meter = H("#4CAF6A"),
+            Placeholder = H("#101A2C"),
+            Text = H("#E0E0E0"),
+            TextBright = H("#CFCFD4"),
+            TextBody = H("#C9CACF"),
+            TextSoft = H("#BFC1C8"),
+            TextMuted = H("#B2B5BD"),
+            TextFaint = H("#A6A9B2"),
+            TextQuiet = H("#9A9EA8"),
+            TextDim = PaletteMutant.Is("contrast") ? H("#50555E") : H("#8F939D"),
+            Caption = WithAlphaOf(H("#E0E0E0"), 0.62f),
+            OnAccent = H("#0C0D10"),
+            Quote = H("#E4D9AE"),
+            Intro = H("#CFCFAD"),
+            Sign = H("#FFC940"),
+            Gold = H("#FFC940"),
+            GoldSoft = H("#FFD86B"),
+            LibraryGold = H("#E6C27A"),
+            Good = H("#7BD88F"),
+            Warn = H("#E3A21A"),
+            Bad = H("#FF8A8A"),
+            BadStrong = H("#E96C68"),
+            BadWarm = H("#FF8A6A"),
+            Info = H("#7FB2FF"),
+            InfoSoft = H("#9FD8FF"),
+            Violet = H("#B98CFF"),
+            VioletSoft = H("#D7A6FF"),
+            Import = H("#FF9E6B"),
+            HoverMix = 0.1f,
+            AccentHoverMix = 0.04f,
+            RowHoverMix = 0.05f,
+            PressMix = 0.35f,
+            PressScale = 0.97f,
+
+            PanelEdge = H("#2A2E37"),
+            ControlEdge = H("#5A606B"),
+            ButtonPlain = H("#1C1F26"),
+            HintPlate = WithAlphaOf(H("#08090B"), 0.85f),
+            CardBacking = WithAlphaOf(H("#0C0D10"), 0.97f),
+            CameraClear = Color.black,
+        };
+
+        /// <summary>Ink black in the Back Alley (PALETTES-DESIGN section 2): the same ground and panels, warm controls and text.</summary>
+        public static readonly UiTheme InkBackAlley = new UiTheme
+        {
+            Name = "InkBackAlley",
+            Of = Palette.InkBlack,
+            IsAlley = true,
+            Base = Color.black,
+            Deep = Color.black,
+            Panel = H("#0C0D10"),
+            PanelDeep = H("#08090B"),
+            Well = Color.black,
+            Inset = H("#15171C"),
+            RowA = H("#0F1014"),
+            RowB = H("#0A0B0E"),
+            RowSelected = H("#1E2633"),
+            RowWon = H("#10180E"),
+            RowChampion = H("#1A131C"),
+            RowPlayable = H("#1D180D"),
+            GoldWash = H("#2A2213"),
+            Unlock = H("#241C08"),
+            Button = H("#211E1B"),
+            ButtonOff = H("#141210"),
+            TabOn = H("#3A3029"),
+            ButtonDone = H("#17271A"),
+            Primary = H("#A23A2A"),
+            Chip = H("#3E5260"),
+            ImportChip = H("#944620"),
+            Highlight = H("#FFC940"),
+            Focus = WithAlphaOf(H("#E0B070"), 0.60f),
+            CardFocus = H("#E3DCCF"),
+            HoverEdge = WithAlphaOf(H("#E3DCCF"), 0.30f),
+            Disabled = H("#9B9997"),
+            Scrim = Color.black,
+            Glass = Color.black,
+            GlassSoft = H("#0C0D10"),
+            Divider = WithAlphaOf(H("#3FE0D0"), 0.45f),
+            NoticeBar = H("#2B1B29"),
+            WarnBar = H("#2E250F"),
+            Brass = H("#B8862B"),
+            Locked = H("#2A2623"),
+            GoodStripe = H("#3FA56B"),
+            PipOn = H("#1F4527"),
+            Meter = H("#4CAF6A"),
+            Placeholder = H("#1E1712"),
+            Text = H("#E3DCCF"),
+            TextBright = H("#D3CCBF"),
+            TextBody = H("#CBC4B6"),
+            TextSoft = H("#C0B9AB"),
+            TextMuted = H("#B4AC9E"),
+            TextFaint = H("#A9A193"),
+            TextQuiet = H("#9E9689"),
+            TextDim = H("#968D80"),
+            Caption = WithAlphaOf(H("#E3DCCF"), 0.62f),
+            OnAccent = H("#0D0B0A"),
+            Quote = H("#E4D9AE"),
+            Intro = H("#CFC8A8"),
+            Sign = H("#FF4FA3"),
+            Gold = H("#FFC940"),
+            GoldSoft = H("#FFD86B"),
+            LibraryGold = H("#E6C27A"),
+            Good = H("#7BD88F"),
+            Warn = H("#E3A21A"),
+            Bad = H("#FF8A8A"),
+            BadStrong = H("#E96C68"),
+            BadWarm = H("#FF8A6A"),
+            Info = H("#7FB2FF"),
+            InfoSoft = H("#9FD8FF"),
+            Violet = H("#B98CFF"),
+            VioletSoft = H("#D7A6FF"),
+            Import = H("#FF9E6B"),
+            HoverMix = 0.1f,
+            AccentHoverMix = 0.04f,
+            RowHoverMix = 0.05f,
+            PressMix = 0.35f,
+            PressScale = 0.97f,
+
+            PanelEdge = H("#2A2E37"),
+            ControlEdge = H("#5A606B"),
+            ButtonPlain = H("#1C1F26"),
+            HintPlate = WithAlphaOf(H("#08090B"), 0.85f),
+            CardBacking = WithAlphaOf(H("#0C0D10"), 0.97f),
+            CameraClear = Color.black,
         };
 
         /// <summary>The second neon (pink is <see cref="Sign"/> in the alley): for alley-only signage such as the van's sign. Never a button or the board.</summary>
         public static readonly Color NeonCyan = H("#3FE0D0");
 
-        private static UiTheme _current = MainStreet;
+        private static Palette _palette = Palette.Classic;
+        private static Place _place = Place.MainStreet;
 
-        /// <summary>The theme the shell screens build with. Setting a different theme raises <see cref="Changed"/>; screens rebuild on their next Open / Refresh.</summary>
+        /// <summary>The player's palette (Settings > Colors, <c>ColorSettings</c>). A change raises <see cref="Changed"/>.</summary>
+        public static Palette Palette
+        {
+            get => _palette;
+            set { if (value == _palette) return; _palette = value; Changed?.Invoke(); }
+        }
+
+        /// <summary>Where the story is: Main Street or the Back Alley. A change raises <see cref="Changed"/>.</summary>
+        public static Place Place
+        {
+            get => _place;
+            set { if (value == _place) return; _place = value; Changed?.Invoke(); }
+        }
+
+        /// <summary>The theme of a palette in a place. Classic's are <see cref="MainStreet"/> and <see cref="BackAlley"/> themselves.</summary>
+        public static UiTheme Resolve(Palette palette, Place place) => palette == Palette.InkBlack
+            ? place == Place.BackAlley ? InkBackAlley : InkMainStreet
+            : place == Place.BackAlley ? BackAlley : MainStreet;
+
+        /// <summary>
+        /// The theme the shell screens build with: <see cref="Resolve"/> of the palette (the held one inside a
+        /// <see cref="Hold"/>) and the place. Setting it (old call sites, checks) sets the place of the given theme, never the
+        /// palette. A change raises <see cref="Changed"/>; screens rebuild on their next Open / Refresh.
+        /// </summary>
         public static UiTheme Current
         {
-            get => _current;
-            set
-            {
-                if (value == null || ReferenceEquals(value, _current)) return;
-                _current = value;
-                Changed?.Invoke();
-            }
+            get => Resolve(Held ?? _palette, _place);
+            set { if (value != null) Place = value.IsAlley ? Place.BackAlley : Place.MainStreet; }
         }
 
         public static event Action? Changed;
 
-        public bool IsAlley => ReferenceEquals(this, BackAlley);
+        // ---------- Hold: a screen not converted yet builds in one palette ----------
+
+        private static readonly System.Collections.Generic.List<HoldScope> Holds = new System.Collections.Generic.List<HoldScope>();
+
+        /// <summary>The palette of the innermost open <see cref="Hold"/>; null outside one.</summary>
+        internal static Palette? Held => Holds.Count > 0 ? Holds[Holds.Count - 1].Palette : (Palette?)null;
+
+        /// <summary>
+        /// <see cref="Current"/> answers <paramref name="palette"/> (in the place as it is) until the scope is disposed; scopes
+        /// nest. For the screens that stay navy in every palette: their own navy literals and the shared buttons then agree.
+        /// <c>using var navy = UiTheme.Hold(Palette.Classic);</c> at the top of a method that builds. Never across a
+        /// <c>yield</c> (everything else would build in it too). <see cref="Palette"/> still answers the player's choice.
+        /// <paramref name="site"/>: its name in the checks' list (DuelController.PaletteCheck.Held), which must meet each one.
+        /// </summary>
+        public static IDisposable Hold(Palette palette, string site = "")
+        {
+            var scope = new HoldScope(palette);
+            if (PaletteMutant.NoHold(site)) return scope;
+            Holds.Add(scope);
+            DebugHeld?.Add(site);
+            return scope;
+        }
+
+        /// <summary>For checks: the sites that held since it was set (null: not recorded).</summary>
+        internal static System.Collections.Generic.HashSet<string>? DebugHeld;
+
+        private sealed class HoldScope : IDisposable
+        {
+            internal readonly Palette Palette;
+            internal HoldScope(Palette palette) => Palette = palette;
+            public void Dispose() => Holds.Remove(this); // (twice does nothing)
+        }
+
+        /// <summary>An alley theme, of any palette.</summary>
+        public bool IsAlley { get; private set; }
+
+        /// <summary>The palette this theme belongs to.</summary>
+        public Palette Of { get; private set; }
+
+        /// <summary>
+        /// A color that was a literal no role matches: the literal in Classic (which may not move a pixel), a role in every other
+        /// palette. <c>T.Pick(Ui.Hex("#1A2030"), T.Panel)</c>.
+        /// </summary>
+        public Color Pick(Color classic, Color role) => Of == Palette.Classic ? classic : role;
 
         // ---------- Type ----------
 

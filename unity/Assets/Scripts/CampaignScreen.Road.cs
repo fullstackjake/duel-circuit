@@ -169,7 +169,7 @@ namespace YgoCampaign.Game
         {
             if (_state.Profile is not Profile p || !_state.Road.IsOpen(p)) return;
             Close();
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             if (p.Seen.Add(RoadSeen)) _state.Save();
             if (p.Road.LiveDuel != null && _state.SettleRoadLive())
             {
@@ -249,7 +249,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             _roadRoot = Ui.Overlay(transform, "Road", 13);
             Ui.Image(_roadRoot, T.Base);
-            Ui.Image(Ui.Box(_roadRoot, 0, 0, 1920, 90), T.Deep);
+            Ui.TopBar(Ui.Box(_roadRoot, 0, 0, 1920, 90), T.Deep);
             Typography.Strong(Ui.Text(Ui.Box(_roadRoot, 40, 0, 360, 90), "KIT'S BUS", TextRole.Title, T.Sign, TextAnchor.MiddleLeft));
             _roadWallet = Ui.Text(Ui.Box(_roadRoot, 300, 0, 520, 90), "", TextRole.Heading, T.Gold, TextAnchor.MiddleLeft);
             _roadWallet.supportRichText = true;
@@ -425,7 +425,7 @@ namespace YgoCampaign.Game
             }
             // The rank picked, on the right: its rule, its fare (or Kit's spare seat), why it can't start, and the offer.
             var panel = Ui.Box(_roadBody, 880, 10, 1000, 900);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             int pick = _roadRank;
             RoadText(panel, 30, 20, 940, 50, $"ROAD RANK {pick}", TextRole.Title, T.Gold, strong: true);
             RoadText(panel, 30, 74, 940, 60, RankWords(pick), TextRole.Body, T.Text);
@@ -505,7 +505,7 @@ namespace YgoCampaign.Game
                 var slug = offer[i];
                 var d = road.Deck(slug);
                 var card = Ui.Box(_roadBody, 40 + i * 620, 130, 600, 640);
-                Ui.Image(card, T.Panel);
+                Ui.Pane(card, T.Panel);
                 if (d != null)
                 {
                     RoadArt.Pin(card, 20, 20, 140, d, p.Road.Log.ContainsKey(slug));
@@ -673,9 +673,9 @@ namespace YgoCampaign.Game
                 var seat = seats[i];
                 var d = road.Deck(seat.Deck);
                 var card = Ui.Box(_roadBody, 40 + i * (w + gap), PanelTop + 84, w, 520);
-                Ui.Image(card, T.Panel);
+                Ui.Pane(card, T.Panel);
                 var face = Ui.Box(card, 20, 20, 150, 150);
-                Ui.Image(face, T.Well);
+                Ui.Well(face, T.Well);
                 face.gameObject.AddComponent<RectMask2D>();
                 Portraits.Place(face, seat.Kind == RoadSeatKind.Kit ? road.Host : seat.Character);
                 RoadText(card, 190, 20, w - 210, 30, SeatWords(seat.Kind), TextRole.Small, T.Caption, strong: true);
@@ -739,7 +739,7 @@ namespace YgoCampaign.Game
             // You.
             var mine = road.Deck(a.Deck);
             var left = Ui.Box(_roadBody, 40, PanelTop + 56, 860, 480);
-            Ui.Image(left, T.Panel);
+            Ui.Pane(left, T.Panel);
             Ui.Image(Ui.Box(left, 0, 0, 860, 6), T.Info).raycastTarget = false;
             RoadText(left, 30, 24, 800, 44, "You", TextRole.Title, T.Text, strong: true);
             RoadArt.Pin(left, 30, 84, 120, mine, s.Log.ContainsKey(a.Deck));
@@ -749,10 +749,10 @@ namespace YgoCampaign.Game
             // Them.
             var theirs = road.Deck(deck);
             var right = Ui.Box(_roadBody, 1020, PanelTop + 56, 860, 480);
-            Ui.Image(right, T.Panel);
+            Ui.Pane(right, T.Panel);
             Ui.Image(Ui.Box(right, 0, 0, 860, 6), T.Bad).raycastTarget = false;
             var face = Ui.Box(right, 690, 24, 140, 140);
-            Ui.Image(face, T.Well);
+            Ui.Well(face, T.Well);
             face.gameObject.AddComponent<RectMask2D>();
             Portraits.Place(face, who.Id);
             RoadText(right, 30, 24, 640, 44, who.Name, TextRole.Title, T.Text, strong: true);

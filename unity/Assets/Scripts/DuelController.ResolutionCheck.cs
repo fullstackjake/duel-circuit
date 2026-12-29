@@ -148,7 +148,7 @@ namespace YgoCampaign.Game
             }
             var mods = ChampionsModsFolder();
             if (mods.Length == 0 || IsGameModsFolder(mods)) { Report("-mods <an empty scratch folder> is required", false); yield break; }
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             if (_title.IsOpen) { _title.DebugPress(); yield return new WaitForSecondsRealtime(0.5f); }
             if (_menu.IsOpen) _menu.Close();
 

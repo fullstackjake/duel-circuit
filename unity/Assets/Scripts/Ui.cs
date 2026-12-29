@@ -48,6 +48,22 @@ namespace YgoCampaign.Game
             return image;
         }
 
+        /// <summary>A panel's fill (<see cref="UiTheme.Panel"/>, <see cref="UiTheme.PanelDeep"/>), with the palette's 1 px edge inside it (none in Classic: exactly an Image).</summary>
+        public static Image Pane(RectTransform rt, Color color) => Edged(rt, color, EdgeKind.Pane);
+
+        /// <summary>A well's or a track's fill (<see cref="UiTheme.Well"/>), with the palette's control edge inside it (none in Classic).</summary>
+        public static Image Well(RectTransform rt, Color color) => Edged(rt, color, EdgeKind.Control);
+
+        /// <summary>A screen's top bar (<see cref="UiTheme.Deep"/>), with the palette's line along its bottom (none in Classic).</summary>
+        public static Image TopBar(RectTransform rt, Color color) => Edged(rt, color, EdgeKind.Bar);
+
+        private static Image Edged(RectTransform rt, Color color, EdgeKind kind)
+        {
+            var image = Image(rt, color);
+            PaletteEdge.Set(image, kind, UiTheme.Current);
+            return image;
+        }
+
         public static Text Text(RectTransform rt, string text, int size, Color color, TextAnchor anchor = TextAnchor.MiddleCenter)
         {
             // A GameObject can hold only one Graphic, so text over a background goes on a child.
@@ -79,12 +95,13 @@ namespace YgoCampaign.Game
         public static Button Button(Transform parent, string label, Vector2 center, Vector2 size, Action onClick)
         {
             var rt = Placed(label, parent, center, size);
-            var image = Image(rt, new Color(0.22f, 0.25f, 0.32f));
+            var T = UiTheme.Current;
+            var image = Image(rt, T.ButtonPlain);
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             button.onClick.AddListener(() => { Sounds.Play("click"); onClick(); });
-            Text(Stretched("Label", rt, Vector2.zero, Vector2.one), label, UiTheme.Size(TextRole.Label), Color.white).font = Typography.Font(Face.Condensed); // buttons: the Label role
-            UiHover.Attach(button);
+            Text(Stretched("Label", rt, Vector2.zero, Vector2.one), label, UiTheme.Size(TextRole.Label), T.Pick(Color.white, T.Text)).font = Typography.Font(Face.Condensed); // buttons: the Label role
+            UiHover.Attach(button, ButtonFill.Plain);
             return button;
         }
 
@@ -126,7 +143,7 @@ namespace YgoCampaign.Game
             button.targetGraphic = image;
             button.onClick.AddListener(() => { Sounds.Play("click"); onClick(); });
             Text(rt, label, size, UiTheme.Current.Text).font = Typography.Font(Face.Condensed); // buttons: the Label face
-            UiHover.Attach(button);
+            UiHover.Attach(button, ButtonFill.Button);
             return button;
         }
 
@@ -322,7 +339,8 @@ namespace YgoCampaign.Game
         /// <summary>A single-line text box with a placeholder; <paramref name="onChange"/> fires on every edit.</summary>
         public static InputField Input(RectTransform rt, string placeholder, int size, Action<string>? onChange = null, Action<string>? onSubmit = null)
         {
-            var background = Image(rt, UiTheme.Current.Well);
+            var T = UiTheme.Current;
+            var background = Well(rt, T.Well);
             var field = rt.gameObject.AddComponent<GameField>();
             field.targetGraphic = background;
 
@@ -332,7 +350,7 @@ namespace YgoCampaign.Game
             var text = textRt.gameObject.AddComponent<Text>();
             text.font = Font;
             text.fontSize = size;
-            text.color = Color.white;
+            text.color = T.Pick(Color.white, T.Text);
             text.alignment = TextAnchor.MiddleLeft;
             text.supportRichText = false;
 
@@ -343,7 +361,7 @@ namespace YgoCampaign.Game
             hint.font = Font;
             hint.fontSize = size;
             Typography.Italic(hint);
-            hint.color = new Color(1, 1, 1, 0.55f); // dim, but still readable (about 5:1 on the field's dark fill)
+            hint.color = T.Pick(Color.white, T.Text).WithAlpha(0.55f); // dim, but still readable (about 5:1 on the field's dark fill)
             hint.alignment = TextAnchor.MiddleLeft;
             hint.text = placeholder;
 
@@ -370,8 +388,8 @@ namespace YgoCampaign.Game
             return c;
         }
 
-        /// <summary>The hint plate's colour: #0A0E16 at 0.85 (JAK-94 design note D).</summary>
-        public static readonly Color HintPlateColor = new Color(10 / 255f, 14 / 255f, 22 / 255f, 0.85f);
+        /// <summary>The hint plate's colour now (<see cref="UiTheme.HintPlate"/>): #0A0E16 at 0.85 in Classic (JAK-94 design note D).</summary>
+        public static Color HintPlateColor => UiTheme.Current.HintPlate;
         /// <summary>The hint plate's padding around the text: 8 left and right, 3 top and bottom.</summary>
         public static readonly Vector2 HintPlatePadding = new Vector2(8, 3);
 
@@ -395,6 +413,7 @@ namespace YgoCampaign.Game
             follower = t.gameObject.AddComponent<HintPlateFollower>();
             follower.Text = t;
             follower.Plate = image;
+            follower.Follow();
             follower.Fit();
             return image;
         }
@@ -415,6 +434,23 @@ namespace YgoCampaign.Game
         public Vector2? Padding;
 
         private static readonly TextGenerator Gen = new TextGenerator();
+
+        private Palette? _held;
+
+        /// <summary>As the plate is made: it follows the palette from here, or keeps the one it was built in (a Hold, as <see cref="UiHover"/>).</summary>
+        internal void Follow()
+        {
+            _held = UiTheme.Held;
+            UiTheme.Changed += Repaint;
+        }
+
+        /// <summary>The board is kept through a palette change (Settings from the duel's menu): its plates follow.</summary>
+        private void Repaint()
+        {
+            if (this == null) { UiTheme.Changed -= Repaint; return; }
+            var palette = PaletteMutant.Is("plate") ? UiTheme.Palette : _held ?? UiTheme.Palette;
+            if (Plate != null) Plate.color = UiTheme.Resolve(palette, UiTheme.Place).HintPlate;
+        }
 
         /// <summary>
         /// The text as measured: trailing dots (before any closing tags) always "..." (the waiting line animates them).
@@ -516,6 +552,7 @@ namespace YgoCampaign.Game
 
         private void OnDestroy()
         {
+            UiTheme.Changed -= Repaint;
             if (Plate != null) Destroy(Plate.gameObject);
         }
     }

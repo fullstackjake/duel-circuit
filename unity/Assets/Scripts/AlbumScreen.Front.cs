@@ -164,7 +164,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var h = new FrontHolder { Root = Ui.Box(page, 0, 0, 502, 702) };
             h.Root.name = "FrontPage";
-            h.Fill = Ui.Image(h.Root, T.PanelDeep);
+            h.Fill = Ui.Pane(h.Root, T.PanelDeep);
             h.Fill.raycastTarget = false;
             h.Gutter = new Image[4];
             for (int i = 0; i < 4; i++)

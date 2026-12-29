@@ -29,9 +29,9 @@ namespace YgoCampaign.Game
         private const float FormPanelBottom = FormBottom;
         private const float MinSeen = 1.00f, MinClosed = 1.20f, TrayFade = 0.25f, FanFlight = 0.30f, FanStagger = 0.08f;
 
-        private static readonly Color TrayFill = new Color(10 / 255f, 14 / 255f, 22 / 255f, 0.85f);
-        private static readonly Color FormFill = new Color(10 / 255f, 14 / 255f, 22 / 255f, 1f);
-        private static readonly Color HollowFill = new Color(0x12 / 255f, 0x16 / 255f, 0x20 / 255f, 0.95f);
+        private static Color TrayFill => B.Tray.WithAlpha(0.85f);
+        private static Color FormFill => B.Tray;
+        private static Color HollowFill => B.TrayTag.WithAlpha(0.95f);
         private static readonly Color PlaceGold = Ui.Hex("#FFC940");
 
         private RevealTracker? _reveals;
@@ -258,7 +258,7 @@ namespace YgoCampaign.Game
             tray.Root = root;
             tray.Group = root.gameObject.AddComponent<CanvasGroup>();
             tray.Group.blocksRaycasts = true;
-            Ui.Image(root, TrayFill).raycastTarget = false;
+            Ui.Image(root, TrayFill).Paint(t => t.Tray).Edge(t => t.PaneEdge).raycastTarget = false;
             var stripe = Ui.Placed("Stripe", root, new Vector2(0, -sign * ((TrayBottom - TrayTop) / 2 - 1.5f)), new Vector2(2 * r, 3));
             Ui.Image(stripe, p == 0 ? Ui.Hex("#4FA3FF") : Ui.Hex("#FF5A5A")).raycastTarget = false;
             var head = Ui.Placed("Header", root, new Vector2(0, sign * (TrayHeadY - (TrayTop + TrayBottom) / 2)), new Vector2(2 * r - 16, 24));
@@ -295,7 +295,7 @@ namespace YgoCampaign.Game
             string who = you ? "you reveal" : $"{(p < _names.Length ? _names[p] : "")} reveals";
             var src = source != 0 ? _cards.Get(source)?.Name : null;
             if (src == null) return you ? $"You reveal {count} from the Deck" : $"{who} {count} from the Deck";
-            return $"<color=#FFFFFF><b>{src}</b></color>: {who} {count}";
+            return $"<color={B.TextTag}><b>{src}</b></color>: {who} {count}";
         }
 
         /// <summary>Each frame: the fan, read time, traces, tags, linger and fade (BoardFx.Tick).</summary>
@@ -377,7 +377,7 @@ namespace YgoCampaign.Game
             var size = CardView.FieldSize;
             var center = cardCenter + new Vector2(-size.x / 2 + 4 + width / 2, -size.y / 2 + 4 + 11);
             var rt = Ui.Placed(predicted ? "TagExpected" : "Tag", parent, center, new Vector2(width, 22));
-            var fill = Ui.Image(rt, predicted ? HollowFill : color);
+            var fill = Ui.Image(rt, predicted ? HollowFill : color).Paint(t => t.TrayTag);
             if (predicted)
             {
                 var edge = fill.gameObject.AddComponent<Outline>();
@@ -669,13 +669,13 @@ namespace YgoCampaign.Game
             _formRoot.gameObject.AddComponent<CanvasGroup>();
             var root = Ui.Placed("Panel", _formRoot, center, new Vector2(2 * r, FormPanelBottom - TrayTop));
             _formPanel = root;
-            Ui.Image(root, FormFill); // blocks the hand under it (opaque: the hand doesn't show through)
+            Ui.Image(root, FormFill).Paint(t => t.Tray).Edge(t => t.PaneEdge, EdgeSides.All & ~(sign < 0 ? EdgeSides.Bottom : EdgeSides.Top)); // blocks the hand under it (opaque: the hand doesn't show through)
             // The skirt: from the panel's edge to the field's edge (the hand's strip), sized in TickForm to the live field.
             _formSkirt = Ui.Placed("Skirt", _formRoot, Vector2.zero, Vector2.zero);
             _formSkirtSign = sign;
             _formSkirtWidth = 2 * r;
             _formSkirtFor = -1;
-            Ui.Image(_formSkirt, FormFill);
+            Ui.Image(_formSkirt, FormFill).Paint(t => t.Tray).Edge(t => t.PaneEdge, EdgeSides.Left | EdgeSides.Right);
             Vector2 L(float x, float y) => new Vector2(x, sign * -y) - center; // y as written for seat 0 (negative down)
             var stripe = Ui.Placed("Stripe", root, L(0, -207.5f), new Vector2(2 * r, 3));
             Ui.Image(stripe, Ui.Hex("#4FA3FF")).raycastTarget = false;
@@ -742,12 +742,12 @@ namespace YgoCampaign.Game
             // The Confirm wing at the bottom right.
             var wing = Ui.Placed("Wing", root, L(r + 110, -425), new Vector2(220, 106));
             _formWing = wing;
-            Ui.Image(wing, TrayFill);
+            Ui.Image(wing, TrayFill).Paint(t => t.Tray).Edge(t => t.PaneEdge, EdgeSides.All & ~EdgeSides.Left);
             if (form.IsSelection && !noCount)
             {
                 int inc = form.Included;
                 _formCounter = Ui.Text(Ui.Placed("Counter", root, L(r + 110, -386), new Vector2(200, 20)), $"{inc} of {form.Summon} chosen", TextRole.Small,
-                    inc == form.Summon ? Ui.Hex("#7BD88F") : Color.white);
+                    inc == form.Summon ? Ui.Hex("#7BD88F") : B.Text).Paint(t => t.Text);
                 _formCounter.raycastTarget = false;
             }
             var problem = form.Problem;
@@ -760,11 +760,11 @@ namespace YgoCampaign.Game
             bool enabled = problem == null || noCount;
             var ok = Ui.Placed("Confirm", root, L(r + 110, -447), new Vector2(200, 50));
             _formConfirm = ok;
-            var okFill = Ui.Image(ok, enabled ? Ui.Hex("#2C5FB0") : Ui.Hex("#1C2333"));
+            var okFill = Ui.Image(ok, enabled ? Ui.Hex("#2C5FB0") : B.ControlOff).Paint(t => t.ControlOff);
             var okEdge = okFill.gameObject.AddComponent<Outline>();
-            okEdge.effectColor = enabled ? Ui.Hex("#FFD24A") : Ui.Hex("#3A4050");
+            okEdge.PaintEdge(t => t.OffEdge).effectColor = enabled ? Ui.Hex("#FFD24A") : B.OffEdge;
             okEdge.effectDistance = new Vector2(2, -2);
-            var okText = Ui.Text(Ui.Stretched("Label", ok, Vector2.zero, Vector2.one), "Confirm", TextRole.Label, enabled ? Color.white : Ui.Hex("#8A93A6"));
+            var okText = Ui.Text(Ui.Stretched("Label", ok, Vector2.zero, Vector2.one), "Confirm", TextRole.Label, enabled ? B.Text : Ui.Hex("#8A93A6")).Paint(t => t.Text);
             okText.raycastTarget = false;
             Ui.Clickable(ok, FormConfirm, style: HoverStyle.Button);
             var okTip = ok.gameObject.AddComponent<TipOnHover>();
@@ -780,12 +780,12 @@ namespace YgoCampaign.Game
             var badge = Ui.Placed("Badge", parent, at, new Vector2(28, 28));
             var disc = badge.gameObject.AddComponent<RawImage>();
             disc.texture = Icons.Round;
-            disc.color = Ui.Hex("#13203A");
+            disc.Paint(t => t.Disc).color = B.Disc;
             disc.raycastTarget = false;
             var edge = disc.gameObject.AddComponent<Outline>();
             edge.effectColor = new Color(1, 1, 1, 0.9f);
             edge.effectDistance = new Vector2(2, -2);
-            var t = Typography.Strong(Ui.Text(badge, number, TextRole.Small, Color.white));
+            var t = Typography.Strong(Ui.Text(badge, number, TextRole.Small, B.Text).Paint(t => t.Text));
             t.raycastTarget = false;
             return badge;
         }
@@ -814,8 +814,9 @@ namespace YgoCampaign.Game
                 var order = new[] { 0x1u, 0x8u, 0x4u, 0x2u }.Where(b => bits.Contains(b)).ToList();
                 var word = PositionWord(e.Position);
                 shown.Selected = word;
-                Ui.Image(box, included ? Ui.Hex("#3A4A66") : Ui.Hex("#1C2333"));
-                Typography.Strong(Ui.Text(box, $"‹ {word} ›", TextRole.Caption, included ? Color.white : Ui.Hex("#8A93A6"))).raycastTarget = false;
+                Ui.Image(box, included ? B.ControlOn : B.ControlOff).Paint(t => included ? t.ControlOn : t.ControlOff)
+                    .Edge(t => included ? Color.clear : t.ControlEdge);
+                Typography.Strong(Ui.Text(box, $"‹ {word} ›", TextRole.Caption, included ? B.Text : Ui.Hex("#8A93A6")).Paint(t => t.Text)).raycastTarget = false;
                 var next = order[(order.IndexOf(e.Position) + 1) % order.Count];
                 if (included) Ui.Clickable(box, () => FormSetPosition(entry, next), style: HoverStyle.Button);
                 shown.Segments.Add((box, next));
@@ -826,12 +827,13 @@ namespace YgoCampaign.Game
                 uint pos = bits[s];
                 bool on = e.Position == pos;
                 var seg = Ui.Placed(PositionWord(pos), box, new Vector2(s == 0 ? -30.5f : 30.5f, 0), new Vector2(59, 40));
-                Ui.Image(seg, on && included ? Ui.Hex("#3A4A66") : Ui.Hex("#1C2333"));
+                Ui.Image(seg, on && included ? B.ControlOn : B.ControlOff).Paint(t => on && included ? t.ControlOn : t.ControlOff)
+                    .Edge(t => on && included ? Color.clear : t.ControlEdge);
                 if (on && included) Ui.Image(Ui.Placed("Bar", seg, new Vector2(0, 18.5f), new Vector2(59, 3)), Color.white).raycastTarget = false;
                 var icon = Ui.Placed("Icon", seg, new Vector2(0, 8), new Vector2(16, 16)).gameObject.AddComponent<RawImage>();
                 icon.texture = Icons.For(PositionIcon(pos));
                 icon.raycastTarget = false;
-                var word = Ui.Text(Ui.Placed("Word", seg, new Vector2(0, -9), new Vector2(59, 20)), PositionWord(pos), TextRole.Caption, on && included ? Color.white : Ui.Hex("#8A93A6"));
+                var word = Ui.Text(Ui.Placed("Word", seg, new Vector2(0, -9), new Vector2(59, 20)), PositionWord(pos), TextRole.Caption, on && included ? B.Text : Ui.Hex("#8A93A6")).Paint(t => t.Text);
                 Typography.Strong(word);
                 word.raycastTarget = false;
                 if (on) shown.Selected = PositionWord(pos);
@@ -849,7 +851,8 @@ namespace YgoCampaign.Game
         private RectTransform FormChip(RectTransform root, Vector2 at, int entry, string words, bool included, bool moving)
         {
             var chip = Ui.Placed("Chip", root, at, new Vector2(120, 32));
-            Ui.Image(chip, moving ? new Color(PlaceGold.r, PlaceGold.g, PlaceGold.b, 0.75f) : included ? Ui.Hex("#1C2333") : new Color(0.11f, 0.14f, 0.2f, 0.6f));
+            Ui.Image(chip, moving ? new Color(PlaceGold.r, PlaceGold.g, PlaceGold.b, 0.75f) : included ? B.ControlOff : B.ControlFaint.WithAlpha(0.6f)).Paint(t => included ? t.ControlOff : t.ControlFaint)
+                .Edge(t => included && !moving ? t.ControlEdge : Color.clear);
             var t = Typography.Strong(Ui.Text(chip, words, TextRole.Caption, moving ? TagInk : included ? Ui.Hex("#E1E5F2") : Ui.Hex("#8A93A6")));
             t.raycastTarget = false;
             if (!included) return chip;

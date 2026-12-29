@@ -47,6 +47,8 @@ namespace YgoCampaign.Game
             }
         }
 
+        private bool _artHeard;
+
         private void BuildDetail()
         {
             var T = UiTheme.Current;
@@ -78,13 +80,16 @@ namespace YgoCampaign.Game
             _cardDetail.ArchetypesOf = info => _search.ArchetypesOf(info);
             _cardDetail.ArchetypeClicked = SearchArchetype;
             // A card's art style changed (its Artwork button): its copies in the results and the deck redraw in it.
-            if (CardView.Art != null)
+            if (CardView.Art != null && !_artHeard)
+            {
+                _artHeard = true; // once: the editor is built again when the palette changes
                 CardView.Art.Changed += _ =>
                 {
                     if (!_root.gameObject.activeInHierarchy) return;
                     ShowResults();
                     RefreshDeck();
                 };
+            }
 
             // Under it: the card's artwork and text version (when it has several), 62 tall (EDITOR-REDESIGN-SPEC 4.3 says 58; the
             // captions take 24, the height a caption at the floor of 18 needs, and the controls sit under them at 26).
@@ -169,6 +174,7 @@ namespace YgoCampaign.Game
             _leftCancel = Named(Button(266, 968, 114, 36, "Cancel", () => { _tester.Cancel(); ShowTestProgress(); }), "cancel");
             _testResult = Label(20, 1008, 360, 66, "", 14, TextAnchor.UpperLeft);
             _testResult.supportRichText = true;
+            if (!PaletteMutant.Is("stale")) _resultShown = ""; // (a new, empty label: the editor built again after a change of palette)
             ShowTestProgress();
         }
 
@@ -309,6 +315,9 @@ namespace YgoCampaign.Game
             else _odds.text = "";
             LayoutLeft();
         }
+
+        /// <summary>For checks: the bot test block's words as drawn.</summary>
+        internal string DebugTestResult => _testResult.text;
 
         private const string IdleTestText = "Your deck plays quick games against the bot, alternating who goes first.";
 

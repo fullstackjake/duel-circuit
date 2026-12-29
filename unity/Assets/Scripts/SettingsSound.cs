@@ -56,9 +56,10 @@ namespace YgoCampaign.Game
         private static RectTransform Box(RectTransform rows, float y, string name, string help)
         {
             var rt = Ui.Box(rows, 0, y, 1700, 94);
-            Ui.Image(rt, Ui.Hex("#1A2030"));
-            Typography.Strong(Ui.Text(Ui.Box(rt, 30, 8, 500, 42), name, TextRole.Heading, Color.white, TextAnchor.MiddleLeft));
-            Ui.Text(Ui.Box(rt, 30, 50, 1100, 40), help, TextRole.Small, new Color(0.72f, 0.76f, 0.86f), TextAnchor.UpperLeft);
+            var T = UiTheme.Current;
+            Ui.Pane(rt, T.Pick(Ui.Hex("#1A2030"), T.Panel));
+            Typography.Strong(Ui.Text(Ui.Box(rt, 30, 8, 500, 42), name, TextRole.Heading, T.Pick(Color.white, T.Text), TextAnchor.MiddleLeft));
+            Ui.Text(Ui.Box(rt, 30, 50, 1100, 40), help, TextRole.Small, T.Pick(new Color(0.72f, 0.76f, 0.86f), T.TextMuted), TextAnchor.UpperLeft);
             return rt;
         }
 
@@ -71,6 +72,7 @@ namespace YgoCampaign.Game
 
         private static float SliderRow(RectTransform rows, float y, string group, string key, string name, string help, Func<float> get, string preview)
         {
+            var T = UiTheme.Current;
             var rt = Box(rows, y, name, help);
             var v = new Volume { Group = group, Key = key, Preview = preview, Get = get };
             Ui.BoxButton(rt, 1200, 19, 48, 56, "<", () => Step(v, -1), TextRole.Label);
@@ -82,14 +84,14 @@ namespace YgoCampaign.Game
             track.anchorMin = new Vector2(0, 0.5f);
             track.anchorMax = new Vector2(1, 0.5f);
             track.sizeDelta = new Vector2(0, 8);
-            Ui.Image(track, Ui.Hex("#2A3245")).raycastTarget = false;
+            Ui.Well(track, T.Pick(Ui.Hex("#2A3245"), T.Inset)).raycastTarget = false;
             var fillArea = Ui.Rect("Fill Area", area);
             fillArea.anchorMin = new Vector2(0, 0.5f);
             fillArea.anchorMax = new Vector2(1, 0.5f);
             fillArea.sizeDelta = new Vector2(0, 8);
             var fill = Ui.Rect("Fill", fillArea);
             fill.sizeDelta = Vector2.zero;
-            Ui.Image(fill, Ui.Hex("#FFC940")).raycastTarget = false;
+            Ui.Image(fill, T.Gold).raycastTarget = false;
             var handleArea = Ui.Stretched("Handle Slide Area", area, Vector2.zero, Vector2.one);
             handleArea.offsetMin = new Vector2(12, 0);
             handleArea.offsetMax = new Vector2(-12, 0);
@@ -113,13 +115,13 @@ namespace YgoCampaign.Game
             colors.normalColor = Color.white;
             colors.highlightedColor = new Color(0.9f, 0.92f, 1f);
             colors.pressedColor = new Color(0.8f, 0.82f, 0.9f);
-            colors.selectedColor = Ui.Hex("#FFC940"); // the keyboard's focus
+            colors.selectedColor = T.Highlight; // the keyboard's focus
             slider.colors = colors;
             slider.SetValueWithoutNotify(get() * Steps);
             v.Slider = slider;
 
             Ui.BoxButton(rt, 1556, 19, 48, 56, ">", () => Step(v, +1), TextRole.Label);
-            v.Label = Ui.Text(Ui.Box(rt, 1612, 19, 80, 56), Percent(get()), TextRole.Label, Color.white, TextAnchor.MiddleRight);
+            v.Label = Ui.Text(Ui.Box(rt, 1612, 19, 80, 56), Percent(get()), TextRole.Label, T.Pick(Color.white, T.Text), TextAnchor.MiddleRight);
 
             slider.onValueChanged.AddListener(value =>
             {

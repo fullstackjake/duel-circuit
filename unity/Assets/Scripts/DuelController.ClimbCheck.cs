@@ -452,7 +452,7 @@ namespace YgoCampaign.Game
             var byLine = Texts(_recipeBook).FirstOrDefault(t => t.fontSize == UiTheme.Size(TextRole.Small) && t.text.Contains("'s deck  ·  "));
             report($"7. with formerrecipe:{formerRecipe?.Key} it's listed and selected ({selected}); its detail: \"{Plain(byLine?.text ?? "(none)")}\" ({wantStars} stars)",
                 selected && byLine != null && Plain(byLine.text).Contains(formerRecipe!.Where)
-                && byLine.text.StartsWith("Strength " + StrengthText.Stars(wantStars, UiTheme.Current) + "  ·  ") && wantStars > 0);
+                && byLine.text.StartsWith("Strength " + StrengthText.Stars(wantStars, UiTheme.Resolve(Palette.Classic, UiTheme.Place)) + "  ·  ") && wantStars > 0); // (the Recipe Book stays navy in every palette)
             WholeLine("recipe strength line", 1);
             yield return shot("climb-recipes");
             if (liveFormer != null)

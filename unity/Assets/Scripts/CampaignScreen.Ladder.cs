@@ -163,7 +163,7 @@ namespace YgoCampaign.Game
                 seat.IsVisitor ? T.Warn : isNext ? T.Highlight : beaten ? T.Good : T.TextBody);
             Typography.Strong(badge);
             var face = Ui.Box(row, 62, 1, h - 2, h - 2);
-            Ui.Image(face, T.Well);
+            Ui.Well(face, T.Well);
             face.gameObject.AddComponent<RectMask2D>();
             SeatFace(face, profile, seat, 30);
             var name = Ui.Text(Ui.Box(row, 114, 1, 330, 24), SeatName(profile, seat, true), TextRole.Small, T.Text, TextAnchor.MiddleLeft);

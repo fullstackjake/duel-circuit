@@ -52,6 +52,7 @@ namespace YgoCampaign.Game
         /// <param name="decksFor">Deck choices for a roster index (-1 = you: every deck).</param>
         public void Init(List<Personality> roster, Func<int, bool> isFree, Func<int, List<string>> decksFor)
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "tag-setup"); // this screen stays navy in every palette for now (JAK-214)
             _roster = roster;
             _isFree = isFree;
             _decksFor = decksFor;
@@ -180,6 +181,7 @@ namespace YgoCampaign.Game
 
         private void Show()
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "tag-setup-seats"); // this screen stays navy in every palette for now (JAK-214)
             for (int i = _slots.childCount - 1; i >= 0; i--) Destroy(_slots.GetChild(i).gameObject);
             for (int slot = 0; slot < 4; slot++)
             {

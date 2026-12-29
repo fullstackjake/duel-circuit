@@ -87,7 +87,7 @@ namespace YgoCampaign.Game
                 float y = 324 + 26 * i;
                 Line(_panel, 20, y, 200, 24, CardFoil.ColoredName(g.Key), TextRole.Small, T.Text);
                 var track = Ui.Box(_panel, 230, y + 7, 430, 10);
-                Ui.Image(track, T.Well).raycastTarget = false;
+                Ui.Well(track, T.Well).raycastTarget = false;
                 Ui.Image(Ui.Box(track, 0, 0, 430f * g.Count() / max, 10), CardFace.RarityColor(g.Key).WithAlpha(0.8f)).raycastTarget = false;
                 Typography.Counter(Line(_panel, 670, y, 90, 24, $"{g.Count():N0}", TextRole.Small, T.Text, TextAnchor.MiddleRight));
             }

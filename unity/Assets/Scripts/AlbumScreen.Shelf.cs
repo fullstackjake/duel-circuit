@@ -308,7 +308,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var head = Ui.Box(_panel, 0, 0, 780, 96);
             head.name = "Ledger";
-            Ui.Image(head, T.PanelDeep).raycastTarget = false;
+            Ui.Pane(head, T.PanelDeep).raycastTarget = false;
             Line(head, 20, 8, 400, 20, "ODILE'S LEDGER", TextRole.Caption, T.Caption);
             var slabs = Collection.All.Where(c => c.IsSlab).ToList();
             if (slabs.Count == 0)
@@ -328,7 +328,7 @@ namespace YgoCampaign.Game
             {
                 int n = slabs.Count(c => c.Slab == g);
                 var track = Ui.Box(head, 600 + 16 * (g - 1), 10, 12, 48);
-                Ui.Image(track, T.Well);
+                Ui.Well(track, T.Well);
                 var tip = track.gameObject.AddComponent<TipOnHover>();
                 tip.Title = $"Grade {g}";
                 tip.Body = $"Grade {g} · {n}";
@@ -378,7 +378,7 @@ namespace YgoCampaign.Game
             _plateCatcher.GetComponent<Image>().color = new Color(0, 0, 0, 0.001f);
             _plateMenu = Ui.Box(_root, 1120, 578, 740, 288);
             _plateMenu.name = "PlateMenu";
-            Ui.Image(_plateMenu, T.PanelDeep);
+            Ui.Pane(_plateMenu, T.PanelDeep);
             var edge = _plateMenu.gameObject.AddComponent<Outline>();
             edge.effectColor = T.Focus;
             edge.effectDistance = new Vector2(1, -1);

@@ -111,6 +111,7 @@ namespace YgoCampaign.Game
         private void Open(PackSet? set, uint editorCode, bool fromEditor = true)
         {
             if (_state.Profile == null) return;
+            Fresh();
             FromEditor = editorCode != 0 && fromEditor;
             BoughtHere = false;
             _backButton.GetComponentInChildren<Text>().text = FromEditor ? "Back to deck" : "Back";
@@ -310,13 +311,23 @@ namespace YgoCampaign.Game
 
         // ---- The frame --------------------------------------------------------------------------------------------
 
+        private readonly PaletteRebuild _palette = new PaletteRebuild();
+
+        /// <summary>Before an opening: built again when the player picked another palette since (<see cref="PaletteRebuild"/>).</summary>
+        private void Fresh()
+        {
+            if (IsOpen || !_palette.Stale()) return;
+            PaletteRebuild.Forget(this, _root);
+            Build();
+        }
+
         private void Build()
         {
             var T = UiTheme.Current;
             _root = Ui.Overlay(transform, "Album", 15);
             Ui.Image(_root, T.Base);
             _probe = Ui.Box(_root, 900, 1006, 8, 4); // over the root fill: whether the album is the screen in front
-            Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), T.Deep);
+            Ui.TopBar(Ui.Box(_root, 0, 0, 1920, 90), T.Deep);
             Typography.Strong(Ui.Text(Ui.Box(_root, 40, 0, 260, 90), "THE ALBUM", TextRole.Title, T.Sign, TextAnchor.MiddleLeft));
             _summaryHead = Ui.Text(Ui.Box(_root, 300, 0, 1380, 90), "", TextRole.Label, T.GoldSoft, TextAnchor.MiddleLeft);
             _summaryHead.supportRichText = true;
@@ -341,7 +352,7 @@ namespace YgoCampaign.Game
             _shelfRoot = Ui.Box(_zone, 0, 0, 1840, 762);
             _shelfRoot.gameObject.SetActive(false);
             _panel = Ui.Box(_root, 1100, 248, 780, 728);
-            Ui.Image(_panel, T.Panel);
+            Ui.Pane(_panel, T.Panel);
             _panelOutline = _panel.gameObject.AddComponent<Outline>();
             _panelOutline.effectColor = T.Focus;
             _panelOutline.effectDistance = new Vector2(1, -1);

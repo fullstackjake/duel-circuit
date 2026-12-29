@@ -76,7 +76,7 @@ namespace YgoCampaign.Game
             _leaveDialog = root;
             Ui.Clickable((RectTransform)Ui.Image(root, T.Scrim.WithAlpha(0.7f)).transform, () => LeaveAnswer("cancel"));
             var panel = Box(root, (1920 - 560) / 2f, (1080 - 220) / 2f, 560, 220);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             PanelTakesClicks(panel); // a click on the panel is no Cancel (only the scrim around it is; DeckEditor.Question)
             var name = string.IsNullOrWhiteSpace(_deck.Name) ? "new deck" : _deck.Name.Trim();
             _leaveTitle = Label(28, 26, 504, 34, InCapsule ? "Save your capsule deck?" : $"Save changes to {name}?", 22, TextAnchor.MiddleLeft, panel);

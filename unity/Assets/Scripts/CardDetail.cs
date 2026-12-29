@@ -65,6 +65,7 @@ namespace YgoCampaign.Game
         private readonly bool _reading;
         /// <summary>The reader's backing behind the right-hand column (so the board doesn't show through the text).</summary>
         private readonly RectTransform? _columnBg;
+        private readonly Image? _columnFill;
 
         /// <summary>The glossary terms in the shown text: where each sits in the marked-up and the plain text.</summary>
         private readonly List<(int richStart, int richLength, int plainStart, int plainLength, CardGlossary.Term term)> _terms =
@@ -79,7 +80,8 @@ namespace YgoCampaign.Game
             if (reading)
             {
                 _columnBg = Box("Column");
-                Ui.Image(_columnBg, new Color(0.07f, 0.08f, 0.12f, 0.97f)).raycastTarget = false;
+                _columnFill = Ui.Image(_columnBg, UiTheme.Current.CardBacking);
+                _columnFill.raycastTarget = false;
                 var edge = _columnBg.gameObject.AddComponent<Outline>();
                 edge.effectColor = new Color(0.35f, 0.6f, 1f, 0.5f);
                 edge.effectDistance = new Vector2(2, -2);
@@ -258,6 +260,7 @@ namespace YgoCampaign.Game
             bool has = info != null;
             foreach (var part in new[] { _header, _artRt, _stats, _typeBar, _tagRow, _textView }) part.gameObject.SetActive(has);
             _columnBg?.gameObject.SetActive(has);
+            if (_columnFill != null) _columnFill.color = UiTheme.Current.CardBacking; // (the board's reader is kept through a palette change)
             _hint.gameObject.SetActive(!has);
             if (info == null) return;
 

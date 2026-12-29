@@ -97,6 +97,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "grading"); // this screen stays navy in every palette for now (JAK-214)
             _root = Ui.Overlay(transform, "GradingDesk", 15);
             Ui.Image(_root, Ui.Hex("#141821"));
             Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), Ui.Hex("#0D1017"));
@@ -123,6 +124,7 @@ namespace YgoCampaign.Game
 
         private void Show(Tab tab)
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "grading-tab"); // this screen stays navy in every palette for now (JAK-214)
             // A different tab (or page) drops anything armed; a redraw of the same screen keeps it, so the second click confirms.
             if (_tab != tab) { _page = 0; _selected = null; _focus = null; _listing = null; _picks.Clear(); _armed = null; _nowStale = true; }
             _tab = tab;
@@ -764,6 +766,7 @@ namespace YgoCampaign.Game
                     worth.supportRichText = true;
                     Say(RevealLine(copy, note));
                     if (_stampNote.Length > 0) { _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{_stampNote}</color>"; _stampNote = ""; }
+                    using var navy = UiTheme.Hold(Palette.Classic, "grading-reveal");
                     Ui.BoxButton(overlay, 760, 960, 400, 60, _reveals.Count > 0 ? $"Next slab ({_reveals.Count} left)" : "To collection", () => _revealDone = true, TextRole.Label).targetGraphic.color = Ui.Hex("#B8432F");
                 });
                 while (!_revealDone && _overlay != null) yield return null;
@@ -955,6 +958,7 @@ namespace YgoCampaign.Game
         /// <summary>Special order: search a card, pick a printing (not its commonest), pay its basis plus half.</summary>
         private void SpecialOrder()
         {
+            using var navy = UiTheme.Hold(Palette.Classic, "special-order"); // this screen stays navy in every palette for now (JAK-214)
             if (_state.Printings == null) return;
             if (_overlay != null) Destroy(_overlay.gameObject);
             _overlay = Ui.Stretched("Order", _root, Vector2.zero, Vector2.one);
@@ -966,6 +970,7 @@ namespace YgoCampaign.Game
             var results = Ui.Box(panel, 30, 140, 840, 400);
             void Find(string text)
             {
+                using var navy2 = UiTheme.Hold(Palette.Classic, "special-order-search"); // (each keystroke builds rows again)
                 Clear(results);
                 if (text.Length < 2) return;
                 var matches = _state.MarketPool.Select(c => _cards.Get(c)).OfType<CardInfo>()
@@ -982,7 +987,7 @@ namespace YgoCampaign.Game
                         int price = UsedMarket.OrderPrice(info.Code, rarity, _state.Printings!, _cards);
                         var key = $"order:{info.Code}:{rarity}";
                         bool armed = _armed == key && Time.unscaledTime - _armedAt < 5;
-                        var b = Ui.BoxButton(results, 310 + k * 134, i * 66 + 6, 128, 48, armed ? "Confirm" : $"{Rarities.Name(rarity)}\n{price:N0} DP", () =>
+                        var b = Ui.BoxButton(results, 310 + k * 134, i * 66 + 3, 128, 60, armed ? "Confirm" : $"{Rarities.Name(rarity)}\n{price:N0} DP", () =>
                         {
                             if (!(_armed == key && Time.unscaledTime - _armedAt < 5)) { _armed = key; _armedAt = Time.unscaledTime; Find(text); return; }
                             _armed = null;
@@ -995,7 +1000,11 @@ namespace YgoCampaign.Game
                             _overlay = null;
                             Show(_tab);
                         }, TextRole.Label);
-                        b.GetComponentInChildren<Text>().resizeTextForBestFit = true;
+                        // (Three lines at the floor fit 60: "Quarter Century Secret Rare" takes two, the price one.)
+                        var words = b.GetComponentInChildren<Text>();
+                        words.resizeTextForBestFit = true;
+                        words.resizeTextMinSize = UiTheme.Floor;
+                        words.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
                     }
                 }
             }
@@ -1205,6 +1214,10 @@ namespace YgoCampaign.Game
         /// <summary>For checks: a Sell row's tick, as a click on it does.</summary>
         public void DebugTick(CardCopy copy) { TogglePick(copy); Show(_tab); }
         /// <summary>For checks: types into the search box (its text set, as typing does: the list redraws).</summary>
+        /// <summary>For checks: a slab's reveal (it stops at its button); the special order window, with a search typed.</summary>
+        internal void DebugReveal(CardCopy copy) => Reveal(copy);
+        internal bool DebugRevealButton => _overlay != null && _overlay.GetComponentInChildren<Button>() != null;
+        internal void DebugSpecialOrder(string text) { SpecialOrder(); if (_overlay != null) _overlay.GetComponentInChildren<InputField>().text = text; }
         public void DebugSearch(string text) => _searchBox.GetComponent<InputField>().text = text;
         /// <summary>For checks: the chip (as F does).</summary>
         public void DebugSparesOnly(bool on) { _sparesOnly = on; _page = 0; Show(Tab.Sell); }
