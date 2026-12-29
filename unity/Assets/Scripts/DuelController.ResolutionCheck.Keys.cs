@@ -23,7 +23,7 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed partial class DuelController
     {
-        private static readonly string[] ResolutionMutants = { "altenter", "f11dead", "mactwice" };
+        private static readonly string[] ResolutionMutants = { "altenter", "f11dead", "mactwice", "altstuck" };
 
         /// <summary>Runs <paramref name="body"/> and what it yields; an exception anywhere in it is a FAIL and its end, never a hang.</summary>
         private static IEnumerator Guarded(string what, IEnumerator body, Action<string, bool> report)
@@ -146,25 +146,9 @@ namespace YgoCampaign.Game
                 report($"6. \"press any key\" (the title's) doesn't take F11 or Alt+Enter ({switches}), and takes Enter ({any - switches})", switches == 0 && any - switches >= 1);
             }
 
-            // Alt let go in another window (Alt+Tab): the keys still read it as down, and Enter must not stay dead.
-            {
-                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftAlt));
-                yield return Frames(3);
-                bool held = EnterKey.AltHeld();
-                EnterKey.FocusBack();
-                bool stuck = EnterKey.AltHeld();
-                InputSystem.QueueStateEvent(keys, new KeyboardState());
-                yield return Frames(3);
-                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftAlt));
-                yield return Frames(3);
-                bool again = EnterKey.AltHeld();
-                InputSystem.QueueStateEvent(keys, new KeyboardState());
-                yield return Frames(3);
-                report($"6. an Alt that was down when the window came back doesn't count (held {held}, back {stuck}) until it is let go and pressed again ({again})", held && !stuck && again);
-            }
-
-            yield return AltEnterRow(canvas, field, keys, () => entered, report);
-            StrayEnterRow(report);
+            yield return CompositionRow(field, () => entered, report);
+            yield return AltEnterRow(cx, canvas, field, keys, () => entered, report);
+            StrayEnterRow(cx, report);
             Destroy(canvas.parent.gameObject);
 
             // ---- One real launch: F11 and back, then Option+Return and back, from a window the player sized (1200x700 pt) ------
@@ -175,12 +159,18 @@ namespace YgoCampaign.Game
             var trip = new LaunchResult();
             var extra = new List<string> { "-launchkeys" };
             if (WindowSize.DebugMutant != "") { extra.Add("-resmutant"); extra.Add(WindowSize.DebugMutant); }
-            yield return RunLaunch(folder, "h-keys", extra.ToArray(), trip, seconds: 75f);
+            yield return RunLaunch(folder, "h-keys", extra.ToArray(), trip, seconds: 120f);
             _launchRestore?.Invoke();
             bool Trip(string key) => trip.Error == "" && trip.Get(key + ".start") == $"{pw}x{ph} Windowed Windowed" && trip.Get(key + ".back") == trip.Get(key + ".start")
                 && trip.Get(key + ".full") == $"{trip.Get("native")} FullScreenWindow Full screen";
             string TripWords(string key) => trip.Error != "" ? trip.Error
                 : $"real (screen, mode, Settings' Window row): {trip.Get(key + ".start")} -> {trip.Get(key + ".full")} -> {trip.Get(key + ".back")}";
+            string At(string key) => trip.Get(key) is var v && v != "" ? v : "?";
+            string Size(string key) => At(key).Split(' ')[0];
+            string dragWords = trip.Error != "" ? trip.Error : $"real: {At("drag.start")} -> {At("drag.full")} -> {At("drag.back")}; {At("small.start")} -> {At("small.full")} -> {At("small.back")}, kept {At("small.kept")} pt";
+            report($"6. a size dragged just before the switch is the one it comes back to, one under the minimum isn't ({dragWords})",
+                trip.Error == "" && Size("drag.start") == $"{pw * 11 / 10}x{ph * 11 / 10}" && At("drag.full").EndsWith("Full screen") && At("drag.back") == At("drag.start")
+                && Size("small.start") == $"{pw * 6 / 10}x{ph * 6 / 10}" && At("small.back") == At("drag.start"));
             // (Off the Mac the display's own size and mode are the plan's: the staged half holds them; the trip there is full and back.)
             bool f11Trip = realMac ? Trip("f11") : trip.Error == "" && trip.Get("f11.full").EndsWith("Full screen") && trip.Get("f11.back") == trip.Get("f11.start");
             report($"6. F11 switches as Settings' Window row does; {stagedWords}; {TripWords("f11")}", staged && f11Trip);
@@ -193,7 +183,7 @@ namespace YgoCampaign.Game
         /// Every kind of place that takes Enter, on its real screen: with Alt staged down Enter confirms nothing; the same Enter
         /// without it does. One row (the mutant `altenter` fails it, and its line shows every place taking Alt+Enter).
         /// </summary>
-        private IEnumerator AltEnterRow(RectTransform canvas, InputField field, Keyboard keys, Func<int> entered, Action<string, bool> report)
+        private IEnumerator AltEnterRow(ResCtx cx, RectTransform canvas, InputField field, Keyboard keys, Func<int> entered, Action<string, bool> report)
         {
             IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
             var notes = new List<string>();
@@ -202,8 +192,10 @@ namespace YgoCampaign.Game
             Coroutine? pump = null;
             IEnumerator Pump(Action each) { while (true) { each(); yield return null; } }
             void Select(GameObject go) => EventSystem.current.SetSelectedGameObject(go);
+            bool real = false; // a text box gets a key event from the system itself
             IEnumerator Enter(bool alt, bool box)
             {
+                if (box && real) { WindowSize.DebugPostKey("\r", 36, alt); yield return Frames(8); yield break; }
                 if (alt) { InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftAlt)); yield return Frames(2); }
                 InputSystem.QueueStateEvent(keys, alt ? new KeyboardState(Key.LeftAlt, Key.Enter) : new KeyboardState(Key.Enter));
                 // (A test keyboard makes no IMGUI events, which is what a text box reads: the box is handed the one the key makes.)
@@ -245,7 +237,19 @@ namespace YgoCampaign.Game
             var row = Ui.Focusable(box);
             yield return Place("a selected Clickable (Submit)", () => Then(() => Select(row.gameObject)), () => hits.ToString(), () => Select(null!));
 
-            yield return Place("a text box (its submit; Alt+Enter leaves it typing)", () => Then(() => { Select(field.gameObject); field.ActivateInputField(); }),
+            // A letter first: does a macOS key event posted to this app reach the box (its window has to be the one in front)?
+            field.SetTextWithoutNotify("");
+            Select(field.gameObject);
+            field.ActivateInputField();
+            yield return Frames(4);
+            bool posted = WindowSize.DebugPostKey("a", 0, false);
+            yield return Frames(8);
+            real = field.text == "a";
+            if (!real) { Skip(cx, $"6. a text box by the system's own key events: a posted letter {(posted ? "did not arrive (is the window in front?)" : "can't be posted here")}; the events are handed to the box instead, past InputField's own queue"); }
+            field.DeactivateInputField();
+            Select(null!);
+            yield return Frames(3);
+            yield return Place($"a text box (its submit; Alt+Enter leaves it typing; {(real ? "macOS key events through the app's own queue" : "events HANDED to the box, not through its queue")})", () => Then(() => { Select(field.gameObject); field.ActivateInputField(); }),
                 () => $"{entered()} {field.isFocused}", () => { field.DeactivateInputField(); Select(null!); }, box: true);
 
             IEnumerator OpenAbout()
@@ -306,23 +310,178 @@ namespace YgoCampaign.Game
                     pump = StartCoroutine(Pump(() => spares.Update()));
                 }), () => hits.ToString(), () => { StopPump(); spares.Close(); });
 
-            report($"6. Alt+Enter is not Enter, in {notes.Count} places: {string.Join("; ", notes)}", all && notes.Count == 13);
+            // Back from another window. The game may still read Alt as down there (it was let go over there, unseen), or as up while
+            // it is held. `believed`: what the game reads when the window comes back; a key event changes only its own key.
+            var ask = new KeyConfirm();
+            int yes = 0;
+            bool Believed() => keys.leftAltKey.isPressed;
+            KeyboardState With(params Key[] more) => new KeyboardState((Believed() ? more.Append(Key.LeftAlt) : more).Distinct().ToArray());
+            IEnumerator Return(bool mac, float away, bool held, float wait, bool freshAlt, Action<int, int> done)
+            {
+                WindowSize.DebugMac = mac;
+                WindowSize.DebugOption = mac ? held : (bool?)null;
+                StopPump();
+                ask.Open(canvas, "Test?", "Yes", () => yes++);
+                pump = StartCoroutine(Pump(() => ask.Update()));
+                yield return Frames(3);
+                InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftAlt));
+                yield return Frames(3);
+                var window = FindFirstObjectByType<WindowSize>(); // (the real hook, as Unity calls it)
+                window.SendMessage("OnApplicationFocus", false);
+                if (away > 0) yield return new WaitForSecondsRealtime(away); else yield return null;
+                window.SendMessage("OnApplicationFocus", true);
+                if (wait > 0) yield return new WaitForSecondsRealtime(wait); else yield return Frames(2);
+                int y0 = yes, a0 = WindowSize.Asks;
+                if (freshAlt) { if (mac) WindowSize.DebugOption = true; InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftAlt)); yield return Frames(3); }
+                InputSystem.QueueStateEvent(keys, With(Key.Enter));
+                yield return Frames(3);
+                int y = yes - y0, asks = WindowSize.Asks - a0;
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return Frames(3);
+                StopPump();
+                ask.Close();
+                yield return Frames(2);
+                done(y, asks);
+            }
+            WindowSize.DebugReadKeys = true;
+            WindowSize.DebugIgnoreSets = 1000;
+            bool never = true, alive = true;
+            var backs = new List<string>();
+            var lives = new List<string>();
+            foreach (bool mac in new[] { true, false })
+                foreach (float away in new[] { 0.4f, 0f })
+                {
+                    string where = $"{(mac ? "Mac" : "not a Mac")}, {(away > 0 ? "0.4 s away" : "a blink")}";
+                    yield return Return(mac, away, false, mac ? 0 : 0.7f, true, (y, asks) =>
+                    {
+                        never &= y == 0;
+                        backs.Add($"{where}, then Alt+Enter: {(y == 0 ? "nothing" : "TAKEN")}");
+                        if (mac) { alive &= asks == 1; lives.Add($"{where}, then Option+Return switches {asks}x"); }
+                    });
+                    yield return Return(mac, away, true, 0, false, (y, asks) =>
+                    {
+                        never &= y == 0;
+                        backs.Add($"{where}, Alt still held, Enter: {(y == 0 ? "nothing" : "TAKEN")}");
+                        if (mac) { alive &= asks == 1; lives.Add($"{where}, Option still held, Return switches {asks}x"); }
+                    });
+                    yield return Return(mac, away, false, mac ? 0 : 0.7f, false, (y, asks) =>
+                    {
+                        alive &= y == 1 && (!mac || asks == 0);
+                        lives.Add($"{where}, Alt let go over there, Enter: {(y == 1 ? "taken" : "NOTHING")}{(mac && asks != 0 ? $", SWITCHES {asks}x" : "")}");
+                    });
+                }
+            WindowSize.DebugMac = WindowSize.DebugOption = null;
+            WindowSize.DebugReadKeys = false;
+            WindowSize.DebugIgnoreSets = 0;
+            WindowSize.DebugClearPending();
+
+            report($"6. Alt+Enter is not Enter, in {notes.Count} places: {string.Join("; ", notes)}; and back from another window: {string.Join("; ", backs)}", all && never && notes.Count == 13 && backs.Count == 8);
+            report($"6. back from another window the keys work at once: {string.Join("; ", lives)}", alive && lives.Count == 8);
         }
 
         /// <summary>
-        /// No script but EnterKey.cs (and the checks, which press keys) reads Return or keypad Enter by itself. Needs the
-        /// repository above the app (a check build under build/): without it the row is logged as skipped, not as passed.
+        /// The end of a composition (an accent, an input method), whose empty key events InputField drops: GameField drops the same
+        /// ones. The composition is staged through the input module's BaseInput; the events are handed to the box.
         /// </summary>
-        private static void StrayEnterRow(Action<string, bool> report)
+        private IEnumerator CompositionRow(InputField field, Func<int> entered, Action<string, bool> report)
+        {
+            IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+            var module = EventSystem.current.currentInputModule;
+            var input = module.gameObject.AddComponent<StagedInput>();
+            module.inputOverride = input;
+            var box = (GameField)field;
+            Event Empty() => new Event { type = EventType.KeyDown };
+            Event Return() => new Event { type = EventType.KeyDown, keyCode = KeyCode.Return };
+            IEnumerator Compose()
+            {
+                field.SetTextWithoutNotify("");
+                EventSystem.current.SetSelectedGameObject(field.gameObject);
+                field.ActivateInputField();
+                yield return Frames(3);
+                input.Text = "x";
+                box.TakeAll(new Event { type = EventType.KeyDown, character = 'b' });
+                yield return Frames(2);
+                input.Text = "";
+            }
+            yield return Compose();
+            int e0 = entered();
+            box.TakeAll(Empty(), Return(), Empty());
+            bool dropped = entered() == e0 && field.isFocused;
+            if (!field.isFocused) { field.ActivateInputField(); yield return Frames(3); }
+            int e1 = entered();
+            box.TakeAll(Return());
+            bool next = entered() == e1 + 1;
+            yield return Frames(3);
+            yield return Compose();
+            field.DeactivateInputField();
+            EventSystem.current.SetSelectedGameObject(null);
+            yield return Frames(2);
+            EventSystem.current.SetSelectedGameObject(field.gameObject);
+            field.ActivateInputField();
+            yield return Frames(3);
+            int e2 = entered();
+            box.TakeAll(Return());
+            bool clicked = entered() == e2 + 1;
+            field.DeactivateInputField();
+            EventSystem.current.SetSelectedGameObject(null);
+            field.SetTextWithoutNotify("");
+            module.inputOverride = null;
+            Destroy(input);
+            yield return Frames(2);
+            report($"6. a text box after a composition (staged; its events handed over): every empty key of the frame it ends in is dropped, a Return among them ({dropped}); the next Return submits ({next}); "
+                + $"after one ended by a click elsewhere the first Return submits ({clicked})", dropped && next && clicked);
+        }
+
+        private sealed class StagedInput : BaseInput
+        {
+            public string Text = "";
+            public override string compositionString => Text;
+        }
+
+        private static void Skip(ResCtx cx, string what) { cx.Skipped++; Debug.Log($"res check: SKIPPED {what}"); }
+
+        /// <summary>What only EnterKey.cs may do: read Enter or "any key", make a text box or an input module that takes Alt+Enter.</summary>
+        private static readonly (string what, Regex form)[] StrayForms =
+        {
+            ("Enter", new Regex(@"\bKeyCode\s*\.\s*(Return|KeypadEnter)\b|\b(enterKey|numpadEnterKey)\b|\bKey\s*\.\s*(Enter|NumpadEnter)\b")),
+            ("any key", new Regex(@"\banyKey\s*\.\s*wasPressedThisFrame\b")),
+            ("a plain InputField", new Regex(@"AddComponent\s*<\s*([\w.]+\.)?InputField\s*>|\bnew\s+([\w.]+\.)?InputField\b|typeof\s*\(\s*([\w.]+\.)?InputField\s*\)|:\s*([\w.]+\.)?InputField\b")),
+            ("a plain input module", new Regex(@"AddComponent\s*<\s*([\w.]+\.)?InputSystemUIInputModule\s*>|\bnew\s+([\w.]+\.)?InputSystemUIInputModule\b|typeof\s*\(\s*([\w.]+\.)?InputSystemUIInputModule\s*\)|:\s*([\w.]+\.)?InputSystemUIInputModule\b")),
+        };
+
+        /// <summary>The lines that name one of those and take nothing by it: the file, what the line holds, and why it may.</summary>
+        private static readonly (string file, string line, string why)[] StrayAllowed =
+        {
+            ("DuelController.Shop.cs", "var Enter = UnityEngine.InputSystem.Key.Enter;", "the shop check presses it"),
+            ("DuelController.cs", "foreach (var key in new[] { UnityEngine.InputSystem.Key.RightArrow, UnityEngine.InputSystem.Key.Enter })", "the board chooser's launch proof presses it"),
+            ("PadFocus.cs", "k.anyKey.wasPressedThisFrame && _engaged) Disengage();", "any key hides the pad's frame; it confirms nothing"),
+        };
+
+        private static string? StrayIn(string line)
+        {
+            string code = line.Split(new[] { "//" }, StringSplitOptions.None)[0];
+            foreach (var (what, form) in StrayForms) if (form.IsMatch(code)) return what;
+            return null;
+        }
+
+        /// <summary>
+        /// No script but EnterKey.cs (and the checks, which press keys) does any of <see cref="StrayForms"/>. Needs the repository
+        /// above the app (a check build under build/): without it the row is logged and counted as skipped, not as passed.
+        /// </summary>
+        private static void StrayEnterRow(ResCtx cx, Action<string, bool> report)
         {
             string? scripts = null;
             for (var dir = new DirectoryInfo(Application.dataPath); dir != null && scripts == null; dir = dir.Parent)
                 if (Path.Combine(dir.FullName, "unity", "Assets", "Scripts") is var at && File.Exists(Path.Combine(at, "EnterKey.cs"))) scripts = at;
-            if (scripts == null) { Debug.Log("res check: SKIPPED 6. no stray Enter readers: no unity/Assets/Scripts above this app"); return; }
-            // KeyCode.Return, k.enterKey, and Down(Key.Enter) / k[Key.Enter].
-            var reads = new Regex(@"KeyCode\s*\.\s*(Return|KeypadEnter)\b|\b(enterKey|numpadEnterKey)\b|[\(\[]\s*(UnityEngine\.InputSystem\.)?Key\s*\.\s*(Enter|NumpadEnter)\s*[\)\]]");
+            if (scripts == null) { Skip(cx, "6. no stray Enter readers: no unity/Assets/Scripts above this app"); return; }
+            // The forms it must see, and near ones it must not.
+            var seen = new[] { "var x = Key.Enter;", "{ Key.A, Key.Enter }", "Down(Key.NumpadEnter)", "k[Key.Enter]", "k.enterKey.isPressed", "Input.GetKeyDown(KeyCode.Return)", "k.anyKey.wasPressedThisFrame",
+                "go.AddComponent<InputField>()", "typeof(UnityEngine.UI.InputField)", "class Box : InputField", "AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>()", "class M : InputSystemUIInputModule" };
+            var unseen = new[] { "ScreenKey.Enter => 1", "GetComponent<InputField>()", "AddComponent<GameField>()", "is InputSystemUIInputModule module", "k.anyKey.isPressed", "// Key.Enter" };
+            var wrong = seen.Where(l => StrayIn(l) == null).Concat(unseen.Where(l => StrayIn(l) != null)).ToList();
             var files = Directory.GetFiles(scripts, "*.cs", SearchOption.AllDirectories);
             var stray = new List<string>();
+            var allowed = new HashSet<int>();
             int helper = 0;
             foreach (var file in files)
             {
@@ -331,13 +490,18 @@ namespace YgoCampaign.Game
                 var lines = File.ReadAllLines(file);
                 for (int i = 0; i < lines.Length; i++)
                 {
-                    if (!reads.IsMatch(lines[i].Split(new[] { "//" }, StringSplitOptions.None)[0])) continue;
+                    if (!(StrayIn(lines[i]) is string what)) continue;
+                    int ok = Array.FindIndex(StrayAllowed, a => a.file == name && lines[i].Contains(a.line));
                     if (name == "EnterKey.cs") helper++;
-                    else stray.Add($"{name}:{i + 1}");
+                    else if (ok >= 0) allowed.Add(ok);
+                    else stray.Add($"{name}:{i + 1} ({what})");
                 }
             }
-            report($"6. no script but EnterKey.cs reads Enter by itself ({files.Length} files; {helper} lines found in EnterKey.cs; elsewhere {(stray.Count == 0 ? "none" : string.Join(", ", stray))})",
-                stray.Count == 0 && helper > 0 && files.Length > 200);
+            var gone = StrayAllowed.Where((_, i) => !allowed.Contains(i)).Select(a => a.file).ToList();
+            report($"6. no script but EnterKey.cs reads Enter or \"any key\" by itself, or makes a plain text box or input module ({files.Length} files; {helper} lines in EnterKey.cs; allowed: "
+                + $"{string.Join(", ", StrayAllowed.Select(a => $"{a.file} ({a.why})"))}; elsewhere {(stray.Count == 0 ? "none" : string.Join(", ", stray))}"
+                + $"{(gone.Count > 0 ? $"; allowed but gone: {string.Join(", ", gone)}" : "")}{(wrong.Count > 0 ? $"; the scan misjudges: {string.Join(" | ", wrong)}" : "")})",
+                stray.Count == 0 && gone.Count == 0 && wrong.Count == 0 && helper > 0 && files.Length > 200);
         }
 
         /// <summary>
@@ -371,6 +535,25 @@ namespace YgoCampaign.Game
             yield return Trip("f11", Key.F11);
             if (Application.platform == RuntimePlatform.OSXPlayer) yield return Trip("option", Key.LeftAlt, Key.Enter);
             WindowSize.DebugReadKeys = false;
+            // A size as a drag leaves it (not asked for through WindowSize), and the switch in the first frames after it.
+            IEnumerator Drag(string name, int w, int h)
+            {
+                Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                for (float until = Time.realtimeSinceStartup + 3f; Screen.width != w && Time.realtimeSinceStartup < until;) yield return null;
+                yield return null;
+                lines.Add($"{name}.start={Now()}");
+                WindowSize.Toggle();
+                yield return new WaitForSecondsRealtime(4f);
+                lines.Add($"{name}.full={Now()}");
+                WindowSize.Toggle();
+                yield return new WaitForSecondsRealtime(4f);
+                lines.Add($"{name}.back={Now()}");
+                var kept = WindowSize.Remembered();
+                lines.Add($"{name}.kept={kept.w / WindowSize.PixelsPerPoint():0}x{kept.h / WindowSize.PixelsPerPoint():0}");
+            }
+            int w0 = Screen.width, h0 = Screen.height;
+            yield return Drag("drag", w0 * 11 / 10, h0 * 11 / 10);
+            yield return Drag("small", w0 * 6 / 10, h0 * 6 / 10);
             dc._settings.Close();
             InputSystem.RemoveDevice(keys);
         }

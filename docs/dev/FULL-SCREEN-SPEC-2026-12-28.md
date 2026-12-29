@@ -95,8 +95,7 @@ Extend `-rescheck` (the Resolution check, `DuelController.ResolutionCheck.cs`); 
 - "Press any key" (the title, pack openings, scenes, the Album, the calendar) ignores F11 and Alt: switching the window would
   have dismissed them (`EnterKey.AnyDown`).
 - The Input System keeps its key states across a change of window (`ClickSupport` sets `IgnoreFocus`). An Alt let go in another
-  window (Alt+Tab) could then read as held for good and leave Enter dead. An Alt that was down when the window came back
-  doesn't count until it has been seen up; a Mac is asked whether Option really is down.
+  window (Alt+Tab) could read as held and leave Enter dead. See the review round below for what is done about it.
 
 **Different from the spec**
 
@@ -110,5 +109,28 @@ Extend `-rescheck` (the Resolution check, `DuelController.ResolutionCheck.cs`); 
 **On a Mac, F11 is Show Desktop** unless that shortcut is off or changed in System Settings: the game never gets the key then.
 Option+Return is the one to count on, so the Mac's help names it first.
 
-**Not verified:** anything on Windows or Linux (Unity's own Alt+Enter, Alt+Tab, F11 there), and a physical key press: the real
-round trips are real screen changes on a real launch path, with the keys pressed by a test keyboard.
+**After the review (2026-12-28)**
+
+- **Back from another window**, however briefly, a keyboard that reads Alt as down is reset (`EnterKey.FocusBack`), so an Alt let
+  go over there leaves nothing dead and the next press of Alt is a press. The first build kept a flag instead: the first
+  Alt+Enter after Alt+Tab confirmed. A Mac is asked whether Option is held. Elsewhere nobody can say, so Enter confirms nothing
+  for half a second after the window comes back: an Enter pressed again is better than Alt+Enter confirming.
+- **`GameField`** drops every empty key event of the frame a composition ends in, as InputField does, and a composition ended by
+  a click elsewhere takes no later key with it.
+- **A dragged window** switched to full screen before its half second of settling keeps its new size
+  (`WindowSize.KeepUnsettled`), by the same rules: never a size the game asked for, never one under the minimum. Only our own
+  switch does this; Unity's Alt+Enter on Windows doesn't pass through it.
+- **The scan** finds `Key.Enter` in any form, `anyKey.wasPressedThisFrame`, a plain `InputField` and a plain
+  `InputSystemUIInputModule`, and tests itself on a line of each. Three harmless lines are listed with their reason. A
+  skipped scan is counted in the check's last line.
+- **The text box** takes real macOS key events in the check (`NSEvent`, posted to the app's own queue), so Unity's event queue
+  and `OnUpdateSelected` run. Where those can't arrive the row says so and hands the box its events. The composition row
+  always hands them over, with the composition staged.
+- **Linux:** whether Unity's player switches on Alt+Enter there is not verified. Settings names only F11.
+- `-resmutant altstuck` leaves Alt as it was when the window comes back: the "back from another window" row fails.
+- **The real round trips need an unlocked Mac.** On a locked one macOS does not leave full screen, and the three rows with a
+  real trip fail.
+
+**Not verified:** anything on Windows or Linux (Unity's own Alt+Enter, Alt+Tab, F11, whether Alt reads down again while it is
+held after the window comes back); a finger on a key, which is one try by hand (Option+Return, F11, and Return in a text box);
+a real input method; and a real Alt+Tab (the check calls the window's focus hook itself).

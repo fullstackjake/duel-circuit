@@ -93,7 +93,7 @@ namespace YgoCampaign.Game
             }
         }
 
-        private sealed class ResCtx { public int Good, Bad; public int Width0, Height0; public FullScreenMode Mode0; public PadStyle Style0; public bool Persist0, StyleSet; public readonly List<InputDevice> Devices = new List<InputDevice>(); }
+        private sealed class ResCtx { public int Good, Bad, Skipped; public int Width0, Height0; public FullScreenMode Mode0; public PadStyle Style0; public bool Persist0, StyleSet; public readonly List<InputDevice> Devices = new List<InputDevice>(); }
 
         /// <summary>The check: its body runs under a guard, so a thrown exception is a FAIL line and the window, the prefs and the quit always happen.</summary>
         private IEnumerator ResolutionCheck(string folder)
@@ -117,7 +117,7 @@ namespace YgoCampaign.Game
             WindowSize.DebugEnforceMin = false;
             WindowSize.DebugIgnoreSets = 0;
             WindowSize.DebugReadKeys = false;
-            WindowSize.DebugMac = WindowSize.DebugFull = null;
+            WindowSize.DebugMac = WindowSize.DebugFull = WindowSize.DebugOption = null;
             WindowSize.DebugPrefKey = null;
             PlayerPrefs.DeleteKey(key);
             _launchRestore?.Invoke();
@@ -125,7 +125,7 @@ namespace YgoCampaign.Game
             foreach (var d in cx.Devices) { try { InputSystem.RemoveDevice(d); } catch (Exception) { /* already gone */ } }
             Screen.SetResolution(cx.Width0, cx.Height0, cx.Mode0);
             for (int i = 0; i < 90 && (Screen.width != cx.Width0 || Screen.height != cx.Height0); i++) yield return null;
-            Debug.Log($"res check: done ({cx.Good} ok, {cx.Bad} FAIL)");
+            Debug.Log($"res check: done ({cx.Good} ok, {cx.Bad} FAIL, {cx.Skipped} skipped)");
             Application.Quit(cx.Bad == 0 ? 0 : 1);
         }
 

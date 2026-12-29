@@ -43,9 +43,10 @@ namespace YgoCampaign.Game
         /// <summary>The smallest window, in screen points (smaller reads badly: the layout is 1920x1080 scaled).</summary>
         public const int MinPointsW = 1152, MinPointsH = 648;
 
-        private int _lastW, _lastH;
-        private float _changedAt = -1;
-        private bool _wasFull, _minSet, _baseline;
+        private static int _lastW, _lastH;
+        private static float _changedAt = -1;
+        private static bool _baseline;
+        private bool _wasFull, _minSet;
         private static WindowSize? _instance;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -173,10 +174,12 @@ namespace YgoCampaign.Game
         public static bool DebugReadKeys;
         /// <summary>For checks: whether this counts as a Mac, and whether the window counts as full screen for Toggle (null: the truth).</summary>
         public static bool? DebugMac, DebugFull;
+        /// <summary>For checks: what macOS says of Option (a check run never asks: the person at the Mac may be holding it).</summary>
+        public static bool? DebugOption;
         /// <summary>For checks: the last size and mode asked for (also when the change was dropped), and how many were asked for.</summary>
         public static (int w, int h, FullScreenMode mode) LastAsked;
         public static int Asks;
-        /// <summary>For checks: `-resmutant &lt;name&gt;` on a check run, one behaviour broken on purpose: `altenter`, `f11dead`, `mactwice` ("" without one).</summary>
+        /// <summary>For checks: `-resmutant &lt;name&gt;` on a check run, one behaviour broken on purpose: `altenter`, `altstuck`, `f11dead`, `mactwice` ("" without one).</summary>
         public static readonly string DebugMutant = ReadMutant();
         private static string ReadMutant()
         {
@@ -335,7 +338,7 @@ namespace YgoCampaign.Game
         /// <summary>The remembered Resolution (null: "Display's own", none kept, or a value that makes no sense).</summary>
         public static (int w, int h)? RememberedChoice() => ParseChoice(PlayerPrefs.GetString(PrefKey, ""));
 
-        private static bool IsMac => DebugMac ?? (Application.platform == RuntimePlatform.OSXPlayer || Application.platform == RuntimePlatform.OSXEditor);
+        internal static bool IsMac => DebugMac ?? (Application.platform == RuntimePlatform.OSXPlayer || Application.platform == RuntimePlatform.OSXEditor);
 
         /// <summary>The desktop's size as the system reports it (the truth about its shape); 0x0 when it can't say.</summary>
         private static (int w, int h) DesktopPixels()
@@ -598,27 +601,24 @@ namespace YgoCampaign.Game
             Toggle();
         }
 
-        private float _awayAt = -1;
-
-        /// <summary>
-        /// Back from another window (not the blink a mode switch can make): an Alt let go there would still read as held
-        /// (<see cref="EnterKey.FocusBack"/>). A check run stages this itself.
-        /// </summary>
+        /// <summary>Back from another window (or a mode switch's own blink): <see cref="EnterKey.FocusBack"/>.</summary>
         private void OnApplicationFocus(bool focus)
         {
-            if (!focus) { _awayAt = Time.realtimeSinceStartup; return; }
-            if (_awayAt >= 0 && Time.realtimeSinceStartup - _awayAt > 0.3f && !DuelController.IsCheckRun) EnterKey.FocusBack();
-            _awayAt = -1;
+            if (focus) EnterKey.FocusBack();
         }
 
         /// <summary>Whether Option is down right now, asked of macOS (null off the Mac, or when it can't say).</summary>
-        internal static bool? OptionReallyDown() => Mac.OptionDown();
+        internal static bool? OptionReallyDown() => !IsMac ? null : DuelController.IsCheckRun ? DebugOption : Mac.OptionDown();
+
+        /// <summary>For checks: a key's own macOS event (down and up) put in the app's queue, as the system does; false when it can't be.</summary>
+        internal static bool DebugPostKey(string chars, ushort keyCode, bool option) => Mac.PostKey(chars, keyCode, option);
 
         /// <summary>Full screen (at the display's resolution) to a window (at the remembered size), or back.</summary>
         public static void Toggle()
         {
             if (!(DebugFull ?? Screen.fullScreen))
             {
+                KeepUnsettled();
                 var (fw, fh, fm) = FullScreenTarget();
                 if (fw > 0 && fh > 0) SetSize(fw, fh, fm);
                 else Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
@@ -651,7 +651,6 @@ namespace YgoCampaign.Game
         private void Update()
         {
             TraceFrame("Update");
-            EnterKey.Tick();
             ReadKeys();
             // JAK-197: DuelController.Start draws frames while it builds the game (the loading screen); the launch guard waits for
             // it to finish, as it did when Start ran in one call, and its timers start from there.
@@ -675,6 +674,25 @@ namespace YgoCampaign.Game
             if (w != _lastW || h != _lastH) { _lastW = w; _lastH = h; _changedAt = Time.realtimeSinceStartup; return; }
             if (_changedAt < 0 || Time.realtimeSinceStartup - _changedAt < 0.5f) return;
             _changedAt = -1;
+            KeepSize(w, h);
+        }
+
+        /// <summary>
+        /// Going full screen within the half second in which Update waits for a dragged size to settle: that size is kept now, or
+        /// the way back would be to the one before it. Not while a size asked for here is still on its way.
+        /// </summary>
+        private static void KeepUnsettled()
+        {
+            int w = Screen.width, h = Screen.height;
+            if (Screen.fullScreen || !RealLaunch || !LaunchSettled || !_baseline || _changedAt < 0 && (w, h) == (_lastW, _lastH)) return;
+            if (_ours != null && Time.realtimeSinceStartup - _pendingAt < 1.5f) return;
+            _lastW = w; _lastH = h; _changedAt = -1;
+            KeepSize(w, h);
+        }
+
+        /// <summary>Keeps a window size of the player's, in points; never one this class asked for on its own nor one under the minimum.</summary>
+        private static void KeepSize(int w, int h)
+        {
             if (_ours == (w, h)) return;
             if (!TryPixelsPerPoint(out var ppp)) return;
             float pw = w / ppp, ph = h / ppp;
@@ -868,6 +886,35 @@ namespace YgoCampaign.Game
                 if (!On) return null;
                 try { return (SendCount(objc_getClass("NSEvent"), sel_registerName("modifierFlags")) & (1UL << 19)) != 0; }
                 catch { return null; }
+            }
+
+            [StructLayout(LayoutKind.Sequential)] private struct NSPoint { public double X, Y; }
+            [DllImport(Objc, EntryPoint = "objc_msgSend")] private static extern IntPtr SendString(IntPtr receiver, IntPtr selector, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+            [DllImport(Objc, EntryPoint = "objc_msgSend")] private static extern IntPtr SendKey(IntPtr receiver, IntPtr selector, ulong type, NSPoint at, ulong flags, double time,
+                long window, IntPtr context, IntPtr chars, IntPtr plain, [MarshalAs(UnmanagedType.I1)] bool repeat, ushort keyCode);
+            [DllImport(Objc, EntryPoint = "objc_msgSend")] private static extern void SendPost(IntPtr receiver, IntPtr selector, IntPtr e, [MarshalAs(UnmanagedType.I1)] bool atStart);
+
+            /// <summary>For checks: NSEvent keyDown and keyUp, posted to this app's own queue.</summary>
+            public static bool PostKey(string chars, ushort keyCode, bool option)
+            {
+                var window = GameWindow();
+                if (window == IntPtr.Zero) return false;
+                try
+                {
+                    var app = Send(objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
+                    long number = (long)SendCount(window, sel_registerName("windowNumber"));
+                    var text = SendString(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), chars);
+                    double time = Time.realtimeSinceStartupAsDouble;
+                    foreach (ulong type in new ulong[] { 10, 11 })
+                    {
+                        var e = SendKey(objc_getClass("NSEvent"), sel_registerName("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
+                            type, default, option ? 1UL << 19 : 0, time, number, IntPtr.Zero, text, text, false, keyCode);
+                        if (e == IntPtr.Zero) return false;
+                        SendPost(app, sel_registerName("postEvent:atStart:"), e, false);
+                    }
+                    return true;
+                }
+                catch { return false; }
             }
 
             public static double BackingScale()

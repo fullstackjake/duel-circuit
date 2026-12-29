@@ -1510,7 +1510,7 @@ them off.
 | Reactive music | The music follows the duel: the boss's theme, more drive at low LP, a heartbeat when an attack could end it |
 | Interface sounds | Button clicks, hovers and errors. Sound effects doesn't change them |
 | Mute in the background | On at first. The game goes quiet while another window is in front, and comes back when you return |
-| Window | Full screen or a window |
+| Window | Full screen or a window. Keys, anywhere in the game: **F11**, or **Option+Return** on a Mac (where macOS may keep F11 for itself), or **Alt+Enter** on Windows. Alt+Enter never also confirms what is selected |
 | Resolution | **Display's own**, or one of the display's sizes (largest first; 1280 x 800 and 1280 x 720 are always offered when they fit). In a window it resizes the window. Kept for next time. A full screen that opens taller than wide turns landscape by itself. On a Mac, full screen is always the display's own size; the size picked applies in a window |
 | Card pictures | How many pictures the game found, and from which folders ([CARD-PICTURES.md](CARD-PICTURES.md)) |
 | Prefer style | The art style to use when you have several ([CARD-PICTURES.md](CARD-PICTURES.md#art-styles)) |

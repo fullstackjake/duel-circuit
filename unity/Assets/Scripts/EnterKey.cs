@@ -16,8 +16,9 @@ namespace YgoCampaign.Game
         /// <summary>For checks (`-resmutant altenter`): Alt is ignored, so Alt+Enter is Enter again.</summary>
         private static bool IgnoresAlt => WindowSize.DebugMutant == "altenter";
 
-        /// <summary>Alt was down when the window came back and may have been let go elsewhere: not counted until it is seen up.</summary>
-        private static bool _altStale;
+        /// <summary>When the window last came back from another one, and how long after it nobody but a Mac can say whether Alt is held.</summary>
+        private static float _backAt = -10f;
+        private const float Unsure = 0.5f;
 
 #if ENABLE_INPUT_SYSTEM
         /// <summary>Enter (a confirm) went down this frame on any enabled keyboard.</summary>
@@ -64,8 +65,12 @@ namespace YgoCampaign.Game
         private static bool AltDown() => Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt) || Input.GetKeyUp(KeyCode.LeftAlt) || Input.GetKeyUp(KeyCode.RightAlt);
 #endif
 
-        /// <summary>Alt (Option on a Mac) is held, on any keyboard.</summary>
-        public static bool AltHeld() => AltDown() && !_altStale;
+        /// <summary>
+        /// Alt (Option on a Mac) is held, on any keyboard, as far as anyone can tell. A Mac is asked too, for an Option held since
+        /// before the window came back. Elsewhere Alt counts as held for half a second after that: an Enter pressed again is
+        /// better than Alt+Enter confirming something.
+        /// </summary>
+        public static bool AltHeld() => AltDown() || (WindowSize.IsMac ? WindowSize.OptionReallyDown() == true : Time.realtimeSinceStartup - _backAt < Unsure);
 
         /// <summary>Alt+Enter (Option+Return) went down this frame.</summary>
         public static bool AltEnterDown() => RawDown() && AltHeld();
@@ -73,15 +78,20 @@ namespace YgoCampaign.Game
         /// <summary>A text box's Return with Alt held (its own event carries the modifier).</summary>
         internal static bool IsAltEnter(Event e) => !IgnoresAlt && e.alt && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter);
 
-        /// <summary>Every frame (WindowSize): an Alt seen up is a real one again.</summary>
-        internal static void Tick() { if (_altStale && !AltDown()) _altStale = false; }
-
         /// <summary>
-        /// The window came back from another one. The Input System keeps the keys as they were (ClickSupport's IgnoreFocus), so
-        /// after Alt+Tab an Alt let go over there would read as held and Enter would stay dead: such an Alt doesn't count until
-        /// it is seen up. A Mac can say whether Option really is down.
+        /// The window came back from another one, however briefly. The Input System keeps the keys as they were (ClickSupport's
+        /// IgnoreFocus), so an Alt let go over there would read as held: Enter would be dead, and the next real press of Alt no
+        /// change. A keyboard that reads Alt down starts afresh; <see cref="AltHeld"/> covers an Alt that is held all along.
         /// </summary>
-        internal static void FocusBack() => _altStale = AltDown() && WindowSize.OptionReallyDown() != true;
+        internal static void FocusBack()
+        {
+            if (WindowSize.DebugMutant == "altstuck") return;
+            _backAt = Time.realtimeSinceStartup;
+#if ENABLE_INPUT_SYSTEM
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+                if (device is UnityEngine.InputSystem.Keyboard k && k.enabled && k.altKey.isPressed) UnityEngine.InputSystem.InputSystem.ResetDevice(k);
+#endif
+        }
     }
 
 #if ENABLE_INPUT_SYSTEM
@@ -102,6 +112,7 @@ namespace YgoCampaign.Game
     public sealed class GameField : InputField
     {
         private readonly Event _event = new Event();
+        /// <summary>InputField's own m_IsCompositionActive (private there): a composition was on when the label was last drawn after a key.</summary>
         private bool _composing;
 
         private string Composition => EventSystem.current != null && EventSystem.current.currentInputModule != null && EventSystem.current.currentInputModule.input != null
@@ -113,9 +124,17 @@ namespace YgoCampaign.Game
             if (!isFocused) return;
             bool consumed = false;
             while (Event.PopEvent(_event)) consumed |= Take(_event);
-            if (consumed) UpdateLabel();
+            if (consumed) Redraw();
             eventData.Use();
         }
+
+        /// <summary>For checks: one frame's events, in order.</summary>
+        internal void TakeAll(params Event[] events) { bool consumed = false; foreach (var e in events) consumed |= Take(e); if (consumed) Redraw(); }
+
+        private void Redraw() { UpdateLabel(); _composing = Composition.Length > 0; }
+
+        /// <summary>(A composition ended by a click elsewhere: the next key typed here is a key.)</summary>
+        public override void OnDeselect(BaseEventData eventData) { base.OnDeselect(eventData); _composing = false; }
 
         /// <summary>One event, as InputField takes it; true when it was the box's. (For checks too: they hand one in.)</summary>
         internal bool Take(Event e)
@@ -123,10 +142,9 @@ namespace YgoCampaign.Game
             bool consumed = false;
             if (e.rawType == EventType.KeyDown)
             {
-                // On a Mac the end of a composition (an accent, an input method) sends extra empty events: dropped.
-                bool ended = _composing && Composition.Length == 0;
-                _composing = Composition.Length > 0;
-                if (ended && e.character == 0 && e.modifiers == EventModifiers.None) return true;
+                // On a Mac the end of a composition (an accent, an input method) sends extra empty events: all dropped, until a
+                // key with something in it or the end of this frame's events (Redraw).
+                if (_composing && Composition.Length == 0 && e.character == 0 && e.modifiers == EventModifiers.None) return true;
                 if (EnterKey.IsAltEnter(e)) return true;
                 if (KeyPressed(e) == EditState.Finish)
                 {
@@ -134,7 +152,7 @@ namespace YgoCampaign.Game
                     DeactivateInputField();
                     return true;
                 }
-                UpdateLabel();
+                Redraw();
                 consumed = true;
             }
             if ((e.type == EventType.ValidateCommand || e.type == EventType.ExecuteCommand) && e.commandName == "SelectAll") { SelectAll(); consumed = true; }
