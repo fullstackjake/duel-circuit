@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Ygo.Engine.Data;
 
 namespace Ygo.Engine.Campaign
@@ -17,7 +18,7 @@ namespace Ygo.Engine.Campaign
 
     /// <summary>
     /// The secrets (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md): the hidden entries of campaign/accomplishments.txt, read from
-    /// the Career's record. (Stub: nothing is found yet.)
+    /// the Career's record. <see cref="Accomplishments.AfterDuel"/> finds them; nothing here writes to a save, and a secret never pays DP.
     /// </summary>
     public static class Secrets
     {
@@ -25,12 +26,13 @@ namespace Ygo.Engine.Campaign
         public const string FirstEvent = "secretfirst";
 
         /// <summary>Whether a secret is found on this save (<see cref="CareerStats.Earned"/>: Times or Tier above 0).</summary>
-        public static bool Found(Profile profile, string id) => false;
+        public static bool Found(Profile profile, string id) =>
+            profile.Career.Earned.TryGetValue(id, out var rec) && (rec.Times > 0 || rec.Tier > 0);
 
         /// <summary>The hidden entries, in file order.</summary>
-        public static IReadOnlyList<AccDef> All(Accomplishments data) => Array.Empty<AccDef>();
+        public static IReadOnlyList<AccDef> All(Accomplishments data) => data.All.Where(d => d.Hidden).ToList();
 
         /// <summary>How many are found on this save.</summary>
-        public static int FoundCount(Profile profile, Accomplishments data) => 0;
+        public static int FoundCount(Profile profile, Accomplishments data) => data.All.Count(d => d.Hidden && Found(profile, d.Id));
     }
 }

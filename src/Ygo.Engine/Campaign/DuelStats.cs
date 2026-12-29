@@ -40,11 +40,11 @@ namespace Ygo.Engine.Campaign
         public int Dealt, BattleDamage, EffectDamage, Paid, Gained, LowestLpDamage = 8000, BiggestGap, LongestChain;
         /// <summary>Tag duels: the opponent's last LP fell to damage while you were the active member.</summary>
         public bool YouFinished;
-        /// <summary>Your real LP now; costs and "set your LP" included. (Stub: never moves.)</summary>
+        /// <summary>Your real LP now; costs and "set your LP" included.</summary>
         public int EndLp = 8000;
-        /// <summary>The Damage amount that took their LP to 0; 0 when none did. (Stub: never set.)</summary>
+        /// <summary>The Damage amount that took their LP to 0; 0 when none did.</summary>
         public int LastHit;
-        /// <summary>That amount equalled their LP just before it. (Stub: never set.)</summary>
+        /// <summary>That amount equalled their LP just before it.</summary>
         public bool ExactFinish;
 
         /// <summary>How many of Fusion, Synchro, Xyz and Link you summoned from the Extra Deck this duel.</summary>
@@ -76,8 +76,9 @@ namespace Ygo.Engine.Campaign
             "direct", "attacks", "battlekills", "turnkills", "finnormal", "finextra", "finbattle", "fineffect", "youfinished",
         };
 
-        /// <summary>The per-duel keys only secrets read ("endlp", "lasthit", "exact"), kept out of <see cref="Keys"/>. (Stub: none.)</summary>
-        public static readonly IReadOnlyList<string> SecretKeys = Array.Empty<string>();
+        /// <summary>The per-duel keys only secrets read ("endlp", "lasthit", "exact"), kept out of <see cref="Keys"/>. (the calendar adds
+        /// every one of those to the day's totals).</summary>
+        public static readonly IReadOnlyList<string> SecretKeys = new[] { "endlp", "lasthit", "exact" };
 
         /// <summary>A per-duel key's value (the tally's included). An unknown key throws.</summary>
         public int Value(string key)
@@ -126,6 +127,9 @@ namespace Ygo.Engine.Campaign
                 case "finbattle": return Tally.Finisher == DuelTally.Finish.Battle ? 1 : 0;
                 case "fineffect": return Tally.Finisher == DuelTally.Finish.Effect ? 1 : 0;
                 case "youfinished": return YouFinished ? 1 : 0;
+                case "endlp": return EndLp;
+                case "lasthit": return LastHit;
+                case "exact": return ExactFinish ? 1 : 0;
                 default: throw new ArgumentException($"Unknown duel stat key: {key}", nameof(key));
             }
         }
@@ -293,9 +297,11 @@ namespace Ygo.Engine.Campaign
                     break;
                 case DuelEventKind.Damage:
                     if (e.Player > 1) break;
-                    _lp[e.Player] = Math.Max(0, _lp[e.Player] - e.Amount);
+                    int before = _lp[e.Player];
+                    _lp[e.Player] = Math.Max(0, before - e.Amount);
                     if (e.Player != Seat)
                     {
+                        if (before > 0 && _lp[e.Player] == 0) { LastHit = e.Amount; ExactFinish = e.Amount == before; }
                         Dealt += e.Amount;
                         if (_inBattle) BattleDamage += e.Amount;
                         EffectDamage = Dealt - BattleDamage;
@@ -330,10 +336,13 @@ namespace Ygo.Engine.Campaign
             foreach (var p in _places.Values) p.Fresh = false;
         }
 
-        /// <summary>Lowest LP from damage (real LP plus the costs paid so far) and the biggest deficit, after any LP change.</summary>
+        /// <summary>Your LP now, the lowest LP from damage (real LP plus the costs paid so far) and the biggest deficit, after any LP change.</summary>
         private void AfterLp()
         {
             int me = Seat & 1;
+            EndLp = _lp[me];
+            // Their LP came back (a gain or a "set your LP" in the same chain): that hit didn't finish them.
+            if (_lp[1 - me] > 0) { LastHit = 0; ExactFinish = false; }
             LowestLpDamage = Math.Min(LowestLpDamage, _lp[me] + Paid);
             BiggestGap = Math.Max(BiggestGap, _lp[1 - me] - _lp[me]);
         }

@@ -768,6 +768,8 @@ public static class ShopTest
         public List<string> After = new List<string>(), Before = new List<string>();
         /// <summary>The pool's "day:" gate (weekdays, 0 Monday; CALENDAR-SPEC 4.1 / ShopVoice): empty, any day.</summary>
         public List<int> Days = new List<int>();
+        /// <summary>The pool has a "hint:", "found:" or "unfound:" gate (the secrets, JAK-60).</summary>
+        public bool Secret;
         public Regex Pattern = null!;
     }
 
@@ -775,7 +777,7 @@ public static class ShopTest
     {
         var lines = new List<FileLine>();
         string hook = "", band = "";
-        bool plus = false;
+        bool plus = false, secret = false;
         var after = new List<string>();
         var before = new List<string>();
         var days = new List<int>();
@@ -789,9 +791,11 @@ public static class ShopTest
             var value = line.Substring(colon + 1).Trim();
             switch (key)
             {
-                case "pool": hook = value; band = ""; plus = false; after = new List<string>(); before = new List<string>(); days = new List<int>(); continue;
+                case "pool": hook = value; band = ""; plus = false; secret = false; after = new List<string>(); before = new List<string>(); days = new List<int>(); continue;
                 // The week at Gus's pool gate (ShopVoice reads it the same way): "day: fri" or "day: mon,tue".
                 case "day": foreach (var d in value.Split(',')) { int w = GameCalendar.ParseWeekday(d.Trim()); if (w >= 0 && !days.Contains(w)) days.Add(w); } continue;
+                // The secrets' pool gates (SECRETS-R1-SPEC 3.3).
+                case "hint": case "found": case "unfound": secret = true; continue;
                 case "after": after.Add(value); continue;
                 case "before": before.Add(value); continue;
                 case "band": plus = value.EndsWith("+"); band = value.TrimEnd('+').Trim(); continue;
@@ -800,7 +804,7 @@ public static class ShopTest
             var m = Regex.Match(key, @"^(.*?)\s*\[(era|open)\]$");
             if (m.Success) { key = m.Groups[1].Value; mode = m.Groups[2].Value; }
             var pattern = "^" + string.Join(".*?", Regex.Split(value, @"\{[^}]*\}").Select(Regex.Escape)) + "$";
-            lines.Add(new FileLine { Hook = hook, Speaker = key, Mode = mode, Text = value, Band = band, Plus = plus, After = after, Before = before, Days = days, Pattern = new Regex(pattern) });
+            lines.Add(new FileLine { Hook = hook, Speaker = key, Mode = mode, Text = value, Band = band, Plus = plus, After = after, Before = before, Days = days, Secret = secret, Pattern = new Regex(pattern) });
         }
         return lines;
     }
@@ -827,7 +831,8 @@ public static class ShopTest
             line == null ? "-" : file.FirstOrDefault(l => l.Speaker == line.Speaker && l.Pattern.IsMatch(line.Text))?.Hook ?? "?";
         var bands = circuits.All.Select(c => c.Band).Where(b => b.Length > 0).Distinct().Append(ShopVoice.PostGameBand).ToList();
         // The scripted run's voice has no calendar (ShopVoice.Weekday unset), so a day-gated pool never plays: it isn't eligible.
-        int Eligible(string hook, Profile p) => file.Count(l => l.Hook == hook && l.Speaker != "-" && l.Days.Count == 0 && l.After.All(p.Seen.Contains) && !l.Before.Any(p.Seen.Contains)
+        // Nor does a secret's pool (ShopVoice.SecretFound unset): SecretsTest's step 9 plays those gates.
+        int Eligible(string hook, Profile p) => file.Count(l => l.Hook == hook && l.Speaker != "-" && l.Days.Count == 0 && !l.Secret && l.After.All(p.Seen.Contains) && !l.Before.Any(p.Seen.Contains)
             && (l.Mode.Length == 0 || (l.Mode == "era") == p.EraLimited)
             && (l.Band.Length == 0 || (l.Plus ? bands.IndexOf(ShopVoice.CurrentBand(p, circuits)) >= bands.IndexOf(l.Band) : ShopVoice.CurrentBand(p, circuits) == l.Band)));
         var kitHello = file.FirstOrDefault(l => l.Hook == ShopVoice.KitHello)?.Text ?? "";

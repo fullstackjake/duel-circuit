@@ -950,12 +950,20 @@ namespace Ygo.Engine.Campaign
         public void NoteResult(string matchKey, int winner)
         {
             DuelsPlayed++;
+            _lossRunBefore = LossesInARow(matchKey);
             if (winner == 0) LossStreaks.Remove(matchKey);
             else if (winner == 1) LossStreaks[matchKey] = LossesInARow(matchKey) + 1;
         }
 
-        /// <summary>The run of losses the last NoteResult read before it updated; -1 once taken, or when none ran. Not saved. (Stub: -1.)</summary>
-        public int TakeLossRunBefore() => -1;
+        /// <summary>The run of losses the last NoteResult read before it updated; -1 once taken, or when none ran. Not saved.</summary>
+        public int TakeLossRunBefore()
+        {
+            int run = _lossRunBefore;
+            _lossRunBefore = -1;
+            return run;
+        }
+
+        private int _lossRunBefore = -1;
 
         public int LossesInARow(string matchKey) => LossStreaks.TryGetValue(matchKey, out var n) ? n : 0;
 

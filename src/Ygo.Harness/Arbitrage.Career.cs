@@ -380,7 +380,7 @@ public static partial class Arbitrage
                 .Where(k => k.Length > 0).Distinct().ToList();
             var spendKeys = keys.Where(k => spending.IsMatch(k)).ToList();
             bool hiddenDp = data.All.Any(d => d.Hidden && d.Pays.Any(g => g.Any(r => r.Kind == "dp")));
-            var noRepeat = data.All.Where(d => d.Scope == AccScope.Duel && !d.Repeats).Select(d => d.Id).OrderBy(s => s).ToList();
+            var noRepeat = data.All.Where(d => d.Scope == AccScope.Duel && !d.Hidden && !d.Repeats).Select(d => d.Id).OrderBy(s => s).ToList();
             bool amounts = CareerTest.DuelTable.All(t => data.Find(t.id) is { } d && string.Join(" ", d.Pays[0].Select(r => r.ToString())) == t.first)
                            && CareerTest.CareerTable.All(t => data.Find(t.id) is { } d && d.Tiers.SequenceEqual(t.tiers)
                                && d.Pays.Take(4).Select(g => g.Where(r => r.Kind == "dp").Sum(r => r.Amount)).SequenceEqual(new[] { 100, 400, 0, 1500 }));

@@ -9,7 +9,8 @@
 #   note: <text>              the curator's line on the page (about 100 characters at most)
 #   done: <text>              the curator's line when it's finished
 #   pays: cover:<id>          optional; nothing else is allowed (an earned cover in covers.txt unlocked by spread:<id>)
-#   count: no                 optional: not counted for the spread-1 and spreads-6 stamps (First Pages, the Road)
+#   count: no                 optional: not counted for the spread-1 and spreads-6 stamps (First Pages, Office Hours, the Road)
+#   hidden: yes               optional: absent from the shelf and its "more later" count until it opens
 #   slot: <rule> [<rule>...]  8 to 12, in page order; rules on one line must all hold:
 #       card:<code>[,<code>]  that card (any listed code; any copy). Sealed, nameless, until it's on sale or owned
 #       sig:<character>       that rival's signature card ("A rival you haven't met" until you meet them)
@@ -155,6 +156,22 @@ slot: slab:10
 slot: slab:10
 slot: slab:10
 slot: slab:10
+
+# A secret's page (docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.3): off the shelf until its scene plays (accomplish:patience-weapon).
+spread: office-hours | Office Hours | hollis
+hidden: yes
+count: no
+opens: after:hollis-patience
+note: Office hours: eight cards that win by waiting. Bring questions. Bring patience.
+done: Every one of them won a duel by sitting still. Full marks.
+slot: sig:hollis
+slot: type:trap printed:2002-2004
+slot: type:trap printed:2002-2004
+slot: type:trap printed:2002-2004
+slot: type:spell printed:2002-2004
+slot: type:spell printed:2002-2004
+slot: type:normal printed:2002-2004
+slot: type:effect printed:2002-2004
 
 # The Road (JAK-45; docs/dev/ROAD-PAGE-SPEC-2026-11-30.md): one pocket per Road Rank, each filled only by the keepsake copy
 # road:<rank> the Road pays on that rank's first clear. Opens with the road-invite scene, or once any Road keepsake is given.

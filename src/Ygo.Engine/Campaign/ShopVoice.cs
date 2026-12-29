@@ -65,10 +65,11 @@ namespace Ygo.Engine.Campaign
             public List<int> Days = new List<int>();
             /// <summary>"at: &lt;slot&gt;[,...]" (campaign/shop-hours.txt): the parts of the day it plays in; empty: any (and with slots off).</summary>
             public List<string> Slots = new List<string>();
-            /// <summary>"hint: &lt;secret id&gt;": plays only while that secret is unfound; empty: no hint. (Stub: never read.)</summary>
+            /// <summary>"hint: &lt;secret id&gt;": plays only while that secret is unfound; empty: no hint.</summary>
             public string Hint = "";
-            /// <summary>"found:" and "unfound:" secret ids; all must hold. (Stub: never read.)</summary>
+            /// <summary>"found:" and "unfound:" secret ids; all must hold.</summary>
             public List<string> Found = new List<string>(), Unfound = new List<string>();
+            public bool Gated => Hint.Length > 0 || Found.Count > 0 || Unfound.Count > 0;
             public List<Line> Lines = new List<Line>();
         }
 
@@ -107,9 +108,9 @@ namespace Ygo.Engine.Campaign
         /// <summary>Whether a secret is found, for the pools' "hint:", "found:" and "unfound:" gates. Null: pools with any of the three never play.</summary>
         public Func<string, bool>? SecretFound { get; set; }
 
-        /// <summary>For tests: every pool with a hint, found or unfound gate. (Stub: none.)</summary>
+        /// <summary>For tests: every pool with a hint, found or unfound gate.</summary>
         public IReadOnlyList<(string hook, string hint, IReadOnlyList<string> found, IReadOnlyList<string> unfound)> SecretPools =>
-            Array.Empty<(string hook, string hint, IReadOnlyList<string> found, IReadOnlyList<string> unfound)>();
+            _pools.Where(p => p.Gated).Select(p => (p.Hook, p.Hint, (IReadOnlyList<string>)p.Found, (IReadOnlyList<string>)p.Unfound)).ToList();
 
         private ShopVoice(List<Pool> pools, List<string> parseProblems)
         {
@@ -167,6 +168,16 @@ namespace Ygo.Engine.Campaign
                             if (x.Length == 0) problems.Add($"line {lineNo}: an empty slot in at:");
                             else if (!current.Slots.Contains(x)) current.Slots.Add(x);
                         }
+                        continue;
+                    case "hint" when current != null:
+                        if (value.Length == 0) problems.Add($"line {lineNo}: hint: needs a secret id");
+                        else if (current.Hint.Length > 0) problems.Add($"line {lineNo}: a second hint: in one pool");
+                        else current.Hint = value;
+                        continue;
+                    case "found" when current != null:
+                    case "unfound" when current != null:
+                        if (value.Length == 0) problems.Add($"line {lineNo}: {key}: needs a secret id");
+                        else (key == "found" ? current.Found : current.Unfound).Add(value);
                         continue;
                     case "band" when current != null:
                         current.BandPlus = value.EndsWith("+");
@@ -227,7 +238,7 @@ namespace Ygo.Engine.Campaign
         /// shelf: pool. Another file in this format (the alley's voice, Moth's van) passes its own <paramref name="knownHooks"/>:
         /// then its hooks are checked by it, the alley's placeholders (<see cref="BackAlley.Placeholders"/>) and the speaker
         /// "opponent" (the CPU you just played) are allowed, and no shelf: pools are expected. <paramref name="isSecret"/>: whether an
-        /// id is a secret's; null: secret ids aren't checked. (Stub: not read yet.)
+        /// id is a secret's; null: secret ids aren't checked.
         /// </summary>
         public List<string> Problems(IEnumerable<Personality> roster, IEnumerable<string> sceneIds, Circuits circuits,
             Func<string, bool>? knownHooks = null, Func<string, bool>? isSecret = null)
@@ -247,6 +258,8 @@ namespace Ygo.Engine.Campaign
                 if (!known) problems.Add($"pool {hook}: unknown hook");
                 if (pool.Lines.Count == 0) problems.Add($"pool {hook}: no lines");
                 foreach (var s in pool.After.Concat(pool.Before).Where(s => !scenes.Contains(s))) problems.Add($"pool {hook}: unknown scene {s}");
+                if (isSecret != null)
+                    foreach (var s in pool.Found.Concat(pool.Unfound).Prepend(pool.Hint).Where(s => s.Length > 0 && !isSecret(s))) problems.Add($"pool {hook}: unknown secret {s}");
                 if (pool.Band.Length > 0 && !bands.Contains(pool.Band, StringComparer.OrdinalIgnoreCase)) problems.Add($"pool {hook}: unknown band {pool.Band}");
                 int max = IsFooterHook(hook) ? FooterMax : DetailMax;
                 foreach (var line in pool.Lines)
@@ -285,6 +298,7 @@ namespace Ygo.Engine.Campaign
                 {
                     Hook = pool.Hook, After = new List<string>(pool.After), Before = new List<string>(pool.Before), Band = pool.Band,
                     BandPlus = pool.BandPlus, Days = new List<int>(pool.Days), Slots = new List<string>(pool.Slots),
+                    Hint = pool.Hint, Found = new List<string>(pool.Found), Unfound = new List<string>(pool.Unfound),
                 };
                 int index = counts.TryGetValue(pool.Hook, out var n) ? n : 0;
                 foreach (var line in pool.Lines.OrderBy(l => l.Index))
@@ -333,6 +347,11 @@ namespace Ygo.Engine.Campaign
                 if (line.Speaker != "-" && SpeakerIn != null && !SpeakerIn(line.Speaker)) return false;
             }
             if (pool.After.Any(s => !profile.Seen.Contains(s)) || pool.Before.Any(profile.Seen.Contains)) return false;
+            if (pool.Gated)
+            {
+                if (SecretFound == null || (pool.Hint.Length > 0 && SecretFound(pool.Hint))) return false;
+                if (pool.Found.Any(s => !SecretFound(s)) || pool.Unfound.Any(SecretFound)) return false;
+            }
             if (line.Mode.Length > 0 && (line.Mode == "era") != profile.EraLimited) return false;
             if (pool.Band.Length > 0)
             {
