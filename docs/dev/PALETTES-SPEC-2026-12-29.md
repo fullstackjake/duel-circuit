@@ -114,6 +114,42 @@ Three parts, no file in two of them. Part 0 (done before the others start, by th
   theme file). Its own self-test (`--self-test`) on made-up files. Listed in CLAUDE.md's checks by the session.
 - The baseline is written by the session after A and B land.
 
+## After the design (2026-12-29): what changed in this spec
+
+The design file wins over the sections above where they differ.
+
+- **The board has 45 roles, not about 20.** Classic uses many near-equal navies and may not move a pixel, so each
+  keeps its own role; in Ink black they collapse to a few values.
+- **Two new `UiTheme` roles, `PanelEdge` and `ControlEdge`** (the 1 px edges). In Classic they are `Color.clear`
+  and the edge object is not made, so no pixel moves.
+- **The lowest text tier is #8F939D (Main Street) and #968D80 (alley), not #80848E**, which is 4.06:1 on
+  `RowSelected`. The 4.5:1 rule wins over the ticket's example value.
+- **Ink black darkens `Primary`, `Chip` and `ImportChip`**: #E0E0E0 on Classic's red button is 4.10:1.
+- **The flash's red share is counted in linear light** (as WCAG does), and must be under 0.8 there. The design's
+  value is #ED5E5E at 0.45.
+- **There is no full-screen heal flash**; the teal plate glow stays.
+- **Screens that stay navy are built inside a Classic scope**, or their shared buttons would turn near-black on navy:
+
+```csharp
+public static IDisposable UiTheme.Hold(Palette palette);   // Current answers this palette until disposed; nests
+```
+
+- **File split, final.** No file is in two parts.
+  - **A** also owns: `Ui.cs` (all of it: `Ui.Button`, `Ui.HintPlate`, `Ui.BoxButton`, `UiHover`, the edge helper),
+    `SettingsSound.cs`, `CardDetail.cs`, `BoardChooser.cs`, the camera clear colour, and the `Hold` scope round every
+    screen that stays navy (title, main menu, story scenes, Grading Desk, loading, Replays, Tag Duel setup, Recipe
+    Book, structure decks, the free-duel board chooser). The colours `Ui.Button`, `Ui.HintPlate`, `CardDetail`'s
+    backing and the camera clear need become `UiTheme` roles (Classic: today's literal), not `BoardTheme` roles, so
+    A never waits on B.
+  - **B** also owns: `PromptDialogs.cs`, `PromptPanel.cs`, `TermHelp.cs` (the decision dialogs go to Ink black in
+    stage 1), with the design's `Dialog*` roles in `BoardTheme`.
+  - B reads `UiTheme.Palette`, `UiTheme.Changed` and `UiTheme.Current.Text` only; it does not call anything A is
+    adding. A's `-themecheck` covers the shell; the board's rows are all in B's `-boardcheck`.
+- **The "max channel 0" spot on the board** is in the top strip (the mat, which is art, covers 95.5% of the field
+  height) or in the developer layout.
+- **Classic exemptions.** 20 Classic pairs are under their threshold today (design, section 5). Classic may not
+  change, so the contrast row lists them by name and fails if one is added or if a listed one stops being under.
+
 ## Verify
 
 - Unity build with 0 `error CS`; `-themecheck`, `-hovercheck`, `-boardcheck` (all rows, plus each new mutant),
@@ -137,6 +173,13 @@ Recommendation first; the build goes ahead on the recommendation.
    saying so. Alternative: lock the row during a duel.
 3. **Check runs ignore the player's palette** and start on Classic, so checks on the owner's machine don't change
    with their setting. Alternative: honour it.
+
+4. **Decision dialogs in stage 1.** Converted with the board (part B): otherwise the pane used most in a duel is
+   navy on a black board. Alternative: stage 2.
+5. **45 exact board roles.** Classic stays identical. Alternative: about 20, moving some Classic pixels by a few
+   steps out of 255.
+6. **The mat stays as it is** (art is never recoloured), so Ink black saves less light in a duel than elsewhere.
+   Alternative, later: a separate "Dim mat" switch.
 
 Decided (owner, 2026-12-28, on JAK-211): Ink black ships while some screens stay navy, with the help-line note;
 ground #000000, panels #0C0D10, text #E0E0E0.
