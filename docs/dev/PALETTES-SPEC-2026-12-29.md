@@ -183,3 +183,55 @@ Recommendation first; the build goes ahead on the recommendation.
 
 Decided (owner, 2026-12-28, on JAK-211): Ink black ships while some screens stay navy, with the help-line note;
 ground #000000, panels #0C0D10, text #E0E0E0.
+
+## As built (part A)
+
+**The model.** `UiTheme.Palette` (the player's) and `UiTheme.Place` (the story's) resolve to one of four themes. `Current`'s
+setter now sets the place only. `IsAlley` and `Of` are per theme. `Hold(palette)` nests; `UiHover` keeps the palette its
+button was built in.
+
+**New files.** `ColorSettings.cs` (pref `colors.palette`: `classic` or `ink`), `Contrast.cs`, `ThemePairs.cs` (the pair table
+and Classic's exemptions), `PaletteEdge.cs` (the 1 px edges), `PaletteRebuild.cs`, `PaletteMutant.cs`,
+`DuelController.PaletteCheck.cs`.
+
+**Different from the spec or the design:**
+
+- **Edges are drawn into the pane's own mesh** (a `BaseMeshEffect`), not as child objects: a pane whose children are
+  cleared keeps its edge, and no sibling moves. The component exists only when the role isn't clear.
+- **`Ui.Pane`, `Ui.Well`, `Ui.TopBar`.** The shell screens' panes, wells and top bars now go through these (134 one-word
+  changes over 42 files). In Ink black the ground, a well and a bar are all #000000, so the helper can't tell them apart by
+  color.
+- **Four screens are built once and kept** (the shop, Card Trader, Album, deck editor). They are built again at the first
+  opening after the palette changes. They still don't follow a change of place, as before.
+  `-palettefresh` runs their own checks on a rebuilt screen.
+- **19 Classic exemptions, not 20.** The table is worked out from the roles, so a pair is listed once.
+- **No "next duel" note.** The board changes at once (part B), so the row's help never needs it.
+- **`T.Pick(literal, role)`** for the literals no role matches: Settings' own, and white words on shared buttons.
+- **`-palette ink`** starts any check run in Ink black, for looking at screens.
+- **`-hovercheck`** is new: those rows ran only at the end of `-layoutcheck`.
+- `-soundcheck` lists the Settings rows in order, so it now expects "Colors" before "Window".
+
+**Neither covered nor on the stay-navy list:** the lesson's prep card over the board (`DuelController.Lessons.cs`) and a few
+literals in `DuelController.Guests.cs`. Windows that open over a navy screen (the picker, Sell spares, the key confirm) follow
+the palette, over their dim.
+
+## As built (part B): the duel board
+
+- **`BoardTheme.cs` holds 53 roles**: the design's 45, its edge, button and dialog roles, and `RowHereBar` (the gold bar
+  on the current row, which the design describes but gives no role). Roles have no alpha: the site keeps its own.
+- **The board repaints at once.** The board is built once and Settings opens over a duel, so waiting for the next duel
+  would leave it half in each palette. `BoardPaint` registers a graphic with its role (`.Paint(t => t.Pane)`) and recolours
+  it on `UiTheme.Changed`, only if it still has the old role's colour, so a gameplay tint put on since is left alone. No
+  decision is asked again and nothing is rebuilt. `BoardView.Palette.cs` holds the few cases left over.
+- **Pane edges are drawn by `PaneEdgeMesh`**, a mesh effect on the pane itself: no object is added, and Classic has none.
+- **Added to the map**: the dialogs' dim (`PromptDialogs.Draw`) reads `Scrim`.
+- **`Playmat.cs` is unchanged**: the map has no row for it.
+- **The black spot is in the developer layout only.** The design says `Ground` shows in the top 4.5% in play. It does not:
+  the mat is grown past the field at both ends and shows behind the clear top bar.
+- **A dialog's pane is `#0F1219` on the screen, not at most 0x18.** Its fill is the design's `#0C0D10` at 0.96, and its own
+  blue outline shows through the rest. The row checks the fill at 0x18 and the screen at what that alpha allows.
+- **The rows share the hit effects' stage** in `-boardcheck`: the stage list is in `DuelController.cs`, which part B does
+  not own. `-boardrows INK-` runs them alone.
+- **Rows that expect Classic's value fail with `-palette ink`** (S1-8a and S2-7 in `-boardcheck`,
+  T3 in `-revealcheck`). They are right on
+  Classic, which every check starts on.

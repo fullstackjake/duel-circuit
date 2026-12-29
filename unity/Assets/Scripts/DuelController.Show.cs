@@ -327,7 +327,7 @@ namespace YgoCampaign.Game
             if (ctx == null || a == null || b == null) { _campaignScreen.OpenChalkboard("That exhibition can't be set up."); return; }
             var who = new[] { BackAlley.PersonalityOf(a, ctx), BackAlley.PersonalityOf(b, ctx) };
             var decks = new[] { BackAlley.DeckOf(a, ctx), BackAlley.DeckOf(b, ctx) };
-            UiTheme.Current = UiTheme.BackAlley;
+            UiTheme.Place = Place.BackAlley;
             _campaignScreen.Close();
             seed++;
             var show = new ShowDuel { Kind = "exhibition", Title = $"Exhibition  <color=#B8C0D0>·  {a.Handle} vs {b.Handle} · watch only</color>", Who = who, Decks = decks };
@@ -379,7 +379,7 @@ namespace YgoCampaign.Game
                     return new SmartDuelist("Headliner", s, context, playbook: book);
                 },
             };
-            UiTheme.Current = UiTheme.BackAlley;
+            UiTheme.Place = Place.BackAlley;
             _campaignScreen.Close();
             seed = s;
             _nextFirstPlayer = first;

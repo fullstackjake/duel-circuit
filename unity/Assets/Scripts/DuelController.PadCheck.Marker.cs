@@ -53,11 +53,11 @@ namespace YgoCampaign.Game
         }
 
         // ---- Colour maths (WCAG 2) ----------------------------------------------------------------------------------------
-        private static float Lin(float c) => c <= 0.03928f ? c / 12.92f : Mathf.Pow((c + 0.055f) / 1.055f, 2.4f);
-        private static float Lum(Color c) => 0.2126f * Lin(c.r) + 0.7152f * Lin(c.g) + 0.0722f * Lin(c.b);
-        private static float Contrast(Color a, Color b) { float la = Lum(a), lb = Lum(b); return (Mathf.Max(la, lb) + 0.05f) / (Mathf.Min(la, lb) + 0.05f); }
+        // (Short names for the shared YgoCampaign.Game.Contrast, for every check in this class.)
+        private static float Lum(Color c) => YgoCampaign.Game.Contrast.Luminance(c);
+        private static float Contrast(Color a, Color b) => YgoCampaign.Game.Contrast.Ratio(a, b);
         /// <summary>A colour with its alpha laid over an opaque surface (sRGB values blended, as the game's Gamma colour space does).</summary>
-        private static Color Over(Color c, Color surface) => new Color(c.r * c.a + surface.r * (1 - c.a), c.g * c.a + surface.g * (1 - c.a), c.b * c.a + surface.b * (1 - c.a), 1);
+        private static Color Over(Color c, Color surface) => YgoCampaign.Game.Contrast.Over(c, surface);
         private static string Hex(Color c) => ColorUtility.ToHtmlStringRGB(c);
 
         /// <summary>

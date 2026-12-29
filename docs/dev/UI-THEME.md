@@ -1,13 +1,21 @@
 # UI theme: roles and conversion rules
 
 `unity/Assets/Scripts/UiTheme.cs` holds every color role used by the shell screens: Campaign, Shop, Trader,
-Results, Versus (and the other scenes in `CampaignScenes.cs`) and the deck editor's frame. It has two themes:
+Results, Versus (and the other scenes in `CampaignScenes.cs`), Settings and the deck editor's frame. A theme is
+one **palette** in one **place** (JAK-214, `docs/dev/PALETTES-DESIGN-2026-12-29.md`):
 
-- **`UiTheme.MainStreet`**: today's colors. Converting a screen to it must not change a pixel you can see.
-- **`UiTheme.BackAlley`**: the alley tokens from POST-GAME-PLAN step 8.
+| | `Place.MainStreet` | `Place.BackAlley` |
+|---|---|---|
+| `Palette.Classic` | `UiTheme.MainStreet` | `UiTheme.BackAlley` |
+| `Palette.InkBlack` | `UiTheme.InkMainStreet` | `UiTheme.InkBackAlley` |
 
-`UiTheme.Current` (default `MainStreet`) picks the theme. Setting it raises `UiTheme.Changed`. Screens rebuild
-on their next Open / Refresh.
+- **The palette is the player's** (Settings > Colors, `ColorSettings`, pref `colors.palette`). **The place is the
+  story's:** a screen sets `UiTheme.Place` and never touches the palette.
+- `UiTheme.Current` is the two resolved. A change of either raises `UiTheme.Changed`; screens rebuild on their next
+  Open / Refresh. A screen that is built once and kept calls `PaletteRebuild` before it opens.
+- **Classic may not move a pixel.** The tables below are Classic's values; Ink black's are in `UiTheme.cs` and in the
+  design, section 2.
+- `theme.IsAlley` is true in both alley themes. Never compare a theme with `UiTheme.BackAlley`.
 
 ## Roles
 
@@ -95,6 +103,17 @@ surfaces, or 10/255 for text. Those differences can't be seen.
 | `VioletSoft` | #D7A6FF | #D7A6FF | scouting "Build against it" |
 | `Import` | #FF9E6B | #FF9E6B | "OCG import" |
 
+### Edges and former literals
+
+| Role | Classic | Ink black | Use |
+|---|---|---|---|
+| `PanelEdge` | clear | #2A2E37 | the 1 px line inside a pane, and along a top bar's bottom |
+| `ControlEdge` | clear | #5A606B | the 1 px line inside a button, a well, an input or a track |
+| `ButtonPlain` | rgb(.22,.25,.32) | #1C1F26 | `Ui.Button`'s fill |
+| `HintPlate`, `CardBacking`, `CameraClear` | the old literals | near black, near black, black | `Ui.HintPlate`, the card detail's column, what shows between two screens |
+
+A clear edge role makes no component at all (`PaletteEdge.Set`), so Classic's screens hold exactly the objects they did.
+
 `UiTheme.NeonCyan` (#3FE0D0) is there for alley-only signage. Neon never goes on a button, a row or the board.
 
 ## Conversion rules
@@ -114,9 +133,8 @@ surfaces, or 10/255 for text. Those differences can't be seen.
 5. **Gold has three roles:** `Sign` for the screen's name plate, `Highlight` for frames, fills and stripes, and
    `Gold` for currency and gold text. Pick by use, not by hex.
 6. **Button fills:** a hex string passed as a parameter (e.g. `Button(..., color: "#B8432F")` in
-   `CampaignScenes`) becomes a `Color` parameter (`T.Primary`, `T.Button`). `Ui.BoxButton` and `Ui.Button`
-   still paint #2A3448 / rgb(.22,.25,.32). Set `.targetGraphic.color = T.Button` after creating one, or
-   change the helpers in Ui.cs to read `UiTheme.Current.Button`.
+   `CampaignScenes`) becomes a `Color` parameter (`T.Primary`, `T.Button`). `Ui.BoxButton` paints `Button` and
+   `Ui.Button` paints `ButtonPlain`; both repaint themselves when the palette changes.
 7. **Keep checks and their colors on the same role.** For example, `DeckEditor` line ~1714 finds the browser
    headings by `t.color == Ui.Hex("#FFC940")`. Compare against `T.Gold` there too.
 8. **Leave these alone:** card faces, rarity / grade / foil colors (`CardFoil`, `Grades.Color`,
@@ -126,3 +144,13 @@ surfaces, or 10/255 for text. Those differences can't be seen.
    the circuit map's `Regions` palette and node art, the coin, and the Library's materials (shelf, binder plates,
    final plaque and pips).
 9. **Convert whole screens, never half.** After converting, MainStreet must look identical.
+10. **Panes, wells and bars go through `Ui.Pane`, `Ui.Well` and `Ui.TopBar`,** not `Ui.Image`: in Ink black the
+    ground, a well and a top bar are all #000000, and only the edge says where one ends.
+11. **A literal no role matches** keeps its value in Classic: `T.Pick(Ui.Hex("#1A2030"), T.Panel)`.
+12. **A screen that isn't converted stays navy:** `using var navy = UiTheme.Hold(Palette.Classic);` at the top of every
+    method that builds part of it. Its shared buttons then keep Classic too, also when the palette changes later. Never
+    hold across a `yield`. Today: the title, the main menu, story scenes, the loading screen, the Grading Desk,
+    Replays, Tag Duel setup, the Recipe Book, structure decks and Free Duel's board chooser.
+13. **A new pair of words on a fill** gets a line in `ThemePairs.All`. `-themecheck` measures it in all four themes: words
+    4.5:1, marks 3:1, Ink black's `Text` at most 16:1. `ThemePairs.ClassicExempt` lists the 19 pairs Classic has always
+    missed; it may shrink, never grow.

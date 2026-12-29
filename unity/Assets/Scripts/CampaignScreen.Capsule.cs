@@ -214,7 +214,7 @@ namespace YgoCampaign.Game
         {
             if (_state.Profile is not Profile p || !CapsuleReachable(p)) return;
             Close();
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             if (p.Seen.Add(CapsuleSeen)) _state.Save();
             if (p.Capsule.Live != null && _state.SettleCapsuleLive())
             {
@@ -334,7 +334,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             _capRoot = Ui.Overlay(transform, "Capsule", 13);
             Ui.Image(_capRoot, T.Base);
-            Ui.Image(Ui.Box(_capRoot, 0, 0, 1920, 90), T.Deep);
+            Ui.TopBar(Ui.Box(_capRoot, 0, 0, 1920, 90), T.Deep);
             Typography.Strong(Ui.Text(Ui.Box(_capRoot, 40, 0, 560, 90), "GUS'S TIME CAPSULE", TextRole.Title, T.Sign, TextAnchor.MiddleLeft));
             _capWallet = Ui.Text(Ui.Box(_capRoot, 620, 0, 600, 90), "", TextRole.Heading, T.Gold, TextAnchor.MiddleLeft);
             _capWallet.supportRichText = true;
@@ -500,7 +500,7 @@ namespace YgoCampaign.Game
                 var b = boxes[i];
                 float x = 40 + (i % 4) * (w + gap), y = 110 + (i / 4) * (h + gap);
                 var tile = Ui.Box(_capBody, x, y, w, h);
-                Ui.Image(tile, T.Panel);
+                Ui.Pane(tile, T.Panel);
                 Ui.Image(Ui.Box(tile, 0, 0, w, 6), T.Gold).raycastTarget = false;
                 CapText(tile, 20, 18, w - 40, 46, BoxName(b), TextRole.Heading, T.Text, strong: true);
                 CapText(tile, 20, 66, w - 40, 30, MixWords(b), TextRole.Small, T.TextSoft);
@@ -548,7 +548,7 @@ namespace YgoCampaign.Game
             {
                 var l = labels[i];
                 var card = Ui.Box(_capBody, 40 + i * (w + gap), top, w, h);
-                Ui.Image(card, T.Panel);
+                Ui.Pane(card, T.Panel);
                 Ui.Image(Ui.Box(card, 0, 0, w, 6), T.Gold).raycastTarget = false;
                 CapText(card, 24, 18, w - 48, 40, $"Label {i + 1}: the {b.Years} box", TextRole.Subhead, T.Text, strong: true);
                 CapText(card, 24, 60, w - 48, 30, string.Join(" / ", b.Mix.Select(m => m.packs.ToString())) + " packs: " + string.Join(", ", b.Mix.Select(m => m.set)), TextRole.Small, T.TextSoft);
@@ -820,7 +820,7 @@ namespace YgoCampaign.Game
             if (b == null) { _capConfirm = null; DrawCapBoxes(); return; }
             var label = CapsulePlay.Shelf(p, data, b.Id, level).FirstOrDefault(l => l.Pool == pool);
             var panel = Ui.Box(_capBody, 360, 30, 1200, 840);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Ui.Image(Ui.Box(panel, 0, 0, 1200, 8), T.Gold).raycastTarget = false;
             CapText(panel, 40, 30, 1120, 60, "OPEN THIS CAPSULE?", TextRole.Display, T.Gold, TextAnchor.MiddleCenter, strong: true);
             CapText(panel, 40, 100, 1120, 40, $"{BoxName(b)} · {TapeWords(level)}", TextRole.Subhead, T.Text, TextAnchor.MiddleCenter);
@@ -992,7 +992,7 @@ namespace YgoCampaign.Game
             CapRunLine(a);
             var seat = _state.CapsuleNextSeat();
             var card = Ui.Box(_capBody, 40, 140, 1180, 620);
-            Ui.Image(card, T.Panel);
+            Ui.Pane(card, T.Panel);
             CapText(card, 30, 20, 1120, 44, $"ROUND {a.Round} OF {data.Rules.Rounds}{(a.Replays > 0 ? $" · REPLAY {a.Replays}" : "")}", TextRole.Heading, T.LibraryGold, strong: true);
             if (seat.Pool < 0)
             {
@@ -1004,7 +1004,7 @@ namespace YgoCampaign.Game
                 return;
             }
             var face = Ui.Box(card, 30, 80, 200, 200);
-            Ui.Image(face, T.Well);
+            Ui.Well(face, T.Well);
             face.gameObject.AddComponent<RectMask2D>();
             Portraits.Place(face, seat.Opponent.Id);
             CapText(card, 260, 80, 880, 30, seat.IsGus ? "The host's seat" : "A regular", TextRole.Small, T.Caption, strong: true);
@@ -1221,7 +1221,7 @@ namespace YgoCampaign.Game
             CapsulePanel = r.Over ? "end" : "result";
             string head = r.Over ? "THE CAPSULE IS CLOSED" : r.Won ? "VICTORY" : r.Draw ? "DRAW" : "DEFEAT";
             var panel = Ui.Box(_capBody, 360, 30, 1200, 840);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Ui.Image(Ui.Box(panel, 0, 0, 1200, 8), r.Over || r.Won ? T.Gold : r.Draw ? T.Info : T.Bad).raycastTarget = false;
             CapText(panel, 40, 30, 1120, 70, head, TextRole.Display, r.Over || r.Won ? T.Gold : T.Text, TextAnchor.MiddleCenter, strong: true);
             var lines = new List<string>();

@@ -270,7 +270,7 @@ namespace YgoCampaign.Game
             int yours = b.YourMatch(), round = b.CurrentRound(), place = b.Placement();
 
             Ui.Image(Ui.Stretched("Background", _view, Vector2.zero, Vector2.one), T.Base);
-            Ui.Image(Ui.Box(_view, 0, 0, 1920, 90), T.Deep);
+            Ui.TopBar(Ui.Box(_view, 0, 0, 1920, 90), T.Deep);
             // The alley's brackets: Baz's chalk under a brick header band.
             if (T.IsAlley) AlleyMaterials.Header(_view, 0, 0, 1920, 90, T.Sign);
             var title = Ui.Text(Ui.Box(_view, 40, 0, 900, 90), b.Name.ToUpperInvariant(), TextRole.Title, T.Sign, TextAnchor.MiddleLeft);
@@ -459,7 +459,7 @@ namespace YgoCampaign.Game
             _boxes.Add(($"slot {slot} at match {match}", new Rect(x, y, L.W, L.H)));
             if (slot < 0)
             {
-                Ui.Image(box, T.Well);
+                Ui.Well(box, T.Well);
                 Ui.Text(Ui.Box(box, 12, 0, L.W - 24, L.H - 24), undecided, L.UndecidedSize, T.TextQuiet);
                 Chip(box, L, "—", T.Inset, T.TextDim);
                 return;
@@ -677,7 +677,7 @@ namespace YgoCampaign.Game
             _entry = Ui.Stretched("Entry", _root, Vector2.zero, Vector2.one);
             Ui.Image(_entry, T.Scrim.WithAlpha(0.75f)); // blocks the screen under it
             var panel = Ui.Box(_entry, 360, 90, 1200, 900);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             var title = Ui.Text(Ui.Box(panel, 30, 20, 1140, 48), Brackets.NameOf(c), TextRole.Title, T.LibraryGold, TextAnchor.MiddleLeft);
             Typography.Strong(title);
             Ui.Text(Ui.Box(panel, 30, 68, 1140, 28), $"{rules.List?.Name ?? c.Banlist} list · cards out by {CampaignScreen.PoolMonth(c.Pool)}", TextRole.Body, T.TextMuted, TextAnchor.MiddleLeft);
@@ -840,7 +840,7 @@ namespace YgoCampaign.Game
             _entry = Ui.Stretched("Entry", _root, Vector2.zero, Vector2.one);
             Ui.Image(_entry, T.Scrim.WithAlpha(0.75f)); // blocks the screen under it
             var panel = Ui.Box(_entry, 360, 90, 1200, 900);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             if (T.IsAlley) AlleyMaterials.Header(panel, 0, 0, 1200, 64, T.Sign);
             var title = Ui.Text(Ui.Box(panel, 30, 10, 1140, 48), spec.Name.ToUpperInvariant(), TextRole.Title, T.Sign, TextAnchor.MiddleLeft);
             Typography.Strong(title);

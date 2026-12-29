@@ -66,7 +66,7 @@ namespace YgoCampaign.Game
 
             _cardsLayer = Box(_root, 0, 0, 1920, 1080);
             _charts = Box(_root, 410, 872, 980, 88);
-            Ui.Image(_charts, T.Panel);
+            Ui.Pane(_charts, T.Panel);
 
             // The problems and analysis block (410,964,980x76): it scrolls (wheel, the right stick, its scrollbar), the problem
             // links in its content so they scroll with their lines.

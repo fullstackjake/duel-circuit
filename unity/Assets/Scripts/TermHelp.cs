@@ -11,6 +11,9 @@ namespace YgoCampaign.Game
     /// </summary>
     public static class TermTooltip
     {
+        /// <summary>The board's colours now (<see cref="BoardTheme"/>).</summary>
+        private static BoardTheme B => BoardTheme.Current;
+
         private const float Width = 400;
         private static RectTransform? _root;
         private static Text _title = null!, _body = null!;
@@ -68,7 +71,7 @@ namespace YgoCampaign.Game
             _root = Ui.Rect("TermTooltip", canvas);
             _root.anchorMin = _root.anchorMax = new Vector2(0.5f, 0.5f);
             _root.pivot = new Vector2(0, 1);
-            var bg = Ui.Image(_root, new Color(0.05f, 0.07f, 0.12f, 0.97f));
+            var bg = Ui.Image(_root, B.Compare.WithAlpha(0.97f)).Paint(t => t.Compare);
             bg.raycastTarget = false;
             var outline = _root.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0.55f, 0.78f, 1f, 0.55f);

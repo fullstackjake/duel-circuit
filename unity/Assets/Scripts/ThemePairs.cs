@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+
+namespace YgoCampaign.Game
+{
+    /// <summary>
+    /// The role pairs the shell screens draw, words or marks on a fill, with the contrast each needs
+    /// (docs/dev/PALETTES-DESIGN-2026-12-29.md, section 5). <c>-themecheck</c> works every one out in each palette and place.
+    /// A screen that draws a new pair adds its line here.
+    /// </summary>
+    public static class ThemePairs
+    {
+        /// <summary>WCAG AA: words 4.5:1, marks (frames, stripes, bars) 3:1.</summary>
+        public const float Words = 4.5f, Marks = 3f;
+        /// <summary>Ink black's main text is at most this on any fill: pure white on pure black glares on an OLED screen.</summary>
+        public const float InkTextMost = 16f;
+
+        public readonly struct Pair
+        {
+            public readonly string Role, On;
+            public readonly float Least;
+            /// <summary>The only place that draws it (null: both).</summary>
+            public readonly Place? Only;
+            public Pair(string role, string on, float least, Place? only = null) { Role = role; On = on; Least = least; Only = only; }
+        }
+
+        public static readonly IReadOnlyList<Pair> All = new[]
+        {
+            new Pair("Text", "Base", Words),
+            new Pair("Text", "Deep", Words),
+            new Pair("Text", "Panel", Words),
+            new Pair("Text", "PanelDeep", Words),
+            new Pair("Text", "Well", Words),
+            new Pair("Text", "Inset", Words),
+            new Pair("Text", "RowA", Words),
+            new Pair("Text", "RowB", Words),
+            new Pair("Text", "RowSelected", Words),
+            new Pair("Text", "RowWon", Words),
+            new Pair("Text", "RowChampion", Words),
+            new Pair("Text", "RowPlayable", Words),
+            new Pair("Text", "GoldWash", Words),
+            new Pair("Text", "Button", Words),
+            new Pair("Text", "ButtonOff", Words),
+            new Pair("Text", "TabOn", Words),
+            new Pair("Text", "Primary", Words),
+            new Pair("Text", "Chip", Words),
+            new Pair("Text", "ImportChip", Words),
+            new Pair("Text", "NoticeBar", Words),
+            new Pair("Text", "WarnBar", Words),
+            new Pair("Text", "Glass", Words),
+            new Pair("TextBright", "PanelDeep", Words),
+            new Pair("TextBright", "GlassSoft", Words),
+            new Pair("TextBody", "Panel", Words),
+            new Pair("TextBody", "RowA", Words),
+            new Pair("TextBody", "RowB", Words),
+            new Pair("TextBody", "RowWon", Words),
+            new Pair("TextSoft", "Base", Words),
+            new Pair("TextSoft", "Panel", Words),
+            new Pair("TextSoft", "PanelDeep", Words),
+            new Pair("TextSoft", "Well", Words),
+            new Pair("TextSoft", "Inset", Words),
+            new Pair("TextSoft", "GoldWash", Words),
+            new Pair("TextSoft", "RowA", Words),
+            new Pair("TextSoft", "RowB", Words),
+            new Pair("TextSoft", "RowSelected", Words),
+            new Pair("TextMuted", "Base", Words),
+            new Pair("TextMuted", "Deep", Words),
+            new Pair("TextMuted", "Panel", Words),
+            new Pair("TextMuted", "PanelDeep", Words),
+            new Pair("TextMuted", "Well", Words),
+            new Pair("TextMuted", "Placeholder", Words),
+            new Pair("TextMuted", "Locked", Words),
+            new Pair("TextMuted", "RowA", Words),
+            new Pair("TextMuted", "RowB", Words),
+            new Pair("TextMuted", "RowSelected", Words),
+            new Pair("TextFaint", "PanelDeep", Words),
+            new Pair("TextFaint", "Inset", Words),
+            new Pair("TextFaint", "GoldWash", Words),
+            new Pair("TextFaint", "RowA", Words),
+            new Pair("TextFaint", "RowB", Words),
+            new Pair("TextFaint", "RowSelected", Words),
+            new Pair("TextFaint", "RowWon", Words),
+            new Pair("TextFaint", "RowChampion", Words),
+            new Pair("TextFaint", "RowPlayable", Words),
+            new Pair("TextQuiet", "Panel", Words),
+            new Pair("TextQuiet", "PanelDeep", Words),
+            new Pair("TextQuiet", "Well", Words),
+            new Pair("TextQuiet", "Inset", Words),
+            new Pair("TextQuiet", "Locked", Words),
+            new Pair("TextQuiet", "RowA", Words),
+            new Pair("TextQuiet", "RowB", Words),
+            new Pair("TextQuiet", "RowSelected", Words),
+            new Pair("TextQuiet", "RowWon", Words),
+            new Pair("TextDim", "Base", Words),
+            new Pair("TextDim", "Deep", Words),
+            new Pair("TextDim", "Panel", Words),
+            new Pair("TextDim", "PanelDeep", Words),
+            new Pair("TextDim", "Well", Words),
+            new Pair("TextDim", "ButtonOff", Words),
+            new Pair("TextDim", "RowA", Words),
+            new Pair("TextDim", "RowB", Words),
+            new Pair("TextDim", "RowSelected", Words),
+            new Pair("TextDim", "RowWon", Words),
+            new Pair("TextDim", "RowPlayable", Words),
+            new Pair("Caption", "Base", Words),
+            new Pair("Caption", "Panel", Words),
+            new Pair("Caption", "PanelDeep", Words),
+            new Pair("Caption", "Inset", Words),
+            new Pair("OnAccent", "Highlight", Words),
+            new Pair("OnAccent", "Gold", Words),
+            new Pair("Deep", "Gold", Words),
+            new Pair("Deep", "Good", Words),
+            new Pair("Quote", "Deep", Words),
+            new Pair("Quote", "PanelDeep", Words),
+            new Pair("Intro", "RowA", Words),
+            new Pair("Intro", "RowWon", Words),
+            new Pair("Intro", "RowChampion", Words),
+            new Pair("Sign", "Base", Words),
+            new Pair("Sign", "Deep", Words),
+            new Pair("Sign", "Panel", Words),
+            new Pair("Sign", "PanelDeep", Words),
+            new Pair("Sign", "RowA", Words),
+            new Pair("Sign", "RowB", Words),
+            new Pair("Sign", "RowSelected", Words),
+            new Pair("Sign", "RowWon", Words),
+            new Pair("Gold", "Base", Words),
+            new Pair("Gold", "Deep", Words),
+            new Pair("Gold", "Panel", Words),
+            new Pair("Gold", "PanelDeep", Words),
+            new Pair("Gold", "Well", Words),
+            new Pair("Gold", "Inset", Words),
+            new Pair("Gold", "RowA", Words),
+            new Pair("Gold", "RowB", Words),
+            new Pair("Gold", "RowSelected", Words),
+            new Pair("Gold", "RowWon", Words),
+            new Pair("Gold", "RowChampion", Words),
+            new Pair("Gold", "RowPlayable", Words),
+            new Pair("Gold", "GoldWash", Words),
+            new Pair("Gold", "Placeholder", Words),
+            new Pair("GoldSoft", "Base", Words),
+            new Pair("GoldSoft", "Panel", Words),
+            new Pair("GoldSoft", "GlassSoft", Words),
+            new Pair("GoldSoft", "Unlock", Words),
+            new Pair("LibraryGold", "Panel", Words),
+            new Pair("LibraryGold", "Base", Words),
+            new Pair("Good", "Panel", Words),
+            new Pair("Good", "PanelDeep", Words),
+            new Pair("Good", "PipOn", Words),
+            new Pair("Good", "ButtonDone", Words),
+            new Pair("Good", "RowA", Words),
+            new Pair("Good", "RowB", Words),
+            new Pair("Good", "RowSelected", Words),
+            new Pair("Good", "RowWon", Words),
+            new Pair("Good", "RowPlayable", Words),
+            new Pair("Warn", "Panel", Words),
+            new Pair("Warn", "WarnBar", Words),
+            new Pair("Warn", "RowA", Words),
+            new Pair("Warn", "RowB", Words),
+            new Pair("Warn", "RowSelected", Words),
+            new Pair("Bad", "Deep", Words),
+            new Pair("Bad", "Panel", Words),
+            new Pair("BadStrong", "Base", Words),
+            new Pair("BadStrong", "RowA", Words),
+            new Pair("BadStrong", "RowB", Words),
+            new Pair("BadStrong", "RowSelected", Words),
+            new Pair("BadWarm", "Deep", Words),
+            new Pair("Info", "PanelDeep", Words),
+            new Pair("InfoSoft", "Base", Words),
+            new Pair("InfoSoft", "Inset", Words),
+            new Pair("Violet", "RowA", Words),
+            new Pair("Violet", "RowChampion", Words),
+            new Pair("VioletSoft", "PanelDeep", Words),
+            new Pair("Import", "RowA", Words),
+            new Pair("Import", "RowB", Words),
+            new Pair("Highlight", "Base", Marks),
+            new Pair("Highlight", "Panel", Marks),
+            new Pair("Highlight", "RowSelected", Marks),
+            new Pair("Focus", "Base", Marks),
+            new Pair("Focus", "Panel", Marks),
+            new Pair("CardFocus", "Base", Marks),
+            new Pair("Brass", "PanelDeep", Marks),
+            new Pair("GoodStripe", "PanelDeep", Marks),
+            new Pair("Meter", "Well", Marks),
+            new Pair("Meter", "PanelDeep", Marks),
+            new Pair("Primary", "Base", Marks),
+            new Pair("Primary", "PanelDeep", Marks),
+        };
+
+        /// <summary>
+        /// Classic's pairs under their threshold. Classic changes no pixel, so they are named here; the check fails if one is
+        /// missing and if one starts to pass. Ink black has none.
+        /// </summary>
+        public static readonly IReadOnlyList<(Place place, string role, string on)> ClassicExempt = new[]
+        {
+            (Place.MainStreet, "Text", "ImportChip"),
+            (Place.MainStreet, "TextQuiet", "Locked"),
+            (Place.MainStreet, "TextDim", "RowSelected"),
+            (Place.MainStreet, "BadStrong", "Base"),
+            (Place.MainStreet, "BadStrong", "RowA"),
+            (Place.MainStreet, "BadStrong", "RowB"),
+            (Place.MainStreet, "BadStrong", "RowSelected"),
+            (Place.MainStreet, "Focus", "Panel"),
+            (Place.BackAlley, "Text", "Primary"),
+            (Place.BackAlley, "Text", "ImportChip"),
+            (Place.BackAlley, "TextQuiet", "Locked"),
+            (Place.BackAlley, "TextQuiet", "RowSelected"),
+            (Place.BackAlley, "TextDim", "RowSelected"),
+            (Place.BackAlley, "TextDim", "RowWon"),
+            (Place.BackAlley, "TextDim", "RowPlayable"),
+            (Place.BackAlley, "Sign", "RowSelected"),
+            (Place.BackAlley, "BadStrong", "RowA"),
+            (Place.BackAlley, "BadStrong", "RowB"),
+            (Place.BackAlley, "BadStrong", "RowSelected"),
+        };
+
+        /// <summary>A role's color by its name (the property's).</summary>
+        public static UnityEngine.Color Of(UiTheme theme, string role) =>
+            typeof(UiTheme).GetProperty(role)?.GetValue(theme) is UnityEngine.Color c ? c : throw new ArgumentException($"UiTheme has no color role {role}");
+    }
+}

@@ -403,7 +403,7 @@ namespace YgoCampaign.Game
             ControllerBindings.Persist = false;
             ControllerBindings.Reload();
             CampaignScreen.HoldRoadInvite = true;
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             if (_title.IsOpen) { _title.DebugPress(); yield return new WaitForSecondsRealtime(0.5f); }
             Debug.Log($"pad check: window {Screen.width}x{Screen.height}");
             // No card pictures in this run's screenshots, whatever -pics / -hdpics say or this machine has: an empty folder

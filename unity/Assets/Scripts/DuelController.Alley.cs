@@ -77,7 +77,7 @@ namespace YgoCampaign.Game
         /// <summary>The van from the alley map: Moth's sold anything off the rail first; its first visit plays "fence" before it opens.</summary>
         private void OpenVan()
         {
-            UiTheme.Current = UiTheme.BackAlley;
+            UiTheme.Place = Place.BackAlley;
             _campaign.TickAlleyRail();
             PlayStory(new[] { BackAlley.FenceEvent }, "", () => _van.Open());
         }
@@ -85,7 +85,7 @@ namespace YgoCampaign.Game
         /// <summary>Main street's screens (the shop, the Recipe Book, the guests, the lessons, the menu) open in its theme.</summary>
         private static void MainStreetTheme()
         {
-            if (UiTheme.Current != UiTheme.MainStreet) UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
         }
 
         private AlleyTable? AlleyTableAt(int table) =>
@@ -102,7 +102,7 @@ namespace YgoCampaign.Game
             var ctx = _campaign.AlleyContext;
             var t = AlleyTableAt(table);
             if (profile == null || ctx == null || t == null) { _campaignScreen.Open(); return; }
-            UiTheme.Current = UiTheme.BackAlley;
+            UiTheme.Place = Place.BackAlley;
             var data = _campaign.AlleyData;
             var o = encore != null ? BackAlley.Encore(profile, data, table, encore, ctx) : _campaign.AlleySeat(table, BackAlley.NextSeat(profile, data, table));
             _campaign.Save();
@@ -314,7 +314,7 @@ namespace YgoCampaign.Game
             var profile = _campaign.Profile!;
             int at = _orvelChoices.IndexOf(_orvelPick);
             var chip = Ui.Box(root, 110, 760, 720, 64);
-            Ui.Image(chip, T.Well);
+            Ui.Well(chip, T.Well);
             Ui.Image(Ui.Box(chip, 0, 0, 4, 64), T.Highlight).raycastTarget = false;
             var text = Ui.Text(Ui.Box(chip, 16, 4, 540, 56),
                 $"YOUR CARD   <b>{_campaign.CopyText(_orvelPick)}</b>  ·  <color={T.GoldHex}>{profile.Collection.Value(_orvelPick):N0} DP</color>\n"
@@ -539,7 +539,7 @@ namespace YgoCampaign.Game
             string capLine, Stake? stake, CardCopy? yours, List<CampaignState.QueuedStory> story)
         {
             // (The queued scenes, taken off the queue, are this screen's to play.)
-            UiTheme.Current = UiTheme.BackAlley;
+            UiTheme.Place = Place.BackAlley;
             var T = UiTheme.Current;
             var profile = _campaign.Profile!;
             var t = AlleyTableAt(table)!;

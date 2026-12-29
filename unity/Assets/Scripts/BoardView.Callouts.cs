@@ -187,7 +187,7 @@ namespace YgoCampaign.Game
             group.alpha = 0;
             var owner = OwnerColor(player);
             // Opaque: a callout sliding over another (or over the chain panel) never lets the text under it show through.
-            Ui.Image(rt, new Color(0.04f, 0.06f, 0.1f, 1f)).raycastTarget = false;
+            Ui.Image(rt, B.Callout).Paint(t => t.Callout).raycastTarget = false;
             var edge = rt.gameObject.AddComponent<Outline>();
             edge.effectColor = new Color(owner.r, owner.g, owner.b, 0.55f);
             edge.effectDistance = new Vector2(1.5f, -1.5f);
@@ -203,13 +203,13 @@ namespace YgoCampaign.Game
             Typography.Strong(num);
             // Whose play it is in words too, under its number (the stripe's color isn't the only sign). 54 wide: a first name
             // of 8 letters shows whole (JAK-127); a longer one is already cut to 7 and "…" by OwnerTags.Short.
-            FitTag(Ui.Text(TopLeft(rt, "Who", 6, 55, 44 + WhoWiden, 18), OwnerTag(player), TextRole.Caption, new Color(0.8f, 0.84f, 0.92f)));
+            FitTag(Ui.Text(TopLeft(rt, "Who", 6, 55, 44 + WhoWiden, 18), OwnerTag(player), TextRole.Caption, B.TextOwner).Paint(t => t.TextOwner));
 
             var thumb = TopLeft(rt, "Art", 50 + WhoWiden, 12, 48, 70);
             // The picture, else the plain card's thumb.
             CardFace.Draw(thumb.gameObject.AddComponent<RawImage>(), code, info, new Vector2(48, 70));
 
-            var name = Ui.Text(TopLeft(rt, "Name", TextLeft, 8, textW, 30), info.Name, TextRole.Subhead, Color.white, TextAnchor.MiddleLeft);
+            var name = Ui.Text(TopLeft(rt, "Name", TextLeft, 8, textW, 30), info.Name, TextRole.Subhead, B.Text, TextAnchor.MiddleLeft).Paint(t => t.Text);
             Typography.Strong(name);
             name.resizeTextForBestFit = true;
             name.resizeTextMinSize = UiTheme.Floor;
@@ -220,7 +220,7 @@ namespace YgoCampaign.Game
                 var what = Ui.Text(TopLeft(rt, "Effect", TextLeft, 38, textW, summaryTwoLines ? 36 : 18), summary, TextRole.Caption, Ui.Hex("#9FD8FF"), TextAnchor.MiddleLeft);
                 Typography.Italic(what);
             }
-            var body = Ui.Text(TopLeft(rt, "Text", TextLeft, textTop, textW, textH), text, TextRole.Small, new Color(0.86f, 0.89f, 0.95f), TextAnchor.UpperLeft);
+            var body = Ui.Text(TopLeft(rt, "Text", TextLeft, textTop, textW, textH), text, TextRole.Small, B.TextBody, TextAnchor.UpperLeft).Paint(t => t.TextBody);
             body.resizeTextForBestFit = true;
             body.resizeTextMinSize = UiTheme.Floor;
             body.resizeTextMaxSize = UiTheme.Size(TextRole.Small);

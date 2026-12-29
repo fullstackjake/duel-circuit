@@ -125,7 +125,7 @@ namespace YgoCampaign.Game
             Ui.Clickable((RectTransform)Ui.Image(scrim, T.Scrim.WithAlpha(0.75f)).transform, () => spec.Close());
             var panel = Ui.Box(root, 460, (1080 - height) / 2, 1000, height);
             _box = panel;
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             Line(panel, 28, 22, 600, 20, "FIND IN PACKS", TextRole.Caption, T.Caption);
             Line(panel, 28, 42, 640, 40, spec.CardName, TextRole.Heading, T.Text, strong: true);

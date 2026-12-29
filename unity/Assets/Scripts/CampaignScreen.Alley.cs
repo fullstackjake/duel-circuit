@@ -212,7 +212,7 @@ namespace YgoCampaign.Game
                 // Back up the stairs: main street again, the whole screen with it.
                 _alleyView = false;
                 _libraryView = false;
-                UiTheme.Current = UiTheme.MainStreet;
+                UiTheme.Place = Place.MainStreet;
                 Open();
                 FadeIn();
                 if (d == District.Library) ShowMainStreetDistrict(true);
@@ -584,7 +584,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var box = Ui.Box(row, x, y, size, size);
-            Ui.Image(box, T.Well);
+            Ui.Well(box, T.Well);
             box.gameObject.AddComponent<RectMask2D>();
             // A headliner, an authored seat (Orvel) or Penny with a portrait shows it.
             if ((o.IsHeadliner || o.Kind == "authored" || o.Character == BackAlley.PennyId) && Portraits.Place(box, o.Character)) return;
@@ -1152,7 +1152,7 @@ namespace YgoCampaign.Game
             var shown = pages[_unlistedPage];
             UnlistedPageShown = shown;
             var face = Ui.Box(_detail, 336, 100, 110, 110);
-            Ui.Image(face, T.Well);
+            Ui.Well(face, T.Well);
             // A headliner's or an authored deck's owner shows a portrait if there is one; a regular stays hooded.
             var who = shown.Key.StartsWith("hl:") ? shown.Key.Substring(3) : shown.Key == Unlisted.PennyKey ? BackAlley.PennyId
                 : shown.Kind == "authored" ? data.Tables.SelectMany(t => t.Seats).FirstOrDefault(seat => seat.Deck == shown.Base)?.Character ?? "" : "";

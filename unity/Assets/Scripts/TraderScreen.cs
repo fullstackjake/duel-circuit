@@ -62,12 +62,22 @@ namespace YgoCampaign.Game
             _rules == null && !_state.Profile!.EraLimited && (CardFoil.Printings?.FirstYear(info.Code, info.Alias) ?? 0) > ShopYear;
         private static string AheadTag => UiTheme.Current.Paint("ahead of your band", UiTheme.Current.Warn);
 
+        private readonly PaletteRebuild _palette = new PaletteRebuild();
+
+        /// <summary>Before an opening: built again when the player picked another palette since (<see cref="PaletteRebuild"/>).</summary>
+        private void Fresh()
+        {
+            if (IsOpen || !_palette.Stale()) return;
+            PaletteRebuild.Forget(this, _root);
+            Build();
+        }
+
         private void Build()
         {
             var T = UiTheme.Current;
             _root = Ui.Overlay(transform, "Trader", 15);
             Ui.Image(_root, T.Base);
-            Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), T.Deep);
+            Ui.TopBar(Ui.Box(_root, 0, 0, 1920, 90), T.Deep);
             _title = Ui.Text(Ui.Box(_root, 40, 0, 400, 90), "CARD TRADER", TextRole.Title, T.Sign, TextAnchor.MiddleLeft);
             Typography.Strong(_title);
             _header = Ui.Text(Ui.Box(_root, 380, 0, 780, 90), "", TextRole.Subhead, T.GoldSoft, TextAnchor.MiddleLeft);
@@ -83,7 +93,7 @@ namespace YgoCampaign.Game
             _pageLabel = Ui.Text(Ui.Box(_root, 190, 950, 480, 40), "", TextRole.Small, T.Text);
             Ui.BoxButton(_root, 720, 950, 140, 40, "Next >", () => { _page++; ShowList(); }, TextRole.Label);
             _detail = Ui.Box(_root, 900, 110, 980, 880);
-            Ui.Image(_detail, T.Panel);
+            Ui.Pane(_detail, T.Panel);
             _status = Ui.Text(Ui.Box(_root, 40, 1010, 1840, 50), "", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             _status.supportRichText = true;
         }
@@ -93,6 +103,7 @@ namespace YgoCampaign.Game
         /// <summary>The trader under a Library cup's rules (<paramref name="cup"/> its name), or the shop's (null).</summary>
         public void Open(FormatRules? rules, string cup)
         {
+            Fresh();
             _root.gameObject.SetActive(true);
             _root.SetAsLastSibling();
             _page = 0;
@@ -271,7 +282,7 @@ namespace YgoCampaign.Game
             var profile = _state.Profile!;
             var printings = CardFoil.Printings;
             var face = Ui.Box(_detail, 30, 30, 300, 438);
-            Ui.Image(face, T.Well);
+            Ui.Well(face, T.Well);
             CardFace.Draw(Ui.Stretched("Art", face, Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>(), info.Code, info, new Vector2(300, 438));
             Typography.Strong(Ui.Text(Ui.Box(_detail, 360, 30, 590, 44), info.Name, TextRole.Heading, T.Text, TextAnchor.MiddleLeft));
             int year = printings?.FirstYear(info.Code, info.Alias) ?? 0;

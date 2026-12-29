@@ -226,7 +226,7 @@ namespace YgoCampaign.Game
                 {
                     var cr = Ui.Box(content, 28, y, 712, 32);
                     cr.name = "Copy";
-                    Ui.Image(cr, T.Well);
+                    Ui.Well(cr, T.Well);
                     var flags = (c.AtDesk ? $"<color={T.WarnHex}> · at the desk</color>" : "")
                         + (_pickedIn.TryGetValue(c.Id, out var pd) && pd.Count > 0 ? $"<color={T.InfoHex}> · picked in {pd[0]}</color>" : "")
                         + (c.Paid == 0 ? $"<color={T.TextDimHex}> · gift</color>" : "")
@@ -407,7 +407,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var face = Ui.Box(_panel, x, y, 260, 379);
-            Ui.Image(face, T.Well).raycastTarget = false;
+            Ui.Well(face, T.Well).raycastTarget = false;
             if (!sealedOne)
             {
                 Stitch(face, 260, 379, T.TextDim.WithAlpha(0.35f), 0);
@@ -495,7 +495,7 @@ namespace YgoCampaign.Game
             if (!p.NoArchetype)
             {
                 var bar = Ui.Box(_panel, 20, 114, 360, 8);
-                Ui.Image(bar, T.Well).raycastTarget = false;
+                Ui.Well(bar, T.Well).raycastTarget = false;
                 float frac = p.ThemeTotal == 0 ? 0 : (float)p.ThemeOwned / p.ThemeTotal;
                 Ui.Image(Ui.Box(bar, 0, 0, 360 * frac, 8), frac >= 1 ? T.Good : T.Meter).raycastTarget = false;
                 var only = Ui.BoxButton(_panel, 20, 140, 220, 40, "Show only this theme", () => SetArchetype(p.ThemeCode), TextRole.Label);
@@ -566,7 +566,7 @@ namespace YgoCampaign.Game
                 uint code = list[at];
                 var tile = Ui.Box(_panel, 20 + 188 * (i % 4), 88 + 196 * (i / 4), 176, 190);
                 tile.name = "RelatedTile";
-                Ui.Image(tile, T.Panel); // opaque: the cursor's gold frame shows round it, not through it
+                Ui.Pane(tile, T.Panel); // opaque: the cursor's gold frame shows round it, not through it
                 var cardBox = Ui.Box(tile, 36, 0, 104, 152);
                 var info = Info(code);
                 bool owns = Collection.Owns(code);
@@ -586,7 +586,7 @@ namespace YgoCampaign.Game
                 }
                 else if (onSale)
                 {
-                    Ui.Image(cardBox, T.Well).raycastTarget = false;
+                    Ui.Well(cardBox, T.Well).raycastTarget = false;
                     Stitch(cardBox, 104, 152, T.TextDim.WithAlpha(0.35f), 0);
                     Ui.Image(Ui.Box(cardBox, 1, 1, 3, 150), PlainCards.KindColor(info).WithAlpha(0.7f)).raycastTarget = false;
                     var label = _themeByName.Values.SelectMany(c => c.Slots).FirstOrDefault(s => s.Code == code)?.Number ?? "";
@@ -596,7 +596,7 @@ namespace YgoCampaign.Game
                 }
                 else
                 {
-                    Ui.Image(cardBox, T.Well).raycastTarget = false;
+                    Ui.Well(cardBox, T.Well).raycastTarget = false;
                     Line(cardBox, 0, 56, 104, 40, "?", TextRole.Heading, T.TextDim, TextAnchor.MiddleCenter);
                     Line(tile, 0, 156, 176, 20, "Not in the shop yet", TextRole.Small, T.TextDim, TextAnchor.MiddleCenter);
                     Line(tile, 0, 176, 176, 14, "Sealed", TextRole.Caption, T.TextDim, TextAnchor.MiddleCenter);

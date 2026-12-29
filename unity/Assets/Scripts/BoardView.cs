@@ -301,7 +301,7 @@ namespace YgoCampaign.Game
             panel.localScale = Vector3.one * ChainPanelScale;
             panel.anchoredPosition = new Vector2(-ColumnMargin + _columnDodge, -(_chainY < 0 ? CalloutTop() : _chainY));
             // Opaque, the panel and its rows: nothing under them (a callout sliding by, the board) shows through.
-            Ui.Image(panel, new Color(0.04f, 0.06f, 0.1f, 1f)).raycastTarget = false;
+            Ui.Image(panel, B.Callout).Paint(t => t.Callout).Edge(t => t.PaneEdge).raycastTarget = false;
             var head = Ui.Text(Ui.Placed("Head", panel, Vector2.zero, new Vector2(width - 16, 24)),
                 $"CHAIN  <color=#8A93A6><size=14>resolves top to bottom</size></color>", TextRole.Caption, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
             head.supportRichText = true;
@@ -312,11 +312,11 @@ namespace YgoCampaign.Game
                 var l = ordered[i];
                 var row = Ui.Placed($"Link{l.Number}", panel, Vector2.zero, new Vector2(width - 8, rowH - gap));
                 bool resolving = l.State == LinkState.Resolving;
-                Ui.Image(row, resolving ? new Color(0.25f, 0.2f, 0.06f, 1f) : new Color(0.1f, 0.13f, 0.2f, 1f)).raycastTarget = false;
+                Ui.Image(row, resolving ? new Color(0.25f, 0.2f, 0.06f, 1f) : B.Raised).Paint(t => t.Raised).raycastTarget = false;
                 var info = _cards.Get(l.Code);
                 bool negated = l.State == LinkState.Negated || l.State == LinkState.EffectNegated;
                 // The line under the name at Small (16): one line, else two or three (the row grows), trimmed to fit.
-                var sub = Ui.Text(Ui.Placed("Line", row, Vector2.zero, new Vector2(textW, 18)), "", TextRole.Caption, new Color(0.78f, 0.82f, 0.9f), TextAnchor.MiddleLeft);
+                var sub = Ui.Text(Ui.Placed("Line", row, Vector2.zero, new Vector2(textW, 18)), "", TextRole.Caption, B.TextSoft, TextAnchor.MiddleLeft).Paint(t => t.TextSoft);
                 sub.raycastTarget = false;
                 var (lineText, lineSize, lineCount) = FitChainLine(sub, lines[i].text, lines[i].targets, textW);
                 sub.text = lineText;
@@ -335,7 +335,7 @@ namespace YgoCampaign.Game
                 Typography.Strong(num);
                 num.raycastTarget = false;
                 // Whose link it is in words too, under its number (the stripe's color isn't the only sign).
-                var who = Ui.Text(Ui.Placed("Who", row, new Vector2(-(width - 8) / 2 + 21 + widen / 2 + whoShift, -14), new Vector2(42 + widen, 17)), OwnerTag(l.Controller), TextRole.Caption, new Color(0.8f, 0.84f, 0.92f));
+                var who = Ui.Text(Ui.Placed("Who", row, new Vector2(-(width - 8) / 2 + 21 + widen / 2 + whoShift, -14), new Vector2(42 + widen, 17)), OwnerTag(l.Controller), TextRole.Caption, B.TextOwner).Paint(t => t.TextOwner);
                 // A name when watching ("SHEPHERD"): the owner tags' own recipe (condensed, to the floor, then "…"), as in the
                 // callout's box; the bold face cut 8-letter tags at 1920x1080 even in the wider box (JAK-127). `narrowwho`: as it was.
                 if (DebugStage1Mutant == "narrowwho")
@@ -357,7 +357,7 @@ namespace YgoCampaign.Game
                 else Ui.Image(thumb, CardView.BackFill).raycastTarget = false;
                 // The name on one line: Small, a size down to the floor, then shortened with "…" (never a second, cut-off line).
                 var name = Ui.Text(Ui.Placed("Name", row, new Vector2(7, inner / 2 - 13), new Vector2(textW, 20)), info?.Name ?? "a card", TextRole.Caption,
-                    negated ? new Color(1, 1, 1, 0.45f) : Color.white, TextAnchor.MiddleLeft);
+                    negated ? new Color(1, 1, 1, 0.45f) : B.Text, TextAnchor.MiddleLeft).Paint(t => t.Text);
                 Typography.Strong(name);
                 name.raycastTarget = false;
                 (name.text, name.fontSize) = FitOneLine(name, name.text, textW, UiTheme.Size(TextRole.Small), UiTheme.Floor);
@@ -714,7 +714,7 @@ namespace YgoCampaign.Game
             {
                 float k = Mathf.Clamp01(left / 2.8f);
                 var kind = _moodKind[player];
-                var color = kind is "summon" or "strike" or "combo" ? new Color(1f, 0.82f, 0.3f) : new Color(1f, 0.15f, 0.15f);
+                var color = kind is "summon" or "strike" or "combo" ? new Color(1f, 0.82f, 0.3f) : B.PlateHurtGlow;
                 float flash = kind is "hit" or "fizzle" ? k * k : 0.5f * k * (0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 8));
                 mood.color = new Color(color.r, color.g, color.b, calm ? 0 : 0.45f * flash);
                 if (portrait != null)
@@ -729,7 +729,7 @@ namespace YgoCampaign.Game
             else
             {
                 float beat = danger && !calm ? Mathf.Pow(Mathf.Max(0, Mathf.Sin(Time.unscaledTime * 6.5f)), 6) : 0;
-                mood.color = new Color(1f, 0.1f, 0.1f, danger ? 0.12f + 0.2f * beat : 0);
+                mood.color = B.PlateDangerPulse.WithAlpha(danger ? 0.12f + 0.2f * beat : 0);
                 if (portrait != null)
                 {
                     // Back to their resting face: desperate while in danger (if there's art for it), else normal.
@@ -885,10 +885,10 @@ namespace YgoCampaign.Game
             CloseMoments();
             var root = Ui.Stretched("Moments", _field, Vector2.zero, Vector2.one);
             _momentsPanel = root;
-            Ui.Clickable((RectTransform)Ui.Image(root, new Color(0, 0, 0, 0.7f)).transform, CloseMoments);
+            Ui.Clickable((RectTransform)Ui.Image(root, B.Scrim.WithAlpha(0.7f)).Paint(t => t.Scrim).transform, CloseMoments);
             var panel = Ui.Placed("Panel", root, Vector2.zero, new Vector2(900, 900));
-            Ui.Image(panel, Ui.Hex("#161B27"));
-            Typography.Strong(Ui.Text(Ui.Placed("Title", panel, new Vector2(-150, 420), new Vector2(560, 40)), "KEY MOMENTS", TextRole.Heading, Color.white, TextAnchor.MiddleLeft));
+            Ui.Image(panel, B.Modal).Paint(t => t.Modal).Edge(t => t.PaneEdge);
+            Typography.Strong(Ui.Text(Ui.Placed("Title", panel, new Vector2(-150, 420), new Vector2(560, 40)), "KEY MOMENTS", TextRole.Heading, B.Text, TextAnchor.MiddleLeft).Paint(t => t.Text));
             Ui.Button(panel, "Close", new Vector2(370, 420), new Vector2(110, 38), CloseMoments);
             SizedLabel(Ui.Text(Ui.Placed("Hint", panel, new Vector2(0, 388), new Vector2(840, 24)),
                 "Click a moment to jump to just before it; press Pause / Step or wait to see it happen.", TextRole.Caption, new Color(0.75f, 0.78f, 0.86f), TextAnchor.MiddleLeft), TextRole.Caption, "Hint moments");
@@ -909,7 +909,8 @@ namespace YgoCampaign.Game
             void Row(string text, int tick, Color color, bool heading, bool here)
             {
                 var row = Ui.Box(list, heading ? 0 : 24, y, heading ? 860 : 836, heading ? 38 : 32);
-                Ui.Image(row, here ? Ui.Hex("#2E3A55") : heading ? Ui.Hex("#1E2535") : new Color(0, 0, 0, 0.001f));
+                Ui.Image(row, here ? B.RowHere : heading ? B.Heading : new Color(0, 0, 0, 0.001f)).Paint(t => here ? t.RowHere : t.Heading)
+                    .Edge(t => here ? t.RowHereBar : Color.clear, EdgeSides.Left, 4);
                 var t = Ui.Text(row, text, heading ? TextRole.Small : TextRole.Caption, color, TextAnchor.MiddleLeft);
                 t.supportRichText = true;
                 t.rectTransform.offsetMin = new Vector2(12, 0);
@@ -927,7 +928,7 @@ namespace YgoCampaign.Game
                     Ygo.Engine.Replays.MomentKind.Chain => ("⛓ ", Ui.Hex("#9FD8FF")),
                     Ygo.Engine.Replays.MomentKind.Hit => ("✦ ", Ui.Hex("#FF8A8A")),
                     Ygo.Engine.Replays.MomentKind.Summon => ("★ ", Ui.Hex("#FFE38A")),
-                    _ => ("■ ", Color.white),
+                    _ => ("■ ", B.Text),
                 };
                 Row(icon + m.Text + (lesson ? "   <b>← the lesson's key turn</b>" : ""), m.Tick, color, m.Kind == Ygo.Engine.Replays.MomentKind.Turn, false);
             }
@@ -1080,18 +1081,18 @@ namespace YgoCampaign.Game
 #endif
             }
 
-            Ui.Image(Ui.Stretched("Background", canvas, Vector2.zero, Vector2.one), Ui.Hex("#14171F"));
+            Ui.Image(Ui.Stretched("Background", canvas, Vector2.zero, Vector2.one), B.Ground).Paint(t => t.Ground);
 
             // Left 72%: the mat. Right 28%: info, log, controls.
             _field = Ui.Stretched("Field", canvas, new Vector2(0, 0), new Vector2(0.72f, 0.955f));
             var side = Ui.Stretched("Side", canvas, new Vector2(0.72f, 0), new Vector2(1, 1));
             _side = side;
-            _sideBg = Ui.Image(side, Ui.Hex("#1B1F2A"));
+            _sideBg = Ui.Image(side, B.Side).Paint(t => t.Side).Edge(t => t.PaneEdge);
 
             var headerRt = Ui.Stretched("Header", canvas, new Vector2(0, 0.955f), new Vector2(0.72f, 1));
             _headerRt = headerRt;
-            Ui.Image(headerRt, Ui.Hex("#0F1117"));
-            _header = Ui.Text(headerRt, "", TextRole.Subhead, Color.white);
+            Ui.Image(headerRt, B.Header).Paint(t => t.Header);
+            _header = Ui.Text(headerRt, "", TextRole.Subhead, B.Text).Paint(t => t.Text);
             var menuButton = Ui.Button(headerRt, "", new Vector2(-620, 0), new Vector2(46, 38), () => MenuClicked?.Invoke());
             menuButton.name = "Menu";
             var menuIcon = Ui.Placed("Icon", (RectTransform)menuButton.transform, Vector2.zero, new Vector2(24, 24)).gameObject.AddComponent<RawImage>();
@@ -1123,7 +1124,7 @@ namespace YgoCampaign.Game
             _phaseHalo.raycastTarget = false;
             var phaseCore = Ui.Placed("Core", phaseRt, Vector2.zero, new Vector2(112, 112)).gameObject.AddComponent<RawImage>();
             phaseCore.texture = BoardFx.Textures.Glow;
-            phaseCore.color = new Color(0.03f, 0.06f, 0.14f, 1);
+            phaseCore.Paint(t => t.PhaseCore).color = B.PhaseCore;
             phaseCore.raycastTarget = false;
             _phaseDisc = Ui.Stretched("Ring", phaseRt, Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
             _phaseDisc.texture = BoardFx.Textures.Ring;
@@ -1132,20 +1133,20 @@ namespace YgoCampaign.Game
             innerRing.texture = BoardFx.Textures.Ring;
             innerRing.color = new Color(1, 1, 1, 0.35f);
             innerRing.raycastTarget = false;
-            _phaseLabel = Typography.Hero(Typography.Counter(Ui.Text(Ui.Stretched("Label", phaseRt, Vector2.zero, Vector2.one), "", 20, Color.white)));
+            _phaseLabel = Typography.Hero(Typography.Counter(Ui.Text(Ui.Stretched("Label", phaseRt, Vector2.zero, Vector2.one), "", 20, B.Text).Paint(t => t.Text)));
             _phaseLabel.supportRichText = true;
             Ui.Clickable(phaseRt, OpenPhasePicker);
 
             // Chain prompts (Master Duel's Auto / On / Off): under the phase button, with what it means.
             // Under your Banished pile, beside the Deck (that slot is empty): clear of the pile and the phase disc.
             var responses = Ui.Placed("Responses", _field, new Vector2(Column * 4 + 6, -2 * Row - 6), new Vector2(150, 60));
-            _responsesBg = Ui.Image(responses, new Color(0.06f, 0.08f, 0.13f, 0.9f));
+            _responsesBg = Ui.Image(responses, B.Pane.WithAlpha(0.9f)).Paint(t => t.Pane);
             var edge = responses.gameObject.AddComponent<Outline>();
             edge.effectColor = new Color(1f, 0.79f, 0.25f, 0.6f);
             edge.effectDistance = new Vector2(1, -1);
-            _responsesLabel = Ui.Text(Ui.Placed("Mode", responses, new Vector2(0, 14), new Vector2(146, 26)), "", TextRole.Small, Color.white);
+            _responsesLabel = Ui.Text(Ui.Placed("Mode", responses, new Vector2(0, 14), new Vector2(146, 26)), "", TextRole.Small, B.Text).Paint(t => t.Text);
             _responsesLabel.supportRichText = true;
-            _responsesHelp = Ui.Text(Ui.Placed("Help", responses, new Vector2(0, -14), new Vector2(146, 26)), "", TextRole.Caption, new Color(0.78f, 0.82f, 0.9f));
+            _responsesHelp = Ui.Text(Ui.Placed("Help", responses, new Vector2(0, -14), new Vector2(146, 26)), "", TextRole.Caption, B.TextSoft).Paint(t => t.TextSoft);
             _responsesHelp.resizeTextForBestFit = true;
             _responsesHelp.resizeTextMinSize = UiTheme.Floor;
             _responsesHelp.resizeTextMaxSize = UiTheme.Size(TextRole.Caption);
@@ -1153,18 +1154,18 @@ namespace YgoCampaign.Game
             _responsesRoot = responses.gameObject;
             // Watching (replays, bot duels): whose hands show, in the same place.
             var hands = Ui.Placed("Hands", _field, new Vector2(580, 130), new Vector2(150, 54));
-            Ui.Image(hands, new Color(0.06f, 0.08f, 0.13f, 0.9f));
+            Ui.Image(hands, B.Pane.WithAlpha(0.9f)).Paint(t => t.Pane);
             var handsEdge = hands.gameObject.AddComponent<Outline>();
             handsEdge.effectColor = new Color(0.37f, 0.88f, 1f, 0.6f);
             handsEdge.effectDistance = new Vector2(1, -1);
-            _handsLabel = Ui.Text(Ui.Placed("Mode", hands, new Vector2(0, 11), new Vector2(146, 26)), "", TextRole.Small, Color.white);
+            _handsLabel = Ui.Text(Ui.Placed("Mode", hands, new Vector2(0, 11), new Vector2(146, 26)), "", TextRole.Small, B.Text).Paint(t => t.Text);
             _handsLabel.supportRichText = true;
-            Ui.Text(Ui.Placed("Help", hands, new Vector2(0, -13), new Vector2(146, 24)), "click to change", TextRole.Caption, new Color(0.78f, 0.82f, 0.9f));
+            Ui.Text(Ui.Placed("Help", hands, new Vector2(0, -13), new Vector2(146, 24)), "click to change", TextRole.Caption, B.TextSoft).Paint(t => t.TextSoft);
             Ui.Clickable(hands, () => { Sounds.Play("click"); CycleHands(); });
             _handsRoot = hands.gameObject;
             DrawHands();
             // While you wait: who the game is waiting on (the opponent, or effects resolving), never blank.
-            _waiting = Ui.Text(Ui.Placed("Waiting", _field, new Vector2(Column * 4 + 18, -2 * Row - 50), new Vector2(220, 24)), "", TextRole.Small, new Color(0.85f, 0.88f, 0.95f));
+            _waiting = Ui.Text(Ui.Placed("Waiting", _field, new Vector2(Column * 4 + 18, -2 * Row - 50), new Vector2(220, 24)), "", TextRole.Small, B.TextWaiting).Paint(t => t.TextWaiting);
             Typography.Italic(_waiting);
             _waiting.raycastTarget = true;
             _waiting.supportRichText = true;
@@ -1182,7 +1183,7 @@ namespace YgoCampaign.Game
 
             // Campaign: where this duel sits (circuit, match) in place of the picker.
             var titleRt = Ui.Stretched("CampaignTitle", side, new Vector2(0, 0.93f), new Vector2(1, 1));
-            Ui.Image(titleRt, Ui.Hex("#161A23"));
+            Ui.Image(titleRt, B.TitleStrip).Paint(t => t.TitleStrip).Edge(t => t.PaneEdge);
             _campaignTitle = Ui.Text(titleRt, "", TextRole.Body, Ui.Hex("#FFC940"));
             _campaignTitle.supportRichText = true;
             _campaignTitleRoot = titleRt.gameObject;
@@ -1192,7 +1193,7 @@ namespace YgoCampaign.Game
             _infoRt = infoRt;
             // A backing for the card detail when it floats over the mat (the full-width campaign board).
             var infoBg = Ui.Stretched("InfoBg", side, new Vector2(0, 0.6f), new Vector2(1, 0.78f));
-            _infoBg = Ui.Image(infoBg, new Color(0.05f, 0.06f, 0.1f, 0));
+            _infoBg = Ui.Image(infoBg, B.Details.WithAlpha(0)).Paint(t => t.Details).Edge(t => t.PaneEdge);
             _infoBg.raycastTarget = false;
             infoBg.SetSiblingIndex(infoRt.GetSiblingIndex()); // behind the card detail
             infoRt.offsetMin = new Vector2(16, 8);
@@ -1206,8 +1207,8 @@ namespace YgoCampaign.Game
             pin.pivot = new Vector2(1, 0);
             pin.anchoredPosition = new Vector2(0, -2);
             pin.sizeDelta = new Vector2(84, 26);
-            _pinImage = Ui.Image(pin, new Color(0.16f, 0.22f, 0.34f, 0.95f));
-            _pinLabel = Ui.Text(pin, "Pin (P)", TextRole.Caption, Color.white);
+            _pinImage = Ui.Image(pin, B.ChipFill.WithAlpha(0.95f)).Paint(t => t.ChipFill).Edge(t => t.ControlEdge);
+            _pinLabel = Ui.Text(pin, "Pin (P)", TextRole.Caption, B.Text).Paint(t => t.Text);
             Ui.Clickable(pin, () => { Sounds.Play("click"); TogglePin(); });
             // Details: the shown card in the full-screen reader (as a click on its picture or text does).
             var details = Ui.Rect("Details", infoRt);
@@ -1215,14 +1216,14 @@ namespace YgoCampaign.Game
             details.pivot = new Vector2(1, 0);
             details.anchoredPosition = new Vector2(-92, -2);
             details.sizeDelta = new Vector2(104, 26);
-            Ui.Image(details, new Color(0.16f, 0.22f, 0.34f, 0.95f));
-            Ui.Text(details, "Details (D)", TextRole.Caption, Color.white);
+            Ui.Image(details, B.ChipFill.WithAlpha(0.95f)).Paint(t => t.ChipFill).Edge(t => t.ControlEdge);
+            Ui.Text(details, "Details (D)", TextRole.Caption, B.Text).Paint(t => t.Text);
             Ui.Clickable(details, () => { Sounds.Play("click"); OpenReader(_detail.Shown); });
             _detail.Clicked += OpenReader;
             var second = Ui.Stretched("Hovered", side, new Vector2(0, 0.1f), new Vector2(1, 0.5f));
             second.offsetMin = new Vector2(16, 8);
             second.offsetMax = new Vector2(-16, -8);
-            _hoverBg = Ui.Image(second, new Color(0.05f, 0.07f, 0.12f, 0.95f));
+            _hoverBg = Ui.Image(second, B.Compare.WithAlpha(0.95f)).Paint(t => t.Compare).Edge(t => t.PaneEdge);
             _hoverBg.raycastTarget = false;
             var inner = Ui.Stretched("Card", second, Vector2.zero, Vector2.one);
             inner.offsetMin = new Vector2(6, 6);
@@ -1258,11 +1259,11 @@ namespace YgoCampaign.Game
             logBg.offsetMin = new Vector2(10, 0);
             logBg.offsetMax = new Vector2(-10, 0);
             _logBg = logBg;
-            Ui.Image(logBg, Ui.Hex("#11141B"));
+            Ui.Image(logBg, B.Log).Paint(t => t.Log).Edge(t => t.PaneEdge);
             var logRt = Ui.Stretched("Log", logBg, Vector2.zero, Vector2.one);
             logRt.offsetMin = new Vector2(10, 8);
             logRt.offsetMax = new Vector2(-10, -8);
-            _log = Ui.Text(logRt, "", TextRole.Caption, new Color(0.78f, 0.8f, 0.84f), TextAnchor.LowerLeft);
+            _log = Ui.Text(logRt, "", TextRole.Caption, B.LogText, TextAnchor.LowerLeft).Paint(t => t.LogText);
             _log.verticalOverflow = VerticalWrapMode.Truncate;
 
             _controlsRt = Ui.Stretched("Controls", side, new Vector2(0, 0), new Vector2(1, 0.1f));
@@ -1271,9 +1272,9 @@ namespace YgoCampaign.Game
             _logBg.SetAsLastSibling();
 
             var bannerRt = Ui.Placed("Banner", _field, Vector2.zero, new Vector2(900, 170));
-            Ui.Image(bannerRt, new Color(0, 0, 0, 0.8f)).raycastTarget = false; // an announcement: clicks go through to the cards
+            Ui.Image(bannerRt, B.Scrim.WithAlpha(0.8f)).Paint(t => t.Scrim).raycastTarget = false; // an announcement: clicks go through to the cards
             // The headline sits on the middle line and the quote just under it (one block, not two far apart).
-            _banner = Ui.Text(Ui.Stretched("Text", bannerRt, new Vector2(0, 0.48f), new Vector2(1, 0.96f)), "", TextRole.Title, Color.white, TextAnchor.LowerCenter);
+            _banner = Ui.Text(Ui.Stretched("Text", bannerRt, new Vector2(0, 0.48f), new Vector2(1, 0.96f)), "", TextRole.Title, B.Text, TextAnchor.LowerCenter).Paint(t => t.Text);
             _bannerQuote = Ui.Text(Ui.Stretched("Quote", bannerRt, new Vector2(0, 0.04f), new Vector2(1, 0.46f)), "", TextRole.Label, new Color(0.85f, 0.87f, 0.9f), TextAnchor.UpperCenter);
             Typography.Italic(_bannerQuote);
             _bannerQuote.resizeTextForBestFit = true; // a long last word shrinks to the floor
@@ -1384,14 +1385,14 @@ namespace YgoCampaign.Game
             var speed = Ui.Stretched("Speed", bar, Vector2.zero, Vector2.one);
             _speedGroup = speed;
             Ui.Button(speed, "-", new Vector2(-25, y), new Vector2(44, 40), () => SpeedChanged?.Invoke(-1));
-            _speedLabel = Ui.Text(Ui.Placed("Speed", speed, new Vector2(35, y), new Vector2(70, 40)), "", TextRole.Small, Color.white);
+            _speedLabel = Ui.Text(Ui.Placed("Speed", speed, new Vector2(35, y), new Vector2(70, 40)), "", TextRole.Small, B.Text).Paint(t => t.Text);
             Ui.Button(speed, "+", new Vector2(95, y), new Vector2(44, 40), () => SpeedChanged?.Invoke(+1));
         }
 
         /// <summary>Two rows (top seat first, like the mat) of: &lt; character &gt;  &lt; deck &gt;, then Start / Random.</summary>
         private void BuildPicker(RectTransform panel)
         {
-            Ui.Image(panel, Ui.Hex("#161A23"));
+            Ui.Image(panel, B.TitleStrip).Paint(t => t.TitleStrip).Edge(t => t.PaneEdge);
             var title = Ui.Placed("Title", panel, new Vector2(0, 95), new Vector2(500, 24));
             Ui.Text(title, "MATCHUP", TextRole.Caption, new Color(1, 1, 1, 0.45f));
             Text? foilsLabel = null;
@@ -1416,7 +1417,7 @@ namespace YgoCampaign.Game
                 Typography.Strong(_pickName[seat]);
                 _duelTools.Add(Ui.Button(panel, ">", new Vector2(-18, y), new Vector2(32, 34), () => CharacterCycled?.Invoke(seat, +1)));
                 _duelTools.Add(Ui.Button(panel, "<", new Vector2(28, y), new Vector2(32, 34), () => DeckCycled?.Invoke(seat, -1)));
-                _pickDeck[seat] = Ui.Text(Ui.Placed($"Deck{seat}", panel, new Vector2(122, y), new Vector2(150, 34)), "", TextRole.Small, Color.white);
+                _pickDeck[seat] = Ui.Text(Ui.Placed($"Deck{seat}", panel, new Vector2(122, y), new Vector2(150, 34)), "", TextRole.Small, B.Text).Paint(t => t.Text);
                 // Deck titles ("Chaos / Yata-Lock") run longer than the file names did.
                 _pickDeck[seat].resizeTextForBestFit = true;
                 _pickDeck[seat].resizeTextMinSize = UiTheme.Floor;
@@ -1484,7 +1485,7 @@ namespace YgoCampaign.Game
         private void ApplyAlleyBar()
         {
             // The alley's theme itself, not UiTheme.Current: the menu over a duel switches Current to main street.
-            var T = UiTheme.BackAlley;
+            var T = UiTheme.Resolve(UiTheme.Palette, Place.BackAlley);
             if (AlleyBar) _headerRt.GetComponent<Image>().color = T.Deep.WithAlpha(_playLayout ? 0.82f : 1);
             if (_headerTitle != null) _headerTitle.color = AlleyBar ? T.Text : PlayTitleColor;
             foreach (var g in _headerRt.GetComponentsInChildren<Button>(true).Select(b => b.targetGraphic).Where(g => g != null))
@@ -1548,9 +1549,9 @@ namespace YgoCampaign.Game
             ApplyPanelFloor(); // the words' sizes for the plates' scale (the developer layout's floor)
             _side.anchorMin = new Vector2(_playLayout ? 1 - 310f / 1920 : 0.72f, 0);
             _side.anchorMax = new Vector2(1, _playLayout ? 0.955f : 1);
-            _sideBg.color = _playLayout ? new Color(0, 0, 0, 0) : Ui.Hex("#1B1F2A");
-            _infoBg.color = new Color(0.05f, 0.06f, 0.1f, _playLayout ? 0.95f : 0);
-            if (_promptBg != null) _promptBg.color = _playLayout ? new Color(0.06f, 0.08f, 0.13f, 0.94f) : Ui.Hex("#161A23");
+            _sideBg.color = _playLayout ? new Color(0, 0, 0, 0) : B.Side;
+            _infoBg.color = B.Details.WithAlpha(_playLayout ? 0.95f : 0);
+            if (_promptBg != null) _promptBg.color = _playLayout ? B.Pane.WithAlpha(0.94f) : B.TitleStrip;
             if (_playLayout)
             {
                 // Card detail on top; the decision list (when needed) below it; the log is a drawer over both.
@@ -1842,7 +1843,7 @@ namespace YgoCampaign.Game
             var text = label.GetComponent<Text>();
             float width = text != null ? Mathf.Min(text.preferredWidth + 22, label.sizeDelta.x) : label.sizeDelta.x;
             var pill = Ui.Placed("LabelBack", disc, label.anchoredPosition, new Vector2(width, 26));
-            var image = Ui.Image(pill, new Color(0.03f, 0.04f, 0.08f, 0.88f));
+            var image = Ui.Image(pill, B.LabelPlate.WithAlpha(0.88f)).Paint(t => t.LabelPlate);
             image.sprite = HudShapes.RoundedFill;
             image.type = Image.Type.Sliced;
             image.raycastTarget = false;
@@ -1970,9 +1971,9 @@ namespace YgoCampaign.Game
             var root = Ui.Stretched("PilePicker", _field, Vector2.zero, Vector2.one);
             _pileViewer = root;
             _pileOpenedAt = Time.unscaledTime;
-            var dim = Ui.Image(root, new Color(0, 0, 0, 0.78f));
+            var dim = Ui.Image(root, B.Scrim.WithAlpha(0.78f)).Paint(t => t.Scrim);
             Ui.Clickable((RectTransform)dim.transform, () => { if (!JustOpened) ClosePileViewer(); });
-            Typography.Strong(Ui.Text(Ui.Placed("Title", root, new Vector2(0, 420), new Vector2(1200, 50)), title, TextRole.Heading, Color.white));
+            Typography.Strong(Ui.Text(Ui.Placed("Title", root, new Vector2(0, 420), new Vector2(1200, 50)), title, TextRole.Heading, B.Text).Paint(t => t.Text));
             SizedLabel(Ui.Text(Ui.Placed("Hint", root, new Vector2(0, 382), new Vector2(1200, 30)), "Click a card to use it · hover to read it · Cancel to go back", TextRole.Small, new Color(1, 1, 1, 0.55f)), TextRole.Small, "Hint picker");
             var view = Ui.Placed("View", root, new Vector2(0, -10), new Vector2(1240, 680));
             Ui.Image(view, new Color(0, 0, 0, 0.001f));
@@ -2083,10 +2084,10 @@ namespace YgoCampaign.Game
             var root = Ui.Stretched("PileViewer", _field, Vector2.zero, Vector2.one);
             _pileViewer = root;
             _pileOpenedAt = Time.unscaledTime;
-            var dim = Ui.Image(root, new Color(0, 0, 0, 0.78f));
+            var dim = Ui.Image(root, B.Scrim.WithAlpha(0.78f)).Paint(t => t.Scrim);
             // The second click of a double-click lands here: it doesn't close what the first one opened.
             Ui.Clickable((RectTransform)dim.transform, () => { if (!JustOpened) ClosePileViewer(); });
-            Typography.Strong(Ui.Text(Ui.Placed("Title", root, new Vector2(0, 420), new Vector2(1200, 50)), $"{title}  ({cards.Count})", TextRole.Heading, Color.white));
+            Typography.Strong(Ui.Text(Ui.Placed("Title", root, new Vector2(0, 420), new Vector2(1200, 50)), $"{title}  ({cards.Count})", TextRole.Heading, B.Text).Paint(t => t.Text));
             SizedLabel(Ui.Text(Ui.Placed("Hint", root, new Vector2(0, 382), new Vector2(1200, 30)), "Hover a card to read it · scroll for more · click outside or press Esc to close", TextRole.Small, new Color(1, 1, 1, 0.55f)), TextRole.Small, "Hint viewer");
             var view = Ui.Placed("View", root, new Vector2(0, -30), new Vector2(1240, 760));
             Ui.Image(view, new Color(0, 0, 0, 0.001f));
@@ -2376,7 +2377,7 @@ namespace YgoCampaign.Game
             {
                 // Gold when you win (or for the winner when watching), red when you lose, white for a draw.
                 bool decided = board.Winner is 0 or 1;
-                _banner.color = !decided ? Color.white : HumanSeat < 0 || board.Winner == HumanSeat ? Ui.Hex("#FFC940") : Ui.Hex("#FF8A8A");
+                _banner.color = !decided ? B.Text : HumanSeat < 0 || board.Winner == HumanSeat ? Ui.Hex("#FFC940") : Ui.Hex("#FF8A8A");
                 _bannerRoot.gameObject.SetActive(true);
                 _bannerRoot.SetAsLastSibling();
             }
@@ -2637,7 +2638,7 @@ namespace YgoCampaign.Game
             _pinned = _pinned == null ? _detail.Shown : null;
             _pinLabel.text = _pinned != null ? "Unpin (P)" : "Pin (P)";
             if (_lastBoard != null) Render(_lastBoard); // the pin badge on the card
-            _pinImage.color = _pinned != null ? Ui.Hex("#B8862B") : new Color(0.16f, 0.22f, 0.34f, 0.95f);
+            _pinImage.color = _pinned != null ? Ui.Hex("#B8862B") : B.ChipFill.WithAlpha(0.95f);
             if (_pinned == null) _hoverRoot.gameObject.SetActive(false);
             // The second panel takes the decision list's place on the campaign board, the picker's in free play.
             var rt = _hoverRoot;
@@ -2729,7 +2730,7 @@ namespace YgoCampaign.Game
                     var at = view.anchoredPosition + new Vector2(CardView.FieldSize.x / 2 - 8, CardView.FieldSize.y / 2 - 8);
                     var badge = Ui.Placed("Picked", _cardLayer, at, new Vector2(34, 34));
                     badge.localRotation = Quaternion.Euler(0, 0, 45);
-                    Ui.Image(badge, Ui.Hex("#13203A")).raycastTarget = false;
+                    Ui.Image(badge, B.Disc).Paint(t => t.Disc).raycastTarget = false;
                     Ui.Text(Ui.Placed("Check", _cardLayer, at, new Vector2(34, 34)), "✓", TextRole.Heading, CardView.Actionable).raycastTarget = false;
                     continue;
                 }

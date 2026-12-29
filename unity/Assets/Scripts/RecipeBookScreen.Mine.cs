@@ -88,6 +88,7 @@ namespace YgoCampaign.Game
 
         private void ShowMine(string name)
         {
+            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
             var deck = _state.MyRecipes.Load(name);
             if (deck == null)
             {

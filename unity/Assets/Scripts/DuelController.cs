@@ -142,6 +142,11 @@ namespace YgoCampaign.Game
         private System.Collections.IEnumerator Start()
         {
             StartupLog.Mark("DuelController.Start"); // JAK-108: where launch time goes (StartupLog)
+            // The player's colors, before anything is drawn. A check run starts on Classic whatever is saved (`-palette ink`: on
+            // Ink black, to see any check's screens in it), and never writes the setting (JAK-214).
+            if (IsCheckRun) ColorSettings.DebugOverride = ColorSettings.Parse(Array.IndexOf(Environment.GetCommandLineArgs(), "-palette") is int at && at >= 0
+                && at + 1 < Environment.GetCommandLineArgs().Length ? Environment.GetCommandLineArgs()[at + 1] : null);
+            ColorSettings.Apply();
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // keep the duel going while another window has focus
             _started = Launched = InputReady = false;
@@ -1101,6 +1106,8 @@ namespace YgoCampaign.Game
             // `-themecheck <folder>`: the shell screens in both UI themes (Main Street, the Back Alley), screenshotted.
             var themeCheck = Arg("-themecheck");
             if (themeCheck != null) StartCoroutine(ThemeCheck(themeCheck));
+            // `-hovercheck <folder>` (absolute): the hover and palette rows of -layoutcheck on their own (DuelController.HoverCheck).
+            if (Arg("-hovercheck") is string hoverCheck) StartCoroutine(HoverCheckAlone(hoverCheck));
             // `-shopcheck <folder>` (absolute): the card shop's shelves, tags, odds, a box and New arrivals (DuelController.Shop).
             // `-alleycheck <folder>` (absolute): the Back Alley's Phase A and B loop (DuelController.AlleyCheck).
             if (Arg("-alleycheck") is string alleyCheck) StartCoroutine(AlleyCheck(alleyCheck));
@@ -1215,7 +1222,7 @@ namespace YgoCampaign.Game
             if (Arg("-texelcheck") is string texelCheck) StartCoroutine(TexelCheck(texelCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-portraitcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-gradecheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck", "-revealcheck", "-texelcheck" };
+            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-hovercheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-portraitcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-gradecheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck", "-revealcheck", "-texelcheck" };
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own
             // steps turn it off); QA play, replays and the other launches see them as a player does.

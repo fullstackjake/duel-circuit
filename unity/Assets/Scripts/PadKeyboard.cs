@@ -137,13 +137,13 @@ namespace YgoCampaign.Game
             panel.pivot = new Vector2(0.5f, 0);
             panel.anchoredPosition = new Vector2(0, Bottom); // (the hint strip sits under it)
             panel.sizeDelta = new Vector2(Width, Height);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             Ui.Clickable(panel, null); // (a click between the keys is nothing)
 
             float gridW = Columns * KeyW + (Columns - 1) * Gap, x0 = (Width - gridW) / 2f;
             // The preview, and Shift at its right end.
             var box = Ui.Box(panel, x0, 14, gridW - KeyW - Gap, KeyH);
-            Ui.Image(box, T.Well);
+            Ui.Well(box, T.Well);
             var textRt = Ui.Box(box, 14, 0, box.sizeDelta.x - 28, KeyH);
             _preview = Ui.Text(textRt, "", 32, T.Text, TextAnchor.MiddleLeft);
             _preview.supportRichText = false;

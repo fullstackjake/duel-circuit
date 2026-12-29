@@ -42,7 +42,7 @@ namespace YgoCampaign.Game
             var content = FilesMenuContent();
             // Under the button, its right edge under the button's (1296).
             var panel = Box(root, 856, 52, 440, 8 + 44 * content.Count);
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             _filesMenuRows.Clear();
             for (int i = 0; i < content.Count; i++)

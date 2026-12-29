@@ -205,7 +205,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             Ui.Image(spine, T.Locked);
             var plaque = Ui.Box(spine, 14, 10, 96, 40);
-            Ui.Image(plaque, T.Well).raycastTarget = false;
+            Ui.Well(plaque, T.Well).raycastTarget = false;
             Stitch(plaque, 96, 40, T.TextDim, 0);
             Line(spine, 124, 6, 460, 28, "A spread for later", TextRole.Body, T.TextMuted);
             var band = Ui.Box(spine, 596, 0, 200, 60);
@@ -650,7 +650,7 @@ namespace YgoCampaign.Game
             var s = _openSpread!;
             var page = PageOfSpread(s);
             var head = Ui.Box(_panel, 0, 0, 780, 96);
-            Ui.Image(head, T.PanelDeep).raycastTarget = false;
+            Ui.Pane(head, T.PanelDeep).raycastTarget = false;
             Line(head, 20, 10, 520, 34, s.Title, TextRole.Heading, T.Text);
             if (page == null) return;
             int n = page.Pockets.Count;
@@ -687,7 +687,7 @@ namespace YgoCampaign.Game
             var sp = p.Sp!;
             if (sp.Gone) { RoadGonePanel(p, top); return; }
             var face = Ui.Box(_panel, 20, top + 20, 260, 379);
-            Ui.Image(face, T.Well).raycastTarget = false;
+            Ui.Well(face, T.Well).raycastTarget = false;
             Stitch(face, 260, 379, T.TextDim.WithAlpha(0.35f), 0);
             if (p.Code != 0) Ui.Image(Ui.Box(face, 2, 2, 5, 375), PlainCards.KindColor(Info(p.Code)).WithAlpha(0.7f)).raycastTarget = false;
             Line(face, 20, 20, 220, 34, $"{sp.Slot + 1}", TextRole.Heading, T.TextQuiet);
@@ -739,7 +739,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var sp = p.Sp!;
             var face = Ui.Box(_panel, 20, top + 20, 260, 379);
-            Ui.Image(face, T.Well).raycastTarget = false;
+            Ui.Well(face, T.Well).raycastTarget = false;
             Line(face, 20, 20, 220, 34, "?", TextRole.Heading, T.TextDim);
             Lines(_panel, 300, top + 20, 460, 60, PocketWords(sp), TextRole.Subhead, T.TextMuted);
             var s = _openSpread;

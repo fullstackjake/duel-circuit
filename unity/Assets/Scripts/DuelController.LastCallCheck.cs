@@ -85,7 +85,7 @@ namespace YgoCampaign.Game
             CampaignScreen.HoldRoadInvite = true;
             speedIndex = Speeds.Length - 1;
             UpdateControls();
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             var daytime = _campaign.Daytime;
             Report($"0. the calendar {(_campaign.Schedule.IsEmpty ? "off" : "on")}, daytime.txt: lastcall {daytime.LastCallSlot}, {daytime.LastCallKinds.Count} kinds ({string.Join(", ", daytime.LastCallKinds.Select(k => k.Kind))}), {daytime.LastCallPacks} packs",
                 !_campaign.Schedule.IsEmpty && !daytime.IsEmpty && daytime.LastCallSlot == "late" && daytime.LastCallKinds.Count == 5);

@@ -172,7 +172,7 @@ namespace YgoCampaign.Game
             _readerFrom.resizeTextMaxSize = UiTheme.Size(TextRole.Small);
 
             _readerViewport = Ui.Box(_reader, x, 150, w, 780);
-            Ui.Image(_readerViewport, T.Panel);
+            Ui.Pane(_readerViewport, T.Panel);
             _readerViewport.gameObject.AddComponent<RectMask2D>();
             _readerContent = Ui.Rect("Content", _readerViewport);
             _readerContent.anchorMin = new Vector2(0, 1);
@@ -194,7 +194,7 @@ namespace YgoCampaign.Game
 
             // A scrollbar on the right: where you are in a long text, and a handle to drag.
             var bar = Ui.Box(_reader, x + w + 8, 150, 14, 780);
-            Ui.Image(bar, T.Well);
+            Ui.Well(bar, T.Well);
             var area = Ui.Stretched("Area", bar, Vector2.zero, Vector2.one);
             var handle = Ui.Stretched("Handle", area, Vector2.zero, Vector2.one);
             var handleImage = Ui.Image(handle, T.Button);

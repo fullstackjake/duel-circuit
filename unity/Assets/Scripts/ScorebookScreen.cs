@@ -139,7 +139,7 @@ namespace YgoCampaign.Game
             // The whole screen is the book's page; the header band on top (as the Locker's frame).
             Ui.Image(Ui.Stretched("Scrim", _root, Vector2.zero, Vector2.one), T.Scrim.WithAlpha(0.88f));
             Ui.Image(Ui.Box(_root, 0, 0, 1920, 1080), T.Panel);
-            Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), T.PanelDeep);
+            Ui.TopBar(Ui.Box(_root, 0, 0, 1920, 90), T.PanelDeep);
             Line(_root, 40, 18, 600, 50, FrameTitle, TextRole.Title, T.Text, strong: true);
             var career = Ui.BoxButton(_root, 760, 24, 170, 44, CareerTabLabel, () => SwitchTab(TabCareer), TextRole.Label);
             career.targetGraphic.color = _tab == TabCareer ? T.TabOn : T.Button;
@@ -266,7 +266,7 @@ namespace YgoCampaign.Game
             _scroll.scrollSensitivity = 40;
             _scroll.onValueChanged.AddListener(_ => UpdateMoreBelow());
             var bar = Ui.Box(parent, x + w - 10, y, 10, h);
-            Ui.Image(bar, T.Well);
+            Ui.Well(bar, T.Well);
             var handle = Ui.Stretched("Handle", Ui.Stretched("Area", bar, Vector2.zero, Vector2.one), Vector2.zero, Vector2.one);
             var handleImage = Ui.Image(handle, T.Button);
             var scrollbar = bar.gameObject.AddComponent<Scrollbar>();

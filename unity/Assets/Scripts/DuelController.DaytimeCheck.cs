@@ -96,7 +96,7 @@ namespace YgoCampaign.Game
             CampaignScreen.HoldRoadInvite = true;
             speedIndex = Speeds.Length - 1;
             UpdateControls();
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             var circuits = _campaign.Circuits;
             var daytime = _campaign.Daytime;
             var midnight = _campaign.Schedule.Events.FirstOrDefault(e => e.Id == "midnight-open");

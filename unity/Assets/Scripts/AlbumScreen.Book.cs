@@ -129,7 +129,7 @@ namespace YgoCampaign.Game
             _pageNumL = Line(_book, 18, 714, 200, 18, "", TextRole.Caption, T.TextQuiet);
             _pageNumR = Line(_book, 826, 714, 200, 18, "", TextRole.Caption, T.TextQuiet, TextAnchor.MiddleRight);
             _leaf = Ui.Box(_book, 532, 10, 502, 702);
-            Ui.Image(_leaf, T.PanelDeep);
+            Ui.Pane(_leaf, T.PanelDeep);
             _leafScrim = Ui.Image(Ui.Stretched("Shade", _leaf, Vector2.zero, Vector2.one), T.Scrim.WithAlpha(0));
             _leafScrim.raycastTarget = false;
             _leaf.gameObject.SetActive(false);
@@ -150,7 +150,7 @@ namespace YgoCampaign.Game
             _prev = Ui.BoxButton(_scrub, 0, 0, 56, 28, "<", () => { FinishTurn(); TurnBy(-1); }, TextRole.Label);
             _next = Ui.BoxButton(_scrub, 980, 0, 56, 28, ">", () => { FinishTurn(); TurnBy(1); }, TextRole.Label);
             _track = Ui.Box(_scrub, 64, 11, 908, 6);
-            Ui.Image(_track, T.Well);
+            Ui.Well(_track, T.Well);
             var drag = _track.gameObject.AddComponent<TrackClick>();
             drag.Clicked = pos => ScrubTo(pos, jump: true);
             _thumb = Ui.Box(_scrub, 64, 7, 28, 14);
@@ -161,7 +161,7 @@ namespace YgoCampaign.Game
             source.Moved = pos => ScrubTo(pos, jump: false);
             source.Dropped = pos => { ScrubTo(pos, jump: true); _bubble.gameObject.SetActive(false); };
             _bubble = Ui.Box(_zone, 0, 702, 220, 30);
-            Ui.Image(_bubble, T.PanelDeep).raycastTarget = false;
+            Ui.Pane(_bubble, T.PanelDeep).raycastTarget = false;
             var edge = _bubble.gameObject.AddComponent<Outline>();
             edge.effectColor = T.Focus;
             _bubbleText = Line(_bubble, 6, 0, 208, 30, "", TextRole.Small, T.Text, TextAnchor.MiddleCenter);
@@ -217,7 +217,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var page = Ui.Box(_book, x, 10, 502, 702);
-            Ui.Image(page, T.PanelDeep);
+            Ui.Pane(page, T.PanelDeep);
             // The gutter: shade on the spine side.
             for (int i = 0; i < 4; i++)
                 Ui.Image(Ui.Box(page, left ? 502 - 5 * (i + 1) : 5 * i, 0, 5, 702), T.Scrim.WithAlpha(0.3f * (1 - i / 4f))).raycastTarget = false;

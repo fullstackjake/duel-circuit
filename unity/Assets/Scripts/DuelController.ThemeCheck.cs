@@ -7,8 +7,8 @@ using Ygo.Engine.Campaign;
 namespace YgoCampaign.Game
 {
     /// <summary>
-    /// `-themecheck &lt;folder&gt;` (with -mods &lt;empty folder&gt;): the shell screens in both themes (POST-GAME-PLAN step 8):
-    /// Main Street, then the Back Alley, a screenshot of each screen in each ("theme-&lt;theme&gt;-&lt;screen&gt;.png"). The
+    /// `-themecheck &lt;folder&gt;` (with -mods &lt;empty folder&gt;): the shell screens in every theme (POST-GAME-PLAN step 8;
+    /// JAK-214): Main Street, then the Back Alley, in Classic and then in Ink black (PaletteCheck's rows too), a screenshot of each screen in each ("theme-&lt;theme&gt;-&lt;screen&gt;.png"). The
     /// campaign (circuits and the Library), the Card Shop, the Card Trader, the deck editor, a versus screen and a results
     /// screen; and the Back Alley's (ALLEY-SPEC section 13): Dumpster Row's panel, Moth's van's three tabs, Baz's chalkboard,
     /// Nyx's Table and a Midnight Open bracket of 16 with its final's pips (drawn, never entered); the headliners' show
@@ -56,13 +56,14 @@ namespace YgoCampaign.Game
             _campaign.Save();
             int changes = 0;
             UiTheme.Changed += () => changes++;
-            foreach (var (name, theme) in new[] { ("main-street", UiTheme.MainStreet), ("back-alley", UiTheme.BackAlley) })
+            foreach (var (name, palette, place) in PaletteLooks)
             {
-                UiTheme.Current = theme;
+                var theme = TakeLook(palette, place);
                 _campaignScreen.ThemeOverride = theme;
                 _campaignScreen.Open();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot($"{name}-circuits");
+                yield return InkSpots($"the {name} campaign", ScreenRoot("CampaignCanvas"), Report, new[] { P(20, 600), P(860, 600), P(1900, 600), P(20, 45) }, new[] { P(890, 998), P(1870, 998) });
                 _campaignScreen.DebugShowLibrary(0);
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot($"{name}-library");
@@ -70,17 +71,20 @@ namespace YgoCampaign.Game
                 _shop.Open();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot($"{name}-shop");
+                yield return InkSpots($"the {name} shop", ScreenRoot("ShopCanvas"), Report, new[] { P(20, 600), P(880, 600), P(1900, 600), P(20, 45) }, new[] { P(906, 984), P(1874, 984) });
                 yield return FaceAudit(Report, $"the {name} shop", ScreenRoot("ShopCanvas"), 5);
                 _shop.Close();
                 _trader.Open();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot($"{name}-trader");
+                yield return InkSpots($"the {name} Card Trader", ScreenRoot("TraderCanvas"), Report, new[] { P(20, 600), P(880, 600), P(1900, 600), P(20, 45) }, new[] { P(906, 984), P(1874, 984) });
                 yield return FaceAudit(Report, $"the {name} Card Trader", ScreenRoot("TraderCanvas"), 0); // (an empty wishlist shows no card: none blank)
                 _trader.Close();
                 _campaignScreen.Close(); // (closing the trader brings it back, over the editor)
                 _editor.Open(profile.Deck, profile.Collection);
                 yield return new WaitForSecondsRealtime(0.6f);
                 yield return Shot($"{name}-editor");
+                yield return InkSpots($"the {name} deck editor", ScreenRoot("DeckEditorCanvas"), Report, new[] { P(404, 1074), P(1396, 1074) }, new[] { P(6, 1074), P(1914, 1074) });
                 yield return FaceAudit(Report, $"the {name} deck editor", ScreenRoot("DeckEditorCanvas"), 10, expectedOf: () => CardsShowing(ScreenRoot("DeckEditorCanvas")));
                 _editor.Close();
                 ShowVersus(0, 0);
@@ -111,6 +115,7 @@ namespace YgoCampaign.Game
                 _campaignScreen.DebugShowAlley(_campaign.AlleyData.IndexOf("dumpster-row"));
                 yield return new WaitForSecondsRealtime(0.6f);
                 yield return Shot($"{name}-alley");
+                yield return InkSpots($"the {name} alley panel", ScreenRoot("CampaignCanvas"), Report, new[] { P(20, 600), P(860, 600), P(1900, 600), P(20, 45) }, new[] { P(890, 998), P(1870, 998) });
                 bool panel = _campaignScreen.IsOpen && _campaignScreen.InAlley && _campaignScreen.DebugBase == theme.Base && _campaignScreen.AlleySeats.Count == 4;
                 // Back up to Circuits, so the next theme's first shot is the circuit map again.
                 _campaignScreen.DebugShowCircuits();
@@ -188,7 +193,7 @@ namespace YgoCampaign.Game
                     }
                     if (b.Pair(b.Final).a == b.YourSlot) b.FinalGamesA = 1; else b.FinalGamesB = 1;
                     b.FinalLastLoser = b.Pair(b.Final).a == b.YourSlot ? 1 : 0;
-                    UiTheme.Current = theme;
+                    UiTheme.Place = place;
                     _bracketScreen.Open();
                     yield return new WaitForSecondsRealtime(0.6f);
                     yield return Shot($"{name}-bracket-16");
@@ -202,13 +207,14 @@ namespace YgoCampaign.Game
                 _campaign.Save();
                 Report($"the {name} theme draws Baz's chalkboard, Nyx's Table and a Midnight Open bracket of 16 with its pips", chalkboard && nyx && sixteen);
             }
+            yield return PaletteRows(folder, Shot, Report);
             Report($"no story scene was open over a screen under test ({(covered.Count == 0 ? "none" : string.Join(", ", covered))})", covered.Count == 0);
             // The story's backdrops: one per place, the epilogue's crossfade, Reduced motion's swap (DuelController.BackdropCheck).
             _campaignScreen.Close();
             yield return StoryBackdropShots(Shot, Report);
             Report($"switching themes raises UiTheme.Changed ({changes})", changes >= 1);
             _campaignScreen.ThemeOverride = null;
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             FaceAuditSummary("theme");
             Debug.Log("theme check: done");
             Application.Quit();

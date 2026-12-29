@@ -103,11 +103,13 @@ namespace YgoCampaign.Game
             _displayHooked = true;
             BoardDisplay.Changed += OnBoardDisplayChanged;
             _drawnAs = BoardDisplay.Current;
+            HookPalette(); // the Colors setting repaints it too (BoardView.Palette, JAK-214)
         }
 
         private void OnDestroy()
         {
             if (_displayHooked) BoardDisplay.Changed -= OnBoardDisplayChanged;
+            UnhookPalette();
             _displayHooked = false;
         }
 

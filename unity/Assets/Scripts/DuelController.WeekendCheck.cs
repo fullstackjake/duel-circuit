@@ -179,7 +179,7 @@ namespace YgoCampaign.Game
             CampaignScreen.HoldRoadInvite = true;
             speedIndex = Speeds.Length - 1;
             UpdateControls();
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
 
             // ---- 0. weekend.txt loaded after the calendar: the cup on, its two events merged (cost 3 Saturday, 2 Sunday) ----------
             var cup = _campaign.Cup;

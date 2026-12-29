@@ -81,7 +81,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             // Over the results grid, the same size; it takes the pointer so the cards under it don't show on hover.
             _more = Box(_root, 1410, 216, 500, 750); // (the results grid's place, EDITOR-REDESIGN-SPEC 4.11)
-            Ui.Image(_more, T.PanelDeep).raycastTarget = true;
+            Ui.Pane(_more, T.PanelDeep).raycastTarget = true;
             _more.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             MoreLabel(16, 10, 230, 30, "MORE FILTERS", 15, parent: _more).color = T.Caption;
             Button(262, 8, 110, 36, "Clear these", () => { ClearMoreFilters(); RunSearch(); }, _more);
@@ -149,7 +149,7 @@ namespace YgoCampaign.Game
 
             // The suggestions drop over everything under the box.
             _suggestions = Box(_more, 16, 102, 300, 0);
-            Ui.Image(_suggestions, T.Panel).raycastTarget = true;
+            Ui.Pane(_suggestions, T.Panel).raycastTarget = true;
             _suggestions.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             _suggestions.gameObject.SetActive(false);
             _more.gameObject.SetActive(false);

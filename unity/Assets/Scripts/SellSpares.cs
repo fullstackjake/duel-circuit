@@ -70,7 +70,7 @@ namespace YgoCampaign.Game
             _root.SetAsLastSibling();
             Ui.Clickable((RectTransform)Ui.Image(_root, T.Scrim.WithAlpha(0.7f)).transform, Close);
             var panel = Ui.Box(_root, 360, 120, 1200, 840);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Ui.Image(Ui.Box(panel, 0, 0, 1200, 4), T.Gold).raycastTarget = false;
             Ui.Text(Ui.Box(panel, 40, 24, 600, 20), "SELL SPARES", TextRole.Caption, T.Caption, TextAnchor.MiddleLeft);
             _question = Ui.Text(Ui.Box(panel, 40, 46, 1120, 40), n == 1 ? $"Sell 1 spare copy for {total:N0} DP?" : $"Sell {n} spare copies for {total:N0} DP?",

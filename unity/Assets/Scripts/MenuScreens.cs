@@ -237,6 +237,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
+            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
             _root = Ui.Overlay(transform, "Title", 40);
             _shade = Ui.Image(_root, Ui.Hex("#07090E"));
 
@@ -606,6 +607,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
+            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
             _root = Ui.Overlay(transform, "Menu", 35);
             Ui.Image(_root, Ui.Hex("#0B0E15"));
             var glow = Ui.Placed("Glow", _root, new Vector2(520, 40), new Vector2(1300, 1300)).gameObject.AddComponent<RawImage>();
@@ -867,8 +869,8 @@ namespace YgoCampaign.Game
         public void Init()
         {
             _root = Ui.Overlay(transform, "Settings", 36);
-            Ui.Image(_root, Ui.Hex("#0B0E15"));
-            Typography.Strong(Ui.Text(Ui.Box(_root, 110, 60, 1000, 100), "SETTINGS", TextRole.Display, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft));
+            _ground = Ui.Image(_root, Ground);
+            Typography.Strong(Ui.Text(Ui.Box(_root, 110, 60, 1000, 100), "SETTINGS", TextRole.Display, UiTheme.Current.Highlight, TextAnchor.MiddleLeft));
             // More settings than fit: the rows scroll.
             var viewport = Ui.Box(_root, 110, 180, 1700, 760);
             Ui.Image(viewport, new Color(0, 0, 0, 0.001f));
@@ -886,11 +888,13 @@ namespace YgoCampaign.Game
             scroll.scrollSensitivity = 40;
             // A fade at the list's bottom edge: more rows below (the list ends with room to scroll the last one clear of it).
             var fade = Ui.Box(_root, 110, 180 + 760 - 48, 1700, 48).gameObject.AddComponent<RawImage>();
-            fade.texture = FadeTexture(Ui.Hex("#0B0E15"));
+            fade.texture = FadeTexture(Ground);
             fade.raycastTarget = false;
+            _fade = fade;
             Ui.BoxButton(_root, 110, 960, 240, 60, "Back", Back, TextRole.Subhead);
-            Ui.Text(Ui.Box(_root, 30, 1040, 1860, 30), $"{GameInfo.Version}   ·   {GameInfo.Notice}", TextRole.Caption, new Color(1, 1, 1, 0.6f));
+            _notice = Ui.Text(Ui.Box(_root, 30, 1040, 1860, 30), $"{GameInfo.Version}   ·   {GameInfo.Notice}", TextRole.Caption, NoticeColor);
             _root.gameObject.SetActive(false);
+            UiTheme.Changed += Recolor;
 #if ENABLE_INPUT_SYSTEM
             // The rows are one zone (Back, outside it, is found below them); A clicks a row's value button.
             PadFocus.Zones(_root, new PadZone
@@ -903,9 +907,33 @@ namespace YgoCampaign.Game
 #endif
         }
 
+        private Image _ground = null!;
+        private RawImage _fade = null!;
+        private Text _notice = null!;
+
+        /// <summary>The screen's own dark: Classic's is no theme role (docs/dev/PALETTES-DESIGN-2026-12-29.md, section 7).</summary>
+        private static Color Ground => UiTheme.Current.Pick(Ui.Hex("#0B0E15"), UiTheme.Current.Deep);
+        private static Color NoticeColor => UiTheme.Current.Pick(new Color(1, 1, 1, 0.6f), UiTheme.Current.TextMuted);
+
+        /// <summary>
+        /// What stands outside the rows, in the palette now (the Colors row changes it with this screen open): the ground, the
+        /// list's bottom fade and the notice. The rows are drawn again by every step; Back repaints itself (<see cref="UiHover"/>).
+        /// </summary>
+        private void Recolor()
+        {
+            if (_ground == null || _ground.color == Ground || PaletteMutant.Is("settings")) return;
+            _ground.color = Ground;
+            _notice.color = NoticeColor;
+            if (_fade.texture != null) Destroy(_fade.texture);
+            _fade.texture = FadeTexture(Ground);
+        }
+
+        private void OnDestroy() => UiTheme.Changed -= Recolor;
+
         public void Open()
         {
             _root.gameObject.SetActive(true);
+            Recolor();
             Refresh();
         }
 
@@ -924,10 +952,12 @@ namespace YgoCampaign.Game
             _padRows.Clear();
             _rowValue.Clear();
             _rowSteps.Clear();
+            var T = UiTheme.Current;
+            Color words = T.Pick(Color.white, T.Text), helpWords = T.Pick(new Color(0.72f, 0.76f, 0.86f), T.TextMuted);
             float y = 0;
             void Heading(string text)
             {
-                Typography.Strong(Ui.Text(Ui.Box(_rows, 6, y + 10, 1000, 34), text, TextRole.Body, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft));
+                Typography.Strong(Ui.Text(Ui.Box(_rows, 6, y + 10, 1000, 34), text, TextRole.Body, T.Highlight, TextAnchor.MiddleLeft));
                 y += 48;
             }
             string OnOff(bool on) => on ? "On" : "Off";
@@ -936,9 +966,9 @@ namespace YgoCampaign.Game
             void Row(string name, string value, string help, Action? change, Action? back = null, bool steps = true)
             {
                 var rt = Ui.Box(_rows, 0, y, 1700, 94);
-                Ui.Image(rt, Ui.Hex("#1A2030"));
-                Typography.Strong(Ui.Text(Ui.Box(rt, 30, 8, 500, 42), name, TextRole.Heading, Color.white, TextAnchor.MiddleLeft));
-                Ui.Text(Ui.Box(rt, 30, 50, 1100, 40), help, TextRole.Small, new Color(0.72f, 0.76f, 0.86f), TextAnchor.UpperLeft);
+                Ui.Pane(rt, T.Pick(Ui.Hex("#1A2030"), T.Panel));
+                Typography.Strong(Ui.Text(Ui.Box(rt, 30, 8, 500, 42), name, TextRole.Heading, words, TextAnchor.MiddleLeft));
+                Ui.Text(Ui.Box(rt, 30, 50, 1100, 40), help, TextRole.Small, helpWords, TextAnchor.UpperLeft);
                 _padRows.Add((name, rt));
                 if (change != null)
                 {
@@ -947,7 +977,7 @@ namespace YgoCampaign.Game
                     var backStep = back ?? change;
                     if (steps) _rowSteps[rt] = (() => { Sounds.Play("click"); backStep(); Refresh(); }, () => { Sounds.Play("click"); change(); Refresh(); }, false);
                 }
-                else Ui.Text(Ui.Box(rt, 1160, 0, 500, 94), value, TextRole.Body, Color.white, TextAnchor.MiddleRight);
+                else Ui.Text(Ui.Box(rt, 1160, 0, 500, 94), value, TextRole.Body, words, TextAnchor.MiddleRight);
                 y += 104;
             }
             // A Board display switch's row (JAK-96, design note A): inset under "Board display", a step darker, its name a size
@@ -955,9 +985,9 @@ namespace YgoCampaign.Game
             void SubRow(string name, string value, string help, Action change)
             {
                 var rt = Ui.Box(_rows, 48, y, 1652, 94);
-                Ui.Image(rt, Ui.Hex("#151A27"));
-                Typography.Strong(Ui.Text(Ui.Box(rt, 30, 10, 500, 38), name, TextRole.Subhead, Color.white, TextAnchor.MiddleLeft));
-                Ui.Text(Ui.Box(rt, 30, 50, 1052, 40), help, TextRole.Small, new Color(0.72f, 0.76f, 0.86f), TextAnchor.UpperLeft);
+                Ui.Pane(rt, T.Pick(Ui.Hex("#151A27"), T.PanelDeep));
+                Typography.Strong(Ui.Text(Ui.Box(rt, 30, 10, 500, 38), name, TextRole.Subhead, words, TextAnchor.MiddleLeft));
+                Ui.Text(Ui.Box(rt, 30, 50, 1052, 40), help, TextRole.Small, helpWords, TextAnchor.UpperLeft);
                 _padRows.Add((name, rt));
                 var button = Ui.BoxButton(rt, 1212, 19, 400, 56, value, () => { change(); Refresh(); }, TextRole.Label);
                 _rowValue[rt] = (RectTransform)button.transform;
@@ -1022,6 +1052,11 @@ namespace YgoCampaign.Game
             int soundFirst = _rows.childCount;
             y = SettingsSound.Build(_rows, y, Refresh);
             PadSoundRows(soundFirst);
+            var colors = ColorSettings.Palette;
+            Row("Colors", ColorSettings.Label(colors), ColorSettings.Help(colors),
+                () => ColorSettings.Palette = colors == Palette.Classic ? Palette.InkBlack : Palette.Classic);
+            Swatches(_padRows[_padRows.Count - 1].rt, Palette.Classic, 20, colors);
+            Swatches(_padRows[_padRows.Count - 1].rt, Palette.InkBlack, 52, colors);
             Row("Window", Screen.fullScreen ? "Full screen" : "Windowed", "Switch between full screen and a window. The window can be dragged to any size; its size is kept for next time. " + WindowSize.KeysLine,
                 WindowSize.Toggle);
             _shownFull = Screen.fullScreen;
@@ -1066,6 +1101,33 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>
+        /// A palette's strip on the Colors row: ground, panel, words, you, them. Read from that palette's own theme, so both show
+        /// whichever is on; the one in use has a gold frame. No words in it (the row's value is its last text), no clicks.
+        /// </summary>
+        private static void Swatches(RectTransform row, Palette palette, float y, Palette current)
+        {
+            var theme = UiTheme.Resolve(palette, Place.MainStreet);
+            var strip = Ui.Box(row, 1140, y, 108, 22);
+            strip.name = $"Swatches {ColorSettings.Label(palette)}";
+            var fills = new[] { theme.Base, theme.Panel, theme.Text, Ui.Hex("#4FA3FF"), Ui.Hex("#FF5A5A") };
+            for (int i = 0; i < fills.Length; i++)
+            {
+                var swatch = Ui.Box(strip, i * 22, 0, 20, 22);
+                Ui.Image(swatch, fills[i]).raycastTarget = false;
+                Frame(Ui.Stretched("Edge", swatch, Vector2.zero, Vector2.one), 1, Ui.Hex("#5A606B"));
+            }
+            if (palette == current) Frame(Ui.Box(strip, -4, -4, 116, 30), 2, UiTheme.Current.Highlight);
+
+            static void Frame(RectTransform rt, float thickness, Color color)
+            {
+                var frame = rt.gameObject.AddComponent<FrameGraphic>();
+                frame.Thickness = thickness;
+                frame.color = color;
+                frame.raycastTarget = false;
+            }
+        }
+
+        /// <summary>
         /// Board display (JAK-96, design note A): its row first under DUEL PRESENTATION, stepping Classic, Clear, Custom; in
         /// Custom its six switches under it (the old "Playable card tabs" row is Custom's Action tags now), with a rule down
         /// their left edge. Stepping into Custom the first time starts its switches from what was showing (MakeCustom).
@@ -1107,7 +1169,7 @@ namespace YgoCampaign.Game
                 "Bold: big hits shake the board and the final blow holds longest. Gentle: softer flashes, never two close together, and only the final blow shakes. Reduced motion always uses Gentle, with no flashes.",
                 () => Flip(s => { s.GentleHits = !s.GentleHits; return s; }));
             // The rule: 4 wide at x 20..24, from the first switch row's top to the last one's bottom.
-            var rule = Ui.Image(Ui.Box(_rows, 20, top, 4, y() - top - 10), Ui.Hex("#6878A0"));
+            var rule = Ui.Image(Ui.Box(_rows, 20, top, 4, y() - top - 10), UiTheme.Current.Pick(Ui.Hex("#6878A0"), UiTheme.Current.ControlEdge));
             rule.raycastTarget = false;
             rule.name = "BoardDisplayRule";
         }

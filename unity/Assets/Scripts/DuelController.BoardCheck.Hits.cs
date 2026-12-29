@@ -191,7 +191,15 @@ namespace YgoCampaign.Game
         private string SeatsPlanning() => string.Join(", ", Enumerable.Range(0, 2).Select(i =>
             _seatedStyles[i] is { } p ? $"{p.Name} at {p.Skill:0.00}{(p.PlansAhead ? " PLANS AHEAD" : ", no planner")}" : $"seat {i} not a CPU"));
 
+        /// <summary>The hit effects' rows, then the palette's (DuelController.BoardCheck.Ink): whichever the `-boardrows` filter asks for.</summary>
         private IEnumerator BoardHitRows(string folder, Action<string, bool> report)
+        {
+            var filter = BoardRowFilter();
+            if (filter == null || filter.Any(p => p.StartsWith("HE", StringComparison.Ordinal) || "HE-".StartsWith(p, StringComparison.Ordinal))) yield return BoardHitStageRows(folder, report);
+            if (BoardStageOn(filter, "INK")) yield return BoardInkRows(folder, report);
+        }
+
+        private IEnumerator BoardHitStageRows(string folder, Action<string, bool> report)
         {
             int width0 = Screen.width, height0 = Screen.height;
             var mode0 = Screen.fullScreenMode;

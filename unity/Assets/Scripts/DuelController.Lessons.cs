@@ -299,7 +299,7 @@ namespace YgoCampaign.Game
                 {
                     QuitLesson();
                     _pausedBeforeMenu = true;
-                    _themeBeforeMenu = null;
+                    _placeBeforeMenu = null;
                     MainStreetTheme();
                     _menu.Open();
                 }),

@@ -417,7 +417,7 @@ namespace YgoCampaign.Game
             _van.Hide();
             _shop.Close(); // (its Closed event opens the campaign screen)
             _campaignScreen.Close(); // the board must be the screen scanned
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             _pickCharacter[0] = -1;
             _pickDeck[0] = "classic";
             seed = 7;

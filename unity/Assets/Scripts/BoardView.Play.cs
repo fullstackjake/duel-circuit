@@ -25,7 +25,7 @@ namespace YgoCampaign.Game
         /// <summary>
         /// The play layout's title colour, #E8ECF4 (design note F); the `goldtitle` check mutant puts back the old gold #FFC940.
         /// </summary>
-        internal static Color PlayTitleColor => Ui.Hex(DebugStage1Mutant == "goldtitle" ? "#FFC940" : "#E8ECF4");
+        internal static Color PlayTitleColor => DebugStage1Mutant == "goldtitle" ? Ui.Hex("#FFC940") : B.TextTitle;
         private GameObject _headerButtons = null!;
         private RectTransform _gearMenu = null!;
         private bool _detailOnLeft;
@@ -51,7 +51,7 @@ namespace YgoCampaign.Game
             UnblockPanelBackgrounds();
 
             // Watching: the controls float on the mat with a backing of their own.
-            _watchBg = Ui.Image(Ui.Stretched("WatchBg", _controlsRt, Vector2.zero, Vector2.one), new Color(0.05f, 0.07f, 0.11f, 0.88f));
+            _watchBg = Ui.Image(Ui.Stretched("WatchBg", _controlsRt, Vector2.zero, Vector2.one), B.Drawer.WithAlpha(0.88f)).Paint(t => t.Drawer).Edge(t => t.PaneEdge);
             _watchBg.raycastTarget = false;
             _watchBg.transform.SetAsFirstSibling();
 
@@ -107,7 +107,7 @@ namespace YgoCampaign.Game
             _headerButtons.SetActive(_playLayout);
             _headerTitle.gameObject.SetActive(_playLayout);
             // The play layout has no bar: the mat shows through, with icons in the corners; the turn is on the ring.
-            _headerRt.GetComponent<Image>().color = _playLayout ? new Color(0, 0, 0, 0) : Ui.Hex("#0F1117");
+            _headerRt.GetComponent<Image>().color = _playLayout ? new Color(0, 0, 0, 0) : B.Header;
             _header.gameObject.SetActive(!_playLayout);
             _headerTitle.text = _campaignTitle.text;
             if (!_playLayout) { _gearMenu.gameObject.SetActive(false); if (_historyOpen) ToggleHistory(); }
@@ -281,7 +281,7 @@ namespace YgoCampaign.Game
                 ("Speed", row =>
                 {
                     Ui.Button(row, "-", new Vector2(-60, 0), new Vector2(44, 34), () => SpeedChanged?.Invoke(-1));
-                    _gearSpeed = Ui.Text(Ui.Placed("Value", row, new Vector2(0, 0), new Vector2(70, 34)), _speedLabel.text, TextRole.Small, Color.white);
+                    _gearSpeed = Ui.Text(Ui.Placed("Value", row, new Vector2(0, 0), new Vector2(70, 34)), _speedLabel.text, TextRole.Small, B.Text).Paint(t => t.Text);
                     Ui.Button(row, "+", new Vector2(60, 0), new Vector2(44, 34), () => SpeedChanged?.Invoke(+1));
                 }),
             };
@@ -297,7 +297,7 @@ namespace YgoCampaign.Game
 
             const float rowH = 46, width = 420;
             _gearMenu.sizeDelta = new Vector2(width, rows.Count * rowH + 16);
-            var bg = Ui.Image(Ui.Stretched("Bg", _gearMenu, Vector2.zero, Vector2.one), new Color(0.06f, 0.08f, 0.13f, 0.97f));
+            var bg = Ui.Image(Ui.Stretched("Bg", _gearMenu, Vector2.zero, Vector2.one), B.Pane.WithAlpha(0.97f)).Paint(t => t.Pane);
             bg.gameObject.AddComponent<Outline>().effectColor = new Color(1, 1, 1, 0.15f);
             for (int i = 0; i < rows.Count; i++)
             {
@@ -306,7 +306,7 @@ namespace YgoCampaign.Game
                 row.pivot = new Vector2(0, 0.5f);
                 row.anchoredPosition = new Vector2(0, -8 - rowH / 2 - i * rowH);
                 row.sizeDelta = new Vector2(width, rowH);
-                Ui.Text(Ui.Placed("Label", row, new Vector2(-95, 0), new Vector2(210, 34)), rows[i].label, TextRole.Small, new Color(0.85f, 0.88f, 0.95f), TextAnchor.MiddleLeft);
+                Ui.Text(Ui.Placed("Label", row, new Vector2(-95, 0), new Vector2(210, 34)), rows[i].label, TextRole.Small, B.TextWaiting, TextAnchor.MiddleLeft).Paint(t => t.TextWaiting);
                 var right = Ui.Rect("Right", row);
                 right.anchorMin = right.anchorMax = new Vector2(1, 0.5f);
                 right.pivot = new Vector2(1, 0.5f);
@@ -355,7 +355,7 @@ namespace YgoCampaign.Game
             panel.pivot = new Vector2(0, 1);
             panel.anchoredPosition = new Vector2(12, -54);
             panel.sizeDelta = new Vector2(width, rows.Count * rowH + 16);
-            var bg = Ui.Image(panel, new Color(0.06f, 0.08f, 0.13f, 0.97f));
+            var bg = Ui.Image(panel, B.Pane.WithAlpha(0.97f)).Paint(t => t.Pane);
             bg.gameObject.AddComponent<Outline>().effectColor = new Color(1, 1, 1, 0.15f);
             for (int i = 0; i < rows.Count; i++)
             {
@@ -527,8 +527,8 @@ namespace YgoCampaign.Game
             _stripTip.anchorMin = _stripTip.anchorMax = new Vector2(1, 0.5f);
             _stripTip.pivot = new Vector2(1, 0.5f);
             _stripTip.sizeDelta = new Vector2(360, 54);
-            Ui.Image(_stripTip, new Color(0.04f, 0.06f, 0.1f, 0.95f)).raycastTarget = false;
-            _stripTipText = Ui.Text(Ui.Stretched("Text", _stripTip, Vector2.zero, Vector2.one), "", TextRole.Small, Color.white);
+            Ui.Image(_stripTip, B.Callout.WithAlpha(0.95f)).Paint(t => t.Callout).Edge(t => t.PaneEdge).raycastTarget = false;
+            _stripTipText = Ui.Text(Ui.Stretched("Text", _stripTip, Vector2.zero, Vector2.one), "", TextRole.Small, B.Text).Paint(t => t.Text);
             _stripTipText.rectTransform.offsetMin = new Vector2(12, 4);
             _stripTipText.rectTransform.offsetMax = new Vector2(-12, -4);
             _stripTip.gameObject.SetActive(false);
@@ -540,7 +540,7 @@ namespace YgoCampaign.Game
             _drawer.pivot = new Vector2(1, 0.5f);
             _drawer.sizeDelta = new Vector2(560, 0);
             _drawer.anchoredPosition = Vector2.zero;
-            Ui.Image(_drawer, new Color(0.05f, 0.07f, 0.11f, 0.97f));
+            Ui.Image(_drawer, B.Drawer.WithAlpha(0.97f)).Paint(t => t.Drawer).Edge(t => t.PaneEdge);
             var head = Ui.Rect("Head", _drawer);
             head.anchorMin = new Vector2(0, 1);
             head.anchorMax = new Vector2(1, 1);
@@ -617,9 +617,9 @@ namespace YgoCampaign.Game
             }
             else
             {
-                Ui.Image(face, new Color(0.1f, 0.12f, 0.18f, 1)).raycastTarget = false;
+                Ui.Image(face, B.StripTile).Paint(t => t.StripTile).raycastTarget = false;
                 var label = e.Kind == HistoryKind.Damage ? $"−{e.Amount}" : e.Kind == HistoryKind.Recover ? $"+{e.Amount}" : e.Kind == HistoryKind.Set ? "SET" : "";
-                if (label.Length > 0) Typography.Strong(Ui.Text(face, label, TextRole.Caption, e.Kind == HistoryKind.Damage ? Ui.Hex("#FF8A8A") : Color.white));
+                if (label.Length > 0) Typography.Strong(Ui.Text(face, label, TextRole.Caption, e.Kind == HistoryKind.Damage ? Ui.Hex("#FF8A8A") : B.Text).Paint(t => t.Text));
             }
             // Whose it is in words, on a band at the bottom; what happened as an icon in the corner.
             var band = Ui.Placed("Who", tile, new Vector2(0, -38 + 9.5f), new Vector2(56, 19));
@@ -633,7 +633,7 @@ namespace YgoCampaign.Game
                 var badge = Ui.Placed("Kind", tile, new Vector2(-22, 32), new Vector2(24, 24));
                 var bg = badge.gameObject.AddComponent<RawImage>();
                 bg.texture = Icons.Round;
-                bg.color = new Color(0.05f, 0.06f, 0.1f, 0.95f);
+                bg.Paint(t => t.Details).color = B.Details.WithAlpha(0.95f);
                 bg.raycastTarget = false;
                 var glyph = Ui.Placed("Icon", badge, Vector2.zero, new Vector2(18, 18)).gameObject.AddComponent<RawImage>();
                 glyph.texture = Icons.For(icon);
@@ -695,7 +695,7 @@ namespace YgoCampaign.Game
                     raw.raycastTarget = false;
                     CardFace.Draw(raw, e.Code, _cards.Get(e.Code), new Vector2(34, 48));
                 }
-                else Ui.Image(thumb, new Color(0.12f, 0.14f, 0.2f, 1)).raycastTarget = false;
+                else Ui.Image(thumb, B.Thumb).Paint(t => t.Thumb).raycastTarget = false;
                 // Whose it is in a column of its own (every row's text starts at the same place); "YOU  You activate..."
                 // drops the repeated word: "YOU  activate...".
                 var owner = OwnerTag(e.Player);
@@ -704,7 +704,7 @@ namespace YgoCampaign.Game
                 // An 8-letter first name whole (when watching): condensed, in a 56-wide column (design note B).
                 var tag = FitTag(Ui.Text(Ui.Box(row, 58, 0, 56, 52), owner, TextRole.Caption, Ui.Hex("#9AA3B5"), TextAnchor.MiddleLeft));
                 _drawerTags.Add(tag);
-                var text = Ui.Text(Ui.Box(row, 116, 0, 368, 52), said, TextRole.Small, Color.white, TextAnchor.MiddleLeft);
+                var text = Ui.Text(Ui.Box(row, 116, 0, 368, 52), said, TextRole.Small, B.Text, TextAnchor.MiddleLeft).Paint(t => t.Text);
                 text.supportRichText = true;
                 var icon = IconFor(e.Kind);
                 if (icon.Length > 0)
@@ -738,7 +738,7 @@ namespace YgoCampaign.Game
             if (buttons == null || buttons.Count == 0) return;
             // On the banner's dark backing, carried on down under the buttons (they never float over the cards).
             var row = Ui.Placed("Actions", _bannerRoot, new Vector2(0, -_bannerRoot.sizeDelta.y / 2 - 40), new Vector2(_bannerRoot.sizeDelta.x, 80));
-            Ui.Image(row, new Color(0, 0, 0, 0.8f));
+            Ui.Image(row, B.Scrim.WithAlpha(0.8f)).Paint(t => t.Scrim);
             for (int i = 0; i < buttons.Count; i++)
             {
                 var (label, click) = buttons[i];
@@ -787,7 +787,7 @@ namespace YgoCampaign.Game
             toast.sizeDelta = new Vector2(Mathf.Clamp(text.Length * 9.5f + 90, 320, 880), 48);
             toast.anchoredPosition = new Vector2(_playLayout ? -120 : -260, -62);
             toast.anchoredPosition = new Vector2(toast.anchoredPosition.x, -ToastTop(toast));
-            Ui.Image(toast, new Color(0.05f, 0.06f, 0.1f, 0.94f)).raycastTarget = false;
+            Ui.Image(toast, B.Details.WithAlpha(0.94f)).Paint(t => t.Details).Edge(t => t.PaneEdge).raycastTarget = false;
             bool bad = kind != HistoryKind.Activate;
             var edge = Ui.Placed("Edge", toast, new Vector2(-toast.sizeDelta.x / 2 + 3, 0), new Vector2(6, 48));
             Ui.Image(edge, bad ? Ui.Hex("#FF7070") : Ui.Hex("#FFC940")).raycastTarget = false;
@@ -795,7 +795,7 @@ namespace YgoCampaign.Game
             icon.texture = Icons.For(IconFor(kind));
             icon.color = bad ? Ui.Hex("#FF8A8A") : Ui.Hex("#FFC940");
             icon.raycastTarget = false;
-            var label = Ui.Text(Ui.Stretched("Text", toast, Vector2.zero, Vector2.one), text, TextRole.Body, Color.white, TextAnchor.MiddleLeft);
+            var label = Ui.Text(Ui.Stretched("Text", toast, Vector2.zero, Vector2.one), text, TextRole.Body, B.Text, TextAnchor.MiddleLeft).Paint(t => t.Text);
             label.rectTransform.offsetMin = new Vector2(56, 0);
             label.rectTransform.offsetMax = new Vector2(-14, 0);
             label.resizeTextForBestFit = true;

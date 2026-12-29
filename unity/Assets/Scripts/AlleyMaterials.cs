@@ -76,6 +76,9 @@ namespace YgoCampaign.Game
 
         // ---- Laid out ------------------------------------------------------------------------------------------------
 
+        /// <summary>The alley's darkest ground in the palette being drawn (laid over the brick so words on it read).</summary>
+        private static Color Ground => UiTheme.Resolve(UiTheme.Held ?? UiTheme.Palette, Place.BackAlley).Deep;
+
         /// <summary>
         /// The alley map's backdrop: a brick wall darkened toward the top, a stretch of chain-link fence over its right half,
         /// and two strips of tape across a corner. Under everything (no raycasts).
@@ -84,7 +87,7 @@ namespace YgoCampaign.Game
         {
             Wall(parent, x, y, w, h, 0.62f);
             // Darker at the top, as a wall going up into the night.
-            Raw(Ui.Box(parent, x, y, w, Mathf.Min(h * 0.5f, 600)), Fade, UiTheme.BackAlley.Deep.WithAlpha(0.7f));
+            Raw(Ui.Box(parent, x, y, w, Mathf.Min(h * 0.5f, 600)), Fade, Ground.WithAlpha(0.7f));
             var fence = Raw(Ui.Box(parent, x + w * 0.45f, y, w * 0.55f, h), ChainLink, Color.white.WithAlpha(ChainLinkAlpha));
             fence.uvRect = new Rect(0, 0, w * 0.55f / 48f, h / 48f);
             TapeStrips(parent, x + w - 250, y + 6, accent);
@@ -94,7 +97,7 @@ namespace YgoCampaign.Game
         public static void Header(RectTransform parent, float x, float y, float w, float h, Color accent)
         {
             Wall(parent, x, y, w, h, 0.55f);
-            Ui.Image(Ui.Box(parent, x, y, w, h), UiTheme.BackAlley.Deep.WithAlpha(0.5f)).raycastTarget = false;
+            Ui.Image(Ui.Box(parent, x, y, w, h), Ground.WithAlpha(0.5f)).raycastTarget = false;
             TapeStrips(parent, x + w - 250, y + 2, accent);
         }
 

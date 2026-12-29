@@ -41,6 +41,9 @@ namespace YgoCampaign.Game
         private static bool BoardStageOn(IReadOnlyList<string>? filter, params string[] stems)
         {
             if (filter == null) return true;
+            // The palette's rows (`INK-`, JAK-214) run at the end of the hit effects' stage (BoardHitRows), so a filter that
+            // selects them turns that stage on; the stage itself runs only the half the filter asks for.
+            if (stems.Length == 1 && stems[0] == "HE" && BoardStageOn(filter, "INK")) return true;
             foreach (var p in filter)
                 foreach (var s in stems)
                     if (p == s || p.StartsWith(s + "-", StringComparison.Ordinal) || (s + "-").StartsWith(p, StringComparison.Ordinal)) return true;

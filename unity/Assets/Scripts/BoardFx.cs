@@ -18,6 +18,9 @@ namespace YgoCampaign.Game
     /// </summary>
     public sealed class BoardFx
     {
+        /// <summary>The board's colours now (<see cref="BoardTheme"/>).</summary>
+        private static BoardTheme B => BoardTheme.Current;
+
         private readonly BoardView _board;
         private readonly RectTransform _layer;
         private readonly RectTransform _cards;
@@ -1209,7 +1212,7 @@ namespace YgoCampaign.Game
                 if (_effectBanner != null) UnityEngine.Object.Destroy(_effectBanner.gameObject);
                 var rt = Ui.Placed("EffectText", _layer, new Vector2(445, 445), new Vector2(380, 96));
                 _effectBanner = rt;
-                Ui.Image(rt, new Color(0.04f, 0.06f, 0.1f, 0.88f));
+                Ui.Image(rt, B.Callout.WithAlpha(0.88f)).Paint(t => t.Callout).Edge(t => t.PaneEdge);
                 var edge = Ui.Rect("Edge", rt);
                 edge.anchorMin = new Vector2(0, 0); edge.anchorMax = new Vector2(0, 1); edge.pivot = new Vector2(0, 0.5f);
                 edge.sizeDelta = new Vector2(5, 0);
@@ -1433,10 +1436,10 @@ namespace YgoCampaign.Game
             if (duration <= 0) return 0;
             Started?.Invoke("cutin");
             Sound(delay, "summon_big");
-            var dim = Ui.Image(Ui.Stretched("CutDim", _layer, Vector2.zero, Vector2.one), new Color(0, 0, 0, 0));
+            var dim = Ui.Image(Ui.Stretched("CutDim", _layer, Vector2.zero, Vector2.one), B.Scrim.WithAlpha(0));
             dim.raycastTarget = false;
             var band = Ui.Placed("CutBand", _layer, Vector2.zero, new Vector2(1500, 300));
-            var bandImg = Ui.Image(band, new Color(0.05f, 0.07f, 0.12f, 0));
+            var bandImg = Ui.Image(band, B.Compare.WithAlpha(0)).Edge(t => t.PaneEdge);
             RawImage? picture = null;
             if (art != null && CardFace.IsPlain(art))
             {
@@ -1467,8 +1470,8 @@ namespace YgoCampaign.Game
             Animate(delay, duration, k =>
             {
                 float a = k < 0.15f ? k / 0.15f : k > 0.85f ? (1 - k) / 0.15f : 1;
-                dim.color = new Color(0, 0, 0, 0.6f * a);
-                bandImg.color = new Color(0.05f, 0.07f, 0.12f, 0.92f * a);
+                dim.color = B.Scrim.WithAlpha(0.6f * a);
+                bandImg.color = B.Compare.WithAlpha(0.92f * a);
                 band.localScale = new Vector3(1, Mathf.Lerp(0.2f, 1f, EaseOutCubic(Mathf.Clamp01(k / 0.15f))), 1);
                 if (picture != null)
                 {
@@ -1916,7 +1919,7 @@ namespace YgoCampaign.Game
             // And its text at the top right, stacked with the rest of the chain.
             AtTime(delay, () => _board.ShowCallout(e.Code, e.Player, e.ChainLink, e.Description));
 
-            var dim = Ui.Image(Ui.Stretched("Dim", _layer, Vector2.zero, Vector2.one), new Color(0, 0, 0, 0));
+            var dim = Ui.Image(Ui.Stretched("Dim", _layer, Vector2.zero, Vector2.one), B.Scrim.WithAlpha(0));
             dim.raycastTarget = false;
             var tint = (info.Type & CardType.Spell) != 0 ? Ui.Hex("#3FE0A6") : (info.Type & CardType.Trap) != 0 ? Ui.Hex("#FF6FB8") : Ui.Hex("#FFB347");
             var center = new Vector2(0, 0);
@@ -1925,7 +1928,7 @@ namespace YgoCampaign.Game
             var card = Ghost(e.Code, e.Player, src, faceUp: true, size: new Vector2(232, 338), cover: live?.Cover ?? 0);
             var group = card.gameObject.AddComponent<CanvasGroup>();
             var foil = card.GetComponentInChildren<CardFoil>();
-            var caption = Ui.Text(Ui.Placed("Caption", _layer, center + new Vector2(0, -200), new Vector2(700, 40)), info.Name, TextRole.Heading, Color.white);
+            var caption = Ui.Text(Ui.Placed("Caption", _layer, center + new Vector2(0, -200), new Vector2(700, 40)), info.Name, TextRole.Heading, B.Text);
             Typography.Strong(caption);
             caption.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
 
@@ -1938,10 +1941,10 @@ namespace YgoCampaign.Game
                 card.anchoredPosition = Vector2.LerpUnclamped(src, center, travel);
                 card.localScale = Vector3.one * (Mathf.Lerp(0.35f, 1f, travel) + 0.08f * leave);
                 group.alpha = 1 - leave;
-                dim.color = new Color(0, 0, 0, 0.45f * Mathf.Min(travel, 1 - leave));
+                dim.color = B.Scrim.WithAlpha(0.45f * Mathf.Min(travel, 1 - leave));
                 glow.color = WithAlpha(tint, 0.75f * Mathf.Min(travel, 1 - leave));
                 glow.rectTransform.localScale = Vector3.one * (0.9f + 0.1f * Mathf.Sin(t * 9));
-                caption.color = WithAlpha(Color.white, Mathf.Min(travel, 1 - leave));
+                caption.color = WithAlpha(B.Text, Mathf.Min(travel, 1 - leave));
                 if (foil != null && t > inEnd && t < inEnd + 0.05f) foil.Glint();
             }, () =>
             {
@@ -2323,7 +2326,7 @@ namespace YgoCampaign.Game
                 else if (returnStrike && _strike != null) StrikeReturn(_strike, stop);
                 if (lethal) Flash(0, Color.white, 0.4f * hold, look == DefeatLook.Gentle ? Mathf.Min(HitTiming.FlashGentleMax, HitTiming.FinalFlash) : HitTiming.FinalFlash, "final");
                 else if (player == _board.HumanSeat || amount >= 2000)
-                    Flash(0, new Color(0.9f, 0.1f, 0.1f), 0.5f * Tempo, BoardView.DebugStage1Mutant == "heflashfixed" ? 0.45f : HitTiming.FlashAlpha(amount, look), "board");
+                    Flash(0, B.DamageFlash, 0.5f * Tempo, BoardView.DebugStage1Mutant == "heflashfixed" ? 0.45f : HitTiming.FlashAlpha(amount, look), "board");
                 HitShake(amount, lethal, look, hold, scale);
             }
             // The stop, flash and shake never keep the number or the final blow's contact from running (FB-11e).

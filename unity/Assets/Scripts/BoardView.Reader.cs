@@ -27,7 +27,7 @@ namespace YgoCampaign.Game
             CloseReader();
             var root = Ui.Stretched("CardReader", _canvas, Vector2.zero, Vector2.one);
             _reader = root;
-            var dim = Ui.Image(root, new Color(0, 0, 0, 0.78f));
+            var dim = Ui.Image(root, B.Scrim.WithAlpha(0.78f)).Paint(t => t.Scrim);
             Ui.Clickable((RectTransform)dim.transform, CloseReader);
             var panel = Ui.Placed("Panel", root, new Vector2(0, -20), new Vector2(1560, 820));
             Ui.Image(panel, new Color(0, 0, 0, 0.001f)); // a click on the panel's empty parts doesn't close it

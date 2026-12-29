@@ -47,6 +47,8 @@ namespace YgoCampaign.Game
             }
         }
 
+        private bool _artHeard;
+
         private void BuildDetail()
         {
             var T = UiTheme.Current;
@@ -78,13 +80,16 @@ namespace YgoCampaign.Game
             _cardDetail.ArchetypesOf = info => _search.ArchetypesOf(info);
             _cardDetail.ArchetypeClicked = SearchArchetype;
             // A card's art style changed (its Artwork button): its copies in the results and the deck redraw in it.
-            if (CardView.Art != null)
+            if (CardView.Art != null && !_artHeard)
+            {
+                _artHeard = true; // once: the editor is built again when the palette changes
                 CardView.Art.Changed += _ =>
                 {
                     if (!_root.gameObject.activeInHierarchy) return;
                     ShowResults();
                     RefreshDeck();
                 };
+            }
 
             // Under it: the card's artwork and text version (when it has several), 62 tall (EDITOR-REDESIGN-SPEC 4.3 says 58; the
             // captions take 24, the height a caption at the floor of 18 needs, and the controls sit under them at 26).

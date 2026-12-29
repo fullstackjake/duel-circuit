@@ -188,7 +188,7 @@ namespace YgoCampaign.Game
             Debug.Log($"picker check: window {Screen.width}x{Screen.height}; Input System wheel: {InputSystem.settings.scrollDeltaBehavior}");
             speedIndex = Speeds.Length - 1;
             CampaignScreen.HoldRoadInvite = true;
-            UiTheme.Current = UiTheme.MainStreet;
+            UiTheme.Place = Place.MainStreet;
             if (_title.IsOpen) { _title.DebugPress(); yield return new WaitForSecondsRealtime(0.5f); }
             if (_menu.IsOpen) _menu.Close();
 
@@ -1546,7 +1546,7 @@ namespace YgoCampaign.Game
                     yield return Frames(3);
                     Report($"P2.A2 the stake> hook still steps ({_orvelPick != beforeStep})", _orvelPick != beforeStep && _orvelPick == spares.ElementAtOrDefault(stakeIdx + 1));
                     _scenes.Close();
-                    UiTheme.Current = UiTheme.MainStreet;
+                    UiTheme.Place = Place.MainStreet;
                 }
             }
 

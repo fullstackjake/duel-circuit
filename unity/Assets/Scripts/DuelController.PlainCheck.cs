@@ -307,16 +307,6 @@ namespace YgoCampaign.Game
                 Destroy(copy);
                 return px;
             }
-            float Luminance(Color c)
-            {
-                static float Lin(float v) => v <= 0.03928f ? v / 12.92f : Mathf.Pow((v + 0.055f) / 1.055f, 2.4f);
-                return 0.2126f * Lin(c.r) + 0.7152f * Lin(c.g) + 0.0722f * Lin(c.b);
-            }
-            float Contrast(Color a, Color b)
-            {
-                float la = Luminance(a), lb = Luminance(b);
-                return (Mathf.Max(la, lb) + 0.05f) / (Mathf.Min(la, lb) + 0.05f);
-            }
 
             // ==== 1. Every layout and kind ==================================================================================
             var sheets = new (string name, CardLayout layout, CardFit fit, Vector2 size, float scale, int perRow)[]

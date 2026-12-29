@@ -117,7 +117,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var box = Ui.Box(parent, x, y, w, h);
             box.name = "SelectBox";
-            Ui.Image(box, T.Well);
+            Ui.Well(box, T.Well);
             var edge = box.gameObject.AddComponent<Outline>();
             edge.effectColor = T.TextFaint;
             edge.effectDistance = new Vector2(1, -1);
@@ -363,7 +363,7 @@ namespace YgoCampaign.Game
             var panel = Ui.Box(_root, (1920 - panelW) / 2, Mathf.Round((1080 - panelH) / 2), panelW, panelH);
             panel.name = "PickerPanel";
             _panel = panel;
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             var outline = panel.gameObject.AddComponent<Outline>();
             outline.effectColor = T.Focus;
             outline.effectDistance = new Vector2(2, -2);
@@ -385,7 +385,7 @@ namespace YgoCampaign.Game
                 {
                     var box = Ui.Box(panel, 24, y + 6, 520, 44);
                     box.name = "PickerSearch";
-                    Ui.Image(box, T.Well);
+                    Ui.Well(box, T.Well);
                     _search = Ui.Text(Ui.Box(box, 12, 0, 496, 44), "", TextRole.Body, T.Text, TextAnchor.MiddleLeft);
                     _search.supportRichText = false;
                 }
@@ -426,7 +426,7 @@ namespace YgoCampaign.Game
             {
                 var area = Ui.Box(panel, 712, y, 392, _listH);
                 area.name = "PickerPreview";
-                Ui.Image(area, T.Panel);
+                Ui.Pane(area, T.Panel);
                 _previewArea = area;
                 _previewTitle = Ui.Text(Ui.Box(area, 24, 12, 344, 40), "", TextRole.Subhead, T.Text, TextAnchor.MiddleLeft);
                 Typography.Strong(_previewTitle);

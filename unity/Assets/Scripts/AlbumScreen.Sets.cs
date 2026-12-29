@@ -172,7 +172,7 @@ namespace YgoCampaign.Game
             Ui.Image(Ui.Box(spine, 0, 0, 4, 60), T.Brass.WithAlpha(0.5f)).raycastTarget = false;
             Ui.Image(Ui.Box(spine, 896, 0, 4, 60), T.Brass.WithAlpha(0.5f)).raycastTarget = false;
             var plaque = Ui.Box(spine, 14, 10, 96, 40);
-            Ui.Image(plaque, T.Well).raycastTarget = false;
+            Ui.Well(plaque, T.Well).raycastTarget = false;
             Stitch(plaque, 96, 40, T.LibraryGold, 0);
             var code = Line(plaque, 2, 0, 92, 40, c.Set.Info.Code, TextRole.Subhead, T.LibraryGold, TextAnchor.MiddleCenter, strong: true);
             code.font = Typography.Font(Face.Condensed);
@@ -208,7 +208,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             Ui.Image(spine, T.Locked);
             var plaque = Ui.Box(spine, 14, 10, 96, 40);
-            Ui.Image(plaque, T.Well).raycastTarget = false;
+            Ui.Well(plaque, T.Well).raycastTarget = false;
             Stitch(plaque, 96, 40, T.TextDim, 0);
             var code = Line(plaque, 2, 0, 92, 40, c.Set.Info.Code, TextRole.Subhead, T.TextMuted, TextAnchor.MiddleCenter, strong: true);
             code.font = Typography.Font(Face.Condensed);
@@ -243,7 +243,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var bar = Ui.Box(parent, x, y, w, 8);
-            Ui.Image(bar, T.Well).raycastTarget = false;
+            Ui.Well(bar, T.Well).raycastTarget = false;
             Ui.Image(Ui.Box(bar, 0, 0, w * Mathf.Clamp01(frac), 8), frac >= 1 ? T.Good : T.Meter).raycastTarget = false;
         }
 
@@ -386,7 +386,7 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var head = Ui.Box(_panel, 0, 0, 780, 96);
-            Ui.Image(head, T.PanelDeep).raycastTarget = false;
+            Ui.Pane(head, T.PanelDeep).raycastTarget = false;
             Line(head, 20, 10, 520, 34, c.Set.Info.Name, TextRole.Heading, T.Text);
             if (c.Archetype != 0)
             {

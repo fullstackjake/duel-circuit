@@ -153,6 +153,7 @@ namespace YgoCampaign.Game
         /// </summary>
         public void Open(bool visit = true)
         {
+            Fresh();
             var T = UiTheme.Current;
             _byWishlist = false;
             var profile = _state.Profile;
@@ -258,12 +259,24 @@ namespace YgoCampaign.Game
 
         // ---- Shop ------------------------------------------------------------------------------------
 
+        private readonly PaletteRebuild _palette = new PaletteRebuild();
+
+        /// <summary>Before an opening: built again when the player picked another palette since (<see cref="PaletteRebuild"/>).</summary>
+        private void Fresh()
+        {
+            if (IsOpen || !_palette.Stale()) return;
+            StopAllCoroutines(); // (a moment left running on the old opening)
+            PaletteRebuild.Forget(this, _root);
+            Build();
+            _root.gameObject.SetActive(false);
+        }
+
         private void Build()
         {
             var T = UiTheme.Current;
             _root = Ui.Overlay(transform, "Shop", 14);
             Ui.Image(_root, T.Base);
-            Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), T.Deep);
+            Ui.TopBar(Ui.Box(_root, 0, 0, 1920, 90), T.Deep);
             _plate = Ui.Text(Ui.Box(_root, 40, 0, 300, 90), "CARD SHOP", TextRole.Title, T.Sign, TextAnchor.MiddleLeft);
             Typography.Strong(_plate);
             _plateSize = _plate.fontSize;
@@ -290,7 +303,7 @@ namespace YgoCampaign.Game
             Ui.BoxButton(_root, 720, 950, 140, 40, "Next >", () => { _page++; ShowList(); }, TextRole.Label);
 
             _detail = Ui.Box(_root, 900, 110, 980, 880);
-            Ui.Image(_detail, T.Panel);
+            Ui.Pane(_detail, T.Panel);
             _status = Ui.Text(Ui.Box(_root, 40, 1010, 1840, 50), "", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             _status.supportRichText = true;
 
@@ -1522,7 +1535,7 @@ namespace YgoCampaign.Game
             Typography.Strong(_bigName);
             // What a revealed card does: hover it.
             var infoBox = Ui.Box(_opening, 1470, 150, 420, 700);
-            Ui.Image(infoBox, T.GlassSoft.WithAlpha(0.92f));
+            Ui.Pane(infoBox, T.GlassSoft.WithAlpha(0.92f));
             var infoView = Ui.Stretched("View", infoBox, Vector2.zero, Vector2.one);
             infoView.offsetMin = new Vector2(16, 16);
             infoView.offsetMax = new Vector2(-16, -16);
@@ -2773,6 +2786,7 @@ namespace YgoCampaign.Game
         /// </summary>
         public void OpenPrize(string title, List<PrizePull> pulls)
         {
+            Fresh();
             var T = UiTheme.Current;
             _prizing = true;
             _showing = Showing.Prize;
@@ -2887,6 +2901,7 @@ namespace YgoCampaign.Game
         {
             var profile = _state.Profile;
             if (profile == null || _over || _prizing) { done(); return; }
+            Fresh();
             Restock(); // the shelves as they are now (a set's locked row, the tags): no visit counted
             bool onSale = _shelves?.OnSale.Contains(set) == true && !(_rowOf.TryGetValue(set, out var row) && row.Locked);
             int price = Quote(set, 1)[0]; // today's quote (Gus's price on the Pick)
@@ -2999,6 +3014,7 @@ namespace YgoCampaign.Game
         public void OpenRecipePack(string title, int price, Func<List<(Pull pull, bool isNew, Added added)>?> buy, Action done, Func<bool>? more = null)
         {
             if (_state.Profile == null || _over || _prizing) { done(); return; }
+            Fresh();
             var pulls = buy();
             if (pulls == null || pulls.Count == 0) { done(); return; }
             _over = true;
@@ -3087,6 +3103,7 @@ namespace YgoCampaign.Game
         public void OpenCounterPacks(string subtitle, IReadOnlyList<(PackSet set, List<(Pull pull, bool isNew, Added added)> pulls)> packs, Action done)
         {
             if (_state.Profile == null || _over || _prizing || packs == null || packs.Count == 0) { done(); return; }
+            Fresh();
             _over = true;
             _overDone = done;
             _counterPacks.Clear();
@@ -3144,6 +3161,7 @@ namespace YgoCampaign.Game
         /// <summary>For checks: a showcase of given pulls on the opening screen (as kept copies, the collection untouched), wrapper and all.</summary>
         public void DebugShowcase(string title, IReadOnlyList<(uint code, Rarity rarity)> pulls)
         {
+            Fresh();
             _root.gameObject.SetActive(true);
             _showing = Showing.Showcase;
             _openSet = null;

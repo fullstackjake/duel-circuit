@@ -81,7 +81,7 @@ namespace YgoCampaign.Game
                 var id = offer[i];
                 var boon = road.Boons.FirstOrDefault(b => b.Id == id);
                 var card = Ui.Box(_roadBody, 40 + i * (w + gap), PanelTop + 84, w, 420);
-                Ui.Image(card, T.Panel);
+                Ui.Pane(card, T.Panel);
                 RoadText(card, 24, 20, w - 48, 44, boon?.Name ?? id, TextRole.Heading, T.Gold, strong: true);
                 RoadText(card, 24, 70, w - 48, 120, boon?.Text ?? "", TextRole.Body, T.TextBody, TextAnchor.UpperLeft);
                 // Some boons ask which: the toss's side, the Detour's seat, Second Look's deck.
@@ -140,7 +140,7 @@ namespace YgoCampaign.Game
             var a = p.Road.Active;
             string head = r.RunCleared ? "RUN CLEARED!" : r.RunOver ? "THE RUN IS OVER" : r.Won ? "VICTORY" : r.Draw ? "DRAW" : "DEFEAT";
             var panel = Ui.Box(_roadBody, 360, 40, 1200, 820);
-            Ui.Image(panel, T.Panel);
+            Ui.Pane(panel, T.Panel);
             Ui.Image(Ui.Box(panel, 0, 0, 1200, 8), r.RunCleared || r.Won ? T.Gold : r.Draw ? T.Info : T.Bad).raycastTarget = false;
             RoadText(panel, 40, 30, 1120, 70, head, TextRole.Display, r.RunCleared || r.Won ? T.Gold : T.Text, TextAnchor.MiddleCenter, strong: true);
             var lines = new List<string>();

@@ -594,7 +594,7 @@ namespace YgoCampaign.Game
             _closedVeil = Ui.Box(_root, 40, 214, 1840, 34);
             Ui.Image(_closedVeil, T.Base);
             var panelVeil = Ui.Box(_closedVeil, 1060, 34, 780, 728);
-            Ui.Image(panelVeil, T.Panel);
+            Ui.Pane(panelVeil, T.Panel);
             _closedVeil.SetAsLastSibling();
             // Its clock starts on the first frame it draws (the open's own frame can be long: the index, the cover).
             _closedStart = -1;
@@ -671,7 +671,7 @@ namespace YgoCampaign.Game
             HideBook();
             _drawer = Ui.Box(_zone, -4, -4, 1044, 736);
             _drawer.name = "CoverDrawer";
-            Ui.Image(_drawer, T.PanelDeep);
+            Ui.Pane(_drawer, T.PanelDeep);
             var edge = _drawer.gameObject.AddComponent<Outline>();
             edge.effectColor = T.Focus;
             edge.effectDistance = new Vector2(1, -1);
@@ -721,7 +721,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var tile = Ui.Box(_drawer!, x, y, 116, 214);
             tile.name = "CoverTile";
-            Ui.Image(tile, T.PanelDeep); // opaque: the key highlight sits behind it, so only its border shows
+            Ui.Pane(tile, T.PanelDeep); // opaque: the key highlight sits behind it, so only its border shows
             bool owned = AlbumCovers.Owns(Profile, Covers, c.Id);
             bool silhouette = !owned && c.Tier != CoverTier.Premium;
             var book = Ui.Box(tile, 1, 0, 113, 146);
@@ -922,7 +922,7 @@ namespace YgoCampaign.Game
             Ui.Image(_confirm, T.Scrim.WithAlpha(0.6f));
             Ui.Clickable(_confirm, CloseConfirm);
             var dialog = Ui.Box(_confirm, 560, 390, 800, 300);
-            Ui.Image(dialog, T.PanelDeep);
+            Ui.Pane(dialog, T.PanelDeep);
             Ui.Clickable(dialog, () => { });
             var edge = dialog.gameObject.AddComponent<Outline>();
             edge.effectColor = T.Focus;
@@ -1106,7 +1106,7 @@ namespace YgoCampaign.Game
             }
             g.Progress = Line(g.Root, 24, 470, 454, 24, "", TextRole.Small, T.Text, strong: true);
             g.Bar = Ui.Box(g.Root, 24, 498, 454, 8);
-            Ui.Image(g.Bar, T.Well).raycastTarget = false;
+            Ui.Well(g.Bar, T.Well).raycastTarget = false;
             g.BarFill = Ui.Box(g.Bar, 0, 0, 0, 8);
             Ui.Image(g.BarFill, T.Gold).raycastTarget = false;
             Ui.Clickable(g.Pocket, () => ClickFrontStop(StopGus));

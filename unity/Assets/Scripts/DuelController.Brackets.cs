@@ -168,14 +168,14 @@ namespace YgoCampaign.Game
         {
             if (_campaign.Profile is not Profile profile || profile.Bracket is not Bracket b) { _campaignScreen.Open(); return; }
             _campaignScreen.Close();
-            if (Brackets.IsAlley(b)) UiTheme.Current = UiTheme.BackAlley;
+            if (Brackets.IsAlley(b)) UiTheme.Place = Place.BackAlley;
             else MainStreetTheme();
             // The Alley Brawl's out-of-towners (docs/dev/NO-LIMITS-SPEC-2026-11-02.md section 8): the first field that shows one plays
             // "outoftowner" before the bracket is shown.
             if (Brackets.IsAlley(b) && BackAlley.OutOfTowners(b, _campaign.AlleyData).Count > 0
                 && _story.Pending(profile, new[] { BackAlley.OutOfTownerEvent }).Count > 0)
             {
-                PlayStory(new[] { BackAlley.OutOfTownerEvent }, "", () => { UiTheme.Current = UiTheme.BackAlley; _bracketScreen.Open(message, animate); });
+                PlayStory(new[] { BackAlley.OutOfTownerEvent }, "", () => { UiTheme.Place = Place.BackAlley; _bracketScreen.Open(message, animate); });
                 return;
             }
             _bracketScreen.Open(message, animate);
@@ -352,7 +352,7 @@ namespace YgoCampaign.Game
             var ctx = _campaign.AlleyContext;
             int m = b?.YourMatch() ?? -1;
             if (profile == null || b == null || ctx == null || m < 0) { ShowBracket(); return; }
-            UiTheme.Current = UiTheme.BackAlley;
+            UiTheme.Place = Place.BackAlley;
             var T = UiTheme.Current;
             // The kind's rules (Brackets.RulesFor): the Invitational's are No Limits', the Brawl's and the Open's the Alley's.
             var rules = _campaign.AlleyBracketRules(b.Kind);
@@ -644,7 +644,7 @@ namespace YgoCampaign.Game
             // (The queued scenes, taken off the queue, are this screen's to play: with no bracket, back in the queue.)
             if (b == null) { _campaign.Requeue(story); _campaignScreen.Open(result.Reward.Summary); return; }
             bool alley = Brackets.IsAlley(b);
-            if (alley) UiTheme.Current = UiTheme.BackAlley;
+            if (alley) UiTheme.Place = Place.BackAlley;
             var round = b.RoundName(b.RoundOf(m));
             bool bo3 = m == b.Final && b.FinalBestOf > 1;
             var (a, _) = b.Pair(b.Final);
@@ -745,7 +745,7 @@ namespace YgoCampaign.Game
                 _campaign.Save();
             }
             _bracketScreen.Close();
-            if (alley) UiTheme.Current = UiTheme.BackAlley;
+            if (alley) UiTheme.Place = Place.BackAlley;
             string Name(int slot) => alley ? BracketPerson(b, slot).Name : BracketCharacter(b.Slots[slot].Character).Name;
             string Plays(BracketEntrant e) => e.Splash?.Base ?? e.Deck;
             bool? leftChooses = bo3 && game > 1 && b.FinalLastLoser >= 0 ? b.FinalLastLoser == 0 : (bool?)null;

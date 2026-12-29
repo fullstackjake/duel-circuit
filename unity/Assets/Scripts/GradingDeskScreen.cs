@@ -97,6 +97,7 @@ namespace YgoCampaign.Game
 
         private void Build()
         {
+            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
             _root = Ui.Overlay(transform, "GradingDesk", 15);
             Ui.Image(_root, Ui.Hex("#141821"));
             Ui.Image(Ui.Box(_root, 0, 0, 1920, 90), Ui.Hex("#0D1017"));
@@ -123,6 +124,7 @@ namespace YgoCampaign.Game
 
         private void Show(Tab tab)
         {
+            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
             // A different tab (or page) drops anything armed; a redraw of the same screen keeps it, so the second click confirms.
             if (_tab != tab) { _page = 0; _selected = null; _focus = null; _listing = null; _picks.Clear(); _armed = null; _nowStale = true; }
             _tab = tab;
@@ -764,6 +766,7 @@ namespace YgoCampaign.Game
                     worth.supportRichText = true;
                     Say(RevealLine(copy, note));
                     if (_stampNote.Length > 0) { _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{_stampNote}</color>"; _stampNote = ""; }
+                    using var navy = UiTheme.Hold(Palette.Classic);
                     Ui.BoxButton(overlay, 760, 960, 400, 60, _reveals.Count > 0 ? $"Next slab ({_reveals.Count} left)" : "To collection", () => _revealDone = true, TextRole.Label).targetGraphic.color = Ui.Hex("#B8432F");
                 });
                 while (!_revealDone && _overlay != null) yield return null;
@@ -955,6 +958,7 @@ namespace YgoCampaign.Game
         /// <summary>Special order: search a card, pick a printing (not its commonest), pay its basis plus half.</summary>
         private void SpecialOrder()
         {
+            using var navy = UiTheme.Hold(Palette.Classic); // this screen stays navy in every palette for now (JAK-214)
             if (_state.Printings == null) return;
             if (_overlay != null) Destroy(_overlay.gameObject);
             _overlay = Ui.Stretched("Order", _root, Vector2.zero, Vector2.one);
@@ -966,6 +970,7 @@ namespace YgoCampaign.Game
             var results = Ui.Box(panel, 30, 140, 840, 400);
             void Find(string text)
             {
+                using var navy2 = UiTheme.Hold(Palette.Classic); // (each keystroke builds rows again)
                 Clear(results);
                 if (text.Length < 2) return;
                 var matches = _state.MarketPool.Select(c => _cards.Get(c)).OfType<CardInfo>()

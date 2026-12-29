@@ -170,7 +170,7 @@ namespace YgoCampaign.Game
             var T = UiTheme.Current;
             var box = Box(_root, 1110, 100, 280, 36);
             box.name = Mutant("bar:placekeys") ? "BanSelect" : "#banlist"; // its pad key, t:banlist (DeckEditor.Pad)
-            Ui.Image(box, T.Well);
+            Ui.Well(box, T.Well);
             Ui.Clickable(box, () => { if (_banMenu == null) OpenBanMenu(); else CloseBanMenu(); }, style: HoverStyle.Button);
             _banOutline = box.gameObject.AddComponent<Outline>();
             _banOutline.effectColor = T.Focus;
@@ -207,7 +207,7 @@ namespace YgoCampaign.Game
             // Under the box on the context row, right edges together (1390).
             var panel = Box(root, 950, 140, 440, Mathf.Min(height, 1080 - 140 - 20));
             height = panel.sizeDelta.y;
-            Ui.Image(panel, T.PanelDeep);
+            Ui.Pane(panel, T.PanelDeep);
             panel.gameObject.AddComponent<Outline>().effectColor = T.Focus;
             int lists = rows.Count(r => r.IsList);
             var caption = Ui.Text(Box(panel, 16, 10, 200, 24), $"BAN LISTS  <color={T.TextDimHex}>{lists}</color>", TextRole.Caption, T.Caption, TextAnchor.MiddleLeft);
