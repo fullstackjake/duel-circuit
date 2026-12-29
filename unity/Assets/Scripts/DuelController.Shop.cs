@@ -16,7 +16,7 @@ namespace YgoCampaign.Game
     /// open (every set on sale once); a rarity set after forced levels; a house pack; a seeded pack with its tags; a seeded
     /// box; New arrivals coming and going; the Recipe Book from the shop; a bracket entry's Prize Pack odds and a Prize
     /// Pack's reveal; the pack reveal's moments (DuelController.PackCheck); and the save matching the game. Reports "shop check:
-    /// ok / FAIL" lines like the other checks.
+    /// ok / FAIL" lines like the other checks. `-shopmutant tagcut` puts back a fault its row 5a must fail (JAK-225).
     /// </summary>
     public sealed partial class DuelController
     {
@@ -77,6 +77,11 @@ namespace YgoCampaign.Game
             // "in front" raycast hit the story, so the keyboard rows from 11 on (Enter short of DP, R in the pack reveal, the
             // Recipe Book pack) heard nothing. A player clicks through the invite first; it's held here, as in the other checks.
             CampaignScreen.HoldRoadInvite = true;
+            // `-shopmutant tagcut` (JAK-225): a tag line too long for its card loses its end, as before JAK-47: row 5a must fail.
+            var args = System.Environment.GetCommandLineArgs();
+            int mutantAt = System.Array.IndexOf(args, "-shopmutant");
+            ShopScreen.DebugTagCut = mutantAt >= 0 && mutantAt + 1 < args.Length && args[mutantAt + 1] == "tagcut";
+            if (ShopScreen.DebugTagCut) Debug.Log("shop check: MUTANT \"tagcut\" (a long tag line loses its end: row 5a must fail)");
             yield return new WaitForSecondsRealtime(0.5f);
             UiTheme.Place = Place.MainStreet;
             _campaign.Start(CampaignState.Starters[1]);
@@ -396,6 +401,26 @@ namespace YgoCampaign.Game
                 Report($"its line under the summary: \"{_shop.DebugVoice}\"", true);
                 var (nameToTag, room) = _shop.DebugCaptions();
                 Report($"each tag line sits under its card's name ({nameToTag:0} apart) with room above the next row and the summary ({room:0})", nameToTag <= 4 && room >= 12);
+                _shop.DebugBackToShop();
+            }
+
+            // 5a. JAK-47: a tag line too long for its card cuts the first name and keeps its end. Which cards several opponents play
+            // moves with the campaign's decks, so the players are staged: the longest names in the circuits, three of them.
+            {
+                var who = circuits.All.SelectMany(c => c.Matches).Select(m => m.Character.Name).Distinct()
+                    .OrderByDescending(n => n.Length).ThenBy(n => n, System.StringComparer.Ordinal).Take(3).ToList();
+                const string end = " and 2 more play this";
+                ShopScreen.DebugPlayers = who;
+                yield return _shop.DebugSeeded("DB1", seed + 1000, box: false);
+                ShopScreen.DebugPlayers = null;
+                yield return _shop.DebugRevealAll();
+                yield return Shot("5a-long-tags");
+                var drawn = _shop.DebugTagWidths().Where(t => !t.text.StartsWith("Wanted")).ToList();
+                bool Cut((string text, float width, float room) t) => t.text != who[0] + end && t.text.EndsWith("…" + end)
+                    && t.text.Length > end.Length + 3 && who[0].StartsWith(t.text.Substring(0, t.text.Length - end.Length - 1)) && t.width <= t.room + 0.5f;
+                Report($"5a. a tag line too long for its card (\"{who[0]}{end}\") cuts the name and keeps its end, inside its room: "
+                       + string.Join("; ", drawn.Select(t => $"\"{t.text}\" {t.width:0} of {t.room:0}").Distinct()),
+                    drawn.Count > 0 && drawn.All(Cut));
                 _shop.DebugBackToShop();
             }
 
