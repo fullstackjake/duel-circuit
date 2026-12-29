@@ -334,8 +334,8 @@ namespace YgoCampaign.Game
                         over && id == "album" && kind == PadKind.Own && !legend.StartsWith("Pointer used here") && legend.Contains("menu") && !_album.IsOpen && _editor.IsOpen && idBack == "editor");
                 }
 
-                // ---- A9. Find in packs in the editor: editor.find, Frame, the frame on its start (Buy); one d-pad press moves only the
-                //      frame; B closes it and the frame is back on the editor's opener ------------------------------------------------
+                // ---- A9. Find in packs in the editor: editor.find, Frame, the frame on its start (Buy); each d-pad Down moves only the
+                //      frame, down the Buys of the packs on sale, then to Close; B closes it and the frame is back on the editor's opener ----
                 {
                     yield return Clean();
                     profile.Tokens = Math.Max(profile.Tokens, 1);
@@ -348,22 +348,33 @@ namespace YgoCampaign.Game
                     string onLabel = LabelOf(on), onWhere = Where(on), startWhere = Where(start), startLabel = LabelOf(start);
                     bool onStart = on != null && on == start, rowMark = _editor.DebugFindMarkShown;
                     int cursor0 = _editor.DebugFindCursor;
-                    // (`a:doublemove`: Core's ArrowNav stand-down off for this press, so Find's own list would move as well.)
+                    // The panel's cursor goes with the frame onto a Buy (pointing at a row moves it), so there one press and two look
+                    // alike. The press onto Close tells them apart: the cursor stays on the last Buy's row, and Find's own list would
+                    // have gone on to the greyed row under it (there must be one).
+                    // (`a:doublemove`: Core's ArrowNav stand-down off for these presses, so Find's own list would move as well.)
+                    var offers = _editor.DebugFindPacksOffers;
+                    int buys = offers.Count(o => o.State == OfferState.OnSale), greyed = offers.Count - buys;
+                    var steps = new List<string>();
+                    bool stepsOk = buys > 0 && cursor0 == 0;
                     if (mutant == "a:doublemove") PadFocus.DebugPadMutant = "x:arrowpad";
-                    yield return k.Move(GamepadButton.DpadDown);
+                    for (int i = 1; i <= buys; i++)
+                    {
+                        yield return k.Move(GamepadButton.DpadDown);
+                        var moved = PadFocus.Current;
+                        int cursor = _editor.DebugFindCursor, rowOf = _editor.DebugFindRowOf(moved);
+                        string label = LabelOf(moved);
+                        steps.Add($"\"{label}\" (row {rowOf}, the panel's cursor {cursor})");
+                        stepsOk &= i < buys ? label == "Buy" && rowOf == i && cursor == i : label == "Close" && rowOf < 0 && cursor == buys - 1;
+                    }
                     if (mutant == "a:doublemove") PadFocus.DebugPadMutant = "";
-                    var moved = PadFocus.Current;
-                    int cursor1 = _editor.DebugFindCursor, rowOf = _editor.DebugFindRowOf(moved);
-                    string movedLabel = LabelOf(moved);
-                    bool movedOk = moved != null && moved != on;
                     yield return Press(GamepadButton.East);
                     yield return k.Until(() => !_editor.DebugFindPacksOpen, 15);
                     yield return Frames(4);
                     yield return k.Until(() => PadFocus.Current != null, 15);
                     string idBack = Id(), keyBack = PadFocus.DebugCurrentKey;
-                    report($"A9. Find in packs (opener \"{opener}\"): \"{id}\" ({kind}), the frame on \"{onLabel}\" ({onWhere}; its start \"{startLabel}\" {startWhere}: {onStart}, the panel's cursor {cursor0}; its own row frame drawn too {rowMark}), hints \"{Short(legend)}\"; Down moved the frame to \"{movedLabel}\" and the panel's cursor {cursor0} -> {cursor1} (the framed row {rowOf}); B closed it ({!_editor.DebugFindPacksOpen}), \"{idBack}\", the frame on \"{keyBack}\"",
+                    report($"A9. Find in packs (opener \"{opener}\"): \"{id}\" ({kind}), the frame on \"{onLabel}\" ({onWhere}; its start \"{startLabel}\" {startWhere}: {onStart}, the panel's cursor {cursor0}; its own row frame drawn too {rowMark}), hints \"{Short(legend)}\"; {buys} on sale and {greyed} greyed, Down moved the frame to {string.Join(", then ", steps)}; B closed it ({!_editor.DebugFindPacksOpen}), \"{idBack}\", the frame on \"{keyBack}\"",
                         opener.Length > 0 && id == "editor.find" && kind == PadKind.Frame && onStart && !rowMark
-                        && legend.Contains("close") && movedOk && movedLabel == "Close" && rowOf < 0 && cursor1 == cursor0
+                        && legend.Contains("close") && stepsOk && greyed > 0
                         && !_editor.DebugFindPacksOpen && idBack == "editor" && keyBack == opener);
                 }
 
