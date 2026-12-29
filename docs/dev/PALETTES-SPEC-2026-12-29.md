@@ -183,6 +183,9 @@ Recommendation first; the build goes ahead on the recommendation.
 
 Decided (owner, 2026-12-28, on JAK-211): Ink black ships while some screens stay navy, with the help-line note;
 ground #000000, panels #0C0D10, text #E0E0E0.
+7. **The play layout's title in Ink black is checked at 11:1, not Classic's 12:1** (row S2-7). The design's softer
+   title colour measures 11.83:1 over the brightest mat. Taken as built; the alternative is a slightly brighter
+   title in Ink black. Classic keeps 12:1.
 
 ## As built (part A)
 
