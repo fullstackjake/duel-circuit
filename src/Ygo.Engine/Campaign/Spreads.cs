@@ -45,6 +45,8 @@ namespace Ygo.Engine.Campaign
     {
         public string Id = "", Title = "", Curator = "", Note = "", Done = "", PaysCover = "";
         public bool Counts = true;
+        /// <summary>"hidden: yes": absent from the shelf and its "more later" count until it opens. (Stub: never set.)</summary>
+        public bool Hidden;
         public List<string> Opens = new();
         public List<SpreadSlot> Slots = new();
     }

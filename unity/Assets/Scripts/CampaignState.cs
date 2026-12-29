@@ -1741,7 +1741,7 @@ namespace YgoCampaign.Game
     }
 
     /// <summary>An unlock card's kind. <see cref="UnlockCard.Order"/> puts them in REWARDS-UI 2.3's order.</summary>
-    public enum UnlockKind { Gift, TradeOffer, Bounty, Level, Tokens, Recipe, Circuit, Shop, Place, SetComplete, Poster, Stamp, News, Accomplishment }
+    public enum UnlockKind { Gift, TradeOffer, Bounty, Level, Tokens, Recipe, Circuit, Shop, Place, SetComplete, Poster, Stamp, News, Accomplishment, Secret }
 
     /// <summary>What an unlock card's action button opens (or does in place: <see cref="Poster"/> hangs it).</summary>
     public enum UnlockAction { None, Trader, RecipeBook, Shop, Album, Deck, Poster, Scorebook }

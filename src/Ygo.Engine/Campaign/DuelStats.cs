@@ -40,6 +40,12 @@ namespace Ygo.Engine.Campaign
         public int Dealt, BattleDamage, EffectDamage, Paid, Gained, LowestLpDamage = 8000, BiggestGap, LongestChain;
         /// <summary>Tag duels: the opponent's last LP fell to damage while you were the active member.</summary>
         public bool YouFinished;
+        /// <summary>Your real LP now; costs and "set your LP" included. (Stub: never moves.)</summary>
+        public int EndLp = 8000;
+        /// <summary>The Damage amount that took their LP to 0; 0 when none did. (Stub: never set.)</summary>
+        public int LastHit;
+        /// <summary>That amount equalled their LP just before it. (Stub: never set.)</summary>
+        public bool ExactFinish;
 
         /// <summary>How many of Fusion, Synchro, Xyz and Link you summoned from the Extra Deck this duel.</summary>
         public int ExtraKinds => (Fusion > 0 ? 1 : 0) + (Synchro > 0 ? 1 : 0) + (Xyz > 0 ? 1 : 0) + (Link > 0 ? 1 : 0);
@@ -69,6 +75,9 @@ namespace Ygo.Engine.Campaign
             "taken", "paid", "lowlp", "gap", "first", "second", "turns", "links", "chainlen", "drawn", "extradraws", "turnextradraws",
             "direct", "attacks", "battlekills", "turnkills", "finnormal", "finextra", "finbattle", "fineffect", "youfinished",
         };
+
+        /// <summary>The per-duel keys only secrets read ("endlp", "lasthit", "exact"), kept out of <see cref="Keys"/>. (Stub: none.)</summary>
+        public static readonly IReadOnlyList<string> SecretKeys = Array.Empty<string>();
 
         /// <summary>A per-duel key's value (the tally's included). An unknown key throws.</summary>
         public int Value(string key)

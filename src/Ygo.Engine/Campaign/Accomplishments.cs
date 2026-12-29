@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using Ygo.Engine.Data;
 
 namespace Ygo.Engine.Campaign
 {
@@ -31,6 +32,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>The recorded result; null for the Road and settled alley stakes.</summary>
         public DuelReward? Reward;
         public DateTime When = DateTime.Now;
+        /// <summary>Losses in a row at this match before this duel; -1: none known.</summary>
+        public int LostRun = -1;
         /// <summary>The <c>bigevent</c> flag (CALENDAR-SPEC 7.2): set by the caller for a Locals title, a Library cup cleared by this
         /// win, or a Ladder rung first climbed.</summary>
         public bool BigEvent;
@@ -52,6 +55,9 @@ namespace Ygo.Engine.Campaign
     {
         public string Kind = "", Id = "";
         public int Amount;
+        /// <summary>A keepsake: reward's card and rarity (its <see cref="Id"/> stays "").</summary>
+        public uint Code;
+        public Rarity Rarity;
         public override string ToString() => Kind == "dp" || Kind == "tokens" ? $"{Kind}:{Amount}" : $"{Kind}:{Id}";
     }
 
@@ -59,6 +65,8 @@ namespace Ygo.Engine.Campaign
     public sealed class AccDef
     {
         public string Id = "", Name = "", Text = "", Count = "", HiddenHint = "", HiddenWhere = "";
+        /// <summary>How many players are expected to find it: "most", "curious" or "few"; hidden entries only.</summary>
+        public string Find = "";
         public AccScope Scope;
         public bool Tag, Hidden;
         public IReadOnlyList<string> Need = Array.Empty<string>();
@@ -97,6 +105,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>First-times, repeats (First false) and tiers, in that order; then the challenges this duel paid (Stage 2:
         /// First true, Tier 0, Def.Scope Day or Week, rewards the dp actually paid, none when the week cap left nothing).</summary>
         public List<AccEarned> Earned = new List<AccEarned>();
+        /// <summary>The secrets this result found: <see cref="Earned"/> where Def.Hidden and (First or Tier &gt; 0). (Stub: none.)</summary>
+        public IReadOnlyList<AccEarned> Finds => Array.Empty<AccEarned>();
         public int FirstDp, RepeatDp, CareerDp, BackfillDp;
         /// <summary>Calendar DP paid by this result (CALENDAR-SPEC 7.3): daily challenges and weekly challenges settled. Each one paid
         /// is also in <see cref="Earned"/> (First true, its rewards the dp actually paid; none when the week cap was reached).</summary>
@@ -143,6 +153,8 @@ namespace Ygo.Engine.Campaign
         public IReadOnlyList<Poster> Posters => _posters;
         public AccRules Rules { get; } = new AccRules();
         public IReadOnlyList<string> Problems => _problems;
+        /// <summary>What secret conditions and rewards read beyond the save and the duel (read when a check runs, not at parsing).</summary>
+        public SecretFacts Facts { get; set; } = new SecretFacts();
 
         private Accomplishments() { }
 
@@ -544,6 +556,12 @@ namespace Ygo.Engine.Campaign
 
         public IReadOnlyList<TitleDef> TitlesOwned(Profile profile) => _titles.Where(t => Owns(profile, "title", t.Id)).ToList();
 
+        /// <summary>The titles the Locker may name: owned, or paid by some entry that isn't hidden. (Stub: none.)</summary>
+        public IReadOnlyList<TitleDef> TitlesListed(Profile profile) => Array.Empty<TitleDef>();
+
+        /// <summary>Whether every entry paying a reward is hidden (and one does). (Stub: false.)</summary>
+        public bool SecretOnly(string rewardKind, string id) => false;
+
         /// <summary>Wears an owned title (null or "": takes it off). False for a title not owned (nothing changes).</summary>
         public bool WearTitle(Profile profile, string? id)
         {
@@ -592,6 +610,9 @@ namespace Ygo.Engine.Campaign
             bool running = calendar?.Running == true && ChallengesOn(calendar);
             return _all.Where(d => (d.Scope == AccScope.Duel || d.Scope == AccScope.Career || running) && (!d.Hidden || IsEarned(profile, d))).ToList();
         }
+
+        /// <summary>For F12 and tests: finds one secret with no condition read. (Stub: an empty result.)</summary>
+        public CareerResult FindNow(Profile profile, string id) => new CareerResult();
 
         /// <summary>Secrets (hidden entries) of a scope earned so far.</summary>
         public int FoundSecrets(Profile profile, AccScope scope) => _all.Count(d => d.Hidden && d.Scope == scope && IsEarned(profile, d));

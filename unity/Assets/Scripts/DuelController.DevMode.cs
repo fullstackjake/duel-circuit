@@ -62,6 +62,11 @@ namespace YgoCampaign.Game
             return true;
         }
 
+        /// <summary>The developer panel's Secrets page (SecretsDevPage). (Stub: nothing yet.)</summary>
+        private void OpenSecretsPage()
+        {
+        }
+
         /// <summary>F12 / the gear: the developer panel on or off (developer mode only).</summary>
         private void ToggleDevPanel()
         {

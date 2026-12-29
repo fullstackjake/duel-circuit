@@ -494,6 +494,7 @@ namespace YgoCampaign.Game
                 ShowPicks();
             };
             _view.DecksClicked += () => { if (!DuelToolRefused("The Deck Editor")) _editor.Open(_pickDeck[0]); };
+            _view.SecretsClicked += OpenSecretsPage;
 
             // Campaign: circuits, DP, the card shop, and your collection (mods/save/profile.txt).
             Sounds.Create(gameObject);
@@ -1192,6 +1193,9 @@ namespace YgoCampaign.Game
             if (Arg("-championscheck") is string championsCheck) StartCoroutine(ChampionsCheck(championsCheck, Arg("-championssave")));
             // `-careercheck <folder>` (absolute; with -mods <empty folder>): Gus's Scorebook in the game, rows 1-13 (DuelController.CareerCheck).
             if (Arg("-careercheck") is string careerCheck) StartCoroutine(CareerCheck(careerCheck));
+            // `-secretscheck <folder>` (absolute; with -mods <empty folder>): the duel secrets in the game (DuelController.SecretsCheck).
+            // `-secretsmutant <name>` switches one rule off, so its row must fail.
+            if (Arg("-secretscheck") is string secretsCheck) StartCoroutine(SecretsCheck(secretsCheck, Arg("-secretsmutant") ?? ""));
             // `-scorebookcheck <folder>` (absolute; with -mods <empty folder>): the Scorebook screen (DuelController.ScorebookCheck).
             if (Arg("-scorebookcheck") is string scorebookCheck) StartCoroutine(ScorebookCheck(scorebookCheck));
             // `-weekday mon..sun`: every calendar of this run reports that weekday (checks only; never saved; CALENDAR-SPEC 3.6).
@@ -1222,7 +1226,7 @@ namespace YgoCampaign.Game
             if (Arg("-texelcheck") is string texelCheck) StartCoroutine(TexelCheck(texelCheck));
 
             // Players start on the title screen; automated checks go straight to what they test.
-            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-hovercheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-portraitcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-gradecheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck", "-revealcheck", "-texelcheck" };
+            var checks = new[] { "-watchshots", "-autoshot", "-autoshot-end", "-editor", "-fxshots", "-replaycheck", "-campaigncheck", "-finalcheck", "-laddercheck", "-roadcheck", "-roadsaveclear", "-themecheck", "-hovercheck", "-shopcheck", "-alleycheck", "-tagcheck", "-boardcheck", "-matcheck", "-foilshowcase", "-gradeshowcase", "-slabreveal", "-artcheck", "-portraitcheck", "-autoclick", "-p0", "-p1", "-layoutcheck", "-pilecheck", "-controlscheck", "-qaplay", "-qareplay", "-ordercheck", "-musiccheck", "-stylecheck", "-clickcheck", "-ydkcheck", "-searchcheck", "-focuscheck", "-editorcheck", "-copiescheck", "-gradecheck", "-albumcheck", "-roadsavecheck", "-aboutcheck", "-importcheck", "-soundcheck", "-climbcheck", "-plaincheck", "-typecheck", "-rewardscheck", "-championscheck", "-careercheck", "-secretscheck", "-scorebookcheck", "-calendarcheck", "-pickcheck", "-daytimecheck", "-firstlightcheck", "-lastcallcheck", "-weekendcheck", "-pickercheck", "-padcheck", "-startupcheck", "-capsulecheck", "-revealcheck", "-texelcheck" };
             _startFlags = checks;
             PromptTiming = checks.Any(c => Array.IndexOf(args, c) >= 0); // checks log decisions left waiting
             // The app checks (-*check) draw the results' moments at their end and skip the unlock cards, as before them (their own

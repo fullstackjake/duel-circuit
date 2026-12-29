@@ -289,6 +289,13 @@ public static partial class Arbitrage
             if (badLadder == 0) Console.WriteLine("\nNo ladder loop is DP-positive, over the cap or over its band.");   // LadderLoops prints its own count of failures
             return badLadder == 0 ? 0 : 1;
         }
+        // `--arbitrage --only Secrets`: only the secrets' loops (Arbitrage.Secrets.cs, SECRETS-R1-SPEC 3.4: X1, X2/X3, X6, JAK-60), for quick iterations.
+        if (only.Length > 0 && "Secrets".Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            int badSecrets = SecretsLoops(cards, root, printings, catalog, roster, circuits, library);
+            Console.WriteLine(badSecrets == 0 ? "\nNo secrets loop is DP-positive." : $"\n{badSecrets} secrets loops fail.");
+            return badSecrets == 0 ? 0 : 1;
+        }
         var ratings = DeckRatings.Load(Path.Combine(root, "campaign", DeckRatings.FileName));
         var deckFiles = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories)
             .GroupBy(Path.GetFileNameWithoutExtension).ToDictionary(g => g.Key!, g => g.First());
@@ -661,6 +668,8 @@ public static partial class Arbitrage
         alleyBad += CapsuleLoops(cards, root, printings, roster, circuits, library, seed);
         // The Grading Desk's long shot (JAK-160, RARITY-HUNT-SPEC 5): Arbitrage.Grade.cs.
         alleyBad += GradeLoops(cards, printings, catalog, seed);
+        // The secrets (SECRETS-R1-SPEC 3.4): X1, X2/X3, X6, JAK-60.
+        alleyBad += SecretsLoops(cards, root, printings, catalog, roster, circuits, library);
 
         Console.WriteLine("\nBest ratio per loop (DP back / DP in):");
         foreach (var v in verdicts) Console.WriteLine($"  {v.ratio,7:P1}  {v.loop}  ({v.best}, net {v.net:+#,0;-#,0})");

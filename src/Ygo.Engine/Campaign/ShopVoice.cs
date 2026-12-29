@@ -65,6 +65,10 @@ namespace Ygo.Engine.Campaign
             public List<int> Days = new List<int>();
             /// <summary>"at: &lt;slot&gt;[,...]" (campaign/shop-hours.txt): the parts of the day it plays in; empty: any (and with slots off).</summary>
             public List<string> Slots = new List<string>();
+            /// <summary>"hint: &lt;secret id&gt;": plays only while that secret is unfound; empty: no hint. (Stub: never read.)</summary>
+            public string Hint = "";
+            /// <summary>"found:" and "unfound:" secret ids; all must hold. (Stub: never read.)</summary>
+            public List<string> Found = new List<string>(), Unfound = new List<string>();
             public List<Line> Lines = new List<Line>();
         }
 
@@ -99,6 +103,13 @@ namespace Ygo.Engine.Campaign
         /// running: then a day-gated pool never plays (its lines talk about the week).
         /// </summary>
         public Func<int?>? Weekday { get; set; }
+
+        /// <summary>Whether a secret is found, for the pools' "hint:", "found:" and "unfound:" gates. Null: pools with any of the three never play.</summary>
+        public Func<string, bool>? SecretFound { get; set; }
+
+        /// <summary>For tests: every pool with a hint, found or unfound gate. (Stub: none.)</summary>
+        public IReadOnlyList<(string hook, string hint, IReadOnlyList<string> found, IReadOnlyList<string> unfound)> SecretPools =>
+            Array.Empty<(string hook, string hint, IReadOnlyList<string> found, IReadOnlyList<string> unfound)>();
 
         private ShopVoice(List<Pool> pools, List<string> parseProblems)
         {
@@ -215,9 +226,11 @@ namespace Ygo.Engine.Campaign
         /// Kit's hello, pull, box and prize lines; <see cref="DetailMax"/> for the rest), empty pools, and circuits with no
         /// shelf: pool. Another file in this format (the alley's voice, Moth's van) passes its own <paramref name="knownHooks"/>:
         /// then its hooks are checked by it, the alley's placeholders (<see cref="BackAlley.Placeholders"/>) and the speaker
-        /// "opponent" (the CPU you just played) are allowed, and no shelf: pools are expected.
+        /// "opponent" (the CPU you just played) are allowed, and no shelf: pools are expected. <paramref name="isSecret"/>: whether an
+        /// id is a secret's; null: secret ids aren't checked. (Stub: not read yet.)
         /// </summary>
-        public List<string> Problems(IEnumerable<Personality> roster, IEnumerable<string> sceneIds, Circuits circuits, Func<string, bool>? knownHooks = null)
+        public List<string> Problems(IEnumerable<Personality> roster, IEnumerable<string> sceneIds, Circuits circuits,
+            Func<string, bool>? knownHooks = null, Func<string, bool>? isSecret = null)
         {
             var problems = new List<string>(_parseProblems);
             var ids = new HashSet<string>(roster.Select(p => p.Id));

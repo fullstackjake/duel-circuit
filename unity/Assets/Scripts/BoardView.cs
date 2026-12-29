@@ -853,6 +853,8 @@ namespace YgoCampaign.Game
         public event Action? StartClicked;
         public event Action? RandomClicked;
         public event Action? DecksClicked;
+        /// <summary>The developer panel's Secrets button (stub: no button yet).</summary>
+        public event Action? SecretsClicked;
         /// <summary>Replays: save this duel, open the replay list; while watching, step back, skip a turn, restart, copy the code.</summary>
         public event Action? SaveReplayClicked, ReplaysClicked, BackClicked, NextTurnClicked, RestartClicked, CopyCodeClicked;
         public event Action? MenuClicked;

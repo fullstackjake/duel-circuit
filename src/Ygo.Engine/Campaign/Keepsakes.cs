@@ -17,6 +17,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>Gus's keepsake's id (later the Road's: <see cref="RoadPrefix"/> + rank).</summary>
         public const string GusAlbum = "gus-album";
         public const string RoadPrefix = "road:";
+        /// <summary>A secret's keepsake: this + the secret's id.</summary>
+        public const string SecretPrefix = "secret:";
         /// <summary>How many sets "Gus's first ten" are.</summary>
         public const int GusSets = 10;
         /// <summary>Gus's slab: a 9, floor 9 (design 3.3: "the tenth point is my thumbprint").</summary>
@@ -44,6 +46,11 @@ namespace Ygo.Engine.Campaign
         public const string DeskRoad = "A keepsake from the road. It stays the way the road gave it.";
         /// <summary>The desk's blocked line (UI words).</summary>
         public const string DeskGusUi = "A keepsake from Gus: it can't be graded or cracked.";
+        /// <summary>A secret's keepsake: the Sell desk's refusal, Odile's, the desk's blocked line and the docked panel's line.</summary>
+        public const string SellSecret = "A keepsake from a friend: not for sale.";
+        public const string DeskSecret = "A keepsake from a friend. It stays the way it was given.";
+        public const string DeskSecretUi = "A keepsake from a friend: it can't be graded or cracked.";
+        public const string SecretPanel = "A keepsake from a friend. It can't be sold, staked, traded or graded.";
         /// <summary>Orvel's refusal (<see cref="Ante.Blocked"/>): quoted, as his other lines there.</summary>
         public const string OrvelRefusal = "Orvel pushes it back across the cloth. \"A keepsake. The House doesn't take those.\"";
         /// <summary>The bond trade's refusal (<see cref="CardUnlocks.Trade"/>), worded for its "No trade: {reason}." line.</summary>
@@ -75,6 +82,9 @@ namespace Ygo.Engine.Campaign
         public static CardCopy? Find(Profile profile, string id) => profile.Collection.All.FirstOrDefault(c => c.Keepsake == id);
 
         public static bool IsRoad(CardCopy copy) => copy.Keepsake.StartsWith(RoadPrefix, StringComparison.Ordinal);
+
+        /// <summary>Whether a copy is a secret's keepsake. (Stub: false.)</summary>
+        public static bool IsSecret(CardCopy copy) => false;
 
         /// <summary>The Sell desk's and the van's refusal for a keepsake.</summary>
         public static string SellRefusal(CardCopy copy) => IsRoad(copy) ? SellRoad : SellGus;

@@ -954,6 +954,9 @@ namespace Ygo.Engine.Campaign
             else if (winner == 1) LossStreaks[matchKey] = LossesInARow(matchKey) + 1;
         }
 
+        /// <summary>The run of losses the last NoteResult read before it updated; -1 once taken, or when none ran. Not saved. (Stub: -1.)</summary>
+        public int TakeLossRunBefore() => -1;
+
         public int LossesInARow(string matchKey) => LossStreaks.TryGetValue(matchKey, out var n) ? n : 0;
 
         public static string MatchKey(int circuit, int match) => $"{circuit}.{match}";
