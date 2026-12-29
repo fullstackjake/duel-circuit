@@ -6,6 +6,12 @@ namespace YgoCampaign.Game
     /// <summary>The type scale's roles (docs/dev/TYPE-AND-FONTS-SPEC-2026-11-21.md, section 1): one scale for both themes.</summary>
     public enum TextRole { Caption, Small, Body, Label, Subhead, Heading, Title, Display }
 
+    /// <summary>The player's choice of colors (docs/dev/PALETTES-SPEC-2026-12-29.md): each palette has a theme for each <see cref="Place"/>.</summary>
+    public enum Palette { Classic, InkBlack }
+
+    /// <summary>Where the story is; it picks which of a palette's themes the screens use.</summary>
+    public enum Place { MainStreet, BackAlley }
+
     /// <summary>
     /// Every color role the shell screens use (Campaign, Shop, Trader, Results, Versus and the deck editor's frame),
     /// in two themes: <see cref="MainStreet"/> (today's colors, unchanged) and <see cref="BackAlley"/> (wet asphalt,
@@ -376,23 +382,44 @@ namespace YgoCampaign.Game
         /// <summary>The second neon (pink is <see cref="Sign"/> in the alley): for alley-only signage such as the van's sign. Never a button or the board.</summary>
         public static readonly Color NeonCyan = H("#3FE0D0");
 
-        private static UiTheme _current = MainStreet;
+        private static Palette _palette = Palette.Classic;
+        private static Place _place = Place.MainStreet;
 
-        /// <summary>The theme the shell screens build with. Setting a different theme raises <see cref="Changed"/>; screens rebuild on their next Open / Refresh.</summary>
+        /// <summary>The player's palette (Settings > Colors, <c>ColorSettings</c>). A change raises <see cref="Changed"/>.</summary>
+        public static Palette Palette
+        {
+            get => _palette;
+            set { if (value == _palette) return; _palette = value; Changed?.Invoke(); }
+        }
+
+        /// <summary>Where the story is: Main Street or the Back Alley. A change raises <see cref="Changed"/>.</summary>
+        public static Place Place
+        {
+            get => _place;
+            set { if (value == _place) return; _place = value; Changed?.Invoke(); }
+        }
+
+        /// <summary>The theme of a palette in a place. (Stage 0: every palette resolves to the Classic themes.)</summary>
+        public static UiTheme Resolve(Palette palette, Place place) => place == Place.BackAlley ? BackAlley : MainStreet;
+
+        /// <summary>
+        /// The theme the shell screens build with: <see cref="Resolve"/> of the palette and the place. Setting it (old call
+        /// sites, checks) sets the place of the given theme. A change raises <see cref="Changed"/>; screens rebuild on their
+        /// next Open / Refresh.
+        /// </summary>
         public static UiTheme Current
         {
-            get => _current;
-            set
-            {
-                if (value == null || ReferenceEquals(value, _current)) return;
-                _current = value;
-                Changed?.Invoke();
-            }
+            get => Resolve(_palette, _place);
+            set { if (value != null) Place = value.IsAlley ? Place.BackAlley : Place.MainStreet; }
         }
 
         public static event Action? Changed;
 
+        /// <summary>An alley theme, of any palette.</summary>
         public bool IsAlley => ReferenceEquals(this, BackAlley);
+
+        /// <summary>The palette this theme belongs to.</summary>
+        public Palette Of => Palette.Classic;
 
         // ---------- Type ----------
 
