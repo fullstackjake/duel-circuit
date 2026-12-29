@@ -346,13 +346,13 @@ namespace YgoCampaign.Game
         private void Keys()
         {
 #if ENABLE_INPUT_SYSTEM
-            bool enter = Down(UnityEngine.InputSystem.Key.Enter) || Down(UnityEngine.InputSystem.Key.NumpadEnter);
+            bool enter = EnterKey.Down();
             bool remove = Down(UnityEngine.InputSystem.Key.Delete) || Down(UnityEngine.InputSystem.Key.Backspace);
             int dx = (Down(UnityEngine.InputSystem.Key.RightArrow) ? 1 : 0) - (Down(UnityEngine.InputSystem.Key.LeftArrow) ? 1 : 0);
             int dy = (Down(UnityEngine.InputSystem.Key.DownArrow) ? 1 : 0) - (Down(UnityEngine.InputSystem.Key.UpArrow) ? 1 : 0);
             int page = (Down(UnityEngine.InputSystem.Key.PageDown) ? 1 : 0) - (Down(UnityEngine.InputSystem.Key.PageUp) ? 1 : 0);
 #else
-            bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+            bool enter = EnterKey.Down();
             bool remove = Input.GetKeyDown(KeyCode.Delete) || Input.GetKeyDown(KeyCode.Backspace);
             int dx = (Input.GetKeyDown(KeyCode.RightArrow) ? 1 : 0) - (Input.GetKeyDown(KeyCode.LeftArrow) ? 1 : 0);
             int dy = (Input.GetKeyDown(KeyCode.DownArrow) ? 1 : 0) - (Input.GetKeyDown(KeyCode.UpArrow) ? 1 : 0);

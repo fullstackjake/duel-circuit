@@ -323,7 +323,7 @@ namespace YgoCampaign.Game
         public static InputField Input(RectTransform rt, string placeholder, int size, Action<string>? onChange = null, Action<string>? onSubmit = null)
         {
             var background = Image(rt, UiTheme.Current.Well);
-            var field = rt.gameObject.AddComponent<InputField>();
+            var field = rt.gameObject.AddComponent<GameField>();
             field.targetGraphic = background;
 
             var textRt = Stretched("Text", rt, Vector2.zero, Vector2.one);

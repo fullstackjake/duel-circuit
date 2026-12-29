@@ -330,7 +330,7 @@ namespace YgoCampaign.Game
                 if (!(device is UnityEngine.InputSystem.Keyboard k) || !k.enabled) continue;
                 if (k.leftArrowKey.wasPressedThisFrame) move = -1;
                 if (k.rightArrowKey.wasPressedThisFrame) move = +1;
-                pick |= k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame;
+                pick |= EnterKey.Down(k) || k.spaceKey.wasPressedThisFrame;
                 dismiss |= k.escapeKey.wasPressedThisFrame;
             }
             // (`-boardmutant deadpad`: the pad does nothing in the chooser.)
@@ -353,7 +353,7 @@ namespace YgoCampaign.Game
 #else
             if (Input.GetKeyDown(KeyCode.LeftArrow)) move = -1;
             if (Input.GetKeyDown(KeyCode.RightArrow)) move = +1;
-            pick = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space);
+            pick = EnterKey.Down() || Input.GetKeyDown(KeyCode.Space);
             dismiss = Input.GetKeyDown(KeyCode.Escape);
 #endif
             if (dismiss) { Dismiss(); return; }

@@ -243,7 +243,7 @@ namespace YgoCampaign.Game
                 if (!(device is UnityEngine.InputSystem.Keyboard k) || !k.enabled) continue;
                 bool down = key switch
                 {
-                    ScreenKey.Enter => k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame,
+                    ScreenKey.Enter => EnterKey.Down(k),
                     ScreenKey.Escape => k.escapeKey.wasPressedThisFrame,
                     ScreenKey.Up => k.upArrowKey.wasPressedThisFrame,
                     ScreenKey.Down => k.downArrowKey.wasPressedThisFrame,
@@ -259,9 +259,9 @@ namespace YgoCampaign.Game
             }
             return false;
 #else
-            return Input.GetKeyDown(key switch
+            return key == ScreenKey.Enter ? EnterKey.Down() : Input.GetKeyDown(key switch
             {
-                ScreenKey.Enter => KeyCode.Return, ScreenKey.Escape => KeyCode.Escape, ScreenKey.Up => KeyCode.UpArrow, ScreenKey.Down => KeyCode.DownArrow,
+                ScreenKey.Escape => KeyCode.Escape, ScreenKey.Up => KeyCode.UpArrow, ScreenKey.Down => KeyCode.DownArrow,
                 ScreenKey.PageUp => KeyCode.PageUp, ScreenKey.PageDown => KeyCode.PageDown, ScreenKey.Home => KeyCode.Home, ScreenKey.End => KeyCode.End,
                 ScreenKey.S => KeyCode.S, _ => KeyCode.F,
             });

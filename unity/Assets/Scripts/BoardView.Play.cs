@@ -394,10 +394,10 @@ namespace YgoCampaign.Game
             var k = UnityEngine.InputSystem.Keyboard.current;
             if (k == null) return;
             int move = (k.downArrowKey.wasPressedThisFrame ? 1 : 0) - (k.upArrowKey.wasPressedThisFrame ? 1 : 0);
-            bool enter = k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame;
+            bool enter = EnterKey.Down(k);
 #else
             int move = (Input.GetKeyDown(KeyCode.DownArrow) ? 1 : 0) - (Input.GetKeyDown(KeyCode.UpArrow) ? 1 : 0);
-            bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+            bool enter = EnterKey.Down();
 #endif
             if (move != 0)
             {

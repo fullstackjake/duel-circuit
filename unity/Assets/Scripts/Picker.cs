@@ -865,8 +865,8 @@ namespace YgoCampaign.Game
                 pageDown |= k.pageDownKey.wasPressedThisFrame;
                 home |= k.homeKey.wasPressedThisFrame;
                 end |= k.endKey.wasPressedThisFrame;
-                if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && shift) secondAct = true;
-                else enter |= k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame;
+                if (EnterKey.Down(k) && shift) secondAct = true;
+                else enter |= EnterKey.Down(k);
                 esc |= k.escapeKey.wasPressedThisFrame;
                 if (k.backspaceKey.wasPressedThisFrame) _typed.Append('\b');
                 if (k.f2Key.wasPressedThisFrame) { if (shift) sortPrev = true; else sortNext = true; }
@@ -902,7 +902,7 @@ namespace YgoCampaign.Game
             pageDown = Input.GetKeyDown(KeyCode.PageDown);
             home = Input.GetKeyDown(KeyCode.Home);
             end = Input.GetKeyDown(KeyCode.End);
-            enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+            enter = EnterKey.Down();
             esc = Input.GetKeyDown(KeyCode.Escape);
             if (Input.GetKeyDown(KeyCode.Backspace)) _typed.Append('\b');
             if (Input.inputString.Length > 0) _typed.Append(Input.inputString.Replace("\b", ""));

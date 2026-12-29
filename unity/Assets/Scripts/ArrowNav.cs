@@ -197,14 +197,14 @@ namespace YgoCampaign.Game
                 else if (k.rightArrowKey.wasPressedThisFrame) keys.Move.x = 1;
                 else if (k.upArrowKey.wasPressedThisFrame) keys.Move.y = -1;
                 else if (k.downArrowKey.wasPressedThisFrame) keys.Move.y = 1;
-                if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame) keys.Enter = true;
+                if (EnterKey.Down(k) || k.spaceKey.wasPressedThisFrame) keys.Enter = true;
             }
 #else
             if (Input.GetKeyDown(KeyCode.LeftArrow)) keys.Move.x = -1;
             else if (Input.GetKeyDown(KeyCode.RightArrow)) keys.Move.x = 1;
             else if (Input.GetKeyDown(KeyCode.UpArrow)) keys.Move.y = -1;
             else if (Input.GetKeyDown(KeyCode.DownArrow)) keys.Move.y = 1;
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space)) keys.Enter = true;
+            if (EnterKey.Down() || Input.GetKeyDown(KeyCode.Space)) keys.Enter = true;
 #endif
             if (keys.Move != Vector2Int.zero && keys.Move.x != 0) keys.Move.y = 0; // one direction a press
 #if ENABLE_INPUT_SYSTEM
@@ -520,7 +520,7 @@ namespace YgoCampaign.Game
             foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
             {
                 if (!(device is UnityEngine.InputSystem.Keyboard k)) continue;
-                yes |= k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame;
+                yes |= EnterKey.Down(k) || k.spaceKey.wasPressedThisFrame;
                 no |= k.escapeKey.wasPressedThisFrame;
             }
             if (UnityEngine.InputSystem.Gamepad.current != null)
@@ -530,7 +530,7 @@ namespace YgoCampaign.Game
                 no |= ControllerSupport.WasPressed(PadAction.Back);
             }
 #else
-            yes = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space);
+            yes = EnterKey.Down() || Input.GetKeyDown(KeyCode.Space);
             no = Input.GetKeyDown(KeyCode.Escape);
 #endif
             if (no) Close();

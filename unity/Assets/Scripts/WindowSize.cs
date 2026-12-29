@@ -20,6 +20,7 @@ namespace YgoCampaign.Game
     /// screen, or a window nobody sized, landscape (<see cref="PlanLaunch"/>), checks it 1.5 s later and retries once; a
     /// remembered Resolution (Settings, "Resolution") and the command line win; on a Mac a full screen stays the display's own
     /// size. A window the player sized is left alone (brought inside a smaller display).</item>
+    /// <item>JAK-217: F11, and Option+Return on a Mac, do what Settings' Window row does (<see cref="ReadKeys"/>).</item>
     /// </list>
     /// Check runs skip the minimum, the launch sequence and the size kept (they size the window on purpose), except -launchcheck,
     /// which takes the real path with its own keys.
@@ -168,6 +169,21 @@ namespace YgoCampaign.Game
         public static bool DebugEnforceMin;
         /// <summary>For checks: the next n size changes are dropped (a switch that does not hold).</summary>
         public static int DebugIgnoreSets;
+        /// <summary>For checks: the full-screen keys are read in this check run (they are not otherwise: a check sizes its own window).</summary>
+        public static bool DebugReadKeys;
+        /// <summary>For checks: whether this counts as a Mac, and whether the window counts as full screen for Toggle (null: the truth).</summary>
+        public static bool? DebugMac, DebugFull;
+        /// <summary>For checks: the last size and mode asked for (also when the change was dropped), and how many were asked for.</summary>
+        public static (int w, int h, FullScreenMode mode) LastAsked;
+        public static int Asks;
+        /// <summary>For checks: `-resmutant &lt;name&gt;` on a check run, one behaviour broken on purpose: `altenter`, `f11dead`, `mactwice` ("" without one).</summary>
+        public static readonly string DebugMutant = ReadMutant();
+        private static string ReadMutant()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-resmutant");
+            return at >= 0 && at + 1 < args.Length && DuelController.IsCheckRun ? args[at + 1] : "";
+        }
         /// <summary>For checks: the last line the launch guard logged, and how many times the second look retried.</summary>
         public static string LastGuardLine = "";
         public static int Retries;
@@ -319,7 +335,7 @@ namespace YgoCampaign.Game
         /// <summary>The remembered Resolution (null: "Display's own", none kept, or a value that makes no sense).</summary>
         public static (int w, int h)? RememberedChoice() => ParseChoice(PlayerPrefs.GetString(PrefKey, ""));
 
-        private static bool IsMac => Application.platform == RuntimePlatform.OSXPlayer || Application.platform == RuntimePlatform.OSXEditor;
+        private static bool IsMac => DebugMac ?? (Application.platform == RuntimePlatform.OSXPlayer || Application.platform == RuntimePlatform.OSXEditor);
 
         /// <summary>The desktop's size as the system reports it (the truth about its shape); 0x0 when it can't say.</summary>
         private static (int w, int h) DesktopPixels()
@@ -371,6 +387,8 @@ namespace YgoCampaign.Game
             _pendingAt = Time.realtimeSinceStartup;
             _pendingFrom = (Screen.width, Screen.height);
             _ours = ours ? (w, h) : ((int, int)?)null;
+            LastAsked = (w, h, mode);
+            Asks++;
             if (DebugIgnoreSets > 0) { DebugIgnoreSets--; return; }
             Screen.SetResolution(w, h, mode);
         }
@@ -562,10 +580,44 @@ namespace YgoCampaign.Game
             return new Vector2(r.width > 0 ? r.width / ppp : 1920, r.height > 0 ? r.height / ppp : 1080);
         }
 
+        /// <summary>The Settings row's words for the keys: F11, and Alt+Enter where it switches (Unity's own on Windows, ours on a Mac).</summary>
+        public static string KeysLine => IsMac ? "Keys: Option+Return or F11."
+            : Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor ? "Keys: F11 or Alt+Enter." : "Key: F11.";
+
+        /// <summary>
+        /// The full-screen keys (JAK-217), on every screen: F11, and Option+Return on a Mac. Elsewhere Alt+Enter is Unity's own
+        /// switch: a second one here would undo it.
+        /// </summary>
+        private static void ReadKeys()
+        {
+            bool f11 = EnterKey.F11Down() && DebugMutant != "f11dead";
+            bool altEnter = EnterKey.AltEnterDown() && (IsMac || DebugMutant == "mactwice");
+            if (!f11 && !altEnter || DuelController.IsCheckRun && !DebugReadKeys) return;
+            // The player chose during the launch sequence: its pending check would take the switch back.
+            if (_step != Step.Done) { _step = Step.Done; Log("window: switched by key during the launch sequence, which ends here"); }
+            Toggle();
+        }
+
+        private float _awayAt = -1;
+
+        /// <summary>
+        /// Back from another window (not the blink a mode switch can make): an Alt let go there would still read as held
+        /// (<see cref="EnterKey.FocusBack"/>). A check run stages this itself.
+        /// </summary>
+        private void OnApplicationFocus(bool focus)
+        {
+            if (!focus) { _awayAt = Time.realtimeSinceStartup; return; }
+            if (_awayAt >= 0 && Time.realtimeSinceStartup - _awayAt > 0.3f && !DuelController.IsCheckRun) EnterKey.FocusBack();
+            _awayAt = -1;
+        }
+
+        /// <summary>Whether Option is down right now, asked of macOS (null off the Mac, or when it can't say).</summary>
+        internal static bool? OptionReallyDown() => Mac.OptionDown();
+
         /// <summary>Full screen (at the display's resolution) to a window (at the remembered size), or back.</summary>
         public static void Toggle()
         {
-            if (!Screen.fullScreen)
+            if (!(DebugFull ?? Screen.fullScreen))
             {
                 var (fw, fh, fm) = FullScreenTarget();
                 if (fw > 0 && fh > 0) SetSize(fw, fh, fm);
@@ -599,6 +651,8 @@ namespace YgoCampaign.Game
         private void Update()
         {
             TraceFrame("Update");
+            EnterKey.Tick();
+            ReadKeys();
             // JAK-197: DuelController.Start draws frames while it builds the game (the loading screen); the launch guard waits for
             // it to finish, as it did when Start ran in one call, and its timers start from there.
             if (_step != Step.Done && RealLaunch && !DuelController.Launched) { _startReal = _seenSince = Time.realtimeSinceStartup; _seenFrames = 0; }
@@ -805,6 +859,14 @@ namespace YgoCampaign.Game
                     var r = SendRect(screen, sel_registerName("visibleFrame"));
                     return new Vector2((float)r.W, (float)r.H);
                 }
+                catch { return null; }
+            }
+
+            /// <summary>NSEvent.modifierFlags has Option (1 &lt;&lt; 19), whichever window has the keys.</summary>
+            public static bool? OptionDown()
+            {
+                if (!On) return null;
+                try { return (SendCount(objc_getClass("NSEvent"), sel_registerName("modifierFlags")) & (1UL << 19)) != 0; }
                 catch { return null; }
             }
 

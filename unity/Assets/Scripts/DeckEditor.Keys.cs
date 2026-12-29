@@ -32,12 +32,12 @@ namespace YgoCampaign.Game
         {
 #if ENABLE_INPUT_SYSTEM
             bool esc = Down(UnityEngine.InputSystem.Key.Escape);
-            bool enter = Down(UnityEngine.InputSystem.Key.Enter) || Down(UnityEngine.InputSystem.Key.NumpadEnter);
+            bool enter = EnterKey.Down();
             bool s = Down(UnityEngine.InputSystem.Key.S), z = Down(UnityEngine.InputSystem.Key.Z), y = Down(UnityEngine.InputSystem.Key.Y);
             bool f = Down(UnityEngine.InputSystem.Key.F), slash = Down(UnityEngine.InputSystem.Key.Slash);
 #else
             bool esc = Input.GetKeyDown(KeyCode.Escape);
-            bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+            bool enter = EnterKey.Down();
             bool s = Input.GetKeyDown(KeyCode.S), z = Input.GetKeyDown(KeyCode.Z), y = Input.GetKeyDown(KeyCode.Y);
             bool f = Input.GetKeyDown(KeyCode.F), slash = Input.GetKeyDown(KeyCode.Slash);
 #endif

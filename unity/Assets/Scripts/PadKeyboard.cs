@@ -364,7 +364,7 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
             var k = Keyboard.current;
             if (k == null || !k.enabled) return;
-            if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) { Done(); return; }
+            if (EnterKey.Down(k)) { Done(); return; }
             if (k.escapeKey.wasPressedThisFrame) { Cancel(); return; }
             if (k.leftArrowKey.wasPressedThisFrame) MoveCaret(-1);
             if (k.rightArrowKey.wasPressedThisFrame) MoveCaret(+1);

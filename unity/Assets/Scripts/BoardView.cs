@@ -1074,7 +1074,7 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
                 // The Input System's UI module handles mouse, keyboard, and the controller's virtual mouse.
                 var eventSystem = new GameObject("EventSystem", typeof(EventSystem));
-                eventSystem.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>().AssignDefaultActions();
+                eventSystem.AddComponent<GameInputModule>().AssignDefaultActions();
 #else
                 new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
 #endif

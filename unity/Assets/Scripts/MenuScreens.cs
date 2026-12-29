@@ -390,7 +390,7 @@ namespace YgoCampaign.Game
         {
 #if ENABLE_INPUT_SYSTEM
             var keyboard = UnityEngine.InputSystem.Keyboard.current;
-            if (keyboard != null && keyboard.anyKey.wasPressedThisFrame) return true;
+            if (keyboard != null && EnterKey.AnyDown(keyboard)) return true;
             var mouse = UnityEngine.InputSystem.Mouse.current;
             if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame)) return true;
             var pad = UnityEngine.InputSystem.Gamepad.current;
@@ -743,8 +743,8 @@ namespace YgoCampaign.Game
             // On the Campaign item: Right to New game, Left back (the d-pad too: ControllerSupport snaps the cursor to it).
             if (_focus == 0 && _newGame.gameObject.activeInHierarchy && k.rightArrowKey.wasPressedThisFrame) { _newGameFocus = true; Focus(0); }
             if (_newGameFocus && k.leftArrowKey.wasPressedThisFrame) { _newGameFocus = false; Focus(0); }
-            if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame) && _newGameFocus && _focus == 0) Chosen?.Invoke(Choice.NewGame);
-            else if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame) Choose(_focus);
+            if ((EnterKey.Down(k) || k.spaceKey.wasPressedThisFrame) && _newGameFocus && _focus == 0) Chosen?.Invoke(Choice.NewGame);
+            else if (EnterKey.Down(k) || k.spaceKey.wasPressedThisFrame) Choose(_focus);
             // Over a duel, Esc goes back to it.
             else if (k.escapeKey.wasPressedThisFrame && _items.Count > 0 && _items[0].Choice == Choice.BackToDuel) Choose(0);
 #endif
@@ -1022,8 +1022,9 @@ namespace YgoCampaign.Game
             int soundFirst = _rows.childCount;
             y = SettingsSound.Build(_rows, y, Refresh);
             PadSoundRows(soundFirst);
-            Row("Window", Screen.fullScreen ? "Full screen" : "Windowed", "Switch between full screen and a window. The window can be dragged to any size; its size is kept for next time.",
+            Row("Window", Screen.fullScreen ? "Full screen" : "Windowed", "Switch between full screen and a window. The window can be dragged to any size; its size is kept for next time. " + WindowSize.KeysLine,
                 WindowSize.Toggle);
+            _shownFull = Screen.fullScreen;
             var (shownW, shownH) = WindowSize.ShownSize();
             _shownSize = (shownW, shownH);
             bool macFull = WindowSize.FullScreenIsDisplaysOwn; // (a Mac keeps a full screen at the display's own size: JAK-107 round 2)
@@ -1129,6 +1130,7 @@ namespace YgoCampaign.Game
         public RectTransform Rows => _rows;
 
         private (int w, int h) _shownSize, _lastSeen;
+        private bool _shownFull;
         private float _seenAt;
 
         /// <summary>
@@ -1139,7 +1141,8 @@ namespace YgoCampaign.Game
         {
             if (_root == null || !_root.gameObject.activeSelf || Picker.AnyOpen) return;
             var now = WindowSize.ShownSize();
-            if (now == _shownSize) { _lastSeen = now; return; }
+            // (The mode too: a window as big as the display changes no size, and F11 comes from outside this screen, JAK-217.)
+            if (now == _shownSize && Screen.fullScreen == _shownFull) { _lastSeen = now; return; }
             if (now != _lastSeen) { _lastSeen = now; _seenAt = Time.unscaledTime; return; }
             if (Time.unscaledTime - _seenAt >= 0.3f) Refresh();
         }

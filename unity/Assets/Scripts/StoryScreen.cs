@@ -325,7 +325,7 @@ namespace YgoCampaign.Game
             }
 #if ENABLE_INPUT_SYSTEM
             var k = UnityEngine.InputSystem.Keyboard.current;
-            if (k != null && (k.spaceKey.wasPressedThisFrame || k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) Advance();
+            if (k != null && (k.spaceKey.wasPressedThisFrame || EnterKey.Down(k))) Advance();
 #endif
         }
 

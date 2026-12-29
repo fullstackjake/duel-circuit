@@ -25,6 +25,7 @@ namespace YgoCampaign.Game
     /// <item>Real launches (round 2): this app started again with -launchcheck, staged through Unity's window keys and the
     /// launch check's own keys, takes the real launch path with its real timer: a tall window nobody sized (twice), one the
     /// player sized, a remembered Resolution, the command line, and on a Mac a full screen. `-reslaunchonly` runs only these.</item>
+    /// <item>The full-screen keys, and Alt+Enter that is never Enter (JAK-217, DuelController.ResolutionCheck.Keys.cs); `-resmutant`.</item>
     /// </list>
     /// It runs on its own (the -menucheck's file is the owner's work in progress) and logs "res check: ok / FAIL ...".
     /// </summary>
@@ -84,7 +85,10 @@ namespace YgoCampaign.Game
                     WindowSize.Choose(size);
                     yield return new WaitForSecondsRealtime(2f);
                 }
-                File.WriteAllLines(Path.Combine(Folder, "result.txt"), WindowSize.DebugLaunchReport());
+                // -launchkeys: the full-screen keys, there and back (JAK-217).
+                var stops = new List<string>();
+                if (args.Contains("-launchkeys")) yield return LaunchKeys217(stops);
+                File.WriteAllLines(Path.Combine(Folder, "result.txt"), WindowSize.DebugLaunchReport().Concat(stops));
                 Application.Quit(0);
             }
         }
@@ -112,6 +116,8 @@ namespace YgoCampaign.Game
             WindowSize.DebugPixelsPerPoint = 0;
             WindowSize.DebugEnforceMin = false;
             WindowSize.DebugIgnoreSets = 0;
+            WindowSize.DebugReadKeys = false;
+            WindowSize.DebugMac = WindowSize.DebugFull = null;
             WindowSize.DebugPrefKey = null;
             PlayerPrefs.DeleteKey(key);
             _launchRestore?.Invoke();
@@ -456,6 +462,9 @@ namespace YgoCampaign.Game
                 _settings.Close();
             }
 
+            // ---- 6. The full-screen keys (JAK-217, DuelController.ResolutionCheck.Keys.cs) ------------------------------------------
+            yield return Guarded("6. the keys' rows", KeyRows(folder, cx, Report), Report);
+
             yield return LaunchRows(folder, Report);
         }
 
@@ -491,8 +500,8 @@ namespace YgoCampaign.Game
             PlayerPrefs.Save();
         }
 
-        /// <summary>Starts this app with -launchcheck (and <paramref name="extra"/>), waits for it (30 s at most) and reads its result.</summary>
-        private static IEnumerator RunLaunch(string folder, string name, string[] extra, LaunchResult result)
+        /// <summary>Starts this app with -launchcheck (and <paramref name="extra"/>), waits for it (<paramref name="seconds"/> at most) and reads its result.</summary>
+        private static IEnumerator RunLaunch(string folder, string name, string[] extra, LaunchResult result, float seconds = 30f)
         {
             string dir = Path.Combine(folder, "launch-" + name);
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
@@ -510,8 +519,8 @@ namespace YgoCampaign.Game
             catch (Exception e) { result.Error = $"could not start {exe}: {e.Message}"; }
             if (child == null) { if (result.Error == "") result.Error = "no process"; yield break; }
             float t0 = Time.realtimeSinceStartup;
-            while (!child.HasExited && Time.realtimeSinceStartup - t0 < 30f) yield return new WaitForSecondsRealtime(0.25f);
-            if (!child.HasExited) { try { child.Kill(); } catch (Exception) { /* gone */ } result.Error = "the launch did not finish in 30 s"; }
+            while (!child.HasExited && Time.realtimeSinceStartup - t0 < seconds) yield return new WaitForSecondsRealtime(0.25f);
+            if (!child.HasExited) { try { child.Kill(); } catch (Exception) { /* gone */ } result.Error = $"the launch did not finish in {seconds:0} s"; }
             string file = Path.Combine(dir, "result.txt");
             if (!File.Exists(file)) { if (result.Error == "") result.Error = "no result.txt"; yield break; }
             foreach (var line in File.ReadAllLines(file))
@@ -523,7 +532,8 @@ namespace YgoCampaign.Game
             }
         }
 
-        private IEnumerator LaunchRows(string folder, Action<string, bool> report)
+        /// <summary>Takes the keys a staged launch changes, for <see cref="_launchRestore"/> to put back.</summary>
+        private static void SaveLaunchKeys()
         {
             // Unity's window keys are put back afterwards (the last launch leaves its own; a full screen one would start the next check full screen).
             var saved = LaunchKeys.Select(k => (k, has: PlayerPrefs.HasKey(k))).ToList();
@@ -536,6 +546,11 @@ namespace YgoCampaign.Game
                 PlayerPrefs.Save();
                 _launchRestore = null;
             };
+        }
+
+        private IEnumerator LaunchRows(string folder, Action<string, bool> report)
+        {
+            SaveLaunchKeys();
             bool HasRetryOutcome(LaunchResult r) => !r.Lines.Any(l => l.StartsWith("window: the switch did not hold"))
                 || r.Lines.Any(l => l.StartsWith("window: the retry held") || l.StartsWith("window: the retry did not hold"));
             bool Held(LaunchResult r) => r.Lines.Any(l => l.StartsWith("window: the switch held") || l.StartsWith("window: the retry held"));

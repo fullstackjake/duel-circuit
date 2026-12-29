@@ -298,7 +298,7 @@ namespace YgoCampaign.Game
             foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
             {
                 if (!device.enabled) continue;
-                if (device is UnityEngine.InputSystem.Keyboard k && k.anyKey.wasPressedThisFrame) return true;
+                if (device is UnityEngine.InputSystem.Keyboard k && EnterKey.AnyDown(k)) return true;
                 if (device is UnityEngine.InputSystem.Mouse m && (m.leftButton.wasPressedThisFrame || m.rightButton.wasPressedThisFrame)) return true;
                 if (device is UnityEngine.InputSystem.Gamepad g && (g.buttonSouth.wasPressedThisFrame || g.buttonEast.wasPressedThisFrame || g.startButton.wasPressedThisFrame)) return true;
             }

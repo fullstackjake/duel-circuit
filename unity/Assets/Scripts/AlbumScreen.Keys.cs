@@ -51,14 +51,7 @@ namespace YgoCampaign.Game
 #endif
 
         /// <summary>Enter was pressed this frame (a search box's Enter: go to the first match).</summary>
-        private static bool EnterHeld()
-        {
-#if ENABLE_INPUT_SYSTEM
-            return K(UnityEngine.InputSystem.Key.Enter) || K(UnityEngine.InputSystem.Key.NumpadEnter);
-#else
-            return Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
-#endif
-        }
+        private static bool EnterHeld() => EnterKey.Down();
 
         private struct AlbumKeys
         {

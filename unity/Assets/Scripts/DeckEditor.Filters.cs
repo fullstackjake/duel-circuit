@@ -92,12 +92,7 @@ namespace YgoCampaign.Game
             _archetypeField = Ui.Input(Box(_more, 16, 70, 300, 32), "two letters or more...", UiTheme.Size(TextRole.Small), ShowSuggestions, _ =>
             {
                 // Enter picks the first suggestion (leaving the box any other way doesn't).
-#if ENABLE_INPUT_SYSTEM
-                var keys = UnityEngine.InputSystem.Keyboard.current;
-                bool enter = keys != null && (keys.enterKey.wasPressedThisFrame || keys.numpadEnterKey.wasPressedThisFrame);
-#else
-                bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
-#endif
+                bool enter = EnterKey.Down();
                 var first = _archetypeField.text.Trim().Length >= 2 ? _search.ArchetypeSuggestions(_archetypeField.text, 1) : null;
                 if (enter && first is { Count: > 0 }) PickArchetype(first[0].code, first[0].name);
             });
