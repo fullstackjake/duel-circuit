@@ -186,6 +186,10 @@ ground #000000, panels #0C0D10, text #E0E0E0.
 7. **The play layout's title in Ink black is checked at 11:1, not Classic's 12:1** (row S2-7). The design's softer
    title colour measures 11.83:1 over the brightest mat. Taken as built; the alternative is a slightly brighter
    title in Ink black. Classic keeps 12:1.
+8. **The Album's cloth stays slate blue in Ink black** (`AlbumLook.Cloth`, #2C3340, the Themes shelf; about 38% of
+   that screen). It is one of the Album's fixed colours with the leather and the stitching (UI doc 2.1), so it is
+   treated as art, like the mats. Taken as built; the alternative is a darker cloth in Ink black only. Found by the
+   test pass, 2026-12-29.
 
 ## As built (part A)
 
@@ -207,7 +211,8 @@ and Classic's exemptions), `PaletteEdge.cs` (the 1 px edges), `PaletteRebuild.cs
 - **Four screens are built once and kept** (the shop, Card Trader, Album, deck editor). They are built again at the first
   opening after the palette changes. They still don't follow a change of place, as before.
   `-palettefresh` runs their own checks on a rebuilt screen.
-- **19 Classic exemptions, not 20.** The table is worked out from the roles, so a pair is listed once.
+- **21 Classic exemptions, not 20.** The table is worked out from the roles, so a pair is listed once. Two of them are
+  `OnPrimary` on `Primary` (below).
 - **No "next duel" note.** The board changes at once (part B), so the row's help never needs it.
 - **`T.Pick(literal, role)`** for the literals no role matches: Settings' own, and white words on shared buttons.
 - **`-palette ink`** starts any check run in Ink black, for looking at screens.
@@ -227,6 +232,14 @@ and Classic's exemptions), `PaletteEdge.cs` (the 1 px edges), `PaletteRebuild.cs
 - **`-roadsaveclear`** took the player's palette. It now counts as a check run.
 - **`-campaigncheck` and `-alleycheck` with `-palette ink`** failed on six rows that compared a screen with Classic's own
   values, or a navy screen with Ink black's. The screens were right. The rows now ask for the palette the screen is in.
+
+**After the test pass:**
+
+- **`OnPrimary`**, a new role: the words on a red button lit by the cursor (Find in packs, Sell spares). They were
+  `OnAccent`, which is for gold, and measured 2.94:1 in Ink black. They are now `Text` there (5.01:1). Classic keeps its
+  dark words, 3.18:1 on Main Street and 3.53:1 in the Back Alley, so both are listed as exemptions.
+- **The Grading Desk's special order buttons** are 60 high, not 48, and their words are 14 to 20. "Quarter Century Secret
+  Rare" with its price shrank to 12 before. This changes Classic too.
 
 Windows that open over a navy screen (the picker, Sell spares, the key confirm) follow the palette, over their dim.
 

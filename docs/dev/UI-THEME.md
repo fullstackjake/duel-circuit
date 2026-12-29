@@ -81,6 +81,7 @@ surfaces, or 10/255 for text. Those differences can't be seen.
 | `TextDim` | #8A93A6 | #8E8476 | rich-text meta gray, tab off label, LOCKED |
 | `Caption` | white @ .5 | #EDE6DA @ .55 | small caps captions; also white @ .55 |
 | `OnAccent` | #161B27 | #120F0D | dark text on gold fills |
+| `OnPrimary` | as `OnAccent` | as `OnAccent` | words on a `Primary` button lit by the cursor; `Text` in Ink black |
 | `Quote` | #F2E6B8 | #F2E6B8 | spoken quotes |
 | `Intro` | rgb(.85,.85,.7) | #D9D2B0 | italic match intros |
 
@@ -152,5 +153,5 @@ A clear edge role makes no component at all (`PaletteEdge.Set`), so Classic's sc
     hold across a `yield`. Today: the title, the main menu, story scenes, the loading screen, the Grading Desk,
     Replays, Tag Duel setup, the Recipe Book, structure decks and Free Duel's board chooser.
 13. **A new pair of words on a fill** gets a line in `ThemePairs.All`. `-themecheck` measures it in all four themes: words
-    4.5:1, marks 3:1, Ink black's `Text` at most 16:1. `ThemePairs.ClassicExempt` lists the 19 pairs Classic has always
-    missed; it may shrink, never grow.
+    4.5:1, marks 3:1, Ink black's `Text` at most 16:1. `ThemePairs.ClassicExempt` lists the 21 pairs Classic has always
+    missed; it may shrink, never grow (unless a new line names a pair that was already on screen).

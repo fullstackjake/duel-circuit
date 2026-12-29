@@ -298,7 +298,7 @@ namespace YgoCampaign.Game
             {
                 if (_rows[i].buy is not Button b || !b.interactable) continue;
                 b.targetGraphic.color = i == at ? T.Primary : T.Button;
-                b.GetComponentInChildren<Text>().color = i == at ? T.OnAccent : T.Text;
+                b.GetComponentInChildren<Text>().color = i == at ? T.OnPrimary : T.Text;
             }
             var row = _rows[at].row;
             ArrowNav.Mark(ref _mark, _content, row, 2);
@@ -516,7 +516,7 @@ namespace YgoCampaign.Game
             if (Button == null || !Button.interactable) return;
             var T = UiTheme.Current;
             Button.targetGraphic.color = lit ? T.Primary : T.Button;
-            Button.GetComponentInChildren<Text>().color = lit ? T.OnAccent : T.Text;
+            Button.GetComponentInChildren<Text>().color = lit ? T.OnPrimary : T.Text;
         }
 
         /// <summary>For checks: shown, the button on, its words, the words beside it.</summary>

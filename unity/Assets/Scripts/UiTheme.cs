@@ -176,6 +176,11 @@ namespace YgoCampaign.Game
         public Color Caption { get; private set; }
         /// <summary>Dark text on a gold fill (starter ribbon, armed button label). Was #161B27.</summary>
         public Color OnAccent { get; private set; }
+        /// <summary>
+        /// The words on a <see cref="Primary"/> button that is lit by the cursor (Find in packs, Sell spares). Classic's are
+        /// <see cref="OnAccent"/>, as they always were (under 4.5:1); in Ink black the red is darker, so they are <see cref="Text"/>.
+        /// </summary>
+        public Color OnPrimary => Of == Palette.Classic || PaletteMutant.Is("contrast") ? OnAccent : Text;
         /// <summary>Spoken quotes (Versus, Results, lessons). Was #F2E6B8.</summary>
         public Color Quote { get; private set; }
         /// <summary>Italic opponent intros on match rows. Was rgb(0.85, 0.85, 0.7).</summary>

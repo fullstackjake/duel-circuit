@@ -987,7 +987,7 @@ namespace YgoCampaign.Game
                         int price = UsedMarket.OrderPrice(info.Code, rarity, _state.Printings!, _cards);
                         var key = $"order:{info.Code}:{rarity}";
                         bool armed = _armed == key && Time.unscaledTime - _armedAt < 5;
-                        var b = Ui.BoxButton(results, 310 + k * 134, i * 66 + 6, 128, 48, armed ? "Confirm" : $"{Rarities.Name(rarity)}\n{price:N0} DP", () =>
+                        var b = Ui.BoxButton(results, 310 + k * 134, i * 66 + 3, 128, 60, armed ? "Confirm" : $"{Rarities.Name(rarity)}\n{price:N0} DP", () =>
                         {
                             if (!(_armed == key && Time.unscaledTime - _armedAt < 5)) { _armed = key; _armedAt = Time.unscaledTime; Find(text); return; }
                             _armed = null;
@@ -1000,7 +1000,11 @@ namespace YgoCampaign.Game
                             _overlay = null;
                             Show(_tab);
                         }, TextRole.Label);
-                        b.GetComponentInChildren<Text>().resizeTextForBestFit = true;
+                        // (Three lines at the floor fit 60: "Quarter Century Secret Rare" takes two, the price one.)
+                        var words = b.GetComponentInChildren<Text>();
+                        words.resizeTextForBestFit = true;
+                        words.resizeTextMinSize = UiTheme.Floor;
+                        words.resizeTextMaxSize = UiTheme.Size(TextRole.Label);
                     }
                 }
             }

@@ -142,7 +142,7 @@ namespace YgoCampaign.Game
             Ui.Text(Ui.Box(panel, 40, 766, 620, 24), $"DP after: {dp + total:N0}", TextRole.Small, T.TextSoft, TextAnchor.MiddleLeft);
             var sell = Ui.BoxButton(panel, 680, 728, 240, 60, $"Sell {n}  (Enter)", Confirm, TextRole.Label);
             sell.targetGraphic.color = T.Primary;
-            sell.GetComponentInChildren<Text>().color = T.OnAccent;
+            sell.GetComponentInChildren<Text>().color = T.OnPrimary;
             sell.name = "SparesSell";
             var cancel = Ui.BoxButton(panel, 930, 728, 230, 60, "Cancel  (Esc)", Close, TextRole.Label);
             cancel.targetGraphic.color = T.Button;
