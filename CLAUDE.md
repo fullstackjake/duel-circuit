@@ -71,7 +71,7 @@ Before finishing a change, run the checks that cover it (none may report a failu
 - `--grading-test`, `--gem-tiers`, `--arbitrage --only Grade` for the Grading Desk (`GradeEconomy.cs`'s `GradingDesk`, `GemTiers.cs`, `GradeNotebook.cs`, `campaign/gem-tiers.txt`; rewrite the table with `--gem-tiers --write` after a card data update)
 - `--renumber-test` for card renumbers (`campaign/card-renumbers.txt`, `CardRenumbers.cs`) and any new save line (it must go in `IdFields` or `KeysWithoutIds`)
 - `--board-words-test` for the duel log's words and owner tags (`DuelNarrator.cs`, `DuelText.cs`, `PromptPresenter.cs` labels, `OwnerTags.cs`); `-boardcheck` plus each `-boardmutant` of the rows touched for the duel board (`BoardView*.cs`, `BoardFx.cs`, `AttackArrow.cs`, `Playmat.cs`)
-- `--link-search-test` for `LinkSearch.cs` and every `vendor/CardScripts` update (our Link material search must answer as the scripts' own)
+- `--link-search-test` for `LinkSearch.cs`, `--fusion-search-test` for `FusionSearch.cs`, and both for every `vendor/CardScripts` update (our Link and Fusion material searches must answer as the scripts' own)
 - `python3 tools/check_history_decks.py` for deck/ban-list changes
 - `python3 tools/check_color_literals.py` for any `unity/Assets/Scripts` change: no file may gain colour literals over `tools/color_literals_baseline.txt` (new colours go in `UiTheme.cs` or `BoardTheme.cs`; lower the baseline with `--write`)
 - Bot changes: compare before/after with `--matrix`, `--rate-decks` or the fitting study, same seeds

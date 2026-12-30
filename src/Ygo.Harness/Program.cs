@@ -36,6 +36,7 @@ using Ygo.Harness;
 //       [--reveal-probe [code]]       (JAK-119: every core message and prompt of staged Cyber Jar resolutions, or of one card by code (Morphing Jar #2, Pot of Duality, Soul Charge, any Flip monster or Spell); read only)
 //       [--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault|clock|share|notrim] [--verbose]] (JAK-122/JAK-131: duel snapshots, rows 1-18; must come first)
 //       [--link-search-test [--boards N] [--duels N] [--mutant bitonly|extras|forget|errors|noload|early]] (JAK-132: the faster Link material search answers as the scripts' own; must come first)
+//       [--fusion-search-test [--boards N] [--rounds N] [--duels N] [--mutant bitonly|forget|errors|restrict|must|sweep|wide|noload|early]] (JAK-233: the faster Fusion material search answers as the scripts' own; must come first)
 //       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R10; must come first)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--seat-decks-test [--break kind,...]] (every seat the campaign data writes plays a deck on its character's decks: line, or one allowed by design: JAK-208)
@@ -189,6 +190,14 @@ for (int i = 0; i < args.Length; i++)
             var linkRoot = FindProjectRoot();
             return LinkSearchTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(linkRoot, "vendor", "BabelCDB")),
                 new FileScriptProvider(Path.Combine(linkRoot, "vendor", "CardScripts")), linkRoot, args);
+        }
+        // JAK-233: the same for the Fusion material search (FusionSearch.cs); must come first.
+        // `--fusion-search-test [--boards N] [--rounds N] [--duels N] [--mutant bitonly|forget|errors|restrict|must|sweep|wide|noload|early]`.
+        case "--fusion-search-test":
+        {
+            var fusionRoot = FindProjectRoot();
+            return FusionSearchTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(fusionRoot, "vendor", "BabelCDB")),
+                new FileScriptProvider(Path.Combine(fusionRoot, "vendor", "CardScripts")), fusionRoot, args);
         }
         case "--road-check": return RoadCheck.Run(FindProjectRoot(), args);
         case "--road-sim": return RoadSim.Run(FindProjectRoot(), args);

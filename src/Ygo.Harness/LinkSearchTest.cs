@@ -2,10 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Ygo.Engine;
-using Ygo.Engine.AI;
-using Ygo.Engine.AI.Playbooks;
 using Ygo.Engine.Protocol;
-using Ygo.Engine.Scratch;
 
 namespace Ygo.Harness;
 
@@ -46,7 +43,7 @@ internal static class LinkSearchTest
             Boards(cards, scripts, Number("--boards", 400), mutant, Check);
             Ticket(cards, scripts, mutant, Check);
         }
-        Loading(cards, scripts, root, mutant, Check);
+        ScriptPiece.Link.Loading(cards, scripts, LinkDecks(cards, root), Source(mutant), mutant is "noload" or "early", Check);
         if (mutant == "") Duels(cards, scripts, root, Number("--duels", 24), Check);
         Console.WriteLine(bad == 0 ? "link search: all ok" : $"link search: {bad} FAILED");
         return bad == 0 ? 0 : 1;
@@ -71,126 +68,6 @@ internal static class LinkSearchTest
             _ => LinkSearch.Source,
         };
     }
-
-    /// <summary>The scripts as they are, with a second name kept for their own search before ours can touch it.</summary>
-    private sealed class Marked : IScriptProvider
-    {
-        private readonly IScriptProvider _inner;
-        public Marked(IScriptProvider inner) => _inner = inner;
-        public byte[]? Load(string name)
-        {
-            var bytes = _inner.Load(name);
-            return bytes == null || name != "utility.lua" ? bytes : bytes.Concat(Encoding.UTF8.GetBytes("\nlink_test_own=Link.CheckRecursive\n")).ToArray();
-        }
-    }
-
-    // Which search a duel has: "ours", "own" (the scripts'), or what is wrong.
-    private const string Which = @"
-local kind='neither'
-if not link_test_own then kind='unmarked'
-elseif Link.CheckRecursive==link_test_own then kind='own'
-elseif type(Link.CheckRecursive)=='function' and Link.CheckRecursiveInOrder==link_test_own then kind='ours' end
-Debug.Message('which '..kind)";
-
-    private static string Has(Duel duel)
-    {
-        string kind = "no answer";
-        void Hear(string text, int type) { if (text.StartsWith("which ", StringComparison.Ordinal)) kind = text[6..]; }
-        duel.Log += Hear;
-        duel.RunLua("which", Which);
-        duel.Log -= Hear;
-        return kind;
-    }
-
-    private static void Loading(ICardDataProvider cards, IScriptProvider scripts, string root, string mutant, Action<string, bool> check)
-    {
-        Console.WriteLine("Loading: in place in every duel, and harmless when it can't be");
-        var decks = LinkDecks(cards, root);
-        var marked = new Marked(scripts);
-        DuelRecipe Recipe() => new DuelRecipe { Cards = cards, Scripts = marked, Settings = new DuelSettings { Seed = 5 }, Deck0 = decks[0].Clone(), Deck1 = decks[1].Clone() };
-        var source = Source(mutant);
-        var warnings = new List<string>();
-        void Warned(string text) => warnings.Add(text);
-        ScratchPool.ResetWarnings();
-        ScratchPool.Warning += Warned;
-        try
-        {
-            if (mutant is "noload" or "early") LinkSearch.Forced = source;
-            using (var duel = Recipe().Create()) { var has = Has(duel); check($"a real duel has our search ({has})", has == "ours"); }
-            if (Duel.SnapshotSupported)
-                using (var lane = Recipe().Create(arena: true)) { var has = Has(lane); check($"a scratch lane has our search ({has})", has == "ours"); }
-            else Console.WriteLine("       (this core has no scratch lanes)");
-            check($"nothing was warned about ({string.Join("; ", warnings)})", warnings.Count == 0);
-
-            // Broken sources: one that isn't Lua, and one that fails before each line outside a function, the last two included.
-            var lines = source.Split('\n').ToList();
-            var tops = Enumerable.Range(0, lines.Count).Where(i => lines[i].Length > 0 && !char.IsWhiteSpace(lines[i][0]) && !lines[i].StartsWith("end", StringComparison.Ordinal)
-                && !lines[i].StartsWith("--", StringComparison.Ordinal)).ToList();
-            var broken = new List<string> { source + "\nif" };
-            foreach (int i in tops) broken.Add(string.Join("\n", lines.Take(i).Append("error('cut')").Concat(lines.Skip(i))));
-            int whole = 0, once = 0;
-            var other = new List<string>();
-            foreach (var bad in broken)
-            {
-                LinkSearch.Forced = bad;
-                ScratchPool.ResetWarnings();
-                warnings.Clear();
-                using var first = Recipe().Create();
-                using var second = Recipe().Create();
-                var has = Has(first);
-                if (has == "own") whole++; else other.Add(has);
-                if (warnings.Count == 1 && warnings[0].Contains(LinkSearch.Name, StringComparison.Ordinal)) once++;
-            }
-            check($"{whole} of {broken.Count} broken sources (unreadable, or failing at one of {tops.Count} statements) leave the scripts' own search whole{(other.Count > 0 ? ": " + string.Join(", ", other) : "")}",
-                whole == broken.Count && tops.Count >= 6);
-            check($"{once} of {broken.Count} warn exactly once over two duels ({(warnings.Count > 0 ? warnings[0] : "nothing")})", once == broken.Count);
-
-            // Said before anyone listens, a warning isn't lost.
-            ScratchPool.ResetWarnings();
-            ScratchPool.Warning -= Warned;
-            warnings.Clear();
-            using (Recipe().Create()) { }
-            ScratchPool.Warning += Warned;
-            using (Recipe().Create()) { }
-            check($"a first duel made before anyone listens doesn't use the warning up ({warnings.Count} heard)", warnings.Count == 1);
-
-            // Nor does a listener that throws stop the duel.
-            static void Throws(string text) => throw new InvalidOperationException("the listener broke");
-            ScratchPool.ResetWarnings();
-            ScratchPool.Warning += Throws;
-            string stopped = "";
-            try { using var duel = Recipe().Create(); stopped = Has(duel) == "own" ? "" : "not the scripts' own search"; }
-            catch (InvalidOperationException e) { stopped = e.Message; }
-            finally { ScratchPool.Warning -= Throws; }
-            check($"a listener that throws doesn't stop the duel ({(stopped == "" ? "made" : stopped)})", stopped == "");
-
-            int same = 0, answers = 0, told = 0;
-            const int duels = 6;
-            for (int g = 0; g < duels; g++)
-            {
-                var (a, b) = (decks[(g * 5) % decks.Count], decks[(g * 5 + 2) % decks.Count]);
-                LinkSearch.Forced = null;
-                var own = Play(cards, scripts, a, b, 70 + g, planner: g == 0, search: false);
-                LinkSearch.Forced = broken[g % 2 == 0 ? 0 : broken.Count - 1];
-                ScratchPool.ResetWarnings();
-                warnings.Clear();
-                var with = Play(cards, scripts, a, b, 70 + g, planner: g == 0, search: true);
-                told += warnings.Count;
-                answers += with.Answers.Count;
-                if (Same(own, with)) same++;
-            }
-            check($"{same} of {duels} duels with a broken source play as the scripts' own do ({answers} answers), {told} of them warning", same == duels && told == duels);
-        }
-        finally
-        {
-            ScratchPool.Warning -= Warned;
-            LinkSearch.Forced = null;
-            ScratchPool.ResetWarnings();
-        }
-    }
-
-    private static bool Same(Played x, Played y) => x.Winner == y.Winner && x.Turns == y.Turns && x.Messages == y.Messages
-        && x.Answers.Count == y.Answers.Count && x.Answers.Zip(y.Answers).All(p => p.First.SequenceEqual(p.Second));
 
     /// <summary>The built-in decks that Link Summon.</summary>
     private static List<Deck> LinkDecks(ICardDataProvider cards, string root) =>
@@ -430,48 +307,13 @@ Debug.Message('sum '..asked..' '..yes..' '..lists..' '..outside..' '..musts..' '
             var rng = new Random(1320 + g);
             var (a, b) = (decks[rng.Next(decks.Count)], decks[rng.Next(decks.Count)]);
             bool planner = g % 4 == 0;
-            var x = Play(cards, scripts, a, b, 1 + g, planner, search: false);
-            var y = Play(cards, scripts, a, b, 1 + g, planner, search: true);
+            var x = ScriptPiece.Link.Play(cards, scripts, a, b, 1 + g, planner, search: false);
+            var y = ScriptPiece.Link.Play(cards, scripts, a, b, 1 + g, planner, search: true);
             answers += y.Answers.Count; menus += y.Menus; off += x.Ms; on += y.Ms;
-            if (Same(x, y)) same++;
+            if (ScriptPiece.Same(x, y)) same++;
             else differ.Add($"seed {1 + g} {a.Name} vs {b.Name}");
         }
         check($"{same} of {duels} duels the same: winner, turns, every message and all {answers} answers ({menus} Main Phase menus; {off / 1000:F0}s off, {on / 1000:F0}s on)"
               + (differ.Count > 0 ? $"; differ: {string.Join(", ", differ)}" : ""), same == duels && duels > 0);
-    }
-
-    private sealed record Played(int Winner, int Turns, List<byte[]> Answers, ulong Messages, int Menus, double Ms);
-
-    private static Played Play(ICardDataProvider cards, IScriptProvider scripts, Deck a, Deck b, int seed, bool planner, bool search)
-    {
-        bool was = LinkSearch.On;
-        LinkSearch.On = search;
-        try
-        {
-            var sw = Stopwatch.StartNew();
-            var recipe = new DuelRecipe { Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)seed }, Deck0 = a.Clone(), Deck1 = b.Clone() };
-            using var duel = recipe.Create();
-            var context = new DuelContext(duel, cards);
-            var answers = new ResponseLog();
-            IDuelist Bot(int seat, Deck deck)
-            {
-                var style = new Personality { Name = $"p{seat}", Skill = 1.0 };
-                Playbook? Book() => Playbooks.ForDeck(deck);
-                return new SmartDuelist(style.Name, seed * 2 + seat, context, null, style, Book(), planner ? new TurnPlanner(recipe, answers, style, Book) : null);
-            }
-            var runner = new DuelRunner(duel, Bot(0, a), Bot(1, b), answers);
-            ulong hash = 14695981039346656037;
-            int menus = 0;
-            runner.MessageReceived += context.Observe;
-            runner.MessageReceived += message =>
-            {
-                if (message[0] == Msg.SelectIdleCmd) menus++;
-                foreach (var x in message) hash = (hash ^ x) * 1099511628211;
-                hash = (hash ^ 0x100) * 1099511628211;
-            };
-            var result = runner.Run(6000);
-            return new Played(result.Winner, result.Turns, answers.Responses.ToList(), hash, menus, sw.Elapsed.TotalMilliseconds);
-        }
-        finally { LinkSearch.On = was; }
     }
 }
