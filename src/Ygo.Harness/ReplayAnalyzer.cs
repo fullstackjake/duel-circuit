@@ -965,7 +965,9 @@ public static partial class ReplayAnalyzer
                 var review = d.Review(prefix);
                 var options = new List<(byte[], string, (int controller, uint sequence)?, bool)>
                     { (d.PlayedBytes, "played", playedTarget, playedDirect), (botBytes, "bot", botTarget, botDirect) };
-                var second = review.ScoreOptions(d.Prompt, me, options, d.Exposure, ToBoard(d.Board));
+                List<PlannerScore>? second;
+                try { second = review.ScoreOptions(d.Prompt, me, options, d.Exposure, ToBoard(d.Board)); }
+                finally { Ygo.Engine.Scratch.ScratchPool.Release(prefix); }
                 if (second != null)
                 {
                     fromPlanner = false;

@@ -387,6 +387,7 @@ namespace Ygo.Engine.AI
             });
             if (fast)
             {
+                ScratchPool.Trim(_log);
                 // Any failure or unplayable rollout on the lanes: the decision goes to the replay path, which gives the true outcome.
                 for (int k = 0; k < failures.Length; k++)
                     if (failures[k] != null)
@@ -452,13 +453,14 @@ namespace Ygo.Engine.AI
         }
 
         /// <summary>
-        /// Runs <paramref name="body"/> for 0 .. <paramref name="count"/> - 1, up to <see cref="RolloutThreads"/> at once. Each call
-        /// writes only its own slot, so the order they finish in changes nothing. Bodies keep their own exceptions (see
-        /// ScoreCandidates); one that escapes anyway comes out as itself.
+        /// Runs <paramref name="body"/> for 0 .. <paramref name="count"/> - 1, up to <see cref="RolloutThreads"/> at once (fewer
+        /// when other duels are using the processors too: <see cref="Scratch.ScratchPool.Share"/>). Each call writes only its
+        /// own slot, so neither how many run at once nor the order they finish in changes anything. Bodies keep their own
+        /// exceptions (see ScoreCandidates); one that escapes anyway comes out as itself.
         /// </summary>
         private static void RunEach(int count, Action<int> body)
         {
-            int threads = Math.Min(RolloutThreads, count);
+            int threads = Math.Min(Scratch.ScratchPool.Share(RolloutThreads), count);
             if (threads <= 1)
             {
                 for (int k = 0; k < count; k++) body(k);

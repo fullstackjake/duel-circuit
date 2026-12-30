@@ -151,7 +151,12 @@ namespace Ygo.Engine
 
         public DuelResult Run(int maxPrompts = 20000)
         {
-            while (Result.Prompts < maxPrompts && Step()) { }
+            try { while (Result.Prompts < maxPrompts && Step()) { } }
+            finally
+            {
+                // Stopped early (the prompt cap, an exception): its lanes go too, and it stops counting as a duel being played.
+                if (!IsFinished && _log != null) Scratch.ScratchPool.Release(_log);
+            }
             return Result;
         }
 
