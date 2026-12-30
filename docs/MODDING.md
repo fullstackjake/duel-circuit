@@ -424,7 +424,7 @@ A bad line is named in `Road.Problems` (it never stops the game); `--road-test` 
 | `fare: <base> <per rank>`, `spare: <rank> <miles percent>` | The fare, and Kit's spare seat |
 | `miles: <kind> <base> ...` | The Miles per win (`low high third champion kit postcard`) and `step`, the percent added per rank |
 | `rule: <key> <values>`, `base:`, `rank: <n> \| <edits> \| <words>` | Rank 0's numbers, and what each rank changes. The keys and edits are at the top of the file |
-| `pin: <price>`, `souvenir: <back\|tint\|frame> \| <id> \| <name> \| <price> \| <opens> \| <look>` | Mabel's stand. `opens` is `kitwins N`, `clear N`, `runs N` or `-`. `look` is colours and a motif word for a pattern the game draws; it takes no picture |
+| `pin: <price>`, `souvenir: <back\|tint\|frame> \| <id> \| <name> \| <price> \| <opens> \| <look>` | Mabel's stand. `opens` is `kitwins N`, `clear N`, `runs N`, `secret <id>` (a back only, price 0: [a secret gives it](#secrets-data)) or `-`. Every other item needs a price above 0. `look` is colours and a motif word for a pattern the game draws; it takes no picture |
 | `safe: ...` | The authored fallback route, checked on load |
 | `reward: <rank> \| <passcode> \| <Rarity name> \| # <card name>` | The keepsake for the first clear of a rank. A rank with no line has none |
 | `pool: <name>`, then `speaker: text` lines | Line pools: `road-kit`, `road-kit-double`, `road-kit-fallback` (Kit's last-stop lines) and `stand` (Mabel's) |
@@ -835,8 +835,8 @@ ratings pay per won duel.
 
 ### Secrets (data)
 
-A secret is a `duel` entry in `campaign/accomplishments.txt` with a `hidden:` line. The Scorebook does not list it or
-count it until it is found. The entry below is an example and is not in the game:
+A secret is a `duel` or `career` entry in `campaign/accomplishments.txt` with a `hidden:` line. The Scorebook does not list
+it or count it until it is found. The shipped ones are hidden from players, so read them in that file. The entry below is an example and is not in the game:
 
 ```
 acc: close-call | duel | Close Call
@@ -857,11 +857,37 @@ title: close-call | Close Call
 **A hidden entry may never pay DP:** no `dp:` in `pays:` and no `repeat: dp:`. Either one is a problem, but the game still
 loads the entry and would pay it, so never ship one.
 
-**When a secret is checked.** Only after a duel you won that ended by LP, deck-out, a card's own win condition or a
-Yata-lock. A win by turn cap finds none, and neither does a conceded duel. A tag duel needs `tag: yes`. Meeting a found
-secret again shows and gives nothing.
+**When a secret is checked.** A duel secret: only after a duel you won that ended by LP, deck-out, a card's own win
+condition or a Yata-lock. A win by turn cap finds none, and neither does a conceded duel. A tag duel needs `tag: yes`.
+Meeting a found secret again shows and gives nothing.
 
-**Checks.** These came with the secrets. A listed `duel` entry may use them too. A `day` or `week` entry may not.
+**Career secrets.** A `career` secret takes `count:` and `tiers:` in place of `need:`, like any career line. It can be found
+only after a duel that ended one of those four ways, won or not. The old-save back-fill skips it. Give it one tier, as
+the shipped ones have.
+
+```
+acc: patient-one | career | The Patient One
+text: Win 3 duels after choosing to go second
+count: career.choosesecondwins
+tiers: 3
+pays: title:patient-one
+hidden: Gus: No rush. | shop.txt footer
+find: curious
+
+title: patient-one | The Patient One
+```
+
+Three career totals exist for secrets. They start at 0 on an old save, and only a duel that ended one of those four ways
+adds to them.
+
+| Total | Adds 1 | Goes back to 0 |
+|---|---|---|
+| `career.sinceconcede` | A loss you played out, tag duels included | When you concede |
+| `career.assists` | A tag duel you won where your partner landed the last hit | Never |
+| `career.choosesecondwins` | A win after you were given the choice and chose to go second | Never |
+
+**Checks.** These came with the secrets, and go on a `need:` line. A listed `duel` entry may use them too. A `day` or
+`week` entry may not use any of them: each one there is a problem.
 
 | Check | Holds when |
 |---|---|
@@ -877,32 +903,61 @@ secret again shows and gives nothing.
 | `exact` | 1 when that damage equalled their LP just before it |
 | `theirs` | 1 when their own card dealt that damage. 0 when it was yours (in a tag duel, your team's) or when no card finished them |
 | `decksize` | The number of cards in your main deck |
+| `boss` | The duel was a circuit's last match. No other kind of duel counts: not a Tag Cup, a Locals final, a Library cup or a final round |
+| `boxdeck` | Your main deck is exactly the main deck of a shipped starter or structure deck |
+| `starterdeck` | Your main deck is exactly that of the starter your save began with |
+| `gemfinish` | You own a Slab 10 copy of the card that took their last LP, on your side. It needn't be the copy in your deck |
+| `ngplus` | The save is in New Game+ |
+| `mirror` | The number of cards your main deck shares with theirs, copies counted (3 and 2 copies share 2). In a tag duel, the lead opponent's deck |
+| `deckrun` | Wins in a row with this exact main deck, this one included. 0 with a loaner |
+| `partnerduels` | Tag duels with this partner, this one included. 0 outside a tag duel |
+| `usedorplayed:code:<card id><op><n>` | You played that card, or used its effect, this many times this duel: the larger of the two counts. Any printing counts; the opponent's copies don't |
 
-`lostrun`, `endlp`, `lasthit`, `exact`, `theirs` and `decksize` take `>=`, `<=` or `==` and a number. Because a deck-out has a
+`lostrun`, `endlp`, `lasthit`, `exact`, `theirs`, `decksize`, `mirror`, `deckrun`, `partnerduels` and `usedorplayed:`
+take `>=`, `<=` or `==` and a number. `boss`, `boxdeck`, `starterdeck`, `gemfinish` and `ngplus` are words on their own.
+`boxdeck` and `starterdeck` compare the main deck only, so the Extra and Side Decks may differ. A `mirror` check never
+holds when either deck is unknown. Because a deck-out has a
 `lasthit` of 0, pair `lasthit<=1000` with `exact==1` or `lasthit>=1`.
 
 **Two keys.** `<key><op><key>` compares two of this duel's values, for example `monsters==normalmon`. Both sides must be
-per-duel keys (`lostrun`, `theirs` and `decksize` are not).
+per-duel keys (`lostrun`, `theirs`, `decksize`, `mirror`, `deckrun` and `partnerduels` are not).
+
+```
+need: won own mirror>=30 usedorplayed:code:83764718>=1
+```
 
 The game checks only the shape of the ids in these checks, and that `found:` doesn't name its own entry. A mistyped id never
 holds.
 
-**Rewards.** A secret can pay `tokens:`, `title:`, `poster:`, `scene:` and `keepsake:`.
+**Rewards.** A secret can pay `tokens:`, `title:`, `poster:`, `scene:`, `keepsake:`, `back:` and `recipe:`.
 
 - `keepsake:<card id>:<rarity>` gives one copy of the card, once a save. The rarity is `common`, `rare`, `super`, `ultra` or
   `secret`. The copy can't be sold, traded, staked or graded. Keep the entry's id to 40 characters or fewer.
 - A scene plays through its own trigger in `campaign/story.txt`: `when: accomplish:<entry id>`. Name it in `pays:` as
   `scene:<scene id>` too.
+- `back:<id>` gives a card back from `campaign/road.txt`. It isn't put on. Declare the back there with price 0 and
+  `secret <entry id>` in the `opens` field:
+
+  ```
+  souvenir: back | quiet-grid | Quiet Grid | 0 | secret close-call | bg=#17110A fg=#E8A15A accent=#5A3A1A motif=grid
+  ```
+
+  The entry then has `pays: back:quiet-grid`. The back is never sold and isn't shown until you own it. It then appears in
+  the Locker's Backs tab. Only a back can be a `secret` item. The game gives the back that `back:` names, and
+  `--secrets-test` checks that the two ids point at each other.
+- `recipe:<deck>` adds a gift recipe to the Recipe Book, under Gifts: `pays: recipe:kit-swordsoul`. `kit-swordsoul` (Kit's
+  own deck) is the only gift deck, and it is fixed in code. Any other name is a problem, so a new gift needs a code change.
+  It can be borrowed like any unlocked recipe, and its packs cost the Master price.
 - `secretfirst` is a story trigger for the save's first secret found. It comes after that duel's `accomplish:` scenes.
 - A title or poster that only hidden entries pay is not named until you own it.
 
 **After you edit.** Run `--secrets-test`, `--arbitrage --only Secrets`, `--career-test` and `--campaign-test`. They pin the
-shipped secrets (14 of them, one paying a Card Token), so adding or changing one means changing the harness too
+shipped secrets (27 of them, two paying a Card Token), the titles, posters and hint pools, so adding or changing one means changing the harness too
 (`SecretsTest.Table`).
 
 ### Shop hints and line numbers (data)
 
-A pool in `campaign/shop.txt` can depend on the secrets:
+A pool in `campaign/shop.txt` or `campaign/alley-voice.txt` can depend on the secrets:
 
 | Line | The pool plays |
 |---|---|
@@ -916,8 +971,17 @@ hint: close-call
 old-gus: Ryo likes to win with almost nothing left. I can't watch.
 ```
 
-A hint should not name the reward. In every band, keep at most one hint line to four plain ones (`--secrets-test` checks
-it).
+In `alley-voice.txt` the gate works the same way, on any alley hook. Put the plain lines in their own pool:
+
+```
+pool: stream:brawl:final
+hint: close-call
+mika: Chat wants a finish with nothing to spare.
+```
+
+A hint should not name the reward. On each hook, in every band, keep at most one hint line to four plain ones: four lines
+from pools with no `hint:`, `found:`, `unfound:`, `before:` or `after:` for each hint line. `--secrets-test` checks it. It
+also pins which hint pools ship, so a new one means changing the test.
 
 **`numbered: <hook> <n>`** goes at the top, before any pool. A save remembers the lines it has heard by their place in the
 file. `numbered: footer 70` says that the first 70 `footer` lines keep the old numbers, and every later one is numbered
