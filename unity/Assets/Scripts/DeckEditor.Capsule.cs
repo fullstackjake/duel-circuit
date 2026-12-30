@@ -293,8 +293,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void CapsuleLeftRow(bool capsule)
         {
-            // The Side Deck's band goes with it (its header is hidden in Feedback): a capsule deck has no Side Deck.
-            foreach (var (zone, rect, _) in _zones) if (zone == Zone.Side) rect.gameObject.SetActive(!capsule);
+            CapsuleSideBand(capsule);
             if (_leftRow1.Length < 3) return;
             var add = (RectTransform)_leftRow1[0].transform;
             var side = _leftRow1[1].gameObject;
@@ -306,6 +305,23 @@ namespace YgoCampaign.Game
             remove.anchoredPosition -= new Vector2(d, 0);
             remove.sizeDelta += new Vector2(d, 0);
         }
+
+        /// <summary>
+        /// The Side Deck's band in a capsule: its zone off (its header is hidden in Feedback), the charts up in its place under the
+        /// Extra Deck, the problems block after them and taller by the band; off: all as built (JAK-123).
+        /// </summary>
+        private void CapsuleSideBand(bool capsule)
+        {
+            foreach (var (zone, rect, _) in _zones) if (zone == Zone.Side) rect.gameObject.SetActive(!capsule);
+            float up = capsule && !CapsuleMutant("ed:band") ? SideBand : 0;
+            _charts.anchoredPosition = new Vector2(_charts.anchoredPosition.x, -(ChartsTop - up));
+            _problemsView.anchoredPosition = new Vector2(_problemsView.anchoredPosition.x, -(ProblemsTop - up));
+            _problemsView.sizeDelta = new Vector2(_problemsView.sizeDelta.x, ProblemsBuilt + up);
+            FitProblems();
+        }
+
+        /// <summary>Where "No Side Deck in a capsule." shows: beside the card's own section (the Side header is hidden, the charts are there).</summary>
+        private static DeckSection CapsuleRefusalAt(DeckSection own) => CapsuleMutant("ed:sidepill") ? DeckSection.Side : own;
 
         // ---- The rules --------------------------------------------------------------------------------------------------------
 
@@ -454,6 +470,19 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the off list's items shown now by name (all of them in the normal editor, none in a capsule), and whether the name field takes typing.</summary>
         public (List<string> shown, bool nameField) DebugToolsShown =>
             (CapsuleHiddenObjects().Where(g => g.activeInHierarchy).Select(g => g.name).ToList(), _nameField.interactable);
+        /// <summary>For checks: the Side header and zone switched on, the Extra zone, the charts and the problems block (layout units from the top left), and how tall the block's content is.</summary>
+        public (bool sideHeader, bool sideZone, Rect extra, Rect charts, Rect problems, float text) DebugDeckBands
+        {
+            get
+            {
+                static Rect Of(RectTransform rt) => new Rect(rt.anchoredPosition.x, -rt.anchoredPosition.y, rt.sizeDelta.x, rt.sizeDelta.y);
+                return (_sideHeader.gameObject.activeSelf, _zones.First(z => z.zone == Zone.Side).rect.gameObject.activeSelf,
+                    Of(_zones.First(z => z.zone == Zone.Extra).rect), Of(_charts), Of(_problemsView), _problemsContent.sizeDelta.y);
+            }
+        }
+        /// <summary>For checks: what a card dropped on a point (screen pixels) lands on: "Main", "Extra", "Side", "Search" or "None".</summary>
+        public string DebugZoneAt(Vector2 screen) => ZoneAt(screen).ToString();
+
         /// <summary>For checks: the names of the off list's items (the pad's parts must hold none of them in a capsule).</summary>
         public List<string> DebugOffNames() => CapsuleHiddenObjects().Select(g => g.name)
             .Concat(new[] { "#passplus", "#passminus", "#artprev", "#artnext", "#text", "#find", "#copies" }).ToList();
