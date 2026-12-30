@@ -192,8 +192,9 @@ namespace Ygo.Engine
                     if (!LoadScript(bootstrap))
                         throw new InvalidOperationException($"Could not load {bootstrap}. Check the CardScripts path.");
                 }
-                // Ours, on top of them: the same answers sooner (JAK-132).
+                // Ours, on top of them: the same answers sooner (JAK-132, JAK-233).
                 if (LinkSearch.On) RunSpeedup(LinkSearch.Name, LinkSearch.Forced ?? LinkSearch.Source);
+                if (FusionSearch.On) RunSpeedup(FusionSearch.Name, FusionSearch.Forced ?? FusionSearch.Source);
             }
             catch
             {
