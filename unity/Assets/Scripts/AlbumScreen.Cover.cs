@@ -508,7 +508,7 @@ namespace YgoCampaign.Game
                 return _momentNow += Mathf.Min(Time.unscaledDeltaTime, LongestMomentStep);
             }
         }
-        private const float LongestMomentStep = 0.05f;
+        internal const float LongestMomentStep = 0.05f;
         private float _momentNow;
         private int _momentFrame = -1;
         /// <summary>For `-albummutant oldclock` (JAK-227): the moments run on the real clock, so a long frame skips them.</summary>

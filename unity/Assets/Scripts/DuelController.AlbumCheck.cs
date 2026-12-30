@@ -77,11 +77,13 @@ namespace YgoCampaign.Game
                 AlbumScreen.DebugOldClock = AlbumMutant == "oldclock";
                 if (AlbumScreen.DebugOldClock) Debug.Log("album check: MUTANT \"oldclock\" (the Album's moments run on the real clock)");
                 // JAK-205, JAK-206, JAK-207 (DuelController.AlbumCheck.Display): the waits as first built, a cover slow to draw, one
-                // that jerks.
+                // that jerks, no arrival sweep, a late one.
+                AlbumScreen.DebugNoArrivalSweep = AlbumMutant == "noarrival";
+                AlbumScreen.DebugSweepLate = AlbumMutant == "latesweep" ? 0.2f : 0;
                 var display = AlbumMutant switch
                 {
                     "oldwaits" => "the display rows' waits as first built", "slowcover" => "the worn cover drawn 600 times over", "jerkycover" => "40 ms lost four times a second under the worn cover",
-                    _ => "",
+                    "noarrival" => "no arrival sweep", "latesweep" => "the arrival sweep sets off 0.2 s late", _ => "",
                 };
                 if (display.Length > 0) Debug.Log($"album check: MUTANT \"{AlbumMutant}\" ({display})");
                 if (AlbumMutant == "oldquote") Debug.Log("album check: MUTANT \"oldquote\" (the Find in packs rows expect the shelf price under the set's sink)");
@@ -1314,50 +1316,7 @@ namespace YgoCampaign.Game
             FxSettings.ReducedMotionOverride = false;
 
             // ---- The arrival sweep (ART 5) ------------------------------------------------------------------------------------
-            CardFoil.FixedLight = CardFoil.IdleLight; // the light holds still: only the sweep moves a pixel
-            album.DebugSelectIndex(0);
-            yield return new WaitForSecondsRealtime(1.0f);
-            yield return Press(Key.E);
-            for (int i = 0; i < 60 && album.DebugTurning; i++) yield return null;
-            // Mid-sweep for every pocket: the last starts 255 ms after the arrival, the first ends at 480 ms.
-            yield return new WaitForSecondsRealtime(0.33f);
-            var sweep = album.DebugLastSweep.ToList();
-            var view = album.DebugPockets;
-            var onSpread = Enumerable.Range(18, 18).Where(i => i < view.Count && view[i].kind == "Card").ToList();
-            Rarity RarityAt(int i) => c.All.First(x => x.Id == view[i].copy).Rarity;
-            var rare = onSpread.Where(i => RarityAt(i) >= Rarity.Rare).ToList();
-            var plain = onSpread.Where(i => RarityAt(i) < Rarity.Rare).ToList();
-            bool stagger = sweep.All(x => { int local = x.index - 18, page = local / 9, slot = local % 9; float want = 0.045f * (slot % 3 + 3 * page) + 0.015f * (slot / 3); return Mathf.Abs(x.delay - want) < 0.001f; });
-            Report($"a turn's arrival sweeps the {rare.Count} Rare-or-better pockets only (swept {string.Join(",", sweep.Select(x => x.index))}; not the {plain.Count} Common / Short Print), staggered 45 ms a column and 15 a row (last {(sweep.Count > 0 ? sweep.Max(x => x.delay) * 1000 : 0):0} ms)",
-                rare.Count > 0 && plain.Count > 0 && sweep.Select(x => x.index).OrderBy(i => i).SequenceEqual(rare) && stagger && sweep.Max(x => x.delay) <= 0.2551f);
-            // Pixels: mid-sweep against settled, inside each card.
-            yield return new WaitForEndOfFrame();
-            var mid = ScreenCapture.CaptureScreenshotAsTexture();
-            var rects = album.DebugPocketRects.ToDictionary(r => r.index, r => r.screen);
-            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep.png"));
-            yield return new WaitForSecondsRealtime(1.0f);
-            yield return new WaitForEndOfFrame();
-            var settled = ScreenCapture.CaptureScreenshotAsTexture();
-            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep-settled.png"));
-            float Diff(Rect r)
-            {
-                int x0 = Mathf.Clamp((int)r.xMin + 3, 0, mid.width - 1), x1 = Mathf.Clamp((int)r.xMax - 3, 0, mid.width - 1);
-                int y0 = Mathf.Clamp((int)r.yMin + 3, 0, mid.height - 1), y1 = Mathf.Clamp((int)r.yMax - 3, 0, mid.height - 1);
-                float sum = 0;
-                for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2)
-                {
-                    var a = mid.GetPixel(x, y); var b = settled.GetPixel(x, y);
-                    sum += Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b);
-                }
-                return sum;
-            }
-            var rareDiff = rare.Where(rects.ContainsKey).Select(i => Diff(rects[i])).ToList();
-            var plainDiff = plain.Where(rects.ContainsKey).Select(i => Diff(rects[i])).ToList();
-            Report($"the screenshots: every Rare-or-better card changes mid-sweep (least {(rareDiff.Count > 0 ? rareDiff.Min() : -1):0.00}) and no Common or Short Print does (most {(plainDiff.Count > 0 ? plainDiff.Max() : -1):0.000})",
-                rareDiff.Count == rare.Count && rareDiff.All(d => d > 0.05f) && plainDiff.Count == plain.Count && plainDiff.All(d => d == 0));
-            UnityEngine.Object.Destroy(mid);
-            UnityEngine.Object.Destroy(settled);
-            Report($"the {sweep.Count} sweeps ran out and left no key behind ({CardFoil.AlbumSweeps} live)", sweep.Count > 0 && CardFoil.AlbumSweeps == 0);
+            yield return AlbumMidSweepRows(folder, Report, keys);
             // Input never waits: E during a sweep turns at once.
             yield return Press(Key.Q);
             yield return new WaitForSecondsRealtime(0.25f);
@@ -1630,56 +1589,8 @@ namespace YgoCampaign.Game
                 Report($"DebugRevealLog is gone ({typeof(AlbumScreen).GetField("DebugRevealLog") == null})", typeof(AlbumScreen).GetField("DebugRevealLog") == null);
             }
             // ---- The Front tab sweeps on arrival too: the showcase and the hero, the stands; it waits for the closed cover -------
+            yield return AlbumFrontSweepRows(folder, Report);
             {
-                CardFoil.FixedLight = CardFoil.IdleLight;
-                AlbumScreen.DebugNewSession();
-                album.Open();
-                yield return Frames(1);
-                bool openWaits = album.DebugSweepPending && CardFoil.AlbumSweeps == 0;
-                for (int i = 0; i < 60 && album.DebugSweepPending; i++) yield return null;
-                var show = album.DebugShowcase;
-                Rarity? RarityOfId(int id) => id == 0 ? (Rarity?)null : c.All.FirstOrDefault(x => x.Id == id)?.Rarity;
-                var wantStops = show.Select((s2, i) => (stop: 1000 + i, r: RarityOfId(s2.copy))).Where(x => x.r >= Rarity.Rare).Select(x => x.stop).OrderBy(x => x).ToList();
-                var plainStops = show.Select((s2, i) => (stop: 1000 + i, r: RarityOfId(s2.copy))).Where(x => x.r != null && x.r < Rarity.Rare).Select(x => x.stop).ToList();
-                var frontSwept = album.DebugLastSweep.Select(x => x.index).OrderBy(x => x).ToList();
-                Report($"the Album's opening waits past its first frames ({openWaits}), then the Front's first spread sweeps its Rare-or-better hero and showcase cards only (swept {string.Join(",", frontSwept)}; want {string.Join(",", wantStops)}; {plainStops.Count} plain)",
-                    album.DebugTab == AlbumScreen.Tab.Front && wantStops.Count > 0 && frontSwept.SequenceEqual(wantStops) && openWaits);
-                int liveFront = CardFoil.AlbumSweeps;
-                yield return new WaitForSecondsRealtime(0.3f);
-                int liveFront2 = CardFoil.AlbumSweeps;
-                yield return new WaitForEndOfFrame();
-                var fMid = ScreenCapture.CaptureScreenshotAsTexture();
-                var fRects = album.DebugArrivalRects.ToDictionary(r => r.index, r => r.screen);
-                ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep-front.png"));
-                yield return new WaitForSecondsRealtime(1.0f);
-                yield return new WaitForEndOfFrame();
-                var fSettled = ScreenCapture.CaptureScreenshotAsTexture();
-                float FDiff(Rect r)
-                {
-                    int x0 = Mathf.Clamp((int)r.xMin + 3, 0, fMid.width - 1), x1 = Mathf.Clamp((int)r.xMax - 3, 0, fMid.width - 1);
-                    int y0 = Mathf.Clamp((int)r.yMin + 3, 0, fMid.height - 1), y1 = Mathf.Clamp((int)r.yMax - 3, 0, fMid.height - 1);
-                    float sum = 0;
-                    for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2)
-                    { var a = fMid.GetPixel(x, y); var b = fSettled.GetPixel(x, y); sum += Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b); }
-                    return sum;
-                }
-                var fRare = wantStops.Where(fRects.ContainsKey).Select(st => FDiff(fRects[st])).ToList();
-                var fPlain = plainStops.Where(fRects.ContainsKey).Select(st => FDiff(fRects[st])).ToList();
-                Debug.Log($"album check: (front sweep: live {liveFront} then {liveFront2}; rects {string.Join(" ", fRects.Select(kv => $"{kv.Key}@{kv.Value.xMin:0},{kv.Value.yMin:0}"))}; diffs {string.Join(" ", wantStops.Select(st => fRects.ContainsKey(st) ? $"{st}:{FDiff(fRects[st]):0.00}" : $"{st}:none"))})");
-                Report($"...and on screen: the swept Front cards change mid-sweep (least {(fRare.Count > 0 ? fRare.Min() : -1):0.00}), the plain ones don't (most {(fPlain.Count > 0 ? fPlain.Max() : -1):0.000})",
-                    fRare.Count == wantStops.Count && fRare.All(d => d > 0.05f) && fPlain.All(d => d == 0));
-                UnityEngine.Object.Destroy(fMid);
-                UnityEngine.Object.Destroy(fSettled);
-                album.DebugFrontJump(album.DebugShelfSpread);
-                yield return Frames(2);
-                var stands = album.DebugStands;
-                var standRare = stands.Select((s2, i) => (stop: 2000 + i, r: RarityOfId(s2.copy))).Where(x => x.r >= Rarity.Rare).Select(x => x.stop).OrderBy(x => x).ToList();
-                var standSwept = album.DebugLastSweep.Select(x => x.index).Where(x => x >= 2000 && x < 3000).OrderBy(x => x).ToList();
-                var standShown = standRare.Where(album.DebugFrontStops.Contains).ToList();
-                Report($"the shelf spread sweeps its Rare-or-better slabs (swept {string.Join(",", standSwept)}; want {string.Join(",", standShown)})",
-                    standShown.Count > 0 && standSwept.SequenceEqual(standShown));
-                album.Close();
-                yield return Frames(2);
                 // The closed cover: the sweep waits under it and runs once it's open.
                 AlbumScreen.DebugNewSession();
                 AlbumScreen.DebugSkipCoverMoment = false;
