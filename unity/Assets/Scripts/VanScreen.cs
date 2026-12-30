@@ -661,6 +661,7 @@ namespace YgoCampaign.Game
                 {
                     // (van.txt's pool falls back to the general refusal when the keepsake pool is missing: the words here.)
                     if (Keepsakes.IsRoad(copy)) Speak("", Keepsakes.SellRoad);
+                    else if (GradingDeskScreen.FriendWords(copy)) Speak("", Keepsakes.SellSecret); // a secret's: Ines's card isn't Gus's (JAK-60)
                     else Speak("Moth", "Not that one. That's from Gus. It stays in your book.");
                     DebugKeepsakeRefusals++;
                 }

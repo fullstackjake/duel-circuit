@@ -26,12 +26,20 @@
 #                                       50 a hard one, 100 a rare one; paid under the rule: lines
 #   tag: yes                            counts in tag duels (default: one-on-one only)
 #   days: mon,tue,... | any             day scope only: weekdays it can be offered
-#   hidden: <hint> | <where>            a secret: not listed until found
+#   hidden: <the note> | <where the hint lives>   a secret: not listed until found; no dp:. The note shows once found
+#   find: most | curious | few          secrets only (and required there): how many players are expected to find it
+#   Secret checks: lostrun (losses in a row at this match before this duel) endlp (your LP at the end) lasthit (the
+#                                       finishing damage) exact (1: it matched their LP) theirs (1: their own card
+#                                       dealt it; 0: yours, or no finishing card) decksize (your main deck);
+#                                       <key><op><key>, two of this duel's keys; vs:<id>[,<id>] partner:<id>
+#                                       finisher:code:<n> | finisher:sig:<character> (their signature card)
+#                                       seen:<scene> found:<secret>
+#   More rewards: keepsake:<card code>:<rarity> (common rare super ultra secret): a copy that can't be sold
 #   title: <id> | <text>                a plate title, at most 22 characters
 #   poster: <id> | <title> | <tagline> | <#RRGGBB>   a trophy poster: ink only, no card
 # Modes for mode:: circuit tag guest cup final locals ladder alley bracket road weekend capsule.
 # day and week entries are offered by the week calendar (campaign/calendar.txt: daily-min, weekly-min, week-cap);
-# hidden waits for secrets. day and week entries take no repeat:, count: or tiers:.
+# day and week entries take no repeat:, count: or tiers:, and no secret checks.
 
 rule: repeat-unit 25
 rule: repeat-slots 4
@@ -222,6 +230,110 @@ need: won own card:89631139,74677422,46986414
 pays: dp:100
 repeat: dp:25
 
+# ---- Secrets (docs/dev/SECRETS-R1-SPEC-2026-12-29.md): never listed, counted or paid in DP. Ids are saved. A scene: reward
+# plays story.txt's scene on accomplish:<id>; Patience Is a Weapon's opens spreads.txt's office-hours. ----
+
+acc: second-cup | duel | Second Cup
+text: Win a match whose last result was your loss
+need: won lostrun>=1
+pays: scene:gus-second-cup
+tag: yes
+hidden: Gus: Go beat 'em back sometime. Second cup's on me. | story.txt first-loss, last line
+find: most
+
+acc: plain-truth | duel | Plain Truth
+text: Win after playing five monsters, every one a Normal Monster
+need: won monsters>=5 monsters==normalmon extrakinds==0
+pays: poster:plain-truth
+hidden: Gus: Ryo built a deck of nothing but plain monsters once. Says it was honest. | shop.txt footer
+find: curious
+
+acc: fortress | duel | Fortress Patience
+text: Beat Gus without declaring a single attack
+need: won vs:old-gus attacks==0
+pays: scene:gus-patience
+hidden: Gus: Back in my day we didn't attack. We waited. | old-gus.profile intro
+find: few
+
+acc: keychain | duel | The Keychain
+text: Beat Vera with her own Gearfried the Swordmaster
+need: won vs:vera finisher:sig:vera
+pays: poster:keychain scene:vera-keychain
+hidden: Vera: It's why there's a sword on my keychain. | story.txt gift-vera
+find: curious
+
+acc: patience-weapon | duel | Patience Is a Weapon
+text: Win with Wave-Motion Cannon's damage
+need: won finisher:sig:hollis
+pays: scene:hollis-patience
+hidden: Hollis: It grows stronger every turn you leave it alone. | story.txt gift-hollis
+find: curious
+
+acc: exact-change | duel | Exact Change
+text: Win with a last hit of 1,000 or less that matched their LP
+need: won exact==1 lasthit<=1000 theirs==0
+pays: poster:exact-change
+hidden: Gus: I've always liked a customer with exact change. | shop.txt footer
+find: curious
+
+acc: one-to-spare | duel | One to Spare
+text: Win with exactly 1 LP left
+need: won endlp==1
+pays: title:one-to-spare
+hidden: Gus: Ryo won one with a single Life Point left. He hasn't stopped talking. | shop.txt footer
+find: few
+
+acc: stubborn | duel | Stubborn
+text: Win a match after losing it five times in a row
+need: won lostrun>=5
+pays: scene:vera-stubborn title:stubborn
+tag: yes
+hidden: Gus: Fifth time's the charm, kid. Or the sixth. I've seen both. | shop.txt footer
+find: curious
+
+acc: thousand-cuts | duel | Thousand Cuts
+text: Win after dealing 8,000 damage with no hit over 500
+need: won bighit<=500 dealt>=8000
+pays: title:thousand-cuts
+hidden: Hollis: A great many small things outweigh one large one. | shop.txt footer
+find: few
+
+acc: first-page | duel | The First Page
+text: Beat Gus after you've beaten Ines
+need: won vs:old-gus seen:gift-ines
+pays: scene:gus-2005
+hidden: Gus: Beat me yourself sometime, and I might tell it right. | shop.txt footer
+find: curious
+
+acc: sixty-cards | duel | Sixty Cards
+text: Beat Ines with a sixty-card deck
+need: won vs:ines decksize==60 found:first-page
+pays: scene:ines-2005 poster:first-page
+hidden: Gus: Bring her sixty cards and see what she says. | story.txt gus-2005, last line
+find: curious
+
+acc: last-line | duel | The Last Line
+text: With Wren as your partner, beat Ines and Gus
+need: won tag vs:ines partner:goat-control found:sixty-cards
+pays: keepsake:15025844:super scene:ines-last-line
+tag: yes
+hidden: Ines: Next time Gus and I sit at one table, bring Wren. | story.txt ines-2005, last line
+find: few
+
+acc: four-hours | duel | Four Hours
+text: Beat Shepherd Wren in a duel of 30 turns or more
+need: won vs:goat-control turns>=30
+pays: scene:wren-four-hours title:four-hours
+hidden: Gus: Shepherd Wren beat me in a final once. Took four hours. | story.txt advanced
+find: few
+
+acc: overkill | duel | Overkill
+text: Win after landing one hit of 20,000 damage or more
+need: won bighit>=20000
+pays: tokens:1
+hidden: Gus: I've seen bigger. Once. | the Scorebook, Records
+find: few
+
 acc: trapsmith | career | Trapsmith
 text: Play Trap Cards
 count: career.traps
@@ -392,6 +504,10 @@ title: damage-dealer | Damage Dealer
 title: streaker | On a Roll
 title: slow-burn | Slow Burn
 title: marathoner | Marathoner
+title: one-to-spare | One to Spare
+title: stubborn | Stubborn
+title: thousand-cuts | Thousand Cuts
+title: four-hours | Four Hours
 
 poster: trapsmith | Trapsmith | Three thousand traps, sprung | #8A3FB8
 poster: spellwright | Spellwright | Six thousand spells, cast | #2F6FB8
@@ -417,6 +533,10 @@ poster: chain-maker | Chain Maker | Eighteen thousand chain links | #5A6F8A
 poster: bookworm | Bookworm | Eighteen thousand cards drawn | #8A6A3F
 poster: many-hands | Many Hands | Fifty decks of your own, all winners | #B85A8A
 poster: streaker | On a Roll | Forty wins in a row | #C8A24A
+poster: plain-truth | Plain Truth | No tricks. Just the cards. | #8A8A80
+poster: exact-change | Exact Change | Paid to the point. Some folks keep one back. | #C8A24A
+poster: keychain | The Keychain | Her sword, your swing | #B8432F
+poster: first-page | The First Page | Kept in pencil | #5A6F8A
 
 # ---- The week at Gus's: daily challenges (one offered a day) ----
 

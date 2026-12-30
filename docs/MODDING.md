@@ -356,8 +356,8 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 | `campaign/guests.txt` | The special guests |
 | `campaign/mats.txt` | The painted signature mats |
 | `campaign/covers.txt` | The Album's covers: name, how it is earned or bought, price and a one-line look. The top of the file explains the format. Covers are drawn in code from the look line, so a new cover is a new block; a new material word needs code |
-| `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
-| `campaign/shop.txt` | What the shop's people say, including lines for a day of the week (see [the week's data](#the-week-at-guss-data)) |
+| `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `hidden: yes` keeps a spread [off the shelf until it opens](#hidden-spreads-data). `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
+| `campaign/shop.txt` | What the shop's people say, including lines for a day of the week (see [the week's data](#the-week-at-guss-data)) and [hints for secrets](#shop-hints-and-line-numbers-data) |
 | `campaign/calendar.txt` | The week at Gus's: the day's time, each day's name and Pick rule, the events and their costs, the Saturday counter pack, and the challenge rules (`daily-min`, `weekly-min`, `week-cap`). The top of the file explains the format; [details below](#the-week-at-guss-data). A missing file turns the week off, and nothing else changes |
 | `campaign/daytime.txt` | The parts of the day at Gus's: their names and start times, the map's colours, who keeps which hours, the events that start only in some parts, and Last call's and Overtime's rules and prices. The top of the file explains the format; [details below](#the-parts-of-the-day-data). A missing file or a problem in it turns only the parts of the day off; the calendar keeps running |
 | `campaign/shop-hours.txt` | The shop's lines by part of the day, and Gus's lines for Last call and Overtime: the format of `shop.txt` plus an `at:` line. [Details below](#the-parts-of-the-day-data). A missing file adds no lines |
@@ -833,6 +833,104 @@ repeat: dp:25
 (`CareerTest.DuelTable`), so changing a rating means changing the harness too. `--career-fit` measures what the
 ratings pay per won duel.
 
+### Secrets (data)
+
+A secret is a `duel` entry in `campaign/accomplishments.txt` with a `hidden:` line. The Scorebook does not list it or
+count it until it is found. The entry below is an example and is not in the game:
+
+```
+acc: close-call | duel | Close Call
+text: Win with 100 LP or less left
+need: won endlp<=100
+pays: title:close-call
+hidden: Gus: That was close. | shop.txt footer
+find: few
+
+title: close-call | Close Call
+```
+
+| Line | What it does |
+|---|---|
+| `hidden: <note> \| <where the hint lives>` | Makes the entry a secret. The note shows once it is found. The second field is for whoever edits the file |
+| `find: most \| curious \| few` | How many players are expected to find it. Required on a hidden entry, refused on any other |
+
+**A hidden entry may never pay DP:** no `dp:` in `pays:` and no `repeat: dp:`. Either one is a problem, but the game still
+loads the entry and would pay it, so never ship one.
+
+**When a secret is checked.** Only after a duel you won that ended by LP, deck-out, a card's own win condition or a
+Yata-lock. A win by turn cap finds none, and neither does a conceded duel. A tag duel needs `tag: yes`. Meeting a found
+secret again shows and gives nothing.
+
+**Checks.** These came with the secrets. A listed `duel` entry may use them too. A `day` or `week` entry may not.
+
+| Check | Holds when |
+|---|---|
+| `vs:<id>[,<id>]` | The opponent is one of these characters (in a tag duel, the lead opponent) |
+| `partner:<id>` | A tag duel with this partner. One id |
+| `seen:<scene>` | This story scene has played. One id |
+| `found:<entry id>` | This secret is already found. One id |
+| `finisher:code:<card id>` | This card took their last LP, on your side (your team's in a tag duel). Any printing counts |
+| `finisher:sig:<character>` | The same, for that character's signature card |
+| `lostrun` | Losses in a row at this match before this duel. Never holds on the Road or in the Time Capsule |
+| `endlp` | Your LP at the end |
+| `lasthit` | The damage that took their LP to 0; 0 when no damage did (a deck-out) |
+| `exact` | 1 when that damage equalled their LP just before it |
+| `theirs` | 1 when their own card dealt that damage. 0 when it was yours (in a tag duel, your team's) or when no card finished them |
+| `decksize` | The number of cards in your main deck |
+
+`lostrun`, `endlp`, `lasthit`, `exact`, `theirs` and `decksize` take `>=`, `<=` or `==` and a number. Because a deck-out has a
+`lasthit` of 0, pair `lasthit<=1000` with `exact==1` or `lasthit>=1`.
+
+**Two keys.** `<key><op><key>` compares two of this duel's values, for example `monsters==normalmon`. Both sides must be
+per-duel keys (`lostrun`, `theirs` and `decksize` are not).
+
+The game checks only the shape of the ids in these checks, and that `found:` doesn't name its own entry. A mistyped id never
+holds.
+
+**Rewards.** A secret can pay `tokens:`, `title:`, `poster:`, `scene:` and `keepsake:`.
+
+- `keepsake:<card id>:<rarity>` gives one copy of the card, once a save. The rarity is `common`, `rare`, `super`, `ultra` or
+  `secret`. The copy can't be sold, traded, staked or graded. Keep the entry's id to 40 characters or fewer.
+- A scene plays through its own trigger in `campaign/story.txt`: `when: accomplish:<entry id>`. Name it in `pays:` as
+  `scene:<scene id>` too.
+- `secretfirst` is a story trigger for the save's first secret found. It comes after that duel's `accomplish:` scenes.
+- A title or poster that only hidden entries pay is not named until you own it.
+
+**After you edit.** Run `--secrets-test`, `--arbitrage --only Secrets`, `--career-test` and `--campaign-test`. They pin the
+shipped secrets (14 of them, one paying a Card Token), so adding or changing one means changing the harness too
+(`SecretsTest.Table`).
+
+### Shop hints and line numbers (data)
+
+A pool in `campaign/shop.txt` can depend on the secrets:
+
+| Line | The pool plays |
+|---|---|
+| `hint: <secret id>` | Only while that secret is unfound. One a pool |
+| `found: <secret id>` | Only once it is found. Repeatable; all must hold |
+| `unfound: <secret id>` | Only while it is unfound. Repeatable; all must hold |
+
+```
+pool: footer
+hint: close-call
+old-gus: Ryo likes to win with almost nothing left. I can't watch.
+```
+
+A hint should not name the reward. In every band, keep at most one hint line to four plain ones (`--secrets-test` checks
+it).
+
+**`numbered: <hook> <n>`** goes at the top, before any pool. A save remembers the lines it has heard by their place in the
+file. `numbered: footer 70` says that the first 70 `footer` lines keep the old numbers, and every later one is numbered
+separately. So **add a new line of a numbered hook below all of that hook's lines**, and never raise `<n>`. A line put in
+the middle moves the numbers after it, and a save then treats the wrong lines as heard. Fewer than `n` lines, or a second
+`numbered:` for one hook, is a problem.
+
+### Hidden spreads (data)
+
+`hidden: yes` in a `campaign/spreads.txt` block keeps the spread off the shelf, and out of its "more later" count, until it
+opens. `yes` is the only value. A spread that opens with a secret's scene uses `opens: after:<scene id>`. Give it
+`count: no` as well, as Office Hours does, so it doesn't count for the spread stamps.
+
 ### Daily and weekly challenges (data)
 
 The challenges are `day` and `week` entries in `campaign/accomplishments.txt`, paid under three rules in `campaign/calendar.txt`.
@@ -860,6 +958,7 @@ pays: dp:100
 - A `day` entry needs `days:` (weekday names, or `any`). A `week` entry takes no `days:`.
 - Give exactly **one `dp:` reward** and nothing else in `pays:`.
 - No `repeat:`, `count:` or `tiers:`. A challenge needs a `need:` line.
+- None of the [secret checks](#secrets-data).
 - `tag: yes` lets tag duels count for it. Without it, only one-on-one duels do.
 - The checks in `need:` all must hold, as in any entry. A challenge is met once a day (or a week). Its DP is held until
   the minimum is reached, then paid under the week cap.

@@ -35,6 +35,7 @@ namespace YgoCampaign.Game
         /// <summary>The wallet line, a button now (CAREER-SPEC 9.4, tooltip "Your scorebook"): Gus's Scorebook.</summary>
         public event Action? ScorebookClicked;
         private RectTransform _walletButton = null!;
+        private TipOnHover _walletTip = null!;
         /// <summary>
         /// Unlock cards a results screen's Rematch or Card Shop left waiting (CampaignState.PendingUnlocks): this open shows
         /// them first (the screen stays shut), then opens again with the same message (REWARDS-UI 2.1, U4).
@@ -133,6 +134,8 @@ namespace YgoCampaign.Game
             _main.gameObject.SetActive(profile != null);
             PackNav();
             _walletButton.gameObject.SetActive(profile != null);
+            // (How many secrets are found, never out of how many; nothing before the first.)
+            _walletTip.Title = _state.SecretsFoundCount is int found && found > 0 ? $"Your scorebook · {found} found" : "Your scorebook";
             if (profile == null)
             {
                 ShowDayStrip(null); // no save: no day chip (the week at Gus's)
@@ -321,9 +324,9 @@ namespace YgoCampaign.Game
             _walletButton.name = "WalletButton";
             Ui.Clickable(_walletButton, () => { if (_state.Profile != null) ScorebookClicked?.Invoke(); }, style: HoverStyle.Button);
             Ui.Focusable(_walletButton);
-            var walletTip = _walletButton.gameObject.AddComponent<TipOnHover>();
-            walletTip.Title = "Your scorebook";
-            walletTip.Body = "Gus's record of every duel you've played.";
+            _walletTip = _walletButton.gameObject.AddComponent<TipOnHover>();
+            _walletTip.Title = "Your scorebook";
+            _walletTip.Body = "Gus's record of every duel you've played.";
             var guests = Ui.BoxButton(_root, 772, 22, 100, 46, "Guests", () => { if (_state.Profile != null) GuestsClicked?.Invoke(); }, TextRole.Label);
             var lessons = Ui.BoxButton(_root, 916, 22, 124, 46, "Lessons", () => { if (_state.Profile != null) LessonsClicked?.Invoke(); }, TextRole.Label);
             _lessonsLabel = lessons.GetComponentInChildren<Text>();
@@ -1012,7 +1015,9 @@ namespace YgoCampaign.Game
             var worn = career.TitleText(profile) != null ? profile.Career.Title : "";
             var cells = new List<(string id, string text, bool owned)> { ("", "None", true) };
             cells.AddRange(career.Titles.Where(t => owned.Contains(t.Id)).Select(t => (t.Id, t.Text, true)));
-            cells.AddRange(career.Titles.Where(t => !owned.Contains(t.Id)).Select(t => (t.Id, t.Text, false)));
+            // (A title only a secret gives isn't named before it's yours.)
+            var listed = CampaignState.SecretsMutant("title") ? career.Titles : career.TitlesListed(profile);
+            cells.AddRange(listed.Where(t => !owned.Contains(t.Id)).Select(t => (t.Id, t.Text, false)));
             var viewport = Ui.Box(panel, 30, 104, 880, 700);
             Ui.Image(viewport, T.Scrim.WithAlpha(0.001f));
             viewport.gameObject.AddComponent<RectMask2D>();
@@ -1105,6 +1110,8 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the Titles tab's preview line as last drawn, and whether the wallet's Scorebook button shows.</summary>
         public string DebugLockerPreview { get; private set; } = "";
+        /// <summary>For checks: the wallet's tooltip title.</summary>
+        public string DebugWalletTip => _walletTip != null ? _walletTip.Title : "";
         public bool DebugWalletButton => _walletButton != null && _walletButton.gameObject.activeInHierarchy;
         /// <summary>For checks: the wallet line's Scorebook button, as a click would.</summary>
         public void DebugClickWallet() { if (_state.Profile != null) ScorebookClicked?.Invoke(); }

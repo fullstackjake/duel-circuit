@@ -41,6 +41,8 @@ namespace YgoCampaign.Game
             var story = Story.Load(Path.Combine(campaignFolder, "story.txt"));
             var scenes = new HashSet<string>(story.Scenes.Select(s => s.Id));
             Career = Accomplishments.Load(campaignFolder, scenes.Contains);
+            foreach (var scene in story.Scenes) // (who a secret's scene is with, for its Found card: CampaignState.Secrets)
+                if (scene.Lines.FirstOrDefault(l => l.Speaker.Length > 0 && l.Speaker != "-") is StoryLine first) _sceneSpeakers[scene.Id] = first.Speaker;
             foreach (var problem in Career.Problems) UnityEngine.Debug.LogWarning($"accomplishments.txt: {problem}");
         }
 
@@ -53,6 +55,7 @@ namespace YgoCampaign.Game
             FlushCareerCards();
             LastCareer = result;
             _careerReward = reward;
+            _finisherEcho = "";
             _careerShown = result == null || reward == null;
         }
 
@@ -99,9 +102,18 @@ namespace YgoCampaign.Game
             return result;
         }
 
-        /// <summary>The story triggers a count raised that have a scene (scorebook, careertrophy, careerbackfill).</summary>
-        public static IEnumerable<string> CareerEvents(CareerResult? result) =>
-            result?.Events.Where(e => !e.StartsWith("accomplish:", StringComparison.Ordinal)) ?? Enumerable.Empty<string>();
+        private const string AccomplishEvent = "accomplish:";
+
+        /// <summary>
+        /// The story triggers a count raised that have a scene (scorebook, careertrophy, careerbackfill, a secret found's
+        /// accomplish: and the first's secretfirst), in the engine's order. A listed accomplishment's accomplish: has none.
+        /// </summary>
+        public static IEnumerable<string> CareerEvents(CareerResult? result)
+        {
+            if (result == null) return Enumerable.Empty<string>();
+            var found = new HashSet<string>(SecretsMutant("scene") ? Enumerable.Empty<string>() : result.Finds.Select(f => AccomplishEvent + f.Def.Id));
+            return result.Events.Where(e => !e.StartsWith(AccomplishEvent, StringComparison.Ordinal) || found.Contains(e));
+        }
 
         /// <summary>
         /// An old save's first load (after <see cref="CatchUpUnlocks"/>): the one-time back-fill (<see cref="Accomplishments.Backfill"/>),
@@ -150,6 +162,7 @@ namespace YgoCampaign.Game
             _careerShown = true;
             var career = LastCareer;
             r.Career = career;
+            r.FinisherEcho = _finisherEcho;
             if (career.Dp > 0)
             {
                 if (r.Stakes.Count > 0)
@@ -186,13 +199,16 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// A count's unlock cards (9.3): one Accomplishment card for its first-times, tiers, titles and posters (merged like
-        /// the Level card, "3 accomplishments"), and its tokens on a Card Tokens card. Repeats make no card.
+        /// the Level card, "3 accomplishments"), and its tokens on a Card Tokens card. Repeats make no card. The secrets it found
+        /// have a card of their own, which says what they gave, tokens included (<see cref="SecretCard"/>).
         /// </summary>
         public List<UnlockCard> CareerCards(CareerResult result)
         {
             var feats = new List<(string line, string id, string text)>();
             int tokens = 0;
-            foreach (var e in result.Earned.Where(e => e.First || e.Tier > 0))
+            // (The mutant merges only a circuit duel's find, and only with a listed one: a find on its own keeps its card.)
+            bool merged = SecretsMutant("merge") && DebugLastContext?.Mode == CareerMode.Circuit && result.Earned.Any(e => !e.Def.Hidden && (e.First || e.Tier > 0));
+            foreach (var e in result.Earned.Where(e => (e.First || e.Tier > 0) && (!e.Def.Hidden || merged)))
             {
                 var d = e.Def;
                 int dp = e.Rewards.Where(r => r.Kind == "dp").Sum(r => r.Amount);
@@ -214,6 +230,7 @@ namespace YgoCampaign.Game
                 }
             }
             var cards = new List<UnlockCard>();
+            if (!merged && SecretCard(result) is UnlockCard found) cards.Add(found);
             if (feats.Count > 0) cards.Add(AccomplishmentCard(feats));
             if (tokens > 0) cards.Add(TokensCard(tokens, new List<string> { "Gus's scorebook" }, Array.Empty<string>(), Profile?.Tokens ?? tokens));
             return cards;

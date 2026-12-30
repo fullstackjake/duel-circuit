@@ -12,7 +12,9 @@ namespace YgoCampaign.Game
     /// The Scorebook's Accomplishments tab (spec 9.2): Gus's board button, the filter, and the list by scope (in a duel, over
     /// a career). While the calendar's challenges run, "TODAY · &lt;weekday&gt;" (today's daily) and "THIS WEEK" (the weeklies, the
     /// week's duels and DP) come first, under the All filter only, outside the filter's counts (CALENDAR-SPEC 7, 10); without
-    /// them there is no day or week group. A "Found N secrets here" row ends a group only when N &gt; 0.
+    /// them there is no day or week group. A "Found N secrets here" row ends a group only when N &gt; 0. Found secrets (JAK-60)
+    /// have a row of their own (<see cref="SecretRow"/>) and "Back pages · N found" on the top row. The filter counts the rows it
+    /// lists, so found secrets too; no header or "of N" counts them, and an unfound one is listed and counted nowhere.
     /// </summary>
     public sealed partial class ScorebookScreen
     {
@@ -38,7 +40,13 @@ namespace YgoCampaign.Game
             var p = Shown;
             var acc = Acc;
             var listed = acc.Listed(p);
-            _counts = (listed.Count, listed.Count(d => IsEarned(p, d)), listed.Count(d => !IsEarned(p, d)));
+            // The filter's labels count what it lists: a found secret with the rest, never an unfound one. (Mutants: filterlabel leaves
+            // the found ones out; filterleak counts the unfound.)
+            var labelled = listed.Where(d => !d.Hidden || !CampaignState.SecretsMutant("filterlabel")).ToList();
+            if (CampaignState.SecretsMutant("filterleak")) labelled.AddRange(acc.All.Where(d => d.Hidden && !listed.Contains(d)));
+            _counts = (labelled.Count, labelled.Count(d => IsEarned(p, d)), labelled.Count(d => !IsEarned(p, d)));
+            // The headers' "of N" count no secret. (-secretsmutant count: they do, as before the secrets.)
+            var counted = listed.Where(d => !d.Hidden || CampaignState.DebugSecretsMutant == "count").ToList();
             _highlighted = null;
             // (A focus on a challenge row needs the groups: they draw under All only.)
             if (_focusId != null && _filter != Filter.All && Acc.Find(_focusId) is AccDef fd && fd.Scope is AccScope.Day or AccScope.Week) _filter = Filter.All;
@@ -59,6 +67,9 @@ namespace YgoCampaign.Game
                 TextRole.Label, boardUp ? T.Text : T.TextFaint);
             board.interactable = boardUp;
             if (!boardUp) board.targetGraphic.color = T.ButtonOff;
+
+            int foundSecrets = Secrets.FoundCount(p, acc);
+            if (foundSecrets > 0) Line(_root!, 680, 190, 720, 44, $"Back pages · {N(foundSecrets)} found", TextRole.Label, T.Gold, strong: true);
 
             // The filter, from x 1440: All, Earned, Not yet (with their counts).
             var filters = new[] { (Filter.All, $"All ({_counts.all})"), (Filter.Earned, $"Earned ({_counts.earned})"), (Filter.NotYet, $"Not yet ({_counts.notYet})") };
@@ -81,16 +92,17 @@ namespace YgoCampaign.Game
             {
                 var group = listed.Where(d => d.Scope == scope).ToList();
                 if (group.Count == 0) continue; // a scope with nothing listed (the day and week ones until the calendar runs) is absent
+                var open = counted.Where(d => d.Scope == scope).ToList();
                 string header;
                 if (scope == AccScope.Career)
                 {
-                    int tiers = group.Sum(d => d.Tiers.Count), reached = group.Sum(d => Math.Min(acc.Progress(p, d).tier, d.Tiers.Count));
+                    int tiers = open.Sum(d => d.Tiers.Count), reached = open.Sum(d => Math.Min(acc.Progress(p, d).tier, d.Tiers.Count));
                     header = $"OVER A CAREER · {reached} of {tiers} tiers";
                 }
                 else
                 {
                     string name = scope == AccScope.Duel ? "IN A DUEL" : scope == AccScope.Day ? "TODAY" : "THIS WEEK";
-                    header = $"{name} · {group.Count(d => IsEarned(p, d))} of {group.Count} earned";
+                    header = $"{name} · {open.Count(d => IsEarned(p, d))} of {open.Count} earned";
                 }
                 Line(content, 8, y, W - 16, 44, header, TextRole.Caption, T.Gold, strong: true);
                 y += 46;
@@ -98,7 +110,7 @@ namespace YgoCampaign.Game
                 {
                     bool earned = IsEarned(p, d);
                     if (_filter == Filter.Earned && !earned || _filter == Filter.NotYet && earned) continue;
-                    y = AccRow(content, y, p, d, earned, _rows.Count);
+                    y = d.Hidden ? SecretRow(content, y, p, d, _rows.Count) : AccRow(content, y, p, d, earned, _rows.Count);
                     any = true;
                 }
                 int secrets = acc.FoundSecrets(p, scope);
@@ -150,6 +162,33 @@ namespace YgoCampaign.Game
                 Line(row, 1392, 0, 420, 64, state, TextRole.Small, T.Good, TextAnchor.MiddleRight);
             }
             else Line(row, 1392, 0, 420, 64, NotYet, TextRole.Small, T.TextFaint, TextAnchor.MiddleRight);
+            _rows.Add((d.Id, row, back));
+            return y + 66;
+        }
+
+        /// <summary>
+        /// A found secret's row, 64 high (JAK-60): Gus's seal, the name, the condition with the note under it (one line; the whole
+        /// note is in the row's tooltip), what it gave in a word, and the day it was found. Never times, pips or progress.
+        /// </summary>
+        private float SecretRow(RectTransform content, float y, Profile p, AccDef d, int index)
+        {
+            var T = UiTheme.Current;
+            const float W = 1824;
+            var row = Ui.Box(content, 0, y, W, 64);
+            row.name = "SecretRow";
+            var back = Ui.Image(row, index % 2 == 0 ? T.RowA : T.RowB); // (takes the pointer, for the tooltip; the wheel goes on to the list)
+            var tip = row.gameObject.AddComponent<TipOnHover>();
+            tip.Title = d.Name;
+            tip.Body = d.HiddenHint;
+            Ui.Image(Ui.Box(row, 0, 0, 6, 64), T.GoodStripe).raycastTarget = false;
+            SecretSeal.Draw(row, 16, 18, 28);
+            Line(row, 52, 0, 324, 64, d.Name, TextRole.Subhead, T.Text, plain: true, strong: true);
+            Line(row, 388, 4, 740, 32, d.Text, TextRole.Body, T.TextSoft, plain: true, min: TextRole.Small);
+            var note = Line(row, 388, 36, 740, 26, d.HiddenHint, TextRole.Caption, T.TextSoft, plain: true);
+            if (CampaignState.DebugSecretsMutant == "long") Ui.Plain(note, d.HiddenHint); // (the mutant: never cut to its line)
+            Line(row, 1140, 0, 240, 64, CampaignState.SecretRewardWord(d), TextRole.Label, T.GoldSoft);
+            string day = p.Career.Earned.TryGetValue(d.Id, out var rec) ? Day(rec.First) : "";
+            Line(row, 1392, 0, 420, 64, day.Length > 0 ? $"Found {day}" : "Found", TextRole.Small, T.Good, TextAnchor.MiddleRight);
             _rows.Add((d.Id, row, back));
             return y + 66;
         }
@@ -237,7 +276,7 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// The reward column: a feat's first pay ("250 DP · then 25" when it repeats, "Title"), a career line's next tier
-        /// ("100 DP", "1 token + title", "1,500 DP + poster"); "-" once every tier is paid.
+        /// ("100 DP", "1 token + title", "1,500 DP + poster"); "-" once every tier is paid. A scene is named when it's all there is.
         /// </summary>
         internal static string RewardText(AccDef d, int tier)
         {
@@ -259,9 +298,10 @@ namespace YgoCampaign.Game
                     case "title": parts.Add(parts.Count == 0 ? "Title" : "title"); break;
                     case "poster": parts.Add(parts.Count == 0 ? "Poster" : "poster"); break;
                     case "album": parts.Add(parts.Count == 0 ? "Album page" : "album page"); break;
+                    case "keepsake": parts.Add(parts.Count == 0 ? "Keepsake" : "keepsake"); break;
                     case "scene": break;
                 }
-            return parts.Count == 0 ? "-" : string.Join(" + ", parts);
+            return parts.Count == 0 ? (rewards.Any(r => r.Kind == "scene") ? "Scene" : "-") : string.Join(" + ", parts);
         }
 
         private void SetFilter(Filter f)
@@ -294,7 +334,7 @@ namespace YgoCampaign.Game
         private IEnumerator Glow(Image back, Color was)
         {
             var T = UiTheme.Current;
-            back.color = Color.Lerp(was, T.Good, 0.55f);
+            back.color = Color.Lerp(was, T.Good, 0.25f); // (light enough that the row's own Good words, "Found 3 Dec 2026", still read on it)
             yield return new WaitForSecondsRealtime(1.5f);
             if (back != null) back.color = was;
             _highlighted = null;

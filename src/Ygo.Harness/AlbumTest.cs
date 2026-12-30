@@ -1837,12 +1837,13 @@ public static class AlbumTest
         var story = Story.Load(Path.Combine(root, "campaign", "story.txt"));
         var ids = roster.Select(r => r.Id).ToHashSet();
         Check($"spreads.txt parses with no problems ({cat.All.Count} spreads){(cat.Problems.Count > 0 ? ": " + string.Join(" | ", cat.Problems) : "")}",
-            cat.Problems.Count == 0 && cat.All.Count == 9);
-        Check($"the 8 launch spreads and the Road in shelf order ({string.Join(", ", cat.All.Select(s => s.Id))}), 8-12 slots each, a note and a done line each, every curator a character "
-              + $"({string.Join(", ", cat.All.Select(s => s.Curator).Distinct())}), First Pages and the Road the only ones that don't count",
-            cat.All.Select(s => s.Id).SequenceEqual(new[] { "first-pages", "ryos-notebook", "first-box", "rivals", "lecture", "foil-case", "dragon-shelf", "gem-row", "the-road" })
+            cat.Problems.Count == 0 && cat.All.Count == 10);
+        Check($"the 8 launch spreads, Office Hours (a secret's, hidden) and the Road in shelf order ({string.Join(", ", cat.All.Select(s => s.Id))}), 8-12 slots each, a note and a done line each, every curator a character "
+              + $"({string.Join(", ", cat.All.Select(s => s.Curator).Distinct())}), First Pages, Office Hours and the Road the only ones that don't count, Office Hours the only hidden one",
+            cat.All.Select(s => s.Id).SequenceEqual(new[] { "first-pages", "ryos-notebook", "first-box", "rivals", "lecture", "foil-case", "dragon-shelf", "gem-row", "office-hours", "the-road" })
             && cat.All.All(s => s.Slots.Count >= 8 && s.Slots.Count <= 12 && s.Note.Length > 0 && s.Note.Length <= 105 && s.Done.Length > 0 && ids.Contains(s.Curator))
-            && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", "the-road" }) && cat.Get("the-road") != null && cat.Get("rivals")!.Title == "First Rivals");
+            && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", "office-hours", "the-road" })
+            && cat.All.Where(s => s.Hidden).Select(s => s.Id).SequenceEqual(new[] { "office-hours" }) && cat.Get("the-road") != null && cat.Get("rivals")!.Title == "First Rivals");
         var paying = cat.All.Where(s => s.PaysCover.Length > 0).ToList();
         Check($"only Hollis's Lecture pays, and what it pays is an earned cover unlocked by its stamp ({string.Join(", ", paying.Select(s => $"{s.Id} -> {s.PaysCover}"))})",
             paying.Count == 1 && paying[0].Id == "lecture" && covers.Get(paying[0].PaysCover) is Cover lb && lb.Tier == CoverTier.Earned && lb.Unlock == AlbumSpreads.StampId("lecture")
@@ -1936,6 +1937,8 @@ public static class AlbumTest
                 if (cond.StartsWith("after:"))
                 {
                     var scene = story.Scenes.FirstOrDefault(sc => sc.Id == cond.Substring(6));
+                    // A secret's scene (JAK-60: Office Hours) can play from the first circuit on: the first era.
+                    if (scene != null && scene.Trigger.StartsWith("accomplish:")) continue;
                     if (scene == null || !scene.Trigger.StartsWith("clear:")) return null;
                     int i = circuits.All.ToList().FindIndex(c => c.Name == scene.Trigger.Substring(6));
                     if (i < 0) return null;
@@ -1965,8 +1968,13 @@ public static class AlbumTest
                     case SpreadRuleKind.Printed: { var y = FirstYearOf(code); var span = r.Arg.Split('-').Select(int.Parse).ToArray(); if (y < span[0] || y > span[1]) return false; break; }
                     case SpreadRuleKind.Race: if (info == null || (info.Type & 1) == 0 || (info.Race & AlbumSpreads.RaceBit(r.Arg)) == 0) return false; break;
                     case SpreadRuleKind.Attr: if (info == null || (info.Type & 1) == 0 || (info.Attribute & AlbumSpreads.AttrBit(r.Arg)) == 0) return false; break;
-                    case SpreadRuleKind.Type: if (info == null || r.Arg != "monster" && r.Arg != "spell" && r.Arg != "trap") return false;
-                        if ((info.Type & (r.Arg == "monster" ? 1u : r.Arg == "spell" ? 2u : 4u)) == 0) return false; break;
+                    case SpreadRuleKind.Type:
+                    {
+                        // monster, spell, trap; normal and effect are monsters with that type bit (0x10, 0x20).
+                        uint bits = r.Arg switch { "monster" => 1u, "spell" => 2u, "trap" => 4u, "normal" => 0x11u, "effect" => 0x21u, _ => 0u };
+                        if (info == null || bits == 0 || (info.Type & bits) != bits) return false;
+                        break;
+                    }
                     case SpreadRuleKind.Starter: if (!starterCodes.Any(sc => sc.Contains(code))) return false; break;
                     case SpreadRuleKind.Road: return false;
                 }
@@ -2535,11 +2543,11 @@ public static class AlbumTest
         // ---- 16.1 The file ---------------------------------------------------------------------------------------------
         var ranks = road.Slots.Select(x => x.Rules.Count == 1 && x.Rules[0].Kind == SpreadRuleKind.Road ? x.Rules[0].Arg : "?").ToList();
         Check($"the-road: The Road, curated by kit, opens: road, count: no, LINES 4.2's note and done, 11 slots road:0..road:10 in rank order ({string.Join(" ", ranks)}); "
-              + $"9 spreads, no problems, the two that don't count are {string.Join(" and ", cat.All.Where(s => !s.Counts).Select(s => s.Id))}",
-            cat.Problems.Count == 0 && cat.All.Count == 9 && cat.All[^1] == road && road.Title == "The Road" && road.Curator == "kit" && road.Opens.SequenceEqual(new[] { "road" }) && !road.Counts
+              + $"10 spreads, no problems, the three that don't count are {string.Join(", ", cat.All.Where(s => !s.Counts).Select(s => s.Id))}",
+            cat.Problems.Count == 0 && cat.All.Count == 10 && cat.All[^1] == road && road.Title == "The Road" && road.Curator == "kit" && road.Opens.SequenceEqual(new[] { "road" }) && !road.Counts
             && road.Note == "Eleven pockets, one per rank. Whatever the road pays, it pays once. No peeking."
             && road.Done == "Eleven for eleven. I've driven that road more times than I can count. Never filled the page." && road.PaysCover == ""
-            && ranks.SequenceEqual(Enumerable.Range(0, 11).Select(i => i.ToString())) && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", AlbumRoad.SpreadId }));
+            && ranks.SequenceEqual(Enumerable.Range(0, 11).Select(i => i.ToString())) && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", "office-hours", AlbumRoad.SpreadId }));
         Check($"the words: \"{AlbumRoad.SealedWords(4)}\", \"{AlbumRoad.LipWords(4)}\", \"{AlbumRoad.GoneWords(4, null)}\", \"{AlbumRoad.GoneWords(4, "X")}\"; ids road:0..road:10 valid keepsake ids, reveal keys album-road:<n>",
             AlbumRoad.SealedWords(4) == "Road Rank 4 · ?????" && AlbumRoad.LipWords(10) == "Road Rank 10" && AlbumRoad.GoneWords(4, null) == "Road Rank 4 · Gone"
             && AlbumRoad.GoneWords(4, "X") == "X · Gone" && Enumerable.Range(0, 11).All(r => Keepsakes.ValidId(AlbumRoad.KeepsakeId(r))) && AlbumRoad.RevealKey(7) == "album-road:7");

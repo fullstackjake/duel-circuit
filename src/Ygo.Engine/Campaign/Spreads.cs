@@ -45,6 +45,8 @@ namespace Ygo.Engine.Campaign
     {
         public string Id = "", Title = "", Curator = "", Note = "", Done = "", PaysCover = "";
         public bool Counts = true;
+        /// <summary>"hidden: yes": absent from the shelf and its "more later" count until it opens.</summary>
+        public bool Hidden;
         public List<string> Opens = new();
         public List<SpreadSlot> Slots = new();
     }
@@ -157,6 +159,10 @@ namespace Ygo.Engine.Campaign
                     case "count":
                         if (value == "no") current.Counts = false;
                         else problems.Add($"{where}: count: takes only \"no\": {value}");
+                        break;
+                    case "hidden":
+                        if (value == "yes") current.Hidden = true;
+                        else problems.Add($"{where}: hidden: takes only \"yes\": {value}");
                         break;
                     case "slot":
                         current.Slots.Add(ParseSlot(value, where, problems));

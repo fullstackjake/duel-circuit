@@ -153,7 +153,7 @@ namespace YgoCampaign.Game
                     : $"<size={UiTheme.Size(TextRole.Small)}><color={T.TextDimHex}> · a gift: can't be sold</color></size>"), TextRole.Body, T.Text);
             // The Where line: a keepsake first, then the desk, then a plate, then the decks it's picked in (ALBUM-NEXT-UI 8.2).
             var plate = AlbumFront.OnShelf(Profile, shown.Id) ? AlbumFront.PlateText(Profile, shown, info?.Name ?? NameOf(code)) : "";
-            var where = shown.IsKeepsake ? $"<color={T.Tag(T.LibraryGold)}>{(Keepsakes.IsRoad(shown) ? "A Road keepsake. It can't be sold, staked, traded or graded." : Keepsakes.GusPanel)}</color>"
+            var where = shown.IsKeepsake ? $"<color={T.Tag(T.LibraryGold)}>{(Keepsakes.IsRoad(shown) ? "A Road keepsake. It can't be sold, staked, traded or graded." : GradingDeskScreen.FriendWords(shown) ? Keepsakes.SecretPanel : Keepsakes.GusPanel)}</color>"
                 : shown.AtDesk ? $"<color={T.WarnHex}>At the Grading Desk: {(GradingDesk.IsReady(Profile, shown) ? "ready to collect" : $"back in {Ago(GradingDesk.DuelsLeft(Profile, shown), "duel")}")}</color>"
                 : plate.Length > 0 ? $"<color={T.GoldSoftHex}>Plate: {plate}</color>"
                 : _pickedIn.TryGetValue(shown.Id, out var decks) && decks.Count > 0 ? $"<color={T.InfoHex}>Picked in {decks[0]}{(decks.Count > 1 ? $" +{decks.Count - 1}" : "")}</color>" : "";

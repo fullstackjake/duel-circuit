@@ -853,6 +853,8 @@ namespace YgoCampaign.Game
         public event Action? StartClicked;
         public event Action? RandomClicked;
         public event Action? DecksClicked;
+        /// <summary>The developer panel's Secrets button (stub: no button yet).</summary>
+        public event Action? SecretsClicked;
         /// <summary>Replays: save this duel, open the replay list; while watching, step back, skip a turn, restart, copy the code.</summary>
         public event Action? SaveReplayClicked, ReplaysClicked, BackClicked, NextTurnClicked, RestartClicked, CopyCodeClicked;
         public event Action? MenuClicked;
@@ -1405,6 +1407,11 @@ namespace YgoCampaign.Game
             foilsLabel = foils.GetComponentInChildren<Text>();
             foilsLabel.text = CardFoil.ModeLabel;
             foilsLabel.fontSize = UiTheme.Size(TextRole.Caption);
+
+            // The secrets' page (JAK-60; SecretsDevPage): it changes the save, so it shuts with the duel's tools.
+            var secrets = Ui.Button(panel, "Secrets", new Vector2(-180, 95), new Vector2(130, 24), () => SecretsClicked?.Invoke());
+            secrets.GetComponentInChildren<Text>().fontSize = UiTheme.Size(TextRole.Caption);
+            _duelTools.Add(secrets);
 
             int[] seatsTopFirst = { 1, 0 };
             for (int row = 0; row < 2; row++)

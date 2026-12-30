@@ -1235,6 +1235,55 @@ public static class CalendarTest
         return expr;
     }
 
+    /// <summary>The text from an opening parenthesis to its match ("" when it has none).</summary>
+    private static string Parens(string source, int open)
+    {
+        for (int i = open, depth = 0; i < source.Length; i++)
+        {
+            if (source[i] == '(') depth++;
+            else if (source[i] == ')' && --depth == 0) return source.Substring(open, i + 1 - open);
+        }
+        return "";
+    }
+
+    /// <summary>
+    /// The source with each TableContext(reward) read as what it builds there: the helper's "field is { } x ? CareerContext(...)" arm for
+    /// the field that the innermost if around the call tests, its reward the call's own. Left as it is, so a call with no context, when
+    /// no arm fits: no such if, no arm for its field, an arm that drops the reward, or no reward given.
+    /// </summary>
+    internal static string TableContextRead(string source)
+    {
+        const string name = "TableContext";
+        var declared = Regex.Match(source, @"\bDuelContext\?\s+" + name + @"\(DuelReward\?\s+reward[^)]*\)\s*=>");
+        if (!declared.Success) return source;
+        int bodyEnd = source.IndexOf(';', declared.Index);
+        var body = source.Substring(declared.Index + declared.Length, bodyEnd - declared.Index - declared.Length);
+        var arms = new Dictionary<string, string>();
+        foreach (Match m in Regex.Matches(body, @"(_\w+)\s+is\s+\{\s*\}\s*\w+\s*\?\s*CareerContext(?=\()"))
+        {
+            var args = Parens(body, m.Index + m.Length);
+            if (Regex.IsMatch(args, @"^\(CareerMode\.\w+,\s*reward,")) arms[m.Groups[1].Value] = "CareerContext" + Regex.Replace(args, @"\s+", " ");
+        }
+        return Regex.Replace(source, @"(?<![\w.])" + name + @"\((\w+)\)", m =>
+        {
+            if (m.Index >= declared.Index && m.Index < bodyEnd || m.Groups[1].Value == "null") return m.Value;
+            // Out through the blocks around the call to the first that is an if.
+            for (int i = m.Index - 1, depth = 0; i >= 0; i--)
+            {
+                if (source[i] == '}') depth++;
+                else if (source[i] == '{' && depth-- == 0)
+                {
+                    depth = 0;
+                    var header = Regex.Match(source.Substring(0, i), @"(?:^|\n)[^\n;]*?\b(if)\s*(\((?:[^;]*)\))\s*$", RegexOptions.RightToLeft);
+                    if (!header.Success || Parens(header.Value, header.Value.IndexOf('(')).Length != header.Value.TrimEnd().Length - header.Value.IndexOf('(')) continue;
+                    var field = Regex.Match(header.Groups[2].Value, @"^\(\s*(_\w+)\s+is\s+\{\s*\}");
+                    return field.Success && arms.TryGetValue(field.Groups[1].Value, out var arm) ? Regex.Replace(arm, @"^(CareerContext\(CareerMode\.\w+,\s*)reward\b", "$1" + m.Groups[1].Value) : m.Value;
+                }
+            }
+            return m.Value;
+        });
+    }
+
     /// <summary>A method's body by its declaration's text (from the declaration to its closing brace), or "".</summary>
     private static string Body(string source, string declaration)
     {
@@ -1257,6 +1306,7 @@ public static class CalendarTest
     internal static List<Finding> WiringFindings(IReadOnlyDictionary<string, string> ui, IReadOnlyDictionary<string, string> engine)
     {
         var found = new List<Finding>();
+        ui = ui.ToDictionary(kv => kv.Key, kv => TableContextRead(kv.Value));
         var calls = ui.ToDictionary(kv => kv.Key, kv => Calls(kv.Value));
         static List<string> Modes(string call) => Regex.Matches(call, @"CareerMode\.(\w+)").Select(x => x.Groups[1].Value).ToList();
         static bool Left(string call) => call.Contains("DuelEnd.Left");
@@ -1383,6 +1433,22 @@ public static class CalendarTest
             + "private void CountLeft() { CountCareer(null, new CareerDuelContext { Mode = mode, End = DuelEnd.Left, Winner = 1 }, queueScenes: true); }\n",
     };
 
+    /// <summary>The right fixture with its tag and circuit branches' context from the TableContext helper, as the app has it.</summary>
+    private static Dictionary<string, string> TableFixture(Dictionary<string, string> u)
+    {
+        u["DuelController.cs"] =
+            "private Ygo.Engine.Campaign.DuelContext? TableContext(DuelReward? reward = null) =>\n"
+            + " _campaignTag is { } ct ? CareerContext(CareerMode.Tag, reward, _players[1].Id, Lent(_tag?.Decks.First() ?? \"\"), ct.partner)\n"
+            + " : _campaignMatch is { } cm ? CareerContext(CareerMode.Circuit, reward, All[cm.circuit].Id, Lent(_pickDeck[0]))\n : null;\n"
+            + "void A() {\n if (_campaignTag is { } ct && _watching == null)\n {\n bool wasUnwon = CalendarEvents.TagUnwon(p, c, ct.cup, ct.match);\n if (x) { y(); }\n"
+            + " _campaign.AfterDuel(tagReward, \"\", _tally, false, tag: true,\n TableContext(tagReward), _stats,\n dayEvent: CalendarEvents.ForTag(c, ct.cup, wasUnwon));\n return;\n }\n"
+            + " var roundEvent = CalendarEvents.ForRound(CalendarEvents.RoundUnwon(p, l, fr));\n"
+            + " _campaign.AfterDuel(r, \"\", _tally, false, tag: false,\n    CareerContext(CareerMode.Final, r, id, false), _stats, dayEvent: roundEvent);\n"
+            + " _campaign.AfterDuel(r, \"\", _tally, lent, tag: false, CareerContext(CareerMode.Cup, r, id, lent), _stats, dayEvent: CalendarEvents.ForCup(l, lc.cup, cupUnwon));\n"
+            + " if (_campaignMatch is { } cm && _watching == null)\n {\n _campaign.AfterDuel(reward, band, _tally, false, tag: false,\n TableContext(reward), _stats);\n return;\n }\n}\n";
+        return u;
+    }
+
     private static Dictionary<string, string> GoodEngine() => new Dictionary<string, string>
     {
         ["GradeEconomy.cs"] = "public static int Sell(Profile profile, CardCopy copy) { int price = profile.Collection.SellPrice(copy); return price; }\n",
@@ -1418,6 +1484,11 @@ public static class CalendarTest
         Group("no Weekday/Calendar read in GradeEconomy.cs (the Sell desk, the used market), MothsVan.cs or Profile.SellPrice", "price");
 
         // The probe: the right forms pass; each wrong form is caught, and only it.
+        static void Swap(Dictionary<string, string> u, string from, string to)
+        {
+            if (!u["DuelController.cs"].Contains(from)) throw new InvalidOperationException($"the probe has no \"{from}\"");
+            u["DuelController.cs"] = u["DuelController.cs"].Replace(from, to);
+        }
         var good = WiringFindings(GoodFixture(), GoodEngine());
         var probes = new (string what, Func<Dictionary<string, string>, Dictionary<string, string>, (Dictionary<string, string>, Dictionary<string, string>)> make, string kind, string where)[]
         {
@@ -1444,6 +1515,15 @@ public static class CalendarTest
             ("the turn guarded by an if (a right form: no finding)", (u, e) => { u["CampaignState.Career.cs"] = u["CampaignState.Career.cs"].Replace(" TurnLine = counted && Calendar?.TurnIfDue() == true ? \"x\" : null;", " if (counted)\n {\n TurnLine = Calendar?.TurnIfDue() == true ? \"x\" : null;\n }"); return (u, e); }, "", ""),
             ("the Sell desk reading the weekday", (u, e) => { e["GradeEconomy.cs"] += "static int Deal(GameCalendar c) => c.Weekday == 5 ? 1 : 0;\n"; return (u, e); }, "price", "GradeEconomy.cs"),
             ("the van reading the calendar", (u, e) => { e["MothsVan.cs"] += "static int Deal(Profile p) => p.Calendar.Day;\n"; return (u, e); }, "price", "MothsVan.cs"),
+            ("the tag and circuit contexts from TableContext (a right form: no finding)", (u, e) => (TableFixture(u), e), "", ""),
+            ("TableContext: a tag branch without its event", (u, e) => { TableFixture(u); Swap(u, " _stats,\n dayEvent: CalendarEvents.ForTag(c, ct.cup, wasUnwon));", " _stats);"); return (u, e); }, "event", "DuelController.cs Tag"),
+            ("TableContext: a circuit branch passing an event", (u, e) => { TableFixture(u); Swap(u, "TableContext(reward), _stats);", "TableContext(reward), _stats, dayEvent: \"x\");"); return (u, e); }, "unwanted", "DuelController.cs Circuit"),
+            ("TableContext: its circuit arm in the wrong mode", (u, e) => { TableFixture(u); Swap(u, "CareerContext(CareerMode.Circuit, reward", "CareerContext(CareerMode.Guest, reward"); return (u, e); }, "context", "DuelController.cs Circuit"),
+            ("TableContext: a circuit branch giving no reward", (u, e) => { TableFixture(u); Swap(u, " TableContext(reward), _stats);", " TableContext(), _stats);"); return (u, e); }, "context", "DuelController.cs Circuit"),
+            ("TableContext: its circuit arm dropping the reward", (u, e) => { TableFixture(u); Swap(u, "CareerContext(CareerMode.Circuit, reward", "CareerContext(CareerMode.Circuit, null"); return (u, e); }, "context", "DuelController.cs Circuit"),
+            ("TableContext: a branch on another field", (u, e) => { TableFixture(u); Swap(u, " if (_campaignMatch is { } cm && _watching", " if (_campaignCup is { } cm && _watching"); return (u, e); }, "context", "DuelController.cs Circuit"),
+            ("TableContext: a second counted circuit call", (u, e) => { TableFixture(u); Swap(u, " TableContext(reward), _stats);\n", " TableContext(reward), _stats);\n _campaign.CountCareer(_stats, TableContext(reward));\n"); return (u, e); }, "context", "DuelController.cs Circuit"),
+            ("TableContext: a context-less call passing an event", (u, e) => { TableFixture(u); u["DuelController.cs"] += "void X() { _campaign.AfterDuel(r, \"\", _tally, false, false, dayEvent: CalendarEvents.Locals); }\n"; return (u, e); }, "settle", "DuelController.cs"),
             ("SellPrice reading the weekday", (u, e) => { e["Profile.cs"] = "public int SellPrice(CardCopy copy) => Calendar.Day % 7 == 5 ? 0 : copy.Paid / 2;\n"; return (u, e); }, "price", "Profile.cs"),
         };
         var missed = new List<string>();

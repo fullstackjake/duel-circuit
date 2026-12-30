@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using Ygo.Engine.Data;
 
 namespace Ygo.Engine.Campaign
 {
@@ -31,6 +32,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>The recorded result; null for the Road and settled alley stakes.</summary>
         public DuelReward? Reward;
         public DateTime When = DateTime.Now;
+        /// <summary>Losses in a row at this match before this duel; -1: none known.</summary>
+        public int LostRun = -1;
         /// <summary>The <c>bigevent</c> flag (CALENDAR-SPEC 7.2): set by the caller for a Locals title, a Library cup cleared by this
         /// win, or a Ladder rung first climbed.</summary>
         public bool BigEvent;
@@ -47,18 +50,35 @@ namespace Ygo.Engine.Campaign
         };
     }
 
-    /// <summary>One reward: dp, tokens, title, poster, album or scene; <see cref="Amount"/> for dp and tokens, <see cref="Id"/> for the rest.</summary>
+    /// <summary>One reward: dp, tokens, title, poster, album, scene or keepsake; <see cref="Amount"/> for dp and tokens, <see cref="Code"/> and
+    /// <see cref="Rarity"/> for a keepsake, <see cref="Id"/> for the rest.</summary>
     public sealed class AccReward
     {
         public string Kind = "", Id = "";
         public int Amount;
-        public override string ToString() => Kind == "dp" || Kind == "tokens" ? $"{Kind}:{Amount}" : $"{Kind}:{Id}";
+        /// <summary>A keepsake: reward's card and rarity (its <see cref="Id"/> stays "").</summary>
+        public uint Code;
+        public Rarity Rarity;
+        public override string ToString() => Kind == "dp" || Kind == "tokens" ? $"{Kind}:{Amount}"
+            : Kind == "keepsake" ? $"{Kind}:{Code}:{RarityWord(Rarity)}" : $"{Kind}:{Id}";
+
+        /// <summary>The rarity words a keepsake: reward takes.</summary>
+        internal static readonly IReadOnlyDictionary<string, Rarity> RarityWords = new Dictionary<string, Rarity>
+        {
+            ["common"] = Rarity.Common, ["rare"] = Rarity.Rare, ["super"] = Rarity.SuperRare, ["ultra"] = Rarity.UltraRare, ["secret"] = Rarity.SecretRare,
+        };
+
+        private static string RarityWord(Rarity rarity) => RarityWords.Where(w => w.Value == rarity).Select(w => w.Key).FirstOrDefault() ?? rarity.ToString();
     }
 
     /// <summary>One entry of campaign/accomplishments.txt.</summary>
     public sealed class AccDef
     {
         public string Id = "", Name = "", Text = "", Count = "", HiddenHint = "", HiddenWhere = "";
+        /// <summary>How many players are expected to find it: "most", "curious" or "few"; hidden entries only.</summary>
+        public string Find = "";
+        /// <summary>The data gave it a <c>find:</c> line (for the problems).</summary>
+        internal bool FindSet;
         public AccScope Scope;
         public bool Tag, Hidden;
         public IReadOnlyList<string> Need = Array.Empty<string>();
@@ -97,6 +117,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>First-times, repeats (First false) and tiers, in that order; then the challenges this duel paid (Stage 2:
         /// First true, Tier 0, Def.Scope Day or Week, rewards the dp actually paid, none when the week cap left nothing).</summary>
         public List<AccEarned> Earned = new List<AccEarned>();
+        /// <summary>The secrets this result found: <see cref="Earned"/> where Def.Hidden and (First or Tier &gt; 0).</summary>
+        public IReadOnlyList<AccEarned> Finds => Earned.Where(e => e.Def.Hidden && (e.First || e.Tier > 0)).ToList();
         public int FirstDp, RepeatDp, CareerDp, BackfillDp;
         /// <summary>Calendar DP paid by this result (CALENDAR-SPEC 7.3): daily challenges and weekly challenges settled. Each one paid
         /// is also in <see cref="Earned"/> (First true, its rewards the dp actually paid; none when the week cap was reached).</summary>
@@ -107,7 +129,8 @@ namespace Ygo.Engine.Campaign
         public int Tokens => Earned.Where(e => e.First || e.Tier > 0).SelectMany(e => e.Rewards).Where(r => r.Kind == "tokens").Sum(r => r.Amount);
         /// <summary>Keys of 3.3 that this duel set.</summary>
         public List<string> NewBests = new List<string>();
-        /// <summary>Story triggers of 4.5: "scorebook", "accomplish:&lt;id&gt;", "careertrophy", "careerbackfill".</summary>
+        /// <summary>Story triggers of 4.5: "scorebook", "accomplish:&lt;id&gt;", "careertrophy", "careerbackfill", and after a save's
+        /// first find <see cref="Secrets.FirstEvent"/>.</summary>
         public List<string> Events = new List<string>();
         /// <summary>Added: the scenes a <c>scene:</c> reward asks to play (story.txt scene ids; none in the shipped data).</summary>
         public List<string> Scenes = new List<string>();
@@ -143,6 +166,8 @@ namespace Ygo.Engine.Campaign
         public IReadOnlyList<Poster> Posters => _posters;
         public AccRules Rules { get; } = new AccRules();
         public IReadOnlyList<string> Problems => _problems;
+        /// <summary>What secret conditions and rewards read beyond the save and the duel (read when a check runs, not at parsing).</summary>
+        public SecretFacts Facts { get; set; } = new SecretFacts();
 
         private Accomplishments() { }
 
@@ -153,7 +178,10 @@ namespace Ygo.Engine.Campaign
         private static readonly string[] Weekdays = { "mon", "tue", "wed", "thu", "fri", "sat", "sun" };
         private static readonly string[] Modes = Enum.GetNames(typeof(CareerMode)).Select(n => n.ToLowerInvariant()).ToArray();
         private static readonly string[] Flags = { "won", "second", "tag", "own", "newdeck", "revenge", "bigevent" };
-        private static readonly string[] RewardKinds = { "dp", "tokens", "title", "poster", "album", "scene" };
+        private static readonly string[] RewardKinds = { "dp", "tokens", "title", "poster", "album", "scene", "keepsake" };
+        private static readonly string[] FindWords = { "most", "curious", "few" };
+        /// <summary>Per-duel keys <see cref="Met"/> reads itself, not <see cref="DuelStats.Value"/> (the <see cref="DuelContext"/>'s, and <see cref="DuelTally.FinisherTheirs"/>), for secrets only.</summary>
+        private static readonly string[] ContextKeys = { "lostrun", "decksize", "theirs" };
 
         /// <summary>Reads campaign/accomplishments.txt from <paramref name="campaignDir"/> (none there: <see cref="Empty"/>) and makes its
         /// posters <see cref="Campaign.Posters.CareerPosters"/>.</summary>
@@ -226,6 +254,13 @@ namespace Ygo.Engine.Campaign
                     _problems.Add($"{d.Id}: a {Scope(d.Scope)} entry pays one dp: reward only");
                 if (d.Scope == AccScope.Day && !daysSet) _problems.Add($"{d.Id}: a day entry needs days:");
                 if (d.Scope != AccScope.Day && daysSet) _problems.Add($"{d.Id}: days: on a {Scope(d.Scope)} entry");
+                foreach (var check in d.Need)
+                    if (IdCheck(check, out var word, out var ids) && word == "found" && ids.Length == 1 && ids[0] == d.Id) _problems.Add($"{d.Id}: {check} names its own entry");
+                if (d.Hidden && d.Find.Length == 0) _problems.Add($"{d.Id}: a hidden entry needs find: {string.Join(", ", FindWords)}");
+                if (!d.Hidden && d.FindSet) _problems.Add($"{d.Id}: find: on an entry that isn't hidden");
+                // A challenge can be met by several duels, so what only one duel's facts can answer has no place in it.
+                if (d.Scope == AccScope.Day || d.Scope == AccScope.Week)
+                    foreach (var check in d.Need.Where(c => IsSecretCheck(c) && CheckProblem(c) == null)) _problems.Add($"{d.Id}: {check} on a {Scope(d.Scope)} entry");
                 if (d.Hidden && d.Pays.Any(g => g.Any(r => r.Kind == "dp"))) _problems.Add($"{d.Id}: a hidden entry pays no dp:");
                 if (d.Hidden && d.Repeat.Any(r => r.Kind == "dp")) _problems.Add($"{d.Id}: a hidden entry has no repeat: dp:");
                 foreach (var group in d.Pays)
@@ -404,6 +439,11 @@ namespace Ygo.Engine.Campaign
                     d.HiddenWhere = f.Length > 1 ? f[1] : "";
                     break;
                 }
+                case "find":
+                    if (d.FindSet) { _problems.Add($"{d.Id}: a second find: line (line {lineNo})"); break; }
+                    d.FindSet = true;
+                    d.Find = FindWords.Contains(value) ? value : "";
+                    break;
                 default:
                     _problems.Add($"{d.Id}: unknown key {key}: (line {lineNo})");
                     break;
@@ -413,6 +453,7 @@ namespace Ygo.Engine.Campaign
         private List<AccReward> ReadRewards(AccDef d, string group)
         {
             var list = new List<AccReward>();
+            int problemsBefore = _problems.Count;
             foreach (var token in group.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 int colon = token.IndexOf(':');
@@ -424,9 +465,16 @@ namespace Ygo.Engine.Campaign
                     if (!int.TryParse(arg, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n <= 0) { _problems.Add($"{d.Id}: {token}: not a positive number"); continue; }
                     list.Add(new AccReward { Kind = kind, Amount = n });
                 }
+                else if (kind == "keepsake")
+                {
+                    var f = arg.Split(':');
+                    if (f.Length != 2 || !IsCardCode(f[0], out var code)) { _problems.Add($"{d.Id}: {token}: keepsake:<card id>:<rarity>"); continue; }
+                    if (!AccReward.RarityWords.TryGetValue(f[1], out var rarity)) { _problems.Add($"{d.Id}: {token}: a rarity is {string.Join(", ", AccReward.RarityWords.Keys)}"); continue; }
+                    list.Add(new AccReward { Kind = kind, Code = code, Rarity = rarity });
+                }
                 else list.Add(new AccReward { Kind = kind, Id = arg });
             }
-            if (list.Count == 0) _problems.Add($"{d.Id}: an empty pays: group");
+            if (list.Count == 0 && _problems.Count == problemsBefore) _problems.Add($"{d.Id}: an empty pays: group");   // a bad reward is reported once
             return list;
         }
 
@@ -456,8 +504,23 @@ namespace Ygo.Engine.Campaign
                     if (!Modes.Contains(m)) return m.Length == 0 ? $"an empty mode in {check}" : $"unknown mode {m}";
                 return list.Distinct().Count() == list.Length ? null : $"a mode named twice in {check}";
             }
+            if (IdCheck(check, out var word, out var ids))
+            {
+                if (word != "vs" && ids.Length != 1) return $"{check}: one id only";
+                foreach (var id in ids)
+                    if (!ValidId(id)) return id.Length == 0 ? $"an empty id in {check}" : $"{id} in {check} isn't an id";
+                return null;
+            }
+            if (check.StartsWith(FinisherPrefix, StringComparison.Ordinal))
+            {
+                var card = check.Substring(FinisherPrefix.Length);
+                bool ok = card.StartsWith("code:", StringComparison.Ordinal) ? IsCardCode(card.Substring(5), out _)
+                    : card.StartsWith("sig:", StringComparison.Ordinal) && ValidId(card.Substring(4));
+                return ok ? null : $"{check}: finisher:code:<card id> or finisher:sig:<character id>";
+            }
+            if (SplitKeys(check, out _, out _, out _)) return null;
             if (!SplitCheck(check, out var key, out _, out _)) return $"unknown flag or check {check}";
-            return KnownKey(key) ? null : $"unknown key {key}";
+            return ContextKeys.Contains(key) || KnownKey(key) ? null : $"unknown key {key}";
         }
 
         private static bool KnownKey(string key)
@@ -467,8 +530,58 @@ namespace Ygo.Engine.Campaign
             // The calendar's buckets (7.2): a day keeps every per-duel key and duels, wins; a week keeps duels, wins and its four sets.
             if (key.StartsWith("day.", StringComparison.Ordinal)) return CareerStats.IsDayBucketKey(key.Substring(4));
             if (key.StartsWith("week.", StringComparison.Ordinal)) return CareerStats.IsWeekKey(key.Substring(5));
-            return DuelStats.Keys.Contains(key);
+            return IsDuelKey(key);
         }
+
+        /// <summary>A key <see cref="DuelStats.Value"/> reads.</summary>
+        private static bool IsDuelKey(string key) => DuelStats.Keys.Contains(key) || DuelStats.SecretKeys.Contains(key);
+
+        // ---- Checks for secrets (SECRETS-R1-SPEC 3.2) --------------------------------------------------
+
+        private const string FinisherPrefix = "finisher:";
+        private static readonly string[] IdWords = { "vs", "partner", "seen", "found" };
+
+        private static bool IsCardCode(string s, out uint code) => uint.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out code) && code != 0;
+
+        /// <summary><c>vs:&lt;id&gt;[,&lt;id&gt;]</c>, <c>partner:&lt;id&gt;</c>, <c>seen:&lt;scene&gt;</c>, <c>found:&lt;entry&gt;</c>.</summary>
+        private static bool IdCheck(string check, out string word, out string[] ids)
+        {
+            int colon = check.IndexOf(':');
+            word = colon > 0 ? check.Substring(0, colon) : "";
+            ids = Array.Empty<string>();
+            if (!IdWords.Contains(word)) return false;
+            ids = check.Substring(colon + 1).Split(',');
+            return true;
+        }
+
+        /// <summary>"key&gt;=key", "key&lt;=key", "key==key": two per-duel keys of the same duel.</summary>
+        private static bool SplitKeys(string check, out string left, out string op, out string right)
+        {
+            left = op = right = "";
+            if (!SplitOp(check, out left, out op, out right)) return false;
+            return IsDuelKey(left) && IsDuelKey(right);
+        }
+
+        /// <summary>One of the checks a day or week entry can't have.</summary>
+        private static bool IsSecretCheck(string check) =>
+            IdCheck(check, out _, out _) || check.StartsWith(FinisherPrefix, StringComparison.Ordinal) || SplitKeys(check, out _, out _, out _)
+            || (SplitCheck(check, out var key, out _, out _) && (ContextKeys.Contains(key) || DuelStats.SecretKeys.Contains(key)));
+
+        /// <summary>
+        /// <c>finisher:code:&lt;n&gt;</c> or <c>finisher:sig:&lt;character&gt;</c>: the card that took their last LP, by base code, on
+        /// your side (your team's in a tag duel: <see cref="DuelTally.FinisherTheirs"/>). A win with no finishing card, or a character with no signature (the default <see cref="Facts"/>), never meets it.
+        /// </summary>
+        private bool FinishedBy(string check, DuelStats? s)
+        {
+            if (s == null || s.Tally.FinisherCode == 0 || s.Tally.FinisherTheirs) return false;
+            uint Same(uint code) => Facts.BaseCode(s.Base(code));
+            var card = check.Substring(FinisherPrefix.Length);
+            uint want = card.StartsWith("sig:", StringComparison.Ordinal) ? Facts.SignatureOf(card.Substring(4))
+                : card.StartsWith("code:", StringComparison.Ordinal) && IsCardCode(card.Substring(5), out var n) ? CardRenumbers.Current.Map(n) : 0;
+            return want != 0 && Same(want) == Same(s.Tally.FinisherCode);
+        }
+
+        private static bool Compare(int value, string op, int n) => op == ">=" ? value >= n : op == "<=" ? value <= n : value == n;
 
         private static bool IsCardCheck(string check) => check.StartsWith("card:", StringComparison.Ordinal);
 
@@ -489,14 +602,22 @@ namespace Ygo.Engine.Campaign
         /// <summary>"key&gt;=n", "key&lt;=n", "key==n".</summary>
         private static bool SplitCheck(string check, out string key, out string op, out int n)
         {
-            key = op = ""; n = 0;
+            n = 0;
+            return SplitOp(check, out key, out op, out var right) && int.TryParse(right, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out n);
+        }
+
+        /// <summary>A check's two sides and its operator, whatever the right side is.</summary>
+        private static bool SplitOp(string check, out string key, out string op, out string right)
+        {
+            key = op = right = "";
             foreach (var o in new[] { ">=", "<=", "==" })
             {
                 int at = check.IndexOf(o, StringComparison.Ordinal);
                 if (at <= 0) continue;
                 key = check.Substring(0, at);
                 op = o;
-                return int.TryParse(check.Substring(at + 2), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out n);
+                right = check.Substring(at + 2);
+                return true;
             }
             return false;
         }
@@ -543,6 +664,19 @@ namespace Ygo.Engine.Campaign
         }
 
         public IReadOnlyList<TitleDef> TitlesOwned(Profile profile) => _titles.Where(t => Owns(profile, "title", t.Id)).ToList();
+
+        /// <summary>The titles the Locker may name: owned, or paid by some entry that isn't hidden.</summary>
+        public IReadOnlyList<TitleDef> TitlesListed(Profile profile) =>
+            _titles.Where(t => Owns(profile, "title", t.Id) || _all.Any(d => !d.Hidden && Pays(d, "title", t.Id))).ToList();
+
+        /// <summary>Whether every entry paying a reward is hidden (and one does).</summary>
+        public bool SecretOnly(string rewardKind, string id)
+        {
+            var payers = _all.Where(d => Pays(d, rewardKind, id)).ToList();
+            return payers.Count > 0 && payers.All(d => d.Hidden);
+        }
+
+        private static bool Pays(AccDef d, string kind, string id) => d.Pays.Any(g => g.Any(r => r.Kind == kind && r.Id == id));
 
         /// <summary>Wears an owned title (null or "": takes it off). False for a title not owned (nothing changes).</summary>
         public bool WearTitle(Profile profile, string? id)
@@ -593,6 +727,39 @@ namespace Ygo.Engine.Campaign
             return _all.Where(d => (d.Scope == AccScope.Duel || d.Scope == AccScope.Career || running) && (!d.Hidden || IsEarned(profile, d))).ToList();
         }
 
+        /// <summary>For F12 and tests: finds one secret with no condition read. Rewards, record and events are a duel's;
+        /// an unknown, listed or already found id gives an empty result. The caller saves.</summary>
+        public CareerResult FindNow(Profile profile, string id)
+        {
+            var result = new CareerResult();
+            var d = Find(id);
+            // A hidden day or week entry has no record to find it in.
+            if (d == null || !d.Hidden || Secrets.Found(profile, id) || (d.Scope != AccScope.Duel && d.Scope != AccScope.Career)) return result;
+            int foundBefore = Secrets.FoundCount(profile, this);
+            var career = profile.Career;
+            if (!career.Earned.TryGetValue(id, out var rec)) career.Earned[id] = rec = new AccRecord { Id = id };
+            if (d.Scope == AccScope.Career) rec.Tier = 1; else rec.Times = 1;
+            FirstTime(profile, d, rec, CareerStats.Day(DateTime.Now), result);
+            NoteFirstFind(profile, foundBefore, result);
+            return result;
+        }
+
+        /// <summary>An entry's first meeting (its record already raised): its date, its first reward group, its place in the result and its event.</summary>
+        private void FirstTime(Profile profile, AccDef d, AccRecord rec, string date, CareerResult result)
+        {
+            rec.First = date;
+            var earned = new AccEarned { Def = d, First = true, Tier = d.Scope == AccScope.Career ? rec.Tier : 0, Rewards = d.Pays.Count > 0 ? d.Pays[0].ToList() : new List<AccReward>() };
+            Grant(profile, d, earned.Rewards, Ledger.AccomplishDuel, result, tierIndex: 0);
+            result.Earned.Add(earned);
+            result.Events.Add("accomplish:" + d.Id);
+        }
+
+        /// <summary>Asks for the save's first find's scene, after every accomplish: event so far.</summary>
+        private void NoteFirstFind(Profile profile, int foundBefore, CareerResult result)
+        {
+            if (foundBefore == 0 && Secrets.FoundCount(profile, this) > 0) result.Events.Add(Secrets.FirstEvent);
+        }
+
         /// <summary>Secrets (hidden entries) of a scope earned so far.</summary>
         public int FoundSecrets(Profile profile, AccScope scope) => _all.Count(d => d.Hidden && d.Scope == scope && IsEarned(profile, d));
 
@@ -627,6 +794,12 @@ namespace Ygo.Engine.Campaign
             if (context.Counted || (stats != null && ReferenceEquals(stats.CountedOn, profile))) return result;
             context.Counted = true;
             if (stats != null) stats.CountedOn = profile;
+            // The match's losses in a row before this duel: always taken, so none waits for a later duel. The Road and the Time
+            // Capsule keep no run of their own.
+            int run = profile.TakeLossRunBefore();
+            if (context.Mode == CareerMode.Road || context.Mode == CareerMode.Capsule) context.LostRun = -1;
+            else if (context.LostRun < 0) context.LostRun = run;
+            int foundBefore = Secrets.FoundCount(profile, this);
             var career = profile.Career;
             var date = CareerStats.Day(context.When);
             career.Since ??= context.When.Date;
@@ -678,23 +851,21 @@ namespace Ygo.Engine.Campaign
             {
                 var amounts = new List<int>();
                 var repeats = new List<AccEarned>();
+                // A secret needs a win the duel itself reached: LP, a deck-out, a card's own win, or the Yata-lock (a deck-out called
+                // early). The alley's turn cap only compares LP.
+                bool secrets = context.End == DuelEnd.Natural || context.End == DuelEnd.YataLock;
                 foreach (var d in _all)
                 {
+                    if (d.Hidden && !secrets) continue;
                     if (d.Scope != AccScope.Duel || (context.Tag && !d.Tag) || !Met(profile, d, stats!, context, facts)) continue;
-                    metDuel.Add(d.Id);
+                    // Not a secret: the week's set feeds a weekly challenge, and a secret never leads to DP.
+                    if (!d.Hidden) metDuel.Add(d.Id);
                     // A record that is already there was earned at least once, whatever its count says (a hand-edited "acc <id> 0 ...").
                     if (!career.Earned.TryGetValue(d.Id, out var rec)) career.Earned[d.Id] = rec = new AccRecord { Id = d.Id };
                     else if (rec.Times <= 0) rec.Times = 1;
                     rec.Times = CareerStats.Sat(rec.Times, 1);
-                    if (rec.Times == 1)
-                    {
-                        rec.First = date;
-                        var earned = new AccEarned { Def = d, First = true, Rewards = d.Pays.Count > 0 ? d.Pays[0].ToList() : new List<AccReward>() };
-                        Grant(profile, d, earned.Rewards, Ledger.AccomplishDuel, result, tierIndex: 0);
-                        result.Earned.Add(earned);
-                        result.Events.Add("accomplish:" + d.Id);
-                    }
-                    else
+                    if (rec.Times == 1) FirstTime(profile, d, rec, date, result);
+                    else if (!d.Hidden)   // a secret met again: counted, nothing shown or given
                     {
                         if (d.Repeats) amounts.Add(d.RepeatDp);
                         repeats.Add(new AccEarned { Def = d, Rewards = d.Repeat.ToList() });
@@ -712,6 +883,7 @@ namespace Ygo.Engine.Campaign
             // Career tiers, read after this duel's counts: every counted duel but a concession or a quit (null stats included,
             // so a win counted without stats pays its tier now, not on a later duel).
             if (!quit) Tiers(profile, Ledger.AccomplishCareer, result, date, backfill: false);
+            NoteFirstFind(profile, foundBefore, result);
 
             // Stage 2: this duel's in-duel accomplishments join the week's set (one-on-one), then the challenges and Settle.
             if (stage2)
@@ -779,7 +951,7 @@ namespace Ygo.Engine.Campaign
             {
                 // The team's numbers go to the Tag section only.
                 career.Add("tagdealt", s.Dealt);
-                if (won && s.YouFinished && s.Tally.FinisherCode != 0) AddFinish(career, s.Base(s.Tally.FinisherCode));
+                if (won && s.YouFinished && s.Tally.FinisherCode != 0 && !s.Tally.FinisherTheirs) AddFinish(career, s.Base(s.Tally.FinisherCode));
             }
             else
             {
@@ -804,7 +976,7 @@ namespace Ygo.Engine.Campaign
                         case DuelTally.Finish.Battle: career.Add("finbattle", 1); break;
                         case DuelTally.Finish.Effect: career.Add("fineffect", 1); break;
                     }
-                    if (s.Tally.FinisherCode != 0 && s.Tally.Finisher != DuelTally.Finish.None) AddFinish(career, s.Base(s.Tally.FinisherCode));
+                    if (s.Tally.FinisherCode != 0 && s.Tally.Finisher != DuelTally.Finish.None && !s.Tally.FinisherTheirs) AddFinish(career, s.Base(s.Tally.FinisherCode));
                     if (s.Tally.DamageTaken == 0) career.Add("flawless", 1);
                     if (s.LowestLpDamage <= 1000) career.Add("comeback", 1);
                 }
@@ -885,6 +1057,25 @@ namespace Ygo.Engine.Campaign
                     if (!check.Substring(5).Split(',').Contains(mode)) return false;
                     continue;
                 }
+                if (IdCheck(check, out var word, out var ids))
+                {
+                    bool holds = word == "vs" ? ids.Contains(context.Opponent)
+                        : word == "partner" ? context.Tag && ids.Contains(context.Partner)
+                        : word == "seen" ? ids.All(profile.Seen.Contains)
+                        : ids.All(id => Secrets.Found(profile, id));
+                    if (!holds) return false;
+                    continue;
+                }
+                if (check.StartsWith(FinisherPrefix, StringComparison.Ordinal))
+                {
+                    if (!FinishedBy(check, s)) return false;
+                    continue;
+                }
+                if (SplitKeys(check, out var left, out var between, out var right))
+                {
+                    if (s == null || !Compare(s.Value(left), between, s.Value(right))) return false;
+                    continue;
+                }
                 if (!SplitCheck(check, out var key, out var op, out var n)) return false;
                 int value;
                 var career = profile.Career;
@@ -903,14 +1094,28 @@ namespace Ygo.Engine.Campaign
                     value = wk == "duels" ? facts.Calendar.DuelsThisWeek
                         : CareerStats.WeekSetNames.Contains(wk) ? career.WeekSetSize(wk) : career.WeekBuckets.TryGetValue(wk, out var wv) ? wv : 0;
                 }
-                else if (DuelStats.Keys.Contains(key))
+                else if (key == "lostrun")
+                {
+                    if (context.LostRun < 0) return false;   // none known
+                    value = context.LostRun;
+                }
+                else if (key == "theirs")
+                {
+                    if (s == null) return false;
+                    value = s.Tally.FinisherTheirs ? 1 : 0;   // no finishing card: 0
+                }
+                else if (key == "decksize")
+                {
+                    if (context.MainDeck.Count == 0) return false;   // the deck isn't known
+                    value = context.MainDeck.Count;
+                }
+                else if (IsDuelKey(key))
                 {
                     if (s == null) return false;
                     value = s.Value(key);
                 }
                 else return false;
-                bool ok = op == ">=" ? value >= n : op == "<=" ? value <= n : value == n;
-                if (!ok) return false;
+                if (!Compare(value, op, n)) return false;
             }
             return true;
         }
@@ -1171,6 +1376,7 @@ namespace Ygo.Engine.Campaign
             foreach (var d in _all)
             {
                 if (d.Scope != AccScope.Career || d.Count.Length == 0) continue;
+                if (backfill && d.Hidden) continue;   // nothing is found on load
                 int value = Value(profile, d.Count);
                 career.Earned.TryGetValue(d.Id, out var rec);
                 int tier = rec?.Tier ?? 0;
@@ -1194,13 +1400,14 @@ namespace Ygo.Engine.Campaign
             if (!trophyBefore && TrophyReached(profile)) result.Events.Add("careertrophy");
         }
 
-        /// <summary>Some career line reached a tier paying a poster (the save's first T4, in the shipped data).</summary>
+        /// <summary>Some listed career line reached a tier paying a poster (the save's first T4, in the shipped data).</summary>
         private bool TrophyReached(Profile profile) =>
-            _all.Any(d => d.Scope == AccScope.Career && profile.Career.Earned.TryGetValue(d.Id, out var rec)
+            _all.Any(d => d.Scope == AccScope.Career && !d.Hidden && profile.Career.Earned.TryGetValue(d.Id, out var rec)
                           && d.Pays.Take(Math.Min(rec.Tier, d.Pays.Count)).Any(g => g.Any(r => r.Kind == "poster")));
 
-        /// <summary>Pays one reward group: DP under <paramref name="kind"/>, tokens, a scene; titles and posters are owned by the record.</summary>
-        private static void Grant(Profile profile, AccDef d, List<AccReward> rewards, string kind, CareerResult result, int tierIndex)
+        /// <summary>Pays one reward group: DP under <paramref name="kind"/>, tokens, a scene, a keepsake; titles and
+        /// posters are owned by the record, a poster listed in the Locker from here.</summary>
+        private void Grant(Profile profile, AccDef d, List<AccReward> rewards, string kind, CareerResult result, int tierIndex)
         {
             foreach (var r in rewards)
             {
@@ -1223,6 +1430,12 @@ namespace Ygo.Engine.Campaign
                         break;
                     case "scene":
                         if (!result.Scenes.Contains(r.Id)) result.Scenes.Add(r.Id);
+                        break;
+                    case "poster":
+                        profile.Seen.Add(PosterSeenPrefix + r.Id);
+                        break;
+                    case "keepsake":
+                        Facts.GiveKeepsake(profile, r.Code, r.Rarity, Keepsakes.SecretPrefix + d.Id);
                         break;
                 }
             }

@@ -588,7 +588,10 @@ namespace YgoCampaign.Game
 
         /// <summary>The ▲ line for a keepsake (LINES 5.3 desk.keepsake-ui; a Road keepsake's own words, UI doc 16 flag 4).</summary>
         internal static string KeepsakeDeskLine(CardCopy copy) =>
-            Keepsakes.IsRoad(copy) ? "A Road keepsake: it can't be graded or cracked." : Keepsakes.DeskGusUi;
+            Keepsakes.IsRoad(copy) ? "A Road keepsake: it can't be graded or cracked." : FriendWords(copy) ? Keepsakes.DeskSecretUi : Keepsakes.DeskGusUi;
+
+        /// <summary>A secret's keepsake, which the desk, the van and the Album's panel call a friend's, never Gus's (JAK-60; -secretsmutant gusword: off).</summary>
+        internal static bool FriendWords(CardCopy copy) => Keepsakes.IsSecret(copy) && CampaignState.DebugSecretsMutant != "gusword";
 
         private void Crack(CardCopy copy, string key)
         {

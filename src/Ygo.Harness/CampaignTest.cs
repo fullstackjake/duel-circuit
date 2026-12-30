@@ -420,6 +420,8 @@ public static class CampaignTest
             // The Scorebook (docs/dev/CAREER-SPEC-2026-12-01.md 4.5): its scene, an accomplishment's first earning (a known id), the first trophy, the back-fill.
             || t == "scorebook" || t == "careertrophy" || t == "careerbackfill"
             || (t.StartsWith("accomplish:") && careerData.Find(t.Substring(11)) != null)
+            // The secrets (docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.3): the save's first find.
+            || t == Secrets.FirstEvent
             // The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md 3.7): the save's first day turn shown on the campaign screen.
             || t == Story.CalendarEvent
             // The Weekend Cup (docs/dev/DAYTIME-SPEC-2026-12-02.md 6.2, 6.6, 7.5): its opening and your first title.
@@ -469,6 +471,10 @@ public static class CampaignTest
             && new[] { "scorebook", "accomplish:", "careertrophy", "careerbackfill" }.All(k => storyHeader.Any(l => l.Contains(k)))
             && story.Scenes.Any(sc => sc.Id == "scorebook" && sc.Trigger == "scorebook") && story.Scenes.Any(sc => sc.Id == "scorebook-memory" && sc.Trigger == "careerbackfill")
             && story.Scenes.Any(sc => sc.Id == "scorebook-trophy" && sc.Trigger == "careertrophy"));
+        // The secrets (SECRETS-R1-SPEC 3.3): the first find's trigger passes, the header lists it, and its one scene is on it.
+        Check($"the secrets' trigger passes (\"{Secrets.FirstEvent}\"; not \"secretsfirst\") and the story header lists it; one scene is on it",
+            TriggerOk(Secrets.FirstEvent) && !TriggerOk("secretsfirst") && !TriggerOk("secret") && storyHeader.Any(l => l.Contains(Secrets.FirstEvent))
+            && story.Scenes.Count(sc => sc.Trigger == Secrets.FirstEvent) == 1);
         // The week at Gus's (CALENDAR-SPEC 3.7, part B): the calendar trigger passes, the header lists it, and its one scene is on it.
         Check($"the calendar's trigger passes (\"{Story.CalendarEvent}\"; not \"calendars\") and the story header lists it; the calendar scene is on it",
             TriggerOk(Story.CalendarEvent) && !TriggerOk("calendars") && storyHeader.Any(l => l.Contains(Story.CalendarEvent))
@@ -1035,6 +1041,8 @@ public static class CampaignTest
         if (ChampionsTest.Run(cards, root) != 0) failures++;
         // The Career and Accomplishments (docs/dev/CAREER-SPEC-2026-12-01.md 8.3, JAK-57; also alone as --career-test).
         if (CareerTest.Run(cards, root) != 0) failures++;
+        // The duel secrets (docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4, JAK-60; also alone as --secrets-test).
+        if (SecretsTest.Run(cards, root) != 0) failures++;
         // The week at Gus's, Stage 1 (docs/dev/CALENDAR-SPEC-2026-12-01.md 9.4, JAK-59; also alone as --calendar-test).
         if (CalendarTest.Run(cards, root) != 0) failures++;
         // The day at Gus's, Stage D1 (docs/dev/DAYTIME-SPEC-2026-12-02.md 12.1; also alone as --daytime-test).
@@ -1064,7 +1072,8 @@ public static class CampaignTest
         var text = File.ReadAllText(path);
         var voice = ShopVoice.Load(Path.Combine(campaignDir, ShopVoice.FileName));
         voice.Merge(ShopVoice.Parse(text));
-        var problems = voice.Problems(roster, story.Scenes.Select(s => s.Id), circuits);
+        var secrets = Accomplishments.Load(campaignDir);
+        var problems = voice.Problems(roster, story.Scenes.Select(s => s.Id), circuits, isSecret: id => secrets.Find(id)?.Hidden == true);
         var daytime = DaytimeSchedule.Load(campaignDir);
         var hours = daytime.IsEmpty || daytime.Problems.Count > 0
             ? new List<string> { $"campaign/{DaytimeSchedule.FileName} {(daytime.IsEmpty ? "missing or empty" : $"has {daytime.Problems.Count} problems")}: the at: hours can't be checked" }

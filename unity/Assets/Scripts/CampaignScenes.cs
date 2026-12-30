@@ -110,6 +110,8 @@ namespace YgoCampaign.Game
             /// </summary>
             public CareerResult? Career;
             public int CareerRow = -1;
+            /// <summary>What the finisher chip adds ("(they had 2,300)": the last hit only just overshot), "" for nothing (AttachCareer).</summary>
+            public string FinisherEcho = "";
         }
 
         private RectTransform _root = null!;
@@ -1254,7 +1256,10 @@ namespace YgoCampaign.Game
                 chips.Add(("TURNS", $"{t.Turns}", false));
                 chips.Add(("BIGGEST HIT", $"{t.BiggestHit:N0}", false));
                 var finisher = t.FinisherCode != 0 ? _cards.Get(t.FinisherCode)?.Name ?? "" : "";
-                if (finisher.Length > 0) chips.Add(("FINISHER", t.Finisher == DuelTally.Finish.Effect ? $"Burn: {finisher}" : finisher, false));
+                if (finisher.Length > 0 && r.FinisherEcho.Length > 0) finisher += $" {r.FinisherEcho}";
+                if (finisher.Length > 0)
+                    // (Their own card, turned on them: said so, since it isn't your play.)
+                    chips.Add(("FINISHER", t.FinisherTheirs ? $"Their {finisher}" : t.Finisher == DuelTally.Finish.Effect ? $"Burn: {finisher}" : finisher, false));
                 else chips.Add(("MOST IN ONE TURN", $"{t.MostDamageInATurn:N0}", false));
                 if (comeback) chips.Add(("LOWEST LP", $"{t.LowestLp:N0}", true));
                 else chips.Add(("DAMAGE TAKEN", $"{t.DamageTaken:N0}", flawless));
@@ -1305,24 +1310,26 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// A win's badges, in order: first-times (gold, "1"), tiers (green, the numeral), bests without a chip of their own (blue,
-        /// "B"), repeats (soft gold, "+"); each (mark, colour, name, the hover's line). A loss has none.
+        /// "B"), repeats (soft gold, "+"); each (mark, colour, name, the hover's line). A loss has none, and a secret never has one.
         /// </summary>
         private static List<(string mark, Color color, string name, string body)> BadgesOf(Results r, List<(string label, string value, bool good)> facts)
         {
             var T = UiTheme.Current;
             var list = new List<(string, Color, string, string)>();
             if (!r.Won || r.Career is not CareerResult c) return list;
-            foreach (var e in c.Earned.Where(e => e.First)) list.Add(("1", T.Gold, e.Def.Name, e.Def.Text));
-            foreach (var e in c.Earned.Where(e => e.Tier > 0)) list.Add((Accomplishments.Roman(e.Tier), T.Good, $"{e.Def.Name} {Accomplishments.Roman(e.Tier)}", e.Def.Text));
+            var earned = c.Earned.Where(e => !e.Def.Hidden || CampaignState.SecretsMutant("badge")).ToList();
+            foreach (var e in earned.Where(e => e.First)) list.Add(("1", T.Gold, e.Def.Name, e.Def.Text));
+            foreach (var e in earned.Where(e => e.Tier > 0)) list.Add((Accomplishments.Roman(e.Tier), T.Good, $"{e.Def.Name} {Accomplishments.Roman(e.Tier)}", e.Def.Text));
             var tagged = facts.Select(f => BestOfChip(f.label)).Where(k => k != null).ToList();
             foreach (var key in c.NewBests.Where(k => !tagged.Contains(k))) list.Add(("B", T.Info, $"Best: {BestName(key)}", "A new personal best in Gus's Scorebook."));
-            foreach (var e in c.Earned.Where(e => !e.First && e.Tier == 0)) list.Add(("+", T.GoldSoft, $"{e.Def.Name} again", e.Def.Text));
+            foreach (var e in earned.Where(e => !e.First && e.Tier == 0)) list.Add(("+", T.GoldSoft, $"{e.Def.Name} again", e.Def.Text));
             return list;
         }
 
         /// <summary>
         /// The badges in the tray's row (y 892, or where the tray would sit), right-aligned from x 1840: up to three 32 px discs,
-        /// 8 apart, then "+n more". They come in with the tray's first tile (no time of their own).
+        /// 8 apart, then "+n more". They come in with the tray's first tile (no time of their own). A duel that found a secret has
+        /// Gus's seal at the far right, the badges left of it.
         /// </summary>
         private void Badges(RectTransform root, Results r, List<(string label, string value, bool good)> facts, CountUp count)
         {
@@ -1330,16 +1337,24 @@ namespace YgoCampaign.Game
             var all = BadgesOf(r, facts);
             DebugBadges = all.Take(3).Select(b => (b.mark, b.name)).ToList();
             DebugBadgeMore = all.Count > 3 ? $"+{all.Count - 3} more" : "";
-            if (all.Count == 0) return;
+            DebugSeal = null;
+            DebugSealCount = "";
+            DebugSealCountText = null;
+            int finds = r.Career is CareerResult counted ? CampaignState.FindsOf(counted).Count : 0;
+            if (all.Count == 0 && finds == 0) return;
             float y = facts.Count > 0 ? 892 : 816;
             var row = Ui.Box(root, 1240, y, 600, 44); // (in the tray's row, right of its tiles: not a layout box of its own)
             count.Badges = row.gameObject.AddComponent<CanvasGroup>();
             float x = 600;
+            if (finds > 0)
+            {
+                x = Seal(row, finds, count) - 8;
+            }
             if (DebugBadgeMore.Length > 0)
             {
-                var more = Ui.Text(Ui.Box(row, 600 - 110, 0, 110, 44), DebugBadgeMore, TextRole.Small, T.GoldSoft, TextAnchor.MiddleRight);
+                var more = Ui.Text(Ui.Box(row, x - 110, 0, 110, 44), DebugBadgeMore, TextRole.Small, T.GoldSoft, TextAnchor.MiddleRight);
                 Typography.Strong(more);
-                x = 600 - Mathf.Min(110, more.preferredWidth + 2) - 8;
+                x -= Mathf.Min(110, more.preferredWidth + 2) + 8;
             }
             for (int i = Math.Min(3, all.Count) - 1; i >= 0; i--)
             {
@@ -1356,6 +1371,31 @@ namespace YgoCampaign.Game
                 disc.gameObject.AddComponent<PadHoverStop>();
                 x -= 8;
             }
+        }
+
+        private const float SealSize = 40;
+
+        /// <summary>
+        /// One seal for however many secrets the duel found ("×2" beside it, on its left); its hover names none of them. Returns the
+        /// row's x where it begins. The count is Title size (its digits still clear the text floor at 720p) and well apart from the
+        /// badges, so it reads with the seal and not with their "+2 more".
+        /// </summary>
+        private float Seal(RectTransform row, int finds, CountUp count)
+        {
+            var T = CampaignState.SecretColors;
+            float x = 600 - SealSize;
+            var seal = Centered(SecretSeal.Draw(row, x, -4, SealSize));
+            count.Seal = seal.gameObject.AddComponent<SealPress>();
+            seal.Find("Wax").GetComponent<Image>().raycastTarget = true; // (the hover's)
+            var tip = seal.gameObject.AddComponent<TipOnHover>();
+            tip.Title = "Something for the back pages";
+            seal.gameObject.AddComponent<PadHoverStop>(); // as a badge's
+            DebugSeal = seal;
+            if (finds < 2) return x;
+            DebugSealCount = $"×{finds}";
+            var times = Ui.Text(Ui.Box(row, x - 6 - 72, -8, 72, 48), DebugSealCount, TextRole.Title, T.Gold, TextAnchor.MiddleRight); // (on the seal's middle)
+            DebugSealCountText = times.rectTransform;
+            return x - 6 - Mathf.Min(72, times.preferredWidth) - 20; // (and the 8 between all of the row's)
         }
 
         /// <summary>A Leveling level and the EXP into it, as a total from level 1.</summary>
@@ -1410,6 +1450,9 @@ namespace YgoCampaign.Game
             public CanvasGroup? TrayLabel;
             /// <summary>The Scorebook's badges (they come in with the tray's first tile, or with the facts).</summary>
             public CanvasGroup? Badges;
+            /// <summary>The seal of a duel that found a secret, pressed as the badges come in.</summary>
+            public SealPress? Seal;
+            public float SealAt;
             public readonly List<Cue> Cues = new List<Cue>();
             public bool Leveled;
             public string FinalChime = "dp";
@@ -1478,6 +1521,11 @@ namespace YgoCampaign.Game
         public List<string> DebugBestTags { get; private set; } = new List<string>();
         public List<(string mark, string name)> DebugBadges { get; private set; } = new List<(string, string)>();
         public string DebugBadgeMore { get; private set; } = "";
+        /// <summary>The seal on the results (null: this duel found no secret), and its "×2" ("" for one).</summary>
+        public RectTransform? DebugSeal { get; private set; }
+        public string DebugSealCount { get; private set; } = "";
+        /// <summary>The "×2" itself (null for one), to measure it clear of the seal.</summary>
+        public RectTransform? DebugSealCountText { get; private set; }
 
         private static RectTransform Centered(RectTransform rt)
         {
@@ -1863,6 +1911,11 @@ namespace YgoCampaign.Game
                 Cue(t, "place", 0.35f);
                 t += 0.08f;
             }
+            if (c.Seal != null)
+            {
+                c.SealAt = c.Tiles.Count > 0 ? c.Tiles[0].at : c.AfterAt;
+                Cue(c.SealAt, "stamp");
+            }
             c.End = t;
             // A loss is softer and shorter; nothing runs past 4.5 s.
             c.Speed = quiet ? 0.7f : 1f;
@@ -1955,6 +2008,7 @@ namespace YgoCampaign.Game
             // The tray's words come in with its first tile; the Scorebook's badges too (with the facts when there's no tray).
             if (c.TrayLabel != null) c.TrayLabel.alpha = c.Tiles.Count > 0 ? Part(t, c.Tiles[0].at, 0.08f) : 1;
             if (c.Badges != null) c.Badges.alpha = c.Tiles.Count > 0 ? Part(t, c.Tiles[0].at, 0.08f) : after;
+            if (c.Seal != null && t >= c.SealAt && !FxSettings.ReducedMotion && !DebugSkipCeremony) c.Seal.Press();
             foreach (var (tile, at) in c.Tiles)
             {
                 float pop = Part(t, at, 0.08f);
@@ -2307,6 +2361,7 @@ namespace YgoCampaign.Game
                 UnlockKind.Gift => Ui.Hex(CardFoil.RarityHex(card.Rarity)),
                 UnlockKind.Stamp => Ui.Hex("#D9433F"),
                 UnlockKind.Accomplishment => T.Gold,
+                UnlockKind.Secret => CampaignState.SecretColors.Primary,
                 _ => T.TextMuted,
             };
         }
@@ -2326,7 +2381,7 @@ namespace YgoCampaign.Game
                 case UnlockKind.Stamp: Sounds.Play("stamp"); break;
                 case UnlockKind.Bounty when card.Code == 0: Sounds.Play("token"); break;
                 case UnlockKind.TradeOffer: Sounds.Play("rare", 0.6f); break;
-                case UnlockKind.Accomplishment: Sounds.Play("stamp"); break;
+                case UnlockKind.Accomplishment: case UnlockKind.Secret: Sounds.Play("stamp"); break;
             }
         }
 
@@ -2358,7 +2413,7 @@ namespace YgoCampaign.Game
             float chipW = Ui.LineWidth(card.Chip, Typography.Font(Typography.FaceOf(TextRole.Caption)), UiTheme.Size(TextRole.Caption)) + 24;
             var chip = Ui.Box(panel, 40, 24, chipW, 32);
             Ui.Image(chip, KindColor(card)).raycastTarget = false;
-            Typography.Strong(Ui.Text(chip, card.Chip, TextRole.Caption, T.Deep));
+            Typography.Strong(Ui.Text(chip, card.Chip, TextRole.Caption, card.Kind == UnlockKind.Secret ? T.Text : T.Deep)); // (dark words don't read on the seal's red)
             DebugPager = $"{index + 1} of {n}";
             Ui.Text(Ui.Box(panel, 600, 24, 160, 32), DebugPager, TextRole.Small, T.TextMuted, TextAnchor.MiddleRight);
 
@@ -2613,6 +2668,13 @@ namespace YgoCampaign.Game
                     Plaque(box, 200, 30, 400, 240, "SCOREBOOK", card.Count > 1 ? $"×{card.Count}" : "");
                     break;
                 }
+                case UnlockKind.Secret when card.Code != 0:
+                    SecretSeal.Draw(box, 227, 95, 110);
+                    Face(box, 377, 7, 196, 286, card.Code, card.Rarity, card.Copy);
+                    break;
+                case UnlockKind.Secret:
+                    SecretSeal.Draw(box, 320, 70, 160);
+                    break;
                 case UnlockKind.Stamp:
                 {
                     var ink = Disc(box, 300, 50, 200, Ui.Hex("#D9433F"));

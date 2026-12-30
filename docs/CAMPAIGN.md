@@ -1438,6 +1438,10 @@ While the week is on, the **All** list starts with **TODAY** and **THIS WEEK**: 
 
 A turn-cap finish in the Back Alley counts as any other duel.
 
+**Secrets.** Some feats aren't listed until you find them. You find one by how a duel ends; the results screen marks
+it with a wax seal and a "Found" card, and the Scorebook lists it from then on. A secret never pays DP: it gives a
+poster, a title, a scene or a keepsake. A win by turn cap or by decision finds none.
+
 ### Accomplishments
 
 **In a duel (26).** A feat is a one-line condition, such as "Win without taking a point of damage" or "Win after landing

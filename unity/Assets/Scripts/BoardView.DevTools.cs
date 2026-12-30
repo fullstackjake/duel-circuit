@@ -8,7 +8,7 @@ namespace YgoCampaign.Game
     /// <summary>
     /// The board's side of developer mode (DuelController.DevMode): the gear offers the developer panel only then, and
     /// the panel's tools that change a duel or the save (the matchup arrows, Start Duel, Random, the Deck Editor,
-    /// Rematch, Replays) are shut, with a note why, while a campaign duel or a story scene is under way.
+    /// Rematch, Replays, Secrets) are shut, with a note why, while a campaign duel or a story scene is under way.
     /// </summary>
     public sealed partial class BoardView
     {
@@ -36,6 +36,9 @@ namespace YgoCampaign.Game
             RematchClicked?.Invoke();
             ReplaysClicked?.Invoke();
         }
+
+        /// <summary>For checks: the Secrets page asked for as a click would (even with its button shut).</summary>
+        public void DebugSecretsTool() => SecretsClicked?.Invoke();
 
         /// <summary>Each frame with the panel up: the tools follow the lock (a duel can start or end under it).</summary>
         private void UpdateDuelTools()

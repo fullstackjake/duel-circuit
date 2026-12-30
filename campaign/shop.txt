@@ -5,11 +5,19 @@
 #   day: <weekday>[,...]   the pool plays only on those days of the week (mon tue wed thu fri sat sun; a pool's calendar day,
 #                          docs/dev/CALENDAR-SPEC-2026-12-01.md); without the gate any day; never while no calendar runs
 #   band: <band>[+]        only while your newest open circuit is in that band ("+": that band or any later one)
+#   hint: <secret id>      a hint: plays only while that secret (a hidden entry in accomplishments.txt) is unfound
+#   found: <secret id>     only once that secret is found; repeatable, all must hold
+#   unfound: <secret id>   only while it is unfound; repeatable
 #   <speaker>: <text>      a line, as in story.txt: a character id, or "-" for a shop label; [era] / [open] work too
+#   numbered: <hook> <n>   at the top, before any pool: this hook's first <n> lines here keep their old numbers (a save remembers
+#                          the lines it has heard by number, and shop-hours.txt's come after these), and every later line gets
+#                          a number of its own. So add new lines of that hook below all of them, and never raise <n>
 # Text can use {card}, {rarity}, {opponent}, {opponents}, {deck}, {year}, {packs} and {circuit}.
 # Hook dayturn: one line from Gus (or whoever the pool names) each time the campaign screen shows a new day.
 # A hook with several eligible pools draws from all of them. A more specific hook (pull:opponent:old-gus) wins over
 # the general one (pull:opponent).
+
+numbered: footer 70
 
 pool: header
 -: GUS'S CARDS
@@ -492,3 +500,54 @@ pool: footer
 after: tag-night
 day: sun
 kit: Sundays I sort my spares. Gus says I sort them wrong. Gus doesn't know my system.
+
+# Every footer from here down came after the first 70 (numbered: at the top): they have numbers of their own, so a save's heard
+# lines, here and in shop-hours.txt, still name the same lines. Keep new footers below this one.
+# Any time, the same as the pool near the top. They also keep the hints below rare: at most 1 hint line to 4 plain ones in every band.
+pool: footer
+old-gus: Kettle's older than the shop. Both of them whistle when it rains.
+old-gus: Ryo asked me to sign a common. I signed the sleeve. The card's his.
+old-gus: Lost dice go in the jar by the door. Take one, leave one. Mostly folks take.
+old-gus: Brask salutes the coat rack on his way in. I've never had the heart to tell him.
+old-gus: Tink fixed my register once. It's been ringing in a different key ever since.
+old-gus: Shuffle like you mean it, kid. Cards can tell. So can the fellow across from you.
+old-gus: Somebody left a glove here in spring. One glove. I keep it by the till, in case.
+old-gus: Table four wobbles. I folded a wrapper under it years ago. Now it wobbles politely.
+old-gus: Read the card. Then read it again. Half the arguments in here end right there.
+old-gus: Vera's chair is the one with the scuffed legs. She pushes back hard when she stands up.
+old-gus: Window seat's the best light and the worst draft. Bring a jacket.
+old-gus: I sweep up a dozen wrappers a night. One of these days I'll wallpaper the back room.
+old-gus: Hollis corrected the spelling on my sign. In chalk. He was right, so it stayed.
+old-gus: Folks ask what my favorite card is. Depends who's asking, and whether they're buying.
+old-gus: Put your name in your deck box. I've got a drawer of good decks nobody ever came back for.
+
+# Hints for the secrets (docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.3). None says there is anything to find, or names a reward.
+pool: footer
+hint: plain-truth
+band: Beginner+
+old-gus: Ryo built a deck of nothing but plain monsters once. No effects, no tricks. Says it was honest.
+
+pool: footer
+hint: exact-change
+found: second-cup
+old-gus: I've always liked a customer with exact change. Saves me opening the till.
+
+pool: footer
+hint: one-to-spare
+found: exact-change
+old-gus: Ryo won one yesterday with a single Life Point left. He hasn't stopped talking since.
+
+pool: footer
+hint: stubborn
+old-gus: Fifth time's the charm, kid. Or the sixth. I've seen both.
+
+pool: footer
+hint: thousand-cuts
+after: gift-hollis
+band: Beginner+
+hollis: A great many small things outweigh one large one. Do write that down.
+
+pool: footer
+hint: first-page
+after: gift-ines
+old-gus: Ines brings up 2005 every time she's in. Beat me yourself sometime, and I might tell it right.

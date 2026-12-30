@@ -255,14 +255,17 @@ public static class CareerTest
     {
         Console.WriteLine("\n 1. Data (campaign/accomplishments.txt, spec 3.5-3.8 and 5):");
         Check($"the shipped file parses with 0 problems{(data.Problems.Count > 0 ? ": " + string.Join(" | ", data.Problems.Take(8)) : "")}", data.Problems.Count == 0 && data.All.Count > 0);
-        int duels = data.All.Count(d => d.Scope == AccScope.Duel), careers = data.All.Count(d => d.Scope == AccScope.Career);
-        int tiers = data.All.Where(d => d.Scope == AccScope.Career).Sum(d => d.Tiers.Count);
-        // The week at Gus's Stage 2 (CALENDAR-SPEC 7.1) appends 10 day and 5 week entries; nothing is hidden yet.
+        // Listed entries and what they pay; the secrets (SECRETS-R1-SPEC 2, JAK-60: 14 hidden) are SecretsTest's.
+        var listed = data.All.Where(d => !d.Hidden).ToList();
+        int duels = listed.Count(d => d.Scope == AccScope.Duel), careers = listed.Count(d => d.Scope == AccScope.Career);
+        int tiers = listed.Where(d => d.Scope == AccScope.Career).Sum(d => d.Tiers.Count);
+        int titles = data.Titles.Count(t => !data.SecretOnly("title", t.Id)), posters = data.Posters.Count(p => !data.SecretOnly("poster", p.Id));
+        // The week at Gus's Stage 2 (CALENDAR-SPEC 7.1) appends 10 day and 5 week entries.
         int days = data.All.Count(d => d.Scope == AccScope.Day), weeks = data.All.Count(d => d.Scope == AccScope.Week), hidden = data.All.Count(d => d.Hidden);
         int wantDuels = Br("data") ? 30 : 29;
-        Check($"{duels} duel and {careers} career entries ({tiers} tiers), {data.Titles.Count} titles, {data.Posters.Count} posters, {days} day, {weeks} week, {hidden} hidden "
-              + $"(want {wantDuels}, 24 (97), 26, 24, 10, 5, 0)",
-            duels == wantDuels && careers == 24 && tiers == 97 && data.Titles.Count == 26 && data.Posters.Count == 24 && days == 10 && weeks == 5 && hidden == 0);
+        Check($"{duels} duel and {careers} career entries ({tiers} tiers), {titles} titles, {posters} posters, {days} day, {weeks} week, {hidden} hidden "
+              + $"(want {wantDuels}, 24 (97), 26, 24, 10, 5, 14; the first four listed ones only)",
+            duels == wantDuels && careers == 24 && tiers == 97 && titles == 26 && posters == 24 && days == 10 && weeks == 5 && hidden == 14);
         var bad = new List<string>();
         foreach (var (id, need, first, repeat) in DuelTable)
         {
@@ -297,8 +300,8 @@ public static class CareerTest
             if (data.Posters.FirstOrDefault(p => p.Id == id) is not { } p) bad.Add($"poster {id} missing");
             else if (p.Card != 0 || !string.Equals(p.Ink, ink, StringComparison.OrdinalIgnoreCase)) bad.Add($"poster {id} card {p.Card} ink {p.Ink}");
         Check($"the 26 titles of 3.7 (at most 22 characters) and the 24 posters of 3.8 (ink only, Card 0, their inks){(bad.Count > 0 ? ": " + string.Join(", ", bad.Take(6)) : "")}", bad.Count == 0);
-        var repeatless = data.All.Where(d => d.Scope == AccScope.Duel && !d.Repeats).Select(d => d.Id).OrderBy(s => s).ToList();
-        Check($"the nine have repeat: none and no other entry does ({string.Join(", ", repeatless)})", repeatless.SequenceEqual(NoRepeat.OrderBy(s => s)));
+        var repeatless = listed.Where(d => d.Scope == AccScope.Duel && !d.Repeats).Select(d => d.Id).OrderBy(s => s).ToList();
+        Check($"the nine have repeat: none and no other listed entry does ({string.Join(", ", repeatless)})", repeatless.SequenceEqual(NoRepeat.OrderBy(s => s)));
         var r = data.Rules;
         Check($"the four rules (JAK-154): unit {r.Unit}, slots {r.Slots} (want 4), share {r.Share} (want 1: the cap is the win's DP), rematches {(r.RepeatRematches ? "yes" : "no")}",
             r.Unit == 25 && r.Slots == 4 && r.Share == 1 && r.RepeatRematches);
@@ -310,9 +313,9 @@ public static class CareerTest
             offScale.Count == 0 && common == 11 && hard == 5 && rare == 4);
         int pool = data.All.Where(d => d.Scope == AccScope.Duel).Sum(d => d.Pays.SelectMany(g => g).Where(x => x.Kind == "dp").Sum(x => x.Amount))
                    + data.All.Where(d => d.Scope == AccScope.Career).Sum(d => d.Pays.SelectMany(g => g).Where(x => x.Kind == "dp").Sum(x => x.Amount));
-        int tokens = data.All.Sum(d => d.Pays.SelectMany(g => g).Where(x => x.Kind == "tokens").Sum(x => x.Amount));
+        int tokens = listed.Sum(d => d.Pays.SelectMany(g => g).Where(x => x.Kind == "tokens").Sum(x => x.Amount));
         // 51,850 before JAK-154, plus the three per-card stunts' 100 each.
-        Check($"the once-per-save pool is 52,150 DP and 24 tokens ({pool:N0} DP, {tokens} tokens)", pool == 52150 && tokens == 24);
+        Check($"the once-per-save pool is 52,150 DP and 24 tokens, secrets aside ({pool:N0} DP, {tokens} tokens)", pool == 52150 && tokens == 24);
     }
 
     // ---------------- 18. per-card stunts (JAK-154) ----------------
@@ -528,7 +531,8 @@ public static class CareerTest
     private static void Step2Edges(Action<string, bool> Check, Func<string, bool> Br, Accomplishments data, ICardDataProvider cards)
     {
         Console.WriteLine("\n 2. Edges (each in-duel accomplishment one short of its line and at it, spec 3.5):");
-        foreach (var d in data.All.Where(x => x.Scope == AccScope.Duel))
+        // The secrets' own edges are SecretsTest's step 3 (their checks read more than a duel's numbers).
+        foreach (var d in data.All.Where(x => x.Scope == AccScope.Duel && !x.Hidden))
         {
             var keys = d.Need.Select(c => Regex.Match(c, @"^([a-z]+)(>=|<=|==)")).Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
             if (d.Need.Any(c => c.StartsWith("card:", StringComparison.Ordinal))) keys.Add("card");
@@ -1726,6 +1730,7 @@ public static class CareerTest
         need: won played==0
         pays: title:quiet
         hidden: Some wins need nothing at all | the circuit
+        find: few
 
         title: quiet | Quiet One
         """;
@@ -1754,7 +1759,7 @@ public static class CareerTest
             ("a scene story.txt lacks", head + "need: won\npays: scene:no-such-scene\n"),
             ("a day entry without days:", "acc: d | day | D\ntext: t\nneed: won\npays: dp:5\n"),
             ("days: on a duel entry", head + "need: won\npays: dp:5\ndays: mon\n"),
-            ("a dp: reward on a hidden entry", head + "need: won\npays: dp:5\nhidden: h | w\n"),
+            ("a dp: reward on a hidden entry", head + "need: won\npays: dp:5\nhidden: h | w\nfind: few\n"),
             ("a duplicate id", head + "need: won\npays: dp:5\n" + head + "need: won\npays: dp:5\n"),
             ("a name over 32 characters", "acc: x | duel | " + new string('N', 33) + "\ntext: t\nneed: won\npays: dp:5\n"),
             ("a text over 70 characters", "acc: x | duel | X\ntext: " + new string('T', 71) + "\nneed: won\npays: dp:5\n"),
@@ -1766,7 +1771,7 @@ public static class CareerTest
             ("an acc: id with whitespace", "acc: two words | duel | X\ntext: t\nneed: won\npays: dp:5\n"),
             ("a title: id with whitespace", "title: two words | Two Words\n"),
             ("a poster: id with whitespace", "poster: two words | Two | Words | #112233\n"),
-            ("repeat: dp:<n> on a hidden entry", head + "need: won\npays: title:quiet\nrepeat: dp:25\nhidden: h | w\ntitle: quiet | Quiet\n"),
+            ("repeat: dp:<n> on a hidden entry", head + "need: won\npays: title:quiet\nrepeat: dp:25\nhidden: h | w\nfind: few\ntitle: quiet | Quiet\n"),
             ("repeat: dp:<n> not a multiple of repeat-unit", head + "need: won\npays: dp:5\nrepeat: dp:30\n"),
             ("repeat: dp:0", head + "need: won\npays: dp:5\nrepeat: dp:0\n"),
             // The per-card check (JAK-154): ids only, each once, on a duel entry that also needs won and own.

@@ -35,8 +35,10 @@
 #                        | calendar (the save's first day turn, docs/dev/CALENDAR-SPEC-2026-12-01.md; once)
 #                        | the Scorebook's (docs/dev/CAREER-SPEC-2026-12-01.md section 4.5): scorebook (the first accomplishment of
 #                        the save, or the third counted duel if none came first; once) | accomplish:<id> (an accomplishment's
-#                        first earning or a line's first tier, campaign/accomplishments.txt; no scene yet) | careertrophy (the
-#                        save's first top-tier trophy poster) | careerbackfill (an old save's first load, when the back-fill paid)
+#                        first earning or a line's first tier, campaign/accomplishments.txt; the secrets, its hidden entries,
+#                        have scenes) | secretfirst (the save's first secret found, after that duel's accomplish: events; once)
+#                        | careertrophy (the save's first top-tier trophy poster) | careerbackfill (an old save's first load,
+#                        when the back-fill paid)
 #   place: <key>         where it plays, the backdrop behind it (optional): shop-floor | shop-night (the shop after closing)
 #                        | corkboard (out front) | back-room | library | every-era (the final's long table) | hall
 #                        | alley | basement | van | depot. Without one, the trigger's family picks: the alley's the alley
@@ -80,6 +82,7 @@ when: firstloss
 -: Gus pours you a coffee and slides it across the counter.
 old-gus: Nobody takes a card off you for losing, kid. Not up here. Winners get one, you'll see.
 old-gus: I said you'd learn something when you lost. So. What was it?
+old-gus: Go beat 'em back sometime. Second cup's on me.
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Card unlocks (docs/dev/CARD-UNLOCKS-SPEC-2026-11-01.md): rival gifts, bond trades and gifts, the first set completed.
@@ -2124,6 +2127,81 @@ scene: scorebook-trophy
 when: careertrophy
 old-gus: A whole poster. Nobody's earned one off me before. I'll go find a nail.
 old-gus: It goes somewhere good. Not by the coffee machine. I've learned that one the hard way.
+
+# Secrets (docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.3): each plays the first time its hidden accomplishment is found.
+# Keep the three Second Cup scenes in this order: scenes on one duel's events play in file order, and the gates count the
+# ones ahead. Second Cup found first plays gus-second-cup alone; found later, gus-second-cup-again.
+scene: gus-second-cup
+when: accomplish:second-cup
+before: gus-back-pages
+-: Gus pours a second cup and slides it across without a word.
+old-gus: Went and beat 'em back, did you. Second cup's on me.
+-: He turns the scorebook over and opens it from the back.
+old-gus: Front's for the numbers. Back's for the things nobody asked you to do.
+
+scene: gus-back-pages
+when: secretfirst
+before: gus-second-cup
+old-gus: Funny. That one's going in the back of the book.
+old-gus: Front's for the numbers. Back's for the things nobody asked you to do.
+old-gus: Don't go hunting for them, kid. They turn up.
+
+scene: gus-second-cup-again
+when: accomplish:second-cup
+after: gus-back-pages
+before: gus-second-cup
+old-gus: Beat 'em back, did you. Second cup's on me. And another line for the back pages.
+
+scene: gus-patience
+when: accomplish:fortress
+old-gus: Never saw anyone beat me without swinging once. ...Shepherd Wren did. Took her four hours.
+old-gus: You did it before my coffee went cold. I'm writing it down before I change my mind.
+
+scene: vera-keychain
+when: accomplish:keychain
+vera: With my own card. Show-off.
+vera: ...Keep it. The card, not the keychain.
+
+scene: hollis-patience
+when: accomplish:patience-weapon
+hollis: Every turn you left it alone, it grew. That is the entire lecture.
+hollis: Office hours are mornings. I've set aside a page in your album for your notes.
+
+scene: vera-stubborn
+when: accomplish:stubborn
+vera: You kept losing that one. You kept sitting back down.
+vera: You don't quit. Annoying. Good.
+
+# 2005, told in three parts: Gus's (first-page), Ines's (sixty-cards), and the card (last-line). The last line of the first
+# two is the hint for the next.
+scene: gus-2005
+when: accomplish:first-page
+place: shop-night
+-: Gus turns the sign to CLOSED and leans on the counter.
+old-gus: 2005. Shop's first real final. Shepherd Wren and me. Four hours, door locked, still going.
+old-gus: Ines came to play and stayed to keep score, in a school exercise book.
+old-gus: I drew my last card in the fourth hour. Couldn't draw the next turn. That's all of it.
+old-gus: Ines says I lost because I never count my deck. Bring her sixty cards and see what she says.
+
+scene: ines-2005
+when: accomplish:sixty-cards
+ines: Sixty cards. You counted them. He never has.
+-: She takes a worn exercise book from her coat and opens it to the first page.
+ines: Fourth hour, last line, in pencil. "Gus draws. Gus cannot draw."
+ines: Next time Gus and I sit at one table, bring Wren. The three of us never finished that game.
+
+scene: ines-last-line
+when: accomplish:last-line
+-: Ines takes a card from the back of the exercise book and sets it down in front of you: Mystical Elf.
+ines: The last card he drew that night. I kept it. Now you do.
+ines: He can have it back when he asks. He won't.
+old-gus: ...I knew it was in that coat.
+
+scene: wren-four-hours
+when: accomplish:four-hours
+goat-control: Thirty turns. You've the patience of a shepherd.
+old-gus: Don't encourage her.
+goat-control: The tea's still warm. It always is, by the window.
 
 # The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md): plays once, at the save's first day turn.
 scene: calendar

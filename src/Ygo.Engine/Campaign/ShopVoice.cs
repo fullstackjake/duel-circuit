@@ -34,7 +34,7 @@ namespace Ygo.Engine.Campaign
     /// The shop's lines (campaign/shop.txt, docs/dev/SHOP-VOICE-2026-11-01.md; SHOP-REWORK-SPEC section 6): pools of lines by
     /// hook, each gated by story scenes seen (after:/before:), the band and era play. Picking is deterministic (QA runs
     /// replay the same seeds): a hook's lines in a fixed per-save shuffle (the save's salt and the hook), the first unheard
-    /// eligible line first (heard lines are "shopline:&lt;hook&gt;#&lt;n&gt;" in <see cref="Profile.Seen"/>), then, once all are
+    /// eligible line first (heard lines are "shopline:&lt;hook&gt;#&lt;n&gt;" in <see cref="Profile.Seen"/>; "&lt;hook&gt;+" for late ones), then, once all are
     /// heard, stepping through the same order by the hook's count in <see cref="Profile.VoiceCounts"/>. A more specific
     /// hook ("pull:opponent:vera", "arrival:2011") falls back to the general one ("pull:opponent", "arrival") when it has no
     /// eligible line. The first Kit line ever picked plays the kit-hello line instead.
@@ -65,15 +65,25 @@ namespace Ygo.Engine.Campaign
             public List<int> Days = new List<int>();
             /// <summary>"at: &lt;slot&gt;[,...]" (campaign/shop-hours.txt): the parts of the day it plays in; empty: any (and with slots off).</summary>
             public List<string> Slots = new List<string>();
+            /// <summary>"hint: &lt;secret id&gt;": plays only while that secret is unfound; empty: no hint.</summary>
+            public string Hint = "";
+            /// <summary>"found:" and "unfound:" secret ids; all must hold.</summary>
+            public List<string> Found = new List<string>(), Unfound = new List<string>();
+            public bool Gated => Hint.Length > 0 || Found.Count > 0 || Unfound.Count > 0;
             public List<Line> Lines = new List<Line>();
         }
 
         private sealed class Line
         {
             public string Speaker = "", Text = "", Mode = "";
-            /// <summary>Its place among its hook's lines, in file order.</summary>
+            /// <summary>Its place among its hook's lines, in file order; a late line's (numbered:), among its hook's late lines.</summary>
             public int Index;
+            /// <summary>Past its hook's "numbered:" count: it has numbers of its own, so no released line's number moves.</summary>
+            public bool Late;
             public Pool Pool = null!;
+            /// <summary>What the numbers count: the hook, or "&lt;hook&gt;+" for its late lines.</summary>
+            public string Series => Late ? Pool.Hook + "+" : Pool.Hook;
+            public string Key => HeardKey(Series, Index);
         }
 
         private readonly List<Pool> _pools;
@@ -100,6 +110,17 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public Func<int?>? Weekday { get; set; }
 
+        /// <summary>Whether a secret is found, for the pools' "hint:", "found:" and "unfound:" gates. Null: pools with any of the three never play.</summary>
+        public Func<string, bool>? SecretFound { get; set; }
+
+        /// <summary>For tests: every pool with a hint, found or unfound gate.</summary>
+        public IReadOnlyList<(string hook, string hint, IReadOnlyList<string> found, IReadOnlyList<string> unfound)> SecretPools =>
+            _pools.Where(p => p.Gated).Select(p => (p.Hook, p.Hint, (IReadOnlyList<string>)p.Found, (IReadOnlyList<string>)p.Unfound)).ToList();
+
+        /// <summary>For tests: every line with the key a save keeps once it's heard ("shopline:footer#3", a late line's "shopline:footer+#3").</summary>
+        public IReadOnlyList<(string key, string hook, string speaker, string text)> LineKeys =>
+            _pools.SelectMany(p => p.Lines).Select(l => (l.Key, l.Pool.Hook, l.Speaker, l.Text)).ToList();
+
         private ShopVoice(List<Pool> pools, List<string> parseProblems)
         {
             _pools = pools;
@@ -123,6 +144,7 @@ namespace Ygo.Engine.Campaign
             var pools = new List<Pool>();
             var problems = new List<string>();
             var counts = new Dictionary<string, int>();
+            var numbered = new Dictionary<string, int>();
             Pool? current = null;
             int lineNo = 0;
             foreach (var raw in text.Split('\n'))
@@ -136,6 +158,14 @@ namespace Ygo.Engine.Campaign
                 var value = line.Substring(colon + 1).Trim();
                 switch (key)
                 {
+                    case "numbered" when current == null:
+                    {
+                        int space = value.LastIndexOf(' ');
+                        if (space <= 0 || !int.TryParse(value.Substring(space + 1), out var count) || count < 0) problems.Add($"line {lineNo}: numbered: <hook> <lines>");
+                        else if (numbered.ContainsKey(value.Substring(0, space).Trim())) problems.Add($"line {lineNo}: a second numbered: for {value.Substring(0, space).Trim()}");
+                        else numbered[value.Substring(0, space).Trim()] = count;
+                        continue;
+                    }
                     case "pool":
                         current = new Pool { Hook = value };
                         pools.Add(current);
@@ -157,6 +187,16 @@ namespace Ygo.Engine.Campaign
                             else if (!current.Slots.Contains(x)) current.Slots.Add(x);
                         }
                         continue;
+                    case "hint" when current != null:
+                        if (value.Length == 0) problems.Add($"line {lineNo}: hint: needs a secret id");
+                        else if (current.Hint.Length > 0) problems.Add($"line {lineNo}: a second hint: in one pool");
+                        else current.Hint = value;
+                        continue;
+                    case "found" when current != null:
+                    case "unfound" when current != null:
+                        if (value.Length == 0) problems.Add($"line {lineNo}: {key}: needs a secret id");
+                        else (key == "found" ? current.Found : current.Unfound).Add(value);
+                        continue;
                     case "band" when current != null:
                         current.BandPlus = value.EndsWith("+");
                         current.Band = value.TrimEnd('+').Trim();
@@ -168,8 +208,11 @@ namespace Ygo.Engine.Campaign
                 if (tag.Success) { key = tag.Groups[1].Value; mode = tag.Groups[2].Value; }
                 int index = counts.TryGetValue(current.Hook, out var n) ? n : 0;
                 counts[current.Hook] = index + 1;
-                current.Lines.Add(new Line { Speaker = key, Text = value, Mode = mode, Index = index, Pool = current });
+                bool late = numbered.TryGetValue(current.Hook, out var released) && index >= released;
+                current.Lines.Add(new Line { Speaker = key, Text = value, Mode = mode, Index = late ? index - released : index, Late = late, Pool = current });
             }
+            foreach (var pair in numbered)
+                if ((counts.TryGetValue(pair.Key, out var have) ? have : 0) < pair.Value) problems.Add($"numbered: {pair.Key} {pair.Value}: only {have} lines (a released line is gone)");
             return new ShopVoice(pools, problems);
         }
 
@@ -215,9 +258,11 @@ namespace Ygo.Engine.Campaign
         /// Kit's hello, pull, box and prize lines; <see cref="DetailMax"/> for the rest), empty pools, and circuits with no
         /// shelf: pool. Another file in this format (the alley's voice, Moth's van) passes its own <paramref name="knownHooks"/>:
         /// then its hooks are checked by it, the alley's placeholders (<see cref="BackAlley.Placeholders"/>) and the speaker
-        /// "opponent" (the CPU you just played) are allowed, and no shelf: pools are expected.
+        /// "opponent" (the CPU you just played) are allowed, and no shelf: pools are expected. <paramref name="isSecret"/>: whether an
+        /// id is a secret's; null: secret ids aren't checked.
         /// </summary>
-        public List<string> Problems(IEnumerable<Personality> roster, IEnumerable<string> sceneIds, Circuits circuits, Func<string, bool>? knownHooks = null)
+        public List<string> Problems(IEnumerable<Personality> roster, IEnumerable<string> sceneIds, Circuits circuits,
+            Func<string, bool>? knownHooks = null, Func<string, bool>? isSecret = null)
         {
             var problems = new List<string>(_parseProblems);
             var ids = new HashSet<string>(roster.Select(p => p.Id));
@@ -234,6 +279,8 @@ namespace Ygo.Engine.Campaign
                 if (!known) problems.Add($"pool {hook}: unknown hook");
                 if (pool.Lines.Count == 0) problems.Add($"pool {hook}: no lines");
                 foreach (var s in pool.After.Concat(pool.Before).Where(s => !scenes.Contains(s))) problems.Add($"pool {hook}: unknown scene {s}");
+                if (isSecret != null)
+                    foreach (var s in pool.Found.Concat(pool.Unfound).Prepend(pool.Hint).Where(s => s.Length > 0 && !isSecret(s))) problems.Add($"pool {hook}: unknown secret {s}");
                 if (pool.Band.Length > 0 && !bands.Contains(pool.Band, StringComparer.OrdinalIgnoreCase)) problems.Add($"pool {hook}: unknown band {pool.Band}");
                 int max = IsFooterHook(hook) ? FooterMax : DetailMax;
                 foreach (var line in pool.Lines)
@@ -258,25 +305,25 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Appends another file's pools (campaign/shop-hours.txt into shop.txt's) and its parse problems. Its lines are numbered
-        /// after this voice's lines of the same hook, so heard keys never collide; <paramref name="other"/> is left unchanged.
+        /// after this voice's lines of the same hook, so heard keys never collide; late lines (numbered:) only after late ones, so
+        /// adding them moves no number; <paramref name="other"/> is left unchanged.
         /// </summary>
         public void Merge(ShopVoice other)
         {
             if (other == null || ReferenceEquals(other, this)) return;
             var counts = new Dictionary<string, int>();
-            foreach (var pool in _pools)
-                counts[pool.Hook] = (counts.TryGetValue(pool.Hook, out var n) ? n : 0) + pool.Lines.Count;
+            int Next(string series) => counts[series] = (counts.TryGetValue(series, out var n) ? n : 0) + 1;
+            foreach (var line in _pools.SelectMany(p => p.Lines)) Next(line.Series);
             foreach (var pool in other._pools)
             {
                 var copy = new Pool
                 {
                     Hook = pool.Hook, After = new List<string>(pool.After), Before = new List<string>(pool.Before), Band = pool.Band,
                     BandPlus = pool.BandPlus, Days = new List<int>(pool.Days), Slots = new List<string>(pool.Slots),
+                    Hint = pool.Hint, Found = new List<string>(pool.Found), Unfound = new List<string>(pool.Unfound),
                 };
-                int index = counts.TryGetValue(pool.Hook, out var n) ? n : 0;
                 foreach (var line in pool.Lines.OrderBy(l => l.Index))
-                    copy.Lines.Add(new Line { Speaker = line.Speaker, Text = line.Text, Mode = line.Mode, Index = index++, Pool = copy });
-                counts[pool.Hook] = index;
+                    copy.Lines.Add(new Line { Speaker = line.Speaker, Text = line.Text, Mode = line.Mode, Index = Next(line.Series) - 1, Late = line.Late, Pool = copy });
                 _pools.Add(copy);
             }
             _parseProblems.AddRange(other._parseProblems);
@@ -320,6 +367,11 @@ namespace Ygo.Engine.Campaign
                 if (line.Speaker != "-" && SpeakerIn != null && !SpeakerIn(line.Speaker)) return false;
             }
             if (pool.After.Any(s => !profile.Seen.Contains(s)) || pool.Before.Any(profile.Seen.Contains)) return false;
+            if (pool.Gated)
+            {
+                if (SecretFound == null || (pool.Hint.Length > 0 && SecretFound(pool.Hint))) return false;
+                if (pool.Found.Any(s => !SecretFound(s)) || pool.Unfound.Any(SecretFound)) return false;
+            }
             if (line.Mode.Length > 0 && (line.Mode == "era") != profile.EraLimited) return false;
             if (pool.Band.Length > 0)
             {
@@ -334,7 +386,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>A hook's lines in this save's fixed order (a shuffle seeded by the save's salt and the hook).</summary>
         private List<Line> Order(string hook, Profile profile)
         {
-            var lines = _pools.Where(p => p.Hook == hook).SelectMany(p => p.Lines).OrderBy(l => l.Index).ToList();
+            var lines = _pools.Where(p => p.Hook == hook).SelectMany(p => p.Lines).OrderBy(l => l.Late).ThenBy(l => l.Index).ToList();
             uint seed = Hash.Mix(profile.Collection.Salt, CardUnlocks.StableHash(hook), 0x5C0FFEEu);
             for (int i = lines.Count - 1; i > 0; i--)
             {
@@ -383,7 +435,7 @@ namespace Ygo.Engine.Campaign
                 if (order.Count == 0) continue;
                 var label = order.FirstOrDefault(l => l.Speaker == "-");
                 if (label != null) return Make(label, fill);
-                var line = order.FirstOrDefault(l => !profile.Seen.Contains(HeardKey(h, l.Index)));
+                var line = order.FirstOrDefault(l => !profile.Seen.Contains(l.Key));
                 bool unheard = line != null;
                 int n = profile.VoiceCounts.TryGetValue(h, out var c) ? c : 0;
                 line ??= order[n % order.Count];
@@ -394,7 +446,7 @@ namespace Ygo.Engine.Campaign
                     profile.Seen.Add("shop:" + KitHello);
                     return Make(hello, fill);
                 }
-                if (unheard) profile.Seen.Add(HeardKey(h, line.Index));
+                if (unheard) profile.Seen.Add(line.Key);
                 else profile.VoiceCounts[h] = n + 1;
                 return Make(line, fill);
             }

@@ -6,7 +6,7 @@ namespace YgoCampaign.Game
 {
     /// <summary>
     /// Developer mode. The developer panel (F12, the gear's "Free play tools": the matchup picker, Start Duel, Random,
-    /// Rematch, Replays, the Deck Editor, the decision list and log) exists only here. It's on with <c>-dev</c> (or
+    /// Rematch, Replays, the Deck Editor, Secrets, the decision list and log) exists only here. It's on with <c>-dev</c> (or
     /// <c>-devpanel</c>, which also opens the panel), in the Unity editor and development builds, and for the checks'
     /// flags (<c>-boardcheck</c> and the other <c>-*check</c>s, <c>-autoshot</c>, <c>-fxshots</c> ...). A normal launch has
     /// none of it: F12 does nothing and the gear doesn't offer it.
@@ -60,6 +60,38 @@ namespace YgoCampaign.Game
             if (DuelToolsLock() is not string why) return false;
             _view.AppendLog($"{tool} is off: {why.ToLowerInvariant()}. Finish or concede the duel first.");
             return true;
+        }
+
+        /// <summary>The developer panel's Secrets page, made the first time it opens (never in a normal launch).</summary>
+        private SecretsDevPage? _secretsPage;
+        private bool _pausedBeforeSecrets;
+
+        /// <summary>
+        /// The developer panel's Secrets button (JAK-60): the page that finds and forgets secrets. Developer mode only, never over a
+        /// campaign duel, a story scene or a lesson, and only with a campaign save. The duel under it waits until it closes.
+        /// </summary>
+        private void OpenSecretsPage()
+        {
+            if (!DeveloperMode || _secretsPage != null && _secretsPage.IsOpen) return;
+            // (-secretsmutant devlock: the lock off, so the check's row must fail.)
+            if (CampaignState.DebugSecretsMutant != "devlock" && DuelToolRefused("Secrets")) return;
+            if (_campaign.Profile == null)
+            {
+                _view.AppendLog("Secrets needs a campaign save: start a campaign first.");
+                return;
+            }
+            if (_secretsPage == null)
+            {
+                _secretsPage = gameObject.AddComponent<SecretsDevPage>();
+                _secretsPage.Closed += () => { _paused = _pausedBeforeSecrets; UpdateControls(); };
+                // The board's keys are the page's while it's open, as under the other screens.
+                var elsewhere = _view.KeysElsewhere;
+                _view.KeysElsewhere = () => _secretsPage.IsOpen || elsewhere?.Invoke() == true;
+            }
+            _pausedBeforeSecrets = _paused;
+            _paused = true;
+            UpdateControls();
+            _secretsPage.Open(_campaign);
         }
 
         /// <summary>F12 / the gear: the developer panel on or off (developer mode only).</summary>
