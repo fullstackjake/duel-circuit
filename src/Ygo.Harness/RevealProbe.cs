@@ -83,6 +83,8 @@ public static class RevealProbe
         public uint Position1;
         /// <summary>Test scripts by card code, in place of the card's own (checks only).</summary>
         public Dictionary<uint, string> Scripts = new();
+        /// <summary>--reveal-test: a card seat 0 chains as soon as it can (0: none).</summary>
+        public uint ChainWith;
         public string Policy = "first choice for every prompt (card selections: as many as allowed, in order)";
     }
 

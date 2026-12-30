@@ -17,8 +17,8 @@ namespace Ygo.Harness;
 /// core with `--reveal-probe`'s staging. Rows R1 to R17 (R16 and R17: tokens, JAK-129); a mutant turns one rule off to show
 /// that the rows which hold it fail: planbytes R1 R16, selbytes R1, nodrop R2 R12, shortrun R3 R16, selectfirst R4,
 /// earlytray R5, nofates R6, quiet R7, sharedlog R9 R16, plainzone R10, anyselection R11, probeagain R12, codematch R13,
-/// noendquiet R14, leakorigin R15, anycreated R15, notokens R15 R16 R17, tokentoss R17. Exits non-zero when a row fails (so a
-/// mutant run exits non-zero; its last line says whether exactly the named rows failed).
+/// noendquiet R14, leakorigin R15, anycreated R15, notokens R15 R16 R17, tokentoss R17, tokenstop R17, tokenmill R17. Exits
+/// non-zero when a row fails (so a mutant run exits non-zero; its last line says whether exactly the named rows failed).
 /// </summary>
 public static class RevealTest
 {
@@ -43,7 +43,7 @@ public static class RevealTest
         ["selectfirst"] = new[] { "R4" }, ["earlytray"] = new[] { "R5" }, ["nofates"] = new[] { "R6" }, ["quiet"] = new[] { "R7" },
         ["sharedlog"] = new[] { "R9", "R16" }, ["plainzone"] = new[] { "R10" }, ["anyselection"] = new[] { "R11" }, ["probeagain"] = new[] { "R12" },
         ["codematch"] = new[] { "R13" }, ["noendquiet"] = new[] { "R14" }, ["leakorigin"] = new[] { "R15" }, ["anycreated"] = new[] { "R15" },
-        ["notokens"] = new[] { "R15", "R16", "R17" }, ["tokentoss"] = new[] { "R17" },
+        ["notokens"] = new[] { "R15", "R16", "R17" }, ["tokentoss"] = new[] { "R17" }, ["tokenstop"] = new[] { "R17" }, ["tokenmill"] = new[] { "R17" },
     };
 
     private static bool _verbose;
@@ -91,7 +91,7 @@ public static class RevealTest
             Row("R14", "a plan whose link ends with steps never asked closes quietly (PlansEndedEarly), no drop line", R14);
             Row("R15", "a form only names monsters the player can already see (PublicOrigin)", R15);
             Row("R16", "tokens get the form: as many entries as tokens, LandsIn, the plan's bytes equal the clicks', both probe paths agree", R16);
-            Row("R17", "a toss between a token run's prompts gives no form; before the first or after the last it does", R17);
+            Row("R17", "a token run with anything rolled, drawn or revealed after its first prompt gives no form, whatever the result", R17);
         }
         finally
         {
@@ -279,7 +279,11 @@ public static class RevealTest
             var ctx = _run.Ctx;
             switch (prompt)
             {
-                case ChainPrompt cp: return cp.Forced ? set.Choose(0) : Responses.NoChain();
+                case ChainPrompt cp:
+                {
+                    int with = _run.Case.ChainWith != 0 ? set.Choices.FindIndex(ch => ch.Card is CardRef r && r.Code == _run.Case.ChainWith) : -1;
+                    return with >= 0 ? set.Choose(with) : cp.Forced ? set.Choose(0) : Responses.NoChain();
+                }
                 case IdlePrompt ip: return Responses.Idle(ip.CanEndPhase ? IdleAction.ToEndPhase : IdleAction.ToBattlePhase);
                 case BattlePrompt bp: return Responses.LeaveBattle(bp);
                 case PlacePrompt pp when !pp.DisableField:
@@ -1122,17 +1126,35 @@ public static class RevealTest
         return c;
     }
 
+    private const uint StrayLambs = 60764581, HippoCarnival = 18027138, JarOfGreed = 83968380;
+
+    /// <summary>The generic staging with <paramref name="link1"/> activated from the hand and <paramref name="link2"/> chained to it (a Trap: Set beforehand).</summary>
+    private static Case Chained(uint link1, uint link2)
+    {
+        var c = Survey(link1);
+        c.ChainWith = link2;
+        bool trap = (_data.Get(link2)!.Type & CardType.Trap) != 0;
+        c.Placed.Add(new PlacedCard(0, link2, trap ? Location.SZone : Location.Hand, trap ? 0u : 1u, Position.FaceDownDefense));
+        return c;
+    }
+
     private const uint Sheep = Scapegoat + 1; // the first of the four Sheep Tokens (73915052 to 73915055)
 
     private static (bool, string) R16()
     {
         const uint attack = Position.FaceUpAttack, defense = Position.FaceUpDefense, faceUp = attack | defense;
+        static (uint, uint, uint)[] Sheeps() => Enumerable.Range(0, 4).Select(i => (Sheep + (uint)i, 0u, defense)).ToArray();
         var bad = new List<string>();
         var notes = new List<string>();
         var cases = new (string name, Case c, (uint code, uint positions, uint landsIn)[] want, int[] free)[]
         {
-            ("Scapegoat", Survey(Scapegoat), Enumerable.Range(0, 4).Select(i => (Sheep + (uint)i, 0u, defense)).ToArray(), new[] { 1, 2, 3, 4 }),
+            ("Scapegoat", Survey(Scapegoat), Sheeps(), new[] { 1, 2, 3, 4 }),
             ("Phantasmal Martyrs", Survey(PhantasmalMartyrs), Enumerable.Repeat((PhantasmalMartyrs + 1, 0u, attack), 3).ToArray(), new[] { 1, 2, 3, 4 }),
+            ("Stray Lambs", Survey(StrayLambs), new[] { (StrayLambs + 1, 0u, defense), (StrayLambs + 2, 0u, defense) }, new[] { 1, 2, 3, 4 }),
+            ("Hippo Carnival", Survey(HippoCarnival), Enumerable.Range(1, 3).Select(i => (HippoCarnival + (uint)i, faceUp, 0u)).ToArray(), new[] { 1, 2, 3, 4 }),
+            // What another link of the chain draws, before or after the tokens' own link, is no matter.
+            ("Scapegoat chained to Pot of Greed (draws after it)", Chained(PotOfGreed, Scapegoat), Sheeps(), new[] { 1, 2, 3, 4 }),
+            ("Jar of Greed chained to Scapegoat (draws before it)", Chained(Scapegoat, JarOfGreed), Sheeps(), new[] { 1, 2, 3, 4 }),
             // A token that is asked its position, and a card that is no token, name no LandsIn.
             ("a mix (test script)", TokenMaker($"put({Sheep},POS_FACEUP_ATTACK) put({Sheep + 1},POS_FACEUP_DEFENSE) revive({Elf}) put({Sheep + 2},POS_FACEUP)"),
                 new[] { (Sheep, 0u, attack), (Sheep + 1, 0u, defense), (Elf, faceUp, 0u), (Sheep + 2, faceUp, 0u) }, new[] { 1, 2, 3, 4 }),
@@ -1168,6 +1190,8 @@ public static class RevealTest
             if (fast != 1 || slow != 1 || fell != 0 || differ != 0) bad.Add($"{name}: {fast} probe(s) on a scratch lane, {slow} on the replay path, {fell} fallback(s), {differ} disagreement(s) (want 1, 1, 0, 0)");
             if (form.Human.PlansCompleted != 1 || form.Human.PlansDropped != 0) bad.Add($"{name}: plans completed {form.Human.PlansCompleted}, dropped {form.Human.PlansDropped} ({form.Human.LastPlanDrop})");
             if (form.PresentedAfterForm != 0) bad.Add($"{name}: {form.PresentedAfterForm} prompt(s) shown after Confirm");
+            if (c.ChainWith != 0 && (!form.Grave0.Contains(c.Actor) || !form.Grave0.Contains(c.ChainWith) || form.Hand0.Count != (c.Actor == PotOfGreed ? 2 : 1)))
+                bad.Add($"{name}: the chain did not resolve as staged ({form.Hand0.Count} card(s) drawn)");
             foreach (var (entry, wish) in want.Zip(wishes.ByCode.Where(kv => kv.Value.Count > 0).SelectMany(kv => kv.Value.Select(v => (kv.Key, v.zone, v.pos)))))
                 if (!form.Zones0.Contains((wish.zone, wish.Key, entry.positions != 0 ? wish.pos : entry.landsIn))) bad.Add($"{name}: {Name(wish.Key)} is not in zone {wish.zone} in the position expected");
             var clicks = Play(c, new Options { Clicks = wishes, Lookahead = false });
@@ -1203,8 +1227,16 @@ public static class RevealTest
     private static (bool, string) R17()
     {
         var bad = new List<string>();
-        string first = $"put({Sheep},POS_FACEUP_DEFENSE)", second = $"put({Sheep + 1},POS_FACEUP_DEFENSE)";
-        const string coin = "Duel.TossCoin(tp,1)";
+        string first = $"put({Sheep},POS_FACEUP_DEFENSE)", second = $"put({Sheep + 1},POS_FACEUP_DEFENSE)", third = $"put({Sheep + 2},POS_FACEUP_DEFENSE)";
+        const string coin = "Duel.TossCoin(tp,1)", monster = "Duel.GetOperatedGroup():GetFirst():IsMonster()";
+        StagedRun Stage(string name, string body, int forms)
+        {
+            var run = Play(TokenMaker(body), new Options { UseForm = true });
+            bad.AddRange(run.Problems.Select(p => $"{name}: {p}"));
+            if (run.Human.ProbesRun == 0 || run.FormsSeen != forms) bad.Add($"{name}: {run.FormsSeen} form(s) (want {forms}), {run.Human.ProbesRun} probe(s)");
+            if (run.Human.PlansCompleted != forms || run.Human.PlansDropped != 0) bad.Add($"{name}: plans completed {run.Human.PlansCompleted}, dropped {run.Human.PlansDropped}");
+            return run;
+        }
         var cases = new (string name, string body, int forms)[]
         {
             ("a coin between two tokens", $"{first} {coin} {second}", 0),
@@ -1212,19 +1244,32 @@ public static class RevealTest
             ("a card picked at random between two tokens", $"{first} Duel.GetFieldGroup(tp,LOCATION_DECK,0):RandomSelect(tp,1) {second}", 0),
             ("the Deck shuffled between two tokens", $"{first} Duel.ShuffleDeck(tp) {second}", 0),
             ("a coin between a token and a monster from the GY", $"{first} {coin} revive({Elf})", 0),
+            ("a coin after the last token", $"{first} {second} {coin}", 0),
             ("a coin before the first token", $"{coin} {first} {second}", 1),
-            ("a coin after the last token", $"{first} {second} {coin}", 1),
+            // Runs without a token are as they were (the limit named at SummonLookahead.Probe).
             ("a coin between two monsters from the GY", $"revive({Elf}) {coin} revive({Gemini})", 1),
+            ("a coin after two monsters from the GY", $"revive({Elf}) revive({Gemini}) {coin}", 1),
         };
         foreach (var (name, body, forms) in cases)
         {
-            var run = Play(TokenMaker(body), new Options { UseForm = true });
-            bad.AddRange(run.Problems.Select(p => $"{name}: {p}"));
-            if (run.Human.ProbesRun == 0 || run.FormsSeen != forms) bad.Add($"{name}: {run.FormsSeen} form(s) (want {forms}), {run.Human.ProbesRun} probe(s)");
-            if (run.Human.PlansCompleted != forms || run.Human.PlansDropped != 0) bad.Add($"{name}: plans completed {run.Human.PlansCompleted}, dropped {run.Human.PlansDropped}");
+            var run = Stage(name, body, forms);
             if (run.Field0.Count != 3) bad.Add($"{name}: {run.Field0.Count} monsters on the field, want the Battle Ox and two more");
         }
-        return (bad.Count == 0, bad.Count == 0 ? string.Join("; ", cases.Select(c => $"{c.name}: {(c.forms == 0 ? "no form" : "a form")}")) : string.Join("; ", bad));
+        // One more token on one result only, staged with the same seed for each result: the answer must be the same, or it tells the result.
+        var hinges = new (string name, string before, string more)[]
+        {
+            ("a third token on a coin", $"{first} {second} local hit={coin}==COIN_HEADS", third),
+            ("a second token on the card milled", $"{first} Duel.DiscardDeck(tp,1,REASON_EFFECT) local hit={monster}", second),
+            ("a third token on the card drawn", $"{first} {second} Duel.Draw(tp,1,REASON_EFFECT) local hit={monster}", third),
+            ("a third token on the Deck's top card, revealed", $"{first} {second} Duel.ConfirmDecktop(tp,1) local hit=Duel.GetDecktopGroup(tp,1):GetFirst():IsMonster()", third),
+            ("a third token on a coin tossed after a question", $"{first} {second} Duel.SelectYesNo(tp,aux.Stringid(id,1)) local hit={coin}==COIN_HEADS", third),
+        };
+        foreach (var (name, before, more) in hinges)
+        {
+            int yes = Stage($"{name} (if)", $"{before} if hit then {more} end", 0).Field0.Count, no = Stage($"{name} (if not)", $"{before} if not hit then {more} end", 0).Field0.Count;
+            if (Math.Abs(yes - no) != 1) bad.Add($"{name}: {yes} and {no} monsters on the field: the two results were not both staged");
+        }
+        return (bad.Count == 0, bad.Count == 0 ? string.Join("; ", cases.Select(c => $"{c.name}: {(c.forms == 0 ? "no form" : "a form")}").Concat(hinges.Select(h => $"{h.name}: no form on either result"))) : string.Join("; ", bad));
     }
 
     // ---------------------------------------------------------------- R8

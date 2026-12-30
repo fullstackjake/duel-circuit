@@ -69,6 +69,8 @@ namespace Ygo.Engine.Interactive
         private const byte MsgTossCoin = 130, MsgTossDice = 131;
         /// <summary>MSG_RANDOM_SELECTED: the core picked cards at random.</summary>
         private const byte MsgRandomSelected = 81;
+        /// <summary>MSG_SWAP_GRAVE_DECK, MSG_REVERSE_DECK, MSG_DECK_TOP (it lies face-up) and MSG_CONFIRM_EXTRATOP.</summary>
+        private const byte MsgSwapGraveDeck = 35, MsgReverseDeck = 37, MsgDeckTop = 38, MsgConfirmExtratop = 42;
 
         /// <summary>
         /// Whether the player already knows a card that leaves this place (JAK-119 fix 6): a card of their own open reveal
@@ -90,6 +92,29 @@ namespace Ygo.Engine.Interactive
                 case Location.Removed: return own || faceUp;
                 case Location.Extra: case Location.MZone: case Location.SZone: return own || faceUp;
                 case 0: return HumanDuelist.DebugRevealMutant == "anycreated" || (isToken && HumanDuelist.DebugRevealMutant != "notokens");
+                default: return false;
+            }
+        }
+
+        /// <summary>
+        /// Whether a message tells something nobody could know before it (JAK-129): a coin, a die, a random pick, a shuffled
+        /// Deck, a draw, a revealed card, or any card that leaves a Deck.
+        /// </summary>
+        private static bool Rolls(byte[] m)
+        {
+            switch (m[0])
+            {
+                case MsgTossCoin: case MsgTossDice: case MsgRandomSelected: case Msg.ShuffleDeck: return true;
+            }
+            if (HumanDuelist.DebugRevealMutant == "tokenmill") return false;
+            switch (m[0])
+            {
+                case Msg.Draw: case Msg.ConfirmDecktop: case Msg.ConfirmCards: case MsgSwapGraveDeck: case MsgReverseDeck: case MsgDeckTop: case MsgConfirmExtratop: return true;
+                case Msg.Move:
+                {
+                    var r = new MessageReader(m, 1);
+                    return (r.LocInfo(r.U32()).Location & 0x7f) == Location.Deck;
+                }
                 default: return false;
             }
         }
@@ -120,9 +145,14 @@ namespace Ygo.Engine.Interactive
         /// position masks, the free zones, and the predicted fates of the tray's other cards (from a rollout with the duel's
         /// own RNG). Each monster must already be public when the form opens (<see cref="PublicOrigin"/>, else no run);
         /// the masks and zones follow from public card data and the visible field; fates are dropped when the rollout
-        /// tossed a coin or a die. A run with a token in it is no run at all when the core rolled anything between its
-        /// prompts (JAK-129): how many tokens come could hang on it. The order the core asks in is not shown (tray order is
-        /// used when every monster is from the tray).</para>
+        /// tossed a coin or a die. The order the core asks in is not shown (tray order is used when every monster is from
+        /// the tray).</para>
+        /// <para>Tokens (JAK-129): how many come could hang on a coin or on the next card of the Deck, and then the form, or
+        /// its absence, would tell the result early. So a run with a token in it is played on to the end of its chain link,
+        /// and it is no run at all when anything was rolled or shown after its first prompt (<see cref="Rolls"/>).</para>
+        /// <para>Known limit, older than tokens: a run without a token is not checked this way. If a card summons monsters
+        /// from the GY, tosses a coin and then summons one more on heads only, the form (or how many monsters it lists) tells
+        /// the coin before it is tossed. A script's Duel.GetRandomNumber sends no message, so no run can be checked for it.</para>
         /// </summary>
         public static SummonRun? Probe(DuelRecipe recipe, ResponseLog answers, int player, int maxPrompts = 80)
         {
@@ -251,8 +281,7 @@ namespace Ygo.Engine.Interactive
             var runner = new DuelRunner(duel, seat, seat, HumanDuelist.DebugRevealMutant == "sharedlog" ? answers : null);
             int resolving = 0, solved = -1;
             bool capturing = false, random = false;
-            // The core rolled something since the run's last prompt; and between two of its prompts.
-            bool rolled = false, rolledInside = false;
+            bool started = false, rolled = false; // rolled: something was, from the run's first prompt to the end of its chain link
             RevealTray? watched = null;
             // The run's summons as the core moves them: code, where from, the index of the tray card it was (-1: none), and
             // the position it lands in.
@@ -276,8 +305,8 @@ namespace Ygo.Engine.Interactive
                         summons.Add((code, from, card?.Index ?? -1, to.Position));
                     }
                 }
-                if (m[0] == MsgTossCoin || m[0] == MsgTossDice) random = rolled = true;
-                else if (m[0] == MsgRandomSelected || m[0] == Msg.ShuffleDeck) rolled = true;
+                if (m[0] == MsgTossCoin || m[0] == MsgTossDice) random = true;
+                if (started && solved < 0 && Rolls(m)) rolled = true;
                 if (m[0] == Msg.ChainSolving) resolving = m[1];
                 else if (m[0] == Msg.ChainSolved) { solved = m[1]; inRun = false; }
                 else if (m[0] == Msg.ChainEnd) inRun = false;
@@ -305,7 +334,8 @@ namespace Ygo.Engine.Interactive
             var trayAtStart = openAtStart?.Cards.Where(c => c.Now == null).Select(c => (c.Code, c.Index)).ToList() ?? new List<(uint, int)>();
             watched = openAtStart;
             capturing = true;
-            random = rolled = false;
+            random = false;
+            started = true;
             // N of M: each candidate's tray card, by its place in the Deck (fix 1: every candidate must be one).
             var candidateTray = new List<int>();
 
@@ -364,7 +394,6 @@ namespace Ygo.Engine.Interactive
                     awaitingPosition = null;
                 }
                 if (answer == null) { prompts--; break; } // not part of the run: it ends here (this prompt stays unanswered)
-                rolledInside |= rolled; // only now: a toss after the run's last prompt changes nothing in it
 
                 s.Queued = answer;
                 s.QueuedFor = current;
@@ -385,6 +414,7 @@ namespace Ygo.Engine.Interactive
             // PublicOrigin). Each entry is tied to the core's MOVE of that card during the run; an entry with no move, or
             // from a hidden place, gives no form.
             var moves = summons.ToList();
+            bool holdsToken = false;
             foreach (var e in entries)
             {
                 int at = moves.FindIndex(m => m.code == e.Code);
@@ -393,8 +423,7 @@ namespace Ygo.Engine.Interactive
                 moves.RemoveAt(at);
                 bool token = IsToken(e.Code, cards);
                 if (!PublicOrigin(mv.from, player, mv.trayIndex >= 0, token)) return null;
-                // The number of tokens could come from the toss: the form would show its result before it happens.
-                if (token && rolledInside && HumanDuelist.DebugRevealMutant != "tokentoss") return null;
+                holdsToken |= token;
                 e.RevealIndex = mv.trayIndex;
                 if (token && e.Positions == 0) e.LandsIn = mv.landsIn;
             }
@@ -430,9 +459,10 @@ namespace Ygo.Engine.Interactive
             }
             foreach (var e in run.Entries) { e.Position = SummonForm.DefaultPosition(e.Positions); e.Zone = -1; }
 
-            // 6. Fates: play on to the link's end with first-legal answers for every seat.
-            if (openAtStart != null && solved < 0 && !runner.IsFinished)
+            // Plays on to the link's end with first-legal answers for every seat.
+            void PlayOn()
             {
+                if (solved >= 0 || runner.IsFinished) return;
                 var presenters = new[] { new PromptPresenter(ctx), new PromptPresenter(ctx) };
                 var fallback = new RandomDuelist("probe", 0, cards);
                 s.Policy = (p, attempt) => FirstLegal(p, attempt, presenters[p.Player & 1], fallback);
@@ -440,6 +470,20 @@ namespace Ygo.Engine.Interactive
                 for (int guard = 0; solved < 0 && s.Asked <= maxPrompts; guard++)
                     if (!runner.Step() || guard > 200_000) break;
             }
+
+            // 6. Tokens: no form when anything is rolled in the rest of the link, or when its end was not reached.
+            if (holdsToken && HumanDuelist.DebugRevealMutant != "tokentoss")
+            {
+                if (HumanDuelist.DebugRevealMutant != "tokenstop")
+                {
+                    PlayOn();
+                    if (solved < 0 && !runner.IsFinished) return null;
+                }
+                if (rolled) return null;
+            }
+
+            // 7. Fates.
+            if (openAtStart != null) PlayOn();
             // The predictions come from a rollout with the duel's own RNG: a coin or a die in it would tell the player a
             // result before it happens, so then there are none.
             if (openAtStart != null && solved == link && !random)
