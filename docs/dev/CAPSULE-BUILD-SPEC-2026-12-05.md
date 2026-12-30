@@ -572,7 +572,8 @@ Rules the signatures don't show:
   - A `stamp=` changed too, which reads as a sitting paid before a re-rate: par, packs, Gus and seats aren't compared.
   - `capsulemet` and `capsulerunmet` rewritten alike; a live duel turned back into its seat card.
   Only a save that had a sitting open under v0.3.0 or earlier (or a copy of one) has such lines. Dropping every unsigned sitting
-  would close all of these and cost an honest player the one they left open, against "old saves must load": the owner's call.
+  would close all of these and cost an honest player the one they left open, against "old saves must load". **Decided (owner,
+  2026-12-30): they keep loading.**
 - **Choices the spec left open.** The lap: Fisher-Yates over the usable pools (rated, not disabled) by
   `SeedRng(Hash.Mix(Hash.Mix(salt, Capsules.Salt, StableHash(box)), lap, 0x1A9))`; a draw takes the first pool of that
   order not drawn this lap and not on the shelf. Stars: `1 + 5 × (usable pools rated below) / usable`, 1-5. `Chance`:
