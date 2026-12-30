@@ -20,11 +20,12 @@ namespace YgoCampaign.Game
     /// the keys; the window's changes are dropped (<see cref="WindowSize.DebugIgnoreSets"/>) and read from what was asked for,
     /// but for one real launch (`-launchcheck -launchkeys`) that goes full screen and back by F11, and on a Mac by Option+Return.
     /// `-resmutant altenter | f11dead | mactwice`: each fails its own row (the Enter row, the F11 row, the "not a Mac" row);
-    /// `scrolltop | rowlost | bindpress`: Settings' own (JAK-221, <see cref="SettingsKeepRows"/>).
+    /// `scrolltop | rowlost | bindpress`: Settings' own (JAK-221, <see cref="SettingsKeepRows"/>);
+    /// `keypadbreak | keypadsubmit`: the keypad's Enter (JAK-222), its text box row and its row of every place.
     /// </summary>
     public sealed partial class DuelController
     {
-        private static readonly string[] ResolutionMutants = { "altenter", "f11dead", "mactwice", "altstuck", "scrolltop", "rowlost", "bindpress" };
+        private static readonly string[] ResolutionMutants = { "altenter", "f11dead", "mactwice", "altstuck", "scrolltop", "rowlost", "bindpress", "keypadbreak", "keypadsubmit" };
 
         /// <summary>Runs <paramref name="body"/> and what it yields; an exception anywhere in it is a FAIL and its end, never a hang.</summary>
         private static IEnumerator Guarded(string what, IEnumerator body, Action<string, bool> report)
@@ -192,19 +193,26 @@ namespace YgoCampaign.Game
         {
             IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
             var notes = new List<string>();
-            bool all = true;
+            var keypads = new List<string>(); // the keypad's Enter in the same places (JAK-222)
+            bool all = true, keypadAll = true;
             int hits = 0;
             Coroutine? pump = null;
             IEnumerator Pump(Action each) { while (true) { each(); yield return null; } }
             void Select(GameObject go) => EventSystem.current.SetSelectedGameObject(go);
             bool real = false; // a text box gets a key event from the system itself
-            IEnumerator Enter(bool alt, bool box)
+            IEnumerator Enter(bool alt, bool box, bool keypad = false)
             {
-                if (box && real) { WindowSize.DebugPostKey("\r", 36, alt); yield return Frames(8); yield break; }
+                if (box && real) { if (keypad) WindowSize.DebugPostKey("\u0003", 76, alt); else WindowSize.DebugPostKey("\r", 36, alt); yield return Frames(8); yield break; }
+                var key = keypad ? Key.NumpadEnter : Key.Enter;
                 if (alt) { InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftAlt)); yield return Frames(2); }
-                InputSystem.QueueStateEvent(keys, alt ? new KeyboardState(Key.LeftAlt, Key.Enter) : new KeyboardState(Key.Enter));
+                InputSystem.QueueStateEvent(keys, alt ? new KeyboardState(Key.LeftAlt, key) : new KeyboardState(key));
                 // (A test keyboard makes no IMGUI events, which is what a text box reads: the box is handed the one the key makes.)
-                if (box && field.isFocused) ((GameField)field).Take(new Event { type = EventType.KeyDown, keyCode = KeyCode.Return, modifiers = alt ? EventModifiers.Alt : EventModifiers.None });
+                var held = alt ? EventModifiers.Alt : EventModifiers.None;
+                if (box && field.isFocused)
+                {
+                    if (keypad) ((GameField)field).TakeAll(new Event { type = EventType.KeyDown, keyCode = KeyCode.KeypadEnter, modifiers = held }, new Event { type = EventType.KeyDown, character = '\u0003', modifiers = held });
+                    else ((GameField)field).Take(new Event { type = EventType.KeyDown, keyCode = KeyCode.Return, modifiers = held });
+                }
                 yield return Frames(3);
                 if (alt) { InputSystem.QueueStateEvent(keys, new KeyboardState(Key.LeftAlt)); yield return Frames(2); }
                 InputSystem.QueueStateEvent(keys, new KeyboardState());
@@ -224,6 +232,14 @@ namespace YgoCampaign.Game
                 bool plain = state() != s2;
                 close();
                 yield return Frames(3);
+                yield return open();
+                string s3 = state();
+                yield return Enter(false, box, keypad: true);
+                bool pressed = state() != s3;
+                close();
+                yield return Frames(3);
+                keypadAll &= pressed;
+                keypads.Add($"{name}: {(pressed ? "taken" : "NOTHING")}");
                 all &= !took && plain;
                 notes.Add($"{name}: Alt+Enter {(took ? "TAKEN" : "nothing")}, Enter {(plain ? "taken" : "NOTHING")}");
             }
@@ -272,8 +288,30 @@ namespace YgoCampaign.Game
             notes.Add($"a text box, Alt+keypad Enter: {(pad ? "nothing" : $"TAKEN (text {field.text.Length} long, typing {field.isFocused}, submits {entered() - before})")}");
             field.DeactivateInputField();
             Select(null!);
-            field.SetTextWithoutNotify("");
             yield return Frames(3);
+
+            // The same key without Alt: the box submits once and ends, its text as it was, as the main Enter leaves it (JAK-222).
+            var ends = new List<string>();
+            foreach (bool keypad in new[] { false, true })
+            {
+                field.SetTextWithoutNotify("abc");
+                Select(field.gameObject);
+                field.ActivateInputField();
+                yield return Frames(4);
+                before = entered();
+                // (Handed over, the events come alone: a test keyboard's Enter a frame later would open the box again.)
+                if (real) yield return Enter(false, box: true, keypad);
+                else if (keypad) ((GameField)field).TakeAll(new Event { type = EventType.KeyDown, keyCode = KeyCode.KeypadEnter }, new Event { type = EventType.KeyDown, character = '\u0003' });
+                else ((GameField)field).TakeAll(new Event { type = EventType.KeyDown, keyCode = KeyCode.Return }, new Event { type = EventType.KeyDown, character = '\n' });
+                yield return Frames(4);
+                ends.Add($"text \"{field.text.Replace("\n", "\\n")}\", {entered() - before} submit, typing {field.isFocused}");
+                field.DeactivateInputField();
+                Select(null!);
+                yield return Frames(3);
+            }
+            field.SetTextWithoutNotify("");
+            report($"6. the keypad's Enter leaves a text box as the main Enter does, with no line break (JAK-222; {(real ? "macOS key events through the app's own queue" : "events HANDED to the box, not through its queue")}): Enter {ends[0]}; keypad {ends[1]}",
+                ends[0] == "text \"abc\", 1 submit, typing False" && ends[1] == ends[0]);
 
             IEnumerator OpenAbout()
             {
@@ -320,7 +358,7 @@ namespace YgoCampaign.Game
             AlbumScreen.DebugSkipCoverMoment = AlbumScreen.DebugHoldStamps = AlbumScreen.DebugHoldSpreads = CampaignScreen.HoldRoadInvite = true;
             _campaign.Start(CampaignState.Starters[0]);
             void CloseAlbum() { _album.Close(); _campaignScreen.Close(); if (_menu.IsOpen) _menu.Close(); }
-            yield return Place("the Album (opens a set)", () => Then(() => { _album.Open(); _album.DebugSwitchTab(AlbumScreen.Tab.Sets); }, 20), () => (_album.DebugOpenSet?.Set.Info.Code ?? "none"), CloseAlbum);
+            yield return Place("the Album (opens a set)", () => Then(() => { _album.Open(); _album.DebugSwitchTab(AlbumScreen.Tab.Sets); if (_album.DebugOpenSet != null) _album.DebugCloseSet(); }, 20), () => (_album.DebugOpenSet?.Set.Info.Code ?? "none"), CloseAlbum);
             AlbumScreen.DebugSkipCoverMoment = cover; AlbumScreen.DebugHoldStamps = stamps; AlbumScreen.DebugHoldSpreads = spreads; CampaignScreen.HoldRoadInvite = invite;
 
             canvas.parent.gameObject.SetActive(true);
@@ -399,6 +437,7 @@ namespace YgoCampaign.Game
             WindowSize.DebugClearPending();
 
             report($"6. Alt+Enter is not Enter, in {notes.Count} places: {string.Join("; ", notes)}; and back from another window: {string.Join("; ", backs)}", all && never && notes.Count == 14 && backs.Count == 8);
+            report($"6. the keypad's Enter confirms in the same {keypads.Count} places as the main one (JAK-222): {string.Join("; ", keypads)}", keypadAll && keypads.Count == 13);
             report($"6. back from another window the keys work at once: {string.Join("; ", lives)}", alive && lives.Count == 8);
         }
 
