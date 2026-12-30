@@ -62,6 +62,7 @@ Before finishing a change, run the checks that cover it (none may report a failu
 - `--arbitrage` for anything touching DP/economy (0 DP-positive)
 - `--champions-test` for New Game+ and `ngplus:` lines in `campaign/circuits.txt` (the Champion's Circuit)
 - `--career-test` for the Scorebook (`campaign/accomplishments.txt`, `Accomplishments.cs`, `CareerStats.cs`, `DuelStats.cs`)
+- `--secrets-test`, `--arbitrage --only Secrets` for the secrets (`campaign/accomplishments.txt`'s hidden entries, `Secrets.cs`, `Accomplishments.cs`, `DuelTally.cs`); `-secretscheck` plus each `-secretsmutant` of the rows touched
 - `--calendar-test`, `--arbitrage --only Calendar` for the week calendar and its challenges (`campaign/calendar.txt`, `GameCalendar.cs`, `CalendarSchedule.cs`)
 - `--daytime-test`, `--arbitrage --only Daytime` for the parts of the day (`campaign/daytime.txt`, `campaign/shop-hours.txt`, `Daytime.cs`, `DaytimeSchedule.cs`, `LastCall.cs`, `Overtime.cs`, `GameCalendar.cs`'s slots and First Light)
 - `--weekend-test`, `--arbitrage --only Weekend` for the Weekend Cup (`campaign/weekend.txt`, `WeekendCup.cs`, `WeekendSchedule.cs`, `Swiss.cs`)

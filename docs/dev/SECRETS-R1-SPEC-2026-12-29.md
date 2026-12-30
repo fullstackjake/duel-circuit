@@ -702,7 +702,7 @@ knows `DuelController.TableContext`. `--arbitrage --only Secrets` has a control 
 - Debug reads for the check: `CampaignState.DebugSecretSignature`, `DebugSecretBaseCode`, `DebugSecretVoice`, `DebugLastContext`;
   `CampaignScenes.DebugSealCountText`, `DebugSeal`, `DebugFacts`, `LastResults.FinisherEcho`.
 - `-secretsmutant merge` now fails row 2 alone. New mutants: `unbindsig`, `unbindbase`, `unbindvoice` (row 10), `unbindkeep` (row 4),
-  `echo` (row 13), `overlap` (row 7), `roadname` (row 9), `context` (row 11), `capsulename` (row 12), `turncap` (row 14). 22 mutants in all.
+  `echo` (row 13), `overlap` (row 7), `roadname` (row 9), `context` (row 11), `capsulename` (row 12), `turncap` (row 14). 21 mutants in all.
 - New rows: 10 bindings on a reloaded save, 11 the real `CareerContext` of a circuit, guest, guest tag and tag cup duel, 12 the Time Capsule
   result line, 13 the finisher chip, 14 a turn-cap win (no seal, no card). `context`, `turncap` and `overlap` change what the check feeds in,
   not game code: the engine's turn-cap rule is proved by `--secrets-test`, not by row 14.
