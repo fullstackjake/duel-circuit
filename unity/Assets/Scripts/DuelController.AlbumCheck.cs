@@ -73,6 +73,9 @@ namespace YgoCampaign.Game
                 // `-albummutant widthonly` (JAK-210): a slab's label rows fitted by their width alone, so a line too tall is dropped.
                 CardText.DebugWidthOnly = AlbumMutant == "widthonly";
                 if (CardText.DebugWidthOnly) Debug.Log("album check: MUTANT \"widthonly\" (a slab's label rows fitted by width alone)");
+                // `-albummutant oldclock` (JAK-227): the Album's moments on the real clock, so a long frame skips them.
+                AlbumScreen.DebugOldClock = AlbumMutant == "oldclock";
+                if (AlbumScreen.DebugOldClock) Debug.Log("album check: MUTANT \"oldclock\" (the Album's moments run on the real clock)");
                 if (AlbumMutant == "oldquote") Debug.Log("album check: MUTANT \"oldquote\" (the Find in packs rows expect the shelf price under the set's sink)");
             }
             yield return new WaitForSecondsRealtime(1.5f);
@@ -125,6 +128,15 @@ namespace YgoCampaign.Game
                 yield break;
             }
             var keys = InputSystem.AddDevice<Keyboard>("AlbumCheckKeys");
+            // `-coverrowsonly`: only the JAK-41 rows (covers, stamps, the closed cover, Gus's page), then quit.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-coverrowsonly") >= 0)
+            {
+                yield return AlbumCoverCheck(folder, Report, keys);
+                Debug.Log($"album check: done, {bad} failed");
+                yield return new WaitForSecondsRealtime(0.5f);
+                Application.Quit();
+                yield break;
+            }
             IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
             IEnumerator Press(params Key[] held)
             {
@@ -2653,7 +2665,44 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(1.0f);
             Report($"…and lands by itself (running {album.DebugLanding}; gem-1 inked {album.DebugStampCells.FirstOrDefault(x => x.id == "gem-1").inked}), its line then (\"{album.DebugStatus}\")",
                 !album.DebugLanding && album.DebugStampCells.FirstOrDefault(x => x.id == "gem-1").inked && album.DebugStatus.StartsWith("Odile: Gem Mint, in your book."));
+            album.Close();
+            yield return Frames(2);
+
+            // ---- JAK-227: a long frame counted after a moment's clock started doesn't skip the moment --------------------------
+            // (Unity counts the open's own long frame in the next frame's time or in the one after: staged here every time.)
+            AlbumScreen.DebugNewSession();
+            Sounds.ClearLog();
+            _album.Open();
+            yield return null; // the cover's clock starts
+            System.Threading.Thread.Sleep(450);
+            yield return null; // counted here...
+            float late = Time.unscaledDeltaTime;
+            yield return null; // ...or here
+            late = Mathf.Max(late, Time.unscaledDeltaTime);
+            float stillShut = album.DebugClosedFrontScale;
+            int turnsEarly = Sounds.Log.Count(e => e.Name == "pageturn");
+            yield return new WaitForSecondsRealtime(1.0f);
+            int turnsIn = Sounds.Log.Count(e => e.Name == "pageturn");
+            Report($"a {late * 1000:0} ms frame just after the open doesn't skip the closed cover (front scale {stillShut:0.00}, `pageturn` x{turnsEarly}); it then swings open by itself (up {album.DebugClosedOpen}, `pageturn` x{turnsIn})",
+                late > 0.4f && stillShut > 0.99f && turnsEarly == 0 && !album.DebugClosedOpen && turnsIn == 1);
             AlbumScreen.DebugSkipCoverMoment = true;
+            album.Close();
+            yield return Frames(2);
+            profile.Stamps["cards-1000"].Landed = false;
+            Sounds.ClearLog();
+            _album.Open();
+            yield return null; // the landing's clock starts
+            System.Threading.Thread.Sleep(450);
+            yield return null;
+            late = Time.unscaledDeltaTime;
+            yield return null;
+            late = Mathf.Max(late, Time.unscaledDeltaTime);
+            bool stillLanding = album.DebugLanding;
+            int inkEarly = Sounds.Log.Count(e => e.Name == "stamp");
+            yield return new WaitForSecondsRealtime(0.8f);
+            int inks = Sounds.Log.Count(e => e.Name == "stamp"), rings = Sounds.Log.Count(e => e.Name == "rare");
+            Report($"…nor a stamp's landing (still landing {stillLanding}, `stamp` x{inkEarly} by then); it lands by itself with its sounds once each (running {album.DebugLanding}, `stamp` x{inks}, chime x{rings}, inked {album.DebugStampCells.FirstOrDefault(x => x.id == "cards-1000").inked})",
+                late > 0.4f && stillLanding && inkEarly == 0 && !album.DebugLanding && inks == 1 && rings == 1 && album.DebugStampCells.FirstOrDefault(x => x.id == "cards-1000").inked);
             album.Close();
             yield return Frames(2);
 

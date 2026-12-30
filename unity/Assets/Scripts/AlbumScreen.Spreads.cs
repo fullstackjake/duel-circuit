@@ -448,7 +448,7 @@ namespace YgoCampaign.Game
                     _spLandRest = _spLandStamp.anchoredPosition;
                     _spLandPool = pool;
                     _spLandGroup = group;
-                    PoseSpreadStamp(_spLandT0 < 0 ? 0 : Time.unscaledTime - _spLandT0);
+                    PoseSpreadStamp(_spLandT0 < 0 ? 0 : MomentNow - _spLandT0);
                 }
             }
         }
@@ -849,8 +849,8 @@ namespace YgoCampaign.Game
         {
             if (_spLandFor == null) return;
             if (_spLandT0 < 0 && Time.frameCount <= _spLandFrame) return;
-            if (_spLandT0 < 0) _spLandT0 = Time.unscaledTime;
-            float t = DebugLandAt ?? Time.unscaledTime - _spLandT0;
+            if (_spLandT0 < 0) _spLandT0 = MomentNow;
+            float t = DebugLandAt ?? MomentNow - _spLandT0;
             if (t >= 0.18f) SpreadContact();
             PoseSpreadStamp(t);
             if (t >= 0.3f) EndSpreadLanding();

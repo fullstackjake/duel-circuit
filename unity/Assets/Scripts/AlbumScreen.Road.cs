@@ -287,7 +287,7 @@ namespace YgoCampaign.Game
         private float SlipTime(int rank)
         {
             if (!_roadDelay.TryGetValue(rank, out var delay)) return -1;
-            float t = DebugRoadAt ?? (_roadT0 < 0 ? 0 : Time.unscaledTime - _roadT0);
+            float t = DebugRoadAt ?? (_roadT0 < 0 ? 0 : MomentNow - _roadT0);
             return t - delay;
         }
 
@@ -379,7 +379,7 @@ namespace YgoCampaign.Game
         {
             if (!RoadRevealing) return false;
             if (_roadFrame < Time.frameCount && AnyInputThisFrame()) { FinishRoadReveal(byInput: true); return true; }
-            if (_roadT0 < 0) { if (Time.frameCount <= _roadFrame) return false; _roadT0 = Time.unscaledTime; }
+            if (_roadT0 < 0) { if (Time.frameCount <= _roadFrame) return false; _roadT0 = MomentNow; }
             PoseRoad();
             return false;
         }
