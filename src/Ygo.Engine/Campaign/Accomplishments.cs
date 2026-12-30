@@ -886,17 +886,25 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>What only the loaded game can tell: character ids and card codes the data names that don't exist. Adds to Problems; returns the new ones.</summary>
         /// <remarks>A card is looked up by its code after renumbering, as the checks read it. With no card data loaded, pass <c>_ => true</c> for the
-        /// cards. A second call adds nothing.</remarks>
+        /// cards. <c>vs:alley-regular</c> is a duelist without a profile (<see cref="BackAlley.RegularId"/>), never a partner. A signature is asked of
+        /// the <see cref="Facts"/>, so set them first: while they know none, a <c>finisher:sig:</c> is only checked for its character.
+        /// A second call adds nothing.</remarks>
         public IReadOnlyList<string> CheckNames(Func<string, bool> characterExists, Func<uint, bool> cardExists)
         {
             var added = new List<string>();
+            bool signatures = Facts.Signatures().Any(c => c != 0);
             void Report(string problem)
             {
                 if (_problems.Contains(problem)) return;
                 _problems.Add(problem);
                 added.Add(problem);
             }
-            void Character(AccDef d, string where, string id) { if (!characterExists(id)) Report($"{d.Id}: {where}: no character {id}"); }
+            bool Character(AccDef d, string where, string id)
+            {
+                if (characterExists(id)) return true;
+                Report($"{d.Id}: {where}: no character {id}");
+                return false;
+            }
             void Card(AccDef d, string where, uint code) { if (!cardExists(CardRenumbers.Current.Map(code))) Report($"{d.Id}: {where}: no card {code}"); }
             foreach (var d in _all)
             {
@@ -904,14 +912,19 @@ namespace Ygo.Engine.Campaign
                 {
                     if (IdCheck(check, out var word, out var ids))
                     {
-                        if (word == "vs" || word == "partner") foreach (var id in ids) Character(d, check, id);
+                        // Every regular at an alley table or in an alley bracket sits as alley-regular.
+                        if (word == "vs" || word == "partner") foreach (var id in ids.Where(i => word != "vs" || i != BackAlley.RegularId)) Character(d, check, id);
                     }
                     else if (IsCardCheck(check))
                         foreach (var c in check.Substring(5).Split(',')) Card(d, check, uint.Parse(c, CultureInfo.InvariantCulture));
                     else if (check.StartsWith(FinisherPrefix, StringComparison.Ordinal))
                     {
                         var card = check.Substring(FinisherPrefix.Length);
-                        if (card.StartsWith("sig:", StringComparison.Ordinal)) Character(d, check, card.Substring(4));
+                        if (card.StartsWith("sig:", StringComparison.Ordinal))
+                        {
+                            var who = card.Substring(4);
+                            if (Character(d, check, who) && signatures && Facts.SignatureOf(who) == 0) Report($"{d.Id}: {check}: {who} has no signature card");
+                        }
                         else if (IsCardCode(card.Substring(5), out var code)) Card(d, check, code);
                     }
                     else if (check.StartsWith(UsedPrefix, StringComparison.Ordinal) && UsedCheck(check, out var used, out _, out _)) Card(d, check, used);

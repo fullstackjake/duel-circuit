@@ -64,7 +64,7 @@ either, so the two agree. Throwback's trigger needs no gate of its own: in 2005 
 | `event:<name>` | the screen event being raised | the `name` given to `Raise` | On an `event` entry only, and exactly one there |
 | `on:<day>[,<day>]` | today is one of these days | `IGameCalendar.Weekday`, 0 is Monday | False when the calendar is null or not `Running`. `NullCalendar.Weekday` is 0, so without that test every day would be a Monday |
 | `firsttry` (flag) | the first win of this match, with no loss before it | `LostRun == 0 && Reward?.FirstWin == true` | False with no reward (Road, Time Capsule) and in any rematch |
-| `scouted` (flag) | you opened the opponent's scouting report today | new `DuelContext.Scouted` (2.4) | A tag match: either opponent |
+| `scouted` (flag) | you opened the opponent's scouting report today | new `DuelContext.Scouted` (2.4) | A tag match: either opponent. No shipped entry uses that: `homework` has no `tag: yes`, so it is found one-on-one only (corrected 2026-12-30) |
 | `deckage` (number) | the shop's year minus the year of the newest card in your main deck | new `SecretFacts.FirstYear`, `ShopYear` | A card with no known year counts as this year (age 0). An empty deck fails, whatever the operator |
 | `decksigs` (number) | how many characters' signature cards are in your main or Extra Deck | new `SecretFacts.Signatures`, `DuelContext.ExtraDeck` | Base codes, each signature once. Copies don't add |
 | `tint:<id>` (reward) | a mat tint | `road.txt` | As `back:` |

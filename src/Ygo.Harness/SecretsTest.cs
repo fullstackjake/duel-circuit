@@ -2778,6 +2778,39 @@ public static class SecretsTest
             Check($"with no calendar: {string.Join(", ", got)} (want the bell and the lessons)", got.SequenceEqual(new[] { "ring-the-bell", "twice-on-purpose" }));
         }
 
+        // "day.duels" alone, with no "on:" beside it to need a calendar too: 0 duels today is only true where a day is running.
+        {
+            const string text = "acc: x | event | X\ntext: t\nneed: event:probe day.duels==0\npays: title:t\nhidden: note | place\nfind: few\ntitle: t | T\n";
+            foreach (var (what, calendar, want) in new (string, Func<Profile, IGameCalendar?>, int)[]
+                     {
+                         ("no calendar", _ => null, again),
+                         ("the null calendar", _ => NullCalendar.Instance, again),
+                         ("a stopped calendar on a Wednesday", _ => new StoppedCalendar(), again),
+                         ("a running one", p => env.On(p, 2), 1 - again),
+                     })
+            {
+                var probe = env.Parse(text);
+                var p = env.Camp.Save(0);
+                var c = calendar(p);
+                int finds = probe.Raise(p, "probe", c).Finds.Count;
+                Check($"day.duels==0 with no \"on:\", {what} ({(c == null ? "none" : $"running {c.Running}, {c.DuelsToday} duels today")}): {finds} finds (want {want})",
+                    probe.Problems.Count == 0 && finds == want && (c == null || c.DuelsToday == 0));
+            }
+        }
+
+        // The Scorebook's scene is the first accomplishment's, unless the third duel brought it already.
+        foreach (var (duels, scene) in new[] { (0, true), (2, true), (3, false), (40, false) })
+        {
+            var p = env.Camp.Save(0);
+            env.How("ring-the-bell").Ready(p);
+            if (duels > 0) p.Career.Totals["duels"] = duels;
+            bool nothing = p.Career.Earned.Count == 0;
+            var r = data.Raise(p, "bell", env.On(p, 0));
+            bool want = scene != (again == 1);
+            Check($"the first find of a save with {p.Career.Total("duels")} duels and nothing earned: events {string.Join(" ", r.Events)} (want the Scorebook's scene: {(want ? "yes, first" : "no")})",
+                nothing && r.Finds.Count == 1 && r.Events.Count(e => e == "scorebook") == (want ? 1 : 0) && (!want || r.Events[0] == "scorebook"));
+        }
+
         // A hundred times each, all four, beside the save as it was before.
         {
             var p = env.Camp.Save(0);
@@ -2837,6 +2870,23 @@ public static class SecretsTest
             bool early = data.Raise(fresh.P, "pickbought", fresh.C).Finds.Count > 0;
             Check($"the Pick bought on {GameCalendar.DayName(weekday)} after {duels} duel: {(late ? "found" : "not found")}; before it: {(early ? "found" : "not found")}", duels == 1 && weekday == 0 && !late && early);
         }
+    }
+
+    /// <summary>A calendar that isn't running, on a day that isn't a new save's Monday.</summary>
+    private sealed class StoppedCalendar : IGameCalendar
+    {
+        public bool Running => false;
+        public int Day => 9;
+        public int Week => 1;
+        public int Weekday => 2;
+        public int DuelsToday => 0;
+        public int DuelsThisWeek => 0;
+        public string? DailyOffer => null;
+        public bool WeekliesOpen => false;
+        public int DailyMin => 0;
+        public int WeeklyMin => 0;
+        public int WeekCap => 0;
+        public event Action<int, int>? DayStarted { add { } remove { } }
     }
 
     // ---------------- 16. week ----------------
@@ -3010,26 +3060,31 @@ public static class SecretsTest
         Console.WriteLine("\n 18. The names and numbers the data gives (JAK-230, R3 spec 3.2):");
         var people = env.Camp.Roster.Select(r => r.Id).ToHashSet();
         IReadOnlyList<string> Names(Accomplishments data) => data.CheckNames(people.Contains, c => env.Cards.Get(c) != null);
-        int want = Br("names") ? 0 : 1;
+        bool broken = Br("names");   // the broken rule: a fault is no problem, and a sound entry is one
         string Entry(string need, string pays = "title:t") => $"acc: x | duel | X\ntext: t\nneed: won{need}\npays: {pays}\nhidden: note | place\nfind: few\ntitle: t | T\n";
-        foreach (var (what, text, atLoad) in new[]
+        foreach (var (what, text, atLoad, faults) in new[]
                  {
-                     ("finisher:sig:nobody", Entry(" finisher:sig:nobody"), 0),
-                     ("keepsake:99999999:common", Entry("", "keepsake:99999999:common"), 0),
-                     ("endlp>=5 endlp<=1", Entry(" endlp>=5 endlp<=1"), 1),
-                     ("vs:vera,nobody", Entry(" vs:vera,nobody"), 0),
-                     ("partner:nobody", Entry(" partner:nobody"), 0),
-                     ("finisher:code:99999999", Entry(" finisher:code:99999999"), 0),
-                     ("usedorplayed:code:99999999>=1", Entry(" usedorplayed:code:99999999>=1"), 0),
-                     ("card:99999999", Entry(" own card:99999999"), 0),
+                     ("finisher:sig:nobody", Entry(" finisher:sig:nobody"), 0, 1),
+                     ("finisher:sig:kit, who has no signature card", Entry(" finisher:sig:kit"), 0, 1),
+                     ("finisher:sig:vera, who has one", Entry(" finisher:sig:vera"), 0, 0),
+                     ("vs:alley-regular, who has no profile", Entry(" vs:alley-regular"), 0, 0),
+                     ("partner:alley-regular, who is never one", Entry(" partner:alley-regular"), 0, 1),
+                     ("keepsake:99999999:common", Entry("", "keepsake:99999999:common"), 0, 1),
+                     ("endlp>=5 endlp<=1", Entry(" endlp>=5 endlp<=1"), 1, 1),
+                     ("vs:vera,nobody", Entry(" vs:vera,nobody"), 0, 1),
+                     ("partner:nobody", Entry(" partner:nobody"), 0, 1),
+                     ("finisher:code:99999999", Entry(" finisher:code:99999999"), 0, 1),
+                     ("usedorplayed:code:99999999>=1", Entry(" usedorplayed:code:99999999>=1"), 0, 1),
+                     ("card:99999999", Entry(" own card:99999999"), 0, 1),
                  })
         {
             var data = env.Parse(text);
             int parsed = data.Problems.Count;
             var added = Names(data);
             var again = Names(data);
+            int want = broken ? 1 - faults : faults;
             Check($"{what}: {parsed} problem at the load, {added.Count} more from the names, {data.Problems.Count} in all (want {want}), a second call {again.Count} more{Short(data.Problems.ToList(), 2)}",
-                data.Problems.Count == want && parsed == atLoad && added.Count == 1 - atLoad && added.All(data.Problems.Contains) && again.Count == 0);
+                data.Problems.Count == want && parsed == atLoad && added.Count == faults - atLoad && added.All(data.Problems.Contains) && again.Count == 0);
         }
         {
             // A fresh parse, so no other step's call is in its problems.

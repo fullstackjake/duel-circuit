@@ -2775,7 +2775,7 @@ public static class AlbumTest
             var allTimes = new List<double>();
             for (int i = 0; i < 9; i++) { sw.Restart(); foreach (var s in cat.All) AlbumSpreads.Match(big, s, idx, Ctx(big)); allTimes.Add(sw.Elapsed.TotalMilliseconds); }
             allTimes.Sort();
-            Check($"timing on {big.Collection.Total} copies: the Road matches in under 5 ms (median {ts[ts.Count / 2]:F2} ms, {pg.Filled} filled) and all 9 spreads in under 20 ms (median {allTimes[allTimes.Count / 2]:F1} ms)",
+            Check($"timing on {big.Collection.Total} copies: the Road matches in under 5 ms (median {ts[ts.Count / 2]:F2} ms, {pg.Filled} filled) and all {cat.All.Count} spreads in under 20 ms (median {allTimes[allTimes.Count / 2]:F1} ms)",
                 ts[ts.Count / 2] < 5 && pg.Complete && allTimes[allTimes.Count / 2] < 20);
         }
         Directory.Delete(tmp, true);
