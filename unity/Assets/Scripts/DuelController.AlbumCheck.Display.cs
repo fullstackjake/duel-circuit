@@ -78,6 +78,7 @@ namespace YgoCampaign.Game
             _album.Close();
             yield return null;
             yield return AlbumFrontSweepRows(folder, (what, ok) => report("JAK-43: " + what, ok));
+            yield return AlbumUnderCoverRow((what, ok) => report("JAK-43: " + what, ok));
             CardFoil.FixedLight = null;
         }
 
@@ -379,6 +380,54 @@ namespace YgoCampaign.Game
             for (int i = 0; i < 2; i++) yield return null;
         }
 
+        // ---- JAK-207: the sweep under the closed cover ------------------------------------------------------------------
+
+        /// <summary>
+        /// Under the closed cover the Front's sweep waits, and it runs once the cover has swung open. The cover gets 2 s of its
+        /// own clock (it takes 0.55; <see cref="AlbumUntil"/>), however many frames that is. `-albummutant sweepunder` (the
+        /// sweep doesn't wait), `stuckcover` (the cover never opens) and `noarrival` (no arrival sweep) must fail it.
+        /// </summary>
+        private IEnumerator AlbumUnderCoverRow(Action<string, bool> report)
+        {
+            var album = _album;
+            AlbumScreen.DebugNewSession();
+            AlbumScreen.DebugSkipCoverMoment = false;
+            album.Open();
+            for (int i = 0; i < 3; i++) yield return null;
+            bool cover = album.DebugCoverShown, waiting = album.DebugSweepPending, opened = false;
+            int under = CardFoil.AlbumSweeps, running;
+            string words;
+            if (AlbumOldWaits)
+            {
+                for (int i = 0; i < 120 && album.DebugCoverShown; i++) yield return null;
+                opened = !album.DebugCoverShown;
+                for (int i = 0; i < 3; i++) yield return null;
+                running = CardFoil.AlbumSweeps;
+                words = opened ? "it's open" : "it's open: STILL SHUT after 120 frames";
+            }
+            else
+            {
+                double took = 0;
+                yield return AlbumUntil(() =>
+                {
+                    if (!album.DebugCoverShown) return true;
+                    under = Math.Max(under, CardFoil.AlbumSweeps); // (all the while it's shut)
+                    return false;
+                }, 2, (ok, s) => { opened = ok; took = s; });
+                if (opened) yield return AlbumUntil(() => !album.DebugSweepPending, 1);
+                running = CardFoil.AlbumSweeps;
+                // Still running three frames on, unless those were long enough for a sweep to end (0.48 s).
+                float from = Time.unscaledTime;
+                for (int i = 0; i < 3; i++) yield return null;
+                if (Time.unscaledTime - from < 0.45f) running = CardFoil.AlbumSweeps;
+                words = opened ? $"it's open, {took:0.00} s on" : $"it's open: THE COVER NEVER OPENED in 2 s of its own clock ({took:0.0} s)";
+            }
+            report($"under the closed cover ({cover}) the Front's sweep waits ({waiting}, {under} running) and runs once {words} ({running} running)",
+                cover && waiting && under == 0 && opened && running > 0);
+            AlbumScreen.DebugSkipCoverMoment = true;
+            album.Close();
+            for (int i = 0; i < 2; i++) yield return null;
+        }
     }
 }
 #endif

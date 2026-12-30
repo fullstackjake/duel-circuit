@@ -77,13 +77,15 @@ namespace YgoCampaign.Game
                 AlbumScreen.DebugOldClock = AlbumMutant == "oldclock";
                 if (AlbumScreen.DebugOldClock) Debug.Log("album check: MUTANT \"oldclock\" (the Album's moments run on the real clock)");
                 // JAK-205, JAK-206, JAK-207 (DuelController.AlbumCheck.Display): the waits as first built, a cover slow to draw, one
-                // that jerks, no arrival sweep, a late one.
+                // that jerks, no arrival sweep, a late one, a sweep that doesn't wait for the closed cover, a cover that never opens.
                 AlbumScreen.DebugNoArrivalSweep = AlbumMutant == "noarrival";
+                AlbumScreen.DebugSweepUnderCover = AlbumMutant == "sweepunder";
+                AlbumScreen.DebugStuckCover = AlbumMutant == "stuckcover";
                 AlbumScreen.DebugSweepLate = AlbumMutant == "latesweep" ? 0.2f : 0;
                 var display = AlbumMutant switch
                 {
                     "oldwaits" => "the display rows' waits as first built", "slowcover" => "the worn cover drawn 600 times over", "jerkycover" => "40 ms lost four times a second under the worn cover",
-                    "noarrival" => "no arrival sweep", "latesweep" => "the arrival sweep sets off 0.2 s late", _ => "",
+                    "noarrival" => "no arrival sweep", "latesweep" => "the arrival sweep sets off 0.2 s late", "sweepunder" => "the sweep doesn't wait for the closed cover", "stuckcover" => "the closed cover never opens", _ => "",
                 };
                 if (display.Length > 0) Debug.Log($"album check: MUTANT \"{AlbumMutant}\" ({display})");
                 if (AlbumMutant == "oldquote") Debug.Log("album check: MUTANT \"oldquote\" (the Find in packs rows expect the shelf price under the set's sink)");
@@ -1354,7 +1356,7 @@ namespace YgoCampaign.Game
             // A redraw mid-sweep (the wishlist star) keeps the sweep running and doesn't start it again.
             yield return new WaitForSecondsRealtime(1.0f);
             yield return Press(Key.E);
-            for (int i = 0; i < 60 && album.DebugTurning; i++) yield return null;
+            yield return AlbumUntil(() => !album.DebugTurning, 2);
             yield return new WaitForSecondsRealtime(0.1f);
             int sweepsMid = album.DebugSweeps, liveMid = CardFoil.AlbumSweeps;
             yield return Press(Key.W);
@@ -1590,22 +1592,7 @@ namespace YgoCampaign.Game
             }
             // ---- The Front tab sweeps on arrival too: the showcase and the hero, the stands; it waits for the closed cover -------
             yield return AlbumFrontSweepRows(folder, Report);
-            {
-                // The closed cover: the sweep waits under it and runs once it's open.
-                AlbumScreen.DebugNewSession();
-                AlbumScreen.DebugSkipCoverMoment = false;
-                album.Open();
-                yield return Frames(3);
-                bool cover = album.DebugCoverShown, waiting = album.DebugSweepPending;
-                int sweepsUnder = CardFoil.AlbumSweeps;
-                for (int i = 0; i < 120 && album.DebugCoverShown; i++) yield return null;
-                yield return Frames(3);
-                Report($"under the closed cover ({cover}) the Front's sweep waits ({waiting}, {sweepsUnder} running) and runs once it's open ({CardFoil.AlbumSweeps} running)",
-                    cover && waiting && sweepsUnder == 0 && CardFoil.AlbumSweeps > 0);
-                AlbumScreen.DebugSkipCoverMoment = true;
-                album.Close();
-                yield return Frames(2);
-            }
+            yield return AlbumUnderCoverRow(Report);
             CardFoil.FixedLight = null;
             // ---- Another save in the same run reads its own view (never the last save's) ---------------------------------------
             {
@@ -2239,21 +2226,21 @@ namespace YgoCampaign.Game
             // Frame time: the case spread and the shelf spread idle, then turns between them.
             {
                 var times = new List<float>();
-                IEnumerator Sample(int n) { for (int i = 0; i < n; i++) { yield return null; times.Add(Time.unscaledDeltaTime * 1000); } }
+                IEnumerator Sample(float seconds) { float from = Time.realtimeSinceStartup; do { yield return null; times.Add(Time.unscaledDeltaTime * 1000); } while (Time.realtimeSinceStartup - from < seconds); }
                 string Stats(List<float> t) { var o = t.OrderBy(x => x).ToList(); return $"p50 {o[o.Count / 2]:0.0} ms, p95 {o[(int)(o.Count * 0.95f)]:0.0} ms, max {o.Last():0.0} ms over {o.Count} frames"; }
-                yield return Sample(120);
+                yield return Sample(2);
                 var caseIdle = Stats(times);
                 times.Clear();
                 album.DebugFrontJump(album.DebugShelfSpread);
                 yield return Frames(5);
-                yield return Sample(120);
+                yield return Sample(2);
                 var shelfIdle = Stats(times);
                 times.Clear();
                 FxSettings.ReducedMotionOverride = false;
                 for (int i = 0; i < 10; i++)
                 {
                     yield return Press(i % 2 == 0 ? Key.E : Key.Q);
-                    yield return Sample(14);
+                    yield return Sample(0.23f); // (a turn takes 0.2 s)
                 }
                 FxSettings.ReducedMotionOverride = null;
                 var turns = Stats(times);
@@ -3272,7 +3259,7 @@ namespace YgoCampaign.Game
             Sounds.ClearLog();
             AlbumScreen.DebugLandAt = 0.1f; // the landing held 0.1 s in (before the contact) for the mid-landing look
             InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Enter));
-            for (int i = 0; i < 20 && !album.DebugSpreadLanding; i++) yield return null;
+            yield return AlbumUntil(() => album.DebugSpreadLanding, 1);
             InputSystem.QueueStateEvent(keys, new KeyboardState());
             yield return Frames(3);
             bool landing = album.DebugSpreadLanding;
@@ -3722,7 +3709,7 @@ namespace YgoCampaign.Game
             Sounds.ClearLog();
             AlbumScreen.DebugLandAt = 0.2f; // past the contact (`stamp` heard), before the burst
             album.DebugOpenSpread("first-pages");
-            for (int i = 0; i < 20 && Sounds.Log.Count(e => e.Name == "stamp") == 0; i++) yield return null;
+            yield return AlbumUntil(() => Sounds.Log.Any(e => e.Name == "stamp"), 1);
             int stampsBeforeClose = Sounds.Log.Count(e => e.Name == "stamp");
             closedAt = Time.unscaledTime;
             album.Close();

@@ -655,8 +655,12 @@ namespace YgoCampaign.Game
 
         private bool _closedSwung;
 
+        /// <summary>For `-albummutant stuckcover` (JAK-207): the closed cover never opens by itself.</summary>
+        internal static bool DebugStuckCover;
+
         private void AnimateClosed()
         {
+            if (DebugStuckCover) return;
             // The clock starts the frame after the one that opened it; a long frame counted later can't skip it (MomentNow).
             if (_closedStart < 0) { if (Time.frameCount <= _closedFrame) return; _closedStart = MomentNow; }
             float t = MomentNow - _closedStart;
