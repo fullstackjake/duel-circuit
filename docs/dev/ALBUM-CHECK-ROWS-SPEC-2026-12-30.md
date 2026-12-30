@@ -8,7 +8,7 @@ Measured on the Mac mini (Apple M4), 1280x720.
 
 | Row | Cause |
 |---|---|
-| JAK-205, frame time under Tooled Leather | It timed the gap between frames, which is the display's pace: 4.2 ms at 240 Hz, 16.7 ms with frames held to 60. The cover itself costs about 0.5 ms a frame. |
+| JAK-205, frame time under Tooled Leather | It timed the gap between frames, which is the display's pace: 4.2 ms at 240 Hz, 16.7 ms with frames held to 60. The work in a whole frame is about 0.6 ms, the cover's share about 0.04 (from drawing it 600 times over). |
 | JAK-206, mid-sweep picture | It waited 0.33 s of real time. That is the edge of what can be seen: the weakest card's change is 21 at 280 ms into the sweep, 19 at 300, 3 at 320, 0.83 at 330, 0.15 at 340 and 0.008 at 360. The row wants more than 0.05, so one frame at 60 a second lost it. |
 | JAK-207, sweep under the closed cover | It waited 120 frames: 2 s at 60 frames a second, 0.5 s at 240. The cover takes 0.55 s. On the monitor at a real 240 Hz it failed 2 of 5 runs, "still shut after 120 frames". |
 
@@ -40,7 +40,7 @@ waiting sweep, a spread's landing and its `stamp`. The samples of the "frame tim
 |---|---|
 | `-displayrowsonly` | Only these rows, on their own save |
 | `-albumfps <n>` | The whole check at n frames a second (vSync off), whatever the monitor does |
-| `-albummutant oldwaits` | The rows as first built: the cost row fails at 60 frames a second, the closed cover's at 240 |
+| `-albummutant oldwaits` | The rows as first built: the cost row and the Cards picture fail at 60 frames a second, the closed cover's row at 240 |
 | `-albummutant slowcover` | The cover drawn 600 times over: the cost row fails |
 | `-albummutant jerkycover` | 40 ms lost four times a second: the cost row fails |
 | `-albummutant noarrival` | No arrival sweep: the sweep, picture and closed-cover rows fail |
@@ -54,6 +54,25 @@ waiting sweep, a spread's landing and its `stamp`. The samples of the "frame tim
 2. `-displayrowsonly`: 20 runs in a row at the display's pace, 20 at 60 and 20 at 240 frames a second.
 3. Each mutant 3 times.
 4. The full `-albumcheck`: Classic and `-palette ink`, 1280x720 and 1600x900, 0 FAIL.
+
+## Results (2026-12-30, final code, a fresh build, screen unlocked)
+
+An independent test pass ran these; the counts and ranges were taken again from the logs.
+
+| Row | At the monitor's 240 Hz | `-albumfps 240` | `-albumfps 60` |
+|---|---|---|---|
+| Cost (JAK-205): passes; 95% of the time in frames of at most | 20 of 20; 0.60-0.67 ms | 20 of 20; 0.60-0.62 ms | 20 of 20; 0.60-0.62 ms |
+| Cards picture (JAK-206): passes; least change, wants 10 | 20 of 20; 117.93-117.96 | 20 of 20; 117.93-117.96 | 20 of 20; 117.93-117.95 |
+| Front picture (JAK-206): passes; least change, wants 10 | 20 of 20; 132.20-132.21 | 20 of 20; 132.20-132.21 | 20 of 20; 132.18-132.19 |
+| Closed cover (JAK-207): passes; open after | 20 of 20; 0.49-0.55 s | 20 of 20; 0.54-0.55 s | 20 of 20; 0.52-0.53 s |
+
+- The cost was within budget on the first try in every passing run. Five runs beside 12 busy loops (load 9 to 17) read
+  0.60-0.61 ms. The loops used the processor only, not the graphics chip.
+- Each mutant failed its rows in 3 of 3 runs. `slowcover` read 26-28 ms and `jerkycover` 41.6, on all three tries.
+- Full `-albumcheck`: 471 ok, 0 FAIL in Classic and ink, at 1280x720 and 1600x900.
+- In the full check the Front picture has no plain card to compare (it prints "most -1.000"), as before this change;
+  `-displayrowsonly` has one.
+- Not tried: a locked screen or the monitor off, Windows, a busy graphics chip, the mutants in the full check.
 
 ## Frame-count waits in other checks (listed, not changed)
 
@@ -86,9 +105,11 @@ Not listed: `-padcheck`'s many waits of 10 to 40 frames for a menu, a focus or a
 
 Each was chosen with its default, so the work could go on.
 
-1. **Keep the art doc's 16.6 ms budget for a cover (recommended), or tighten it?** Kept. The cover costs about 0.5 ms, so a
-   cover twenty times dearer still passes. That was so before too. The row prints the real cost, so a change shows. A
-   tighter budget (say 4 ms) would guard more, and would need numbers from the slowest Windows PC we support.
+1. **Keep the art doc's 16.6 ms budget for a cover (recommended), or tighten it?** Kept. It is a loose guard on this
+   Mac: a whole frame takes about 0.6 ms, so the frame must get some 27 times dearer to fail, which means a cover nearly
+   400 times dearer. The old row had the same budget. The row prints the real cost, so a change shows. A tighter budget
+   (say 4 ms; the highest passing reading was 1.4 ms, at 1920x1080) would guard more, and would need numbers from the
+   slowest Windows PC we support.
 2. **Measure again when over budget, at most twice (recommended), or fail at once?** Measured again: other programs share
    the machine.
 3. **Leave the frame-count waits in the other checks as they are (recommended for this change), or fix them too?** Left:
