@@ -23,7 +23,7 @@ namespace Ygo.Engine.Campaign
         public const string PinPrefix = "pin:";
         public static readonly IReadOnlyList<string> Slots = new[] { "back", "tint", "frame" };
 
-        /// <summary>Every item: a pin per rental (open once you've beaten or flown that deck; a gold rim once it's in your Log), then the backs, tints and frames.</summary>
+        /// <summary>Every item: a pin per rental (open once you've beaten or flown that deck; a gold rim once it's in your Log), then the backs, tints and frames. A secret's item is left out until it is owned.</summary>
         public static IReadOnlyList<Souvenir> Catalogue(Road road, RoadState s)
         {
             var list = new List<Souvenir>();
@@ -39,6 +39,7 @@ namespace Ygo.Engine.Campaign
             }
             foreach (var spec in road.SouvenirSpecs)
             {
+                if (spec.Secret && !s.Souvenirs.Contains(spec.Id)) continue;   // a locked row would tell of it
                 var (open, why) = Opens(spec, s);
                 list.Add(new Souvenir
                 {
@@ -58,14 +59,16 @@ namespace Ygo.Engine.Campaign
             {
                 case "kitwins": return (s.KitWins >= n, n == 1 ? "Beat Kit once" : $"Beat Kit {n} times");
                 case "clear": return (s.Cleared.Contains(n), $"Clear Road Rank {n}");
+                case "secret": return (true, "");   // listed only once owned
                 case "runs": return (s.RunsFinished >= n, n == 1 ? "Finish a run" : $"Finish {n} runs");
                 default: return (false, "Not yet");
             }
         }
 
-        /// <summary>Buys an open item you don't own with Miles; false (nothing spent) otherwise.</summary>
+        /// <summary>Buys an open item you don't own with Miles; false (nothing spent) otherwise. A secret's item is never sold.</summary>
         public static bool Buy(RoadState s, Road road, string id)
         {
+            if (road.SouvenirSpecs.Any(x => x.Id == id && x.Secret)) return false;
             var item = Catalogue(road, s).FirstOrDefault(x => x.Id == id);
             if (item == null || item.Owned || !item.Open) return false;
             if (!s.SpendMiles(item.Price)) return false;

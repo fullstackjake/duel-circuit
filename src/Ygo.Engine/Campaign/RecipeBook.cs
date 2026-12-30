@@ -25,6 +25,8 @@ namespace Ygo.Engine.Campaign
         /// <see cref="Circuits.Migrate"/>); the Recipe Book lists it only once unlocked.
         /// </summary>
         public bool Former;
+        /// <summary>Given by a secret: <see cref="Circuit"/> is -1 and <see cref="Where"/> "A gift from Kit".</summary>
+        public bool Gift;
         public string Key => RecipeBook.Key(Owner.Id, Deck);
     }
 
@@ -60,7 +62,33 @@ namespace Ygo.Engine.Campaign
         public static bool OwnsAll(Deck recipe, Profile profile, PrintingIndex printings, ICardDataProvider cards) =>
             AutoDeck.Wants(recipe, Banlist.None, cards).All(w => profile.Collection.Owned(w.Key) >= w.Value);
 
-        /// <summary>Every recipe, once each (by duelist and deck), in the order you meet them.</summary>
+        /// <summary>The <see cref="Profile.Unlocks"/> key prefix of a gift recipe: "secretrecipe:kit-swordsoul".</summary>
+        public const string GiftPrefix = "secretrecipe:";
+        /// <summary>The band whose prices a gift's packs cost.</summary>
+        public const string GiftBand = "Master";
+
+        /// <summary>Whether a secret gives this deck as a recipe (kit-swordsoul, owner <see cref="TagPartners.ShopRegularId"/>).</summary>
+        public static bool IsGift(string deck) => deck == TagPartners.KitOwnDeck;
+
+        /// <summary>The gift recipes this save has unlocked; <see cref="All"/> doesn't list them.</summary>
+        public static List<Recipe> Gifts(Circuits circuits, Profile profile)
+        {
+            var list = new List<Recipe>();
+            if (circuits.Character(TagPartners.ShopRegularId) is Personality kit && profile.Unlocks.Contains(GiftPrefix + TagPartners.KitOwnDeck))
+                list.Add(new Recipe { Owner = kit, Deck = TagPartners.KitOwnDeck, Circuit = -1, Where = "A gift from Kit", Gift = true });
+            return list;
+        }
+
+        /// <summary>Unlocks a gift recipe and stamps it (<see cref="Stamp"/> walks <see cref="All"/>, so not there); false when it was there.</summary>
+        public static bool GiveGift(Profile profile, string deck)
+        {
+            if (!IsGift(deck) || !profile.Unlocks.Add(GiftPrefix + deck)) return false;
+            var key = Key(TagPartners.ShopRegularId, deck);
+            if (!profile.RecipeStamps.ContainsKey(key)) profile.RecipeStamps[key] = ++profile.RecipeSeq;
+            return true;
+        }
+
+        /// <summary>Every recipe, once each (by duelist and deck), in the order you meet them; not the <see cref="Gifts"/>.</summary>
         public static List<Recipe> All(Circuits circuits)
         {
             var list = new List<Recipe>();
@@ -98,6 +126,7 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public static bool IsUnlocked(Recipe recipe, Circuits circuits, Profile profile)
         {
+            if (recipe.Gift) return profile.Unlocks.Contains(GiftPrefix + recipe.Deck);
             if (profile.Unlocks.Contains(FormerKey(recipe)) || profile.Unlocks.Contains(KeptKey(recipe))) return true;
             return Wins(circuits, profile, recipe.Owner.Id, recipe.Deck, firstOnly: true) > 0;
         }
@@ -132,8 +161,9 @@ namespace Ygo.Engine.Campaign
             return wins;
         }
 
+        /// <summary>The unlocked recipes in <see cref="All"/> order, then the <see cref="Gifts"/> (their <see cref="Recipe.Circuit"/> is -1).</summary>
         public static List<Recipe> Unlocked(Circuits circuits, Profile profile) =>
-            All(circuits).Where(r => IsUnlocked(r, circuits, profile)).ToList();
+            All(circuits).Where(r => IsUnlocked(r, circuits, profile)).Concat(Gifts(circuits, profile)).ToList();
 
         /// <summary>Unlocked recipes you haven't opened in the book yet.</summary>
         public static int New(Circuits circuits, Profile profile) =>
@@ -202,8 +232,8 @@ namespace Ygo.Engine.Campaign
         /// The Recipe Book's groups, top to bottom (spec D's table). Newest: "NEW" (unlocked, not in <see cref="Profile.Seen"/>; newest
         /// stamp first), "UNLOCKED" (the other unlocked ones, newest stamp first), "LOCKED" (circuit order: next to unlock first).
         /// Strongest: "UNLOCKED" (<paramref name="strength"/> high to low; none last; ties and those without, newest stamp first),
-        /// "LOCKED". Circuit: one group "" in <see cref="All"/> order. Empty groups are left out; a locked former ("was:") recipe is
-        /// never listed. The screen adds its own MY RECIPES group.
+        /// "LOCKED". Circuit: one group "" in <see cref="All"/> order, then "GIFTS" (<see cref="Gifts"/>, which the other orders sort with
+        /// the unlocked). Empty groups are left out; a locked former ("was:") recipe or gift is never listed. The screen adds its own MY RECIPES group.
         /// </summary>
         public static List<RecipeGroup> Ordered(Circuits circuits, Profile profile, RecipeOrder order, Func<Recipe, int?>? strength = null)
         {
@@ -211,6 +241,8 @@ namespace Ygo.Engine.Campaign
             var unlocked = all.Where(r => IsUnlocked(r, circuits, profile)).ToList();
             var open = new HashSet<Recipe>(unlocked);
             var locked = all.Where(r => !open.Contains(r) && !r.Former).ToList();
+            var gifts = Gifts(circuits, profile);
+            unlocked.AddRange(gifts);
             var groups = new List<RecipeGroup>();
             void Add(string name, IEnumerable<Recipe> rows)
             {
@@ -232,6 +264,7 @@ namespace Ygo.Engine.Campaign
                     break;
                 default:
                     Add("", all.Where(r => !r.Former || open.Contains(r)));
+                    Add("GIFTS", gifts);
                     break;
             }
             return groups;
@@ -269,7 +302,7 @@ namespace Ygo.Engine.Campaign
     /// <summary>The Recipe Book's orders (spec section D): newest unlock first (the default), strongest first, or circuit order.</summary>
     public enum RecipeOrder { Newest, Strongest, Circuit }
 
-    /// <summary>One heading of the Recipe Book in an order (<see cref="RecipeBook.Ordered"/>): "NEW", "UNLOCKED", "LOCKED", or "" (no heading).</summary>
+    /// <summary>One heading of the Recipe Book in an order (<see cref="RecipeBook.Ordered"/>): "NEW", "UNLOCKED", "LOCKED", "GIFTS", or "" (no heading).</summary>
     public sealed class RecipeGroup
     {
         public string Name = "";

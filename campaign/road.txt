@@ -41,7 +41,7 @@
 # The stand (ENDGAME-ECONOMY section 4). Miles only.
 #   pin: <price>                         one pin per rental: open once you've beaten or flown that deck; gold rim in the Log
 #   souvenir: <back|tint|frame> | <id> | <name> | <price> | <opens> | <look>
-#       opens: kitwins <n>, clear <rank>, runs <n>, or "-"
+#       opens: kitwins <n>, clear <rank>, runs <n>, secret <id> (price 0: given by that secret, never sold), or "-"
 #       look: words a renderer draws in code: bg=#hex fg=#hex [accent=#hex] motif=<id> (no pictures)
 #
 # The authored safe route (the generator's last fallback; never reached in the checks):
@@ -299,6 +299,8 @@ souvenir: back | night-route | Night Route | 650 | kitwins 9 | bg=#141B2D fg=#F2
 souvenir: back | souvenir-stamp | Souvenir Stamp | 800 | clear 4 | bg=#B8432F fg=#F4EEE0 accent=#C8901E motif=stamp-ring
 souvenir: back | kits-doodles | Kit's Doodles | 950 | clear 7 | bg=#F4EEE0 fg=#2F6FB8 accent=#1F8A5A motif=doodle-bus
 souvenir: back | the-long-way | The Long Way | 1200 | clear 10 | bg=#0F2A1F fg=#C8A24A accent=#E8DDC4 motif=winding-road
+souvenir: back | machine-oil | Machine Oil | 0 | secret still-starts | bg=#17110A fg=#E8A15A accent=#5A3A1A motif=grid
+souvenir: back | dented-armor | Dented Armor | 0 | secret no-retreat | bg=#2B2B2B fg=#C8C8C8 accent=#B8432F motif=stamp-ring
 souvenir: tint | harbor-fog | Harbor Fog | 125 | runs 4 | bg=#9FB4C7 motif=wash
 souvenir: tint | rain-shelter | Rain Shelter | 125 | runs 8 | bg=#5A6F8A motif=wash
 souvenir: tint | mill-smoke | Mill Smoke | 125 | runs 12 | bg=#6A6F78 motif=wash

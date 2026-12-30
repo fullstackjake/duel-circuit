@@ -188,6 +188,8 @@ namespace YgoCampaign.Game
             AlleyData = AlleyData.Load(Path.Combine(folder, AlleyData.FileName), _cards);
             AlleyVoice = ShopVoice.Load(Path.Combine(folder, "alley-voice.txt"));
             AlleyVoice.CardName = code => _cards.Get(code)?.Name ?? code.ToString();
+            // (Without this a pool with a hint: is never heard.)
+            if (!SecretsMutant("unbindalley")) AlleyVoice.SecretFound = id => Profile != null && Secrets.Found(Profile, id);
             VanVoice = ShopVoice.Load(Path.Combine(folder, "van.txt"));
             VanVoice.CardName = AlleyVoice.CardName;
             var traditional = _banlists.FirstOrDefault(l => l.Name.Contains("Traditional"));

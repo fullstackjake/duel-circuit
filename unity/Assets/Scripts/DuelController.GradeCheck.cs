@@ -16,7 +16,8 @@ namespace YgoCampaign.Game
     /// (the 1,000 / 2,000 fee, "back after 3 duels", Odile's notebook); a standard submit (3 pips, "Come back in 3 duels."),
     /// the notebook's sure try for a 9 at collect; the slab 9's gem odds, the 1-duel regrade and a gem try that missed (or
     /// landed); the sure gem try (express); the notebook through a save and reload; a keepsake with no odds and no notebook;
-    /// (fix round) a 10's greyed Submit, and two slab 9s of one printing on the sure try (the second refused while the first is away).
+    /// (fix round) a 10's greyed Submit, and two slab 9s of one printing on the sure try (the second refused while the first is away);
+    /// a 10 the notebook hadn't called, with Gem Finish unfound (Odile's hint) and found (her old line; JAK-60).
     /// Each row checks words or counts the desk didn't have before JAK-160 (see each Report). Screenshots grade-*.png.
     /// </summary>
     public sealed partial class DuelController
@@ -43,6 +44,8 @@ namespace YgoCampaign.Game
                     yield return new WaitForSecondsRealtime(0.1f);
                 yield return new WaitForSecondsRealtime(1.2f);
             }
+            // Her word for a 10 the notebook hadn't called: Gem Finish's hint while that secret is unfound (JAK-60), then the old line.
+            string UncalledTen() => Secrets.Found(_campaign.Profile!, "gem-finish") ? "Gem Mint. I don't say that often." : "A ten that only sits in the binder never sees a table.";
             IEnumerator EndReveal()
             {
                 if (desk.DebugRevealing) desk.DebugFinishReveal();
@@ -166,7 +169,7 @@ namespace YgoCampaign.Game
             said = desk.DebugStatusText;
             int gems = profile.Notebook.Of(code, rarity).Gems;
             Report($"3. after 1 duel it comes back a {copy.Slab}; Odile: \"{said}\"; the notebook's gem count {gems}",
-                copy.Slab == 9 ? said.Contains("Still a 9. Try 1 of 65 in my notebook.") && gems == 1 : copy.Slab == 10 && gems == 0 && said.Contains("Gem Mint. I don't say that often."));
+                copy.Slab == 9 ? said.Contains("Still a 9. Try 1 of 65 in my notebook.") && gems == 1 : copy.Slab == 10 && gems == 0 && Plain(said) == "Odile: " + UncalledTen());
             yield return Shot("3c-reveal-gem-try");
             yield return EndReveal();
 
@@ -300,6 +303,34 @@ namespace YgoCampaign.Game
             Report($"7. then Y is free: no ▲ line (\"{desk.DebugBlockedLine}\"), {string.Join(" · ", desk.DebugOdds.labels)}, gem try {GradingDesk.NextGemTry(profile, y)}",
                 desk.DebugBlockedLine == "" && desk.DebugOdds.labels.SequenceEqual(new[] { "stays 9", "10: 1 in 40" }) && GradingDesk.NextGemTry(profile, y) == 1);
             yield return Shot("7c-second-free");
+
+            // ==== 8. A 10 the notebook hadn't called, before and after Gem Finish is found (JAK-60) ============================
+            // (Two slab 9s whose card is a true 10, sent express: their seeds keep the 10 on the first try, so neither is luck.)
+            profile.Earn(Ledger.Debug, 10_000);
+            foreach (bool found in new[] { false, true })
+            {
+                if (found) profile.Career.Earned["gem-finish"] = new AccRecord { Id = "gem-finish", Times = 1, First = "2026-12-30" };
+                uint tenSeed = (uint)Enumerable.Range(found ? 9000 : 8000, 500).First(s => Hash.Mix((uint)s, 0x9E3779B9u, 0) % 100 >= GradingDesk.OddsHigher + GradingDesk.OddsLower);
+                var ten = Slab9(tenSeed);
+                ten.Grade = 10;
+                profile.Notebook.Set(code, rarity, new GradeNotebook.Page());
+                desk.DebugShow(0);
+                yield return Frames(2);
+                desk.DebugExpress(true);
+                desk.DebugSelect(ten);
+                yield return Frames(2);
+                before = desk.DebugStatusText;
+                desk.DebugSubmit(ten);
+                yield return Frames(2);
+                desk.DebugSubmit(ten);
+                yield return AwaitReveal(before);
+                said = desk.DebugStatusText;
+                var want = found ? "Odile: Gem Mint. I don't say that often." : "Odile: A ten that only sits in the binder never sees a table.";
+                Report($"8. a 10 on gem try 1 of 65, Gem Finish found {Secrets.Found(profile, "gem-finish")}: a {ten.Slab}; \"{Plain(said)}\"",
+                    ten.Slab == 10 && Secrets.Found(profile, "gem-finish") == found && Plain(said) == want);
+                yield return Shot(found ? "8b-ten-found" : "8a-ten-unfound");
+                yield return EndReveal();
+            }
             desk.Close();
 
             Debug.Log($"grade check: done, {bad} failed");

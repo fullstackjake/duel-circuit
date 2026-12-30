@@ -459,6 +459,7 @@ namespace YgoCampaign.Game
                     // The match (a final's game) is live from here (a reload replays it), with its own duel seed.
                     uint duelSeed = Brackets.StartYours(_campaign.Profile!, b); // 0 while a road duel is live (the Road)
                     if (duelSeed == 0) { ShowBracket(); return; }
+                    TakeVersusDeck(); // your deck in this save too: closing the app at the toss is a loss with the one picked here
                     _campaign.Save();
                     seed = (int)(duelSeed & 0x7FFFFFFF);
                     // Game 2 or 3: no toss; whoever lost the last game chooses.

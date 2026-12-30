@@ -551,3 +551,35 @@ pool: footer
 hint: first-page
 after: gift-ines
 old-gus: Ines brings up 2005 every time she's in. Beat me yourself sometime, and I might tell it right.
+
+# More of any time, so the three hints below stay at 1 hint line to 4 plain ones.
+pool: footer
+old-gus: Rain brings folks in. Half of them buy a pack. The other half buy a dry chair.
+old-gus: I count the till twice. Once for the money, once because I like the quiet.
+old-gus: Tink oiled the door hinge. Now I never hear anybody come in. I miss the squeak.
+old-gus: Ryo's on his third notebook this year. I order them in by the dozen now.
+old-gus: There's a pencil on a string by the scorepad. The string's new. The pencil isn't.
+old-gus: Somebody asked if I deliver. I said sure, if you live upstairs.
+old-gus: Vera stacks her dice by color. I knocked them over once. Once.
+old-gus: Brask bought a stool for the counter. Says standing at ease is still standing.
+old-gus: Good shuffle, good handshake, good night's sleep. That's about all I know.
+old-gus: The clock's four minutes fast. Been meaning to fix it since the grand opening.
+old-gus: Folks fold the corner of the rulebook to save their page. I pretend not to see.
+old-gus: If the lights flicker, that's the kettle. If they go out, that's also the kettle.
+
+# Hints for stage R2's secrets (docs/dev/SECRETS-R2-SPEC-2026-12-30.md 3.3).
+pool: footer
+hint: first-dragon
+after: gift-rookie-ryo
+band: Beginner+
+old-gus: Ryo asks every week if his dragon's won a final yet.
+
+pool: footer
+hint: mirror
+after: tag-night
+kit: Ever borrowed someone's own deck to play them? It's like duelling a mirror. Weird. Fun.
+
+pool: footer
+hint: after-you
+band: Novice+
+old-gus: Some folks win the toss and go second anyway. Polite, or sneaky. Hard to tell.

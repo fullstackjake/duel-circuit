@@ -662,6 +662,7 @@ after: new-game-plus
 rookie-ryo: You came back to the first table? I'm starting a new notebook. Page one: you. Again.
 vera: Beginner Circuit, with a binder that size. Nobody's impressed. ...I'm a little impressed.
 old-gus: Same tables, kid. I didn't move them. Thought you'd like that.
+rookie-ryo: Bet you couldn't beat me now with the deck you first walked in with. Go on. I dare you.
 
 scene: ngplus-rookie-cup-clear
 when: clear:Rookie Cup
@@ -2202,6 +2203,42 @@ when: accomplish:four-hours
 goat-control: Thirty turns. You've the patience of a shepherd.
 old-gus: Don't encourage her.
 goat-control: The tea's still warm. It always is, by the window.
+
+# Stage R2 (docs/dev/SECRETS-R2-SPEC-2026-12-30.md 6).
+scene: ryos-dragon
+when: accomplish:first-dragon
+rookie-ryo: My dragon won a final?! Page one. In pen!
+rookie-ryo: I said it should be in a deck that wins. I SAID.
+
+scene: kit-corkboard
+when: accomplish:lend-a-hand
+kit: Five times you set it up and let your partner finish. That's corkboard material.
+-: Kit pins a photo of you to the corkboard, a little crooked.
+
+scene: mika-box
+when: accomplish:out-of-the-box
+mika: Chat is losing it. I'm losing it.
+mika: A deck straight out of the box, in a bracket. Somebody clip that.
+
+scene: odile-gem
+when: accomplish:gem-finish
+odile: A ten, on a table, in a real duel. Nobody ever dares.
+odile: Don't scratch it. ...Fine. A little.
+
+scene: penny-top
+when: accomplish:top-of-the-deck
+penny: It came up for you. It always liked the top.
+baz: The Common's still lucky! Mark it on the board!
+
+scene: kit-binder
+when: accomplish:kits-binder
+kit: Twenty-five Fridays. You've seen the bottom of the binder now.
+kit: Here's my deck list, every card. Borrow it any time. Bring it back.
+
+scene: ryo-rookie-again
+when: accomplish:rookie-again
+rookie-ryo: The deck you walked in with? Against THIS?
+rookie-ryo: Okay. New notebook. Page one: you. Again. Still.
 
 # The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md): plays once, at the save's first day turn.
 scene: calendar

@@ -433,7 +433,9 @@ namespace YgoCampaign.Game
                 ShowAlleyVersus(table, encore, cycled: true);
                 return;
             }
-            // Held in the save before the coin is tossed: closing the app now is a loss at the next launch.
+            // Held in the save before the coin is tossed: closing the app now is a loss at the next launch, with the deck picked
+            // here (yours from now on, not from the duel's start: the settling reads your deck).
+            TakeVersusDeck();
             _campaign.Save();
             seed++;
             var theirDeck = o.Kind == "regular" ? o.Base : Playbooks.RecipeOf(BackAlley.DeckOf(o, ctx));

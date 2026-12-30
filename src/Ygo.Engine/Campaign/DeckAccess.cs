@@ -155,10 +155,11 @@ namespace Ygo.Engine.Campaign
             _ => BasePackPrice,
         };
 
-        /// <summary>The pack price for a deck: its recipe's band (where you first meet it), or the base price.</summary>
+        /// <summary>The pack price for a deck: its recipe's band (where you first meet it), <see cref="RecipeBook.GiftBand"/>'s for a gift, or the base price.</summary>
         public static int PackPriceFor(string deck, Circuits circuits)
         {
             var recipe = RecipeBook.All(circuits).FirstOrDefault(r => r.Deck == deck);
+            if (recipe == null && RecipeBook.IsGift(deck)) return PackPrice(RecipeBook.GiftBand);
             return recipe == null || recipe.Circuit < 0 || recipe.Circuit >= circuits.All.Count ? BasePackPrice : PackPrice(circuits.All[recipe.Circuit].Band);
         }
 
@@ -271,6 +272,7 @@ namespace Ygo.Engine.Campaign
         public static int PriceFor(string deck, Circuits circuits)
         {
             var recipe = RecipeBook.All(circuits).FirstOrDefault(r => r.Deck == deck);
+            if (recipe == null && RecipeBook.IsGift(deck)) return ShopPrices.Selection(RecipeBook.GiftBand);
             return ShopPrices.Selection(recipe == null || recipe.Circuit < 0 || recipe.Circuit >= circuits.All.Count ? null : circuits.All[recipe.Circuit].Band);
         }
 

@@ -2113,6 +2113,10 @@ namespace Ygo.Engine.Campaign
         public IReadOnlyList<Circuit> All { get; }
         public IReadOnlyList<TagCup> TagCups { get; }
 
+        /// <summary>A character from the roster Parse was given; null when unknown.</summary>
+        public Personality? Character(string id) => Roster.TryGetValue(id, out var who) ? who : null;
+        private IReadOnlyDictionary<string, Personality> Roster { get; set; } = new Dictionary<string, Personality>();
+
         public Circuits(IReadOnlyList<Circuit> circuits, IReadOnlyList<TagCup>? tagCups = null)
         {
             All = circuits;
@@ -2329,10 +2333,10 @@ namespace Ygo.Engine.Campaign
             profile.Unlocks.Add(PrizesMigrated);
         }
 
-        /// <summary>Writes RecipeBook.KeptKey for every recipe unlocked now (New Game+ calls it).</summary>
+        /// <summary>Writes RecipeBook.KeptKey for every recipe unlocked now (New Game+ calls it), but gifts: their own key stays.</summary>
         public void KeepRecipes(Profile profile)
         {
-            foreach (var recipe in RecipeBook.Unlocked(this, profile)) profile.Unlocks.Add(RecipeBook.KeptKey(recipe));
+            foreach (var recipe in RecipeBook.Unlocked(this, profile).Where(r => !r.Gift)) profile.Unlocks.Add(RecipeBook.KeptKey(recipe));
         }
 
         /// <summary>Reads circuits.txt; matches with an unknown character are skipped.</summary>
@@ -2455,6 +2459,7 @@ namespace Ygo.Engine.Campaign
             foreach (var c in cups) c.After = c.After >= 0 && c.After < circuits.Count ? kept.IndexOf(circuits[c.After]) : -1;
             return new Circuits(kept, cups.Where(c => c.After >= 0 && c.Matches.Count > 0).ToList())
             {
+                Roster = byId,
                 NgLines = ngLines.ToDictionary(p => p.Key, p => (IReadOnlyList<string>)p.Value, StringComparer.OrdinalIgnoreCase),
             };
 
@@ -2821,7 +2826,7 @@ namespace Ygo.Engine.Campaign
                         var own = beforeMark == null ? null
                             : RecipeBook.All(this).FirstOrDefault(r => r.Owner.Id == pairing.Character.Id && r.Deck == pairing.Deck);
                         if (beforeMark != null)
-                            foreach (var recipe in beforeMark) profile.Unlocks.Add(RecipeBook.KeptKey(recipe));
+                            foreach (var recipe in beforeMark.Where(r => !r.Gift)) profile.Unlocks.Add(RecipeBook.KeptKey(recipe));
                         profile.Unlocks.Add(ChampionKey);
                         if (own != null && !RecipeBook.IsUnlocked(own, this, profile)) profile.Unlocks.Add(RecipeBook.KeptKey(own));
                     }

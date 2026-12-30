@@ -1087,18 +1087,19 @@ namespace YgoCampaign.Game
                     for (int i = 0; i < listed.Count && i < 12; i++)
                     {
                         var r = listed[i];
-                        Debug.Log($"picker check: pickersave row {i + 1}: {_recipeBook.DebugGroupOf(r.Key)} | {(RecipeBook.IsUnlocked(r, circuits, saveP) ? DeckTitle(r.Deck) : "???")} | {r.Owner.Name} | {circuits.All[r.Circuit].Name} | {RecipeBook.StampOf(r, saveP)}");
+                        Debug.Log($"picker check: pickersave row {i + 1}: {_recipeBook.DebugGroupOf(r.Key)} | {(RecipeBook.IsUnlocked(r, circuits, saveP) ? DeckTitle(r.Deck) : "???")} | {r.Owner.Name} | {(r.Gift ? r.Where : circuits.All[r.Circuit].Name)} | {RecipeBook.StampOf(r, saveP)}");
                     }
-                    var firstOpenG = listed.FirstOrDefault(r => RecipeBook.IsUnlocked(r, circuits, saveP));
-                    int latest = unlockedG.Count == 0 ? -1 : unlockedG.Max(r => r.Circuit);
+                    // (A gift of Kit's is from no circuit and stamped whenever its secret was found: these rows are about the decks won.)
+                    var firstOpenG = listed.FirstOrDefault(r => !r.Gift && RecipeBook.IsUnlocked(r, circuits, saveP));
+                    int latest = unlockedG.Where(r => !r.Gift).Select(r => r.Circuit).DefaultIfEmpty(-1).Max();
                     bool descending = true;
                     foreach (var groupName in new[] { "NEW", "UNLOCKED" })
                     {
-                        var st = listed.Where(r => _recipeBook.DebugGroupOf(r.Key) == groupName).Select(r => RecipeBook.StampOf(r, saveP)).ToList();
+                        var st = listed.Where(r => !r.Gift && _recipeBook.DebugGroupOf(r.Key) == groupName).Select(r => RecipeBook.StampOf(r, saveP)).ToList();
                         for (int i = 1; i < st.Count; i++) descending &= st[i] < st[i - 1];
                         Debug.Log($"picker check: pickersave {groupName}: stamps {string.Join(", ", st.Take(20))}{(st.Count > 20 ? " ..." : "")}");
                     }
-                    Report($"G. Newest on the copy: the first unlocked row is from the latest circuit with an unlock ({(firstOpenG == null ? "none" : circuits.All[firstOpenG.Circuit].Name)}; latest {(latest >= 0 ? circuits.All[latest].Name : "none")}); stamps strictly descending down NEW, then UNLOCKED ({descending})",
+                    Report($"G. Newest on the copy: the first unlocked row is from the latest circuit with an unlock ({(firstOpenG == null ? "none" : circuits.All[firstOpenG.Circuit].Name)}; latest {(latest >= 0 ? circuits.All[latest].Name : "none")}); stamps strictly descending down NEW, then UNLOCKED ({descending}); gifts left out: {unlockedG.Count(r => r.Gift)}",
                         firstOpenG != null && firstOpenG.Circuit == latest && descending);
                     try
                     {

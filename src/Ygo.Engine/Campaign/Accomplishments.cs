@@ -29,6 +29,12 @@ namespace Ygo.Engine.Campaign
         public string DeckName = "";
         /// <summary>Base codes, for the deck table and Many Hands (the caller resolves them).</summary>
         public IReadOnlyList<uint> MainDeck = Array.Empty<uint>();
+        /// <summary>With no <see cref="MainDeck"/> (a duel left mid-way): the played main's <see cref="CareerStats.Hash"/>, for Deck
+        /// Whisperer's run (<see cref="LiveDuel.MainHash"/>); 0: not known.</summary>
+        public uint MainHash;
+        /// <summary><see cref="MainHash"/> is your own deck's though <see cref="Loaner"/> is set (your partner's deck was the loaner):
+        /// the run counts it, nothing else changes. Set by <see cref="LiveDuels.Settle"/>.</summary>
+        internal bool OwnMain;
         /// <summary>The recorded result; null for the Road and settled alley stakes.</summary>
         public DuelReward? Reward;
         public DateTime When = DateTime.Now;
@@ -37,6 +43,12 @@ namespace Ygo.Engine.Campaign
         /// <summary>The <c>bigevent</c> flag (CALENDAR-SPEC 7.2): set by the caller for a Locals title, a Library cup cleared by this
         /// win, or a Ladder rung first climbed.</summary>
         public bool BigEvent;
+        /// <summary>A circuit's last match (<see cref="CareerMode.Circuit"/>).</summary>
+        public bool Boss;
+        /// <summary>The opponent's main deck, base codes; tag: the lead's; empty: unknown.</summary>
+        public IReadOnlyList<uint> TheirMain = Array.Empty<uint>();
+        /// <summary>You were given the choice (the toss won, or the series' loser) and chose to go second.</summary>
+        public bool ChoseSecond;
         /// <summary>Set by <see cref="Accomplishments.AfterDuel"/>: this duel is counted; a second call with it counts nothing. Not saved.</summary>
         internal bool Counted;
 
@@ -50,7 +62,7 @@ namespace Ygo.Engine.Campaign
         };
     }
 
-    /// <summary>One reward: dp, tokens, title, poster, album, scene or keepsake; <see cref="Amount"/> for dp and tokens, <see cref="Code"/> and
+    /// <summary>One reward: dp, tokens, title, poster, album, scene, keepsake, back or recipe; <see cref="Amount"/> for dp and tokens, <see cref="Code"/> and
     /// <see cref="Rarity"/> for a keepsake, <see cref="Id"/> for the rest.</summary>
     public sealed class AccReward
     {
@@ -177,11 +189,13 @@ namespace Ygo.Engine.Campaign
 
         private static readonly string[] Weekdays = { "mon", "tue", "wed", "thu", "fri", "sat", "sun" };
         private static readonly string[] Modes = Enum.GetNames(typeof(CareerMode)).Select(n => n.ToLowerInvariant()).ToArray();
-        private static readonly string[] Flags = { "won", "second", "tag", "own", "newdeck", "revenge", "bigevent" };
-        private static readonly string[] RewardKinds = { "dp", "tokens", "title", "poster", "album", "scene", "keepsake" };
+        private static readonly string[] Flags = { "won", "second", "tag", "own", "newdeck", "revenge", "bigevent", "boss", "boxdeck", "starterdeck", "gemfinish", "ngplus" };
+        /// <summary>The <see cref="Flags"/> only secrets read.</summary>
+        private static readonly string[] SecretFlags = { "boss", "boxdeck", "starterdeck", "gemfinish", "ngplus" };
+        private static readonly string[] RewardKinds = { "dp", "tokens", "title", "poster", "album", "scene", "keepsake", "back", "recipe" };
         private static readonly string[] FindWords = { "most", "curious", "few" };
-        /// <summary>Per-duel keys <see cref="Met"/> reads itself, not <see cref="DuelStats.Value"/> (the <see cref="DuelContext"/>'s, and <see cref="DuelTally.FinisherTheirs"/>), for secrets only.</summary>
-        private static readonly string[] ContextKeys = { "lostrun", "decksize", "theirs" };
+        /// <summary>Per-duel keys <see cref="Met"/> reads itself, not <see cref="DuelStats.Value"/> (the <see cref="DuelContext"/>'s, <see cref="DuelTally.FinisherTheirs"/>, and the save's deck run and partner table), for secrets only.</summary>
+        private static readonly string[] ContextKeys = { "lostrun", "decksize", "theirs", "mirror", "deckrun", "partnerduels" };
 
         /// <summary>Reads campaign/accomplishments.txt from <paramref name="campaignDir"/> (none there: <see cref="Empty"/>) and makes its
         /// posters <see cref="Campaign.Posters.CareerPosters"/>.</summary>
@@ -472,6 +486,8 @@ namespace Ygo.Engine.Campaign
                     if (!AccReward.RarityWords.TryGetValue(f[1], out var rarity)) { _problems.Add($"{d.Id}: {token}: a rarity is {string.Join(", ", AccReward.RarityWords.Keys)}"); continue; }
                     list.Add(new AccReward { Kind = kind, Code = code, Rarity = rarity });
                 }
+                else if (kind == "back" && !ValidId(arg)) _problems.Add($"{d.Id}: {token}: an id is lower-case letters, digits and - only");
+                else if (kind == "recipe" && !RecipeBook.IsGift(arg)) _problems.Add($"{d.Id}: {token} isn't a gift recipe");
                 else list.Add(new AccReward { Kind = kind, Id = arg });
             }
             if (list.Count == 0 && _problems.Count == problemsBefore) _problems.Add($"{d.Id}: an empty pays: group");   // a bad reward is reported once
@@ -518,6 +534,8 @@ namespace Ygo.Engine.Campaign
                     : card.StartsWith("sig:", StringComparison.Ordinal) && ValidId(card.Substring(4));
                 return ok ? null : $"{check}: finisher:code:<card id> or finisher:sig:<character id>";
             }
+            if (check.StartsWith(UsedPrefix, StringComparison.Ordinal))
+                return UsedCheck(check, out _, out _, out _) ? null : $"{check}: usedorplayed:code:<card id><op><number>, the operator >=, <= or ==";
             if (SplitKeys(check, out _, out _, out _)) return null;
             if (!SplitCheck(check, out var key, out _, out _)) return $"unknown flag or check {check}";
             return ContextKeys.Contains(key) || KnownKey(key) ? null : $"unknown key {key}";
@@ -538,7 +556,7 @@ namespace Ygo.Engine.Campaign
 
         // ---- Checks for secrets (SECRETS-R1-SPEC 3.2) --------------------------------------------------
 
-        private const string FinisherPrefix = "finisher:";
+        private const string FinisherPrefix = "finisher:", UsedPrefix = "usedorplayed:";
         private static readonly string[] IdWords = { "vs", "partner", "seen", "found" };
 
         private static bool IsCardCode(string s, out uint code) => uint.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out code) && code != 0;
@@ -564,7 +582,8 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>One of the checks a day or week entry can't have.</summary>
         private static bool IsSecretCheck(string check) =>
-            IdCheck(check, out _, out _) || check.StartsWith(FinisherPrefix, StringComparison.Ordinal) || SplitKeys(check, out _, out _, out _)
+            SecretFlags.Contains(check) || IdCheck(check, out _, out _) || check.StartsWith(FinisherPrefix, StringComparison.Ordinal)
+            || check.StartsWith(UsedPrefix, StringComparison.Ordinal) || SplitKeys(check, out _, out _, out _)
             || (SplitCheck(check, out var key, out _, out _) && (ContextKeys.Contains(key) || DuelStats.SecretKeys.Contains(key)));
 
         /// <summary>
@@ -580,6 +599,33 @@ namespace Ygo.Engine.Campaign
                 : card.StartsWith("code:", StringComparison.Ordinal) && IsCardCode(card.Substring(5), out var n) ? CardRenumbers.Current.Map(n) : 0;
             return want != 0 && Same(want) == Same(s.Tally.FinisherCode);
         }
+
+        /// <summary><c>usedorplayed:code:&lt;n&gt;&lt;op&gt;&lt;k&gt;</c>'s parts; false when malformed.</summary>
+        private static bool UsedCheck(string check, out uint code, out string op, out int n)
+        {
+            code = 0;
+            n = 0;
+            return SplitOp(check.Substring(UsedPrefix.Length), out var card, out op, out var right) && card.StartsWith("code:", StringComparison.Ordinal)
+                && IsCardCode(card.Substring(5), out code) && int.TryParse(right, NumberStyles.None, CultureInfo.InvariantCulture, out n);
+        }
+
+        /// <summary>The larger of your plays and your activations of a card (a set card is a play, an effect used in the hand an activation).</summary>
+        private static int UsedOrPlayed(DuelStats s, uint code)
+        {
+            var b = s.Base(CardRenumbers.Current.Map(code));
+            return Math.Max(s.Plays.TryGetValue(b, out var plays) ? plays : 0, s.Used.TryGetValue(b, out var used) ? used : 0);
+        }
+
+        /// <summary><c>gemfinish</c>: you own a Slab 10 copy (any of them) of the card that took their last LP, on your side.</summary>
+        private bool GemFinish(Profile profile, DuelStats? s)
+        {
+            if (s == null || s.Tally.FinisherCode == 0 || s.Tally.FinisherTheirs) return false;
+            uint finisher = Facts.BaseCode(s.Base(s.Tally.FinisherCode));
+            return profile.Collection.All.Any(c => c.Slab == 10 && Facts.BaseCode(s.Base(c.Code)) == finisher);
+        }
+
+        /// <summary>Whether two main decks are the same cards, copies counted; an unknown (empty) one never is.</summary>
+        private static bool SameMain(IReadOnlyList<uint> a, IReadOnlyList<uint> b) => a.Count > 0 && a.Count == b.Count && Secrets.Shared(a, b) == a.Count;
 
         private static bool Compare(int value, string op, int n) => op == ">=" ? value >= n : op == "<=" ? value <= n : value == n;
 
@@ -783,7 +829,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// The one entry point after a duel settles; outside Circuits.Record. Null stats (a concession, a quit, a settled stake)
         /// count only the result. Pays through Profile.Earn with the four kinds; the caller saves. Order: the result (duels,
-        /// wins/losses/draws, conceded/left, the deck and partner tables, the streak); then, for a duel that ended naturally
+        /// wins/losses/draws, conceded/left, the deck table and its runs, the partner table, the secret counters, the streak); then, for a duel that ended naturally
         /// with stats, its plays, the card table, bests (one-on-one only) and Many Hands; in-duel accomplishments (wins only) with
         /// first-time pay; repeat pay; career tiers; events.
         /// </summary>
@@ -811,20 +857,29 @@ namespace Ygo.Engine.Campaign
             bool conceded = context.End == DuelEnd.Conceded && !won;
             bool quit = context.End == DuelEnd.Conceded || context.End == DuelEnd.Left;
             bool plays = stats != null && !quit;
+            // An ending the duel itself reached: LP, a deck-out, a card's own win, or the Yata-lock (a deck-out called early). The alley's
+            // turn cap only compares LP. Only these find a secret or add to a secret's counter.
+            bool real = context.End == DuelEnd.Natural || context.End == DuelEnd.YataLock;
 
             // The result.
             career.Add("duels", 1);
             career.Add(won ? "wins" : lost ? "losses" : "draws", 1);
             if (conceded) career.Add("conceded", 1);
             if (context.End == DuelEnd.Left) career.Add("left", 1);
+            bool lent = context.Loaner && !context.OwnMain;   // for the deck's run only
             if (context.DeckName.Length > 0)
             {
                 if (!career.Decks.TryGetValue(context.DeckName, out var deck)) career.Decks[context.DeckName] = deck = new CareerDeck { Name = context.DeckName };
                 deck.Duels = CareerStats.Sat(deck.Duels, 1);
                 if (won) deck.Wins = CareerStats.Sat(deck.Wins, 1);
                 deck.Loaner = context.Loaner;
+                uint stored = deck.Hash;   // read before it is overwritten: an edited main deck starts a new run
                 if (context.MainDeck.Count > 0) deck.Hash = CareerStats.Hash(context.MainDeck);
+                // Known only by its hash (left mid-way): that list's run, not the name's, which may be another deck's or have no line yet.
+                else if (context.MainHash != 0) stored = context.MainHash;
+                if (!lent) DeckRun(career, stored, context.MainDeck.Count > 0 ? deck.Hash : stored, won && real, lost);
             }
+            else if (!lent && context.MainDeck.Count == 0) DeckRun(career, 0, context.MainHash, false, lost);
             if (!quit)
             {
                 if (context.Loaner) { career.Add("loanerduels", 1); if (won) career.Add("loanerwins", 1); }
@@ -836,6 +891,12 @@ namespace Ygo.Engine.Campaign
                     career.Partners[context.Partner] = (CareerStats.Sat(pd, 1), CareerStats.Sat(pw, won ? 1 : 0));
                 }
             }
+            // The secrets' counters (SECRETS-R2-SPEC 2.2).
+            if (conceded) career.Totals.Remove("sinceconcede");
+            else if (lost && real) career.Add("sinceconcede", 1);
+            // Your partner's hit: YouFinished is false after a deck-out too, so a hit must have landed.
+            if (won && real && context.Tag && stats != null && stats.LastHit > 0 && !stats.YouFinished && !stats.Tally.FinisherTheirs) career.Add("assists", 1);
+            if (won && real && context.ChoseSecond) career.Add("choosesecondwins", 1);
             Streak(profile, context, won, lost, result, date);
 
             // Stage 2 (CALENDAR-SPEC 7): only a counted duel under a calendar whose challenges are on. Its flags are read before
@@ -851,12 +912,9 @@ namespace Ygo.Engine.Campaign
             {
                 var amounts = new List<int>();
                 var repeats = new List<AccEarned>();
-                // A secret needs a win the duel itself reached: LP, a deck-out, a card's own win, or the Yata-lock (a deck-out called
-                // early). The alley's turn cap only compares LP.
-                bool secrets = context.End == DuelEnd.Natural || context.End == DuelEnd.YataLock;
                 foreach (var d in _all)
                 {
-                    if (d.Hidden && !secrets) continue;
+                    if (d.Hidden && !real) continue;
                     if (d.Scope != AccScope.Duel || (context.Tag && !d.Tag) || !Met(profile, d, stats!, context, facts)) continue;
                     // Not a secret: the week's set feeds a weekly challenge, and a secret never leads to DP.
                     if (!d.Hidden) metDuel.Add(d.Id);
@@ -882,7 +940,7 @@ namespace Ygo.Engine.Campaign
 
             // Career tiers, read after this duel's counts: every counted duel but a concession or a quit (null stats included,
             // so a win counted without stats pays its tier now, not on a later duel).
-            if (!quit) Tiers(profile, Ledger.AccomplishCareer, result, date, backfill: false);
+            if (!quit) Tiers(profile, Ledger.AccomplishCareer, result, date, backfill: false, secrets: real);
             NoteFirstFind(profile, foundBefore, result);
 
             // Stage 2: this duel's in-duel accomplishments join the week's set (one-on-one), then the challenges and Settle.
@@ -897,6 +955,19 @@ namespace Ygo.Engine.Campaign
             bool anyEarnedNow = career.Earned.Values.Any(a => a.Times > 0 || a.Tier > 0);
             if (!(anyEarnedBefore || duelsBefore >= 3) && (anyEarnedNow || career.Total("duels") >= 3)) result.Events.Insert(0, "scorebook");
             return result;
+        }
+
+        /// <summary>
+        /// Deck Whisperer's run of wins with one unchanged main deck (SECRETS-R2-SPEC 2.2), after a counted duel with your own deck:
+        /// <paramref name="stored"/> is the deck line's hash before this duel, <paramref name="now"/> after it (in a duel left mid-way
+        /// both are the played list's, <see cref="DuelContext.MainHash"/>, or the deck line's when that isn't known). A replaced list's run is dropped unless another deck line has that list.
+        /// </summary>
+        private static void DeckRun(CareerStats career, uint stored, uint now, bool win, bool lost)
+        {
+            if (stored != 0 && stored != now && !career.Decks.Values.Any(d => d.Hash == stored)) career.Totals.Remove(CareerStats.DeckRunKey(stored));
+            if (now == 0) return;
+            if (lost) career.Totals.Remove(CareerStats.DeckRunKey(now));
+            else if (win) career.Add(CareerStats.DeckRunKey(now), 1);
         }
 
         /// <summary>
@@ -1045,6 +1116,11 @@ namespace Ygo.Engine.Campaign
                     case "newdeck": if (facts == null || !facts.NewDeck) return false; continue;
                     case "revenge": if (facts == null || !facts.Revenge) return false; continue;
                     case "bigevent": if (!context.BigEvent) return false; continue;
+                    case "boss": if (!context.Boss || context.Mode != CareerMode.Circuit) return false; continue;
+                    case "boxdeck": if (context.MainDeck.Count == 0 || !Facts.BoxMains().Any(m => SameMain(context.MainDeck, m))) return false; continue;
+                    case "starterdeck": if (context.MainDeck.Count == 0 || !Secrets.StartersOf(profile, Facts).Any(l => SameMain(context.MainDeck, l.Main))) return false; continue;
+                    case "gemfinish": if (!GemFinish(profile, s)) return false; continue;
+                    case "ngplus": if (profile.Cycle < 1) return false; continue;
                 }
                 if (IsCardCheck(check))
                 {
@@ -1069,6 +1145,11 @@ namespace Ygo.Engine.Campaign
                 if (check.StartsWith(FinisherPrefix, StringComparison.Ordinal))
                 {
                     if (!FinishedBy(check, s)) return false;
+                    continue;
+                }
+                if (check.StartsWith(UsedPrefix, StringComparison.Ordinal))
+                {
+                    if (s == null || !UsedCheck(check, out var used, out var usedOp, out var times) || !Compare(UsedOrPlayed(s, used), usedOp, times)) return false;
                     continue;
                 }
                 if (SplitKeys(check, out var left, out var between, out var right))
@@ -1109,6 +1190,14 @@ namespace Ygo.Engine.Campaign
                     if (context.MainDeck.Count == 0) return false;   // the deck isn't known
                     value = context.MainDeck.Count;
                 }
+                else if (key == "mirror")
+                {
+                    if (context.MainDeck.Count == 0 || context.TheirMain.Count == 0) return false;   // either deck isn't known
+                    value = Secrets.Shared(context.MainDeck, context.TheirMain);
+                }
+                // The run and the partner table are written before the entries are checked: this duel is in both.
+                else if (key == "deckrun") value = context.Loaner ? 0 : Secrets.DeckRun(profile, context.MainDeck);
+                else if (key == "partnerduels") value = context.Tag && career.Partners.TryGetValue(context.Partner, out var with) ? with.duels : 0;
                 else if (IsDuelKey(key))
                 {
                     if (s == null) return false;
@@ -1368,15 +1457,16 @@ namespace Ygo.Engine.Campaign
             if (career.ChallengeWeek == calendar.Week && calendar.WeekliesOpen && calendar.DuelsThisWeek >= calendar.WeeklyMin) Pay(career.WeekAccs, AccScope.Week, Ledger.AccomplishWeek);
         }
 
-        /// <summary>Career tiers newly met, paid under <paramref name="kind"/> (a tier crossed in play, or the back-fill's).</summary>
-        private void Tiers(Profile profile, string kind, CareerResult result, string date, bool backfill)
+        /// <summary>Career tiers newly met, paid under <paramref name="kind"/> (a tier crossed in play, or the back-fill's).
+        /// Hidden entries only with <paramref name="secrets"/>: after a duel that really ended, never on load.</summary>
+        private void Tiers(Profile profile, string kind, CareerResult result, string date, bool backfill, bool secrets)
         {
             var career = profile.Career;
             bool trophyBefore = TrophyReached(profile);
             foreach (var d in _all)
             {
                 if (d.Scope != AccScope.Career || d.Count.Length == 0) continue;
-                if (backfill && d.Hidden) continue;   // nothing is found on load
+                if (d.Hidden && !secrets) continue;
                 int value = Value(profile, d.Count);
                 career.Earned.TryGetValue(d.Id, out var rec);
                 int tier = rec?.Tier ?? 0;
@@ -1405,7 +1495,7 @@ namespace Ygo.Engine.Campaign
             _all.Any(d => d.Scope == AccScope.Career && !d.Hidden && profile.Career.Earned.TryGetValue(d.Id, out var rec)
                           && d.Pays.Take(Math.Min(rec.Tier, d.Pays.Count)).Any(g => g.Any(r => r.Kind == "poster")));
 
-        /// <summary>Pays one reward group: DP under <paramref name="kind"/>, tokens, a scene, a keepsake; titles and
+        /// <summary>Pays one reward group: DP under <paramref name="kind"/>, tokens, a scene, a keepsake, a card back (owned, not put on), a gift recipe; titles and
         /// posters are owned by the record, a poster listed in the Locker from here.</summary>
         private void Grant(Profile profile, AccDef d, List<AccReward> rewards, string kind, CareerResult result, int tierIndex)
         {
@@ -1436,6 +1526,12 @@ namespace Ygo.Engine.Campaign
                         break;
                     case "keepsake":
                         Facts.GiveKeepsake(profile, r.Code, r.Rarity, Keepsakes.SecretPrefix + d.Id);
+                        break;
+                    case "back":
+                        profile.Road.Souvenirs.Add(r.Id);
+                        break;
+                    case "recipe":
+                        RecipeBook.GiveGift(profile, r.Id);
                         break;
                 }
             }
@@ -1470,7 +1566,7 @@ namespace Ygo.Engine.Campaign
             career.BackfillDone = true;
             career.FromMemory.Clear();
             career.FromMemory.AddRange(filled);
-            Tiers(profile, Ledger.AccomplishBackfill, result, CareerStats.Day(today), backfill: true);
+            Tiers(profile, Ledger.AccomplishBackfill, result, CareerStats.Day(today), backfill: true, secrets: false);
             if (result.Earned.Count > 0) result.Events.Add("careerbackfill");
             return result;
         }

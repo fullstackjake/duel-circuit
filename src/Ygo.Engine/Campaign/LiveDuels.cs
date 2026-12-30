@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -25,6 +26,13 @@ namespace Ygo.Engine.Campaign
         public bool Tag;
         /// <summary>A loaner deck plays it (a Locals loss then pays half its placement).</summary>
         public bool Loaner;
+        /// <summary>
+        /// The played main deck's <see cref="CareerStats.Hash"/> (base codes), whatever the deck is called: a duel left mid-way ends
+        /// that deck's run (<see cref="Secrets.DeckRun"/>). 0: not known (an older save); then the run of the list last played under
+        /// the deck's name ends. Set it only for a deck of yours (a loaner's is 0): <see cref="Loaner"/> is also true for a partner's
+        /// loaner beside your own deck, and your deck's run ends all the same, as when that tag duel is played out and lost.
+        /// </summary>
+        public uint MainHash;
     }
 
     /// <summary>A live duel settled as a loss: the result as its kind recorded it, the notice, and the scenes it raised.</summary>
@@ -99,7 +107,7 @@ namespace Ygo.Engine.Campaign
             static bool In(int i, int count) => i >= 0 && i < count;
             int e = live.Event, m = live.Match;
             var s = new LiveSettlement { Duel = live };
-            string band = "", opponentId = "";
+            string band = "", opponentId = "", deck = profile.Deck;
             switch (live.Kind)
             {
                 case Circuit when In(e, circuits.All.Count) && In(m, circuits.All[e].Matches.Count):
@@ -169,6 +177,7 @@ namespace Ygo.Engine.Campaign
                     if (opp == null) return null;
                     s.Opponent = nameOf?.Invoke(opp.Character) ?? opp.Character;
                     opponentId = opp.Character;
+                    deck = entry.Deck; // the cup plays the entered deck, whatever yours is now
                     var cupResult = weekend.RecordYours(profile, library, 1, DuelEnd.Left, matchups);
                     if (cupResult == null) return null;
                     s.Reward = cupResult.Reward;
@@ -186,7 +195,7 @@ namespace Ygo.Engine.Campaign
                 s.Career = career.AfterDuel(profile, null, new DuelContext
                 {
                     Mode = ModeOf(live.Kind), End = DuelEnd.Left, Winner = 1, Reward = s.Reward, Opponent = opponentId, Partner = partner,
-                    Loaner = live.Loaner, Tag = tag, DeckName = profile.Deck,
+                    Loaner = live.Loaner, Tag = tag, DeckName = deck, MainHash = live.MainHash, OwnMain = live.MainHash != 0,
                 });
                 foreach (var ev in s.Career.Events)
                     if (!s.Events.Contains(ev)) s.Events.Add(ev);
@@ -213,17 +222,19 @@ namespace Ygo.Engine.Campaign
 
         // ---- The save line --------------------------------------------------------------------------
 
-        /// <summary>"liveduel &lt;kind&gt; &lt;event&gt; &lt;match&gt; &lt;loaner&gt; &lt;tag&gt; &lt;guest|-&gt;" while a duel is live; none between duels (an older save has none).</summary>
+        /// <summary>"liveduel &lt;kind&gt; &lt;event&gt; &lt;match&gt; &lt;loaner&gt; &lt;tag&gt; &lt;guest|-&gt; [main hash]" while a duel is live; none between duels (an older save
+        /// has none). The hash (<see cref="LiveDuel.MainHash"/>, not a card id) is left out when it isn't known, as older saves have it.</summary>
         internal static void Write(Profile profile, StringBuilder sb)
         {
             if (profile.LiveDuel is not LiveDuel d) return;
-            sb.AppendLine($"liveduel {d.Kind} {d.Event} {d.Match} {(d.Loaner ? 1 : 0)} {(d.Tag ? 1 : 0)} {(d.Guest.Length > 0 ? d.Guest : "-")}");
+            sb.AppendLine($"liveduel {d.Kind} {d.Event} {d.Match} {(d.Loaner ? 1 : 0)} {(d.Tag ? 1 : 0)} {(d.Guest.Length > 0 ? d.Guest : "-")}{(d.MainHash != 0 ? " " + d.MainHash.ToString(CultureInfo.InvariantCulture) : "")}");
         }
 
         internal static LiveDuel? Read(string[] p)
         {
             if (p.Length < 6 || !int.TryParse(p[1], out var e) || !int.TryParse(p[2], out var m)) return null;
-            return new LiveDuel { Kind = p[0], Event = e, Match = m, Loaner = p[3] != "0", Tag = p[4] != "0", Guest = p[5] == "-" ? "" : p[5] };
+            uint hash = p.Length > 6 && uint.TryParse(p[6], NumberStyles.None, CultureInfo.InvariantCulture, out var h) ? h : 0;
+            return new LiveDuel { Kind = p[0], Event = e, Match = m, Loaner = p[3] != "0", Tag = p[4] != "0", Guest = p[5] == "-" ? "" : p[5], MainHash = hash };
         }
     }
 }

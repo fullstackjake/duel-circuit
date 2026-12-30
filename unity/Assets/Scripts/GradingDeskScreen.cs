@@ -635,6 +635,18 @@ namespace YgoCampaign.Game
             return copy.Slab >= 10 ? "Gem Mint. I don't say that often." : copy.Slab >= 9 ? "Mint. A clean card." : copy.Slab >= 7 ? "Near Mint. Honest wear." : "It is what it is. The slab keeps it that way.";
         }
 
+        /// <summary>Gem Finish's hint, Odile's word for a 10 while that secret is unfound (JAK-60).</summary>
+        internal const string GemHint = "A ten that only sits in the binder never sees a table.";
+
+        /// <summary>What Odile says at a reveal: <see cref="RevealLine"/>, or <see cref="GemHint"/> for a 10 her notebook hadn't called.</summary>
+        private string RevealWords(CardCopy copy, TryNote note)
+        {
+            bool due = note.Taken && note.Gem && note.Sure;
+            bool hint = copy.Slab >= 10 && !due && !CampaignState.SecretsMutant("odileline")
+                        && _state.Career.Find("gem-finish") is AccDef { Hidden: true } d && !Secrets.Found(Profile, d.Id);
+            return hint ? GemHint : RevealLine(copy, note);
+        }
+
         /// <summary>For checks: crack clicks refused (a keepsake).</summary>
         public int DebugCrackRefusals { get; private set; }
         /// <summary>For checks: the status line's words.</summary>
@@ -767,7 +779,7 @@ namespace YgoCampaign.Game
                     var worth = Ui.Text(Ui.Placed("Worth", overlay, new Vector2(0, -300), new Vector2(900, 30)),
                         $"Worth now <color=#FFC940>{Collection.Value(copy):N0} DP</color>", TextRole.Body, Color.white);
                     worth.supportRichText = true;
-                    Say(RevealLine(copy, note));
+                    Say(RevealWords(copy, note));
                     if (_stampNote.Length > 0) { _status.text += $"  <color={UiTheme.Current.GoldSoftHex}>{_stampNote}</color>"; _stampNote = ""; }
                     using var navy = UiTheme.Hold(Palette.Classic, "grading-reveal");
                     Ui.BoxButton(overlay, 760, 960, 400, 60, _reveals.Count > 0 ? $"Next slab ({_reveals.Count} left)" : "To collection", () => _revealDone = true, TextRole.Label).targetGraphic.color = Ui.Hex("#B8432F");
@@ -1219,6 +1231,10 @@ namespace YgoCampaign.Game
         /// <summary>For checks: types into the search box (its text set, as typing does: the list redraws).</summary>
         /// <summary>For checks: a slab's reveal (it stops at its button); the special order window, with a search typed.</summary>
         internal void DebugReveal(CardCopy copy) => Reveal(copy);
+        /// <summary>For checks: the same, as a gem try the notebook called sure.</summary>
+        internal void DebugRevealDue(CardCopy copy) => Reveal(copy, new TryNote { Taken = true, Gem = true, Sure = true });
+        /// <summary>For checks: the status line itself, to measure.</summary>
+        internal Text DebugStatusLine => _status;
         internal bool DebugRevealButton => _overlay != null && _overlay.GetComponentInChildren<Button>() != null;
         internal void DebugSpecialOrder(string text) { SpecialOrder(); if (_overlay != null) _overlay.GetComponentInChildren<InputField>().text = text; }
         public void DebugSearch(string text) => _searchBox.GetComponent<InputField>().text = text;

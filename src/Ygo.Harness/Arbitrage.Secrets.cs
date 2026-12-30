@@ -2,11 +2,12 @@ using Ygo.Engine;
 using Ygo.Engine.AI;
 using Ygo.Engine.Campaign;
 using Ygo.Engine.Data;
+using Ygo.Engine.DeckBuilding;
 
 namespace Ygo.Harness;
 
 /// <summary>
-/// The secrets' loops (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4: X1, X2/X3, X6): finding or repeating a secret never pays DP.
+/// The secrets' loops (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4: X1, X2/X3, X6; SECRETS-R2-SPEC-2026-12-30.md 3.4: X7, X8): finding or repeating a secret never pays DP.
 /// Returns the loops that fail.
 /// </summary>
 public static partial class Arbitrage
@@ -14,7 +15,7 @@ public static partial class Arbitrage
     public static int SecretsLoops(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog,
         List<Personality> roster, Circuits circuits, Library library)
     {
-        Console.WriteLine("\nThe secrets (JAK-60; SECRETS-R1-SPEC 3.4): found, repeated, and the keepsake on every path to DP:");
+        Console.WriteLine("\nThe secrets (JAK-60; SECRETS-R1-SPEC and SECRETS-R2-SPEC 3.4): found, repeated, and the keepsake, Kit's recipe and the token cards on every path to DP:");
         var scratch = Path.Combine(Path.GetTempPath(), "ygo-arb-secrets-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(scratch);
         int bad = 0;
@@ -30,13 +31,13 @@ public static partial class Arbitrage
 
             // ---- X1. The data: what a secret can pay ----
             {
-                var kinds = new HashSet<string> { "tokens", "title", "poster", "scene", "keepsake" };
+                var kinds = new HashSet<string> { "tokens", "title", "poster", "scene", "keepsake", "back", "recipe" };
                 var pays = hidden.SelectMany(d => d.Pays.SelectMany(g => g).Select(r => (d.Id, r))).ToList();
                 var wrong = pays.Where(x => !kinds.Contains(x.r.Kind)).Select(x => $"{x.Id} pays {x.r}")
                     .Concat(hidden.Where(d => d.Repeat.Count > 0).Select(d => $"{d.Id} repeats {string.Join(" ", d.Repeat)}")).ToList();
                 var tokens = pays.Where(x => x.r.Kind == "tokens").ToList();
-                Verdict($"X1 {hidden.Count} secrets (want 14): no DP, no repeat; tokens: {string.Join(", ", tokens.Select(x => $"{x.Id} {x.r}"))} (want one tokens:1)"
-                        + (wrong.Count > 0 ? "; " + string.Join("; ", wrong) : ""), hidden.Count == 14 && wrong.Count == 0 && tokens.Count == 1 && tokens[0].r.Amount == 1);
+                Verdict($"X1 {hidden.Count} secrets (want 27): no DP, no repeat; tokens: {string.Join(", ", tokens.Select(x => $"{x.Id} {x.r}"))} (want two tokens:1)"
+                        + (wrong.Count > 0 ? "; " + string.Join("; ", wrong) : ""), hidden.Count == 27 && wrong.Count == 0 && tokens.Count == 2 && tokens.All(x => x.r.Amount == 1));
             }
 
             // ---- X2, X3. All found, each met 100 times more, then New Game+ and again, against a twin with no secrets in its data ----
@@ -89,17 +90,20 @@ public static partial class Arbitrage
                     var extra = with.P.Collection.All.ToList();
                     int copies = extra.Count - twin.P.Collection.All.Count();
                     int paid = extra.Where(c => c.IsKeepsake).Sum(c => c.Paid);
-                    ok &= tokens == 1 && copies == 1 && paid == 0 && extra.Count(Keepsakes.IsSecret) == 1 && Secrets.FoundCount(with.P, env.Data) == 14;
+                    ok &= tokens == 2 && copies == 1 && paid == 0 && extra.Count(Keepsakes.IsSecret) == 1 && Secrets.FoundCount(with.P, env.Data) == hidden.Count;
                     rows.Add($"{lap}: tokens +{tokens}, copies +{copies} (paid {paid})");
                 }
                 int telling = weeks.Values.Count(w => w.listed < 5 && w.secrets.Count >= 5);
                 int variety = with.P.DpEarned.GetValueOrDefault(Ledger.AccomplishWeek);
-                Verdict($"X2/X3 {duels:N0} duels with the calendar on ({with.C.Week + 1} weeks), {string.Join("; ", rows)} (want +1, +1, 0 both times); every ledger total equal: {(same ? "yes" : "no")} "
+                Verdict($"X2/X3 {duels:N0} duels with the calendar on ({with.C.Week + 1} weeks), {string.Join("; ", rows)} (want +2, +1, 0 both times); every ledger total equal: {(same ? "yes" : "no")} "
                         + $"({with.P.Dp:N0} DP, {variety:N0} of it weekly; at most {most} accomplishments in a week's set; {telling} weeks where a secret counted for Variety Show would pay){firstLeak}", ok && telling >= 20 && leaks == 0 && same && twin.CalendarDp > 0);
             }
 
             // ---- X6. The keepsake on every path to DP ----
             KeepsakeLoop(cards, root, printings, catalog, roster, library, env, Verdict);
+            // ---- X7, X8. Kit's recipe, and the cards the two tokens buy ----
+            GiftLoop(cards, printings, circuits, env, Verdict);
+            TokenLoop(cards, printings, circuits, env, Verdict);
         }
         finally
         {
@@ -241,5 +245,110 @@ public static partial class Arbitrage
         ok &= by.done && plainly.done && by.dp == 0 && by.waste == 0 && plainly.waste == 0;
         Verdict($"X6 The Last Line's Mystical Elf, {rows.Count} tries, DP back and still owned: {string.Join(", ", rows)}; as LOB's last missing card: set done {by.done}, {by.dp} DP, then all sold {by.waste} "
                 + $"(a plain Elf's: {plainly.dp}, {plainly.waste})", ok);
+    }
+
+    /// <summary>X7: the recipe Kit gives you, bought every way and sold back, and lent for a win.</summary>
+    private static void GiftLoop(ICardDataProvider cards, PrintingIndex printings, Circuits circuits, SecretsTest.Env env, Action<string, bool> Verdict)
+    {
+        int none(uint _) => 0;
+        const int purse = 5_000_000, packs = 300;
+        var gift = env.DeckFile("kit-swordsoul");
+        int price = RecipeShop.PackPriceFor(gift.Name, circuits);
+        Profile Start()
+        {
+            var p = CareerTest.Fresh();
+            p.Dp = purse;
+            RecipeBook.GiveGift(p, gift.Name);
+            return p;
+        }
+        (int spent, int back) Measure(Action<Profile> buy)
+        {
+            var p = Start();
+            int spent0 = p.DpSpent.Values.Sum();
+            buy(p);
+            foreach (var c in p.Collection.All.ToList()) SellDesk.Sell(p, c, none);
+            int spent = p.DpSpent.Values.Sum() - spent0;
+            return (spent, spent - (purse - p.Dp));
+        }
+        var rows = new List<string>();
+        bool ok = true;
+        void Row(string what, (int spent, int back) m)
+        {
+            ok &= m.spent > 0 && m.back <= m.spent / 2;
+            rows.Add($"{what} {m.spent:N0} spent, {m.back:N0} back ({100.0 * m.back / Math.Max(1, m.spent):0.0}%)");
+        }
+        for (int t = 0; t < 5; t++)
+        {
+            int seed = 7000 + 1000 * t;
+            var m = Measure(p => { for (int i = 0; i < packs; i++) RecipeShop.OpenPack(gift, p, Banlist.None, 2026, printings, cards, new Random(seed + i), price); });
+            ok &= m.spent == packs * price;
+            Row($"{packs} packs", m);
+        }
+        Row("outright", Measure(p => RecipeShop.Complete(gift, p, Banlist.None, 2026, printings, cards, price)));
+        // The control: the price a deck nobody plays has, which is what the gift would cost if its price weren't looked up.
+        int plain = RecipeShop.PackPriceFor("nobody-plays-this", circuits);
+        int cheap = Measure(p => { for (int i = 0; i < packs; i++) RecipeShop.OpenPack(gift, p, Banlist.None, 2026, printings, cards, new Random(7000 + i), plain); }).spent;
+        Verdict($"X7 Kit's recipe at {price:N0} DP a pack (want 2,500), bought and all sold: {string.Join("; ", rows)} (at most half back); control: at a plain deck's {plain} DP {packs} packs cost {cheap:N0}",
+            ok && price == 2500 && plain == 300 && cheap == packs * plain && plain < price);
+
+        // Lent for a win: the same DP as any recipe lent, less than your own deck's.
+        int Win(IReadOnlyList<uint> main, bool loaner)
+        {
+            var p = Start();
+            int dp = p.Dp;
+            var reward = circuits.Record(p, 0, 0, 0, loaner);
+            var stats = CareerTest.Full(cards);
+            stats.Tally.Winner = 0;
+            env.Data.AfterDuel(p, stats, CareerTest.Ctx(opponent: circuits.All[0].Matches[0].Character.Id, reward: reward, loaner: loaner, deck: "lent", main: main));
+            return p.Dp - dp;
+        }
+        int lent = Win(env.Base(gift.Main), true), other = Win(env.Base(env.DeckFile("goat-control").Main), true), own = Win(env.Base(gift.Main), false);
+        Verdict($"X7 a win with Kit's recipe on loan pays {lent:N0} DP, with another recipe on loan {other:N0}, with it as your own deck {own:N0}", lent == other && lent < own && lent > 0);
+    }
+
+    /// <summary>X8: what the secrets' two Card Tokens buy at the Trader, and what that sells for. Once a save: no third token.</summary>
+    private static void TokenLoop(ICardDataProvider cards, PrintingIndex printings, Circuits circuits, SecretsTest.Env env, Action<string, bool> Verdict)
+    {
+        int none(uint _) => 0;
+        var paying = new[] { "overkill", "whisperer" };
+        var p = CareerTest.Fresh();
+        foreach (var id in paying) env.Meet(p, id);
+        int found = p.Tokens;
+        // The dearest cards two tokens buy: two at one token each.
+        var trial = CareerTest.Fresh();
+        var best = printings.All.Select(x => Banlist.BaseCode(x.Key, cards)).Distinct().Where(c => cards.Get(c) != null && CardTrader.Cost(c, printings, cards) == 1)
+            .Select(c => { trial.Tokens = 1; return (code: c, ok: CardTrader.Trade(c, trial, 2026, printings, cards)); }).Where(x => x.ok)
+            .Select(x => (x.code, value: trial.Collection.Value(trial.Collection.CopiesOf(x.code).First()))).OrderByDescending(x => x.value).ThenBy(x => x.code).Take(2).ToList();
+        int dp = p.Dp, traded = best.Count(b => CardTrader.Trade(b.code, p, 2026, printings, cards));
+        var bought = best.SelectMany(b => p.Collection.CopiesOf(b.code)).ToList();
+        var why = bought.Select(c => SellDesk.Blocked(p, c, none) ?? "sellable").Distinct().ToList();
+        int left = p.Tokens, sold = bought.Sum(c => SellDesk.Sell(p, c, none));
+        int van = bought.Where(c => p.Collection.All.Contains(c)).Sum(c => MothsVan.Sell(p, c, none));
+        // Graded first, a copy has its fee paid into it: it can be sold then, and still loses.
+        p.Dp = 10_000;
+        int before = p.Dp;
+        foreach (var c in bought.Where(c => p.Collection.All.Contains(c)).ToList()) { GradingDesk.Submit(p, c, express: true, none); SellDesk.Sell(p, c, none); }
+        int graded = p.Dp - before;
+        Verdict($"X8 the {found} secret tokens (want 2) buy {traded} cards worth {string.Join(" and ", best.Select(b => $"{b.value:N0}"))} DP; the Sell desk pays {sold} DP for them (\"{string.Join("\", \"", why)}\"), Moth's van {van}, graded first {graded:+#,0;-#,0;0}",
+            found == 2 && left == 0 && traded == 2 && bought.Count == 2 && sold == 0 && van == 0 && graded < 0);
+
+        // Both met 100 times more, and again in New Game+, beside a save whose data has no secrets: no third token.
+        var with = CareerTest.Fresh();
+        var twin = CareerTest.Fresh();
+        void Meet(int times)
+        {
+            for (int i = 0; i < times; i++)
+                foreach (var id in paying) { env.Meet(with, id); env.Meet(twin, id, env.Listed); }
+        }
+        var counts = new List<int>();
+        Meet(1);
+        counts.Add(with.Tokens - twin.Tokens);
+        Meet(100);
+        counts.Add(with.Tokens - twin.Tokens);
+        with.NewGamePlus(circuits);
+        twin.NewGamePlus(circuits);
+        Meet(100);
+        counts.Add(with.Tokens - twin.Tokens);
+        Verdict($"X8 tokens from the two secrets: {counts[0]} found, {counts[1]} after 100 more of each, {counts[2]} after New Game+ and 100 more (want 2, 2, 2)", counts.All(n => n == 2));
     }
 }

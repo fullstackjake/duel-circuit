@@ -710,6 +710,14 @@ public static class RoadTest
                 Check($"the stand: a 40-Mile pin per rental ({pins.Count}), 8 card backs, 12 mat tints, 6 poster frames; everything shut on a fresh save",
                     pins.Count == rentals.Count && pins.All(x => x.Price == 40) && cat.Count(x => x.Kind == "back") == 8 && cat.Count(x => x.Kind == "tint") == 12
                     && cat.Count(x => x.Kind == "frame") == 6 && cat.All(x => !x.Open && !x.Owned));
+                // The card backs a secret gives (JAK-60) aren't among those 8: one shows only once it is owned, and is never sold.
+                var secretBacks = road.SouvenirSpecs.Where(x => x.Open.StartsWith("secret ", StringComparison.Ordinal)).Select(x => x.Id).ToList();
+                var owner = Vet();
+                if (secretBacks.Count > 0) owner.Road.Souvenirs.Add(secretBacks[0]);
+                var withBack = Souvenirs.Catalogue(road, owner.Road);
+                Check($"the {secretBacks.Count} secret backs ({string.Join(", ", secretBacks)}) aren't in the stand; one owned makes {withBack.Count(x => x.Kind == "back")} backs, it alone owned, at no price",
+                    secretBacks.Count == 2 && !cat.Any(x => secretBacks.Contains(x.Id)) && withBack.Count(x => x.Kind == "back") == 9 && withBack.Count == cat.Count + 1
+                    && withBack.Where(x => x.Owned).Select(x => x.Id).SequenceEqual(secretBacks.Take(1)) && withBack.Single(x => x.Id == secretBacks[0]).Price == 0);
                 var econ0 = Econ(p);
                 string ledger0 = string.Join(",", p.DpSpent.Select(x => x.Key + x.Value)) + string.Join(",", p.DpEarned.Select(x => x.Key + x.Value));
                 var pin = pins[0];

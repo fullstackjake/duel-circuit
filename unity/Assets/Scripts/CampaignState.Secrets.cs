@@ -18,8 +18,12 @@ namespace YgoCampaign.Game
         /// badge (a secret gets a badge), scene (its scenes are dropped), merge (it goes on the Accomplishments card), repeat (a duel
         /// that finds nothing shows the last finds again), title (the Locker names secret titles), spread (a hidden spread counts as
         /// sealed), paint (the seal and the Found card keep Classic's colours), echo (the finisher chip says nothing of their LP); and,
-        /// read as the campaign is made (so -secretscheck sets the name before it), unbindsig, unbindbase, unbindkeep and
-        /// unbindvoice: that one of <see cref="BindSecrets"/>'s four left as the engine has it.
+        /// read as the campaign is made (so -secretscheck sets the name before it), unbindsig, unbindbase, unbindkeep, unbindvoice,
+        /// unbindbox and unbindstarter: that one of <see cref="BindSecrets"/>'s six left as the engine has it; unbindalley: the alley's
+        /// voice hears of no secret (CampaignState.Alley). Stage R2's (docs/dev/SECRETS-R2-SPEC-2026-12-30.md): odileline (the Grading
+        /// Desk never hints), backtab (the Locker's Backs tab is always there), backleak (it lists backs you don't own), giftprice (a
+        /// gift recipe's packs at the base price), giftgroup (its rows lose their GIFTS heading), rewardword (a back and a recipe have
+        /// no word); and in DuelController.Career and .Toss, bossflag, theirmain, chosesecond, concedenote and savenote.
         /// </summary>
         public static string DebugSecretsMutant = "";
 
@@ -43,8 +47,28 @@ namespace YgoCampaign.Game
             if (!SecretsMutant("unbindsig")) facts.SignatureOf = Unlocks.SignatureOf;
             if (!SecretsMutant("unbindbase")) facts.BaseCode = code => Ygo.Engine.DeckBuilding.Banlist.BaseCode(code, _cards);
             if (!SecretsMutant("unbindkeep")) facts.GiveKeepsake = (profile, code, rarity, id) => Unlocks.GiveKeepsake(profile, code, rarity, 0, id);
+            // The decks sold ready to play, read once and only when a secret first asks (startup reads no deck file for them).
+            var starters = new Lazy<IReadOnlyList<StarterList>>(StarterLists);
+            var boxes = new Lazy<IReadOnlyList<IReadOnlyList<uint>>>(BoxMains);
+            if (!SecretsMutant("unbindstarter")) facts.Starters = () => starters.Value;
+            if (!SecretsMutant("unbindbox")) facts.BoxMains = () => boxes.Value;
             Career.Facts = facts;
         }
+
+        /// <summary>The starter decks' names, both editions, that are the game's own files.</summary>
+        private IEnumerable<string> StarterNames() =>
+            Starters.SelectMany(s => new[] { s.Deck, s.HistoricDeck }).Where(n => n.Length > 0 && _library.Contains(n) && !_library.IsOwn(n)).Distinct();
+
+        private List<uint> BaseCodes(IEnumerable<uint> codes) => codes.Select(c => Ygo.Engine.DeckBuilding.Banlist.BaseCode(c, _cards)).ToList();
+
+        private IReadOnlyList<StarterList> StarterLists() => StarterNames().Select(name =>
+        {
+            var deck = _library.Load(name);
+            return new StarterList { Name = name, Main = BaseCodes(deck.Main), All = BaseCodes(deck.Main.Concat(deck.Extra).Concat(deck.Side)) };
+        }).ToList();
+
+        private IReadOnlyList<IReadOnlyList<uint>> BoxMains() =>
+            StarterNames().Concat(_library.StructureNames).Distinct().Select(name => (IReadOnlyList<uint>)BaseCodes(_library.Load(name).Main)).ToList();
 
         /// <summary>For checks: the signature card the secrets' finisher rule compares with, through the bound facts (0: none, or unbound).</summary>
         public uint DebugSecretSignature(string character) => Career.Facts.SignatureOf(character);
@@ -52,6 +76,8 @@ namespace YgoCampaign.Game
         public uint DebugSecretBaseCode(uint code) => Career.Facts.BaseCode(code);
         /// <summary>For checks: what the shop's voice hears of a secret (null: unbound).</summary>
         public bool? DebugSecretVoice(string id) => Voice.SecretFound?.Invoke(id);
+        /// <summary>For checks: the same of the alley's voice.</summary>
+        public bool? DebugAlleySecretVoice(string id) => AlleyVoice.SecretFound?.Invoke(id);
 
         // ---- The seal and the Found card ---------------------------------------------------------------------------------
 
@@ -105,6 +131,8 @@ namespace YgoCampaign.Game
             "title" => "A title for your plate",
             "tokens" => r.Amount == 1 ? "A Card Token" : $"{r.Amount} Card Tokens",
             "keepsake" => SecretKeepsake(d) is CardCopy copy ? $"A keepsake: {_cards.Get(copy.Code)?.Name ?? copy.Code.ToString()}" : "",
+            "back" when !SecretsMutant("rewardword") => "A card back for your deck",
+            "recipe" when !SecretsMutant("rewardword") => "Kit's deck list",
             "scene" => $"Something {(_sceneSpeakers.TryGetValue(r.Id, out var who) ? SpeakerName(who) : "Gus")} wants to tell you",
             _ => "",
         };
@@ -112,11 +140,13 @@ namespace YgoCampaign.Game
         /// <summary>Who speaks first in each story scene (its id to a character's), for the Found card's words; set by LoadCareer.</summary>
         private Dictionary<string, string> _sceneSpeakers = new Dictionary<string, string>();
 
-        /// <summary>What a secret gave, in a word ("Keepsake", "Poster", "Title", "Card Token", "Scene": the first that fits).</summary>
+        /// <summary>What a secret gave, in a word ("Keepsake", "Poster", "Title", "Card back", "Recipe", "Card Token", "Scene": the first that fits).</summary>
         public static string SecretRewardWord(AccDef d)
         {
             var kinds = new HashSet<string>(d.Pays.SelectMany(g => g).Select(r => r.Kind));
+            if (SecretsMutant("rewardword")) kinds.ExceptWith(new[] { "back", "recipe" });
             return kinds.Contains("keepsake") ? "Keepsake" : kinds.Contains("poster") ? "Poster" : kinds.Contains("title") ? "Title"
+                : kinds.Contains("back") ? "Card back" : kinds.Contains("recipe") ? "Recipe"
                 : kinds.Contains("tokens") ? "Card Token" : kinds.Contains("scene") ? "Scene" : "";
         }
 

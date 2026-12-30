@@ -15,13 +15,15 @@ using CareerDuelContext = Ygo.Engine.Campaign.DuelContext;
 namespace YgoCampaign.Game
 {
     /// <summary>
-    /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9-15): the
+    /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9-15; docs/dev/SECRETS-R2-SPEC-2026-12-30.md 3.6, rows 16-23): the
     /// duel secrets in the game, on scratch saves: the seal, the Found card, the scenes, the book, the Locker, the keepsake's words,
     /// the Album's hidden spread, the F12 page, three window sizes, two palettes, the Road's and the Capsule's result lines, the
     /// bindings the engine's rules read, a real duel's context, the finisher chip's words, the turn cap and the
-    /// Scorebook's filter counts. The duels of rows 1 to 3 are recorded with
-    /// hand-made stats and shown through the real results path (BeginCampaignResults); rows 6, 11 and 14 play real campaign duels to
-    /// your first decision (11 and 14 then end them as your win, through the real settle).
+    /// Scorebook's filter counts; then stage R2: what a real duel says of its boss, their deck and the toss, the decks sold ready to
+    /// play, the hints in the Concede dialog, Save's tooltip and the Grading Desk, the Locker's Backs, Kit's list in the Recipe Book
+    /// and the words for a back and a recipe. The duels of rows 1 to 3 are recorded with
+    /// hand-made stats and shown through the real results path (BeginCampaignResults); rows 6, 11, 14, 16, 17, 18 and
+    /// 21 play real duels to your first decision (all but 6 then end them there, through the real settle).
     /// `-secretsmutant &lt;name&gt;` (<see cref="SecretsMutants"/>) switches one rule off, so its own row must fail; an unknown name
     /// fails the run. Lines: "secrets check: ok/FAIL &lt;row&gt;. ...".
     /// </summary>
@@ -33,6 +35,8 @@ namespace YgoCampaign.Game
             ("badge", 1), ("scene", 1), ("count", 1), ("merge", 2), ("title", 2), ("repeat", 3), ("gusword", 4), ("spread", 5), ("devlock", 6),
             ("long", 7), ("overlap", 7), ("smallcount", 7), ("closecount", 7), ("paint", 8), ("roadname", 9), ("unbindsig", 10), ("unbindbase", 10), ("unbindvoice", 10), ("unbindkeep", 4),
             ("context", 11), ("capsulename", 12), ("echo", 13), ("turncap", 14), ("filterlabel", 15), ("filterleak", 15),
+            ("bossflag", 16), ("theirmain", 16), ("chosesecond", 16), ("unbindbox", 17), ("unbindstarter", 17), ("unbindalley", 17), ("concedenote", 18), ("savenote", 19),
+            ("odileline", 20), ("backtab", 21), ("backleak", 21), ("giftprice", 22), ("giftgroup", 22), ("rewardword", 23),
         };
 
         /// <summary>The seal's tooltip, all that the results say of a find.</summary>
@@ -44,7 +48,7 @@ namespace YgoCampaign.Game
             var mode0 = Screen.fullScreenMode;
             var palette0 = ColorSettings.Palette;
             var place0 = UiTheme.Place;
-            bool skipCards = CampaignScenes.DebugSkipUnlockCards, dev0 = DeveloperMode;
+            bool skipCards = CampaignScenes.DebugSkipUnlockCards, dev0 = DeveloperMode, autoToss0 = _autoToss;
             _campaign.DebugSchedule("nochallenges"); // (a daily challenge met by chance would add cards and DP of its own)
             CampaignState.DebugSecretsMutant = mutant;
             var failed = new SortedSet<int>();
@@ -57,6 +61,7 @@ namespace YgoCampaign.Game
                 CampaignState.DebugSecretsMutant = "";
                 CampaignScenes.DebugSkipUnlockCards = skipCards;
                 DebugDeveloperMode(dev0);
+                _autoToss = autoToss0;
                 _campaign.DebugSchedule("on");
                 TakeLook(palette0, place0);
                 Screen.SetResolution(width0, height0, mode0);
@@ -113,7 +118,7 @@ namespace YgoCampaign.Game
             var circuits = _campaign.Circuits;
             var all = Secrets.All(acc);
             int listedDuel = acc.All.Count(d => d.Scope == AccScope.Duel && !d.Hidden);
-            Report(0, $"accomplishments.txt loads with {all.Count} secrets among {acc.All.Count} entries, {acc.Problems.Count} problems", all.Count == 14 && acc.Problems.Count == 0);
+            Report(0, $"accomplishments.txt loads with {all.Count} secrets among {acc.All.Count} entries, {acc.Problems.Count} problems", all.Count == 27 && acc.Problems.Count == 0);
 
             // ---- Saves, duels and what the screens show -------------------------------------------------------------------------
 
@@ -313,7 +318,7 @@ namespace YgoCampaign.Game
                 var secretTitles = acc.Titles.Where(t => acc.SecretOnly("title", t.Id)).ToList();
                 var leaked = secretTitles.Where(t => t.Id != "one-to-spare" && after.Any(c => c.text.Contains(t.Text))).Select(t => t.Text).ToList();
                 Report(2, $"One to Spare's title: before {before.Any(c => c.text.Contains("One to Spare"))}, after {after.Any(c => c.owned && c.text == "One to Spare")}; other secret titles named: [{string.Join(", ", leaked)}] of {secretTitles.Count - 1}",
-                    !before.Any(c => secretTitles.Any(t => c.text.Contains(t.Text))) && after.Any(c => c.owned && c.text == "One to Spare") && leaked.Count == 0 && secretTitles.Count == 4);
+                    !before.Any(c => secretTitles.Any(t => c.text.Contains(t.Text))) && after.Any(c => c.owned && c.text == "One to Spare") && leaked.Count == 0 && secretTitles.Count == 8);
             }
 
             // ---- 3. Two at once; then the same duel again ------------------------------------------------------------------------------
@@ -557,7 +562,7 @@ namespace YgoCampaign.Game
                         if (gap < tall) over.Add($"{h}: \"{count.text}\" is {gap:0.0} from \"{more.text}\", under its own height {tall:0.0}");
                     }
                     else over.Add($"{h}: no \"×2\" beside a \"+n more\" to measure");
-                    if (seal != null) Fits($"{h} seal", seal.parent);
+                    if (seal != null) Fits(over, $"{h} seal", seal.parent);
                     _scenes.Close();
                     // The Found card with one, three and four names.
                     foreach (var finds in new[] { new[] { longest.Id }, new[] { "patience-weapon", "fortress", "thousand-cuts" }, new[] { "patience-weapon", "fortress", "thousand-cuts", "last-line" } })
@@ -569,7 +574,7 @@ namespace YgoCampaign.Game
                         yield return Frames(2);
                         yield return Until(() => !_scenes.DebugCardEntering, 2);
                         yield return Shot($"card-{finds.Length}-{h}");
-                        Fits($"{h} card of {finds.Length}", GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name == "UnlockCard"));
+                        Fits(over, $"{h} card of {finds.Length}", GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name == "UnlockCard"));
                         for (int guard = 0; guard < 5 && _scenes.UnlockShowing; guard++) { _scenes.DebugSkipAll(); yield return Frames(2); }
                         _scenes.Close();
                     }
@@ -592,26 +597,6 @@ namespace YgoCampaign.Game
                 Report(7, $"at {string.Join(", ", sizes)}: the seal by three badges (\"×2\" {string.Join(", ", counts)}), the Found card of 1, 3 and 4, the found rows with the longest note and one of {longNote.Length} letters; over: [{string.Join("; ", over.Distinct().Take(6))}]", right && over.Count == 0);
                 Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
                 yield return new WaitForSecondsRealtime(1.2f);
-
-                void Fits(string what, Transform? root)
-                {
-                    if (root == null) { over.Add($"{what}: not drawn"); return; }
-                    Canvas.ForceUpdateCanvases();
-                    foreach (var t in root.GetComponentsInChildren<Text>(false))
-                    {
-                        if (string.IsNullOrEmpty(t.text)) continue;
-                        int size = t.resizeTextForBestFit ? t.resizeTextMinSize : t.fontSize;
-                        var box = t.rectTransform.rect;
-                        bool wraps = t.horizontalOverflow == HorizontalWrapMode.Wrap;
-                        var settings = t.GetGenerationSettings(new Vector2(wraps ? box.width : 0, 0));
-                        settings.resizeTextForBestFit = false;
-                        settings.fontSize = size;
-                        settings.verticalOverflow = VerticalWrapMode.Overflow;
-                        float need = (wraps ? SecretsGen.GetPreferredHeight(t.text, settings) : SecretsGen.GetPreferredWidth(t.text, settings)) / Mathf.Max(0.01f, t.pixelsPerUnit);
-                        float room = wraps ? box.height : box.width;
-                        if (need > room + 1 || size < UiTheme.Floor) over.Add($"{what}: \"{t.text.Substring(0, Math.Min(30, t.text.Length))}\" at {size}: {need:0}>{room:0}");
-                    }
-                }
             }
 
             // ---- 6. The F12 page --------------------------------------------------------------------------------------------------------------
@@ -668,7 +653,7 @@ namespace YgoCampaign.Game
                 yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!"), 5);
                 if (_scenes.Buttons.TryGetValue("Duel!", out var go)) go();
                 yield return Until(YourTurnWaits, 90);
-                bool live = CampaignDuelLive && YourTurnWaits() && !_storyScreen.IsOpen && !_scenes.IsOpen;
+                bool playing = CampaignDuelLive && YourTurnWaits() && !_storyScreen.IsOpen && !_scenes.IsOpen;
                 _view.DevPanel = true;
                 yield return Frames(3);
                 var tools = _view.DuelToolsState;
@@ -677,9 +662,9 @@ namespace YgoCampaign.Game
                 bool opened = _secretsPage != null && _secretsPage.IsOpen;
                 yield return Shot("secrets-refused");
                 if (opened) _secretsPage!.Close();
-                Report(6, $"in a campaign duel, at your decision with no scene up ({live}), the panel's tools are shut ({tools.on} on) and Secrets, asked for anyway, opens {opened}", live && tools.locked && tools.on == 0 && !opened);
+                Report(6, $"in a campaign duel, at your decision with no scene up ({playing}), the panel's tools are shut ({tools.on} on) and Secrets, asked for anyway, opens {opened}", playing && tools.locked && tools.on == 0 && !opened);
                 _view.DevPanel = false;
-                if (live)
+                if (playing)
                 {
                     ConcedeDuel();
                     yield return Until(() => _announcedResult, 20);
@@ -768,6 +753,7 @@ namespace YgoCampaign.Game
                     Report(12, $"a Time Capsule win that found Exact Change ({Secrets.Found(p, secret.Id)}): its panel [{line}] names Heavy Hitter and not the secret; {_campaign.PendingUnlocks.Count(c => c.Kind == UnlockKind.Secret)} Found card waits",
                         Secrets.Found(p, secret.Id) && line.Contains("Accomplished: Heavy Hitter") && !line.Contains(secret.Name) && _campaign.PendingUnlocks.Count(c => c.Kind == UnlockKind.Secret) == 1);
                     _capsuleDuel = null;
+                    _campaignScreen.HideCapsule(); // (Close leaves it up, over every later screen)
                     _campaignScreen.Close();
                 }
                 else Report(12, $"no capsule to sit at (box {box?.Id ?? "none"}, sitting {sitting != null}, live {p.Capsule.Live})", false);
@@ -858,6 +844,11 @@ namespace YgoCampaign.Game
                 Report(13, $"the finisher chip on their last 2,300 LP: {string.Join("; ", said)}", right);
             }
 
+            // What the last RealWin left: the context at your decision and as settled, whether it got there, and its results' seals and cards.
+            CareerDuelContext? mid = null, last = null;
+            bool live = false;
+            int sealsNow = 0, cardsNow = 0;
+
             // ---- 11 and 14. Real duels, ended as your win: the context their settle gives the Career; the turn cap finds nothing --------------
             {
                 var p = NewSave();
@@ -885,60 +876,6 @@ namespace YgoCampaign.Game
                 bool Mine(CareerDuelContext c) => c.MainDeck.OrderBy(x => x).SequenceEqual(main);
                 string Told(CareerDuelContext? c) => c == null ? "none" : $"{c.Mode} {c.End} vs \"{c.Opponent}\"{(c.Tag ? $" tag with \"{c.Partner}\"" : "")}, {c.MainDeck.Count} cards";
                 bool Is(CareerDuelContext? c, CareerMode mode, string opponent, bool tag, string partner) => c != null && c.Mode == mode && c.Opponent == opponent && c.Tag == tag && c.Partner == partner && Mine(c);
-
-                CareerDuelContext? mid = null, last = null;
-                bool live = false;
-                int sealsNow = 0, cardsNow = 0;
-                // From a versus's door to your first decision, then the duel ends as your win for this reason (0: as LP would).
-                IEnumerator RealWin(Action door, byte reason, string shot, Action? spoil = null)
-                {
-                    bool AtYourTurn() => _runner != null && !_runner.IsFinished && _runner.IsWaiting && _runner.WaitingFor == 0 && _human?.Current != null;
-                    _scenes.Close();
-                    _campaign.PendingUnlocks.Clear();
-                    _campaign.TakeQueuedStory();
-                    _paused = false;
-                    UpdateControls();
-                    mid = last = null;
-                    live = false;
-                    sealsNow = cardsNow = -1;
-                    _scenes.LastResults = null;
-                    door();
-                    // (A scene before the versus is read through, as -careercheck does.)
-                    for (float until = Time.realtimeSinceStartup + 12; !(_scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!")) && Time.realtimeSinceStartup < until;)
-                    {
-                        if (_storyScreen.IsOpen) _storyScreen.DebugAdvance();
-                        yield return Frames(3);
-                    }
-                    if (!_scenes.Buttons.TryGetValue("Duel!", out var go))
-                    {
-                        Debug.Log($"secrets check: ({shot}: no versus; scenes {_scenes.IsOpen} [{string.Join(", ", _scenes.Buttons.Keys)}], story {_storyScreen.IsOpen}, campaign {_campaignScreen.IsOpen})");
-                        yield break;
-                    }
-                    go();
-                    yield return Frames(3);
-                    yield return Until(AtYourTurn, 120);
-                    live = AtYourTurn();
-                    if (!live)
-                    {
-                        Debug.Log($"secrets check: ({shot}: no decision of yours; runner {(_runner == null ? "none" : _runner.IsFinished ? "finished" : _runner.IsWaiting ? $"waiting for {_runner.WaitingFor}" : "running")}, story {_storyScreen.IsOpen}, scenes {_scenes.IsOpen})");
-                        yield return Shot(shot + "-stuck");
-                        yield break;
-                    }
-                    mid = TableContext();
-                    spoil?.Invoke();
-                    _runner!.Concede(1, reason);
-                    _view.ShowChoices(null, false);
-                    _paused = false;
-                    _answerReady = true;
-                    yield return Until(() => _announcedResult, 20);
-                    yield return Until(() => _scenes.LastResults != null && _scenes.IsOpen, 10);
-                    _scenes.DebugFinishCountUp();
-                    yield return Frames(4);
-                    last = _campaign.DebugLastContext;
-                    sealsNow = Seals().Count;
-                    cardsNow = _scenes.LastResults?.Cards.Count(c => c.Kind == UnlockKind.Secret) ?? -1;
-                    yield return Shot(shot);
-                }
 
                 string rival = circuits.All[0].Matches[matchAt].Character.Id;
                 yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, matchAt); }, 0, "real-circuit");
@@ -1021,7 +958,596 @@ namespace YgoCampaign.Game
                 Report(15, $"the filter's labels, one listed entry earned: {string.Join("; ", read)}", right);
             }
 
+            // ---- 16. Real duels: a circuit's last match, their deck (a tag duel's lead), and the toss or a series' game answered "second" ------
+            {
+                var p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                int final = circuits.All[0].Matches.Count - 1;
+                for (int m = 0; m < final; m++) p.MatchWins[Profile.MatchKey(0, m)] = 1;
+                _campaign.Save();
+                List<uint> Theirs(int m) => _library.Load(circuits.Opponent(p, 0, m).Deck).Main.Select(c => Banlist.BaseCode(c, _cardPack!)).OrderBy(c => c).ToList();
+                foreach (var (what, match, toss, kind, boss, chose) in new[]
+                {
+                    ("the last match, the toss won and answered second", final, "Go second", TossKind.Won, true, true),
+                    ("the next duel, an earlier match with no toss", matchAt, "", TossKind.None, false, false),
+                    ("an earlier match, the toss won and answered first", matchAt, "Go first", TossKind.Won, false, false),
+                    ("an earlier match, the toss lost", matchAt, "Continue", TossKind.Lost, false, false),
+                    ("the last match, First Light answered second", final, "Go second", TossKind.FirstLight, true, false),
+                })
+                {
+                    if (kind == TossKind.FirstLight && _campaign.Calendar is GameCalendar cal)
+                    {
+                        // A morning past the save's first day, its First Light unused (as -firstlightcheck sets it).
+                        var st = cal.State;
+                        st.FirstDay = false;
+                        st.Day = st.SeenDay = 3;
+                        st.Spent = st.DuelsToday = 0;
+                        st.Events.Clear();
+                        st.FirstLightDay = -1;
+                        _campaign.Save();
+                    }
+                    yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, match); }, 0, $"r2-{kind}-{(toss.Length > 0 ? toss.Replace(' ', '-') : "none")}", toss: toss);
+                    var theirs = Theirs(match);
+                    bool deck = last != null && theirs.Count >= 40 && last.TheirMain.OrderBy(c => c).SequenceEqual(theirs);
+                    Report(16, $"{what} (live {live}, toss {LastTossKind}): last match {last?.Boss}, their main deck {last?.TheirMain.Count} cards, the one in their list {deck}, chose second {last?.ChoseSecond}",
+                        live && last != null && last.Mode == CareerMode.Circuit && LastTossKind == kind && last.Boss == boss && deck && last.ChoseSecond == chose);
+                }
+
+                // A tag duel: the lead's deck is theirs (never the partner's), and even a cup's last match is no boss.
+                p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                for (int c = 0; c < circuits.All.Count; c++)
+                    for (int m = 0; m < circuits.All[c].Matches.Count; m++) p.MatchWins[Profile.MatchKey(c, m)] = 1;
+                foreach (var m in circuits.All.SelectMany(c => c.Matches)) p.Wins[m.Character.Id] = 1;
+                p.Wins["goat-control"] = 1;
+                int lastTag = circuits.TagCups[0].Matches.Count - 1;
+                for (int m = 0; m < lastTag; m++) p.MatchWins[Circuits.TagKey(0, m)] = 1;
+                _campaign.Save();
+                List<uint> Listed(string deck) => _library.Load(deck).Main.Select(c => Banlist.BaseCode(c, _cardPack!)).OrderBy(c => c).ToList();
+                var (tagLead, tagSecond) = circuits.TagOpponents(p, 0, lastTag);
+                string tagSaid = "";
+                CampaignState.WeekdayOverride = 4; // (as row 11)
+                try
+                {
+                    _scenes.Close();
+                    _campaignScreen.Open();
+                    _campaignScreen.DebugShowTagCup(0);
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    _campaignScreen.DebugPickPartner("goat-control");
+                    yield return RealWin(() => tagSaid = Plain(_campaignScreen.DebugTryTagDuel(0, lastTag) ?? ""), 0, "r2-tag");
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+                {
+                    var theirs = last?.TheirMain.OrderBy(c => c).ToList() ?? new List<uint>();
+                    bool leads = theirs.Count >= 40 && theirs.SequenceEqual(Listed(tagLead.Deck)), seconds = theirs.SequenceEqual(Listed(tagSecond.Deck));
+                    Report(16, $"a tag cup's last match (live {live}{(tagSaid.Length > 0 ? $", the screen said \"{tagSaid}\"" : "")}): last match {last?.Boss}, their main deck {theirs.Count} cards, the lead's {leads}, the partner's {seconds}",
+                        live && last != null && last.Mode == CareerMode.Tag && last.Tag && last.Opponent == tagLead.Character.Id && !last.Boss && leads && !seconds);
+                }
+
+                // A best of three's second game, the first one lost: no coin, you choose, and second is a choice too. The Midnight Open's
+                // final: its rounds before are recorded as won (as -alleycheck does); games 1 and 2 are real, through the versus screen.
+                p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                p.AlleyOpen = true;
+                foreach (var t in _campaign.AlleyData.Tables) p.AlleyTables[t.Id] = new AlleyTableState { Cleared = true };
+                p.Earn(Ledger.Debug, 50_000);
+                var alleyDeck = Loaners.Adjust(_library.Load(p.Deck), _campaign.AlleyRules.List!, _cardPack!).Deck;
+                alleyDeck.Side.Clear();
+                alleyDeck.Name = "Secrets Check Alley";
+                alleyDeck.Campaign = true;
+                alleyDeck.Notes.Remove("loaner");
+                foreach (var g in alleyDeck.Main.Concat(alleyDeck.Extra).GroupBy(c => Banlist.BaseCode(c, _cardPack!)))
+                    for (int k = p.Collection.Count(g.Key); k < g.Count(); k++)
+                        p.Collection.Insert(new CardCopy { Code = g.Key, Rarity = Rarity.Common, Grade = 8, Id = p.Collection.NextId++, Source = CopySource.Pack, Paid = 10 });
+                _library.Save(alleyDeck);
+                p.Deck = alleyDeck.Name;
+                var open = _campaign.AlleyContext is AlleyContext actx ? Brackets.EnterAlley(p, _campaign.AlleyData, Brackets.MidnightKind, actx, p.Deck) : null;
+                while (open != null && open.YourMatch() >= 0 && open.YourMatch() != open.Final) Brackets.RecordYours(p, _campaign.Library, open, 0, false, _campaign.Matchups);
+                _campaign.Save();
+                bool atFinal = open != null && open.YourMatch() == open.Final && open.FinalBestOf == 3;
+                Action? next = null;
+                bool lostFirst = false;
+                // ("repeat" shows old finds after game 1's loss, between "Game 2" and its versus screen: row 3's rule, so it rests here too.)
+                if (mutant == "repeat") CampaignState.DebugSecretsMutant = "";
+                if (atFinal)
+                {
+                    yield return RealWin(() => ShowBracketVersus(), 0, "r2-final-game1", lose: true);
+                    lostFirst = live && last != null && last.Mode == CareerMode.Bracket && last.Winner == 1 && !last.ChoseSecond && open!.FinalGamesA + open.FinalGamesB == 1;
+                    if (_scenes.Buttons.TryGetValue("Game 2", out var game2)) next = game2;
+                }
+                if (next != null) yield return RealWin(next, 0, "r2-final-game2", toss: "Go second");
+                Report(16, $"the Midnight Open's final (reached {atFinal}), game 1 lost {lostFirst}, game 2 from its results {next != null} (live {live}, toss {LastTossKind}): last match {last?.Boss}, chose second {last?.ChoseSecond}",
+                    atFinal && lostFirst && next != null && live && last != null && last.Mode == CareerMode.Bracket && last.Winner == 0 && LastTossKind == TossKind.Series && !last.Boss
+                    && last.TheirMain.Count >= 40 && last.ChoseSecond);
+                CampaignState.DebugSecretsMutant = mutant;
+                TakeLook(Palette.Classic, Place.MainStreet);
+                _scenes.Close();
+                _library.Delete(alleyDeck.Name);
+                _paused = true;
+                UpdateControls();
+            }
+
+            // ---- 17. The decks sold ready to play, on a loaded save; Out of the Box in a real Locals; Mika's hint -----------------------------
+            {
+                NewSave();
+                _campaign.DebugReload();
+                var p = _campaign.Profile!;
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                var facts = _campaign.Career.Facts;
+                var mine = Secrets.StartersOf(p, facts).Select(x => x.Name).ToList();
+                Report(17, $"the engine reads {facts.Starters().Count} starters and {facts.BoxMains().Count} box decks; this save's starter: [{string.Join(", ", mine)}]",
+                    facts.Starters().Count == 7 && facts.BoxMains().Count == 15 && mine.Contains(CampaignState.Starters[1].Deck));
+
+                // Mika's lines at the Brawl's quarter-final, more of them than there are.
+                const string hint = "straight out of the box";
+                bool Heard() => Enumerable.Range(0, 60).Select(_ => _campaign.AlleyLine("stream:brawl:quarter-final", "Check")?.text ?? "").ToList().Any(t => t.Contains(hint));
+                bool? told0 = _campaign.DebugAlleySecretVoice("out-of-the-box");
+                bool heard0 = Heard();
+
+                // A structure deck as sold, owned, in the first Locals that lets it in.
+                var lib = _campaign.Library;
+                p.LibraryOpen = true;
+                for (int c = 0; c < lib.Cups.Count; c++)
+                    for (int m = 0; m < lib.Cups[c].Matches.Count; m++) p.LibraryWins[lib.Key(c, m)] = 1;
+                string sold = "";
+                int cup = -1;
+                foreach (var name in _library.StructureNames)
+                {
+                    var box = _library.Load(name);
+                    box.Name = "Secrets Check Box";
+                    box.Campaign = true;
+                    foreach (var g in box.Main.Concat(box.Extra).Concat(box.Side).GroupBy(c => Banlist.BaseCode(c, _cardPack!)))
+                        for (int have = p.Collection.Count(g.Key); have < g.Count(); have++)
+                            p.Collection.Insert(new CardCopy { Code = g.Key, Rarity = Rarity.Common, Grade = 8, Id = p.Collection.NextId++, Source = CopySource.Pack, Paid = 10 });
+                    _library.Save(box);
+                    cup = Enumerable.Range(0, lib.Cups.Count).Where(c => OwnDeckProblems(box.Name, _campaign.CupRules(c)).Count == 0).DefaultIfEmpty(-1).First();
+                    if (cup < 0) continue;
+                    (sold, p.Deck) = (name, box.Name);
+                    break;
+                }
+                p.Earn(Ledger.Debug, Brackets.LocalsEntry);
+                var bracket = cup < 0 ? null : Brackets.EnterLocals(p, lib, cup, _campaign.Ratings, p.Deck);
+                _campaign.Save();
+                bool before = Secrets.Found(p, "out-of-the-box");
+                yield return RealWin(() => { _campaignScreen.Close(); ShowBracketVersus(); }, 0, "r2-locals");
+                Report(17, $"a real Locals duel (cup {cup}, entered {bracket != null}, live {live}) with \"{sold}\" as sold: settled {last?.Mode} \"{last?.DeckName}\"; Out of the Box found before {before}, after {Secrets.Found(p, "out-of-the-box")}, {sealsNow} seal",
+                    live && last?.Mode == CareerMode.Locals && last.Winner == 0 && !before && Secrets.Found(p, "out-of-the-box") && sealsNow == 1);
+                if (!Secrets.Found(p, "out-of-the-box")) p.Career.Earned["out-of-the-box"] = new AccRecord { Id = "out-of-the-box", Times = 1, First = "2026-12-30" };
+                bool? told1 = _campaign.DebugAlleySecretVoice("out-of-the-box");
+                bool heard1 = Heard();
+                Report(17, $"Mika's hint \"...{hint}\": before the find she says it {heard0} (told {told0?.ToString() ?? "nothing"}), after {heard1} (told {told1?.ToString() ?? "nothing"})",
+                    told0 == false && heard0 && told1 == true && !heard1);
+                _scenes.Close();
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _paused = true;
+                UpdateControls();
+            }
+
+            // ---- 18. The Concede dialog's line; the 15th loss played out, found on a losing screen --------------------------------------------
+            {
+                var p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                _campaign.Save();
+                CampaignScenes.DebugSkipUnlockCards = false;
+                const string gus = "Gus: Nobody takes a card for losing. Some folks play every one out anyway.";
+                var over = new List<string>();
+                string note = "(not asked)";
+                bool asked = false;
+                IEnumerator Ask()
+                {
+                    _view.OpenConcede();
+                    yield return Frames(3);
+                    (asked, note) = (_view.ConcedeOpen, _view.DebugConcedeNote);
+                }
+                IEnumerator AskOnce(string name)
+                {
+                    yield return Ask();
+                    yield return Shot(name);
+                    _view.CloseConcede();
+                    yield return Frames(2);
+                }
+                // Free Duel, you against a character: no Career, no line.
+                _pickCharacter[0] = -1;
+                if (_pickCharacter[1] < 0) _pickCharacter[1] = 0;
+                _scenes.Close();
+                _campaignScreen.Close();
+                _paused = false;
+                UpdateControls();
+                ShowFreeDuel();
+                yield return Frames(3);
+                _autoToss = true;
+                if (_scenes.Buttons.TryGetValue("Duel!", out var start)) start();
+                yield return Until(() => _runner != null && !_runner.IsFinished && _runner.IsWaiting && _runner.WaitingFor == 0 && _human?.Current != null, 120);
+                yield return AskOnce("concede-free");
+                Report(18, $"in Free Duel the dialog opens ({asked}) with \"{note}\"", asked && note.Length == 0);
+                if (_runner != null && !_runner.IsFinished) ConcedeDuel();
+                yield return Until(() => _announcedResult, 20);
+
+                p.Career.Totals["sinceconcede"] = 14;
+                IEnumerator Sizes()
+                {
+                    var notes = new List<string>();
+                    foreach (var (w, h) in new[] { (1280, 720), (1920, 1080), (3840, 2160) })
+                    {
+                        Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
+                        yield return new WaitForSecondsRealtime(1.2f);
+                        yield return Ask();
+                        notes.Add(asked ? note : "(no dialog)");
+                        yield return Shot($"concede-{h}");
+                        var dialog = GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name == "ConcedeDialog");
+                        Fits(over, $"{h} dialog", dialog);
+                        // The line between the words above and the buttons below, by their boxes.
+                        var line = dialog == null ? null : dialog.GetComponentsInChildren<Text>(false).FirstOrDefault(t => t.text == gus);
+                        if (line != null)
+                            foreach (var other in dialog!.GetComponentsInChildren<RectTransform>(false).Where(t => t.name == "Body" || t.GetComponent<Button>() != null && t.GetComponentInChildren<Text>() != null))
+                                if (SecretsRect(other).Overlaps(LettersRect(line))) over.Add($"{h}: the line touches {other.name}");
+                        _view.CloseConcede();
+                        yield return Frames(2);
+                    }
+                    Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+                    yield return new WaitForSecondsRealtime(1.2f);
+                    Report(18, $"in a campaign duel, at three window sizes: [{string.Join(" | ", notes.Distinct())}]; over: [{string.Join("; ", over.Take(6))}]", notes.Count == 3 && notes.All(n => n == gus) && over.Count == 0);
+                }
+                yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, matchAt); }, 0, "r2-loss", during: Sizes, lose: true);
+                string badges = Badges();
+                Report(18, $"the 15th loss played out (live {live}, winner {last?.Winner}, {last?.End}): found {Secrets.Found(p, "plays-it-out")}, {sealsNow} seal on a losing screen (\"{_scenes.LastResults?.Headline}\"), badges [{badges}]",
+                    live && last is { Winner: 1, End: DuelEnd.Natural } && _scenes.LastResults is { Won: false } && Secrets.Found(p, "plays-it-out") && sealsNow == 1 && SealTip() && !badges.Contains("Plays It Out"));
+                yield return ToSecretCard();
+                yield return Shot("r2-loss-card");
+                var card = SecretShown();
+                Report(18, $"after Continue, the card {CardWords(card)}", card != null && card.Title == "Found: Plays It Out");
+                yield return Onward();
+
+                if (!Secrets.Found(p, "plays-it-out")) p.Career.Earned["plays-it-out"] = new AccRecord { Id = "plays-it-out", Times = 1, First = "2026-12-30" };
+                yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, matchAt); }, 0, "r2-after-found", during: () => AskOnce("concede-found"));
+                Report(18, $"once it's found, the dialog (open {asked}, live {live}) says \"{note}\"", live && asked && note.Length == 0);
+                _scenes.Close();
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _paused = true;
+                UpdateControls();
+            }
+
+            // ---- 19. Save's tooltip: five wins in a row with one unchanged deck ---------------------------------------------------------------
+            {
+                var p = NewSave();
+                const string gus = "Gus: Some decks don't need fixing.";
+                string run = CareerStats.DeckRunKey(CareerStats.Hash(_library.Load(p.Deck).Main.Select(c => Banlist.BaseCode(c, _cardPack!))));
+                string Tip() => Plain(_editor.DebugBarLook("save")?.tipBody ?? "(no tooltip)");
+                var tips = new List<string>();
+                IEnumerator OpenAt(int wins)
+                {
+                    p.Career.Totals[run] = wins;
+                    _editor.Open(p.Deck, EditorCollection(p.Deck), (string?)null);
+                    yield return Frames(4);
+                    tips.Add(Tip());
+                }
+                yield return OpenAt(4);
+                _editor.Close();
+                yield return OpenAt(5);
+                yield return Shot("editor-five-wins");
+                _editor.DebugRemoveFirstMain();
+                yield return Frames(4);
+                tips.Add(Tip());
+                _editor.Close();
+                p.Career.Earned["whisperer"] = new AccRecord { Id = "whisperer", Times = 1, First = "2026-12-30" };
+                yield return OpenAt(5);
+                _editor.Close();
+                yield return Frames(2);
+                var said = tips.Select(t => t.Split('\n').Last() == gus).ToList();
+                Report(19, $"\"{gus}\" last in Save's tooltip: at 4 wins {said[0]}, at 5 {said[1]}, after a card is taken out {said[2]}, once found {said[3]} (the four: [{string.Join(" | ", tips.Select(t => t.Replace("\n", " / ")))}])",
+                    said.SequenceEqual(new[] { false, true, false, false }) && tips.All(t => t.StartsWith("Save this deck")) && tips.Count(t => t.Contains("Gus:")) == 1);
+            }
+
+            // ---- 20. The Grading Desk hands back a 10 ------------------------------------------------------------------------------------------
+            {
+                var p = NewSave();
+                uint code = _library.Load(p.Deck).Main[0];
+                CardCopy Slab(int grade)
+                {
+                    var made = new CardCopy { Code = code, Rarity = Rarity.Common, Grade = 8, Slab = grade, Floor = grade, Seed = (uint)(60 + grade), Id = p.Collection.NextId++, Source = CopySource.Shop, Paid = 100 };
+                    p.Collection.Insert(made);
+                    return made;
+                }
+                var (ten, nine) = (Slab(10), Slab(9));
+                _campaign.CheckStamps(); // (the stamps these copies give, so none adds its clause below)
+                _campaign.Save();
+                var over = new List<string>();
+                var words = new List<string>();
+                IEnumerator Back(CardCopy copy, bool due, string shot)
+                {
+                    _gradingDesk.DebugShow(0);
+                    yield return Frames(2);
+                    if (due) _gradingDesk.DebugRevealDue(copy);
+                    else _gradingDesk.DebugReveal(copy);
+                    yield return Until(() => _gradingDesk.DebugRevealButton, 12);
+                    yield return Frames(2);
+                    words.Add(_gradingDesk.DebugStatusText);
+                    Fits(over, shot, _gradingDesk.DebugStatusLine.transform);
+                    yield return Shot(shot);
+                    _gradingDesk.DebugFinishReveal();
+                    yield return Until(() => !_gradingDesk.DebugRevealing, 3);
+                    yield return Frames(2);
+                }
+                foreach (var (w, h) in new[] { (3840, 2160), (1280, 720) })
+                {
+                    Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
+                    yield return new WaitForSecondsRealtime(1.2f);
+                    yield return Back(ten, false, $"desk-ten-{h}");
+                    yield return Shot($"desk-ten-after-{h}");
+                }
+                yield return Back(nine, false, "desk-nine");
+                yield return Back(ten, true, "desk-ten-due");
+                p.Career.Earned["gem-finish"] = new AccRecord { Id = "gem-finish", Times = 1, First = "2026-12-30" };
+                yield return Back(ten, false, "desk-ten-found");
+                _gradingDesk.Close();
+                Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+                yield return new WaitForSecondsRealtime(1.2f);
+                Report(20, $"a 10 comes back: \"{words[0]}\"; a 9: \"{words[2]}\"; a 10 the notebook called: \"{words[3]}\"; a 10 with Gem Finish found: \"{words[4]}\"; over: [{string.Join("; ", over)}]",
+                    words[0] == "Odile: A ten that only sits in the binder never sees a table." && words[1] == words[0] && words[2] == "Odile: Mint. A clean card."
+                    && words[3] == "Odile: Gem Mint. My notebook said this one was due." && words[4] == "Odile: Gem Mint. I don't say that often." && over.Count == 0);
+            }
+
+            // ---- 21. The Locker's Backs ---------------------------------------------------------------------------------------------------------
+            {
+                var p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                p.LibraryOpen = true; // (the Road's stand; the Locker's Mats)
+                _campaign.Save();
+                Screen.SetResolution(TourW(1280, 720), TourH(1280, 720), FullScreenMode.Windowed);
+                yield return new WaitForSecondsRealtime(1.2f);
+                var over = new List<string>();
+                _campaignScreen.Open();
+                _campaignScreen.DebugOpenLocker();
+                var backs = _campaignScreen.DebugLockerBacks();
+                yield return Frames(2);
+                yield return Shot("locker-no-backs");
+                string tabs0 = string.Join(", ", _campaignScreen.DebugLockerTabs);
+                Report(21, $"with no back owned the Locker's tabs are [{tabs0}], asked for its backs: [{string.Join(", ", backs.Select(b => b.text))}]", !_campaignScreen.DebugLockerTabs.Contains("Backs") && backs.Count == 0);
+                _campaignScreen.DebugCloseLocker();
+
+                bool found = _campaign.DebugFindSecret("still-starts") != null;
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                p.Career.Earned["one-to-spare"] = new AccRecord { Id = "one-to-spare", Times = 1, First = "2026-12-30" }; // (a title: all four tabs)
+                _campaignScreen.Open();
+                _campaignScreen.DebugOpenLocker();
+                backs = _campaignScreen.DebugLockerBacks();
+                yield return Frames(3);
+                yield return Shot("locker-backs");
+                string tabs1 = string.Join(", ", _campaignScreen.DebugLockerTabs);
+                Report(21, $"Still Starts found ({found}): tabs [{tabs1}], the backs [{string.Join(", ", backs.Select(b => b.text + (b.worn ? " (worn)" : "")))}]",
+                    found && _campaignScreen.DebugLockerTabs.Count(t => t == "Backs") == 1 && backs.SequenceEqual(new[] { ("None", true), ("Machine Oil", false) }) && !Shows("Dented Armor"));
+                _campaignScreen.DebugWearBack("Machine Oil");
+                backs = _campaignScreen.DebugLockerBacks();
+                yield return Frames(3);
+                yield return Shot("locker-back-worn");
+                foreach (var t in GetComponentsInChildren<Text>(false).Where(t => Under(t.transform, "BackTile")).ToList()) Fits(over, "a back's tile", t.transform);
+                var saved = Profile.Load(_campaign.SavePath);
+                Report(21, $"a click wears it: [{string.Join(", ", backs.Select(b => b.text + (b.worn ? " (worn)" : "")))}], on the save \"{saved?.Road.Equipped.GetValueOrDefault("back")}\"; over: [{string.Join("; ", over)}]",
+                    backs.Contains(("Machine Oil", true)) && backs.Count(b => b.worn) == 1 && saved?.Road.Equipped.GetValueOrDefault("back") == "machine-oil" && over.Count == 0);
+                _campaignScreen.DebugCloseLocker();
+
+                _campaignScreen.OpenRoad();
+                yield return Frames(3);
+                _campaignScreen.DebugStandKind("back");
+                yield return Frames(3);
+                yield return Shot("stand-nine-backs");
+                string stand = GetComponentsInChildren<Text>(false).Select(t => Plain(t.text)).FirstOrDefault(t => t.StartsWith("Card backs (")) ?? "(no button)";
+                Report(21, $"the Road's stand says \"{stand}\", Dented Armor there {Shows("Dented Armor")}", stand == "Card backs (1/9)" && Shows("Machine Oil") && !Shows("Dented Armor"));
+                _campaignScreen.HideRoad();
+
+                // In a duel your face-down cards are drawn with it, and theirs aren't.
+                int yours = 0;
+                IEnumerator Count()
+                {
+                    var look = Souvenirs.Catalogue(_campaign.Road, p.Road).First(x => x.Id == "machine-oil").Look;
+                    var oil = RoadArt.BackTexture("machine-oil", look);
+                    yield return Frames(3);
+                    yours = _view.GetComponentsInChildren<RawImage>(false).Count(x => x.texture == oil);
+                }
+                yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, matchAt); }, 0, "r2-back-worn", during: Count);
+                Report(21, $"in a real duel (live {live}) {yours} cards on the board wear it", live && yours > 0);
+                _scenes.Close();
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _paused = true;
+                UpdateControls();
+
+                // Another save, the Backs tab the last one open: it opens on Posters.
+                NewSave();
+                _campaignScreen.Open();
+                _campaignScreen.DebugOpenLocker();
+                yield return Frames(2);
+                Report(21, $"on a save without it the Locker opens on tab {_campaignScreen.DebugLockerTab}, Posters 0 (tabs [{string.Join(", ", _campaignScreen.DebugLockerTabs)}])",
+                    !_campaignScreen.DebugLockerTabs.Contains("Backs") && _campaignScreen.DebugLockerTab == 0);
+                _campaignScreen.DebugCloseLocker();
+                Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+                yield return new WaitForSecondsRealtime(1.2f);
+            }
+
+            // ---- 22. Kit's list in the Recipe Book ------------------------------------------------------------------------------------------------
+            {
+                var p = NewSave();
+                const string kit = "kit|kit-swordsoul";
+                DebugSetDp(p, 100_000);
+                _campaignScreen.Close();
+                string loaner = Loaners.NameFor("kit-swordsoul");
+                bool lent0 = _campaign.LoanerDecks().Contains(loaner);
+                _recipeBook.Open();
+                _recipeBook.DebugSetOrder(RecipeOrder.Newest); // (kept for the next opening; read there before a redraw, which counts it as seen)
+                bool listed0 = _recipeBook.DebugRecipes.Any(x => x.Key == kit) || _recipeBook.DebugGroups.Any(g => g.StartsWith("GIFTS"));
+                _recipeBook.Close();
+                bool found = _campaign.DebugFindSecret("kits-binder") != null;
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                Screen.SetResolution(TourW(1280, 720), TourH(1280, 720), FullScreenMode.Windowed);
+                yield return new WaitForSecondsRealtime(1.2f);
+                var crashed = new List<string>();
+                void Safely(string what, Action act)
+                {
+                    try { act(); }
+                    catch (Exception ex) { crashed.Add($"{what}: {ex.GetType().Name} {ex.Message}"); }
+                }
+                Safely("open", () => _recipeBook.Open());
+                string? group0 = _recipeBook.DebugGroupOf(kit);
+                var groups = new List<string>();
+                string pack = "", from = "";
+                foreach (var order in new[] { RecipeOrder.Newest, RecipeOrder.Strongest, RecipeOrder.Circuit })
+                {
+                    Safely($"{order}", () => _recipeBook.DebugSetOrder(order));
+                    Safely($"{order}, Kit's", () => _recipeBook.DebugSelectKey(kit));
+                    yield return Frames(3);
+                    groups.Add($"{order} \"{_recipeBook.DebugGroupOf(kit)}\"");
+                    if (order != RecipeOrder.Circuit) continue;
+                    yield return Shot("recipe-gift");
+                    var words = GetComponentsInChildren<Text>(false).Where(t => Under(t.transform, "RecipeBookCanvas")).Select(t => Plain(t.text)).ToList();
+                    pack = words.FirstOrDefault(t => t.Contains("ecipe pack") && t.Contains("DP")) ?? "(no pack button)";
+                    from = words.FirstOrDefault(t => t.Contains("A gift from Kit")) ?? "(not said)";
+                }
+                int last22 = _recipeBook.DebugGroups.Count - 1;
+                int cost = 0;
+                Safely("a pack", () => cost = _recipeBook.DebugRecipePack());
+                yield return Frames(2);
+                Report(22, $"The Bottom of the Binder found ({found}; in the book before {listed0}): Kit's list under \"{group0}\", then {string.Join(", ", groups)}; \"{from}\"; crashes [{string.Join("; ", crashed)}]",
+                    found && !listed0 && group0 == "NEW" && groups.Last() == "Circuit \"GIFTS\"" && _recipeBook.DebugGroups[last22] == $"GIFTS: {kit}" && from.Contains("A gift from Kit") && crashed.Count == 0);
+                Report(22, $"its pack button \"{pack.Replace("\n", " / ")}\"; a pack bought cost {cost:N0}", pack.Contains("2,500") && cost == 2500);
+                _recipeBook.Close();
+                Report(22, $"among the loaners before {lent0}, after {_campaign.LoanerDecks().Contains(loaner)}", !lent0 && _campaign.LoanerDecks().Contains(loaner));
+                Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+                yield return new WaitForSecondsRealtime(1.2f);
+
+                // "Watch Kit play it": its circuit is none (-1), so the lesson's opponent is the fallback's.
+                _recipeBook.Open();
+                _recipeBook.DebugSelectKey(kit);
+                yield return Frames(2);
+                var timing = new LessonTiming();
+                bool asked = false;
+                _paused = false;
+                yield return TimeLesson(() => Safely("watch", () => asked = _recipeBook.DebugWatch("kit-swordsoul")), timing, 180);
+                yield return Frames(3);
+                yield return Shot("recipe-gift-lesson");
+                Report(22, $"its lesson: asked {asked}, on screen {timing.Done} at turn {_board.Turn} (\"{_lessonTitle}\"); crashes [{string.Join("; ", crashed)}]", timing.Done && _lessonReplay != null && _lessonTitle == "Kit's Swordsouls" && crashed.Count == 0);
+                if (_lessonReplay != null) EndLesson();
+                _recipeBook.Close();
+                _campaignScreen.Close();
+                _paused = true;
+                UpdateControls();
+            }
+
+            // ---- 23. The words for a back and a recipe ----------------------------------------------------------------------------------------------
+            {
+                var p = NewSave();
+                var read = new List<string>();
+                bool right = true;
+                foreach (var (id, gave, word) in new[] { ("still-starts", "A card back for your deck", "Card back"), ("no-retreat", "A card back for your deck", "Card back"), ("kits-binder", "Kit's deck list", "Recipe") })
+                {
+                    p.Career.Earned[id] = new AccRecord { Id = id, Times = 1, First = "2026-12-30" };
+                    var card = _campaign.SecretCard(MadeFinds(id));
+                    if (card != null) _scenes.ShowUnlockCards(new List<UnlockCard> { card }, () => { });
+                    yield return Frames(2);
+                    yield return Until(() => !_scenes.DebugCardEntering, 2);
+                    bool onCard = GetComponentsInChildren<Text>(false).Any(t => Under(t.transform, "UnlockCard") && Plain(t.text).Contains(gave));
+                    yield return Shot($"card-{id}");
+                    for (int guard = 0; guard < 5 && _scenes.UnlockShowing; guard++) { _scenes.DebugSkipAll(); yield return Frames(2); }
+                    _scenes.Close();
+                    _scorebook.Open(ScorebookScreen.TabList, id);
+                    yield return Frames(3);
+                    var row = _scorebook.GetComponentsInChildren<TipOnHover>(false).FirstOrDefault(t => t.name == "SecretRow" && t.Title == acc.Find(id)!.Name);
+                    bool inBook = row != null && row.GetComponentsInChildren<Text>(false).Any(t => Plain(t.text) == word);
+                    yield return Shot($"row-{id}");
+                    _scorebook.Close();
+                    read.Add($"{acc.Find(id)!.Name}: \"{gave}\" on the card {onCard}, \"{word}\" in the book {inBook}");
+                    right &= onCard && inBook;
+                }
+                Report(23, string.Join("; ", read), right);
+            }
+
             // ---- What the rows read -------------------------------------------------------------------------------------------------------------
+
+            // From a versus's door to your first decision (this button pressed at the toss, a toss you win or lose; "": no toss), then,
+            // with `during` played there, the duel ends as your win, or your loss, for this reason (0: as LP would).
+            IEnumerator RealWin(Action door, byte reason, string shot, Action? spoil = null, string toss = "", Func<IEnumerator>? during = null, bool lose = false)
+            {
+                bool AtYourTurn() => _runner != null && !_runner.IsFinished && _runner.IsWaiting && _runner.WaitingFor == 0 && _human?.Current != null;
+                _scenes.Close();
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _paused = false;
+                UpdateControls();
+                mid = last = null;
+                live = false;
+                sealsNow = cardsNow = -1;
+                _scenes.LastResults = null;
+                door();
+                // (A scene before the versus is read through, as -careercheck does.)
+                for (float until = Time.realtimeSinceStartup + 12; !(_scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!")) && Time.realtimeSinceStartup < until;)
+                {
+                    if (_storyScreen.IsOpen) _storyScreen.DebugAdvance();
+                    yield return Frames(3);
+                }
+                if (!_scenes.Buttons.TryGetValue("Duel!", out var go))
+                {
+                    Debug.Log($"secrets check: ({shot}: no versus; scenes {_scenes.IsOpen} [{string.Join(", ", _scenes.Buttons.Keys)}], story {_storyScreen.IsOpen}, campaign {_campaignScreen.IsOpen})");
+                    yield break;
+                }
+                _autoToss = toss.Length == 0;
+                // (Duel! adds one to the seed.) First Light tosses no coin, whatever the seed says.
+                if (!_autoToss) seed = Enumerable.Range(seed + 1, 200).First(sd => DebugLeftWinsToss(sd + 1) == (toss != "Continue"));
+                go();
+                if (!_autoToss)
+                {
+                    yield return Until(() => _scenes.Buttons.ContainsKey(toss), 8);
+                    yield return Shot(shot + "-toss");
+                    if (_scenes.Buttons.TryGetValue(toss, out var call)) call();
+                }
+                _autoToss = true;
+                yield return Frames(3);
+                yield return Until(AtYourTurn, 120);
+                live = AtYourTurn();
+                if (!live)
+                {
+                    Debug.Log($"secrets check: ({shot}: no decision of yours; runner {(_runner == null ? "none" : _runner.IsFinished ? "finished" : _runner.IsWaiting ? $"waiting for {_runner.WaitingFor}" : "running")}, story {_storyScreen.IsOpen}, scenes {_scenes.IsOpen})");
+                    yield return Shot(shot + "-stuck");
+                    yield break;
+                }
+                mid = TableContext();
+                spoil?.Invoke();
+                if (during != null) yield return during();
+                _runner!.Concede(lose ? 0 : 1, reason);
+                _view.ShowChoices(null, false);
+                _paused = false;
+                _answerReady = true;
+                yield return Until(() => _announcedResult, 20);
+                yield return Until(() => _scenes.LastResults != null && _scenes.IsOpen, 10);
+                _scenes.DebugFinishCountUp();
+                yield return Frames(4);
+                last = _campaign.DebugLastContext;
+                sealsNow = Seals().Count;
+                cardsNow = _scenes.LastResults?.Cards.Count(c => c.Kind == UnlockKind.Secret) ?? -1;
+                yield return Shot(shot);
+            }
+
+            void Fits(List<string> over, string what, Transform? root)
+            {
+                if (root == null) { over.Add($"{what}: not drawn"); return; }
+                Canvas.ForceUpdateCanvases();
+                foreach (var t in root.GetComponentsInChildren<Text>(false))
+                {
+                    if (string.IsNullOrEmpty(t.text)) continue;
+                    int size = t.resizeTextForBestFit ? t.resizeTextMinSize : t.fontSize;
+                    var box = t.rectTransform.rect;
+                    bool wraps = t.horizontalOverflow == HorizontalWrapMode.Wrap;
+                    var settings = t.GetGenerationSettings(new Vector2(wraps ? box.width : 0, 0));
+                    settings.resizeTextForBestFit = false;
+                    settings.fontSize = size;
+                    settings.verticalOverflow = VerticalWrapMode.Overflow;
+                    float need = (wraps ? SecretsGen.GetPreferredHeight(t.text, settings) : SecretsGen.GetPreferredWidth(t.text, settings)) / Mathf.Max(0.01f, t.pixelsPerUnit);
+                    float room = wraps ? box.height : box.width;
+                    if (need > room + 1 || size < UiTheme.Floor) over.Add($"{what}: \"{t.text.Substring(0, Math.Min(30, t.text.Length))}\" at {size}: {need:0}>{room:0}");
+                }
+            }
 
             string WalletTip() => GetComponentsInChildren<TipOnHover>(true).FirstOrDefault(t => t.name == "WalletButton")?.Title ?? "(no tooltip)";
             bool LockerShowsPoster(string id)
