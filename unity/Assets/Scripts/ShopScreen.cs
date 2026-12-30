@@ -1688,7 +1688,18 @@ namespace YgoCampaign.Game
             DealPack(WrapperOf(set));
         }
 
-        private PackCardTags? TagsOf(uint code) => _tags == null ? null : PackTags.For(Banlist.BaseCode(code, _cards), _tags);
+        private PackCardTags? TagsOf(uint code)
+        {
+            if (_tags == null) return null;
+            var tags = PackTags.For(Banlist.BaseCode(code, _cards), _tags);
+            if (DebugPlayers != null) tags.PlayedBy = DebugPlayers.ToList();
+            return tags;
+        }
+
+        /// <summary>For checks (JAK-225): who plays every card pulled from now on, whatever the campaign's decks; null: the decks' own.</summary>
+        internal static IReadOnlyList<string>? DebugPlayers;
+        /// <summary>For checks (`-shopmutant tagcut`): a tag line too long for its card loses its end, as before JAK-47.</summary>
+        internal static bool DebugTagCut;
 
         // ---- Booster boxes -------------------------------------------------------------------------------
 
@@ -2499,7 +2510,7 @@ namespace YgoCampaign.Game
                 Ui.OneLine(line);
                 // JAK-79: "Captain Brask and 1 more play this" at 1920x1080 cut its end ("... play…"): who plays it is the
                 // part that gives way, so a line that needs a cut cuts the first name and keeps "and 1 more play this".
-                if (!tags.Wanted && tags.PlayedBy.Count > 0 && line.text != why)
+                if (!tags.Wanted && tags.PlayedBy.Count > 0 && line.text != why && !DebugTagCut)
                 {
                     string first = tags.PlayedBy[0], rest = why.Substring(first.Length);
                     float room = ((RectTransform)line.transform).rect.width;
@@ -3687,6 +3698,9 @@ namespace YgoCampaign.Game
 
         /// <summary>The last pack's (or box's) tag lines under the names, its summary and its line.</summary>
         public List<string> DebugTagLines() => _pack.Where(c => c.Slot != null).Select(c => c.Slot.Find("Why")?.GetComponentInChildren<Text>()?.text ?? "").Where(t => t.Length > 0).ToList();
+        /// <summary>For checks: the tag lines as drawn, each with its width and the room it has (canvas units).</summary>
+        public List<(string text, float width, float room)> DebugTagWidths() => _pack.Where(c => c.Slot != null).Select(c => c.Slot.Find("Why")?.GetComponentInChildren<Text>())
+            .OfType<Text>().Select(t => (t.text, t.preferredWidth, t.rectTransform.rect.width)).ToList();
         public string DebugSummary => StripTags(_openingSummary.text);
         public string DebugVoice => StripTags(_openingVoice.text);
         public BoxResult? DebugBox => _box;
