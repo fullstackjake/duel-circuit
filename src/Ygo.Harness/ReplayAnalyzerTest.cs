@@ -152,8 +152,8 @@ public static class ReplayAnalyzerTest
         var (keptAnswers, keptPath) = SabotagedRun(cards, scripts, setup, sabCar, flaggedKeeper);
         Check($"flagged mode kept the sabotaged duel (the missed lethal came through the wrapped seat): {(keptPath == null ? "nothing kept" : Path.GetFileName(keptPath))}",
             keptPath != null);
-        Check($"the duel played again is the sabotaged one, answer for answer ({plainAnswers.Count} answers, {sab.Responses.Count} before)",
-            plainAnswers.Count == sab.Responses.Count && plainAnswers.Zip(sab.Responses).All(x => x.First.SequenceEqual(x.Second)));
+        Check($"the duel played again is the sabotaged one, answer for answer ({plainAnswers.Count} answers, {sab?.Responses.Count ?? 0} before)",
+            sab != null && plainAnswers.Count == sab.Responses.Count && plainAnswers.Zip(sab.Responses).All(x => x.First.SequenceEqual(x.Second)));
         Check($"wrapping the seats changed no answer ({keptAnswers.Count} answers, {plainAnswers.Count} without --keep-replays)",
             plainAnswers.Count > 0 && plainAnswers.Count == keptAnswers.Count && plainAnswers.Zip(keptAnswers).All(x => x.First.SequenceEqual(x.Second)));
         Check("severities: a risky summon that won is info (flagged mode skips it), self damage under 1000 low, from 1000 medium",
