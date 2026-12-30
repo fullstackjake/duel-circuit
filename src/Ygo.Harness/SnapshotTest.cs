@@ -38,7 +38,7 @@ namespace Ygo.Harness;
 /// </list>
 /// Row 17 (JAK-134): ComboSearch's budget is work, not time. The same duels under a clock that stands still and one that jumps
 /// 400 ms at every look give the same logs, with the default budget and with one small enough to cut searches short, and the
-/// time guard never trips; the small budget stops at the same lines on both rollout paths; a guard that does trip is counted and warned about. Mutant clock: the 900 ms time budget from
+/// time guard never trips; each half of the budget (steps, answers replayed) stops at the same lines on both rollout paths; a guard that does trip is counted and warned about. Mutant clock: the 900 ms time budget from
 /// before, whose logs must differ.
 /// `--mutant` (or YGO_SNAPSHOT_MUTANT, read here: the engine never reads it) breaks one part on purpose: leak (a rollout skips
 /// the restore), stale (a lane skips the catch-up), drop (the journal drops one message), mismatch, nosave, query, pumpfault,
@@ -394,7 +394,7 @@ public static class SnapshotTest
             var name = seat == 0 ? nameA : nameB;
             var planner = new TurnPlanner(recipe, answers, Personality.Balanced, () => Playbooks.ForDeck(name));
             // Row 12: the combo search with a budget it never reaches. Row 17 sets its own.
-            if (combo) { planner.ComboSearch = true; planner.SearchBudgetSteps = int.MaxValue; }
+            if (combo) { planner.ComboSearch = true; planner.SearchBudgetSteps = planner.SearchBudgetReplayed = int.MaxValue; }
             comboSetup?.Invoke(planner);
             return new SmartDuelist(name, seed * 2 + seat, ctx, null, playbook: Playbooks.ForDeck(name), planner: planner);
         }
@@ -825,6 +825,7 @@ public static class SnapshotTest
         {
             planner.ComboSearch = true;
             planner.SearchBudgetSteps = mutant ? int.MaxValue : budget;
+            if (mutant) planner.SearchBudgetReplayed = int.MaxValue;
             planner.SearchGuardMs = mutant ? 900 : guard ?? planner.SearchGuardMs;
             long now = 0, search = -1;
             planner.SearchClock = () =>
@@ -854,25 +855,28 @@ public static class SnapshotTest
             Check($"row 17 budget {budget}", same == duels.Length && searches > 0 && trips == 0 && (budget == standard || cuts > 0),
                 $"{same} of {duels.Length} duels the same under a slow and a fast clock; {searches} searches, {cuts} cut short by the budget, {trips} stopped by the time guard");
         }
-        // The budget stops a search at the same line on both rollout paths, and verify mode sees the same steps line by line.
+        // Each half of the budget (steps; answers replayed, for long duels) stops a search at the same line on both rollout
+        // paths, and verify mode sees the same steps line by line.
+        foreach (var (what, steps, replayed) in new[] { ("1500 steps", 1500, int.MaxValue), ("4000 replayed answers", int.MaxValue, 4000) })
         {
             var (a, b, seed) = duels[0];
+            PlannedDuel Play() => PlayPlanned(Recipe(a, b, seed), a, b, seed, comboSetup: p => { Setup(p, steps, 0); if (!mutant) p.SearchBudgetReplayed = replayed; });
             long cuts = TurnPlanner.SearchBudgetCuts;
             var c0 = Counters();
-            PlannedDuel lanes = PlayPlanned(Recipe(a, b, seed), a, b, seed, comboSetup: p => Setup(p, 1500, 0)), replay, verify;
+            PlannedDuel lanes = Play(), replay, verify;
             long laneCuts = TurnPlanner.SearchBudgetCuts - cuts;
             TurnPlanner.UseScratch = false;
-            try { replay = PlayPlanned(Recipe(a, b, seed), a, b, seed, comboSetup: p => Setup(p, 1500, 0)); }
+            try { replay = Play(); }
             finally { TurnPlanner.UseScratch = true; }
             long replayCuts = TurnPlanner.SearchBudgetCuts - cuts - laneCuts;
             TurnPlanner.VerifyScratch = true;
-            try { verify = PlayPlanned(Recipe(a, b, seed), a, b, seed, comboSetup: p => Setup(p, 1500, 0)); }
+            try { verify = Play(); }
             finally { TurnPlanner.VerifyScratch = false; }
             var c1 = Counters();
             bool same = FirstDifference(lanes.Log, replay.Log) < 0 && FirstDifference(lanes.Log, verify.Log) < 0
                         && (lanes.Error + replay.Error + verify.Error).Length == 0;
-            Check("row 17 paths", same && laneCuts > 0 && laneCuts == replayCuts && c1.disagreements == c0.disagreements && c1.fallbacks == c0.fallbacks,
-                $"budget 1500 on the lanes, the replay path and in verify mode: the same log {same}; {laneCuts} and {replayCuts} searches cut short, "
+            Check($"row 17 paths, {what}", same && laneCuts > 0 && laneCuts == replayCuts && c1.disagreements == c0.disagreements && c1.fallbacks == c0.fallbacks,
+                $"on the lanes, the replay path and in verify mode: the same log {same}; {laneCuts} and {replayCuts} searches cut short, "
                 + $"{c1.disagreements - c0.disagreements} disagreements, {c1.fallbacks - c0.fallbacks} fallbacks");
         }
         // The guard itself: 1 s on the slow clock stops searches; each one is counted, the process warns, the duel goes on.

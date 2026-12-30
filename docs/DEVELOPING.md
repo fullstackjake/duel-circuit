@@ -993,9 +993,10 @@ The planner also plans one-card selections in its own Main Phase 1 (which card t
 overriding the usual pick when that line scores 150 points better. Planning multi-card choices (materials one at a
 time, level sums, tributes) measured even, so it's off by default (`PlanMultiSelections`). A beam search over
 sequences of up to four Main Phase actions (`TurnPlanner.ComboSearch`) is off by default too: it measured even with the
-one-step planner at twice the thinking time. Its budget is a count of rollout steps (`SearchBudgetSteps`), never time, so
-the same recipe and seed give the same choices on any machine; a 60-second guard (`SearchGuardMs`) is only a safety net,
-and a search it stops is counted and warned about. Each was measured over 1,000 or so games when it was added; the harness
+one-step planner at twice the thinking time. Its budget is counted in rollout steps (`SearchBudgetSteps`) and, for long
+duels, in answers replayed (`SearchBudgetReplayed`, counted whichever way the lines are played), never in time, so the same
+recipe and seed give the same choices on any machine; a 60-second guard (`SearchGuardMs`) is only a safety net, and a search
+it stops is counted and warned about. Each was measured over 1,000 or so games when it was added; the harness
 bots below turn each one on or off for comparison.
 
 **Playbooks** (`src/Ygo.Engine/AI/Playbooks/`: `Playbooks.Lookup` maps 50 deck names to 46 playbook classes) add deck

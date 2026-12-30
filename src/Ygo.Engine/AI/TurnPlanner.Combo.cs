@@ -37,6 +37,13 @@ namespace Ygo.Engine.AI
         /// </summary>
         public int SearchBudgetSteps { get; set; } = 20000;
         /// <summary>
+        /// The other half of the budget, for long duels: the answers one search may replay, each line counting every answer given
+        /// so far. On the replay path that is what a line really costs (about 0.06 ms an answer: 60 lines at 1,300 answers took 5 s
+        /// and more). It is counted on the lanes too, which don't pay it: a decision falls back to the replay path when memory or
+        /// lanes run out, so a limit on that path alone would make the choice depend on the machine.
+        /// </summary>
+        public int SearchBudgetReplayed { get; set; } = 20000;
+        /// <summary>
         /// Safety net only, in milliseconds: a search still running after this long starts no further line (the opening depth and
         /// a line already begun are always finished). Lines on the replay path of a long duel cost far more time for the same
         /// steps, so that is where it could trip. That choice does depend on the machine, so it counts in
@@ -47,7 +54,7 @@ namespace Ygo.Engine.AI
         public Func<long>? SearchClock { get; set; }
 
         public static long Searches, SearchRollouts, SearchMilliseconds;
-        /// <summary>Process-wide: rollout steps of all searches, searches the step budget cut short, and searches the time guard stopped.</summary>
+        /// <summary>Process-wide: rollout steps of all searches, searches the budget cut short, and searches the time guard stopped.</summary>
         public static long SearchSteps, SearchBudgetCuts, SearchGuardTrips;
 
         private sealed class Line
@@ -102,18 +109,19 @@ namespace Ygo.Engine.AI
 
             var timer = Stopwatch.StartNew();
             Searches++;
-            long steps = 0;
+            long steps = 0, replayed = 0;
             bool cut = false, guarded = false;
             Line? Try(Line line)
             {
                 var played = Play(line, me);
                 steps += line.Steps;
+                replayed += _log.Responses.Count;
                 return played;
             }
-            // No more lines: the step budget is spent (the same on every machine), or the time guard tripped.
+            // No more lines: the budget (steps, or answers replayed) is spent (the same on every machine), or the time guard tripped.
             bool Spent()
             {
-                if (steps >= SearchBudgetSteps) return cut = true;
+                if (steps >= SearchBudgetSteps || replayed >= SearchBudgetReplayed) return cut = true;
                 if (!guarded && (SearchClock?.Invoke() ?? timer.ElapsedMilliseconds) >= SearchGuardMs)
                 {
                     guarded = true;
