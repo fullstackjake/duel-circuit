@@ -1408,6 +1408,11 @@ namespace YgoCampaign.Game
             foilsLabel.text = CardFoil.ModeLabel;
             foilsLabel.fontSize = UiTheme.Size(TextRole.Caption);
 
+            // The secrets' page (JAK-60; SecretsDevPage): it changes the save, so it shuts with the duel's tools.
+            var secrets = Ui.Button(panel, "Secrets", new Vector2(-180, 95), new Vector2(130, 24), () => SecretsClicked?.Invoke());
+            secrets.GetComponentInChildren<Text>().fontSize = UiTheme.Size(TextRole.Caption);
+            _duelTools.Add(secrets);
+
             int[] seatsTopFirst = { 1, 0 };
             for (int row = 0; row < 2; row++)
             {

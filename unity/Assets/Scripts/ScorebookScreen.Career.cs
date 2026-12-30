@@ -303,7 +303,7 @@ namespace YgoCampaign.Game
                 string figure = !set ? EmptyBest : key == "fastest" || key == "longest" ? $"{N(best!.Value)} turns" : N(best!.Value);
                 Figure(cell, 14, 4, 412, 34, "best." + key, figure, TextRole.Heading, set ? T.Text : T.TextFaint, TextAnchor.MiddleLeft);
                 Line(cell, 14, 40, 412, 22, BestLabels.TryGetValue(key, out var label) ? label : key, TextRole.Small, T.TextSoft);
-                Line(cell, 14, 64, 412, 22, set ? BestContext(best!) : EmptyBestContext, TextRole.Caption, T.TextDim, plain: true);
+                Line(cell, 14, 64, 412, 22, !set ? EmptyBestContext : GusSawBigger(p, key, best!) ? SeenBigger : BestContext(best!), TextRole.Caption, T.TextDim, plain: true);
             }
             y += 7 * 96 + 4;
             // Gus's notes beside the longest duel and the win streak, once there's one to remark on.
@@ -313,6 +313,15 @@ namespace YgoCampaign.Game
             foreach (var group in Groups) y = Group(content, y, group, p, c);
             ContentHeight(y + 40);
         }
+
+        /// <summary>Overkill's hint, on the biggest-hit record (JAK-60).</summary>
+        public const string SeenBigger = "Gus: I've seen bigger. Once.";
+        private const string BiggerSecret = "overkill";
+        private const int BiggerFrom = 8000;
+
+        /// <summary>A biggest hit of 8,000 or more has Gus's note for its context line until Overkill is found.</summary>
+        private bool GusSawBigger(Profile p, string key, CareerBest best) =>
+            key == "bighit" && best.Value >= BiggerFrom && Acc.Find(BiggerSecret) is { Hidden: true } && !Secrets.Found(p, BiggerSecret);
 
         /// <summary>"vs Vera · Warrior's Charge · 2 Dec 2026 · NG+1".</summary>
         private string BestContext(CareerBest best)

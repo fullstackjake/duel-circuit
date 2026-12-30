@@ -147,7 +147,7 @@ namespace YgoCampaign.Game
             foreach (var ev in CampaignState.CareerEvents(career)) if (!result.Events.Contains(ev)) result.Events.Add(ev);
             // The panel's summary names what it accomplished ("You beat Vera. Accomplished: Heavy Hitter.").
             static bool Challenge(AccEarned e) => e.Def.Scope == AccScope.Day || e.Def.Scope == AccScope.Week;
-            var accomplished = career?.Earned.Where(e => (e.First || e.Tier > 0) && !Challenge(e))
+            var accomplished = career?.Earned.Where(e => (e.First || e.Tier > 0) && !Challenge(e) && !e.Def.Hidden)
                 .Select(e => e.Tier > 0 ? $"{e.Def.Name} {Accomplishments.Roman(e.Tier)}" : e.Def.Name).ToList() ?? new List<string>();
             var who = winner == 0 && accomplished.Count > 0 ? $"{rd.Opponent.Name}. Accomplished: {CampaignState.JoinAnd(accomplished)}" : rd.Opponent.Name;
             // A day or week challenge it paid, as the other results name one ("Today's challenge: Trap Day · +100 DP"; a capped 0 says nothing).

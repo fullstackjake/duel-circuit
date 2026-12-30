@@ -143,7 +143,7 @@ namespace YgoCampaign.Game
             var career = _campaign.Career;
             var circuits = _campaign.Circuits;
             Report($"accomplishments.txt loads: {career.All.Count} entries, {career.Titles.Count} titles, {career.Posters.Count} posters; problems: {career.Problems.Count} {string.Join("; ", career.Problems.Take(3))}",
-                career.All.Count(a => a.Scope == AccScope.Duel) == 29 && career.All.Count(a => a.Scope == AccScope.Career) == 24 && career.Problems.Count == 0);
+                career.All.Count(a => a.Scope == AccScope.Duel && !a.Hidden) == 29 && career.All.Count(a => a.Scope == AccScope.Career && !a.Hidden) == 24 && career.Problems.Count == 0);
 
             // ---- A fresh save (Profile.New: back-filled already), every scene seen, no level-ups in the way -------------------------
             _campaign.Start(CampaignState.Starters[1]);
@@ -517,7 +517,7 @@ namespace YgoCampaign.Game
                 }
                 finally { Screen.SetResolution(1920, 1080, FullScreenMode.Windowed); }
                 Report($"11. the Locker's Titles tab: {lockerRows.Count} cells ({lockerRows.Count(r => r.owned) - 1} owned; first \"{lockerRows.FirstOrDefault().text}\"), wearing Trapsmith says \"{note}\"; the next duel's plate: {string.Join(", ", plates)}",
-                    lockerRows.Count == career.Titles.Count + 1 && lockerRows[0].text == "None" && lockerRows.Any(r => r.owned && r.text == "Trapsmith")
+                    lockerRows.Count == career.TitlesListed(profile).Count + 1 && lockerRows.Count <= career.Titles.Count && lockerRows[0].text == "None" && lockerRows.Any(r => r.owned && r.text == "Trapsmith")
                     && note == "Your plate reads Trapsmith from your next duel." && profile.Career.Title == "trapsmith"
                     && plates.Count == 2 && plates.All(pl => pl.EndsWith("\"Trapsmith\"")));
             }

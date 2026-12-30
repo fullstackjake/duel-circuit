@@ -3220,7 +3220,7 @@ namespace YgoCampaign.Game
 
             var cat = _campaign.Spreads;
             Report($"spreads.txt: {cat.All.Count} spreads, {cat.Problems.Count} problems ({string.Join("; ", cat.Problems.Take(3))}); the Album shows its shelf ({album.DebugSpreadsOn})",
-                cat.All.Count == 9 && cat.Problems.Count == 0 && album.DebugSpreadsOn); // JAK-45: the 8 launch spreads and the-road
+                cat.All.Count == 10 && cat.Problems.Count == 0 && album.DebugSpreadsOn); // JAK-45: the 8 launch spreads and the-road; JAK-60: office-hours, hidden
 
             _campaign.Start(CampaignState.Starters[0]);
             var p = _campaign.Profile!;
@@ -3280,14 +3280,14 @@ namespace YgoCampaign.Game
             Report($"Gus's first-visit line on the Spreads shelf (\"{album.DebugStatus}\")", album.DebugStatus.Contains("Spreads are small pages for small goals"));
             var spines = album.DebugSpreadSpines;
             var openIds = cat.All.Where(s => s.Opens.All(o => o == "always")).Select(s => s.Id).ToList();
-            var shut = cat.All.Where(s => !openIds.Contains(s.Id) && s.Id != AlbumRoad.SpreadId).ToList(); // JAK-45: a shut Road is absent, not sealed
+            var shut = cat.All.Where(s => !openIds.Contains(s.Id) && s.Id != AlbumRoad.SpreadId && !s.Hidden).ToList(); // JAK-45: a shut Road is absent, not sealed; JAK-60: so is a hidden spread
             var openSpines = spines.Where(s => s.kind == "SpreadSpine").ToList();
             var sealedSpines = spines.Where(s => s.kind == "SealedSpreadSpine").ToList();
             Report($"open spines in file order ({string.Join(" / ", openSpines.Select(s => s.words.Split(" | ").Skip(1).FirstOrDefault()))}), then one sealed spine \"{sealedSpines.FirstOrDefault().words}\"",
                 openSpines.Count == openIds.Count && openSpines.Select(s => s.words).Zip(openIds, (w, id) => w.Contains(cat.Get(id)!.Title)).All(x => x)
                 && sealedSpines.Count == 1 && sealedSpines[0].words == "A spread for later | SEALED" && spines.Last().kind == "SealedSpreadSpine");
             string shelfWords = string.Join(" ", spines.Select(s => s.words)) + " " + album.DebugSummary + " " + album.DebugStatus + " " + album.DebugHints + " " + album.DebugPanelText;
-            var leaked = shut.Where(s => shelfWords.Contains(s.Title) || shelfWords.Contains(s.Note)).Select(s => s.Id).ToList();
+            var leaked = shut.Concat(cat.All.Where(s => s.Hidden)).Where(s => shelfWords.Contains(s.Title) || shelfWords.Contains(s.Note)).Select(s => s.Id).ToList();
             Report($"sealed spreads name nothing on the shelf (titles or notes found: {leaked.Count})", leaked.Count == 0 && shut.Count > 0);
             Report($"the summary \"{album.DebugSummary}\" counts the sealed as \"+{shut.Count} more later\"", album.DebugSummary == $"Spreads finished: 1 of {openIds.Count} · +{shut.Count} more later");
             var fpSpine = openSpines.FirstOrDefault(s => s.words.Contains("First Pages")).words ?? "";

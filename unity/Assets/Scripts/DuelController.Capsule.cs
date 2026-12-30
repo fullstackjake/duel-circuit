@@ -166,7 +166,7 @@ namespace YgoCampaign.Game
             foreach (var ev in CampaignState.CareerEvents(career)) if (!recorded.Events.Contains(ev)) recorded.Events.Add(ev);
             // The panel's words name what it accomplished, as the Road's do.
             static bool Challenge(AccEarned e) => e.Def.Scope == AccScope.Day || e.Def.Scope == AccScope.Week;
-            var accomplished = career?.Earned.Where(e => (e.First || e.Tier > 0) && !Challenge(e))
+            var accomplished = career?.Earned.Where(e => (e.First || e.Tier > 0) && !Challenge(e) && !e.Def.Hidden)
                 .Select(e => e.Tier > 0 ? $"{e.Def.Name} {Accomplishments.Roman(e.Tier)}" : e.Def.Name).ToList() ?? new List<string>();
             var who = winner == 0 && accomplished.Count > 0 ? $"{cd.Opponent.Name}. Accomplished: {CampaignState.JoinAnd(accomplished)}" : cd.Opponent.Name;
             foreach (var e in career?.Earned.Where(Challenge) ?? Enumerable.Empty<AccEarned>())

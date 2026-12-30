@@ -275,6 +275,8 @@ namespace YgoCampaign.Game
             Unlocks = new CardUnlocks(cards, printings, Circuits, roster, NoPass, name => _library.Contains(name) ? _library.Load(name) : null, Shop,
                 BountyBoard.Load(Path.Combine(Path.GetDirectoryName(circuitsFile) ?? "", BountyBoard.FileName)), Guests, Library);
                 StartupLog.Split("campaign: data files"); // JAK-198
+            // The duel secrets' facts (CampaignState.Secrets): after Unlocks, before the save.
+            BindSecrets();
             _dataFolder = Path.GetDirectoryName(circuitsFile) ?? "";
             LoadSave();
         }
@@ -370,6 +372,7 @@ namespace YgoCampaign.Game
             if (career != null) DebugLastContext = career;
             // (With the running calendar: Stage 2's challenges are checked and settled after today's count.)
             KeepCareer(career != null ? Career.AfterDuel(Profile, stats, career, Calendar) : null, reward);
+            _finisherEcho = FinisherEcho(stats, career);
             // Last: the day turns when its time is spent and no event holds it (DayStarted writes the new day's Pick), only on a
             // result that counted: a concession never moves the clock, even when it ends a hold (a past-due day turns at the next
             // counted result, at Close up or at load).
@@ -1527,7 +1530,7 @@ namespace YgoCampaign.Game
             // (One card for the same news twice, a recipe or a circuit held and announced again; levels and tokens add up below.)
             var merged = list.Where(c => c.Kind != UnlockKind.Level && c.Kind != UnlockKind.Tokens && c.Kind != UnlockKind.Accomplishment)
                 .GroupBy(c => (c.Kind, c.Title, c.Key, c.Code)).Select(g => g.First()).ToList();
-            // Accomplishments: one card for all of them ("3 accomplishments", CampaignState.Career).
+            // Accomplishments: one card for all of them ("3 accomplishments", CampaignState.Career). Secrets keep theirs (above).
             var feats = list.Where(c => c.Kind == UnlockKind.Accomplishment).ToList();
             if (feats.Count > 0) merged.Add(MergeAccomplishments(feats));
             var levels = list.Where(c => c.Kind == UnlockKind.Level).ToList();
@@ -1781,10 +1784,10 @@ namespace YgoCampaign.Game
         /// <summary>A Level card's levels (level, DP, tokens) and a Card Tokens card's sources, for merging cards of two results.</summary>
         public List<(int level, int dp, int tokens)> Levels = new List<(int, int, int)>();
         public List<string> TokenSources = new List<string>();
-        /// <summary>An Accomplishment card's feats (its line, the entry's id, its condition), for merging the cards of two results.</summary>
+        /// <summary>An Accomplishment card's feats (its line, the entry's id, its condition), for merging the cards of two results; a Secret card's finds (the name in place of the line).</summary>
         public List<(string line, string id, string text)> Feats = new List<(string, string, string)>();
 
-        /// <summary>REWARDS-UI 2.3's place: gifts, a bounty, the level, tokens, a recipe, a circuit, the shop, places, sets and posters, stamps, news.</summary>
+        /// <summary>REWARDS-UI 2.3's place: gifts, a bounty, the level, tokens, a recipe, a circuit, the shop, places, secrets, sets and posters, stamps, news.</summary>
         public int Order => Kind switch
         {
             UnlockKind.Gift or UnlockKind.TradeOffer => 1,
@@ -1795,9 +1798,10 @@ namespace YgoCampaign.Game
             UnlockKind.Circuit => 6,
             UnlockKind.Shop => 7,
             UnlockKind.Place => 8,
-            UnlockKind.SetComplete or UnlockKind.Poster or UnlockKind.Accomplishment => 9,
-            UnlockKind.Stamp => 10,
-            _ => 11,
+            UnlockKind.Secret => 9,
+            UnlockKind.SetComplete or UnlockKind.Poster or UnlockKind.Accomplishment => 10,
+            UnlockKind.Stamp => 11,
+            _ => 12,
         };
     }
 }

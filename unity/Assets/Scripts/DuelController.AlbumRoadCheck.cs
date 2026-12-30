@@ -114,7 +114,7 @@ namespace YgoCampaign.Game
                 && !album.DebugSpreadSpines.Any(s => s.words.Contains("The Road")));
             Report($"a shut Road isn't a sealed spread: the summary reads \"{album.DebugSummary}\" (the 8 launch spreads' +4), one sealed spine ({album.DebugSpreadSpines.Count(s => s.kind == "SealedSpreadSpine")})",
                 album.DebugSummary == "Spreads finished: 1 of 4 · +4 more later" && album.DebugSpreadSpines.Count(s => s.kind == "SealedSpreadSpine") == 1);
-            var launch = cat.All.Where(s => s.Id != AlbumRoad.SpreadId).Select(s => AlbumSpreads.SeenKey(s.Id)).Where(k => !p.Seen.Contains(k)).ToList();
+            var launch = cat.All.Where(s => s.Id != AlbumRoad.SpreadId && !s.Hidden).Select(s => AlbumSpreads.SeenKey(s.Id)).Where(k => !p.Seen.Contains(k)).ToList();
             foreach (var k in launch) p.Seen.Add(k);
             album.DebugAfterBuy();
             yield return Frames(2);

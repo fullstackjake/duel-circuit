@@ -2860,6 +2860,8 @@ namespace YgoCampaign.Game
             _turnCap = alleyTable != null || alleyBracket || _showDuel?.Kind == "exhibition" ? TurnCap.Attach(_runner, _duel, _alleyTurnCapOverride) : null;
             _view.TurnCapLast = _turnCap?.LastTurn ?? 0;
             if (_lessonJudge != null) _runner.MessageReceived += _lessonJudge.Handle;
+            _campaign.TheirLpBeforeHit = 0;
+            if (_tally != null) _runner.MessageReceived += WatchTheirLp; // before the board counts the hit
             WatchMessages();
             if (_tally != null) _runner.MessageReceived += _tally.Observe;
             // Gus's Scorebook: your plays in your own campaign or road duel, after the tally and the tag seats (DuelController.Career).
@@ -3109,6 +3111,13 @@ namespace YgoCampaign.Game
                 _answerReady = true;
             }
             yield return new WaitForSecondsRealtime(0.4f);
+        }
+
+        /// <summary>Their LP as a hit lands, for the results' finisher chip (<see cref="CampaignState.TheirLpBeforeHit"/>): the board's, which hasn't counted this hit yet.</summary>
+        private void WatchTheirLp(byte[] message)
+        {
+            if (message.Length > 1 && message[0] == Msg.Damage && message[1] == 1 && _board.Players[1].LifePoints > 0)
+                _campaign.TheirLpBeforeHit = _board.Players[1].LifePoints;
         }
 
         /// <summary>The board, log, and animations listen to every core message.</summary>

@@ -66,7 +66,8 @@ namespace YgoCampaign.Game
         }
 
         private List<Spread> OpenSpreads => SpreadCat.All.Where(s => _spPages.ContainsKey(s.Id)).ToList();
-        private int SealedSpreadCount => SpreadCat.All.Count(s => !_spPages.ContainsKey(s.Id) && !IsRoadSpread(s)); // JAK-45: a shut Road is absent (R1), not sealed
+        /// <summary>The spreads the shelf says come later: a shut Road (JAK-45, R1) and a shut hidden one (a secret's, JAK-60) are absent instead.</summary>
+        private int SealedSpreadCount => SpreadCat.All.Count(s => !_spPages.ContainsKey(s.Id) && !IsRoadSpread(s) && (!s.Hidden || CampaignState.SecretsMutant("spread")));
         private SpreadPage? PageOfSpread(Spread? s) => s != null && _spPages.TryGetValue(s.Id, out var p) ? p : null;
 
         /// <summary>Spread stamps recorded and not landed yet (the Sets tab's count and the spines' NEW chips).</summary>
