@@ -74,7 +74,7 @@ namespace Ygo.Engine.Campaign
     internal sealed class SouvenirSpec
     {
         public string Id = "", Kind = "", Name = "", Look = "", Open = "", Deck = ""; public int Price, OpenAt;
-        /// <summary>opens "secret &lt;id&gt;": that secret gives it (Accomplishments' back: reward); never sold, not shown until owned.</summary>
+        /// <summary>opens "secret &lt;id&gt;": that secret gives it (Accomplishments' back: or tint: reward); never sold, not shown until owned.</summary>
         public bool Secret;
     }
 
@@ -327,7 +327,7 @@ namespace Ygo.Engine.Campaign
                             s.Secret = o.Length == 2 && o[0] == "secret" && Accomplishments.ValidId(o[1]);
                             if (!s.Secret && !(o.Length == 1 && o[0] == "-") && !(o.Length == 2 && (o[0] is "kitwins" or "clear" or "runs") && int.TryParse(o[1], out s.OpenAt)))
                                 { problems.Add($"{where}: opens \"{s.Open}\" is not \"kitwins N\", \"clear N\", \"runs N\", \"secret <id>\" or \"-\""); break; }
-                            if (s.Secret && s.Kind != "back") { problems.Add($"{where}: a secret {s.Kind}: a secret opens a back only"); break; }
+                            if (s.Secret && s.Kind is not ("back" or "tint")) { problems.Add($"{where}: a secret {s.Kind}: a secret opens a back or a tint only"); break; }
                             if (s.Secret && price != 0) { problems.Add($"{where}: a secret item's price is 0, not {price}"); break; }
                             if (!s.Secret && price <= 0) { problems.Add($"{where}: price {price}: only a secret item has no price"); break; }
                             road.SouvenirSpecs.Add(s);

@@ -173,6 +173,24 @@ slot: type:spell printed:2002-2004
 slot: type:normal printed:2002-2004
 slot: type:effect printed:2002-2004
 
+# A secret's page: off the shelf until its scene plays (accomplish:throwback).
+spread: the-shoebox | The Shoebox | old-gus
+hidden: yes
+count: no
+opens: after:gus-throwback
+note: What was in the shoebox in '04, more or less. Ten cards. Find your own, mine are staying put.
+done: Ten for ten. Put the lid back on, kid. Dust gets in.
+slot: printed:2002-2004 rarity:common
+slot: printed:2002-2004 rarity:common
+slot: printed:2002-2004 rarity:common
+slot: printed:2002-2004 rarity:common
+slot: printed:2002-2004 rarity:common
+slot: printed:2002-2004 rarity:common
+slot: printed:2002-2004 rarity:rare
+slot: printed:2002-2004 rarity:rare
+slot: printed:2002-2004 rarity:super
+slot: printed:2002-2004 rarity:ultra
+
 # The Road (JAK-45; docs/dev/ROAD-PAGE-SPEC-2026-11-30.md): one pocket per Road Rank, each filled only by the keepsake copy
 # road:<rank> the Road pays on that rank's first clear. Opens with the road-invite scene, or once any Road keepsake is given.
 spread: the-road | The Road | kit

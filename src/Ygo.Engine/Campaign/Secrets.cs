@@ -18,11 +18,11 @@ namespace Ygo.Engine.Campaign
         public Func<IReadOnlyList<IReadOnlyList<uint>>> BoxMains = () => Array.Empty<IReadOnlyList<uint>>();
         /// <summary>The starter decks, both editions.</summary>
         public Func<IReadOnlyList<StarterList>> Starters = () => Array.Empty<StarterList>();
-        /// <summary>The first year a card was printed in the TCG, by base code; 0 when unknown. Stub (R3): unbound and unread.</summary>
+        /// <summary>The first year a card was printed in the TCG, by base code; 0 when unknown.</summary>
         public Func<uint, int> FirstYear = _ => 0;
-        /// <summary>The shop's year for this save; 0 when unknown. Stub (R3): unbound and unread.</summary>
+        /// <summary>The shop's year for this save; 0 when unknown.</summary>
         public Func<Profile, int> ShopYear = _ => 0;
-        /// <summary>Every character's signature, base codes, each once. Stub (R3): unbound and unread.</summary>
+        /// <summary>Every character's signature, base codes, each once.</summary>
         public Func<IReadOnlyCollection<uint>> Signatures = () => Array.Empty<uint>();
     }
 
@@ -36,7 +36,8 @@ namespace Ygo.Engine.Campaign
 
     /// <summary>
     /// The secrets (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md): the hidden entries of campaign/accomplishments.txt, read from
-    /// the Career's record. <see cref="Accomplishments.AfterDuel"/> finds them; nothing here writes to a save, and a secret never pays DP.
+    /// the Career's record. <see cref="Accomplishments.AfterDuel"/> and <see cref="Accomplishments.Raise"/> find them, and a secret never pays DP. Only <see cref="PassLesson"/> and
+    /// <see cref="NoteScouted"/> write to a save here, a career total each.
     /// </summary>
     public static class Secrets
     {
@@ -82,20 +83,53 @@ namespace Ygo.Engine.Campaign
             return main.Count == 0 ? 0 : profile.Career.Total(CareerStats.DeckRunKey(CareerStats.Hash(main)));
         }
 
-        /// <summary>Counts a passed chain lesson; true when all three have now been passed twice or more. Stub (R3): counts nothing.</summary>
-        public static bool PassLesson(Profile profile, string lessonId, bool seenBefore) => false;
+        /// <summary>Counts a passed chain lesson; true when all three have now been passed twice or more.</summary>
+        /// <param name="seenBefore">The lesson's <see cref="ChainLesson.SeenKey"/> was in <see cref="Profile.Seen"/> before this pass: with no
+        /// total, a pass from before they were counted, so it counts as one. Any other lesson (First Light) counts nothing.</param>
+        public static bool PassLesson(Profile profile, string lessonId, bool seenBefore)
+        {
+            if (!ChainLessons.All.Any(l => l.Id == lessonId)) return false;
+            var key = CareerStats.LessonPrefix + lessonId;
+            profile.Career.Add(key, seenBefore && profile.Career.Total(key) == 0 ? 2 : 1);
+            return ChainLessons.All.All(l => profile.Career.Total(CareerStats.LessonPrefix + l.Id) >= 2);
+        }
 
-        /// <summary>Remembers that a character's report was opened today; drops other days'. Nothing without a running calendar. Stub (R3): remembers nothing.</summary>
-        public static void NoteScouted(Profile profile, string character, IGameCalendar? calendar) { }
+        /// <summary>Remembers that a character's report was opened today; drops other days'. Nothing without a running calendar.</summary>
+        public static void NoteScouted(Profile profile, string character, IGameCalendar? calendar)
+        {
+            if (calendar == null || !calendar.Running || !CareerStats.IsSafeId(character ?? "")) return;
+            var totals = profile.Career.Totals;
+            int today = calendar.Day + 1;   // a total of 0 isn't saved
+            foreach (var old in totals.Where(t => t.Value != today && t.Key.StartsWith(CareerStats.ScoutedPrefix, StringComparison.Ordinal)).Select(t => t.Key).ToList()) totals.Remove(old);
+            totals[CareerStats.ScoutedPrefix + character] = today;
+        }
 
-        /// <summary>Whether a character's report was opened today; false without a running calendar. Stub (R3): always false.</summary>
-        public static bool ScoutedToday(Profile profile, string character, IGameCalendar? calendar) => false;
+        /// <summary>Whether a character's report was opened today; false without a running calendar.</summary>
+        public static bool ScoutedToday(Profile profile, string character, IGameCalendar? calendar) =>
+            calendar != null && calendar.Running && profile.Career.Total(CareerStats.ScoutedPrefix + character) == calendar.Day + 1;
 
-        /// <summary>Shop year minus the newest card's year; -1 when the deck or the year is unknown. Stub (R3): always -1.</summary>
-        public static int DeckAge(Profile profile, IReadOnlyList<uint> main, SecretFacts facts) => -1;
+        /// <summary>Shop year minus the newest card's year; -1 when the deck or the year is unknown.</summary>
+        /// <remarks>A card whose year isn't known, or is after the shop's, makes the deck 0 years old.</remarks>
+        public static int DeckAge(Profile profile, IReadOnlyList<uint> main, SecretFacts facts)
+        {
+            if (main.Count == 0) return -1;
+            int now = facts.ShopYear(profile);
+            if (now <= 0) return -1;
+            int age = int.MaxValue;
+            foreach (var code in main.Distinct())
+            {
+                int year = facts.FirstYear(code);
+                age = Math.Min(age, year <= 0 ? 0 : Math.Max(0, now - year));
+            }
+            return age;
+        }
 
-        /// <summary>How many characters' signature cards are in the main or Extra Deck, each once. Stub (R3): always 0.</summary>
-        public static int DeckSignatures(IReadOnlyList<uint> main, IReadOnlyList<uint> extra, SecretFacts facts) => 0;
+        /// <summary>How many characters' signature cards are in the main or Extra Deck, each once.</summary>
+        public static int DeckSignatures(IReadOnlyList<uint> main, IReadOnlyList<uint> extra, SecretFacts facts)
+        {
+            var deck = new HashSet<uint>(main.Concat(extra));
+            return facts.Signatures().Where(c => c != 0).Distinct().Count(deck.Contains);
+        }
 
         /// <summary>Cards two decks share, counting copies.</summary>
         public static int Shared(IReadOnlyList<uint> a, IReadOnlyList<uint> b) => Math.Max(a.Count, b.Count) - Accomplishments.Diff(a, b);

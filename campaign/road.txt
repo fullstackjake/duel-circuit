@@ -301,6 +301,8 @@ souvenir: back | kits-doodles | Kit's Doodles | 950 | clear 7 | bg=#F4EEE0 fg=#2
 souvenir: back | the-long-way | The Long Way | 1200 | clear 10 | bg=#0F2A1F fg=#C8A24A accent=#E8DDC4 motif=winding-road
 souvenir: back | machine-oil | Machine Oil | 0 | secret still-starts | bg=#17110A fg=#E8A15A accent=#5A3A1A motif=grid
 souvenir: back | dented-armor | Dented Armor | 0 | secret no-retreat | bg=#2B2B2B fg=#C8C8C8 accent=#B8432F motif=stamp-ring
+souvenir: back | parcel-tape | Parcel Tape | 0 | secret return-address | bg=#C8A070 fg=#5A3F2A accent=#B8432F motif=ticket-punch
+souvenir: back | trade-binder | Trade Binder | 0 | secret trade-night | bg=#1F3A5F fg=#F4EEE0 accent=#F2C14E motif=dotted-line
 souvenir: tint | harbor-fog | Harbor Fog | 125 | runs 4 | bg=#9FB4C7 motif=wash
 souvenir: tint | rain-shelter | Rain Shelter | 125 | runs 8 | bg=#5A6F8A motif=wash
 souvenir: tint | mill-smoke | Mill Smoke | 125 | runs 12 | bg=#6A6F78 motif=wash
@@ -313,6 +315,7 @@ souvenir: tint | moonwell-dusk | Moonwell Dusk | 125 | runs 36 | bg=#7A4FB8 moti
 souvenir: tint | glassworks-green | Glassworks Green | 125 | runs 40 | bg=#2F9A6A motif=wash
 souvenir: tint | foundry-ember | Foundry Ember | 125 | runs 44 | bg=#C8601E motif=wash
 souvenir: tint | swap-meet-canvas | Swap-Meet Canvas | 125 | runs 48 | bg=#D8C8A0 motif=wash
+souvenir: tint | window-seat | Window Seat | 0 | secret by-the-window | bg=#2F4A5A motif=wash
 souvenir: frame | postcard-frame | Postcard | 200 | runs 2 | bg=#F4EEE0 fg=#B8432F motif=scalloped-edge
 souvenir: frame | brass-frame | Brass | 250 | runs 6 | bg=#B8862F fg=#5A3F1F motif=beveled
 souvenir: frame | timber-frame | Timber | 300 | runs 12 | bg=#8A5A2F fg=#5A3A1F motif=wood-grain

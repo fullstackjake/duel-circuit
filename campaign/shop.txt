@@ -583,3 +583,64 @@ pool: footer
 hint: after-you
 band: Novice+
 old-gus: Some folks win the toss and go second anyway. Polite, or sneaky. Hard to tell.
+
+# More of any time, so stage R3's six hints below stay at 1 hint line to 4 plain ones.
+pool: footer
+old-gus: Fan in the corner's got two speeds. Off, and everybody chase your cards.
+old-gus: Brask lines his sleeves up by height. They're all the same height. I let him finish.
+old-gus: Somebody built a card house on table two. Nobody's sat there since. We're all very proud.
+old-gus: Vera asked for a louder chair. I told her she manages fine with the one she's got.
+old-gus: New mop. Old bucket. That's what I call a renovation.
+old-gus: Ryo reads his cards out loud before he plays them. All of them. With voices.
+old-gus: If it rolls under the case, it belongs to the case now.
+old-gus: I tried music in here once. Everybody started shuffling in time. Put me right off.
+old-gus: Good sandwich place two doors down. Eat it there. My mats have been through enough.
+old-gus: Tink says the lamp over table three hums in B flat. Now I can't not hear it.
+old-gus: Sign says no food. I wrote the sign, so I get a biscuit.
+old-gus: Tie your shoes, kid. Somebody trips on that mat every week, and it's usually Ryo.
+old-gus: Change in the dish is for whoever's short. It's been the same change for years.
+old-gus: Had a cat once. She slept in the bulk bin. Sold more bulk that year than any other.
+old-gus: Umbrella stand's full, and it hasn't rained all week. Explain that to me.
+old-gus: I can hear a nervous shuffle from the back room. Sounds like rain on a tin roof.
+old-gus: Those price tags are my handwriting. If you can't tell a one from a seven, it's a seven.
+old-gus: Painted the door once. Regulars walked right past it for a week. I painted it back.
+old-gus: Radiator takes an hour to warm up in the morning. So do I.
+old-gus: Two rules at my tables. Shake hands, and don't lick your fingers.
+old-gus: Brought my good chair from home. Haven't sat in it since. You people have.
+old-gus: Every deck box rattles different. I know half of you by the rattle.
+old-gus: Vera's never once used a coaster. I've got the rings to prove it.
+old-gus: I own one good pen. Borrow it and I'll walk you to the table and back.
+
+# Hints for stage R3's secrets (docs/dev/SECRETS-R3-WORDS-2026-12-30.md 3).
+pool: footer
+hint: ring-the-bell
+after: finale
+old-gus: My old bell's out back with Baz now. Hangs there all day, and not one customer under it.
+
+pool: footer
+hint: early-delivery
+day: mon
+old-gus: Monday's driver gets the first Pick every week. She's in and out before the first shuffle.
+
+pool: footer
+hint: throwback
+day: tue
+band: Intermediate+
+old-gus: Best deck I saw on a Tuesday had nothing in it under ten years old. Barely even creaked.
+
+pool: footer
+hint: trade-night
+day: wed
+after: tag-night
+kit: You can read a deck like a guest book. A gift from this rival, one from that, one more.
+
+pool: footer
+hint: homework
+day: thu
+hollis: A scouting report is best read before the examination. So few pass at the first sitting.
+
+pool: footer
+hint: ryos-night
+day: fri
+after: tag-night
+old-gus: Ryo's been practicing a winning pose for Fridays. Somebody else always ends it first.

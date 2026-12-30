@@ -15,7 +15,7 @@ namespace Ygo.Engine.Campaign
     }
 
     /// <summary>
-    /// Mabel's souvenir stand (ENDGAME-ECONOMY section 4): cosmetics bought with Miles only. <see cref="Buy"/> is the only
+    /// Mabel's souvenir stand (ENDGAME-ECONOMY section 4): cosmetics bought with Miles only, but for a secret's backs and tints, which only that secret gives. <see cref="Buy"/> is the only
     /// caller of <see cref="RoadState.SpendMiles"/>; nothing here touches DP, tokens or the collection, and nothing is refunded.
     /// </summary>
     public static class Souvenirs
@@ -23,7 +23,7 @@ namespace Ygo.Engine.Campaign
         public const string PinPrefix = "pin:";
         public static readonly IReadOnlyList<string> Slots = new[] { "back", "tint", "frame" };
 
-        /// <summary>Every item: a pin per rental (open once you've beaten or flown that deck; a gold rim once it's in your Log), then the backs, tints and frames. A secret's item is left out until it is owned.</summary>
+        /// <summary>Every item: a pin per rental (open once you've beaten or flown that deck; a gold rim once it's in your Log), then the backs, tints and frames. A secret's item, of any kind, is left out until it is owned.</summary>
         public static IReadOnlyList<Souvenir> Catalogue(Road road, RoadState s)
         {
             var list = new List<Souvenir>();
@@ -65,7 +65,7 @@ namespace Ygo.Engine.Campaign
             }
         }
 
-        /// <summary>Buys an open item you don't own with Miles; false (nothing spent) otherwise. A secret's item is never sold.</summary>
+        /// <summary>Buys an open item you don't own with Miles; false (nothing spent) otherwise. A secret's item, of any kind, is never sold.</summary>
         public static bool Buy(RoadState s, Road road, string id)
         {
             if (road.SouvenirSpecs.Any(x => x.Id == id && x.Secret)) return false;

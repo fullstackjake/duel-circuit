@@ -273,7 +273,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>"deckrun-" + a main deck's <see cref="Hash"/> in decimal.</summary>
         public static string DeckRunKey(uint hash) => DeckRunPrefix + hash.ToString(CultureInfo.InvariantCulture);
 
-        /// <summary>The key prefixes of a chain lesson's passes and of a character's report opened today (day + 1); not in <see cref="Keys"/>. Stub (R3): nothing writes them yet.</summary>
+        /// <summary>The key prefixes of a chain lesson's passes and of a character's report opened today (day + 1); not in <see cref="Keys"/>, so no data line can name them. Written by <see cref="Secrets.PassLesson"/> and <see cref="Secrets.NoteScouted"/>.</summary>
         public const string LessonPrefix = "lesson-", ScoutedPrefix = "scouted-";
 
         /// <summary>The save lines (spec 6.1), nothing for a default record. Called by <see cref="Profile.Save"/> after the Road's.</summary>

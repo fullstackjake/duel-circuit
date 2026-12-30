@@ -43,6 +43,12 @@
 #   Secret counters: career.sinceconcede (losses played out since you last conceded) career.assists (tag wins your partner
 #                                       finished) career.choosesecondwins (wins after choosing to go second)
 #   More rewards: back:<id> (road.txt's souvenir, opens "secret <this entry>") recipe:<deck> (a gift recipe: kit-swordsoul)
+#   scope event: a screen event finds it, not a duel. Hidden only, exactly one event:<name>, and no check but
+#                                       seen: found: on: ngplus day.duels. Names: bell, lessonagain, pickbought, postcard
+#   More secret checks: on:<day>[,<day>] (mon to sun; never without the calendar) firsttry (this match's first win, no loss
+#                                       before it) scouted (you opened their report today) deckage (the shop's year minus your
+#                                       main deck's newest card's) decksigs (characters whose signature is in your deck)
+#   More rewards: tint:<id> (road.txt's souvenir, opens "secret <this entry>")
 #   title: <id> | <text>                a plate title, at most 22 characters
 #   poster: <id> | <title> | <tagline> | <#RRGGBB>   a trophy poster: ink only, no card
 # Modes for mode:: circuit tag guest cup final locals ladder alley bracket road weekend capsule.
@@ -439,6 +445,78 @@ pays: scene:ryo-rookie-again poster:where-it-started
 hidden: Ryo: Bet you couldn't beat me now with the deck you first walked in with. | story.txt ngplus-beginner-clear, last line
 find: few
 
+# Stage R3 (docs/dev/SECRETS-R3-SPEC-2026-12-30.md). An event entry is found on a screen, with no duel.
+acc: ring-the-bell | event | Ring the Bell
+text: Ring the shop's old bell in the alley
+need: event:bell seen:finale
+pays: scene:gus-bell title:rang-the-bell
+hidden: Gus: My old bell's out back with Baz now. | shop.txt footer
+find: few
+
+acc: twice-on-purpose | event | Twice, On Purpose
+text: Pass each of Gus's three lessons twice
+need: event:lessonagain
+pays: scene:vera-twice title:on-purpose
+hidden: Vera: He made me do those. Twice. ...The second time was on purpose. | story.txt gus-lessons
+find: curious
+
+acc: early-delivery | event | Early Delivery
+text: On a Monday, buy Gus's Pick before your first duel
+need: event:pickbought on:mon day.duels==0
+pays: scene:bryony-arrives
+hidden: Gus: Monday's driver gets the first Pick every week. | shop.txt footer
+find: curious
+
+acc: signed-for | duel | Signed For
+text: Beat Bryony on her Monday run
+need: won vs:bryony
+pays: keepsake:37265642:common scene:bryony-signed
+hidden: Bryony: Bottom of the crate, there's one with no address on it. | story.txt bryony-arrives, last line
+find: most
+
+acc: return-address | event | Return Address
+text: On a Monday, send a postcard from the Road
+need: event:postcard on:mon found:signed-for
+pays: back:parcel-tape scene:bryony-postcard
+hidden: Bryony: Not many postcards come addressed to the driver. | bryony.profile lose
+find: few
+
+acc: throwback | duel | Throwback
+text: On a Tuesday, win with every card ten years old or more
+need: on:tue won own deckage>=10
+pays: scene:gus-throwback
+hidden: Gus: Best deck I saw on a Tuesday had nothing in it under ten years old. | shop.txt footer
+find: curious
+
+acc: trade-night | duel | Trade Night
+text: On a Wednesday, win with three rivals' signature cards
+need: on:wed won own decksigs>=3 seen:tag-night
+pays: back:trade-binder
+hidden: Kit: You can read a deck like a guest book. | shop.txt footer
+find: curious
+
+acc: homework | duel | Did the Homework
+text: On a Thursday, scout an opponent, then win at the first try
+need: on:thu won firsttry scouted
+pays: title:homework
+hidden: Hollis: A scouting report is best read before the examination. | shop.txt footer
+find: curious
+
+acc: ryos-night | duel | Ryo's Night
+text: On a Friday, let Ryo land the last hit of a tag win
+need: on:fri won tag partner:rookie-ryo youfinished==0 theirs==0 lasthit>=1
+pays: scene:ryos-night poster:ryos-night
+tag: yes
+hidden: Gus: Ryo's been practicing a winning pose for Fridays. | shop.txt footer
+find: curious
+
+acc: by-the-window | duel | By the Window
+text: On a Sunday, beat Gus, Hollis or Wren in 20 turns or more
+need: on:sun won turns>=20 vs:old-gus,hollis,goat-control
+pays: tint:window-seat
+hidden: Gus: Slow games by the window, and nobody rushes you. | shop.txt dayturn, Sunday
+find: curious
+
 acc: trapsmith | career | Trapsmith
 text: Play Trap Cards
 count: career.traps
@@ -617,6 +695,9 @@ title: plays-it-out | Plays It Out
 title: out-of-the-box | Out of the Box
 title: mirror | Mirror Match
 title: after-you | After You
+title: rang-the-bell | Rang the Bell
+title: on-purpose | On Purpose
+title: homework | Did the Homework
 
 poster: trapsmith | Trapsmith | Three thousand traps, sprung | #8A3FB8
 poster: spellwright | Spellwright | Six thousand spells, cast | #2F6FB8
@@ -650,6 +731,7 @@ poster: first-dragon | First Dragon | Page one of Ryo's notebook, finally | #2F6
 poster: gem-finish | Gem Finish | Out of the slab and onto the table | #3FB8A8
 poster: lucky-common | Penny's Common | It likes the top of the deck | #C8901E
 poster: where-it-started | Where It Started | The deck you walked in with | #4F8A3F
+poster: ryos-night | Ryo's Night | He got the last hit. He'll tell you. | #F2C14E
 
 # ---- The week at Gus's: daily challenges (one offered a day) ----
 

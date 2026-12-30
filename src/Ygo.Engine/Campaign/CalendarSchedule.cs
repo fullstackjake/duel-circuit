@@ -34,7 +34,7 @@ namespace Ygo.Engine.Campaign
         public const int NameMax = 18, LineMax = 70, ReasonMax = 60;
         public static readonly string[] PickRules = { "newest", "back", "rarity", "house", "circuit", "any" };
         public static readonly string[] ProductKinds = { "tournament" };
-        public const string TagCupKind = "tagcup", LibraryKind = "library", BracketKind = "bracket";
+        public const string TagCupKind = "tagcup", LibraryKind = "library", BracketKind = "bracket", GuestKind = "guest";
         public static readonly string[] BracketKinds = { Brackets.BrawlKind, Brackets.MidnightKind, Brackets.InvitationalKind };
 
         public static readonly CalendarSchedule Empty = new CalendarSchedule();
@@ -276,6 +276,7 @@ namespace Ygo.Engine.Campaign
             {
                 case TagCupKind when arg.Length > 0: return arg == "*" ? "Tag Cup" : arg;
                 case LibraryKind when arg.Length > 0: return arg == "*" ? "Library cup" : arg;
+                case GuestKind when arg.Length > 0: return arg;   // the guest's character id: this file can't see guests.txt
                 case CalendarEvents.EveryEra when colon < 0: return StoryPlaces.FinalName;
                 case CalendarEvents.Locals when colon < 0: return "Locals";
                 case CalendarEvents.Road when colon < 0: return "The Borrowed Road";
