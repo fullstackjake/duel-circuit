@@ -9,7 +9,8 @@ namespace Ygo.Engine.Scratch
     /// The warm scratch duels ("lanes") of one real duel (JAK-122): the planner's rollouts and the summon lookahead run on a
     /// lane that stands where the real duel's first answers lead, instead of a new duel that replays them all. Keyed by the
     /// duel's <see cref="ResponseLog"/>. At most <see cref="AI.TurnPlanner.RolloutThreads"/> lanes, made on demand, each with
-    /// one renter at a time; thread-safe. Lane memory is capped process-wide (<see cref="MaxBytes"/>).
+    /// one renter at a time; thread-safe. Duels played side by side keep fewer lanes each (<see cref="Share"/>), and lane memory
+    /// is capped process-wide (<see cref="MaxBytes"/>).
     /// </summary>
     public sealed class ScratchPool : IDisposable
     {
@@ -29,6 +30,7 @@ namespace Ygo.Engine.Scratch
         private long _lastUsed;
         private long _estimate;
         private int _creating; // lanes being made (counted against the lane limit under _gate)
+        private bool _serving; // counted in Serving (under _gate): from the duel's first For to its release
 
         private ScratchPool(DuelRecipe recipe, ResponseLog log)
         {
@@ -39,8 +41,8 @@ namespace Ygo.Engine.Scratch
         ~ScratchPool() => DisposeLanes();
 
         /// <summary>
-        /// Checks only: breaks one part on purpose (mismatch, nosave, query, leak, stale, drop, pumpfault). Never read from the
-        /// environment here: only the harness sets it (--snapshot-test --mutant, or YGO_SNAPSHOT_MUTANT read by the harness).
+        /// Checks only: breaks one part on purpose (mismatch, nosave, query, leak, stale, drop, pumpfault, share, notrim). Never read
+        /// from the environment here: only the harness sets it (--snapshot-test --mutant, or YGO_SNAPSHOT_MUTANT read by the harness).
         /// </summary>
         internal static string? Mutant { get; set; }
 
@@ -52,11 +54,39 @@ namespace Ygo.Engine.Scratch
         public static long MaxBytes { get; set; } =
             (long.TryParse(Environment.GetEnvironmentVariable("YGO_SNAPSHOT_MB"), out var mb) && mb > 0 ? mb : 768) * 1024 * 1024;
 
+        private static int _servingNow;
+
+        /// <summary>Duels using lanes now, process-wide: from a duel's first <see cref="For"/> until its pool is released (or collected).</summary>
+        public static int Serving => Volatile.Read(ref _servingNow);
+
+        /// <summary>The processors <see cref="Share"/> divides. Set only by checks.</summary>
+        internal static int Cores { get; set; } = Environment.ProcessorCount;
+
+        /// <summary>
+        /// How many of a duel's rollouts are worth running side by side, <paramref name="most"/> at most (JAK-135): the
+        /// processors split between the duels using lanes now, rounded up. A duel on its own (the game) gets
+        /// <paramref name="most"/>. In a study that plays ten duels at once the processors are busy already: more rollouts at
+        /// once made no duel faster, and each needed a lane of 5 to 9 MiB. It only sets how many run at once, never which
+        /// rollouts run or how they are scored, so no choice depends on it.
+        /// </summary>
+        public static int Share(int most)
+        {
+            int duels = Serving;
+            if (duels <= 1 || Mutant == "share") return most;
+            return Math.Max(1, Math.Min(most, (Cores + duels - 1) / duels));
+        }
+
+        /// <summary>
+        /// Lanes a duel may keep idle above its <see cref="Share"/>. The share moves by one whenever another duel starts or
+        /// ends; without the slack each move would throw a warm lane away and pay a whole catch-up to make it again.
+        /// </summary>
+        private const int SpareLanes = 1;
+
         /// <summary>What a new lane is assumed to take before any lane of its pool was measured.</summary>
         public const long DefaultLaneEstimate = 8L * 1024 * 1024;
 
         // Counters, process-wide (Interlocked): for tests and reports.
-        public static long LanesCreated, LanesDisposed, LiveLanes, LiveBytes, CatchUpTicks, SaveTicks, RestoreTicks, Overflows, Evictions, Rebuilds;
+        public static long LanesCreated, LanesDisposed, LiveLanes, LiveBytes, CatchUpTicks, SaveTicks, RestoreTicks, Overflows, Evictions, Rebuilds, Trims;
 
         /// <summary>Raised once per kind of failure (a lane broke, memory ran over the cap, a decision fell back...).</summary>
         public static event Action<string>? Warning;
@@ -80,7 +110,43 @@ namespace Ygo.Engine.Scratch
                 }
             }
             if (!ReferenceEquals(pool._recipe, recipe)) pool.UseRecipe(recipe);
+            lock (pool._gate) pool.Serve(); // before the duel's first decision asks for its share
             return pool;
+        }
+
+        /// <summary>The duel plays (under _gate): it counts in Serving until its release. A released pool used again starts over.</summary>
+        private void Serve()
+        {
+            _released = false;
+            if (_serving) return;
+            _serving = true;
+            Interlocked.Increment(ref _servingNow);
+        }
+
+        /// <summary>
+        /// Called when a decision's rollouts are done: the duel's idle lanes above its <see cref="Share"/> (and one spare) go,
+        /// those that have come least far first (cheapest to make again). They were made while fewer duels played.
+        /// </summary>
+        internal static void Trim(ResponseLog log)
+        {
+            if (Mutant == "notrim") return;
+            ScratchPool? pool;
+            lock (Global)
+                if (!Pools.TryGetValue(log, out pool)) return;
+            while (true)
+            {
+                ScratchLane? drop = null;
+                lock (pool!._gate)
+                {
+                    if (pool._idle.Count + pool._rented.Count + pool._creating <= Share(AI.TurnPlanner.RolloutThreads) + SpareLanes) return;
+                    foreach (var lane in pool._idle)
+                        if (drop == null || lane.Fed < drop.Fed) drop = lane;
+                    if (drop == null) return;
+                    pool._idle.Remove(drop);
+                }
+                pool.DisposeLane(drop);
+                Interlocked.Increment(ref Trims);
+            }
         }
 
         /// <summary>Another recipe object for the same log: lanes of the old one go as they come back.</summary>
@@ -177,7 +243,7 @@ namespace Ygo.Engine.Scratch
             lock (_gate)
             {
                 recipe = _recipe;
-                if (_released) _released = false; // a released pool used again (a replay analyzer re-running a log) starts over
+                Serve();
                 foreach (var lane in _idle)
                     if (lane.Fed <= count && (best == null || lane.Fed > best.Fed)) best = lane;
                 int lanes = _idle.Count + _rented.Count + _creating;
@@ -373,6 +439,11 @@ namespace Ygo.Engine.Scratch
             lock (_gate)
             {
                 _released = true;
+                if (_serving)
+                {
+                    _serving = false;
+                    Interlocked.Decrement(ref _servingNow);
+                }
                 idle = new List<ScratchLane>(_idle);
                 _idle.Clear();
             }

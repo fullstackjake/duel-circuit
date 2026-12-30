@@ -91,6 +91,14 @@ and the harness run the same duel code.
 5. Every response goes into a `ResponseLog`. Recipe plus responses reproduce the duel exactly: that's a replay, and it's
    how the turn planner tries out a line in a scratch copy.
 
+**Scratch copies and memory.** The planner keeps a duel's scratch copies warm in lanes (`Scratch/ScratchPool.cs`), 5 to
+9 MiB each. A duel on its own, as in the game, has up to 8. Duels played side by side in a study split the processors
+(`ScratchPool.Share`), so each tries fewer lines at once and keeps fewer lanes; no choice depends on it. All lanes
+together stay under 768 MiB (`YGO_SNAPSHOT_MB`); over that, a decision replays the duel instead, with the same result but
+much slower. When you measure a long run on a Mac, read the footprint (`footprint <pid>`, or "peak memory footprint" from
+`/usr/bin/time -l`), not RSS: RSS also counts save slots the core has already freed, until macOS wants the pages back.
+`--snapshot-test --row 18` checks the split.
+
 **Tag duels.** Each team has a second core duelist whose Deck, hand and Extra Deck swap in at the start of the team's
 turns (`MSG_TAG_SWAP`). `TagSeat` hands each prompt to whoever is in play; `TagDuel` seats them so the order is lead,
 lead, partner, partner.

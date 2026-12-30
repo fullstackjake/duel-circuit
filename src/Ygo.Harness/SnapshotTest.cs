@@ -9,7 +9,7 @@ using Ygo.Engine.Scratch;
 namespace Ygo.Harness;
 
 /// <summary>
-/// `--snapshot-test [--row N[,N]] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault|clock] [--verbose]` (JAK-122, JAK-131, JAK-134;
+/// `--snapshot-test [--row N[,N]] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault|clock|share|notrim] [--verbose]` (JAK-122, JAK-131, JAK-134, JAK-135;
 /// docs/dev/DUEL-SNAPSHOT-SPEC-2026-12-18.md "Determinism: how it is proved"): the duel snapshot's rows, each failing without
 /// its part.
 /// <list type="number">
@@ -40,9 +40,13 @@ namespace Ygo.Harness;
 /// 400 ms at every look give the same logs, with the default budget and with one small enough to cut searches short, and the
 /// time guard never trips; each half of the budget (steps, answers replayed) stops at the same lines on both rollout paths; a guard that does trip is counted and warned about. Mutant clock: the 900 ms time budget from
 /// before, whose logs must differ.
+/// Row 18 (JAK-135): duels played side by side share the processors, so ten of them don't hold eight lanes each. Lanes made
+/// while a duel was alone go once others run (also in the middle of a planner's duel); a duel beside ten others runs one rollout at a time on one lane, and gives
+/// the same log as alone; a duel alone again gets everything back. Mutants: share (every duel takes the most, as
+/// before), notrim (lanes made while alone stay).
 /// `--mutant` (or YGO_SNAPSHOT_MUTANT, read here: the engine never reads it) breaks one part on purpose: leak (a rollout skips
 /// the restore), stale (a lane skips the catch-up), drop (the journal drops one message), mismatch, nosave, query, pumpfault,
-/// clock (row 17) must each turn a row red.
+/// clock (row 17), share and notrim (row 18) must each turn a row red.
 /// </summary>
 public static class SnapshotTest
 {
@@ -71,7 +75,7 @@ public static class SnapshotTest
         if (!string.IsNullOrEmpty(mutantArg)) ScratchPool.Mutant = mutantArg;
         if (args.Contains("--child-probe")) return ChildProbe();
         if (args.Contains("--child-badlane")) return ChildBadLane();
-        var rows = Arg("--row")?.Split(',').Select(int.Parse).ToHashSet() ?? Enumerable.Range(1, 17).ToHashSet();
+        var rows = Arg("--row")?.Split(',').Select(int.Parse).ToHashSet() ?? Enumerable.Range(1, 18).ToHashSet();
         int duels = int.TryParse(Arg("--duels"), out var d) ? d : 0;
         ScratchPool.Warning += w => { if (_verbose) Console.WriteLine($"    [warning] {w}"); };
         Console.WriteLine($"snapshot test: core {Duel.CoreVersion}, SnapshotSupported {Duel.SnapshotSupported}, RolloutThreads {TurnPlanner.RolloutThreads}"
@@ -99,6 +103,7 @@ public static class SnapshotTest
         if (rows.Contains(15)) Row15();
         if (rows.Contains(16)) Row16();
         if (rows.Contains(17)) Row17();
+        if (rows.Contains(18)) Row18();
         Console.WriteLine($"snapshot test: {(_failures == 0 ? "all rows passed" : $"{_failures} FAILED")} ({total.Elapsed.TotalSeconds:F0} s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -382,7 +387,7 @@ public static class SnapshotTest
     /// <summary>
     /// A CPU-vs-CPU duel with both seats planning (the harness's expert bot: the planner, and the deck's playbook if it has one).
     /// </summary>
-    public static PlannedDuel PlayPlanned(DuelRecipe recipe, string nameA, string nameB, int seed, int maxPrompts = 4000, bool combo = false, Action<TurnPlanner>? comboSetup = null)
+    public static PlannedDuel PlayPlanned(DuelRecipe recipe, string nameA, string nameB, int seed, int maxPrompts = 4000, bool combo = false, Action<TurnPlanner>? comboSetup = null, Action<ResponseLog>? watch = null)
     {
         var outp = new PlannedDuel();
         var answers = new ResponseLog();
@@ -400,6 +405,7 @@ public static class SnapshotTest
         }
         var runner = new DuelRunner(duel, Make(0), Make(1), answers);
         runner.MessageReceived += ctx.Observe;
+        if (watch != null) runner.MessageReceived += _ => watch(answers);
         try { outp.Result = runner.Run(maxPrompts); }
         catch (Exception e) { outp.Error = e.GetType().Name + ": " + e.Message; }
         outp.Log = answers.Responses;
@@ -943,6 +949,102 @@ public static class SnapshotTest
         ScratchPool.Release(log);
         Check("row 13", ran > 0 && wrong == 0 && errors == 0 && maxLanes <= TurnPlanner.RolloutThreads && lanesLeft <= TurnPlanner.RolloutThreads,
             $"3 waves of 96 rollouts from 16 threads at 3 counts: {ran} ran, {refused} refused (busy: replay path), {wrong} differ from a plain duel, {errors} threw; at most {maxLanes} lanes (cap {TurnPlanner.RolloutThreads})");
+    }
+
+    // ------------------------------------------------------------ Row 18
+
+    private static void Row18()
+    {
+        Console.WriteLine("row 18: duels side by side share the processors (JAK-135)");
+        const int duels = 10, most = 8, start = 4; // ten duels on ten processors, whatever this machine has
+        int threads0 = TurnPlanner.RolloutThreads, cores0 = ScratchPool.Cores;
+        TurnPlanner.UseScratch = true;
+        TurnPlanner.RolloutThreads = most;
+        ScratchPool.Cores = 10;
+        var logs = new List<ResponseLog>();
+        try
+        {
+            // Earlier rows leave duels nobody released (row 8's copied logs, row 7's): they would count until a GC.
+            ScratchPool.ReleaseAll();
+            GC.WaitForPendingFinalizers();
+            int serving0 = ScratchPool.Serving;
+            var (a, b, seed) = Pairs[0];
+            var recipe = Recipe(a, b, seed);
+            var full = QuickLog(recipe, seed);
+            int count = Math.Min(40, full.Count);
+            // Each duel first rents four lanes at once, as a duel on its own does.
+            bool rented = true;
+            for (int i = 0; i < duels; i++)
+            {
+                var log = new ResponseLog();
+                log.Responses.AddRange(full.Take(count));
+                logs.Add(log);
+                var pool = ScratchPool.For(recipe, log)!;
+                using var all = new Barrier(start);
+                var renters = Enumerable.Range(0, start).Select(_ => new Thread(() =>
+                {
+                    try { if (!pool.TryRun(count, _ => { if (!all.SignalAndWait(60_000)) rented = false; })) rented = false; }
+                    catch (Exception) { rented = false; }
+                })).ToList();
+                foreach (var t in renters) t.Start();
+                foreach (var t in renters) t.Join();
+            }
+            // Then goes on, one rollout at a time.
+            for (int round = 0; round < start; round++)
+                foreach (var log in logs)
+                {
+                    rented &= ScratchPool.For(recipe, log)!.TryRun(count, _ => { });
+                    ScratchPool.Trim(log); // as the planner does after a decision
+                }
+            int serving = ScratchPool.Serving - serving0, held = logs.Sum(ScratchPool.LanesOf), widest = logs.Max(ScratchPool.LanesOf);
+            Check("row 18 lanes", serving0 == 0 && rented && serving == duels && widest <= 2 && held >= duels,
+                $"{duels} duels that each used {start} lanes at once now hold {held} in all, {widest} at most (their share, 1, and one spare); {serving} counted as playing");
+
+            // A real duel beside those ten, then alone: one rollout at a time against several, the same log.
+            (PlannedDuel duel, int peak, long made, long fallbacks) Play()
+            {
+                TurnPlanner.PeakConcurrentRollouts = 0;
+                long made0 = Interlocked.Read(ref ScratchPool.LanesCreated), fallbacks0 = Counters().fallbacks;
+                var d = PlayPlanned(Recipe(a, b, seed), a, b, seed);
+                return (d, TurnPlanner.PeakConcurrentRollouts, Interlocked.Read(ref ScratchPool.LanesCreated) - made0, Counters().fallbacks - fallbacks0);
+            }
+            var beside = Play();
+            foreach (var log in logs) ScratchPool.Release(log);
+            int left = ScratchPool.Serving, shareAlone = ScratchPool.Share(most);
+            var alone = Play();
+            // A duel that starts alone and gets company in the middle: the planner itself lets the spare lanes go.
+            int before = 0, after = 0;
+            bool joined = false;
+            var others = Enumerable.Range(0, duels).Select(_ => new ResponseLog()).ToList();
+            logs.AddRange(others);
+            var company = PlayPlanned(Recipe(a, b, seed), a, b, seed, watch: own =>
+            {
+                int lanes = ScratchPool.LanesOf(own);
+                if (joined) { if (lanes > 0) after = lanes; return; }
+                before = Math.Max(before, lanes);
+                if (own.Responses.Count < beside.duel.Log.Count / 2) return;
+                foreach (var log in others) ScratchPool.For(recipe, log);
+                joined = true;
+            });
+            foreach (var log in others) ScratchPool.Release(log);
+            Check("row 18 company midway", joined && after >= 1 && after <= 2 && LogHash(company.Log) == LogHash(alone.duel.Log),
+                $"{before} lanes while alone, {after} once ten others played; same log {LogHash(company.Log) == LogHash(alone.duel.Log)}");
+            // A duel stopped early (a study's prompt cap) stops counting too.
+            var stopped = PlayPlanned(Recipe(a, b, seed), a, b, seed, maxPrompts: 60);
+            Check("row 18 stopped early", stopped.Log.Count >= 60 && ScratchPool.Serving == 0, $"a duel stopped after {stopped.Log.Count} answers: {ScratchPool.Serving} still counted");
+            bool same = beside.duel.Error == "" && alone.duel.Error == "" && beside.duel.Log.Count > 0 && LogHash(beside.duel.Log) == LogHash(alone.duel.Log);
+            Check("row 18 beside ten others", beside.peak == 1 && beside.made <= 2 && beside.fallbacks == 0,
+                $"at most {beside.peak} rollouts at once, {beside.made} lanes made, {beside.fallbacks} fallbacks");
+            Check("row 18 alone again", left == 0 && shareAlone == most && ScratchPool.Serving == 0 && alone.fallbacks == 0,
+                $"{left} duels counted once the others were released, share {shareAlone} of {most}; at most {alone.peak} rollouts at once, {alone.made} lanes made");
+            Check("row 18 same log", same, $"{beside.duel.Log.Count} answers beside ten others, {alone.duel.Log.Count} alone: identical {same}");
+        }
+        finally
+        {
+            foreach (var log in logs) ScratchPool.Release(log);
+            TurnPlanner.RolloutThreads = threads0;
+            ScratchPool.Cores = cores0;
+        }
     }
 
     // ------------------------------------------------------------ Row 14
