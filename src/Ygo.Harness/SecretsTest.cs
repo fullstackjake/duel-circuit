@@ -30,7 +30,7 @@ public static class SecretsTest
         ("fortress", "Fortress Patience", "won vs:old-gus attacks==0", false, "scene:gus-patience", "few"),
         ("keychain", "The Keychain", "won vs:vera finisher:sig:vera", false, "poster:keychain scene:vera-keychain", "curious"),
         ("patience-weapon", "Patience Is a Weapon", "won finisher:sig:hollis", false, "scene:hollis-patience", "curious"),
-        ("exact-change", "Exact Change", "won exact==1 lasthit<=1000", false, "poster:exact-change", "curious"),
+        ("exact-change", "Exact Change", "won exact==1 lasthit<=1000 theirs==0", false, "poster:exact-change", "curious"),
         ("one-to-spare", "One to Spare", "won endlp==1", false, "title:one-to-spare", "few"),
         ("stubborn", "Stubborn", "won lostrun>=5", true, "scene:vera-stubborn title:stubborn", "curious"),
         ("thousand-cuts", "Thousand Cuts", "won bighit<=500 dealt>=8000", false, "title:thousand-cuts", "few"),
@@ -347,7 +347,7 @@ public static class SecretsTest
         return c;
     }
 
-    private const int DamageStepStart = 113, Battle = 111;   // the core's messages Msg has no names for
+    private const int DamageStepStart = 113, Battle = 111, SwapPlaces = 55;   // the core's messages Msg has no names for
 
     /// <summary>A monster (or a face-up card in the Spell/Trap Zone) already on a side's field.</summary>
     private static byte[] Place(uint code, int c, uint seq, uint loc = Location.MZone) => M.Move(code, c, Location.Hand, 0, M.FD, c, loc, seq, M.FU, 0);
@@ -745,7 +745,7 @@ public static class SecretsTest
         var checks = new[]
         {
             "vs:vera", "vs:vera,kit", "partner:kit", "seen:gift-ines", "found:other", "finisher:code:15025844", "finisher:sig:vera", "lostrun>=1",
-            "endlp==1", "lasthit<=1000", "exact==1", "decksize==60", "monsters==normalmon", "dealt>=taken", "taken<=dealt",
+            "endlp==1", "lasthit<=1000", "exact==1", "theirs==0", "decksize==60", "monsters==normalmon", "dealt>=taken", "taken<=dealt",
         };
         List<string> Problems(string text) => env.Parse(text).Problems.ToList();
         var good = checks.Select(c => (c, Problems(Entry("won " + c))))
@@ -761,6 +761,8 @@ public static class SecretsTest
         {
             ("hidden with no find:", Entry(more: "hidden: note | place\n")),
             ("find: with a bad word", Entry(more: "hidden: note | place\nfind: nobody\n")),
+            ("a second find:", Entry(more: "hidden: note | place\nfind: few\nfind: most\n")),
+            ("found: naming its own entry", Entry("won found:x")),
             ("find: on a listed entry", Entry(more: "find: few\n")),
             ("keepsake: with no number", Entry(pays: "keepsake:elf:super")),
             ("keepsake: with code 0", Entry(pays: "keepsake:0:super")),
@@ -782,7 +784,7 @@ public static class SecretsTest
             ("an unknown key on the right", Entry("won monsters==luck")),
         };
         foreach (var scope in new[] { "day", "week" })
-            foreach (var c in new[] { "vs:vera", "partner:kit", "seen:gift-ines", "found:other", "finisher:sig:vera", "lostrun>=1", "endlp==1", "lasthit<=9", "exact==1", "decksize==60", "monsters==normalmon" })
+            foreach (var c in new[] { "vs:vera", "partner:kit", "seen:gift-ines", "found:other", "finisher:sig:vera", "lostrun>=1", "endlp==1", "lasthit<=9", "exact==1", "theirs==0", "decksize==60", "monsters==normalmon" })
                 bad.Add(($"{c} on a {scope} entry", Challenge(scope, c)));
         var wrong = bad.Select(b => (b.what, got: Problems(b.text))).Where(b => b.got.Count != 1).Select(b => $"{b.what}: {b.got.Count} problems ({string.Join(" / ", b.got)})").ToList();
         Check($"each of the {bad.Count} bad lines is exactly one problem{Short(wrong)}", wrong.Count == 0);
@@ -933,6 +935,67 @@ public static class SecretsTest
             Hit($"400 over their 300, {how} to 700, then 700", Comeback(OtherFinisher, 400, 300, 700).Concat(Burn(OtherFinisher, 700)), 700, 1);
             Hit($"exactly their 300, {how} to 700, then 900", Comeback(OtherFinisher, 300, 300, 700).Concat(Burn(OtherFinisher, 900)), 900, 0);
             Hit($"exactly their 300, {how} to 700, then a deck-out", Comeback(OtherFinisher, 300, 300, 700), 0, 0);
+            var before = new[] { Array.Empty<byte[]>(), Burn(OtherFinisher, 900).ToArray() }.Select(end => Scripted(cards, Comeback(OtherFinisher, 400, 300, 700).Concat(end).ToArray()).LpBeforeLastHit).ToList();
+            var wantBefore = Br("edges") ? new[] { 300, 900 } : new[] { 0, 700 };
+            Check($"400 over their 300, {how} to 700: LpBeforeLastHit {before[0]}, then {before[1]} once 900 ends it (want {string.Join(", ", wantBefore)})", before.SequenceEqual(wantBefore));
+        }
+        int lpBefore = Scripted(cards, new[] { To(300) }.Concat(Burn(OtherFinisher, 400)).ToArray()).LpBeforeLastHit, wantLp = Br("edges") ? 400 : 300;
+        Check($"a 400 hit on their last 300: LpBeforeLastHit {lpBefore} (want {wantLp})", lpBefore == wantLp);
+
+        // How it ended (the fin... keys, Fireworks, the Scorebook's counters): an effect is an effect whatever the card, a battle is its monster's.
+        const uint Stardust = 44508094;
+        foreach (var (what, kind, messages) in new (string, DuelTally.Finish, IEnumerable<byte[]>)[]
+                 {
+                     ("a Trap or Spell's effect", DuelTally.Finish.Effect, Burn(cannon, 1000)),
+                     ("a Normal Monster's code resolving an effect", DuelTally.Finish.Effect, Burn(OtherFinisher, 1000)),
+                     ("an Extra Deck monster's effect", DuelTally.Finish.Effect, Burn(Stardust, 1000)),
+                     ("an effect during your monster's attack", DuelTally.Finish.Effect, new[] { Place(BlueEyes, 0, 2) }.Concat(Fight(0, 2, -1, 1, 0, before: Burn(cannon, 1000)))),
+                     ("a Normal Monster's attack", DuelTally.Finish.Normal, new[] { Place(BlueEyes, 0, 2) }.Concat(Fight(0, 2, -1, 1, 3000))),
+                     ("an Extra Deck monster's attack", DuelTally.Finish.Extra, new[] { Place(Stardust, 0, 2) }.Concat(Fight(0, 2, -1, 1, 2500))),
+                     ("an Effect Monster's attack", DuelTally.Finish.Battle, new[] { Place(sword, 0, 2) }.Concat(Fight(0, 2, -1, 1, 2600))),
+                 })
+        {
+            var s = Scripted(cards, messages.Prepend(To(300)).ToArray());
+            var p = CareerTest.Fresh();
+            bool fireworks = env.Data.AfterDuel(p, s, Won("ryo")).Earned.Any(e => e.Def.Id == "fireworks");
+            var keys = new[] { ("finnormal", DuelTally.Finish.Normal), ("finextra", DuelTally.Finish.Extra), ("finbattle", DuelTally.Finish.Battle), ("fineffect", DuelTally.Finish.Effect) };
+            bool agree = keys.All(k => s.Value(k.Item1) == (k.Item2 == kind ? 1 : 0) && p.Career.Total(k.Item1) == (k.Item2 == kind ? 1 : 0));
+            bool wantFireworks = (kind == DuelTally.Finish.Effect) != Br("edges");
+            Check($"ended by {what}: {s.Tally.Finisher} (want {kind}), its fin... key and counter alone at 1: {(agree ? "yes" : "no")}; Fireworks {(fireworks ? "earned" : "not earned")} (want {(wantFireworks ? "earned" : "not earned")})",
+                s.Tally.Finisher == kind && agree && fireworks == wantFireworks);
+        }
+
+        // Another printing's code is the same card, on either side of the check.
+        const uint BlueEyesAlt = 89631140;
+        foreach (var (named, played, same) in new[] { (BlueEyes, BlueEyesAlt, true), (BlueEyesAlt, BlueEyes, true), (BlueEyesAlt, OtherFinisher, false) })
+        {
+            var data = env.Parse($"acc: x | duel | X\ntext: t\nneed: won finisher:code:{named}\npays: title:t\nhidden: note | place\nfind: few\ntitle: t | T\n");
+            bool found = data.AfterDuel(CareerTest.Fresh(), Ended(cards, played, battle: true), Won("ryo")).Finds.Count == 1;
+            bool want = same != Br("edges");
+            Check($"finisher:code:{named}, ended by {played}: {(found ? "found" : "not found")} (want {(want ? "found" : "not found")})", data.Problems.Count == 0 && found == want);
+        }
+
+        // Two monsters trading places (MSG_SWAP: each card with the place it leaves).
+        byte[] Trade(uint yours, uint hers) => new CareerTest.W((byte)SwapPlaces).U32(yours).Loc(0, MZ, 2, M.FU).U32(hers).Loc(1, MZ, 1, M.FU).B;
+        Duel("keychain", true, "your monster and her Gearfried trade places, and it attacks for you", new[] { To(300), Place(MysticalElf, 0, 2), Place(sword, 1, 1), Trade(MysticalElf, sword) }.Concat(Fight(0, 2, -1, 1, 2600)));
+        Duel("keychain", false, "your Gearfried and her monster trade places, and hers attacks for you", new[] { To(300), Place(sword, 0, 2), Place(MysticalElf, 1, 1), Trade(sword, MysticalElf) }.Concat(Fight(0, 2, -1, 1, 800)));
+
+        // Whose card it was: Exact Change and the Scorebook's finishes are for yours alone (in a tag duel, the hit that you were playing for).
+        foreach (bool mine in new[] { true, false })
+        {
+            string whose = mine ? "your own card's" : "her own card's";
+            var burn = new[] { To(300), Place(OtherFinisher, mine ? 0 : 1, 0, SZ) }.Concat(Burn(OtherFinisher, 300, c: mine ? 0 : 1)).ToArray();
+            var p = CareerTest.Fresh();
+            var s = Scripted(cards, burn);
+            bool found = env.Data.AfterDuel(p, s, Won("ryo")).Finds.Any(e => e.Def.Id == "exact-change");
+            bool want = mine != Br("edges");
+            Check($"{whose} effect takes exactly their 300: Exact Change {(found ? "found" : "not found")} (want {(want ? "found" : "not found")}); exact {s.Value("exact")}, lasthit {s.Value("lasthit")}",
+                found == want && s.Value("exact") == 1 && s.Value("lasthit") == 300);
+            var t = CareerTest.Fresh();
+            env.Data.AfterDuel(t, Scripted(cards, () => true, burn), Won("ryo", tag: true, partner: "kit"));
+            int Finishes(Profile q) => q.Career.Cards.TryGetValue(OtherFinisher, out var c) ? c.finishes : 0;
+            int count = want ? 1 : 0;
+            Check($"{whose} effect ends it: {Finishes(p)} finish in the Scorebook, {Finishes(t)} in a tag duel (want {count}, {count})", Finishes(p) == count && Finishes(t) == count);
         }
     }
 

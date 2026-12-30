@@ -180,8 +180,8 @@ namespace Ygo.Engine.Campaign
         private static readonly string[] Flags = { "won", "second", "tag", "own", "newdeck", "revenge", "bigevent" };
         private static readonly string[] RewardKinds = { "dp", "tokens", "title", "poster", "album", "scene", "keepsake" };
         private static readonly string[] FindWords = { "most", "curious", "few" };
-        /// <summary>Per-duel keys read from the <see cref="DuelContext"/>, for secrets only.</summary>
-        private static readonly string[] ContextKeys = { "lostrun", "decksize" };
+        /// <summary>Per-duel keys <see cref="Met"/> reads itself, not <see cref="DuelStats.Value"/> (the <see cref="DuelContext"/>'s, and <see cref="DuelTally.FinisherTheirs"/>), for secrets only.</summary>
+        private static readonly string[] ContextKeys = { "lostrun", "decksize", "theirs" };
 
         /// <summary>Reads campaign/accomplishments.txt from <paramref name="campaignDir"/> (none there: <see cref="Empty"/>) and makes its
         /// posters <see cref="Campaign.Posters.CareerPosters"/>.</summary>
@@ -254,6 +254,8 @@ namespace Ygo.Engine.Campaign
                     _problems.Add($"{d.Id}: a {Scope(d.Scope)} entry pays one dp: reward only");
                 if (d.Scope == AccScope.Day && !daysSet) _problems.Add($"{d.Id}: a day entry needs days:");
                 if (d.Scope != AccScope.Day && daysSet) _problems.Add($"{d.Id}: days: on a {Scope(d.Scope)} entry");
+                foreach (var check in d.Need)
+                    if (IdCheck(check, out var word, out var ids) && word == "found" && ids.Length == 1 && ids[0] == d.Id) _problems.Add($"{d.Id}: {check} names its own entry");
                 if (d.Hidden && d.Find.Length == 0) _problems.Add($"{d.Id}: a hidden entry needs find: {string.Join(", ", FindWords)}");
                 if (!d.Hidden && d.FindSet) _problems.Add($"{d.Id}: find: on an entry that isn't hidden");
                 // A challenge can be met by several duels, so what only one duel's facts can answer has no place in it.
@@ -438,6 +440,7 @@ namespace Ygo.Engine.Campaign
                     break;
                 }
                 case "find":
+                    if (d.FindSet) { _problems.Add($"{d.Id}: a second find: line (line {lineNo})"); break; }
                     d.FindSet = true;
                     d.Find = FindWords.Contains(value) ? value : "";
                     break;
@@ -948,7 +951,7 @@ namespace Ygo.Engine.Campaign
             {
                 // The team's numbers go to the Tag section only.
                 career.Add("tagdealt", s.Dealt);
-                if (won && s.YouFinished && s.Tally.FinisherCode != 0) AddFinish(career, s.Base(s.Tally.FinisherCode));
+                if (won && s.YouFinished && s.Tally.FinisherCode != 0 && !s.Tally.FinisherTheirs) AddFinish(career, s.Base(s.Tally.FinisherCode));
             }
             else
             {
@@ -973,7 +976,7 @@ namespace Ygo.Engine.Campaign
                         case DuelTally.Finish.Battle: career.Add("finbattle", 1); break;
                         case DuelTally.Finish.Effect: career.Add("fineffect", 1); break;
                     }
-                    if (s.Tally.FinisherCode != 0 && s.Tally.Finisher != DuelTally.Finish.None) AddFinish(career, s.Base(s.Tally.FinisherCode));
+                    if (s.Tally.FinisherCode != 0 && s.Tally.Finisher != DuelTally.Finish.None && !s.Tally.FinisherTheirs) AddFinish(career, s.Base(s.Tally.FinisherCode));
                     if (s.Tally.DamageTaken == 0) career.Add("flawless", 1);
                     if (s.LowestLpDamage <= 1000) career.Add("comeback", 1);
                 }
@@ -1095,6 +1098,11 @@ namespace Ygo.Engine.Campaign
                 {
                     if (context.LostRun < 0) return false;   // none known
                     value = context.LostRun;
+                }
+                else if (key == "theirs")
+                {
+                    if (s == null) return false;
+                    value = s.Tally.FinisherTheirs ? 1 : 0;   // no finishing card: 0
                 }
                 else if (key == "decksize")
                 {

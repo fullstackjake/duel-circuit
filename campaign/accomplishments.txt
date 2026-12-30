@@ -29,7 +29,8 @@
 #   hidden: <the note> | <where the hint lives>   a secret: not listed until found; no dp:. The note shows once found
 #   find: most | curious | few          secrets only (and required there): how many players are expected to find it
 #   Secret checks: lostrun (losses in a row at this match before this duel) endlp (your LP at the end) lasthit (the
-#                                       finishing damage) exact (1: it matched their LP) decksize (your main deck);
+#                                       finishing damage) exact (1: it matched their LP) theirs (1: their own card
+#                                       dealt it; 0: yours, or no finishing card) decksize (your main deck);
 #                                       <key><op><key>, two of this duel's keys; vs:<id>[,<id>] partner:<id>
 #                                       finisher:code:<n> | finisher:sig:<character> (their signature card)
 #                                       seen:<scene> found:<secret>
@@ -270,7 +271,7 @@ find: curious
 
 acc: exact-change | duel | Exact Change
 text: Win with a last hit of 1,000 or less that matched their LP
-need: won exact==1 lasthit<=1000
+need: won exact==1 lasthit<=1000 theirs==0
 pays: poster:exact-change
 hidden: Gus: I've always liked a customer with exact change. | shop.txt footer
 find: curious

@@ -15,10 +15,11 @@ using CareerDuelContext = Ygo.Engine.Campaign.DuelContext;
 namespace YgoCampaign.Game
 {
     /// <summary>
-    /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9-14): the
+    /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9-15): the
     /// duel secrets in the game, on scratch saves: the seal, the Found card, the scenes, the book, the Locker, the keepsake's words,
     /// the Album's hidden spread, the F12 page, three window sizes, two palettes, the Road's and the Capsule's result lines, the
-    /// bindings the engine's rules read, a real duel's context, the finisher chip's words and the turn cap. The duels of rows 1 to 3 are recorded with
+    /// bindings the engine's rules read, a real duel's context, the finisher chip's words, the turn cap and the
+    /// Scorebook's filter counts. The duels of rows 1 to 3 are recorded with
     /// hand-made stats and shown through the real results path (BeginCampaignResults); rows 6, 11 and 14 play real campaign duels to
     /// your first decision (11 and 14 then end them as your win, through the real settle).
     /// `-secretsmutant &lt;name&gt;` (<see cref="SecretsMutants"/>) switches one rule off, so its own row must fail; an unknown name
@@ -30,8 +31,8 @@ namespace YgoCampaign.Game
         private static readonly (string name, int row)[] SecretsMutants =
         {
             ("badge", 1), ("scene", 1), ("count", 1), ("merge", 2), ("title", 2), ("repeat", 3), ("gusword", 4), ("spread", 5), ("devlock", 6),
-            ("long", 7), ("overlap", 7), ("paint", 8), ("roadname", 9), ("unbindsig", 10), ("unbindbase", 10), ("unbindvoice", 10), ("unbindkeep", 4),
-            ("context", 11), ("capsulename", 12), ("echo", 13), ("turncap", 14),
+            ("long", 7), ("overlap", 7), ("smallcount", 7), ("closecount", 7), ("paint", 8), ("roadname", 9), ("unbindsig", 10), ("unbindbase", 10), ("unbindvoice", 10), ("unbindkeep", 4),
+            ("context", 11), ("capsulename", 12), ("echo", 13), ("turncap", 14), ("filterlabel", 15), ("filterleak", 15),
         };
 
         /// <summary>The seal's tooltip, all that the results say of a find.</summary>
@@ -246,10 +247,8 @@ namespace YgoCampaign.Game
                 string book = _scorebook.DebugText();
                 var lines = book.Split('\n');
                 var header = lines.FirstOrDefault(l => l.StartsWith("IN A DUEL")) ?? "(no header)";
-                var counts = _scorebook.DebugFilterCounts;
-                int listed = acc.All.Count(d => !d.Hidden && d.Scope is AccScope.Duel or AccScope.Career);
-                Report(1, $"the book: \"{lines.FirstOrDefault(l => l.Contains("Back pages"))}\", \"{header}\", filter All {counts.all} of {listed} listed; the found row with \"{lines.FirstOrDefault(l => l.StartsWith("Found ") && l.Any(char.IsDigit) && !l.Contains("secret"))}\"",
-                    lines.Contains("Back pages · 1 found") && header.EndsWith($"of {listedDuel} earned") && counts.all == listed && counts.earned + counts.notYet == listed
+                Report(1, $"the book: \"{lines.FirstOrDefault(l => l.Contains("Back pages"))}\", \"{header}\"; the found row with \"{lines.FirstOrDefault(l => l.StartsWith("Found ") && l.Any(char.IsDigit) && !l.Contains("secret"))}\"",
+                    lines.Contains("Back pages · 1 found") && header.EndsWith($"· 0 of {listedDuel} earned")
                     && _scorebook.DebugRowIds.Count(id => id == "second-cup") == 1 && lines.Contains($"Found {ScorebookScreen.Day(p.Career.Earned["second-cup"].First)}")
                     && !Regex.IsMatch(book, @"Back pages.*\bof\b") && !all.Any(d => d.Id != "second-cup" && book.Contains(d.Name)));
                 _scorebook.DebugSetFilter(ScorebookScreen.Filter.NotYet);
@@ -300,6 +299,7 @@ namespace YgoCampaign.Game
                 Report(2, $"the accomplishment's card {accWords} doesn't name it", accWords.Contains("Heavy Hitter") && !accWords.Contains("Exact Change"));
                 yield return Onward();
                 bool posterAfter = LockerShowsPoster("exact-change");
+                yield return LockerScrollTo("Exact Change");
                 yield return Shot("locker-poster");
                 _campaignScreen.DebugCloseLocker();
                 Report(2, $"its poster in the Locker: before {posterBefore}, after {posterAfter}", !posterBefore && posterAfter);
@@ -415,6 +415,9 @@ namespace YgoCampaign.Game
                 _album.DebugSelect(copy.Code);
                 yield return Frames(2);
                 string panel = _album.DebugPanelText.Split('\n').FirstOrDefault(l => l.StartsWith("A keepsake")) ?? "(no keepsake line)";
+                yield return Until(() => !_album.DebugTurning, 5);
+                yield return new WaitForSecondsRealtime(0.5f);
+                _ = _album.DebugPanelText; // (draws the panel if the turn left it waiting)
                 yield return Shot("last-line-album");
                 Report(4, $"the Album's panel: \"{panel}\"", panel == Keepsakes.SecretPanel);
                 _album.Close();
@@ -517,6 +520,7 @@ namespace YgoCampaign.Game
                 string longNote = wasNote + " " + string.Concat(Enumerable.Repeat("He'll tell it again if you let him. ", 5)).TrimEnd();
                 var sizes = new List<string>();
                 var over = new List<string>();
+                var counts = new List<string>(); // ("×2" as drawn, in the interface's units, then in pixels)
                 bool right = true;
                 foreach (var (w, h) in new[] { (1280, 720), (1920, 1080), (3840, 2160) })
                 {
@@ -538,6 +542,21 @@ namespace YgoCampaign.Game
                     bool apart = times != null && seal != null && _scenes.DebugSealCount == "×2" && !WordsRect(times).Overlaps(SecretsRect(seal)) && SealClear(times, words: true);
                     if (!apart) over.Add($"{h}: \"{_scenes.DebugSealCount}\" is missing or touches the seal or a badge");
                     right &= apart;
+                    // Its size, and its room after "+n more", by the letters as drawn.
+                    var more = GetComponentsInChildren<Text>(false).FirstOrDefault(t => _scenes.DebugBadgeMore.Length > 0 && Plain(t.text) == _scenes.DebugBadgeMore);
+                    if (times != null && more != null)
+                    {
+                        var count = times.GetComponent<Text>();
+                        if (mutant == "smallcount") { count.resizeTextForBestFit = false; count.fontSize = 10; }
+                        Canvas.ForceUpdateCanvases();
+                        if (mutant == "closecount") times.position += Vector3.left * (LettersRect(count).xMin - LettersRect(more).xMax - LettersRect(count).height / 2);
+                        var (ink, moreInk) = (LettersRect(count), LettersRect(more));
+                        float unit = times.lossyScale.y, tall = ink.height / unit, gap = (ink.xMin - moreInk.xMax) / unit;
+                        counts.Add($"{h}: {tall:0.0} high, gap {gap:0.0}, {ink.height:0}/{ink.xMin - moreInk.xMax:0} px");
+                        if (tall < UiTheme.Floor) over.Add($"{h}: \"{count.text}\" is {tall:0.0} high, under {UiTheme.Floor}");
+                        if (gap < tall) over.Add($"{h}: \"{count.text}\" is {gap:0.0} from \"{more.text}\", under its own height {tall:0.0}");
+                    }
+                    else over.Add($"{h}: no \"×2\" beside a \"+n more\" to measure");
                     if (seal != null) Fits($"{h} seal", seal.parent);
                     _scenes.Close();
                     // The Found card with one, three and four names.
@@ -570,7 +589,7 @@ namespace YgoCampaign.Game
                     }
                     longest.HiddenHint = wasNote;
                 }
-                Report(7, $"at {string.Join(", ", sizes)}: the seal by three badges, the Found card of 1, 3 and 4, the found rows with the longest note and one of {longNote.Length} letters; over: [{string.Join("; ", over.Distinct().Take(6))}]", right && over.Count == 0);
+                Report(7, $"at {string.Join(", ", sizes)}: the seal by three badges (\"×2\" {string.Join(", ", counts)}), the Found card of 1, 3 and 4, the found rows with the longest note and one of {longNote.Length} letters; over: [{string.Join("; ", over.Distinct().Take(6))}]", right && over.Count == 0);
                 Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
                 yield return new WaitForSecondsRealtime(1.2f);
 
@@ -970,6 +989,38 @@ namespace YgoCampaign.Game
                 UpdateControls();
             }
 
+            // ---- 15. The Scorebook's filter: each label counts the rows it lists; an unfound secret is in none -------------------------------
+            {
+                var p = NewSave();
+                var open = acc.All.Where(d => !d.Hidden && (d.Scope == AccScope.Duel || d.Scope == AccScope.Career)).ToList();
+                string first = open.First(d => d.Scope == AccScope.Duel).Id;
+                var read = new List<string>();
+                bool right = true;
+                foreach (var finds in new[] { new string[0], new[] { "exact-change", "last-line" }, all.Select(d => d.Id).ToArray() })
+                {
+                    foreach (var id in finds.Append(first)) p.Career.Earned[id] = new AccRecord { Id = id, Times = 1, First = "2026-12-03" };
+                    _scorebook.Open(ScorebookScreen.TabList);
+                    yield return Frames(3);
+                    var rows = new Dictionary<ScorebookScreen.Filter, int>();
+                    foreach (var f in new[] { ScorebookScreen.Filter.Earned, ScorebookScreen.Filter.NotYet, ScorebookScreen.Filter.All })
+                    {
+                        _scorebook.DebugSetFilter(f);
+                        yield return Frames(2);
+                        rows[f] = _scorebook.DebugRowIds.Count;
+                        if (f == ScorebookScreen.Filter.Earned && finds.Length == 2) yield return Shot("filter-earned");
+                    }
+                    var labels = _scorebook.GetComponentsInChildren<Text>(false).Select(t => Plain(t.text)).Where(t => Regex.IsMatch(t, @"^(All|Earned|Not yet) \(\d+\)$")).ToList();
+                    var want = new[] { $"All ({rows[ScorebookScreen.Filter.All]})", $"Earned ({rows[ScorebookScreen.Filter.Earned]})", $"Not yet ({rows[ScorebookScreen.Filter.NotYet]})" };
+                    // Apart from the rows themselves: the listed entries, and the finds; the unfound in no number.
+                    bool ok = labels.SequenceEqual(want) && rows[ScorebookScreen.Filter.All] == open.Count + finds.Length && rows[ScorebookScreen.Filter.Earned] == 1 + finds.Length
+                              && rows[ScorebookScreen.Filter.NotYet] == open.Count - 1;
+                    read.Add($"{finds.Length} found of {all.Count}: [{string.Join(", ", labels)}]{(ok ? "" : $" WRONG (rows {string.Join(", ", want)})")}");
+                    right &= ok;
+                    _scorebook.Close();
+                }
+                Report(15, $"the filter's labels, one listed entry earned: {string.Join("; ", read)}", right);
+            }
+
             // ---- What the rows read -------------------------------------------------------------------------------------------------------------
 
             string WalletTip() => GetComponentsInChildren<TipOnHover>(true).FirstOrDefault(t => t.name == "WalletButton")?.Title ?? "(no tooltip)";
@@ -979,6 +1030,20 @@ namespace YgoCampaign.Game
                 _campaignScreen.DebugLockerTitles(false);
                 _campaignScreen.DebugOpenLocker();
                 return _campaignScreen.DebugLockerShows(id);
+            }
+            // The open Locker's grid scrolled so the tile with this name is in its window.
+            IEnumerator LockerScrollTo(string name)
+            {
+                yield return Frames(2);
+                var words = _campaignScreen.GetComponentsInChildren<Text>(false).FirstOrDefault(t => Plain(t.text) == name && t.GetComponentInParent<ScrollRect>() != null);
+                var scroll = words != null ? words.GetComponentInParent<ScrollRect>() : null;
+                if (scroll == null) { Debug.Log($"secrets check: (no \"{name}\" tile in the Locker to scroll to)"); yield break; }
+                Canvas.ForceUpdateCanvases();
+                var window = scroll.viewport != null ? scroll.viewport : (RectTransform)scroll.transform;
+                float spare = scroll.content.rect.height - window.rect.height;
+                float down = scroll.content.rect.yMax - scroll.content.InverseTransformPoint(words!.transform.position).y;
+                if (spare > 0) scroll.verticalNormalizedPosition = 1 - Mathf.Clamp01((down - window.rect.height / 2) / spare);
+                yield return Frames(2);
             }
             List<(string text, bool owned)> LockerTitles()
             {
@@ -1028,6 +1093,28 @@ namespace YgoCampaign.Game
             var box = SecretsRect(rt);
             float wide = Mathf.Min(box.width, rt.GetComponent<Text>().preferredWidth * rt.lossyScale.x);
             return Rect.MinMaxRect(box.xMax - wide, box.yMin, box.xMax, box.yMax);
+        }
+
+        /// <summary>A text's letters as drawn, on the screen (after Canvas.ForceUpdateCanvases).</summary>
+        private static Rect LettersRect(Text text)
+        {
+            float left = float.MaxValue, right = float.MinValue, low = float.MaxValue, high = float.MinValue;
+            var verts = text.cachedTextGenerator.verts;
+            for (int i = 0; i + 3 < verts.Count; i += 4)
+            {
+                var (a, b) = (verts[i].position, verts[i + 2].position); // (a letter's opposite corners)
+                if (Mathf.Abs(a.x - b.x) < 0.5f || Mathf.Abs(a.y - b.y) < 0.5f) continue; // (a space)
+                left = Mathf.Min(left, a.x, b.x);
+                right = Mathf.Max(right, a.x, b.x);
+                low = Mathf.Min(low, a.y, b.y);
+                high = Mathf.Max(high, a.y, b.y);
+            }
+            if (left > right) return new Rect(text.transform.position, Vector2.zero);
+            // (A dynamic font's letters are drawn with one empty pixel around them.)
+            (left, right, low, high) = (left + 1, right - 1, low + 1, high - 1);
+            float unit = 1 / Mathf.Max(0.01f, text.pixelsPerUnit);
+            Vector2 min = text.transform.TransformPoint(new Vector3(left, low) * unit), max = text.transform.TransformPoint(new Vector3(right, high) * unit);
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
         private static Rect SecretsRect(RectTransform rt)

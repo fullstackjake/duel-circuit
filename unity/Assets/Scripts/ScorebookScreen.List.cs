@@ -13,8 +13,8 @@ namespace YgoCampaign.Game
     /// a career). While the calendar's challenges run, "TODAY · &lt;weekday&gt;" (today's daily) and "THIS WEEK" (the weeklies, the
     /// week's duels and DP) come first, under the All filter only, outside the filter's counts (CALENDAR-SPEC 7, 10); without
     /// them there is no day or week group. A "Found N secrets here" row ends a group only when N &gt; 0. Found secrets (JAK-60)
-    /// have a row of their own (<see cref="SecretRow"/>) and "Back pages · N found" on the top row; no header, filter count or
-    /// "of N" counts them, so nothing here says that more are hidden.
+    /// have a row of their own (<see cref="SecretRow"/>) and "Back pages · N found" on the top row. The filter counts the rows it
+    /// lists, so found secrets too; no header or "of N" counts them, and an unfound one is listed and counted nowhere.
     /// </summary>
     public sealed partial class ScorebookScreen
     {
@@ -40,9 +40,13 @@ namespace YgoCampaign.Game
             var p = Shown;
             var acc = Acc;
             var listed = acc.Listed(p);
-            // (A found secret is listed and never counted. -secretsmutant count: counted, as before the secrets.)
+            // The filter's labels count what it lists: a found secret with the rest, never an unfound one. (Mutants: filterlabel leaves
+            // the found ones out; filterleak counts the unfound.)
+            var labelled = listed.Where(d => !d.Hidden || !CampaignState.SecretsMutant("filterlabel")).ToList();
+            if (CampaignState.SecretsMutant("filterleak")) labelled.AddRange(acc.All.Where(d => d.Hidden && !listed.Contains(d)));
+            _counts = (labelled.Count, labelled.Count(d => IsEarned(p, d)), labelled.Count(d => !IsEarned(p, d)));
+            // The headers' "of N" count no secret. (-secretsmutant count: they do, as before the secrets.)
             var counted = listed.Where(d => !d.Hidden || CampaignState.DebugSecretsMutant == "count").ToList();
-            _counts = (counted.Count, counted.Count(d => IsEarned(p, d)), counted.Count(d => !IsEarned(p, d)));
             _highlighted = null;
             // (A focus on a challenge row needs the groups: they draw under All only.)
             if (_focusId != null && _filter != Filter.All && Acc.Find(_focusId) is AccDef fd && fd.Scope is AccScope.Day or AccScope.Week) _filter = Filter.All;

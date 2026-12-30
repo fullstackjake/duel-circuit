@@ -875,15 +875,17 @@ secret again shows and gives nothing.
 | `endlp` | Your LP at the end |
 | `lasthit` | The damage that took their LP to 0; 0 when no damage did (a deck-out) |
 | `exact` | 1 when that damage equalled their LP just before it |
+| `theirs` | 1 when their own card dealt that damage. 0 when it was yours (in a tag duel, your team's) or when no card finished them |
 | `decksize` | The number of cards in your main deck |
 
-`lostrun`, `endlp`, `lasthit`, `exact` and `decksize` take `>=`, `<=` or `==` and a number. Because a deck-out has a
+`lostrun`, `endlp`, `lasthit`, `exact`, `theirs` and `decksize` take `>=`, `<=` or `==` and a number. Because a deck-out has a
 `lasthit` of 0, pair `lasthit<=1000` with `exact==1` or `lasthit>=1`.
 
 **Two keys.** `<key><op><key>` compares two of this duel's values, for example `monsters==normalmon`. Both sides must be
-per-duel keys (`lostrun` and `decksize` are not).
+per-duel keys (`lostrun`, `theirs` and `decksize` are not).
 
-The game checks only the shape of the ids in these checks. A mistyped one never holds.
+The game checks only the shape of the ids in these checks, and that `found:` doesn't name its own entry. A mistyped id never
+holds.
 
 **Rewards.** A secret can pay `tokens:`, `title:`, `poster:`, `scene:` and `keepsake:`.
 

@@ -1377,7 +1377,8 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// One seal for however many secrets the duel found ("×2" beside it, on its left); its hover names none of them. Returns the
-        /// row's x where it begins.
+        /// row's x where it begins. The count is Title size (its digits still clear the text floor at 720p) and well apart from the
+        /// badges, so it reads with the seal and not with their "+2 more".
         /// </summary>
         private float Seal(RectTransform row, int finds, CountUp count)
         {
@@ -1392,10 +1393,9 @@ namespace YgoCampaign.Game
             DebugSeal = seal;
             if (finds < 2) return x;
             DebugSealCount = $"×{finds}";
-            var times = Ui.Text(Ui.Box(row, x - 4 - 40, 0, 40, 44), DebugSealCount, TextRole.Small, T.Gold, TextAnchor.MiddleRight);
-            Typography.Strong(times);
+            var times = Ui.Text(Ui.Box(row, x - 6 - 72, -8, 72, 48), DebugSealCount, TextRole.Title, T.Gold, TextAnchor.MiddleRight); // (on the seal's middle)
             DebugSealCountText = times.rectTransform;
-            return x - 4 - Mathf.Min(40, times.preferredWidth + 2);
+            return x - 6 - Mathf.Min(72, times.preferredWidth) - 20; // (and the 8 between all of the row's)
         }
 
         /// <summary>A Leveling level and the EXP into it, as a total from level 1.</summary>

@@ -708,3 +708,17 @@ knows `DuelController.TableContext`. `--arbitrage --only Secrets` has a control 
   not game code: the engine's turn-cap rule is proved by `--secrets-test`, not by row 14.
 - The Scorebook row flash mixes in 25% of the palette's Good colour (was 55%).
 - `-secretscheck` sets Classic itself; only row 8 draws Ink black. `-palette ink` on the command line does not make it an Ink black run.
+
+## 12. Second fix (2026-12-30, after the test pass)
+
+- **Exact Change needs your own card.** New need key `theirs` (1 when `Tally.FinisherTheirs`, else 0; duel entries only, compared with a
+  number). The entry is `need: won exact==1 lasthit<=1000 theirs==0`.
+- **The Scorebook's card table** no longer counts an opponent's own card as a finish of yours. Finishes already in a save stay. `fineffect`
+  and Fireworks still count an effect finish whoever's card it was, as on main.
+- **The parser reports** `found:` naming its own entry and a second `find:` line. An unknown character in `finisher:sig:` is not caught at
+  parse time (the parser has no character list); `--secrets-test` checks the shipped ids.
+- **`--secrets-test` has 147 checks.** New ones cover `LpBeforeLastHit`, the finish kind (and Fireworks), base codes, `MSG_SWAP`, `theirs`
+  and the finish count, each shown to fail under its break.
+- **The seal's "×N"** is Title size (16 px at 720), with a gap before "+N more". Row 7 asserts both (`smallcount`, `closecount`).
+- **The Scorebook's filter labels** count the rows each filter lists: found secrets are in All and Earned, unfound ones in no number. Row 15
+  (`filterlabel`, `filterleak`). 25 app mutants in all.
